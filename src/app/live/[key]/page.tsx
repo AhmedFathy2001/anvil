@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import ClanLink from '@/components/ClanLink';
+import type { LiveHost } from '@/components/live/LiveHostBar';
 import LivePlayer from '@/components/live/LivePlayer';
 import type { StreamState } from '@/lib/liveStream';
 import { isStreamKey } from '@/lib/liveStreamRules';
@@ -21,6 +22,7 @@ export default async function LivePage({ params }: Params) {
   let state: StreamState | null = null;
   let signedIn = false;
   let clipCount = 0;
+  let host: LiveHost | null = null;
   if (isStreamKey(key) || isNameRef(key)) {
     try {
       const [{ verifyUser }, { viewerIsClanInsider }, { mayWatch, streamByKey, streamByName, streamState }] = await Promise.all([import('@/lib/auth'), import('@/lib/clanInsider'), import('@/lib/liveStream')]);
@@ -32,6 +34,8 @@ export default async function LivePage({ params }: Params) {
       if (stream && (await mayWatch(stream, userId, viewerIsClanInsider))) {
         state = await streamState(stream, { viewer: null, own: userId === stream.userId });
         clipCount = await (await import('@/lib/liveClips')).clipsFromStream(stream.id).catch(() => 0);
+        // The streamer or one of their mods: the host bar (read here; its route checks again).
+        host = await (await import('@/lib/liveHost')).hostView(stream, userId).catch(() => null);
       }
     } catch (e) {
       console.error('[live] page', e);
@@ -48,5 +52,5 @@ export default async function LivePage({ params }: Params) {
       </main>
     );
   }
-  return <LivePlayer initial={state} signedIn={signedIn} clipCount={clipCount} />;
+  return <LivePlayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} />;
 }

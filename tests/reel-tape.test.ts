@@ -123,6 +123,8 @@ test('references: only exact shapes; images by URL; no inline image is drawn', (
   const m = infoBoxImages([[0, 0, [], [], [], { ibi: { '11': { $img: h }, '22': 'iVBORw0KGgo=' } }, 0]]);
   assert.equal(m.get('11'), `/api/replays/img/${h}`);
   assert.equal(m.has('22'), false);
+  // Reel keys each image by its own hash.
+  assert.equal(infoBoxImages([[0, 0, [], [], [], { ibi: { [h]: { $img: h } } }, 0]]).get(h), `/api/replays/img/${h}`);
 });
 
 /** A PNG of random-ish pixels, and their hash as lib/reelTape says a recorder computes it (ARGB ints). */

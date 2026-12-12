@@ -40,16 +40,54 @@ export interface Jitter {
   calmSince: number;
 }
 
-export const jitterStart = (now: number): Jitter => ({ targetMs: JITTER_BASE_MS, calmSince: now });
+/** How the buffer is sized: the normal one, or Low latency's (the streamer's setting, at No delay only). */
+export interface JitterMode {
+  baseMs: number;
+  maxMs: number;
+  growMs: number;
+  shrinkMs: number;
+  /** The poll's pace, and the fastest the picture plays to catch up. */
+  pollMs: number;
+  catchUpMax: number;
+}
+export const JITTER_NORMAL: JitterMode = { baseMs: JITTER_BASE_MS, maxMs: JITTER_MAX_MS, growMs: JITTER_GROW_MS, shrinkMs: JITTER_SHRINK_MS, pollMs: 1_200, catchUpMax: 1.15 };
+/**
+ * Low latency: Reel sends every tick, the page asks every 0.5 s and plays about a second behind,
+ * more only as the batches' measured lateness (liveJitterMs) or a stall asks for it.
+ */
+export const JITTER_LOW: JitterMode = { baseMs: 1_000, maxMs: 6_000, growMs: 300, shrinkMs: 100, pollMs: 500, catchUpMax: 1.05 };
+export const jitterModeOf = (lowLatency: boolean): JitterMode => (lowLatency ? JITTER_LOW : JITTER_NORMAL);
+
+export const jitterStart = (now: number, mode: JitterMode = JITTER_NORMAL): Jitter => ({ targetMs: mode.baseMs, calmSince: now });
 
 /** The picture caught up with the newest tick held: hold a little more from now on. */
-export const jitterStalled = (j: Jitter, now: number): Jitter => ({ targetMs: Math.min(JITTER_MAX_MS, j.targetMs + JITTER_GROW_MS), calmSince: now });
+export const jitterStalled = (j: Jitter, now: number, mode: JitterMode = JITTER_NORMAL): Jitter => ({ targetMs: Math.min(mode.maxMs, j.targetMs + mode.growMs), calmSince: now });
 
 /** A long calm: back a step towards the base. */
-export function jitterSettle(j: Jitter, now: number): Jitter {
-  if (j.targetMs <= JITTER_BASE_MS || now - j.calmSince < JITTER_CALM_MS) return j;
-  return { targetMs: Math.max(JITTER_BASE_MS, j.targetMs - JITTER_SHRINK_MS), calmSince: now };
+export function jitterSettle(j: Jitter, now: number, mode: JitterMode = JITTER_NORMAL): Jitter {
+  if (j.targetMs <= mode.baseMs || now - j.calmSince < JITTER_CALM_MS) return j;
+  return { targetMs: Math.max(mode.baseMs, j.targetMs - mode.shrinkMs), calmSince: now };
 }
+
+/** Arrivals kept to measure lateness by, and the margin kept over it. */
+export const JITTER_SAMPLES = 40;
+export const JITTER_MARGIN_MS = 250;
+
+/**
+ * The buffer the measured lateness asks for: of each feed answer, how long after its newest tick it
+ * reached the page (`lags`, ms: the viewer's clock less the streamer's, so their clocks' offset is in
+ * every one alike). What matters is how much later than the quickest a tick may come: the spread
+ * from the quickest to the 90th percentile, plus a margin. Never under the mode's base or over its max.
+ */
+export function liveJitterMs(lags: readonly number[], mode: JitterMode): number {
+  if (lags.length < 4) return mode.baseMs;
+  const xs = [...lags].sort((a, b) => a - b);
+  const p90 = xs[Math.min(xs.length - 1, Math.floor(xs.length * 0.9))];
+  return Math.min(mode.maxMs, Math.max(mode.baseMs, Math.round(p90 - xs[0] + JITTER_MARGIN_MS)));
+}
+
+/** The buffer the picture keeps to: the larger of what stalls grew it to and what lateness asks for. */
+export const bufferTarget = (j: Jitter, lags: readonly number[], mode: JitterMode): number => Math.max(j.targetMs, liveJitterMs(lags, mode));
 
 /** A batch of the live feed (lib/liveStream FeedBatch). */
 export interface FeedBatchLike {
@@ -60,26 +98,49 @@ export interface FeedBatchLike {
   looks?: Record<string, unknown>;
 }
 
+/** A hole in the feed longer than this shows "Reconnecting…" while the picture crosses it. */
+export const LIVE_HOLE_HINT_MS = 3_000;
+
+/** Of a tick's HUD fields, those that only make sense next to the tick before it (lib/replay3d gameView, hud/state). */
+const AFTER_PREVIOUS = ['af', 'wf'];
+
+/** A batch's first tick with what leans on the missing tick before it left out (its actors, HUD and the rest stand on their own). */
+export function bridgeBatch(b: FeedBatchLike): FeedBatchLike {
+  const f = b.frames[0];
+  const ui = f?.[5];
+  if (!ui || typeof ui !== 'object' || Array.isArray(ui) || !AFTER_PREVIOUS.some((k) => k in ui)) return b;
+  const rest = { ...(ui as Record<string, unknown>) };
+  for (const k of AFTER_PREVIOUS) delete rest[k];
+  const first = [...f];
+  first[5] = Object.keys(rest).length ? rest : null;
+  return { ...b, frames: [first, ...b.frames.slice(1)] };
+}
+
 /**
- * Which of a feed answer's batches to add. After a dropped batch the ticks don't follow on and the
- * interface's changes in it are lost, so nothing is added until the next key batch (it carries the
- * whole interface): the picture plays what it has, then starts again from that key batch (`restart`).
+ * Which of a feed answer's batches to add: all of them, in order. A batch the server gave up waiting for
+ * (`gap`: it never came) no longer stops the picture until the next key batch: the ticks after the hole
+ * play on (the replay holds everyone where they were across it, then goes on from the next tick), with
+ * the first tick's between-ticks samples, which point at the missing tick, left out. The interface keeps
+ * what it last had and is whole again at the next key batch (every 30 s). `holes`: each hole's [last tick
+ * before it, first tick after it] (epoch ms; `lastMs` is the newest tick held before this answer).
  */
-export function acceptFeed(batches: readonly FeedBatchLike[], waitingKey: boolean): { take: FeedBatchLike[]; restart: boolean; waitingKey: boolean } {
-  let take: FeedBatchLike[] = [];
-  let restart = false;
-  let waiting = waitingKey;
+export function acceptFeed(batches: readonly FeedBatchLike[], lastMs: number | null): { take: FeedBatchLike[]; holes: [number, number][] } {
+  const take: FeedBatchLike[] = [];
+  const holes: [number, number][] = [];
+  let last = lastMs;
   for (const b of batches) {
-    if (b.gap) waiting = true;
-    if (waiting) {
-      if (!b.key) continue;
-      take = [];
-      restart = true;
-      waiting = false;
-    }
-    take.push(b);
+    if (!b.frames.length) continue;
+    const first = msOf(b.frames[0] as unknown[]);
+    if (b.gap && last != null && first > last) holes.push([last, first]);
+    take.push(b.gap ? bridgeBatch(b) : b);
+    last = msOf(b.frames[b.frames.length - 1] as unknown[]);
   }
-  return { take, restart, waitingKey: waiting };
+  return { take, holes };
+}
+
+/** Whether the picture at `headMs` is crossing a hole long enough to say so ("Reconnecting…"). */
+export function inLongHole(holes: readonly (readonly [number, number])[], headMs: number): boolean {
+  return holes.some(([from, to]) => to - from > LIVE_HOLE_HINT_MS && headMs > from && headMs < to);
 }
 
 const msOf = (f: unknown[]): number => f[0] as number;
@@ -150,10 +211,12 @@ export const LIVE_CATCH_UP_MAX = 1.15;
  * faster the further behind it is (up to LIVE_CATCH_UP_MAX), so a slow machine or a stall's wait
  * is made up smoothly rather than by a jump. Rounded, so the speed isn't set again every frame.
  */
-export function catchUpRate(leadMs: number, targetMs: number): number {
-  const over = leadMs - targetMs - 500;
+export function catchUpRate(leadMs: number, targetMs: number, max = LIVE_CATCH_UP_MAX): number {
+  // Low latency keeps a buffer of about a second: behind it by a fifth of that already plays faster.
+  const slack = Math.min(500, targetMs / 5);
+  const over = leadMs - targetMs - slack;
   if (over <= 0) return 1;
-  return Math.round(Math.min(LIVE_CATCH_UP_MAX, 1 + over / 10_000) * 100) / 100;
+  return Math.round(Math.min(max, 1 + over / 10_000) * 100) / 100;
 }
 
 /**

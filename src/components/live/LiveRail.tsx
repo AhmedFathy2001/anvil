@@ -201,14 +201,19 @@ function ChatPane({ chat }: { chat: ChatHook }) {
         {lines.length === 0 && <li className="py-6 text-center text-xs text-text-muted">No one has said anything yet.</li>}
         {lines.map((l) => (
           <li key={l.id} className="group relative leading-snug">
-            <span className={`font-semibold ${l.mod ? 'text-gold' : 'text-foreground/90'}`}>{l.name}</span>
+            {l.host ? (
+              <ChatTag testid="live-chat-host">Host</ChatTag>
+            ) : l.mod ? (
+              <ChatTag testid="live-chat-mod">Mod</ChatTag>
+            ) : null}
+            <span className={`font-semibold ${l.mod || l.host ? 'text-gold' : 'text-foreground/90'}`}>{l.name}</span>
             <span className="text-text-muted">: </span>
             <span className="break-words text-foreground/85">{l.body}</span>
             {(chat.state?.moderator || l.mine) && (
               <button
                 type="button"
                 onClick={() => setMenu(menu === l.id ? null : l.id)}
-                className="absolute right-0 top-0 hidden h-5 rounded px-1 text-[11px] text-text-muted hover:text-gold group-hover:inline-block"
+                className="absolute right-0 top-0 hidden h-5 rounded px-1 text-[11px] text-text-muted hover:text-gold group-hover:inline-block group-focus-within:inline-block focus:inline-block"
                 aria-label="Options for this line"
               >
                 Options
@@ -240,6 +245,15 @@ function ChatPane({ chat }: { chat: ChatHook }) {
         {err && <p className="mt-1.5 text-xs text-accent-red">{err}</p>}
       </form>
     </div>
+  );
+}
+
+/** The small tag before a chat name: Host for the streamer, Mod for one of their mods. */
+function ChatTag({ children, testid }: { children: React.ReactNode; testid: string }) {
+  return (
+    <span data-testid={testid} className="mr-1.5 inline-flex -translate-y-px items-center rounded border border-gold/45 bg-gold/10 px-1 py-px align-middle text-[9px] font-semibold uppercase leading-none tracking-[0.08em] text-gold">
+      {children}
+    </span>
   );
 }
 

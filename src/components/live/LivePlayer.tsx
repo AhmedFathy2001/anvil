@@ -8,17 +8,22 @@ import Replay3DViewer, { warmSessionStretch, type ViewerScene } from '@/componen
 import SoundControls from '@/components/replay3d/SoundControls';
 import HideChips from '@/components/replay3d/HideChips';
 import { hiddenGroups, type HideChoice } from '@/lib/replay3d/privacy';
+import PcPublicNote from '@/components/voice/PcPublicNote';
 import TrackMixer from '@/components/voice/TrackMixer';
 import { useLiveVoice } from '@/components/voice/useVoice';
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
+import { liveCaptureHandle } from '@/lib/voice/capture';
 import {
   LIVE_BEHIND_MS,
   LIVE_COUNT_EVERY,
   LIVE_POLL_MAX_BACKOFF_MS,
-  LIVE_POLL_MS,
+  bufferTarget,
+  jitterModeOf,
+  JITTER_SAMPLES,
   LIVE_STALL_NOTICE_MS,
   acceptFeed,
+  inLongHole,
   catchUpRate,
   frameDiff,
   jitterSettle,
@@ -44,10 +49,13 @@ import {
   LIVE_CLIP_LENGTHS,
   LIVE_SHORTCUTS,
   LIVE_STEP_MS,
+  endedAtLogout,
   followChoices,
+  liveEndLine,
   liveKeyAction,
   liveMoments,
   momentAt,
+  momentsSeen,
   nextCamera,
   nextFollow,
   stepMoment,
@@ -57,6 +65,7 @@ import {
   type LiveMoment,
 } from '@/lib/liveViewerRules';
 
+import LiveHostBar, { LiveHostBadge, type LiveHost, type LiveVoiceKind } from './LiveHostBar';
 import LiveRail, { Diamond } from './LiveRail';
 
 /** A random id this browser keeps for the stream, only so the viewer count counts it once. */
@@ -109,7 +118,7 @@ function timeOf(s: ViewerScene, ms: number): number {
 }
 
 type Slot = { n: number; data: Replay3D };
-type Ui = { catching: boolean; behind: boolean; playing: boolean; done: boolean; waiting: boolean; behindS: number };
+type Ui = { catching: boolean; reconnecting: boolean; behind: boolean; playing: boolean; done: boolean; waiting: boolean; behindS: number };
 
 /**
  * A live stream on its watch page (/live/<key>): the rebuilt game, a few seconds behind the
@@ -124,20 +133,27 @@ type Ui = { catching: boolean; behind: boolean; playing: boolean; done: boolean;
 /** How much new stream (ms) comes between the idle builds of the places it has been. */
 const LIVE_WARM_EVERY_MS = 15_000;
 
-/** `onBack`: where the back button goes when the player sits inside something else (the Discord Activity), in place of the Live now page. */
-export default function LivePlayer({
-  initial,
-  onBack,
-  signedIn = false,
-  clipCount: initialClips = 0,
-}: {
+interface LivePlayerProps {
   initial: StreamState;
+  /** Where the back button goes when the player sits inside something else (the Discord Activity), in place of the Live now page. */
   onBack?: () => void;
   /** Signed in: Clip this and chat work (signed out, they say to sign in). */
   signedIn?: boolean;
   /** Clips already cut from this stream (the rail's foot line). */
   clipCount?: number;
-}) {
+  /** The streamer or one of their mods (read on the server, lib/liveHost): the host bar shows. */
+  host?: LiveHost | null;
+}
+
+/**
+ * One player per stream: the same page handed a new stream (the streamer live again, at the same
+ * /live/<name>) starts from nothing, never with the last stream's replay, interface or notices.
+ */
+export default function LivePlayer(props: LivePlayerProps) {
+  return <StreamPlayer key={props.initial.key} {...props} />;
+}
+
+function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null }: LivePlayerProps) {
   const key = initial.key;
   const [camera, setCamera] = useState<LiveCamera>('theirs');
   const [followKey, setFollowKey] = useState<string | null>(null);
@@ -150,7 +166,16 @@ export default function LivePlayer({
   // Picture in picture streams the stage's canvas into a hidden video: browsers without the video
   // PiP API (Firefox) or canvas capture don't get the button.
   const pipOk = useSyncExternalStore(noSubscribe, pipSupported, () => false);
-  const [moments, setMoments] = useState<{ list: LiveMoment[]; firstMs: number; newestMs: number }>({ list: [], firstMs: 0, newestMs: 0 });
+  /** Picture in picture open: the page covers its own picture (it plays in the little window). */
+  const [pip, setPip] = useState(false);
+  // Where the camera controls sit, always off the game: the header (wide screens), a strip under it
+  // (narrower), the control bar (full screen, where the header folds away).
+  const wide = useMedia('(min-width: 1280px)');
+  const midUp = useMedia('(min-width: 768px)');
+  // `headMs`: the game time on screen (null before the picture starts): only moments it has played show.
+  const [moments, setMoments] = useState<{ list: LiveMoment[]; firstMs: number; newestMs: number; headMs: number | null }>({ list: [], firstMs: 0, newestMs: 0, headMs: null });
+  // What the rAF loop checks against: the moments held and how many of them were last shown.
+  const seenRef = useRef<{ list: LiveMoment[]; n: number }>({ list: [], n: 0 });
   const [toast, setToast] = useState<ClipToast | null>(null);
   const [clipCount, setClipCount] = useState(initialClips);
   const [chatOut, setChatOut] = useState(false);
@@ -162,9 +187,13 @@ export default function LivePlayer({
   const [viewers, setViewers] = useState(initial.viewers);
   const [live, setLive] = useState(initial.live);
   const [over, setOver] = useState(initial.over);
+  /** Over with the logout tab open: the card says they logged out. */
+  const [loggedOut, setLoggedOut] = useState(false);
   const [sessionId, setSessionId] = useState(initial.sessionId);
+  const [delayMs, setDelayMs] = useState(initial.delayMs);
+  const [voiceKinds, setVoiceKinds] = useState<LiveVoiceKind[]>([]);
   const [ownerHeard, setOwnerHeard] = useState(false);
-  const [ui, setUi] = useState<Ui>({ catching: false, behind: false, playing: false, done: initial.over, waiting: true, behindS: 0 });
+  const [ui, setUi] = useState<Ui>({ catching: false, reconnecting: false, behind: false, playing: false, done: initial.over, waiting: true, behindS: 0 });
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
@@ -172,9 +201,14 @@ export default function LivePlayer({
   const st = useRef({
     held: null as LooseReplay | null,
     cursor: null as FeedCursor | null,
-    waitingKey: false,
     restartPending: false,
+    /** Holes in the feed the picture plays across ([last tick before, first after], epoch ms). */
+    holes: [] as [number, number][],
     jitter: jitterStart(0),
+    /** Low latency (the streamer's setting, at No delay only): a buffer of about a second, sized by measured lateness. */
+    mode: jitterModeOf(initial.lowLatency && initial.delayMs === 0),
+    /** Of each feed answer that brought ticks: how long after its newest tick it came (lib/liveBuffer liveJitterMs). */
+    lags: [] as number[],
     started: false,
     following: true,
     userPaused: false,
@@ -246,7 +280,7 @@ export default function LivePlayer({
   // The feed, about every 1.2 s while the tab shows.
   useEffect(() => {
     const s = st.current;
-    s.jitter = jitterStart(Date.now());
+    s.jitter = jitterStart(Date.now(), s.mode);
     const vid = viewerId();
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -254,9 +288,11 @@ export default function LivePlayer({
     const onFeed = (j: StreamFeed) => {
       if (j.viewers != null) setViewers(j.viewers);
       setLive(j.live);
+      setDelayMs(j.delayMs);
       if (j.over && !s.over) {
         s.over = true;
         setOver(true);
+        setLoggedOut(endedAtLogout((s.held?.frames ?? []) as unknown[][]));
         // The streamer's own recording of it (shown only to them).
         void clanFetch(`/api/live/${key}`, { cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
@@ -267,7 +303,8 @@ export default function LivePlayer({
         if (!j.join) return;
         s.held = j.join;
         s.cursor = j.cursor;
-        s.waitingKey = false;
+        s.holes = [];
+        s.lags = [];
         s.restartPending = !!s.scenes[s.active];
         s.started = false;
         s.following = true;
@@ -278,16 +315,19 @@ export default function LivePlayer({
       if (j.cursor) s.cursor = j.cursor;
       const batches = (j.batches ?? []) as FeedBatchLike[];
       if (!batches.length) return;
-      const acc = acceptFeed(batches, s.waitingKey);
-      s.waitingKey = acc.waitingKey;
-      if (!acc.take.length) return;
-      const scene = s.scenes[s.active];
       const held = s.held;
       const newest = held?.frames.length ? (held.frames[held.frames.length - 1][0] as number) : 0;
       const first = held?.frames.length ? (held.frames[0][0] as number) : 0;
-      const cut = !acc.restart && scene ? trimFrom(first, newest, playheadOf(scene)) : null;
-      s.held = mergeFeed(held, acc.take, cut ?? -Infinity, acc.restart);
-      if (acc.restart) s.restartPending = true;
+      // A missing batch never stops the picture: it plays across the hole (lib/liveBuffer acceptFeed).
+      const acc = acceptFeed(batches, held?.frames.length ? newest : null);
+      if (!acc.take.length) return;
+      // How late the newest tick came (a hole's batches excepted: their wait isn't the link's).
+      const lastBatch = acc.take[acc.take.length - 1];
+      if (!acc.holes.length && lastBatch.frames.length) s.lags = [...s.lags, Date.now() - Number(lastBatch.frames[lastBatch.frames.length - 1][0])].slice(-JITTER_SAMPLES);
+      s.holes = [...s.holes.filter(([, to]) => to >= first), ...acc.holes];
+      const scene = s.scenes[s.active];
+      const cut = scene ? trimFrom(first, newest, playheadOf(scene)) : null;
+      s.held = mergeFeed(held, acc.take, cut ?? -Infinity);
       void pump();
     };
     const poll = async () => {
@@ -315,7 +355,7 @@ export default function LivePlayer({
       } else fails++;
       // Stopped and played out: nothing more will come.
       if (s.over && (!s.cursor || (j?.batches && !j.batches.length && j.join === undefined))) return;
-      timer = setTimeout(poll, fails ? Math.min(LIVE_POLL_MAX_BACKOFF_MS, LIVE_POLL_MS * 2 ** fails) : LIVE_POLL_MS);
+      timer = setTimeout(poll, fails ? Math.min(LIVE_POLL_MAX_BACKOFF_MS, s.mode.pollMs * 2 ** fails) : s.mode.pollMs);
     };
     if (!initial.over) void poll();
     // Back to a tab hidden a while: straight to the live edge, not minutes of catching up.
@@ -400,15 +440,16 @@ export default function LivePlayer({
       const first = frames[0][0] as number;
       let head = playheadOf(scene);
       let playing = pb.playing();
-      s.jitter = jitterSettle(s.jitter, now);
-      if (!s.following && !s.userPaused && newest - head <= s.jitter.targetMs) s.following = true;
+      s.jitter = jitterSettle(s.jitter, now, s.mode);
+      const target = bufferTarget(s.jitter, s.lags, s.mode);
+      if (!s.following && !s.userPaused && newest - head <= target) s.following = true;
       if (s.following && !s.userPaused) {
         if (s.started && !playing && !s.stallAt) {
           s.stallAt = now;
           s.stalls++;
-          s.jitter = jitterStalled(s.jitter, now);
+          s.jitter = jitterStalled(s.jitter, now, s.mode);
         }
-        const m = liveMove({ playheadMs: head, newestMs: newest, playing, targetMs: s.jitter.targetMs, started: s.started });
+        const m = liveMove({ playheadMs: head, newestMs: newest, playing, targetMs: target, started: s.started });
         if (m.kind === 'play' || m.kind === 'skip') {
           pb.seek(timeOf(scene, m.atMs));
           if (!playing) pb.play();
@@ -433,13 +474,14 @@ export default function LivePlayer({
       s.prevNow = now;
       s.prevHead = head;
       // Behind the buffer: a little faster until caught up; the viewer's own scrubbing plays at real speed.
-      const rate = s.following && !s.userPaused && playing ? catchUpRate(newest - head, s.jitter.targetMs) : 1;
+      const rate = s.following && !s.userPaused && playing ? catchUpRate(newest - head, target, s.mode.catchUpMax) : 1;
       if (pb.speed() !== rate) pb.setSpeed(rate);
       const done = s.over && s.started && !playing && newest - head < 1_000 && !s.mounting;
-      const behindS = Math.max(0, Math.round((newest - head - s.jitter.targetMs) / 1000));
+      const behindS = Math.max(0, Math.round((newest - head - target) / 1000));
       const next: Ui = {
-        catching: !done && (s.waitingKey || s.mounting || (!!s.stallAt && now - s.stallAt > LIVE_STALL_NOTICE_MS)),
-        behind: !s.following && newest - head > s.jitter.targetMs + LIVE_BEHIND_MS,
+        catching: !done && (s.mounting || (!!s.stallAt && now - s.stallAt > LIVE_STALL_NOTICE_MS)),
+        reconnecting: !done && inLongHole(s.holes, head),
+        behind: !s.following && newest - head > target + LIVE_BEHIND_MS,
         playing,
         done,
         waiting: !s.started,
@@ -450,12 +492,19 @@ export default function LivePlayer({
         lastUi = k;
         setUi(next);
       }
+      // A held moment the picture just reached shows now, not at the next 1.5 s refresh.
+      const seen = seenRef.current;
+      if (s.started && seen.n < seen.list.length && seen.list[seen.n].ms <= head) {
+        const n = momentsSeen(seen.list, head).length;
+        seenRef.current = { list: seen.list, n };
+        setMoments((m) => (m.list === seen.list ? { ...m, headMs: head } : m));
+      }
       if (fill.current) fill.current.style.width = `${newest > first ? Math.min(100, ((head - first) / (newest - first)) * 100) : 100}%`;
       // For checks: how far behind the game the picture is, the buffer, the stalls so far.
       if (root.current && now - lastAttr > 250) {
         lastAttr = now;
         root.current.dataset.lag = String(Math.round(now - head));
-        root.current.dataset.target = String(s.jitter.targetMs);
+        root.current.dataset.target = String(target);
         root.current.dataset.edge = String(Math.round(now - newest));
         root.current.dataset.stalls = String(s.stalls);
         root.current.dataset.fps = String(Math.round(pb.stats().fps));
@@ -473,7 +522,7 @@ export default function LivePlayer({
     s.following = true;
     s.userPaused = false;
     s.stallAt = 0;
-    scene.playback.seek(timeOf(scene, (frames[frames.length - 1][0] as number) - s.jitter.targetMs));
+    scene.playback.seek(timeOf(scene, (frames[frames.length - 1][0] as number) - bufferTarget(s.jitter, s.lags, s.mode)));
     scene.playback.play();
     s.started = true;
   };
@@ -499,9 +548,9 @@ export default function LivePlayer({
     const newest = frames[frames.length - 1][0] as number;
     const r = bar.current.getBoundingClientRect();
     const at = first + Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * (newest - first);
-    s.following = newest - at <= s.jitter.targetMs + LIVE_BEHIND_MS;
+    s.following = newest - at <= bufferTarget(s.jitter, s.lags, s.mode) + LIVE_BEHIND_MS;
     s.stallAt = 0;
-    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? s.jitter.targetMs : 0))));
+    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? bufferTarget(s.jitter, s.lags, s.mode) : 0))));
     if (!s.userPaused) scene.playback.play();
   };
 
@@ -521,6 +570,9 @@ export default function LivePlayer({
 
   // ── Moments and the follow list, from what is held (every 1.5 s, cheap: ~200 ticks) ─────────
   useEffect(() => {
+    // Names Player Indicators drew on screen (loaded apart: it brings the overlay settings parser).
+    let named: ((frames: readonly (readonly unknown[])[]) => Map<string, string>) | null = null;
+    void import('@/lib/replay3d/overlays/drawnNames').then((m) => (named = m.drawnNames)).catch(() => undefined);
     const t = setInterval(() => {
       const s = st.current;
       const held = s.held;
@@ -535,16 +587,28 @@ export default function LivePlayer({
         }
       };
       const events = replayEvents(frames, { npcName, countOpening: false });
-      setMoments({ list: liveMoments(frames, events), firstMs: Number(frames[0][0]), newestMs: Number(frames[frames.length - 1][0]) });
-      const deaths = replayDeaths(frames, { npcName, countOpening: false });
+      const list = liveMoments(frames, events);
+      const headMs = scene && s.started && scene.replay.frames.length ? playheadOf(scene) : null;
+      seenRef.current = { list, n: momentsSeen(list, headMs).length };
+      setMoments({ list, firstMs: Number(frames[0][0]), newestMs: Number(frames[frames.length - 1][0]), headMs });
+      // Who is on screen now (the picture plays behind what is held), named only as the screen has named
+      // them by then: Player Indicators' names (overlays/drawnNames) and death lines in the chat box.
+      let upTo = frames.length;
+      if (headMs != null) {
+        const after = frames.findIndex((f) => Number(f[0]) > headMs);
+        if (after > 0) upTo = after;
+      }
+      const shown = upTo < frames.length ? frames.slice(0, upTo) : frames;
+      const deaths = replayDeaths(shown, { npcName, countOpening: false });
       const names = new Map<string, string>();
       const dead = new Set<string>();
-      const recent = Number(frames[frames.length - 1][0]) - 20_000;
+      const recent = Number(shown[shown.length - 1][0]) - 20_000;
       for (const d of deaths) {
         if (d.key && d.name && d.npcId === -1) names.set(d.key, d.name);
-        if (d.key && Number(frames[d.tick]?.[0]) >= recent) dead.add(d.key);
+        if (d.key && Number(shown[d.tick]?.[0]) >= recent) dead.add(d.key);
       }
-      const next = followChoices(frames, { key: scene?.me ?? 'me', name: initial.rsn }, names, dead);
+      if (named) for (const [k, v] of named(shown)) names.set(k, v);
+      const next = followChoices(shown, { key: scene?.me ?? 'me', name: initial.rsn }, names, dead);
       setFollows((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
     }, 1_500);
     return () => clearInterval(t);
@@ -559,9 +623,9 @@ export default function LivePlayer({
     const first = frames[0][0] as number;
     const newest = frames[frames.length - 1][0] as number;
     const at = Math.max(first, Math.min(newest, ms));
-    s.following = newest - at <= s.jitter.targetMs + LIVE_BEHIND_MS;
+    s.following = newest - at <= bufferTarget(s.jitter, s.lags, s.mode) + LIVE_BEHIND_MS;
     s.stallAt = 0;
-    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? s.jitter.targetMs : 0))));
+    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? bufferTarget(s.jitter, s.lags, s.mode) : 0))));
     if (!s.userPaused) scene.playback.play();
   }, []);
   const here = () => {
@@ -573,6 +637,7 @@ export default function LivePlayer({
     if (at != null) seekMs(at + delta);
   };
   const toMoment = (m: LiveMoment) => seekMs(m.ms - 3_000);
+  const seenMoments = useMemo(() => momentsSeen(moments.list, moments.headMs), [moments.list, moments.headMs]);
 
   // ── Clip this ─────────────────────────────────────────────────────────────────────────────────
   const clipBusy = useRef(false);
@@ -609,6 +674,7 @@ export default function LivePlayer({
     else void root.current?.requestFullscreen().catch(() => undefined);
   };
   const pipVideo = useRef<HTMLVideoElement>(null);
+  const pipCanvas = useRef<HTMLCanvasElement | null>(null);
   const togglePip = async () => {
     const v = pipVideo.current;
     if (!v || !pipOk) return;
@@ -616,12 +682,42 @@ export default function LivePlayer({
       await document.exitPictureInPicture().catch(() => undefined);
       return;
     }
-    const canvas = root.current?.querySelector<HTMLCanvasElement>(`[data-slot="${st.current.active}"] canvas`);
-    if (!canvas) return;
-    v.srcObject = canvas.captureStream(30);
+    if (!captureInto(v, st.current.active)) return;
     await v.play().catch(() => undefined);
     await v.requestPictureInPicture().catch(() => undefined);
   };
+  /** Streams the given slot's canvas into the picture-in-picture video; false if it has none yet. */
+  const captureInto = (v: HTMLVideoElement, slot: number) => {
+    const canvas = root.current?.querySelector<HTMLCanvasElement>(`[data-slot="${slot}"] canvas`);
+    if (!canvas) return false;
+    if (pipCanvas.current === canvas && v.srcObject) return true;
+    pipCanvas.current = canvas;
+    v.srcObject = canvas.captureStream(30);
+    return true;
+  };
+  // The little window shows a capture of the stage's own canvas, so that canvas keeps drawing; the
+  // page covers it while the window is open (one picture on screen, drawn once).
+  useEffect(() => {
+    const v = pipVideo.current;
+    if (!v) return;
+    const enter = () => setPip(true);
+    const leave = () => setPip(false);
+    v.addEventListener('enterpictureinpicture', enter);
+    v.addEventListener('leavepictureinpicture', leave);
+    return () => {
+      v.removeEventListener('enterpictureinpicture', enter);
+      v.removeEventListener('leavepictureinpicture', leave);
+    };
+  }, []);
+  // A new scene swapped in (a teleport): the window follows it rather than freezing on the old one.
+  useEffect(() => {
+    const v = pipVideo.current;
+    if (!pip || !v) return;
+    const id = requestAnimationFrame(() => {
+      if (captureInto(v, active)) void v.play().catch(() => undefined);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [pip, active]);
   const popOut = () => {
     const w = window.open(`/live/${key}/chat`, `anvil-live-chat-${key}`, 'popup,width=380,height=640');
     if (w) setChatOut(true);
@@ -646,7 +742,7 @@ export default function LivePlayer({
         return goLive();
       case 'moment': {
         const at = here();
-        const m = at != null ? stepMoment(moments.list, at, a.dir) : null;
+        const m = at != null ? stepMoment(seenMoments, at, a.dir) : null;
         return m ? toMoment(m) : undefined;
       }
       case 'clip':
@@ -687,17 +783,40 @@ export default function LivePlayer({
   const started = new Date(initial.startedAt);
   // Stopped: the picture plays out what it holds first.
   const ended = ui.done || (over && !slots[0] && !slots[1]);
-  const delay = delayLabel(Math.round(initial.delayMs / 1000));
+  const delay = delayLabel(Math.round(delayMs / 1000));
+  // Ended: the last picture stays under the card, bare (no interface, plugin overlays or mouse).
+  const endedRef = useRef(ended);
+  useEffect(() => {
+    endedRef.current = ended;
+  }, [ended]);
+  const pointerOn = useCallback(() => !endedRef.current, []);
 
   const following = follows.find((c) => c.key === (followKey ?? follows[0]?.key)) ?? null;
   const showRail = !theatre && !full;
-  const cameraBar = <CameraBar camera={camera} hasTheirs={hasTheirs} onPick={(c) => pickCamera(c)} />;
+  const hasStage = !ended && !!(slots[0] || slots[1]);
+  const camPlace: 'header' | 'strip' | 'footer' | null = !hasStage ? null : full ? (midUp ? 'footer' : 'strip') : wide ? 'header' : 'strip';
+  const cameraControls = (up: boolean) => (
+    <>
+      <CameraBar camera={camera} hasTheirs={hasTheirs} onPick={(c) => pickCamera(c)} />
+      <FollowMenu
+        open={followOpen}
+        setOpen={setFollowOpen}
+        list={follows}
+        up={up}
+        current={camera === 'follow' ? following : null}
+        onPick={(k) => {
+          pickCamera('follow', k);
+          setFollowOpen(false);
+        }}
+      />
+    </>
+  );
 
   return (
     <div ref={root} className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="live-player" data-theatre={theatre ? '1' : undefined}>
       {/* Hidden: the stage's picture, streamed in for picture in picture. */}
       <video ref={pipVideo} muted playsInline className="hidden" aria-hidden />
-      <header className={`flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 ${full ? 'h-0 overflow-hidden border-0' : 'h-11'}`}>
+      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 ${full ? 'h-0 overflow-hidden border-0' : 'h-11'}`}>
         {onBack ? (
           <button type="button" onClick={onBack} className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="What’s on">
             <Icon name="back" size={15} />
@@ -722,17 +841,26 @@ export default function LivePlayer({
             {ended ? 'Ended' : 'Ending'}
           </span>
         )}
+        {host && <LiveHostBadge role={host.role} live={!ended && live} viewers={viewers} />}
         <span className="hidden text-xs text-text-muted sm:inline" data-testid="live-delay">
           {delay}
         </span>
         <ClanLink href="/replays/plugins" className="hidden text-xs text-text-muted hover:text-gold xl:inline" title="Ask for a RuneLite plugin to show in replays and streams">
           Request a plugin
         </ClanLink>
-        <span className="ml-auto text-xs tabular-nums text-text-muted" data-testid="live-viewers">
+        {camPlace === 'header' && <span className="ml-auto flex items-center gap-2">{cameraControls(false)}</span>}
+        {theatre && chatOut && (
+          <span className="inline-flex items-center gap-1.5 text-xs text-text-muted max-md:hidden">
+            <Icon name="link" size={13} />
+            Chat is in its own window
+          </span>
+        )}
+        {/* The host's badge carries the count. */}
+        <span className={`ml-auto text-xs tabular-nums text-text-muted ${host ? 'invisible' : ''}`} data-testid="live-viewers">
           {viewers === 1 ? '1 watching' : `${viewers} watching`}
         </span>
         <SoundControls heardDefault={ownerHeard} />
-        <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} />
+        <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />
         <span aria-hidden className="mx-1 h-5 w-px bg-card-border max-sm:hidden" />
         <span className="flex items-center gap-1.5 max-sm:hidden">
           <SquareBtn label="Theatre (T)" on={theatre} onClick={() => setTheatre((t) => !t)} testid="live-theatre">
@@ -741,7 +869,7 @@ export default function LivePlayer({
             </svg>
           </SquareBtn>
           {pipOk && (
-            <SquareBtn label="Picture in picture (P)" onClick={() => void togglePip()} testid="live-pip">
+            <SquareBtn label="Picture in picture (P)" on={pip} onClick={() => void togglePip()} testid="live-pip">
               <svg viewBox="0 0 24 24" width={15} height={15} fill="currentColor" aria-hidden>
                 <path d="M3 5h18v14H3zm2 2v10h14V7zm6 4h7v5h-7z" />
               </svg>
@@ -755,13 +883,19 @@ export default function LivePlayer({
           </SquareBtn>
         </span>
       </header>
+      {host && !full && <LiveHostBar streamKey={key} host={host} ended={ended} voice={voiceKinds} onDelay={setDelayMs} />}
+      {camPlace === 'strip' && (
+        <div className="relative z-30 flex h-11 shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2" data-testid="live-camera-strip">
+          {cameraControls(false)}
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <main className="relative min-h-[240px] flex-1 overflow-hidden bg-black" data-testid="live-stage">
             {slots.map((w, i) =>
               w ? (
-                <div key={w.n} data-slot={i} className={`absolute inset-0 ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
+                <div key={w.n} data-slot={i} className={`absolute inset-0 isolate ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
                   {/* The next scene (where they went) is built behind the one playing, a slice at a time, and
                       shares its game data and kept maps (a room come back to is not built again). */}
                   <Replay3DViewer
@@ -774,42 +908,34 @@ export default function LivePlayer({
                     shareKey={`live:${key}`}
                     onScene={i === 0 ? onScene0 : onScene1}
                     hide={hideSet}
+                    hud={!ended}
+                    plugins={!ended}
+                    pointer={pointerOn}
                     cameraKey={false}
                   />
                 </div>
               ) : null,
             )}
-            {!ended && (slots[0] || slots[1]) && (
-              <div className="absolute left-3 top-3 z-10 flex flex-wrap items-start gap-2">
-                {theatre || full ? (
-                  chatOut && (
-                    <span className="inline-flex h-8 items-center gap-2 rounded-md border border-card-border bg-black/70 px-2.5 text-xs text-white/80">
-                      <Icon name="link" size={13} />
-                      Chat is in its own window
-                    </span>
-                  )
-                ) : (
-                  <>
-                    {cameraBar}
-                    <FollowMenu
-                      open={followOpen}
-                      setOpen={setFollowOpen}
-                      list={follows}
-                      current={camera === 'follow' ? following : null}
-                      onPick={(k) => {
-                        pickCamera('follow', k);
-                        setFollowOpen(false);
-                      }}
-                    />
-                  </>
-                )}
+            {pip && !ended && (
+              <div className="absolute inset-0 z-[15] flex flex-col items-center justify-center gap-3 bg-black px-4 text-center" data-testid="live-pip-cover">
+                <svg viewBox="0 0 24 24" width={28} height={28} fill="currentColor" aria-hidden className="text-white/40">
+                  <path d="M3 5h18v14H3zm2 2v10h14V7zm6 4h7v5h-7z" />
+                </svg>
+                <p className="text-sm font-semibold text-white">Playing in picture-in-picture</p>
+                <button
+                  type="button"
+                  onClick={() => void document.exitPictureInPicture().catch(() => undefined)}
+                  className="rounded border border-card-border px-3 py-1.5 text-xs font-semibold text-white/80 hover:border-gold/50 hover:text-gold"
+                >
+                  Bring it back here
+                </button>
               </div>
             )}
-            {toast && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
+            {toast && !ended && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
             {help && <LiveShortcuts onClose={() => setHelp(false)} />}
             {ended && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 px-4 text-center" data-testid="live-over">
-                <p className="text-sm font-semibold text-white">{initial.rsn}&rsquo;s stream has ended.</p>
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 px-4 text-center" data-testid="live-over">
+                <p className="text-sm font-semibold text-white">{liveEndLine(initial.rsn, loggedOut)}</p>
                 <p className="text-xs text-white/60">Started {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {sessionId != null && (
@@ -823,7 +949,12 @@ export default function LivePlayer({
                 </div>
               </div>
             )}
-            {!ended && (ui.catching || (ui.waiting && !slots[0] && !slots[1])) && (
+            {!ended && !pip && ui.reconnecting && !ui.catching && (
+              <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="live-reconnecting">
+                Reconnecting…
+              </div>
+            )}
+            {!ended && !pip && (ui.catching || (ui.waiting && !slots[0] && !slots[1])) && (
               <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="live-buffering">
                 {ui.waiting && !slots[0] && !slots[1] ? `Starting soon: the stream shows with ${delay.toLowerCase()}.` : 'Catching up…'}
               </div>
@@ -831,7 +962,7 @@ export default function LivePlayer({
           </main>
 
           {!ended && (slots[0] || slots[1]) && (
-            <footer className="flex h-12 shrink-0 items-center gap-2.5 border-t border-card-border bg-brown-dark px-3" data-testid="live-controls">
+            <footer className="relative z-20 flex h-12 shrink-0 items-center gap-2.5 border-t border-card-border bg-brown-dark px-3" data-testid="live-controls">
               <button
                 type="button"
                 onClick={togglePlay}
@@ -867,7 +998,7 @@ export default function LivePlayer({
                 onPointerMove={(e) => e.buttons === 1 && seekTo(e.clientX)}
               >
                 <div ref={fill} className="absolute inset-y-0 left-0 rounded-full bg-gold" />
-                {moments.list.map((m) => {
+                {seenMoments.map((m) => {
                   const at = momentAt(m.ms, moments.firstMs, moments.newestMs);
                   return at == null ? null : (
                     <button
@@ -907,19 +1038,21 @@ export default function LivePlayer({
                 <Icon name="scissors" size={13} />
                 Clip this
               </button>
-              {theatre || full ? (
-                <span className="max-lg:hidden">{cameraBar}</span>
+              {camPlace === 'footer' ? (
+                <span className="flex items-center gap-2">{cameraControls(true)}</span>
               ) : (
-                <span className="max-md:hidden">
-                  <HideChips value={hideChoices} onChange={setHideChoices} />
-                </span>
+                !full && (
+                  <span className="max-md:hidden">
+                    <HideChips value={hideChoices} onChange={setHideChoices} />
+                  </span>
+                )
               )}
             </footer>
           )}
         </div>
         {showRail && (
           <div className="hidden w-[330px] shrink-0 lg:block">
-            <LiveRail streamKey={key} moments={moments.list} newestMs={moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} />
+            <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} />
           </div>
         )}
       </div>
@@ -931,7 +1064,16 @@ export default function LivePlayer({
  * The stream's live voice (lib/voice/liveVoice): played with the picture on screen, behind the same
  * delay (the push server holds it back), and the track mixer. Apart from the player, which is untouched.
  */
-function LiveVoice({ streamKey, scene }: { streamKey: string; scene: () => ViewerScene | null }) {
+function LiveVoice({ streamKey, scene, onKinds }: { streamKey: string; scene: () => ViewerScene | null; onKinds?: (kinds: LiveVoiceKind[]) => void }) {
+  // Marks this tab as the stream's watch page, so the voice page can refuse it as "PC audio" (an echo).
+  useEffect(() => {
+    const md = navigator.mediaDevices as (MediaDevices & { setCaptureHandleConfig?: (c: { handle: string; permittedOrigins: string[]; exposeOrigin?: boolean }) => void }) | undefined;
+    try {
+      md?.setCaptureHandleConfig?.({ handle: liveCaptureHandle(streamKey), permittedOrigins: [location.origin], exposeOrigin: false });
+    } catch {
+      // Not supported, or set already.
+    }
+  }, [streamKey]);
   const voice = useLiveVoice(streamKey, {
     tapeMs: () => {
       const s = scene();
@@ -940,7 +1082,12 @@ function LiveVoice({ streamKey, scene }: { streamKey: string; scene: () => Viewe
     playing: () => !!scene()?.playback.playing(),
     speed: () => scene()?.playback.speed() ?? 1,
   });
+  // The voice kinds playing now, for the host bar's "Mic on" and "PC audio on".
+  const kinds = [...new Set(voice.tracks.map((t) => t.kind))].filter((k): k is LiveVoiceKind => k === 'mic' || k === 'pc').sort().join(',');
+  useEffect(() => onKinds?.(kinds ? (kinds.split(',') as LiveVoiceKind[]) : []), [kinds, onKinds]);
   return (
+    <>
+    <PcPublicNote streamKey={streamKey} />
     <TrackMixer
       voice={voice.tracks}
       direction="down"
@@ -950,10 +1097,23 @@ function LiveVoice({ streamKey, scene }: { streamKey: string; scene: () => Viewe
         return s && s.replay.frames.length ? playheadOf(s) : null;
       }}
     />
+    </>
   );
 }
 
 const noSubscribe = () => () => undefined;
+/** A media query's answer, kept current (false on the server). */
+function useMedia(query: string): boolean {
+  const sub = useCallback(
+    (on: () => void) => {
+      const m = window.matchMedia(query);
+      m.addEventListener('change', on);
+      return () => m.removeEventListener('change', on);
+    },
+    [query],
+  );
+  return useSyncExternalStore(sub, () => window.matchMedia(query).matches, () => false);
+}
 const pipSupported = () => !!document.pictureInPictureEnabled && typeof HTMLCanvasElement.prototype.captureStream === 'function';
 
 /** Puts a scene's camera where the preset says: the streamer's own view, orbiting behind someone, or left where it is. */
@@ -999,7 +1159,7 @@ function BackTen() {
 
 function CameraBar({ camera, hasTheirs, onPick }: { camera: LiveCamera; hasTheirs: boolean; onPick: (c: LiveCamera) => void }) {
   return (
-    <span className="inline-flex h-8 overflow-hidden rounded-md border border-card-border bg-black/70 text-xs" role="group" aria-label="Camera" data-testid="live-cameras">
+    <span className="inline-flex h-8 shrink-0 overflow-hidden rounded-md border border-card-border text-xs" role="group" aria-label="Camera" data-testid="live-cameras">
       {LIVE_CAMERAS.map((c, i) => {
         const disabled = c === 'theirs' && !hasTheirs;
         return (
@@ -1010,7 +1170,7 @@ function CameraBar({ camera, hasTheirs, onPick }: { camera: LiveCamera; hasTheir
             onClick={() => onPick(c)}
             title={`${LIVE_CAMERA_LABELS[c]} (${i + 1})${disabled ? ': this stream recorded no camera' : ''}`}
             aria-pressed={camera === c}
-            className={`px-3 transition-colors disabled:opacity-40 ${i ? 'border-l border-card-border' : ''} ${camera === c ? 'bg-gold/15 text-gold' : 'text-white/75 hover:text-gold'}`}
+            className={`px-2.5 transition-colors sm:px-3 disabled:opacity-40 ${i ? 'border-l border-card-border' : ''} ${camera === c ? 'bg-gold/15 text-gold' : 'text-white/75 hover:text-gold'}`}
           >
             {LIVE_CAMERA_LABELS[c]}
           </button>
@@ -1025,12 +1185,15 @@ function FollowMenu({
   open,
   setOpen,
   list,
+  up = false,
   current,
   onPick,
 }: {
   open: boolean;
   setOpen: (v: boolean) => void;
   list: readonly FollowChoice[];
+  /** Opens upward (from the control bar under the stage). */
+  up?: boolean;
   current: FollowChoice | null;
   onPick: (key: string) => void;
 }) {
@@ -1043,20 +1206,20 @@ function FollowMenu({
   }, [open, setOpen]);
   if (!list.length) return null;
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className="relative min-w-0">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="inline-flex h-8 items-center gap-2 rounded-md border border-card-border bg-black/70 px-2.5 text-xs text-white/60 hover:border-gold/50"
+        className="inline-flex h-8 max-w-full items-center gap-2 rounded-md border border-card-border px-2.5 text-xs text-white/60 hover:border-gold/50"
         data-testid="live-follow"
       >
         {current ? 'Following' : 'Follow someone'}
-        {current && <span className="font-semibold text-foreground">{current.name}</span>}
+        {current && <span className="min-w-0 truncate font-semibold text-foreground">{current.name}</span>}
         <Icon name="chevronDown" size={13} />
       </button>
       {open && (
-        <div role="menu" className="absolute left-0 top-9 z-20 w-60 rounded-lg border border-card-border bg-card-bg p-1.5 shadow-2xl" data-testid="live-follow-menu">
+        <div role="menu" className={`absolute left-0 z-20 w-60 rounded-lg border border-card-border bg-card-bg p-1.5 shadow-2xl ${up ? 'bottom-9' : 'top-9'}`} data-testid="live-follow-menu">
           <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">Who to follow</p>
           {list.map((c, i) => (
             <button

@@ -14,7 +14,7 @@ import { claimSubject, judgeClaim, SAME_OCCURRENCE_MS, type ClaimRow } from '../
 import { clipOnlyMoments, eventAsMoment, fmtTime, readEvents, MAX_EVENTS } from '../src/lib/pluginEventRules.ts';
 import { reelConfig } from '../src/lib/reelConfig.ts';
 import { CLIP_DEFAULTS, planClips } from '../src/lib/clipRules.ts';
-import { parseReel, reelNotice } from '../src/lib/push/reelWire.ts';
+import { REEL_CHAT_MAX, parseReel, plainChat, reelChatNotice, reelNotice } from '../src/lib/push/reelWire.ts';
 import { signTicket, ticketKey, verifyTicket } from '../src/lib/push/ticket.ts';
 import { ViewHub } from '../src/lib/push/hub.ts';
 
@@ -159,7 +159,11 @@ test('a ticked Reel kind clips; an unticked one does not', () => {
 
 test("Reel's settings come from the person's Clips settings, and nothing for a character that isn't theirs", () => {
   const prefs = { ...CLIP_DEFAULTS, obs: true, perWindow: true, session: true };
-  assert.deepEqual(reelConfig(prefs, true), { mine: true, replays: true, obs: true, perWindow: true, session: true, raids: false, liveWithRec: false, kinds: CLIP_DEFAULTS.kinds, livePublic: true });
+  assert.deepEqual(reelConfig(prefs, true), { mine: true, replays: true, obs: true, perWindow: true, session: true, raids: false, liveWithRec: false, liveLowLatency: false, kinds: CLIP_DEFAULTS.kinds, livePublic: true });
+  // Low latency reaches Reel only at No delay: a delay always wins.
+  assert.equal(reelConfig({ ...prefs, liveLowLatency: true, liveDelay: 0 }, true).liveLowLatency, true);
+  assert.equal(reelConfig({ ...prefs, liveLowLatency: true, liveDelay: 60 }, true).liveLowLatency, false);
+  assert.equal(reelConfig({ ...prefs, liveLowLatency: true, liveDelay: 0 }, false).liveLowLatency, false);
   const other = reelConfig(prefs, false);
   assert.equal(other.replays || other.obs || other.session, false);
   assert.deepEqual(other.kinds, []);
@@ -213,6 +217,7 @@ test('every route Anvil Reel calls takes its token, and no other plugin route do
     'src/app/api/plugin/push/ticket/route.ts',
     'src/app/api/reel/config/route.ts',
     'src/app/api/plugin/clips/missed/route.ts',
+    'src/app/api/reel/status/route.ts',
   ];
   for (const f of reel) assert.match(readFileSync(f, 'utf8'), /acceptPluginClients\(request, (BOTH|REEL_ONLY)\)/, f);
   const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));
@@ -231,5 +236,44 @@ test('in the ingest, every credit path is the Anvil plugin\'s only', () => {
   for (const call of ['recordHuntReports(', 'settleUnnamedPets(', 'recordSeatMoments(', 'recordModeMoments(', 'emitMomentRows(', 'queueMomentHighlights(']) {
     const i = src.indexOf(call, src.indexOf('export async function ingestMoments'));
     assert.ok(i > reelReturn, `${call} is reached by a Reel event`);
+  }
+});
+
+test('a viewer’s live chat line reaches only the streamer’s Reel, one plain line, capped', () => {
+  const n = reelChatNotice(42, '<col=ff0000>Zezima</col>', '<img=1>hello <b>there</b>\n' + 'x'.repeat(200), 1_000);
+  const parsed = parseReel(n!);
+  assert.ok(parsed);
+  assert.equal(parsed.m.t, 'liveChat');
+  const [[who, body, at]] = parsed.m.lines as [string, string, number][];
+  assert.equal(who, 'Zezima');
+  assert.ok(!/[<>]/.test(body) && !body.includes('\n'));
+  assert.ok(body.startsWith('hello there x'));
+  assert.equal(body.length, REEL_CHAT_MAX);
+  assert.equal(at, 1_000);
+  assert.equal(reelChatNotice(42, 'A', '<b></b>  ', 1), null, 'nothing left to say');
+  const hub = new ViewHub({ fetchView: async () => null, later: () => () => {} });
+  const got: string[] = [], other: string[] = [];
+  hub.add({ scope: { userId: 7, eventIds: [], teamId: null, reel: 42 }, send: (m: string) => got.push(m) } as never);
+  hub.add({ scope: { userId: 8, eventIds: [], teamId: null, reel: 43 }, send: (m: string) => other.push(m) } as never);
+  assert.equal(hub.deliverReel(parsed.accountId, parsed.m), 1);
+  assert.equal(JSON.parse(got[0]).t, 'liveChat');
+  assert.equal(other.length, 0);
+});
+
+test('a live chat line goes to Reel only once posted and kept, never the streamer’s own, never a banned account’s', () => {
+  const src = readFileSync('src/lib/streamChat.ts', 'utf8');
+  const send = src.slice(src.indexOf('export async function sendLine'), src.indexOf('async function modCheck'));
+  const push = send.indexOf('offerChatToReel(');
+  assert.ok(push > send.indexOf('blockOf(') && push > send.indexOf('checkBody(') && push > send.indexOf('insert(replayStreamChat)'));
+  assert.match(send, /if \(!owner && !u\?\.banned\) await offerChatToReel\(/);
+});
+
+test('no markup reaches the game chat: unclosed tags, <lt>/<gt> literals, <img=', () => {
+  for (const evil of ['<col=ff0000', 'hi <img=12', '<img=1', 'x<lt>col=ff0000<gt>y', '<lt>img=1<gt>', '>><<col=ff0000>>', 'a<', '<']) {
+    const out = plainChat(evil + ' tail', 80);
+    assert.ok(!/[<>]/.test(out), evil);
+    const n = reelChatNotice(42, evil + 'Name', evil + ' body', 1);
+    const [[who, body]] = parseReel(n!)!.m.lines as [string, string, number][];
+    assert.ok(!/[<>]/.test(who) && !/[<>]/.test(body), evil);
   }
 });

@@ -113,11 +113,13 @@ export class HealthBars {
   type(id: number): HealthBarType | null {
     if (!this.types.has(id)) {
       let t: HealthBarType | null = null;
+      // The configs not fetched yet (a live stream's first bar after it was joined): asked again next frame.
+      if (!this.cache.store.holds(IDX.META, IDX.CONFIGS) || !this.cache.store.holds(IDX.CONFIGS, HEALTHBAR_GROUP)) return null;
       try {
         const f = this.cache.configArchive(HEALTHBAR_GROUP).getFile(id);
         if (f) t = decodeHealthBar(f.data);
       } catch {
-        t = null;
+        return null;
       }
       this.types.set(id, t);
     }
@@ -131,8 +133,10 @@ export class HealthBars {
   draw(c: Ctx2D, ratio: number, scale: number, x: number, y: number, s: number, stack: number, elapsed: number | null): number {
     if (ratio < 0 || scale <= 0) return stack;
     const t = barTypeOf(scale, (id) => this.type(id));
-    const front = t && t.front >= 0 ? this.sprite(t.front) : null;
-    const back = t && t.back >= 0 ? this.sprite(t.back) : null;
+    // A sprite not fetched yet isn't asked for (its drawer would keep the miss): rectangles till it is.
+    const held = (id: number) => id >= 0 && this.cache.store.holds(IDX.SPRITES, id);
+    const front = t && held(t.front) ? this.sprite(t.front) : null;
+    const back = t && held(t.back) ? this.sprite(t.back) : null;
     const sprites = !!(front && back);
     const { full, filled, pad } = barWidths(sprites ? t : null, sprites ? front!.width : null, ratio, scale);
     const alpha = barAlpha(t, elapsed);
@@ -167,6 +171,13 @@ export const FONT_SMALL = 494;
 export const FONT_REGULAR = 495;
 /** RuneScape Bold (b12), RuneLite's BOLD font type. */
 export const FONT_BOLD = 496;
+
+/** The health scales a replay's actors show (frame actors' [9]). */
+export function healthScalesOf(frames: readonly (readonly unknown[])[]): number[] {
+  const scales = new Set<number>();
+  for (const f of frames) if (Array.isArray(f[2])) for (const a of f[2] as unknown[][]) if (Array.isArray(a) && typeof a[9] === 'number' && a[9] > 0) scales.add(a[9]);
+  return [...scales];
+}
 
 /** Fetches the health bar types, the standard bars' sprites for the scales a replay shows, and the overlay fonts. */
 export async function prefetchHealthBars(cache: ReplayCache, frames: readonly (readonly unknown[])[], signal?: AbortSignal): Promise<void> {

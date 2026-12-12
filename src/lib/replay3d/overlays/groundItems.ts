@@ -197,7 +197,7 @@ export interface GroundEntry {
   x: number;
   y: number;
   plane: number;
-  /** Replay ms it despawns at and shows to others from, as the plugin counts them from when it first saw it (newer recordings). */
+  /** Replay ms (from the first frame, as the playback counts) it despawns at and shows to others from, as the plugin counts them from when it first saw it (newer recordings). */
   despawnMs?: number;
   visibleMs?: number;
   private?: boolean;
@@ -281,9 +281,11 @@ export function groundEntriesByTick(frames: readonly (readonly unknown[])[]): Gr
   let tick: number | null = null;
   // The plugin's timers start when it first sees an item: its ticks left then, counted down in real time.
   let seen = new Map<string, Pick<GroundEntry, 'despawnMs' | 'visibleMs'>>();
+  // Replay ms count from the first frame (the playback's clock); the frames carry epoch ms.
+  const first = frames.find((f) => typeof f[0] === 'number')?.[0] as number | undefined;
   for (const f of frames) {
     const ui = f[5] as { gi?: unknown; tk?: unknown } | null | undefined;
-    const ms = typeof f[0] === 'number' ? f[0] : 0;
+    const ms = typeof f[0] === 'number' ? f[0] - (first ?? 0) : 0;
     if (ui && typeof ui === 'object' && typeof ui.tk === 'number') tick = ui.tk;
     if (ui && typeof ui === 'object' && 'gi' in ui) {
       const now = new Map<string, GroundEntry>();

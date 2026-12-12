@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { parseReplay, replayOf } from '@/lib/clipReplay';
+import { partyOnly } from '@/lib/replay3d/privacy';
 import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
 
 import { codeGate, noStore, notFound } from '../gate';
@@ -14,5 +15,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
   const replay = await replayOf(g.clip.id);
   const parsed = replay ? parseReplay(replay.data) : null;
   if (!parsed) return notFound();
+  // Party members (older tapes) go as the in-party flag only.
+  partyOnly(parsed.frames as unknown[]);
   return NextResponse.json({ ...parsed, sound: await replaySoundModeOf(g.clip.ownerId) }, { headers: noStore });
 }

@@ -39,7 +39,7 @@ import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
 import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
 import * as THREE from 'three';
 
-import { actorStateAt, buildTimeline, CYCLE_MS, NO_START, seqDurationCycles, seqFramePos, seqPlayCycles, tickAt, type ActorState, type SeqTiming, type SeqTween } from './actors';
+import { actorStateAt, buildTimeline, CYCLE_MS, NO_START, seqDurationCycles, seqFramePos, seqPlayCycles, tickAt, type ActorState, type SeqTiming, type SeqTween, type Timeline } from './actors';
 import { actionStartFromClient, clientPhases, poseFromClient } from './clientPhases';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
@@ -116,6 +116,8 @@ export interface Playback {
   onFrame(cb: (ms: number) => void): () => void;
   tickTime(i: number): number;
   tickAt(ms: number): number;
+  /** Every actor over the ticks as worked out now (actors.ts), rebuilt by extend: game sound is placed from it. */
+  timeline(): Timeline;
   actorPosition(key: string): THREE.Vector3 | null;
   /**
    * Every actor at replay time `ms` as the playback draws it (the client's walk/run steps and turn
@@ -1314,8 +1316,11 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       // Well out of view: nothing of it shows (and its frame need not be posed for its height).
       const feet = toScreen(cam, a.root.position, w, h);
       if (!feet || feet[0] < -w / 2 || feet[0] > w * 1.5 || feet[1] < -h / 2 || feet[1] > h * 1.5) continue;
-      // The model as posed now: icons and bar sink with a player who kneels or falls dead.
-      const height = a.mesh!.height;
+      // The model as posed now: icons and bar sink with a player who kneels or falls dead. An npc whose
+      // type sets its height (opcode 124: greater demons, black demons) hangs them off that instead,
+      // as the client's Actor height does (its bar at the height + 15, its hitsplats at half of it).
+      const set = st.npcId >= 0 ? (npcType(st.npcId)?.overheadHeight ?? -1) : -1;
+      const height = set > 0 ? set / 128 : a.mesh!.height;
       p.copy(a.root.position);
       p.y += height + 15 / 128;
       const head = toScreen(cam, p, w, h);
@@ -1671,6 +1676,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     actorPosition(key) {
       const a = actors.get(key);
       return a ? a.root.position.clone() : null;
+    },
+    timeline() {
+      return tl;
     },
     follow(key) {
       followKey = key;

@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { replayStreamChat, replayStreamChatBans, users } from '@/db/schema';
 import { BURST_MAX, BURST_WINDOW_MS, PERSON_GAP_MS, checkBody, cleanName, timeoutMinutes, waitFor } from '@/lib/eventChatRules';
 import { modRoleFor } from '@/lib/liveClips';
+import { offerChatToReel } from '@/lib/reelPush';
 import type { StreamRow } from '@/lib/liveStream';
 import { streamLive } from '@/lib/liveStreamRules';
 import { STREAM_CHAT_PAGE, isModRole, mayModerateStream, mayModerateUser } from '@/lib/liveViewerRules';
@@ -20,6 +21,8 @@ export interface ChatLine {
   name: string;
   body: string;
   mod: boolean;
+  /** Said by the streamer (the host tag). */
+  host: boolean;
   mine: boolean;
   userId: number | null;
   at: string;
@@ -64,7 +67,7 @@ export async function chatState(s: StreamRow, viewerId: number | null, afterId: 
   else if (!streamLive(s.endedAt?.getTime() ?? null, s.lastSeenAt.getTime(), now)) lock = 'The stream has ended.';
   else if (viewerId !== s.userId) lock = await blockOf(s.userId, viewerId, now);
   return {
-    lines: rows.reverse().map((r) => ({ id: r.id, name: r.name, body: r.body, mod: r.mod, mine: r.userId === viewerId, userId: moderator ? r.userId : null, at: r.at.toISOString() })),
+    lines: rows.reverse().map((r) => ({ id: r.id, name: r.name, body: r.body, mod: r.mod, host: r.userId === s.userId, mine: r.userId === viewerId, userId: moderator ? r.userId : null, at: r.at.toISOString() })),
     signedIn: viewerId != null,
     moderator,
     lock,
@@ -96,8 +99,11 @@ export async function sendLine(s: StreamRow, userId: number, raw: unknown, now =
   if (lastSent.size > 20_000) lastSent.clear();
   if (bursts.size > 20_000) bursts.clear();
   lastSent.set(key, now);
-  const [u] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, userId)).limit(1);
-  await db.insert(replayStreamChat).values({ streamId: s.id, userId, name: cleanName(u?.name), body: checked.body, fromMod: mod });
+  const [u] = await db.select({ name: users.displayName, banned: users.banned }).from(users).where(eq(users.id, userId)).limit(1);
+  const name = cleanName(u?.name);
+  await db.insert(replayStreamChat).values({ streamId: s.id, userId, name, body: checked.body, fromMod: mod });
+  // Into the streamer's game chat (Anvil Reel): a viewer's line, never their own, never from a banned account.
+  if (!owner && !u?.banned) await offerChatToReel(s.accountId, name, checked.body, now);
   return { ok: true };
 }
 

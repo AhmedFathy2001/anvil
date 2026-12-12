@@ -79,6 +79,11 @@ export interface ClipPrefs {
   liveDelay: number;
   /** Also go live when I record: starting a recording starts a stream too, and stopping it ends that stream. Off by default. */
   liveWithRec: boolean;
+  /**
+   * Low latency: at No delay only, Reel sends every tick and viewers play about a second behind (a
+   * bigger buffer only as the link needs it). Off by default; a delay always wins (liveLowLatencyOn).
+   */
+  liveLowLatency: boolean;
   /** Long recordings: a session runs up to 12 hours before carrying on in the next (lib/replaySessionRules SESSION_EXTENDED_MS), not 6. Off by default. */
   longSessions: boolean;
   /** Interfaces kept from live viewers (lib/replay3d/privacy HIDE_CHOICES): taken out on the server before a batch is kept. None by default. */
@@ -103,7 +108,7 @@ export function replayWindow(prefs: Pick<ClipPrefs, 'before' | 'after'>, momentA
   return { saveAt, back: saveAt - (momentAt - prefs.before * 1000) };
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false, longSessions: false, liveHide: [] };
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false, liveLowLatency: false, longSessions: false, liveHide: [] };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -155,10 +160,14 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     liveVis: readLiveVisibility(o.liveVis),
     liveDelay: readLiveDelay(o.liveDelay),
     liveWithRec: o.liveWithRec === true,
+    liveLowLatency: o.liveLowLatency === true,
     longSessions: o.longSessions === true,
     liveHide: normalizeHide(o.liveHide),
   };
 }
+
+/** Low latency is in force: switched on, and the stream has no delay (a delay always wins). */
+export const liveLowLatencyOn = (clips: Pick<ClipPrefs, 'liveLowLatency' | 'liveDelay'>): boolean => clips.liveLowLatency && clips.liveDelay === 0;
 
 /** One moment a clip shows, as stored on the clip and read for its caption. */
 export interface ClipMoment {

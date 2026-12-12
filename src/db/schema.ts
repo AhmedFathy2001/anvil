@@ -5995,6 +5995,16 @@ export const guestPresence = pgTable('guest_presence', {
   seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('guest_presence_clan_idx').on(t.clanId, t.seenAt)]);
 
+// What Anvil Reel last said about the person's OBS (lib/reelObs): the /reel/obs setup page ticks its
+// steps from this while the player follows along. One row per person (one OBS per PC); a row older
+// than OBS_STATUS_TTL_MS means Reel isn't running.
+export const reelObsStatus = pgTable('reel_obs_status', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  status: text('status').notNull(),
+  bufferSec: integer('buffer_sec'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 // The chat feed's sender-side idempotency: a retried item (same character, same plugin key) goes to
 // nobody twice. Swept after a couple of days (lib/chatFeed sweepChatFeed).
 // Also where plugin fact ids are remembered (lib/pluginFacts/factIdStore, keys starting `fact:`), so a

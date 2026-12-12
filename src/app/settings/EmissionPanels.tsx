@@ -859,8 +859,8 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           hint={
             <>
               Anvil Reel also saves a short video from OBS&rsquo;s replay buffer and posts it to Discord. Needs OBS running with its replay buffer and WebSocket server on.{' '}
-              <ClanLink href={CLIPS_GUIDE_HREF} className="text-gold hover:text-gold-light">
-                Set up OBS
+              <ClanLink href="/reel/obs" className="text-gold hover:text-gold-light">
+                Set up OBS step by step
               </ClanLink>
             </>
           }
@@ -935,6 +935,17 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
             disabled={busy || !p.clips.on}
             ariaLabel="Stream delay"
             className="w-48 shrink-0"
+          />
+        </PrefRow>
+        <PrefRow
+          title="Low latency"
+          hint="Viewers watch about a second behind your game instead of a few seconds: the plugin sends every game tick, and their buffer grows only if your connection needs it. Only with No delay: a stream delay always wins."
+        >
+          <Switch
+            checked={p.clips.liveLowLatency && p.clips.liveDelay === 0}
+            onChange={(v) => saveClips({ liveLowLatency: v })}
+            disabled={busy || !p.clips.on || p.clips.liveDelay !== 0}
+            label="Low latency"
           />
         </PrefRow>
         <PrefRow title="Also go live when I record" hint="Starting a recording starts a live stream too, and stopping it ends that stream. A stream you started on its own keeps going.">

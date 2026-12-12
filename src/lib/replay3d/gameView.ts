@@ -405,12 +405,17 @@ export function othersTracks(frames: readonly (readonly unknown[])[], times: rea
       }
     }
   }
-  // The ticks' own recorded spots anchor each track, keeping the pose drawn around them.
+  // The ticks' own recorded spots anchor each track, with the tick's own pose: the samples are only taken
+  // when something changed and at most 10 a tick (Reel stops sampling ~500 ms in), so a stop late in a tick
+  // is often never sampled. Holding the last sample's pose there walked a standing NPC in place until it
+  // next moved. Ticks without a pose keep the one drawn around them.
   frames.forEach((f, i) => {
     if (!Array.isArray(f[2])) return;
     for (const a of f[2] as unknown[][]) {
       const tr = Array.isArray(a) && typeof a[0] === 'string' ? out.get(a[0]) : undefined;
-      if (tr && typeof a[2] === 'number' && typeof a[3] === 'number') tr.push({ t: times[i] ?? 0, x: a[2], y: a[3], orientation: (typeof a[4] === 'number' ? a[4] : 0) & 2047 });
+      if (!tr || typeof a[2] !== 'number' || typeof a[3] !== 'number') continue;
+      const pose = typeof a[6] === 'number' && Number.isInteger(a[6]) && a[6] >= 0 ? a[6] : undefined;
+      tr.push({ t: times[i] ?? 0, x: a[2], y: a[3], orientation: (typeof a[4] === 'number' ? a[4] : 0) & 2047, ...(pose !== undefined ? { pose } : {}) });
     }
   });
   for (const tr of out.values()) {

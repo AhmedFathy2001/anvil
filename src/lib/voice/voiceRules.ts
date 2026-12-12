@@ -70,6 +70,17 @@ export const VOICE_CLOCK_SAMPLES_MAX = 200;
 export const VOICE_CLOCK_EVERY_MS = 5_000;
 /** Live voice frames: about this long each. */
 export const VOICE_LIVE_FRAME_MS = 200;
+
+/**
+ * Whether the live packets waiting (oldest first, tape ms each) make a frame to send now: a frame's
+ * worth has built up. Asked as each encoded packet comes in, so sending never waits on a timer: a
+ * voice page in a background tab has its timers held back by the browser (once a second, then once a
+ * minute), and frames sent in late bursts arrive behind the delay's edge and are refused.
+ */
+export function liveFlushDue(packets: readonly { at: number }[], frameMs = VOICE_LIVE_FRAME_MS): boolean {
+  if (!packets.length) return false;
+  return packets[packets.length - 1].at - packets[0].at >= frameMs - 20;
+}
 /** Voice plays at about normal speed only; a live catch-up (a few percent) still counts. */
 export const VOICE_SPEED_TOLERANCE = 0.12;
 /** Recorded segments are fetched this far ahead of the playhead, and decoded once this close. */

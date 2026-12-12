@@ -34,6 +34,7 @@ import {
   mayModerateUser,
   mayRecut,
   momentAt,
+  momentsSeen,
   nextCamera,
   nextFollow,
   readClipLength,
@@ -219,6 +220,21 @@ test('moments: kills, deaths, levels and worthwhile loot, at their tick’s own 
   assert.equal(stepMoment(m, NOW + 5000, 1), null);
 });
 
+test('moments show only once the picture has played them, never from the buffer ahead of it', () => {
+  // The page holds a few seconds more than it shows (the jitter buffer): a kill in that stretch is not
+  // in the Feed, nor on the bar, until the picture gets there.
+  const list = [
+    { ms: NOW + 600, kind: 'kill' as const, label: 'Verzik down' },
+    { ms: NOW + 1800, kind: 'drop' as const, label: 'Avernic defender hilt', rare: true },
+    { ms: NOW + 5000, kind: 'death' as const, label: 'Pip died' },
+  ];
+  assert.deepEqual(momentsSeen(list, NOW).map((m) => m.label), []);
+  assert.deepEqual(momentsSeen(list, NOW + 1800).map((m) => m.label), ['Verzik down', 'Avernic defender hilt']);
+  assert.equal(momentsSeen(list, NOW + 9000).length, 3);
+  // Not started yet: nothing.
+  assert.deepEqual(momentsSeen(list, null), []);
+});
+
 test('who to follow: the streamer first, the rest nearest first, names when known, the dead dimmed not dropped', () => {
   const frames = [[NOW, 0, [['me', -1, 0, 0], ['p3', -1, 1000, 0], ['p2', -1, 100, 0], ['n7', 8360, 50, 50], ['p4', -1, 500, 0]]]];
   const list = followChoices(frames, { key: 'me', name: 'Iron Tavi' }, new Map([['p3', 'Gudrik']]), new Set(['p4']));
@@ -226,8 +242,8 @@ test('who to follow: the streamer first, the rest nearest first, names when know
     list.map((c) => [c.key, c.name, c.role, c.dead]),
     [
       ['me', 'Iron Tavi', 'Streamer', false],
-      ['p2', 'Player 2', '', false],
-      ['p4', 'Player 3', '', true],
+      ['p2', 'Nearby player 1', '', false],
+      ['p4', 'Nearby player 2', '', true],
       ['p3', 'Gudrik', '', false],
     ],
   );
@@ -275,4 +291,22 @@ test('stream chat moderation: the streamer and their mods; a mod never over the 
   assert.ok(mayModerateUser({ userId: 1, owner: true }, { userId: 4, owner: false, mod: true }));
   assert.equal(mayModerateUser({ userId: 3, owner: false }, { userId: 1, owner: true, mod: false }), false);
   assert.equal(mayModerateUser({ userId: 3, owner: false }, { userId: 3, owner: false, mod: false }), false);
+});
+
+// ── The end of a stream ─────────────────────────────────────────────────────────────────────────
+
+test('endedAtLogout: the newest tabs field with the logout tab open', async () => {
+  const { endedAtLogout, liveEndLine } = await import('../src/lib/liveViewerRules');
+  const f = (ms: number, ui: unknown) => [ms, 0, [], null, null, ui, 0];
+  // Beta stream 5's end: the last frame opens the logout tab, then nothing more comes.
+  assert.equal(endedAtLogout([f(1, { tabs: [1, 1, 3] }), f(2, { tk: 1 }), f(3, { tabs: [1, 1, 10], wo: [161, 182] })]), true);
+  // The logout tab opened earlier and left open: still read from the newest tabs field.
+  assert.equal(endedAtLogout([f(1, { tabs: [1, 1, 10] }), f(2, { tk: 2 }), f(3, null)]), true);
+  // Opened then closed again: not a logout.
+  assert.equal(endedAtLogout([f(1, { tabs: [1, 1, 10] }), f(2, { tabs: [1, 1, 3] })]), false);
+  // Nothing about tabs, or nothing at all.
+  assert.equal(endedAtLogout([f(1, { tk: 1 })]), false);
+  assert.equal(endedAtLogout([]), false);
+  assert.equal(liveEndLine('dead person', true), 'dead person logged out.');
+  assert.equal(liveEndLine('dead person', false), 'dead person’s stream has ended.');
 });

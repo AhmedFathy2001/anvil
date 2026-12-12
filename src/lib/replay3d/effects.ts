@@ -366,6 +366,14 @@ export function hitStart(h: readonly unknown[], gc: unknown, tickMs: number, sho
   return tickMs + (Math.max(shown, gone - Math.round(showMs / CYCLE_MS)) - gc) * CYCLE_MS;
 }
 
+/**
+ * Where the client puts a hitsplat about its point (half the actor's height, plus its slot's offset):
+ * every sprite's top SPLAT_TOP rows above it, the number's baseline SPLAT_BASELINE rows below that top
+ * (then the type's text offset). Read from the client's own hitsplat drawing, not guessed.
+ */
+export const SPLAT_TOP = 12;
+export const SPLAT_BASELINE = 15;
+
 /** The client's spot offsets (screen pixels, before scaling) for hitsplat slots 0-3. */
 export const HITSPLAT_SLOTS: readonly [number, number][] = [
   [0, 0],
@@ -555,8 +563,10 @@ export class HitsplatArt {
 
   /**
    * One hitsplat (sprites and number) drawn at the game's own size, pixel for pixel, as the client
-   * lays it out: icon, left cap, the middle tiled under the text, right cap, all centred on one line.
-   * Null when the type has no sprites (the caller draws a plain disc).
+   * lays it out: icon, left cap, the middle tiled under the text, right cap, on one line. The client
+   * draws every sprite with its canvas top at the same row (SPLAT_TOP above the splat's point) and the
+   * number's baseline SPLAT_BASELINE below that row, moved by the type's text offset; the canvas made
+   * here starts at that row. Null when the type has no sprites (the caller draws a plain disc).
    */
   splat(t: HitsplatType, text: string): HTMLCanvasElement | null {
     const key = `${t.icon},${t.left},${t.middle},${t.right},${t.font},${t.textColour},${t.textOffsetY},${text}`;
@@ -572,35 +582,33 @@ export class HitsplatArt {
       const fw = (f: SpriteFrame | null) => (f ? f.canvasWidth : 0);
       const midW = mid ? Math.max(tw, fw(mid)) : 0;
       const width = fw(icon) + fw(left) + midW + fw(right);
-      const height = Math.max(...[icon, left, mid, right].map((f) => (f ? f.canvasHeight : 0)), font ? font.ascent + 2 : 0);
+      const baseline = SPLAT_BASELINE + t.textOffsetY;
+      const height = Math.max(...[icon, left, mid, right].map((f) => (f ? f.canvasHeight : 0)), font ? baseline + font.maxDescent + 1 : 0);
       const sf = new Surface(width, height);
       let x = 0;
       const put = (f: SpriteFrame | null) => {
         if (!f) return;
-        sf.sprite(f, x, Math.floor((height - f.canvasHeight) / 2));
+        sf.sprite(f, x, 0);
         x += f.canvasWidth;
       };
       put(icon);
       put(left);
       const textX = mid ? x + ((midW - tw) >> 1) : icon && !left && !right ? (width - tw) >> 1 : x;
       if (mid) {
-        for (let px = 0; px < midW; px += mid.canvasWidth) sf.sprite(mid, x + Math.min(px, midW - mid.canvasWidth), Math.floor((height - mid.canvasHeight) / 2));
+        for (let px = 0; px < midW; px += mid.canvasWidth) sf.sprite(mid, x + Math.min(px, midW - mid.canvasWidth), 0);
         x += midW;
       }
       put(right);
       if (font && text) {
-        // The number centred on the splat's visible pixels (its sprites' canvases carry empty rows and
-        // columns), then nudged by the type's own text offset.
+        // Across: the number centred on the splat's visible pixels (its sprites' canvases carry empty
+        // columns). Down: on the client's baseline (centring it on the sprite put it a row or two low).
         const at = (mid ? [x - fw(right) - midW, midW] : [0, width]) as [number, number];
         const box = opaqueBox(sf, at[0], at[0] + at[1]);
         const probe = new Surface(tw + 2, font.ascent + 6);
         font.draw(probe, text, 0, font.ascent, t.textColour);
         const tb = opaqueBox(probe, 0, probe.width);
-        if (box && tb) {
-          const tx = Math.round((box.x0 + box.x1) / 2 - (tb.x0 + tb.x1) / 2);
-          const ty = Math.round((box.y0 + box.y1) / 2 - (tb.y0 + tb.y1) / 2) + t.textOffsetY;
-          font.draw(sf, text, tx, ty + font.ascent, t.textColour);
-        } else font.draw(sf, text, textX, Math.floor((height + font.ascent) / 2) + t.textOffsetY, t.textColour);
+        const tx = box && tb ? Math.round((box.x0 + box.x1) / 2 - (tb.x0 + tb.x1) / 2) : textX;
+        font.draw(sf, text, tx, baseline, t.textColour);
       }
       const c = document.createElement('canvas');
       c.width = width;
@@ -750,7 +758,7 @@ function t0Font(art: HitsplatArt, hitTypes: number[]): number {
 const FALLBACK_COLOURS: Record<number, string> = { 12: '#2b5fbf', 13: '#2b5fbf', 65: '#2f8f2f', 5: '#1d6b63', 4: '#c8a000', 6: '#b04ab4' };
 
 /**
- * Draws one hitsplat centred at (x, y) (CSS pixels), `c` cycles in, `s` times its game size. The
+ * Draws one hitsplat about its point (x, y) (CSS pixels: centred across, its top SPLAT_TOP game pixels above), `c` cycles in, `s` times its game size. The
  * splat is built at the game's size and scaled without smoothing, so edges stay crisp.
  */
 export function drawHitsplat(ctx: CanvasRenderingContext2D, art: HitsplatArt | null, hit: HitEvent, x: number, y: number, c: number, s: number): void {
@@ -771,7 +779,7 @@ export function drawHitsplat(ctx: CanvasRenderingContext2D, art: HitsplatArt | n
     ctx.imageSmoothingEnabled = false;
     const w = img.width * s;
     const h = img.height * s;
-    ctx.drawImage(img, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
+    ctx.drawImage(img, Math.round(x - w / 2), Math.round(y - SPLAT_TOP * s), w, h);
   } else {
     // No art: a round splat in the type's colour.
     const r = 11 * s;

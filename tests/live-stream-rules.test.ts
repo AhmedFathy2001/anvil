@@ -33,7 +33,7 @@ import {
   windowPlan,
   type RingBatch,
 } from '../src/lib/liveStreamRules.ts';
-import { CLIP_DEFAULTS, normalizeClipPrefs } from '../src/lib/clipRules.ts';
+import { CLIP_DEFAULTS, liveLowLatencyOn, normalizeClipPrefs } from '../src/lib/clipRules.ts';
 import { recCard, streamCard } from '../src/lib/pluginUi/recUi.ts';
 
 const NOW = 1_800_000_000_000;
@@ -202,6 +202,11 @@ test('settings: visibility and delay read safely; defaults public, 1 min, not wi
   const n = normalizeClipPrefs({ obs: false, on: true, liveVis: 'link', liveDelay: 0, liveWithRec: true });
   assert.deepEqual([n.liveVis, n.liveDelay, n.liveWithRec], ['link', 0, true]);
   assert.equal(normalizeClipPrefs({ liveWithRec: 'yes' }).liveWithRec, false);
+  assert.equal(CLIP_DEFAULTS.liveLowLatency, false);
+  assert.equal(normalizeClipPrefs({ liveLowLatency: true }).liveLowLatency, true);
+  assert.equal(normalizeClipPrefs({ liveLowLatency: 1 }).liveLowLatency, false);
+  assert.equal(liveLowLatencyOn({ liveLowLatency: true, liveDelay: 0 }), true);
+  assert.equal(liveLowLatencyOn({ liveLowLatency: true, liveDelay: 60 }), false, 'a delay always wins');
 });
 
 test('stream address: 22 base64url characters only', () => {

@@ -14,6 +14,8 @@ export const LIVE_BATCH_MAX_TICKS = 100;
 export const LIVE_BATCH_MAX_SPAN_MS = 65_000;
 /** Batches per minute per person (one client sends about 50). */
 export const LIVE_BATCHES_PER_MIN = 120;
+/** Low latency sends every tick (100 a minute) and tries a lost one again: more room. */
+export const LIVE_BATCHES_PER_MIN_LOW = 240;
 /** Streams a person may start in a day. */
 export const LIVE_STREAMS_PER_DAY = 40;
 /** The longest stream (a new one starts after it). */

@@ -274,6 +274,18 @@ export function liveMoments(frames: readonly (readonly unknown[])[], events: rea
   return out.length > max ? out.slice(out.length - max) : out;
 }
 
+/**
+ * The moments the picture has played (`headMs`: the game time on screen; null before it starts). The
+ * page holds the jitter buffer's few seconds beyond the picture: a moment there is not shown (Feed or
+ * bar) until the picture reaches it, or the Feed tells what is about to happen. `list` is in time order.
+ */
+export function momentsSeen<T extends { ms: number }>(list: readonly T[], headMs: number | null): T[] {
+  if (headMs == null) return [];
+  let n = 0;
+  while (n < list.length && list[n].ms <= headMs) n++;
+  return list.slice(0, n);
+}
+
 /** A moment's place on the bar, 0..1 of the held stretch (null: outside it). */
 export function momentAt(ms: number, firstMs: number, newestMs: number): number | null {
   if (newestMs <= firstMs || ms < firstMs || ms > newestMs) return null;
@@ -320,8 +332,9 @@ export const FOLLOW_MAX = 9;
 
 /**
  * Who the camera may follow: the streamer first, then the other players on the newest tick, nearest
- * first. A player named on the tape (a death line, a party list) shows their name, else "Player 2"
- * and on. A player whose death is the last thing heard of them in the held stretch is dimmed, not
+ * first. A player shows a name only where the recording had it on screen (`names`: Player Indicators'
+ * names over them or on the minimap, overlays/drawnNames; a death line in the chat box), else
+ * "Nearby player 1" and on, nearest first. Names are never looked up anywhere else. A player whose death is the last thing heard of them in the held stretch is dimmed, not
  * dropped. `frames`: the held ticks ([ms, plane, actors]); actors are [key, npcId (-1 a player), x, y].
  */
 export function followChoices(
@@ -343,11 +356,11 @@ export function followChoices(
     .filter((p) => p.key !== meKey)
     .sort((a, b) => (self ? Math.hypot(a.x - self.x, a.y - self.y) - Math.hypot(b.x - self.x, b.y - self.y) : a.key.localeCompare(b.key)));
   const out: FollowChoice[] = [{ key: meKey, name: me.name, role: 'Streamer', dead: deadKeys.has(meKey) }];
-  let n = 1;
+  let n = 0;
   for (const p of others) {
     if (out.length >= FOLLOW_MAX) break;
     n += 1;
-    out.push({ key: p.key, name: names.get(p.key) ?? `Player ${n}`, role: '', dead: deadKeys.has(p.key) });
+    out.push({ key: p.key, name: names.get(p.key) ?? `Nearby player ${n}`, role: '', dead: deadKeys.has(p.key) });
   }
   return out;
 }
@@ -358,6 +371,30 @@ export function nextFollow(list: readonly FollowChoice[], cur: string | null): s
   const i = list.findIndex((c) => c.key === cur);
   return list[(i + 1) % list.length].key;
 }
+
+// ── The end of a stream ─────────────────────────────────────────────────────────────────────────
+
+/** The logout tab's index in Reel's `tabs` field (its third entry is the side tab open). */
+const LOGOUT_TAB = 10;
+
+/**
+ * Whether a stream stopped with the logout tab open: the streamer logged out (Reel ends its stream at
+ * the login screen and sends nothing more, no marker). Read from the newest `tabs` the frames carry
+ * (a joined window carries the tab open before it in its first frame). False when none says so (idle
+ * timeout, lost connection, the Stop button): then the card just says the stream ended.
+ */
+export function endedAtLogout(frames: readonly (readonly unknown[])[]): boolean {
+  for (let i = frames.length - 1; i >= 0; i--) {
+    const ui = frames[i]?.[5];
+    if (!ui || typeof ui !== 'object' || Array.isArray(ui)) continue;
+    const tabs = (ui as Record<string, unknown>).tabs;
+    if (Array.isArray(tabs) && typeof tabs[2] === 'number') return tabs[2] === LOGOUT_TAB;
+  }
+  return false;
+}
+
+/** The ended card's line. */
+export const liveEndLine = (rsn: string, loggedOut: boolean): string => (loggedOut ? `${rsn} logged out.` : `${rsn}’s stream has ended.`);
 
 // ── Keys ────────────────────────────────────────────────────────────────────────────────────────
 

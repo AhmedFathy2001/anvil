@@ -28,6 +28,7 @@ const CORE: readonly (readonly [keyof PluginSettings, string, string])[] = [
   ['aggro', 'npcUnaggroArea', 'NPC Aggression Timer'],
   ['opponent', 'opponentinfo', 'Opponent Information'],
   ['mouse', 'mousehighlight', 'Mouse Tooltips'],
+  ['itemStats', 'itemstat', 'Item Stats'],
   ['regen', 'regenmeter', 'Regeneration Meter'],
   ['interact', 'interacthighlight', 'Interact Highlight'],
   ['players', 'playerindicators', 'Player Indicators'],

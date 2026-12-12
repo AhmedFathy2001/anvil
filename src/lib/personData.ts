@@ -270,6 +270,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   own('user_twitch_links', 'user_id', 'linked Twitch account', ex('linked_accounts', 'twitch_login', 'linked_at', 'clip_my_moments')),
   own('clips', 'user_id', 'their OBS clips: where Discord has each one, and the video kept in private storage', ex('clips', 'status', 'moments', 'save_at', 'dest_kind', 'posted_at', 'video_bytes', 'video_stored_at', 'video_expired_at')),
   own('clip_storage_state', 'user_id', 'how full their clip storage is and which warnings they got'),
+  own('reel_obs_status', 'user_id', 'what Anvil Reel last said about their OBS, for the /reel/obs setup page'),
   e('clips', 'account_id', 'account', 'delete', 'sql', 'the character each clip is of'),
   // Anvil Reel (drizzle/0363): the day-long record of what each plugin reported, to keep one copy of each moment.
   e('plugin_event_claims', 'account_id', 'account', 'delete', 'sql', 'what each plugin reported for the character in the last day, to keep one copy of each moment'),

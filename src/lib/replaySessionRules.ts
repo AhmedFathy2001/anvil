@@ -6,6 +6,7 @@
  * joins any stretch of them back into one replay. No database here: tested in tests/replay-sessions.
  */
 import { BOSSES } from '@/lib/constants';
+import { partyOnly } from '@/lib/replay3d/privacy';
 import type { DeathOptions } from '@/lib/studio/deaths';
 import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
 import { LOOT_KEEP_MIN, lootShown, type LootOptions } from '@/lib/studio/loot';
@@ -514,7 +515,8 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
         // Before the window (a tick two chunks both hold adds its lines once).
         if (ms < fromMs && ms > chatAt) {
           chatAt = ms;
-          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat].slice(-WINDOW_CHAT_LINES);
+          // Each with the time it came (a 4th element): Chat Timestamps and join/leave expiry go by it.
+          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat.map((l) => (Array.isArray(l) && l.length === 3 ? [...l, ms] : l))].slice(-WINDOW_CHAT_LINES);
         }
         continue;
       }
@@ -564,6 +566,8 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
       last = ms;
     }
   }
+  // Kept before party members were turned into a flag (lib/replay3d/privacy partyOnly): never served.
+  partyOnly(frames);
   return frames.length ? { v: 1, frames, looks } : null;
 }
 

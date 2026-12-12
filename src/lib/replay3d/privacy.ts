@@ -40,8 +40,13 @@ export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui
   return out;
 }
 
-/** The HUD fields a live viewer is sent (each frame's 6th element); any other field is dropped, so a new one stays private until added here. */
-const LIVE_FIELDS = new Set(['cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec']);
+/**
+ * The HUD fields a live viewer is sent (each frame's 6th element); any other field is dropped, so a new one stays private until added here.
+ * vb: the varbits Reel reads for the redrawn overlays (reminders, xp drops, raids); py: whether the player was in a party
+ * (Party's status numbers draw only then; partyOnly turns an older tape's members into it first); hi: the item under the
+ * mouse (Item Stats' tooltip); tz: the streamer's UTC offset in minutes (Chat Timestamps' times as their client shows them).
+ */
+const LIVE_FIELDS = new Set(['cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz']);
 /** The fields an in-between interface change (`wf`) may carry. */
 const CHANGE_FIELDS = new Set(['cv', 'sl', 'wo', 'pin']);
 const isGroupKey = (k: string) => /^w\d+$/.test(k);
@@ -83,6 +88,26 @@ function scrubChat(v: unknown, world: boolean): unknown[] | null {
   return v
     .filter((l) => !(Array.isArray(l) && PM_TYPES.has(l[0] as number)))
     .map((l) => (world && Array.isArray(l) && typeof l[2] === 'string' ? [l[0], l[1], scrubWorld(l[2]), ...l.slice(3)] : l));
+}
+
+/**
+ * Party members' synced stats (`pm`: names, hitpoints, prayer, spec, vengeance) never leave the server: only
+ * whether the player was in a party (`py`: 1 or 0, as newer Reel builds send it themselves), which is all Party's
+ * status overlay needs (it draws the player's own numbers in a party). In place, top-level HUD patches only;
+ * returns whether anything changed.
+ */
+export function partyOnly(frames: unknown[]): boolean {
+  let changed = false;
+  for (const f of frames) {
+    if (!Array.isArray(f)) continue;
+    const u = f[5];
+    if (!u || typeof u !== 'object' || Array.isArray(u) || !('pm' in u)) continue;
+    const d = u as Record<string, unknown>;
+    if (!('py' in d)) d.py = Array.isArray(d.pm) && d.pm.length > 0 ? 1 : 0;
+    delete d.pm;
+    changed = true;
+  }
+  return changed;
 }
 
 /**
@@ -157,6 +182,7 @@ export function scrubPrivate(frames: unknown[], hider: boolean | null = null, hi
           }
         }
   }
+  if (partyOnly(frames)) changed = true;
   return { changed, hider: seen };
 }
 
@@ -164,15 +190,22 @@ export function scrubPrivate(frames: unknown[], hider: boolean | null = null, hi
  * A live batch made fit for viewers, in place: only the HUD fields viewers are sent (LIVE_FIELDS; in an
  * in-between change only interfaces and CHANGE_FIELDS), the streamer's hidden interfaces closed (each
  * `w<group>` empty, gone from `wo`, `side` and the in-between changes; the chat box hidden takes the chat
- * lines with it), then scrubPrivate (`hider` as there). Returns whether anything changed and World Hider after.
+ * lines with it), then scrubPrivate (`hider` as there). While a hidden interface is open the item under the
+ * mouse (`hi`) goes as none and the menu (`ix`) as shut: they would name what is in it. `hiddenOpen`: whether one
+ * was open as the batch before ended (null: not known, so open until this batch's `wo` says). Returns whether
+ * anything changed, World Hider after, and whether a hidden interface is open as the batch ends.
  */
 export function sanitizeLive(
   frames: unknown[],
   hide: ReadonlySet<number>,
   hider: boolean | null = null,
   hiderOf: (hash: string) => boolean | null = () => null,
-): { changed: boolean; hider: boolean | null } {
-  let changed = false;
+  hiddenOpen: boolean | null = null,
+): { changed: boolean; hider: boolean | null; hiddenOpen: boolean | null } {
+  // Party members to the in-party flag first (the field filter below would drop pm, and the flag with it).
+  let changed = partyOnly(frames);
+  // Whether a hidden interface is open (the recorded `wo` says, on change): null, not known yet, counts as open.
+  let open = hide.size ? hiddenOpen : false;
   const chatHidden = hide.has(162);
   const patch = (u: Record<string, unknown>, top: boolean) => {
     for (const k of Object.keys(u)) {
@@ -212,6 +245,30 @@ export function sanitizeLive(
     const u = f[5];
     if (!u || typeof u !== 'object' || Array.isArray(u)) continue;
     const d = u as Record<string, unknown>;
+    if (hide.size) {
+      // The open interfaces as this tick leaves them, and whether a hidden one was open at any point in it.
+      // The in-between changes first, the tick's own (its end) last.
+      let seen = open !== false;
+      const wos = [...(Array.isArray(d.wf) ? (d.wf as unknown[]).map((e) => (Array.isArray(e) && e[1] && typeof e[1] === 'object' ? (e[1] as Record<string, unknown>).wo : undefined)) : []), d.wo];
+      for (const wo of wos)
+        if (Array.isArray(wo)) {
+          open = wo.some((g) => hide.has(g as number));
+          if (open) seen = true;
+        }
+      // The item under the mouse and the menu say what is in a hidden interface (a banked item's name and id): not
+      // while one is open. The menu (its changes through the tick) is sent as shut, its mouse button kept, while one
+      // was open at any point of the tick; the item (as the tick ends) as none while one is open then.
+      if (seen) {
+        if ('hi' in d && d.hi !== -1 && open !== false) {
+          d.hi = -1;
+          changed = true;
+        }
+        if (Array.isArray(d.ix) && d.ix.length) {
+          d.ix = (d.ix as unknown[]).map((e) => (Array.isArray(e) ? [e[0], [0, 0, [], 0, 0, Array.isArray(e[1]) ? (e[1][5] ?? 0) : 0]] : e));
+          changed = true;
+        }
+      }
+    }
     patch(d, true);
     if (Array.isArray(d.wf))
       for (const e of d.wf as unknown[]) {
@@ -220,5 +277,5 @@ export function sanitizeLive(
       }
   }
   const s = scrubPrivate(frames, hider, hiderOf);
-  return { changed: s.changed || changed, hider: s.hider };
+  return { changed: s.changed || changed, hider: s.hider, hiddenOpen: open };
 }

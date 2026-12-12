@@ -78,5 +78,30 @@ export function installedOn(m: ReadonlyMap<string, string>, p: Pick<HubxPlugin, 
   if (v !== 'true' && p.enabledByDefault === false) return false;
   if (p.hubName == null) return true;
   const name = p.hubName;
-  return (m.get('runelite.externalPlugins') ?? '').split(',').some((s) => s.trim() === name);
+  const listed = (m.get('runelite.externalPlugins') ?? '').split(',').map((s) => s.trim());
+  if (listed.includes(name)) return true;
+  // Reel lists only the hub plugins named in REEL_LISTED_HUB (its DRAWN_HUB): for any other, an unlisted
+  // name says nothing, so its config group recorded as on (Reel records a hub plugin's group only while
+  // its switch isn't off and it has settings saved) stands for installed. A newer Reel that lists more
+  // names than these says what it lists, and then an unlisted one is not installed.
+  if (REEL_LISTED_HUB.has(name) || listed.some((n) => n && !REEL_LISTED_HUB.has(n))) return false;
+  const group = HUB_GROUPS[name];
+  return group != null && m.get(group) === 'on';
 }
+
+/** The hub plugins Reel lists in `runelite.externalPlugins` (SceneTape.DRAWN_HUB) when they are installed. */
+export const REEL_LISTED_HUB: ReadonlySet<string> = new Set(['world-hider', 'target-true-tile', 'better-npc-highlight', 'cox-additions', 'tile-packs', 'prayer-markers', 'custom-vital-bars']);
+
+/** The config group each redrawn hub plugin keeps its settings in (Reel's GROUPS), for those Reel doesn't list. */
+const HUB_GROUPS: Readonly<Record<string, string>> = {
+  'unpotted-reminder': 'unpottedreminder',
+  'customizable-xp-drops': 'CustomizableXPDrops',
+  'chat-fade': 'chatfade',
+  'tob-utilities': 'tobutilities',
+  tobqol: 'tobqol',
+  'tombs-of-amascut': 'tombsofamascut',
+  'thrall-helper': 'thrallhelper',
+  'vengeance-helper': 'vengeancehelper',
+  'crab-solver': 'crabsolver',
+  'cox-qol': 'CoxAdditions',
+};
