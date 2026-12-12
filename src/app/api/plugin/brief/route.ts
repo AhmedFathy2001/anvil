@@ -77,14 +77,17 @@ export async function GET(request: Request) {
 
   if (items.includes('weekly')) {
     const liveWeeklies = (cfg?.panel?.weeklies ?? []).filter((w) => w.status === 'active').slice(0, 2);
-    facts.weeklies = await Promise.all(
+    // Only competitions this character is entered in: a guest or a member who opted out would
+    // otherwise hear "not on the board yet" about a week they cannot be on.
+    const rows = await Promise.all(
       liveWeeklies.map(async (w) => {
         const url = new URL(request.url);
         url.pathname = '/api/plugin/weekly-leaderboard';
         url.search = `?id=${w.id}${me ? `&rsn=${encodeURIComponent(me.rsn)}` : ''}`;
         const r = await weeklyRoute(new Request(url, { headers: request.headers }));
         type Row = { rank: number; gained: number };
-        const b = r.ok ? ((await r.json()) as { entries?: Row[]; you?: Row | null }) : null;
+        const b = r.ok ? ((await r.json()) as { entries?: Row[]; you?: Row | null; entry?: { optedOut: boolean } | null }) : null;
+        if (!b?.entry || b.entry.optedOut) return null;
         const you = b?.you ?? null;
         const ahead = you && you.rank > 1 ? (b?.entries ?? []).find((e) => e.rank === you.rank - 1)?.gained ?? null : null;
         const kind = w.type === 'skill' ? 'SOTW' : w.type === 'efficiency' ? 'EOTW' : w.type === 'hunt' ? 'Item hunt' : 'BOTW';
@@ -97,6 +100,7 @@ export async function GET(request: Request) {
         };
       }),
     );
+    facts.weeklies = rows.filter((w) => w != null);
   }
 
   if (items.includes('clanEvents') && cfg?.activeClan?.slug) {

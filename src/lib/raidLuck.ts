@@ -121,9 +121,16 @@ export const DIRECT_RAID_REWARDS: Record<number, Record<string, number>> = {
   // raid, then 1/50 once you have one; scored at the first thread's base rate. Filed as a purple share
   // it read 1 in 350 (35 x 10), and a thread at 2 KC was called mega spooned.
   27279: { tombsOfAmascut: 10, tombsOfAmascutExpertMode: 10 },
+  // The four Keris partisan jewels: a tertiary roll in each raider's chest, 1/50 each (wiki: rising to
+  // 3/50 by 75 KC, no duplicates until all four are owned, then back to 1/50). Filed as purple shares
+  // they read 1 in 1,750 and a normal 511 KC log showed 39 of them as mega spooned.
+  27283: { tombsOfAmascut: 50, tombsOfAmascutExpertMode: 50 }, // Breach of the scarab
+  27285: { tombsOfAmascut: 50, tombsOfAmascutExpertMode: 50 }, // Eye of the corruptor
+  27289: { tombsOfAmascut: 50, tombsOfAmascutExpertMode: 50 }, // Jewel of the sun
+  30893: { tombsOfAmascut: 50, tombsOfAmascutExpertMode: 50 }, // Jewel of amascut
 };
 /** Direct rewards every raider rolls in their own chest, so no team range applies. */
-const PERSONAL_RAID_REWARDS = new Set<number>([27279]);
+const PERSONAL_RAID_REWARDS = new Set<number>([27279, 27283, 27285, 27289, 30893]);
 const RAID_PARTY_MAX = 5;
 
 /** A tier is bulk supply when it is a crowd the collection log almost entirely ignores. */
