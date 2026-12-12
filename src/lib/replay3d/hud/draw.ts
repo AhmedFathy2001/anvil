@@ -15,7 +15,7 @@ import { ByteBuffer } from '../rs/io/ByteBuffer';
 import { GlyphFont } from './font';
 import { scrollSampleAt, scrollSide } from './scroll';
 import { ICON_H, ICON_W, PALETTE_BRIGHTNESS, snapBrightness, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
-import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
+import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, MOD_ICONS, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
 import { mouseTooltipRegion } from '../overlays/tooltip';
 import { regenArc } from '../overlays/regen';
 
@@ -29,7 +29,9 @@ import { Surface } from './surface';
 import { cursorSurface } from './cursor';
 import type { CursorStyle } from '../overlays/parse';
 import type { ModelItem, SideItem } from './state';
-import { MODEL_PAD, WidgetModels } from './modelWidget';
+import { WidgetModels } from './modelWidget';
+import { rankChatIcon } from './chatIcons';
+import { decodeIntEnum, ENUM_GROUP, RANK_ICON_SIZE, rankIconPixels } from '../overlays/players';
 import { PIN_GROUP, pinScreen } from './pinScreen';
 import { parseLooks } from '../planner';
 import { drawItemExtras, drawStatusBars, EQUIPMENT_GROUP, type HudExtras } from './runelite';
@@ -245,7 +247,10 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
       unclip(sf);
     }
     else if (it.k === 'engine') continue;
-    else if (it.k === 'model') sf.pixels(a.widgetModels.sprite(it, undefined), x - MODEL_PAD, y - MODEL_PAD);
+    else if (it.k === 'model') {
+      const p = a.widgetModels.sprite(it, undefined);
+      if (p) sf.pixels(p, x + p.left, y + p.top);
+    }
     else if (it.k === 'box') {
       const alpha = 255 - Math.max(0, Math.min(255, it.opacity));
       const rows = scroll && inScrollColumns(it, scroll) ? ([scroll.top, scroll.bottom] as [number, number]) : null;
@@ -393,10 +398,41 @@ export class HudAssets {
     return f;
   }
 
+  private readonly chatIcons = new Map<number, SpriteFrame | null>();
+  private readonly enums = new Map<number, Map<number, number> | null>();
+
+  /** Chat icon `n` (`<img=n>`): a mod icon, else a rank icon RuneLite adds after them (chatIcons.ts). */
+  chatIcon(n: number): SpriteFrame | undefined {
+    const mod = this.frames(MOD_ICONS);
+    if (n < 0 || !mod) return undefined;
+    if (n < mod.length) return mod[n];
+    if (!this.chatIcons.has(n)) {
+      let out: SpriteFrame | null = null;
+      try {
+        const r = rankChatIcon(n, mod.length, (id) => {
+          if (!this.enums.has(id)) {
+            const f = this.cache.configArchive(ENUM_GROUP).getFile(id);
+            this.enums.set(id, f ? decodeIntEnum(f.data) : null);
+          }
+          return this.enums.get(id) ?? null;
+        });
+        const s = r ? this.frames(r.sprite)?.[0] : undefined;
+        if (r && s) out = { canvasWidth: RANK_ICON_SIZE, canvasHeight: RANK_ICON_SIZE, offsetX: 0, offsetY: 0, width: RANK_ICON_SIZE, height: RANK_ICON_SIZE, rgba: rankIconPixels(s.rgba, s.width, s.height, r.outline) };
+      } catch {
+        // The enums or sprites not fetched (prefetchHud fetches them for a replay that uses them).
+        return undefined;
+      }
+      this.chatIcons.set(n, out);
+    }
+    return this.chatIcons.get(n) ?? undefined;
+  }
+
   font(id: number): GlyphFont | null {
     if (!this.fonts.has(id)) {
       const f = this.frames(id);
-      this.fonts.set(id, f && f.length >= 256 ? new GlyphFont(f, this.cache.fontMetrics(id)) : null);
+      const font = f && f.length >= 256 ? new GlyphFont(f, this.cache.fontMetrics(id)) : null;
+      if (font) font.icon = (n) => this.chatIcon(n);
+      this.fonts.set(id, font);
     }
     return this.fonts.get(id) ?? null;
   }
@@ -1421,7 +1457,7 @@ function modelRegion(a: HudAssets, it: ModelItem, t: number, look: string | unde
     sf.pixels(p, 0, 0);
     modelSurfaces.set(p, sf);
   }
-  return { x: it.x - MODEL_PAD, y: it.y - MODEL_PAD, surface: sf };
+  return { x: it.x + p.left, y: it.y + p.top, surface: sf };
 }
 
 /** The resizable-modern regions, in interface pixels of the game window (drawHud scales them). */

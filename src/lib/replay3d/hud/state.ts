@@ -181,6 +181,11 @@ export interface ModelItem {
   rotZ: number;
   zoom: number;
   since: number;
+  /**
+   * An item shown as a model (a dialogue's item, older recordings recorded it as an item): turned, offset
+   * and pushed back as the item's own icon is (IF_SETOBJECT copies them; its zoom2d scaled to the widget's width).
+   */
+  objView?: boolean;
 }
 
 /** The model types drawn (RuneLite WidgetModelType); 5, another player's model, is never recorded. */
@@ -268,6 +273,23 @@ export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
     }
   }
   return items;
+}
+
+/**
+ * Chatbox dialogues whose item is a model component (IF_SETOBJECT on it), by group: its size. The client
+ * draws such an item as a model the component's size and writes no quantity (the dialogue scripts pass a
+ * zoom-like 400 as the quantity). Older recordings carry it as an item (no size), drawn as a model here.
+ */
+const DIALOG_ITEM_MODELS: ReadonlyMap<number, number> = new Map([
+  [193, 64], // one item ("A dark power emanates from the relic.")
+  [11, 50], // two items
+]);
+
+/** A dialogue's recorded items as the models the client draws them as (DIALOG_ITEM_MODELS); other groups unchanged. */
+export function dialogItemModels(group: number, items: SideItem[]): SideItem[] {
+  const size = DIALOG_ITEM_MODELS.get(group);
+  if (!size || !items.some((it) => it.k === 'item')) return items;
+  return items.map((it) => (it.k === 'item' ? { k: 'model', x: it.x, y: it.y, w: size, h: size, type: 4, id: it.id, anim: -1, rotX: 0, rotY: 0, rotZ: 0, zoom: 1, since: 0, objView: true } : it));
 }
 
 /** The boss health bar at the top (interface 303): it fades in and out as a whole. */
@@ -489,7 +511,7 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
   if (groups.length) {
     const side = new Map(next.side);
     for (const [g, v] of groups) {
-      const items = layerFaded(g, stampModels(notLaidOut(parseUiItems(v), side.get(g)), side.get(g), tick, npcOf));
+      const items = layerFaded(g, stampModels(notLaidOut(dialogItemModels(g, parseUiItems(v)), side.get(g)), side.get(g), tick, npcOf));
       if (!items.length) side.delete(g);
       // The client has a few dozen open at most; more is a broken or forged recording.
       else if (side.has(g) || side.size < MAX_UI_GROUPS) side.set(g, items);
@@ -843,6 +865,13 @@ function heldSteady(before: HudState, now: HudState, after: readonly HudState[],
   return { ...now, side, ui };
 }
 
+/** The interfaces a list nests, in order (state.ts SideItem 'nest'). */
+function nestedIn(items: readonly SideItem[]): string {
+  let out = '';
+  for (const it of items) if (it.k === 'nest') out += `${it.group},`;
+  return out;
+}
+
 /** `now`'s parts held steady against the states either side (steadyRebuilds), or null when none change. */
 function steadySide(
   before: ReadonlyMap<number, readonly SideItem[]>,
@@ -855,6 +884,9 @@ function steadySide(
     const b = before.get(g);
     const a = after[0].get(g);
     if (!b || !a || items === b || a === items) continue;
+    // Another interface nested in its place (a dialogue opened in the chatbox, its messages hidden for it): a
+    // change the client made, however short, never a rebuild.
+    if (nestedIn(items) !== nestedIn(b)) continue;
     if (items.length <= b.length * REBUILD_SHARE && items.length <= a.length * REBUILD_SHARE) (side ??= new Map(now)).set(g, b);
     else {
       const later = new Set<string>();

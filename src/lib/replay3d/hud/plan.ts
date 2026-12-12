@@ -4,10 +4,14 @@
  * RuneLite's gameval SpriteID (BSD-2-Clause), and the prayer bits were read from the cache's own
  * varbit configs (varp 83).
  */
+import { infoBoxFallbackIds } from '../overlays/infoBoxFallback';
 import { framePatch, MAX_CHANGE_PARTS, npcIndexOf, parseItems, parseSide, parseUiItems, patchGroups, EQ_SLOTS, INV_SLOTS, type SideItem } from './state';
 
 /** Fonts: one sprite group of 256 glyph frames each (the client's p11_full, p12_full, b12_full). */
 export const FONT = { P11: 494, P12: 495, B12: 496 } as const;
+
+/** The client's chat icons (`<img=n>`: the mod_icons sprite group, an icon a frame). */
+export const MOD_ICONS = 423;
 
 export const SPRITE = {
   /** Side panel stone background (190x261) and the resizable-mode stone rows above and below it. */
@@ -244,5 +248,7 @@ export interface HudNeeds {
 }
 
 export function hudNeeds(frames: readonly (readonly unknown[])[]): HudNeeds {
-  return { objIds: hudObjIds(frames), spriteIds: [...new Set([...hudSpriteIds(), ...hudSideSpriteIds(frames)])], models: hudModelNeeds(frames), pin: hudShowsPin(frames) };
+  // The info boxes shown without their image (older recordings) draw their timer's item or sprite instead.
+  const boxes = infoBoxFallbackIds(frames);
+  return { objIds: [...new Set([...hudObjIds(frames), ...boxes.objIds])], spriteIds: [...new Set([...hudSpriteIds(), ...hudSideSpriteIds(frames), ...boxes.spriteIds])], models: hudModelNeeds(frames), pin: hudShowsPin(frames) };
 }

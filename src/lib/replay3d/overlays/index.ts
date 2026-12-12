@@ -30,6 +30,8 @@ export interface PluginOverlays {
   lastBar(key: string, i: number): [number, number] | null;
   /** An info box image (`ibi`) decoded, or null while it isn't (or isn't recorded, or there is no DOM). */
   image(key: string): HTMLImageElement | null;
+  /** Whether the recording carries the info box image `key` at all (else its name's fallback is drawn). */
+  recorded(key: string): boolean;
 }
 
 /** For a replay's frames, or null when it recorded no plugin settings. */
@@ -81,6 +83,10 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
         for (const a of acts) if (Array.isArray(a) && a[0] === key && typeof a[9] === 'number' && a[9] > 0 && typeof a[8] === 'number') return [a[8], a[9]];
       }
       return null;
+    },
+    recorded(key) {
+      pngs ??= infoBoxImages(frames);
+      return pngs.has(key);
     },
     image(key) {
       if (!decoded.has(key)) {
