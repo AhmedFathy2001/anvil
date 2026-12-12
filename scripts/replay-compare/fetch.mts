@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
+import { decodeTape } from "../../src/lib/reelTape.ts";
 import { OUT } from "./paths.mts";
 
 const args = process.argv.slice(2);
@@ -69,7 +70,8 @@ const chunks = body
     const [seq, b64] = r.split(":");
     return {
       seq: Number(seq),
-      replay: JSON.parse(gunzipSync(Buffer.from(b64, "base64")).toString()),
+      // A v2 tape (lib/reelTape) as frames.
+      replay: decodeTape(JSON.parse(gunzipSync(Buffer.from(b64, "base64")).toString())) ?? { v: 1, frames: [] },
     };
   });
 

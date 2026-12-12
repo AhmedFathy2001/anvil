@@ -7,11 +7,11 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { gzipSync } from 'node:zlib';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
 import { CLIP_DEFAULTS } from '../src/lib/clipRules.ts';
+import { writeTape } from '../src/lib/tapeCodec.ts';
 
 const DB = useTestDatabase('live-stream-db');
 
@@ -33,7 +33,8 @@ async function person(clips: Partial<typeof CLIP_DEFAULTS> = {}): Promise<{ user
 }
 
 const tick = (ms: number, hud: Record<string, unknown> | null = null) => [ms, 0, [['me', -1, 6400, 6400, 0, -1, 808]], [], [], hud, 1];
-const gz = (frames: unknown[]) => gzipSync(Buffer.from(JSON.stringify({ v: 1, frames, looks: {} })));
+// A batch as the recorder sends it: a v2 tape (lib/reelTape).
+const gz = (frames: unknown[]) => writeTape({ v: 1, frames: frames as unknown[][], looks: {} });
 
 before(async () => {
   await resetDatabase(DB);

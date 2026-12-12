@@ -8,7 +8,9 @@ import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { hiddenGroups, sanitizeLive } from '@/lib/replay3d/privacy';
-import { prepareImages } from '@/lib/replayImageStore';
+import { noteTapeAssets, settingsValues, type AssetNeed } from '@/lib/replayAssets';
+import { putSettings, tapeRefs } from '@/lib/replayAssetRules';
+import { readTape } from '@/lib/tapeCodec';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import {
   LIVE_BATCH_MAX_BYTES,
@@ -41,7 +43,7 @@ import {
  * one process's memory. The delay is applied here, on every read.
  */
 
-export type BatchStore = { ok: true; key: string; dup: boolean } | { ok: false; status: number; error: string };
+export type BatchStore = { ok: true; key: string; dup: boolean; need: AssetNeed } | { ok: false; status: number; error: string };
 
 const newKey = () => randomBytes(16).toString('base64url');
 
@@ -52,15 +54,18 @@ const newKey = () => randomBytes(16).toString('base64url');
  */
 export async function storeLiveBatch(t: LiveToken, userId: number, accountId: number, clanId: number | null, gz: Buffer, now = Date.now()): Promise<BatchStore> {
   if (gz.length === 0 || gz.length > LIVE_BATCH_MAX_BYTES) return { ok: false, status: 413, error: 'Batch too large' };
-  const parsed = parseReplay(gz) as LooseReplay | null;
+  // A v2 tape (lib/reelTape). The ring keeps it as frames (v1 JSON): every viewer's read takes ticks out of
+  // it, and it is gone within minutes, so it is never stored as sent.
+  const parsed = readTape(gz) as LooseReplay | null;
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
+  const refs = tapeRefs(parsed.frames);
   const sum = batchSummary(parsed.frames, t, now);
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
   // The interfaces the streamer keeps from viewers (read each batch: a change applies at once).
   const hide = hiddenGroups((await getNotifyPrefs(userId)).clips.liveHide);
-  // The info box images go to the shared store (lib/replayImageStore) before the transaction, so no
-  // upload ever holds it; they are swapped for references only after the scrub below.
-  const images = await prepareImages(parsed.frames as unknown[]);
+  // Settings named by reference put in (viewers fetch nothing else); one not held is left out (fail
+  // closed: without them World Hider counts as on, as the stream last said or unknown).
+  putSettings(parsed.frames, await settingsValues(userId, refs.rl));
 
   let opened = false;
   const out = await db.transaction(async (tx) => {
@@ -108,9 +113,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
     // no private messages, and no world number unless World Hider was seen off (kept on the stream: a batch
     // without the plugin settings goes by the last that had them) (lib/replay3d/privacy).
     const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider);
-    // Then the info box images stored once are named, not carried (lib/replayImageStore).
-    const shared = images.swap(parsed.frames as unknown[]);
-    const data = scrub.changed || shared > 0 ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
+    const data = gzipSync(Buffer.from(JSON.stringify(parsed)));
     if (data.length > LIVE_BATCH_MAX_BYTES) return { ok: false as const, status: 413, error: 'Batch too large' };
     if (scrub.hider !== s.worldHider) await tx.update(replayStreams).set({ worldHider: scrub.hider }).where(eq(replayStreams.id, s.id));
     const put = await tx
@@ -146,7 +149,15 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   });
   // A stream starting tidies the rest (the daily cron does too): quiet streams end, played-out rings go.
   if (opened) void purgeStreams(new Date(now)).catch((e: unknown) => log.warn('live-stream.purge-failed', { message: (e as Error).message }));
-  return out;
+  if (!out.ok) return out;
+  // Only now, the batch kept: what it names is marked seen, and what the site lacks is asked for.
+  let need: AssetNeed = { img: [], rl: [] };
+  try {
+    need = await noteTapeAssets(userId, refs, now);
+  } catch (err) {
+    log.warn('replay-assets.note-fail', { userId }, err);
+  }
+  return { ...out, need };
 }
 
 export type StreamRow = typeof replayStreams.$inferSelect & { rsn: string; ownerHidden: boolean };

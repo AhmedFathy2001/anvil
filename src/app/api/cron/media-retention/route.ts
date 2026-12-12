@@ -5,6 +5,7 @@ import { eventsNeedingNotice, sendPurgeNotice } from '@/lib/eventMediaNotice';
 import { huntsDueForPurge, huntsNeedingNotice, purgeHuntMedia, sendHuntPurgeNotice } from '@/lib/huntMediaRetention';
 import { log } from '@/lib/logger';
 import { purgeStreams } from '@/lib/liveStream';
+import { sweepAssets } from '@/lib/replayAssets';
 import { purgeOldSessions } from '@/lib/replaySession';
 import { purgeVoice } from '@/lib/voice/voiceStore';
 import { pruneReplayProblems } from '@/lib/replayProblems';
@@ -56,6 +57,11 @@ export async function GET(request: Request) {
     log.warn('media-retention.voice-failed', {}, e);
     return null;
   });
+  // Shared info box images and plugin settings no tape has named for a session's 90 days and a week (lib/replayAssets).
+  const tapeAssets = await sweepAssets(now, { dryRun }).catch((e: unknown) => {
+    log.warn('media-retention.tape-assets-failed', {}, e);
+    return null;
+  });
   // Replay rendering problems and viewers' reports of them (with screenshots): 30 days (lib/replayProblems).
   const replayProblems = await pruneReplayProblems(now, { dryRun }).catch((e: unknown) => {
     log.warn('media-retention.replay-problems-failed', {}, e);
@@ -63,5 +69,5 @@ export async function GET(request: Request) {
   });
   const files = results.reduce((t, r) => t + r.files, 0) + hunts.reduce((t, r) => t + r.files, 0);
   log.info('media-retention.tick', { dryRun, notices: notices.length + huntNotices.length, events: results.length, hunts: hunts.length, files, sessions: sessions.sessions, streamBatches: streams.batches });
-  return NextResponse.json({ success: true, dryRun, notices, huntNotices, events: results.length, hunts, files, results, sessions, streams, voice, replayProblems });
+  return NextResponse.json({ success: true, dryRun, notices, huntNotices, events: results.length, hunts, files, results, sessions, streams, voice, tapeAssets, replayProblems });
 }

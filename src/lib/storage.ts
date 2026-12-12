@@ -201,16 +201,6 @@ async function s3Get(key: string, opts: GetOptions = {}): Promise<{ bytes: Buffe
   return { bytes: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get('content-type') };
 }
 
-async function s3Head(key: string, opts: GetOptions = {}): Promise<boolean> {
-  const cfg = s3Config();
-  const target = `${cfg.endpoint}/${opts.bucket ?? cfg.bucket}/${prefixedKey(cfg, key)}`;
-  const signed = await cfg.client.sign(target, { method: 'HEAD' });
-  const res = await fetch(signed.url, { method: 'HEAD', headers: signed.headers, cache: 'no-store', signal: AbortSignal.timeout(opts.timeoutMs ?? 5_000) });
-  if (res.status === 404) return false;
-  if (!res.ok) throw new Error(`S3 head failed (${res.status}) for ${key}`);
-  return true;
-}
-
 // ─── Public API ──────────────────────────────────────────────────────────────
 
 /**
@@ -236,12 +226,6 @@ export interface GetOptions {
 export async function getObject(key: string, opts: GetOptions = {}): Promise<{ bytes: Buffer; contentType: string | null } | null> {
   if (!opts.bucket && !s3Enabled()) throw new Error('getObject needs the S3 storage driver');
   return s3Get(key, opts);
-}
-
-/** Whether an object exists, by KEY (a HEAD). Throws when the store can't be reached. Like getObject. */
-export async function headObject(key: string, opts: GetOptions = {}): Promise<boolean> {
-  if (!opts.bucket && !s3Enabled()) throw new Error('headObject needs the S3 storage driver');
-  return s3Head(key, opts);
 }
 
 /**

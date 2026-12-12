@@ -6789,6 +6789,55 @@ export const replaySessionChunks = pgTable(
 );
 
 /**
+ * Info box images v2 tapes name instead of carrying (lib/reelTape, lib/replayAssets, drizzle/0362): one
+ * row and one PNG (private clips bucket, replays/img/<hash>.png, re-encoded by the site) for everybody.
+ * `hash` is sha256 over the pixels (lib/reelTape). `userId` is who first sent it (the daily cap). `kept`:
+ * a cut clip names it, so the sweep never takes it.
+ */
+export const replayImages = pgTable(
+  'replay_images',
+  {
+    hash: text('hash').primaryKey(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    bytes: integer('bytes').notNull(),
+    kept: boolean('kept').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('replay_images_user_idx').on(t.userId, t.createdAt), index('replay_images_seen_idx').on(t.lastSeenAt)],
+);
+
+/**
+ * RuneLite plugin settings (`rl`) v2 tapes name by hash instead of carrying (lib/reelTape, drizzle/0362),
+ * once a user: the exact JSON the recorder sent, gzipped. `worldHider` as the value says (the privacy scrub).
+ */
+export const replaySettings = pgTable(
+  'replay_settings',
+  {
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    hash: text('hash').notNull(),
+    value: bytea('value').notNull(),
+    worldHider: boolean('world_hider'),
+    bytes: integer('bytes').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: 'replay_settings_pk', columns: [t.userId, t.hash] }), index('replay_settings_seen_idx').on(t.lastSeenAt)],
+);
+
+/** What the site asked a recorder to upload (`kind` 'img' | 'rl'): the only uploads it takes (lib/replayAssets). */
+export const replayAssetWants = pgTable(
+  'replay_asset_wants',
+  {
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    hash: text('hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: 'replay_asset_wants_pk', columns: [t.userId, t.kind, t.hash] }), index('replay_asset_wants_created_idx').on(t.createdAt)],
+);
+
+/**
  * A live stream of scene replay (lib/liveStream, drizzle/0343): the plugin's "Go live", watched on
  * /live/<key> behind the streamer's delay. `key` is the unguessable address; visibility and delay
  * are the streamer's settings when it started. The row stays as a record; its batches are a short ring.

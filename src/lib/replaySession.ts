@@ -4,7 +4,6 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, lt, lte, sql } from 'drizz
 
 import { db } from '@/db';
 import { clipReplays, clips, replaySessionChunks, replaySessions } from '@/db/schema';
-import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { deleteTape, tapeBytes, tapeBytesAll, tapeStore } from '@/lib/replayTape';
 import { serverNpcInfo } from '@/lib/studio/npcNames';
@@ -13,7 +12,9 @@ import { noteTapeTrimmed, tapeRoom } from '@/lib/clipStorage';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { replayStamp } from '@/lib/replay3d/cacheVersions';
 import { scrubPrivate } from '@/lib/replay3d/privacy';
-import { shareImages } from '@/lib/replayImageStore';
+import { keepImages, noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
+import { putSettings, tapeRefs, type TapeRefs } from '@/lib/replayAssetRules';
+import { readTape, writeTape } from '@/lib/tapeCodec';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_CUT_MAX_BYTES,
@@ -54,7 +55,7 @@ import { copyVoiceToClip, deleteSessionVoice } from '@/lib/voice/voiceStore';
  * by the owner's user id: nobody else ever reads a session.
  */
 
-export type ChunkStore = { ok: true; sessionId: number; dup: boolean } | { ok: false; status: number; error: string };
+export type ChunkStore = { ok: true; sessionId: number; dup: boolean; need: AssetNeed } | { ok: false; status: number; error: string };
 
 /** The tape keys of these sessions' chunks (read before the rows go, deleted after the commit). */
 async function tapeKeysOf(q: Pick<typeof db, 'select'>, sessionIds: number[]): Promise<string[]> {
@@ -81,8 +82,10 @@ async function tapeKeysOf(q: Pick<typeof db, 'select'>, sessionIds: number[]): P
  */
 export async function storeSessionChunk(t: SessionToken, userId: number, accountId: number, gz: Buffer, now = Date.now()): Promise<ChunkStore> {
   if (gz.length === 0 || gz.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
-  const parsed = parseReplay(gz) as LooseReplay | null;
+  // A v2 tape (lib/reelTape), read as frames for the summary and the scrub; kept as it came unless the scrub changes it.
+  const parsed = readTape(gz) as LooseReplay | null;
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
+  const refs = tapeRefs(parsed.frames);
   const stamp = replayStamp(parsed.frames as readonly (readonly unknown[])[]);
   const [npcInfo, loot, prefs, room] = await Promise.all([serverNpcInfo(stamp), serverLootOptions(stamp), getNotifyPrefs(userId).catch(() => null), tapeRoom(userId, now)]);
   const sum = chunkSummary(parsed, t.startMs, { npcName: (id) => npcInfo(id)?.name ?? null, npcInfo, ...loot });
@@ -96,7 +99,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
     .innerJoin(replaySessions, eq(replaySessions.id, replaySessionChunks.sessionId))
     .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, t.startMs), eq(replaySessionChunks.seq, t.seq)))
     .limit(1);
-  if (held) return held.accountId === accountId ? { ok: true, sessionId: held.id, dup: true } : { ok: false, status: 410, error: 'Another character’s session' };
+  if (held) return held.accountId === accountId ? { ok: true, sessionId: held.id, dup: true, need: await assetsNeeded(userId, refs, now) } : { ok: false, status: 410, error: 'Another character’s session' };
 
   // Never kept: private messages, and world numbers unless World Hider was seen off (the session keeps what
   // its chunks last said, for a chunk without the plugin settings) (lib/replay3d/privacy). Done before the
@@ -107,11 +110,12 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
     .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, t.startMs)))
     .orderBy(desc(replaySessions.part))
     .limit(1);
-  const scrub = scrubPrivate(parsed.frames as unknown[], prev?.h ?? null);
-  // Then the info box images, the same in every chunk, go to the shared store once and the tape names
-  // them (lib/replayImageStore): not charged to the person, so `bytes` below counts only the tape kept.
-  const shared = await shareImages(parsed.frames as unknown[]);
-  const data = scrub.changed || shared > 0 ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
+  // Settings named by reference count as their stored value says, one not held as World Hider on.
+  const hiders = await settingsHiders(userId, refs.rl);
+  const scrub = scrubPrivate(parsed.frames as unknown[], prev?.h ?? null, (h) => hiders.get(h) ?? null);
+  // What the person's storage counts: this tape as kept. The images and settings it names are not in it
+  // (shared images are nobody's; settings are a few small values a person, lib/replayAssets).
+  const data = scrub.changed ? writeTape(parsed) : gz;
   if (data.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
 
   const store = tapeStore();
@@ -259,7 +263,18 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   await deleteTape([...evictedKeys, ...(spare ? [key] : [])]);
   if (!out.ok) return out;
   if (out.trimmed) await noteTapeTrimmed(userId, out.trimmed, now).catch(() => undefined);
-  return { ok: true, sessionId: out.sessionId, dup: out.dup };
+  // Only now, the chunk kept: what it names is marked seen, and what the site lacks is asked for.
+  return { ok: true, sessionId: out.sessionId, dup: out.dup, need: await assetsNeeded(userId, refs, now) };
+}
+
+/** What to ask the recorder to upload (lib/replayAssets); never fails a stored chunk. */
+async function assetsNeeded(userId: number, refs: TapeRefs, now: number): Promise<AssetNeed> {
+  try {
+    return await noteTapeAssets(userId, refs, now);
+  } catch (err) {
+    log.warn('replay-assets.note-fail', { userId }, err);
+    return { img: [], rl: [] };
+  }
 }
 
 export interface MySession {
@@ -379,7 +394,7 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
     for (const [i, d] of rows.entries()) {
       const c = chunks.find((x) => x.seq === d.seq);
       if (!c || bytes[i] === undefined) continue;
-      const r = bytes[i] ? (parseReplay(bytes[i]) as LooseReplay | null) : null;
+      const r = readTape(bytes[i]) as LooseReplay | null;
       const stamp = replayStamp(r?.frames as readonly (readonly unknown[])[] | undefined);
       const [npcInfo, loot] = await Promise.all([serverNpcInfo(stamp), serverLootOptions(stamp)]);
       const npcName = (id: number) => npcInfo(id)?.name ?? null;
@@ -432,6 +447,15 @@ export async function sessionChunk(userId: number, id: number, seq: number): Pro
 }
 
 /**
+ * The plugin settings your session's chunks name by hash (lib/reelTape `{"$rl": hash}`), for the session
+ * player to put back in. Only your own values, only for a session of yours. Null when not yours.
+ */
+export async function sessionSettings(userId: number, id: number, hashes: string[]): Promise<Record<string, unknown> | null> {
+  if (!(await ownSession(userId, id))) return null;
+  return Object.fromEntries(await settingsValues(userId, hashes));
+}
+
+/**
  * A stretch of one of your sessions (offsets from its start, at most SESSION_WINDOW_MAX_MS) as one
  * replay, only the chunks that reach it read. Null when not yours or nothing is held there.
  */
@@ -454,7 +478,10 @@ export async function sessionWindow(userId: number, id: number, from: number, to
   let held = 0;
   const kept = rows.filter((r) => (held += r.bytes) <= SESSION_WINDOW_MAX_BYTES);
   const tape = await tapeBytesAll(kept);
-  const chunks = tape.map((b) => (b ? (parseReplay(b) as LooseReplay | null) : null)).filter((r): r is LooseReplay => r !== null);
+  const chunks = tape.map((b) => readTape(b) as LooseReplay | null).filter((r): r is LooseReplay => r !== null);
+  // The settings the chunks name put back in (a window goes to the studio and to cuts whole).
+  const values = await settingsValues(userId, chunks.flatMap((c) => [...tapeRefs(c.frames).rl]));
+  for (const c of chunks) putSettings(c.frames, values);
   const replay = assembleWindow(chunks, fromAbs, toAbs);
   return replay ? { replay, from: w.from, to: w.to, row } : null;
 }
@@ -477,6 +504,8 @@ export async function cutSession(userId: number, id: number, from: number, to: n
   const w = await sessionWindow(userId, id, from, to);
   if (!w) return { ok: false, status: 404, error: 'Nothing recorded there' };
   const gz = gzipSync(Buffer.from(JSON.stringify(w.replay)));
+  // The shared images it names stay as long as the clip does.
+  await keepImages(tapeRefs(w.replay.frames).img);
   if (gz.length > SESSION_CUT_MAX_BYTES) return { ok: false, status: 413, error: 'That stretch is too busy to keep whole. Try a shorter one.' };
   const fromAbs = w.row.startedAt.getTime() + w.from;
   const text = `${sessionName(w.row.raid)}, ${fmtClock(w.from)} to ${fmtClock(w.to)}`;

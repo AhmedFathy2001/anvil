@@ -7,6 +7,8 @@
  * without waiting on the network. A session past WHOLE_MAX_BYTES is held as a window around the
  * playhead instead, the rest let go of. Browser only.
  */
+import { decodeTape, decodeTapeSource } from '@/lib/reelTape';
+import { settingsRef } from '@/lib/replay3d/imageRefs';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import type { Replay3D } from '@/lib/replay3d';
 
@@ -20,13 +22,17 @@ const JOINED_MAX = 6;
 
 type Decoded = { v: number; frames: unknown[][]; looks?: Record<string, unknown> };
 
-/** The worker's whole source: gunzips and parses one chunk, answering with the replay or why not. */
-const WORKER_SRC = `self.onmessage = async (e) => {
+/**
+ * The worker's whole source: gunzips, parses and decodes one v2 chunk (lib/reelTape decodeTape, its own
+ * source, written to need nothing from outside), answering with the replay or why not.
+ */
+const WORKER_SRC = `${decodeTapeSource()}
+self.onmessage = async (e) => {
   const { id, buf } = e.data;
   try {
     const text = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-    const r = JSON.parse(text);
-    if (!r || !Array.isArray(r.frames)) throw new Error('not a replay');
+    const r = decodeTape(JSON.parse(text));
+    if (!r) throw new Error('not a replay');
     self.postMessage({ id, r, raw: text.length });
   } catch (err) {
     self.postMessage({ id, error: String(err && err.message || err) });
@@ -66,7 +72,9 @@ class Decoder {
     }
     return (async () => {
       const text = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-      return { r: JSON.parse(text) as Decoded, raw: text.length };
+      const r = decodeTape(JSON.parse(text));
+      if (!r) throw new Error('not a replay');
+      return { r: r as Decoded, raw: text.length };
     })();
   }
   dispose() {
@@ -81,6 +89,41 @@ export interface LoaderOptions {
   url?: (seq: number) => string;
   fetchImpl?: typeof fetch;
   atOnce?: number;
+  /** Where the settings chunks name by hash are fetched from (lib/reelTape `{"$rl": hash}`). */
+  settingsUrl?: (hashes: string[]) => string;
+}
+
+/** The settings hashes a chunk's frames name. */
+function settingsRefs(r: LooseReplay): string[] {
+  const out: string[] = [];
+  for (const f of r.frames) {
+    const ui = f[5];
+    if (!ui || typeof ui !== 'object' || Array.isArray(ui)) continue;
+    const h = settingsRef((ui as Record<string, unknown>).rl);
+    if (h) out.push(h);
+  }
+  return out;
+}
+
+/**
+ * A chunk with the settings it names put in (a copy where any are named): a value not held (yet, or never
+ * uploaded) is left out, so the settings stay as they were.
+ */
+export function withSettings(r: LooseReplay, values: ReadonlyMap<string, unknown>): LooseReplay {
+  if (!settingsRefs(r).length) return r;
+  const frames = r.frames.map((f) => {
+    const ui = f[5];
+    if (!ui || typeof ui !== 'object' || Array.isArray(ui)) return f;
+    const h = settingsRef((ui as Record<string, unknown>).rl);
+    if (!h) return f;
+    const u = { ...(ui as Record<string, unknown>) };
+    if (values.has(h)) u.rl = values.get(h);
+    else delete u.rl;
+    const g = [...f];
+    g[5] = u;
+    return g;
+  });
+  return { ...r, frames };
 }
 
 export interface LoaderStats {
@@ -112,6 +155,10 @@ export class SessionLoader {
   private readonly url: (seq: number) => string;
   private readonly fetchImpl: typeof fetch;
   private readonly atOnce: number;
+  private readonly settingsUrl: (hashes: string[]) => string;
+  /** The settings chunks name, by hash, and those already asked for (each asked once). */
+  private settings = new Map<string, unknown>();
+  private settingsAsked = new Set<string>();
 
   constructor(
     readonly sessionId: number,
@@ -125,6 +172,7 @@ export class SessionLoader {
     this.url = opts.url ?? ((seq) => `/api/replays/sessions/${sessionId}/chunks/${seq}`);
     this.fetchImpl = opts.fetchImpl ?? ((...a) => fetch(...a));
     this.atOnce = opts.atOnce ?? FETCH_AT_ONCE;
+    this.settingsUrl = opts.settingsUrl ?? ((hs) => `/api/replays/sessions/${sessionId}/settings?h=${hs.join(',')}`);
     this.stats = { held: 0, total: chunks.length, fetchedBytes: 0, decodedChars: 0, decodeMs: 0 };
   }
 
@@ -180,7 +228,7 @@ export class SessionLoader {
     const parts = chunksIn(this.chunks, from, to).map((c) => {
       const h = this.held.get(c.seq)!;
       h.usedAt = now;
-      return h.r;
+      return withSettings(h.r, this.settings);
     });
     const r = assembleWindow(parts, this.startMs + from, this.startMs + to) as Replay3D | null;
     if (!r) return null;
@@ -242,6 +290,7 @@ export class SessionLoader {
       if (this.disposed || ac.signal.aborted) return;
       this.stats.decodedChars += raw;
       this.held.set(c.seq, { r: r as LooseReplay, bytes: c.bytes || buf.byteLength, raw, usedAt: performance.now() });
+      this.askSettings(settingsRefs(r as LooseReplay));
       this.failures.delete(c.seq);
       this.stats.held = this.held.size;
       this.changed();
@@ -258,6 +307,26 @@ export class SessionLoader {
       if (this.inFlight.get(c.seq) === ac) this.inFlight.delete(c.seq);
       if (!this.disposed) this.pump();
     }
+  }
+
+  /** Fetches settings named and not yet asked for; once they come, stretches are joined again with them. */
+  private askSettings(hashes: string[]) {
+    const fresh = [...new Set(hashes)].filter((h) => !this.settingsAsked.has(h));
+    if (!fresh.length) return;
+    for (const h of fresh) this.settingsAsked.add(h);
+    void (async () => {
+      try {
+        const res = await this.fetchImpl(this.settingsUrl(fresh));
+        if (!res.ok) return;
+        const body = (await res.json()) as { values?: Record<string, unknown> };
+        if (this.disposed || !body.values) return;
+        for (const [h, v] of Object.entries(body.values)) this.settings.set(h, v);
+        this.joined.clear();
+        this.changed();
+      } catch {
+        // Without them the overlays drawn from settings stay off; the replay still plays.
+      }
+    })();
   }
 
   /** Whether a chunk of `from`..`to` gave up (after its tries): the stretch can't be built. */

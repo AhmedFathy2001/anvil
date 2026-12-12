@@ -3,20 +3,20 @@ import { NextResponse } from 'next/server';
 import { log } from '@/lib/logger';
 import { rateLimit } from '@/lib/rate-limit';
 import { isImageHash } from '@/lib/replay3d/imageRefs';
-import { imageKey, servableImage } from '@/lib/replayImages';
+import { imageKey, servableImage } from '@/lib/replayAssetRules';
 import { imageStore } from '@/lib/replayImageStore';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/replays/img/<sha256>: one shared info box image a replay names instead of carrying
- * (lib/replayImages, replay3d/imageRefs). Public and immutable, no sign-in:
+ * GET /api/replays/img/<hash>: one shared info box image a tape names (lib/reelTape, lib/replayAssets).
+ * Public and immutable, no sign-in:
  *  - live streams and cut clips are watched signed out too, and every viewer needs these;
- *  - the address is the sha256 of the bytes: it can't be guessed or walked, only read off a tape the
- *    asker already holds, and it tells nothing the tape didn't;
- *  - only RuneLite's small icon PNGs are ever stored here (64 x 64 at most, lib/replayImages), never
- *    anything of a person's, and this checks the bytes again before sending them: a PNG that small
- *    whose sha256 is the address, else 404 (nothing else in the bucket can come out of this route).
+ *  - the address is a sha256 (of the pixels): it can't be guessed or walked, only read off a tape the asker
+ *    already holds, and it tells nothing the tape didn't;
+ *  - only icons the site itself encoded are stored here (at most 64 x 64, re-encoded from decoded pixels,
+ *    only uploads the site asked for, capped per person a day), never anything of a person's; this checks
+ *    again that what it reads is a PNG that small before sending it, else 404.
  * A year's cache: an address never changes what it serves, so the CDN and the browser keep it.
  */
 export async function GET(request: Request, ctx: { params: Promise<{ hash: string }> }) {
@@ -43,7 +43,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ hash: strin
     log.warn('replay-image.get-fail', { hash }, err);
     return NextResponse.json({ error: 'Unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
   }
-  if (!servableImage(hash, bytes)) return notFound();
+  if (!servableImage(bytes)) return notFound();
   return new NextResponse(new Uint8Array(bytes), { headers: { ...headers, 'Content-Length': String(bytes.length) } });
 }
 

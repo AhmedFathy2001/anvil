@@ -8,10 +8,11 @@
 
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { createHash } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { readTape, writeTape } from '../src/lib/tapeCodec.ts';
 
 const DB = useTestDatabase('replay-tape');
 // No game cache here: NPC and item names read as unknown, which the moments allow.
@@ -47,16 +48,9 @@ const memStore = {
 
 const NOW = Date.now();
 const actor = (key: string) => [key, -1, 0, 3200, 3200, -1, -1, -1, 30, 30];
-/** One chunk: three ticks starting `at` ms after `start`. */
-const chunk = (start: number, at: number) =>
-  gzipSync(
-    Buffer.from(
-      JSON.stringify({
-        v: 1,
-        frames: [0, 600, 1200].map((d) => [start + at + d, 0, [actor('me')], [], []]),
-      }),
-    ),
-  );
+/** One chunk, as the recorder sends it (a v2 tape, lib/reelTape): three ticks starting `at` ms after `start`. */
+const chunk = (start: number, at: number, ui: Record<string, unknown> | null = null) =>
+  writeTape({ v: 1, frames: [0, 600, 1200].map((d, i) => [start + at + d, 0, [actor('me')], [], [], i === 0 ? ui : null, 0]) });
 
 let userId: number;
 let accountId: number;
@@ -268,42 +262,137 @@ test('merge: a merged-away character takes its sessions’ tape objects with it'
   assert.equal(objects.has(key), false);
 });
 
-test('quota: info box images go to the shared store, after the scrub; `bytes` counts only the tape kept', async () => {
-  const img = await import('../src/lib/replayImageStore.ts');
+/** A PNG (made by sharp) of `w` x `h` pixels, and its pixel hash as lib/reelTape says a recorder computes it. */
+async function icon(w: number, h: number, seed: number) {
+  const sharp = (await import('sharp')).default;
+  const rgba = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < rgba.length; i++) rgba[i] = (i * 31 + seed * 17) & 255;
+  const png = await sharp(rgba, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+  const argb = Buffer.alloc(8 + rgba.length);
+  argb.writeUInt32BE(w, 0);
+  argb.writeUInt32BE(h, 4);
+  for (let i = 0; i < rgba.length; i += 4) argb.set([rgba[i + 3], rgba[i], rgba[i + 1], rgba[i + 2]], 8 + i);
+  return { png, hash: createHash('sha256').update(argb).digest('hex') };
+}
+
+test('v2 assets: kept as sent, asked for after the chunk is kept, only what was asked taken, bytes as stored', async () => {
+  const imgStore = await import('../src/lib/replayImageStore.ts');
+  const assets = await import('../src/lib/replayAssets.ts');
   const images = new Map<string, Buffer>();
-  img.setImageStoreForTests({
-    has: async (k) => images.has(k),
-    put: async (k, b) => void images.set(k, Buffer.from(b)),
-    get: async (k) => images.get(k) ?? null,
-  });
+  imgStore.setImageStoreForTests({ put: async (k, b) => void images.set(k, Buffer.from(b)), get: async (k) => images.get(k) ?? null, del: async (ks) => ks.forEach((k) => images.delete(k)) });
   try {
-    // A 32 x 32 PNG header (all the checks read) with enough after it to weigh something.
-    const ihdr = Buffer.alloc(25);
-    ihdr.writeUInt32BE(13, 0);
-    ihdr.write('IHDR', 4, 'latin1');
-    ihdr.writeUInt32BE(32, 8);
-    ihdr.writeUInt32BE(32, 12);
-    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ihdr, Buffer.from(Array.from({ length: 4000 }, (_, i) => (i * 7919) & 255))]);
+    const a = await icon(32, 32, 1);
+    const settings = Buffer.from(JSON.stringify({ worldhider: '', 'runelite.externalPlugins': 'world-hider' }));
+    const rlHash = createHash('sha256').update(settings).digest('hex');
     const start = NOW - 3_000_000;
-    const ui = { ib: [['X', '', 'null', '11']], ibi: { '11': png.toString('base64') }, chat: [[3, 'Friend', 'a private message'], [0, '', 'public']] };
-    const gz = gzipSync(Buffer.from(JSON.stringify({ v: 1, frames: [0, 600, 1200].map((d, i) => [start + d, 0, [actor('me')], [], [], i === 0 ? ui : null, 0]) })));
+    const ui = { ib: [['X', '', 'null', '11']], ibi: { '11': { $img: a.hash } }, rl: { $rl: rlHash }, chat: [[0, '', 'public']] };
+
+    // Refused: nothing asked, nothing taken.
+    assert.deepEqual(await assets.takeImage(userId, a.hash, a.png), { ok: false, status: 409, error: 'Not asked for' });
+
+    const gz = chunk(start, 0, ui);
     const r = await rs.storeSessionChunk({ startMs: start, seq: 0, end: false, raid: null }, userId, accountId, gz);
     assert.ok(r.ok && !r.dup);
-    assert.equal(images.size, 1, 'the image is stored once, shared');
+    assert.deepEqual(r.need, { img: [a.hash], rl: [rlHash] });
+    // Stored as sent (nothing to scrub), and the quota counts exactly that.
     const key = rules.tapeKey(userId, start, 0);
-    const stored = objects.get(key)!;
-    const kept = JSON.parse(gunzipSync(stored).toString());
-    assert.deepEqual(kept.frames[0][5].ibi['11'], { $img: [...images.keys()][0].slice('replays/img/'.length, -'.png'.length) });
-    assert.deepEqual(kept.frames[0][5].chat, [[0, '', 'public']], 'the private message is still scrubbed');
-    assert.ok(stored.length < gz.length, 'smaller than what came');
+    assert.deepEqual(objects.get(key), gz);
     const row = await rowOf(r.sessionId, 0);
-    assert.equal(row.bytes, stored.length, 'the quota counts the stored tape, not what came nor the shared image');
+    assert.equal(row.bytes, gz.length);
     const [sess] = await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, r.sessionId));
-    assert.equal(sess.bytes, stored.length);
-    // Deleting the session leaves the shared image: other tapes name it.
-    assert.ok(await rs.deleteSession(userId, r.sessionId));
+    assert.equal(sess.bytes, gz.length, 'the shared image and the settings are not charged to the session');
+    // A repeat answers the same asks.
+    const again = await rs.storeSessionChunk({ startMs: start, seq: 0, end: false, raid: null }, userId, accountId, gz);
+    assert.ok(again.ok && again.dup);
+    assert.deepEqual(again.need, r.need);
+
+    // Someone else can't answer an ask made of this person; a wrong hash or a big image is refused.
+    assert.equal((await assets.takeImage(otherUserId, a.hash, a.png)).ok, false);
+    const b = await icon(32, 32, 2);
+    assert.deepEqual(await assets.takeImage(userId, a.hash, b.png), { ok: false, status: 400, error: 'Hash mismatch' });
+    assert.deepEqual(await assets.takeSettings(userId, rlHash, Buffer.from('{"other":1}')), { ok: false, status: 400, error: 'Not those settings' });
+    assert.deepEqual(await assets.takeImage(userId, a.hash, a.png), { ok: true });
+    assert.deepEqual(await assets.takeSettings(userId, rlHash, settings), { ok: true });
+    // Stored once, as the site encoded it; asked no more.
     assert.equal(images.size, 1);
+    assert.deepEqual(await assets.takeImage(userId, a.hash, a.png), { ok: false, status: 409, error: 'Not asked for' });
+    const next = await rs.storeSessionChunk({ startMs: start, seq: 1, end: false, raid: null }, userId, accountId, chunk(start, 45_000, ui));
+    assert.ok(next.ok);
+    assert.deepEqual(next.need, { img: [], rl: [] });
+
+    // The window (studio, cuts) has the settings put back in; a cut keeps the image from the sweep.
+    const w = await rs.sessionWindow(userId, r.sessionId, 0, 2_000);
+    assert.ok(w);
+    assert.deepEqual(w.replay.frames[0][5] && (w.replay.frames[0][5] as Record<string, unknown>).rl, JSON.parse(settings.toString()));
+    const cut = await rs.cutSession(userId, r.sessionId, 0, 2_000, 'kept');
+    assert.ok(cut.ok);
+    const [im] = await db.select().from(s.replayImages).where(eq(s.replayImages.hash, a.hash));
+    assert.equal(im.kept, true);
+    // The session player's settings read: only the owner's.
+    assert.deepEqual(await rs.sessionSettings(userId, r.sessionId, [rlHash]), { [rlHash]: JSON.parse(settings.toString()) });
+    assert.equal(await rs.sessionSettings(otherUserId, r.sessionId, [rlHash]), null);
   } finally {
-    img.setImageStoreForTests(undefined);
+    imgStore.setImageStoreForTests(undefined);
+  }
+});
+
+test('v2 scrub: works on the tape, settings by reference fail closed, a private message never kept', async () => {
+  const start = NOW - 3_600_000;
+  const unknownRl = 'f'.repeat(64);
+  const ui = { rl: { $rl: unknownRl }, chat: [[3, 'Friend', 'a private message'], [0, '', 'on w302 now']] };
+  const r = await rs.storeSessionChunk({ startMs: start, seq: 0, end: false, raid: null }, userId, accountId, chunk(start, 0, ui));
+  assert.ok(r.ok);
+  const kept = readTape(objects.get(rules.tapeKey(userId, start, 0)));
+  assert.ok(kept, 'what is kept is still a v2 tape');
+  assert.deepEqual((kept.frames[0][5] as Record<string, unknown>).chat, [[0, '', 'on wXXX now']], 'PM gone; World Hider unknown counts as on');
+  assert.deepEqual((kept.frames[0][5] as Record<string, unknown>).rl, { $rl: unknownRl });
+});
+
+test('v2 caps: no more than the day’s new images asked of one person', async () => {
+  const { NEW_IMAGES_PER_DAY } = await import('../src/lib/replayAssetRules.ts');
+  const imgStore = await import('../src/lib/replayImageStore.ts');
+  imgStore.setImageStoreForTests({ put: async () => undefined, get: async () => null, del: async () => undefined });
+  try {
+    const { userId: u, accountId: acc } = await person('Capped');
+    await db.insert(s.replayImages).values(Array.from({ length: NEW_IMAGES_PER_DAY - 1 }, (_, i) => ({ hash: createHash('sha256').update(`cap${i}`).digest('hex'), userId: u, bytes: 10 })));
+    const fresh = ['a', 'b', 'c'].map((x) => createHash('sha256').update(x).digest('hex'));
+    const start = NOW - 4_000_000;
+    const r = await rs.storeSessionChunk({ startMs: start, seq: 0, end: false, raid: null }, u, acc, chunk(start, 0, { ibi: Object.fromEntries(fresh.map((h, i) => [String(i), { $img: h }])) }));
+    assert.ok(r.ok);
+    assert.equal(r.need.img.length, 1, 'one left today');
+  } finally {
+    imgStore.setImageStoreForTests(undefined);
+  }
+});
+
+test('v2 sweep: images and settings no tape named for 97 days go, with their objects; kept and recent stay', async () => {
+  const imgStore = await import('../src/lib/replayImageStore.ts');
+  const assets = await import('../src/lib/replayAssets.ts');
+  const gone: string[] = [];
+  imgStore.setImageStoreForTests({ put: async () => undefined, get: async () => null, del: async (ks) => void gone.push(...ks) });
+  try {
+    const h = (x: string) => createHash('sha256').update(`sweep-${x}`).digest('hex');
+    const old = new Date(NOW - 100 * 86_400_000);
+    await db.insert(s.replayImages).values([
+      { hash: h('old'), bytes: 1, lastSeenAt: old },
+      { hash: h('kept'), bytes: 1, lastSeenAt: old, kept: true },
+      { hash: h('new'), bytes: 1 },
+    ]);
+    await db.insert(s.replaySettings).values([
+      { userId, hash: h('rl-old'), value: Buffer.from('x'), bytes: 1, lastSeenAt: old },
+      { userId, hash: h('rl-new'), value: Buffer.from('x'), bytes: 1 },
+    ]);
+    await db.insert(s.replayAssetWants).values({ userId, kind: 'img', hash: h('want'), createdAt: new Date(NOW - 2 * 86_400_000) });
+    const dry = await assets.sweepAssets(new Date(NOW), { dryRun: true });
+    assert.ok(dry.images >= 1 && gone.length === 0);
+    await assets.sweepAssets(new Date(NOW));
+    const left = new Set((await db.select({ h: s.replayImages.hash }).from(s.replayImages)).map((r) => r.h));
+    assert.ok(!left.has(h('old')) && left.has(h('kept')) && left.has(h('new')));
+    assert.ok(gone.includes(`replays/img/${h('old')}.png`));
+    const sets = new Set((await db.select({ h: s.replaySettings.hash }).from(s.replaySettings)).map((r) => r.h));
+    assert.ok(!sets.has(h('rl-old')) && sets.has(h('rl-new')));
+    assert.equal((await db.select().from(s.replayAssetWants).where(eq(s.replayAssetWants.hash, h('want')))).length, 0);
+  } finally {
+    imgStore.setImageStoreForTests(undefined);
   }
 });
