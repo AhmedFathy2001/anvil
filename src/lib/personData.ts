@@ -266,6 +266,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   e('clips', 'account_id', 'account', 'delete', 'sql', 'the character each clip is of'),
   // Anvil Reel (drizzle/0363): the day-long record of what each plugin reported, to keep one copy of each moment.
   e('plugin_event_claims', 'account_id', 'account', 'delete', 'sql', 'what each plugin reported for the character in the last day, to keep one copy of each moment'),
+  own('clip_renders', 'user_id', 'replay videos drawn from their clips’ scene replays (the MP4 and poster in the private clips bucket deleted with them)', ex('clip_replay_videos', 'clip_id', 'status', 'reason', 'video_bytes', 'created_at', 'finished_at')),
   own('user_webhooks', 'user_id', 'their personal Discord webhooks', ex('webhooks', 'label', 'kinds', 'created_at')),
   own('user_youtube_links', 'user_id', 'linked YouTube channel', ex('linked_accounts', 'youtube_title', 'linked_at')),
   own('user_youtube_proofs', 'user_id', 'YouTube membership checks'),

@@ -2045,6 +2045,13 @@
       "when": 1797014300000,
       "tag": "0363_anvil_reel",
       "breakpoints": true
+    },
+    {
+      "idx": 358,
+      "version": "7",
+      "when": 1797014400000,
+      "tag": "0364_clip_renders",
+      "breakpoints": true
     }
   ]
 }

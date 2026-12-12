@@ -105,6 +105,20 @@ export default function ReplaysHomeClient({ streams, sessions: initialSessions, 
     }
   };
 
+  const makeVideo = async (c: MyReplay) => {
+    setBusy(`v${c.id}`);
+    try {
+      const res = await fetch(`/api/clips/${c.id}/render`, { method: 'POST' });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(body.error || 'That didn’t work, try again.');
+      setClips((cur) => cur.map((x) => (x.id === c.id ? { ...x, video: 'queued' } : x)));
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'That didn’t work, try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const liveCount = streams.filter((s) => s.live).length;
 
   return (
@@ -228,6 +242,17 @@ export default function ReplaysHomeClient({ streams, sessions: initialSessions, 
                     Open in studio
                   </ClanLink>
                   <CopyLinkButton path={`/replay/${c.id}`} className={COPY} />
+                  {c.video === 'done' ? (
+                    <a href={`/api/clips/${c.id}/render?download=1`} rel="noopener" className={BTN}>
+                      Download MP4
+                    </a>
+                  ) : c.video === 'queued' || c.video === 'rendering' ? (
+                    <span className="text-xs text-text-muted">Video on its way</span>
+                  ) : (
+                    <button type="button" onClick={() => void makeVideo(c)} disabled={busy === `v${c.id}`} className={BTN}>
+                      {c.video === 'failed' ? 'Try the video again' : 'Make a video'}
+                    </button>
+                  )}
                   <button type="button" onClick={() => void removeClip(c)} disabled={busy === `c${c.id}`} className={BTN_DANGER}>
                     Delete
                   </button>

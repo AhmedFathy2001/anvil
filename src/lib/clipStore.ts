@@ -27,6 +27,7 @@ import { parseWebhookUrls, pickWebhookUrl } from '@/lib/discord';
 import { parseKinds } from '@/lib/emissionRouting';
 import { webhookIdOf } from '@/lib/webhookPool';
 import { issueReplayToken } from '@/lib/clipReplay';
+import { lateObsKeeps } from '@/lib/clipRenderRules';
 
 /**
  * The clips table (lib/clipRules decides, this keeps). A clip is handed to the plugin as a token;
@@ -243,6 +244,24 @@ export async function clipByToken(token: string, userId: number, accountId: numb
   if (clip.status !== 'pending') return { ok: false, reason: 'used' };
   if (now - clip.createdAt.getTime() > CLIP_TOKEN_TTL_MS) return { ok: false, reason: 'expired' };
   return { ok: true, clip };
+}
+
+/**
+ * An OBS clip arriving after its moment already went to Discord with the replay video instead (lib/clipRenders,
+ * the grace ran out): the clip it belongs to, claimed for keeping on the site only (lib/clipRenderRules
+ * lateObsKeeps), so one file is kept once. Null when the token names no such clip of this user and character.
+ */
+export async function lateObsClip(token: string, userId: number, accountId: number | null, fileHash: string, now: number): Promise<Clip | null> {
+  if (accountId == null) return null;
+  const clip = await db.query.clips.findFirst({ where: eq(clips.tokenHash, hashClipToken(token)) });
+  if (!clip || clip.userId !== userId || clip.accountId !== accountId) return null;
+  if (now - clip.createdAt.getTime() > CLIP_TOKEN_TTL_MS || !lateObsKeeps(clip)) return null;
+  const [claimed] = await db
+    .update(clips)
+    .set({ fileHash })
+    .where(and(eq(clips.id, clip.id), eq(clips.status, 'posted'), eq(clips.postVia, 'render'), isNull(clips.videoKey), isNull(clips.fileHash)))
+    .returning();
+  return claimed ?? null;
 }
 
 /**
