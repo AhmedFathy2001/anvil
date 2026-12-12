@@ -294,6 +294,7 @@ function Pills({
     if (key === 'scale') delete p.scale;
     if (key === 'under') delete p.under;
     if (key === 'challenge') delete p.challenge;
+    if (key === 'room') delete p.room;
     setPick(i, p);
     setEditing(null);
   };
@@ -338,9 +339,9 @@ function Pills({
                   <PickModes pick={p} onChange={(x) => setPick(i, x)} />
                 ) : (
                   <PickBars
-                    pick={{ raid: p.raid, modes: p.modes, toa: p.toa, ...(open === 'party' ? { party: p.party } : open === 'scale' ? { scale: p.scale } : open === 'under' ? { under: p.under } : {}) }}
+                    pick={{ raid: p.raid, modes: p.modes, toa: p.toa, ...(open === 'party' ? { party: p.party } : open === 'scale' ? { scale: p.scale } : open === 'under' ? { under: p.under } : open === 'room' ? { room: p.room } : {}) }}
                     onChange={(x) => {
-                      const key = open as 'party' | 'scale' | 'under';
+                      const key = open as 'party' | 'scale' | 'under' | 'room';
                       const next: RaidPick = { ...p, [key]: x[key] };
                       if (x[key] == null) {
                         delete next[key];

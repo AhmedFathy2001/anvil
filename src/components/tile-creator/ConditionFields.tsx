@@ -21,6 +21,7 @@ import {
   type ToaBar,
 } from '@/lib/tileConditions';
 import { ANY_RAID_IDS, RAID_OPTIONS } from '@/lib/tileCreatorConfig';
+import { roomsOf } from '@/lib/raidRooms';
 import { DEFAULT_TOA, RAID_NAME, defaultModes, newPick } from '@/lib/raidQuery';
 
 // ─── Small inputs ────────────────────────────────────────────────────────────────────────────
@@ -265,7 +266,7 @@ export function StartCountField({
 
 // ─── Raid cards ──────────────────────────────────────────────────────────────────────────────
 
-type Offer = 'under' | 'challenge' | 'party' | 'scale';
+type Offer = 'under' | 'challenge' | 'party' | 'scale' | 'room';
 
 /** What a raid card can add ("+ Time limit", "+ Party size"…): only what that raid (and its modes) can do, not set yet. */
 function offersFor(p: RaidPick): { key: Offer; label: string }[] {
@@ -275,6 +276,7 @@ function offersFor(p: RaidPick): { key: Offer; label: string }[] {
   if (p.under == null) out.push({ key: 'under', label: 'Time limit' });
   if (o.challenge && !p.challenge) out.push({ key: 'challenge', label: 'Beat the challenge time' });
   if (o.scale && p.scale == null) out.push({ key: 'scale', label: 'Scaled to' });
+  if (o.room && !p.room) out.push({ key: 'room', label: 'A room under a time' });
   return out;
 }
 
@@ -282,6 +284,7 @@ function addOffer(p: RaidPick, key: Offer): RaidPick {
   if (key === 'under') return { ...p, under: 30 * 60 };
   if (key === 'challenge') return { ...p, challenge: true };
   if (key === 'party') return { ...p, party: { op: 'eq', n: 1 } };
+  if (key === 'room') return { ...p, room: { id: roomsOf(p.raid)[0].id, under: 3 * 60 } };
   return { ...p, scale: 10 };
 }
 
@@ -393,6 +396,19 @@ export function PickBars({ pick: p, onChange }: { pick: RaidPick; onChange: (p: 
         <ConditionRow onRemove={() => drop('under')} removeLabel={`Remove ${name} time`}>
           <span>Under</span>
           <ClockInput seconds={p.under} onChange={(s) => onChange({ ...p, under: s ?? p.under })} label={`${name} time`} />
+        </ConditionRow>
+      )}
+      {p.room && (
+        <ConditionRow onRemove={() => drop('room')} removeLabel={`Remove ${name} room time`}>
+          <Select
+            value={p.room.id}
+            onChange={(v) => onChange({ ...p, room: { ...p.room!, id: v } })}
+            options={roomsOf(p.raid).map((r) => ({ value: r.id, label: r.label }))}
+            ariaLabel={`${name} room`}
+            className="w-40"
+          />
+          <span>under</span>
+          <ClockInput seconds={p.room.under} onChange={(s) => onChange({ ...p, room: { ...p.room!, under: s ?? p.room!.under } })} label={`${name} room time`} />
         </ConditionRow>
       )}
       {p.challenge && (

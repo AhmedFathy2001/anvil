@@ -10,6 +10,13 @@ const str = (v: unknown, max = 96) => (typeof v === 'string' && v.length <= max 
 const int = (v: unknown, max = 2_147_483_647) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? (v as number) : null);
 const opt = <T>(v: T | null): T | undefined => (v == null ? undefined : v);
 
+/** A raid's room lines: up to 40 short strings, else absent. */
+function roomLines(v: unknown): string[] | undefined {
+  if (!Array.isArray(v) || v.length === 0) return undefined;
+  const out = v.slice(-40).filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 300);
+  return out.length ? out : undefined;
+}
+
 /**
  * A Doom descent's cumulative delve seconds: non-negative, never going down, else absent. A part
  * second rounds up, so a time is never read as faster than the game showed.
@@ -139,6 +146,8 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
         ...(splits(o.sp) ? { sp: splits(o.sp) } : {}),
         ...(stepCounts(o.se) ? { se: stepCounts(o.se) } : {}),
         ...(stepCounts(o.sd) ? { sd: stepCounts(o.sd) } : {}),
+        // A raid's room lines as the game printed them (lib/raidRooms reads the names and times).
+        ...(roomLines(o.rm) ? { rm: roomLines(o.rm) } : {}),
       });
     } else if (o.k === 'fight' && o.out === 'death' && str(o.n, 64)) {
       // A death in a boss fight (lib/pluginFacts/match matchFight): only its encounter says anything.

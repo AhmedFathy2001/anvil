@@ -496,8 +496,8 @@
       ]
     },
     {
-      "key": "timed.raid_subtime",
-      "description": "ToA per-room/per-challenge sub-times that must NOT count as a raid clear. Runs on the LOWERCASED line.",
+      "key": "timed.raid_total",
+      "description": "ToB's last wave line carries Verzik's own duration AND the raid's completion time in one message: the clear time is read from here on. Runs on the LOWERCASED line.",
       "types": [
         "GAMEMESSAGE",
         "SPAM",
@@ -506,7 +506,27 @@
       ],
       "input": "lowercase",
       "match": "find",
-      "regex": "challenge complete|challenge time:|challenge completion time",
+      "regex": "theatre of blood completion time",
+      "groups": [],
+      "samples": [
+        {
+          "line": "wave 'the final challenge' (hard mode) complete!duration: 5:01theatre of blood completion time: 18:11. personal best: 17:11",
+          "expect": {}
+        }
+      ]
+    },
+    {
+      "key": "timed.raid_subtime",
+      "description": "Raid per-room/per-challenge sub-times (ToA challenges, CoX rooms, ToB waves) that must NOT count as a raid clear. Runs on the LOWERCASED line.",
+      "types": [
+        "GAMEMESSAGE",
+        "SPAM",
+        "MESBOX",
+        "FRIENDSCHATNOTIFICATION"
+      ],
+      "input": "lowercase",
+      "match": "find",
+      "regex": "challenge complete|challenge time:|challenge completion time|^(?:combat room|puzzle) |^wave '|^(?:upper|middle|lower) level complete",
       "groups": [],
       "samples": [
         {
@@ -603,6 +623,40 @@
             "level": "8",
             "deep": "9"
           }
+        }
+      ]
+    },
+    {
+      "key": "raid.room",
+      "description": "A raid room's time line: CoX floors (the game's own) and rooms/puzzles (the CoX Additions plugin's lines), ToB waves, ToA challenges. Kept as printed and sent with the raid clear; the site reads the room and its time.",
+      "types": [
+        "GAMEMESSAGE",
+        "FRIENDSCHATNOTIFICATION"
+      ],
+      "input": "plain",
+      "match": "find",
+      "regex": "^(?:Combat room |Puzzle |Wave '|Challenge complete: |(?:Upper|Middle|Lower) level complete).*[Dd]uration",
+      "groups": [],
+      "samples": [
+        {
+          "line": "Combat room `Shamans` complete! Duration: 2:43 Total: 9:31",
+          "expect": {}
+        },
+        {
+          "line": "Puzzle `Crabs` complete! Duration: 1:06 Total: 2:14",
+          "expect": {}
+        },
+        {
+          "line": "Upper level complete! Duration: 9:51",
+          "expect": {}
+        },
+        {
+          "line": "Wave 'The Maiden of Sugadinti' (Hard Mode) complete!Duration: 1:42 Total: 1:42",
+          "expect": {}
+        },
+        {
+          "line": "Challenge complete: Path of Het. Duration: 0:47. Total: 17:04",
+          "expect": {}
         }
       ]
     },

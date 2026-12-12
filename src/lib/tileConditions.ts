@@ -12,6 +12,7 @@
 import type { GearRules } from '@/lib/gearRules';
 import type { InvocationRule } from '@/lib/toaInvocations';
 import type { RaidId, RaidModeId, RunId } from '@/lib/tileCreatorConfig';
+import { roomLabel, roomsOf, roomTimes } from '@/lib/raidRooms';
 
 export type { RaidId, RaidModeId, RunId };
 
@@ -45,6 +46,11 @@ export interface RaidPick {
   party?: PartyBar | null;
   /** CoX only: scaled to at least this team size. */
   scale?: number | null;
+  /**
+   * CoX, ToB, ToA: one room (lib/raidRooms) done under this many seconds, by the game's own room
+   * time. The clear still has to pass the pick's other bars.
+   */
+  room?: { id: string; under: number } | null;
 }
 
 /** A ToA raid level bar. `min` is the level compared against, whatever `op` says. */
@@ -136,8 +142,9 @@ export function challengeSeconds(raid: RaidId, mode: RaidModeId, size: number): 
 }
 
 /** Which conditions a raid card can offer: the menu lists only these. */
-export function raidOffers(raid: RaidId, modes: RaidModeId[]): { under: true; party: boolean; challenge: boolean; scale: boolean; depth: boolean } {
+export function raidOffers(raid: RaidId, modes: RaidModeId[]): { under: true; party: boolean; challenge: boolean; scale: boolean; depth: boolean; room: boolean } {
   return {
+    room: roomsOf(raid).length > 0,
     under: true,
     // Runs are solo, and go by depth.
     party: !isRunId(raid),
@@ -174,6 +181,8 @@ export interface RaidRun {
   dl?: number | null;
   /** A run: seconds after each delve / wave cleared, added up (index 0 = after the first). */
   sp?: number[] | null;
+  /** The game's room lines sent with the clear (lib/raidRooms reads them). */
+  rm?: string[] | null;
 }
 
 export type Refusal = { ok: false; why: string };
@@ -228,7 +237,19 @@ export function pickAccepts(pick: RaidPick, run: RaidRun): { ok: true } | Refusa
     if (run.sec == null) return no('the clear time was not seen');
     if (run.sec > limit) return no(`${clockWords(run.sec)}, the challenge time is ${clockWords(limit)}`);
   }
+  if (pick.room) {
+    const label = roomLabel(run.raid, pick.room.id);
+    const sec = roomSeconds(pick, run);
+    if (sec == null) return no(`the ${label} room time was not seen`);
+    if (sec >= pick.room.under) return no(`${label} took ${clockWords(sec)}, needs under ${clockWords(pick.room.under)}`);
+  }
   return { ok: true };
+}
+
+/** The game's time for the pick's room in this clear, or null when the pick has none or it wasn't seen. */
+export function roomSeconds(pick: Pick<RaidPick, 'raid' | 'room'>, run: Pick<RaidRun, 'rm' | 'sec'>): number | null {
+  if (!pick.room) return null;
+  return roomTimes(pick.raid, run.rm, run.sec).find((t) => t.room === pick.room!.id)?.sec ?? null;
 }
 
 /**
@@ -381,6 +402,7 @@ export function pickWords(p: RaidPick): string {
   else if (p.party) parts.push(partyWords(p.party));
   if (p.scale && p.raid === 'cox') parts.push(`scaled to ${p.scale}+`);
   if (p.under != null) parts.push(`under ${clockWords(p.under)}`);
+  if (p.room) parts.push(`${roomLabel(p.raid, p.room.id)} under ${clockWords(p.room.under)}`);
   if (p.challenge) parts.push('inside its challenge time');
   return [name, ...parts].join(', ');
 }
