@@ -11,6 +11,7 @@ type HudWorld = import('@/lib/replay3d/hud').HudWorld;
 type ModernLayout = import('@/lib/replay3d/hud').ModernLayout;
 import { clientSize } from '@/lib/replay3d/clientFrame';
 import { pluginTimeline } from '@/lib/replay3d/overlays/parse';
+import { withoutGroups } from '@/lib/replay3d/privacy';
 
 /**
  * The player's own interface drawn over the 3D replay: orbs top-right, the side panel bottom-right
@@ -33,6 +34,7 @@ export default function HudOverlay({
   toggle = true,
   plugins = true,
   grown = 0,
+  hide,
 }: {
   cache: ReplayCache;
   replay: Replay3D;
@@ -48,6 +50,8 @@ export default function HudOverlay({
   toggle?: boolean;
   /** Draw what RuneLite's plugins put on the interface (the viewer's "Plugin overlays" switch). */
   plugins?: boolean;
+  /** Interface groups the viewer chose not to see (lib/replay3d/privacy). */
+  hide?: ReadonlySet<number>;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [lib, setLib] = useState<{ hud: HudLib; assets: InstanceType<HudLib['HudAssets']> } | null>(null);
@@ -61,13 +65,15 @@ export default function HudOverlay({
   const worldRef = useRef(world);
   const pluginsRef = useRef(plugins);
   const idleRef = useRef(idle);
+  const hideRef = useRef(hide);
   useEffect(() => {
     tickRef.current = tick;
     clockRef.current = clock;
     worldRef.current = world;
     pluginsRef.current = plugins;
     idleRef.current = idle;
-  }, [tick, clock, world, plugins, idle]);
+    hideRef.current = hide;
+  }, [tick, clock, world, plugins, idle, hide]);
   const hasUi = replay.frames.some((f) => f[5] != null);
 
   useEffect(() => {
@@ -129,7 +135,8 @@ export default function HudOverlay({
       // Plugin overlays switched off: no Player Indicators names on the minimap either.
       const wv = w0 && !pluginsRef.current && w0.names?.length ? { ...w0, names: undefined } : w0;
       const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
-      const frame = lib.hud.hudFrame(timeline, t);
+      const whole = lib.hud.hudFrame(timeline, t);
+      const frame = hideRef.current?.size ? { ...whole, state: withoutGroups(whole.state, hideRef.current) } : whole;
       const pluginsNow = plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings;
       const cursor = pluginsNow?.cursor ?? null;
       const ex = pluginsRef.current && extras ? extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))] : null;

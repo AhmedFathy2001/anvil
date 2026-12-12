@@ -79,7 +79,7 @@ import { getNotifyPrefs, setNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { mySessions } from '@/lib/replaySession';
 import { myLiveStream } from '@/lib/liveStream';
 import { targetLabel } from '@/lib/tripTargetStore';
-import { hasGuidesPanel, hasFeedTab, hasLiveAction, hasLogSearch, hasPanelImages, hasRecAction, hasTabArgs, hasTabLinks, hasTenureGlyphs, loadPanelPlayerCard, lookupPlayerCard, pluginStaff, viewerPlayerId, visibleClan } from './load';
+import { hasBrbAction, hasGuidesPanel, hasFeedTab, hasLiveAction, hasLogSearch, hasPanelImages, hasRecAction, hasTabArgs, hasTabLinks, hasTenureGlyphs, loadPanelPlayerCard, lookupPlayerCard, pluginStaff, viewerPlayerId, visibleClan } from './load';
 import { LAB_CLAN_SLUG } from '@/lib/lab';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { clanBoostLevels } from '@/lib/clanBoosts';
@@ -269,7 +269,7 @@ async function recState(request: Request, userId: number, asked: RecState['asked
     localAt,
     now: Date.now(),
     ...(streams
-      ? { stream: { localAt: localStamp(request, 'liveAt'), live: stream, asked: liveAsked, withRec: prefs.clips.liveWithRec, delay: prefs.clips.liveDelay, visibility: prefs.clips.liveVis } }
+      ? { stream: { localAt: localStamp(request, 'liveAt'), live: stream, asked: liveAsked, withRec: prefs.clips.liveWithRec, delay: prefs.clips.liveDelay, visibility: prefs.clips.liveVis, brb: hasBrbAction(request) } }
       : {}),
   };
 }

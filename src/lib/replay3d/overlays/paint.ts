@@ -13,6 +13,7 @@ import { FONT_REGULAR, FONT_SMALL, monsterHpLabel, monsterHpRule, NOT_HUD_BOSSES
 import { convexHull, drawOutline, isDying, MAX_MODEL_SHAPES, projectedTriangles, trianglesHull, type NpcInfo } from './npcs';
 import { css, npcHighlight, type Argb, type PlayerIndicators, type MonsterHp, type OpponentInfo, type PluginTick, type TileStyle } from './parse';
 import { decorations, nameHeight, nameLayout, sanitizeName, type PlayersTick } from './players';
+import { paintHubOverNpcs, paintTilePacks, type HubFrame } from './hubPaint';
 import { aggroActive, aggroSegments, instancePoints, radiusStrokes, type Segment } from './radius';
 
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -55,6 +56,8 @@ export interface OverlayFrame {
   hud: { name: string; hp: number; max: number } | null;
   /** Player Indicators' players this tick (recorded while it was on). */
   players?: PlayersTick | null;
+  /** The hub plugins' memory and Tile Packs' tiles this tick (hub.ts). */
+  hub?: HubFrame;
 }
 
 const TILE = 128;
@@ -64,14 +67,14 @@ const MAX_NPC_SIZE = 32;
 const GROUND_DRAW_DISTANCE = 32;
 const v = new THREE.Vector3();
 
-function project(cam: THREE.Camera, p: THREE.Vector3, w: number, h: number): [number, number] | null {
+export function project(cam: THREE.Camera, p: THREE.Vector3, w: number, h: number): [number, number] | null {
   v.copy(p).project(cam);
   if (v.z > 1 || v.z < -1) return null;
   return [(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h];
 }
 
 /** The corners of a box of tiles on the ground (world 1/128 tile), on screen; null if any is off the map or behind. */
-function areaPoly(world: OverlayWorld, cam: THREE.Camera, w: number, h: number, x0: number, y0: number, x1: number, y1: number, plane: number): [number, number][] | null {
+export function areaPoly(world: OverlayWorld, cam: THREE.Camera, w: number, h: number, x0: number, y0: number, x1: number, y1: number, plane: number): [number, number][] | null {
   const out: [number, number][] = [];
   for (const [x, y] of [
     [x0, y0],
@@ -93,7 +96,7 @@ function areaPoly(world: OverlayWorld, cam: THREE.Camera, w: number, h: number, 
   return out;
 }
 
-function strokePoly(c: Ctx2D, poly: readonly [number, number][], border: Argb, fill: Argb | null, width: number): void {
+export function strokePoly(c: Ctx2D, poly: readonly [number, number][], border: Argb, fill: Argb | null, width: number): void {
   if (poly.length < 2) return;
   c.beginPath();
   c.moveTo(poly[0][0], poly[0][1]);
@@ -123,7 +126,7 @@ export interface TextImage {
  * its baseline at y, a black shadow one pixel down-right, then the colour; in RuneScape Small when the
  * game's font is at hand, else a plain bold face.
  */
-function label(c: Ctx2D, world: OverlayWorld, s: string, x: number, y: number, colour: Argb, scale: number, font = FONT_SMALL): void {
+export function label(c: Ctx2D, world: OverlayWorld, s: string, x: number, y: number, colour: Argb, scale: number, font = FONT_SMALL): void {
   const t = world.text?.(font, s, colour & 0xffffff);
   if (t) {
     c.save();
@@ -147,7 +150,7 @@ function label(c: Ctx2D, world: OverlayWorld, s: string, x: number, y: number, c
 export { convexHull };
 
 /** RuneLite's NpcOverlay.renderPoly: the border first, then the fill over it. */
-function borderThenFill(c: Ctx2D, poly: readonly [number, number][] | null, border: Argb, fill: Argb, width: number): void {
+export function borderThenFill(c: Ctx2D, poly: readonly [number, number][] | null, border: Argb, fill: Argb, width: number): void {
   if (!poly || poly.length < 2) return;
   c.beginPath();
   c.moveTo(poly[0][0], poly[0][1]);
@@ -224,6 +227,8 @@ export function paintPluginOverlays(
   const me = actors.find((a) => a.key === 'me');
   const meTile: [number, number] | null = me ? (me.trueTile ?? [Math.floor(me.x / TILE), Math.floor(me.y / TILE)]) : null;
   const npcs = actors.filter((a) => a.npcId >= 0 && a.plane === plane);
+  // Tile Packs: under every other overlay (PRIORITY_LOW).
+  paintTilePacks(c, cam, w, h, scale, st.hub, frame.hub, plane, meTile, world, frame);
   // Radius Markers: per marker, the spawn-based squares then the ones around its NPCs.
   if (st.radius && meTile) {
     const list = npcs.map((a) => {
@@ -331,6 +336,8 @@ export function paintPluginOverlays(
       }
     }
   }
+  // The hub plugins drawn over NPCs: Target True Tile, Better NPC Highlight, CoX Vanguards.
+  paintHubOverNpcs(c, cam, w, h, scale, st.hub, frame.hub, npcs, plane, world);
   // Player Indicators: each player it colours, its tile (PlayerIndicatorsTileOverlay) then its name
   // and rank icon (PlayerIndicatorsOverlay), in the dynamic overlay font.
   if (st.players && frame.players) paintPlayers(c, cam, w, h, scale, st.players, frame.players, actors, plane, world, st.look.font);

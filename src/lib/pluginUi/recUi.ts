@@ -36,6 +36,8 @@ export interface StreamCardState {
   asked: 'on' | 'off' | null;
   /** Also go live when I record. */
   withRec: boolean;
+  /** The plugin can hide the stream from the panel (hasBrbAction). */
+  brb?: boolean;
   delay: number;
   visibility: LiveVisibility;
 }
@@ -67,7 +69,7 @@ export function recCard(s: RecState): Node {
   if (rec.on) lines.push(runningRow(chip('Recording', 'coral'), recRunning(s.now - rec.since), rec.open, 'This recording on Anvil', stopRec()));
   if (st?.on) {
     const watching = st.viewers != null ? `, ${st.viewers} watching` : '';
-    lines.push(runningRow(chip('Live', 'purple'), `${recRunning(s.now - st.since)}${watching}`, st.watch, 'Your stream on Anvil, as viewers see it', endLive()));
+    lines.push(runningRow(chip('Live', 'purple'), `${recRunning(s.now - st.since)}${watching}`, st.watch, 'Your stream on Anvil, as viewers see it', s.stream?.brb ? row(hideScreen(), undefined, endLive(), { gap: 6 }) : endLive()));
   }
   const idle = [rec.on ? null : recordButton(), st && !st.on ? goLiveButton(s.stream!) : null].filter((n): n is Node => !!n);
   if (idle.length) lines.push(row(idle.length > 1 ? row(idle[0], undefined, idle[1], { gap: 6 }) : idle[0], undefined, settings, { gap: 6 }));
@@ -109,6 +111,8 @@ function goLiveButton(st: StreamCardState): Node {
   return button('Go live', { a: 'rec', on: true, live: true, then: reload('on', true) }, `Let others watch your game on Anvil as it happens, no streaming software needed. ${how}${withRec}`, 'outline');
 }
 const endLive = (): Node => button('Stop', { a: 'rec', on: false, live: true, then: reload('off', true) }, 'Ends the stream now', 'outline');
+const hideScreen = (): Node =>
+  button('Hide screen', { a: 'brb' }, 'Hides your game from viewers at once (they see Be right back) until you press it again. Also on the LIVE box and the hotkey in the plugin settings.', 'outline');
 
 /** The small settings button: stream and recording settings; right-click for your replays. */
 function settingsButton(stream: StreamCardState | undefined): Node {

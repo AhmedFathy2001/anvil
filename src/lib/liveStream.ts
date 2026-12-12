@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -6,6 +7,7 @@ import { accounts, clanMemberships, eventParticipants, players, replaySessions, 
 import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
+import { hiddenGroups, stripGroups } from '@/lib/replay3d/privacy';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import {
   LIVE_BATCH_MAX_BYTES,
@@ -53,6 +55,10 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
   const sum = batchSummary(parsed.frames, t, now);
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
+  // The interfaces the streamer keeps from viewers leave here, before the batch is kept (read each batch:
+  // a change applies at once). Everything else stays exactly as the plugin sent it.
+  const hide = hiddenGroups((await getNotifyPrefs(userId)).clips.liveHide);
+  const data = hide.size && Array.isArray(parsed.frames) && stripGroups(parsed.frames as unknown[], hide) ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
 
   let opened = false;
   const out = await db.transaction(async (tx) => {
@@ -98,7 +104,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
     if (s.endedAt && now - s.endedAt.getTime() > 15_000) return { ok: false as const, status: 409, error: 'Stream ended' };
     const put = await tx
       .insert(replayStreamBatches)
-      .values({ streamId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, key: t.key, bytes: gz.length, data: gz })
+      .values({ streamId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, key: t.key, bytes: data.length, data })
       .onConflictDoNothing()
       .returning({ seq: replayStreamBatches.seq });
     if (!put.length) return { ok: true as const, key: s.key, dup: true };
