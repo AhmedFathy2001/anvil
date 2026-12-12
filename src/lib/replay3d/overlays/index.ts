@@ -9,6 +9,7 @@ import type { NpcInfo } from './npcs';
 import { PARAM_DEATH_HIDER_EXCLUDE } from './npcs';
 import { paintOpponentInfo, paintPluginOverlays, type OverlayActor, type OverlayFrame, type OverlayWorld } from './paint';
 import { playersTimeline } from './players';
+import { builtInPacks, hubTimeline, packTilesOn, type PackTile, type TilePacks } from './hub';
 import { infoBoxImages, pluginTimeline, unpackTile, type CursorStyle, type PluginTick } from './parse';
 
 export { convexHull, opponentPanelSize, paintOpponentInfo, paintPluginOverlays, type Opponent, type OverlayActor, type OverlayFrame, type OverlayWorld, type TextImage } from './paint';
@@ -42,6 +43,24 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
   let hp: ReturnType<typeof monsterHpTimeline> | null = null;
   let players: ReturnType<typeof playersTimeline> | null = null;
   let pngs: Map<string, string> | null = null;
+  let hubTl: ReturnType<typeof hubTimeline> | null = null;
+  // Tile Packs' built-in packs, fetched the first time a tick shows any; the tiles on, per settings seen.
+  let builtIn: Record<string, { name: string; tiles: PackTile[] }> | null = null;
+  let packsAsked = false;
+  const packsOn = new WeakMap<TilePacks, PackTile[]>();
+  const packs = (p: TilePacks | null): PackTile[] | null => {
+    if (!p) return null;
+    if (!builtIn && !packsAsked) {
+      packsAsked = true;
+      void builtInPacks().then((d) => (builtIn = d), () => undefined);
+    }
+    let t = packsOn.get(p);
+    if (!t) {
+      t = packTilesOn(p, builtIn);
+      if (builtIn || p.enabled.every((id) => p.own.has(id))) packsOn.set(p, t);
+    }
+    return t;
+  };
   const decoded = new Map<string, HTMLImageElement | null>();
   const clamp = (i: number) => Math.max(0, Math.min(tl.length - 1, Math.floor(i)));
   return {
@@ -72,7 +91,14 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
       // Monster HP's per-NPC memory only when a tick asks for it with the plugin on.
       if (!hp && tl[k].settings.monsterHp) hp = monsterHpTimeline(frames);
       if (!players && tl[k].settings.players) players = playersTimeline(frames);
-      return { instance: instances[k] ?? null, monsterHp: hp?.[k] ?? null, hud: hud[k] ?? null, players: players?.[k] ?? null };
+      const hs = tl[k].settings.hub;
+      hubTl ??= hubTimeline(
+        frames,
+        (j) => tl[clamp(j)].settings.hub.ttt?.timeoutMs ?? 15_000,
+        (j) => tl[clamp(j)].settings.hub.ttt?.multiple ?? false,
+      );
+      const hubFrame = { ...hubTl[k], packs: packs(hs.packs) };
+      return { instance: instances[k] ?? null, monsterHp: hp?.[k] ?? null, hud: hud[k] ?? null, players: players?.[k] ?? null, hub: hubFrame };
     },
     lastBar(key, i) {
       for (let k = clamp(i), n = 0; k >= 0 && n < 500; k--, n++) {

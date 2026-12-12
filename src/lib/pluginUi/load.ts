@@ -221,6 +221,11 @@ export function hasLiveAction(request: Request): boolean {
   return Number(request.headers.get('X-Anvil-Tab-Links')) >= 4;
 }
 
+/** ...and hide the stream from the panel (`{ a: 'brb' }`: viewers see Be right back)? X-Anvil-Tab-Links 5 and up. */
+export function hasBrbAction(request: Request): boolean {
+  return Number(request.headers.get('X-Anvil-Tab-Links')) >= 5;
+}
+
 /** The first plugin build whose filter fills templates (`at`, `x`): the log search's matched item and item rows. */
 export const LOG_SEARCH_MIN_PLUGIN = '1.17.3';
 

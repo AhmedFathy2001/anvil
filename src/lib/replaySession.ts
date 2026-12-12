@@ -8,6 +8,7 @@ import { parseReplay } from '@/lib/clipReplay';
 import { serverNpcInfo } from '@/lib/studio/npcNames';
 import { serverLootOptions } from '@/lib/studio/itemFacts';
 import { replayStamp } from '@/lib/replay3d/cacheVersions';
+import { scrubPrivate } from '@/lib/replay3d/privacy';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_CUT_MAX_BYTES,
@@ -59,7 +60,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-session'), ${userId})`);
     let [s] = await tx
-      .select({ id: replaySessions.id, accountId: replaySessions.accountId, endSeq: replaySessions.endSeq, raid: replaySessions.raid })
+      .select({ id: replaySessions.id, accountId: replaySessions.accountId, endSeq: replaySessions.endSeq, raid: replaySessions.raid, worldHider: replaySessions.worldHider })
       .from(replaySessions)
       .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, t.startMs)))
       .limit(1);
@@ -72,13 +73,18 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       [s] = await tx
         .insert(replaySessions)
         .values({ userId, accountId, clientKey: t.startMs, raid: t.raid, startedAt: new Date(t.startMs), lastMs: sum.toMs })
-        .returning({ id: replaySessions.id, accountId: replaySessions.accountId, endSeq: replaySessions.endSeq, raid: replaySessions.raid });
+        .returning({ id: replaySessions.id, accountId: replaySessions.accountId, endSeq: replaySessions.endSeq, raid: replaySessions.raid, worldHider: replaySessions.worldHider });
     }
     if (s.accountId !== accountId) return { ok: false as const, status: 410, error: 'Another character’s session' };
     if (!chunkAllowed(t.seq, s.endSeq)) return { ok: false as const, status: 409, error: 'Session closed' };
+    // Never kept: private messages, and world numbers unless World Hider was seen off (the session keeps what
+    // its chunks last said, for a chunk without the plugin settings) (lib/replay3d/privacy).
+    const scrub = scrubPrivate(parsed.frames as unknown[], s.worldHider);
+    const data = scrub.changed ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
+    if (data.length > SESSION_CHUNK_MAX_BYTES) return { ok: false as const, status: 413, error: 'Chunk too large' };
     const put = await tx
       .insert(replaySessionChunks)
-      .values({ sessionId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, ticks: sum.ticks, bytes: gz.length, data: gz, moments: sum.moments })
+      .values({ sessionId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, ticks: sum.ticks, bytes: data.length, data, moments: sum.moments })
       .onConflictDoNothing()
       .returning({ seq: replaySessionChunks.seq });
     if (!put.length) return { ok: true as const, sessionId: s.id, dup: true };
@@ -89,7 +95,8 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       .set({
         chunks: sql`${replaySessions.chunks} + 1`,
         ticks: sql`${replaySessions.ticks} + ${sum.ticks}`,
-        bytes: sql`${replaySessions.bytes} + ${gz.length}`,
+        bytes: sql`${replaySessions.bytes} + ${data.length}`,
+        ...(scrub.hider !== s.worldHider ? { worldHider: scrub.hider } : {}),
         lastMs: sql`greatest(${replaySessions.lastMs}, ${sum.toMs})`,
         endSeq: t.end ? t.seq : s.endSeq,
         ...(raid !== s.raid ? { raid } : {}),

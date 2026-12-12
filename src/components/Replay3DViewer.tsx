@@ -1,6 +1,6 @@
 'use client';
 
-import { lazy, Suspense, type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import HudOverlay from '@/components/replay3d/HudOverlay';
 import SoundControls from '@/components/replay3d/SoundControls';
@@ -12,6 +12,10 @@ import type { HudWorld, MinimapIcon, MinimapImage } from '@/lib/replay3d/hud';
 import { liveLeavesScene } from '@/lib/liveBuffer';
 import { boxOfAspect, clientSize, fitClient, viewportIn, type Rect } from '@/lib/replay3d/clientFrame';
 import { gameViews } from '@/lib/replay3d/gameView';
+import { brbAt } from '@/lib/replay3d/overlays/hub';
+import { hiddenGroups, type HideChoice } from '@/lib/replay3d/privacy';
+import BrbCard from '@/components/replay3d/BrbCard';
+import HideChips from '@/components/replay3d/HideChips';
 
 // The clip maker (camera direction + video export) loads only when asked for.
 const Director = lazy(() => import('./replay3d/Director'));
@@ -123,8 +127,11 @@ export default function Replay3DViewer({
   startAt,
   retries = 0,
   onFailed,
+  hide,
 }: {
   id: number;
+  /** Interfaces not to draw, chosen by the page around a bare view (a live stream's viewer). */
+  hide?: ReadonlySet<number>;
   /** Where to load the replay from instead of /api/replays/:id (a stretch of a recorded session). */
   src?: string;
   /** A replay already in hand, played instead of loading one (a live stream's, components/live/LivePlayer). */
@@ -251,6 +258,9 @@ export default function Replay3DViewer({
   /** The viewer's own "Plugin overlays" switch (a bare view follows its page's `plugins`). */
   const [pluginsOn, setPluginsOn] = useState(true);
   const showPlugins = bare ? plugins !== false : pluginsOn;
+  /** Interfaces this viewer chose not to see (lib/replay3d/privacy). */
+  const [hideChoices, setHideChoices] = useState<HideChoice[]>([]);
+  const hideSet = useMemo(() => hiddenGroups(hideChoices), [hideChoices]);
   useEffect(() => {
     scene?.playback.setPluginOverlays(showPlugins);
   }, [scene, showPlugins]);
@@ -765,6 +775,8 @@ export default function Replay3DViewer({
   }, [id, src, data, fixture, attempt]);
 
   const pb = scene?.playback ?? null;
+  // The streamer hid this tick (Be right back): a card over the whole view, nothing of the game.
+  const brb = !!scene && !!pb && brbAt(scene.replay.frames[pb.tickAt(tickMs)] as readonly unknown[] | undefined);
   // The interface reads the playback's clock on every frame it draws (as lib/replay3d tickPosition,
   // inlined so this file doesn't pull three.js into the page bundle).
   const hudClock = useCallback(() => {
@@ -828,7 +840,8 @@ export default function Replay3DViewer({
         <div className="absolute" style={frameStyle}>
           <canvas ref={canvas} className="absolute block" style={viewStyle} />
           <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-          {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} grown={grown} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} idle={idle} />}
+          {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} grown={grown} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} idle={idle} hide={hide} />}
+          {brb && <BrbCard />}
         </div>
         {loadingVeil}
         {playerCameraButton}
@@ -860,7 +873,8 @@ export default function Replay3DViewer({
           <div className="absolute" style={frameStyle}>
             <canvas ref={canvas} className="absolute block" style={viewStyle} />
             <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-            {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} plugins={showPlugins} />}
+            {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} plugins={showPlugins} hide={hideSet} />}
+            {brb && <BrbCard />}
           </div>
           {loadingVeil}
           {playerCameraButton}
@@ -934,6 +948,7 @@ export default function Replay3DViewer({
             <Switch checked={smoothOn} onChange={setSmoothOn}>
               Smooth animations
             </Switch>
+            {hud && <HideChips value={hideChoices} onChange={setHideChoices} />}
             <button
               type="button"
               onClick={() => {

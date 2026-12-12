@@ -38,6 +38,7 @@ import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import { Switch } from './_client';
 import { SUPPORTER_HREF } from './_ui';
+import { HIDE_CHOICES, HIDE_KEYS } from '@/lib/replay3d/privacy';
 import { LIVE_DELAYS, LIVE_VISIBILITIES, LIVE_VISIBILITY_LABELS, delayLabel, readLiveDelay, readLiveVisibility } from '@/lib/liveStreamRules';
 
 const KIND_LABELS: Record<string, string> = HOOK_KIND_LABELS;
@@ -918,6 +919,22 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           <Switch checked={p.clips.liveWithRec} onChange={(v) => saveClips({ liveWithRec: v })} disabled={busy || !p.clips.on} label="Also go live when I record" />
         </PrefRow>
         <PrefRow
+          title="Keep these from my live viewers"
+          hint="Anvil takes these interfaces out of your stream before anyone can watch it. To hide everything for a moment (your bank PIN, a private chat), use Hide screen in the plugin or its hotkey: viewers see Be right back."
+        >
+          <div className="flex shrink-0 flex-col gap-1.5">
+            {HIDE_KEYS.map((k) => (
+              <Checkbox
+                key={k}
+                checked={p.clips.liveHide.includes(k)}
+                onChange={(on) => saveClips({ liveHide: on ? [...p.clips.liveHide, k] : p.clips.liveHide.filter((x) => x !== k) })}
+                label={HIDE_CHOICES[k].label}
+                disabled={busy || !p.clips.on}
+              />
+            ))}
+          </div>
+        </PrefRow>
+        <PrefRow
           title="Sound in my replays"
           hint="All game sound plays every sound your replay recorded. As I heard it keeps the music, sound effect and area sound volumes you had set in game. Anyone watching can still change it for themselves."
         >
@@ -931,7 +948,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           />
         </PrefRow>
         <p className="max-w-[70ch] text-[12.5px] text-text-muted">
-          Replays capture what your screen showed, including other players&rsquo; chat, private messages and names. They stay private to you until you share them. Turn them off in the plugin with its Scene replays switch.
+          Replays capture what your screen showed, including other players&rsquo; chat and names. Private messages are never captured, and with the World Hider plugin on neither is your world. They stay private to you until you share them. Turn them off in the plugin with its Scene replays switch.
         </p>
         <PrefRow
           title="Share my clips with my clan"

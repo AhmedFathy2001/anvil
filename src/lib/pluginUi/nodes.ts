@@ -52,6 +52,8 @@ export type Action =
   /** Start or stop session recording (flips Record session), then do `then`. Only to a plugin with hasRecAction. */
   /** With `live`: go live or end the stream instead (the plugin only; nothing saved). Only to a plugin with hasLiveAction. */
   | { a: 'rec'; on: boolean; live?: boolean; then?: Action }
+  /** Hide the stream and recording, or show them again (viewers see Be right back). Only to a plugin with hasBrbAction. */
+  | { a: 'brb' }
   /** Open one of the panel's own tabs. Only sent to a plugin that says it knows it (X-Anvil-Tab-Links). */
   /** `args`: the list to open it on (a board's feed or chat); only to a plugin with hasTabArgs. */
   | { a: 'tab'; tab: 'feed'; args?: Record<string, string> }

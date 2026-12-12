@@ -147,6 +147,18 @@ plugin, so a replay draws them as the player saw them.
 - **Licence:** BSD-2-Clause, Copyright (c) 2021, Skretzo; Copyright (c) 2022, Le Jeffe (same text as above, with
   those copyright lines)
 
+`hub.ts` and `hubPaint.ts` port the settings, memory and drawing of four more Plugin Hub plugins, so a
+replay draws them in the player's own colours: Target True Tile (its target's true tile and corner
+mark), Better NPC Highlight (its per-style name and number lists, presets and line styles), CoX
+Vanguards from dey0's CoX Additions (role hulls and health text), and Tile Packs, whose built-in
+packs (`tilePacksData.json`) are its `tilePacks.jsonc` turned into world tiles.
+
+- **Source:** Target True Tile by Notloc — <https://github.com/Notloc/runelite-target-true-tile>; Better NPC Highlight
+  by Buchus — <https://github.com/riktenx/better-npc-highlight>; CoX Additions by dey0 —
+  <https://github.com/dey0/pluginhub-plugins>; Tile Packs by TrevorMDev — <https://github.com/TrevorMDev/tile-packs>
+- **Licence:** BSD-2-Clause, Copyright (c) 2024, Colton Campbell; Copyright (c) 2022, Buchus; Copyright (c) 2021,
+  dey0; Copyright (c) 2022, TrevorMDev (same text as above, with those copyright lines)
+
 ---
 
 ## 3D replay viewer: map element decoder
