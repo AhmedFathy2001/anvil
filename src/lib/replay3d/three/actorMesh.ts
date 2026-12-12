@@ -60,6 +60,8 @@ interface Pass {
   blend: boolean;
   /** Each corner's alpha as built (what a pose without face alphas goes back to). */
   base: Float32Array;
+  /** Blended passes: each drawn face's render priority, for painting them in the client's order. */
+  prios?: Int8Array;
 }
 
 export interface ActorMeshResources {
@@ -130,8 +132,8 @@ export class ActorMesh {
   constructor(model: Model, res: ActorMeshResources, allSeeThrough = false) {
     this.seeThrough = allSeeThrough;
     this.object.userData.flushPose = () => this.flushPose();
-    const opaque = { b: new GeometryBuilder(), verts: [] as number[], faces: [] as number[], textured: [] as number[] };
-    const alpha = { b: new GeometryBuilder(), verts: [] as number[], faces: [] as number[], textured: [] as number[] };
+    const opaque = { b: new GeometryBuilder(), verts: [] as number[], faces: [] as number[], textured: [] as number[], prios: [] as number[] };
+    const alpha = { b: new GeometryBuilder(), verts: [] as number[], faces: [] as number[], textured: [] as number[], prios: [] as number[] };
     const vx = model.verticesX;
     const vy = model.verticesY;
     const vz = model.verticesZ;
@@ -152,6 +154,8 @@ export class ActorMesh {
         hslB = avg | (hslB & 0x7f);
         hslC = avg | (hslC & 0x7f);
       }
+      // The priority the client paints it by (spot animations draw theirs without the depth pull).
+      target.prios.push(model.faceRenderPriorities ? model.faceRenderPriorities[i] : 0);
       const corners = [model.indices1[i], model.indices2[i], model.indices3[i]];
       const hsl = [hslA, hslB, hslC];
       for (let k = 0; k < 3; k++) {
@@ -173,10 +177,27 @@ export class ActorMesh {
       const mesh = new THREE.Mesh(g, mat);
       mesh.renderOrder = order;
       mesh.frustumCulled = false;
-      mesh.onBeforeRender = setActorAnchor;
+      const blend = order === 1;
+      const pass: Pass = { mesh, verts: Uint32Array.from(p.verts), faces: Uint32Array.from(p.faces), textured: Uint8Array.from(p.textured), blend, base: new Float32Array(0) };
+      pass.base = Float32Array.from((g.getAttribute('alpha') as THREE.BufferAttribute).array as Float32Array);
+      if (blend) {
+        // Blended faces don't write depth: painted in the client's order (back to front by priority),
+        // or a model's inner faces cover its outer ones (Olm's orb came out white, crystals flat).
+        pass.prios = Int8Array.from(p.prios);
+        const n = pass.verts.length / 3;
+        const index = new THREE.BufferAttribute(new Uint32Array(n * 3), 1);
+        for (let c = 0; c < n * 3; c++) index.array[c] = c;
+        g.setIndex(index);
+        const sorter = new FaceSorter(n);
+        mesh.onBeforeRender = function (this: THREE.Mesh, r, sc, camera, geo, material) {
+          setActorAnchor.call(this, r, sc, camera, geo, material);
+          sorter.sort(this, camera, pass.prios!);
+        };
+      } else {
+        mesh.onBeforeRender = setActorAnchor;
+      }
       this.object.add(mesh);
-      const base = Float32Array.from((g.getAttribute('alpha') as THREE.BufferAttribute).array as Float32Array);
-      this.passes.push({ mesh, verts: Uint32Array.from(p.verts), faces: Uint32Array.from(p.faces), textured: Uint8Array.from(p.textured), blend: order === 1, base });
+      this.passes.push(pass);
     }
   }
 
@@ -250,6 +271,96 @@ export class ActorMesh {
 
   dispose(): void {
     for (const p of this.passes) p.mesh.geometry.dispose();
+  }
+}
+
+/**
+ * The order the client paints a model's faces in (Model.draw): back to front by the depth of each
+ * face's middle (whole units; faces at the same depth in their own order), and, when the model has
+ * render priorities, priority 0 to 9 in turn, each back to front, with priority 10 and 11 faces fitted
+ * in by depth: before priority 0 the ones deeper than priorities 1 and 2 on average, before 3 those
+ * deeper than 3 and 4, before 5 those deeper than 6 and 8, the rest last.
+ * `depth[f]` is face f's depth (larger is further), `out` gets the faces in paint order.
+ */
+export function clientFaceOrder(depth: Int32Array, prios: Int8Array | null, out: Uint32Array): void {
+  const n = depth.length;
+  // Back to front, ties in face order (a stable sort on depth, descending).
+  const order = Array.from({ length: n }, (_, i) => i);
+  order.sort((a, b) => depth[b] - depth[a] || a - b);
+  if (!prios) {
+    for (let i = 0; i < n; i++) out[i] = order[i];
+    return;
+  }
+  const lists: number[][] = Array.from({ length: 12 }, () => []);
+  const sums = new Array<number>(12).fill(0);
+  for (const f of order) {
+    const p = Math.min(11, Math.max(0, prios[f]));
+    lists[p].push(f);
+    sums[p] += depth[f];
+  }
+  const avg = (a: number, b: number) => (lists[a].length + lists[b].length > 0 ? Math.trunc((sums[a] + sums[b]) / (lists[a].length + lists[b].length)) : 0);
+  const avg12 = avg(1, 2);
+  const avg34 = avg(3, 4);
+  const avg68 = avg(6, 8);
+  const late = [...lists[10], ...lists[11]];
+  let li = 0;
+  const lateDepth = () => (li < late.length ? depth[late[li]] : -Infinity);
+  let o = 0;
+  for (let p = 0; p < 10; p++) {
+    const bar = p === 0 ? avg12 : p === 3 ? avg34 : p === 5 ? avg68 : Infinity;
+    while (lateDepth() > bar) out[o++] = late[li++];
+    for (const f of lists[p]) out[o++] = f;
+  }
+  while (li < late.length) out[o++] = late[li++];
+}
+
+const mv = new THREE.Matrix4();
+
+/** Re-orders a blended pass's index buffer into the client's paint order as seen from the camera. */
+class FaceSorter {
+  private readonly depth: Int32Array;
+  private readonly order: Uint32Array;
+  private readonly last = new Float32Array(16).fill(NaN);
+  private lastPositions = -1;
+
+  constructor(n: number) {
+    this.depth = new Int32Array(n);
+    this.order = new Uint32Array(n);
+  }
+
+  sort(mesh: THREE.Mesh, camera: THREE.Camera, prios: Int8Array): void {
+    const g = mesh.geometry;
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const index = g.index;
+    if (!index) return;
+    mv.multiplyMatrices(camera.matrixWorldInverse, mesh.matrixWorld);
+    const e = mv.elements;
+    // Nothing moved (camera, mesh or pose): the order stands.
+    let same = pos.version === this.lastPositions;
+    for (let k = 0; k < 16 && same; k++) if (e[k] !== this.last[k]) same = false;
+    if (same) return;
+    this.last.set(e);
+    this.lastPositions = pos.version;
+    const p = pos.array as Float32Array;
+    const n = this.depth.length;
+    for (let f = 0; f < n; f++) {
+      let z = 0;
+      for (let k = 0; k < 3; k++) {
+        const o = (f * 3 + k) * 3;
+        z += e[2] * p[o] + e[6] * p[o + 1] + e[10] * p[o + 2] + e[14];
+      }
+      // View space looks down -z: depth grows away from the camera, in the client's units (1/128 tile).
+      this.depth[f] = Math.round((-z / 3) * UNITS_PER_TILE);
+    }
+    clientFaceOrder(this.depth, prios, this.order);
+    const idx = index.array as Uint32Array;
+    for (let i = 0; i < n; i++) {
+      const f = this.order[i] * 3;
+      idx[i * 3] = f;
+      idx[i * 3 + 1] = f + 1;
+      idx[i * 3 + 2] = f + 2;
+    }
+    index.needsUpdate = true;
   }
 }
 

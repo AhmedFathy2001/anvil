@@ -32,7 +32,7 @@
  * whose positions are rewritten when its frame changes (three/actorMesh.ts), so playing never builds
  * geometry after the first sight of a model.
  */
-import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
+import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, groundLocSettled, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
 import { applyVars, recordedVarKeys, varsByTick } from './vars';
 import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
 import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
@@ -552,7 +552,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         const anim = dynamicLocAnim(cache, l.id);
         const tm = anim.seq >= 0 ? timing(anim.seq) : undefined;
         seq = anim.seq;
-        frame = tm ? locFrameAt(tm, locCycles(tm, ms, l.since, anim.random, (l.x << 16) ^ (l.y << 2) ^ l.plane)) : -1;
+        const c = tm ? locCycles(tm, ms, l.since, anim.random, (l.x << 16) ^ (l.y << 2) ^ l.plane) : 0;
+        frame = tm ? (groundLocSettled(l.type, tm, c) ? -1 : locFrameAt(tm, c)) : -1;
       }
       // A multiloc that follows a recorded var: built again when the vars turn it into another (vars.ts).
       const posed = `${varsAt ? variantOf(cache, l.id) : ''}:${seq}:${frame}`;

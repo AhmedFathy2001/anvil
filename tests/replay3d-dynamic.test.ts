@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { buildTileGfx } from '../src/lib/replay3d/effects';
 import { parseDynamicLocs, parseGroundItems, replayNeedsAll } from '../src/lib/replay3d/planner';
-import { locCycles, locFrameAt, locOrigin } from '../src/lib/replay3d/three/dynamicLocs';
+import { groundLocSettled, locCycles, locFrameAt, locOrigin } from '../src/lib/replay3d/three/dynamicLocs';
 import { locSlotKey } from '../src/lib/replay3d/three/sceneMesh';
 
 test('objects that came after the map loaded: parsed from the flat list, bad entries dropped', () => {
@@ -83,4 +83,15 @@ test('a loc that comes takes the slot of the map loc of its layer on that tile (
   assert.notEqual(locSlotKey(0, 10796, 5484, 10), locSlotKey(0, 10796, 5484, 22));
   assert.notEqual(locSlotKey(0, 10796, 5484, 10), locSlotKey(0, 10796, 5484, 0));
   assert.notEqual(locSlotKey(0, 10796, 5484, 10), locSlotKey(1, 10796, 5484, 10));
+});
+
+test('a floor decoration that came mid-play settles into its plain model after its one held frame', () => {
+  // Xarpus's acid (32744, seq 8067) and an exhumed (32743, seq 8064): one frame of 5 cycles, frameStep 1.
+  const held = { lengths: [5], frameStep: 1, maxLoops: 99, looping: false };
+  // While it lands: its held frame (the gathered drop); then the splat the real client shows.
+  assert.deepEqual([0, 3, 4, 5, 60].map((c) => groundLocSettled(22, held, c)), [false, false, false, true, true]);
+  // Scenery and walls keep holding (the recorder keeps their animations, `la`); longer seqs are untouched.
+  assert.equal(groundLocSettled(10, held, 60), false);
+  assert.equal(groundLocSettled(22, { lengths: [5, 5], frameStep: 1, maxLoops: 99, looping: false }, 60), false);
+  assert.equal(groundLocSettled(22, { lengths: [5], frameStep: -1, maxLoops: 99, looping: false }, 60), false);
 });

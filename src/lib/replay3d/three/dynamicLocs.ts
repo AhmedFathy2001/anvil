@@ -138,6 +138,17 @@ export function locFrameAt(t: SeqTiming, cycles: number): number {
 }
 
 /**
+ * Whether a floor decoration (shape 22) that came mid-play has settled into its plain model:
+ * one whose own animation is a single held frame (frameStep 1 or more), past that frame. Its held frame is
+ * how it lands (Xarpus's acid as a gathered drop, an exhumed as a stub), and the real client shows it
+ * spread out (the acid splat, the full exhumed) a tick later: the server moves it on, and recorders
+ * up to now never kept floor decorations' animations (`la` holds scenery and walls only).
+ */
+export function groundLocSettled(type: number, t: SeqTiming, cycles: number): boolean {
+  return type === 22 && t.lengths.length === 1 && t.frameStep >= 1 && cycles + 1 > t.lengths[0];
+}
+
+/**
  * Cycles into its animation a loc is at time `ms`: since it came (`since`, ms; not known: long ago),
  * plus, for a loc the client starts on a random frame, a fixed offset of its own (from `seed`), so
  * a field of them doesn't move in step.
