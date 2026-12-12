@@ -384,7 +384,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
       : presetCsv || presetLabels || drawn
       ? `Check the ${expectedTiles} tiles that came with it`
       : expectedTiles > 40
-        ? `Author ${expectedTiles} tiles — the spreadsheet round-trip is faster past forty`
+        ? `Author ${expectedTiles} tiles — uploading a spreadsheet is faster past forty`
         : `Author ${expectedTiles} tiles — paste a list, or draw from your library`,
     meta.chips[0] === 'individual'
       ? 'Set the rotation — how many tasks are open, and for how long'

@@ -170,7 +170,7 @@ export default async function EventLayout({
   ]);
 
   return (
-    <div className="lg:flex lg:gap-6">
+    <div data-stable-scroll className="lg:flex lg:gap-6">
       {!staffTabs && (
         <AdminSidebar
           scope="event"
