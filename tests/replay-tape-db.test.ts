@@ -8,7 +8,7 @@
 
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
@@ -266,4 +266,44 @@ test('merge: a merged-away character takes its sessions’ tape objects with it'
   assert.equal((await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, r.sessionId))).length, 0);
   assert.ok(calls.del.includes(key));
   assert.equal(objects.has(key), false);
+});
+
+test('quota: info box images go to the shared store, after the scrub; `bytes` counts only the tape kept', async () => {
+  const img = await import('../src/lib/replayImageStore.ts');
+  const images = new Map<string, Buffer>();
+  img.setImageStoreForTests({
+    has: async (k) => images.has(k),
+    put: async (k, b) => void images.set(k, Buffer.from(b)),
+    get: async (k) => images.get(k) ?? null,
+  });
+  try {
+    // A 32 x 32 PNG header (all the checks read) with enough after it to weigh something.
+    const ihdr = Buffer.alloc(25);
+    ihdr.writeUInt32BE(13, 0);
+    ihdr.write('IHDR', 4, 'latin1');
+    ihdr.writeUInt32BE(32, 8);
+    ihdr.writeUInt32BE(32, 12);
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ihdr, Buffer.from(Array.from({ length: 4000 }, (_, i) => (i * 7919) & 255))]);
+    const start = NOW - 3_000_000;
+    const ui = { ib: [['X', '', 'null', '11']], ibi: { '11': png.toString('base64') }, chat: [[3, 'Friend', 'a private message'], [0, '', 'public']] };
+    const gz = gzipSync(Buffer.from(JSON.stringify({ v: 1, frames: [0, 600, 1200].map((d, i) => [start + d, 0, [actor('me')], [], [], i === 0 ? ui : null, 0]) })));
+    const r = await rs.storeSessionChunk({ startMs: start, seq: 0, end: false, raid: null }, userId, accountId, gz);
+    assert.ok(r.ok && !r.dup);
+    assert.equal(images.size, 1, 'the image is stored once, shared');
+    const key = rules.tapeKey(userId, start, 0);
+    const stored = objects.get(key)!;
+    const kept = JSON.parse(gunzipSync(stored).toString());
+    assert.deepEqual(kept.frames[0][5].ibi['11'], { $img: [...images.keys()][0].slice('replays/img/'.length, -'.png'.length) });
+    assert.deepEqual(kept.frames[0][5].chat, [[0, '', 'public']], 'the private message is still scrubbed');
+    assert.ok(stored.length < gz.length, 'smaller than what came');
+    const row = await rowOf(r.sessionId, 0);
+    assert.equal(row.bytes, stored.length, 'the quota counts the stored tape, not what came nor the shared image');
+    const [sess] = await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, r.sessionId));
+    assert.equal(sess.bytes, stored.length);
+    // Deleting the session leaves the shared image: other tapes name it.
+    assert.ok(await rs.deleteSession(userId, r.sessionId));
+    assert.equal(images.size, 1);
+  } finally {
+    img.setImageStoreForTests(undefined);
+  }
 });

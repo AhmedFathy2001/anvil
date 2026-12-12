@@ -13,6 +13,7 @@ import { noteTapeTrimmed, tapeRoom } from '@/lib/clipStorage';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { replayStamp } from '@/lib/replay3d/cacheVersions';
 import { scrubPrivate } from '@/lib/replay3d/privacy';
+import { shareImages } from '@/lib/replayImageStore';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_CUT_MAX_BYTES,
@@ -107,7 +108,10 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
     .orderBy(desc(replaySessions.part))
     .limit(1);
   const scrub = scrubPrivate(parsed.frames as unknown[], prev?.h ?? null);
-  const data = scrub.changed ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
+  // Then the info box images, the same in every chunk, go to the shared store once and the tape names
+  // them (lib/replayImageStore): not charged to the person, so `bytes` below counts only the tape kept.
+  const shared = await shareImages(parsed.frames as unknown[]);
+  const data = scrub.changed || shared > 0 ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
   if (data.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
 
   const store = tapeStore();
