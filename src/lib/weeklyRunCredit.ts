@@ -16,7 +16,7 @@ import { factKey } from '@/lib/pluginFacts/factIds';
 import type { Fact } from '@/lib/pluginFacts/match';
 import { RUN_BOSS_KEYS, parseRunCount, runCountCredit, runCountUnit } from '@/lib/runCount';
 import { RUN_KINDS } from '@/lib/runKinds';
-import { isRunId, type RunId } from '@/lib/tileConditions';
+import { RUN_DEPTH, isRunId, type RunId } from '@/lib/tileConditions';
 import { weeklyStatus } from '@/lib/weeklyStage';
 
 /** "This run's credit on this competition is in." */
@@ -28,7 +28,8 @@ export function factWeeklyKey(userId: number, id: string, competitionId: number)
 export function runOfFact(f: Fact): { run: RunId; dl: number; id: string | null } | null {
   if (f.k !== 'raid' || f.dl == null) return null;
   const kind = RUN_KINDS.find((k) => k.key === f.key);
-  return kind && isRunId(kind.id) ? { run: kind.id, dl: f.dl, id: f.id ?? null } : null;
+  // Never past the run's deepest depth (lib/tileConditions RUN_DEPTH): a forged report can't add more than one full run.
+  return kind && isRunId(kind.id) ? { run: kind.id, dl: Math.min(f.dl, RUN_DEPTH[kind.id].max), id: f.id ?? null } : null;
 }
 
 export interface WeeklyRunCredit {

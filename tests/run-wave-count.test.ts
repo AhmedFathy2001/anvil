@@ -72,6 +72,11 @@ test('the plugin run fact credits its waves in range to the tile', () => {
   assert.equal(out.credits.length, 1, out.notes.join(' '));
   assert.equal(out.credits[0].amount, 8);
   assert.equal(out.credits[0].have, 8);
+  // A report past the last wave counts as the last wave, never more.
+  const open: TileConditions = { v: 1, raids: [{ raid: 'colo', modes: ['normal'], waves: {} }] };
+  const [huge] = parseFacts([{ k: 'raid', key: coloKey, dl: 900 }]) as never[];
+  const big = matchFacts([huge], { trackedRaids: [{ tileId: 10, label: 'All waves', requiredAmount: 100, currentAmount: 0, keys: raidKeys(open), conditions: open }] });
+  assert.equal(big.credits[0]?.amount, 12);
 });
 
 test('the spreadsheet cell reads and writes a wave range', () => {

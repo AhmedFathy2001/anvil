@@ -80,8 +80,10 @@ export function waveRangeWords(id: RunId, range: WaveRange): string {
 }
 
 /** What one run adds to a tile: its waves in range for a waves pick, else one. */
-export function runPickCredit(pick: Pick<RaidPick, 'waves'>, run: Pick<RaidRun, 'dl'>): number {
-  return pick.waves ? wavesInRange(run.dl ?? 0, pick.waves) : 1;
+export function runPickCredit(pick: Pick<RaidPick, 'raid' | 'waves'>, run: Pick<RaidRun, 'dl'>): number {
+  // Never past the run's deepest depth: a report claiming wave 900 counts as the last wave there is.
+  const cap = isRunId(pick.raid) ? RUN_DEPTH[pick.raid].max : 0;
+  return pick.waves ? wavesInRange(Math.min(run.dl ?? 0, cap), pick.waves) : 1;
 }
 
 /** A ToA raid level bar. `min` is the level compared against, whatever `op` says. */
