@@ -6,7 +6,6 @@ import '../src/lib/replay3d/overlays/parse.ts';
 
 import {
   allowedByTabs,
-  applyFilter,
   chatboxState,
   chatFade,
   chatFadeSettings,
@@ -54,12 +53,10 @@ test('chat fade: defaults are the plugin’s (3 s hold, 2 s fade, 8 lines, RuneS
 });
 
 test('chat fade: full opacity for the hold, then a straight fade to nothing', () => {
-  const l = { watched: false } as FadeLine;
+  const l = {} as FadeLine;
   assert.equal(fadeAlpha(defaults, l, 2999), 1);
   assert.equal(fadeAlpha(defaults, l, 4000), 0.5);
   assert.equal(fadeAlpha(defaults, l, 5000), 0);
-  const watched = chatFadeSettings(new Map([['chatfade.watchedDuration', '10']]));
-  assert.equal(fadeAlpha(watched, { watched: true } as FadeLine, 9000), 1);
 });
 
 test('chat fade: game macros colour the line, player text is not expanded', () => {
@@ -96,15 +93,11 @@ test('chat fade: the chat tabs hide what they hide in the chatbox', () => {
   assert.equal(allowedByTabs(T.GAMEMESSAGE, {}), true);
 });
 
-test('chat fade: ignore list, word filter and the watch list', () => {
-  const s = chatFadeSettings(new Map([['chatfade.ignoredMessages', 'You drink'], ['chatfade.filteredWords', 'darn'], ['chatfade.filteredNames', 'spammer']]));
-  assert.equal(ingest([], [T.SPAM, '', 'You drink some of your potion.'], 0, s, ON).length, 0);
-  assert.equal(ingest([], [T.PUBLICCHAT, 'Bob', 'oh darn it'], 0, s, ON)[0].text, 'oh **** it');
-  assert.equal(ingest([], [T.PUBLICCHAT, 'Spammer', 'buy gold'], 0, s, ON)[0].text, '********');
-  assert.deepEqual(applyFilter({ ...s.filter, type: 'REMOVE_MESSAGE' }, 'Bob', 'darn'), { outcome: 'block' });
-  const only = chatFadeSettings(new Map([['chatfade.allowOnlyMatching', 'true'], ['chatfade.allowedWords', 'pet']]));
-  assert.equal(ingest([], [T.GAMEMESSAGE, '', 'Nothing here.'], 0, only, ON).length, 0);
-  assert.equal(ingest([], [T.GAMEMESSAGE, '', 'You have a funny feeling like you would have been followed... (pet)'], 0, only, ON)[0].watched, true);
+test('chat fade: no list filtering or censoring here (Reel sends chat already filtered)', () => {
+  // Lists in an older tape's config are ignored: the line comes through as recorded.
+  const s = chatFadeSettings(new Map([['chatfade.ignoredMessages', 'You drink'], ['chatfade.filteredWords', 'darn'], ['chatfade.ignoredRegex', '(a+)+$'], ['chatfade.allowOnlyMatching', 'true']]));
+  assert.equal(ingest([], [T.SPAM, '', 'You drink some of your potion.'], 0, s, ON).length, 1);
+  assert.equal(ingest([], [T.PUBLICCHAT, 'Bob', 'oh darn it'], 0, s, ON)[0].text, 'oh darn it');
 });
 
 test('chat fade: duplicates fold into one line with a count when collapsing is on', () => {
@@ -171,7 +164,7 @@ test('chat fade: wrapping breaks at spaces with the indent, the stack keeps the 
     [10, 8, 7],
   );
   const s = chatFadeSettings(new Map([['chatfade.maxMessages', '2']]));
-  const lines = ['one', 'two', 'three'].map((text, i) => ({ at: i, type: 0, sender: null, text, colour: 0, spans: null, count: 1, watched: false }));
+  const lines = ['one', 'two', 'three'].map((text, i) => ({ at: i, type: 0, sender: null, text, colour: 0, spans: null, count: 1 }));
   const st = stackLines(s, lines, measure);
   assert.deepEqual(
     st.shown.map((x) => x.line.text),

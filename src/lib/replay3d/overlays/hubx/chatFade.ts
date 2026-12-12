@@ -7,7 +7,6 @@
  * (their "On"/"Filtered"/"Off" lines in the recorded chatbox) hide what they hide in the chatbox.
  * Typed text, private messages and chat icons are not on the tape (see the report in chatFadeData).
  */
-import { safeRegexLines, subject } from './safeRegex';
 import type { Argb } from '../parse';
 import { measureWith, type Measure } from './draw';
 import type { HubxPanel, HubxPlugin, HubxScene, TapeFrame } from './types';
@@ -109,12 +108,8 @@ export const isNpcSpeech = (type: number) => type === T.DIALOG || type === T.MES
 const SAID = new Set<number>([T.PUBLICCHAT, T.MODCHAT, T.AUTOTYPER, T.MODAUTOTYPER]);
 /** Text a player typed (not markup: never macro-expanded). */
 const PLAYER_AUTHORED = new Set<number>([T.PUBLICCHAT, T.MODCHAT, T.AUTOTYPER, T.MODAUTOTYPER, T.PRIVATECHAT, T.MODPRIVATECHAT, T.PRIVATECHATOUT, T.CLAN_CHAT, T.CLAN_GUEST_CHAT, T.CLAN_GIM, T.FRIENDSCHAT]);
-/** Types whose sender the name filter applies to. */
-const FILTERABLE_PLAYER_CHAT = new Set<number>([T.PUBLICCHAT, T.MODCHAT, T.AUTOTYPER, T.PRIVATECHAT, T.MODPRIVATECHAT, T.FRIENDSCHAT, T.CLAN_CHAT, T.CLAN_GUEST_CHAT, T.CLAN_GIM]);
 /** Game-authored types folded with a counter when "Collapse Duplicate Game Messages" is on. */
 const COLLAPSIBLE_GAME_CHAT = new Set<number>([T.ENGINE, T.GAMEMESSAGE, T.ITEM_EXAMINE, T.NPC_EXAMINE, T.OBJECT_EXAMINE, T.SPAM, T.NPC_SAY]);
-/** Game-authored types the word filter applies to when "Filter Game Chat" is on. */
-const FILTERABLE_GAME_CHAT = new Set<number>([T.GAMEMESSAGE, T.ENGINE, T.FRIENDSCHATNOTIFICATION, T.ITEM_EXAMINE, T.NPC_EXAMINE, T.OBJECT_EXAMINE, T.SPAM, T.CLAN_MESSAGE, T.CLAN_GUEST_MESSAGE, T.NPC_SAY]);
 
 /** The plugin's own colour per kind ("Use Default Colors"), ARGB (literals: nothing called while the module loads). */
 const DEFAULT_COLOURS: Record<Kind, Argb> = {
@@ -133,8 +128,6 @@ const DEFAULT_COLOURS: Record<Kind, Argb> = {
   other: 0xffffffff,
 };
 
-export type FilterType = 'CENSOR_WORDS' | 'CENSOR_MESSAGE' | 'REMOVE_MESSAGE';
-const CENSORED_MESSAGE = 'Hey, everyone, I just tried to say something very silly!';
 
 export interface ChatFadeSettings {
   displayMs: number;
@@ -165,13 +158,6 @@ export interface ChatFadeSettings {
   hideWhenDialogOpen: boolean;
   /** Show switches per kind. */
   show: Record<Kind, boolean>;
-  ignoredFragments: readonly string[];
-  ignoredRegex: readonly RegExp[];
-  filter: WordFilter;
-  filterGameChat: boolean;
-  allowOnlyMatching: boolean;
-  watchedMs: number;
-  watch: WordFilter;
   highlightLoot: boolean;
   highlightCollectionLog: boolean;
   collectionLogColour: Argb;
@@ -179,66 +165,6 @@ export interface ChatFadeSettings {
   tiers: readonly (readonly [number, Argb])[];
 }
 
-/** Words (literal), regexes and name regexes, as the plugin's MessageFilter compiles them. */
-export interface WordFilter {
-  words: readonly RegExp[];
-  names: readonly RegExp[];
-  type: FilterType;
-}
-
-const csv = (v: string | undefined) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/**
- * One case-insensitive regex per line; a line that isn't a valid one is skipped, as the plugin skips it,
- * and so is one that could hang the viewer (safeRegex: the streamer's patterns run in every browser).
- */
-const regexLines = (v: string | undefined, flags = 'i'): RegExp[] => safeRegexLines(v, flags);
-
-export const filterActive = (f: WordFilter) => f.words.length > 0 || f.names.length > 0;
-
-/** The game's name form for matching (Text.standardize): no tags, no-break spaces as spaces, lower case. */
-const standardize = (s: string) => s.replace(/<[^>]*>/g, '').replace(/[ _-]/g, ' ').trim().toLowerCase();
-
-export type FilterResult = { outcome: 'pass' } | { outcome: 'block' } | { outcome: 'censored'; text: string };
-
-/** MessageFilter.apply: a filtered name censors or removes the whole line; words are starred, or censor or remove it. */
-export function applyFilter(f: WordFilter, sender: string | null, message: string): FilterResult {
-  if (!filterActive(f)) return { outcome: 'pass' };
-  if (sender && f.names.some((r) => r.test(subject(standardize(sender), r)))) {
-    if (f.type === 'REMOVE_MESSAGE') return { outcome: 'block' };
-    return { outcome: 'censored', text: f.type === 'CENSOR_MESSAGE' ? CENSORED_MESSAGE : '*'.repeat(message.length) };
-  }
-  let plain = subject(message);
-  let censored = false;
-  for (const r of f.words) {
-    const g = new RegExp(r.source, r.flags.includes('g') ? r.flags : r.flags + 'g');
-    // Run only on as much text as the pattern is allowed (safeRegex); the rest is kept as it is.
-    const head = subject(plain, r);
-    const rest = plain.slice(head.length);
-    let out = '';
-    let idx = 0;
-    for (let m = g.exec(head); m; m = g.exec(head)) {
-      if (m[0].length === 0) {
-        g.lastIndex++;
-        continue;
-      }
-      if (f.type === 'CENSOR_MESSAGE') return { outcome: 'censored', text: CENSORED_MESSAGE };
-      if (f.type === 'REMOVE_MESSAGE') return { outcome: 'block' };
-      out += head.slice(idx, m.index) + '*'.repeat(m[0].length);
-      idx = m.index + m[0].length;
-      censored = true;
-    }
-    plain = out + head.slice(idx) + rest;
-  }
-  return censored ? { outcome: 'censored', text: plain } : { outcome: 'pass' };
-}
-
-/** MessageFilter.matches: the watch list's test (a name, or any word or regex). */
-export function filterMatches(f: WordFilter, sender: string | null, message: string): boolean {
-  if (!filterActive(f)) return false;
-  if (sender && f.names.some((r) => r.test(subject(standardize(sender), r)))) return true;
-  return f.words.some((r) => r.test(subject(message, r)));
-}
 
 const FONTS = { SMALL: 494, REGULAR: 495, BOLD: 496 } as const;
 
@@ -262,8 +188,6 @@ export function chatFadeSettings(m: ReadonlyMap<string, string>): ChatFadeSettin
     other: colourOr(g('gameMessageColor'), DEFAULT_COLOURS.game),
   };
   const showGame = bool(g('showGameMessages'), true);
-  const filterType = oneOf(g('filterType'), ['CENSOR_WORDS', 'CENSOR_MESSAGE', 'REMOVE_MESSAGE'] as const, 'CENSOR_WORDS');
-  const words = (key: string, rxKey: string) => [...csv(g(key)).map((w) => new RegExp(escapeRe(w), 'i')), ...regexLines(g(rxKey))];
   return {
     displayMs: int(g('displayDuration'), 3, 1, 30) * 1000,
     fadeMs: int(g('fadeDuration'), 2, 1, 10) * 1000,
@@ -304,13 +228,6 @@ export function chatFadeSettings(m: ReadonlyMap<string, string>): ChatFadeSettin
       npc: bool(g('showNpcDialogue'), true),
       other: showGame,
     },
-    ignoredFragments: csv(g('ignoredMessages')).map((s) => s.toLowerCase()),
-    ignoredRegex: regexLines(g('ignoredRegex')),
-    filter: { words: words('filteredWords', 'filteredRegex'), names: regexLines(g('filteredNames')), type: filterType },
-    filterGameChat: bool(g('filterGameChat'), false),
-    allowOnlyMatching: bool(g('allowOnlyMatching'), false),
-    watchedMs: int(g('watchedDuration'), 0, 0, 600) * 1000,
-    watch: { words: words('allowedWords', 'allowedRegex'), names: regexLines(g('allowedNames')), type: 'CENSOR_WORDS' },
     highlightLoot: bool(g('highlightLootValue'), true),
     highlightCollectionLog: bool(g('highlightCollectionLog'), true),
     collectionLogColour: colourOr(g('collectionLogColor'), rgba(0xff, 0xd7, 0x00)),
@@ -341,7 +258,6 @@ export interface FadeLine {
   /** Coloured runs when the message has more than its type's colour; else null. */
   spans: readonly Span[] | null;
   count: number;
-  watched: boolean;
 }
 
 /** What the plugin has on one tick. */
@@ -535,18 +451,9 @@ export function ingest(lines: readonly FadeLine[], c: TapeChat, now: number, s: 
   if (!s.show[kind] || !allowedByTabs(type, tabs)) return lines;
   // Player text is not markup: its @...@ stays as typed.
   const player = PLAYER_AUTHORED.has(type);
-  const plainAll = displayText(message, !player);
-  const lower = plainAll.toLowerCase();
-  if (s.ignoredFragments.some((f) => lower.includes(f)) || s.ignoredRegex.some((r) => r.test(subject(lower, r)))) return lines;
+  // Reel sends chat already through the player's Chat Fade and Chat Filter lists (ignored, filtered,
+  // allowed): those lists aren't on the tape, and nothing here filters or censors again.
   const senderIn = name ? name : null;
-  const watched = filterActive(s.watch) && filterMatches(s.watch, senderIn, plainAll);
-  if (s.allowOnlyMatching && filterActive(s.watch) && !watched) return lines;
-  let result: FilterResult = { outcome: 'pass' };
-  if (filterActive(s.filter)) {
-    if (FILTERABLE_PLAYER_CHAT.has(type) && senderIn) result = applyFilter(s.filter, senderIn, plainAll);
-    else if (FILTERABLE_GAME_CHAT.has(type) && s.filterGameChat) result = applyFilter(s.filter, null, plainAll);
-  }
-  if (result.outcome === 'block') return lines;
 
   let rawMessage = stripIngestPrefixes(message);
   let text = displayText(rawMessage, !player);
@@ -569,18 +476,13 @@ export function ingest(lines: readonly FadeLine[], c: TapeChat, now: number, s: 
   let spans = colourSpans(rawMessage, colour, !player);
   if (!s.preserveInline) spans = null;
   spans = lootHighlight(s, spans, text, colour);
-  if (result.outcome === 'censored') {
-    text = result.text;
-    spans = null;
-  }
 
   const collapse = type === T.PUBLICCHAT || type === T.MODCHAT ? s.collapsePlayer : COLLAPSIBLE_GAME_CHAT.has(type) && s.collapseGame;
   if (collapse) {
     const life = s.displayMs + s.fadeMs;
-    const watchedLife = (s.watchedMs > 0 ? s.watchedMs : s.displayMs) + s.fadeMs;
     for (let i = lines.length - 1; i >= 0; i--) {
       const e = lines[i];
-      if (now - e.at > (e.watched ? watchedLife : life)) continue;
+      if (now - e.at > life) continue;
       if (e.type !== type || (e.sender || null) !== (sender || null) || e.text !== text) continue;
       // A repeat: counted, its fade restarted, and moved to the newest place.
       const next = lines.filter((_, k) => k !== i);
@@ -588,17 +490,17 @@ export function ingest(lines: readonly FadeLine[], c: TapeChat, now: number, s: 
       return next;
     }
   }
-  const next = [...lines, { at: now, type, sender: sender || null, text, colour, spans, count: 1, watched }];
+  const next = [...lines, { at: now, type, sender: sender || null, text, colour, spans, count: 1 }];
   while (next.length > s.maxMessages) next.shift();
   return next;
 }
 
-/** How long a message holds at full opacity (a watched one its own time, when set). */
-export const displayMsFor = (s: ChatFadeSettings, l: FadeLine) => (l.watched && s.watchedMs > 0 ? s.watchedMs : s.displayMs);
+/** How long a message holds at full opacity. */
+export const displayMsFor = (s: ChatFadeSettings) => s.displayMs;
 
 /** Its opacity `age` ms after it arrived: full, then down to nothing over the fade. */
 export function fadeAlpha(s: ChatFadeSettings, l: FadeLine, age: number): number {
-  const hold = displayMsFor(s, l);
+  const hold = displayMsFor(s);
   if (age < hold) return 1;
   return Math.max(0, 1 - (age - hold) / s.fadeMs);
 }
@@ -674,7 +576,7 @@ export function chatFadeTimeline(frames: readonly TapeFrame[], settingsAt: (i: n
     else {
       const incoming = [...(i > 0 ? chatOf(frames[i]).filter((c) => !SAID.has(c[0])) : []), ...chatOf(frames[i + 1]).filter((c) => SAID.has(c[0]))];
       for (const c of incoming) lines = ingest(lines, c, now, s, box.tabs);
-      const kept = lines.filter((l) => now - l.at <= displayMsFor(s, l) + s.fadeMs);
+      const kept = lines.filter((l) => now - l.at <= displayMsFor(s) + s.fadeMs);
       if (kept.length !== lines.length) lines = kept;
     }
     out[i] = { lines, away: seen && box.away, dialog: box.dialog, chatTop: box.chatTop };

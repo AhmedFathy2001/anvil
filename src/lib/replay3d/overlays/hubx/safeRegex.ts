@@ -1,152 +1,122 @@
 /**
- * Regexes from a recording's config. They come from the streamer and run in every viewer's browser
- * and in the render worker, so a pattern that can backtrack for ever must never run: patterns are
- * capped in length and number, ones whose shape can blow up (a repeated group that itself repeats or
- * alternates, a backreference, too many open-ended repeats) are refused, and the text they're run on
- * is cut short. A refused or invalid pattern is skipped, never thrown.
+ * Regexes from a recording's config (the reminder plugins' chat patterns). They come from the streamer
+ * and run in every viewer's browser and in the render worker, so only a small grammar whose worst case
+ * is known is let through; anything else is refused (the pattern then never matches):
+ *
+ * - literals, escapes (\d \w \s \b, their capitals, \n \r \t, escaped punctuation), character classes,
+ *   `.`, `^` and `$`;
+ * - `|` at the top level only;
+ * - groups `(...)` and `(?:...)`, never quantified, with no `|` inside;
+ * - quantifiers (`*` `+` `?` `{n}` `{n,}` `{n,m}`, lazy or not) on a single atom only (a character, a
+ *   class, `.` or an escape), at most MAX_VARIABLE of them of variable width in the whole pattern.
+ *
+ * No lookarounds, backreferences, named groups or other escapes. With no quantified group nothing can
+ * nest, so the worst case is a run of variable quantifiers side by side, about n^(k+1) for k of them
+ * on n characters; the text a pattern runs on shrinks with k (subjectLimit), so that stays a few ms.
  */
 
 export const MAX_PATTERN_LENGTH = 200;
-export const MAX_PATTERNS = 20;
 export const MAX_SUBJECT_LENGTH = 500;
-/**
- * Variable-width quantifiers (*, +, ?, {n,m} with m != n) allowed in one pattern, bounded or not. Each
- * one can multiply the backtracking by the text's length, so the text a pattern runs on shrinks with
- * how many it has (SUBJECT_BY_VARIABLE): run anywhere in the text, the worst shape (`\w*\w*\w*!`) costs
- * about n^4, 19 s on 500 characters and about 6 ms on 80.
- */
 const MAX_VARIABLE = 3;
+/** The text a pattern with k variable quantifiers runs on (`\w*\w*\w*!` costs 19 s on 500, ~6 ms on 80). */
 const SUBJECT_BY_VARIABLE = [MAX_SUBJECT_LENGTH, MAX_SUBJECT_LENGTH, 250, 80] as const;
+/** Repeat counts above this are refused (`a{1000000}`). */
+const MAX_COUNT = 100;
 
-/**
- * Whether a pattern's shape is safe to run on short text: no backreferences, no repeated group that
- * contains a repeat or an alternation (`(a+)+`, `(a|aa)*`), no repeat straight after a repeat, and at
- * most MAX_VARIABLE variable-width quantifiers. Conservative: it refuses some harmless patterns too.
- */
-export function regexShapeSafe(src: string): boolean {
-  return variableQuantifiers(src) != null;
-}
+/** Escapes allowed after a backslash: character types, word boundaries, controls, punctuation. */
+const ESCAPE_TYPES = new Set(['d', 'D', 'w', 'W', 's', 'S', 'b', 'B', 'n', 'r', 't', 'f', 'v']);
+const isPunct = (c: string) => /[^A-Za-z0-9\s]/.test(c);
 
-/** How many variable-width quantifiers a safe pattern has; null when it isn't safe. */
+/** How many variable-width quantifiers the pattern has, or null when it falls outside the grammar. */
 function variableQuantifiers(src: string): number | null {
-  if (src.length > MAX_PATTERN_LENGTH) return null;
-  // Per open group: whether it holds a repeat or an alternation so far.
-  const groups: { risky: boolean }[] = [];
+  if (!src || src.length > MAX_PATTERN_LENGTH) return null;
   let variable = 0;
-  let lastWasQuantifier = false;
+  let depth = 0;
+  // What came last: something a quantifier may follow, or not.
+  let quantifiable = false;
   let i = 0;
-  const quantAt = (j: number): { len: number; repeats: boolean; variable: boolean } | null => {
-    const c = src[j];
-    if (c === '*' || c === '+') return { len: src[j + 1] === '?' ? 2 : 1, repeats: true, variable: true };
-    if (c === '?') return { len: src[j + 1] === '?' ? 2 : 1, repeats: false, variable: true };
-    if (c === '{') {
-      const m = /^\{(\d+)(,(\d*))?\}\??/.exec(src.slice(j));
-      if (!m) return null;
-      const min = Number(m[1]);
-      const max = m[2] == null ? min : m[3] === '' ? Infinity : Number(m[3]);
-      return { len: m[0].length, repeats: max > 1, variable: max !== min };
-    }
-    return null;
-  };
-  const markRisky = () => {
-    for (const g of groups) g.risky = true;
-  };
   while (i < src.length) {
     const c = src[i];
     if (c === '\\') {
       const n = src[i + 1];
-      if (n == null) return null;
-      if (/[1-9]/.test(n) || (n === 'k' && src[i + 2] === '<')) return null;
+      if (n == null || !(ESCAPE_TYPES.has(n) || isPunct(n))) return null;
+      quantifiable = n !== 'b' && n !== 'B';
       i += 2;
     } else if (c === '[') {
-      // A character class: one atom, whatever is inside.
       let j = i + 1;
       if (src[j] === '^') j++;
       if (src[j] === ']') j++;
-      while (j < src.length && src[j] !== ']') j += src[j] === '\\' ? 2 : 1;
+      for (; j < src.length && src[j] !== ']'; j++) {
+        if (src[j] === '\\') {
+          const n = src[j + 1];
+          if (n == null || !(ESCAPE_TYPES.has(n) || isPunct(n)) || n === 'b' || n === 'B') return null;
+          j++;
+        }
+      }
       if (j >= src.length) return null;
+      quantifiable = true;
       i = j + 1;
     } else if (c === '(') {
-      groups.push({ risky: false });
-      i++;
-      if (src[i] === '?') {
-        // (?:, (?=, (?!, (?<=, (?<!, (?<name>
-        i++;
-        if (src[i] === '<' && src[i + 1] !== '=' && src[i + 1] !== '!') {
-          const end = src.indexOf('>', i);
-          if (end < 0) return null;
-          i = end + 1;
-        } else i += src[i] === '<' ? 2 : 1;
-      }
-      lastWasQuantifier = false;
-      continue;
+      if (src[i + 1] === '?') {
+        if (src[i + 2] !== ':') return null; // lookarounds, named groups
+        i += 3;
+      } else i++;
+      depth++;
+      quantifiable = false;
     } else if (c === ')') {
-      const g = groups.pop();
-      if (!g) return null;
-      const q = quantAt(i + 1);
-      if (q?.repeats && g.risky) return null;
-      if (g.risky) markRisky();
+      if (depth === 0) return null;
+      depth--;
       i++;
-      lastWasQuantifier = false;
-      continue;
+      quantifiable = false; // a group is never quantified
+      if (i < src.length && '*+?{'.includes(src[i])) return null;
     } else if (c === '|') {
-      markRisky();
+      if (depth > 0) return null;
       i++;
-      lastWasQuantifier = false;
-      continue;
+      quantifiable = false;
+    } else if (c === '*' || c === '+' || c === '?' || c === '{') {
+      if (!quantifiable) return null;
+      let fixed = false;
+      if (c === '{') {
+        const m = /^\{(\d{1,3})(,(\d{0,3}))?\}/.exec(src.slice(i));
+        if (!m) return null;
+        const min = Number(m[1]);
+        const max = m[2] == null ? min : m[3] === '' ? Infinity : Number(m[3]);
+        if (min > MAX_COUNT || (max !== Infinity && (max > MAX_COUNT || max < min))) return null;
+        fixed = max === min;
+        i += m[0].length;
+      } else i++;
+      if (src[i] === '?') i++; // lazy
+      if (!fixed && ++variable > MAX_VARIABLE) return null;
+      quantifiable = false; // no quantifier on a quantifier
+    } else if (c === '^' || c === '$') {
+      i++;
+      quantifiable = false;
+    } else if (c === ']' || c === '}') {
+      return null;
     } else {
-      const q = quantAt(i);
-      if (q) {
-        // A quantifier with nothing to repeat, or straight after another one.
-        if (i === 0 || lastWasQuantifier) return null;
-        if (q.variable && ++variable > MAX_VARIABLE) return null;
-        if (q.repeats) markRisky();
-        i += q.len;
-        lastWasQuantifier = true;
-        continue;
-      }
+      // A literal character or `.`.
       i++;
+      quantifiable = true;
     }
-    lastWasQuantifier = false;
   }
-  return groups.length === 0 ? variable : null;
+  return depth === 0 ? variable : null;
 }
 
-/** A config pattern as a RegExp, or null when it's refused or doesn't compile. */
-export function safeRegex(src: string, flags = ''): RegExp | null {
-  const k = src ? variableQuantifiers(src) : null;
-  if (k == null) return null;
-  try {
-    const re = new RegExp(src, flags);
-    LIMITS.set(re, SUBJECT_BY_VARIABLE[k]);
-    return re;
-  } catch {
-    return null;
-  }
-}
-const LIMITS = new WeakMap<RegExp, number>();
+/** Whether a pattern is inside the grammar. */
+export const regexShapeSafe = (src: string): boolean => variableQuantifiers(src) != null;
 
-/** How much text a safe pattern may run on (fewer characters the more variable quantifiers it has). */
+/** How much text a pattern may run on (fewer characters the more variable quantifiers it has); 0 when refused. */
 export function subjectLimit(src: string): number {
   const k = variableQuantifiers(src);
   return k == null ? 0 : SUBJECT_BY_VARIABLE[k];
 }
 
-/** One pattern per line (blank lines skipped, refused ones dropped), at most MAX_PATTERNS of them. */
-export function safeRegexLines(v: string | undefined, flags = ''): RegExp[] {
-  const out: RegExp[] = [];
-  for (const line of (v ?? '').split('\n')) {
-    if (out.length >= MAX_PATTERNS) break;
-    const t = line.trim();
-    if (!t) continue;
-    const re = safeRegex(t, flags);
-    if (re) out.push(re);
+/** A pattern as a RegExp, or null when it's refused or doesn't compile. */
+export function safeRegex(src: string, flags = ''): RegExp | null {
+  if (!regexShapeSafe(src)) return null;
+  try {
+    return new RegExp(src, flags);
+  } catch {
+    return null;
   }
-  return out;
-}
-
-/** The text a config pattern is run on: at most its limit (MAX_SUBJECT_LENGTH for a RegExp not made here). */
-export function subject(s: string, re?: RegExp): string {
-  const n = (re && LIMITS.get(re)) ?? MAX_SUBJECT_LENGTH;
-  return s.length > n ? s.slice(0, n) : s;
 }
