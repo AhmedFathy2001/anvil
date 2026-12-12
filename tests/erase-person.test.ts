@@ -340,7 +340,7 @@ test('the export holds their own rows, as links and dates, and never a token or 
   assert.match(String(out.data.proofs_submitted?.[0]?.image_url), /^https:\/\//);
   assert.equal(out.data.goals?.length, 1);
   assert.equal(out.data.supporter?.[0]?.tier, 'supporter');
-  assert.deepEqual(Object.keys(out.data.plugin_sign_ins?.[0] ?? {}).sort(), ['_from', 'created_at', 'id', 'last_used_at', 'revoked_at']);
+  assert.deepEqual(Object.keys(out.data.plugin_sign_ins?.[0] ?? {}).sort(), ['_from', 'client', 'created_at', 'id', 'last_used_at', 'revoked_at']);
 
   // Never a secret.
   for (const secret of ['hash-Exporter', 'link-Exporter', 'acct-Exporter', 'pt-Exporter', 'discord.example.test/webhooks']) {

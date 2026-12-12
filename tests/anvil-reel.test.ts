@@ -4,6 +4,8 @@
 //
 // Run: npx tsx --test tests/anvil-reel.test.ts
 
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -203,8 +205,6 @@ test('no orders, no notice; and only a well-formed reel payload is read', () => 
 });
 
 test('every route Anvil Reel calls takes its token, and no other plugin route does', () => {
-  const { readFileSync, readdirSync, statSync } = require('node:fs') as typeof import('node:fs');
-  const { join } = require('node:path') as typeof import('node:path');
   const reel = [
     'src/app/api/plugin/event/route.ts',
     'src/app/api/plugin/clip/route.ts',
@@ -220,7 +220,6 @@ test('every route Anvil Reel calls takes its token, and no other plugin route do
 });
 
 test('in the ingest, every credit path is the Anvil plugin\'s only', () => {
-  const { readFileSync } = require('node:fs') as typeof import('node:fs');
   const src = readFileSync('src/lib/momentsIngest.ts', 'utf8');
   assert.match(src, /const credits = opts\.client === 'anvil';/);
   assert.match(src, /if \(!mode && credits\) await recordH2hDrops\(/);
