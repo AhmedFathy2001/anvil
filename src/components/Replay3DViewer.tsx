@@ -684,6 +684,8 @@ export default function Replay3DViewer({
       let built = renderer.builtScene;
       const mapImages = new Map<number, MinimapImage | null>();
       const mapIcons = new Map<number, MinimapIcon[]>();
+      // Planes whose icons came from the minimap's wider map (the scene's own, if later, don't replace them).
+      const wideIcons = new Set<number>();
       // The map was built again (another place, or another instance there): so is the minimap.
       // A session's stretch keeps its other rooms built (a scrub back and forth swaps maps, never builds one).
       unfollow = lib.followAreas(
@@ -695,13 +697,14 @@ export default function Replay3DViewer({
           built = renderer.builtScene;
           mapImages.clear();
           mapIcons.clear();
+          wideIcons.clear();
         },
         { keep: shareKey ? PLACES_KEPT : 0 },
       );
       const iconsOf = (plane: number): MinimapIcon[] => {
         if (!mapIcons.has(plane)) {
           mapIcons.set(plane, []);
-          if (built && hud) void hud.loadMinimapIcons(cache, built, plane, abort.signal).then((icons) => mapIcons.set(plane, icons), () => undefined);
+          if (built && hud) void hud.loadMinimapIcons(cache, built, plane, abort.signal).then((icons) => !wideIcons.has(plane) && mapIcons.set(plane, icons), () => undefined);
         }
         return mapIcons.get(plane)!;
       };
@@ -737,6 +740,21 @@ export default function Replay3DViewer({
         if (!mapImages.has(plane)) {
           if (!cache.store.holds(lib.IDX.SPRITES, 317)) return null;
           mapImages.set(plane, hud.minimapImage(cache, built, plane));
+          // Then the client's wider image (the scene's own is only as big as the camera needs) once its
+          // map squares are in, unless the map was built again meanwhile.
+          const b = built;
+          void hud.wideMinimapImage(cache, b, plane, abort.signal).then(
+            async (wide) => {
+              if (!wide || built !== b) return;
+              mapImages.set(plane, wide.image);
+              // Its map function icons too: the wider image shows banks and shops the scene's own misses.
+              const icons = await hud!.loadMinimapIcons(cache, wide.map, plane, abort.signal);
+              if (built !== b) return;
+              mapIcons.set(plane, icons);
+              wideIcons.add(plane);
+            },
+            () => undefined,
+          );
         }
         const feet = me ? playback.actorPosition(me[0]) : null;
         const rows = new Map<string, unknown[]>();
@@ -866,6 +884,7 @@ export default function Replay3DViewer({
             built = renderer.builtScene;
             mapImages.clear();
             mapIcons.clear();
+            wideIcons.clear();
           });
           setGrown((g) => g + 1);
           return true;
