@@ -515,7 +515,8 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
         // Before the window (a tick two chunks both hold adds its lines once).
         if (ms < fromMs && ms > chatAt) {
           chatAt = ms;
-          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat].slice(-WINDOW_CHAT_LINES);
+          // Each with the time it came (a 4th element): Chat Timestamps and join/leave expiry go by it.
+          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat.map((l) => (Array.isArray(l) && l.length === 3 ? [...l, ms] : l))].slice(-WINDOW_CHAT_LINES);
         }
         continue;
       }
