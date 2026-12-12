@@ -148,3 +148,51 @@ export function underActors(g: THREE.Object3D, mats: SceneMaterials): void {
     } else if (o.material === mats.locAlpha || o.material === mats.alpha) o.material = mats.locDecalAlpha;
   });
 }
+
+/** One actor (or scenery) in the slab layering: an OrderEntry with its own distance and its tile tie bias. */
+export interface SlabEntry extends OrderEntry {
+  /** Its distance before any tie bias or push (where actorMesh puts its slab with no layer). */
+  own: number;
+  /** Tiles nearer it is drawn than others on its own tile (our player over them, pets under: negative). */
+  tie: number;
+  /** Scenery ordered with the actors: ranked, never layered. */
+  scenery?: boolean;
+  /** Where its slab goes (set by layerSlabs). */
+  at?: number;
+}
+
+const sameTile = (a: OrderEntry, b: OrderEntry) => Math.floor(a.pos.x) === Math.floor(b.pos.x) && Math.floor(a.pos.z) === Math.floor(b.pos.z);
+const overlaps = (a: OrderEntry, b: OrderEntry) =>
+  Math.abs(a.pos.x - b.pos.x) < (sizeX(a.size) + sizeX(b.size)) / 2 && Math.abs(a.pos.z - b.pos.z) < (sizeZ(a.size) + sizeZ(b.size)) / 2;
+
+/**
+ * The client paints a tile's actors one after another, the farthest first, and our own player last
+ * (pets first): a tie only among actors standing on the same tile. An actor on the next tile toward the
+ * camera is painted after ours whatever the bias, and so is every wall and loc nearer than its tile.
+ * So the tie bias moves an actor's key only while another actor shares its tile (it was a bias against
+ * everything: our player 0.15 tiles nearer than its tile let it show through the player in front and
+ * over the wall on its tile's near edge). Edits the keys in place.
+ */
+export function applyTileTies(list: SlabEntry[]): void {
+  const actors = list.filter((e) => !e.scenery);
+  for (const e of actors) if (e.tie && actors.some((o) => o !== e && sameTile(o, e))) e.key -= e.tie;
+}
+
+/**
+ * Where each actor's depth slab goes, from a list sorted farthest first: at its key, or brought forward
+ * just far enough (`gap`) not to share a slab with an actor it overlaps on the ground that was placed
+ * before it, by at most `max`. Only actors whose footprints overlap can cut into each other on screen;
+ * the pull used to chain through everyone within `gap` of the one before in distance, so in a raid
+ * party the nearest actor was drawn up to `max` (0.6 tiles) nearer than where it stands, over walls and
+ * scenery the client paints over it. Scenery is left out (it keeps its key). Sets each actor's `at`.
+ */
+export function layerSlabs(sorted: SlabEntry[], gap: number, max: number): void {
+  const placed: SlabEntry[] = [];
+  for (const e of sorted) {
+    if (e.scenery) continue;
+    let lim = Infinity;
+    for (const p of placed) if (overlaps(p, e)) lim = Math.min(lim, p.at!);
+    e.at = Math.max(e.key - max, Math.min(e.key, lim - gap));
+    placed.push(e);
+  }
+}

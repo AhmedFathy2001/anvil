@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import * as THREE from 'three';
 
-import { DRAW_BIAS_SCENERY, drawPointOf, keepBehindStandersIn, orderWithActors, paintRank, reachOf, underActors, type DrawSize, type OrderEntry } from '../src/lib/replay3d/three/drawOrder.ts';
+import { applyTileTies, DRAW_BIAS_SCENERY, drawPointOf, keepBehindStandersIn, layerSlabs, orderWithActors, paintRank, reachOf, underActors, type DrawSize, type OrderEntry, type SlabEntry } from '../src/lib/replay3d/three/drawOrder.ts';
 import type { SceneMaterials } from '../src/lib/replay3d/three/materials.ts';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -119,4 +119,58 @@ test('floor decorations drawn apart from the map go under the actors on their ti
   assert.equal(glass.renderOrder, 1);
   underActors(g, mats);
   assert.equal(solid.material, mats.locDecal, 'twice is the same (posed frames are kept and shown again)');
+});
+
+// --- slab layering (applyTileTies, layerSlabs) -------------------------------------------------
+
+const slab = (x: number, z: number, d: number, tie = 0, size: DrawSize = 1): SlabEntry => ({ pos: v(x, 0, z), size, key: d, own: d, tie, reach: d + 1 });
+
+test('tile ties: our player goes over only actors on its own tile', () => {
+  const me = slab(10.5, -10.5, 5, 0.15);
+  const onTile = slab(10.6, -10.4, 5.05);
+  applyTileTies([me, onTile]);
+  assert.equal(me.key, 4.85);
+  // Another player one tile nearer: no bias, it stays in front (it showed through ours before).
+  const me2 = slab(10.5, -10.5, 5, 0.15);
+  const nearer = slab(10.5, -9.5, 4.9);
+  applyTileTies([me2, nearer]);
+  assert.equal(me2.key, 5);
+  assert.ok(nearer.key < me2.key);
+});
+
+test('tile ties: a pet goes under its owner only on a shared tile; scenery never counts', () => {
+  const pet = slab(3.5, -3.5, 7, -0.15);
+  const owner = slab(3.4, -3.6, 7);
+  const rock = { ...slab(3.5, -3.5, 7), scenery: true };
+  applyTileTies([pet, owner, rock]);
+  assert.equal(pet.key, 7.15);
+  const alone = slab(3.5, -3.5, 7, -0.15);
+  applyTileTies([alone, { ...slab(3.5, -3.5, 7), scenery: true }]);
+  assert.equal(alone.key, 7);
+});
+
+test('layering: only actors overlapping on the ground push each other forward', () => {
+  // A party spread across the room, each a little nearer than the last: nobody overlaps, nobody moves.
+  const party = [0, 1, 2, 3, 4, 5].map((i) => slab(10 + i * 2, -10, 8 - i * 0.05));
+  layerSlabs(party, 0.12, 0.6);
+  for (const e of party) assert.equal(e.at, e.key);
+});
+
+test('layering: a stack on one tile is drawn one over the next, at most max forward', () => {
+  const stack = [0, 1, 2, 3, 4, 5, 6].map((i) => slab(10.5, -10.5, 8 - i * 0.01));
+  layerSlabs(stack, 0.12, 0.6);
+  for (let i = 1; i < stack.length; i++) assert.ok(stack[i].at! <= stack[i - 1].at! || stack[i].at === stack[i].key - 0.6);
+  assert.ok(Math.abs(stack[1].at! - (stack[0].at! - 0.12)) < 1e-9);
+  for (const e of stack) assert.ok(e.key - e.at! <= 0.6 + 1e-9);
+});
+
+test('layering: our player at the front of a party is not pulled over the wall in front of it', () => {
+  // Wall on the near edge of our tile, 0.5 tiles in front; the party behind within a slab of each other.
+  const behind = [0, 1, 2, 3].map((i) => slab(8 + i * 1.5, -12, 6.3 - i * 0.1));
+  const me = slab(14.5, -12.5, 5.9, 0.15);
+  const list = [...behind, me];
+  applyTileTies(list);
+  list.sort((p, q) => q.key - p.key);
+  layerSlabs(list, 0.12, 0.6);
+  assert.equal(me.at, 5.9);
 });

@@ -57,6 +57,8 @@ export class SceneBuilder {
      * (scene tile coordinates). See three/sceneMesh.ts.
      */
     keepApart?: (level: number, tileX: number, tileY: number, type: number) => boolean;
+    /** Locs left out of the scene altogether (a house's empty hotspots out of building mode: replay3d/vars.ts). */
+    skipLoc?: (locType: LocType, type: number) => boolean;
 
     constructor(
         readonly cacheInfo: CacheInfo,
@@ -485,6 +487,9 @@ export class SceneBuilder {
         locLoadType: LocLoadType,
     ): void {
         const locType = this.locTypeLoader.load(id);
+        if (this.skipLoc?.(locType, type)) {
+            return;
+        }
 
         let sizeX = locType.sizeX;
         let sizeY = locType.sizeY;

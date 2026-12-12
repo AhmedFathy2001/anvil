@@ -73,7 +73,8 @@ const camPos = new THREE.Vector3();
 
 /**
  * Before an actor's mesh is drawn: where it stands (the nearest ancestor marked `drawAnchor`, else the
- * mesh itself) and its bias toward the camera (`drawBias`, tiles), for the depth squeeze (materials.ts).
+ * mesh itself) and the layer playback gave it (`drawLayer`, tiles: its tile tie and the push off the
+ * actors it overlaps, drawOrder.ts layerSlabs), for the depth squeeze (materials.ts).
  */
 function setActorAnchor(this: THREE.Mesh, _r: THREE.WebGLRenderer, _s: THREE.Scene, camera: THREE.Camera, _g: unknown, material: THREE.Material): void {
   let p = this.parent;
@@ -88,7 +89,7 @@ function setActorAnchor(this: THREE.Mesh, _r: THREE.WebGLRenderer, _s: THREE.Sce
   const near = footprintDistance(anchorAt, (o.userData.drawSize as number | undefined) ?? 1, camPos);
   // A layer playback gave it (actors sharing a spot each drawn whole, one over the next), else its own.
   const layer = o.userData.drawLayer as number | undefined;
-  u.value.set(d, Math.max(0.05, near - ((o.userData.drawBias as number) ?? 0) + (layer ?? 0)));
+  u.value.set(d, Math.max(0.05, near + (layer ?? 0)));
   (material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
   // Its paint rank where it lands, for scenery painted after it (drawOrder.ts, materials.ts sceneryOpaque).
   const rank = o.userData.drawRank as number | undefined;

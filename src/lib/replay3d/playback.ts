@@ -32,7 +32,8 @@
  * whose positions are rewritten when its frame changes (three/actorMesh.ts), so playing never builds
  * geometry after the first sight of a model.
  */
-import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, locCycles, locFrameAt, MapLocAnimator } from './three/dynamicLocs';
+import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
+import { applyVars, recordedVarKeys, varsByTick } from './vars';
 import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
 import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
 import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
@@ -51,7 +52,7 @@ import { animateTweened, tweenKey } from './tween';
 import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, footprintDistance, poseOf, type Pose } from './three/actorMesh';
-import { keepBehindStandersIn, orderWithActors, underActors, paintRank, reachOf, sceneryDistance, type DrawSize, type OrderEntry } from './three/drawOrder';
+import { applyTileTies, keepBehindStandersIn, layerSlabs, orderWithActors, underActors, paintRank, reachOf, sceneryDistance, type DrawSize, type SlabEntry } from './three/drawOrder';
 import { FONT_SMALL } from './overlays/health';
 import { clientSize, viewportIn } from './clientFrame';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
@@ -471,9 +472,14 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     return out;
   };
   let itemsByTick = itemsOf();
+  // The vars each tick has in force (vars.ts), when the recording carries any.
+  const varsOf = () => (cache.recordedVars.size ? varsByTick(replay.frames as unknown[][]) : null);
+  let varsAt = varsOf();
+  let varsShown: (typeof varsAt & object)[number] | undefined;
   let shownItems: GroundItem[] | null = null;
   let shownItemsKey = '';
   const itemGroup = new THREE.Group();
+  itemGroup.userData[LEVELLED] = true;
   renderer.scene.add(itemGroup);
   const showItems = (tick: number) => {
     const want = itemsByTick[tick] ?? [];
@@ -548,7 +554,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         seq = anim.seq;
         frame = tm ? locFrameAt(tm, locCycles(tm, ms, l.since, anim.random, (l.x << 16) ^ (l.y << 2) ^ l.plane)) : -1;
       }
-      const posed = `${seq}:${frame}`;
+      // A multiloc that follows a recorded var: built again when the vars turn it into another (vars.ts).
+      const posed = `${varsAt ? variantOf(cache, l.id) : ''}:${seq}:${frame}`;
       if (shownLocs.has(k) && locFrames.get(k) === posed) continue;
       let kept = locPosed.get(k);
       const old = shownLocs.get(k);
@@ -1206,6 +1213,11 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       for (const c of a.root.children) c.visible = show;
     }
     showShots(ms, plane);
+    // The recorded vars in force at this tick, for the multilocs they pick (vars.ts), before the locs.
+    if (varsAt && varsAt[tick] !== varsShown) {
+      varsShown = varsAt[tick];
+      applyVars(cache.varManager, varsShown ?? null);
+    }
     showLocs(tick, ms);
     showMapLocs(ms, tick);
     showItems(tick);
@@ -1254,42 +1266,43 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   // matrices the 3D frame is drawn with, so bars and splats never trail a moving camera.
   // The client draws each actor whole, one after another: where several stand together (a crowd on a
   // tile, a pet under its owner) one is entirely over the next, never parts of each through the other.
-  // Each actor's depth is a thin slab (materials.ts); farthest first, each nearer one is brought
-  // forward far enough not to share a slab with the one behind it (at most ACTOR_LAYER_MAX). Actors are
-  // never pushed back (that sank feet into the ground); a big NPC or scenery is, behind whoever stands
-  // inside its footprint (drawOrder.ts). Worked out for whichever camera draws (live view, studio, export).
+  // Each actor's depth is a thin slab (materials.ts); farthest first, each one is brought forward far
+  // enough not to share a slab with one it overlaps on the ground (at most ACTOR_LAYER_MAX); our own
+  // player goes over, and pets under, only the actors on their own tile (drawOrder.ts applyTileTies,
+  // layerSlabs). Actors are never pushed back (that sank feet into the ground); a big NPC or scenery
+  // is, behind whoever stands inside its footprint (drawOrder.ts). Worked out for whichever camera
+  // draws (live view, studio, export).
   const camAt = new THREE.Vector3();
   const rootAt = new THREE.Vector3();
   const layerActors = (camera: THREE.Camera) => {
     camAt.setFromMatrixPosition(camera.matrixWorld);
-    const list: (OrderEntry & { root: THREE.Object3D; own: number })[] = [];
-    const add = (root: THREE.Object3D, distance: number) => {
-      const key = distance - ((root.userData.drawBias as number) ?? 0);
+    const list: (SlabEntry & { root: THREE.Object3D })[] = [];
+    const add = (root: THREE.Object3D, distance: number, scenery: boolean) => {
+      const bias = (root.userData.drawBias as number) ?? 0;
+      const key = scenery ? distance - bias : distance;
       const size = (root.userData.drawSize as DrawSize | undefined) ?? 1;
       const pos = ((root.userData.drawPos as THREE.Vector3 | undefined) ??= new THREE.Vector3()).copy(rootAt);
-      list.push({ root, key, own: key, pos, size, reach: reachOf(pos, size, camAt) });
+      list.push({ root, key, own: distance, tie: scenery ? 0 : bias, scenery, pos, size, reach: reachOf(pos, size, camAt) });
     };
     for (const a of actors.values()) {
       if (!a.root.visible) continue;
       rootAt.setFromMatrixPosition(a.root.matrixWorld);
-      add(a.root, footprintDistance(rootAt, (a.root.userData.drawSize as number | undefined) ?? 1, camAt));
+      add(a.root, footprintDistance(rootAt, (a.root.userData.drawSize as number | undefined) ?? 1, camAt), false);
     }
     // Recorded scenery, ranked with the actors (drawOrder.ts orderWithActors), under whoever stands in it.
     if (locGroup.visible)
       for (const g of locGroup.children) {
         if (!g.visible || !g.userData.drawScenery) continue;
         rootAt.setFromMatrixPosition(g.matrixWorld);
-        add(g, sceneryDistance(rootAt, g.userData.drawSize as DrawSize, camAt));
+        add(g, sceneryDistance(rootAt, g.userData.drawSize as DrawSize, camAt), true);
       }
+    applyTileTies(list);
     keepBehindStandersIn(list, ACTOR_LAYER);
     list.sort((p, q) => q.key - p.key);
-    let prev = Infinity;
+    layerSlabs(list, ACTOR_LAYER, ACTOR_LAYER_MAX);
     list.forEach((e, i) => {
       e.root.userData.drawRank = paintRank(i, list.length);
-      if (e.root.userData.drawScenery) return;
-      const at = Math.max(e.key - ACTOR_LAYER_MAX, Math.min(e.key, prev - ACTOR_LAYER));
-      e.root.userData.drawLayer = at - e.own;
-      prev = at;
+      if (!e.scenery) e.root.userData.drawLayer = (e.at ?? e.key) - e.own;
     });
   };
   const onCamera = () => drawOverlay(appliedMs);
@@ -1393,6 +1406,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       olmAnims = olmLocAnims(locsByTick, tl.times, shots);
       recordedAnims = recordedLocAnims(replay.frames as unknown[][], tl.times);
       itemsByTick = itemsOf();
+      cache.recordedVars = new Set([...cache.recordedVars, ...recordedVarKeys(replay.frames as unknown[][])]);
+      varsAt = varsOf();
+      varsShown = undefined;
       motion = motionTracks(replay.frames as unknown[][], tl.times);
       others = othersTracks(replay.frames as unknown[][], tl.times);
       sceneLookAt = sceneLooks(replay.frames as unknown[][]);

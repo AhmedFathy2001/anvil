@@ -3,6 +3,7 @@
  * the loaders in cache.ts (and the scene/actor builders) run synchronously without touching the
  * network. Returns what it cost.
  */
+import { locVariants, locVaries } from './vars';
 import { iconModelIds } from './hud/itemIcon';
 import { CONFIG, IDX, type ReplayCache } from './cache';
 import type { GroupRef } from './flatStore';
@@ -48,6 +49,20 @@ export interface PrefetchOptions {
 
 function effectiveLoc(cache: ReplayCache, loc: LocType): LocType | undefined {
   return loc.transforms ? loc.transform(cache.varManager, cache.locTypes) : loc;
+}
+
+/** The models of every type a multiloc can turn into (vars.ts locVariants). */
+function variantModels(cache: ReplayCache, loc: LocType): number[] {
+  const out: number[] = [];
+  for (const id of locVariants(loc)) {
+    try {
+      const t = cache.locTypes.load(id);
+      if (t.models) for (const group of t.models) out.push(...group);
+    } catch {
+      // A type the cache doesn't define: nothing to fetch.
+    }
+  }
+  return out;
 }
 
 function effectiveNpc(cache: ReplayCache, npc: NpcType): NpcType | undefined {
@@ -97,6 +112,8 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
         const base = cache.locTypes.load(id);
         const loc = effectiveLoc(cache, base);
         if (loc?.models) for (const group of loc.models) modelIds.push(...group);
+        // One whose variant follows a var the replay records: every variant it can show.
+        if (locVaries(base, cache.recordedVars)) modelIds.push(...variantModels(cache, base));
         // The map's animated locs are drawn moving (three/dynamicLocs MapLocAnimator).
         const seq = base.seqId >= 0 ? base.seqId : (base.randomSeqIds?.[0] ?? -1);
         if (seq >= 0) seqIds.push(seq);
@@ -105,8 +122,10 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
   }
   if (!opts.mapHeld) cache.setInstance(instances[0] ?? null);
   for (const id of needs.locIds ?? []) {
-    const loc = effectiveLoc(cache, cache.locTypes.load(id));
+    const base = cache.locTypes.load(id);
+    const loc = effectiveLoc(cache, base);
     if (loc?.models) for (const group of loc.models) modelIds.push(...group);
+    if (locVaries(base, cache.recordedVars)) modelIds.push(...variantModels(cache, base));
     if (loc && loc.seqId >= 0) seqIds.push(loc.seqId);
     // The Great Olm's parts are moved by animations the server sends (olm.ts).
     seqIds.push(...olmLocSeqs(id));

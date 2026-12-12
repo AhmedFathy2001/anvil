@@ -17,6 +17,7 @@ import type { Entity } from '../rs/scene/entity/Entity';
 import { Scene } from '../rs/scene/Scene';
 import type { SceneLoc } from '../rs/scene/SceneLoc';
 import type { SceneBuilder } from '../rs/scene/SceneBuilder';
+import { locVaries } from '../vars';
 import { addModel, addTile, newPair, type GeometryPair, type TextureLayerOf } from './geometry';
 
 /** Tiles a side of a map chunk: the unit the draw distance shows or hides. */
@@ -72,6 +73,8 @@ export interface MapAnimLoc {
   level: number;
   /** Its slot (locSlotKey) when a loc that comes mid-play takes it: hidden while one stands there. */
   slot?: string;
+  /** A multiloc whose variant follows a recorded var (vars.ts): built again when it turns into another. */
+  varies?: boolean;
 }
 
 /**
@@ -158,8 +161,10 @@ export function* buildSceneGeometrySteps(
     if (!(entity instanceof LocEntity) || animated.length >= MAX_ANIMATED_LOCS) return false;
     const key = slotOf(entity.level, entity.tileX, entity.tileY, entity.type);
     const slot = key && replaced?.has(key) ? key : undefined;
-    if (entity.seqId < 0 && !slot) return false;
-    animated.push({ entity, x: loc.x, y: loc.y, floor, level, ...(slot ? { slot } : {}) });
+    // A multiloc whose variant follows a var the replay records: resolved again as the values change.
+    const varies = cache.recordedVars.size > 0 && locVaries(cache.locTypes.load(entity.id), cache.recordedVars);
+    if (entity.seqId < 0 && !slot && !varies) return false;
+    animated.push({ entity, x: loc.x, y: loc.y, floor, level, ...(slot ? { slot } : {}), ...(varies ? { varies } : {}) });
     return true;
   };
   for (let level = 0; level < scene.levels; level++) {
@@ -255,7 +260,7 @@ function addEntity(
 export function mapLocModel(cache: ReplayCache, scene: Scene, entity: LocEntity, frame: number): { model: Model; height: number } | null {
   let locType = cache.locTypes.load(entity.id);
   if (locType.transforms) {
-    const t = locType.transform(cache.varManager, cache.locTypes);
+    const t = locType.transform(cache.varManager, cache.locTypes, locVaries(locType, cache.recordedVars));
     if (!t) return null;
     locType = t;
   }
