@@ -10,7 +10,8 @@
  * - quantifiers (`*` `+` `?` `{n}` `{n,}` `{n,m}`, lazy or not) on a single atom only (a character, a
  *   class, `.` or an escape), at most MAX_VARIABLE of them of variable width in the whole pattern.
  *
- * No lookarounds, backreferences, named groups or other escapes. With no quantified group nothing can
+ * No lookarounds, backreferences, named groups or other escapes, no class starting with `]` or `^]`, and
+ * every pattern is compiled with the `u` flag (one that doesn't compile so is refused). With no quantified group nothing can
  * nest, so the worst case is a run of variable quantifiers side by side, about n^(k+1) for k of them
  * on n characters; the text a pattern runs on shrinks with k (subjectLimit), so that stays a few ms.
  */
@@ -45,7 +46,8 @@ function variableQuantifiers(src: string): number | null {
     } else if (c === '[') {
       let j = i + 1;
       if (src[j] === '^') j++;
-      if (src[j] === ']') j++;
+      // `[]` and `[^]` end there in JavaScript: refused rather than read two ways.
+      if (src[j] === ']') return null;
       for (; j < src.length && src[j] !== ']'; j++) {
         if (src[j] === '\\') {
           const n = src[j + 1];
@@ -99,7 +101,14 @@ function variableQuantifiers(src: string): number | null {
       quantifiable = true;
     }
   }
-  return depth === 0 ? variable : null;
+  if (depth !== 0) return null;
+  // Compiled with `u` (as every allowed pattern runs): the strict syntax, no Annex B leniency.
+  try {
+    new RegExp(src, 'u');
+  } catch {
+    return null;
+  }
+  return variable;
 }
 
 /** Whether a pattern is inside the grammar. */
@@ -115,7 +124,7 @@ export function subjectLimit(src: string): number {
 export function safeRegex(src: string, flags = ''): RegExp | null {
   if (!regexShapeSafe(src)) return null;
   try {
-    return new RegExp(src, flags);
+    return new RegExp(src, flags.includes('u') ? flags : flags + 'u');
   } catch {
     return null;
   }

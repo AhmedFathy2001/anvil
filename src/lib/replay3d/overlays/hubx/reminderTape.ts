@@ -86,7 +86,7 @@ export function wholeMatch(pattern: string): (s: string) => boolean {
   const limit = pattern ? subjectLimit(pattern) : 0;
   if (limit > 0) {
     try {
-      const re = new RegExp(`^(?:${pattern})$`, 's');
+      const re = new RegExp(`^(?:${pattern})$`, 'su');
       m = (s) => s !== '' && re.test(s.length > limit ? s.slice(0, limit) : s);
     } catch {
       // Not a pattern JavaScript reads: as one that didn't compile.

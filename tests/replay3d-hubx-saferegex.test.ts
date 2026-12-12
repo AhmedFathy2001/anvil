@@ -47,3 +47,12 @@ test('the worst allowed shapes finish in under 50 ms on a 500-character attack s
     assert.ok(ms < 50, `${p} took ${ms.toFixed(1)} ms`);
   }
 });
+
+test('classes JavaScript ends early are refused, and every pattern is compiled with u', () => {
+  for (const p of ['[]', '[^]', '[]a]+(b+)+', '[^]a]+(b+)+$', 'x[]a]*', '[]]', '\\!', '\\a']) {
+    assert.equal(safeRegex(p), null, p);
+    assert.equal(subjectLimit(p), 0, p);
+    assert.equal(wholeMatch(p)('aaaa'), false, p);
+  }
+  assert.ok(safeRegex('[a\\]]+')?.flags.includes('u'), 'an escaped ] inside a class is fine');
+});
