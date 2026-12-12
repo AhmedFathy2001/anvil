@@ -128,6 +128,8 @@ export async function recentlyEnded(viewerId: number | null, insider: (clanId: n
     .where(
       and(
         inArray(replayStreams.visibility, ['public', 'clan']),
+        // Staff took it out of the lists (lib/liveStaff): not listed after it ends either.
+        isNull(replayStreams.hiddenAt),
         sql`${replayStreams.lastSeenAt} >= ${new Date(now - 24 * 60 * 60_000)}`,
         sql`(${replayStreams.endedAt} is not null or ${replayStreams.lastSeenAt} < ${new Date(now - LIVE_IDLE_MS)})`,
         eq(players.banned, false),

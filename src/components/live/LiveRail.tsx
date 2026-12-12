@@ -15,6 +15,9 @@ import type { ChatLine, ChatState } from '@/lib/streamChat';
 import LiveModPanel from './LiveModPanel';
 import LiveReport, { type ReportTarget } from './LiveReport';
 
+/** Asks the rail to open its "Report this stream" sheet (the watch page's More menu sends it). */
+export const LIVE_REPORT_EVENT = 'anvil:live-report';
+
 const TAB = 'relative h-10 px-1 text-[13px] transition-colors';
 
 /** A moment's mark: the bar's diamond, in the same colour. */
@@ -62,6 +65,12 @@ export default function LiveRail({
     if (shown === 'chat' && fresh) markRead();
   }, [shown, markRead, fresh]);
   const newestFirst = [...moments].reverse();
+  // The watch page's More menu asks for the same sheet as the flag here.
+  useEffect(() => {
+    const open = () => setReport({ kind: 'stream' });
+    window.addEventListener(LIVE_REPORT_EVENT, open);
+    return () => window.removeEventListener(LIVE_REPORT_EVENT, open);
+  }, []);
 
   return (
     <aside className="relative flex h-full min-h-0 flex-col border-l border-card-border bg-brown-dark" data-testid="live-rail">

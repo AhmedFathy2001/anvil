@@ -72,7 +72,7 @@ import {
 } from '@/lib/liveViewerRules';
 
 import LiveHostBar, { LiveHostBadge, type LiveHost, type LiveVoiceKind } from './LiveHostBar';
-import LiveRail, { Diamond } from './LiveRail';
+import LiveRail, { Diamond, LIVE_REPORT_EVENT } from './LiveRail';
 
 /** A random id this browser keeps for the stream, only so the viewer count counts it once. */
 function viewerId(): string {
@@ -915,6 +915,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             items={[
               { label: 'Keyboard shortcuts', onClick: () => setHelp((h) => !h) },
               { label: 'Ask for a RuneLite plugin to show', onClick: () => window.open('/replays/plugins', '_blank', 'noopener') },
+              ...(signedIn && showRail && host?.role !== 'owner' ? [{ label: 'Report this stream', separatorBefore: true, variant: 'danger' as const, onClick: () => window.dispatchEvent(new Event(LIVE_REPORT_EVENT)) }] : []),
             ]}
           />
         </span>

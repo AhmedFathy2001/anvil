@@ -104,7 +104,7 @@ async function clansOfUsers(userIds: number[]): Promise<Map<number, Set<number>>
 export async function alertFollowers(streamKey: string, now = Date.now()): Promise<number> {
   try {
     const s = await streamByKey(streamKey);
-    if (!s || s.ownerHidden || s.endedAt) return 0;
+    if (!s || s.ownerHidden || s.endedAt || s.hiddenAt) return 0;
     const visibility = readLiveVisibility(s.visibility);
     if (visibility === 'link') return 0;
     const rows = await db
