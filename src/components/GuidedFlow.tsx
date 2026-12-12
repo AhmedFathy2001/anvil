@@ -248,7 +248,7 @@ function samePage(pathname: string | null, href: string): boolean {
  * leave the browser (both fixed lists, lib/guidedFlow), and nothing at all for a browser that asked
  * not to be tracked. Never worth breaking the click over.
  */
-function beacon(action: 'step' | 'dismiss', flow: string, step: string): void {
+export function beacon(action: 'step' | 'dismiss', flow: string, step: string): void {
   try {
     if (isOptedOut(navigator as Navigator & { globalPrivacyControl?: boolean })) return;
     const json = JSON.stringify({ g: { a: action, f: flow, k: step }, c: clanSlugOf(window.location.pathname) });

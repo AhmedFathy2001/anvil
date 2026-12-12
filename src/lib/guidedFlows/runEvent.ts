@@ -230,6 +230,7 @@ function copyFor(e: RunEventInput, next: NextStep, base: string): Omit<FlowStepC
           : 'Nothing needs you right now, and with no end date it runs until you press End event now on this event’s home page.',
         action,
         guideHref: '/guide/admin#launch',
+        idle: true,
       };
     case 'prizes-set':
       return {
