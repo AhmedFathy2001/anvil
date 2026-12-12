@@ -9,6 +9,7 @@ import { regenTimeline } from '../overlays/regen';
 import { framePatch, parseOrbs } from './state';
 import { FIXED_CHARGES, STORED_CHARGES } from '../overlays/itemCharges';
 import { BAR_ANCHOR_BOTTOM, pluginTimeline, type Argb, type BarMode, type ItemCharges, type PluginSettings, type StatusBars } from '../overlays/parse';
+import { maskSettings } from '../overlays/catalog';
 import type { PixelSprite } from './itemIcon';
 import { FONT, RUN_ICON, RUNE_ITEMS, SKILL_ICONS, SPRITE } from './plan';
 
@@ -337,7 +338,19 @@ export function drawStatusBars(a: ExtrasAssets, ex: HudExtras, st: HudState, mak
 }
 
 /** Whether a tick's settings draw anything on the interface. */
-export const hasExtras = (s: PluginSettings) => !!(s.tags || s.charges || s.pouch || s.bars || s.mouse || s.regen);
+export const hasExtras = (s: PluginSettings) => !!(s.tags || s.charges || s.pouch || s.bars || s.mouse || s.regen || Object.keys(s.hubx).length);
+
+/** A tick's extras with the viewer's hidden plugins off (overlays/catalog), the same object when none is. */
+const maskedExtras = new WeakMap<PluginSettings, { hidden: ReadonlySet<string>; settings: PluginSettings }>();
+export function maskExtras(ex: HudExtras | null, hidden: ReadonlySet<string> | undefined): HudExtras | null {
+  if (!ex || !hidden?.size) return ex;
+  let m = maskedExtras.get(ex.settings);
+  if (!m || m.hidden !== hidden) {
+    m = { hidden, settings: maskSettings(ex.settings, hidden) };
+    maskedExtras.set(ex.settings, m);
+  }
+  return { ...ex, settings: m.settings };
+}
 
 /**
  * The extras at every tick of a replay, or null when it recorded none of these plugins. A tick's

@@ -13,7 +13,7 @@ export { GlyphFont } from './font';
 export { renderItemIcon, stackText, type PixelSprite } from './itemIcon';
 export { FONT, hudNeeds, hudObjIds, hudSpriteIds, PRAYERS, SKILL_ICONS, SPRITE, type HudNeeds } from './plan';
 export { prefetchHud, type HudPrefetchStats } from './prefetch';
-export { hudExtrasTimeline, type HudExtras } from './runelite';
+export { hudExtrasTimeline, maskExtras, type HudExtras } from './runelite';
 export { decodeSprites, type SpriteFrame } from './sprites';
 export { applyHudPatch, parseSide, EMPTY_HUD, hudStateAt, hudTimeline, prayerOn, recentXp } from './state';
 export { parseMusic, parseSounds } from './state';
