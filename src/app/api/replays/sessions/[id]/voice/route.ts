@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const g = await sessionGate(request, 'sessions-read', 60, params);
   if (g instanceof NextResponse) return g;
-  const [tracks, bytes] = await Promise.all([sessionVoice(g.userId, g.id), voiceBytes({ sessionId: g.id })]);
+  const [tracks, bytes] = await Promise.all([sessionVoice(g.userId, g.id), voiceBytes({ userId: g.userId, sessionId: g.id })]);
   return NextResponse.json({ tracks, bytes }, { headers: noStore });
 }
 

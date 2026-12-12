@@ -581,10 +581,21 @@ function acceptVoice(req: http.IncomingMessage, socket: Duplex, head: Buffer, ti
     let leave: (() => void) | null = null;
     if (scope.role === 'send') {
       leave = voice.addSender(scope.streamId, scope.delayMs, { close: (code, why) => ws.close(code, why) });
+      let dropped = 0;
+      let droppedLogAt = 0;
       ws.on('message', (data, isBinary) => {
         const ok = isBinary ? voice.receive(scope.streamId, toBytes(data)) : voice.receive(scope.streamId, String(data));
         // Dropped quietly: a clock far off or a burst after a stall loses a frame, never the socket.
-        if (!ok && !isBinary) log('push.voice-dropped', { stream: scope.streamId });
+        // Logged at most once a minute per socket, with the count since.
+        if (!ok) {
+          dropped++;
+          const now = Date.now();
+          if (now - droppedLogAt >= 60_000) {
+            log('push.voice-dropped', { stream: scope.streamId, n: dropped });
+            droppedLogAt = now;
+            dropped = 0;
+          }
+        }
       });
       ws.send(JSON.stringify({ t: 'hello', delayMs: scope.delayMs }));
     } else {

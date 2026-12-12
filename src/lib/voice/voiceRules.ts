@@ -48,6 +48,22 @@ export const VOICE_TRACK_MAX_SEGMENTS = 400;
 export const VOICE_SESSION_MAX_TRACKS = 60;
 /** Audio may run this far outside the session's own span (the page starts before the plugin's first chunk lands). */
 export const VOICE_SESSION_SLACK_MS = 10 * 60_000;
+/**
+ * How long after a session's last activity (its last chunk, or its end) its audio may still come in:
+ * the voice page's last segment is cut when the session stops and uploads after, with retries.
+ */
+export const VOICE_UPLOAD_GRACE_MS = 15 * 60_000;
+/** A session counts as recording while it has no end and had a chunk this recently (SESSION_IDLE_MS). */
+export const VOICE_SESSION_IDLE_MS = 10 * 60_000;
+
+/**
+ * Whether a session still takes audio: a new track only while it is recording; a segment until
+ * VOICE_UPLOAD_GRACE_MS after its last activity (ended or gone idle). Null when it does, else why not.
+ */
+export function sessionTakes(what: 'track' | 'segment', session: { ended: boolean; updatedAtMs: number }, now: number): string | null {
+  if (what === 'track') return session.ended || now - session.updatedAtMs > VOICE_SESSION_IDLE_MS ? 'This session is no longer recording.' : null;
+  return now - session.updatedAtMs > VOICE_UPLOAD_GRACE_MS ? 'This session stopped recording too long ago.' : null;
+}
 /** Clock samples kept per segment. */
 export const VOICE_CLOCK_SAMPLES_MAX = 200;
 /** The voice page sends a clock sample this often. */
@@ -123,7 +139,8 @@ export function segmentProblem(span: { fromMs: number; toMs: number; bytes: numb
   if (span.bytes <= 0) return 'Empty segment';
   if (span.bytes > VOICE_SEGMENT_MAX_BYTES) return 'Segment too large';
   if (span.toMs > now + 60_000) return 'Segment is in the future';
-  if (span.toMs < session.startMs - VOICE_SESSION_SLACK_MS || span.fromMs > Math.max(session.lastMs, now) + VOICE_SESSION_SLACK_MS) return 'Segment is outside the session';
+  // Inside what the session recorded (its last tick, not the server's clock: an idle session can't grow).
+  if (span.fromMs < session.startMs - VOICE_SESSION_SLACK_MS || span.toMs > session.lastMs + VOICE_SESSION_SLACK_MS) return 'Segment is outside the session';
   return null;
 }
 

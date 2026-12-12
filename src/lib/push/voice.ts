@@ -21,6 +21,8 @@ export const VOICE_TOTAL_MAX_BYTES = 256 << 20;
 export const VOICE_FUTURE_MS = 10_000;
 /** Frames per second one sender may send (two tracks at five a second, with room for a catch-up). */
 export const VOICE_FRAMES_PER_SEC = 30;
+/** The largest text message a sender may send (a track list of VOICE_TRACKS_MAX tracks fits well). */
+export const VOICE_TEXT_MAX_BYTES = 2_048;
 /** Listeners in one room. */
 export const VOICE_LISTENERS_MAX = 2_000;
 
@@ -39,6 +41,8 @@ interface Item {
   /** Audio bytes, or a text message. */
   data: Uint8Array | string;
   track: number;
+  /** PC audio (or about it): fixed when it came in, never looked up again, so a later track list can't remap it. */
+  pc: boolean;
   bytes: number;
 }
 
@@ -47,6 +51,10 @@ interface Room {
   sender: VoiceSender | null;
   listeners: Set<VoiceListener>;
   tracks: VoiceTrackInfo[];
+  /** Each track index's kind, from the first list that named it: an index never changes kind in a room. */
+  kinds: Map<number, VoiceTrackInfo['kind']>;
+  /** The last track list as sent (an unchanged one is ignored). */
+  tracksText: string;
   /** Waiting for the delay, by tape time. */
   queue: Item[];
   /** Released, for joiners: oldest first. */
@@ -77,7 +85,7 @@ export class VoiceHub {
   private room(streamId: number, delayMs: number): Room {
     let r = this.rooms.get(streamId);
     if (!r) {
-      r = { delayMs, sender: null, listeners: new Set(), tracks: [], queue: [], held: [], bytes: 0, winAt: 0, winN: 0 };
+      r = { delayMs, sender: null, listeners: new Set(), tracks: [], kinds: new Map(), tracksText: '', queue: [], held: [], bytes: 0, winAt: 0, winN: 0 };
       this.rooms.set(streamId, r);
     }
     return r;
@@ -93,7 +101,7 @@ export class VoiceHub {
       if (r.sender !== sender) return;
       r.sender = null;
       // What it sent still plays out behind the delay; listeners hear it has gone once that passes.
-      this.queueItem(r, { at: this.now(), data: JSON.stringify({ t: 'gone' }), track: -1, bytes: 16 });
+      this.queueItem(r, { at: this.now(), data: JSON.stringify({ t: 'gone' }), track: -1, pc: false, bytes: 16 });
       this.drop(streamId, r);
     };
   }
@@ -119,31 +127,40 @@ export class VoiceHub {
     const r = this.rooms.get(streamId);
     if (!r) return false;
     const now = this.now();
-    if (typeof data === 'string') {
-      const m = readVoiceText(data);
-      if (!m) return false;
-      if (m.t === 'tracks') {
-        r.tracks = m.tracks;
-        // Not held back: a list of track names says nothing the delay protects.
-        for (const l of r.listeners) l.send(JSON.stringify({ t: 'tracks', tracks: this.visibleTracks(r, l) }));
-        return true;
-      }
-      if (m.at > now + VOICE_FUTURE_MS) return false;
-      this.queueItem(r, { at: m.at, data: JSON.stringify(m), track: m.i, bytes: 64 });
-      return true;
-    }
+    // Text and audio share one rate window: text fans out to every listener too.
     if (now - r.winAt >= 1000) {
       r.winAt = now;
       r.winN = 0;
     }
     if (++r.winN > VOICE_FRAMES_PER_SEC) return false;
+    if (typeof data === 'string') {
+      if (data.length > VOICE_TEXT_MAX_BYTES) return false;
+      const m = readVoiceText(data);
+      if (!m) return false;
+      if (m.t === 'tracks') {
+        const text = JSON.stringify(m.tracks);
+        if (text === r.tracksText) return true;
+        // An index keeps the kind it was first given: PC audio can't be relabelled as the mic.
+        if (m.tracks.some((t) => (r.kinds.get(t.i) ?? t.kind) !== t.kind)) return false;
+        for (const t of m.tracks) r.kinds.set(t.i, t.kind);
+        r.tracks = m.tracks;
+        r.tracksText = text;
+        // Not held back: a list of track names says nothing the delay protects.
+        for (const l of r.listeners) l.send(JSON.stringify({ t: 'tracks', tracks: this.visibleTracks(r, l) }));
+        return true;
+      }
+      const kind = r.kinds.get(m.i);
+      if (!kind || m.at > now + VOICE_FUTURE_MS) return false;
+      this.queueItem(r, { at: m.at, data: JSON.stringify(m), track: m.i, pc: kind === 'pc', bytes: 64 });
+      return true;
+    }
     if (data.length > VOICE_FRAME_MAX_BYTES) return false;
     const head = peekVoiceFrame(data);
     if (!head || !r.tracks.some((t) => t.i === head.track)) return false;
     if (head.at > now + VOICE_FUTURE_MS) return false;
     // Too old to ever be heard: the delayed edge (and the joiners' window) has already passed it.
     if (head.at < now - r.delayMs - VOICE_JOIN_BACK_MS) return false;
-    this.queueItem(r, { at: head.at, data, track: head.track, bytes: data.length });
+    this.queueItem(r, { at: head.at, data, track: head.track, pc: r.kinds.get(head.track) === 'pc', bytes: data.length });
     return true;
   }
 
@@ -187,7 +204,7 @@ export class VoiceHub {
   }
 
   private deliver(l: VoiceListener, r: Room, it: Item): void {
-    if (!l.pc && it.track >= 0 && r.tracks.find((t) => t.i === it.track)?.kind === 'pc') return;
+    if (!l.pc && it.pc) return;
     l.send(it.data);
   }
 

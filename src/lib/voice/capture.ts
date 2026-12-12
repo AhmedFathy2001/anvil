@@ -16,7 +16,7 @@
  * seconds and stored with each segment. Muting a source silences it at the source (nothing of it is
  * sent or kept) and records the stretch.
  */
-import { encodeVoiceFrame, VOICE_PACKET_MS, type VoicePacket } from '@/lib/push/voiceWire';
+import { encodeVoiceFrame, VOICE_PACKET_MS, VOICE_WIRE_INDEX, type VoicePacket } from '@/lib/push/voiceWire';
 
 import { epochAt, VOICE_CLOCK_EVERY_MS, VOICE_ENCODING, VOICE_LIVE_FRAME_MS, VOICE_SEGMENT_MS, type ClockSample, type VoiceTrackKind } from './voiceRules';
 
@@ -423,7 +423,7 @@ export class LiveSender {
     void this.connect();
   }
 
-  /** Which sources there are now (their place in this list is their index on the wire). */
+  /** Which sources there are now (each kind keeps its own fixed index on the wire, VOICE_WIRE_INDEX). */
   setTracks(kinds: VoiceTrackKind[]): void {
     this.kinds = kinds;
     this.sendTracks();
@@ -431,19 +431,19 @@ export class LiveSender {
 
   private sendTracks(): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
-    this.ws.send(JSON.stringify({ t: 'tracks', tracks: this.kinds.map((kind, i) => ({ i, kind, label: kind === 'mic' ? 'Mic' : 'PC audio', ch: VOICE_ENCODING[kind].channels })) }));
+    this.ws.send(JSON.stringify({ t: 'tracks', tracks: this.kinds.map((kind) => ({ i: VOICE_WIRE_INDEX[kind], kind, label: kind === 'mic' ? 'Mic' : 'PC audio', ch: VOICE_ENCODING[kind].channels })) }));
   }
 
   frame(kind: VoiceTrackKind, f: Uint8Array): void {
-    const i = this.kinds.indexOf(kind);
-    if (i < 0 || this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount > 256 * 1024) return;
+    const i = VOICE_WIRE_INDEX[kind];
+    if (!this.kinds.includes(kind) || this.ws?.readyState !== WebSocket.OPEN || this.ws.bufferedAmount > 256 * 1024) return;
     f[1] = i;
     this.ws.send(f);
   }
 
   mute(kind: VoiceTrackKind, on: boolean): void {
-    const i = this.kinds.indexOf(kind);
-    if (i >= 0 && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'mute', i, on, at: Date.now() }));
+    const i = VOICE_WIRE_INDEX[kind];
+    if (this.kinds.includes(kind) && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'mute', i, on, at: Date.now() }));
   }
 
   private async connect(): Promise<void> {

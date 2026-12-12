@@ -44,6 +44,7 @@
     "test:livestream-db": "npx tsx --test tests/live-stream-db.test.ts",
     "test:clipfit": "npx tsx --test tests/clip-fit.test.ts",
     "test:voice": "npx tsx --test tests/replay-voice.test.ts",
+    "test:voice-db": "npx tsx --test --test-concurrency=1 tests/replay-voice-db.test.ts",
     "test:clipfeed": "npx tsx --test tests/clip-feed.test.ts",
     "test:clipstorage": "npx tsx --test tests/clip-storage.test.ts tests/clip-video.test.ts",
     "seo:indexnow": "node scripts/indexnow.mjs",

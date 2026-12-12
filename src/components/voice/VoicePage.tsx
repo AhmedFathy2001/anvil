@@ -140,6 +140,8 @@ export default function VoicePage() {
       src.live = r.sender?.status === 'on';
       r.sources[kind] = src;
       src.setRecording(r.session != null, r.session);
+      // Its track is made now, while the session records (a session that has stopped takes no new ones).
+      if (r.session != null) void r.uploader?.trackFor(r.session, kind);
       tracksChanged();
     },
     [tracksChanged],
@@ -188,7 +190,12 @@ export default function VoicePage() {
     if (r.session === sessionId) return;
     for (const s of Object.values(r.sources)) s?.setRecording(false);
     r.session = sessionId;
-    if (sessionId != null) for (const s of Object.values(r.sources)) s?.setRecording(true, sessionId);
+    if (sessionId != null)
+      for (const [k, s] of Object.entries(r.sources) as [VoiceTrackKind, VoiceSource | undefined][]) {
+        if (!s) continue;
+        s.setRecording(true, sessionId);
+        void r.uploader?.trackFor(sessionId, k);
+      }
     rerender();
   }, [sessionId, rerender]);
 

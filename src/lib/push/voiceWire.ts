@@ -32,6 +32,8 @@ export const VOICE_LABEL_MAX = 40;
 
 export type VoiceKind = 'mic' | 'pc';
 export const VOICE_KINDS: readonly VoiceKind[] = ['mic', 'pc'];
+/** Each kind's fixed index on the wire (later kinds take the next ones; an index never changes meaning). */
+export const VOICE_WIRE_INDEX: Record<VoiceKind, number> = { mic: 0, pc: 1 };
 
 export interface VoiceTrackInfo {
   i: number;
@@ -125,6 +127,8 @@ export function readVoiceTracks(raw: unknown): VoiceTrackInfo[] | null {
     const i = o.i;
     if (typeof i !== 'number' || !Number.isInteger(i) || i < 0 || i >= VOICE_TRACKS_MAX || seen.has(i)) return null;
     if (o.kind !== 'mic' && o.kind !== 'pc') return null;
+    // Each kind on its own fixed index: what an index carries never depends on the list.
+    if (i !== VOICE_WIRE_INDEX[o.kind]) return null;
     seen.add(i);
     const label = typeof o.label === 'string' ? o.label.replace(/[\u0000-\u001f]/g, '').slice(0, VOICE_LABEL_MAX) : '';
     out.push({ i, kind: o.kind, label: label || (o.kind === 'mic' ? 'Mic' : 'PC audio'), ch: o.ch === 2 ? 2 : 1 });

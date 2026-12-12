@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { VoiceHub, VOICE_JOIN_BACK_MS, VOICE_FRAMES_PER_SEC } from '../src/lib/push/voice.ts';
+import { VoiceHub, VOICE_JOIN_BACK_MS, VOICE_FRAMES_PER_SEC, VOICE_TEXT_MAX_BYTES } from '../src/lib/push/voice.ts';
 import { signVoiceTicket, verifyVoiceTicket, voiceTicketKey } from '../src/lib/push/voiceTicket.ts';
 import { decodeVoiceFrame, encodeVoiceFrame, peekVoiceFrame, readVoiceText, readVoiceTracks, VOICE_FRAME_MAX_BYTES } from '../src/lib/push/voiceWire.ts';
 import { parseVoiceLevels, voiceLevel } from '../src/lib/voice/voicePrefs.ts';
@@ -28,6 +28,8 @@ import {
   removeRange,
   segmentProblem,
   segmentsIn,
+  sessionTakes,
+  VOICE_UPLOAD_GRACE_MS,
   voiceAudible,
   voiceObjectKey,
   withoutRanges,
@@ -73,6 +75,9 @@ test('track lists and text messages are checked', () => {
   assert.deepEqual(readVoiceTracks([{ i: 0, kind: 'mic', label: 'Mic\u0007', ch: 1 }]), [{ i: 0, kind: 'mic', label: 'Mic', ch: 1 }]);
   assert.equal(readVoiceTracks([{ i: 0, kind: 'webcam' }]), null);
   assert.equal(readVoiceTracks([{ i: 0, kind: 'mic' }, { i: 0, kind: 'pc' }]), null, 'the same index twice');
+  assert.equal(readVoiceTracks([{ i: 0, kind: 'pc' }]), null, 'PC audio only ever on its own index');
+  assert.equal(readVoiceTracks([{ i: 1, kind: 'mic' }]), null, 'the mic only ever on its own index');
+  assert.deepEqual(readVoiceTracks([{ i: 1, kind: 'pc', ch: 2 }])?.[0].i, 1);
   assert.deepEqual(readVoiceText(JSON.stringify({ t: 'mute', i: 1, on: true, at: T0 })), { t: 'mute', i: 1, on: true, at: T0 });
   assert.equal(readVoiceText('{"t":"mute","i":1,"on":"yes","at":1}'), null);
   assert.equal(readVoiceText('not json'), null);
@@ -198,6 +203,36 @@ test('an empty room goes, and its bytes with it', () => {
   assert.equal(r.hub.bytes, 0);
 });
 
+test('PC audio already waiting stays PC audio when the track list changes under it', () => {
+  const r = room(5_000);
+  const micOnly = r.listen(false);
+  r.hub.receive(5, r.frame(1, r.now()));
+  // The PC share stops before the delay has passed: the list now names the mic only.
+  assert.ok(r.hub.receive(5, JSON.stringify({ t: 'tracks', tracks: [{ i: 0, kind: 'mic', label: 'Mic', ch: 1 }] })));
+  r.tick(5_001);
+  r.hub.pump();
+  assert.equal(micOnly.audio().length, 0, 'the held PC frame is not released to a mic-only listener');
+  // Nor can a list relabel the PC index as the mic.
+  assert.equal(r.hub.receive(5, JSON.stringify({ t: 'tracks', tracks: [{ i: 1, kind: 'mic', label: 'Mic', ch: 1 }] })), false);
+});
+
+test('text from a sender counts toward its rate; an unchanged track list is not sent again; long text is refused', () => {
+  const r = room(0);
+  const l = r.listen(true);
+  const before = l.got.length;
+  const list = JSON.stringify({ t: 'tracks', tracks: [{ i: 0, kind: 'mic', label: 'Mic', ch: 1 }, { i: 1, kind: 'pc', label: 'PC audio', ch: 2 }] });
+  assert.ok(r.hub.receive(5, list));
+  assert.equal(l.got.length, before, 'the same list again goes to nobody');
+  r.tick(1_000);
+  let ok = 0;
+  for (let i = 0; i < VOICE_FRAMES_PER_SEC + 20; i++) if (r.hub.receive(5, JSON.stringify({ t: 'mute', i: 0, on: i % 2 === 0, at: r.now() }))) ok++;
+  assert.equal(ok, VOICE_FRAMES_PER_SEC, 'mutes are rate limited like audio');
+  assert.equal(r.hub.receive(5, r.frame(0, r.now())), false, 'and share the window with it');
+  r.tick(1_000);
+  assert.equal(r.hub.receive(5, 'x'.repeat(VOICE_TEXT_MAX_BYTES + 1)), false);
+  assert.equal(r.hub.receive(5, JSON.stringify({ t: 'mute', i: 4, on: true, at: r.now() })), false, 'a mute for a track never named');
+});
+
 // ── Tickets ─────────────────────────────────────────────────────────────────────────────────────
 
 test('a voice ticket carries its scope, and nothing else passes as one', () => {
@@ -261,6 +296,23 @@ test('around the playhead: fetch a minute ahead, decode only the one under it an
     segmentsIn(segs, T0 + 119_000, T0 + 121_000).map((s) => s.seq),
     [0, 1],
   );
+});
+
+test('a session takes new tracks only while recording, and its last segments for a while after', () => {
+  const now = T0 + 3_600_000;
+  assert.equal(sessionTakes('track', { ended: false, updatedAtMs: now - 60_000 }, now), null);
+  assert.match(sessionTakes('track', { ended: true, updatedAtMs: now - 1_000 }, now)!, /no longer recording/);
+  assert.match(sessionTakes('track', { ended: false, updatedAtMs: now - 11 * 60_000 }, now)!, /no longer recording/, 'gone idle');
+  assert.equal(sessionTakes('segment', { ended: true, updatedAtMs: now - 60_000 }, now), null, 'the last segment uploads after the end');
+  assert.match(sessionTakes('segment', { ended: true, updatedAtMs: now - VOICE_UPLOAD_GRACE_MS - 1 }, now)!, /too long ago/);
+});
+
+test('a segment must sit inside what the session recorded, not up to the server clock', () => {
+  const session = { startMs: T0, lastMs: T0 + 60_000 };
+  // The session went quiet an hour ago: audio for the hour since is not its own.
+  const now = T0 + 3_600_000;
+  assert.match(segmentProblem({ fromMs: now - 120_000, toMs: now - 1_000, bytes: 10 }, session, now)!, /outside/);
+  assert.equal(segmentProblem({ fromMs: T0 + 30_000, toMs: T0 + 150_000, bytes: 10 }, session, now), null);
 });
 
 test('placing a piece: wait for its start, or start part-way into it', () => {

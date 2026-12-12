@@ -5,6 +5,7 @@ import { db } from '@/db';
 import { replayAudioReports, replayAudioSegments, replayAudioTracks, replaySessions, replayStreams, replayVoicePrefs } from '@/db/schema';
 import { LIVE_IDLE_MS, readLiveVisibility, type LiveVisibility } from '@/lib/liveStreamRules';
 import { SESSION_IDLE_MS } from '@/lib/replaySessionRules';
+import { clipStorageGate } from '@/lib/clipStorage';
 import { clipsBucket, delKeys, getObject, put } from '@/lib/storage';
 
 import {
@@ -14,6 +15,7 @@ import {
   readRanges,
   segmentProblem,
   segmentsIn,
+  sessionTakes,
   TRACK_LABELS,
   VOICE_CODEC,
   VOICE_ENCODING,
@@ -103,11 +105,13 @@ export type Made<T> = ({ ok: true } & T) | { ok: false; status: number; error: s
 /** A new track on one of your sessions, for one run of the voice page. */
 export async function createTrack(userId: number, sessionId: number, kind: VoiceTrackKind, label: string | null): Promise<Made<{ id: number }>> {
   const [s] = await db
-    .select({ id: replaySessions.id })
+    .select({ id: replaySessions.id, endSeq: replaySessions.endSeq, updatedAt: replaySessions.updatedAt })
     .from(replaySessions)
     .where(and(eq(replaySessions.id, sessionId), eq(replaySessions.userId, userId)))
     .limit(1);
   if (!s) return { ok: false, status: 404, error: 'Not found' };
+  const closed = sessionTakes('track', { ended: s.endSeq != null, updatedAtMs: s.updatedAt.getTime() }, Date.now());
+  if (closed) return { ok: false, status: 409, error: closed };
   const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(replayAudioTracks).where(eq(replayAudioTracks.sessionId, sessionId));
   if (n >= VOICE_SESSION_MAX_TRACKS) return { ok: false, status: 409, error: 'This session has as many audio tracks as it can hold.' };
   const [row] = await db
@@ -119,7 +123,7 @@ export async function createTrack(userId: number, sessionId: number, kind: Voice
 
 async function ownTrack(userId: number, trackId: number) {
   const [t] = await db
-    .select({ track: replayAudioTracks, startedAt: replaySessions.startedAt, lastMs: replaySessions.lastMs })
+    .select({ track: replayAudioTracks, startedAt: replaySessions.startedAt, lastMs: replaySessions.lastMs, sessionUpdatedAt: replaySessions.updatedAt, endSeq: replaySessions.endSeq })
     .from(replayAudioTracks)
     .leftJoin(replaySessions, eq(replaySessions.id, replayAudioTracks.sessionId))
     .where(and(eq(replayAudioTracks.id, trackId), eq(replayAudioTracks.userId, userId)))
@@ -135,7 +139,9 @@ export async function storeSegment(userId: number, trackId: number, seq: number,
   const bucket = clipsBucket();
   if (!bucket) return { ok: false, status: 503, error: 'Audio storage is not set up here.' };
   const t = await ownTrack(userId, trackId);
-  if (!t || !t.startedAt || t.track.sessionId == null) return { ok: false, status: 404, error: 'Not found' };
+  if (!t || !t.startedAt || !t.sessionUpdatedAt || t.track.sessionId == null) return { ok: false, status: 404, error: 'Not found' };
+  const closed = sessionTakes('segment', { ended: t.endSeq != null, updatedAtMs: t.sessionUpdatedAt.getTime() }, now);
+  if (closed) return { ok: false, status: 409, error: closed };
   const problem = segmentProblem({ ...span, bytes: bytes.length }, { startMs: t.startedAt.getTime(), lastMs: t.lastMs ?? t.startedAt.getTime() }, now);
   if (problem) return { ok: false, status: 400, error: problem };
   if (t.track.segments >= VOICE_TRACK_MAX_SEGMENTS) return { ok: false, status: 409, error: 'This track is full.' };
@@ -145,6 +151,9 @@ export async function storeSegment(userId: number, trackId: number, seq: number,
     .where(and(eq(replayAudioSegments.trackId, trackId), eq(replayAudioSegments.seq, seq)))
     .limit(1);
   if (have) return { ok: true, dup: true };
+  // The person's storage budget: voice counts with their clips (clipStorage usage).
+  const gate = await clipStorageGate(userId, bytes.length, now);
+  if (!gate.ok) return { ok: false, status: 413, error: gate.error };
   const key = voiceObjectKey(userId, trackId, seq, randomBytes(9).toString('base64url'));
   await put(key, bytes, 'audio/webm', { bucket, cacheControl: 'private, no-store', timeoutMs: 30_000 });
   const inserted = await db
@@ -292,11 +301,13 @@ export async function deleteTrack(userId: number, trackId: number): Promise<bool
  * Bytes of audio held, for the storage quota (lib/clipStorageRules): every track this person owns,
  * or one session's. Counted from the rows, the same way clip bytes are.
  */
-export async function voiceBytes(where: { userId: number } | { sessionId: number }): Promise<number> {
+export async function voiceBytes(where: { userId: number; sessionId?: number }): Promise<number> {
+  // Always one person's: a session id alone could read someone else's totals.
+  const own = eq(replayAudioTracks.userId, where.userId);
   const [{ n }] = await db
     .select({ n: sql<number>`coalesce(sum(${replayAudioTracks.bytes}), 0)::bigint` })
     .from(replayAudioTracks)
-    .where('userId' in where ? eq(replayAudioTracks.userId, where.userId) : eq(replayAudioTracks.sessionId, where.sessionId));
+    .where(where.sessionId != null ? and(own, eq(replayAudioTracks.sessionId, where.sessionId)) : own);
   return Number(n) || 0;
 }
 
