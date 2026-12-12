@@ -162,7 +162,7 @@ test('read: chunks come from the bucket or the row, joined the same; only after 
   assert.equal(calls.get, 0, 'nothing is read from the bucket for someone else');
 
   const w = await rs.sessionWindow(userId, r.sessionId, 0, 50_000);
-  assert.ok(w);
+  assert.ok(w && w !== 'too-big');
   assert.equal(w.replay.frames.length, 6, 'both chunks, one from each place');
 
   // A key whose object is missing reads as no chunk.
@@ -322,7 +322,7 @@ test('v2 assets: kept as sent, asked for after the chunk is kept, only what was 
 
     // The window (studio, cuts) has the settings put back in; a cut keeps the image from the sweep.
     const w = await rs.sessionWindow(userId, r.sessionId, 0, 2_000);
-    assert.ok(w);
+    assert.ok(w && w !== 'too-big');
     assert.deepEqual(w.replay.frames[0][5] && (w.replay.frames[0][5] as Record<string, unknown>).rl, JSON.parse(settings.toString()));
     const cut = await rs.cutSession(userId, r.sessionId, 0, 2_000, 'kept');
     assert.ok(cut.ok);
@@ -395,4 +395,33 @@ test('v2 sweep: images and settings no tape named for 97 days go, with their obj
   } finally {
     imgStore.setImageStoreForTests(undefined);
   }
+});
+
+test('v2 amplification: a tape can’t name settings on too many frames, and a window never expands past the cut size', async () => {
+  const { gzipSync } = await import('node:zlib');
+  const { SETTINGS_REFS_MAX } = await import('../src/lib/replayAssetRules.ts');
+  const { userId: u, accountId: acc } = await person('Amplifier');
+  // Two big values (stored directly: past what an upload may be, to reach the cap quickly).
+  const big = (x: string) => JSON.stringify({ pad: x.repeat(900_000) });
+  const hashes = ['a', 'b'].map((x) => createHash('sha256').update(big(x)).digest('hex'));
+  await db.insert(s.replaySettings).values(['a', 'b'].map((x, i) => ({ userId: u, hash: hashes[i], value: gzipSync(big(x)), worldHider: false, bytes: 1 })));
+  const start = NOW - 5_000_000;
+  const ticks = (n: number, at: number) =>
+    writeTape({ v: 1, frames: Array.from({ length: n }, (_, i) => [start + at + i * 600, 0, [actor('me')], [], [], { rl: { $rl: hashes[i % 2] } }, 0]) });
+  const refused = await rs.storeSessionChunk({ startMs: start, seq: 0, end: false, raid: null }, u, acc, ticks(SETTINGS_REFS_MAX + 1, 0));
+  assert.ok(!refused.ok && refused.status === 400);
+  // Within the cap, but alternating two 900 KB values: putting them back in would pass the cut size.
+  const r = await rs.storeSessionChunk({ startMs: start, seq: 0, end: false, raid: null }, u, acc, ticks(SETTINGS_REFS_MAX, 0));
+  assert.ok(r.ok);
+  assert.equal(await rs.sessionWindow(u, r.sessionId, 0, 20_000), 'too-big');
+  const cut = await rs.cutSession(u, r.sessionId, 0, 20_000, null);
+  assert.ok(!cut.ok && cut.status === 413);
+  // The same value named on every frame costs it once: fine.
+  const start2 = NOW - 5_500_000;
+  const same = writeTape({ v: 1, frames: Array.from({ length: SETTINGS_REFS_MAX }, (_, i) => [start2 + i * 600, 0, [actor('me')], [], [], { rl: { $rl: hashes[0] } }, 0]) });
+  const r2 = await rs.storeSessionChunk({ startMs: start2, seq: 0, end: false, raid: null }, u, acc, same);
+  assert.ok(r2.ok);
+  const w = await rs.sessionWindow(u, r2.sessionId, 0, 20_000);
+  assert.ok(w && w !== 'too-big');
+  assert.equal(w.replay.frames.filter((f) => f[5] && 'rl' in (f[5] as object)).length, 1);
 });

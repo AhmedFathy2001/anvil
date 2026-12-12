@@ -8,8 +8,8 @@ import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { hiddenGroups, sanitizeLive } from '@/lib/replay3d/privacy';
-import { noteTapeAssets, settingsValues, type AssetNeed } from '@/lib/replayAssets';
-import { putSettings, tapeRefs } from '@/lib/replayAssetRules';
+import { noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
+import { putSettings, SETTINGS_REFS_MAX, tapeRefs } from '@/lib/replayAssetRules';
 import { readTape } from '@/lib/tapeCodec';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import {
@@ -59,13 +59,16 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   const parsed = readTape(gz) as LooseReplay | null;
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
   const refs = tapeRefs(parsed.frames);
+  if (refs.rlFrames > SETTINGS_REFS_MAX) return { ok: false, status: 400, error: 'Too many settings references' };
   const sum = batchSummary(parsed.frames, t, now);
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
   // The interfaces the streamer keeps from viewers (read each batch: a change applies at once).
   const hide = hiddenGroups((await getNotifyPrefs(userId)).clips.liveHide);
-  // Settings named by reference put in (viewers fetch nothing else); one not held is left out (fail
-  // closed: without them World Hider counts as on, as the stream last said or unknown).
-  putSettings(parsed.frames, await settingsValues(userId, refs.rl));
+  // Settings named by reference: the scrub below reads World Hider from the stored ones (one not held counts
+  // as on: fail closed), then the values are put in for viewers (who fetch nothing else), only where they
+  // change; one not held is left out.
+  const settings = await settingsValues(userId, refs.rl);
+  const hiders = await settingsHiders(userId, refs.rl);
 
   let opened = false;
   const out = await db.transaction(async (tx) => {
@@ -112,7 +115,8 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
     // Made fit for viewers before it is kept: only the HUD fields viewers are sent, the hidden interfaces closed,
     // no private messages, and no world number unless World Hider was seen off (kept on the stream: a batch
     // without the plugin settings goes by the last that had them) (lib/replay3d/privacy).
-    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider);
+    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider, (h) => hiders.get(h) ?? null);
+    putSettings(parsed.frames, settings);
     const data = gzipSync(Buffer.from(JSON.stringify(parsed)));
     if (data.length > LIVE_BATCH_MAX_BYTES) return { ok: false as const, status: 413, error: 'Batch too large' };
     if (scrub.hider !== s.worldHider) await tx.update(replayStreams).set({ worldHider: scrub.hider }).where(eq(replayStreams.id, s.id));

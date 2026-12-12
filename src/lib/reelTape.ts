@@ -45,8 +45,10 @@
  *
  * REPEATED values (`rl`, the RuneLite plugin settings: tens of KB, the same for hours): the value is
  * `{"$rl": sha256 hex of the exact UTF-8 JSON bytes of the value}`. The value itself is uploaded once a
- * user, only when the site asks (below). In a live batch `rl` may be sent either way; the site puts the
- * value in before viewers see it.
+ * user, only when the site asks (below). Name it only where it changes (absent means unchanged): at most
+ * 16 frames of a chunk or batch may name settings, or the site refuses it (400). In a live batch `rl` may be
+ * sent either way; the site puts the value in before viewers see it, and until it holds the value treats
+ * World Hider as on.
  *
  * IMAGES (`ibi`, info box images: key -> image): only `{"$img": "<sha256 hex>"}` references, for the boxes
  * the chunk shows. The hash is sha256 over the image's width and height (4 bytes each, big-endian) then

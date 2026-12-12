@@ -166,7 +166,12 @@ export function scrubPrivate(frames: unknown[], hider: boolean | null = null, hi
  * `w<group>` empty, gone from `wo`, `side` and the in-between changes; the chat box hidden takes the chat
  * lines with it), then scrubPrivate (`hider` as there). Returns whether anything changed and World Hider after.
  */
-export function sanitizeLive(frames: unknown[], hide: ReadonlySet<number>, hider: boolean | null = null): { changed: boolean; hider: boolean | null } {
+export function sanitizeLive(
+  frames: unknown[],
+  hide: ReadonlySet<number>,
+  hider: boolean | null = null,
+  hiderOf: (hash: string) => boolean | null = () => null,
+): { changed: boolean; hider: boolean | null } {
   let changed = false;
   const chatHidden = hide.has(162);
   const patch = (u: Record<string, unknown>, top: boolean) => {
@@ -214,6 +219,6 @@ export function sanitizeLive(frames: unknown[], hide: ReadonlySet<number>, hider
         if (c && typeof c === 'object' && !Array.isArray(c)) patch(c as Record<string, unknown>, false);
       }
   }
-  const s = scrubPrivate(frames, hider);
+  const s = scrubPrivate(frames, hider, hiderOf);
   return { changed: s.changed || changed, hider: s.hider };
 }

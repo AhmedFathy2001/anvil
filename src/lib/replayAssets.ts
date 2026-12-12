@@ -14,6 +14,7 @@ import {
   imageKey,
   plannedAsks,
   settingsValue,
+  type SettingsValue,
   type TapeRefs,
 } from '@/lib/replayAssetRules';
 import { imageStore } from '@/lib/replayImageStore';
@@ -153,17 +154,18 @@ export async function settingsHiders(userId: number, hashes: Iterable<string>): 
 }
 
 /** A person's stored settings values by hash (one not held is absent). */
-export async function settingsValues(userId: number, hashes: Iterable<string>): Promise<Map<string, unknown>> {
+export async function settingsValues(userId: number, hashes: Iterable<string>): Promise<Map<string, SettingsValue>> {
   const list = [...new Set(hashes)].slice(0, 200);
   if (!list.length) return new Map();
   const rows = await db
     .select({ h: replaySettings.hash, v: replaySettings.value })
     .from(replaySettings)
     .where(and(eq(replaySettings.userId, userId), inArray(replaySettings.hash, list)));
-  const out = new Map<string, unknown>();
+  const out = new Map<string, SettingsValue>();
   for (const r of rows) {
     try {
-      out.set(r.h, JSON.parse(gunzipSync(r.v).toString('utf8')));
+      const text = gunzipSync(r.v).toString('utf8');
+      out.set(r.h, { value: JSON.parse(text), size: text.length });
     } catch {
       // A value that can't be read is as good as none.
     }

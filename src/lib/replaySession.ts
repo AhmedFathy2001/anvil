@@ -13,7 +13,7 @@ import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { replayStamp } from '@/lib/replay3d/cacheVersions';
 import { scrubPrivate } from '@/lib/replay3d/privacy';
 import { keepImages, noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
-import { putSettings, tapeRefs, type TapeRefs } from '@/lib/replayAssetRules';
+import { putSettings, SETTINGS_REFS_MAX, tapeRefs, type TapeRefs } from '@/lib/replayAssetRules';
 import { readTape, writeTape } from '@/lib/tapeCodec';
 import {
   SESSION_CHUNK_MAX_BYTES,
@@ -86,6 +86,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   const parsed = readTape(gz) as LooseReplay | null;
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
   const refs = tapeRefs(parsed.frames);
+  if (refs.rlFrames > SETTINGS_REFS_MAX) return { ok: false, status: 400, error: 'Too many settings references' };
   const stamp = replayStamp(parsed.frames as readonly (readonly unknown[])[]);
   const [npcInfo, loot, prefs, room] = await Promise.all([serverNpcInfo(stamp), serverLootOptions(stamp), getNotifyPrefs(userId).catch(() => null), tapeRoom(userId, now)]);
   const sum = chunkSummary(parsed, t.startMs, { npcName: (id) => npcInfo(id)?.name ?? null, npcInfo, ...loot });
@@ -452,14 +453,14 @@ export async function sessionChunk(userId: number, id: number, seq: number): Pro
  */
 export async function sessionSettings(userId: number, id: number, hashes: string[]): Promise<Record<string, unknown> | null> {
   if (!(await ownSession(userId, id))) return null;
-  return Object.fromEntries(await settingsValues(userId, hashes));
+  return Object.fromEntries([...(await settingsValues(userId, hashes))].map(([h, v]) => [h, v.value]));
 }
 
 /**
  * A stretch of one of your sessions (offsets from its start, at most SESSION_WINDOW_MAX_MS) as one
  * replay, only the chunks that reach it read. Null when not yours or nothing is held there.
  */
-export async function sessionWindow(userId: number, id: number, from: number, to: number): Promise<{ replay: LooseReplay; from: number; to: number; row: typeof replaySessions.$inferSelect } | null> {
+export async function sessionWindow(userId: number, id: number, from: number, to: number): Promise<{ replay: LooseReplay; from: number; to: number; row: typeof replaySessions.$inferSelect } | 'too-big' | null> {
   const row = await ownSession(userId, id);
   if (!row) return null;
   const start = row.startedAt.getTime();
@@ -479,11 +480,17 @@ export async function sessionWindow(userId: number, id: number, from: number, to
   const kept = rows.filter((r) => (held += r.bytes) <= SESSION_WINDOW_MAX_BYTES);
   const tape = await tapeBytesAll(kept);
   const chunks = tape.map((b) => readTape(b) as LooseReplay | null).filter((r): r is LooseReplay => r !== null);
-  // The settings the chunks name put back in (a window goes to the studio and to cuts whole).
-  const values = await settingsValues(userId, chunks.flatMap((c) => [...tapeRefs(c.frames).rl]));
-  for (const c of chunks) putSettings(c.frames, values);
   const replay = assembleWindow(chunks, fromAbs, toAbs);
-  return replay ? { replay, from: w.from, to: w.to, row } : null;
+  if (!replay) return null;
+  // The settings it names put back in (a window goes to the studio and to cuts whole), after joining and
+  // only where they change, never past the cut's size in all: a tape naming a big value over and over
+  // can't make the server build something huge.
+  const added = putSettings(replay.frames, await settingsValues(userId, tapeRefs(replay.frames).rl));
+  if (added > SESSION_CUT_MAX_BYTES) {
+    log.warn('replay-session.window-settings-too-big', { userId, sessionId: id, added });
+    return 'too-big';
+  }
+  return { replay, from: w.from, to: w.to, row };
 }
 
 export type SessionCut = { ok: true; clipId: number } | { ok: false; status: number; error: string };
@@ -502,6 +509,7 @@ const fmtClock = (ms: number) => {
  */
 export async function cutSession(userId: number, id: number, from: number, to: number, title: string | null): Promise<SessionCut> {
   const w = await sessionWindow(userId, id, from, to);
+  if (w === 'too-big') return { ok: false, status: 413, error: 'That stretch is too busy to keep whole. Try a shorter one.' };
   if (!w) return { ok: false, status: 404, error: 'Nothing recorded there' };
   const gz = gzipSync(Buffer.from(JSON.stringify(w.replay)));
   // The shared images it names stay as long as the clip does.

@@ -96,21 +96,29 @@ export function settingsValue(body: Buffer, hash: string): { worldHider: boolean
   }
 }
 
+/** The most frames of one chunk or batch that may name settings (a recording names them about once a chunk). */
+export const SETTINGS_REFS_MAX = 16;
+
 export interface TapeRefs {
   img: Set<string>;
   rl: Set<string>;
+  /** Frames that name settings by reference (refused past SETTINGS_REFS_MAX). */
+  rlFrames: number;
 }
 
 /** The images and settings a tape's frames name (anything else in `ibi` or `rl` is not a reference and is ignored). */
 export function tapeRefs(frames: readonly unknown[]): TapeRefs {
-  const out: TapeRefs = { img: new Set(), rl: new Set() };
+  const out: TapeRefs = { img: new Set(), rl: new Set(), rlFrames: 0 };
   for (const f of frames) {
     if (!Array.isArray(f)) continue;
     const ui = f[5];
     if (!ui || typeof ui !== 'object' || Array.isArray(ui)) continue;
     const u = ui as Record<string, unknown>;
     const r = settingsRef(u.rl);
-    if (r) out.rl.add(r);
+    if (r) {
+      out.rl.add(r);
+      out.rlFrames++;
+    }
     if (u.ibi && typeof u.ibi === 'object' && !Array.isArray(u.ibi))
       for (const v of Object.values(u.ibi)) {
         const h = imageRef(v);
@@ -120,21 +128,42 @@ export function tapeRefs(frames: readonly unknown[]): TapeRefs {
   return out;
 }
 
+/** A stored settings value and its size as JSON (what putting it in costs). */
+export interface SettingsValue {
+  value: unknown;
+  size: number;
+}
+
 /**
- * Puts settings values in place of their references, in place (a live batch before viewers see it, a cut
- * before it is kept). A reference with no value is taken out: the settings stay as they were.
+ * Puts settings values in place of their references, in place (a live batch before viewers see it, a
+ * window or cut before it is sent or kept), only where the settings CHANGE: a reference naming the same as
+ * the one before it is taken out (absent means unchanged), so a tape naming one big value on every frame
+ * costs it once. A reference with no value is taken out too: the settings stay as they were. Returns the
+ * bytes put in, for the caller's cap.
  */
-export function putSettings(frames: readonly unknown[], values: ReadonlyMap<string, unknown>): void {
+export function putSettings(frames: readonly unknown[], values: ReadonlyMap<string, SettingsValue>): number {
+  let added = 0;
+  let last: string | null = null;
   for (const f of frames) {
     if (!Array.isArray(f)) continue;
     const ui = f[5];
     if (!ui || typeof ui !== 'object' || Array.isArray(ui)) continue;
     const u = ui as Record<string, unknown>;
+    if (!('rl' in u)) continue;
     const r = settingsRef(u.rl);
-    if (!r) continue;
-    if (values.has(r)) u.rl = values.get(r);
-    else delete u.rl;
+    if (!r) {
+      last = null;
+      continue;
+    }
+    const v = values.get(r);
+    if (r === last || !v) delete u.rl;
+    else {
+      u.rl = v.value;
+      added += v.size;
+    }
+    if (v) last = r;
   }
+  return added;
 }
 
 /**

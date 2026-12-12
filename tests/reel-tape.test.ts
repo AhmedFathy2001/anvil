@@ -194,6 +194,20 @@ test('what a tape names; settings put back in, a missing value left out', () => 
   assert.equal('rl' in (copy.frames[0][5] as object), false);
 });
 
+test('settings are put back only where they change, and what that costs is counted', () => {
+  const A = H('A');
+  const B = H('B');
+  const fr = (refs: (string | null)[]) => refs.map((h, i) => [i, 0, [], [], [], h ? { rl: { $rl: h } } : { inv: [] }, 0]) as unknown[][];
+  const values = new Map([[A, { value: { a: 1 }, size: 1000 }], [B, { value: { b: 1 }, size: 10 }]]);
+  const same = fr([A, A, A, A, A]);
+  assert.equal(putSettings(same, values), 1000, 'named five times, put in once');
+  assert.equal(same.filter((f) => 'rl' in (f[5] as object)).length, 1);
+  const alt = fr([A, B, A, null, A]);
+  assert.equal(putSettings(alt, values), 2010, "a frame naming nothing leaves the settings as they were");
+  assert.deepEqual(alt.map((f) => (f[5] as Record<string, unknown>).rl ?? null), [{ a: 1 }, { b: 1 }, { a: 1 }, null, null]);
+  assert.equal(tapeRefs(fr([A, B, null, A])).rlFrames, 3);
+});
+
 test('asks within the day’s cap; what was asked is asked again', () => {
   assert.deepEqual(plannedAsks(['a', 'b', 'c'], new Set(), 0, 10), { need: ['a', 'b', 'c'], fresh: ['a', 'b', 'c'] });
   assert.deepEqual(plannedAsks(['a', 'b', 'c'], new Set(['b']), 9, 10), { need: ['b', 'a'], fresh: ['a'] });
