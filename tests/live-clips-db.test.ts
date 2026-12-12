@@ -6,10 +6,10 @@
 //
 // Run: TEST_DATABASE_URL=… npx tsx --test --test-concurrency=1 tests/live-clips-db.test.ts
 
+import { writeTape } from '../src/lib/tapeCodec.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { gzipSync } from 'node:zlib';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
@@ -39,7 +39,8 @@ async function person(clips: Partial<typeof CLIP_DEFAULTS> = {}) {
 }
 
 const tick = (ms: number, hud: Record<string, unknown> | null = null) => [ms, 0, [['me', -1, 6400, 6400, 0, -1, 808]], [], [], hud, 1];
-const gz = (frames: unknown[]) => gzipSync(Buffer.from(JSON.stringify({ v: 1, frames, looks: {} })));
+// A batch as the recorder sends it: a v2 tape (lib/reelTape).
+const gz = (frames: unknown[]) => writeTape({ v: 1, frames: frames as unknown[][], looks: {} });
 
 /** Runs a route handler as a request from `userId` (null: signed out), from address `ip`. */
 async function call<T>(userId: number | null, fn: (req: Request) => Promise<Response>, url: string, init: RequestInit = {}, ip = '10.0.0.1'): Promise<{ status: number; body: T; res: Response }> {

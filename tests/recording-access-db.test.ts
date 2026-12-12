@@ -4,10 +4,10 @@
 // never changed and downloaded only by its owner.
 //
 // Run: TEST_DATABASE_URL=… npx tsx --test --test-concurrency=1 tests/recording-access-db.test.ts
+import { writeTape } from '../src/lib/tapeCodec.ts';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { gzipSync } from 'node:zlib';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
@@ -36,7 +36,8 @@ async function person(clips: Partial<typeof CLIP_DEFAULTS> = {}) {
 }
 
 const tick = (ms: number) => [ms, 0, [['me', -1, 6400, 6400, 0, -1, 808]], [], []];
-const gz = (frames: unknown[]) => gzipSync(Buffer.from(JSON.stringify({ v: 1, frames, looks: {} })));
+// A chunk as the recorder sends it: a v2 tape (lib/reelTape).
+const gz = (frames: unknown[]) => writeTape({ v: 1, frames: frames as unknown[][], looks: {} });
 
 /** Runs a route handler as a request from `userId` (null: signed out), from address `ip`. */
 async function call<T>(userId: number | null, fn: (req: Request) => Promise<Response>, url: string, init: RequestInit = {}, ip = '10.0.0.1'): Promise<{ status: number; body: T; res: Response }> {
@@ -156,10 +157,12 @@ test('download of the original: the owner only, every chunk in order', async () 
   assert.equal(got.status, 200);
   assert.match(got.res.headers.get('content-disposition') ?? '', /attachment/);
   const { gunzipSync } = await import('node:zlib');
-  const file = JSON.parse(gunzipSync(Buffer.from(await got.res.arrayBuffer())).toString()) as { anvilRecording: number; chunks: { frames: unknown[][] }[] };
+  const file = JSON.parse(gunzipSync(Buffer.from(await got.res.arrayBuffer())).toString()) as { anvilRecording: number; chunks: unknown[] };
   assert.equal(file.anvilRecording, 1);
   assert.equal(file.chunks.length, 3);
-  assert.equal(file.chunks[0].frames[0][0], start);
+  // Each chunk is the tape as stored (lib/reelTape v2).
+  const { decodeTape } = await import('../src/lib/reelTape.ts');
+  assert.equal(decodeTape(file.chunks[0])?.frames[0][0], start);
 });
 
 test('edit: mods cut clips (the owner’s, credited to them) and save versions; the owner keeps the last word; the original never changes', async () => {
