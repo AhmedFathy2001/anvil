@@ -119,7 +119,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
     // without the plugin settings goes by the last that had them) (lib/replay3d/privacy). Then only the chat
     // the streamer shows on a stream like this one (lib/chatShowRules), whatever the plugin sent.
     const show = chatShown(clips.liveChat, readLiveVisibility(s.visibility));
-    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider, (h) => hiders.get(h) ?? null, show.pm);
+    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider, (h) => hiders.get(h) ?? null, show.private);
     if (filterChatKinds(parsed.frames as unknown[], show)) scrub.changed = true;
     putSettings(parsed.frames, settings);
     const data = gzipSync(Buffer.from(JSON.stringify(parsed)));

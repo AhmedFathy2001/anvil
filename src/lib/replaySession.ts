@@ -123,7 +123,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   const hiders = await settingsHiders(userId, refs.rl);
   // Then only the chat the person shows in recordings (lib/chatShowRules), as their switches stand now.
   const show = chatShown(prefs?.clips.recChat ?? {}, 'rec');
-  const scrub = scrubPrivate(parsed.frames as unknown[], prev?.h ?? null, (h) => hiders.get(h) ?? null, show.pm);
+  const scrub = scrubPrivate(parsed.frames as unknown[], prev?.h ?? null, (h) => hiders.get(h) ?? null, show.private);
   if (filterChatKinds(parsed.frames as unknown[], show)) scrub.changed = true;
   // What the person's storage counts: this tape as kept. The images and settings it names are not in it
   // (shared images are nobody's; settings are a few small values a person, lib/replayAssets).

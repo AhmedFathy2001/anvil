@@ -5,7 +5,7 @@
 
 import type { LiveVisibility } from '@/lib/liveStreamRules';
 
-export const CHAT_KINDS = ['public', 'clan', 'friends', 'gim', 'pm', 'trade', 'game'] as const;
+export const CHAT_KINDS = ['public', 'clan', 'friends', 'gim', 'private', 'trade', 'game'] as const;
 export type ChatKind = (typeof CHAT_KINDS)[number];
 export type ChatShow = Record<ChatKind, boolean>;
 /** What the person switched themselves; a kind left out follows the default for where it shows. */
@@ -16,7 +16,7 @@ export const CHAT_KIND_LABELS: Record<ChatKind, string> = {
   clan: 'Clan chat (guest clan too)',
   friends: 'Friends chat',
   gim: 'Group Ironman chat',
-  pm: 'Private messages',
+  private: 'Private messages',
   trade: 'Trade and duel requests',
   game: 'Game messages',
 };
@@ -52,7 +52,7 @@ export function chatKindOf(type: unknown): ChatKind {
     case 5: // LOGINLOGOUTNOTIFICATION (a friend logging in or out)
     case 6: // PRIVATECHATOUT
     case 7: // MODPRIVATECHAT
-      return 'pm';
+      return 'private';
     case 101: // TRADEREQ
     case 102: // TRADE
     case 103: // CHALREQ_TRADE
@@ -65,7 +65,7 @@ export function chatKindOf(type: unknown): ChatKind {
 /** Where chat shows: a live stream by who may watch it, or a recording (clips and sessions). */
 export type ChatPlace = LiveVisibility | 'rec';
 
-const all = (on: boolean): ChatShow => ({ public: on, clan: on, friends: on, gim: on, pm: on, trade: on, game: on });
+const all = (on: boolean): ChatShow => ({ public: on, clan: on, friends: on, gim: on, private: on, trade: on, game: on });
 
 /**
  * The defaults. A public stream: public chat, trade requests and game messages. A clan or link stream:
@@ -73,7 +73,7 @@ const all = (on: boolean): ChatShow => ({ public: on, clan: on, friends: on, gim
  * until the person turns them on.
  */
 export function chatDefaults(place: ChatPlace): ChatShow {
-  if (place === 'rec') return { ...all(true), pm: false };
+  if (place === 'rec') return { ...all(true), private: false };
   return { ...all(false), public: true, trade: true, game: true, clan: place !== 'public' };
 }
 

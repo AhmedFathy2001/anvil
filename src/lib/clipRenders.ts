@@ -190,7 +190,7 @@ export async function renderTape(job: Pick<ClipRender, 'clipId' | 'userId'>): Pr
   if (!parsed) return null;
   // Only the chat its owner shows in recordings (lib/chatShowRules); private messages, when shown, World Hider still scrubbed.
   const [sound, show] = await Promise.all([replaySoundModeOf(job.userId), recChatOf(job.userId)]);
-  scrubPrivate(parsed.frames as unknown[], null, () => null, show.pm);
+  scrubPrivate(parsed.frames as unknown[], null, () => null, show.private);
   filterChatKinds(parsed.frames as unknown[], show);
   return { ...parsed, sound };
 }
