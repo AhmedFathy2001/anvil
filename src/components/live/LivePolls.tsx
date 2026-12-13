@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 
 import BetaTag from '@/components/BetaTag';
 import Input from '@/components/Input';
@@ -323,7 +324,8 @@ export function PollStartButton({ streamKey }: { streamKey: string }) {
         <PollIcon />
         Poll
       </button>
-      {open && <PollCreateSheet streamKey={streamKey} onClose={() => setOpen(false)} />}
+      {/* On the page, not in the chat form it opens from (a form can't hold another). */}
+      {open && createPortal(<PollCreateSheet streamKey={streamKey} onClose={() => setOpen(false)} />, document.body)}
     </>
   );
 }
