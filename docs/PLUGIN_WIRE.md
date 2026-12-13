@@ -603,7 +603,7 @@ read can confirm a drop. It is the colour around the numbers.
 
 **Clip orders carry the moment's time** (`at`, epoch ms, beside `saveAt`). Reel saves OBS itself the moment it sees one of its own moments; a site order is for what Reel can't see (a tile the site decided), and Reel ignores an order whose moment is older than its expiry (a Reel setting, 5 s by default: OBS's buffer has moved on).
 **`GET /api/plugin/clips/missed?ms=5000`** (Reel tokens): back on its push socket, the orders Reel may have missed for the played character, still waiting for a file, from the last `ms` (at most 30 s), each with a new token. Reel skips one it already saved locally.
-**Reel's Live and Clips tabs** (read only, 60 a minute; public scopes open signed out, the rest need a Reel token):
+**Reel's Live and Clips tabs** (read only, 60 a minute; every route needs a Reel token: Reel asks nothing before sign-in):
 - `GET /api/reel/live?scope=everyone|clan&q=&cursor=&limit=` → `{ items: [{ key, name, activity, viewers, startedAt, url, thumb: null }], next }`. Never a link stream, a clan stream outside its clan, or a banned streamer's. `q` reads the streamer's name only. `activity` names the place the stream showed as of its delay (never ahead of the picture), null while hidden or unknown.
 - `GET /api/reel/clips?scope=mine|clan|explore&q=&cursor=&limit=` → `{ items: [{ id, title, who, at, seconds, kind: 'replay'|'obs', thumb, url }], next }`. Explore is public clips only (open clans, public or older clips). `q` reads owners' names and titles, never captions.
 - `GET /api/reel/clips/:id/thumb?w=128`: a small JPEG still from our own storage, the same gate as playing the clip; 404 when there is none.

@@ -16,9 +16,6 @@ export const THUMB_W_MIN = 64;
 export const THUMB_W_MAX = 256;
 export const THUMB_W_DEFAULT = 128;
 
-/** The scopes open without signing in: public things only. */
-export const PUBLIC_LIVE: readonly LiveScope[] = ['everyone'];
-export const PUBLIC_CLIPS: readonly ClipScope[] = ['explore'];
 
 export function liveScope(v: string | null): LiveScope | null {
   return v == null || v === '' || v === 'everyone' ? 'everyone' : v === 'clan' ? 'clan' : null;

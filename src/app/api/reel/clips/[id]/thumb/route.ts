@@ -17,7 +17,7 @@ const cache = new Map<string, Buffer>();
 /**
  * GET /api/reel/clips/:id/thumb?w=128 — a small JPEG still of a clip for Reel's Clips rows, cut from
  * the poster kept in our own (private) clips bucket. The same gate as playing it (publicClipFor), asked
- * on every request; only the resized bytes are cached. 404 when there is no still (Reel draws a tile).
+ * on every request, for a Reel token only; only the resized bytes are cached. 404 when there is no still (Reel draws a tile).
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   acceptPluginClients(request, REEL_ONLY);
@@ -25,7 +25,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) return notFound();
   const viewer = await reelViewer(request);
-  const clip = await publicClipFor(id, viewer ? { playerId: viewer.playerId, userId: viewer.userId } : null);
+  if (!viewer) return NextResponse.json({ error: 'Sign in to Anvil Reel' }, { status: 401 });
+  const clip = await publicClipFor(id, { playerId: viewer.playerId, userId: viewer.userId });
   const bucket = clipsBucket();
   if (!clip?.posterKey || !bucket) return notFound();
   const w = thumbWidth(new URL(request.url).searchParams.get('w'));

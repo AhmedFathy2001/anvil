@@ -196,14 +196,14 @@ test('Clips: explore is public clips only; a search reads owners’ names and ti
 
 const reelReq = (path: string, token?: string) => new Request(`https://anvilosrs.com${path}`, { headers: { 'x-forwarded-for': `10.9.${n++ % 250}.1`, ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
 
-test('routes: public scopes open signed out, the rest need a Reel token (an Anvil token is not one)', async () => {
+test('routes: every scope needs a Reel token, signed out is 401 (an Anvil token is not one)', async () => {
   const liveRoute = await import('../src/app/api/reel/live/route.ts');
   const clipsRoute = await import('../src/app/api/reel/clips/route.ts');
   const meRoute = await import('../src/app/api/reel/me/live/route.ts');
-  assert.equal((await liveRoute.GET(reelReq('/api/reel/live'))).status, 200);
+  assert.equal((await liveRoute.GET(reelReq('/api/reel/live'))).status, 401);
   assert.equal((await liveRoute.GET(reelReq('/api/reel/live?scope=clan'))).status, 401);
   assert.equal((await liveRoute.GET(reelReq('/api/reel/live?scope=following'))).status, 400);
-  assert.equal((await clipsRoute.GET(reelReq('/api/reel/clips?scope=explore'))).status, 200);
+  assert.equal((await clipsRoute.GET(reelReq('/api/reel/clips?scope=explore'))).status, 401);
   assert.equal((await clipsRoute.GET(reelReq('/api/reel/clips?scope=mine'))).status, 401);
 
   const who = await person('Me Live');
@@ -212,6 +212,8 @@ test('routes: public scopes open signed out, the rest need a Reel token (an Anvi
   const anvil = await auth.mintDeviceToken(who.userId);
   assert.equal((await clipsRoute.GET(reelReq('/api/reel/clips?scope=mine', anvil))).status, 401, 'an Anvil token cannot pose as Reel');
   assert.equal((await clipsRoute.GET(reelReq('/api/reel/clips?scope=mine', reel))).status, 200);
+  assert.equal((await clipsRoute.GET(reelReq('/api/reel/clips?scope=explore', reel))).status, 200);
+  assert.equal((await liveRoute.GET(reelReq('/api/reel/live', reel))).status, 200);
   const me = await meRoute.GET(reelReq('/api/reel/me/live', reel));
   assert.equal(me.status, 200);
   const body = (await me.json()) as { live: { key: string; url: string } | null };
