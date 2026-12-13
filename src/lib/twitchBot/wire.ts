@@ -23,12 +23,18 @@ export function botSecret(sessionSecret: string): string {
   return crypto.createHmac('sha256', sessionSecret).update('anvil-twitch-bot:v1').digest('base64url');
 }
 
-export type ChatCommand = 'join';
+/**
+ * `join` is a streaming space's (its open event's link). The rest are a streamer's own stream tools
+ * (lib/streamTools, the same four words as its STREAM_COMMANDS): their stats, their team's board,
+ * their personal best, their Anvil page.
+ */
+export type ChatCommand = 'join' | 'stats' | 'board' | 'pb' | 'anvil';
 
-/** `!join` (any case), alone or followed by anything. `!joinme`, `! join` and mid-line mentions are not it. */
+/** `!join`, `!stats`, `!board`, `!pb` or `!anvil` (any case), alone or followed by anything. `!joinme`, `! join` and mid-line mentions are not. */
 export function parseChatCommand(text: unknown): ChatCommand | null {
   if (typeof text !== 'string') return null;
-  return /^!join(?:\s|$)/i.test(text.trim()) ? 'join' : null;
+  const m = /^!(join|stats|board|pb|anvil)(?:\s|$)/i.exec(text.trim());
+  return m ? (m[1].toLowerCase() as ChatCommand) : null;
 }
 
 /** Twitch's own cap on a chat message. */
@@ -131,14 +137,15 @@ export function pickJoinEvent<T extends JoinCandidate>(rows: T[], now: number): 
 
 // ── Reading EventSub ────────────────────────────────────────────────────────────────────────────
 
-/** A `!join` to answer: in which channel, and which message to reply to. */
+/** A command to answer: in which channel, which command, and which message to reply to. */
 export interface JoinTrigger {
   broadcasterId: string;
   messageId: string;
+  cmd: ChatCommand;
 }
 
 /**
- * Does this EventSub WebSocket frame ask for `!join`? Null for everything else — keepalives, other
+ * Does this EventSub WebSocket frame ask for a command (`!join`, `!stats`, `!board`, `!pb`, `!anvil`)? Null for everything else — keepalives, other
  * subscription types, the bot's own lines (it must never answer itself), and anything malformed.
  */
 export function joinTriggerOf(frame: unknown, botUserId: string): JoinTrigger | null {
@@ -154,7 +161,8 @@ export function joinTriggerOf(frame: unknown, botUserId: string): JoinTrigger | 
   const text = (e.message as { text?: unknown } | undefined)?.text;
   if (!isTwitchUserId(broadcasterId) || typeof messageId !== 'string' || !messageId || messageId.length > 64) return null;
   if (chatter === botUserId) return null;
-  return parseChatCommand(text) ? { broadcasterId, messageId } : null;
+  const cmd = parseChatCommand(text);
+  return cmd ? { broadcasterId, messageId, cmd } : null;
 }
 
 // ── The site's internal answers ─────────────────────────────────────────────────────────────────
@@ -168,6 +176,9 @@ export interface BotChannelsAnswer {
 export interface BotJoinAnswer {
   reply: string | null;
 }
+
+/** GET /api/internal/twitch-bot?op=cmd&broadcaster=<id>&cmd=stats|board|pb|anvil — null reply = say nothing. */
+export type BotCommandAnswer = BotJoinAnswer;
 
 /** Twitch user ids are decimal strings. Anything else is refused before it reaches a query. */
 export function isTwitchUserId(v: unknown): v is string {

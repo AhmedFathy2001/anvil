@@ -196,6 +196,12 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
     const notice = liveNoticePayload({ streamId: out.streamId, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, key: t.key, end: !!t.end, delayMs: out.delayMs });
     void db.execute(sql`select pg_notify('anvil_push', ${notice})`).catch((e: unknown) => log.warn('live-stream.notify-failed', { message: (e as Error).message }));
   }
+  // The streamer's own tools on their platform (lib/streamTools): the batch's game messages, as scrubbed for
+  // viewers above, fold into the stream's tally and the overlay is nudged. After the reply, never holding it up.
+  if (!out.dup) {
+    const frames = parsed.frames as unknown[];
+    void import('@/lib/streamTools/db').then((m) => m.foldLiveBatch(userId, out.streamId, frames)).catch((e: unknown) => log.warn('stream-tools.fold-failed', { message: (e as Error).message }));
+  }
   // A stream that just opened tells its followers (lib/liveFollow): after the reply, never holding it up.
   if (opened) void import('@/lib/liveFollow').then((m) => m.alertFollowers(out.key, now)).catch((e: unknown) => log.warn('live-follow.alert-failed', { message: (e as Error).message }));
   // Only now, the batch kept: what it names is marked seen, and what the site lacks is asked for.

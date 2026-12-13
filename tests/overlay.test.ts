@@ -207,7 +207,7 @@ const frame = (o: { chatter?: string; text?: string; type?: string; mt?: string;
 });
 
 test('joinTriggerOf: only chat-message notifications with !join, never the bot itself', () => {
-  assert.deepEqual(joinTriggerOf(frame(), '999'), { broadcasterId: '1234', messageId: 'abc-1' });
+  assert.deepEqual(joinTriggerOf(frame(), '999'), { broadcasterId: '1234', messageId: 'abc-1', cmd: 'join' });
   assert.equal(joinTriggerOf(frame({ chatter: '999' }), '999'), null);
   assert.equal(joinTriggerOf(frame({ text: 'hello' }), '999'), null);
   assert.equal(joinTriggerOf(frame({ type: 'channel.follow' }), '999'), null);

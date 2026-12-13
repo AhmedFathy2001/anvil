@@ -153,6 +153,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   own('replay_stream_chat_bans', 'user_id', 'a streamer’s timeout or ban on them in that streamer’s chats'),
   e('replay_stream_chat_bans', 'by_user_id', 'user', 'detach', 'fk', 'which mod timed out or banned somebody in another streamer’s chat; it stays without a name on it'),
   own('replay_stream_chat_settings', 'streamer_id', 'how their own stream chats run: who may chat, slow mode, blocked words'),
+  own('stream_tools', 'user_id', 'their stream tools: overlay link and layers, chat commands per platform, the Twitch panel, and the running tally of their live stream', ex('stream_tools', 'layers', 'twitch_bot', 'kick_bot', 'twitch_panel', 'updated_at')),
   own('replay_stream_mods', 'streamer_id', 'who they made a mod of their own stream chats'),
   own('replay_stream_mods', 'user_id', 'their seat as a mod in another streamer’s chats'),
   e('replay_stream_mods', 'added_by', 'user', 'detach', 'fk', 'who made somebody a mod in another streamer’s chat; the mod stays without a name on it'),

@@ -322,6 +322,14 @@ export const MEMBER_SETTINGS: readonly MemberSettingEntry[] = [
     href: '/settings/account#streaming',
     section: 'Account',
   },
+  {
+    id: 'stream-tools',
+    label: 'Your stream tools',
+    description: 'An OBS overlay, chat commands like !stats, and the Twitch panel.',
+    keywords: ['obs', 'overlay', 'browser source', 'stream tools', 'chat bot', 'bot', '!stats', 'commands', 'twitch panel', 'extension', 'kick'],
+    href: '/settings/account#stream-tools',
+    section: 'Account',
+  },
 ];
 
 /** The path part of an href: no #anchor, no ?query. */
@@ -342,7 +350,7 @@ export function resolveMemberHref(href: string, mainAccountId: number | null): s
 }
 
 /** Sections of the recording module (lib/recordingSwitch): left out of search while it is off for the person. */
-export const RECORDING_SETTING_IDS: readonly string[] = ['posts-clips'];
+export const RECORDING_SETTING_IDS: readonly string[] = ['posts-clips', 'stream-tools'];
 
 /** Settings matching every word of the query, best first. `recording: false` leaves the recording module's sections out. */
 export function searchMemberSettings(query: string, limit = 8, opts: { recording?: boolean } = {}): MemberSettingEntry[] {
