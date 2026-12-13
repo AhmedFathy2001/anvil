@@ -10,6 +10,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import { clanHref } from '@/lib/clanPath';
 import BoardModeBar from '@/components/events/BoardModeBar';
+import BoardRules from './BoardRules';
 import { boardModesForSession } from '@/lib/eventStaffTabs';
 import OverviewClient from './OverviewClient';
 import EventArchiveCard from './EventArchiveCard';
@@ -123,7 +124,11 @@ export default async function EventOverviewPage({
 
   return (
     <>
-      {modes && <BoardModeBar modes={modes} active="manage" />}
+      {modes && (
+        <BoardModeBar modes={modes} active="manage">
+          <BoardRules eventId={event.id} />
+        </BoardModeBar>
+      )}
       {held && (
         <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-200">
           <div className="font-semibold">Start is being held</div>

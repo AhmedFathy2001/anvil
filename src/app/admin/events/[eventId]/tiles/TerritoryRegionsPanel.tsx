@@ -20,7 +20,7 @@ const FIRST_ROWS = 6;
  * Territory war on the Tiles tab: the tiles read as "Regions". Each row is a region, its hold
  * challenge and what it earns an hour; Edit opens that tile's drawer below (?tile=), the competitive
  * tile editor (what is measured, gear and food rules, tie-breaks). Which tile decides which region,
- * and the worths, are set in Settings, step 1 of the war setup.
+ * and the worths, are set in Board & rules, step 1 of the war setup.
  */
 export default function TerritoryRegionsPanel({ eventId, rows }: { eventId: number; rows: RegionRow[] }) {
   const [all, setAll] = useState(false);
@@ -34,7 +34,7 @@ export default function TerritoryRegionsPanel({ eventId, rows }: { eventId: numb
           <h2 className="text-[15px] font-bold">Regions</h2>
           <span className="text-xs text-text-muted">{ready} of {rows.length} have a challenge</span>
         </div>
-        <ClanLink href={`/admin/events/${eventId}/settings#territory-regions`} className="inline-flex min-h-11 items-center text-xs font-semibold text-gold hover:underline">
+        <ClanLink href={`/admin/events/${eventId}/tiles?rules=1#territory-regions`} className="inline-flex min-h-11 items-center text-xs font-semibold text-gold hover:underline">
           Match tiles to regions and set their worth
         </ClanLink>
       </div>

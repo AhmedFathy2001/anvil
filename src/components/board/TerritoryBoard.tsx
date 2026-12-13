@@ -1047,7 +1047,7 @@ function HostChecklist({ view, nameOf }: { view: TerritoryView; nameOf: (id: num
   const teams = view.teams.length;
   const homes = view.teams.filter((t) => t.home).length;
   const days = view.startAt && view.endAt ? (Date.parse(view.endAt) - Date.parse(view.startAt)) / 86_400_000 : null;
-  const settings = `/admin/events/${view.eventId}/settings#game-mode`;
+  const settings = `/admin/events/${view.eventId}/tiles?rules=1#game-mode`;
   const items: { done: boolean; title: string; body: string; href?: string; cta?: string }[] = [
     {
       done: mapped === view.regions.length,

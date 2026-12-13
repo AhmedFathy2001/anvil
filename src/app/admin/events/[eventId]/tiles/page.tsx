@@ -38,6 +38,7 @@ import GettingReady from '../GettingReady';
 import { getStageCounts } from '@/lib/eventStageCounts';
 import OwnCharacterNudge from '../OwnCharacterNudge';
 import EmptyRosterNotice from '../EmptyRosterNotice';
+import BoardRules from '../BoardRules';
 
 export const dynamic = 'force-dynamic';
 
@@ -153,6 +154,7 @@ export default async function EventTilesPage({
             discordReady={discordReady}
           />
         )}
+        <BoardRules eventId={event.id} />
       </BoardModeBar>
     )}
     {stage === 'build' && <OwnCharacterNudge eventId={event.id} />}

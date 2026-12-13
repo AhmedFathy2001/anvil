@@ -5,15 +5,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SETTINGS_INDEX, searchSettings, staffTab, tabHref, tabsFor } from '../src/lib/eventSettingsTabs.ts';
+import { SETTINGS_INDEX, searchSettings, settingHref, staffTab, tabHref, tabsFor } from '../src/lib/eventSettingsTabs.ts';
 
 const space = { creator: true, streams: true };
 const clan = { creator: false, streams: false };
 const streamingClan = { creator: false, streams: true };
 
 test('a space and a clan get their own tab sets', () => {
-  assert.deepEqual(tabsFor(space).map((t) => t.label), ['Event', 'Board & play', 'Viewers', 'Sign-ups', 'Teams', 'Prizes', 'Rules', 'Chat', 'Stream', 'More']);
-  assert.deepEqual(tabsFor(clan).map((t) => t.label), ['Event', 'Board & play', 'Entry & co-hosts', 'Sign-ups', 'Teams', 'Prizes', 'Rules', 'Chat', 'Staff', 'More']);
+  // How the board plays, its rules and who runs it are in the Board & rules drawer, not Settings.
+  assert.deepEqual(tabsFor(space).map((t) => t.label), ['Event', 'Viewers', 'Sign-ups', 'Teams', 'Prizes', 'Chat', 'Stream', 'More']);
+  assert.deepEqual(tabsFor(clan).map((t) => t.label), ['Event', 'Entry & co-hosts', 'Sign-ups', 'Teams', 'Prizes', 'Chat', 'More']);
+  assert.deepEqual(tabsFor(clan, { withBoardRules: true }).map((t) => t.label), ['Event', 'Board & play', 'Entry & co-hosts', 'Sign-ups', 'Teams', 'Prizes', 'Rules', 'Chat', 'Staff', 'More']);
+  // A goals board keeps them.
+  assert.ok(tabsFor({ ...clan, goals: true }).some((t) => t.key === 'rules'));
   assert.ok(tabsFor(streamingClan).some((t) => t.key === 'stream'), 'a streaming clan gets the Stream tab');
 });
 
@@ -42,7 +46,11 @@ test('sign-ups, teams and prizes each have a section named for what people look 
 
 test('tab links', () => {
   assert.equal(tabHref(7, 'event'), '/admin/events/7/settings');
-  assert.equal(tabHref(7, 'board'), '/admin/events/7/settings#tab-board');
+  assert.equal(tabHref(7, 'board'), '/admin/events/7/tiles?rules=1#tab-board', 'moved to the Board & rules drawer');
+  assert.equal(tabHref(7, 'board', { goals: true }), '/admin/events/7/settings#tab-board');
+  assert.equal(settingHref(7, 'reveal'), '/admin/events/7/tiles?rules=1#reveal');
+  assert.equal(settingHref(7, 'look'), '/admin/events/7/settings#look');
+  assert.equal(settingHref(7, 'staff', { creator: true }), '/admin/events/7/settings#staff', "a space's staff stay on Stream");
   assert.equal(staffTab(space), 'stream');
   assert.equal(staffTab(clan), 'staff');
 });
@@ -50,15 +58,15 @@ test('tab links', () => {
 test('search finds a setting by its words, on the right tab, with its anchor', () => {
   const [top] = searchSettings('reveal', 7, clan);
   assert.equal(top.id, 'reveal');
-  assert.equal(top.href, '/admin/events/7/settings#reveal');
-  assert.equal(top.where, 'Board & play');
+  assert.equal(top.href, '/admin/events/7/tiles?rules=1#reveal');
+  assert.equal(top.where, 'Board & rules');
   assert.equal(searchSettings('leaderboard', 7, clan)[0].id, 'standings', 'by keyword');
   assert.equal(searchSettings('DATES', 7, clan)[0].id, 'schedule', 'case-insensitive');
 });
 
 test('search follows the host: staff lives on Stream in a space, co-hosts only in a clan', () => {
   assert.equal(searchSettings('mods', 7, space)[0].href, '/admin/events/7/settings#staff');
-  assert.equal(searchSettings('mods', 7, clan)[0].href, '/admin/events/7/settings#staff');
+  assert.equal(searchSettings('mods', 7, clan)[0].href, '/admin/events/7/tiles?rules=1#staff');
   assert.ok(!searchSettings('co-host', 7, space).some((h) => h.id === 'cohosts'));
   assert.ok(searchSettings('co-host', 7, clan).some((h) => h.id === 'cohosts'));
   assert.ok(!searchSettings('overlay', 7, clan).some((h) => h.id === 'overlay'), 'no Stream tab, no overlay result');
@@ -72,7 +80,7 @@ test('things that live elsewhere in the event are found too, after settings', ()
   assert.equal(searchSettings('', 7, clan).length, 0);
   assert.equal(searchSettings('zzzz', 7, clan).length, 0);
   assert.equal(searchSettings('rules discord', 7, clan)[0].id, 'rulebook', 'every word must match');
-  assert.equal(searchSettings('house rules', 7, space)[0].href, '/admin/events/7/settings#rulebook', 'the rules have their own tab');
+  assert.equal(searchSettings('house rules', 7, space)[0].href, '/admin/events/7/tiles?rules=1#rulebook', 'the rules are in Board & rules');
 });
 
 test('everything chat is on the Chat tab, for a clan and a space alike', () => {

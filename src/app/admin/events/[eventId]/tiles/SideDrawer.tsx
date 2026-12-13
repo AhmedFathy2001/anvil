@@ -16,12 +16,15 @@ export default function SideDrawer({
   onClose,
   title,
   subtitle,
+  wide = false,
   children,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   subtitle?: string;
+  /** Room for settings cards (label column beside the controls). */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -50,7 +53,8 @@ export default function SideDrawer({
   }, [open]);
 
   return (
-    <div className={open ? 'fixed inset-0 z-50 flex justify-end bg-black/60' : 'hidden'} onClick={onClose} aria-hidden={!open}>
+    // `hidden` as an attribute too: HashReveal waits out anything under [hidden] before it scrolls to it.
+    <div hidden={!open} className={open ? 'fixed inset-0 z-50 flex justify-end bg-black/60' : 'hidden'} onClick={onClose} aria-hidden={!open}>
       <div
         ref={panelRef}
         role="dialog"
@@ -58,7 +62,7 @@ export default function SideDrawer({
         aria-label={title}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="flex h-full w-full max-w-2xl flex-col border-l border-card-border bg-card-bg shadow-2xl shadow-black/60 focus:outline-none"
+        className={`flex h-full w-full ${wide ? 'max-w-4xl' : 'max-w-2xl'} flex-col border-l border-card-border bg-card-bg shadow-2xl shadow-black/60 focus:outline-none`}
       >
         <div className="flex items-start gap-3 border-b border-card-border px-5 py-4">
           <div className="min-w-0 flex-1">

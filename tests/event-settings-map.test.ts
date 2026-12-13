@@ -65,10 +65,11 @@ test('no dates reads as no dates, a dated reveal names the date', () => {
 
 test('links are the same anchors the search uses; nothing is invented or dropped', () => {
   const rows = settingsMap(7, clan, facts).flatMap((g) => g.rows.filter((r) => !r.elsewhere));
-  assert.ok(rows.every((r) => r.href.startsWith('/admin/events/7/settings') && r.href.includes('#')));
-  assert.ok(rows.find((r) => r.id === 'reveal')!.href.endsWith('/settings#reveal'));
-  // Every in-Settings entry the host can have appears once.
-  const expected = SETTINGS_INDEX.filter((e) => !e.elsewhere && !e.clanPath && (!e.only || e.only(clan)) && tabsFor(clan).some((t) => t.key === (typeof e.tab === 'function' ? e.tab(clan) : e.tab)));
+  assert.ok(rows.every((r) => (r.href.startsWith('/admin/events/7/settings') || r.href.startsWith('/admin/events/7/tiles?rules=1')) && r.href.includes('#')));
+  // How tiles open moved to the Board & rules drawer; the map opens it there.
+  assert.ok(rows.find((r) => r.id === 'reveal')!.href.endsWith('/tiles?rules=1#reveal'));
+  // Every entry the host can have, in Settings or in the drawer, appears once.
+  const expected = SETTINGS_INDEX.filter((e) => !e.elsewhere && !e.clanPath && (!e.only || e.only(clan)) && tabsFor(clan, { withBoardRules: true }).some((t) => t.key === (typeof e.tab === 'function' ? e.tab(clan) : e.tab)));
   assert.equal(rows.length, expected.length);
 });
 

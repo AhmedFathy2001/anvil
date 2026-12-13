@@ -250,7 +250,7 @@ test('a breadcrumb names where it lives', () => {
 test('an event setting opens on the event you are in, or on the events list', () => {
   const reveal = ADMIN_SETTINGS.find((e) => e.id === 'event-setting-reveal')!;
   assert.equal(resolveHref(reveal, '/admin/dashboard'), '/admin/events');
-  assert.equal(resolveHref(reveal, '/admin/events/12/tiles'), '/admin/events/12/settings#reveal');
+  assert.equal(resolveHref(reveal, '/admin/events/12/tiles'), '/admin/events/12/tiles?rules=1#reveal', 'in the Board & rules drawer');
   assert.equal(resolveHref(reveal, '/admin/events/weekly/3'), '/admin/events', 'a weekly is not a board');
   const chat = ADMIN_SETTINGS.find((e) => e.id === 'event-setting-chat-moderation')!;
   assert.equal(resolveHref(chat, '/admin/events/7'), '/admin/events/7/settings#chat-moderation');

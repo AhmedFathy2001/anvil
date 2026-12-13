@@ -121,7 +121,8 @@ function valueFor(id: string, f: MapFacts): string | null {
 const ELSEWHERE_ON_MAP = ['signups', 'players', 'discord', 'payouts', 'prizes', 'survey'];
 
 export function settingsMap(eventId: number, kind: SettingsKind, facts: MapFacts): MapGroup[] {
-  const tabs = tabsFor(kind);
+  // The map covers the Board & rules drawer too; its rows open the drawer (settingHref, tabHref).
+  const tabs = tabsFor(kind, { withBoardRules: true });
   const groups: MapGroup[] = [];
   for (const tab of tabs) {
     const rows: MapRow[] = [];
@@ -130,9 +131,9 @@ export function settingsMap(eventId: number, kind: SettingsKind, facts: MapFacts
       if (e.only && !e.only(kind)) continue;
       const t: SettingsTab = typeof e.tab === 'function' ? e.tab(kind) : e.tab;
       if (t !== tab.key) continue;
-      rows.push({ id: e.id, label: e.label, value: valueFor(e.id, facts), href: settingHref(eventId, e.id), elsewhere: false });
+      rows.push({ id: e.id, label: e.label, value: valueFor(e.id, facts), href: settingHref(eventId, e.id, kind), elsewhere: false });
     }
-    if (rows.length > 0) groups.push({ key: tab.key, label: tab.label, blurb: tab.blurb, href: tabHref(eventId, tab.key), rows });
+    if (rows.length > 0) groups.push({ key: tab.key, label: tab.label, blurb: tab.blurb, href: tabHref(eventId, tab.key, kind), rows });
   }
   const elsewhere: MapRow[] = [];
   for (const e of SETTINGS_INDEX) {
