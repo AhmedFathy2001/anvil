@@ -241,3 +241,46 @@ export function leavesAt(frames: readonly (readonly unknown[])[], bounds: SceneB
   for (const f of frames) if (liveLeavesScene([f], bounds, margin)) return f[0] as number;
   return null;
 }
+
+// ── Batches over the push socket (lib/liveSocket) ──────────────────────────────────────────────────────
+
+/** With the socket up the feed is asked only this often: it counts the viewer and reads live/over. */
+export const LIVE_PUSH_BEAT_MS = 15_000;
+
+/** The socket up yet quiet this long (a stream sends a batch every tick or two): the feed is asked at its own pace again. */
+export const LIVE_PUSH_QUIET_MS = 5_000;
+/** While the socket is up the page looks this often whether the feed is due (no request unless it is). */
+export const LIVE_PUSH_WAKE_MS = 1_000;
+
+/**
+ * Whether the feed is due now: at the mode's own pace without the socket (or before the page holds a replay,
+ * or when the socket has gone quiet: a link that died without closing), else only at the socket's beat.
+ */
+export function feedDue(o: { pushUp: boolean; holding: boolean; quietMs: number; sinceAskMs: number; pollMs: number }): boolean {
+  if (!o.pushUp || !o.holding || o.quietMs >= LIVE_PUSH_QUIET_MS) return o.sinceAskMs >= o.pollMs;
+  return o.sinceAskMs >= LIVE_PUSH_BEAT_MS;
+}
+
+/**
+ * What to do with a batch off the socket, given where the page stands (`cursor`: the batch and tick it
+ * reached, as the feed's): 'apply' it, or first 'fill' over HTTP, because the batch after the cursor's never
+ * came by socket (a skipped send, a socket opened late) and the room didn't say it was dropped (`gap`). A
+ * batch already tried once (`filled`) is applied either way: whatever is still missing was dropped.
+ */
+export function pushStep(cursor: { seq: number } | null, b: { seq: number; gap: boolean }, filled: boolean): 'apply' | 'fill' {
+  if (!cursor || b.gap || filled || b.seq <= cursor.seq + 1) return 'apply';
+  return 'fill';
+}
+
+/**
+ * A socket batch as the page adds it: only its ticks newer than the newest held (the feed hands only those
+ * too), marked `gap` when batches between were never had (the room said so, or a fill didn't find them).
+ * Null when it brings nothing new.
+ */
+export function pushTake(b: FeedBatchLike, cursor: { seq: number; after: number } | null): FeedBatchLike | null {
+  const after = cursor?.after ?? -Infinity;
+  const frames = b.frames.filter((f) => (f[0] as number) > after);
+  if (!frames.length) return null;
+  const skipped = cursor != null && b.seq > cursor.seq + 1;
+  return { ...b, frames, gap: b.gap || skipped };
+}

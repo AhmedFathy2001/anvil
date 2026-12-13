@@ -13,7 +13,8 @@
 // SIGTERM closes the sockets it holds a few at a time over PUSH_DRAIN_MS with 4001, which a plugin
 // that has been up a minute answers by reconnecting at once, onto the new slot. Env: DATABASE_URL, PLAYER_SESSION_SECRET
 // (the site's own — both keys derive from it), SITE_INTERNAL_URL (http://anvil-site:3000),
-// PUSH_PORT (3100), PUSH_MIN_GAP_MS, PUSH_DRAIN_MS (20000).
+// PUSH_PORT (3100), PUSH_MIN_GAP_MS, PUSH_DRAIN_MS (20000). Live watch pages ride here too (?live=<ticket>,
+// lib/push/liveRoom): each stream's batches as they pass its delay, instead of every page polling the feed.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 import { existsSync } from 'node:fs';
@@ -32,6 +33,9 @@ import { VoiceHub } from '../src/lib/push/voice.ts';
 import { VOICE_SOCKET_MAX_MS, VOICE_TICKET_TTL_MS, verifyVoiceTicket, voiceTicketKey } from '../src/lib/push/voiceTicket.ts';
 import { VOICE_FRAME_MAX_BYTES } from '../src/lib/push/voiceWire.ts';
 import { edgeClientIp } from '../src/lib/clientIp.ts';
+import { LiveHub, type LiveFetched } from '../src/lib/push/liveRoom.ts';
+import { parseLiveNotice } from '../src/lib/push/liveWire.ts';
+import { LIVE_SOCKET_MAX_MS, STREAM_TICKET_TTL_MS, streamTicketKey, verifyStreamTicket } from '../src/lib/push/streamTicket.ts';
 
 const PATH = '/api/plugin/push/ws';
 const CHANNEL = 'anvil_push';
@@ -47,6 +51,7 @@ if (!dbUrl || !secret) {
 }
 const key = ticketKey(secret);
 const voiceKey = voiceTicketKey(secret);
+const streamKey = streamTicketKey(secret);
 const site = (process.env.SITE_INTERNAL_URL || 'http://anvil-site:3000').replace(/\/$/, '');
 const siteSecret = internalSecret(secret);
 
@@ -138,6 +143,31 @@ const gains = new GainRelay({ tiles: gainTiles });
 const voice = new VoiceHub();
 const voicePump = setInterval(() => voice.pump(), 100);
 
+/**
+ * One kept live batch from the site (its JSON, and whether its streamer is now hidden), for lib/push/liveRoom:
+ * 'gone' when the site no longer holds it, null when it didn't answer properly (asked again).
+ */
+async function fetchLiveBatch(streamId: number, seq: number): Promise<LiveFetched | 'gone' | null> {
+  try {
+    const res = await fetch(`${site}/api/internal/push/live?s=${streamId}&q=${seq}`, {
+      headers: { 'x-push-secret': siteSecret },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 404) return 'gone';
+    if (!res.ok) {
+      log('push.live-failed', { streamId, seq, status: res.status });
+      return null;
+    }
+    return { json: new Uint8Array(await res.arrayBuffer()), hidden: res.headers.get('x-live-hidden') === '1' };
+  } catch (err) {
+    log('push.live-failed', { streamId, seq, message: (err as Error).message });
+    return null;
+  }
+}
+/** Live stream rooms (lib/push/liveRoom): each kept batch to every watch page once the delay allows, in order. */
+const live = new LiveHub({ fetch: fetchLiveBatch });
+const livePump = setInterval(() => void live.pump(), 100);
+
 function log(event: string, fields: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ at: new Date().toISOString(), event, ...fields }));
 }
@@ -149,7 +179,9 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 const wssDirect = new WebSocketServer({ noServer: true, maxPayload: TUNNEL_BODY_MAX + 4096 });
 // Voice sockets carry binary audio frames (lib/push/voiceWire), a few KB each.
 const wssVoice = new WebSocketServer({ noServer: true, maxPayload: VOICE_FRAME_MAX_BYTES + 1024 });
-const allSockets = () => [...wss.clients, ...wssDirect.clients, ...wssVoice.clients];
+// Live watch pages only listen: anything they send closes them.
+const wssLive = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+const allSockets = () => [...wss.clients, ...wssDirect.clients, ...wssVoice.clients, ...wssLive.clients];
 /** Requests made for sockets, all at once and per socket; past either the plugin is told to use HTTP. */
 const TUNNEL_MAX = 256;
 const TUNNEL_PER_SOCKET = 8;
@@ -168,7 +200,7 @@ const server = http.createServer((req, res) => {
   if (req.url === '/healthz') {
     // 503 while draining or stopping: Caddy's active check takes this slot out before its SIGTERM.
     res.writeHead(stopping || existsSync(DRAIN_FILE) ? 503 : 200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, clients: hub.size, overlays: hub.watching, relay: relay.size, gains: gains.size, voice: voice.size, voiceBytes: voice.bytes, db: listening }));
+    res.end(JSON.stringify({ ok: true, clients: hub.size, overlays: hub.watching, relay: relay.size, gains: gains.size, voice: voice.size, voiceBytes: voice.bytes, live: live.size, liveViewers: live.viewers, liveSent: live.sent, liveBytes: live.sentBytes, db: listening }));
     return;
   }
   res.writeHead(404).end();
@@ -185,6 +217,12 @@ server.on('upgrade', (req, socket, head) => {
   const voiceTicket = url.searchParams.get('voice');
   if (url.pathname === PATH && voiceTicket != null) {
     acceptVoice(req, socket, head, voiceTicket);
+    return;
+  }
+  // A live watch page (a browser: its ticket in the address, under its own key).
+  const liveTicket = url.searchParams.get('live');
+  if (url.pathname === PATH && liveTicket != null) {
+    acceptLive(req, socket, head, liveTicket);
     return;
   }
   // A plugin that lets this server fetch its ticket (acceptDirect): its Authorization is its token.
@@ -626,6 +664,67 @@ function acceptVoice(req: http.IncomingMessage, socket: Duplex, head: Buffer, ti
   });
 }
 
+// ── Live streams ─────────────────────────────────────────────────────────────────────────────────
+//
+// The site decides who may watch (api/live/<key>/push, the feed's own checks) and signs a short ticket; this
+// only checks it. Pages are capped per address like voice listeners, and a socket lives LIVE_SOCKET_MAX_MS
+// at most before the page asks the site again, so a viewer who may no longer watch drops off soon even
+// without a NOTIFY. The streamer hidden or banned is read with every batch (lib/push/liveRoom).
+
+const LIVE_PER_IP = 8;
+const LIVE_SOCKETS_MAX = 20_000;
+const liveByIp = new Map<string, number>();
+
+function acceptLive(req: http.IncomingMessage, socket: Duplex, head: Buffer, ticket: string) {
+  socket.on('error', () => socket.destroy());
+  const scope = verifyStreamTicket(ticket, streamKey, Date.now());
+  // Signed before the recording switch went off: refused (the site signs new ones only for who keeps it).
+  if (!scope || (recordingOffAt > 0 && scope.expiresMs - STREAM_TICKET_TTL_MS < recordingOffAt)) {
+    socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  const ip = clientIp(req);
+  const mine = liveByIp.get(ip) ?? 0;
+  if (wssLive.clients.size >= LIVE_SOCKETS_MAX || mine >= LIVE_PER_IP) {
+    socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  liveByIp.set(ip, mine + 1);
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    const n = (liveByIp.get(ip) ?? 1) - 1;
+    if (n <= 0) liveByIp.delete(ip);
+    else liveByIp.set(ip, n);
+  };
+  socket.once('close', release);
+  wssLive.handleUpgrade(req, socket, head, (ws) => {
+    alive.add(ws);
+    ws.on('pong', () => alive.add(ws));
+    ws.on('error', () => ws.terminate());
+    ws.on('message', () => ws.close(1003, 'listen only'));
+    const expiry = setTimeout(() => ws.close(4001, 'reconnect'), LIVE_SOCKET_MAX_MS);
+    const leave = live.addViewer(
+      scope.streamId,
+      {
+        // The room watches bufferedAmount itself (skips a page that isn't draining), so nothing is refused here.
+        send: (m) => ws.readyState === ws.OPEN && ws.send(m),
+        buffered: () => ws.bufferedAmount,
+        close: (code, why) => ws.close(code, why),
+        owner: scope.owner,
+      },
+      scope.delayMs,
+    );
+    if (!leave) ws.close(4004, 'full');
+    ws.on('close', () => {
+      clearTimeout(expiry);
+      leave?.();
+      release();
+    });
+  });
+}
+
 function toBytes(data: unknown): Uint8Array {
   if (Buffer.isBuffer(data)) return data;
   if (Array.isArray(data)) return Buffer.concat(data as Buffer[]);
@@ -677,7 +776,16 @@ async function listen(): Promise<void> {
       const on = n.payload.includes('"on":true');
       recordingOffAt = on ? 0 : Date.now();
       const closed = on ? 0 : voice.closeAll();
-      log('push.recording', { on, closed });
+      const liveClosed = on ? 0 : live.closeAll();
+      log('push.recording', { on, closed, liveClosed });
+      return;
+    }
+    // A live batch kept (lib/liveStream storeLiveBatch): its room releases it once the delay allows.
+    const batch = parseLiveNotice(n.payload);
+    if (batch) {
+      live.notice(batch);
+      // At No delay it may go at once, not at the next tick of the pump.
+      if (batch.delayMs === 0) void live.pump();
       return;
     }
     // Staff's relay switch (lib/chatRelay setRelayOn).
@@ -789,6 +897,7 @@ function shutdown(spreadMs: number) {
     for (const ws of allSockets()) ws.close(4001, 'reconnect');
     clearInterval(heartbeat);
     clearInterval(voicePump);
+    clearInterval(livePump);
     server.close();
     const client = db;
     db = null;
