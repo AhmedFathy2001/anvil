@@ -1,6 +1,6 @@
 import { Deflate } from 'fflate';
 
-import { encodeLiveBatch, type LiveNotice } from './liveWire.ts';
+import { encodeLiveBatch, LIVE_POLL_EVERY_MS, livePollMessage, type LiveNotice, type LivePollNotice } from './liveWire.ts';
 
 /**
  * Live stream rooms (push/server.ts): one per stream that has a watch page on the socket. Each batch the
@@ -74,6 +74,9 @@ interface Room {
   segment: Uint8Array[];
   segBytes: number;
   busy: boolean;
+  /** The newest poll change not yet sent, and when one last went (lib/push/liveWire live-poll). */
+  poll: LivePollNotice | null;
+  pollAt: number;
 }
 
 const HELLO = (delayMs: number) => JSON.stringify({ t: 'hello', delayMs });
@@ -107,7 +110,7 @@ export class LiveHub {
   addViewer(streamId: number, v: LiveViewer, delayMs = 0, clanId: number | null = null): (() => void) | null {
     let r = this.rooms.get(streamId);
     if (!r) {
-      r = { delayMs, clanId, viewers: new Map(), pending: new Map(), next: null, gapNext: false, deflate: null, out: [], segment: [], segBytes: 0, busy: false };
+      r = { delayMs, clanId, viewers: new Map(), pending: new Map(), next: null, gapNext: false, deflate: null, out: [], segment: [], segBytes: 0, busy: false, poll: null, pollAt: 0 };
       this.rooms.set(streamId, r);
     }
     if (r.viewers.size >= LIVE_VIEWERS_MAX) return null;
@@ -136,11 +139,19 @@ export class LiveHub {
     r.pending.set(n.seq, { n, landed: this.now(), tries: 0, retryAt: 0 });
   }
 
+  /** A stream's chat poll changed: its room passes the newest on at the next pump (at most every LIVE_POLL_EVERY_MS). */
+  poll(n: LivePollNotice): void {
+    const r = this.rooms.get(n.streamId);
+    if (r) r.poll = n;
+  }
+
   /** Releases what the delay now allows, in every room (the server calls this about ten times a second). */
   pump(): Promise<void> {
     const runs: Promise<void>[] = [];
+    const now = this.now();
     for (const [id, r] of this.rooms) {
       this.catchUp(r);
+      this.sendPoll(r, now);
       if (!r.busy && r.pending.size) runs.push(this.drain(id, r));
     }
     return Promise.all(runs).then(() => undefined);
@@ -277,6 +288,20 @@ export class LiveHub {
         continue;
       }
       this.put(v, msg);
+    }
+  }
+
+  /** The room's newest poll change to every page, if one waits and the last went long enough ago. */
+  private sendPoll(r: Room, now: number): void {
+    if (!r.poll || now - r.pollAt < LIVE_POLL_EVERY_MS) return;
+    const msg = livePollMessage(r.poll);
+    r.poll = null;
+    r.pollAt = now;
+    for (const [v, st] of r.viewers) {
+      if (st.behind) continue;
+      v.send(msg);
+      this.sent++;
+      this.sentBytes += msg.length;
     }
   }
 

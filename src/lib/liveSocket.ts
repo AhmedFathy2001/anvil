@@ -1,6 +1,6 @@
 import { Inflate, strFromU8 } from 'fflate';
 
-import { decodeLiveBatch } from '@/lib/push/liveWire';
+import { decodeLiveBatch, readLivePollMessage } from '@/lib/push/liveWire';
 import type { FeedBatchLike } from '@/lib/liveBuffer';
 
 /**
@@ -27,6 +27,13 @@ export interface LiveSocketEvents {
   /** The site refused a ticket (401, 403, 404): the page asks the feed now, which decides whether it stops. */
   denied?(): void;
 }
+
+/**
+ * A stream's chat poll changed (the room's {"t":"poll"} message): told to the page as a window event, so the
+ * rail's poll card and the stage overlay (components/live/LivePolls) hear it without the player in between.
+ * Its detail: { streamKey, pollId, counts, open }.
+ */
+export const LIVE_POLL_EVENT = 'anvil:live-poll';
 
 /** How long a refusal (no push server, recording off, not this viewer's to watch) is believed before asking again. */
 const OFF_RETRY_MS = 5 * 60_000;
@@ -90,9 +97,16 @@ export function startLiveSocket(streamKey: string, get: (url: string) => Promise
     sock.onmessage = (e) => {
       if (typeof e.data === 'string') {
         let t: unknown;
+        let msg: unknown;
         try {
-          t = (JSON.parse(e.data) as { t?: unknown }).t;
+          msg = JSON.parse(e.data);
+          t = (msg as { t?: unknown }).t;
         } catch {
+          return;
+        }
+        const poll = t === 'poll' ? readLivePollMessage(msg) : null;
+        if (poll) {
+          window.dispatchEvent(new CustomEvent(LIVE_POLL_EVENT, { detail: { streamKey, ...poll } }));
           return;
         }
         if (t === 'hello') {

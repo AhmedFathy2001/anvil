@@ -185,7 +185,7 @@ export const STREAM_MODS_MAX = 25;
 
 // ── The moderation log ──────────────────────────────────────────────────────────────────────────
 
-export const MOD_LOG_KINDS = ['delete', 'timeout', 'ban', 'lift', 'slow', 'mode', 'words', 'mod_add', 'mod_remove', 'end'] as const;
+export const MOD_LOG_KINDS = ['delete', 'timeout', 'ban', 'lift', 'slow', 'mode', 'words', 'mod_add', 'mod_remove', 'end', 'poll_start', 'poll_end', 'poll_delete'] as const;
 export type ModLogKind = (typeof MOD_LOG_KINDS)[number];
 
 /** One log row in words: "Ana timed out Bob (5m)", "Ana set slow mode to 10 s". */
@@ -212,6 +212,12 @@ export function modLogLine(kind: string, actor: string, target: string | null, d
       return `${actor} removed ${t} as a mod`;
     case 'end':
       return `${actor} ended the stream`;
+    case 'poll_start':
+      return `${actor} started a poll${detail ? `: ${detail}` : ''}`;
+    case 'poll_end':
+      return `${actor} ended the poll${detail ? `: ${detail}` : ''}`;
+    case 'poll_delete':
+      return `${actor} deleted the poll${detail ? `: ${detail}` : ''}`;
     default:
       return `${actor} did something`;
   }

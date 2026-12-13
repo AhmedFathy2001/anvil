@@ -49,6 +49,7 @@ import { startLiveSocket, type PushBatch } from '@/lib/liveSocket';
 import type { StreamFeed, StreamState } from '@/lib/liveStream';
 import { delayLabel, type FeedCursor } from '@/lib/liveStreamRules';
 import type { Replay3D } from '@/lib/replay3d';
+import { playheadOf, timeOf } from '@/lib/replay3d/sceneClock';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import { getSoundPrefs, setSoundPrefs } from '@/lib/replay3d/audio/prefs';
 import { replayDeaths } from '@/lib/studio/deaths';
@@ -78,6 +79,8 @@ import {
 } from '@/lib/liveViewerRules';
 
 import LiveHostBar, { LiveHostBadge, type LiveHost, type LiveVoiceKind } from './LiveHostBar';
+import { InstantReplayButton, InstantReplayStage, InstantReplayStatus, useInstantReplay } from './InstantReplay';
+import { LivePollOverlay } from './LivePolls';
 import LiveRail, { Diamond, LIVE_REPORT_EVENT } from './LiveRail';
 
 /** A random id this browser keeps for the stream, only so the viewer count counts it once. */
@@ -93,40 +96,6 @@ function viewerId(): string {
   } catch {
     return '';
   }
-}
-
-const msAt = (frames: readonly unknown[][], i: number) => frames[Math.max(0, Math.min(frames.length - 1, i))]?.[0] as number;
-
-/** The game time (epoch ms, as the plugin stamped its ticks) on screen now. */
-function playheadOf(s: ViewerScene): number {
-  const pb = s.playback;
-  const t = pb.time();
-  const i = pb.tickAt(t);
-  const t0 = pb.tickTime(i);
-  const t1 = i + 1 < pb.ticks ? pb.tickTime(i + 1) : t0 + 600;
-  const m0 = msAt(s.replay.frames, i);
-  const m1 = i + 1 < s.replay.frames.length ? msAt(s.replay.frames, i + 1) : m0 + 600;
-  return m0 + (m1 - m0) * (t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 0);
-}
-
-/** The playback time showing game time `ms` (clamped to what the scene holds). */
-function timeOf(s: ViewerScene, ms: number): number {
-  const f = s.replay.frames;
-  if (!f.length) return 0;
-  let lo = 0;
-  let hi = f.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if ((f[mid][0] as number) <= ms) lo = mid;
-    else hi = mid - 1;
-  }
-  const pb = s.playback;
-  const m0 = msAt(f, lo);
-  const t0 = pb.tickTime(lo);
-  if (lo + 1 >= f.length) return Math.max(0, Math.min(pb.duration - 1, t0 + Math.max(0, ms - m0)));
-  const m1 = msAt(f, lo + 1);
-  const t1 = pb.tickTime(lo + 1);
-  return t0 + (m1 > m0 ? ((Math.max(m0, ms) - m0) / (m1 - m0)) * (t1 - t0) : 0);
 }
 
 type Slot = { n: number; data: Replay3D };
@@ -246,6 +215,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     debt: 0,
     /** The camera preset and who it follows, put back on each new scene. */
     cam: { camera: 'theirs' as LiveCamera, followKey: null as string | null },
+    /** An instant replay plays (components/live/InstantReplay): the speed it holds; the edge isn't followed. */
+    replay: null as number | null,
   });
 
   const mount = useCallback((data: LooseReplay) => {
@@ -583,7 +554,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       let playing = pb.playing();
       s.jitter = jitterSettle(s.jitter, now, s.mode);
       const target = bufferTarget(s.jitter, s.lags, s.mode);
-      if (!s.following && !s.userPaused && newest - head <= target) s.following = true;
+      if (s.replay == null && !s.following && !s.userPaused && newest - head <= target) s.following = true;
       if (s.following && !s.userPaused) {
         if (s.started && !playing && !s.stallAt) {
           s.stallAt = now;
@@ -615,7 +586,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       s.prevNow = now;
       s.prevHead = head;
       // Behind the buffer: a little faster until caught up; the viewer's own scrubbing plays at real speed.
-      const rate = s.following && !s.userPaused && playing ? catchUpRate(newest - head, target, s.mode.catchUpMax) : 1;
+      const rate = s.replay ?? (s.following && !s.userPaused && playing ? catchUpRate(newest - head, target, s.mode.catchUpMax) : 1);
       if (pb.speed() !== rate) pb.setSpeed(rate);
       const done = s.over && s.started && !playing && newest - head < 1_000 && !s.mounting;
       const behindS = Math.max(0, Math.round((newest - head - target) / 1000));
@@ -782,12 +753,12 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
 
   // ── Clip this ─────────────────────────────────────────────────────────────────────────────────
   const clipBusy = useRef(false);
-  const clipThis = async () => {
+  const clipThis = async (atMs?: number) => {
     if (!signedIn) {
       setToast({ kind: 'signin' });
       return;
     }
-    const at = here();
+    const at = atMs ?? here();
     if (at == null || clipBusy.current) return;
     clipBusy.current = true;
     try {
@@ -864,6 +835,41 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     if (w) setChatOut(true);
   };
 
+  // ── Instant replay (components/live/InstantReplay): the last kill or death from what is held ────
+  const replay = useInstantReplay({
+    scene: () => st.current.scenes[st.current.active],
+    headMs: here,
+    firstMs: () => {
+      const sc = st.current.scenes[st.current.active];
+      return sc && sc.replay.frames.length ? Number(sc.replay.frames[0][0]) : null;
+    },
+    following: () => st.current.following,
+    hold: (speed) => {
+      const s = st.current;
+      s.replay = speed;
+      if (speed != null) {
+        s.following = false;
+        s.userPaused = false;
+        s.stallAt = 0;
+      }
+    },
+    seekGame: (ms) => {
+      const sc = st.current.scenes[st.current.active];
+      if (!sc) return;
+      sc.playback.seek(timeOf(sc, ms));
+      sc.playback.play();
+    },
+    goLive: () => goLive(),
+    restoreCamera: () => {
+      const sc = st.current.scenes[st.current.active];
+      if (sc) applyCamera(sc, st.current.cam.camera, st.current.cam.followKey);
+    },
+    clip: (at) => void clipThis(at),
+    startedAt: initial.startedAt,
+    hasTheirs,
+    moments: seenMoments,
+  });
+
   // ── Keys (wait while typing; the stage keeps its own arrows while it has focus) ───────────────
   const keysRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
   const onKeys = (e: KeyboardEvent) => {
@@ -910,6 +916,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         return popOut();
       case 'help':
         return setHelp((h) => !h);
+      case 'replay':
+        return replay.toggle();
     }
   };
   useEffect(() => {
@@ -1098,6 +1106,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                 </button>
               </div>
             )}
+            {!ended && !pip && <InstantReplayStage r={replay} />}
+            {!ended && !pip && <LivePollOverlay streamKey={key} />}
             {toast && !ended && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
             {help && <LiveShortcuts onClose={() => setHelp(false)} />}
             {ended && <EndedCard streamKey={key} rsn={initial.rsn} who={who} signedIn={signedIn} loggedOut={loggedOut} started={started} sessionId={sessionId} />}
@@ -1176,7 +1186,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                   <BackTen />
                   10 s
                 </button>
-                {ui.behind ? (
+                {replay.phase === 'playing' ? (
+                  <InstantReplayStatus r={replay} />
+                ) : ui.behind ? (
                   <button type="button" onClick={goLive} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-gold/50 px-2.5 text-xs font-semibold text-gold hover:bg-gold/10" data-testid="live-go">
                     Go to live
                     <span className="font-normal tabular-nums text-text-muted max-sm:hidden">{ui.behindS} s behind</span>
@@ -1189,6 +1201,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                 )}
                 <span className="ml-auto flex items-center gap-2">
                   {camPlace === 'footer' && <span className="flex items-center gap-2">{cameraControls(true)}</span>}
+                  <InstantReplayButton r={replay} />
                   {!full && <HideMenu value={hideChoices} onChange={setHideChoices} />}
                   <button
                     type="button"

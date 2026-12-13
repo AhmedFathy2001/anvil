@@ -7123,6 +7123,42 @@ export const replayStreamModLog = pgTable(
 );
 
 /**
+ * A poll the streamer or one of their mods asks a live stream's chat (lib/livePolls, drizzle/0376): a
+ * question, 2 to 5 answers (`answers`, a JSON array of strings), how long it runs (`endsAt`; null: until
+ * they end it), whether it shows on the picture. One open poll per stream (the partial index). Plain
+ * votes only: no points, no betting. Kept with the stream's row (30 days) as the result the catch-up shows.
+ */
+export const livePolls = pgTable(
+  'live_polls',
+  {
+    id: serial('id').primaryKey(),
+    streamId: integer('stream_id').notNull().references(() => replayStreams.id, { onDelete: 'cascade' }),
+    streamerId: integer('streamer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+    question: text('question').notNull(),
+    answers: jsonb('answers').$type<string[]>().notNull(),
+    overlay: boolean('overlay').notNull().default(false),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closedBy: integer('closed_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('live_polls_stream_idx').on(t.streamId, t.id), uniqueIndex('live_polls_one_open').on(t.streamId).where(sql`closed_at is null`)],
+);
+
+/** One signed-in account's vote in a live poll (lib/livePolls): one per poll, the first one stands. */
+export const livePollVotes = pgTable(
+  'live_poll_votes',
+  {
+    pollId: integer('poll_id').notNull().references(() => livePolls.id, { onDelete: 'cascade' }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    answer: smallint('answer').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.pollId, t.userId] })],
+);
+
+/**
  * A viewer's report of a live stream or one of its chat lines, for platform staff (/staff/live). The
  * line is copied in, so the report outlives the stream's 30 days.
  */
