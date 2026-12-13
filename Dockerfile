@@ -105,6 +105,9 @@ COPY --from=builder --chown=nextjs:nodejs /app/src/lib/push ./src/lib/push
 # only a type, which type stripping drops.
 COPY --from=builder --chown=nextjs:nodejs /app/src/lib/eventChatRules.ts ./src/lib/eventChatRules.ts
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/ws ./node_modules/ws
+# Live rooms (src/lib/push/liveRoom.ts) deflate each batch once for every watch page, with the same pure
+# library the page inflates it with.
+COPY --from=builder --chown=nextjs:nodejs /app/node_modules/fflate ./node_modules/fflate
 # The optional Twitch `!join` bot (bot/twitchChat.ts, npm run bot:twitch) runs from this image too, as its
 # own container, under the same type stripping: its source and the one pure module it shares with the
 # site. It needs no node_modules. Off unless TWITCH_BOT_* are set.

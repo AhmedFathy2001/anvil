@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -7,6 +7,8 @@ import { accounts, clanMemberships, eventParticipants, players, replaySessions, 
 import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { liveLowLatencyOn } from '@/lib/clipRules';
+import { liveNoticePayload, liveRevokePayload } from '@/lib/push/liveWire';
+import { pushEnabled } from '@/lib/serverInfo';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { chatShown, filterChatKinds } from '@/lib/chatShowRules';
 import { hiddenGroups, sanitizeLive } from '@/lib/replay3d/privacy';
@@ -157,7 +159,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
       .values({ streamId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, key: t.key, bytes: data.length, data })
       .onConflictDoNothing()
       .returning({ seq: replayStreamBatches.seq });
-    if (!put.length) return { ok: true as const, key: s.key, dup: true };
+    if (!put.length) return { ok: true as const, key: s.key, dup: true, streamId: s.id, delayMs: s.delayMs };
     await tx
       .update(replayStreams)
       .set({
@@ -184,11 +186,16 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
       await tx.delete(replayStreamBatches).where(eq(replayStreamBatches.streamId, s.id));
       return { ok: false as const, status: 409, error: 'No key batch' };
     }
-    return { ok: true as const, key: s.key, dup: false };
+    return { ok: true as const, key: s.key, dup: false, streamId: s.id, delayMs: s.delayMs };
   });
   // A stream starting tidies the rest (the daily cron does too): quiet streams end, played-out rings go.
   if (opened) void purgeStreams(new Date(now)).catch((e: unknown) => log.warn('live-stream.purge-failed', { message: (e as Error).message }));
   if (!out.ok) return out;
+  // Watch pages on the push socket hear of it (lib/push/liveRoom): after the commit, never holding the reply up.
+  if (!out.dup && pushEnabled()) {
+    const notice = liveNoticePayload({ streamId: out.streamId, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, key: t.key, end: !!t.end, delayMs: out.delayMs });
+    void db.execute(sql`select pg_notify('anvil_push', ${notice})`).catch((e: unknown) => log.warn('live-stream.notify-failed', { message: (e as Error).message }));
+  }
   // A stream that just opened tells its followers (lib/liveFollow): after the reply, never holding it up.
   if (opened) void import('@/lib/liveFollow').then((m) => m.alertFollowers(out.key, now)).catch((e: unknown) => log.warn('live-follow.alert-failed', { message: (e as Error).message }));
   // Only now, the batch kept: what it names is marked seen, and what the site lacks is asked for.
@@ -198,7 +205,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   } catch (err) {
     log.warn('replay-assets.note-fail', { userId }, err);
   }
-  return { ...out, need };
+  return { ok: true, key: out.key, dup: out.dup, need };
 }
 
 export type StreamRow = typeof replayStreams.$inferSelect & { rsn: string; ownerHidden: boolean };
@@ -454,6 +461,39 @@ export async function streamFeed(s: StreamRow, q: { cursor: FeedCursor | null; v
     at = { seq: p.seq, after: frames[frames.length - 1][0] as number };
   }
   return { ...base, cursor: at, batches };
+}
+
+/**
+ * Who may watch these streams may have narrowed (the streamer changed it, a mod banned or timed someone out):
+ * their pages on the push socket are let go and ask again, through the stream's whole gate (lib/push/liveRoom
+ * revoke). A clan's members leaving is told by migration 0375's trigger.
+ */
+export async function notifyLiveRevoke(streamIds: number[]): Promise<void> {
+  if (!pushEnabled() || !streamIds.length) return;
+  await db.execute(sql`select pg_notify('anvil_push', ${liveRevokePayload({ streams: streamIds })})`).catch((e: unknown) => log.warn('live-stream.revoke-failed', { message: (e as Error).message }));
+}
+
+/**
+ * One kept batch for the push server (api/internal/push/live): its JSON as the ring keeps it (made fit for
+ * the stream's audience when it was stored), and whether its streamer is now hidden from everyone else
+ * (banned, or hidden by staff: the feed's gate, lib/liveStreamRules canWatch). Null when it isn't held.
+ */
+export async function liveBatchForPush(streamId: number, seq: number): Promise<{ json: Buffer; hidden: boolean } | null> {
+  const [row] = await db
+    .select({ data: replayStreamBatches.data, pBanned: players.banned, uBanned: users.banned })
+    .from(replayStreamBatches)
+    .innerJoin(replayStreams, eq(replayStreams.id, replayStreamBatches.streamId))
+    .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
+    .innerJoin(players, eq(players.id, accounts.playerId))
+    .innerJoin(users, eq(users.id, replayStreams.userId))
+    .where(and(eq(replayStreamBatches.streamId, streamId), eq(replayStreamBatches.seq, seq)))
+    .limit(1);
+  if (!row) return null;
+  try {
+    return { json: gunzipSync(row.data, { maxOutputLength: LIVE_BATCH_MAX_BYTES * 64 }), hidden: row.pBanned || row.uBanned };
+  } catch {
+    return null;
+  }
 }
 
 export interface LiveNow {

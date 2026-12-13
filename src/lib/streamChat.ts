@@ -7,7 +7,7 @@ import { modRoleFor } from '@/lib/liveClips';
 import { chatSettingsOf, logMod } from '@/lib/liveMod';
 import { chatRuleCheck, mayReadChat, modeLock, type ChatMode } from '@/lib/liveModRules';
 import { offerChatToReel } from '@/lib/reelPush';
-import type { StreamRow } from '@/lib/liveStream';
+import { notifyLiveRevoke, type StreamRow } from '@/lib/liveStream';
 import { chatLooks, type LineLook } from '@/lib/liveChatLooks';
 import { chatLook } from '@/lib/liveChatLook';
 import { streamLive } from '@/lib/liveStreamRules';
@@ -211,6 +211,8 @@ export async function sanction(s: StreamRow, actorId: number, targetId: number, 
     .set({ deletedAt: new Date(now), deletedBy: actorId })
     .where(and(eq(replayStreamChat.streamId, s.id), eq(replayStreamChat.userId, targetId), isNull(replayStreamChat.deletedAt)));
   await logMod(s, actorId, kind, targetId, kind === 'timeout' ? minutesLabel(until!.getTime() - now) : null);
+  // Pages on the push socket ask again (the feed's gate decides who still watches).
+  await notifyLiveRevoke([s.id]);
   return { ok: true };
 }
 

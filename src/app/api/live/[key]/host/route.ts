@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { changeHost } from '@/lib/liveHost';
 import { followStreamVisibility, setPublicReplay } from '@/lib/liveReplay';
+import { notifyLiveRevoke } from '@/lib/liveStream';
 import { rateLimitByKey } from '@/lib/rate-limit';
 
 import { noStore, streamGate } from '../gate';
@@ -35,6 +36,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ key
   const r = await changeHost(g.stream, g.userId, body);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status, headers: noStore });
   // A kept replay follows the stream's audience on every change: shared again with whoever may watch now, or private.
-  if (r.visibility !== g.stream.visibility) await followStreamVisibility(g.stream, r.visibility);
+  if (r.visibility !== g.stream.visibility) {
+    await followStreamVisibility(g.stream, r.visibility);
+    // Pages on the push socket ask again now, under the new audience (the feed's gate).
+    await notifyLiveRevoke([g.stream.id]);
+  }
   return NextResponse.json({ visibility: r.visibility, delayS: r.delayS, path: r.path, raised: r.raised }, { headers: noStore });
 }

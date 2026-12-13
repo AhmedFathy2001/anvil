@@ -369,6 +369,9 @@ test('live moderation and viewer routes (#1065, #1066): off, 403 recording_off f
   const followKey = await import('../src/app/api/live/[key]/follow/route.ts');
   const alerts = await import('../src/app/api/live/alerts/route.ts');
   const follow = await import('../src/app/api/live/follow/route.ts');
+  // The watch page's push socket pass (lib/push/liveRoom): the feed's own checks, the switch first.
+  const pushTicket = await import('../src/app/api/live/[key]/push/route.ts');
+  const feed = await import('../src/app/api/live/[key]/feed/route.ts');
   const key = { key: 'abcdefgh' };
 
   for (const [name, call] of [
@@ -380,6 +383,8 @@ test('live moderation and viewer routes (#1065, #1066): off, 403 recording_off f
     ['live/[key]/follow', (u: number) => callRoute(followKey.POST as never, { userId: u, params: key, body: {} })],
     ['live/alerts', (u: number) => callRoute(alerts.POST as never, { userId: u, body: { on: false } })],
     ['live/follow', (u: number) => callRoute(follow.POST as never, { userId: u, body: {} })],
+    ['live/[key]/push', (u: number) => callRoute(pushTicket.GET as never, { userId: u, method: 'GET', params: key })],
+    ['live/[key]/feed', (u: number) => callRoute(feed.GET as never, { userId: u, method: 'GET', params: key })],
   ] as const) {
     const off = await call(member);
     assert.equal(off.status, 403, `${name} for a player`);

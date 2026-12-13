@@ -37,9 +37,15 @@ import {
   leavesAt,
   liveMove,
   mergeFeed,
+  feedDue,
+  feedRevoked,
+  LIVE_PUSH_WAKE_MS,
+  pushStep,
+  pushTake,
   trimFrom,
   type FeedBatchLike,
 } from '@/lib/liveBuffer';
+import { startLiveSocket, type PushBatch } from '@/lib/liveSocket';
 import type { StreamFeed, StreamState } from '@/lib/liveStream';
 import { delayLabel, type FeedCursor } from '@/lib/liveStreamRules';
 import type { Replay3D } from '@/lib/replay3d';
@@ -128,8 +134,9 @@ type Ui = { catching: boolean; reconnecting: boolean; behind: boolean; playing: 
 
 /**
  * A live stream on its watch page (/live/<key>): the rebuilt game, a few seconds behind the
- * streamer (plus their delay). It polls the live feed about every 1.2 s for the ticks that came
- * since (the server never hands one newer than the delay) and adds them to the replay already
+ * streamer (plus their delay). Each batch comes over the push socket as it passes the delay (lib/liveSocket;
+ * without one it polls the live feed about every 1.2 s for the ticks that came since: the server never
+ * hands one newer than the delay) and is added to the replay already
  * playing (lib/liveBuffer has the rules): the picture runs a small buffer behind the newest tick,
  * grows that buffer when it stalls and shrinks it back when calm, skips ahead when far behind, and
  * after a dropped batch waits for the next key batch. A hidden tab stops polling and comes back at
@@ -288,7 +295,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     }
   }, [mount]);
 
-  // The feed, about every 1.2 s while the tab shows.
+  // The stream's batches: over the push socket as each passes the delay (lib/liveSocket), the feed asked now
+  // and then beside it (it counts the viewer, reads live/over and fills what the socket missed); with no
+  // socket, the feed about every 1.2 s (0.5 s at Low latency) while the tab shows, as before.
   useEffect(() => {
     const s = st.current;
     s.jitter = jitterStart(Date.now(), s.mode);
@@ -296,6 +305,34 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let fails = 0;
+    /** The socket is up (its room said hello), and when it last brought anything; when the feed was last asked. */
+    let pushUp = false;
+    let pushAt = 0;
+    let askedAt = 0;
+    /** A feed request is out: socket batches wait for it, so nothing lands out of order. */
+    let asking = false;
+    let askAgain = false;
+    let queue: PushBatch[] = [];
+    /** Batches held for a fill: applied after it either way (pushStep). */
+    const filled = new WeakSet<PushBatch>();
+    let closeSocket: (() => void) | null = null;
+    const addBatches = (batches: FeedBatchLike[]) => {
+      if (!batches.length) return;
+      const held = s.held;
+      const newest = held?.frames.length ? (held.frames[held.frames.length - 1][0] as number) : 0;
+      const first = held?.frames.length ? (held.frames[0][0] as number) : 0;
+      // A missing batch never stops the picture: it plays across the hole (lib/liveBuffer acceptFeed).
+      const acc = acceptFeed(batches, held?.frames.length ? newest : null);
+      if (!acc.take.length) return;
+      // How late the newest tick came (a hole's batches excepted: their wait isn't the link's).
+      const lastBatch = acc.take[acc.take.length - 1];
+      if (!acc.holes.length && lastBatch.frames.length) s.lags = [...s.lags, Date.now() - Number(lastBatch.frames[lastBatch.frames.length - 1][0])].slice(-JITTER_SAMPLES);
+      s.holes = [...s.holes.filter(([, to]) => to >= first), ...acc.holes];
+      const scene = s.scenes[s.active];
+      const cut = scene ? trimFrom(first, newest, playheadOf(scene)) : null;
+      s.held = mergeFeed(held, acc.take, cut ?? -Infinity);
+      void pump();
+    };
     const onFeed = (j: StreamFeed) => {
       if (j.viewers != null) setViewers(j.viewers);
       setLive(j.live);
@@ -324,61 +361,154 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         return;
       }
       if (j.cursor) s.cursor = j.cursor;
-      const batches = (j.batches ?? []) as FeedBatchLike[];
-      if (!batches.length) return;
-      const held = s.held;
-      const newest = held?.frames.length ? (held.frames[held.frames.length - 1][0] as number) : 0;
-      const first = held?.frames.length ? (held.frames[0][0] as number) : 0;
-      // A missing batch never stops the picture: it plays across the hole (lib/liveBuffer acceptFeed).
-      const acc = acceptFeed(batches, held?.frames.length ? newest : null);
-      if (!acc.take.length) return;
-      // How late the newest tick came (a hole's batches excepted: their wait isn't the link's).
-      const lastBatch = acc.take[acc.take.length - 1];
-      if (!acc.holes.length && lastBatch.frames.length) s.lags = [...s.lags, Date.now() - Number(lastBatch.frames[lastBatch.frames.length - 1][0])].slice(-JITTER_SAMPLES);
-      s.holes = [...s.holes.filter(([, to]) => to >= first), ...acc.holes];
-      const scene = s.scenes[s.active];
-      const cut = scene ? trimFrom(first, newest, playheadOf(scene)) : null;
-      s.held = mergeFeed(held, acc.take, cut ?? -Infinity);
-      void pump();
+      addBatches((j.batches ?? []) as FeedBatchLike[]);
     };
-    const poll = async () => {
+    /** One batch off the socket, in order after anything the feed brought. */
+    const onPush = (b: PushBatch) => {
+      pushAt = Date.now();
+      if (document.hidden || s.over) return;
+      if (asking || !s.held) {
+        if (s.held || asking) queue.push(b);
+        return;
+      }
+      if (pushStep(s.cursor, b, filled.has(b)) === 'fill') {
+        // The batch before it never came by socket: the feed fills it first (it waits on a late one as the room does).
+        filled.add(b);
+        queue.push(b);
+        ask();
+        return;
+      }
+      const take = pushTake(b, s.cursor);
+      if (take) {
+        s.cursor = { seq: b.seq, after: take.frames[take.frames.length - 1][0] as number };
+        addBatches([take]);
+      } else if (s.cursor && b.seq > s.cursor.seq) s.cursor = { seq: b.seq, after: s.cursor.after };
+      // The streamer's last batch: read the stream's state now, not at the next beat.
+      if (b.end) ask();
+    };
+    const drain = () => {
+      const q = queue;
+      queue = [];
+      for (const b of q) {
+        if (asking) {
+          queue.push(b);
+          continue;
+        }
+        onPush(b);
+      }
+    };
+    /** Asks the feed now (a fill, the socket up or down), not at the next beat. */
+    const ask = () => {
+      if (stop) return;
+      if (asking) {
+        askAgain = true;
+        return;
+      }
+      clearTimeout(timer);
+      void poll(true);
+    };
+    const poll = async (now = false) => {
       if (stop) return;
       if (document.hidden) {
         timer = setTimeout(poll, 500);
         return;
       }
+      // The socket up: only at its beat (or when it went quiet); this wake asks nothing.
+      const at = Date.now();
+      if (!now && !fails && !s.rejoin && !feedDue({ pushUp, holding: !!s.held, quietMs: at - pushAt, sinceAskMs: at - askedAt, pollMs: s.mode.pollMs })) {
+        timer = setTimeout(poll, LIVE_PUSH_WAKE_MS);
+        return;
+      }
+      askedAt = at;
       if (s.rejoin) {
         s.rejoin = false;
         s.cursor = null;
+        queue = [];
       }
       const qs = new URLSearchParams();
       if (s.cursor) {
         qs.set('seq', String(s.cursor.seq));
         qs.set('after', String(s.cursor.after));
       }
-      if (vid && s.polls++ % LIVE_COUNT_EVERY === 0) qs.set('v', vid);
+      // Counted at every beat while the socket is up (they are 15 s apart), else every few polls.
+      if (vid && (pushUp || s.polls++ % LIVE_COUNT_EVERY === 0)) qs.set('v', vid);
+      asking = true;
       const r = await clanFetch(`/api/live/${key}/feed?${qs}`, { cache: 'no-store' }).catch(() => null);
       const j = r?.ok ? ((await r.json().catch(() => null)) as StreamFeed | null) : null;
+      asking = false;
       if (stop) return;
+      // Not this viewer's to watch any more (removed from the clan, the stream narrowed, banned): the socket
+      // goes and the picture stops, at once. No falling back to polling.
+      if (r && feedRevoked(r.status, closeSocket != null)) {
+        closeSocket?.();
+        closeSocket = null;
+        pushUp = false;
+        queue = [];
+        s.over = true;
+        s.following = false;
+        s.userPaused = true;
+        s.scenes[s.active]?.playback.pause();
+        setLive(false);
+        setOver(true);
+        return;
+      }
       if (j) {
         fails = 0;
         onFeed(j);
       } else fails++;
+      drain();
       // Stopped and played out: nothing more will come.
-      if (s.over && (!s.cursor || (j?.batches && !j.batches.length && j.join === undefined))) return;
-      timer = setTimeout(poll, fails ? Math.min(LIVE_POLL_MAX_BACKOFF_MS, s.mode.pollMs * 2 ** fails) : s.mode.pollMs);
+      if (s.over && (!s.cursor || (j?.batches && !j.batches.length && j.join === undefined))) {
+        closeSocket?.();
+        closeSocket = null;
+        return;
+      }
+      if (askAgain) {
+        askAgain = false;
+        timer = setTimeout(() => void poll(true), 0);
+        return;
+      }
+      const pace = pushUp ? LIVE_PUSH_WAKE_MS : s.mode.pollMs;
+      timer = setTimeout(poll, fails ? Math.min(LIVE_POLL_MAX_BACKOFF_MS, s.mode.pollMs * 2 ** fails) : pace);
     };
-    if (!initial.over) void poll();
-    // Back to a tab hidden a while: straight to the live edge, not minutes of catching up.
+    const openSocket = () => {
+      if (closeSocket || stop || s.over) return;
+      closeSocket = startLiveSocket(key, (u) => clanFetch(u, { cache: 'no-store' }), {
+        up: (on) => {
+          pushUp = on;
+          pushAt = Date.now();
+          // Up: catch up from the cursor over HTTP (what passed before the room had us). Down: back to polling now.
+          ask();
+        },
+        batch: onPush,
+        resync: ask,
+        denied: ask,
+      });
+    };
+    if (!initial.over) {
+      void poll();
+      openSocket();
+    }
+    // Back to a tab hidden a while: straight to the live edge, not minutes of catching up. A hidden tab
+    // lets the socket go (nothing it brings would be shown) and opens it again on its return.
     const onVis = () => {
       const scene = s.scenes[s.active];
-      if (document.hidden) scene?.playback.pause();
-      else if (!s.over) s.rejoin = true;
+      if (document.hidden) {
+        scene?.playback.pause();
+        closeSocket?.();
+        closeSocket = null;
+        pushUp = false;
+      } else if (!s.over) {
+        s.rejoin = true;
+        openSocket();
+        ask();
+      }
     };
     document.addEventListener('visibilitychange', onVis);
     return () => {
       stop = true;
       clearTimeout(timer);
+      closeSocket?.();
       document.removeEventListener('visibilitychange', onVis);
     };
   }, [key, initial.over, pump]);
