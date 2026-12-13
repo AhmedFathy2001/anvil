@@ -5,8 +5,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Input from '@/components/Input';
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
+import { CHAT_MODE_LABELS, slowLabel } from '@/lib/liveModRules';
 import { LIVE_MOMENT_COLOURS, agoLabel, type LiveMoment } from '@/lib/liveViewerRules';
-import type { ChatState } from '@/lib/streamChat';
+import type { ChatLine, ChatState } from '@/lib/streamChat';
+
+import LiveModPanel from './LiveModPanel';
+import LiveReport, { type ReportTarget } from './LiveReport';
 
 const TAB = 'relative h-10 px-1 text-[13px] transition-colors';
 
@@ -15,10 +19,14 @@ export function Diamond({ kind, size = 9 }: { kind: LiveMoment['kind']; size?: n
   return <span aria-hidden className="inline-block shrink-0 rotate-45 rounded-[1px]" style={{ width: size, height: size, background: LIVE_MOMENT_COLOURS[kind] }} />;
 }
 
+type RailTab = 'feed' | 'chat' | 'mod';
+
 /**
  * The live page's side rail: Feed (the moments of what the stream holds, newest first; click one to
- * watch it) and Chat (the stream's own chat, lib/streamChat). `popout`: the pop-out window's copy,
- * which has no Feed to click and no pop-out button of its own.
+ * watch it), Chat (the stream's own chat, lib/streamChat) and, for the streamer and their mods,
+ * Moderation (LiveModPanel). A signed-in viewer reports the stream from the flag here, or a line from
+ * its Options (LiveReport, laid over the rail). `popout`: the pop-out window's copy, which has no Feed
+ * to click and no pop-out button of its own.
  */
 export default function LiveRail({
   streamKey,
@@ -39,36 +47,59 @@ export default function LiveRail({
   onPopOut?: () => void;
   initialTab?: 'feed' | 'chat';
 }) {
-  const [tab, setTab] = useState<'feed' | 'chat'>(popout ? 'chat' : initialTab);
+  const [tab, setTab] = useState<RailTab>(popout ? 'chat' : initialTab);
+  const [report, setReport] = useState<ReportTarget | null>(null);
   const chat = useStreamChat(streamKey);
+  const role = chat.state?.role ?? null;
+  // Lost the role (a mod removed): back to the chat.
+  const shown: RailTab = tab === 'mod' && !role ? 'chat' : tab;
   const { markRead, unread: fresh } = chat;
-  const unread = tab === 'chat' ? 0 : fresh;
+  const unread = shown === 'chat' ? 0 : fresh;
   useEffect(() => {
-    if (tab === 'chat' && fresh) markRead();
-  }, [tab, markRead, fresh]);
+    if (shown === 'chat' && fresh) markRead();
+  }, [shown, markRead, fresh]);
   const newestFirst = [...moments].reverse();
 
   return (
-    <aside className="flex h-full min-h-0 flex-col border-l border-card-border bg-brown-dark" data-testid="live-rail">
+    <aside className="relative flex h-full min-h-0 flex-col border-l border-card-border bg-brown-dark" data-testid="live-rail">
       <div className="flex shrink-0 items-center gap-5 border-b border-card-border px-4">
         {!popout && (
-          <button type="button" onClick={() => setTab('feed')} className={`${TAB} ${tab === 'feed' ? 'font-semibold text-gold' : 'text-text-muted hover:text-foreground'}`} aria-pressed={tab === 'feed'}>
+          <TabButton on={shown === 'feed'} onClick={() => setTab('feed')}>
             Feed
-            {tab === 'feed' && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-gold" />}
-          </button>
+          </TabButton>
         )}
-        <button type="button" onClick={() => setTab('chat')} className={`${TAB} ${tab === 'chat' ? 'font-semibold text-gold' : 'text-text-muted hover:text-foreground'}`} aria-pressed={tab === 'chat'}>
+        <TabButton on={shown === 'chat'} onClick={() => setTab('chat')}>
           Chat
-          {tab === 'chat' && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-gold" />}
-        </button>
+        </TabButton>
         {unread > 0 && <span className="-ml-3 text-[11px] tabular-nums text-gold/80">{unread}</span>}
-        {onPopOut && (
-          <button type="button" onClick={onPopOut} className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded text-text-muted hover:text-gold" title="Pop out chat (O)" aria-label="Pop out chat">
-            <PopOutIcon />
-          </button>
+        {role && (
+          <TabButton on={shown === 'mod'} onClick={() => setTab('mod')} testid="live-rail-mod-tab">
+            Moderation
+          </TabButton>
         )}
+        <span className="ml-auto flex items-center gap-0.5">
+          {chat.state?.signedIn && role !== 'owner' && (
+            <button
+              type="button"
+              onClick={() => setReport({ kind: 'stream' })}
+              className="inline-flex h-7 w-7 items-center justify-center rounded text-text-muted hover:text-accent-red"
+              title="Report this stream to Anvil staff"
+              aria-label="Report this stream"
+              data-testid="live-report-stream"
+            >
+              <FlagIcon />
+            </button>
+          )}
+          {onPopOut && (
+            <button type="button" onClick={onPopOut} className="inline-flex h-7 w-7 items-center justify-center rounded text-text-muted hover:text-gold" title="Pop out chat (O)" aria-label="Pop out chat">
+              <PopOutIcon />
+            </button>
+          )}
+        </span>
       </div>
-      {tab === 'feed' ? (
+      {shown === 'mod' ? (
+        <LiveModPanel streamKey={streamKey} onChanged={chat.refresh} />
+      ) : shown === 'feed' ? (
         <>
           <p className="shrink-0 px-4 py-2.5 text-xs text-text-muted">Click a moment to watch it. The stream keeps the last 2 minutes.</p>
           <ol className="min-h-0 flex-1 overflow-y-auto" data-testid="live-feed">
@@ -94,8 +125,9 @@ export default function LiveRail({
           </ol>
         </>
       ) : (
-        <ChatPane chat={chat} />
+        <ChatPane chat={chat} onReport={(l) => setReport({ kind: 'line', id: l.id, name: l.name, body: l.body })} />
       )}
+      {report && <LiveReport streamKey={streamKey} target={report} onClose={() => setReport(null)} />}
       {!popout && clipCount != null && (
         <p className="flex shrink-0 items-center gap-2 border-t border-card-border px-4 py-2.5 text-xs text-text-muted" data-testid="live-clip-count">
           <Icon name="scissors" size={13} />
@@ -103,6 +135,23 @@ export default function LiveRail({
         </p>
       )}
     </aside>
+  );
+}
+
+function TabButton({ on, onClick, children, testid }: { on: boolean; onClick: () => void; children: React.ReactNode; testid?: string }) {
+  return (
+    <button type="button" onClick={onClick} className={`${TAB} ${on ? 'font-semibold text-gold' : 'text-text-muted hover:text-foreground'}`} aria-pressed={on} data-testid={testid}>
+      {children}
+      {on && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-gold" />}
+    </button>
+  );
+}
+
+function FlagIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width={14} height={14} fill="currentColor" aria-hidden>
+      <path d="M5 3h2v18H5zM8 4h10l-2.5 4L18 12H8z" />
+    </svg>
   );
 }
 
@@ -120,6 +169,8 @@ interface ChatHook {
   markRead: () => void;
   send: (msg: string) => Promise<string | null>;
   act: (body: Record<string, unknown>) => Promise<string | null>;
+  /** Load the lines whole again (a setting or a ban changed from the Moderation tab). */
+  refresh: () => void;
 }
 
 /** The stream's chat, polled every 3 s while the tab shows (new lines only after the first load). */
@@ -170,10 +221,14 @@ export function useStreamChat(streamKey: string): ChatHook {
   );
   const send = useCallback((msg: string) => act({ action: 'send', msg }), [act]);
   const markRead = useCallback(() => setUnread(0), []);
-  return { state, unread, markRead, send, act };
+  const refresh = useCallback(() => {
+    reload.current = true;
+    void poll();
+  }, [poll]);
+  return { state, unread, markRead, send, act, refresh };
 }
 
-function ChatPane({ chat }: { chat: ChatHook }) {
+function ChatPane({ chat, onReport }: { chat: ChatHook; onReport: (l: ChatLine) => void }) {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [menu, setMenu] = useState<number | null>(null);
@@ -184,6 +239,7 @@ function ChatPane({ chat }: { chat: ChatHook }) {
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight;
   }, [lines.length]);
   const lock = chat.state?.lock ?? null;
+  const rules = chatRules(chat.state);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!msg.trim()) return;
@@ -198,7 +254,9 @@ function ChatPane({ chat }: { chat: ChatHook }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="live-chat">
       <ol ref={list} className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3 text-[13px]">
-        {lines.length === 0 && <li className="py-6 text-center text-xs text-text-muted">No one has said anything yet.</li>}
+        {lines.length === 0 && (
+          <li className="py-6 text-center text-xs text-text-muted">{chat.state?.hidden ? 'The streamer keeps this chat for signed-in viewers.' : 'No one has said anything yet.'}</li>
+        )}
         {lines.map((l) => (
           <li key={l.id} className="group relative leading-snug">
             {l.host ? (
@@ -209,7 +267,7 @@ function ChatPane({ chat }: { chat: ChatHook }) {
             <span className={`font-semibold ${l.mod || l.host ? 'text-gold' : 'text-foreground/90'}`}>{l.name}</span>
             <span className="text-text-muted">: </span>
             <span className="break-words text-foreground/85">{l.body}</span>
-            {(chat.state?.moderator || l.mine) && (
+            {chat.state?.signedIn && (chat.state.moderator || l.mine || !l.host) && (
               <button
                 type="button"
                 onClick={() => setMenu(menu === l.id ? null : l.id)}
@@ -221,7 +279,17 @@ function ChatPane({ chat }: { chat: ChatHook }) {
             )}
             {menu === l.id && (
               <div role="menu" className="absolute right-0 top-5 z-10 w-40 rounded-lg border border-card-border bg-card-bg py-1 shadow-xl">
-                <MenuItem onClick={() => mod({ action: 'delete', id: l.id })}>Remove line</MenuItem>
+                {(chat.state?.moderator || l.mine) && <MenuItem onClick={() => mod({ action: 'delete', id: l.id })}>Remove line</MenuItem>}
+                {!l.mine && !l.host && (
+                  <MenuItem
+                    onClick={() => {
+                      setMenu(null);
+                      onReport(l);
+                    }}
+                  >
+                    Report to Anvil
+                  </MenuItem>
+                )}
                 {chat.state?.moderator && !l.mine && l.userId != null && (
                   <>
                     <MenuItem onClick={() => mod({ action: 'timeout', userId: l.userId, minutes: '5m' })}>Time out 5 minutes</MenuItem>
@@ -237,6 +305,12 @@ function ChatPane({ chat }: { chat: ChatHook }) {
         ))}
       </ol>
       <form onSubmit={submit} className="shrink-0 border-t border-card-border p-3">
+        {rules && !lock && (
+          <p className="mb-2 flex items-center gap-1.5 text-[11px] text-text-muted" data-testid="live-chat-rules">
+            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-gold/70" />
+            {rules}
+          </p>
+        )}
         {lock ? (
           <p className="text-xs text-text-muted">{lock}</p>
         ) : (
@@ -246,6 +320,16 @@ function ChatPane({ chat }: { chat: ChatHook }) {
       </form>
     </div>
   );
+}
+
+/** The streamer's settings in one line above the box ("Slow mode, 10 s. Clan only."), or null when none are on. */
+function chatRules(st: ChatState | null): string | null {
+  if (!st) return null;
+  const parts: string[] = [];
+  if (st.slowS > 0) parts.push(`Slow mode, ${slowLabel(st.slowS)}`);
+  if (st.mode === 'clan' || st.mode === 'off' || st.mode === 'signed_in') parts.push(st.mode === 'off' ? 'Chat is off for viewers' : `Chat: ${CHAT_MODE_LABELS[st.mode].toLowerCase()}`);
+  if (!parts.length) return null;
+  return `${parts.join('. ')}.${st.role ? ' You and your mods aren’t held to it.' : ''}`;
 }
 
 /** The small tag before a chat name: Host for the streamer, Mod for one of their mods. */

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { rateLimitByKey } from '@/lib/rate-limit';
 import { chatState, deleteLine, lift, sanction, sendLine } from '@/lib/streamChat';
 
@@ -24,7 +25,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
   const g = await streamGate(request, 'live-chat', 90, params);
   if (g instanceof NextResponse) return g;
   const after = Number(new URL(request.url).searchParams.get('after') ?? 0);
-  const state = await chatState(g.stream, g.userId, Number.isInteger(after) && after > 0 ? after : null);
+  const state = await chatState(g.stream, g.userId, Number.isInteger(after) && after > 0 ? after : null, Date.now(), viewerIsClanInsider);
   return NextResponse.json(state, { headers: noStore });
 }
 
@@ -43,7 +44,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ key
   const target = idOf(body?.userId);
   const r =
     action === 'send'
-      ? await sendLine(g.stream, g.userId, body?.msg)
+      ? await sendLine(g.stream, g.userId, body?.msg, Date.now(), viewerIsClanInsider)
       : action === 'delete' && idOf(body?.id)
         ? await deleteLine(g.stream, g.userId, idOf(body?.id)!)
         : (action === 'timeout' || action === 'ban') && target

@@ -101,8 +101,8 @@ export function selfViewNote(delayS: number): string {
 /** Raising the delay mid-stream: live voice keeps the delay it opened with until it reconnects (lib/push/voice rooms). */
 export const VOICE_DELAY_NOTE = 'If you’re talking on stream, reopen the voice page so your voice takes the new delay too.';
 
-/** Why the bar's End live button can't end the stream: nothing on the site tells Reel to stop. */
-export const END_LIVE_HINT = 'Ending a stream from the site isn’t supported yet. End it from Anvil Reel in RuneLite.';
+/** The host bar's End live confirm: it ends on Anvil now and Anvil Reel is told to stop (lib/liveMod endStream). */
+export const END_LIVE_CONFIRM = 'Viewers see it end now, and Anvil Reel in RuneLite stops sending. Go live again from Reel whenever you like.';
 
 /** The header badge: "You're live" for the streamer, "Mod" for one of their mods. */
 export const hostBadge = (role: HostRole, live: boolean): string => (role === 'owner' ? (live ? 'You’re live' : 'Your stream') : 'Mod');

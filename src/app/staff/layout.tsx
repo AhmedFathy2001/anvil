@@ -7,6 +7,7 @@ import { libraryActor } from '@/lib/guideAccess';
 import { pendingCount as pendingProposals } from '@/lib/guideProposals';
 import { pendingCount as pendingLibraryProposals } from '@/lib/libraryProposals';
 import { staffBadges, staffPending } from '@/lib/staffPending';
+import { openStreamReportCount } from '@/lib/liveStaff';
 import { hasPlatformRole } from '@/lib/clanRoles';
 import { avatarUrl } from '@/lib/discord-oauth';
 import { db } from '@/db';
@@ -76,6 +77,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
   const canWrite = hasPlatformRole(actor.role, 'staff');
   // The same counts the Platform link wears everywhere else, broken out by where each is cleared.
   const pending = await staffPending();
+  const liveReports = await openStreamReportCount().catch(() => 0);
 
   // The badges by link (lib/staffPending staffBadges): the same map the rail's live read answers with.
   const badge = staffBadges(pending);
@@ -110,6 +112,8 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         // Characters clans raised (lib/characterReports) and what viewers reported to Anvil
         // (lib/platformReports): two tabs of one line.
         { href: '/staff/reports', label: 'Reports', icon: '⚑', badge: badge['/staff/reports'], matchPrefix: true, alsoMatch: ['/staff/promotions', '/staff/voice-reports'] },
+        // Every live stream running, what viewers reported of them, and who may not go live (lib/liveStaff).
+        { href: '/staff/live', label: 'Live streams', icon: '●', badge: liveReports || undefined, matchPrefix: true },
         // Things asked of the platform: a clan changing hands (lib/ownershipTransfers) and one Discord
         // webhook set up by several clans (lib/sharedWebhooks).
         { href: '/staff/ownership', label: 'Requests', icon: '♛', badge: badge['/staff/ownership'], matchPrefix: true, alsoMatch: ['/staff/webhooks'] },

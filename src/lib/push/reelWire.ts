@@ -9,6 +9,8 @@
 //   {"t":"me"} the person's settings moved: read GET /api/reel/config again
 //   {"t":"liveChat","lines":[[name,text,at]]} a viewer's line in the streamer's live chat, for Reel to show
 //     in the game's chat box (on this computer only, never recorded); `at` epoch ms
+//   {"t":"endLive","by":"streamer"|"staff"} the stream was ended on the site (lib/liveMod endStream): stop
+//     live and say so in the chat box
 
 /** NOTIFY payloads cap at 8000 bytes; a push's orders are a few hundred. Past this they're dropped. */
 export const REEL_NOTICE_MAX = 7_500;
@@ -41,12 +43,20 @@ export function reelChatNotice(accountId: number, name: string, text: string, at
   return JSON.stringify({ k: 'reel', a: accountId, m: { t: 'liveChat', lines: [[who, body, at]] } });
 }
 
+/** The NOTIFY payload telling a character's Reel its live stream was ended on the site. */
+export function reelEndNotice(accountId: number, by: 'streamer' | 'staff'): string | null {
+  if (!Number.isInteger(accountId)) return null;
+  return JSON.stringify({ k: 'reel', a: accountId, m: { t: 'endLive', by } });
+}
+
+const REEL_KINDS = ['clips', 'liveChat', 'endLive'];
+
 /** {"k":"reel","a":accountId,"m":{...}} → who and what, or null. */
 export function parseReel(payload: string): { accountId: number; m: Record<string, unknown> } | null {
   if (!payload.startsWith('{"k":"reel"')) return null;
   try {
     const p = JSON.parse(payload);
-    if (p?.k !== 'reel' || !Number.isInteger(p.a) || !p.m || typeof p.m !== 'object' || (p.m.t !== 'clips' && p.m.t !== 'liveChat')) return null;
+    if (p?.k !== 'reel' || !Number.isInteger(p.a) || !p.m || typeof p.m !== 'object' || !REEL_KINDS.includes(p.m.t)) return null;
     return { accountId: p.a, m: p.m };
   } catch {
     return null;
