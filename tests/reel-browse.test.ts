@@ -13,6 +13,7 @@ import {
   cursorOf,
   discoverTip,
   likeAny,
+  liveActivity,
   liveScope,
   pageSize,
   readCursor,
@@ -29,7 +30,8 @@ import {
 test('scopes: unknown is refused, missing is the public one', () => {
   assert.equal(liveScope(null), 'everyone');
   assert.equal(liveScope('clan'), 'clan');
-  assert.equal(liveScope('following'), null);
+  assert.equal(liveScope('following'), 'following');
+  assert.equal(liveScope('followers'), null);
   assert.equal(clipScope(null), 'explore');
   assert.equal(clipScope('mine'), 'mine');
   assert.equal(clipScope('all'), null);
@@ -105,4 +107,18 @@ test('the Discover line: Anvil for someone without it, otherwise a site feature'
   const seen = new Set([0, 1, 2, 3].map((d) => discoverTip(true, d).url));
   assert.equal(seen.size, 4);
   for (const d of [0, 1, 2, 3]) assert.doesNotMatch(discoverTip(true, d).text, /Plugin Hub/);
+});
+
+test('the Live now line: as of the delay, nothing hidden, nothing while recording is closed to the viewer', () => {
+  const t0 = 1_000_000;
+  let trail = trailAdd(null, 12850, t0); // Lumbridge
+  trail = trailAdd(trail, 12342, t0 + 60_000); // Edgeville
+  const s = { trail, delayMs: 30_000 };
+  assert.equal(liveActivity(s, t0 + 10_000, true), null, 'before the delay window has let anything through');
+  assert.equal(liveActivity(s, t0 + 70_000, true), 'Lumbridge', 'Edgeville is reported but the picture is still behind');
+  assert.equal(liveActivity(s, t0 + 95_000, true), 'Edgeville');
+  assert.equal(liveActivity(s, t0 + 95_000, false), null, 'the recording module is closed to them');
+  const hid = { trail: trailAdd(trail, TRAIL_HIDDEN, t0 + 100_000), delayMs: 0 };
+  assert.equal(liveActivity(hid, t0 + 100_000, true), null, 'Be right back says nothing');
+  assert.equal(liveActivity({ trail: null, delayMs: 0 }, t0, true), null);
 });

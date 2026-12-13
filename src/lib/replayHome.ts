@@ -4,6 +4,8 @@ import { db } from '@/db';
 import { accounts, clans, players, replayStreams, users } from '@/db/schema';
 import { LIVE_IDLE_MS, LIVE_VIEWER_TTL_MS, readLiveVisibility, type LiveVisibility } from '@/lib/liveStreamRules';
 import { activityOf, clanNamedOnList, liveListShown, orderMyStreams, sortLiveNow } from '@/lib/replayHomeRules';
+import { liveActivity } from '@/lib/reelBrowseRules';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { SESSION_IDLE_MS } from '@/lib/replaySessionRules';
 
 /**
@@ -51,6 +53,7 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
       clanId: replayStreams.clanId,
       delayMs: replayStreams.delayMs,
       startedAt: replayStreams.startedAt,
+      trail: replayStreams.activityTrail,
       rsn: accounts.rsn,
       ownerHidden: ownerHiddenSql,
       clanName: clans.name,
@@ -68,6 +71,8 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
     .where(and(RUNNING(now), inArray(replayStreams.visibility, ['public', 'clan'])))
     .orderBy(desc(replayStreams.startedAt))
     .limit(limit * 3);
+  // The activity line is the recording module's: none while it is closed to this viewer.
+  const recording = await recordingOn(viewerUserId).catch(() => false);
   // Asked once per clan on the page, and only for someone signed in.
   const clanIds = [...new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null))];
   const insiderOf = new Set<number>();
@@ -89,10 +94,8 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
       delayMs: r.delayMs,
       startedAtMs: r.startedAt.getTime(),
       viewers: r.viewers,
-      // Never the recording's raid: it is where they are NOW, ahead of the stream's delay. The line comes
-      // back from the stream's own activity trail read at now minus the delay (#1062 trailAt + liveGate).
-      // TODO(#1062): activityName(trailAt(r.trail, liveGate(now, r.delayMs))).
-      activity: null,
+      // Never the recording's raid (where they are NOW, ahead of the delay): the stream's own trail, as of now less its delay.
+      activity: liveActivity(r, now, recording),
       userId: r.userId,
       accountId: r.accountId,
     }));

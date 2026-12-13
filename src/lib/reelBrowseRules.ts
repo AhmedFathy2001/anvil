@@ -3,8 +3,10 @@
 
 import { placeName } from '@/lib/studio/sessionPlayer';
 import { isRecordingTip } from '@/lib/recordingSwitchRules';
+import { liveGate } from '@/lib/liveStreamRules';
+import { LIVE_FOLLOW_SCOPE } from '@/lib/liveFollowRules';
 
-export type LiveScope = 'everyone' | 'clan';
+export type LiveScope = 'everyone' | 'clan' | typeof LIVE_FOLLOW_SCOPE;
 export type ClipScope = 'mine' | 'clan' | 'explore';
 
 /** A page of rows (Reel asks about 15 at a time). */
@@ -19,7 +21,7 @@ export const THUMB_W_DEFAULT = 128;
 
 
 export function liveScope(v: string | null): LiveScope | null {
-  return v == null || v === '' || v === 'everyone' ? 'everyone' : v === 'clan' ? 'clan' : null;
+  return v == null || v === '' || v === 'everyone' ? 'everyone' : v === 'clan' ? 'clan' : v === LIVE_FOLLOW_SCOPE ? LIVE_FOLLOW_SCOPE : null;
 }
 
 export function clipScope(v: string | null): ClipScope | null {
@@ -61,6 +63,17 @@ export function activityName(region: number | null): string | null {
   if (region == null || region < 0) return null;
   const name = placeName(region, null);
   return name === 'Elsewhere' ? null : name;
+}
+
+/**
+ * The "doing what" line of a running stream (Live now cards, Reel's Live tab): where the picture is, never
+ * where the streamer is. Read from the trail as of now less the delay, so nothing before the first region
+ * the delay has let through, nothing while hidden (Be right back), and nothing at all while the recording
+ * module is closed to this viewer (lib/recordingSwitch).
+ */
+export function liveActivity(s: { trail: unknown; delayMs: number }, now: number, recording: boolean): string | null {
+  if (!recording) return null;
+  return activityName(trailAt(s.trail, liveGate(now, s.delayMs)));
 }
 
 /** The last few region changes a stream keeps: enough to cover any delay between them. */

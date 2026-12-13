@@ -3,15 +3,18 @@ import { NextResponse } from 'next/server';
 import { acceptPluginClients, REEL_ONLY } from '@/lib/pluginClient';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { recordingOn } from '@/lib/recordingSwitch';
+import { followedStreamerIds } from '@/lib/liveFollow';
+import { LIVE_FOLLOW_SCOPE } from '@/lib/liveFollowRules';
 import { browseLive, reelViewer } from '@/lib/reelBrowse';
 import { browseQuery, liveScope, pageSize, readCursor } from '@/lib/reelBrowseRules';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/reel/live?scope=everyone|clan&q=&cursor=&limit= — Anvil Reel's Live tab: who is live now
+ * GET /api/reel/live?scope=everyone|clan|following&q=&cursor=&limit= — Anvil Reel's Live tab: who is live now
  * (lib/reelBrowse browseLive). Every scope needs a Reel token (Reel asks nothing
- * before sign-in); clan lists the clans of the character being played. Read only.
+ * before sign-in); clan lists the clans of the character being played;
+ * following lists the people this login follows, by the same listing rules. Read only.
  */
 export async function GET(request: Request) {
   acceptPluginClients(request, REEL_ONLY);
@@ -27,6 +30,7 @@ export async function GET(request: Request) {
   const page = await browseLive({
     scope,
     clanIds: viewer.clanIds,
+    followIds: scope === LIVE_FOLLOW_SCOPE ? await followedStreamerIds(viewer.userId) : [],
     q: browseQuery(url.searchParams.get('q')),
     cursor: readCursor(url.searchParams.get('cursor')),
     limit: pageSize(url.searchParams.get('limit')),

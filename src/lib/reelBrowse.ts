@@ -3,9 +3,9 @@ import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle
 import { db } from '@/db';
 import { accounts, clanMemberships, players, replayStreams, replayStreamViewers, users } from '@/db/schema';
 import { verifyPluginTokenUser } from '@/lib/auth';
-import { LIVE_IDLE_MS, LIVE_VIEWER_TTL_MS, listable, liveGate, readLiveVisibility } from '@/lib/liveStreamRules';
+import { LIVE_IDLE_MS, LIVE_VIEWER_TTL_MS, listable, readLiveVisibility } from '@/lib/liveStreamRules';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
-import { activityName, cursorOf, likeAny, trailAt, type LiveScope } from '@/lib/reelBrowseRules';
+import { cursorOf, likeAny, liveActivity, type LiveScope } from '@/lib/reelBrowseRules';
 
 /**
  * Anvil Reel's Live tab (GET /api/reel/live): streams running now, newest first. Only what may be
@@ -47,21 +47,32 @@ export interface LiveItem {
 }
 
 export async function browseLive(
-  opts: { scope: LiveScope; clanIds: readonly number[]; q: string; cursor: { ms: number; id: number } | null; limit: number },
+  opts: { scope: LiveScope; clanIds: readonly number[]; q: string; cursor: { ms: number; id: number } | null; limit: number; followIds?: readonly number[] },
   now = Date.now(),
 ): Promise<{ items: LiveItem[]; next: string | null }> {
   const clanIds = [...opts.clanIds];
+  const follows = [...(opts.followIds ?? [])];
+  // clan-scope: these clans (the viewer's own seats) -- streams started in them, by a character still seated there.
+  const inMyClans = () =>
+    and(
+      inArray(replayStreams.clanId, clanIds),
+      inArray(replayStreams.visibility, ['public', 'clan']),
+      inArray(replayStreams.accountId, db.select({ id: clanMemberships.accountId }).from(clanMemberships).where(and(inArray(clanMemberships.clanId, clanIds), isNull(clanMemberships.leftAt)))),
+    );
   const scope =
     opts.scope === 'everyone'
       ? eq(replayStreams.visibility, 'public')
-      : clanIds.length
-        ? and(
-            // clan-scope: these clans (the viewer's own seats) -- streams started in them, by a character still seated there.
-            inArray(replayStreams.clanId, clanIds),
-            inArray(replayStreams.visibility, ['public', 'clan']),
-            inArray(replayStreams.accountId, db.select({ id: clanMemberships.accountId }).from(clanMemberships).where(and(inArray(clanMemberships.clanId, clanIds), isNull(clanMemberships.leftAt)))),
-          )
-        : null;
+      : opts.scope === 'following'
+        ? follows.length
+          ? and(
+              // following: the streams of people the viewer follows, as they'd be listed anyway (public, or a clan stream of the viewer's clans).
+              inArray(replayStreams.userId, follows),
+              clanIds.length ? or(eq(replayStreams.visibility, 'public'), inMyClans()) : eq(replayStreams.visibility, 'public'),
+            )
+          : null
+        : clanIds.length
+          ? inMyClans()
+          : null;
   if (!scope) return { items: [], next: null };
   const c = opts.cursor;
   const rows = await db
@@ -101,7 +112,7 @@ export async function browseLive(
   const items = page
     // The listing rule once more, row by row: the query is the speed, this is the guarantee.
     .filter((r) => listable({ visibility: readLiveVisibility(r.visibility), clanId: r.clanId, ownerHidden: r.pBanned || r.uBanned }, { clanId: r.clanId != null && clanIds.includes(r.clanId) ? r.clanId : null, insider: r.clanId != null && clanIds.includes(r.clanId) }))
-    .map((r) => ({ key: r.key, name: r.rsn, activity: activityName(trailAt(r.trail, liveGate(now, r.delayMs))), viewers: Number(r.viewers) || 0, startedAt: r.startedAt.toISOString(), url: `/live/${r.key}`, thumb: null }));
+    .map((r) => ({ key: r.key, name: r.rsn, activity: liveActivity(r, now, true /* the route asked recordingOn first */), viewers: Number(r.viewers) || 0, startedAt: r.startedAt.toISOString(), url: `/live/${r.key}`, thumb: null }));
   const last = page[page.length - 1];
   return { items, next: more && last ? cursorOf(last.startedAt.getTime(), last.id) : null };
 }

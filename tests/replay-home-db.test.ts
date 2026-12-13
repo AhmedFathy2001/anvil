@@ -97,6 +97,13 @@ test('Live now lists public streams, clan ones to insiders, never link, ended, q
   const p = stranger.find((r) => r.key === pub.key)!;
   assert.equal(p.viewers, 2);
   assert.equal(p.activity, null, 'never the recording’s raid: it runs ahead of the stream’s delay');
+
+  // The stream's own trail, read as of now less its 30 s delay: Lumbridge has played, Edgeville not yet.
+  await db.update(s.replayStreams).set({ activityTrail: [[12850, NOW - 50_000], [12342, NOW - 10_000]] }).where(eq(s.replayStreams.id, pub.id));
+  const later = (await home.liveNowList(null, async () => true, NOW)).find((r) => r.key === pub.key)!;
+  assert.equal(later.activity, 'Lumbridge', 'as of the delay, not where they are now');
+  await db.update(s.replayStreams).set({ activityTrail: [[12850, NOW - 50_000], [-1, NOW - 40_000]] }).where(eq(s.replayStreams.id, pub.id));
+  assert.equal((await home.liveNowList(null, async () => true, NOW)).find((r) => r.key === pub.key)!.activity, null, 'hidden: nothing');
   assert.equal(p.clan?.name, 'Open Clan');
   assert.equal(stranger.find((r) => r.key === pubShut.key)!.clan, null, 'a private clan is not named to a stranger');
   assert.equal(stranger[0].key, pub.key, 'most watched first');
