@@ -14,6 +14,7 @@ import { storeLiveBatch } from '@/lib/liveStream';
 import { liveLowLatencyOn } from '@/lib/clipRules';
 import { LIVE_BATCH_MAX_BYTES, LIVE_BATCHES_PER_MIN, LIVE_BATCHES_PER_MIN_LOW, isLiveToken, parseLiveToken } from '@/lib/liveStreamRules';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
+import { readRegion } from '@/lib/reelBrowseRules';
 import type { AssetNeed } from '@/lib/replayAssets';
 import { storeSessionChunk } from '@/lib/replaySession';
 import { SESSION_CHUNK_MAX_BYTES, isSessionToken, parseSessionToken } from '@/lib/replaySessionRules';
@@ -128,7 +129,9 @@ async function liveBatch(request: Request, userId: number, token: string) {
   // A stream is always of one character: one the plugin user plays.
   const who = await liveCharacter(request, userId);
   if (!who) return NextResponse.json({ error: 'No character' }, { status: 409 });
-  const r = await storeLiveBatch(t, userId, who.accountId, who.clanId, body);
+  // Anvil Reel says where the streamer is (a map region id) for its Live tab; anything else is ignored.
+  const region = readRegion(request.headers.get('x-reel-region'));
+  const r = await storeLiveBatch(t, userId, who.accountId, who.clanId, body, Date.now(), region);
   return r.ok ? NextResponse.json({ live: r.key, dup: r.dup, ...needOf(r.need) }) : NextResponse.json({ error: r.error }, { status: r.status });
 }
 

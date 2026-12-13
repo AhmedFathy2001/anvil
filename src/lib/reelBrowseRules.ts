@@ -1,0 +1,134 @@
+// Anvil Reel's Live and Clips tabs (lib/reelBrowse, /api/reel/live, /api/reel/clips): the pure rules.
+// Touches no database, so the tests read it bare.
+
+import { placeName } from '@/lib/studio/sessionPlayer';
+
+export type LiveScope = 'everyone' | 'clan';
+export type ClipScope = 'mine' | 'clan' | 'explore';
+
+/** A page of rows (Reel asks about 15 at a time). */
+export const BROWSE_PAGE = 15;
+export const BROWSE_PAGE_MAX = 30;
+/** A search is a name or a few words of a title. */
+export const BROWSE_Q_MAX = 40;
+/** Thumbnail widths Reel may ask for (2x its 64 px tile, give or take). */
+export const THUMB_W_MIN = 64;
+export const THUMB_W_MAX = 256;
+export const THUMB_W_DEFAULT = 128;
+
+
+export function liveScope(v: string | null): LiveScope | null {
+  return v == null || v === '' || v === 'everyone' ? 'everyone' : v === 'clan' ? 'clan' : null;
+}
+
+export function clipScope(v: string | null): ClipScope | null {
+  return v == null || v === '' || v === 'explore' ? 'explore' : v === 'mine' || v === 'clan' ? v : null;
+}
+
+/** The search as typed, trimmed and capped; '' is no search. */
+export function browseQuery(v: string | null): string {
+  return (v ?? '').replace(/\s+/g, ' ').trim().slice(0, BROWSE_Q_MAX);
+}
+
+/** An ILIKE pattern that matches the words anywhere, with LIKE's own characters taken literally. */
+export function likeAny(q: string): string {
+  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+export function pageSize(v: string | null): number {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? Math.min(n, BROWSE_PAGE_MAX) : BROWSE_PAGE;
+}
+
+/** A page's cursor: the time (epoch ms) of the last row and its id, so ties never skip or repeat. */
+export function readCursor(v: string | null): { ms: number; id: number } | null {
+  const m = /^(\d{1,15})\.(\d{1,10})$/.exec(v ?? '');
+  return m ? { ms: Number(m[1]), id: Number(m[2]) } : null;
+}
+
+export const cursorOf = (ms: number, id: number): string => `${ms}.${id}`;
+
+/** X-Reel-Region: a map region id (0 to 65535), else null. */
+export function readRegion(v: string | null): number | null {
+  if (v == null || !/^\d{1,5}$/.test(v)) return null;
+  const n = Number(v);
+  return n <= 65_535 ? n : null;
+}
+
+/** What a stream is doing, named from its region; null when it isn't a place Anvil names. */
+export function activityName(region: number | null): string | null {
+  if (region == null || region < 0) return null;
+  const name = placeName(region, null);
+  return name === 'Elsewhere' ? null : name;
+}
+
+/** The last few region changes a stream keeps: enough to cover any delay between them. */
+export const TRAIL_MAX = 12;
+
+/** A stream's trail with this report added: kept only when the region changed, oldest dropped past TRAIL_MAX. */
+export function trailAdd(trail: unknown, region: number, atMs: number): [number, number][] {
+  const t = readTrail(trail);
+  const last = t[t.length - 1];
+  if (last && (last[0] === region || atMs < last[1])) return t;
+  return [...t, [region, atMs] as [number, number]].slice(-TRAIL_MAX);
+}
+
+/**
+ * Where the stream was as of `gateMs` (now less its delay, lib/liveStreamRules liveGate): the newest region
+ * reported at or before it, so the Live tab never says more than the picture shows. Null before any.
+ */
+export function trailAt(trail: unknown, gateMs: number): number | null {
+  let out: number | null = null;
+  for (const [region, at] of readTrail(trail)) if (at <= gateMs) out = region;
+  return out;
+}
+
+/** A hidden stretch (Be right back) in the trail: nothing is said about where they are. */
+export const TRAIL_HIDDEN = -1;
+
+/** Whether a batch ends hidden (Be right back): the last `brb` its ticks set (0 shows, 1 hides); null when none says. */
+export function batchHidden(frames: unknown): boolean | null {
+  let out: boolean | null = null;
+  if (!Array.isArray(frames)) return null;
+  for (const f of frames) {
+    const hud = Array.isArray(f) ? f[5] : null;
+    if (hud && typeof hud === 'object' && 'brb' in hud) out = (hud as { brb: unknown }).brb === 1;
+  }
+  return out;
+}
+
+function readTrail(v: unknown): [number, number][] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((p): p is [number, number] => Array.isArray(p) && p.length === 2 && Number.isInteger(p[0]) && Number.isFinite(p[1]));
+}
+
+export function thumbWidth(v: string | null): number {
+  if (v == null || v === '') return THUMB_W_DEFAULT;
+  const n = Number(v);
+  return Number.isInteger(n) ? Math.max(THUMB_W_MIN, Math.min(THUMB_W_MAX, n)) : THUMB_W_DEFAULT;
+}
+
+/** A clip's length from its scene replay's ticks (0.6 s each); null when it has none. */
+export function clipSeconds(ticks: number | null | undefined): number | null {
+  return ticks != null && ticks > 0 ? Math.round(ticks * 0.6) : null;
+}
+
+export interface Tip {
+  text: string;
+  url: string;
+}
+
+/**
+ * Reel's small Discover line on its Me tab: Anvil itself for someone without the Anvil plugin, otherwise
+ * one of the site's features, a different one each day. The site decides; Reel only shows it.
+ */
+export function discoverTip(hasAnvil: boolean, day: number): Tip {
+  if (!hasAnvil) return { text: 'Get Anvil too: search "Anvil" in the Plugin Hub to track drops, PBs and clan events.', url: '/profile' };
+  const tips: Tip[] = [
+    { text: 'Your profile shows your clips, PBs and collection log.', url: '/profile' },
+    { text: 'Set yourself goals on a goal board and tick them off as you play.', url: '/goals' },
+    { text: 'See who is live on Anvil right now.', url: '/live' },
+    { text: 'Add your voice: record your mic and PC sound beside your replays.', url: '/live/voice' },
+  ];
+  return tips[Math.abs(Math.floor(day)) % tips.length];
+}

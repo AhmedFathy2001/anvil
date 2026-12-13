@@ -12,6 +12,7 @@ import { hiddenGroups, sanitizeLive } from '@/lib/replay3d/privacy';
 import { noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
 import { putSettings, SETTINGS_REFS_MAX, tapeRefs } from '@/lib/replayAssetRules';
 import { readTape } from '@/lib/tapeCodec';
+import { batchHidden, trailAdd, TRAIL_HIDDEN } from '@/lib/reelBrowseRules';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import {
   LIVE_BATCH_MAX_BYTES,
@@ -72,7 +73,7 @@ function noteHiddenOpen(streamId: number, seq: number, open: boolean | null): vo
   for (const k of m.keys()) if (k < seq - 20) m.delete(k);
 }
 
-export async function storeLiveBatch(t: LiveToken, userId: number, accountId: number, clanId: number | null, gz: Buffer, now = Date.now()): Promise<BatchStore> {
+export async function storeLiveBatch(t: LiveToken, userId: number, accountId: number, clanId: number | null, gz: Buffer, now = Date.now(), region: number | null = null): Promise<BatchStore> {
   if (gz.length === 0 || gz.length > LIVE_BATCH_MAX_BYTES) return { ok: false, status: 413, error: 'Batch too large' };
   // A v2 tape (lib/reelTape). The ring keeps it as frames (v1 JSON): every viewer's read takes ticks out of
   // it, and it is gone within minutes, so it is never stored as sent.
@@ -82,6 +83,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   if (refs.rlFrames > SETTINGS_REFS_MAX) return { ok: false, status: 400, error: 'Too many settings references' };
   const sum = batchSummary(parsed.frames, t, now);
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
+  const hidden = batchHidden(parsed.frames) === true;
   // The interfaces the streamer keeps from viewers (read each batch: a change applies at once).
   const hide = hiddenGroups((await getNotifyPrefs(userId)).clips.liveHide);
   // Settings named by reference: the scrub below reads World Hider from the stored ones (one not held counts
@@ -94,7 +96,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   const out = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-stream'), ${userId})`);
     let [s] = await tx
-      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider })
+      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail })
       .from(replayStreams)
       .where(and(eq(replayStreams.userId, userId), eq(replayStreams.clientKey, t.startMs)))
       .limit(1);
@@ -127,7 +129,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
           lastMs: sum.toMs,
           lastSeenAt: new Date(now),
         })
-        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider });
+        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail });
     }
     if (s.accountId !== accountId) return { ok: false as const, status: 410, error: 'Another character’s stream' };
     // Batches travel on several threads: one sent before the last may land just after it.
@@ -153,6 +155,9 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
         firstMs: sql`least(${replayStreams.firstMs}, ${sum.fromMs})`,
         lastMs: sql`greatest(${replayStreams.lastMs}, ${sum.toMs})`,
         lastSeenAt: new Date(now),
+        // Where the streamer is (the Live tab's "doing what"), at this batch's newest tick: read back only as of the delay.
+        // Hidden (Be right back) says nothing; the region the Reel sent otherwise.
+        ...(hidden || region != null ? { activityTrail: trailAdd(s.trail, hidden ? TRAIL_HIDDEN : region!, sum.toMs) } : {}),
         ...(t.end ? { endedAt: new Date(now) } : {}),
       })
       .where(eq(replayStreams.id, s.id));

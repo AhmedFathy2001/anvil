@@ -6973,6 +6973,8 @@ export const replayStreams = pgTable(
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
     /** The most watching at once. */
     peakViewers: integer('peak_viewers').notNull().default(0),
+    /** drizzle/0370. The map regions the streamer's Reel reported, with their tick times ([[region, atMs]], the last few); read only as of the delay. */
+    activityTrail: jsonb('activity_trail'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
