@@ -7029,6 +7029,50 @@ export const replayStreams = pgTable(
   ],
 );
 
+/**
+ * Group view (lib/liveGroup, drizzle/0378): streamers who watch as one scene, a raid team or the two sides of a
+ * clan-vs-clan. Grouping is explicit: the owner asks ("co-stream with…") and each member accepts; nobody is
+ * put in a group by detection. A member's stream is their newest running one, whichever it is.
+ */
+export const replayStreamGroups = pgTable(
+  'replay_stream_groups',
+  {
+    id: serial('id').primaryKey(),
+    /** Its address, /live/group/<key> (22 characters, like a stream's). */
+    key: text('key').notNull(),
+    ownerUserId: integer('owner_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** 'raid' | 'cvc' (lib/liveGroupRules). */
+    kind: text('kind').notNull().default('raid'),
+    title: text('title').notNull(),
+    /** Clan vs clan: the event it is for, when there is one. */
+    eventId: integer('event_id').references(() => events.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('replay_stream_groups_key_unique').on(t.key), index('replay_stream_groups_owner_idx').on(t.ownerUserId)],
+);
+
+/** Who is in a group: asked by the owner (`invitedBy`), in once they accept (`acceptedAt`). */
+export const replayStreamGroupMembers = pgTable(
+  'replay_stream_group_members',
+  {
+    groupId: integer('group_id')
+      .notNull()
+      .references(() => replayStreamGroups.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Clan vs clan: which side (0 or 1); a raid team is all 0. */
+    side: smallint('side').notNull().default(0),
+    invitedBy: integer('invited_by').references(() => users.id, { onDelete: 'set null' }),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index('replay_stream_group_members_user_idx').on(t.userId)],
+);
+
 /** One batch of a live stream: gzipped replay JSON of a few ticks; a key batch's first tick carries the whole interface. */
 export const replayStreamBatches = pgTable(
   'replay_stream_batches',
