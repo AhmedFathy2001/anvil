@@ -130,6 +130,14 @@ export const MEMBER_SETTINGS: readonly MemberSettingEntry[] = [
     section: POSTS_SECTION,
   },
   {
+    id: 'drop-marker',
+    label: 'Drop marker',
+    description: 'Outline tracked bingo drops on the floor so proof screenshots show exactly what dropped.',
+    keywords: ['drop', 'drops', 'marker', 'highlight', 'floor', 'ground', 'loot', 'outline', 'proof', 'screenshot'],
+    href: `${POSTS}#drop-marker`,
+    section: POSTS_SECTION,
+  },
+  {
     id: 'screenshot-privacy',
     label: 'Screenshot privacy',
     description: 'Hide private messages, public chat, clan chat, friends chat or group chat in every screenshot the plugin takes.',

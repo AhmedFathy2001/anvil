@@ -174,6 +174,18 @@ function tileBody(c: Credit, board: FactBoard, img: string | null, proof: Record
   };
 }
 
+/**
+ * A drop's stamp line names the item(s) that dropped, then the tile: "Twisted bow  ×1  for Raids
+ * uniques  (2/3)". Unnamed ids (no item data to hand) fall back to the tile alone, as before.
+ */
+export function dropDetail(c: Credit, nameOf: (id: number) => string | undefined): string {
+  const names = [...new Set((c.got ?? []).map(nameOf).filter((n): n is string => !!n))];
+  const tail = `×${c.amount}  (${c.have}/${c.of})`;
+  if (!names.length) return `${c.label}  ${tail}`;
+  const items = names.length > 3 ? `${names.slice(0, 3).join(', ')} +${names.length - 3}` : names.join(', ');
+  return items.toLowerCase() === c.label.toLowerCase() ? `${items}  ${tail}` : `${items}  ${tail}  for ${c.label}`;
+}
+
 /** A note with the ToA invocation read behind it appended (lib/toaPartyReads partyNote), within the 500 limit. */
 function withInvNote(note: string | null | undefined, c: Credit): string | null | undefined {
   if (!c.invNote) return note;
@@ -202,6 +214,7 @@ function note(c: Credit, unit: string): string {
  * @param units kill tile id → its noun ("kill", "lap")
  * @param pendingKey the batch's screenshot is on its way (lib/proofAfter): every body that would have
  *   carried it carries this key instead, and is filed as if it had it
+ * @param nameOf item id → its in-game name, so a drop's stamp names what dropped
  */
 export function planSubmissions(
   credits: Credit[],
@@ -211,6 +224,7 @@ export function planSubmissions(
   coop: Coop | null,
   units: Map<number, string> = new Map(),
   pendingKey: string | null = null,
+  nameOf: (id: number) => string | undefined = () => undefined,
 ): PlannedSubmission[] {
   const out: PlannedSubmission[] = [];
   const shot = !!img || !!pendingKey;
@@ -243,7 +257,7 @@ export function planSubmissions(
         : {}),
     };
     const detail =
-      c.kind === 'value' ? `${c.label}  ${formatGp(c.amount)}` : `${c.label}  ×${c.amount}  (${c.have}/${c.of})`;
+      c.kind === 'value' ? `${c.label}  ${formatGp(c.amount)}` : c.kind === 'drop' ? dropDetail(c, nameOf) : `${c.label}  ×${c.amount}  (${c.have}/${c.of})`;
     const withProof = (amount: number) => ({
       ...base,
       amount,

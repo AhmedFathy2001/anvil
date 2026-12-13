@@ -316,6 +316,8 @@ export interface Credit {
   amount: number;
   /** Per-item collection tiles and "different items" pools name the item. */
   itemId?: number;
+  /** Drop credits: the item ids that actually dropped (the proof stamp names them). */
+  got?: number[];
   /** Progress after this credit, in the unit the tile's row shows. */
   have: number;
   of: number;
@@ -690,7 +692,7 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
       const [have, of] = perItem
         ? collectionProgress(drop.itemRequirements!, drop.groupMode, drop.setsRequired)
         : [drop.currentAmount, drop.requiredAmount];
-      out.credits.push({ kind: 'drop', tileId: drop.tileId, label: drop.label, amount, itemId: trackingItemId, have, of: contest ? 1_000_000_000 : of, board: drop.board, inferred: fact.inf ?? null, ...(toa ? { judged: true as const } : {}), ...invos });
+      out.credits.push({ kind: 'drop', tileId: drop.tileId, label: drop.label, amount, itemId: trackingItemId, got: [itemId], have, of: contest ? 1_000_000_000 : of, board: drop.board, inferred: fact.inf ?? null, ...(toa ? { judged: true as const } : {}), ...invos });
     }
   }
 }
@@ -1107,7 +1109,7 @@ export function coalesce(credits: Credit[]): Credit[] {
     const had = byKey.get(key);
     // A timed fight (survival, 'longest') is its own run, with its own length: never merged.
     if (!had || c.kind === 'value' || c.kind === 'tile' || c.kind === 'raid' || c.sec != null) {
-      const copy = { ...c, parts: c.parts ? [...c.parts] : undefined, fi: c.fi ? [...c.fi] : undefined };
+      const copy = { ...c, parts: c.parts ? [...c.parts] : undefined, fi: c.fi ? [...c.fi] : undefined, got: c.got ? [...c.got] : undefined };
       if (!had) byKey.set(key, copy);
       out.push(copy);
       continue;
@@ -1117,6 +1119,7 @@ export function coalesce(credits: Credit[]): Credit[] {
     had.of = c.of;
     if (c.parts) had.parts = [...(had.parts ?? []), ...c.parts];
     if (c.inferred) had.inferred = c.inferred;
+    for (const g of c.got ?? []) if (!had.got?.includes(g)) (had.got ??= []).push(g);
     if (c.invNote && !had.invNote?.includes(c.invNote)) had.invNote = had.invNote ? `${had.invNote} ${c.invNote}` : c.invNote;
     // A batch of kills from several fights: the cheapest of them is its result (each passed its rules).
     if (c.gp != null && (had.gp == null || c.gp < had.gp)) {

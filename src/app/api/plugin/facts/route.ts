@@ -1,7 +1,7 @@
 import { POST as submitRoute } from '@/app/api/events/[eventId]/submissions/route';
 import { boardFor, loadTrackedConfig, type TrackedConfig } from '@/lib/pluginFacts/load';
 import { coalesce, matchFacts, trackedTileIds, type Credit } from '@/lib/pluginFacts/match';
-import { gearCheckForTiles, loadGearCheck } from '@/lib/gearCheck';
+import { gearCheckForTiles, itemNames, loadGearCheck } from '@/lib/gearCheck';
 import { competeLines } from '@/lib/competeSettle';
 import { MAX_FACTS, parseFacts, parseLefts, parseToaReads } from '@/lib/pluginFacts/parse';
 import { breakStreaksOnDeaths } from '@/lib/deathlessStreakDb';
@@ -235,7 +235,9 @@ export async function POST(request: Request) {
   const proof = body?.proof && typeof body.proof === 'object' ? (body.proof as Record<string, unknown>) : null;
   const coop = body?.coop && typeof body.coop === 'object' ? (body.coop as Coop) : null;
   const units = new Map((cfg.trackedKills ?? []).map((k) => [k.tileId, k.unit?.trim() || 'kill']));
-  const plans = planSubmissions(credits, (c: Credit) => boardFor(cfg, c.board), img, proof, coop, units, pendingKey);
+  // A drop's stamp names what dropped (lib/pluginFacts/plan dropDetail); no item data = the tile alone.
+  const names = credits.some((c) => c.got?.length) ? await itemNames().catch(() => null) : null;
+  const plans = planSubmissions(credits, (c: Credit) => boardFor(cfg, c.board), img, proof, coop, units, pendingKey, (id) => names?.get(id));
 
   // One at a time, and a bounded number per request: same-tile credits must land in order (the
   // completion check reads the previous one), and one request must not fan out without limit.

@@ -1034,6 +1034,16 @@ export function PluginPostsPanel({ initial, recording = true }: { initial: Emiss
       </PrefGroup>
       )}
 
+      <PrefGroup title="Drop marker" summary="Point out tracked drops on the floor." id="drop-marker">
+        <Checkbox
+          checked={p.markDrops}
+          onChange={(v) => save({ markDrops: v })}
+          disabled={busy}
+          label="Mark tracked drops on the floor"
+          description="When a drop counts for one of your bingo tiles, the plugin outlines it on the ground and names it for a few seconds, so the proof screenshot shows exactly what dropped."
+        />
+      </PrefGroup>
+
       <PrefGroup title="Screenshot privacy" summary="Which chat is left out of screenshots." id="screenshot-privacy">
         <p className="max-w-[70ch] text-[12.5px] text-text-muted">
           Ticked chat is left out of every screenshot your plugin takes, bingo proofs and Discord posts alike. Game messages, broadcasts and Anvil&rsquo;s own lines always stay in.
