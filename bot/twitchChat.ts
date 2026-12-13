@@ -1,5 +1,6 @@
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
-// anvil-twitch-bot: answers `!join` in the Twitch chat of creator spaces that switched it on.
+// anvil-twitch-bot: answers `!join` in the Twitch chat of creator spaces that switched it on, and a
+// streamer's own `!stats`, `!board`, `!pb` and `!anvil` (lib/streamTools) where they switched those on.
 //
 // Twitch's current chat-bot path, not IRC (legacy):
 //   READ  — EventSub `channel.chat.message` over a WebSocket (wss://eventsub.wss.twitch.tv/ws), one
@@ -28,6 +29,7 @@ import {
   cleanChatMessage,
   joinTriggerOf,
   type BotChannelsAnswer,
+  type BotCommandAnswer,
   type BotJoinAnswer,
 } from '../src/lib/twitchBot/wire.ts';
 
@@ -63,6 +65,8 @@ if (!secret) {
 }
 const sitePass = botSecret(secret);
 const limiter = new ReplyLimiter({ channelMs: Number(process.env.TWITCH_BOT_COOLDOWN_MS) || undefined });
+/** Stream tools commands: one answer per command per channel every 15 s (lib/streamTools COMMAND_COOLDOWN_MS); its global budget plus `!join`'s stays at Twitch's 20 sends per 30 s for a bot that is not a mod. */
+const commandLimiter = new ReplyLimiter({ channelMs: 15_000, globalMax: 5 });
 
 // ── Tokens ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -186,8 +190,11 @@ async function onFrame(frame: unknown): Promise<void> {
   recent.add(t.messageId);
   if (recent.size > 1000) recent.delete(recent.values().next().value as string);
   if (!subs.has(t.broadcasterId)) return;
-  if (!limiter.take(t.broadcasterId, Date.now())) return;
-  const answer = await askSite<BotJoinAnswer>(`op=join&broadcaster=${encodeURIComponent(t.broadcasterId)}`);
+  if (t.cmd === 'join' ? !limiter.take(t.broadcasterId, Date.now()) : !commandLimiter.take(`${t.broadcasterId}:${t.cmd}`, Date.now())) return;
+  const answer =
+    t.cmd === 'join'
+      ? await askSite<BotJoinAnswer>(`op=join&broadcaster=${encodeURIComponent(t.broadcasterId)}`)
+      : await askSite<BotCommandAnswer>(`op=cmd&broadcaster=${encodeURIComponent(t.broadcasterId)}&cmd=${t.cmd}`);
   if (!answer?.reply) return;
   const res = await helix('/chat/messages', {
     method: 'POST',
@@ -201,7 +208,7 @@ async function onFrame(frame: unknown): Promise<void> {
   if (!res.ok || d?.data?.[0]?.is_sent === false) {
     log('bot.send-dropped', { broadcaster: t.broadcasterId, status: res.status, reason: d?.data?.[0]?.drop_reason?.code ?? null });
   } else {
-    log('bot.replied', { broadcaster: t.broadcasterId });
+    log('bot.replied', { broadcaster: t.broadcasterId, cmd: t.cmd });
   }
 }
 

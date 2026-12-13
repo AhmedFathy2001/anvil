@@ -7616,3 +7616,24 @@ export const liveFollows = pgTable(
   (t) => [primaryKey({ columns: [t.followerId, t.streamerId] }), index('live_follows_streamer_idx').on(t.streamerId)],
 );
 export type LiveFollow = typeof liveFollows.$inferSelect;
+
+/**
+ * A streamer's tools on their own platform (lib/streamTools): the OBS overlay key and layers, which
+ * platforms' chats answer !stats / !board / !pb / !anvil, and the Twitch panel extension. One row a
+ * person, made the first time they open "Your stream tools". `stats` is the small running tally of
+ * the current Anvil live stream (kills and fight times from its game messages), folded in as batches
+ * arrive and reset when a new stream starts; read back as of the stream's delay everywhere but the
+ * overlay (lib/streamTools/rules statsAsOf).
+ */
+export const streamTools = pgTable('stream_tools', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  /** The overlay URL's secret (32 url-safe chars); null until made, replaced by "New link". */
+  overlayKey: text('overlay_key'),
+  /** { board, ticker, splits, drop }: which overlay layers draw. */
+  layers: jsonb('layers').$type<Record<string, boolean>>().notNull().default({}),
+  twitchBot: boolean('twitch_bot').notNull().default(false),
+  kickBot: boolean('kick_bot').notNull().default(false),
+  twitchPanel: boolean('twitch_panel').notNull().default(false),
+  stats: jsonb('stats'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('stream_tools_overlay_key_unique').on(t.overlayKey)]);

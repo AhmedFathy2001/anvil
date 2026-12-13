@@ -36,6 +36,7 @@ import { edgeClientIp } from '../src/lib/clientIp.ts';
 import { LiveHub, type LiveFetched } from '../src/lib/push/liveRoom.ts';
 import { parseLiveNotice, parseLiveRevoke } from '../src/lib/push/liveWire.ts';
 import { liveSocketMaxMs, STREAM_TICKET_TTL_MS, streamTicketKey, verifyStreamTicket } from '../src/lib/push/streamTicket.ts';
+import { StreamOverlayRooms, parseStreamOverlayNotice } from '../src/lib/push/streamOverlayRoom.ts';
 
 const PATH = '/api/plugin/push/ws';
 const CHANNEL = 'anvil_push';
@@ -93,6 +94,25 @@ async function overlayEvent(overlayKey: string): Promise<number | 'unknown' | 'e
 }
 
 /**
+ * The streamer a stream-tools overlay key opens (lib/streamTools, api/internal/push/stream-overlay), as
+ * overlayEvent: 'unknown' only on the site's 404 (unknown key, replaced, or the tools closed to them).
+ */
+async function streamOverlayOwner(overlayKey: string): Promise<number | 'unknown' | 'error'> {
+  try {
+    const res = await fetch(`${site}/api/internal/push/stream-overlay?key=${encodeURIComponent(overlayKey)}`, {
+      headers: { 'x-push-secret': siteSecret },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 404) return 'unknown';
+    if (!res.ok) return 'error';
+    const body = (await res.json()) as { userId?: unknown };
+    return Number.isInteger(body.userId) ? (body.userId as number) : 'error';
+  } catch {
+    return 'error';
+  }
+}
+
+/**
  * People and names whose Supporter colours may have moved: the site works out what did and, if
  * anything, stores a version whose delta comes back as a 'flairv' NOTIFY (lib/chatFlairFeed).
  */
@@ -135,6 +155,8 @@ async function gainTiles(eventId: number, teamId: number): Promise<number[] | nu
 const flairGather = new FlairGather((p, n) => void refreshFlair(p, n));
 
 const hub = new ViewHub({ fetchView, minGapMs: Number(process.env.PUSH_MIN_GAP_MS) || undefined });
+/** Streamers' own OBS overlays (lib/push/streamOverlayRoom): a nudge per tally change. */
+const streamOverlays = new StreamOverlayRooms();
 /** Chat relay rooms (lib/push/relay): in memory only, from each ticket; a restart empties them and plugins reconnect into them. */
 const relay = new RelayHub(relayKey(secret));
 /** Live gains (lib/push/gain): each pick to the rest of the team at once, nothing written. */
@@ -200,7 +222,7 @@ const server = http.createServer((req, res) => {
   if (req.url === '/healthz') {
     // 503 while draining or stopping: Caddy's active check takes this slot out before its SIGTERM.
     res.writeHead(stopping || existsSync(DRAIN_FILE) ? 503 : 200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, clients: hub.size, overlays: hub.watching, relay: relay.size, gains: gains.size, voice: voice.size, voiceBytes: voice.bytes, live: live.size, liveViewers: live.viewers, liveSent: live.sent, liveBytes: live.sentBytes, db: listening }));
+    res.end(JSON.stringify({ ok: true, clients: hub.size, overlays: hub.watching, streamOverlays: streamOverlays.size, relay: relay.size, gains: gains.size, voice: voice.size, voiceBytes: voice.bytes, live: live.size, liveViewers: live.viewers, liveSent: live.sent, liveBytes: live.sentBytes, db: listening }));
     return;
   }
   res.writeHead(404).end();
@@ -240,7 +262,13 @@ server.on('upgrade', (req, socket, head) => {
   // A stream overlay (a browser: it can't send the plugin's Authorization header) on the same path.
   const overlayKey = url.searchParams.get('overlay');
   if (url.pathname === PATH && !ticket && overlayKey != null) {
-    void acceptOverlay(req, socket, head, overlayKey);
+    void acceptOverlay(req, socket, head, overlayKey, 'event');
+    return;
+  }
+  // A streamer's own overlay (lib/streamTools): the same caps, its own key and room.
+  const streamOverlayKey = url.searchParams.get('streamOverlay');
+  if (url.pathname === PATH && !ticket && streamOverlayKey != null) {
+    void acceptOverlay(req, socket, head, streamOverlayKey, 'stream');
     return;
   }
   const verified = url.pathname === PATH && ticket ? verifyTicket(ticket, key, Date.now()) : null;
@@ -519,7 +547,7 @@ function refuse(overlayKey: string): void {
   refused.set(overlayKey, Date.now() + REFUSED_TTL_MS);
 }
 
-async function acceptOverlay(req: http.IncomingMessage, socket: Duplex, head: Buffer, overlayKey: string) {
+async function acceptOverlay(req: http.IncomingMessage, socket: Duplex, head: Buffer, overlayKey: string, kind: 'event' | 'stream') {
   const ip = clientIp(req);
   const open = overlaysByIp.get(ip) ?? 0;
   if (!OVERLAY_KEY.test(overlayKey) || isRefused(overlayKey)) {
@@ -549,7 +577,7 @@ async function acceptOverlay(req: http.IncomingMessage, socket: Duplex, head: Bu
   lookups++;
   let found: number | 'unknown' | 'error';
   try {
-    found = await overlayEvent(overlayKey);
+    found = kind === 'event' ? await overlayEvent(overlayKey) : await streamOverlayOwner(overlayKey);
   } finally {
     lookups--;
   }
@@ -568,7 +596,9 @@ async function acceptOverlay(req: http.IncomingMessage, socket: Duplex, head: Bu
     ws.on('error', () => ws.terminate());
     ws.on('message', () => ws.close(1003, 'listen only'));
     ws.send(JSON.stringify({ t: 'hello' }));
-    const stop = hub.watch(eventId, { send: (m) => ws.readyState === ws.OPEN && ws.send(m) });
+    const send = (m: string) => ws.readyState === ws.OPEN && ws.send(m);
+    // eventId is the streamer's user id for a stream overlay.
+    const stop = kind === 'event' ? hub.watch(eventId, { send }) : streamOverlays.join(eventId, send);
     const expiry = setTimeout(() => ws.close(4001, 'reconnect'), OVERLAY_MAX_MS);
     ws.on('close', () => {
       clearTimeout(expiry);
@@ -795,6 +825,12 @@ async function listen(): Promise<void> {
       live.notice(batch);
       // At No delay it may go at once, not at the next tick of the pump.
       if (batch.delayMs === 0) void live.pump();
+      return;
+    }
+    // A streamer's tally moved (lib/streamTools/db nudgeOverlay): their OBS overlays fetch again.
+    const overlayUser = parseStreamOverlayNotice(n.payload);
+    if (overlayUser != null) {
+      streamOverlays.nudge(overlayUser);
       return;
     }
     // Staff's relay switch (lib/chatRelay setRelayOn).
