@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
+import ActionMenu from '@/components/ActionMenu';
 import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
+import { useClanHref } from '@/lib/useClanPath';
 import Replay3DViewer, { warmSessionStretch, type ViewerScene } from '@/components/Replay3DViewer';
 import SoundControls from '@/components/replay3d/SoundControls';
 import HideChips from '@/components/replay3d/HideChips';
@@ -12,6 +14,9 @@ import PcPublicNote from '@/components/voice/PcPublicNote';
 import TrackMixer from '@/components/voice/TrackMixer';
 import { useLiveVoice } from '@/components/voice/useVoice';
 import { Icon } from '@/components/studio/icons';
+import LiveAvatar from '@/components/live/LiveAvatar';
+import LiveFollowButton from '@/components/live/LiveFollowButton';
+import type { LiveWho } from '@/lib/liveViewerMeta';
 import { clanFetch } from '@/lib/clanFetch';
 import { liveCaptureHandle } from '@/lib/voice/capture';
 import {
@@ -54,6 +59,7 @@ import {
   liveEndLine,
   liveKeyAction,
   liveMoments,
+  livePath,
   momentAt,
   momentsSeen,
   nextCamera,
@@ -66,7 +72,7 @@ import {
 } from '@/lib/liveViewerRules';
 
 import LiveHostBar, { LiveHostBadge, type LiveHost, type LiveVoiceKind } from './LiveHostBar';
-import LiveRail, { Diamond } from './LiveRail';
+import LiveRail, { Diamond, LIVE_REPORT_EVENT } from './LiveRail';
 
 /** A random id this browser keeps for the stream, only so the viewer count counts it once. */
 function viewerId(): string {
@@ -143,6 +149,8 @@ interface LivePlayerProps {
   clipCount?: number;
   /** The streamer or one of their mods (read on the server, lib/liveHost): the host bar shows. */
   host?: LiveHost | null;
+  /** Who is streaming, for this viewer (lib/liveViewerMeta liveWho): picture, clan, follow. */
+  who?: LiveWho | null;
 }
 
 /**
@@ -153,8 +161,9 @@ export default function LivePlayer(props: LivePlayerProps) {
   return <StreamPlayer key={props.initial.key} {...props} />;
 }
 
-function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null }: LivePlayerProps) {
+function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null }: LivePlayerProps) {
   const key = initial.key;
+  const sharePath = livePath(initial);
   const [camera, setCamera] = useState<LiveCamera>('theirs');
   const [followKey, setFollowKey] = useState<string | null>(null);
   const [followOpen, setFollowOpen] = useState(false);
@@ -172,6 +181,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   // (narrower), the control bar (full screen, where the header folds away).
   const wide = useMedia('(min-width: 1280px)');
   const midUp = useMedia('(min-width: 768px)');
+  // Phones: Follow, Share and sound move under the picture (one copy at a time, so sound has one owner).
+  const phone = useMedia('(max-width: 639px)');
   // `headMs`: the game time on screen (null before the picture starts): only moments it has played show.
   const [moments, setMoments] = useState<{ list: LiveMoment[]; firstMs: number; newestMs: number; headMs: number | null }>({ list: [], firstMs: 0, newestMs: 0, headMs: null });
   // What the rAF loop checks against: the moments held and how many of them were last shown.
@@ -816,71 +827,97 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     <div ref={root} className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="live-player" data-theatre={theatre ? '1' : undefined}>
       {/* Hidden: the stage's picture, streamed in for picture in picture. */}
       <video ref={pipVideo} muted playsInline className="hidden" aria-hidden />
-      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 ${full ? 'h-0 overflow-hidden border-0' : 'h-11'}`}>
+      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 sm:gap-3 ${full ? 'h-0 overflow-hidden border-0' : 'h-14'}`} data-testid="live-header">
         {onBack ? (
           <button type="button" onClick={onBack} className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="What’s on">
             <Icon name="back" size={15} />
-            <span className="max-sm:hidden">What’s on</span>
+            <span className="max-lg:hidden">What’s on</span>
           </button>
         ) : (
           <ClanLink href="/live" className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="Live now">
             <Icon name="back" size={15} />
-            <span className="max-sm:hidden">Live now</span>
+            <span className="max-lg:hidden">Live now</span>
           </ClanLink>
         )}
-        <span aria-hidden className="h-5 w-px bg-card-border" />
-        <h1 className="min-w-0 truncate text-sm font-semibold">{initial.rsn}</h1>
-        <BetaTag />
-        {!ended && live ? (
-          <span className="inline-flex items-center gap-1.5 rounded bg-accent-red/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent-red" data-testid="live-pill">
-            <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
-            Live
-          </span>
-        ) : (
-          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-text-muted" data-testid="live-ended">
-            {ended ? 'Ended' : 'Ending'}
-          </span>
-        )}
+        <LiveAvatar name={initial.rsn} avatar={who?.avatar} rankIcon={who?.rankIcon} size={34} className="max-sm:hidden" />
+        <div className="min-w-0 max-sm:flex-1">
+          <div className="flex min-w-0 items-center gap-2">
+            <h1 className="min-w-0 truncate text-[15px] font-semibold leading-tight">{initial.rsn}</h1>
+            {!ended && live ? (
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-accent-red px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white" data-testid="live-pill">
+                <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                Live
+              </span>
+            ) : (
+              <span className="shrink-0 rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-text-muted" data-testid="live-ended">
+                {ended ? 'Ended' : 'Ending'}
+              </span>
+            )}
+            <BetaTag />
+          </div>
+          <p className="flex min-w-0 items-center gap-1.5 truncate text-xs leading-tight text-text-muted">
+            {who?.clan && (
+              <ClanLink href={`/c/${who.clan.slug}`} className="shrink-0 hover:text-gold" title={`${who.clan.name} on Anvil`}>
+                {who.clan.name}
+                <span className="max-sm:hidden">,</span>
+              </ClanLink>
+            )}
+            <span className="truncate max-sm:hidden" data-testid="live-delay">
+              {[who?.clan ? delay.toLowerCase() : delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`].filter(Boolean).join(', ')}
+            </span>
+          </p>
+        </div>
         {host && <LiveHostBadge role={host.role} live={!ended && live} viewers={viewers} />}
-        <span className="hidden text-xs text-text-muted sm:inline" data-testid="live-delay">
-          {delay}
-        </span>
-        <ClanLink href="/replays/plugins" className="hidden text-xs text-text-muted hover:text-gold xl:inline" title="Ask for a RuneLite plugin to show in replays and streams">
-          Request a plugin
-        </ClanLink>
-        {camPlace === 'header' && <span className="ml-auto flex items-center gap-2">{cameraControls(false)}</span>}
+        {camPlace === 'header' && <span className="ml-2 flex items-center gap-2">{cameraControls(false)}</span>}
         {theatre && chatOut && (
           <span className="inline-flex items-center gap-1.5 text-xs text-text-muted max-md:hidden">
             <Icon name="link" size={13} />
             Chat is in its own window
           </span>
         )}
-        {/* The host's badge carries the count. */}
-        <span className={`ml-auto text-xs tabular-nums text-text-muted ${host ? 'invisible' : ''}`} data-testid="live-viewers">
-          {viewers === 1 ? '1 watching' : `${viewers} watching`}
-        </span>
-        <SoundControls heardDefault={ownerHeard} />
-        <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />
-        <span aria-hidden className="mx-1 h-5 w-px bg-card-border max-sm:hidden" />
-        <span className="flex items-center gap-1.5 max-sm:hidden">
-          <SquareBtn label="Theatre (T)" on={theatre} onClick={() => setTheatre((t) => !t)} testid="live-theatre">
-            <svg viewBox="0 0 24 24" width={15} height={15} fill="currentColor" aria-hidden>
-              <path d="M3 6h18v12H3zm2 2v8h14V8z" />
-            </svg>
-          </SquareBtn>
-          {pipOk && (
-            <SquareBtn label="Picture in picture (P)" on={pip} onClick={() => void togglePip()} testid="live-pip">
+        <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          {phone ? null : (
+            <>
+              {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact={!midUp} />}
+              <ShareButton path={host?.path ?? sharePath} />
+              <SoundControls heardDefault={ownerHeard} />
+            </>
+          )}
+          <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />
+          <span aria-hidden className="mx-0.5 h-5 w-px bg-card-border max-sm:hidden" />
+          <span className="flex items-center gap-1.5 max-sm:hidden">
+            <SquareBtn label="Theatre (T)" on={theatre} onClick={() => setTheatre((t) => !t)} testid="live-theatre">
               <svg viewBox="0 0 24 24" width={15} height={15} fill="currentColor" aria-hidden>
-                <path d="M3 5h18v14H3zm2 2v10h14V7zm6 4h7v5h-7z" />
+                <path d="M3 6h18v12H3zm2 2v8h14V8z" />
               </svg>
             </SquareBtn>
-          )}
-          <SquareBtn label="Full screen (F)" on={full} onClick={toggleFull} testid="live-full">
-            <Icon name={full ? 'exitFullscreen' : 'fullscreen'} size={15} />
-          </SquareBtn>
-          <SquareBtn label="Keyboard shortcuts (?)" on={help} onClick={() => setHelp((h) => !h)} testid="live-keys">
-            <Icon name="keyboard" size={15} />
-          </SquareBtn>
+            {pipOk && (
+              <SquareBtn label="Picture in picture (P)" on={pip} onClick={() => void togglePip()} testid="live-pip">
+                <svg viewBox="0 0 24 24" width={15} height={15} fill="currentColor" aria-hidden>
+                  <path d="M3 5h18v14H3zm2 2v10h14V7zm6 4h7v5h-7z" />
+                </svg>
+              </SquareBtn>
+            )}
+            <SquareBtn label="Full screen (F)" on={full} onClick={toggleFull} testid="live-full">
+              <Icon name={full ? 'exitFullscreen' : 'fullscreen'} size={15} />
+            </SquareBtn>
+          </span>
+          <ActionMenu
+            ariaLabel="More"
+            triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md border border-card-border text-text-muted hover:border-gold/50 hover:text-gold"
+            label={
+              <svg viewBox="0 0 24 24" width={15} height={15} fill="currentColor" aria-hidden>
+                <circle cx="5" cy="12" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="19" cy="12" r="1.8" />
+              </svg>
+            }
+            items={[
+              { label: 'Keyboard shortcuts', onClick: () => setHelp((h) => !h) },
+              { label: 'Ask for a RuneLite plugin to show', onClick: () => window.open('/replays/plugins', '_blank', 'noopener') },
+              ...(signedIn && showRail && host?.role !== 'owner' ? [{ label: 'Report this stream', separatorBefore: true, variant: 'danger' as const, onClick: () => window.dispatchEvent(new Event(LIVE_REPORT_EVENT)) }] : []),
+            ]}
+          />
         </span>
       </header>
       {host && !full && <LiveHostBar streamKey={key} host={host} ended={ended} voice={voiceKinds} onDelay={setDelayMs} />}
@@ -890,9 +927,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <main className="relative min-h-[240px] flex-1 overflow-hidden bg-black" data-testid="live-stage">
+      <div className={`flex min-h-0 flex-1 ${showRail ? 'max-lg:flex-col' : ''}`}>
+        <div className={`flex min-w-0 flex-col ${showRail ? 'max-lg:flex-none lg:flex-1' : 'flex-1'}`}>
+          <main className={`relative overflow-hidden bg-black ${showRail ? 'max-lg:aspect-video max-lg:max-h-[45vh] lg:min-h-[240px] lg:flex-1' : 'min-h-[240px] flex-1'}`} data-testid="live-stage">
             {slots.map((w, i) =>
               w ? (
                 <div key={w.n} data-slot={i} className={`absolute inset-0 isolate ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
@@ -933,55 +970,27 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             )}
             {toast && !ended && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
             {help && <LiveShortcuts onClose={() => setHelp(false)} />}
-            {ended && (
-              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 px-4 text-center" data-testid="live-over">
-                <p className="text-sm font-semibold text-white">{liveEndLine(initial.rsn, loggedOut)}</p>
-                <p className="text-xs text-white/60">Started {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.</p>
-                <div className="flex flex-wrap justify-center gap-2">
-                  {sessionId != null && (
-                    <ClanLink href={`/replay/session/${sessionId}`} className="rounded border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold hover:bg-gold/20">
-                      Watch your recording
-                    </ClanLink>
-                  )}
-                  <ClanLink href="/live" className="rounded border border-card-border px-3 py-1.5 text-xs font-semibold text-white/80 hover:border-gold/50 hover:text-gold">
-                    Who else is live
-                  </ClanLink>
-                </div>
-              </div>
-            )}
+            {ended && <EndedCard streamKey={key} rsn={initial.rsn} who={who} signedIn={signedIn} loggedOut={loggedOut} started={started} sessionId={sessionId} />}
             {!ended && !pip && ui.reconnecting && !ui.catching && (
-              <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="live-reconnecting">
-                Reconnecting…
+              <StageNote testid="live-reconnecting" tone="warn">
+                Reconnecting. The picture carries on from where it was.
+              </StageNote>
+            )}
+            {!ended && !pip && ui.waiting && !slots[0] && !slots[1] && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 px-6 text-center" data-testid="live-buffering">
+                <LiveAvatar name={initial.rsn} avatar={who?.avatar} rankIcon={who?.rankIcon} size={56} />
+                <p className="text-sm font-semibold text-white">Building {initial.rsn}’s game</p>
+                <p className="max-w-xs text-xs text-text-muted">The stream shows {delay.toLowerCase()}, so it starts a moment after you arrive.</p>
+                <span aria-hidden className="h-1 w-40 overflow-hidden rounded-full bg-white/10">
+                  <span className="block h-full w-1/3 animate-pulse rounded-full bg-gold/70" />
+                </span>
               </div>
             )}
-            {!ended && !pip && (ui.catching || (ui.waiting && !slots[0] && !slots[1])) && (
-              <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="live-buffering">
-                {ui.waiting && !slots[0] && !slots[1] ? `Starting soon: the stream shows with ${delay.toLowerCase()}.` : 'Catching up…'}
-              </div>
-            )}
+            {!ended && !pip && ui.catching && !(ui.waiting && !slots[0] && !slots[1]) && <StageNote testid="live-buffering">Catching up…</StageNote>}
           </main>
 
           {!ended && (slots[0] || slots[1]) && (
-            <footer className="relative z-20 flex h-12 shrink-0 items-center gap-2.5 border-t border-card-border bg-brown-dark px-3" data-testid="live-controls">
-              <button
-                type="button"
-                onClick={togglePlay}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-card-border text-white/80 hover:border-gold hover:text-gold"
-                aria-label={ui.playing ? 'Pause' : 'Play'}
-              >
-                <Icon name={ui.playing ? 'pause' : 'play'} size={13} />
-              </button>
-              <button
-                type="button"
-                onClick={() => step(-LIVE_STEP_MS)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-card-border px-2.5 text-xs text-white/80 hover:border-gold hover:text-gold"
-                aria-label="Back 10 seconds"
-                title="Back 10 s (left arrow)"
-                data-testid="live-back10"
-              >
-                <BackTen />
-                10 s
-              </button>
+            <footer className="relative z-20 shrink-0 border-t border-card-border bg-brown-dark px-3 pb-2 pt-1.5" data-testid="live-controls">
               <div
                 ref={bar}
                 role="slider"
@@ -990,7 +999,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                 aria-valuemax={100}
                 aria-valuenow={0}
                 tabIndex={0}
-                className="relative mx-1 h-1.5 flex-1 cursor-pointer rounded-full bg-white/10"
+                className="group relative mb-2 h-1.5 cursor-pointer rounded-full bg-white/10 hover:h-2"
                 onPointerDown={(e) => {
                   e.currentTarget.setPointerCapture(e.pointerId);
                   seekTo(e.clientX);
@@ -1017,41 +1026,64 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                   );
                 })}
               </div>
-              {ui.behind ? (
-                <button type="button" onClick={goLive} className="rounded-md border border-gold/50 bg-gold/10 px-2.5 py-1.5 text-xs font-semibold text-gold hover:bg-gold/20" data-testid="live-go">
-                  Go to live
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={togglePlay}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-card-border text-foreground/85 hover:border-gold hover:text-gold"
+                  aria-label={ui.playing ? 'Pause' : 'Play'}
+                >
+                  <Icon name={ui.playing ? 'pause' : 'play'} size={13} />
                 </button>
-              ) : (
-                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-accent-red">
-                  <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-gold" />
-                  Live
-                </span>
-              )}
-              {ui.behind && <span className="hidden text-xs tabular-nums text-text-muted sm:inline">{ui.behindS} s behind</span>}
-              <button
-                type="button"
-                onClick={() => void clipThis()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-gold px-3 text-xs font-semibold text-brown-dark hover:bg-gold-light"
-                title="Clip the last 30 s (C)"
-                data-testid="live-clip"
-              >
-                <Icon name="scissors" size={13} />
-                Clip this
-              </button>
-              {camPlace === 'footer' ? (
-                <span className="flex items-center gap-2">{cameraControls(true)}</span>
-              ) : (
-                !full && (
-                  <span className="max-md:hidden">
-                    <HideChips value={hideChoices} onChange={setHideChoices} />
+                <button
+                  type="button"
+                  onClick={() => step(-LIVE_STEP_MS)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-card-border px-2.5 text-xs text-foreground/85 hover:border-gold hover:text-gold"
+                  aria-label="Back 10 seconds"
+                  title="Back 10 s (left arrow)"
+                  data-testid="live-back10"
+                >
+                  <BackTen />
+                  10 s
+                </button>
+                {ui.behind ? (
+                  <button type="button" onClick={goLive} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-gold/50 px-2.5 text-xs font-semibold text-gold hover:bg-gold/10" data-testid="live-go">
+                    Go to live
+                    <span className="font-normal tabular-nums text-text-muted max-sm:hidden">{ui.behindS} s behind</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-[#ee8075]">
+                    <span aria-hidden className="h-2 w-2 rounded-full bg-accent-red" />
+                    Live
                   </span>
-                )
-              )}
+                )}
+                <span className="ml-auto flex items-center gap-2">
+                  {camPlace === 'footer' && <span className="flex items-center gap-2">{cameraControls(true)}</span>}
+                  {!full && <HideMenu value={hideChoices} onChange={setHideChoices} />}
+                  <button
+                    type="button"
+                    onClick={() => void clipThis()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md bg-gold px-3 text-xs font-semibold text-brown-dark hover:bg-gold-light"
+                    title="Clip the last 30 s (C)"
+                    data-testid="live-clip"
+                  >
+                    <Icon name="scissors" size={13} />
+                    Clip this
+                  </button>
+                </span>
+              </div>
             </footer>
+          )}
+          {phone && !full && (
+            <div className="flex shrink-0 items-center gap-2 border-t border-card-border bg-brown-dark px-3 py-2" data-testid="live-phone-actions">
+              {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact />}
+              <ShareButton path={host?.path ?? sharePath} />
+              <SoundControls heardDefault={ownerHeard} align="left" className="ml-auto" />
+            </div>
           )}
         </div>
         {showRail && (
-          <div className="hidden w-[330px] shrink-0 lg:block">
+          <div className="min-h-0 w-full max-lg:flex-1 max-lg:border-t max-lg:border-card-border lg:w-[330px] lg:shrink-0">
             <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} />
           </div>
         )}
@@ -1149,6 +1181,168 @@ function SquareBtn({ label, on = false, onClick, children, testid }: { label: st
   );
 }
 
+/** Share the stream: the phone's share sheet where there is one, else the link copied (its canonical, clan-prefixed address). */
+function ShareButton({ path }: { path: string }) {
+  const href = useClanHref();
+  const [done, setDone] = useState(false);
+  const share = async () => {
+    const url = `${window.location.origin}${href(path)}`;
+    const nav = navigator as Navigator & { share?: (d: { url: string }) => Promise<void> };
+    if (nav.share && window.matchMedia('(pointer: coarse)').matches) {
+      await nav.share({ url }).catch(() => undefined);
+      return;
+    }
+    const ok = await navigator.clipboard?.writeText(url).then(() => true, () => false);
+    if (!ok) {
+      window.prompt('Copy the stream’s link', url);
+      return;
+    }
+    setDone(true);
+    window.setTimeout(() => setDone(false), 1800);
+  };
+  return (
+    <button
+      type="button"
+      onClick={() => void share()}
+      className="inline-flex h-8 items-center gap-1.5 rounded-md border border-card-border px-2.5 text-xs font-semibold text-foreground/85 hover:border-gold/50 hover:text-gold"
+      title="Copy the stream’s link"
+      data-testid="live-share"
+    >
+      <Icon name={done ? 'check' : 'share'} size={13} />
+      <span className="max-md:hidden">{done ? 'Copied' : 'Share'}</span>
+    </button>
+  );
+}
+
+/** What this viewer chose not to see, folded into one button: its chips open above the bar. */
+function HideMenu({ value, onChange }: { value: HideChoice[]; onChange: (next: HideChoice[]) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: PointerEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('pointerdown', off);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('pointerdown', off);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  return (
+    <span ref={box} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className={`inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs ${value.length ? 'border-gold/50 text-gold' : 'border-card-border text-foreground/85 hover:border-gold/50 hover:text-gold'}`}
+        data-testid="live-hide"
+      >
+        <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+          <path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z" />
+          <path d="M4 4l16 16" />
+        </svg>
+        Hide{value.length ? ` (${value.length})` : ''}
+      </button>
+      {open && (
+        <span className="absolute bottom-10 right-0 z-30 w-72 rounded-lg border border-card-border bg-card-bg p-3 shadow-lg shadow-black/40">
+          <span className="mb-2 block text-xs text-text-muted">Only on your screen. The streamer sees everything.</span>
+          <HideChips value={value} onChange={onChange} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** A short line over the top of the picture (catching up, reconnecting); never covers the game. */
+function StageNote({ children, testid, tone = 'plain' }: { children: React.ReactNode; testid: string; tone?: 'plain' | 'warn' }) {
+  return (
+    <div
+      className={`pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2 rounded-md border px-2.5 py-1 text-[11px] backdrop-blur-sm ${tone === 'warn' ? 'border-gold/40 bg-black/75 text-gold' : 'border-white/10 bg-black/70 text-white/85'}`}
+      data-testid={testid}
+    >
+      {children}
+    </div>
+  );
+}
+
+interface AfterStream {
+  clips: { path: string; title: string; lengthS: number | null; by: string | null }[];
+  replay: string | null;
+}
+
+/**
+ * The stream is over: the last picture stays under this card. Who it was and when, Follow, the replay
+ * when the streamer kept one (GET /api/live/:key/after, held to the recording's own gate), clips cut
+ * from it, the streamer's own recording for them, and who else is live.
+ */
+function EndedCard({ streamKey, rsn, who, signedIn, loggedOut, started, sessionId }: { streamKey: string; rsn: string; who: LiveWho | null; signedIn: boolean; loggedOut: boolean; started: Date; sessionId: number | null }) {
+  const [after, setAfter] = useState<AfterStream | null>(null);
+  useEffect(() => {
+    let off = false;
+    void clanFetch(`/api/live/${streamKey}/after`)
+      .then((r) => (r.ok ? (r.json() as Promise<AfterStream>) : null))
+      .then((j) => !off && j && setAfter(j))
+      .catch(() => undefined);
+    return () => {
+      off = true;
+    };
+  }, [streamKey]);
+  return (
+    <div className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-black/80 px-4 py-6" data-testid="live-over">
+      <div className="w-full max-w-md rounded-xl border border-card-border bg-card-bg/95 p-5 text-left shadow-xl shadow-black/50">
+        <div className="flex items-center gap-3">
+          <LiveAvatar name={rsn} avatar={who?.avatar} rankIcon={who?.rankIcon} size={44} />
+          <div className="min-w-0">
+            <p className="text-[15px] font-semibold text-foreground">{liveEndLine(rsn, loggedOut)}</p>
+            <p className="text-xs text-text-muted">Started {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>
+          </div>
+        </div>
+        {who && !who.own && (
+          <div className="mt-4 flex items-center gap-3 rounded-lg border border-card-border bg-brown-dark/60 p-3">
+            <p className="flex-1 text-xs text-text-muted">Hear when {rsn} goes live again, here and in Discord.</p>
+            <LiveFollowButton target={{ key: streamKey }} initial={who.follow} signedIn={signedIn} compact />
+          </div>
+        )}
+        {after && after.clips.length > 0 && (
+          <div className="mt-4">
+            <p className="mb-1.5 text-xs font-semibold text-text-muted">Clipped from this stream</p>
+            <ul className="space-y-1">
+              {after.clips.map((c) => (
+                <li key={c.path}>
+                  <ClanLink href={c.path} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground hover:bg-white/[0.04] hover:text-gold">
+                    <Icon name="scissors" size={12} />
+                    <span className="min-w-0 flex-1 truncate">{c.title}</span>
+                    {c.by && <span className="shrink-0 text-xs text-text-muted">by {c.by}</span>}
+                  </ClanLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="mt-5 flex flex-wrap gap-2">
+          {after?.replay && (
+            <ClanLink href={after.replay} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-gold px-3.5 text-xs font-semibold text-brown-dark hover:bg-gold-light" data-testid="live-replay">
+              <Icon name="play" size={12} />
+              Watch the replay
+            </ClanLink>
+          )}
+          {sessionId != null && (
+            <ClanLink href={`/replay/session/${sessionId}`} className="inline-flex h-9 items-center rounded-md border border-gold/50 px-3.5 text-xs font-semibold text-gold hover:bg-gold/10">
+              Watch your recording
+            </ClanLink>
+          )}
+          <ClanLink href="/live" className="inline-flex h-9 items-center rounded-md border border-card-border px-3.5 text-xs font-semibold text-foreground/85 hover:border-gold/50 hover:text-gold">
+            Who else is live
+          </ClanLink>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function BackTen() {
   return (
     <svg viewBox="0 0 24 24" width={14} height={14} fill="currentColor" aria-hidden>
@@ -1180,7 +1374,7 @@ function CameraBar({ camera, hasTheirs, onPick }: { camera: LiveCamera; hasTheir
   );
 }
 
-/** "Following Iron Tavi": the Who to follow menu (keys 1 to 9 with shift, Tab for the next). A custom menu, never a native select. */
+/** "Watching Iron Tavi": the Who to watch menu (keys 1 to 9 with shift, Tab for the next). A custom menu, never a native select. */
 function FollowMenu({
   open,
   setOpen,
@@ -1212,15 +1406,15 @@ function FollowMenu({
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         className="inline-flex h-8 max-w-full items-center gap-2 rounded-md border border-card-border px-2.5 text-xs text-white/60 hover:border-gold/50"
-        data-testid="live-follow"
+        data-testid="live-watch"
       >
-        {current ? 'Following' : 'Follow someone'}
+        {current ? 'Watching' : 'Watch someone'}
         {current && <span className="min-w-0 truncate font-semibold text-foreground">{current.name}</span>}
         <Icon name="chevronDown" size={13} />
       </button>
       {open && (
-        <div role="menu" className={`absolute left-0 z-20 w-60 rounded-lg border border-card-border bg-card-bg p-1.5 shadow-2xl ${up ? 'bottom-9' : 'top-9'}`} data-testid="live-follow-menu">
-          <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">Who to follow</p>
+        <div role="menu" className={`absolute left-0 z-20 w-60 rounded-lg border border-card-border bg-card-bg p-1.5 shadow-2xl ${up ? 'bottom-9' : 'top-9'}`} data-testid="live-watch-menu">
+          <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">Who to watch</p>
           {list.map((c, i) => (
             <button
               key={c.key}

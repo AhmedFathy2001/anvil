@@ -27,16 +27,22 @@ export function SettingsGroup({
   id,
   note,
   children,
+  tag,
 }: {
   title: string;
   id?: string;
   /** A line under the list, for the one thing a reader would otherwise wonder about. */
   note?: ReactNode;
   children: ReactNode;
+  /** A small mark after the title (a Beta tag). */
+  tag?: ReactNode;
 }) {
   return (
     <section id={id} className="mb-7 scroll-mt-24">
-      <h2 className="mb-2 ml-0.5 text-[11.5px] font-medium uppercase tracking-[0.08em] text-text-dim">{title}</h2>
+      <h2 className="mb-2 ml-0.5 flex items-center gap-2 text-[11.5px] font-medium uppercase tracking-[0.08em] text-text-dim">
+        {title}
+        {tag}
+      </h2>
       <div className="divide-y divide-card-border-soft rounded-xl border border-card-border bg-card-bg">{children}</div>
       {note && <p className="mt-2 ml-0.5 text-[12.5px] text-text-muted">{note}</p>}
     </section>

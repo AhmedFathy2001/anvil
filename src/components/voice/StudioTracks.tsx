@@ -20,7 +20,6 @@ import {
   type VoiceTrackKind,
 } from '@/lib/voice/voiceRules';
 
-import BetaTag from './BetaTag';
 
 const FADES = [0, 150, 500, 1000] as const;
 
@@ -76,7 +75,7 @@ export default function StudioTracks({ clock, total, settings, onChange, voiceKi
       {open && (
         <div role="dialog" aria-label="Tracks" className="absolute bottom-full left-0 z-40 mb-2 max-h-[70vh] w-96 overflow-y-auto rounded-lg border border-card-border bg-card-bg p-3 text-xs shadow-xl">
           <p className="mb-2 flex items-center gap-2 text-text-muted">
-            Each track on its own, for this video. Saved with it and used by the export. <BetaTag />
+            Each track on its own, for this video. Saved with it and used by the export.
           </p>
           {kinds.map((k) => {
             const s = studioSetting(settings, k);

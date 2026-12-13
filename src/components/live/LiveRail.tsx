@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import Input from '@/components/Input';
+import SupporterName from '@/components/SupporterName';
+import { WIKI_ASSET_PREFIX } from '@/lib/assetUrls';
+import { TIER_MARK_LABELS, mentionsName, splitMentions, type TierMark } from '@/lib/liveChatLook';
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
 import { CHAT_MODE_LABELS, slowLabel } from '@/lib/liveModRules';
@@ -11,6 +14,9 @@ import type { ChatLine, ChatState } from '@/lib/streamChat';
 
 import LiveModPanel from './LiveModPanel';
 import LiveReport, { type ReportTarget } from './LiveReport';
+
+/** Asks the rail to open its "Report this stream" sheet (the watch page's More menu sends it). */
+export const LIVE_REPORT_EVENT = 'anvil:live-report';
 
 const TAB = 'relative h-10 px-1 text-[13px] transition-colors';
 
@@ -36,7 +42,7 @@ export default function LiveRail({
   clipCount,
   popout = false,
   onPopOut,
-  initialTab = 'feed',
+  initialTab = 'chat',
 }: {
   streamKey: string;
   moments: readonly LiveMoment[];
@@ -59,19 +65,25 @@ export default function LiveRail({
     if (shown === 'chat' && fresh) markRead();
   }, [shown, markRead, fresh]);
   const newestFirst = [...moments].reverse();
+  // The watch page's More menu asks for the same sheet as the flag here.
+  useEffect(() => {
+    const open = () => setReport({ kind: 'stream' });
+    window.addEventListener(LIVE_REPORT_EVENT, open);
+    return () => window.removeEventListener(LIVE_REPORT_EVENT, open);
+  }, []);
 
   return (
     <aside className="relative flex h-full min-h-0 flex-col border-l border-card-border bg-brown-dark" data-testid="live-rail">
       <div className="flex shrink-0 items-center gap-5 border-b border-card-border px-4">
+        <TabButton on={shown === 'chat'} onClick={() => setTab('chat')}>
+          Chat
+          {unread > 0 && <span className="ml-1.5 rounded-full bg-gold/15 px-1.5 text-[11px] tabular-nums text-gold">{unread}</span>}
+        </TabButton>
         {!popout && (
           <TabButton on={shown === 'feed'} onClick={() => setTab('feed')}>
             Feed
           </TabButton>
         )}
-        <TabButton on={shown === 'chat'} onClick={() => setTab('chat')}>
-          Chat
-        </TabButton>
-        {unread > 0 && <span className="-ml-3 text-[11px] tabular-nums text-gold/80">{unread}</span>}
         {role && (
           <TabButton on={shown === 'mod'} onClick={() => setTab('mod')} testid="live-rail-mod-tab">
             Moderation
@@ -234,6 +246,7 @@ function ChatPane({ chat, onReport }: { chat: ChatHook; onReport: (l: ChatLine) 
   const [menu, setMenu] = useState<number | null>(null);
   const list = useRef<HTMLOListElement>(null);
   const lines = chat.state?.lines ?? [];
+  const me = lines.find((l) => l.mine)?.name ?? null;
   useEffect(() => {
     const el = list.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight;
@@ -264,9 +277,30 @@ function ChatPane({ chat, onReport }: { chat: ChatHook; onReport: (l: ChatLine) 
             ) : l.mod ? (
               <ChatTag testid="live-chat-mod">Mod</ChatTag>
             ) : null}
-            <span className={`font-semibold ${l.mod || l.host ? 'text-gold' : 'text-foreground/90'}`}>{l.name}</span>
+            {l.look.rankIcon && (
+              // eslint-disable-next-line @next/next/no-img-element -- a wiki icon through our own proxy
+              <img src={`${WIKI_ASSET_PREFIX}${l.look.rankIcon}`} alt={l.look.rankTitle ?? ''} title={l.look.rankTitle ?? undefined} width={13} height={13} className="mr-1 inline-block -translate-y-px align-middle [image-rendering:pixelated]" />
+            )}
+            {l.look.tier ? (
+              <SupporterName name={l.name} tier={l.look.tier} style={l.look.style} star={false} plain className="font-semibold" />
+            ) : (
+              <span className="font-semibold" style={{ color: l.look.colour }}>
+                {l.name}
+              </span>
+            )}
+            {l.look.tier && <TierBadge tier={l.look.tier} />}
             <span className="text-text-muted">: </span>
-            <span className="break-words text-foreground/85">{l.body}</span>
+            <span className={`break-words ${me && !l.mine && mentionsName(l.body, me) ? 'rounded bg-gold/10 px-0.5 text-foreground' : 'text-foreground/85'}`}>
+              {splitMentions(l.body).map((p, i) =>
+                p.mention ? (
+                  <span key={i} className="font-semibold text-gold">
+                    {p.text}
+                  </span>
+                ) : (
+                  <span key={i}>{p.text}</span>
+                ),
+              )}
+            </span>
             {chat.state?.signedIn && (chat.state.moderator || l.mine || !l.host) && (
               <button
                 type="button"
@@ -346,5 +380,22 @@ function MenuItem({ children, onClick, danger = false }: { children: React.React
     <button type="button" role="menuitem" onClick={onClick} className={`block w-full px-3 py-1.5 text-left text-xs hover:bg-white/[0.05] ${danger ? 'text-accent-red' : 'text-foreground'}`}>
       {children}
     </button>
+  );
+}
+
+/** A supporter's mark after their name: a hollow diamond, a filled one, a crown for a Patron. Never a star (the game's Captain wears one). */
+export function TierBadge({ tier }: { tier: TierMark }) {
+  return (
+    <span title={TIER_MARK_LABELS[tier]} aria-label={TIER_MARK_LABELS[tier]} role="img" className="ml-1 inline-flex -translate-y-px align-middle text-gold">
+      <svg viewBox="0 0 16 16" width={11} height={11} aria-hidden>
+        {tier === 'supporter' ? (
+          <path d="M8 1.5 14.5 8 8 14.5 1.5 8z" fill="none" stroke="currentColor" strokeWidth={1.8} />
+        ) : tier === 'champion' ? (
+          <path d="M8 1.5 14.5 8 8 14.5 1.5 8z" fill="currentColor" />
+        ) : (
+          <path d="M1.5 12.5 2.5 4l3.5 3.5L8 2.5l2 5L13.5 4l1 8.5z" fill="currentColor" />
+        )}
+      </svg>
+    </span>
   );
 }

@@ -1,17 +1,17 @@
 /**
- * The "Beta" tag on recordings and live streams (session player, studio, /live, the watch page, the
- * Discord Activity): a small gold pill, the same look as the early-bird badge. Its title says what
- * beta means here, and `href` can point at the plugin request queue.
+ * The "Beta" tag on the whole recording module: recordings, replays and their clips, the studio, live
+ * streams, voice, OBS clips, their settings and their nav entries. One small gold pill per surface, never
+ * a banner, and never a second one inside a surface that already wears it. `small` is the nav's size.
  */
-export const BETA_TITLE = 'Replays and live streams are in beta: some plugins and parts of the game may not show yet.';
+export const BETA_TITLE = 'Recordings, replays, clips, live streams and voice are in beta: some plugins and parts of the game may not show yet, and things may change.';
 
-export default function BetaTag({ className = '' }: { className?: string }) {
+export default function BetaTag({ className = '', small = false }: { className?: string; small?: boolean }) {
   return (
     <span
       title={BETA_TITLE}
       aria-label="Beta"
       data-testid="beta-tag"
-      className={`inline-flex shrink-0 items-center rounded-full border border-gold/45 bg-gold/10 px-2 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-[0.1em] text-gold ${className}`}
+      className={`inline-flex shrink-0 items-center rounded-full border border-gold/45 bg-gold/10 font-semibold uppercase leading-none text-gold ${small ? 'px-1.5 py-px text-[9px] tracking-[0.08em]' : 'px-2 py-0.5 text-[10px] tracking-[0.1em]'} ${className}`}
     >
       Beta
     </span>

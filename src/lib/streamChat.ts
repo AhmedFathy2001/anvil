@@ -8,6 +8,8 @@ import { chatSettingsOf, logMod } from '@/lib/liveMod';
 import { chatRuleCheck, mayReadChat, modeLock, type ChatMode } from '@/lib/liveModRules';
 import { offerChatToReel } from '@/lib/reelPush';
 import type { StreamRow } from '@/lib/liveStream';
+import { chatLooks, type LineLook } from '@/lib/liveChatLooks';
+import { chatLook } from '@/lib/liveChatLook';
 import { streamLive } from '@/lib/liveStreamRules';
 import { STREAM_CHAT_PAGE, isModRole, mayModerateStream, mayModerateUser } from '@/lib/liveViewerRules';
 
@@ -33,6 +35,8 @@ export interface ChatLine {
   mine: boolean;
   userId: number | null;
   at: string;
+  /** The name's colour, rank icon and supporter mark (lib/liveChatLooks). */
+  look: LineLook;
 }
 
 export interface ChatState {
@@ -92,8 +96,19 @@ export async function chatState(s: StreamRow, viewerId: number | null, afterId: 
       lock = modeLock(set.mode, { signedIn: true, host: false, insider: inClan }, s.clanId != null);
     }
   }
+  const looks = await chatLooks(rows.map((r) => r.userId), s.clanId);
   return {
-    lines: rows.reverse().map((r) => ({ id: r.id, name: r.name, body: r.body, mod: r.mod, host: r.userId === s.userId, mine: r.userId === viewerId, userId: moderator ? r.userId : null, at: r.at.toISOString() })),
+    lines: rows.reverse().map((r) => ({
+      id: r.id,
+      name: r.name,
+      body: r.body,
+      mod: r.mod,
+      host: r.userId === s.userId,
+      mine: r.userId === viewerId,
+      userId: moderator ? r.userId : null,
+      at: r.at.toISOString(),
+      look: (r.userId != null ? looks.get(r.userId) : null) ?? { ...chatLook(null, null, null), style: null },
+    })),
     signedIn: viewerId != null,
     moderator,
     lock,

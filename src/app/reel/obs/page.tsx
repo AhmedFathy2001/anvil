@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 
+import BetaTag from '@/components/BetaTag';
 import { verifyUser } from '@/lib/auth';
 import { getObsView } from '@/lib/reelObsStore';
 import ObsSetupClient from './ObsSetupClient';
@@ -24,6 +25,7 @@ export default async function ReelObsPage() {
       <div className="border border-card-border rounded-xl p-6 bg-card-bg space-y-4">
         <h1 className="text-xl font-bold text-gold flex items-center gap-2">
           <span className="w-1 h-5 bg-gold rounded-full" /> Set up OBS clips
+          <BetaTag />
         </h1>
         <p className="text-sm text-text-muted">
           Open RuneLite with Anvil Reel signed in. Each step ticks here as Reel sees it done, and Reel&rsquo;s side panel shows the same steps.

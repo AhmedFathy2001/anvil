@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import BetaTag from '@/components/BetaTag';
 import ClanLink, { ClanPrefixProvider, useClanPrefixValue, useClanRelativePath } from '@/components/ClanLink';
 import ClanCrest from '@/components/ClanCrest';
 import CreatorChip from '@/components/CreatorChip';
@@ -181,17 +182,21 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
         {signedIn && link('/challenges', 'Challenges', <SwordsIcon />)}
         {/* Scene replays (app/replays): your recordings, replay clips and streams, one click away
             instead of typed addresses. Live now (app/live) shows a count while someone you may watch streams. */}
-        {recording && signedIn && link('/replays', 'Your replays', <ReplayIcon />)}
+        {recording && signedIn && link('/replays', 'Your replays', <ReplayIcon />, { after: <BetaTag small className="ml-auto" /> })}
         {recording && link('/live', 'Live now', <LiveIcon />, {
           exact: true,
           hint: liveCount > 0 ? `${liveCount} streaming now` : 'Players streaming their game on Anvil',
-          after:
-            liveCount > 0 ? (
-              <span className="ml-auto inline-flex items-center gap-1 rounded bg-accent-red/15 px-1.5 text-[10.5px] font-semibold tabular-nums text-accent-red" data-testid="rail-live-dot">
+          after: (
+            <>
+              <BetaTag small className="ml-auto" />
+              {liveCount > 0 && (
+              <span className="ml-1.5 inline-flex items-center gap-1 rounded bg-accent-red/15 px-1.5 text-[10.5px] font-semibold tabular-nums text-accent-red" data-testid="rail-live-dot">
                 <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
                 {liveCount}
               </span>
-            ) : null,
+              )}
+            </>
+          ),
         })}
         {!clan && link('/guides', 'Guides', <BookIcon />)}
         {!clan && link('/host', 'Host an event', <PlusIcon />)}
