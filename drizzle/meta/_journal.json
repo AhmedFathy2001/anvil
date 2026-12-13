@@ -2108,6 +2108,13 @@
       "when": 1797015700000,
       "tag": "0373_live_viewer",
       "breakpoints": true
+    },
+    {
+      "idx": 368,
+      "version": "7",
+      "when": 1797015800000,
+      "tag": "0374_clog_auto_credit_player",
+      "breakpoints": true
     }
   ]
 }

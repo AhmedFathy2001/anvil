@@ -19,6 +19,7 @@ import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import {
   CLOG_UNLOCK_NOTE_PREFIX,
   clogTileSpec,
+  decideClogSlot,
   decideClogSlotByName,
   guessedClogName,
   settleGuessedSlot,
@@ -34,7 +35,7 @@ import { boardCountsWorld, isTileRevealed, parseEventRules } from '@/lib/eventRu
 import { startProofGate, NO_START_PROOF_FLAG } from '@/lib/startProof';
 import { parseStamp } from '@/lib/dbTime';
 import { countProgress, isPrimaryCredit } from '@/lib/countProgress';
-import { clogIdsForName } from '@/lib/clogUnlock';
+import { clogIdsForName, exactUnlockId } from '@/lib/clogUnlock';
 
 type TileRow = typeof tiles.$inferSelect;
 type EventRow = typeof events.$inferSelect;
@@ -147,7 +148,11 @@ async function liveClogTiles(accountId: number, mode?: string): Promise<{ event:
  * there — so nothing is ruled out as owned before the start. The per-member "already counted" check
  * still keeps one item to one slot.
  */
-export async function creditClogUnlocks(accountId: number, names: string[], opts: { mode?: string } = {}): Promise<number> {
+/** An unlock line's item name, with the exact slot when the plugin could tell which (lib/clogUnlock exactUnlockId). */
+export type ClogUnlockName = string | { name: string; id?: number | null };
+
+export async function creditClogUnlocks(accountId: number, unlocks: ClogUnlockName[], opts: { mode?: string } = {}): Promise<number> {
+  const names = unlocks.map((u) => (typeof u === 'string' ? { name: u, id: null } : { name: u.name, id: exactUnlockId(u.name, u.id) }));
   try {
     const targets = await liveClogTiles(accountId, opts.mode);
     if (targets.length === 0 || names.length === 0) return 0;
@@ -177,13 +182,16 @@ export async function creditClogUnlocks(accountId: number, names: string[], opts
       const startMs = parseStamp(event.startDate) ?? Date.now();
       const before = ownedAtStart(log.rows, startMs, counted);
       let landed = 0;
-      for (const name of names) {
-        const verdict = decideClogSlotByName(name, spec, before, counted);
+      for (const { name, id } of names) {
+        // The exact slot when the plugin read it (a red sword is not a white one); else the name's guess.
+        const verdict = id != null ? decideClogSlot({ candidates: [id], spec, ownedBefore: before, counted }) : decideClogSlotByName(name, spec, before, counted);
         if (!verdict.ok) continue;
         await db.insert(submissions).values({
           tileId: tile.id,
           teamId,
           playerId,
+          // Credited to them too: the tile's contributors name a row by its credit (else "Unattributed").
+          creditPlayerId: playerId,
           amount: 1,
           itemId: verdict.itemId,
           imageUrl: null,
@@ -206,7 +214,7 @@ export async function creditClogUnlocks(accountId: number, names: string[], opts
         currentTotal: current,
         requiredAmount: spec.mode === 'complete' ? null : spec.required,
         imageUrl: null,
-        note: `New collection log slot: ${names.join(', ').slice(0, 200)}`,
+        note: `New collection log slot: ${names.map((n) => n.name).join(', ').slice(0, 200)}`,
         creditPlayerName: null,
         completed: sync?.isComplete ?? false,
       });

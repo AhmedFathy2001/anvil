@@ -57,16 +57,27 @@ export interface ResolvedUnlock {
 }
 
 /**
+ * The exact slot a plugin named for an unlock line, when it is really one of the slots carrying that
+ * line's name ("Decorative sword" is red, white and gold): the plugin reads which one just came into
+ * the inventory. Anything else (no id, a different item) is null: the name decides, as before.
+ */
+export function exactUnlockId(name: string, id: unknown): number | null {
+  return typeof id === 'number' && Number.isInteger(id) && clogIdsForName(name).includes(id) ? id : null;
+}
+
+/**
  * The catalogue slot an unlock line names, and the KC to stamp it with.
  *
- * Null when the name isn't in the catalogue. With several ids for one name, the first one the account
- * doesn't already hold — the line fires only for a slot that was empty.
+ * Null when the name isn't in the catalogue. With an exact id (exactUnlockId) that slot; else, with
+ * several ids for one name, the first one the account doesn't already hold — the line fires only for
+ * a slot that was empty.
  */
 export function resolveUnlock(
-  input: { name: string; kcName?: string | null; kc?: number | null },
+  input: { name: string; id?: number | null; kcName?: string | null; kc?: number | null },
   owned: Set<number>,
 ): ResolvedUnlock | null {
-  const ids = clogIdsForName(input.name);
+  const exact = exactUnlockId(input.name, input.id);
+  const ids = exact != null ? [exact] : clogIdsForName(input.name);
   const pageOf = clogPageOfItem();
   const candidates = ids.filter((id) => pageOf.has(id));
   if (candidates.length === 0) return null;

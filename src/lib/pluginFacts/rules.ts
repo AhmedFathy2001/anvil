@@ -419,6 +419,9 @@ export function buildEventRules(cfg: RulesConfigIn, opts: RulesOpts = {}): Event
         if (ids?.length) out.push({ ...base(r, 'page'), label, have: 0, of: 0, keys: [page], need: ids });
       }
     } else if (open(r)) out.push({ ...base(r, 'clog'), label, keys });
+    // Its slots counted but not complete: the unlock push files slots with no screenshot (lib/clogTileCredit),
+    // and completing wants one. Kept watched uncounted, so the next slot says so and brings the screenshot.
+    else out.push({ ...base(r, 'clog'), label, have: 0, of: 0, keys, say: 'clog0' });
   }
   for (const r of cfg.trackedGains ?? []) {
     if (open(r) && r.itemIds?.length) out.push({ ...base(r, 'gain'), keys: r.itemIds.map(String) });

@@ -607,15 +607,22 @@ async function modeUnlocks(request: Request, mode: WorldMode, body: { unlocks?: 
   if (!rl.ok) {
     return NextResponse.json({ error: 'Too many unlocks' }, { status: 429, headers: rateLimitHeaders(rl) });
   }
-  const names = raw
-    .map((u) => (typeof u?.name === 'string' ? u.name.trim().slice(0, 120) : ''))
-    .filter((n) => n.length > 0);
+  const names = unlockNames(raw);
   const tileSlots = await creditClogUnlocks(member.accountId, names, { mode: mode.key });
   return NextResponse.json({ ok: true, recorded: 0, tileSlots, mode: mode.label });
 }
 
+/** Each unlock's name, with the exact slot the plugin read (lib/clogUnlock exactUnlockId checks it). */
+function unlockNames(raw: IncomingUnlock[]): { name: string; id: number | null }[] {
+  return raw
+    .map((u) => ({ name: typeof u?.name === 'string' ? u.name.trim().slice(0, 120) : '', id: int(u?.id, 1_000_000) }))
+    .filter((u) => u.name.length > 0);
+}
+
 interface IncomingUnlock {
   name?: unknown;
+  /** The exact item (a red decorative sword, not the white): the plugin's read of what just came in. */
+  id?: unknown;
   kcName?: unknown;
   kc?: unknown;
 }
@@ -642,9 +649,7 @@ async function ingestUnlocks(raw: IncomingUnlock[], member: { accountId: number 
   // Collection-log TILES first (lib/clogTileCredit): the unlock line is the proof a slot is new, with
   // or without a synced log, so a board counts it even for a member who never synced. Every plugin
   // since the live push shipped sends this, so released clients credit clog tiles with no update.
-  const names = raw
-    .map((u) => (typeof u?.name === 'string' ? u.name.trim().slice(0, 120) : ''))
-    .filter((n) => n.length > 0);
+  const names = unlockNames(raw);
   const tileSlots = await creditClogUnlocks(member.accountId, names);
 
   const log = await db.query.memberClog.findFirst({ where: eq(memberClog.accountId, member.accountId) });
@@ -665,6 +670,7 @@ async function ingestUnlocks(raw: IncomingUnlock[], member: { accountId: number 
     const resolved = resolveUnlock(
       {
         name,
+        id: int(u?.id, 1_000_000),
         kcName: typeof u?.kcName === 'string' ? u.kcName.slice(0, 120) : null,
         kc: int(u?.kc, MAX_COUNT),
       },
