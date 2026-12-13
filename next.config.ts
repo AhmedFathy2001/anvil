@@ -18,8 +18,9 @@ import type { NextConfig } from "next";
 // can't name an origin, so it goes; every browser that matters reads frame-ancestors instead. Outside
 // Discord the session cookie is SameSite=Lax, so a page framed anywhere cross-site is signed out.
 const FRAME_ANCESTORS = "'self' https://discord.com https://ptb.discord.com https://canary.discord.com";
+const BASE_CSP = `frame-ancestors ${FRAME_ANCESTORS}; base-uri 'self'; object-src 'none'`;
 const SECURITY_HEADERS = [
-  { key: 'Content-Security-Policy', value: `frame-ancestors ${FRAME_ANCESTORS}; base-uri 'self'; object-src 'none'` },
+  { key: 'Content-Security-Policy', value: BASE_CSP },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   // The microphone is allowed for the site's OWN pages only (never an embedded frame): the tile
@@ -29,6 +30,13 @@ const SECURITY_HEADERS = [
   // a one-way submission to the browsers' lists and wants deciding on its own.
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
 ];
+
+/**
+ * The live watch pages: the same policy, plus frames from the streamer's own players. Must equal
+ * LIVE_FRAME_SRC in src/lib/liveLayer/embed.ts (tests/live-layer.test.ts checks; the config can't import it).
+ */
+const LIVE_FRAME_SRC = "frame-src 'self' https://player.twitch.tv https://embed.twitch.tv https://www.youtube-nocookie.com https://www.youtube.com https://player.kick.com";
+const LIVE_HEADERS = [{ key: 'Content-Security-Policy', value: `${BASE_CSP}; ${LIVE_FRAME_SRC}` }];
 
 // Which build this is. A tab opened before a deploy keeps running the old client, and its next
 // client-side navigation sends the new server a router-state header in the old shape — Next 16.4
@@ -57,6 +65,14 @@ const nextConfig: NextConfig = {
         source: '/:path((?!(?:c/[^/]+/)?(?:api/discord/(?:embed|badge)|overlay/)).*)',
         headers: SECURITY_HEADERS,
       },
+      {
+        // The live watch pages embed the streamer's own player (lib/liveLayer/embed): the same policy,
+        // plus frames from those players only (Twitch, YouTube's no-cookie and plain hosts, Kick) and our
+        // own pages. The only page with a frame-src: everywhere else frames stay as they were.
+        source: '/live/:path*',
+        headers: LIVE_HEADERS,
+      },
+      { source: '/c/:slug/live/:path*', headers: LIVE_HEADERS },
     ];
   },
 };

@@ -13,20 +13,22 @@ import { CHAT_MODE_LABELS, slowLabel } from '@/lib/liveModRules';
 import { LIVE_MOMENT_COLOURS, agoLabel, type LiveMoment } from '@/lib/liveViewerRules';
 import type { ChatLine, ChatState } from '@/lib/streamChat';
 
+import type { RailExtraTab } from '@/components/liveLayer/slots';
+
 import LiveModPanel from './LiveModPanel';
 import LiveReport, { type ReportTarget } from './LiveReport';
 
 /** Asks the rail to open its "Report this stream" sheet (the watch page's More menu sends it). */
 export const LIVE_REPORT_EVENT = 'anvil:live-report';
 
-const TAB = 'relative h-10 px-1 text-[13px] transition-colors';
+const TAB = 'relative h-10 shrink-0 whitespace-nowrap px-1 text-[13px] transition-colors';
 
 /** A moment's mark: the bar's diamond, in the same colour. */
 export function Diamond({ kind, size = 9 }: { kind: LiveMoment['kind']; size?: number }) {
   return <span aria-hidden className="inline-block shrink-0 rotate-45 rounded-[1px]" style={{ width: size, height: size, background: LIVE_MOMENT_COLOURS[kind] }} />;
 }
 
-type RailTab = 'feed' | 'chat' | 'mod';
+type RailTab = 'feed' | 'chat' | 'mod' | `x:${string}`;
 
 /**
  * The live page's side rail: Feed (the moments of what the stream holds, newest first; click one to
@@ -44,6 +46,8 @@ export default function LiveRail({
   popout = false,
   onPopOut,
   initialTab = 'chat',
+  extraTabs,
+  initialExtra,
 }: {
   streamKey: string;
   moments: readonly LiveMoment[];
@@ -53,13 +57,17 @@ export default function LiveRail({
   popout?: boolean;
   onPopOut?: () => void;
   initialTab?: 'feed' | 'chat';
+  /** The Anvil layer's tabs (components/liveLayer), after Feed; `initialExtra` opens on one of them. */
+  extraTabs?: RailExtraTab[];
+  initialExtra?: string;
 }) {
-  const [tab, setTab] = useState<RailTab>(popout ? 'chat' : initialTab);
+  const [tab, setTab] = useState<RailTab>(popout ? 'chat' : initialExtra && extraTabs?.some((t) => t.id === initialExtra) ? `x:${initialExtra}` : initialTab);
   const [report, setReport] = useState<ReportTarget | null>(null);
   const chat = useStreamChat(streamKey);
   const role = chat.state?.role ?? null;
   // Lost the role (a mod removed): back to the chat.
-  const shown: RailTab = tab === 'mod' && !role ? 'chat' : tab;
+  const extra = !popout && tab.startsWith('x:') ? extraTabs?.find((t) => `x:${t.id}` === tab) : undefined;
+  const shown: RailTab = (tab === 'mod' && !role) || (tab.startsWith('x:') && !extra) ? 'chat' : tab;
   const { markRead, unread: fresh } = chat;
   const unread = shown === 'chat' ? 0 : fresh;
   useEffect(() => {
@@ -75,7 +83,7 @@ export default function LiveRail({
 
   return (
     <aside className="relative flex h-full min-h-0 flex-col border-l border-card-border bg-brown-dark" data-testid="live-rail">
-      <div className="flex shrink-0 items-center gap-5 border-b border-card-border px-4">
+      <div className={`flex shrink-0 items-center border-b border-card-border px-4 ${extraTabs?.length && !popout ? 'gap-3.5 overflow-x-auto [scrollbar-width:none]' : 'gap-5'}`}>
         <TabButton on={shown === 'chat'} onClick={() => setTab('chat')}>
           Chat
           {unread > 0 && <span className="ml-1.5 rounded-full bg-gold/15 px-1.5 text-[11px] tabular-nums text-gold">{unread}</span>}
@@ -85,6 +93,12 @@ export default function LiveRail({
             Feed
           </TabButton>
         )}
+        {!popout &&
+          extraTabs?.map((t) => (
+            <TabButton key={t.id} on={shown === `x:${t.id}`} onClick={() => setTab(`x:${t.id}`)} testid={`live-rail-tab-${t.id}`}>
+              {t.label}
+            </TabButton>
+          ))}
         {role && (
           <TabButton on={shown === 'mod'} onClick={() => setTab('mod')} testid="live-rail-mod-tab">
             Moderation
@@ -112,7 +126,9 @@ export default function LiveRail({
           )}
         </span>
       </div>
-      {shown === 'mod' ? (
+      {extra && shown === `x:${extra.id}` ? (
+        extra.render()
+      ) : shown === 'mod' ? (
         <LiveModPanel streamKey={streamKey} onChanged={chat.refresh} />
       ) : shown === 'feed' ? (
         <>

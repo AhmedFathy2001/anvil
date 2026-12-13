@@ -77,6 +77,8 @@ import {
   type LiveMoment,
 } from '@/lib/liveViewerRules';
 
+import type { LiveLayerSlots } from '@/components/liveLayer/slots';
+
 import LiveHostBar, { LiveHostBadge, type LiveHost, type LiveVoiceKind } from './LiveHostBar';
 import LiveRail, { Diamond, LIVE_REPORT_EVENT } from './LiveRail';
 
@@ -158,6 +160,8 @@ interface LivePlayerProps {
   host?: LiveHost | null;
   /** Who is streaming, for this viewer (lib/liveViewerMeta liveWho): picture, clan, follow. */
   who?: LiveWho | null;
+  /** The Anvil layer's mount points (components/liveLayer/slots): stats, inspect, Catch me up, an embedded video. */
+  layer?: LiveLayerSlots;
 }
 
 /**
@@ -168,7 +172,7 @@ export default function LivePlayer(props: LivePlayerProps) {
   return <StreamPlayer key={props.initial.key} {...props} />;
 }
 
-function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null }: LivePlayerProps) {
+function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null, layer }: LivePlayerProps) {
   const key = initial.key;
   const sharePath = livePath(initial);
   const [camera, setCamera] = useState<LiveCamera>('theirs');
@@ -778,6 +782,28 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     if (at != null) seekMs(at + delta);
   };
   const toMoment = (m: LiveMoment) => seekMs(m.ms - 3_000);
+  // The Anvil layer reads the tape lazily (components/liveLayer): what is held, the picture's game time, a seek.
+  const layerAttach = layer?.attach;
+  useEffect(() => {
+    if (!layerAttach) return;
+    return layerAttach({
+      frames: () => (st.current.held?.frames ?? []) as unknown[][],
+      looks: () => st.current.held?.looks,
+      headMs: () => {
+        const s = st.current;
+        const scene = s.scenes[s.active];
+        return scene && s.started && scene.replay.frames.length ? playheadOf(scene) : null;
+      },
+      seek: seekMs,
+      npcName: (id) => {
+        try {
+          return st.current.scenes[st.current.active]?.cache.npcTypes.load(id).name ?? null;
+        } catch {
+          return null;
+        }
+      },
+    });
+  }, [layerAttach, seekMs]);
   const seenMoments = useMemo(() => momentsSeen(moments.list, moments.headMs), [moments.list, moments.headMs]);
 
   // ── Clip this ─────────────────────────────────────────────────────────────────────────────────
@@ -998,7 +1024,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           </p>
         </div>
         {host && <LiveHostBadge role={host.role} live={!ended && live} viewers={viewers} />}
-        {camPlace === 'header' && <span className="ml-2 flex items-center gap-2">{cameraControls(false)}</span>}
+        {layer?.header}
+        {camPlace === 'header' && !layer?.hideControls && <span className="ml-2 flex items-center gap-2">{cameraControls(false)}</span>}
         {theatre && chatOut && (
           <span className="inline-flex items-center gap-1.5 text-xs text-text-muted max-md:hidden">
             <Icon name="link" size={13} />
@@ -1010,7 +1037,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             <>
               {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact={!midUp} />}
               <ShareButton path={host?.path ?? sharePath} />
-              <SoundControls heardDefault={ownerHeard} />
+              {!layer?.hideControls && <SoundControls heardDefault={ownerHeard} />}
             </>
           )}
           <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />
@@ -1117,9 +1144,11 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
               </div>
             )}
             {!ended && !pip && ui.catching && !(ui.waiting && !slots[0] && !slots[1]) && <StageNote testid="live-buffering">Catching up…</StageNote>}
+            {!ended && layer?.stage}
           </main>
+          {!ended && layer?.underStage}
 
-          {!ended && (slots[0] || slots[1]) && (
+          {!ended && (slots[0] || slots[1]) && !layer?.hideControls && (
             <footer className="relative z-20 shrink-0 border-t border-card-border bg-brown-dark px-3 pb-2 pt-1.5" data-testid="live-controls">
               <div
                 ref={bar}
@@ -1214,7 +1243,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         </div>
         {showRail && (
           <div className="min-h-0 w-full max-lg:flex-1 max-lg:border-t max-lg:border-card-border lg:w-[330px] lg:shrink-0">
-            <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} />
+            <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} extraTabs={ended ? undefined : layer?.railTabs} initialExtra={layer?.railInitialTab} />
           </div>
         )}
       </div>
