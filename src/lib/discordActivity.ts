@@ -22,6 +22,7 @@ import { liveNowList } from '@/lib/replayHome';
 import { clansOfPerson } from '@/lib/myClans';
 import { delayLabel } from '@/lib/liveStreamRules';
 import { livePath } from '@/lib/liveViewerRules';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 /** What a launch button can open: the home screen, a board, a weekly, or a live stream. */
 export type ActivityScreen = { kind: 'home' } | { kind: 'event'; id: number } | { kind: 'weekly'; id: number } | { kind: 'live'; key: string };
@@ -158,7 +159,8 @@ export async function activityHome(
   )
     .filter((c) => c.boards.length > 0 || c.weeklies.length > 0)
     .slice(0, MAX_MINE);
-  const rows = await liveNowList(viewer?.userId ?? null, insider).catch(() => []);
+  // Streams only while the recording module is open to them (lib/recordingSwitch).
+  const rows = (await recordingOn(viewer?.userId ?? null).catch(() => false)) ? await liveNowList(viewer?.userId ?? null, insider).catch(() => []) : [];
   // This server's clan's streams first, then everyone else's as the live list orders them.
   const live = rows
     .map((r) => ({ r, first: here != null && r.clan?.slug != null && here.home.endsWith(`/${r.clan.slug}`) }))

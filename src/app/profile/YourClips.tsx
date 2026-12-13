@@ -6,6 +6,7 @@ import ClanLink from '@/components/ClanLink';
 import { ExpiredVideo } from '@/components/ClipCard';
 import { parseClipMoments } from '@/lib/clipRules';
 import { postedClipsFor } from '@/lib/clipStore';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 /**
  * Your clips (lib/clipRules): the last few your plugin posted. Each plays through /api/profile/clips/:id
@@ -16,8 +17,9 @@ export default async function YourClips({ userId }: { userId: number }) {
   const rows = await postedClipsFor(userId, 6).catch(() => []);
   if (rows.length === 0) return null;
   const expired = rows.filter((c) => c.videoExpiredAt && !c.videoKey).map((c) => c.id);
+  // The scene replay is offered only while the recording module is open to them (lib/recordingSwitch).
   const replays = new Set(
-    expired.length
+    expired.length && (await recordingOn(userId))
       ? (await db.select({ id: clipReplays.clipId }).from(clipReplays).where(and(inArray(clipReplays.clipId, expired), isNotNull(clipReplays.uploadedAt))).catch(() => [])).map((r) => r.id)
       : [],
   );

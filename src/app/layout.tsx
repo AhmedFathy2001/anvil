@@ -42,6 +42,7 @@ import { railAwayFor } from '@/lib/railAway';
 import GlobalSearch from '@/components/shell/GlobalSearch';
 import AppRail from "@/components/shell/AppRail";
 import { liveNowCount } from "@/lib/replayHome";
+import { recordingOn } from "@/lib/recordingSwitch";
 import { RailSlotProvider } from "@/components/shell/RailSlot";
 import { staffNavFor } from "@/lib/staffNav";
 import { friendsPageReadable, friendsRailEntry } from "@/lib/friendEvents";
@@ -295,7 +296,9 @@ export default async function RootLayout({
       ])
     : [new Set<number>(), null, null, null];
   // The rail's Live now count (lib/replayHome): public streams and this person's clans' own.
-  const railLive = await liveNowCount(myClans.map((c) => c.id)).catch(() => 0);
+  // Off for this person (lib/recordingSwitch): no Replays or Live now in the rail, and no count to read.
+  const recording = await recordingOn(session?.userId ?? null).catch(() => false);
+  const railLive = recording ? await liveNowCount(myClans.map((c) => c.id)).catch(() => 0) : 0;
   // The switcher wants the whole set (including the current clan) with each one's relationship, so it
   // can show a role chip and mark where you are.
   const navClans = placeOrder(myClans).map((c) => ({
@@ -357,6 +360,7 @@ export default async function RootLayout({
               profileHref={profileHref}
               friends={friendsRail}
               liveCount={railLive}
+              recording={recording}
             />
             {/* The CONTENT COLUMN: page and footer together, beside the rail. One width for every page,
                 clan or platform (the tile editor used to widen itself, which made it the odd one out

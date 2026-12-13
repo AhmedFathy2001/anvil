@@ -46,7 +46,7 @@ const EXAMPLES = ['private messages', 'rare drop value', 'death message', 'name 
  * "Where do I change X?" for members: a search box over lib/memberSettingsIndex. Results link to
  * the exact section (#anchor), which components/HashReveal scrolls to and rings on arrival.
  */
-export function MemberSettingsSearch({ mainAccountId }: { mainAccountId: number | null }) {
+export function MemberSettingsSearch({ mainAccountId, recording = true }: { mainAccountId: number | null; recording?: boolean }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const linkRefs = useRef<(HTMLAnchorElement | null)[]>([]);
@@ -55,8 +55,8 @@ export function MemberSettingsSearch({ mainAccountId }: { mainAccountId: number 
   const typed = query.trim();
 
   const results = useMemo(
-    () => (typed ? searchMemberSettings(typed).map((e) => ({ entry: e, href: resolveMemberHref(e.href, mainAccountId) })) : []),
-    [typed, mainAccountId],
+    () => (typed ? searchMemberSettings(typed, 8, { recording }).map((e) => ({ entry: e, href: resolveMemberHref(e.href, mainAccountId) })) : []),
+    [typed, mainAccountId, recording],
   );
 
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {

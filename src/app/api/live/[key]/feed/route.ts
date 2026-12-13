@@ -5,6 +5,7 @@ import { readCursor } from '@/lib/liveStreamRules';
 import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
 
 import { noStore, streamGate } from '../gate';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,9 @@ export const dynamic = 'force-dynamic';
  * counts the viewer.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ key: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await streamGate(request, 'live-feed', 150, params);
   if (g instanceof NextResponse) return g;
   const q = new URL(request.url).searchParams;

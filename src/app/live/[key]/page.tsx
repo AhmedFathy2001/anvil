@@ -6,6 +6,7 @@ import LivePlayer from '@/components/live/LivePlayer';
 import type { StreamState } from '@/lib/liveStream';
 import { isStreamKey } from '@/lib/liveStreamRules';
 import { isNameRef } from '@/lib/liveViewerRules';
+import { requireRecording } from '@/lib/recordingSwitch';
 
 type Params = { params: Promise<{ key: string }> };
 
@@ -18,6 +19,8 @@ export const metadata: Metadata = { title: 'Live on Anvil', robots: { index: fal
  * anyone else, a wrong key and a stream that never was all see the same page.
  */
 export default async function LivePage({ params }: Params) {
+  // Off for this viewer (lib/recordingSwitch): a 404, like a page that isn't there.
+  await requireRecording();
   const key = (await params).key;
   let state: StreamState | null = null;
   let signedIn = false;

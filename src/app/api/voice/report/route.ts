@@ -8,6 +8,7 @@ import { rateLimit, rateLimitByKey } from '@/lib/rate-limit';
 import { bad, noStore } from '@/lib/voice/voiceGate';
 import { readVoiceReport } from '@/lib/voice/voiceRules';
 import { recordVoiceReport, trackOwner } from '@/lib/voice/voiceStore';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,9 @@ const HOUR = 3_600_000;
  * streamer's live voice off.
  */
 export async function POST(request: Request) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const session = await verifyUser();
   if (!session?.userId) return bad('Sign in to report this.', 401);
   const limited = bad('Thanks, you have sent a few already. Try again later.', 429);

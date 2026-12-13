@@ -2,6 +2,7 @@ import { siteCard } from '@/lib/ogCard';
 import { cachedCard, cardId } from '@/lib/ogKit';
 import { replayCard } from '@/lib/replayCard';
 import { publicReplayCard } from '@/lib/replayStudio';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,9 @@ async function load(id: number | null): Promise<Response> {
   return card ? replayCard(card) : siteCard();
 }
 
-export function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   return cachedCard(new URL(request.url).pathname, async () => load(cardId((await params).id)), { request, scope: 'replay' });
 }

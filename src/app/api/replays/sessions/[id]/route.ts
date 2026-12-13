@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { deleteSession, sessionOverview } from '@/lib/replaySession';
 
 import { noStore, notFound, recordingGate } from '../gate';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,9 @@ export const dynamic = 'force-dynamic';
  * from it only to those who may edit it. Anyone else answers 404.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await recordingGate(request, 'sessions-read', 60, params, 'watch');
   if (g instanceof NextResponse) return g;
   const o = await sessionOverview(g.ownerId, g.id);
@@ -21,6 +25,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
 /** DELETE /api/replays/sessions/:id — its owner deletes it now (clips cut from it stay). */
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await recordingGate(request, 'sessions-write', 20, params, 'owner');
   if (g instanceof NextResponse) return g;
   return (await deleteSession(g.ownerId, g.id)) ? NextResponse.json({ ok: true }, { headers: noStore }) : notFound();

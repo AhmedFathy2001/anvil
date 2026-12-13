@@ -333,7 +333,11 @@ export function resolveMemberHref(href: string, mainAccountId: number | null): s
   return `/settings/characters/${mainAccountId}${at >= 0 ? href.slice(at) : ''}`;
 }
 
-/** Settings matching every word of the query, best first. */
-export function searchMemberSettings(query: string, limit = 8): MemberSettingEntry[] {
-  return searchSettings(query, MEMBER_SETTINGS, limit);
+/** Sections of the recording module (lib/recordingSwitch): left out of search while it is off for the person. */
+export const RECORDING_SETTING_IDS: readonly string[] = ['posts-clips'];
+
+/** Settings matching every word of the query, best first. `recording: false` leaves the recording module's sections out. */
+export function searchMemberSettings(query: string, limit = 8, opts: { recording?: boolean } = {}): MemberSettingEntry[] {
+  const all = opts.recording === false ? MEMBER_SETTINGS.filter((e) => !RECORDING_SETTING_IDS.includes(e.id)) : MEMBER_SETTINGS;
+  return searchSettings(query, all, limit);
 }

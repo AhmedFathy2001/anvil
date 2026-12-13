@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 
 import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
+import RecordingComingSoon from '@/components/RecordingComingSoon';
 import { verifyUser } from '@/lib/auth';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { delayLabel } from '@/lib/liveStreamRules';
 import { livePath } from '@/lib/liveViewerRules';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { liveNowList, type LiveNowRow } from '@/lib/replayHome';
 import { sessionLength } from '@/lib/replaySessionRules';
 import { watchingLabel } from '@/lib/replayHomeRules';
@@ -24,6 +26,8 @@ export const metadata: Metadata = {
 export default async function LiveNowPage() {
   const session = await verifyUser().catch(() => null);
   const userId = session?.userId ?? null;
+  // The recording module is off for this viewer (lib/recordingSwitch): coming soon, nothing listed.
+  if (!(await recordingOn(userId))) return <RecordingComingSoon title="Live now" />;
   // Server component: the clock is read once per request.
   // eslint-disable-next-line react-hooks/purity
   const now = Date.now();

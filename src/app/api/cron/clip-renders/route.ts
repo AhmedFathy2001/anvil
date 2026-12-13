@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { timingSafeStrEqual } from '@/lib/auth';
 import { runClipRenderSweep } from '@/lib/clipRenders';
 import { log } from '@/lib/logger';
+import { recordingSwitchOn } from '@/lib/recordingSwitch';
 
 // Every minute (lib/clipRenders runClipRenderSweep): clips whose OBS clip didn't come within the grace post
 // with their replay video (the embed first when it isn't drawn yet), finished replay videos are edited into
@@ -22,6 +23,8 @@ export async function GET(request: Request) {
   if (!hasValidSecret && !devBypass) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  // The recording switch is off (lib/recordingSwitch): no new replay posts or renders.
+  if (!(await recordingSwitchOn())) return NextResponse.json({ success: true, skipped: 'recording_off' });
   const r = await runClipRenderSweep(Date.now());
   if (r.gaveUp || r.posted || r.attached || r.queued) log.info('clip-renders.tick', r);
   return NextResponse.json({ success: true, ...r });

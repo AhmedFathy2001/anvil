@@ -8,6 +8,7 @@ import { voiceSocketUrl } from '@/lib/voice/voiceGate';
 import { voicePrefs } from '@/lib/voice/voiceStore';
 
 import { noStore, streamGate } from '../gate';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,9 @@ const KEY = voiceTicketKey(requireSecret('PLAYER_SESSION_SECRET', 'dev-player-se
  * this deployment runs no push server or staff turned this streamer's live voice off.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ key: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   if (!pushEnabled()) return new NextResponse(null, { status: 204, headers: noStore });
   const g = await streamGate(request, 'live-voice', 20, params);
   if (g instanceof NextResponse) return g;

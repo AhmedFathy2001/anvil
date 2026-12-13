@@ -7,6 +7,7 @@ import { CAN_WRITE, platformActor } from '@/lib/platformAccess';
 import { listPluginRequests } from '@/lib/pluginRequests';
 
 import PluginRequestsClient from './PluginRequestsClient';
+import { requireRecording } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Plugin requests for replays', robots: { index: false } };
@@ -16,6 +17,8 @@ export const metadata: Metadata = { title: 'Plugin requests for replays', robots
  * and live streams, most votes first. Signed in only. Staff set where each stands from here.
  */
 export default async function PluginRequestsPage() {
+  // Off for this viewer (lib/recordingSwitch): a 404, like a page that isn't there.
+  await requireRecording();
   const session = await verifyUser().catch(() => null);
   if (!session?.userId) {
     return (

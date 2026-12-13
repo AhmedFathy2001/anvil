@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { verifyUser } from '@/lib/auth';
 import { getObsView } from '@/lib/reelObsStore';
 import ObsSetupClient from './ObsSetupClient';
+import { requireRecording } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Set up OBS clips', robots: { index: false } };
@@ -13,6 +14,8 @@ export const metadata: Metadata = { title: 'Set up OBS clips', robots: { index: 
  * (POST /api/reel/status), so somebody following along on a second screen sees it happen.
  */
 export default async function ReelObsPage() {
+  // Off for this viewer (lib/recordingSwitch): a 404, like a page that isn't there.
+  await requireRecording();
   const session = await verifyUser();
   if (!session?.userId) redirect(`/login?return=${encodeURIComponent('/reel/obs')}`);
   const view = await getObsView(session.userId);

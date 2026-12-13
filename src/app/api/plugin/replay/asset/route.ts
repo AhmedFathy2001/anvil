@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import { verifyPluginTokenUser } from '@/lib/auth';
 import { acceptPluginClients, BOTH } from '@/lib/pluginClient';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
+import { recordingOn } from '@/lib/recordingSwitch';
+import { recordingPluginRefusal } from '@/lib/recordingPlugin';
 import { isImageHash } from '@/lib/replay3d/imageRefs';
 import { takeImage, takeSettings } from '@/lib/replayAssets';
 import { IMAGE_MAX_BYTES, SETTINGS_MAX_BYTES } from '@/lib/replayAssetRules';
@@ -13,12 +15,14 @@ import { IMAGE_MAX_BYTES, SETTINGS_MAX_BYTES } from '@/lib/replayAssetRules';
  * stored once for everybody, re-encoded by the site; `hash` over its pixels). `rl`: the exact JSON bytes of
  * the plugin settings `hash` names (at most 512 KB; kept for this person). Anything not asked of this
  * person is refused (409), as is one whose bytes don't match the hash (400). 200 { ok } kept.
+ * Recording off for this person (lib/recordingSwitch): 409 { error: 'recording_off' }, nothing kept.
  */
 export async function POST(request: Request) {
   // Anvil Reel uploads what its tapes name too (lib/pluginClient).
   acceptPluginClients(request, BOTH);
   const auth = await verifyPluginTokenUser(request);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!(await recordingOn(auth.userId))) return recordingPluginRefusal(request);
   const limit = await rateLimit(request, `plugin-replay-asset:${auth.userId}`, { limit: 600, windowMs: 60_000 });
   if (!limit.ok) return NextResponse.json({ error: 'Too many uploads' }, { status: 429, headers: rateLimitHeaders(limit) });
   const q = new URL(request.url).searchParams;

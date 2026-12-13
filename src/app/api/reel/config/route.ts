@@ -5,7 +5,8 @@ import { getNotifyPrefs, setNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { acceptPluginClients, REEL_ONLY } from '@/lib/pluginClient';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
-import { reelConfig } from '@/lib/reelConfig';
+import { reelConfig, reelConfigOff } from '@/lib/reelConfig';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { pushEnabled, pushHost } from '@/lib/serverInfo';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,10 @@ export const dynamic = 'force-dynamic';
  *
  * POST /api/reel/config { session: boolean } — Start or Stop in Reel's panel (or its REC box): Record
  * session follows, so /settings and the panel agree.
+ *
+ * RECORDING OFF (lib/recordingSwitch, for this person): GET answers 200 with `recording: false` and every
+ * switch off (Reel then records, streams and clips nothing, and says recording isn't open yet); POST
+ * changes nothing, 409 { error: 'recording_off' }. With it on, GET carries `recording: true`.
  */
 export async function GET(request: Request) {
   acceptPluginClients(request, REEL_ONLY);
@@ -25,10 +30,13 @@ export async function GET(request: Request) {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const rl = await rateLimit(request, `reel-config:${user.userId}`, { limit: 30, windowMs: 60_000 });
   if (!rl.ok) return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rl) });
-  const [character, prefs] = await Promise.all([resolvePluginCharacter(request).catch(() => null), getNotifyPrefs(user.userId)]);
+  const [character, prefs, open] = await Promise.all([resolvePluginCharacter(request).catch(() => null), getNotifyPrefs(user.userId), recordingOn(user.userId)]);
+  const mine = character != null && character.userId === user.userId;
+  // Off: no push host either, so Reel opens no socket for clip orders.
+  if (!open) return NextResponse.json({ ...reelConfigOff(mine), push: false }, { headers: { 'Cache-Control': 'no-store' } });
   const host = pushEnabled() ? pushHost() : null;
   return NextResponse.json(
-    { ...reelConfig(prefs.clips, character != null && character.userId === user.userId), push: pushEnabled(), ...(host ? { pushHost: host } : {}) },
+    { ...reelConfig(prefs.clips, mine), recording: true, push: pushEnabled(), ...(host ? { pushHost: host } : {}) },
     { headers: { 'Cache-Control': 'no-store' } },
   );
 }
@@ -39,6 +47,7 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const rl = await rateLimit(request, `plugin-rec:${user.userId}`, { limit: 20, windowMs: 60_000 });
   if (!rl.ok) return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rl) });
+  if (!(await recordingOn(user.userId))) return NextResponse.json({ error: 'recording_off', recording: false }, { status: 409 });
   const body = (await request.json().catch(() => null)) as { session?: unknown } | null;
   if (typeof body?.session !== 'boolean') return NextResponse.json({ error: 'session (boolean) required' }, { status: 400 });
   const prefs = await getNotifyPrefs(user.userId);

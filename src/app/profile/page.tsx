@@ -20,6 +20,7 @@ import { db } from '@/db';
 import { findRosterSeats } from '@/lib/roster';
 import { and, eq, isNull } from 'drizzle-orm';
 import { verifyUser } from '@/lib/auth';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { avatarUrl } from '@/lib/discord-oauth';
 import { getClanDisplayName } from '@/lib/pluginConfig';
 import { buildLocker } from '@/lib/profileLocker';
@@ -304,7 +305,7 @@ export default async function ProfilePage({
         </span>
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <HostForFriendsButton />
-          <MyReplaysButton />
+          {(await recordingOn(session.userId)) && <MyReplaysButton />}
           <MySetupsButton />
           <SettingsButton />
         </span>

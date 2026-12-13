@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import ClanLink from '@/components/ClanLink';
 import VoicePage from '@/components/voice/VoicePage';
 import { verifyUser } from '@/lib/auth';
+import { requireRecording } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Voice', robots: { index: false } };
@@ -12,6 +13,8 @@ export const metadata: Metadata = { title: 'Voice', robots: { index: false } };
  * turn it on, their PC audio to their live stream and to the session they record. Signed in only.
  */
 export default async function LiveVoicePage() {
+  // Off for this viewer (lib/recordingSwitch): a 404, like a page that isn't there.
+  await requireRecording();
   const viewer = await verifyUser().catch(() => null);
   if (!viewer?.userId) {
     return (

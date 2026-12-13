@@ -5,6 +5,7 @@ import { missedClipOrders } from '@/lib/clipStore';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { acceptPluginClients, REEL_ONLY } from '@/lib/pluginClient';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,8 @@ export async function GET(request: Request) {
   const rl = await rateLimit(request, `reel-missed:${user.userId}`, { limit: 12, windowMs: 60_000 });
   if (!rl.ok) return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rl) });
   const character = await resolvePluginCharacter(request).catch(() => null);
-  if (!character || character.userId !== user.userId) return NextResponse.json({ clips: [] }, { headers: { 'Cache-Control': 'no-store' } });
+  // Recording off for this person (lib/recordingSwitch): nothing was ordered, so nothing was missed.
+  if (!character || character.userId !== user.userId || !(await recordingOn(user.userId))) return NextResponse.json({ clips: [] }, { headers: { 'Cache-Control': 'no-store' } });
   const ms = Number(new URL(request.url).searchParams.get('ms') ?? 5000);
   const clips = await missedClipOrders(user.userId, character.accountId, Number.isFinite(ms) ? ms : 5000);
   return NextResponse.json({ clips }, { headers: { 'Cache-Control': 'no-store' } });

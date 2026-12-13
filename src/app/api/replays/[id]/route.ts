@@ -9,6 +9,7 @@ import { rightsFor, streamClipById } from '@/lib/liveClips';
 import { mayEditSessionClip } from '@/lib/recordingAccess';
 import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
 import { rateLimit } from '@/lib/rate-limit';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,9 @@ export const dynamic = 'force-dynamic';
  * (lib/clipRules ReplaySoundMode), the default for whoever watches.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   if (!(await rateLimit(request, 'replays-load', { limit: 60, windowMs: 60_000 })).ok) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: { 'Retry-After': '60' } });
   }

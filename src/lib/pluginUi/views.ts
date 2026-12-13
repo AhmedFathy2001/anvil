@@ -96,6 +96,7 @@ import { missingStartShots, rosterUi, teamsUi } from './teamsUi';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { curtainInfo, standingsHiddenNotice } from '@/lib/standingsVisibility';
 import { clanBasePath } from '@/lib/clanScopedPaths';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 // Every view the panel can ask for, by name, and every action it can send. The plugin passes the
 // view's args as query parameters, plus `clan` (the clan it is pointed at) on every call.
@@ -243,7 +244,7 @@ async function youView(request: Request, note: string | null = null): Promise<Vi
         tint: (await supporterInksForRsns([me.rsn]).catch(() => null))?.get(me.rsn)?.color ?? null,
         above: ownership ? [ownership] : [],
         // Record and Go live: one slim card under who you are and your streak, not at the top.
-        afterStreak: owner && hasRecAction(request) ? [await recState(request, owner.userId, null, localRecAt(request)).then(recSlot).catch(() => null)].filter((n): n is Node => !!n) : [],
+        afterStreak: owner && hasRecAction(request) && (await recordingOn(owner.userId)) ? [await recState(request, owner.userId, null, localRecAt(request)).then(recSlot).catch(() => null)].filter((n): n is Node => !!n) : [],
         // The guides card (pluginUi/guidesView): the route followed, else recent guides; none when empty.
         // The pre-trip check's way in: the next-trip target, else "Pre-trip check ›".
         below: [
@@ -287,7 +288,8 @@ const localRecAt = (request: Request) => localStamp(request, 'recAt');
 /** The card again after Start or Stop (`rec`: what was just asked), or Go live and End stream (`live`). */
 async function recView(request: Request, a: Args): Promise<View> {
   const owner = await ownedAccount(request);
-  if (!owner || !hasRecAction(request)) return { ui: gap(0) };
+  // Recording off for this person (lib/recordingSwitch): no card at all.
+  if (!owner || !hasRecAction(request) || !(await recordingOn(owner.userId))) return { ui: gap(0) };
   const asked = (v: string | undefined) => (v === '1' ? 'on' : v === '0' ? 'off' : null);
   return { ui: recCard(await recState(request, owner.userId, asked(a.rec), localRecAt(request), asked(a.live))) };
 }
@@ -295,7 +297,7 @@ async function recView(request: Request, a: Args): Promise<View> {
 /** Start or Stop pressed in the plugin (it already started or stopped): Record session on Anvil follows. */
 async function recSetAct(request: Request, a: Args): Promise<View> {
   const owner = await ownedAccount(request);
-  if (!owner) return { ui: gap(0) };
+  if (!owner || !(await recordingOn(owner.userId))) return { ui: gap(0) };
   const rl = await rateLimit(request, `plugin-rec:${owner.userId}`, { limit: 20, windowMs: 60_000 });
   if (!rl.ok) return { ui: gap(0) };
   const on = a.on === 'true' || a.on === '1';

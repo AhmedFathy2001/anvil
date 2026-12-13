@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { recordingDownload, recordingMeta } from '@/lib/recordingAccess';
 
 import { notFound, recordingGate } from '../../gate';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,9 @@ export const dynamic = 'force-dynamic';
  * minute: a long session is a big read.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await recordingGate(request, 'sessions-download', 4, params, 'owner');
   if (g instanceof NextResponse) return g;
   const meta = await recordingMeta(g.id);

@@ -28,6 +28,14 @@ export interface ReelConfig {
   livePublic: boolean;
 }
 
+/**
+ * The recording module is off for this person (lib/recordingSwitch): every switch off and `recording:
+ * false`, so Reel keeps no tape, streams nothing, clips nothing and says recording isn't open yet.
+ */
+export function reelConfigOff(mine: boolean): ReelConfig & { recording: false } {
+  return { mine, replays: false, obs: false, perWindow: false, session: false, raids: false, liveWithRec: false, liveLowLatency: false, kinds: [], livePublic: false, recording: false };
+}
+
 export function reelConfig(clips: ClipPrefs, mine: boolean): ReelConfig {
   const on = mine && clips.on;
   return {

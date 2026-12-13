@@ -5,6 +5,7 @@ import { rateLimit } from '@/lib/rate-limit';
 import { isImageHash } from '@/lib/replay3d/imageRefs';
 import { imageKey, servableImage } from '@/lib/replayAssetRules';
 import { imageStore } from '@/lib/replayImageStore';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,9 @@ export const dynamic = 'force-dynamic';
  * A year's cache: an address never changes what it serves, so the CDN and the browser keep it.
  */
 export async function GET(request: Request, ctx: { params: Promise<{ hash: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const { hash } = await ctx.params;
   if (!isImageHash(hash)) return notFound();
   if (!(await rateLimit(request, 'replay-img', { limit: 1200, windowMs: 60_000 })).ok) {
