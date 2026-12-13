@@ -132,6 +132,7 @@ export async function PUT(
   // people running it, so only whoever runs it hands those out (or takes them back). Without this, a
   // kept-off admin could name themselves here and walk back in.
   if (changed.length) {
+    // clan-scope: this clan -- `changed` holds only this clan's boards (validIds and assignedEventIdsForUser above).
     const locked = await db
       .select({ id: events.id, ownerUserId: events.ownerUserId })
       .from(events)
