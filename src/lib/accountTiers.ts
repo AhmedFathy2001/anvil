@@ -9,14 +9,35 @@ import { SKILLS } from './constants.ts';
 /** Every skill at 99 — from the skill list, so a new skill moves it (SKILLS carries 'overall'). */
 const MAX_TOTAL = (SKILLS.length - 1) * 99;
 
-export type Metal = 'bronze' | 'iron' | 'steel' | 'mithril' | 'adamant' | 'rune' | 'dragon' | 'gilded';
+export type Metal = 'bronze' | 'iron' | 'steel' | 'black' | 'mithril' | 'adamant' | 'rune' | 'dragon' | 'gilded';
 
-export const METALS: readonly Metal[] = ['bronze', 'iron', 'steel', 'mithril', 'adamant', 'rune', 'dragon', 'gilded'];
+/** Every metal, lowest first. Black is the collection log's own rung (the game's log ranks have it). */
+export const METALS: readonly Metal[] = ['bronze', 'iron', 'steel', 'black', 'mithril', 'adamant', 'rune', 'dragon', 'gilded'];
+
+/** The ladder every side but the collection climbs (seven steps), and the account's own. */
+const LADDER: readonly Metal[] = ['bronze', 'iron', 'steel', 'mithril', 'adamant', 'rune', 'dragon', 'gilded'];
+
+/** The collection log's ranks, as the game gives them: Bronze at 100 slots … Dragon at 1,200, then Gilded. */
+export const CLOG_RANK_STEPS: readonly [number, Metal][] = [
+  [100, 'bronze'], [300, 'iron'], [500, 'steel'], [700, 'black'],
+  [900, 'mithril'], [1000, 'adamant'], [1100, 'rune'], [1200, 'dragon'],
+];
+
+/** The game's Gilded rank: 90% of the log's slots, rounded down to 25. Unknown size: out of reach. */
+export function clogGildedAt(totalSlots: number): number {
+  return totalSlots > 0 ? Math.floor(Math.floor(totalSlots * 0.9) / 25) * 25 : Number.POSITIVE_INFINITY;
+}
+
+/** A metal's place on the account ladder: black sits with steel there (only the collection has it). */
+export function metalRank(metal: Metal): number {
+  return LADDER.indexOf(metal === 'black' ? 'steel' : metal);
+}
 
 export const METAL_LOOK: Record<Metal, { label: string; color: string; light: string; dark: string }> = {
   bronze: { label: 'Bronze', color: '#b4733f', light: '#e0a576', dark: '#5c3518' },
   iron: { label: 'Iron', color: '#8e8e8e', light: '#c9c9c9', dark: '#3c3c3c' },
   steel: { label: 'Steel', color: '#a9b4bd', light: '#e4ecf2', dark: '#4b555d' },
+  black: { label: 'Black', color: '#4a4a52', light: '#9a9aa6', dark: '#16161a' },
   mithril: { label: 'Mithril', color: '#6175d6', light: '#a9b6ff', dark: '#26306a' },
   adamant: { label: 'Adamant', color: '#4fa96a', light: '#93e3aa', dark: '#1d4a2b' },
   rune: { label: 'Rune', color: '#41b3d3', light: '#9be6fb', dark: '#145063' },
@@ -39,14 +60,24 @@ export interface TierRead {
  * Read a value against a ladder of seven thresholds: the values that reach iron, steel, … gilded.
  * Anything below iron is bronze.
  */
-export function readTier(value: number, steps: readonly number[]): TierRead {
+export function readTier(value: number, steps: readonly number[], metals: readonly Metal[] = LADDER): TierRead {
   let i = 0;
   while (i < steps.length && value >= steps[i]) i++;
-  const metal = METALS[i];
-  if (i >= steps.length) return { metal, next: null, nextAt: null, progress: 1 };
+  const metal = metals[i];
+  if (i >= steps.length || !Number.isFinite(steps[i])) return { metal, next: null, nextAt: null, progress: i >= steps.length ? 1 : 0 };
   const from = i === 0 ? 0 : steps[i - 1];
   const to = steps[i];
-  return { metal, next: METALS[i + 1], nextAt: to, progress: Math.max(0, Math.min(1, (value - from) / (to - from))) };
+  return { metal, next: metals[i + 1], nextAt: to, progress: Math.max(0, Math.min(1, (value - from) / (to - from))) };
+}
+
+/**
+ * The collection side by the game's own log ranks (CLOG_RANK_STEPS), so the profile says what the
+ * game's log says. Under 100 slots the game gives no rank; the side starts at bronze like the others.
+ */
+export function clogTier(slots: number, totalSlots: number): TierRead {
+  const metals: Metal[] = ['bronze', ...CLOG_RANK_STEPS.slice(1).map(([, m]) => m), 'gilded'];
+  const steps = [...CLOG_RANK_STEPS.slice(1).map(([at]) => at), clogGildedAt(totalSlots)];
+  return readTier(slots, steps, metals);
 }
 
 /** Kill-count rungs for a boss with no known kill rate: iron at 50 kills up to gilded at 2,000. */
@@ -92,7 +123,8 @@ export type PillarKey = 'skilling' | 'bossing' | 'collection' | 'feats' | 'wealt
 export const PILLARS: Record<PillarKey, { label: string; unit: string; steps: readonly number[] }> = {
   skilling: { label: 'Skilling', unit: 'total level', steps: [1000, 1400, 1750, 2000, 2200, 2300, MAX_TOTAL] },
   bossing: { label: 'Bossing', unit: 'hours bossed', steps: [10, 50, 100, 200, 400, 750, 1500] },
-  collection: { label: 'Collection', unit: 'log slots', steps: [50, 100, 200, 400, 600, 900, 1200] },
+  // The game's log ranks (clogTier); these steps are its rungs below gilded, for anything that lists them.
+  collection: { label: 'Collection', unit: 'log slots', steps: [300, 500, 700, 900, 1000, 1100, 1200] },
   // Combat achievement tiers: Easy is iron through Grandmaster at dragon, one rung each. A gilded
   // rung would need a tier the game does not have.
   feats: { label: 'Feats', unit: 'combat achievement tier', steps: [1, 2, 3, 4, 5, 6, Number.POSITIVE_INFINITY] },
@@ -108,6 +140,8 @@ export interface AccountTierInput {
   totalLevel: number;
   ehb: number;
   logSlots: number;
+  /** The log's slot count, for the game's Gilded rank (90% of it). 0 when unknown. */
+  logTotal?: number;
   /** 0 for none, 1 Easy … 6 Grandmaster. */
   caTier: number;
   logValue: number;
@@ -121,7 +155,11 @@ export function readPillars(input: AccountTierInput): PillarRead[] {
     feats: input.caTier,
     wealth: input.logValue,
   };
-  return (Object.keys(PILLARS) as PillarKey[]).map((key) => ({ key, value: values[key], ...readTier(values[key], PILLARS[key].steps) }));
+  return (Object.keys(PILLARS) as PillarKey[]).map((key) => ({
+    key,
+    value: values[key],
+    ...(key === 'collection' ? clogTier(input.logSlots, input.logTotal ?? 0) : readTier(values[key], PILLARS[key].steps)),
+  }));
 }
 
 /**
@@ -129,17 +167,17 @@ export function readPillars(input: AccountTierInput): PillarRead[] {
  * One maxed side can't carry an account, and one neglected side can't sink it.
  */
 export function accountMetal(pillars: PillarRead[]): Metal {
-  const ranks = pillars.map((p) => METALS.indexOf(p.metal)).sort((a, b) => b - a);
-  return METALS[ranks[Math.floor((ranks.length - 1) / 2)] ?? 0];
+  const ranks = pillars.map((p) => metalRank(p.metal)).sort((a, b) => b - a);
+  return LADDER[ranks[Math.floor((ranks.length - 1) / 2)] ?? 0];
 }
 
 /** How many sides would have to climb for the account to reach the next metal. */
 export function sidesToNextMetal(pillars: PillarRead[]): { metal: Metal; sides: number } | null {
-  const current = METALS.indexOf(accountMetal(pillars));
-  if (current >= METALS.length - 1) return null;
+  const current = metalRank(accountMetal(pillars));
+  if (current >= LADDER.length - 1) return null;
   const need = Math.ceil(pillars.length / 2);
-  const above = pillars.filter((p) => METALS.indexOf(p.metal) > current).length;
-  return { metal: METALS[current + 1], sides: Math.max(1, need - above) };
+  const above = pillars.filter((p) => metalRank(p.metal) > current).length;
+  return { metal: LADDER[current + 1], sides: Math.max(1, need - above) };
 }
 
 /** The CA tier name's index: 0 none, 1 Easy … 6 Grandmaster. */

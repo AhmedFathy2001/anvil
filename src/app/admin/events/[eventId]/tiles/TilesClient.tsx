@@ -269,6 +269,9 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   // twenty are all worth 5" is one gesture rather than twenty drawers. Only the fields that are
   // safe to change on a live board are offered (see the bulk route).
   const inspectorDocked = useHasRoomForInspector();
+  // The editor opens as the large dialog (its own switch, this browser): then the board stays as it is
+  // behind it, instead of making room for a column nobody sees (the board jumped under the backdrop).
+  const [editorLarge, setEditorLarge] = useState(readLargeEditor);
   // What can't credit as configured (lib/boardMisconfig) — the same check the live board's
   // "fix something" panel runs, surfaced here while you're still authoring.
   const problemTileIds = useMemo(() => {
@@ -1228,12 +1231,13 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     }}
     onAutoSaved={(updated) => handleTileConfigSaved(editingTile.id, updated)}
     onCreditsCleared={() => router.refresh()}
+    onLargeChange={setEditorLarge}
         />
   ) : null;
 
   // The board (map, grid or list) on the left and the tile panel beside it, on a wide screen.
   const dock = (content: React.ReactNode) => (
-    <div className={editingTile && inspectorDocked ? DOCKED_GRID : ''}>
+    <div className={editingTile && inspectorDocked && !editorLarge ? DOCKED_GRID : ''}>
       <div className="min-w-0">{content}</div>
       {editingTile && inspectorDocked && <div className="hidden xl:block">{renderInspector(true)}</div>}
     </div>
@@ -1718,7 +1722,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             scrolling down to a tile, clicking it, and then scrolling all the way back up to edit it.
             Stretching the column (the grid default) is what lets the editor follow the list. */}
         <div
-          className={editingTile && inspectorDocked ? DOCKED_GRID : ''}
+          className={editingTile && inspectorDocked && !editorLarge ? DOCKED_GRID : ''}
         >
         <div className="min-w-0">
 
@@ -1894,7 +1898,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
           // Fewer, wider cards when the editor is open beside them — a tile clipped to "Til e…" is
           // no use for finding the one you want.
           className={`grid gap-2.5 ${
-            editingTile && inspectorDocked
+            editingTile && inspectorDocked && !editorLarge
               ? 'grid-cols-1 sm:grid-cols-2'
               : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
           }`}
@@ -2402,10 +2406,12 @@ export interface DrawerProps {
   extraPayload?: Record<string, unknown>;
   /** A "Clear credits" went through: the caller refreshes what it shows of the board. */
   onCreditsCleared?: () => void;
+  /** Whether it shows as the large dialog: the page keeps its layout behind one. */
+  onLargeChange?: (large: boolean) => void;
 }
 
 /** Also opened by the platform staff board page (/staff/boards/<id>), which saves through the same tiles route (lib/staffBoardEdit). */
-export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, onCreditsCleared }: DrawerProps) {
+export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, onCreditsCleared, onLargeChange }: DrawerProps) {
   const isEase = tile.easeLevel != null && tile.parentTileId != null;
   // A blank placeholder before the start is a NEW tile: it opens on the tile creator ("what should
   // players do?") instead of the full editor, which stays one tap away under "More options".
@@ -2424,6 +2430,9 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
   // editor stays mounted across the switch, so nothing typed is lost.
   const [largeOnce, setLargeOnce] = useState(false);
   const large = alwaysLarge || largeOnce;
+  useEffect(() => {
+    onLargeChange?.(large);
+  }, [large, onLargeChange]);
   const asDialog = large || !docked;
   // The narrow docked column gets the classic, set-it-by-hand form; large and the drawer the new one.
   const editorLayout = docked && !large ? 'classic' : 'large';
@@ -2461,7 +2470,7 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
         tabIndex={-1}
         className={
           large
-            ? 'relative w-full max-w-[1240px] min-h-dvh sm:min-h-0 bg-card-bg sm:border border-gold/30 sm:rounded-2xl shadow-2xl shadow-black/50 flex flex-col focus:outline-none'
+            ? 'relative w-full max-w-[1240px] min-h-dvh sm:min-h-0 bg-card-bg sm:border border-gold/30 sm:rounded-2xl shadow-2xl shadow-black/50 flex flex-col focus:outline-none animate-dialog-pop'
             : docked
             ? 'sticky top-[4.5rem] max-h-[calc(100vh-6rem)] flex flex-col rounded-xl border border-card-border bg-card-bg overflow-hidden focus:outline-none'
             : 'relative w-full sm:max-w-xl h-full bg-card-bg sm:border-l border-card-border shadow-2xl flex flex-col focus:outline-none animate-drawer-slide'
@@ -2717,7 +2726,7 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
       }
     >
       {large ? (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm animate-drawer-fade" onClick={onClose} aria-hidden="true" />
       ) : !docked ? (
         <div className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-drawer-fade" onClick={onClose} aria-hidden="true" />
       ) : null}

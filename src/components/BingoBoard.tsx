@@ -94,9 +94,8 @@ export default function BingoBoard({
   return (
     <div
       {...nav}
-      className={`w-full mx-auto overflow-x-auto overflow-y-hidden p-3 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border ${
-        expanded ? 'max-w-6xl' : 'max-w-4xl'
-      }`}
+      // The board fills its container (the page decides how wide that is), not a fixed cap inside it.
+      className="w-full overflow-x-auto overflow-y-hidden p-3 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border"
     >
       <div
         className="grid gap-1.5 sm:gap-2"

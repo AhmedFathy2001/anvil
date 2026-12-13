@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 import { createPortal } from 'react-dom';
 
 import { useModalA11y } from '@/hooks/useModalA11y';
-import { METAL_LOOK, METALS, type Metal } from '@/lib/accountTiers';
+import { METAL_LOOK, metalRank, type Metal } from '@/lib/accountTiers';
 
 import { fmtCompact } from './fmtCompact';
 
@@ -42,7 +42,7 @@ export function MetalShield({
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const look = METAL_LOOK[metal];
   const h = size * (68 / 64);
-  const rank = METALS.indexOf(metal);
+  const rank = metalRank(metal);
   const chevrons = metal === 'gilded' ? 0 : rank < 3 ? 1 : rank < 5 ? 2 : 3;
   const detailed = size >= 28;
   const gilded = metal === 'gilded';

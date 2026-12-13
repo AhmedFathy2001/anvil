@@ -21,6 +21,7 @@
 
 import { clamp, code, EMBED_COLOR, LIMIT, type DiscordEmbed, type DiscordEmbedField } from './discordEmbeds';
 import { FUN_DEATH_MESSAGES } from './constants';
+import { CLOG_RANK_STEPS, METAL_LOOK, clogGildedAt } from './accountTiers';
 import { deathCause, foughtBoss, FOUGHT_SOURCE_KIND, shownKiller } from './deathSource';
 import { NOTIFY_DEFAULTS } from './notifyPrefs';
 import { petForSource } from '@/lib/petName';
@@ -517,14 +518,9 @@ function petEmbed(f: PetFacts): DiscordEmbed {
 /** The collection log's rank title for a slot count (thresholds are Jagex's; Gilded is 90% rounded down to 25). */
 export function clogRank(obtained: number, totalSlots: number): string | null {
   if (obtained <= 0) return null;
-  const gilded = totalSlots <= 0 ? Infinity : Math.floor(Math.floor(totalSlots * 0.9) / 25) * 25;
-  if (obtained >= gilded) return 'Gilded';
-  const ranks: [number, string][] = [
-    [100, 'Bronze'], [300, 'Iron'], [500, 'Steel'], [700, 'Black'],
-    [900, 'Mithril'], [1000, 'Adamant'], [1100, 'Rune'], [1200, 'Dragon'],
-  ];
+  if (obtained >= clogGildedAt(totalSlots)) return 'Gilded';
   let rank: string | null = null;
-  for (const [at, name] of ranks) if (obtained >= at) rank = name;
+  for (const [at, metal] of CLOG_RANK_STEPS) if (obtained >= at) rank = METAL_LOOK[metal].label;
   return rank;
 }
 
