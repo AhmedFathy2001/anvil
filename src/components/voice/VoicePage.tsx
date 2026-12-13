@@ -11,7 +11,7 @@ import { detectPlatform, inputGone, inputOptions, parseSavedPcSource, pcModes, P
 import type { VoicePrefs, VoiceTarget } from '@/lib/voice/voiceStore';
 import type { VoiceTrackKind } from '@/lib/voice/voiceRules';
 
-import BetaTag from './BetaTag';
+import BetaTag from '@/components/BetaTag';
 import PcSourcePicker from './PcSourcePicker';
 
 type State = VoiceTarget & { prefs: VoicePrefs; push: boolean; storage: boolean };

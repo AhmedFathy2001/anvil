@@ -1,3 +1,4 @@
+import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
 import LiveAvatar from '@/components/live/LiveAvatar';
 import LiveFollowButton from '@/components/live/LiveFollowButton';
@@ -26,7 +27,10 @@ export default function LiveOffline({ name, who, last, signedIn }: { name: strin
         <div className="flex flex-wrap items-center gap-4">
           <LiveAvatar name={who.rsn} avatar={who.avatar} rankIcon={who.rankIcon} size={64} />
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-2xl font-bold">{who.rsn}</h1>
+            <h1 className="flex min-w-0 items-center gap-2.5 text-2xl font-bold">
+              <span className="truncate">{who.rsn}</span>
+              <BetaTag />
+            </h1>
             <p className="text-sm text-text-muted">
               {who.clan ? `${who.clan.name}. ` : ''}
               {last ? `Last live ${ago(now - last.endedAtMs)}.` : 'Not live right now.'}

@@ -1,3 +1,4 @@
+import BetaTag from '@/components/BetaTag';
 import { eq } from 'drizzle-orm';
 
 import PersonalNote from '@/components/PersonalNote';
@@ -37,7 +38,7 @@ export async function NotificationGroups() {
         </SettingsRow>
       </SettingsGroup>
 
-      <SettingsGroup title="Live streams" id="live-alerts" note="Follow someone from their stream on Anvil. Each stream's page has a bell to turn one person's alerts off.">
+      <SettingsGroup title="Live streams" id="live-alerts" tag={<BetaTag />} note="Follow someone from their stream on Anvil. Each stream's page has a bell to turn one person's alerts off.">
         <SettingsRow label="Tell me when people I follow go live" description="A notice here on Anvil, and a DM from Anvil's bot when it can reach you. At most once every 6 hours per person.">
           <SettingSwitch url="/api/live/alerts" method="POST" field="on" checked={me?.liveAlerts !== false} label="Tell me when people I follow go live" />
         </SettingsRow>

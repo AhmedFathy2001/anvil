@@ -9,7 +9,6 @@ import { DEFAULT_PREFS, getSoundPrefs, LANE_MAX, setSoundPrefs, subscribeSoundPr
 import { DEFAULT_VOICE_LEVELS, getVoicePrefs, setVoicePrefs, subscribeVoicePrefs } from '@/lib/voice/voicePrefs';
 import { GAME_TRACK_KINDS, TRACK_LABELS, TRACK_VOLUME_MAX, VOICE_REPORT_LABELS, VOICE_REPORT_REASONS, type GameTrackKind, type VoiceTrackKind } from '@/lib/voice/voiceRules';
 
-import BetaTag from './BetaTag';
 
 export interface MixerVoiceTrack {
   kind: VoiceTrackKind;
@@ -146,7 +145,7 @@ export default function TrackMixer({
           {voice.length > 0 && (
             <>
               <p className="mb-1 mt-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider text-text-dim">
-                Voice <BetaTag />
+                Voice
               </p>
               {voice.map((t) => (
                 <div key={t.kind}>

@@ -4,6 +4,7 @@ import ChipsInput from '@/components/ChipsInput';
 import { useEffect, useRef, useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
+import BetaTag from '@/components/BetaTag';
 import CollapsibleSection from '@/components/CollapsibleSection';
 import Select from '@/components/Select';
 import Input from '@/components/Input';
@@ -641,11 +642,11 @@ function PrefRow({ title, hint, children }: { title: string; hint: React.ReactNo
   );
 }
 
-function PrefGroup({ title, id, summary, children }: { title: string; id?: string; summary?: string; children: React.ReactNode }) {
+function PrefGroup({ title, id, summary, children, tag }: { title: string; id?: string; summary?: string; children: React.ReactNode; tag?: React.ReactNode }) {
   // `id` is a /settings search target (lib/memberSettingsIndex); a link to a line inside opens the fold
   // (components/HashReveal). Folded by default: this page was 58 switches in a row.
   return (
-    <CollapsibleSection id={id} title={title} summary={summary}>
+    <CollapsibleSection id={id} title={title} summary={summary} tag={tag}>
       <div className="grid gap-4">{children}</div>
     </CollapsibleSection>
   );
@@ -836,7 +837,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
 
       <AnnounceKindsEditor mode="personal" value={p.announce} inherited={view.clanKinds} busy={busy} onSave={(a) => save({ announce: a as PersonalKinds })} />
 
-      <PrefGroup title="Clips" summary={!p.clips.on ? 'Off' : p.clips.obs ? 'On, with OBS video' : 'On'} id="posts-clips">
+      <PrefGroup title="Clips" summary={!p.clips.on ? 'Off' : p.clips.obs ? 'On, with OBS video' : 'On'} id="posts-clips" tag={<BetaTag />}>
         <PrefRow
           title="Anvil Reel"
           hint={
