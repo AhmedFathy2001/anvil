@@ -28,7 +28,7 @@ export default async function TileLibraryPage() {
       <p className="text-sm text-text-muted mb-6">
         Tasks you keep so you can reuse them on any board instead of writing them again. You don&rsquo;t need it
         to build a board. Anvil&rsquo;s library is a ready-made set Anvil keeps up to date; add the ones you want, or
-        save tiles from a board&rsquo;s Edit tiles tab. Tasks are grouped by your clan&rsquo;s difficulty tiers.
+        save tiles from a board&rsquo;s Edit mode. Tasks are grouped by your clan&rsquo;s difficulty tiers.
       </p>
       <LibraryTabs tierBands={tierBands} seedTotal={(await listAnvilTasks()).length} offers={(await taskOffers(clan.id)).length} />
     </div>

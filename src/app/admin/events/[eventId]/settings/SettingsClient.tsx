@@ -668,7 +668,7 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
                 href={`/admin/events/${currentEvent.id}/tiles?view=${openingView}#opening`}
                 className="inline-flex min-h-10 items-center rounded-lg border border-card-border px-4 text-sm font-semibold text-foreground transition-colors hover:border-gold/60 hover:text-gold"
               >
-                {openingView === 'schedule' ? 'Open the Schedule' : 'Open the Rotation'} on Edit tiles &rarr;
+                {openingView === 'schedule' ? 'Open the Schedule' : 'Open the Rotation'} on the Board &rarr;
               </ClanLink>
             </SettingsCard>
           ) : (

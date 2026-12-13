@@ -222,7 +222,7 @@ export async function raceTileHiddenForSession(event: RaceHideEvent, tile: { id:
  * team has reached included. What a team can see is for reviewing its proof, not for reading or
  * rewriting the board. Anyone else (a player, staff who also play) reads the board as their session does.
  */
-async function staffKeptOutOfAuthoring(event: RaceHideEvent): Promise<boolean> {
+export async function staffKeptOutOfAuthoring(event: RaceHideEvent): Promise<boolean> {
   if (!(await staffHideBlocksSession(event))) return false;
   return (await raceViewerForSession(event, 'staff')) === 'staff';
 }

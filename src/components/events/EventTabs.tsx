@@ -54,6 +54,9 @@ export default function EventTabs({
   const on = `${tab} border-gold text-gold`;
   const idle = `${tab} border-transparent text-text-muted hover:text-foreground`;
   const base = `/events/${eventId}`;
+  // The Board tab is lit on every one of the board's modes: Manage and Edit are the board too.
+  const board = staff?.board;
+  const boardLit = active === 'staff' && !!board && [board.manage, board.edit].some((h) => h && h.split('?')[0] === here);
 
   return (
     <div id={rules ? 'rules' : undefined} className="mb-6 scroll-mt-20">
@@ -75,8 +78,14 @@ export default function EventTabs({
               Board
             </span>
           )
+        ) : boardLit ? (
+          <span className={on} aria-current="page">
+            <Icon d={BOARD} />
+            Board
+          </span>
         ) : (
-          <ClanLink prefetch={false} href={base} className={idle}>
+          // Staff's Board opens on their mode for this stage (lib/eventStaffTabs BoardModes).
+          <ClanLink prefetch={false} href={staff?.board?.landing ?? base} className={idle}>
             <Icon d={BOARD} />
             Board
           </ClanLink>

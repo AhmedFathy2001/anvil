@@ -18,7 +18,7 @@ import { eventAxes, supportsMissions } from '@/lib/eventAxes';
 import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import type { EventStage, StageCounts } from '@/lib/eventStage';
 import { findBoardProblems, type BoardProblem } from '@/lib/boardMisconfig';
-import { isPlaceholderTile } from '@/lib/placeholderTile';
+import { boardChecklistIssues } from '@/lib/boardChecklistIssues';
 import { parseEventRules, tierBonusOnlyRules } from '@/lib/eventRules';
 import LiveFixPanel from './LiveFixPanel';
 import type { RecordedTeamResult } from '@/lib/adminEventsOverview';
@@ -68,6 +68,8 @@ interface Props {
   guide?: FlowView | null;
   /** The clan has a bingo channel, so the Discord test post is offered. */
   discordReady?: boolean;
+  /** Draw the checklist here. Before the start it lives on Edit instead, unless this person can't open Edit. */
+  showChecklist?: boolean;
 }
 
 /**
@@ -95,6 +97,7 @@ export default function OverviewClient({
   outRounds,
   guide = null,
   discordReady = false,
+  showChecklist = true,
 }: Props) {
   const router = useRouter();
   const [currentEvent, setCurrentEvent] = useState(event);
@@ -163,19 +166,6 @@ export default function OverviewClient({
 
   const topScore = standings[0]?.score ?? 0;
 
-  // Recomputed from the streamed tiles, so fixing a tile clears it from the panel without a reload.
-  // Written tiles nothing counts by itself: a Standard tile with no stat (what typing a label and
-  // stopping gives you), or one with auto-crediting switched off. Fine for screenshot tasks — but a
-  // board of "Zenyte shard" tiles that never track is the commonest first-bingo mistake.
-  const handTiles = useMemo(
-    () =>
-      localTiles.filter(
-        (t) =>
-          !isPlaceholderTile(t) &&
-          (!!t.autoTrackDisabled || ((t.tileType ?? 'standard') === 'standard' && !t.trackedStat)),
-      ).length,
-    [localTiles],
-  );
   const parsedRules = useMemo(() => parseEventRules(currentEvent.rules), [currentEvent.rules]);
   const gameMode = gameModeOf(parsedRules);
   const missionOn = parsedRules.mission != null;
@@ -226,44 +216,17 @@ export default function OverviewClient({
   }, [selectedTileId, router, event.id]);
 
 
-  // Before the start, what is wrong with the tiles is part of the checklist: problems were only
-  // shown once the event was live (LiveFixPanel), by which point a player had already wasted an
-  // evening on a tile that could never complete. Live, LiveFixPanel has them.
-  const issues = useMemo<ChecklistIssue[]>(() => {
-    if (stage !== 'build' || counts.tileCount === 0) return [];
-    const base = `/admin/events/${event.id}/tiles`;
-    const broken = problems.filter((p) => p.severity === 'broken');
-    if (broken.length > 0) {
-      return [
-        {
-          key: 'broken',
-          tone: 'problem',
-          title: `${broken.length} tile${broken.length === 1 ? '' : 's'} can’t complete as set up`,
-          detail: `“${broken[0].label}”: ${broken[0].problem.toLowerCase()}. ${broken[0].fix}`,
-          href: broken.length === 1 ? `${base}?tile=${broken[0].tileId}` : `${base}?view=list`,
-          action: broken.length === 1 ? 'Fix it' : 'Fix tiles',
-        },
-      ];
-    }
-    if (handTiles > 0) {
-      return [
-        {
-          key: 'hand',
-          tone: 'check',
-          title: `${handTiles} tile${handTiles === 1 ? ' is' : 's are'} ticked by hand`,
-          detail: 'Nothing counts them by itself, so a captain marks them done. Fine for screenshot tasks; otherwise open the tile and pick the task.',
-          href: `${base}?view=list`,
-          action: 'Find them',
-        },
-      ];
-    }
-    return [];
-  }, [stage, counts.tileCount, event.id, problems, handTiles]);
+  // Before the start, what is wrong with the tiles is part of the checklist (lib/boardChecklistIssues).
+  const issues = useMemo<ChecklistIssue[]>(
+    () => (stage !== 'build' || counts.tileCount === 0 ? [] : boardChecklistIssues(localTiles, event.id, pointsMode)),
+    [stage, counts.tileCount, localTiles, event.id, pointsMode],
+  );
 
   // One checklist opens the page in every stage: the next step, then what is wrong (./EventChecklist).
   // It replaced the "Run an event" strip the layout drew here and the "Worth checking" card under it.
   return (
     <div className="space-y-8">
+      {showChecklist ? (
       <EventChecklist
         view={guide}
         event={currentEvent}
@@ -276,6 +239,10 @@ export default function OverviewClient({
           router.refresh();
         }}
       />
+      ) : (
+        // Before the start the checklist is Edit's "Getting ready" (GettingReady): Manage has nothing yet.
+        <p className="text-sm text-text-muted">Nothing to manage until it starts. What&apos;s left to set up is under Edit, Getting ready.</p>
+      )}
 
       {stage === 'run' && (
         <RunHome
@@ -344,8 +311,8 @@ export default function OverviewClient({
         <SectionTitle
           sub={
             stage === 'build'
-              ? 'What members will see. Click a tile to check how it reads.'
-              : 'What members see. Click a tile to see and manage submissions from every team.'
+              ? 'Click a tile to check how it reads.'
+              : 'Click a tile to mark it done, check its proofs or change a credit.'
           }
           aside={
             counts.tileCount > 0 ? (

@@ -7,11 +7,12 @@ import { requireClan } from '@/lib/clanContext';
 import { events, tiles, teams, completions, eliminationCuts, clans } from '@/db/schema';
 import { nestParts } from '@/lib/combo';
 import { and, eq, isNull } from 'drizzle-orm';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+import { clanHref } from '@/lib/clanPath';
+import BoardModeBar from '@/components/events/BoardModeBar';
+import { boardModesForSession } from '@/lib/eventStaffTabs';
 import OverviewClient from './OverviewClient';
 import EventArchiveCard from './EventArchiveCard';
-import EmptyRosterNotice from './EmptyRosterNotice';
-import OwnCharacterNudge from './OwnCharacterNudge';
 import { gameModeOf } from '@/lib/gameModes/rules';
 import { modeBonusFor } from '@/lib/gameModes/engine';
 import { parseEventRules } from '@/lib/eventRules';
@@ -33,8 +34,10 @@ export const dynamic = 'force-dynamic';
 
 export default async function EventOverviewPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ eventId: string }>;
+  searchParams: Promise<{ mode?: string; tile?: string }>;
 }) {
   const clan = await requireClan();
   const { eventId } = await params;
@@ -45,6 +48,15 @@ export default async function EventOverviewPage({
   await requireEventForPage(id);
   const event = await db.query.events.findFirst({ where: eq(events.id, id) });
   if (!event) notFound();
+
+  // The Board tab's Manage mode (BoardModeBar). Before the start there is nothing to manage, so a bare
+  // visit (an old Overview link, the events list) goes on to Edit, where the checklist now lives;
+  // the switch's own Manage link carries ?mode=manage to stay.
+  const modes = await boardModesForSession(event);
+  const sp = await searchParams;
+  if (eventStage(event) === 'build' && sp.mode !== 'manage' && modes?.edit && !modes.editLocked) {
+    redirect(await clanHref(`${modes.edit}${sp.tile ? `?tile=${encodeURIComponent(sp.tile)}` : ''}`));
+  }
 
   const [eventTiles, eventTeams, tierBands] = await Promise.all([
     db.select().from(tiles).where(eq(tiles.eventId, id)).then((list) => maskRaceTilesForSession(event, list)),
@@ -111,6 +123,7 @@ export default async function EventOverviewPage({
 
   return (
     <>
+      {modes && <BoardModeBar modes={modes} active="manage" />}
       {held && (
         <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-200">
           <div className="font-semibold">Start is being held</div>
@@ -124,8 +137,6 @@ export default async function EventOverviewPage({
           </ul>
         </div>
       )}
-      {stage === 'build' && <OwnCharacterNudge eventId={id} />}
-      {stage === 'build' && <EmptyRosterNotice clanId={event.clanId} eventId={id} entry={event.entry} />}
       <OverviewClient
         event={clientEvent(event)}
         tiles={withSearchText(nestParts(eventTiles))}
@@ -141,6 +152,7 @@ export default async function EventOverviewPage({
         outRounds={outRounds}
         guide={guide}
         discordReady={discordReady}
+        showChecklist={stage !== 'build' || !modes?.edit || !!modes.editLocked}
         // Once it's over: the zip, and when its proof images leave storage (lib/eventMediaRetention).
         archive={stage === 'wrap' ? <EventArchiveCard event={clientEvent(event)} now={renderedAt} /> : null}
       />

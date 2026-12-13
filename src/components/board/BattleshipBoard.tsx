@@ -412,7 +412,7 @@ export default function BattleshipBoard({ eventId }: { eventId: number }) {
           <SectionTitle>Battleship</SectionTitle>
           <p className="text-sm text-text-muted">
             {data.me?.staff
-              ? 'This board needs a square grid: at least 4 tiles, and the grid uses the largest square that fits (49 tiles make a 7 by 7). Add tiles on Edit tiles.'
+              ? 'This board needs a square grid: at least 4 tiles, and the grid uses the largest square that fits (49 tiles make a 7 by 7). Add tiles on the Board, in Edit.'
               : 'The board is still being set up.'}
           </p>
         </Card>
