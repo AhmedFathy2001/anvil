@@ -41,6 +41,22 @@ export function teamHolds(streams: readonly HoldStream[]): Map<number, number> {
   return out;
 }
 
+/** The hold a team gets for a stream this viewer may not see: the longest delay there is, whatever that stream's own. */
+export const HIDDEN_HOLD_MS = 300_000;
+
+/**
+ * A viewer's holds. `release` times results: the longest delay of the team's streams this viewer may
+ * see, or HIDDEN_HOLD_MS whenever a stream they may not see is playing (so the wait never tells that
+ * stream's delay). `display` is what the page may say: from the streams it shows only, so nothing on
+ * the page tells that a hidden stream exists.
+ */
+export function viewerHolds(streams: readonly (HoldStream & { visible: boolean })[]): { release: Map<number, number>; display: Map<number, number> } {
+  const display = teamHolds(streams.filter((s) => s.visible));
+  const release = new Map(display);
+  for (const s of streams) if (!s.visible && !s.over && s.teamId != null) release.set(s.teamId, Math.max(release.get(s.teamId) ?? 0, HIDDEN_HOLD_MS));
+  return { release, display };
+}
+
 /** When a result credited at `atMs` may show, under a hold of `holdMs`. */
 export function releaseAt(atMs: number, holdMs: number): number {
   return holdMs > 0 ? atMs + holdMs + HOLD_SLACK_MS : atMs;

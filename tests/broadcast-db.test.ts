@@ -8,7 +8,7 @@
 
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
 import { callRoute } from './helpers/routeCall.ts';
@@ -165,9 +165,15 @@ test('a link-only stream never shows, nor a clan-only one on a public event, yet
   await streamRow({ userId: ids.kettleUser, accountId: ids.kettle }, { visibility: 'link', delayS: 120 });
   let st = (await board()).json as unknown as import('../src/lib/broadcast.ts').EventBroadcastState;
   assert.ok(!st.done.some((d) => d.id === ids.tideFresh), 'held to the link stream’s delay');
-  assert.equal(st.teams.find((t) => t.id === ids.tide)!.holdS, 120);
+  assert.equal(st.teams.find((t) => t.id === ids.tide)!.holdS, 0, 'the page says nothing of a stream it does not show');
   assert.ok(!st.streams.some((x) => x.accountId === ids.kettle), 'never a link stream');
-  assert.equal(st.holdNote, 'Board follows each team’s stream delay');
+  assert.equal(st.holdNote, 'Board follows the 60 s delay', 'the note counts shown streams only');
+  // Held at the longest delay there is, not the link stream's own: the wait tells nothing of it.
+  const ev0 = (await db.query.events.findFirst({ where: eq(s.events.id, ids.event) }))!;
+  const at150 = await bc.eventBroadcast(ev0, { userId: null, insider: async () => false }, { hidden: false }, Date.now() + 150_000);
+  assert.ok(!at150.done.some((d) => d.id === ids.tideFresh), 'past the link stream’s 120 s, still held');
+  const at310 = await bc.eventBroadcast(ev0, { userId: null, insider: async () => false }, { hidden: false }, Date.now() + 310_000);
+  assert.ok(at310.done.some((d) => d.id === ids.tideFresh));
 
   // A clan-only Ember stream: off this public event's page even for a clan insider.
   const ash = await person();
@@ -187,6 +193,11 @@ test('a link-only stream never shows, nor a clan-only one on a public event, yet
   await db.update(s.players).set({ banned: true }).where(eq(s.players.id, ash.playerId));
   const banned = await bc.eventBroadcast(clanEvent, { userId: ids.kettleUser, insider: async () => true }, { hidden: false });
   assert.ok(!banned.streams.some((x) => x.accountId === ash.accountId));
+  // While it plays, Ember (whose clan-only stream nobody here may see) waits the longest delay too.
+  const hiddenEmber = await bc.eventBroadcast(ev, { userId: null, insider: async () => false }, { hidden: false });
+  assert.ok(!hiddenEmber.done.some((d) => d.id === ids.emberOld), 'held past its shown 60 s');
+  assert.equal(hiddenEmber.teams.find((t) => t.id === ids.ember)!.holdS, 60, 'the page still says only the shown 60 s');
+  await db.delete(s.replayStreams).where(eq(s.replayStreams.userId, ash.userId));
 });
 
 test('the standings curtain: a stranger sees no team’s tiles, a player their own only', async () => {
@@ -302,4 +313,48 @@ test('a boss of the week’s broadcast: the streamer’s count held, others live
   assert.equal(q.held, false);
   await stored('false');
   assert.equal((await call()).status, 403);
+});
+
+test('a stream the viewer may not see changes nothing in the answer: the same as if it did not exist, but for a bounded wait', async () => {
+  const running = { startDate: '2020-01-01 00:00:00', endDate: '2099-01-01 00:00:00', boardSize: 3, tilesRevealed: 1, startNotified: 1 };
+  const [ev] = await db.insert(s.events).values({ clanId: ids.clan, name: 'Quiet Bingo', visibility: 'public', ...running }).returning();
+  const [p] = await db.insert(s.teams).values({ eventId: ev.id, name: 'Pine', color: '#a8d6a0' }).returning();
+  const [q] = await db.insert(s.teams).values({ eventId: ev.id, name: 'Quill', color: '#c9a7e0' }).returning();
+  const tile = (await db.insert(s.tiles).values({ eventId: ev.id, position: 0, label: 'Q0' } as never).returning())[0].id;
+  const tile2 = (await db.insert(s.tiles).values({ eventId: ev.id, position: 1, label: 'Q1' } as never).returning())[0].id;
+  const pine = await person();
+  const quill = await person();
+  await db.insert(s.clanMemberships).values({ clanId: ids.clan, accountId: quill.accountId });
+  await db.insert(s.eventParticipants).values({ eventId: ev.id, name: pine.rsn, accountId: pine.accountId, teamId: p.id });
+  await db.insert(s.eventParticipants).values({ eventId: ev.id, name: quill.rsn, accountId: quill.accountId, teamId: q.id });
+  await complete(p.id, tile, 600_000);
+  await complete(q.id, tile2, 600_000);
+  const outsider = { userId: ids.kettleUser, insider: async () => false };
+  const strip = (x: unknown) => JSON.parse(JSON.stringify(x, (k, v) => (k === 'now' ? undefined : v)));
+  const without = strip(await bc.eventBroadcast(ev, outsider, { hidden: false }));
+  const link = await streamRow(pine, { visibility: 'link', delayS: 30 });
+  const clanOnly = await streamRow(quill, { visibility: 'clan', delayS: 120, clanId: ids.clan });
+  const withHidden = strip(await bc.eventBroadcast(ev, outsider, { hidden: false }));
+  assert.deepEqual(withHidden, without);
+  // On a clan event, a stranger to the clan: the same again.
+  const clanEv = { ...ev, visibility: 'clan' };
+  assert.deepEqual(strip(await bc.eventBroadcast(clanEv, outsider, { hidden: false })), strip({ ...without, streams: [] }));
+
+  // The boss of the week, likewise: no held flag, no stream, a value as if there were no stream.
+  const [comp] = await db
+    .insert(s.weeklyCompetitions)
+    .values({ clanId: ids.clan, type: 'boss', metric: 'zulrah', title: 'Zulrah Week', startDate: '2020-01-01T00:00:00Z', endDate: '2099-01-01T00:00:00Z', status: 'active' })
+    .returning();
+  const board = [{ rsn: pine.rsn, gained: 30 }, { rsn: quill.rsn, gained: 12 }];
+  const parts = [{ rsn: pine.rsn, accountId: pine.accountId }, { rsn: quill.rsn, accountId: quill.accountId }];
+  const seen = new Date(Date.now() - 400_000);
+  await db.insert(s.broadcastSamples).values([{ scope: `weekly:${comp.id}`, accountId: pine.accountId, value: 30, seenAt: seen }, { scope: `weekly:${comp.id}`, accountId: quill.accountId, value: 12, seenAt: seen }]);
+  const wWith = strip(await bc.weeklyBroadcast(comp, board, parts, outsider));
+  await db.delete(s.replayStreams).where(inArray(s.replayStreams.id, [link.id, clanOnly.id]));
+  const wWithout = strip(await bc.weeklyBroadcast(comp, board, parts, outsider));
+  assert.deepEqual(wWith, wWithout);
+  // A count not yet old enough under a hidden stream reads like a player not yet updated, never "held".
+  await db.insert(s.replayStreams).values({ ...link, id: undefined, key: `k${String(++n).padStart(21, '0')}` } as never);
+  const fresh = strip(await bc.weeklyBroadcast(comp, [{ rsn: pine.rsn, gained: 31 }], parts, outsider, Date.now()));
+  assert.deepEqual(fresh.rows, [{ rsn: pine.rsn, value: 30, held: false, streamKey: null }]);
 });

@@ -33,7 +33,7 @@ import {
   sampleNeeded,
   heldSample,
   streamShown,
-  teamHolds,
+  viewerHolds,
   type Sample,
 } from '@/lib/broadcastRules';
 import { clanPathOf } from '@/lib/clanScopedPaths';
@@ -192,18 +192,27 @@ function channelOf(url: string | null, handle: string): string {
   return /^[A-Za-z0-9_-]{1,40}$/.test(name) ? name.toLowerCase() : '';
 }
 
-/** The streams to show, as the page draws them (pictures, activity, platform channel). */
-async function shownStreams(rows: (StreamFacts & { over: boolean })[], teamOf: (accountId: number) => number | null, viewer: BroadcastViewer, eventPublic: boolean, now: number): Promise<BroadcastStream[]> {
+/** Which of these streams this viewer may see on a broadcast page (by stream id). */
+async function visibleStreamIds(rows: readonly (StreamFacts & { over: boolean })[], viewer: BroadcastViewer, eventPublic: boolean): Promise<Set<number>> {
   const insiderOf = await insiderSet(
     rows.filter((r) => r.visibility === 'clan' && r.clanId != null).map((r) => r.clanId!),
     viewer,
   );
+  const out = new Set<number>();
+  for (const r of rows) {
+    const own = viewer.userId != null && r.userId === viewer.userId && r.visibility !== 'link';
+    if (own || streamShown({ visibility: r.visibility, clanId: r.clanId, ownerHidden: r.ownerHidden, hiddenByStaff: r.hidden }, { eventPublic, insiderOf })) out.add(r.id);
+  }
+  return out;
+}
+
+/** The streams to show, as the page draws them (pictures, activity, platform channel). */
+async function shownStreams(rows: (StreamFacts & { over: boolean })[], teamOf: (accountId: number) => number | null, viewer: BroadcastViewer, eventPublic: boolean, now: number, visible?: Set<number>): Promise<BroadcastStream[]> {
+  const may = visible ?? (await visibleStreamIds(rows, viewer, eventPublic));
   // One stream per character: its newest still playing.
   const seen = new Set<number>();
   const shown = rows.filter((r) => {
-    if (r.over || seen.has(r.accountId)) return false;
-    const own = viewer.userId != null && r.userId === viewer.userId && r.visibility !== 'link';
-    if (!own && !streamShown({ visibility: r.visibility, clanId: r.clanId, ownerHidden: r.ownerHidden, hiddenByStaff: r.hidden }, { eventPublic, insiderOf })) return false;
+    if (r.over || seen.has(r.accountId) || !may.has(r.id)) return false;
     seen.add(r.accountId);
     return true;
   });
@@ -286,16 +295,21 @@ async function boardSeats(eventId: number): Promise<{ accountId: number; teamId:
   return rows.map((r) => ({ id: r.id, accountId: r.accountId!, teamId: r.teamId, name: r.name }));
 }
 
-/** Each team's hold, from every stream of its players still playing (whatever its visibility: holding more is always safe). */
-async function holdsFor(eventId: number, now: number) {
-  const seats = await boardSeats(eventId);
+/**
+ * Each team's hold for this viewer, from every stream of its players still playing. A stream the
+ * viewer may not see still holds its team, at the longest delay there is, and never shows in what
+ * the page says (lib/broadcastRules viewerHolds).
+ */
+async function holdsFor(event: Pick<EventRow, 'id' | 'visibility'>, viewer: BroadcastViewer, now: number) {
+  const seats = await boardSeats(event.id);
   const teamOfAccount = new Map(seats.map((s) => [s.accountId, s.teamId]));
   const streams = await recentStreams(
     seats.map((s) => s.accountId),
     now,
   );
-  const holds = teamHolds(streams.map((s) => ({ teamId: teamOfAccount.get(s.accountId) ?? null, delayMs: s.delayMs, over: s.over })));
-  return { seats, teamOfAccount, streams, holds };
+  const visible = await visibleStreamIds(streams, viewer, event.visibility === 'public');
+  const { release, display } = viewerHolds(streams.map((s) => ({ teamId: teamOfAccount.get(s.accountId) ?? null, delayMs: s.delayMs, over: s.over, visible: visible.has(s.id) })));
+  return { seats, teamOfAccount, streams, visible, holds: release, display };
 }
 
 /** The completions of the tiles this viewer may see, of the teams they may see, as released now. */
@@ -317,13 +331,13 @@ export async function eventBroadcast(event: EventRow, viewer: BroadcastViewer, s
   const [clan, teamRows, held] = await Promise.all([
     db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { name: true } }),
     db.select({ id: teams.id, name: teams.name, color: teams.color }).from(teams).where(eq(teams.eventId, event.id)),
-    holdsFor(event.id, now),
+    holdsFor(event, viewer, now),
   ]);
   const { visibleTiles, released } = await releasedCompletions(event, scope, held.holds, now);
   const seatName = new Map(held.seats.map((s) => [s.id, s.name]));
   const doneCount = new Map<number, number>();
   for (const c of released) doneCount.set(c.teamId, (doneCount.get(c.teamId) ?? 0) + 1);
-  const streams = await shownStreams(held.streams, (a) => held.teamOfAccount.get(a) ?? null, viewer, event.visibility === 'public', now);
+  const streams = await shownStreams(held.streams, (a) => held.teamOfAccount.get(a) ?? null, viewer, event.visibility === 'public', now, held.visible);
   const start = parseStamp(event.startDate);
   const end = parseStamp(event.forceEndedAt) ?? parseStamp(event.endDate);
   const format = event.format || 'bingo';
@@ -334,14 +348,14 @@ export async function eventBroadcast(event: EventRow, viewer: BroadcastViewer, s
     clanName: clan?.name ?? '',
     format,
     grid: format === 'bingo' ? gridDims(event) : null,
-    teams: teamRows.map((t) => ({ id: t.id, name: t.name, color: t.color, done: scope.hidden && !scope.ownTeamIds.has(t.id) ? null : (doneCount.get(t.id) ?? 0), holdS: Math.round((held.holds.get(t.id) ?? 0) / 1000) })),
+    teams: teamRows.map((t) => ({ id: t.id, name: t.name, color: t.color, done: scope.hidden && !scope.ownTeamIds.has(t.id) ? null : (doneCount.get(t.id) ?? 0), holdS: Math.round((held.display.get(t.id) ?? 0) / 1000) })),
     tiles: visibleTiles.map((t) => ({ id: t.id, label: t.label, icon: t.icon ?? null, position: t.position })),
     done: released
       .filter((c) => c.atMs != null)
       .map((c) => ({ id: c.id, teamId: c.teamId, tileId: c.tileId, atMs: c.atMs!, by: c.creditPlayerId != null ? (seatName.get(c.creditPlayerId) ?? null) : null }))
       .sort((a, b) => a.atMs - b.atMs),
     streams,
-    holdNote: holdNote(held.holds),
+    holdNote: holdNote(held.display),
     curtain: scope.hidden,
     boardHidden: !visibleTiles.length,
     live: (start == null || start <= now) && (end == null || end > now),
@@ -362,7 +376,7 @@ export type BroadcastMoment =
  */
 export async function eventMoment(event: EventRow, completionId: number, viewer: BroadcastViewer, scope: StandingsScope, now = Date.now()): Promise<BroadcastMoment | null> {
   if (!Number.isInteger(completionId)) return null;
-  const held = await holdsFor(event.id, now);
+  const held = await holdsFor(event, viewer, now);
   const { released } = await releasedCompletions(event, scope, held.holds, now);
   const c = released.find((r) => r.id === completionId);
   if (!c || c.atMs == null) return null;
@@ -374,14 +388,9 @@ export async function eventMoment(event: EventRow, completionId: number, viewer:
   const teamGate = liveGate(now, held.holds.get(c.teamId) ?? 0);
 
   // 1. A stream's live buffer.
-  const insiderOf = await insiderSet(
-    held.streams.filter((s) => s.visibility === 'clan' && s.clanId != null).map((s) => s.clanId!),
-    viewer,
-  );
   for (const accountId of candidates) {
     for (const s of held.streams.filter((x) => x.accountId === accountId && x.firstMs <= at && at <= x.lastMs + 60_000)) {
-      const own = viewer.userId != null && s.userId === viewer.userId && s.visibility !== 'link';
-      if (!own && !streamShown({ visibility: s.visibility, clanId: s.clanId, ownerHidden: s.ownerHidden, hiddenByStaff: s.hidden }, { eventPublic: event.visibility === 'public', insiderOf })) continue;
+      if (!held.visible.has(s.id)) continue;
       const gate = Math.min(s.lastMs, liveGate(now, s.delayMs), teamGate);
       const stretch = momentStretch(at, gate);
       if (!stretch) continue;
@@ -499,20 +508,26 @@ export async function weeklyBroadcast(
   const accountOf = new Map(participants.filter((p) => p.accountId != null).map((p) => [p.rsn, p.accountId!]));
   const accountIds = [...new Set(accountOf.values())];
   const [clan, streams] = await Promise.all([db.query.clans.findFirst({ where: eq(clans.id, comp.clanId), columns: { name: true, visibility: true } }), recentStreams(accountIds, now)]);
-  // Each player is their own "team" here: held to their own stream's delay.
-  const holds = teamHolds(streams.map((s) => ({ teamId: s.accountId, delayMs: s.delayMs, over: s.over })));
+  // Each player is their own "team" here: held to their own stream's delay. A stream this viewer may
+  // not see holds at the longest delay and shows nowhere (lib/broadcastRules viewerHolds).
+  const eventPublic = clan?.visibility === 'public';
+  const visible = await visibleStreamIds(streams, viewer, eventPublic);
+  const { release, display } = viewerHolds(streams.map((s) => ({ teamId: s.accountId, delayMs: s.delayMs, over: s.over, visible: visible.has(s.id) })));
   const values = await heldValues(
     `weekly:${comp.id}`,
-    board.filter((b) => accountOf.has(b.rsn)).map((b) => ({ accountId: accountOf.get(b.rsn)!, value: b.gained, holdMs: holds.get(accountOf.get(b.rsn)!) ?? 0 })),
+    board.filter((b) => accountOf.has(b.rsn)).map((b) => ({ accountId: accountOf.get(b.rsn)!, value: b.gained, holdMs: release.get(accountOf.get(b.rsn)!) ?? 0 })),
     now,
   );
-  const shown = await shownStreams(streams, () => null, viewer, clan?.visibility === 'public', now);
+  const shown = await shownStreams(streams, () => null, viewer, eventPublic, now, visible);
   const streamOf = new Map(shown.map((s) => [s.accountId, s.key]));
   const rows: BroadcastRow[] = board.map((b) => {
     const a = accountOf.get(b.rsn);
-    const held = a != null && (holds.get(a) ?? 0) > 0;
-    // A held count with nothing old enough is null: never fall back to the count now.
-    return { rsn: b.rsn, value: a != null && values.has(a) ? values.get(a)! : b.gained, held, streamKey: a != null ? (streamOf.get(a) ?? null) : null };
+    const held = a != null && (display.get(a) ?? 0) > 0;
+    const v = a != null && values.has(a) ? values.get(a)! : b.gained;
+    // A held count with nothing old enough: null for a stream the page shows ("held"), never the count
+    // now. For a stream it does not show, the week's start (0), which looks like any slow-to-update
+    // player and says nothing of the stream.
+    return { rsn: b.rsn, value: v == null && !held ? 0 : v, held, streamKey: a != null ? (streamOf.get(a) ?? null) : null };
   });
   rows.sort((x, y) => (y.value ?? -1) - (x.value ?? -1));
   const start = parseStamp(comp.startDate);
@@ -527,7 +542,7 @@ export async function weeklyBroadcast(
     rows,
     total: rows.reduce((n, r) => n + (r.value ?? 0), 0),
     streams: shown,
-    holdNote: holdNote(holds) ? 'Counts follow each player’s stream delay' : null,
+    holdNote: holdNote(display) ? 'Counts follow each player’s stream delay' : null,
     live: comp.status === 'active' || ((start == null || start <= now) && (end == null || end > now)),
     now,
   };

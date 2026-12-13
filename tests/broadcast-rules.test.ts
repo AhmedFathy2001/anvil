@@ -24,6 +24,8 @@ import {
   samplesToDrop,
   streamShown,
   teamHolds,
+  viewerHolds,
+  HIDDEN_HOLD_MS,
 } from '../src/lib/broadcastRules.ts';
 import { liveGate } from '../src/lib/liveStreamRules.ts';
 
@@ -158,4 +160,19 @@ test('words: the hold note, the count line, how far into the stream, what is new
   assert.deepEqual(newlyDone(null, [{ id: 1 }]), [], 'the first answer is not news');
   assert.deepEqual(newlyDone([{ id: 1 }], [{ id: 1 }, { id: 2 }]), [{ id: 2 }]);
   for (const s of [holdNote(new Map([[1, 60_000]])), countLine(2, 3), intoStream(0, 5000)]) assert.ok(!String(s).includes(' · '));
+});
+
+test('a stream the viewer may not see holds its team at the longest delay, and the page says nothing of it', () => {
+  const { release, display } = viewerHolds([
+    { teamId: 1, delayMs: 30_000, over: false, visible: false },
+    { teamId: 2, delayMs: 60_000, over: false, visible: true },
+    { teamId: 2, delayMs: 0, over: false, visible: false },
+    { teamId: 3, delayMs: 120_000, over: true, visible: false },
+  ]);
+  assert.equal(release.get(1), HIDDEN_HOLD_MS, 'never the hidden stream’s own 30 s');
+  assert.equal(release.get(2), HIDDEN_HOLD_MS);
+  assert.equal(release.has(3), false, 'a finished hidden stream holds nothing');
+  assert.equal(display.has(1), false);
+  assert.equal(display.get(2), 60_000);
+  assert.equal(holdNote(display), 'Board follows the 60 s delay');
 });
