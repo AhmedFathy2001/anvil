@@ -488,7 +488,9 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     }
 
     setLastPickedId(tileId);
-    setEditingTileId(tileId);
+    // The same door as every other view: a started board shows the tile's progress first, a hidden
+    // tile says so, and unsaved edits in the open tile are asked about.
+    openTileGuarded(tileId);
   }
 
   /** Apply one field to every selected tile (points, category, optional, auto-credit, reveal). */

@@ -1,47 +1,67 @@
 import ClanLink from '@/components/ClanLink';
+import { SectionHead } from '@/components/character/arcade/parts';
 import { h2hProfileCard } from '@/lib/h2h';
-import { recordLabel } from '@/lib/h2hRules';
 
 /**
- * The profile's small head-to-head card (lib/h2h). Server component. Draws nothing for a stranger's
- * character with no public results and no way to challenge it.
+ * The profile's head-to-head section (lib/h2h), in the profile's own look: its heading, then one tile
+ * with the record set large. Server component. Draws nothing for a stranger's character with no public
+ * results and no way to challenge it.
  */
 export default async function H2hCard({ accountId, rsn, viewerPlayerId }: { accountId: number; rsn: string; viewerPlayerId: number | null }) {
   const card = await h2hProfileCard(accountId, viewerPlayerId).catch(() => null);
   if (!card) return null;
-  const played = card.record.wins + card.record.losses + card.record.ties;
+  const { wins, losses, ties } = card.record;
+  const played = wins + losses + ties;
   if (!card.owner && played === 0 && !card.canChallenge) return null;
 
+  const line = card.lastWin
+    ? `Last win: vs ${card.lastWin.rsn}, ${card.lastWin.label}`
+    : card.owner
+      ? 'Challenge a friend: first to a drop, most kills or XP, or the best run in a set time.'
+      : played === 0
+        ? 'No public results yet. Just for bragging rights.'
+        : 'Just for bragging rights.';
+  const stats: [string, number, string][] = [
+    ['Won', wins, '#3ecf62'],
+    ['Lost', losses, '#cf4a3e'],
+    ['Tied', ties, '#a89b86'],
+  ];
+
   return (
-    <section className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-card-border bg-card-bg px-4 py-3">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2 text-sm font-semibold">
-          <span className="h-4 w-1 bg-gold" />
-          Head-to-head
-          {played > 0 && <span className="font-mono text-text-muted">{recordLabel(card.record)}</span>}
+    <section>
+      <SectionHead title="Head-to-head" aside={played > 0 ? `${played} played` : undefined} />
+      <div
+        className="arc-rise relative flex flex-wrap items-center justify-between gap-4 overflow-hidden rounded-2xl border border-card-border bg-card-bg p-4 sm:p-5"
+        style={{ background: 'linear-gradient(160deg, #e0aa1e1c, var(--card-bg) 55%)' }}
+      >
+        <div className="flex min-w-0 flex-wrap items-center gap-6">
+          {played > 0 && (
+            <div className="flex gap-5">
+              {stats.map(([label, n, color]) => (
+                <div key={label}>
+                  <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-text-muted">{label}</div>
+                  <div className="mt-1 text-3xl font-black leading-none tabular-nums" style={{ color: n > 0 ? color : 'var(--text-muted)' }}>
+                    {n}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="min-w-0 max-w-md text-[13px] text-text-muted">{line}</p>
         </div>
-        <div className="mt-0.5 text-xs text-text-dim">
-          {card.lastWin
-            ? `Won vs ${card.lastWin.rsn} · ${card.lastWin.label}`
-            : card.owner
-              ? 'Challenge a friend: first to a drop, most kills or XP, or the best run in a set time.'
-              : played === 0
-                ? 'No public results yet. Just for bragging rights.'
-                : 'Just for bragging rights.'}
-        </div>
+        {card.owner ? (
+          <ClanLink href="/challenges" className="rounded-lg border border-gold/40 px-3.5 py-2 text-sm font-semibold text-gold transition-colors hover:bg-gold/10">
+            {card.pending > 0 ? `${card.pending} waiting on you →` : 'Your challenges →'}
+          </ClanLink>
+        ) : card.canChallenge ? (
+          <ClanLink
+            href={`/challenges?rsn=${encodeURIComponent(rsn)}`}
+            className="rounded-lg bg-gold px-3.5 py-2 text-sm font-semibold text-brown-dark transition-colors hover:bg-gold-light"
+          >
+            Challenge {rsn}
+          </ClanLink>
+        ) : null}
       </div>
-      {card.owner ? (
-        <ClanLink href="/challenges" className="rounded-lg border border-gold/40 px-3 py-1.5 text-sm text-gold hover:bg-gold/10">
-          {card.pending > 0 ? `${card.pending} waiting on you →` : 'Your challenges →'}
-        </ClanLink>
-      ) : card.canChallenge ? (
-        <ClanLink
-          href={`/challenges?rsn=${encodeURIComponent(rsn)}`}
-          className="rounded-lg bg-gold px-3 py-1.5 text-sm font-semibold text-brown-dark transition-colors hover:bg-gold-light"
-        >
-          Challenge {rsn}
-        </ClanLink>
-      ) : null}
     </section>
   );
 }

@@ -27,7 +27,7 @@ export default async function GoalBoardsShelf({ accountId, owner }: { accountId:
         <SectionHead title="Goal boards" />
         <ClanLink
           href="/goals" /* clan-prefix: platform -- goals boards live on the apex */
-          className="flex items-center justify-between gap-4 rounded-xl border border-dashed border-card-border px-5 py-4 text-sm text-text-muted hover:border-gold/50 hover:text-foreground"
+          className="flex items-center justify-between gap-4 rounded-2xl border border-dashed border-card-border px-5 py-4 text-sm text-text-muted hover:border-gold/50 hover:text-foreground"
         >
           <span>Set goals for this character: levels, kills, drops, log pages. Share the board or put it on stream.</span>
           <span className="shrink-0 font-semibold text-gold">Make a board</span>
@@ -63,7 +63,7 @@ function BoardCard({ board, wide }: { board: GoalBoardPage; wide: boolean }) {
   return (
     <a
       href={`/goals/${board.eventId}`} /* clan-prefix: platform -- goals boards live on the apex */
-      className={`arc-rise group relative block overflow-hidden rounded-xl border border-card-border bg-[radial-gradient(120%_90%_at_0%_0%,rgba(212,160,23,0.08),transparent_60%),#15100c] p-4 transition-colors hover:border-gold/50 ${wide ? 'lg:col-span-2' : ''}`}
+      className={`arc-rise group relative block overflow-hidden rounded-2xl border border-card-border bg-[radial-gradient(120%_90%_at_0%_0%,rgba(212,160,23,0.08),transparent_60%),#15110e] p-4 transition-colors hover:border-gold/50 ${wide ? 'lg:col-span-2' : ''}`}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 className="text-base font-black text-foreground group-hover:text-gold">{board.name}</h3>
