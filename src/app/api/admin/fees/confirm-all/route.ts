@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { eventSignups, events, signupFees } from '@/db/schema';
 import { and, eq, ne, notInArray } from 'drizzle-orm';
 import { verifyAdmin, verifyUser } from '@/lib/auth';
+import { keptOffBoard } from '@/lib/boardOwner';
 import { applyFeeConfirmation, getRequiredConfirmations, settlesOnCollect } from '@/lib/feeConfirmations';
 
 /**
@@ -39,8 +40,17 @@ export async function POST(request: Request) {
   // backlog it built up while the rule was in force.
   const noSignature = settlesOnCollect(await getRequiredConfirmations(clan.id));
 
+  // "Only the people running this board" (lib/boardOwner): boards this caller doesn't run are left alone.
+  const lockedBoards = await db
+    .select({ id: events.id, clanId: events.clanId, ownerUserId: events.ownerUserId, ownerOnly: events.ownerOnly })
+    .from(events)
+    .where(and(eq(events.clanId, clan.id), eq(events.ownerOnly, true)));
+  const keptOff: number[] = [];
+  for (const b of lockedBoards) if (await keptOffBoard(session, b)) keptOff.push(b.id);
+
   const scope = (forCaller: boolean) =>
     and(
+      ...(keptOff.length ? [notInArray(events.id, keptOff)] : []),
       eq(signupFees.status, 'collected'),
       // Otherwise never the caller's own collections: separation of duties is the point of this step.
       ...(noSignature
