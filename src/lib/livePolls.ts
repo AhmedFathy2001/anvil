@@ -14,7 +14,7 @@ import { livePollPayload } from '@/lib/push/liveWire';
 import { blockOf, type Insider } from '@/lib/streamChat';
 
 /**
- * Polls in a live stream's chat, the database half (lib/livePollRules has the rules; drizzle/0376). The
+ * Polls in a live stream's chat, the database half (lib/livePollRules has the rules; drizzle/0379). The
  * streamer or one of their mods starts one (a question, 2 to 5 answers, how long); one open poll per
  * stream. Signed-in viewers who may chat vote once, from the rail's card or "!N" in the chat (the chat
  * route hands those here): bans, timeouts and who-may-chat hold them back as they hold back a line.

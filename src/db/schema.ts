@@ -7123,7 +7123,7 @@ export const replayStreamModLog = pgTable(
 );
 
 /**
- * A poll the streamer or one of their mods asks a live stream's chat (lib/livePolls, drizzle/0376): a
+ * A poll the streamer or one of their mods asks a live stream's chat (lib/livePolls, drizzle/0379): a
  * question, 2 to 5 answers (`answers`, a JSON array of strings), how long it runs (`endsAt`; null: until
  * they end it), whether it shows on the picture. One open poll per stream (the partial index). Plain
  * votes only: no points, no betting. Kept with the stream's row (30 days) as the result the catch-up shows.
