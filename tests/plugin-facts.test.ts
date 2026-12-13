@@ -934,3 +934,10 @@ test('a drop stamp names what dropped, then the tile; unknown ids fall back to t
   assert.equal(dropDetail({ ...base, got: [1] }, nameOf), 'Raids uniques  ×1  (2/3)');
   assert.equal(dropDetail(base, nameOf), 'Raids uniques  ×1  (2/3)');
 });
+
+test('buildRuleTable: a clog tile counted full by screenshot-less pushes but not complete stays watched, uncounted', () => {
+  const entry = { tileId: 9, position: 0, label: 'any clog at cw', description: null, points: 0, category: null, mode: 'slots', pages: [], items: ['castlewarshood'], requiredAmount: 1, currentAmount: 1, trackingMode: 'team', completed: false };
+  const open = buildRuleTable({ trackedClog: [entry] } as never).events.find((r) => r.t === 9);
+  assert.deepEqual({ have: open?.have, of: open?.of, say: open?.say }, { have: 0, of: 0, say: 'clog0' });
+  assert.equal(buildRuleTable({ trackedClog: [{ ...entry, completed: true }] } as never).events.some((r) => r.t === 9), false);
+});

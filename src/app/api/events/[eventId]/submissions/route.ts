@@ -704,7 +704,10 @@ export async function POST(
       if (!clogSuperseded && spec.mode === 'slots') {
         const soloTile = isIndividualMode(tile.trackingMode);
         const now = soloTile ? memberProgress(tileSubs, submitterCreditId, 'slots') : countProgress(tileSubs, tile.trackingMode, 'slots').current;
-        if (now >= spec.required) {
+        // Counted by screenshot-less unlock pushes (lib/clogTileCredit) but not complete: the first screenshot
+        // is what completes it (lib/submissions proofBlocked), so it is taken even past the count.
+        const unproven = hasShot && !tileSubs.some((r) => r.imageUrl || r.proofKey);
+        if (now >= spec.required && !unproven) {
           return NextResponse.json({ error: soloTile ? 'You have already reached this tile’s count' : 'Tile already complete' }, { status: 400 });
         }
       }
