@@ -12,6 +12,7 @@ import { tileProgressView } from '@/lib/tileTrackerView';
 import { teamGainTileIds } from '@/lib/push/gain';
 import { parseViewKey } from '@/lib/push/hub';
 import { withTileCounts } from '@/lib/pluginTileCounts';
+import { ruleVersion } from '@/lib/pluginFacts/rules';
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // What the live push sends (push/server.ts asks api/internal/push/view for one key at a time):
@@ -71,7 +72,9 @@ async function teamView(event: typeof events.$inferSelect, teamId: number) {
   withTileCounts(config);
   // `at`: a rebuild only happens because something on the board changed (a rival's tile, a claim), which
   // the team's own share may not show; stamped, it still goes out, and the panel refetches its view.
-  return { t: 'team', eventId: event.id, teamId, config, members: built.members, at: new Date().toISOString() };
+  // `rv`: the team's rule table, as a fingerprint (lib/pluginFacts/rules). A plugin that sees it change
+  // fetches its rules at once — a tile added, edited, reopened or newly watched — not at the slow poll.
+  return { t: 'team', eventId: event.id, teamId, config, members: built.members, rv: ruleVersion(config), at: new Date().toISOString() };
 }
 
 async function tileView(event: typeof events.$inferSelect, tileId: number) {
