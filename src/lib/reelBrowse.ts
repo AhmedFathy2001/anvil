@@ -3,9 +3,9 @@ import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle
 import { db } from '@/db';
 import { accounts, clanMemberships, players, replayStreams, replayStreamViewers, users } from '@/db/schema';
 import { verifyPluginTokenUser } from '@/lib/auth';
-import { LIVE_IDLE_MS, LIVE_VIEWER_TTL_MS, listable, liveGate, readLiveVisibility } from '@/lib/liveStreamRules';
+import { LIVE_IDLE_MS, LIVE_VIEWER_TTL_MS, listable, readLiveVisibility } from '@/lib/liveStreamRules';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
-import { activityName, cursorOf, likeAny, trailAt, type LiveScope } from '@/lib/reelBrowseRules';
+import { cursorOf, likeAny, liveActivity, type LiveScope } from '@/lib/reelBrowseRules';
 
 /**
  * Anvil Reel's Live tab (GET /api/reel/live): streams running now, newest first. Only what may be
@@ -101,7 +101,7 @@ export async function browseLive(
   const items = page
     // The listing rule once more, row by row: the query is the speed, this is the guarantee.
     .filter((r) => listable({ visibility: readLiveVisibility(r.visibility), clanId: r.clanId, ownerHidden: r.pBanned || r.uBanned }, { clanId: r.clanId != null && clanIds.includes(r.clanId) ? r.clanId : null, insider: r.clanId != null && clanIds.includes(r.clanId) }))
-    .map((r) => ({ key: r.key, name: r.rsn, activity: activityName(trailAt(r.trail, liveGate(now, r.delayMs))), viewers: Number(r.viewers) || 0, startedAt: r.startedAt.toISOString(), url: `/live/${r.key}`, thumb: null }));
+    .map((r) => ({ key: r.key, name: r.rsn, activity: liveActivity(r, now, true /* the route asked recordingOn first */), viewers: Number(r.viewers) || 0, startedAt: r.startedAt.toISOString(), url: `/live/${r.key}`, thumb: null }));
   const last = page[page.length - 1];
   return { items, next: more && last ? cursorOf(last.startedAt.getTime(), last.id) : null };
 }
