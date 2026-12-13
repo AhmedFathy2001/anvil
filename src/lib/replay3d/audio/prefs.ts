@@ -42,26 +42,50 @@ export const resolveHeard = (prefs: Pick<SoundPrefs, 'heard'>, ownerHeard: boole
 let current: SoundPrefs | null = null;
 const subs = new Set<(p: SoundPrefs) => void>();
 
-export function getSoundPrefs(): SoundPrefs {
+/**
+ * Silenced for this page only, never stored: the live page's own video has the stage (components/liveLayer),
+ * so the 3D game sound stops under it. Lifting it gives back exactly what the viewer had.
+ */
+let silenced = false;
+let effective: { from: SoundPrefs; out: SoundPrefs } | null = null;
+
+function stored(): SoundPrefs {
   if (current) return current;
-  let stored: unknown = null;
+  let raw: unknown = null;
   try {
-    stored = typeof localStorage !== 'undefined' ? JSON.parse(localStorage.getItem(KEY) ?? 'null') : null;
+    raw = typeof localStorage !== 'undefined' ? JSON.parse(localStorage.getItem(KEY) ?? 'null') : null;
   } catch {
-    stored = null;
+    raw = null;
   }
-  current = parsePrefs(stored);
+  current = parsePrefs(raw);
   return current;
 }
 
+/** The prefs the game sound plays by: the stored ones, muted while silenced. The same object until either changes. */
+export function getSoundPrefs(): SoundPrefs {
+  const p = stored();
+  if (!silenced || p.muted) return p;
+  if (effective?.from !== p) effective = { from: p, out: { ...p, muted: true } };
+  return effective.out;
+}
+
 export function setSoundPrefs(p: Partial<SoundPrefs>): void {
-  current = parsePrefs({ ...getSoundPrefs(), ...p });
+  current = parsePrefs({ ...stored(), ...p });
   try {
     localStorage.setItem(KEY, JSON.stringify(current));
   } catch {
     // Private mode or full: kept for this page only.
   }
-  for (const cb of subs) cb(current);
+  const now = getSoundPrefs();
+  for (const cb of subs) cb(now);
+}
+
+/** Silence the game sound for this page (true) or give the viewer's own setting back (false). Never stored. */
+export function silenceGameSound(on: boolean): void {
+  if (silenced === on) return;
+  silenced = on;
+  const now = getSoundPrefs();
+  for (const cb of subs) cb(now);
 }
 
 export function subscribeSoundPrefs(cb: (p: SoundPrefs) => void): () => void {

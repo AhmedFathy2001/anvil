@@ -95,3 +95,6 @@ scripts/replay-game-sweep/out/
 /scripts/replay-compare/out/
 # render worker's local output (built page, game file cache, --local videos)
 /scripts/render-worker/out/
+
+# The Twitch panel extension build (extensions/twitch/build.mjs)
+/extensions/twitch/dist/

@@ -59,7 +59,8 @@ export interface ChatState {
 const lastSent = new Map<string, number>();
 const bursts = new Map<string, number[]>();
 
-async function blockOf(streamerId: number, userId: number, now: number): Promise<string | null> {
+/** Why this person may not post in the streamer's chats now (a ban, a timeout still running), or null. Polls hold to it too (lib/livePolls). */
+export async function blockOf(streamerId: number, userId: number, now: number): Promise<string | null> {
   const [b] = await db
     .select({ kind: replayStreamChatBans.kind, until: replayStreamChatBans.until })
     .from(replayStreamChatBans)

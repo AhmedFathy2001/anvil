@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { pushEnabled } from '@/lib/serverInfo';
 import { clipsBucket } from '@/lib/storage';
-import { voiceGate, noStore } from '@/lib/voice/voiceGate';
+import { noStore, voiceDroppedGate, voiceGate } from '@/lib/voice/voiceGate';
 import { voicePrefs, voiceTarget } from '@/lib/voice/voiceStore';
 import { recordingApiGate } from '@/lib/recordingSwitch';
 
@@ -14,6 +14,9 @@ export const dynamic = 'force-dynamic';
  * your voice choices, and whether this deployment can carry live voice and keep recordings.
  */
 export async function GET(request: Request) {
+  // Voice is dropped (lib/voice/voiceDropped): not there.
+  const dropped = voiceDroppedGate();
+  if (dropped) return dropped;
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
   const recordingOff = await recordingApiGate();
   if (recordingOff) return recordingOff;

@@ -7019,6 +7019,12 @@ export const replayStreams = pgTable(
     publicReplay: boolean('public_replay').notNull().default(false),
     replaySessionId: integer('replay_session_id').references(() => replaySessions.id, { onDelete: 'set null' }),
     replayShare: text('replay_share'),
+    /**
+     * drizzle/0376. The YouTube live video the streamer pasted for this stream (lib/liveLayer/channels): its
+     * 11-character id only, embedded beside the Anvil layer. YouTube's API needs app verification, so the
+     * streamer tells us which video is live; null shows "Open on YouTube" for a linked channel instead.
+     */
+    youtubeVideoId: text('youtube_video_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -7027,6 +7033,50 @@ export const replayStreams = pgTable(
     index('replay_streams_live_idx').on(t.endedAt, t.lastSeenAt),
     index('replay_streams_account_idx').on(t.accountId, t.startedAt),
   ],
+);
+
+/**
+ * Group view (lib/liveGroup, drizzle/0378): streamers who watch as one scene, a raid team or the two sides of a
+ * clan-vs-clan. Grouping is explicit: the owner asks ("co-stream with…") and each member accepts; nobody is
+ * put in a group by detection. A member's stream is their newest running one, whichever it is.
+ */
+export const replayStreamGroups = pgTable(
+  'replay_stream_groups',
+  {
+    id: serial('id').primaryKey(),
+    /** Its address, /live/group/<key> (22 characters, like a stream's). */
+    key: text('key').notNull(),
+    ownerUserId: integer('owner_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** 'raid' | 'cvc' (lib/liveGroupRules). */
+    kind: text('kind').notNull().default('raid'),
+    title: text('title').notNull(),
+    /** Clan vs clan: the event it is for, when there is one. */
+    eventId: integer('event_id').references(() => events.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('replay_stream_groups_key_unique').on(t.key), index('replay_stream_groups_owner_idx').on(t.ownerUserId)],
+);
+
+/** Who is in a group: asked by the owner (`invitedBy`), in once they accept (`acceptedAt`). */
+export const replayStreamGroupMembers = pgTable(
+  'replay_stream_group_members',
+  {
+    groupId: integer('group_id')
+      .notNull()
+      .references(() => replayStreamGroups.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Clan vs clan: which side (0 or 1); a raid team is all 0. */
+    side: smallint('side').notNull().default(0),
+    invitedBy: integer('invited_by').references(() => users.id, { onDelete: 'set null' }),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index('replay_stream_group_members_user_idx').on(t.userId)],
 );
 
 /** One batch of a live stream: gzipped replay JSON of a few ticks; a key batch's first tick carries the whole interface. */
@@ -7123,6 +7173,42 @@ export const replayStreamModLog = pgTable(
 );
 
 /**
+ * A poll the streamer or one of their mods asks a live stream's chat (lib/livePolls, drizzle/0379): a
+ * question, 2 to 5 answers (`answers`, a JSON array of strings), how long it runs (`endsAt`; null: until
+ * they end it), whether it shows on the picture. One open poll per stream (the partial index). Plain
+ * votes only: no points, no betting. Kept with the stream's row (30 days) as the result the catch-up shows.
+ */
+export const livePolls = pgTable(
+  'live_polls',
+  {
+    id: serial('id').primaryKey(),
+    streamId: integer('stream_id').notNull().references(() => replayStreams.id, { onDelete: 'cascade' }),
+    streamerId: integer('streamer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+    question: text('question').notNull(),
+    answers: jsonb('answers').$type<string[]>().notNull(),
+    overlay: boolean('overlay').notNull().default(false),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closedBy: integer('closed_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('live_polls_stream_idx').on(t.streamId, t.id), uniqueIndex('live_polls_one_open').on(t.streamId).where(sql`closed_at is null`)],
+);
+
+/** One signed-in account's vote in a live poll (lib/livePolls): one per poll, the first one stands. */
+export const livePollVotes = pgTable(
+  'live_poll_votes',
+  {
+    pollId: integer('poll_id').notNull().references(() => livePolls.id, { onDelete: 'cascade' }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    answer: smallint('answer').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.pollId, t.userId] })],
+);
+
+/**
  * A viewer's report of a live stream or one of its chat lines, for platform staff (/staff/live). The
  * line is copied in, so the report outlives the stream's 30 days.
  */
@@ -7168,6 +7254,25 @@ export const replayStreamViewers = pgTable(
     seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.streamId, t.viewer] })],
+);
+
+/**
+ * A broadcast page's held leaderboard (lib/broadcast heldValues, drizzle/0376): each time the page sees a
+ * streaming entrant's count change it notes the value and when it was seen, so the board can show the
+ * count as it stood the stream's delay ago and never run ahead of the picture. Only streamers' rows;
+ * a row older than 10 minutes goes once a newer one stands in for it.
+ */
+export const broadcastSamples = pgTable(
+  'broadcast_samples',
+  {
+    id: serial('id').primaryKey(),
+    /** What board: 'weekly:<competition id>'. */
+    scope: text('scope').notNull(),
+    accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    value: bigint('value', { mode: 'number' }).notNull(),
+    seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('broadcast_samples_scope_idx').on(t.scope, t.accountId, t.seenAt)],
 );
 
 /**
@@ -7616,3 +7721,24 @@ export const liveFollows = pgTable(
   (t) => [primaryKey({ columns: [t.followerId, t.streamerId] }), index('live_follows_streamer_idx').on(t.streamerId)],
 );
 export type LiveFollow = typeof liveFollows.$inferSelect;
+
+/**
+ * A streamer's tools on their own platform (lib/streamTools): the OBS overlay key and layers, which
+ * platforms' chats answer !stats / !board / !pb / !anvil, and the Twitch panel extension. One row a
+ * person, made the first time they open "Your stream tools". `stats` is the small running tally of
+ * the current Anvil live stream (kills and fight times from its game messages), folded in as batches
+ * arrive and reset when a new stream starts; read back as of the stream's delay everywhere but the
+ * overlay (lib/streamTools/rules statsAsOf).
+ */
+export const streamTools = pgTable('stream_tools', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  /** The overlay URL's secret (32 url-safe chars); null until made, replaced by "New link". */
+  overlayKey: text('overlay_key'),
+  /** { board, ticker, splits, drop }: which overlay layers draw. */
+  layers: jsonb('layers').$type<Record<string, boolean>>().notNull().default({}),
+  twitchBot: boolean('twitch_bot').notNull().default(false),
+  kickBot: boolean('kick_bot').notNull().default(false),
+  twitchPanel: boolean('twitch_panel').notNull().default(false),
+  stats: jsonb('stats'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('stream_tools_overlay_key_unique').on(t.overlayKey)]);

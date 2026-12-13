@@ -280,6 +280,29 @@ export class ReplayRenderer {
   private frame = 0;
   /** Not drawn while set (a view built ahead, off screen): the loop keeps running but draws nothing. */
   paused = false;
+  /**
+   * The viewer's own picture (components/spectate/usePicture, lib/spectate/pictureRules): a share of the
+   * screen's pixel ratio to draw at (1: all of it; the pace loop works under it), and a frame rate cap
+   * (0: none). Only this browser's drawing; the recording and every other viewer are untouched.
+   */
+  renderScale = 1;
+  maxFps = 0;
+  /** The mean frame time (ms) of the last pace check, and frames a second drawn then (0 before the first). */
+  readonly pacing = { meanMs: 0, fps: 0, capMs: 0 };
+
+  /** Draws at most `fps` frames a second from now on (0: as many as the screen shows). */
+  setMaxFps(fps: number): void {
+    this.maxFps = Number.isFinite(fps) && fps > 0 ? Math.min(240, fps) : 0;
+  }
+
+  /** Draws at `scale` of the screen's pixel ratio from now on (the viewer's Plain or Light picture). */
+  setRenderScale(scale: number): void {
+    const s = Math.max(0.25, Math.min(1, Number.isFinite(scale) ? scale : 1));
+    if (s === this.renderScale) return;
+    this.renderScale = s;
+    this.renderer.setPixelRatio(livePixelRatio() * s);
+    this.fit();
+  }
 
   /** Stops drawing (a view off screen), or starts again; drawn once first, so its models are on the GPU when it shows. */
   setPaused(on: boolean): void {
@@ -736,6 +759,7 @@ export class ReplayRenderer {
     let count = 0;
     let fastChecks = 0;
     let ceiling = livePixelRatio();
+    let drawnAt = 0;
     const pace = (now: number) => {
       // Not while an export drives the renderer (it sets its own size on the instance).
       if (Object.hasOwn(this, 'renderOnce') || document.hidden) {
@@ -750,6 +774,26 @@ export class ReplayRenderer {
       if (count < PACE_FRAMES) return;
       const mean = sum / count;
       sum = count = 0;
+      this.pacing.meanMs = mean;
+      this.pacing.fps = mean > 0 ? 1000 / mean : 0;
+      this.pacing.capMs = this.maxFps > 0 ? 1000 / this.maxFps : 0;
+      // A frame cap makes every frame long on purpose: only time past it counts as slow.
+      const slowMs = Math.max(SLOW_FRAME_MS, this.pacing.capMs * 1.2);
+      // The viewer's own render scale bounds the ratio (1 leaves it as it was).
+      const top = livePixelRatio() * this.renderScale;
+      const bottom = Math.min(LIVE_PIXEL_RATIO_MIN, top);
+      if (this.renderScale < 1) {
+        const ratio = this.renderer.getPixelRatio();
+        if (Math.abs(ratio - top) > 0.01 && ratio > top) {
+          this.renderer.setPixelRatio(top);
+          this.fit();
+        }
+        if (mean > slowMs && ratio > bottom + 0.01) {
+          this.renderer.setPixelRatio(Math.max(bottom, ratio - PIXEL_RATIO_STEP));
+          this.fit();
+        }
+        return;
+      }
       const ratio = this.renderer.getPixelRatio();
       // Slow at the lowest ratio already, with more MSAA than the canvas's own: halve the samples.
       if (mean > SLOW_FRAME_MS && ratio <= LIVE_PIXEL_RATIO_MIN && this.msaaSamples() > this.canvasSamples) {
@@ -774,6 +818,9 @@ export class ReplayRenderer {
         last = 0;
         return;
       }
+      // The viewer's frame cap (Plain, Light): skip frames that come sooner than it allows.
+      if (this.maxFps > 0 && drawnAt && now - drawnAt < 1000 / this.maxFps - 2) return;
+      drawnAt = now;
       this.renderOnce(now);
       pace(now);
     };

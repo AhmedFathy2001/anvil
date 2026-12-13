@@ -51,6 +51,8 @@ export interface WebhookResult {
   body: Record<string, unknown>;
   /** Work for after the response (a `!join` reply). */
   after?: Extract<KickEventOutcome, { kind: 'join' }>;
+  /** A streamer's own chat command (lib/streamTools/chat), answered after the response. */
+  afterStream?: { broadcasterId: string; replyTo: string | null; cmd: 'stats' | 'board' | 'pb' | 'anvil' };
 }
 
 export async function handleKickWebhook(headers: Headers, rawBody: string, now = Date.now()): Promise<WebhookResult> {
@@ -85,10 +87,13 @@ export async function handleKickWebhook(headers: Headers, rawBody: string, now =
 
   let code: string | null = null;
   let join = false;
+  let streamCmd: 'stats' | 'board' | 'pb' | 'anvil' | null = null;
   if (ev.type === 'chat') {
     code = findKickCode(ev.content);
-    join = !code && parseChatCommand(ev.content) === 'join';
-    if (!code && !join) return { status: 200, body: { ok: true } };
+    const cmd = code ? null : parseChatCommand(ev.content);
+    join = cmd === 'join';
+    streamCmd = cmd && cmd !== 'join' ? cmd : null;
+    if (!code && !join && !streamCmd) return { status: 200, body: { ok: true } };
     if (code) {
       const rl = await rateLimitByKey('kick-code-chat', ev.sender.id, { limit: 10, windowMs: 10 * 60_000 });
       if (!rl.ok) return { status: 200, body: { ok: true } };
@@ -96,6 +101,8 @@ export async function handleKickWebhook(headers: Headers, rawBody: string, now =
   }
 
   if (!(await markKickMessageSeen(messageId, now))) return { status: 200, body: { ok: true, duplicate: true } };
+  // A streamer's !stats / !board / !pb / !anvil: nothing to apply, only a reply to send after the response.
+  if (streamCmd && ev.type === 'chat') return { status: 200, body: { ok: true }, afterStream: { broadcasterId: ev.broadcasterId, replyTo: ev.messageId, cmd: streamCmd } };
   try {
     const out = await applyKickEvent(ev, { code, join }, now);
     return out.kind === 'join' ? { status: 200, body: { ok: true }, after: out } : { status: 200, body: { ok: true } };

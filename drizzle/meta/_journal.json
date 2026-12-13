@@ -2122,6 +2122,41 @@
       "when": 1797015900000,
       "tag": "0375_live_revoke_clan_leave",
       "breakpoints": true
+    },
+    {
+      "idx": 370,
+      "version": "7",
+      "when": 1797100000000,
+      "tag": "0376_live_youtube_video",
+      "breakpoints": true
+    },
+    {
+      "idx": 371,
+      "version": "7",
+      "when": 1797101000000,
+      "tag": "0377_broadcast_samples",
+      "breakpoints": true
+    },
+    {
+      "idx": 372,
+      "version": "7",
+      "when": 1797102000000,
+      "tag": "0378_live_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 373,
+      "version": "7",
+      "when": 1797103000000,
+      "tag": "0379_live_polls",
+      "breakpoints": true
+    },
+    {
+      "idx": 374,
+      "version": "7",
+      "when": 1797104000000,
+      "tag": "0380_stream_tools",
+      "breakpoints": true
     }
   ]
 }

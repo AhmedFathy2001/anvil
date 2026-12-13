@@ -28,6 +28,11 @@
  *   {"k":"live-revoke","s":[<stream id>, ...]}   or   {"k":"live-revoke","c":<clan id>}
  * Every page but the streamer's own in those rooms (a clan's: its clan streams) is closed with 4001 and asks
  * the site for a new ticket, which runs the stream's whole gate again.
+ *
+ * A stream's chat poll changed (lib/livePolls: started, a vote, ended, deleted):
+ *   NOTIFY {"k":"live-poll","s":<stream id>,"p":<poll id>,"c":[<votes per answer>],"o":1 open}
+ *   page   {"t":"poll","p":<poll id>,"c":[...],"o":1}   at most every LIVE_POLL_EVERY_MS per room, the newest only.
+ * Polls run on chat time (no game facts in them), so they aren't held behind the delay.
  */
 
 export const LIVE_WIRE_V = 1;
@@ -114,4 +119,46 @@ export function parseLiveNotice(payload: string): LiveNotice | null {
   } catch {
     return null;
   }
+}
+
+/** A stream's poll as it changed (lib/livePolls). `open` false: ended or deleted (pages ask the site again). */
+export interface LivePollNotice {
+  streamId: number;
+  pollId: number;
+  counts: number[];
+  open: boolean;
+}
+
+/** Room messages about a poll go out at most this often (a burst of votes is one message). */
+export const LIVE_POLL_EVERY_MS = 500;
+
+export function livePollPayload(n: LivePollNotice): string {
+  return JSON.stringify({ k: 'live-poll', s: n.streamId, p: n.pollId, c: n.counts.slice(0, 9), o: n.open ? 1 : 0 });
+}
+
+/** A NOTIFY payload read as a poll change, or null when it is something else. */
+export function parseLivePoll(payload: string): LivePollNotice | null {
+  if (!payload.startsWith('{"k":"live-poll"')) return null;
+  try {
+    const p = JSON.parse(payload) as Record<string, unknown>;
+    const pos = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+    if (!pos(p.s) || !pos(p.p) || !Array.isArray(p.c) || p.c.length > 9) return null;
+    const counts = p.c.map((x) => (typeof x === 'number' && Number.isSafeInteger(x) && x >= 0 ? x : 0));
+    return { streamId: p.s as number, pollId: p.p as number, counts, open: p.o === 1 };
+  } catch {
+    return null;
+  }
+}
+
+/** The page's copy of a poll change. */
+export function livePollMessage(n: LivePollNotice): string {
+  return JSON.stringify({ t: 'poll', p: n.pollId, c: n.counts, o: n.open ? 1 : 0 });
+}
+
+/** A text message from the room read as a poll change (the page's side), or null. */
+export function readLivePollMessage(m: unknown): { pollId: number; counts: number[]; open: boolean } | null {
+  if (!m || typeof m !== 'object') return null;
+  const o = m as Record<string, unknown>;
+  if (o.t !== 'poll' || typeof o.p !== 'number' || !Array.isArray(o.c)) return null;
+  return { pollId: o.p, counts: o.c.map((x) => (typeof x === 'number' && x >= 0 ? x : 0)), open: o.o === 1 };
 }

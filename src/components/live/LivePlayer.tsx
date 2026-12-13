@@ -49,6 +49,7 @@ import { startLiveSocket, type PushBatch } from '@/lib/liveSocket';
 import type { StreamFeed, StreamState } from '@/lib/liveStream';
 import { delayLabel, type FeedCursor } from '@/lib/liveStreamRules';
 import type { Replay3D } from '@/lib/replay3d';
+import { playheadOf, timeOf } from '@/lib/replay3d/sceneClock';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import { getSoundPrefs, setSoundPrefs } from '@/lib/replay3d/audio/prefs';
 import { replayDeaths } from '@/lib/studio/deaths';
@@ -77,8 +78,17 @@ import {
   type LiveMoment,
 } from '@/lib/liveViewerRules';
 
+import type { LiveLayerSlots } from '@/components/liveLayer/slots';
+import { PictureButton } from '@/components/spectate/PictureControls';
+import { PictureColours, PortraitOverlay, PortraitSheetFor, usePortrait, useSpectateView, withHidden } from '@/components/spectate/SpectateView';
+import StreamerPointer from '@/components/spectate/StreamerPointer';
+import { spectateLine } from '@/lib/spectateRules';
+
 import LiveHostBar, { LiveHostBadge, type LiveHost, type LiveVoiceKind } from './LiveHostBar';
+import { InstantReplayButton, InstantReplayStage, InstantReplayStatus, useInstantReplay } from './InstantReplay';
+import { LivePollOverlay } from './LivePolls';
 import LiveRail, { Diamond, LIVE_REPORT_EVENT } from './LiveRail';
+import { voiceOn } from '@/lib/voice/voiceDropped';
 
 /** A random id this browser keeps for the stream, only so the viewer count counts it once. */
 function viewerId(): string {
@@ -93,40 +103,6 @@ function viewerId(): string {
   } catch {
     return '';
   }
-}
-
-const msAt = (frames: readonly unknown[][], i: number) => frames[Math.max(0, Math.min(frames.length - 1, i))]?.[0] as number;
-
-/** The game time (epoch ms, as the plugin stamped its ticks) on screen now. */
-function playheadOf(s: ViewerScene): number {
-  const pb = s.playback;
-  const t = pb.time();
-  const i = pb.tickAt(t);
-  const t0 = pb.tickTime(i);
-  const t1 = i + 1 < pb.ticks ? pb.tickTime(i + 1) : t0 + 600;
-  const m0 = msAt(s.replay.frames, i);
-  const m1 = i + 1 < s.replay.frames.length ? msAt(s.replay.frames, i + 1) : m0 + 600;
-  return m0 + (m1 - m0) * (t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 0);
-}
-
-/** The playback time showing game time `ms` (clamped to what the scene holds). */
-function timeOf(s: ViewerScene, ms: number): number {
-  const f = s.replay.frames;
-  if (!f.length) return 0;
-  let lo = 0;
-  let hi = f.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if ((f[mid][0] as number) <= ms) lo = mid;
-    else hi = mid - 1;
-  }
-  const pb = s.playback;
-  const m0 = msAt(f, lo);
-  const t0 = pb.tickTime(lo);
-  if (lo + 1 >= f.length) return Math.max(0, Math.min(pb.duration - 1, t0 + Math.max(0, ms - m0)));
-  const m1 = msAt(f, lo + 1);
-  const t1 = pb.tickTime(lo + 1);
-  return t0 + (m1 > m0 ? ((Math.max(m0, ms) - m0) / (m1 - m0)) * (t1 - t0) : 0);
 }
 
 type Slot = { n: number; data: Replay3D };
@@ -158,6 +134,10 @@ interface LivePlayerProps {
   host?: LiveHost | null;
   /** Who is streaming, for this viewer (lib/liveViewerMeta liveWho): picture, clan, follow. */
   who?: LiveWho | null;
+  /** The Anvil layer's mount points (components/liveLayer/slots): stats, inspect, Catch me up, an embedded video. */
+  layer?: LiveLayerSlots;
+  /** Framed in another page (an event's broadcast, components/broadcast): picture only, no header, rail or voice. */
+  embed?: boolean;
 }
 
 /**
@@ -168,7 +148,7 @@ export default function LivePlayer(props: LivePlayerProps) {
   return <StreamPlayer key={props.initial.key} {...props} />;
 }
 
-function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null }: LivePlayerProps) {
+function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null, layer, embed = false }: LivePlayerProps) {
   const key = initial.key;
   const sharePath = livePath(initial);
   const [camera, setCamera] = useState<LiveCamera>('theirs');
@@ -176,7 +156,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   const [followOpen, setFollowOpen] = useState(false);
   const [follows, setFollows] = useState<FollowChoice[]>([]);
   const [hasTheirs, setHasTheirs] = useState(true);
-  const [theatre, setTheatre] = useState(false);
+  const [theatre, setTheatre] = useState(embed);
   const [full, setFull] = useState(false);
   const [help, setHelp] = useState(false);
   // Picture in picture streams the stage's canvas into a hidden video: browsers without the video
@@ -215,6 +195,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
+  // A phone held upright: the portrait layout (components/spectate), its own interface over a tall crop.
+  const portrait = usePortrait() && !full;
+  const portraitRef = useRef(portrait);
 
   const st = useRef({
     held: null as LooseReplay | null,
@@ -246,6 +229,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     debt: 0,
     /** The camera preset and who it follows, put back on each new scene. */
     cam: { camera: 'theirs' as LiveCamera, followKey: null as string | null },
+    /** An instant replay plays (components/live/InstantReplay): the speed it holds; the edge isn't followed. */
+    replay: null as number | null,
   });
 
   const mount = useCallback((data: LooseReplay) => {
@@ -583,7 +568,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       let playing = pb.playing();
       s.jitter = jitterSettle(s.jitter, now, s.mode);
       const target = bufferTarget(s.jitter, s.lags, s.mode);
-      if (!s.following && !s.userPaused && newest - head <= target) s.following = true;
+      if (s.replay == null && !s.following && !s.userPaused && newest - head <= target) s.following = true;
       if (s.following && !s.userPaused) {
         if (s.started && !playing && !s.stallAt) {
           s.stallAt = now;
@@ -615,7 +600,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       s.prevNow = now;
       s.prevHead = head;
       // Behind the buffer: a little faster until caught up; the viewer's own scrubbing plays at real speed.
-      const rate = s.following && !s.userPaused && playing ? catchUpRate(newest - head, target, s.mode.catchUpMax) : 1;
+      const rate = s.replay ?? (s.following && !s.userPaused && playing ? catchUpRate(newest - head, target, s.mode.catchUpMax) : 1);
       if (pb.speed() !== rate) pb.setSpeed(rate);
       const done = s.over && s.started && !playing && newest - head < 1_000 && !s.mounting;
       const behindS = Math.max(0, Math.round((newest - head - target) / 1000));
@@ -778,16 +763,38 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     if (at != null) seekMs(at + delta);
   };
   const toMoment = (m: LiveMoment) => seekMs(m.ms - 3_000);
+  // The Anvil layer reads the tape lazily (components/liveLayer): what is held, the picture's game time, a seek.
+  const layerAttach = layer?.attach;
+  useEffect(() => {
+    if (!layerAttach) return;
+    return layerAttach({
+      frames: () => (st.current.held?.frames ?? []) as unknown[][],
+      looks: () => st.current.held?.looks,
+      headMs: () => {
+        const s = st.current;
+        const scene = s.scenes[s.active];
+        return scene && s.started && scene.replay.frames.length ? playheadOf(scene) : null;
+      },
+      seek: seekMs,
+      npcName: (id) => {
+        try {
+          return st.current.scenes[st.current.active]?.cache.npcTypes.load(id).name ?? null;
+        } catch {
+          return null;
+        }
+      },
+    });
+  }, [layerAttach, seekMs]);
   const seenMoments = useMemo(() => momentsSeen(moments.list, moments.headMs), [moments.list, moments.headMs]);
 
   // ── Clip this ─────────────────────────────────────────────────────────────────────────────────
   const clipBusy = useRef(false);
-  const clipThis = async () => {
+  const clipThis = async (atMs?: number) => {
     if (!signedIn) {
       setToast({ kind: 'signin' });
       return;
     }
-    const at = here();
+    const at = atMs ?? here();
     if (at == null || clipBusy.current) return;
     clipBusy.current = true;
     try {
@@ -864,6 +871,41 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     if (w) setChatOut(true);
   };
 
+  // ── Instant replay (components/live/InstantReplay): the last kill or death from what is held ────
+  const replay = useInstantReplay({
+    scene: () => st.current.scenes[st.current.active],
+    headMs: here,
+    firstMs: () => {
+      const sc = st.current.scenes[st.current.active];
+      return sc && sc.replay.frames.length ? Number(sc.replay.frames[0][0]) : null;
+    },
+    following: () => st.current.following,
+    hold: (speed) => {
+      const s = st.current;
+      s.replay = speed;
+      if (speed != null) {
+        s.following = false;
+        s.userPaused = false;
+        s.stallAt = 0;
+      }
+    },
+    seekGame: (ms) => {
+      const sc = st.current.scenes[st.current.active];
+      if (!sc) return;
+      sc.playback.seek(timeOf(sc, ms));
+      sc.playback.play();
+    },
+    goLive: () => goLive(),
+    restoreCamera: () => {
+      const sc = st.current.scenes[st.current.active];
+      if (sc) applyCamera(sc, st.current.cam.camera, st.current.cam.followKey);
+    },
+    clip: (at) => void clipThis(at),
+    startedAt: initial.startedAt,
+    hasTheirs,
+    moments: seenMoments,
+  });
+
   // ── Keys (wait while typing; the stage keeps its own arrows while it has focus) ───────────────
   const keysRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
   const onKeys = (e: KeyboardEvent) => {
@@ -910,6 +952,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         return popOut();
       case 'help':
         return setHelp((h) => !h);
+      case 'replay':
+        return replay.toggle();
     }
   };
   useEffect(() => {
@@ -930,12 +974,20 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   useEffect(() => {
     endedRef.current = ended;
   }, [ended]);
-  const pointerOn = useCallback(() => !endedRef.current, []);
+  // Portrait: the recorded mouse belongs to the player's landscape window, not the tall crop.
+  useEffect(() => {
+    portraitRef.current = portrait;
+  }, [portrait]);
+  const pointerOn = useCallback(() => !endedRef.current && !portraitRef.current, []);
+  // The viewer's picture (components/spectate): settings applied to the scene, the portrait crop and interface.
+  const activeScene = useCallback(() => st.current.scenes[st.current.active], []);
+  const view = useSpectateView(activeScene, { portrait, phone, followCrop: camera === 'theirs' });
+  const shownHide = useMemo(() => withHidden(hideSet, view.hiddenGroups), [hideSet, view.hiddenGroups]);
 
   const following = follows.find((c) => c.key === (followKey ?? follows[0]?.key)) ?? null;
   const showRail = !theatre && !full;
   const hasStage = !ended && !!(slots[0] || slots[1]);
-  const camPlace: 'header' | 'strip' | 'footer' | null = !hasStage ? null : full ? (midUp ? 'footer' : 'strip') : wide ? 'header' : 'strip';
+  const camPlace: 'header' | 'strip' | 'footer' | null = !hasStage ? null : full ? (midUp ? 'footer' : 'strip') : wide && !embed ? 'header' : 'strip';
   const cameraControls = (up: boolean) => (
     <>
       <CameraBar camera={camera} hasTheirs={hasTheirs} onPick={(c) => pickCamera(c)} />
@@ -957,7 +1009,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     <div ref={root} className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="live-player" data-theatre={theatre ? '1' : undefined}>
       {/* Hidden: the stage's picture, streamed in for picture in picture. */}
       <video ref={pipVideo} muted playsInline className="hidden" aria-hidden />
-      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 sm:gap-3 ${full ? 'h-0 overflow-hidden border-0' : 'h-14'}`} data-testid="live-header">
+      <PictureColours v={view} />
+      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 sm:gap-3 ${full || embed || (portrait && hasStage) ? 'h-0 overflow-hidden border-0' : 'h-14'}`} data-testid="live-header">
         {onBack ? (
           <button type="button" onClick={onBack} className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="What’s on">
             <Icon name="back" size={15} />
@@ -972,7 +1025,10 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         <LiveAvatar name={initial.rsn} avatar={who?.avatar} rankIcon={who?.rankIcon} size={34} className="max-sm:hidden" />
         <div className="min-w-0 max-sm:flex-1">
           <div className="flex min-w-0 items-center gap-2">
-            <h1 className="min-w-0 truncate text-[15px] font-semibold leading-tight">{initial.rsn}</h1>
+            <h1 className="min-w-0 truncate text-[15px] font-semibold leading-tight">
+              {!layer?.video && <span className="font-normal text-text-muted max-sm:hidden">Spectate </span>}
+              {initial.rsn}
+            </h1>
             {!ended && live ? (
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-accent-red px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white" data-testid="live-pill">
                 <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
@@ -992,13 +1048,23 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                 <span className="max-sm:hidden">,</span>
               </ClanLink>
             )}
-            <span className="truncate max-sm:hidden" data-testid="live-delay">
+            <span className="truncate max-sm:hidden lg:hidden" data-testid="live-delay">
               {[who?.clan ? delay.toLowerCase() : delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`].filter(Boolean).join(', ')}
             </span>
+            {/* What Spectate is, plainly (lib/spectateRules): the game only, no camera, no voice. Not on a page with their own video. */}
+            {!layer?.video && (
+              <span className="hidden truncate lg:inline" data-testid="spectate-line">
+                {spectateLine(initial.rsn)}
+              </span>
+            )}
           </p>
         </div>
+        <span className="hidden shrink-0 items-center gap-1.5 rounded-full border border-card-border px-2.5 py-0.5 text-xs text-text-muted lg:inline-flex">
+          {[delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`].filter(Boolean).join(', ')}
+        </span>
         {host && <LiveHostBadge role={host.role} live={!ended && live} viewers={viewers} />}
-        {camPlace === 'header' && <span className="ml-2 flex items-center gap-2">{cameraControls(false)}</span>}
+        {layer?.header}
+        {camPlace === 'header' && !layer?.hideControls && <span className="ml-2 flex items-center gap-2">{cameraControls(false)}</span>}
         {theatre && chatOut && (
           <span className="inline-flex items-center gap-1.5 text-xs text-text-muted max-md:hidden">
             <Icon name="link" size={13} />
@@ -1010,10 +1076,11 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             <>
               {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact={!midUp} />}
               <ShareButton path={host?.path ?? sharePath} />
-              <SoundControls heardDefault={ownerHeard} />
+              {!layer?.hideControls && <SoundControls heardDefault={ownerHeard} />}
             </>
           )}
-          <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />
+          {/* Voice is dropped (lib/voice/voiceDropped): Spectate has no voice. */}
+          {!embed && voiceOn() && <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />}
           <span aria-hidden className="mx-0.5 h-5 w-px bg-card-border max-sm:hidden" />
           <span className="flex items-center gap-1.5 max-sm:hidden">
             <SquareBtn label="Theatre (T)" on={theatre} onClick={() => setTheatre((t) => !t)} testid="live-theatre">
@@ -1050,7 +1117,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           />
         </span>
       </header>
-      {host && !full && <LiveHostBar streamKey={key} host={host} ended={ended} voice={voiceKinds} onDelay={setDelayMs} />}
+      {host && !full && !embed && <LiveHostBar streamKey={key} host={host} ended={ended} voice={voiceKinds} onDelay={setDelayMs} />}
       {camPlace === 'strip' && (
         <div className="relative z-30 flex h-11 shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2" data-testid="live-camera-strip">
           {cameraControls(false)}
@@ -1059,7 +1126,11 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
 
       <div className={`flex min-h-0 flex-1 ${showRail ? 'max-lg:flex-col' : ''}`}>
         <div className={`flex min-w-0 flex-col ${showRail ? 'max-lg:flex-none lg:flex-1' : 'flex-1'}`}>
-          <main className={`relative overflow-hidden bg-black ${showRail ? 'max-lg:aspect-video max-lg:max-h-[45vh] lg:min-h-[240px] lg:flex-1' : 'min-h-[240px] flex-1'}`} data-testid="live-stage">
+          <main
+            className={`relative overflow-hidden bg-black ${portrait && hasStage ? 'h-[50vh] min-h-[300px] shrink-0' : showRail ? 'max-lg:aspect-video max-lg:max-h-[45vh] lg:min-h-[240px] lg:flex-1' : 'min-h-[240px] flex-1'}`}
+            data-testid="live-stage"
+            data-picture-stage=""
+          >
             {slots.map((w, i) =>
               w ? (
                 <div key={w.n} data-slot={i} className={`absolute inset-0 isolate ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
@@ -1074,8 +1145,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                     idle={i !== active}
                     shareKey={`live:${key}`}
                     onScene={i === 0 ? onScene0 : onScene1}
-                    hide={hideSet}
-                    hud={!ended}
+                    hide={shownHide}
+                    hud={!ended && view.recordedHud}
+                    fillFrame={portrait}
                     plugins={!ended}
                     pointer={pointerOn}
                     cameraKey={false}
@@ -1098,6 +1170,26 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                 </button>
               </div>
             )}
+            {!ended && !pip && <InstantReplayStage r={replay} />}
+            {!ended && !pip && <LivePollOverlay streamKey={key} />}
+            {portrait && hasStage && (
+              <PortraitOverlay
+                v={view}
+                rsn={initial.rsn}
+                camera={camera === 'theirs' ? 'Camera follows' : camera === 'follow' ? `Following ${following?.name ?? 'someone'}` : 'Free camera'}
+                back={
+                  onBack ? (
+                    <button type="button" onClick={onBack} aria-label="What’s on" className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white">
+                      <Icon name="back" size={16} />
+                    </button>
+                  ) : (
+                    <ClanLink href="/live" aria-label="Live now" className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white">
+                      <Icon name="back" size={16} />
+                    </ClanLink>
+                  )
+                }
+              />
+            )}
             {toast && !ended && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
             {help && <LiveShortcuts onClose={() => setHelp(false)} />}
             {ended && <EndedCard streamKey={key} rsn={initial.rsn} who={who} signedIn={signedIn} loggedOut={loggedOut} started={started} sessionId={sessionId} />}
@@ -1117,9 +1209,12 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
               </div>
             )}
             {!ended && !pip && ui.catching && !(ui.waiting && !slots[0] && !slots[1]) && <StageNote testid="live-buffering">Catching up…</StageNote>}
+            {!ended && layer?.stage}
           </main>
+          {!ended && layer?.underStage}
+          {portrait && hasStage && <PortraitSheetFor v={view} />}
 
-          {!ended && (slots[0] || slots[1]) && (
+          {!ended && (slots[0] || slots[1]) && !layer?.hideControls && (
             <footer className="relative z-20 shrink-0 border-t border-card-border bg-brown-dark px-3 pb-2 pt-1.5" data-testid="live-controls">
               <div
                 ref={bar}
@@ -1176,7 +1271,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                   <BackTen />
                   10 s
                 </button>
-                {ui.behind ? (
+                {replay.phase === 'playing' ? (
+                  <InstantReplayStatus r={replay} />
+                ) : ui.behind ? (
                   <button type="button" onClick={goLive} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-gold/50 px-2.5 text-xs font-semibold text-gold hover:bg-gold/10" data-testid="live-go">
                     Go to live
                     <span className="font-normal tabular-nums text-text-muted max-sm:hidden">{ui.behindS} s behind</span>
@@ -1189,7 +1286,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                 )}
                 <span className="ml-auto flex items-center gap-2">
                   {camPlace === 'footer' && <span className="flex items-center gap-2">{cameraControls(true)}</span>}
+                  <InstantReplayButton r={replay} />
                   {!full && <HideMenu value={hideChoices} onChange={setHideChoices} />}
+                  {!portrait && <PictureButton rsn={initial.rsn} settings={view.settings} state={view.picture} />}
                   <button
                     type="button"
                     onClick={() => void clipThis()}
@@ -1213,8 +1312,12 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           )}
         </div>
         {showRail && (
-          <div className="min-h-0 w-full max-lg:flex-1 max-lg:border-t max-lg:border-card-border lg:w-[330px] lg:shrink-0">
-            <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} />
+          <div className="flex min-h-0 w-full flex-col max-lg:flex-1 max-lg:border-t max-lg:border-card-border lg:w-[330px] lg:shrink-0">
+            <div className="min-h-0 flex-1">
+              <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} extraTabs={ended ? undefined : layer?.railTabs} initialExtra={layer?.railInitialTab} />
+            </div>
+            {/* Streamers belong on their own platform (lib/spectateRules): the way to link a channel. */}
+            {!phone && host?.role !== 'owner' && !layer?.video && <StreamerPointer compact className="m-2 max-lg:hidden lg:border-l lg:border-card-border" />}
           </div>
         )}
       </div>

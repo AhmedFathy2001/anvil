@@ -10,23 +10,27 @@ import { TIER_MARK_LABELS, mentionsName, splitMentions, type TierMark } from '@/
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
 import { CHAT_MODE_LABELS, slowLabel } from '@/lib/liveModRules';
+import { voteOfLine } from '@/lib/livePollRules';
 import { LIVE_MOMENT_COLOURS, agoLabel, type LiveMoment } from '@/lib/liveViewerRules';
 import type { ChatLine, ChatState } from '@/lib/streamChat';
 
+import type { RailExtraTab } from '@/components/liveLayer/slots';
+
 import LiveModPanel from './LiveModPanel';
+import { LivePollCard, PollStartButton, refreshPoll } from './LivePolls';
 import LiveReport, { type ReportTarget } from './LiveReport';
 
 /** Asks the rail to open its "Report this stream" sheet (the watch page's More menu sends it). */
 export const LIVE_REPORT_EVENT = 'anvil:live-report';
 
-const TAB = 'relative h-10 px-1 text-[13px] transition-colors';
+const TAB = 'relative h-10 shrink-0 whitespace-nowrap px-1 text-[13px] transition-colors';
 
 /** A moment's mark: the bar's diamond, in the same colour. */
 export function Diamond({ kind, size = 9 }: { kind: LiveMoment['kind']; size?: number }) {
   return <span aria-hidden className="inline-block shrink-0 rotate-45 rounded-[1px]" style={{ width: size, height: size, background: LIVE_MOMENT_COLOURS[kind] }} />;
 }
 
-type RailTab = 'feed' | 'chat' | 'mod';
+type RailTab = 'feed' | 'chat' | 'mod' | `x:${string}`;
 
 /**
  * The live page's side rail: Feed (the moments of what the stream holds, newest first; click one to
@@ -44,6 +48,8 @@ export default function LiveRail({
   popout = false,
   onPopOut,
   initialTab = 'chat',
+  extraTabs,
+  initialExtra,
 }: {
   streamKey: string;
   moments: readonly LiveMoment[];
@@ -53,13 +59,17 @@ export default function LiveRail({
   popout?: boolean;
   onPopOut?: () => void;
   initialTab?: 'feed' | 'chat';
+  /** The Anvil layer's tabs (components/liveLayer), after Feed; `initialExtra` opens on one of them. */
+  extraTabs?: RailExtraTab[];
+  initialExtra?: string;
 }) {
-  const [tab, setTab] = useState<RailTab>(popout ? 'chat' : initialTab);
+  const [tab, setTab] = useState<RailTab>(popout ? 'chat' : initialExtra && extraTabs?.some((t) => t.id === initialExtra) ? `x:${initialExtra}` : initialTab);
   const [report, setReport] = useState<ReportTarget | null>(null);
   const chat = useStreamChat(streamKey);
   const role = chat.state?.role ?? null;
   // Lost the role (a mod removed): back to the chat.
-  const shown: RailTab = tab === 'mod' && !role ? 'chat' : tab;
+  const extra = !popout && tab.startsWith('x:') ? extraTabs?.find((t) => `x:${t.id}` === tab) : undefined;
+  const shown: RailTab = (tab === 'mod' && !role) || (tab.startsWith('x:') && !extra) ? 'chat' : tab;
   const { markRead, unread: fresh } = chat;
   const unread = shown === 'chat' ? 0 : fresh;
   useEffect(() => {
@@ -75,7 +85,7 @@ export default function LiveRail({
 
   return (
     <aside className="relative flex h-full min-h-0 flex-col border-l border-card-border bg-brown-dark" data-testid="live-rail">
-      <div className="flex shrink-0 items-center gap-5 border-b border-card-border px-4">
+      <div className={`flex shrink-0 items-center border-b border-card-border px-4 ${extraTabs?.length && !popout ? 'gap-3.5 overflow-x-auto [scrollbar-width:none]' : 'gap-5'}`}>
         <TabButton on={shown === 'chat'} onClick={() => setTab('chat')}>
           Chat
           {unread > 0 && <span className="ml-1.5 rounded-full bg-gold/15 px-1.5 text-[11px] tabular-nums text-gold">{unread}</span>}
@@ -85,6 +95,12 @@ export default function LiveRail({
             Feed
           </TabButton>
         )}
+        {!popout &&
+          extraTabs?.map((t) => (
+            <TabButton key={t.id} on={shown === `x:${t.id}`} onClick={() => setTab(`x:${t.id}`)} testid={`live-rail-tab-${t.id}`}>
+              {t.label}
+            </TabButton>
+          ))}
         {role && (
           <TabButton on={shown === 'mod'} onClick={() => setTab('mod')} testid="live-rail-mod-tab">
             Moderation
@@ -112,7 +128,9 @@ export default function LiveRail({
           )}
         </span>
       </div>
-      {shown === 'mod' ? (
+      {extra && shown === `x:${extra.id}` ? (
+        extra.render()
+      ) : shown === 'mod' ? (
         <LiveModPanel streamKey={streamKey} onChanged={chat.refresh} />
       ) : shown === 'feed' ? (
         <>
@@ -140,7 +158,7 @@ export default function LiveRail({
           </ol>
         </>
       ) : (
-        <ChatPane chat={chat} onReport={(l) => setReport({ kind: 'line', id: l.id, name: l.name, body: l.body })} />
+        <ChatPane chat={chat} streamKey={streamKey} onReport={(l) => setReport({ kind: 'line', id: l.id, name: l.name, body: l.body })} />
       )}
       {report && <LiveReport streamKey={streamKey} target={report} onClose={() => setReport(null)} />}
       {!popout && clipCount != null && (
@@ -243,7 +261,7 @@ export function useStreamChat(streamKey: string): ChatHook {
   return { state, unread, markRead, send, act, refresh };
 }
 
-function ChatPane({ chat, onReport }: { chat: ChatHook; onReport: (l: ChatLine) => void }) {
+function ChatPane({ chat, streamKey, onReport }: { chat: ChatHook; streamKey: string; onReport: (l: ChatLine) => void }) {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [menu, setMenu] = useState<number | null>(null);
@@ -262,6 +280,8 @@ function ChatPane({ chat, onReport }: { chat: ChatHook; onReport: (l: ChatLine) 
     const error = await chat.send(msg);
     setErr(error);
     if (!error) setMsg('');
+    // "!2" was a vote while a poll is open (or chat, with none): the card reads it again.
+    if (voteOfLine(msg) != null) refreshPoll(streamKey);
   };
   const mod = async (body: Record<string, unknown>) => {
     setMenu(null);
@@ -269,6 +289,7 @@ function ChatPane({ chat, onReport }: { chat: ChatHook; onReport: (l: ChatLine) 
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="live-chat">
+      <LivePollCard streamKey={streamKey} />
       <ol ref={list} className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3 text-[13px]">
         {lines.length === 0 && (
           <li className="py-6 text-center text-xs text-text-muted">{chat.state?.hidden ? 'The streamer keeps this chat for signed-in viewers.' : 'No one has said anything yet.'}</li>
@@ -348,11 +369,14 @@ function ChatPane({ chat, onReport }: { chat: ChatHook; onReport: (l: ChatLine) 
             {rules}
           </p>
         )}
-        {lock ? (
-          <p className="text-xs text-text-muted">{lock}</p>
-        ) : (
-          <Input value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={80} placeholder="Say something" aria-label="Chat message" data-testid="live-chat-input" />
-        )}
+        <div className="flex items-center gap-2">
+          {lock ? (
+            <p className="min-w-0 flex-1 text-xs text-text-muted">{lock}</p>
+          ) : (
+            <Input value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={80} placeholder="Say something" aria-label="Chat message" data-testid="live-chat-input" />
+          )}
+          <PollStartButton streamKey={streamKey} />
+        </div>
         {err && <p className="mt-1.5 text-xs text-accent-red">{err}</p>}
       </form>
     </div>

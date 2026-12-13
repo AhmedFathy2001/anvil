@@ -1,0 +1,263 @@
+// Picture settings (canvas B4, B6a): how ONE viewer's browser draws a spectated game or a replay. Only
+// for them, on this device (localStorage): the player's game and every other viewer stay as they are,
+// and nothing is sent anywhere. Pure: no DOM, no database (components/spectate/usePicture applies it).
+//
+// The tape carries the player's own look (lib/replay3d/sceneLook: draw distance, fog, brightness), so
+// "Normal" is always how they saw it and Reset goes back there. Draw distance is CAPPED at what the
+// player's client had loaded: a viewer never sees scenery the player's client never loaded, however far
+// they turn it up (the cache has the whole world; the tape only vouches for the loaded scene).
+
+/** How far the scene is drawn. Normal: as the player's client drew it. */
+export type DrawChoice = 'near' | 'normal' | 'far' | 'max';
+/** Brightness against the player's own. */
+export type BrightChoice = 'darker' | 'normal' | 'brighter' | 'brightest';
+/** The picture's cost: Auto picks (and steps down when frames drop), Full like a computer, Plain lightest. */
+export type QualityChoice = 'auto' | 'full' | 'plain';
+/** Colours of tile markers, hit splats and Anvil's own overlays. */
+export type ColourChoice = 'standard' | 'red-green' | 'blue-yellow';
+/** Anvil's own interface size, per cent. */
+export type SizeChoice = 90 | 100 | 125 | 150;
+/** The game interface: all of it, only the pack and orbs (chat and lists hidden), or none. */
+export type HudChoice = 'show' | 'pack' | 'hide';
+
+export interface PictureSettings {
+  draw: DrawChoice;
+  bright: BrightChoice;
+  quality: QualityChoice;
+  colour: ColourChoice;
+  size: SizeChoice;
+  hud: HudChoice;
+}
+
+export const DEFAULT_PICTURE: PictureSettings = Object.freeze({ draw: 'normal', bright: 'normal', quality: 'auto', colour: 'standard', size: 100, hud: 'show' });
+
+/** Where this browser keeps them. */
+export const PICTURE_KEY = 'anvil.picture.v1';
+
+export const DRAW_CHOICES: readonly { id: DrawChoice; label: string }[] = [
+  { id: 'near', label: 'Near' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'far', label: 'Far' },
+  { id: 'max', label: 'Max' },
+];
+export const BRIGHT_CHOICES: readonly { id: BrightChoice; label: string }[] = [
+  { id: 'darker', label: 'Darker' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'brighter', label: 'Brighter' },
+  { id: 'brightest', label: 'Brightest' },
+];
+export const COLOUR_CHOICES: readonly { id: ColourChoice; label: string }[] = [
+  { id: 'standard', label: 'Standard' },
+  { id: 'red-green', label: 'Red-green' },
+  { id: 'blue-yellow', label: 'Blue-yellow' },
+];
+export const SIZE_CHOICES: readonly { id: SizeChoice; label: string }[] = [
+  { id: 90, label: '90%' },
+  { id: 100, label: '100%' },
+  { id: 125, label: '125%' },
+  { id: 150, label: '150%' },
+];
+export const HUD_CHOICES: readonly { id: HudChoice; label: string }[] = [
+  { id: 'show', label: 'Show' },
+  { id: 'pack', label: 'Pack and orbs' },
+  { id: 'hide', label: 'Hide' },
+];
+
+const pick = <T>(v: unknown, list: readonly { id: T }[], fallback: T): T => (list.some((c) => c.id === v) ? (v as T) : fallback);
+
+/** Settings from untrusted JSON (localStorage): each field kept only when it is one of its choices. */
+export function parsePicture(raw: unknown): PictureSettings {
+  let o: Record<string, unknown> = {};
+  if (typeof raw === 'string') {
+    try {
+      const j = JSON.parse(raw) as unknown;
+      if (j && typeof j === 'object' && !Array.isArray(j)) o = j as Record<string, unknown>;
+    } catch {
+      o = {};
+    }
+  } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) o = raw as Record<string, unknown>;
+  return {
+    draw: pick(o.draw, DRAW_CHOICES, DEFAULT_PICTURE.draw),
+    bright: pick(o.bright, BRIGHT_CHOICES, DEFAULT_PICTURE.bright),
+    quality: o.quality === 'auto' || o.quality === 'full' || o.quality === 'plain' ? o.quality : DEFAULT_PICTURE.quality,
+    colour: pick(o.colour, COLOUR_CHOICES, DEFAULT_PICTURE.colour),
+    size: pick(o.size, SIZE_CHOICES, DEFAULT_PICTURE.size),
+    hud: pick(o.hud, HUD_CHOICES, DEFAULT_PICTURE.hud),
+  };
+}
+
+/** Whether anything differs from the player's own look (Reset shows then). */
+export function isDefaultPicture(p: PictureSettings): boolean {
+  return (Object.keys(DEFAULT_PICTURE) as (keyof PictureSettings)[]).every((k) => p[k] === DEFAULT_PICTURE[k]);
+}
+
+// ── Draw distance ────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Tiles the game's own client always has loaded around the player: its scene is 104 tiles across and
+ * moves on before the player is within 16 of its edge, so at least this far in every direction.
+ */
+export const CLIENT_LOADED_TILES = 32;
+/** The farthest drawn, whatever the player had (lib/replay3d/sceneLook MAX_DISTANCE). */
+export const MAX_DRAW_TILES = 100;
+/** Near: about the fixed-mode client's own reach. */
+export const NEAR_TILES = 15;
+/** Far: twice the game's default 25. */
+export const FAR_TILES = 50;
+
+/**
+ * How far the player's client had the scene loaded, in tiles, from their own draw distance as the tape
+ * gives it (`theirs`): the client's loaded scene, or further when they drew further (an extended scene,
+ * RuneLite's GPU plugin), never past MAX_DRAW_TILES.
+ */
+export function loadedTiles(theirs: number): number {
+  const t = Number.isFinite(theirs) && theirs > 0 ? theirs : 25;
+  return Math.min(MAX_DRAW_TILES, Math.max(CLIENT_LOADED_TILES, t));
+}
+
+/**
+ * The draw distance to use, in tiles: Normal is the player's own; Near and Far are fixed reaches; Max
+ * is everything their client had loaded. Every choice is capped at what their client had loaded.
+ */
+export function drawTiles(choice: DrawChoice, theirs: number): number {
+  const own = Number.isFinite(theirs) && theirs > 0 ? Math.min(theirs, MAX_DRAW_TILES) : 25;
+  const cap = loadedTiles(own);
+  const want = choice === 'near' ? Math.min(NEAR_TILES, own) : choice === 'normal' ? own : choice === 'far' ? FAR_TILES : cap;
+  return Math.max(1, Math.min(cap, want));
+}
+
+// ── Brightness ───────────────────────────────────────────────────────────────────────────────────
+
+/** The client's palette brightness steps: 0.6 brightest to 0.9 darkest (lib/replay3d/hud/itemIcon). */
+export const BRIGHT_MIN = 0.6;
+export const BRIGHT_MAX = 0.9;
+
+/** The palette brightness to draw in: the player's own moved a step or two, within the client's range. */
+export function brightnessFor(choice: BrightChoice, theirs: number): number {
+  const own = Number.isFinite(theirs) ? theirs : 0.8;
+  const step = choice === 'darker' ? 0.1 : choice === 'brighter' ? -0.1 : choice === 'brightest' ? -0.2 : 0;
+  return Math.round(Math.max(BRIGHT_MIN, Math.min(BRIGHT_MAX, own + step)) * 100) / 100;
+}
+
+// ── Quality ──────────────────────────────────────────────────────────────────────────────────────
+
+/** What the renderer is told: a share of the screen's pixels, a frame rate cap (0 none), and whether MSAA and the far reach stay. */
+export interface QualityLevel {
+  id: 'full' | 'light' | 'plain';
+  /** Render scale against the screen's pixel ratio. */
+  scale: number;
+  /** Frames a second at most (0: as many as the screen shows). */
+  fps: number;
+  /** Anti-aliasing beyond the canvas's own (the GPU plugin's MSAA) kept. */
+  msaa: boolean;
+  /** Draw distance at most (tiles), whatever the choice. */
+  reach: number;
+  label: string;
+}
+
+export const QUALITY_LEVELS: Record<QualityLevel['id'], QualityLevel> = {
+  full: { id: 'full', scale: 1, fps: 0, msaa: true, reach: MAX_DRAW_TILES, label: 'Full' },
+  light: { id: 'light', scale: 0.6, fps: 60, msaa: false, reach: 40, label: 'Light' },
+  plain: { id: 'plain', scale: 0.5, fps: 30, msaa: false, reach: 20, label: 'Plain' },
+};
+
+/** Mean frame times (ms) that step Auto down, and that let it step back up. */
+export const AUTO_SLOW_MS = 30;
+export const AUTO_FAST_MS = 14;
+
+/** Auto's state: where it is now, and why it went there (said in the badge). */
+export interface AutoState {
+  level: QualityLevel['id'];
+  /** Checks in a row that ran fast (stepping up waits for a few). */
+  fast: number;
+  reason: 'start' | 'slow' | 'smooth';
+}
+
+/** Where Auto starts: Light on a phone (a small screen or little memory), Full elsewhere. */
+export function autoStart(device: { phone: boolean; memoryGb?: number | null }): AutoState {
+  const weak = device.phone || (device.memoryGb != null && device.memoryGb > 0 && device.memoryGb <= 4);
+  return { level: weak ? 'light' : 'full', fast: 0, reason: 'start' };
+}
+
+const ORDER: QualityLevel['id'][] = ['plain', 'light', 'full'];
+
+/**
+ * One check of Auto (a mean frame time over a second or so): down a level when frames run slow; up one
+ * after a few fast checks in a row, but NEVER mid-fight (a jump in the picture while it matters most).
+ */
+export function autoStep(s: AutoState, meanMs: number, inFight: boolean): AutoState {
+  const i = ORDER.indexOf(s.level);
+  if (meanMs > AUTO_SLOW_MS) return i > 0 ? { level: ORDER[i - 1], fast: 0, reason: 'slow' } : { ...s, fast: 0 };
+  if (meanMs < AUTO_FAST_MS) {
+    const fast = s.fast + 1;
+    if (fast >= 4 && !inFight && i < ORDER.length - 1) return { level: ORDER[i + 1], fast: 0, reason: 'smooth' };
+    return { ...s, fast };
+  }
+  return { ...s, fast: 0 };
+}
+
+/** The level a choice draws at (Auto: where Auto is). */
+export function qualityLevel(choice: QualityChoice, auto: AutoState): QualityLevel {
+  return QUALITY_LEVELS[choice === 'auto' ? auto.level : choice];
+}
+
+/** The badge: "Light, 540p" (the picture's height in drawn pixels, rounded to a common step). */
+export function qualityBadge(level: QualityLevel, cssHeight: number, pixelRatio: number): string {
+  const px = Math.max(1, cssHeight * pixelRatio * level.scale);
+  const steps = [240, 360, 480, 540, 720, 900, 1080, 1440, 2160];
+  const p = steps.reduce((best, s) => (Math.abs(s - px) < Math.abs(best - px) ? s : best), steps[0]);
+  return `${level.label}, ${p}p`;
+}
+
+/** Auto's line in the quality sheet: what it picked, and why. */
+export function autoLine(s: AutoState, level: QualityLevel, cssHeight: number, pixelRatio: number, fps: number | null): string {
+  const now = `Now ${qualityBadge(level, cssHeight, pixelRatio)}`;
+  const rate = fps != null && fps > 0 ? `: ${Math.round(fps)} frames a second` : '';
+  const why = s.reason === 'slow' ? '. Stepped down when frames dropped.' : '';
+  return `${now}${rate}${why}`;
+}
+
+// ── Colours ──────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The colour matrix (feColorMatrix, 4x5 row-major) laid over tile markers, hit splats and Anvil's own
+ * overlays for a colour choice, or null for Standard. Daltonize-style: the colour a red-green (or
+ * blue-yellow) eye loses is moved into channels it keeps. Every row sums to 1, so white stays white.
+ */
+export function colourMatrix(c: ColourChoice): number[] | null {
+  if (c === 'red-green') return [1, 0, 0, 0, 0, -0.4375, 1.4375, 0, 0, 0, 0.2625, -0.5625, 1.3, 0, 0, 0, 0, 0, 1, 0];
+  if (c === 'blue-yellow') return [1.05, -0.3825, 0.3325, 0, 0, 0, 1.2345, -0.2345, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
+  return null;
+}
+
+/** Anvil's own overlay colours (orbs, the follow ring) for a colour choice: bad, good and a highlight that every eye tells apart. */
+export function overlayPalette(c: ColourChoice): { bad: string; good: string; mark: string } {
+  if (c === 'red-green') return { bad: '#e66100', good: '#3b82f6', mark: '#3b82f6' };
+  if (c === 'blue-yellow') return { bad: '#ff4fa3', good: '#2bb3a0', mark: '#ff4fa3' };
+  return { bad: '#cf4a3e', good: '#57b05a', mark: '#e0aa1e' };
+}
+
+// ── The game interface ───────────────────────────────────────────────────────────────────────────
+
+/** Interface groups "Pack and orbs" leaves out: the chat box and the friends and clan lists (lib/replay3d/privacy). */
+export const PACK_ONLY_HIDDEN: readonly number[] = [162, 7, 429, 432, 701, 702, 707];
+
+/** The groups a HUD choice hides on top of the viewer's own Hide choices (Hide draws no interface at all). */
+export function hudHiddenGroups(h: HudChoice): readonly number[] {
+  return h === 'pack' ? PACK_ONLY_HIDDEN : [];
+}
+
+/** The short line under the Picture button: what differs from the player's own. */
+export function pictureSummary(p: PictureSettings): string {
+  if (isDefaultPicture(p)) return 'As the player sees it';
+  const parts: string[] = [];
+  if (p.quality === 'plain') parts.push('Plain');
+  if (p.quality === 'full') parts.push('Full quality');
+  if (p.draw !== 'normal') parts.push(`draw ${p.draw}`);
+  if (p.bright !== 'normal') parts.push(p.bright);
+  if (p.colour !== 'standard') parts.push(`${p.colour} colours`);
+  if (p.size !== 100) parts.push(`interface ${p.size}%`);
+  if (p.hud !== 'show') parts.push(p.hud === 'hide' ? 'no interface' : 'pack and orbs only');
+  const s = parts.join(', ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

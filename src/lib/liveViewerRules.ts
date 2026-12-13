@@ -413,7 +413,8 @@ export type LiveKeyAction =
   | { kind: 'follow'; index: number }
   | { kind: 'nextFollow' }
   | { kind: 'popout' }
-  | { kind: 'help' };
+  | { kind: 'help' }
+  | { kind: 'replay' };
 
 /** One step of the arrows and the back button, ms. */
 export const LIVE_STEP_MS = 10_000;
@@ -456,6 +457,8 @@ export function liveKeyAction(key: string, mods: { shift?: boolean; ctrl?: boole
       return mods.shift ? null : { kind: 'nextFollow' };
     case 'o':
       return { kind: 'popout' };
+    case 'r':
+      return { kind: 'replay' };
     case '?':
       return { kind: 'help' };
   }
@@ -484,6 +487,7 @@ export const LIVE_SHORTCUTS: readonly [string, string][] = [
   ['V', 'Next camera preset'],
   ['Shift 1 to 9', 'Watch someone in the list'],
   ['Tab', 'Follow the next player'],
+  ['R', 'Instant replay (the last kill or death)'],
   ['O', 'Pop out chat'],
   ['?', 'This list'],
 ];

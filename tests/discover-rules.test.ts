@@ -60,9 +60,9 @@ test('has Reel, never live: Go live shows, Get Anvil Reel does not', () => {
   assert.ok(!keys.has('reel-voice'));
 });
 
-test('went live without voice: the voice tip; with clips: Your clips', () => {
+test('went live without voice: no voice tip (voice is dropped); with clips: Your clips', () => {
   const keys = reachable(DISCOVER_TIPS, { ...NONE, hasReel: true, wentLive: true, hasClips: true });
-  assert.ok(keys.has('reel-voice'));
+  assert.ok(!keys.has('reel-voice'), 'voice is dropped (lib/voice/voiceDropped)');
   assert.ok(keys.has('reel-clips'));
   assert.ok(!keys.has('reel-live'));
   assert.ok(!keys.has('live'));
