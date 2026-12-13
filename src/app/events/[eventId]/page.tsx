@@ -77,6 +77,7 @@ import LadderClient from './LadderClient';
 import EventRulesCard from '@/components/events/EventRulesCard';
 import EventTabs from '@/components/events/EventTabs';
 import BoardModeBar from '@/components/events/BoardModeBar';
+import { KEPT_OFF_ERROR } from '@/lib/boardOwner';
 import { eventStaffTabs } from '@/lib/eventStaffTabs';
 import { eventTabsFor } from '@/lib/eventTabs';
 import { loadRulesFacts } from '@/lib/eventRulebook';
@@ -133,7 +134,7 @@ export default async function EventScoreboardPage({
   searchParams,
 }: {
   params: Promise<{ eventId: string }>;
-  searchParams: Promise<{ tile?: string | string[]; rules?: string | string[] }>;
+  searchParams: Promise<{ tile?: string | string[]; rules?: string | string[]; kept?: string }>;
 }) {
   const { eventId } = await params;
   const query = await searchParams;
@@ -810,6 +811,12 @@ export default async function EventScoreboardPage({
       />
       {/* Staff: this is the board's "View as a member" mode; Manage and Edit are one click over. */}
       {staffTabs?.board && <BoardModeBar modes={staffTabs.board} active="view" />}
+      {/* Sent here from the board's admin pages by "Only the people running this board" (lib/boardOwner). */}
+      {query.kept === '1' && !staffTabs && (
+        <p role="status" className="mb-5 rounded-lg border border-card-border bg-card-bg px-4 py-3 text-sm text-text-muted">
+          {KEPT_OFF_ERROR}
+        </p>
+      )}
       {myStartProofs.length > 0 && (
         <section id="starting-shot" className="mb-6 scroll-mt-20">
           <div className="rounded-xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 mb-3">

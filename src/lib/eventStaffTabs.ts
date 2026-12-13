@@ -15,6 +15,7 @@ import { db } from '@/db';
 import { submissions, tiles } from '@/db/schema';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { isFriendsHost } from '@/lib/friendEventRules';
+import { keptOffBoard } from '@/lib/boardOwner';
 import { STAFF_HIDE_ERROR, staffKeptOutOfAuthoring } from '@/lib/raceHideAheadDb';
 
 /**
@@ -110,6 +111,8 @@ export async function eventStaffTabs(event: ScopedEvent, session: UserPayload | 
   if (isEditor && session.editorScope === 'assigned' && !(await isEventEditor(session.userId, event.id))) return null;
   const isBoardTreasurer = session.role === 'treasurer' && session.treasurerScope === 'assigned';
   if (isBoardTreasurer && !(await isEventTreasurer(session.userId, event.id))) return null;
+  // "Only the people running this board" (lib/boardOwner): no staff tabs for the rest of the staff.
+  if (await keptOffBoard(session, event)) return null;
 
   const [counts, features] = await Promise.all([getStageCounts(event.id), getClanFeatures(event.clanId)]);
   const started = !!event.forceEndedAt || (!!event.startDate && new Date(event.startDate) <= new Date());

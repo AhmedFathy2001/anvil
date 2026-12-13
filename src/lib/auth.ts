@@ -1,4 +1,5 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import { keptOffBoard } from '@/lib/boardOwner';
 import { forgetRequestScope, scopedCache } from '@/lib/requestScope';
 import { cache } from 'react';
 import { atLeast, hasPlatformRole, holdsModeratorTier, type ClanRole } from '@/lib/clanRoles';
@@ -16,7 +17,7 @@ import { findOrCreateSeat, findRosterSeat, findRosterSeats, personOf, personOfOr
 import { type SQL, and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { weeklyStatus } from '@/lib/weeklyStage';
 import { requireSecret } from '@/lib/env';
-import { provenClan } from '@/lib/requestHeaderProof';
+import { provenClan, provenPath } from '@/lib/requestHeaderProof';
 import { applyPendingRole } from '@/lib/pending-role';
 import { onCharacterLinked } from '@/lib/identity';
 import { claimAccountForPerson } from '@/lib/accountClaim';
@@ -266,7 +267,38 @@ export async function sessionIssuedAt(): Promise<{ userId: number; issuedAtMs: n
  * cannot change, so it is asked once. Outside a render (route handlers) `cache` is a pass-through and
  * every call re-reads, exactly as before; nothing here is shared between requests.
  */
-export const verifyUser = cache(verifyUserUncached);
+export const verifyUser = cache(async (): Promise<UserPayload | null> => asOnThisBoard(await verifyUserUncached()));
+
+/** A board's API address: `/api/events/7/…` or `/api/admin/events/7/…` (a clan prefix may come first). */
+const BOARD_API_PATH = /\/api\/(?:admin\/)?events\/(\d+)(?:\/|$)/;
+
+/**
+ * "ONLY THE PEOPLE RUNNING THIS BOARD" (lib/boardOwner). On that board's API, staff who don't run it are
+ * members: every staff check behind it (verifyAdmin, verifyAdminOrModerator, the treasurer and editor
+ * gates, a route's own `atLeast(session.role, …)`) refuses them, while what a player may do (file a
+ * proof, sign up) still works, because they may be playing on it. One rule here instead of one per
+ * route. The pages under /admin/events/<id> send them to the member's view (that layout).
+ *
+ * The path is the one middleware signed (lib/requestHeaderProof); an unproven path changes nothing.
+ */
+async function asOnThisBoard(user: UserPayload | null): Promise<UserPayload | null> {
+  if (!user || (user.role === 'member' && !user.canEditTiles)) return user;
+  let path: { pathname: string } | null = null;
+  try {
+    path = await provenPath(await headers());
+  } catch {
+    return user; // no request (a script, a test)
+  }
+  const m = path ? BOARD_API_PATH.exec(path.pathname) : null;
+  if (!m) return user;
+  // clan-scope: global -- only the switch is read; the route still scopes the id to its clan.
+  const event = await db.query.events.findFirst({
+    where: eq(events.id, Number(m[1])),
+    columns: { id: true, clanId: true, ownerUserId: true, ownerOnly: true },
+  });
+  if (!event?.ownerOnly || !(await keptOffBoard(user, event))) return user;
+  return { ...user, role: 'member', canEditTiles: false, editorScope: 'all', treasurerScope: 'all', canEditGuides: false };
+}
 
 async function verifyUserUncached(): Promise<UserPayload | null> {
   const cookieStore = await cookies();
