@@ -2133,6 +2133,13 @@
     {
       "idx": 371,
       "version": "7",
+      "when": 1797102000000,
+      "tag": "0378_live_groups",
+      "breakpoints": true
+    },
+    {
+      "idx": 372,
+      "version": "7",
       "when": 1797103000000,
       "tag": "0379_live_polls",
       "breakpoints": true
