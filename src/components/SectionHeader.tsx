@@ -2,6 +2,7 @@
 
 import ScrollStrip from '@/components/ScrollStrip';
 import ClanLink, { useClanRelativePath } from '@/components/ClanLink';
+import BetaTag from '@/components/BetaTag';
 
 export interface SectionPage {
   href: string;
@@ -13,7 +14,11 @@ export interface SectionPage {
   tab?: string;
   badge?: number;
   show?: boolean;
+  /** Still in beta: a Beta tag on its tab and beside its heading. */
+  beta?: boolean;
 }
+
+const HUB_BETA = 'In beta: it works, and it may still change as clans use it.';
 
 /**
  * The heading for a hub (People, Clan): it names the page you are on, and tabs every page of the hub
@@ -38,7 +43,10 @@ export default function SectionHeader({ pages, bare = false }: { pages: SectionP
     <>
       {!bare && (
       <header className="mb-6">
-        <h1 className="display display-lg text-4xl sm:text-[44px] font-semibold leading-tight">{here.title}</h1>
+        <h1 className="display display-lg text-4xl sm:text-[44px] font-semibold leading-tight">
+          {here.title}
+          {here.beta && <BetaTag title={HUB_BETA} className="ml-3 align-middle" />}
+        </h1>
         <p className="text-text-muted mt-2 text-[15px]">{here.blurb}</p>
       </header>
       )}
@@ -57,6 +65,7 @@ export default function SectionHeader({ pages, bare = false }: { pages: SectionP
                   }`}
                 >
                   {p.tab ?? p.title}
+                  {p.beta && <BetaTag small title={HUB_BETA} />}
                   {p.badge != null && p.badge > 0 && (
                     <span className="rounded-full bg-gold/20 px-1.5 py-0.5 text-[11px] font-semibold text-gold">{p.badge}</span>
                   )}

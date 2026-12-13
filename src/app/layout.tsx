@@ -42,7 +42,7 @@ import { railAwayFor } from '@/lib/railAway';
 import GlobalSearch from '@/components/shell/GlobalSearch';
 import AppRail from "@/components/shell/AppRail";
 import { liveNowCount } from "@/lib/replayHome";
-import { recordingOn } from "@/lib/recordingSwitch";
+import { recordingSwitchOn } from "@/lib/recordingSwitch";
 import { RailSlotProvider } from "@/components/shell/RailSlot";
 import { staffNavFor } from "@/lib/staffNav";
 import { friendsPageReadable, friendsRailEntry } from "@/lib/friendEvents";
@@ -296,8 +296,10 @@ export default async function RootLayout({
       ])
     : [new Set<number>(), null, null, null];
   // The rail's Live now count (lib/replayHome): public streams and this person's clans' own.
-  // Off for this person (lib/recordingSwitch): no Replays or Live now in the rail, and no count to read.
-  const recording = await recordingOn(session?.userId ?? null).catch(() => false);
+  // The switch off (lib/recordingSwitch): no Replays or Live now in the rail, and no count to read. Staff
+  // and the allow-list keep the pages by address, but the rail follows the switch itself, so a staff
+  // member sees the rail as everyone else does.
+  const recording = await recordingSwitchOn().catch(() => false);
   const railLive = recording ? await liveNowCount(myClans.map((c) => c.id)).catch(() => 0) : 0;
   // The switcher wants the whole set (including the current clan) with each one's relationship, so it
   // can show a role chip and mark where you are.

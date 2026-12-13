@@ -24,7 +24,7 @@ test('the top of the ladder has nothing next and full progress', () => {
 
 test('the account takes the median of its five sides', () => {
   const pillars = readPillars({ totalLevel: 2229, ehb: 434, logSlots: 498, caTier: 5, logValue: 1.6e9 });
-  assert.deepEqual(pillars.map((p) => p.metal), ['rune', 'rune', 'adamant', 'rune', 'rune']);
+  assert.deepEqual(pillars.map((p) => p.metal), ['rune', 'rune', 'iron', 'rune', 'rune']);
   assert.equal(accountMetal(pillars), 'rune');
   // Three sides must reach dragon; none have.
   assert.deepEqual(sidesToNextMetal(pillars), { metal: 'dragon', sides: 3 });
@@ -67,4 +67,27 @@ test('rungs are round numbers and always climb', () => {
 
 test('a boss without a rate keeps the fixed ladder', () => {
   assert.deepEqual(killStepsFor(null), [50, 100, 250, 500, 750, 1000, 2000]);
+});
+
+test('the collection side reads the game\'s log ranks, Black and Gilded included', () => {
+  const at = (slots: number, total = 1700) => readPillars({ totalLevel: 0, ehb: 0, logSlots: slots, logTotal: total, caTier: 0, logValue: 0 })[2];
+  assert.equal(at(50).metal, 'bronze');
+  assert.equal(at(300).metal, 'iron');
+  assert.equal(at(600).metal, 'steel');
+  assert.equal(at(700).metal, 'black');
+  assert.equal(at(700).next, 'mithril');
+  assert.equal(at(1000).metal, 'adamant');
+  assert.equal(at(1250).metal, 'dragon');
+  // 90% of 1,700 is 1,530, rounded down to 25: 1,525.
+  assert.equal(at(1250).nextAt, 1525);
+  assert.equal(at(1525).metal, 'gilded');
+  // The log's size unknown: Dragon is the top it can show.
+  assert.equal(at(1600, 0).metal, 'dragon');
+  assert.equal(at(1600, 0).next, null);
+});
+
+test('a black collection side counts as steel for the account', () => {
+  const pillars = readPillars({ totalLevel: 1200, ehb: 20, logSlots: 750, logTotal: 1700, caTier: 3, logValue: 3e8 });
+  assert.equal(pillars[2].metal, 'black');
+  assert.equal(accountMetal(pillars), 'steel');
 });

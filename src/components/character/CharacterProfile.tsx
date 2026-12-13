@@ -378,6 +378,7 @@ export default async function CharacterProfile({
     totalLevel: profile.totalLevel,
     ehb: eff?.ehb ?? 0,
     logSlots: collection.synced?.obtained ?? 0,
+    logTotal: collection.synced?.total ?? 0,
     caTier: caTierIndex(progress.caTiers),
     logValue: collection.totalValue,
   });
