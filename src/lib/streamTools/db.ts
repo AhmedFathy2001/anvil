@@ -27,6 +27,8 @@ import { parseStamp } from '@/lib/dbTime';
 import { canSeeEvent } from '@/lib/eventAccess';
 import { boardTiles, parseEventRules, visibleTiles } from '@/lib/eventRules';
 import { gridCorner, gridDims } from '@/lib/gridDims';
+import { historyCut, historyPage, pagesUpTo } from '@/lib/liveLayer/history';
+import { mergeParts, summarize, type LiveStats, type StatsPart } from '@/lib/liveLayer/stats';
 import { LIVE_IDLE_MS, liveGate } from '@/lib/liveStreamRules';
 import { suspended } from '@/lib/liveModRules';
 import { log } from '@/lib/logger';
@@ -45,6 +47,7 @@ import {
   isStreamOverlayKey,
   newStreamOverlayKey,
   parseLayers,
+  pickKillStats,
   readTally,
   statsAsOf,
   type BoardSummary,
@@ -201,11 +204,13 @@ interface LiveRow {
   accountId: number;
   delayMs: number;
   startedAt: Date;
+  firstMs: number;
+  lastMs: number;
 }
 
 async function currentStream(userId: number, now: number): Promise<LiveRow | null> {
   const [row] = await db
-    .select({ id: replayStreams.id, key: replayStreams.key, visibility: replayStreams.visibility, accountId: replayStreams.accountId, delayMs: replayStreams.delayMs, startedAt: replayStreams.startedAt })
+    .select({ id: replayStreams.id, key: replayStreams.key, visibility: replayStreams.visibility, accountId: replayStreams.accountId, delayMs: replayStreams.delayMs, startedAt: replayStreams.startedAt, firstMs: replayStreams.firstMs, lastMs: replayStreams.lastMs })
     .from(replayStreams)
     .where(and(eq(replayStreams.userId, userId), isNull(replayStreams.endedAt), isNull(replayStreams.hiddenAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS))))
     .orderBy(desc(replayStreams.startedAt))
@@ -326,6 +331,27 @@ async function boardFor(accountId: number, cutoffMs: number, now: number): Promi
   return null;
 }
 
+/** The layer counts this many of the stream's newest 10-minute pages at most (six hours). */
+const LAYER_PAGES_MAX = 36;
+
+/**
+ * The game layer's stats for a live stream (lib/liveLayer history pages, merged and summarized).
+ * `delayed`: to the stream's delayed edge (chat replies, the Twitch panel), never past what the picture
+ * has shown; else to the newest tick held (the streamer's own overlay).
+ */
+async function layerStats(stream: LiveRow, delayed: boolean, now: number): Promise<LiveStats | null> {
+  const cut = delayed ? historyCut(stream, null, now) : stream.lastMs;
+  const pages = pagesUpTo(stream.firstMs, cut);
+  if (!pages) return null;
+  const parts: StatsPart[] = [];
+  for (let n = Math.max(0, pages - LAYER_PAGES_MAX); n < pages; n++) {
+    const part = await historyPage(stream, n, null, now, { own: !delayed });
+    if (part) parts.push(part);
+  }
+  if (!parts.length) return null;
+  return summarize(mergeParts(parts), { startMs: stream.firstMs, headMs: cut });
+}
+
 /**
  * Everything the overlay, the chat replies and the Twitch panel say, for one streamer.
  *
@@ -333,8 +359,8 @@ async function boardFor(accountId: number, cutoffMs: number, now: number): Promi
  *   delayed true   chat replies and the panel: as of the stream's delay, never ahead of the picture
  *
  * Only the streamer's own data: their kills, their PBs, their drops, their team's board. Null when the
- * tools are closed to them (switch off, banned, suspended). Should read lib/liveLayer's counters once
- * that lands (see ./rules).
+ * tools are closed to them (switch off, banned, suspended). Kills come from lib/liveLayer's counters
+ * where it counted them (see ./rules pickKillStats).
  */
 export async function streamStats(userId: number, opts: { delayed: boolean }, now = Date.now()): Promise<StreamStats | null> {
   if (!(await mayUseTools(userId, now))) return null;
@@ -344,7 +370,10 @@ export async function streamStats(userId: number, opts: { delayed: boolean }, no
   const asOf = stream && opts.delayed ? liveGate(now, stream.delayMs) : now;
   const row = await db.query.streamTools.findFirst({ where: eq(streamTools.userId, userId), columns: { stats: true } });
   const tally = readTally(row?.stats);
-  const kills = stream && tally && tally.streamId === stream.id ? statsAsOf(tally, asOf) : null;
+  const tallied = stream && tally && tally.streamId === stream.id ? statsAsOf(tally, asOf) : null;
+  // The layer's counts (real kill times, HP splits) over the stream's stored ticks, to the same edge.
+  const layer = stream ? await layerStats(stream, opts.delayed, now).catch(() => null) : null;
+  const kills = pickKillStats(layer, tallied);
   const [pbCentis, drops, board] = await Promise.all([
     personalBest(who.id, kills?.boss ?? null),
     stream ? recentDrops(who.id, stream.startedAt.getTime(), asOf) : Promise.resolve([]),

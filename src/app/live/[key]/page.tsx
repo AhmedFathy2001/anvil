@@ -3,8 +3,10 @@ import type { Metadata } from 'next';
 import ClanLink from '@/components/ClanLink';
 import type { LiveHost } from '@/components/live/LiveHostBar';
 import LiveOffline from '@/components/live/LiveOffline';
+import InstantReplayPopover from '@/components/live/InstantReplayPopover';
 import LivePlayer from '@/components/live/LivePlayer';
 import LiveWithLayer from '@/components/liveLayer/LiveWithLayer';
+import type { BroadcastEntry } from '@/lib/broadcast';
 import type { StreamChannel } from '@/lib/liveLayer/embed';
 import type { StreamState } from '@/lib/liveStream';
 import { isStreamKey } from '@/lib/liveStreamRules';
@@ -37,6 +39,10 @@ export default async function LivePage({ params, searchParams }: Params) {
   // The streamer's own video channels, live now (lib/liveLayer/channels): their player beside the Anvil layer.
   let channels: StreamChannel[] = [];
   let youtubeVideoId: string | null = null;
+  // Finished chat polls (lib/livePolls pollResults), as Catch me up lines; only ones the delayed picture has reached.
+  let notes: string[] = [];
+  // The event boards this streamer is on that this viewer may see (lib/broadcast): the rail's Board tab.
+  let boards: BroadcastEntry[] = [];
   if (isStreamKey(key) || isNameRef(key)) {
     try {
       const [{ verifyUser }, { viewerIsClanInsider }, { mayWatch, streamByKey, streamByName, streamState }] = await Promise.all([import('@/lib/auth'), import('@/lib/clanInsider'), import('@/lib/liveStream')]);
@@ -54,6 +60,18 @@ export default async function LivePage({ params, searchParams }: Params) {
         who = await (await import('@/lib/liveViewerMeta')).liveWho(stream, userId, viewerIsClanInsider).catch(() => null);
         if (!state.over) channels = await (await import('@/lib/liveLayer/channels')).streamChannels(stream);
         youtubeVideoId = stream.youtubeVideoId ?? null;
+        if (!embed && !state.over) {
+          const [{ liveBroadcasts }, { canSeeEvent }, { competitionStandingsReadableBy }] = await Promise.all([import('@/lib/broadcast'), import('@/lib/eventAccess'), import('@/lib/competitionTeamsDb')]);
+          const reader = { playerId: viewer?.playerId ?? null, userId };
+          boards = await liveBroadcasts([{ accountId: stream.accountId }], { event: (eventId) => canSeeEvent({ eventId, playerId: reader.playerId }), weekly: (c) => competitionStandingsReadableBy(c, reader) }, Date.now(), 3).catch(() => []);
+        }
+        if (!embed) {
+          const shownTo = Date.now() - (stream.delayMs ?? 0);
+          notes = (await (await import('@/lib/livePolls')).pollResults(stream.id).catch(() => []))
+            .filter((r) => r.at <= shownTo)
+            .slice(-5)
+            .map((r) => r.line.replace(/^Anvil poll: /, `Anvil poll, ${r.question}: `));
+        }
       } else if (!stream && isNameRef(key)) {
         // Not live now: the streamer's own page, when this viewer may watch one of their streams.
         const [{ watchableStreamerByName }, meta] = await Promise.all([import('@/lib/liveFollow'), import('@/lib/liveViewerMeta')]);
@@ -82,5 +100,5 @@ export default async function LivePage({ params, searchParams }: Params) {
   }
   // Framed in a broadcast: the picture alone, no layer, header, rail or voice.
   if (embed) return <LivePlayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} embed />;
-  return <LiveWithLayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} channels={channels} youtubeVideoId={youtubeVideoId} />;
+  return <LiveWithLayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} channels={channels} youtubeVideoId={youtubeVideoId} InstantReplay={InstantReplayPopover} notes={notes} boards={boards} />;
 }

@@ -55,6 +55,8 @@ export interface GroupVideo {
   platform: 'twitch' | 'youtube' | 'kick';
   url: string;
   handle: string;
+  /** Live and playable here (lib/liveLayer streamChannels): the id the embedded player takes; null: a link only. */
+  embedId?: string | null;
 }
 
 export interface GroupMemberIn {

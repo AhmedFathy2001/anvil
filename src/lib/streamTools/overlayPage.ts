@@ -85,7 +85,7 @@ function img(src){var i=document.createElement('img');i.alt='';if(src&&/^\\/img\
 function show(id,on,disp){$(id).style.display=on?(disp||'block'):'none';}
 function splits(s){var b=$('splits');b.textContent='';if(!s){show('splits',false);return;}
  var top=el('div','top');top.appendChild(el('span','boss',s.boss));top.appendChild(el('span','time',s.last||'-'));b.appendChild(top);
- var h=el('div','sg h');['Split','Now','PB','Diff'].forEach(function(x){h.appendChild(el('span',null,x));});b.appendChild(h);
+ var h=el('div','sg h');['Split','Now',s.vs||'PB','Diff'].forEach(function(x){h.appendChild(el('span',null,x));});b.appendChild(h);
  s.rows.forEach(function(r){var row=el('div','sg r');row.appendChild(el('span',null,r.label));row.appendChild(el('span',null,r.now));row.appendChild(el('span','pb',r.pb));
   row.appendChild(el('span','d '+(r.ahead===true?'ahead':r.ahead===false?'behind':''),r.diff||'-'));b.appendChild(row);});
  show('splits',true);}

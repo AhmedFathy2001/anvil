@@ -2,15 +2,27 @@
 
 import type { ReactNode } from 'react';
 
+import { EmbedPlayer } from '@/components/liveLayer/LiveEmbed';
 import type { GroupMemberView, GroupVideo } from '@/lib/liveGroupRules';
 
 /**
- * THE HOOK for each player's own video: the platform embed is built elsewhere (their stream, embedded). Group
- * view calls it for the picked player with `playing: true` (the one video that plays, with sound) and for
- * everyone else with `playing: false` (a still, muted, refreshed now and then by the embed's own player). Until
- * an embed is given, the tiles say where the video is and link to it.
+ * Each player's own video. Group view calls it for the picked player with `playing: true` (the one video that
+ * plays, with sound) and for everyone else with `playing: false` (a still: never a second player). The default
+ * (embedVideo) plays the picked one in the live layer's EmbedPlayer when their channel is live here.
  */
 export type GroupVideoRender = (video: GroupVideo, opts: { playing: boolean; member: GroupMemberView }) => ReactNode;
+
+/** The default render: the picked player's live channel in EmbedPlayer; everyone else, and a channel not live, a still. */
+export const embedVideo: GroupVideoRender = (video, { playing }) =>
+  playing && video.embedId ? (
+    <div className="absolute inset-0">
+      <EmbedPlayer key={`${video.platform}:${video.embedId}`} channel={{ platform: video.platform, handle: video.handle, live: true, embedId: video.embedId, url: video.url }} />
+    </div>
+  ) : (
+    <VideoStill video={video} big={playing} label={LABELS[video.platform]} />
+  );
+
+const LABELS: Record<GroupVideo['platform'], string> = { twitch: 'Twitch', youtube: 'YouTube', kick: 'Kick' };
 
 const PLATFORM_COLOUR: Record<GroupVideo['platform'], string> = { twitch: '#a970ff', youtube: '#ff5a50', kick: '#53fc18' };
 
@@ -20,7 +32,7 @@ export default function GroupVideos({
   picked,
   colourOf,
   onPick,
-  render,
+  render = embedVideo,
   labels,
 }: {
   members: readonly GroupMemberView[];
@@ -66,7 +78,7 @@ export default function GroupVideos({
   );
 }
 
-/** Until the embed is in: a still in the platform's colour, and the way to their channel. */
+/** A video not playing here: a still in the platform's colour, and the way to their channel. */
 function VideoStill({ video, big = false, label }: { video: GroupVideo; big?: boolean; label: string }) {
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[radial-gradient(circle_at_50%_40%,#2a2420,#0c0a09)] text-center">

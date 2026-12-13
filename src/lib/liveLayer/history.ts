@@ -51,6 +51,8 @@ export function pageSpan(firstMs: number, n: number, cut: number): { from: numbe
 }
 
 const cache = new Map<string, StatsPart>();
+/** The streamer's own overlay's newest partial page, per stream (opts.own). */
+const ownTail = new Map<number, { k: string; part: StatsPart }>();
 function keep(k: string, v: StatsPart): void {
   cache.delete(k);
   cache.set(k, v);
@@ -79,22 +81,38 @@ async function framesBetween(streamId: number, from: number, to: number): Promis
   return out;
 }
 
-/** One page's counts (null: no such page yet). Kept once whole. */
-export async function historyPage(s: Pick<StreamRow, 'id' | 'firstMs' | 'lastMs' | 'delayMs'>, n: number, before: number | null, now = Date.now()): Promise<StatsPart | null> {
-  const rawCut = historyCut(s, before, now);
+/** The streamer's own overlay (opts.own): its partial page is rebuilt this often, not once a minute. */
+export const OWN_TAIL_STEP_MS = 5_000;
+
+/**
+ * One page's counts (null: no such page yet). Kept once whole.
+ *
+ * `opts.own`: for the streamer's own OBS overlay only (lib/streamTools streamStats with delayed false),
+ * which is part of their own video: the cut is the newest tick held, not the delayed edge. Never for
+ * anything a viewer reads.
+ */
+export async function historyPage(s: Pick<StreamRow, 'id' | 'firstMs' | 'lastMs' | 'delayMs'>, n: number, before: number | null, now = Date.now(), opts: { own?: boolean } = {}): Promise<StatsPart | null> {
+  const rawCut = opts.own ? s.lastMs : historyCut(s, before, now);
   const span = pageSpan(s.firstMs, n, rawCut);
   if (!span) return null;
   // The partial page counts to a whole minute, so it is built once a minute however many ask.
-  const to = span.whole ? span.to : Math.max(span.from, Math.floor(span.to / HISTORY_TAIL_STEP_MS) * HISTORY_TAIL_STEP_MS);
+  const step = opts.own ? OWN_TAIL_STEP_MS : HISTORY_TAIL_STEP_MS;
+  const to = span.whole ? span.to : Math.max(span.from, Math.floor(span.to / step) * step);
   const k = `${s.id}:${n}:${span.whole ? 'w' : to}`;
-  const hit = cache.get(k);
+  const hit = cache.get(k) ?? (opts.own && !span.whole && ownTail.get(s.id)?.k === k ? ownTail.get(s.id)!.part : undefined);
   if (hit) return hit;
   const frames = await framesBetween(s.id, span.from - HISTORY_LEAD_MS, to);
   const [npc, loot] = await Promise.all([serverNpcInfo().catch(() => () => null), serverLootOptions()]);
   const part = computeStatsPart(frames, { fromMs: span.from, toMs: to, npcName: (id) => npc(id)?.name ?? null, item: loot.item, rareName: loot.rareName });
   part.fromMs = span.from;
   part.toMs = to;
-  keep(k, part);
+  // The overlay's partial page moves every few seconds: kept one per stream, apart, so it never pushes whole pages out.
+  if (span.whole || !opts.own) keep(k, part);
+  else {
+    ownTail.delete(s.id);
+    ownTail.set(s.id, { k, part });
+    while (ownTail.size > KEEP) ownTail.delete(ownTail.keys().next().value!);
+  }
   return part;
 }
 
@@ -118,4 +136,5 @@ export async function streamerPbs(accountId: number): Promise<TrackedPb[]> {
 /** Tests: forget the kept pages. */
 export function forgetHistoryCache(): void {
   cache.clear();
+  ownTail.clear();
 }

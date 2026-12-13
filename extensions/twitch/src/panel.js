@@ -31,7 +31,7 @@
     top.appendChild(el('span', 'time', s.last || '-'));
     box.appendChild(top);
     var h = el('div', 'sg h');
-    ['Split', 'Now', 'PB', 'Diff'].forEach(function (x) { h.appendChild(el('span', null, x)); });
+    ['Split', 'Now', s.vs || 'PB', 'Diff'].forEach(function (x) { h.appendChild(el('span', null, x)); });
     box.appendChild(h);
     s.rows.forEach(function (r) {
       var row = el('div', 'sg r');

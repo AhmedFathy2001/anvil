@@ -82,7 +82,7 @@ All three routes answer 403 `{ error: 'recording_off' }` while the switch is off
     their video, a Catch me up moment plays in it. The span ends at the layer's head.
   - `notes`: plain extra Catch me up lines, such as poll results.
 
-  `src/app/live/[key]/page.tsx` passes neither until both are merged.
+  `src/app/live/[key]/page.tsx` passes both: `InstantReplayPopover` and the finished poll results (`pollResults`).
 
 ## What the tape can't tell us (yet)
 

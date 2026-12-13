@@ -3,7 +3,8 @@ import { and, desc, eq, gte, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 
 import { db } from '@/db';
 import { accounts, players, replayStreamGroupMembers, replayStreamGroups, replayStreams, users } from '@/db/schema';
-import { connectedAccountsForUser } from '@/lib/connectedAccounts';
+import { streamChannels } from '@/lib/liveLayer/channels';
+import { pickChannel } from '@/lib/liveLayer/embed';
 import { streamFeed, streamWindow, type FeedBatch, type StreamFeed, type StreamRow } from '@/lib/liveStream';
 import {
   GROUP_MAX_MEMBERS,
@@ -188,12 +189,17 @@ async function runningStreams(userIds: number[], now: number): Promise<Map<numbe
   return out;
 }
 
-/** A linked channel shown beside a player: the first they show on their profile (Twitch, YouTube, Kick). */
-async function videoOf(userId: number): Promise<GroupVideo | null> {
+/**
+ * A player's own channel beside them (lib/liveLayer streamChannels: only links they show on their
+ * profile). Live and playable first (pickChannel), with its embed id; else the first shown link, as a link.
+ */
+async function videoOf(userId: number, youtubeVideoId: string | null): Promise<GroupVideo | null> {
   try {
-    const { links } = await connectedAccountsForUser(userId);
-    const l = links.find((x) => x.showOnProfile && x.url && (x.platform === 'twitch' || x.platform === 'youtube' || x.platform === 'kick'));
-    return l ? { platform: l.platform as GroupVideo['platform'], url: l.url!, handle: l.handle } : null;
+    const list = await streamChannels({ userId, youtubeVideoId });
+    const live = pickChannel(list);
+    if (live?.embedId && live.url) return { platform: live.platform, url: live.url, handle: live.handle, embedId: live.embedId };
+    const l = list.find((c) => c.url);
+    return l ? { platform: l.platform, url: l.url!, handle: l.handle, embedId: null } : null;
   } catch {
     return null;
   }
@@ -213,7 +219,7 @@ async function groupMembers(g: GroupRow, now: number): Promise<GroupMembers> {
     .orderBy(replayStreamGroupMembers.createdAt);
   const ids = rows.map((r) => r.userId);
   const [streams, names] = await Promise.all([runningStreams(ids, now), namesOf(ids)]);
-  const videos = await Promise.all(ids.map((id) => videoOf(id)));
+  const videos = await Promise.all(ids.map((id) => videoOf(id, streams.get(id)?.youtubeVideoId ?? null)));
   return {
     members: rows.map((r, i) => {
       const row = streams.get(r.userId) ?? null;

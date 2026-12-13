@@ -37,11 +37,12 @@ import {
   type Sample,
 } from '@/lib/broadcastRules';
 import { clanPathOf } from '@/lib/clanScopedPaths';
-import { connectedAccountsForPlayer, withLive } from '@/lib/connectedAccounts';
 import { parseStamp } from '@/lib/dbTime';
 import { gridDims } from '@/lib/gridDims';
 import { LIVE_DELAYS, LIVE_IDLE_MS, liveGate, readLiveVisibility, streamOver, windowPlan } from '@/lib/liveStreamRules';
 import { liveCardExtras } from '@/lib/liveViewerMeta';
+import { streamChannels } from '@/lib/liveLayer/channels';
+import { pickChannel, type StreamChannel } from '@/lib/liveLayer/embed';
 import { livePath } from '@/lib/liveViewerRules';
 import { recordingFor } from '@/lib/recordingAccess';
 import { liveActivity } from '@/lib/reelBrowseRules';
@@ -50,17 +51,6 @@ import { tilesForViewer } from '@/lib/tilesForViewer';
 
 /** How far back a stream may have gone quiet and still be playing out its delay. */
 const RECENT_MS = LIVE_IDLE_MS + Math.max(...LIVE_DELAYS) * 1000 + 60_000;
-
-/**
- * A streamer's channel on their own platform, live now: the enlarged picture plays it in the
- * platform's own player. A narrow hook until the embedded-stream work (canvas C1a) lands its own
- * component and live lookup; Twitch and Kick only (YouTube's live lookup is too dear per view).
- */
-export interface PlatformEmbed {
-  platform: 'twitch' | 'kick';
-  channel: string;
-  url: string | null;
-}
 
 export interface BroadcastStream {
   key: string;
@@ -75,7 +65,8 @@ export interface BroadcastStream {
   avatar: string | null;
   /** The stream's first tick (epoch ms). */
   firstMs: number;
-  platform: PlatformEmbed | null;
+  /** Their own channel, live now (lib/liveLayer streamChannels + pickChannel): the enlarged picture can play it in EmbedPlayer. */
+  platform: StreamChannel | null;
 }
 
 /** One stream row with what the rules need. */
@@ -96,6 +87,7 @@ interface StreamFacts {
   ownerHidden: boolean;
   trail: unknown;
   rsn: string;
+  youtubeVideoId: string | null;
 }
 
 const ownerHiddenSql = sql<boolean>`(${players.banned} or ${users.banned} or ${accounts.erasedAt} is not null)`;
@@ -118,6 +110,7 @@ async function recentStreams(accountIds: readonly number[], now: number): Promis
       endedAt: replayStreams.endedAt,
       lastSeenAt: replayStreams.lastSeenAt,
       hiddenAt: replayStreams.hiddenAt,
+      youtubeVideoId: replayStreams.youtubeVideoId,
       trail: replayStreams.activityTrail,
       rsn: accounts.rsn,
       ownerHidden: ownerHiddenSql,
@@ -149,6 +142,7 @@ async function recentStreams(accountIds: readonly number[], now: number): Promis
       ownerHidden: !!r.ownerHidden,
       trail: r.trail,
       rsn: r.rsn,
+      youtubeVideoId: r.youtubeVideoId ?? null,
       over: streamOver({ endedAt, lastSeenAt, lastMs: r.lastMs, delayMs: r.delayMs }, now),
     };
   });
@@ -170,26 +164,19 @@ async function insiderSet(clanIds: Iterable<number>, viewer: BroadcastViewer): P
 }
 
 /**
- * The platform hook: each streamer's live Twitch or Kick channel, when they show it on their profile.
- * Cached live lookups (lib/connectedLive, a minute per channel); a failure is "none".
+ * Each shown stream's own channel, live and playable now (lib/liveLayer streamChannels: the profile's
+ * shown links, cached live checks; pickChannel: the one to play). Asked only for streams this viewer
+ * may see; a failure is "none".
  */
-export async function platformLive(playerIds: readonly number[]): Promise<Map<number, PlatformEmbed>> {
-  const out = new Map<number, PlatformEmbed>();
+async function platformLive(rows: readonly Pick<StreamFacts, 'id' | 'userId' | 'youtubeVideoId'>[]): Promise<Map<number, StreamChannel>> {
+  const out = new Map<number, StreamChannel>();
   await Promise.all(
-    [...new Set(playerIds)].slice(0, 16).map(async (pid) => {
-      const links = await withLive(await connectedAccountsForPlayer(pid)).catch(() => []);
-      const hit = links.find((l) => l.live && l.showOnProfile && (l.platform === 'twitch' || l.platform === 'kick'));
-      const channel = hit ? channelOf(hit.url, hit.handle) : '';
-      if (hit && channel) out.set(pid, { platform: hit.platform as 'twitch' | 'kick', channel, url: hit.url });
+    rows.slice(0, 16).map(async (r) => {
+      const pick = pickChannel(await streamChannels({ userId: r.userId, youtubeVideoId: r.youtubeVideoId }));
+      if (pick?.live && pick.embedId) out.set(r.id, pick);
     }),
   );
   return out;
-}
-
-function channelOf(url: string | null, handle: string): string {
-  const fromUrl = url ? (url.replace(/\/+$/, '').split('/').pop() ?? '') : '';
-  const name = (fromUrl || handle).replace(/^@/, '').trim();
-  return /^[A-Za-z0-9_-]{1,40}$/.test(name) ? name.toLowerCase() : '';
 }
 
 /** Which of these streams this viewer may see on a broadcast page (by stream id). */
@@ -218,7 +205,7 @@ async function shownStreams(rows: (StreamFacts & { over: boolean })[], teamOf: (
   });
   const [extras, platforms] = await Promise.all([
     liveCardExtras(shown, viewer.userId).catch(() => ({ avatars: new Map<number, string>(), followed: new Set<number>() })),
-    platformLive(shown.map((r) => r.playerId)).catch(() => new Map<number, PlatformEmbed>()),
+    platformLive(shown).catch(() => new Map<number, StreamChannel>()),
   ]);
   return shown.map((r) => ({
     key: r.key,
@@ -230,7 +217,7 @@ async function shownStreams(rows: (StreamFacts & { over: boolean })[], teamOf: (
     activity: liveActivity({ trail: r.trail, delayMs: r.delayMs }, now, true),
     avatar: extras.avatars.get(r.accountId) ?? null,
     firstMs: r.firstMs,
-    platform: platforms.get(r.playerId) ?? null,
+    platform: platforms.get(r.id) ?? null,
   }));
 }
 

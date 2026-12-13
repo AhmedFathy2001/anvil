@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 
+import { activityKey, type LiveStats } from '@/lib/liveLayer/stats';
+
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // A streamer's tools on their own platform (canvas boards C2a to C2c): the OBS browser-source overlay,
 // the chat commands (!stats, !board, !pb, !anvil) on Twitch and Kick, and the Twitch panel extension.
@@ -7,11 +9,13 @@ import crypto from 'node:crypto';
 // lib/streamTools/db.
 //
 // STATS. `StreamStats` is this module's own narrow view of a live stream: kills of the boss being
-// fought, their average and best fight times, the personal best, and recent drops. Until the shared
-// game layer (lib/liveLayer, its stats engine) lands, the kill tally is folded from the stream's own
-// GAME messages ("Your Vorkath kill count is: 24.", "Fight duration: 1:24.") as each batch is kept,
-// after the stream's privacy scrub, so a streamer who hides game messages from viewers gets no tally.
-// When liveLayer merges, `streamStats` (lib/streamTools/db) should read its counters instead.
+// fought, their average and best fight times, the personal best, and recent drops. The kills come from
+// the shared game layer's counters (lib/liveLayer stats, over the stream's stored ticks): real fight
+// times from the first hit to the kill, and HP splits against the best kill this stream
+// (`killStatsFromLayer`). The game-message tally ("Your Vorkath kill count is: 24.", folded from GAME
+// messages as each batch is kept, after the stream's privacy scrub) still gives the kill count, still
+// wakes the overlay, and answers for what the layer can't count (raids and minigames, whose kill-count
+// line names the activity, not an NPC the streamer hit): `pickKillStats`.
 //
 // DELAY. The overlay is part of the streamer's own video, so it reads the tally as it stands. Chat
 // replies and the Twitch panel are read by viewers beside the video, so they read it as of the
@@ -244,6 +248,8 @@ export interface KillStats {
   bestCentis: number | null;
   lastCentis: number | null;
   lastKc: number;
+  /** The newest kill's HP splits (centiseconds from its first hit) against the best kill this stream; from the layer only. */
+  splits?: { label: string; now: number | null; best: number | null }[];
 }
 
 /** The kills of the boss fought most recently, as of `asOfMs`: never a kill after it. */
@@ -264,6 +270,36 @@ export function statsAsOf(tally: StreamTally | null, asOfMs: number): KillStats 
     lastCentis: last.centis,
     lastKc: last.kc,
   };
+}
+
+const toCentis = (ms: number | null | undefined): number | null => (ms == null || !Number.isFinite(ms) ? null : Math.round(ms / 10));
+
+/** The layer's counted fights (lib/liveLayer summarize) as KillStats: real kill times from the tick tape. */
+export function killStatsFromLayer(stats: LiveStats | null, kc: number | null): KillStats | null {
+  const f = stats?.focus;
+  const boss = f?.name?.replace(/<[^>]*>/g, '').trim();
+  if (!f || !boss) return null;
+  return {
+    boss,
+    kills: f.kills,
+    // Whole seconds, as the tally's average.
+    avgCentis: Math.round(f.averageMs / 1000) * 100,
+    bestCentis: toCentis(f.bestMs),
+    lastCentis: toCentis(f.recent[f.recent.length - 1]),
+    lastKc: kc ?? 0,
+    splits: f.splits.map((r) => ({ label: r.label, now: toCentis(r.now), best: toCentis(r.best) })),
+  };
+}
+
+/**
+ * Which kills the tools speak of. The layer's (real times, splits) when it counted the boss the game's
+ * own kill-count line last named, or when there is no such line; else the tally's (a raid or a
+ * minigame: its line names the activity). The kill count is the game's own, when it named that boss.
+ */
+export function pickKillStats(layer: LiveStats | null, tally: KillStats | null): KillStats | null {
+  const f = layer?.focus;
+  if (f && (!tally || activityKey(f.name) === activityKey(tally.boss))) return killStatsFromLayer(layer, tally?.lastKc ?? null);
+  return tally ?? killStatsFromLayer(layer, null);
 }
 
 export interface DropLine {
@@ -348,7 +384,7 @@ export interface OverlayPayload {
   /** Ticker. */
   ticker?: { kills: number; boss: string | null; avg: string | null; best: string | null; drops: string[] };
   /** PB splits: the last fight against the personal best. */
-  splits?: { boss: string; last: string | null; rows: { label: string; now: string; pb: string; diff: string | null; ahead: boolean | null }[] } | null;
+  splits?: { boss: string; last: string | null; vs?: string; rows: { label: string; now: string; pb: string; diff: string | null; ahead: boolean | null }[] } | null;
   /** The newest drop, for the toast (the page shows each one once). */
   drop?: { id: string; name: string; icon: string | null } | null;
   board?: BoardSummary | null;
@@ -381,7 +417,20 @@ export function overlayPayload(s: StreamStats, layers: OverlayLayers, icon: (ite
         diff: c != null && pb != null ? formatDiff(c - pb) : null,
         ahead: c != null && pb != null ? c <= pb : null,
       });
-      out.splits = { boss: k.boss, last: k.lastCentis != null ? formatCentis(k.lastCentis) : null, rows: [row('Last kill', k.lastCentis), row('Best today', k.bestCentis), row('Average', k.avgCentis)] };
+      const last = k.lastCentis != null ? formatCentis(k.lastCentis) : null;
+      // The layer's HP splits of the newest kill against the best kill this stream, when it timed them.
+      const phases = (k.splits ?? []).filter((r) => r.now != null);
+      if (phases.length >= 2) {
+        const rows = phases.map((r) => ({
+          label: r.label,
+          now: formatCentis(r.now),
+          pb: formatCentis(r.best),
+          diff: r.now != null && r.best != null ? formatDiff(r.now - r.best) : null,
+          ahead: r.now != null && r.best != null ? r.now <= r.best : null,
+        }));
+        if (pb != null) rows.push(row('Kill vs PB', k.lastCentis));
+        out.splits = { boss: k.boss, last, vs: 'Best', rows };
+      } else out.splits = { boss: k.boss, last, rows: [row('Last kill', k.lastCentis), row('Best today', k.bestCentis), row('Average', k.avgCentis)] };
     }
   }
   if (layers.drop) {

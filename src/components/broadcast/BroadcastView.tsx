@@ -8,6 +8,8 @@ import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
 import Replay3DViewer from '@/components/Replay3DViewer';
 import LiveAvatar from '@/components/live/LiveAvatar';
+import { EmbedPlayer } from '@/components/liveLayer/LiveEmbed';
+import { EMBED_LABELS } from '@/lib/liveLayer/sync';
 import type { BroadcastDone, BroadcastMoment, BroadcastStream, EventBroadcastState, WeeklyBroadcastState } from '@/lib/broadcast';
 import { BROADCAST_POLL_MS, countLine, intoStream, newlyDone } from '@/lib/broadcastRules';
 import { clanFetch } from '@/lib/clanFetch';
@@ -254,7 +256,7 @@ export default function BroadcastView({ initial, apiPath, backHref, backLabel }:
                 <div className="absolute right-2 top-2 flex overflow-hidden rounded-md border border-white/20 bg-black/70 text-[11.5px] lg:right-3 lg:top-3" role="group" aria-label="Picture">
                   {(['platform', 'anvil'] as const).map((k) => (
                     <button key={k} type="button" onClick={() => setSource(k)} className={`h-7 px-2.5 ${source === k ? 'bg-gold font-semibold text-[#100d0c]' : 'text-white/85 hover:text-white'}`}>
-                      {k === 'platform' ? (active.platform!.platform === 'twitch' ? 'Twitch' : 'Kick') : 'Anvil spectate'}
+                      {k === 'platform' ? EMBED_LABELS[active.platform!.platform] : 'Anvil spectate'}
                     </button>
                   ))}
                 </div>
@@ -332,12 +334,12 @@ export default function BroadcastView({ initial, apiPath, backHref, backLabel }:
 function Stage({ s, source }: { s: BroadcastStream; source: 'platform' | 'anvil' }) {
   const href = useClanHref();
   if (source === 'platform' && s.platform) {
-    const parent = typeof window !== 'undefined' ? window.location.hostname : '';
-    const src =
-      s.platform.platform === 'twitch'
-        ? `https://player.twitch.tv/?channel=${encodeURIComponent(s.platform.channel)}&parent=${encodeURIComponent(parent)}&muted=true`
-        : `https://player.kick.com/${encodeURIComponent(s.platform.channel)}?muted=true`;
-    return <iframe src={src} title={`${s.rsn} on ${s.platform.platform === 'twitch' ? 'Twitch' : 'Kick'}`} className="absolute inset-0 h-full w-full" allow="autoplay; fullscreen" allowFullScreen />;
+    // Their own player (components/liveLayer EmbedPlayer): Twitch through its embed API, Kick and YouTube framed.
+    return (
+      <div className="absolute inset-0" title={`${s.rsn} on ${EMBED_LABELS[s.platform.platform]}`}>
+        <EmbedPlayer key={`${s.platform.platform}:${s.platform.embedId}`} channel={s.platform} />
+      </div>
+    );
   }
   return <iframe src={href(`/live/${s.key}?embed=1`)} title={`${s.rsn} live on Anvil`} className="absolute inset-0 h-full w-full" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen data-testid="broadcast-spectate" />;
 }

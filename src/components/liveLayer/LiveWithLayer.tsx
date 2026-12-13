@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import LiveBroadcastList from '@/components/broadcast/LiveBroadcastList';
 import type { LiveHost } from '@/components/live/LiveHostBar';
 import LivePlayer from '@/components/live/LivePlayer';
 import { pickChannel, type StreamChannel } from '@/lib/liveLayer/embed';
@@ -9,6 +10,8 @@ import { CATCH_UP_MIN_AGE_MS } from '@/lib/liveLayer/catchUp';
 import { clock } from '@/lib/liveLayer/stats';
 import { videoGameMs, videoLatencyMs } from '@/lib/liveLayer/sync';
 import { LiveTapeStore } from '@/lib/liveLayer/tape';
+import { silenceGameSound } from '@/lib/replay3d/audio/prefs';
+import type { BroadcastEntry } from '@/lib/broadcast';
 import type { StreamState } from '@/lib/liveStream';
 import { delayLabel } from '@/lib/liveStreamRules';
 import type { LiveWho } from '@/lib/liveViewerMeta';
@@ -44,6 +47,7 @@ export default function LiveWithLayer({
   youtubeVideoId,
   InstantReplay,
   notes,
+  boards = [],
 }: {
   initial: StreamState;
   signedIn: boolean;
@@ -56,6 +60,8 @@ export default function LiveWithLayer({
   InstantReplay?: InstantReplayComponent;
   /** Extra Catch me up lines (poll results). */
   notes?: readonly string[];
+  /** Event boards this streamer is playing on that this viewer may see (lib/broadcast liveBroadcasts): the rail's Board tab. */
+  boards?: readonly BroadcastEntry[];
 }) {
   const store = useMemo(() => new LiveTapeStore(), []);
   // Stable: the player attaches its tape once (a new function each render would detach it every render).
@@ -88,6 +94,7 @@ export default function LiveWithLayer({
           stage: (
             <>
               <EmbedStage ctl={ctl} />
+              <SilenceGameSound on={onStage} />
               {replay && InstantReplay && <InstantReplay streamKey={initial.key} fromMs={replay.from} toMs={replay.to} title={replay.title} onClose={() => setReplay(null)} />}
               {!onStage && <LiveStatsOverlay />}
               {!onStage && (
@@ -103,6 +110,8 @@ export default function LiveWithLayer({
             { id: 'stats', label: 'Stats', render: () => <LiveStatsPanel delayLabel={delay} /> },
             { id: 'inspect', label: 'Inspect', render: () => <LiveInspectPanel /> },
             { id: 'catchup', label: 'Catch me up', render: () => <LiveCatchUpPanel /> },
+            // Their event boards, each opening its broadcast page (held to every team's delay there).
+            ...(boards.length ? [{ id: 'board', label: 'Board', render: () => <LiveBroadcastList list={boards} compact /> }] : []),
           ],
           // With their video on the stage, Catch me up on join is the rail's first tab (the video keeps its size).
           railInitialTab: video ? (initial.edgeMs - initial.firstMs >= CATCH_UP_MIN_AGE_MS ? 'catchup' : 'stats') : undefined,
@@ -111,6 +120,18 @@ export default function LiveWithLayer({
       }}
     </LayerShell>
   );
+}
+
+/**
+ * Their video on the stage: the 3D game sound stops under it (only their video is heard). Back to the 3D
+ * view, or leaving the page, gives the viewer's own sound setting back as it was (never stored).
+ */
+function SilenceGameSound({ on }: { on: boolean }) {
+  useEffect(() => {
+    silenceGameSound(on);
+    return () => silenceGameSound(false);
+  }, [on]);
+  return null;
 }
 
 /** The provider and the embed control, with the video clock the layer reads (never ahead of the video). */
