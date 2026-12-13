@@ -6,9 +6,9 @@ import Switch from '@/components/Switch';
 
 /**
  * The Discover tips switch (lib/discover): one small tip at a time on the Anvil panel's home page.
- * Saves on change, like every switch in Settings.
+ * Saves on change, like every switch in Settings. `recording` false (lib/recordingSwitch off): no word of Anvil Reel.
  */
-export default function DiscoverSwitch() {
+export default function DiscoverSwitch({ recording = true }: { recording?: boolean }) {
   const [state, setState] = useState<{ on: boolean; hidden: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -40,7 +40,7 @@ export default function DiscoverSwitch() {
       <div className="min-w-0 flex-1">
         <div className="text-[14px] font-medium">Show tips</div>
         <div className="mt-0.5 text-[12.5px] text-text-muted">
-          One small tip at a time at the foot of the Anvil panel, about Anvil Reel and parts of Anvil you haven’t tried. Hide any tip from
+          One small tip at a time at the foot of the Anvil panel, {recording ? 'about Anvil Reel and parts of Anvil you haven’t tried' : 'about parts of Anvil you haven’t tried'}. Hide any tip from
           the panel itself.
           {err && <span className="ml-1 text-red-400">{err}</span>}
         </div>

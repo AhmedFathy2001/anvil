@@ -21,6 +21,7 @@ import { clipVideoKeys, storeClipVideo, type ClipVideoDeps } from '@/lib/clipVid
 import { log } from '@/lib/logger';
 import { clipsBucket, delKeys, put } from '@/lib/storage';
 import { supporterForUser, supporterForUsers } from '@/lib/supporter';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 /** user_notices kind for every clip storage notice; ref_id says which (80, 100, 0 expired, -1 refused, -2 old recordings removed). lib/notices links it to the Clips settings. */
 export const CLIP_STORAGE_NOTICE_KIND = 'clip-storage';
@@ -154,7 +155,7 @@ export async function noteTapeTrimmed(userId: number, sessions: number, now = Da
 }
 
 async function notify(userId: number, which: 'warn80' | 'warn100' | 'expired' | 'refused' | 'full', facts: Parameters<typeof clipStorageNoticeText>[1]): Promise<void> {
-  const text = clipStorageNoticeText(which, facts);
+  const text = clipStorageNoticeText(which, { ...facts, replays: await recordingOn(userId) });
   // ref_id: 80 / 100 the warnings, 0 an expiry, -1 a refused upload (either reason).
   const refId = which === 'warn80' ? 80 : which === 'warn100' ? 100 : which === 'expired' ? 0 : -1;
   await db

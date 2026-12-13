@@ -42,6 +42,7 @@ import { clipsBucket, presignedGet } from '@/lib/storage';
 import { dropClipVideo } from '@/lib/clipStorage';
 import { renderMedia } from '@/lib/clipRenders';
 import { isHiddenHost } from '@/lib/friendEventsSql';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { isHiddenName, type HiddenNames } from '@/lib/rosterVisibility';
 import { standingsHidden } from '@/lib/standingsVisibility';
 
@@ -175,6 +176,9 @@ async function toFeedClips(
   ctx: { where: 'feed' | 'profile'; viewerUserId: number | null; staffOf: ReadonlySet<number> },
 ): Promise<FeedClip[]> {
   const parsed = rows.map((r) => ({ r, moments: parseClipMoments(r.moments) }));
+  // The recording module off for the viewer (lib/recordingSwitch): OBS clips only, with no scene replay,
+  // replay video or "make one" on them.
+  const recording = await recordingOn(ctx.viewerUserId ?? null);
   const { hidden, names } = await boardsAmong([...new Set(parsed.flatMap((p) => clipEventIds(p.moments)))]);
   const clanIds = [...new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null))];
   // clan-scope: global -- the names of the clans these clips were posted in, each already gated below.
@@ -187,6 +191,8 @@ async function toFeedClips(
     const v = per(r);
     if (!clipShown({ clip: r, clanViewable: v.viewable, ownerHidden: v.ownerHidden, clanBanned: false, hiddenBoard: clipOnHiddenBoard(moments, hidden) })) continue;
     const mine = ctx.viewerUserId != null && r.userId === ctx.viewerUserId;
+    const videos = clipVideos(r, mine);
+    if (!recording && !videos.obs) continue;
     const vis = { removed: r.removedAt != null, hidden: r.hiddenAt != null, clanHidden: r.clanHiddenAt != null };
     if (!clipVisibleTo(vis, ctx.where, mine)) continue;
     const pinned = ctx.where === 'profile' && r.pinnedAt != null;
@@ -213,8 +219,8 @@ async function toFeedClips(
       ...(r.title ? { title: r.title } : {}),
       ...(mine && vis.hidden ? { hidden: true } : {}),
       ...(mine && vis.clanHidden ? { clanHidden: true } : {}),
-      ...(r.videoExpiredAt ? { videoExpired: true, ...(r.hasReplay ? { replay: `/replay/${r.id}` } : {}) } : {}),
-      ...clipVideos(r, mine),
+      ...(r.videoExpiredAt ? { videoExpired: true, ...(r.hasReplay && recording ? { replay: `/replay/${r.id}` } : {}) } : {}),
+      ...(recording ? videos : { obs: videos.obs }),
     });
   }
   return out;

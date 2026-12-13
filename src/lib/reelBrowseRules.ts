@@ -2,6 +2,7 @@
 // Touches no database, so the tests read it bare.
 
 import { placeName } from '@/lib/studio/sessionPlayer';
+import { isRecordingTip } from '@/lib/recordingSwitchRules';
 
 export type LiveScope = 'everyone' | 'clan';
 export type ClipScope = 'mine' | 'clan' | 'explore';
@@ -120,15 +121,18 @@ export interface Tip {
 
 /**
  * Reel's small Discover line on its Me tab: Anvil itself for someone without the Anvil plugin, otherwise
- * one of the site's features, a different one each day. The site decides; Reel only shows it.
+ * one of the site's features, a different one each day. The site decides; Reel only shows it. `recording`
+ * false (lib/recordingSwitch off for the person): tips about live and voice are left out (isRecordingTip).
  */
-export function discoverTip(hasAnvil: boolean, day: number): Tip {
+export function discoverTip(hasAnvil: boolean, day: number, recording = true): Tip {
   if (!hasAnvil) return { text: 'Get Anvil too: search "Anvil" in the Plugin Hub to track drops, PBs and clan events.', url: '/profile' };
-  const tips: Tip[] = [
-    { text: 'Your profile shows your clips, PBs and collection log.', url: '/profile' },
-    { text: 'Set yourself goals on a goal board and tick them off as you play.', url: '/goals' },
-    { text: 'See who is live on Anvil right now.', url: '/live' },
-    { text: 'Add your voice: record your mic and PC sound beside your replays.', url: '/live/voice' },
+  const all: (Tip & { key: string })[] = [
+    { key: 'profile', text: 'Your profile shows your clips, PBs and collection log.', url: '/profile' },
+    { key: 'goals', text: 'Set yourself goals on a goal board and tick them off as you play.', url: '/goals' },
+    { key: 'live', text: 'See who is live on Anvil right now.', url: '/live' },
+    { key: 'reel-voice', text: 'Add your voice: record your mic and PC sound beside your replays.', url: '/live/voice' },
   ];
-  return tips[Math.abs(Math.floor(day)) % tips.length];
+  const tips = recording ? all : all.filter((t) => !isRecordingTip(t.key));
+  const { text, url } = tips[Math.abs(Math.floor(day)) % tips.length];
+  return { text, url };
 }

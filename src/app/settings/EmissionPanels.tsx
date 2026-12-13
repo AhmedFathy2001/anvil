@@ -631,11 +631,14 @@ function DropModeRow({
   );
 }
 
-function PrefRow({ title, hint, children }: { title: string; hint: React.ReactNode; children: React.ReactNode }) {
+function PrefRow({ title, hint, children, tag }: { title: string; hint: React.ReactNode; children: React.ReactNode; tag?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
-        <p className="text-sm font-medium">{title}</p>
+        <p className="flex items-center gap-2 text-sm font-medium">
+          {title}
+          {tag}
+        </p>
         <p className="text-[12px] text-text-muted">{hint}</p>
       </div>
       {children}
@@ -973,6 +976,7 @@ export function PluginPostsPanel({ initial, recording = true }: { initial: Emiss
         </PrefRow>
         <PrefRow
           title="What chat shows on stream"
+          tag={<BetaTag />}
           hint={`Each kind of chat line, on your live streams and in your recordings and clips. Live starts from what suits ${p.clips.liveVis === 'public' ? 'a public stream' : 'a stream your clan or a link opens'}: clan chat shows on clan and link streams, not public ones. Private messages are the lines as your chat box shows them, never what you are typing. With World Hider on, world numbers stay hidden in every line.`}
         >
           <div className="grid shrink-0 grid-cols-[auto_auto_auto] items-center gap-x-4 gap-y-1.5 text-[13px]">

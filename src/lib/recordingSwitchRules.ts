@@ -88,3 +88,21 @@ export function isRecordingPath(path: string): boolean {
   const p = path.split(/[?#]/)[0];
   return RECORDING_PATH_PREFIXES.some((pre) => p === pre || p.startsWith(`${pre}/`));
 }
+
+/**
+ * Setup guides (/guide/<page>) about the module: the clips guide is Anvil Reel's. Left out of the guide
+ * index, its search and the sitemap while the module is off; the page itself 404s.
+ */
+export const RECORDING_GUIDE_PAGES: readonly string[] = ['clips'];
+
+export function isRecordingGuide(page: string): boolean {
+  return RECORDING_GUIDE_PAGES.includes(page);
+}
+
+/** Whether a site path (a guide in any language included) belongs to the module: for the sitemap. */
+export function isRecordingSitePath(path: string): boolean {
+  const p = path.split(/[?#]/)[0];
+  if (isRecordingPath(p)) return true;
+  const m = /^\/guide(?:\/[a-z]{2}(?:-[a-z]+)?)?\/([a-z-]+)$/.exec(p);
+  return !!m && isRecordingGuide(m[1]);
+}

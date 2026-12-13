@@ -9,6 +9,7 @@ import { FEATURE_PAGES } from '@/lib/answers';
 import { listedClanWhere, showcaseJoinOn } from '@/lib/clanListing';
 import { absoluteUrl, clanCanonicalPath } from '@/lib/seo';
 import { creatorHidesPublicPath, isCreatorSpace } from '@/lib/creatorSpaces';
+import { isRecordingSitePath, recordingOn } from '@/lib/recordingSwitch';
 
 // Built on request, never at build time: this reads the database, and the Docker image is built
 // without one. A prerendered sitemap would fail the build, and a stale one would list clans that
@@ -63,13 +64,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Twelve guides in sixteen languages. They were written and then left unreachable by search:
   // no sitemap listed them and nothing declared them translations of each other.
-  const guides: MetadataRoute.Sitemap = allGuideHrefs().map(({ href, locale }) => ({
-    url: absoluteUrl(href),
-    changeFrequency: 'monthly' as const,
-    // English is the one that ranks; the translations are for readers who arrive already knowing
-    // what they want.
-    priority: locale === DEFAULT_LOCALE ? 0.6 : 0.4,
-  }));
+  // The recording module off (the switch alone: a crawler is nobody): its pages and guides are left out.
+  const recording = await recordingOn(null);
+  const guides: MetadataRoute.Sitemap = allGuideHrefs()
+    .filter(({ href }) => recording || !isRecordingSitePath(href))
+    .map(({ href, locale }) => ({
+      url: absoluteUrl(href),
+      changeFrequency: 'monthly' as const,
+      // English is the one that ranks; the translations are for readers who arrive already knowing
+      // what they want.
+      priority: locale === DEFAULT_LOCALE ? 0.6 : 0.4,
+    }));
 
   // clan-scope: global -- the sitemap IS the list of every publicly readable clan.
   const listed = await db
@@ -156,5 +161,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }
   }
 
-  return [...statics, ...guides, ...clanUrls, ...eventUrls];
+  const all = [...statics, ...guides, ...clanUrls, ...eventUrls];
+  // And nothing of the module's, wherever it came from (/live, /replays, /clip …), while it is off.
+  return recording ? all : all.filter((u) => !isRecordingSitePath(new URL(u.url).pathname));
 }

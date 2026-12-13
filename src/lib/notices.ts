@@ -41,6 +41,7 @@ import { LIVE_FOLLOW_HREF, LIVE_FOLLOW_NOTICE_KIND } from '@/lib/liveFollowRules
 const CLIP_STORAGE_NOTICE_KIND = 'clip-storage';
 import { mayReach } from '@/lib/welcomeDm';
 import { stopRow } from '@/lib/welcomeDmText';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 /** How far back the inbox looks. Older notices have done their job. */
 const LOOKBACK_DAYS = 90;
@@ -78,7 +79,9 @@ async function personalNoticesFor(userId: number): Promise<NoticeView[]> {
     .where(and(eq(userNotices.userId, userId), isNull(userNotices.readAt)))
     .orderBy(desc(userNotices.id))
     .limit(10);
-  return rows.map((r) => ({
+  // Go-live alerts are the recording module's (lib/recordingSwitch): not shown while it is off for them.
+  const recording = await recordingOn(userId);
+  return rows.filter((r) => recording || r.kind !== LIVE_FOLLOW_NOTICE_KIND).map((r) => ({
     id: PERSONAL_BASE - r.id,
     title: r.title,
     body: r.body,

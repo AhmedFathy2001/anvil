@@ -13,6 +13,7 @@ import { listLibrary } from '@/lib/guides';
 import { categoryOf, readingMinutes } from '@/lib/guideCategories';
 import { listCategories } from '@/lib/guideCategoryStore';
 import { absoluteUrl } from '@/lib/seo';
+import { isRecordingGuide, recordingOn } from '@/lib/recordingSwitch';
 
 // Eight guides is too many for one flat grid — grouped by who is reading, so a captain looking for
 // their own page doesn't have to read the treasurer's blurb first. The grouping lives here rather
@@ -78,6 +79,9 @@ export default async function GuideIndex({ lang, tab = 'anvil' }: { lang: string
   const t = await getDict(lang);
   const locale = findLocale(lang) ?? LOCALES[0];
   const clan = await currentClan();
+  // The clips guide is Anvil Reel's, which isn't on the Plugin Hub until the recording module opens.
+  const recording = await recordingOn();
+  const groups = recording ? GROUPS : GROUPS.map((g) => ({ ...g, pages: g.pages.filter((p) => !isRecordingGuide(p)) }));
   // The Anvil library only — never a clan's own guides or its copies, which are that clan's to show
   // (on its /guides). Never let the guides module take the setup guides down with it either: they
   // are how people get unstuck.
@@ -96,7 +100,7 @@ export default async function GuideIndex({ lang, tab = 'anvil' }: { lang: string
 
   // The same cards the grid renders, flattened for the search box. Built from GROUPS rather than a
   // second list, so a guide can never be searchable but unlisted (or listed but unfindable).
-  const cards: GuideCard[] = GROUPS.flatMap((group) =>
+  const cards: GuideCard[] = groups.flatMap((group) =>
     group.pages.map((page) => {
       const card = t.index.cards[CARD_KEY[page]];
       return {
@@ -114,7 +118,7 @@ export default async function GuideIndex({ lang, tab = 'anvil' }: { lang: string
   const anvilPanel = (
     <GuideSearch cards={cards} labels={t.index.search}>
       <div className="space-y-8">
-        {GROUPS.map((group) => (
+        {groups.map((group) => (
           <section key={group.key}>
             <h2 className="mb-3 flex items-center gap-2 text-[17px] font-bold">
               <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-gold" />

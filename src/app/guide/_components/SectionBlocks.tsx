@@ -11,7 +11,8 @@ export interface SectionCopy {
   intro?: string;
   body?: readonly string[];
   steps?: readonly string[];
-  rows?: readonly { term: string; body: string }[];
+  /** `requires: 'recording'`: shown only while the recording module is open (lib/recordingSwitch). */
+  rows?: readonly { term: string; body: string; requires?: string }[];
   table?: {
     areaLabel: string;
     columns: readonly string[];
@@ -21,13 +22,14 @@ export interface SectionCopy {
   note?: { tag: string; body: string };
 }
 
-export function SectionBlocks({ s, v = {} }: { s: SectionCopy; v?: Vars }) {
+export function SectionBlocks({ s, v = {}, recording = true }: { s: SectionCopy; v?: Vars; recording?: boolean }) {
+  const shownRows = s.rows?.filter((r) => recording || r.requires !== 'recording');
   return (
     <>
       {s.intro && <p className="text-text-muted">{rt(s.intro, v)}</p>}
       {paragraphs(s.body, v)}
       {s.steps && <ol className="list-decimal space-y-1.5 ps-5 text-sm text-text-muted">{items(s.steps, v)}</ol>}
-      {s.rows && <Rows rows={rows(s.rows, v)} />}
+      {shownRows && shownRows.length > 0 && <Rows rows={rows(shownRows, v)} />}
       {s.table && (
         <AccessTable
           areaLabel={s.table.areaLabel}

@@ -43,7 +43,10 @@ export default function PersonProfile({
   discordAvatar = null,
   boosts = null,
   writer = null,
+  recording = true,
 }: {
+  /** The recording module is open to them (lib/recordingSwitch): off, no Replays button. */
+  recording?: boolean;
   /** Their guide writer rank (lib/guideCredit), shown beside the name with an impact band. */
   writer?: { rank: string; tone: QuillTone; band: string } | null;
   /** Their clan boosts (lib/clanBoosts myBoosts): only ever shown to them, on this private page. */
@@ -115,7 +118,7 @@ export default function PersonProfile({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <HostForFriendsButton />
-          <MyReplaysButton />
+          {recording && <MyReplaysButton />}
           <MySetupsButton />
           <SettingsButton />
         </div>

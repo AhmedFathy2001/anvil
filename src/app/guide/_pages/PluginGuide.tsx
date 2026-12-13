@@ -14,6 +14,7 @@ import { guideMetadata } from '../_i18n/meta';
 import { chat, items, legend, paragraphs, rows, rt } from '../_i18n/rich';
 import PluginSetupValues from '../_components/PluginSetupValues';
 import OpenFoldOnHash from '../_components/OpenFoldOnHash';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 /**
  * Canonical origin for the `{origin}` placeholder in the guide copy (the plugin itself no longer has
@@ -44,7 +45,7 @@ export async function pluginGuideMetadata(lang: string): Promise<Metadata> {
 }
 
 export default async function PluginGuide({ lang }: { lang: string }) {
-  const t = await getDict(lang);
+  const [t, recording] = await Promise.all([getDict(lang), recordingOn()]);
   const p = t.plugin;
   const { locale, languages, notice } = localeChrome(lang, 'plugin', t.common);
 
@@ -108,6 +109,8 @@ export default async function PluginGuide({ lang }: { lang: string }) {
       {/* ---------------------------------------------------------------- 1 */}
       <Section id="install" n={1} title={p.install.title} labels={t.common} collapsible defaultOpen>
         {paragraphs(p.install.body, v)}
+        {/* Anvil Reel isn't on the Plugin Hub until the recording module opens (lib/recordingSwitch). */}
+        {recording && paragraphs([p.install.reel], v)}
       </Section>
 
       {/* ---------------------------------------------------------------- 2 */}
@@ -308,7 +311,7 @@ export default async function PluginGuide({ lang }: { lang: string }) {
           legend={legend(p.notifications.caFigure.legend, v)}
         />
 
-        <p className="text-text-muted">{rt(p.notifications.clips, v)}</p>
+        {recording && <p className="text-text-muted">{rt(p.notifications.clips, v)}</p>}
       </Section>
 
       {/* ---------------------------------------------------------------- 7, 8 */}

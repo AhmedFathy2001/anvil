@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { publicClipFor } from '@/lib/clipFeed';
 import { acceptPluginClients, REEL_ONLY } from '@/lib/pluginClient';
 import { rateLimit } from '@/lib/rate-limit';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { reelViewer } from '@/lib/reelBrowse';
 import { thumbWidth } from '@/lib/reelBrowseRules';
 import { clipsBucket, getObject } from '@/lib/storage';
@@ -26,6 +27,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!Number.isInteger(id) || id <= 0) return notFound();
   const viewer = await reelViewer(request);
   if (!viewer) return NextResponse.json({ error: 'Sign in to Anvil Reel' }, { status: 401 });
+  // Recording off for this person (lib/recordingSwitch): no still, as for a clip with none.
+  if (!(await recordingOn(viewer.userId))) return notFound();
   const clip = await publicClipFor(id, { playerId: viewer.playerId, userId: viewer.userId });
   const bucket = clipsBucket();
   if (!clip?.posterKey || !bucket) return notFound();

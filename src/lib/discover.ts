@@ -8,6 +8,7 @@
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
+import { isRecordingTip, recordingOn } from '@/lib/recordingSwitch';
 import {
   accounts,
   clanMemberships,
@@ -130,8 +131,10 @@ async function savePrefs(userId: number, patch: Partial<{ off: boolean; hidden: 
 /** The panel's card: the tip to show (and stamp a fresh nudge), or null. Never throws. */
 export async function discoverTipFor(userId: number, now = Date.now()): Promise<{ tip: DiscoverTip; of: number } | null> {
   try {
-    const [prefs, tips] = await Promise.all([discoverPrefsFor(userId), discoverTipList(now)]);
+    const [prefs, all, recording] = await Promise.all([discoverPrefsFor(userId), discoverTipList(now), recordingOn(userId)]);
     if (prefs.off) return null;
+    // Recording off for this person (lib/recordingSwitch): no tips about Reel, live or voice.
+    const tips = recording ? all : all.filter((t) => !isRecordingTip(t.key));
     // The moment read only matters while the nudge is on.
     const nudgeOn = tips.some((t) => t.nudge && t.enabled && !prefs.hidden.includes(t.key));
     const signals = await discoverSignals(userId, now, nudgeOn);

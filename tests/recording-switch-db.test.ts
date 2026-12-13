@@ -1,6 +1,7 @@
 // The "Recording and live (beta)" switch against a real database (lib/recordingSwitch): the default per
 // environment, staff and testers keeping the module while it is off, the gates on pages and site APIs,
-// the plugin endpoints backing off quietly, and the /staff switch (root only, audit-logged).
+// the plugin endpoints backing off quietly, the live routes added since (Reel browse, Discover, moderation,
+// follows and go-live alerts), and the /staff switch (root only, audit-logged).
 //
 // Run: TEST_DATABASE_URL=… npx tsx --test --test-concurrency=1 tests/recording-switch-db.test.ts
 
@@ -128,9 +129,9 @@ test('pages: off, the module 404s and /live and /replays say coming soon; staff 
 
   const { default: LiveNow } = await import('../src/app/live/page.tsx');
   const { default: Replays } = await import('../src/app/replays/page.tsx');
-  assert.equal((await page(member, () => LiveNow())).json.type, 'RecordingComingSoon');
+  assert.equal((await page(member, () => LiveNow({ searchParams: Promise.resolve({}) }))).json.type, 'RecordingComingSoon');
   assert.equal((await page(member, () => Replays())).json.type, 'RecordingComingSoon');
-  assert.notEqual((await page(staff, () => LiveNow())).json.type, 'RecordingComingSoon');
+  assert.notEqual((await page(staff, () => LiveNow({ searchParams: Promise.resolve({}) }))).json.type, 'RecordingComingSoon');
 
   const off = await page(member, async () => sw.requireRecording());
   assert.match(String(off.json.thrown), /404/);
@@ -239,5 +240,307 @@ test('the staff switch: root only, audit-logged, and it takes effect', async () 
   assert.equal(logged[0].clanId, null);
   assert.equal(JSON.parse(logged[0].oldValue ?? '{}').on, true);
   assert.equal(JSON.parse(logged[0].newValue ?? '{}').on, false);
+  await stored(null);
+});
+
+/** A person with a character, as the live and Reel routes need. */
+async function streamer(platformRole: 'none' | 'staff' = 'none') {
+  n += 1;
+  const rsn = `RecLive${n}`;
+  const [pl] = await db.insert(s.players).values({ displayName: rsn }).returning();
+  const [u] = await db.insert(s.users).values({ displayName: rsn, playerId: pl.id, platformRole }).returning();
+  const [a] = await db.insert(s.accounts).values({ playerId: pl.id, rsn, rsnNormalized: rsn.toLowerCase() }).returning();
+  return { userId: u.id, accountId: a.id, rsn };
+}
+
+/** A public stream running now. */
+async function liveNow(who: { userId: number; accountId: number }) {
+  n += 1;
+  const now = Date.now();
+  const [row] = await db
+    .insert(s.replayStreams)
+    .values({
+      key: `r${String(n).padStart(21, '0')}`,
+      userId: who.userId,
+      accountId: who.accountId,
+      clientKey: now - 60_000 + n,
+      visibility: 'public',
+      delayMs: 0,
+      startedAt: new Date(now - 60_000),
+      firstMs: now - 60_000,
+      lastMs: now,
+      lastSeenAt: new Date(now),
+    })
+    .returning();
+  return row;
+}
+
+test('Reel browse (#1062): off, empty Live and Clips lists, no thumbnail and no live of my own; staff get through', async () => {
+  const member = await streamer();
+  const staff = await streamer('staff');
+  const other = await streamer();
+  await liveNow(member);
+  await liveNow(staff);
+  await liveNow(other);
+  await stored('false');
+  const memberReel = await auth.mintDeviceToken(member.userId, 'reel');
+  const staffReel = await auth.mintDeviceToken(staff.userId, 'reel');
+
+  const live = await import('../src/app/api/reel/live/route.ts');
+  const off = await callRoute(live.GET as never, { method: 'GET', headers: bearer(memberReel), query: 'scope=everyone' });
+  assert.equal(off.status, 200, 'Live tab: 200, not an error Reel would show');
+  assert.deepEqual(off.json.items, []);
+  assert.equal(off.json.next, null);
+  const on = await callRoute(live.GET as never, { method: 'GET', headers: bearer(staffReel), query: 'scope=everyone' });
+  assert.equal(on.status, 200);
+  assert.ok((on.json.items as unknown[]).length >= 1, 'staff see who is live');
+
+  const clips = await import('../src/app/api/reel/clips/route.ts');
+  const c = await callRoute(clips.GET as never, { method: 'GET', headers: bearer(memberReel), query: 'scope=explore' });
+  assert.equal(c.status, 200);
+  assert.deepEqual(c.json.items, []);
+  assert.equal(c.json.next, null);
+  const cs = await callRoute(clips.GET as never, { method: 'GET', headers: bearer(staffReel), query: 'scope=explore' });
+  assert.equal(cs.status, 200);
+  assert.ok(Array.isArray(cs.json.items));
+
+  const thumb = await import('../src/app/api/reel/clips/[id]/thumb/route.ts');
+  const t = await callRoute(thumb.GET as never, { method: 'GET', headers: bearer(memberReel), params: { id: '1' } });
+  assert.equal(t.status, 404, 'no still while off');
+
+  const me = await import('../src/app/api/reel/me/live/route.ts');
+  const mine = await callRoute(me.GET as never, { method: 'GET', headers: bearer(memberReel) });
+  assert.equal(mine.status, 200);
+  assert.equal(mine.json.live, null, 'no live of my own while off, though a stream row exists');
+  const staffMine = await callRoute(me.GET as never, { method: 'GET', headers: bearer(staffReel) });
+  assert.notEqual(staffMine.json.live, null, 'staff see their own stream');
+
+  // The Discover line in Reel's config: never a live or voice tip while off.
+  const config = await import('../src/app/api/reel/config/route.ts');
+  const got = await callRoute(config.GET as never, { method: 'GET', headers: bearer(memberReel) });
+  assert.equal(got.json.recording, false);
+  assert.ok(got.json.tip, 'a Discover line still goes');
+  assert.doesNotMatch(String((got.json.tip as { url: string }).url), /^\/live/);
+  await stored(null);
+});
+
+test('Reel Discover line: no live or voice tip while off, whatever the day', async () => {
+  const { discoverTip } = await import('../src/lib/reelBrowseRules.ts');
+  const offUrls = new Set<string>();
+  const onUrls = new Set<string>();
+  for (let day = 0; day < 8; day++) {
+    offUrls.add(discoverTip(true, day, false).url);
+    onUrls.add(discoverTip(true, day).url);
+  }
+  assert.ok(![...offUrls].some((u) => u.startsWith('/live')), [...offUrls].join(','));
+  assert.ok([...onUrls].some((u) => u.startsWith('/live')), 'on: the live tips are in the rotation');
+});
+
+test('Discover tips (#1064): off, no Reel, live or voice tip for players; staff still get them', async () => {
+  const member = await person();
+  const staff = await person('staff');
+  await stored('false');
+  const dv = await import('../src/lib/discover.ts');
+  const keys = async (userId: number) => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      const t = await dv.discoverTipFor(userId);
+      if (t) seen.add(t.tip.key);
+      await dv.nextDiscoverTip(userId);
+    }
+    return [...seen];
+  };
+  const off = await keys(member);
+  assert.ok(off.length > 0, 'other tips still show');
+  assert.deepEqual(off.filter((k) => sw.isRecordingTip(k)), [], `no recording tip: ${off.join(',')}`);
+  const on = await keys(staff);
+  assert.ok(on.some((k) => sw.isRecordingTip(k)), `staff keep them: ${on.join(',')}`);
+  await stored(null);
+});
+
+test('live moderation and viewer routes (#1065, #1066): off, 403 recording_off for players; staff get through', async () => {
+  const member = await person();
+  const staff = await person('staff');
+  await stored('false');
+  const end = await import('../src/app/api/live/[key]/end/route.ts');
+  const mod = await import('../src/app/api/live/[key]/mod/route.ts');
+  const report = await import('../src/app/api/live/[key]/report/route.ts');
+  const afterR = await import('../src/app/api/live/[key]/after/route.ts');
+  const followKey = await import('../src/app/api/live/[key]/follow/route.ts');
+  const alerts = await import('../src/app/api/live/alerts/route.ts');
+  const follow = await import('../src/app/api/live/follow/route.ts');
+  const key = { key: 'abcdefgh' };
+
+  for (const [name, call] of [
+    ['live/[key]/end', (u: number) => callRoute(end.POST as never, { userId: u, params: key, body: {} })],
+    ['live/[key]/mod GET', (u: number) => callRoute(mod.GET as never, { userId: u, method: 'GET', params: key })],
+    ['live/[key]/mod POST', (u: number) => callRoute(mod.POST as never, { userId: u, params: key, body: {} })],
+    ['live/[key]/report', (u: number) => callRoute(report.POST as never, { userId: u, params: key, body: {} })],
+    ['live/[key]/after', (u: number) => callRoute(afterR.GET as never, { userId: u, method: 'GET', params: key })],
+    ['live/[key]/follow', (u: number) => callRoute(followKey.POST as never, { userId: u, params: key, body: {} })],
+    ['live/alerts', (u: number) => callRoute(alerts.POST as never, { userId: u, body: { on: false } })],
+    ['live/follow', (u: number) => callRoute(follow.POST as never, { userId: u, body: {} })],
+  ] as const) {
+    const off = await call(member);
+    assert.equal(off.status, 403, `${name} for a player`);
+    assert.equal(off.json.error, 'recording_off', name);
+    const ok = await call(staff);
+    assert.notEqual(ok.json.error, 'recording_off', `${name} for staff`);
+  }
+  await stored(null);
+});
+
+test('go-live alerts (#1066): none while off, except from a staff streamer to followers who keep the module', async () => {
+  const member = await streamer();
+  const staff = await streamer('staff');
+  const fan = await person();
+  const staffFan = await person('support');
+  await db.insert(s.liveFollows).values([
+    { followerId: fan, streamerId: member.userId },
+    { followerId: fan, streamerId: staff.userId },
+    { followerId: staffFan, streamerId: staff.userId },
+  ]);
+  const a = await liveNow(member);
+  const b = await liveNow(staff);
+  await stored('false');
+  const lf = await import('../src/lib/liveFollow.ts');
+  assert.equal(await lf.alertFollowers(a.key), 0, 'off: nobody is told');
+  assert.equal(await lf.alertFollowers(b.key), 1, 'a staff streamer alerts only the follower who keeps the module');
+  const { and, eq } = await import('drizzle-orm');
+  const told = await db.select().from(s.userNotices).where(and(eq(s.userNotices.userId, fan)));
+  assert.equal(told.length, 0, 'the player following them hears nothing while off');
+  await stored(null);
+});
+
+// ── No dead references while off ─────────────────────────────────────────────────────────────────
+// Anvil Reel isn't on the Plugin Hub until the module opens: with the switch off, the public pages and
+// guides a player reads may not name it, nor link to /live, /replays or the clips guide.
+
+/**
+ * Server components resolved by hand (async ones awaited), then everything rendered to HTML. A client
+ * component is rendered on its own where it can be (hooks work there); one that needs the app router
+ * is read through its props instead. notFound() and redirect() pass through.
+ */
+async function resolveTree(node: unknown): Promise<unknown> {
+  const { createElement, isValidElement: isEl } = await import('react');
+  if (Array.isArray(node)) return Promise.all(node.map(resolveTree));
+  if (!isEl(node)) return node;
+  const el = node as React.ReactElement<Record<string, unknown>>;
+  const props = el.props ?? {};
+  if (typeof el.type === 'function' && !(el.type as { prototype?: { isReactComponent?: unknown } }).prototype?.isReactComponent) {
+    let out: unknown;
+    try {
+      out = (el.type as (p: unknown) => unknown)(props);
+    } catch (e) {
+      if (String((e as { digest?: string }).digest ?? '').startsWith('NEXT_')) throw e;
+      // A client component with hooks: rendered below as it is, its children resolved first.
+      return createElement(el.type, { ...props, key: el.key }, ...(props.children === undefined ? [] : [(await resolveTree(props.children)) as React.ReactNode]));
+    }
+    return resolveTree(await out);
+  }
+  if (props.children === undefined) return el;
+  return createElement(el.type as string, { ...props, key: el.key }, (await resolveTree(props.children)) as React.ReactNode);
+}
+
+/** Every string and link in a resolved tree: rendered HTML where React can, the props otherwise. */
+async function pageText(node: unknown): Promise<string> {
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { isValidElement: isEl } = await import('react');
+  const resolved = await resolveTree(node);
+  const walk = (n: unknown): string => {
+    if (n == null || typeof n === 'boolean') return '';
+    if (typeof n === 'string' || typeof n === 'number') return String(n);
+    if (Array.isArray(n)) return n.map(walk).join(' ');
+    if (isEl(n)) {
+      try {
+        return renderToStaticMarkup(n as React.ReactElement);
+      } catch {
+        const p = ((n as React.ReactElement).props ?? {}) as Record<string, unknown>;
+        return Object.values(p).map(walk).join(' ');
+      }
+    }
+    if (typeof n === 'object') return Object.values(n as Record<string, unknown>).map(walk).join(' ');
+    return '';
+  };
+  return walk(resolved);
+}
+
+const DEAD = [/\bReel\b/, /(href="|\()\/(c\/[a-z0-9-]+\/)?live\b/, /(href="|\()\/(c\/[a-z0-9-]+\/)?replays\b/, /\/live\/voice/, /\/guide\/(?:[a-z-]+\/)?clips\b/];
+
+function assertNoDeadRefs(name: string, html: string) {
+  for (const re of DEAD) assert.doesNotMatch(html, re, `${name}: ${re} while recording is off`);
+}
+
+test('switch off: the public pages and guides name no Anvil Reel and link to no live, replays or clips guide', async () => {
+  const member = await person();
+  const staff = await person('staff');
+  await stored('false');
+  const { apexDomain } = await import('../src/lib/clanContext.ts');
+  const apex = { host: apexDomain() || 'anvilosrs.com' };
+  const [clan] = await db.insert(s.clans).values({ slug: 'recoff', name: 'Rec Off' }).returning();
+  const render = async (userId: number | undefined, make: () => Promise<unknown> | unknown, slug?: string) =>
+    callRoute(
+      async () => {
+        try {
+          return Response.json({ html: await pageText(await make()) });
+        } catch (e) {
+          return Response.json({ thrown: String((e as { digest?: string }).digest ?? (e as Error).stack ?? e) });
+        }
+      },
+      { userId, method: 'GET', ...(slug ? { slug } : { headers: apex }) },
+    );
+
+  const { default: Home } = await import('../src/app/page.tsx');
+  const { default: GuideIndex } = await import('../src/app/guide/_pages/GuideIndex.tsx');
+  const { default: PluginGuide } = await import('../src/app/guide/_pages/PluginGuide.tsx');
+  const { default: SidePanelGuide } = await import('../src/app/guide/_pages/SidePanelGuide.tsx');
+  const { default: ClipsGuide } = await import('../src/app/guide/_pages/ClipsGuide.tsx');
+  const { default: InGame } = await import('../src/app/settings/in-game/page.tsx');
+  const { NotificationGroups } = await import('../src/app/settings/_parts/notifications.tsx');
+
+  const pages: [string, number | undefined, () => unknown, string?][] = [
+    ['home, signed out', undefined, () => Home({ searchParams: Promise.resolve({}) })],
+    ['home, signed in', member, () => Home({ searchParams: Promise.resolve({}) })],
+    ['clan home', member, () => Home({ searchParams: Promise.resolve({}) }), clan.slug],
+    ['guide index', undefined, () => GuideIndex({ lang: 'en' })],
+    ['guide index (de)', undefined, () => GuideIndex({ lang: 'de' })],
+    ['plugin guide', undefined, () => PluginGuide({ lang: 'en' })],
+    ['plugin guide (ja)', undefined, () => PluginGuide({ lang: 'ja' })],
+    ['side panel guide', undefined, () => SidePanelGuide({ lang: 'en' })],
+    ['side panel guide (fr)', undefined, () => SidePanelGuide({ lang: 'fr' })],
+    ['settings, in game', member, () => InGame()],
+    ['settings, notifications', member, () => NotificationGroups()],
+  ];
+  for (const [name, userId, make, slug] of pages) {
+    const r = await render(userId, make, slug);
+    assert.equal(r.json.thrown, undefined, `${name} rendered: ${String(r.json.thrown).slice(0, 400)}`);
+    const html = String(r.json.html);
+    assert.ok(html.length > 200, `${name} rendered something`);
+    assertNoDeadRefs(name, html);
+  }
+
+  // The clips guide is Anvil Reel's: a 404 while off.
+  const clips = await render(undefined, () => ClipsGuide({ lang: 'en' }));
+  assert.match(String(clips.json.thrown), /404/);
+
+  // Staff keep it: the same pages show Reel again, so the check above is not vacuous.
+  const plugin = await render(staff, () => PluginGuide({ lang: 'en' }));
+  assert.match(String(plugin.json.html), /Anvil Reel/, 'staff see the Reel paragraph');
+  const panel = await render(staff, () => SidePanelGuide({ lang: 'en' }));
+  assert.match(String(panel.json.html), /Anvil Reel/, 'staff see the Discover card');
+  const index = await render(staff, () => GuideIndex({ lang: 'en' }));
+  assert.match(String(index.json.html), /\/guide\/clips/, 'staff see the clips guide card');
+
+  // The sitemap and llms.txt: no module page or guide while off.
+  const { default: sitemap } = await import('../src/app/sitemap.ts');
+  const urls = (await sitemap()).map((u) => new URL(u.url).pathname);
+  assert.ok(urls.some((u) => u.startsWith('/guide/')), 'guides are listed');
+  for (const u of urls) assert.ok(!sw.isRecordingSitePath(u), `sitemap lists ${u} while off`);
+  const llms = await import('../src/app/llms.txt/route.ts');
+  assertNoDeadRefs('llms.txt', await (await llms.GET()).text());
+
+  await stored('true');
+  const on = (await sitemap()).map((u) => new URL(u.url).pathname);
+  assert.ok(on.includes('/guide/clips'), 'on: the clips guide is in the sitemap');
   await stored(null);
 });

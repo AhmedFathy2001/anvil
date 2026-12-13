@@ -45,8 +45,9 @@ export async function GET(request: Request) {
     db.select({ id: pluginLinks.id }).from(pluginLinks).where(and(eq(pluginLinks.userId, user.userId), eq(pluginLinks.client, 'anvil'), isNull(pluginLinks.revokedAt))).limit(1),
   ]);
   const mine = character != null && character.userId === user.userId;
-  // Off: no push host either, so Reel opens no socket for clip orders.
-  if (!open) return NextResponse.json({ ...reelConfigOff(mine), push: false }, { headers: { 'Cache-Control': 'no-store' } });
+  const day = Math.floor(Date.now() / 86_400_000);
+  // Off: no push host either, so Reel opens no socket for clip orders; the Discover line has no live or voice tip.
+  if (!open) return NextResponse.json({ ...reelConfigOff(mine), push: false, tip: discoverTip(anvil.length > 0, day, false) }, { headers: { 'Cache-Control': 'no-store' } });
   const host = pushEnabled() ? pushHost() : null;
   return NextResponse.json(
     {
@@ -54,7 +55,7 @@ export async function GET(request: Request) {
       recording: true,
       push: pushEnabled(),
       ...(host ? { pushHost: host } : {}),
-      tip: discoverTip(anvil.length > 0, Math.floor(Date.now() / 86_400_000)),
+      tip: discoverTip(anvil.length > 0, day),
     },
     { headers: { 'Cache-Control': 'no-store' } },
   );

@@ -31,7 +31,7 @@ import {
   recordingDefault,
 } from '@/lib/recordingSwitchRules';
 
-export { RECORDING_OFF, RECORDING_SWITCH_LABEL, isRecordingTip, isRecordingPath } from '@/lib/recordingSwitchRules';
+export { RECORDING_OFF, RECORDING_SWITCH_LABEL, isRecordingTip, isRecordingPath, isRecordingGuide, isRecordingSitePath } from '@/lib/recordingSwitchRules';
 
 export interface RecordingSwitchState {
   /** The switch as it stands: the stored value, else the environment's default. */

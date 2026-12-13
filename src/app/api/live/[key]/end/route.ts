@@ -4,6 +4,7 @@ import { hostEnd } from '@/lib/liveMod';
 import { rateLimitByKey } from '@/lib/rate-limit';
 
 import { noStore, streamGate } from '../gate';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +14,9 @@ export const dynamic = 'force-dynamic';
  * mods get 403. 409 once it has ended.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ key: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await streamGate(request, 'live-end', 10, params);
   if (g instanceof NextResponse) return g;
   if (g.userId == null) return NextResponse.json({ error: 'Sign in first.' }, { status: 401, headers: noStore });

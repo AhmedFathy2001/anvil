@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import BetaTag from '@/components/BetaTag';
 import Input from '@/components/Input';
 import SupporterName from '@/components/SupporterName';
 import { WIKI_ASSET_PREFIX } from '@/lib/assetUrls';
@@ -90,6 +91,8 @@ export default function LiveRail({
           </TabButton>
         )}
         <span className="ml-auto flex items-center gap-0.5">
+          {/* The pop-out window stands alone, so it wears the module's Beta tag itself. */}
+          {popout && <BetaTag className="mr-1.5" />}
           {chat.state?.signedIn && role !== 'owner' && (
             <button
               type="button"

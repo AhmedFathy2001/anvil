@@ -6,6 +6,7 @@ import { watchableStreamerByName } from '@/lib/liveFollow';
 import { rateLimit } from '@/lib/rate-limit';
 
 import { followWrite } from '../followWrite';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,9 @@ export const dynamic = 'force-dynamic';
  * (public, or their clan's). The same answers as /api/live/:key/follow; any other name is 404.
  */
 export async function POST(request: Request) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   if (!(await rateLimit(request, 'live-follow-name', { limit: 30, windowMs: 60_000 })).ok) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: { 'Retry-After': '60' } });
   }

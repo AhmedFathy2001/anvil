@@ -5,6 +5,7 @@ import { localeChrome } from '../_components/LanguageBar';
 import { getDict, guideHref } from '../_i18n';
 import { guideMetadata } from '../_i18n/meta';
 import { rt } from '../_i18n/rich';
+import { requireRecording } from '@/lib/recordingSwitch';
 
 // OBS clips (lib/clipRules, lib/clipFit, the plugin's ObsClips): OBS setup, more than one client with
 // Source Record, installing Source Record per platform, and the plugin's own warnings.
@@ -19,6 +20,8 @@ export async function clipsGuideMetadata(lang: string): Promise<Metadata> {
 }
 
 export default async function ClipsGuide({ lang }: { lang: string }) {
+  // Clips come from Anvil Reel, which isn't on the Plugin Hub until the recording module opens: a 404 till then.
+  await requireRecording();
   const t = await getDict(lang);
   const g = t.clips;
   const { locale, languages, notice } = localeChrome(lang, 'clips', t.common);

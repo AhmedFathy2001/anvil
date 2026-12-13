@@ -1,6 +1,7 @@
 import ClanLink from '@/components/ClanLink';
 import { verifyUser } from '@/lib/auth';
 import { reelSeen } from '@/lib/discover';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 import { Pill, SettingsBlock, SettingsGroup, SettingsRow } from '../_ui';
 import DiscoverSwitch from './DiscoverSwitch';
@@ -22,13 +23,16 @@ const STEPS = [
 /**
  * "Get more from Anvil": Anvil Reel, Anvil's second RuneLite plugin, and how to install it; then the
  * Discover tips switch for the Anvil panel (lib/discover). Whether Reel is signed in is what the site
- * has seen (a Reel sign-in, a recording, a stream), never read from the Anvil plugin.
+ * has seen (a Reel sign-in, a recording, a stream), never read from the Anvil plugin. The Reel group is
+ * left out while recording is off for the person (lib/recordingSwitch); the tips switch stays.
  */
 export async function GetMoreGroups() {
   const session = await verifyUser().catch(() => null);
-  const hasReel = session?.userId ? await reelSeen(session.userId).catch(() => false) : false;
+  const recording = await recordingOn(session?.userId ?? null);
+  const hasReel = recording && session?.userId ? await reelSeen(session.userId).catch(() => false) : false;
   return (
     <>
+      {recording && (
       <SettingsGroup
         title="Anvil Reel"
         id="get-more-reel"
@@ -70,9 +74,10 @@ export async function GetMoreGroups() {
           </SettingsBlock>
         )}
       </SettingsGroup>
+      )}
 
       <SettingsGroup title="Tips in the Anvil panel" id="get-more-tips">
-        <DiscoverSwitch />
+        <DiscoverSwitch recording={recording} />
       </SettingsGroup>
     </>
   );

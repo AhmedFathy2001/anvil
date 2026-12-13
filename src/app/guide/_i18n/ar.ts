@@ -760,8 +760,8 @@ const ar: PartialGuideDict = {
       body: [
         'في RuneLite: **Configuration** (المفتاح) ← **Plugin Hub** ← ابحث عن **Anvil** ← **Install**. الناشر هو `AhmedFathy2001`.',
         'إضافة واحدة تخدم كل العشائر — فهي تتصل دائمًا بـ `anvilosrs.com`، وتسجيل الدخول (الخطوة التالية) هو ما يربطها بك وبعشائرك. ليس هناك ما تنزّله خاصًا بعشيرة بعينها ولا عنوان تكتبه. بعد التثبيت يظهر زر **Anvil** في الشريط الجانبي لـ RuneLite، وتجد إعداداتها في **Configuration → Anvil**.',
-        '**تريد الإعادات والبث المباشر والمقاطع أيضًا؟** هذه تأتي من **Anvil Reel**، الإضافة الثانية من Anvil. ابحث عن **Anvil Reel** في Plugin Hub، ثبّتها واضغط **Sign in with Discord** في لوحتها. تستخدم حساب Anvil نفسه وتأخذ إعداداتها من الموقع. ما تفعله والخطوات موجودة في [Settings → In game → Get more from Anvil](/settings/in-game#get-more)؛ ولمقاطع OBS [دليل خاص بها](/guide/clips).',
       ],
+      reel: '**تريد الإعادات والبث المباشر والمقاطع أيضًا؟** هذه تأتي من **Anvil Reel**، الإضافة الثانية من Anvil. ابحث عن **Anvil Reel** في Plugin Hub، ثبّتها واضغط **Sign in with Discord** في لوحتها. تستخدم حساب Anvil نفسه وتأخذ إعداداتها من الموقع. ما تفعله والخطوات موجودة في [Settings → In game → Get more from Anvil](/settings/in-game#get-more)؛ ولمقاطع OBS [دليل خاص بها](/guide/clips).',
     },
 
     connect: {
@@ -3925,6 +3925,7 @@ const ar: PartialGuideDict = {
         },
         {
           term: 'Discover',
+          requires: 'recording',
           body: 'نصيحة صغيرة واحدة أسفل التبويب، عن Anvil Reel أو جزء من Anvil لم تجرّبه بعد. **Hide** يخفي النصيحة، و**Next tip** يعرض غيرها، وبالنقر بالزر الأيمن توقف النصائح. المفتاح نفسه موجود في [Settings → In game](/settings/in-game#get-more).',
         },
       ],

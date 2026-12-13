@@ -167,6 +167,7 @@ export default async function ProfilePage({
           </div>
         )}
         <PersonProfile
+          recording={await recordingOn(session.userId)}
           // The Discord display name, and this is the one page it belongs on: /profile is private,
           // signed-in and yours. It is deliberately absent from /u/ and /p/, which are public.
           displayName={user.displayName}

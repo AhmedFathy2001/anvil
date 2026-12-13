@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { acceptPluginClients, REEL_ONLY } from '@/lib/pluginClient';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { browseLive, reelViewer } from '@/lib/reelBrowse';
 import { browseQuery, liveScope, pageSize, readCursor } from '@/lib/reelBrowseRules';
 
@@ -21,6 +22,8 @@ export async function GET(request: Request) {
   if (!viewer) return NextResponse.json({ error: 'Sign in to Anvil Reel' }, { status: 401 });
   const rl = await rateLimit(request, `reel-browse:${viewer.userId}`, { limit: 60, windowMs: 60_000 });
   if (!rl.ok) return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rl) });
+  // Recording off for this person (lib/recordingSwitch): an empty list, so Reel shows nothing and backs off quietly.
+  if (!(await recordingOn(viewer.userId))) return NextResponse.json({ items: [], next: null }, { headers: { 'Cache-Control': 'private, no-store' } });
   const page = await browseLive({
     scope,
     clanIds: viewer.clanIds,

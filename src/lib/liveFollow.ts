@@ -9,6 +9,7 @@ import { ALERT_BATCH_MAX, ALERT_COOLDOWN_MS, LIVE_FOLLOW_NOTICE_KIND, alertText,
 import { readLiveVisibility } from '@/lib/liveStreamRules';
 import { livePath } from '@/lib/liveViewerRules';
 import { log } from '@/lib/logger';
+import { recordingOn, recordingSwitchOn } from '@/lib/recordingSwitch';
 import { sendDm } from '@/lib/onboardingNudge';
 import { absoluteUrl } from '@/lib/seo';
 import { mayReach } from '@/lib/welcomeDm';
@@ -105,9 +106,11 @@ export async function alertFollowers(streamKey: string, now = Date.now()): Promi
   try {
     const s = await streamByKey(streamKey);
     if (!s || s.ownerHidden || s.endedAt || s.hiddenAt) return 0;
+    // Recording off for the streamer (lib/recordingSwitch): no go-live alerts.
+    if (!(await recordingOn(s.userId))) return 0;
     const visibility = readLiveVisibility(s.visibility);
     if (visibility === 'link') return 0;
-    const rows = await db
+    let rows = await db
       .select({
         followerId: liveFollows.followerId,
         followAlerts: liveFollows.alerts,
@@ -123,6 +126,11 @@ export async function alertFollowers(streamKey: string, now = Date.now()): Promi
       .where(and(eq(liveFollows.streamerId, s.userId), eq(liveFollows.alerts, true), eq(users.liveAlerts, true), eq(users.banned, false)))
       .orderBy(liveFollows.createdAt)
       .limit(ALERT_BATCH_MAX * 2);
+    // While the switch is off, only followers who keep the module (staff, testers) hear: nobody else is sent to a page they can't open.
+    if (!(await recordingSwitchOn())) {
+      const keep = await Promise.all(rows.map((r) => recordingOn(r.followerId)));
+      rows = rows.filter((_, i) => keep[i]);
+    }
     const clans = visibility === 'clan' ? await clansOfUsers(rows.map((r) => r.followerId)) : new Map<number, Set<number>>();
     const due = rows
       .filter((r) =>
