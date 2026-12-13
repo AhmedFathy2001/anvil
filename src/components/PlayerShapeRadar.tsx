@@ -1,4 +1,5 @@
 import type { PlayerShape } from '@/lib/playerShape';
+import { SectionHead } from '@/components/character/arcade/parts';
 
 /**
  * A player's shape, as a hexagon.
@@ -35,15 +36,16 @@ export default function PlayerShapeRadar({ shape, rsn }: { shape: PlayerShape; r
   const outline = axes.map((_, i) => point(i, total, 100));
 
   return (
-    <section className="border border-card-border rounded-xl bg-card-bg p-5">
-      <div className="flex items-center gap-2 mb-1">
-        <span className="w-1 h-5 bg-gold rounded-full" />
-        <h2 className="text-lg font-bold">Player shape</h2>
-        <span className="text-xs text-text-muted">against the clan, not the game</span>
-      </div>
-      <p className="text-xs text-text-muted mb-3">
+    // The profile's own section: its heading over one tile (arcade/parts SectionHead, WeekTile's wash).
+    <section>
+      <SectionHead title="Player shape" aside="against the clan, not the game" />
+      <div
+        className="arc-rise relative overflow-hidden rounded-2xl border border-card-border bg-card-bg p-4 sm:p-5"
+        style={{ background: 'linear-gradient(160deg, #e0aa1e1c, var(--card-bg) 55%)' }}
+      >
+      <p className="mb-3 text-[12px] text-text-muted">
         Each edge is where {rsn} sits among the {shape.tracked} members we hold numbers for. It says what
-        kind of account this is — not how good it is.
+        kind of account this is, not how good it is.
       </p>
 
       <div className="flex flex-wrap items-center gap-5">
@@ -64,7 +66,7 @@ export default function PlayerShapeRadar({ shape, rsn }: { shape: PlayerShape; r
           {outline.map((p, i) => (
             <line key={i} x1={CENTER} y1={CENTER} x2={p.x} y2={p.y} className="stroke-card-border" strokeWidth={1} />
           ))}
-          <polygon points={polygon(filled)} className="fill-gold/25 stroke-gold" strokeWidth={2} />
+          <polygon points={polygon(filled)} className="arc-rise fill-gold/25 stroke-gold" strokeWidth={2} />
           {filled.map((p, i) => (
             <circle key={i} cx={p.x} cy={p.y} r={2.5} className="fill-gold" />
           ))}
@@ -85,14 +87,14 @@ export default function PlayerShapeRadar({ shape, rsn }: { shape: PlayerShape; r
           })}
         </svg>
 
-        <ul className="grid gap-1.5 text-sm min-w-[13rem] flex-1">
+        <ul className="grid min-w-[13rem] flex-1 gap-2 text-sm">
           {axes.map((axis) => (
             <li key={axis.key} className="flex items-center gap-2.5">
-              <span className="w-20 shrink-0 text-text-muted text-xs">{axis.label}</span>
-              <span className="h-2 flex-1 rounded-full bg-brown-dark overflow-hidden">
-                <span className="block h-full rounded-full bg-gold/70" style={{ width: `${axis.pct ?? 0}%` }} />
+              <span className="w-20 shrink-0 text-[10px] font-bold uppercase tracking-[0.12em] text-text-muted">{axis.label}</span>
+              <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-black/40 ring-1 ring-white/5">
+                <span className="arc-fill block h-full rounded-full" style={{ width: `${axis.pct ?? 0}%`, background: 'linear-gradient(90deg, #7a5f18, #e0aa1e 60%, #ffd35c)' }} />
               </span>
-              <span className="w-24 shrink-0 text-right text-xs tabular-nums">
+              <span className="w-24 shrink-0 text-right text-xs font-bold tabular-nums">
                 {axis.pct == null ? (
                   <span className="text-text-muted">not tracked</span>
                 ) : axis.standing ? (
@@ -100,12 +102,13 @@ export default function PlayerShapeRadar({ shape, rsn }: { shape: PlayerShape; r
                     #{axis.standing.position} of {axis.standing.of}
                   </span>
                 ) : (
-                  <span className="text-gold">top {Math.max(1, 100 - axis.pct)}%</span>
+                  <span className="font-black text-gold">top {Math.max(1, 100 - axis.pct)}%</span>
                 )}
               </span>
             </li>
           ))}
         </ul>
+      </div>
       </div>
     </section>
   );
