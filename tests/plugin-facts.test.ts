@@ -19,7 +19,7 @@ import {
   type Tracked,
   type ValueTile,
 } from '@/lib/pluginFacts/match';
-import { buildEventRules, buildRuleTable, diaryKeys, pvpKeys, statStep } from '@/lib/pluginFacts/rules';
+import { buildEventRules, buildRuleTable, diaryKeys, pvpKeys, ruleVersion, statStep } from '@/lib/pluginFacts/rules';
 import { creditOutcome, dropDetail, planSubmissions, retryFacts, tileText, type Outcome } from '@/lib/pluginFacts/plan';
 import { appendBoardTiles } from '@/lib/pluginBoardTiles';
 import { parseFacts } from '@/lib/pluginFacts/parse';
@@ -940,4 +940,12 @@ test('buildRuleTable: a clog tile counted full by screenshot-less pushes but not
   const open = buildRuleTable({ trackedClog: [entry] } as never).events.find((r) => r.t === 9);
   assert.deepEqual({ have: open?.have, of: open?.of, say: open?.say }, { have: 0, of: 0, say: 'clog0' });
   assert.equal(buildRuleTable({ trackedClog: [{ ...entry, completed: true }] } as never).events.some((r) => r.t === 9), false);
+});
+
+test('ruleVersion: progress leaves it alone; a tile added, or one counted full and left watched, changes it', () => {
+  const entry = { tileId: 9, position: 0, label: 'any clog', description: null, points: 0, category: null, mode: 'slots', pages: [], items: ['castlewarshood'], requiredAmount: 3, currentAmount: 0, trackingMode: 'team', completed: false };
+  const v = ruleVersion({ trackedClog: [entry] });
+  assert.equal(ruleVersion({ trackedClog: [{ ...entry, currentAmount: 1 }] }), v);
+  assert.notEqual(ruleVersion({ trackedClog: [{ ...entry, currentAmount: 3 }] }), v);
+  assert.notEqual(ruleVersion({ trackedClog: [entry, { ...entry, tileId: 10 }] }), v);
 });

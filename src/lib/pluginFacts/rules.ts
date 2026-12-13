@@ -8,6 +8,7 @@
  *
  * Built from the exact config the plugin tracks (the config route's body), so the two never disagree.
  */
+import { createHash } from 'node:crypto';
 import { isCompeteMeasure } from '@/lib/competeRules';
 import { boardLabel } from '@/lib/pluginBoardTiles';
 import { statKeys } from '@/lib/tileKinds';
@@ -579,4 +580,14 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
       gain: 'Tracking gains: {label} ({have}/{of})',
     },
   };
+}
+
+/**
+ * A short fingerprint of the rule table a team's plugins count by, progress left out ("have" moves with
+ * every credit and needs no refetch): it changes only when what is watched, or how, does.
+ */
+export function ruleVersion(config: Record<string, unknown>): string {
+  const table = buildRuleTable(config as RulesConfigIn);
+  const body = JSON.stringify(table, (k, v) => (k === 'have' ? undefined : v));
+  return createHash('sha1').update(body).digest('base64url').slice(0, 12);
 }
