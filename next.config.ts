@@ -68,11 +68,17 @@ const nextConfig: NextConfig = {
       {
         // The live watch pages embed the streamer's own player (lib/liveLayer/embed): the same policy,
         // plus frames from those players only (Twitch, YouTube's no-cookie and plain hosts, Kick) and our
-        // own pages. The only page with a frame-src: everywhere else frames stay as they were.
+        // own pages. These and the broadcast pages below are the only ones with a frame-src: everywhere else frames stay as they were.
         source: '/live/:path*',
         headers: LIVE_HEADERS,
       },
       { source: '/c/:slug/live/:path*', headers: LIVE_HEADERS },
+      // An event's or a week's broadcast page plays the streamer's own player too (components/broadcast
+      // Stage, liveLayer EmbedPlayer) and the framed watch page: the same frames only.
+      { source: '/events/:eventId/broadcast', headers: LIVE_HEADERS },
+      { source: '/c/:slug/events/:eventId/broadcast', headers: LIVE_HEADERS },
+      { source: '/weekly/:id/broadcast', headers: LIVE_HEADERS },
+      { source: '/c/:slug/weekly/:id/broadcast', headers: LIVE_HEADERS },
     ];
   },
 };
