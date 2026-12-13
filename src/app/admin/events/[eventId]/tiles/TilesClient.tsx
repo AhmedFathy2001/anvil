@@ -14,7 +14,6 @@ import StaffTileDrawer, { type DrawerTeam } from '../StaffTileDrawer';
 import TileTrackingConfig from '@/components/TileTrackingConfig';
 import TileCreator from '@/components/tile-creator/TileCreator';
 import ClearTileCredits from '@/components/ClearTileCredits';
-import Checkbox from '@/components/Checkbox';
 import { PillGroup } from '@/components/tile-editor/parts';
 import BulkQuickAdd from '@/components/tile-creator/BulkQuickAdd';
 import { quickAddUndoLine, tilesAddedSince, undoableAdd } from '@/lib/quickAddUndo';
@@ -2420,8 +2419,8 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
   const creating = !eventStarted && isPlaceholderTile(tile) && !tile.mission && !!onCreated;
   // Docked, this is a column in the page, not a dialog over it — so it must not take the page's
   // scroll or swallow Tab. Undocked it really is a drawer, and stays one.
-  // "Always open large" (this browser only): the editor opens as a large dialog, full screen on a
-  // phone, instead of the side drawer or the docked column. On unless switched off.
+  // "Tiles open as: Pop-up" (this browser only): the editor opens as a large dialog, full screen on a
+  // phone, instead of the side drawer or the docked column. Pop-up unless switched to Side panel.
   const [alwaysLarge, setLargeState] = useState(readLargeEditor);
   const setLarge = (on: boolean) => {
     setLargeState(on);
@@ -2499,16 +2498,23 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
                 ]}
               />
             )}
-            {largeOnce && !alwaysLarge && docked && (
-              <button
-                type="button"
-                onClick={() => setLargeOnce(false)}
-                className="min-h-9 px-3 rounded-lg border border-card-border text-xs text-text-muted hover:text-foreground hover:border-gold/40 transition-colors"
-              >
-                Back to the side panel
-              </button>
+            {/* How tiles open, for this person (this browser): a pop-up over the board, or the side
+                panel beside it. Picking Side panel also takes this tile back out of a one-off pop-up. */}
+            {docked && (
+              <span className="flex items-center gap-2 text-xs text-text-muted">
+              Tiles open as
+              <PillGroup
+                label="Tiles open as"
+                size="sm"
+                value={large ? 'popup' : 'panel'}
+                onChange={(v) => setLarge(v === 'popup')}
+                options={[
+                  { value: 'popup', label: 'Pop-up' },
+                  { value: 'panel', label: 'Side panel' },
+                ]}
+              />
+              </span>
             )}
-            <Checkbox checked={alwaysLarge} onChange={setLarge} label="Always open large" className="text-xs" />
           </div>
           <button
             onClick={onClose}
@@ -2846,7 +2852,7 @@ function EaseOptionsSection({
 
 const LARGE_EDITOR_KEY = 'anvil.tileEditor.large';
 
-/** "Always open large": on unless this browser switched it off. */
+/** "Tiles open as: Pop-up": on unless this browser picked Side panel. */
 function readLargeEditor(): boolean {
   try {
     return typeof window === 'undefined' || window.localStorage.getItem(LARGE_EDITOR_KEY) !== '0';

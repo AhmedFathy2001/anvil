@@ -26,6 +26,18 @@ import { withSearchText } from '@/lib/tileSearchText';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { idParam } from '@/lib/routeIds';
 import { withLabFlag } from '@/lib/lab';
+import BoardModeBar from '@/components/events/BoardModeBar';
+import { boardModesForSession } from '@/lib/eventStaffTabs';
+import { eventStage } from '@/lib/eventStage';
+import { runEventGuideFor } from '@/lib/runEventGuide';
+import { hasBingoChannel } from '@/lib/discord';
+import { isFriendsHost } from '@/lib/friendEventRules';
+import { isPointsMode } from '@/lib/utils';
+import { boardChecklistIssues } from '@/lib/boardChecklistIssues';
+import GettingReady from '../GettingReady';
+import { getStageCounts } from '@/lib/eventStageCounts';
+import OwnCharacterNudge from '../OwnCharacterNudge';
+import EmptyRosterNotice from '../EmptyRosterNotice';
 
 export const dynamic = 'force-dynamic';
 
@@ -120,8 +132,31 @@ export default async function EventTilesPage({
       })()
     : null;
 
+  // The board's mode switch, and before the start the checklist folded into "Getting ready" (it was
+  // the top of the Overview page, which the Board tab's Manage mode replaced).
+  const stage = eventStage(event);
+  const modes = await boardModesForSession(event);
+  const guide = stage === 'build' && !isFriendsHost(clan) ? await runEventGuideFor(event) : null;
+  const discordReady = guide ? await hasBingoChannel(clan.id).catch(() => false) : false;
+  const realTiles = eventTiles.filter((t) => !t.mission && t.parentTileId == null);
+
   return (
     <>
+    {modes && (
+      <BoardModeBar modes={modes} active="edit">
+        {guide && !guide.complete && (
+          <GettingReady
+            view={guide}
+            event={clientEvent(event)}
+            tileCount={(await getStageCounts(event.id)).tileCount}
+            issues={boardChecklistIssues(realTiles, event.id, isPointsMode(event.scoringMode))}
+            discordReady={discordReady}
+          />
+        )}
+      </BoardModeBar>
+    )}
+    {stage === 'build' && <OwnCharacterNudge eventId={event.id} />}
+    {stage === 'build' && <EmptyRosterNotice clanId={event.clanId} eventId={event.id} entry={event.entry} />}
     {regionRows && <TerritoryRegionsPanel eventId={event.id} rows={regionRows} />}
     {/* Suggestions come from co-host clans; a creator space has none (lib/coHost coHostKindRefusal),
         and nor does a practice board (it has no co-hosts). */}

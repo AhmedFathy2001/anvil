@@ -76,6 +76,7 @@ import { buildLadderView } from '@/lib/ladderView';
 import LadderClient from './LadderClient';
 import EventRulesCard from '@/components/events/EventRulesCard';
 import EventTabs from '@/components/events/EventTabs';
+import BoardModeBar from '@/components/events/BoardModeBar';
 import { eventStaffTabs } from '@/lib/eventStaffTabs';
 import { eventTabsFor } from '@/lib/eventTabs';
 import { loadRulesFacts } from '@/lib/eventRulebook';
@@ -807,6 +808,8 @@ export default async function EventScoreboardPage({
         rulesOpen={showRules}
         staff={staffTabs}
       />
+      {/* Staff: this is the board's "View as a member" mode; Manage and Edit are one click over. */}
+      {staffTabs?.board && <BoardModeBar modes={staffTabs.board} active="view" />}
       {myStartProofs.length > 0 && (
         <section id="starting-shot" className="mb-6 scroll-mt-20">
           <div className="rounded-xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 mb-3">

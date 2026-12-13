@@ -151,7 +151,7 @@ export default function TileLibraryDraw({
         <p className="text-sm text-text-muted">
           Your task library is empty. Import the {meta.pendingSeedCount} curated starter tasks to draw
           from, then edit them however you like — or add tiles from a past board with{' '}
-          <span className="text-foreground">Add to library</span> on its Edit tiles tab.
+          <span className="text-foreground">Add to library</span> on its Board, in Edit.
         </p>
         <button
           type="button"
