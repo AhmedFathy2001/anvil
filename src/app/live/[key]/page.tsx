@@ -3,7 +3,8 @@ import type { Metadata } from 'next';
 import ClanLink from '@/components/ClanLink';
 import type { LiveHost } from '@/components/live/LiveHostBar';
 import LiveOffline from '@/components/live/LiveOffline';
-import LivePlayer from '@/components/live/LivePlayer';
+import LiveWithLayer from '@/components/liveLayer/LiveWithLayer';
+import type { StreamChannel } from '@/lib/liveLayer/embed';
 import type { StreamState } from '@/lib/liveStream';
 import { isStreamKey } from '@/lib/liveStreamRules';
 import type { EndedStream, LiveWho } from '@/lib/liveViewerMeta';
@@ -30,6 +31,9 @@ export default async function LivePage({ params }: Params) {
   let host: LiveHost | null = null;
   let who: LiveWho | null = null;
   let offline: { ref: { name: string }; last: EndedStream | null; who: LiveWho | null } | null = null;
+  // The streamer's own video channels, live now (lib/liveLayer/channels): their player beside the Anvil layer.
+  let channels: StreamChannel[] = [];
+  let youtubeVideoId: string | null = null;
   if (isStreamKey(key) || isNameRef(key)) {
     try {
       const [{ verifyUser }, { viewerIsClanInsider }, { mayWatch, streamByKey, streamByName, streamState }] = await Promise.all([import('@/lib/auth'), import('@/lib/clanInsider'), import('@/lib/liveStream')]);
@@ -45,6 +49,8 @@ export default async function LivePage({ params }: Params) {
         const hv = await (await import('@/lib/liveHost')).hostView(stream, userId).catch(() => null);
         host = hv ? { ...hv, publicReplay: stream.publicReplay } : null;
         who = await (await import('@/lib/liveViewerMeta')).liveWho(stream, userId, viewerIsClanInsider).catch(() => null);
+        if (!state.over) channels = await (await import('@/lib/liveLayer/channels')).streamChannels(stream);
+        youtubeVideoId = stream.youtubeVideoId ?? null;
       } else if (!stream && isNameRef(key)) {
         // Not live now: the streamer's own page, when this viewer may watch one of their streams.
         const [{ watchableStreamerByName }, meta] = await Promise.all([import('@/lib/liveFollow'), import('@/lib/liveViewerMeta')]);
@@ -71,5 +77,5 @@ export default async function LivePage({ params }: Params) {
       </main>
     );
   }
-  return <LivePlayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} />;
+  return <LiveWithLayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} channels={channels} youtubeVideoId={youtubeVideoId} />;
 }

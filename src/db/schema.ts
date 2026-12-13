@@ -7019,6 +7019,12 @@ export const replayStreams = pgTable(
     publicReplay: boolean('public_replay').notNull().default(false),
     replaySessionId: integer('replay_session_id').references(() => replaySessions.id, { onDelete: 'set null' }),
     replayShare: text('replay_share'),
+    /**
+     * drizzle/0376. The YouTube live video the streamer pasted for this stream (lib/liveLayer/channels): its
+     * 11-character id only, embedded beside the Anvil layer. YouTube's API needs app verification, so the
+     * streamer tells us which video is live; null shows "Open on YouTube" for a linked channel instead.
+     */
+    youtubeVideoId: text('youtube_video_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
