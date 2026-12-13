@@ -78,6 +78,8 @@ export interface NotifyPrefs {
   quests: QuestTier | null;
   /** Screenshot privacy: chat kinds blanked out of every screenshot the plugin takes (proofs and posts). */
   hide: ShotHide;
+  /** Outline a tracked tile drop on the floor while it lies there, so a proof screenshot points it out. */
+  markDrops: boolean;
   /** The newer kinds, per-kind screenshots, chat patterns (lib/notifyKinds). Absent fields inherit. */
   announce: PersonalKinds;
   /** OBS clips (lib/clipRules): the switch, which moments make one, and whether the clan's channel gets them. */
@@ -135,6 +137,7 @@ export const NOTIFY_DEFAULTS: NotifyPrefs = {
   ca: null,
   quests: null,
   hide: SHOT_HIDE_DEFAULTS,
+  markDrops: true,
   announce: NO_PERSONAL_KINDS,
   clips: CLIP_DEFAULTS,
 };
@@ -175,6 +178,7 @@ export function normalizeNotifyPrefs(raw: unknown): NotifyPrefs {
     ca: storedCaTier(o.ca),
     quests: storedQuestTier(o.quests),
     hide: normalizeShotHide(o.hide),
+    markDrops: bool(o.markDrops, d.markDrops),
     announce: normalizePersonalKinds(o.announce),
     clips: normalizeClipPrefs(o.clips),
   };
@@ -401,6 +405,8 @@ export interface PluginMe {
   quests: string[];
   /** Screenshot privacy (every screenshot, not gated by any clan switch). */
   hide: ShotHide;
+  /** Mark tracked tile drops on the floor (the plugin's marker; older plugins ignore it, absent = on). */
+  markDrops: boolean;
   /** Game lines that post (lib/notifyKinds watchesFor). */
   watch: Watch[];
   /** Post kinds whose announcement goes without a screenshot. Tile proofs are never affected. */
@@ -457,6 +463,7 @@ export function pluginMe(
     // "ALL" is rank 0: every quest, including one the difficulty list doesn't know.
     quests: !f.quests || questFrom < 0 ? [] : questFrom === 0 ? ['*'] : QUEST_TIERS.slice(questFrom),
     hide: { ...prefs.hide },
+    markDrops: prefs.markDrops,
     watch: pluginWatches(watchesFor(prefs.announce, clanKinds)),
     noShot: noShotList(prefs.announce, clanKinds),
     on: hookKindsOn(prefs.announce),

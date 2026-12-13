@@ -20,7 +20,7 @@ import {
   type ValueTile,
 } from '@/lib/pluginFacts/match';
 import { buildEventRules, buildRuleTable, diaryKeys, pvpKeys, statStep } from '@/lib/pluginFacts/rules';
-import { creditOutcome, planSubmissions, retryFacts, tileText, type Outcome } from '@/lib/pluginFacts/plan';
+import { creditOutcome, dropDetail, planSubmissions, retryFacts, tileText, type Outcome } from '@/lib/pluginFacts/plan';
 import { appendBoardTiles } from '@/lib/pluginBoardTiles';
 import { parseFacts } from '@/lib/pluginFacts/parse';
 import { decideFactClaim, factIdOfKey, factKey, factTileKey, parseFactId, parseFactIds, settledIds, splitDuplicates } from '@/lib/pluginFacts/factIds';
@@ -922,4 +922,15 @@ test('buildRuleTable: a combo part tells the plugin its combo, so screenshots fo
   assert.equal(g[1], 9); // a combo part
   assert.equal(g[2], undefined); // tagged partOf but not a combo (a race's easier option)
   assert.equal(g[3], undefined); // a plain tile
+});
+
+test('a drop stamp names what dropped, then the tile; unknown ids fall back to the tile', () => {
+  const names = new Map([[20997, 'Twisted bow'], [21003, 'Elder maul']]);
+  const nameOf = (id: number) => names.get(id);
+  const base = { kind: 'drop' as const, tileId: 1, label: 'Raids uniques', amount: 1, have: 2, of: 3 };
+  assert.equal(dropDetail({ ...base, got: [20997] }, nameOf), 'Twisted bow  ×1  (2/3)  for Raids uniques');
+  assert.equal(dropDetail({ ...base, amount: 2, got: [20997, 21003] }, nameOf), 'Twisted bow, Elder maul  ×2  (2/3)  for Raids uniques');
+  assert.equal(dropDetail({ ...base, label: 'Twisted bow', got: [20997] }, nameOf), 'Twisted bow  ×1  (2/3)');
+  assert.equal(dropDetail({ ...base, got: [1] }, nameOf), 'Raids uniques  ×1  (2/3)');
+  assert.equal(dropDetail(base, nameOf), 'Raids uniques  ×1  (2/3)');
 });

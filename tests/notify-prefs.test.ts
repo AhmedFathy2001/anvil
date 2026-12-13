@@ -354,3 +354,9 @@ test("a repeat Dizana's quiver (uncharged) from the Colosseum chest posts to a c
   const own = judgeDropFor({ ...quiver, items: [{ id: 1, name: 'Bronze dagger', qty: 1, value: 1 }] }, ctx({ clanAlways }), []);
   assert.equal(own?.clan, false);
 });
+
+test('markDrops: on by default, off when switched off, sent to the plugin', () => {
+  assert.equal(normalizeNotifyPrefs({}).markDrops, true);
+  assert.equal(normalizeNotifyPrefs({ markDrops: false }).markDrops, false);
+  assert.equal(normalizeNotifyPrefs({ markDrops: 'junk' }).markDrops, true);
+});
