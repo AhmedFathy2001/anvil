@@ -10,7 +10,7 @@ import type { EndedStream, LiveWho } from '@/lib/liveViewerMeta';
 import { isNameRef } from '@/lib/liveViewerRules';
 import { requireRecording } from '@/lib/recordingSwitch';
 
-type Params = { params: Promise<{ key: string }> };
+type Params = { params: Promise<{ key: string }>; searchParams?: Promise<{ embed?: string }> };
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Live on Anvil', robots: { index: false } };
@@ -20,10 +20,12 @@ export const metadata: Metadata = { title: 'Live on Anvil', robots: { index: fal
  * delay behind. `key` is the stream's key, or for a public stream the streamer's name (/live/iron-tavi). Who may watch is the stream's visibility (public, their clan, anyone with the link);
  * anyone else, a wrong key and a stream that never was all see the same page.
  */
-export default async function LivePage({ params }: Params) {
+export default async function LivePage({ params, searchParams }: Params) {
   // Off for this viewer (lib/recordingSwitch): a 404, like a page that isn't there.
   await requireRecording();
   const key = (await params).key;
+  // Framed in an event's broadcast page (components/broadcast): the picture alone.
+  const embed = (await searchParams)?.embed === '1';
   let state: StreamState | null = null;
   let signedIn = false;
   let clipCount = 0;
@@ -71,5 +73,5 @@ export default async function LivePage({ params }: Params) {
       </main>
     );
   }
-  return <LivePlayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} />;
+  return <LivePlayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} embed={embed} />;
 }

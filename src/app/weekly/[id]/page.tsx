@@ -38,6 +38,10 @@ import SelfEntry from '@/components/weekly/SelfEntry';
 import { myEntry, signupOpen, weeklyFeePotGp } from '@/lib/weeklySignups';
 import { HuntClaim, HuntHero, HuntStandingsTable } from '@/components/weekly/HuntBoard';
 import { loadHuntPage } from '@/lib/itemHuntView';
+import BroadcastEntry from '@/components/broadcast/BroadcastEntry';
+import { streamCountFor } from '@/lib/broadcast';
+import { viewerIsClanInsider } from '@/lib/clanInsider';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { huntScoresPoints } from '@/lib/itemHunt';
 import { buildCompetitionFeed, buildHuntFeed, rushFeedExtra, watchedPlaces, type FeedFilter } from '@/lib/competitionFeed';
 import CompetitionFeed, { CompetitionLatest, CompetitionTabs, WhatCounts } from '@/components/weekly/CompetitionFeed';
@@ -375,6 +379,13 @@ export default async function WeeklyLeaderboardPage({
           ...(view.type === 'boss' ? [{ key: 'deaths' as const, label: 'Deaths' }] : []),
         ];
 
+  // The broadcast page's way in (lib/broadcast): entrants streaming where this viewer may watch, behind the recording switch.
+  const broadcastStreams =
+    status === 'active' && (await recordingOn(session?.userId ?? null).catch(() => false))
+      ? await getEffectiveParticipants(compId)
+          .then((ps) => streamCountFor(ps.map((p) => p.accountId).filter((a): a is number => a != null), clanVisibilityOf(clan.visibility) === 'public', { userId: session?.userId ?? null, insider: viewerIsClanInsider }))
+          .catch(() => 0)
+      : 0;
   // The header's art takes the clan's own colour (lib/accentStyle). The same header on both tabs.
   const hero = (
       <div className="contents" style={accentStyle(clan.accentColor)}>
@@ -400,6 +411,7 @@ export default async function WeeklyLeaderboardPage({
         countsOn={competition.countsOn}
         held={competition.startHeldFrom != null}
       />
+      <BroadcastEntry href={`/weekly/${compId}/broadcast`} streams={broadcastStreams} className="mb-4" />
       </div>
   );
 

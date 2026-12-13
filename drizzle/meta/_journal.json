@@ -2122,6 +2122,13 @@
       "when": 1797015900000,
       "tag": "0375_live_revoke_clan_leave",
       "breakpoints": true
+    },
+    {
+      "idx": 370,
+      "version": "7",
+      "when": 1797102300000,
+      "tag": "0376_broadcast_samples",
+      "breakpoints": true
     }
   ]
 }

@@ -102,6 +102,9 @@ import { placementOf } from '@/lib/teamPlacement';
 import { supporterLooksByName } from '@/lib/supporter';
 import { standingsScopeForSession } from '@/lib/standingsAccess';
 import LiveStreams from '@/components/live/LiveStreams';
+import BroadcastEntry from '@/components/broadcast/BroadcastEntry';
+import { eventStreamCount } from '@/lib/broadcast';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { canSeeTeamProgress, curtainInfo, filterToVisibleTeams, standingsHidden, standingsRevealAt } from '@/lib/standingsVisibility';
 
@@ -737,6 +740,10 @@ export default async function EventScoreboardPage({
       .where(and(eq(eventCohosts.eventId, event.id), eq(eventCohosts.clanId, clan.id), eq(eventCohosts.status, 'accepted')))
       .limit(1)
       .then(([seat]) => !!seat && parseBoardAccess(seat.boardAccess, seat.staffCanEditBoard).suggest === 'players'));
+  // The broadcast page's way in (lib/broadcast): its players streaming where this viewer may watch, behind the recording switch.
+  const broadcastStreams = (await recordingOn(session?.userId ?? null).catch(() => false))
+    ? await eventStreamCount(event, { userId: session?.userId ?? null, insider: viewerIsClanInsider }).catch(() => 0)
+    : 0;
   return (
     // A streamed event wears its host space's colour (lib/accentStyle); `contents` adds no box, so the
     // page lays out exactly as before and only the custom properties are inherited.
@@ -790,6 +797,7 @@ export default async function EventScoreboardPage({
         solo={soloBoard}
       />
       {/* Players of this board streaming now (lib/liveStream): public streams, and this clan's own to people inside it. */}
+      <BroadcastEntry href={`/events/${event.id}/broadcast`} streams={broadcastStreams} className="mb-3" />
       <LiveStreams where={{ eventId: event.id }} place={{ clanId: clan.id, insider: await viewerIsClanInsider(clan.id).catch(() => false) }} className="mb-4" />
       <EventTabs
         eventId={event.id}
