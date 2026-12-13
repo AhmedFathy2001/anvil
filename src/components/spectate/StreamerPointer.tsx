@@ -3,7 +3,7 @@ import { LINK_CHANNEL_PATH, STREAMER_POINTER } from '@/lib/spectateRules';
 
 /**
  * The pointer for streamers (canvas C4a): Spectate is for players who don't stream; a streamer links
- * their Twitch, YouTube or Kick channel in settings and their page shows their video instead.
+ * their Twitch or Kick channel in settings and their page shows their video instead.
  */
 export default function StreamerPointer({ compact = false, className = '' }: { compact?: boolean; className?: string }) {
   return (

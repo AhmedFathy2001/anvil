@@ -21,11 +21,11 @@ import { watchingLabel } from '@/lib/replayHomeRules';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'Live now on Anvil',
-  description: 'Players streaming on Twitch, YouTube and Kick, and players to spectate: their game drawn live from the Anvil plugin.',
+  description: 'Players streaming on Twitch and Kick, and players to spectate: their game drawn live from the Anvil plugin.',
 };
 
 /**
- * Live now, in two lists: people streaming on Twitch, YouTube or Kick (lib/platformLiveNow; each opens
+ * Live now, in two lists: people streaming on Twitch or Kick (lib/platformLiveNow; each opens
  * their stream page), and Spectate, the Anvil plugin's own live view of players who don't stream.
  * Spectate lists the streams running that this viewer may see listed (lib/replayHome liveNowList):
  * public ones, and their own clans' clan-only ones. Link-only streams are never listed, nor a hidden
@@ -94,7 +94,7 @@ export default async function LiveNowPage({ searchParams }: { searchParams: Prom
         )}
       </div>
       <p className="mb-6 max-w-[70ch] text-sm text-text-muted">
-        Streamers on Twitch, YouTube and Kick, with their game beside their video. And Spectate: the game only, drawn live from the Anvil plugin for players
+        Streamers on Twitch and Kick, with their game beside their video. And Spectate: the game only, drawn live from the Anvil plugin for players
         who don&rsquo;t stream, with no camera and no voice.
       </p>
       <PlatformLiveList cards={streaming} />

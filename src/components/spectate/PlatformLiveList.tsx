@@ -4,7 +4,7 @@ import { LINK_CHANNEL_PATH, streamingOn, type PlatformLiveCard } from '@/lib/spe
 const DOT: Record<string, string> = { twitch: '#9b6bff', youtube: '#ff4e45', kick: '#53fc18' };
 
 /**
- * Live now's first list: people streaming on Twitch, YouTube or Kick right now (lib/platformLiveNow).
+ * Live now's first list: people streaming on Twitch or Kick right now (lib/platformLiveNow).
  * Each opens their stream page on Anvil (/live/<name>): their video with the game data beside it.
  */
 export default function PlatformLiveList({ cards }: { cards: PlatformLiveCard[] }) {
@@ -13,7 +13,7 @@ export default function PlatformLiveList({ cards }: { cards: PlatformLiveCard[] 
       <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 id="live-streaming-title" className="flex items-center gap-2 text-lg font-semibold">
           <span className="h-5 w-1 rounded-full bg-gold" />
-          Streaming on Twitch, YouTube or Kick
+          Streaming on Twitch or Kick
         </h2>
         <ClanLink href={LINK_CHANNEL_PATH} className="text-[13px] text-gold hover:text-gold-light" data-testid="live-link-channel">
           Streamers: link your channel

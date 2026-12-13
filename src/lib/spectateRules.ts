@@ -1,6 +1,6 @@
 // Spectate: Anvil's own live view, for players who don't stream (clan raids, friends, event spectators).
 // It is the game only, drawn from the player's game data: no camera, no voice. Streamers who talk to
-// their viewers stream on Twitch, YouTube or Kick and link their channel; their Anvil page shows their
+// their viewers stream on Twitch or Kick and link their channel; their Anvil page shows their
 // video (the stream page, /live/<name>) with the game data beside it. Anvil does not compete with those
 // platforms. Pure: no database (lib/platformLiveNow reads who is streaming).
 
@@ -14,13 +14,13 @@ export function spectateLine(rsn: string): string {
   return `The game only, drawn from ${rsn}’s game data. Not a stream: no camera, no voice.`;
 }
 
-/** Where a streamer links their Twitch, YouTube or Kick channel (settings, Streaming accounts). */
+/** Where a streamer links their Twitch or Kick channel (settings, Streaming accounts). */
 export const LINK_CHANNEL_PATH = '/settings/account#streaming';
 
 /** The pointer for streamers, on Live now and beside a spectated game. */
 export const STREAMER_POINTER = {
   title: 'Spectate is for players who don’t stream',
-  body: 'Clan raids, friends, event spectators. Streaming on Twitch, YouTube or Kick? Link your channel and your Anvil page shows your video with all of this beside it.',
+  body: 'Clan raids, friends, event spectators. Streaming on Twitch or Kick? Link your channel and your Anvil page shows your video with all of this beside it.',
   link: 'Streamers: link your channel',
 } as const;
 

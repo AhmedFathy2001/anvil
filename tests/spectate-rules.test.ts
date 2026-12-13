@@ -9,7 +9,7 @@ import { LINK_CHANNEL_PATH, platformLiveCards, spectateLine, STREAMER_POINTER, s
 
 test('the copy says plainly there is no camera or voice, and points streamers to their settings', () => {
   assert.match(spectateLine('Kettle'), /no camera, no voice/);
-  assert.match(STREAMER_POINTER.body, /Twitch, YouTube or Kick/);
+  assert.match(STREAMER_POINTER.body, /Twitch or Kick/);
   assert.equal(LINK_CHANNEL_PATH, '/settings/account#streaming');
   for (const s of [spectateLine('Kettle'), STREAMER_POINTER.title, STREAMER_POINTER.body]) assert.ok(!s.includes(' · '), 'no middle dots');
 });
