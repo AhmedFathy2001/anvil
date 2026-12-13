@@ -22,6 +22,7 @@ import { ordinal } from '@/lib/raceSummary';
 import { type WeeklyGroupsPayload, groupStandingsNodes, yourGroupCard } from './teamStandingsUi';
 import { type PanelHighlights, highlightNodes } from './highlightsUi';
 import { BLUE, CARD_W, CORAL, FAINT, GOLD, GREEN, PROGRESS, SOFT, big, cells, chip, clip, clock, compactStandings, goldCard, link, more, openRow, pageHead, section, small, standingsCard, stop, thin, title, withMove } from './sections';
+import { type DiscoverCard, discoverCard } from './discoverUi';
 import { bingoSignupCard, weeklyEntryRow, type BingoSignupState, type WeeklyEntryState } from './signupPanelUi';
 
 // The plugin's Clan tab, built here (was the event list and event page in AnvilSidebarPanel, fed by
@@ -168,6 +169,8 @@ export interface HomeData {
   raceBoard?: { board: RaceBoard; ctx: BoardContext } | null;
   /** A notice from Anvil for this login (lib/notices): text only, never a link. */
   notice?: { id: number; title: string; body: string; important: boolean } | null;
+  /** One Discover tip (lib/discover): Anvil Reel or a part of the site they haven't used. Never beside a notice. */
+  discover?: DiscoverCard | null;
 }
 
 // ---- Small words ----------------------------------------------------------------------------------
@@ -570,6 +573,8 @@ export function homeUi(d: HomeData): Node {
     })], { gap: 5 }));
   }
   if (d.ownClan) parts.push(col([heading(ownHeading(d.cfg)), d.ownClan], { gap: 5 }));
+  // Under everything that's yours: a tip is the least of what the page is for. One "From Anvil" notice at a time.
+  if (d.discover && !d.notice) parts.push(discoverCard(d.discover, homeArgs(d)));
   if (d.supportCta) parts.push(supportLine());
   return col(parts, { gap: 10 });
 }
@@ -1479,6 +1484,14 @@ export function supportLine(): Node {
       tip: 'Anvil is free and made by one dev. Supporters pay for the servers, and their name shows it.',
     },
   );
+}
+
+/** The home page's own args, so an action answered with the home page lands back on the same one. */
+function homeArgs(d: HomeData): Record<string, string> {
+  const args: Record<string, string> = {};
+  if (d.cfg.activeClan?.slug) args.clan = d.cfg.activeClan.slug;
+  if (d.chosen) args.chosen = '1';
+  return args;
 }
 
 /**

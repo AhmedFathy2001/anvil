@@ -760,6 +760,7 @@ const ko: PartialGuideDict = {
       body: [
         'RuneLite에서: **Configuration**(렌치 아이콘) → **Plugin Hub** → **Anvil** 검색 → **Install**. 게시자는 `AhmedFathy2001`입니다.',
         '플러그인 하나가 모든 클랜을 담당합니다 —— 항상 `anvilosrs.com`에 연결되고, 당신과 당신의 클랜에 묶어 주는 것은 로그인(다음 단계)입니다. 클랜별로 받을 것도, 입력할 주소도 없습니다. 설치하면 RuneLite 사이드바에 **Anvil** 버튼이 나타나고, 설정은 **Configuration → Anvil**에 있습니다.',
+        '**리플레이, 라이브 방송, 클립도 쓰고 싶나요?** 이 기능은 Anvil의 두 번째 플러그인인 **Anvil Reel**에서 나옵니다. Plugin Hub에서 **Anvil Reel**을 검색해 설치하고, 그 패널에서 **Sign in with Discord**를 누르세요. 같은 Anvil 계정을 쓰고 설정은 사이트에서 가져옵니다. 하는 일과 설치 단계는 [Settings → In game → Get more from Anvil](/settings/in-game#get-more)에 있습니다. OBS 클립은 [별도 가이드](/guide/clips)가 있습니다.',
       ],
     },
 
@@ -3915,6 +3916,10 @@ const ko: PartialGuideDict = {
         {
           term: '클랜 이벤트',
           body: '이벤트에 따라 **I’m going**, **Register**(호스트가 질문이 있으면 **Register on Anvil**), 또는 **Answer the survey**를 누르세요.',
+        },
+        {
+          term: 'Discover',
+          body: '탭 맨 아래에 나오는 작은 팁 하나로, Anvil Reel이나 아직 써 보지 않은 Anvil 기능을 알려 줍니다. **Hide**는 그 팁을 숨기고, **Next tip**은 다른 팁을 보여 주며, 오른쪽 클릭으로 팁을 끌 수 있습니다. 같은 스위치가 [Settings → In game](/settings/in-game#get-more)에도 있습니다.',
         },
       ],
     },

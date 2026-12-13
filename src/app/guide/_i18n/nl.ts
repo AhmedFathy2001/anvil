@@ -764,6 +764,7 @@ const nl: PartialGuideDict = {
       body: [
         'In RuneLite: **Configuration** (de moersleutel) → **Plugin Hub** → zoek op **Anvil** → **Install**. De uitgever is `AhmedFathy2001`.',
         'Eén plugin bedient alle clans — hij maakt altijd verbinding met `anvilosrs.com`, en pas het inloggen (volgende stap) koppelt hem aan jou en je clans. Er valt niets clanspecifieks te downloaden en geen adres in te typen. Na installatie verschijnt er een **Anvil**-knop in de zijbalk van RuneLite, en de instellingen staan onder **Configuration → Anvil**.',
+        '**Ook replays, livestreams en clips?** Die komen van **Anvil Reel**, de tweede plugin van Anvil. Zoek **Anvil Reel** in de Plugin Hub, installeer hem en druk in zijn paneel op **Sign in with Discord**. Hij gebruikt hetzelfde Anvil-account en haalt zijn instellingen van de site. Wat hij doet, en de stappen, staan in [Settings → In game → Get more from Anvil](/settings/in-game#get-more); OBS-clips hebben [een eigen gids](/guide/clips).',
       ],
     },
 
@@ -3927,6 +3928,10 @@ const nl: PartialGuideDict = {
         {
           term: 'Een clan-event',
           body: '**I’m going**, **Register** (of **Register on Anvil** wanneer de host vragen heeft) of **Answer the survey**, afhankelijk van het event.',
+        },
+        {
+          term: 'Discover',
+          body: 'één kleine tip onderaan het tabblad, over Anvil Reel of een deel van Anvil dat je nog niet hebt geprobeerd. **Hide** verbergt die tip, **Next tip** toont een andere, en met rechtsklikken zet je tips uit. Dezelfde schakelaar staat in [Settings → In game](/settings/in-game#get-more).',
         },
       ],
     },

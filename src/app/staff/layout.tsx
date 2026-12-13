@@ -124,6 +124,8 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         { href: '/staff/guides', label: 'Library', icon: '📖', badge: badge['/staff/guides'], matchPrefix: true, alsoMatch: ['/staff/library'] },
         { href: '/staff/releases', label: 'Releases', icon: '⇪', matchPrefix: true },
         { href: '/staff/notices', label: 'Notices', icon: '🔔', matchPrefix: true },
+        // The plugin panel's Discover tips (lib/discover): words and switches.
+        { href: '/staff/discover', label: 'Discover tips', icon: '✧', matchPrefix: true },
         // Anvil's own server (lib/anvilDiscord) and the plugin event-chat switch.
         { href: '/staff/discord', label: 'Discord & chat', icon: '✉', matchPrefix: true, alsoMatch: ['/staff/event-chat'] },
         // Test any tile kind on your own account without a real bingo (lib/lab).
