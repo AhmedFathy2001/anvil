@@ -190,6 +190,8 @@ export async function creditClogUnlocks(accountId: number, unlocks: ClogUnlockNa
           tileId: tile.id,
           teamId,
           playerId,
+          // Credited to them too: the tile's contributors name a row by its credit (else "Unattributed").
+          creditPlayerId: playerId,
           amount: 1,
           itemId: verdict.itemId,
           imageUrl: null,
