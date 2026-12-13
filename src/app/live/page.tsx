@@ -9,6 +9,10 @@ import { delayLabel } from '@/lib/liveStreamRules';
 import { livePath } from '@/lib/liveViewerRules';
 import { recordingOn } from '@/lib/recordingSwitch';
 import LiveDirectory, { type EndedCard, type LiveCard, type LiveShow } from '@/components/live/LiveDirectory';
+import PlatformLiveList from '@/components/spectate/PlatformLiveList';
+import StreamerPointer from '@/components/spectate/StreamerPointer';
+import { platformLiveNow } from '@/lib/platformLiveNow';
+import type { PlatformLiveCard } from '@/lib/spectateRules';
 import { liveCardExtras, recentlyEnded, type EndedStream, type LiveCardExtras } from '@/lib/liveViewerMeta';
 import { liveNowList, type LiveNowRow } from '@/lib/replayHome';
 import { sessionLength } from '@/lib/replaySessionRules';
@@ -17,11 +21,13 @@ import { watchingLabel } from '@/lib/replayHomeRules';
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'Live now on Anvil',
-  description: 'Players streaming their game on Anvil right now, rebuilt from the Anvil plugin.',
+  description: 'Players streaming on Twitch, YouTube and Kick, and players to spectate: their game drawn live from the Anvil plugin.',
 };
 
 /**
- * Live now: the streams running that this viewer may see listed (lib/replayHome liveNowList):
+ * Live now, in two lists: people streaming on Twitch, YouTube or Kick (lib/platformLiveNow; each opens
+ * their stream page), and Spectate, the Anvil plugin's own live view of players who don't stream.
+ * Spectate lists the streams running that this viewer may see listed (lib/replayHome liveNowList):
  * public ones, and their own clans' clan-only ones. Link-only streams are never listed, nor a hidden
  * streamer's. Each opens its watch page (/live/<key>), where the delay is applied again.
  */
@@ -38,9 +44,10 @@ export default async function LiveNowPage({ searchParams }: { searchParams: Prom
   let rows: LiveNowRow[] = [];
   let extras: LiveCardExtras = { avatars: new Map(), followed: new Set() };
   let ended: EndedStream[] = [];
+  let streaming: PlatformLiveCard[] = [];
   try {
     rows = await liveNowList(userId, viewerIsClanInsider, now);
-    [extras, ended] = await Promise.all([liveCardExtras(rows, userId), recentlyEnded(userId, viewerIsClanInsider, now, 6)]);
+    [extras, ended, streaming] = await Promise.all([liveCardExtras(rows, userId), recentlyEnded(userId, viewerIsClanInsider, now, 6), platformLiveNow(now)]);
   } catch (e) {
     console.error('[live-now] list', e);
   }
@@ -77,7 +84,7 @@ export default async function LiveNowPage({ searchParams }: { searchParams: Prom
         {rows.length > 0 && (
           <span className="inline-flex items-center gap-1.5 rounded bg-accent-red/15 px-2 py-0.5 text-xs font-semibold text-[#ee8075]">
             <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
-            {rows.length} streaming
+            {rows.length} to spectate
           </span>
         )}
         {userId != null && (
@@ -87,10 +94,24 @@ export default async function LiveNowPage({ searchParams }: { searchParams: Prom
         )}
       </div>
       <p className="mb-6 max-w-[70ch] text-sm text-text-muted">
-        Players&rsquo; games rebuilt live from the Anvil plugin, each behind the delay its streamer picked. Public streams show to everyone; a clan&rsquo;s own
-        streams show to the people in that clan.
+        Streamers on Twitch, YouTube and Kick, with their game beside their video. And Spectate: the game only, drawn live from the Anvil plugin for players
+        who don&rsquo;t stream, with no camera and no voice.
       </p>
-      <LiveDirectory cards={cards} ended={endedCards} initialShow={initialShow} signedIn={userId != null} />
+      <PlatformLiveList cards={streaming} />
+      <section aria-labelledby="live-spectate-title" data-testid="live-spectate-list">
+        <div className="mb-1 flex flex-wrap items-center gap-2">
+          <h2 id="live-spectate-title" className="flex items-center gap-2 text-lg font-semibold">
+            <span className="h-5 w-1 rounded-full bg-gold" />
+            Spectate
+          </h2>
+          <BetaTag />
+        </div>
+        <p className="mb-4 max-w-[70ch] text-[13px] text-text-muted">
+          Clan raids, friends and event players, each behind the delay they picked. Public ones show to everyone; a clan&rsquo;s own show to the people in that clan.
+        </p>
+        <LiveDirectory cards={cards} ended={endedCards} initialShow={initialShow} signedIn={userId != null} />
+        <StreamerPointer className="mt-6 max-w-xl" />
+      </section>
     </div>
   );
 }

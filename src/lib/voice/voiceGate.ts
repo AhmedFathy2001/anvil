@@ -4,11 +4,23 @@ import { verifyUser } from '@/lib/auth';
 import { rateLimit } from '@/lib/rate-limit';
 import { publicOrigin } from '@/lib/request-origin';
 import { pushHost } from '@/lib/serverInfo';
+import { voiceOn } from '@/lib/voice/voiceDropped';
 
 /** Voice is private until it is shown: never kept by a browser or anything between. */
 export const noStore = { 'Cache-Control': 'private, no-store' };
 export const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, headers: noStore });
 export const bad = (error: string, status = 400) => NextResponse.json({ error }, { status, headers: noStore });
+
+/**
+ * Voice is dropped (lib/voice/voiceDropped): every voice route a viewer or streamer calls answers a 404,
+ * as though it were not there. Null while voice is on.
+ *
+ *   const dropped = voiceDroppedGate();
+ *   if (dropped) return dropped;
+ */
+export function voiceDroppedGate(): NextResponse | null {
+  return voiceOn() ? null : notFound();
+}
 
 /** The signed-in person for a /api/voice route, rate-limited per person under `bucket`. */
 export async function voiceGate(request: Request, bucket: string, limit: number): Promise<{ userId: number } | NextResponse> {

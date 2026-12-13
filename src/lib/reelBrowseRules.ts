@@ -3,6 +3,7 @@
 
 import { placeName } from '@/lib/studio/sessionPlayer';
 import { isRecordingTip } from '@/lib/recordingSwitchRules';
+import { isVoiceTip } from '@/lib/voice/voiceDropped';
 import { liveGate } from '@/lib/liveStreamRules';
 import { LIVE_FOLLOW_SCOPE } from '@/lib/liveFollowRules';
 
@@ -145,7 +146,8 @@ export function discoverTip(hasAnvil: boolean, day: number, recording = true): T
     { key: 'live', text: 'See who is live on Anvil right now.', url: '/live' },
     { key: 'reel-voice', text: 'Add your voice: record your mic and PC sound beside your replays.', url: '/live/voice' },
   ];
-  const tips = recording ? all : all.filter((t) => !isRecordingTip(t.key));
+  // Voice is dropped (lib/voice/voiceDropped): its tip is never shown while it is off.
+  const tips = (recording ? all : all.filter((t) => !isRecordingTip(t.key))).filter((t) => !isVoiceTip(t.key));
   const { text, url } = tips[Math.abs(Math.floor(day)) % tips.length];
   return { text, url };
 }

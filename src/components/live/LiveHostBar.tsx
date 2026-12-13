@@ -22,6 +22,7 @@ import {
   type HostRole,
 } from '@/lib/liveHostRules';
 import { LIVE_VISIBILITY_LABELS, delayLabel, type LiveVisibility } from '@/lib/liveStreamRules';
+import { voiceOn } from '@/lib/voice/voiceDropped';
 
 /** What the watch page hands the host bar (lib/liveHost HostView, read on the server). */
 export interface LiveHost {
@@ -165,7 +166,7 @@ export default function LiveHostBar({
           </p>
         )}
         <CopyLinkButton path={host.path} label="Copy link" className="inline-flex h-8 items-center rounded-md border border-card-border px-2.5 text-xs text-white/80 hover:border-gold/50 hover:text-gold" />
-        {owner && <VoiceControl kinds={voice} />}
+        {owner && voiceOn() && <VoiceControl kinds={voice} />}
         {owner && <EndLive streamKey={streamKey} disabled={!canChange} onEnded={() => setHost((h) => ({ ...h, live: false }))} />}
         {owner && <PublicReplaySwitch streamKey={streamKey} initial={!!host.publicReplay} visibility={host.visibility} />}
         <p className="ml-auto text-xs text-text-muted" data-testid="live-host-note">

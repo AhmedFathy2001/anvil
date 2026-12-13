@@ -66,7 +66,7 @@ export default function LiveDirectory({ cards, ended, initialShow, signedIn }: {
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center gap-3">
-        <div role="tablist" aria-label="Whose streams" className="inline-flex rounded-lg border border-card-border bg-card-bg p-0.5">
+        <div role="tablist" aria-label="Who to spectate" className="inline-flex rounded-lg border border-card-border bg-card-bg p-0.5">
           {TABS.map((t) => {
             const n = t.id === 'everyone' ? cards.length : t.id === 'following' ? cards.filter((c) => c.following).length : cards.filter((c) => c.clanOnly).length;
             return (
@@ -92,22 +92,22 @@ export default function LiveDirectory({ cards, ended, initialShow, signedIn }: {
         <div className="rounded-xl border border-dashed border-card-border bg-card-bg px-5 py-8 text-center" data-testid="live-now-empty">
           {cards.length === 0 ? (
             <>
-              <p className="font-semibold">Nobody is live right now</p>
+              <p className="font-semibold">Nobody to spectate right now</p>
               <p className="mx-auto mt-2 max-w-[56ch] text-sm text-text-muted">
-                Anyone with the Anvil plugin can go live: open the Anvil panel in RuneLite, go to the You tab and press Go live. No streaming software needed.
+                Anyone with the Anvil plugin can be spectated: open the Anvil panel in RuneLite, go to the You tab and press Go live. It sends the game only, no camera or voice.
               </p>
             </>
           ) : show === 'following' ? (
             <>
-              <p className="font-semibold">Nobody you follow is live</p>
+              <p className="font-semibold">Nobody you follow is on right now</p>
               <p className="mx-auto mt-2 max-w-[56ch] text-sm text-text-muted">
                 {signedIn ? 'Press Follow on a stream and you’ll hear when they go live, here and in Discord.' : 'Sign in to follow players and hear when they go live.'}
               </p>
             </>
           ) : show === 'clan' ? (
-            <p className="font-semibold">{signedIn ? 'None of your clans’ own streams are live' : 'Sign in to see your clans’ own streams'}</p>
+            <p className="font-semibold">{signedIn ? 'Nobody in your clans is on to spectate' : 'Sign in to spectate your clans’ own players'}</p>
           ) : (
-            <p className="font-semibold">Nobody live matches “{q.trim()}”</p>
+            <p className="font-semibold">Nobody to spectate matches “{q.trim()}”</p>
           )}
           {!signedIn && (
             <ClanLink href="/login?return=%2Flive" className="mt-4 inline-block text-sm text-gold hover:underline">
@@ -175,9 +175,9 @@ function Card({ c }: { c: LiveCard }) {
         )}
         <span className="absolute left-2 top-2 inline-flex items-center gap-1.5 rounded bg-accent-red px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
           <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
-          Live
+          Spectate
         </span>
-        {c.clanOnly && <span className="absolute left-14 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-gold">Clan only</span>}
+        {c.clanOnly && <span className="absolute left-[5.5rem] top-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-gold">Clan only</span>}
         <span className="absolute bottom-2 right-2 rounded bg-black/70 px-1.5 py-0.5 text-[11px] tabular-nums text-white/90">{c.watching}</span>
         {c.following && <span className="absolute right-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-gold">Following</span>}
       </div>

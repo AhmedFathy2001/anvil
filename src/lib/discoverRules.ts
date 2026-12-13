@@ -9,6 +9,8 @@
 // Quiet by design: one tip, on the home page only, under everything else; hide one, or turn them all
 // off. The after-a-moment nudge is off until staff turn it on, and shows at most once a day.
 
+import { voiceOn } from '@/lib/voice/voiceDropped';
+
 /** What the site knows about this person, for picking a tip. */
 export interface DiscoverSignals {
   /** Anvil Reel is signed in (a live Reel token), or recorded or streamed in the last month. */
@@ -56,7 +58,8 @@ const WHEN: Record<string, (s: DiscoverSignals) => boolean> = {
   'reel-get': (s) => !s.hasReel,
   'reel-live': (s) => s.hasReel && !s.wentLive,
   'reel-clips': (s) => s.hasClips,
-  'reel-voice': (s) => s.hasReel && s.wentLive && !s.usedVoice,
+  // Voice is dropped (lib/voice/voiceDropped): never shown while it is off.
+  'reel-voice': (s) => voiceOn() && s.hasReel && s.wentLive && !s.usedVoice,
   'reel-nudge': (s) => !s.hasReel && s.recentMoment,
   profile: () => true,
   hiscores: () => true,

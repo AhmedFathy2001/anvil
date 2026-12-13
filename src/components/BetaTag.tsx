@@ -3,7 +3,7 @@
  * streams, voice, OBS clips, their settings and their nav entries. One small gold pill per surface, never
  * a banner, and never a second one inside a surface that already wears it. `small` is the nav's size.
  */
-export const BETA_TITLE = 'Recordings, replays, clips, live streams and voice are in beta: some plugins and parts of the game may not show yet, and things may change.';
+export const BETA_TITLE = 'Recordings, replays, clips and Spectate are in beta: some plugins and parts of the game may not show yet, and things may change.';
 
 /** `title`: the hover line, for a beta surface outside the recording module (rank-ups, trials, clan points). */
 export default function BetaTag({ className = '', small = false, title = BETA_TITLE }: { className?: string; small?: boolean; title?: string }) {

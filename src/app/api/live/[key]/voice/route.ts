@@ -4,7 +4,7 @@ import { requireSecret } from '@/lib/env';
 import { readLiveVisibility } from '@/lib/liveStreamRules';
 import { signVoiceTicket, voiceTicketKey } from '@/lib/push/voiceTicket';
 import { pushEnabled } from '@/lib/serverInfo';
-import { voiceSocketUrl } from '@/lib/voice/voiceGate';
+import { voiceDroppedGate, voiceSocketUrl } from '@/lib/voice/voiceGate';
 import { voicePrefs } from '@/lib/voice/voiceStore';
 
 import { noStore, streamGate } from '../gate';
@@ -21,6 +21,9 @@ const KEY = voiceTicketKey(requireSecret('PLAYER_SESSION_SECRET', 'dev-player-se
  * this deployment runs no push server or staff turned this streamer's live voice off.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ key: string }> }) {
+  // Voice is dropped (lib/voice/voiceDropped): not there.
+  const dropped = voiceDroppedGate();
+  if (dropped) return dropped;
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
   const recordingOff = await recordingApiGate();
   if (recordingOff) return recordingOff;

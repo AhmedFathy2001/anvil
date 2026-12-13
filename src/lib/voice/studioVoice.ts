@@ -2,6 +2,7 @@
 
 import type { VoiceTrackView } from './voiceStore';
 import type { RecordedVoiceSource } from './studioMix';
+import { voiceOn } from '@/lib/voice/voiceDropped';
 
 /** What a loaded replay scene gives the voice: its ticks' stamps and playback times. */
 interface SceneLike {
@@ -35,6 +36,8 @@ export function sceneClock(s: SceneLike): { stamps: number[]; times: number[] } 
 /** Every loaded replay's recorded voice, ready for the export's mix (lib/voice/studioMix). */
 export async function loadRecordedVoice(scenes: ReadonlyMap<number, SceneLike>): Promise<Map<number, RecordedVoiceSource>> {
   const out = new Map<number, RecordedVoiceSource>();
+  // Voice is dropped (lib/voice/voiceDropped): exports carry no recorded voice.
+  if (!voiceOn()) return out;
   await Promise.all(
     [...scenes].map(async ([rid, s]) => {
       const tracks = await fetchClipVoice(rid);

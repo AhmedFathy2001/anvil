@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { requireSecret } from '@/lib/env';
 import { signVoiceTicket, voiceTicketKey } from '@/lib/push/voiceTicket';
 import { pushEnabled } from '@/lib/serverInfo';
-import { bad, noStore, voiceGate, voiceSocketUrl } from '@/lib/voice/voiceGate';
+import { bad, noStore, voiceDroppedGate, voiceGate, voiceSocketUrl } from '@/lib/voice/voiceGate';
 import { ownLiveStream, voicePrefs } from '@/lib/voice/voiceStore';
 import { recordingApiGate } from '@/lib/recordingSwitch';
 
@@ -17,6 +17,9 @@ const KEY = voiceTicketKey(requireSecret('PLAYER_SESSION_SECRET', 'dev-player-se
  * no push server, 404 when you aren't live, 403 when staff turned your live voice off.
  */
 export async function GET(request: Request) {
+  // Voice is dropped (lib/voice/voiceDropped): not there.
+  const dropped = voiceDroppedGate();
+  if (dropped) return dropped;
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
   const recordingOff = await recordingApiGate();
   if (recordingOff) return recordingOff;

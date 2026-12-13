@@ -19,6 +19,7 @@ import BrbCard from '@/components/replay3d/BrbCard';
 import HideChips from '@/components/replay3d/HideChips';
 import PluginsMenu from '@/components/replay3d/PluginsMenu';
 import { DEFAULT_PLUGIN_PREFS, parsePluginPrefs, PLUGIN_PREFS_KEY, serializePluginPrefs, type LookChoice, type PluginPrefs } from '@/lib/replay3d/pluginPrefs';
+import { voiceOn } from '@/lib/voice/voiceDropped';
 
 // The clip maker (camera direction + video export) loads only when asked for.
 const Director = lazy(() => import('./replay3d/Director'));
@@ -1128,7 +1129,7 @@ export default function Replay3DViewer({
             </div>
             <span ref={clock} className="w-24 text-right text-xs tabular-nums text-white/60" />
             {scene?.audio && <SoundControls heardDefault={scene.audio.ownerHeard} />}
-            {scene && !fixture && !src && !data && <ClipVoice clipId={id} scene={scene} />}
+            {scene && !fixture && !src && !data && voiceOn() && <ClipVoice clipId={id} scene={scene} />}
           </div>
         )}
         {scene && (

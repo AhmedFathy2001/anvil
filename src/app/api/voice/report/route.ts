@@ -5,7 +5,7 @@ import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { publicClipFor } from '@/lib/clipFeed';
 import { mayWatch, streamByKey } from '@/lib/liveStream';
 import { rateLimit, rateLimitByKey } from '@/lib/rate-limit';
-import { bad, noStore } from '@/lib/voice/voiceGate';
+import { bad, noStore, voiceDroppedGate } from '@/lib/voice/voiceGate';
 import { readVoiceReport } from '@/lib/voice/voiceRules';
 import { recordVoiceReport, trackOwner } from '@/lib/voice/voiceStore';
 import { recordingApiGate } from '@/lib/recordingSwitch';
@@ -21,6 +21,9 @@ const HOUR = 3_600_000;
  * streamer's live voice off.
  */
 export async function POST(request: Request) {
+  // Voice is dropped (lib/voice/voiceDropped): not there.
+  const dropped = voiceDroppedGate();
+  if (dropped) return dropped;
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
   const recordingOff = await recordingApiGate();
   if (recordingOff) return recordingOff;
