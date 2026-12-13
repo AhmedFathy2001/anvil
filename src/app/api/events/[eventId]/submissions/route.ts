@@ -18,6 +18,7 @@ import { decidePing, tilePingMax } from '@/lib/pingMax';
 import { caTaskAlreadyCounted, caTaskKey, countProgress, itemAlreadyCounted, memberProgress } from '@/lib/countProgress';
 import { itemCap, parseCountMode } from '@/lib/collectionSets';
 import { clogItemFromProof, clogSlotRefusal, clogTileSpec, decideClogSlot, decideClogSlotByName } from '@/lib/clogTiles';
+import { exactUnlockId } from '@/lib/clogUnlock';
 import { clogOwnedBefore } from '@/lib/clogTileCredit';
 import { parseJsonArray } from '@/lib/tileKinds';
 import { parseCoopCredit } from '@/lib/coopRuns';
@@ -655,6 +656,12 @@ export async function POST(
     const before = pluginAuth && worldModeOf(request)
       ? new Set<number>()
       : await clogOwnedBefore(member?.accountId ?? null, event, counted);
+    // The plugin names the exact slot it read (a red decorative sword, not the white): taken only when it
+    // really is one of the slots carrying the unlock line's name, else the name decides (lib/clogUnlock).
+    if (pluginAuth && itemId) {
+      const lineName = clogItemFromProof(claims);
+      if (lineName && exactUnlockId(lineName, Number(itemId)) == null) itemId = null;
+    }
     const name = pluginAuth && !itemId ? clogItemFromProof(claims) : null;
     // WHOLE-PAGE PROOF: on a 'complete' tile, a screenshot that names no slot (a web upload of the
     // finished page, or the plugin's capture of the page opened in game) is the proof a finished page
