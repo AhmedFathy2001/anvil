@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { clanAuditLog, events } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
@@ -37,7 +37,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
     if (!(session.isOwner || atLeast(session.role, 'owner'))) {
       return NextResponse.json({ error: 'Only the clan owner can take a board over.' }, { status: 403 });
     }
-    await db.update(events).set({ ownerUserId: session.userId }).where(eq(events.id, eId));
+    await db.update(events).set({ ownerUserId: session.userId }).where(and(eq(events.id, eId), eq(events.clanId, scoped.clanId)));
     await log('board_taken_over', { eventId: eId, ownerUserId: scoped.ownerUserId }, { eventId: eId, ownerUserId: session.userId });
     return NextResponse.json({ ok: true, ownerUserId: session.userId });
   }
@@ -53,13 +53,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
     if (!(await boardOwnerCandidates(scoped.clanId)).some((c) => c.userId === userId)) {
       return NextResponse.json({ error: 'A board can only be handed to one of the clan’s admins.' }, { status: 400 });
     }
-    await db.update(events).set({ ownerUserId: userId }).where(eq(events.id, eId));
+    await db.update(events).set({ ownerUserId: userId }).where(and(eq(events.id, eId), eq(events.clanId, scoped.clanId)));
     await log('board_owner_changed', { eventId: eId, ownerUserId: scoped.ownerUserId }, { eventId: eId, ownerUserId: userId });
     return NextResponse.json({ ok: true, ownerUserId: userId });
   }
 
   if (typeof body.ownerOnly === 'boolean') {
-    await db.update(events).set({ ownerOnly: body.ownerOnly }).where(eq(events.id, eId));
+    await db.update(events).set({ ownerOnly: body.ownerOnly }).where(and(eq(events.id, eId), eq(events.clanId, scoped.clanId)));
     await log('board_owner_only', { eventId: eId, ownerOnly: scoped.ownerOnly }, { eventId: eId, ownerOnly: body.ownerOnly });
     return NextResponse.json({ ok: true, ownerOnly: body.ownerOnly });
   }
