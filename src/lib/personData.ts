@@ -179,6 +179,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   actor('discover_tips', 'updated_by_user_id'),
   e('clips', 'clipped_by', 'user', 'detach', 'fk', 'a clip they cut from somebody else’s live stream is the streamer’s and stays, no longer credited to them'),
   e('replay_streams', 'account_id', 'account', 'delete', 'sql', 'the character each live stream is of'),
+  e('broadcast_samples', 'account_id', 'account', 'delete', 'sql', 'a streaming character’s count on a broadcast page, as seen in the last few minutes (held to their delay)'),
   own('replay_audio_tracks', 'user_id', 'their recorded voice and PC audio tracks (the audio objects in the private clips bucket go at the daily retention sweep)'),
   own('replay_voice_prefs', 'user_id', 'their voice choices: which sources are on, PC audio acknowledged, keep PC audio off public'),
   e('replay_voice_prefs', 'staff_blocked_by', 'user', 'detach', 'fk', 'which staff member blocked somebody else’s voice; the block stays without a name on it'),

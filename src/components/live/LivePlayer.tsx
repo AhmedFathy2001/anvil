@@ -131,6 +131,8 @@ interface LivePlayerProps {
   who?: LiveWho | null;
   /** The Anvil layer's mount points (components/liveLayer/slots): stats, inspect, Catch me up, an embedded video. */
   layer?: LiveLayerSlots;
+  /** Framed in another page (an event's broadcast, components/broadcast): picture only, no header, rail or voice. */
+  embed?: boolean;
 }
 
 /**
@@ -141,7 +143,7 @@ export default function LivePlayer(props: LivePlayerProps) {
   return <StreamPlayer key={props.initial.key} {...props} />;
 }
 
-function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null, layer }: LivePlayerProps) {
+function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null, layer, embed = false }: LivePlayerProps) {
   const key = initial.key;
   const sharePath = livePath(initial);
   const [camera, setCamera] = useState<LiveCamera>('theirs');
@@ -149,7 +151,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   const [followOpen, setFollowOpen] = useState(false);
   const [follows, setFollows] = useState<FollowChoice[]>([]);
   const [hasTheirs, setHasTheirs] = useState(true);
-  const [theatre, setTheatre] = useState(false);
+  const [theatre, setTheatre] = useState(embed);
   const [full, setFull] = useState(false);
   const [help, setHelp] = useState(false);
   // Picture in picture streams the stage's canvas into a hidden video: browsers without the video
@@ -969,7 +971,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   const following = follows.find((c) => c.key === (followKey ?? follows[0]?.key)) ?? null;
   const showRail = !theatre && !full;
   const hasStage = !ended && !!(slots[0] || slots[1]);
-  const camPlace: 'header' | 'strip' | 'footer' | null = !hasStage ? null : full ? (midUp ? 'footer' : 'strip') : wide ? 'header' : 'strip';
+  const camPlace: 'header' | 'strip' | 'footer' | null = !hasStage ? null : full ? (midUp ? 'footer' : 'strip') : wide && !embed ? 'header' : 'strip';
   const cameraControls = (up: boolean) => (
     <>
       <CameraBar camera={camera} hasTheirs={hasTheirs} onPick={(c) => pickCamera(c)} />
@@ -991,7 +993,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     <div ref={root} className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="live-player" data-theatre={theatre ? '1' : undefined}>
       {/* Hidden: the stage's picture, streamed in for picture in picture. */}
       <video ref={pipVideo} muted playsInline className="hidden" aria-hidden />
-      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 sm:gap-3 ${full ? 'h-0 overflow-hidden border-0' : 'h-14'}`} data-testid="live-header">
+      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 sm:gap-3 ${full || embed ? 'h-0 overflow-hidden border-0' : 'h-14'}`} data-testid="live-header">
         {onBack ? (
           <button type="button" onClick={onBack} className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="What’s on">
             <Icon name="back" size={15} />
@@ -1048,7 +1050,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
               {!layer?.hideControls && <SoundControls heardDefault={ownerHeard} />}
             </>
           )}
-          <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />
+          {!embed && <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />}
           <span aria-hidden className="mx-0.5 h-5 w-px bg-card-border max-sm:hidden" />
           <span className="flex items-center gap-1.5 max-sm:hidden">
             <SquareBtn label="Theatre (T)" on={theatre} onClick={() => setTheatre((t) => !t)} testid="live-theatre">
@@ -1085,7 +1087,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           />
         </span>
       </header>
-      {host && !full && <LiveHostBar streamKey={key} host={host} ended={ended} voice={voiceKinds} onDelay={setDelayMs} />}
+      {host && !full && !embed && <LiveHostBar streamKey={key} host={host} ended={ended} voice={voiceKinds} onDelay={setDelayMs} />}
       {camPlace === 'strip' && (
         <div className="relative z-30 flex h-11 shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2" data-testid="live-camera-strip">
           {cameraControls(false)}

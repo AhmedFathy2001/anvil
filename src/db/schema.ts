@@ -7257,6 +7257,25 @@ export const replayStreamViewers = pgTable(
 );
 
 /**
+ * A broadcast page's held leaderboard (lib/broadcast heldValues, drizzle/0376): each time the page sees a
+ * streaming entrant's count change it notes the value and when it was seen, so the board can show the
+ * count as it stood the stream's delay ago and never run ahead of the picture. Only streamers' rows;
+ * a row older than 10 minutes goes once a newer one stands in for it.
+ */
+export const broadcastSamples = pgTable(
+  'broadcast_samples',
+  {
+    id: serial('id').primaryKey(),
+    /** What board: 'weekly:<competition id>'. */
+    scope: text('scope').notNull(),
+    accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    value: bigint('value', { mode: 'number' }).notNull(),
+    seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('broadcast_samples_scope_idx').on(t.scope, t.accountId, t.seenAt)],
+);
+
+/**
  * A recorded audio track (lib/voice, drizzle/0360): one source (the streamer's mic, their PC audio)
  * from one run of the voice page, kept as segment objects in the private bucket. Never pre-mixed:
  * each source stays its own track so a clip can be balanced later. Belongs to a recorded session

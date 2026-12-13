@@ -2133,12 +2133,19 @@
     {
       "idx": 371,
       "version": "7",
+      "when": 1797101000000,
+      "tag": "0377_broadcast_samples",
+      "breakpoints": true
+    },
+    {
+      "idx": 372,
+      "version": "7",
       "when": 1797102000000,
       "tag": "0378_live_groups",
       "breakpoints": true
     },
     {
-      "idx": 372,
+      "idx": 373,
       "version": "7",
       "when": 1797103000000,
       "tag": "0379_live_polls",

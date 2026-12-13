@@ -8,6 +8,10 @@ import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { delayLabel } from '@/lib/liveStreamRules';
 import { livePath } from '@/lib/liveViewerRules';
 import { recordingOn } from '@/lib/recordingSwitch';
+import LiveBroadcastList from '@/components/broadcast/LiveBroadcastList';
+import { liveBroadcasts, type BroadcastEntry } from '@/lib/broadcast';
+import { canSeeEvent } from '@/lib/eventAccess';
+import { competitionStandingsReadableBy } from '@/lib/competitionTeamsDb';
 import LiveDirectory, { type EndedCard, type LiveCard, type LiveShow } from '@/components/live/LiveDirectory';
 import { liveCardExtras, recentlyEnded, type EndedStream, type LiveCardExtras } from '@/lib/liveViewerMeta';
 import { liveNowList, type LiveNowRow } from '@/lib/replayHome';
@@ -38,9 +42,16 @@ export default async function LiveNowPage({ searchParams }: { searchParams: Prom
   let rows: LiveNowRow[] = [];
   let extras: LiveCardExtras = { avatars: new Map(), followed: new Set() };
   let ended: EndedStream[] = [];
+  let broadcasts: BroadcastEntry[] = [];
   try {
     rows = await liveNowList(userId, viewerIsClanInsider, now);
-    [extras, ended] = await Promise.all([liveCardExtras(rows, userId), recentlyEnded(userId, viewerIsClanInsider, now, 6)]);
+    const viewer = { playerId: session?.playerId ?? null, userId };
+    [extras, ended, broadcasts] = await Promise.all([
+      liveCardExtras(rows, userId),
+      recentlyEnded(userId, viewerIsClanInsider, now, 6),
+      // Events with these streamers on them (lib/broadcast): their broadcast pages, for whoever may see each.
+      liveBroadcasts(rows, { event: (eventId) => canSeeEvent({ eventId, playerId: viewer.playerId }), weekly: (c) => competitionStandingsReadableBy(c, viewer) }, now).catch(() => []),
+    ]);
   } catch (e) {
     console.error('[live-now] list', e);
   }
@@ -90,6 +101,7 @@ export default async function LiveNowPage({ searchParams }: { searchParams: Prom
         Players&rsquo; games rebuilt live from the Anvil plugin, each behind the delay its streamer picked. Public streams show to everyone; a clan&rsquo;s own
         streams show to the people in that clan.
       </p>
+      <LiveBroadcastList list={broadcasts} />
       <LiveDirectory cards={cards} ended={endedCards} initialShow={initialShow} signedIn={userId != null} />
     </div>
   );
