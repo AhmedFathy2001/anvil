@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { streamState } from '@/lib/liveStream';
 
 import { noStore, streamGate } from './gate';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,9 @@ export const dynamic = 'force-dynamic';
  * watch. `v` is a random id the viewer's browser keeps, only to count viewers.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ key: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await streamGate(request, 'live-state', 60, params);
   if (g instanceof NextResponse) return g;
   const v = new URL(request.url).searchParams.get('v');

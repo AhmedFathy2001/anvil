@@ -1,6 +1,10 @@
 import ClanLink from '@/components/ClanLink';
 
+import { verifyUser } from '@/lib/auth';
+import { recordingOn } from '@/lib/recordingSwitch';
+
 import ChatFeedPanel from '../ChatFeedPanel';
+import { GetMoreGroups } from '../_parts/getMore';
 import { PluginGroups } from '../_parts/plugin';
 import { PartJumps, SettingsBlock, SettingsGroup, SettingsPart, SettingsTitle } from '../_ui';
 
@@ -8,7 +12,10 @@ import { PartJumps, SettingsBlock, SettingsGroup, SettingsPart, SettingsTitle } 
  * In game: what the RuneLite plugin signs in with and what it shows in your chatbox. Was Plugin
  * connection and every part of the in-game chat feed, including its colours.
  */
-export default function InGameSettingsPage() {
+export default async function InGameSettingsPage() {
+  const session = await verifyUser().catch(() => null);
+  // Recording off for this person (lib/recordingSwitch): Get more from Anvil leaves Anvil Reel out.
+  const recording = await recordingOn(session?.userId ?? null);
   return (
     <>
       <SettingsTitle title="In game">
@@ -21,6 +28,7 @@ export default function InGameSettingsPage() {
           { id: 'chat-feed', label: 'Chat feed & login brief' },
           { id: 'chat-colours', label: 'Chat colours' },
           { id: 'event-chat', label: 'Event chat' },
+          { id: 'get-more', label: 'Get more from Anvil' },
         ]}
       />
 
@@ -70,6 +78,18 @@ export default function InGameSettingsPage() {
             <ChatFeedPanel part="boards" />
           </SettingsBlock>
         </SettingsGroup>
+      </SettingsPart>
+
+      <SettingsPart
+        id="get-more"
+        title="Get more from Anvil"
+        intro={
+          recording
+            ? 'Anvil works for players, streamers and clans. Anvil Reel adds replays, live streams and clips, and the Anvil panel can point you at the parts you haven’t tried yet.'
+            : 'The Anvil panel can point you at the parts of Anvil you haven’t tried yet.'
+        }
+      >
+        <GetMoreGroups />
       </SettingsPart>
     </>
   );

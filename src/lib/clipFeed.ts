@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clans, clips, events, type Clip } from '@/db/schema';
+import { accounts, clans, clipReplays, clips, events, type Clip } from '@/db/schema';
 import { canSeeClan } from '@/lib/clanAccess';
 import { clanGrant } from '@/lib/clanGrants';
 import { atLeast } from '@/lib/clanRoles';
@@ -42,6 +42,7 @@ import { clipsBucket, presignedGet } from '@/lib/storage';
 import { dropClipVideo } from '@/lib/clipStorage';
 import { renderMedia } from '@/lib/clipRenders';
 import { isHiddenHost } from '@/lib/friendEventsSql';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { isHiddenName, type HiddenNames } from '@/lib/rosterVisibility';
 import { standingsHidden } from '@/lib/standingsVisibility';
 
@@ -89,7 +90,7 @@ export interface ClipViewer {
 }
 
 /** May this viewer see this clan's clips, and are they inside it (names every character, every line)? */
-export async function clanClipAccess(clanId: number, viewer: ClipViewer | null): Promise<{ viewable: boolean; insider: boolean }> {
+export async function clanClipAccess(clanId: number, viewer: ClipViewer | null, opts: { web?: boolean } = {}): Promise<{ viewable: boolean; insider: boolean }> {
   const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { visibility: true, platformHidden: true } });
   if (!clan) return { viewable: false, insider: false };
   const facts = { visibility: clan.visibility, platformHidden: clan.platformHidden, hiddenHost: await isHiddenHost(clanId) };
@@ -100,7 +101,8 @@ export async function clanClipAccess(clanId: number, viewer: ClipViewer | null):
     ? false
     : await canSeeClan({ clanId, visibility: 'members', playerId: viewer?.playerId, userId: viewer?.userId });
   const viewable = clipClanViewable(facts, seatOrGrant);
-  const insider = viewable && viewer?.userId != null ? seatOrGrant || (await viewerIsClanInsider(clanId)) : false;
+  // The site session's own answer only on a web request (`web: false` from a plugin: no cookies to read).
+  const insider = viewable && viewer?.userId != null ? seatOrGrant || (opts.web !== false && (await viewerIsClanInsider(clanId))) : false;
   return { viewable, insider };
 }
 
@@ -174,6 +176,9 @@ async function toFeedClips(
   ctx: { where: 'feed' | 'profile'; viewerUserId: number | null; staffOf: ReadonlySet<number> },
 ): Promise<FeedClip[]> {
   const parsed = rows.map((r) => ({ r, moments: parseClipMoments(r.moments) }));
+  // The recording module off for the viewer (lib/recordingSwitch): OBS clips only, with no scene replay,
+  // replay video or "make one" on them.
+  const recording = await recordingOn(ctx.viewerUserId ?? null);
   const { hidden, names } = await boardsAmong([...new Set(parsed.flatMap((p) => clipEventIds(p.moments)))]);
   const clanIds = [...new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null))];
   // clan-scope: global -- the names of the clans these clips were posted in, each already gated below.
@@ -186,6 +191,8 @@ async function toFeedClips(
     const v = per(r);
     if (!clipShown({ clip: r, clanViewable: v.viewable, ownerHidden: v.ownerHidden, clanBanned: false, hiddenBoard: clipOnHiddenBoard(moments, hidden) })) continue;
     const mine = ctx.viewerUserId != null && r.userId === ctx.viewerUserId;
+    const videos = clipVideos(r, mine);
+    if (!recording && !videos.obs) continue;
     const vis = { removed: r.removedAt != null, hidden: r.hiddenAt != null, clanHidden: r.clanHiddenAt != null };
     if (!clipVisibleTo(vis, ctx.where, mine)) continue;
     const pinned = ctx.where === 'profile' && r.pinnedAt != null;
@@ -212,8 +219,8 @@ async function toFeedClips(
       ...(r.title ? { title: r.title } : {}),
       ...(mine && vis.hidden ? { hidden: true } : {}),
       ...(mine && vis.clanHidden ? { clanHidden: true } : {}),
-      ...(r.videoExpiredAt ? { videoExpired: true, ...(r.hasReplay ? { replay: `/replay/${r.id}` } : {}) } : {}),
-      ...clipVideos(r, mine),
+      ...(r.videoExpiredAt ? { videoExpired: true, ...(r.hasReplay && recording ? { replay: `/replay/${r.id}` } : {}) } : {}),
+      ...(recording ? videos : { obs: videos.obs }),
     });
   }
   return out;
@@ -395,6 +402,124 @@ export async function profileClipPage(
   for (const [id, a] of await profileAnswers(accountId, unknown, viewer)) answers.set(id, a);
   const pinned = await toFeedClips(pinnedRows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS, profileCtx(viewer));
   return { clips: page, next, pinned };
+}
+
+/** One of Anvil Reel's Clips rows (GET /api/reel/clips). */
+export interface ReelClip {
+  id: number;
+  title: string;
+  who: string;
+  at: string;
+  /** From its scene replay's ticks; null when it has none (an OBS clip alone). */
+  seconds: number | null;
+  kind: 'replay' | 'obs';
+  /** A small JPEG still (GET /api/reel/clips/:id/thumb), when one is kept. */
+  thumb: string | null;
+  url: string;
+}
+
+/**
+ * Anvil Reel's Clips tab: a page of clips, newest first, through the same gates as the clan feed and a
+ * profile (toFeedClips: the clan readable by this viewer, the owner not hidden from them, no hidden
+ * board, not removed or hidden). mine: the viewer's own; clan: the clans of the character they play;
+ * explore: public clips only, asked as someone signed out (an open clan, and a clip cut from a live
+ * stream only when that stream was public). A search reads the owner's name and the clip's own title,
+ * never a caption (captions can name other players).
+ */
+export async function browseClips(
+  scope: 'mine' | 'clan' | 'explore',
+  viewer: (ClipViewer & { clanIds: readonly number[] }) | null,
+  opts: { q: string; like: string; before: { ms: number; id: number } | null; limit: number },
+): Promise<{ items: ReelClip[]; next: string | null }> {
+  const asker: ClipViewer | null = scope === 'explore' ? null : viewer;
+  const scopeWhere =
+    scope === 'mine' && viewer?.userId != null
+      ? // clan-scope: global -- the viewer's own clips; each clan's are then shown only where they may be read.
+        and(eq(clips.userId, viewer.userId), profileVisible(viewer))
+      : scope === 'clan' && viewer?.clanIds.length
+        ? // clan-scope: the viewer's own clans -- clips posted to them.
+          and(inArray(clips.clanId, [...viewer.clanIds]), NOT_HIDDEN, or(isNull(clips.visibility), inArray(clips.visibility, ['public', 'clan'])))
+        : scope === 'explore'
+          ? // clan-scope: global -- every clan's clips; only open clans' survive the gate below, asked as nobody.
+            and(NOT_HIDDEN, or(isNull(clips.visibility), eq(clips.visibility, 'public')))
+          : null;
+  if (!scopeWhere) return { items: [], next: null };
+  const access = new Map<number, { viewable: boolean; insider: boolean }>();
+  const ownerHidden = new Map<string, boolean>();
+  const out: { clip: FeedClip; saveMs: number }[] = [];
+  let before = opts.before;
+  const batch = opts.limit * 3;
+  let exhausted = false;
+  // A few batches at most: a page of a mostly-private history stops rather than reading it all.
+  for (let round = 0; round < 4 && out.length <= opts.limit; round++) {
+    const rows = await db
+      .select(CLIP_COLUMNS)
+      .from(clips)
+      .innerJoin(accounts, eq(accounts.id, clips.accountId))
+      .where(
+        and(
+          scopeWhere,
+          PUBLIC_CLIP,
+          opts.q ? or(ilike(accounts.rsn, opts.like), ilike(clips.title, opts.like)) : undefined,
+          before ? or(lt(clips.saveAt, new Date(before.ms)), and(eq(clips.saveAt, new Date(before.ms)), lt(clips.id, before.id))) : undefined,
+        ),
+      )
+      .orderBy(desc(clips.saveAt), desc(clips.id))
+      .limit(batch);
+    for (const id of new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null && !access.has(c)))) {
+      const a = await clanClipAccess(id, asker, { web: false });
+      // Seated there with the character they play: inside it.
+      access.set(id, { viewable: a.viewable, insider: a.insider || (a.viewable && asker != null && (viewer?.clanIds.includes(id) ?? false)) });
+    }
+    for (const r of rows) {
+      const k = `${r.clanId}:${r.accountId}`;
+      const a = r.clanId != null ? access.get(r.clanId) : undefined;
+      if (r.clanId != null && a?.viewable && !ownerHidden.has(k)) ownerHidden.set(k, await characterHiddenFromViewer(r.clanId, r.accountId, a.insider));
+    }
+    const shown = await toFeedClips(
+      rows,
+      (r) => {
+        const a = r.clanId != null ? access.get(r.clanId) : undefined;
+        return a?.viewable ? { ...a, ownerHidden: ownerHidden.get(`${r.clanId}:${r.accountId}`) ?? true } : NO_ACCESS;
+      },
+      scope === 'mine' ? profileCtx(asker) : { where: 'feed', viewerUserId: asker?.userId ?? null, staffOf: new Set<number>() },
+    );
+    const at = new Map(rows.map((r) => [r.id, r.saveAt.getTime()]));
+    out.push(...shown.map((clip) => ({ clip, saveMs: at.get(clip.id) ?? 0 })));
+    if (rows.length < batch) {
+      exhausted = true;
+      break;
+    }
+    const last = rows[rows.length - 1];
+    before = { ms: last.saveAt.getTime(), id: last.id };
+  }
+  const page = out.slice(0, opts.limit);
+  const ids = page.map((p) => p.clip.id);
+  const extra = ids.length
+    ? await db
+        .select({ id: clips.id, posterKey: clips.posterKey, ticks: clipReplays.ticks })
+        .from(clips)
+        .leftJoin(clipReplays, eq(clipReplays.clipId, clips.id))
+        // clan-scope: global -- the clips already gated above, by id.
+        .where(inArray(clips.id, ids))
+    : [];
+  const by = new Map(extra.map((e) => [e.id, e]));
+  const items = page.map(({ clip }) => {
+    const e = by.get(clip.id);
+    return {
+      id: clip.id,
+      title: clip.title ?? clip.caption[0] ?? 'A clip',
+      who: clip.rsn,
+      at: clip.at,
+      seconds: e?.ticks && e.ticks > 0 ? Math.round(e.ticks * 0.6) : null,
+      kind: clip.obs ? ('obs' as const) : ('replay' as const),
+      thumb: e?.posterKey ? `/api/reel/clips/${clip.id}/thumb` : null,
+      url: `/replay/${clip.id}`,
+    };
+  });
+  const lastShown = page[page.length - 1];
+  const more = out.length > opts.limit || !exhausted;
+  return { items, next: more && lastShown ? `${lastShown.saveMs}.${lastShown.clip.id}` : null };
 }
 
 export async function setClipTitle(id: number, title: string | null): Promise<void> {

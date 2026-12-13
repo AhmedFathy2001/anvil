@@ -8,6 +8,7 @@ import SignOutEverywhereClient from '@/app/profile/SignOutEverywhereClient';
 import { ActionButton } from '../_client';
 import { SettingsBlock, SettingsGroup, SettingsRow } from '../_ui';
 import { settingsSession } from '@/app/settings/settingsSession';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 function day(stamp: string | null): string {
   if (!stamp) return 'never';
@@ -17,6 +18,8 @@ function day(stamp: string | null): string {
 
 export async function LoginGroups() {
   const session = await settingsSession();
+  // Anvil Reel isn't named while the recording module is off for them (lib/recordingSwitch).
+  const recording = await recordingOn(session.userId);
   const [user, links, clans] = await Promise.all([
     db.query.users.findFirst({ where: eq(users.id, session.userId) }),
     db
@@ -50,7 +53,7 @@ export async function LoginGroups() {
         {links.map((l, i) => (
           <SettingsRow
             key={l.id}
-            label={l.client === 'reel' ? `Anvil Reel sign-in ${links.length - i}` : `RuneLite sign-in ${links.length - i}`}
+            label={l.client === 'reel' && recording ? `Anvil Reel sign-in ${links.length - i}` : `RuneLite sign-in ${links.length - i}`}
             description={`Created ${day(l.createdAt)} · last used ${day(l.lastUsedAt)}`}
           >
             <ActionButton

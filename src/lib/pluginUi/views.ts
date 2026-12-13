@@ -55,6 +55,8 @@ import { type SupporterInk, supporterForUser, supporterInksForRsns } from '@/lib
 import { displayCaseSlots } from '@/lib/profileMediaRules';
 import { inkForSurface } from '@/lib/supporterStyle';
 import { hidePanelNotice, panelNoticeFor } from '@/lib/notices';
+import { discoverTipFor, hideDiscoverTip, nextDiscoverTip, setDiscoverPrefs } from '@/lib/discover';
+import { discoverCard } from './discoverUi';
 import { momentsForClan } from '@/lib/momentsStore';
 import { NO_REACTIONS, isClanMember, momentInClan, reactionSummaries, toggleReaction } from '@/lib/momentReactions';
 import { emitReactionRows } from '@/lib/panelRows';
@@ -96,6 +98,7 @@ import { missingStartShots, rosterUi, teamsUi } from './teamsUi';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { curtainInfo, standingsHiddenNotice } from '@/lib/standingsVisibility';
 import { clanBasePath } from '@/lib/clanScopedPaths';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 // Every view the panel can ask for, by name, and every action it can send. The plugin passes the
 // view's args as query parameters, plus `clan` (the clan it is pointed at) on every call.
@@ -243,7 +246,7 @@ async function youView(request: Request, note: string | null = null): Promise<Vi
         tint: (await supporterInksForRsns([me.rsn]).catch(() => null))?.get(me.rsn)?.color ?? null,
         above: ownership ? [ownership] : [],
         // Record and Go live: one slim card under who you are and your streak, not at the top.
-        afterStreak: owner && hasRecAction(request) ? [await recState(request, owner.userId, null, localRecAt(request)).then(recSlot).catch(() => null)].filter((n): n is Node => !!n) : [],
+        afterStreak: owner && hasRecAction(request) && (await recordingOn(owner.userId)) ? [await recState(request, owner.userId, null, localRecAt(request)).then(recSlot).catch(() => null)].filter((n): n is Node => !!n) : [],
         // The guides card (pluginUi/guidesView): the route followed, else recent guides; none when empty.
         // The pre-trip check's way in: the next-trip target, else "Pre-trip check ›".
         below: [
@@ -287,7 +290,8 @@ const localRecAt = (request: Request) => localStamp(request, 'recAt');
 /** The card again after Start or Stop (`rec`: what was just asked), or Go live and End stream (`live`). */
 async function recView(request: Request, a: Args): Promise<View> {
   const owner = await ownedAccount(request);
-  if (!owner || !hasRecAction(request)) return { ui: gap(0) };
+  // Recording off for this person (lib/recordingSwitch): no card at all.
+  if (!owner || !hasRecAction(request) || !(await recordingOn(owner.userId))) return { ui: gap(0) };
   const asked = (v: string | undefined) => (v === '1' ? 'on' : v === '0' ? 'off' : null);
   return { ui: recCard(await recState(request, owner.userId, asked(a.rec), localRecAt(request), asked(a.live))) };
 }
@@ -295,7 +299,7 @@ async function recView(request: Request, a: Args): Promise<View> {
 /** Start or Stop pressed in the plugin (it already started or stopped): Record session on Anvil follows. */
 async function recSetAct(request: Request, a: Args): Promise<View> {
   const owner = await ownedAccount(request);
-  if (!owner) return { ui: gap(0) };
+  if (!owner || !(await recordingOn(owner.userId))) return { ui: gap(0) };
   const rl = await rateLimit(request, `plugin-rec:${owner.userId}`, { limit: 20, windowMs: 60_000 });
   if (!rl.ok) return { ui: gap(0) };
   const on = a.on === 'true' || a.on === '1';
@@ -854,8 +858,8 @@ async function focusBoard<C extends HomeConfig>(request: Request, cfg: C, eventI
 async function homeView(request: Request, a: Args): Promise<View> {
   const res = await configRoute(request);
   // No dead end: the two ways to get a clan are one click each. Your own characters are on the You tab.
-  const noClan = () =>
-    message('You’re signed in, but not in a clan or an event yet. Find your clan, or open an invite link from your host. Your characters are on the You tab.', [
+  const noClan = async (): Promise<View> => {
+    const base = message('You’re signed in, but not in a clan or an event yet. Find your clan, or open an invite link from your host. Your characters are on the You tab.', [
       gap(6),
       button('Find a clan', { a: 'site', path: '/clans' }),
       gap(4),
@@ -863,6 +867,11 @@ async function homeView(request: Request, a: Args): Promise<View> {
       gap(4),
       button('Start a clan', { a: 'site', path: '/clans/new' }),
     ]);
+    // A Discover tip (lib/discover) under it: a player with no clan is who most needs to hear what else Anvil does.
+    const viewer = await verifyPluginTokenUser(request).catch(() => null);
+    const tip = viewer ? await discoverTipFor(viewer.userId) : null;
+    return tip ? { ui: col([base.ui, discoverCard(tip, {})], { gap: 10 }) } : base;
+  };
   if (!res.ok) {
     return res.status === 404 ? noClan() : message('Couldn’t reach Anvil — try again in a moment.');
   }
@@ -948,9 +957,14 @@ async function homeView(request: Request, a: Args): Promise<View> {
   ]);
   // Cheap and best effort: the support line is a nudge, never a reason the panel fails.
   const viewer = await verifyPluginTokenUser(request).catch(() => null);
-  const [supporterNow, notice] = viewer
-    ? await Promise.all([supporterForUser(viewer.userId).catch(() => null), open ? null : panelNoticeFor(viewer.userId).catch(() => null)])
-    : [null, null];
+  const [supporterNow, notice, discover] = viewer
+    ? await Promise.all([
+        supporterForUser(viewer.userId).catch(() => null),
+        open ? null : panelNoticeFor(viewer.userId).catch(() => null),
+        // A Discover tip (lib/discover) only on the home page, and only when no notice is up.
+        open ? null : discoverTipFor(viewer.userId, now),
+      ])
+    : [null, null, null];
   const supportCta = !supporterNow;
   const chatEventId = cfg.event?.id ?? null;
   const data: HomeData = {
@@ -984,6 +998,7 @@ async function homeView(request: Request, a: Args): Promise<View> {
     myBoards,
     raceBoard: (open === 'board' || focus) && live && cfg.event?.race ? await raceBoardFor(request, a, cfg.event ? `${clanPath}/events/${cfg.event.id}` : null, focus ? { eventId: focus.eventId, tiles: cfg.panel?.tiles ?? [] } : null) : null,
     notice,
+    discover: notice ? null : discover,
   };
   const page = open ? eventUi(data, open) : null;
   if (page) return { ui: page };
@@ -991,6 +1006,7 @@ async function homeView(request: Request, a: Args): Promise<View> {
     // The page asked for is gone (its event just ended): the plain home, with what only it loads.
     data.ownClan = slug ? await ownClanCard(request, slug).catch(() => null) : null;
     data.notice = viewer ? await panelNoticeFor(viewer.userId).catch(() => null) : null;
+    data.discover = viewer && !data.notice ? await discoverTipFor(viewer.userId, now) : null;
   }
   return { ui: homeUi(data) };
 }
@@ -1277,6 +1293,19 @@ async function actFor(request: Request, act: string, args: Args, fields: Args): 
     const viewer = await verifyPluginTokenUser(request).catch(() => null);
     const id = Number(args.id);
     if (viewer && Number.isInteger(id) && id > 0) await hidePanelNotice(viewer.userId, id).catch(() => {});
+    return homeView(request, { clan: args.clan ?? '', ...(args.chosen === '1' ? { chosen: '1' } : {}) });
+  }
+  if (act === 'discover-hide' || act === 'discover-next' || act === 'discover-off') {
+    // The Discover card (lib/discover): hide this tip, show another, or no more tips. Then the home page again.
+    const viewer = await verifyPluginTokenUser(request).catch(() => null);
+    if (viewer) {
+      const rl = await rateLimit(request, `plugin-discover:${viewer.userId}`, { limit: 30, windowMs: 60_000 });
+      if (rl.ok) {
+        if (act === 'discover-hide') await hideDiscoverTip(viewer.userId, String(args.key ?? '')).catch(() => {});
+        else if (act === 'discover-next') await nextDiscoverTip(viewer.userId).catch(() => {});
+        else await setDiscoverPrefs(viewer.userId, { off: true }).catch(() => {});
+      }
+    }
     return homeView(request, { clan: args.clan ?? '', ...(args.chosen === '1' ? { chosen: '1' } : {}) });
   }
   const chat = await chatAct(request, act, args, fields);

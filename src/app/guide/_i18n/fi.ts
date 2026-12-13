@@ -763,6 +763,7 @@ const fi: PartialGuideDict = {
         'RuneLitessä: **Configuration** (jakoavain) → **Plugin Hub** → hae **Anvil** → **Install**. Julkaisija on `AhmedFathy2001`.',
         'Yksi plugin palvelee kaikkia klaaneja — se yhdistää aina osoitteeseen `anvilosrs.com`, ja sisäänkirjautuminen (seuraava vaihe) on se, mikä liittää sen sinuun ja klaaneihisi. Mitään klaanikohtaista ei tarvitse ladata eikä mitään osoitetta kirjoittaa. Asennuksen jälkeen RuneLiten sivupalkkiin ilmestyy **Anvil**-painike, ja asetukset löytyvät kohdasta **Configuration → Anvil**.',
       ],
+      reel: '**Haluatko myös uusinnat, livelähetykset ja klipit?** Ne tulevat **Anvil Reelistä**, Anvilin toisesta pluginista. Hae **Anvil Reel** Plugin Hubista, asenna se ja paina sen paneelissa **Sign in with Discord**. Se käyttää samaa Anvil-tiliä ja hakee asetuksensa sivustolta. Mitä se tekee, ja vaiheet, löytyvät kohdasta [Settings → In game → Get more from Anvil](/settings/in-game#get-more); OBS-klipeillä on [oma oppaansa](/guide/clips).',
     },
 
     connect: {
@@ -3926,6 +3927,11 @@ const fi: PartialGuideDict = {
         {
           term: 'Klaanitapahtuma',
           body: '**I’m going**, **Register** (tai **Register on Anvil**, kun isännällä on kysymyksiä) tai **Answer the survey** tapahtumasta riippuen.',
+        },
+        {
+          term: 'Discover',
+          requires: 'recording',
+          body: 'yksi pieni vinkki välilehden alalaidassa, Anvil Reelistä tai Anvilin osasta, jota et ole vielä kokeillut. **Hide** piilottaa vinkin, **Next tip** näyttää toisen, ja oikealla napsautuksella vinkit saa pois päältä. Sama kytkin on kohdassa [Settings → In game](/settings/in-game#get-more).',
         },
       ],
     },

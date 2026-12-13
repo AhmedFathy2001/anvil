@@ -1904,6 +1904,8 @@ export const users = pgTable('users', {
   // Their answer to "DM me important updates?" (lib/welcomeDm): 'yes' | 'no', NULL = never asked or
   // not answered, which counts as no. Only 'yes' ever gets a notice by DM.
   anvilDms: text('anvil_dms'),
+  /** Alerts when someone this person follows goes live (lib/liveFollow). On unless they turn it off. */
+  liveAlerts: boolean('live_alerts').notNull().default(true),
   // Play a sound when a new notice lands while the site is open (lib/notices). Off by default.
   noticeSound: boolean('notice_sound').notNull().default(false),
   // The newest What's new entry (lib/whatsNew, by id) this person has seen, for the bell (lib/notices).
@@ -6634,6 +6636,35 @@ export const platformNoticeReads = pgTable('platform_notice_reads', {
 }, (t) => [primaryKey({ columns: [t.noticeId, t.userId] }), index('platform_notice_reads_user_idx').on(t.userId)]);
 
 /**
+ * Discover tips in the plugin panel (lib/discover, lib/discoverRules, drizzle/0371). The tips and
+ * when each shows are code (DISCOVER_TIPS); a row here is staff's edit of one (/staff/discover): its
+ * words and whether it is on. No row = the tip as written in code.
+ */
+export const discoverTips = pgTable('discover_tips', {
+  key: text('key').primaryKey(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  /** The one how-to line under it ("Search Anvil Reel in the Plugin Hub."); '' = none. */
+  how: text('how').notNull().default(''),
+  enabled: boolean('enabled').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedByUserId: integer('updated_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+});
+
+/** One person's Discover state: tips off, the tips they hid, how far "Next tip" moved, the last nudge. */
+export const discoverPrefs = pgTable('discover_prefs', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  off: boolean('off').notNull().default(false),
+  /** Tip keys they hid. */
+  hidden: jsonb('hidden').$type<string[]>().notNull().default([]),
+  /** Added to the day's pick by "Next tip". */
+  shift: integer('shift').notNull().default(0),
+  /** When a nudge after a moment was first shown (at most one a day, lib/discoverRules). */
+  lastNudgeAt: timestamp('last_nudge_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * OBS clips (lib/clipRules, lib/clipStore). The site picks which moments make a clip and hands the
  * plugin a single-use token; the plugin uploads the video with it and the site posts to Discord.
  *
@@ -6973,6 +7004,21 @@ export const replayStreams = pgTable(
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
     /** The most watching at once. */
     peakViewers: integer('peak_viewers').notNull().default(0),
+    /** drizzle/0370. The map regions the streamer's Reel reported, with their tick times ([[region, atMs]], the last few); read only as of the delay. */
+    activityTrail: jsonb('activity_trail'),
+    /** Who ended it from the site: 'streamer' (the host bar) or 'staff' (/staff/live); null when Reel stopped or it went quiet. */
+    endedBy: text('ended_by'),
+    /** Platform staff took it out of Live now (lib/liveStaff); it keeps running for anyone with the link. */
+    hiddenAt: timestamp('hidden_at', { withTimezone: true }),
+    hiddenBy: integer('hidden_by').references(() => users.id, { onDelete: 'set null' }),
+    /**
+     * "Keep a public replay" (lib/liveReplay): the streamer shares their recording of this stream with the
+     * stream's own audience. `replaySessionId` is the recording it shared, `replayShare` how ('public' |
+     * 'clan' | 'link'), so turning it off unshares only what the switch shared.
+     */
+    publicReplay: boolean('public_replay').notNull().default(false),
+    replaySessionId: integer('replay_session_id').references(() => replaySessions.id, { onDelete: 'set null' }),
+    replayShare: text('replay_share'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -7035,6 +7081,83 @@ export const replayStreamChatBans = pgTable(
   },
   (t) => [primaryKey({ columns: [t.streamerId, t.userId] })],
 );
+
+/**
+ * A streamer's chat settings (lib/liveMod, drizzle/0370), across all their streams: slow mode in
+ * seconds, who may chat (lib/liveModRules CHAT_MODES) and their blocked words (plain substrings).
+ */
+export const replayStreamChatSettings = pgTable('replay_stream_chat_settings', {
+  streamerId: integer('streamer_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  slowS: integer('slow_s').notNull().default(0),
+  mode: text('mode').notNull().default('everyone'),
+  words: jsonb('words').$type<string[]>().notNull().default([]),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** People a streamer made mods of their streams from the Moderation tab (beside their creator space's staff). */
+export const replayStreamMods = pgTable(
+  'replay_stream_mods',
+  {
+    streamerId: integer('streamer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    addedBy: integer('added_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.streamerId, t.userId] }), index('replay_stream_mods_user_idx').on(t.userId)],
+);
+
+/** What the streamer and their mods did on a stream (lib/liveModRules MOD_LOG_KINDS), shown in its Moderation tab. */
+export const replayStreamModLog = pgTable(
+  'replay_stream_mod_log',
+  {
+    id: serial('id').primaryKey(),
+    streamId: integer('stream_id').notNull().references(() => replayStreams.id, { onDelete: 'cascade' }),
+    streamerId: integer('streamer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    actorId: integer('actor_id').references(() => users.id, { onDelete: 'set null' }),
+    kind: text('kind').notNull(),
+    targetId: integer('target_id').references(() => users.id, { onDelete: 'set null' }),
+    detail: text('detail'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('replay_stream_mod_log_stream_idx').on(t.streamId, t.id)],
+);
+
+/**
+ * A viewer's report of a live stream or one of its chat lines, for platform staff (/staff/live). The
+ * line is copied in, so the report outlives the stream's 30 days.
+ */
+export const replayStreamReports = pgTable(
+  'replay_stream_reports',
+  {
+    id: serial('id').primaryKey(),
+    streamId: integer('stream_id').references(() => replayStreams.id, { onDelete: 'set null' }),
+    streamerId: integer('streamer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    lineId: integer('line_id').references(() => replayStreamChat.id, { onDelete: 'set null' }),
+    lineUserId: integer('line_user_id').references(() => users.id, { onDelete: 'set null' }),
+    lineName: text('line_name'),
+    lineBody: text('line_body'),
+    reporterId: integer('reporter_id').references(() => users.id, { onDelete: 'set null' }),
+    /** lib/liveModRules STREAM_REPORT_REASONS */
+    reason: text('reason').notNull(),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    /** 'dismissed' | 'resolved' | 'ended' | 'hidden' | 'suspended' */
+    outcome: text('outcome'),
+    staffNote: text('staff_note'),
+    handledBy: integer('handled_by').references(() => users.id, { onDelete: 'set null' }),
+    handledAt: timestamp('handled_at', { withTimezone: true }),
+  },
+  (t) => [index('replay_stream_reports_open_idx').on(t.handledAt, t.createdAt), index('replay_stream_reports_stream_idx').on(t.streamId)],
+);
+
+/** Platform staff stopped this person going live, until `until` (null: until lifted). Checked when a stream opens. */
+export const replayLiveSuspensions = pgTable('replay_live_suspensions', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  until: timestamp('until', { withTimezone: true }),
+  reason: text('reason').notNull(),
+  byUserId: integer('by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** Who is watching a stream now: one row a browser (a random id it keeps), seen within LIVE_VIEWER_TTL_MS. */
 export const replayStreamViewers = pgTable(
@@ -7475,3 +7598,21 @@ export const pluginEventClaims = pgTable('plugin_event_claims', {
   dupOf: integer('dup_of'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('plugin_event_claims_lookup_idx').on(t.accountId, t.kind, t.subject, t.at)]);
+
+/**
+ * Following a streamer (lib/liveFollow): the follower hears when they go live (a Discord DM and the site's
+ * Live now), and Reel's Live tab has a Following scope. `alerts` off keeps the follow without the alert;
+ * `lastAlertAt` holds the cooldown (lib/liveFollowRules ALERT_COOLDOWN_MS).
+ */
+export const liveFollows = pgTable(
+  'live_follows',
+  {
+    followerId: integer('follower_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    streamerId: integer('streamer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    alerts: boolean('alerts').notNull().default(true),
+    lastAlertAt: timestamp('last_alert_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.followerId, t.streamerId] }), index('live_follows_streamer_idx').on(t.streamerId)],
+);
+export type LiveFollow = typeof liveFollows.$inferSelect;

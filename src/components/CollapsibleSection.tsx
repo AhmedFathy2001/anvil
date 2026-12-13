@@ -8,6 +8,7 @@ export default function CollapsibleSection({
   summary,
   defaultOpen = false,
   children,
+  tag,
 }: {
   /** A deep-link target: components/HashReveal opens the section and scrolls to it. */
   id?: string;
@@ -15,6 +16,8 @@ export default function CollapsibleSection({
   summary?: string;
   defaultOpen?: boolean;
   children: React.ReactNode;
+  /** A small mark after the title (a Beta tag). */
+  tag?: React.ReactNode;
 }) {
   return (
     <details
@@ -27,6 +30,7 @@ export default function CollapsibleSection({
           <span className="font-semibold flex items-center gap-2">
             <span className="w-1 h-5 bg-gold/60 rounded-full" />
             {title}
+            {tag}
           </span>
           {summary && <span className="block text-xs text-text-muted mt-1 ml-3">{summary}</span>}
         </span>

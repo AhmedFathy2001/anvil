@@ -5,6 +5,7 @@ import { localeChrome } from '../_components/LanguageBar';
 import { getDict, guideHref } from '../_i18n';
 import { guideMetadata } from '../_i18n/meta';
 import { rt } from '../_i18n/rich';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 // The RuneLite side panel for the player using it. The panel's frame and settings are the plugin's
 // (Anvil.Plugin AnvilSidebarPanel, AnvilConfig); what its tabs show is served from lib/pluginUi, event
@@ -20,7 +21,7 @@ export async function sidePanelGuideMetadata(lang: string): Promise<Metadata> {
 }
 
 export default async function SidePanelGuide({ lang }: { lang: string }) {
-  const t = await getDict(lang);
+  const [t, recording] = await Promise.all([getDict(lang), recordingOn()]);
   const g = t.sidePanel;
   const { locale, languages, notice } = localeChrome(lang, 'side-panel', t.common);
   const v = { pluginGuide: guideHref(locale.code, 'plugin'), supporterGuide: guideHref(locale.code, 'supporter') };
@@ -42,35 +43,35 @@ export default async function SidePanelGuide({ lang }: { lang: string }) {
       footnote={rt(g.footnote, v)}
     >
       <Section id="header" n={1} title={g.header.title} labels={t.common}>
-        <SectionBlocks s={g.header} v={v} />
+        <SectionBlocks s={g.header} v={v} recording={recording} />
       </Section>
 
       <Section id="clan" n={2} title={g.clan.title} labels={t.common}>
-        <SectionBlocks s={g.clan} v={v} />
+        <SectionBlocks s={g.clan} v={v} recording={recording} />
       </Section>
 
       <Section id="feed" n={3} title={g.feed.title} labels={t.common}>
-        <SectionBlocks s={g.feed} v={v} />
+        <SectionBlocks s={g.feed} v={v} recording={recording} />
       </Section>
 
       <Section id="reactions" n={4} title={g.reactions.title} labels={t.common}>
-        <SectionBlocks s={g.reactions} v={v} />
+        <SectionBlocks s={g.reactions} v={v} recording={recording} />
       </Section>
 
       <Section id="chat" n={5} title={g.chat.title} labels={t.common}>
-        <SectionBlocks s={g.chat} v={v} />
+        <SectionBlocks s={g.chat} v={v} recording={recording} />
       </Section>
 
       <Section id="you" n={6} title={g.you.title} labels={t.common}>
-        <SectionBlocks s={g.you} v={v} />
+        <SectionBlocks s={g.you} v={v} recording={recording} />
       </Section>
 
       <Section id="gear" n={7} title={g.gear.title} labels={t.common}>
-        <SectionBlocks s={g.gear} v={v} />
+        <SectionBlocks s={g.gear} v={v} recording={recording} />
       </Section>
 
       <Section id="settings" n={8} title={g.settings.title} labels={t.common}>
-        <SectionBlocks s={g.settings} v={v} />
+        <SectionBlocks s={g.settings} v={v} recording={recording} />
       </Section>
     </GuideShell>
   );

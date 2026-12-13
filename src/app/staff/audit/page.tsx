@@ -56,6 +56,8 @@ const WHAT: Record<string, string> = {
   supporter_gift_granted: 'Supporter gift given',
   supporter_gift_ended: 'Supporter gift ended early',
   platform_boost_gifted: 'Clan boost gift set',
+  // The recording module's switch and its testers (/staff/recording, lib/recordingSwitch).
+  platform_recording_switch: 'Recording and live switch changed',
   platform_boost_gift_cleared: 'Clan boost gift cleared',
   // The unmatched Gumroad purchases inbox (/staff/subscriptions, lib/unmatchedPurchaseActions).
   platform_purchase_attached: 'Unmatched purchase attached',

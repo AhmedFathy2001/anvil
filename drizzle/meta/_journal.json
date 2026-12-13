@@ -2080,6 +2080,34 @@
         "when": 1797014900000,
         "tag": "0369_reel_obs_status",
       "breakpoints": true
+    },
+    {
+      "idx": 364,
+      "version": "7",
+      "when": 1797015000000,
+      "tag": "0370_reel_browse",
+      "breakpoints": true
+    },
+    {
+      "idx": 365,
+      "version": "7",
+      "when": 1797015300000,
+      "tag": "0371_discover_tips",
+      "breakpoints": true
+    },
+    {
+      "idx": 366,
+      "version": "7",
+      "when": 1797015600000,
+      "tag": "0372_live_admin",
+      "breakpoints": true
+    },
+    {
+      "idx": 367,
+      "version": "7",
+      "when": 1797015700000,
+      "tag": "0373_live_viewer",
+      "breakpoints": true
     }
   ]
 }

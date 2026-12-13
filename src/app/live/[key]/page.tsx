@@ -2,10 +2,13 @@ import type { Metadata } from 'next';
 
 import ClanLink from '@/components/ClanLink';
 import type { LiveHost } from '@/components/live/LiveHostBar';
+import LiveOffline from '@/components/live/LiveOffline';
 import LivePlayer from '@/components/live/LivePlayer';
 import type { StreamState } from '@/lib/liveStream';
 import { isStreamKey } from '@/lib/liveStreamRules';
+import type { EndedStream, LiveWho } from '@/lib/liveViewerMeta';
 import { isNameRef } from '@/lib/liveViewerRules';
+import { requireRecording } from '@/lib/recordingSwitch';
 
 type Params = { params: Promise<{ key: string }> };
 
@@ -18,11 +21,15 @@ export const metadata: Metadata = { title: 'Live on Anvil', robots: { index: fal
  * anyone else, a wrong key and a stream that never was all see the same page.
  */
 export default async function LivePage({ params }: Params) {
+  // Off for this viewer (lib/recordingSwitch): a 404, like a page that isn't there.
+  await requireRecording();
   const key = (await params).key;
   let state: StreamState | null = null;
   let signedIn = false;
   let clipCount = 0;
   let host: LiveHost | null = null;
+  let who: LiveWho | null = null;
+  let offline: { ref: { name: string }; last: EndedStream | null; who: LiveWho | null } | null = null;
   if (isStreamKey(key) || isNameRef(key)) {
     try {
       const [{ verifyUser }, { viewerIsClanInsider }, { mayWatch, streamByKey, streamByName, streamState }] = await Promise.all([import('@/lib/auth'), import('@/lib/clanInsider'), import('@/lib/liveStream')]);
@@ -35,12 +42,24 @@ export default async function LivePage({ params }: Params) {
         state = await streamState(stream, { viewer: null, own: userId === stream.userId });
         clipCount = await (await import('@/lib/liveClips')).clipsFromStream(stream.id).catch(() => 0);
         // The streamer or one of their mods: the host bar (read here; its route checks again).
-        host = await (await import('@/lib/liveHost')).hostView(stream, userId).catch(() => null);
+        const hv = await (await import('@/lib/liveHost')).hostView(stream, userId).catch(() => null);
+        host = hv ? { ...hv, publicReplay: stream.publicReplay } : null;
+        who = await (await import('@/lib/liveViewerMeta')).liveWho(stream, userId, viewerIsClanInsider).catch(() => null);
+      } else if (!stream && isNameRef(key)) {
+        // Not live now: the streamer's own page, when this viewer may watch one of their streams.
+        const [{ watchableStreamerByName }, meta] = await Promise.all([import('@/lib/liveFollow'), import('@/lib/liveViewerMeta')]);
+        const ref = await watchableStreamerByName(key, userId, viewerIsClanInsider);
+        if (ref) {
+          const last = await meta.lastStreamOf(ref.userId, userId, viewerIsClanInsider);
+          const whoOf = await meta.liveWho({ userId: ref.userId, accountId: ref.accountId, clanId: null, rsn: ref.rsn }, userId, viewerIsClanInsider);
+          offline = { ref: { name: key }, last, who: { ...whoOf, clan: last?.clan ?? null } };
+        }
       }
     } catch (e) {
       console.error('[live] page', e);
     }
   }
+  if (!state && offline?.who) return <LiveOffline name={offline.ref.name} who={offline.who} last={offline.last} signedIn={signedIn} />;
   if (!state) {
     return (
       <main className="mx-auto max-w-md px-4 py-20 text-center">
@@ -52,5 +71,5 @@ export default async function LivePage({ params }: Params) {
       </main>
     );
   }
-  return <LivePlayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} />;
+  return <LivePlayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} />;
 }

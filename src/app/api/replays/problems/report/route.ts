@@ -4,6 +4,7 @@ import { verifyUser } from '@/lib/auth';
 import { rateLimit, rateLimitByKey } from '@/lib/rate-limit';
 import { LIMITS, MAX_REPORT_BYTES, parseViewerReport, readCappedText } from '@/lib/replayProblemRules';
 import { recordViewerReport } from '@/lib/replayProblems';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,6 +17,9 @@ const HOUR = 3_600_000;
  * (lib/replayProblemRules). The screenshot is re-encoded and kept privately (lib/replayProblems).
  */
 export async function POST(request: Request) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const session = await verifyUser();
   if (!session?.userId) return NextResponse.json({ error: 'Sign in to report this.' }, { status: 401 });
   const limited = NextResponse.json({ error: 'Thanks, you have sent a few already. Try again later.' }, { status: 429 });

@@ -5,6 +5,7 @@
 // webhook the player pastes into its own config, and records or streams nothing.
 
 import { liveLowLatencyOn, type ClipPrefs } from '@/lib/clipRules';
+import { chatShown, shownKinds, type ChatKind } from '@/lib/chatShowRules';
 
 export interface ReelConfig {
   /** The played character is this login's own: Reel records and uploads only for it. */
@@ -24,8 +25,22 @@ export interface ReelConfig {
   liveLowLatency: boolean;
   /** The moment kinds the person clips (lib/clipRules CLIP_KINDS): Reel only reports, the site decides. */
   kinds: string[];
-  /** Live is public: Reel leaves clan, friends chat and GIM lines out of it unless the player turns them on in Reel. */
+  /** Live is public. */
   livePublic: boolean;
+  /**
+   * The chat kinds shown (lib/chatShowRules CHAT_KINDS), on a live stream as it would open now and in a
+   * recording: Reel leaves every other line out before it uploads, and records private messages only when
+   * one of them shows them.
+   */
+  chat: { live: ChatKind[]; rec: ChatKind[] };
+}
+
+/**
+ * The recording module is off for this person (lib/recordingSwitch): every switch off and `recording:
+ * false`, so Reel keeps no tape, streams nothing, clips nothing and says recording isn't open yet.
+ */
+export function reelConfigOff(mine: boolean): ReelConfig & { recording: false } {
+  return { mine, replays: false, obs: false, perWindow: false, session: false, raids: false, liveWithRec: false, liveLowLatency: false, kinds: [], livePublic: false, chat: { live: [], rec: [] }, recording: false };
 }
 
 export function reelConfig(clips: ClipPrefs, mine: boolean): ReelConfig {
@@ -41,5 +56,6 @@ export function reelConfig(clips: ClipPrefs, mine: boolean): ReelConfig {
     liveLowLatency: on && liveLowLatencyOn(clips),
     kinds: on ? [...clips.kinds] : [],
     livePublic: clips.liveVis === 'public',
+    chat: { live: shownKinds(chatShown(clips.liveChat, clips.liveVis)), rec: shownKinds(chatShown(clips.recChat, 'rec')) },
   };
 }

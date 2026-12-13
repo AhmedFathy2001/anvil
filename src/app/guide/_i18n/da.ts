@@ -769,6 +769,7 @@ const da: PartialGuideDict = {
         'I RuneLite: **Configuration** (skruenøglen) → **Plugin Hub** → søg efter **Anvil** → **Install**. Udgiveren er `AhmedFathy2001`.',
         'Ét plugin dækker alle klaner — det forbinder altid til `anvilosrs.com`, og det er login (næste trin), der knytter det til dig og dine klaner. Der er ikke noget klan-specifikt at hente og ingen adresse at skrive ind. Når det er installeret, dukker en **Anvil**-knap op i RuneLites sidebjælke, og indstillingerne ligger under **Configuration → Anvil**.',
       ],
+      reel: '**Vil du også have replays, livestreams og klip?** De kommer fra **Anvil Reel**, Anvils andet plugin. Søg efter **Anvil Reel** i Plugin Hub, installer det og tryk på **Sign in with Discord** i dets panel. Det bruger den samme Anvil-konto og henter sine indstillinger fra sitet. Hvad det gør, og trinnene, står i [Settings → In game → Get more from Anvil](/settings/in-game#get-more); OBS-klip har [deres egen guide](/guide/clips).',
     },
 
     connect: {
@@ -3935,6 +3936,11 @@ const da: PartialGuideDict = {
         {
           term: 'Et klanevent',
           body: '**I’m going**, **Register** (eller **Register on Anvil**, når værten har spørgsmål) eller **Answer the survey**, afhængigt af eventet.',
+        },
+        {
+          term: 'Discover',
+          requires: 'recording',
+          body: 'et lille tip nederst i fanen, om Anvil Reel eller en del af Anvil, du ikke har prøvet endnu. **Hide** skjuler tippet, **Next tip** viser et andet, og højreklik for at slå tips fra. Den samme kontakt findes i [Settings → In game](/settings/in-game#get-more).',
         },
       ],
     },

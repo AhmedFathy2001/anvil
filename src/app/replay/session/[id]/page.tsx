@@ -3,6 +3,7 @@ import ClanLink from '@/components/ClanLink';
 
 import type { RecordingView } from '@/components/studio/RecordingBar';
 import SessionBrowser from '@/components/studio/SessionBrowser';
+import { requireRecording } from '@/lib/recordingSwitch';
 
 type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ k?: string }> };
 
@@ -17,6 +18,8 @@ const validId = (raw: string) => (/^\d{1,10}$/.test(raw) && Number(raw) > 0 && N
  * a link share by its ?k= code). Anyone else sees that it isn't there.
  */
 export default async function SessionPage({ params, searchParams }: Params) {
+  // Off for this viewer (lib/recordingSwitch): a 404, like a page that isn't there.
+  await requireRecording();
   const [{ id: raw }, sp] = await Promise.all([params, searchParams]);
   const id = validId(raw);
   const code = typeof sp.k === 'string' ? sp.k : null;

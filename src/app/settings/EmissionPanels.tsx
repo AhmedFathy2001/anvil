@@ -4,6 +4,7 @@ import ChipsInput from '@/components/ChipsInput';
 import { useEffect, useRef, useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
+import BetaTag from '@/components/BetaTag';
 import CollapsibleSection from '@/components/CollapsibleSection';
 import Select from '@/components/Select';
 import Input from '@/components/Input';
@@ -39,6 +40,7 @@ import { useDialog } from '@/components/Confirm';
 import { Switch } from './_client';
 import { SUPPORTER_HREF } from './_ui';
 import { HIDE_CHOICES, HIDE_KEYS } from '@/lib/replay3d/privacy';
+import { CHAT_KINDS, CHAT_KIND_LABELS, chatShown } from '@/lib/chatShowRules';
 import { LIVE_DELAYS, LIVE_VISIBILITIES, LIVE_VISIBILITY_LABELS, delayLabel, readLiveDelay, readLiveVisibility } from '@/lib/liveStreamRules';
 
 const KIND_LABELS: Record<string, string> = HOOK_KIND_LABELS;
@@ -629,11 +631,14 @@ function DropModeRow({
   );
 }
 
-function PrefRow({ title, hint, children }: { title: string; hint: React.ReactNode; children: React.ReactNode }) {
+function PrefRow({ title, hint, children, tag }: { title: string; hint: React.ReactNode; children: React.ReactNode; tag?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
-        <p className="text-sm font-medium">{title}</p>
+        <p className="flex items-center gap-2 text-sm font-medium">
+          {title}
+          {tag}
+        </p>
         <p className="text-[12px] text-text-muted">{hint}</p>
       </div>
       {children}
@@ -641,18 +646,19 @@ function PrefRow({ title, hint, children }: { title: string; hint: React.ReactNo
   );
 }
 
-function PrefGroup({ title, id, summary, children }: { title: string; id?: string; summary?: string; children: React.ReactNode }) {
+function PrefGroup({ title, id, summary, children, tag }: { title: string; id?: string; summary?: string; children: React.ReactNode; tag?: React.ReactNode }) {
   // `id` is a /settings search target (lib/memberSettingsIndex); a link to a line inside opens the fold
   // (components/HashReveal). Folded by default: this page was 58 switches in a row.
   return (
-    <CollapsibleSection id={id} title={title} summary={summary}>
+    <CollapsibleSection id={id} title={title} summary={summary} tag={tag}>
       <div className="grid gap-4">{children}</div>
     </CollapsibleSection>
   );
 }
 
 /** "What your plugin posts" — the switches and floors that used to be RuneLite config items. */
-export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView }) {
+/** `recording`: the recording module is open to them (lib/recordingSwitch); off, the Clips section is left out. */
+export function PluginPostsPanel({ initial, recording = true }: { initial: EmissionSettingsView; recording?: boolean }) {
   const { view, busy, error, patch } = useEmissions(initial);
   const p = view.notifyPrefs;
   const save = (change: Partial<NotifyPrefs>) => patch({ notifyPrefs: change });
@@ -836,7 +842,8 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
 
       <AnnounceKindsEditor mode="personal" value={p.announce} inherited={view.clanKinds} busy={busy} onSave={(a) => save({ announce: a as PersonalKinds })} />
 
-      <PrefGroup title="Clips" summary={!p.clips.on ? 'Off' : p.clips.obs ? 'On, with OBS video' : 'On'} id="posts-clips">
+      {recording && (
+      <PrefGroup title="Clips" summary={!p.clips.on ? 'Off' : p.clips.obs ? 'On, with OBS video' : 'On'} id="posts-clips" tag={<BetaTag />}>
         <PrefRow
           title="Anvil Reel"
           hint={
@@ -968,6 +975,28 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           </div>
         </PrefRow>
         <PrefRow
+          title="What chat shows on stream"
+          tag={<BetaTag />}
+          hint={`Each kind of chat line, on your live streams and in your recordings and clips. Live starts from what suits ${p.clips.liveVis === 'public' ? 'a public stream' : 'a stream your clan or a link opens'}: clan chat shows on clan and link streams, not public ones. Private messages are the lines as your chat box shows them, never what you are typing. With World Hider on, world numbers stay hidden in every line.`}
+        >
+          <div className="grid shrink-0 grid-cols-[auto_auto_auto] items-center gap-x-4 gap-y-1.5 text-[13px]">
+            <span />
+            <span className="text-[12px] text-text-muted">Live</span>
+            <span className="text-[12px] text-text-muted">Recordings</span>
+            {CHAT_KINDS.map((k) => {
+              const live = chatShown(p.clips.liveChat, p.clips.liveVis);
+              const rec = chatShown(p.clips.recChat, 'rec');
+              return (
+                <div key={k} className="contents">
+                  <span>{CHAT_KIND_LABELS[k]}</span>
+                  <Switch checked={live[k]} onChange={(v) => saveClips({ liveChat: { ...p.clips.liveChat, [k]: v } })} disabled={busy || !p.clips.on} label={`${CHAT_KIND_LABELS[k]} on live streams`} />
+                  <Switch checked={rec[k]} onChange={(v) => saveClips({ recChat: { ...p.clips.recChat, [k]: v } })} disabled={busy || !p.clips.on} label={`${CHAT_KIND_LABELS[k]} in recordings`} />
+                </div>
+              );
+            })}
+          </div>
+        </PrefRow>
+        <PrefRow
           title="Sound in my replays"
           hint="All game sound plays every sound your replay recorded. As I heard it keeps the music, sound effect and area sound volumes you had set in game. Anyone watching can still change it for themselves."
         >
@@ -981,7 +1010,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           />
         </PrefRow>
         <p className="max-w-[70ch] text-[12.5px] text-text-muted">
-          Replays capture what your screen showed, including other players&rsquo; chat and names. Private messages are never captured, and with the World Hider plugin on neither is your world. They stay private to you until you share them. Turn them off in the plugin with its Scene replays switch.
+          Replays capture what your screen showed, including other players&rsquo; chat and names. Private messages are left out unless you show them above, and with the World Hider plugin on your world never is. They stay private to you until you share them. Turn them off in the plugin with its Scene replays switch.
         </p>
         <PrefRow
           title="Share my clips with my clan"
@@ -1003,6 +1032,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           <Switch checked={p.clips.perWindow} onChange={(v) => void savePerWindow(v)} disabled={busy || !p.clips.on || !p.clips.obs} label="I play on more than one client" />
         </PrefRow>
       </PrefGroup>
+      )}
 
       <PrefGroup title="Screenshot privacy" summary="Which chat is left out of screenshots." id="screenshot-privacy">
         <p className="max-w-[70ch] text-[12.5px] text-text-muted">

@@ -20,7 +20,8 @@ const raidAlongside = (now: number) =>
   sql<string | null>`(select rs."raid" from "replay_sessions" rs where rs."account_id" = "replay_streams"."account_id" and rs."end_seq" is null and rs."updated_at" >= ${new Date(now - SESSION_IDLE_MS)} order by rs."started_at" desc limit 1)`;
 /** The streamer is barred from the platform, or the character was erased. */
 const ownerHiddenSql = sql<boolean>`(${players.banned} or ${users.banned} or ${accounts.erasedAt} is not null)`;
-const RUNNING = (now: number) => and(isNull(replayStreams.endedAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS)));
+/** Running and listed: staff can take a stream out of the directory (lib/liveStaff hide) while it runs. */
+const RUNNING = (now: number) => and(isNull(replayStreams.endedAt), isNull(replayStreams.hiddenAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS)));
 
 export interface LiveNowRow {
   key: string;
@@ -30,8 +31,10 @@ export interface LiveNowRow {
   delayMs: number;
   startedAtMs: number;
   viewers: number;
-  /** The raid they are in ("Chambers of Xeric"), when their recording says so. */
+  /** Where they are as the stream shows it (behind its delay), or null (not known, or hidden). */
   activity: string | null;
+  userId: number;
+  accountId: number;
 }
 
 /**
@@ -43,6 +46,7 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
     .select({
       key: replayStreams.key,
       userId: replayStreams.userId,
+      accountId: replayStreams.accountId,
       visibility: replayStreams.visibility,
       clanId: replayStreams.clanId,
       delayMs: replayStreams.delayMs,
@@ -55,7 +59,6 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
       clanVisibility: clans.visibility,
       clanPlatformHidden: clans.platformHidden,
       viewers: viewersNow(now),
-      raid: raidAlongside(now),
     })
     .from(replayStreams)
     .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
@@ -86,7 +89,12 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
       delayMs: r.delayMs,
       startedAtMs: r.startedAt.getTime(),
       viewers: r.viewers,
-      activity: activityOf(r.raid),
+      // Never the recording's raid: it is where they are NOW, ahead of the stream's delay. The line comes
+      // back from the stream's own activity trail read at now minus the delay (#1062 trailAt + liveGate).
+      // TODO(#1062): activityName(trailAt(r.trail, liveGate(now, r.delayMs))).
+      activity: null,
+      userId: r.userId,
+      accountId: r.accountId,
     }));
   return sortLiveNow(shown).slice(0, limit);
 }

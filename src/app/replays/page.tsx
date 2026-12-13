@@ -2,12 +2,14 @@ import type { Metadata } from 'next';
 
 import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
+import RecordingComingSoon from '@/components/RecordingComingSoon';
 import { verifyUser } from '@/lib/auth';
 import { clipsIClipped } from '@/lib/liveClips';
 import { livePath } from '@/lib/liveViewerRules';
 import { myStreams } from '@/lib/replayHome';
 import { mySessions } from '@/lib/replaySession';
 import { myReplays } from '@/lib/replayStudio';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 import ReplaysHomeClient from './ReplaysHomeClient';
 
@@ -23,6 +25,8 @@ const HEAD_BTN = 'inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg b
  */
 export default async function ReplaysPage() {
   const session = await verifyUser().catch(() => null);
+  // The recording module is off for this viewer (lib/recordingSwitch): coming soon.
+  if (!(await recordingOn(session?.userId ?? null))) return <RecordingComingSoon title="Your replays" />;
   if (!session?.userId) {
     return (
       <div className="mx-auto w-full max-w-3xl px-4 py-16 text-center">

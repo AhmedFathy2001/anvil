@@ -29,7 +29,7 @@ import { internalSecret, ticketKey, verifyTicket, type PushScope } from '../src/
 import { parseReel } from '../src/lib/push/reelWire.ts';
 import { parseAsk, runAsk, TUNNEL_BODY_MAX } from '../src/lib/push/tunnel.ts';
 import { VoiceHub } from '../src/lib/push/voice.ts';
-import { VOICE_SOCKET_MAX_MS, verifyVoiceTicket, voiceTicketKey } from '../src/lib/push/voiceTicket.ts';
+import { VOICE_SOCKET_MAX_MS, VOICE_TICKET_TTL_MS, verifyVoiceTicket, voiceTicketKey } from '../src/lib/push/voiceTicket.ts';
 import { VOICE_FRAME_MAX_BYTES } from '../src/lib/push/voiceWire.ts';
 import { edgeClientIp } from '../src/lib/clientIp.ts';
 
@@ -549,13 +549,20 @@ async function acceptOverlay(req: http.IncomingMessage, socket: Duplex, head: Bu
 // streamer whose voice staff switched off stops being heard soon even without the NOTIFY.
 
 const VOICE_LISTENERS_PER_IP = 8;
+
+/**
+ * When the recording switch last went off (lib/recordingSwitch, its NOTIFY), else 0. A voice ticket signed
+ * before then is refused: the site signs new ones only for the people who keep the module while it is off.
+ */
+let recordingOffAt = 0;
+
 const VOICE_SOCKETS_MAX = 20_000;
 const voiceByIp = new Map<string, number>();
 
 function acceptVoice(req: http.IncomingMessage, socket: Duplex, head: Buffer, ticket: string) {
   socket.on('error', () => socket.destroy());
   const scope = verifyVoiceTicket(ticket, voiceKey, Date.now());
-  if (!scope) {
+  if (!scope || (recordingOffAt > 0 && ticketExpiry(ticket) - VOICE_TICKET_TTL_MS < recordingOffAt)) {
     socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
     return;
   }
@@ -663,6 +670,14 @@ async function listen(): Promise<void> {
       } catch {
         // Not ours to read.
       }
+      return;
+    }
+    // The recording switch (lib/recordingSwitch setRecordingSwitch): off closes every voice room now.
+    if (n.payload.startsWith('{"k":"recording"')) {
+      const on = n.payload.includes('"on":true');
+      recordingOffAt = on ? 0 : Date.now();
+      const closed = on ? 0 : voice.closeAll();
+      log('push.recording', { on, closed });
       return;
     }
     // Staff's relay switch (lib/chatRelay setRelayOn).

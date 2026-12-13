@@ -195,6 +195,13 @@ export class VoiceHub {
   }
 
   /** Staff turned this stream's voice off: everyone is let go, the audio held is thrown away. */
+  /** Every room at once: the recording switch went off (lib/recordingSwitch). */
+  closeAll(): number {
+    const ids = [...this.rooms.keys()];
+    for (const id of ids) this.closeRoom(id);
+    return ids.length;
+  }
+
   closeRoom(streamId: number): void {
     const r = this.rooms.get(streamId);
     if (!r) return;

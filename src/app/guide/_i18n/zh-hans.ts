@@ -758,6 +758,7 @@ const zhHans: PartialGuideDict = {
         '在 RuneLite 中：**Configuration**（扳手图标）→ **Plugin Hub** → 搜索 **Anvil** → **Install**。发布者是 `AhmedFathy2001`。',
         '一个插件服务所有氏族 —— 它始终连接 `anvilosrs.com`，而把它和你、和你的氏族绑在一起的，是登录（下一步）。没有任何与氏族相关的东西需要下载，也没有地址需要填写。装好之后，RuneLite 侧边栏会出现一个 **Anvil** 按钮，设置则在 **Configuration → Anvil** 里。',
       ],
+      reel: '**还想要回放、直播和剪辑？** 这些来自 Anvil 的第二个插件 **Anvil Reel**。在 Plugin Hub 里搜索 **Anvil Reel**，安装后在它的面板里点 **Sign in with Discord**。它使用同一个 Anvil 账号，设置从网站读取。它能做什么、怎么装，见 [Settings → In game → Get more from Anvil](/settings/in-game#get-more)；OBS 剪辑有[单独的指南](/guide/clips)。',
     },
 
     connect: {
@@ -3909,6 +3910,11 @@ const zhHans: PartialGuideDict = {
         {
           term: '团队活动',
           body: '根据活动不同，显示 **I’m going**、**Register**（主办方有问题时显示 **Register on Anvil**），或 **Answer the survey**。',
+        },
+        {
+          term: 'Discover',
+          requires: 'recording',
+          body: '标签页底部的一条小提示，介绍 Anvil Reel 或你还没用过的 Anvil 功能。**Hide** 隐藏这条提示，**Next tip** 换一条，右键可以关闭提示。同一个开关也在 [Settings → In game](/settings/in-game#get-more)。',
         },
       ],
     },

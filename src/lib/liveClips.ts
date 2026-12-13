@@ -5,7 +5,7 @@ import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { alias } from 'drizzle-orm/pg-core';
 
-import { accounts, clanStaff, clans, clipReplays, clips, players, replayStreams, users } from '@/db/schema';
+import { accounts, clanStaff, clans, clipReplays, clips, players, replayStreamMods, replayStreams, users } from '@/db/schema';
 import { parseClipMoments } from '@/lib/clipRules';
 import { REPLAY_MAX_BYTES } from '@/lib/clipReplay';
 import { streamWindow, type StreamRow } from '@/lib/liveStream';
@@ -37,7 +37,8 @@ export const LIVE_CLIP_STATUS = 'live';
 
 /**
  * Their role on the streamer's creator space (clan_staff on a `kind = 'creator'` clan the streamer
- * owns), the highest when there are several. Null: none, or `actorId` is the streamer themself.
+ * owns), the highest when there are several, or 'moderator' for a mod the streamer named on a
+ * stream (replay_stream_mods). Null: none, or `actorId` is the streamer themself.
  */
 export async function modRoleFor(streamerId: number, actorId: number | null): Promise<string | null> {
   if (actorId == null || actorId === streamerId) return null;
@@ -53,8 +54,16 @@ export async function modRoleFor(streamerId: number, actorId: number | null): Pr
         sql`exists (select 1 from ${clanStaff} o where o.clan_id = ${clans.id} and o.user_id = ${streamerId} and o.role = 'owner')`,
       ),
     );
+  // Mods the streamer named from a stream's Moderation tab (lib/liveMod) count as moderators too.
+  const [named] = await db
+    .select({ userId: replayStreamMods.userId })
+    .from(replayStreamMods)
+    .where(and(eq(replayStreamMods.streamerId, streamerId), eq(replayStreamMods.userId, actorId)))
+    .limit(1);
+  const roles = rows.map((r) => r.role);
+  if (named) roles.push('moderator');
   const rank = (r: string) => ['member', 'moderator', 'treasurer', 'admin', 'owner'].indexOf(r);
-  return rows.map((r) => r.role).sort((a, b) => rank(b) - rank(a))[0] ?? null;
+  return roles.sort((a, b) => rank(b) - rank(a))[0] ?? null;
 }
 
 /** A fresh unused short code (a clash with an existing one, vanishingly rare, tries again). */

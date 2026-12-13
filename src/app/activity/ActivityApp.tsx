@@ -34,6 +34,8 @@ interface Watch {
   anyone: boolean;
   me: string | null;
   signedIn: boolean;
+  /** The recording module is open to this viewer (lib/recordingSwitch): off, clips only, no live or replays. */
+  recording?: boolean;
 }
 
 interface Person {
@@ -324,7 +326,7 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
           </button>
         ))}
       </div>
-      <BetaTag />
+      {w.recording !== false && <BetaTag />}
       {hostChip}
       <button
         type="button"
@@ -391,7 +393,7 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
             <span className="molten h-6 w-1 shrink-0 rounded-sm" />
             {w.here ? w.here.name : 'Anvil'}
           </h1>
-          <BetaTag />
+          {w.recording !== false && <BetaTag />}
           {hostChip}
           {current && (
             <button type="button" onClick={() => setBrowsing(false)} className="rounded-lg border border-card-border px-3 py-1 text-xs hover:border-gold/50">
@@ -415,7 +417,7 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
           w.live.map((s) => item(`live:${s.key}`, { kind: 'live', ref: s.key }, s.rsn, s.clan ? `${s.clan}, ${s.note.toLowerCase()}` : s.note)),
         )}
         {section(
-          'Replays',
+          w.recording === false ? 'Clips' : 'Replays',
           // The 3D replay first; a clip's video only when it has no replay.
           w.clips.flatMap((c) => {
             const sub = [c.rsn, c.clan].filter(Boolean).join(', ');
@@ -426,7 +428,13 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
         )}
         {nothing && (
           <p className="mt-6 text-sm text-text-muted [@media(max-height:320px)]:mt-3 [@media(max-height:320px)]:text-xs">
-            {w.signedIn ? 'Nobody is live and there are no recent clips in your clans. When someone goes live on Anvil, they show up here.' : 'Nobody is live on Anvil right now.'}
+            {w.recording === false
+              ? w.signedIn
+                ? 'No recent clips in your clans yet.'
+                : 'Nothing to watch here yet.'
+              : w.signedIn
+                ? 'Nobody is live and there are no recent clips in your clans. When someone goes live on Anvil, they show up here.'
+                : 'Nobody is live on Anvil right now.'}
           </p>
         )}
       </main>

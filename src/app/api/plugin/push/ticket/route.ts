@@ -13,6 +13,7 @@ import { compareVersions } from '@/lib/tileRequirementChecks';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { publicOrigin } from '@/lib/request-origin';
 import { pushEnabled } from '@/lib/serverInfo';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 const KEY = ticketKey(requireSecret('PLAYER_SESSION_SECRET', 'dev-player-secret'));
 const SOCKET_PATH = '/api/plugin/push/ws';
@@ -39,7 +40,8 @@ export const GET = withRequestScope(async function GET(request: Request) {
   // Only a character this login owns outright; an Anvil token never gets a Reel scope.
   if ((await pluginTokenClient(request)) === 'reel') {
     const character = await resolvePluginCharacter(request).catch(() => null);
-    if (!character || character.userId !== user.userId) return new NextResponse(null, { status: 204 });
+    // Recording off for this person (lib/recordingSwitch): nothing to hear, as for another's character.
+    if (!character || character.userId !== user.userId || !(await recordingOn(user.userId))) return new NextResponse(null, { status: 204 });
     const { ticket, expiresAt } = signTicket({ userId: user.userId, eventIds: [], teamId: null, me: true, reel: character.accountId }, KEY, Date.now());
     const url = process.env.PUSH_WS_URL || publicOrigin(request).replace(/^http/, 'ws') + SOCKET_PATH;
     return NextResponse.json({ url, ticket, expiresAt }, { headers: { 'Cache-Control': 'no-store' } });

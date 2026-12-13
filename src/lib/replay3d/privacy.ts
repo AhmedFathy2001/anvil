@@ -82,11 +82,11 @@ function scrubList(v: unknown): boolean {
   return changed;
 }
 
-/** Chat lines without private messages, and (World Hider on) without world numbers. */
-function scrubChat(v: unknown, world: boolean): unknown[] | null {
+/** Chat lines without private messages (unless the person shows them: `keepPm`), and (World Hider on) without world numbers. */
+function scrubChat(v: unknown, world: boolean, keepPm: boolean): unknown[] | null {
   if (!Array.isArray(v)) return null;
   return v
-    .filter((l) => !(Array.isArray(l) && PM_TYPES.has(l[0] as number)))
+    .filter((l) => keepPm || !(Array.isArray(l) && PM_TYPES.has(l[0] as number)))
     .map((l) => (world && Array.isArray(l) && typeof l[2] === 'string' ? [l[0], l[1], scrubWorld(l[2]), ...l.slice(3)] : l));
 }
 
@@ -117,9 +117,16 @@ export function partyOnly(frames: unknown[]): boolean {
  * The recorder already leaves these out; this holds for an older or altered plugin too. `hider`: World
  * Hider as the replay last said before these frames (null: never said, so world numbers go: fail closed).
  * Returns whether anything changed and World Hider as the frames leave it, to keep for the next ones.
- * `hiderOf`: World Hider in the stored settings a `{"$rl": hash}` names (null: not held).
+ * `hiderOf`: World Hider in the stored settings a `{"$rl": hash}` names (null: not held). `keepPm`: the person
+ * switched private messages on where this shows (lib/chatShowRules): their chat lines stay, World Hider
+ * still applying to them; the split private-message layer always goes.
  */
-export function scrubPrivate(frames: unknown[], hider: boolean | null = null, hiderOf: (hash: string) => boolean | null = () => null): { changed: boolean; hider: boolean | null } {
+export function scrubPrivate(
+  frames: unknown[],
+  hider: boolean | null = null,
+  hiderOf: (hash: string) => boolean | null = () => null,
+  keepPm = false,
+): { changed: boolean; hider: boolean | null } {
   let changed = false;
   let seen = hider;
   let world = hider !== false;
@@ -152,7 +159,7 @@ export function scrubPrivate(frames: unknown[], hider: boolean | null = null, hi
           } else if (world && scrubList(e[1])) changed = true;
         }
     if ('chat' in u) {
-      const c = scrubChat(u.chat, world);
+      const c = scrubChat(u.chat, world, keepPm);
       if (c && JSON.stringify(c) !== JSON.stringify(u.chat)) {
         u.chat = c;
         changed = true;
@@ -201,6 +208,7 @@ export function sanitizeLive(
   hider: boolean | null = null,
   hiderOf: (hash: string) => boolean | null = () => null,
   hiddenOpen: boolean | null = null,
+  keepPm = false,
 ): { changed: boolean; hider: boolean | null; hiddenOpen: boolean | null } {
   // Party members to the in-party flag first (the field filter below would drop pm, and the flag with it).
   let changed = partyOnly(frames);
@@ -276,6 +284,6 @@ export function sanitizeLive(
         if (c && typeof c === 'object' && !Array.isArray(c)) patch(c as Record<string, unknown>, false);
       }
   }
-  const s = scrubPrivate(frames, hider, hiderOf);
+  const s = scrubPrivate(frames, hider, hiderOf, keepPm);
   return { changed: s.changed || changed, hider: s.hider, hiddenOpen: open };
 }

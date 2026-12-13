@@ -167,8 +167,9 @@ export const CLIP_STORAGE_HREF = '/settings/posts#posts-clips';
 /** The words of each notice (user_notices kind 'clip-storage'). */
 export function clipStorageNoticeText(
   kind: 'warn80' | 'warn100' | 'expired' | 'refused' | 'full' | 'tape',
-  facts: { used: number; quota: number; graceDays?: number; expired?: number },
+  facts: { used: number; quota: number; graceDays?: number; expired?: number; /** false: recording is off for them (lib/recordingSwitch), so no word of replays. */ replays?: boolean },
 ): { title: string; body: string } {
+  const andReplays = facts.replays === false ? '' : ' and replays';
   const of = `${formatClipBytes(facts.used)} of ${formatClipBytes(facts.quota)}`;
   const days = facts.graceDays ?? Math.round(CLIP_EXPIRY_GRACE_MS / 86_400_000);
   switch (kind) {
@@ -177,13 +178,13 @@ export function clipStorageNoticeText(
     case 'warn100':
       return {
         title: 'Your clip storage is full',
-        body: `Your clip videos use ${of}. In ${days} days your oldest unpinned clip videos expire to make room; their cards and replays stay. Delete or pin clips to choose what goes.`,
+        body: `Your clip videos use ${of}. In ${days} days your oldest unpinned clip videos expire to make room; their cards${andReplays} stay. Delete or pin clips to choose what goes.`,
       };
     case 'expired': {
       const n = facts.expired ?? 0;
       return {
         title: n === 1 ? 'A clip video expired' : `${n} clip videos expired`,
-        body: `Your clip storage was over ${formatClipBytes(facts.quota)} for ${days} days, so your oldest unpinned ${n === 1 ? 'video was' : 'videos were'} removed. The clip cards and replays stay.`,
+        body: `Your clip storage was over ${formatClipBytes(facts.quota)} for ${days} days, so your oldest unpinned ${n === 1 ? 'video was' : 'videos were'} removed. The clip cards${andReplays} stay.`,
       };
     }
     case 'full':

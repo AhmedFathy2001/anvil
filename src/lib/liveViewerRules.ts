@@ -310,7 +310,7 @@ export function stepMoment(list: readonly LiveMoment[], ms: number, dir: 1 | -1)
 /** Follow (orbit behind who is followed), Their camera (the streamer's recorded view), Free (stays put). */
 export type LiveCamera = 'follow' | 'theirs' | 'free';
 export const LIVE_CAMERAS: readonly LiveCamera[] = ['follow', 'theirs', 'free'];
-export const LIVE_CAMERA_LABELS: Record<LiveCamera, string> = { follow: 'Follow', theirs: 'Their camera', free: 'Free' };
+export const LIVE_CAMERA_LABELS: Record<LiveCamera, string> = { follow: 'Chase cam', theirs: 'Their camera', free: 'Free' };
 
 /** V: the next preset, skipping Their camera when the stream recorded none. */
 export function nextCamera(cur: LiveCamera, hasTheirs: boolean): LiveCamera {
@@ -327,7 +327,7 @@ export interface FollowChoice {
   dead: boolean;
 }
 
-/** At most this many in the Who to follow list (keys 1 to 9). */
+/** At most this many in the Who to watch list (keys 1 to 9). */
 export const FOLLOW_MAX = 9;
 
 /**
@@ -482,7 +482,7 @@ export const LIVE_SHORTCUTS: readonly [string, string][] = [
   ['M', 'Mute'],
   ['1 to 3', 'Follow, their camera, free'],
   ['V', 'Next camera preset'],
-  ['Shift 1 to 9', 'Follow someone in the list'],
+  ['Shift 1 to 9', 'Watch someone in the list'],
   ['Tab', 'Follow the next player'],
   ['O', 'Pop out chat'],
   ['?', 'This list'],

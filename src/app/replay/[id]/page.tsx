@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import ReplayStudio from '@/components/studio/ReplayStudio';
 import type { ShareInfo } from '@/components/studio/panels';
+import { requireRecording } from '@/lib/recordingSwitch';
 
 type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ fixture?: string }> };
 
@@ -13,6 +14,8 @@ const validId = (raw: string) => (/^\d{1,10}$/.test(raw) && Number(raw) > 0 && N
  * clip's name never reaches a link preview.
  */
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  // Off for this viewer (lib/recordingSwitch): a 404, like a page that isn't there.
+  await requireRecording();
   const id = validId((await params).id);
   const image = id ? `/api/og/replay/${id}` : '/api/og/site';
   let title = 'Replay';
@@ -42,6 +45,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
  * `?fixture=1` (development only) draws a built-in sample instead, with no database or login.
  */
 export default async function ReplayPage({ params, searchParams }: Params) {
+  // Off for this viewer (lib/recordingSwitch): a 404, like a page that isn't there.
+  await requireRecording();
   const [{ id: raw }, sp] = await Promise.all([params, searchParams]);
   const id = validId(raw) ?? 0;
   const fixture = process.env.NODE_ENV !== 'production' && sp.fixture === '1';

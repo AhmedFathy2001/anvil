@@ -7,11 +7,14 @@ import { afterReplayStored } from '@/lib/clipRenders';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { refuseForeignCharacter } from '@/lib/pluginForeign';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
+import { recordingOn } from '@/lib/recordingSwitch';
+import { recordingPluginRefusal } from '@/lib/recordingPlugin';
 import { CLAN_KIND_HEADER, CLAN_SLUG_HEADER } from '@/lib/requestHeaderProof';
 import { storeLiveBatch } from '@/lib/liveStream';
 import { liveLowLatencyOn } from '@/lib/clipRules';
 import { LIVE_BATCH_MAX_BYTES, LIVE_BATCHES_PER_MIN, LIVE_BATCHES_PER_MIN_LOW, isLiveToken, parseLiveToken } from '@/lib/liveStreamRules';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
+import { readRegion } from '@/lib/reelBrowseRules';
 import type { AssetNeed } from '@/lib/replayAssets';
 import { storeSessionChunk } from '@/lib/replaySession';
 import { SESSION_CHUNK_MAX_BYTES, isSessionToken, parseSessionToken } from '@/lib/replaySessionRules';
@@ -32,6 +35,11 @@ import { SESSION_CHUNK_MAX_BYTES, isSessionToken, parseSessionToken } from '@/li
  *
  * A live stream's batch too (the plugin's "Go live", every 2 ticks), a v2 tape as well: token
  * "l<start ms>.<seq>.<end>.<key>" (lib/liveStreamRules). 200 { live: <watch key>, dup, need? }, 409 ended or Clips off, 410 another character's.
+ *
+ * RECORDING OFF for this person (lib/recordingSwitch), nothing is stored and the plugin is told so it backs
+ * off without losing anything (lib/recordingPlugin): a backlog chunk 429 (Reel keeps the file and tries
+ * again in an hour), anything else 409 { error: 'recording_off' } (not retried; Reel's next config read
+ * stops it recording).
  */
 export async function POST(request: Request) {
   // Uploaded by Anvil Reel, which holds OBS and the recorder, or an Anvil plugin from before it (lib/pluginClient).
@@ -40,6 +48,7 @@ export async function POST(request: Request) {
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const foreign = await refuseForeignCharacter(request);
   if (foreign) return foreign;
+  if (!(await recordingOn(auth.userId))) return recordingPluginRefusal(request);
   const token = request.headers.get('x-replay-token');
   if (token && isSessionToken(token)) return sessionChunk(request, auth.userId, token);
   if (token && isLiveToken(token)) return liveBatch(request, auth.userId, token);
@@ -120,7 +129,9 @@ async function liveBatch(request: Request, userId: number, token: string) {
   // A stream is always of one character: one the plugin user plays.
   const who = await liveCharacter(request, userId);
   if (!who) return NextResponse.json({ error: 'No character' }, { status: 409 });
-  const r = await storeLiveBatch(t, userId, who.accountId, who.clanId, body);
+  // Anvil Reel says where the streamer is (a map region id) for its Live tab; anything else is ignored.
+  const region = readRegion(request.headers.get('x-reel-region'));
+  const r = await storeLiveBatch(t, userId, who.accountId, who.clanId, body, Date.now(), region);
   return r.ok ? NextResponse.json({ live: r.key, dup: r.dup, ...needOf(r.need) }) : NextResponse.json({ error: r.error }, { status: r.status });
 }
 

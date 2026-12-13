@@ -11,6 +11,7 @@ import { isDiscordUserId } from '@/lib/discordActivityCallRules';
 import { mayWatch, streamByKey } from '@/lib/liveStream';
 import { clansOfPerson } from '@/lib/myClans';
 import { rateLimitByKey } from '@/lib/rate-limit';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 async function discordIdOf(userId: number): Promise<string | null> {
   const [u] = await db.select({ discordId: users.discordId }).from(users).where(eq(users.id, userId)).limit(1);
@@ -21,6 +22,8 @@ type Viewer = { userId: number; playerId: number | null } | null;
 
 /** Whether this viewer may watch `pick`: a stream on its own watch rule, a clip or replay on the clip feed's. */
 async function mayOpen(pick: WatchPick, viewer: Viewer): Promise<boolean> {
+  // Streams and replays are the recording module's (lib/recordingSwitch): off for this viewer, neither opens.
+  if (pick.kind !== 'clip' && !(await recordingOn(viewer?.userId ?? null))) return false;
   if (pick.kind === 'live') {
     const s = await streamByKey(pick.ref);
     return !!s && (await mayWatch(s, viewer?.userId ?? null, viewerIsClanInsider));
@@ -44,13 +47,16 @@ export async function GET(request: Request) {
   const viewer: Viewer = session ? { userId: session.userId, playerId: session.playerId ?? null } : null;
   const home = await activityHome(guild && /^\d{5,25}$/.test(guild) ? guild : null, viewer, viewerIsClanInsider);
   const mine = viewer ? await clansOfPerson(viewer.playerId, viewer.userId).catch(() => []) : [];
-  const clips = await watchClips([...(home.here ? [home.here.id] : []), ...mine.map((c) => c.id)], viewer);
+  const recording = await recordingOn(viewer?.userId ?? null);
+  const found = await watchClips([...(home.here ? [home.here.id] : []), ...mine.map((c) => c.id)], viewer);
+  // Off (lib/recordingSwitch): clips' own videos only, no scene replays.
+  const clips = recording ? found : found.filter((c) => c.video).map((c) => ({ ...c, replay: false }));
   let launch: WatchPick | null = null;
   const me = session ? await discordIdOf(session.userId) : null;
   if (me) {
     // A board or weekly launch (older buttons) has nothing of its own to show here: the list it is.
     const screen = await takeScreen(me);
-    if (screen?.kind === 'live') launch = { kind: 'live', ref: screen.key };
+    if (screen?.kind === 'live' && recording) launch = { kind: 'live', ref: screen.key };
   }
   let state = isInstanceId(instance) ? await callState(instance) : null;
   // The first one in the call to open it hosts it (once Discord says they're in the call).
@@ -71,6 +77,7 @@ export async function GET(request: Request) {
     me,
     launch,
     signedIn: !!session,
+    recording,
   });
 }
 

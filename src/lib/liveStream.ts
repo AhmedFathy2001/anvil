@@ -3,15 +3,17 @@ import { gzipSync } from 'node:zlib';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, eventParticipants, players, replaySessions, replayStreamBatches, replayStreams, replayStreamViewers, users } from '@/db/schema';
+import { accounts, clanMemberships, eventParticipants, players, replaySessions, replayLiveSuspensions, replayStreamBatches, replayStreams, replayStreamViewers, users } from '@/db/schema';
 import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { liveLowLatencyOn } from '@/lib/clipRules';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
+import { chatShown, filterChatKinds } from '@/lib/chatShowRules';
 import { hiddenGroups, sanitizeLive } from '@/lib/replay3d/privacy';
 import { noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
 import { putSettings, SETTINGS_REFS_MAX, tapeRefs } from '@/lib/replayAssetRules';
 import { readTape } from '@/lib/tapeCodec';
+import { batchHidden, trailAdd, TRAIL_HIDDEN } from '@/lib/reelBrowseRules';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import {
   LIVE_BATCH_MAX_BYTES,
@@ -36,6 +38,7 @@ import {
   type LiveToken,
   type LiveVisibility,
 } from '@/lib/liveStreamRules';
+import { suspended, suspendedMessage } from '@/lib/liveModRules';
 
 /**
  * Live streams, the database half (lib/liveStreamRules has the rules). Batches come from the plugin
@@ -72,7 +75,7 @@ function noteHiddenOpen(streamId: number, seq: number, open: boolean | null): vo
   for (const k of m.keys()) if (k < seq - 20) m.delete(k);
 }
 
-export async function storeLiveBatch(t: LiveToken, userId: number, accountId: number, clanId: number | null, gz: Buffer, now = Date.now()): Promise<BatchStore> {
+export async function storeLiveBatch(t: LiveToken, userId: number, accountId: number, clanId: number | null, gz: Buffer, now = Date.now(), region: number | null = null): Promise<BatchStore> {
   if (gz.length === 0 || gz.length > LIVE_BATCH_MAX_BYTES) return { ok: false, status: 413, error: 'Batch too large' };
   // A v2 tape (lib/reelTape). The ring keeps it as frames (v1 JSON): every viewer's read takes ticks out of
   // it, and it is gone within minutes, so it is never stored as sent.
@@ -82,8 +85,10 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   if (refs.rlFrames > SETTINGS_REFS_MAX) return { ok: false, status: 400, error: 'Too many settings references' };
   const sum = batchSummary(parsed.frames, t, now);
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
+  const hidden = batchHidden(parsed.frames) === true;
   // The interfaces the streamer keeps from viewers (read each batch: a change applies at once).
-  const hide = hiddenGroups((await getNotifyPrefs(userId)).clips.liveHide);
+  const clips = (await getNotifyPrefs(userId)).clips;
+  const hide = hiddenGroups(clips.liveHide);
   // Settings named by reference: the scrub below reads World Hider from the stored ones (one not held counts
   // as on: fail closed), then the values are put in for viewers (who fetch nothing else), only where they
   // change; one not held is left out.
@@ -94,7 +99,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   const out = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-stream'), ${userId})`);
     let [s] = await tx
-      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider })
+      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility })
       .from(replayStreams)
       .where(and(eq(replayStreams.userId, userId), eq(replayStreams.clientKey, t.startMs)))
       .limit(1);
@@ -104,6 +109,9 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
         .from(replayStreams)
         .where(and(eq(replayStreams.userId, userId), gte(replayStreams.createdAt, new Date(now - 86_400_000))));
       if (n >= LIVE_STREAMS_PER_DAY) return { ok: false as const, status: 429, error: 'Too many streams today' };
+      // Platform staff suspended their live (lib/liveStaff): no new stream until it runs out.
+      const [hold] = await tx.select({ until: replayLiveSuspensions.until }).from(replayLiveSuspensions).where(eq(replayLiveSuspensions.userId, userId)).limit(1);
+      if (suspended(hold, now)) return { ok: false as const, status: 403, error: suspendedMessage(hold!.until) };
       const prefs = await getNotifyPrefs(userId);
       if (!prefs.clips.on) return { ok: false as const, status: 409, error: 'Clips are off' };
       // One stream a character at a time: an older one still open is over.
@@ -127,16 +135,19 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
           lastMs: sum.toMs,
           lastSeenAt: new Date(now),
         })
-        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider });
+        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility });
     }
     if (s.accountId !== accountId) return { ok: false as const, status: 410, error: 'Another character’s stream' };
     // Batches travel on several threads: one sent before the last may land just after it.
     if (s.endedAt && now - s.endedAt.getTime() > 15_000) return { ok: false as const, status: 409, error: 'Stream ended' };
     // Made fit for viewers before it is kept: only the HUD fields viewers are sent, the hidden interfaces closed,
     // no private messages, and no world number unless World Hider was seen off (kept on the stream: a batch
-    // without the plugin settings goes by the last that had them) (lib/replay3d/privacy).
-    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider, (h) => hiders.get(h) ?? null, hide.size ? hiddenOpenAfter(s.id, t.seq - 1) : false);
+    // without the plugin settings goes by the last that had them) (lib/replay3d/privacy). Then only the chat
+    // the streamer shows on a stream like this one (lib/chatShowRules), whatever the plugin sent.
+    const show = chatShown(clips.liveChat, readLiveVisibility(s.visibility));
+    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider, (h) => hiders.get(h) ?? null, hide.size ? hiddenOpenAfter(s.id, t.seq - 1) : false, show.private);
     if (hide.size) noteHiddenOpen(s.id, t.seq, scrub.hiddenOpen);
+    if (filterChatKinds(parsed.frames as unknown[], show)) scrub.changed = true;
     putSettings(parsed.frames, settings);
     const data = gzipSync(Buffer.from(JSON.stringify(parsed)));
     if (data.length > LIVE_BATCH_MAX_BYTES) return { ok: false as const, status: 413, error: 'Batch too large' };
@@ -153,6 +164,9 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
         firstMs: sql`least(${replayStreams.firstMs}, ${sum.fromMs})`,
         lastMs: sql`greatest(${replayStreams.lastMs}, ${sum.toMs})`,
         lastSeenAt: new Date(now),
+        // Where the streamer is (the Live tab's "doing what"), at this batch's newest tick: read back only as of the delay.
+        // Hidden (Be right back) says nothing; the region the Reel sent otherwise.
+        ...(hidden || region != null ? { activityTrail: trailAdd(s.trail, hidden ? TRAIL_HIDDEN : region!, sum.toMs) } : {}),
         ...(t.end ? { endedAt: new Date(now) } : {}),
       })
       .where(eq(replayStreams.id, s.id));
@@ -175,6 +189,8 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   // A stream starting tidies the rest (the daily cron does too): quiet streams end, played-out rings go.
   if (opened) void purgeStreams(new Date(now)).catch((e: unknown) => log.warn('live-stream.purge-failed', { message: (e as Error).message }));
   if (!out.ok) return out;
+  // A stream that just opened tells its followers (lib/liveFollow): after the reply, never holding it up.
+  if (opened) void import('@/lib/liveFollow').then((m) => m.alertFollowers(out.key, now)).catch((e: unknown) => log.warn('live-follow.alert-failed', { message: (e as Error).message }));
   // Only now, the batch kept: what it names is marked seen, and what the site lacks is asked for.
   let need: AssetNeed = { img: [], rl: [] };
   try {
@@ -473,7 +489,7 @@ export async function liveNow(where: { clanId?: number; accountIds?: number[]; e
     .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
     .innerJoin(players, eq(players.id, accounts.playerId))
     .innerJoin(users, eq(users.id, replayStreams.userId))
-    .where(and(scope, isNull(replayStreams.endedAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS)), inArray(replayStreams.visibility, ['public', 'clan'])))
+    .where(and(scope, isNull(replayStreams.endedAt), isNull(replayStreams.hiddenAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS)), inArray(replayStreams.visibility, ['public', 'clan'])))
     .orderBy(desc(replayStreams.startedAt))
     .limit(limit * 2);
   return rows

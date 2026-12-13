@@ -7,8 +7,10 @@ import { parseReplay, replayOf } from '@/lib/clipReplay';
 import { partyOnly } from '@/lib/replay3d/privacy';
 import { rightsFor, streamClipById } from '@/lib/liveClips';
 import { mayEditSessionClip } from '@/lib/recordingAccess';
-import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
+import { filterChatKinds } from '@/lib/chatShowRules';
+import { recChatOf, replaySoundModeOf } from '@/lib/notifyPrefsStore';
 import { rateLimit } from '@/lib/rate-limit';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +21,9 @@ export const dynamic = 'force-dynamic';
  * (lib/clipRules ReplaySoundMode), the default for whoever watches.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   if (!(await rateLimit(request, 'replays-load', { limit: 60, windowMs: 60_000 })).ok) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: { 'Retry-After': '60' } });
   }
@@ -33,7 +38,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!parsed) return notFound();
   // Party members (older tapes) go as the in-party flag only.
   partyOnly(parsed.frames as unknown[]);
-  return NextResponse.json({ ...parsed, sound: await replaySoundModeOf(replay.userId) }, { headers: { 'Cache-Control': 'private, no-store' } });
+  // Only the chat its owner shows in recordings, as their switches stand now (lib/chatShowRules).
+  const [sound, show] = await Promise.all([replaySoundModeOf(replay.userId), recChatOf(replay.userId)]);
+  filterChatKinds(parsed.frames as unknown[], show);
+  return NextResponse.json({ ...parsed, sound }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 function notFound() {

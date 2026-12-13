@@ -10,6 +10,7 @@
  */
 
 import { clanDropKind, DEFAULT_CLAN_SCOPE, momentFields, momentSentence, type ClanScope, type Observation } from '@/lib/moments';
+import { normalizeChatChoices, type ChatChoices } from '@/lib/chatShowRules';
 import { LIVE_DELAY_DEFAULT, readLiveDelay, readLiveVisibility, type LiveVisibility } from '@/lib/liveStreamRules';
 import type { SupporterTierId } from '@/lib/supporterTiers';
 import { normalizeHide, type HideChoice } from '@/lib/replay3d/privacy';
@@ -88,6 +89,9 @@ export interface ClipPrefs {
   longSessions: boolean;
   /** Interfaces kept from live viewers (lib/replay3d/privacy HIDE_CHOICES): taken out on the server before a batch is kept. None by default. */
   liveHide: HideChoice[];
+  /** What chat shows on my live streams and in my recordings (lib/chatShowRules): only the kinds the person switched; the rest follow the defaults. */
+  liveChat: ChatChoices;
+  recChat: ChatChoices;
 }
 
 /** 'full': every recorded sound at the viewer's volume. 'heard': the recorded in-game volumes applied, as the player heard it. */
@@ -108,7 +112,7 @@ export function replayWindow(prefs: Pick<ClipPrefs, 'before' | 'after'>, momentA
   return { saveAt, back: saveAt - (momentAt - prefs.before * 1000) };
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false, liveLowLatency: false, longSessions: false, liveHide: [] };
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false, liveLowLatency: false, longSessions: false, liveHide: [], liveChat: {}, recChat: {} };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -163,6 +167,8 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     liveLowLatency: o.liveLowLatency === true,
     longSessions: o.longSessions === true,
     liveHide: normalizeHide(o.liveHide),
+    liveChat: normalizeChatChoices(o.liveChat),
+    recChat: normalizeChatChoices(o.recChat),
   };
 }
 

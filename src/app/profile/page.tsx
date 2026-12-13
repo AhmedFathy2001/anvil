@@ -20,6 +20,7 @@ import { db } from '@/db';
 import { findRosterSeats } from '@/lib/roster';
 import { and, eq, isNull } from 'drizzle-orm';
 import { verifyUser } from '@/lib/auth';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { avatarUrl } from '@/lib/discord-oauth';
 import { getClanDisplayName } from '@/lib/pluginConfig';
 import { buildLocker } from '@/lib/profileLocker';
@@ -166,6 +167,7 @@ export default async function ProfilePage({
           </div>
         )}
         <PersonProfile
+          recording={await recordingOn(session.userId)}
           // The Discord display name, and this is the one page it belongs on: /profile is private,
           // signed-in and yours. It is deliberately absent from /u/ and /p/, which are public.
           displayName={user.displayName}
@@ -304,7 +306,7 @@ export default async function ProfilePage({
         </span>
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <HostForFriendsButton />
-          <MyReplaysButton />
+          {(await recordingOn(session.userId)) && <MyReplaysButton />}
           <MySetupsButton />
           <SettingsButton />
         </span>

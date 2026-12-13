@@ -771,6 +771,8 @@ export const en = {
         'In RuneLite: **Configuration** (the wrench) → **Plugin Hub** → search **Anvil** → **Install**. The publisher is `AhmedFathy2001`.',
         'One plugin serves every clan — it always connects to `anvilosrs.com`, and signing in (next step) is what ties it to you and your clans. There is nothing clan-specific to download and no address to type in. Once installed, an **Anvil** button appears in the RuneLite sidebar, and its settings live under **Configuration → Anvil**.',
       ],
+      // Shown only while the recording module is open (lib/recordingSwitch): Anvil Reel isn't on the Plugin Hub before then.
+      reel: '**Want replays, live streams and clips too?** Those come from **Anvil Reel**, Anvil’s second plugin. Search **Anvil Reel** in the Plugin Hub, install it and press **Sign in with Discord** in its panel. It uses the same Anvil account and takes its settings from the site. What it does, and the steps, are in [Settings → In game → Get more from Anvil](/settings/in-game#get-more); OBS clips have [their own guide](/guide/clips).',
     },
 
     connect: {
@@ -3919,6 +3921,11 @@ export const en = {
         {
           term: 'A clan event',
           body: '**I’m going**, **Register** (or **Register on Anvil** when the host has questions) or **Answer the survey**, depending on the event.',
+        },
+        {
+          term: 'Discover',
+          requires: 'recording',
+          body: 'one small tip at the foot of the tab, about Anvil Reel or a part of Anvil you haven’t tried yet. **Hide** drops that tip, **Next tip** shows another, and right-click it to turn tips off. The same switch is in [Settings → In game](/settings/in-game#get-more).',
         },
       ],
     },

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { noStore, voiceGate } from '@/lib/voice/voiceGate';
 import { setVoicePrefs } from '@/lib/voice/voiceStore';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,6 +12,9 @@ export const dynamic = 'force-dynamic';
  * left it, and whether PC audio stays off public streams and replays others watch.
  */
 export async function PATCH(request: Request) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await voiceGate(request, 'voice-prefs', 30);
   if (g instanceof NextResponse) return g;
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
