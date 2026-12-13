@@ -30,7 +30,8 @@ import {
 test('scopes: unknown is refused, missing is the public one', () => {
   assert.equal(liveScope(null), 'everyone');
   assert.equal(liveScope('clan'), 'clan');
-  assert.equal(liveScope('following'), null);
+  assert.equal(liveScope('following'), 'following');
+  assert.equal(liveScope('followers'), null);
   assert.equal(clipScope(null), 'explore');
   assert.equal(clipScope('mine'), 'mine');
   assert.equal(clipScope('all'), null);

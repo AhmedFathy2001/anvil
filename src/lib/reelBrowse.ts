@@ -47,21 +47,32 @@ export interface LiveItem {
 }
 
 export async function browseLive(
-  opts: { scope: LiveScope; clanIds: readonly number[]; q: string; cursor: { ms: number; id: number } | null; limit: number },
+  opts: { scope: LiveScope; clanIds: readonly number[]; q: string; cursor: { ms: number; id: number } | null; limit: number; followIds?: readonly number[] },
   now = Date.now(),
 ): Promise<{ items: LiveItem[]; next: string | null }> {
   const clanIds = [...opts.clanIds];
+  const follows = [...(opts.followIds ?? [])];
+  // clan-scope: these clans (the viewer's own seats) -- streams started in them, by a character still seated there.
+  const inMyClans = () =>
+    and(
+      inArray(replayStreams.clanId, clanIds),
+      inArray(replayStreams.visibility, ['public', 'clan']),
+      inArray(replayStreams.accountId, db.select({ id: clanMemberships.accountId }).from(clanMemberships).where(and(inArray(clanMemberships.clanId, clanIds), isNull(clanMemberships.leftAt)))),
+    );
   const scope =
     opts.scope === 'everyone'
       ? eq(replayStreams.visibility, 'public')
-      : clanIds.length
-        ? and(
-            // clan-scope: these clans (the viewer's own seats) -- streams started in them, by a character still seated there.
-            inArray(replayStreams.clanId, clanIds),
-            inArray(replayStreams.visibility, ['public', 'clan']),
-            inArray(replayStreams.accountId, db.select({ id: clanMemberships.accountId }).from(clanMemberships).where(and(inArray(clanMemberships.clanId, clanIds), isNull(clanMemberships.leftAt)))),
-          )
-        : null;
+      : opts.scope === 'following'
+        ? follows.length
+          ? and(
+              // following: the streams of people the viewer follows, as they'd be listed anyway (public, or a clan stream of the viewer's clans).
+              inArray(replayStreams.userId, follows),
+              clanIds.length ? or(eq(replayStreams.visibility, 'public'), inMyClans()) : eq(replayStreams.visibility, 'public'),
+            )
+          : null
+        : clanIds.length
+          ? inMyClans()
+          : null;
   if (!scope) return { items: [], next: null };
   const c = opts.cursor;
   const rows = await db

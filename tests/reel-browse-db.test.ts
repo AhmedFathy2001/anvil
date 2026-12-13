@@ -97,6 +97,30 @@ test('Live: public streams for everyone; never a link stream, a clan stream outs
   assert.deepEqual((await live('clan', [clan.id])).items, []);
 });
 
+test('Live: following lists only followed streamers, by the same listing rules', async () => {
+  const [clan] = await db.insert(s.clans).values({ slug: 'followers', name: 'Followers' }).returning();
+  const fan = await person('Fan Fiona');
+  const pub = await person('Followed Pub');
+  const link = await person('Followed Link');
+  const clanner = await person('Followed Clan');
+  const other = await person('Not Followed');
+  await db.insert(s.clanMemberships).values({ clanId: clan.id, accountId: clanner.accountId, kind: 'member', source: 'test' });
+  await stream(pub);
+  await stream(link, { visibility: 'link' });
+  await stream(clanner, { visibility: 'clan', clanId: clan.id });
+  await stream(other);
+  for (const who of [pub, link, clanner]) await db.insert(s.liveFollows).values({ followerId: fan.userId, streamerId: who.userId });
+  const follow = await import('../src/lib/liveFollow.ts');
+  const ids = await follow.followedStreamerIds(fan.userId);
+  const page = (clanIds: number[]) => rb.browseLive({ scope: 'following', clanIds, q: '', cursor: null, limit: 30, followIds: ids }, now);
+  assert.deepEqual(names((await page([])).items), ['Followed Pub'], 'never a link stream, nor a clan stream outside the clan');
+  assert.deepEqual(names((await page([clan.id])).items), ['Followed Clan', 'Followed Pub'], 'a clan stream once in its clan');
+  assert.deepEqual((await rb.browseLive({ scope: 'following', clanIds: [], q: '', cursor: null, limit: 30, followIds: [] }, now)).items, [], 'following nobody, nothing');
+  // Banned: off the list.
+  await db.update(s.players).set({ banned: true }).where(eq(s.players.id, pub.playerId));
+  assert.deepEqual(names((await page([clan.id])).items), ['Followed Clan']);
+});
+
 test('Live: a search reads the streamer’s name only', async () => {
   await stream(await person('Searchable Sam'));
   assert.deepEqual(names((await live('everyone', [], 'searchable')).items), ['Searchable Sam']);
@@ -202,7 +226,8 @@ test('routes: every scope needs a Reel token, signed out is 401 (an Anvil token 
   const meRoute = await import('../src/app/api/reel/me/live/route.ts');
   assert.equal((await liveRoute.GET(reelReq('/api/reel/live'))).status, 401);
   assert.equal((await liveRoute.GET(reelReq('/api/reel/live?scope=clan'))).status, 401);
-  assert.equal((await liveRoute.GET(reelReq('/api/reel/live?scope=following'))).status, 400);
+  assert.equal((await liveRoute.GET(reelReq('/api/reel/live?scope=following'))).status, 401);
+  assert.equal((await liveRoute.GET(reelReq('/api/reel/live?scope=nope'))).status, 400);
   assert.equal((await clipsRoute.GET(reelReq('/api/reel/clips?scope=explore'))).status, 401);
   assert.equal((await clipsRoute.GET(reelReq('/api/reel/clips?scope=mine'))).status, 401);
 
@@ -214,6 +239,7 @@ test('routes: every scope needs a Reel token, signed out is 401 (an Anvil token 
   assert.equal((await clipsRoute.GET(reelReq('/api/reel/clips?scope=mine', reel))).status, 200);
   assert.equal((await clipsRoute.GET(reelReq('/api/reel/clips?scope=explore', reel))).status, 200);
   assert.equal((await liveRoute.GET(reelReq('/api/reel/live', reel))).status, 200);
+  assert.equal((await liveRoute.GET(reelReq('/api/reel/live?scope=following', reel))).status, 200);
   const me = await meRoute.GET(reelReq('/api/reel/me/live', reel));
   assert.equal(me.status, 200);
   const body = (await me.json()) as { live: { key: string; url: string } | null };
