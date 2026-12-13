@@ -5,6 +5,7 @@ import { sessionChunk } from '@/lib/replaySession';
 import { SESSION_MAX_CHUNKS } from '@/lib/replaySessionRules';
 
 import { noStore, notFound, recordingGate } from '../../../gate';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +19,9 @@ export const dynamic = 'force-dynamic';
  * window read: a few seeks fetch a few chunks each.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string; seq: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await recordingGate(request, 'sessions-chunk', 240, params, 'watch');
   if (g instanceof NextResponse) return g;
   const raw = (await params).seq;

@@ -9,6 +9,7 @@ import { sweepAssets } from '@/lib/replayAssets';
 import { purgeOldSessions } from '@/lib/replaySession';
 import { purgeVoice } from '@/lib/voice/voiceStore';
 import { pruneReplayProblems } from '@/lib/replayProblems';
+import { recordingSwitchOn } from '@/lib/recordingSwitch';
 
 // Daily: remind clans ahead of deletion (lib/eventMediaNotice), then delete the proof images of
 // events (and item hunts' drop screenshots, lib/huntMediaRetention) past their date (lib/eventMediaRetention) — 90 days after the end, and never sooner than a
@@ -50,20 +51,23 @@ export async function GET(request: Request) {
     const r = await purgeHuntMedia(h.id, { dryRun });
     if (r) hunts.push({ ...r, purgeAt: h.purgeAt.toISOString() });
   }
-  const sessions = await purgeOldSessions(now, { dryRun });
-  const streams = await purgeStreams(now, { dryRun });
+  // The recording module's own retention runs only while its switch is on (lib/recordingSwitch): off, it
+  // starts no new work, and what staff record meanwhile waits for the switch.
+  const recording = await recordingSwitchOn();
+  const sessions = recording ? await purgeOldSessions(now, { dryRun }) : { sessions: 0, skipped: 'recording_off' as const };
+  const streams = recording ? await purgeStreams(now, { dryRun }) : { batches: 0, skipped: 'recording_off' as const };
   // Voice tracks left without a session or clip (deleted, or the session's 90 days ran out), with their objects.
-  const voice = await purgeVoice(now, { dryRun }).catch((e: unknown) => {
+  const voice = !recording ? null : await purgeVoice(now, { dryRun }).catch((e: unknown) => {
     log.warn('media-retention.voice-failed', {}, e);
     return null;
   });
   // Shared info box images and plugin settings no tape has named for a session's 90 days and a week (lib/replayAssets).
-  const tapeAssets = await sweepAssets(now, { dryRun }).catch((e: unknown) => {
+  const tapeAssets = !recording ? null : await sweepAssets(now, { dryRun }).catch((e: unknown) => {
     log.warn('media-retention.tape-assets-failed', {}, e);
     return null;
   });
   // Replay rendering problems and viewers' reports of them (with screenshots): 30 days (lib/replayProblems).
-  const replayProblems = await pruneReplayProblems(now, { dryRun }).catch((e: unknown) => {
+  const replayProblems = !recording ? null : await pruneReplayProblems(now, { dryRun }).catch((e: unknown) => {
     log.warn('media-retention.replay-problems-failed', {}, e);
     return null;
   });

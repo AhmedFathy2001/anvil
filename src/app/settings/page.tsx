@@ -6,6 +6,7 @@ import CollapsibleSection from '@/components/CollapsibleSection';
 import QuickSettings from '@/components/QuickSettings';
 import { clansOfPerson } from '@/lib/myClans';
 import { quickSettingsFor } from '@/lib/quickSettingsRead';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { SettingsTitle } from './_ui';
 import { MemberSettingsSearch, SettingsCard } from './SettingsHub';
 
@@ -38,7 +39,7 @@ export default async function SettingsHome() {
         used to be in RuneLite, and now they follow you to every computer.
       </SettingsTitle>
 
-      <MemberSettingsSearch mainAccountId={main} />
+      <MemberSettingsSearch mainAccountId={main} recording={await recordingOn(session.userId)} />
 
       {quick && (
         <div className="mt-6">

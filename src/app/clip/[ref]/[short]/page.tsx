@@ -5,6 +5,7 @@ import ClipWatch from '@/components/live/ClipWatch';
 import { isNameRef, isPublicCode, readStartS } from '@/lib/liveViewerRules';
 
 import { ClipMissing, loadClip } from '../../loadClip';
+import { requireRecording } from '@/lib/recordingSwitch';
 
 type Params = { params: Promise<{ ref: string; short: string }>; searchParams: Promise<{ t?: string }> };
 
@@ -17,6 +18,8 @@ export const metadata: Metadata = { title: 'Clip on Anvil', robots: { index: fal
  * goes to the right address.
  */
 export default async function PublicClipPage({ params, searchParams }: Params) {
+  // Off for this viewer (lib/recordingSwitch): a 404, like a page that isn't there.
+  await requireRecording();
   const [{ ref, short }, sp] = await Promise.all([params, searchParams]);
   if (!isNameRef(ref) || !isPublicCode(short)) return <ClipMissing />;
   const got = await loadClip(short);

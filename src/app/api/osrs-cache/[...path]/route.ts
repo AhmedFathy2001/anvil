@@ -18,6 +18,7 @@ import { ReplayCache } from '@/lib/replay3d/cache';
 import { OSRS_CACHE_ROUTE } from '@/lib/replay3d/cachePaths';
 import { type CacheFs, serveCache } from '@/lib/replay3d/cacheServe';
 import { serverVersions } from '@/lib/replay3d/cacheVersionsFs';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -58,6 +59,9 @@ function musicOf(cacheId: number): Promise<number[]> {
 }
 
 export async function GET(request: NextRequest): Promise<Response> {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   // The RAW path, so nothing is decoded on the way: an encoded dot or slash simply fails to parse.
   const { pathname } = request.nextUrl;
   const prefix = `${OSRS_CACHE_ROUTE}/`;

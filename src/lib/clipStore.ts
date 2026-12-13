@@ -28,6 +28,7 @@ import { parseKinds } from '@/lib/emissionRouting';
 import { webhookIdOf } from '@/lib/webhookPool';
 import { issueReplayToken } from '@/lib/clipReplay';
 import { lateObsKeeps } from '@/lib/clipRenderRules';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 /**
  * The clips table (lib/clipRules decides, this keeps). A clip is handed to the plugin as a token;
@@ -132,6 +133,9 @@ export async function clipsForPush(opts: {
 }): Promise<ClipReply> {
   const { userId, accountId, clanId, prefs, candidates, now } = opts;
   if (!prefs.on || candidates.length === 0) return { clips: [], replays: [], clipSkips: [] };
+  // Recording off for this person (lib/recordingSwitch): no replay-only clips. OBS clips still go, for an
+  // Anvil plugin from before Reel that saves them (their replay upload is refused, lib/recordingPlugin).
+  if (!prefs.obs && !(await recordingOn(userId))) return { clips: [], replays: [], clipSkips: [] };
   // Per PERSON, not per character: two clients on one PC share one OBS, which tells every client
   // about every save. A second character's moment near a held clip folds into it, so only one client
   // is ever asked to save. Locked per person so two clients' pushes landing together can't both start one.

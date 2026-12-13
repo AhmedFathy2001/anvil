@@ -7,6 +7,7 @@ import { rateLimit } from '@/lib/rate-limit';
 import { bad, idParam, noStore, notFound, readCappedBytes, voiceGate } from '@/lib/voice/voiceGate';
 import { VOICE_SEGMENT_MAX_BYTES, VOICE_TRACK_MAX_SEGMENTS } from '@/lib/voice/voiceRules';
 import { segmentBytes, storeSegment } from '@/lib/voice/voiceStore';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,9 @@ const seqParam = (raw: string) => (/^\d{1,4}$/.test(raw) && Number(raw) < VOICE_
  * segment already held answers ok.
  */
 export async function PUT(request: Request, { params }: Params) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await voiceGate(request, 'voice-upload', 20);
   if (g instanceof NextResponse) return g;
   const p = await params;
@@ -49,6 +53,9 @@ export async function PUT(request: Request, { params }: Params) {
  * they keep it off public replays). Never cached: a kept copy would skip this check.
  */
 export async function GET(request: Request, { params }: Params) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   if (!(await rateLimit(request, 'voice-segment', { limit: 240, windowMs: 60_000 })).ok) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: { 'Retry-After': '60', ...noStore } });
   }

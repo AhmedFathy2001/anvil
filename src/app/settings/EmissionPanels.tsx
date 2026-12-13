@@ -652,7 +652,8 @@ function PrefGroup({ title, id, summary, children }: { title: string; id?: strin
 }
 
 /** "What your plugin posts" — the switches and floors that used to be RuneLite config items. */
-export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView }) {
+/** `recording`: the recording module is open to them (lib/recordingSwitch); off, the Clips section is left out. */
+export function PluginPostsPanel({ initial, recording = true }: { initial: EmissionSettingsView; recording?: boolean }) {
   const { view, busy, error, patch } = useEmissions(initial);
   const p = view.notifyPrefs;
   const save = (change: Partial<NotifyPrefs>) => patch({ notifyPrefs: change });
@@ -836,6 +837,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
 
       <AnnounceKindsEditor mode="personal" value={p.announce} inherited={view.clanKinds} busy={busy} onSave={(a) => save({ announce: a as PersonalKinds })} />
 
+      {recording && (
       <PrefGroup title="Clips" summary={!p.clips.on ? 'Off' : p.clips.obs ? 'On, with OBS video' : 'On'} id="posts-clips">
         <PrefRow
           title="Anvil Reel"
@@ -1003,6 +1005,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           <Switch checked={p.clips.perWindow} onChange={(v) => void savePerWindow(v)} disabled={busy || !p.clips.on || !p.clips.obs} label="I play on more than one client" />
         </PrefRow>
       </PrefGroup>
+      )}
 
       <PrefGroup title="Screenshot privacy" summary="Which chat is left out of screenshots." id="screenshot-privacy">
         <p className="max-w-[70ch] text-[12.5px] text-text-muted">

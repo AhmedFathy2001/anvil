@@ -133,6 +133,8 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         { href: '/staff/lab', label: 'Tile lab', icon: '⚗', matchPrefix: true },
         // The chat lines every plugin parses (lib/chatPatterns) and game-mode lines (lib/modeLines): tabs.
         { href: '/staff/chat-patterns', label: 'Chat lines', icon: '✎', matchPrefix: true, alsoMatch: ['/staff/mode-lines'] },
+        // The recording module's switch: replays, live, voice and Anvil Reel (lib/recordingSwitch).
+        { href: '/staff/recording', label: 'Recording and live', icon: '●', matchPrefix: true },
         // Clips of streamed events (lib/highlights), with the ones hosts let Anvil promote.
         { href: '/staff/highlights', label: 'Stream highlights', icon: '▶', matchPrefix: true },
         // Read-only, and shown to support too: seeing what was done is the least dangerous thing an

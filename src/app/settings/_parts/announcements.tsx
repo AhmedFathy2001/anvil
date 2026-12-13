@@ -7,6 +7,7 @@ import { AnnouncementsGeneral, PluginPostsPanel } from '../EmissionPanels';
 import { NeedsCharacter } from '../_none';
 import { SettingsBlock, SettingsGroup, SettingsRow } from '../_ui';
 import { settingsSession } from '@/app/settings/settingsSession';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 /** The page's sections, as the strip under the title links them (ids also used by lib/memberSettingsIndex). */
 const JUMPS = [
@@ -26,10 +27,13 @@ const JUMPS = [
  */
 export async function PostsGroups() {
   const session = await settingsSession();
-  const [view, supporter] = await Promise.all([
+  const [view, supporter, recording] = await Promise.all([
     session.playerId ? emissionSettingsView(session.userId, session.playerId) : Promise.resolve(null),
     supporterForUser(session.userId),
+    // The recording module (lib/recordingSwitch): off for them, its Clips section isn't shown.
+    recordingOn(session.userId),
   ]);
+  const jumps = recording ? JUMPS : JUMPS.filter((j) => j.id !== 'posts-clips');
 
   return (
     <>
@@ -39,7 +43,7 @@ export async function PostsGroups() {
         <>
           <nav aria-label="Discord posts sections" className="mb-6 flex flex-wrap items-center gap-x-1 gap-y-2 text-[13px]">
             <span className="mr-1 text-text-dim">Jump to:</span>
-            {JUMPS.map((j) => (
+            {jumps.map((j) => (
               <a
                 key={j.id}
                 href={`#${j.id}`}
@@ -55,7 +59,7 @@ export async function PostsGroups() {
             note="These used to be in RuneLite: they now follow you to every computer, and to every clan."
           >
             <SettingsBlock>
-              <PluginPostsPanel initial={view} />
+              <PluginPostsPanel initial={view} recording={recording} />
             </SettingsBlock>
           </SettingsGroup>
           <SettingsGroup title="Where your posts go" id="where-posts-go">

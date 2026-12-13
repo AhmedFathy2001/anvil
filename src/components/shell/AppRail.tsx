@@ -57,6 +57,8 @@ interface Props {
   friends: { live: { id: number; name: string; href: string }[]; total: number } | null;
   /** Streams running now that this person may see listed (lib/replayHome liveNowCount): a count on Live now. */
   liveCount?: number;
+  /** The recording module is open to this person (lib/recordingSwitch): off, Your replays and Live now are left out. */
+  recording?: boolean;
   /**
    * On one of Anvil's own pages, the clan the rail keeps showing (the last one visited, else the
    * first of theirs): `clan` is that clan and `prefix` its address, so its links still go there.
@@ -80,7 +82,7 @@ interface Props {
  * slides in from the left, under a slim top bar that keeps the clan, the bell and you in view. It is
  * one element rather than two so a page's section (RailSlot) has one place to render into.
  */
-export default function AppRail({ clan, places, user, clanPages, staff, platform, guideLibrary, profileHref, friends, liveCount = 0, away = null }: Props) {
+export default function AppRail({ clan, places, user, clanPages, staff, platform, guideLibrary, profileHref, friends, liveCount = 0, recording = true, away = null }: Props) {
   const here = useClanRelativePath();
   const pathname = usePathname() ?? '/';
   const prefix = useClanPrefixValue();
@@ -179,8 +181,8 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
         {signedIn && link('/challenges', 'Challenges', <SwordsIcon />)}
         {/* Scene replays (app/replays): your recordings, replay clips and streams, one click away
             instead of typed addresses. Live now (app/live) shows a count while someone you may watch streams. */}
-        {signedIn && link('/replays', 'Your replays', <ReplayIcon />)}
-        {link('/live', 'Live now', <LiveIcon />, {
+        {recording && signedIn && link('/replays', 'Your replays', <ReplayIcon />)}
+        {recording && link('/live', 'Live now', <LiveIcon />, {
           exact: true,
           hint: liveCount > 0 ? `${liveCount} streaming now` : 'Players streaming their game on Anvil',
           after:
@@ -441,7 +443,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
         </ClanLink>
         <span className="flex-1" />
         {/* Phones: the drawer hides the rail, so a stream going on still shows in the bar. */}
-        {liveCount > 0 && (
+        {recording && liveCount > 0 && (
           <ClanLink
             href="/live"
             className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] font-semibold text-accent-red"

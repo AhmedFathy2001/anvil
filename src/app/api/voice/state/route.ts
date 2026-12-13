@@ -4,6 +4,7 @@ import { pushEnabled } from '@/lib/serverInfo';
 import { clipsBucket } from '@/lib/storage';
 import { voiceGate, noStore } from '@/lib/voice/voiceGate';
 import { voicePrefs, voiceTarget } from '@/lib/voice/voiceStore';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +14,9 @@ export const dynamic = 'force-dynamic';
  * your voice choices, and whether this deployment can carry live voice and keep recordings.
  */
 export async function GET(request: Request) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await voiceGate(request, 'voice-state', 40);
   if (g instanceof NextResponse) return g;
   const [target, prefs] = await Promise.all([voiceTarget(g.userId), voicePrefs(g.userId)]);

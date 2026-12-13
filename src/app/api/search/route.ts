@@ -13,6 +13,7 @@ import { isCreatorSpace, streamsEvents } from '@/lib/creatorSpaces';
 import { FEATURES } from '@/lib/features';
 import { clansOfPerson } from '@/lib/myClans';
 import { searchMemberSettings } from '@/lib/memberSettingsIndex';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,7 +60,7 @@ export async function GET(request: Request) {
   };
 
   // Your own settings: the same everywhere, so no clan.
-  const you: SearchResult[] = searchMemberSettings(q, 5).map((e) => ({
+  const you: SearchResult[] = searchMemberSettings(q, 5, { recording: await recordingOn() }).map((e) => ({
     id: `you-${e.id}`,
     label: e.label,
     detail: 'Your settings',

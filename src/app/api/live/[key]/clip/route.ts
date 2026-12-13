@@ -5,6 +5,7 @@ import { readClipLength } from '@/lib/liveViewerRules';
 import { rateLimitByKey } from '@/lib/rate-limit';
 
 import { noStore, streamGate } from '../gate';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,9 @@ export const dynamic = 'force-dynamic';
  * a short readable path under the streamer's name, any other a long unguessable code.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ key: string }> }) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await streamGate(request, 'live-clip', 20, params);
   if (g instanceof NextResponse) return g;
   if (g.userId == null) return NextResponse.json({ error: 'Sign in to clip.' }, { status: 401, headers: noStore });

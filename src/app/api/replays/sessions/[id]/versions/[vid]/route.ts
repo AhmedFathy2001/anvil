@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { deleteVersion, saveVersion } from '@/lib/recordingAccess';
 
 import { noStore, notFound, recordingGate } from '../../../gate';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,6 +15,9 @@ const vidOf = async (params: P['params']) => {
 
 /** PUT /api/replays/sessions/:id/versions/:vid — saves over a version: its owner any, a mod their own. */
 export async function PUT(request: Request, { params }: P) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await recordingGate(request, 'sessions-write', 20, params, 'edit');
   if (g instanceof NextResponse) return g;
   const vid = await vidOf(params);
@@ -24,6 +28,9 @@ export async function PUT(request: Request, { params }: P) {
 
 /** DELETE /api/replays/sessions/:id/versions/:vid — deletes a version (never the recording): its owner any, a mod their own. */
 export async function DELETE(request: Request, { params }: P) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   const g = await recordingGate(request, 'sessions-write', 20, params, 'edit');
   if (g instanceof NextResponse) return g;
   const vid = await vidOf(params);

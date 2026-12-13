@@ -2,6 +2,7 @@ import ClanLink from '@/components/ClanLink';
 import { livePath } from '@/lib/liveViewerRules';
 import { liveNow, type LiveNow as LiveNowRow } from '@/lib/liveStream';
 import { delayLabel } from '@/lib/liveStreamRules';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 /**
  * "Watch live": the streams running of a clan (its home), a character (its profile) or an event's
@@ -9,6 +10,8 @@ import { delayLabel } from '@/lib/liveStreamRules';
  * (lib/liveStream liveNow): public ones, and a clan's own to people inside it. Nothing when none.
  */
 export default async function LiveStreams({ where, place, title = 'Watch live', className = '' }: { where: { clanId?: number; accountIds?: number[]; eventId?: number }; place: { clanId: number | null; insider: boolean }; title?: string; className?: string }) {
+  // The recording module is off for this viewer (lib/recordingSwitch): nothing to watch.
+  if (!(await recordingOn().catch(() => false))) return null;
   let rows: LiveNowRow[] = [];
   try {
     rows = await liveNow(where, place);

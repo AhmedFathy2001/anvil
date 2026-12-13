@@ -3,6 +3,7 @@ import { log } from '@/lib/logger';
 import { rateLimit, rateLimitByKey } from '@/lib/rate-limit';
 import { LIMITS, MAX_BATCH_BYTES, parseBatch, readCappedText } from '@/lib/replayProblemRules';
 import { recordProblemBatch } from '@/lib/replayProblems';
+import { recordingApiGate } from '@/lib/recordingSwitch';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,6 +18,9 @@ const done = (status = 204) => new Response(null, { status });
  * Often sent by sendBeacon, which never reads the answer: bad input is a quiet 204 too.
  */
 export async function POST(request: Request) {
+  // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
+  const recordingOff = await recordingApiGate();
+  if (recordingOff) return recordingOff;
   try {
     const session = await verifyUser();
     const rl = session?.userId
