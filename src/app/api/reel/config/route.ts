@@ -24,6 +24,9 @@ export const dynamic = 'force-dynamic';
  * POST /api/reel/config { session: boolean } — Start or Stop in Reel's panel (or its REC box): Record
  * session follows, so /settings and the panel agree.
  *
+ * POST /api/reel/config { liveClanChat: true } — Reel's old "Clan chat on public live" switch, sent once by
+ * a Reel that had it on: clan chat on live streams turns on here, unless the person has set it on /settings.
+ *
  * RECORDING OFF (lib/recordingSwitch, for this person): GET answers 200 with `recording: false` and every
  * switch off (Reel then records, streams and clips nothing, and says recording isn't open yet); POST
  * changes nothing, 409 { error: 'recording_off' }. With it on, GET carries `recording: true`.
@@ -64,7 +67,13 @@ export async function POST(request: Request) {
   const rl = await rateLimit(request, `plugin-rec:${user.userId}`, { limit: 20, windowMs: 60_000 });
   if (!rl.ok) return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rl) });
   if (!(await recordingOn(user.userId))) return NextResponse.json({ error: 'recording_off', recording: false }, { status: 409 });
-  const body = (await request.json().catch(() => null)) as { session?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { session?: unknown; liveClanChat?: unknown } | null;
+  if (body?.liveClanChat === true) {
+    const prefs = await getNotifyPrefs(user.userId);
+    const clan = typeof prefs.clips.liveChat.clan === 'boolean' ? prefs.clips.liveChat.clan : true;
+    if (prefs.clips.liveChat.clan !== clan) await setNotifyPrefs(user.userId, { ...prefs, clips: { ...prefs.clips, liveChat: { ...prefs.clips.liveChat, clan } } });
+    return NextResponse.json({ ok: true, liveClanChat: clan });
+  }
   if (typeof body?.session !== 'boolean') return NextResponse.json({ error: 'session (boolean) required' }, { status: 400 });
   const prefs = await getNotifyPrefs(user.userId);
   if (prefs.clips.session !== body.session) await setNotifyPrefs(user.userId, { ...prefs, clips: { ...prefs.clips, session: body.session } });

@@ -8,6 +8,7 @@ import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { liveLowLatencyOn } from '@/lib/clipRules';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
+import { chatShown, filterChatKinds } from '@/lib/chatShowRules';
 import { hiddenGroups, sanitizeLive } from '@/lib/replay3d/privacy';
 import { noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
 import { putSettings, SETTINGS_REFS_MAX, tapeRefs } from '@/lib/replayAssetRules';
@@ -85,7 +86,8 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
   const hidden = batchHidden(parsed.frames) === true;
   // The interfaces the streamer keeps from viewers (read each batch: a change applies at once).
-  const hide = hiddenGroups((await getNotifyPrefs(userId)).clips.liveHide);
+  const clips = (await getNotifyPrefs(userId)).clips;
+  const hide = hiddenGroups(clips.liveHide);
   // Settings named by reference: the scrub below reads World Hider from the stored ones (one not held counts
   // as on: fail closed), then the values are put in for viewers (who fetch nothing else), only where they
   // change; one not held is left out.
@@ -96,7 +98,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   const out = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-stream'), ${userId})`);
     let [s] = await tx
-      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail })
+      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility })
       .from(replayStreams)
       .where(and(eq(replayStreams.userId, userId), eq(replayStreams.clientKey, t.startMs)))
       .limit(1);
@@ -129,16 +131,19 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
           lastMs: sum.toMs,
           lastSeenAt: new Date(now),
         })
-        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail });
+        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility });
     }
     if (s.accountId !== accountId) return { ok: false as const, status: 410, error: 'Another character’s stream' };
     // Batches travel on several threads: one sent before the last may land just after it.
     if (s.endedAt && now - s.endedAt.getTime() > 15_000) return { ok: false as const, status: 409, error: 'Stream ended' };
     // Made fit for viewers before it is kept: only the HUD fields viewers are sent, the hidden interfaces closed,
     // no private messages, and no world number unless World Hider was seen off (kept on the stream: a batch
-    // without the plugin settings goes by the last that had them) (lib/replay3d/privacy).
-    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider, (h) => hiders.get(h) ?? null, hide.size ? hiddenOpenAfter(s.id, t.seq - 1) : false);
+    // without the plugin settings goes by the last that had them) (lib/replay3d/privacy). Then only the chat
+    // the streamer shows on a stream like this one (lib/chatShowRules), whatever the plugin sent.
+    const show = chatShown(clips.liveChat, readLiveVisibility(s.visibility));
+    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider, (h) => hiders.get(h) ?? null, hide.size ? hiddenOpenAfter(s.id, t.seq - 1) : false, show.private);
     if (hide.size) noteHiddenOpen(s.id, t.seq, scrub.hiddenOpen);
+    if (filterChatKinds(parsed.frames as unknown[], show)) scrub.changed = true;
     putSettings(parsed.frames, settings);
     const data = gzipSync(Buffer.from(JSON.stringify(parsed)));
     if (data.length > LIVE_BATCH_MAX_BYTES) return { ok: false as const, status: 413, error: 'Batch too large' };

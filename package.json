@@ -295,7 +295,8 @@
     "test:sessionbuffer": "npx tsx --test --test-concurrency=4 tests/replay-session-buffer.test.ts tests/replay-session-player.test.ts tests/replay3d-follow-areas.test.ts",
     "test:replaytape-db": "npx tsx --test --test-concurrency=1 tests/replay-tape-db.test.ts",
     "test:reeltape": "npx tsx --test tests/reel-tape.test.ts",
-    "test:recordingswitch": "npx tsx --test tests/recording-switch.test.ts && npx tsx --test --test-concurrency=1 tests/recording-switch-db.test.ts"
+    "test:recordingswitch": "npx tsx --test tests/recording-switch.test.ts && npx tsx --test --test-concurrency=1 tests/recording-switch-db.test.ts",
+    "test:chatshow": "npx tsx --test tests/chat-show-rules.test.ts"
   },
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0",

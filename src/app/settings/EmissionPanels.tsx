@@ -39,6 +39,7 @@ import { useDialog } from '@/components/Confirm';
 import { Switch } from './_client';
 import { SUPPORTER_HREF } from './_ui';
 import { HIDE_CHOICES, HIDE_KEYS } from '@/lib/replay3d/privacy';
+import { CHAT_KINDS, CHAT_KIND_LABELS, chatShown } from '@/lib/chatShowRules';
 import { LIVE_DELAYS, LIVE_VISIBILITIES, LIVE_VISIBILITY_LABELS, delayLabel, readLiveDelay, readLiveVisibility } from '@/lib/liveStreamRules';
 
 const KIND_LABELS: Record<string, string> = HOOK_KIND_LABELS;
@@ -970,6 +971,27 @@ export function PluginPostsPanel({ initial, recording = true }: { initial: Emiss
           </div>
         </PrefRow>
         <PrefRow
+          title="What chat shows on stream"
+          hint={`Each kind of chat line, on your live streams and in your recordings and clips. Live starts from what suits ${p.clips.liveVis === 'public' ? 'a public stream' : 'a stream your clan or a link opens'}: clan chat shows on clan and link streams, not public ones. Private messages are the lines as your chat box shows them, never what you are typing. With World Hider on, world numbers stay hidden in every line.`}
+        >
+          <div className="grid shrink-0 grid-cols-[auto_auto_auto] items-center gap-x-4 gap-y-1.5 text-[13px]">
+            <span />
+            <span className="text-[12px] text-text-muted">Live</span>
+            <span className="text-[12px] text-text-muted">Recordings</span>
+            {CHAT_KINDS.map((k) => {
+              const live = chatShown(p.clips.liveChat, p.clips.liveVis);
+              const rec = chatShown(p.clips.recChat, 'rec');
+              return (
+                <div key={k} className="contents">
+                  <span>{CHAT_KIND_LABELS[k]}</span>
+                  <Switch checked={live[k]} onChange={(v) => saveClips({ liveChat: { ...p.clips.liveChat, [k]: v } })} disabled={busy || !p.clips.on} label={`${CHAT_KIND_LABELS[k]} on live streams`} />
+                  <Switch checked={rec[k]} onChange={(v) => saveClips({ recChat: { ...p.clips.recChat, [k]: v } })} disabled={busy || !p.clips.on} label={`${CHAT_KIND_LABELS[k]} in recordings`} />
+                </div>
+              );
+            })}
+          </div>
+        </PrefRow>
+        <PrefRow
           title="Sound in my replays"
           hint="All game sound plays every sound your replay recorded. As I heard it keeps the music, sound effect and area sound volumes you had set in game. Anyone watching can still change it for themselves."
         >
@@ -983,7 +1005,7 @@ export function PluginPostsPanel({ initial, recording = true }: { initial: Emiss
           />
         </PrefRow>
         <p className="max-w-[70ch] text-[12.5px] text-text-muted">
-          Replays capture what your screen showed, including other players&rsquo; chat and names. Private messages are never captured, and with the World Hider plugin on neither is your world. They stay private to you until you share them. Turn them off in the plugin with its Scene replays switch.
+          Replays capture what your screen showed, including other players&rsquo; chat and names. Private messages are left out unless you show them above, and with the World Hider plugin on your world never is. They stay private to you until you share them. Turn them off in the plugin with its Scene replays switch.
         </p>
         <PrefRow
           title="Share my clips with my clan"

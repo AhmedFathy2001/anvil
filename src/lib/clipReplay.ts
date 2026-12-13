@@ -1,9 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clipReplays, clips } from '@/db/schema';
+import { filterChatKinds } from '@/lib/chatShowRules';
+import { recChatOf } from '@/lib/notifyPrefsStore';
+import { scrubPrivate } from '@/lib/replay3d/privacy';
 
 /**
  * Scene replays: every clip order also hands the plugin a replay token. The plugin answers with its
@@ -45,12 +48,26 @@ export async function storeReplay(token: string, userId: number, accountId: numb
   if (now - row.createdAt.getTime() > REPLAY_TOKEN_TTL_MS) return { ok: false, status: 410, error: 'Replay token expired' };
   const parsed = parseReplay(gz);
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
+  // Kept scrubbed (lib/replay3d/privacy): the split private-message layer always goes, private lines unless the
+  // owner's recording switch shows them now (lib/chatShowRules). Serving filters again by the switches then.
+  const data = (await scrubClipReplay(parsed, userId)) ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
   const done = await db
     .update(clipReplays)
-    .set({ data: gz, bytes: gz.length, ticks: parsed.frames.length, uploadedAt: new Date(now) })
+    .set({ data, bytes: data.length, ticks: parsed.frames.length, uploadedAt: new Date(now) })
     .where(and(eq(clipReplays.clipId, row.clipId), isNull(clipReplays.uploadedAt)))
     .returning({ clipId: clipReplays.clipId });
   return done.length ? { ok: true, clipId: row.clipId, ticks: parsed.frames.length } : { ok: false, status: 410, error: 'Replay already saved' };
+}
+
+/**
+ * A clip replay made fit to keep, in place: no split private-message layer, private lines only behind the
+ * owner's recording switch, no chat kind they switched off. World numbers go only where the replay's own
+ * settings say World Hider was on (serving and renders scrub them as before). Whether anything changed.
+ */
+export async function scrubClipReplay(parsed: Replay, ownerId: number): Promise<boolean> {
+  const show = await recChatOf(ownerId);
+  const s = scrubPrivate(parsed.frames as unknown[], false, () => false, show.private);
+  return filterChatKinds(parsed.frames as unknown[], show) || s.changed;
 }
 
 /**
