@@ -22,7 +22,8 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # here at BUILD time, not only in the runner below. CI passes it; local builds leave it unset.
 ARG GIT_SHA=dev
 ENV GIT_SHA=$GIT_SHA
-RUN npm run build
+# next build type-checks the whole app, which has outgrown Node's default ~4 GB heap.
+RUN NODE_OPTIONS=--max-old-space-size=6144 npm run build
 # The game-cache update job (scripts/osrs-cache/update.ts), run by the box's cron from this image
 # (deploy/cron/osrs-cache-update.sh): one file, bundled, so the runtime needs no TypeScript. seek-bzip
 # stays outside (it is loaded through createRequire) and is copied in below.
