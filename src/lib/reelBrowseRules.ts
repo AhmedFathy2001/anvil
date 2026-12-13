@@ -3,8 +3,9 @@
 
 import { placeName } from '@/lib/studio/sessionPlayer';
 import { isRecordingTip } from '@/lib/recordingSwitchRules';
+import { LIVE_FOLLOW_SCOPE } from '@/lib/liveFollowRules';
 
-export type LiveScope = 'everyone' | 'clan';
+export type LiveScope = 'everyone' | 'clan' | typeof LIVE_FOLLOW_SCOPE;
 export type ClipScope = 'mine' | 'clan' | 'explore';
 
 /** A page of rows (Reel asks about 15 at a time). */
@@ -19,7 +20,7 @@ export const THUMB_W_DEFAULT = 128;
 
 
 export function liveScope(v: string | null): LiveScope | null {
-  return v == null || v === '' || v === 'everyone' ? 'everyone' : v === 'clan' ? 'clan' : null;
+  return v == null || v === '' || v === 'everyone' ? 'everyone' : v === 'clan' ? 'clan' : v === LIVE_FOLLOW_SCOPE ? LIVE_FOLLOW_SCOPE : null;
 }
 
 export function clipScope(v: string | null): ClipScope | null {
