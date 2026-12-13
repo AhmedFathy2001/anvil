@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-import { noStore, voiceGate } from '@/lib/voice/voiceGate';
+import { noStore, voiceDroppedGate, voiceGate } from '@/lib/voice/voiceGate';
 import { setVoicePrefs } from '@/lib/voice/voiceStore';
 import { recordingApiGate } from '@/lib/recordingSwitch';
 
@@ -12,6 +12,9 @@ export const dynamic = 'force-dynamic';
  * left it, and whether PC audio stays off public streams and replays others watch.
  */
 export async function PATCH(request: Request) {
+  // Voice is dropped (lib/voice/voiceDropped): not there.
+  const dropped = voiceDroppedGate();
+  if (dropped) return dropped;
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
   const recordingOff = await recordingApiGate();
   if (recordingOff) return recordingOff;

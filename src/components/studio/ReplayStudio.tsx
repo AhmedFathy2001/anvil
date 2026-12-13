@@ -66,6 +66,7 @@ import StudioTracks from '@/components/voice/StudioTracks';
 import { withoutRanges } from '@/lib/voice/voiceRules';
 import { useStudioVoice } from '@/components/voice/useStudioVoice';
 import { useCinematicCamera } from './useCinematicCamera';
+import { voiceOn } from '@/lib/voice/voiceDropped';
 
 const TICK = 600;
 const SPEEDS = [0.25, 0.5, 1, 2] as const;
@@ -1465,7 +1466,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   };
 
   // Each track on its own (lib/voice): the replays' recorded voice in the preview, every track at the studio's settings.
-  const voiceKinds = useStudioVoice({ segs, lengths, scenes, clock, playing: playing && !job, speed, settings: draft.audio, enabled: !fixture });
+  const voiceKinds = useStudioVoice({ segs, lengths, scenes, clock, playing: playing && !job, speed, settings: draft.audio, enabled: !fixture && voiceOn() });
 
   const transport = (overlayed: boolean) => (
     <Transport
@@ -1489,7 +1490,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       onFullscreen={toggleFullscreen}
       aspect={ASPECT_SHORT[aspect]}
       overlay={overlayed}
-      tracks={<StudioTracks clock={clock} total={total} settings={draft.audio} onChange={(a) => setDraft((d) => ({ ...d, audio: a }))} voiceKinds={voiceKinds} />}
+      tracks={<StudioTracks clock={clock} total={total} settings={draft.audio} onChange={(a) => setDraft((d) => ({ ...d, audio: a }))} voiceKinds={voiceOn() ? voiceKinds : []} />}
     />
   );
 

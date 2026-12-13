@@ -105,7 +105,9 @@ test('the trail keeps the last few changes and never goes back in time', () => {
 test('the Discover line: Anvil for someone without it, otherwise a site feature', () => {
   assert.match(discoverTip(false, 3).text, /Plugin Hub/);
   const seen = new Set([0, 1, 2, 3].map((d) => discoverTip(true, d).url));
-  assert.equal(seen.size, 4);
+  // Three: the voice tip is gone while voice is dropped (lib/voice/voiceDropped).
+  assert.equal(seen.size, 3);
+  assert.ok(!seen.has('/live/voice'));
   for (const d of [0, 1, 2, 3]) assert.doesNotMatch(discoverTip(true, d).text, /Plugin Hub/);
 });
 

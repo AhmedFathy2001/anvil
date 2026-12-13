@@ -21,6 +21,8 @@ import { SessionLoader } from '@/lib/studio/sessionLoader';
 import { BUILT_MAX, CUT_MAX_MS, SEEK_SETTLE_MS, STEP_MS, TICK_STEP_MS, WARM_MAX, chapterAt, chapters as chaptersOf, clampInOut, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wallClock, warmOrder, windowIndexAt, windowsAhead, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
 
 import TrackMixer from '@/components/voice/TrackMixer';
+import { PictureButton } from '@/components/spectate/PictureControls';
+import { PictureColours, PortraitOverlay, PortraitSheetFor, usePortrait, useSpectateView } from '@/components/spectate/SpectateView';
 import { useRecordedVoice } from '@/components/voice/useVoice';
 import { useDialog } from '@/components/Confirm';
 
@@ -30,6 +32,7 @@ import MomentFinder, { type FoundStretch } from './MomentFinder';
 import { IconButton, primaryBtn, selectSm, toolBtn } from './ui';
 import RecordingBar, { type RecordingView } from './RecordingBar';
 import { useSequenceDraft } from './useSequenceDraft';
+import { voiceOn } from '@/lib/voice/voiceDropped';
 
 export interface SessionView {
   id: number;
@@ -209,6 +212,16 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
   useEffect(() => {
     live.current = { slots, active, playing, speed, dur, startMs, sessionLive: session.live, following, editing };
   });
+  // A phone held upright: the portrait layout (components/spectate), and the viewer's own picture.
+  const portrait = usePortrait();
+  const portraitRef = useRef(portrait);
+  useEffect(() => {
+    portraitRef.current = portrait;
+  }, [portrait]);
+  const notPortrait = useCallback(() => !portraitRef.current, []);
+  const activeScene = useCallback(() => scenes.current[live.current.active] ?? null, []);
+  const view = useSpectateView(activeScene, { portrait, phone: portrait, followCrop: true });
+  const shownHide = useMemo(() => (view.hiddenGroups.length ? new Set(view.hiddenGroups) : undefined), [view.hiddenGroups]);
 
   // The session's chunks, fetched and decoded by the page and held (lib/studio/sessionLoader): every
   // stretch is joined from them, so a seek waits on building the scene, never on the network. A page
@@ -784,7 +797,8 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <main className="relative min-h-[240px] flex-1 overflow-hidden bg-black" data-testid="session-stage">
+        <PictureColours v={view} />
+        <main className={`relative overflow-hidden bg-black ${portrait ? 'h-[50vh] min-h-[300px] shrink-0' : 'min-h-[240px] flex-1'}`} data-testid="session-stage" data-picture-stage="">
           {slots.map((w, i) => {
             if (!w) return null;
             // From the held chunks; not built until they are all in (the buffering note shows meanwhile).
@@ -806,6 +820,10 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
                   shareKey={`session:${session.id}`}
                   startAt={startMs + firstShown[i]}
                   onScene={onScenes[i]}
+                  hud={view.recordedHud}
+                  hide={shownHide}
+                  fillFrame={portrait}
+                  pointer={notPortrait}
                   retries={STRETCH_RETRIES}
                   onFailed={onFails[i]}
                 />
@@ -827,7 +845,9 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
               </div>
             )
           )}
+          {portrait && <PortraitOverlay v={view} rsn={rec.ownerName || session.name} camera="Camera follows" />}
         </main>
+        {portrait && <PortraitSheetFor v={view} />}
 
         <aside className="flex max-h-[45vh] w-full shrink-0 flex-col border-t border-card-border bg-brown-dark lg:max-h-none lg:w-72 lg:border-l lg:border-t-0" aria-label="Moments and clips">
           {finding && editing ? (
@@ -971,7 +991,8 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
             ))}
           </div>
           <SoundControls heardDefault={ownerHeard} />
-          {rec.rights.owner && <SessionVoice sessionId={session.id} startMs={startMs} clock={clock} scene={() => scenes.current[live.current.active] ?? null} speed={() => live.current.speed} />}
+          {!portrait && <PictureButton rsn={rec.ownerName || 'the player'} settings={view.settings} state={view.picture} />}
+          {rec.rights.owner && voiceOn() && <SessionVoice sessionId={session.id} startMs={startMs} clock={clock} scene={() => scenes.current[live.current.active] ?? null} speed={() => live.current.speed} />}
           <ReplayProblemButton scene={() => scenes.current[live.current.active] ?? null} sessionId={session.id} at={sessionMsOf} surface="session" />
           {editing && (
           <div role="group" aria-label="Clip the last" className="inline-flex items-center overflow-hidden rounded border border-card-border">

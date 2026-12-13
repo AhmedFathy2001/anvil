@@ -4,7 +4,7 @@ import { verifyUser } from '@/lib/auth';
 import { publicClipFor } from '@/lib/clipFeed';
 import { replayOf } from '@/lib/clipReplay';
 import { rateLimit } from '@/lib/rate-limit';
-import { bad, idParam, noStore, notFound, readCappedBytes, voiceGate } from '@/lib/voice/voiceGate';
+import { bad, idParam, noStore, notFound, readCappedBytes, voiceDroppedGate, voiceGate } from '@/lib/voice/voiceGate';
 import { VOICE_SEGMENT_MAX_BYTES, VOICE_TRACK_MAX_SEGMENTS } from '@/lib/voice/voiceRules';
 import { segmentBytes, storeSegment } from '@/lib/voice/voiceStore';
 import { recordingApiGate } from '@/lib/recordingSwitch';
@@ -22,6 +22,9 @@ const seqParam = (raw: string) => (/^\d{1,4}$/.test(raw) && Number(raw) < VOICE_
  * segment already held answers ok.
  */
 export async function PUT(request: Request, { params }: Params) {
+  // Voice is dropped (lib/voice/voiceDropped): not there.
+  const dropped = voiceDroppedGate();
+  if (dropped) return dropped;
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
   const recordingOff = await recordingApiGate();
   if (recordingOff) return recordingOff;
@@ -53,6 +56,9 @@ export async function PUT(request: Request, { params }: Params) {
  * they keep it off public replays). Never cached: a kept copy would skip this check.
  */
 export async function GET(request: Request, { params }: Params) {
+  // Voice is dropped (lib/voice/voiceDropped): not there.
+  const dropped = voiceDroppedGate();
+  if (dropped) return dropped;
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
   const recordingOff = await recordingApiGate();
   if (recordingOff) return recordingOff;

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { isVoiceKind } from '@/lib/voice/voiceRules';
-import { bad, noStore, voiceGate } from '@/lib/voice/voiceGate';
+import { bad, noStore, voiceDroppedGate, voiceGate } from '@/lib/voice/voiceGate';
 import { createTrack, voicePrefs } from '@/lib/voice/voiceStore';
 import { recordingApiGate } from '@/lib/recordingSwitch';
 
@@ -12,6 +12,9 @@ export const dynamic = 'force-dynamic';
  * sessions, for this run of the voice page: 200 {id}. PC audio only once you have accepted its warning.
  */
 export async function POST(request: Request) {
+  // Voice is dropped (lib/voice/voiceDropped): not there.
+  const dropped = voiceDroppedGate();
+  if (dropped) return dropped;
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
   const recordingOff = await recordingApiGate();
   if (recordingOff) return recordingOff;

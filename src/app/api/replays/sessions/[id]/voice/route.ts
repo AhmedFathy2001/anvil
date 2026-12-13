@@ -4,11 +4,15 @@ import { deleteSessionVoice, sessionVoice, voiceBytes } from '@/lib/voice/voiceS
 
 import { noStore, sessionGate } from '../../gate';
 import { recordingApiGate } from '@/lib/recordingSwitch';
+import { voiceDroppedGate } from '@/lib/voice/voiceGate';
 
 export const dynamic = 'force-dynamic';
 
 /** GET /api/replays/sessions/:id/voice — your session's voice tracks and their segments (tape ms), and the bytes they hold. */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // Voice is dropped (lib/voice/voiceDropped): not there.
+  const dropped = voiceDroppedGate();
+  if (dropped) return dropped;
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
   const recordingOff = await recordingApiGate();
   if (recordingOff) return recordingOff;
@@ -20,6 +24,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
 /** DELETE /api/replays/sessions/:id/voice — deletes the session's audio now; the replay stays. */
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // Voice is dropped (lib/voice/voiceDropped): not there.
+  const dropped = voiceDroppedGate();
+  if (dropped) return dropped;
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
   const recordingOff = await recordingApiGate();
   if (recordingOff) return recordingOff;

@@ -79,11 +79,16 @@ import {
 } from '@/lib/liveViewerRules';
 
 import type { LiveLayerSlots } from '@/components/liveLayer/slots';
+import { PictureButton } from '@/components/spectate/PictureControls';
+import { PictureColours, PortraitOverlay, PortraitSheetFor, usePortrait, useSpectateView, withHidden } from '@/components/spectate/SpectateView';
+import StreamerPointer from '@/components/spectate/StreamerPointer';
+import { spectateLine } from '@/lib/spectateRules';
 
 import LiveHostBar, { LiveHostBadge, type LiveHost, type LiveVoiceKind } from './LiveHostBar';
 import { InstantReplayButton, InstantReplayStage, InstantReplayStatus, useInstantReplay } from './InstantReplay';
 import { LivePollOverlay } from './LivePolls';
 import LiveRail, { Diamond, LIVE_REPORT_EVENT } from './LiveRail';
+import { voiceOn } from '@/lib/voice/voiceDropped';
 
 /** A random id this browser keeps for the stream, only so the viewer count counts it once. */
 function viewerId(): string {
@@ -190,6 +195,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
+  // A phone held upright: the portrait layout (components/spectate), its own interface over a tall crop.
+  const portrait = usePortrait() && !full;
+  const portraitRef = useRef(portrait);
 
   const st = useRef({
     held: null as LooseReplay | null,
@@ -966,7 +974,15 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   useEffect(() => {
     endedRef.current = ended;
   }, [ended]);
-  const pointerOn = useCallback(() => !endedRef.current, []);
+  // Portrait: the recorded mouse belongs to the player's landscape window, not the tall crop.
+  useEffect(() => {
+    portraitRef.current = portrait;
+  }, [portrait]);
+  const pointerOn = useCallback(() => !endedRef.current && !portraitRef.current, []);
+  // The viewer's picture (components/spectate): settings applied to the scene, the portrait crop and interface.
+  const activeScene = useCallback(() => st.current.scenes[st.current.active], []);
+  const view = useSpectateView(activeScene, { portrait, phone, followCrop: camera === 'theirs' });
+  const shownHide = useMemo(() => withHidden(hideSet, view.hiddenGroups), [hideSet, view.hiddenGroups]);
 
   const following = follows.find((c) => c.key === (followKey ?? follows[0]?.key)) ?? null;
   const showRail = !theatre && !full;
@@ -993,7 +1009,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     <div ref={root} className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="live-player" data-theatre={theatre ? '1' : undefined}>
       {/* Hidden: the stage's picture, streamed in for picture in picture. */}
       <video ref={pipVideo} muted playsInline className="hidden" aria-hidden />
-      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 sm:gap-3 ${full || embed ? 'h-0 overflow-hidden border-0' : 'h-14'}`} data-testid="live-header">
+      <PictureColours v={view} />
+      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 sm:gap-3 ${full || embed || (portrait && hasStage) ? 'h-0 overflow-hidden border-0' : 'h-14'}`} data-testid="live-header">
         {onBack ? (
           <button type="button" onClick={onBack} className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="What’s on">
             <Icon name="back" size={15} />
@@ -1008,7 +1025,10 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         <LiveAvatar name={initial.rsn} avatar={who?.avatar} rankIcon={who?.rankIcon} size={34} className="max-sm:hidden" />
         <div className="min-w-0 max-sm:flex-1">
           <div className="flex min-w-0 items-center gap-2">
-            <h1 className="min-w-0 truncate text-[15px] font-semibold leading-tight">{initial.rsn}</h1>
+            <h1 className="min-w-0 truncate text-[15px] font-semibold leading-tight">
+              <span className="font-normal text-text-muted max-sm:hidden">Spectate </span>
+              {initial.rsn}
+            </h1>
             {!ended && live ? (
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-accent-red px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white" data-testid="live-pill">
                 <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
@@ -1028,11 +1048,18 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                 <span className="max-sm:hidden">,</span>
               </ClanLink>
             )}
-            <span className="truncate max-sm:hidden" data-testid="live-delay">
+            <span className="truncate max-sm:hidden lg:hidden" data-testid="live-delay">
               {[who?.clan ? delay.toLowerCase() : delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`].filter(Boolean).join(', ')}
+            </span>
+            {/* What Spectate is, plainly (lib/spectateRules): the game only, no camera, no voice. */}
+            <span className="hidden truncate lg:inline" data-testid="spectate-line">
+              {spectateLine(initial.rsn)}
             </span>
           </p>
         </div>
+        <span className="hidden shrink-0 items-center gap-1.5 rounded-full border border-card-border px-2.5 py-0.5 text-xs text-text-muted lg:inline-flex">
+          {[delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`].filter(Boolean).join(', ')}
+        </span>
         {host && <LiveHostBadge role={host.role} live={!ended && live} viewers={viewers} />}
         {layer?.header}
         {camPlace === 'header' && !layer?.hideControls && <span className="ml-2 flex items-center gap-2">{cameraControls(false)}</span>}
@@ -1050,7 +1077,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
               {!layer?.hideControls && <SoundControls heardDefault={ownerHeard} />}
             </>
           )}
-          {!embed && <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />}
+          {/* Voice is dropped (lib/voice/voiceDropped): Spectate has no voice. */}
+          {!embed && voiceOn() && <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />}
           <span aria-hidden className="mx-0.5 h-5 w-px bg-card-border max-sm:hidden" />
           <span className="flex items-center gap-1.5 max-sm:hidden">
             <SquareBtn label="Theatre (T)" on={theatre} onClick={() => setTheatre((t) => !t)} testid="live-theatre">
@@ -1096,7 +1124,11 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
 
       <div className={`flex min-h-0 flex-1 ${showRail ? 'max-lg:flex-col' : ''}`}>
         <div className={`flex min-w-0 flex-col ${showRail ? 'max-lg:flex-none lg:flex-1' : 'flex-1'}`}>
-          <main className={`relative overflow-hidden bg-black ${showRail ? 'max-lg:aspect-video max-lg:max-h-[45vh] lg:min-h-[240px] lg:flex-1' : 'min-h-[240px] flex-1'}`} data-testid="live-stage">
+          <main
+            className={`relative overflow-hidden bg-black ${portrait && hasStage ? 'h-[50vh] min-h-[300px] shrink-0' : showRail ? 'max-lg:aspect-video max-lg:max-h-[45vh] lg:min-h-[240px] lg:flex-1' : 'min-h-[240px] flex-1'}`}
+            data-testid="live-stage"
+            data-picture-stage=""
+          >
             {slots.map((w, i) =>
               w ? (
                 <div key={w.n} data-slot={i} className={`absolute inset-0 isolate ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
@@ -1111,8 +1143,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                     idle={i !== active}
                     shareKey={`live:${key}`}
                     onScene={i === 0 ? onScene0 : onScene1}
-                    hide={hideSet}
-                    hud={!ended}
+                    hide={shownHide}
+                    hud={!ended && view.recordedHud}
+                    fillFrame={portrait}
                     plugins={!ended}
                     pointer={pointerOn}
                     cameraKey={false}
@@ -1137,6 +1170,24 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             )}
             {!ended && !pip && <InstantReplayStage r={replay} />}
             {!ended && !pip && <LivePollOverlay streamKey={key} />}
+            {portrait && hasStage && (
+              <PortraitOverlay
+                v={view}
+                rsn={initial.rsn}
+                camera={camera === 'theirs' ? 'Camera follows' : camera === 'follow' ? `Following ${following?.name ?? 'someone'}` : 'Free camera'}
+                back={
+                  onBack ? (
+                    <button type="button" onClick={onBack} aria-label="What’s on" className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white">
+                      <Icon name="back" size={16} />
+                    </button>
+                  ) : (
+                    <ClanLink href="/live" aria-label="Live now" className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white">
+                      <Icon name="back" size={16} />
+                    </ClanLink>
+                  )
+                }
+              />
+            )}
             {toast && !ended && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
             {help && <LiveShortcuts onClose={() => setHelp(false)} />}
             {ended && <EndedCard streamKey={key} rsn={initial.rsn} who={who} signedIn={signedIn} loggedOut={loggedOut} started={started} sessionId={sessionId} />}
@@ -1159,6 +1210,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             {!ended && layer?.stage}
           </main>
           {!ended && layer?.underStage}
+          {portrait && hasStage && <PortraitSheetFor v={view} />}
 
           {!ended && (slots[0] || slots[1]) && !layer?.hideControls && (
             <footer className="relative z-20 shrink-0 border-t border-card-border bg-brown-dark px-3 pb-2 pt-1.5" data-testid="live-controls">
@@ -1234,6 +1286,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                   {camPlace === 'footer' && <span className="flex items-center gap-2">{cameraControls(true)}</span>}
                   <InstantReplayButton r={replay} />
                   {!full && <HideMenu value={hideChoices} onChange={setHideChoices} />}
+                  {!portrait && <PictureButton rsn={initial.rsn} settings={view.settings} state={view.picture} />}
                   <button
                     type="button"
                     onClick={() => void clipThis()}
@@ -1257,8 +1310,12 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           )}
         </div>
         {showRail && (
-          <div className="min-h-0 w-full max-lg:flex-1 max-lg:border-t max-lg:border-card-border lg:w-[330px] lg:shrink-0">
-            <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} extraTabs={ended ? undefined : layer?.railTabs} initialExtra={layer?.railInitialTab} />
+          <div className="flex min-h-0 w-full flex-col max-lg:flex-1 max-lg:border-t max-lg:border-card-border lg:w-[330px] lg:shrink-0">
+            <div className="min-h-0 flex-1">
+              <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} extraTabs={ended ? undefined : layer?.railTabs} initialExtra={layer?.railInitialTab} />
+            </div>
+            {/* Streamers belong on their own platform (lib/spectateRules): the way to link a channel. */}
+            {!phone && host?.role !== 'owner' && <StreamerPointer compact className="m-2 max-lg:hidden lg:border-l lg:border-card-border" />}
           </div>
         )}
       </div>

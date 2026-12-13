@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-import { bad, idParam, noStore, notFound, voiceGate } from '@/lib/voice/voiceGate';
+import { bad, idParam, noStore, notFound, voiceDroppedGate, voiceGate } from '@/lib/voice/voiceGate';
 import { VOICE_SEGMENT_MAX_MS } from '@/lib/voice/voiceRules';
 import { addTrackMute } from '@/lib/voice/voiceStore';
 import { recordingApiGate } from '@/lib/recordingSwitch';
@@ -12,6 +12,9 @@ export const dynamic = 'force-dynamic';
  * the recording plays it silent. Long mutes come in pieces (the page sends one every few minutes).
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  // Voice is dropped (lib/voice/voiceDropped): not there.
+  const dropped = voiceDroppedGate();
+  if (dropped) return dropped;
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
   const recordingOff = await recordingApiGate();
   if (recordingOff) return recordingOff;

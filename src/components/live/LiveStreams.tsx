@@ -5,11 +5,11 @@ import { delayLabel } from '@/lib/liveStreamRules';
 import { recordingOn } from '@/lib/recordingSwitch';
 
 /**
- * "Watch live": the streams running of a clan (its home), a character (its profile) or an event's
+ * "Spectate now" (lib/spectateRules): the Anvil plugin's live views running of a clan (its home), a character (its profile) or an event's
  * players (its page), linking to their watch pages. Only streams that may be listed there
  * (lib/liveStream liveNow): public ones, and a clan's own to people inside it. Nothing when none.
  */
-export default async function LiveStreams({ where, place, title = 'Watch live', className = '' }: { where: { clanId?: number; accountIds?: number[]; eventId?: number }; place: { clanId: number | null; insider: boolean }; title?: string; className?: string }) {
+export default async function LiveStreams({ where, place, title = 'Spectate now', className = '' }: { where: { clanId?: number; accountIds?: number[]; eventId?: number }; place: { clanId: number | null; insider: boolean }; title?: string; className?: string }) {
   // The recording module is off for this viewer (lib/recordingSwitch): nothing to watch.
   if (!(await recordingOn().catch(() => false))) return null;
   let rows: LiveNowRow[] = [];
@@ -25,7 +25,7 @@ export default async function LiveStreams({ where, place, title = 'Watch live', 
         <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-accent-red" />
         {title}
         <ClanLink href="/live" className="ml-auto text-xs font-normal text-gold hover:underline">
-          Everyone live
+          Live now
         </ClanLink>
       </h2>
       <ul className="flex flex-wrap gap-2">

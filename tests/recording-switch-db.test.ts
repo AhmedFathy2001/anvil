@@ -157,7 +157,6 @@ test('site APIs: off, 403 { error: "recording_off" } to players; staff get throu
   for (const [name, call] of [
     ['replays/mine', (u: number) => callRoute(mine.GET as never, { userId: u, method: 'GET' })],
     ['live/[key]', (u: number) => callRoute(live.GET as never, { userId: u, method: 'GET', params: { key: 'abcdefgh' } })],
-    ['voice/live/ticket', (u: number) => callRoute(ticket.GET as never, { userId: u, method: 'GET' })],
     ['replays/sessions', (u: number) => callRoute(sessions.GET as never, { userId: u, method: 'GET' })],
   ] as const) {
     const off = await call(member);
@@ -166,6 +165,8 @@ test('site APIs: off, 403 { error: "recording_off" } to players; staff get throu
     const ok = await call(staff);
     assert.notEqual(ok.json.error, 'recording_off', `${name} for staff`);
   }
+  // Voice is dropped (lib/voice/voiceDropped): its routes are not there for anyone, switch or no switch.
+  for (const u of [member, staff]) assert.equal((await callRoute(ticket.GET as never, { userId: u, method: 'GET' })).status, 404, 'voice/live/ticket');
   await stored(null);
 });
 
