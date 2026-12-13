@@ -1026,7 +1026,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         <div className="min-w-0 max-sm:flex-1">
           <div className="flex min-w-0 items-center gap-2">
             <h1 className="min-w-0 truncate text-[15px] font-semibold leading-tight">
-              <span className="font-normal text-text-muted max-sm:hidden">Spectate </span>
+              {!layer?.video && <span className="font-normal text-text-muted max-sm:hidden">Spectate </span>}
               {initial.rsn}
             </h1>
             {!ended && live ? (
@@ -1051,10 +1051,12 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             <span className="truncate max-sm:hidden lg:hidden" data-testid="live-delay">
               {[who?.clan ? delay.toLowerCase() : delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`].filter(Boolean).join(', ')}
             </span>
-            {/* What Spectate is, plainly (lib/spectateRules): the game only, no camera, no voice. */}
-            <span className="hidden truncate lg:inline" data-testid="spectate-line">
-              {spectateLine(initial.rsn)}
-            </span>
+            {/* What Spectate is, plainly (lib/spectateRules): the game only, no camera, no voice. Not on a page with their own video. */}
+            {!layer?.video && (
+              <span className="hidden truncate lg:inline" data-testid="spectate-line">
+                {spectateLine(initial.rsn)}
+              </span>
+            )}
           </p>
         </div>
         <span className="hidden shrink-0 items-center gap-1.5 rounded-full border border-card-border px-2.5 py-0.5 text-xs text-text-muted lg:inline-flex">
@@ -1315,7 +1317,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
               <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} extraTabs={ended ? undefined : layer?.railTabs} initialExtra={layer?.railInitialTab} />
             </div>
             {/* Streamers belong on their own platform (lib/spectateRules): the way to link a channel. */}
-            {!phone && host?.role !== 'owner' && <StreamerPointer compact className="m-2 max-lg:hidden lg:border-l lg:border-card-border" />}
+            {!phone && host?.role !== 'owner' && !layer?.video && <StreamerPointer compact className="m-2 max-lg:hidden lg:border-l lg:border-card-border" />}
           </div>
         )}
       </div>

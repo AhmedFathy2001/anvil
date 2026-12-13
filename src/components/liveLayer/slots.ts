@@ -19,6 +19,7 @@ export interface RailExtraTab {
  *   underStage  between the stage and the controls (the sync bar and the gear row)
  *   railTabs    the rail's extra tabs (Stats, Inspect, Catch me up)
  *   hideControls the 3D picture's own controls hidden (the embed page while their video is on stage)
+ *   video       the streamer is live on their own channel here: the page is theirs, not Spectate (no Spectate wording)
  */
 export interface LiveLayerSlots {
   attach?: (source: LiveTapeSource) => () => void;
@@ -28,4 +29,5 @@ export interface LiveLayerSlots {
   railTabs?: RailExtraTab[];
   railInitialTab?: string;
   hideControls?: boolean;
+  video?: boolean;
 }

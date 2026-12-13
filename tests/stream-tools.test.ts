@@ -20,12 +20,14 @@ import {
   parseGameTime,
   parseLayers,
   parseStreamCommand,
+  pickKillStats,
   readTally,
   replyFor,
   statsAsOf,
   TALLY_MAX_KILLS,
   type StreamStats,
 } from '../src/lib/streamTools/rules.ts';
+import type { LiveStats } from '../src/lib/liveLayer/stats.ts';
 import { signTwitchExtJwt, twitchExtConfig, twitchExtOriginOk, verifyTwitchExtJwt } from '../src/lib/streamTools/twitchExt.ts';
 import { StreamOverlayRooms, parseStreamOverlayNotice, STREAM_OVERLAY_NUDGE } from '../src/lib/push/streamOverlayRoom.ts';
 import { parseChatCommand, joinTriggerOf } from '../src/lib/twitchBot/wire.ts';
@@ -166,6 +168,64 @@ test('overlay payload: a switched-off layer sends nothing of its own', () => {
   assert.equal(all.splits!.rows[0].ahead, true);
   assert.equal(all.drop!.icon, '/img/items/11286.png');
   assert.equal(all.board!.done, 10);
+});
+
+/** The layer's summary of a stream: three Vorkath kills, the newest with HP splits against the best. */
+const LAYER: LiveStats = {
+  kills: 3,
+  focus: {
+    npcId: 8061,
+    name: 'Vorkath',
+    kills: 3,
+    bestMs: 84_000,
+    averageMs: 90_400,
+    recent: [96_000, 84_000, 91_200],
+    pbMs: null,
+    splits: [
+      { label: 'To 75%', now: 20_000, best: 21_000, diff: -1000 },
+      { label: 'To 50%', now: 47_000, best: 44_000, diff: 3000 },
+      { label: 'To 25%', now: 70_000, best: 66_000, diff: 4000 },
+      { label: 'Kill', now: 91_200, best: 84_000, diff: 7200 },
+    ],
+  },
+  lootGp: 0,
+  loot: [],
+  deaths: [],
+  dps: null,
+  accuracy: null,
+  trips: 1,
+  killsPerTrip: 3,
+  xpRates: [],
+};
+
+test('the layer gives real kill times and splits; the kill-count line still names raids', () => {
+  const tally = { boss: 'Vorkath', kills: 2, avgCentis: 9000, bestCentis: 8000, lastCentis: 9000, lastKc: 812 };
+  const k = pickKillStats(LAYER, tally)!;
+  assert.equal(k.kills, 3, 'the layer counted the fights');
+  assert.equal(k.bestCentis, 8400);
+  assert.equal(k.lastCentis, 9120);
+  assert.equal(k.avgCentis, 9000, 'whole seconds');
+  assert.equal(k.lastKc, 812, 'the game’s own kill count');
+  assert.equal(k.splits!.length, 4);
+  // A raid: the kill-count line names the activity, the layer only an NPC in it.
+  const raid = { boss: 'Chambers of Xeric', kills: 1, avgCentis: null, bestCentis: null, lastCentis: null, lastKc: 40 };
+  assert.equal(pickKillStats(LAYER, raid), raid);
+  assert.equal(pickKillStats(null, raid), raid);
+  assert.equal(pickKillStats({ ...LAYER, focus: null }, null), null);
+  assert.equal(pickKillStats(LAYER, null)!.lastKc, 0);
+});
+
+test('overlay splits: the newest kill against the best this stream, then against the PB', () => {
+  const s = { ...STATS, kills: pickKillStats(LAYER, null), pbCentis: 8800 };
+  const sp = overlayPayload(s, { board: false, ticker: false, splits: true, drop: false }, () => null).splits!;
+  assert.equal(sp.vs, 'Best');
+  assert.deepEqual(sp.rows.map((r) => r.label), ['To 75%', 'To 50%', 'To 25%', 'Kill', 'Kill vs PB']);
+  assert.equal(sp.rows[0].diff, '-0:01');
+  assert.equal(sp.rows[0].ahead, true);
+  assert.equal(sp.rows[1].ahead, false);
+  assert.equal(sp.rows[4].pb, '1:28');
+  // No splits timed (the tally alone): the PB rows as before.
+  assert.equal(overlayPayload(STATS, { board: false, ticker: false, splits: true, drop: false }, () => null).splits!.vs, undefined);
 });
 
 test('panel payload: splits, board and the one link', () => {

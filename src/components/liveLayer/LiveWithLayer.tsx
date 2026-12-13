@@ -106,6 +106,7 @@ export default function LiveWithLayer({
           ),
           underStage: video ? <EmbedStrip ctl={ctl} /> : undefined,
           hideControls: onStage,
+          video,
           railTabs: [
             { id: 'stats', label: 'Stats', render: () => <LiveStatsPanel delayLabel={delay} /> },
             { id: 'inspect', label: 'Inspect', render: () => <LiveInspectPanel /> },

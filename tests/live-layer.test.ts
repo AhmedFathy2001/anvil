@@ -288,3 +288,23 @@ test('the tape store hands the source to whoever reads, and lets it go', () => {
   assert.equal(store.get(), null);
   assert.equal(n, 2);
 });
+
+test('their video on the stage silences the 3D game sound for the page, and gives the setting back', async () => {
+  const { getSoundPrefs, setSoundPrefs, silenceGameSound, subscribeSoundPrefs } = await import('../src/lib/replay3d/audio/prefs.ts');
+  setSoundPrefs({ muted: false, master: 0.5 });
+  const seen: boolean[] = [];
+  const stop = subscribeSoundPrefs((p) => seen.push(p.muted));
+  silenceGameSound(true);
+  assert.equal(getSoundPrefs().muted, true);
+  assert.equal(getSoundPrefs(), getSoundPrefs(), 'one snapshot while nothing changes (useSyncExternalStore)');
+  assert.equal(getSoundPrefs().master, 0.5);
+  silenceGameSound(false);
+  assert.equal(getSoundPrefs().muted, false, 'back to what the viewer had');
+  // A viewer who had muted stays muted after.
+  setSoundPrefs({ muted: true });
+  silenceGameSound(true);
+  silenceGameSound(false);
+  assert.equal(getSoundPrefs().muted, true);
+  stop();
+  assert.deepEqual(seen, [true, false, true, true, true]);
+});
