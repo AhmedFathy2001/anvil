@@ -61,6 +61,8 @@ interface Pending {
 
 interface Room {
   delayMs: number;
+  /** A clan stream's clan (from its pages' tickets): a revoke for that clan lets its pages go. */
+  clanId: number | null;
   viewers: Map<LiveViewer, { behind: boolean }>;
   pending: Map<number, Pending>;
   /** The seq that should be released next (null: none released yet). */
@@ -102,13 +104,14 @@ export class LiveHub {
   }
 
   /** A watch page joined: hello, then the batches since the compressor last started afresh. Null when full. */
-  addViewer(streamId: number, v: LiveViewer, delayMs = 0): (() => void) | null {
+  addViewer(streamId: number, v: LiveViewer, delayMs = 0, clanId: number | null = null): (() => void) | null {
     let r = this.rooms.get(streamId);
     if (!r) {
-      r = { delayMs, viewers: new Map(), pending: new Map(), next: null, gapNext: false, deflate: null, out: [], segment: [], segBytes: 0, busy: false };
+      r = { delayMs, clanId, viewers: new Map(), pending: new Map(), next: null, gapNext: false, deflate: null, out: [], segment: [], segBytes: 0, busy: false };
       this.rooms.set(streamId, r);
     }
     if (r.viewers.size >= LIVE_VIEWERS_MAX) return null;
+    if (clanId != null) r.clanId = clanId;
     r.viewers.set(v, { behind: false });
     v.send(HELLO(r.delayMs));
     for (const m of r.segment) this.put(v, m);
@@ -141,6 +144,26 @@ export class LiveHub {
       if (!r.busy && r.pending.size) runs.push(this.drain(id, r));
     }
     return Promise.all(runs).then(() => undefined);
+  }
+
+  /**
+   * Who may watch may have narrowed (lib/push/liveWire live-revoke): every page but the streamer's own in
+   * these rooms, or in a clan's clan-stream rooms, is closed with 4001 and asks the site again (its whole
+   * gate). Returns how many pages were let go.
+   */
+  revoke(r: { streams: number[] } | { clanId: number }): number {
+    let n = 0;
+    for (const [id, room] of this.rooms) {
+      if ('streams' in r ? !r.streams.includes(id) : room.clanId !== r.clanId) continue;
+      for (const v of [...room.viewers.keys()]) {
+        if (v.owner) continue;
+        room.viewers.delete(v);
+        v.close(4001, 'rescope');
+        n++;
+      }
+      if (!room.viewers.size) this.rooms.delete(id);
+    }
+    return n;
   }
 
   /** The recording switch went off: everyone is let go. */

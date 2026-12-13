@@ -38,6 +38,7 @@ import {
   liveMove,
   mergeFeed,
   feedDue,
+  feedRevoked,
   LIVE_PUSH_WAKE_MS,
   pushStep,
   pushTake,
@@ -436,6 +437,21 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       const j = r?.ok ? ((await r.json().catch(() => null)) as StreamFeed | null) : null;
       asking = false;
       if (stop) return;
+      // Not this viewer's to watch any more (removed from the clan, the stream narrowed, banned): the socket
+      // goes and the picture stops, at once. No falling back to polling.
+      if (r && feedRevoked(r.status, closeSocket != null)) {
+        closeSocket?.();
+        closeSocket = null;
+        pushUp = false;
+        queue = [];
+        s.over = true;
+        s.following = false;
+        s.userPaused = true;
+        s.scenes[s.active]?.playback.pause();
+        setLive(false);
+        setOver(true);
+        return;
+      }
       if (j) {
         fails = 0;
         onFeed(j);
@@ -466,6 +482,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         },
         batch: onPush,
         resync: ask,
+        denied: ask,
       });
     };
     if (!initial.over) {

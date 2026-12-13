@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { requireSecret } from '@/lib/env';
 import { recordingApiGate } from '@/lib/recordingSwitch';
 import { signStreamTicket, streamTicketKey } from '@/lib/push/streamTicket';
+import { readLiveVisibility } from '@/lib/liveStreamRules';
 import { pushEnabled } from '@/lib/serverInfo';
 import { voiceSocketUrl } from '@/lib/voice/voiceGate';
 
@@ -25,6 +26,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
   if (!pushEnabled()) return new NextResponse(null, { status: 204, headers: noStore });
   const g = await streamGate(request, 'live-push', 20, params);
   if (g instanceof NextResponse) return g;
-  const ticket = signStreamTicket({ streamId: g.stream.id, owner: g.userId === g.stream.userId, delayMs: g.stream.delayMs }, KEY, Date.now());
+  const ticket = signStreamTicket(
+    { streamId: g.stream.id, owner: g.userId === g.stream.userId, delayMs: g.stream.delayMs, visibility: readLiveVisibility(g.stream.visibility), clanId: g.stream.clanId },
+    KEY,
+    Date.now(),
+  );
   return NextResponse.json({ url: voiceSocketUrl(request), ticket }, { headers: noStore });
 }

@@ -2115,6 +2115,13 @@
       "when": 1797015800000,
       "tag": "0374_clog_auto_credit_player",
       "breakpoints": true
+    },
+    {
+      "idx": 369,
+      "version": "7",
+      "when": 1797015900000,
+      "tag": "0375_live_revoke_clan_leave",
+      "breakpoints": true
     }
   ]
 }

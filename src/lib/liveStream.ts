@@ -7,7 +7,7 @@ import { accounts, clanMemberships, eventParticipants, players, replaySessions, 
 import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { liveLowLatencyOn } from '@/lib/clipRules';
-import { liveNoticePayload } from '@/lib/push/liveWire';
+import { liveNoticePayload, liveRevokePayload } from '@/lib/push/liveWire';
 import { pushEnabled } from '@/lib/serverInfo';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { chatShown, filterChatKinds } from '@/lib/chatShowRules';
@@ -461,6 +461,16 @@ export async function streamFeed(s: StreamRow, q: { cursor: FeedCursor | null; v
     at = { seq: p.seq, after: frames[frames.length - 1][0] as number };
   }
   return { ...base, cursor: at, batches };
+}
+
+/**
+ * Who may watch these streams may have narrowed (the streamer changed it, a mod banned or timed someone out):
+ * their pages on the push socket are let go and ask again, through the stream's whole gate (lib/push/liveRoom
+ * revoke). A clan's members leaving is told by migration 0375's trigger.
+ */
+export async function notifyLiveRevoke(streamIds: number[]): Promise<void> {
+  if (!pushEnabled() || !streamIds.length) return;
+  await db.execute(sql`select pg_notify('anvil_push', ${liveRevokePayload({ streams: streamIds })})`).catch((e: unknown) => log.warn('live-stream.revoke-failed', { message: (e as Error).message }));
 }
 
 /**

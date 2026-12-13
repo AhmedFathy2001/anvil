@@ -262,6 +262,13 @@ export function feedDue(o: { pushUp: boolean; holding: boolean; quietMs: number;
 }
 
 /**
+ * The feed refused this page (401, 403 or 404: not theirs to watch any more, or the recording switch off) while
+ * it holds a socket: the socket is closed and the picture stops. Never back to polling: the feed would refuse
+ * that too, and the socket must not outlive what the feed allows.
+ */
+export const feedRevoked = (status: number, socketHeld: boolean): boolean => socketHeld && (status === 401 || status === 403 || status === 404);
+
+/**
  * What to do with a batch off the socket, given where the page stands (`cursor`: the batch and tick it
  * reached, as the feed's): 'apply' it, or first 'fill' over HTTP, because the batch after the cursor's never
  * came by socket (a skipped send, a socket opened late) and the room didn't say it was dropped (`gap`). A

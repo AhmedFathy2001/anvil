@@ -13,10 +13,10 @@ import { gzipSync } from 'node:zlib';
 import { Inflate, strFromU8, strToU8 } from 'fflate';
 
 import { LIVE_ROOM_HOLE_WAIT_MS, LIVE_SEND_HIGH, LiveHub, type LiveFetched, type LiveViewer } from '../src/lib/push/liveRoom.ts';
-import { decodeLiveBatch, encodeLiveBatch, liveNoticePayload, parseLiveNotice, type LiveNotice } from '../src/lib/push/liveWire.ts';
-import { signStreamTicket, streamTicketKey, verifyStreamTicket, STREAM_TICKET_TTL_MS } from '../src/lib/push/streamTicket.ts';
+import { decodeLiveBatch, encodeLiveBatch, liveNoticePayload, liveRevokePayload, parseLiveNotice, parseLiveRevoke, type LiveNotice } from '../src/lib/push/liveWire.ts';
+import { LIVE_SOCKET_MAX_MS, liveSocketMaxMs, signStreamTicket, streamTicketKey, verifyStreamTicket, STREAM_TICKET_TTL_MS } from '../src/lib/push/streamTicket.ts';
 import { LIVE_HOLE_WAIT_MS } from '../src/lib/liveStreamRules.ts';
-import { feedDue, LIVE_PUSH_BEAT_MS, LIVE_PUSH_QUIET_MS, pushStep, pushTake } from '../src/lib/liveBuffer.ts';
+import { feedDue, feedRevoked, LIVE_PUSH_BEAT_MS, LIVE_PUSH_QUIET_MS, pushStep, pushTake } from '../src/lib/liveBuffer.ts';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -105,8 +105,8 @@ test('a NOTIFY reads back as the notice it was; anything else is not one', () =>
 test('a stream ticket verifies under its own key only, and runs out', () => {
   const key = streamTicketKey('secret');
   const now = 1_000_000;
-  const t = signStreamTicket({ streamId: 7, owner: true, delayMs: 30_000 }, key, now);
-  assert.deepEqual(verifyStreamTicket(t, key, now), { streamId: 7, owner: true, delayMs: 30_000, expiresMs: now + STREAM_TICKET_TTL_MS });
+  const t = signStreamTicket({ streamId: 7, owner: true, delayMs: 30_000, visibility: 'clan', clanId: 4 }, key, now);
+  assert.deepEqual(verifyStreamTicket(t, key, now), { streamId: 7, owner: true, delayMs: 30_000, visibility: 'clan', clanId: 4, expiresMs: now + STREAM_TICKET_TTL_MS });
   assert.equal(verifyStreamTicket(t, streamTicketKey('other'), now), null);
   assert.equal(verifyStreamTicket(t, key, now + STREAM_TICKET_TTL_MS), null);
   assert.equal(verifyStreamTicket(t.slice(0, -2) + 'xx', key, now), null);
@@ -336,4 +336,64 @@ test('with the socket up the feed is asked only at its beat, unless the socket h
   assert.equal(feedDue({ ...base, pushUp: false }), true, 'no socket: polling as before');
   assert.equal(feedDue({ ...base, holding: false }), true, 'joining is over HTTP');
   assert.equal(feedDue({ ...base, pushUp: false, sinceAskMs: 100 }), false);
+});
+
+// ── Revoking (who may watch narrowed) ────────────────────────────────────────────────────────────
+
+test('a clan or link stream’s socket lives a minute at most, a public one ten', () => {
+  assert.equal(liveSocketMaxMs('clan'), 60_000);
+  assert.equal(liveSocketMaxMs('link'), 60_000);
+  assert.equal(liveSocketMaxMs('public'), LIVE_SOCKET_MAX_MS);
+  const key = streamTicketKey('secret');
+  const t = signStreamTicket({ streamId: 7, owner: false, delayMs: 0, visibility: 'link', clanId: null }, key, 1);
+  assert.equal(verifyStreamTicket(t, key, 1)!.visibility, 'link');
+});
+
+test('a revoke NOTIFY reads back; anything else is not one', () => {
+  assert.deepEqual(parseLiveRevoke(liveRevokePayload({ streams: [7, 9] })), { streams: [7, 9] });
+  assert.deepEqual(parseLiveRevoke(liveRevokePayload({ clanId: 3 })), { clanId: 3 });
+  assert.deepEqual(parseLiveRevoke('{"k":"live-revoke","c":3}'), { clanId: 3 }, 'as the migration 0375 trigger writes it');
+  assert.equal(parseLiveRevoke('{"k":"live-revoke","s":[]}'), null);
+  assert.equal(parseLiveRevoke(liveNoticePayload(notice(1))), null);
+});
+
+test('a revoke for a stream closes every page but the streamer’s with 4001 (they re-ticket through the gate)', async () => {
+  const { h } = hub({ t: 1_765_000_100_000 });
+  const viewer = new Page();
+  const own = new Page(true);
+  const elsewhere = new Page();
+  h.addViewer(7, viewer);
+  h.addViewer(7, own);
+  h.addViewer(8, elsewhere);
+  assert.equal(h.revoke({ streams: [7] }), 1);
+  assert.equal(viewer.closed, 4001);
+  assert.equal(own.closed, null);
+  assert.equal(elsewhere.closed, null);
+  // Gone from the room: nothing more reaches it.
+  h.notice(notice(0));
+  await h.pump();
+  assert.equal(viewer.batches.length, 0);
+  assert.equal(own.batches.length, 1);
+});
+
+test('someone leaving a clan closes the pages on that clan’s clan streams only', () => {
+  const { h } = hub({ t: 0 });
+  const onClan = new Page();
+  const otherClan = new Page();
+  const pub = new Page();
+  h.addViewer(7, onClan, 0, 3);
+  h.addViewer(8, otherClan, 0, 4);
+  h.addViewer(9, pub, 0, null);
+  assert.equal(h.revoke({ clanId: 3 }), 1);
+  assert.equal(onClan.closed, 4001);
+  assert.equal(otherClan.closed, null);
+  assert.equal(pub.closed, null);
+});
+
+test('the feed refusing a page that holds a socket stops it; without a socket it is polling as before', () => {
+  for (const st of [401, 403, 404]) assert.equal(feedRevoked(st, true), true, String(st));
+  assert.equal(feedRevoked(200, true), false);
+  assert.equal(feedRevoked(429, true), false, 'a rate limit is not a refusal');
+  assert.equal(feedRevoked(500, true), false);
+  assert.equal(feedRevoked(404, false), false);
 });

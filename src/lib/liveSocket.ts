@@ -24,6 +24,8 @@ export interface LiveSocketEvents {
   batch(b: PushBatch): void;
   /** The page fell behind and batches were skipped: what follows starts afresh. */
   resync(): void;
+  /** The site refused a ticket (401, 403, 404): the page asks the feed now, which decides whether it stops. */
+  denied?(): void;
 }
 
 /** How long a refusal (no push server, recording off, not this viewer's to watch) is believed before asking again. */
@@ -75,7 +77,8 @@ export function startLiveSocket(streamKey: string, get: (url: string) => Promise
     if (stopped) return;
     if (!got) {
       // No push server here, the recording switch off, or not ours to watch: the feed alone (it says why).
-      if (status === 204 || status === 403 || status === 404) return later(OFF_RETRY_MS);
+      if (status === 401 || status === 403 || status === 404) on.denied?.();
+      if (status === 204 || status === 401 || status === 403 || status === 404) return later(OFF_RETRY_MS);
       later(retry);
       retry = Math.min(retry * 2, 30_000);
       return;

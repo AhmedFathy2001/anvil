@@ -34,8 +34,8 @@ import { VOICE_SOCKET_MAX_MS, VOICE_TICKET_TTL_MS, verifyVoiceTicket, voiceTicke
 import { VOICE_FRAME_MAX_BYTES } from '../src/lib/push/voiceWire.ts';
 import { edgeClientIp } from '../src/lib/clientIp.ts';
 import { LiveHub, type LiveFetched } from '../src/lib/push/liveRoom.ts';
-import { parseLiveNotice } from '../src/lib/push/liveWire.ts';
-import { LIVE_SOCKET_MAX_MS, STREAM_TICKET_TTL_MS, streamTicketKey, verifyStreamTicket } from '../src/lib/push/streamTicket.ts';
+import { parseLiveNotice, parseLiveRevoke } from '../src/lib/push/liveWire.ts';
+import { liveSocketMaxMs, STREAM_TICKET_TTL_MS, streamTicketKey, verifyStreamTicket } from '../src/lib/push/streamTicket.ts';
 
 const PATH = '/api/plugin/push/ws';
 const CHANNEL = 'anvil_push';
@@ -668,8 +668,8 @@ function acceptVoice(req: http.IncomingMessage, socket: Duplex, head: Buffer, ti
 //
 // The site decides who may watch (api/live/<key>/push, the feed's own checks) and signs a short ticket; this
 // only checks it. Pages are capped per address like voice listeners, and a socket lives LIVE_SOCKET_MAX_MS
-// at most before the page asks the site again, so a viewer who may no longer watch drops off soon even
-// without a NOTIFY. The streamer hidden or banned is read with every batch (lib/push/liveRoom).
+// at most (a minute on clan and link streams) before the page asks the site again; a change that narrows
+// who may watch closes them at once (live-revoke). The streamer banned is read with every batch.
 
 const LIVE_PER_IP = 8;
 const LIVE_SOCKETS_MAX = 20_000;
@@ -704,7 +704,8 @@ function acceptLive(req: http.IncomingMessage, socket: Duplex, head: Buffer, tic
     ws.on('pong', () => alive.add(ws));
     ws.on('error', () => ws.terminate());
     ws.on('message', () => ws.close(1003, 'listen only'));
-    const expiry = setTimeout(() => ws.close(4001, 'reconnect'), LIVE_SOCKET_MAX_MS);
+    // A clan or link stream's socket a minute at most (the backstop to live-revoke), a public one's ten.
+    const expiry = setTimeout(() => ws.close(4001, 'reconnect'), liveSocketMaxMs(scope.visibility));
     const leave = live.addViewer(
       scope.streamId,
       {
@@ -715,6 +716,7 @@ function acceptLive(req: http.IncomingMessage, socket: Duplex, head: Buffer, tic
         owner: scope.owner,
       },
       scope.delayMs,
+      scope.visibility === 'clan' ? scope.clanId : null,
     );
     if (!leave) ws.close(4004, 'full');
     ws.on('close', () => {
@@ -778,6 +780,13 @@ async function listen(): Promise<void> {
       const closed = on ? 0 : voice.closeAll();
       const liveClosed = on ? 0 : live.closeAll();
       log('push.recording', { on, closed, liveClosed });
+      return;
+    }
+    // Who may watch may have narrowed: those rooms' pages re-ticket now (lib/push/liveWire).
+    const revoke = parseLiveRevoke(n.payload);
+    if (revoke) {
+      const closed = live.revoke(revoke);
+      if (closed) log('push.live-revoke', { ...revoke, closed });
       return;
     }
     // A live batch kept (lib/liveStream storeLiveBatch): its room releases it once the delay allows.

@@ -23,6 +23,11 @@
  *
  * NOTIFY (lib/liveStream storeLiveBatch → push server), one per batch kept:
  *   {"k":"live","s":<stream id>,"q":<seq>,"f":<first tick ms>,"t":<last tick ms>,"y":1 key,"e":1 end,"d":<delay ms>}
+ * and when who may watch may have narrowed (the streamer changed who may watch, a mod banned or timed someone
+ * out: lib/liveStream notifyLiveRevoke; someone left or was removed from a clan: migration 0375's trigger):
+ *   {"k":"live-revoke","s":[<stream id>, ...]}   or   {"k":"live-revoke","c":<clan id>}
+ * Every page but the streamer's own in those rooms (a clan's: its clan streams) is closed with 4001 and asks
+ * the site for a new ticket, which runs the stream's whole gate again.
  */
 
 export const LIVE_WIRE_V = 1;
@@ -74,6 +79,28 @@ export interface LiveNotice {
 
 export function liveNoticePayload(n: LiveNotice): string {
   return JSON.stringify({ k: 'live', s: n.streamId, q: n.seq, f: n.fromMs, t: n.toMs, y: n.key ? 1 : 0, e: n.end ? 1 : 0, d: n.delayMs });
+}
+
+export type LiveRevoke = { streams: number[] } | { clanId: number };
+
+export function liveRevokePayload(r: LiveRevoke): string {
+  return JSON.stringify('clanId' in r ? { k: 'live-revoke', c: r.clanId } : { k: 'live-revoke', s: r.streams });
+}
+
+/** A NOTIFY payload read as a revoke, or null when it is something else. */
+export function parseLiveRevoke(payload: string): LiveRevoke | null {
+  if (!payload.startsWith('{"k":"live-revoke"')) return null;
+  try {
+    const p = JSON.parse(payload) as Record<string, unknown>;
+    if (Number.isSafeInteger(p.c) && (p.c as number) > 0) return { clanId: p.c as number };
+    if (Array.isArray(p.s)) {
+      const streams = p.s.filter((x): x is number => Number.isSafeInteger(x) && (x as number) > 0);
+      return streams.length ? { streams } : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /** A NOTIFY payload read as a live batch notice, or null when it is something else. */
