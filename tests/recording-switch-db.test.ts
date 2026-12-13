@@ -372,6 +372,8 @@ test('live moderation and viewer routes (#1065, #1066): off, 403 recording_off f
   // The watch page's push socket pass (lib/push/liveRoom): the feed's own checks, the switch first.
   const pushTicket = await import('../src/app/api/live/[key]/push/route.ts');
   const feed = await import('../src/app/api/live/[key]/feed/route.ts');
+  // Chat polls (lib/livePolls): read and every act.
+  const poll = await import('../src/app/api/live/[key]/poll/route.ts');
   const key = { key: 'abcdefgh' };
 
   for (const [name, call] of [
@@ -385,6 +387,8 @@ test('live moderation and viewer routes (#1065, #1066): off, 403 recording_off f
     ['live/follow', (u: number) => callRoute(follow.POST as never, { userId: u, body: {} })],
     ['live/[key]/push', (u: number) => callRoute(pushTicket.GET as never, { userId: u, method: 'GET', params: key })],
     ['live/[key]/feed', (u: number) => callRoute(feed.GET as never, { userId: u, method: 'GET', params: key })],
+    ['live/[key]/poll GET', (u: number) => callRoute(poll.GET as never, { userId: u, method: 'GET', params: key })],
+    ['live/[key]/poll POST', (u: number) => callRoute(poll.POST as never, { userId: u, params: key, body: { action: 'vote', pollId: 1, answer: 0 } })],
   ] as const) {
     const off = await call(member);
     assert.equal(off.status, 403, `${name} for a player`);

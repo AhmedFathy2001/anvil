@@ -34,7 +34,7 @@ import { VOICE_SOCKET_MAX_MS, VOICE_TICKET_TTL_MS, verifyVoiceTicket, voiceTicke
 import { VOICE_FRAME_MAX_BYTES } from '../src/lib/push/voiceWire.ts';
 import { edgeClientIp } from '../src/lib/clientIp.ts';
 import { LiveHub, type LiveFetched } from '../src/lib/push/liveRoom.ts';
-import { parseLiveNotice, parseLiveRevoke } from '../src/lib/push/liveWire.ts';
+import { parseLiveNotice, parseLivePoll, parseLiveRevoke } from '../src/lib/push/liveWire.ts';
 import { liveSocketMaxMs, STREAM_TICKET_TTL_MS, streamTicketKey, verifyStreamTicket } from '../src/lib/push/streamTicket.ts';
 
 const PATH = '/api/plugin/push/ws';
@@ -795,6 +795,12 @@ async function listen(): Promise<void> {
       live.notice(batch);
       // At No delay it may go at once, not at the next tick of the pump.
       if (batch.delayMs === 0) void live.pump();
+      return;
+    }
+    // A stream's chat poll changed (lib/livePolls): its room passes the newest tallies on at the next pump.
+    const poll = parseLivePoll(n.payload);
+    if (poll) {
+      live.poll(poll);
       return;
     }
     // Staff's relay switch (lib/chatRelay setRelayOn).

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 
 import { viewerIsClanInsider } from '@/lib/clanInsider';
+import { voteFromChat } from '@/lib/livePolls';
+import { voteOfLine } from '@/lib/livePollRules';
 import { rateLimitByKey } from '@/lib/rate-limit';
 import { chatState, deleteLine, lift, sanction, sendLine } from '@/lib/streamChat';
 
@@ -16,7 +18,7 @@ const idOf = (v: unknown): number | null => (typeof v === 'number' && Number.isI
  *      may do. Read by whoever may watch the stream.
  * POST /api/live/:key/chat {action: 'send', msg} | {action: 'delete', id} | {action: 'timeout', userId, minutes}
  *      | {action: 'ban', userId} | {action: 'lift', userId} — signed in; moderation by the streamer and
- *      their mods only (lib/streamChat checks every act).
+ *      their mods only (lib/streamChat checks every act). A sent "!N" while a poll is open is a vote (lib/livePolls).
  */
 export async function GET(request: Request, { params }: { params: Promise<{ key: string }> }) {
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
@@ -42,6 +44,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ key
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const action = body?.action;
   const target = idOf(body?.userId);
+  // "!2" while a poll is open is a vote, not a line (lib/livePolls: the same bans and who-may-chat hold).
+  const vote = action === 'send' ? voteOfLine(body?.msg) : null;
+  if (vote != null) {
+    const v = await voteFromChat(g.stream, g.userId, vote, Date.now(), viewerIsClanInsider);
+    if (v) return v.ok ? NextResponse.json({ ok: true, voted: true }, { headers: noStore }) : NextResponse.json({ error: v.error }, { status: v.status, headers: noStore });
+  }
   const r =
     action === 'send'
       ? await sendLine(g.stream, g.userId, body?.msg, Date.now(), viewerIsClanInsider)

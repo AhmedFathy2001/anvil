@@ -44,6 +44,8 @@
     "test:replayhome": "npx tsx --test tests/replay-home-rules.test.ts",
     "test:replayhome-db": "npx tsx --test tests/replay-home-db.test.ts",
     "test:livestream-db": "npx tsx --test tests/live-stream-db.test.ts",
+    "test:livereplaypolls": "npx tsx --test tests/live-replay-polls.test.ts",
+    "test:livepolls-db": "npx tsx --test --test-concurrency=1 tests/live-polls-db.test.ts",
     "test:clipfit": "npx tsx --test tests/clip-fit.test.ts",
     "test:voice": "npx tsx --test tests/replay-voice.test.ts",
     "test:voice-pc": "npx tsx --test tests/voice-pc-source.test.ts",

@@ -10,12 +10,14 @@ import { TIER_MARK_LABELS, mentionsName, splitMentions, type TierMark } from '@/
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
 import { CHAT_MODE_LABELS, slowLabel } from '@/lib/liveModRules';
+import { voteOfLine } from '@/lib/livePollRules';
 import { LIVE_MOMENT_COLOURS, agoLabel, type LiveMoment } from '@/lib/liveViewerRules';
 import type { ChatLine, ChatState } from '@/lib/streamChat';
 
 import type { RailExtraTab } from '@/components/liveLayer/slots';
 
 import LiveModPanel from './LiveModPanel';
+import { LivePollCard, PollStartButton, refreshPoll } from './LivePolls';
 import LiveReport, { type ReportTarget } from './LiveReport';
 
 /** Asks the rail to open its "Report this stream" sheet (the watch page's More menu sends it). */
@@ -156,7 +158,7 @@ export default function LiveRail({
           </ol>
         </>
       ) : (
-        <ChatPane chat={chat} onReport={(l) => setReport({ kind: 'line', id: l.id, name: l.name, body: l.body })} />
+        <ChatPane chat={chat} streamKey={streamKey} onReport={(l) => setReport({ kind: 'line', id: l.id, name: l.name, body: l.body })} />
       )}
       {report && <LiveReport streamKey={streamKey} target={report} onClose={() => setReport(null)} />}
       {!popout && clipCount != null && (
@@ -259,7 +261,7 @@ export function useStreamChat(streamKey: string): ChatHook {
   return { state, unread, markRead, send, act, refresh };
 }
 
-function ChatPane({ chat, onReport }: { chat: ChatHook; onReport: (l: ChatLine) => void }) {
+function ChatPane({ chat, streamKey, onReport }: { chat: ChatHook; streamKey: string; onReport: (l: ChatLine) => void }) {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [menu, setMenu] = useState<number | null>(null);
@@ -278,6 +280,8 @@ function ChatPane({ chat, onReport }: { chat: ChatHook; onReport: (l: ChatLine) 
     const error = await chat.send(msg);
     setErr(error);
     if (!error) setMsg('');
+    // "!2" was a vote while a poll is open (or chat, with none): the card reads it again.
+    if (voteOfLine(msg) != null) refreshPoll(streamKey);
   };
   const mod = async (body: Record<string, unknown>) => {
     setMenu(null);
@@ -285,6 +289,7 @@ function ChatPane({ chat, onReport }: { chat: ChatHook; onReport: (l: ChatLine) 
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="live-chat">
+      <LivePollCard streamKey={streamKey} />
       <ol ref={list} className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3 text-[13px]">
         {lines.length === 0 && (
           <li className="py-6 text-center text-xs text-text-muted">{chat.state?.hidden ? 'The streamer keeps this chat for signed-in viewers.' : 'No one has said anything yet.'}</li>
@@ -364,11 +369,14 @@ function ChatPane({ chat, onReport }: { chat: ChatHook; onReport: (l: ChatLine) 
             {rules}
           </p>
         )}
-        {lock ? (
-          <p className="text-xs text-text-muted">{lock}</p>
-        ) : (
-          <Input value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={80} placeholder="Say something" aria-label="Chat message" data-testid="live-chat-input" />
-        )}
+        <div className="flex items-center gap-2">
+          {lock ? (
+            <p className="min-w-0 flex-1 text-xs text-text-muted">{lock}</p>
+          ) : (
+            <Input value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={80} placeholder="Say something" aria-label="Chat message" data-testid="live-chat-input" />
+          )}
+          <PollStartButton streamKey={streamKey} />
+        </div>
         {err && <p className="mt-1.5 text-xs text-accent-red">{err}</p>}
       </form>
     </div>
