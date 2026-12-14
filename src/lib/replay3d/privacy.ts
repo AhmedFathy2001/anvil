@@ -93,7 +93,7 @@ function partsOf(v: unknown): unknown[] | null {
 
 /**
  * The world switcher while World Hider is on, failing closed whatever World Hider's own settings left: every part of a
- * list row (inside the list's box, `lists`) masked whole: its text as XXX (number, activity, player count alike), its
+ * list row (any part overlapping the list's box, `lists`, cut rows too) masked whole: its text as XXX (number, activity, player count alike), its
  * sprites and boxes gone (flag, star, the current world's highlight). The frame, title, tabs and scrollbar stay, any
  * world number in them as XXX. With no list box known, every text in it is XXX and every small sprite (a flag's size) goes.
  */
@@ -108,8 +108,15 @@ function scrubSwitcher(v: unknown, lists: [number, number, number, number][] | n
       continue;
     }
     const [k, x, y] = [it[0], it[1], it[2]];
+    // A part's box (an item part has none: its corner). Any overlap with the list counts as a row: the recorder also
+    // sends rows the list cuts at its top or bottom edge, whose corner sits outside it. A sprite or box holding the
+    // whole list is the switcher's own frame, not a row; text is masked whatever its size.
+    const sized = k !== 2 && typeof it[3] === 'number' && typeof it[4] === 'number';
+    const [w, h] = sized ? [Math.max(1, it[3] as number), Math.max(1, it[4] as number)] : [1, 1];
+    const inList = ([lx, ly, lw, lh]: [number, number, number, number]) =>
+      x < lx + lw && x + w > lx && y < ly + lh && y + h > ly && (k === 1 || !(x <= lx && y <= ly && x + w >= lx + lw && y + h >= ly + lh));
     if (k === 6) kept.push(it);
-    else if (lists ? lists.some(([lx, ly, lw, lh]) => x >= lx && x < lx + lw && y >= ly && y < ly + lh) : true) {
+    else if (lists ? lists.some(inList) : true) {
       if (k === 1 && typeof it[10] === 'string') {
         if (it[10] !== 'XXX') {
           it[10] = 'XXX';

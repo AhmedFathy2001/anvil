@@ -87,6 +87,21 @@ test('World Hider on: a switcher row fails closed (activity, count, flag, highli
   assert.ok(!/302|614|Barbarian|1110|1095/.test(JSON.stringify(change)));
 });
 
+test('World Hider on: a row the list cuts at its top or bottom edge fails closed too (its corner sits outside the box)', () => {
+  // As an older plugin recorded it (World Hider's own text only): one row half above the list, one half below.
+  const cut = () => [
+    [0, 0, 0, 220, 160, 535, 0, 0],
+    [1, 12, 32, 30, 16, 495, 0, 0, 0, 0, '301', 40, 140, 10, 210],
+    [0, 44, 32, 20, 16, 1110, 0, 0, 40, 140, 10, 210],
+    [1, 110, 132, 90, 16, 495, 0, 0, 0, 0, 'Trade - Members', 40, 140, 10, 210],
+  ];
+  const frames: unknown[] = [[0, 0, [], [], [], { rl: { worldhider: 'on', 'runelite.externalPlugins': 'world-hider' }, sl: LIST_SL, w69: cut() }]];
+  scrubPrivate(frames);
+  const w69 = ((frames[0] as unknown[])[5] as Record<string, unknown[][]>).w69;
+  assert.ok(!/301|Trade|1110/.test(JSON.stringify(w69)), JSON.stringify(w69));
+  assert.deepEqual(w69[0], [0, 0, 0, 220, 160, 535, 0, 0], 'the frame holding the list stays');
+});
+
 test('World Hider on, no list box known: every switcher text XXX, small sprites (flags) gone, the frame kept', () => {
   const frames: unknown[] = [[0, 0, [], [], [], { rl: { worldhider: 'on', 'runelite.externalPlugins': 'world-hider' }, w69: switcher() }]];
   scrubPrivate(frames);
