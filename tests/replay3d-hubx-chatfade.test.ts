@@ -173,3 +173,25 @@ test('chat fade: wrapping breaks at spaces with the indent, the stack keeps the 
   // Six lines of RuneScape Small (12) a pixel apart, ending a line above 539 - 22 - 4.
   assert.equal(firstBaseline(539 - 22 - 4, 12, 1, 6), 436);
 });
+
+test("RuneLite's own lines (CONSOLE 99) show as the client shows them: 'RuneLite:' in the name colour, the message in the game colour; a game message for the chat switches", async () => {
+  const { chatKindOf, chatDefaults } = await import('../src/lib/chatShowRules.ts');
+  const { pieces } = await import('../src/lib/replay3d/overlays/hubx/chatFade.ts');
+  // Beta live stream 8, 22:06:00 and 22:06:02 (Thrall Helper's reminder, then a console line with no name).
+  const s = chatFadeSettings(new Map([['chatfade.colorizeUsernames', 'true'], ['chatfade.usernameColor', '-1']]));
+  let lines: readonly FadeLine[] = [];
+  lines = ingest(lines, [99, 'RuneLite', 'Spell Reminder: You need to summon a thrall!'], 0, s, ON);
+  lines = ingest(lines, [99, '', '<col=5fd7ff>[anvil-verify]</col> capturing: 875 frames'], 2400, s, ON);
+  assert.equal(lines.length, 2);
+  assert.deepEqual(pieces(s, lines[0]), [
+    { text: 'RuneLite: ', colour: 0xffffffff },
+    { text: 'Spell Reminder: You need to summon a thrall!', colour: s.colours.game },
+  ]);
+  assert.equal(lines[1].sender, null);
+  assert.equal(pieces(s, lines[1])[0].text, '[anvil-verify]');
+  // Shown where game messages are: the streamer's "Game messages" switch decides, on by default everywhere.
+  assert.equal(chatKindOf(99), 'game');
+  for (const place of ['public', 'clan', 'link', 'rec'] as const) assert.equal(chatDefaults(place).game, true);
+  // Gone only when the Game tab is off, as the client's own chat tab filter does.
+  assert.equal(ingest([], [99, 'RuneLite', 'x'], 0, s, { ...ON, Game: 'Off' }).length, 0);
+});
