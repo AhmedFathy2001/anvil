@@ -1,5 +1,5 @@
 import { notPractice } from '@/lib/practiceScope';
-import { maskRaceTilesForSession } from '@/lib/raceHideAheadDb';
+import { tilesForStaffPage } from '@/lib/tilesForViewer';
 import { db } from '@/db';
 import { clanHref } from '@/lib/clanPath';
 import { requireClan } from '@/lib/clanContext';
@@ -82,7 +82,7 @@ export default async function AdminProofsPage() {
   for (const b of boards) {
     // clan-scope: this clan -- the board ids came from the clan-filtered flagged query above.
     const ev = await db.query.events.findFirst({ where: eq(events.id, b.eventId) });
-    if (ev) b.tiles = await maskRaceTilesForSession(ev, b.tiles);
+    if (ev) b.tiles = await tilesForStaffPage(ev, b.tiles);
   }
 
   return (

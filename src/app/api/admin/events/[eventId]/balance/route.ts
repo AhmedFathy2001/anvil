@@ -1,3 +1,4 @@
+import { tilesForStaffTool } from '@/lib/tilesForViewer';
 import { NextResponse } from 'next/server';
 import { eventForRequest } from '@/lib/eventScope';
 import { requireClan } from '@/lib/clanContext';
@@ -44,7 +45,8 @@ export async function GET(
     return NextResponse.json({ error: 'Event not found' }, { status: 404 });
   }
   // Board cells only — combo parts (lib/combo) carry no points of their own.
-  const eventTiles = await db.query.tiles.findMany({ where: eventBoardTiles(eId) });
+  // "Hide the tiles from other staff" (lib/boardOwner): those staff weigh only the tiles members see.
+  const eventTiles = await tilesForStaffTool(eId, await db.query.tiles.findMany({ where: eventBoardTiles(eId) }));
 
   // The clan's rate overrides, the event's length, team size and who can do what: shared with the
   // difficulty words a game-mode board shows (lib/eventEffort).

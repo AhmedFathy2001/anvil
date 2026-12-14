@@ -2,6 +2,9 @@ import { verifyAdminOrModerator, verifyTileEditorForEvent } from '@/lib/auth';
 import { hasRevealPolicy, isMissionTile, parseEventRules, visibleTiles } from '@/lib/eventRules';
 import { maskRaceTilesForSession, type RaceHideEvent } from '@/lib/raceHideAheadDb';
 import { tileWorkKeptOff } from '@/lib/boardOwner';
+import { db } from '@/db';
+import { events } from '@/db/schema';
+import { eq } from 'drizzle-orm';
 
 type Tile = Parameters<typeof visibleTiles>[1][number] & { id: number; label?: string | null; parentTileId?: number | null };
 
@@ -50,6 +53,14 @@ function memberView<T extends Tile>(event: { tilesRevealed: number | boolean | n
  * less a race's hidden ones (lib/raceHideAhead), unless "Hide the tiles from other staff" keeps this
  * caller off, when it is what a member sees.
  */
+/** tilesForStaffPage without the race mask, by board id: for staff tools that only read tile facts. */
+export async function tilesForStaffTool<T extends Tile>(eventId: number, all: T[]): Promise<T[]> {
+  if (!(await tileWorkKeptOff(eventId))) return all;
+  // clan-scope: global -- callers have already scoped the id to their clan.
+  const event = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { tilesRevealed: true, rules: true } });
+  return event ? memberView(event, parseEventRules(event.rules), all) : [];
+}
+
 export async function tilesForStaffPage<T extends Tile>(
   event: { id: number; tilesRevealed: number | boolean | null; rules: string | null } & RaceHideEvent,
   all: T[],

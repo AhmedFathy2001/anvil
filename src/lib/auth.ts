@@ -271,10 +271,11 @@ export const verifyUser = cache(async (): Promise<UserPayload | null> => asOnThi
 
 /**
  * A board's TILE WORK addresses: its tiles and their tools, the race map, tile suggestions, the
- * reveal test, saving it as a preset and copying it (a copy carries every tile). A clan prefix may
+ * reveal test, saving it as a preset, copying it and exporting its archive (each carries every
+ * tile), and the draft tile's effort check. A clan prefix may
  * come first; `/api/admin/events/7/…` counts too.
  */
-const TILE_WORK_PATH = /\/api\/(?:admin\/)?events\/(\d+)\/(?:tiles|race-route|tile-suggestions|test-board-reveal|save-preset|clone)(?:\/|$)/;
+const TILE_WORK_PATH = /\/api\/(?:admin\/)?events\/(\d+)\/(?:tiles|race-route|tile-suggestions|test-board-reveal|save-preset|clone|archive|balance\/draft)(?:\/|$)/;
 
 /**
  * "HIDE THE TILES FROM OTHER STAFF" (lib/boardOwner). On that board's tile-work addresses, staff the

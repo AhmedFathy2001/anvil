@@ -1,4 +1,4 @@
-import { maskRaceTilesForSession } from '@/lib/raceHideAheadDb';
+import { tilesForStaffPage } from '@/lib/tilesForViewer';
 import { HIDDEN_RACE_TILE_LABEL, isRaceHidden } from '@/lib/raceHideAhead';
 import { NextResponse } from 'next/server';
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, type SQL } from 'drizzle-orm';
@@ -34,11 +34,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
 
   const [tileRows, teamRows, playerRows] = await Promise.all([
     db
-      .select({ id: tiles.id, label: tiles.label, parentTileId: tiles.parentTileId })
+      .select({ id: tiles.id, label: tiles.label, parentTileId: tiles.parentTileId, mission: tiles.mission, revealedAt: tiles.revealedAt })
       .from(tiles)
       .where(eq(tiles.eventId, eId))
       // "Also hide from event staff" (lib/raceHideAhead): a tile no team can see yet is a locked "?".
-      .then((list) => maskRaceTilesForSession(event, list)),
+      .then((list) => tilesForStaffPage(event, list)),
     db.select({ id: teams.id, name: teams.name, color: teams.color }).from(teams).where(eq(teams.eventId, eId)),
     db
       .select({ id: eventParticipants.id, name: eventParticipants.name, teamId: eventParticipants.teamId })

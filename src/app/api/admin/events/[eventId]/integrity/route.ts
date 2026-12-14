@@ -1,3 +1,4 @@
+import { tilesForStaffTool } from '@/lib/tilesForViewer';
 import { NextResponse } from 'next/server';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 
@@ -30,10 +31,16 @@ export async function GET(
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const killTiles = await db
-    .select({ id: tiles.id, title: tiles.label, targetNpcs: tiles.targetNpcs })
-    .from(tiles)
-    .where(and(eq(tiles.eventId, eId), eq(tiles.tileType, 'kill')));
+  // "Hide the tiles from other staff" (lib/boardOwner): those staff see only the tiles members see.
+  const killTiles = (
+    await tilesForStaffTool(
+      eId,
+      await db
+        .select({ id: tiles.id, title: tiles.label, targetNpcs: tiles.targetNpcs, mission: tiles.mission, revealedAt: tiles.revealedAt })
+        .from(tiles)
+        .where(and(eq(tiles.eventId, eId), eq(tiles.tileType, 'kill'))),
+    )
+  ).map(({ id, title, targetNpcs }) => ({ id, title, targetNpcs }));
   // clan-scope: this clan -- rows of the event eventForRequest settled above.
   const raised = await db
     .select({ id: integritySignals.id, kind: integritySignals.kind, detail: integritySignals.detail, playerId: integritySignals.participantId, rsn: eventParticipants.name })
