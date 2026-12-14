@@ -339,4 +339,15 @@ plugin is listed here. Each is BSD-2-Clause, with the same text as RuneLite's ab
 - **RuneLite** (<https://github.com/runelite/runelite>): `partyStatus.ts` (PartyStatusOverlay placement and
   colours, Copyright (c) 2022, LlemonDuck), `xpGlobes.ts` (XP Globes sizes and skill colours),
   `tobUtilities.ts` (JagexColor.rgbToHSL), `cox.ts` (embedded `skill_icons_small` attack, magic and ranged
-  icons). Copyright (c) the RuneLite authors
+  icons), `prayerFlick.ts` (Prayer's `PrayerFlickOverlay` line, Copyright (c) 2017, Adam), `fpsControl.ts`
+  (FPS Control's `FpsOverlay` text and place). Copyright (c) the RuneLite authors
+- **Wilderness Lines** by Nightfirecat (<https://github.com/Nightfirecat/plugin-hub-plugins>): `wildernessLines.ts`
+  (multicombat areas, spear reach, level lines, colours and defaults). Copyright (c) 2022, Jordan
+- **Line Markers** by Skretzo (<https://github.com/Skretzo/runelite-plugins>): `lineMarkers.ts` (edges, draw
+  distance) and the line rows Reel records. Copyright (c) 2023, Skretzo
+- **Amulet Of Bounty Alerter** (<https://github.com/michaelma4/AmuletOfBountyAlerter>): `amuletOfBounty.ts`
+  (allotment areas, panel and inventory box). Copyright (c) 2025, michaelma4
+- **Protect Item Notify** by cubeee (<https://github.com/cubeee/protect-item-notify>): `protectItemNotify.ts`
+  (rules, scaling) and its icon, `public/replay-overlays/protect-item.png`. Copyright (c) 2020, Dalton DelPiano
+- **Imbued Heart Notifier** (<https://github.com/JuliusAF/imbued-heart-notifier>): `imbuedHeart.ts` (messages,
+  durations, colours and defaults). Copyright (c) 2020, JuliusAF

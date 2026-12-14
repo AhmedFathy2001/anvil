@@ -39,6 +39,9 @@ export const OVERLAY_RENDERERS: Readonly<Record<string, string | null>> = {
   'Ground Items/GroundItemsOverlay': 'grounditems',
   'Party/PartyStatusOverlay': 'partyStatus',
   'XP Globes/XpGlobesOverlay': 'xpGlobes',
+  // Prayer: the flick helper on the orb only (its dose ring and prayer bar aren't drawn yet).
+  'Prayer/PrayerFlickOverlay': 'prayerFlick',
+  'FPS Control/FpsOverlay': 'fpsControl',
   // Plugin Hub plugins, by plugin name (their overlays' class names aren't checked yet: make them exact when known).
   'Radius Markers/*': 'radiusmarkers',
   'Target True Tile/*': 'targettruetile',
@@ -51,6 +54,14 @@ export const OVERLAY_RENDERERS: Readonly<Record<string, string | null>> = {
   'Custom Vital Bars/*': 'vitalBars',
   'Customizable XP Drops/*': 'xpDrops',
   'Tombs of Amascut/*': 'toaQol',
+  'CoX Vanguards/CoxVanguardsHighlight': 'vanguards',
+  'Wilderness Lines/WildernessLinesOverlay': 'wildernessLines',
+  // Line Markers: the lines on the ground (its minimap and world map lines aren't drawn yet).
+  'Line Markers/LineMarkerSceneOverlay': 'lineMarkers',
+  'Amulet Of Bounty Alerter/AmuletOfBountyOverlay': 'amuletOfBounty',
+  'Amulet Of Bounty Alerter/AmuletItemOverlay': 'amuletOfBounty',
+  'Protect Item Notify/ProtectItemNotifyOverlay': 'protectItemNotify',
+  'Imbued Heart Notifier/ImbuedHeartNotifierOverlay': 'imbuedHeart',
   // Anvil's own: never part of the picture.
   'Anvil Reel/*': null,
   'Anvil/*': null,
