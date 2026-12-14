@@ -29,6 +29,7 @@ export default function HudOverlay({
   replay,
   tick,
   clock,
+  maxFps,
   idle = false,
   world,
   toggle = true,
@@ -44,6 +45,8 @@ export default function HudOverlay({
   grown?: number;
   tick?: number;
   clock?: () => number;
+  /** Frames a second the interface is drawn at most (0: every frame), read each frame: the 3D picture's own cap. */
+  maxFps?: () => number;
   /** Drawn nothing while set (a view built ahead, off screen). */
   idle?: boolean;
   /** What the minimap shows now (the player's spot, camera yaw, dots); with it, the game's own layout is drawn. */
@@ -68,6 +71,7 @@ export default function HudOverlay({
   const [tabs, setTabs] = useState<{ tab: HudTab; x: number; y: number; w: number; h: number }[]>([]);
   const tickRef = useRef(tick);
   const clockRef = useRef(clock);
+  const maxFpsRef = useRef(maxFps);
   const worldRef = useRef(world);
   const pluginsRef = useRef(plugins);
   const idleRef = useRef(idle);
@@ -77,13 +81,14 @@ export default function HudOverlay({
   useEffect(() => {
     tickRef.current = tick;
     clockRef.current = clock;
+    maxFpsRef.current = maxFps;
     worldRef.current = world;
     pluginsRef.current = plugins;
     idleRef.current = idle;
     hideRef.current = hide;
     hiddenPluginsRef.current = hiddenPlugins;
     lookRef.current = look;
-  }, [tick, clock, world, plugins, idle, hide, hiddenPlugins, look]);
+  }, [tick, clock, maxFps, world, plugins, idle, hide, hiddenPlugins, look]);
   const hasUi = replay.frames.some((f) => f[5] != null);
 
   useEffect(() => {
@@ -136,8 +141,13 @@ export default function HudOverlay({
     };
     let shown: HudTab | null = null;
     let warmed = false;
-    const draw = () => {
+    let drawnAt = 0;
+    const draw = (now = performance.now()) => {
       raf = requestAnimationFrame(draw);
+      // Capped as the 3D picture is (skipping frames sooner than the cap, as ReplayRenderer does).
+      const cap = maxFpsRef.current?.() ?? 0;
+      if (cap > 0 && drawnAt && now - drawnAt < 1000 / cap - 2 && !idleRef.current) return;
+      drawnAt = now;
       // Off screen (a stretch built behind the one playing): drawn once all the same, so its item icons,
       // sprites and text are made now rather than on the frame it is switched to; then cleared, so
       // nothing of it flashes up when it is shown later.
@@ -153,7 +163,8 @@ export default function HudOverlay({
         plugins = pluginTimeline(framesOf);
         extras = lib.hud.hudExtrasTimeline(framesOf);
       }
-      const dpr = window.devicePixelRatio || 1;
+      // Sharp on a high-density screen, as the 3D picture is (lib/replay3d ReplayRenderer: up to 2).
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.round(el.clientWidth * dpr);
       const h = Math.round(el.clientHeight * dpr);
       if (!w || !h) return;

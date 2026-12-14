@@ -81,14 +81,42 @@ test('Auto starts light on a phone and steps down when frames drop, never up mid
   let f = s;
   for (let i = 0; i < 10; i++) f = autoStep(f, 8, true);
   assert.equal(f.level, 'plain');
-  // Out of the fight: up one after four smooth checks.
+  // Out of the fight (and past the hold on the level it left): up one after four smooth checks.
   let g = s;
-  for (let i = 0; i < 3; i++) g = autoStep(g, 8, false);
+  for (let i = 0; i < 3; i++) g = autoStep(g, 8, false, 60_000);
   assert.equal(g.level, 'plain');
-  g = autoStep(g, 8, false);
+  g = autoStep(g, 8, false, 60_000);
   assert.equal(g.level, 'light');
   // A middling frame resets the count.
   assert.equal(autoStep({ level: 'light', fast: 3, reason: 'smooth' }, 20, false).fast, 0);
+});
+
+test('Auto on a computer: few cores start Light; very slow drawing goes straight to Plain', () => {
+  assert.equal(autoStart({ phone: false, cores: 4 }).level, 'light');
+  assert.equal(autoStart({ phone: false, cores: 8 }).level, 'full');
+  // Ten frames a second, the drawing the cost: Plain at once.
+  assert.equal(autoStep(autoStart({ phone: false }), 100, false, 0, 60).level, 'plain');
+  // As slow, but the drawing quick (something else held the page, a new place being built): one step.
+  assert.equal(autoStep(autoStart({ phone: false }), 100, false, 0, 4).level, 'light');
+});
+
+test('Auto steps back up on a 60 Hz screen when the drawing has room, but not to a level it just left', () => {
+  // Light at the screen's pace (16.7 ms, never under 14 on 60 Hz) with little work a frame: fast.
+  let s: ReturnType<typeof autoStart> = { level: 'light', fast: 0, reason: 'start' };
+  for (let i = 0; i < 4; i++) s = autoStep(s, 16.7, false, i * 1000, 3);
+  assert.equal(s.level, 'full');
+  // Slow at Full: down, and Full is held for a while.
+  s = autoStep(s, 40, false, 10_000, 12);
+  assert.equal(s.level, 'light');
+  for (let i = 1; i <= 8; i++) s = autoStep(s, 16.7, false, 10_000 + i * 1000, 3);
+  assert.equal(s.level, 'light', 'held');
+  for (let i = 0; i < 4; i++) s = autoStep(s, 16.7, false, 41_000 + i * 1000, 3);
+  assert.equal(s.level, 'full', 'tried again after the hold');
+  // Left again: held twice as long.
+  s = autoStep(s, 40, false, 50_000, 12);
+  assert.equal(s.hold?.ms, 60_000);
+  // At the screen's pace but the drawing busy: not fast.
+  assert.equal(autoStep({ level: 'light', fast: 3, reason: 'start' }, 16.7, false, 0, 12).fast, 0);
 });
 
 test('quality levels: Full as a computer, Plain lightest; the badge says the drawn height', () => {

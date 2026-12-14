@@ -152,18 +152,35 @@ export interface QualityLevel {
   msaa: boolean;
   /** Draw distance at most (tiles), whatever the choice. */
   reach: number;
+  /** See-through faces put in paint order again at most this often (ms; 0 every frame: three/actorMesh faceSorting). */
+  sortMs: number;
+  /** A changed recorded interface composed again at most this often (ms; 0 on every change: hud/draw hudPace). */
+  hudMs: number;
   label: string;
 }
 
 export const QUALITY_LEVELS: Record<QualityLevel['id'], QualityLevel> = {
-  full: { id: 'full', scale: 1, fps: 0, msaa: true, reach: MAX_DRAW_TILES, label: 'Full' },
-  light: { id: 'light', scale: 0.6, fps: 60, msaa: false, reach: 40, label: 'Light' },
-  plain: { id: 'plain', scale: 0.5, fps: 30, msaa: false, reach: 20, label: 'Plain' },
+  full: { id: 'full', scale: 1, fps: 0, msaa: true, reach: MAX_DRAW_TILES, sortMs: 0, hudMs: 0, label: 'Full' },
+  light: { id: 'light', scale: 0.6, fps: 60, msaa: false, reach: 40, sortMs: 50, hudMs: 50, label: 'Light' },
+  plain: { id: 'plain', scale: 0.5, fps: 30, msaa: false, reach: 20, sortMs: 100, hudMs: 100, label: 'Plain' },
 };
 
 /** Mean frame times (ms) that step Auto down, and that let it step back up. */
 export const AUTO_SLOW_MS = 30;
 export const AUTO_FAST_MS = 14;
+/** Slower than this (under 18 frames a second) with each frame's drawing over AUTO_BUSY_WORK_MS: straight to Plain, not a step at a time. */
+export const AUTO_VERY_SLOW_MS = 55;
+export const AUTO_BUSY_WORK_MS = 20;
+/**
+ * A 60 Hz screen never shows a frame sooner than 16.7 ms, so the frame time alone can't say there's room
+ * to spare: frames at the screen's pace (under AUTO_PACED_MS, past any cap) whose own work (the drawing's
+ * time on the page's thread, ReplayRenderer pacing.workMs) is under AUTO_IDLE_WORK_MS count as fast too.
+ */
+export const AUTO_PACED_MS = 18;
+export const AUTO_IDLE_WORK_MS = 6;
+/** After a step down, the level left is not tried again for this long, doubled each time it is left again (at most AUTO_HOLD_MAX_MS). */
+export const AUTO_HOLD_MS = 30_000;
+export const AUTO_HOLD_MAX_MS = 5 * 60_000;
 
 /** Auto's state: where it is now, and why it went there (said in the badge). */
 export interface AutoState {
@@ -171,26 +188,41 @@ export interface AutoState {
   /** Checks in a row that ran fast (stepping up waits for a few). */
   fast: number;
   reason: 'start' | 'slow' | 'smooth';
+  /** The level last stepped down from: not stepped back up to before `until` (autoStep's clock), so it settles rather than see-saws. */
+  hold?: { level: QualityLevel['id']; until: number; ms: number };
 }
 
-/** Where Auto starts: Light on a phone (a small screen or little memory), Full elsewhere. */
-export function autoStart(device: { phone: boolean; memoryGb?: number | null }): AutoState {
-  const weak = device.phone || (device.memoryGb != null && device.memoryGb > 0 && device.memoryGb <= 4);
+/**
+ * Where Auto starts: Light on a phone (a small screen or little memory) or a computer with few cores
+ * (navigator.hardwareConcurrency: a low-end laptop's 2 to 4), Full elsewhere.
+ */
+export function autoStart(device: { phone: boolean; memoryGb?: number | null; cores?: number | null }): AutoState {
+  const weak = device.phone || (device.memoryGb != null && device.memoryGb > 0 && device.memoryGb <= 4) || (device.cores != null && device.cores > 0 && device.cores <= 4);
   return { level: weak ? 'light' : 'full', fast: 0, reason: 'start' };
 }
 
 const ORDER: QualityLevel['id'][] = ['plain', 'light', 'full'];
 
 /**
- * One check of Auto (a mean frame time over a second or so): down a level when frames run slow; up one
- * after a few fast checks in a row, but NEVER mid-fight (a jump in the picture while it matters most).
+ * One check of Auto (a mean frame time over a second or so, past any frame cap): down a level when
+ * frames run slow (straight to Plain when very slow); up one after a few fast checks in a row, but
+ * NEVER mid-fight (a jump in the picture while it matters most), and not back to a level it just left
+ * until that level's hold is over. `now`: a clock in ms; `workMs`: the drawing's own time a frame.
  */
-export function autoStep(s: AutoState, meanMs: number, inFight: boolean): AutoState {
+export function autoStep(s: AutoState, meanMs: number, inFight: boolean, now = 0, workMs: number | null = null): AutoState {
   const i = ORDER.indexOf(s.level);
-  if (meanMs > AUTO_SLOW_MS) return i > 0 ? { level: ORDER[i - 1], fast: 0, reason: 'slow' } : { ...s, fast: 0 };
-  if (meanMs < AUTO_FAST_MS) {
+  const down = (to: QualityLevel['id']): AutoState => {
+    const ms = s.hold?.level === s.level ? Math.min(AUTO_HOLD_MAX_MS, s.hold.ms * 2) : AUTO_HOLD_MS;
+    return { level: to, fast: 0, reason: 'slow', hold: { level: s.level, until: now + ms, ms } };
+  };
+  // Very slow with the drawing itself the cost (not a moment's other work, a new place being built): straight down.
+  if (meanMs > AUTO_VERY_SLOW_MS && i > 0 && (workMs == null || workMs > AUTO_BUSY_WORK_MS)) return down('plain');
+  if (meanMs > AUTO_SLOW_MS) return i > 0 ? down(ORDER[i - 1]) : { ...s, fast: 0 };
+  if (meanMs < AUTO_FAST_MS || (workMs != null && workMs < AUTO_IDLE_WORK_MS && meanMs < AUTO_PACED_MS)) {
     const fast = s.fast + 1;
-    if (fast >= 4 && !inFight && i < ORDER.length - 1) return { level: ORDER[i + 1], fast: 0, reason: 'smooth' };
+    const up = ORDER[i + 1];
+    const held = !!up && s.hold?.level === up && now < s.hold.until;
+    if (fast >= 4 && !inFight && up && !held) return { level: up, fast: 0, reason: 'smooth', hold: s.hold };
     return { ...s, fast };
   }
   return { ...s, fast: 0 };

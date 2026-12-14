@@ -31,6 +31,7 @@ import {
   acceptFeed,
   inLongHole,
   catchUpRate,
+  extendWait,
   frameDiff,
   jitterSettle,
   jitterStalled,
@@ -225,6 +226,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     mounting: false,
     pumping: false,
     dirty: false,
+    /** When ticks were last added to the scene, and the wait for the next run (lib/liveBuffer extendWait). */
+    extendedAt: 0,
+    extendTimer: 0 as ReturnType<typeof setTimeout> | 0,
     over: initial.over,
     n: 0,
     polls: 0,
@@ -246,6 +250,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     setSlots((cur) => (slot === 0 ? [w, cur[1]] : [cur[0], w]));
   }, []);
 
+  /** The pump, for its own wait to call again (a ref: a callback can't name itself). */
+  const pumpLater = useRef<() => Promise<void>>(async () => undefined);
   /** Brings the scene on screen up to the replay held: adds what came, drops what was cut. */
   const pump = useCallback(async () => {
     const s = st.current;
@@ -269,6 +275,21 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         s.restartPending = false;
         const d = restart ? { dropped: scene.replay.frames.length, added: held.frames.length } : frameDiff(scene.replay.frames, held.frames);
         if (!d.dropped && !d.added) continue;
+        // Playing with plenty ahead: the new ticks wait to be added with the next few (one long task, not one a tick).
+        if (!restart && s.started && scene.playback.playing()) {
+          const shown = scene.replay.frames;
+          const lead = shown.length ? Number(shown[shown.length - 1][0]) - playheadOf(scene) : 0;
+          const wait = extendWait(lead, Date.now() - s.extendedAt);
+          if (wait > 0) {
+            if (!s.extendTimer)
+              s.extendTimer = setTimeout(() => {
+                s.extendTimer = 0;
+                void pumpLater.current();
+              }, wait);
+            break;
+          }
+        }
+        s.extendedAt = Date.now();
         const ok = await scene.extend(held as unknown as Replay3D, d.dropped, d.added);
         if (!ok) {
           // Off the map built (a teleport, a raid's next room): a new scene from where they went.
@@ -284,6 +305,13 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       s.pumping = false;
     }
   }, [mount]);
+  useEffect(() => {
+    pumpLater.current = pump;
+  }, [pump]);
+  useEffect(() => {
+    const s = st.current;
+    return () => clearTimeout(s.extendTimer || undefined);
+  }, []);
 
   // The stream's batches: over the push socket as each passes the delay (lib/liveSocket), the feed asked now
   // and then beside it (it counts the viewer, reads live/over and fills what the socket missed); with no

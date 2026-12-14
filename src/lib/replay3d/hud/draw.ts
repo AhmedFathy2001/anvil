@@ -371,7 +371,7 @@ export class HudAssets {
   panelMemo: { key: unknown[]; surface: Surface; at?: [number, number] } | null = null;
   /** The last recorded interface drawn (renderRecorded), and what it showed. */
   /** The kept-drawn interfaces: layers, and between them the models (each drawn a frame) in drawing order. */
-  uiMemo: { key: unknown[]; layers: UiLayer[]; under?: UiLayer[] } | null = null;
+  uiMemo: { key: unknown[]; layers: UiLayer[]; under?: UiLayer[]; at?: number } | null = null;
   /** The last status bars drawn (runelite.ts), and what they showed. */
   barsMemo: { key: unknown[]; region: { x: number; y: number; surface: Surface } | null } | null = null;
 
@@ -1390,6 +1390,13 @@ function withPin(a: HudAssets, st: HudState): HudState {
   return out;
 }
 
+/**
+ * How often a recorded interface that changed is composed again at most (ms; 0: on every change). The
+ * recording carries the interface between ticks (a few changes a tick), each a whole recompose; a lighter
+ * picture (lib/spectate/pictureRules Light, Plain) takes them at most this often. Set by the viewer's picture.
+ */
+export const hudPace = { everyMs: 0 };
+
 function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   const a = layout.assets;
   const st = withPin(a, frame.state);
@@ -1419,7 +1426,13 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
   }
   const ex = layout.extras ?? null;
   const key = [st.side, ui, st.openTab, ex?.settings, st.rp, pluginSpriteGen(a.cache)];
-  if (!a.uiMemo || a.uiMemo.key.length !== key.length || a.uiMemo.key.some((k, i) => k !== key[i])) {
+  const changed = !a.uiMemo || a.uiMemo.key.length !== key.length || a.uiMemo.key.some((k, i) => k !== key[i]);
+  // A lighter picture (hudPace) redraws a changed interface at most so often; the canvas resized, at once.
+  const now = hudPace.everyMs > 0 ? performance.now() : 0;
+  const was = a.uiMemo?.key[1] as typeof ui | undefined;
+  const resized = !was || was.canvas[0] !== ui.canvas[0] || was.canvas[1] !== ui.canvas[1];
+  const due = !a.uiMemo || hudPace.everyMs <= 0 || resized || now - (a.uiMemo.at ?? 0) >= hudPace.everyMs;
+  if (changed && due) {
     // One layer in the client's drawing order, only as big as what it holds (within the canvas).
     let box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const g of groups) {
@@ -1477,7 +1490,9 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       if (lower) under.push({ x: x0, y: y0, surface: lower });
       layers.push({ x: x0, y: y0, surface: sf });
     }
-    a.uiMemo = { key, layers, under };
+    // Drawn on every frame until the interface changes: kept as canvases from the first (one copy in, not two).
+    for (const l of [...layers, ...under]) if ('surface' in l) keepSurface(l.surface);
+    a.uiMemo = { key, layers, under, at: now };
   }
   // Interface models (dialogue chatheads) in their places between the layers, moving with their animations.
   // At most MODELS_PER_FRAME interface models a frame, whatever the clip says.
@@ -1496,9 +1511,9 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
   };
   // Hub plugins drawn under the interfaces, then over them (overlays/hubx/hud).
   out.push(...hubxUnderWidgets(a, ex, st, groups, ui.canvas, t));
-  emit(a.uiMemo.under ?? []);
+  emit(a.uiMemo!.under ?? []);
   out.push(...engine);
-  emit(a.uiMemo.layers);
+  emit(a.uiMemo!.layers);
   out.push(...hubxAboveWidgets(a, ex, st, ui.canvas, t));
   // Customizable XP Drops hides the game's drops for its own (overlays/hubx/xpDrops).
   const drops = (ex?.settings.hubx?.xpDrops as { hidesVanilla?: boolean } | undefined)?.hidesVanilla ? null : recordedXpDrops(a, frame, t);
@@ -1630,6 +1645,11 @@ export function drawPointer(ctx: Canvas2D, frame: HudFrame, layout: HudLayout): 
 const kept = new WeakMap<Surface, { k: number; canvas: HTMLCanvasElement | OffscreenCanvas } | null>();
 /** Kept canvases are up to this many pixels each (bigger ones go through the shared canvas every time). */
 const KEPT_MAX = 1 << 23;
+
+/** A surface that will be drawn again (a memoised layer): kept as a canvas from its first draw. */
+function keepSurface(surface: Surface): void {
+  if (surface.width * surface.height <= KEPT_MAX && !kept.has(surface)) kept.set(surface, null);
+}
 
 function newCanvas(w: number, h: number) {
   const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });

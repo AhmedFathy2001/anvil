@@ -195,6 +195,48 @@ function squaredDistances(mask: Uint8Array, mw: number, mh: number): Float64Arra
   return f;
 }
 
+/**
+ * The model's silhouette on the grid of game pixels (`s` CSS pixels each, the grid's corner at game pixel
+ * gx, gy; mw x mh of them): 1 where a pixel's centre lies in any triangle, as the client's rasteriser
+ * fills a model. Worked out here, not filled on a canvas and read back: that path of thousands of
+ * triangles and the read back (getImageData) cost a slow machine most of its frame, every frame an NPC
+ * is outlined (NPC Indicators, Interact Highlight).
+ */
+export function silhouetteMask(tris: Float32Array, s: number, gx: number, gy: number, mw: number, mh: number): Uint8Array {
+  const mask = new Uint8Array(mw * mh);
+  for (let i = 0; i + 5 < tris.length; i += 6) {
+    let ax = tris[i] / s - gx;
+    let ay = tris[i + 1] / s - gy;
+    let bx = tris[i + 2] / s - gx;
+    let by = tris[i + 3] / s - gy;
+    const cx = tris[i + 4] / s - gx;
+    const cy = tris[i + 5] / s - gy;
+    let area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (!(area !== 0)) continue;
+    // One winding for all (swap a and b): the inside is where every edge function is >= 0.
+    if (area < 0) {
+      [ax, bx] = [bx, ax];
+      [ay, by] = [by, ay];
+      area = -area;
+    }
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx)));
+    const x1 = Math.min(mw - 1, Math.ceil(Math.max(ax, bx, cx)));
+    const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy)));
+    const y1 = Math.min(mh - 1, Math.ceil(Math.max(ay, by, cy)));
+    for (let y = y0; y <= y1; y++) {
+      const py = y + 0.5;
+      for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5;
+        if ((bx - ax) * (py - ay) - (by - ay) * (px - ax) < 0) continue;
+        if ((cx - bx) * (py - by) - (cy - by) * (px - bx) < 0) continue;
+        if ((ax - cx) * (py - cy) - (ay - cy) * (px - cx) < 0) continue;
+        mask[y * mw + x] = 1;
+      }
+    }
+  }
+  return mask;
+}
+
 type Canvas2D = HTMLCanvasElement | OffscreenCanvas;
 let scratch: Canvas2D | null = null;
 function canvas(w: number, h: number): Canvas2D | null {
@@ -229,36 +271,11 @@ export function drawOutline(c: CanvasRenderingContext2D | OffscreenCanvasRenderi
   const mw = Math.ceil(x1 / s) - gx + width + 2;
   const mh = Math.ceil(y1 / s) - gy + width + 2;
   if (mw <= 0 || mh <= 0 || mw * mh > MAX_OUTLINE_PIXELS) return;
+  const mask = silhouetteMask(tris, s, gx, gy, mw, mh);
   const cv = canvas(mw, mh);
   const g = cv?.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!cv || !g) return;
   g.setTransform(1, 0, 0, 1, 0, 0);
-  g.clearRect(0, 0, mw, mh);
-  g.fillStyle = '#000';
-  g.beginPath();
-  // Every triangle wound the same way: front and back faces would cancel each other under nonzero.
-  for (let i = 0; i + 5 < tris.length; i += 6) {
-    const ax = tris[i] / s - gx;
-    const ay = tris[i + 1] / s - gy;
-    const bx = tris[i + 2] / s - gx;
-    const by = tris[i + 3] / s - gy;
-    const cx = tris[i + 4] / s - gx;
-    const cy = tris[i + 5] / s - gy;
-    const flip = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) < 0;
-    g.moveTo(ax, ay);
-    if (flip) {
-      g.lineTo(cx, cy);
-      g.lineTo(bx, by);
-    } else {
-      g.lineTo(bx, by);
-      g.lineTo(cx, cy);
-    }
-    g.closePath();
-  }
-  g.fill('nonzero');
-  const img = g.getImageData(0, 0, mw, mh).data;
-  const mask = new Uint8Array(mw * mh);
-  for (let k = 0; k < mask.length; k++) mask[k] = img[k * 4 + 3] >= 128 ? 1 : 0;
   const px = outlinePixels(mask, mw, mh, width, feather, argb);
   g.clearRect(0, 0, mw, mh);
   g.putImageData(new ImageData(px, mw, mh), 0, 0);
