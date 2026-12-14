@@ -18,7 +18,7 @@ import {
   opponentHealth,
   STANDARD_BARS,
 } from '../src/lib/replay3d/overlays/health.ts';
-import { drawOutline, isDying, MAX_OUTLINE_PIXELS, outlinePixels, trianglesHull } from '../src/lib/replay3d/overlays/npcs.ts';
+import { drawOutline, isDying, MAX_OUTLINE_PIXELS, outlinePixels, silhouetteMask, trianglesHull } from '../src/lib/replay3d/overlays/npcs.ts';
 import { npcHighlight, parsePluginSettings } from '../src/lib/replay3d/overlays/parse.ts';
 import { aggroActive, aggroSegments, instancePoints, radiusStrokes, squareSegments } from '../src/lib/replay3d/overlays/radius.ts';
 import { packChunk, type InstanceTemplate } from '../src/lib/replay3d/instance.ts';
@@ -373,4 +373,15 @@ test('instancePoints finds what a search of every template chunk found', () => {
       assert.deepEqual(instancePoints(t, x, y, plane), search(t, x, y, plane));
     }
   }
+});
+
+test('silhouette: the game pixels whose centres the triangles cover, either winding', () => {
+  // A 4 x 3 game-pixel box (CSS scale 2) from two triangles wound opposite ways, its corner at grid (1, 1).
+  const s = 2;
+  const tris = Float32Array.from([2, 2, 10, 2, 10, 8, 2, 2, 2, 8, 10, 8]);
+  const mask = silhouetteMask(tris, s, 0, 0, 6, 5);
+  const rows = Array.from({ length: 5 }, (_, y) => [...mask.slice(y * 6, y * 6 + 6)].join(''));
+  assert.deepEqual(rows, ['000000', '011110', '011110', '011110', '000000']);
+  // A sliver with no area draws nothing.
+  assert.equal(silhouetteMask(Float32Array.from([0, 0, 4, 4, 8, 8]), 1, 0, 0, 10, 10).reduce((a, b) => a + b, 0), 0);
 });
