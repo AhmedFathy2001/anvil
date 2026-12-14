@@ -25,6 +25,7 @@
  *       "mv":  [[0, 1, 1], {"c": .., "m": .., "t": .., "f": .., "d": ..}],  mouse and camera, SPLIT (below)
  *       "rl":  [[0], [{"$rl": "<sha256 hex>"}]],  a REPEATED value by reference (below)
  *       "ibi": [[0], [{"<box key>": {"$img": "<sha256 hex>"}}]]   info box images, by reference (below)
+ *       "wsi": [[0], [{"-18200": {"$img": "<sha256 hex>"}}]]      plugins' interface sprites, by reference (below)
  *     },
  *     "looks": { ... }                          actor looks, as v1
  *   }
@@ -55,10 +56,14 @@
  * each pixel's ARGB int (4 bytes, big-endian, row by row, as BufferedImage.getRGB gives it, not
  * premultiplied). The PNG is uploaded once ever, only when the site asks. Anything else in `ibi` is ignored
  * (still stored with the tape and counted against the person's storage, never drawn).
+ * `wsi` (Reel 2026-12, additive): the interface sprites RuneLite itself holds that the interface shows (sprite
+ * parts with ids below -1: plugins' SpriteManager overrides, as Nexus Map draws the Portal Nexus world map and
+ * Teleport Maps the spirit tree and other maps), sprite id -> the same `{"$img": ...}` reference, hashed and
+ * asked for the same way. Without it those parts draw nothing (hud/pluginSprites).
  *
  * ASKING: the reply to a stored chunk or batch carries `"need": {"img": [hashes], "rl": [hashes]}` when the
  * site lacks any it named. The recorder then POSTs each one to /api/plugin/replay/asset?kind=img|rl&hash=<h>:
- * the PNG (at most 64 x 64, 16 KB) or the exact rl JSON bytes (at most 512 KB). The site checks the hash
+ * the PNG (at most 800 x 600, 512 KB) or the exact rl JSON bytes (at most 512 KB). The site checks the hash
  * against what it gets and keeps only what it asked for, from whom it asked, within a day (an image is
  * decoded and written again by the site; a person is asked for at most 500 new images and 50 new settings
  * values a day). It asks only after the chunk is kept, so a refused chunk uploads nothing, and asks again

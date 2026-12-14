@@ -11,7 +11,7 @@ import { IMAGE_MAX_BYTES, SETTINGS_MAX_BYTES } from '@/lib/replayAssetRules';
 
 /**
  * POST /api/plugin/replay/asset?kind=img|rl&hash=<sha256>: one thing a v2 tape named and the site asked
- * for in a stored chunk's reply (`need`, lib/reelTape). `img`: the info box PNG (at most 64 x 64 and 16 KB;
+ * for in a stored chunk's reply (`need`, lib/reelTape). `img`: an info box or plugin sprite PNG (at most 800 x 600 and 512 KB;
  * stored once for everybody, re-encoded by the site; `hash` over its pixels). `rl`: the exact JSON bytes of
  * the plugin settings `hash` names (at most 512 KB; kept for this person). Anything not asked of this
  * person is refused (409), as is one whose bytes don't match the hash (400). 200 { ok } kept.
