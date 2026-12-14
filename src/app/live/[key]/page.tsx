@@ -57,6 +57,8 @@ export default async function LivePage({ params, searchParams }: Params) {
         // The streamer or one of their mods: the host bar (read here; its route checks again).
         const hv = await (await import('@/lib/liveHost')).hostView(stream, userId).catch(() => null);
         host = hv ? { ...hv, publicReplay: stream.publicReplay } : null;
+        // The streamer alone: the plugins on their screen not shown here yet (never to viewers or mods).
+        if (host && hv?.role === 'owner' && userId === stream.userId) host.notDrawn = (await import('@/lib/replay3d/overlays/overlayMap')).pluginsNotDrawn(stream.overlaysMissing ?? []);
         who = await (await import('@/lib/liveViewerMeta')).liveWho(stream, userId, viewerIsClanInsider).catch(() => null);
         if (!state.over) channels = await (await import('@/lib/liveLayer/channels')).streamChannels(stream);
         youtubeVideoId = stream.youtubeVideoId ?? null;

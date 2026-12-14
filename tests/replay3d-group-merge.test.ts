@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { alignPair, alignTapes, keyByName, mergeForPov, orbsOf, sceneEdge, selfKeys, stripPlayer, tickNumbers, type GroupTape } from '../src/lib/replay3d/groupMerge.ts';
+import { alignPair, alignTapes, keyByName, keysByName, mergeForPov, orbsOf, sceneEdge, selfKeys, stripPlayer, tickNumbers, type GroupTape } from '../src/lib/replay3d/groupMerge.ts';
 
 /** mulberry32: a seeded random, so every run is the same. */
 function rng(seed: number) {
@@ -280,6 +280,31 @@ test('a teammate taken out: their actor, name, hits and chat gone; nobody else t
   const b = client(w, 'p12', 2);
   stripPlayer(b.tape.frames, null, 'Moys');
   assert.ok(b.tape.frames.filter((fr) => (fr[5] as { pi?: unknown })?.pi).every((fr) => !(fr[2] as unknown[][]).some((x) => x[0] === 'p10')));
+});
+
+test('a hidden teammate named only in the key frame (`pi`) is stripped from every frame, and from batches that name nobody', () => {
+  const w = world(52);
+  const b = client(w, 'p12', 2);
+  const frames = b.tape.frames;
+  // As Reel sends it: `pi` whole on the key frame (the first), never again while nothing changes.
+  for (const fr of frames.slice(1)) if (fr[5] && typeof fr[5] === 'object') delete (fr[5] as Record<string, unknown>).pi;
+  assert.ok((frames[0][5] as { pi?: Record<string, string> }).pi, 'the key frame names them');
+  assert.ok(frames.slice(1).some((fr) => (fr[2] as unknown[][]).some((x) => x[0] === 'p10')), 'they stand in later frames');
+  // The join (with the key frame) and a later batch (no names), as the group feed sends them.
+  const join = frames.slice(0, 40);
+  const batch = frames.slice(40);
+  const keys = new Set([...keysByName(join, 'Moys'), ...keysByName(batch, 'Moys')]);
+  assert.deepEqual([...keys], ['p10']);
+  for (const list of [join, batch]) stripPlayer(list, [...keys], 'Moys');
+  for (const fr of frames) {
+    assert.ok(!(fr[2] as unknown[][]).some((x) => x[0] === 'p10'));
+    assert.ok(!(fr[3] as unknown[][]).some((x) => x[0] === 'p10'));
+  }
+  // One list alone with the name in its first frame: stripped all through, not only where named.
+  const c = client(w, 'p12', 2);
+  for (const fr of c.tape.frames.slice(1)) if (fr[5] && typeof fr[5] === 'object') delete (fr[5] as Record<string, unknown>).pi;
+  stripPlayer(c.tape.frames, null, 'Moys');
+  assert.ok(c.tape.frames.every((fr) => !(fr[2] as unknown[][]).some((x) => x[0] === 'p10')));
 });
 
 test('HP and prayer for the POV switcher, from each tape\'s own orbs', () => {

@@ -44,9 +44,10 @@ export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui
  * The HUD fields a live viewer is sent (each frame's 6th element); any other field is dropped, so a new one stays private until added here.
  * vb: the varbits Reel reads for the redrawn overlays (reminders, xp drops, raids); py: whether the player was in a party
  * (Party's status numbers draw only then; partyOnly turns an older tape's members into it first); hi: the item under the
- * mouse (Item Stats' tooltip); tz: the streamer's UTC offset in minutes (Chat Timestamps' times as their client shows them).
+ * mouse (Item Stats' tooltip); tz: the streamer's UTC offset in minutes (Chat Timestamps' times as their client shows them);
+ * ph: boss phase marks (the stats' splits). Never `grp` (the party and instance hashes: co-stream matching only).
  */
-const LIVE_FIELDS = new Set(['cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz']);
+const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz']);
 /** The fields an in-between interface change (`wf`) may carry. */
 const CHANGE_FIELDS = new Set(['cv', 'sl', 'wo', 'pin']);
 const isGroupKey = (k: string) => /^w\d+$/.test(k);
@@ -136,6 +137,11 @@ export function scrubPrivate(
       const ref = settingsRef(u.rl);
       const on = ref ? (hiderOf(ref) ?? true) : worldHiderOn(u.rl);
       if (on != null) world = seen = on;
+    }
+    // The party and instance hashes serve co-stream matching on live only: a recording never keeps them.
+    if (top && 'grp' in u) {
+      delete u.grp;
+      changed = true;
     }
     for (const k of Object.keys(u)) {
       if (!isGroupKey(k)) continue;

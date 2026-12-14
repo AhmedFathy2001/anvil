@@ -4,6 +4,9 @@
  * the streamer's client didn't draw (the recorded settings decide that). Pure.
  */
 import { HUBX_PLUGINS } from './hubx/registry';
+
+// The overlay map (which recorded RuneLite overlays each catalog entry redraws) lives in ./overlayMap, import-free for the server.
+export { DRAWN_OUTSIDE_CATALOG, OVERLAY_RENDERERS, overlayRenderer, overlaysNotDrawn, pluginsNotDrawn, readOverlayIds } from './overlayMap';
 import type { PluginSettings, PluginTick } from './parse';
 
 export type PluginKind = 'core' | 'hub';

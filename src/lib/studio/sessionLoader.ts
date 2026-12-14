@@ -7,7 +7,7 @@
  * without waiting on the network. A session past WHOLE_MAX_BYTES is held as a window around the
  * playhead instead, the rest let go of. Browser only.
  */
-import { decodeTape, decodeTapeSource } from '@/lib/reelTape';
+import { decodeTape, decodeTapeSource, tapeVersion } from '@/lib/reelTape';
 import { settingsRef } from '@/lib/replay3d/imageRefs';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import type { Replay3D } from '@/lib/replay3d';
@@ -23,15 +23,16 @@ const JOINED_MAX = 6;
 type Decoded = { v: number; frames: unknown[][]; looks?: Record<string, unknown> };
 
 /**
- * The worker's whole source: gunzips, parses and decodes one v2 chunk (lib/reelTape decodeTape, its own
- * source, written to need nothing from outside), answering with the replay or why not.
+ * The worker's whole source: gunzips, parses and decodes one chunk by the version it names (lib/reelTape
+ * decodeTape, its own source, written to need nothing from outside), answering with the replay or why not.
  */
 const WORKER_SRC = `${decodeTapeSource()}
 self.onmessage = async (e) => {
   const { id, buf } = e.data;
   try {
     const text = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-    const r = decodeTape(JSON.parse(text));
+    const j = JSON.parse(text);
+    const r = decodeTape(j && typeof j === 'object' ? j.v : null, j);
     if (!r) throw new Error('not a replay');
     self.postMessage({ id, r, raw: text.length });
   } catch (err) {
@@ -72,7 +73,8 @@ class Decoder {
     }
     return (async () => {
       const text = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
-      const r = decodeTape(JSON.parse(text));
+      const j: unknown = JSON.parse(text);
+      const r = decodeTape(tapeVersion(j), j);
       if (!r) throw new Error('not a replay');
       return { r: r as Decoded, raw: text.length };
     })();

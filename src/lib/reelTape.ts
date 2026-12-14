@@ -66,9 +66,28 @@
  * A value the site never got: the viewer goes without it (an image falls back to the box's item or sprite;
  * settings stay as they were), and the privacy scrub treats an unknown `rl` as World Hider on.
  *
- * This file is pure and client-safe; decodeTape has no outside references, so the session loader runs its
- * source in a worker as is.
+ * VERSIONS (src/lib/reelTape.FORMAT.md has the rules for changing any of this): every container names its
+ * version in `v`, and every chunk and live batch is a container of its own. `decodeTape(version, tape)` is the
+ * one place a tape is read: each version keeps its own decoder for good, so a recording made today still plays
+ * after any later change. Fields are added, never changed: a reader treats a missing field as absent (its own
+ * fallback) and ignores one it doesn't know.
+ *
+ * Fields added within v2 (all optional; older tapes simply lack them):
+ *   `ph`  [[actor key, npc id, phase]..] on a tick a boss shows a new phase (its form changed). Stats split by
+ *         them (lib/liveLayer/stats); without them, by HP.
+ *   `grp` [party hash, instance hash] (16 hex each, "" none): co-stream matching only (lib/liveGroup). Never
+ *         sent to viewers (lib/replay3d/privacy LIVE_FIELDS leaves it out).
+ *   `ov`  ["plugin/overlay"..] the RuneLite overlays drawn, names only (lib/replay3d/overlays/overlayMap): the
+ *         streamer's "not shown here yet" note and the staff counts (lib/overlayGaps). Not sent to live viewers.
+ *   A key frame (a chunk's or key batch's first) carries `eq`, `pi`, `grp` and `ov` whole. Readers still fall back
+ *   to the last seen value when one is missing.
+ *
+ * This file is pure and client-safe; the decoders have no outside references, so the session loader runs
+ * their source in a worker as is.
  */
+
+/** The container version recorders write now (Anvil Reel's TapeWriter.V). */
+export const TAPE_VERSION = 2;
 
 export interface FramesReplay {
   v: number;
@@ -166,10 +185,24 @@ export function encodeTape(r: FramesReplay, opts: { split?: boolean } = {}): Tap
 }
 
 /**
- * The container back into frames ({v: 1, frames, looks}: what every reader downstream takes), or null when
- * it isn't a well-formed v2 tape. Self-contained (no outside references): its source runs in a worker.
+ * Version 1: the frames themselves ({v: 1, frames, looks}), as clips and the first recordings were kept.
+ * Null when it isn't one. Self-contained (no outside references): its source runs in a worker.
  */
-export function decodeTape(x: unknown): FramesReplay | null {
+export function decodeTapeV1(x: unknown): FramesReplay | null {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const tp = x as Record<string, unknown>;
+  const fr = tp.frames;
+  if (tp.v !== 1 || !Array.isArray(fr) || fr.length < 1 || fr.length > 100000) return null;
+  for (let i = 0; i < fr.length; i++) if (!Array.isArray(fr[i]) || typeof fr[i][0] !== 'number') return null;
+  const looks = tp.looks && typeof tp.looks === 'object' && !Array.isArray(tp.looks) ? (tp.looks as Record<string, unknown>) : undefined;
+  return looks ? { v: 1, frames: fr as unknown[][], looks } : { v: 1, frames: fr as unknown[][] };
+}
+
+/**
+ * Version 2: the container back into frames ({v: 1, frames, looks}: what every reader downstream takes), or
+ * null when it isn't a well-formed v2 tape. Self-contained (no outside references): its source runs in a worker.
+ */
+export function decodeTapeV2(x: unknown): FramesReplay | null {
   const MAX = 100000;
   const isArr = Array.isArray;
   if (!x || typeof x !== 'object' || isArr(x)) return null;
@@ -261,11 +294,35 @@ export function decodeTape(x: unknown): FramesReplay | null {
   return looks ? { v: 1, frames, looks } : { v: 1, frames };
 }
 
+/** One decoder per version, kept for good: a stored tape is read by the version it names, never rewritten. */
+export const TAPE_DECODERS: Readonly<Record<number, (x: unknown) => FramesReplay | null>> = { 1: decodeTapeV1, 2: decodeTapeV2 };
+
+/** The version a parsed tape names (its `v`), or null. */
+export function tapeVersion(x: unknown): number | null {
+  const v = x && typeof x === 'object' && !Array.isArray(x) ? (x as { v?: unknown }).v : null;
+  return typeof v === 'number' && Number.isInteger(v) ? v : null;
+}
+
 /**
- * decodeTape as source, for a worker made from a string (lib/studio/sessionLoader): defines `decodeTape`.
- * `__name` is there for builds that name functions through a helper (esbuild's keepNames, as tsx runs the
- * tests); with none it is unused.
+ * THE way a tape is read: by its version's own decoder (`version` is the tape's `v`: tapeVersion). A version
+ * this site has no decoder for is null, never guessed at.
+ */
+export function decodeTape(version: number | null, x: unknown): FramesReplay | null {
+  const d = version == null ? undefined : TAPE_DECODERS[version];
+  return d ? d(x) : null;
+}
+
+/**
+ * The decoders as source, for a worker made from a string (lib/studio/sessionLoader): defines
+ * `decodeTape(version, tape)` as above. `__name` is there for builds that name functions through a helper
+ * (esbuild's keepNames, as tsx runs the tests); with none it is unused.
  */
 export function decodeTapeSource(): string {
-  return `const __name = (f) => f;\nconst decodeTape = (${decodeTape.toString()});`;
+  return [
+    'const __name = (f) => f;',
+    `const decodeTapeV1 = (${decodeTapeV1.toString()});`,
+    `const decodeTapeV2 = (${decodeTapeV2.toString()});`,
+    'const TAPE_DECODERS = { 1: decodeTapeV1, 2: decodeTapeV2 };',
+    'const decodeTape = (version, x) => (TAPE_DECODERS[version] ? TAPE_DECODERS[version](x) : null);',
+  ].join('\n');
 }

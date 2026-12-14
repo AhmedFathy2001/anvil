@@ -13,7 +13,7 @@ import { gunzipSync } from 'node:zlib';
 
 import sharp from 'sharp';
 
-import { decodeTape, decodeTapeSource, encodeTape, splitMv, type FramesReplay } from '../src/lib/reelTape.ts';
+import { decodeTape as decodeAny, decodeTapeSource, decodeTapeV2 as decodeTape, encodeTape, splitMv, type FramesReplay } from '../src/lib/reelTape.ts';
 import { readTape, writeTape } from '../src/lib/tapeCodec.ts';
 import { canonicalImage, pixelHash, plannedAsks, putSettings, servableImage, settingsValue, tapeRefs, IMAGE_MAX_BYTES } from '../src/lib/replayAssetRules.ts';
 import { imageSrc, imageRef, settingsRef } from '../src/lib/replay3d/imageRefs.ts';
@@ -107,9 +107,11 @@ test('malformed tapes are refused, never half read', () => {
 });
 
 test('the decoder needs nothing from outside: its own source decodes the same (the worker runs it)', () => {
-  const fromSource = new Function(`${decodeTapeSource()}\nreturn decodeTape;`)() as typeof decodeTape;
+  const fromSource = new Function(`${decodeTapeSource()}\nreturn decodeTape;`)() as typeof decodeAny;
   const tape = JSON.parse(JSON.stringify(encodeTape(sample())));
-  assert.deepEqual(fromSource(tape), decodeTape(tape));
+  assert.deepEqual(fromSource(2, tape), decodeTape(tape));
+  assert.deepEqual(fromSource(1, sample()), decodeAny(1, sample()));
+  assert.equal(fromSource(3, tape), null);
 });
 
 test('references: only exact shapes; images by URL; no inline image is drawn', () => {

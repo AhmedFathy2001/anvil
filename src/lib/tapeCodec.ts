@@ -1,15 +1,19 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 
-import { decodeTape, encodeTape, type FramesReplay } from '@/lib/reelTape';
+import { decodeTape, encodeTape, tapeVersion, type FramesReplay } from '@/lib/reelTape';
 
 /** The most a tape may unpack to (as lib/clipReplay's replays). */
 const REPLAY_MAX_RAW = 8 * 1024 * 1024;
 
-/** A stored or sent v2 tape (gzipped container, lib/reelTape) as frames, or null when it isn't one. */
+/**
+ * A stored or sent tape (gzipped, lib/reelTape) as frames, by the version it names (decodeTape); null when it
+ * isn't one this site reads. Stored tapes are never rewritten to a newer version: they are read as they are.
+ */
 export function readTape(gz: Buffer | null | undefined): FramesReplay | null {
   if (!gz || gz.length === 0) return null;
   try {
-    return decodeTape(JSON.parse(gunzipSync(gz, { maxOutputLength: REPLAY_MAX_RAW }).toString('utf8')));
+    const x: unknown = JSON.parse(gunzipSync(gz, { maxOutputLength: REPLAY_MAX_RAW }).toString('utf8'));
+    return decodeTape(tapeVersion(x), x);
   } catch {
     return null;
   }

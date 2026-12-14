@@ -1,5 +1,6 @@
 'use client';
 
+import { overlayNoteLine } from '@/lib/replay3d/overlays/overlayMap';
 import { useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
@@ -35,6 +36,8 @@ export interface LiveHost {
   path: string;
   /** "Keep a public replay" is on (lib/liveReplay); read with the stream on the page. */
   publicReplay?: boolean;
+  /** The streamer only: plugins on their screen the site doesn't redraw yet (lib/overlayGaps). */
+  notDrawn?: string[];
 }
 
 /** The voice kinds playing on the stream now (what its viewers hear: the player's live voice). */
@@ -106,7 +109,7 @@ export default function LiveHostBar({
     setHost((h) => ({ ...h, visibility: j.visibility!, delayS: j.delayS!, path: j.path ?? h.path }));
     setDraft(j.delayS);
     onDelay?.(j.delayS * 1000);
-    setMsg({ text: j.raised && voice.length ? `Saved. ${VOICE_DELAY_NOTE}` : 'Saved.', bad: false });
+    setMsg({ text: j.raised && voiceOn() && voice.length ? `Saved. ${VOICE_DELAY_NOTE}` : 'Saved.', bad: false });
   };
 
   const pickDelay = (v: string) => {
@@ -172,6 +175,11 @@ export default function LiveHostBar({
         <p className="ml-auto text-xs text-text-muted" data-testid="live-host-note">
           {owner ? selfViewNote(host.delayS) : 'You’re a mod here. Use a chat line’s Options, or the Moderation tab beside the chat.'}
         </p>
+        {owner && host.notDrawn && host.notDrawn.length > 0 && (
+          <p className="w-full text-right text-[11px] text-text-muted/70" title={host.notDrawn.join(', ')} data-testid="live-host-not-drawn">
+            {overlayNoteLine(host.notDrawn)}
+          </p>
+        )}
       </div>
       {owner && (msg || locked.length > 0) && (
         <div className="mt-1.5 space-y-0.5 text-[11px]">

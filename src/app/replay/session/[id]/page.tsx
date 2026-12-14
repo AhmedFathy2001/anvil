@@ -63,6 +63,8 @@ export default async function SessionPage({ params, searchParams }: Params) {
               mine: rules.mayChangeVersion(access.rights, viewerId, v.madeBy),
             })),
             clans: clans.map((c) => ({ id: c.id, name: c.name })),
+            // The recorder alone: plugins on their screen not shown here yet (never to anyone it is shared with).
+            notDrawn: access.rights.owner && viewerId === access.ownerId ? await (await import('@/lib/overlayGaps')).ownOverlayNote({ session: id }, viewerId).catch(() => []) : undefined,
           };
         }
       }

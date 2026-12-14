@@ -5130,7 +5130,7 @@ const zhHans: PartialGuideDict = {
       body: [
         'OBS 可以在它的 **Replay Buffer** 中保留所录内容的最近几秒。当你选定的时刻发生（宠物、珍贵掉落、升级等）或按下剪辑快捷键时，Anvil Reel 会让 OBS 保存该缓冲区。然后 Anvil 把视频发布到你的公会剪辑频道，或你自己的 webhook。',
         '**安装 Anvil Reel。** 在 RuneLite 中打开 Plugin Hub，搜索 **Anvil Reel** 并点击 **Install**。在其侧边栏点击 **Sign in with Discord**。登录后，它会从你的 Anvil 设置中获取所有剪辑设置，因此无需粘贴任何内容。它还会记录你的会话和团队副本，并在 Anvil 上直播，占用的网络很少，也完全不需要 OBS。',
-        '**不登录时**，Anvil Reel 只做 OBS 剪辑：在其 **Without signing in** 设置中粘贴一个 Discord webhook，并勾选要剪辑的时刻。它会自行保存剪辑并发布到该 webhook。超过 Discord 大小限制的剪辑会不带视频发布，并附上降低 OBS 码率的提示。录制、直播和语音需要登录。',
+        '**不登录时**，Anvil Reel 只做 OBS 剪辑：在其 **Without signing in** 设置中粘贴一个 Discord webhook，并勾选要剪辑的时刻。它会自行保存剪辑并发布到该 webhook。超过 Discord 大小限制的剪辑会不带视频发布，并附上降低 OBS 码率的提示。录制和直播需要登录。',
         '在 [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) 中开启并勾选你想要的时刻。开启 **Share my clips with my clan** 后，如果 clan 设有片段频道，片段会发到那里；否则发到你自己接收片段的 webhook。两者都没有时，片段只保存在你的电脑上。',
       ],
     },

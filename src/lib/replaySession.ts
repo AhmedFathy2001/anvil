@@ -16,6 +16,8 @@ import { scrubPrivate } from '@/lib/replay3d/privacy';
 import { keepImages, noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
 import { putSettings, SETTINGS_REFS_MAX, tapeRefs, type TapeRefs } from '@/lib/replayAssetRules';
 import { readTape, writeTape } from '@/lib/tapeCodec';
+import { noteOverlayGaps } from '@/lib/overlayGaps';
+import { overlaysNotDrawn } from '@/lib/replay3d/overlays/overlayMap';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_CUT_MAX_BYTES,
@@ -285,6 +287,11 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   const spare = onStore && !(out.ok && !out.dup) && heldKey !== key;
   await deleteTape([...evictedKeys, ...(spare ? [key] : [])]);
   if (!out.ok) return out;
+  // RuneLite overlays it showed that the site doesn't redraw yet: the recorder's note and the staff counts.
+  if (!out.dup) {
+    const gaps = overlaysNotDrawn(parsed.frames);
+    if (gaps.length) await noteOverlayGaps({ session: out.sessionId }, userId, gaps).catch((err: unknown) => log.warn('overlay-gaps.note-fail', { sessionId: out.sessionId }, err));
+  }
   if (out.trimmed) await noteTapeTrimmed(userId, out.trimmed, now).catch(() => undefined);
   // Only now, the chunk kept: what it names is marked seen, and what the site lacks is asked for.
   return { ok: true, sessionId: out.sessionId, dup: out.dup, need: await assetsNeeded(userId, refs, now) };
