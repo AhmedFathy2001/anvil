@@ -7,7 +7,7 @@ import { db } from '@/db';
 import { requireClan } from '@/lib/clanContext';
 import { events, tiles, surveyQuestions } from '@/db/schema';
 import { eq, asc } from 'drizzle-orm';
-import { verifyAdmin } from '@/lib/auth';
+import { verifyAdmin, verifyUser } from '@/lib/auth';
 import { meteredPlan } from '@/lib/creatorPlans';
 import { PlanLimitError } from '@/lib/creatorPlansDb';
 import { newInviteToken, withHostEventSlot } from '@/lib/friendEvents';
@@ -29,6 +29,9 @@ export async function POST(
   if (!(await verifyAdmin())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  // A real person runs the board; a system seat (no real user id) leaves it to the clan owner.
+  const me = await verifyUser();
+  const creatorId = me && me.userId > 0 ? me.userId : null;
 
   const { eventId } = await params;
   const sourceId = parseInt(eventId, 10);
@@ -57,6 +60,9 @@ export async function POST(
     .insert(events)
     .values({
       clanId: clan.id,
+      // Whoever copies it runs the copy (lib/boardOwner); the fairness switch carries over.
+      ownerUserId: creatorId,
+      ownerOnly: source.ownerOnly,
       name: `${source.name} (copy)`,
       boardSize: source.boardSize,
       boardCols: source.boardCols,

@@ -70,7 +70,34 @@ const BLURB: Record<SettingsTab, (kind: SettingsKind) => string> = {
 
 const SLUG: Record<SettingsTab, string> = { event: '', mode: 'mode', board: 'board', rules: 'rules', access: 'access', signups: 'signups', joining: 'joining', prizes: 'prizes', chat: 'chat', staff: 'staff', stream: 'stream', more: 'more' };
 
-export function tabsFor(kind: SettingsKind): TabInfo[] {
+/**
+ * BOARD & RULES. How the board plays (its game mode, how tiles open, standings, worlds), its rulebook
+ * and who runs it left Settings for a drawer on the Board's Edit and Manage modes
+ * (app/admin/events/[eventId]/BoardRules). These are the sections that moved. A goals board keeps
+ * them here, and a creator space keeps its board staff on Stream.
+ */
+export const BOARD_RULES_TABS: readonly SettingsTab[] = ['mode', 'board', 'rules', 'staff'];
+
+/** Is this section in the Board & rules drawer for this host, rather than in Settings? */
+export function inBoardRules(kind: Pick<SettingsKind, 'goals'>, tab: SettingsTab): boolean {
+  return !kind.goals && BOARD_RULES_TABS.includes(tab);
+}
+
+/** The drawer, opened (on the Board's Edit mode), at one setting if given: `/admin/events/7/tiles?rules=1#reveal`. */
+export function boardRulesHref(eventId: number, anchor?: string): string {
+  return `/admin/events/${eventId}/tiles?rules=1${anchor ? `#${anchor}` : ''}`;
+}
+
+/**
+ * The sections Settings shows. `withBoardRules` keeps the ones that moved to the Board & rules drawer
+ * (for the drawer's own headings and the settings map).
+ */
+export function tabsFor(kind: SettingsKind, opts: { withBoardRules?: boolean } = {}): TabInfo[] {
+  const all = allTabsFor(kind);
+  return opts.withBoardRules ? all : all.filter((t) => !inBoardRules(kind, t.key));
+}
+
+function allTabsFor(kind: SettingsKind): TabInfo[] {
   const t = (key: SettingsTab, label: string): TabInfo => ({ key, slug: SLUG[key], label, blurb: BLURB[key](kind) });
   if (kind.goals) return [t('event', 'Board'), t('board', 'Play'), t('rules', 'Rules'), t('stream', 'Stream')];
   // A game mode is what the board IS, so its rules come straight after what the event is.
@@ -98,12 +125,27 @@ export function tabsFor(kind: SettingsKind): TabInfo[] {
  * Where a tab's section is, for an event: `/admin/events/7/settings#tab-board`. Settings is one page
  * now; the tabs are its sections, and the first one is the top of the page.
  */
-export function tabHref(eventId: number, tab: SettingsTab): string {
+export function tabHref(eventId: number, tab: SettingsTab, kind?: Pick<SettingsKind, 'goals'>): string {
+  if (inBoardRules(kind ?? {}, tab)) return boardRulesHref(eventId, `tab-${tab}`);
   return `/admin/events/${eventId}/settings${SLUG[tab] ? `#tab-${tab}` : ''}`;
 }
 
-/** One setting on the Settings page, by its anchor: `/admin/events/7/settings#reveal`. */
-export function settingHref(eventId: number, anchor: string): string {
+/**
+ * Anchors that live in the Board & rules drawer now: the moved sections, and every setting in them.
+ * The Settings page forwards an old link to one of these (MovedSettingRedirect); settingHref goes
+ * straight there.
+ */
+export const BOARD_RULES_ANCHORS: ReadonlySet<string> = new Set([
+  'tab-mode', 'tab-board', 'tab-rules', 'tab-staff',
+  'game-mode', 'reveal', 'opening', 'tier-bonus', 'standings', 'worlds',
+  'rulebook', 'missions', 'start-proof', 'staff', 'board-owner', 'territory-regions',
+]);
+
+/** One setting, by its anchor: `/admin/events/7/settings#look`, or in the Board & rules drawer. */
+export function settingHref(eventId: number, anchor: string, kind?: Partial<Pick<SettingsKind, 'goals' | 'creator'>>): string {
+  // A space's board staff are its stream's mods, on Stream (staffTab).
+  const stays = kind?.goals || (anchor === 'staff' && kind?.creator);
+  if (!stays && BOARD_RULES_ANCHORS.has(anchor)) return boardRulesHref(eventId, anchor);
   return `/admin/events/${eventId}/settings#${anchor}`;
 }
 
@@ -252,13 +294,18 @@ export function searchSettings(query: string, eventId: number, kind: SettingsKin
     else if (keys.some((k) => k.startsWith(q))) score = 150;
     else score = 100;
     const tab = typeof e.tab === 'function' ? e.tab(kind) : e.tab;
+    // In the Board & rules drawer: found here, opened there.
+    if (!e.elsewhere && !e.clanPath && inBoardRules(kind, tab)) {
+      scored.push({ hit: { id: e.id, label: e.label, href: boardRulesHref(eventId, e.id), where: 'Board & rules', elsewhere: true }, score });
+      continue;
+    }
     // A tab this host does not have (a clan without Streaming and the overlay) is not a result.
     if (!e.elsewhere && !e.clanPath && !tabs.some((t) => t.key === tab)) continue;
     if (e.clanPath) {
       scored.push({ hit: { id: e.id, label: e.label, href: e.clanPath, where: 'Clan settings', elsewhere: true }, score: score - 60 });
       continue;
     }
-    const href = e.elsewhere ? `/admin/events/${eventId}/${e.elsewhere}` : settingHref(eventId, e.id);
+    const href = e.elsewhere ? `/admin/events/${eventId}/${e.elsewhere}` : settingHref(eventId, e.id, kind);
     const where = e.elsewhere ? (ELSEWHERE_LABEL[e.elsewhere] ?? e.elsewhere) : (tabs.find((t) => t.key === tab)?.label ?? '');
     scored.push({ hit: { id: e.id, label: e.label, href, where, elsewhere: !!e.elsewhere }, score: score - (e.elsewhere ? 50 : 0) });
   }

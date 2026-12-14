@@ -7,6 +7,7 @@ import { atLeast } from '@/lib/clanRoles';
 import { closeOutEventFees } from '@/lib/feeConfirmations';
 import { eventStage } from '@/lib/eventStage';
 import { eventForRequest } from '@/lib/eventScope';
+import { KEPT_OFF_ERROR, keptOffBoard } from '@/lib/boardOwner';
 
 /**
  * Close a finished event's fee ledger (see lib/feeConfirmations#closeOutEventFees).
@@ -34,6 +35,10 @@ export async function POST(request: Request) {
   const event = await eventForRequest(request, eventId);
   if (!event) {
     return NextResponse.json({ error: 'Event not found' }, { status: 404 });
+  }
+  // "Only the people running this board" (lib/boardOwner).
+  if (await keptOffBoard(session, event)) {
+    return NextResponse.json({ error: KEPT_OFF_ERROR }, { status: 403 });
   }
   if (eventStage(event, new Date().getTime()) !== 'wrap') {
     return NextResponse.json(

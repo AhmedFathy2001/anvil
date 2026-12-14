@@ -8,7 +8,7 @@
 import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanRoster, eventEditors, eventParticipants, teams, teamStaff, users } from '@/db/schema';
+import { accounts, clanRoster, eventEditors, eventParticipants, events, teams, teamStaff, users } from '@/db/schema';
 import { pluginRsnHintOnly, pluginTokenPerson, verifyCaptain, verifyPlayer, verifyPluginTokenForEvent, verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
 import { clanGrant } from '@/lib/clanGrants';
@@ -37,7 +37,13 @@ export async function isStandingsStaff(event: { id: number; clanId: number }, us
   if (user?.platformRole && user.platformRole !== 'none') return true;
 
   const grant = await clanGrant(event.clanId, userId);
-  if (grant) {
+  // "Only the people running this board" (lib/boardOwner): a clan seat alone doesn't make someone
+  // staff here. Its owner, the clan's owner and the people named on it (below) still are.
+  // clan-scope: global -- the callers already scoped the event id.
+  const board = await db.query.events.findFirst({ where: eq(events.id, event.id), columns: { ownerOnly: true, ownerUserId: true } });
+  if (board?.ownerOnly) {
+    if (grant?.role === 'owner' || board.ownerUserId === userId) return true;
+  } else if (grant) {
     const boardOnlyTreasurer = grant.role === 'treasurer' && grant.treasurerScope === 'assigned';
     if (!boardOnlyTreasurer && atLeast(grant.role, 'moderator')) return true;
     if (grant.canEditTiles && grant.editorScope === 'all') return true;

@@ -22,7 +22,7 @@
 import { TOGGLEABLE_COMMANDS } from './discordCommandToggles.ts';
 import { DISCORD_FEEDS, FEED_TABS, type FeedTab } from './discordFeeds.ts';
 import { DISCORD_POST_TYPES, POST_GROUPS } from './discordPostPolicy.ts';
-import { SETTINGS_INDEX, tabsFor, type SettingsKind, type SettingsTab } from './eventSettingsTabs.ts';
+import { SETTINGS_INDEX, inBoardRules, tabsFor, type SettingsKind, type SettingsTab } from './eventSettingsTabs.ts';
 import { FEATURES, type FeatureKey } from './features.ts';
 import { WEBHOOK_SECTIONS, groupLabel, type SettingField, type WebhookSection } from './webhookFields.ts';
 import { WORLD_MODES } from './worldModes.ts';
@@ -1289,9 +1289,9 @@ const DETAILS: readonly SettingEntry[] = [
     [
       ['list-on-anvil', 'List an event on Anvil', 'Advertise one event on anvilosrs.com/events while it is upcoming or live.', 'settings#access', ['list on anvil', 'advertise', 'public', 'events page', 'directory']],
       ['ask-first', 'Ask me about everyone', 'Every entry waits for your yes, even from people you invited.', 'settings#access', ['approval', 'approve players', 'ask to join', 'who can enter']],
-      ['shared-accounts', 'Check for shared accounts', 'Flag different players on one network, impossible travel and late additions from another country to staff during the event.', 'settings#rulebook', ['shared account', 'boosting', 'cheating', 'ip', 'alt', 'account sharing']],
-      ['point-decay', 'Points that change over time', 'Points decay (or grow) the longer a task has been open, with a floor or cap.', 'settings#opening', ['decay', 'grow', 'points over time', 'diminishing']],
-      ['first-finisher', 'First-finisher bonus and locks', 'Extra points for the first team to finish a task, or lock it for everyone else.', 'settings#opening', ['first finisher', 'bonus', 'lock', 'race', 'first to']],
+      ['shared-accounts', 'Check for shared accounts', 'Flag different players on one network, impossible travel and late additions from another country to staff during the event.', 'tiles?rules=1#rulebook', ['shared account', 'boosting', 'cheating', 'ip', 'alt', 'account sharing']],
+      ['point-decay', 'Points that change over time', 'Points decay (or grow) the longer a task has been open, with a floor or cap.', 'tiles?rules=1#opening', ['decay', 'grow', 'points over time', 'diminishing']],
+      ['first-finisher', 'First-finisher bonus and locks', 'Extra points for the first team to finish a task, or lock it for everyone else.', 'tiles?rules=1#opening', ['first finisher', 'bonus', 'lock', 'race', 'first to']],
       ['celebrate', 'Celebrate on stream', 'A pop-up on your overlay when a tile finishes or a team scores.', 'settings#overlay', ['celebrate', 'pop-up', 'alert', 'overlay', 'stream']],
     ] as const
   ).map(([slug, label, description, path, kw]): SettingEntry => ({
@@ -1491,8 +1491,11 @@ function eventSettingEntries(): SettingEntry[] {
       .filter(({ kind }) => !e.only || e.only(kind))
       .map(({ only, kind }) => {
         const tab: SettingsTab = typeof e.tab === 'function' ? e.tab(kind) : e.tab;
-        const info = tabsFor(kind).find((t) => t.key === tab);
-        return info ? { only, tabLabel: tab === 'mode' ? 'Game mode' : info.label, path: `settings#${e.id}` } : null;
+        const info = tabsFor(kind, { withBoardRules: true }).find((t) => t.key === tab);
+        if (!info) return null;
+        // How the board plays, its rules and its staff are in the Board's Board & rules drawer.
+        if (inBoardRules(kind, tab)) return { only, tabLabel: 'Board & rules', path: `tiles?rules=1#${e.id}` };
+        return { only, tabLabel: tab === 'mode' ? 'Game mode' : info.label, path: `settings#${e.id}` };
       })
       .filter((v): v is { only: 'clan' | 'space'; tabLabel: string; path: string } => v !== null);
     const same = variants.length === 2 && variants[0].path === variants[1].path && variants[0].tabLabel === variants[1].tabLabel;
@@ -1504,7 +1507,7 @@ function eventSettingEntries(): SettingEntry[] {
         description: `${EVENT_SETTING_HELP[e.id] ?? ''}${needsStream ? ' Shown when the clan streams its events.' : ''}`.trim(),
         keywords: ['event', 'event settings', ...e.keywords],
         href: '/admin/events',
-        section: `Event settings → ${v.tabLabel}`,
+        section: v.tabLabel === 'Board & rules' ? 'Board → Board & rules' : `Event settings → ${v.tabLabel}`,
         needsEvent: true,
         eventPath: v.path,
         ...(v.only ? { only: v.only } : {}),

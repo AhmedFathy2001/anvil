@@ -31,6 +31,7 @@ import { db } from '@/db';
 import { clans } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { idParam } from '@/lib/routeIds';
+import { keptOffBoard } from '@/lib/boardOwner';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,6 +74,10 @@ export default async function EventLayout({
   if (isBoardTreasurer) {
     if (!(await isEventTreasurer(session!.userId, id))) redirect(await clanHref('/admin/events'));
   }
+
+  // "Only the people running this board" (lib/boardOwner): other staff, who may be playing on it, see
+  // it the way members do. The board's admin APIs refuse them too (refuseKeptOff).
+  if (await keptOffBoard(session, event)) redirect(await clanHref(`/events/${event.id}?kept=1`));
 
   // A GOALS board (lib/goalBoards) has none of the event admin: no rail, hero, checklist or tabs.
   // Only its advanced tile editor and stream overlay open here, under the admin layout's back link.

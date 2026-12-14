@@ -872,6 +872,12 @@ export const events = pgTable('events', {
   // no listing, feed, points, recap, award or clan channel may ever take it (lib/practiceScope
   // notPractice is the filter). Its own settings — the test webhook — live in practice_boards.
   practice: boolean('practice').notNull().default(false),
+  // WHO RUNS THIS BOARD (lib/boardOwner, migration 0381). Whoever made it, unless handed over; null on
+  // older boards, where the clan's owner stands in. The clan's owner can always take a board over.
+  ownerUserId: integer('owner_user_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+  // The fairness switch: only the board's owner, the clan's owner and the people named on this board
+  // run it. Other staff (who may be playing) get the member's view: no Manage, no Edit, no hidden tiles.
+  ownerOnly: boolean('owner_only').notNull().default(false),
 }, (table) => [
   // The public events directory (lib/eventsDirectoryDb, migration 0201): partial, advertised rows only.
   index('events_advertised_start_idx').on(table.startDate).where(sql`${table.advertised} = true`),

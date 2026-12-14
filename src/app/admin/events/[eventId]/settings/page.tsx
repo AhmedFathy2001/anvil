@@ -1,5 +1,6 @@
 import { SettingsPane } from './SettingsTabs';
 import ClanLink from '@/components/ClanLink';
+import MovedSettingRedirect from './MovedSettingRedirect';
 import { tabHref, tabsFor, type SettingsTab } from '@/lib/eventSettingsTabs';
 import { boardTiles, loadSettings } from './load';
 import {
@@ -59,6 +60,7 @@ export default async function EventSettingsPage({
 
   return (
     <>
+      <MovedSettingRedirect eventId={id} goals={!!kind.goals} />
       {uninvited.length > 0 && (
         <div className="rounded-xl border border-accent-red/40 bg-accent-red/10 p-4">
           <div className="text-[14px] font-semibold text-accent-red">

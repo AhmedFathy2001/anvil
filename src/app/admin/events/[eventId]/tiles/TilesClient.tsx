@@ -204,7 +204,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   const openTileGuarded = (id: number | null) => {
     // A tile this viewer only sees as a locked "?" (lib/raceHideAhead) has nothing to open.
     if (id != null && tiles.some((t) => t.id === id && t.raceHidden)) {
-      notify('This tile is hidden from event staff until a team can reach it. The clan owner and this board’s tile editors can open it.', 'error');
+      notify('This tile is hidden from event staff until a team can reach it. The clan owner, whoever runs this board and its tile editors can open it.', 'error');
       return;
     }
     // A started board opens the tile's progress first (every team, proofs, marks); Edit tile from there.

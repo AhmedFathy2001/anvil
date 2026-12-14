@@ -92,6 +92,10 @@ export async function seesThroughStaffHide(eventId: number, user: Pick<UserPaylo
   // clan-scope: global -- the platform owner flag is the person's own.
   const row = await db.query.users.findFirst({ where: eq(users.id, user.userId), columns: { isOwner: true } });
   if (row?.isOwner) return true;
+  // Whoever runs this board (lib/boardOwner) wrote it, so hiding it from them hides nothing.
+  // clan-scope: global -- the callers already scoped the event id.
+  const board = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { ownerUserId: true } });
+  if (board?.ownerUserId != null && board.ownerUserId === user.userId) return true;
   const grant = await db.query.eventEditors.findFirst({
     where: and(eq(eventEditors.eventId, eventId), eq(eventEditors.userId, user.userId), eq(eventEditors.role, 'editor')),
     columns: { id: true },
@@ -195,7 +199,7 @@ export async function maskRaceTilesForTeams<T extends { id: number; label?: stri
 
 /** What a staff-side tile tool says when "Also hide from event staff" keeps this caller out. */
 export const STAFF_HIDE_ERROR =
-  'This race hides tiles from event staff. Only the clan owner and this board’s tile editors can see or change them.';
+  'This race hides tiles from event staff. Only the clan owner, whoever runs this board and its tile editors can see or change them.';
 
 /**
  * Does "Also hide from event staff" keep THIS web caller out of the whole-board tile tools (bulk

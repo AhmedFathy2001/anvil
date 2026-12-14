@@ -507,7 +507,7 @@ export default function RaceRouteEditor({ eventId, tiles, eventStarted, isAdmin 
       {locked && (
         <p className="text-xs text-text-muted">
           {staffHideLocked
-            ? 'This race hides tiles from event staff, so the map is read-only for you. The clan owner and this board’s tile editors can change it.'
+            ? 'This race hides tiles from event staff, so the map is read-only for you. The clan owner, whoever runs this board and its tile editors can change it.'
             : 'The roads are locked once the race starts — only an admin can change them. Click a tile to open it.'}
         </p>
       )}
