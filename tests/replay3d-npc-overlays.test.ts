@@ -6,6 +6,9 @@ import assert from 'node:assert/strict';
 import {
   barAlpha,
   barTypeOf,
+  barShownSince,
+  chargedRatio,
+  NPC_BARS,
   barWidths,
   decodeHealthBar,
   healthFromRatio,
@@ -342,4 +345,25 @@ test('Interact Highlight follows whom our player interacts with (the "me" row\'s
   assert.equal(s.interact?.npcInteract, true);
   assert.equal(s.interact?.attack, 0x90ff0000);
   assert.equal(s.interact?.border, 4);
+});
+
+test("health bars: Royal Titans' charging orb is its own bar (brown over orange), filling over the 7 ticks it stands", () => {
+  // Type 78 as the cache has it: front 2452 (brown), back 2451 (orange), scale 30.
+  const t78 = decodeHealthBar(Int8Array.from([2, 250, 3, 250, 5, 1, 44, 7, 9, 148, 8, 9, 147, 11, 1, 24, 0]));
+  assert.deepEqual([t78.front, t78.back, t78.scale], [2452, 2451, 30]);
+  const t0 = decodeHealthBar(Int8Array.from([2, 250, 3, 250, 5, 1, 44, 7, 8, 128, 8, 8, 129, 0]));
+  const load = (id: number) => (id === 78 ? t78 : id === 0 ? t0 : null);
+  assert.equal(barTypeOf(30, load, 14154), t78);
+  assert.equal(barTypeOf(30, load, 12596), t0);
+  // The recorded ratio is where the charge ends (30/30 every tick); the client fills towards it.
+  const charge = NPC_BARS[14154].chargeMs;
+  assert.equal(chargedRatio(30, charge, 0), 0);
+  assert.equal(chargedRatio(30, charge, 3600), 25);
+  assert.equal(chargedRatio(30, charge, 9999), 30);
+  assert.equal(chargedRatio(30, undefined, 0), 30);
+  // Its first showing: the earliest tick of the current run with a bar.
+  const orb = (r: number) => ['n5', 14154, 0, 0, 0, -1, -1, -1, r, 30];
+  const frames = [[1000, 0, []], [1600, 0, [orb(30)]], [2200, 0, [orb(30)]], [2800, 0, [orb(30)]]];
+  assert.equal(barShownSince(frames, [1000, 1600, 2200, 2800], 'n5', 3), 1600);
+  assert.equal(barShownSince(frames, [1000, 1600, 2200, 2800], 'n5', 0), null);
 });
