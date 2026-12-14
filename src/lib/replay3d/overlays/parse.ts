@@ -714,7 +714,7 @@ function hubxSettings(m: Map<string, string>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   // No RuneLite settings at all (an old recording): nothing known to be on.
   if (![...m.keys()].some((k) => k.startsWith('runelite.'))) return out;
-  for (const p of HUBX_PLUGINS) if (installedOn(m, p)) out[p.id] = p.settings(m);
+  for (const p of HUBX_PLUGINS) if (installedOn(m, p) && (p.drawn?.(m) ?? true)) out[p.id] = p.settings(m);
   return out;
 }
 

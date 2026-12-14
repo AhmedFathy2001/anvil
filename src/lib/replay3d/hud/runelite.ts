@@ -11,6 +11,7 @@ import { FIXED_CHARGES, STORED_CHARGES } from '../overlays/itemCharges';
 import { BAR_ANCHOR_BOTTOM, pluginTimeline, type Argb, type BarMode, type ItemCharges, type PluginSettings, type StatusBars } from '../overlays/parse';
 import { maskSettings } from '../overlays/catalog';
 import { itemStatTimeline, type ItemStatTick } from '../overlays/itemStats';
+import { hubxHudTimeline, hubxItemExtras } from '../overlays/hubx/hud';
 import type { PixelSprite } from './itemIcon';
 import { FONT, RUN_ICON, RUNE_ITEMS, SKILL_ICONS, SPRITE } from './plan';
 
@@ -28,6 +29,8 @@ export interface HudExtras {
   regen?: { hp: number | null; spec: number | null };
   /** Item Stats: the item under the mouse and the levels (while the plugin is on). */
   itemStat?: ItemStatTick;
+  /** What the HUD's hub plugins keep this tick, by plugin id (overlays/hubx/hud hubxHudTimeline). */
+  hubx?: Readonly<Record<string, unknown>>;
 }
 
 /** The assets the extras draw with (HudAssets has them). */
@@ -156,6 +159,12 @@ export function outlinePixels(p: PixelSprite): number[] {
 
 const shrunk = new WeakMap<PixelSprite, ReturnType<typeof shrinkIcon>>();
 const outlines = new WeakMap<PixelSprite, number[]>();
+/** An icon's outline pixels, kept per icon. */
+function outlineOf(p: PixelSprite): number[] {
+  let o = outlines.get(p);
+  if (!o) outlines.set(p, (o = outlinePixels(p)));
+  return o;
+}
 
 const runeIcons = new Map<number, Uint8Array | null>();
 
@@ -224,6 +233,7 @@ export function drawItemExtras(sf: Surface, a: ExtrasAssets, ex: HudExtras, st: 
     const f = t && a.font(FONT.P11);
     if (t && f) f.draw(sf, t.text, x - 1, y + 15, rgbOf(t.colour), 0x000000, alphaOf(t.colour));
   }
+  if (inv) hubxItemExtras(sf, a, ex, id, qty, x, y, outlineOf);
   if (pouch && pouch.mode !== 'MOUSE_HOVER' && POUCH_IDS.has(id) && (inv || group === BANK_GROUP)) {
     const f = a.font(FONT.P11);
     for (const piece of pouchLayout(x, y, pouchRunes(st.rp))) {
@@ -383,9 +393,10 @@ export function hudExtrasTimeline(frames: readonly (readonly unknown[])[]): HudE
     regen = regenTimeline(orbs, pray, tl.find((t) => t.settings.regen)?.settings.regen?.always);
   }
   const stats = tl.some((t) => t.settings.itemStats) ? itemStatTimeline(frames) : null;
+  const hubx = hubxHudTimeline(frames, (j) => tl[Math.min(j, tl.length - 1)].settings.hubx);
   return tl.map((t, i) => {
     const hits = frames[i]?.[3];
     if (Array.isArray(hits) && hits.some((h) => Array.isArray(h) && h[0] === 'me')) last = i;
-    return { settings: t.settings, sinceHit: i - last, ...(regen && wantsRegen(t.settings) ? { regen: regen[i] } : {}), ...(stats && t.settings.itemStats ? { itemStat: stats[i] } : {}) };
+    return { settings: t.settings, sinceHit: i - last, ...(regen && wantsRegen(t.settings) ? { regen: regen[i] } : {}), ...(stats && t.settings.itemStats ? { itemStat: stats[i] } : {}), ...(hubx ? { hubx: hubx[i] } : {}) };
   });
 }
