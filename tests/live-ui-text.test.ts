@@ -111,6 +111,11 @@ test('World Hider on: the switcher list goes as if at the top (scroll 0, the dra
   const c = (((change[0] as unknown[])[5] as Record<string, unknown[]>).wf[0] as unknown[])[1] as Record<string, unknown[]>;
   assert.equal((c.sl[0] as number[])[6], 0);
   assert.equal(((c.w69[2] as number[][])[2])[2], 56);
+  // As a side panel entry (older tapes' `side`): the dragger pinned there too.
+  const side: unknown[] = [[0, 0, [], [], [], { rl: on, sl: [[69 << 16 | 16, 10, 40, 200, 100, 0, 380]], side: [[69, bar()]] }]];
+  scrubPrivate(side);
+  const s69 = ((((side[0] as unknown[])[5] as Record<string, unknown[]>).side[0] as unknown[])[1]) as number[][];
+  assert.deepEqual(s69.map((p) => p[2]), [40, 56, 56, 61, 71]);
   // Off: as recorded.
   const off: unknown[] = [[0, 0, [], [], [], { rl: {}, sl: [[69 << 16 | 16, 10, 40, 200, 100, 0, 380]], w69: bar() }]];
   scrubPrivate(off);

@@ -139,15 +139,21 @@ const SCROLL_THUMB = new Set([789, 790, 791, 1187, 1188, 1190]);
  * The world switcher's list as if scrolled to the top (World Hider on): its scroll offset 0 in `sl`, and its scrollbar's
  * dragger just under the up arrow, so where it was scrolled (the client opens it at the current world) says nothing.
  */
-function pinSwitcherScroll(u: Record<string, unknown>): boolean {
+function pinSwitcherOffset(sl: unknown): boolean {
   let changed = false;
-  if (Array.isArray(u.sl))
-    for (const e of u.sl as unknown[])
+  if (Array.isArray(sl))
+    for (const e of sl as unknown[])
       if (Array.isArray(e) && typeof e[0] === 'number' && e[0] >>> 16 === WORLD_SWITCHER && e.length > 6 && e[6] !== 0) {
         e[6] = 0;
         changed = true;
       }
-  const parts = partsOf(u[`w${WORLD_SWITCHER}`]);
+  return changed;
+}
+
+/** The scrollbar's dragger in the switcher's parts (a whole list or an in-between change) moved just under its up arrow. */
+function pinSwitcherThumb(v: unknown): boolean {
+  let changed = false;
+  const parts = partsOf(v);
   if (!parts) return changed;
   const sprites = parts.filter((p): p is number[] => Array.isArray(p) && p[0] === 0 && p.slice(1, 6).every((n) => typeof n === 'number'));
   for (const up of sprites) {
@@ -160,6 +166,13 @@ function pinSwitcherScroll(u: Record<string, unknown>): boolean {
     changed = true;
   }
   return changed;
+}
+
+/** The world switcher's parts wherever they come (its own list, a side entry, an in-between change): rows masked, scroll pinned to the top. */
+function scrubSwitcherAll(v: unknown, lists: [number, number, number, number][] | null): boolean {
+  const a = scrubSwitcher(v, lists);
+  const b = pinSwitcherThumb(v);
+  return a || b;
 }
 
 /** Text in an interface list (text parts: [1, x, y, w, h, font, colour, xAlign, yAlign, shadow, text, ...]). */
@@ -238,7 +251,7 @@ export function scrubPrivate(
       const on = ref ? (hiderOf(ref) ?? true) : worldHiderOn(u.rl);
       if (on != null) world = seen = on;
     }
-    if (world && pinSwitcherScroll(u)) changed = true;
+    if (world && pinSwitcherOffset(u.sl)) changed = true;
     // The party and instance hashes serve co-stream matching on live only, and the drawn overlays (`ov`) only the
     // streamer's note and the staff counts, both read at upload (lib/overlayGaps): a recording keeps neither.
     for (const k of ['grp', 'ov'] as const) {
@@ -256,7 +269,7 @@ export function scrubPrivate(
           u[k] = [];
         } else delete u[k];
         changed = true;
-      } else if (world && (g === WORLD_SWITCHER ? scrubSwitcher(u[k], lists) : scrubList(u[k]))) changed = true;
+      } else if (world && (g === WORLD_SWITCHER ? scrubSwitcherAll(u[k], lists) : scrubList(u[k]))) changed = true;
     }
     if (Array.isArray(u.side))
       for (const e of u.side as unknown[])
@@ -266,7 +279,7 @@ export function scrubPrivate(
               e[1] = [];
               changed = true;
             }
-          } else if (world && (e[0] === WORLD_SWITCHER ? scrubSwitcher(e[1], lists) : scrubList(e[1]))) changed = true;
+          } else if (world && (e[0] === WORLD_SWITCHER ? scrubSwitcherAll(e[1], lists) : scrubList(e[1]))) changed = true;
         }
     if ('chat' in u) {
       const c = scrubChat(u.chat, world, keepPm);
