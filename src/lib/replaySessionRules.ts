@@ -481,6 +481,13 @@ export function clampWindow(from: number, to: number, durationMs: number): { fro
 /** HUD entries that belong to their own tick only, never carried into a keyframe (chat: only its last lines, below). */
 const TRANSIENT = ['xp', 'chat', 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la'];
 
+/**
+ * Xp gains carried into a window's first tick (as `xpb`, [[ms, skill, amount, ..]..]): those of the ticks in
+ * this many ms before it, so drops still floating up keep showing (a live viewer's buffer cut at a teleport).
+ */
+export const WINDOW_XP_MS = 6000;
+const WINDOW_XP_TICKS = 16;
+
 /** Chat lines carried into a window's first tick: what the chatbox held then (the viewer keeps as many). */
 export const WINDOW_CHAT_LINES = 50;
 
@@ -502,6 +509,7 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
   // The chat lines seen before the window (each tick carries only its new ones), the last few kept.
   let chat: unknown[] = [];
   let chatAt = -Infinity;
+  let xpb: unknown[][] = [];
   let last = -Infinity;
   for (const c of chunks) {
     if (!Array.isArray(c.frames)) continue;
@@ -515,8 +523,11 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
         // Before the window (a tick two chunks both hold adds its lines once).
         if (ms < fromMs && ms > chatAt) {
           chatAt = ms;
+          // Its xp gains with the tick's own ms (never a time the tape brought).
+          if (ms >= fromMs - WINDOW_XP_MS && Array.isArray(ui?.xp) && ui.xp.length) xpb = [...xpb, [ms, ...ui.xp.slice(0, 48)]].slice(-WINDOW_XP_TICKS);
           // Each with the time it came (a 4th element): Chat Timestamps and join/leave expiry go by it.
-          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat.map((l) => (Array.isArray(l) && l.length === 3 ? [...l, ms] : l))].slice(-WINDOW_CHAT_LINES);
+          // Always the tick's own ms: a time the tape brought with the line is replaced, never trusted.
+          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat.map((l) => (Array.isArray(l) ? [l[0], l[1], l[2], ms] : l))].slice(-WINDOW_CHAT_LINES);
         }
         continue;
       }
@@ -560,7 +571,12 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
         while (g.length < 6) g.push(null);
         g[5] = { ...state, ...(ui ?? {}) };
         // The chatbox as it stood: the lines before the window, then the first tick's own.
-        if (chat.length) (g[5] as Record<string, unknown>).chat = [...chat, ...(Array.isArray(ui?.chat) ? ui.chat : [])].slice(-WINDOW_CHAT_LINES);
+        // The first tick's own lines lose any time they brought: only the window's carried lines are timed.
+        const own = Array.isArray(ui?.chat) ? ui.chat.map((l) => (Array.isArray(l) ? [l[0], l[1], l[2]] : l)) : [];
+        if (chat.length || own.length) (g[5] as Record<string, unknown>).chat = [...chat, ...own].slice(-WINDOW_CHAT_LINES);
+        const xpNear = xpb.filter((e) => (e[0] as number) >= ms - WINDOW_XP_MS);
+        if (xpNear.length) (g[5] as Record<string, unknown>).xpb = xpNear;
+        else delete (g[5] as Record<string, unknown>).xpb;
       }
       frames.push(g);
       last = ms;

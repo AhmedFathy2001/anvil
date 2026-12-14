@@ -24,6 +24,7 @@ import {
   addedPriority,
   animStarts,
   chatOn,
+  chatOnTimed,
   deaths,
   GAMEMESSAGE,
   gameCycle,
@@ -228,14 +229,19 @@ function trackerEvents(frames: readonly TapeFrame[]): TrackerEvents {
     const e = ui ? itemIds(ui.eq) : undefined;
     if (e) eq = e;
     const magic = lv[i]?.boosted[MAGIC] ?? 0;
-    const thrall = () => {
-      if (i - thrallAt <= 2) return;
+    // `before`: a cast that came before the first frame (a live viewer's buffer cut at a teleport keeps its
+    // lines in the first frame's chat, with their time): what is left of it, from tick 0.
+    const thrall = (before = 0) => {
+      // Casts before the first frame come oldest first: the newest of them stands.
+      if (i - thrallAt <= 2 && !before) return;
+      const left = magic * (master ? 2 : 1) + THRALL_SUMMON - before;
+      if (left <= 0) return;
       thrallAt = i;
-      start[i].set(T.thrall, magic * (master ? 2 : 1) + THRALL_SUMMON);
+      start[i].set(T.thrall, left);
     };
-    for (const [, , text] of chatOn(frames, i)) {
+    for (const [, , text, before] of chatOnTimed(frames, i)) {
       const s = standardize(text);
-      if (s.startsWith('you resurrect a') && s.endsWith('thrall.')) thrall();
+      if (s.startsWith('you resurrect a') && s.endsWith('thrall.')) thrall(before);
       if (s.endsWith('you have placed a mark of darkness upon yourself.')) start[i].set(T.markOfDarkness, (lv[i]?.real[MAGIC] ?? 0) * 3 * (eq.includes(PURGING_STAFF) ? 5 : 1));
       else if (s.endsWith('your mark of darkness has faded away.')) stop[i].add(T.markOfDarkness);
       if (s === 'you feel charged with magic power.') start[i].set(T.charge, null);

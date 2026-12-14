@@ -47,6 +47,8 @@ export interface HudState {
   orbs: HudOrbs | null;
   /** Experience gained this tick (empty on most ticks). */
   xp: readonly HudXpDrop[];
+  /** On a window's first tick: the drops of the ticks just before it (negative ticks), still on screen. */
+  xpEarly?: readonly HudXpEvent[];
   /** The side tab the player had open (varc 171: 0 combat ... 3 inventory, 4 equipment, 5 prayer, 6 spellbook), -1 unknown. */
   openTab: number;
   /** The bank PIN was open (newer recordings say only that, never what it showed): drawn empty (pinScreen.ts). */
@@ -465,6 +467,25 @@ export function parseXp(v: unknown): HudXpDrop[] {
   return out;
 }
 
+/**
+ * A window's first frame's `xpb` (lib/replaySessionRules assembleWindow): the gains of the ticks before it,
+ * each with how many ticks before the frame (1 the tick before), oldest first. At most 64 ticks back.
+ */
+export function parseEarlyXp(frame: readonly unknown[] | undefined): { before: number; drops: HudXpDrop[] }[] {
+  const ui = frame?.[5];
+  const v = ui && typeof ui === 'object' && !Array.isArray(ui) ? (ui as Record<string, unknown>).xpb : undefined;
+  const f0 = frame?.[0];
+  if (!Array.isArray(v) || typeof f0 !== 'number' || !Number.isFinite(f0)) return [];
+  const out: { before: number; drops: HudXpDrop[] }[] = [];
+  for (const e of v.slice(-16)) {
+    if (!Array.isArray(e) || typeof e[0] !== 'number' || !Number.isFinite(e[0]) || e[0] >= f0) continue;
+    const before = Math.round((f0 - e[0]) / 600);
+    const drops = parseXp(e.slice(1));
+    if (before >= 1 && before <= 64 && drops.length) out.push({ before, drops });
+  }
+  return out;
+}
+
 /** The `ui` element of a frame (index 5), or undefined. */
 export function framePatch(frame: readonly unknown[] | undefined): HudPatch | undefined {
   const ui = frame?.[5];
@@ -586,6 +607,8 @@ export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[]
   let s = EMPTY_HUD;
   frames.forEach((f, i) => out.push((s = withMe(applyHudPatch(s, framePatch(f), i, npcIndexOf(f), frameMs(f)), f))));
   steadyRebuilds(out);
+  const early = parseEarlyXp(frames[0]);
+  if (early.length && out[0]) out[0] = { ...out[0], xpEarly: early.flatMap((e) => e.drops.map((d) => ({ ...d, tick: -e.before }))) };
   // Scrolling between ticks rides the frame after: kept on the tick it follows.
   for (let i = 0; i + 1 < out.length; i++) {
     if (!out[i].scroll?.length) continue;
@@ -926,6 +949,8 @@ export function recentXp(timeline: readonly HudState[], index: number, window = 
   const out: HudXpEvent[] = [];
   const at = Math.floor(index);
   const end = Math.min(at, timeline.length - 1);
+  // A window's first tick carries the drops just before it (negative ticks).
+  for (const d of timeline[0]?.xpEarly ?? []) if (d.tick >= at - window + 1 && d.tick <= end) out.push(d);
   for (let i = Math.max(0, at - window + 1); i <= end; i++) for (const d of timeline[i].xp) out.push({ ...d, tick: i });
   return out;
 }

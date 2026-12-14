@@ -25,6 +25,7 @@ import { interactRegions, onInterfaceAt, shownMouse } from './interact';
 
 export { onInterfaceAt, shownMouse };
 import { BANK_TAG_SPRITES } from './bankTagSprites';
+import { isPluginSprite, pluginSprite, pluginSpriteGen } from './pluginSprites';
 import { decodeSprites, type SpriteFrame } from './sprites';
 import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, minimapSpot, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { fitClient } from '../clientFrame';
@@ -398,6 +399,12 @@ export class HudAssets {
   }
 
   frames(id: number): SpriteFrame[] | null {
+    // A plugin's own sprite (Nexus Map's world map: pluginSprites.ts): from what prefetchHud fetched, never kept
+    // here as missing (a live stream's image may come later). The Bank Tags tabs are drawn from our own copies.
+    if (isPluginSprite(id) && !BANK_TAG_SPRITES[id]) {
+      const p = pluginSprite(this.cache, id);
+      return p ? [p] : null;
+    }
     if (!this.sprites.has(id)) {
       let out: SpriteFrame[] | null = null;
       const own = BANK_TAG_SPRITES[id];
@@ -423,7 +430,8 @@ export class HudAssets {
   sprite(id: number, flip = 0): SpriteFrame | undefined {
     const s = this.frames(id)?.[0];
     if (!s || !(flip & 3)) return s;
-    const key = `${id}:${flip & 3}`;
+    // A plugin sprite's image may change under its id (pluginSprites.ts): its flipped copy goes with it.
+    const key = `${id}:${flip & 3}${isPluginSprite(id) ? `:${pluginSpriteGen(this.cache)}` : ''}`;
     let f = this.flipped.get(key);
     if (!f) this.flipped.set(key, (f = flipFrame(s, (flip & 1) !== 0, (flip & 2) !== 0)));
     return f;
@@ -1388,7 +1396,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
     }
   }
   const ex = layout.extras ?? null;
-  const key = [st.side, ui, st.openTab, ex?.settings, st.rp];
+  const key = [st.side, ui, st.openTab, ex?.settings, st.rp, pluginSpriteGen(a.cache)];
   if (!a.uiMemo || a.uiMemo.key.length !== key.length || a.uiMemo.key.some((k, i) => k !== key[i])) {
     // One layer in the client's drawing order, only as big as what it holds (within the canvas).
     let box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
