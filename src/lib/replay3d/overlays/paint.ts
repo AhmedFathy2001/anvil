@@ -13,6 +13,7 @@ import type { InstanceTemplate } from '../instance';
 import type { SpriteFrame } from '../hud/sprites';
 import { FONT_REGULAR, FONT_SMALL, monsterHpLabel, monsterHpRule, NOT_HUD_BOSSES, opponentHealth } from './health';
 import { convexHull, drawOutline, isDying, MAX_MODEL_SHAPES, projectedTriangles, trianglesHull, type NpcInfo } from './npcs';
+import { clickColour, hoveredNpc, type HoverEntry } from './interactHighlight';
 import { css, npcHighlight, type Argb, type PlayerIndicators, type MonsterHp, type OpponentInfo, type PluginTick, type TileStyle } from './parse';
 import { decorations, nameHeight, nameLayout, sanitizeName, type PlayersTick } from './players';
 import { paintHubOverNpcs, paintTilePacks, type HubFrame } from './hubPaint';
@@ -72,6 +73,12 @@ export interface OverlayFrame {
   ms?: number;
   /** The actor key our player interacts with this tick (recorded in newer recordings), for Interact Highlight. */
   interacting?: string | null;
+  /**
+   * Interact Highlight as the plugin holds it (interactHighlight.ts), when the clicks and menu are recorded:
+   * its target, whether attacked, client cycles since the click, and the NPC the hovered menu entry names
+   * with the mouse in this layer's pixels.
+   */
+  interactHl?: { target: string | null; attacked: boolean; cycles: number; hover: HoverEntry | null; mouse: readonly [number, number] | null } | null;
 }
 
 const TILE = 128;
@@ -305,15 +312,36 @@ export function paintPluginOverlays(
     tileStyle(c, world, cam, w, h, tick.destination, plane, st.tiles.destination, scale);
     tileStyle(c, world, cam, w, h, me?.trueTile ?? null, plane, st.tiles.current, scale);
   }
-  // Interact Highlight (InteractHighlightOverlay): the NPC we interact with, outlined in its interact colour
-  // (attack colour for one we attack). Hover isn't drawn: the menu's hovered target isn't recorded.
-  if (st.interact?.npcInteract && frame.interacting) {
+  // Interact Highlight (InteractHighlightOverlay): the NPC the hovered menu entry names in its hover colour
+  // (attack-hover for Attack), unless it is the target; then the target, fading from the hover colour
+  // through white to its interact colour (attack colour once attacked) over the 10 cycles after the click.
+  if (st.interact) {
     const ih = st.interact;
-    const a = npcs.find((n) => n.key === frame.interacting);
-    const info = a && world.npc(a.npcId);
-    const model = a && info ? a.model() : null;
-    const tris = model ? projectedTriangles(cam, model.object, w, h) : null;
-    if (info && tris) drawOutline(c, tris, scale, ih.border, ih.feather, info.attack ? ih.attack : ih.interact);
+    const hl = frame.interactHl;
+    const target = hl ? hl.target : (frame.interacting ?? null);
+    const outline = (a: OverlayActor | undefined, colour: (info: NpcInfo) => number) => {
+      const info = a && world.npc(a.npcId);
+      const model = a && info ? a.model() : null;
+      const tris = model ? projectedTriangles(cam, model.object, w, h) : null;
+      if (info && tris) drawOutline(c, tris, scale, ih.border, ih.feather, colour(info));
+    };
+    if (ih.npcHover && hl?.hover) {
+      const hover = hl.hover;
+      const trisOf = (n: OverlayActor) => {
+        const m = n.model();
+        return m ? projectedTriangles(cam, m.object, w, h) : null;
+      };
+      const a = hoveredNpc(npcs, hover.name, hl.mouse, (n) => world.npc(n.npcId)?.name ?? null, trisOf, (n) => n.key === target);
+      if (a && (a.key !== target || !ih.npcInteract)) outline(a, () => (hover.attack ? ih.attackHover : ih.hover));
+    }
+    if (ih.npcInteract && target) {
+      const fade = (info: NpcInfo) =>
+        hl ? clickColour(hl.attacked ? ih.attackHover : ih.hover, hl.attacked ? ih.attack : ih.interact, hl.cycles) : info.attack ? ih.attack : ih.interact;
+      outline(
+        npcs.find((n) => n.key === target),
+        fade,
+      );
+    }
   }
   // NPC indicators (NpcOverlay): hull, tile, true tile, south-west tiles, outline, name, in that order.
   if (st.npcs && st.npcs.patterns.length) {
