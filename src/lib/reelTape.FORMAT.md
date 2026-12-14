@@ -20,6 +20,9 @@ new feature must never need them deleted or recorded again. Old recordings keep 
   - no `pi`: the group view finds a player by their tile (`replay3d/groupMerge`);
   - no `grp`: no "Join group with X" offer (`liveGroupRules`);
   - no `ov`: no "plugins on screen aren't shown here yet" note and no staff count (`overlayGaps`).
+  - no `pz`: a tick with `brb` 1 is Be right back. With `pz` (1 logged out, 2 hopping worlds) it is a live
+    stream's pause tick: the stream stays live and the viewer shows "Logged out, back soon" over the last
+    picture (`overlays/hub` pauseAt). It always comes with `brb` 1, so a site without `pz` shows Be right back.
 - Readers ignore fields they don't know. `decodeTapeV2` keeps unknown HUD fields and drops unknown top-level
   keys, and the viewer draws only what it knows.
 - Reel never assumes the site reads a field newer than this site. A field the site doesn't know does nothing.

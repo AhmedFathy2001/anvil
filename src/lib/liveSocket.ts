@@ -35,6 +35,13 @@ export interface LiveSocketEvents {
  */
 export const LIVE_POLL_EVENT = 'anvil:live-poll';
 
+/**
+ * The streamer opened a new stream (the room's {"t":"next"} message, lib/push/liveRoom next): told to the page
+ * as a window event, so a page following them by name (components/live/useNextStream) asks the site at once.
+ * Its detail: { streamKey } (the stream this socket is on). Nothing about the new stream rides on it.
+ */
+export const LIVE_NEXT_EVENT = 'anvil:live-next';
+
 /** How long a refusal (no push server, recording off, not this viewer's to watch) is believed before asking again. */
 const OFF_RETRY_MS = 5 * 60_000;
 
@@ -107,6 +114,10 @@ export function startLiveSocket(streamKey: string, get: (url: string) => Promise
         const poll = t === 'poll' ? readLivePollMessage(msg) : null;
         if (poll) {
           window.dispatchEvent(new CustomEvent(LIVE_POLL_EVENT, { detail: { streamKey, ...poll } }));
+          return;
+        }
+        if (t === 'next') {
+          window.dispatchEvent(new CustomEvent(LIVE_NEXT_EVENT, { detail: { streamKey } }));
           return;
         }
         if (t === 'hello') {

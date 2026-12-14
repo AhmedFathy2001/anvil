@@ -4,7 +4,7 @@ import { db } from '@/db';
 import { accounts, clans, players, replayStreams, users } from '@/db/schema';
 import { LIVE_IDLE_MS, LIVE_VIEWER_TTL_MS, readLiveVisibility, type LiveVisibility } from '@/lib/liveStreamRules';
 import { activityOf, clanNamedOnList, liveListShown, orderMyStreams, sortLiveNow } from '@/lib/replayHomeRules';
-import { liveActivity } from '@/lib/reelBrowseRules';
+import { liveActivity, livePaused } from '@/lib/reelBrowseRules';
 import { recordingOn } from '@/lib/recordingSwitch';
 import { SESSION_IDLE_MS } from '@/lib/replaySessionRules';
 
@@ -35,6 +35,8 @@ export interface LiveNowRow {
   viewers: number;
   /** Where they are as the stream shows it (behind its delay), or null (not known, or hidden). */
   activity: string | null;
+  /** Logged out or hopping worlds, as of the delay: still live (the card's Paused tag). */
+  paused: boolean;
   userId: number;
   accountId: number;
 }
@@ -96,6 +98,8 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
       viewers: r.viewers,
       // Never the recording's raid (where they are NOW, ahead of the delay): the stream's own trail, as of now less its delay.
       activity: liveActivity(r, now, recording),
+      // Logged out or hopping worlds, as of the delay: still live, the card says Paused.
+      paused: recording && livePaused(r, now),
       userId: r.userId,
       accountId: r.accountId,
     }));

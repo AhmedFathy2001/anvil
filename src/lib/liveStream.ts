@@ -7,7 +7,7 @@ import { accounts, clanMemberships, eventParticipants, players, replaySessions, 
 import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { liveLowLatencyOn } from '@/lib/clipRules';
-import { liveNoticePayload, liveRevokePayload } from '@/lib/push/liveWire';
+import { liveNextPayload, liveNoticePayload, liveRevokePayload } from '@/lib/push/liveWire';
 import { pushEnabled } from '@/lib/serverInfo';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { chatShown, filterChatKinds } from '@/lib/chatShowRules';
@@ -15,7 +15,7 @@ import { hiddenGroups, sanitizeLive } from '@/lib/replay3d/privacy';
 import { noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
 import { putSettings, SETTINGS_REFS_MAX, tapeRefs } from '@/lib/replayAssetRules';
 import { readTape } from '@/lib/tapeCodec';
-import { batchHidden, trailAdd, TRAIL_HIDDEN } from '@/lib/reelBrowseRules';
+import { batchHidden, batchPaused, livePaused, pauseOverdue, trailAfter } from '@/lib/reelBrowseRules';
 import { batchSignals, mayRegisterSignal, MAX_SIGNALS_PER_STREAM } from '@/lib/liveGroupRules';
 import { noteOverlayGaps } from '@/lib/overlayGaps';
 import { overlaysNotDrawn } from '@/lib/replay3d/overlays/overlayMap';
@@ -91,6 +91,8 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   const sum = batchSummary(parsed.frames, t, now);
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
   const hidden = batchHidden(parsed.frames) === true;
+  // Logged out or hopping (pause ticks, `pz`): still live, the Live now card says Paused; past the grace it ends.
+  const paused = batchPaused(parsed.frames);
   // The party and instance hashes (`grp`), read before the viewers' scrub drops them: co-stream matching only.
   const signals = hidden ? null : batchSignals(parsed.frames);
   // And the RuneLite overlays it showed that the site doesn't redraw yet (the streamer's own note; never to viewers).
@@ -190,16 +192,17 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
             set: { firstMs: sql`least(${replayStreamSignals.firstMs}, ${sum.fromMs})`, lastMs: sql`greatest(${replayStreamSignals.lastMs}, ${sum.toMs})` },
           });
     }
+    // Where the streamer is (the Live tab's "doing what"), at this batch's newest tick: read back only as of the delay.
+    // Hidden (Be right back) and paused (logged out, hopping) say nothing; the region the Reel sent otherwise.
+    const trail = trailAfter(s.trail, { paused, hidden, region }, sum.toMs);
     await tx
       .update(replayStreams)
       .set({
         firstMs: sql`least(${replayStreams.firstMs}, ${sum.fromMs})`,
         lastMs: sql`greatest(${replayStreams.lastMs}, ${sum.toMs})`,
         lastSeenAt: new Date(now),
-        // Where the streamer is (the Live tab's "doing what"), at this batch's newest tick: read back only as of the delay.
-        // Hidden (Be right back) says nothing; the region the Reel sent otherwise.
-        ...(hidden || region != null ? { activityTrail: trailAdd(s.trail, hidden ? TRAIL_HIDDEN : region!, sum.toMs) } : {}),
-        ...(t.end ? { endedAt: new Date(now) } : {}),
+        ...(trail ? { activityTrail: trail } : {}),
+        ...(t.end || (paused && pauseOverdue(trail, sum.toMs)) ? { endedAt: new Date(now) } : {}),
       })
       .where(eq(replayStreams.id, s.id));
     // The ring, after every batch (key or not): what no viewer can need any more goes, and it never
@@ -235,6 +238,9 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   }
   // A stream that just opened tells its followers (lib/liveFollow): after the reply, never holding it up.
   if (opened) void import('@/lib/liveFollow').then((m) => m.alertFollowers(out.key, now)).catch((e: unknown) => log.warn('live-follow.alert-failed', { message: (e as Error).message }));
+  // And the pages still on this character's earlier streams (ended, or just ended by this one) hear there is a
+  // new one: each asks the site whether it may watch it (lib/liveNext), so nothing about it goes out here.
+  if (opened && pushEnabled()) void tellEarlierStreams(accountId, out.streamId, now).catch((e: unknown) => log.warn('live-stream.next-failed', { message: (e as Error).message }));
   // Only now, the batch kept: what it names is marked seen, and what the site lacks is asked for.
   let need: AssetNeed = { img: [], rl: [] };
   try {
@@ -243,6 +249,22 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
     log.warn('replay-assets.note-fail', { userId }, err);
   }
   return { ok: true, key: out.key, dup: out.dup, need };
+}
+
+/** How far back a character's earlier streams hear of a new one (pages left on the ended card). */
+export const LIVE_NEXT_BACK_MS = 6 * 3_600_000;
+
+/** The character's earlier streams heard from in the last LIVE_NEXT_BACK_MS, told a new one opened (lib/push/liveRoom next). */
+export async function tellEarlierStreams(accountId: number, newStreamId: number, now = Date.now()): Promise<number[]> {
+  const rows = await db
+    .select({ id: replayStreams.id })
+    .from(replayStreams)
+    .where(and(eq(replayStreams.accountId, accountId), lt(replayStreams.id, newStreamId), gte(replayStreams.lastSeenAt, new Date(now - LIVE_NEXT_BACK_MS))))
+    .orderBy(desc(replayStreams.id))
+    .limit(20);
+  const ids = rows.map((r) => r.id);
+  if (ids.length) await db.execute(sql`select pg_notify('anvil_push', ${liveNextPayload(ids)})`);
+  return ids;
 }
 
 export type StreamRow = typeof replayStreams.$inferSelect & { rsn: string; ownerHidden: boolean };
@@ -311,6 +333,8 @@ export interface StreamState {
   live: boolean;
   /** Stopped and played out: nothing more will come. */
   over: boolean;
+  /** Logged out or hopping worlds as of the delay (still live: it resumes in this stream). */
+  paused: boolean;
   viewers: number;
   /** The streamer's own recording of the same stretch (only ever told to the streamer). */
   sessionId: number | null;
@@ -369,6 +393,7 @@ export async function streamState(s: StreamRow, opts: { viewer: string | null; o
     edgeMs: Math.min(s.lastMs, liveGate(now, s.delayMs)),
     live: streamLive(ended, lastSeen, now),
     over: streamOver({ endedAt: ended, lastSeenAt: lastSeen, lastMs: s.lastMs, delayMs: s.delayMs }, now),
+    paused: livePaused({ trail: s.activityTrail, delayMs: s.delayMs }, now),
     viewers,
     sessionId,
     lowLatency: s.delayMs === 0 && liveLowLatencyOn((await getNotifyPrefs(s.userId)).clips),

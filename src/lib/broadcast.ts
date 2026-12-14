@@ -45,7 +45,7 @@ import { streamChannels } from '@/lib/liveLayer/channels';
 import { pickChannel, type StreamChannel } from '@/lib/liveLayer/embed';
 import { livePath } from '@/lib/liveViewerRules';
 import { recordingFor } from '@/lib/recordingAccess';
-import { liveActivity } from '@/lib/reelBrowseRules';
+import { liveActivity, livePaused } from '@/lib/reelBrowseRules';
 import { filterToVisibleTeams, type StandingsScope } from '@/lib/standingsVisibility';
 import { tilesForViewer } from '@/lib/tilesForViewer';
 
@@ -62,6 +62,8 @@ export interface BroadcastStream {
   path: string;
   /** Where they are, as the picture shows it (behind the delay); null when unknown. */
   activity: string | null;
+  /** Logged out or hopping worlds (as of the delay): still live, the tile says so. */
+  paused: boolean;
   avatar: string | null;
   /** The stream's first tick (epoch ms). */
   firstMs: number;
@@ -215,6 +217,7 @@ async function shownStreams(rows: (StreamFacts & { over: boolean })[], teamOf: (
     delayS: Math.round(r.delayMs / 1000),
     path: livePath(r),
     activity: liveActivity({ trail: r.trail, delayMs: r.delayMs }, now, true),
+    paused: livePaused({ trail: r.trail, delayMs: r.delayMs }, now),
     avatar: extras.avatars.get(r.accountId) ?? null,
     firstMs: r.firstMs,
     platform: platforms.get(r.id) ?? null,

@@ -23,7 +23,7 @@ import {
   type SuggestIn,
 } from '@/lib/liveGroupRules';
 import { LIVE_IDLE_MS, liveGate, readLiveVisibility, streamLive, type FeedCursor } from '@/lib/liveStreamRules';
-import { trailAt } from '@/lib/reelBrowseRules';
+import { livePaused, trailAt } from '@/lib/reelBrowseRules';
 import { alignTapes, keysByName, stripPlayer, tickNumbers, type GroupTape } from '@/lib/replay3d/groupMerge';
 import type { LooseReplay } from '@/lib/replaySessionRules';
 
@@ -239,7 +239,7 @@ async function groupMembers(g: GroupRow, now: number): Promise<GroupMembers> {
         name: row?.rsn ?? names.get(r.userId) ?? 'Player',
         side: r.side,
         ownerHidden: !!(r.pBanned || r.uBanned) || !!row?.ownerHidden,
-        stream: row ? { key: row.key, delayMs: row.delayMs, visibility: readLiveVisibility(row.visibility), clanId: row.clanId, ownerUserId: row.userId, ownerHidden: row.ownerHidden } : null,
+        stream: row ? { key: row.key, delayMs: row.delayMs, visibility: readLiveVisibility(row.visibility), clanId: row.clanId, ownerUserId: row.userId, ownerHidden: row.ownerHidden, paused: livePaused({ trail: row.activityTrail, delayMs: row.delayMs }, now) } : null,
         video: videos[i],
         row,
       };

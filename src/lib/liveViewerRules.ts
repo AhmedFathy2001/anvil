@@ -194,6 +194,26 @@ export function nameSlug(name: string): string {
 /** A name part of an address: what nameSlug makes of a character name. */
 export const isNameRef = (v: string): boolean => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(v);
 
+/**
+ * The streamer's name a watch page follows to their next stream, or null: only a page reached by the name
+ * (/live/<name>, its embed); a link-only /live/<key> stays on that one stream.
+ */
+export const followNameOf = (ref: string, isKey: boolean): string | null => (!isKey && isNameRef(ref) ? ref : null);
+
+/** While the ended card shows (and on the offline page), how often the page asks whether the streamer is live again. */
+export const LIVE_NEXT_POLL_MS = 10_000;
+
+/**
+ * Whether a page on stream `cur` (null: the offline page) moves to `cand`, the streamer's newest stream found
+ * by name: a different, newer stream of the same character, still running. Who may watch it is the site's
+ * own check (mayWatch) before this is asked.
+ */
+export function nextStreamPick(cur: { key: string; accountId: number; startedAt: number } | null, cand: { key: string; accountId: number; startedAt: number; live: boolean } | null): boolean {
+  if (!cand || !cand.live) return false;
+  if (!cur) return true;
+  return cand.key !== cur.key && cand.accountId === cur.accountId && cand.startedAt > cur.startedAt;
+}
+
 /** The game's own form of a name from its address: iron-tavi back to "iron tavi" (lib/auth normalizeRsn compares). */
 export const nameFromSlug = (slug: string): string => slug.replace(/-/g, ' ');
 
@@ -387,6 +407,8 @@ export function endedAtLogout(frames: readonly (readonly unknown[])[]): boolean 
   for (let i = frames.length - 1; i >= 0; i--) {
     const ui = frames[i]?.[5];
     if (!ui || typeof ui !== 'object' || Array.isArray(ui)) continue;
+    // Ended paused (logged out past the grace, Anvil Reel's pause tick `pz` 1).
+    if ((ui as Record<string, unknown>).pz === 1) return true;
     const tabs = (ui as Record<string, unknown>).tabs;
     if (Array.isArray(tabs) && typeof tabs[2] === 'number') return tabs[2] === LOGOUT_TAB;
   }

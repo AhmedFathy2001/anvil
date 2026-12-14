@@ -68,8 +68,8 @@ export interface GroupMemberIn {
   side: number;
   /** Banned from the platform: out of the group's page for everyone, streaming or not. */
   ownerHidden: boolean;
-  /** Their newest running stream, if any. */
-  stream: (StreamAccess & { key: string; delayMs: number }) | null;
+  /** Their newest running stream, if any (`paused`: logged out or hopping worlds, as of its delay). */
+  stream: (StreamAccess & { key: string; delayMs: number; paused?: boolean }) | null;
   video: GroupVideo | null;
 }
 
@@ -82,6 +82,8 @@ export interface GroupMemberView {
   streamKey: string | null;
   visibility: LiveVisibility | null;
   delayMs: number | null;
+  /** Streaming but logged out or hopping worlds (as of the delay): the member's button says Paused. */
+  paused: boolean;
   video: GroupVideo | null;
 }
 
@@ -116,11 +118,11 @@ export function groupView(members: readonly GroupMemberIn[], viewer: { userId: n
       continue;
     }
     if (!s) {
-      shown.push({ userId: m.userId, name: m.name, side: m.side, streamKey: null, visibility: null, delayMs: null, video: m.video });
+      shown.push({ userId: m.userId, name: m.name, side: m.side, streamKey: null, visibility: null, delayMs: null, paused: false, video: m.video });
       continue;
     }
     const insider = s.visibility === 'clan' && s.clanId != null ? viewer.insider(s.clanId) : false;
-    if (groupMayWatch(s, { userId: viewer.userId, insider })) shown.push({ userId: m.userId, name: m.name, side: m.side, streamKey: s.key, visibility: s.visibility, delayMs: s.delayMs, video: m.video });
+    if (groupMayWatch(s, { userId: viewer.userId, insider })) shown.push({ userId: m.userId, name: m.name, side: m.side, streamKey: s.key, visibility: s.visibility, delayMs: s.delayMs, paused: !!s.paused, video: m.video });
     else hidden.push({ userId: m.userId, name: m.name, streamKey: s.key });
   }
   return { shown, hidden, holdMs };
