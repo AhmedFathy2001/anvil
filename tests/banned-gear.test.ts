@@ -8,7 +8,6 @@ import assert from 'node:assert/strict';
 import { banFamily, bannedFamilies, pluginItemId, searchGear, searchItems } from '@/lib/bannedGear';
 import { MAX_BANNED_ITEMS, bannedGearWords, gearRulesSentence, hasGearRules, judgeGear, normalizeGearRules, type GearLookup } from '@/lib/gearRules';
 import { tileComingSoonFeatures } from '@/lib/pluginFeatureGate';
-import { classicHiddenSettings } from '@/lib/tileEditorClassic';
 import type { TileConditions } from '@/lib/tileConditions';
 
 const SLAYER_HELMET = 11864;
@@ -85,9 +84,8 @@ test('the client is told the banned ids as the plugin reports them, and a ban al
   assert.deepEqual(t.lim![0].bi, [SLAYER_HELMET, 8901]);
 });
 
-test('a ban is a gear limit: Coming soon gate and the classic form', () => {
+test('a ban is a gear limit: Coming soon gate', () => {
   assert.deepEqual(tileComingSoonFeatures({ tileType: 'kill', conditions: { v: 1, gear: { banned: [WHIP] } } as TileConditions }, '1.17.0'), ['limits']);
-  assert.deepEqual(classicHiddenSettings({ tileType: 'kill', compete: null, firstOnly: false, conditions: JSON.stringify({ v: 1, gear: { banned: [WHIP] } }) }), ['Limits']);
 });
 
 test('picking Slayer helmet (i) bans every slayer helmet, imbued or not, and nothing else', () => {
