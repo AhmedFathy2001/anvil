@@ -1,7 +1,8 @@
 /**
  * Interfaces a streamer keeps from viewers (stripped on the server before a live batch is kept) or a
  * viewer chooses not to see (left out when the interface is drawn). Private messages never reach a
- * replay at all (the recorder drops them), nor does a world number while World Hider is on.
+ * replay at all (the recorder drops them), nor does a world number while World Hider is on: only the number goes
+ * (as XXX, as World Hider writes it), never the interface it is in.
  */
 
 import { settingsRef } from './imageRefs';
@@ -57,8 +58,6 @@ const isGroupKey = (k: string) => /^w\d+$/.test(k);
 const PM_TYPES = new Set([3, 5, 6, 7]);
 /** The split private-message layer. */
 const PM_GROUP = 163;
-/** The world switcher. */
-const WORLD_SWITCHER = 69;
 
 /** World Hider installed and on in a recorded settings map (`rl`). */
 export function worldHiderOn(rl: unknown): boolean | null {
@@ -67,11 +66,119 @@ export function worldHiderOn(rl: unknown): boolean | null {
   return 'worldhider' in m && m['runelite.worldhiderplugin'] !== 'false' && String(m['runelite.externalPlugins'] ?? '').split(',').some((x) => x.trim() === 'world-hider');
 }
 
-const scrubWorld = (s: string) => s.replace(/\b(w|world\s*)\d{3}\b/gi, '$1XXX');
+/**
+ * A world number in text as XXX, as World Hider writes it: "World 302", "W302", the switcher's "Current world - 302".
+ * Nothing else: prices, counts and levels stay ("2,924,002 coins", "Wave 302").
+ */
+export const scrubWorld = (s: string) => s.replace(/\b(w|world\s*(?:-\s*)?)\d{3}\b/gi, '$1XXX');
+
+/** The world switcher. */
+const WORLD_SWITCHER = 69;
+
+/** The world switcher's list (its scroll layer, from `sl`: [id, x, y, w, h, ...]) as [x, y, w, h] boxes; null when none is known. */
+function switcherLists(sl: unknown): [number, number, number, number][] | null {
+  if (!Array.isArray(sl)) return null;
+  const out: [number, number, number, number][] = [];
+  for (const e of sl) if (Array.isArray(e) && typeof e[0] === 'number' && e[0] >>> 16 === WORLD_SWITCHER && e.slice(1, 5).every((n) => typeof n === 'number')) out.push([e[1], e[2], e[3], e[4]] as [number, number, number, number]);
+  return out.length ? out : null;
+}
+
+/** A recorded interface list's parts: a whole list, or an in-between change ([kept from the start, kept from the end, parts]). */
+function partsOf(v: unknown): unknown[] | null {
+  if (!Array.isArray(v)) return null;
+  if (v.length === 3 && typeof v[0] === 'number' && typeof v[1] === 'number' && Array.isArray(v[2])) return v[2] as unknown[];
+  return v;
+}
+
+/**
+ * The world switcher while World Hider is on, failing closed whatever World Hider's own settings left: every part of a
+ * list row (inside the list's box, `lists`) masked whole: its text as XXX (number, activity, player count alike), its
+ * sprites and boxes gone (flag, star, the current world's highlight). The frame, title, tabs and scrollbar stay, any
+ * world number in them as XXX. With no list box known, every text in it is XXX and every small sprite (a flag's size) goes.
+ */
+function scrubSwitcher(v: unknown, lists: [number, number, number, number][] | null): boolean {
+  const parts = partsOf(v);
+  if (!parts) return false;
+  let changed = false;
+  const kept: unknown[] = [];
+  for (const it of parts) {
+    if (!Array.isArray(it) || typeof it[1] !== 'number' || typeof it[2] !== 'number') {
+      kept.push(it);
+      continue;
+    }
+    const [k, x, y] = [it[0], it[1], it[2]];
+    if (k === 6) kept.push(it);
+    else if (lists ? lists.some(([lx, ly, lw, lh]) => x >= lx && x < lx + lw && y >= ly && y < ly + lh) : true) {
+      if (k === 1 && typeof it[10] === 'string') {
+        if (it[10] !== 'XXX') {
+          it[10] = 'XXX';
+          changed = true;
+        }
+        kept.push(it);
+      } else if (!lists && k === 0 && (Number(it[3]) > 32 || Number(it[4]) > 32)) kept.push(it);
+      else changed = true;
+    } else {
+      if (k === 1 && typeof it[10] === 'string') {
+        const t = scrubWorld(it[10]);
+        if (t !== it[10]) {
+          it[10] = t;
+          changed = true;
+        }
+      }
+      kept.push(it);
+    }
+  }
+  if (changed) parts.splice(0, parts.length, ...kept);
+  return changed;
+}
+
+const SCROLL_UP = new Set([773, 1185]);
+const SCROLL_THUMB = new Set([789, 790, 791, 1187, 1188, 1190]);
+
+/**
+ * The world switcher's list as if scrolled to the top (World Hider on): its scroll offset 0 in `sl`, and its scrollbar's
+ * dragger just under the up arrow, so where it was scrolled (the client opens it at the current world) says nothing.
+ */
+function pinSwitcherOffset(sl: unknown): boolean {
+  let changed = false;
+  if (Array.isArray(sl))
+    for (const e of sl as unknown[])
+      if (Array.isArray(e) && typeof e[0] === 'number' && e[0] >>> 16 === WORLD_SWITCHER && e.length > 6 && e[6] !== 0) {
+        e[6] = 0;
+        changed = true;
+      }
+  return changed;
+}
+
+/** The scrollbar's dragger in the switcher's parts (a whole list or an in-between change) moved just under its up arrow. */
+function pinSwitcherThumb(v: unknown): boolean {
+  let changed = false;
+  const parts = partsOf(v);
+  if (!parts) return changed;
+  const sprites = parts.filter((p): p is number[] => Array.isArray(p) && p[0] === 0 && p.slice(1, 6).every((n) => typeof n === 'number'));
+  for (const up of sprites) {
+    if (!SCROLL_UP.has(up[5])) continue;
+    const thumb = sprites.filter((p) => SCROLL_THUMB.has(p[5]) && p[1] === up[1]);
+    if (!thumb.length) continue;
+    const d = up[2] + up[4] - Math.min(...thumb.map((p) => p[2]));
+    if (d === 0) continue;
+    for (const p of thumb) p[2] += d;
+    changed = true;
+  }
+  return changed;
+}
+
+/** The world switcher's parts wherever they come (its own list, a side entry, an in-between change): rows masked, scroll pinned to the top. */
+function scrubSwitcherAll(v: unknown, lists: [number, number, number, number][] | null): boolean {
+  const a = scrubSwitcher(v, lists);
+  const b = pinSwitcherThumb(v);
+  return a || b;
+}
 
 /** Text in an interface list (text parts: [1, x, y, w, h, font, colour, xAlign, yAlign, shadow, text, ...]). */
 function scrubList(v: unknown): boolean {
   let changed = false;
+  v = partsOf(v);
   if (Array.isArray(v))
     for (const it of v)
       if (Array.isArray(it) && it[0] === 1 && typeof it[10] === 'string') {
@@ -115,7 +222,9 @@ export function partyOnly(frames: unknown[]): boolean {
 /**
  * What must never leave the server, from any replay kept (a recording's chunk or a live batch), in place:
  * private messages (their chat lines and the split layer), and while the player had World Hider on, every
- * world number (the world switcher, any "World 302" or "W302" in interface text, chat and overhead text).
+ * world number ("World 302", "W302", "Current world - 302" in interface text, chat and overhead text) as XXX. The
+ * world switcher itself stays drawn (frame, title, tabs), but its list rows fail closed (scrubSwitcher), whatever
+ * World Hider's own settings left in them.
  * The recorder already leaves these out; this holds for an older or altered plugin too. `hider`: World
  * Hider as the replay last said before these frames (null: never said, so world numbers go: fail closed).
  * Returns whether anything changed and World Hider as the frames leave it, to keep for the next ones.
@@ -132,13 +241,17 @@ export function scrubPrivate(
   let changed = false;
   let seen = hider;
   let world = hider !== false;
+  // The world switcher's list box, as the latest scroll layers said.
+  let lists: [number, number, number, number][] | null = null;
   const patch = (u: Record<string, unknown>, top: boolean) => {
+    if (Array.isArray(u.sl)) lists = switcherLists(u.sl);
     if (top) {
       // Settings by reference (lib/reelTape): as the stored value says, and one never sent counts as on (fail closed).
       const ref = settingsRef(u.rl);
       const on = ref ? (hiderOf(ref) ?? true) : worldHiderOn(u.rl);
       if (on != null) world = seen = on;
     }
+    if (world && pinSwitcherOffset(u.sl)) changed = true;
     // The party and instance hashes serve co-stream matching on live only, and the drawn overlays (`ov`) only the
     // streamer's note and the staff counts, both read at upload (lib/overlayGaps): a recording keeps neither.
     for (const k of ['grp', 'ov'] as const) {
@@ -150,23 +263,23 @@ export function scrubPrivate(
     for (const k of Object.keys(u)) {
       if (!isGroupKey(k)) continue;
       const g = Number(k.slice(1));
-      if (g === PM_GROUP || (world && g === WORLD_SWITCHER)) {
+      if (g === PM_GROUP) {
         if (top) {
           if (Array.isArray(u[k]) && !(u[k] as unknown[]).length) continue;
           u[k] = [];
         } else delete u[k];
         changed = true;
-      } else if (world && scrubList(u[k])) changed = true;
+      } else if (world && (g === WORLD_SWITCHER ? scrubSwitcherAll(u[k], lists) : scrubList(u[k]))) changed = true;
     }
     if (Array.isArray(u.side))
       for (const e of u.side as unknown[])
         if (Array.isArray(e)) {
-          if (e[0] === PM_GROUP || (world && e[0] === WORLD_SWITCHER)) {
+          if (e[0] === PM_GROUP) {
             if (Array.isArray(e[1]) && e[1].length) {
               e[1] = [];
               changed = true;
             }
-          } else if (world && scrubList(e[1])) changed = true;
+          } else if (world && (e[0] === WORLD_SWITCHER ? scrubSwitcherAll(e[1], lists) : scrubList(e[1]))) changed = true;
         }
     if ('chat' in u) {
       const c = scrubChat(u.chat, world, keepPm);

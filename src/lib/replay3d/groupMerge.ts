@@ -26,6 +26,7 @@
  * (lib/liveGroup cuts it on the server), and the merge only plays up to the tick every current tape has
  * reached, so no one tape runs ahead of another.
  */
+import { chatWithTime as withTime } from './hud/chatbox';
 import { lookKeyOf } from './planner';
 
 export const TICK_MS = 600;
@@ -436,7 +437,7 @@ export function mergeForPov(tapes: readonly GroupTape[], al: GroupAlign, povId: 
     const ui = plain(pov.frames[i][5]);
     if (!ui) continue;
     hud = { ...hud, ...ui };
-    if (Array.isArray(ui.chat)) chat = [...chat, ...ui.chat.map((l) => (Array.isArray(l) && l.length === 3 ? [...l, pov.frames[i][0]] : l))].slice(-CHAT_KEEP);
+    if (Array.isArray(ui.chat)) chat = [...chat, ...ui.chat.map((l) => withTime(l, pov.frames[i][0] as number))].slice(-CHAT_KEEP);
   }
   let base: Frame | null = i > 0 ? pov.frames[i - 1] : null;
   let gc = base ? num(base[6]) : null;

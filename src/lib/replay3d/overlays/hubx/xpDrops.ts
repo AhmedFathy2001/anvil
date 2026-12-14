@@ -389,7 +389,7 @@ function drawDrops(c: CanvasRenderingContext2D, x: HubxScene, s: XpDropsSettings
 
 /** Text with no shadow (Background NONE). */
 function shadowTextPlain(c: CanvasRenderingContext2D, x: HubxScene, font: number, text: string, px: number, py: number, colour: Argb): void {
-  const img = x.world.text?.(font, text, colour & 0xffffff);
+  const img = x.world.text?.(font, text, colour & 0xffffff, true);
   if (!img) return;
   c.save();
   c.globalAlpha *= (colour >>> 24) / 255;

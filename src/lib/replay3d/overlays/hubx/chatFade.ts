@@ -562,7 +562,7 @@ export function chatFadeTimeline(frames: readonly TapeFrame[], settingsAt: (i: n
   const chatOf = (f: TapeFrame | undefined): TapeChat[] => {
     const ui = f?.[5] as { chat?: unknown } | null | undefined;
     if (!ui || typeof ui !== 'object' || !Array.isArray(ui.chat)) return [];
-    return ui.chat.filter((l): l is TapeChat => Array.isArray(l) && typeof l[0] === 'number' && typeof l[2] === 'string').map((l) => [l[0], typeof l[1] === 'string' ? l[1] : '', l[2]] as const);
+    return ui.chat.filter((l): l is TapeChat => Array.isArray(l) && typeof l[0] === 'number' && typeof l[2] === 'string').map((l) => [l[0], typeof l[1] === 'string' ? l[1].replace(/<[^>]*>/g, '') : '', l[2]] as const);
   };
   for (let i = 0; i < frames.length; i++) {
     const ui = frames[i][5] as Record<string, unknown> | null | undefined;
@@ -732,15 +732,14 @@ function drawStack(c: CanvasRenderingContext2D, x: HubxScene, s: ChatFadeSetting
 }
 
 /** One run with its shadow; its advance. */
-function drawRun(c: CanvasRenderingContext2D, x: HubxScene, font: number, text: string, px: number, y: number, colour: Argb, alpha: number): number {
+export function drawRun(c: CanvasRenderingContext2D, x: HubxScene, font: number, text: string, px: number, y: number, colour: Argb, alpha: number): number {
   if (!text) return 0;
+  // The game-font image carries its 1 px shadow: drawn once, the line's fade taking the text and its shadow together.
   const img = x.world.text?.(font, text, colour & 0xffffff);
-  const shade = x.world.text?.(font, text, 0);
   c.save();
   c.globalAlpha *= alpha * ((colour >>> 24) / 255);
   let w: number;
-  if (img && shade) {
-    c.drawImage(shade.img, px + 1, y + 1 - shade.ascent);
+  if (img) {
     c.drawImage(img.img, px, y - img.ascent);
     w = img.width;
   } else {

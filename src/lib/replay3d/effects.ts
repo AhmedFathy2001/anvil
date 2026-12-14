@@ -637,15 +637,16 @@ export class HitsplatArt {
   }
 
   /** A line of text in a cache font, in one colour with the client's black shadow (overhead text). */
-  text(fontId: number, text: string, colour: number): HTMLCanvasElement | null {
-    const key = `t${fontId},${colour},${text}`;
+  /** `plain`: without the black shadow one pixel down-right (an outlined line, or Background NONE). */
+  text(fontId: number, text: string, colour: number, plain = false): HTMLCanvasElement | null {
+    const key = `t${fontId},${colour},${plain ? 1 : 0},${text}`;
     if (this.splats.has(key)) return this.splats.get(key) ?? null;
     const font = this.font(fontId);
     let out: HTMLCanvasElement | null = null;
     if (font && text) {
       // Plugins and the game put markup in overhead text (<col=...>): drawn as the client draws it.
       const sf = new Surface(Math.max(1, font.taggedWidth(text) + 1), font.ascent + 4);
-      font.drawTagged(sf, text, 0, font.ascent, colour, 0x000000);
+      font.drawTagged(sf, text, 0, font.ascent, colour, plain ? -1 : 0x000000);
       out = toCanvas(sf);
     }
     this.splats.set(key, out);

@@ -6,6 +6,7 @@
  * joins any stretch of them back into one replay. No database here: tested in tests/replay-sessions.
  */
 import { BOSSES } from '@/lib/constants';
+import { chatWithTime as withTime } from '@/lib/replay3d/hud/chatbox';
 import { partyOnly } from '@/lib/replay3d/privacy';
 import type { DeathOptions } from '@/lib/studio/deaths';
 import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
@@ -516,7 +517,8 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
         if (ms < fromMs && ms > chatAt) {
           chatAt = ms;
           // Each with the time it came (a 4th element): Chat Timestamps and join/leave expiry go by it.
-          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat.map((l) => (Array.isArray(l) && l.length === 3 ? [...l, ms] : l))].slice(-WINDOW_CHAT_LINES);
+          // A newer line's 5th element (its channel) stays after the time.
+          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat.map((l) => withTime(l, ms))].slice(-WINDOW_CHAT_LINES);
         }
         continue;
       }

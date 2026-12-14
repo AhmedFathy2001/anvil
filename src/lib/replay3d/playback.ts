@@ -344,9 +344,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   // Health bars by their type's sprites (overlays/health.ts).
   const bars = new HealthBars(cache, (id) => art.frame(id, 0));
   // Text in the game's fonts for RuneLite's overlays (RuneScape Small and plain).
-  const overlayText: OverlayWorld['text'] = (font, text, rgb) => {
+  const overlayText: OverlayWorld['text'] = (font, text, rgb, plain) => {
     const f = art.font(font >= 0 ? font : FONT_SMALL);
-    const img = f ? art.text(font, text, rgb) : null;
+    const img = f ? art.text(font, text, rgb, plain) : null;
     return f && img ? { img, ascent: f.ascent, width: f.width(text) } : null;
   };
   const hitsOf = () => buildHits(replay.frames as unknown[][], tl.times, (type) => (art.baseType(type)?.displayCycles ?? 70) * CYCLE_MS, (type) => art.baseType(type)?.replace ?? -1);

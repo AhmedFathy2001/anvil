@@ -5,6 +5,7 @@
  * varbit configs (varp 83).
  */
 import { infoBoxFallbackIds } from '../overlays/infoBoxFallback';
+import { CHATBOX_SPRITES } from './chatbox';
 import { framePatch, MAX_CHANGE_PARTS, npcIndexOf, parseItems, parseSide, parseUiItems, patchGroups, EQ_SLOTS, INV_SLOTS, type SideItem } from './state';
 
 /** Fonts: one sprite group of 256 glyph frames each (the client's p11_full, p12_full, b12_full). */
@@ -137,7 +138,7 @@ export const RUN_ICON = 1069;
 export const RUNE_ITEMS: readonly number[] = [-1, 556, 555, 557, 554, 558, 562, 560, 565, 564, 561, 563, 559, 566, 9075, 4695, 4698, 4696, 4699, 4694, 4697, 21880, 28929, 30843];
 
 export function hudSpriteIds(): number[] {
-  const out = new Set<number>([...Object.values(FONT), ...Object.values(SPRITE), ...Object.values(EQ_SLOT_ICONS), ...EQ_TAB_SPRITES, ...SKILL_ICONS, ...BOTTOM_ICONS.filter((i) => i >= 0), ...MODERN_SPRITES, RUN_ICON]);
+  const out = new Set<number>([...Object.values(FONT), ...Object.values(SPRITE), ...Object.values(EQ_SLOT_ICONS), ...EQ_TAB_SPRITES, ...SKILL_ICONS, ...BOTTOM_ICONS.filter((i) => i >= 0), ...MODERN_SPRITES, ...CHATBOX_SPRITES, RUN_ICON]);
   for (const [, on, off] of PRAYERS) out.add(on).add(off);
   return [...out];
 }
