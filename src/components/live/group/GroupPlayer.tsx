@@ -434,6 +434,7 @@ export default function GroupPlayer({ initial, renderVideo }: { initial: GroupSt
                     <span className={`h-1.5 w-1.5 shrink-0 rounded-full border ${m.streamKey ? 'border-[#cf4a3e] bg-[#cf4a3e]' : 'border-text-muted bg-transparent'}`} />
                     <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: colourOf(m.userId) }} aria-hidden />
                     <span className="truncate">{m.name}</span>
+                    {m.paused && <span className="shrink-0 rounded bg-black/60 px-1 text-[9.5px] font-semibold uppercase tracking-wider text-gold" data-testid="group-member-paused">Paused</span>}
                     {i < 9 && <kbd className="ml-auto rounded border border-card-border px-1 font-mono text-[10px] text-text-muted">{i + 1}</kbd>}
                   </span>
                   {m.streamKey ? (

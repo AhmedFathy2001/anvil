@@ -323,6 +323,18 @@ export interface HubTick {
 
 const VANGUARD_ROLES: Record<number, 'melee' | 'range' | 'mage'> = { 7527: 'melee', 7528: 'range', 7529: 'mage' };
 
+/**
+ * A live stream's pause tick (the streamer logged out or is hopping worlds, Anvil Reel's `pz`, always with
+ * `brb` 1): 'out' or 'hop'; null on every other tick. A tick's own flag, as `brb` is.
+ */
+export function pauseAt(frame: readonly unknown[] | undefined): 'out' | 'hop' | null {
+  const u = frame?.[5];
+  if (!u || typeof u !== 'object' || Array.isArray(u)) return null;
+  const r = u as Record<string, unknown>;
+  if (r.brb !== 1) return null;
+  return r.pz === 1 ? 'out' : r.pz === 2 ? 'hop' : null;
+}
+
 /** A tick's own `brb` flag (not carried over: a hidden tick says so itself). */
 export function brbAt(frame: readonly unknown[] | undefined): boolean {
   const u = frame?.[5];

@@ -364,7 +364,7 @@ function Still({ s, colour, team, on = false, big = false, onPick }: { s: Broadc
         <span className="truncate rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white">{s.rsn}</span>
       </span>
       <span className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center gap-1.5">
-        <span className="min-w-0 flex-1 truncate text-[10.5px] text-white/75">{s.activity ?? team ?? ''}</span>
+        <span className="min-w-0 flex-1 truncate text-[10.5px] text-white/75">{s.paused ? 'Paused, logged out' : (s.activity ?? team ?? '')}</span>
         <span className="inline-flex shrink-0 items-center gap-1 rounded bg-accent-red px-1 text-[9px] font-bold uppercase tracking-wider text-white">
           <span aria-hidden className="h-1 w-1 rounded-full bg-white" />
           Live
