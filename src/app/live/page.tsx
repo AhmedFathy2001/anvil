@@ -70,6 +70,7 @@ export default async function LiveNowPage({ searchParams }: { searchParams: Prom
     clan: r.clan?.name ?? null,
     clanOnly: r.visibility === 'clan',
     activity: r.activity,
+    paused: r.paused,
     delay: delayLabel(Math.round(r.delayMs / 1000)),
     liveFor: sessionLength(Math.max(0, now - r.startedAtMs)),
     watching: watchingLabel(r.viewers),

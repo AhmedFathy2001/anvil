@@ -13,8 +13,9 @@ import type { HudWorld, MinimapIcon, MinimapImage } from '@/lib/replay3d/hud';
 import { liveLeavesScene } from '@/lib/liveBuffer';
 import { boxOfAspect, canvasesByTick, clientSize, fitClient, viewportIn, type Rect } from '@/lib/replay3d/clientFrame';
 import { gameViews } from '@/lib/replay3d/gameView';
-import { brbAt } from '@/lib/replay3d/overlays/hub';
+import { brbAt, pauseAt } from '@/lib/replay3d/overlays/hub';
 import { hiddenGroups, type HideChoice } from '@/lib/replay3d/privacy';
+import PausedCard from '@/components/replay3d/PausedCard';
 import BrbCard from '@/components/replay3d/BrbCard';
 import HideChips from '@/components/replay3d/HideChips';
 import PluginsMenu from '@/components/replay3d/PluginsMenu';
@@ -965,7 +966,10 @@ export default function Replay3DViewer({
 
   const pb = scene?.playback ?? null;
   // The streamer hid this tick (Be right back): a card over the whole view, nothing of the game.
-  const brb = !!scene && !!pb && brbAt(scene.replay.frames[pb.tickAt(tickMs)] as readonly unknown[] | undefined);
+  const tickNow = scene && pb ? (scene.replay.frames[pb.tickAt(tickMs)] as readonly unknown[] | undefined) : undefined;
+  const brb = brbAt(tickNow);
+  // Logged out or hopping worlds (a live stream's pause tick): the last picture stays under a calmer card.
+  const paused = pauseAt(tickNow);
   // The interface reads the playback's clock on every frame it draws (as lib/replay3d tickPosition,
   // inlined so this file doesn't pull three.js into the page bundle).
   const hudClock = useCallback(() => {
@@ -1036,7 +1040,7 @@ export default function Replay3DViewer({
           <canvas ref={canvas} className="absolute block" style={viewStyle} />
           <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
           {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} grown={grown} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} idle={idle} hide={hide} />}
-          {brb && <BrbCard />}
+          {paused ? <PausedCard why={paused} /> : brb && <BrbCard />}
         </div>
         {loadingVeil}
         {playerCameraButton}
@@ -1070,7 +1074,7 @@ export default function Replay3DViewer({
             <canvas ref={canvas} className="absolute block" style={viewStyle} />
             <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
             {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} hide={hideSet} />}
-            {brb && <BrbCard />}
+            {paused ? <PausedCard why={paused} /> : brb && <BrbCard />}
           </div>
           {loadingVeil}
           {playerCameraButton}

@@ -34,7 +34,7 @@ import { VOICE_SOCKET_MAX_MS, VOICE_TICKET_TTL_MS, verifyVoiceTicket, voiceTicke
 import { VOICE_FRAME_MAX_BYTES } from '../src/lib/push/voiceWire.ts';
 import { edgeClientIp } from '../src/lib/clientIp.ts';
 import { LiveHub, type LiveFetched } from '../src/lib/push/liveRoom.ts';
-import { parseLiveNotice, parseLivePoll, parseLiveRevoke } from '../src/lib/push/liveWire.ts';
+import { parseLiveNext, parseLiveNotice, parseLivePoll, parseLiveRevoke } from '../src/lib/push/liveWire.ts';
 import { liveSocketMaxMs, STREAM_TICKET_TTL_MS, streamTicketKey, verifyStreamTicket } from '../src/lib/push/streamTicket.ts';
 import { StreamOverlayRooms, parseStreamOverlayNotice } from '../src/lib/push/streamOverlayRoom.ts';
 
@@ -817,6 +817,13 @@ async function listen(): Promise<void> {
     if (revoke) {
       const closed = live.revoke(revoke);
       if (closed) log('push.live-revoke', { ...revoke, closed });
+      return;
+    }
+    // A streamer went live again: the pages on their earlier streams hear of it (each asks the site whether it may watch).
+    const next = parseLiveNext(n.payload);
+    if (next) {
+      const told = live.next(next);
+      if (told) log('push.live-next', { streams: next.length, told });
       return;
     }
     // A live batch kept (lib/liveStream storeLiveBatch): its room releases it once the delay allows.
