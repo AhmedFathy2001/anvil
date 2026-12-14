@@ -9,7 +9,7 @@ import Switch from '@/components/Switch';
 import { clanFetch } from '@/lib/clanFetch';
 import type { FlatStore, GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
 import type { ReplayAudioHandle } from '@/lib/replay3d/audio';
-import type { HudWorld, MinimapIcon, MinimapImage } from '@/lib/replay3d/hud';
+import type { HudWorld, MapTiles, MinimapIcon, MinimapImage, RecordedLocs } from '@/lib/replay3d/hud';
 import { liveLeavesScene } from '@/lib/liveBuffer';
 import { boxOfAspect, canvasesByTick, clientSize, fitClient, viewportIn, type Rect } from '@/lib/replay3d/clientFrame';
 import { gameViews } from '@/lib/replay3d/gameView';
@@ -713,11 +713,18 @@ export default function Replay3DViewer({
       view.renderer.start();
       if (autoplay) playback.play();
       // The HUD's minimap: the scene drawn the client's way once per plane the player stands on (when its
-      // sprites have arrived; the client redraws it only when the plane changes or the map reloads) with
+      // sprites have arrived; drawn again when the plane changes, the map reloads or the recorded locs change) with
       // its map function icons, then the player's spot, the camera yaw, everyone's dots, the ground items
       // and the walk-to flag each frame, in world units.
       let built = renderer.builtScene;
       const mapImages = new Map<number, MinimapImage | null>();
+      // The map each plane's image was drawn from and the recorded locs it was drawn with: drawn again
+      // from the same map when they change (a house's walls and furniture come once it has loaded).
+      const mapTiles = new Map<number, MapTiles>();
+      const mapLocsDrawn = new Map<number, RecordedLocs>();
+      let locsFrames: unknown = null;
+      let locsLength = -1;
+      let locsByTick: RecordedLocs[] = [];
       const mapIcons = new Map<number, MinimapIcon[]>();
       // Planes whose icons came from the minimap's wider map (the scene's own, if later, don't replace them).
       const wideIcons = new Set<number>();
@@ -731,6 +738,8 @@ export default function Replay3DViewer({
         () => {
           built = renderer.builtScene;
           mapImages.clear();
+          mapTiles.clear();
+          mapLocsDrawn.clear();
           mapIcons.clear();
           wideIcons.clear();
         },
@@ -772,16 +781,26 @@ export default function Replay3DViewer({
         if (!built || !hud) return null;
         const tick = playback.tickAt(playback.time());
         const plane = replay.frames[tick]?.[1] ?? first[1];
+        if (locsFrames !== replay.frames || locsLength !== replay.frames.length) {
+          locsFrames = replay.frames;
+          locsLength = replay.frames.length;
+          locsByTick = hud.recordedLocsByTick(replay.frames);
+        }
+        const locs = locsByTick[tick];
         if (!mapImages.has(plane)) {
           if (!cache.store.holds(lib.IDX.SPRITES, 317)) return null;
-          mapImages.set(plane, hud.minimapImage(cache, built, plane));
+          mapImages.set(plane, hud.minimapImage(cache, built, plane, locs));
+          mapTiles.set(plane, { scene: built.scene, bounds: built.bounds });
+          mapLocsDrawn.set(plane, locs);
           // Then the client's wider image (the scene's own is only as big as the camera needs) once its
           // map squares are in, unless the map was built again meanwhile.
           const b = built;
-          void hud.wideMinimapImage(cache, b, plane, abort.signal).then(
+          void hud.wideMinimapImage(cache, b, plane, abort.signal, locs).then(
             async (wide) => {
               if (!wide || built !== b) return;
               mapImages.set(plane, wide.image);
+              mapTiles.set(plane, wide.map);
+              mapLocsDrawn.set(plane, locs);
               // Its map function icons too: the wider image shows banks and shops the scene's own misses.
               const icons = await hud!.loadMinimapIcons(cache, wide.map, plane, abort.signal);
               if (built !== b) return;
@@ -790,6 +809,11 @@ export default function Replay3DViewer({
             },
             () => undefined,
           );
+        }
+        else if (locs && mapLocsDrawn.get(plane) !== locs) {
+          const tiles = mapTiles.get(plane);
+          if (tiles) mapImages.set(plane, hud.minimapImageOf(cache, tiles, plane, locs));
+          mapLocsDrawn.set(plane, locs);
         }
         const feet = me ? playback.actorPosition(me[0]) : null;
         const rows = new Map<string, unknown[]>();
@@ -923,6 +947,8 @@ export default function Replay3DViewer({
           unfollow = lib.followInstances(view, replay.frames, playback, () => {
             built = renderer.builtScene;
             mapImages.clear();
+            mapTiles.clear();
+            mapLocsDrawn.clear();
             mapIcons.clear();
             wideIcons.clear();
           });

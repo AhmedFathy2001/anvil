@@ -46,10 +46,11 @@ export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui
  * vb: the varbits Reel reads for the redrawn overlays (reminders, xp drops, raids); py: whether the player was in a party
  * (Party's status numbers draw only then; partyOnly turns an older tape's members into it first); hi: the item under the
  * mouse (Item Stats' tooltip); tz: the streamer's UTC offset in minutes (Chat Timestamps' times as their client shows them);
- * ph: boss phase marks (the stats' splits). Never `grp` (the party and instance hashes: co-stream matching only)
+ * ph: boss phase marks (the stats' splits); dr: the map's own objects gone since it loaded, as `dl` lists those that came
+ * (the minimap draws both). Never `grp` (the party and instance hashes: co-stream matching only)
  * nor `ov` (the drawn overlays: read at upload for the streamer's note and the staff counts, lib/overlayGaps).
  */
-const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'wsi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz', 'fps']);
+const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'wsi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz', 'fps', 'dr']);
 /** The fields an in-between interface change (`wf`) may carry. */
 const CHANGE_FIELDS = new Set(['cv', 'sl', 'wo', 'pin']);
 const isGroupKey = (k: string) => /^w\d+$/.test(k);

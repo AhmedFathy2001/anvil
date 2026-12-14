@@ -190,15 +190,16 @@ export class MapLocAnimator {
 
   /**
    * `taken`: the slots (locSlotKey) a loc that came mid-play stands in now; the map's loc there is gone.
+   * `gone`: the map locs recorded as gone (goneLocKey: slot and id); hidden only if it is that same loc.
    * A multiloc that follows a recorded var shows the variant the vars in force now pick (vars.ts).
    */
-  update(ms: number, taken?: ReadonlySet<string>): void {
+  update(ms: number, taken?: ReadonlySet<string>, gone?: ReadonlySet<string>): void {
     const { animated, bounds } = this.built;
     animated.forEach((a, i) => {
       const e = a.entity;
       let frame = GONE;
       const variant = a.varies ? variantOf(this.cache, e.id) : 0;
-      if ((!a.slot || !taken?.has(a.slot)) && variant !== -1) {
+      if (!mapLocHidden(a, taken, gone) && variant !== -1) {
         const tm = e.seqId >= 0 ? this.timing(e.seqId) : undefined;
         const seed = (((bounds.baseX + e.tileX) & 0x3fff) << 16) | (((bounds.baseY + e.tileY) & 0x3fff) << 2) | e.level;
         frame = tm ? locFrameAt(tm, locCycles(tm, ms, undefined, e.seqRandomStart, seed)) : -1;
@@ -298,19 +299,46 @@ export function dynamicLocSlot(cache: ReplayCache, l: DynamicLoc): string {
   return locSlotKey(l.plane, x, y, l.type);
 }
 
-/** Every slot the replay's recorded locs take at some tick (what buildSceneGeometry keeps apart). */
+/**
+ * Every slot the replay's recorded locs take (dl) or leave (dr: the map's own gone since it loaded) at some
+ * tick: what buildSceneGeometry keeps apart.
+ */
 export function replacedSlots(cache: ReplayCache, frames: readonly (readonly unknown[])[]): Set<string> {
   const seen = new Set<string>();
   const out = new Set<string>();
   for (const f of frames) {
-    const ui = f[5] as { dl?: unknown } | null | undefined;
-    if (!ui || typeof ui !== 'object' || !('dl' in ui)) continue;
-    for (const l of parseDynamicLocs(ui.dl)) {
-      const k = dynamicLocKey(l);
-      if (seen.has(k)) continue;
-      seen.add(k);
-      out.add(dynamicLocSlot(cache, l));
+    const ui = f[5] as { dl?: unknown; dr?: unknown } | null | undefined;
+    if (!ui || typeof ui !== 'object') continue;
+    for (const field of ['dl', 'dr'] as const) {
+      if (!(field in ui)) continue;
+      for (const l of parseDynamicLocs(ui[field])) {
+        const k = dynamicLocKey(l);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.add(dynamicLocSlot(cache, l));
+      }
     }
+  }
+  return out;
+}
+
+/** A map loc that went (dr), by slot and id: `${slot}#${id}`. Hidden only while that same loc is the map's there. */
+export const goneLocKey = (slot: string, id: number) => `${slot}#${id}`;
+
+/** Whether a map loc held apart is hidden now: a recorded loc stands in its slot, or it is recorded as gone (that same loc). */
+export function mapLocHidden(a: Pick<MapAnimLoc, 'slot' | 'entity'>, taken?: ReadonlySet<string>, gone?: ReadonlySet<string>): boolean {
+  if (!a.slot) return false;
+  return !!taken?.has(a.slot) || !!gone?.has(goneLocKey(a.slot, a.entity.id));
+}
+
+/** Per tick, the map locs gone since the map loaded (dr, newer recorders), as goneLocKey keys; the same set while unchanged. */
+export function goneLocsByTick(cache: ReplayCache, frames: readonly (readonly unknown[])[]): ReadonlySet<string>[] {
+  const out: ReadonlySet<string>[] = [];
+  let cur: ReadonlySet<string> = new Set();
+  for (const f of frames) {
+    const ui = f[5] as { dr?: unknown } | null | undefined;
+    if (ui && typeof ui === 'object' && 'dr' in ui) cur = new Set(parseDynamicLocs(ui.dr).map((l) => goneLocKey(dynamicLocSlot(cache, l), l.id)));
+    out.push(cur);
   }
   return out;
 }

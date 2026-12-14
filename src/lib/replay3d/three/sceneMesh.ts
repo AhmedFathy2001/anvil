@@ -87,6 +87,11 @@ export function locSlotKey(plane: number, x: number, y: number, type: number): s
   return `${plane},${x},${y},${layer}`;
 }
 
+/** The shapes a map loc is held apart in when a replay's loc takes or leaves its slot: walls, scenery, floor decorations (not wall decorations). */
+export function heldApartShape(type: number): boolean {
+  return type <= 3 || type >= 9;
+}
+
 /** Most of the map's animated locs drawn moving; past this the rest stay in their resting pose. */
 export const MAX_ANIMATED_LOCS = 400;
 
@@ -121,9 +126,10 @@ export function* buildSceneGeometrySteps(
   layerOf: TextureLayerOf,
   replaced?: ReadonlySet<string>,
 ): Generator<void, BuiltScene, void> {
-  // Scenery and floor decorations in slots a replay's locs take (walls stay merged).
+  // Walls, scenery and floor decorations in slots a replay's locs take or leave (wall decorations stay
+  // merged): a house's template windows under the house's own walls, a map loc that went (dr).
   const slotOf = (level: number, tx: number, ty: number, type: number) =>
-    replaced?.size && type >= 9 ? locSlotKey(level, bounds.baseX + tx, bounds.baseY + ty, type) : null;
+    replaced?.size && heldApartShape(type) ? locSlotKey(level, bounds.baseX + tx, bounds.baseY + ty, type) : null;
   const builder = cache.sceneBuilder;
   const keepApart: SceneBuilder['keepApart'] = replaced?.size ? (level, tx, ty, type) => replaced.has(slotOf(level, tx, ty, type) ?? '') : undefined;
   // The builder is shared (another map may be built between this one's steps): its keepApart is this
@@ -157,10 +163,13 @@ export function* buildSceneGeometrySteps(
   const animated: MapAnimLoc[] = [];
   // An animated loc, or one a replay's loc replaces, goes on the list instead of into the mesh (up to
   // MAX_ANIMATED_LOCS).
-  const held = (entity: Entity | undefined, loc: SceneLoc, floor: boolean, level: number): boolean => {
+  // `slotOnly`: held only when a replay's loc takes or leaves its slot (a wall: animated and multi-state
+  // walls stay merged as before).
+  const held = (entity: Entity | undefined, loc: SceneLoc, floor: boolean, level: number, slotOnly = false): boolean => {
     if (!(entity instanceof LocEntity) || animated.length >= MAX_ANIMATED_LOCS) return false;
     const key = slotOf(entity.level, entity.tileX, entity.tileY, entity.type);
     const slot = key && replaced?.has(key) ? key : undefined;
+    if (slotOnly && !slot) return false;
     // A multiloc whose variant follows a var the replay records: resolved again as the values change.
     const varies = cache.recordedVars.size > 0 && locVaries(cache.locTypes.load(entity.id), cache.recordedVars);
     if (entity.seqId < 0 && !slot && !varies) return false;
@@ -179,8 +188,8 @@ export function* buildSceneGeometrySteps(
         if (fd && !held(fd.entity, fd, true, from)) addEntity(decal, cache, layerOf, scene, fd.entity, fd, 0, 0, level);
         const wall = tile.wall;
         if (wall) {
-          addEntity(out, cache, layerOf, scene, wall.entity0, wall, 0, 0, level);
-          addEntity(out, cache, layerOf, scene, wall.entity1, wall, 0, 0, level);
+          if (!held(wall.entity0, wall, false, from, true)) addEntity(out, cache, layerOf, scene, wall.entity0, wall, 0, 0, level);
+          if (!held(wall.entity1, wall, false, from, true)) addEntity(out, cache, layerOf, scene, wall.entity1, wall, 0, 0, level);
         }
         const wd = tile.wallDecoration;
         if (wd) {
