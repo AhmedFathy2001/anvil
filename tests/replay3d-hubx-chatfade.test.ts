@@ -61,7 +61,8 @@ test('chat fade: full opacity for the hold, then a straight fade to nothing', ()
 
 test('chat fade: game macros colour the line, player text is not expanded', () => {
   const spans = colourSpans('@mes_hl_red@Your divine potion effect is about to expire.', 0xff64c8ff, true);
-  assert.deepEqual(spans, [{ text: 'Your divine potion effect is about to expire.', colour: 0xffef1020 }]);
+  // The cache's table (hud/chatTags), the parchment look the collapsed chatbox shows.
+  assert.deepEqual(spans, [{ text: 'Your divine potion effect is about to expire.', colour: 0xffe00a19 }]);
   assert.equal(colourSpans('plain', 0xff64c8ff, true), null);
   const lines = ingest([], [T.PUBLICCHAT, 'Bob', 'mail me @red@ now'], 0, defaults, ON);
   assert.equal(lines[0].text, 'mail me @red@ now');

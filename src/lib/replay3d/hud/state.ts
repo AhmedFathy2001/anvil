@@ -617,7 +617,12 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
       const channel = typeof l[4] === 'string' && l[4] ? l[4].replace(/<[^>]*>/g, '').slice(0, 40) : '';
       lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 64) : '', text: l[2].slice(0, 200), ...(at !== undefined ? { ms: at } : {}), ...(channel ? { channel } : {}) });
     }
-    if (lines.length) next.chat = [...prev.chat, ...lines].slice(-CHAT_KEEP);
+    if (lines.length) {
+      next.chat = [...prev.chat, ...lines].slice(-CHAT_KEEP);
+      // Lines carried into a window's first tick bring their own time: a join/leave line already timed out
+      // never shows, not even for that tick.
+      if (ms !== undefined && lines.some((l) => l.ms !== ms)) next.chat = liveChat(next.chat, ms, (next.chatbox ?? DEFAULT_CHATBOX).joinLeaveTicks);
+    }
   }
   return next;
 }

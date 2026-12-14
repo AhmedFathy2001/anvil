@@ -16,7 +16,7 @@
  *
  * Pure apart from the font it measures with.
  */
-import { gameMessageText } from './chatTags';
+import { lineText } from './chatTags';
 import type { GlyphFont } from './font';
 import type { HudChatLine, SideItem } from './state';
 
@@ -36,6 +36,10 @@ export interface ChatboxSettings {
   me: string | null;
   /** The streamer's UTC offset in minutes, when the tape says. */
   tz: number | null;
+  /** The game's "Split friends private chat" (varp 287): null when not recorded (then split, the client's way). */
+  splitPm: boolean | null;
+  /** The split private chat's colour the player set (varp 3008, the colour + 1; 0 the default): null for the default. */
+  splitColour: number | null;
 }
 
 export const DEFAULT_CHATBOX: ChatboxSettings = Object.freeze({
@@ -46,10 +50,16 @@ export const DEFAULT_CHATBOX: ChatboxSettings = Object.freeze({
   joinLeaveTicks: 20,
   me: null,
   tz: null,
+  splitPm: null,
+  splitColour: null,
 });
 
 const TRANSPARENT_CHATBOX = 4608;
 const SCROLLBAR_SIDE = 6374;
+/** varp 287 ("Split friends private chat"), as vb keys a varp: ~287. */
+const SPLIT_PM = ~287;
+/** varp 3008, the split private chat's colour setting: ~3008. */
+const SPLIT_COLOUR = ~3008;
 /** A tick, ms (Chat Channels counts its timeout in ticks). */
 const TICK_MS = 600;
 
@@ -80,11 +90,15 @@ export function foldChatbox(prev: ChatboxSettings, patch: Record<string, unknown
     const vb = patch.vb;
     let transparent: boolean | null = null;
     let left = false;
+    let split: boolean | null = null;
+    let splitColour: number | null = null;
     for (let i = 0; i + 1 < vb.length && i < 4000; i += 2) {
       if (vb[i] === TRANSPARENT_CHATBOX) transparent = vb[i + 1] === 1;
       else if (vb[i] === SCROLLBAR_SIDE) left = vb[i + 1] === 1;
+      else if (vb[i] === SPLIT_PM) split = vb[i + 1] !== 0;
+      else if (vb[i] === SPLIT_COLOUR && Number.isInteger(vb[i + 1]) && vb[i + 1] !== 0) splitColour = (vb[i + 1] - 1) & 0xffffff;
     }
-    if (transparent !== next.transparent || left !== next.scrollLeft) next = { ...next, transparent, scrollLeft: left };
+    if (transparent !== next.transparent || left !== next.scrollLeft || split !== next.splitPm || splitColour !== next.splitColour) next = { ...next, transparent, scrollLeft: left, splitPm: split, splitColour };
   }
   const pi = patch.pi;
   if (pi && typeof pi === 'object' && !Array.isArray(pi)) {
@@ -185,11 +199,10 @@ export function formatTimestamp(pattern: string, ms: number, tz: number | null):
 const NAMED = new Set([1, 2, 9, 41, 44, 90, 91]);
 /** Friends chat and clan chat (the message in the channel colour). */
 const CHANNEL = new Set([9, 41, 44]);
-/**
- * Types the chatbox never lists: dialogue boxes (115), and what goes to the private chat area (logins
- * and logouts, private messages: 5, 3, 6, 7). Tapes already leave private messages out.
- */
-const NOT_LISTED = new Set([3, 5, 6, 7, 115]);
+/** Private messages: received (3), mod received (7), sent (6), and friends' logins and logouts (5). */
+export const PM_TYPES: ReadonlySet<number> = new Set([3, 5, 6, 7]);
+/** Dialogue boxes (115): never listed. */
+const NOT_LISTED = new Set([115]);
 /** Chat Channels' own join/leave lines: friends chat (11), clan (43) and guest clan (46) notices. */
 const JOIN_LEAVE_TYPES = new Set([11, 43, 46]);
 const JOIN_LEAVE = /has (joined|left)\.(<\/col>)*\s*$/;
@@ -203,10 +216,90 @@ export function liveChat(lines: readonly HudChatLine[], ms: number, joinLeaveTic
   return keep.length === lines.length ? lines : keep;
 }
 
+/** The chatbox's tabs, as their buttons read. */
+export type ChatTab = 'All' | 'Game' | 'Public' | 'Private' | 'Channel' | 'Clan' | 'Trade';
+
+/**
+ * What the chatbox lists: the tab selected (null: none, the chatbox closed) and each tab's filter as its
+ * button reads it ("On", "Filtered", "Off", "Friends", "Hide"), by tab.
+ */
+export interface ChatView {
+  tab: ChatTab | null;
+  filters: Readonly<Partial<Record<ChatTab, string>>>;
+}
+
+/** The All tab, nothing filtered: what a recording without the tab buttons is drawn as. */
+export const ALL_VIEW: ChatView = Object.freeze({ tab: 'All', filters: Object.freeze({}) });
+
+/**
+ * The types each tab lists (clientscript 193, the chat build's filter: the Game tab by enum 892). The All
+ * tab lists everything; the clan tab's broadcast lines (43) are listed but for a few the script names.
+ */
+const TAB_TYPES: Readonly<Record<Exclude<ChatTab, 'All'>, ReadonlySet<number>>> = {
+  Game: new Set([0, 4, 26, 27, 28, 29, 30, 31, 99, 105, 106, 107, 108, 114, 115, 116, 118, 119]),
+  Public: new Set([1, 2, 90, 91]),
+  Private: new Set([3, 5, 6, 7]),
+  Channel: new Set([9, 11, 104]),
+  Clan: new Set([41, 43, 44, 46, 109, 110, 112]),
+  Trade: new Set([101, 102, 103, 113]),
+};
+const TABS: readonly ChatTab[] = ['All', 'Game', 'Public', 'Private', 'Channel', 'Clan', 'Trade'];
+/** The game's spam (type 105: "You drink some of your..."), which the Game filter's "Filtered" hides. */
+const SPAM = 105;
+
+/** The tab buttons' sprites: plain 3051, hovered 3052, selected 3053, selected and hovered 3054, flashing 3055. */
+const TAB_BUTTON_SPRITES: ReadonlySet<number> = new Set([3051, 3052, 3053, 3054, 3055]);
+const TAB_SELECTED: ReadonlySet<number> = new Set([3053, 3054]);
+
+const plain = (t: string) => t.replace(/<[^>]*>/g, '').trim();
+const views = new WeakMap<readonly SideItem[], ChatView>();
+
+/**
+ * The tab selected and the filters, read off the recorded chatbox's buttons (interface 162): a button's
+ * sprite says it is selected, its label ("Game<br> ") and state ("<br>On") are text on the same box.
+ * Without the buttons (older or other layouts), the All tab. Kept per recorded list.
+ */
+export function chatView(items: readonly SideItem[]): ChatView {
+  const had = views.get(items);
+  if (had) return had;
+  let view: ChatView = ALL_VIEW;
+  const buttons = items.filter((it): it is Extract<SideItem, { k: 'sprite' }> => it.k === 'sprite' && TAB_BUTTON_SPRITES.has(it.sprite));
+  if (buttons.length) {
+    let tab: ChatTab | null = null;
+    const filters: Partial<Record<ChatTab, string>> = {};
+    for (const b of buttons) {
+      let label: ChatTab | null = null;
+      let state: string | null = null;
+      for (const it of items) {
+        if (it.k !== 'text' || it.x !== b.x || it.y !== b.y || it.w !== b.w) continue;
+        const [head, tail] = it.text.split(/<br>/i);
+        const name = plain(head ?? '');
+        if (name && (TABS as readonly string[]).includes(name)) label = name as ChatTab;
+        if (tail !== undefined && plain(tail)) state = plain(tail);
+      }
+      if (!label) continue;
+      if (state) filters[label] = state;
+      if (TAB_SELECTED.has(b.sprite)) tab = label;
+    }
+    view = { tab, filters };
+  }
+  views.set(items, view);
+  return view;
+}
+
+/** Whether the chatbox lists a line of `type` in `view` (the private ones only when not split, or on their own tab). */
+export function listedInView(type: number, view: ChatView, splitPm: boolean): boolean {
+  if (NOT_LISTED.has(type)) return false;
+  if (view.tab === null) return false;
+  if (PM_TYPES.has(type) && splitPm && view.tab !== 'Private') return false;
+  if (type === SPAM && view.filters.Game === 'Filtered') return false;
+  return view.tab === 'All' || TAB_TYPES[view.tab].has(type);
+}
+
 /** The game's chatbox colours: opaque (parchment) and transparent. */
 const COLOURS = {
-  opaque: { text: 0x000000, name: 0x000000, said: 0x0000ff, channel: 0x7f0000, trade: 0x800080, input: 0x0000ff, room: 0x0000ff },
-  transparent: { text: 0xffffff, name: 0xffffff, said: 0x9090ff, channel: 0xef5050, trade: 0xff00ff, input: 0x9090ff, room: 0x9090ff },
+  opaque: { text: 0x000000, name: 0x000000, said: 0x0000ff, channel: 0x7f0000, trade: 0x800080, input: 0x0000ff, room: 0x0000ff, pm: 0x7f0000 },
+  transparent: { text: 0xffffff, name: 0xffffff, said: 0x9090ff, channel: 0xef5050, trade: 0xff00ff, input: 0x9090ff, room: 0x9090ff, pm: 0xbf2020 },
 };
 
 /** A carried chat line with the time it came as its 4th element (unless it has one); a newer line's 5th (its channel) kept after it. */
@@ -252,7 +345,7 @@ type Measure = Pick<GlyphFont, 'taggedWidth' | 'componentLines' | 'ascent'>;
  * is (left, top): drawn like any recorded interface piece (draw.ts drawSide). Newest at the bottom; a
  * message too wide for its line wraps onto more, as the client wraps it.
  */
-export function chatboxPieces(lines: readonly HudChatLine[], s: ChatboxSettings, font: Measure, left: number, top: number): SideItem[] {
+export function chatboxPieces(lines: readonly HudChatLine[], s: ChatboxSettings, font: Measure, left: number, top: number, view: ChatView = ALL_VIEW): SideItem[] {
   const transparent = s.transparent === true;
   const c = transparent ? COLOURS.transparent : COLOURS.opaque;
   const sp = transparent ? SPRITES.transparent : SPRITES.opaque;
@@ -262,18 +355,21 @@ export function chatboxPieces(lines: readonly HudChatLine[], s: ChatboxSettings,
   const shift = s.scrollLeft ? 16 + 3 : 0;
   const cols: [number, number] = s.scrollLeft ? [left + 7 + 16, left + CHAT.right + 16] : [left + 7, left + CHAT.right];
   const tsColour = s.timestamp ? (transparent ? s.timestamp.transparent : s.timestamp.opaque) : null;
+  const split = s.splitPm !== false;
   let y = top + CHAT.newestTop + CHAT.rowH;
   for (let i = lines.length - 1; i >= 0 && y > rows[0]; i--) {
     const l = lines[i];
-    if (NOT_LISTED.has(l.type)) continue;
+    if (!listedInView(l.type, view, split)) continue;
     let ts = '';
     if (s.timestamp && l.ms !== undefined) {
       const t = formatTimestamp(s.timestamp.format, l.ms, s.tz);
       ts = (tsColour !== null ? `<col=${tsColour.toString(16).padStart(6, '0')}>${t}</col>` : t) + ' ';
     }
     const x0 = left + CHAT.lineX + shift;
-    const name = NAMED.has(l.type) && l.name ? l.name.replace(/ /g, ' ') : '';
-    const base = CHANNEL.has(l.type) ? c.channel : l.type === 101 ? c.trade : c.text;
+    const pm = PM_TYPES.has(l.type);
+    const said = (NAMED.has(l.type) || (pm && l.type !== 5)) && !!l.name;
+    const name = said ? pmHead(l) : '';
+    const base = CHANNEL.has(l.type) ? c.channel : l.type === 101 ? c.trade : pm ? c.pm : c.text;
     const room = channelPrefix(l.channel, transparent);
     if (name) {
       const head = `${ts}${room}${name}:`;
@@ -282,9 +378,9 @@ export function chatboxPieces(lines: readonly HudChatLine[], s: ChatboxSettings,
       const n = Math.max(1, font.componentLines(l.text, mw, 2 * CHAT.rowH).length);
       y -= n * CHAT.rowH;
       out.push({ k: 'text', x: x0, y, w: CHAT.lineW, h: CHAT.rowH, font: CHAT.font, colour: c.name, xAlign: 0, yAlign: 0, shadow, text: head, rows, cols });
-      out.push({ k: 'text', x: mx, y, w: mw, h: n * CHAT.rowH, font: CHAT.font, colour: CHANNEL.has(l.type) ? c.channel : c.said, xAlign: 0, yAlign: 0, shadow, text: l.text, rows, cols });
+      out.push({ k: 'text', x: mx, y, w: mw, h: n * CHAT.rowH, font: CHAT.font, colour: CHANNEL.has(l.type) ? c.channel : pm ? c.pm : c.said, xAlign: 0, yAlign: 0, shadow, text: l.text, rows, cols });
     } else {
-      const text = ts + room + gameMessageText(l.text, transparent);
+      const text = ts + room + lineText(l, transparent, false);
       const n = Math.max(1, font.componentLines(text, CHAT.lineW, 2 * CHAT.rowH).length);
       y -= n * CHAT.rowH;
       out.push({ k: 'text', x: x0, y, w: CHAT.lineW, h: n * CHAT.rowH, font: CHAT.font, colour: base, xAlign: 0, yAlign: 0, shadow, text, rows, cols });
@@ -307,5 +403,48 @@ export function chatboxPieces(lines: readonly HudChatLine[], s: ChatboxSettings,
   const who = s.me ?? '';
   const input = s.enterToChat ? `${who ? `${who}: ` : ''}Press Enter to Chat...` : `${who}: <col=${c.input.toString(16).padStart(6, '0')}>*</col>`;
   out.push({ k: 'text', x: left + CHAT.lineX, y: top + CHAT.inputY, w: 502, h: 16, font: CHAT.font, colour: c.name, xAlign: 0, yAlign: 2, shadow, text: input });
+  return out;
+}
+
+/** A line's sender as written before its message ("From Name" or "To Name" for a private one), its no-break spaces as spaces. */
+function pmHead(l: HudChatLine): string {
+  const name = l.name.replace(/\u00a0/g, ' ');
+  if (l.type === 6) return `To ${name}`;
+  if (l.type === 3 || l.type === 7) return `From ${name}`;
+  return name;
+}
+
+/** The split private chat (interface 163): its lines' look and room. */
+export const SPLIT_CHAT = {
+  font: 495,
+  /** The game's split private chat colour (varp 3008 when the player set one). */
+  colour: 0x00ffff,
+  rowH: 14,
+  /** Lines it shows at most. */
+  lines: 5,
+  /** Its newest line's bottom, above the chat area's top (or the tab buttons' while the chatbox is closed). */
+  gap: 3,
+} as const;
+
+/**
+ * The split private chat as the client draws it while "Split friends private chat" is on (the game's
+ * default, and the case when a recording doesn't say): the last private messages, logins and logouts,
+ * newest at the bottom just above the chatbox (its button row while closed), from the canvas's left
+ * edge, shadowed, in the split chat colour. Chat Timestamps puts the time before each in the same colour.
+ * Tapes only carry private messages while the streamer's switch shows them (the recorder and privacy.ts).
+ */
+export function splitChatPieces(lines: readonly HudChatLine[], s: ChatboxSettings, left: number, bottom: number): SideItem[] {
+  if (s.splitPm === false) return [];
+  const out: SideItem[] = [];
+  const colour = s.splitColour ?? SPLIT_CHAT.colour;
+  let y = bottom - SPLIT_CHAT.gap;
+  for (let i = lines.length - 1; i >= 0 && out.length < SPLIT_CHAT.lines; i--) {
+    const l = lines[i];
+    if (!PM_TYPES.has(l.type)) continue;
+    const ts = s.timestamp && l.ms !== undefined ? `${formatTimestamp(s.timestamp.format, l.ms, s.tz)} ` : '';
+    const text = l.type === 5 || !l.name ? l.text : `${pmHead(l)}: ${l.text}`;
+    y -= SPLIT_CHAT.rowH;
+    out.push({ k: 'text', x: left, y, w: 512, h: SPLIT_CHAT.rowH, font: SPLIT_CHAT.font, colour, xAlign: 0, yAlign: 2, shadow: true, text: ts + text });
+  }
   return out;
 }
