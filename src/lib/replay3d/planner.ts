@@ -11,6 +11,7 @@ import { motionTracks, othersTracks } from './gameView';
 import { INSTANCE_TILES, instanceOverlaps, instancesByTick, TOO_MANY_INSTANCES, type InstanceTemplate } from './instance';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 import { recordedLocSeqs } from './locAnims';
+import { parseNpcOverride } from './npcOverrides';
 import { gpuSettingsOf } from './overlays/parse';
 
 /** A world area: a tile and how many tiles around it to draw. */
@@ -144,6 +145,8 @@ export interface SceneNeeds {
   locIds?: number[];
   /** Items lying on the ground (newer recordings). */
   objIds?: number[];
+  /** Models the server put on npcs in place of their configs' (npcOverrides.ts, newer recordings). */
+  modelIds?: number[];
   /**
    * The instances (raids, bosses, houses: instance.ts) whose scene reaches the area at some tick, in
    * the order they first come; their template squares are fetched instead of the area's own.
@@ -302,6 +305,7 @@ export function replayNeeds(
   return {
     area,
     npcIds: ids(frame.actors.map((a) => (a[1] >= 0 ? a[1] : null))),
+    modelIds: ids(frame.actors.flatMap((a) => (a[1] >= 0 ? (parseNpcOverride((a as unknown as unknown[])[17])?.models ?? []) : []))),
     looks: parsed,
     seqIds: opts.animations ? ids(frame.actors.flatMap((a) => [a[5], a[6]])) : [],
     spotAnimIds: opts.animations ? ids(frame.actors.map((a) => a[7])) : [],
@@ -370,6 +374,7 @@ export function replayNeedsAll(
   const players = new Set<string>();
   const locIds: number[] = [];
   const objIds: number[] = [];
+  const modelIds: number[] = [];
   for (const f of frames) {
     const ui = f[5] as { dl?: unknown; gi?: unknown; gfx?: unknown } | null | undefined;
     if (ui && typeof ui === 'object') {
@@ -379,8 +384,11 @@ export function replayNeedsAll(
     }
     for (const a of f[2]) {
       grow(a[2] >> 7, a[3] >> 7);
-      if (a[1] >= 0) npcIds.push(a[1]);
-      else players.add(lookKeyOf(a));
+      if (a[1] >= 0) {
+        npcIds.push(a[1]);
+        const ov = parseNpcOverride((a as unknown as unknown[])[17]);
+        if (ov?.models) modelIds.push(...ov.models);
+      } else players.add(lookKeyOf(a));
       seqIds.push(a[5], a[6]);
       spotIds.push(a[7]);
     }
@@ -417,7 +425,7 @@ export function replayNeedsAll(
   }
   const bounds = sceneBoundsFor(area);
   const instances = [...new Set(instancesByTick(frames))].filter((t): t is InstanceTemplate => !!t && instanceOverlaps(t, bounds));
-  return { area, npcIds: ids(npcIds), looks: parsed, seqIds: ids(seqIds), spotAnimIds: ids(spotIds), locIds: ids(locIds), objIds: ids(objIds), instances };
+  return { area, npcIds: ids(npcIds), looks: parsed, seqIds: ids(seqIds), spotAnimIds: ids(spotIds), locIds: ids(locIds), objIds: ids(objIds), modelIds: ids(modelIds), instances };
 }
 
 /** The pose animations the recording's client frames show (gameView motionTracks / othersTracks read them for playback). */
@@ -578,6 +586,7 @@ export function sceneAreas(
       n.spotAnimIds = unionIds(n.spotAnimIds, needs.spotAnimIds);
       n.locIds = unionIds(n.locIds ?? [], needs.locIds ?? []);
       n.objIds = unionIds(n.objIds ?? [], needs.objIds ?? []);
+      n.modelIds = unionIds(n.modelIds ?? [], needs.modelIds ?? []);
       const seen = new Set(n.looks.map((l) => JSON.stringify(l)));
       for (const l of needs.looks) if (!seen.has(JSON.stringify(l))) n.looks.push(l);
     }

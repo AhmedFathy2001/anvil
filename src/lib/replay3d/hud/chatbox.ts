@@ -16,6 +16,7 @@
  *
  * Pure apart from the font it measures with.
  */
+import { gameMessageText } from './chatTags';
 import type { GlyphFont } from './font';
 import type { HudChatLine, SideItem } from './state';
 
@@ -266,7 +267,7 @@ export function chatboxPieces(lines: readonly HudChatLine[], s: ChatboxSettings,
       out.push({ k: 'text', x: x0, y, w: CHAT.lineW, h: CHAT.rowH, font: CHAT.font, colour: c.name, xAlign: 0, yAlign: 0, shadow, text: head, rows, cols });
       out.push({ k: 'text', x: mx, y, w: mw, h: n * CHAT.rowH, font: CHAT.font, colour: CHANNEL.has(l.type) ? c.channel : c.said, xAlign: 0, yAlign: 0, shadow, text: l.text, rows, cols });
     } else {
-      const text = ts + l.text;
+      const text = ts + gameMessageText(l.text, transparent);
       const n = Math.max(1, font.componentLines(text, CHAT.lineW, 2 * CHAT.rowH).length);
       y -= n * CHAT.rowH;
       out.push({ k: 'text', x: x0, y, w: CHAT.lineW, h: n * CHAT.rowH, font: CHAT.font, colour: base, xAlign: 0, yAlign: 0, shadow, text, rows, cols });

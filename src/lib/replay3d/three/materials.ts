@@ -113,6 +113,20 @@ const PRIORITY_DEPTH_STEP = 2 / 128;
  * ACTOR_DEPTH_SQUEEZE is the slab's share of the model's real depth.
  */
 export const ACTOR_DEPTH_SQUEEZE = 0.05;
+
+/**
+ * The depth an actor's vertex is drawn at, as the vertex shader works it out: `d` its real distance,
+ * `anchor` its anchor's, `drawnAt` where its slab is drawn (with the layer playback gave it), `ownAt`
+ * where it is drawn with no layer, `pull` its priority nudge. A slab pushed back (behind someone in its
+ * footprint, a pet under its owner) never takes a vertex deeper than it really is, so the floor in front
+ * of where it stands never covers what lies on that floor (a dead titan's block of ice, cut in half).
+ */
+export function actorSlabDepth(d: number, anchor: number, drawnAt: number, ownAt: number, pull = 0): number {
+  const own = (d - anchor - pull) * ACTOR_DEPTH_SQUEEZE;
+  const target = drawnAt + own;
+  const slab = ownAt + own;
+  return target > slab ? Math.min(target, Math.max(d, slab)) : target;
+}
 const LOC_PRIORITY_DEPTH_STEP = 0.0015;
 /**
  * How much deeper each plane below the top one is drawn (tiles along the view ray), for the map's
@@ -132,8 +146,9 @@ const vertexShader = /* glsl */ `
   in float prio;
   in float cull;
   uniform float actorMode;
-  // Actors: the anchor's distance from the camera, and the distance it is drawn at (with its bias).
-  uniform vec2 actorAnchor;
+  // Actors: the anchor's distance from the camera, the distance it is drawn at (with its layer), and
+  // the distance it is drawn at with no layer.
+  uniform vec3 actorAnchor;
   out vec3 vColor;
   out vec2 vUv;
   flat out float vLayer;
@@ -168,7 +183,11 @@ const vertexShader = /* glsl */ `
     if (actorMode > 0.5 && actorAnchor.x > 0.0 && d > 0.001) {
       // The priority nudge squeezed like the model's own depth: unsqueezed it outweighed the gap
       // between an arm and the torso in front of it, and the arm showed through.
-      float target = actorAnchor.y + (d - actorAnchor.x - pull) * ${ACTOR_DEPTH_SQUEEZE.toFixed(4)};
+      float own = (d - actorAnchor.x - pull) * ${ACTOR_DEPTH_SQUEEZE.toFixed(4)};
+      float target = actorAnchor.y + own;
+      // Pushed back, never deeper than it really is (actorSlabDepth, the same in TypeScript).
+      float slab = actorAnchor.z + own;
+      if (target > slab) target = min(target, max(d, slab));
       vec4 squeezed = projectionMatrix * vec4(mv.xyz * max(0.01, target / d), 1.0);
       gl_Position.z = squeezed.z / squeezed.w * gl_Position.w;
     } else if (pull != 0.0 && d > 0.001) {
@@ -273,7 +292,7 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
       vertexShader,
       fragmentShader,
       // Its own actorMode; the rest are the same uniform objects (so fog is still set once).
-      uniforms: { ...uniforms, actorMode: { value: actor ? 1 : 0 }, actorAnchor: { value: new THREE.Vector2(0, 0) } },
+      uniforms: { ...uniforms, actorMode: { value: actor ? 1 : 0 }, actorAnchor: { value: new THREE.Vector3(0, 0, 0) } },
       vertexColors: true,
       side: actor ? ACTOR_SIDE : THREE.DoubleSide,
       transparent,

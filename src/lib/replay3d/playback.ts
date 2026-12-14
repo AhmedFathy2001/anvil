@@ -40,6 +40,8 @@ import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAni
 import * as THREE from 'three';
 
 import { actorStateAt, buildTimeline, CYCLE_MS, NO_START, seqDurationCycles, seqFramePos, seqPlayCycles, tickAt, type ActorState, type SeqTiming, type SeqTween, type Timeline } from './actors';
+import { npcOverrideKey, overrideDraws, overriddenNpcType, type NpcOverride } from './npcOverrides';
+import type { NpcType } from './rs/config/npctype/NpcType';
 import { actionStartFromClient, clientPhases, poseFromClient } from './clientPhases';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
@@ -417,14 +419,19 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   };
   // What each model key draws: an npc's type, or a player's look (the model shown can be an earlier
   // look's while the new one is built, so poses are worked out from the key, not the moment's look).
-  const modelOfKey = new Map<string, { npcId: number } | { looks: PlayerLooks }>();
+  const modelOfKey = new Map<string, { npcId: number; ov?: NpcOverride } | { looks: PlayerLooks }>();
   const lookKeyOf = (l: PlayerLooks) => `p${l.gender}:${l.equipment.join(',')}:${l.colours.join(',')}`;
-  const modelKeyFor = (npcId: number, l: PlayerLooks | null): string => {
-    const key = npcId >= 0 ? `n${npcId}` : l ? lookKeyOf(l) : '';
-    if (key && !modelOfKey.has(key)) modelOfKey.set(key, npcId >= 0 ? { npcId } : { looks: l! });
+  // An npc the server put other models on (npcOverrides.ts) is its own model key.
+  const modelKeyFor = (npcId: number, l: PlayerLooks | null, ov?: NpcOverride): string => {
+    const drawn = npcId >= 0 && overrideDraws(ov) ? ov : undefined;
+    const key = npcId >= 0 ? `n${npcId}${drawn ? `~${npcOverrideKey(drawn)}` : ''}` : l ? lookKeyOf(l) : '';
+    if (key && !modelOfKey.has(key)) modelOfKey.set(key, npcId >= 0 ? { npcId, ov: drawn } : { looks: l! });
     return key;
   };
-  const modelKeyOf = (s: ActorState): string => modelKeyFor(s.npcId, s.npcId >= 0 ? null : looksNow(s));
+  const modelKeyOf = (s: ActorState): string => modelKeyFor(s.npcId, s.npcId >= 0 ? null : looksNow(s), s.ov);
+  /** The type an npc model key draws: its config's, or with the server's models on it. */
+  const npcTypeOfKey = (what: { npcId: number; ov?: NpcOverride }): NpcType | undefined =>
+    what.ov ? overriddenNpcType(cache, what.npcId, what.ov) : cache.npcTypes.load(what.npcId);
   const poses = new Map<string, Pose | null>();
   const remember = (k: string, p: Pose | null) => {
     poses.set(k, p);
@@ -438,7 +445,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (!what) return undefined;
     const tweened = smoothing && seq >= 0 && frame >= 0 && !!tweenKey(tw);
     if ('npcId' in what) {
-      const type = cache.npcTypes.load(what.npcId);
+      const type = npcTypeOfKey(what);
+      if (!type) return undefined;
       if (!tweened) return cache.npcModels.getModel(type, seq, frame);
       // Posed by the loader's own hook, so a scaled npc is scaled after (as interleaving does).
       return cache.npcModels.getModel(type, -1, -1, (base) => animateTweened(cache, base, cache.seqTypes.load(seq), frame, tw));
@@ -480,7 +488,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
             smoothing ? s.tween : undefined,
             smoothing ? s.poseTween : undefined,
           );
-        if ('npcId' in what) m = cache.npcModels.getModel(cache.npcTypes.load(what.npcId), -1, -1, mix);
+        if ('npcId' in what) {
+          const type = npcTypeOfKey(what);
+          m = type ? cache.npcModels.getModel(type, -1, -1, mix) : undefined;
+        }
         else {
           const base = actorModel(modelKey, -1, -1);
           m = base ? mix(base) : undefined;
@@ -738,7 +749,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const what = modelOfKey.get(modelKey);
     if (!what) return { mesh: null, whole: true };
     if ('npcId' in what) {
-      const m = cache.npcModels.getModel(cache.npcTypes.load(what.npcId), -1, -1);
+      const type = npcTypeOfKey(what);
+      const m = type ? cache.npcModels.getModel(type, -1, -1) : undefined;
       return { mesh: m ? new ActorMesh(m, res) : null, whole: true };
     }
     const { model, whole } = view.players.litModel(what.looks);
@@ -844,7 +856,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
             // its seq config isn't here yet: the look as worn
           }
         }
-        const k = modelKeyFor(smp.npcId, l);
+        const k = modelKeyFor(smp.npcId, l, smp.ov);
         if (!k || k === a.modelKey || a.kept.has(k) || failedModels.has(k) || emptyModels.has(k)) continue;
         try {
           const b = buildMesh(k);
