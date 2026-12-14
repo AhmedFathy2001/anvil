@@ -83,7 +83,7 @@ for (const f of files) {
   const bytes = gzipSync(Buffer.from(JSON.stringify(tape)));
   encodeMs.push(performance.now() - t0);
   steps.mvSplit += bytes.length;
-  const back = decodeTape(JSON.parse(gunzipSync(bytes).toString()));
+  const back = decodeTape(2, JSON.parse(gunzipSync(bytes).toString()));
   if (!back || !isDeepStrictEqual(back.frames, r.frames)) roundTripOk = false;
 }
 

@@ -25,11 +25,11 @@ tick tape knows. That means stats, an inspect view, and a catch-up summary. Ever
 
 | File | What it gives |
 | --- | --- |
-| `stats.ts` | `computeStatsPart(frames, {fromMs, toMs, npcName, item, rareName})` returns a `StatsPart` with kills, HP splits, deaths, loot, xp, hits, trips and levels. `mergeParts` joins history pages and the ring. `summarize(part, {startMs, headMs, pbs})` returns `LiveStats`: kill focus with best, average and PB, splits against the best kill, loot gp, DPS, accuracy, trips and xp per hour. `runningFight(frames, headMs)` gives the fight on screen. |
+| `stats.ts` | `computeStatsPart(frames, {fromMs, toMs, npcName, item, rareName})` returns a `StatsPart` with kills, HP splits, deaths, loot, xp, hits, trips and levels. `mergeParts` joins history pages and the ring. `summarize(part, {startMs, headMs, pbs})` returns `LiveStats`: kill focus with best, average and PB, splits against the best kill (by the boss's real phases when the tape marks them, `ph`; else HP), loot gp, DPS, accuracy, trips and xp per hour. `runningFight(frames, headMs)` gives the fight on screen. |
 | `sync.ts` | Per-platform sync (`PLATFORM_SYNC`). Twitch is automatic from the player's latency; Kick and YouTube are set by hand. `videoLatencyMs` never goes below the platform's floor. `layerHeadMs`, `syncReading`, a ±0.5 s nudge (`clampNudge`), and `readNudge`/`writeNudge` (localStorage, per viewer per streamer per platform). |
 | `embed.ts` | Player URLs built only from checked ids: `twitchEmbedUrl` (parent = our hosts), `kickEmbedUrl`, `youTubeLiveEmbedUrl` (youtube-nocookie). Also `youTubeVideoIdFrom` (a pasted link to an id), `orderChannels`, `pickChannel`, and `LIVE_FRAME_SRC` (the live pages' CSP frame-src, used by next.config.ts). |
 | `catchUp.ts` | `catchUpLines({part, stats})`: up to 5 lines covering kills folded per NPC with PB, rare or big drops, deaths and levels. `jumpWhere(ms, span, recording)` returns buffer, recording or none (never past the playhead). `showCatchUpOnJoin` shows it once the stream is 15 minutes old and not dismissed. |
-| `inspect.ts` | `streamerKit(frames, headMs)`: worn gear and inventory at the playhead. `npcsOnScreen`. `playersOnScreen(frames, looks, headMs)`: other players' drawn gear only, with no key or name. Card types (`ItemCard`, `NpcCard`), `bonusLines`, `weakStyles`, and the wiki-style blurbs. `readIds` for the lookup route. |
+| `inspect.ts` | `streamerKit(frames, headMs)`: worn gear and inventory at the playhead (every key frame carries `eq` whole, so ammo and ring are there; else the last `eq` seen, then the drawn look). `npcsOnScreen`. `playersOnScreen(frames, looks, headMs)`: other players' drawn gear only, with no key or name. Card types (`ItemCard`, `NpcCard`), `bonusLines`, `weakStyles`, and the wiki-style blurbs. `readIds` for the lookup route. |
 | `tape.ts` | `LiveTapeStore`: the live player attaches its tape (`LiveTapeSource`: frames, looks, headMs, seek, npcName). The layer reads it without a second copy of the tape. |
 
 ## Server modules
@@ -86,7 +86,9 @@ All three routes answer 403 `{ error: 'recording_off' }` while the switch is off
 
 ## What the tape can't tell us (yet)
 
-- There are no boss phase markers, so splits are HP thresholds (75/50/25%).
+- Boss phase markers (`ph`) come only for the bosses Reel knows by their forms (Maiden, Verzik, the
+  Nightmare and Phosani's, Hydra, Kalphite Queen, Muspah, the Wardens, Akkha, the Abyssal Sire). Every other
+  fight, and any tape without `ph`, splits at HP thresholds (75/50/25%).
 - There is no max hit. There is no examine text, so blurbs are built from wiki stats.
 - Kick and YouTube report no latency to an embedding page, so their sync is a default plus the viewer's
   nudge.

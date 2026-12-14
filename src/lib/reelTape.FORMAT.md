@@ -1,0 +1,58 @@
+# Tape format: versioning rules
+
+Recordings, clips and live batches are kept as the recorder sent them (after the privacy scrub). A fix or a
+new feature must never need them deleted or recorded again. Old recordings keep playing after every change.
+
+## The version
+
+- Every container names its version in `v`. Each session chunk and each live batch is its own container, so
+  each carries its own `v`. Clips and the earliest recordings are `v: 1` (plain frames).
+- The current version is `TAPE_VERSION` in `reelTape.ts`. Anvil Reel writes the same number (`TapeWriter.V`).
+- Raise it only for a change that the current decoder cannot read. New data is never a reason to raise it.
+
+## Adding data (the normal case)
+
+- Put new data in a new optional field: a new HUD field in `u`, a new top-level key, or a new element at the
+  end of a list. Never change what an existing field means or how it is laid out.
+- Readers treat a missing field as absent and fall back to what they did before it existed. For example:
+  - no `ph`: kill splits by HP (`liveLayer/stats`);
+  - no `eq` in a key frame: the last `eq` seen, then the drawn look (`liveLayer/inspect`);
+  - no `pi`: the group view finds a player by their tile (`replay3d/groupMerge`);
+  - no `grp`: no "Join group with X" offer (`liveGroupRules`);
+  - no `ov`: no "plugins on screen aren't shown here yet" note and no staff count (`overlayGaps`).
+- Readers ignore fields they don't know. `decodeTapeV2` keeps unknown HUD fields and drops unknown top-level
+  keys, and the viewer draws only what it knows.
+- Reel never assumes the site reads a field newer than this site. A field the site doesn't know does nothing.
+- A field that viewers may see must be added to `LIVE_FIELDS` in `replay3d/privacy.ts`. Until it is, live
+  viewers never get it.
+
+## Overlays seen but not drawn (`ov`)
+
+`ov` lists the RuneLite overlays the client drew ("plugin name/overlay name", names only, at most 60). At
+upload, `replay3d/overlays/overlayMap.ts` sorts them into drawn and not drawn; the not-drawn ones become the
+streamer's own note and the staff counts (`/staff/overlays`). To add a redraw, build the renderer, list it in
+the overlays catalog, then add one line to `OVERLAY_RENDERERS` mapping its overlay ids to the catalog id (the
+file's header has the steps). The note and the counts follow from the map with nothing else to change; a
+recording already stored keeps the list it was given at upload.
+
+## A breaking change (rare)
+
+1. Add `decodeTapeV<n>` beside the others and register it in `TAPE_DECODERS`. It returns the same frames
+   shape (`FramesReplay`) every reader downstream takes. A small upgrader that turns version n into what the
+   current readers expect is fine too.
+2. Keep every older decoder. Stored tapes are converted when they are read (`decodeTape(version, tape)`, or
+   `readTape` in `tapeCodec.ts` for gzipped bytes). Nothing on disk is rewritten or deleted.
+3. Add it to `decodeTapeSource()` so the session player's worker reads it too.
+4. Raise `TAPE_VERSION` here and `TapeWriter.V` in Reel only once the site that reads it is live.
+5. Add a golden fixture for the new version under `tests/fixtures/tape-golden/`. Never edit the existing
+   fixtures. `tests/tape-format.test.ts` must keep passing as it is.
+
+## Derived data
+
+Anything worked out from tapes can be worked out again from the stored tape:
+- Marked moments are stored per chunk with `MOMENTS_VERSION` (`replaySessionRules`). A chunk read by an
+  older version is read again when its session is opened.
+- Live stats, splits, inspect and catch-up are computed from the ticks each time. History pages are only
+  cached in memory.
+- The privacy scrub runs before anything is stored, because raw private data must never be kept. It is the
+  one change made to what is stored, and it only removes data.

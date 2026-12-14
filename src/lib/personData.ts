@@ -176,6 +176,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   own('replay_stream_groups', 'owner_user_id', 'group views they made (a raid team or a clan vs clan watched as one scene)'),
   own('replay_stream_group_members', 'user_id', 'group views they were asked into or joined'),
   actor('replay_stream_group_members', 'invited_by'),
+  own('replay_stream_signals', 'user_id', 'the party and instance hashes their live streams carried, to offer a co-stream with whoever shared one (gone with the stream’s row, 30 days)'),
   own('discover_prefs', 'user_id', 'their Discover tips choices: tips off, hidden tips, Next tip, the last nudge'),
   actor('discover_tips', 'updated_by_user_id'),
   e('clips', 'clipped_by', 'user', 'detach', 'fk', 'a clip they cut from somebody else’s live stream is the streamer’s and stays, no longer credited to them'),

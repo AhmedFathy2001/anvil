@@ -2164,6 +2164,20 @@
       "when": 1797104001000,
       "tag": "0381_board_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 376,
+      "version": "7",
+      "when": 1797104002000,
+      "tag": "0382_stream_signals",
+      "breakpoints": true
+    },
+    {
+      "idx": 377,
+      "version": "7",
+      "when": 1797104003000,
+      "tag": "0383_overlay_gaps",
+      "breakpoints": true
     }
   ]
 }

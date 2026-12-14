@@ -5,9 +5,11 @@
  * players by character name, and each one accepts. Nobody is ever put in a group by detection. Detection
  * only SUGGESTS (coStreamSuggestions): two streams running at the same time, in the same map region, from
  * the same clan, get a "co-stream with them?" prompt for the streamer, which still asks and still needs the
- * other to accept. Why not detect and merge by itself: the plugin sends no party id (Party's members are
- * turned into a flag before anyone sees them), a raid's region is the same for every party doing it, and a
- * wrong guess would put a stranger's stream on a page they never agreed to. A group is people, not streams:
+ * other to accept. Stronger: two tapes that carried the same party or instance hash at overlapping times
+ * (`grp`, signalMatch: a hash of the party's shared random nonce, never its id; a hash of the instance's
+ * region) get a one-click "Join group with X" on both sides. That click asks (or accepts the other's ask); it
+ * never merges by itself: an instance region can repeat across worlds, and a wrong guess would put a
+ * stranger's stream on a page they never agreed to. A group is people, not streams:
  * each accepted member's newest running stream is theirs in it, so a restarted stream stays in.
  *
  * WHO SEES WHOM (groupView). Per stream, per viewer, the stream's own rules (lib/liveStreamRules canWatch),
@@ -139,12 +141,99 @@ export interface SuggestIn {
  * Streams worth a "co-stream with them?" for `me`: running now, in the same region, started in the same clan,
  * public or clan (never a link-only stream, whose streamer chose not to be found), not already grouped with
  * them. Only ever a suggestion: the streamer asks and the other accepts.
+ *
+ * A stream whose tape shared a party or instance hash with `me` at overlapping times (`matches`, signalMatch)
+ * comes first, marked with how it matched: the page offers it as a one-click "Join group with X" (lib/liveGroup
+ * joinWith), which still only asks, or accepts the other's ask. The hashes come from the client, so a match is
+ * weighed as a claim (signalMatchAllowed): it only ever surfaces a PUBLIC stream (one anyone may find on the Live
+ * tab anyway), an instance match only within the same clan, and only the party hash (from a 128-bit random nonce
+ * the party shares, never seen by viewers) reaches across clans. All it says is "this stream may be with you".
  */
-export function coStreamSuggestions(me: SuggestIn, others: readonly SuggestIn[], grouped: ReadonlySet<number>, max = 5): SuggestIn[] {
-  if (me.region == null || me.region < 0 || me.clanId == null) return [];
-  return others
-    .filter((o) => o.userId !== me.userId && !grouped.has(o.userId) && !o.ownerHidden && o.visibility !== 'link' && o.clanId === me.clanId && o.region === me.region)
-    .slice(0, max);
+export function coStreamSuggestions(me: SuggestIn, others: readonly SuggestIn[], grouped: ReadonlySet<number>, max = 5, matches: ReadonlyMap<number, SignalMatch> = new Map()): (SuggestIn & { match: SignalMatch | null })[] {
+  const open = (o: SuggestIn) => o.userId !== me.userId && !grouped.has(o.userId) && !o.ownerHidden && o.visibility !== 'link';
+  const seen = new Set<number>();
+  const out: (SuggestIn & { match: SignalMatch | null })[] = [];
+  for (const o of others) {
+    const m = matches.get(o.userId);
+    if (m && open(o) && signalMatchAllowed(me, o, m) && !seen.has(o.userId)) {
+      seen.add(o.userId);
+      out.push({ ...o, match: m });
+    }
+  }
+  if (me.region != null && me.region >= 0 && me.clanId != null)
+    for (const o of others)
+      if (!seen.has(o.userId) && open(o) && o.clanId === me.clanId && o.region === me.region) {
+        seen.add(o.userId);
+        out.push({ ...o, match: null });
+      }
+  return out.slice(0, max);
+}
+
+/**
+ * Whether a signal match may surface `o` for `me`: a public stream only (never clan- or link-only, whatever the
+ * viewer's clan), and an instance match (a hash of a region id: guessable) only when both streams are in the same
+ * clan. A party match (the high-entropy shared nonce) may cross clans.
+ */
+export function signalMatchAllowed(me: Pick<SuggestIn, 'clanId'>, o: Pick<SuggestIn, 'clanId' | 'visibility' | 'ownerHidden'>, m: SignalMatch): boolean {
+  if (o.visibility !== 'public' || o.ownerHidden) return false;
+  if (m === 'party') return true;
+  return me.clanId != null && o.clanId === me.clanId;
+}
+
+/** At most this many distinct hashes per stream (a real stream has one party and a few instances). */
+export const MAX_SIGNALS_PER_STREAM = 4;
+/** At most this many new hashes a person registers per hour, across their streams. */
+export const MAX_SIGNALS_PER_HOUR = 8;
+
+/** Whether a new hash may be registered: under the per-stream cap and the person's hourly cap. */
+export function mayRegisterSignal(onStream: number, userLastHour: number): boolean {
+  return onStream < MAX_SIGNALS_PER_STREAM && userLastHour < MAX_SIGNALS_PER_HOUR;
+}
+
+/** How two streams were seen together: in one RuneLite party, or in one instance. */
+export type SignalMatch = 'party' | 'instance';
+export type SignalKind = 'party' | 'inst';
+export interface StreamSignal {
+  kind: SignalKind;
+  hash: string;
+  firstMs: number;
+  lastMs: number;
+}
+/** Two sightings this far apart (game ms) still overlap: batches come every second or so, a room change takes a few. */
+export const SIGNAL_SLACK_MS = 60_000;
+const SIGNAL_HASH = /^[0-9a-f]{16}$/;
+
+/**
+ * Whether two streams' signals put them together: the same party hash, else the same instance hash, seen at
+ * overlapping times (within SIGNAL_SLACK_MS). A party is the stronger signal (an instance region can repeat
+ * across worlds). Null: no match.
+ */
+export function signalMatch(mine: readonly StreamSignal[], theirs: readonly StreamSignal[], slack = SIGNAL_SLACK_MS): SignalMatch | null {
+  let found: SignalMatch | null = null;
+  for (const a of mine)
+    for (const b of theirs) {
+      if (a.kind !== b.kind || a.hash !== b.hash || !SIGNAL_HASH.test(a.hash)) continue;
+      if (a.firstMs > b.lastMs + slack || b.firstMs > a.lastMs + slack) continue;
+      if (a.kind === 'party') return 'party';
+      found = 'instance';
+    }
+  return found;
+}
+
+/**
+ * A live batch's co-stream signals: the last `grp` its ticks carried ([party hash, instance hash], "" none), each
+ * a 16-hex hash or null. Null when no tick carried one. Read before the viewers' scrub (which drops `grp`).
+ */
+export function batchSignals(frames: unknown): { party: string | null; inst: string | null } | null {
+  if (!Array.isArray(frames)) return null;
+  let grp: unknown = undefined;
+  for (const f of frames) {
+    const hud = Array.isArray(f) ? f[5] : null;
+    if (hud && typeof hud === 'object' && !Array.isArray(hud) && 'grp' in hud) grp = (hud as { grp: unknown }).grp;
+  }
+  if (!Array.isArray(grp)) return null;
+  const h = (v: unknown) => (typeof v === 'string' && SIGNAL_HASH.test(v) ? v : null);
+  return { party: h(grp[0]), inst: h(grp[1]) };
 }
 
 /** The group feed's cursors: `key.seq.after` joined by `~`, one per stream, at most GROUP_MAX_MEMBERS. */

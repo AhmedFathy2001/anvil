@@ -27,6 +27,7 @@ export const FIGHT_IDLE_TICKS = 100;
 /** A move this far in one tick (tiles) is a teleport (or a raid's next room): a trip may end. */
 export const TELEPORT_TILES = 40;
 /** Health left at which a kill's splits are taken (the fraction of the bar the game draws). */
+/** The fallback when the tape marks no phases for the boss (older tapes, most NPCs). */
 export const SPLIT_MARKS: readonly number[] = [0.75, 0.5, 0.25];
 export const SPLIT_LABELS: readonly string[] = ['To 75%', 'To 50%', 'To 25%', 'Kill'];
 const MAX_FRAMES = 40_000;
@@ -41,6 +42,11 @@ export interface Kill {
   ms: number;
   /** Game time each split mark was reached (null: not seen), then the kill: SPLIT_LABELS order. */
   splits: (number | null)[];
+  /**
+   * The boss's real phases, when the tape marks them (`ph`, Anvil Reel): the game time each phase from the
+   * second began (null: not seen). Absent (older tapes, or a boss without phases): the HP splits are used.
+   */
+  phases?: (number | null)[];
 }
 
 export interface LootEntry {
@@ -110,6 +116,27 @@ interface Fight {
   startTick: number;
   lastTick: number;
   splits: (number | null)[];
+  /** A boss whose forms the tape marks: a new NPC id is its next phase, not a new fight. */
+  boss: boolean;
+  phases: (number | null)[];
+}
+
+/** A phased boss's emptied bar is its kill only if no next phase shows within this many ticks (15 s). */
+export const PHASE_GAP_TICKS = 25;
+/** Most phases a kill keeps. */
+const MAX_PHASES = 8;
+
+/** A tick's boss phase marks (`ph`: [key, npc id, phase]), the well-formed ones. */
+function phaseMarks(ui: Record<string, unknown> | null): [string, number][] {
+  const out: [string, number][] = [];
+  const ph = ui?.ph;
+  if (!Array.isArray(ph)) return out;
+  for (const e of ph.slice(0, 16)) {
+    if (!Array.isArray(e) || typeof e[0] !== 'string') continue;
+    const n = num(e[2]);
+    if (n != null && Number.isInteger(n) && n >= 1 && n <= MAX_PHASES + 1) out.push([e[0], n]);
+  }
+  return out;
 }
 
 /**
@@ -131,6 +158,19 @@ export function computeStatsPart(all: readonly (readonly unknown[])[], opts: Sta
   const counts = (i: number) => msOf(frames[i]) >= from;
 
   const fights = new Map<string, Fight>();
+  /** NPCs the tape has marked a phase for: the latest phase each showed. */
+  const phased = new Map<string, number>();
+  /** Phased bosses whose bar emptied, by key: a kill unless a next phase comes within PHASE_GAP_TICKS. */
+  const held = new Map<string, { fg: Fight; d: Death; tick: number }>();
+  const commit = (fg: Fight, d: Death, at: number) => {
+    if (!counts(at)) return;
+    const startMs = msOf(frames[fg.startTick]);
+    const endMs = msOf(frames[at]);
+    tripKills++;
+    const kill: Kill = { npcId: d.npcId, name: d.name ?? opts.npcName?.(d.npcId) ?? null, startMs, endMs, ms: endMs - startMs, splits: [...fg.splits, endMs] };
+    if (fg.phases.some((x) => x != null)) kill.phases = [...fg.phases];
+    part.kills.push(kill);
+  };
   const shown = new Set<string>();
   let me: string | null = null;
   let prevPos: [number, number] | null = null;
@@ -183,8 +223,12 @@ export function computeStatsPart(all: readonly (readonly unknown[])[], opts: Sta
       }
       const npcId = npcOf.get(h[0]) ?? -1;
       const cur = fights.get(h[0]);
-      if (!cur || i - cur.lastTick > FIGHT_IDLE_TICKS || cur.npcId !== npcId) fights.set(h[0], { npcId, startTick: i, lastTick: i, splits: SPLIT_MARKS.map(() => null) });
-      else cur.lastTick = i;
+      if (!cur || i - cur.lastTick > FIGHT_IDLE_TICKS || (cur.npcId !== npcId && !cur.boss))
+        fights.set(h[0], { npcId, startTick: i, lastTick: i, splits: SPLIT_MARKS.map(() => null), boss: phased.has(h[0]), phases: [] });
+      else {
+        cur.lastTick = i;
+        cur.npcId = npcId;
+      }
     }
     if (fights.size && counts(i) && i > 0) {
       // A tick in a fight: any fight with a hit of theirs in the last few ticks.
@@ -193,6 +237,24 @@ export function computeStatsPart(all: readonly (readonly unknown[])[], opts: Sta
           fightTicks += msOf(frames[i]) - msOf(frames[i - 1]);
           break;
         }
+      }
+    }
+    // Real phases, where the tape marks them: the first tick each phase from the second shows.
+    for (const [key, n] of phaseMarks(ui)) {
+      phased.set(key, n);
+      // A next phase after the bar emptied: the fight goes on.
+      const h = held.get(key);
+      if (h && n > h.fg.phases.length + 1) {
+        held.delete(key);
+        fights.set(key, h.fg);
+        h.fg.lastTick = i;
+      }
+      const fg = fights.get(key);
+      if (!fg) continue;
+      fg.boss = true;
+      if (n >= 2 && fg.phases[n - 2] == null) {
+        while (fg.phases.length < n - 1) fg.phases.push(null);
+        fg.phases[n - 2] = msOf(f);
       }
     }
     // Splits: the first tick each fight's bar is drawn at or under each mark.
@@ -217,13 +279,15 @@ export function computeStatsPart(all: readonly (readonly unknown[])[], opts: Sta
       const fg = fights.get(d.key);
       fights.delete(d.key);
       if (!fg) continue;
-      const startMs = msOf(frames[fg.startTick]);
-      const endMs = msOf(f);
-      if (counts(i)) {
-        tripKills++;
-        part.kills.push({ npcId: d.npcId, name: d.name ?? opts.npcName?.(d.npcId) ?? null, startMs, endMs, ms: endMs - startMs, splits: [...fg.splits, endMs] });
-      }
+      // A boss whose bar empties between phases (Verzik): its kill waits to see that no next phase follows.
+      if (fg.boss) held.set(d.key, { fg, d, tick: i });
+      else commit(fg, d, i);
     }
+    for (const [key, h] of held)
+      if (i - h.tick >= PHASE_GAP_TICKS) {
+        held.delete(key);
+        commit(h.fg, h.d, h.tick);
+      }
 
     // Experience.
     if (ui && Array.isArray(ui.xp) && counts(i)) {
@@ -256,6 +320,9 @@ export function computeStatsPart(all: readonly (readonly unknown[])[], opts: Sta
     }
     if (mePos) prevPos = mePos;
   }
+  // Held to the end of what's shown: counted (a phase that follows later is counted again then, as a fight going on).
+  for (const h of held.values()) commit(h.fg, h.d, h.tick);
+  part.kills.sort((a, b) => a.endMs - b.endMs);
   part.fightMs = fightTicks;
   part.openTripKills = tripKills;
 
@@ -338,7 +405,22 @@ export interface LiveStats {
 /** The game's activity name for a kill ("vorkath"), the way member_personal_bests keys PBs. */
 export const activityKey = (name: string | null | undefined): string => (name ?? '').replace(/<[^>]*>/g, '').trim().toLowerCase();
 
+/**
+ * The newest kill's splits against the best: by the boss's real phases when the tape marked them ("Phase 2",
+ * ..., "Kill"), else by HP (SPLIT_LABELS).
+ */
 function splitRows(kill: Kill, best: Kill | null): KillSplitRow[] {
+  if (kill.phases?.some((x) => x != null)) {
+    const at = [...kill.phases, kill.endMs];
+    const bestAt = best ? [...(best.phases ?? []), best.endMs] : [];
+    return at.map((a, k) => {
+      const last = k === at.length - 1;
+      const now = a == null ? null : a - kill.startMs;
+      const b = best ? (last ? best.endMs : bestAt.length - 1 > k ? bestAt[k] : null) : null;
+      const bestMs = b == null || !best ? null : b - best.startMs;
+      return { label: last ? 'Kill' : `Phase ${k + 2}`, now, best: bestMs, diff: now != null && bestMs != null ? now - bestMs : null };
+    });
+  }
   return SPLIT_LABELS.map((label, k) => {
     const at = kill.splits[k];
     const now = at == null ? null : at - kill.startMs;

@@ -5139,7 +5139,7 @@ const ko: PartialGuideDict = {
       body: [
         'OBS는 기록 중인 화면의 마지막 몇 초를 **Replay Buffer**에 보관할 수 있습니다. 선택한 순간(펫, 주목할 만한 드롭, 레벨 등)이 일어나거나 클립 단축키를 누르면 Anvil Reel이 OBS에 그 버퍼를 저장하라고 알립니다. 그러면 Anvil이 영상을 클랜의 클립 채널이나 개인 웹훅에 올립니다.',
         '**Anvil Reel 설치.** RuneLite에서 Plugin Hub를 열고 **Anvil Reel**을 검색한 뒤 **Install**을 누릅니다. 사이드 패널에서 **Sign in with Discord**를 누릅니다. 로그인하면 모든 클립 설정을 Anvil 설정에서 가져오므로 따로 붙여넣을 것이 없습니다. 또한 세션과 레이드를 기록하고 Anvil에서 라이브로 방송할 수 있으며, 연결에 부담이 적고 OBS도 필요 없습니다.',
-        '**로그인하지 않으면** Anvil Reel은 OBS 클립만 처리합니다. **Without signing in** 설정에 Discord 웹훅 하나를 붙여넣고 클립으로 만들 순간을 체크하세요. 클립을 저장해 그 웹훅에 직접 올립니다. Discord에 올리기에 너무 큰 클립은 영상 없이 올라가며, OBS 비트레이트를 낮추라는 안내가 함께 표시됩니다. 녹화, 라이브, 음성은 로그인이 필요합니다.',
+        '**로그인하지 않으면** Anvil Reel은 OBS 클립만 처리합니다. **Without signing in** 설정에 Discord 웹훅 하나를 붙여넣고 클립으로 만들 순간을 체크하세요. 클립을 저장해 그 웹훅에 직접 올립니다. Discord에 올리기에 너무 큰 클립은 영상 없이 올라가며, OBS 비트레이트를 낮추라는 안내가 함께 표시됩니다. 녹화와 라이브는 로그인이 필요합니다.',
         '[Settings → Posts & alerts → Clips](/settings/posts#posts-clips)에서 켜고 원하는 순간을 체크하세요. **Share my clips with my clan**을 켜면 클랜에 클립 채널이 있을 때 클립이 그곳으로 갑니다. 없으면 클립을 받는 내 웹훅으로 갑니다. 둘 다 없으면 클립은 내 컴퓨터에만 남습니다.',
       ],
     },

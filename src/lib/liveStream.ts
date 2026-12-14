@@ -3,7 +3,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, eventParticipants, players, replaySessions, replayLiveSuspensions, replayStreamBatches, replayStreams, replayStreamViewers, users } from '@/db/schema';
+import { accounts, clanMemberships, eventParticipants, players, replaySessions, replayLiveSuspensions, replayStreamBatches, replayStreams, replayStreamSignals, replayStreamViewers, users } from '@/db/schema';
 import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { liveLowLatencyOn } from '@/lib/clipRules';
@@ -16,6 +16,9 @@ import { noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '
 import { putSettings, SETTINGS_REFS_MAX, tapeRefs } from '@/lib/replayAssetRules';
 import { readTape } from '@/lib/tapeCodec';
 import { batchHidden, trailAdd, TRAIL_HIDDEN } from '@/lib/reelBrowseRules';
+import { batchSignals, mayRegisterSignal, MAX_SIGNALS_PER_STREAM } from '@/lib/liveGroupRules';
+import { noteOverlayGaps } from '@/lib/overlayGaps';
+import { overlaysNotDrawn } from '@/lib/replay3d/overlays/overlayMap';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import {
   LIVE_BATCH_MAX_BYTES,
@@ -88,6 +91,10 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   const sum = batchSummary(parsed.frames, t, now);
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
   const hidden = batchHidden(parsed.frames) === true;
+  // The party and instance hashes (`grp`), read before the viewers' scrub drops them: co-stream matching only.
+  const signals = hidden ? null : batchSignals(parsed.frames);
+  // And the RuneLite overlays it showed that the site doesn't redraw yet (the streamer's own note; never to viewers).
+  const gaps = overlaysNotDrawn(parsed.frames);
   // The interfaces the streamer keeps from viewers (read each batch: a change applies at once).
   const clips = (await getNotifyPrefs(userId)).clips;
   const hide = hiddenGroups(clips.liveHide);
@@ -160,6 +167,29 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
       .onConflictDoNothing()
       .returning({ seq: replayStreamBatches.seq });
     if (!put.length) return { ok: true as const, key: s.key, dup: true, streamId: s.id, delayMs: s.delayMs };
+    for (const [kind, hash] of [['party', signals?.party], ['inst', signals?.inst]] as const) {
+      if (!hash) continue;
+      // Client-supplied: a known hash only extends its times; a new one only under the stream's and the person's caps.
+      const held = await tx
+        .select({ kind: replayStreamSignals.kind, hash: replayStreamSignals.hash })
+        .from(replayStreamSignals)
+        .where(eq(replayStreamSignals.streamId, s.id))
+        .limit(MAX_SIGNALS_PER_STREAM + 1);
+      if (!held.some((h) => h.kind === kind && h.hash === hash)) {
+        const [{ n }] = await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(replayStreamSignals)
+          .where(and(eq(replayStreamSignals.userId, userId), gte(replayStreamSignals.createdAt, new Date(now - 3_600_000))));
+        if (!mayRegisterSignal(held.length, n)) continue;
+      }
+      await tx
+          .insert(replayStreamSignals)
+          .values({ streamId: s.id, userId, kind, hash, firstMs: sum.fromMs, lastMs: sum.toMs })
+          .onConflictDoUpdate({
+            target: [replayStreamSignals.streamId, replayStreamSignals.kind, replayStreamSignals.hash],
+            set: { firstMs: sql`least(${replayStreamSignals.firstMs}, ${sum.fromMs})`, lastMs: sql`greatest(${replayStreamSignals.lastMs}, ${sum.toMs})` },
+          });
+    }
     await tx
       .update(replayStreams)
       .set({
@@ -191,6 +221,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   // A stream starting tidies the rest (the daily cron does too): quiet streams end, played-out rings go.
   if (opened) void purgeStreams(new Date(now)).catch((e: unknown) => log.warn('live-stream.purge-failed', { message: (e as Error).message }));
   if (!out.ok) return out;
+  if (!out.dup && gaps.length) await noteOverlayGaps({ stream: out.streamId }, userId, gaps).catch((e: unknown) => log.warn('overlay-gaps.note-fail', { message: (e as Error).message }));
   // Watch pages on the push socket hear of it (lib/push/liveRoom): after the commit, never holding the reply up.
   if (!out.dup && pushEnabled()) {
     const notice = liveNoticePayload({ streamId: out.streamId, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, key: t.key, end: !!t.end, delayMs: out.delayMs });

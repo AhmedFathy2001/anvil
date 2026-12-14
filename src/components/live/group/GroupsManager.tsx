@@ -7,15 +7,16 @@ import ClanLink from '@/components/ClanLink';
 import Input from '@/components/Input';
 import Select from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
-import type { MyGroup } from '@/lib/liveGroup';
+import type { CoStreamSuggestion, MyGroup } from '@/lib/liveGroup';
 import { GROUP_KIND_LABELS, groupPath, type GroupKind } from '@/lib/liveGroupRules';
 
-type Loaded = { groups: MyGroup[]; suggest: { name: string; userId: number }[] };
+type Loaded = { groups: MyGroup[]; suggest: CoStreamSuggestion[] };
 
 /**
  * Co-stream groups (lib/liveGroup): make a group, ask players in by character name, accept or decline the asks you
- * got. Grouping is only ever by asking and accepting; the "co-stream with them?" line is a suggestion from who is
- * streaming in the same place from your clan right now.
+ * got. Grouping is only ever by asking and accepting. Someone your tape shows in your party or your instance gets a
+ * one-click "Join group with X" (it asks them, or accepts their ask); otherwise "co-stream with them?" suggests who
+ * is streaming in the same place from your clan right now.
  */
 export default function GroupsManager() {
   const [data, setData] = useState<Loaded | null>(null);
@@ -87,21 +88,38 @@ export default function GroupsManager() {
       {data && data.suggest.length > 0 && (
         <section className="mt-6 rounded-xl border border-card-border bg-card-bg p-4" data-testid="group-suggest">
           <h2 className="text-sm font-semibold">Streaming with you right now</h2>
-          <p className="mt-0.5 text-xs text-text-muted">From your clan, in the same place as you. Ask them and they choose.</p>
+          <p className="mt-0.5 text-xs text-text-muted">In your party or your instance, or from your clan in the same place. Nobody joins until they say yes.</p>
           <ul className="mt-3 flex flex-col gap-2">
             {data.suggest.map((s) => (
-              <li key={s.userId} className="flex items-center gap-3 text-sm">
-                <span className="flex-1">Co-stream with {s.name}?</span>
+              <li key={s.userId} className="flex items-center gap-3 text-sm" data-testid={s.match ? 'group-suggest-match' : undefined}>
+                <span className="flex-1">
+                  {s.match ? (
+                    <>
+                      {s.name}
+                      <span className="text-text-muted">{s.asked ? ' asked you to co-stream.' : s.match === 'party' ? ' is in your party.' : ' is in your instance.'}</span>
+                    </>
+                  ) : (
+                    <>Co-stream with {s.name}?</>
+                  )}
+                </span>
                 <button
                   type="button"
                   disabled={busy}
-                  className="rounded-lg border border-gold/50 px-3 py-1.5 text-xs font-semibold text-gold hover:bg-gold/10 disabled:opacity-50"
+                  className={
+                    s.match
+                      ? 'rounded-lg bg-gold px-3 py-1.5 text-xs font-semibold text-brown-dark disabled:opacity-50'
+                      : 'rounded-lg border border-gold/50 px-3 py-1.5 text-xs font-semibold text-gold hover:bg-gold/10 disabled:opacity-50'
+                  }
                   onClick={async () => {
+                    if (s.match) {
+                      await send('/api/live/group/join', { userId: s.userId });
+                      return;
+                    }
                     const key = owned[0]?.key ?? (await send('/api/live/group', { title: 'Raid team', kind: 'raid' }))?.key;
                     if (key) await send(`/api/live/group/${key}`, { action: 'invite', name: s.name });
                   }}
                 >
-                  Ask
+                  {s.match ? `Join group with ${s.name}` : 'Ask'}
                 </button>
               </li>
             ))}

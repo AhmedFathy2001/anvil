@@ -13,7 +13,7 @@ import { gunzipSync } from 'node:zlib';
 
 import sharp from 'sharp';
 
-import { decodeTape, decodeTapeSource, encodeTape, splitMv, type FramesReplay } from '../src/lib/reelTape.ts';
+import { decodeTape as decodeAny, decodeTapeSource, decodeTapeV2 as decodeTape, encodeTape, splitMv, type FramesReplay } from '../src/lib/reelTape.ts';
 import { readTape, writeTape } from '../src/lib/tapeCodec.ts';
 import { canonicalImage, pixelHash, plannedAsks, putSettings, servableImage, settingsValue, tapeRefs, IMAGE_MAX_BYTES } from '../src/lib/replayAssetRules.ts';
 import { imageSrc, imageRef, settingsRef } from '../src/lib/replay3d/imageRefs.ts';
@@ -107,9 +107,11 @@ test('malformed tapes are refused, never half read', () => {
 });
 
 test('the decoder needs nothing from outside: its own source decodes the same (the worker runs it)', () => {
-  const fromSource = new Function(`${decodeTapeSource()}\nreturn decodeTape;`)() as typeof decodeTape;
+  const fromSource = new Function(`${decodeTapeSource()}\nreturn decodeTape;`)() as typeof decodeAny;
   const tape = JSON.parse(JSON.stringify(encodeTape(sample())));
-  assert.deepEqual(fromSource(tape), decodeTape(tape));
+  assert.deepEqual(fromSource(2, tape), decodeTape(tape));
+  assert.deepEqual(fromSource(1, sample()), decodeAny(1, sample()));
+  assert.equal(fromSource(3, tape), null);
 });
 
 test('references: only exact shapes; images by URL; no inline image is drawn', () => {
@@ -230,4 +232,20 @@ test('the scrub on a tape: settings by reference go by their stored World Hider,
   const r = { v: 1, frames: frames({ $rl: H('nobody') }) };
   scrubPrivate(r.frames, null);
   assert.deepEqual(readTape(writeTape(r))?.frames, r.frames);
+});
+
+test('a stored recording keeps neither the co-stream hashes (grp) nor the drawn overlays (ov); the rest stays', () => {
+  const frames: unknown[][] = [
+    [1, 0, [], [], [], { grp: ['0123456789abcdef', ''], ov: ['Quest Helper/QuestHelperOverlay'], eq: [1], ph: [['n1', 8370, 1]] }, 10],
+    [2, 0, [], [], [], { ov: ['Tick Counter/TickCounterOverlay'] }, 11],
+    [3, 0, [], [], [], null, 12],
+  ];
+  const r = scrubPrivate(frames, false);
+  assert.equal(r.changed, true);
+  for (const f of frames) {
+    const u = f[5] as Record<string, unknown> | null;
+    assert.ok(!u || (!('grp' in u) && !('ov' in u)));
+  }
+  assert.deepEqual((frames[0][5] as Record<string, unknown>).eq, [1]);
+  assert.deepEqual((frames[0][5] as Record<string, unknown>).ph, [['n1', 8370, 1]]);
 });

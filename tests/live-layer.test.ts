@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
-import { computeStatsPart, framesUpTo, mergeParts, ownLootLabel, runningFight, summarize, clock, signedClock, activityKey } from '../src/lib/liveLayer/stats.ts';
+import { computeStatsPart, framesUpTo, mergeParts, ownLootLabel, runningFight, summarize, clock, signedClock, activityKey, PHASE_GAP_TICKS } from '../src/lib/liveLayer/stats.ts';
 import { clampNudge, layerHeadMs, nudgeLabel, readNudge, syncReading, videoLatencyMs, writeNudge, PLATFORM_SYNC, NUDGE_MAX_MS } from '../src/lib/liveLayer/sync.ts';
 import { embedUrlFor, kickEmbedUrl, LIVE_FRAME_SRC, orderChannels, pickChannel, twitchEmbedUrl, twitchParents, youTubeLiveEmbedUrl, youTubeVideoIdFrom, type StreamChannel } from '../src/lib/liveLayer/embed.ts';
 import { catchUpLines, jumpWhere, showCatchUpOnJoin, CATCH_UP_MAX, CATCH_UP_MIN_AGE_MS } from '../src/lib/liveLayer/catchUp.ts';
@@ -249,6 +249,94 @@ test('catch me up: folds kills, keeps rare drops, caps lines, and jumps only whe
 });
 
 // ── Inspect ──────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Verzik (n1): P1 (8370), the move to P2 (8371, no bar), P2 (8372), the move to P3, P3 (8374), 20 ticks a phase,
+ * the bar emptying at each phase's end; `ph` marks each phase as Reel does when `marks`. Then quiet ticks.
+ */
+function verzik(marks: boolean, p2Ticks = 20): Frame[] {
+  const frames: Frame[] = [];
+  const phases = [
+    [8370, 0, 20],
+    [8371, 20, 23],
+    [8372, 23, 23 + p2Ticks],
+    [8373, 23 + p2Ticks, 26 + p2Ticks],
+    [8374, 26 + p2Ticks, 46 + p2Ticks],
+  ];
+  for (let t = 0; t < 80 + p2Ticks; t++) {
+    const p = phases.find(([, a, b]) => t >= a && t < b);
+    const actors: unknown[] = [['me', -1, 3200 * TILE, 3200 * TILE, 0, -1, -1, -1, -1, -1]];
+    const hits: unknown[] = [];
+    const ui: Record<string, unknown> = {};
+    if (p) {
+      const [id, a, b] = p;
+      const fighting = id === 8370 || id === 8372 || id === 8374;
+      const hp = fighting ? Math.max(0, 30 - Math.round((30 * (t - a + 1)) / (b - a))) : -1;
+      actors.push(['n1', id, 3203 * TILE, 3200 * TILE, 0, -1, -1, -1, hp, fighting ? 30 : -1]);
+      if (fighting) hits.push(['n1', 20, 16, t]);
+      if (marks && fighting && t === a) ui.ph = [['n1', id, id === 8370 ? 1 : id === 8372 ? 2 : 3]];
+    }
+    frames.push([T0 + t * 600, 0, actors, hits, [], ui]);
+  }
+  return frames;
+}
+
+test('stats split a boss by its real phases when the tape marks them: one kill, Phase 2, Phase 3, Kill', () => {
+  const part = computeStatsPart(verzik(true), { toMs: T0 + 999_999 });
+  assert.equal(part.kills.length, 1, 'the bar emptying between phases is not a kill');
+  const k = part.kills[0];
+  assert.equal(k.npcId, 8374);
+  assert.equal(k.startMs, T0);
+  assert.deepEqual(k.phases, [T0 + 23 * 600, T0 + 46 * 600]);
+  // Against a faster kill (a shorter P2): the rows are the phases, each against the best's.
+  const fast = computeStatsPart(verzik(true, 14), { toMs: T0 + 999_999 }).kills[0];
+  const s = summarize({ ...part, kills: [fast, k] }, { startMs: T0, headMs: T0 + 999_999 });
+  assert.deepEqual(
+    s.focus?.splits.map((r) => r.label),
+    ['Phase 2', 'Phase 3', 'Kill'],
+  );
+  assert.equal(s.focus?.splits[0].diff, 0, 'P2 began at the same time');
+  assert.equal(s.focus?.splits[1].diff, 6 * 600, 'six ticks slower through P2');
+});
+
+test('a tape without phase marks keeps the HP splits (older tapes, other NPCs)', () => {
+  const part = computeStatsPart(fight({ kills: 1 }), { toMs: T0 + 99_999 });
+  assert.equal(part.kills[0].phases, undefined);
+  const s = summarize(part, { startMs: T0, headMs: T0 + 99_999 });
+  assert.deepEqual(
+    s.focus?.splits.map((r) => r.label),
+    ['To 75%', 'To 50%', 'To 25%', 'Kill'],
+  );
+  // The same Verzik with no marks counts as before: by its bar.
+  const old = computeStatsPart(verzik(false), { toMs: T0 + 999_999 });
+  assert.ok(old.kills.every((k) => k.phases === undefined));
+  // Unknown HUD fields and malformed marks are ignored.
+  const odd = verzik(true);
+  odd[3][5] = { ...odd[3][5], zz: 1, ph: [['n1', 8370, 'x'], 'junk', [5, 1, 2]] };
+  assert.equal(computeStatsPart(odd, { toMs: T0 + 999_999 }).kills.length, 1);
+});
+
+test('a phased boss whose bar empties at the very end of what is shown is still counted', () => {
+  const frames = verzik(true).slice(0, 46 + 20 + 2);
+  const part = computeStatsPart(frames, { toMs: T0 + 999_999 });
+  assert.equal(part.kills.length, 1);
+  assert.ok(PHASE_GAP_TICKS > 3);
+});
+
+test('inspect: every key frame names the worn container, so ammo and ring show without a gear change', () => {
+  // A live window starting at a key frame: eq whole there (ammo slot 13 with 120 arrows, ring slot 12), never again.
+  const frames = fight({ kills: 1, ticksPerKill: 8 });
+  const eq = Array.from({ length: 14 }, (_, i) => [i === 3 ? 4151 : i === 12 ? 11773 : i === 13 ? 11212 : -1, i === 13 ? 120 : 1]).flat();
+  frames[0][5] = { ...frames[0][5], eq };
+  const kit = streamerKit(frames, T0 + 7 * 600);
+  assert.ok(kit.worn.some((x) => x.slot === 'Ammo' && x.id === 11212 && x.qty === 120));
+  assert.ok(kit.worn.some((x) => x.slot === 'Ring' && x.id === 11773));
+  // No eq in the window (an older tape): the drawn look stands in, with no ammo or ring.
+  const looks = { me: [0, 0, 0, 2048 + 4151, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+  const bare = fight({ kills: 1, ticksPerKill: 8 }).map((f) => [f[0], f[1], (f[2] as unknown[][]).map((a) => (a[0] === 'me' ? [...a.slice(0, 10), 'me'] : a)), f[3], f[4], f[5]] as Frame);
+  const drawn = streamerKit(bare, T0 + 7 * 600, looks);
+  assert.ok(!drawn.worn.some((x) => x.slot === 'Ammo' || x.slot === 'Ring'));
+});
 
 test('inspect: the streamer’s kit at the playhead; other players only as drawn, numbered, never named', () => {
   const frames = fight({ kills: 1, ticksPerKill: 6 });
