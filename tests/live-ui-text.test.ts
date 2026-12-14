@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { CHATBOX_SPRITES, channelPrefix, chatboxPieces, chatWithTime, DEFAULT_CHATBOX } from '../src/lib/replay3d/hud/chatbox.ts';
 import { hudSpriteIds } from '../src/lib/replay3d/hud/plan.ts';
 import { applyHudPatch, EMPTY_HUD, parseUiItems, type SideItem } from '../src/lib/replay3d/hud/state.ts';
-import { sanitizeLive, scrubPrivate, scrubWorld, scrubWorldList } from '../src/lib/replay3d/privacy.ts';
+import { sanitizeLive, scrubPrivate, scrubWorld } from '../src/lib/replay3d/privacy.ts';
 
 const texts = (items: SideItem[]) => items.flatMap((it) => (it.k === 'text' ? [it.text] : []));
 
@@ -32,51 +32,74 @@ test("the logout tab: an older tape's engine parts get the client's text, a newe
   assert.deepEqual(texts(parseUiItems([[4, 0, 0, 10, 10, 1338, -1]])), []);
 });
 
-test('World Hider on: only world numbers go (as XXX), the world switcher, logout tab and inventory stay', () => {
+test('World Hider on: the logout tab, inventory and chat prices stay; world numbers go as XXX', () => {
   const rl = { worldhider: 'on', 'runelite.externalPlugins': 'world-hider' };
   const inv = [[2, 560, 300, 4151, 1, 0]];
   const logout = [[0, 747, 251, 94, 36, 1048, 0, 1], [1, 721, 251, 144, 36, 496, 0xffffff, 1, 1, 1, 'World Switcher']];
-  const switcher = [
-    [1, 0, 0, 100, 20, 496, 0xff981f, 1, 1, 1, 'Current world - 302'],
-    // A row as World Hider's own settings leave it (Hide List off): the client shows it, so does the replay.
-    [1, 0, 20, 30, 15, 495, 0, 0, 0, 0, '301'],
-    [1, 40, 20, 30, 15, 495, 0, 0, 0, 0, '1019'],
-    [1, 80, 20, 60, 15, 495, 0, 0, 0, 0, 'Trade - Free'],
-    [0, 30, 20, 20, 15, 1100, 0, 0],
-  ];
   const frames: unknown[] = [
     [0, 0, [], [], [], {
       rl,
       w149: inv,
       w182: logout,
-      w69: switcher,
       w429: [[1, 0, 0, 80, 15, 495, 0, 0, 0, 0, 'World 330']],
-      chat: [[43, '', '<img=2> Raging Seby received a drop: Ice element staff crown (2,924,002 coins) from Eldric the Ice King.'], [41, 'Moys', 'hop w330?']],
-      wo: [161, 149, 182, 69],
+      chat: [[43, '', '<img=2> Raging Seby received a drop: Ice element staff crown (2,924,002 coins) from Eldric the Ice King.'], [41, 'Moys', 'hop w330?']],
+      wo: [161, 149, 182],
     }],
   ];
   sanitizeLive(frames, new Set(), null);
   const u = (frames[0] as unknown[])[5] as Record<string, unknown[][]>;
   assert.deepEqual(u.w149, inv, 'inventory untouched');
   assert.deepEqual(u.w182, logout, 'logout tab untouched');
-  assert.equal(u.w69.length, switcher.length, 'the world switcher is not blanked');
-  assert.equal(u.w69[0][10], 'Current world - XXX');
-  assert.deepEqual(u.w69.slice(1).map((e) => e[10] ?? e[5]), ['XXX', '1019', 'Trade - Free', 1100], 'a bare world number in a row masked even where World Hider left it; counts and activities stay');
   assert.equal(u.w429[0][10], 'World XXX', 'friends and clan list worlds masked');
-  assert.equal((u.chat[0] as unknown[])[2], '<img=2> Raging Seby received a drop: Ice element staff crown (2,924,002 coins) from Eldric the Ice King.', 'prices are never masked');
+  assert.equal((u.chat[0] as unknown[])[2], '<img=2> Raging Seby received a drop: Ice element staff crown (2,924,002 coins) from Eldric the Ice King.', 'prices are never masked');
   assert.equal((u.chat[1] as unknown[])[2], 'hop wXXX?');
-  assert.deepEqual(u.wo, [161, 149, 182, 69]);
 });
 
-test('World Hider off: the world switcher keeps its numbers', () => {
-  const frames: unknown[] = [[0, 0, [], [], [], { rl: {}, w69: [[1, 0, 0, 100, 20, 496, 0, 1, 1, 1, 'Current world - 302']] }]];
+/** The switcher as recorded: frame, title, a tab, then a list row (highlight box, number, flag, count, activity, star) inside its scroll layer. */
+const switcher = () => [
+  [0, 0, 0, 220, 160, 535, 0, 0],
+  [1, 0, 0, 220, 20, 496, 0xff981f, 1, 1, 1, 'Current world - 302'],
+  [1, 0, 20, 60, 16, 495, 0, 0, 0, 0, 'World'],
+  [3, 10, 40, 200, 16, 0xffffff, 200, 1],
+  [1, 12, 40, 30, 16, 495, 0, 0, 0, 0, '302'],
+  [0, 44, 40, 20, 16, 1110, 0, 0],
+  [1, 66, 40, 40, 16, 495, 0, 0, 0, 0, '614'],
+  [1, 110, 40, 90, 16, 495, 0, 0, 0, 0, 'Barbarian Assault'],
+  [0, 200, 40, 10, 16, 1095, 0, 0],
+  [6, 70],
+];
+const LIST_SL = [[69 << 16 | 16, 10, 40, 200, 100, 0, 0]];
+
+test('World Hider on: a switcher row fails closed (activity, count, flag, highlight); the frame, title and tabs still draw', () => {
+  const frames: unknown[] = [[0, 0, [], [], [], { rl: { worldhider: 'on', 'runelite.externalPlugins': 'world-hider' }, sl: LIST_SL, w69: switcher(), wo: [161, 69] }]];
+  sanitizeLive(frames, new Set(), null);
+  const w69 = ((frames[0] as unknown[])[5] as Record<string, unknown[][]>).w69;
+  const s = JSON.stringify(w69);
+  for (const leak of ['302', '614', 'Barbarian', '1110', '1095', '[3,']) assert.ok(!s.includes(leak), leak);
+  assert.deepEqual(w69[0], [0, 0, 0, 220, 160, 535, 0, 0], 'the frame');
+  assert.equal(w69[1][10], 'Current world - XXX');
+  assert.equal(w69[2][10], 'World', 'a tab');
+  assert.equal(w69.filter((e) => e[10] === 'XXX').length, 3, 'each row text as XXX');
+  assert.ok(w69.some((e) => e[0] === 6), 'an interface drawn inside it stays marked');
+  // An in-between change ([kept, kept, parts]) is covered too, by the list box the batch last said.
+  const change: unknown[] = [[0, 0, [], [], [], { rl: { worldhider: 'on', 'runelite.externalPlugins': 'world-hider' }, sl: LIST_SL, wf: [[5, { w69: [0, 0, switcher().slice(3)] }]] }]];
+  scrubPrivate(change);
+  assert.ok(!/302|614|Barbarian|1110|1095/.test(JSON.stringify(change)));
+});
+
+test('World Hider on, no list box known: every switcher text XXX, small sprites (flags) gone, the frame kept', () => {
+  const frames: unknown[] = [[0, 0, [], [], [], { rl: { worldhider: 'on', 'runelite.externalPlugins': 'world-hider' }, w69: switcher() }]];
   scrubPrivate(frames);
-  assert.equal((((frames[0] as unknown[])[5] as Record<string, unknown[][]>).w69[0] as unknown[])[10], 'Current world - 302');
+  const w69 = ((frames[0] as unknown[])[5] as Record<string, unknown[][]>).w69;
+  assert.ok(w69.filter((e) => e[0] === 1).every((e) => e[10] === 'XXX'));
+  assert.ok(!/1110|1095|\[3,/.test(JSON.stringify(w69)));
+  assert.deepEqual(w69[0], [0, 0, 0, 220, 160, 535, 0, 0]);
 });
 
-test('the world switcher list: bare world numbers masked, nothing else', () => {
-  assert.equal(scrubWorldList('302'), 'XXX');
-  for (const kept of ['1019', '2,924', 'Trade - Free', '0.302', '7XX']) assert.equal(scrubWorldList(kept), kept);
+test('World Hider off: the world switcher draws as recorded', () => {
+  const frames: unknown[] = [[0, 0, [], [], [], { rl: {}, sl: LIST_SL, w69: switcher() }]];
+  scrubPrivate(frames);
+  assert.deepEqual(((frames[0] as unknown[])[5] as Record<string, unknown[][]>).w69, switcher());
 });
 
 test('scrubWorld masks world numbers only', () => {

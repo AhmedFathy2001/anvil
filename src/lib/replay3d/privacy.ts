@@ -75,17 +75,71 @@ export const scrubWorld = (s: string) => s.replace(/\b(w|world\s*(?:-\s*)?)\d{3}
 /** The world switcher. */
 const WORLD_SWITCHER = 69;
 
-/** In the world switcher, a bare world number in a row ("302": 300 to 699) as XXX too, whatever World Hider's own settings left. */
-export const scrubWorldList = (s: string) => scrubWorld(s).replace(/(?<![\d,.])\b[3-6]\d{2}\b(?![\d,.])/g, 'XXX');
+/** The world switcher's list (its scroll layer, from `sl`: [id, x, y, w, h, ...]) as [x, y, w, h] boxes; null when none is known. */
+function switcherLists(sl: unknown): [number, number, number, number][] | null {
+  if (!Array.isArray(sl)) return null;
+  const out: [number, number, number, number][] = [];
+  for (const e of sl) if (Array.isArray(e) && typeof e[0] === 'number' && e[0] >>> 16 === WORLD_SWITCHER && e.slice(1, 5).every((n) => typeof n === 'number')) out.push([e[1], e[2], e[3], e[4]] as [number, number, number, number]);
+  return out.length ? out : null;
+}
+
+/** A recorded interface list's parts: a whole list, or an in-between change ([kept from the start, kept from the end, parts]). */
+function partsOf(v: unknown): unknown[] | null {
+  if (!Array.isArray(v)) return null;
+  if (v.length === 3 && typeof v[0] === 'number' && typeof v[1] === 'number' && Array.isArray(v[2])) return v[2] as unknown[];
+  return v;
+}
+
+/**
+ * The world switcher while World Hider is on, failing closed whatever World Hider's own settings left: every part of a
+ * list row (inside the list's box, `lists`) masked whole: its text as XXX (number, activity, player count alike), its
+ * sprites and boxes gone (flag, star, the current world's highlight). The frame, title, tabs and scrollbar stay, any
+ * world number in them as XXX. With no list box known, every text in it is XXX and every small sprite (a flag's size) goes.
+ */
+function scrubSwitcher(v: unknown, lists: [number, number, number, number][] | null): boolean {
+  const parts = partsOf(v);
+  if (!parts) return false;
+  let changed = false;
+  const kept: unknown[] = [];
+  for (const it of parts) {
+    if (!Array.isArray(it) || typeof it[1] !== 'number' || typeof it[2] !== 'number') {
+      kept.push(it);
+      continue;
+    }
+    const [k, x, y] = [it[0], it[1], it[2]];
+    if (k === 6) kept.push(it);
+    else if (lists ? lists.some(([lx, ly, lw, lh]) => x >= lx && x < lx + lw && y >= ly && y < ly + lh) : true) {
+      if (k === 1 && typeof it[10] === 'string') {
+        if (it[10] !== 'XXX') {
+          it[10] = 'XXX';
+          changed = true;
+        }
+        kept.push(it);
+      } else if (!lists && k === 0 && (Number(it[3]) > 32 || Number(it[4]) > 32)) kept.push(it);
+      else changed = true;
+    } else {
+      if (k === 1 && typeof it[10] === 'string') {
+        const t = scrubWorld(it[10]);
+        if (t !== it[10]) {
+          it[10] = t;
+          changed = true;
+        }
+      }
+      kept.push(it);
+    }
+  }
+  if (changed) parts.splice(0, parts.length, ...kept);
+  return changed;
+}
 
 /** Text in an interface list (text parts: [1, x, y, w, h, font, colour, xAlign, yAlign, shadow, text, ...]). */
-function scrubList(v: unknown, group = 0): boolean {
+function scrubList(v: unknown): boolean {
   let changed = false;
-  const scrub = group === WORLD_SWITCHER ? scrubWorldList : scrubWorld;
+  v = partsOf(v);
   if (Array.isArray(v))
     for (const it of v)
       if (Array.isArray(it) && it[0] === 1 && typeof it[10] === 'string') {
-        const t = scrub(it[10]);
+        const t = scrubWorld(it[10]);
         if (t !== it[10]) {
           it[10] = t;
           changed = true;
@@ -126,8 +180,8 @@ export function partyOnly(frames: unknown[]): boolean {
  * What must never leave the server, from any replay kept (a recording's chunk or a live batch), in place:
  * private messages (their chat lines and the split layer), and while the player had World Hider on, every
  * world number ("World 302", "W302", "Current world - 302" in interface text, chat and overhead text) as XXX. The
- * world switcher itself stays: World Hider masks its rows in the client as its own settings say, and the
- * recording shows it as the client did, its bare world numbers masked too (a safety net under World Hider's settings).
+ * world switcher itself stays drawn (frame, title, tabs), but its list rows fail closed (scrubSwitcher), whatever
+ * World Hider's own settings left in them.
  * The recorder already leaves these out; this holds for an older or altered plugin too. `hider`: World
  * Hider as the replay last said before these frames (null: never said, so world numbers go: fail closed).
  * Returns whether anything changed and World Hider as the frames leave it, to keep for the next ones.
@@ -144,7 +198,10 @@ export function scrubPrivate(
   let changed = false;
   let seen = hider;
   let world = hider !== false;
+  // The world switcher's list box, as the latest scroll layers said.
+  let lists: [number, number, number, number][] | null = null;
   const patch = (u: Record<string, unknown>, top: boolean) => {
+    if (Array.isArray(u.sl)) lists = switcherLists(u.sl);
     if (top) {
       // Settings by reference (lib/reelTape): as the stored value says, and one never sent counts as on (fail closed).
       const ref = settingsRef(u.rl);
@@ -168,7 +225,7 @@ export function scrubPrivate(
           u[k] = [];
         } else delete u[k];
         changed = true;
-      } else if (world && scrubList(u[k], g)) changed = true;
+      } else if (world && (g === WORLD_SWITCHER ? scrubSwitcher(u[k], lists) : scrubList(u[k]))) changed = true;
     }
     if (Array.isArray(u.side))
       for (const e of u.side as unknown[])
@@ -178,7 +235,7 @@ export function scrubPrivate(
               e[1] = [];
               changed = true;
             }
-          } else if (world && scrubList(e[1], e[0] as number)) changed = true;
+          } else if (world && (e[0] === WORLD_SWITCHER ? scrubSwitcher(e[1], lists) : scrubList(e[1]))) changed = true;
         }
     if ('chat' in u) {
       const c = scrubChat(u.chat, world, keepPm);
