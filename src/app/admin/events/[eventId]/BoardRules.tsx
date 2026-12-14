@@ -35,7 +35,7 @@ export default async function BoardRules({ eventId }: { eventId: number }) {
         <RulesSection s={s} tiles={tiles} />
       </BoardRulesPart>
       {!s.event.practice && (
-        <BoardRulesPart id="tab-staff" title="People" blurb="Who runs this board, and who helps: tile editors and treasurers.">
+        <BoardRulesPart id="tab-staff" title="People" blurb="Who organizes this board, and who helps: tile editors and treasurers.">
           <BoardOwnerPanel
             eventId={eventId}
             owner={owner}

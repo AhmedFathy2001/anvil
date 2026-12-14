@@ -19,6 +19,8 @@ interface Props {
   hostName?: string;
   /** A creator space's event: "Hosted by <creator>" under the title. Null/absent for a clan's. */
   hostedBy?: string | null;
+  /** The board's organizer (lib/boardOwner), when one is named. */
+  organizedBy?: string | null;
   shapeBadge: string;
   pointsOnBoard: number | null;
   teamsCount: number;
@@ -78,6 +80,7 @@ export default function EventHero({
   bannerPosition = null,
   hostName,
   hostedBy,
+  organizedBy,
   shapeBadge,
   pointsOnBoard,
   teamsCount,
@@ -191,7 +194,13 @@ export default function EventHero({
               )}
             </div>
             <h1 className="break-words text-2xl font-bold leading-tight text-gold sm:text-[26px]">{name}</h1>
-            {hostedBy && <p className="mt-1 text-sm text-text-muted">Hosted by {hostedBy}</p>}
+            {(hostedBy || organizedBy) && (
+              <p className="mt-1 text-sm text-text-muted">
+                {hostedBy && <>Hosted by {hostedBy}</>}
+                {hostedBy && organizedBy && <>, organized by {organizedBy}</>}
+                {!hostedBy && organizedBy && <>Organized by {organizedBy}</>}
+              </p>
+            )}
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">

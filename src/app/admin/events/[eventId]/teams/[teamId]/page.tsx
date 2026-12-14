@@ -1,4 +1,4 @@
-import { maskRaceTilesForSession } from '@/lib/raceHideAheadDb';
+import { tilesForStaffPage } from '@/lib/tilesForViewer';
 import { clientEvent, staffPlayer } from '@/lib/clientRows';
 import { db } from '@/db';
 import { requireClan } from '@/lib/clanContext';
@@ -43,7 +43,7 @@ export default async function AdminTeamBoardPage({
   if (!team || team.eventId !== eId) notFound();
 
   // "Also hide from event staff" (lib/raceHideAhead): staff who can't see through get locked "?" cells.
-  const eventTiles = await maskRaceTilesForSession(event, await db.select().from(tiles).where(eq(tiles.eventId, eId)));
+  const eventTiles = await tilesForStaffPage(event, await db.select().from(tiles).where(eq(tiles.eventId, eId)));
   const eventPlayers = await db.select().from(eventParticipants).where(eq(eventParticipants.eventId, eId));
   const tierBands = await getTierBands(clan.id);
 

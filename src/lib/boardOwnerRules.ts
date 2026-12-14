@@ -1,6 +1,6 @@
 import { atLeast } from './clanRoles.ts';
 
-// Who runs a board, as pure rules (lib/boardOwner has the database side). No db import, so it is
+// A board's organizer, as pure rules (lib/boardOwner has the database side). No db import, so it is
 // unit-tested (tests/board-owner).
 
 export interface OwnedBoard {
@@ -22,8 +22,8 @@ function clanOwner(user: BoardViewer): boolean {
 }
 
 /**
- * Runs this board outright: its owner, or the clan's owner (always, and as the stand-in on a board with
- * no owner). Pure, so the rule is unit-tested.
+ * Has the organizer's say over this board: its organizer, or the clan's owner (always, and as the stand-in on a board
+ * with no organizer). Pure, so the rule is unit-tested.
  */
 export function runsBoard(user: BoardViewer | null | undefined, event: Pick<OwnedBoard, 'ownerUserId'>): boolean {
   if (!user) return false;
@@ -31,6 +31,6 @@ export function runsBoard(user: BoardViewer | null | undefined, event: Pick<Owne
   return event.ownerUserId != null && event.ownerUserId === user.userId;
 }
 
-/** May change who owns it and the fairness switch: whoever runs it. */
+/** May change the organizer and the tile switch: the organizer or the clan's owner. */
 export const mayChangeOwner = runsBoard;
 
