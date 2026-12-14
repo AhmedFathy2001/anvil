@@ -23,8 +23,8 @@ test('markup: <col> colours a run, <img> is its own run, other tags drop, messag
     { text: ' ok', colour: 0xffff00 },
   ]);
   assert.deepEqual(GlyphFont.runs('@mes_hl_red@Worn off.<img=2>', 0), [
-    { text: 'Worn off.', colour: 0xef1020 },
-    { text: '', colour: 0xef1020, img: 2 },
+    { text: 'Worn off.', colour: 0xe00a19 },
+    { text: '', colour: 0xe00a19, img: 2 },
   ]);
 });
 
@@ -50,7 +50,7 @@ test('<lt> and <gt> draw the brackets themselves; an unknown message code change
     { text: '>', colour: 0xffffff },
     { text: 'b', colour: 0xffffff },
   ]);
-  assert.deepEqual(GlyphFont.runs('x @ach_comp@y', 0x123456), [
+  assert.deepEqual(GlyphFont.runs('x @no_such_code@y', 0x123456), [
     { text: 'x ', colour: 0x123456 },
     { text: 'y', colour: 0x123456 },
   ]);

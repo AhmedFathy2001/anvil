@@ -34,7 +34,7 @@ import type { CursorStyle } from '../overlays/parse';
 import type { ModelItem, SideItem } from './state';
 import { MODEL_PAD, WidgetModels } from './modelWidget';
 import { rankChatIcon } from './chatIcons';
-import { chatboxPieces, DEFAULT_CHATBOX } from './chatbox';
+import { chatboxPieces, chatView, DEFAULT_CHATBOX, splitChatPieces, type ChatboxSettings, type ChatView } from './chatbox';
 import { decodeIntEnum, ENUM_GROUP, RANK_ICON_SIZE, rankIconPixels } from '../overlays/players';
 import { PIN_GROUP, pinScreen } from './pinScreen';
 import { parseLooks } from '../planner';
@@ -228,14 +228,32 @@ function chatInBox(sf: Surface, a: HudAssets, items: readonly SideItem[], st: Hu
   if (!row) return;
   const left = row.x;
   const top = row.y - CHAT_AREA_H;
-  if (items.some((it) => it.k === 'nest' || it.k === 'model' || (it.k === 'text' && it.y < row.y))) return;
   const s = st.chatbox ?? DEFAULT_CHATBOX;
-  const opaque = items.some((it) => it.k === 'sprite' && it.sprite === CHATBOX_BACKGROUND);
-  if (!opaque && s.transparent !== true) return;
   const font = a.font(FONT.P12);
   if (!font) return;
-  const pieces = chatboxPieces(st.chat, opaque ? { ...s, transparent: false } : s, font, left, top);
-  drawSide(sf, a, pieces, ox, oy);
+  const opaque = items.some((it) => it.k === 'sprite' && it.sprite === CHATBOX_BACKGROUND);
+  const open = opaque || s.transparent === true;
+  // The split private chat sits over the game view just above the chatbox, its button row while closed.
+  const bottom = open ? top : row.y;
+  drawSide(sf, a, memoPieces(splitMemo, st.chat, s, null, false, left, bottom, () => splitChatPieces(st.chat, s, left, bottom)), ox, oy);
+  if (items.some((it) => it.k === 'nest' || it.k === 'model' || (it.k === 'text' && it.y < row.y))) return;
+  if (!open) return;
+  const view = chatView(items);
+  drawSide(sf, a, memoPieces(boxMemo, st.chat, s, view, opaque, left, top, () => chatboxPieces(st.chat, opaque ? { ...s, transparent: false } : s, font, left, top, view)), ox, oy);
+}
+
+/** The pieces last laid out for a chat list (one entry a list; the next tick's list is a new array). */
+type PieceMemo = WeakMap<readonly unknown[], { s: ChatboxSettings; view: ChatView | null; opaque: boolean; left: number; top: number; pieces: SideItem[] }>;
+const boxMemo: PieceMemo = new WeakMap();
+const splitMemo: PieceMemo = new WeakMap();
+
+/** Lays out once per chat list, settings, tab view and place: a frame drawn again reuses the pieces (no measuring or tag parsing per frame). */
+function memoPieces(memo: PieceMemo, chat: readonly unknown[], s: ChatboxSettings, view: ChatView | null, opaque: boolean, left: number, top: number, make: () => SideItem[]): SideItem[] {
+  const had = memo.get(chat);
+  if (had && had.s === s && had.view === view && had.opaque === opaque && had.left === left && had.top === top) return had.pieces;
+  const pieces = make();
+  memo.set(chat, { s, view, opaque, left, top, pieces });
+  return pieces;
 }
 
 export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: (it: ModelItem) => Surface, scroll?: ScrollArea | null, chat?: boolean, mirrored?: ReadonlySet<SideItem>, hook?: ItemHook): void {

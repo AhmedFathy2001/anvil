@@ -25,6 +25,16 @@ test('item charges table: mirrors the client (types, defaults, fixed and stored 
   assert.equal(STORED_CHARGES.get(13660)?.[0], 'chronicle');
 });
 
+test("Item Charges Improved (hub): its potion doses show even with the core plugin off; only them", () => {
+  const s = parsePluginSettings({ 'tictac7x-charges': 'on' });
+  assert.equal(s.charges!.shown[POTION], true);
+  assert.equal(s.charges!.shown[TELEPORT], false);
+  const both = parsePluginSettings({ 'tictac7x-charges': 'on', itemCharge: 'on' });
+  assert.equal(both.charges!.shown[POTION], true);
+  assert.equal(both.charges!.shown[TELEPORT], true);
+  assert.equal(parsePluginSettings({ 'tictac7x-charges': 'off' }).charges, null);
+});
+
 test('settings: absent plugins draw nothing, defaults fill in what was not stored', () => {
   const none = parsePluginSettings({ groundMarker: 'on' });
   assert.equal(none.tags, null);

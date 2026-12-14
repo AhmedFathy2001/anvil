@@ -619,16 +619,25 @@ function inventoryTags(m: Map<string, string>): InventoryTags | null {
   return { colours, outline: bool(g('showTagOutline'), true), underline: bool(g('showTagUnderline'), false), fill: bool(g('showTagFill'), false), fillAlpha: Math.round(num(g('fillOpacity'), 50, 0, 255)) };
 }
 
+/** The POTION charge type's ordinal (CHARGE_TYPES). */
+const POTION_CHARGES = CHARGE_TYPES.findIndex(([key]) => key === 'showPotionDoseCount');
+
+/**
+ * Item Charges (core), and the hub's Item Charges Improved (tictac7x-charges), whose potion doses show
+ * the same way: on, it adds the doses (its other counts need its own stored charges, which no tape has).
+ */
 function itemCharges(m: Map<string, string>): ItemCharges | null {
-  if (!m.has('itemCharge')) return null;
-  const g = (k: string) => m.get(`itemCharge.${k}`);
+  const core = m.has('itemCharge');
+  const improved = m.get('tictac7x-charges') === 'on';
+  if (!core && !improved) return null;
+  const g = (k: string) => (core ? m.get(`itemCharge.${k}`) : undefined);
   const stored = new Map<string, number>();
   for (const k of STORED_KEYS) {
     const v = g(k);
     if (v != null && /^-?\d{1,9}$/.test(v.trim())) stored.set(k, Number(v.trim()));
   }
   return {
-    shown: CHARGE_TYPES.map(([key, on]) => bool(g(key), on)),
+    shown: CHARGE_TYPES.map(([key, on], i) => (improved && i === POTION_CHARGES) || (core && bool(g(key), on))),
     veryLow: Math.trunc(num(g('veryLowWarning'), 1, -1e9, 1e9)),
     low: Math.trunc(num(g('lowWarning'), 2, -1e9, 1e9)),
     veryLowColour: colourOr(g('veryLowWarningColor'), (OPAQUE | 0xff0000) >>> 0),

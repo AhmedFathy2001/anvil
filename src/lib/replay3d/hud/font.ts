@@ -4,11 +4,9 @@
  * as the client spaces them. Without metrics, advances are estimated from the glyphs (left bearing
  * plus width), which runs narrow glyphs such as "1" into the next.
  */
+import { colourTagValue } from './chatTags';
 import type { SpriteFrame } from './sprites';
 import type { Surface } from './surface';
-
-/** The game's chat message colour codes. */
-const MESSAGE_CODES: Record<string, number> = { mes_hl_red: 0xef1020, red: 0xff0000, gre: 0x00ff00, blu: 0x0000ff, yel: 0xffff00, cya: 0x00ffff, mag: 0xff00ff, whi: 0xffffff, bla: 0x000000, or1: 0xffb000, or2: 0xff9040, or3: 0xff7000, gr1: 0xc0ff00, gr2: 0x80ff00, gr3: 0x40ff00, dbl: 0x000080 };
 
 /** Characters outside Latin-1 that the game's fonts hold, at their Windows-1252 codes (the client's charset). */
 const CP1252: Record<number, number> = {
@@ -113,7 +111,8 @@ export class GlyphFont {
       else if (m[2]) out.push({ text: '', colour: c, img: Number(m[2]) });
       // The client's escapes for a bracket the text itself holds ("<lt>col=...<gt>" shows as typed).
       else if (m[3]) out.push({ text: m[3] === 'lt' ? '<' : '>', colour: c });
-      else if (m[4]) c = MESSAGE_CODES[m[4]] ?? c;
+      // The game's named colour tags (chatTags: the cache's table; the parchment look outside the chat box, which expands them first).
+      else if (m[4]) c = m[4] === 'mes_normal' || m[4].startsWith('clr') ? colour : (colourTagValue(m[4]) ?? c);
       last = m.index + m[0].length;
     }
     if (last < text.length) out.push({ text: text.slice(last), colour: c });

@@ -11,6 +11,7 @@ import type { Argb } from '../parse';
 import { measureWith, type Measure } from './draw';
 import type { HubxPanel, HubxPlugin, HubxScene, TapeFrame } from './types';
 import { bool, colourOr, int, oneOf, reader, rgba } from './util';
+import { colourTag } from '../../hud/chatTags';
 
 /** ChatMessageType ids as the tape's chat lines carry them (GIM chat reports -1). */
 export const T = {
@@ -271,35 +272,6 @@ export interface ChatFadeTick {
   chatTop: number | null;
 }
 
-/**
- * The client's colour macros (client.macroExpand) as they come out over the collapsed chatbox: the
- * highlight ones measured off the real client's captures (mes_hl_red agrees with the HUD's), the
- * classic ones the old palette.
- */
-const MACROS: Record<string, number> = {
-  mes_hl_red: 0xef1020,
-  mes_hl_pur: 0x6800bf,
-  mes_hl_mag: 0xf80088,
-  mes_hl_blu: 0x0000ba,
-  mes_hl_ora: 0xbf5600,
-  mes_hl_gre: 0x087010,
-  red: 0xff0000,
-  gre: 0x00ff00,
-  blu: 0x0000ff,
-  yel: 0xffff00,
-  cya: 0x00ffff,
-  mag: 0xff00ff,
-  whi: 0xffffff,
-  bla: 0x000000,
-  or1: 0xffb000,
-  or2: 0xff9040,
-  or3: 0xff7000,
-  gr1: 0xc0ff00,
-  gr2: 0x80ff00,
-  gr3: 0x40ff00,
-  dbl: 0x000080,
-};
-
 /** Combat Achievement and level-up messages' machine prefixes ("CA_ID:413|", "7|"). */
 const CA_ID_PREFIX = /^((?:<[^>]+>|\s)*)CA_ID:\d+\s*\|?/;
 const SKILL_ID_PREFIX = /^((?:<[^>]+>|\s)*)\d+\|/;
@@ -313,7 +285,7 @@ export function stripIngestPrefixes(raw: string): string {
  * macros, escaped printables (<lt>, <gt>, <at>, <nbh>) as their characters, other tags dropped. Null
  * when everything is in `fallback` (one colour says it all).
  */
-export function colourSpans(raw: string, fallback: Argb, macros: boolean): Span[] | null {
+export function colourSpans(raw: string, fallback: Argb, macros: boolean, transparent = false): Span[] | null {
   const spans: Span[] = [];
   let colour = fallback;
   let buf = '';
@@ -334,11 +306,15 @@ export function colourSpans(raw: string, fallback: Argb, macros: boolean): Span[
       colour = fallback;
     } else if (m[2] && ENTITIES[m[2]] != null) buf += ENTITIES[m[2]];
     else if (m[3] != null) {
-      // An unknown macro: the client drops it and leaves the colour as it was.
-      const c = MACROS[m[3]];
-      if (c != null) {
+      // The game's named colour tags (hud/chatTags: the cache's table, the chat box's own look); an unknown
+      // one the client drops, leaving the colour as it was.
+      const t = colourTag(m[3], transparent);
+      if (t?.startsWith('</')) {
         flush();
-        colour = (0xff000000 | c) >>> 0;
+        colour = fallback;
+      } else if (t) {
+        flush();
+        colour = (0xff000000 | parseInt(t.slice(5, -1), 16)) >>> 0;
       }
     }
   }
