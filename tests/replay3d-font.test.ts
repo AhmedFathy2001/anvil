@@ -41,3 +41,17 @@ test("a no-break space (as in player names) takes the space's room, whatever the
   assert.equal(f.width('é'), 6, 'other Latin-1 letters use their own glyphs');
   assert.equal(f.taggedWidth('<col=ffffff>A</col> A'), 13);
 });
+
+test('<lt> and <gt> draw the brackets themselves; an unknown message code changes nothing and is never drawn', () => {
+  assert.deepEqual(GlyphFont.runs('a<lt>col<gt>b', 0xffffff), [
+    { text: 'a', colour: 0xffffff },
+    { text: '<', colour: 0xffffff },
+    { text: 'col', colour: 0xffffff },
+    { text: '>', colour: 0xffffff },
+    { text: 'b', colour: 0xffffff },
+  ]);
+  assert.deepEqual(GlyphFont.runs('x @ach_comp@y', 0x123456), [
+    { text: 'x ', colour: 0x123456 },
+    { text: 'y', colour: 0x123456 },
+  ]);
+});

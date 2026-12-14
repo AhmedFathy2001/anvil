@@ -70,6 +70,8 @@ export interface OverlayFrame {
   items?: readonly GroundEntry[] | null;
   /** Replay ms now (what counts down between ticks: Ground Items' despawn timers). */
   ms?: number;
+  /** The actor key our player interacts with this tick (recorded in newer recordings), for Interact Highlight. */
+  interacting?: string | null;
 }
 
 const TILE = 128;
@@ -302,6 +304,16 @@ export function paintPluginOverlays(
     tileStyle(c, world, cam, w, h, tick.hovered, plane, st.tiles.hovered, scale);
     tileStyle(c, world, cam, w, h, tick.destination, plane, st.tiles.destination, scale);
     tileStyle(c, world, cam, w, h, me?.trueTile ?? null, plane, st.tiles.current, scale);
+  }
+  // Interact Highlight (InteractHighlightOverlay): the NPC we interact with, outlined in its interact colour
+  // (attack colour for one we attack). Hover isn't drawn: the menu's hovered target isn't recorded.
+  if (st.interact?.npcInteract && frame.interacting) {
+    const ih = st.interact;
+    const a = npcs.find((n) => n.key === frame.interacting);
+    const info = a && world.npc(a.npcId);
+    const model = a && info ? a.model() : null;
+    const tris = model ? projectedTriangles(cam, model.object, w, h) : null;
+    if (info && tris) drawOutline(c, tris, scale, ih.border, ih.feather, info.attack ? ih.attack : ih.interact);
   }
   // NPC indicators (NpcOverlay): hull, tile, true tile, south-west tiles, outline, name, in that order.
   if (st.npcs && st.npcs.patterns.length) {

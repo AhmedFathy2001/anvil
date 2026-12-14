@@ -99,19 +99,21 @@ export class GlyphFont {
 
   /**
    * Text with the client's markup: <col=rrggbb> ... </col> colours a run; <img=n> is an icon run (`img`);
-   * other tags (<u>, <br>) are dropped; the game's message codes (@mes_hl_red@ and the like) colour what follows.
+   * <lt> and <gt> are the brackets themselves; other tags (<u>, <br>) are dropped; the game's message codes (@mes_hl_red@ and the like) colour what follows.
    */
   static runs(text: string, colour: number): { text: string; colour: number; img?: number }[] {
     const out: { text: string; colour: number; img?: number }[] = [];
     let c = colour;
     let last = 0;
-    const re = /<col=([0-9a-fA-F]{1,6})>|<\/col>|<img=(\d{1,4})>|<[^>]*>|@([a-z_]+)@/g;
+    const re = /<col=([0-9a-fA-F]{1,6})>|<\/col>|<img=(\d{1,4})>|<(lt|gt)>|<[^>]*>|@([a-z_]+)@/g;
     for (let m = re.exec(text); m; m = re.exec(text)) {
       if (m.index > last) out.push({ text: text.slice(last, m.index), colour: c });
       if (m[1]) c = parseInt(m[1], 16);
       else if (m[0] === '</col>') c = colour;
       else if (m[2]) out.push({ text: '', colour: c, img: Number(m[2]) });
-      else if (m[3]) c = MESSAGE_CODES[m[3]] ?? c;
+      // The client's escapes for a bracket the text itself holds ("<lt>col=...<gt>" shows as typed).
+      else if (m[3]) out.push({ text: m[3] === 'lt' ? '<' : '>', colour: c });
+      else if (m[4]) c = MESSAGE_CODES[m[4]] ?? c;
       last = m.index + m[0].length;
     }
     if (last < text.length) out.push({ text: text.slice(last), colour: c });

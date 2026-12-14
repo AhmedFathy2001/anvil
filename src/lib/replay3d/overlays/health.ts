@@ -245,6 +245,13 @@ export function runeLiteNpcHealth(): Promise<ReadonlyMap<number, number>> {
   return npcHealth;
 }
 
+/** The actor key our player interacts with in a frame (the "me" row's 17th element), or null. */
+export function interactingAt(f: readonly unknown[] | undefined): string | null {
+  const me = Array.isArray(f?.[2]) ? (f[2] as unknown[]).find((a): a is unknown[] => Array.isArray(a) && a[0] === 'me') : undefined;
+  const t = me?.[16];
+  return typeof t === 'string' && t.length <= 40 ? t : null;
+}
+
 /** OpponentInfoPlugin.WAIT: how long the last opponent stays after we stop interacting. */
 const OPPONENT_WAIT_MS = 5000;
 

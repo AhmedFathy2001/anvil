@@ -852,6 +852,7 @@ export default function Replay3DViewer({
         ...needs.spotAnimIds.map((id) => `s${id}`),
         ...(needs.locIds ?? []).map((id) => `c${id}`),
         ...(needs.objIds ?? []).map((id) => `o${id}`),
+        ...(needs.modelIds ?? []).map((id) => `m${id}`),
         ...needs.looks.map((l) => `l${JSON.stringify(l)}`),
         ...lib.hitTypesOf(replay).map((id) => `h${id}`),
         ...(lib.hasOverheads(replay.frames) ? ['overheads'] : []),
@@ -881,9 +882,10 @@ export default function Replay3DViewer({
               spotAnimIds: newIds('s', more.spotAnimIds),
               locIds: newIds('c', more.locIds),
               objIds: newIds('o', more.objIds),
+              modelIds: newIds('m', more.modelIds),
               looks,
             };
-            if (fetch.npcIds.length || fetch.seqIds.length || fetch.spotAnimIds.length || fetch.locIds.length || fetch.objIds.length || looks.length) {
+            if (fetch.npcIds.length || fetch.seqIds.length || fetch.spotAnimIds.length || fetch.locIds.length || fetch.objIds.length || fetch.modelIds.length || looks.length) {
               // A new player's gear plays the animations already seen too: theirs are asked for with them.
               await lib.prefetchScene(cache, looks.length ? { ...fetch, seqIds: [...new Set([...fetch.seqIds, ...more.seqIds])] } : fetch, { signal: abort.signal, mapHeld: true });
             }
