@@ -12,7 +12,7 @@
  * --gpu      the machine's GPU; otherwise SwiftShader (software GL: a weak integrated GPU's stand-in)
  * --profile  a CPU profile of the measured stretch, and its top functions by self time printed
  * --budget   fail (exit 1) when the drawn frames' p95 is over this many ms: a regression check, e.g.
- *            --throttle 4 --budget 70 on the Royal Titans tape (beta before #1104: p95 133 ms there)
+ *            --throttle 4 --budget 70 on the Royal Titans tape (beta at 97b11b1: p95 about 117 ms there, this branch 67)
  *
  * Game files come from REPLAY_COMPARE_CACHE_ORIGIN (default https://127.0.0.1:8443, scripts/replay-compare's
  * local cache server). Needs playwright-core (REPLAY_COMPARE_PLAYWRIGHT) and a Chromium (REPLAY_COMPARE_CHROMIUM).
