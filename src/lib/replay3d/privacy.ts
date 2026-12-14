@@ -132,6 +132,36 @@ function scrubSwitcher(v: unknown, lists: [number, number, number, number][] | n
   return changed;
 }
 
+const SCROLL_UP = new Set([773, 1185]);
+const SCROLL_THUMB = new Set([789, 790, 791, 1187, 1188, 1190]);
+
+/**
+ * The world switcher's list as if scrolled to the top (World Hider on): its scroll offset 0 in `sl`, and its scrollbar's
+ * dragger just under the up arrow, so where it was scrolled (the client opens it at the current world) says nothing.
+ */
+function pinSwitcherScroll(u: Record<string, unknown>): boolean {
+  let changed = false;
+  if (Array.isArray(u.sl))
+    for (const e of u.sl as unknown[])
+      if (Array.isArray(e) && typeof e[0] === 'number' && e[0] >>> 16 === WORLD_SWITCHER && e.length > 6 && e[6] !== 0) {
+        e[6] = 0;
+        changed = true;
+      }
+  const parts = partsOf(u[`w${WORLD_SWITCHER}`]);
+  if (!parts) return changed;
+  const sprites = parts.filter((p): p is number[] => Array.isArray(p) && p[0] === 0 && p.slice(1, 6).every((n) => typeof n === 'number'));
+  for (const up of sprites) {
+    if (!SCROLL_UP.has(up[5])) continue;
+    const thumb = sprites.filter((p) => SCROLL_THUMB.has(p[5]) && p[1] === up[1]);
+    if (!thumb.length) continue;
+    const d = up[2] + up[4] - Math.min(...thumb.map((p) => p[2]));
+    if (d === 0) continue;
+    for (const p of thumb) p[2] += d;
+    changed = true;
+  }
+  return changed;
+}
+
 /** Text in an interface list (text parts: [1, x, y, w, h, font, colour, xAlign, yAlign, shadow, text, ...]). */
 function scrubList(v: unknown): boolean {
   let changed = false;
@@ -208,6 +238,7 @@ export function scrubPrivate(
       const on = ref ? (hiderOf(ref) ?? true) : worldHiderOn(u.rl);
       if (on != null) world = seen = on;
     }
+    if (world && pinSwitcherScroll(u)) changed = true;
     // The party and instance hashes serve co-stream matching on live only, and the drawn overlays (`ov`) only the
     // streamer's note and the staff counts, both read at upload (lib/overlayGaps): a recording keeps neither.
     for (const k of ['grp', 'ov'] as const) {

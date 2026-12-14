@@ -96,6 +96,27 @@ test('World Hider on, no list box known: every switcher text XXX, small sprites 
   assert.deepEqual(w69[0], [0, 0, 0, 220, 160, 535, 0, 0]);
 });
 
+test('World Hider on: the switcher list goes as if at the top (scroll 0, the dragger under the up arrow)', () => {
+  const bar = () => [[0, 210, 40, 16, 16, 773, 0, 0], [0, 210, 56, 16, 60, 792, 0, 0], [0, 210, 90, 16, 5, 789, 0, 0], [0, 210, 95, 16, 10, 790, 0, 0], [0, 210, 105, 16, 5, 791, 0, 0]];
+  const on = { worldhider: 'on', 'runelite.externalPlugins': 'world-hider' };
+  const frames: unknown[] = [[0, 0, [], [], [], { rl: on, sl: [[69 << 16 | 16, 10, 40, 200, 100, 0, 380], [12 << 16 | 10, 0, 0, 10, 10, 0, 50]], w69: bar() }]];
+  sanitizeLive(frames, new Set(), null);
+  const u = (frames[0] as unknown[])[5] as Record<string, number[][]>;
+  assert.equal(u.sl[0][6], 0);
+  assert.equal(u.sl[1][6], 50, "another interface's scroll kept");
+  assert.deepEqual(u.w69.map((p) => p[2]), [40, 56, 56, 61, 71], 'the dragger under the arrow, the track where it was');
+  // In an in-between change too.
+  const change: unknown[] = [[0, 0, [], [], [], { rl: on, wf: [[5, { sl: [[69 << 16 | 16, 10, 40, 200, 100, 0, 90]], w69: [0, 0, bar()] }]] }]];
+  scrubPrivate(change);
+  const c = (((change[0] as unknown[])[5] as Record<string, unknown[]>).wf[0] as unknown[])[1] as Record<string, unknown[]>;
+  assert.equal((c.sl[0] as number[])[6], 0);
+  assert.equal(((c.w69[2] as number[][])[2])[2], 56);
+  // Off: as recorded.
+  const off: unknown[] = [[0, 0, [], [], [], { rl: {}, sl: [[69 << 16 | 16, 10, 40, 200, 100, 0, 380]], w69: bar() }]];
+  scrubPrivate(off);
+  assert.equal((((off[0] as unknown[])[5] as Record<string, number[][]>).sl[0])[6], 380);
+});
+
 test('World Hider off: the world switcher draws as recorded', () => {
   const frames: unknown[] = [[0, 0, [], [], [], { rl: {}, sl: LIST_SL, w69: switcher() }]];
   scrubPrivate(frames);
