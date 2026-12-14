@@ -3,6 +3,7 @@
  * menu's, and the order their panels are offered for placing (ties in priority keep it).
  */
 import { amuletOfBounty } from './amuletOfBounty';
+import { attackTimer } from './attackTimer';
 import { chatFade } from './chatFade';
 import { coxQol } from './coxQol';
 import { crabSolver } from './crabSolver';
@@ -52,4 +53,5 @@ export const HUBX_PLUGINS: readonly HubxPlugin<any, any>[] = [
   amuletOfBounty,
   protectItemNotify,
   imbuedHeart,
+  attackTimer,
 ];

@@ -27,6 +27,8 @@ new feature must never need them deleted or recorded again. Old recordings keep 
     picture (`overlays/hub` pauseAt). It always comes with `brb` 1, so a site without `pz` shows Be right back;
   - no `fps`: no FPS Control number in the corner; no varbit 5963 in `vb`: the Wilderness from the
     player's tile; no `sc` (live viewers): Wilderness Lines take a scene round the player;
+  - no varp 43 (`~43`, the attack style) in `vb`: Attack Timer Metronome never takes rapid's tick off; no
+    interacting actor on the rows (17th field): it counts from known attack animations alone;
   - a plugin's settings not recorded (older tapes): its redraw is off (`overlays/hubx`, `drawn` and
     `installedOn`).
 - Readers ignore fields they don't know. `decodeTapeV2` keeps unknown HUD fields and drops unknown top-level

@@ -62,6 +62,8 @@ export const OVERLAY_RENDERERS: Readonly<Record<string, string | null>> = {
   'Amulet Of Bounty Alerter/AmuletItemOverlay': 'amuletOfBounty',
   'Protect Item Notify/ProtectItemNotifyOverlay': 'protectItemNotify',
   'Imbued Heart Notifier/ImbuedHeartNotifierOverlay': 'imbuedHeart',
+  // Attack Timer Metronome: the tick count over the player (its attack bar, off by default, isn't drawn yet).
+  'Attack Timer Metronome/AttackTimerMetronomeTileOverlay': 'attackTimer',
   // Anvil's own: never part of the picture.
   'Anvil Reel/*': null,
   'Anvil/*': null,
