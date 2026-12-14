@@ -1,5 +1,6 @@
 'use client';
 
+import { overlayNoteLine } from '@/lib/replay3d/overlays/overlayMap';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
@@ -27,6 +28,8 @@ export interface RecordingView {
   versions: { id: number; title: string; byline: string; when: string; firstReplayId: number | null; draft: SequenceDraft; mine: boolean }[];
   /** Clans the owner may share it to. */
   clans: { id: number; name: string }[];
+  /** The owner only: plugins on their screen the site doesn't redraw yet (lib/overlayGaps). */
+  notDrawn?: string[];
 }
 
 /**
@@ -153,6 +156,11 @@ export default function RecordingBar({ sessionId, rec, mode, onMode }: { session
             </div>
           )}
         </div>
+      )}
+      {rec.rights.owner && rec.notDrawn && rec.notDrawn.length > 0 && (
+        <span className="text-[11px] text-text-muted/70" title={rec.notDrawn.join(', ')} data-testid="recording-not-drawn">
+          {overlayNoteLine(rec.notDrawn)}
+        </span>
       )}
       {rec.rights.owner && (
         <div className="relative">

@@ -95,7 +95,7 @@ function setActorAnchor(this: THREE.Mesh, _r: THREE.WebGLRenderer, _s: THREE.Sce
   const near = footprintDistance(anchorAt, (o.userData.drawSize as number | undefined) ?? 1, camPos);
   // A layer playback gave it (actors sharing a spot each drawn whole, one over the next), else its own.
   const layer = o.userData.drawLayer as number | undefined;
-  u.value.set(d, Math.max(0.05, near + (layer ?? 0)));
+  u.value.set(d, Math.max(0.05, near + (layer ?? 0)), Math.max(0.05, near));
   (material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
   // Its paint rank where it lands, for scenery painted after it (drawOrder.ts, materials.ts sceneryOpaque).
   const rank = o.userData.drawRank as number | undefined;
@@ -331,7 +331,65 @@ export class ActorMesh {
  */
 export function clientFaceOrder(depth: Int32Array, prios: Int8Array | null, out: Uint32Array): void {
   const n = depth.length;
-  // Back to front, ties in face order (a stable sort on depth, descending).
+  if (!n) return;
+  // Back to front, ties in face order: one numeric key per face, (deepest - depth) * n + face, sorted by
+  // the typed array's own sort (no comparator to call: this runs for every see-through model, every frame
+  // the camera moves). Exact while the keys stay whole numbers under 2^53.
+  let lo = depth[0];
+  let hi = depth[0];
+  for (let i = 1; i < n; i++) {
+    const d = depth[i];
+    if (d < lo) lo = d;
+    else if (d > hi) hi = d;
+  }
+  if ((hi - lo + 1) * n >= Number.MAX_SAFE_INTEGER) return clientFaceOrderSlow(depth, prios, out);
+  if (sortKeys.length < n) sortKeys = new Float64Array(Math.max(n, sortKeys.length * 2));
+  const keys = sortKeys.subarray(0, n);
+  for (let i = 0; i < n; i++) keys[i] = (hi - depth[i]) * n + i;
+  keys.sort();
+  if (!prios) {
+    for (let i = 0; i < n; i++) out[i] = keys[i] % n;
+    return;
+  }
+  // The faces by priority, each priority's run back to front (a counting pass, then a stable fill).
+  if (byPrio.length < n) byPrio = new Uint32Array(Math.max(n, byPrio.length * 2));
+  const start = new Int32Array(13);
+  const sums = new Float64Array(12);
+  const prioOf = (f: number) => Math.min(11, Math.max(0, prios[f]));
+  for (let i = 0; i < n; i++) start[prioOf(i) + 1]++;
+  for (let p = 0; p < 12; p++) start[p + 1] += start[p];
+  const at = start.slice(0, 12);
+  for (let i = 0; i < n; i++) {
+    const f = keys[i] % n;
+    const p = prioOf(f);
+    byPrio[at[p]++] = f;
+    sums[p] += depth[f];
+  }
+  const count = (p: number) => start[p + 1] - start[p];
+  const avg = (a: number, b: number) => (count(a) + count(b) > 0 ? Math.trunc((sums[a] + sums[b]) / (count(a) + count(b))) : 0);
+  const avg12 = avg(1, 2);
+  const avg34 = avg(3, 4);
+  const avg68 = avg(6, 8);
+  // Priorities 10 and 11 follow each other in byPrio: together they are the late faces, in order.
+  let li = start[10];
+  const lateEnd = start[12];
+  const lateDepth = () => (li < lateEnd ? depth[byPrio[li]] : -Infinity);
+  let o = 0;
+  for (let p = 0; p < 10; p++) {
+    const bar = p === 0 ? avg12 : p === 3 ? avg34 : p === 5 ? avg68 : Infinity;
+    while (lateDepth() > bar) out[o++] = byPrio[li++];
+    for (let k = start[p]; k < start[p + 1]; k++) out[o++] = byPrio[k];
+  }
+  while (li < lateEnd) out[o++] = byPrio[li++];
+}
+
+/** Scratch for clientFaceOrder (grown as needed, never shrunk). */
+let sortKeys = new Float64Array(0);
+let byPrio = new Uint32Array(0);
+
+/** clientFaceOrder for depths too far apart to pack into one key (never seen in a real model). */
+function clientFaceOrderSlow(depth: Int32Array, prios: Int8Array | null, out: Uint32Array): void {
+  const n = depth.length;
   const order = Array.from({ length: n }, (_, i) => i);
   order.sort((a, b) => depth[b] - depth[a] || a - b);
   if (!prios) {
@@ -363,12 +421,20 @@ export function clientFaceOrder(depth: Int32Array, prios: Int8Array | null, out:
 
 const mv = new THREE.Matrix4();
 
+/**
+ * How often see-through faces are put in paint order again while the camera or the pose moves: every
+ * frame (0) at Full; a lighter picture (lib/spectate/pictureRules Light, Plain) keeps an order this
+ * many ms, its faces still drawn, their order at most that stale. Set by the viewer's picture.
+ */
+export const faceSorting = { everyMs: 0 };
+
 /** Re-orders a blended pass's index buffer into the client's paint order as seen from the camera. */
 class FaceSorter {
   private readonly depth: Int32Array;
   private readonly order: Uint32Array;
   private readonly last = new Float32Array(16).fill(NaN);
   private lastPositions = -1;
+  private sortedAt = -Infinity;
 
   constructor(n: number) {
     this.depth = new Int32Array(n);
@@ -386,6 +452,11 @@ class FaceSorter {
     let same = pos.version === this.lastPositions;
     for (let k = 0; k < 16 && same; k++) if (e[k] !== this.last[k]) same = false;
     if (same) return;
+    if (faceSorting.everyMs > 0) {
+      const now = performance.now();
+      if (now - this.sortedAt < faceSorting.everyMs) return;
+      this.sortedAt = now;
+    }
     this.last.set(e);
     this.lastPositions = pos.version;
     const p = pos.array as Float32Array;

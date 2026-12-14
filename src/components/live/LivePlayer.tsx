@@ -16,6 +16,7 @@ import { useLiveVoice } from '@/components/voice/useVoice';
 import { Icon } from '@/components/studio/icons';
 import LiveAvatar from '@/components/live/LiveAvatar';
 import LiveFollowButton from '@/components/live/LiveFollowButton';
+import { useNextStream } from '@/components/live/useNextStream';
 import type { LiveWho } from '@/lib/liveViewerMeta';
 import { clanFetch } from '@/lib/clanFetch';
 import { liveCaptureHandle } from '@/lib/voice/capture';
@@ -30,6 +31,7 @@ import {
   acceptFeed,
   inLongHole,
   catchUpRate,
+  extendWait,
   frameDiff,
   jitterSettle,
   jitterStalled,
@@ -138,6 +140,8 @@ interface LivePlayerProps {
   layer?: LiveLayerSlots;
   /** Framed in another page (an event's broadcast, components/broadcast): picture only, no header, rail or voice. */
   embed?: boolean;
+  /** Reached by the streamer's name (/live/<name>): when this stream ends the page moves to their next one by itself (useNextStream). */
+  followName?: string | null;
 }
 
 /**
@@ -148,7 +152,7 @@ export default function LivePlayer(props: LivePlayerProps) {
   return <StreamPlayer key={props.initial.key} {...props} />;
 }
 
-function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null, layer, embed = false }: LivePlayerProps) {
+function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null, layer, embed = false, followName = null }: LivePlayerProps) {
   const key = initial.key;
   const sharePath = livePath(initial);
   const [camera, setCamera] = useState<LiveCamera>('theirs');
@@ -185,6 +189,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   const [viewers, setViewers] = useState(initial.viewers);
   const [live, setLive] = useState(initial.live);
   const [over, setOver] = useState(initial.over);
+  // Ended, on a page that follows the streamer by name: their next stream takes this one's place by itself.
+  useNextStream(followName, initial.key, over);
   /** Over with the logout tab open: the card says they logged out. */
   const [loggedOut, setLoggedOut] = useState(false);
   const [sessionId, setSessionId] = useState(initial.sessionId);
@@ -220,6 +226,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     mounting: false,
     pumping: false,
     dirty: false,
+    /** When ticks were last added to the scene, and the wait for the next run (lib/liveBuffer extendWait). */
+    extendedAt: 0,
+    extendTimer: 0 as ReturnType<typeof setTimeout> | 0,
     over: initial.over,
     n: 0,
     polls: 0,
@@ -241,6 +250,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     setSlots((cur) => (slot === 0 ? [w, cur[1]] : [cur[0], w]));
   }, []);
 
+  /** The pump, for its own wait to call again (a ref: a callback can't name itself). */
+  const pumpLater = useRef<() => Promise<void>>(async () => undefined);
   /** Brings the scene on screen up to the replay held: adds what came, drops what was cut. */
   const pump = useCallback(async () => {
     const s = st.current;
@@ -264,6 +275,21 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         s.restartPending = false;
         const d = restart ? { dropped: scene.replay.frames.length, added: held.frames.length } : frameDiff(scene.replay.frames, held.frames);
         if (!d.dropped && !d.added) continue;
+        // Playing with plenty ahead: the new ticks wait to be added with the next few (one long task, not one a tick).
+        if (!restart && s.started && scene.playback.playing()) {
+          const shown = scene.replay.frames;
+          const lead = shown.length ? Number(shown[shown.length - 1][0]) - playheadOf(scene) : 0;
+          const wait = extendWait(lead, Date.now() - s.extendedAt);
+          if (wait > 0) {
+            if (!s.extendTimer)
+              s.extendTimer = setTimeout(() => {
+                s.extendTimer = 0;
+                void pumpLater.current();
+              }, wait);
+            break;
+          }
+        }
+        s.extendedAt = Date.now();
         const ok = await scene.extend(held as unknown as Replay3D, d.dropped, d.added);
         if (!ok) {
           // Off the map built (a teleport, a raid's next room): a new scene from where they went.
@@ -279,6 +305,13 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       s.pumping = false;
     }
   }, [mount]);
+  useEffect(() => {
+    pumpLater.current = pump;
+  }, [pump]);
+  useEffect(() => {
+    const s = st.current;
+    return () => clearTimeout(s.extendTimer || undefined);
+  }, []);
 
   // The stream's batches: over the push socket as each passes the delay (lib/liveSocket), the feed asked now
   // and then beside it (it counts the viewer, reads live/over and fills what the socket missed); with no
@@ -442,10 +475,13 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         onFeed(j);
       } else fails++;
       drain();
-      // Stopped and played out: nothing more will come.
+      // Stopped and played out: nothing more will come. A page following the streamer by name keeps the socket:
+      // its room says when they go live again (useNextStream).
       if (s.over && (!s.cursor || (j?.batches && !j.batches.length && j.join === undefined))) {
-        closeSocket?.();
-        closeSocket = null;
+        if (!followName) {
+          closeSocket?.();
+          closeSocket = null;
+        }
         return;
       }
       if (askAgain) {
@@ -496,7 +532,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       closeSocket?.();
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [key, initial.over, pump]);
+  }, [key, initial.over, pump, followName]);
 
   const sceneReady = useCallback(
     (slot: number, scene: ViewerScene | null) => {

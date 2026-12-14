@@ -82,6 +82,7 @@ interface Room {
 const HELLO = (delayMs: number) => JSON.stringify({ t: 'hello', delayMs });
 const RESYNC = JSON.stringify({ t: 'resync' });
 const GONE = JSON.stringify({ t: 'gone' });
+const NEXT = JSON.stringify({ t: 'next' });
 
 export class LiveHub {
   private rooms = new Map<number, Room>();
@@ -173,6 +174,25 @@ export class LiveHub {
         n++;
       }
       if (!room.viewers.size) this.rooms.delete(id);
+    }
+    return n;
+  }
+
+  /**
+   * The streamer of these streams opened a new one (lib/push/liveWire live-next): each page in their rooms is
+   * told, and asks the site whether it may watch it. Returns how many pages were told.
+   */
+  next(streams: number[]): number {
+    let n = 0;
+    for (const id of streams) {
+      const r = this.rooms.get(id);
+      if (!r) continue;
+      for (const v of r.viewers.keys()) {
+        v.send(NEXT);
+        this.sent++;
+        this.sentBytes += NEXT.length;
+        n++;
+      }
     }
     return n;
   }

@@ -12,12 +12,13 @@
 import { IDX, type ReplayCache } from '../cache';
 import { Container } from '../rs/cache/Container';
 import { ByteBuffer } from '../rs/io/ByteBuffer';
-import { MinimapRenderer } from '../rs/map/MinimapRenderer';
+import { MinimapRenderer, type MinimapLocChanges, type SceneLocChange } from '../rs/map/MinimapRenderer';
 import { getIdFromTag } from '../rs/scene/entity/EntityTag';
 import { LocLoadType } from '../rs/scene/SceneBuilder';
 import type { Scene } from '../rs/scene/Scene';
 import { SpriteLoader } from '../rs/sprite/SpriteLoader';
-import { EQUIPMENT_SLOTS, ITEM_OFFSET, frameGroundItems, mapSquaresFor, parseLooks, type SceneBounds } from '../planner';
+import { EQUIPMENT_SLOTS, ITEM_OFFSET, frameGroundItems, mapSquaresFor, parseDynamicLocs, parseLooks, type DynamicLoc, type SceneBounds } from '../planner';
+import { locOrigin } from '../three/dynamicLocs';
 import type { BuiltScene } from '../three/sceneMesh';
 import type { MinimapIcon, MinimapImage } from './modern';
 import { decodeSprites } from './sprites';
@@ -35,15 +36,84 @@ export const DOT = { ITEM: 0, NPC: 1, PLAYER: 2, FRIEND: 3, TEAM: 4, CLAN: 5 } a
 /** Equipment slot of the cape, whose item names the player's team (the client's blue dots). */
 const CAPE_SLOT = 1;
 
-export function minimapImage(cache: ReplayCache, built: BuiltScene, plane: number): MinimapImage | null {
-  return renderImage(cache, built.scene, built.bounds, plane);
+export function minimapImage(cache: ReplayCache, built: BuiltScene, plane: number, changes?: RecordedLocs): MinimapImage | null {
+  return renderImage(cache, built.scene, built.bounds, plane, changes);
 }
 
-function renderImage(cache: ReplayCache, scene: Scene, bounds: SceneBounds, plane: number): MinimapImage | null {
+/** The minimap image of a map already built (a replay's scene, or wideMinimapImage's), with the locs recorded at a tick. */
+export function minimapImageOf(cache: ReplayCache, map: MapTiles, plane: number, changes?: RecordedLocs): MinimapImage | null {
+  return renderImage(cache, map.scene, map.bounds, plane, changes);
+}
+
+/**
+ * The locs a recording says came after the map loaded (`dl`) and the map's own that went since (`dr`, newer
+ * recorders), as in force at a tick. A house is the case that needs them: its rooms are template chunks
+ * whose windows and doorways the server swaps for the house's own walls and furniture once it loads, and
+ * the client's minimap draws what its scene then holds, not the template.
+ */
+export interface RecordedLocs {
+  added: readonly DynamicLoc[];
+  removed: readonly DynamicLoc[];
+}
+
+const NO_LOCS: RecordedLocs = Object.freeze({ added: [], removed: [] });
+
+/** Per tick, the recorded locs in force (the same object while nothing changes, so a caller can tell when to draw again). */
+export function recordedLocsByTick(frames: readonly (readonly unknown[])[]): RecordedLocs[] {
+  const out: RecordedLocs[] = [];
+  let cur = NO_LOCS;
+  for (const f of frames) {
+    const ui = f[5] as { dl?: unknown; dr?: unknown } | null | undefined;
+    if (ui && typeof ui === 'object' && ('dl' in ui || 'dr' in ui)) {
+      cur = { added: 'dl' in ui ? parseDynamicLocs(ui.dl) : cur.added, removed: 'dr' in ui ? parseDynamicLocs(ui.dr) : cur.removed };
+    }
+    out.push(cur);
+  }
+  return out;
+}
+
+const LOCS_KEYS = new WeakMap<RecordedLocs, string>();
+
+/**
+ * What a set of recorded locs holds, as a string: equal for equal locs whatever object carries them. The minimap is
+ * drawn again only when this changes: recordedLocsByTick makes new objects each time it runs (a live batch's
+ * arrival) and a key frame repeats `dl` as it was, neither of which changes the picture.
+ */
+export function recordedLocsKey(l: RecordedLocs): string {
+  let k = LOCS_KEYS.get(l);
+  if (k === undefined) {
+    k = JSON.stringify([l.added, l.removed]);
+    LOCS_KEYS.set(l, k);
+  }
+  return k;
+}
+
+/** Recorded locs in a map's tiles (each at its south-west tile, as the scene holds a loc); those outside it left out. */
+export function sceneLocChanges(cache: ReplayCache, bounds: SceneBounds, locs: RecordedLocs): MinimapLocChanges {
+  const conv = (l: DynamicLoc): SceneLocChange | null => {
+    let sx = 1;
+    let sy = 1;
+    try {
+      const t = cache.locTypes.load(l.id);
+      [sx, sy] = l.rotation === 1 || l.rotation === 3 ? [t.sizeY, t.sizeX] : [t.sizeX, t.sizeY];
+    } catch {
+      return null;
+    }
+    const [x, y] = locOrigin(l, sx, sy);
+    const tileX = x - bounds.baseX;
+    const tileY = y - bounds.baseY;
+    if (tileX < 0 || tileY < 0 || tileX >= bounds.sizeX || tileY >= bounds.sizeY) return null;
+    return { id: l.id, tileX, tileY, level: l.plane, type: l.type, rotation: l.rotation };
+  };
+  const keep = (ls: readonly DynamicLoc[]) => ls.map(conv).filter((c): c is SceneLocChange => c !== null);
+  return { added: keep(locs.added), removed: keep(locs.removed) };
+}
+
+function renderImage(cache: ReplayCache, scene: Scene, bounds: SceneBounds, plane: number, changes?: RecordedLocs): MinimapImage | null {
   try {
     const mapScenes = SpriteLoader.loadIntoIndexedSprites(cache.index(IDX.SPRITES), MAP_SCENES) ?? [];
     const r = new MinimapRenderer(cache.locTypes, mapScenes);
-    const pixels = r.renderMinimap(scene, plane);
+    const pixels = r.renderMinimap(scene, plane, changes ? sceneLocChanges(cache, bounds, changes) : undefined);
     return { pixels, lines: r.lines, width: scene.sizeX * 4, height: scene.sizeY * 4, baseX: bounds.baseX, baseY: bounds.baseY };
   } catch (e) {
     console.warn('[replay3d hud] minimap', e);
@@ -83,7 +153,7 @@ export function minimapBounds(b: SceneBounds): SceneBounds | null {
  * its map squares fetched, then a scene of tiles and locs alone (no models, nothing lit) built for it.
  * Null when the scene needs no more (an instance) or it can't be had; the scene's own image serves then.
  */
-export async function wideMinimapImage(cache: ReplayCache, built: BuiltScene, plane: number, signal?: AbortSignal): Promise<{ image: MinimapImage; map: MapTiles } | null> {
+export async function wideMinimapImage(cache: ReplayCache, built: BuiltScene, plane: number, signal?: AbortSignal, changes?: RecordedLocs): Promise<{ image: MinimapImage; map: MapTiles } | null> {
   const b = minimapBounds(built.bounds);
   if (!b) return null;
   const maps = cache.index(IDX.MAPS);
@@ -103,7 +173,7 @@ export async function wideMinimapImage(cache: ReplayCache, built: BuiltScene, pl
     cache.setInstance(null);
     builder.keepApart = undefined;
     const scene = builder.buildScene(b.baseX, b.baseY, b.sizeX, b.sizeY, true, LocLoadType.NO_MODELS);
-    const image = renderImage(cache, scene, b, plane);
+    const image = renderImage(cache, scene, b, plane, changes);
     return image ? { image, map: { scene, bounds: b } } : null;
   } catch (e) {
     noteProblem('minimap_failed', errorKey(e), e);

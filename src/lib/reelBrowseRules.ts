@@ -4,7 +4,7 @@
 import { placeName } from '@/lib/studio/sessionPlayer';
 import { isRecordingTip } from '@/lib/recordingSwitchRules';
 import { isVoiceTip } from '@/lib/voice/voiceDropped';
-import { liveGate } from '@/lib/liveStreamRules';
+import { LIVE_PAUSE_MAX_MS, LIVE_PAUSE_SLACK_MS, liveGate } from '@/lib/liveStreamRules';
 import { LIVE_FOLLOW_SCOPE } from '@/lib/liveFollowRules';
 
 export type LiveScope = 'everyone' | 'clan' | typeof LIVE_FOLLOW_SCOPE;
@@ -100,6 +100,43 @@ export function trailAt(trail: unknown, gateMs: number): number | null {
 
 /** A hidden stretch (Be right back) in the trail: nothing is said about where they are. */
 export const TRAIL_HIDDEN = -1;
+/** A paused stretch (logged out or hopping worlds, the tape's `pz`): still live, nothing said about where. */
+export const TRAIL_PAUSED = -2;
+
+/** Whether a running stream's picture is paused now, as of its delay (the Live now "Paused" tag). */
+export const livePaused = (s: { trail: unknown; delayMs: number }, now: number): boolean => trailAt(s.trail, liveGate(now, s.delayMs)) === TRAIL_PAUSED;
+
+/** Since when the stream has been paused at its newest batch (the trail's last entry), or null when it isn't. */
+export function pausedSince(trail: unknown): number | null {
+  const t = readTrail(trail);
+  const last = t[t.length - 1];
+  return last && last[0] === TRAIL_PAUSED ? last[1] : null;
+}
+
+/** Back from a pause with no region said (the player not placed yet): nothing is said about where, and it isn't paused. */
+export const TRAIL_UNKNOWN = -3;
+
+/** A stream still paused past the grace (its newest tick `atMs`): the site ends it. */
+export function pauseOverdue(trail: unknown, atMs: number): boolean {
+  const since = pausedSince(trail);
+  return since != null && atMs - since > LIVE_PAUSE_MAX_MS + LIVE_PAUSE_SLACK_MS;
+}
+
+/** The trail after a batch: paused, hidden (Be right back), the region the Reel sent, or unchanged. */
+export function trailAfter(trail: unknown, b: { paused: boolean; hidden: boolean; region: number | null }, atMs: number): [number, number][] | null {
+  if (b.paused) return trailAdd(trail, TRAIL_PAUSED, atMs);
+  if (b.hidden) return trailAdd(trail, TRAIL_HIDDEN, atMs);
+  if (b.region != null) return trailAdd(trail, b.region, atMs);
+  return pausedSince(trail) != null ? trailAdd(trail, TRAIL_UNKNOWN, atMs) : null;
+}
+
+/** Whether a batch ends paused (its last tick a pause tick: `brb` 1 with `pz`). */
+export function batchPaused(frames: unknown): boolean {
+  if (!Array.isArray(frames) || !frames.length) return false;
+  const f = frames[frames.length - 1];
+  const hud = Array.isArray(f) ? f[5] : null;
+  return !!hud && typeof hud === 'object' && (hud as { brb?: unknown }).brb === 1 && ((hud as { pz?: unknown }).pz === 1 || (hud as { pz?: unknown }).pz === 2);
+}
 
 /** Whether a batch ends hidden (Be right back): the last `brb` its ticks set (0 shows, 1 hides); null when none says. */
 export function batchHidden(frames: unknown): boolean | null {

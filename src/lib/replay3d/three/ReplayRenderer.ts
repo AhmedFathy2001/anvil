@@ -78,8 +78,13 @@ export const LIVE_PIXEL_RATIO_MAX = 2;
 /** The lowest the loop lowers it to, and how far a step goes. */
 const LIVE_PIXEL_RATIO_MIN = 1;
 const PIXEL_RATIO_STEP = 0.25;
-/** Frames per check, and the mean frame times (ms) that step the ratio down and back up. */
+/**
+ * Frames per check (or, on a slow machine, a second's worth: 45 frames at 10 fps would be 4.5 s of
+ * stutter before anything steps down), and the mean frame times (ms) that step the ratio down and back up.
+ */
 const PACE_FRAMES = 45;
+const PACE_MIN_FRAMES = 8;
+const PACE_MAX_MS = 1_000;
 const SLOW_FRAME_MS = 26;
 const FAST_FRAME_MS = 15;
 export function livePixelRatio(): number {
@@ -287,8 +292,12 @@ export class ReplayRenderer {
    */
   renderScale = 1;
   maxFps = 0;
-  /** The mean frame time (ms) of the last pace check, and frames a second drawn then (0 before the first). */
-  readonly pacing = { meanMs: 0, fps: 0, capMs: 0 };
+  /**
+   * The mean frame time (ms) of the last pace check, frames a second drawn then (0 before the first), the
+   * frame cap's own frame time, and the mean time a frame's drawing took on the page's thread (its work,
+   * apart from waiting for the screen). `n` counts the checks.
+   */
+  readonly pacing = { meanMs: 0, fps: 0, capMs: 0, workMs: 0, n: 0 };
 
   /** Draws at most `fps` frames a second from now on (0: as many as the screen shows). */
   setMaxFps(fps: number): void {
@@ -757,6 +766,8 @@ export class ReplayRenderer {
     let last = 0;
     let sum = 0;
     let count = 0;
+    let work = 0;
+    let worked = 0;
     let fastChecks = 0;
     let ceiling = livePixelRatio();
     let drawnAt = 0;
@@ -771,9 +782,12 @@ export class ReplayRenderer {
         count++;
       }
       last = now;
-      if (count < PACE_FRAMES) return;
+      if (count < PACE_FRAMES && (count < PACE_MIN_FRAMES || sum < PACE_MAX_MS)) return;
       const mean = sum / count;
       sum = count = 0;
+      this.pacing.workMs = worked ? work / worked : 0;
+      this.pacing.n++;
+      work = worked = 0;
       this.pacing.meanMs = mean;
       this.pacing.fps = mean > 0 ? 1000 / mean : 0;
       this.pacing.capMs = this.maxFps > 0 ? 1000 / this.maxFps : 0;
@@ -821,7 +835,10 @@ export class ReplayRenderer {
       // The viewer's frame cap (Plain, Light): skip frames that come sooner than it allows.
       if (this.maxFps > 0 && drawnAt && now - drawnAt < 1000 / this.maxFps - 2) return;
       drawnAt = now;
+      const t0 = performance.now();
       this.renderOnce(now);
+      work += performance.now() - t0;
+      worked++;
       pace(now);
     };
     loop(performance.now());

@@ -26,6 +26,7 @@
  * (lib/liveGroup cuts it on the server), and the merge only plays up to the tick every current tape has
  * reached, so no one tape runs ahead of another.
  */
+import { chatWithTime as withTime } from './hud/chatbox';
 import { lookKeyOf } from './planner';
 
 export const TICK_MS = 600;
@@ -436,7 +437,7 @@ export function mergeForPov(tapes: readonly GroupTape[], al: GroupAlign, povId: 
     const ui = plain(pov.frames[i][5]);
     if (!ui) continue;
     hud = { ...hud, ...ui };
-    if (Array.isArray(ui.chat)) chat = [...chat, ...ui.chat.map((l) => (Array.isArray(l) && l.length === 3 ? [...l, pov.frames[i][0]] : l))].slice(-CHAT_KEEP);
+    if (Array.isArray(ui.chat)) chat = [...chat, ...ui.chat.map((l) => withTime(l, pov.frames[i][0] as number))].slice(-CHAT_KEEP);
   }
   let base: Frame | null = i > 0 ? pov.frames[i - 1] : null;
   let gc = base ? num(base[6]) : null;
@@ -492,38 +493,47 @@ export function orbsOf(tape: Pick<GroupTape, 'frames'>, uptoMs = Infinity): { hp
 }
 
 /**
- * Takes a player out of a tape entirely, in place: their actor (by key), the hits and projectiles on or from
- * them, their Player Indicators name, and chat lines they said. For a teammate this viewer may not watch
- * (lib/liveGroup): not shown as others saw them either. Returns how many actors went.
+ * The keys a player goes by in these frames, by the name Player Indicators gives them (`pi`). Every key frame
+ * carries `pi` whole (Anvil Reel), so a stretch holding one names them; frames between key frames don't need to.
  */
-export function stripPlayer(frames: Frame[], key: string | null, name: string | null): number {
+export function keysByName(frames: readonly Frame[], name: string): Set<string> {
+  const who = normName(name);
+  const out = new Set<string>();
+  if (!who) return out;
+  for (const f of frames) {
+    const pi = plain(plain(f[5])?.pi);
+    if (pi) for (const [pk, v] of Object.entries(pi)) if (pk !== 'me' && pk !== 'w' && typeof v === 'string' && normName(v.split(',').slice(4).join(',')) === who) out.add(pk);
+  }
+  return out;
+}
+
+/**
+ * Takes a player out of a tape entirely, in place: their actor, the hits and projectiles on or from them, their
+ * Player Indicators name, and chat lines they said. For a teammate this viewer may not watch (lib/liveGroup): not
+ * shown as others saw them either. They are found by `key` (or keys) and by every key their name has anywhere in
+ * these frames (keysByName), and stripped from EVERY frame, not only the frames that name them. Returns how many
+ * actors went.
+ */
+export function stripPlayer(frames: Frame[], key: string | readonly string[] | null, name: string | null): number {
   const who = name ? normName(name) : null;
+  const keys = new Set<string>(key == null ? [] : typeof key === 'string' ? [key] : key);
+  if (name) for (const k of keysByName(frames, name)) keys.add(k);
   let n = 0;
   for (const f of frames) {
-    let k = key;
     const ui = plain(f[5]);
-    if (who && ui) {
-      const pi = plain(ui.pi);
-      if (pi)
-        for (const [pk, v] of Object.entries(pi))
-          if (typeof v === 'string' && normName(v.split(',').slice(4).join(',')) === who) {
-            k = k ?? pk;
-            delete pi[pk];
-          }
-      if (Array.isArray(ui.chat)) ui.chat = ui.chat.filter((l) => !(Array.isArray(l) && typeof l[1] === 'string' && normName(l[1]) === who));
-    }
-    if (!k) continue;
     if (ui) {
       const pi = plain(ui.pi);
-      if (pi && k in pi) delete pi[k];
+      if (pi) for (const pk of Object.keys(pi)) if (keys.has(pk)) delete pi[pk];
+      if (who && Array.isArray(ui.chat)) ui.chat = ui.chat.filter((l) => !(Array.isArray(l) && typeof l[1] === 'string' && normName(l[1]) === who));
     }
+    if (!keys.size) continue;
     if (Array.isArray(f[2])) {
       const before = (f[2] as Actor[]).length;
-      f[2] = (f[2] as Actor[]).filter((a) => !(Array.isArray(a) && a[0] === k));
+      f[2] = (f[2] as Actor[]).filter((a) => !(Array.isArray(a) && typeof a[0] === 'string' && keys.has(a[0])));
       n += before - (f[2] as Actor[]).length;
     }
-    if (Array.isArray(f[3])) f[3] = (f[3] as Actor[]).filter((h) => !(Array.isArray(h) && h[0] === k));
-    if (Array.isArray(f[4])) f[4] = (f[4] as Actor[]).filter((s) => !(Array.isArray(s) && (s[1] === k || s[2] === k)));
+    if (Array.isArray(f[3])) f[3] = (f[3] as Actor[]).filter((h) => !(Array.isArray(h) && typeof h[0] === 'string' && keys.has(h[0])));
+    if (Array.isArray(f[4])) f[4] = (f[4] as Actor[]).filter((s) => !(Array.isArray(s) && ((typeof s[1] === 'string' && keys.has(s[1])) || (typeof s[2] === 'string' && keys.has(s[2])))));
   }
   return n;
 }

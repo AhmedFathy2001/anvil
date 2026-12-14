@@ -7,6 +7,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
+import { eq as sqlEq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
 import { callRoute } from './helpers/routeCall.ts';
@@ -189,6 +190,8 @@ test('grouping is asked and accepted: invite by character name, accept, decline,
   assert.equal((await callRoute(feed.GET as never, { userId: owner.userId, method: 'GET', params: { key } })).status, 404);
 });
 
+const eqUser = (userId: number) => sqlEq(s.replayStreams.userId, userId);
+
 async function groupOf(owner: { userId: number }, members: { userId: number }[]) {
   const r = await lg.createGroup(owner.userId, { title: 'Raid', kind: 'raid' });
   assert.ok(r.ok);
@@ -251,4 +254,143 @@ test('the feed: only streams this viewer may watch, never past the longest delay
   const r = await callRoute(feed.GET as never, { method: 'GET', params: { key: g.key } });
   assert.equal(r.status, 200);
   assert.deepEqual((r.json.streams as { key: string }[]).map((x) => x.key), [sa.key]);
+});
+
+/** A Reel batch as the plugin sends it: ticks from t0 carrying `grp` (and `ov`) on the key frame. */
+function reelBatch(t0: number, grp: [string, string], ov: string[] = []) {
+  return gzipSync(
+    JSON.stringify({
+      v: 1,
+      frames: Array.from({ length: 5 }, (_, i) => [t0 + i * 600, 0, [], [], [], i === 0 ? { grp, ov } : null, 20_000 + i]),
+    }),
+  );
+}
+
+test('co-stream signals: a shared party nonce hash suggests "Join group with X" to both, across clans; one click each joins; never without a match', async () => {
+  await stored('true');
+  const live = await import('../src/lib/liveStream.ts');
+  const a = await player('Sig Alpha');
+  const b = await player('Sig Bravo');
+  const c = await player('Sig Charlie');
+  const d = await player('Sig Delta');
+  const P = 'a1b2c3d4e5f60718';
+  const I = '0f0e0d0c0b0a0908';
+  const now = Date.now();
+  const t0 = now - 30_000;
+  // A and B share a party hash; C shares only the instance hash with A, but went link-only; D shares nothing.
+  for (const [who, grp, vis] of [
+    [a, [P, I], 'public'],
+    [b, [P, ''], 'public'],
+    [c, ['', I], 'link'],
+    [d, ['ffffffffffffffff', ''], 'public'],
+  ] as const) {
+    const r = await live.storeLiveBatch({ startMs: t0, seq: 0, end: false, key: true }, who.userId, who.accountId, null, reelBatch(t0, [...grp] as [string, string]), now);
+    assert.ok(r.ok, JSON.stringify(r));
+    // No delay, so what they sent is already shown (each stream is matched only as of its own delay).
+    await db.update(s.replayStreams).set({ visibility: vis, delayMs: 0 }).where(eqUser(who.userId));
+  }
+  const rows = await db.select().from(s.replayStreamSignals);
+  assert.ok(rows.some((r) => r.userId === a.userId && r.kind === 'party' && r.hash === P));
+  assert.ok(rows.some((r) => r.userId === a.userId && r.kind === 'inst' && r.hash === I));
+  assert.ok(!rows.some((r) => r.hash === ''), 'an empty part is no signal');
+  const no = async () => false;
+  const forA = await lg.suggestionsFor(a.userId, no, now);
+  assert.deepEqual(forA.filter((x) => x.match).map((x) => [x.userId, x.match]), [[b.userId, 'party']]);
+  assert.ok(!forA.some((x) => x.userId === d.userId || x.userId === c.userId), 'no match, or link-only: never suggested');
+  assert.deepEqual((await lg.suggestionsFor(d.userId, no, now)).filter((x) => x.match), []);
+  // Join without a match is refused; A's click invites B into A's own group; B's click accepts it.
+  assert.equal((await lg.joinWith(a.userId, d.userId, no, now)).ok, false);
+  const ra = await lg.joinWith(a.userId, b.userId, no, now);
+  assert.ok(ra.ok, JSON.stringify(ra));
+  const forB = await lg.suggestionsFor(b.userId, no, now);
+  assert.ok(forB.find((x) => x.userId === a.userId)?.asked, 'B sees A asked');
+  assert.ok((await lg.joinWith(b.userId, a.userId, no, now)).ok);
+  const groups = await lg.myGroups(b.userId);
+  assert.ok(groups.some((g) => g.ownerUserId === a.userId && !g.pending), 'B is in A’s group');
+});
+
+test('co-stream signals are client claims: a guessed instance hash surfaces no stranger, a clan-only stream never shows by a match, hashes are capped', async () => {
+  await stored('true');
+  const live = await import('../src/lib/liveStream.ts');
+  const [clanA] = await db.insert(s.clans).values({ name: 'Sig Clan A', slug: `sig-a-${n}` }).returning();
+  const [clanB] = await db.insert(s.clans).values({ name: 'Sig Clan B', slug: `sig-b-${n}` }).returning();
+  const me = await player('Cap Me');
+  const mate = await player('Cap Mate');
+  const stranger = await player('Cap Stranger');
+  const hidden = await player('Cap Hidden');
+  const I = '1111222233334444';
+  const P = '5555666677778888';
+  const now = Date.now();
+  const t0 = now - 30_000;
+  for (const [who, grp, clanId, vis] of [
+    [me, [P, I], clanA.id, 'public'],
+    [mate, ['', I], clanA.id, 'public'],
+    [stranger, ['', I], clanB.id, 'public'],
+    [hidden, [P, ''], clanA.id, 'clan'],
+  ] as const) {
+    assert.ok((await live.storeLiveBatch({ startMs: t0, seq: 0, end: false, key: true }, who.userId, who.accountId, clanId, reelBatch(t0, [...grp] as [string, string]), now)).ok);
+    await db.update(s.replayStreams).set({ visibility: vis, delayMs: 0, clanId }).where(eqUser(who.userId));
+  }
+  const inside = async () => true;
+  const got = (await lg.suggestionsFor(me.userId, inside, now)).filter((x) => x.match);
+  // The in-clan instance mate only: not the other clan's stream with the same (guessable) instance hash, and not the
+  // clan-only stream sharing the party hash, even for an insider.
+  assert.deepEqual(got.map((x) => [x.userId, x.match]), [[mate.userId, 'instance']]);
+  assert.deepEqual(Object.keys(got[0]).sort(), ['asked', 'match', 'name', 'userId'], 'a name and "may be with you": nothing of where');
+  assert.deepEqual((await lg.suggestionsFor(stranger.userId, inside, now)).filter((x) => x.match), []);
+  // A stream sending many hashes keeps only the first few.
+  const spam = await player('Cap Spam');
+  for (let i = 0; i < 8; i++) {
+    const h = (k: number) => `${String(i)}${k}`.padStart(16, 'a');
+    assert.ok((await live.storeLiveBatch({ startMs: t0, seq: i, end: false, key: true }, spam.userId, spam.accountId, null, reelBatch(t0 + i * 3000, [h(1), h(2)]), now)).ok);
+  }
+  const rows = await db.select().from(s.replayStreamSignals).where(sqlEq(s.replayStreamSignals.userId, spam.userId));
+  assert.equal(rows.length, 4);
+});
+
+test('overlays seen but not drawn: kept per recording for its streamer, counted per overlay without who, each person once', async () => {
+  await stored('true');
+  const live = await import('../src/lib/liveStream.ts');
+  const og = await import('../src/lib/overlayGaps.ts');
+  const a = await player('Ov Alpha');
+  const b = await player('Ov Bravo');
+  const now = Date.now();
+  const ov = ['Quest Helper/QuestHelperOverlay', 'Ground Items/GroundItemsOverlay', 'Tick Counter/TickCounterOverlay'];
+  const send = (who: { userId: number; accountId: number }, start: number, seq: number, list: string[]) =>
+    live.storeLiveBatch({ startMs: start, seq, end: false, key: true }, who.userId, who.accountId, null, reelBatch(now - 20_000 + seq * 3000, ['', ''], list), now);
+  assert.ok((await send(a, now - 20_000, 0, ov)).ok);
+  assert.ok((await send(a, now - 20_000, 1, ov)).ok, 'the same stream again: no new count');
+  assert.ok((await send(b, now - 21_000, 0, ov.slice(0, 1))).ok);
+  const [sa] = await db.select().from(s.replayStreams).where(eqUser(a.userId));
+  assert.deepEqual(sa.overlaysMissing, ['Quest Helper/QuestHelperOverlay', 'Tick Counter/TickCounterOverlay']);
+  assert.deepEqual(await og.ownOverlayNote({ stream: sa.id }, a.userId), ['Quest Helper', 'Tick Counter']);
+  assert.deepEqual(await og.ownOverlayNote({ stream: sa.id }, b.userId), [], 'never someone else’s');
+  // A second stream of A's (a new go-live): a recording more, not a person more.
+  await db.update(s.replayStreams).set({ endedAt: new Date() }).where(eqUser(a.userId));
+  assert.ok((await send(a, now - 5_000, 0, ov.slice(0, 1))).ok);
+  const rows = await og.overlayGaps();
+  assert.deepEqual(
+    rows.map((r) => [r.overlay, r.users, r.recordings]),
+    [
+      ['Quest Helper/QuestHelperOverlay', 2, 3],
+      ['Tick Counter/TickCounterOverlay', 1, 1],
+    ],
+  );
+  // The table holds no user column at all.
+  const cols = await pool.query(`SELECT column_name FROM information_schema.columns WHERE table_name = 'replay_overlay_gaps'`);
+  assert.deepEqual(cols.rows.map((r: { column_name: string }) => r.column_name).sort(), ['last_seen_at', 'overlay', 'recordings', 'users']);
+  // The staff page: platform staff only.
+  const page = await import('../src/app/staff/overlays/page.tsx');
+  await assert.rejects(() => callPage(() => page.default(), a.userId), /NEXT_HTTP_ERROR_FALLBACK;404|NEXT_NOT_FOUND/);
+  const staff = await player('Ov Staff', 'support');
+  const { apexHosts } = await import('../src/lib/apexHost.ts');
+  let shown: unknown = null;
+  await callRoute(
+    (async () => {
+      shown = await page.default();
+      return new Response('{}');
+    }) as never,
+    { userId: staff.userId, method: 'GET', headers: { host: apexHosts()[0] } },
+  );
+  assert.ok(shown, 'staff on the apex see it');
 });

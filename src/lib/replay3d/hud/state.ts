@@ -47,6 +47,8 @@ export interface HudState {
   orbs: HudOrbs | null;
   /** Experience gained this tick (empty on most ticks). */
   xp: readonly HudXpDrop[];
+  /** On a window's first tick: the drops of the ticks just before it (negative ticks), still on screen. */
+  xpEarly?: readonly HudXpEvent[];
   /** The side tab the player had open (varc 171: 0 combat ... 3 inventory, 4 equipment, 5 prayer, 6 spellbook), -1 unknown. */
   openTab: number;
   /** The bank PIN was open (newer recordings say only that, never what it showed): drawn empty (pinScreen.ts). */
@@ -113,6 +115,20 @@ export interface HudInteract {
   dragged: { x: number; y: number; id: number } | null;
   /** The mouse button was held (newer recordings): an item pressed and not yet dragged shows faded in its slot. */
   held?: boolean;
+  /** The open menu's sub-menus (newer recordings, only when it has any). */
+  sub?: HudSubMenu;
+}
+
+/**
+ * Sub-menus of the open menu ("Teleport" on a Giantsoul amulet opens a second box beside its row): the
+ * menu's width as the client sized it (room for the arrow), the rows (top first) that open one, and the one
+ * showing: its parent row, the client's own box (x, y, w, h on the canvas; w 0 when it never said) and each
+ * [option, target] top first.
+ */
+export interface HudSubMenu {
+  width: number;
+  rows: readonly number[];
+  open: { row: number; x: number; y: number; w: number; h: number; entries: readonly (readonly [string, string])[] } | null;
 }
 
 /** `mus`: the track (varp 3883 as recorded), the music, sound effect and area sound volumes, and the master volume (varp 3796). */
@@ -289,7 +305,31 @@ export function parseUiItems(v: unknown, bound = UI_BOUND, itemModel = 0): SideI
       else if (k > 6 || k < 0 || (k === 1 && typeof e[10] !== 'string')) noteProblem('interface_unknown', `kind ${k}`);
     }
   }
-  return items;
+  return withEngineText(items);
+}
+
+/**
+ * Text the client writes in parts it gives a content type (the logout tab's "World Switcher" button, 206, and its
+ * "Click here to logout" panel, 205): bold 12, white, shadowed, centred. Reel recorded such a part as an engine
+ * part only, so its text was lost; newer Reel sends the text too (a text part on the same box), drawn as sent.
+ */
+export const ENGINE_TEXT: ReadonlyMap<number, string> = new Map([
+  [205, 'Click here to logout'],
+  [206, 'World Switcher'],
+]);
+
+/** The engine parts' text (ENGINE_TEXT) added after each, unless a text part already sits on the same box. */
+export function withEngineText(items: SideItem[]): SideItem[] {
+  if (!items.some((it) => it.k === 'engine' && ENGINE_TEXT.has(it.content))) return items;
+  const out: SideItem[] = [];
+  for (const it of items) {
+    out.push(it);
+    if (it.k !== 'engine') continue;
+    const text = ENGINE_TEXT.get(it.content);
+    if (!text || items.some((t) => t.k === 'text' && t.x === it.x && t.y === it.y && t.w === it.w && t.h === it.h)) continue;
+    out.push({ k: 'text', x: it.x, y: it.y, w: it.w, h: it.h, font: 496, colour: 0xffffff, xAlign: 1, yAlign: 1, shadow: true, text });
+  }
+  return out;
 }
 
 /** The boss health bar at the top (interface 303): it fades in and out as a whole. */
@@ -356,6 +396,8 @@ export interface HudChatLine {
   text: string;
   /** Epoch ms it arrived (the frame that brought it, or its own when the line carries one): Chat Timestamps' time. */
   ms?: number;
+  /** The friends chat or clan channel it came in on (newer recordings, the line's 5th element): drawn as "[The AFK Spot]" before it. */
+  channel?: string;
 }
 
 /** Chat lines kept (the chatbox shows the last few that fit). */
@@ -465,6 +507,25 @@ export function parseXp(v: unknown): HudXpDrop[] {
   return out;
 }
 
+/**
+ * A window's first frame's `xpb` (lib/replaySessionRules assembleWindow): the gains of the ticks before it,
+ * each with how many ticks before the frame (1 the tick before), oldest first. At most 64 ticks back.
+ */
+export function parseEarlyXp(frame: readonly unknown[] | undefined): { before: number; drops: HudXpDrop[] }[] {
+  const ui = frame?.[5];
+  const v = ui && typeof ui === 'object' && !Array.isArray(ui) ? (ui as Record<string, unknown>).xpb : undefined;
+  const f0 = frame?.[0];
+  if (!Array.isArray(v) || typeof f0 !== 'number' || !Number.isFinite(f0)) return [];
+  const out: { before: number; drops: HudXpDrop[] }[] = [];
+  for (const e of v.slice(-16)) {
+    if (!Array.isArray(e) || typeof e[0] !== 'number' || !Number.isFinite(e[0]) || e[0] >= f0) continue;
+    const before = Math.round((f0 - e[0]) / 600);
+    const drops = parseXp(e.slice(1));
+    if (before >= 1 && before <= 64 && drops.length) out.push({ before, drops });
+  }
+  return out;
+}
+
 /** The `ui` element of a frame (index 5), or undefined. */
 export function framePatch(frame: readonly unknown[] | undefined): HudPatch | undefined {
   const ui = frame?.[5];
@@ -552,7 +613,9 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
       if (!Array.isArray(l) || typeof l[2] !== 'string') continue;
       // A line carried from before a live window may bring its own time (a 4th element).
       const at = typeof l[3] === 'number' && Number.isFinite(l[3]) ? l[3] : ms;
-      lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 32) : '', text: l[2].slice(0, 200), ...(at !== undefined ? { ms: at } : {}) });
+      // The name with its rank and account icons (<img=n>) in newer recordings; the channel (5th element) when it came in one.
+      const channel = typeof l[4] === 'string' && l[4] ? l[4].replace(/<[^>]*>/g, '').slice(0, 40) : '';
+      lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 64) : '', text: l[2].slice(0, 200), ...(at !== undefined ? { ms: at } : {}), ...(channel ? { channel } : {}) });
     }
     if (lines.length) next.chat = [...prev.chat, ...lines].slice(-CHAT_KEEP);
   }
@@ -586,6 +649,8 @@ export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[]
   let s = EMPTY_HUD;
   frames.forEach((f, i) => out.push((s = withMe(applyHudPatch(s, framePatch(f), i, npcIndexOf(f), frameMs(f)), f))));
   steadyRebuilds(out);
+  const early = parseEarlyXp(frames[0]);
+  if (early.length && out[0]) out[0] = { ...out[0], xpEarly: early.flatMap((e) => e.drops.map((d) => ({ ...d, tick: -e.before }))) };
   // Scrolling between ticks rides the frame after: kept on the tick it follows.
   for (let i = 0; i + 1 < out.length; i++) {
     if (!out[i].scroll?.length) continue;
@@ -643,14 +708,38 @@ export function spliceLists(lists: Map<string, unknown[]>, change: Record<string
 const pair = (a: unknown, b: unknown): [string, string] => [typeof a === 'string' ? a.slice(0, 200) : '', typeof b === 'string' ? b.slice(0, 200) : ''];
 const spot = (v: unknown) => (Array.isArray(v) && v.length >= 3 ? { x: clampInt(v[0], -UI_BOUND, UI_BOUND), y: clampInt(v[1], -UI_BOUND, UI_BOUND), id: int(v[2], -1) } : null);
 
-/** One `ix` sample's state ([menu [x, y] or 0, entries, [option, target, ...], selected or 0, dragged or 0]), or null when it isn't one. */
-export function parseInteract(v: unknown): HudInteract | null {
-  if (!Array.isArray(v) || v.length < 5 || !Array.isArray(v[2])) return null;
-  const texts = v[2].slice(0, 2 * MAX_MENU_ENTRIES);
+const pairsOf = (v: unknown[]): [string, string][] => {
+  const texts = v.slice(0, 2 * MAX_MENU_ENTRIES);
   const pairs: [string, string][] = [];
   for (let i = 0; i + 1 < texts.length; i += 2) pairs.push(pair(texts[i], texts[i + 1]));
+  return pairs;
+};
+
+/** An `ix` sample's sub-menus ([menu width, [rows], [row, x, y, w, h, [option, target, ...]] or 0]), or undefined (older recordings). */
+export function parseSubMenu(v: unknown): HudSubMenu | undefined {
+  if (!Array.isArray(v) || v.length < 3 || !Array.isArray(v[1])) return undefined;
+  const rows = v[1].slice(0, MAX_MENU_ENTRIES).map((r) => int(r, -1)).filter((r) => r >= 0 && r < MAX_MENU_ENTRIES);
+  const o = v[2];
+  const open = Array.isArray(o) && o.length >= 6 && Array.isArray(o[5])
+    ? {
+        row: clampInt(o[0], 0, MAX_MENU_ENTRIES),
+        x: clampInt(o[1], -UI_BOUND, UI_BOUND),
+        y: clampInt(o[2], -UI_BOUND, UI_BOUND),
+        w: clampInt(o[3], 0, UI_BOUND),
+        h: clampInt(o[4], 0, UI_BOUND),
+        entries: pairsOf(o[5]),
+      }
+    : null;
+  return { width: clampInt(v[0], 0, UI_BOUND), rows, open };
+}
+
+/** One `ix` sample's state ([menu [x, y] or 0, entries, [option, target, ...], selected or 0, dragged or 0, button, sub-menus]), or null when it isn't one. */
+export function parseInteract(v: unknown): HudInteract | null {
+  if (!Array.isArray(v) || v.length < 5 || !Array.isArray(v[2])) return null;
+  const pairs = pairsOf(v[2]);
   const m = v[0];
   const open = Array.isArray(m) && m.length >= 2;
+  const sub = open ? parseSubMenu(v[6]) : undefined;
   return {
     menu: open ? { x: clampInt(m[0], -UI_BOUND, UI_BOUND), y: clampInt(m[1], -UI_BOUND, UI_BOUND), entries: pairs } : null,
     count: clampInt(v[1], 0, 1 << 16),
@@ -658,6 +747,7 @@ export function parseInteract(v: unknown): HudInteract | null {
     selected: spot(v[3]),
     dragged: spot(v[4]),
     ...(typeof v[5] === 'number' && v[5] !== 0 ? { held: true } : {}),
+    ...(sub ? { sub } : {}),
   };
 }
 
@@ -926,6 +1016,8 @@ export function recentXp(timeline: readonly HudState[], index: number, window = 
   const out: HudXpEvent[] = [];
   const at = Math.floor(index);
   const end = Math.min(at, timeline.length - 1);
+  // A window's first tick carries the drops just before it (negative ticks).
+  for (const d of timeline[0]?.xpEarly ?? []) if (d.tick >= at - window + 1 && d.tick <= end) out.push(d);
   for (let i = Math.max(0, at - window + 1); i <= end; i++) for (const d of timeline[i].xp) out.push({ ...d, tick: i });
   return out;
 }

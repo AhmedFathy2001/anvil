@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { chatboxPieces, DEFAULT_CHATBOX, foldChatbox, formatTimestamp, liveChat, type ChatboxSettings } from '../src/lib/replay3d/hud/chatbox.ts';
+import { gameMessageText } from '../src/lib/replay3d/hud/chatTags.ts';
 import { hudTimeline, type HudChatLine, type SideItem } from '../src/lib/replay3d/hud/state.ts';
 
 /** A font measuring 6 pixels a character (tags take none), wrapping at spaces like the client. */
@@ -103,4 +104,23 @@ test('state: each chat line keeps the epoch ms of the frame that brought it (or 
   const tl = hudTimeline(frames);
   assert.deepEqual(tl[1].chat.map((l) => l.ms), [1234, 5600]);
   assert.equal(tl[1].chatbox?.timestamp?.format, '[HH:mm]');
+});
+
+test('a combat task line: its CA_ID marker never drawn, the task name in green (darker on the parchment box)', () => {
+  const line = "CA_ID:594|Congratulations, you've completed an easy combat task: @ach_comp@Elemental Company</col> (1 point).";
+  assert.equal(gameMessageText(line), "Congratulations, you've completed an easy combat task: <col=06600c>Elemental Company</col> (1 point).");
+  assert.equal(gameMessageText(line, true), "Congratulations, you've completed an easy combat task: <col=0dc10d>Elemental Company</col> (1 point).");
+  // An older line without the colour mark: the name coloured all the same.
+  assert.equal(
+    gameMessageText("CA_ID:12|Congratulations, you've completed a hard combat task: Whack-a-Mole (3 points)."),
+    "Congratulations, you've completed a hard combat task: <col=06600c>Whack-a-Mole</col> (3 points).",
+  );
+  // Another feature's marker: dropped, the text as it is.
+  assert.equal(gameMessageText('LEAGUE_ID:7|You have unlocked a relic.'), 'You have unlocked a relic.');
+  // No marker: untouched, even if it reads like one later on.
+  assert.equal(gameMessageText('You say CA_ID:1|hi'), 'You say CA_ID:1|hi');
+  const s: ChatboxSettings = { ...DEFAULT_CHATBOX, me: 'dead person' };
+  const t = texts(chatboxPieces([{ type: 0, name: '', text: line, ms: at }], s, font, 0, 374));
+  assert.ok(!t.some((x) => x.text.includes('CA_ID')));
+  assert.ok(t.some((x) => x.text.includes('<col=06600c>Elemental Company</col>')));
 });

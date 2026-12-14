@@ -11,7 +11,7 @@ import type { StreamChannel } from '@/lib/liveLayer/embed';
 import type { StreamState } from '@/lib/liveStream';
 import { isStreamKey } from '@/lib/liveStreamRules';
 import type { EndedStream, LiveWho } from '@/lib/liveViewerMeta';
-import { isNameRef } from '@/lib/liveViewerRules';
+import { followNameOf, isNameRef } from '@/lib/liveViewerRules';
 import { requireRecording } from '@/lib/recordingSwitch';
 
 type Params = { params: Promise<{ key: string }>; searchParams?: Promise<{ embed?: string }> };
@@ -57,6 +57,8 @@ export default async function LivePage({ params, searchParams }: Params) {
         // The streamer or one of their mods: the host bar (read here; its route checks again).
         const hv = await (await import('@/lib/liveHost')).hostView(stream, userId).catch(() => null);
         host = hv ? { ...hv, publicReplay: stream.publicReplay } : null;
+        // The streamer alone: the plugins on their screen not shown here yet (never to viewers or mods).
+        if (host && hv?.role === 'owner' && userId === stream.userId) host.notDrawn = (await import('@/lib/replay3d/overlays/overlayMap')).pluginsNotDrawn(stream.overlaysMissing ?? []);
         who = await (await import('@/lib/liveViewerMeta')).liveWho(stream, userId, viewerIsClanInsider).catch(() => null);
         if (!state.over) channels = await (await import('@/lib/liveLayer/channels')).streamChannels(stream);
         youtubeVideoId = stream.youtubeVideoId ?? null;
@@ -86,6 +88,8 @@ export default async function LivePage({ params, searchParams }: Params) {
       console.error('[live] page', e);
     }
   }
+  // Reached by the streamer's name: the page follows them to their next stream (never a link-only key).
+  const followName = followNameOf(key, isStreamKey(key));
   if (!state && offline?.who) return <LiveOffline name={offline.ref.name} who={offline.who} last={offline.last} signedIn={signedIn} />;
   if (!state) {
     return (
@@ -99,6 +103,7 @@ export default async function LivePage({ params, searchParams }: Params) {
     );
   }
   // Framed in a broadcast: the picture alone, no layer, header, rail or voice.
-  if (embed) return <LivePlayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} embed />;
-  return <LiveWithLayer initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} channels={channels} youtubeVideoId={youtubeVideoId} InstantReplay={InstantReplayPopover} notes={notes} boards={boards} />;
+  // Keyed by the stream: the streamer's next stream (useNextStream re-renders this page) starts from nothing.
+  if (embed) return <LivePlayer key={state.key} initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} embed followName={followName} />;
+  return <LiveWithLayer key={state.key} followName={followName} initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} channels={channels} youtubeVideoId={youtubeVideoId} InstantReplay={InstantReplayPopover} notes={notes} boards={boards} />;
 }

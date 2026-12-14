@@ -173,6 +173,22 @@ export function frameDiff(shown: readonly unknown[][], next: readonly unknown[][
   return { dropped, added };
 }
 
+/**
+ * New ticks are added to the scene on screen in runs, not one batch at a time: each addition works the
+ * whole held replay out again (its timeline, overlays, interface), a long task on a slow machine, and
+ * batches come every tick over the push socket. While the scene still holds more than LIVE_EXTEND_LEAD_MS
+ * ahead of the picture, what came waits, at most LIVE_EXTEND_EVERY_MS since the last addition. The
+ * normal buffer (3 s) then takes ticks about every 1.5 s; Low latency's (1 s) at once, as before.
+ */
+export const LIVE_EXTEND_EVERY_MS = 1_800;
+export const LIVE_EXTEND_LEAD_MS = 1_500;
+
+/** How long new ticks may wait before they're added (0: now). `leadMs`: the scene's newest tick less the picture's; `sinceMs`: since the last addition. */
+export function extendWait(leadMs: number, sinceMs: number): number {
+  if (!(leadMs > LIVE_EXTEND_LEAD_MS) || !(sinceMs < LIVE_EXTEND_EVERY_MS)) return 0;
+  return Math.ceil(Math.min(LIVE_EXTEND_EVERY_MS - sinceMs, leadMs - LIVE_EXTEND_LEAD_MS));
+}
+
 /** Where to cut the held replay back to, keeping a little before the picture. Null: nothing to cut yet. */
 export function trimFrom(firstMs: number, newestMs: number, playheadMs: number): number | null {
   if (newestMs - firstMs <= LIVE_HOLD_MS) return null;

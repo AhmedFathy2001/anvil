@@ -4,7 +4,8 @@
  * Copyright (c) 2023, dennisdev; Copyright (c) 2022, Abex; Copyright (c) 2022, Mark.
  * Licence text in THIRD_PARTY_NOTICES.md. Changed: draws into a plain pixel array, visits the locs
  * row by row as the client does, and keeps the wall and door marks apart as well (`lines`) so a
- * zoomed-out minimap can still show them (hud/modern.ts).
+ * zoomed-out minimap can still show them (hud/modern.ts), and takes the locs a recording says came or went
+ * after the map loaded (`changes`) in place of the map's own, as the client's scene holds them.
  */
 import { LocModelType } from "../config/loctype/LocModelType";
 import type { LocTypeLoader } from "../config/loctype/LocTypeLoader";
@@ -37,6 +38,38 @@ const tileRotation2D = [
 ];
 
 /** The client's minimap image of a scene: 4 pixels a tile, north up, row 0 at the north edge. */
+/**
+ * A loc that came after the map loaded or a map loc that went since, in the scene's tiles: its origin
+ * (south-west) tile, level, shape and quarter turns.
+ */
+export interface SceneLocChange {
+    id: number;
+    tileX: number;
+    tileY: number;
+    level: number;
+    type: number;
+    rotation: number;
+}
+
+/** What changed in the scene since it loaded: locs that came (`added`) and map locs that went (`removed`). */
+export interface MinimapLocChanges {
+    added: readonly SceneLocChange[];
+    removed: readonly SceneLocChange[];
+}
+
+/** The scene layer a shape is held in: 0 wall, 1 wall decoration, 2 scenery (diagonal walls too), 3 floor decoration. */
+export function locLayer(type: number): number {
+    return type <= 3 ? 0 : type <= 8 ? 1 : type <= 21 ? 2 : 3;
+}
+
+/** The loc a slot holds as drawn: the map's own, or what a recorded change put there. */
+interface SlotLoc {
+    id: number;
+    type: number;
+    rotation: number;
+    interactive: boolean;
+}
+
 export class MinimapRenderer {
     /**
      * After renderMinimap: the wall and door marks of the image alone (their colour where one shows
@@ -49,7 +82,31 @@ export class MinimapRenderer {
         readonly mapScenes: IndexedSprite[],
     ) {}
 
-    renderMinimap(scene: Scene, level: number): Int32Array {
+    /** Per slot (level, tile, layer): the loc a recorded change put there, or null where a map loc went. */
+    private changed = new Map<string, { loc: SlotLoc | null; gone: number }>();
+
+    renderMinimap(scene: Scene, level: number, changes?: MinimapLocChanges): Int32Array {
+        this.changed = new Map();
+        if (changes) {
+            // A loc that came takes its slot whatever the map had there; a map loc that went leaves it empty.
+            for (const r of changes.removed) {
+                this.changed.set(`${r.level},${r.tileX},${r.tileY},${locLayer(r.type)}`, { loc: null, gone: r.id });
+            }
+            for (const a of changes.added) {
+                const layer = locLayer(a.type);
+                if (layer === 1) continue;
+                let interactive = false;
+                try {
+                    interactive = this.locTypeLoader.load(a.id).isInteractive !== 0;
+                } catch {
+                    continue;
+                }
+                this.changed.set(`${a.level},${a.tileX},${a.tileY},${layer}`, {
+                    loc: { id: a.id, type: a.type, rotation: a.rotation, interactive },
+                    gone: -1,
+                });
+            }
+        }
         const width = scene.sizeX * 4;
         const height = scene.sizeY * 4;
         const pixels = new Int32Array(width * height);
@@ -212,14 +269,10 @@ export class MinimapRenderer {
                 lines[i] = rgb;
             }
         };
-        const wallTag = scene.getWallTag(level, tileX, tileY);
-        if (wallTag !== BigInt(0)) {
-            const locFlags = scene.getLocFlags(level, tileX, tileY, wallTag);
-            const rotation = (locFlags >> 6) & 0x3;
-            const type = locFlags & 0x1f;
-
-            const locId = getIdFromTag(wallTag);
-            const locType = this.locTypeLoader.load(locId);
+        const wall = this.slot(scene, level, tileX, tileY, 0);
+        if (wall) {
+            const { rotation, type } = wall;
+            const locType = this.locTypeLoader.load(wall.id);
 
             if (locType.mapSceneId !== -1) {
                 const mapScene = this.mapScenes[locType.mapSceneId];
@@ -229,10 +282,7 @@ export class MinimapRenderer {
                     mapScene.drawAt(tileX * 4 + x, y + (scene.sizeY - tileY - locType.sizeY) * 4);
                 }
             } else {
-                rgb = wallRgb;
-                if (isEntityInteractive(wallTag)) {
-                    rgb = wallInteractiveRgb;
-                }
+                rgb = wall.interactive ? wallInteractiveRgb : wallRgb;
 
                 const offset = tileX * 4 + (scene.sizeY - 1 - tileY) * width * 4;
                 if (type === LocModelType.WALL || type === LocModelType.WALL_CORNER) {
@@ -297,14 +347,10 @@ export class MinimapRenderer {
             }
         }
 
-        const locTag = scene.getLocTag(level, tileX, tileY);
-        if (locTag !== BigInt(0)) {
-            const locFlags = scene.getLocFlags(level, tileX, tileY, locTag);
-            const rotation = (locFlags >> 6) & 0x3;
-            const type = locFlags & 0x1f;
-
-            const locId = getIdFromTag(locTag);
-            const locType = this.locTypeLoader.load(locId);
+        const loc = this.slot(scene, level, tileX, tileY, 2);
+        if (loc) {
+            const { rotation, type } = loc;
+            const locType = this.locTypeLoader.load(loc.id);
 
             if (locType.mapSceneId !== -1) {
                 const mapScene = this.mapScenes[locType.mapSceneId];
@@ -314,10 +360,7 @@ export class MinimapRenderer {
                     mapScene.drawAt(tileX * 4 + x, (scene.sizeY - tileY - locType.sizeY) * 4 + y);
                 }
             } else if (type === LocModelType.WALL_DIAGONAL) {
-                rgb = wallRgb;
-                if (isEntityInteractive(locTag)) {
-                    rgb = wallInteractiveRgb;
-                }
+                rgb = loc.interactive ? wallInteractiveRgb : wallRgb;
 
                 const offset = tileX * 4 + (scene.sizeY - 1 - tileY) * width * 4;
                 if (rotation !== 0 && rotation !== 2) {
@@ -334,10 +377,9 @@ export class MinimapRenderer {
             }
         }
 
-        const floorDecorationTag = scene.getFloorDecorationTag(level, tileX, tileY);
-        if (floorDecorationTag !== BigInt(0)) {
-            const locId = getIdFromTag(floorDecorationTag);
-            const locType = this.locTypeLoader.load(locId);
+        const floor = this.slot(scene, level, tileX, tileY, 3);
+        if (floor) {
+            const locType = this.locTypeLoader.load(floor.id);
 
             if (locType.mapSceneId !== -1) {
                 const mapScene = this.mapScenes[locType.mapSceneId];
@@ -348,5 +390,22 @@ export class MinimapRenderer {
                 }
             }
         }
+    }
+
+    /** The loc a slot holds (layer 0 wall, 2 scenery, 3 floor decoration): a recorded change's, else the map's own. */
+    private slot(scene: Scene, level: number, tileX: number, tileY: number, layer: 0 | 2 | 3): SlotLoc | null {
+        const tag =
+            layer === 0
+                ? scene.getWallTag(level, tileX, tileY)
+                : layer === 2
+                  ? scene.getLocTag(level, tileX, tileY)
+                  : scene.getFloorDecorationTag(level, tileX, tileY);
+        const id = tag !== BigInt(0) ? getIdFromTag(tag) : -1;
+        const c = this.changed.get(`${level},${tileX},${tileY},${layer}`);
+        if (c?.loc) return c.loc;
+        // A map loc that went: only the one that was there (another since is the map's again).
+        if (id === -1 || (c && c.gone === id)) return null;
+        const flags = scene.getLocFlags(level, tileX, tileY, tag);
+        return { id, type: flags & 0x1f, rotation: (flags >> 6) & 0x3, interactive: isEntityInteractive(tag) };
     }
 }

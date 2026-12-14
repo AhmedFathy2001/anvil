@@ -82,7 +82,8 @@ export function streamerKit(frames: readonly (readonly unknown[])[], headMs: num
   const eq = items(rawEq, 14);
   const inv = items(latestUi(shown, 'inv'), 28);
   let worn = WORN_SLOTS.filter(([i]) => eq[i].id >= 0).map(([i, slot]) => ({ id: eq[i].id, qty: eq[i].qty, slot }));
-  // The worn container last changed before the ticks held (it comes only when it changes): their look as drawn.
+  // Every key frame carries the worn container whole (Anvil Reel), so the ticks held name it; a tape from before
+  // that, or one that lost its key frame, falls back to their look as drawn (no ammo or ring).
   if (rawEq === undefined && looks) {
     const f = shown[shown.length - 1];
     const me = Array.isArray(f?.[2]) ? (f[2] as unknown[]).find((a): a is unknown[] => Array.isArray(a) && a[0] === 'me') : undefined;

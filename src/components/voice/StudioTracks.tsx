@@ -1,5 +1,6 @@
 'use client';
 
+import { voiceOn } from '@/lib/voice/voiceDropped';
 import { useEffect, useRef, useState } from 'react';
 
 import Slider from '@/components/Slider';
@@ -140,7 +141,7 @@ export default function StudioTracks({ clock, total, settings, onChange, voiceKi
               </section>
             );
           })}
-          <p className="mt-1 text-[11px] leading-snug text-text-dim">Mic and PC audio show for replays cut from a recorded session that had voice. They play at normal speed only: slowed or sped-up stretches leave them out.</p>
+          {voiceOn() && <p className="mt-1 text-[11px] leading-snug text-text-dim">Mic and PC audio show for replays cut from a recorded session that had voice. They play at normal speed only: slowed or sped-up stretches leave them out.</p>}
         </div>
       )}
     </div>

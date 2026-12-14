@@ -2,6 +2,7 @@ import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
 import LiveAvatar from '@/components/live/LiveAvatar';
 import LiveFollowButton from '@/components/live/LiveFollowButton';
+import NextStreamWatch from '@/components/live/NextStreamWatch';
 import type { EndedStream, LiveWho } from '@/lib/liveViewerMeta';
 
 function ago(ms: number): string {
@@ -23,6 +24,7 @@ export default function LiveOffline({ name, who, last, signedIn }: { name: strin
   const now = Date.now();
   return (
     <main className="mx-auto w-full max-w-2xl px-4 py-12" data-testid="live-offline">
+      <NextStreamWatch name={name} />
       <div className="rounded-xl border border-card-border bg-card-bg p-6">
         <div className="flex flex-wrap items-center gap-4">
           <LiveAvatar name={who.rsn} avatar={who.avatar} rankIcon={who.rankIcon} size={64} />

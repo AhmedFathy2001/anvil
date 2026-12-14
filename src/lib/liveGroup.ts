@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, gte, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, players, replayStreamGroupMembers, replayStreamGroups, replayStreams, users } from '@/db/schema';
+import { accounts, players, replayStreamGroupMembers, replayStreamGroups, replayStreams, replayStreamSignals, users } from '@/db/schema';
 import { streamChannels } from '@/lib/liveLayer/channels';
 import { pickChannel } from '@/lib/liveLayer/embed';
 import { streamFeed, streamWindow, type FeedBatch, type StreamFeed, type StreamRow } from '@/lib/liveStream';
@@ -12,15 +12,19 @@ import {
   coStreamSuggestions,
   groupView,
   readGroupKind,
+  signalMatch,
   type GroupKind,
   type GroupMemberIn,
   type GroupMemberView,
   type GroupVideo,
+  type SignalKind,
+  type SignalMatch,
+  type StreamSignal,
   type SuggestIn,
 } from '@/lib/liveGroupRules';
 import { LIVE_IDLE_MS, liveGate, readLiveVisibility, streamLive, type FeedCursor } from '@/lib/liveStreamRules';
-import { trailAt } from '@/lib/reelBrowseRules';
-import { alignTapes, stripPlayer, tickNumbers, type GroupTape } from '@/lib/replay3d/groupMerge';
+import { livePaused, trailAt } from '@/lib/reelBrowseRules';
+import { alignTapes, keysByName, stripPlayer, tickNumbers, type GroupTape } from '@/lib/replay3d/groupMerge';
 import type { LooseReplay } from '@/lib/replaySessionRules';
 
 /**
@@ -75,6 +79,13 @@ export async function inviteToGroup(ownerUserId: number, key: string, name: stri
   if (!g || g.ownerUserId !== ownerUserId || g.endedAt) return { ok: false, status: 404, error: 'Not found' };
   const userId = await userByCharacter(name);
   if (userId == null) return { ok: false, status: 404, error: 'No verified character by that name on Anvil.' };
+  return inviteUser(g, userId, side);
+}
+
+/** Asks one login into a group (the owner's ask, checked by the caller). */
+async function inviteUser(g: GroupRow, userId: number, side: number): Promise<GroupResult> {
+  const key = g.key;
+  const ownerUserId = g.ownerUserId;
   const members = await db.select({ userId: replayStreamGroupMembers.userId }).from(replayStreamGroupMembers).where(eq(replayStreamGroupMembers.groupId, g.id));
   if (members.some((m) => m.userId === userId)) return { ok: true, key };
   if (members.length >= GROUP_MAX_MEMBERS) return { ok: false, status: 400, error: `A group holds ${GROUP_MAX_MEMBERS} players at most.` };
@@ -228,7 +239,7 @@ async function groupMembers(g: GroupRow, now: number): Promise<GroupMembers> {
         name: row?.rsn ?? names.get(r.userId) ?? 'Player',
         side: r.side,
         ownerHidden: !!(r.pBanned || r.uBanned) || !!row?.ownerHidden,
-        stream: row ? { key: row.key, delayMs: row.delayMs, visibility: readLiveVisibility(row.visibility), clanId: row.clanId, ownerUserId: row.userId, ownerHidden: row.ownerHidden } : null,
+        stream: row ? { key: row.key, delayMs: row.delayMs, visibility: readLiveVisibility(row.visibility), clanId: row.clanId, ownerUserId: row.userId, ownerHidden: row.ownerHidden, paused: livePaused({ trail: row.activityTrail, delayMs: row.delayMs }, now) } : null,
         video: videos[i],
         row,
       };
@@ -284,7 +295,7 @@ export async function groupState(g: GroupRow, viewerUserId: number | null, insid
 const STRIP_KEY_TTL_MS = 20_000;
 /** The stretch the alignment for it reads (ms before the held edge). */
 const STRIP_WINDOW_MS = 30_000;
-const stripKeys = new Map<string, { key: string | null; at: number }>();
+const stripKeys = new Map<string, { keys: string[]; at: number }>();
 
 const tapeOf = (id: string, name: string, r: LooseReplay | null): GroupTape | null => {
   const frames = r && Array.isArray(r.frames) ? (r.frames.filter((f) => Array.isArray(f) && typeof f[0] === 'number') as unknown[][]) : [];
@@ -292,27 +303,28 @@ const tapeOf = (id: string, name: string, r: LooseReplay | null): GroupTape | nu
 };
 
 /**
- * The key a hidden member goes by in a shown member's tape (p<index>), found by lining the two tapes up
- * (lib/replay3d/groupMerge) over the last STRIP_WINDOW_MS behind the held edge; cached a little. Null when
- * the shown tape never saw them, or their stream holds nothing to line up with (their name still strips them).
+ * The keys a hidden member goes by in a shown member's tape (p<index>), over the last STRIP_WINDOW_MS behind the
+ * held edge: by the name Player Indicators gives them there (the window's first tick carries `pi` whole), and by
+ * lining the two tapes up (lib/replay3d/groupMerge). Cached a little, so a feed of a few ticks with no name in
+ * them still strips them. Empty when the shown tape never saw them (their name still strips them).
  */
-async function hiddenKeyIn(shown: StreamRow, hidden: StreamRow, holdMs: number, now: number): Promise<string | null> {
+async function hiddenKeyIn(shown: StreamRow, hidden: StreamRow, holdMs: number, now: number): Promise<string[]> {
   const ck = `${shown.id}:${hidden.id}`;
   const hit = stripKeys.get(ck);
-  if (hit && now - hit.at < STRIP_KEY_TTL_MS) return hit.key;
+  if (hit && now - hit.at < STRIP_KEY_TTL_MS) return hit.keys;
   const gate = Math.min(liveGate(now, holdMs), shown.lastMs);
   const [a, b] = await Promise.all([streamWindow({ ...shown, delayMs: holdMs }, gate - STRIP_WINDOW_MS, gate, now), streamWindow({ ...hidden, delayMs: holdMs }, gate - STRIP_WINDOW_MS, gate, now)]);
   const ta = tapeOf('a', shown.rsn, a);
   const tb = tapeOf('b', hidden.rsn, b);
-  let key: string | null = null;
+  const keys = new Set(ta ? keysByName(ta.frames, hidden.rsn) : []);
   if (ta && tb) {
     const al = alignTapes([ta, tb]);
     const k = al.self.get('b');
-    key = k && !k.startsWith('me@') && al.scene.get('a') === al.scene.get('b') ? k : null;
+    if (k && !k.startsWith('me@') && al.scene.get('a') === al.scene.get('b')) keys.add(k);
   }
   if (stripKeys.size > 2000) stripKeys.clear();
-  stripKeys.set(ck, { key, at: now });
-  return key;
+  stripKeys.set(ck, { keys: [...keys], at: now });
+  return [...keys];
 }
 
 export interface GroupFeedStream extends Omit<StreamFeed, 'viewers'> {
@@ -348,8 +360,11 @@ export async function groupFeed(g: GroupRow, viewerUserId: number | null, inside
     if (feed.join?.frames) lists.push(feed.join.frames as unknown[][]);
     for (const b of feed.batches ?? []) lists.push(b.frames);
     for (const h of hidden) {
-      const key = h.row ? await hiddenKeyIn(m.row, h.row, v.holdMs, now).catch(() => null) : null;
-      for (const frames of lists) stripPlayer(frames, key, h.name);
+      const known = h.row ? await hiddenKeyIn(m.row, h.row, v.holdMs, now).catch(() => [] as string[]) : [];
+      // Every key their name has anywhere in what goes out, stripped from every list (a batch between key frames names nobody).
+      const keys = new Set(known);
+      for (const frames of lists) for (const k of keysByName(frames, h.name)) keys.add(k);
+      for (const frames of lists) stripPlayer(frames, [...keys], h.name);
     }
     const { viewers: _v, ...rest } = feed;
     void _v;
@@ -362,21 +377,68 @@ export async function groupFeed(g: GroupRow, viewerUserId: number | null, inside
  * Who `userId` might co-stream with now (lib/liveGroupRules coStreamSuggestions): from their running stream's
  * region and clan, as of each stream's own delay. Only a suggestion; grouping is asked and accepted.
  */
-export async function suggestionsFor(userId: number, insider: (clanId: number) => Promise<boolean>, now = Date.now()): Promise<{ name: string; userId: number }[]> {
+export interface CoStreamSuggestion {
+  name: string;
+  userId: number;
+  /** Their tape and yours shared a party or instance (lib/liveGroupRules signalMatch): offered as "Join group with X". */
+  match: SignalMatch | null;
+  /** They already asked you into their group: the click accepts it. */
+  asked: boolean;
+}
+
+export async function suggestionsFor(userId: number, insider: (clanId: number) => Promise<boolean>, now = Date.now()): Promise<CoStreamSuggestion[]> {
   const mine = (await runningStreams([userId], now)).get(userId);
-  if (!mine || mine.clanId == null) return [];
+  if (!mine) return [];
   // Clan streams are suggested only to someone still inside that clan.
-  const inside = await insider(mine.clanId).catch(() => false);
-  const rows = await db
-    .select({ s: replayStreams, rsn: accounts.rsn, pBanned: players.banned, uBanned: users.banned })
-    .from(replayStreams)
-    .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
-    .innerJoin(players, eq(players.id, accounts.playerId))
-    .innerJoin(users, eq(users.id, replayStreams.userId))
-    .where(and(eq(replayStreams.clanId, mine.clanId), isNull(replayStreams.endedAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS)), inside ? or(eq(replayStreams.visibility, 'public'), eq(replayStreams.visibility, 'clan')) : eq(replayStreams.visibility, 'public')))
-    .limit(50);
+  const inside = mine.clanId == null ? false : await insider(mine.clanId).catch(() => false);
+  const live = and(isNull(replayStreams.endedAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS)));
+  const rows =
+    mine.clanId == null
+      ? []
+      : await db
+          .select({ s: replayStreams, rsn: accounts.rsn, pBanned: players.banned, uBanned: users.banned })
+          .from(replayStreams)
+          .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
+          .innerJoin(players, eq(players.id, accounts.playerId))
+          .innerJoin(users, eq(users.id, replayStreams.userId))
+          .where(and(eq(replayStreams.clanId, mine.clanId), live, inside ? or(eq(replayStreams.visibility, 'public'), eq(replayStreams.visibility, 'clan')) : eq(replayStreams.visibility, 'public')))
+          .limit(50);
+  // Streams whose tapes carried one of this stream's party or instance hashes, each as of its own delay.
+  const mySignals = (await db.select().from(replayStreamSignals).where(eq(replayStreamSignals.streamId, mine.id)).limit(200)).map((r) => ({ kind: r.kind as SignalKind, hash: r.hash, firstMs: r.firstMs, lastMs: r.lastMs }));
+  const shared = mySignals.length
+    ? await db
+        .select({ sig: replayStreamSignals, s: replayStreams, rsn: accounts.rsn, pBanned: players.banned, uBanned: users.banned })
+        .from(replayStreamSignals)
+        .innerJoin(replayStreams, eq(replayStreams.id, replayStreamSignals.streamId))
+        .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
+        .innerJoin(players, eq(players.id, accounts.playerId))
+        .innerJoin(users, eq(users.id, replayStreams.userId))
+        .where(and(or(...mySignals.map((m) => and(eq(replayStreamSignals.kind, m.kind), eq(replayStreamSignals.hash, m.hash)))), ne(replayStreamSignals.streamId, mine.id), ne(replayStreams.userId, userId), eq(replayStreams.visibility, 'public'), live))
+        .limit(200)
+    : [];
+  const theirs = new Map<number, { row: (typeof shared)[number]; sigs: StreamSignal[] }>();
+  for (const r of shared) {
+    const gate = liveGate(now, r.s.delayMs);
+    if (r.sig.firstMs > gate) continue;
+    // A match surfaces only a public stream (liveGroupRules signalMatchAllowed, which also keeps instance matches in-clan).
+    if (r.s.visibility !== 'public') continue;
+    const e = theirs.get(r.s.userId) ?? { row: r, sigs: [] };
+    e.sigs.push({ kind: r.sig.kind as SignalKind, hash: r.sig.hash, firstMs: r.sig.firstMs, lastMs: Math.min(r.sig.lastMs, gate) });
+    theirs.set(r.s.userId, e);
+  }
+  const matches = new Map<number, SignalMatch>();
+  for (const [uid, e] of theirs) {
+    const m = signalMatch(mySignals, e.sigs);
+    if (m) matches.set(uid, m);
+  }
+  // Already grouped with you: left out. Asked you into their group: still offered when matched (the click accepts).
   const grouped = new Set<number>();
-  for (const gr of await myGroups(userId)) for (const m of gr.members) grouped.add(m.userId);
+  const askedBy = new Set<number>();
+  for (const gr of await myGroups(userId)) {
+    if (gr.pending) askedBy.add(gr.ownerUserId);
+    else for (const m of gr.members) grouped.add(m.userId);
+  }
+  for (const u of askedBy) if (!matches.has(u)) grouped.add(u);
   const asIn = (s: typeof replayStreams.$inferSelect, rsn: string, hiddenOwner: boolean): SuggestIn => ({
     userId: s.userId,
     name: rsn,
@@ -389,7 +451,30 @@ export async function suggestionsFor(userId: number, insider: (clanId: number) =
   const me = asIn(mine, mine.rsn, mine.ownerHidden);
   return coStreamSuggestions(
     me,
-    rows.map((r) => asIn(r.s, r.rsn, r.pBanned || r.uBanned)),
+    [...[...theirs.values()].map((e) => asIn(e.row.s, e.row.rsn, e.row.pBanned || e.row.uBanned)), ...rows.map((r) => asIn(r.s, r.rsn, r.pBanned || r.uBanned))],
     grouped,
-  ).map((s) => ({ name: s.name, userId: s.userId }));
+    5,
+    matches,
+  ).map((s) => ({ name: s.name, userId: s.userId, match: s.match, asked: askedBy.has(s.userId) }));
+}
+
+/**
+ * "Join group with X", one click, offered only while your tapes match (a shared party or instance): accepts their
+ * ask when they asked you; else asks them into your open group, making one ("Raid team") when you have none.
+ * Never puts anyone in a group: they still say yes (their own click does).
+ */
+export async function joinWith(userId: number, otherUserId: number, insider: (clanId: number) => Promise<boolean>, now = Date.now()): Promise<GroupResult> {
+  const s = (await suggestionsFor(userId, insider, now)).find((x) => x.userId === otherUserId && x.match);
+  if (!s) return { ok: false, status: 404, error: 'They aren’t streaming with you right now.' };
+  const groups = await myGroups(userId);
+  const theirs = groups.find((g) => g.pending && g.ownerUserId === otherUserId);
+  if (theirs) return answerGroup(userId, theirs.key, true);
+  let key = groups.find((g) => g.owner)?.key;
+  if (!key) {
+    const made = await createGroup(userId, { title: 'Raid team', kind: 'raid' });
+    if (!made.ok) return made;
+    key = made.key;
+  }
+  const g = await groupByKey(key);
+  return g ? inviteUser(g, otherUserId, 0) : { ok: false, status: 404, error: 'Not found' };
 }

@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot } from '../src/lib/replay3d/hud/minimap.ts';
+import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
+import type { ReplayCache } from '../src/lib/replay3d/cache.ts';
 import { minimapOffset, minimapSample, minimapSpot } from '../src/lib/replay3d/hud/modern.ts';
 import { MinimapRenderer } from '../src/lib/replay3d/rs/map/MinimapRenderer.ts';
 import { Rasterizer2D } from '../src/lib/replay3d/rs/graphics/Rasterizer2D.ts';
@@ -247,4 +248,93 @@ test('minimap image: grown past an outdoor scene so the map fills the ring, as t
   assert.ok(MINIMAP_PAD >= 27);
   // An instance (102 tiles, the client's whole 13 x 13 chunks less its edge) is all there is.
   assert.equal(minimapBounds({ baseX: 6401, baseY: 4001, sizeX: 102, sizeY: 102 }), null);
+});
+
+// A player-owned house from Ahmed's live stream on beta (stream 7, 2026-12-14), as decoded: the instance at
+// 13928,7144, and some of the `dl` the house sent once it loaded. The room templates have a placeholder
+// window (13830, which the client marks red) in every window slot; the house puts its own wall (56157,
+// not interactive) there, and the client's minimap draws that, not the template's.
+const HOUSE_BASE = { baseX: 13928, baseY: 7144, sizeX: 104, sizeY: 104 };
+const HOUSE_DL = [
+  [56157, 13983, 7197, 0, 384],
+  [56157, 13976, 7197, 0, 256],
+  [56157, 13981, 7199, 0, 320],
+  [33410, 13979, 7203, 0, 330], // the Portal Nexus: scenery (shape 10), recorded on its middle tile
+].flat();
+
+test('recorded locs: what came (dl) and what went (dr), carried until the next update, the same object while unchanged', () => {
+  const frames = [
+    [0, 0, [], [], [], { dl: HOUSE_DL }],
+    [600, 0, [], [], [], null],
+    [1200, 0, [], [], [], { dr: [13830, 13983, 7197, 0, 0x180] }],
+    [1800, 0, [], [], [], { dl: [] }],
+  ];
+  const t = recordedLocsByTick(frames);
+  assert.equal(t[0].added.length, 4);
+  assert.equal(t[0].removed.length, 0);
+  assert.equal(t[1], t[0], 'nothing new: the same object (the minimap is not drawn again)');
+  assert.deepEqual(t[2].added, t[0].added, 'dl kept while dr changes');
+  assert.deepEqual(t[2].removed.map((l) => l.id), [13830]);
+  assert.equal(t[3].added.length, 0);
+  assert.equal(t[3].removed.length, 1);
+  assert.deepEqual(recordedLocsByTick([[0, 0, [], [], [], null]])[0], { added: [], removed: [] }, 'older recordings: none');
+});
+
+test('recorded locs key: equal locs give one key whatever object carries them (a live batch or a key frame repeating dl draws nothing again)', () => {
+  const a = recordedLocsByTick([[0, 0, [], [], [], { dl: HOUSE_DL }]])[0];
+  const again = recordedLocsByTick([[0, 0, [], [], [], { dl: HOUSE_DL }], [600, 0, [], [], [], { dl: HOUSE_DL }]]);
+  assert.notEqual(again[0], a);
+  assert.equal(recordedLocsKey(again[0]), recordedLocsKey(a));
+  assert.equal(recordedLocsKey(again[1]), recordedLocsKey(a), 'a key frame repeating dl');
+  const moved = recordedLocsByTick([[0, 0, [], [], [], { dl: HOUSE_DL, dr: [13830, 13983, 7197, 0, 0x180] }]])[0];
+  assert.notEqual(recordedLocsKey(moved), recordedLocsKey(a), 'a change is a new key');
+});
+
+test('recorded locs in a map: scene tiles, scenery at its south-west tile, outside the map left out', () => {
+  const sizes = new Map([[33410, [3, 3]]]);
+  const cache = { locTypes: { load: (id: number) => ({ sizeX: sizes.get(id)?.[0] ?? 1, sizeY: sizes.get(id)?.[1] ?? 1 }) } } as unknown as ReplayCache;
+  const [locs] = recordedLocsByTick([[0, 0, [], [], [], { dl: [...HOUSE_DL, 56157, 13000, 7000, 0, 256] }]]);
+  const c = sceneLocChanges(cache, HOUSE_BASE, locs);
+  assert.deepEqual(c.added[0], { id: 56157, tileX: 55, tileY: 53, level: 0, type: 0, rotation: 2 });
+  assert.deepEqual(c.added[1], { id: 56157, tileX: 48, tileY: 53, level: 0, type: 0, rotation: 0 });
+  assert.deepEqual(c.added[3], { id: 33410, tileX: 50, tileY: 58, level: 0, type: 10, rotation: 1 }, 'a 3x3 one tile in from its middle');
+  assert.equal(c.added.length, 4, 'the one outside the map is left out');
+});
+
+test('minimap with recorded locs: the house\'s own wall over the template\'s window, walls that came, map locs that went', () => {
+  const WINDOW = 13830;
+  const HOUSE_WALL = 56157;
+  // Tile (0,3) west side: the template's window (red). Tile (1,3) north side: a plain map wall that went (dr).
+  // Tile (2,3): nothing in the map; a wall came there (dl).
+  const scene = wallScene(
+    [
+      [0, 3, WINDOW, 0, 0, true],
+      [1, 3, 1, 0, 1, false],
+      [3, 3, 1, 0, 1, false],
+    ],
+    [],
+  );
+  const loader = { load: (id: number) => ({ mapSceneId: -1, sizeX: 1, sizeY: 1, isInteractive: id === WINDOW ? 1 : 0 }) } as unknown as LocTypeLoader;
+  const r = new MinimapRenderer(loader, []);
+  const w = 16;
+  const before = r.renderMinimap(scene, 0);
+  assert.equal(before[0], DOOR, 'without the recording: the template window, red (the dotted outline in the report)');
+  const px = r.renderMinimap(scene, 0, {
+    added: [
+      { id: HOUSE_WALL, tileX: 0, tileY: 3, level: 0, type: 0, rotation: 0 },
+      { id: HOUSE_WALL, tileX: 2, tileY: 3, level: 0, type: 0, rotation: 1 },
+    ],
+    removed: [
+      { id: 1, tileX: 1, tileY: 3, level: 0, type: 0, rotation: 1 },
+      // Gone, but another loc stands there now: the map's own stays.
+      { id: 99, tileX: 3, tileY: 3, level: 0, type: 0, rotation: 1 },
+    ],
+  });
+  const at = (x: number, y: number) => px[y * w + x];
+  assert.deepEqual([0, 1, 2, 3].map((y) => at(0, y)), [WALL, WALL, WALL, WALL], 'the house wall, white, in the window slot');
+  assert.deepEqual([4, 5, 6, 7].map((x) => at(x, 0)), [0, 0, 0, 0], 'the map wall that went is not drawn');
+  assert.deepEqual([8, 9, 10, 11].map((x) => at(x, 0)), [WALL, WALL, WALL, WALL], 'the wall that came is drawn');
+  assert.deepEqual([12, 13, 14, 15].map((x) => at(x, 0)), [WALL, WALL, WALL, WALL], 'a different loc gone: the map\'s stays');
+  // Drawn again without changes: the map as it is.
+  assert.equal(r.renderMinimap(scene, 0)[0], DOOR);
 });

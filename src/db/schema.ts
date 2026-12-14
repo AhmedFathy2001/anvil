@@ -6869,6 +6869,8 @@ export const replaySessions = pgTable(
     clientKey: bigint('client_key', { mode: 'number' }).notNull(),
     /** The raid it recorded on its own ('toa', 'toa-entry', 'cox', 'tob', 'tob-entry'); null: the switch. */
     raid: text('raid'),
+    /** RuneLite overlays it showed drawn that the site doesn't redraw yet (lib/overlayGaps): the recorder's own note. */
+    overlaysMissing: jsonb('overlays_missing').$type<string[]>().notNull().default([]),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
     /** The last tick held so far (epoch ms). */
     lastMs: bigint('last_ms', { mode: 'number' }).notNull(),
@@ -7012,6 +7014,8 @@ export const replayStreams = pgTable(
     peakViewers: integer('peak_viewers').notNull().default(0),
     /** drizzle/0370. The map regions the streamer's Reel reported, with their tick times ([[region, atMs]], the last few); read only as of the delay. */
     activityTrail: jsonb('activity_trail'),
+    /** RuneLite overlays this stream showed drawn that the site doesn't redraw yet (lib/overlayGaps): the streamer's own note. */
+    overlaysMissing: jsonb('overlays_missing').$type<string[]>().notNull().default([]),
     /** Who ended it from the site: 'streamer' (the host bar) or 'staff' (/staff/live); null when Reel stopped or it went quiet. */
     endedBy: text('ended_by'),
     /** Platform staff took it out of Live now (lib/liveStaff); it keeps running for anyone with the link. */
@@ -7084,6 +7088,44 @@ export const replayStreamGroupMembers = pgTable(
   },
   (t) => [primaryKey({ columns: [t.groupId, t.userId] }), index('replay_stream_group_members_user_idx').on(t.userId)],
 );
+
+/**
+ * Co-stream signals (drizzle/0382, lib/liveGroupRules signalMatch): the hashes a live stream's tape carried
+ * (`grp`, Anvil Reel) and when: 'party' (the hash of a RuneLite party's shared random nonce, never its id) and
+ * 'inst' (the hash of the instance's region). Two streams that share one at overlapping times are offered a
+ * one-click "Join group with X"; nobody is grouped without saying yes. Never shown to viewers. Goes with the stream.
+ */
+export const replayStreamSignals = pgTable(
+  'replay_stream_signals',
+  {
+    streamId: integer('stream_id')
+      .notNull()
+      .references(() => replayStreams.id, { onDelete: 'cascade' }),
+    userId: integer('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** 'party' | 'inst'. */
+    kind: text('kind').notNull(),
+    hash: text('hash').notNull(),
+    firstMs: bigint('first_ms', { mode: 'number' }).notNull(),
+    lastMs: bigint('last_ms', { mode: 'number' }).notNull(),
+    /** When the server first saw it (the hourly cap per person: liveGroupRules mayRegisterSignal). */
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.streamId, t.kind, t.hash] }), index('replay_stream_signals_hash_idx').on(t.kind, t.hash), index('replay_stream_signals_user_idx').on(t.userId)],
+);
+
+/**
+ * Overlays seen but not drawn (lib/overlayGaps, drizzle/0383): per RuneLite overlay id the site doesn't redraw
+ * yet, how many people and recordings showed it. Purely a count: no user id. Staff read it (/staff/overlays) to
+ * pick the next redraw.
+ */
+export const replayOverlayGaps = pgTable('replay_overlay_gaps', {
+  overlay: text('overlay').primaryKey(),
+  users: integer('users').notNull().default(0),
+  recordings: integer('recordings').notNull().default(0),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** One batch of a live stream: gzipped replay JSON of a few ticks; a key batch's first tick carries the whole interface. */
 export const replayStreamBatches = pgTable(

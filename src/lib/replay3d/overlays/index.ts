@@ -4,7 +4,7 @@
  */
 import type { ReplayCache } from '../cache';
 import { instancesByTick } from '../instance';
-import { hpHudTimeline, monsterHpTimeline, opponentsByTick } from './health';
+import { hpHudTimeline, interactingAt, monsterHpTimeline, opponentsByTick } from './health';
 import type { NpcInfo } from './npcs';
 import { PARAM_DEATH_HIDER_EXCLUDE } from './npcs';
 import { paintOpponentInfo, paintPluginOverlays, type OverlayActor, type OverlayFrame, type OverlayWorld } from './paint';
@@ -175,7 +175,7 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
       );
       const hubFrame = { ...hubTl[k], packs: packs(hs.packs) };
       if (!items && tl[k].settings.items) items = groundEntriesByTick(frames);
-      return { instance: instances[k] ?? null, monsterHp: hp?.[k] ?? null, hud: hud[k] ?? null, players: players?.[k] ?? null, hub: hubFrame, items: items?.[k] ?? null };
+      return { instance: instances[k] ?? null, monsterHp: hp?.[k] ?? null, hud: hud[k] ?? null, players: players?.[k] ?? null, hub: hubFrame, items: items?.[k] ?? null, interacting: tl[k].settings.interact ? interactingAt(frames[k]) : null };
     },
     opponent(i) {
       opponents ??= opponentsByTick(frames) ?? [];

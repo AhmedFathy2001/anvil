@@ -13,9 +13,9 @@ import { gunzipSync } from 'node:zlib';
 
 import sharp from 'sharp';
 
-import { decodeTape, decodeTapeSource, encodeTape, splitMv, type FramesReplay } from '../src/lib/reelTape.ts';
+import { decodeTape as decodeAny, decodeTapeSource, decodeTapeV2 as decodeTape, encodeTape, splitMv, type FramesReplay } from '../src/lib/reelTape.ts';
 import { readTape, writeTape } from '../src/lib/tapeCodec.ts';
-import { canonicalImage, pixelHash, plannedAsks, putSettings, servableImage, settingsValue, tapeRefs, IMAGE_MAX_BYTES } from '../src/lib/replayAssetRules.ts';
+import { canonicalImage, pixelHash, plannedAsks, putSettings, servableImage, settingsValue, tapeRefs, IMAGE_MAX_BYTES, IMAGE_MAX_HEIGHT, IMAGE_MAX_WIDTH } from '../src/lib/replayAssetRules.ts';
 import { imageSrc, imageRef, settingsRef } from '../src/lib/replay3d/imageRefs.ts';
 import { scrubPrivate } from '../src/lib/replay3d/privacy.ts';
 import { infoBoxImages } from '../src/lib/replay3d/overlays/parse.ts';
@@ -107,9 +107,11 @@ test('malformed tapes are refused, never half read', () => {
 });
 
 test('the decoder needs nothing from outside: its own source decodes the same (the worker runs it)', () => {
-  const fromSource = new Function(`${decodeTapeSource()}\nreturn decodeTape;`)() as typeof decodeTape;
+  const fromSource = new Function(`${decodeTapeSource()}\nreturn decodeTape;`)() as typeof decodeAny;
   const tape = JSON.parse(JSON.stringify(encodeTape(sample())));
-  assert.deepEqual(fromSource(tape), decodeTape(tape));
+  assert.deepEqual(fromSource(2, tape), decodeTape(tape));
+  assert.deepEqual(fromSource(1, sample()), decodeAny(1, sample()));
+  assert.equal(fromSource(3, tape), null);
 });
 
 test('references: only exact shapes; images by URL; no inline image is drawn', () => {
@@ -155,10 +157,16 @@ test('images: decoded and written again by the site, hashed over pixels whatever
   assert.equal((await canonicalImage(p.png))?.hash, p.hash);
 });
 
-test('images: anything but a small PNG is refused (size, sides, format, a lying header, trailing junk kept out)', async () => {
-  assert.equal(await canonicalImage((await icon(65, 10)).png), null, 'wider than an icon');
+test('images: anything but a PNG within the limits is refused (size, sides, format, a lying header, trailing junk kept out)', async () => {
+  assert.equal(await canonicalImage((await icon(IMAGE_MAX_WIDTH + 1, 2)).png), null, 'too wide');
+  assert.equal(await canonicalImage((await icon(2, IMAGE_MAX_HEIGHT + 1)).png), null, 'too tall');
   const big = Buffer.concat([(await icon(64, 64)).png, Buffer.alloc(IMAGE_MAX_BYTES)]);
-  assert.equal(await canonicalImage(big), null, 'over 16 KB');
+  assert.equal(await canonicalImage(big), null, 'over the bytes cap');
+  // A plugin's map sprite (Nexus Map's world map, 478 x 272) is taken and served.
+  const map = await icon(478, 272, 3, { palette: true });
+  const m = await canonicalImage(map.png);
+  assert.equal(m?.hash, map.hash);
+  assert.ok(m && servableImage(m.png));
   assert.equal(await canonicalImage(await sharp({ create: { width: 8, height: 8, channels: 3, background: '#f00' } }).jpeg().toBuffer()), null);
   const a = await icon(8, 8);
   const lying = Buffer.from(a.png);
@@ -187,6 +195,9 @@ test('what a tape names; settings put back in, a missing value left out', () => 
   const refs = tapeRefs(r.frames);
   assert.deepEqual([...refs.img], [H('img')]);
   assert.deepEqual([...refs.rl], [H('rl')]);
+  // Plugins' interface sprites (wsi) are named the same way and asked for with the info box images.
+  const w = tapeRefs([[0, 0, [], [], [], { wsi: { '-18200': { $img: H('map') }, '-18100': 'not a ref' }, ibi: { k: { $img: H('img') } } }, 0]]);
+  assert.deepEqual([...w.img].sort(), [H('img'), H('map')].sort());
   const viewed = withSettings(r, new Map([[H('rl'), { a: '1' }]]));
   assert.deepEqual((viewed.frames[0][5] as Record<string, unknown>).rl, { a: '1' });
   assert.deepEqual((r.frames[0][5] as Record<string, unknown>).rl, { $rl: H('rl') }, 'the held chunk is not changed');
@@ -230,4 +241,20 @@ test('the scrub on a tape: settings by reference go by their stored World Hider,
   const r = { v: 1, frames: frames({ $rl: H('nobody') }) };
   scrubPrivate(r.frames, null);
   assert.deepEqual(readTape(writeTape(r))?.frames, r.frames);
+});
+
+test('a stored recording keeps neither the co-stream hashes (grp) nor the drawn overlays (ov); the rest stays', () => {
+  const frames: unknown[][] = [
+    [1, 0, [], [], [], { grp: ['0123456789abcdef', ''], ov: ['Quest Helper/QuestHelperOverlay'], eq: [1], ph: [['n1', 8370, 1]] }, 10],
+    [2, 0, [], [], [], { ov: ['Tick Counter/TickCounterOverlay'] }, 11],
+    [3, 0, [], [], [], null, 12],
+  ];
+  const r = scrubPrivate(frames, false);
+  assert.equal(r.changed, true);
+  for (const f of frames) {
+    const u = f[5] as Record<string, unknown> | null;
+    assert.ok(!u || (!('grp' in u) && !('ov' in u)));
+  }
+  assert.deepEqual((frames[0][5] as Record<string, unknown>).eq, [1]);
+  assert.deepEqual((frames[0][5] as Record<string, unknown>).ph, [['n1', 8370, 1]]);
 });

@@ -17,6 +17,8 @@ export interface LiveCard {
   clanOnly: boolean;
   /** Where they are as the stream shows it (behind its delay); null when not known or hidden. */
   activity: string | null;
+  /** Logged out or hopping worlds, as the stream shows it (behind its delay): still live, it picks up again. */
+  paused?: boolean;
   delay: string;
   liveFor: string;
   watching: string;
@@ -178,6 +180,7 @@ function Card({ c }: { c: LiveCard }) {
           Spectate
         </span>
         {c.clanOnly && <span className="absolute left-[5.5rem] top-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-gold">Clan only</span>}
+        {c.paused && <span className="absolute bottom-2 left-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-gold">Paused</span>}
         <span className="absolute bottom-2 right-2 rounded bg-black/70 px-1.5 py-0.5 text-[11px] tabular-nums text-white/90">{c.watching}</span>
         {c.following && <span className="absolute right-2 top-2 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-gold">Following</span>}
       </div>

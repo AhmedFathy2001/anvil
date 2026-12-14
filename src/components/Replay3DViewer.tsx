@@ -9,12 +9,13 @@ import Switch from '@/components/Switch';
 import { clanFetch } from '@/lib/clanFetch';
 import type { FlatStore, GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
 import type { ReplayAudioHandle } from '@/lib/replay3d/audio';
-import type { HudWorld, MinimapIcon, MinimapImage } from '@/lib/replay3d/hud';
+import type { HudWorld, MapTiles, MinimapIcon, MinimapImage, RecordedLocs } from '@/lib/replay3d/hud';
 import { liveLeavesScene } from '@/lib/liveBuffer';
 import { boxOfAspect, canvasesByTick, clientSize, fitClient, viewportIn, type Rect } from '@/lib/replay3d/clientFrame';
 import { gameViews } from '@/lib/replay3d/gameView';
-import { brbAt } from '@/lib/replay3d/overlays/hub';
+import { brbAt, pauseAt } from '@/lib/replay3d/overlays/hub';
 import { hiddenGroups, type HideChoice } from '@/lib/replay3d/privacy';
+import PausedCard from '@/components/replay3d/PausedCard';
 import BrbCard from '@/components/replay3d/BrbCard';
 import HideChips from '@/components/replay3d/HideChips';
 import PluginsMenu from '@/components/replay3d/PluginsMenu';
@@ -712,11 +713,18 @@ export default function Replay3DViewer({
       view.renderer.start();
       if (autoplay) playback.play();
       // The HUD's minimap: the scene drawn the client's way once per plane the player stands on (when its
-      // sprites have arrived; the client redraws it only when the plane changes or the map reloads) with
+      // sprites have arrived; drawn again when the plane changes, the map reloads or the recorded locs change) with
       // its map function icons, then the player's spot, the camera yaw, everyone's dots, the ground items
       // and the walk-to flag each frame, in world units.
       let built = renderer.builtScene;
       const mapImages = new Map<number, MinimapImage | null>();
+      // The map each plane's image was drawn from and the recorded locs it was drawn with: drawn again
+      // from the same map when they change (a house's walls and furniture come once it has loaded).
+      const mapTiles = new Map<number, MapTiles>();
+      const mapLocsDrawn = new Map<number, string>();
+      let locsFrames: unknown = null;
+      let locsLength = -1;
+      let locsByTick: RecordedLocs[] = [];
       const mapIcons = new Map<number, MinimapIcon[]>();
       // Planes whose icons came from the minimap's wider map (the scene's own, if later, don't replace them).
       const wideIcons = new Set<number>();
@@ -730,6 +738,8 @@ export default function Replay3DViewer({
         () => {
           built = renderer.builtScene;
           mapImages.clear();
+          mapTiles.clear();
+          mapLocsDrawn.clear();
           mapIcons.clear();
           wideIcons.clear();
         },
@@ -771,16 +781,26 @@ export default function Replay3DViewer({
         if (!built || !hud) return null;
         const tick = playback.tickAt(playback.time());
         const plane = replay.frames[tick]?.[1] ?? first[1];
+        if (locsFrames !== replay.frames || locsLength !== replay.frames.length) {
+          locsFrames = replay.frames;
+          locsLength = replay.frames.length;
+          locsByTick = hud.recordedLocsByTick(replay.frames);
+        }
+        const locs = locsByTick[tick];
         if (!mapImages.has(plane)) {
           if (!cache.store.holds(lib.IDX.SPRITES, 317)) return null;
-          mapImages.set(plane, hud.minimapImage(cache, built, plane));
+          mapImages.set(plane, hud.minimapImage(cache, built, plane, locs));
+          mapTiles.set(plane, { scene: built.scene, bounds: built.bounds });
+          mapLocsDrawn.set(plane, locs ? hud.recordedLocsKey(locs) : '');
           // Then the client's wider image (the scene's own is only as big as the camera needs) once its
           // map squares are in, unless the map was built again meanwhile.
           const b = built;
-          void hud.wideMinimapImage(cache, b, plane, abort.signal).then(
+          void hud.wideMinimapImage(cache, b, plane, abort.signal, locs).then(
             async (wide) => {
               if (!wide || built !== b) return;
               mapImages.set(plane, wide.image);
+              mapTiles.set(plane, wide.map);
+              mapLocsDrawn.set(plane, locs ? hud!.recordedLocsKey(locs) : '');
               // Its map function icons too: the wider image shows banks and shops the scene's own misses.
               const icons = await hud!.loadMinimapIcons(cache, wide.map, plane, abort.signal);
               if (built !== b) return;
@@ -789,6 +809,11 @@ export default function Replay3DViewer({
             },
             () => undefined,
           );
+        }
+        else if (locs && mapLocsDrawn.get(plane) !== hud.recordedLocsKey(locs)) {
+          const tiles = mapTiles.get(plane);
+          if (tiles) mapImages.set(plane, hud.minimapImageOf(cache, tiles, plane, locs));
+          mapLocsDrawn.set(plane, hud.recordedLocsKey(locs));
         }
         const feet = me ? playback.actorPosition(me[0]) : null;
         const rows = new Map<string, unknown[]>();
@@ -851,6 +876,7 @@ export default function Replay3DViewer({
         ...needs.spotAnimIds.map((id) => `s${id}`),
         ...(needs.locIds ?? []).map((id) => `c${id}`),
         ...(needs.objIds ?? []).map((id) => `o${id}`),
+        ...(needs.modelIds ?? []).map((id) => `m${id}`),
         ...needs.looks.map((l) => `l${JSON.stringify(l)}`),
         ...lib.hitTypesOf(replay).map((id) => `h${id}`),
         ...(lib.hasOverheads(replay.frames) ? ['overheads'] : []),
@@ -880,9 +906,10 @@ export default function Replay3DViewer({
               spotAnimIds: newIds('s', more.spotAnimIds),
               locIds: newIds('c', more.locIds),
               objIds: newIds('o', more.objIds),
+              modelIds: newIds('m', more.modelIds),
               looks,
             };
-            if (fetch.npcIds.length || fetch.seqIds.length || fetch.spotAnimIds.length || fetch.locIds.length || fetch.objIds.length || looks.length) {
+            if (fetch.npcIds.length || fetch.seqIds.length || fetch.spotAnimIds.length || fetch.locIds.length || fetch.objIds.length || fetch.modelIds.length || looks.length) {
               // A new player's gear plays the animations already seen too: theirs are asked for with them.
               await lib.prefetchScene(cache, looks.length ? { ...fetch, seqIds: [...new Set([...fetch.seqIds, ...more.seqIds])] } : fetch, { signal: abort.signal, mapHeld: true });
             }
@@ -920,6 +947,8 @@ export default function Replay3DViewer({
           unfollow = lib.followInstances(view, replay.frames, playback, () => {
             built = renderer.builtScene;
             mapImages.clear();
+            mapTiles.clear();
+            mapLocsDrawn.clear();
             mapIcons.clear();
             wideIcons.clear();
           });
@@ -965,9 +994,15 @@ export default function Replay3DViewer({
 
   const pb = scene?.playback ?? null;
   // The streamer hid this tick (Be right back): a card over the whole view, nothing of the game.
-  const brb = !!scene && !!pb && brbAt(scene.replay.frames[pb.tickAt(tickMs)] as readonly unknown[] | undefined);
+  const tickNow = scene && pb ? (scene.replay.frames[pb.tickAt(tickMs)] as readonly unknown[] | undefined) : undefined;
+  const brb = brbAt(tickNow);
+  // Logged out or hopping worlds (a live stream's pause tick): the last picture stays under a calmer card.
+  const paused = pauseAt(tickNow);
   // The interface reads the playback's clock on every frame it draws (as lib/replay3d tickPosition,
   // inlined so this file doesn't pull three.js into the page bundle).
+  // The interface is drawn no more often than the 3D picture (the viewer's Plain or Light cap).
+  const sceneRenderer = scene?.view.renderer;
+  const hudMaxFps = useCallback(() => sceneRenderer?.maxFps ?? 0, [sceneRenderer]);
   const hudClock = useCallback(() => {
     if (!pb) return 0;
     const ms = pb.time();
@@ -1035,8 +1070,8 @@ export default function Replay3DViewer({
         <div className="absolute" style={frameStyle}>
           <canvas ref={canvas} className="absolute block" style={viewStyle} />
           <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-          {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} grown={grown} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} idle={idle} hide={hide} />}
-          {brb && <BrbCard />}
+          {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} grown={grown} clock={hudClock} maxFps={hudMaxFps} world={scene.world} toggle={false} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} idle={idle} hide={hide} />}
+          {paused ? <PausedCard why={paused} /> : brb && <BrbCard />}
         </div>
         {loadingVeil}
         {playerCameraButton}
@@ -1069,8 +1104,8 @@ export default function Replay3DViewer({
           <div className="absolute" style={frameStyle}>
             <canvas ref={canvas} className="absolute block" style={viewStyle} />
             <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-            {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} hide={hideSet} />}
-            {brb && <BrbCard />}
+            {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} maxFps={hudMaxFps} world={scene.world} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} hide={hideSet} />}
+            {paused ? <PausedCard why={paused} /> : brb && <BrbCard />}
           </div>
           {loadingVeil}
           {playerCameraButton}

@@ -16,6 +16,7 @@
  *
  * Pure apart from the font it measures with.
  */
+import { gameMessageText } from './chatTags';
 import type { GlyphFont } from './font';
 import type { HudChatLine, SideItem } from './state';
 
@@ -204,9 +205,19 @@ export function liveChat(lines: readonly HudChatLine[], ms: number, joinLeaveTic
 
 /** The game's chatbox colours: opaque (parchment) and transparent. */
 const COLOURS = {
-  opaque: { text: 0x000000, name: 0x000000, said: 0x0000ff, channel: 0x7f0000, trade: 0x800080, input: 0x0000ff },
-  transparent: { text: 0xffffff, name: 0xffffff, said: 0x9090ff, channel: 0xef5050, trade: 0xff00ff, input: 0x9090ff },
+  opaque: { text: 0x000000, name: 0x000000, said: 0x0000ff, channel: 0x7f0000, trade: 0x800080, input: 0x0000ff, room: 0x0000ff },
+  transparent: { text: 0xffffff, name: 0xffffff, said: 0x9090ff, channel: 0xef5050, trade: 0xff00ff, input: 0x9090ff, room: 0x9090ff },
 };
+
+/** A carried chat line with the time it came as its 4th element (unless it has one); a newer line's 5th (its channel) kept after it. */
+export const chatWithTime = (l: unknown, ms: number): unknown => (Array.isArray(l) && l.length >= 3 && typeof l[3] !== 'number' ? [l[0], l[1], l[2], ms, ...l.slice(4)] : l);
+
+/** "[The AFK Spot] " before a line that came in a channel, as the client writes it: the brackets in the line's colour, the channel's name in blue. */
+export function channelPrefix(channel: string | undefined, transparent: boolean): string {
+  if (!channel) return '';
+  const room = (transparent ? COLOURS.transparent : COLOURS.opaque).room;
+  return `[<col=${room.toString(16).padStart(6, '0')}>${channel.replace(/[<>]/g, '')}</col>] `;
+}
 
 /** The message area's layout (box-relative). */
 export const CHAT = {
@@ -227,6 +238,12 @@ const SPRITES = {
   opaque: { up: 773, down: 788, top: 789, mid: 790, bottom: 791, track: 792 },
   transparent: { up: 1185, down: 1186, top: 1187, mid: 1188, bottom: 1190, track: 792 },
 };
+
+/**
+ * The sprites the drawn message area needs (its scrollbar, both looks): fetched with the HUD's own (plan.ts
+ * hudSpriteIds). Newer recordings leave the message area out, so no recorded part names them.
+ */
+export const CHATBOX_SPRITES: readonly number[] = [...new Set([...Object.values(SPRITES.opaque), ...Object.values(SPRITES.transparent)])];
 
 type Measure = Pick<GlyphFont, 'taggedWidth' | 'componentLines' | 'ascent'>;
 
@@ -257,8 +274,9 @@ export function chatboxPieces(lines: readonly HudChatLine[], s: ChatboxSettings,
     const x0 = left + CHAT.lineX + shift;
     const name = NAMED.has(l.type) && l.name ? l.name.replace(/ /g, ' ') : '';
     const base = CHANNEL.has(l.type) ? c.channel : l.type === 101 ? c.trade : c.text;
+    const room = channelPrefix(l.channel, transparent);
     if (name) {
-      const head = `${ts}${name}:`;
+      const head = `${ts}${room}${name}:`;
       const mx = x0 + font.taggedWidth(head) + CHAT.gap;
       const mw = Math.max(1, cols[1] - mx);
       const n = Math.max(1, font.componentLines(l.text, mw, 2 * CHAT.rowH).length);
@@ -266,7 +284,7 @@ export function chatboxPieces(lines: readonly HudChatLine[], s: ChatboxSettings,
       out.push({ k: 'text', x: x0, y, w: CHAT.lineW, h: CHAT.rowH, font: CHAT.font, colour: c.name, xAlign: 0, yAlign: 0, shadow, text: head, rows, cols });
       out.push({ k: 'text', x: mx, y, w: mw, h: n * CHAT.rowH, font: CHAT.font, colour: CHANNEL.has(l.type) ? c.channel : c.said, xAlign: 0, yAlign: 0, shadow, text: l.text, rows, cols });
     } else {
-      const text = ts + l.text;
+      const text = ts + room + gameMessageText(l.text, transparent);
       const n = Math.max(1, font.componentLines(text, CHAT.lineW, 2 * CHAT.rowH).length);
       y -= n * CHAT.rowH;
       out.push({ k: 'text', x: x0, y, w: CHAT.lineW, h: n * CHAT.rowH, font: CHAT.font, colour: base, xAlign: 0, yAlign: 0, shadow, text, rows, cols });

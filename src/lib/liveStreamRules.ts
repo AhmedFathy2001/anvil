@@ -22,7 +22,13 @@ export const LIVE_STREAMS_PER_DAY = 40;
 export const LIVE_MAX_MS = 12 * 3_600_000;
 /** Highest batch number: a stream that long at one batch a tick. */
 export const LIVE_MAX_SEQ = LIVE_MAX_MS / 600;
-/** No batch for this long and the stream counts as over (a crash, a closed client); a hop is far shorter. */
+/**
+ * Logged out or hopping worlds while live: a pause, not the end (Anvil Reel's pause ticks, `pz`). Reel ends the
+ * stream itself past this; the site ends one still paused a minute after it (a Reel that never did).
+ */
+export const LIVE_PAUSE_MAX_MS = 10 * 60_000;
+export const LIVE_PAUSE_SLACK_MS = 60_000;
+/** No batch for this long and the stream counts as over (a crash, a closed client); a paused stream still sends one every few seconds. */
 export const LIVE_IDLE_MS = 3 * 60_000;
 /** How far back from the delayed edge a viewer may join, kept beyond the delay. */
 export const LIVE_JOIN_WINDOW_MS = 2 * 60_000;

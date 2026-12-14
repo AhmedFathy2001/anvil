@@ -108,6 +108,26 @@ export function parseLiveRevoke(payload: string): LiveRevoke | null {
   }
 }
 
+/**
+ * A character opened a new stream: the rooms of their earlier streams (`s`) tell their pages ({"t":"next"}),
+ * which ask the site whether there is one they may watch (lib/liveNext). Ids only: nothing of the new stream.
+ */
+export function liveNextPayload(streams: number[]): string {
+  return JSON.stringify({ k: 'live-next', s: streams });
+}
+
+export function parseLiveNext(payload: string): number[] | null {
+  if (!payload.startsWith('{"k":"live-next"')) return null;
+  try {
+    const p = JSON.parse(payload) as Record<string, unknown>;
+    if (!Array.isArray(p.s)) return null;
+    const ids = p.s.filter((x): x is number => Number.isSafeInteger(x) && (x as number) > 0);
+    return ids.length ? ids : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A NOTIFY payload read as a live batch notice, or null when it is something else. */
 export function parseLiveNotice(payload: string): LiveNotice | null {
   if (!payload.startsWith('{"k":"live"')) return null;

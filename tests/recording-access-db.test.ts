@@ -161,8 +161,8 @@ test('download of the original: the owner only, every chunk in order', async () 
   assert.equal(file.anvilRecording, 1);
   assert.equal(file.chunks.length, 3);
   // Each chunk is the tape as stored (lib/reelTape v2).
-  const { decodeTape } = await import('../src/lib/reelTape.ts');
-  assert.equal(decodeTape(file.chunks[0])?.frames[0][0], start);
+  const { decodeTape, tapeVersion } = await import('../src/lib/reelTape.ts');
+  assert.equal(decodeTape(tapeVersion(file.chunks[0]), file.chunks[0])?.frames[0][0], start);
 });
 
 test('edit: mods cut clips (the owner’s, credited to them) and save versions; the owner keeps the last word; the original never changes', async () => {
