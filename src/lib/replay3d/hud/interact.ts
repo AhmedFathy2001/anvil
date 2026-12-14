@@ -6,6 +6,10 @@
  * The menu is the client's own (not RuneLite's): a 0x5d5447 box, a black title bar with "Choose Option",
  * a black frame round the options, one 15-pixel row each in the bold font, white, the one under the mouse
  * yellow. Sized as the client sizes it: its widest text plus 8 across, 15 a row plus 22 down.
+ *
+ * A row that opens a sub-menu ("Teleport" on a Giantsoul amulet) ends in a small arrow, and its sub-menu
+ * shows beside it in the same style (newer recordings, `sub`): the client's own box, the title bar only
+ * when the box has room for one. Without the client's box it goes right of the row, else left.
  */
 import type { HudFrame, HudLayout, HudRegion } from './draw';
 import { FONT } from './plan';
@@ -32,11 +36,14 @@ export function menuSize(f: Pick<GlyphFont, 'taggedWidth'>, entries: readonly (r
   return { w: w + 8, h: entries.length * ROW_H + 22 };
 }
 
-/** The row (0 the top entry) under the mouse, or -1. */
-export function menuRowAt(menu: { x: number; y: number }, w: number, rows: number, mx: number, my: number): number {
+/** The title bar and frame above the first row: a sub-menu without the title starts its rows 4 down. */
+const TITLED_TOP = 19;
+
+/** The row (0 the top entry) under the mouse, or -1. `top`: the first row's top in the box. */
+export function menuRowAt(menu: { x: number; y: number }, w: number, rows: number, mx: number, my: number, top = TITLED_TOP): number {
   if (mx <= menu.x || mx >= menu.x + w) return -1;
   for (let i = 0; i < rows; i++) {
-    const base = menu.y + 31 + i * ROW_H;
+    const base = menu.y + top + 12 + i * ROW_H;
     if (my > base - 13 && my < base + 3) return i;
   }
   return -1;
@@ -130,29 +137,99 @@ export function interactRegions(frame: HudFrame, layout: HudLayout): HudRegion[]
     out.push({ x: 0, y: 0, surface: m.sf });
   }
   if (ix.menu) {
+    const sub = ix.sub;
     const size = menuSize(f, ix.menu.entries);
-    const w = Math.min(cw, size.w);
+    // The client's width when recorded (it leaves room for a sub-menu's arrow), never narrower than the text.
+    const w = Math.min(cw, Math.max(size.w, sub?.width ?? 0));
     const h = Math.min(ch, size.h);
     // The client opens the menu centred across the mouse, its top at it. Opened over the scene, its
     // options were for what lay under the mouse there: with the viewer's own camera that has moved.
     if (free && !onInterfaceAt(layout, frame, ix.menu.x + (w >> 1), ix.menu.y)) return out;
-    const hover = p ? menuRowAt(ix.menu, w, ix.menu.entries.length, p.x, p.y) : -1;
+    const so = sub?.open && sub.open.entries.length && sub.rows.includes(sub.open.row) ? sub.open : null;
+    const box = so ? subMenuBox(f, so, ix.menu, w, cw, ch) : null;
+    const subHover = so && box && p ? menuRowAt(box, box.w, so.entries.length, p.x, p.y, box.top) : -1;
+    // The row whose sub-menu shows stays lit while the mouse is off the menu's other rows.
+    let hover = p ? menuRowAt(ix.menu, w, ix.menu.entries.length, p.x, p.y) : -1;
+    if (hover < 0 && so) hover = so.row;
     const m = drawn.get(ix);
-    if (m && m.hover === hover) {
-      out.push({ x: ix.menu.x, y: ix.menu.y, surface: m.sf });
-      return out;
+    if (m && m.hover === hover) out.push({ x: ix.menu.x, y: ix.menu.y, surface: m.sf });
+    else {
+      const sf = menuSurface(f, w, h, ix.menu.entries, hover, TITLED_TOP, sub?.rows);
+      drawn.set(ix, { hover, sf });
+      out.push({ x: ix.menu.x, y: ix.menu.y, surface: sf });
     }
-    const sf = new Surface(w, h);
-    sf.fillRect(0, 0, w, h, MENU_BACKGROUND);
-    sf.fillRect(1, 1, w - 2, 16, 0x000000);
-    sf.fillRect(1, 18, w - 2, 1, 0x000000);
-    sf.fillRect(1, h - 2, w - 2, 1, 0x000000);
-    sf.fillRect(1, 18, 1, h - 19, 0x000000);
-    sf.fillRect(w - 2, 18, 1, h - 19, 0x000000);
-    f.drawTagged(sf, TITLE, 3, 14, MENU_BACKGROUND, -1);
-    ix.menu.entries.forEach((e, i) => f.drawTagged(sf, entryText(e), 3, 31 + i * ROW_H, i === hover ? 0xffff00 : 0xffffff, 0x000000));
-    drawn.set(ix, { hover, sf });
-    out.push({ x: ix.menu.x, y: ix.menu.y, surface: sf });
+    if (so && box) {
+      const sm = drawnSub.get(so);
+      if (sm && sm.hover === subHover) out.push({ x: box.x, y: box.y, surface: sm.sf });
+      else {
+        const sf = menuSurface(f, box.w, box.h, so.entries, subHover, box.top);
+        drawnSub.set(so, { hover: subHover, sf });
+        out.push({ x: box.x, y: box.y, surface: sf });
+      }
+    }
   }
   return out;
+}
+
+/** The last sub-menu surface drawn for each sample, with that row hovered (-1 none). */
+const drawnSub = new WeakMap<object, { hover: number; sf: Surface }>();
+
+/** One menu box: the frame, the title bar when the rows start below one, each row (hovered yellow), arrows on `arrows` rows. */
+function menuSurface(f: GlyphFont, w: number, h: number, entries: readonly (readonly [string, string])[], hover: number, top: number, arrows?: readonly number[]): Surface {
+  const sf = new Surface(w, h);
+  sf.fillRect(0, 0, w, h, MENU_BACKGROUND);
+  if (top >= TITLED_TOP) {
+    sf.fillRect(1, 1, w - 2, 16, 0x000000);
+    f.drawTagged(sf, TITLE, 3, 14, MENU_BACKGROUND, -1);
+  }
+  const y0 = Math.max(1, top - 1);
+  sf.fillRect(1, y0, w - 2, 1, 0x000000);
+  sf.fillRect(1, h - 2, w - 2, 1, 0x000000);
+  sf.fillRect(1, y0, 1, h - 1 - y0, 0x000000);
+  sf.fillRect(w - 2, y0, 1, h - 1 - y0, 0x000000);
+  entries.forEach((e, i) => {
+    const colour = i === hover ? 0xffff00 : 0xffffff;
+    const base = top + 12 + i * ROW_H;
+    f.drawTagged(sf, entryText(e), 3, base, colour, 0x000000);
+    // The arrow: a small triangle pointing right, its shadow under it as the text's.
+    if (arrows?.includes(i))
+      for (let k = 0; k < 4; k++) {
+        sf.fillRect(w - 9 + k + 1, base - 8 + k + 1, 1, 7 - 2 * k, 0x000000);
+        sf.fillRect(w - 9 + k, base - 8 + k, 1, 7 - 2 * k, colour);
+      }
+  });
+  return sf;
+}
+
+/**
+ * Where the sub-menu shows: the client's box when it gave one (kept on the canvas), its rows starting under a
+ * title bar only when its height leaves room for one. Else sized like a menu without the title, beside its row:
+ * right of the menu, or left when it wouldn't fit.
+ */
+export function subMenuBox(
+  f: Pick<GlyphFont, 'taggedWidth'>,
+  so: NonNullable<NonNullable<HudInteract['sub']>['open']>,
+  menu: { x: number; y: number },
+  menuW: number,
+  cw: number,
+  ch: number,
+): { x: number; y: number; w: number; h: number; top: number } {
+  const n = so.entries.length;
+  let w = so.w;
+  let h = so.h;
+  let x = so.x;
+  let y = so.y;
+  if (!(w > 0 && h >= n * ROW_H)) {
+    w = 0;
+    for (const e of so.entries) w = Math.max(w, f.taggedWidth(entryText(e)));
+    w += 8;
+    h = n * ROW_H + 7;
+    x = menu.x + menuW + w <= cw ? menu.x + menuW : menu.x - w;
+    y = menu.y + TITLED_TOP + so.row * ROW_H - 4;
+  }
+  w = Math.min(cw, w);
+  h = Math.min(ch, h);
+  x = Math.max(0, Math.min(cw - w, x));
+  y = Math.max(0, Math.min(ch - h, y));
+  return { x, y, w, h, top: Math.max(4, h - 3 - n * ROW_H) };
 }
