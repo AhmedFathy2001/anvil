@@ -5,6 +5,7 @@ import type { BalanceCheck } from '@/lib/boardBalance';
 import { clanFetch } from '@/lib/clanFetch';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import ScrollStrip from '@/components/ScrollStrip';
+import CalibrateTileDialog from './CalibrateTileDialog';
 
 // The effort side of the balance panel — fetched from the server (drop-rate dataset lives
 // there) and refreshed, debounced, whenever the tile set changes. Shows estimated hours as
@@ -331,6 +332,8 @@ export default function EffortTable({
   } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closeReview = useCallback(() => setReviewSnapshot(null), []);
+  // One tile's calibration (CalibrateTileDialog): set here, where it is read, not in the tile editor.
+  const [calibrating, setCalibrating] = useState<{ tileId: number; label: string } | null>(null);
 
   async function refetch() {
     const res = await clanFetch(`/api/admin/events/${eventId}/balance`);
@@ -419,6 +422,7 @@ export default function EffortTable({
                 <th className="py-1 pr-2 font-semibold text-right" title="Raw points per real hour (throughput)">Pts/h</th>
                 <th className="py-1 pr-2 font-semibold text-right" title="Points per difficulty-adjusted hour — the fairness metric ranked here">Adj. pts/h</th>
                 {pointsMode && <th className="py-1 pr-2 font-semibold text-right">Suggested</th>}
+                <th className="py-1 font-semibold"><span className="sr-only">Calibrate</span></th>
               </tr>
             </thead>
             <tbody>
@@ -480,6 +484,11 @@ export default function EffortTable({
                     {pointsMode && (
                       <td className="py-1.5 pr-2 text-right text-gold">{t.suggestedPoints ?? '—'}</td>
                     )}
+                    <td className="py-1.5 text-right">
+                      <button type="button" onClick={() => setCalibrating({ tileId: t.tileId, label: t.label })} className="text-[11px] text-gold hover:underline">
+                        Calibrate
+                      </button>
+                    </td>
 
                   </tr>
                 );
@@ -489,10 +498,26 @@ export default function EffortTable({
         </ScrollStrip>
       )}
       {report.unmodelledCount > 0 && (
-        <p className="text-[10px] text-text-muted mt-2">
-          {report.unmodelledCount} tile{report.unmodelledCount === 1 ? '' : 's'} not modelled (manual tiles, gains,
-          deathless, values, diaries, or unknown rates) — excluded from the median.
-        </p>
+        <div className="mt-2 text-[11px] text-text-muted">
+          <p>
+            {report.unmodelledCount} tile{report.unmodelledCount === 1 ? '' : 's'} not modelled (manual tiles, gains,
+            deathless, values, diaries, or unknown rates), left out of the median. Give one its expected hours to bring it in:
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {report.perTile
+              .filter((t) => t.ptsPerHour == null)
+              .map((t) => (
+                <button
+                  key={t.tileId}
+                  type="button"
+                  onClick={() => setCalibrating({ tileId: t.tileId, label: t.label })}
+                  className="rounded border border-card-border px-2 py-1 text-[11px] text-text-muted hover:border-gold/40 hover:text-gold"
+                >
+                  {t.label}
+                </button>
+              ))}
+          </div>
+        </div>
       )}
       <p className="text-[10px] text-text-muted mt-1 leading-relaxed">
         Estimates from curated rates (fast / average / slow player) + wiki drop rates — rough by design.
@@ -501,8 +526,17 @@ export default function EffortTable({
         cumulative milestones are priced on added work, and suggestions redistribute the existing eligible
         point pool rather than inflating the board. Lottery, unreachable, unmodelled and generic-rate tiles stay untouched.
         Override shared rates through <span className="text-gold">balance_rates</span> /{' '}
-        <span className="text-gold">raid_luck_rates</span>, or calibrate one tile in its editor.
+        <span className="text-gold">raid_luck_rates</span>, or calibrate one tile here.
       </p>
+      {calibrating && (
+        <CalibrateTileDialog
+          eventId={eventId}
+          tileId={calibrating.tileId}
+          label={calibrating.label}
+          onClose={() => setCalibrating(null)}
+          onSaved={() => void refetch()}
+        />
+      )}
       {reviewSnapshot && (
         <SuggestionReviewDialog
           review={reviewSnapshot.review}
