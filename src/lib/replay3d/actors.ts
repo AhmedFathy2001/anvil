@@ -43,6 +43,7 @@
  */
 import { lookKeyOf, type ReplayActor } from './planner';
 import { stepTrack, type MotionSample, type TickPath } from './motion';
+import { parseNpcOverride, type NpcOverride } from './npcOverrides';
 
 export const TICK_MS = 600;
 export const CYCLE_MS = 20;
@@ -206,6 +207,8 @@ export interface ActorSample {
   skull: number;
   prayer: number;
   text: string | null;
+  /** The models the server put on an npc in place of its config's (npcOverrides.ts); absent: none. */
+  ov?: NpcOverride;
 }
 
 export interface SpotSample {
@@ -292,6 +295,8 @@ export function fillGaps(ticks: (ReplayActor | undefined)[], maxGap = MAX_GAP_TI
             // Not its true tile or action frame (it moved on; the action plays on regardless), but
             // the overhead icons and text it had: they stay up through the gap as everything else does.
             ...(ex.length > 14 ? [null, null, null, ex[14], ex[15] ?? null] : []),
+            // The models the server put on it (npcOverrides.ts) stay on it through the gap.
+            ...(ex.length > 17 ? [null, ex[17]] : []),
           ] as ReplayActor;
           filled.push(j);
         }
@@ -400,6 +405,8 @@ export function buildTimeline(
         text: typeof ex[15] === 'string' && ex[15] ? (ex[15] as string) : null,
         spots: [],
       };
+      const ov = npcId >= 0 ? parseNpcOverride(ex[17]) : null;
+      if (ov) s.ov = ov;
       if (tile != null) {
         s.tileX = tile >>> 16;
         s.tileY = tile & 0xffff;
@@ -677,6 +684,8 @@ const tweenOf = (p: FramePos): SeqTween | undefined => (p.next >= 0 && p.length 
 export interface ActorState {
   key: string;
   npcId: number;
+  /** The models the server put on an npc in place of its config's (npcOverrides.ts); absent: none. */
+  ov?: NpcOverride;
   /** The `looks` entry it wears now. */
   look: string;
   x: number;
@@ -847,6 +856,7 @@ export function actorStateAt(
   return {
     key: track.key,
     npcId: s.npcId,
+    ...(s.ov ? { ov: s.ov } : {}),
     look: s.look,
     x,
     y,

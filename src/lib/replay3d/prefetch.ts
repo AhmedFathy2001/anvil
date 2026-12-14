@@ -131,6 +131,8 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
     seqIds.push(...olmLocSeqs(id));
   }
   for (const id of needs.objIds ?? []) modelIds.push(...iconModelIds(cache, id));
+  // The models the server put on npcs in place of their configs' (npcOverrides.ts).
+  modelIds.push(...(needs.modelIds ?? []));
   for (const id of needs.npcIds) {
     const npc = effectiveNpc(cache, cache.npcTypes.load(id));
     if (npc?.modelIds) modelIds.push(...npc.modelIds);

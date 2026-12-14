@@ -10,6 +10,7 @@ import {
   decodeHealthBar,
   healthFromRatio,
   hpHudTimeline,
+  interactingAt,
   javaFormat,
   monsterHpLabel,
   monsterHpRule,
@@ -330,4 +331,15 @@ test('monster hp: the plugin memory per NPC, its rules and text', () => {
   assert.equal(zebak.text, '20');
   assert.equal(zebak.colour, m.lowColour);
   assert.notEqual(monsterHpLabel(m, 20, { display: 'NUMERIC', threshold: 30 }, 1000, null)!.colour, m.lowColour);
+});
+
+test('Interact Highlight follows whom our player interacts with (the "me" row\'s 17th element), in its attack colour', () => {
+  const me = ['me', -1, 0, 0, 0, -1, 808, -1, -1, -1, null, null, -1, null, null, null, 'n43076'];
+  assert.equal(interactingAt([0, 0, [me], [], [], null]), 'n43076');
+  assert.equal(interactingAt([0, 0, [me.slice(0, 16)], [], [], null]), null);
+  assert.equal(interactingAt(undefined), null);
+  const s = parsePluginSettings({ interacthighlight: 'on', 'interacthighlight.npcAttackHighlightColor': '-1862336512', 'interacthighlight.borderWidth': '4' });
+  assert.equal(s.interact?.npcInteract, true);
+  assert.equal(s.interact?.attack, 0x90ff0000);
+  assert.equal(s.interact?.border, 4);
 });

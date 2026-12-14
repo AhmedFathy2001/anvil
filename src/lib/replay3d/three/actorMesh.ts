@@ -95,7 +95,7 @@ function setActorAnchor(this: THREE.Mesh, _r: THREE.WebGLRenderer, _s: THREE.Sce
   const near = footprintDistance(anchorAt, (o.userData.drawSize as number | undefined) ?? 1, camPos);
   // A layer playback gave it (actors sharing a spot each drawn whole, one over the next), else its own.
   const layer = o.userData.drawLayer as number | undefined;
-  u.value.set(d, Math.max(0.05, near + (layer ?? 0)));
+  u.value.set(d, Math.max(0.05, near + (layer ?? 0)), Math.max(0.05, near));
   (material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
   // Its paint rank where it lands, for scenery painted after it (drawOrder.ts, materials.ts sceneryOpaque).
   const rank = o.userData.drawRank as number | undefined;
