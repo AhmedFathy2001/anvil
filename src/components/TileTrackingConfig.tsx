@@ -157,6 +157,12 @@ interface Props {
    * Platform staff editing a finished event from /staff/boards send `staffLockOverride` this way.
    */
   extraPayload?: Record<string, unknown>;
+  /**
+   * Open on the short version: the sentence, its amount, the name and what it's worth, with every
+   * other setting one press away under "All settings". Board tiles open this way; the creator's All
+   * settings, combo parts and the task library open in full.
+   */
+  startShort?: boolean;
 }
 
 // Everything a lap tile can target: the agility courses, then the Hallowed Sepulchre. The
@@ -697,7 +703,9 @@ function TileTrackingEditor({
   saveRef,
   unlockedLive = false,
   extraPayload,
+  startShort = false,
 }: Props) {
+  const [showAll, setShowAll] = useState(!startShort);
   // Difficulty bands, ascending — the tier picker sets points to a band's floor, and the
   // current points value maps back to whichever band it falls in.
   const bands = (tierBands && tierBands.length > 0 ? [...tierBands] : [...DEFAULT_TIER_BANDS])
@@ -2367,36 +2375,15 @@ function TileTrackingEditor({
                 </span>
               )}
             </div>
-            {/* One click adds a whole family of pets — merged into what's there, so "boss pets" plus a
-                hand-picked skilling pet or two is two steps, not fifty searches. */}
-            <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-              <span className="text-[10px] text-text-muted">Add pets:</span>
-              {PET_GROUPS.map((g) => (
-                <button
-                  key={g.key}
-                  type="button"
-                  title={`${g.blurb} Adds ${g.items.length} pets to the list (ones already on it are skipped).`}
-                  onClick={() =>
-                    setTrackedItems((prev) => {
-                      const have = new Set(prev.map((i) => i.id));
-                      return [...prev, ...g.items.filter((i) => !have.has(i.id)).map((i) => ({ ...i, perItemAmount: 1 }))];
-                    })
-                  }
-                  className="text-[10px] px-2 py-1 rounded border border-card-border text-text-muted hover:text-foreground hover:border-gold/40 transition-colors"
-                >
-                  {g.label} <span className="text-text-muted/60">{g.items.length}</span>
-                </button>
-              ))}
-              {trackedItems.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => setTrackedItems([])}
-                  className="text-[10px] px-2 py-1 text-text-muted hover:text-accent-red transition-colors"
-                >
-                  Clear all
-                </button>
-              )}
-            </div>
+            {trackedItems.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setTrackedItems([])}
+                className="mt-1 text-[10px] px-2 py-1 text-text-muted hover:text-accent-red transition-colors"
+              >
+                Clear all
+              </button>
+            )}
             {trackedItems.length === 0 && (
               <p className="text-[10px] text-text-muted mt-1">
                 {isCollection
@@ -2477,24 +2464,74 @@ function TileTrackingEditor({
             </div>
           )}
 
-          {kind === 'drop' && (
-            <details className="rounded-lg border border-card-border/60 p-2.5 group" open={!!conditions.toaLevel}>
-              <summary className="cursor-pointer select-none list-none text-xs text-text-muted hover:text-foreground flex items-center gap-1 min-h-9">
-                <span className="transition-transform group-open:rotate-90">▸</span>
-                ToA drops: only from a raid ending at a level
-              </summary>
-              <div className="mt-2">
-                <ToaLevelField
-                  bar={conditions.toaLevel ?? null}
-                  onChange={(b) => setConditions((c) => ({ ...c, toaLevel: b }))}
-                  allowAny
-                  label="ToA raid level the drop came from"
-                />
-                <p className="text-[10px] text-text-muted mt-1">The level the raid ends at, after any missed-timer penalty. Any = every ToA counts.</p>
-              </div>
-            </details>
-          )}
+          {/* Source restriction — count the drop only from these sources (NPC, raid, or chest). */}
+          <div>
+            <label className="block text-xs text-text-muted mb-1">
+              Restrict to source(s) <span className="text-text-muted/60">(optional)</span>
+            </label>
+            <Combobox
+              value={sourceNpcsText}
+              onChange={setSourceNpcsText}
+              suggestions={sourceSuggestions}
+              multi
+              placeholder="e.g. Zulrah, Chambers of Xeric, Barrows"
+              ariaLabel="Source restriction"
+            />
+            {undroppable.length > 0 && (
+              <p role="alert" className="text-[11px] text-amber-300 mt-1 rounded border border-amber-400/30 bg-amber-400/5 px-2 py-1">
+                {sourceNpcsText.split(',').map((s) => s.trim()).filter(Boolean).join(' / ')} doesn&rsquo;t drop{' '}
+                {undroppable.map((i) => i.name).join(', ')} according to the wiki&rsquo;s drop table, so this tile could
+                never complete. Check the source, or the exact item (a charged or noted version is a different item).
+              </p>
+            )}
+            <p className="text-[10px] text-text-muted mt-0.5 leading-relaxed">
+              Comma-separated. The drop only counts when it comes from one of these (case-insensitive). Leave blank to
+              accept any source.
+              <br />
+              • <span className="text-foreground/70">Direct kills</span> → the NPC name (e.g. Zulrah, Vorkath, Nex).
+              <br />
+              • <span className="text-foreground/70">Raids &amp; chest loot</span> → the raid/chest name, not the room
+              boss — Chambers of Xeric, Theatre of Blood, Tombs of Amascut, Barrows, Lunar Chest (Moons). The game
+              reports the chest as the source, so an &ldquo;onyx from CoX&rdquo; tile uses{' '}
+              <span className="text-foreground/70">Chambers of Xeric</span>.
+              <br />
+              • <span className="text-foreground/70">Loot keys</span> → <span className="text-foreground/70">Loot Chest</span> —
+              a specific item pulled from an opened PK loot key (use a Loot value tile for &ldquo;any key worth X&rdquo;).
+            </p>
+          </div>
 
+          {/* More rules: the extras most drop tiles never touch, folded so the list above stays short. */}
+          <details
+            className="group/more rounded-lg border border-card-border/60"
+            open={oncePerKill || !!conditions.toaLevel || !!dropPartySize}
+          >
+            <summary className={`${FOCUS} ${TAP} cursor-pointer list-none select-none px-3 flex items-center gap-2 text-sm text-foreground`}>
+              <span aria-hidden="true" className="transition-transform group-open/more:rotate-90">▸</span>
+              More rules
+              <span className="text-xs text-text-muted">pets, once per kill, ToA level, party size</span>
+            </summary>
+            <div className="space-y-3 px-3 pb-3">
+            {/* One click adds a whole family of pets — merged into what's there, so "boss pets" plus a
+                hand-picked skilling pet or two is two steps, not fifty searches. */}
+            <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+              <span className="text-[10px] text-text-muted">Add pets:</span>
+              {PET_GROUPS.map((g) => (
+                <button
+                  key={g.key}
+                  type="button"
+                  title={`${g.blurb} Adds ${g.items.length} pets to the list (ones already on it are skipped).`}
+                  onClick={() =>
+                    setTrackedItems((prev) => {
+                      const have = new Set(prev.map((i) => i.id));
+                      return [...prev, ...g.items.filter((i) => !have.has(i.id)).map((i) => ({ ...i, perItemAmount: 1 }))];
+                    })
+                  }
+                  className="text-[10px] px-2 py-1 rounded border border-card-border text-text-muted hover:text-foreground hover:border-gold/40 transition-colors"
+                >
+                  {g.label} <span className="text-text-muted/60">{g.items.length}</span>
+                </button>
+              ))}
+            </div>
           {isDrop && (
             <div className="rounded-lg border border-card-border/60 p-2.5 space-y-2">
               <Checkbox
@@ -2542,41 +2579,23 @@ function TileTrackingEditor({
             </div>
           )}
 
-          {/* Source restriction — count the drop only from these sources (NPC, raid, or chest). */}
-          <div>
-            <label className="block text-xs text-text-muted mb-1">
-              Restrict to source(s) <span className="text-text-muted/60">(optional)</span>
-            </label>
-            <Combobox
-              value={sourceNpcsText}
-              onChange={setSourceNpcsText}
-              suggestions={sourceSuggestions}
-              multi
-              placeholder="e.g. Zulrah, Chambers of Xeric, Barrows"
-              ariaLabel="Source restriction"
-            />
-            {undroppable.length > 0 && (
-              <p role="alert" className="text-[11px] text-amber-300 mt-1 rounded border border-amber-400/30 bg-amber-400/5 px-2 py-1">
-                {sourceNpcsText.split(',').map((s) => s.trim()).filter(Boolean).join(' / ')} doesn&rsquo;t drop{' '}
-                {undroppable.map((i) => i.name).join(', ')} according to the wiki&rsquo;s drop table, so this tile could
-                never complete. Check the source, or the exact item (a charged or noted version is a different item).
-              </p>
-            )}
-            <p className="text-[10px] text-text-muted mt-0.5 leading-relaxed">
-              Comma-separated. The drop only counts when it comes from one of these (case-insensitive). Leave blank to
-              accept any source.
-              <br />
-              • <span className="text-foreground/70">Direct kills</span> → the NPC name (e.g. Zulrah, Vorkath, Nex).
-              <br />
-              • <span className="text-foreground/70">Raids &amp; chest loot</span> → the raid/chest name, not the room
-              boss — Chambers of Xeric, Theatre of Blood, Tombs of Amascut, Barrows, Lunar Chest (Moons). The game
-              reports the chest as the source, so an &ldquo;onyx from CoX&rdquo; tile uses{' '}
-              <span className="text-foreground/70">Chambers of Xeric</span>.
-              <br />
-              • <span className="text-foreground/70">Loot keys</span> → <span className="text-foreground/70">Loot Chest</span> —
-              a specific item pulled from an opened PK loot key (use a Loot value tile for &ldquo;any key worth X&rdquo;).
-            </p>
-          </div>
+          {kind === 'drop' && (
+            <details className="rounded-lg border border-card-border/60 p-2.5 group" open={!!conditions.toaLevel}>
+              <summary className="cursor-pointer select-none list-none text-xs text-text-muted hover:text-foreground flex items-center gap-1 min-h-9">
+                <span className="transition-transform group-open:rotate-90">▸</span>
+                ToA drops: only from a raid ending at a level
+              </summary>
+              <div className="mt-2">
+                <ToaLevelField
+                  bar={conditions.toaLevel ?? null}
+                  onChange={(b) => setConditions((c) => ({ ...c, toaLevel: b }))}
+                  allowAny
+                  label="ToA raid level the drop came from"
+                />
+                <p className="text-[10px] text-text-muted mt-1">The level the raid ends at, after any missed-timer penalty. Any = every ToA counts.</p>
+              </div>
+            </details>
+          )}
 
           {/* Raid party-size gate — only appears once a raid is named as a source, since party
               size is only knowable inside a raid instance. Rides timeThresholdSeconds on the wire
@@ -2603,6 +2622,8 @@ function TileTrackingEditor({
               </p>
             </div>
           )}
+            </div>
+          </details>
         </div>
       )}
 
@@ -4309,7 +4330,7 @@ function TileTrackingEditor({
     const typeOpt = tileType(typeId);
     const needs = needCount(tileNeeds(liveTile as unknown as Parameters<typeof tileNeeds>[0]));
     const advancedN =
-      [category.trim(), iconUrl, effortSkillRating || effortExpectedHours || effortRaidMode || effortLockPoints, optional, lottery, mission, autoTrackDisabled].filter(Boolean).length +
+      [category.trim(), iconUrl, onSave && (effortSkillRating || effortExpectedHours || effortRaidMode || effortLockPoints), optional, lottery, mission, autoTrackDisabled].filter(Boolean).length +
       (fightKind ? fightAdvancedCount(compete, gearRules) : 0);
     const pickType = (t: TileTypeId) => {
       if (t === typeId) return;
@@ -4330,6 +4351,11 @@ function TileTrackingEditor({
         onKeyDownCapture={markTouched}
         onPointerDownCapture={markTouched}
       >
+        {startShort && (
+          <button type="button" onClick={() => setShowAll(false)} className={`${TAP} ${FOCUS} mb-3 rounded-lg border border-card-border px-3 text-sm text-gold hover:border-gold/40`}>
+            ‹ Back to the short version
+          </button>
+        )}
         {overrideBlock}
         <div className="rounded-t-xl border border-card-border bg-gold/[0.06] px-4 py-4 sm:px-5" aria-live="polite">
           <p className="text-xs text-text-muted">Reads as</p>
@@ -4480,7 +4506,8 @@ function TileTrackingEditor({
                   <FightAdvanced kind={fightKind} compete={compete} onCompete={setCompete} scoring={scoring} onScoring={setScoring} content={fightContent} gear={gearRules} onGear={setGearRules} disabled={locked} />
                 )}
                 {iconBlock}
-                {effortBlock}
+                {/* Board tiles calibrate in the Balance panel (tiles/CalibrateTileDialog); a task library entry has none. */}
+                {onSave && effortBlock}
                 {moreBlock}
               </div>
             </details>
@@ -4500,7 +4527,87 @@ function TileTrackingEditor({
     );
   }
 
-  return renderV2();
+  // ─── The short version (a board tile opening) ────────────────────────────────────────────
+  // The sentence, its amount, the name on the board and what it's worth; everything else is under
+  // "All settings". The same state and the same save as the full editor, so nothing is lost either way.
+  function renderShort() {
+    const counts = countsFrom(f, derived);
+    const amount =
+      kind === 'skill'
+        ? { value: statGoal, set: setStatGoal, label: 'XP goal' }
+        : kind === 'kills'
+          ? { value: killAmount, set: setKillAmount, label: 'Kills' }
+          : kind === 'value'
+            ? { value: valueGpText, set: setValueGpText, label: 'Loot worth (gp)' }
+            : ['drop', 'lap', 'pvp', 'gain', 'deathless', 'lms'].includes(kind)
+              ? { value: requiredAmount, set: setRequiredAmount, label: 'How many' }
+              : null;
+    return (
+      <div
+        className="space-y-0"
+        onInputCapture={markTouched}
+        onChangeCapture={markTouched}
+        onKeyDownCapture={markTouched}
+        onPointerDownCapture={markTouched}
+      >
+        {overrideBlock}
+        <div className="rounded-t-xl border border-card-border bg-gold/[0.06] px-4 py-4 sm:px-5" aria-live="polite">
+          <p className="text-xs text-text-muted">Reads as</p>
+          <p className="mt-1 text-lg sm:text-xl font-semibold leading-snug text-foreground break-words">{readsAs}</p>
+          <p className={`mt-1.5 text-xs ${counts.source === 'hiscores' ? 'text-sky-200' : 'text-accent-green-light'}`}>
+            {counts.label}: {counts.reason}
+          </p>
+        </div>
+        <div className="@container space-y-4 rounded-b-xl border border-t-0 border-card-border p-4 sm:p-5">
+          <div className="grid grid-cols-1 @xl:grid-cols-2 gap-4">
+            {amount && (
+              <div>
+                <label htmlFor={`short-amount-${tileId ?? 'new'}`} className="block text-xs text-text-muted mb-1">{amount.label}</label>
+                <Input
+                  id={`short-amount-${tileId ?? 'new'}`}
+                  type={kind === 'value' ? 'text' : 'number'}
+                  inputMode="numeric"
+                  min="1"
+                  value={amount.value}
+                  onChange={(e) => amount.set(e.target.value)}
+                  disabled={locked}
+                />
+              </div>
+            )}
+            <div>
+              <label htmlFor={`short-label-${tileId ?? 'new'}`} className="block text-xs text-text-muted mb-1">Shows on the board as</label>
+              <Input
+                id={`short-label-${tileId ?? 'new'}`}
+                type="text"
+                value={label}
+                onChange={(e) => {
+                  setLabel(e.target.value);
+                  setLabelAuto(labelIsPlaceholder(e.target.value));
+                }}
+                disabled={locked}
+                placeholder={suggestedName ?? undefined}
+              />
+            </div>
+          </div>
+          {locked && <p className="text-xs text-text-muted">{lockNote}</p>}
+          {pointsMode && !asPart && <div>{pointsBlock}</div>}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-card-border/60 pt-4">
+            <button
+              type="button"
+              onClick={() => setShowAll(true)}
+              className={`${TAP} ${FOCUS} rounded-lg border border-card-border px-3.5 text-sm text-gold hover:border-gold/40`}
+            >
+              All settings
+            </button>
+            <span className="text-xs text-text-muted">What counts, how it’s won, limits, picture, mission and the rest.</span>
+          </div>
+        </div>
+        <div className="space-y-2 pt-4">{saveBlock}</div>
+      </div>
+    );
+  }
+
+  return showAll ? renderV2() : renderShort();
 }
 
 /** One setter per field of the editor's form, each behaving like a useState setter of its own. */

@@ -2603,6 +2603,9 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
             challenge={challenge}
             isAdmin={isAdmin}
             unlockedLive={isEase}
+            // A board tile opens on the short version (sentence, amount, name, worth); a combo,
+            // whose parts are the point, opens in full.
+            startShort={tile.tileType !== 'combo'}
             pointsMode={pointsMode}
             tierBands={tierBands}
             categorySuggestions={categorySuggestions}
