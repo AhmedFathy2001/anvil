@@ -32,7 +32,7 @@
  * whose positions are rewritten when its frame changes (three/actorMesh.ts), so playing never builds
  * geometry after the first sight of a model.
  */
-import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, groundLocSettled, tileObjectHeight, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
+import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, goneLocsByTick, groundItemObjects, groundLocSettled, tileObjectHeight, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
 import { applyVars, recordedVarKeys, varsByTick } from './vars';
 import { frameGroundItems, parseDynamicLocs, type DynamicLoc, type GroundItem } from './planner';
 import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
@@ -325,6 +325,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     return out;
   };
   let locsByTick = locsOf();
+  // The map's own locs recorded as gone since it loaded (dr), per tick.
+  let goneByTick = goneLocsByTick(cache, replay.frames);
   const shotsOf = () => {
     const out = buildShots(replay.frames as unknown[][], tl.times);
     // The Great Olm's leave from his mouth, a loc: never from whoever stands by it.
@@ -681,7 +683,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       mapLocs = new MapLocAnimator(cache, renderer, built, timing);
       renderer.scene.add(mapLocs.group);
     }
-    mapLocs.update(ms, taken);
+    mapLocs.update(ms, taken, goneByTick[tick]);
   };
   const states = new Map<string, ActorState>();
 
@@ -1694,6 +1696,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       const into = time - (tl.times[at] ?? 0);
       tl = timelineOf();
       locsByTick = locsOf();
+      goneByTick = goneLocsByTick(cache, replay.frames);
       shots = shotsOf();
       hits = hitsOf();
       const hiddenWas = plugins?.hidden;

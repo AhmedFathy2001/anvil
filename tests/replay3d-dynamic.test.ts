@@ -3,8 +3,9 @@ import { test } from 'node:test';
 
 import { buildTileGfx } from '../src/lib/replay3d/effects';
 import { parseDynamicLocs, parseGroundItems, replayNeedsAll } from '../src/lib/replay3d/planner';
-import { groundLocSettled, locCycles, locFrameAt, locOrigin } from '../src/lib/replay3d/three/dynamicLocs';
-import { locSlotKey } from '../src/lib/replay3d/three/sceneMesh';
+import { goneLocKey, goneLocsByTick, groundLocSettled, locCycles, locFrameAt, locOrigin, mapLocHidden, replacedSlots } from '../src/lib/replay3d/three/dynamicLocs';
+import { heldApartShape, locSlotKey } from '../src/lib/replay3d/three/sceneMesh';
+import type { ReplayCache } from '../src/lib/replay3d/cache';
 
 test('objects that came after the map loaded: parsed from the flat list, bad entries dropped', () => {
   // config 10 = type 10, rotation 0; 0x4a = type 10, rotation 1.
@@ -94,4 +95,46 @@ test('a floor decoration that came mid-play settles into its plain model after i
   assert.equal(groundLocSettled(10, held, 60), false);
   assert.equal(groundLocSettled(22, { lengths: [5, 5], frameStep: 1, maxLoops: 99, looping: false }, 60), false);
   assert.equal(groundLocSettled(22, { lengths: [5], frameStep: -1, maxLoops: 99, looping: false }, 60), false);
+});
+
+// A player-owned house from Ahmed's live stream on beta (stream 7, 2026-12-14), as decoded: the house's own
+// walls (56157, shape 0) the server put in the template's window slots (13830) once the house loaded, and a
+// map loc recorded as gone (dr).
+const HOUSE_DL = [56157, 13983, 7197, 0, 384, 56157, 13976, 7197, 0, 256];
+const HOUSE_DR = [13830, 13981, 7199, 0, 320];
+const oneByOne = { locTypes: { load: () => ({ sizeX: 1, sizeY: 1 }) } } as unknown as ReplayCache;
+
+test('house walls: a recorded wall takes the template window\'s slot, and a map loc that went leaves its own', () => {
+  const frames = [
+    [0, 0, [], [], [], { dl: HOUSE_DL }],
+    [600, 0, [], [], [], { dr: HOUSE_DR }],
+  ];
+  const slots = replacedSlots(oneByOne, frames);
+  assert.ok(slots.has(locSlotKey(0, 13983, 7197, 0)), 'the wall slot a recorded wall takes');
+  assert.ok(slots.has(locSlotKey(0, 13981, 7199, 0)), 'the wall slot a map loc left');
+  assert.equal(slots.size, 3);
+  // Walls, scenery and floor decorations are held apart; wall decorations stay merged.
+  assert.deepEqual([0, 1, 2, 3, 4, 8, 9, 10, 11, 22].map(heldApartShape), [true, true, true, true, false, false, true, true, true, true]);
+});
+
+test('map locs gone (dr): hidden only while that same loc is the map\'s there; a recorded loc hides any', () => {
+  const frames = [
+    [0, 0, [], [], [], { dl: HOUSE_DL }],
+    [600, 0, [], [], [], null],
+    [1200, 0, [], [], [], { dr: HOUSE_DR }],
+    [1800, 0, [], [], [], { dr: [] }],
+  ];
+  const gone = goneLocsByTick(oneByOne, frames);
+  assert.equal(gone[0].size, 0, 'none before any dr (older recordings: none ever)');
+  assert.equal(gone[1], gone[0], 'the same set while unchanged');
+  const slot = locSlotKey(0, 13981, 7199, 0);
+  assert.ok(gone[2].has(goneLocKey(slot, 13830)));
+  const window = { slot, entity: { id: 13830 } } as Parameters<typeof mapLocHidden>[0];
+  const other = { slot, entity: { id: 56155 } } as Parameters<typeof mapLocHidden>[0];
+  assert.equal(mapLocHidden(window, undefined, gone[2]), true, 'the template window that went is hidden');
+  assert.equal(mapLocHidden(other, undefined, gone[2]), false, 'another loc in that slot stays');
+  assert.equal(mapLocHidden(window, undefined, gone[3]), false, 'back once dr no longer lists it');
+  const taken = new Set([locSlotKey(0, 13983, 7197, 0)]);
+  assert.equal(mapLocHidden({ slot: locSlotKey(0, 13983, 7197, 0), entity: { id: 13830 } } as Parameters<typeof mapLocHidden>[0], taken), true, 'a recorded wall hides the template window under it');
+  assert.equal(mapLocHidden({ entity: { id: 13830 } } as Parameters<typeof mapLocHidden>[0], taken, gone[2]), false, 'not held apart: never hidden');
 });
