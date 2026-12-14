@@ -1,7 +1,8 @@
 /**
  * Interfaces a streamer keeps from viewers (stripped on the server before a live batch is kept) or a
  * viewer chooses not to see (left out when the interface is drawn). Private messages never reach a
- * replay at all (the recorder drops them), nor does a world number while World Hider is on.
+ * replay at all (the recorder drops them), nor does a world number while World Hider is on: only the number goes
+ * (as XXX, as World Hider writes it), never the interface it is in.
  */
 
 import { settingsRef } from './imageRefs';
@@ -57,8 +58,6 @@ const isGroupKey = (k: string) => /^w\d+$/.test(k);
 const PM_TYPES = new Set([3, 5, 6, 7]);
 /** The split private-message layer. */
 const PM_GROUP = 163;
-/** The world switcher. */
-const WORLD_SWITCHER = 69;
 
 /** World Hider installed and on in a recorded settings map (`rl`). */
 export function worldHiderOn(rl: unknown): boolean | null {
@@ -67,15 +66,26 @@ export function worldHiderOn(rl: unknown): boolean | null {
   return 'worldhider' in m && m['runelite.worldhiderplugin'] !== 'false' && String(m['runelite.externalPlugins'] ?? '').split(',').some((x) => x.trim() === 'world-hider');
 }
 
-const scrubWorld = (s: string) => s.replace(/\b(w|world\s*)\d{3}\b/gi, '$1XXX');
+/**
+ * A world number in text as XXX, as World Hider writes it: "World 302", "W302", the switcher's "Current world - 302".
+ * Nothing else: prices, counts and levels stay ("2,924,002 coins", "Wave 302").
+ */
+export const scrubWorld = (s: string) => s.replace(/\b(w|world\s*(?:-\s*)?)\d{3}\b/gi, '$1XXX');
+
+/** The world switcher. */
+const WORLD_SWITCHER = 69;
+
+/** In the world switcher, a bare world number in a row ("302": 300 to 699) as XXX too, whatever World Hider's own settings left. */
+export const scrubWorldList = (s: string) => scrubWorld(s).replace(/(?<![\d,.])\b[3-6]\d{2}\b(?![\d,.])/g, 'XXX');
 
 /** Text in an interface list (text parts: [1, x, y, w, h, font, colour, xAlign, yAlign, shadow, text, ...]). */
-function scrubList(v: unknown): boolean {
+function scrubList(v: unknown, group = 0): boolean {
   let changed = false;
+  const scrub = group === WORLD_SWITCHER ? scrubWorldList : scrubWorld;
   if (Array.isArray(v))
     for (const it of v)
       if (Array.isArray(it) && it[0] === 1 && typeof it[10] === 'string') {
-        const t = scrubWorld(it[10]);
+        const t = scrub(it[10]);
         if (t !== it[10]) {
           it[10] = t;
           changed = true;
@@ -115,7 +125,9 @@ export function partyOnly(frames: unknown[]): boolean {
 /**
  * What must never leave the server, from any replay kept (a recording's chunk or a live batch), in place:
  * private messages (their chat lines and the split layer), and while the player had World Hider on, every
- * world number (the world switcher, any "World 302" or "W302" in interface text, chat and overhead text).
+ * world number ("World 302", "W302", "Current world - 302" in interface text, chat and overhead text) as XXX. The
+ * world switcher itself stays: World Hider masks its rows in the client as its own settings say, and the
+ * recording shows it as the client did, its bare world numbers masked too (a safety net under World Hider's settings).
  * The recorder already leaves these out; this holds for an older or altered plugin too. `hider`: World
  * Hider as the replay last said before these frames (null: never said, so world numbers go: fail closed).
  * Returns whether anything changed and World Hider as the frames leave it, to keep for the next ones.
@@ -150,23 +162,23 @@ export function scrubPrivate(
     for (const k of Object.keys(u)) {
       if (!isGroupKey(k)) continue;
       const g = Number(k.slice(1));
-      if (g === PM_GROUP || (world && g === WORLD_SWITCHER)) {
+      if (g === PM_GROUP) {
         if (top) {
           if (Array.isArray(u[k]) && !(u[k] as unknown[]).length) continue;
           u[k] = [];
         } else delete u[k];
         changed = true;
-      } else if (world && scrubList(u[k])) changed = true;
+      } else if (world && scrubList(u[k], g)) changed = true;
     }
     if (Array.isArray(u.side))
       for (const e of u.side as unknown[])
         if (Array.isArray(e)) {
-          if (e[0] === PM_GROUP || (world && e[0] === WORLD_SWITCHER)) {
+          if (e[0] === PM_GROUP) {
             if (Array.isArray(e[1]) && e[1].length) {
               e[1] = [];
               changed = true;
             }
-          } else if (world && scrubList(e[1])) changed = true;
+          } else if (world && scrubList(e[1], e[0] as number)) changed = true;
         }
     if ('chat' in u) {
       const c = scrubChat(u.chat, world, keepPm);

@@ -289,7 +289,31 @@ export function parseUiItems(v: unknown, bound = UI_BOUND, itemModel = 0): SideI
       else if (k > 6 || k < 0 || (k === 1 && typeof e[10] !== 'string')) noteProblem('interface_unknown', `kind ${k}`);
     }
   }
-  return items;
+  return withEngineText(items);
+}
+
+/**
+ * Text the client writes in parts it gives a content type (the logout tab's "World Switcher" button, 206, and its
+ * "Click here to logout" panel, 205): bold 12, white, shadowed, centred. Reel recorded such a part as an engine
+ * part only, so its text was lost; newer Reel sends the text too (a text part on the same box), drawn as sent.
+ */
+export const ENGINE_TEXT: ReadonlyMap<number, string> = new Map([
+  [205, 'Click here to logout'],
+  [206, 'World Switcher'],
+]);
+
+/** The engine parts' text (ENGINE_TEXT) added after each, unless a text part already sits on the same box. */
+export function withEngineText(items: SideItem[]): SideItem[] {
+  if (!items.some((it) => it.k === 'engine' && ENGINE_TEXT.has(it.content))) return items;
+  const out: SideItem[] = [];
+  for (const it of items) {
+    out.push(it);
+    if (it.k !== 'engine') continue;
+    const text = ENGINE_TEXT.get(it.content);
+    if (!text || items.some((t) => t.k === 'text' && t.x === it.x && t.y === it.y && t.w === it.w && t.h === it.h)) continue;
+    out.push({ k: 'text', x: it.x, y: it.y, w: it.w, h: it.h, font: 496, colour: 0xffffff, xAlign: 1, yAlign: 1, shadow: true, text });
+  }
+  return out;
 }
 
 /** The boss health bar at the top (interface 303): it fades in and out as a whole. */
@@ -356,6 +380,8 @@ export interface HudChatLine {
   text: string;
   /** Epoch ms it arrived (the frame that brought it, or its own when the line carries one): Chat Timestamps' time. */
   ms?: number;
+  /** The friends chat or clan channel it came in on (newer recordings, the line's 5th element): drawn as "[The AFK Spot]" before it. */
+  channel?: string;
 }
 
 /** Chat lines kept (the chatbox shows the last few that fit). */
@@ -552,7 +578,9 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
       if (!Array.isArray(l) || typeof l[2] !== 'string') continue;
       // A line carried from before a live window may bring its own time (a 4th element).
       const at = typeof l[3] === 'number' && Number.isFinite(l[3]) ? l[3] : ms;
-      lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 32) : '', text: l[2].slice(0, 200), ...(at !== undefined ? { ms: at } : {}) });
+      // The name with its rank and account icons (<img=n>) in newer recordings; the channel (5th element) when it came in one.
+      const channel = typeof l[4] === 'string' && l[4] ? l[4].replace(/<[^>]*>/g, '').slice(0, 40) : '';
+      lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 64) : '', text: l[2].slice(0, 200), ...(at !== undefined ? { ms: at } : {}), ...(channel ? { channel } : {}) });
     }
     if (lines.length) next.chat = [...prev.chat, ...lines].slice(-CHAT_KEEP);
   }

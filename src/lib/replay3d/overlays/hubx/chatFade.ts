@@ -562,7 +562,7 @@ export function chatFadeTimeline(frames: readonly TapeFrame[], settingsAt: (i: n
   const chatOf = (f: TapeFrame | undefined): TapeChat[] => {
     const ui = f?.[5] as { chat?: unknown } | null | undefined;
     if (!ui || typeof ui !== 'object' || !Array.isArray(ui.chat)) return [];
-    return ui.chat.filter((l): l is TapeChat => Array.isArray(l) && typeof l[0] === 'number' && typeof l[2] === 'string').map((l) => [l[0], typeof l[1] === 'string' ? l[1] : '', l[2]] as const);
+    return ui.chat.filter((l): l is TapeChat => Array.isArray(l) && typeof l[0] === 'number' && typeof l[2] === 'string').map((l) => [l[0], typeof l[1] === 'string' ? l[1].replace(/<[^>]*>/g, '') : '', l[2]] as const);
   };
   for (let i = 0; i < frames.length; i++) {
     const ui = frames[i][5] as Record<string, unknown> | null | undefined;
