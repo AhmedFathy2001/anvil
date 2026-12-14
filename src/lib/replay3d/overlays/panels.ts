@@ -250,14 +250,15 @@ export function drawBackground(c: Ctx2D, x: number, y: number, w: number, h: num
 }
 
 /** A line of text in a game font: the image (with the black shadow), its baseline row and advance width; null when not at hand. */
-export type TextOf = (font: number, text: string, rgb: number) => { img: CanvasImageSource & { width: number; height: number }; ascent: number; width: number } | null;
+export type TextOf = (font: number, text: string, rgb: number, plain?: boolean) => { img: CanvasImageSource & { width: number; height: number }; ascent: number; width: number } | null;
 
 /** Text as RuneLite's TextComponent writes it at a baseline: a shadow down-right (in the image) or a black outline, then the colour. */
 export function drawText(c: Ctx2D, textOf: TextOf, font: number, s: string, x: number, baseline: number, colour: Argb, outline: boolean): number {
-  const t = textOf(font, s, colour & 0xffffff);
+  // The image carries the shadow; an outlined line has none (RuneLite draws the outline instead).
+  const t = textOf(font, s, colour & 0xffffff, outline);
   if (!t) return 0;
   if (outline) {
-    const k = textOf(font, s, 0);
+    const k = textOf(font, s, 0, true);
     if (k) for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) c.drawImage(k.img, x + dx, baseline + dy - k.ascent);
   }
   c.drawImage(t.img, x, baseline - t.ascent);
