@@ -65,7 +65,7 @@ type ConfirmProps = {
 
 /**
  * One sentence, done: "Players must <verb> [N] <thing>", who it counts for, how it counts, what it's
- * worth, and how it shows on the board. Everything else lives behind "More options", which opens
+ * worth, and how it shows on the board. Everything else lives behind "All settings", which opens
  * the full editor with all of this already filled in. A COMBO (lib/combo) gets its own short screen.
  */
 export default function ConfirmStep(props: ConfirmProps) {
@@ -220,7 +220,7 @@ function SingleConfirm({
             <span className="text-text-muted">Reads as: </span>
             {readsAs}
           </p>
-          {onMoreOptions && !detached && <p className="mt-1 text-xs text-text-muted">Change any of it under More options.</p>}
+          {onMoreOptions && !detached && <p className="mt-1 text-xs text-text-muted">Change any of it under All settings.</p>}
         </div>
       )}
       {isTimedCap && (
@@ -343,7 +343,7 @@ function SingleConfirm({
           onClick={() => onMoreOptions(draft)}
           className="w-full min-h-11 mb-5 text-left text-sm text-text-muted hover:text-foreground border-t border-card-border pt-3"
         >
-          More options: description, categories, tile kind, start-of-event rules →
+          All settings: description, categories, tile kind, start-of-event rules →
         </button>
       )}
 
@@ -523,7 +523,7 @@ function ComboConfirm(props: ConfirmProps) {
           onClick={() => onMoreOptions(draft)}
           className="w-full min-h-11 mb-5 text-left text-sm text-text-muted hover:text-foreground border-t border-card-border pt-3"
         >
-          More options: description, categories, each part in full →
+          All settings: description, categories, each part in full →
         </button>
       )}
 

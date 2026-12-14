@@ -14,6 +14,7 @@ import StaffTileDrawer, { type DrawerTeam } from '../StaffTileDrawer';
 import TileTrackingConfig from '@/components/TileTrackingConfig';
 import TileCreator from '@/components/tile-creator/TileCreator';
 import ClearTileCredits from '@/components/ClearTileCredits';
+import ActionMenu, { type ActionItem } from '@/components/ActionMenu';
 import { PillGroup } from '@/components/tile-editor/parts';
 import BulkQuickAdd from '@/components/tile-creator/BulkQuickAdd';
 import { quickAddUndoLine, tilesAddedSince, undoableAdd } from '@/lib/quickAddUndo';
@@ -21,7 +22,6 @@ import { draftToTileConfig } from '@/lib/tileCreatorConfig';
 import ClogGenerator from './ClogGenerator';
 import BoardBalancePanel from './BoardBalancePanel';
 import TileHistoryPanel from './TileHistoryPanel';
-import ActionMenu from '@/components/ActionMenu';
 import { HEADER_BTN, HEADER_BTN_PRIMARY } from './headerButtons';
 import TestInLabButton from '@/components/TestInLabButton';
 import SkillTileGenerator from './SkillTileGenerator';
@@ -69,7 +69,7 @@ import type { ComboPartConfig, TileConfig } from '@/lib/types';
 import { parseConditions, type TileConditions } from '@/lib/tileConditions';
 
 // Map a stored Tile to TileTrackingConfig's `initial` shape (the tile panel's full form, behind
-// "More options" on a new tile and the whole panel on a written one).
+// "All settings" on a new tile and the whole panel on a written one).
 function tileToTrackingInitial(tile: Tile): TileConfig {
   return {
     icon: tile.icon ?? null,
@@ -2415,31 +2415,21 @@ export interface DrawerProps {
 export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, onCreditsCleared, onLargeChange }: DrawerProps) {
   const isEase = tile.easeLevel != null && tile.parentTileId != null;
   // A blank placeholder before the start is a NEW tile: it opens on the tile creator ("what should
-  // players do?") instead of the full editor, which stays one tap away under "More options".
+  // players do?") instead of the full editor, which stays one tap away under "All settings".
   const creating = !eventStarted && isPlaceholderTile(tile) && !tile.mission && !!onCreated;
   // Docked, this is a column in the page, not a dialog over it — so it must not take the page's
   // scroll or swallow Tab. Undocked it really is a drawer, and stays one.
   // "Tiles open as: Pop-up" (this browser only): the editor opens as a large dialog, full screen on a
   // phone, instead of the side drawer or the docked column. Pop-up unless switched to Side panel.
-  const [alwaysLarge, setLargeState] = useState(readLargeEditor);
+  const [large, setLargeState] = useState(readLargeEditor);
   const setLarge = (on: boolean) => {
     setLargeState(on);
     writeLargeEditor(on);
-    if (!on) setLargeOnce(false);
   };
-  // "Open large" from the docked panel's classic form: this tile only, the setting is left alone. The
-  // editor stays mounted across the switch, so nothing typed is lost.
-  const [largeOnce, setLargeOnce] = useState(false);
-  const large = alwaysLarge || largeOnce;
   useEffect(() => {
     onLargeChange?.(large);
   }, [large, onLargeChange]);
   const asDialog = large || !docked;
-  // The narrow docked column gets the classic, set-it-by-hand form; large and the drawer the new one.
-  const editorLayout = docked && !large ? 'classic' : 'large';
-  // A new tile: search for the task, or set it up by hand (TileCreator follows this switch, and
-  // reports back when its own links move between the two).
-  const [creatorMode, setCreatorMode] = useState<'search' | 'hand'>('search');
   const ref = useModalA11y<HTMLDivElement>({ onClose, modal: asDialog });
   // Opening a tile should show its editor: when it sits beside or below a tall board, bring it in view.
   useEffect(() => {
@@ -2457,6 +2447,16 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
   }, [tile.id]);
   const titleId = `tile-config-title-${tile.id}`;
   const [clearingCredits, setClearingCredits] = useState(false);
+  const [labOpen, setLabOpen] = useState(false);
+  // The ⋯ menu. Clear credits (lib/tileCreditClear: clan admins and platform staff) only once the
+  // event has started: before that there is nothing to clear.
+  const menuItems: ActionItem[] = [
+    ...(onDuplicate && !creating ? [{ label: `Duplicate this ${noun.toLowerCase()}`, onClick: onDuplicate }] : []),
+    ...(canLab && !creating ? [{ label: 'Test it in the lab', onClick: () => setLabOpen(true) }] : []),
+    ...(isAdmin && !creating && eventStarted
+      ? [{ label: 'Clear credits', variant: 'danger' as const, separatorBefore: true, onClick: () => setClearingCredits(true) }]
+      : []),
+  ];
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -2486,20 +2486,8 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
             </h3>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-            {creating && (
-              <PillGroup
-                label="How to set it up"
-                size="sm"
-                value={creatorMode}
-                onChange={setCreatorMode}
-                options={[
-                  { value: 'search', label: 'Search' },
-                  { value: 'hand', label: 'Set up by hand' },
-                ]}
-              />
-            )}
             {/* How tiles open, for this person (this browser): a pop-up over the board, or the side
-                panel beside it. Picking Side panel also takes this tile back out of a one-off pop-up. */}
+                panel beside it. */}
             {docked && (
               <span className="flex items-center gap-2 text-xs text-text-muted">
               Tiles open as
@@ -2515,6 +2503,8 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
               />
               </span>
             )}
+            {/* The quiet tools: copy it, try it in the lab, clear its credits (only once it has some to clear). */}
+            {menuItems.length > 0 && <ActionMenu items={menuItems} label="⋯" ariaLabel={`More for this ${noun.toLowerCase()}`} />}
           </div>
           <button
             onClick={onClose}
@@ -2579,8 +2569,6 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
               canAddAnother={canAddAnother}
               onSaved={onCreated}
               onOpenBulk={onOpenBulk}
-              mode={creatorMode}
-              onModeChange={setCreatorMode}
               renderFullEditor={(draft) => (
                 <TileTrackingConfig
                   tileId={tile.id}
@@ -2601,8 +2589,6 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
                   prizeCoffer={prizeCoffer}
                   hideTaskFinder
                   extraPayload={extraPayload}
-                  layout={editorLayout}
-                  onOpenLarge={() => setLargeOnce(true)}
                 />
               )}
             />
@@ -2625,8 +2611,6 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
             missionsEnabled={missionsEnabled}
             cofferAvailable={cofferAvailable}
             extraPayload={extraPayload}
-            layout={editorLayout}
-            onOpenLarge={() => setLargeOnce(true)}
             prizeCoffer={prizeCoffer}
           />
           )}
@@ -2642,14 +2626,9 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
             />
           )}
 
-          {/* The quiet things, below the task: copy it, try it in the lab, delete it. */}
-          {(onDuplicate || (canDelete && onDelete) || deleteNote) && (
+          {/* Deleting stays down here, on its own, with a confirm. */}
+          {((canDelete && onDelete) || deleteNote) && (
             <div className="mt-8 pt-4 border-t border-card-border/60 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
-              {onDuplicate && !creating && (
-                <button type="button" onClick={onDuplicate} className="min-h-9 max-sm:min-h-10 text-text-muted hover:text-gold transition-colors">
-                  Duplicate this {noun.toLowerCase()}
-                </button>
-              )}
               {canDelete && onDelete && (
                 confirmingDelete ? (
                   <span className="ml-auto flex items-center gap-2">
@@ -2683,19 +2662,6 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
               {!(canDelete && onDelete) && deleteNote && <p className="basis-full text-text-muted">{deleteNote}</p>}
             </div>
           )}
-          {/* A tile's credits removed in one go (lib/tileCreditClear): clan admins and platform staff. */}
-          {isAdmin && !creating && (
-            <div className="mt-3 text-xs">
-              <button
-                type="button"
-                onClick={() => setClearingCredits(true)}
-                className="min-h-9 max-sm:min-h-10 px-3 rounded-lg border border-red-500/30 text-red-300 hover:bg-red-500/10 transition-colors"
-              >
-                Clear credits
-              </button>
-              <span className="ml-2 text-text-muted">Remove this {noun.toLowerCase()}&apos;s credits, all or all but a few.</span>
-            </div>
-          )}
           {clearingCredits && (
             <ClearTileCredits
               eventId={eventId}
@@ -2705,13 +2671,11 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
               onDone={() => onCreditsCleared?.()}
             />
           )}
-          {canLab && (
-            <details className="mt-3 group/lab">
-              <summary className="cursor-pointer list-none text-xs text-text-muted hover:text-foreground">
-                <span className="inline-block transition-transform group-open/lab:rotate-90" aria-hidden>▸</span> Test it in the lab
-              </summary>
+          {canLab && labOpen && (
+            // Opened from the ⋯ menu, at the foot of a long form: brought into view.
+            <div ref={(el) => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })}>
               <TestInLabButton tileId={tile.id} mission={!!tile.mission} />
-            </details>
+            </div>
           )}
         </div>
       </div>
