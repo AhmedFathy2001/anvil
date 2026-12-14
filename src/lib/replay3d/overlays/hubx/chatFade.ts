@@ -732,15 +732,14 @@ function drawStack(c: CanvasRenderingContext2D, x: HubxScene, s: ChatFadeSetting
 }
 
 /** One run with its shadow; its advance. */
-function drawRun(c: CanvasRenderingContext2D, x: HubxScene, font: number, text: string, px: number, y: number, colour: Argb, alpha: number): number {
+export function drawRun(c: CanvasRenderingContext2D, x: HubxScene, font: number, text: string, px: number, y: number, colour: Argb, alpha: number): number {
   if (!text) return 0;
+  // The game-font image carries its 1 px shadow: drawn once, the line's fade taking the text and its shadow together.
   const img = x.world.text?.(font, text, colour & 0xffffff);
-  const shade = x.world.text?.(font, text, 0);
   c.save();
   c.globalAlpha *= alpha * ((colour >>> 24) / 255);
   let w: number;
-  if (img && shade) {
-    c.drawImage(shade.img, px + 1, y + 1 - shade.ascent);
+  if (img) {
     c.drawImage(img.img, px, y - img.ascent);
     w = img.width;
   } else {

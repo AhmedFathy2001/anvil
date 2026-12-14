@@ -113,18 +113,21 @@ export function panelBackground(c: CanvasRenderingContext2D, x: number, y: numbe
   c.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
 }
 
-/** TextComponent: black shadow 1 px down-right (or a 1 px outline), then the text. `y` is the baseline. */
+/**
+ * TextComponent: black shadow 1 px down-right (or a 1 px outline), then the text. `y` is the baseline. The game-font
+ * image already carries the shadow (OverlayWorld.text), so it is drawn once as it is: one shadow, not a second one
+ * a pixel further. An outline is drawn from shadowless images: four black copies, then the colour.
+ */
 export function shadowText(c: CanvasRenderingContext2D, world: Pick<OverlayWorld, 'text'>, font: number, text: string, x: number, y: number, colour: Argb, outline = false): void {
   if (!text) return;
   const rgb = colour & 0xffffff;
-  const img = world.text?.(font, text, rgb);
-  const shade = world.text?.(font, text, 0);
+  const img = world.text?.(font, text, rgb, outline);
+  const shade = outline ? world.text?.(font, text, 0, true) : img;
   const alpha = (colour >>> 24) / 255;
   if (img && shade) {
     c.save();
     c.globalAlpha *= alpha;
-    const offs: [number, number][] = outline ? [[0, 1], [0, -1], [1, 0], [-1, 0]] : [[1, 1]];
-    for (const [dx, dy] of offs) c.drawImage(shade.img, x + dx, y + dy - shade.ascent);
+    if (outline) for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) c.drawImage(shade.img, x + dx, y + dy - shade.ascent);
     c.drawImage(img.img, x, y - img.ascent);
     c.restore();
     return;

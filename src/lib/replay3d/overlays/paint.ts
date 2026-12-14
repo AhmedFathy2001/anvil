@@ -45,8 +45,8 @@ export interface OverlayWorld {
   inBounds(x: number, y: number): boolean;
   npc(id: number): NpcInfo | null;
   loc(id: number): { sizeX: number; sizeY: number } | null;
-  /** A line of text in a game font (fonts prefetched), or null: a plain face stands in. */
-  text?(font: number, text: string, rgb: number): TextImage | null;
+  /** A line of text in a game font (fonts prefetched), or null: a plain face stands in. Its black shadow is in the image; `plain`: without it. */
+  text?(font: number, text: string, rgb: number, plain?: boolean): TextImage | null;
   /** A friends chat rank (`fc`, FriendsChatRank value) or clan title icon, 11 x 11, or null. */
   rankIcon?(kind: 'fc' | 'clan', id: number): HTMLCanvasElement | OffscreenCanvas | null;
   /** What Ground Items knows of an item type (name, values), or null. */
