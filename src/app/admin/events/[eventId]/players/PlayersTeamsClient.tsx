@@ -403,7 +403,7 @@ export default function PlayersTeamsClient({
         {[
           { href: `/admin/events/${event.id}/settings#tab-signups`, label: 'Sign-up dates and form', hint: 'When sign-ups open and close, the form, and the entry fee' },
           { href: `/admin/events/${event.id}/signups`, label: 'Sign-up answers & fees paid', hint: 'Every answer and fee, settle and close them' },
-          { href: `/admin/events/${event.id}/settings#tab-prizes`, label: 'Prizes', hint: 'What each place wins' },
+          { href: `/admin/events/${event.id}/settings#prizes`, label: 'Prizes', hint: 'What each place wins' },
           { href: `/admin/events/${event.id}/discord`, label: 'Team channels', hint: 'Discord channels and roles for each team' },
         ].map((l) => (
           <ClanLink

@@ -49,9 +49,15 @@ export default async function EventSettingsPage({
     board: <BoardSection s={s} tiles={tiles} />,
     rules: <RulesSection s={s} tiles={tiles} />,
     access: <AccessSection s={s} />,
-    signups: <SignupsSection s={s} />,
+    // Prizes sit with the fee that pays for them; #tab-prizes (old links) still opens this section.
+    signups: (
+      <>
+        <span id="tab-prizes" aria-hidden />
+        <SignupsSection s={s} />
+        <PrizesSection s={s} />
+      </>
+    ),
     joining: <JoiningSection s={s} />,
-    prizes: <PrizesSection s={s} />,
     chat: <ChatSection s={s} />,
     staff: <StaffSection s={s} />,
     stream: <StreamSection s={s} />,
