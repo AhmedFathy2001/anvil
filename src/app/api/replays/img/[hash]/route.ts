@@ -10,14 +10,14 @@ import { recordingApiGate } from '@/lib/recordingSwitch';
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/replays/img/<hash>: one shared info box image a tape names (lib/reelTape, lib/replayAssets).
+ * GET /api/replays/img/<hash>: one shared info box or plugin sprite image a tape names (lib/reelTape, lib/replayAssets).
  * Public and immutable, no sign-in:
  *  - live streams and cut clips are watched signed out too, and every viewer needs these;
  *  - the address is a sha256 (of the pixels): it can't be guessed or walked, only read off a tape the asker
  *    already holds, and it tells nothing the tape didn't;
- *  - only icons the site itself encoded are stored here (at most 64 x 64, re-encoded from decoded pixels,
+ *  - only images the site itself encoded are stored here (at most 800 x 600, re-encoded from decoded pixels,
  *    only uploads the site asked for, capped per person a day), never anything of a person's; this checks
- *    again that what it reads is a PNG that small before sending it, else 404.
+ *    again that what it reads is a PNG within that before sending it, else 404.
  * A year's cache: an address never changes what it serves, so the CDN and the browser keep it.
  */
 export async function GET(request: Request, ctx: { params: Promise<{ hash: string }> }) {

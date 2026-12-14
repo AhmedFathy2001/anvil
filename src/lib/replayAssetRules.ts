@@ -10,13 +10,16 @@ import { worldHiderOn } from '@/lib/replay3d/privacy';
  * RuneLite plugin settings, once a user. The checks on an upload and the limits; lib/replayAssets keeps
  * them. No database.
  *
- * An image is never kept as sent: it is decoded (at most 64 x 64, 16 KB of PNG) and its pixels written
- * again as a fresh PNG, so the shared store holds only small icons the site itself encoded, and its hash
- * (over the pixels, lib/reelTape) is the same whatever encoder the recorder used.
+ * An image is never kept as sent: it is decoded (at most IMAGE_MAX_WIDTH x IMAGE_MAX_HEIGHT, IMAGE_MAX_BYTES of
+ * PNG) and its pixels written again as a fresh PNG, so the shared store holds only images the site itself
+ * encoded, and its hash (over the pixels, lib/reelTape) is the same whatever encoder the recorder used.
+ * Info box icons are small; plugins' own interface sprites (`wsi`: Nexus Map's world map, Teleport Maps' spirit
+ * tree map, about 512 x 334) are the big ones.
  */
 
-export const IMAGE_MAX_BYTES = 16 * 1024;
-export const IMAGE_MAX_SIDE = 64;
+export const IMAGE_MAX_BYTES = 512 * 1024;
+export const IMAGE_MAX_WIDTH = 800;
+export const IMAGE_MAX_HEIGHT = 600;
 export const SETTINGS_MAX_BYTES = 512 * 1024;
 /** New shared images one person may add a day (a first recording needs ~200; after that nearly all exist). */
 export const NEW_IMAGES_PER_DAY = 500;
@@ -65,9 +68,9 @@ export function pngSize(b: Buffer): [number, number] | null {
 export async function canonicalImage(png: Buffer): Promise<{ hash: string; png: Buffer } | null> {
   if (png.length === 0 || png.length > IMAGE_MAX_BYTES) return null;
   const size = pngSize(png);
-  if (!size || size[0] < 1 || size[1] < 1 || size[0] > IMAGE_MAX_SIDE || size[1] > IMAGE_MAX_SIDE) return null;
+  if (!size || size[0] < 1 || size[1] < 1 || size[0] > IMAGE_MAX_WIDTH || size[1] > IMAGE_MAX_HEIGHT) return null;
   try {
-    const { data, info } = await sharp(png, { failOn: 'error', limitInputPixels: IMAGE_MAX_SIDE * IMAGE_MAX_SIDE, animated: false })
+    const { data, info } = await sharp(png, { failOn: 'error', limitInputPixels: IMAGE_MAX_WIDTH * IMAGE_MAX_HEIGHT, animated: false })
       .toColourspace('srgb')
       .ensureAlpha()
       .raw({ depth: 'uchar' })
@@ -80,11 +83,11 @@ export async function canonicalImage(png: Buffer): Promise<{ hash: string; png: 
   }
 }
 
-/** Whether stored bytes may go out as a shared image: a PNG of icon size (what canonicalImage wrote). */
+/** Whether stored bytes may go out as a shared image: a PNG within the limits (what canonicalImage wrote). */
 export function servableImage(bytes: Buffer | null): bytes is Buffer {
   if (!bytes || bytes.length > IMAGE_MAX_BYTES * 4) return false;
   const size = pngSize(bytes);
-  return !!size && size[0] >= 1 && size[1] >= 1 && size[0] <= IMAGE_MAX_SIDE && size[1] <= IMAGE_MAX_SIDE;
+  return !!size && size[0] >= 1 && size[1] >= 1 && size[0] <= IMAGE_MAX_WIDTH && size[1] <= IMAGE_MAX_HEIGHT;
 }
 
 /** An uploaded settings value: exactly the bytes the hash names, a JSON object. Its World Hider too. */
@@ -110,7 +113,7 @@ export interface TapeRefs {
   rlFrames: number;
 }
 
-/** The images and settings a tape's frames name (anything else in `ibi` or `rl` is not a reference and is ignored). */
+/** The images and settings a tape's frames name (anything else in `ibi`, `wsi` or `rl` is not a reference and is ignored). */
 export function tapeRefs(frames: readonly unknown[]): TapeRefs {
   const out: TapeRefs = { img: new Set(), rl: new Set(), rlFrames: 0 };
   for (const f of frames) {
@@ -123,11 +126,12 @@ export function tapeRefs(frames: readonly unknown[]): TapeRefs {
       out.rl.add(r);
       out.rlFrames++;
     }
-    if (u.ibi && typeof u.ibi === 'object' && !Array.isArray(u.ibi))
-      for (const v of Object.values(u.ibi)) {
-        const h = imageRef(v);
-        if (h) out.img.add(h);
-      }
+    for (const m of [u.ibi, u.wsi])
+      if (m && typeof m === 'object' && !Array.isArray(m))
+        for (const v of Object.values(m)) {
+          const h = imageRef(v);
+          if (h) out.img.add(h);
+        }
   }
   return out;
 }

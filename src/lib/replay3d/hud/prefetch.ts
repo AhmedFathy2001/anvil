@@ -12,6 +12,7 @@ import { hudNeeds, MOD_ICONS, type HudModelNeeds, type HudNeeds } from './plan';
 import { PIN_FRAME_SPRITES, PIN_GROUP } from './pinScreen';
 import { chatIconNumbers, rankChatIcon } from './chatIcons';
 import { HudAssets } from './draw';
+import { prefetchPluginSprites } from './pluginSprites';
 import { decodeIntEnum, ENUM_GROUP } from '../overlays/players';
 import { npcHeadModelIds, playerHeadModelIds } from './modelWidget';
 import { prefetchSeqs } from '../prefetch';
@@ -100,6 +101,8 @@ export async function prefetchHud(
     );
   }
   await prefetchWidgetModels(cache, frames, needs.models, opts.looks, opts.signal);
+  // Plugins' own sprites the interface shows (wsi: Nexus Map's world map), from the site's image store.
+  await prefetchPluginSprites(cache, frames, { signal: opts.signal });
   return { bytes: store.bytesFetched - b0, requests: store.requests - r0, needs };
 }
 
