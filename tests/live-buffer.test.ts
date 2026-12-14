@@ -191,3 +191,15 @@ test('low latency catches up by playing a little faster (at most 1.05x), not by 
   assert.equal(catchUpRate(3_000 + 400, 3_000), 1);
   assert.equal(catchUpRate(3_000 + 20_000, 3_000), 1.15);
 });
+
+test('extendWait: new ticks wait for the next run while plenty is held ahead', async () => {
+  const { extendWait, LIVE_EXTEND_EVERY_MS, LIVE_EXTEND_LEAD_MS } = await import('../src/lib/liveBuffer.ts');
+  // Just added and 3 s held ahead: wait until the lead is down to its floor or the run is due.
+  assert.equal(extendWait(3_000, 0), Math.min(LIVE_EXTEND_EVERY_MS, 3_000 - LIVE_EXTEND_LEAD_MS));
+  assert.equal(extendWait(3_000, 1_000), LIVE_EXTEND_EVERY_MS - 1_000);
+  // Due, or little held (Low latency's buffer, a stall coming): now.
+  assert.equal(extendWait(3_000, LIVE_EXTEND_EVERY_MS), 0);
+  assert.equal(extendWait(LIVE_EXTEND_LEAD_MS, 0), 0);
+  assert.equal(extendWait(900, 100), 0);
+  assert.equal(extendWait(Number.NaN, 0), 0);
+});

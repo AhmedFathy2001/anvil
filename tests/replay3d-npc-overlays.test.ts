@@ -331,3 +331,46 @@ test('monster hp: the plugin memory per NPC, its rules and text', () => {
   assert.equal(zebak.colour, m.lowColour);
   assert.notEqual(monsterHpLabel(m, 20, { display: 'NUMERIC', threshold: 30 }, 1000, null)!.colour, m.lowColour);
 });
+
+test('instancePoints finds what a search of every template chunk found', () => {
+  // The search it replaced (WorldPoint.toLocalInstance over all chunks), for comparison.
+  const search = (t: InstanceTemplate, x: number, y: number, plane: number) => {
+    const out: [number, number, number][] = [];
+    for (let z = 0; z < t.chunks.length; z++)
+      for (let i = 0; i < t.chunks[z].length; i++) {
+        const c = t.chunks[z][i];
+        if (c < 0) continue;
+        const rot = (c >> 1) & 3;
+        const tx = ((c >> 14) & 0x3ff) * 8;
+        const ty = ((c >> 3) & 0x7ff) * 8;
+        if (((c >> 24) & 3) !== plane || x < tx || x >= tx + 8 || y < ty || y >= ty + 8) continue;
+        const bx = t.baseX + Math.floor(i / 13) * 8;
+        const by = t.baseY + (i % 13) * 8;
+        const lx = x & 7;
+        const ly = y & 7;
+        const [rx, ry] = rot === 1 ? [ly, 7 - lx] : rot === 2 ? [7 - lx, 7 - ly] : rot === 3 ? [7 - ly, lx] : [lx, ly];
+        out.push([bx + rx, by + ry, z]);
+      }
+    return out;
+  };
+  let s = 5;
+  const r = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+  // Templates copying a few source chunks (some more than once, turned), as raids and bosses do.
+  for (let round = 0; round < 40; round++) {
+    const sources = Array.from({ length: 4 }, () => [Math.floor(r() * 4), 390 + Math.floor(r() * 4), 1180 + Math.floor(r() * 4)]);
+    const chunks = Array.from({ length: 4 }, () =>
+      Int32Array.from({ length: 169 }, () => {
+        if (r() < 0.6) return -1;
+        const [p, cx, cy] = sources[Math.floor(r() * sources.length)];
+        return (p << 24) | (cx << 14) | (cy << 3) | (Math.floor(r() * 4) << 1);
+      }),
+    );
+    const t: InstanceTemplate = { baseX: 6400, baseY: 6400, chunks, key: String(round) };
+    for (let q = 0; q < 300; q++) {
+      const x = 390 * 8 - 4 + Math.floor(r() * 44);
+      const y = 1180 * 8 - 4 + Math.floor(r() * 44);
+      const plane = Math.floor(r() * 6) - 1;
+      assert.deepEqual(instancePoints(t, x, y, plane), search(t, x, y, plane));
+    }
+  }
+});

@@ -1144,6 +1144,19 @@ export interface PluginTick {
  * replay carries none (recorded before plugin overlays were).
  */
 export function pluginTimeline(frames: readonly (readonly unknown[])[]): PluginTick[] | null {
+  // Asked for by several readers of the same frames (the overlays, the interface, the scene's look), each
+  // time a live stream's replay grows: worked out once per frames array (and again if it was added to).
+  const last = frames[frames.length - 1];
+  const memo = timelines.get(frames);
+  if (memo && memo.n === frames.length && memo.last === last) return memo.tl;
+  const tl = buildPluginTimeline(frames);
+  timelines.set(frames, { n: frames.length, last, tl });
+  return tl;
+}
+
+const timelines = new WeakMap<object, { n: number; last: unknown; tl: PluginTick[] | null }>();
+
+function buildPluginTimeline(frames: readonly (readonly unknown[])[]): PluginTick[] | null {
   let any = false;
   let cur: PluginTick = { settings: NO_PLUGINS, destination: null, hovered: null, boxes: [], widgets: new Map() };
   const out: PluginTick[] = [];

@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { ViewerScene } from '@/components/Replay3DViewer';
+import { hudPace } from '@/lib/replay3d/hud/draw';
+import { faceSorting } from '@/lib/replay3d/three/actorMesh';
 import { autoStart, autoStep, brightnessFor, drawTiles, qualityLevel, type AutoState, type PictureSettings, type QualityLevel } from '@/lib/spectate/pictureRules';
 
-/** How often Auto looks at the frame times (the renderer measures them, ReplayRenderer pacing). */
-const AUTO_EVERY_MS = 1_500;
+/** How often Auto looks at the frame times (the renderer measures them about once a second, ReplayRenderer pacing; each measure is read once). */
+const AUTO_EVERY_MS = 500;
 
 export interface PictureState {
   level: QualityLevel;
@@ -28,7 +30,13 @@ export interface PictureState {
  *     Auto steps down when frames drop and back up when smooth, never mid-fight.
  */
 export function usePicture(scene: ViewerScene | null, settings: PictureSettings, device: { phone: boolean }): PictureState {
-  const [auto, setAuto] = useState<AutoState>(() => autoStart({ phone: device.phone, memoryGb: typeof navigator === 'undefined' ? null : ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? null) }));
+  const [auto, setAuto] = useState<AutoState>(() =>
+    autoStart({
+      phone: device.phone,
+      memoryGb: typeof navigator === 'undefined' ? null : ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? null),
+      cores: typeof navigator === 'undefined' ? null : (navigator.hardwareConcurrency ?? null),
+    }),
+  );
   const [fps, setFps] = useState<number | null>(null);
   const [theirTiles, setTheirTiles] = useState(25);
   const theirsRef = useRef(25);
@@ -38,17 +46,21 @@ export function usePicture(scene: ViewerScene | null, settings: PictureSettings,
     want.current = { settings, level };
   });
 
-  // Render scale and frame cap: set once per change.
+  // Render scale, frame cap and how often see-through faces are sorted: set once per change.
   useEffect(() => {
     if (!scene) return;
     const r = scene.view.renderer;
     r.setRenderScale(level.scale);
     r.setMaxFps(level.fps);
+    faceSorting.everyMs = level.sortMs;
+    hudPace.everyMs = level.hudMs;
     return () => {
       r.setRenderScale(1);
       r.setMaxFps(0);
+      faceSorting.everyMs = 0;
+      hudPace.everyMs = 0;
     };
-  }, [scene, level.scale, level.fps]);
+  }, [scene, level.scale, level.fps, level.sortMs, level.hudMs]);
 
   // Draw distance, brightness and MSAA over the player's own, every frame, just before the draw.
   useEffect(() => {
@@ -82,10 +94,13 @@ export function usePicture(scene: ViewerScene | null, settings: PictureSettings,
   useEffect(() => {
     if (!scene) return;
     const r = scene.view.renderer;
+    let seen = -1;
     const t = setInterval(() => {
       setTheirTiles(Math.round(theirsRef.current));
       const p = r.pacing;
-      if (!p.meanMs) return;
+      // Only a fresh measure (each check covers about a second, or 45 frames).
+      if (!p.meanMs || p.n === seen) return;
+      seen = p.n;
       setFps(p.fps);
       if (want.current.settings.quality !== 'auto' || document.hidden) return;
       // Time past the frame cap is what counts as slow (a 30 fps cap makes every frame 33 ms on purpose).
@@ -93,8 +108,8 @@ export function usePicture(scene: ViewerScene | null, settings: PictureSettings,
       const pb = scene.playback;
       const inFight = !!pb.opponentAt(pb.time());
       setAuto((a) => {
-        const n = autoStep(a, ms, inFight);
-        return n.level === a.level && n.fast === a.fast && n.reason === a.reason ? a : n;
+        const n = autoStep(a, ms, inFight, performance.now(), p.workMs || null);
+        return n.level === a.level && n.fast === a.fast && n.reason === a.reason && n.hold === a.hold ? a : n;
       });
     }, AUTO_EVERY_MS);
     return () => clearInterval(t);

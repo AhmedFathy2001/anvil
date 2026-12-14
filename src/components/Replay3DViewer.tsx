@@ -968,6 +968,9 @@ export default function Replay3DViewer({
   const brb = !!scene && !!pb && brbAt(scene.replay.frames[pb.tickAt(tickMs)] as readonly unknown[] | undefined);
   // The interface reads the playback's clock on every frame it draws (as lib/replay3d tickPosition,
   // inlined so this file doesn't pull three.js into the page bundle).
+  // The interface is drawn no more often than the 3D picture (the viewer's Plain or Light cap).
+  const sceneRenderer = scene?.view.renderer;
+  const hudMaxFps = useCallback(() => sceneRenderer?.maxFps ?? 0, [sceneRenderer]);
   const hudClock = useCallback(() => {
     if (!pb) return 0;
     const ms = pb.time();
@@ -1035,7 +1038,7 @@ export default function Replay3DViewer({
         <div className="absolute" style={frameStyle}>
           <canvas ref={canvas} className="absolute block" style={viewStyle} />
           <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-          {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} grown={grown} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} idle={idle} hide={hide} />}
+          {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} grown={grown} clock={hudClock} maxFps={hudMaxFps} world={scene.world} toggle={false} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} idle={idle} hide={hide} />}
           {brb && <BrbCard />}
         </div>
         {loadingVeil}
@@ -1069,7 +1072,7 @@ export default function Replay3DViewer({
           <div className="absolute" style={frameStyle}>
             <canvas ref={canvas} className="absolute block" style={viewStyle} />
             <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-            {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} hide={hideSet} />}
+            {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} maxFps={hudMaxFps} world={scene.world} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} hide={hideSet} />}
             {brb && <BrbCard />}
           </div>
           {loadingVeil}

@@ -68,22 +68,44 @@ export function squareSegments(x: number, y: number, radius: number, size: numbe
 export function instancePoints(t: InstanceTemplate | null, x: number, y: number, plane: number): [number, number, number][] {
   if (!t) return [[x, y, plane]];
   const out: [number, number, number][] = [];
+  // Overlays ask this for every marked tile on every frame: the template's chunks are looked up by
+  // where they come from (made once per template) rather than all 676 of them searched each time.
+  if (x < 0 || y < 0 || x >> 3 > 0x3ff || y >> 3 > 0x7ff || !(plane >= 0 && plane <= 3)) return out;
+  const hits = chunksFrom(t).get(chunkKey(plane, x >> 3, y >> 3));
+  if (!hits) return out;
+  const lx = x & 7;
+  const ly = y & 7;
+  for (let h = 0; h < hits.length; h += 3) {
+    const z = hits[h];
+    const i = hits[h + 1];
+    const rot = hits[h + 2];
+    const bx = t.baseX + Math.floor(i / 13) * 8;
+    const by = t.baseY + (i % 13) * 8;
+    const [rx, ry] = rot === 1 ? [ly, 7 - lx] : rot === 2 ? [7 - lx, 7 - ly] : rot === 3 ? [7 - ly, lx] : [lx, ly];
+    out.push([bx + rx, by + ry, z]);
+  }
+  return out;
+}
+
+const chunkKey = (plane: number, cx: number, cy: number) => (plane * 0x400 + cx) * 0x800 + cy;
+const chunkIndex = new WeakMap<InstanceTemplate, Map<number, number[]>>();
+
+/** A template's chunks by the world chunk each is copied from: [instance plane, chunk index, quarter turns], in the template's order. */
+function chunksFrom(t: InstanceTemplate): Map<number, number[]> {
+  let m = chunkIndex.get(t);
+  if (m) return m;
+  m = new Map();
   for (let z = 0; z < t.chunks.length; z++)
     for (let i = 0; i < t.chunks[z].length; i++) {
       const c = t.chunks[z][i];
       if (c < 0) continue;
-      const rot = (c >> 1) & 3;
-      const tx = ((c >> 14) & 0x3ff) * 8;
-      const ty = ((c >> 3) & 0x7ff) * 8;
-      if (((c >> 24) & 3) !== plane || x < tx || x >= tx + 8 || y < ty || y >= ty + 8) continue;
-      const bx = t.baseX + Math.floor(i / 13) * 8;
-      const by = t.baseY + (i % 13) * 8;
-      const lx = x & 7;
-      const ly = y & 7;
-      const [rx, ry] = rot === 1 ? [ly, 7 - lx] : rot === 2 ? [7 - lx, 7 - ly] : rot === 3 ? [7 - ly, lx] : [lx, ly];
-      out.push([bx + rx, by + ry, z]);
+      const k = chunkKey((c >> 24) & 3, (c >> 14) & 0x3ff, (c >> 3) & 0x7ff);
+      const list = m.get(k);
+      if (list) list.push(z, i, (c >> 1) & 3);
+      else m.set(k, [z, i, (c >> 1) & 3]);
     }
-  return out;
+  chunkIndex.set(t, m);
+  return m;
 }
 
 export interface RadiusStroke {
