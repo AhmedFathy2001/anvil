@@ -45,7 +45,8 @@ export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui
  * vb: the varbits Reel reads for the redrawn overlays (reminders, xp drops, raids); py: whether the player was in a party
  * (Party's status numbers draw only then; partyOnly turns an older tape's members into it first); hi: the item under the
  * mouse (Item Stats' tooltip); tz: the streamer's UTC offset in minutes (Chat Timestamps' times as their client shows them);
- * ph: boss phase marks (the stats' splits). Never `grp` (the party and instance hashes: co-stream matching only).
+ * ph: boss phase marks (the stats' splits). Never `grp` (the party and instance hashes: co-stream matching only)
+ * nor `ov` (the drawn overlays: read at upload for the streamer's note and the staff counts, lib/overlayGaps).
  */
 const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz']);
 /** The fields an in-between interface change (`wf`) may carry. */
@@ -138,10 +139,13 @@ export function scrubPrivate(
       const on = ref ? (hiderOf(ref) ?? true) : worldHiderOn(u.rl);
       if (on != null) world = seen = on;
     }
-    // The party and instance hashes serve co-stream matching on live only: a recording never keeps them.
-    if (top && 'grp' in u) {
-      delete u.grp;
-      changed = true;
+    // The party and instance hashes serve co-stream matching on live only, and the drawn overlays (`ov`) only the
+    // streamer's note and the staff counts, both read at upload (lib/overlayGaps): a recording keeps neither.
+    for (const k of ['grp', 'ov'] as const) {
+      if (top && k in u) {
+        delete u[k];
+        changed = true;
+      }
     }
     for (const k of Object.keys(u)) {
       if (!isGroupKey(k)) continue;

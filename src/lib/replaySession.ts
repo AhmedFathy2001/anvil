@@ -96,6 +96,8 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   const parsed = readTape(gz) as LooseReplay | null;
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
   const refs = tapeRefs(parsed.frames);
+  // RuneLite overlays it showed that the site doesn't redraw yet, read before the scrub drops `ov` from what is kept.
+  const gaps = overlaysNotDrawn(parsed.frames);
   if (refs.rlFrames > SETTINGS_REFS_MAX) return { ok: false, status: 400, error: 'Too many settings references' };
   const stamp = replayStamp(parsed.frames as readonly (readonly unknown[])[]);
   const [npcInfo, loot, prefs, room] = await Promise.all([serverNpcInfo(stamp), serverLootOptions(stamp), getNotifyPrefs(userId).catch(() => null), tapeRoom(userId, now)]);
@@ -289,7 +291,6 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   if (!out.ok) return out;
   // RuneLite overlays it showed that the site doesn't redraw yet: the recorder's note and the staff counts.
   if (!out.dup) {
-    const gaps = overlaysNotDrawn(parsed.frames);
     if (gaps.length) await noteOverlayGaps({ session: out.sessionId }, userId, gaps).catch((err: unknown) => log.warn('overlay-gaps.note-fail', { sessionId: out.sessionId }, err));
   }
   if (out.trimmed) await noteTapeTrimmed(userId, out.trimmed, now).catch(() => undefined);

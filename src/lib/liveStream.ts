@@ -16,7 +16,7 @@ import { noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '
 import { putSettings, SETTINGS_REFS_MAX, tapeRefs } from '@/lib/replayAssetRules';
 import { readTape } from '@/lib/tapeCodec';
 import { batchHidden, trailAdd, TRAIL_HIDDEN } from '@/lib/reelBrowseRules';
-import { batchSignals } from '@/lib/liveGroupRules';
+import { batchSignals, mayRegisterSignal, MAX_SIGNALS_PER_STREAM } from '@/lib/liveGroupRules';
 import { noteOverlayGaps } from '@/lib/overlayGaps';
 import { overlaysNotDrawn } from '@/lib/replay3d/overlays/overlayMap';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
@@ -167,15 +167,29 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
       .onConflictDoNothing()
       .returning({ seq: replayStreamBatches.seq });
     if (!put.length) return { ok: true as const, key: s.key, dup: true, streamId: s.id, delayMs: s.delayMs };
-    for (const [kind, hash] of [['party', signals?.party], ['inst', signals?.inst]] as const)
-      if (hash)
-        await tx
+    for (const [kind, hash] of [['party', signals?.party], ['inst', signals?.inst]] as const) {
+      if (!hash) continue;
+      // Client-supplied: a known hash only extends its times; a new one only under the stream's and the person's caps.
+      const held = await tx
+        .select({ kind: replayStreamSignals.kind, hash: replayStreamSignals.hash })
+        .from(replayStreamSignals)
+        .where(eq(replayStreamSignals.streamId, s.id))
+        .limit(MAX_SIGNALS_PER_STREAM + 1);
+      if (!held.some((h) => h.kind === kind && h.hash === hash)) {
+        const [{ n }] = await tx
+          .select({ n: sql<number>`count(*)::int` })
+          .from(replayStreamSignals)
+          .where(and(eq(replayStreamSignals.userId, userId), gte(replayStreamSignals.createdAt, new Date(now - 3_600_000))));
+        if (!mayRegisterSignal(held.length, n)) continue;
+      }
+      await tx
           .insert(replayStreamSignals)
           .values({ streamId: s.id, userId, kind, hash, firstMs: sum.fromMs, lastMs: sum.toMs })
           .onConflictDoUpdate({
             target: [replayStreamSignals.streamId, replayStreamSignals.kind, replayStreamSignals.hash],
             set: { firstMs: sql`least(${replayStreamSignals.firstMs}, ${sum.fromMs})`, lastMs: sql`greatest(${replayStreamSignals.lastMs}, ${sum.toMs})` },
           });
+    }
     await tx
       .update(replayStreams)
       .set({

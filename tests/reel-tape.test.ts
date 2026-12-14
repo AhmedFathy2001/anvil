@@ -233,3 +233,19 @@ test('the scrub on a tape: settings by reference go by their stored World Hider,
   scrubPrivate(r.frames, null);
   assert.deepEqual(readTape(writeTape(r))?.frames, r.frames);
 });
+
+test('a stored recording keeps neither the co-stream hashes (grp) nor the drawn overlays (ov); the rest stays', () => {
+  const frames: unknown[][] = [
+    [1, 0, [], [], [], { grp: ['0123456789abcdef', ''], ov: ['Quest Helper/QuestHelperOverlay'], eq: [1], ph: [['n1', 8370, 1]] }, 10],
+    [2, 0, [], [], [], { ov: ['Tick Counter/TickCounterOverlay'] }, 11],
+    [3, 0, [], [], [], null, 12],
+  ];
+  const r = scrubPrivate(frames, false);
+  assert.equal(r.changed, true);
+  for (const f of frames) {
+    const u = f[5] as Record<string, unknown> | null;
+    assert.ok(!u || (!('grp' in u) && !('ov' in u)));
+  }
+  assert.deepEqual((frames[0][5] as Record<string, unknown>).eq, [1]);
+  assert.deepEqual((frames[0][5] as Record<string, unknown>).ph, [['n1', 8370, 1]]);
+});

@@ -309,6 +309,45 @@ test('co-stream signals: a shared party nonce hash suggests "Join group with X" 
   assert.ok(groups.some((g) => g.ownerUserId === a.userId && !g.pending), 'B is in A’s group');
 });
 
+test('co-stream signals are client claims: a guessed instance hash surfaces no stranger, a clan-only stream never shows by a match, hashes are capped', async () => {
+  await stored('true');
+  const live = await import('../src/lib/liveStream.ts');
+  const [clanA] = await db.insert(s.clans).values({ name: 'Sig Clan A', slug: `sig-a-${n}` }).returning();
+  const [clanB] = await db.insert(s.clans).values({ name: 'Sig Clan B', slug: `sig-b-${n}` }).returning();
+  const me = await player('Cap Me');
+  const mate = await player('Cap Mate');
+  const stranger = await player('Cap Stranger');
+  const hidden = await player('Cap Hidden');
+  const I = '1111222233334444';
+  const P = '5555666677778888';
+  const now = Date.now();
+  const t0 = now - 30_000;
+  for (const [who, grp, clanId, vis] of [
+    [me, [P, I], clanA.id, 'public'],
+    [mate, ['', I], clanA.id, 'public'],
+    [stranger, ['', I], clanB.id, 'public'],
+    [hidden, [P, ''], clanA.id, 'clan'],
+  ] as const) {
+    assert.ok((await live.storeLiveBatch({ startMs: t0, seq: 0, end: false, key: true }, who.userId, who.accountId, clanId, reelBatch(t0, [...grp] as [string, string]), now)).ok);
+    await db.update(s.replayStreams).set({ visibility: vis, delayMs: 0, clanId }).where(eqUser(who.userId));
+  }
+  const inside = async () => true;
+  const got = (await lg.suggestionsFor(me.userId, inside, now)).filter((x) => x.match);
+  // The in-clan instance mate only: not the other clan's stream with the same (guessable) instance hash, and not the
+  // clan-only stream sharing the party hash, even for an insider.
+  assert.deepEqual(got.map((x) => [x.userId, x.match]), [[mate.userId, 'instance']]);
+  assert.deepEqual(Object.keys(got[0]).sort(), ['asked', 'match', 'name', 'userId'], 'a name and "may be with you": nothing of where');
+  assert.deepEqual((await lg.suggestionsFor(stranger.userId, inside, now)).filter((x) => x.match), []);
+  // A stream sending many hashes keeps only the first few.
+  const spam = await player('Cap Spam');
+  for (let i = 0; i < 8; i++) {
+    const h = (k: number) => `${String(i)}${k}`.padStart(16, 'a');
+    assert.ok((await live.storeLiveBatch({ startMs: t0, seq: i, end: false, key: true }, spam.userId, spam.accountId, null, reelBatch(t0 + i * 3000, [h(1), h(2)]), now)).ok);
+  }
+  const rows = await db.select().from(s.replayStreamSignals).where(sqlEq(s.replayStreamSignals.userId, spam.userId));
+  assert.equal(rows.length, 4);
+});
+
 test('overlays seen but not drawn: kept per recording for its streamer, counted per overlay without who, each person once', async () => {
   await stored('true');
   const live = await import('../src/lib/liveStream.ts');

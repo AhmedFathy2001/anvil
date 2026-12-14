@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { batchSignals, cleanGroupTitle, coStreamSuggestions, groupLine, groupMayWatch, groupView, readGroupCursors, signalMatch, writeGroupCursors, SIGNAL_SLACK_MS, type GroupMemberIn, type StreamSignal, type SuggestIn } from '../src/lib/liveGroupRules.ts';
+import { batchSignals, cleanGroupTitle, mayRegisterSignal, signalMatchAllowed, MAX_SIGNALS_PER_HOUR, MAX_SIGNALS_PER_STREAM, coStreamSuggestions, groupLine, groupMayWatch, groupView, readGroupCursors, signalMatch, writeGroupCursors, SIGNAL_SLACK_MS, type GroupMemberIn, type StreamSignal, type SuggestIn } from '../src/lib/liveGroupRules.ts';
 
 const member = (userId: number, stream: Partial<NonNullable<GroupMemberIn['stream']>> | null, ownerHidden = false): GroupMemberIn => ({
   userId,
@@ -74,7 +74,7 @@ test('a batch’s signals: the last grp its ticks carried, only well-formed hash
   assert.equal(batchSignals('junk'), null);
 });
 
-test('co-stream suggestions: a signal match comes first from any clan, marked; still never link-only, banned or grouped', () => {
+test('co-stream suggestions: a party match from any clan comes first, marked; an instance match only in-clan; only public streams; never banned or grouped', () => {
   const me: SuggestIn = { userId: 1, name: 'Me', key: 'a', clanId: 7, region: 12611, visibility: 'public', ownerHidden: false };
   const o = (userId: number, x: Partial<SuggestIn>): SuggestIn => ({ ...me, userId, name: `O${userId}`, key: `k${userId}`, ...x });
   const matches = new Map([
@@ -84,12 +84,21 @@ test('co-stream suggestions: a signal match comes first from any clan, marked; s
     [6, 'party' as const],
     [8, 'party' as const],
   ]);
-  const got = coStreamSuggestions(me, [o(2, {}), o(3, { clanId: 99, region: 1 }), o(4, { clanId: null }), o(5, { visibility: 'link' }), o(6, { ownerHidden: true }), o(8, {})], new Set([8]), 5, matches);
+  matches.set(9, 'instance');
+  matches.set(10, 'party');
+  const got = coStreamSuggestions(
+    me,
+    [o(2, {}), o(3, { clanId: 99, region: 1 }), o(4, { clanId: null }), o(5, { visibility: 'link' }), o(6, { ownerHidden: true }), o(8, {}), o(9, {}), o(10, { visibility: 'clan', clanId: 7, region: 1 })],
+    new Set([8]),
+    5,
+    matches,
+  );
+  // 4: an instance hash from outside the clan (guessable) surfaces nothing; 10: a clan-only stream never by a match.
   assert.deepEqual(
     got.map((x) => [x.userId, x.match]),
     [
       [3, 'party'],
-      [4, 'instance'],
+      [9, 'instance'],
       [2, null],
     ],
   );
@@ -98,6 +107,23 @@ test('co-stream suggestions: a signal match comes first from any clan, marked; s
     coStreamSuggestions({ ...me, clanId: null, region: null }, [o(3, {})], new Set(), 5, matches).map((x) => x.userId),
     [3],
   );
+});
+
+test('a signal match is a client claim: public streams only, instance in-clan only, party may cross clans; hashes capped', () => {
+  const me = { clanId: 7 };
+  const pub = { clanId: 8, visibility: 'public' as const, ownerHidden: false };
+  assert.equal(signalMatchAllowed(me, pub, 'party'), true);
+  assert.equal(signalMatchAllowed(me, pub, 'instance'), false);
+  assert.equal(signalMatchAllowed(me, { ...pub, clanId: 7 }, 'instance'), true);
+  assert.equal(signalMatchAllowed({ clanId: null }, { ...pub, clanId: null }, 'instance'), false, 'no clan: no instance match');
+  for (const visibility of ['clan', 'link'] as const) {
+    assert.equal(signalMatchAllowed(me, { ...pub, clanId: 7, visibility }, 'party'), false);
+    assert.equal(signalMatchAllowed(me, { ...pub, clanId: 7, visibility }, 'instance'), false);
+  }
+  assert.equal(signalMatchAllowed(me, { ...pub, ownerHidden: true }, 'party'), false);
+  assert.equal(mayRegisterSignal(0, 0), true);
+  assert.equal(mayRegisterSignal(MAX_SIGNALS_PER_STREAM, 0), false);
+  assert.equal(mayRegisterSignal(1, MAX_SIGNALS_PER_HOUR), false);
 });
 
 test('feed cursors round-trip, junk dropped', () => {

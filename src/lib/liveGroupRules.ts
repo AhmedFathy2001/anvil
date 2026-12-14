@@ -143,8 +143,11 @@ export interface SuggestIn {
  * them. Only ever a suggestion: the streamer asks and the other accepts.
  *
  * A stream whose tape shared a party or instance hash with `me` at overlapping times (`matches`, signalMatch)
- * comes first, from any clan, marked with how it matched: the page offers it as a one-click "Join group with X"
- * (lib/liveGroup joinWith), which still only asks, or accepts the other's ask.
+ * comes first, marked with how it matched: the page offers it as a one-click "Join group with X" (lib/liveGroup
+ * joinWith), which still only asks, or accepts the other's ask. The hashes come from the client, so a match is
+ * weighed as a claim (signalMatchAllowed): it only ever surfaces a PUBLIC stream (one anyone may find on the Live
+ * tab anyway), an instance match only within the same clan, and only the party hash (from a 128-bit random nonce
+ * the party shares, never seen by viewers) reaches across clans. All it says is "this stream may be with you".
  */
 export function coStreamSuggestions(me: SuggestIn, others: readonly SuggestIn[], grouped: ReadonlySet<number>, max = 5, matches: ReadonlyMap<number, SignalMatch> = new Map()): (SuggestIn & { match: SignalMatch | null })[] {
   const open = (o: SuggestIn) => o.userId !== me.userId && !grouped.has(o.userId) && !o.ownerHidden && o.visibility !== 'link';
@@ -152,7 +155,7 @@ export function coStreamSuggestions(me: SuggestIn, others: readonly SuggestIn[],
   const out: (SuggestIn & { match: SignalMatch | null })[] = [];
   for (const o of others) {
     const m = matches.get(o.userId);
-    if (m && open(o) && !seen.has(o.userId)) {
+    if (m && open(o) && signalMatchAllowed(me, o, m) && !seen.has(o.userId)) {
       seen.add(o.userId);
       out.push({ ...o, match: m });
     }
@@ -164,6 +167,27 @@ export function coStreamSuggestions(me: SuggestIn, others: readonly SuggestIn[],
         out.push({ ...o, match: null });
       }
   return out.slice(0, max);
+}
+
+/**
+ * Whether a signal match may surface `o` for `me`: a public stream only (never clan- or link-only, whatever the
+ * viewer's clan), and an instance match (a hash of a region id: guessable) only when both streams are in the same
+ * clan. A party match (the high-entropy shared nonce) may cross clans.
+ */
+export function signalMatchAllowed(me: Pick<SuggestIn, 'clanId'>, o: Pick<SuggestIn, 'clanId' | 'visibility' | 'ownerHidden'>, m: SignalMatch): boolean {
+  if (o.visibility !== 'public' || o.ownerHidden) return false;
+  if (m === 'party') return true;
+  return me.clanId != null && o.clanId === me.clanId;
+}
+
+/** At most this many distinct hashes per stream (a real stream has one party and a few instances). */
+export const MAX_SIGNALS_PER_STREAM = 4;
+/** At most this many new hashes a person registers per hour, across their streams. */
+export const MAX_SIGNALS_PER_HOUR = 8;
+
+/** Whether a new hash may be registered: under the per-stream cap and the person's hourly cap. */
+export function mayRegisterSignal(onStream: number, userLastHour: number): boolean {
+  return onStream < MAX_SIGNALS_PER_STREAM && userLastHour < MAX_SIGNALS_PER_HOUR;
 }
 
 /** How two streams were seen together: in one RuneLite party, or in one instance. */

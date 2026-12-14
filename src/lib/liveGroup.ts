@@ -413,16 +413,15 @@ export async function suggestionsFor(userId: number, insider: (clanId: number) =
         .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
         .innerJoin(players, eq(players.id, accounts.playerId))
         .innerJoin(users, eq(users.id, replayStreams.userId))
-        .where(and(or(...mySignals.map((m) => and(eq(replayStreamSignals.kind, m.kind), eq(replayStreamSignals.hash, m.hash)))), ne(replayStreamSignals.streamId, mine.id), ne(replayStreams.userId, userId), live))
+        .where(and(or(...mySignals.map((m) => and(eq(replayStreamSignals.kind, m.kind), eq(replayStreamSignals.hash, m.hash)))), ne(replayStreamSignals.streamId, mine.id), ne(replayStreams.userId, userId), eq(replayStreams.visibility, 'public'), live))
         .limit(200)
     : [];
   const theirs = new Map<number, { row: (typeof shared)[number]; sigs: StreamSignal[] }>();
   for (const r of shared) {
     const gate = liveGate(now, r.s.delayMs);
     if (r.sig.firstMs > gate) continue;
-    // A clan-only stream is matched only for someone inside its clan.
-    if (r.s.visibility === 'clan' && (r.s.clanId == null || !(await insider(r.s.clanId).catch(() => false)))) continue;
-    if (r.s.visibility !== 'public' && r.s.visibility !== 'clan') continue;
+    // A match surfaces only a public stream (liveGroupRules signalMatchAllowed, which also keeps instance matches in-clan).
+    if (r.s.visibility !== 'public') continue;
     const e = theirs.get(r.s.userId) ?? { row: r, sigs: [] };
     e.sigs.push({ kind: r.sig.kind as SignalKind, hash: r.sig.hash, firstMs: r.sig.firstMs, lastMs: Math.min(r.sig.lastMs, gate) });
     theirs.set(r.s.userId, e);

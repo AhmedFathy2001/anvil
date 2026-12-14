@@ -463,3 +463,22 @@ test('backlog: a chunk from the player’s PC at the cap deletes nothing and is 
   const fits = await rs.storeSessionChunk({ startMs: start2, seq: 0, end: true, raid: null }, u, a, chunk(start2, 0), NOW, { backlog: true });
   assert.ok(fits.ok);
 });
+
+test('upload: the drawn overlays (ov) are read for the recorder’s note and the counts, then never kept in the tape', async () => {
+  const start = NOW - 600_000;
+  const { userId, accountId } = await person('Overlay Taper');
+  const ov = ['Quest Helper/QuestHelperOverlay', 'Ground Items/GroundItemsOverlay'];
+  const r = await rs.storeSessionChunk({ startMs: start, seq: 0, end: false, raid: null }, userId, accountId, chunk(start, 0, { ov, grp: ['0123456789abcdef', ''] }));
+  assert.ok(r.ok && !r.dup, JSON.stringify(r));
+  const stored = readTape(objects.get(rules.tapeKey(userId, start, 0))!)!;
+  for (const f of stored.frames) {
+    const u = f[5] as Record<string, unknown> | null;
+    assert.ok(!u || (!('ov' in u) && !('grp' in u)), 'neither ov nor grp is stored');
+  }
+  const [sess] = await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, r.sessionId));
+  assert.deepEqual(sess.overlaysMissing, ['Quest Helper/QuestHelperOverlay']);
+  const og = await import('../src/lib/overlayGaps.ts');
+  assert.deepEqual(await og.ownOverlayNote({ session: r.sessionId }, userId), ['Quest Helper']);
+  assert.deepEqual(await og.ownOverlayNote({ session: r.sessionId }, otherUserId), []);
+  assert.deepEqual((await og.overlayGaps()).map((g) => [g.overlay, g.users, g.recordings]), [['Quest Helper/QuestHelperOverlay', 1, 1]]);
+});

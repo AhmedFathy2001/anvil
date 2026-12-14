@@ -7109,6 +7109,8 @@ export const replayStreamSignals = pgTable(
     hash: text('hash').notNull(),
     firstMs: bigint('first_ms', { mode: 'number' }).notNull(),
     lastMs: bigint('last_ms', { mode: 'number' }).notNull(),
+    /** When the server first saw it (the hourly cap per person: liveGroupRules mayRegisterSignal). */
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.streamId, t.kind, t.hash] }), index('replay_stream_signals_hash_idx').on(t.kind, t.hash), index('replay_stream_signals_user_idx').on(t.userId)],
 );
