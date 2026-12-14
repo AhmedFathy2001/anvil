@@ -109,4 +109,5 @@ const HUB_GROUPS: Readonly<Record<string, string>> = {
   'vengeance-helper': 'vengeancehelper',
   'crab-solver': 'crabsolver',
   'cox-qol': 'CoxAdditions',
+  attacktimer: 'attacktimermetronome',
 };

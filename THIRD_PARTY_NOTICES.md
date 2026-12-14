@@ -351,3 +351,7 @@ plugin is listed here. Each is BSD-2-Clause, with the same text as RuneLite's ab
   (rules, scaling) and its icon, `public/replay-overlays/protect-item.png`. Copyright (c) 2020, Dalton DelPiano
 - **Imbued Heart Notifier** (<https://github.com/JuliusAF/imbued-heart-notifier>): `imbuedHeart.ts` (messages,
   durations, colours and defaults). Copyright (c) 2020, JuliusAF
+- **Attack Timer Metronome** by ngraves95 and Lexer747 (<https://github.com/ngraves95/attacktimer>): `attackTimer.ts`
+  (the attack state machine, animation, powered staff and weapon tables, speed modifiers, food delays, text
+  and place). Copyright (c) 2020, vincent0955; Copyright (c) 2022, Nick Graves; Copyright (c) 2024-2026,
+  Lexer747; Copyright (c) 2024-2026, Richardant
