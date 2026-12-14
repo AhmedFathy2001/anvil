@@ -279,3 +279,33 @@ test('placing: the real client’s boxes at 2:38:54 in session 13 (metronome, th
     [489, 486],
   ]);
 });
+
+test('live parity: a viewer whose buffer is cut at a teleport (assembleWindow, as LivePlayer does) shows the same thrall box and Chat Fade lines as the whole tape', async () => {
+  const { assembleWindow } = await import('../src/lib/replaySessionRules.ts');
+  const { chatFadeSettings, chatFadeTimeline } = await import('../src/lib/replay3d/overlays/hubx/chatFade.ts');
+  // Beta live stream 8: the thrall cast at the Royal Titans (tick 5), the teleport home (tick 20: the live
+  // viewer's new scene starts there), a game message just before it (tick 18) and RuneLite's own line after (tick 30).
+  const full = tape(60, (i) => {
+    if (i === 0) return { lv: lv({ 6: 30 }), tabs: [3, 0, 0], w162: [[0, 0, 500, 519, 23, 1, 0]] };
+    if (i === 6) return { chat: [[0, '', '@mes_hl_mag@You resurrect a greater ghostly thrall.']] };
+    if (i === 19) return { chat: [[0, '', 'You have no secondary bedroom for your servant.']] };
+    if (i === 31) return { chat: [[99, 'RuneLite', 'Spell Reminder: You need to summon a thrall!']] };
+    return null;
+  });
+  const cut = assembleWindow([{ v: 1, frames: full }], full[20][0] as number, Infinity)!.frames;
+  assert.equal(cut.length, 40);
+  const fade = chatFadeSettings(new Map());
+  const fullBox = spellReminderTimeline(full, () => defaults);
+  const cutBox = spellReminderTimeline(cut, () => defaults);
+  const fullFade = chatFadeTimeline(full, () => fade);
+  const cutFade = chatFadeTimeline(cut, () => fade);
+  // Ticks are timed from each tape's own start: compare what shows, tick for tick.
+  for (let i = 20; i < 60; i++) {
+    assert.equal(cutBox[i - 20].boxes.length, fullBox[i].boxes.length, `thrall box on tick ${i}`);
+    const shown = (t: (typeof fullFade)[number], at: number) => t.lines.filter((l) => at - l.at < fade.displayMs + fade.fadeMs).map((l) => `${l.sender ?? ''}|${l.text}|${at - l.at}`);
+    assert.deepEqual(shown(cutFade[i - 20], (i - 20) * 600), shown(fullFade[i], i * 600), `chat fade on tick ${i}`);
+  }
+  assert.equal(fullBox[40].boxes.length, 1, 'the box shows (cast 5 + 30 + 4 = 39)');
+  assert.ok(cutFade[11].lines.some((l) => l.sender === 'RuneLite'));
+  assert.ok(cutFade[0].lines.some((l) => l.text.startsWith('You have no secondary')), 'a line still showing at the cut keeps showing');
+});

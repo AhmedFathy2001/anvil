@@ -64,6 +64,30 @@ export function chatOn(frames: readonly TapeFrame[], i: number): TapeChatLine[] 
   return i === 0 ? [...read(frames[0]), ...read(frames[1])] : read(frames[i + 1]);
 }
 
+/**
+ * How many ticks before the first frame a chat line of it came: a live viewer's buffer cut at a teleport (or
+ * a window's start) folds the lines before it into the first frame's chat, each with the epoch ms it came
+ * (lib/replaySessionRules assembleWindow, a 4th element). 0 for any other line.
+ */
+export function ticksBefore(frames: readonly TapeFrame[], line: readonly unknown[]): number {
+  const f0 = frames[0]?.[0];
+  const ms = line[3];
+  // The frame that carried it is a tick after the tick it came on (chatOn).
+  return typeof f0 === 'number' && typeof ms === 'number' && ms < f0 ? Math.round((f0 - ms) / 600) + 1 : 0;
+}
+
+/** chatOn with, for each line, the ticks before the first frame it came (ticksBefore; 0 past tick 0). */
+export function chatOnTimed(frames: readonly TapeFrame[], i: number): (readonly [number, string, string, number])[] {
+  const read = (f: TapeFrame | undefined, early: boolean) => {
+    const c = uiOf(f)?.chat;
+    if (!Array.isArray(c)) return [];
+    return c
+      .filter((l): l is unknown[] => Array.isArray(l) && typeof l[2] === 'string')
+      .map((l) => [typeof l[0] === 'number' ? l[0] : -1, typeof l[1] === 'string' ? l[1] : '', l[2] as string, early ? ticksBefore(frames, l) : 0] as const);
+  };
+  return i === 0 ? [...read(frames[0], true), ...read(frames[1], false)] : read(frames[i + 1], false);
+}
+
 /** ChatMessageType.GAMEMESSAGE. */
 export const GAMEMESSAGE = 0;
 
