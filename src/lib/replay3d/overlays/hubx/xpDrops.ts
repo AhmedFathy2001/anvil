@@ -12,6 +12,7 @@ import { lineHeight, measureWith, shadowText } from './draw';
 import type { HubxPanel, HubxPlugin, HubxScene, TapeFrame } from './types';
 import { bool, colourOr, int, num, oneOf, rgba } from './util';
 import { tickTimes } from './reminderTape';
+import { parseEarlyXp } from '../../hud/state';
 import { ATTACK, counterOpen, DEFENCE, HITPOINTS, MAGIC, RANGED, SKILL_NAMES, SKILL_SPRITES, spriteImage, STRENGTH, uiOf, xpGains } from './xpCommon';
 import { hitFromXp, npcModifier, parseUserModifiers, playerModifier, toaHud, type ToaState } from './xpHit';
 
@@ -247,8 +248,11 @@ export function xpDropsTimeline(frames: readonly TapeFrame[], settingsAt: (i: nu
       flying = alive;
       changed = true;
     }
-    const gains = xpGains(f);
-    if (gains.length) {
+    // A window's first tick (a live viewer's buffer cut at a teleport): the drops just before it, at their time.
+    const ticks: [[number, number][], number][] = i === 0 ? parseEarlyXp(f).map((e) => [e.drops.map((d) => [d.skill, d.amount] as [number, number]), ms - e.before * 600]) : [];
+    ticks.push([xpGains(f), ms]);
+    for (const [gains, gainMs] of ticks) {
+      if (!gains.length) continue;
       const hp = gains.find(([k]) => k === HITPOINTS)?.[1] ?? 0;
       let hit = 0;
       if (s.showHit && hp > 0) {
@@ -259,11 +263,13 @@ export function xpDropsTimeline(frames: readonly TapeFrame[], settingsAt: (i: nu
       const lines = tickDrops(gains, hit, prayerStyle(pray), s);
       if (lines.length) {
         const prev = flying[flying.length - 1];
-        const lastFrame = Math.min(0, prev ? frameAt(prev, ms) - s.groupedDelay : 0);
-        flying = [...flying, ...lines.map((l, k) => ({ ...l, ms, offset: -k * s.groupedDelay + lastFrame }))];
+        const lastFrame = Math.min(0, prev ? frameAt(prev, gainMs) - s.groupedDelay : 0);
+        flying = [...flying, ...lines.map((l, k) => ({ ...l, ms: gainMs, offset: -k * s.groupedDelay + lastFrame }))];
         changed = true;
       }
     }
+    // Those from before the window already done by now.
+    if (i === 0 && flying.some((d) => frameAt(d, ms) > s.frames + 1)) flying = flying.filter((d) => frameAt(d, ms) <= s.frames + 1);
     if (changed) last = { drops: flying, open };
     out.push(last);
   }

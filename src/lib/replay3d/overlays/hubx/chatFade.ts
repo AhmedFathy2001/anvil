@@ -9,6 +9,7 @@
  */
 import type { Argb } from '../parse';
 import { measureWith, type Measure } from './draw';
+import { MAX_TICKS_BEFORE } from './reminderTape';
 import type { HubxPanel, HubxPlugin, HubxScene, TapeFrame } from './types';
 import { bool, colourOr, int, oneOf, reader, rgba } from './util';
 
@@ -547,11 +548,24 @@ export function chatboxState(items: unknown): { away: boolean; dialog: boolean; 
   return { away, dialog, tabs, chatTop: away ? null : top };
 }
 
+/** The first frame's lines that came before it, each with how many ms before (those without a time are left out). */
+function earlyChat(frames: readonly TapeFrame[]): [TapeChat, number][] {
+  const f0 = frames[0]?.[0];
+  const ui = frames[0]?.[5] as { chat?: unknown } | null | undefined;
+  if (typeof f0 !== 'number' || !ui || typeof ui !== 'object' || !Array.isArray(ui.chat)) return [];
+  const out: [TapeChat, number][] = [];
+  for (const l of ui.chat)
+    if (Array.isArray(l) && typeof l[0] === 'number' && typeof l[2] === 'string' && typeof l[3] === 'number' && l[3] <= f0)
+      out.push([[l[0], typeof l[1] === 'string' ? l[1] : '', l[2]], Math.min(f0 - l[3], MAX_TICKS_BEFORE * 600)]);
+  return out;
+}
+
 /**
  * The plugin's list on every tick. A game message shows from the tick of the frame that carries it;
  * what players say (their chat, from the player update) shows a tick earlier, Reel writing it with the
- * frame after (both as the real client's captures show them). The first frame's lines are left out:
- * a tape cut from the middle starts with the chatbox's history there, not with new messages.
+ * frame after (both as the real client's captures show them). The first frame's lines are the chatbox's
+ * history (a tape cut from the middle): only those that carry their time go in, at that time, so a live
+ * viewer's buffer cut at a teleport doesn't drop a line still showing.
  */
 export function chatFadeTimeline(frames: readonly TapeFrame[], settingsAt: (i: number) => ChatFadeSettings | null): ChatFadeTick[] {
   const times = tickTimes(frames);
@@ -574,6 +588,9 @@ export function chatFadeTimeline(frames: readonly TapeFrame[], settingsAt: (i: n
     const now = times[i];
     if (!s) lines = [];
     else {
+      // The first frame's chat is the lines before it (a window's or a live viewer's buffer cut at a teleport):
+      // each that carries its time goes in then, so one still showing keeps showing (and fades) across the cut.
+      if (i === 0) for (const [c, before] of earlyChat(frames)) lines = ingest(lines, c, now - before, s, box.tabs);
       const incoming = [...(i > 0 ? chatOf(frames[i]).filter((c) => !SAID.has(c[0])) : []), ...chatOf(frames[i + 1]).filter((c) => SAID.has(c[0]))];
       for (const c of incoming) lines = ingest(lines, c, now, s, box.tabs);
       const kept = lines.filter((l) => now - l.at <= displayMsFor(s) + s.fadeMs);
