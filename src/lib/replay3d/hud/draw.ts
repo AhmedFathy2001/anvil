@@ -21,6 +21,7 @@ import { hoveredItemTooltips } from '../overlays/itemStatsTable';
 import { regenArc } from '../overlays/regen';
 
 import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type HudState, type HudXpEvent } from './state';
+import { GAME_TICK_MS, NOTIFICATION_DISPLAY, popupAt } from './notifyPopup';
 import { interactRegions, onInterfaceAt, shownMouse } from './interact';
 
 export { onInterfaceAt, shownMouse };
@@ -618,7 +619,9 @@ export function hudFrame(timeline: readonly HudState[], t: number): HudFrame {
   const f = t - i;
   const tick = timeline[i];
   // The interface as it stood on the client frame (newer recordings), else as at the tick.
-  const st = sampleAt(subStates(tick), f)?.state ?? fadeBetween(tick, timeline[i + 1], f);
+  const subs = subStates(tick);
+  const shown = sampleAt(subs, f);
+  const st = popupBetweenSamples(timeline, i, f, subs, shown?.at ?? 0, shown?.state ?? fadeBetween(tick, timeline[i + 1], f));
   const ix = sampleAt(tick.interact, f);
   const interact = ix?.v ?? null;
   return { state: withoutDragged(scrolledAt(st, f), interact), xp: recentXp(timeline, i, XP_DROP_TICKS), interact, ...(interact?.dragged ? { interactSince: dragStart(timeline, i, ix!.at) } : {}) };
@@ -644,6 +647,25 @@ function dragStart(timeline: readonly HudState[], i: number, at: number): number
     k = prev.length - 1;
   }
   return i + list[k].at;
+}
+
+/**
+ * `st` (shown from `at` of tick `i`) with the notification popup moved as the game moves it between the
+ * sample shown and the next one (notifyPopup.ts): the next sample of the tick, else the next tick's first.
+ */
+function popupBetweenSamples(timeline: readonly HudState[], i: number, f: number, subs: readonly { at: number; state: HudState }[], at: number, st: HudState): HudState {
+  if (!st.side.has(NOTIFICATION_DISPLAY)) return st;
+  const tick = timeline[i];
+  let next: HudState | undefined;
+  let nextAt = 1;
+  const later = subs.find((s) => s.at > f);
+  if (later) [next, nextAt] = [later.state, later.at];
+  else if (timeline[i + 1]) {
+    const first = subStates(timeline[i + 1])[0];
+    next = first?.at === 0 ? first.state : timeline[i + 1];
+  }
+  const wall = tick.between?.wall ?? GAME_TICK_MS;
+  return popupAt(st, next, (nextAt - at) * wall, (f - at) * wall);
 }
 
 /** The last sample at or before `f` (0-1 of the tick), or undefined. */
