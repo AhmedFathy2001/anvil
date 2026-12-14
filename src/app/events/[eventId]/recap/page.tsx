@@ -17,6 +17,7 @@ import MomentsSummaryPanel from './MomentsSummaryPanel';
 import { atLeast } from '@/lib/clanRoles';
 import EndsAt from '../wrapped/EndsAt';
 import ClanLink from '@/components/ClanLink';
+import { organizerName } from '@/lib/boardOwner';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,13 +46,18 @@ export default async function EventRecapPage({
   const { apiPrefix } = await requireEventForParticipantPage(id);
   const event = await db.query.events.findFirst({ where: eq(events.id, id) });
   if (!event) notFound();
+  // The board's organizer (lib/boardOwner), credited with the recap.
+  const organizer = event.ownerUserId != null ? await organizerName(event.ownerUserId) : null;
 
   const header = (
     <div className="mb-6">
       <EventApiHost eventId={id} prefix={apiPrefix} />
       <ClanLink href={`/events/${id}`} className="text-sm text-text-muted hover:text-gold transition-colors">← {event.name}</ClanLink>
       <div className="flex items-center justify-between gap-3 flex-wrap mt-1">
-        <h1 className="text-2xl font-bold text-gold">Event recap</h1>
+        <div>
+          <h1 className="text-2xl font-bold text-gold">Event recap</h1>
+          {organizer && <p className="mt-0.5 text-sm text-text-muted">Organized by {organizer}</p>}
+        </div>
         <div className="flex items-center gap-4">
           <ClanLink href={`/events/${id}/wrapped`} className="text-sm text-text-muted hover:text-gold transition-colors">🎁 Wrapped cards →</ClanLink>
           <ClanLink href={`/events/${id}/stats`} className="text-sm text-text-muted hover:text-gold transition-colors">📊 Full stats →</ClanLink>

@@ -78,19 +78,6 @@ test('host-clan moderators, board grants and platform staff are standings staff'
   assert.equal(await A.isStandingsStaff(event, users.platformStaff.userId), true);
 });
 
-test('"only the people running this board": a clan seat alone stops counting, the owner and board grants still do', async () => {
-  const { db, schema: s } = await loadDb();
-  await db.update(s.events).set({ ownerOnly: true, ownerUserId: users.platformStaff.userId }).where(eq(s.events.id, event.id));
-  try {
-    assert.equal(await A.isStandingsStaff(event, users.clanMod.userId), false, 'a moderator who may be playing');
-    assert.equal(await A.isStandingsStaff(event, users.boardEditor.userId), true, 'named on this board');
-    await db.update(s.events).set({ ownerUserId: users.clanMod.userId }).where(eq(s.events.id, event.id));
-    assert.equal(await A.isStandingsStaff(event, users.clanMod.userId), true, 'runs it');
-  } finally {
-    await db.update(s.events).set({ ownerOnly: false, ownerUserId: null }).where(eq(s.events.id, event.id));
-  }
-});
-
 test('players, captains, team staff, a treasurer of other boards only, and outsiders are not staff', async () => {
   for (const who of ['redPlayer', 'blueCaptain', 'blueStaff', 'boardOnlyTreasurer', 'outsider']) {
     assert.equal(await A.isStandingsStaff(event, users[who].userId), false, who);

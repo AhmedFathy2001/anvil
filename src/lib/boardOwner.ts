@@ -1,42 +1,62 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
-import { clanStaff, eventEditors, users } from '@/db/schema';
+import { clanStaff, eventEditors, events, users } from '@/db/schema';
 import { runsBoard, type BoardViewer, type OwnedBoard } from '@/lib/boardOwnerRules';
 
 export { mayChangeOwner, runsBoard, type BoardViewer, type OwnedBoard } from '@/lib/boardOwnerRules';
 
 /**
- * WHO RUNS A BOARD (migration 0381).
+ * A BOARD'S ORGANIZER (migration 0381; the columns say owner, the screens say organizer).
  *
- * A board has one owner: whoever made it, unless it was handed over. A board made before owners
- * existed has none, and the clan's owner stands in. The clan's owner can see everything on every
- * board and take any of them over; the board's owner can hand it to another of the clan's admins.
+ * The clan owns every board. The organizer is the person putting this one together: whoever made it,
+ * unless it was handed over, and the clan's owner on boards made before organizers existed. It is a
+ * credit ("Organized by" on the board) and a say over the tile work, nothing more: every other staff
+ * power on the board stays with the clan's roles.
  *
- * The point is fairness. Clan staff often play on the boards their clan runs, so a board can be set
- * to "only the people running it" (events.owner_only). Then the staff who don't run it see it the way
- * a member does: no Manage, no Edit, no tiles hidden from staff, and the board's admin APIs refuse
- * them (refuseKeptOff). The people running it are its owner, the clan's owner, and anyone named on
- * this board as a tile editor or treasurer.
+ * The say is a fairness switch (events.owner_only, "Hide the tiles from other staff"). Staff often
+ * play on the boards their clan runs, so while it is on, staff who aren't the organizer, the clan's
+ * owner or one of this board's own tile editors see the tiles the way members do: no tiles before the
+ * reveal, no unannounced missions, no race tiles past what some team has reached, and no tile editor.
+ * Teams, sign-ups, fees, proofs and the rest of Manage work as usual.
  */
 
 
 /**
- * Staff kept off this board by its fairness switch. False when the switch is off, for whoever runs it,
- * and for anyone named on this board (a tile editor or treasurer here is helping run it).
+ * Staff kept off this board's tile work by its switch. False when the switch is off, for the organizer
+ * and the clan's owner, and for anyone this board names as a tile editor (they're helping build it).
  */
 export async function keptOffBoard(user: BoardViewer | null | undefined, event: OwnedBoard): Promise<boolean> {
   if (!user || !event.ownerOnly) return false;
   if (runsBoard(user, event)) return false;
   const grant = await db.query.eventEditors.findFirst({
-    where: and(eq(eventEditors.eventId, event.id), eq(eventEditors.userId, user.userId)),
+    where: and(eq(eventEditors.eventId, event.id), eq(eventEditors.userId, user.userId), eq(eventEditors.role, 'editor')),
     columns: { id: true },
   });
   return !grant;
 }
 
-export const KEPT_OFF_ERROR = 'Only the people running this board can change it. You see it the way members do.';
+/** keptOffBoard for the signed-in caller, by board id (loads the switch; a board without it costs one read). */
+export async function tileWorkKeptOff(eventId: number): Promise<boolean> {
+  // clan-scope: global -- callers have already scoped the id to their clan.
+  const event = await db.query.events.findFirst({
+    where: eq(events.id, eventId),
+    columns: { id: true, clanId: true, ownerUserId: true, ownerOnly: true },
+  });
+  if (!event?.ownerOnly) return false;
+  const { verifyUser } = await import('@/lib/auth');
+  return keptOffBoard(await verifyUser(), event);
+}
 
-/** The board's owner for display: the named one, or the clan's owner standing in. */
+export const KEPT_OFF_ERROR = "This board's organizer is keeping the tiles from other staff. You see them the way members do.";
+
+/** The organizer's name, for the "Organized by" credit. Null when they're gone. */
+export async function organizerName(userId: number): Promise<string | null> {
+  // clan-scope: global -- a person's own display name.
+  const u = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { displayName: true, discordUsername: true } });
+  return u ? u.displayName || u.discordUsername || null : null;
+}
+
+/** The board's organizer for display: the named one, or the clan's owner standing in. */
 export async function boardOwnerFor(event: OwnedBoard): Promise<{ userId: number; name: string; standIn: boolean } | null> {
   if (event.ownerUserId != null) {
     const u = await db.query.users.findFirst({ where: eq(users.id, event.ownerUserId), columns: { id: true, displayName: true, discordUsername: true } });
@@ -51,7 +71,7 @@ export async function boardOwnerFor(event: OwnedBoard): Promise<{ userId: number
   return o ? { userId: o.userId, name: o.displayName || o.discordUsername || 'The clan owner', standIn: true } : null;
 }
 
-/** The clan's admins (and its owner): who a board can be handed to. */
+/** The clan's admins (and its owner): who a board's organizing can be handed to. */
 export async function boardOwnerCandidates(clanId: number): Promise<{ userId: number; name: string }[]> {
   const rows = await db
     .select({ userId: users.id, displayName: users.displayName, discordUsername: users.discordUsername })

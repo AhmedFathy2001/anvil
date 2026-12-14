@@ -8,11 +8,11 @@ import { boardOwnerCandidates, mayChangeOwner } from '@/lib/boardOwner';
 import { atLeast } from '@/lib/clanRoles';
 
 /**
- * Who runs this board (lib/boardOwner).
+ * A board's organizer (lib/boardOwner).
  *
- * POST { take: true }          the clan's owner takes the board over
- * POST { give: userId }        whoever runs it hands it to another of the clan's admins
- * POST { ownerOnly: boolean }  whoever runs it turns the fairness switch on or off
+ * POST { take: true }          the clan's owner becomes the organizer
+ * POST { give: userId }        the organizer hands it to another of the clan's admins
+ * POST { ownerOnly: boolean }  the organizer hides the tiles from other staff, or stops
  *
  * Every change goes in the clan's log, so a takeover is never quiet.
  */
@@ -35,7 +35,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
 
   if (body.take === true) {
     if (!(session.isOwner || atLeast(session.role, 'owner'))) {
-      return NextResponse.json({ error: 'Only the clan owner can take a board over.' }, { status: 403 });
+      return NextResponse.json({ error: 'Only the clan owner can make themselves a board’s organizer.' }, { status: 403 });
     }
     await db.update(events).set({ ownerUserId: session.userId }).where(and(eq(events.id, eId), eq(events.clanId, scoped.clanId)));
     await log('board_taken_over', { eventId: eId, ownerUserId: scoped.ownerUserId }, { eventId: eId, ownerUserId: session.userId });
@@ -43,7 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
   }
 
   if (!mayChangeOwner(session, scoped)) {
-    return NextResponse.json({ error: 'Only the person running this board, or the clan owner, can change this.' }, { status: 403 });
+    return NextResponse.json({ error: 'Only the board’s organizer, or the clan owner, can change this.' }, { status: 403 });
   }
 
   if (body.give !== undefined) {
@@ -51,7 +51,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
     if (typeof userId !== 'number' || !Number.isInteger(userId)) return NextResponse.json({ error: 'give must be a user id' }, { status: 400 });
     // Running a board takes an admin's reach (settings, teams, money), so it goes to one of the clan's admins.
     if (!(await boardOwnerCandidates(scoped.clanId)).some((c) => c.userId === userId)) {
-      return NextResponse.json({ error: 'A board can only be handed to one of the clan’s admins.' }, { status: 400 });
+      return NextResponse.json({ error: 'Only one of the clan’s admins can organize a board.' }, { status: 400 });
     }
     await db.update(events).set({ ownerUserId: userId }).where(and(eq(events.id, eId), eq(events.clanId, scoped.clanId)));
     await log('board_owner_changed', { eventId: eId, ownerUserId: scoped.ownerUserId }, { eventId: eId, ownerUserId: userId });

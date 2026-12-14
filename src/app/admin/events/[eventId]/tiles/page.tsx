@@ -1,3 +1,5 @@
+import { tileWorkKeptOff } from '@/lib/boardOwner';
+import { clanHref } from '@/lib/clanPath';
 import { mayChangeStaffHide, maskRaceTilesForAuthoring, staffHideBlocksSession } from '@/lib/raceHideAheadDb';
 import { clientEvent } from '@/lib/clientRows';
 import { db } from '@/db';
@@ -6,7 +8,7 @@ import { requireClan } from '@/lib/clanContext';
 import { events, tiles, eventParticipants, teams } from '@/db/schema';
 import { nestParts } from '@/lib/combo';
 import { eq } from 'drizzle-orm';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import TilesClient from './TilesClient';
 import TerritoryRegionsPanel from './TerritoryRegionsPanel';
 import { regionTiles, regionWorth } from '@/lib/gameModes/territory';
@@ -55,6 +57,8 @@ export default async function EventTilesPage({
   await requireEventForPage(id);
   const event = await db.query.events.findFirst({ where: eq(events.id, id) });
   if (!event) notFound();
+  // "Hide the tiles from other staff" (lib/boardOwner): their Edit is locked, so this goes to Manage.
+  if (await tileWorkKeptOff(event.id)) redirect(await clanHref(`/admin/events/${event.id}?mode=manage`));
 
   // A lab board carries `lab`, so its tiles stay editable while it runs (lib/practiceRules tilesFrozenByStart).
   const editorEvent = await withLabFlag(clientEvent(event));

@@ -1,4 +1,4 @@
-import { maskRaceTilesForSession } from '@/lib/raceHideAheadDb';
+import { tilesForStaffPage } from '@/lib/tilesForViewer';
 import { boardPlayer, clientEvent } from '@/lib/clientRows';
 import { db } from '@/db';
 import type { events } from '@/db/schema';
@@ -18,7 +18,7 @@ export default async function StatsSection({ event, clanId }: { event: typeof ev
   const eventTeams = await db.select().from(teams).where(eq(teams.eventId, id));
   const safeTeams = eventTeams.map(({ captainPassword: _, ...rest }) => rest);
   const [eventTiles, eventPlayers] = await Promise.all([
-    db.select().from(tiles).where(eq(tiles.eventId, id)).then((list) => maskRaceTilesForSession(event, list)),
+    db.select().from(tiles).where(eq(tiles.eventId, id)).then((list) => tilesForStaffPage(event, list)),
     db.select().from(eventParticipants).where(eq(eventParticipants.eventId, id)),
   ]);
 

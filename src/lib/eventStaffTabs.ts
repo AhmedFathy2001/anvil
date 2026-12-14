@@ -15,7 +15,7 @@ import { db } from '@/db';
 import { submissions, tiles } from '@/db/schema';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { isFriendsHost } from '@/lib/friendEventRules';
-import { keptOffBoard } from '@/lib/boardOwner';
+import { KEPT_OFF_ERROR, tileWorkKeptOff } from '@/lib/boardOwner';
 import { STAFF_HIDE_ERROR, staffKeptOutOfAuthoring } from '@/lib/raceHideAheadDb';
 
 /**
@@ -65,7 +65,14 @@ export async function boardModesFor(event: ScopedEvent, access: Access): Promise
   const manage = redirectFor(base, access) === null ? base : null;
   const edit = redirectFor(`${base}/tiles`, access) === null ? `${base}/tiles` : null;
   if (!manage && !edit) return null;
-  const editLocked = edit && (await staffKeptOutOfAuthoring(event).catch(() => false)) ? STAFF_HIDE_ERROR : null;
+  // "Hide the tiles from other staff" (lib/boardOwner), then a race's "Also hide from event staff".
+  const editLocked = !edit
+    ? null
+    : (await tileWorkKeptOff(event.id).catch(() => false))
+      ? KEPT_OFF_ERROR
+      : (await staffKeptOutOfAuthoring(event).catch(() => false))
+        ? STAFF_HIDE_ERROR
+        : null;
   const view = `/events/${event.id}`;
   const building = eventStage(event) === 'build';
   // Before the start there is nothing to manage yet, so Manage carries ?mode=manage to get past the
@@ -111,8 +118,6 @@ export async function eventStaffTabs(event: ScopedEvent, session: UserPayload | 
   if (isEditor && session.editorScope === 'assigned' && !(await isEventEditor(session.userId, event.id))) return null;
   const isBoardTreasurer = session.role === 'treasurer' && session.treasurerScope === 'assigned';
   if (isBoardTreasurer && !(await isEventTreasurer(session.userId, event.id))) return null;
-  // "Only the people running this board" (lib/boardOwner): no staff tabs for the rest of the staff.
-  if (await keptOffBoard(session, event)) return null;
 
   const [counts, features] = await Promise.all([getStageCounts(event.id), getClanFeatures(event.clanId)]);
   const started = !!event.forceEndedAt || (!!event.startDate && new Date(event.startDate) <= new Date());

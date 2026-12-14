@@ -128,9 +128,9 @@ export async function PUT(
     return NextResponse.json({ error: STAFF_HIDE_GRANT_ERROR }, { status: 403 });
   }
 
-  // "Only the people running this board" (lib/boardOwner): a grant there makes someone one of the
-  // people running it, so only whoever runs it hands those out (or takes them back). Without this, a
-  // kept-off admin could name themselves here and walk back in.
+  // "Hide the tiles from other staff" (lib/boardOwner): a tile-editor grant there sees the tiles, so
+  // only the organizer or the clan owner hands those out (or takes them back). Without this, a kept-off
+  // admin could name themselves here and see them.
   if (changed.length) {
     // clan-scope: this clan -- `changed` holds only this clan's boards (validIds and assignedEventIdsForUser above).
     const locked = await db
@@ -138,7 +138,7 @@ export async function PUT(
       .from(events)
       .where(and(inArray(events.id, changed), eq(events.ownerOnly, true)));
     if (locked.some((e) => !mayChangeOwner(session, e))) {
-      return NextResponse.json({ error: 'Only the person running that board, or the clan owner, can change who helps run it.' }, { status: 403 });
+      return NextResponse.json({ error: 'That board hides its tiles from other staff, so only its organizer or the clan owner can change its tile editors.' }, { status: 403 });
     }
   }
 

@@ -1,4 +1,4 @@
-import { maskRaceTilesForSession } from '@/lib/raceHideAheadDb';
+import { tilesForStaffPage } from '@/lib/tilesForViewer';
 import { awardMark } from '@/lib/recapAward';
 import { clientEvent } from '@/lib/clientRows';
 import { db } from '@/db';
@@ -60,7 +60,7 @@ export default async function EventOverviewPage({
   }
 
   const [eventTiles, eventTeams, tierBands] = await Promise.all([
-    db.select().from(tiles).where(eq(tiles.eventId, id)).then((list) => maskRaceTilesForSession(event, list)),
+    db.select().from(tiles).where(eq(tiles.eventId, id)).then((list) => tilesForStaffPage(event, list)),
     db.select().from(teams).where(eq(teams.eventId, id)),
     getTierBands(clan.id),
   ]);

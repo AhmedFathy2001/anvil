@@ -1,5 +1,5 @@
 import { notPractice } from '@/lib/practiceScope';
-import { maskRaceTilesForSession } from '@/lib/raceHideAheadDb';
+import { tilesForStaffPage } from '@/lib/tilesForViewer';
 import { db } from '@/db';
 import { clanHref } from '@/lib/clanPath';
 import { requireClan } from '@/lib/clanContext';
@@ -82,8 +82,14 @@ export default async function AdminProofsPage() {
   for (const b of boards) {
     // clan-scope: this clan -- the board ids came from the clan-filtered flagged query above.
     const ev = await db.query.events.findFirst({ where: eq(events.id, b.eventId) });
-    if (ev) b.tiles = await maskRaceTilesForSession(ev, b.tiles);
+    if (!ev) continue;
+    b.tiles = await tilesForStaffPage(ev, b.tiles);
+    // "Hide the tiles from other staff" (lib/boardOwner): a proof of a tile this caller can't see
+    // leaves the queue with it.
+    const shown = new Set(b.tiles.map((t) => t.id));
+    b.submissions = b.submissions.filter((s) => shown.has(s.tileId));
   }
+  const visibleBoards = boards.filter((b) => b.submissions.length > 0);
 
   return (
     <div>
@@ -95,7 +101,7 @@ export default async function AdminProofsPage() {
         Proofs the system wasn&apos;t sure about. They already count — say they look fine, or take them out and
         tell the team why.
       </p>
-      <ProofsClient boards={boards} teamNameById={teamNameById} browse={browse} />
+      <ProofsClient boards={visibleBoards} teamNameById={teamNameById} browse={browse} />
     </div>
   );
 }

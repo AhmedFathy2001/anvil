@@ -77,7 +77,7 @@ import LadderClient from './LadderClient';
 import EventRulesCard from '@/components/events/EventRulesCard';
 import EventTabs from '@/components/events/EventTabs';
 import BoardModeBar from '@/components/events/BoardModeBar';
-import { KEPT_OFF_ERROR } from '@/lib/boardOwner';
+import { organizerName } from '@/lib/boardOwner';
 import { eventStaffTabs } from '@/lib/eventStaffTabs';
 import { eventTabsFor } from '@/lib/eventTabs';
 import { loadRulesFacts } from '@/lib/eventRulebook';
@@ -134,7 +134,7 @@ export default async function EventScoreboardPage({
   searchParams,
 }: {
   params: Promise<{ eventId: string }>;
-  searchParams: Promise<{ tile?: string | string[]; rules?: string | string[]; kept?: string }>;
+  searchParams: Promise<{ tile?: string | string[]; rules?: string | string[] }>;
 }) {
   const { eventId } = await params;
   const query = await searchParams;
@@ -730,6 +730,8 @@ export default async function EventScoreboardPage({
 
   // The icon falls back to the HOST's logo, even when this page is reached at a co-host's address.
   const hostClan = event.clanId === clan.id ? clan : await resolveClanById(event.clanId);
+  // The board's organizer (lib/boardOwner), credited under its name. Older boards name nobody.
+  const organizer = event.ownerUserId != null ? await organizerName(event.ownerUserId) : null;
   // A goals board (lib/goalBoards) has its own page on the apex.
   if (isGoalsHost(hostClan)) redirect(goalBoardPath(event.id)); // clan-prefix: platform -- goals boards live on the apex
   // Suggestions open to every player of this (co-host) clan, before the board starts.
@@ -785,6 +787,7 @@ export default async function EventScoreboardPage({
         // A creator space's event names its host in words, not with a clan crest's say-so.
         // A friends event (lib/friendEventRules) too: "Ahmed’s friends".
         hostedBy={isCreatorSpace(hostClan) || isFriendsHost(hostClan) ? hostClan?.name ?? null : null}
+        organizedBy={organizer}
         shapeBadge={raceRouteGraph && event.tilesRevealed ? `Race of ${raceRouteGraph.lastStep + 1} steps` : eventShapeBadge(event.format, event.scoringMode, event.tilesRevealed ? event.boardSize : null, event.rules, event.boardCols)}
         pointsOnBoard={pointsOnBoard}
         teamsCount={safeTeams.length}
@@ -811,12 +814,6 @@ export default async function EventScoreboardPage({
       />
       {/* Staff: this is the board's "View as a member" mode; Manage and Edit are one click over. */}
       {staffTabs?.board && <BoardModeBar modes={staffTabs.board} active="view" />}
-      {/* Sent here from the board's admin pages by "Only the people running this board" (lib/boardOwner). */}
-      {query.kept === '1' && !staffTabs && (
-        <p role="status" className="mb-5 rounded-lg border border-card-border bg-card-bg px-4 py-3 text-sm text-text-muted">
-          {KEPT_OFF_ERROR}
-        </p>
-      )}
       {myStartProofs.length > 0 && (
         <section id="starting-shot" className="mb-6 scroll-mt-20">
           <div className="rounded-xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 mb-3">

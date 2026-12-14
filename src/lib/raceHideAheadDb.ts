@@ -23,6 +23,7 @@ import {
 import { raceGraph, teamRoute, type TeamRoute } from '@/lib/raceRoutes';
 import { eventRaceOpts, loadRacePicksFor } from '@/lib/raceRoutePicks';
 import { isStandingsStaff, viewerTeamIds } from '@/lib/standingsAccess';
+import { tileWorkKeptOff } from '@/lib/boardOwner';
 import { ttlMemo } from '@/lib/ttlMemo';
 import { dropHiddenEase, easeHiddenFromOthers, easeVisibleFor, loadEaseContext } from '@/lib/raceEaseDb';
 
@@ -92,7 +93,7 @@ export async function seesThroughStaffHide(eventId: number, user: Pick<UserPaylo
   // clan-scope: global -- the platform owner flag is the person's own.
   const row = await db.query.users.findFirst({ where: eq(users.id, user.userId), columns: { isOwner: true } });
   if (row?.isOwner) return true;
-  // Whoever runs this board (lib/boardOwner) wrote it, so hiding it from them hides nothing.
+  // The board's organizer (lib/boardOwner) wrote it, so hiding it from them hides nothing.
   // clan-scope: global -- the callers already scoped the event id.
   const board = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { ownerUserId: true } });
   if (board?.ownerUserId != null && board.ownerUserId === user.userId) return true;
@@ -126,7 +127,10 @@ export async function raceViewerFor(
   let staff = false;
   if (user) {
     staff = event.clanId != null && (await isStandingsStaff({ id: event.id, clanId: event.clanId }, user.userId));
-    if (staff && mode === 'players') return 'all';
+    // "Hide the tiles from other staff" (lib/boardOwner): those staff don't see past what some team
+    // has reached, as if the race hid tiles from staff too.
+    const keptOff = staff && (await tileWorkKeptOff(event.id));
+    if (staff && mode === 'players' && !keptOff) return 'all';
     if (await seesThroughStaffHide(event.id, user)) return 'all';
   }
   const teamIds = [...new Set([...(user ? await viewerTeamIds(event.id, { userId: user.userId, playerId: user.playerId }) : []), ...extraTeamIds])];
@@ -199,7 +203,7 @@ export async function maskRaceTilesForTeams<T extends { id: number; label?: stri
 
 /** What a staff-side tile tool says when "Also hide from event staff" keeps this caller out. */
 export const STAFF_HIDE_ERROR =
-  'This race hides tiles from event staff. Only the clan owner, whoever runs this board and its tile editors can see or change them.';
+  'This race hides tiles from event staff. Only the clan owner, the board\'s organizer and its tile editors can see or change them.';
 
 /**
  * Does "Also hide from event staff" keep THIS web caller out of the whole-board tile tools (bulk
@@ -227,6 +231,7 @@ export async function raceTileHiddenForSession(event: RaceHideEvent, tile: { id:
  * rewriting the board. Anyone else (a player, staff who also play) reads the board as their session does.
  */
 export async function staffKeptOutOfAuthoring(event: RaceHideEvent): Promise<boolean> {
+  if (await tileWorkKeptOff(event.id)) return true;
   if (!(await staffHideBlocksSession(event))) return false;
   return (await raceViewerForSession(event, 'staff')) === 'staff';
 }
@@ -241,6 +246,8 @@ export async function maskRaceTilesForAuthoring<T extends { id: number; label?: 
 
 /** Is this one tile a locked "?" for the web caller on the authoring side (above)? */
 export async function raceTileHiddenForAuthoring(event: RaceHideEvent, tile: { id: number; parentTileId?: number | null }): Promise<boolean> {
+  // "Hide the tiles from other staff" (lib/boardOwner) locks every tile, on any kind of board.
+  if (await tileWorkKeptOff(event.id)) return true;
   if (!(await staffKeptOutOfAuthoring(event))) return raceTileHiddenForSession(event, tile);
   return raceTileHidden(await loadRaceVeil(event), new Set(), tile);
 }
