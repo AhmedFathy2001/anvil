@@ -1,4 +1,6 @@
 import { MAX_BOARD_TILES, gridDims, gridLabel, storedBoardCols, validateGrid } from '@/lib/gridDims';
+import { eventTypeOpen } from '@/lib/eventTypeRollout';
+import { EVENT_TYPE_HELD_ERROR, formatKeyForBoard } from '@/lib/eventTypeRolloutRules';
 import { notPractice } from '@/lib/practiceScope';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { NextResponse } from 'next/server';
@@ -220,6 +222,10 @@ export async function POST(request: Request) {
   // the `tiles.accepted_sources` column produced exactly that orphan state for
   // event #8 — recoverable only via a manual backfill.
   const clan = await requireClan();
+  // An event type staff are still trying on a few clans (lib/eventTypeRollout).
+  if (!(await eventTypeOpen(formatKeyForBoard({ format, scoringMode, rules, teamPlacement }), clan.id))) {
+    return NextResponse.json({ error: EVENT_TYPE_HELD_ERROR }, { status: 403 });
+  }
   // A goals host's boards are made by lib/goalBoards (one player, its character), never here.
   if (isGoalsHost(clan)) return NextResponse.json({ error: 'A goals board has one player, its character, and is made from /goals.' }, { status: 400 });
   // A creator space that advertises itself on Anvil starts its new events advertised too
