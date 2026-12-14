@@ -128,6 +128,8 @@ export function actorSlabDepth(d: number, anchor: number, drawnAt: number, ownAt
   return target > slab ? Math.min(target, Math.max(d, slab)) : target;
 }
 const LOC_PRIORITY_DEPTH_STEP = 0.0015;
+/** The palette brightness texels are drawn at before the recorded brightness is applied (rs/util/ColorUtil's 0.8). */
+export const TEXTURE_BRIGHTNESS = 0.8;
 /**
  * How much deeper each plane below the top one is drawn (tiles along the view ray), for the map's
  * geometry (its priority carries the plane: geometry.ts MAP_LEVEL_PRIO). The client paints plane by
@@ -277,7 +279,11 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
   // fog: focus x, z (scene tiles), fade start, fade end (tiles from the focus); off until set.
   const uniforms = {
     textures: { value: textures.texture },
-    brightness: { value: 1.0 },
+    // Texels are uploaded as the cache has them (brightness 1.0); the client lights them through its
+    // palette, pow(texel, brightness), as it does every other colour. Here at the 0.8 the face colours
+    // were built at, so `gamma` then takes both to the recorded brightness. At 1.0 every textured
+    // surface (lava, ice, water, most floors) showed darker and redder than the client's.
+    brightness: { value: TEXTURE_BRIGHTNESS },
     fog: { value: new THREE.Vector4(0, 0, 1e6, 2e6) },
     fogColor: { value: new THREE.Color(0, 0, 0) },
     // The recorded brightness against the 0.8 the colours were built at (culling.ts sets it).

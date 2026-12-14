@@ -117,5 +117,9 @@ export function locVariants(t: LocType): number[] {
 export function isBuildHotspot(t: LocType): boolean {
   if (t.transforms) return false;
   const a = t.actions;
-  return !!a && a[4] === 'Build' && !a[0] && !a[1] && !a[2] && !a[3];
+  if (!!a && a[4] === 'Build' && !a[0] && !a[1] && !a[2] && !a[3]) return true;
+  // A garden's theme paths (the pale paving a formal garden's Theme space lays down): ghosts with no option
+  // of their own, the Build being on the room's one Theme space. In build 2796 the only locs named "... space"
+  // with no option at all are these seven.
+  return (!a || a.every((x) => !x)) && /\bspace$/i.test(t.name ?? '');
 }
