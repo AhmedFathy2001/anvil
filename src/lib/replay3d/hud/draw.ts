@@ -1491,7 +1491,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
   emit(a.uiMemo.under ?? []);
   out.push(...engine);
   emit(a.uiMemo.layers);
-  out.push(...hubxAboveWidgets(ex, st));
+  out.push(...hubxAboveWidgets(a, ex, st, ui.canvas, t));
   // Customizable XP Drops hides the game's drops for its own (overlays/hubx/xpDrops).
   const drops = (ex?.settings.hubx?.xpDrops as { hidesVanilla?: boolean } | undefined)?.hidesVanilla ? null : recordedXpDrops(a, frame, t);
   if (drops) out.push(drops);

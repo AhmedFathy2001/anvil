@@ -61,6 +61,11 @@ export interface HubxPlugin<S = unknown, T = unknown> {
   enableKey: string;
   /** Its state while never switched (hub plugins: on; RuneLite's own say per plugin). Default true. */
   enabledByDefault?: boolean;
+  /**
+   * Whether, on and with these settings, it draws anything at all (default: it does). One that doesn't is
+   * left out as though off, so the Plugins menu doesn't offer it (RuneLite's own plugins with a part off by default).
+   */
+  drawn?(m: ReadonlyMap<string, string>): boolean;
   /** Its settings from the recorded map (its defaults for any key not stored). */
   settings(m: ReadonlyMap<string, string>): S;
   /** What it keeps per tick, worked out once over the whole tape. `settingsAt(i)` is null while it is off. */

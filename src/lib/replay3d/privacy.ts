@@ -48,7 +48,7 @@ export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui
  * ph: boss phase marks (the stats' splits). Never `grp` (the party and instance hashes: co-stream matching only)
  * nor `ov` (the drawn overlays: read at upload for the streamer's note and the staff counts, lib/overlayGaps).
  */
-const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz']);
+const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz', 'fps']);
 /** The fields an in-between interface change (`wf`) may carry. */
 const CHANGE_FIELDS = new Set(['cv', 'sl', 'wo', 'pin']);
 const isGroupKey = (k: string) => /^w\d+$/.test(k);

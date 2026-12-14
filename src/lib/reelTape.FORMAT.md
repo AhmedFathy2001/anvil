@@ -19,12 +19,16 @@ new feature must never need them deleted or recorded again. Old recordings keep 
   - no `eq` in a key frame: the last `eq` seen, then the drawn look (`liveLayer/inspect`);
   - no `pi`: the group view finds a player by their tile (`replay3d/groupMerge`);
   - no `grp`: no "Join group with X" offer (`liveGroupRules`);
-  - no `ov`: no "plugins on screen aren't shown here yet" note and no staff count (`overlayGaps`).
+  - no `ov`: no "plugins on screen aren't shown here yet" note and no staff count (`overlayGaps`);
   - no sub-menus in an `ix` sample (its 7th element): the menu as its text sizes it, no arrows, no second
-    box (`replay3d/hud/interact`).
+    box (`replay3d/hud/interact`);
   - no `pz`: a tick with `brb` 1 is Be right back. With `pz` (1 logged out, 2 hopping worlds) it is a live
     stream's pause tick: the stream stays live and the viewer shows "Logged out, back soon" over the last
-    picture (`overlays/hub` pauseAt). It always comes with `brb` 1, so a site without `pz` shows Be right back.
+    picture (`overlays/hub` pauseAt). It always comes with `brb` 1, so a site without `pz` shows Be right back;
+  - no `fps`: no FPS Control number in the corner; no varbit 5963 in `vb`: the Wilderness from the
+    player's tile; no `sc` (live viewers): Wilderness Lines take a scene round the player;
+  - a plugin's settings not recorded (older tapes): its redraw is off (`overlays/hubx`, `drawn` and
+    `installedOn`).
 - Readers ignore fields they don't know. `decodeTapeV2` keeps unknown HUD fields and drops unknown top-level
   keys, and the viewer draws only what it knows.
 - Reel never assumes the site reads a field newer than this site. A field the site doesn't know does nothing.
