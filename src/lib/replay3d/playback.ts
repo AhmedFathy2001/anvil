@@ -56,7 +56,7 @@ import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, footprintDistance, poseOf, type Pose } from './three/actorMesh';
 import { applyTileTies, keepBehindStandersIn, layerSlabs, orderWithActors, underActors, paintRank, reachOf, sceneryDistance, type DrawSize, type SlabEntry } from './three/drawOrder';
-import { FONT_SMALL } from './overlays/health';
+import { barShownSince, chargedRatio, FONT_SMALL, NPC_BARS } from './overlays/health';
 import { infoBoxFallback } from './overlays/infoBoxFallback';
 import { renderItemIcon } from './hud/itemIcon';
 import { Surface } from './hud/surface';
@@ -1343,7 +1343,11 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         // Cycles since the bar's update: its latest hit (the bar fades out at the end of its type's time).
         let last = -Infinity;
         for (const hit of byKey.get(key) ?? []) if (hit.start <= ms && hit.start > last) last = hit.start;
-        bars.draw(c, st.hpRatio, st.hpScale, head[0], head[1], s, 0, Number.isFinite(last) ? (ms - last) / CYCLE_MS : null);
+        // A bar the server sends charging (NPC_BARS): its fill from empty to the ratio since it first showed.
+        const charge = st.npcId >= 0 ? NPC_BARS[st.npcId]?.chargeMs : undefined;
+        const since = charge ? barShownSince(replay.frames as unknown[][], tl.times, key, tickAt(tl.times, ms)) : null;
+        const ratio = chargedRatio(st.hpRatio, charge, since == null ? null : ms - since);
+        bars.draw(c, ratio, st.hpScale, head[0], head[1], s, 0, Number.isFinite(last) ? (ms - last) / CYCLE_MS : null, st.npcId);
       }
       if (st.text && head) {
         p.copy(a.root.position);
