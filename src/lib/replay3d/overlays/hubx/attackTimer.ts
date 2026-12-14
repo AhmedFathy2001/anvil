@@ -25,12 +25,14 @@
  */
 import * as THREE from 'three';
 import type { Argb } from '../parse';
-import { FONT_REGULAR } from '../health';
 import { ATTACK_SPEEDS } from './attackSpeeds';
 import { itemIds, meRow, spellbooks, spotIds, uiOf, xpGains } from './reminderTape';
 import type { HubxPlugin, HubxScene, TapeFrame } from './types';
 import { bool, colourOr, int, oneOf, reader } from './util';
 import { varAt } from './wildernessLines';
+
+/** The client's regular font (as overlays/health's): kept here, as importing health pulls the scene planner in a cycle. */
+const FONT_REGULAR = 495;
 
 const POSITIONS = ['DEFAULT', 'TOP', 'CENTERED', 'BOTTOM'] as const;
 const FONTS = ['REGULAR', 'ARIAL', 'BOLD', 'CAMBRIA', 'ROCKWELL', 'SEGOE_UI', 'TIMES_NEW_ROMAN', 'VERDANA'] as const;
