@@ -896,6 +896,21 @@ export async function PATCH(
       );
     }
   }
+  // Event type rollout (lib/eventTypeRollout): a rules change (a game mode's key) or team placement
+  // ('solo') can turn this board into another picker card. Judged on what will be stored.
+  if ('rules' in updates || 'teamPlacement' in updates) {
+    const final = {
+      format: existing.format,
+      scoringMode: existing.scoringMode,
+      rules: 'rules' in updates ? (updates.rules as string | null) : existing.rules,
+      teamPlacement: 'teamPlacement' in updates ? updates.teamPlacement : existing.teamPlacement,
+    };
+    const target = formatKeyForBoard(final);
+    const current = formatKeyForBoard({ format: existing.format, scoringMode: existing.scoringMode, rules: existing.rules, teamPlacement: existing.teamPlacement });
+    if (target !== current && !(await eventTypeOpen(target, existing.clanId))) {
+      return NextResponse.json({ error: EVENT_TYPE_HELD_ERROR }, { status: 403 });
+    }
+  }
   const finalStart = 'startDate' in body ? (body.startDate as string | null) : existing.startDate;
   const finalEnd = 'endDate' in body ? (body.endDate as string | null) : existing.endDate;
   const finalTilesRevealAt = 'tilesRevealAt' in body
