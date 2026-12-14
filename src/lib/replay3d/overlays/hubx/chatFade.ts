@@ -9,6 +9,7 @@
  */
 import type { Argb } from '../parse';
 import { measureWith, type Measure } from './draw';
+import { MAX_TICKS_BEFORE } from './reminderTape';
 import type { HubxPanel, HubxPlugin, HubxScene, TapeFrame } from './types';
 import { bool, colourOr, int, oneOf, reader, rgba } from './util';
 
@@ -555,7 +556,7 @@ function earlyChat(frames: readonly TapeFrame[]): [TapeChat, number][] {
   const out: [TapeChat, number][] = [];
   for (const l of ui.chat)
     if (Array.isArray(l) && typeof l[0] === 'number' && typeof l[2] === 'string' && typeof l[3] === 'number' && l[3] <= f0)
-      out.push([[l[0], typeof l[1] === 'string' ? l[1] : '', l[2]], f0 - l[3]]);
+      out.push([[l[0], typeof l[1] === 'string' ? l[1] : '', l[2]], Math.min(f0 - l[3], MAX_TICKS_BEFORE * 600)]);
   return out;
 }
 

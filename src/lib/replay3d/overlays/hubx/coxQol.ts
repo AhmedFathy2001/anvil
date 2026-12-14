@@ -155,7 +155,8 @@ export function coxQolTimeline(frames: readonly TapeFrame[]): CoxQolTick[] {
       } else if (m === 'inviting party...' || m === 'your party has entered the dungeons! come and join them now.') {
         timer = 5;
         running = true;
-        for (let k = 0; k < before; k++) if (--timer < 0) timer = 3;
+        // `before` ticks on (no loop: it comes from the tape): 5, 4..0, then 3..0 over and over.
+        if (before > 0) timer = before <= 5 ? 5 - before : 3 - ((before - 6) % 4);
       } else if (m === 'the great olm rises with the power of crystal.') olmPhase = 'Crystal';
       else if (m === 'the great olm rises with the power of acid.') olmPhase = 'Acid';
       else if (m === 'the great olm rises with the power of flame.') olmPhase = 'Flame';
