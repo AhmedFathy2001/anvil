@@ -66,7 +66,8 @@ import { runeLiteNpcHealth } from './overlays/health';
 import { classicSnapView } from './overlays/panels';
 import { classicChatByTick } from './overlays/hubx/chatArea';
 import { HUBX_PLUGINS, type HubxPanel, type HubxScene, type PluginEntry } from './overlays';
-import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
+import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayFrame, type OverlayWorld } from './overlays';
+import { cyclesSince, hoveredEntry, interactTimeline, npcEntry, type InteractTimeline } from './overlays/interactHighlight';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 import type { LookChoice } from './pluginPrefs';
 import { noteProblem } from './problems';
@@ -1124,6 +1125,33 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     return { ...s, pose: poseFrame >= 0 ? pose : -1, poseFrame, poseTween: poseFrame >= 0 ? poseTween : undefined, ...shown };
   };
   const viewAt = (ms: number) => viewOnTrack(motion.views, ms);
+  // Interact Highlight's state over the recording (built on first draw, again when the replay grows).
+  let interactHl: InteractTimeline | null = null;
+  /** Interact Highlight at `ms` for this layer (scale `s`), when the recording has clicks and the menu. */
+  const interactNow = (tick: number, ms: number, s: number): OverlayFrame['interactHl'] => {
+    if (!plugins || !pluginTypes || !plugins.at(tick).settings.interact || !motion.clicks.length) return null;
+    if (!interactHl) {
+      const types = pluginTypes;
+      const pl = plugins;
+      // The destination is known only when the tile indicators' tiles (`tl`) are recorded.
+      const tiles = (replay.frames as unknown[][]).some((f) => !!f[5] && typeof f[5] === 'object' && 'tl' in (f[5] as object));
+      interactHl = interactTimeline(
+        replay.frames as unknown[][],
+        tl.times,
+        motion.clicks,
+        (k) => (tiles ? pl.at(k).destination !== null : null),
+        (id) => types.npc(id),
+      );
+    }
+    const now = interactHl.at(ms);
+    const ix = interactHl.menuAt(ms);
+    const p = pointerAt(motion.pointer, [], ms);
+    if (!clientMemo || clientMemo.frames !== replay.frames || clientMemo.n !== replay.frames.length) clientMemo = { frames: replay.frames, n: replay.frames.length, sizes: canvasesByTick(replay.frames as unknown[][]) };
+    const client = clientMemo.sizes[tick] ?? clientSize(replay.frames as unknown[][]);
+    const vp = viewportIn(client, viewAt(ms));
+    const mouse = p && p.x >= 0 ? ([(p.x - vp.x) * s, (p.y - vp.y) * s] as const) : null;
+    return { target: now.target, attacked: now.attacked, cycles: cyclesSince(now, ms), hover: npcEntry(hoveredEntry(ix, p && p.x >= 0 ? p : null)), mouse };
+  };
   const paintPlugins = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number, s: number) => {
     if (!plugins || !pluginTypes) return;
     const tick = tickAt(tl.times, ms);
@@ -1155,7 +1183,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       tl.planes[tick] ?? view.plane,
       list,
       { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon, pileHeight },
-      { ...plugins.frame(tick), ms },
+      { ...plugins.frame(tick), ms, interactHl: interactNow(tick, ms, s) },
     );
     const at = plugins.at(tick);
     let x: HubxScene | null = null;
@@ -1726,6 +1754,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       varsAt = varsOf();
       varsShown = undefined;
       motion = motionTracks(replay.frames as unknown[][], tl.times);
+      interactHl = null;
       others = othersTracks(replay.frames as unknown[][], tl.times);
       phases = clientPhases(replay.frames as unknown[][], tl.times);
       sceneLookAt = sceneLooks(replay.frames as unknown[][]);
