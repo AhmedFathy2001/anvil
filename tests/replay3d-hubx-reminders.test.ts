@@ -309,3 +309,15 @@ test('live parity: a viewer whose buffer is cut at a teleport (assembleWindow, a
   assert.ok(cutFade[11].lines.some((l) => l.sender === 'RuneLite'));
   assert.ok(cutFade[0].lines.some((l) => l.text.startsWith('You have no secondary')), 'a line still showing at the cut keeps showing');
 });
+
+test('live parity: the CoX instance timer started before a buffer cut runs on in step with the whole tape', async () => {
+  const { assembleWindow } = await import('../src/lib/replaySessionRules.ts');
+  const { coxQolTimeline } = await import('../src/lib/replay3d/overlays/hubx/coxQol.ts');
+  const full = tape(40, (i) => (i === 0 ? { lv: lv() } : i === 3 ? { chat: [[0, '', 'Inviting party...']] } : null));
+  for (const cutAt of [4, 9, 20]) {
+    const cut = assembleWindow([{ v: 1, frames: full }], full[cutAt][0] as number, Infinity)!.frames;
+    const a = coxQolTimeline(full).map((t) => t.timer);
+    const b = coxQolTimeline(cut).map((t) => t.timer);
+    assert.deepEqual(b, a.slice(cutAt), `cut at ${cutAt}`);
+  }
+});

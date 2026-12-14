@@ -14,6 +14,7 @@
  * Akkha's shadow, the points panel, the splits) is left out for now; their state is plugin-held.
  */
 import { areaPoly, convexHull, fillPoly, groundPoint, strokePoly } from './ground';
+import { ticksBefore } from './reminderTape';
 import type { HubxPlugin, HubxScene, TapeFrame } from './types';
 import { bool, oneOf, reader } from './util';
 
@@ -262,7 +263,8 @@ export function toaTimeline(frames: readonly TapeFrame[], settingsAt: (i: number
         solverOn = false;
         clear();
       }
-      if (type === 0 && msg === 'Challenge started: Path of Het.') nextFire = eventTick + BEAM_TICKS + 1;
+      // A line from before the first frame (a window's or live viewer's buffer cut) started that many ticks earlier.
+      if (type === 0 && msg === 'Challenge started: Path of Het.') nextFire = eventTick + BEAM_TICKS + 1 - (i === 0 ? ticksBefore(frames, line, true) : 0);
       else if (type === 0 && msg === 'Challenge complete: Path of Het.') nextFire = -1;
     }
     // Spawns this tick.

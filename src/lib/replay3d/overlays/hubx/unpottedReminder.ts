@@ -19,7 +19,7 @@
 import type { Argb } from '../parse';
 import { bool, colourOr, int, oneOf, reader, rgba } from './util';
 import type { HubxPlugin, TapeFrame } from './types';
-import { addedPriority, chatOn, gameCycle, itemIds, levels, meRow, reminderPanel, removeTags, spotStarts, textWidth, tickTimes, uiOf, xpGains } from './reminderTape';
+import { addedPriority, chatOnTimed, gameCycle, itemIds, levels, meRow, reminderPanel, removeTags, spotStarts, textWidth, tickTimes, uiOf, xpGains } from './reminderTape';
 
 export interface UnpottedReminderSettings {
   melee: boolean;
@@ -159,7 +159,9 @@ export function unpottedReminderTimeline(frames: readonly TapeFrame[], settingsA
     }
     const clear = () => (cur = none);
     let drank = false;
-    for (const [, , text] of chatOn(frames, i)) {
+    // Only this tick's drinks hold back its boost changes (not the chatbox history a cut buffer starts with).
+    for (const [, , text, before] of chatOnTimed(frames, i)) {
+      if (before > 1) continue;
       const t = removeTags(text);
       if (t.includes('You drink some of your') || t.includes('You crush the salts')) {
         drank = true;

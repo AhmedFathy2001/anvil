@@ -69,11 +69,11 @@ export function chatOn(frames: readonly TapeFrame[], i: number): TapeChatLine[] 
  * a window's start) folds the lines before it into the first frame's chat, each with the epoch ms it came
  * (lib/replaySessionRules assembleWindow, a 4th element). 0 for any other line.
  */
-export function ticksBefore(frames: readonly TapeFrame[], line: readonly unknown[]): number {
+export function ticksBefore(frames: readonly TapeFrame[], line: readonly unknown[], ownFrame = false): number {
   const f0 = frames[0]?.[0];
   const ms = line[3];
-  // The frame that carried it is a tick after the tick it came on (chatOn).
-  return typeof f0 === 'number' && typeof ms === 'number' && ms < f0 ? Math.round((f0 - ms) / 600) + 1 : 0;
+  // The frame that carried it is a tick after the tick it came on (chatOn); `ownFrame`: read as its frame's own tick.
+  return typeof f0 === 'number' && typeof ms === 'number' && ms < f0 ? Math.round((f0 - ms) / 600) + (ownFrame ? 0 : 1) : 0;
 }
 
 /** chatOn with, for each line, the ticks before the first frame it came (ticksBefore; 0 past tick 0). */

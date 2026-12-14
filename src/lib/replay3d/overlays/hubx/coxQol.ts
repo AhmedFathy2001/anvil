@@ -12,6 +12,7 @@ import { instancesByTick } from '../../instance';
 import type { Argb } from '../parse';
 import { chatOf, type CoxRoom, drawThenFill, groundPoly, isRaid, meTile, overActor, planeOf, roomAt, rowsOf, standardize, textAt } from './cox';
 import { drawPanel, lineHeight, measureWith, panelLayout, STANDARD_BORDER, STANDARD_WIDTH, type PanelLayout } from './draw';
+import { ticksBefore } from './reminderTape';
 import type { HubxPanel, HubxPlugin, HubxScene, TapeFrame } from './types';
 import { bool, colourOr, oneOf, reader, rgba } from './util';
 
@@ -144,14 +145,17 @@ export function coxQolTimeline(frames: readonly TapeFrame[]): CoxQolTick[] {
       olmPhase = '';
     }
     wasRaid = inRaid;
-    for (const [, , text] of chatOf(f)) {
-      const m = standardize(text);
+    for (const line of chatOf(f)) {
+      const m = standardize(line[2]);
+      // A line from before the first frame (a window's or live viewer's buffer cut): the ticks it has run since.
+      const before = i === 0 ? ticksBefore(frames, line, true) : 0;
       if (m === 'you have been kicked from the channel.' || m.includes('decided to start the raid without you. sorry.') || m === 'you are no longer eligible to lead the party.' || m === 'the raid has begun!') {
         timer = 5;
         running = false;
       } else if (m === 'inviting party...' || m === 'your party has entered the dungeons! come and join them now.') {
         timer = 5;
         running = true;
+        for (let k = 0; k < before; k++) if (--timer < 0) timer = 3;
       } else if (m === 'the great olm rises with the power of crystal.') olmPhase = 'Crystal';
       else if (m === 'the great olm rises with the power of acid.') olmPhase = 'Acid';
       else if (m === 'the great olm rises with the power of flame.') olmPhase = 'Flame';
