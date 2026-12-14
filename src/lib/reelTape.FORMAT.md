@@ -20,6 +20,8 @@ new feature must never need them deleted or recorded again. Old recordings keep 
   - no `pi`: the group view finds a player by their tile (`replay3d/groupMerge`);
   - no `grp`: no "Join group with X" offer (`liveGroupRules`);
   - no `ov`: no "plugins on screen aren't shown here yet" note and no staff count (`overlayGaps`).
+  - no sub-menus in an `ix` sample (its 7th element): the menu as its text sizes it, no arrows, no second
+    box (`replay3d/hud/interact`).
 - Readers ignore fields they don't know. `decodeTapeV2` keeps unknown HUD fields and drops unknown top-level
   keys, and the viewer draws only what it knows.
 - Reel never assumes the site reads a field newer than this site. A field the site doesn't know does nothing.
