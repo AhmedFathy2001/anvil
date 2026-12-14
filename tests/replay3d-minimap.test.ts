@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
+import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
 import type { ReplayCache } from '../src/lib/replay3d/cache.ts';
 import { minimapOffset, minimapSample, minimapSpot } from '../src/lib/replay3d/hud/modern.ts';
 import { MinimapRenderer } from '../src/lib/replay3d/rs/map/MinimapRenderer.ts';
@@ -278,6 +278,16 @@ test('recorded locs: what came (dl) and what went (dr), carried until the next u
   assert.equal(t[3].added.length, 0);
   assert.equal(t[3].removed.length, 1);
   assert.deepEqual(recordedLocsByTick([[0, 0, [], [], [], null]])[0], { added: [], removed: [] }, 'older recordings: none');
+});
+
+test('recorded locs key: equal locs give one key whatever object carries them (a live batch or a key frame repeating dl draws nothing again)', () => {
+  const a = recordedLocsByTick([[0, 0, [], [], [], { dl: HOUSE_DL }]])[0];
+  const again = recordedLocsByTick([[0, 0, [], [], [], { dl: HOUSE_DL }], [600, 0, [], [], [], { dl: HOUSE_DL }]]);
+  assert.notEqual(again[0], a);
+  assert.equal(recordedLocsKey(again[0]), recordedLocsKey(a));
+  assert.equal(recordedLocsKey(again[1]), recordedLocsKey(a), 'a key frame repeating dl');
+  const moved = recordedLocsByTick([[0, 0, [], [], [], { dl: HOUSE_DL, dr: [13830, 13983, 7197, 0, 0x180] }]])[0];
+  assert.notEqual(recordedLocsKey(moved), recordedLocsKey(a), 'a change is a new key');
 });
 
 test('recorded locs in a map: scene tiles, scenery at its south-west tile, outside the map left out', () => {

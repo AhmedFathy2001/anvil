@@ -721,7 +721,7 @@ export default function Replay3DViewer({
       // The map each plane's image was drawn from and the recorded locs it was drawn with: drawn again
       // from the same map when they change (a house's walls and furniture come once it has loaded).
       const mapTiles = new Map<number, MapTiles>();
-      const mapLocsDrawn = new Map<number, RecordedLocs>();
+      const mapLocsDrawn = new Map<number, string>();
       let locsFrames: unknown = null;
       let locsLength = -1;
       let locsByTick: RecordedLocs[] = [];
@@ -791,7 +791,7 @@ export default function Replay3DViewer({
           if (!cache.store.holds(lib.IDX.SPRITES, 317)) return null;
           mapImages.set(plane, hud.minimapImage(cache, built, plane, locs));
           mapTiles.set(plane, { scene: built.scene, bounds: built.bounds });
-          mapLocsDrawn.set(plane, locs);
+          mapLocsDrawn.set(plane, locs ? hud.recordedLocsKey(locs) : '');
           // Then the client's wider image (the scene's own is only as big as the camera needs) once its
           // map squares are in, unless the map was built again meanwhile.
           const b = built;
@@ -800,7 +800,7 @@ export default function Replay3DViewer({
               if (!wide || built !== b) return;
               mapImages.set(plane, wide.image);
               mapTiles.set(plane, wide.map);
-              mapLocsDrawn.set(plane, locs);
+              mapLocsDrawn.set(plane, locs ? hud!.recordedLocsKey(locs) : '');
               // Its map function icons too: the wider image shows banks and shops the scene's own misses.
               const icons = await hud!.loadMinimapIcons(cache, wide.map, plane, abort.signal);
               if (built !== b) return;
@@ -810,10 +810,10 @@ export default function Replay3DViewer({
             () => undefined,
           );
         }
-        else if (locs && mapLocsDrawn.get(plane) !== locs) {
+        else if (locs && mapLocsDrawn.get(plane) !== hud.recordedLocsKey(locs)) {
           const tiles = mapTiles.get(plane);
           if (tiles) mapImages.set(plane, hud.minimapImageOf(cache, tiles, plane, locs));
-          mapLocsDrawn.set(plane, locs);
+          mapLocsDrawn.set(plane, hud.recordedLocsKey(locs));
         }
         const feet = me ? playback.actorPosition(me[0]) : null;
         const rows = new Map<string, unknown[]>();

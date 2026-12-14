@@ -72,6 +72,22 @@ export function recordedLocsByTick(frames: readonly (readonly unknown[])[]): Rec
   return out;
 }
 
+const LOCS_KEYS = new WeakMap<RecordedLocs, string>();
+
+/**
+ * What a set of recorded locs holds, as a string: equal for equal locs whatever object carries them. The minimap is
+ * drawn again only when this changes: recordedLocsByTick makes new objects each time it runs (a live batch's
+ * arrival) and a key frame repeats `dl` as it was, neither of which changes the picture.
+ */
+export function recordedLocsKey(l: RecordedLocs): string {
+  let k = LOCS_KEYS.get(l);
+  if (k === undefined) {
+    k = JSON.stringify([l.added, l.removed]);
+    LOCS_KEYS.set(l, k);
+  }
+  return k;
+}
+
 /** Recorded locs in a map's tiles (each at its south-west tile, as the scene holds a loc); those outside it left out. */
 export function sceneLocChanges(cache: ReplayCache, bounds: SceneBounds, locs: RecordedLocs): MinimapLocChanges {
   const conv = (l: DynamicLoc): SceneLocChange | null => {
