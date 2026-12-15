@@ -11,6 +11,8 @@
  * --throttle CDP CPU throttling (the page's main thread; a weak laptop is about 4-6x)
  * --gpu      the machine's GPU; otherwise SwiftShader (software GL: a weak integrated GPU's stand-in)
  * --profile  a CPU profile of the measured stretch, and its top functions by self time printed
+ * --quality  the viewer's picture choice: auto (the default), full or plain
+ * --cores    the cores the page is told it has (navigator.hardwareConcurrency): 4 starts Auto at Light, as on a weak laptop
  * --budget   fail (exit 1) when the drawn frames' p95 is over this many ms: a regression check, e.g.
  *            --throttle 4 --budget 70 on the Royal Titans tape (beta at 97b11b1: p95 about 117 ms there, this branch 67)
  *
@@ -57,6 +59,9 @@ const GPU = argv.includes("--gpu");
 const PROFILE = opt("--profile");
 const JSON_OUT = opt("--json");
 const BUDGET = opt("--budget") ? Number(opt("--budget")) : null;
+/** The viewer's picture choice (auto, full or plain: what this browser keeps) and the cores the page says it has (Auto starts at Light on 4 or fewer). */
+const QUALITY = opt("--quality");
+const CORES = opt("--cores") ? Number(opt("--cores")) : null;
 const ORIGIN = process.env.REPLAY_COMPARE_CACHE_ORIGIN ?? "https://127.0.0.1:8443";
 process.env.NODE_TLS_REJECT_UNAUTHORIZED ??= "0";
 
@@ -229,6 +234,7 @@ type Page = {
   waitForTimeout(ms: number): Promise<void>;
   on(e: string, f: (x: { text(): string; type(): string }) => void): void;
   context(): { newCDPSession(p: Page): Promise<CDP> };
+  addInitScript(f: string): Promise<void>;
 };
 const pw = createRequire(import.meta.url)(process.env.REPLAY_COMPARE_PLAYWRIGHT ?? "playwright-core") as {
   chromium: { launch(o: unknown): Promise<{ newPage(o: unknown): Promise<Page>; close(): Promise<void> }> };
@@ -244,6 +250,8 @@ page.on("console", (m) => {
   if (process.env.LIVE_PERF_DEBUG || (m.type() === "error" && !/404|Failed to load resource/.test(m.text()))) console.log("[page]", m.type(), m.text().slice(0, 300));
 });
 (page as unknown as { on(e: string, f: (e: Error) => void): void }).on("pageerror", (e) => console.log("[page error]", String(e.stack ?? e).slice(0, 600)));
+if (QUALITY) await page.addInitScript(`localStorage.setItem("anvil.picture.v1", ${JSON.stringify(JSON.stringify({ quality: QUALITY }))})`);
+if (CORES) await page.addInitScript(`Object.defineProperty(navigator, "hardwareConcurrency", { get: () => ${CORES} })`);
 const cdp = await page.context().newCDPSession(page);
 await page.goto(`http://127.0.0.1:${port}/`);
 // Playing: the player's root carries its readouts once the picture follows the edge.
