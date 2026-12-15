@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 
 import { requirePlatformApi } from '@/lib/platformAccess';
-import { staffBadges, staffPending } from '@/lib/staffPending';
+import { staffPending } from '@/lib/staffPending';
+import { platformBadgeMap } from '@/lib/platformNavDb';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,5 +14,5 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   const gate = await requirePlatformApi('support');
   if ('response' in gate) return gate.response;
-  return NextResponse.json(staffBadges(await staffPending(3_000)), { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json(await platformBadgeMap(await staffPending(3_000)), { headers: { 'Cache-Control': 'no-store' } });
 }

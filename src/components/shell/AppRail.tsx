@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import BetaTag from '@/components/BetaTag';
 import ClanLink, { ClanPrefixProvider, useClanPrefixValue, useClanRelativePath } from '@/components/ClanLink';
@@ -18,8 +18,14 @@ import type { SupporterStyle } from '@/lib/supporterStyle';
 import type { SupporterTierId } from '@/lib/supporterTiers';
 import type { StaffNav } from '@/lib/staffNav';
 import { openGlobalSearch } from '@/components/shell/GlobalSearch';
-import { RailHeading, RailItems, rowClass, under } from './RailGroups';
+import { RailBadge, RailHeading, RailItems, isActive, rowClass, under } from './RailGroups';
 import { useRailSlotTarget } from './RailSlot';
+
+import Input from '@/components/Input';
+import { CLAN_ROWS, type ClanRow, type SidebarItem } from '@/lib/railTypes';
+import { findStaffPages, platformRows, staffPages } from '@/lib/platformNav';
+import { railHereRows } from '@/lib/railHere';
+import { useLiveBadges } from './useLiveBadges';
 
 /** One of the signed-in person's clans, with the relationship that decides its role word. */
 export interface RailPlace {
@@ -42,18 +48,23 @@ interface Props {
   user: {
     displayName: string;
     avatarUrl: string | null;
-    supporter?: { tier: SupporterTierId; style: SupporterStyle | null } | null;
+    supporter?: { tier: SupporterTierId; style: SupporterStyle | null; name?: string } | null;
   } | null;
   /** The clan pages worth listing for this person (see the root layout for why each may be absent). */
   clanPages: { myTeams: number; coffer: boolean; fund: boolean; discordInvite: string | null };
   /** What they run here, or null. */
   staff: StaffNav | null;
-  /** Platform operator: the /staff link with what's waiting on it. */
-  platform: { count: number; title: string } | null;
+  /**
+   * Platform operator: their platform role, what's waiting (the Platform link in their menu), and the
+   * counts by link the platform rows wear on /staff (lib/platformNav).
+   */
+  platform: { count: number; title: string; role?: string; badges?: Record<string, number> } | null;
   /** Writes the Anvil guide library without a platform role. */
   guideLibrary: boolean;
   /** Their own page: their main character's, or their locker. */
   profileHref: string | null;
+  /** Their characters, main first (lib/myClans myCharacters). */
+  characters?: { rsn: string; main: boolean }[];
   /** Their friends events (lib/friendEvents), or null to leave the group out. */
   friends: { live: { id: number; name: string; href: string }[]; total: number } | null;
   /** Streams running now that this person may see listed (lib/replayHome liveNowCount): a count on Live now. */
@@ -68,22 +79,24 @@ interface Props {
 }
 
 /**
- * THE ONE MENU. It replaces three: the Anvil rail the apex had, the top bar every clan page had, and
- * the admin sidebar that sat under that top bar on every staff page (so Guides and Coffer were each
- * listed twice, pointing at different pages, and a player page had no way back into admin at all).
+ * THE ONE MENU, ONE SHAPE. Top to bottom, the same on every page:
  *
- * Top to bottom it is the order somebody thinks in: where am I (the clan, and the switch to another),
- * the clan's own pages, what I run here, the page I am on (an event's own pages, filled in by that
- * page through RailSlot), then the platform, then me.
+ * 1. Who and where: the clan switcher (on /staff, the platform card with the way back to your clan).
+ * 2. The page you are on, in a gold box right under it: an event (filled in by its layout through
+ *    RailSlot, its room kept from the first paint, lib/railHere), or the platform's six rows.
+ * 3. The clan's rows, in one fixed order for every clan and role (lib/railTypes CLAN_ROWS). Staff see
+ *    the same rows pointing at the pages they run them from, with counts; a row you can't use is left
+ *    out and nothing else moves.
+ * 4. Anvil, folded to one row (Clan Hall, records, help), so opening it moves nothing above.
+ * 5. You: your name, tier and main character, with a menu for the rest.
  *
- * A player sees the same rail without the staff group. A stranger sees the clan's public pages and a
- * Sign in.
+ * On the apex with no clan to show, Anvil's own rows lead instead, then your clans.
  *
  * ONE ELEMENT, TWO SHAPES. From `lg` it is a sticky column. Below, the same element is a drawer that
- * slides in from the left, under a slim top bar that keeps the clan, the bell and you in view. It is
- * one element rather than two so a page's section (RailSlot) has one place to render into.
+ * slides in from the left, under a slim top bar that keeps the clan, the bell and you in view; the
+ * box is then the first thing in it.
  */
-export default function AppRail({ clan, places, user, clanPages, staff, platform, guideLibrary, profileHref, friends, liveCount = 0, recording = true, away = null }: Props) {
+export default function AppRail({ clan, places, user, clanPages, staff, platform, guideLibrary, profileHref, characters = [], friends, liveCount = 0, recording = true, away = null }: Props) {
   const here = useClanRelativePath();
   const pathname = usePathname() ?? '/';
   const prefix = useClanPrefixValue();
@@ -141,22 +154,58 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
     );
   };
 
+  // A row staff run the clan from: the same place in the list as the member's row it stands for, lit
+  // on that public page too (Events on /events), with its count.
+  const staffRow = (item: SidebarItem, icon: React.ReactNode, publicPath?: string) => {
+    const active = isActive(clanHere, item) || (!!publicPath && under(clanHere, publicPath));
+    return (
+      <ClanLink key={`${item.href}:${item.label}`} prefetch={false} href={item.href} aria-current={active ? 'page' : undefined} className={rowClass(active, item.quiet)}>
+        <span className={`grid h-[18px] w-[18px] shrink-0 place-items-center ${active ? 'text-gold' : 'text-text-dim'}`}>{icon}</span>
+        <span className="truncate">{item.label}</span>
+        <RailBadge value={item.badge} attn={item.attn} />
+      </ClanLink>
+    );
+  };
+
   const kind = clan?.kind;
   const clanHome = clan ? clanBasePath(clan) : '/';
-  // A friends host has no home, list or roster: its pages are one event's, reached by invite link.
-  // A page the staff group already lists (Events, People, Money) is not listed twice: the staff line
-  // is the way in, and each of those pages links on to the public one.
-  const runs = new Set((staff?.items ?? []).map((i) => i.href));
-  const clanLinks = clan && kind !== 'friends'
-    ? [
-        link(clanHome, kind === 'creator' ? 'Space home' : 'Clan home', <HomeIcon />, { exact: true, match: '/', clanSide: true }),
-        ...(runs.has('/admin/events') || runs.has('/admin/schedule') ? [] : [link('/events', 'Events', <CalendarIcon />, { clanSide: true })]),
-        ...(kind === 'creator' || runs.has('/admin/people') ? [] : [link('/members', 'Members', <PeopleIcon />, { clanSide: true })]),
-        link('/guides', 'Guides', <BookIcon />, { clanSide: true }),
-        ...(signedIn && clanPages.myTeams > 0 ? [link('/team', clanPages.myTeams > 1 ? 'My teams' : 'My team', <FlagIcon />, { clanSide: true, badge: clanPages.myTeams > 1 ? { count: clanPages.myTeams, title: `You're on ${clanPages.myTeams} teams` } : null })] : []),
-        ...(clanPages.coffer && !runs.has('/admin/money') ? [link('/coffer', 'Coffer', <CoinIcon />, { clanSide: true })] : []),
-        ...(clanPages.fund ? [link('/fund', 'Fund', <CoinIcon />, { clanSide: true })] : []),
-      ]
+  // Staff pages by the clan row they stand in for (lib/staffNav `row`); the rest are listed after.
+  const byRow = new Map<ClanRow, SidebarItem>();
+  for (const i of staff?.items ?? []) if (i.row && !byRow.has(i.row)) byRow.set(i.row, i);
+  const extraStaff = (staff?.items ?? []).filter((i) => !i.row || byRow.get(i.row) !== i);
+
+  // THE CLAN'S ROWS, in one order (lib/railTypes CLAN_ROWS). A friends host has no home, list or
+  // roster: its pages are its boards, reached by invite link, so only what its host runs is listed.
+  const rowFor = (r: ClanRow): React.ReactNode[] => {
+    const s = byRow.get(r);
+    switch (r) {
+      case 'home':
+        return [link(clanHome, kind === 'creator' ? 'Space home' : 'Clan home', <HomeIcon />, { exact: true, match: '/', clanSide: true })];
+      case 'todo':
+        return s ? [staffRow(s, <CheckIcon />)] : [];
+      case 'events':
+        return [s ? staffRow(s, <CalendarIcon />, '/events') : link('/events', 'Events', <CalendarIcon />, { clanSide: true })];
+      case 'people':
+        return s ? [staffRow(s, <PeopleIcon />, '/members')] : kind === 'creator' ? [] : [link('/members', 'Members', <PeopleIcon />, { clanSide: true })];
+      case 'guides':
+        return [s ? staffRow(s, <BookIcon />, '/guides') : link('/guides', 'Guides', <BookIcon />, { clanSide: true })];
+      case 'team':
+        return signedIn && clanPages.myTeams > 0
+          ? [link('/team', clanPages.myTeams > 1 ? 'My teams' : 'My team', <FlagIcon />, { clanSide: true, badge: clanPages.myTeams > 1 ? { count: clanPages.myTeams, title: `You're on ${clanPages.myTeams} teams` } : null })]
+          : [];
+      case 'money':
+        return [
+          ...(s ? [staffRow(s, <CoinIcon />, '/coffer')] : clanPages.coffer ? [link('/coffer', 'Coffer', <CoinIcon />, { clanSide: true })] : []),
+          ...(clanPages.fund ? [link('/fund', 'Fund', <CoinIcon />, { clanSide: true })] : []),
+        ];
+      case 'settings':
+        return s ? [staffRow(s, <SlidersIcon />)] : [];
+    }
+  };
+  const clanRows: React.ReactNode[] = clan
+    ? kind === 'friends'
+      ? (staff?.items ?? []).map((i) => staffRow(i, <FlagIcon />))
+      : [...CLAN_ROWS.flatMap(rowFor), ...extraStaff.map((i) => staffRow(i, <FlagIcon />))]
     : [];
 
   const roleWord = (c: RailPlace | null): string => {
@@ -170,134 +219,154 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
 
   const avatar = (size: number) => <Avatar url={user?.avatarUrl ?? null} name={user?.displayName ?? '?'} size={size} />;
 
-  // The platform: the same wherever you are. On the apex it is all there is, so it leads.
-  const anvilGroup = (
-    <div className="flex flex-col gap-px">
-        <RailHeading>Anvil</RailHeading>
-        {!clan && link('/', 'Home', <HomeIcon />, { exact: true })}
-        {!clan && profileHref && link(profileHref, profileHref.startsWith('/p/') ? 'My public profile' : 'Your profile', <PersonIcon />)}
-        {!clan && link('/events', 'Events', <CalendarIcon />)}
-        {link('/clans', 'Clan Hall', <SearchIcon />, { exact: true })}
-        {link('/leaderboard', 'Hall of Records', <ChartIcon />)}
-        {signedIn && link('/challenges', 'Challenges', <SwordsIcon />)}
-        {/* Scene replays (app/replays): your recordings, replay clips and streams, one click away
-            instead of typed addresses. Live now (app/live) shows a count while someone you may watch streams. */}
-        {recording && signedIn && link('/replays', 'Your replays', <ReplayIcon />, { after: <BetaTag small className="ml-auto" /> })}
-        {recording && link('/live', 'Live now', <LiveIcon />, {
-          exact: true,
-          hint: liveCount > 0 ? `${liveCount} streaming now` : 'Players streaming their game on Anvil',
-          after: (
-            <>
-              <BetaTag small className="ml-auto" />
-              {liveCount > 0 && (
-              <span className="ml-1.5 inline-flex items-center gap-1 rounded bg-accent-red/15 px-1.5 text-[10.5px] font-semibold tabular-nums text-accent-red" data-testid="rail-live-dot">
-                <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
-                {liveCount}
-              </span>
-              )}
-            </>
-          ),
-        })}
-        {!clan && link('/guides', 'Guides', <BookIcon />)}
-        {!clan && link('/host', 'Host an event', <PlusIcon />)}
-        {link('/guide', 'Help', <HelpIcon />, { hint: 'Using Anvil: the plugin, events, proofs' })}
-        {/* Anvil is paid for by its supporters, so the way in is on every page. */}
-        <ClanLink href="/supporter" className={`${rowClass(under(here, '/supporter'))} !text-gold`}>
-          <span className="grid h-[18px] w-[18px] shrink-0 place-items-center"><StarIcon /></span>
-          <span className="truncate">Support Anvil</span>
-        </ClanLink>
-      </div>
-  );
-
-  // The platform (/staff) is a place of its own, like a clan: its menu is the rail, under a card
-  // that says where you are and the way back, not a boxed list wedged between Anvil's links.
-  const inPlatform = !clan && (here === '/staff' || here.startsWith('/staff/'));
-
-  const rail = inPlatform ? (
+  // Anvil's own pages. On the apex with no clan to show they are all there is, so they lead, open;
+  // anywhere else they fold to one row at the end.
+  const anvilRows = (
     <>
-      <div className="flex items-center gap-2.5 rounded-lg border border-card-border bg-card-bg/70 px-2.5 py-2 max-lg:min-h-12">
-        <span className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-md bg-gold/15 text-gold"><ShieldIcon /></span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13.5px] font-semibold text-foreground">Anvil platform</span>
-          <span className="block truncate text-[11px] text-text-muted">Every clan, not one</span>
-        </span>
-      </div>
-      <div ref={slotRef} className="flex flex-col gap-4 empty:hidden" />
-      <ClanLink prefetch={false} href="/" className={rowClass(false)}>
-        <span className="grid h-[18px] w-[18px] shrink-0 place-items-center text-text-dim">←</span>
-        <span className="truncate">Back to Anvil</span>
+      {!clan && link('/', 'Home', <HomeIcon />, { exact: true })}
+      {!clan && profileHref && link(profileHref, profileHref.startsWith('/p/') ? 'My public profile' : 'Your profile', <PersonIcon />)}
+      {!clan && link('/events', 'Events', <CalendarIcon />)}
+      {link('/clans', 'Clan Hall', <SearchIcon />, { exact: true })}
+      {link('/leaderboard', 'Hall of Records', <ChartIcon />)}
+      {signedIn && link('/challenges', 'Challenges', <SwordsIcon />)}
+      {/* Scene replays (app/replays): your recordings, replay clips and streams. Live now (app/live)
+          shows a count while someone you may watch streams. */}
+      {recording && signedIn && link('/replays', 'Your replays', <ReplayIcon />, { after: <BetaTag small className="ml-auto" /> })}
+      {recording && link('/live', 'Live now', <LiveIcon />, {
+        exact: true,
+        hint: liveCount > 0 ? `${liveCount} streaming now` : 'Players streaming their game on Anvil',
+        after: (
+          <>
+            <BetaTag small className="ml-auto" />
+            {liveCount > 0 && (
+            <span className="ml-1.5 inline-flex items-center gap-1 rounded bg-accent-red/15 px-1.5 text-[10.5px] font-semibold tabular-nums text-accent-red" data-testid="rail-live-dot">
+              <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
+              {liveCount}
+            </span>
+            )}
+          </>
+        ),
+      })}
+      {!clan && link('/guides', 'Guides', <BookIcon />)}
+      {!clan && link('/host', 'Host an event', <PlusIcon />)}
+      {staff?.guide && link(staff.guide.href, staff.guide.label, <HelpIcon />)}
+      {link('/guide', 'Help', <HelpIcon />, { hint: 'Using Anvil: the plugin, events, proofs' })}
+      {/* Anvil is paid for by its supporters, so the way in is on every page. */}
+      <ClanLink href="/supporter" className={`${rowClass(under(here, '/supporter'))} !text-gold`}>
+        <span className="grid h-[18px] w-[18px] shrink-0 place-items-center"><StarIcon /></span>
+        <span className="truncate">Support Anvil</span>
       </ClanLink>
     </>
-  ) : (
+  );
+
+  // /staff is the platform's own place. Staff in a clan used to get the clan's layout there, with the
+  // platform's pages 25 rows down; the platform box now takes the top for every operator.
+  const onStaffPages = (!clan || !!away) && under(here, '/staff');
+  const inPlatform = onStaffPages && !!platform;
+  const switchSub = (role?: string) => `${(role ?? 'support').replace(/^./, (x) => x.toUpperCase())} staff${clan ? ', back to your clan' : ''}`;
+
+  // An event's box is filled in by its layout after the first paint (RailSlot); its room is kept
+  // from the start (lib/railHere) so the rows under it never move when it does.
+  const hereRows = inPlatform ? null : railHereRows(clanHere);
+
+  const rail = (
     <>
-      {/* Where am I, and the way to anywhere else that is mine. On Anvil's own pages there is no "where"
-          to show (the logo above says it), so your clans are listed as rows further down instead. */}
+      {/* WHO AND WHERE. */}
       <ClanScope prefix={away?.prefix ?? null}>
-      {clan && <div ref={switchRef} className="relative">
-        <button
-          type="button"
-          onClick={() => setSwitching((v) => !v)}
-          aria-expanded={switching}
-          className="flex w-full items-center gap-2.5 rounded-lg border border-card-border bg-card-bg/70 px-2.5 py-2 text-left transition-colors hover:border-gold/35 max-lg:min-h-12"
+      {inPlatform ? (
+        <ClanLink
+          prefetch={false}
+          href={clan ? clanHome : '/'}
+          title={clan ? `Back to ${clan.name}` : 'Back to Anvil'}
+          className="flex items-center gap-2.5 rounded-lg border border-card-border bg-card-bg/70 px-2.5 py-2 transition-colors hover:border-gold/35 max-lg:min-h-12"
         >
-          {clan ? (
-            <ClanCrest variant="letter" slug={clan.slug} name={clan.name} logoUrl={clan.logoUrl ?? null} size={26} />
-          ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src="/icon-48.png" alt="" width={26} height={26} className="shrink-0 rounded-md" />
-          )}
+          <span className="grid h-[26px] w-[26px] shrink-0 place-items-center rounded-md bg-gold-light text-[12px] font-extrabold text-brown-dark">A</span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13.5px] font-semibold text-foreground">{clan ? clan.name : 'Anvil'}</span>
-            <span className="block truncate text-[11px] text-text-muted">
-              {clan ? [roleWord(current), places.length > 1 ? `switch ${placeWord(kind)}` : ''].filter(Boolean).join(', ') : places.length ? 'Your clans' : 'Find a clan'}
-            </span>
+            <span className="block truncate text-[13.5px] font-semibold text-foreground">Anvil platform</span>
+            <span className="block truncate text-[11px] text-text-muted">{switchSub(platform?.role)}</span>
           </span>
-          <svg className={`h-3.5 w-3.5 shrink-0 text-text-muted transition-transform ${switching ? 'rotate-180' : ''}`} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
-            <path d="M3 4.5L6 7.5L9 4.5" />
-          </svg>
-        </button>
-        {switching && (
-          <div className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-[70vh] overflow-y-auto rounded-lg border border-card-border bg-card-bg shadow-2xl">
-            {groups.map((g) => (
-              <div key={g.key} className="py-1">
-                <RailHeading aside={<span className="font-mono text-[10px] text-text-dim/70">{g.items.length}</span>}>{g.label}</RailHeading>
-                <div className="max-h-[40vh] overflow-y-auto">
-                  {g.items.map((o) => (
-                    <ClanLink
-                      key={`${o.kind}:${o.slug}`}
-                      href={clan && !away ? switchTargetPath(pathname, o) : clanBasePath(o)}
-                      className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-text-muted transition-colors hover:bg-brown-light hover:text-foreground max-lg:min-h-11"
-                    >
-                      <ClanCrest variant="letter" slug={o.slug} name={o.name} logoUrl={o.logoUrl ?? null} size={18} />
-                      <span className="min-w-0 flex-1 truncate">{o.name}</span>
-                      {g.key === 'spaces' && <CreatorChip />}
-                      {o.live && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-green-light" title="Something is running" />}
-                      <span className="shrink-0 text-[10.5px] text-text-dim">{roleWord(o)}</span>
-                    </ClanLink>
-                  ))}
+          <span aria-hidden className="text-[12px] text-text-muted">←</span>
+        </ClanLink>
+      ) : clan && (
+        <div ref={switchRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setSwitching((v) => !v)}
+            aria-expanded={switching}
+            className="flex w-full items-center gap-2.5 rounded-lg border border-card-border bg-card-bg/70 px-2.5 py-2 text-left transition-colors hover:border-gold/35 max-lg:min-h-12"
+          >
+            <ClanCrest variant="letter" slug={clan.slug} name={clan.name} logoUrl={clan.logoUrl ?? null} size={26} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[13.5px] font-semibold text-foreground">{clan.name}</span>
+              <span className="block truncate text-[11px] text-text-muted">
+                {[roleWord(current), places.length > 1 ? `switch ${placeWord(kind)}` : ''].filter(Boolean).join(', ')}
+              </span>
+            </span>
+            <svg className={`h-3.5 w-3.5 shrink-0 text-text-muted transition-transform ${switching ? 'rotate-180' : ''}`} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+              <path d="M3 4.5L6 7.5L9 4.5" />
+            </svg>
+          </button>
+          {switching && (
+            <div className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-[70vh] overflow-y-auto rounded-lg border border-card-border bg-card-bg shadow-2xl">
+              {groups.map((g) => (
+                <div key={g.key} className="py-1">
+                  <RailHeading aside={<span className="font-mono text-[10px] text-text-dim/70">{g.items.length}</span>}>{g.label}</RailHeading>
+                  <div className="max-h-[40vh] overflow-y-auto">
+                    {g.items.map((o) => (
+                      <ClanLink
+                        key={`${o.kind}:${o.slug}`}
+                        href={!away ? switchTargetPath(pathname, o) : clanBasePath(o)}
+                        className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-text-muted transition-colors hover:bg-brown-light hover:text-foreground max-lg:min-h-11"
+                      >
+                        <ClanCrest variant="letter" slug={o.slug} name={o.name} logoUrl={o.logoUrl ?? null} size={18} />
+                        <span className="min-w-0 flex-1 truncate">{o.name}</span>
+                        {g.key === 'spaces' && <CreatorChip />}
+                        {o.live && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent-green-light" title="Something is running" />}
+                        <span className="shrink-0 text-[10.5px] text-text-dim">{roleWord(o)}</span>
+                      </ClanLink>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
-            <div className="flex flex-col border-t border-card-border py-1">
-              {clan && (
+              ))}
+              <div className="flex flex-col border-t border-card-border py-1">
                 <ClanLink prefetch={false} href="/" className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-brown-light hover:text-foreground max-lg:min-h-11">
                   <span className="w-[18px] text-center text-text-dim">⌂</span> Anvil home
                 </ClanLink>
-              )}
-              <ClanLink prefetch={false} href="/clans" className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-brown-light hover:text-foreground max-lg:min-h-11">
-                <span className="w-[18px] text-center text-gold">＋</span> {signedIn ? 'Join or start a clan' : 'Find a clan'}
-              </ClanLink>
-              <ClanLink prefetch={false} href="/host" className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-brown-light hover:text-foreground max-lg:min-h-11">
-                <span className="w-[18px] text-center text-gold">▶</span> Host an event
-              </ClanLink>
+                <ClanLink prefetch={false} href="/clans" className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-brown-light hover:text-foreground max-lg:min-h-11">
+                  <span className="w-[18px] text-center text-gold">＋</span> {signedIn ? 'Join or start a clan' : 'Find a clan'}
+                </ClanLink>
+                <ClanLink prefetch={false} href="/host" className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-brown-light hover:text-foreground max-lg:min-h-11">
+                  <span className="w-[18px] text-center text-gold">▶</span> Host an event
+                </ClanLink>
+              </div>
             </div>
-          </div>
-        )}
-      </div>}
+          )}
+        </div>
+      )}
+      </ClanScope>
 
-      {!clan && anvilGroup}
+      {/* THE PAGE YOU ARE ON, right under the switcher. */}
+      {inPlatform ? (
+        <PlatformBox role={platform?.role ?? 'support'} badges={platform?.badges ?? {}} here={here} />
+      ) : (
+        <div
+          data-testid="rail-here"
+          className={`${HERE_BOX} ${hereRows == null ? '[&:has(>[data-slot]:empty)]:hidden' : ''}`}
+        >
+          <div ref={slotRef} data-slot className="peer flex flex-col gap-px" />
+          {hereRows != null && <HerePlaceholder rows={hereRows} />}
+        </div>
+      )}
 
-      {!clan && signedIn && (
+      {/* The apex with no clan to show: Anvil's rows lead, then your clans. */}
+      {!clan && !inPlatform && (
+        <div className="flex flex-col gap-px">
+          <RailHeading>Anvil</RailHeading>
+          {anvilRows}
+        </div>
+      )}
+
+      {!clan && !inPlatform && signedIn && (
         <div className="flex flex-col gap-px">
           {groups.map((g) => (
             <div key={g.key} className="flex flex-col gap-px">
@@ -320,9 +389,22 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
         </div>
       )}
 
-      {clanLinks.length > 0 && (
+      {/* THE CLAN'S ROWS: the same ones in the same order on every page. */}
+      <ClanScope prefix={away?.prefix ?? null}>
+      {clanRows.length > 0 && (
         <div className="flex flex-col gap-px">
-          {clanLinks}
+          <RailHeading
+            aside={
+              staff?.primary && (
+                <ClanLink prefetch={false} href={staff.primary.href} className="rounded-md border border-gold/30 bg-gold/10 px-1.5 py-0.5 text-[11px] font-semibold text-gold hover:bg-gold/20 max-lg:px-2.5 max-lg:py-1.5">
+                  {staff.primary.label}
+                </ClanLink>
+              )
+            }
+          >
+            {kind === 'friends' ? (staff?.label ?? clan?.name) : clan?.name}
+          </RailHeading>
+          {clanRows}
           {clanPages.discordInvite && (
             <a href={clanPages.discordInvite} target="_blank" rel="noopener noreferrer" className={rowClass(false)}>
               <span className="grid h-[18px] w-[18px] shrink-0 place-items-center text-indigo-400"><DiscordIcon /></span>
@@ -332,31 +414,6 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
           )}
         </div>
       )}
-
-      {/* What they run here. The way back into it from any page, a player's included. */}
-      {staff && (
-        <div className="flex flex-col">
-          <RailHeading
-            aside={
-              staff.primary && (
-                <ClanLink prefetch={false} href={staff.primary.href} className="rounded-md border border-gold/30 bg-gold/10 px-1.5 py-0.5 text-[11px] font-semibold text-gold hover:bg-gold/20 max-lg:px-2.5 max-lg:py-1.5">
-                  {staff.primary.label}
-                </ClanLink>
-              )
-            }
-          >
-            {staff.label}
-          </RailHeading>
-          <RailItems items={staff.items} here={clanHere} />
-          {staff.guide && (
-            <ClanLink prefetch={false} href={staff.guide.href} className={`${rowClass(under(clanHere, staff.guide.href))} mt-1`}>
-              <span className="grid h-[18px] w-[18px] shrink-0 place-items-center text-text-dim"><HelpIcon /></span>
-              <span className="truncate">{staff.guide.label}</span>
-            </ClanLink>
-          )}
-        </div>
-      )}
-
       </ClanScope>
 
       {friends && (
@@ -373,19 +430,8 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
         </div>
       )}
 
-      {clan && anvilGroup}
-
-      {(platform || guideLibrary) && (
-        <div className="flex flex-col gap-px">
-          <RailHeading>Anvil staff</RailHeading>
-          {platform && link('/staff', 'Platform', <ShieldIcon />, { badge: platform })}
-          {guideLibrary && link('/staff/guides', 'Guide library', <ShieldIcon />)}
-        </div>
-      )}
-
-      {/* The page's own section, when it has one (your settings' sections). LAST, so the rows above
-          are in the same place on every page and never pushed down by it. See RailSlot. */}
-      <div ref={slotRef} className="flex flex-col gap-4 empty:hidden" />
+      {/* ANVIL, FOLDED. Last, so opening it moves nothing above. */}
+      {(clan || inPlatform) && <AnvilFold live={recording ? liveCount : 0}>{anvilRows}</AnvilFold>}
     </>
   );
 
@@ -393,8 +439,12 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
     <div className="border-t border-card-border-soft pt-3">
       {user ? (
         <AccountMenu
-          avatar={avatar(28)}
+          avatar={avatar(32)}
           name={<SupporterName name={user.displayName} tier={user.supporter?.tier} style={user.supporter?.style} plain className="max-w-full align-middle" />}
+          tierName={user.supporter?.name ?? null}
+          characters={characters}
+          platform={platform ? { role: platform.role ?? 'support', count: platform.count, title: platform.title } : null}
+          guideLibrary={guideLibrary}
         />
       ) : (
         <ClanLink href={loginHref} className="flex min-h-10 flex-1 items-center justify-center rounded-lg border border-gold/30 bg-gold/10 text-sm font-medium text-gold hover:bg-gold/20 max-lg:min-h-11">
@@ -500,7 +550,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
             </svg>
           </button>
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-3 pb-3 [scrollbar-color:rgba(201,162,77,0.25)_transparent] [scrollbar-width:thin]">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pb-3 [scrollbar-color:rgba(201,162,77,0.25)_transparent] [scrollbar-width:thin]">
           {rail}
         </div>
         <div className="px-3 pb-3">{you}</div>
@@ -509,11 +559,145 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
   );
 }
 
+/** The gold box the page you are on sits in. */
+const HERE_BOX = 'flex flex-col rounded-[10px] border border-gold/25 bg-[linear-gradient(160deg,rgba(224,170,30,0.08),transparent_60%)] p-1.5';
+
 /**
- * You, at the foot of the rail: one row that opens a small menu (profile, settings, sign out). It used
- * to be the row plus two loose icons, and the settings one read as a light-mode switch.
+ * The box's room before its page fills it in (lib/railHere): a title and the same rows, drawn as
+ * quiet bars. Hidden the moment the slot before it has anything in it.
  */
-function AccountMenu({ avatar, name }: { avatar: React.ReactNode; name: React.ReactNode }) {
+function HerePlaceholder({ rows }: { rows: number }) {
+  return (
+    <div aria-hidden className="flex flex-col gap-px peer-[:not(:empty)]:hidden">
+      {/* Transparent words in the same type as the real ones, so each line is exactly as tall. */}
+      <div className="flex items-center gap-2 px-1.5 pb-1">
+        <span className="select-none rounded bg-gold/15 text-[12.5px] font-semibold text-transparent">The event name</span>
+      </div>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className={rowClass(false)}>
+          <span className="select-none rounded bg-white/[0.05] text-transparent">{i ? 'Proofs to check' : 'Overview'}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The platform's box on /staff (lib/platformNav): six rows with their counts, kept live, and "Find a
+ * staff page" to reach any of the rest by name.
+ */
+function PlatformBox({ role, badges, here }: { role: string; badges: Record<string, number>; here: string }) {
+  const live = useLiveBadges('/api/staff/pending', here);
+  const isRoot = role === 'root';
+  const rows = platformRows(isRoot, live ?? badges);
+  // What was typed, on the page it was typed on: picking a page leaves the search behind.
+  const [typed, setTyped] = useState<{ q: string; on: string }>({ q: '', on: here });
+  const q = typed.on === here ? typed.q : '';
+  const setQ = (v: string) => setTyped({ q: v, on: here });
+  const router = useRouter();
+  const prefix = useClanPrefixValue();
+  const found = q.trim() ? findStaffPages(staffPages(isRoot), q).slice(0, 8) : null;
+  return (
+    <div className={HERE_BOX} data-testid="rail-platform">
+      <div className="flex items-center px-1.5 pb-1">
+        <span className="flex-1 text-[12.5px] font-semibold text-gold-light">Anvil platform</span>
+        <span className="text-[11px] text-text-muted">staff</span>
+      </div>
+      <div className="px-0.5 pb-1.5">
+        <Input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setQ('');
+            if (e.key === 'Enter' && found?.[0]) router.push(`${prefix}${found[0].href}`);
+          }}
+          placeholder="Find a staff page…"
+          aria-label="Find a staff page"
+          className="h-8 rounded-md px-2.5 py-1 text-[12.5px] max-lg:h-11"
+        />
+      </div>
+      {found ? (
+        <div className="flex flex-col gap-px">
+          {found.length === 0 && <div className="px-2.5 py-1.5 text-[12.5px] text-text-dim">No staff page by that name.</div>}
+          {found.map((p) => (
+            <ClanLink key={p.href} prefetch={false} href={p.href} className={rowClass(false)}>
+              <span className="min-w-0 flex-1 truncate">{p.label}</span>
+              <span className="shrink-0 text-[10.5px] text-text-dim">{p.where}</span>
+            </ClanLink>
+          ))}
+        </div>
+      ) : (
+        <RailItems items={rows} here={here} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Anvil's own pages, folded to one row (Clan Hall, records, help). Remembered open or shut on this
+ * device. A stream going on shows on the row while it is shut.
+ */
+function AnvilFold({ live, children }: { live: number; children: React.ReactNode }) {
+  // Shut on the server and until this device says otherwise (it is last, so opening moves nothing).
+  const open = useSyncExternalStore(subscribeFold, () => readFold() === 'open', () => false);
+  const toggle = () => writeFold(open ? 'shut' : 'open');
+  return (
+    <div className="flex flex-col gap-px border-t border-card-border-soft pt-2">
+      <button type="button" onClick={toggle} aria-expanded={open} className={`${rowClass(false)} w-full text-left`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/icon-48.png" alt="" width={18} height={18} className="shrink-0 rounded" />
+        <span className="shrink-0">Anvil</span>
+        <span className="min-w-0 flex-1 truncate text-right text-[11px] text-text-dim">{open ? '' : 'Clan Hall, records, help'}</span>
+        {!open && live > 0 && <span aria-hidden className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent-red" title={`${live} streaming now`} />}
+        <span aria-hidden className={`shrink-0 text-base leading-none text-text-dim transition-transform ${open ? 'rotate-90' : ''}`}>›</span>
+      </button>
+      {open && <div className="flex flex-col gap-px">{children}</div>}
+    </div>
+  );
+}
+
+const FOLD_KEY = 'anvil_rail_anvil';
+const foldListeners = new Set<() => void>();
+function readFold(): string | null {
+  try {
+    return localStorage.getItem(FOLD_KEY);
+  } catch {
+    return null;
+  }
+}
+function writeFold(v: 'open' | 'shut') {
+  try {
+    localStorage.setItem(FOLD_KEY, v);
+  } catch {
+    /* private mode: it just isn't remembered */
+  }
+  foldListeners.forEach((l) => l());
+}
+function subscribeFold(l: () => void) {
+  foldListeners.add(l);
+  return () => foldListeners.delete(l);
+}
+
+/**
+ * You, at the foot of the panel: your name with your supporter tier, and the character you play as
+ * your main. The menu lists your characters, then Profile, Settings, Supporter, the platform (staff
+ * only), with Sign out last.
+ */
+function AccountMenu({
+  avatar,
+  name,
+  tierName,
+  characters,
+  platform,
+  guideLibrary,
+}: {
+  avatar: React.ReactNode;
+  name: React.ReactNode;
+  tierName: string | null;
+  characters: { rsn: string; main: boolean }[];
+  platform: { role: string; count: number; title: string } | null;
+  guideLibrary: boolean;
+}) {
   // Open only on the page it was opened on: picking one of its links closes it.
   const pathname = usePathname() ?? '/';
   const [openOn, setOpenOn] = useState<string | null>(null);
@@ -533,13 +717,42 @@ function AccountMenu({ avatar, name }: { avatar: React.ReactNode; name: React.Re
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
+  const main = characters.find((c) => c.main) ?? null;
   const item = 'flex items-center gap-2.5 px-3 py-2 text-[13px] text-text-muted hover:bg-brown-light hover:text-foreground max-lg:min-h-11';
+  const aside = 'ml-auto shrink-0 text-[11px]';
   return (
     <div ref={ref} className="relative">
       {open && (
-        <div role="menu" className="absolute inset-x-0 bottom-full mb-1.5 overflow-hidden rounded-lg border border-card-border bg-card-bg py-1 shadow-xl">
-          <ClanLink role="menuitem" href="/profile" className={item}><PersonIcon /> Profile and characters</ClanLink>
-          <ClanLink role="menuitem" href="/settings" className={item}><SlidersIcon /> Account settings</ClanLink>
+        <div role="menu" className="absolute inset-x-0 bottom-full mb-1.5 max-h-[70vh] overflow-y-auto rounded-lg border border-card-border bg-card-bg py-1 shadow-xl">
+          {characters.length > 0 && (
+            <>
+              <div className="px-3 pb-0.5 pt-1.5 text-[11px] text-text-dim">Your characters</div>
+              {characters.map((c) => (
+                <ClanLink key={c.rsn} role="menuitem" href={`/p/${encodeURIComponent(c.rsn)}`} className={item}>
+                  <span className="min-w-0 truncate">{c.rsn}</span>
+                  {c.main && <span className={`${aside} text-gold`}>main</span>}
+                </ClanLink>
+              ))}
+              <div className="mx-2 my-1 h-px bg-card-border-soft" />
+            </>
+          )}
+          <ClanLink role="menuitem" href="/profile" className={item}><PersonIcon /> Profile</ClanLink>
+          <ClanLink role="menuitem" href="/settings" className={item}><SlidersIcon /> Settings</ClanLink>
+          <ClanLink role="menuitem" href="/supporter" className={item}>
+            <StarIcon /> Supporter
+            <span className={`${aside} ${tierName ? 'text-gold' : 'text-text-dim'}`}>{tierName ?? 'Support Anvil'}</span>
+          </ClanLink>
+          {platform && (
+            // clan-prefix: platform -- /staff lives on the apex
+            <ClanLink role="menuitem" href="/staff" className={item} title={platform.title || undefined}>
+              <ShieldIcon /> Platform
+              <span className={`${aside} text-text-dim`}>{platform.role}</span>
+              {platform.count > 0 && <PendingBadge count={platform.count} title={platform.title} />}
+            </ClanLink>
+          )}
+          {guideLibrary && (
+            <ClanLink role="menuitem" href="/staff/guides" className={item}><ShieldIcon /> Guide library</ClanLink>
+          )}
           {/* clan-prefix: platform -- signing out is the platform's, and a real navigation */}
           <a role="menuitem" href="/api/auth/logout?return=/" className={`${item} border-t border-card-border-soft hover:!text-accent-red`}><SignOutIcon /> Sign out</a>
         </div>
@@ -549,12 +762,15 @@ function AccountMenu({ avatar, name }: { avatar: React.ReactNode; name: React.Re
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="group flex w-full min-w-0 items-center gap-2.5 rounded-md p-1 text-left hover:bg-brown-light max-lg:min-h-11"
+        className="group flex w-full min-w-0 items-center gap-2.5 rounded-[10px] border border-card-border bg-card-bg/70 p-2 text-left hover:border-gold/35 max-lg:min-h-12"
       >
         {avatar}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] group-hover:text-gold">{name}</span>
-          <span className="block truncate text-[11px] text-text-dim">Profile, settings, sign out</span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="min-w-0 truncate text-[13px] font-semibold group-hover:text-gold">{name}</span>
+            {tierName && <span className="shrink-0 rounded-full border border-gold/45 px-1.5 text-[9px] font-semibold uppercase tracking-wide text-gold">{tierName}</span>}
+          </span>
+          <span className="block truncate text-[11px] text-text-dim">{main ? `${main.rsn}, main` : 'No character yet'}</span>
         </span>
         <svg className={`h-3.5 w-3.5 shrink-0 text-text-muted transition-transform ${open ? '' : 'rotate-180'}`} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
           <path d="M3 4.5L6 7.5L9 4.5" />
@@ -563,6 +779,7 @@ function AccountMenu({ avatar, name }: { avatar: React.ReactNode; name: React.Re
     </div>
   );
 }
+
 
 /** Escape, focus and scroll lock while the phone drawer is open; renders nothing. */
 function DrawerA11y({ onClose }: { onClose: () => void }) {
@@ -641,6 +858,7 @@ const HelpIcon = () => <svg {...s}><circle cx="8" cy="8" r="5.8" /><path d="M6.4
 const ShieldIcon = () => <svg {...s}><path d="M8 1.9l5 1.9v4.3c0 3.2-2.1 5.4-5 6.1-2.9-.7-5-2.9-5-6.1V3.8l5-1.9z" /></svg>;
 const SlidersIcon = () => <svg {...s}><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" /><circle cx="10" cy="4.5" r="1.5" /><circle cx="6" cy="11.5" r="1.5" /></svg>;
 const StarIcon = () => <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden><path d="M8 1.2l2 4.3 4.7.6-3.4 3.2.9 4.6L8 11.6 3.8 13.9l.9-4.6L1.3 6.1 6 5.5z" /></svg>;
+const CheckIcon = () => <svg {...s}><path d="M3 8.5l3 3 7-7" /></svg>;
 const SignOutIcon = () => <svg {...s}><path d="M6 14H3.5A1.5 1.5 0 012 12.5v-9A1.5 1.5 0 013.5 2H6M10.5 11L14 8l-3.5-3M14 8H6.5" /></svg>;
 const DiscordIcon = () => (
   <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden>

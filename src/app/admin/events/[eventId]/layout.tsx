@@ -12,7 +12,8 @@ import { eventStage } from '@/lib/eventStage';
 import { getStageCounts } from '@/lib/eventStageCounts';
 import { eventRailGroups } from '@/lib/eventRail';
 import { authoringModel } from '@/lib/tileAuthoring';
-import AdminSidebar from '@/app/admin/_components/AdminSidebar';
+import RailHere from '@/components/shell/RailHere';
+import { eventHereRows } from '@/lib/railHere';
 import EventTabs from '@/components/events/EventTabs';
 import { eventStaffTabs } from '@/lib/eventStaffTabs';
 import { eventTabsFor } from '@/lib/eventTabs';
@@ -28,8 +29,8 @@ import { isFriendsHost } from '@/lib/friendEventRules';
 import { ensureInviteToken } from '@/lib/friendEvents';
 import FriendsInviteLink from '@/components/FriendsInviteLink';
 import { db } from '@/db';
-import { clans, tiles } from '@/db/schema';
-import { eq } from 'drizzle-orm';
+import { clans, submissions, tiles } from '@/db/schema';
+import { and, count, eq, isNotNull } from 'drizzle-orm';
 import { raceGraph } from '@/lib/raceRoutes';
 import { idParam } from '@/lib/routeIds';
 
@@ -142,13 +143,20 @@ export default async function EventLayout({
 
   return (
     <div data-stable-scroll className="lg:flex lg:gap-6">
-      {!staffTabs && (
-        <AdminSidebar
-          scope="event"
-          groups={rail}
-          header={{ title: event.name, subtitle: shapeBadge }}
-        />
-      )}
+      {/* Where you are, at the top of the side panel: the event, how it stands, and the queue its
+          stage has. Its pages are the tab bar; only without one are they listed there too. */}
+      <RailHere
+        title={event.name}
+        note={status.label === 'Active' ? 'running' : status.label.toLowerCase()}
+        rows={eventHereRows({
+          eventId: id,
+          stage: eventStage(event),
+          pendingSignups: stageCounts.pendingSignups,
+          unpaidPayouts: stageCounts.unpaidPayouts,
+          flaggedProofs: eventStage(event) === 'run' ? await flaggedProofCount(id) : 0,
+        })}
+        groups={staffTabs ? undefined : rail}
+      />
       <div className="flex-1 min-w-0">
       <ClanLink
         href="/admin/events"
@@ -270,4 +278,14 @@ async function friendsHostOfEventKind(clanId: number): Promise<boolean> {
   // clan-scope: this clan -- the event's own clan, for its kind.
   const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true } });
   return isFriendsHost(clan);
+}
+
+/** Proofs flagged for a look on this event: the count on the side panel's Proofs row. */
+async function flaggedProofCount(eventId: number): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(submissions)
+    .innerJoin(tiles, eq(tiles.id, submissions.tileId))
+    .where(and(eq(tiles.eventId, eventId), isNotNull(submissions.flaggedReason)));
+  return row?.n ?? 0;
 }

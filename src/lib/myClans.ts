@@ -123,3 +123,20 @@ export async function myProfileHref(playerId: number | null | undefined): Promis
     .limit(1);
   return main ? `/p/${encodeURIComponent(main.rsn)}` : '/profile';
 }
+
+/**
+ * Their characters, main first: the side panel's "you" row says which one is main, and its menu
+ * lists them all, each opening that character's page. At most `limit`.
+ */
+export async function myCharacters(playerId: number | null | undefined, limit = 8): Promise<{ rsn: string; main: boolean }[]> {
+  if (playerId == null) return [];
+  // clan-scope: global -- a person's characters are theirs, not a clan's.
+  const rows = await db
+    .select({ rsn: accounts.rsn, isPrimary: accounts.isPrimary })
+    .from(accounts)
+    .where(eq(accounts.playerId, playerId))
+    .orderBy(desc(accounts.isPrimary), asc(accounts.id))
+    .limit(limit);
+  // "Main" = the one marked primary, else the first linked (the same rule as myProfileHref).
+  return rows.map((r, i) => ({ rsn: r.rsn, main: i === 0 }));
+}

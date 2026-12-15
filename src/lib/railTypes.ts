@@ -31,7 +31,17 @@ export interface SidebarItem {
   children?: SidebarChild[];
   /** A pattern (RegExp source) for pages deep inside the hub where its children stay folded. */
   kidsStepAsideUnder?: string;
+  /**
+   * The clan row this staff page takes the place of (components/shell/AppRail): staff see the same
+   * rows as a member, in the same order, each pointing at the page they run it from. Unset = an extra
+   * row under the fixed ones (a co-hosted board).
+   */
+  row?: ClanRow;
 }
+
+/** The clan's rows, in the order the rail always draws them. */
+export const CLAN_ROWS = ['home', 'todo', 'events', 'people', 'guides', 'team', 'money', 'settings'] as const;
+export type ClanRow = (typeof CLAN_ROWS)[number];
 
 export interface SidebarChild {
   href: string;
