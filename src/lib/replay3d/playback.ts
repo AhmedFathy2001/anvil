@@ -65,6 +65,8 @@ import { groundItemIds, recordedPrices } from './overlays/groundItems';
 import { runeLiteNpcHealth } from './overlays/health';
 import { classicSnapView } from './overlays/panels';
 import { classicChatByTick } from './overlays/hubx/chatArea';
+import { fpsTimeline } from './overlays/hubx/fpsControl';
+import type { TapeFrame } from './overlays/hubx/types';
 import { HUBX_PLUGINS, type HubxPanel, type HubxScene, type PluginEntry } from './overlays';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayFrame, type OverlayWorld } from './overlays';
 import { cyclesSince, hoveredEntry, interactTimeline, npcEntry, type InteractTimeline } from './overlays/interactHighlight';
@@ -74,6 +76,7 @@ import { noteProblem } from './problems';
 import { tileHiddenActors } from './tileRule';
 import { roofsHiddenByTick } from './roofs';
 import { LEVELLED } from './three/culling';
+import { CLIENT_FPS } from './three/ReplayRenderer';
 
 export interface PlaybackOptions {
   /** Element the overlay canvas is put in (default: the 3D canvas's parent, made position:relative). */
@@ -1483,14 +1486,18 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   let lookChoice: LookChoice = 'recorded';
   // The game's "Hide roofs" setting, tick by tick (roofs.ts).
   let roofsHiddenAt = roofsHiddenByTick(replay.frames as unknown[][]);
+  // The client's frame rate tick by tick, where the recording has it (FPS Control's indicator on).
+  let clientFpsAt = fpsTimeline(replay.frames as unknown as TapeFrame[]);
   const apply = (ms: number) => {
     const t0 = performance.now();
     appliedMs = ms;
     const tick = tickAt(tl.times, ms);
     const look = lookChoice === 'standard' ? DEFAULT_LOOK : (sceneLookAt[tick] ?? DEFAULT_LOOK);
     Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness, anisotropic: look.anisotropic, msaa: look.msaa, cycle: ms / CYCLE_MS });
-    // The client's view size now, for a picture drawn at the game's own pixels (ReplayRenderer setNativeView).
+    // The client's view size now, for a picture drawn at the game's own pixels (ReplayRenderer setNativeView),
+    // and its frame rate, which the picture is drawn at no faster than (the recording's when it says).
     renderer.gameView = viewAt(ms);
+    renderer.clientFps = clientFpsAt[tick] ?? CLIENT_FPS;
     const plane = tl.planes[tick] ?? view.plane;
     if (view.map.bounds !== bounds) {
       // The map was built somewhere else: what was placed on the old one goes up again on this one.
@@ -1761,6 +1768,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       phases = clientPhases(replay.frames as unknown[][], tl.times);
       sceneLookAt = sceneLooks(replay.frames as unknown[][]);
       roofsHiddenAt = roofsHiddenByTick(replay.frames as unknown[][]);
+      clientFpsAt = fpsTimeline(replay.frames as unknown as TapeFrame[]);
       looksOf.clear();
       pointsCache.clear();
       const keep = at - dropped;

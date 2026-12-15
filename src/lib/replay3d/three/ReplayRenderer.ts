@@ -30,6 +30,23 @@ export const VOID_COLOUR = 0x000000;
 /** The samples a pixel the canvas's own antialiasing gave (`antialias: true`: 4 in every browser), now drawn through a target. */
 export const CANVAS_SAMPLES = 4;
 
+/** The client's frame rate when the recording doesn't say: a game cycle (20 ms) a frame. */
+export const CLIENT_FPS = 50;
+
+/**
+ * A frame cap's clock: whether an animation frame at `now` is drawn under a cap of `fps` (0: none), given
+ * when the next frame was due (0: none yet). -1: not drawn; else when the one after is due (0 with no
+ * cap). Each due time is one interval after the last, so 50 a second on a 60 Hz screen draws five
+ * frames of every six (waiting a whole interval from the last one drawn would draw every other one);
+ * a frame more than an interval late (a stall, a hidden tab) starts the count again from it.
+ */
+export function framePace(due: number, now: number, fps: number): number {
+  if (!(fps > 0)) return 0;
+  const every = 1000 / fps;
+  if (due && now < due - 1) return -1;
+  return due && now - due < every ? due + every : now + every;
+}
+
 /** One full turn in the client's angle units. */
 const ANGLE_UNITS = 2048;
 
@@ -319,9 +336,23 @@ export class ReplayRenderer {
    */
   readonly pacing = { meanMs: 0, fps: 0, capMs: 0, workMs: 0, n: 0 };
 
-  /** Draws at most `fps` frames a second from now on (0: as many as the screen shows). */
+  /** Draws at most `fps` frames a second from now on (0: as many as the screen shows, up to the client's). */
   setMaxFps(fps: number): void {
     this.maxFps = Number.isFinite(fps) && fps > 0 ? Math.min(240, fps) : 0;
+  }
+
+  /**
+   * The client's own frame rate (playback sets it: the recording's FPS when it says, else CLIENT_FPS).
+   * Nothing the client showed changes between its frames, so frames drawn faster only repeat the work.
+   * 0: no cap of its own.
+   */
+  clientFps = CLIENT_FPS;
+
+  /** Frames a second drawn at most now (0: no cap). */
+  frameCap(): number {
+    const own = this.clientFps > 0 ? this.clientFps : 0;
+    if (this.maxFps > 0) return own > 0 ? Math.min(own, this.maxFps) : this.maxFps;
+    return own;
   }
 
   /** Draws at `scale` of the screen's pixel ratio from now on (the viewer's Plain or Light picture). */
@@ -839,6 +870,7 @@ export class ReplayRenderer {
     let worked = 0;
     let fastChecks = 0;
     let ceiling = livePixelRatio();
+    /** When the next frame is due under the frame cap (0: none yet). */
     let drawnAt = 0;
     const pace = (now: number) => {
       // Not while an export drives the renderer (it sets its own size on the instance).
@@ -859,7 +891,7 @@ export class ReplayRenderer {
       work = worked = 0;
       this.pacing.meanMs = mean;
       this.pacing.fps = mean > 0 ? 1000 / mean : 0;
-      this.pacing.capMs = this.maxFps > 0 ? 1000 / this.maxFps : 0;
+      this.pacing.capMs = this.frameCap() > 0 ? 1000 / this.frameCap() : 0;
       // A frame cap makes every frame long on purpose: only time past it counts as slow.
       const slowMs = Math.max(SLOW_FRAME_MS, this.pacing.capMs * 1.2);
       // The viewer's own render scale bounds the ratio (1 leaves it as it was).
@@ -886,6 +918,9 @@ export class ReplayRenderer {
         return;
       }
       const ratio = this.renderer.getPixelRatio();
+      // Fast: frames well under FAST_FRAME_MS, or (under a frame cap, which holds every frame to it) at
+      // the cap with the drawing's own work a small share of it.
+      const fast = mean < FAST_FRAME_MS || (this.pacing.capMs > 0 && mean < this.pacing.capMs * 1.1 && this.pacing.workMs < this.pacing.capMs / 3);
       // Slow at the lowest ratio already, with more MSAA than the base: halve the samples.
       if (mean > SLOW_FRAME_MS && ratio <= LIVE_PIXEL_RATIO_MIN && this.msaaSamples() > this.baseSamples) {
         this.msaaCap = Math.max(this.baseSamples, this.msaaSamples() >> 1);
@@ -895,7 +930,7 @@ export class ReplayRenderer {
         this.renderer.setPixelRatio(Math.max(LIVE_PIXEL_RATIO_MIN, ceiling));
         this.fit();
         fastChecks = 0;
-      } else if (mean < FAST_FRAME_MS && ratio < Math.min(ceiling, livePixelRatio())) {
+      } else if (fast && ratio < Math.min(ceiling, livePixelRatio())) {
         if (++fastChecks >= 3) {
           this.renderer.setPixelRatio(Math.min(ceiling, livePixelRatio(), ratio + PIXEL_RATIO_STEP));
           this.fit();
@@ -909,9 +944,10 @@ export class ReplayRenderer {
         last = 0;
         return;
       }
-      // The viewer's frame cap (Plain, Light): skip frames that come sooner than it allows.
-      if (this.maxFps > 0 && drawnAt && now - drawnAt < 1000 / this.maxFps - 2) return;
-      drawnAt = now;
+      // The frame cap: the client's own frame rate, or the viewer's Plain or Light cap when lower (framePace).
+      const due = framePace(drawnAt, now, this.frameCap());
+      if (due < 0) return;
+      drawnAt = due;
       const t0 = performance.now();
       this.renderOnce(now);
       work += performance.now() - t0;
