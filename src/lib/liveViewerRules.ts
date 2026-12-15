@@ -436,6 +436,7 @@ export type LiveKeyAction =
   | { kind: 'nextFollow' }
   | { kind: 'popout' }
   | { kind: 'help' }
+  | { kind: 'stats' }
   | { kind: 'replay' };
 
 /** One step of the arrows and the back button, ms. */
@@ -483,6 +484,8 @@ export function liveKeyAction(key: string, mods: { shift?: boolean; ctrl?: boole
       return { kind: 'replay' };
     case '?':
       return { kind: 'help' };
+    case 'n':
+      return { kind: 'stats' };
   }
   // Shift+digit arrives as the symbol on most layouts; the code-free digit is what we read.
   if (/^[1-9]$/.test(k)) {
@@ -511,6 +514,7 @@ export const LIVE_SHORTCUTS: readonly [string, string][] = [
   ['Tab', 'Follow the next player'],
   ['R', 'Instant replay (the last kill or death)'],
   ['O', 'Pop out chat'],
+  ['N', 'Stats for nerds (is it the link or this computer?)'],
   ['?', 'This list'],
 ];
 

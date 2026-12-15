@@ -16,7 +16,8 @@
  *
  * Game files come from REPLAY_COMPARE_CACHE_ORIGIN (default https://127.0.0.1:8443, scripts/replay-compare's
  * local cache server). Needs playwright-core (REPLAY_COMPARE_PLAYWRIGHT) and a Chromium (REPLAY_COMPARE_CHROMIUM).
- * Prints median, p95 and p99 frame times, frames over 50 ms, and long tasks.
+ * Prints median, p95 and p99 frame times, frames over 50 ms, long tasks, and the picture's jumps and uneven frames
+ * (drawn frames that held it still or moved it on by much more than their time: lib/liveBuffer frameMotion).
  */
 import fs from "node:fs";
 import http from "node:http";
@@ -257,10 +258,13 @@ if (PROFILE) {
   await cdp.send("Profiler.setSamplingInterval", { interval: 500 });
   await cdp.send("Profiler.start");
 }
-await page.evaluate("window.__perf.frames.length = 0; window.__perf.ticks.length = 0; window.__perf.long.length = 0; window.__perf.recording = true");
+// The picture's own counts at the start of the measured stretch (taken off the end's).
+const before = await page.evaluate<{ jumps: number; uneven: number }>(
+  "(() => { const r = document.querySelector('[data-fps]'); window.__perf.frames.length = 0; window.__perf.ticks.length = 0; window.__perf.long.length = 0; window.__perf.recording = true; return { jumps: Number(r?.dataset.jumps ?? 0), uneven: Number(r?.dataset.uneven ?? 0) }; })()",
+);
 await page.waitForTimeout(SECONDS * 1000);
 const got = await page.evaluate<{ frames: number[]; long: [number, number][]; stalls: string; lag: string; level: string | null }>(
-  "(() => { window.__perf.recording = false; const r = document.querySelector('[data-fps]'); const gl = [...document.querySelectorAll('canvas')].find((c) => c.getContext && c.dataset.engine !== undefined || c.width > 300) ; const cs = [...document.querySelectorAll('canvas')].map((c) => c.clientWidth ? +(c.width / c.clientWidth).toFixed(2) + '@' + c.clientWidth : 'x'); return { canvases: cs.join(' '), frames: window.__perf.frames, ticks: window.__perf.ticks, long: window.__perf.long, stalls: r?.dataset.stalls, jumps: r?.dataset.jumps, lag: r?.dataset.lag, level: [...document.querySelectorAll('[aria-label],[title]')].map((e) => (e.getAttribute('aria-label') ?? '') + ' ' + (e.getAttribute('title') ?? '')).find((t) => /(Full|Light|Plain), \\d+p/.test(t)) ?? null }; })()",
+  "(() => { window.__perf.recording = false; const r = document.querySelector('[data-fps]'); const gl = [...document.querySelectorAll('canvas')].find((c) => c.getContext && c.dataset.engine !== undefined || c.width > 300) ; const cs = [...document.querySelectorAll('canvas')].map((c) => c.clientWidth ? +(c.width / c.clientWidth).toFixed(2) + '@' + c.clientWidth : 'x'); return { canvases: cs.join(' '), frames: window.__perf.frames, ticks: window.__perf.ticks, long: window.__perf.long, stalls: r?.dataset.stalls, jumps: r?.dataset.jumps, uneven: r?.dataset.uneven, lag: r?.dataset.lag, level: [...document.querySelectorAll('[aria-label],[title]')].map((e) => (e.getAttribute('aria-label') ?? '') + ' ' + (e.getAttribute('title') ?? '')).find((t) => /(Full|Light|Plain), \\d+p/.test(t)) ?? null }; })()",
 );
 type CpuProfile = { nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number }; hitCount?: number; children?: number[] }[]; samples: number[]; timeDeltas: number[] };
 const profile: CpuProfile | null = PROFILE ? ((await cdp.send("Profiler.stop")) as { profile: CpuProfile }).profile : null;
@@ -288,7 +292,9 @@ const out = {
   longTasks: got.long.length,
   longTaskMs: Math.round(got.long.reduce((a, [, d]) => a + d, 0)),
   stalls: Number(got.stalls ?? 0),
-  jumps: Number((got as unknown as { jumps?: string }).jumps ?? 0),
+  /** Over the measured stretch: the picture moved on by a seek (keeping to the clock or the edge), and drawn frames that held it or jumped it. */
+  jumps: Number((got as unknown as { jumps?: string }).jumps ?? 0) - before.jumps,
+  uneven: Number((got as unknown as { uneven?: string }).uneven ?? 0) - before.uneven,
   quality: got.level,
   canvases: (got as unknown as { canvases: string }).canvases,
   tickP99Ms: (() => {
