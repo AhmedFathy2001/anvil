@@ -14,7 +14,7 @@ import { parseSequence, type SequenceDraft } from '@/lib/studio/sequence';
  */
 
 /** A clip's name in a list: its own title, else its first moment's words, else its date. */
-function clipName(title: string | null, moments: unknown, createdAt: Date): string {
+export function clipName(title: string | null, moments: unknown, createdAt: Date): string {
   if (title?.trim()) return title.trim().slice(0, 80);
   const m = parseClipMoments(moments)[0];
   if (m?.text) return m.text.slice(0, 80);

@@ -188,3 +188,36 @@ export function discoverTip(hasAnvil: boolean, day: number, recording = true): T
   const { text, url } = tips[Math.abs(Math.floor(day)) % tips.length];
   return { text, url };
 }
+
+type ClipKey = { ms: number; id: number };
+const newerKey = (a: ClipKey, b: ClipKey): boolean => (a.ms !== b.ms ? a.ms > b.ms : a.id > b.id);
+
+/**
+ * Reel's Clips tab reads two sources, both newest first by (time, id): clips posted to a clan
+ * (lib/clipFeed browseClips) and scene-replay clips (lib/reelClips). One page of each, merged into one
+ * list. A source's `next` is how far it has read: nothing older than the newest of those is shown yet,
+ * so the cursor never jumps past rows a source has not looked at. A clip both sources found shows once
+ * (the first page's copy).
+ */
+export function mergeClipPages<T extends { id: number; at: string }>(pages: readonly { items: readonly T[]; next: string | null }[], limit: number): { items: T[]; next: string | null } {
+  let floor: ClipKey | null = null;
+  for (const p of pages) {
+    const h = readCursor(p.next);
+    if (h && (!floor || newerKey(h, floor))) floor = h;
+  }
+  const seen = new Set<number>();
+  const all: { item: T; key: ClipKey }[] = [];
+  for (const p of pages) {
+    for (const item of p.items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      all.push({ item, key: { ms: Date.parse(item.at), id: item.id } });
+    }
+  }
+  all.sort((a, b) => (newerKey(a.key, b.key) ? -1 : newerKey(b.key, a.key) ? 1 : 0));
+  const kept = floor ? all.filter((x) => !newerKey(floor, x.key)) : all;
+  const page = kept.slice(0, limit);
+  const last = page[page.length - 1];
+  const next = kept.length > limit && last ? cursorOf(last.key.ms, last.key.id) : floor ? cursorOf(floor.ms, floor.id) : null;
+  return { items: page.map((x) => x.item), next };
+}

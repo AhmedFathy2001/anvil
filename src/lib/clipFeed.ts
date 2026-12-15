@@ -518,8 +518,10 @@ export async function browseClips(
     };
   });
   const lastShown = page[page.length - 1];
-  const more = out.length > opts.limit || !exhausted;
-  return { items, next: more && lastShown ? `${lastShown.saveMs}.${lastShown.clip.id}` : null };
+  // A full page: on from its last clip. Short of one with rows still unread: on from the last row read
+  // (a page of hidden clips still moves on). Otherwise the end.
+  const next = out.length > opts.limit && lastShown ? `${lastShown.saveMs}.${lastShown.clip.id}` : !exhausted && before ? `${before.ms}.${before.id}` : null;
+  return { items, next };
 }
 
 export async function setClipTitle(id: number, title: string | null): Promise<void> {
