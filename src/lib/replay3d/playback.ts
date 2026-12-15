@@ -75,6 +75,7 @@ import type { LookChoice } from './pluginPrefs';
 import { noteProblem } from './problems';
 import { tileHiddenActors } from './tileRule';
 import { roofsHiddenByTick } from './roofs';
+import { entityHiddenByTick, shotHidden } from './entityHider';
 import { LEVELLED } from './three/culling';
 import { CLIENT_FPS } from './three/ReplayRenderer';
 
@@ -939,8 +940,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
 
   const showShots = (ms: number, plane: number) => {
     const live = new Set<ShotEvent>();
+    const hidden = entityHiddenAt?.[tickAt(tl.times, ms)];
     for (const sh of shots) {
-      if (ms < sh.start || ms >= sh.end) continue;
+      if (ms < sh.start || ms >= sh.end || shotHidden(hidden, sh)) continue;
       live.add(sh);
       let e = shotEntries.get(sh);
       if (!e) {
@@ -1343,9 +1345,11 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       else byKey.set(hit.key, [hit]);
     }
     const shown: { a: NonNullable<ReturnType<typeof actors.get>>; st: ActorState; d: number; key: string }[] = [];
+    // Entity Hider's 2D switches: overheads, bar and hitsplats go together.
+    const hidden2D = entityHiddenAt?.[tickAt(tl.times, ms)]?.ui;
     for (const [key, st] of states) {
       const a = actors.get(key);
-      if (!a?.mesh || !a.root.visible) continue;
+      if (!a?.mesh || !a.root.visible || hidden2D?.has(key)) continue;
       const hasBar = st.hpRatio >= 0 && st.hpScale > 0;
       const hasHead = st.skull >= 0 || st.prayer >= 0 || !!st.text;
       if (!hasBar && !hasHead && !byKey.has(key)) continue;
@@ -1488,6 +1492,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   let roofsHiddenAt = roofsHiddenByTick(replay.frames as unknown[][]);
   // The client's frame rate tick by tick, where the recording has it (FPS Control's indicator on).
   let clientFpsAt = fpsTimeline(replay.frames as unknown as TapeFrame[]);
+  // What the streamer's Entity Hider hid, tick by tick (null: never on).
+  let entityHiddenAt = entityHiddenByTick(replay.frames as unknown[][]);
   const apply = (ms: number) => {
     const t0 = performance.now();
     appliedMs = ms;
@@ -1523,8 +1529,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     // One model a tile where several stand still on it, as the client adds them (tileRule.ts); their
     // bars, splats and overheads still draw (the overlay goes by the actor, not its model).
     const tileHidden = tileHiddenActors(states.values(), npcTileInfo);
+    // Entity Hider: the model goes (spot animations on it too); its 2D elements follow their own switch (paint).
+    const eh = entityHiddenAt?.[tick]?.model;
     for (const [key, a] of actors) {
-      const show = !tileHidden.has(key);
+      const show = !tileHidden.has(key) && !eh?.has(key);
       for (const c of a.root.children) c.visible = show;
     }
     showShots(ms, plane);
@@ -1769,6 +1777,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       sceneLookAt = sceneLooks(replay.frames as unknown[][]);
       roofsHiddenAt = roofsHiddenByTick(replay.frames as unknown[][]);
       clientFpsAt = fpsTimeline(replay.frames as unknown as TapeFrame[]);
+      entityHiddenAt = entityHiddenByTick(replay.frames as unknown[][]);
       looksOf.clear();
       pointsCache.clear();
       const keep = at - dropped;

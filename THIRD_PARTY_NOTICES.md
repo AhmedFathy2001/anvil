@@ -108,6 +108,15 @@ RuneLite's `WorldView.getInstanceTemplateChunks` and turns tiles within a chunk 
 - **Licence:** BSD-2-Clause, Copyright (c) 2017, Adam <Adam@sigterm.info> (same text as above, with
   that copyright line)
 
+## 3D replay viewer: Entity Hider
+
+`src/lib/replay3d/entityHider.ts` draws the verdicts of RuneLite's Entity Hider (worked out by Anvil Reel) and holds the
+Nylocas death graphic ids of `EntityHiderPlugin`.
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/java/net/runelite/client/plugins/entityhider/`
+- **Licence:** BSD-2-Clause, Copyright (c) 2018, Lotto <https://github.com/devLotto> (same text as above, with
+  that copyright line)
+
 ## 3D replay viewer: plugin overlays and health bars
 
 `src/lib/replay3d/overlays/` draws RuneLite's plugin overlays the way the plugins do, with logic ported

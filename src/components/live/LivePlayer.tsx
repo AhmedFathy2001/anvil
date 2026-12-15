@@ -31,7 +31,17 @@ import {
   acceptFeed,
   inLongHole,
   catchUpRate,
+  debtBoost,
+  debtStep,
   extendWait,
+  frameMotion,
+  LIVE_DEBT_BOOST_MAX,
+  LIVE_DEBT_SEEK_MS,
+  liveStatsNote,
+  noteBatch,
+  noteFrame,
+  statsSummary,
+  statsWindow,
   frameDiff,
   jitterSettle,
   jitterStalled,
@@ -46,6 +56,9 @@ import {
   pushTake,
   trimFrom,
   type FeedBatchLike,
+  type Jitter,
+  type JitterMode,
+  type LiveStatsWindow,
 } from '@/lib/liveBuffer';
 import { startLiveSocket, type PushBatch } from '@/lib/liveSocket';
 import type { StreamFeed, StreamState } from '@/lib/liveStream';
@@ -109,6 +122,19 @@ function viewerId(): string {
 }
 
 type Slot = { n: number; data: Replay3D };
+/** What Stats for nerds reads off the player's state (LiveStats). */
+interface LiveStatsSource {
+  scenes: [ViewerScene | null, ViewerScene | null];
+  active: number;
+  held: LooseReplay | null;
+  jitter: Jitter;
+  lags: number[];
+  mode: JitterMode;
+  stats: LiveStatsWindow;
+  net: { push: boolean; ups: number; resyncs: number; lastBatchAt: number };
+  stalls: number;
+  jumps: number;
+}
 type Ui = { catching: boolean; reconnecting: boolean; behind: boolean; playing: boolean; done: boolean; waiting: boolean; behindS: number };
 
 /**
@@ -164,6 +190,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   const [theatre, setTheatre] = useState(embed);
   const [full, setFull] = useState(false);
   const [help, setHelp] = useState(false);
+  // Stats for nerds (N, or under Picture): the buffer, the batches, the frames, and which of them is at fault.
+  const [nerd, setNerd] = useState(false);
   // Picture in picture streams the stage's canvas into a hidden video: browsers without the video
   // PiP API (Firefox) or canvas capture don't get the button.
   const pipOk = useSyncExternalStore(noSubscribe, pipSupported, () => false);
@@ -239,6 +267,17 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     prevNow: 0,
     prevHead: 0,
     debt: 0,
+    /** Times the picture was moved on to keep to the clock or the edge (a jump the viewer sees). */
+    jumps: 0,
+    /** Drawn frames that held the picture or jumped it on (lib/liveBuffer frameMotion), all told. */
+    uneven: 0,
+    /** The speed the edge asked for last frame, before what makes a debt good (lib/liveBuffer debtBoost). */
+    baseRate: 1,
+    /** Stats for nerds (LiveStats): the link, the batches, how the picture's frames went. */
+    net: { push: false, ups: 0, resyncs: 0, lastBatchAt: 0 },
+    stats: statsWindow(),
+    /** Unhooks the stats from the scene's frames (sceneReady). */
+    unFrame: null as (() => void) | null,
     /** The camera preset and who it follows, put back on each new scene. */
     cam: { camera: 'theirs' as LiveCamera, followKey: null as string | null },
     /** An instant replay plays (components/live/InstantReplay): the speed it holds; the edge isn't followed. */
@@ -345,6 +384,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       // A missing batch never stops the picture: it plays across the hole (lib/liveBuffer acceptFeed).
       const acc = acceptFeed(batches, held?.frames.length ? newest : null);
       if (!acc.take.length) return;
+      s.net.lastBatchAt = Date.now();
+      noteBatch(s.stats, s.net.lastBatchAt);
       // How late the newest tick came (a hole's batches excepted: their wait isn't the link's).
       const lastBatch = acc.take[acc.take.length - 1];
       if (!acc.holes.length && lastBatch.frames.length) s.lags = [...s.lags, Date.now() - Number(lastBatch.frames[lastBatch.frames.length - 1][0])].slice(-JITTER_SAMPLES);
@@ -500,12 +541,17 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       closeSocket = startLiveSocket(key, (u) => clanFetch(u, { cache: 'no-store' }), {
         up: (on) => {
           pushUp = on;
+          s.net.push = on;
+          if (on) s.net.ups++;
           pushAt = Date.now();
           // Up: catch up from the cursor over HTTP (what passed before the room had us). Down: back to polling now.
           ask();
         },
         batch: onPush,
-        resync: ask,
+        resync: () => {
+          s.net.resyncs++;
+          ask();
+        },
         denied: ask,
       });
     };
@@ -522,6 +568,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         closeSocket?.();
         closeSocket = null;
         pushUp = false;
+        s.net.push = false;
       } else if (!s.over) {
         s.rejoin = true;
         openSocket();
@@ -551,6 +598,21 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       }
       s.active = slot;
       setActive(slot);
+      // Each drawn frame: how far it moved the picture against the time it took (Stats for nerds).
+      s.unFrame?.();
+      let prevAt = 0;
+      let prevMs = 0;
+      const pb = scene.playback;
+      s.unFrame = pb.onFrame((ms) => {
+        const at = Date.now();
+        if (prevAt && pb.playing()) {
+          const m = frameMotion(ms - prevMs, at - prevAt, pb.speed());
+          if (m === 'held' || m === 'jump') s.uneven++;
+          noteFrame(s.stats, at, at - prevAt, m);
+        }
+        prevAt = at;
+        prevMs = ms;
+      });
       s.mounting = false;
       s.started = false;
       setHasTheirs(!!scene.cam.recorded);
@@ -616,6 +678,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         }
         const m = liveMove({ playheadMs: head, newestMs: newest, playing, targetMs: target, started: s.started });
         if (m.kind === 'play' || m.kind === 'skip') {
+          if (m.kind === 'skip') s.jumps++;
           pb.seek(timeOf(scene, m.atMs));
           if (!playing) pb.play();
           s.started = true;
@@ -626,11 +689,13 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       }
       // A slow machine draws few frames and the playback clock gives up time on each long one: while
       // following the edge, the picture keeps to the wall clock instead.
-      if (s.following && !s.userPaused && playing && s.prevNow) {
-        const lost = (now - s.prevNow) * pb.speed() - (head - s.prevHead);
-        // Small losses add up; made good once worth a seek. A jump (a seek, a new stretch) is not a loss.
-        s.debt = lost > -50 && lost < 5_000 ? Math.max(0, s.debt + lost) : 0;
-        if (s.debt > 60) {
+      // What it owes is counted both ways against the speed the edge asked for (the boost on top pays it
+      // back) and made good by playing faster for a moment, not by a jump (lib/liveBuffer debtStep).
+      const edge = s.following && !s.userPaused && playing;
+      if (edge && s.prevNow) {
+        s.debt = debtStep(s.debt, (now - s.prevNow) * s.baseRate - (head - s.prevHead));
+        if (s.debt > LIVE_DEBT_SEEK_MS) {
+          s.jumps++;
           pb.seek(timeOf(scene, head + s.debt));
           head += s.debt;
           s.debt = 0;
@@ -639,7 +704,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       s.prevNow = now;
       s.prevHead = head;
       // Behind the buffer: a little faster until caught up; the viewer's own scrubbing plays at real speed.
-      const rate = s.replay ?? (s.following && !s.userPaused && playing ? catchUpRate(newest - head, target, s.mode.catchUpMax) : 1);
+      s.baseRate = edge ? catchUpRate(newest - head, target, s.mode.catchUpMax) : 1;
+      const rate = s.replay ?? (edge ? Math.min(Math.max(s.mode.catchUpMax, 1 + LIVE_DEBT_BOOST_MAX), s.baseRate + debtBoost(s.debt)) : 1);
       if (pb.speed() !== rate) pb.setSpeed(rate);
       const done = s.over && s.started && !playing && newest - head < 1_000 && !s.mounting;
       const behindS = Math.max(0, Math.round((newest - head - target) / 1000));
@@ -672,6 +738,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         root.current.dataset.target = String(target);
         root.current.dataset.edge = String(Math.round(now - newest));
         root.current.dataset.stalls = String(s.stalls);
+        root.current.dataset.jumps = String(s.jumps);
+        root.current.dataset.uneven = String(s.uneven);
         root.current.dataset.fps = String(Math.round(pb.stats().fps));
       }
     };
@@ -991,6 +1059,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         return popOut();
       case 'help':
         return setHelp((h) => !h);
+      case 'stats':
+        return setNerd((n) => !n);
       case 'replay':
         return replay.toggle();
     }
@@ -1236,6 +1306,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             )}
             {toast && !ended && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
             {help && <LiveShortcuts onClose={() => setHelp(false)} />}
+            {nerd && !ended && !pip && <LiveStats st={st} live={live} onClose={() => setNerd(false)} />}
             {ended && <EndedCard streamKey={key} rsn={initial.rsn} title={title} who={who} signedIn={signedIn} loggedOut={loggedOut} started={started} sessionId={sessionId} />}
             {!ended && !pip && ui.reconnecting && !ui.catching && (
               <StageNote testid="live-reconnecting" tone="warn">
@@ -1332,7 +1403,19 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                   {camPlace === 'footer' && <span className="flex items-center gap-2">{cameraControls(true)}</span>}
                   <InstantReplayButton r={replay} />
                   {!full && <HideMenu value={hideChoices} onChange={setHideChoices} />}
-                  {!portrait && <PictureButton rsn={initial.rsn} settings={view.settings} state={view.picture} />}
+                  {!portrait && (
+                    <PictureButton
+                      rsn={initial.rsn}
+                      settings={view.settings}
+                      state={view.picture}
+                      extra={
+                        <button type="button" onClick={() => setNerd((n) => !n)} className="mt-3 inline-flex h-8 items-center text-[13px] text-foreground/85 hover:text-gold" data-testid="live-stats-toggle">
+                          {nerd ? 'Hide stats for nerds' : 'Stats for nerds'}
+                          <kbd className="ml-2 rounded border border-card-border bg-black/30 px-1 font-mono text-[10px] text-text-muted">N</kbd>
+                        </button>
+                      }
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={() => void clipThis()}
@@ -1534,6 +1617,63 @@ function HideMenu({ value, onChange }: { value: HideChoice[]; onChange: (next: H
 }
 
 /** A short line over the top of the picture (catching up, reconnecting); never covers the game. */
+/**
+ * Stats for nerds: what the picture and the link are doing, read four times a second from the player's own
+ * state. Its last line says whether a stutter is the batches (the stream or the link) or the frames (this
+ * machine). Over the top left of the stage, small; never covers the middle of the game.
+ */
+function LiveStats({ st, live, onClose }: { st: React.RefObject<LiveStatsSource>; live: boolean; onClose: () => void }) {
+  const [rows, setRows] = useState<{ k: string; v: string }[]>([]);
+  const [note, setNote] = useState('');
+  useEffect(() => {
+    const read = () => {
+      const s = st.current;
+      if (!s) return;
+      const now = Date.now();
+      const scene = s.scenes[s.active];
+      const frames = scene?.replay.frames ?? [];
+      const head = scene && frames.length ? playheadOf(scene) : null;
+      const newest = s.held?.frames.length ? Number(s.held.frames[s.held.frames.length - 1][0]) : null;
+      const target = bufferTarget(s.jitter, s.lags, s.mode);
+      const x = statsSummary(s.stats, now);
+      const sec = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+      setRows([
+        { k: 'Buffer', v: head != null && newest != null ? `${sec(newest - head)} held, aims for ${sec(target)}` : 'filling' },
+        { k: 'Behind the game', v: head != null ? `${sec(now - head)} (by this computer's clock)` : '...' },
+        { k: 'Last batch', v: x.batchAgeMs < 0 ? 'none yet' : `${sec(x.batchAgeMs)} ago, longest wait ${sec(x.batchGapMs)} (30 s)` },
+        { k: 'Link', v: `${s.net.push ? 'Push socket' : 'Asking every second'}, ${Math.max(0, s.net.ups - 1)} reconnects, ${s.net.resyncs} resyncs` },
+        { k: 'Frames', v: `${x.fps} fps, ${x.slow} slow, ${x.uneven} uneven of ${x.frames} (10 s)` },
+        { k: 'Speed', v: `${(scene?.playback.speed() ?? 1).toFixed(2)}x, ${s.stalls} stalls, ${s.jumps} jumps` },
+      ]);
+      setNote(liveStatsNote(x, live, target));
+    };
+    read();
+    const t = setInterval(read, 250);
+    return () => clearInterval(t);
+  }, [st, live]);
+  return (
+    <div className="absolute left-2 top-2 z-20 w-[22rem] max-w-[calc(100%-1rem)] rounded-md border border-white/10 bg-black/80 px-3 py-2 font-mono text-[11px] leading-[1.5] text-white/85 backdrop-blur-sm" data-testid="live-stats">
+      <div className="mb-1 flex items-center">
+        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">Stats for nerds</span>
+        <button type="button" aria-label="Close stats" className="ml-auto text-text-muted hover:text-foreground" onClick={onClose}>
+          <Icon name="cross" size={12} />
+        </button>
+      </div>
+      <dl>
+        {rows.map((r) => (
+          <div key={r.k} className="grid grid-cols-[7.5rem_1fr] gap-2">
+            <dt className="text-text-muted">{r.k}</dt>
+            <dd className="tabular-nums">{r.v}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-1.5 border-t border-white/10 pt-1.5 font-sans text-[11.5px] text-gold" data-testid="live-stats-note">
+        {note}
+      </p>
+    </div>
+  );
+}
+
 function StageNote({ children, testid, tone = 'plain' }: { children: React.ReactNode; testid: string; tone?: 'plain' | 'warn' }) {
   return (
     <div

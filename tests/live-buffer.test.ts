@@ -34,6 +34,17 @@ import {
   liveMove,
   mergeFeed,
   trimFrom,
+  debtBoost,
+  debtStep,
+  frameMotion,
+  liveStatsNote,
+  noteBatch,
+  noteFrame,
+  statsSummary,
+  statsWindow,
+  LIVE_DEBT_BOOST_MAX,
+  LIVE_DEBT_FLOOR_MS,
+  LIVE_DEBT_SEEK_MS,
   type FeedBatchLike,
 } from '../src/lib/liveBuffer.ts';
 import { hudTimeline } from '../src/lib/replay3d/hud/state.ts';
@@ -221,4 +232,84 @@ test('live parity across a gap: the bridged first tick ends with the same interf
   const live = hudTimeline([t0, ...bridged.frames]);
   assert.deepEqual(live[live.length - 1].side.get(122), whole[whole.length - 1].side.get(122));
   assert.equal((live[live.length - 1].side.get(122) as unknown as { colour?: number }[]).at(-1)?.colour, 0x966400);
+});
+
+// ── Keeping to the wall clock (stream 9, 2026-12-15: the picture held a frame and jumped, again and again) ──
+
+test('what the picture owes is counted both ways, so the noise of a frame never adds up', () => {
+  // A frame read a frame late, then on time: -16 then +16. Counted one way only (as it was) that was a debt of 16 each pair.
+  let d = 0;
+  for (let i = 0; i < 500; i++) d = debtStep(d, i % 2 ? 16 : -16);
+  assert.ok(Math.abs(d) <= 16, `noise stays noise (${d})`);
+  // The recorder's tick stamps wobble by tens of ms: still nothing owed over a stretch.
+  d = 0;
+  for (let i = 0; i < 300; i++) d = debtStep(d, [30, -10, -25, 5][i % 4]);
+  assert.ok(Math.abs(d) <= 40, `wobble (${d})`);
+  assert.equal(debtBoost(d), 0, 'and no speed-up for it');
+});
+
+test('a real loss (long frames) is owed, and paid back by playing faster, not a jump', () => {
+  let d = 0;
+  // Four 400 ms frames: the playback counts 250 ms of each.
+  for (let i = 0; i < 4; i++) d = debtStep(d, 150);
+  assert.equal(d, 600);
+  assert.ok(d < LIVE_DEBT_SEEK_MS, 'not a seek');
+  const boost = debtBoost(d);
+  assert.ok(boost > 0 && boost <= LIVE_DEBT_BOOST_MAX);
+  // Played at 1 + boost against an edge asking 1: each 16 ms frame pays boost * 16 back.
+  let frames = 0;
+  while (d > 30 && frames < 1_000) {
+    d = debtStep(d, -16 * debtBoost(d));
+    frames++;
+  }
+  assert.ok(frames < 360, `paid back within about five seconds at 60 fps (${frames} frames)`);
+});
+
+test('a seek, a new stretch or a step back is not a loss; running ahead only counts a little', () => {
+  assert.equal(debtStep(400, -3_000), 0);
+  assert.equal(debtStep(400, 9_000), 0);
+  assert.equal(debtStep(0, Number.NaN), 0);
+  assert.equal(debtStep(0, -900), LIVE_DEBT_FLOOR_MS);
+  assert.equal(debtBoost(LIVE_DEBT_FLOOR_MS), 0);
+  assert.equal(debtBoost(10_000), LIVE_DEBT_BOOST_MAX);
+});
+
+test('frameMotion: even, held, a jump; seeks and rebases are not judged', () => {
+  assert.equal(frameMotion(16, 16.7, 1), 'even');
+  assert.equal(frameMotion(18, 16.7, 1.1), 'even');
+  assert.equal(frameMotion(0, 16.7, 1), 'held', 'the frame after a seek did not move');
+  assert.equal(frameMotion(110, 33, 1), 'jump', 'a 60+ ms seek on top of a frame');
+  assert.equal(frameMotion(250, 400, 1), 'even', 'a long frame counts 250 ms (the playback caps it)');
+  assert.equal(frameMotion(-600, 16, 1), null, 'old ticks dropped off the front');
+  assert.equal(frameMotion(8_000, 16, 1), null, 'Go to live');
+  assert.equal(frameMotion(16, 0, 1), null);
+});
+
+test('stats for nerds: the window, and whose fault a stutter is', () => {
+  const w = statsWindow();
+  const T = 1_000_000;
+  // 10 s at 60 fps, batches every 1.2 s.
+  for (let t = 0; t < 10_000; t += 16.7) noteFrame(w, T + t, 16.7, 'even');
+  for (let t = 0; t < 30_000; t += 1_200) noteBatch(w, T - 20_000 + t);
+  const ok = statsSummary(w, T + 10_000);
+  assert.ok(ok.fps >= 58 && ok.fps <= 61, String(ok.fps));
+  assert.equal(ok.slow, 0);
+  assert.ok(ok.batchGapMs <= 1_200);
+  assert.equal(liveStatsNote(ok, true, 3_000), 'Batches on time, frames smooth.');
+  // The machine: 12 fps, batches still on time.
+  const busy = statsWindow();
+  for (let t = 0; t < 10_000; t += 83) noteFrame(busy, T + t, 83, 'even');
+  for (let t = 0; t < 30_000; t += 1_200) noteBatch(busy, T - 20_000 + t);
+  assert.match(liveStatsNote(statsSummary(busy, T + 10_000), true, 3_000), /this machine/);
+  // The link: nothing for 5 s, frames fine.
+  const late = statsWindow();
+  for (let t = 0; t < 10_000; t += 16.7) noteFrame(late, T + t, 16.7, 'even');
+  noteBatch(late, T + 4_000);
+  noteBatch(late, T + 5_000);
+  assert.match(liveStatsNote(statsSummary(late, T + 10_000), true, 3_000), /the stream or the link/);
+  // Ended: no batches is right.
+  assert.equal(liveStatsNote(statsSummary(late, T + 10_000), false, 3_000), 'Batches on time, frames smooth.');
+  // Old frames leave the window.
+  noteFrame(w, T + 60_000, 16.7, 'held');
+  assert.equal(statsSummary(w, T + 60_000).frames, 1);
 });

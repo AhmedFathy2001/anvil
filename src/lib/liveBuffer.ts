@@ -235,6 +235,44 @@ export function catchUpRate(leadMs: number, targetMs: number, max = LIVE_CATCH_U
   return Math.round(Math.min(max, 1 + over / 10_000) * 100) / 100;
 }
 
+// ── Keeping to the wall clock ───────────────────────────────────────────────────────────────────────
+
+/**
+ * While the picture follows the edge it keeps to the wall clock: the playback clock gives up time on a long
+ * frame (playback.ts counts at most 250 ms of one), and what it owes is made good. It used to be made good
+ * by a seek once it passed 60 ms, with only losses counted, never gains. But a frame's loss is mostly noise
+ * (the page's loop and the renderer's read the clock a frame apart, and the recorder's tick stamps wobble by
+ * tens of ms), which counted one way only grows without end; and a seek loses the next frame (the playback
+ * clock starts again after it), which is owed again. On a busy machine the picture held a frame and jumped,
+ * a few times a second (scripts/live-perf, 4x CPU throttle: 94 jumps in 30 s). Now what it owes is counted
+ * both ways, and made good by playing a little faster for a moment: never a jump, unless it owes so much
+ * (a frozen tab, a long hang) that playing faster would take too long.
+ */
+/** Owed more than this: a seek. */
+export const LIVE_DEBT_SEEK_MS = 1_500;
+/** Ahead of the wall clock counts only this far (ahead is the buffer's business: it waits, never slows). */
+export const LIVE_DEBT_FLOOR_MS = -400;
+/** The most added to the speed to make a debt good, and the debt that adds it all. */
+export const LIVE_DEBT_BOOST_MAX = 0.2;
+export const LIVE_DEBT_BOOST_FULL_MS = 500;
+
+/** What the picture owes after a frame that lost `lostMs` (wall clock at the speed it ran, less the game time it moved; negative: it gained). */
+export function debtStep(debt: number, lostMs: number): number {
+  // A seek, a new stretch, the viewer's own step: not a loss.
+  if (!Number.isFinite(lostMs) || lostMs <= -1_000 || lostMs >= 5_000) return 0;
+  return Math.max(LIVE_DEBT_FLOOR_MS, debt + lostMs);
+}
+
+/** And the least, so the last of a debt is paid in a second or two, not left to trail off. */
+export const LIVE_DEBT_BOOST_MIN = 0.08;
+
+/** The speed added to make a debt good: none for a hair, then LIVE_DEBT_BOOST_MIN up to LIVE_DEBT_BOOST_MAX. Rounded, as catchUpRate. */
+export function debtBoost(debt: number): number {
+  if (debt <= 30) return 0;
+  const x = Math.max(LIVE_DEBT_BOOST_MIN, Math.min(LIVE_DEBT_BOOST_MAX, (debt / LIVE_DEBT_BOOST_FULL_MS) * LIVE_DEBT_BOOST_MAX));
+  return Math.round(x * 100) / 100;
+}
+
 /**
  * Whether new ticks leave the map the scene was built for (a teleport, a raid's next room): the
  * recording player outside it, short of its edge (the map's last tiles blend into nothing). Then the
@@ -306,4 +344,93 @@ export function pushTake(b: FeedBatchLike, cursor: { seq: number; after: number 
   if (!frames.length) return null;
   const skipped = cursor != null && b.seq > cursor.seq + 1;
   return { ...b, frames, gap: b.gap || skipped };
+}
+
+// ── Stats for nerds (components/live/LivePlayer LiveStats) ─────────────────────────────────────────────
+
+/**
+ * How one drawn frame moved the picture against the wall clock: `even`, `held` (it didn't move while
+ * playing) or `jump` (it moved on by much more than the frame's time). `dPlayMs` the playback clock's step,
+ * `dWallMs` the time between the two draws, `rate` the speed. Null: not a frame to judge (a seek back, a
+ * new stretch, two draws at once).
+ */
+export type FrameMotion = 'even' | 'held' | 'jump';
+export function frameMotion(dPlayMs: number, dWallMs: number, rate: number): FrameMotion | null {
+  if (!(dWallMs > 4) || dPlayMs < -0.5 || dPlayMs > 2_000) return null;
+  if (dPlayMs <= 0.5) return 'held';
+  // The playback counts at most 250 ms of a frame (lib/replay3d/playback).
+  const want = Math.min(250, dWallMs) * rate;
+  return dPlayMs - want > Math.max(40, want * 0.5) ? 'jump' : 'even';
+}
+
+/** A frame slower than this counts as slow (under 20 fps). */
+export const LIVE_SLOW_FRAME_MS = 50;
+/** The stats look back this far. */
+export const LIVE_STATS_WINDOW_MS = 10_000;
+/** No batch for this long while live: the stream or the link, not the viewer's machine. */
+export const LIVE_BATCH_LATE_MS = 3_000;
+
+export interface LiveStatsWindow {
+  frames: { at: number; dt: number; m: FrameMotion | null }[];
+  /** When batches came (epoch ms). */
+  batches: number[];
+}
+export const statsWindow = (): LiveStatsWindow => ({ frames: [], batches: [] });
+
+const trim = <T>(xs: T[], keep: (x: T) => boolean) => {
+  let i = 0;
+  while (i < xs.length && !keep(xs[i])) i++;
+  if (i) xs.splice(0, i);
+};
+
+export function noteFrame(w: LiveStatsWindow, at: number, dt: number, m: FrameMotion | null): void {
+  w.frames.push({ at, dt, m });
+  trim(w.frames, (f) => f.at > at - LIVE_STATS_WINDOW_MS);
+}
+
+export function noteBatch(w: LiveStatsWindow, at: number): void {
+  w.batches.push(at);
+  trim(w.batches, (b) => b > at - LIVE_STATS_WINDOW_MS * 3);
+}
+
+export interface LiveStatsSummary {
+  fps: number;
+  /** Of the window's frames: slow ones, and ones that held or jumped. */
+  slow: number;
+  uneven: number;
+  frames: number;
+  /** The longest wait between batches in the last 30 s, and since the last one (ms). */
+  batchGapMs: number;
+  batchAgeMs: number;
+}
+
+export function statsSummary(w: LiveStatsWindow, now: number): LiveStatsSummary {
+  const fr = w.frames.filter((f) => f.at > now - LIVE_STATS_WINDOW_MS);
+  const span = fr.reduce((a, f) => a + f.dt, 0);
+  let gap = 0;
+  for (let i = 1; i < w.batches.length; i++) gap = Math.max(gap, w.batches[i] - w.batches[i - 1]);
+  const last = w.batches[w.batches.length - 1];
+  return {
+    fps: span > 0 ? Math.round((fr.length / span) * 1000) : 0,
+    slow: fr.filter((f) => f.dt > LIVE_SLOW_FRAME_MS).length,
+    uneven: fr.filter((f) => f.m === 'held' || f.m === 'jump').length,
+    frames: fr.length,
+    batchGapMs: gap,
+    batchAgeMs: last != null ? Math.max(0, now - last) : -1,
+  };
+}
+
+/**
+ * One line saying where a stutter comes from, for the viewer: batches late (the stream or the link: the
+ * streamer's upload, the site, the viewer's connection) or frames slow (this machine, too busy to draw).
+ * `live`: the stream still runs (an ended one sends nothing, rightly).
+ */
+export function liveStatsNote(x: LiveStatsSummary, live: boolean, bufferMs: number): string {
+  const late = live && (x.batchAgeMs > LIVE_BATCH_LATE_MS || x.batchGapMs > Math.max(LIVE_BATCH_LATE_MS, bufferMs));
+  const slow = x.frames >= 10 && (x.fps < 24 || x.slow > x.frames * 0.15);
+  if (late && slow) return 'Batches came late and frames are slow: both the link and this machine.';
+  if (late) return 'Batches came late: the stream or the link, not this machine.';
+  if (slow) return 'Batches on time, frames slow: this machine is too busy to draw smoothly.';
+  if (x.frames >= 10 && x.uneven > x.frames * 0.05) return 'Batches on time, frames uneven.';
+  return 'Batches on time, frames smooth.';
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import { autoLine, colourMatrix, HUD_CHOICES, pictureSummary, QUALITY_LEVELS, qualityBadge, type ColourChoice, type PictureSettings, type QualityChoice } from '@/lib/spectate/pictureRules';
 
@@ -149,7 +149,7 @@ export function QualitySheet({ rsn, settings, state, onClose }: { rsn: string; s
 }
 
 /** Picture, in the player's control bar (wide screens): the settings in a panel above the button. */
-export function PictureButton({ rsn, settings, state }: { rsn: string; settings: PictureSettings; state: PictureState }) {
+export function PictureButton({ rsn, settings, state, extra }: { rsn: string; settings: PictureSettings; state: PictureState; extra?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -185,6 +185,7 @@ export function PictureButton({ rsn, settings, state }: { rsn: string; settings:
       {open && (
         <div className="absolute bottom-10 right-0 z-30 max-h-[70vh] w-80 overflow-y-auto rounded-lg border border-card-border bg-card-bg p-3.5 text-left shadow-lg shadow-black/40">
           <PicturePanel rsn={rsn} settings={settings} theirTiles={state.theirTiles} onClose={() => setOpen(false)} />
+          {extra}
         </div>
       )}
     </div>
