@@ -31,6 +31,8 @@ new feature must never need them deleted or recorded again. Old recordings keep 
     interacting actor on the rows (17th field): it counts from known attack animations alone;
   - a plugin's settings not recorded (older tapes): its redraw is off (`overlays/hubx`, `drawn` and
     `installedOn`).
+  - no `entityhider` in `rl` (older tapes, or the plugin off): every actor, projectile and graphic shows; no
+    `eh` with it: no actor counts as a friend, party member, pet or dying (`replay3d/entityHider`).
 - Readers ignore fields they don't know. `decodeTapeV2` keeps unknown HUD fields and drops unknown top-level
   keys, and the viewer draws only what it knows.
 - Reel never assumes the site reads a field newer than this site. A field the site doesn't know does nothing.
