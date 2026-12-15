@@ -46,6 +46,73 @@ export interface CullingState {
   cycle?: number;
 }
 
+/** One map chunk's share of a merged block's geometry: its vertices [start, start + count), and their bounds. */
+export interface ChunkPart {
+  start: number;
+  count: number;
+  box: THREE.Box3;
+}
+
+/** How far outside the draw distance (tiles) a chunk must lie to be left out: well over any rounding of the fog's distance. */
+const PART_MARGIN = 0.05;
+
+/**
+ * A merged block's mesh drawn a run of its chunks at a time (`parts`, in the order they lie in its
+ * geometry): the mesh itself, never drawn (it answers rays, which ignore that), then the meshes that draw
+ * the runs, each over the same buffers with its own draw range (ranges set each frame by drawParts). The
+ * runs keep the chunks' order, so they paint exactly as the one draw did; a chunk is left out only when
+ * none of its pixels would show (wholly past the draw distance, where the fog discards every fragment, or
+ * outside the view).
+ */
+export function partedMeshes(mesh: THREE.Mesh, parts: ChunkPart[]): THREE.Mesh[] {
+  if (parts.length < 2) return [mesh];
+  const g = mesh.geometry;
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  // At most every other chunk shown apart: that many runs.
+  const runs: THREE.Mesh[] = [];
+  for (let i = 0; i < Math.ceil(parts.length / 2); i++) {
+    const w = new THREE.BufferGeometry();
+    for (const [n, a] of Object.entries(g.attributes)) w.setAttribute(n, a);
+    w.boundingSphere = g.boundingSphere;
+    w.boundingBox = g.boundingBox;
+    const run = new THREE.Mesh(w, mesh.material);
+    run.renderOrder = mesh.renderOrder;
+    run.raycast = () => {};
+    run.visible = i === 0;
+    runs.push(run);
+  }
+  // Until the first cull: the whole mesh in the first run.
+  runs[0].geometry.setDrawRange(0, parts[parts.length - 1].start + parts[parts.length - 1].count);
+  mesh.visible = false;
+  mesh.userData.parts = parts;
+  mesh.userData.runs = runs;
+  return [mesh, ...runs];
+}
+
+/** Sets a parted mesh's runs to the chunks seen from the focus `f` within `d` tiles and inside `frustum`. */
+export function drawParts(mesh: THREE.Object3D, f: THREE.Vector3, d: number, view: THREE.Frustum): void {
+  const parts = mesh.userData.parts as ChunkPart[];
+  const runs = mesh.userData.runs as THREE.Mesh[];
+  let n = 0;
+  let start = -1;
+  let end = -1;
+  for (const p of parts) {
+    const b = p.box;
+    const dx = Math.max(b.min.x - f.x, 0, f.x - b.max.x);
+    const dz = Math.max(b.min.z - f.z, 0, f.z - b.max.z);
+    if (Math.hypot(dx, dz) > d + PART_MARGIN || !view.intersectsBox(b)) continue;
+    if (start >= 0 && p.start === end) {
+      end += p.count;
+      continue;
+    }
+    if (start >= 0) runs[n++].geometry.setDrawRange(start, end - start);
+    start = p.start;
+    end = p.start + p.count;
+  }
+  if (start >= 0) runs[n++].geometry.setDrawRange(start, end - start);
+  for (let i = 0; i < runs.length; i++) runs[i].visible = i < n;
+}
+
 /** Marks a group whose children carry `userData.level` (their minLevel): hidden above the draw level. */
 export const LEVELLED = 'levelled';
 
@@ -102,14 +169,16 @@ export function createCuller(opts: {
     const bg = scene.background instanceof THREE.Color ? scene.background : null;
     if (bg) mats.opaque.uniforms.fogColor.value.copy(bg);
     const top = levelsDrawn(camera, map, opts.state.roofs);
-    for (const c of opts.mapGroup.children) {
-      const chunk = c.userData.chunk as { x: number; z: number; level?: number; radius?: number } | undefined;
-      if (chunk) c.visible = (chunk.level ?? 0) <= top && Math.hypot(chunk.x - f.x, chunk.z - f.z) - (chunk.radius ?? CHUNK_RADIUS) <= d;
-    }
-    for (const o of scene.children) if (o.userData[LEVELLED]) for (const c of o.children) c.visible = ((c.userData.level as number | undefined) ?? 0) <= top;
     camera.updateMatrixWorld();
     projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projScreen);
+    for (const c of opts.mapGroup.children) {
+      const chunk = c.userData.chunk as { x: number; z: number; level?: number; radius?: number } | undefined;
+      if (chunk) c.visible = (chunk.level ?? 0) <= top && Math.hypot(chunk.x - f.x, chunk.z - f.z) - (chunk.radius ?? CHUNK_RADIUS) <= d;
+      // A merged block's chunks: only those with a pixel to show.
+      if (c.visible) for (const m of c.children) if (m.userData.parts) drawParts(m, f, d, frustum);
+    }
+    for (const o of scene.children) if (o.userData[LEVELLED]) for (const c of o.children) c.visible = ((c.userData.level as number | undefined) ?? 0) <= top;
     for (const root of opts.actorRoots()) {
       const p = root.position;
       sphere.center.set(p.x, p.y + 1, p.z);

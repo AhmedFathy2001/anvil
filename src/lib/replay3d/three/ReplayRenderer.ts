@@ -19,7 +19,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Model } from '../rs/model/Model';
 import type { TextureLoader } from '../rs/texture/TextureLoader';
 import { addModel, newPair, UNITS_PER_TILE } from './geometry';
-import { createCuller, DRAW_DISTANCE, type CullingState } from './culling';
+import { createCuller, DRAW_DISTANCE, partedMeshes, type ChunkPart, type CullingState } from './culling';
 import { DEFAULT_ANISOTROPIC, RENDER_ORDER_DECAL, RENDER_ORDER_MAP, sceneMaterials, setTextureFiltering, type TextureArray } from './materials';
 import { CHUNK_TILES, type BuiltScene } from './sceneMesh';
 
@@ -135,6 +135,9 @@ interface MapBlock {
   radius: number;
   opaque: THREE.BufferGeometry | null;
   decal: THREE.BufferGeometry | null;
+  /** Where each merged chunk's vertices lie in `opaque` and `decal`, and its bounds (culling.ts partedMeshes). */
+  opaqueParts: ChunkPart[];
+  decalParts: ChunkPart[];
 }
 
 /** A built map's merged blocks, made once per map (a map shown again reuses them). */
@@ -178,21 +181,34 @@ export function* mergedBlocksSteps(built: BuiltScene): Generator<void, MapBlock[
     const x1 = Math.max(...xs) + CHUNK_TILES / 2;
     const y0 = Math.min(...ys) - CHUNK_TILES / 2;
     const y1 = Math.max(...ys) + CHUNK_TILES / 2;
-    const merge = (geos: (THREE.BufferGeometry | null)[]) => {
+    // The chunks' geometry one after another (mergeGeometries keeps the order), each chunk's run and bounds noted.
+    const merge = (geos: (THREE.BufferGeometry | null)[]): [THREE.BufferGeometry | null, ChunkPart[]] => {
       const list = geos.filter((g): g is THREE.BufferGeometry => !!g);
-      if (list.length <= 1) return list[0] ?? null;
+      const parts: ChunkPart[] = [];
+      let start = 0;
+      for (const g of list) {
+        const count = g.getAttribute('position').count;
+        g.computeBoundingBox();
+        parts.push({ start, count, box: g.boundingBox!.clone() });
+        start += count;
+      }
+      if (list.length <= 1) return [list[0] ?? null, parts];
       const g = mergeGeometries(list, false) ?? null;
       // Its bounds now, a block a step (else the first draw, or each copy made of it, works them all out).
       g?.computeBoundingSphere();
-      return g;
+      return [g, g ? parts : []];
     };
+    const [opaque, opaqueParts] = merge(chunks.map((c) => c.opaque));
+    const [decal, decalParts] = merge(chunks.map((c) => c.decal));
     out.push({
       x: (x0 + x1) / 2,
       z: -(y0 + y1) / 2,
       level,
       radius: Math.hypot(x1 - x0, y1 - y0) / 2,
-      opaque: merge(chunks.map((c) => c.opaque)),
-      decal: merge(chunks.map((c) => c.decal)),
+      opaque,
+      decal,
+      opaqueParts,
+      decalParts,
     });
     yield;
   }
@@ -389,7 +405,10 @@ export class ReplayRenderer {
     for (const b of mergedBlocks(built)) {
       const g = new THREE.Group();
       g.userData.chunk = { x: b.x, z: b.z, level: b.level, radius: b.radius };
-      for (const m of this.blockMeshes(b)) g.add(m);
+      // Each drawn a run of its chunks at a time, leaving out those the draw distance or the view has
+      // no pixel of (culling.ts); the whole mesh stays for rays (groundHit, clickHit, blocked).
+      const meshes = this.blockMeshes(b);
+      for (const m of meshes) for (const x of partedMeshes(m, m.material === this.mats.decal ? b.decalParts : b.opaqueParts)) g.add(x);
       if (g.children.length) this.mapGroup.add(g);
     }
     for (const c of built.chunks) {
