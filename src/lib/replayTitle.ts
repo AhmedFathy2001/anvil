@@ -85,5 +85,8 @@ export async function publicRecordingName(id: number): Promise<{ name: string; r
   const access = await recordingFor(null, id, null, async () => false);
   if (!access || access.visibility !== 'public' || !access.rights.watch) return null;
   const [r] = await db.select({ title: replaySessions.title, raid: replaySessions.raid, startedAt: replaySessions.startedAt, clientKey: replaySessions.clientKey }).from(replaySessions).where(eq(replaySessions.id, id)).limit(1);
-  return r ? { name: recordingTitle({ title: r.title, raid: r.raid, startedAt: r.startedAt, fromStream: fromStreamKey(r.clientKey) }), rsn: access.rsn } : null;
+  if (!r) return null;
+  // Shared by a stream for its live part only: named from that part, never the whole recording's raid or start.
+  if (access.range) return { name: recordingTitle({ title: r.title, raid: null, startedAt: new Date(access.range.fromMs), fromStream: true }), rsn: access.rsn };
+  return { name: recordingTitle({ title: r.title, raid: r.raid, startedAt: r.startedAt, fromStream: fromStreamKey(r.clientKey) }), rsn: access.rsn };
 }

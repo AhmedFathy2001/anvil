@@ -10,7 +10,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { gunzipSync } from 'node:zlib';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -265,6 +265,7 @@ test('shared by the stream: anyone else reads only the part that was live, on ev
   const sess = (await sessionsOf(who.userId))[0];
   const live0 = start;
   const live1 = start + 59 * BATCH_MS + 1_200;
+  const range = { fromMs: live0, toMs: live1 };
   assert.deepEqual([sess.visibility, sess.shareFromMs, sess.shareToMs], ['public', live0, live1], 'shared for the stream’s stretch');
 
   // Who reads what: the owner all of it, anyone else (signed in or not) the stream's stretch.
@@ -309,7 +310,30 @@ test('shared by the stream: anyone else reads only the part that was live, on ev
   assert.ok(!theirs.chunks.some(([seq]) => seq === 0 || seq === 4 || seq === 5));
   assert.ok(theirs.spans.every(([, t]) => t <= live1 - live0));
   assert.deepEqual(theirs.cuts, []);
-  const range = { fromMs: live0, toMs: live1 };
+  // Nothing of the whole recording reaches them: not its raid, name, ticks, length, start, state or a moment off
+  // stream (one in the chunk reaching into the stream, one before it).
+  await db.update(s.replaySessions).set({ raid: 'cox' }).where(eq(s.replaySessions.id, sess.id));
+  const [c2] = await db.select().from(s.replaySessionChunks).where(and(eq(s.replaySessionChunks.sessionId, sess.id), eq(s.replaySessionChunks.seq, 2)));
+  const secret = [live0 - 5_000, 'kill', 'Secret boss off stream', 1];
+  await db.update(s.replaySessionChunks).set({ moments: [...((c2.moments as unknown[]) ?? []), secret] }).where(and(eq(s.replaySessionChunks.sessionId, sess.id), eq(s.replaySessionChunks.seq, 2)));
+  const ownView = (await rs.sessionOverview(who.userId, sess.id))!;
+  assert.equal(ownView.raid, 'cox');
+  assert.ok(JSON.stringify(ownView.moments).includes('Secret boss'), 'the owner sees it');
+  const viewerView = (await rs.sessionOverview(who.userId, sess.id, range))!;
+  const text = JSON.stringify(viewerView);
+  assert.doesNotMatch(text, /Secret boss|cox|Chambers/i, 'no raid or moment from outside');
+  assert.equal(viewerView.raid, null);
+  assert.match(viewerView.name, /^Live stream, /);
+  assert.equal(viewerView.live, false);
+  assert.equal(viewerView.closed, null);
+  assert.ok(viewerView.ticks <= Math.round((live1 - live0) / 600) && viewerView.ticks < ownView.ticks, 'ticks of the stretch only');
+  assert.ok(viewerView.durationMs < ownView.durationMs);
+  assert.equal(Date.parse(viewerView.expiresAt) - Date.parse(viewerView.startedAt), Date.parse(ownView.expiresAt) - Date.parse(ownView.startedAt));
+  assert.equal((await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, sess.id)))[0].raid, 'cox', 'never written back');
+  const { publicRecordingName } = await import('../src/lib/replayTitle.ts');
+  const card = (await publicRecordingName(sess.id))!;
+  assert.match(card.name, /^Live stream, /);
+  assert.doesNotMatch(card.name, /Chambers|cox/i);
   const win = await rs.sessionWindow(who.userId, sess.id, 0, 300_000, range);
   assert.ok(win && win !== 'too-big');
   const wms = win.replay.frames.map((f) => f[0] as number);

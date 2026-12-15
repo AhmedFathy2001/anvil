@@ -459,6 +459,29 @@ function toMine(r: typeof replaySessions.$inferSelect, now: number): MySession {
   };
 }
 
+/**
+ * A recording's row as someone it was shared with for a stretch sees it (lib/recordingAccess ShareRange): every
+ * field from the stretch alone, never the whole recording's (its raid, ticks, length, start or state). Its name
+ * is its owner's title, else a stream's default for the stretch's date, else the raid the stretch shows.
+ */
+function rangedRow(r: typeof replaySessions.$inferSelect, range: ShareRange, chunks: readonly { fromMs: number; toMs: number; bytes: number; moments: unknown }[]): MySession {
+  const raid = sessionRaidOf(null, chunks.map((c) => c.moments));
+  const from = new Date(range.fromMs);
+  return {
+    id: r.id,
+    name: recordingTitle({ title: r.title, raid, startedAt: from, fromStream: true }),
+    title: r.title ?? null,
+    raid,
+    startedAt: from.toISOString(),
+    durationMs: Math.max(0, range.toMs - range.fromMs),
+    ticks: Math.round(Math.max(0, range.toMs - range.fromMs) / 600),
+    bytes: chunks.reduce((n, c) => n + c.bytes, 0),
+    live: false,
+    expiresAt: new Date(range.fromMs + SESSION_RETENTION_MS).toISOString(),
+    closed: null,
+  };
+}
+
 /** Your sessions, newest first. */
 export async function mySessions(userId: number, limit = 100): Promise<MySession[]> {
   const now = Date.now();
@@ -560,8 +583,9 @@ export async function sessionOverview(userId: number, id: number, range: ShareRa
     }
   }
   // The raid as the chunks show it (ToA's level), for sessions named before it was read.
-  const raid = sessionRaidOf(row.raid, chunks.map((c) => c.moments));
-  if (raid !== row.raid) {
+  // (Not through a range: what it reads there is the stretch's, never the recording's.)
+  const raid = range ? row.raid : sessionRaidOf(row.raid, chunks.map((c) => c.moments));
+  if (!range && raid !== row.raid) {
     await db.update(replaySessions).set({ raid }).where(and(eq(replaySessions.id, id), eq(replaySessions.userId, userId)));
     row.raid = raid;
   }
@@ -582,10 +606,8 @@ export async function sessionOverview(userId: number, id: number, range: ShareRa
     if (prev && f - prev[1] <= 2_000) prev[1] = Math.max(prev[1], t);
     else spans.push([f, t]);
   }
-  const mine = toMine(row, Date.now());
   return {
-    ...mine,
-    ...(range ? { startedAt: new Date(range.fromMs).toISOString(), durationMs: Math.max(0, range.toMs - range.fromMs), bytes: chunks.reduce((n, c) => n + c.bytes, 0) } : {}),
+    ...(range ? rangedRow(row, range, chunks) : toMine(row, Date.now())),
     spans,
     moments: sessionMoments(chunks.map((c) => c.moments), start),
     areas: sessionAreas(chunks.map((c) => c.moments), start),
