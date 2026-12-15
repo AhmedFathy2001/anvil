@@ -1,4 +1,6 @@
 import { parseStamp } from '@/lib/dbTime';
+import { eventTypeOpen } from '@/lib/eventTypeRollout';
+import { EVENT_TYPE_HELD_ERROR, formatKeyForBoard } from '@/lib/eventTypeRolloutRules';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { modeBonusFor } from '@/lib/gameModes/engine';
 import { eventHasStarted } from '@/lib/completionGate';
@@ -616,6 +618,14 @@ export async function PATCH(
       return NextResponse.json({ error: rulesResult.error }, { status: 400 });
     }
     const resolvedRules = rulesResult.rules;
+    // Switching into an event type staff are still trying on a few clans (lib/eventTypeRollout).
+    {
+      const target = formatKeyForBoard({ format, scoringMode: resolvedScoringMode, rules: resolvedRules, teamPlacement: event.teamPlacement });
+      const current = formatKeyForBoard({ format: event.format, scoringMode: event.scoringMode, rules: event.rules, teamPlacement: event.teamPlacement });
+      if (target !== current && !(await eventTypeOpen(target, event.clanId))) {
+        return NextResponse.json({ error: EVENT_TYPE_HELD_ERROR }, { status: 403 });
+      }
+    }
     {
       const before = parseEventRules(event.rules).raceHideAhead;
       const after = parseEventRules(resolvedRules).raceHideAhead;
@@ -884,6 +894,21 @@ export async function PATCH(
         { error: 'Someone has already entered more than one character, so their fees would no longer match. Change this before anyone does.' },
         { status: 409 },
       );
+    }
+  }
+  // Event type rollout (lib/eventTypeRollout): a rules change (a game mode's key) or team placement
+  // ('solo') can turn this board into another picker card. Judged on what will be stored.
+  if ('rules' in updates || 'teamPlacement' in updates) {
+    const final = {
+      format: existing.format,
+      scoringMode: existing.scoringMode,
+      rules: 'rules' in updates ? (updates.rules as string | null) : existing.rules,
+      teamPlacement: 'teamPlacement' in updates ? updates.teamPlacement : existing.teamPlacement,
+    };
+    const target = formatKeyForBoard(final);
+    const current = formatKeyForBoard({ format: existing.format, scoringMode: existing.scoringMode, rules: existing.rules, teamPlacement: existing.teamPlacement });
+    if (target !== current && !(await eventTypeOpen(target, existing.clanId))) {
+      return NextResponse.json({ error: EVENT_TYPE_HELD_ERROR }, { status: 403 });
     }
   }
   const finalStart = 'startDate' in body ? (body.startDate as string | null) : existing.startDate;
