@@ -58,6 +58,8 @@ const WHAT: Record<string, string> = {
   platform_boost_gifted: 'Clan boost gift set',
   // The recording module's switch and its testers (/staff/recording, lib/recordingSwitch).
   platform_recording_switch: 'Recording and live switch changed',
+  // Who may create each kind of event (/staff/rollouts, lib/eventTypeRollout).
+  platform_event_type_rollout: 'Event type rollout changed',
   platform_boost_gift_cleared: 'Clan boost gift cleared',
   // The unmatched Gumroad purchases inbox (/staff/subscriptions, lib/unmatchedPurchaseActions).
   platform_purchase_attached: 'Unmatched purchase attached',

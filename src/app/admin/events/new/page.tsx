@@ -14,14 +14,14 @@ import { getClanDisplayName } from '@/lib/pluginConfig';
 import ClanLink from '@/components/ClanLink';
 import GuideLink from '@/components/GuideLink';
 import ItemSlot from '@/components/ItemSlot';
-import { getClanFeatures } from '@/lib/clanFeatures';
+import { offeredFormats } from '@/lib/eventTypeRollout';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { parseGapPrefill, type GapPrefill } from '@/lib/gapPrefill';
 import { getSetting } from '@/lib/settings';
 import { getCofferBalance } from '@/lib/coffer';
 import { bingoChannelReady } from '@/lib/discord';
 import { HCW_COFFER_SETTING_KEY } from '@/lib/competitionGame';
-import { FORMAT_CARDS, FORMAT_GROUP_BLURB, findFormat, type FormatCard } from '@/lib/formatCatalog';
+import { FORMAT_GROUP_BLURB, findFormat, type FormatCard } from '@/lib/formatCatalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,8 +36,8 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
   // From the schedule's "Fill the gap": the empty stretch, carried through the format pick into the form.
   const gap = parseGapPrefill(sp.start, sp.end);
   const gapQuery = gap ? `&start=${gap.start}${gap.end ? `&end=${gap.end}` : ''}` : '';
-  const features = await getClanFeatures(clan.id);
-  const offered = FORMAT_CARDS.filter((f) => !f.feature || features.on(f.feature));
+  // Its Features switches, and event types staff are still trying on a few clans (lib/eventTypeRollout).
+  const { offered, featureHidden } = await offeredFormats(clan.id);
   const picked = findFormat(sp.format);
   const chosen = picked && offered.includes(picked) ? picked : null;
   // Formats behind a switched-off feature used to just not be there, and the reason lived on a page the
@@ -51,7 +51,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
       <FormatPicker
         cards={offered}
         // Weeklies are not "switched off" for a creator space; they do not exist there.
-        hidden={FORMAT_CARDS.filter((f) => !offered.includes(f) && !(creator && f.feature === 'weekly')).map((f) => f.name)}
+        hidden={featureHidden.filter((f) => !(creator && f.feature === 'weekly')).map((f) => f.name)}
         creator={creator}
         gap={gap}
       />

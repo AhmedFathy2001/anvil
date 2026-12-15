@@ -4,13 +4,15 @@
 //
 // A creator space and a clan are DIFFERENT shapes, not one page with parts hidden:
 //
-//   space   Event, Board & play, Viewers, Sign-ups, Teams, Prizes, Rules, Chat, Stream, More
-//   clan    Event, Board & play, Entry & co-hosts, Sign-ups, Teams, Prizes, Rules, Chat, Staff, (Stream), More
+//   space   Event, Board & play, Viewers, Sign-ups and prizes, Teams, Rules, Chat, Stream, More
+//   clan    Event, Board & play, Entry & co-hosts, Sign-ups and prizes, Teams, Rules, Chat, Staff, (Stream), More
 //
 // Sign-ups and Teams are the journey from signing up to playing on a team (lib/joinFlow). They were
 // one "Joining & teams" section, and hosts could not find the sign-up dates, the form or the fee in
-// it, so each is a section named for what people look for. Prizes is a section too: what each place
-// wins is set on the event's Prizes page (one editor), and this section says what is set and opens it.
+// it, so each is a section named for what people look for. Prizes sit with the entry fee that pays
+// for them, under Sign-ups and prizes: what each place wins is set on the event's Prizes page (one
+// editor), and that section says what is set and opens it. A weekly competition enters the roster
+// as it stands, so it has no sign-up, team or prize sections at all.
 //
 // The order is the order a host needs them, matching the guide strip: what the event is and when it
 // runs, how its board opens, who can get in, the rules they play by, how they talk, who helps run it.
@@ -19,7 +21,7 @@
 //
 // The same panels back both where they mean the same thing; the words are the host's.
 
-export type SettingsTab = 'event' | 'mode' | 'board' | 'rules' | 'access' | 'signups' | 'joining' | 'prizes' | 'chat' | 'staff' | 'stream' | 'more';
+export type SettingsTab = 'event' | 'mode' | 'board' | 'rules' | 'access' | 'signups' | 'joining' | 'chat' | 'staff' | 'stream' | 'more';
 
 /** A game mode a board is (lib/gameModes/rules GameModeKey), as a type-only copy: this file stays import-free. */
 export type SettingsGameMode = 'battleship' | 'territory' | 'elimination' | 'snakes';
@@ -33,6 +35,8 @@ export interface SettingsKind {
   streams: boolean;
   /** A goals board (lib/goalBoards): one player, no entry, staff or chat to set. */
   goals?: boolean;
+  /** A weekly competition (SOTW, BOTW, EHB): the roster as it stands, so no sign-ups, teams or prizes here. */
+  weekly?: boolean;
   /** The board is a game mode (lib/gameModes): its rules get a section of their own, after Event. */
   mode?: SettingsGameMode | null;
 }
@@ -58,9 +62,8 @@ const BLURB: Record<SettingsTab, (kind: SettingsKind) => string> = {
           : 'The rounds, how many teams go out in each, and where knocked-out players go.',
   board: () => 'When tiles are revealed, how they open, who sees the standings, and which game-mode worlds count.',
   access: (k) => (k.creator ? 'Who can see this event and who can join it, by their channel or role.' : 'Who can see and enter this event, and any clans you co-host it with.'),
-  signups: () => 'When sign-ups open and close, the form, who gets in, and the entry fee.',
+  signups: () => 'When sign-ups open and close, the form, who gets in, the entry fee, and what each place wins.',
   joining: () => 'How teams are made, and how many characters each person brings.',
-  prizes: () => 'What each place wins, and the prize pool it comes from.',
   rules: () => 'The rules your players follow, and posting them to Discord.',
   chat: () => 'The board’s chat in the plugin, who reads team chats, pausing it, and the drops feed in game chat.',
   staff: () => 'The people who help run this event: board editors and treasurers.',
@@ -68,7 +71,7 @@ const BLURB: Record<SettingsTab, (kind: SettingsKind) => string> = {
   more: () => 'Copy this event, save it as a template, share the board, or delete it.',
 };
 
-const SLUG: Record<SettingsTab, string> = { event: '', mode: 'mode', board: 'board', rules: 'rules', access: 'access', signups: 'signups', joining: 'joining', prizes: 'prizes', chat: 'chat', staff: 'staff', stream: 'stream', more: 'more' };
+const SLUG: Record<SettingsTab, string> = { event: '', mode: 'mode', board: 'board', rules: 'rules', access: 'access', signups: 'signups', joining: 'joining', chat: 'chat', staff: 'staff', stream: 'stream', more: 'more' };
 
 /**
  * BOARD & RULES. How the board plays (its game mode, how tiles open, standings, worlds), its rulebook
@@ -102,17 +105,16 @@ function allTabsFor(kind: SettingsKind): TabInfo[] {
   if (kind.goals) return [t('event', 'Board'), t('board', 'Play'), t('rules', 'Rules'), t('stream', 'Stream')];
   // A game mode is what the board IS, so its rules come straight after what the event is.
   const mode = kind.mode ? [t('mode', MODE_LABEL[kind.mode])] : [];
+  const joining = kind.weekly ? [] : [t('signups', 'Sign-ups and prizes'), t('joining', 'Teams')];
   if (kind.creator) {
-    return [t('event', 'Event'), ...mode, t('board', 'Board & play'), t('access', 'Viewers'), t('signups', 'Sign-ups'), t('joining', 'Teams'), t('prizes', 'Prizes'), t('rules', 'Rules'), t('chat', 'Chat'), t('stream', 'Stream'), t('more', 'More')];
+    return [t('event', 'Event'), ...mode, t('board', 'Board & play'), t('access', 'Viewers'), ...joining, t('rules', 'Rules'), t('chat', 'Chat'), t('stream', 'Stream'), t('more', 'More')];
   }
   return [
     t('event', 'Event'),
     ...mode,
     t('board', 'Board & play'),
     t('access', 'Entry & co-hosts'),
-    t('signups', 'Sign-ups'),
-    t('joining', 'Teams'),
-    t('prizes', 'Prizes'),
+    ...joining,
     t('rules', 'Rules'),
     t('chat', 'Chat'),
     t('staff', 'Staff'),
@@ -204,7 +206,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: 'prizes',
     label: 'Prizes',
     keywords: ['prizes', 'prize', 'prize pool', 'pool', 'split', 'places', 'first place', 'winnings', 'rewards', 'coffer', 'gp'],
-    tab: 'prizes',
+    tab: 'signups',
   },
   { id: 'accounts', label: 'Characters per person', keywords: ['alts', 'accounts', 'characters', 'multiple accounts', 'per person'], tab: 'joining' },
   { id: 'rulebook', label: 'Rules and Discord announcement', keywords: ['rules', 'rulebook', 'house rules', 'shared accounts', 'post rules', 'discord rules', 'announcement', 'cheating'], tab: 'rules' },

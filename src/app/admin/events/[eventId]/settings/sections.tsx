@@ -265,6 +265,8 @@ export async function JoiningSection({ s }: { s: Loaded }) {
           initialSlot={event.accountSlotMode === 'per-account' ? 'per-account' : 'per-person'}
           started={started}
           solo={solo}
+          initialFeeMode={event.feeMode === 'per-account' ? 'per-account' : 'per-person'}
+          hasFee={(event.signupFee ?? 0) > 0}
         />
       </div>
     </>
@@ -325,11 +327,11 @@ export async function PrizesSection({ s }: { s: Loaded }) {
           {pool.cofferFunded > 0 ? ` and ${pool.cofferFunded.toLocaleString()} gp from the coffer` : ''}.
         </p>
         <p className="mt-2 text-[13px] text-text-muted">
-          The entry fee and gp you add are under{' '}
+          The entry fee and gp you add are{' '}
           <ClanLink href={`/admin/events/${id}/settings#fee`} className="text-gold hover:underline underline-offset-2">
-            Sign-ups, Entry fee
+            under Entry fee
           </ClanLink>
-          . Paying the winners is on the{' '}
+          , above. Paying the winners is on the{' '}
           <ClanLink href={`/admin/events/${id}/payouts`} className="text-gold hover:underline underline-offset-2">
             Prizes page
           </ClanLink>

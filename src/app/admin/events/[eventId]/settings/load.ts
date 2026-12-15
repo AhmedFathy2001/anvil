@@ -33,9 +33,10 @@ export async function loadSettings(rawId: string) {
  * Which shape of Settings this host and board get (lib/eventSettingsTabs). One function, so the page's
  * sections and the layout's jump strip can never disagree.
  */
-export function settingsKindFor(clan: Parameters<typeof isGoalsHost>[0] & Parameters<typeof isCreatorSpace>[0] & Parameters<typeof streamsEvents>[0], event: { rules: string | null }): SettingsKind {
+export function settingsKindFor(clan: Parameters<typeof isGoalsHost>[0] & Parameters<typeof isCreatorSpace>[0] & Parameters<typeof streamsEvents>[0], event: { rules: string | null; format?: string | null }): SettingsKind {
   const goals = isGoalsHost(clan);
-  return { creator: isCreatorSpace(clan), streams: streamsEvents(clan) || goals, goals, mode: goals ? null : gameModeOf(parseEventRules(event.rules)) };
+  const weekly = ['sotw', 'botw', 'eff'].includes(event.format ?? '');
+  return { creator: isCreatorSpace(clan), streams: streamsEvents(clan) || goals, goals, weekly, mode: goals ? null : gameModeOf(parseEventRules(event.rules)) };
 }
 
 /** The board's own tiles (combo parts left out), for the tabs that read them. */

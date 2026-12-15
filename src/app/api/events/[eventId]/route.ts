@@ -1,4 +1,6 @@
 import { parseStamp } from '@/lib/dbTime';
+import { eventTypeOpen } from '@/lib/eventTypeRollout';
+import { EVENT_TYPE_HELD_ERROR, formatKeyForBoard } from '@/lib/eventTypeRolloutRules';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { modeBonusFor } from '@/lib/gameModes/engine';
 import { eventHasStarted } from '@/lib/completionGate';
@@ -13,10 +15,10 @@ import { db } from '@/db';
 import { releaseEventTilePools, tileCofferMoney } from '@/lib/coffer';
 import { tileDeleteNeedsTreasurer } from '@/lib/challengePrizes';
 import { postEventRules } from '@/lib/eventRulesPost';
-import { clanAuditLog, clans, events, tiles, teams, completions } from '@/db/schema';
+import { clanAuditLog, clans, eventSignups, events, tiles, teams, completions } from '@/db/schema';
 import { eventBoardTiles } from '@/lib/comboSql';
 import { nestParts, withoutParts } from '@/lib/combo';
-import { eq, inArray, and, count, not, sql } from 'drizzle-orm';
+import { eq, inArray, and, count, not, sql, ne, isNotNull } from 'drizzle-orm';
 import { log } from '@/lib/logger';
 import { startLinesWaiting, takePreStartReads } from '@/lib/startLine';
 import { START_HOLD_STEP_MS } from '@/lib/startHoldRules';
@@ -616,6 +618,14 @@ export async function PATCH(
       return NextResponse.json({ error: rulesResult.error }, { status: 400 });
     }
     const resolvedRules = rulesResult.rules;
+    // Switching into an event type staff are still trying on a few clans (lib/eventTypeRollout).
+    {
+      const target = formatKeyForBoard({ format, scoringMode: resolvedScoringMode, rules: resolvedRules, teamPlacement: event.teamPlacement });
+      const current = formatKeyForBoard({ format: event.format, scoringMode: event.scoringMode, rules: event.rules, teamPlacement: event.teamPlacement });
+      if (target !== current && !(await eventTypeOpen(target, event.clanId))) {
+        return NextResponse.json({ error: EVENT_TYPE_HELD_ERROR }, { status: 403 });
+      }
+    }
     {
       const before = parseEventRules(event.rules).raceHideAhead;
       const after = parseEventRules(resolvedRules).raceHideAhead;
@@ -830,6 +840,14 @@ export async function PATCH(
     }
     updates.accountSlotMode = body.accountSlotMode;
   }
+  // A fee per person, or one per character entered (lib/eventSignupSubmit). Was set only by the
+  // create form, so a host who picked wrong had no way back.
+  if ('feeMode' in body) {
+    if (body.feeMode !== 'per-person' && body.feeMode !== 'per-account') {
+      return NextResponse.json({ error: "feeMode must be 'per-person' or 'per-account'" }, { status: 400 });
+    }
+    updates.feeMode = body.feeMode;
+  }
 
   if (Object.keys(updates).length === 0) {
     return NextResponse.json({ error: 'No fields to update' }, { status: 400 });
@@ -851,7 +869,7 @@ export async function PATCH(
   }
   // Multi-account config is a pre-start decision — it drives team formation and scoring rollups, so
   // block edits once the event has started or force-ended (mirrors change-mode's pre-start gate).
-  if ('accountSlotMode' in body || 'maxAccountsPerPerson' in body) {
+  if ('accountSlotMode' in body || 'maxAccountsPerPerson' in body || 'feeMode' in body) {
     const now = new Date().toISOString();
     const started = !!existing.startDate && existing.startDate <= now;
     if (started || existing.forceEndedAt) {
@@ -859,6 +877,38 @@ export async function PATCH(
         { error: 'Account settings can only change before the event starts.' },
         { status: 409 },
       );
+    }
+  }
+  // Fees are owed per sign-up row: once someone has entered two characters, switching would leave
+  // their fees wrong (one owed where two are, or the reverse). Until then nobody's fee changes.
+  if ('feeMode' in body && body.feeMode !== (existing.feeMode ?? 'per-person')) {
+    const multi = await db
+      .select({ userId: eventSignups.userId })
+      .from(eventSignups)
+      .where(and(eq(eventSignups.eventId, id), ne(eventSignups.status, 'withdrawn'), isNotNull(eventSignups.userId)))
+      .groupBy(eventSignups.userId)
+      .having(sql`count(*) > 1`)
+      .limit(1);
+    if (multi.length > 0) {
+      return NextResponse.json(
+        { error: 'Someone has already entered more than one character, so their fees would no longer match. Change this before anyone does.' },
+        { status: 409 },
+      );
+    }
+  }
+  // Event type rollout (lib/eventTypeRollout): a rules change (a game mode's key) or team placement
+  // ('solo') can turn this board into another picker card. Judged on what will be stored.
+  if ('rules' in updates || 'teamPlacement' in updates) {
+    const final = {
+      format: existing.format,
+      scoringMode: existing.scoringMode,
+      rules: 'rules' in updates ? (updates.rules as string | null) : existing.rules,
+      teamPlacement: 'teamPlacement' in updates ? updates.teamPlacement : existing.teamPlacement,
+    };
+    const target = formatKeyForBoard(final);
+    const current = formatKeyForBoard({ format: existing.format, scoringMode: existing.scoringMode, rules: existing.rules, teamPlacement: existing.teamPlacement });
+    if (target !== current && !(await eventTypeOpen(target, existing.clanId))) {
+      return NextResponse.json({ error: EVENT_TYPE_HELD_ERROR }, { status: 403 });
     }
   }
   const finalStart = 'startDate' in body ? (body.startDate as string | null) : existing.startDate;
