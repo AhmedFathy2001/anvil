@@ -95,19 +95,19 @@ interface EventFormProps {
 const POOL_MODES: Mode[] = ['showdown', 'luckydraw', 'bounty', 'ladder'];
 
 const POOL_PRESETS: { mode: Mode; label: string; blurb: string }[] = [
-  { mode: 'luckydraw', label: 'Lucky draw', blurb: 'Teams · a random draw opens tasks on a timer' },
-  { mode: 'showdown', label: 'Showdown', blurb: 'Teams · each task opens at a time you set' },
-  { mode: 'bounty', label: 'Bounty hunt', blurb: 'Teams · one task at a time, first to finish claims it' },
-  { mode: 'ladder', label: 'Ladder', blurb: 'Individuals · a rotating pool ranked on one leaderboard' },
+  { mode: 'luckydraw', label: 'Lucky draw', blurb: 'Teams: a random draw opens tasks on a timer' },
+  { mode: 'showdown', label: 'Showdown', blurb: 'Teams: each task opens at a time you set' },
+  { mode: 'bounty', label: 'Bounty hunt', blurb: 'Teams: one task at a time, first to finish claims it' },
+  { mode: 'ladder', label: 'Ladder', blurb: 'Individuals: a rotating pool ranked on one leaderboard' },
 ];
 
 /** The weekly competitions, offered beside the board formats — same page, different table. */
 const WEEKLY_KINDS = [
-  { type: 'skill' as const, label: 'Skill of the Week', chips: 'everyone · xp gained', defaultMetric: 'attack' },
-  { type: 'boss' as const, label: 'Boss of the Week', chips: 'everyone · kills gained', defaultMetric: 'zulrah' },
-  { type: 'efficiency' as const, label: 'Efficiency race', chips: 'everyone · Hours played / Hours bossed', defaultMetric: 'ehp' },
+  { type: 'skill' as const, label: 'Skill of the Week', chips: 'everyone, xp gained', defaultMetric: 'attack' },
+  { type: 'boss' as const, label: 'Boss of the Week', chips: 'everyone, kills gained', defaultMetric: 'zulrah' },
+  { type: 'efficiency' as const, label: 'Efficiency race', chips: 'everyone, hours played or bossed', defaultMetric: 'ehp' },
   // Ranked by drops, not by a hiscores gain: its own fields (components/weekly/HuntFields).
-  { type: 'hunt' as const, label: 'Item hunt', chips: 'everyone · an item or a pet, first or most', defaultMetric: '' },
+  { type: 'hunt' as const, label: 'Item hunt', chips: 'everyone, an item or a pet, first or most', defaultMetric: '' },
 ];
 type WeeklyType = (typeof WEEKLY_KINDS)[number]['type'];
 
@@ -576,7 +576,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
     // here it's the same act: name it, say when it runs, press create.
     if (weeklyType) {
       if (!startDate || !endDate) {
-        setError(isHunt ? 'An item hunt needs a start and an end: only drops between the two count. Pick a window on the right.' : 'A weekly competition always needs an end — it scores the gains between its start and end. Pick a window on the right.');
+        setError(isHunt ? 'An item hunt needs a start and an end: only drops between the two count. Pick a window under When.' : 'A weekly competition always needs an end — it scores the gains between its start and end. Pick a window under When.');
         return;
       }
       if (isHunt && hunt.rule === 'rush' && hunt.rush.targets.length === 0) {
@@ -809,6 +809,23 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
     }
   }
 
+  // The "More options" line: what is set inside the fold, so nobody has to open it to check.
+  const moreBits: string[] = [];
+  if (!weeklyType && mode !== 'territory') {
+    if (startFrom === 'library' || startFrom === 'template') moreBits.push(presetCsv ? `tiles from ${presetCsv.source}` : startFrom === 'library' ? 'a board from the library' : 'one of your templates');
+    else if (startFrom === 'generate') moreBits.push('tasks drawn from the library');
+    else moreBits.push('a blank board');
+  }
+  if (effectivePolicy && !gameMode) {
+    if (firstBonus > 0) moreBits.push(`+${firstBonus} first-team bonus`);
+    if (decayEnabled) moreBits.push(decayMode === 'grow' ? 'points grow' : 'points decay');
+    if (effectivePolicy !== 'bounty' && lockout) moreBits.push('lockout');
+  }
+  if (weeklyType) moreBits.push('which game counts, reminders and guests');
+  else moreBits.push(maxAccounts === 0 ? 'any number of characters each' : maxAccounts > 1 ? `up to ${maxAccounts} characters each` : 'one character each');
+  if (teamBoard && !creator) moreBits.push(useMultiClan ? 'with other clans' : 'just your clan');
+  const moreSummary = moreBits.join(', ').replace(/^./, (c) => c.toUpperCase());
+
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_15rem] lg:gap-6 lg:items-start space-y-5 lg:space-y-0">
@@ -818,117 +835,6 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
               to come from anywhere, so the row goes away rather than offering three no-ops. A territory
               war comes with its own 11 regions, so it has nothing to pick either. */}
           {gameMode && <GameModeDefaults mode={mode} />}
-          {!weeklyType && mode !== 'territory' && (
-          <div>
-            <label className="block text-sm font-medium text-foreground/70 mb-1.5">Start from</label>
-            <div className="flex flex-wrap gap-2">
-              {([
-                ['blank', 'Blank board'],
-                ['library', 'Board library'],
-                ['template', 'Your templates'],
-                ['generate', 'Draw tasks'],
-              ] as const).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => {
-                    setStartFrom(key);
-                    if (key !== 'generate') setDrawn(null);
-                    if (key !== 'template') {
-                      setActivePreset(null);
-                      setPresetLabels(null);
-                    }
-                    // Both the library and a template fill the board through presetCsv; leaving
-                    // either drops what it filled in.
-                    if (key !== 'template' && key !== 'library') setPresetCsv(null);
-                    if (key !== 'library') setLibraryBoardId(null);
-                    if (key === 'library' && startFrom === 'template') setPresetCsv(null);
-                  }}
-                  aria-pressed={startFrom === key}
-                  className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
-                    startFrom === key
-                      ? 'bg-gold/15 border-gold text-gold'
-                      : 'border-card-border text-text-muted hover:border-gold/50'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-          )}
-
-          {startFrom === 'library' && !weeklyType && (
-            <Section title="Board library">
-              <BoardLibraryPicker
-                mode={mode}
-                selectedId={libraryBoardId}
-                onPick={(b) => {
-                  setLibraryBoardId(b.id);
-                  setPresetCsv({ rows: b.tiles, labels: b.tiles.map((r) => r.label ?? ''), source: b.title });
-                  setSize(b.mode === 'classic' ? b.boardSize : b.tiles.length);
-                  // Library grids are square.
-                  setColsPick(null);
-                  setError('');
-                  if (!name.trim() || name === suggestedName) setName(suggestedName);
-                }}
-              />
-            </Section>
-          )}
-
-          {startFrom === 'generate' && !weeklyType && (
-            <Section title="Draw from the task library">
-              <TileLibraryDraw target={expectedTiles} drawn={drawn} onDrawn={setDrawn} />
-            </Section>
-          )}
-
-          {/* Template gallery — one click pre-fills mode + size (+ any saved tiles). */}
-          {startFrom === 'template' && presets.length > 0 && (
-          <div>
-            <label className="block text-sm font-medium text-foreground/70 mb-1.5">Start from a template</label>
-            <div className="grid sm:grid-cols-2 gap-2">
-              {presets.map((p) => {
-                const active = activePreset === p.key;
-                return (
-                  <div key={p.key} className="relative">
-                    <button
-                      type="button"
-                      onClick={() => applyPreset(p)}
-                      className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors ${
-                        active
-                          ? 'bg-gold/20 border-gold'
-                          : 'border-card-border hover:border-gold/50 bg-brown-dark/30'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span aria-hidden className="text-base leading-none">{p.emoji}</span>
-                        <span className={`text-sm font-medium ${active ? 'text-gold' : ''}`}>{p.label}</span>
-                        {p.custom && (
-                          <span className="text-[9px] uppercase tracking-wide px-1 py-0.5 rounded bg-purple-500/20 text-purple-300">
-                            saved
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-text-muted mt-0.5 leading-snug pr-4">{p.blurb}</p>
-                    </button>
-                    {p.custom && p.id != null && (
-                      <button
-                        type="button"
-                        onClick={() => deletePreset(p)}
-                        aria-label={`Delete template ${p.label}`}
-                        className="absolute top-1.5 right-1.5 text-text-muted hover:text-red-400 text-xs px-1"
-                      >
-                        ×
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            <p className="text-xs text-text-muted mt-1.5">Or set it up manually below.</p>
-          </div>
-        )}
-
           <div>
             <label className="block text-sm font-medium text-foreground/70 mb-1.5">
               {weeklyType ? 'Competition name' : 'Event name'}
@@ -981,7 +887,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                       {m.label}
                     </span>
                     <span className="block text-[10px] text-text-muted mt-1 leading-tight">
-                      {m.chips.join(' · ')}
+                      {m.chips.join(', ')}
                     </span>
                   </button>
                 );
@@ -1005,7 +911,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                   Task pool
                 </span>
                 <span className="block text-[10px] text-text-muted mt-1 leading-tight">
-                  points · tasks open over time
+                  points, tasks open over time
                 </span>
               </button>
             </div>
@@ -1076,7 +982,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
 
             {!weeklyOnly && (
               <p className="text-[11px] uppercase tracking-widest text-text-muted mt-4 mb-1.5">
-                Whole clan · no sign-up
+                Whole clan, no sign-up
               </p>
             )}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1229,26 +1135,6 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                   </div>
                 )}
               </div>
-              <div>
-                <label className="block text-sm font-medium text-foreground/70 mb-1.5">Which game counts</label>
-                <CountsOnChoice value={countsOn} onChange={setCountsOn} type={weeklyType} />
-              </div>
-              {/* Only a clan that keeps a Hardcore Worlds coffer can pay in HCW gp, and only on a
-                  competition its Hardcore Worlds players can win. The ladder itself is set on the
-                  competition's page once it exists. */}
-              {hcwCoffer && countsHardcore(countsOn) && prizePots && (
-                <div>
-                  <PrizeCurrencyChoice value={prizeCurrency} onChange={setPrizeCurrencyPick} mainAvailable={prizePots.mainAvailable} hcwAvailable={prizePots.hcwAvailable} />
-                  <p className="mt-1.5 text-xs text-text-muted">
-                    The prizes come out of this pot. You set them on the competition&apos;s page straight after.
-                  </p>
-                </div>
-              )}
-              <CompetitionPingFields value={ping} onChange={setPing} />
-              {!selectedOnly && (
-                <Checkbox checked={includeGuests} onChange={setIncludeGuests} label={isHunt ? 'Guests hunt too' : 'Guests race too'} className="text-sm text-foreground/80" />
-              )}
-              {!isHunt && <WeeklyModeFields value={weeklyMode} onChange={setWeeklyMode} />}
               <div className="rounded-lg border border-gold/25 bg-gold/[0.05] p-3 space-y-3">
                 <Checkbox
                   checked={repeatWeekly}
@@ -1299,602 +1185,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
             </Section>
           )}
 
-          {!weeklyType && mode !== 'territory' && <Section title="Board">
+          <Section title="When">
             <div>
-              {mode === 'classic' ? (
-                <div className="flex flex-wrap items-end gap-3">
-                  <label className="block">
-                    <span className="block text-sm font-medium text-foreground/70 mb-1.5">Columns</span>
-                    <NumberInput
-                      value={gridCols}
-                      onChange={(n) => {
-                        setColsPick(n);
-                        setPresetCsv(null);
-                        setActivePreset(null);
-                        setPresetLabels(null);
-                      }}
-                      min={MIN_GRID_SIDE}
-                      max={Math.max(MIN_GRID_SIDE, Math.min(meta.max, Math.floor(MAX_BOARD_TILES / Math.max(1, size))))}
-                      fallback={size}
-                      required
-                      disabled={!!presetCsv}
-                      aria-label="Columns"
-                      className="w-28 min-h-11 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold disabled:opacity-60"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="block text-sm font-medium text-foreground/70 mb-1.5">Rows</span>
-                    <NumberInput
-                      value={size}
-                      onChange={(n) => {
-                        // Square until the columns are set apart: the columns follow the rows.
-                        setSize(n);
-                        setPresetCsv(null);
-                        setActivePreset(null);
-                        setPresetLabels(null);
-                      }}
-                      min={meta.min}
-                      max={Math.max(meta.min, Math.min(meta.max, colsPick === null ? Math.floor(Math.sqrt(MAX_BOARD_TILES)) : Math.floor(MAX_BOARD_TILES / Math.max(1, colsPick))))}
-                      fallback={meta.default}
-                      required
-                      disabled={!!presetCsv}
-                      aria-label="Rows"
-                      className="w-28 min-h-11 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold disabled:opacity-60"
-                    />
-                  </label>
-                  <span className="pb-2.5 text-sm text-text-muted">
-                    {presetCsv ? `from ${presetCsv.source}` : sizeHelpText}
-                  </span>
-                </div>
-              ) : (
-              <>
-              <label className="block text-sm font-medium text-foreground/70 mb-1.5">{meta.sizeLabel}</label>
-              <div className="flex items-center gap-2">
-                <NumberInput
-                  value={size}
-                  onChange={(n) => {
-                    setSize(n);
-                    setPresetCsv(null);
-                    setActivePreset(null);
-                    setPresetLabels(null);
-                  }}
-                  min={meta.min}
-                  max={meta.max}
-                  fallback={meta.default}
-                  required
-                  disabled={!!presetCsv}
-                  className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold disabled:opacity-60"
-                />
-                <span className="text-sm text-text-muted">
-                  {presetCsv ? `from ${presetCsv.source}` : meta.sizeHelp(size)}
-                </span>
-              </div>
-              </>
-              )}
-            </div>
-          </Section>}
-
-          {/* Reveal-policy config — modes that hide tiles (showdown / lucky draw / bounty) and the
-              ladder's rotation sub-choice. */}
-          {effectivePolicy && !gameMode && (
-            <Section title="Reveal & scoring">
-              {/* The pool card above already asks "How tasks open" for a ladder; this was the same question twice. */}
-              {mode === 'ladder' && !poolActive && (
-                <div>
-                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Task rotation</label>
-                  <Select
-                    value={ladderRotation}
-                    onChange={(v) => setLadderRotation(v as 'interval' | 'bounty' | 'rotating')}
-                    ariaLabel="Task rotation"
-                    options={[
-                      { value: 'interval', label: 'Progressive — new tasks appear on a timer and stay open' },
-                      { value: 'rotating', label: 'A few tiles at a time: each new draw closes the oldest' },
-                      { value: 'bounty', label: 'One at a time — first to finish claims it, next is drawn' },
-                    ]}
-                  />
-                </div>
-              )}
-              <p className="text-xs text-text-muted leading-relaxed">
-                {effectivePolicy === 'scheduled' &&
-                  'Tiles stay hidden until their scheduled time. Set each tile’s reveal moment on the Board, in Edit, in its Schedule, after creating the event.'}
-                {effectivePolicy === 'interval' &&
-                  'Hidden tasks go live automatically on the interval below, starting the moment the event begins, and stay open.'}
-                {effectivePolicy === 'rotating' &&
-                  'A rolling window of open tasks: each draw opens new random tasks and expires the oldest so only the window size stays live.'}
-                {effectivePolicy === 'bounty' &&
-                  'One tile is open at a time. The first team to complete it claims the points and the next bounty is drawn immediately.'}
-              </p>
-              {effectivePolicy === 'rotating' && (
-                <div>
-                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Open tasks at once (window)</label>
-                  <NumberInput
-                    value={windowSize}
-                    onChange={setWindowSize}
-                    min={1}
-                    max={50}
-                    fallback={3}
-                    className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
-                  />
-                </div>
-              )}
-              {(effectivePolicy === 'interval' || effectivePolicy === 'rotating') && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-sm font-medium text-foreground/70 mb-1.5">Minutes between draws</label>
-                    <NumberInput
-                      value={intervalMinutes}
-                      onChange={setIntervalMinutes}
-                      min={5}
-                      max={10080}
-                      fallback={60}
-                      className="w-full bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-foreground/70 mb-1.5">Tiles per draw</label>
-                    <NumberInput
-                      value={batchSize}
-                      onChange={setBatchSize}
-                      min={1}
-                      max={50}
-                      fallback={1}
-                      className="w-full bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
-                    />
-                  </div>
-                </div>
-              )}
-              {(effectivePolicy === 'interval' || effectivePolicy === 'bounty' || effectivePolicy === 'rotating') && (
-                <div>
-                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Draw order</label>
-                  <Select
-                    value={revealOrder}
-                    onChange={(v) => setRevealOrder(v as 'random' | 'sequential')}
-                    ariaLabel="Draw order"
-                    options={[
-                      { value: 'random', label: 'Random — any hidden tile can be next' },
-                      { value: 'sequential', label: 'Board order — tiles appear in position order' },
-                    ]}
-                  />
-                </div>
-              )}
-              {/* Optional tuning, folded: a first board runs fine on none of it, and three more questions
-                  up front read as three more things to get right. The summary says what is set. */}
-              <details className="group/extras rounded-lg border border-card-border bg-brown-dark/20">
-                <summary className="cursor-pointer list-none px-3 py-2.5 flex items-center justify-between text-sm">
-                  <span>
-                    <span className="font-medium">Scoring extras</span>
-                    <span className="text-text-muted">
-                      {' · '}
-                      {[
-                        firstBonus > 0 && `+${firstBonus} first-team bonus`,
-                        decayEnabled && (decayMode === 'grow' ? 'points grow' : 'points decay'),
-                        effectivePolicy !== 'bounty' && lockout && 'lockout',
-                      ]
-                        .filter(Boolean)
-                        .join(', ') || 'none — optional'}
-                    </span>
-                  </span>
-                  <span className="text-text-muted transition-transform group-open/extras:rotate-90" aria-hidden="true">›</span>
-                </summary>
-                <div className="px-3 pb-3 space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-foreground/70 mb-1.5">First-team bonus points</label>
-                <div className="flex items-center gap-2">
-                  <NumberInput
-                    value={firstBonus}
-                    onChange={setFirstBonus}
-                    min={0}
-                    max={100000}
-                    fallback={0}
-                    className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
-                  />
-                  <span className="text-sm text-text-muted">
-                    {firstBonus > 0
-                      ? `First team to finish a tile earns +${firstBonus} on top of its points.`
-                      : '0 = no first-finisher bonus.'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Point value over time — a tile's points slide from 100% toward a target as it ages.
-                  Decay (target < 100) rewards racing; growth (target > 100) rewards clearing older tasks. */}
-              <div>
-                <Checkbox checked={decayEnabled} onChange={setDecayEnabled} label="Point value changes over time" className="text-sm text-foreground/70" />
-                {decayEnabled && (
-                  <div className="mt-2 grid grid-cols-2 gap-3">
-                    <div className="col-span-2">
-                      <label className="block text-xs text-text-muted mb-1">Direction</label>
-                      <Select
-                        value={decayMode}
-                        onChange={(v) => {
-                          const m = v as 'decay' | 'grow';
-                          setDecayMode(m);
-                          // Snap the target into the sensible range for the new direction.
-                          setDecayTargetPct(m === 'grow' ? Math.max(101, decayTargetPct) : Math.min(99, decayTargetPct));
-                        }}
-                        ariaLabel="Point value direction"
-                        options={[
-                          { value: 'decay', label: 'Decay — worth less the longer it’s out' },
-                          { value: 'grow', label: 'Grow — worth more the longer it’s out' },
-                        ]}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-text-muted mb-1">
-                        {decayMode === 'grow' ? 'Cap (% of full points)' : 'Floor (% of full points)'}
-                      </label>
-                      <NumberInput
-                        value={decayTargetPct}
-                        onChange={setDecayTargetPct}
-                        min={decayMode === 'grow' ? 101 : 0}
-                        max={decayMode === 'grow' ? 1000 : 100}
-                        fallback={decayMode === 'grow' ? 150 : 50}
-                        className="w-full bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs text-text-muted mb-1">Hours to reach it</label>
-                      <NumberInput
-                        value={decayHours}
-                        onChange={setDecayHours}
-                        min={1}
-                        max={720}
-                        fallback={24}
-                        className="w-full bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
-                      />
-                    </div>
-                    <p className="col-span-2 text-[11px] text-text-muted leading-relaxed">
-                      A tile completed the moment it’s revealed pays full points, sliding linearly to{' '}
-                      {decayTargetPct}% after {decayHours}h{decayMode === 'decay' && decayTargetPct === 0 ? ' (down to nothing)' : ''}.
-                      Earned points freeze at completion time. Pair with the rotating-window rotation to also
-                      close the task when it ages out.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {/* Lockout — bounty is single-claim by definition, so only offer it on the other modes. */}
-              {effectivePolicy !== 'bounty' && (
-                <Checkbox checked={lockout} onChange={setLockout} label="Locked after the first team: whoever finishes a tile first locks it for everyone else" className="text-sm text-foreground/70" />
-              )}
-                </div>
-              </details>
-            </Section>
-          )}
-
-          {/* Team placement (lib/teamPlacement): where each sign-up lands. On the main path, not in
-              "More options", because it decides how the whole event runs. */}
-          {usePlacement && (
-            <Section title="Team placement">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Team placement">
-                {TEAM_PLACEMENTS.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    role="radio"
-                    aria-checked={placement === p}
-                    onClick={() => setPlacement(p)}
-                    className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
-                      placement === p ? 'border-gold bg-gold/10' : 'border-card-border hover:border-gold/40 bg-brown-dark/30'
-                    }`}
-                  >
-                    <span className={`block text-sm font-medium ${placement === p ? 'text-gold' : ''}`}>{PLACEMENT_META[p].label}</span>
-                    <span className="block text-xs text-text-muted mt-0.5 leading-snug">{PLACEMENT_META[p].short}</span>
-                  </button>
-                ))}
-              </div>
-              <p className="mt-3 text-sm text-text-muted">{PLACEMENT_META[placement].help}</p>
-              {placement === 'auto' && (
-                <div className="mt-3">
-                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Number of teams</label>
-                  <div className="flex items-center gap-2">
-                    <NumberInput
-                      value={teamCount}
-                      onChange={setTeamCount}
-                      min={MIN_AUTO_TEAMS}
-                      max={MAX_AUTO_TEAMS}
-                      fallback={DEFAULT_AUTO_TEAM_COUNT}
-                      className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
-                    />
-                    <span className="text-sm text-text-muted">Named Team 1 to Team {teamCount}. You can rename them later.</span>
-                  </div>
-                </div>
-              )}
-              {placement === 'pick' && (
-                <div className="mt-3">
-                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Most players per team</label>
-                  <div className="flex items-center gap-2">
-                    <NumberInput
-                      value={teamCap}
-                      onChange={setTeamCap}
-                      min={0}
-                      max={1000}
-                      fallback={0}
-                      className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
-                    />
-                    <span className="text-sm text-text-muted">
-                      {teamCap > 0 ? `A team stops taking players at ${teamCap}.` : '0 means no limit.'}
-                    </span>
-                  </div>
-                </div>
-              )}
-            </Section>
-          )}
-
-          {/* Rarely changed: one account per person and one clan are the right answer for nearly
-              every event, so these two sit folded away instead of on the main path. */}
-          {(!weeklyType || teamBoard) && (
-          <details className="group rounded-xl border border-card-border bg-brown-dark/20">
-            <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between text-sm">
-              <span>
-                <span className="font-medium">More options</span>
-                <span className="text-text-muted"> · {maxAccounts === 0 ? 'any number of accounts per person' : maxAccounts > 1 ? `${maxAccounts} accounts per person` : 'one account per person'}{useMultiClan ? ', with other clans' : ', just this clan'}</span>
-              </span>
-              <span className="text-text-muted transition-transform group-open:rotate-90" aria-hidden="true">›</span>
-            </summary>
-            <div className="px-4 pb-4 space-y-5">
-          {/* Accounts-per-person is a sign-up concept; a whole-clan competition enters the roster
-              as it stands, so the section contradicted its own footer. */}
-          {!weeklyType && (
-          <Section title="Entries">
-            <div>
-              <label className="block text-sm font-medium text-foreground/70 mb-1.5">Accounts per person</label>
-              <div className="flex flex-wrap items-center gap-3">
-                {maxAccounts !== 0 && (
-                <NumberInput
-                  value={maxAccounts}
-                  onChange={setMaxAccounts}
-                  min={1}
-                  max={10}
-                  fallback={1}
-                  className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
-                />
-                )}
-                <Checkbox checked={maxAccounts === 0} onChange={(on) => setMaxAccounts(on ? 0 : 2)} label="No limit" />
-                <span className="text-sm text-text-muted">
-                  {maxAccounts === 0
-                    ? 'Each person may enter every account they have.'
-                    : maxAccounts <= 1
-                      ? 'One account each (classic).'
-                      : `Each person may enter up to ${maxAccounts} of their accounts — all on the same team.`}
-                </span>
-              </div>
-            </div>
-
-            {(maxAccounts > 1 || maxAccounts === 0) && (
-              <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Team-size &amp; MVP counting</label>
-                  <Select
-                    value={accountSlotMode}
-                    onChange={(v) => setAccountSlotMode(v as 'per-person' | 'per-account')}
-                    ariaLabel="Team-size and MVP counting"
-                    options={[
-                      { value: 'per-person', label: 'Per person — N accounts = 1 slot; MVP aggregates the person' },
-                      { value: 'per-account', label: 'Per account — N accounts = N slots; MVP lists each account' },
-                    ]}
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Sign-up fee</label>
-                  <Select
-                    value={feeMode}
-                    onChange={(v) => setFeeMode(v as 'per-person' | 'per-account')}
-                    ariaLabel="Sign-up fee mode"
-                    options={[
-                      { value: 'per-person', label: 'Per person — one fee' },
-                      { value: 'per-account', label: 'Per account — a fee per entered account' },
-                    ]}
-                  />
-                </div>
-              </div>
-            )}
-          </Section>
-          )}
-
-          {/* Who plays — a single clan, or several. Team boards only: a whole-clan competition and an
-              individual ladder have no per-clan teams to field. */}
-          {teamBoard && !creator && (
-          <Section title="Who plays">
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setMultiClan(false)}
-                className={`rounded-lg border px-3.5 py-2 text-sm transition-colors ${
-                  !multiClan ? 'border-gold bg-gold/10 text-gold' : 'border-card-border text-text-muted hover:border-gold/40'
-                }`}
-              >
-                Just this clan
-              </button>
-              <button
-                type="button"
-                onClick={() => setMultiClan(true)}
-                className={`rounded-lg border px-3.5 py-2 text-sm transition-colors ${
-                  multiClan ? 'border-gold bg-gold/10 text-gold' : 'border-card-border text-text-muted hover:border-gold/40'
-                }`}
-              >
-                Multiple clans (co-host)
-              </button>
-            </div>
-
-            {multiClan && (
-              <div className="mt-4 space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Invite clans</label>
-                  <div className="flex gap-2">
-                    <div className="flex flex-1 items-center gap-1.5 rounded-lg border border-card-border bg-brown-dark px-3">
-                      <span className="whitespace-nowrap text-sm text-text-dim">/c/</span>
-                      <input
-                        value={coHostInput}
-                        onChange={(e) => setCoHostInput(e.target.value.toLowerCase())}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            addCoHost();
-                          }
-                        }}
-                        placeholder="clan-slug"
-                        className="flex-1 bg-transparent py-2 text-sm text-foreground outline-none"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={addCoHost}
-                      disabled={coHostChecking}
-                      className="rounded-lg border border-gold/40 px-4 py-2 text-sm text-gold transition-colors hover:border-gold disabled:opacity-50"
-                    >
-                      {coHostChecking ? 'Checking…' : 'Add'}
-                    </button>
-                  </div>
-                  {coHostSlugs.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {coHostSlugs.map((slug) => (
-                        <span
-                          key={slug}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-card-border bg-card-bg px-3 py-1 text-sm text-foreground"
-                        >
-                          {slug}
-                          <button
-                            type="button"
-                            onClick={() => setCoHostSlugs(coHostSlugs.filter((s) => s !== slug))}
-                            className="text-text-dim hover:text-red-300"
-                            aria-label={`Remove ${slug}`}
-                          >
-                            &times;
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <p className="mt-1.5 text-xs text-text-muted">
-                    Each clan gets a pending invite. On accept they field their own team, and their staff
-                    can run it — roster, proof, their players&rsquo; fees. You can also invite more later
-                    from the event&rsquo;s Teams tab.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Who holds the cash</label>
-                  <Select
-                    value={cashPolicy}
-                    onChange={(v) => setCashPolicy(v as typeof cashPolicy)}
-                    ariaLabel="Who holds the cash"
-                    options={[
-                      { value: 'host-holds', label: 'Host holds the pot — you collect every fee and pay every winner' },
-                      { value: 'each-settles', label: 'Each clan settles its own — collects its members’ fees, pays its own' },
-                      { value: 'clans-collect-host-pays', label: 'Clans collect → host pays — fees gather into your pot, you pay all winners' },
-                    ]}
-                  />
-                </div>
-              </div>
-            )}
-          </Section>
-          )}
-            </div>
-          </details>
-          )}
-        </div>
-
-        {/* Live preview — what the choices above actually produce. Sticky on wide screens so it
-            stays in view while the config scrolls past it. */}
-        <aside className="lg:sticky lg:top-4 space-y-3">
-          <div className="border border-gold/25 rounded-xl bg-gold/5 p-4">
-            <h3 className="text-[11px] uppercase tracking-widest text-text-muted mb-3">You&apos;ll get</h3>
-
-            {/* A whole-clan competition has no board, no tiles and no teams, so the panel that
-                describes one is simply the wrong answer — it used to keep showing the last board
-                format's diagram, its tile count and its draft steps next to a competition that has
-                none of them. */}
-            {weeklyType ? (
-              <>
-                <div className="flex justify-center py-1 mb-3">
-                  <BoardShape mode="competition" variant="panel" />
-                </div>
-                <p className="text-sm font-medium text-purple-300">
-                  {WEEKLY_KINDS.find((w) => w.type === weeklyType)?.label}
-                </p>
-                <p className="text-xs text-text-muted mt-0.5">{weeklyName(weeklyType, weeklyMetric)}</p>
-
-                <dl className="mt-3 border-t border-gold/15 pt-3 text-xs">
-                  <SpecRow label="Tiles to author" value="none — it scores itself" />
-                  <SpecRow
-                    label="Scoring"
-                    value={isHunt ? (hunt.rule === 'rush' ? 'kills + drop points - deaths' : hunt.rule === 'first' ? 'first to get the drop' : hunt.rule === 'points' ? 'most points by the end' : 'most drops by the end') : weeklyType === 'skill' ? 'xp gained' : weeklyType === 'boss' ? (countRun && runCountSummary(countRun, runCount)?.toLowerCase()) || 'kills gained' : 'hours played / hours bossed gained'}
-                  />
-                  <SpecRow label="Teams" value="none — one leaderboard" />
-                  <SpecRow label="Who's in" value={selectedOnly ? 'only the people you add' : includeGuests ? 'roster + guests' : 'full members only'} />
-                  <SpecRow label="Counts on" value={countsOnSummary(countsOn, weeklyType).countsOn} />
-                  <SpecRow label="Scored from" value={countsOnSummary(countsOn, weeklyType).scoredFrom} />
-                  {prizeCurrency === 'hcw' && <SpecRow label="Prizes" value="Hardcore Worlds gp, from the HCW coffer" />}
-                  <SpecRow label="Sign-up" value={selectedOnly ? 'none — you add them' : 'none — entered at start'} />
-                </dl>
-
-                <ol className="mt-3 border-t border-gold/15 pt-3 space-y-1.5">
-                  {[
-                    isHunt ? 'Nothing to author — drops are counted from the plugin once it starts' : 'Nothing to author — baselines come from the hiscores when it starts',
-                    selectedOnly
-                      ? 'Nobody is entered yet — add the people who race on Participants'
-                      : includeGuests
-                        ? 'Everyone on the roster is entered, guests included'
-                        : 'Every full member is entered; guests sit this one out',
-                    startDate ? 'Leave it — it starts on schedule by itself' : 'Give it a window on the right',
-                  ].map((step, i) => (
-                    <li key={step} className="text-xs text-text-muted leading-relaxed flex gap-2">
-                      <span aria-hidden className="text-gold/70 font-mono">{i + 1}</span>
-                      <span>{step}</span>
-                    </li>
-                  ))}
-                </ol>
-              </>
-            ) : (
-              <>
-            <div className="flex justify-center py-1 mb-3">
-              <BoardShape mode={mode} size={size} cols={gridCols} variant="panel" />
-            </div>
-            <p className="text-sm font-medium text-gold">{meta.label}</p>
-            <p className="text-xs text-text-muted mt-0.5">
-              {presetCsv ? `${presetCsv.labels.length} tiles from ${presetCsv.source}` : sizeHelpText}
-            </p>
-
-            {/* What this format actually costs you in work — the thing you find out the hard way
-                otherwise. Read off the same mode metadata the picker uses. */}
-            <dl className="mt-3 border-t border-gold/15 pt-3 text-xs">
-              <SpecRow label="Tiles to author" value={presetCsv ? 'already written' : String(expectedTiles)} />
-              <SpecRow label="Scoring" value={meta.chips[1]} />
-              <SpecRow
-                label="Teams"
-                value={
-                  meta.chips[0] === 'individual'
-                    ? 'none needed — no draft'
-                    : !usePlacement
-                      ? 'one per clan'
-                      : placement === 'auto'
-                        ? `${teamCount}, balanced as players join`
-                        : placement === 'solo'
-                          ? 'none — everyone on their own'
-                          : placement === 'pick'
-                            ? 'players pick one of yours'
-                            : 'draft, or assign by hand'
-                }
-              />
-              <SpecRow label="Tiles open" value={meta.chips[2]} />
-              <SpecRow label="Entries" value={maxAccounts > 1 ? `up to ${maxAccounts} accounts each` : '1 account each'} />
-            </dl>
-
-            <ol className="mt-3 border-t border-gold/15 pt-3 space-y-1.5">
-              {nextSteps.map((step, i) => (
-                <li key={step} className="text-xs text-text-muted leading-relaxed flex gap-2">
-                  <span aria-hidden className="text-gold/70 font-mono">{i + 1}</span>
-                  <span>{step}</span>
-                </li>
-              ))}
-            </ol>
-              </>
-            )}
-          </div>
-
-          <div className="border border-card-border rounded-xl bg-card-bg p-4">
-            <h3 className="text-[11px] uppercase tracking-widest text-text-muted mb-2">Runs</h3>
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
@@ -2025,7 +1317,716 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                 </span>
               )}
             </p>
+            </div>
+          </Section>
+
+          {!weeklyType && mode !== 'territory' && <Section title="Board">
+            <div>
+              {mode === 'classic' ? (
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="block">
+                    <span className="block text-sm font-medium text-foreground/70 mb-1.5">Columns</span>
+                    <NumberInput
+                      value={gridCols}
+                      onChange={(n) => {
+                        setColsPick(n);
+                        setPresetCsv(null);
+                        setActivePreset(null);
+                        setPresetLabels(null);
+                      }}
+                      min={MIN_GRID_SIDE}
+                      max={Math.max(MIN_GRID_SIDE, Math.min(meta.max, Math.floor(MAX_BOARD_TILES / Math.max(1, size))))}
+                      fallback={size}
+                      required
+                      disabled={!!presetCsv}
+                      aria-label="Columns"
+                      className="w-28 min-h-11 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold disabled:opacity-60"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-sm font-medium text-foreground/70 mb-1.5">Rows</span>
+                    <NumberInput
+                      value={size}
+                      onChange={(n) => {
+                        // Square until the columns are set apart: the columns follow the rows.
+                        setSize(n);
+                        setPresetCsv(null);
+                        setActivePreset(null);
+                        setPresetLabels(null);
+                      }}
+                      min={meta.min}
+                      max={Math.max(meta.min, Math.min(meta.max, colsPick === null ? Math.floor(Math.sqrt(MAX_BOARD_TILES)) : Math.floor(MAX_BOARD_TILES / Math.max(1, colsPick))))}
+                      fallback={meta.default}
+                      required
+                      disabled={!!presetCsv}
+                      aria-label="Rows"
+                      className="w-28 min-h-11 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold disabled:opacity-60"
+                    />
+                  </label>
+                  <span className="pb-2.5 text-sm text-text-muted">
+                    {presetCsv ? `from ${presetCsv.source}` : sizeHelpText}
+                  </span>
+                </div>
+              ) : (
+              <>
+              <label className="block text-sm font-medium text-foreground/70 mb-1.5">{meta.sizeLabel}</label>
+              <div className="flex items-center gap-2">
+                <NumberInput
+                  value={size}
+                  onChange={(n) => {
+                    setSize(n);
+                    setPresetCsv(null);
+                    setActivePreset(null);
+                    setPresetLabels(null);
+                  }}
+                  min={meta.min}
+                  max={meta.max}
+                  fallback={meta.default}
+                  required
+                  disabled={!!presetCsv}
+                  className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold disabled:opacity-60"
+                />
+                <span className="text-sm text-text-muted">
+                  {presetCsv ? `from ${presetCsv.source}` : meta.sizeHelp(size)}
+                </span>
+              </div>
+              </>
+              )}
+            </div>
+          </Section>}
+
+          {/* Team placement (lib/teamPlacement): where each sign-up lands. On the main path, not in
+              "More options", because it decides how the whole event runs. */}
+          {usePlacement && (
+            <Section title="Team placement">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Team placement">
+                {TEAM_PLACEMENTS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    role="radio"
+                    aria-checked={placement === p}
+                    onClick={() => setPlacement(p)}
+                    className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                      placement === p ? 'border-gold bg-gold/10' : 'border-card-border hover:border-gold/40 bg-brown-dark/30'
+                    }`}
+                  >
+                    <span className={`block text-sm font-medium ${placement === p ? 'text-gold' : ''}`}>{PLACEMENT_META[p].label}</span>
+                    <span className="block text-xs text-text-muted mt-0.5 leading-snug">{PLACEMENT_META[p].short}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-3 text-sm text-text-muted">{PLACEMENT_META[placement].help}</p>
+              {placement === 'auto' && (
+                <div className="mt-3">
+                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Number of teams</label>
+                  <div className="flex items-center gap-2">
+                    <NumberInput
+                      value={teamCount}
+                      onChange={setTeamCount}
+                      min={MIN_AUTO_TEAMS}
+                      max={MAX_AUTO_TEAMS}
+                      fallback={DEFAULT_AUTO_TEAM_COUNT}
+                      className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
+                    />
+                    <span className="text-sm text-text-muted">Named Team 1 to Team {teamCount}. You can rename them later.</span>
+                  </div>
+                </div>
+              )}
+              {placement === 'pick' && (
+                <div className="mt-3">
+                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Most players per team</label>
+                  <div className="flex items-center gap-2">
+                    <NumberInput
+                      value={teamCap}
+                      onChange={setTeamCap}
+                      min={0}
+                      max={1000}
+                      fallback={0}
+                      className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
+                    />
+                    <span className="text-sm text-text-muted">
+                      {teamCap > 0 ? `A team stops taking players at ${teamCap}.` : '0 means no limit.'}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </Section>
+          )}
+
+          {/* Everything a first event runs fine without, folded: create asks what it is, its name,
+              when it runs and how teams form. The summary line says what is set in here. */}
+          <details className="group rounded-xl border border-card-border bg-brown-dark/20">
+            <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-3 text-sm">
+              <span className="min-w-0">
+                <span className="block font-medium">More options</span>
+                <span className="block text-xs text-text-muted mt-0.5">{moreSummary}</span>
+              </span>
+              <span className="text-text-muted transition-transform group-open:rotate-90" aria-hidden="true">›</span>
+            </summary>
+            <div className="px-4 pb-4 space-y-5">
+          {!weeklyType && mode !== 'territory' && (
+          <div>
+            <label className="block text-sm font-medium text-foreground/70 mb-1.5">Start from</label>
+            <div className="flex flex-wrap gap-2">
+              {([
+                ['blank', 'Blank board'],
+                ['library', 'Board library'],
+                ['template', 'Your templates'],
+                ['generate', 'Draw tasks'],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setStartFrom(key);
+                    if (key !== 'generate') setDrawn(null);
+                    if (key !== 'template') {
+                      setActivePreset(null);
+                      setPresetLabels(null);
+                    }
+                    // Both the library and a template fill the board through presetCsv; leaving
+                    // either drops what it filled in.
+                    if (key !== 'template' && key !== 'library') setPresetCsv(null);
+                    if (key !== 'library') setLibraryBoardId(null);
+                    if (key === 'library' && startFrom === 'template') setPresetCsv(null);
+                  }}
+                  aria-pressed={startFrom === key}
+                  className={`px-3 py-1.5 text-sm rounded-lg border transition-colors ${
+                    startFrom === key
+                      ? 'bg-gold/15 border-gold text-gold'
+                      : 'border-card-border text-text-muted hover:border-gold/50'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
+          )}
+
+          {startFrom === 'library' && !weeklyType && (
+            <Section title="Board library">
+              <BoardLibraryPicker
+                mode={mode}
+                selectedId={libraryBoardId}
+                onPick={(b) => {
+                  setLibraryBoardId(b.id);
+                  setPresetCsv({ rows: b.tiles, labels: b.tiles.map((r) => r.label ?? ''), source: b.title });
+                  setSize(b.mode === 'classic' ? b.boardSize : b.tiles.length);
+                  // Library grids are square.
+                  setColsPick(null);
+                  setError('');
+                  if (!name.trim() || name === suggestedName) setName(suggestedName);
+                }}
+              />
+            </Section>
+          )}
+
+          {startFrom === 'generate' && !weeklyType && (
+            <Section title="Draw from the task library">
+              <TileLibraryDraw target={expectedTiles} drawn={drawn} onDrawn={setDrawn} />
+            </Section>
+          )}
+
+          {/* Template gallery — one click pre-fills mode + size (+ any saved tiles). */}
+          {startFrom === 'template' && presets.length > 0 && (
+          <div>
+            <label className="block text-sm font-medium text-foreground/70 mb-1.5">Start from a template</label>
+            <div className="grid sm:grid-cols-2 gap-2">
+              {presets.map((p) => {
+                const active = activePreset === p.key;
+                return (
+                  <div key={p.key} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => applyPreset(p)}
+                      className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors ${
+                        active
+                          ? 'bg-gold/20 border-gold'
+                          : 'border-card-border hover:border-gold/50 bg-brown-dark/30'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span aria-hidden className="text-base leading-none">{p.emoji}</span>
+                        <span className={`text-sm font-medium ${active ? 'text-gold' : ''}`}>{p.label}</span>
+                        {p.custom && (
+                          <span className="text-[9px] uppercase tracking-wide px-1 py-0.5 rounded bg-purple-500/20 text-purple-300">
+                            saved
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-text-muted mt-0.5 leading-snug pr-4">{p.blurb}</p>
+                    </button>
+                    {p.custom && p.id != null && (
+                      <button
+                        type="button"
+                        onClick={() => deletePreset(p)}
+                        aria-label={`Delete template ${p.label}`}
+                        className="absolute top-1.5 right-1.5 text-text-muted hover:text-red-400 text-xs px-1"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <p className="text-xs text-text-muted mt-1.5">Or set it up manually below.</p>
+          </div>
+        )}
+
+          {weeklyType && (
+            <Section title="Scoring and reminders">
+              <div>
+                <label className="block text-sm font-medium text-foreground/70 mb-1.5">Which game counts</label>
+                <CountsOnChoice value={countsOn} onChange={setCountsOn} type={weeklyType} />
+              </div>
+              {/* Only a clan that keeps a Hardcore Worlds coffer can pay in HCW gp, and only on a
+                  competition its Hardcore Worlds players can win. The ladder itself is set on the
+                  competition's page once it exists. */}
+              {hcwCoffer && countsHardcore(countsOn) && prizePots && (
+                <div>
+                  <PrizeCurrencyChoice value={prizeCurrency} onChange={setPrizeCurrencyPick} mainAvailable={prizePots.mainAvailable} hcwAvailable={prizePots.hcwAvailable} />
+                  <p className="mt-1.5 text-xs text-text-muted">
+                    The prizes come out of this pot. You set them on the competition&apos;s page straight after.
+                  </p>
+                </div>
+              )}
+              <CompetitionPingFields value={ping} onChange={setPing} />
+              {!selectedOnly && (
+                <Checkbox checked={includeGuests} onChange={setIncludeGuests} label={isHunt ? 'Guests hunt too' : 'Guests race too'} className="text-sm text-foreground/80" />
+              )}
+              {!isHunt && <WeeklyModeFields value={weeklyMode} onChange={setWeeklyMode} />}
+            </Section>
+          )}
+
+          {/* Reveal-policy config — modes that hide tiles (showdown / lucky draw / bounty) and the
+              ladder's rotation sub-choice. */}
+          {effectivePolicy && !gameMode && (
+            <Section title="Reveal & scoring">
+              {/* The pool card above already asks "How tasks open" for a ladder; this was the same question twice. */}
+              {mode === 'ladder' && !poolActive && (
+                <div>
+                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Task rotation</label>
+                  <Select
+                    value={ladderRotation}
+                    onChange={(v) => setLadderRotation(v as 'interval' | 'bounty' | 'rotating')}
+                    ariaLabel="Task rotation"
+                    options={[
+                      { value: 'interval', label: 'Progressive — new tasks appear on a timer and stay open' },
+                      { value: 'rotating', label: 'A few tiles at a time: each new draw closes the oldest' },
+                      { value: 'bounty', label: 'One at a time — first to finish claims it, next is drawn' },
+                    ]}
+                  />
+                </div>
+              )}
+              <p className="text-xs text-text-muted leading-relaxed">
+                {effectivePolicy === 'scheduled' &&
+                  'Tiles stay hidden until their scheduled time. Set each tile’s reveal moment on the Board, in Edit, in its Schedule, after creating the event.'}
+                {effectivePolicy === 'interval' &&
+                  'Hidden tasks go live automatically on the interval below, starting the moment the event begins, and stay open.'}
+                {effectivePolicy === 'rotating' &&
+                  'A rolling window of open tasks: each draw opens new random tasks and expires the oldest so only the window size stays live.'}
+                {effectivePolicy === 'bounty' &&
+                  'One tile is open at a time. The first team to complete it claims the points and the next bounty is drawn immediately.'}
+              </p>
+              {effectivePolicy === 'rotating' && (
+                <div>
+                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Open tasks at once (window)</label>
+                  <NumberInput
+                    value={windowSize}
+                    onChange={setWindowSize}
+                    min={1}
+                    max={50}
+                    fallback={3}
+                    className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
+                  />
+                </div>
+              )}
+              {(effectivePolicy === 'interval' || effectivePolicy === 'rotating') && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-sm font-medium text-foreground/70 mb-1.5">Minutes between draws</label>
+                    <NumberInput
+                      value={intervalMinutes}
+                      onChange={setIntervalMinutes}
+                      min={5}
+                      max={10080}
+                      fallback={60}
+                      className="w-full bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-foreground/70 mb-1.5">Tiles per draw</label>
+                    <NumberInput
+                      value={batchSize}
+                      onChange={setBatchSize}
+                      min={1}
+                      max={50}
+                      fallback={1}
+                      className="w-full bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
+                    />
+                  </div>
+                </div>
+              )}
+              {(effectivePolicy === 'interval' || effectivePolicy === 'bounty' || effectivePolicy === 'rotating') && (
+                <div>
+                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Draw order</label>
+                  <Select
+                    value={revealOrder}
+                    onChange={(v) => setRevealOrder(v as 'random' | 'sequential')}
+                    ariaLabel="Draw order"
+                    options={[
+                      { value: 'random', label: 'Random — any hidden tile can be next' },
+                      { value: 'sequential', label: 'Board order — tiles appear in position order' },
+                    ]}
+                  />
+                </div>
+              )}
+              <div>
+                <label className="block text-sm font-medium text-foreground/70 mb-1.5">First-team bonus points</label>
+                <div className="flex items-center gap-2">
+                  <NumberInput
+                    value={firstBonus}
+                    onChange={setFirstBonus}
+                    min={0}
+                    max={100000}
+                    fallback={0}
+                    className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
+                  />
+                  <span className="text-sm text-text-muted">
+                    {firstBonus > 0
+                      ? `First team to finish a tile earns +${firstBonus} on top of its points.`
+                      : '0 = no first-finisher bonus.'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Point value over time — a tile's points slide from 100% toward a target as it ages.
+                  Decay (target < 100) rewards racing; growth (target > 100) rewards clearing older tasks. */}
+              <div>
+                <Checkbox checked={decayEnabled} onChange={setDecayEnabled} label="Point value changes over time" className="text-sm text-foreground/70" />
+                {decayEnabled && (
+                  <div className="mt-2 grid grid-cols-2 gap-3">
+                    <div className="col-span-2">
+                      <label className="block text-xs text-text-muted mb-1">Direction</label>
+                      <Select
+                        value={decayMode}
+                        onChange={(v) => {
+                          const m = v as 'decay' | 'grow';
+                          setDecayMode(m);
+                          // Snap the target into the sensible range for the new direction.
+                          setDecayTargetPct(m === 'grow' ? Math.max(101, decayTargetPct) : Math.min(99, decayTargetPct));
+                        }}
+                        ariaLabel="Point value direction"
+                        options={[
+                          { value: 'decay', label: 'Decay — worth less the longer it’s out' },
+                          { value: 'grow', label: 'Grow — worth more the longer it’s out' },
+                        ]}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-text-muted mb-1">
+                        {decayMode === 'grow' ? 'Cap (% of full points)' : 'Floor (% of full points)'}
+                      </label>
+                      <NumberInput
+                        value={decayTargetPct}
+                        onChange={setDecayTargetPct}
+                        min={decayMode === 'grow' ? 101 : 0}
+                        max={decayMode === 'grow' ? 1000 : 100}
+                        fallback={decayMode === 'grow' ? 150 : 50}
+                        className="w-full bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-text-muted mb-1">Hours to reach it</label>
+                      <NumberInput
+                        value={decayHours}
+                        onChange={setDecayHours}
+                        min={1}
+                        max={720}
+                        fallback={24}
+                        className="w-full bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
+                      />
+                    </div>
+                    <p className="col-span-2 text-[11px] text-text-muted leading-relaxed">
+                      A tile completed the moment it’s revealed pays full points, sliding linearly to{' '}
+                      {decayTargetPct}% after {decayHours}h{decayMode === 'decay' && decayTargetPct === 0 ? ' (down to nothing)' : ''}.
+                      Earned points freeze at completion time. Pair with the rotating-window rotation to also
+                      close the task when it ages out.
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* Lockout — bounty is single-claim by definition, so only offer it on the other modes. */}
+              {effectivePolicy !== 'bounty' && (
+                <Checkbox checked={lockout} onChange={setLockout} label="Locked after the first team: whoever finishes a tile first locks it for everyone else" className="text-sm text-foreground/70" />
+              )}
+            </Section>
+          )}
+
+          {/* Accounts-per-person is a sign-up concept; a whole-clan competition enters the roster
+              as it stands, so the section contradicted its own footer. */}
+          {!weeklyType && (
+          <Section title="Entries">
+            <div>
+              <label className="block text-sm font-medium text-foreground/70 mb-1.5">Characters per person</label>
+              <div className="flex flex-wrap items-center gap-3">
+                {maxAccounts !== 0 && (
+                <NumberInput
+                  value={maxAccounts}
+                  onChange={setMaxAccounts}
+                  min={1}
+                  max={10}
+                  fallback={1}
+                  className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold"
+                />
+                )}
+                <Checkbox checked={maxAccounts === 0} onChange={(on) => setMaxAccounts(on ? 0 : 2)} label="No limit" />
+                <span className="text-sm text-text-muted">
+                  {maxAccounts === 0
+                    ? 'Each person may enter every character they have.'
+                    : maxAccounts <= 1
+                      ? 'One character each.'
+                      : `Each person may enter up to ${maxAccounts} of their characters, all on the same team.`}
+                </span>
+              </div>
+            </div>
+
+            {(maxAccounts > 1 || maxAccounts === 0) && (
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Team size and MVP</label>
+                  <Select
+                    value={accountSlotMode}
+                    onChange={(v) => setAccountSlotMode(v as 'per-person' | 'per-account')}
+                    ariaLabel="Team size and MVP"
+                    options={[
+                      { value: 'per-person', label: 'Per person: one team spot each, MVP counts the person' },
+                      { value: 'per-account', label: 'Per character: one team spot per character, MVP lists each' },
+                    ]}
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Entry fee for alts</label>
+                  <Select
+                    value={feeMode}
+                    onChange={(v) => setFeeMode(v as 'per-person' | 'per-account')}
+                    ariaLabel="Sign-up fee mode"
+                    options={[
+                      { value: 'per-person', label: 'One fee per person' },
+                      { value: 'per-account', label: 'A fee per character' },
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
+          </Section>
+          )}
+
+          {/* Who plays — a single clan, or several. Team boards only: a whole-clan competition and an
+              individual ladder have no per-clan teams to field. */}
+          {teamBoard && !creator && (
+          <Section title="Who plays">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setMultiClan(false)}
+                className={`rounded-lg border px-3.5 py-2 text-sm transition-colors ${
+                  !multiClan ? 'border-gold bg-gold/10 text-gold' : 'border-card-border text-text-muted hover:border-gold/40'
+                }`}
+              >
+                Just this clan
+              </button>
+              <button
+                type="button"
+                onClick={() => setMultiClan(true)}
+                className={`rounded-lg border px-3.5 py-2 text-sm transition-colors ${
+                  multiClan ? 'border-gold bg-gold/10 text-gold' : 'border-card-border text-text-muted hover:border-gold/40'
+                }`}
+              >
+                Multiple clans (co-host)
+              </button>
+            </div>
+
+            {multiClan && (
+              <div className="mt-4 space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Invite clans</label>
+                  <div className="flex gap-2">
+                    <div className="flex flex-1 items-center gap-1.5 rounded-lg border border-card-border bg-brown-dark px-3">
+                      <span className="whitespace-nowrap text-sm text-text-dim">/c/</span>
+                      <Input
+                        value={coHostInput}
+                        onChange={(e) => setCoHostInput(e.target.value.toLowerCase())}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            addCoHost();
+                          }
+                        }}
+                        placeholder="clan-slug"
+                        aria-label="Clan to invite"
+                        className="flex-1 border-0 bg-transparent px-0 py-2 focus:border-0"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={addCoHost}
+                      disabled={coHostChecking}
+                      className="rounded-lg border border-gold/40 px-4 py-2 text-sm text-gold transition-colors hover:border-gold disabled:opacity-50"
+                    >
+                      {coHostChecking ? 'Checking…' : 'Add'}
+                    </button>
+                  </div>
+                  {coHostSlugs.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {coHostSlugs.map((slug) => (
+                        <span
+                          key={slug}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-card-border bg-card-bg px-3 py-1 text-sm text-foreground"
+                        >
+                          {slug}
+                          <button
+                            type="button"
+                            onClick={() => setCoHostSlugs(coHostSlugs.filter((s) => s !== slug))}
+                            className="text-text-dim hover:text-red-300"
+                            aria-label={`Remove ${slug}`}
+                          >
+                            &times;
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <p className="mt-1.5 text-xs text-text-muted">
+                    Each clan gets a pending invite. On accept they field their own team, and their staff
+                    can run it — roster, proof, their players&rsquo; fees. You can also invite more later
+                    from the event&rsquo;s Teams tab.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-foreground/70 mb-1.5">Who holds the cash</label>
+                  <Select
+                    value={cashPolicy}
+                    onChange={(v) => setCashPolicy(v as typeof cashPolicy)}
+                    ariaLabel="Who holds the cash"
+                    options={[
+                      { value: 'host-holds', label: 'Host holds the pot — you collect every fee and pay every winner' },
+                      { value: 'each-settles', label: 'Each clan settles its own — collects its members’ fees, pays its own' },
+                      { value: 'clans-collect-host-pays', label: 'Clans collect → host pays — fees gather into your pot, you pay all winners' },
+                    ]}
+                  />
+                </div>
+              </div>
+            )}
+          </Section>
+          )}
+            </div>
+          </details>
+        </div>
+
+        {/* Live preview — what the choices above actually produce. Sticky on wide screens so it
+            stays in view while the config scrolls past it. */}
+        <aside className="lg:sticky lg:top-4 space-y-3">
+          <div className="border border-gold/25 rounded-xl bg-gold/5 p-4">
+            <h3 className="text-[11px] uppercase tracking-widest text-text-muted mb-3">You&apos;ll get</h3>
+
+            {/* A whole-clan competition has no board, no tiles and no teams, so the panel that
+                describes one is simply the wrong answer — it used to keep showing the last board
+                format's diagram, its tile count and its draft steps next to a competition that has
+                none of them. */}
+            {weeklyType ? (
+              <>
+                <div className="flex justify-center py-1 mb-3">
+                  <BoardShape mode="competition" variant="panel" />
+                </div>
+                <p className="text-sm font-medium text-purple-300">
+                  {WEEKLY_KINDS.find((w) => w.type === weeklyType)?.label}
+                </p>
+                <p className="text-xs text-text-muted mt-0.5">{weeklyName(weeklyType, weeklyMetric)}</p>
+
+                <dl className="mt-3 border-t border-gold/15 pt-3 text-xs">
+                  <SpecRow label="Tiles to author" value="none — it scores itself" />
+                  <SpecRow
+                    label="Scoring"
+                    value={isHunt ? (hunt.rule === 'rush' ? 'kills + drop points - deaths' : hunt.rule === 'first' ? 'first to get the drop' : hunt.rule === 'points' ? 'most points by the end' : 'most drops by the end') : weeklyType === 'skill' ? 'xp gained' : weeklyType === 'boss' ? (countRun && runCountSummary(countRun, runCount)?.toLowerCase()) || 'kills gained' : 'hours played / hours bossed gained'}
+                  />
+                  <SpecRow label="Teams" value="none — one leaderboard" />
+                  <SpecRow label="Who's in" value={selectedOnly ? 'only the people you add' : includeGuests ? 'roster + guests' : 'full members only'} />
+                  <SpecRow label="Counts on" value={countsOnSummary(countsOn, weeklyType).countsOn} />
+                  <SpecRow label="Scored from" value={countsOnSummary(countsOn, weeklyType).scoredFrom} />
+                  {prizeCurrency === 'hcw' && <SpecRow label="Prizes" value="Hardcore Worlds gp, from the HCW coffer" />}
+                  <SpecRow label="Sign-up" value={selectedOnly ? 'none — you add them' : 'none — entered at start'} />
+                </dl>
+
+                <ol className="mt-3 border-t border-gold/15 pt-3 space-y-1.5">
+                  {[
+                    isHunt ? 'Nothing to author — drops are counted from the plugin once it starts' : 'Nothing to author — baselines come from the hiscores when it starts',
+                    selectedOnly
+                      ? 'Nobody is entered yet — add the people who race on Participants'
+                      : includeGuests
+                        ? 'Everyone on the roster is entered, guests included'
+                        : 'Every full member is entered; guests sit this one out',
+                    startDate ? 'Leave it — it starts on schedule by itself' : 'Pick when it runs, under When',
+                  ].map((step, i) => (
+                    <li key={step} className="text-xs text-text-muted leading-relaxed flex gap-2">
+                      <span aria-hidden className="text-gold/70 font-mono">{i + 1}</span>
+                      <span>{step}</span>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            ) : (
+              <>
+            <div className="flex justify-center py-1 mb-3">
+              <BoardShape mode={mode} size={size} cols={gridCols} variant="panel" />
+            </div>
+            <p className="text-sm font-medium text-gold">{meta.label}</p>
+            <p className="text-xs text-text-muted mt-0.5">
+              {presetCsv ? `${presetCsv.labels.length} tiles from ${presetCsv.source}` : sizeHelpText}
+            </p>
+
+            {/* What this format actually costs you in work — the thing you find out the hard way
+                otherwise. Read off the same mode metadata the picker uses. */}
+            <dl className="mt-3 border-t border-gold/15 pt-3 text-xs">
+              <SpecRow label="Tiles to author" value={presetCsv ? 'already written' : String(expectedTiles)} />
+              <SpecRow label="Scoring" value={meta.chips[1]} />
+              <SpecRow
+                label="Teams"
+                value={
+                  meta.chips[0] === 'individual'
+                    ? 'none needed — no draft'
+                    : !usePlacement
+                      ? 'one per clan'
+                      : placement === 'auto'
+                        ? `${teamCount}, balanced as players join`
+                        : placement === 'solo'
+                          ? 'none — everyone on their own'
+                          : placement === 'pick'
+                            ? 'players pick one of yours'
+                            : 'draft, or assign by hand'
+                }
+              />
+              <SpecRow label="Tiles open" value={meta.chips[2]} />
+              <SpecRow label="Entries" value={maxAccounts > 1 ? `up to ${maxAccounts} characters each` : '1 character each'} />
+            </dl>
+
+            <ol className="mt-3 border-t border-gold/15 pt-3 space-y-1.5">
+              {nextSteps.map((step, i) => (
+                <li key={step} className="text-xs text-text-muted leading-relaxed flex gap-2">
+                  <span aria-hidden className="text-gold/70 font-mono">{i + 1}</span>
+                  <span>{step}</span>
+                </li>
+              ))}
+            </ol>
+              </>
+            )}
+          </div>
+
         </aside>
       </div>
 
