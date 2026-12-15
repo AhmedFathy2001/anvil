@@ -47,11 +47,11 @@ export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui
  * (Party's status numbers draw only then; partyOnly turns an older tape's members into it first); hi: the item under the
  * mouse (Item Stats' tooltip); tz: the streamer's UTC offset in minutes (Chat Timestamps' times as their client shows them);
  * ph: boss phase marks (the stats' splits); dr: the map's own objects gone since it loaded, as `dl` lists those that came
- * (the minimap draws both); eh: Entity Hider's facts per actor (friend, friends chat, clan, party, ignored, someone else's pet,
- * dying), only while the plugin is on, which viewers see anyway as who is hidden (replay3d/entityHider). Never `grp` (the party and instance hashes: co-stream matching only)
+ * (the minimap draws both); ehv: Entity Hider's verdicts (who is hidden, never why: replay3d/entityHider). Never `eh` (an
+ * unreleased Reel build's raw friend, clan, party and ignore facts), `grp` (the party and instance hashes: co-stream matching only)
  * nor `ov` (the drawn overlays: read at upload for the streamer's note and the staff counts, lib/overlayGaps).
  */
-const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'wsi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz', 'fps', 'dr', 'eh']);
+const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'wsi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz', 'fps', 'dr', 'ehv']);
 /** The fields an in-between interface change (`wf`) may carry. */
 const CHANGE_FIELDS = new Set(['cv', 'sl', 'wo', 'pin']);
 const isGroupKey = (k: string) => /^w\d+$/.test(k);
@@ -281,7 +281,8 @@ export function scrubPrivate(
     if (world && pinSwitcherOffset(u.sl)) changed = true;
     // The party and instance hashes serve co-stream matching on live only, and the drawn overlays (`ov`) only the
     // streamer's note and the staff counts, both read at upload (lib/overlayGaps): a recording keeps neither.
-    for (const k of ['grp', 'ov'] as const) {
+    // Nor raw Entity Hider facts (`eh`, an unreleased Reel build's friend, clan, party and ignore flags): only verdicts (`ehv`).
+    for (const k of ['grp', 'ov', 'eh'] as const) {
       if (top && k in u) {
         delete u[k];
         changed = true;
