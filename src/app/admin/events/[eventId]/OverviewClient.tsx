@@ -30,8 +30,12 @@ import { gameModeOf } from '@/lib/gameModes/rules';
 import { parseTileParam } from '@/lib/urlTile';
 import type { FlowView } from '@/lib/guidedFlow';
 import EventChecklist, { type ChecklistIssue } from './EventChecklist';
+import NeedsALookBar from './NeedsALookBar';
+import type { NeedsALookItem } from '@/lib/needsALook';
 
 interface Props {
+  /** While it runs: what needs a host's look (lib/needsALook), counted on the server. */
+  needsLook?: NeedsALookItem[];
   event: Event;
   tiles: Tile[];
   teams: Team[];
@@ -69,6 +73,7 @@ interface Props {
  * crowding out the thing people check ten times a day.
  */
 export default function OverviewClient({
+  needsLook = [],
   event,
   tiles,
   teams,
@@ -202,6 +207,8 @@ export default function OverviewClient({
 
 
   // Before the start, what is wrong with the tiles is part of the checklist (lib/boardChecklistIssues).
+  // Credits and players the integrity check flags (components/CreditIntegrityPanel): its count joins the bar.
+  const [creditChecks, setCreditChecks] = useState(0);
   const issues = useMemo<ChecklistIssue[]>(
     () => (stage !== 'build' || counts.tileCount === 0 ? [] : boardChecklistIssues(localTiles, event.id, pointsMode)),
     [stage, counts.tileCount, localTiles, event.id, pointsMode],
@@ -211,7 +218,11 @@ export default function OverviewClient({
   // It replaced the "Run an event" strip the layout drew here and the "Worth checking" card under it.
   return (
     <div className="space-y-8">
-      {showChecklist ? (
+      {/* While it runs, the bar is the checklist: its only live step (the proofs) is one of the bar's
+          counts, with the rest of what needs a look beside it, each opening its list. */}
+      {stage === 'run' ? (
+        <NeedsALookBar items={needsLook} creditChecks={creditChecks} />
+      ) : showChecklist ? (
       <EventChecklist
         view={guide}
         event={currentEvent}
@@ -283,7 +294,7 @@ export default function OverviewClient({
 
       {/* Kill credits the hiscores or the clock disagree with (lib/creditIntegrity). Renders nothing
           when the board adds up. */}
-      {stage !== 'build' && <CreditIntegrityPanel eventId={currentEvent.id} />}
+      {stage !== 'build' && <CreditIntegrityPanel eventId={currentEvent.id} onCount={setCreditChecks} />}
 
       {/* Board: a game mode previews as the members' own board (the road, the grid, the map); otherwise
           the board itself. Click any tile to see how it reads, or to manage every team's submissions.
@@ -502,11 +513,6 @@ function RunHome({
           <div className="space-y-2.5 text-sm">
             <Meter label="Board cleared" value={cleared} total={scored} />
             <Meter label="Teams scoring" value={standings.filter((s) => s.score > 0).length} total={standings.length} />
-            {counts.pendingSignups > 0 && (
-              <p className="text-xs text-amber-300">
-                {counts.pendingSignups} sign-up{counts.pendingSignups === 1 ? '' : 's'} still waiting on a decision.
-              </p>
-            )}
           </div>
         </section>
       </div>
