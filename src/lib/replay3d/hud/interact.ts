@@ -66,7 +66,15 @@ export function onInterfaceAt(layout: HudLayout, frame: HudFrame, x: number, y: 
     const v = CLASSIC_VIEW;
     return x < v.x || y < v.y || x >= v.x + v.w || y >= v.y + v.h;
   }
-  return onRecordedInterface(layout.recordedModern ?? null, x, y);
+  return onRecordedInterface(layout.recordedModern ?? null, x, y) || onChatButtons(frame, x, y);
+}
+
+/** The chatbox's button row as recorded (sprite 1018 in interface 162): interface whether the chatbox is open or closed, in any layout. */
+const CHAT_BUTTON_ROW = 1018;
+const CHAT_GROUP = 162;
+function onChatButtons(frame: HudFrame, x: number, y: number): boolean {
+  const row = frame.state.side?.get(CHAT_GROUP)?.find((it) => it.k === 'sprite' && it.sprite === CHAT_BUTTON_ROW);
+  return !!row && row.k === 'sprite' && x >= row.x && y >= row.y && x < row.x + row.w && y < row.y + row.h;
 }
 
 /**

@@ -120,6 +120,20 @@ export function instancesByTick(frames: readonly (readonly unknown[])[]): (Insta
   return out;
 }
 
+/**
+ * The template's map tile that lands on an instance's world tile (x, y) on `plane` (RuneLite's
+ * WorldPoint.fromLocalInstance), or null when no chunk is copied there.
+ */
+export function templateTile(t: InstanceTemplate, plane: number, x: number, y: number): [number, number] | null {
+  const sx = x - t.baseX;
+  const sy = y - t.baseY;
+  if (sx < 0 || sy < 0 || sx >= INSTANCE_TILES || sy >= INSTANCE_TILES) return null;
+  const c = chunkAt(t, plane, sx >> 3, sy >> 3);
+  if (!c) return null;
+  const [tx, ty] = rotateTile(sx & 7, sy & 7, 4 - c.rotation);
+  return [c.chunkX * 8 + tx, c.chunkY * 8 + ty];
+}
+
 /** Whether the instance's scene overlaps a world rectangle. */
 export function instanceOverlaps(t: InstanceTemplate, b: { baseX: number; baseY: number; sizeX: number; sizeY: number }): boolean {
   return t.baseX < b.baseX + b.sizeX && b.baseX < t.baseX + INSTANCE_TILES && t.baseY < b.baseY + b.sizeY && b.baseY < t.baseY + INSTANCE_TILES;

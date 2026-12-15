@@ -11,7 +11,7 @@ import { motionTracks, othersTracks } from './gameView';
 import { INSTANCE_TILES, instanceOverlaps, instancesByTick, TOO_MANY_INSTANCES, type InstanceTemplate } from './instance';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 import { recordedLocSeqs } from './locAnims';
-import { parseNpcOverride } from './npcOverrides';
+import { knownServerModels, parseNpcOverride } from './npcOverrides';
 import { gpuSettingsOf } from './overlays/parse';
 
 /** A world area: a tile and how many tiles around it to draw. */
@@ -305,7 +305,7 @@ export function replayNeeds(
   return {
     area,
     npcIds: ids(frame.actors.map((a) => (a[1] >= 0 ? a[1] : null))),
-    modelIds: ids(frame.actors.flatMap((a) => (a[1] >= 0 ? (parseNpcOverride((a as unknown as unknown[])[17])?.models ?? []) : []))),
+    modelIds: ids(frame.actors.flatMap((a) => (a[1] >= 0 ? [...(parseNpcOverride((a as unknown as unknown[])[17])?.models ?? []), ...knownServerModels(a[1])] : []))),
     looks: parsed,
     seqIds: opts.animations ? ids(frame.actors.flatMap((a) => [a[5], a[6]])) : [],
     spotAnimIds: opts.animations ? ids(frame.actors.map((a) => a[7])) : [],
@@ -388,6 +388,7 @@ export function replayNeedsAll(
         npcIds.push(a[1]);
         const ov = parseNpcOverride((a as unknown as unknown[])[17]);
         if (ov?.models) modelIds.push(...ov.models);
+        modelIds.push(...knownServerModels(a[1]));
       } else players.add(lookKeyOf(a));
       seqIds.push(a[5], a[6]);
       spotIds.push(a[7]);

@@ -43,7 +43,8 @@
  */
 import { lookKeyOf, type ReplayActor } from './planner';
 import { stepTrack, type MotionSample, type TickPath } from './motion';
-import { parseNpcOverride, type NpcOverride } from './npcOverrides';
+import { instancesByTick, templateTile, type InstanceTemplate } from './instance';
+import { KNOWN_SERVER_MODELS, npcOverrideOf, type NpcOverride } from './npcOverrides';
 
 export const TICK_MS = 600;
 export const CYCLE_MS = 20;
@@ -360,6 +361,7 @@ export function buildTimeline(
     }
   });
   const madeUp = new Map<string, Set<number>>();
+  let instances: (InstanceTemplate | null)[] | undefined;
   for (const [key, r] of raw) {
     const filled = fillGaps(r);
     if (filled.length) madeUp.set(key, new Set(filled));
@@ -405,7 +407,15 @@ export function buildTimeline(
         text: typeof ex[15] === 'string' && ex[15] ? (ex[15] as string) : null,
         spots: [],
       };
-      const ov = npcId >= 0 ? parseNpcOverride(ex[17]) : null;
+      const ov = npcOverrideOf(npcId, ex[17], KNOWN_SERVER_MODELS[npcId] ? () => {
+        // Its map tile, the template's in an instance (worked out once, and only for an npc listed there;
+        // those listed fight on the ground floor).
+        instances ??= instancesByTick(frames);
+        const x = a[2] >> 7;
+        const y = a[3] >> 7;
+        const it = instances[i];
+        return it ? templateTile(it, 0, x, y) : [x, y];
+      } : undefined);
       if (ov) s.ov = ov;
       if (tile != null) {
         s.tileX = tile >>> 16;

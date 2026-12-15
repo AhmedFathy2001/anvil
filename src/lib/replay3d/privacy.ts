@@ -67,11 +67,29 @@ export function worldHiderOn(rl: unknown): boolean | null {
   return 'worldhider' in m && m['runelite.worldhiderplugin'] !== 'false' && String(m['runelite.externalPlugins'] ?? '').split(',').some((x) => x.trim() === 'world-hider');
 }
 
+const WORLD = /\b(w|world\s*(?:-\s*)?)\d{3}\b/i;
+
 /**
- * A world number in text as XXX, as World Hider writes it: "World 302", "W302", the switcher's "Current world - 302".
- * Nothing else: prices, counts and levels stay ("2,924,002 coins", "Wave 302").
+ * Whether a world number is in text however tags or line breaks split it (as Reel's SceneTape.worldIn): the text with its
+ * tags taken out ("w<col=ff0000>302"), with each tag a space ("World<br>301"), and each line on its own.
  */
-export const scrubWorld = (s: string) => s.replace(/\b(w|world\s*(?:-\s*)?)\d{3}\b/gi, '$1XXX');
+export function worldIn(t: string): boolean {
+  if (WORLD.test(t.replace(/<[^>]*>/g, '')) || WORLD.test(t.replace(/<[^>]*>/g, ' '))) return true;
+  return t.split(/<br>/i).some((line) => WORLD.test(line.replace(/<[^>]*>/g, '')));
+}
+
+/**
+ * Text without world numbers: unchanged when it has none, else (as Reel's SceneTape.maskAll) in one form, every tag a
+ * space, with every digit masked, so no part of the number survives however tags split it.
+ */
+export const scrubWorld = (s: string): string =>
+  worldIn(s)
+    ? s
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .replace(/\d/g, 'X')
+    : s;
 
 /** The world switcher. */
 const WORLD_SWITCHER = 69;

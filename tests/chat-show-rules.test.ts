@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 import { CHAT_KINDS, chatDefaults, chatKindOf, chatShown, filterChatKinds, normalizeChatChoices, shownKinds } from '@/lib/chatShowRules';
 import { normalizeClipPrefs } from '@/lib/clipRules';
-import { scrubPrivate } from '@/lib/replay3d/privacy';
+import { scrubPrivate, scrubWorld, worldIn } from '@/lib/replay3d/privacy';
 import { reelConfig } from '@/lib/reelConfig';
 
 test('every ChatMessageType goes to its switch (RuneLite ids)', () => {
@@ -96,4 +96,17 @@ test("a clip replay kept at upload: the split PM layer always goes, PM lines onl
   const on = clip();
   scrubPrivate(on, false, () => false, true);
   assert.ok(!lines(on).includes('split pm') && lines(on).includes('on w302'));
+});
+
+test('World Hider finds a world number however tags or line breaks split it', () => {
+  for (const s of ['World <br>301', 'World<br>301', 'Wor<col=ff0000>ld 301', 'Hop to<br>w<col=ff0000>301</col>', 'w<col=ff0000>302', 'Wor<col=ff0000>ld 3<col=ffffff>01', 'World 3<br>01']) {
+    assert.ok(worldIn(s), s);
+    assert.doesNotMatch(scrubWorld(s), /\d/, s);
+  }
+  assert.equal(scrubWorld('World<br>301'), 'World XXX');
+  assert.equal(scrubWorld('Wor<col=ff0000>ld 3<col=ffffff>01'), 'Wor ld X XX');
+  assert.equal(scrubWorld('You eat the anglerfish.<br>It heals 3 health.'), 'You eat the anglerfish.<br>It heals 3 health.');
+  const f = [[1000, 0, [], [], [], { chat: [[0, '', 'Join World <br>301']] }]];
+  scrubPrivate(f, true);
+  assert.ok(!lines(f).includes('301'), lines(f));
 });

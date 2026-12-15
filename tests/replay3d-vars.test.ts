@@ -81,6 +81,14 @@ test('house hotspots: a loc whose only option is Build, never a multiloc', () =>
   assert.equal(isBuildHotspot(loc({ actions: [null, null, null, null, 'Build'] as unknown as string[], transforms: [1, 2] })), false);
 });
 
+test("house hotspots: a garden theme's ghost paving (a Theme space with no option) is one too", () => {
+  const none = [null, null, null, null, null] as unknown as string[];
+  assert.equal(isBuildHotspot(loc({ name: 'Theme space', actions: none })), true);
+  // A plain loc with no options isn't, nor a named space that does something.
+  assert.equal(isBuildHotspot(loc({ name: 'Rocks', actions: none })), false);
+  assert.equal(isBuildHotspot(loc({ name: 'Theme space', actions: ['Enter', null, null, null, null] as unknown as string[] })), false);
+});
+
 test('multilocs: the variant the vars in force pick (closed, yours, opened), none for -1', async () => {
   const { variantOf } = await import('../src/lib/replay3d/three/dynamicLocs.ts');
   const { LocType: LT } = await import('../src/lib/replay3d/rs/config/loctype/LocType.ts');

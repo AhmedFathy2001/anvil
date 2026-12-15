@@ -40,6 +40,38 @@ export function parseNpcOverride(v: unknown): NpcOverride | null {
   return { models, colours, textures, local };
 }
 
+/**
+ * What the server puts on an NPC that recordings from before the 18th element never carried, by NPC id, and
+ * the map tile (the template's, for an instance) it does so on. Eldric the Ice King stands on his block of
+ * ice while he holds his pad in the middle of the arena (55940: his config's 55938 with the 3x3 block, as his
+ * dead config's 55937 has it); an older recording drew him over the bare black pad the block covers. Off his
+ * pad (out on the ice) the client draws him without it. Branda isn't listed: the client's frames show her lava
+ * floor, not 55955's dark block, so which model the server gives her is left to recordings that carry it.
+ */
+export const KNOWN_SERVER_MODELS: Readonly<Record<number, { models: readonly number[]; x: number; y: number }>> = {
+  14147: { models: [55940], x: 2911, y: 9562 },
+};
+
+/** The models a known server override can put on an NPC id (for fetching ahead), or none. */
+export function knownServerModels(npcId: number): readonly number[] {
+  return KNOWN_SERVER_MODELS[npcId]?.models ?? [];
+}
+
+/**
+ * An NPC's override as drawn: the recorded one (the actor's 18th element), else the one the server is known
+ * to put on it where it stands (KNOWN_SERVER_MODELS; `tile` is its map tile, the template's in an instance),
+ * else null.
+ */
+export function npcOverrideOf(npcId: number, raw: unknown, tile?: () => readonly [number, number] | null): NpcOverride | null {
+  if (npcId < 0) return null;
+  const ov = parseNpcOverride(raw);
+  if (ov) return ov;
+  const known = KNOWN_SERVER_MODELS[npcId];
+  if (!known || !tile) return null;
+  const at = tile();
+  return at && at[0] === known.x && at[1] === known.y ? { models: [...known.models], colours: null, textures: null, local: false } : null;
+}
+
 /** Equal for overrides that draw the same. */
 export function npcOverrideKey(o: NpcOverride): string {
   return `${o.models?.join(',') ?? ''}/${o.colours?.join(',') ?? ''}/${o.textures?.join(',') ?? ''}`;

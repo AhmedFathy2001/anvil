@@ -56,3 +56,12 @@ test('click crosses are drawn under the interface, the mouse over it', () => {
   assert.ok(crossAt < boxAt, 'the cross first, under the interface');
   assert.equal(regions.length - 1 > boxAt, true, 'the mouse last');
 });
+
+test("the viewer's own camera: the chatbox's recorded button row counts as interface, open or closed (the mouse tooltip shows over a tab)", () => {
+  const row = { k: 'sprite', x: 0, y: 503, w: 519, h: 36, sprite: 1018, opacity: 0 };
+  const f = { state: { ...state, ui: { canvas: [914, 539] as const, order: [] }, side: new Map([[162, [row]]]) } };
+  const layout = { world: world(95, 520, true), recordedModern: null };
+  assert.equal(onInterfaceAt(layout as never, f as never, 95, 520), true);
+  assert.deepEqual(shownMouse(layout as never, f as never), world(95, 520, true).pointer);
+  assert.equal(onInterfaceAt(layout as never, f as never, 95, 400), false);
+});

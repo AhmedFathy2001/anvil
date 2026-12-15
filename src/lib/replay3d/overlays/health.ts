@@ -66,8 +66,47 @@ export function decodeHealthBar(data: Int8Array | Uint8Array): HealthBarType {
 /** The game's standard bar of each scale (SpriteID.StandardHealth30 to 160): its health bar type. */
 export const STANDARD_BARS: Readonly<Record<number, number>> = { 30: 0, 40: 2, 50: 16, 60: 17, 70: 12, 80: 18, 90: 66, 100: 19, 120: 20, 140: 21, 160: 22 };
 
+/**
+ * NPCs the server gives a bar of their own (not the standard one of their scale), by NPC id: the bar's
+ * type, and `chargeMs` when the server sends it charging (the client runs the fill from empty to the
+ * recorded ratio over that time from the bar's first showing; the recorder keeps only the ratio it ends
+ * at). The recorder can't read an actor's bar type (RuneLite has no API for it): these are matched to
+ * the client's frames.
+ * - Royal Titans' charging orb (14154, nameless): type 78, brown over orange, charging over the 7 ticks
+ *   it stands (a frame 3.6 s in shows 0.86 of the bar brown).
+ */
+export const NPC_BARS: Readonly<Record<number, { type: number; chargeMs?: number }>> = {
+  14154: { type: 78, chargeMs: 7 * 600 },
+};
+
+/** The ratio a bar shows `sinceMs` after it first showed: the recorded one, or a charging bar's part of it. */
+export function chargedRatio(ratio: number, chargeMs: number | undefined, sinceMs: number | null): number {
+  if (!chargeMs || sinceMs == null) return ratio;
+  return Math.trunc((ratio * Math.max(0, Math.min(chargeMs, sinceMs))) / chargeMs);
+}
+
+/**
+ * When an actor's bar first showed in its current showing, at or before tick `i` (epoch ms), looking back
+ * at most `maxTicks` ticks: for charging bars, which only stand a few ticks.
+ */
+export function barShownSince(frames: readonly (readonly unknown[])[], times: readonly number[], key: string, i: number, maxTicks = 20): number | null {
+  let since: number | null = null;
+  for (let j = Math.min(i, frames.length - 1); j >= 0 && i - j <= maxTicks; j--) {
+    const actors = frames[j]?.[2];
+    const a = Array.isArray(actors) ? (actors as unknown[]).find((x) => Array.isArray(x) && x[0] === key) : undefined;
+    if (!Array.isArray(a) || typeof a[8] !== 'number' || a[8] < 0) break;
+    since = times[j] ?? since;
+  }
+  return since;
+}
+
 /** The health bar type a scale is drawn with, or null when the scale has no standard bar (drawn as rectangles). */
-export function barTypeOf(scale: number, load: (id: number) => HealthBarType | null): HealthBarType | null {
+export function barTypeOf(scale: number, load: (id: number) => HealthBarType | null, npcId = -1): HealthBarType | null {
+  const own = NPC_BARS[npcId];
+  if (own) {
+    const t = load(own.type);
+    if (t && t.scale === scale) return t;
+  }
   const id = STANDARD_BARS[scale];
   if (id == null) return null;
   const t = load(id);
@@ -130,9 +169,9 @@ export class HealthBars {
    * Draws one bar centred on x with its bottom `stack` game pixels above y (the height + 15 point), and
    * returns the new stack (the client's running offset). `elapsed`: cycles since the update, if known.
    */
-  draw(c: Ctx2D, ratio: number, scale: number, x: number, y: number, s: number, stack: number, elapsed: number | null): number {
+  draw(c: Ctx2D, ratio: number, scale: number, x: number, y: number, s: number, stack: number, elapsed: number | null, npcId = -1): number {
     if (ratio < 0 || scale <= 0) return stack;
-    const t = barTypeOf(scale, (id) => this.type(id));
+    const t = barTypeOf(scale, (id) => this.type(id), npcId);
     // A sprite not fetched yet isn't asked for (its drawer would keep the miss): rectangles till it is.
     const held = (id: number) => id >= 0 && this.cache.store.holds(IDX.SPRITES, id);
     const front = t && held(t.front) ? this.sprite(t.front) : null;
@@ -182,17 +221,22 @@ export function healthScalesOf(frames: readonly (readonly unknown[])[]): number[
 /** Fetches the health bar types, the standard bars' sprites for the scales a replay shows, and the overlay fonts. */
 export async function prefetchHealthBars(cache: ReplayCache, frames: readonly (readonly unknown[])[], signal?: AbortSignal): Promise<void> {
   const scales = new Set<number>();
+  const npcs = new Set<number>();
   let plugins = false;
   for (const f of frames) {
-    if (Array.isArray(f[2])) for (const a of f[2] as unknown[][]) if (Array.isArray(a) && typeof a[9] === 'number' && a[9] > 0) scales.add(a[9]);
+    if (Array.isArray(f[2]))
+      for (const a of f[2] as unknown[][])
+        if (Array.isArray(a) && typeof a[9] === 'number' && a[9] > 0) {
+          scales.add(a[9]);
+          if (typeof a[1] === 'number' && NPC_BARS[a[1]]) npcs.add(a[1]);
+        }
     const ui = f[5];
     if (!plugins && ui && typeof ui === 'object' && 'rl' in (ui as object)) plugins = true;
   }
   if (scales.size) {
     await cache.store.fetchGroups([[IDX.META, IDX.CONFIGS], [IDX.CONFIGS, HEALTHBAR_GROUP]], signal);
     const sprites = new Set<number>();
-    for (const sc of scales) {
-      const id = STANDARD_BARS[sc];
+    for (const id of [...[...scales].map((sc) => STANDARD_BARS[sc]), ...(npcs.size ? [...npcs].map((n) => NPC_BARS[n].type) : [])]) {
       if (id == null) continue;
       try {
         const f = cache.configArchive(HEALTHBAR_GROUP).getFile(id);

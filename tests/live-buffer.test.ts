@@ -18,6 +18,7 @@ import {
   JITTER_LOW,
   JITTER_NORMAL,
   acceptFeed,
+  bridgeBatch,
   bufferTarget,
   jitterModeOf,
   liveJitterMs,
@@ -35,6 +36,7 @@ import {
   trimFrom,
   type FeedBatchLike,
 } from '../src/lib/liveBuffer.ts';
+import { hudTimeline } from '../src/lib/replay3d/hud/state.ts';
 
 const NOW = 1_797_000_000_000;
 const me = (x: number, y: number) => ['me', -1, x * 128 + 64, y * 128 + 64, 0, -1, 808, -1, 0, 0];
@@ -202,4 +204,21 @@ test('extendWait: new ticks wait for the next run while plenty is held ahead', a
   assert.equal(extendWait(LIVE_EXTEND_LEAD_MS, 0), 0);
   assert.equal(extendWait(900, 100), 0);
   assert.equal(extendWait(Number.NaN, 0), 0);
+});
+
+test('live parity across a gap: the bridged first tick ends with the same interface as the whole tape', () => {
+  // The XP tracker's fill turns from green (attack) to orange (magic) between the tick lost in the gap and the next one.
+  const frameBox = [3, 524, 42, 140, 10, 3682339, 0, 0];
+  const green = [3, 526, 42, 136, 8, 38400, 0, 1];
+  const orange = [3, 527, 43, 44, 6, 9856000, 0, 1];
+  const t0 = [NOW, 0, [], [], [], { w122: [frameBox, green] }];
+  const lost = [NOW + 600, 0, [], [], [], null];
+  // The plugin's tick diff is against the tick before, so the tick after carries the list whole; wf is the frames' changes before it.
+  const t2 = [NOW + 1200, 0, [], [], [], { wf: [[300, { w122: [1, 0, [orange]] }]], w122: [frameBox, orange] }];
+  const whole = hudTimeline([t0, lost, t2]);
+  const bridged = bridgeBatch({ seq: 2, key: false, gap: true, frames: [t2] } as FeedBatchLike);
+  assert.ok(!('wf' in (bridged.frames[0][5] as object)));
+  const live = hudTimeline([t0, ...bridged.frames]);
+  assert.deepEqual(live[live.length - 1].side.get(122), whole[whole.length - 1].side.get(122));
+  assert.equal((live[live.length - 1].side.get(122) as unknown as { colour?: number }[]).at(-1)?.colour, 0x966400);
 });
