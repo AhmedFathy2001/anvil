@@ -120,5 +120,5 @@ test('cp and ci reach live viewers; private ones go unless shown, World Hider ma
   assert.equal(((pm[0][5] as Record<string, unknown>).cp as unknown[]).length, 3, 'PMs kept where the streamer shows them');
   const hidden = mk();
   sanitizeLive(hidden as unknown[], new Set([162]));
-  assert.equal('cp' in (hidden[0][5] as Record<string, unknown>), false);
+  assert.deepEqual((hidden[0][5] as Record<string, unknown>).cp, []);
 });

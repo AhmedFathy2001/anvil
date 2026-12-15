@@ -7,6 +7,7 @@
  */
 import { BOSSES } from '@/lib/constants';
 import { partyOnly } from '@/lib/replay3d/privacy';
+import { CHAT_LINE_KEYS } from '@/lib/replay3d/chatLines';
 import type { DeathOptions } from '@/lib/studio/deaths';
 import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
 import { LOOT_KEEP_MIN, lootShown, type LootOptions } from '@/lib/studio/loot';
@@ -479,7 +480,7 @@ export function clampWindow(from: number, to: number, durationMs: number): { fro
 }
 
 /** HUD entries that belong to their own tick only, never carried into a keyframe (chat: only its last lines, below). */
-const TRANSIENT = ['xp', 'chat', 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la'];
+const TRANSIENT = ['xp', ...CHAT_LINE_KEYS, 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la'];
 
 /**
  * Xp gains carried into a window's first tick (as `xpb`, [[ms, skill, amount, ..]..]): those of the ticks in
@@ -512,6 +513,8 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
   let hud: Record<string, unknown> = {};
   // The chat lines seen before the window (each tick carries only its new ones), the last few kept.
   let chat: unknown[] = [];
+  // How the chat box drew the carried lines (cp), carried with them.
+  let drawn: unknown[] = [];
   let chatAt = -Infinity;
   let xpb: unknown[][] = [];
   let last = -Infinity;
@@ -533,6 +536,7 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
           // Always the tick's own ms: a time the tape brought with the line is replaced, never trusted. A newer
           // line's 5th element (its channel) stays after the time.
           if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat.map((l) => (Array.isArray(l) && l.length >= 3 ? [l[0], l[1], l[2], ms, ...l.slice(4)] : l))].slice(-WINDOW_CHAT_LINES);
+          if (Array.isArray(ui?.cp)) drawn = [...drawn, ...ui.cp].slice(-WINDOW_CHAT_LINES);
         }
         continue;
       }
@@ -579,6 +583,7 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
         // The first tick's own lines lose any time they brought: only the window's carried lines are timed.
         const own = Array.isArray(ui?.chat) ? ui.chat.map((l) => (Array.isArray(l) ? [l[0], l[1], l[2]] : l)) : [];
         if (chat.length || own.length) (g[5] as Record<string, unknown>).chat = [...chat, ...own].slice(-WINDOW_CHAT_LINES);
+        if (drawn.length) (g[5] as Record<string, unknown>).cp = [...drawn, ...(Array.isArray(ui?.cp) ? ui.cp : [])].slice(-WINDOW_CHAT_LINES);
         const xpNear = xpb.filter((e) => (e[0] as number) >= ms - WINDOW_XP_MS);
         if (xpNear.length) (g[5] as Record<string, unknown>).xpb = xpNear;
         else delete (g[5] as Record<string, unknown>).xpb;

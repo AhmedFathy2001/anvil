@@ -6,6 +6,7 @@
  */
 
 import { settingsRef } from './imageRefs';
+import { CHAT_LINE_KEYS, type ChatLineKey } from './chatLines';
 
 /** The interface groups each choice covers. */
 export const HIDE_CHOICES = {
@@ -220,17 +221,22 @@ function scrubList(v: unknown): boolean {
 }
 
 /** Chat lines without private messages (unless the person shows them: `keepPm`), and (World Hider on) without world numbers. */
-function scrubChat(v: unknown, world: boolean, keepPm: boolean): unknown[] | null {
-  if (!Array.isArray(v)) return null;
+/**
+ * A chat-like list (replay3d/chatLines: `chat`, and `cp` the lines as drawn, [type, name, text, drawn name, drawn text]):
+ * private ones go unless kept, and World Hider takes the world numbers out of the words (a drawn line's both texts).
+ * Anything but a list: [] (nothing of it is kept).
+ */
+function scrubChat(v: unknown, world: boolean, keepPm: boolean, key: ChatLineKey = 'chat'): unknown[] {
+  if (!Array.isArray(v)) return [];
+  const texts = key === 'cp' ? [2, 4] : [2];
   return v
     .filter((l) => keepPm || !(Array.isArray(l) && PM_TYPES.has(l[0] as number)))
-    .map((l) => (world && Array.isArray(l) && typeof l[2] === 'string' ? [l[0], l[1], scrubWorld(l[2]), ...l.slice(3)] : l));
-}
-
-/** `cp` (a line as drawn: [type, name, text, drawn name, drawn text]) as `chat`: private ones go, and World Hider takes both texts' world numbers. */
-function scrubDrawn(v: unknown, world: boolean, keepPm: boolean): unknown[] | null {
-  const c = scrubChat(v, world, keepPm);
-  return c && world ? c.map((l) => (Array.isArray(l) && typeof l[4] === 'string' ? [...l.slice(0, 4), scrubWorld(l[4]), ...l.slice(5)] : l)) : c;
+    .map((l) => {
+      if (!world || !Array.isArray(l)) return l;
+      const out = [...l];
+      for (const i of texts) if (typeof out[i] === 'string') out[i] = scrubWorld(out[i] as string);
+      return out;
+    });
 }
 
 /**
@@ -316,17 +322,12 @@ export function scrubPrivate(
             }
           } else if (world && (e[0] === WORLD_SWITCHER ? scrubSwitcherAll(e[1], lists) : scrubList(e[1]))) changed = true;
         }
-    if ('chat' in u) {
-      const c = scrubChat(u.chat, world, keepPm);
-      if (c && JSON.stringify(c) !== JSON.stringify(u.chat)) {
-        u.chat = c;
-        changed = true;
-      }
-    }
-    if ('cp' in u) {
-      const c = scrubDrawn(u.cp, world, keepPm);
-      if (c && JSON.stringify(c) !== JSON.stringify(u.cp)) {
-        u.cp = c;
+    // Every chat-like list (chat, cp: replay3d/chatLines), the same way.
+    for (const k of CHAT_LINE_KEYS) {
+      if (!(k in u)) continue;
+      const c = scrubChat(u[k], world, keepPm, k);
+      if (JSON.stringify(c) !== JSON.stringify(u[k])) {
+        u[k] = c;
         changed = true;
       }
     }
@@ -408,14 +409,13 @@ export function sanitizeLive(
         changed = true;
       }
     }
-    if (chatHidden && Array.isArray(u.chat) && u.chat.length) {
-      u.chat = [];
-      changed = true;
-    }
-    if (chatHidden && 'cp' in u) {
-      delete u.cp;
-      changed = true;
-    }
+    // The chat box hidden: every chat-like list goes (chat, cp: replay3d/chatLines).
+    if (chatHidden)
+      for (const k of CHAT_LINE_KEYS)
+        if (k in u && !(Array.isArray(u[k]) && !(u[k] as unknown[]).length)) {
+          u[k] = [];
+          changed = true;
+        }
   };
   for (const f of frames) {
     if (!Array.isArray(f)) continue;
