@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react';
 import Select from '@/components/Select';
-import Checkbox from '@/components/Checkbox';
 import Radio from '@/components/Radio';
 import { useUnsavedChanges } from '@/components/UnsavedChanges';
 import { useDialog } from '@/components/Confirm';
@@ -12,7 +11,6 @@ import { cn } from '@/lib/utils';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import { isPlaceholderTile } from '@/lib/placeholderTile';
 import {
-  RACE_ROAD_MODES,
   ROUTE_TEMPLATES,
   applyRouteTemplate,
   insertStep,
@@ -25,13 +23,10 @@ import {
   swapSteps,
   toggleRouteLink,
   validateRoute,
-  type RaceRoadMode,
   type RouteEntry,
   type RouteTemplate,
 } from '@/lib/raceRoutes';
 import type { Tile } from '@/lib/types';
-import { RACE_EASE_HOURS_MAX, RACE_LIFELINES_MAX, type RaceEaseRule, type RaceHideAhead, type RaceLifelinesRule } from '@/lib/eventRules';
-import NumberInput from '@/components/NumberInput';
 
 interface Props {
   eventId: number;
@@ -39,24 +34,12 @@ interface Props {
   eventStarted: boolean;
   /** Admins may edit the route mid-race (with a decision when it invalidates progress). */
   isAdmin?: boolean;
-  raceBank: boolean;
-  raceRoad: RaceRoadMode;
-  /** "Hide tiles past the next step" (lib/raceHideAhead). */
-  raceHideAhead?: RaceHideAhead;
-  /** Timed easing and lifelines (lib/raceEase): how a tile's easier option goes live. */
-  raceEase?: RaceEaseRule | null;
-  raceLifelines?: RaceLifelinesRule | null;
-  /** "Hide progress until…" is on for this board (the two settings stack). */
-  standingsHidden?: boolean;
   /** "Also hide from event staff" keeps this viewer out: the map is read-only for them. */
   staffHideLocked?: boolean;
-  /** The clan owner (or platform owner): may switch "Also hide from event staff". */
-  canChangeStaffHide?: boolean;
   /** A tile was created straight into a step (already saved as a blank tile). */
   onTileCreated: (tile: Tile) => void;
   /** The route was saved: each tile's new step / links / position. */
   onSaved: (update: Map<number, { raceStep: number | null; raceNext: number[] | null; position?: number }>) => void;
-  onRaceBankChanged: (on: boolean) => void;
   /** Open a tile in the tile panel (null closes it). */
   onOpenTile: (id: number | null) => void;
   /** The tile open in the tile panel, so the map follows it ("Add & another" moves it on). */
@@ -78,7 +61,7 @@ const goldBtn = 'text-xs font-semibold px-3 py-1.5 rounded-lg bg-gold/15 border 
  * Nothing about the roads is stored until Save, and Save refuses a route that can't be played.
  * Tiles themselves (new blank ones included) save at once, like anywhere else on the page.
  */
-export default function RaceRouteEditor({ eventId, tiles, eventStarted, isAdmin = false, raceBank, raceRoad, raceHideAhead = 'off', raceEase = null, raceLifelines = null, standingsHidden = false, staffHideLocked = false, canChangeStaffHide = false, onTileCreated, onSaved, onRaceBankChanged, onOpenTile, openTileId = null, panelBeside = false, onTilesDeleted }: Props) {
+export default function RaceRouteEditor({ eventId, tiles, eventStarted, isAdmin = false, staffHideLocked = false, onTileCreated, onSaved, onOpenTile, openTileId = null, panelBeside = false, onTilesDeleted }: Props) {
   const { confirm, notify } = useDialog();
   const board = useMemo(() => tiles.filter((t) => t.parentTileId == null && !t.mission).sort((a, b) => a.position - b.position), [tiles]);
   const stored = useMemo(() => routeEntries(board), [board]);
@@ -99,9 +82,6 @@ export default function RaceRouteEditor({ eventId, tiles, eventStarted, isAdmin 
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
-  const [bank, setBank] = useState(raceBank);
-  const [road, setRoad] = useState(raceRoad);
-  const [hide, setHide] = useState<RaceHideAhead>(raceHideAhead);
   // Mid-race only an admin edits, and an edit that invalidates finishes asks what to do first.
   // "Also hide from event staff" shuts the map for staff who can't see every tile.
   const locked = (eventStarted && !isAdmin) || staffHideLocked;
@@ -384,78 +364,14 @@ export default function RaceRouteEditor({ eventId, tiles, eventStarted, isAdmin 
     pick(t.id);
   }
 
-  async function changeRoad(next: RaceRoadMode) {
-    if (next === road) return;
-    const prev = road;
-    setRoad(next);
-    const res = await clanFetch(`/api/events/${eventId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: { raceRoad: next } }) });
-    if (!res.ok) {
-      setRoad(prev);
-      const data = await res.json().catch(() => ({}));
-      return notify(data.error || 'Could not save that setting.', 'error');
-    }
-    onRaceBankChanged(bank);
-  }
 
-  async function changeHide(next: RaceHideAhead) {
-    if (next === hide) return;
-    const prev = hide;
-    setHide(next);
-    const res = await clanFetch(`/api/events/${eventId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: { raceHideAhead: next } }) });
-    if (!res.ok) {
-      setHide(prev);
-      const data = await res.json().catch(() => ({}));
-      return notify(data.error || 'Could not save that setting.', 'error');
-    }
-    onRaceBankChanged(bank);
-  }
-
-  // Easier options (lib/raceEase): saved the moment they change, any time, like the hidden tiles.
-  const [ease, setEase] = useState<RaceEaseRule | null>(raceEase);
-  const [lifelines, setLifelines] = useState<RaceLifelinesRule | null>(raceLifelines);
-  const withEasier = board.filter((t) => (t.easier?.length ?? 0) > 0).length;
-  async function saveEase(next: RaceEaseRule | null) {
-    const prev = ease;
-    setEase(next);
-    const res = await clanFetch(`/api/events/${eventId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: { raceEase: next } }) });
-    if (!res.ok) {
-      setEase(prev);
-      const data = await res.json().catch(() => ({}));
-      return notify(data.error || 'Could not save that setting.', 'error');
-    }
-    onRaceBankChanged(bank);
-  }
-  async function saveLifelines(next: RaceLifelinesRule | null) {
-    const prev = lifelines;
-    setLifelines(next);
-    const res = await clanFetch(`/api/events/${eventId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: { raceLifelines: next } }) });
-    if (!res.ok) {
-      setLifelines(prev);
-      const data = await res.json().catch(() => ({}));
-      return notify(data.error || 'Could not save that setting.', 'error');
-    }
-    onRaceBankChanged(bank);
-  }
-
-  async function toggleBank(on: boolean) {
-    setBank(on);
-    const res = await clanFetch(`/api/events/${eventId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rules: { raceBank: on } }) });
-    if (!res.ok) {
-      setBank(!on);
-      const data = await res.json().catch(() => ({}));
-      return notify(data.error || 'Could not save that setting.', 'error');
-    }
-    onRaceBankChanged(on);
-  }
-
-  const stepOptions = Array.from({ length: stepCount + 1 }, (_, s) => ({ value: String(s), label: s === stepCount ? `New step ${s + 1} (at the end)` : `Step ${s + 1}${s === 0 ? ' · start' : s === lastStep ? ' · finish' : ''}` }));
+  const stepOptions = Array.from({ length: stepCount + 1 }, (_, s) => ({ value: String(s), label: s === stepCount ? `New step ${s + 1} (at the end)` : `Step ${s + 1}${s === 0 ? ', start' : s === lastStep ? ', finish' : ''}` }));
   const nodes = placed.map((e) => {
     const t = tileOf(e.id);
     return { id: e.id, step: e.step!, next: e.next, label: nameOf(e.id), icon: t ? t.icon ?? deriveTileIcon(t) : null };
   });
   const blankIds = new Set(board.filter((t) => isPlaceholderTile(t)).map((t) => t.id));
   const blankCount = placed.filter((e) => blankIds.has(e.id)).length;
-  const roadMeta = RACE_ROAD_MODES.find((m) => m.key === road);
   const templateIds = board.length ? board.map((t) => t.id) : Array.from({ length: 8 }, (_, i) => -1 - i);
 
   return (
@@ -670,190 +586,23 @@ export default function RaceRouteEditor({ eventId, tiles, eventStarted, isAdmin 
       )}
       {!locked && !pending && problems.length === 0 && stepCount > 0 && <p className="text-xs text-green-400">The route is playable: {playableLine}.</p>}
 
-      {/* How a team's road is set at a fork, and early finishes: saved the moment they change. */}
-      <details className="group border border-card-border rounded-xl bg-card-bg">
-        <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-3">
-          <span className="text-sm">
-            <span className="font-semibold">At a fork</span>
-            <span className="text-text-muted"> · {roadMeta?.label ?? road}{bank ? ' · early finishes banked' : ''}</span>
-          </span>
-          <span className="text-text-muted transition-transform group-open:rotate-90" aria-hidden="true">›</span>
-        </summary>
-        <div className="px-4 pb-4 space-y-3">
-          <div role="radiogroup" aria-label="How a team's road is set at a fork" className="grid gap-2 sm:grid-cols-3">
-            {RACE_ROAD_MODES.map((m) => (
-              <Choice
-                key={m.key}
-                name="race-road"
-                checked={road === m.key}
-                disabled={eventStarted}
-                onSelect={() => void changeRoad(m.key)}
-                title={m.label}
-                body={m.key === 'choose' ? `${m.help} The captain (or team staff; any member if the team has neither) picks; an admin can reset a pick.` : m.help}
-              />
-            ))}
-          </div>
-          {eventStarted && <p className="text-[11px] text-text-muted">This can’t change once the event has started.</p>}
-          <Checkbox
-            checked={bank}
-            onChange={(on) => void toggleBank(on)}
-            disabled={eventStarted}
-            label="Bank early finishes"
-            description="Off: only tiles open on a team's road count. On: a valid finish on a tile the team hasn't reached yet is kept, and the tile completes the moment their road reaches it — it never skips ahead or opens anything early."
-          />
-        </div>
-      </details>
 
-      {/* Easier options (lib/raceEase): how a tile's easier option goes live. */}
-      <details className="group border border-card-border rounded-xl bg-card-bg">
-        <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-3">
-          <span className="text-sm">
-            <span className="font-semibold">Easier options</span>
-            <span className="text-text-muted">
-              {' · '}
-              {!ease && !lifelines
-                ? 'off'
-                : [ease ? `every ${ease.hours}h` : null, lifelines ? `${lifelines.count} ${lifelines.count === 1 ? 'lifeline' : 'lifelines'} per team` : null].filter(Boolean).join(' · ')}
-              {` · ${withEasier} ${withEasier === 1 ? 'tile has' : 'tiles have'} one`}
-            </span>
-          </span>
-          <span className="text-text-muted transition-transform group-open:rotate-90" aria-hidden="true">›</span>
-        </summary>
-        <div className="px-4 pb-4 space-y-3">
-          <p className="text-xs text-text-muted">
-            Open a tile and add an easier option to it: the same task with a smaller number, or a different task. It stays hidden from players until one of the two switches below turns it on. From then on the tile reads “this, or the easier option”: finishing either one finishes the tile, so nothing a team already did is lost.
-          </p>
-          {(ease || lifelines) && withEasier === 0 && (
-            <p className="text-xs text-gold">No tile has an easier option yet, so these switches have nothing to open. Open a tile on the map and choose “Add an easier option”.</p>
-          )}
-          <Checkbox
-            checked={!!ease}
-            onChange={(on) => void saveEase(on ? { hours: 24 } : null)}
-            label="Get easier over time"
-            description="On the event clock, for everyone: after each interval the next step’s easier option opens. Step 1 after one interval, step 2 after two, and so on. A tile with a second easier option opens it one interval after its first."
-          />
-          {ease && (
-            <div className="pl-6 flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-text-muted">Every</span>
-              <NumberInput
-                value={ease.hours}
-                min={1}
-                max={RACE_EASE_HOURS_MAX}
-                fallback={24}
-                aria-label="Hours between easing steps"
-                className="w-20"
-                onChange={(hours) => setEase({ hours })}
-                onBlur={() => void saveEase({ hours: Math.min(RACE_EASE_HOURS_MAX, Math.max(1, Math.round(ease.hours))) })}
-              />
-              <span className="text-text-muted">hours after the race starts</span>
-            </div>
-          )}
-          <Checkbox
-            checked={!!lifelines}
-            onChange={(on) => void saveLifelines(on ? { count: 3, afterHours: 12, opens: 'first' } : null)}
-            label="Lifelines"
-            description="Each team gets a few for the whole race. Spending one on a tile they’re stuck on opens that tile’s easier option for that team only. They see what it is only after spending. The captain or team staff spends it; any member on a team with neither."
-          />
-          {lifelines && (
-            <div className="pl-6 space-y-2 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <NumberInput
-                  value={lifelines.count}
-                  min={1}
-                  max={RACE_LIFELINES_MAX}
-                  fallback={3}
-                  aria-label="Lifelines per team"
-                  className="w-20"
-                  onChange={(count) => setLifelines({ ...lifelines, count })}
-                  onBlur={() => void saveLifelines({ ...lifelines, count: Math.min(RACE_LIFELINES_MAX, Math.max(1, Math.round(lifelines.count))) })}
-                />
-                <span className="text-text-muted">per team, usable on a tile once it has been open to them for</span>
-                <NumberInput
-                  value={lifelines.afterHours}
-                  min={0}
-                  max={RACE_EASE_HOURS_MAX}
-                  fallback={0}
-                  aria-label="Hours a tile must be open before a lifeline works on it"
-                  className="w-20"
-                  onChange={(afterHours) => setLifelines({ ...lifelines, afterHours })}
-                  onBlur={() => void saveLifelines({ ...lifelines, afterHours: Math.min(RACE_EASE_HOURS_MAX, Math.max(0, Math.round(lifelines.afterHours))) })}
-                />
-                <span className="text-text-muted">hours (0 = straight away)</span>
-              </div>
-              <div role="radiogroup" aria-label="What a lifeline opens" className="grid gap-2 sm:grid-cols-2">
-                <Choice
-                  name="race-lifeline-opens"
-                  checked={lifelines.opens === 'first'}
-                  onSelect={() => void saveLifelines({ ...lifelines, opens: 'first' })}
-                  title="The first easier option"
-                  body="One lifeline opens one easier option. Fits tiles whose options are a ladder: 100 kills, then 50."
-                />
-                <Choice
-                  name="race-lifeline-opens"
-                  checked={lifelines.opens === 'all'}
-                  onSelect={() => void saveLifelines({ ...lifelines, opens: 'all' })}
-                  title="Every easier option on the tile"
-                  body="One lifeline opens all of them and the team does whichever it likes. Fits tiles whose options are different tasks."
-                />
-              </div>
-            </div>
-          )}
-          <ul className="space-y-1.5 text-xs text-text-muted list-disc pl-4">
-            <li>Kills and XP on an easier option count from when the tile opened for the team, so a team already past the easier number finishes the moment it opens.</li>
-            <li>Both switches can be on together, and both can be changed while the race is running.</li>
-          </ul>
-        </div>
-      </details>
 
-      {/* Hidden tiles (lib/raceHideAhead): saved the moment they change, any time. */}
-      <details className="group border border-card-border rounded-xl bg-card-bg">
-        <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-3">
-          <span className="text-sm">
-            <span className="font-semibold">Hidden tiles</span>
-            <span className="text-text-muted"> · {hide === 'off' ? 'every tile shows' : hide === 'players' ? 'hidden from players' : 'hidden from players and event staff'}</span>
-          </span>
-          <span className="text-text-muted transition-transform group-open:rotate-90" aria-hidden="true">›</span>
-        </summary>
-        <div className="px-4 pb-4 space-y-3">
-          <Checkbox
-            checked={hide !== 'off'}
-            onChange={(on) => void changeHide(on ? 'players' : 'off')}
-            disabled={hide === 'staff' && !canChangeStaffHide}
-            label="Hide every tile but your own road"
-            description="Players see only their own road: the tiles their team has done and the ones it can play now. Every other tile, including other roads on the same step, shows as a locked “?” until their team can reach it. Admins and tile editors still see every tile."
-          />
-          {hide !== 'off' && (
-            <div className="pl-6">
-              <Checkbox
-                checked={hide === 'staff'}
-                onChange={(on) => void changeHide(on ? 'staff' : 'players')}
-                disabled={!canChangeStaffHide}
-                label="Also hide from event staff"
-                description={
-                  canChangeStaffHide
-                    ? 'Admins, moderators and team staff see the same locked tiles as players. Only you (the clan owner) and people you give tile editing on this board can see every tile.'
-                    : 'Admins, moderators and team staff see the same locked tiles as players. Only the clan owner can change this.'
-                }
-              />
-            </div>
-          )}
-          <HiddenTilesPreview />
-          <ul className="space-y-1.5 text-xs text-text-muted list-disc pl-4">
-            <li>The map keeps its shape: locked tiles keep their place and roads, with no name, picture or task.</li>
-            <li>Discord: a post that names a tile goes only to that team’s own Discord channel while another team can’t see the tile yet. Shared channels get no tile name.</li>
-            <li>The plugin, the website, link previews and stream overlays all show the same locked tiles.</li>
-            <li>Once the race ends, every tile shows.</li>
-            <li>This hides tiles on Anvil, not in conversation: once a team reaches a tile its players know it, and other teams can hear about it by word of mouth.</li>
-            {standingsHidden && <li>“Hide progress until…” is on too: other teams’ progress stays hidden as well, so players only see their own team’s tiles and place until it lifts.</li>}
-          </ul>
-        </div>
-      </details>
+
+      {/* What happens at a fork, early finishes, easier options and hidden tiles: Board & rules (../RaceRulesPanel). */}
+      <p className="text-xs text-text-muted">
+        What happens at a fork, early finishes, easier options and hidden tiles are race rules:{' '}
+        <a href="#race-rules" className="font-medium text-gold hover:underline">
+          Board &amp; rules
+        </a>
+        .
+      </p>
 
       {/* The old step-by-step controls, for moving whole steps around. */}
       {!locked && stepCount > 0 && (
         <details className="group border border-card-border rounded-xl bg-card-bg">
           <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-3">
-            <span className="text-sm"><span className="font-semibold">Steps, one by one</span><span className="text-text-muted"> · move or remove a whole step</span></span>
+            <span className="text-sm"><span className="font-semibold">Steps, one by one</span><span className="text-text-muted">: move or remove a whole step</span></span>
             <span className="text-text-muted transition-transform group-open:rotate-90" aria-hidden="true">›</span>
           </summary>
           <div className="divide-y divide-card-border border-t border-card-border">
@@ -861,7 +610,7 @@ export default function RaceRouteEditor({ eventId, tiles, eventStarted, isAdmin 
               const n = placed.filter((e) => e.step === s).length;
               return (
                 <div key={s} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                  <span className="text-xs font-semibold text-foreground w-24 shrink-0">Step {s + 1}{s === 0 ? ' · start' : s === lastStep ? ' · finish' : ''}</span>
+                  <span className="text-xs font-semibold text-foreground w-24 shrink-0">Step {s + 1}{s === 0 ? ', start' : s === lastStep ? ', finish' : ''}</span>
                   <span className="text-[11px] text-text-muted w-14 shrink-0">{n} tile{n === 1 ? '' : 's'}</span>
                   <div className="flex flex-wrap gap-1.5 ml-auto">
                     <button type="button" className={btn} disabled={s === 0} onClick={() => { const r = swapSteps(shown, s, -1); change(r.entries, r.dropped, 'Moving the step'); }} aria-label={`Move step ${s + 1} earlier`}>◀</button>
@@ -887,7 +636,7 @@ export default function RaceRouteEditor({ eventId, tiles, eventStarted, isAdmin 
         >
           <div className="min-w-0 text-sm">
             <span className="mr-2 inline-block h-2 w-2 rounded-full bg-gold align-middle" aria-hidden />
-            <span className="text-text-muted">Unsaved road changes{removed.length ? ` (${removed.length} tile${removed.length === 1 ? '' : 's'} to delete)` : ''} · </span>
+            <span className="text-text-muted">Unsaved road changes{removed.length ? ` (${removed.length} tile${removed.length === 1 ? '' : 's'} to delete)` : ''}. </span>
             {problems.length > 0 ? (
               <span className="text-red-300">{problems.length} thing{problems.length === 1 ? '' : 's'} {eventStarted ? 'to fix first' : 'left to finish'}</span>
             ) : (
@@ -971,7 +720,7 @@ function LiveEditDecision({ preview, saving, onCancel, onApply }: { preview: Pre
           {preview.teams.map((t) => (
             <li key={t.teamId} className="text-sm">
               <span className="font-semibold">{t.teamName}</span>
-              <span className="block text-xs text-text-muted">{t.tiles.map((x) => `${x.label} (step ${x.step + 1})`).join(' · ')}</span>
+              <span className="block text-xs text-text-muted">{t.tiles.map((x) => `${x.label} (step ${x.step + 1})`).join(', ')}</span>
             </li>
           ))}
         </ul>
@@ -998,32 +747,7 @@ function LiveEditDecision({ preview, saving, onCancel, onApply }: { preview: Pre
   );
 }
 
-/** What a player sees with tiles hidden: done, where they are, next, then locked ones. */
-function HiddenTilesPreview() {
-  const dot = 'w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold border-2';
-  const stops: { key: string; cls: string; inner: string; label: string }[] = [
-    { key: 'done', cls: 'border-gold bg-gold/20 text-gold', inner: '✓', label: 'Done' },
-    { key: 'now', cls: 'border-gold bg-gold text-brown-dark', inner: '✓', label: 'You’re here' },
-    { key: 'next', cls: 'border-dashed border-gold text-foreground', inner: 'B', label: 'Next' },
-    { key: 'h1', cls: 'border-[#332a22] text-text-muted opacity-70', inner: '?', label: 'Locked' },
-    { key: 'h2', cls: 'border-[#332a22] text-text-muted opacity-70', inner: '?', label: 'Locked' },
-  ];
-  return (
-    <div className="rounded-lg border border-card-border bg-[#141010] px-3 py-2.5" aria-label="What a player sees">
-      <p className="text-[11px] text-text-muted mb-2">What a player sees</p>
-      <div className="flex items-start gap-3 overflow-x-auto">
-        {stops.map((st) => (
-          <span key={st.key} className="flex flex-col items-center gap-1 shrink-0">
-            <span className={cn(dot, st.cls)} aria-hidden>{st.inner}</span>
-            <span className="text-[10px] text-text-muted">{st.label}</span>
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Choice({ checked, onSelect, title, body, name, disabled = false }: { checked: boolean; onSelect: () => void; title: string; body: string; name?: string; disabled?: boolean }) {
+export function Choice({ checked, onSelect, title, body, name, disabled = false }: { checked: boolean; onSelect: () => void; title: string; body: string; name?: string; disabled?: boolean }) {
   return (
     <label className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 ${disabled ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'} ${checked ? 'border-gold/60 bg-gold/10' : 'border-card-border'}`}>
       <Radio checked={checked} onChange={onSelect} name={name} disabled={disabled} className="mt-0.5" />

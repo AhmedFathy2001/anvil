@@ -86,7 +86,7 @@ export function RaceStandings({
             <span className="w-6 text-right text-xs text-text-muted tabular-nums">{l.rank}</span>
             <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: l.team.color }} />
             <ClanLink href={`/events/${eventId}/teams/${l.team.id}`} className="truncate flex-1 hover:text-gold">{l.team.name}</ClanLink>
-            <span className="text-xs text-text-muted hidden sm:inline">{raceStandingStep(l, steps, stepProgress[l.team.id])}{l.road ? ` · road ${l.road}` : ''}</span>
+            <span className="text-xs text-text-muted hidden sm:inline">{raceStandingStep(l, steps, stepProgress[l.team.id])}{l.road ? `, road ${l.road}` : ''}</span>
             <span className="tabular-nums font-semibold text-gold">{l.finished ? '🏁' : `${l.stepsDone}/${steps}`}</span>
           </li>
         ))}

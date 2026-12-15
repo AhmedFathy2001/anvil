@@ -38,11 +38,8 @@ test('the Map view: the editable race map, blank tiles marked, shapes as cards, 
       eventId={16}
       tiles={written as never}
       eventStarted={false}
-      raceBank={false}
-      raceRoad="achieve"
       onTileCreated={() => {}}
       onSaved={() => {}}
-      onRaceBankChanged={() => {}}
       onOpenTile={() => {}}
       openTileId={101}
       panelBeside

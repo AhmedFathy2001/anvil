@@ -568,7 +568,10 @@ export function eliminationRuleLines(r: EliminationRuleInput): { key: string; te
   lines.push({
     key: 'rounds',
     text:
-      R === 1
+      // No teams yet: the cuts (so the number of rounds) follow from how many play, so don't call it one round.
+      r.teamCount < 2
+        ? `Each round lasts ${r.roundLabel}. How many rounds there are follows from how many ${many} play.`
+        : R === 1
         ? `It is one round of ${r.roundLabel}: the final. The top ${r.noun} when the clock hits zero wins.`
         : `${R} rounds of ${r.roundLabel}. Each round opens about ${r.tilesPerRound} ${r.tilesPerRound === 1 ? 'tile' : 'tiles'} and closes them when its clock hits zero.`,
   });

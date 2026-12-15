@@ -748,6 +748,12 @@ export default async function EventScoreboardPage({
   const broadcastStreams = (await recordingOn(session?.userId ?? null).catch(() => false))
     ? await eventStreamCount(event, { userId: session?.userId ?? null, insider: viewerIsClanInsider }).catch(() => 0)
     : 0;
+  // Staff looking at the curtain (View as a member): where the real board is.
+  const staffBoardHref = staffTabs?.board
+    ? staffTabs.board.edit && !staffTabs.board.editLocked
+      ? staffTabs.board.edit
+      : staffTabs.board.manage
+    : null;
   return (
     // A streamed event wears its host space's colour (lib/accentStyle); `contents` adds no box, so the
     // page lays out exactly as before and only the custom properties are inherited.
@@ -1003,7 +1009,8 @@ export default async function EventScoreboardPage({
         </div>
       )}
       {hideBoardFromPlayer ? (
-        window.reason === 'not_open_yet' ? (
+        <>
+        {window.reason === 'not_open_yet' ? (
           <div className="border border-dashed border-card-border rounded-xl p-10 text-center text-text-muted">
             <p className="text-lg font-semibold mb-1">The board is hidden until sign-ups open</p>
             {event.signupOpensAt && (
@@ -1023,7 +1030,18 @@ export default async function EventScoreboardPage({
               <p className="text-sm">The host will unveil the board before the event begins. Check back soon.</p>
             )}
           </div>
-        )
+        )}
+        {/* Staff see the curtain too (above: no staff exception), with the one line that says so and
+            the way to the real board, so View is never a dead end before the start. */}
+        {staffBoardHref && (
+          <p className="mt-3 text-center text-sm text-text-muted">
+            This is what members see right now.{' '}
+            <ClanLink href={staffBoardHref} prefetch={false} className="font-medium text-gold hover:underline">
+              See the board in {staffTabs?.board?.edit && !staffTabs.board.editLocked ? 'Edit' : 'Manage'}
+            </ClanLink>
+          </p>
+        )}
+        </>
       ) : (
         <>
         {/* Who got it moving, and who drew first blood. Above the board because they're the part

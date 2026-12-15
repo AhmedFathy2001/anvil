@@ -86,7 +86,7 @@ export default function RaceTileDetail({ ctx, tileId }: { ctx: RaceDetailContext
   return (
     <div className="space-y-2 mb-4">
       <TileStateBanner view={view} title={title}>
-        <p className="text-xs text-text-muted">{info.stepLine} · road {info.road}</p>
+        <p className="text-xs text-text-muted">{info.stepLine}, road {info.road}</p>
         {info.why && <p className="text-xs mt-1">{info.why}</p>}
         {doneRow?.completedAt && <p className="text-xs text-text-muted mt-1">Finished {doneRow.completedAt.slice(0, 16).replace('T', ' ')} UTC</p>}
       </TileStateBanner>
