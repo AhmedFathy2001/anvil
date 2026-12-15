@@ -14,7 +14,7 @@ import { modRoleFor, newShareCode } from '@/lib/liveClips';
 import { SHARE_CODE_LENGTH, isModRole, isShareCode } from '@/lib/liveViewerRules';
 import { isCutOf, mayChangeVersion, readRecordingVisibility, recordingRights, type RecordingRights, type RecordingVisibility } from '@/lib/recordingRules';
 import { sessionChunksInOrder } from '@/lib/replaySession';
-import { sessionName } from '@/lib/replaySessionRules';
+import { fromStreamKey, recordingTitle } from '@/lib/replayTitleRules';
 import { parseSequence, type SequenceDraft } from '@/lib/studio/sequence';
 
 export interface RecordingAccess {
@@ -27,7 +27,15 @@ export interface RecordingAccess {
   /** Shown to its owner only. */
   shareCode: string | null;
   rights: RecordingRights;
+  /**
+   * The stretch (epoch ms) this viewer may read, when it isn't all of it: a recording a live stream shared is
+   * shared for the part that was live only; its owner reads all of it. Every read takes it (lib/replaySession).
+   */
+  range: ShareRange | null;
 }
+
+/** A stretch of a recording, epoch ms, inclusive. */
+export type ShareRange = { fromMs: number; toMs: number };
 
 /**
  * The viewer's rights to one session, or null when it isn't there. `code`: the ?k= it was opened with.
@@ -41,6 +49,8 @@ export async function recordingFor(viewerId: number | null, id: number, code: st
       visibility: replaySessions.visibility,
       shareCode: replaySessions.shareCode,
       clanId: replaySessions.clanId,
+      shareFromMs: replaySessions.shareFromMs,
+      shareToMs: replaySessions.shareToMs,
       rsn: accounts.rsn,
       ownerName: users.displayName,
       uBanned: users.banned,
@@ -61,16 +71,19 @@ export async function recordingFor(viewerId: number | null, id: number, code: st
   const viaCode = visibility === 'link' && code != null && isShareCode(code) && r.shareCode === code;
   const rights = recordingRights({ ownerId: r.ownerId, visibility, ownerHidden: !!r.uBanned || !!r.pBanned || r.erasedAt != null }, { userId: viewerId, modRole, insider: inClan, viaCode });
   if (!rights.watch) return null;
-  return { id, ownerId: r.ownerId, ownerName: r.ownerName ?? r.rsn, rsn: r.rsn, visibility, clanId: r.clanId, shareCode: rights.owner ? r.shareCode : null, rights };
+  const range = !rights.owner && r.shareFromMs != null && r.shareToMs != null ? { fromMs: r.shareFromMs, toMs: r.shareToMs } : null;
+  return { id, ownerId: r.ownerId, ownerName: r.ownerName ?? r.rsn, rsn: r.rsn, visibility, clanId: r.clanId, shareCode: rights.owner ? r.shareCode : null, rights, range };
 }
 
 export type VisibilityWrite = { ok: true; visibility: RecordingVisibility; code: string | null; clanId: number | null } | { ok: false; status: number; error: string };
 
 /**
  * The owner sets who else may watch. A link gets a fresh 16-letter code each time it is turned on
- * (turning it off and on again closes the old link); a clan share needs a clan the owner is in.
+ * (turning it off and on again closes the old link); a clan share needs a clan the owner is in. `range`: shared
+ * for that stretch only (a live stream sharing its recording: the part that was live); without it, every write
+ * shares all of it (the owner sharing by hand chooses the whole recording).
  */
-export async function setRecordingVisibility(ownerId: number, id: number, visibility: RecordingVisibility, clanId: number | null): Promise<VisibilityWrite> {
+export async function setRecordingVisibility(ownerId: number, id: number, visibility: RecordingVisibility, clanId: number | null, range: ShareRange | null = null): Promise<VisibilityWrite> {
   if (visibility === 'clan') {
     if (clanId == null) return { ok: false, status: 400, error: 'Pick the clan to share it with.' };
     if (!(await ownerInClan(ownerId, clanId))) return { ok: false, status: 400, error: 'You can only share it with a clan you are in.' };
@@ -80,7 +93,14 @@ export async function setRecordingVisibility(ownerId: number, id: number, visibi
   const code = visibility === 'link' ? (cur.vis === 'link' && cur.code ? cur.code : await newShareCode(SHARE_CODE_LENGTH)) : null;
   await db
     .update(replaySessions)
-    .set({ visibility: visibility === 'private' ? null : visibility, shareCode: code, clanId: visibility === 'clan' ? clanId : null, updatedAt: new Date() })
+    .set({
+      visibility: visibility === 'private' ? null : visibility,
+      shareCode: code,
+      clanId: visibility === 'clan' ? clanId : null,
+      shareFromMs: visibility === 'private' ? null : (range?.fromMs ?? null),
+      shareToMs: visibility === 'private' ? null : (range?.toMs ?? null),
+      updatedAt: new Date(),
+    })
     .where(and(eq(replaySessions.id, id), eq(replaySessions.userId, ownerId)));
   return { ok: true, visibility, code, clanId: visibility === 'clan' ? clanId : null };
 }
@@ -231,7 +251,7 @@ async function gunzipMaybe(b: Buffer): Promise<Buffer | null> {
 
 /** The session's name and start, for the download's file name. */
 export async function recordingMeta(id: number): Promise<{ name: string; startedAt: string } | null> {
-  const [r] = await db.select({ raid: replaySessions.raid, startedAt: replaySessions.startedAt }).from(replaySessions).where(eq(replaySessions.id, id)).limit(1);
-  return r ? { name: sessionName(r.raid), startedAt: r.startedAt.toISOString() } : null;
+  const [r] = await db.select({ raid: replaySessions.raid, startedAt: replaySessions.startedAt, title: replaySessions.title, clientKey: replaySessions.clientKey }).from(replaySessions).where(eq(replaySessions.id, id)).limit(1);
+  return r ? { name: recordingTitle({ title: r.title, raid: r.raid, startedAt: r.startedAt, fromStream: fromStreamKey(r.clientKey) }), startedAt: r.startedAt.toISOString() } : null;
 }
 

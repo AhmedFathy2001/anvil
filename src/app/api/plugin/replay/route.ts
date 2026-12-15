@@ -132,7 +132,8 @@ async function liveBatch(request: Request, userId: number, token: string) {
   // Anvil Reel says where the streamer is (a map region id) for its Live tab; anything else is ignored.
   const region = readRegion(request.headers.get('x-reel-region'));
   const r = await storeLiveBatch(t, userId, who.accountId, who.clanId, body, Date.now(), region);
-  return r.ok ? NextResponse.json({ live: r.key, dup: r.dup, ...needOf(r.need) }) : NextResponse.json({ error: r.error }, { status: r.status });
+  // `keep`: the stream is being saved as their recording (lib/liveKeep), so Reel skips uploading its own chunks meanwhile.
+  return r.ok ? NextResponse.json({ live: r.key, dup: r.dup, ...needOf(r.need), ...(r.keep ? { keep: true } : {}) }) : NextResponse.json({ error: r.error }, { status: r.status });
 }
 
 /** What the recorder is asked to upload (POST /api/plugin/replay/asset), only when there is anything. */

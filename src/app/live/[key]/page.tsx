@@ -17,7 +17,29 @@ import { requireRecording } from '@/lib/recordingSwitch';
 type Params = { params: Promise<{ key: string }>; searchParams?: Promise<{ embed?: string }> };
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Live on Anvil', robots: { index: false } };
+/** The link card: the stream's title and streamer only for a stream anyone may watch (signed out, by this address). */
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  await requireRecording();
+  const key = (await params).key;
+  let title = 'Live on Anvil';
+  if (isStreamKey(key) || isNameRef(key)) {
+    try {
+      const { mayWatch, streamByKey, streamByName } = await import('@/lib/liveStream');
+      const stream = (isStreamKey(key) ? await streamByKey(key) : null) ?? (isNameRef(key) ? await streamByName(key) : null);
+      if (stream?.title && (await mayWatch(stream, null, async () => false))) title = `${stream.title}, ${stream.rsn} live on Anvil`;
+    } catch {
+      // No database (or it failed): the plain title.
+    }
+  }
+  // The layout's card picture, kept (a page's openGraph replaces the layout's whole).
+  const image = '/api/og/site';
+  return {
+    title,
+    robots: { index: false },
+    openGraph: { title, images: [{ url: image, width: 1200, height: 630 }] },
+    twitter: { card: 'summary_large_image', title, images: [image] },
+  };
+}
 
 /**
  * A live stream (lib/liveStream): the streamer's game rebuilt from their plugin's scene data, their
@@ -56,7 +78,7 @@ export default async function LivePage({ params, searchParams }: Params) {
         clipCount = await (await import('@/lib/liveClips')).clipsFromStream(stream.id).catch(() => 0);
         // The streamer or one of their mods: the host bar (read here; its route checks again).
         const hv = await (await import('@/lib/liveHost')).hostView(stream, userId).catch(() => null);
-        host = hv ? { ...hv, publicReplay: stream.publicReplay } : null;
+        host = hv ? { ...hv, publicReplay: state.keep?.on ?? stream.publicReplay, keepStop: state.keep?.stop ?? null, title: stream.title ?? null } : null;
         // The streamer alone: the plugins on their screen not shown here yet (never to viewers or mods).
         if (host && hv?.role === 'owner' && userId === stream.userId) host.notDrawn = (await import('@/lib/replay3d/overlays/overlayMap')).pluginsNotDrawn(stream.overlaysMissing ?? []);
         who = await (await import('@/lib/liveViewerMeta')).liveWho(stream, userId, viewerIsClanInsider).catch(() => null);

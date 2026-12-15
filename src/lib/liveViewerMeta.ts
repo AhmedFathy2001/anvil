@@ -97,6 +97,8 @@ export interface EndedStream {
   clips: StreamClip[];
   /** The replay this viewer may watch, when the streamer kept one. */
   replay: string | null;
+  /** The streamer's title for it (drizzle/0384), null for none. Plain text. */
+  title?: string | null;
 }
 
 const streamCols = { s: replayStreams, rsn: accounts.rsn, pBanned: players.banned, uBanned: users.banned } as const;
@@ -106,6 +108,7 @@ async function endedView(row: StreamRow, viewerId: number | null, insider: (clan
   return {
     key: row.key,
     rsn: row.rsn,
+    title: row.title ?? null,
     path: livePath({ key: row.key, visibility: row.visibility, rsn: row.rsn }),
     startedAtMs: row.startedAt.getTime(),
     endedAtMs: (row.endedAt ?? row.lastSeenAt).getTime(),

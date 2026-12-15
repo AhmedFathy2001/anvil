@@ -959,6 +959,12 @@ export function PluginPostsPanel({ initial, recording = true }: { initial: Emiss
           <Switch checked={p.clips.liveWithRec} onChange={(v) => saveClips({ liveWithRec: v })} disabled={busy || !p.clips.on} label="Also go live when I record" />
         </PrefRow>
         <PrefRow
+          title="Keep a replay of my streams"
+          hint="Each stream saves itself as a replay from the start, and your viewers can watch it after it ends. It counts against your recordings' storage. Turn it on or off for one stream from its live page."
+        >
+          <Switch checked={p.clips.liveKeep} onChange={(v) => saveClips({ liveKeep: v })} disabled={busy || !p.clips.on} label="Keep a replay of my streams" />
+        </PrefRow>
+        <PrefRow
           title="Keep these from my live viewers"
           hint="Anvil takes these interfaces out of your stream before anyone can watch it. To hide everything for a moment (your bank PIN, a private chat), use Hide screen in the plugin or its hotkey: viewers see Be right back."
         >

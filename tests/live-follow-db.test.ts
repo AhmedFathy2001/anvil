@@ -147,8 +147,10 @@ test('a clan stream tells only followers in the clan; a link stream nobody', asy
   assert.equal((await noticesOf(fan.userId)).length, 0);
 });
 
-test('keep a public replay: only the streamer, only with a recording; shares with the stream’s audience and takes back only that', async () => {
+test('keep a replay: only the streamer; live, the stream saves itself into the streamer’s running Reel recording (one recording), private till the end, then shared', async () => {
   const { POST } = await import('../src/app/api/live/[key]/host/route.ts');
+  const { replayFor } = await import('../src/lib/liveReplay.ts');
+  const { flushKeep } = await import('../src/lib/liveKeep.ts');
   const streamer = await person({ liveVis: 'clan', liveDelay: 0 });
   const other = await person();
   // The streamer sits in the clan, so a clan share is allowed.
@@ -157,31 +159,59 @@ test('keep a public replay: only the streamer, only with a recording; shares wit
   const key = await stream(streamer, clanId, start);
   await db.insert(s.clanMemberships).values({ clanId, accountId: other.accountId, kind: 'member' });
   const url = `/api/live/${key}/host`;
-  const none = await call<{ error: string }>(streamer.userId, (r) => POST(r, P(key)), url, post({ publicReplay: true }), '10.0.1.20');
-  assert.equal(none.status, 409, 'no recording yet');
+  // A Reel recording running when the stream starts: the stream writes into it.
   const [rec] = await db
     .insert(s.replaySessions)
     .values({ userId: streamer.userId, accountId: streamer.accountId, clientKey: start, startedAt: new Date(start - 5_000), lastMs: Date.now(), updatedAt: new Date() })
     .returning();
   assert.equal((await call(other.userId, (r) => POST(r, P(key)), url, post({ publicReplay: true }), '10.0.1.21')).status, 403);
   const on = await call<{ publicReplay: boolean }>(streamer.userId, (r) => POST(r, P(key)), url, post({ publicReplay: true }), '10.0.1.20');
-  assert.equal(on.status, 200, JSON.stringify(on.body));
-  let [row] = await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, rec.id));
-  assert.deepEqual([row.visibility, row.clanId], ['clan', clanId], 'a clan stream gives a clan replay');
-  const { replayFor } = await import('../src/lib/liveReplay.ts');
-  const st = (await live.streamByKey(key))!;
-  assert.equal(await replayFor(st, other.userId, async (id) => id === clanId), `/replay/session/${rec.id}`);
-  assert.equal(await replayFor(st, null, async () => false), null, 'outside the clan: no replay');
+  assert.equal(on.status, 200, 'live: no recording needed, it saves itself');
+  let st = (await live.streamByKey(key))!;
+  await flushKeep(st.id);
+  st = (await live.streamByKey(key))!;
+  assert.equal(st.keepSessionId, rec.id, 'saved what the ring held, into the Reel recording: one recording');
+  const recRow = async (id: number) => (await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, id)))[0];
+  assert.equal((await db.select().from(s.replaySessions).where(eq(s.replaySessions.userId, streamer.userId))).length, 1);
+  assert.equal((await recRow(st.keepSessionId!)).visibility, null, 'private while live');
+  assert.equal(await replayFor(st, other.userId, async (id) => id === clanId), null, 'nothing offered while live');
+  // The stream ends: the recording is shared with the clan.
+  await db.update(s.replayStreams).set({ endedAt: new Date(Date.now() - 60_000) }).where(eq(s.replayStreams.id, st.id));
+  st = (await live.streamByKey(key))!;
+  const kept = st.keepSessionId!;
+  assert.equal(await replayFor(st, other.userId, async (id) => id === clanId), `/replay/session/${kept}`);
+  assert.equal(await replayFor((await live.streamByKey(key))!, null, async () => false), null, 'outside the clan: no replay');
+  assert.deepEqual([(await recRow(kept)).visibility, (await recRow(kept)).clanId], ['clan', clanId], 'a clan stream gives a clan replay');
   await call(streamer.userId, (r) => POST(r, P(key)), url, post({ publicReplay: false }), '10.0.1.20');
-  [row] = await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, rec.id));
-  assert.equal(row.visibility, null, 'back to private');
+  assert.equal((await recRow(kept)).visibility, null, 'back to private');
 
-  // Shared by the switch, then made public by hand: off leaves the hand-made share alone.
-  await call(streamer.userId, (r) => POST(r, P(key)), url, post({ publicReplay: true }), '10.0.1.20');
-  await db.update(s.replaySessions).set({ visibility: 'public', clanId: null }).where(eq(s.replaySessions.id, rec.id));
+  // On again after the end shares it again; made public by hand, off leaves the hand-made share alone.
+  assert.equal((await call(streamer.userId, (r) => POST(r, P(key)), url, post({ publicReplay: true }), '10.0.1.20')).status, 200);
+  assert.equal((await recRow(kept)).visibility, 'clan');
+  await db.update(s.replaySessions).set({ visibility: 'public', clanId: null }).where(eq(s.replaySessions.id, kept));
   await call(streamer.userId, (r) => POST(r, P(key)), url, post({ publicReplay: false }), '10.0.1.20');
-  [row] = await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, rec.id));
-  assert.equal(row.visibility, 'public');
+  assert.equal((await recRow(kept)).visibility, 'public');
+});
+
+test('a stream that saved nothing: after the end the switch shares the streamer’s own recording, or says it wasn’t saved', async () => {
+  const { POST } = await import('../src/app/api/live/[key]/host/route.ts');
+  const streamer = await person({ liveVis: 'public', liveDelay: 0 });
+  const start = Date.now() - 600_000;
+  const key = await stream(streamer, null, start);
+  const st = (await live.streamByKey(key))!;
+  await db.update(s.replayStreams).set({ endedAt: new Date(Date.now() - 60_000) }).where(eq(s.replayStreams.id, st.id));
+  await db.delete(s.replayStreamBatches).where(eq(s.replayStreamBatches.streamId, st.id));
+  const url = `/api/live/${key}/host`;
+  const none = await call<{ error: string }>(streamer.userId, (r) => POST(r, P(key)), url, post({ publicReplay: true }), '10.0.1.30');
+  assert.equal(none.status, 409);
+  assert.match(none.body.error, /wasn’t saved/);
+  assert.equal((await live.streamByKey(key))!.publicReplay, false);
+  const [rec] = await db
+    .insert(s.replaySessions)
+    .values({ userId: streamer.userId, accountId: streamer.accountId, clientKey: start, startedAt: new Date(start - 5_000), lastMs: Date.now(), updatedAt: new Date() })
+    .returning();
+  assert.equal((await call(streamer.userId, (r) => POST(r, P(key)), url, post({ publicReplay: true }), '10.0.1.30')).status, 200);
+  assert.equal((await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, rec.id)))[0].visibility, 'public');
 });
 
 test('POST /follow by name: only a streamer this viewer may watch; clan-only and link-only streamers are the same 404', async () => {
@@ -209,7 +239,7 @@ test('POST /follow by name: only a streamer this viewer may watch; clan-only and
   assert.equal((await by(outsider.userId, 'nobody-here', '10.0.2.5')).status, 404);
 });
 
-test('a kept replay narrows with its stream, and a link replay’s code reaches only those who came by the key', async () => {
+test('a kept replay is shared with the audience the stream ends with, and a link replay’s code reaches only those who came by the key', async () => {
   const { POST } = await import('../src/app/api/live/[key]/host/route.ts');
   const { replayFor } = await import('../src/lib/liveReplay.ts');
   const streamer = await person({ liveVis: 'public', liveDelay: 0 });
@@ -220,33 +250,30 @@ test('a kept replay narrows with its stream, and a link replay’s code reaches 
   ]);
   const start = Date.now() - 30_000;
   const key = await stream(streamer, clanId, start);
-  const [rec] = await db
-    .insert(s.replaySessions)
-    .values({ userId: streamer.userId, accountId: streamer.accountId, clientKey: start, startedAt: new Date(start - 5_000), lastMs: Date.now(), updatedAt: new Date() })
-    .returning();
   const url = `/api/live/${key}/host`;
   const ip = '10.0.2.20';
   assert.equal((await call(streamer.userId, (r) => POST(r, P(key)), url, post({ publicReplay: true }), ip)).status, 200);
-  const recRow = async () => (await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, rec.id)))[0];
-  assert.equal((await recRow()).visibility, 'public');
   const insider = async (id: number) => id === clanId;
+  const end = async () => db.update(s.replayStreams).set({ endedAt: new Date(Date.now() - 60_000) }).where(eq(s.replayStreams.key, key));
+  const recRow = async () => {
+    const id = (await live.streamByKey(key))!.keepSessionId!;
+    return (await db.select().from(s.replaySessions).where(eq(s.replaySessions.id, id)))[0];
+  };
 
+  // Narrowed to the clan while live, then to a link: the replay goes to whoever the stream ends with.
   assert.equal((await call(streamer.userId, (r) => POST(r, P(key)), url, post({ visibility: 'clan' }), ip)).status, 200);
-  assert.deepEqual([(await recRow()).visibility, (await recRow()).clanId], ['clan', clanId], 'public to clan narrows the recording');
-  assert.equal(await replayFor((await live.streamByKey(key))!, null, async () => false), null, 'outsiders lose it');
-  assert.equal(await replayFor((await live.streamByKey(key))!, member.userId, insider), `/replay/session/${rec.id}`);
-
   assert.equal((await call(streamer.userId, (r) => POST(r, P(key)), url, post({ visibility: 'link' }), ip)).status, 200);
-  const linked = await recRow();
-  assert.equal(linked.visibility, 'link', 'clan to link narrows again');
+  await end();
   const st = (await live.streamByKey(key))!;
   assert.equal(await replayFor(st, member.userId, insider, false), null, 'not by key: no code, no replay');
-  assert.equal(await replayFor(st, null, async () => false), null);
-  const viaKey = await replayFor(st, null, async () => false, true);
+  const linked = await recRow();
+  assert.equal(linked.visibility, 'link');
+  assert.equal(await replayFor((await live.streamByKey(key))!, null, async () => false), null);
+  const viaKey = await replayFor((await live.streamByKey(key))!, null, async () => false, true);
   assert.ok(viaKey?.includes(linked.shareCode!), `by key: the link replay with its code (${viaKey})`);
 
   // Second guard: the recording made wider by hand is never offered from the narrower stream.
-  await db.update(s.replaySessions).set({ visibility: 'public', shareCode: null }).where(eq(s.replaySessions.id, rec.id));
+  await db.update(s.replaySessions).set({ visibility: 'public', shareCode: null }).where(eq(s.replaySessions.id, linked.id));
   assert.equal(await replayFor((await live.streamByKey(key))!, null, async () => false, true), null);
 });
 

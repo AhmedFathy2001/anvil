@@ -63,13 +63,18 @@ test('switching the replay off takes back only the share the switch made', () =>
   assert.equal(unshareOnOff({ visibility: 'public', clanId: null }, { visibility: 'public', clanId: null }), true);
 });
 
-test('only the streamer turns the replay on, and only with a recording', () => {
+test('only the streamer turns the replay on; while live it needs nothing saved yet, after the end a recording', () => {
   const share = { visibility: 'public' as const, clanId: null };
-  assert.deepEqual(checkPublicReplay({ actorIsOwner: true, hasRecording: true, share }), { ok: true });
-  assert.equal(checkPublicReplay({ actorIsOwner: false, hasRecording: true, share }).ok, false);
-  assert.equal(checkPublicReplay({ actorIsOwner: true, hasRecording: false, share }).ok, false);
-  assert.equal(checkPublicReplay({ actorIsOwner: true, hasRecording: true, share: null }).ok, false);
-  assert.match(publicReplayNote('clan'), /your clan/);
+  assert.deepEqual(checkPublicReplay({ actorIsOwner: true, live: false, hasRecording: true, share }), { ok: true });
+  assert.deepEqual(checkPublicReplay({ actorIsOwner: true, live: true, hasRecording: false, share }), { ok: true }, 'live: it saves itself from now');
+  assert.deepEqual(checkPublicReplay({ actorIsOwner: false, live: true, hasRecording: true, share }), { ok: false, status: 403, error: 'Only the streamer can change this.' });
+  const none = checkPublicReplay({ actorIsOwner: true, live: false, hasRecording: false, share });
+  assert.equal(none.ok, false);
+  assert.doesNotMatch(none.ok ? '' : none.error, /Record session/, 'no second switch to find');
+  assert.equal(checkPublicReplay({ actorIsOwner: true, live: true, hasRecording: true, share: null }).ok, false);
+  assert.match(publicReplayNote('clan'), /^Saves this stream as a replay your clan can watch after it ends\.$/);
+  assert.match(publicReplayNote('public'), /^Saves this stream/);
+  for (const v of ['public', 'clan', 'link'] as const) assert.doesNotMatch(publicReplayNote(v), / · /);
 });
 
 test('a name keeps one colour, spread over the warm set, never red or the host gold', () => {

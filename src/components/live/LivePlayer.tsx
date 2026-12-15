@@ -91,6 +91,7 @@ import { InstantReplayButton, InstantReplayStage, InstantReplayStatus, useInstan
 import { LivePollOverlay } from './LivePolls';
 import LiveRail, { Diamond, LIVE_REPORT_EVENT } from './LiveRail';
 import { voiceOn } from '@/lib/voice/voiceDropped';
+import { KEEP_END_GRACE_MS } from '@/lib/liveKeepRules';
 
 /** A random id this browser keeps for the stream, only so the viewer count counts it once. */
 function viewerId(): string {
@@ -195,6 +196,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   const [loggedOut, setLoggedOut] = useState(false);
   const [sessionId, setSessionId] = useState(initial.sessionId);
   const [delayMs, setDelayMs] = useState(initial.delayMs);
+  // The streamer's title (lib/replayTitle), as the page read it; the host bar changes it here when they rename.
+  const [title, setTitle] = useState(initial.title ?? null);
   const [voiceKinds, setVoiceKinds] = useState<LiveVoiceKind[]>([]);
   const [ownerHeard, setOwnerHeard] = useState(false);
   const [ui, setUi] = useState<Ui>({ catching: false, reconnecting: false, behind: false, playing: false, done: initial.over, waiting: true, behindS: 0 });
@@ -1064,6 +1067,11 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             <h1 className="min-w-0 truncate text-[15px] font-semibold leading-tight">
               {!layer?.video && <span className="font-normal text-text-muted max-sm:hidden">Spectate </span>}
               {initial.rsn}
+              {title && (
+                <span className="ml-2 font-normal text-foreground/80" data-testid="live-title">
+                  {title}
+                </span>
+              )}
             </h1>
             {!ended && live ? (
               <span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-accent-red px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white" data-testid="live-pill">
@@ -1153,7 +1161,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           />
         </span>
       </header>
-      {host && !full && !embed && <LiveHostBar streamKey={key} host={host} ended={ended} voice={voiceKinds} onDelay={setDelayMs} />}
+      {host && !full && !embed && <LiveHostBar streamKey={key} host={host} ended={ended} voice={voiceKinds} onDelay={setDelayMs} onTitle={setTitle} />}
       {camPlace === 'strip' && (
         <div className="relative z-30 flex h-11 shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2" data-testid="live-camera-strip">
           {cameraControls(false)}
@@ -1228,7 +1236,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             )}
             {toast && !ended && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
             {help && <LiveShortcuts onClose={() => setHelp(false)} />}
-            {ended && <EndedCard streamKey={key} rsn={initial.rsn} who={who} signedIn={signedIn} loggedOut={loggedOut} started={started} sessionId={sessionId} />}
+            {ended && <EndedCard streamKey={key} rsn={initial.rsn} title={title} who={who} signedIn={signedIn} loggedOut={loggedOut} started={started} sessionId={sessionId} />}
             {!ended && !pip && ui.reconnecting && !ui.catching && (
               <StageNote testid="live-reconnecting" tone="warn">
                 Reconnecting. The picture carries on from where it was.
@@ -1547,16 +1555,26 @@ interface AfterStream {
  * when the streamer kept one (GET /api/live/:key/after, held to the recording's own gate), clips cut
  * from it, the streamer's own recording for them, and who else is live.
  */
-function EndedCard({ streamKey, rsn, who, signedIn, loggedOut, started, sessionId }: { streamKey: string; rsn: string; who: LiveWho | null; signedIn: boolean; loggedOut: boolean; started: Date; sessionId: number | null }) {
+function EndedCard({ streamKey, rsn, title, who, signedIn, loggedOut, started, sessionId }: { streamKey: string; rsn: string; title: string | null; who: LiveWho | null; signedIn: boolean; loggedOut: boolean; started: Date; sessionId: number | null }) {
   const [after, setAfter] = useState<AfterStream | null>(null);
   useEffect(() => {
     let off = false;
-    void clanFetch(`/api/live/${streamKey}/after`)
-      .then((r) => (r.ok ? (r.json() as Promise<AfterStream>) : null))
-      .then((j) => !off && j && setAfter(j))
-      .catch(() => undefined);
+    const ask = () =>
+      clanFetch(`/api/live/${streamKey}/after`)
+        .then((r) => (r.ok ? (r.json() as Promise<AfterStream>) : null))
+        .then((j) => {
+          if (!off && j) setAfter(j);
+          return j;
+        })
+        .catch(() => null);
+    // A replay the stream saved is shared a few seconds after it ends (lib/liveKeep): asked once more then.
+    let again: number | undefined;
+    void ask().then((j) => {
+      if (!off && j && !j.replay) again = window.setTimeout(() => void ask(), KEEP_END_GRACE_MS + 4_000);
+    });
     return () => {
       off = true;
+      if (again) window.clearTimeout(again);
     };
   }, [streamKey]);
   return (
@@ -1566,6 +1584,11 @@ function EndedCard({ streamKey, rsn, who, signedIn, loggedOut, started, sessionI
           <LiveAvatar name={rsn} avatar={who?.avatar} rankIcon={who?.rankIcon} size={44} />
           <div className="min-w-0">
             <p className="text-[15px] font-semibold text-foreground">{liveEndLine(rsn, loggedOut)}</p>
+            {title && (
+              <p className="truncate text-sm text-foreground/85" data-testid="live-over-title">
+                {title}
+              </p>
+            )}
             <p className="text-xs text-text-muted">Started {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>
           </div>
         </div>

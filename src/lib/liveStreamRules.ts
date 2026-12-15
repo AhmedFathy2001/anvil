@@ -172,15 +172,17 @@ export function ringPruneBelow(batches: readonly RingBatch[], now: number, delay
  * drops; when no key batch is held at or before the join window's start, every batch wholly before
  * it (no viewer can start there); and past `maxBytes`, the oldest batches one by one, never the
  * newest key batch, so a streamer that never sends a key batch still can't grow the ring.
+ * `keepAfter`: the stream is being kept (lib/liveKeep) and batches after this seq aren't saved yet: they stay
+ * until they are, held only by the byte cap.
  */
-export function ringDrop(batches: readonly RingBatch[], now: number, delayMs: number, maxBytes = LIVE_RING_MAX_BYTES): number[] {
+export function ringDrop(batches: readonly RingBatch[], now: number, delayMs: number, maxBytes = LIVE_RING_MAX_BYTES, keepAfter: number | null = null): number[] {
   if (!batches.length) return [];
   const sorted = [...batches].sort((a, b) => a.seq - b.seq);
   const windowStart = liveGate(now, delayMs) - LIVE_JOIN_WINDOW_MS;
   const below = ringPruneBelow(sorted, now, delayMs, maxBytes);
   const keyBefore = sorted.some((b) => b.key && b.fromMs <= windowStart);
   const drop = new Set<number>();
-  for (const b of sorted) if (b.seq < below || (!keyBefore && b.toMs < windowStart)) drop.add(b.seq);
+  for (const b of sorted) if ((keepAfter == null || b.seq <= keepAfter) && (b.seq < below || (!keyBefore && b.toMs < windowStart))) drop.add(b.seq);
   let total = sorted.reduce((n, b) => n + (drop.has(b.seq) ? 0 : b.bytes), 0);
   const newestKey = [...sorted].reverse().find((b) => b.key)?.seq;
   const newest = sorted[sorted.length - 1].seq;

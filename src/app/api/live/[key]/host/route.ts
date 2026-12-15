@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { changeHost } from '@/lib/liveHost';
 import { followStreamVisibility, setPublicReplay } from '@/lib/liveReplay';
 import { notifyLiveRevoke } from '@/lib/liveStream';
+import { setStreamTitle } from '@/lib/replayTitle';
 import { rateLimitByKey } from '@/lib/rate-limit';
 
 import { noStore, streamGate } from '../gate';
@@ -11,10 +12,11 @@ import { recordingApiGate } from '@/lib/recordingSwitch';
 export const dynamic = 'force-dynamic';
 
 /**
- * POST /api/live/:key/host {delayS?, visibility?} or {publicReplay} — the streamer changes their running stream's delay
+ * POST /api/live/:key/host {delayS?, visibility?}, {publicReplay} or {title} — the streamer changes their running stream's delay
  * (0 to 300 s) or who may watch, from the watch page's host bar. Signed in, the streamer only: their
  * mods and everyone else get 403 (lib/liveHost reads who they are and the stream's facts here, never
  * from the browser). A stream they can't see is the gate's same 404. 200 {visibility, delayS, path, raised}.
+ * {title}: the stream's title (string, or null/empty to clear; lib/replayTitleRules), also after it ended: 200 {title}.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ key: string }> }) {
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
@@ -32,6 +34,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ key
     const p = await setPublicReplay(g.stream, g.userId, (body as { publicReplay: boolean }).publicReplay);
     if (!p.ok) return NextResponse.json({ error: p.error }, { status: p.status, headers: noStore });
     return NextResponse.json({ publicReplay: p.publicReplay }, { headers: noStore });
+  }
+  // The stream's title (lib/replayTitle): its own change, also after the stream has ended.
+  if (body && typeof body === 'object' && 'title' in body) {
+    const t = await setStreamTitle(g.stream, g.userId, (body as { title?: unknown }).title);
+    if (!t.ok) return NextResponse.json({ error: t.error }, { status: t.status, headers: noStore });
+    return NextResponse.json({ title: t.title }, { headers: noStore });
   }
   const r = await changeHost(g.stream, g.userId, body);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status, headers: noStore });

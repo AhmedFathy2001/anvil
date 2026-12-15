@@ -76,6 +76,7 @@ export default async function LiveNowPage({ searchParams }: { searchParams: Prom
     watching: watchingLabel(r.viewers),
     avatar: extras.avatars.get(r.accountId) ?? null,
     following: extras.followed.has(r.userId),
+    title: r.title,
   }));
   const endedCards: EndedCard[] = ended.map((e) => ({
     path: e.path,
@@ -84,6 +85,7 @@ export default async function LiveNowPage({ searchParams }: { searchParams: Prom
     when: `Ended ${sessionLength(Math.max(0, now - e.endedAtMs))} ago, streamed for ${sessionLength(Math.max(0, e.endedAtMs - e.startedAtMs))}`,
     clips: e.clips.map((c) => ({ path: c.path, title: c.title })),
     replay: e.replay,
+    title: e.title ?? null,
   }));
 
   return (

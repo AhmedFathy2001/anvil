@@ -3,6 +3,7 @@ import { alias } from 'drizzle-orm/pg-core';
 
 import { db } from '@/db';
 import { replayLiveSuspensions, replayStreamChat, replayStreamChatBans, replayStreamChatSettings, replayStreamModLog, replayStreamMods, replayStreams, replayStreamViewers, users } from '@/db/schema';
+import { KEEP_END_GRACE_MS } from '@/lib/liveKeepRules';
 import { log } from '@/lib/logger';
 import { viewerHostRole } from '@/lib/liveHost';
 import type { HostRole } from '@/lib/liveHostRules';
@@ -255,11 +256,13 @@ export async function endStream(s: Pick<StreamRow, 'id' | 'userId' | 'accountId'
     .update(replayStreams)
     .set({ endedAt: new Date(now), endedBy: by })
     .where(and(eq(replayStreams.id, s.id), isNull(replayStreams.endedAt)))
-    .returning({ id: replayStreams.id });
+    .returning({ id: replayStreams.id, delayMs: replayStreams.delayMs });
   if (!done.length) return false;
   const notice = reelEndNotice(s.accountId, by);
   if (notice) await db.execute(sql`select pg_notify('anvil_push', ${notice})`).catch((err: unknown) => log.warn('reel.end-notify-failed', { streamId: s.id }, err));
   await logMod(s, actorId, 'end', null, by);
+  // A kept replay (lib/liveKeep) is closed once Reel's last batches have landed; the page and the cleanup close it otherwise.
+  setTimeout(() => void import('@/lib/liveKeep').then((m) => m.finishKeep(s.id)).catch((err: unknown) => log.warn('live-keep.finish-failed', { streamId: s.id }, err)), Math.max(KEEP_END_GRACE_MS, done[0].delayMs) + 1_000).unref?.();
   return true;
 }
 

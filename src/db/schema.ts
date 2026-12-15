@@ -6898,11 +6898,22 @@ export const replaySessions = pgTable(
     visibility: text('visibility'),
     shareCode: text('share_code'),
     clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+    /** drizzle/0384. A Reel recording that joined a kept live stream's recording (lib/liveKeep): its plugin start time. */
+    reelKey: bigint('reel_key', { mode: 'number' }),
+    /**
+     * drizzle/0384. Shared by a live stream (lib/liveKeep): anyone but the owner reads only this stretch (epoch ms),
+     * the part that was live. Null: all of it (the owner's own share is of the whole recording).
+     */
+    shareFromMs: bigint('share_from_ms', { mode: 'number' }),
+    shareToMs: bigint('share_to_ms', { mode: 'number' }),
+    /** drizzle/0384. The owner's title (lib/replayTitleRules); a kept stream's carries the stream's. Null: the default name. */
+    title: text('title'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex('replay_sessions_user_key_unique').on(t.userId, t.clientKey, t.part),
+    index('replay_sessions_reel_key_idx').on(t.userId, t.reelKey).where(sql`reel_key is not null`),
     index('replay_sessions_started_idx').on(t.startedAt),
     uniqueIndex('replay_sessions_share_code_unique').on(t.shareCode).where(sql`share_code is not null`),
   ],
@@ -7022,13 +7033,30 @@ export const replayStreams = pgTable(
     hiddenAt: timestamp('hidden_at', { withTimezone: true }),
     hiddenBy: integer('hidden_by').references(() => users.id, { onDelete: 'set null' }),
     /**
-     * "Keep a public replay" (lib/liveReplay): the streamer shares their recording of this stream with the
-     * stream's own audience. `replaySessionId` is the recording it shared, `replayShare` how ('public' |
-     * 'clan' | 'link'), so turning it off unshares only what the switch shared.
+     * "Keep a replay" (lib/liveReplay): the switch. On, the stream saves itself as it runs (lib/liveKeep, the keep
+     * columns below) and is shared with the stream's own audience when it ends. `replaySessionId` is the
+     * recording it shared, `replayShare` how ('public' | 'clan' | 'link'), so turning it off unshares only what
+     * the switch shared.
      */
     publicReplay: boolean('public_replay').notNull().default(false),
     replaySessionId: integer('replay_session_id').references(() => replaySessions.id, { onDelete: 'set null' }),
     replayShare: text('replay_share'),
+    /**
+     * drizzle/0384. "Keep a replay" saves the stream itself (lib/liveKeep): while `publicReplay` is on, its
+     * batches are written as chunks of the streamer's own recording `keepSessionId` (client_key = this row's
+     * id). `keepSeq` is the last batch saved (or skipped), `keepChunks` the chunks claimed so far, `keepStop`
+     * why saving stopped early ('cap' | 'day' | 'room'), `keepEndedAt` when the end closed it (and shared it).
+     */
+    keepSessionId: integer('keep_session_id').references(() => replaySessions.id, { onDelete: 'set null' }),
+    keepSeq: integer('keep_seq').notNull().default(-1),
+    keepChunks: integer('keep_chunks').notNull().default(0),
+    keepStop: text('keep_stop'),
+    keepEndedAt: timestamp('keep_ended_at', { withTimezone: true }),
+    /** drizzle/0384. The first and last tick a kept stream saved (lib/liveKeep): what its recording is shared for. */
+    keepFromMs: bigint('keep_from_ms', { mode: 'number' }),
+    keepToMs: bigint('keep_to_ms', { mode: 'number' }),
+    /** drizzle/0384. The streamer's title for it (lib/replayTitleRules); carried into its kept recording. */
+    title: text('title'),
     /**
      * drizzle/0376. The YouTube live video the streamer pasted for this stream (lib/liveLayer/channels): its
      * 11-character id only, embedded beside the Anvil layer. YouTube's API needs app verification, so the
@@ -7138,6 +7166,11 @@ export const replayStreamBatches = pgTable(
     key: boolean('key').notNull().default(false),
     bytes: integer('bytes').notNull(),
     data: bytea('data').notNull(),
+    /**
+     * drizzle/0384. While the stream is kept (lib/liveKeep): the recording's copy, made from what Reel sent by the
+     * recording rules (scrubPrivate, the recording chat rules), a gzipped tape. Cleared once saved.
+     */
+    rec: bytea('rec'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.streamId, t.seq] }), index('replay_stream_batches_span_idx').on(t.streamId, t.fromMs)],

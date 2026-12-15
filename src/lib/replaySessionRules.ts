@@ -502,7 +502,11 @@ const sameLook = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
  * A tick repeated across two chunks is kept once. Two chunks may name different looks by one key
  * (the plugin's tape restarted between them): the later one's is renamed and its actors point at it.
  */
-export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, toMs: number): LooseReplay | null {
+/**
+ * (`since`: ticks before it build the interface the window starts with but bring no chat lines or xp drops: a
+ * stretch shared on its own, lib/recordingAccess ShareRange, shows nothing said before it.)
+ */
+export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, toMs: number, since = -Infinity): LooseReplay | null {
   const frames: unknown[][] = [];
   const looks: Record<string, unknown> = {};
   let hud: Record<string, unknown> = {};
@@ -521,7 +525,7 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
       if (ms < fromMs || ms <= last) {
         if (ui) hud = { ...hud, ...ui };
         // Before the window (a tick two chunks both hold adds its lines once).
-        if (ms < fromMs && ms > chatAt) {
+        if (ms < fromMs && ms > chatAt && ms >= since) {
           chatAt = ms;
           // Its xp gains with the tick's own ms (never a time the tape brought).
           if (ms >= fromMs - WINDOW_XP_MS && Array.isArray(ui?.xp) && ui.xp.length) xpb = [...xpb, [ms, ...ui.xp.slice(0, 48)]].slice(-WINDOW_XP_TICKS);

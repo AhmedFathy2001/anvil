@@ -1,10 +1,12 @@
-// "Keep a public replay": a streamer may let the people who could watch a stream watch their recording
-// of it afterwards (lib/liveReplay does it). The pure rules: no database, no `@/` imports.
+// "Keep a replay": a streamer may let the people who could watch a stream watch it again afterwards
+// (lib/liveReplay does it). The pure rules: no database, no `@/` imports.
 //
-// The replay is the streamer's own recording (replay_sessions), shared through the recording's own
-// sharing (lib/recordingAccess), with exactly the audience the stream had: a public stream gives a public
-// replay, a clan stream a clan replay for the same clan, a link stream a link replay. What the recording
-// shows to people other than its owner (chat kinds, lib/chatShowRules) applies as it does to any share.
+// The replay is the stream itself, saved as it runs into a recording of the streamer's own (lib/liveKeep),
+// shared at the end through the recording's own sharing (lib/recordingAccess), with exactly the audience the
+// stream had: a public stream gives a public replay, a clan stream a clan replay for the same clan, a link
+// stream a link replay. What the recording shows to people other than its owner (chat kinds,
+// lib/chatShowRules) applies as it does to any share. A stream that saved nothing (the switch turned on only
+// after it ended) may still share the streamer's own Reel recording of it, as before.
 
 import type { LiveVisibility } from './liveStreamRules.ts';
 import type { RecordingVisibility } from './recordingRules.ts';
@@ -31,19 +33,23 @@ export function unshareOnOff(current: { visibility: RecordingVisibility; clanId:
 
 export type PublicReplayChange = { ok: true } | { ok: false; status: number; error: string };
 
-/** Only the streamer, and only once a recording of the stream exists to share. */
-export function checkPublicReplay(f: { actorIsOwner: boolean; hasRecording: boolean; share: ReplayShare | null }): PublicReplayChange {
+/**
+ * Only the streamer, and only with an audience to share it with. While the stream runs nothing else is
+ * needed (it saves itself from then on); once it has ended, only a replay it saved, or the streamer's own
+ * recording of it.
+ */
+export function checkPublicReplay(f: { actorIsOwner: boolean; live: boolean; hasRecording: boolean; share: ReplayShare | null }): PublicReplayChange {
   if (!f.actorIsOwner) return { ok: false, status: 403, error: 'Only the streamer can change this.' };
-  if (!f.hasRecording) return { ok: false, status: 409, error: 'There is no recording of this stream to share. Turn on Record session in the Anvil panel to keep one.' };
   if (!f.share) return { ok: false, status: 409, error: 'This stream has no clan to share its replay with.' };
+  if (!f.live && !f.hasRecording) return { ok: false, status: 409, error: 'This stream wasn’t saved. Turn on Keep a replay while you stream to save the next one.' };
   return { ok: true };
 }
 
-/** The switch's line under it, in the host bar. */
+/** The switch's line beside it, in the host bar. */
 export function publicReplayNote(visibility: LiveVisibility): string {
-  if (visibility === 'public') return 'After the stream, anyone can watch your recording of it.';
-  if (visibility === 'clan') return 'After the stream, your clan can watch your recording of it.';
-  return 'After the stream, anyone with the stream’s link can watch your recording of it.';
+  if (visibility === 'public') return 'Saves this stream as a replay anyone can watch after it ends.';
+  if (visibility === 'clan') return 'Saves this stream as a replay your clan can watch after it ends.';
+  return 'Saves this stream as a replay anyone with the stream’s link can watch after it ends.';
 }
 
 /**

@@ -53,9 +53,9 @@ export function keepRange(playhead: number, speed: number, durationMs: number, w
   return { from: Math.max(0, playhead - BEHIND_MS), to: Math.min(Math.max(0, durationMs), playhead + ahead) };
 }
 
-/** The chunks that reach `from`..`to` in seq order (as the server's window read picks them). */
+/** The chunks that reach `from`..`to` in time order (as the server's window read picks them; a kept stream's and Reel's share one recording). */
 export function chunksIn(chunks: readonly BufferChunk[], from: number, to: number): BufferChunk[] {
-  return chunks.filter((c) => c.to >= from && c.from <= to).sort((a, b) => a.seq - b.seq);
+  return chunks.filter((c) => c.to >= from && c.from <= to).sort((a, b) => a.from - b.from || a.seq - b.seq);
 }
 
 /**
@@ -82,7 +82,7 @@ export function wantedChunks(
     const fb = fwd(b);
     if (fa !== fb) return fa - fb;
     // Two under the playhead: the one begun first (a stretch is joined from it on).
-    return a.to >= playhead && b.to >= playhead ? a.seq - b.seq : back(a) - back(b);
+    return a.to >= playhead && b.to >= playhead ? a.from - b.from || a.seq - b.seq : back(a) - back(b);
   };
   first.sort(byPlayhead);
   const rest = chunksIn(chunks, keep.from, keep.to).filter((c) => !firstSet.has(c.seq));

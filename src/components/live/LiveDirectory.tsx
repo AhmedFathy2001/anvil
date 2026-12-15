@@ -24,6 +24,8 @@ export interface LiveCard {
   watching: string;
   avatar: string | null;
   following: boolean;
+  /** The streamer's title for the stream, null for none. */
+  title?: string | null;
   /**
    * A frame of the stream, held to its delay. TODO(live still): fill from /api/live/:key/still once a
    * render path makes one cheaply (the render worker is too heavy for a card); Reel's `thumb` takes the same.
@@ -38,6 +40,8 @@ export interface EndedCard {
   when: string;
   clips: { path: string; title: string }[];
   replay: string | null;
+  /** The streamer's title for the stream, null for none. */
+  title?: string | null;
 }
 
 const TABS: { id: LiveShow; label: string }[] = [
@@ -55,7 +59,7 @@ export default function LiveDirectory({ cards, ended, initialShow, signedIn }: {
   const [q, setQ] = useState('');
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    return cards.filter((c) => (show === 'following' ? c.following : show === 'clan' ? c.clanOnly : true) && (!needle || c.rsn.toLowerCase().includes(needle) || (c.clan ?? '').toLowerCase().includes(needle)));
+    return cards.filter((c) => (show === 'following' ? c.following : show === 'clan' ? c.clanOnly : true) && (!needle || c.rsn.toLowerCase().includes(needle) || (c.title ?? '').toLowerCase().includes(needle) || (c.clan ?? '').toLowerCase().includes(needle)));
   }, [cards, show, q]);
   const pick = (id: LiveShow) => {
     setShow(id);
@@ -138,6 +142,7 @@ export default function LiveDirectory({ cards, ended, initialShow, signedIn }: {
                   <ClanLink href={e.path} className="font-semibold hover:text-gold">
                     {e.rsn}
                   </ClanLink>
+                  {e.title && <p className="truncate text-sm text-foreground/85">{e.title}</p>}
                   <p className="text-xs text-text-muted">{e.when}</p>
                 </div>
                 <span className="flex flex-wrap items-center gap-2">
@@ -186,6 +191,7 @@ function Card({ c }: { c: LiveCard }) {
       </div>
       <div className="flex flex-1 flex-col gap-1 p-3.5">
         <p className="truncate text-[15px] font-semibold group-hover:text-gold">{c.rsn}</p>
+        {c.title && <p className="truncate text-sm text-foreground">{c.title}</p>}
         {c.activity && <p className="truncate text-sm text-foreground/85">{c.activity}</p>}
         <p className="mt-auto truncate text-xs text-text-muted">
           {c.clan ? `${c.clan}. ` : ''}

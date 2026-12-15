@@ -37,6 +37,8 @@ export interface LiveNowRow {
   activity: string | null;
   /** Logged out or hopping worlds, as of the delay: still live (the card's Paused tag). */
   paused: boolean;
+  /** The streamer's title (drizzle/0384), null for none. Plain text. */
+  title: string | null;
   userId: number;
   accountId: number;
 }
@@ -56,6 +58,7 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
       delayMs: replayStreams.delayMs,
       startedAt: replayStreams.startedAt,
       trail: replayStreams.activityTrail,
+      title: replayStreams.title,
       rsn: accounts.rsn,
       ownerHidden: ownerHiddenSql,
       clanName: clans.name,
@@ -100,6 +103,7 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
       activity: liveActivity(r, now, recording),
       // Logged out or hopping worlds, as of the delay: still live, the card says Paused.
       paused: recording && livePaused(r, now),
+      title: r.title ?? null,
       userId: r.userId,
       accountId: r.accountId,
     }));
@@ -157,6 +161,8 @@ export interface MyStream {
   activity: string | null;
   /** Their own recording of the same stretch, when they recorded too (recordings stay private). */
   sessionId: number | null;
+  /** Their title for it (drizzle/0384), null for none. */
+  title: string | null;
 }
 
 /** Your streams (kept 30 days as a record), the one running first. */
@@ -176,6 +182,7 @@ export async function myStreams(userId: number, now = Date.now(), limit = 40): P
       viewers: viewersNow(now),
       raid: raidAlongside(now),
       clanName: clans.name,
+      title: replayStreams.title,
       sessionId: sql<number | null>`(select rs."id" from "replay_sessions" rs where rs."user_id" = "replay_streams"."user_id" and rs."account_id" = "replay_streams"."account_id" and rs."started_at" <= to_timestamp("replay_streams"."last_ms" / 1000.0) and rs."last_ms" >= "replay_streams"."first_ms" order by rs."started_at" desc limit 1)`,
     })
     .from(replayStreams)
@@ -203,5 +210,6 @@ export async function myStreams(userId: number, now = Date.now(), limit = 40): P
     clanName: r.clanName ?? null,
     activity: r.live ? activityOf(r.raid) : null,
     sessionId: r.sessionId ?? null,
+    title: r.title ?? null,
   }));
 }

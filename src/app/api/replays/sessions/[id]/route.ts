@@ -18,7 +18,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (recordingOff) return recordingOff;
   const g = await recordingGate(request, 'sessions-read', 60, params, 'watch');
   if (g instanceof NextResponse) return g;
-  const o = await sessionOverview(g.ownerId, g.id);
+  // Shared by a live stream: the part that was live only (lib/recordingAccess ShareRange).
+  const o = await sessionOverview(g.ownerId, g.id, g.access.range);
   if (!o) return notFound();
   return NextResponse.json({ session: g.access.rights.edit ? o : { ...o, cuts: [] } }, { headers: noStore });
 }
