@@ -5,6 +5,12 @@ import BoardOwnerPanel from './BoardOwnerPanel';
 import BoardRulesDrawer, { BoardRulesPart } from './BoardRulesDrawer';
 import { boardTiles, loadSettings } from './settings/load';
 import { BoardSection, ModeSection, RulesSection, StaffSection } from './settings/sections';
+import RaceRulesPanel from './RaceRulesPanel';
+import { parseEventRules } from '@/lib/eventRules';
+import { mayChangeStaffHide } from '@/lib/raceHideAheadDb';
+import { db } from '@/db';
+import { tiles as tilesTable } from '@/db/schema';
+import { and, eq, isNotNull } from 'drizzle-orm';
 
 /**
  * The Board & rules drawer for the Board's Edit and Manage modes (BoardRulesDrawer), filled with the
@@ -20,12 +26,19 @@ export default async function BoardRules({ eventId }: { eventId: number }) {
   const session = s.session;
   const [owner, candidates] = await Promise.all([boardOwnerFor(s.event), boardOwnerCandidates(s.event.clanId)]);
   const clanOwner = !!session && (session.isOwner || atLeast(session.role, 'owner'));
+  // A tile race's own rules, which sat under the Edit map (./RaceRulesPanel).
+  const race = s.event.format === 'tilerace' ? await raceRulesProps(s.event, session) : null;
 
   return (
     <BoardRulesDrawer>
       {s.kind.mode && (
         <BoardRulesPart id="tab-mode" title={tabs.find((t) => t.key === 'mode')?.label ?? 'Game mode'} blurb={blurb('mode')}>
           <ModeSection s={s} tiles={tiles} />
+        </BoardRulesPart>
+      )}
+      {race && (
+        <BoardRulesPart id="race-rules" title="Race rules" blurb="What happens at a fork, easier options and hidden tiles. Each one saves as you change it.">
+          <RaceRulesPanel {...race} />
         </BoardRulesPart>
       )}
       <BoardRulesPart id="tab-board" title="How it plays" blurb={blurb('board')}>
@@ -51,3 +64,27 @@ export default async function BoardRules({ eventId }: { eventId: number }) {
   );
 }
 
+
+async function raceRulesProps(
+  event: { id: number; rules: string | null; startDate: string | null; forceEndedAt: string | null },
+  session: Parameters<typeof mayChangeStaffHide>[0],
+) {
+  const rules = parseEventRules(event.rules);
+  // Board tiles with an easier option: the easier options are tiles of their own, under their tile.
+  const easier = await db
+    .selectDistinct({ parent: tilesTable.parentTileId })
+    .from(tilesTable)
+    .where(and(eq(tilesTable.eventId, event.id), isNotNull(tilesTable.easeLevel)));
+  return {
+    eventId: event.id,
+    eventStarted: !!event.forceEndedAt || (!!event.startDate && new Date(event.startDate) <= new Date()),
+    raceBank: rules.raceBank,
+    raceRoad: rules.raceRoad,
+    raceHideAhead: rules.raceHideAhead,
+    raceEase: rules.raceEase,
+    raceLifelines: rules.raceLifelines,
+    standingsHidden: rules.standings.visibility !== 'live',
+    canChangeStaffHide: await mayChangeStaffHide(session),
+    withEasier: easier.filter((r) => r.parent != null).length,
+  };
+}

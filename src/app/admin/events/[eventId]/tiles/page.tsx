@@ -1,6 +1,6 @@
 import { tileWorkKeptOff } from '@/lib/boardOwner';
 import { clanHref } from '@/lib/clanPath';
-import { mayChangeStaffHide, maskRaceTilesForAuthoring, staffHideBlocksSession } from '@/lib/raceHideAheadDb';
+import { maskRaceTilesForAuthoring, staffHideBlocksSession } from '@/lib/raceHideAheadDb';
 import { clientEvent } from '@/lib/clientRows';
 import { db } from '@/db';
 import { requireEventForPage } from '@/lib/eventScope';
@@ -73,7 +73,7 @@ export default async function EventTilesPage({
   // a locked "?" here, the start included, and the whole-board tools (map save, bulk edits, import)
   // refuse them.
   const eventTiles = await maskRaceTilesForAuthoring(event, rawTiles);
-  const [staffHideLocked, canChangeStaffHide] = await Promise.all([staffHideBlocksSession(event), mayChangeStaffHide(user)]);
+  const staffHideLocked = await staffHideBlocksSession(event);
 
   // Does this board actually have multi-person teams? Team-shaped tile options (Team Total vs Solo,
   // shared-kill credit, minimum teammates) describe nothing on an individual ladder, so the editor
@@ -188,7 +188,6 @@ export default async function EventTilesPage({
       // Rendering only; the lab API reads the platform role live from the row.
       canLab={hasPlatformRole(user?.platformRole, CAN_WRITE)}
       staffHideLocked={staffHideLocked}
-      canChangeStaffHide={canChangeStaffHide}
       teams={boardTeams}
     />
     </>

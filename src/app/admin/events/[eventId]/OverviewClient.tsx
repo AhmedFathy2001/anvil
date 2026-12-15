@@ -1,7 +1,6 @@
 'use client';
 
 import { useTileNeighbours } from '@/hooks/useTileNav';
-import AwardMark from '@/components/AwardMark';
 import { positionOrder } from '@/lib/tileNav';
 import type { Event, Tile, Team, Completion, Submission } from '@/lib/types';
 import { useState, useCallback, useMemo, useEffect } from 'react';
@@ -32,17 +31,6 @@ import { parseTileParam } from '@/lib/urlTile';
 import type { FlowView } from '@/lib/guidedFlow';
 import EventChecklist, { type ChecklistIssue } from './EventChecklist';
 
-/** One superlative, flattened for display — see lib/eventRecap. */
-export interface RecapAwardSummary {
-  key: string;
-  emoji?: string;
-  icon?: string;
-  title: string;
-  winner: string;
-  value: string;
-  team: string | null;
-}
-
 interface Props {
   event: Event;
   tiles: Tile[];
@@ -52,8 +40,6 @@ interface Props {
   counts: StageCounts;
   /** Finished events only: the standings as recorded when the event ended (lib/adminEventsOverview). */
   recorded?: RecordedTeamResult[];
-  /** Finished events only: the top superlatives (lib/eventRecap), already formatted. */
-  awards?: RecapAwardSummary[];
   tierBands?: TierBand[];
   /** The clan has surveys switched on (Admin → Features). */
   surveyOn?: boolean;
@@ -90,7 +76,6 @@ export default function OverviewClient({
   stage,
   counts,
   recorded = [],
-  awards = [],
   tierBands = DEFAULT_TIER_BANDS,
   archive,
   modeBonus = null,
@@ -264,21 +249,18 @@ export default function OverviewClient({
         />
       )}
 
+      {/* Over: one row of what's left to do, then the board, then the result (below the board). */}
       {stage === 'wrap' && (
-        <WrapHome
+        <WrapUp
           event={currentEvent}
           counts={counts}
-          standings={standings}
-          recorded={recorded}
-          awards={awards}
-          pointsMode={pointsMode}
+          hasArchive={!!archive}
           onEventChange={(e) => {
             setCurrentEvent(e);
             router.refresh();
           }}
         />
       )}
-      {stage === 'wrap' && archive}
 
 
       {/* Missions and the starting shot are extras. Switched on, they're in use and stay out in the
@@ -325,7 +307,8 @@ export default function OverviewClient({
             ) : null
           }
         >
-          Board
+          {/* A game mode's board brings its own title ("Battleship, 4 fleets"); a second one over it repeated it. */}
+          {gameMode ? null : 'Board'}
         </SectionTitle>
         {gameMode ? (
           <GameModeBoard eventId={currentEvent.id} mode={gameMode} />
@@ -345,6 +328,9 @@ export default function OverviewClient({
           />
         )}
       </div>
+
+      {stage === 'wrap' && <FinalStandings standings={standings} recorded={recorded} pointsMode={pointsMode} />}
+      {stage === 'wrap' && archive}
 
       {selectedTile && (
         <StaffTileDrawer
@@ -533,33 +519,25 @@ function RunHome({
 /* Wrap — settle up, tell the story, file it away                                                */
 /* -------------------------------------------------------------------------------------------- */
 
-function WrapHome({
+/**
+ * What's left to do with a finished event, as one row of links rather than four cards: the prizes,
+ * the recap, the survey and the archive. The awards that had a card here are on the recap, where
+ * members see them too.
+ */
+function WrapUp({
   event,
   counts,
-  standings,
-  recorded,
-  awards,
-  pointsMode,
+  hasArchive,
   onEventChange,
 }: {
   event: Event;
   counts: StageCounts;
-  standings: { team: Team; score: number; bonus: number; tiles: number; outRound?: number }[];
-  recorded: RecordedTeamResult[];
-  awards: RecapAwardSummary[];
-  pointsMode: boolean;
+  hasArchive: boolean;
   onEventChange: (e: Event) => void;
 }) {
   const [resuming, setResuming] = useState(false);
   const { confirm } = useDialog();
   const base = `/admin/events/${event.id}`;
-  const unit = pointsMode ? 'pts' : 'tiles';
-  // Prefer what was banked when the event ended; fall back to the live computation for events that
-  // finished before results were recorded (the ones "Rebuild results" on the events list repairs).
-  const podium = recorded.length
-    ? recorded.slice(0, 3).map((r) => ({ id: r.teamId, name: r.name, score: r.points }))
-    : standings.slice(0, 3).map((s) => ({ id: s.team.id, name: s.team.name, score: s.score }));
-  const fromRecord = recorded.length > 0;
 
   async function resume() {
     const ok = await confirm({
@@ -582,121 +560,108 @@ function WrapHome({
     }
   }
 
+  const survey =
+    counts.surveyResponses > 0
+      ? `${counts.surveyResponses} ${counts.surveyResponses === 1 ? 'reply' : 'replies'}`
+      : counts.hasSurvey
+        ? 'Survey is out'
+        : 'Ask for feedback';
   return (
-    <div className="space-y-6">
-      {podium.length > 0 && (
-        <section className="border border-card-border rounded-xl bg-card-bg p-5">
-          <h2 className="text-lg font-bold flex items-center gap-2 mb-4">
-            <span className="w-1 h-5 bg-gold rounded-full" />
-            Final standings
-            {!fromRecord && (
-              <span className="text-[10px] font-normal uppercase tracking-wider text-text-muted/70">
-                computed live — no recorded result
-              </span>
-            )}
-          </h2>
-          <div className="grid grid-cols-3 gap-2 items-end">
-            {[podium[1], podium[0], podium[2]].map((row, i) =>
-              row ? (
-                <div
-                  key={row.id}
-                  className={`rounded-lg border p-3 text-center ${
-                    i === 1
-                      ? 'border-gold/40 bg-gradient-to-b from-gold/15 to-gold/[0.04] pb-5'
-                      : 'border-card-border bg-black/15'
-                  }`}
-                >
-                  <div className="text-lg">{i === 1 ? '🥇' : i === 0 ? '🥈' : '🥉'}</div>
-                  <div className="text-sm font-semibold mt-1 truncate">{row.name}</div>
-                  <div className={`text-xs tabular-nums ${i === 1 ? 'text-gold' : 'text-text-muted'}`}>
-                    {Math.round(row.score).toLocaleString()} {unit}
-                  </div>
-                </div>
-              ) : (
-                <div key={`empty-${i}`} />
-              ),
-            )}
-          </div>
-        </section>
+    <section aria-label="Wrap up" className="flex flex-wrap items-center gap-2 rounded-xl border border-gold/30 bg-card-bg px-4 py-3">
+      <span className="mr-1 text-sm font-semibold">Wrap up</span>
+      <WrapLink href={`${base}/payouts`}>Set the prizes</WrapLink>
+      <WrapLink href={`/events/${event.id}/recap`}>Send the recap</WrapLink>
+      <WrapLink href={`${base}/survey`} done={counts.surveyResponses > 0}>
+        {survey}
+      </WrapLink>
+      {hasArchive && (
+        // An in-page jump to the archive card under the board, not a clan route.
+        <a href="#archive" className={wrapLinkCls(false)}>
+          Download the archive
+        </a>
       )}
+      <WrapLink href={`/events/${event.id}/stats`}>Stats</WrapLink>
+      {event.forceEndedAt && (
+        <button
+          type="button"
+          onClick={resume}
+          disabled={resuming}
+          title="Ended too early? It goes back to running and members can submit against it again."
+          className="ml-auto inline-flex min-h-9 items-center rounded-lg border border-accent-green/30 bg-accent-green/10 px-3 text-sm text-accent-green-light transition-colors hover:bg-accent-green/20 disabled:opacity-50"
+        >
+          {resuming ? 'Resuming…' : 'Resume the event'}
+        </button>
+      )}
+    </section>
+  );
+}
 
-      {awards.length > 0 && (
-        <section className="border border-card-border rounded-xl bg-card-bg p-5">
-          <h2 className="text-lg font-bold flex items-center gap-2 mb-1">
-            <span className="w-1 h-5 bg-violet-400 rounded-full" />
-            Worth telling people
-          </h2>
-          <p className="text-sm text-text-muted mb-3">
-            Worked out from what actually happened — the same awards the recap post uses.
-          </p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {awards.map((a) => (
-              <div key={a.key} className="flex items-center gap-3 p-3 rounded-lg border border-card-border bg-black/15">
-                <AwardMark award={a} size={22} className="text-lg flex-shrink-0" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[11px] uppercase tracking-wider text-text-muted/70">{a.title}</span>
-                  <span className="block text-sm font-medium truncate">{a.winner}</span>
-                  {a.team && <span className="block text-[11px] text-text-muted truncate">{a.team}</span>}
-                </span>
-                <span className="text-xs tabular-nums text-gold flex-shrink-0">{a.value}</span>
+function wrapLinkCls(done: boolean | undefined) {
+  return `inline-flex min-h-9 items-center rounded-lg border px-3 text-sm transition-colors ${
+    done
+      ? 'border-accent-green/30 text-accent-green-light hover:bg-accent-green/10'
+      : 'border-card-border text-text-muted hover:border-gold/40 hover:text-foreground'
+  }`;
+}
+
+function WrapLink({ href, done, children }: { href: string; done?: boolean; children: React.ReactNode }) {
+  return (
+    <ClanLink href={href} prefetch={false} className={wrapLinkCls(done)}>
+      {children}
+    </ClanLink>
+  );
+}
+
+/** The podium, under the board once it's over: what was banked at the end, or the live sum for older events. */
+function FinalStandings({
+  standings,
+  recorded,
+  pointsMode,
+}: {
+  standings: { team: Team; score: number; bonus: number; tiles: number; outRound?: number }[];
+  recorded: RecordedTeamResult[];
+  pointsMode: boolean;
+}) {
+  const unit = pointsMode ? 'pts' : 'tiles';
+  // Prefer what was banked when the event ended; fall back to the live computation for events that
+  // finished before results were recorded (the ones "Rebuild results" on the events list repairs).
+  const podium = recorded.length
+    ? recorded.slice(0, 3).map((r) => ({ id: r.teamId, name: r.name, score: r.points }))
+    : standings.slice(0, 3).map((s) => ({ id: s.team.id, name: s.team.name, score: s.score }));
+  const fromRecord = recorded.length > 0;
+  if (podium.length === 0) return null;
+  return (
+    <section className="border border-card-border rounded-xl bg-card-bg p-5">
+      <h2 className="text-lg font-bold flex items-center gap-2 mb-4">
+        <span className="w-1 h-5 bg-gold rounded-full" />
+        Final standings
+        {!fromRecord && (
+          <span className="text-[10px] font-normal uppercase tracking-wider text-text-muted/70">
+            computed live, no recorded result
+          </span>
+        )}
+      </h2>
+      <div className="grid grid-cols-3 gap-2 items-end">
+        {[podium[1], podium[0], podium[2]].map((row, i) =>
+          row ? (
+            <div
+              key={row.id}
+              className={`rounded-lg border p-3 text-center ${
+                i === 1 ? 'border-gold/40 bg-gradient-to-b from-gold/15 to-gold/[0.04] pb-5' : 'border-card-border bg-black/15'
+              }`}
+            >
+              <div className="text-lg">{i === 1 ? '🥇' : i === 0 ? '🥈' : '🥉'}</div>
+              <div className="text-sm font-semibold mt-1 truncate">{row.name}</div>
+              <div className={`text-xs tabular-nums ${i === 1 ? 'text-gold' : 'text-text-muted'}`}>
+                {Math.round(row.score).toLocaleString()} {unit}
               </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* What there is to do with a finished event. Prizes are a step on the guide strip and a tab. */}
-      <section className="border border-gold/30 rounded-xl bg-card-bg p-5">
-        <h2 className="text-lg font-bold flex items-center gap-2 mb-3">
-          <span className="w-1 h-5 bg-gold rounded-full" />
-          After the event
-        </h2>
-        <ul className="divide-y divide-card-border/60">
-          <WrapRow
-            title="Send the recap"
-            detail="The page that tells the story of the event. Share its link in your Discord."
-            action={<QuietLink href={`/events/${event.id}/recap`}>Open the recap</QuietLink>}
-          />
-          <WrapRow
-            title="Ask for feedback"
-            detail={
-              counts.surveyResponses > 0
-                ? `${counts.surveyResponses} ${counts.surveyResponses === 1 ? 'reply' : 'replies'} so far. Read them before planning the next one.`
-                : counts.hasSurvey
-                  ? 'The survey is out. Mention it in the recap post: replies roughly double.'
-                  : 'No survey yet. Ask a few questions while the event is fresh.'
-            }
-            tone={counts.surveyResponses > 0 ? 'done' : undefined}
-            action={<QuietLink href={`${base}/survey`}>{counts.hasSurvey ? 'Open the survey' : 'Write a survey'}</QuietLink>}
-          />
-          <WrapRow
-            title="The story"
-            detail={
-              awards.length > 0
-                ? `${awards.length} award${awards.length === 1 ? '' : 's'} worked out, plus the per-member breakdown.`
-                : 'The per-member breakdown behind the result.'
-            }
-            action={<QuietLink href={`/events/${event.id}/stats`}>See the stats</QuietLink>}
-          />
-          {event.forceEndedAt && (
-            <WrapRow
-              title="Ended too early?"
-              detail="It goes back to running and members can submit against it again."
-              action={
-                <button
-                  type="button"
-                  onClick={resume}
-                  disabled={resuming}
-                  className="px-2.5 py-1 text-xs rounded-lg border border-accent-green/30 text-accent-green-light bg-accent-green/10 hover:bg-accent-green/20 transition-colors disabled:opacity-50"
-                >
-                  {resuming ? 'Resuming…' : 'Resume the event'}
-                </button>
-              }
-            />
-          )}
-        </ul>
-      </section>
-    </div>
+            </div>
+          ) : (
+            <div key={`empty-${i}`} />
+          ),
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -766,28 +731,6 @@ function Meter({ label, value, total }: { label: string; value: number; total: n
   );
 }
 
-function WrapRow({
-  title,
-  detail,
-  action,
-  tone,
-}: {
-  title: string;
-  detail: string;
-  action: React.ReactNode;
-  tone?: 'attn' | 'done';
-}) {
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
-      <div className="min-w-0 flex-1 basis-60">
-        <div className={`text-sm font-semibold ${tone === 'attn' ? 'text-amber-300' : tone === 'done' ? 'text-accent-green-light' : ''}`}>{title}</div>
-        <p className="text-xs text-text-muted mt-0.5">{detail}</p>
-      </div>
-      <div className="shrink-0">{action}</div>
-    </li>
-  );
-}
-
 function QuietLink({ href, children }: { href: string; children: React.ReactNode }) {
   return (
     <ClanLink
@@ -803,10 +746,12 @@ function SectionTitle({ children, sub, aside }: { children: React.ReactNode; sub
   return (
     <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4">
       <div className="min-w-0">
-        <h2 className="text-lg font-bold mb-1 flex items-center gap-2">
-          <span className="w-1 h-5 bg-gold rounded-full" />
-          {children}
-        </h2>
+        {children && (
+          <h2 className="text-lg font-bold mb-1 flex items-center gap-2">
+            <span className="w-1 h-5 bg-gold rounded-full" />
+            {children}
+          </h2>
+        )}
         {sub && <p className="text-sm text-text-muted">{sub}</p>}
       </div>
       {aside}

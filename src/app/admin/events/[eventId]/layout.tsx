@@ -28,8 +28,9 @@ import { isFriendsHost } from '@/lib/friendEventRules';
 import { ensureInviteToken } from '@/lib/friendEvents';
 import FriendsInviteLink from '@/components/FriendsInviteLink';
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { clans, tiles } from '@/db/schema';
 import { eq } from 'drizzle-orm';
+import { raceGraph } from '@/lib/raceRoutes';
 import { idParam } from '@/lib/routeIds';
 
 export const dynamic = 'force-dynamic';
@@ -127,6 +128,9 @@ export default async function EventLayout({
   });
 
   const heroIcon = eventIconUrl(event, await resolveClanById(event.clanId));
+  // The board's kind and size, worded as the member page words it (app/events/[eventId]): a race
+  // counts the steps its route really has, not the size it was made at, so the two headers agree.
+  const shapeBadge = await headerShapeBadge(event);
 
   // ONE TAB BAR (components/events/EventTabs): the players' tabs, then the staff's. It replaces the
   // event's own section in the app rail. When it has nothing for this person (a co-host's staff on
@@ -142,7 +146,7 @@ export default async function EventLayout({
         <AdminSidebar
           scope="event"
           groups={rail}
-          header={{ title: event.name, subtitle: eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules, event.boardCols) }}
+          header={{ title: event.name, subtitle: shapeBadge }}
         />
       )}
       <div className="flex-1 min-w-0">
@@ -190,7 +194,7 @@ export default async function EventLayout({
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-sm text-text-muted">
               <span className="bg-gold/15 text-gold px-2 py-0.5 rounded-full text-xs font-medium">
-                {eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules, event.boardCols)}
+                {shapeBadge}
               </span>
               {raceFormat && <span className="bg-blue-500/15 text-blue-400 px-2 py-0.5 rounded-full text-xs font-medium">Tile race</span>}
               {pointsMode && <span className="bg-purple-500/15 text-purple-300 px-2 py-0.5 rounded-full text-xs font-medium">Points</span>}
@@ -240,6 +244,25 @@ async function homeSettingsFor(role: string | null | undefined, clanId: number):
   // A friends host has no settings page of its own (lib/friendEventRules FRIENDS_ADMIN_PATHS).
   if (isFriendsHost(clan) || isGoalsHost(clan)) return null;
   return isCreatorSpace(clan) ? { href: '/admin/space', label: 'Space settings' } : { href: '/admin/clan', label: 'Clan settings' };
+}
+
+/** "Race of 6 steps", "5x5 bingo", "Battleship of 35": the header's word for the board. */
+async function headerShapeBadge(event: {
+  id: number;
+  format: string | null;
+  scoringMode: string | null;
+  boardSize: number;
+  rules: string | null;
+  boardCols: number | null;
+}): Promise<string> {
+  if (event.format === 'tilerace') {
+    const rows = await db
+      .select({ id: tiles.id, position: tiles.position, raceStep: tiles.raceStep, raceNext: tiles.raceNext, parentTileId: tiles.parentTileId, mission: tiles.mission })
+      .from(tiles)
+      .where(eq(tiles.eventId, event.id));
+    if (rows.length) return `Race of ${raceGraph(rows).lastStep + 1} steps`;
+  }
+  return eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules, event.boardCols);
 }
 
 /** Is this event's host a friends host? */

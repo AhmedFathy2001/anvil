@@ -161,8 +161,6 @@ interface Props {
   editLocked?: boolean;
   /** "Also hide from event staff" keeps this viewer out (lib/raceHideAhead): locked tiles stay shut. */
   staffHideLocked?: boolean;
-  /** The clan owner (or platform owner): may switch "Also hide from event staff" on or off. */
-  canChangeStaffHide?: boolean;
   /** The board's teams: once it has started, a tile opens the staff tile drawer (every team) first. */
   teams?: DrawerTeam[];
 }
@@ -183,7 +181,7 @@ function useHasRoomForInspector(): boolean {
   return wide;
 }
 
-export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BANDS, isAdmin = false, editLocked = false, teamPlay = true, missionsAllowed = true, missionsEnabled = true, cofferAvailable = null, prizeCoffer = null, canLab = false, staffHideLocked = false, canChangeStaffHide = false, teams = [] }: Props) {
+export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BANDS, isAdmin = false, editLocked = false, teamPlay = true, missionsAllowed = true, missionsEnabled = true, cofferAvailable = null, prizeCoffer = null, canLab = false, staffHideLocked = false, teams = [] }: Props) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [localTiles, setLocalTiles] = useState<Tile[]>([...tiles].sort((a, b) => a.position - b.position));
@@ -1283,6 +1281,31 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
         </div>
         <div id="add-tiles" className="flex flex-wrap items-center gap-2 scroll-mt-24 rounded-lg">
           {/* #add-tiles: where the guide strip's "Add tiles" button lands (lib/guidedFlows/runEvent). */}
+          {/* One toolbar for every type, in one order: add, the two reference reads (balance, history),
+              reordering, then the views this type has. */}
+          {dynamicBoard && viewMode === 'cards' ? (
+            <button
+              type="button"
+              onClick={handleAddTile}
+              disabled={adding || eventStarted || editLocked}
+              title={eventStarted ? 'Tiles are locked after the event starts' : undefined}
+              className={HEADER_BTN_PRIMARY}
+            >
+              {adding ? 'Adding…' : `+ Add ${model.noun}`}
+            </button>
+          ) : (
+            // Every type shows the same toolbar: when the board can't take another tile (a race laid
+            // out to its size, a started event), the button stays and says why instead of vanishing.
+            <button
+              type="button"
+              onClick={addOneTile}
+              disabled={!canAddTiles || adding || editLocked}
+              title={addOffReason}
+              className={HEADER_BTN_PRIMARY}
+            >
+              + Add one {model.noun}
+            </button>
+          )}
           {/* The reference reads: a chip with the balance verdict, and the board's change log. Each
               opens in a drawer; neither is a section under the board any more. A practice board
               counts for nothing, so it has no balance to read (its route refuses it). */}
@@ -1337,26 +1360,6 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
                 );
               })}
             </div>
-          )}
-          {dynamicBoard && viewMode === 'cards' ? (
-            <button
-              type="button"
-              onClick={handleAddTile}
-              disabled={adding || eventStarted || editLocked}
-              title={eventStarted ? 'Tiles are locked after the event starts' : undefined}
-              className={HEADER_BTN_PRIMARY}
-            >
-              {adding ? 'Adding…' : `+ Add ${model.noun}`}
-            </button>
-          ) : canAddTiles && (
-            <button
-              type="button"
-              onClick={addOneTile}
-              disabled={adding || editLocked}
-              className={HEADER_BTN_PRIMARY}
-            >
-              + Add one {model.noun}
-            </button>
           )}
         </div>
       </div>
@@ -1549,14 +1552,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             tiles={localTiles}
             eventStarted={eventStarted}
             isAdmin={isAdmin}
-            raceBank={eventRules.raceBank}
-            raceRoad={eventRules.raceRoad}
-            raceHideAhead={eventRules.raceHideAhead}
-            raceEase={eventRules.raceEase}
-            raceLifelines={eventRules.raceLifelines}
-            standingsHidden={eventRules.standings.visibility !== 'live'}
             staffHideLocked={staffHideLocked}
-            canChangeStaffHide={canChangeStaffHide}
             onTileCreated={(tile) => setLocalTiles((prev) => [...prev, tile])}
             onSaved={(update) => {
               setLocalTiles((prev) =>
@@ -1570,7 +1566,6 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               );
               router.refresh();
             }}
-            onRaceBankChanged={() => router.refresh()}
             openTileId={editingTile?.easeLevel != null ? editingTile.parentTileId ?? null : editingTileId}
             onOpenTile={(id) => openTileGuarded(id)}
             panelBeside={inspectorDocked}

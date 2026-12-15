@@ -296,7 +296,8 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
               : isNow
                 ? r.final ? `Winner at ${clockTime(r.endMs)}` : outWords(r.out)
                 : r.final
-                  ? `Winner at ${when(r.endMs)}`
+                  ? // No start date yet: the clock has no end to name.
+                    v.startMs != null ? `Winner at ${when(r.endMs)}` : 'Winner decided here'
                   : outWords(r.out);
             return (
               <li
@@ -309,7 +310,7 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
                   <strong className={isNow ? 'text-[#ffd35c]' : done ? 'text-text-muted' : 'text-foreground'}>{r.final ? 'Final' : `Round ${r.n}`}</strong>
                   {v.startMs != null && <span className="truncate text-text-muted">{when(r.startMs)}</span>}
                 </div>
-                <div className={`text-[13px] font-semibold ${done ? 'text-text-muted' : 'text-foreground'}`}>{r.final ? `Final ${r.teams}` : `${r.teams} ${many}`}</div>
+                <div className={`text-[13px] font-semibold ${done ? 'text-text-muted' : 'text-foreground'}`}>{r.teams === 0 ? `No ${many} yet` : r.final ? `${r.teams} ${r.teams === 1 ? one : many} left` : `${r.teams} ${many}`}</div>
                 <div className={`text-xs ${isNow ? 'font-semibold text-[#ff9a85]' : 'text-text-muted'}`}>{note}</div>
                 {!done && !isNow && sealed > 0 && <div className="text-[11px] text-text-muted/80">{sealed} {sealed === 1 ? 'tile' : 'tiles'}, sealed</div>}
               </li>

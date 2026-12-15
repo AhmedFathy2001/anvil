@@ -429,7 +429,7 @@ export function RaceTileList({ graph, route, tileById, onTileClick, teamName }: 
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className={cn('block text-sm truncate', st === 'open' || st === 'done' ? 'text-foreground' : 'text-text-muted')}>{t?.label ?? `Tile ${n.id}`}</span>
-                  <span className="block text-[11px] text-text-muted">{stepLine(graph, n.id)} · road {roadOf(graph, n.id)}</span>
+                  <span className="block text-[11px] text-text-muted">{stepLine(graph, n.id)}, road {roadOf(graph, n.id)}</span>
                 </span>
                 {view && <TileStateChip view={view} />}
               </button>
