@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { drawParts, partedMeshes, type ChunkPart } from '../src/lib/replay3d/three/culling.ts';
 import { CLIENT_FPS, framePace, mergedBlocks } from '../src/lib/replay3d/three/ReplayRenderer.ts';
 import type { BuiltScene, MapChunk } from '../src/lib/replay3d/three/sceneMesh.ts';
-import { QUALITY_LEVELS, qualityBadge } from '../src/lib/spectate/pictureRules.ts';
+import { canvasAntialiasAtStart, DEFAULT_PICTURE, QUALITY_LEVELS, qualityBadge } from '../src/lib/spectate/pictureRules.ts';
 
 /** A chunk's geometry: `n` triangles inside the chunk's square (scene tiles, z south), each vertex tagged with its chunk. */
 function chunkGeometry(cx: number, cy: number, n: number, tag: number, spill = 0): THREE.BufferGeometry {
@@ -152,4 +152,14 @@ test('picture levels: Full as before; Light at the game\'s own pixels without th
   assert.equal(qualityBadge(QUALITY_LEVELS.light, 900, 2, 503), 'Light, 480p');
   assert.equal(qualityBadge(QUALITY_LEVELS.light, 450, 2), 'Light, 540p');
   assert.equal(qualityBadge(QUALITY_LEVELS.full, 1080, 1, 503), 'Full, 1080p');
+});
+
+test('canvas antialiasing: made with it where the picture starts at Full, without where it starts lower', () => {
+  const strong = { phone: false, memoryGb: 16, cores: 12 };
+  const weak = { phone: false, memoryGb: 16, cores: 4 };
+  assert.equal(canvasAntialiasAtStart(DEFAULT_PICTURE, strong), true);
+  assert.equal(canvasAntialiasAtStart(DEFAULT_PICTURE, weak), false);
+  assert.equal(canvasAntialiasAtStart(DEFAULT_PICTURE, { phone: true }), false);
+  assert.equal(canvasAntialiasAtStart({ ...DEFAULT_PICTURE, quality: 'full' }, weak), true);
+  assert.equal(canvasAntialiasAtStart({ ...DEFAULT_PICTURE, quality: 'plain' }, strong), false);
 });

@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { canvasAntialiasAtStart, parsePicture, PICTURE_KEY } from '../../spectate/pictureRules';
 import { viewPixelScale, type GameView } from '../gameView';
 import type { Model } from '../rs/model/Model';
 import type { TextureLoader } from '../rs/texture/TextureLoader';
@@ -32,6 +33,26 @@ export const CANVAS_SAMPLES = 4;
 
 /** The client's frame rate when the recording doesn't say: a game cycle (20 ms) a frame. */
 export const CLIENT_FPS = 50;
+
+/**
+ * Whether a new canvas gets the browser's own antialiasing: as the viewer's picture starts on this
+ * device (lib/spectate/pictureRules canvasAntialiasAtStart, from the saved settings); yes off a browser.
+ */
+function canvasAntialias(): boolean {
+  if (typeof window === 'undefined') return true;
+  let saved: unknown = null;
+  try {
+    saved = window.localStorage.getItem(PICTURE_KEY);
+  } catch {
+    saved = null;
+  }
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  return canvasAntialiasAtStart(parsePicture(saved), {
+    phone: window.matchMedia?.('(max-width: 639px)').matches ?? false,
+    memoryGb: nav.deviceMemory ?? null,
+    cores: nav.hardwareConcurrency ?? null,
+  });
+}
 
 /**
  * A frame cap's clock: whether an animation frame at `now` is drawn under a cap of `fps` (0: none), given
@@ -412,9 +433,11 @@ export class ReplayRenderer {
 
   constructor(readonly canvas: HTMLCanvasElement) {
     // The fast GPU where there are two (a laptop's, or Discord's app, would otherwise pick the low-power one).
-    // No multisampling of the canvas's own: draw() multisamples through a target as many times as the
-    // picture calls for (CANVAS_SAMPLES as the canvas did, more for the player's MSAA, none at Plain).
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, stencil: true, powerPreference: 'high-performance' });
+    // The canvas's own multisampling where the picture starts at Full (canvasAntialias); else none, and
+    // draw() multisamples through a target as many times as the picture calls for (CANVAS_SAMPLES as the
+    // canvas did, more for the player's MSAA, none at Plain).
+    this.canvasAa = canvasAntialias();
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.canvasAa, preserveDrawingBuffer: true, stencil: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(livePixelRatio());
     // The client clears the game view to black: every void (round a raid room, past the draw distance) is black.
     this.scene.background = new THREE.Color(VOID_COLOUR);
@@ -762,6 +785,8 @@ export class ReplayRenderer {
    * (Plain: setBaseSamples(0)).
    */
   private baseSamples = CANVAS_SAMPLES;
+  /** Made with the browser's own antialiasing (CANVAS_SAMPLES a pixel, whatever the picture asks). */
+  private readonly canvasAa: boolean;
   /** The most samples the loop lets the player's MSAA have: halved while frames run slow at the lowest pixel ratio. */
   private msaaCap = Infinity;
 
@@ -793,7 +818,8 @@ export class ReplayRenderer {
 
   private draw(camera: THREE.Camera, ownMsaa = true): void {
     const samples = Math.min(Math.max(this.baseSamples, ownMsaa ? this.msaaSamples() : 0), this.renderer.capabilities.maxSamples);
-    if (samples <= 0) {
+    // No more than the canvas's own gives: straight onto it (a target would only add the copy's cost).
+    if (samples <= 0 || (this.canvasAa && samples <= CANVAS_SAMPLES)) {
       if (this.msaa) this.dropMsaa();
       this.renderer.render(this.scene, camera);
       return;

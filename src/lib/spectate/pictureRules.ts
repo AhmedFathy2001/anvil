@@ -218,6 +218,19 @@ export function autoStart(device: { phone: boolean; memoryGb?: number | null; co
 const ORDER: QualityLevel['id'][] = ['plain', 'light', 'full'];
 
 /**
+ * Whether a new 3D canvas is made with the browser's own antialiasing (lib/replay3d ReplayRenderer):
+ * where the picture starts at Full (as everywhere off the spectate pages, which never pick a level),
+ * the canvas's own is the cheapest way to Full's look; where it starts at Light or Plain (Auto on a weak
+ * device, or Plain picked), none, so those levels don't pay for samples they drop. A canvas can't change
+ * it later: one made with it keeps it if Auto steps down, as every canvas did before the levels.
+ */
+export function canvasAntialiasAtStart(settings: PictureSettings, device: { phone: boolean; memoryGb?: number | null; cores?: number | null }): boolean {
+  if (settings.quality === 'plain') return false;
+  if (settings.quality === 'full') return true;
+  return autoStart(device).level === 'full';
+}
+
+/**
  * One check of Auto (a mean frame time over a second or so, past any frame cap): down a level when
  * frames run slow (straight to Plain when very slow); up one after a few fast checks in a row, but
  * NEVER mid-fight (a jump in the picture while it matters most), and not back to a level it just left
