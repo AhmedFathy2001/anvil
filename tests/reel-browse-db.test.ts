@@ -247,3 +247,136 @@ test('routes: every scope needs a Reel token, signed out is 401 (an Anvil token 
   assert.equal(body.live?.url, `/live/${st.key}`);
   assert.equal((await meRoute.GET(reelReq('/api/reel/me/live'))).status, 401);
 });
+
+async function replayClip(
+  who: { userId: number; accountId: number },
+  o: { status?: string; clanId?: number | null; title?: string; caption?: string; ago?: number; uploaded?: boolean; removed?: boolean; visibility?: string | null; code?: string; hidden?: boolean; posted?: boolean } = {},
+) {
+  n += 1;
+  const [row] = await db
+    .insert(s.clips)
+    .values({
+      userId: who.userId,
+      accountId: who.accountId,
+      clanId: o.clanId ?? null,
+      moments: [{ key: `r${n}`, kind: 'death', text: o.caption ?? 'died', at: new Date(now).toISOString() }],
+      saveAt: new Date(now - (o.ago ?? 1000)),
+      status: o.posted ? 'posted' : (o.status ?? 'replay'),
+      destKind: o.posted ? 'clan' : null,
+      messageId: o.posted ? `rmsg${n}` : null,
+      title: o.title ?? null,
+      visibility: o.visibility ?? null,
+      shareCode: o.code ?? null,
+      removedAt: o.removed ? new Date() : null,
+      hiddenAt: o.hidden ? new Date() : null,
+    })
+    .returning();
+  await db.insert(s.clipReplays).values({ clipId: row.id, tokenHash: `rt${n}-${row.id}`, ticks: 50, uploadedAt: o.uploaded === false ? null : new Date() });
+  return row;
+}
+
+const reelClips = async (scope: 'mine' | 'clan' | 'explore', v: { userId: number; playerId: number }, o: { clanIds?: number[]; q?: string; before?: { ms: number; id: number } | null; limit?: number } = {}) => {
+  const lib = await import('../src/lib/reelClips.ts');
+  const q = o.q ?? '';
+  return lib.browseReelClips(scope, { userId: v.userId, playerId: v.playerId, accountId: null, clanIds: o.clanIds ?? [] }, { q, like: `%${q}%`, before: o.before ?? null, limit: o.limit ?? 30 });
+};
+
+test('Clips mine: your own replay clips, shared or not (what /replays lists), beside your posted clips', async () => {
+  const [clan] = await db.insert(s.clans).values({ slug: 'replay-mine', name: 'Replay Mine' }).returning();
+  const me = await person('Replay Rae');
+  const death = await replayClip(me, { clanId: clan.id, caption: 'died to Verzik Vitur', ago: 3000 });
+  const local = await replayClip(me, { status: 'local', clanId: clan.id, caption: 'died to poison (Great Olm)', ago: 4000 });
+  const cut = await replayClip(me, { status: 'session', title: 'Session, 1:18:49 to 1:19:19', ago: 5000 });
+  const posted = await clip(me, clan.id, { title: 'Posted one', ago: 2000 });
+  const notUp = await replayClip(me, { uploaded: false, ago: 1500 });
+  const gone = await replayClip(me, { removed: true, ago: 1600 });
+  const other = await person('Someone Else');
+  const theirs = await replayClip(other, { caption: 'died to Zuk' });
+
+  const page = await reelClips('mine', me);
+  assert.deepEqual(page.items.map((c) => c.id), [posted.id, death.id, local.id, cut.id], 'newest first, one list');
+  const by = new Map(page.items.map((c) => [c.id, c]));
+  assert.equal(by.get(death.id)!.title, 'died to Verzik Vitur');
+  assert.equal(by.get(cut.id)!.title, 'Session, 1:18:49 to 1:19:19');
+  assert.equal(by.get(death.id)!.url, `/replay/${death.id}`);
+  assert.equal(by.get(death.id)!.kind, 'replay');
+  assert.equal(by.get(death.id)!.seconds, 30);
+  for (const no of [notUp, gone, theirs]) assert.ok(!by.has(no.id), 'never one without a replay, a removed one or someone else’s');
+
+  // Search: titles and what your own clips are named by.
+  assert.deepEqual((await reelClips('mine', me, { q: 'verzik' })).items.map((c) => c.id), [death.id]);
+  assert.deepEqual((await reelClips('mine', me, { q: '1:18:49' })).items.map((c) => c.id), [cut.id]);
+  assert.deepEqual((await reelClips('mine', me, { q: 'zuk' })).items, [], 'never another’s');
+
+  // Unshared replay clips stay out of everyone else's scopes.
+  const outsider = await person('Out Sider');
+  assert.ok((await reelClips('explore', outsider)).items.every((c) => ![death.id, local.id, cut.id].includes(c.id)));
+  assert.ok((await reelClips('clan', outsider, { clanIds: [clan.id] })).items.every((c) => ![death.id, local.id, cut.id].includes(c.id)));
+
+  // Pages of one across both sources: every clip once.
+  const seen: number[] = [];
+  let before: { ms: number; id: number } | null = null;
+  for (let i = 0; i < 10; i++) {
+    const p: Awaited<ReturnType<typeof reelClips>> = await reelClips('mine', me, { before, limit: 1 });
+    seen.push(...p.items.map((c) => c.id));
+    if (!p.next) break;
+    const [ms, id] = p.next.split('.').map(Number);
+    before = { ms, id };
+  }
+  assert.deepEqual(seen, [posted.id, death.id, local.id, cut.id]);
+});
+
+test('Clips clan and explore: stream clips by their own sharing, never a link, clan-outside or hidden one', async () => {
+  const [clan] = await db.insert(s.clans).values({ slug: 'replay-clan', name: 'Replay Clan' }).returning();
+  const streamerP = await person('Stream Stu');
+  const pub = await replayClip(streamerP, { status: 'live', clanId: clan.id, visibility: 'public', code: 'abcdef', caption: 'Tombs' });
+  const clanOnly = await replayClip(streamerP, { status: 'live', clanId: clan.id, visibility: 'clan', code: 'abcdefghjkmnpqrs' });
+  const link = await replayClip(streamerP, { status: 'live', clanId: clan.id, visibility: 'link', code: 'bcdefghjkmnpqrst' });
+  const hid = await replayClip(streamerP, { status: 'live', clanId: clan.id, visibility: 'public', code: 'bcdefg', hidden: true });
+  const viewerP = await person('Watch Wes');
+
+  const explore = (await reelClips('explore', viewerP)).items;
+  const ex = explore.find((c) => c.id === pub.id);
+  assert.ok(ex, 'a public stream clip');
+  assert.equal(ex.url, '/clip/stream-stu/abcdef');
+  for (const no of [clanOnly, link, hid]) assert.ok(!explore.some((c) => c.id === no.id));
+
+  const inClan = (await reelClips('clan', viewerP, { clanIds: [clan.id] })).items.map((c) => c.id);
+  assert.ok(inClan.includes(pub.id) && inClan.includes(clanOnly.id), 'shared with the clan: to its members');
+  assert.ok(!inClan.includes(link.id) && !inClan.includes(hid.id));
+  assert.deepEqual((await reelClips('clan', viewerP, { clanIds: [] })).items, [], 'no clan, nothing');
+
+  await db.update(s.players).set({ banned: true }).where(eq(s.players.id, streamerP.playerId));
+  assert.ok(!(await reelClips('explore', viewerP)).items.some((c) => c.id === pub.id), 'a banned streamer’s clips leave the list');
+  // Their own list still has them.
+  assert.ok((await reelClips('mine', streamerP)).items.some((c) => c.id === clanOnly.id));
+});
+
+test('route: Reel’s Clips tab, mine, lists your replay clips', async () => {
+  const clipsRoute = await import('../src/app/api/reel/clips/route.ts');
+  const who = await person('Route Rita');
+  const c1 = await replayClip(who, { status: 'session', title: 'Session, 0:10 to 0:40' });
+  const reel = await auth.mintDeviceToken(who.userId, 'reel');
+  const res = await clipsRoute.GET(reelReq('/api/reel/clips?scope=mine', reel));
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { items: { id: number; url: string }[] };
+  assert.deepEqual(body.items.map((i) => i.id), [c1.id]);
+  assert.equal(body.items[0].url, `/replay/${c1.id}`);
+});
+
+test('thumb gate: your own clip, or a stream clip you may watch; never another’s private one', async () => {
+  const lib = await import('../src/lib/reelClips.ts');
+  const [clan] = await db.insert(s.clans).values({ slug: 'thumb-clan', name: 'Thumbs' }).returning();
+  const owner = await person('Thumb Tom');
+  const other = await person('Thumb Tess');
+  const own = await replayClip(owner, { status: 'local' });
+  const clanClip = await replayClip(owner, { status: 'live', clanId: clan.id, visibility: 'clan', code: 'cdefghjkmnpqrstu' });
+  const pubClip = await replayClip(owner, { status: 'live', clanId: clan.id, visibility: 'public', code: 'cdefgh' });
+  for (const c of [own, clanClip, pubClip]) await db.update(s.clips).set({ posterKey: `p/${c.id}.jpg` }).where(eq(s.clips.id, c.id));
+  const v = (who: { userId: number; playerId: number }, clanIds: number[] = []) => ({ userId: who.userId, playerId: who.playerId, accountId: null, clanIds });
+  assert.equal(await lib.reelOwnPosterKey(own.id, v(owner)), `p/${own.id}.jpg`);
+  assert.equal(await lib.reelOwnPosterKey(own.id, v(other)), null);
+  assert.equal(await lib.reelOwnPosterKey(pubClip.id, v(other)), `p/${pubClip.id}.jpg`);
+  assert.equal(await lib.reelOwnPosterKey(clanClip.id, v(other)), null);
+  assert.equal(await lib.reelOwnPosterKey(clanClip.id, v(other, [clan.id])), `p/${clanClip.id}.jpg`);
+});

@@ -13,6 +13,7 @@ import {
   cursorOf,
   discoverTip,
   likeAny,
+  mergeClipPages,
   liveActivity,
   liveScope,
   pageSize,
@@ -123,4 +124,45 @@ test('the Live now line: as of the delay, nothing hidden, nothing while recordin
   const hid = { trail: trailAdd(trail, TRAIL_HIDDEN, t0 + 100_000), delayMs: 0 };
   assert.equal(liveActivity(hid, t0 + 100_000, true), null, 'Be right back says nothing');
   assert.equal(liveActivity({ trail: null, delayMs: 0 }, t0, true), null);
+});
+
+test('mergeClipPages: two sources in one list, newest first, deduped, never past a source that has not read that far', () => {
+  const at = (ms: number) => new Date(ms).toISOString();
+  const c = (id: number, ms: number) => ({ id, at: at(ms) });
+  // Both read to the end: merged by time then id, one copy of a clip both found.
+  const all = mergeClipPages([{ items: [c(5, 500), c(3, 300)], next: null }, { items: [c(4, 400), c(5, 500), c(2, 300)], next: null }], 10);
+  assert.deepEqual(all.items.map((i) => i.id), [5, 4, 3, 2]);
+  assert.equal(all.next, null);
+  // A full page: on from its last item.
+  const full = mergeClipPages([{ items: [c(5, 500), c(3, 300)], next: null }, { items: [c(4, 400), c(2, 200)], next: null }], 3);
+  assert.deepEqual(full.items.map((i) => i.id), [5, 4, 3]);
+  assert.equal(full.next, cursorOf(300, 3));
+  // One source read only to 400: nothing older is shown yet, the cursor stops there.
+  const held = mergeClipPages([{ items: [c(5, 500)], next: cursorOf(400, 9) }, { items: [c(4, 450), c(2, 200), c(1, 100)], next: null }], 10);
+  assert.deepEqual(held.items.map((i) => i.id), [5, 4]);
+  assert.equal(held.next, cursorOf(400, 9));
+  // A source that read rows but showed none still moves the cursor on.
+  assert.deepEqual(mergeClipPages([{ items: [], next: cursorOf(800, 7) }, { items: [], next: null }], 10), { items: [], next: cursorOf(800, 7) });
+});
+
+test('mergeClipPages: paging both sources with the merged cursor visits every clip once', () => {
+  const at = (ms: number) => new Date(ms).toISOString();
+  const a = [9, 7, 6, 3, 1].map((id) => ({ id, at: at(id * 100) }));
+  const b = [8, 7, 5, 4, 2].map((id) => ({ id, at: at(id * 100) }));
+  const source = (rows: { id: number; at: string }[], before: string | null, limit: number) => {
+    const cur = before ? before.split('.').map(Number) : null;
+    const after = rows.filter((r) => !cur || Date.parse(r.at) < cur[0] || (Date.parse(r.at) === cur[0] && r.id < cur[1]));
+    const page = after.slice(0, limit);
+    const last = page[page.length - 1];
+    return { items: page, next: after.length > limit && last ? cursorOf(Date.parse(last.at), last.id) : null };
+  };
+  const seen: number[] = [];
+  let cursor: string | null = null;
+  for (let i = 0; i < 20; i++) {
+    const page: { items: { id: number; at: string }[]; next: string | null } = mergeClipPages([source(a, cursor, 2), source(b, cursor, 2)], 2);
+    seen.push(...page.items.map((x) => x.id));
+    if (!page.next) break;
+    cursor = page.next;
+  }
+  assert.deepEqual(seen, [9, 8, 7, 6, 5, 4, 3, 2, 1]);
 });

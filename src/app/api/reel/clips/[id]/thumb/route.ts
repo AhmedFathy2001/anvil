@@ -6,6 +6,7 @@ import { acceptPluginClients, REEL_ONLY } from '@/lib/pluginClient';
 import { rateLimit } from '@/lib/rate-limit';
 import { recordingOn } from '@/lib/recordingSwitch';
 import { reelViewer } from '@/lib/reelBrowse';
+import { reelOwnPosterKey } from '@/lib/reelClips';
 import { thumbWidth } from '@/lib/reelBrowseRules';
 import { clipsBucket, getObject } from '@/lib/storage';
 
@@ -17,7 +18,8 @@ const cache = new Map<string, Buffer>();
 
 /**
  * GET /api/reel/clips/:id/thumb?w=128 — a small JPEG still of a clip for Reel's Clips rows, cut from
- * the poster kept in our own (private) clips bucket. The same gate as playing it (publicClipFor), asked
+ * the poster kept in our own (private) clips bucket. The same gate as playing it (publicClipFor, else your own
+ * clip or a stream clip you may watch), asked
  * on every request, for a Reel token only; only the resized bytes are cached. 404 when there is no still (Reel draws a tile).
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -30,14 +32,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // Recording off for this person (lib/recordingSwitch): no still, as for a clip with none.
   if (!(await recordingOn(viewer.userId))) return notFound();
   const clip = await publicClipFor(id, { playerId: viewer.playerId, userId: viewer.userId });
+  // Not a posted clip: the viewer's own, or a stream clip they may watch (lib/reelClips).
+  const posterKey = clip?.posterKey ?? (clip ? null : await reelOwnPosterKey(id, viewer));
   const bucket = clipsBucket();
-  if (!clip?.posterKey || !bucket) return notFound();
+  if (!posterKey || !bucket) return notFound();
   const w = thumbWidth(new URL(request.url).searchParams.get('w'));
-  const key = `${id}:${w}:${clip.posterKey}`;
+  const key = `${id}:${w}:${posterKey}`;
   let jpeg = cache.get(key);
   if (jpeg) cache.delete(key);
   else {
-    const src = await getObject(clip.posterKey, { bucket }).catch(() => null);
+    const src = await getObject(posterKey, { bucket }).catch(() => null);
     if (!src) return notFound();
     jpeg = await sharp(src.bytes).resize({ width: w, height: Math.round((w * 9) / 16), fit: 'cover' }).jpeg({ quality: 72, mozjpeg: true }).toBuffer();
     if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
