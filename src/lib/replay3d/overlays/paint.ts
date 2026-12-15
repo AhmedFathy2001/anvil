@@ -319,18 +319,23 @@ export function paintPluginOverlays(
     const ih = st.interact;
     const hl = frame.interactHl;
     const target = hl ? hl.target : (frame.interacting ?? null);
+    // Each NPC's triangles projected once, shared by the hover pick and the outlines.
+    const projected = new Map<OverlayActor, Float32Array | null>();
+    const trisOf = (n: OverlayActor) => {
+      let t = projected.get(n);
+      if (t === undefined) {
+        const m = n.model();
+        projected.set(n, (t = m ? projectedTriangles(cam, m.object, w, h) : null));
+      }
+      return t;
+    };
     const outline = (a: OverlayActor | undefined, colour: (info: NpcInfo) => number) => {
       const info = a && world.npc(a.npcId);
-      const model = a && info ? a.model() : null;
-      const tris = model ? projectedTriangles(cam, model.object, w, h) : null;
+      const tris = a && info ? trisOf(a) : null;
       if (info && tris) drawOutline(c, tris, scale, ih.border, ih.feather, colour(info));
     };
     if (ih.npcHover && hl?.hover) {
       const hover = hl.hover;
-      const trisOf = (n: OverlayActor) => {
-        const m = n.model();
-        return m ? projectedTriangles(cam, m.object, w, h) : null;
-      };
       const a = hoveredNpc(npcs, hover.name, hl.mouse, (n) => world.npc(n.npcId)?.name ?? null, trisOf, (n) => n.key === target);
       if (a && (a.key !== target || !ih.npcInteract)) outline(a, () => (hover.attack ? ih.attackHover : ih.hover));
     }
