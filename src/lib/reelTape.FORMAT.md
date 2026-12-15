@@ -67,3 +67,6 @@ Anything worked out from tapes can be worked out again from the stored tape:
   cached in memory.
 - The privacy scrub runs before anything is stored, because raw private data must never be kept. It is the
   one change made to what is stored, and it only removes data.
+- A live stream kept with "Keep a replay" (`liveKeep.ts`) is stored as its viewers got it (`sanitizeLive`), then
+  scrubbed again as a recording: its chunks are whole key spans of live batches, v2 tapes like any chunk, with
+  its plugin settings as values rather than references.

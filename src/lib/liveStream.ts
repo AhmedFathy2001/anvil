@@ -44,6 +44,8 @@ import {
   type LiveVisibility,
 } from '@/lib/liveStreamRules';
 import { suspended, suspendedMessage } from '@/lib/liveModRules';
+import { KEEP_END_GRACE_MS, keepStopNote, readKeepStop } from '@/lib/liveKeepRules';
+import { replayShareFor } from '@/lib/liveReplayRules';
 
 /**
  * Live streams, the database half (lib/liveStreamRules has the rules). Batches come from the plugin
@@ -110,7 +112,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   const out = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-stream'), ${userId})`);
     let [s] = await tx
-      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility })
+      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility, keep: replayStreams.publicReplay, keepSeq: replayStreams.keepSeq, keepStop: replayStreams.keepStop })
       .from(replayStreams)
       .where(and(eq(replayStreams.userId, userId), eq(replayStreams.clientKey, t.startMs)))
       .limit(1);
@@ -141,12 +143,14 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
           clientKey: t.startMs,
           visibility: prefs.clips.liveVis,
           delayMs: prefs.clips.liveDelay * 1000,
+          // "Keep a replay" from the start when the streamer set it as their default (lib/liveKeep), where it can be shared.
+          publicReplay: prefs.clips.liveKeep && replayShareFor({ visibility: prefs.clips.liveVis, clanId }) != null,
           startedAt: new Date(t.startMs),
           firstMs: sum.fromMs,
           lastMs: sum.toMs,
           lastSeenAt: new Date(now),
         })
-        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility });
+        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility, keep: replayStreams.publicReplay, keepSeq: replayStreams.keepSeq, keepStop: replayStreams.keepStop });
     }
     if (s.accountId !== accountId) return { ok: false as const, status: 410, error: 'Another character’s stream' };
     // Batches travel on several threads: one sent before the last may land just after it.
@@ -168,7 +172,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
       .values({ streamId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, key: t.key, bytes: data.length, data })
       .onConflictDoNothing()
       .returning({ seq: replayStreamBatches.seq });
-    if (!put.length) return { ok: true as const, key: s.key, dup: true, streamId: s.id, delayMs: s.delayMs };
+    if (!put.length) return { ok: true as const, key: s.key, dup: true, streamId: s.id, delayMs: s.delayMs, keep: false };
     for (const [kind, hash] of [['party', signals?.party], ['inst', signals?.inst]] as const) {
       if (!hash) continue;
       // Client-supplied: a known hash only extends its times; a new one only under the stream's and the person's caps.
@@ -211,7 +215,8 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
       .select({ seq: replayStreamBatches.seq, fromMs: replayStreamBatches.fromMs, toMs: replayStreamBatches.toMs, key: replayStreamBatches.key, bytes: replayStreamBatches.bytes })
       .from(replayStreamBatches)
       .where(eq(replayStreamBatches.streamId, s.id));
-    const drop = ringDrop(ring, now, s.delayMs);
+    // Kept (lib/liveKeep): what isn't saved yet stays until it is (not once saving has stopped).
+    const drop = ringDrop(ring, now, s.delayMs, undefined, s.keep && !s.keepStop ? s.keepSeq : null);
     if (drop.length) await tx.delete(replayStreamBatches).where(and(eq(replayStreamBatches.streamId, s.id), inArray(replayStreamBatches.seq, drop)));
     if (keyMissing(ring, Math.min(s.firstMs, sum.fromMs))) {
       await tx.update(replayStreams).set({ endedAt: new Date(now) }).where(eq(replayStreams.id, s.id));
@@ -219,7 +224,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
       await tx.delete(replayStreamBatches).where(eq(replayStreamBatches.streamId, s.id));
       return { ok: false as const, status: 409, error: 'No key batch' };
     }
-    return { ok: true as const, key: s.key, dup: false, streamId: s.id, delayMs: s.delayMs };
+    return { ok: true as const, key: s.key, dup: false, streamId: s.id, delayMs: s.delayMs, keep: s.keep && !s.keepStop };
   });
   // A stream starting tidies the rest (the daily cron does too): quiet streams end, played-out rings go.
   if (opened) void purgeStreams(new Date(now)).catch((e: unknown) => log.warn('live-stream.purge-failed', { message: (e as Error).message }));
@@ -235,6 +240,16 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   if (!out.dup) {
     const frames = parsed.frames as unknown[];
     void import('@/lib/streamTools/db').then((m) => m.foldLiveBatch(userId, out.streamId, frames)).catch((e: unknown) => log.warn('stream-tools.fold-failed', { message: (e as Error).message }));
+  }
+  // Kept (lib/liveKeep): each key batch saves the whole chunks before it; the end saves the rest once its late
+  // batches have landed. After the reply, never holding it up.
+  if (out.keep && !out.dup && (t.key || t.end)) {
+    const streamId = out.streamId;
+    void import('@/lib/liveKeep').then((m) => m.flushKeep(streamId)).catch((e: unknown) => log.warn('live-keep.flush-failed', { message: (e as Error).message }));
+  }
+  if (!out.dup && t.end) {
+    const streamId = out.streamId;
+    setTimeout(() => void import('@/lib/liveKeep').then((m) => m.finishKeep(streamId)).catch((e: unknown) => log.warn('live-keep.finish-failed', { message: (e as Error).message })), Math.max(KEEP_END_GRACE_MS, out.delayMs) + 1_000).unref?.();
   }
   // A stream that just opened tells its followers (lib/liveFollow): after the reply, never holding it up.
   if (opened) void import('@/lib/liveFollow').then((m) => m.alertFollowers(out.key, now)).catch((e: unknown) => log.warn('live-follow.alert-failed', { message: (e as Error).message }));
@@ -336,8 +351,10 @@ export interface StreamState {
   /** Logged out or hopping worlds as of the delay (still live: it resumes in this stream). */
   paused: boolean;
   viewers: number;
-  /** The streamer's own recording of the same stretch (only ever told to the streamer). */
+  /** The streamer's own recording of the same stretch (only ever told to the streamer): the stream as it kept itself first. */
   sessionId: number | null;
+  /** The streamer only: "Keep a replay" (lib/liveKeep): on, something saved, and why saving stopped early. */
+  keep?: { on: boolean; saved: boolean; stop: string | null };
   /** Low latency (the streamer's setting, at No delay only): viewers keep a buffer of about a second. */
   lowLatency: boolean;
   now: number;
@@ -374,7 +391,18 @@ export async function streamState(s: StreamRow, opts: { viewer: string | null; o
   const ended = s.endedAt?.getTime() ?? null;
   const viewers = await touchViewer(s.id, opts.viewer, now);
   let sessionId: number | null = null;
+  let keep: StreamState['keep'];
   if (opts.own) {
+    const over = streamOver({ endedAt: ended, lastSeenAt: lastSeen, lastMs: s.lastMs, delayMs: s.delayMs }, now);
+    // Stopped: its kept replay is closed (and shared) now, not at the next cleanup (lib/liveKeep).
+    if (over && !s.keepEndedAt && (s.publicReplay || s.keepSessionId != null)) await (await import('@/lib/liveKeep')).finishKeep(s.id, now).catch((e: unknown) => log.warn('live-keep.finish-failed', { message: (e as Error).message }));
+    const [k] = await db.select({ id: replayStreams.keepSessionId, stop: replayStreams.keepStop, on: replayStreams.publicReplay }).from(replayStreams).where(eq(replayStreams.id, s.id)).limit(1);
+    const stop = readKeepStop(k?.stop);
+    keep = { on: !!k?.on, saved: k?.id != null, stop: stop && keepStopNote(stop, (await getNotifyPrefs(s.userId)).clips.longSessions) };
+    // The stream as it saved itself first: it holds all of the stream.
+    sessionId = k?.id ?? null;
+  }
+  if (opts.own && sessionId == null) {
     const [rec] = await db
       .select({ id: replaySessions.id })
       .from(replaySessions)
@@ -396,6 +424,7 @@ export async function streamState(s: StreamRow, opts: { viewer: string | null; o
     paused: livePaused({ trail: s.activityTrail, delayMs: s.delayMs }, now),
     viewers,
     sessionId,
+    ...(keep ? { keep } : {}),
     lowLatency: s.delayMs === 0 && liveLowLatencyOn((await getNotifyPrefs(s.userId)).clips),
     now,
   };
@@ -638,6 +667,8 @@ export async function purgeStreams(now: Date, opts: { dryRun?: boolean } = {}): 
     .set({ endedAt: sql`${replayStreams.lastSeenAt}` })
     .where(and(isNull(replayStreams.endedAt), lt(replayStreams.lastSeenAt, quiet)))
     .returning({ id: replayStreams.id });
+  // Kept replays not closed yet are closed from the ring before it goes (lib/liveKeep).
+  await (await import('@/lib/liveKeep')).finishStoppedKeeps(now).catch((e: unknown) => log.warn('live-keep.finish-failed', { message: (e as Error).message }));
   const done = db.select({ id: replayStreams.id }).from(replayStreams).where(or(lt(replayStreams.endedAt, playedOut), lt(replayStreams.lastSeenAt, playedOut)));
   const batches = await db.delete(replayStreamBatches).where(inArray(replayStreamBatches.streamId, done)).returning({ s: replayStreamBatches.streamId });
   await db.delete(replayStreamViewers).where(lt(replayStreamViewers.seenAt, new Date(t - 10 * 60_000)));

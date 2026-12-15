@@ -7022,13 +7022,25 @@ export const replayStreams = pgTable(
     hiddenAt: timestamp('hidden_at', { withTimezone: true }),
     hiddenBy: integer('hidden_by').references(() => users.id, { onDelete: 'set null' }),
     /**
-     * "Keep a public replay" (lib/liveReplay): the streamer shares their recording of this stream with the
-     * stream's own audience. `replaySessionId` is the recording it shared, `replayShare` how ('public' |
-     * 'clan' | 'link'), so turning it off unshares only what the switch shared.
+     * "Keep a replay" (lib/liveReplay): the switch. On, the stream saves itself as it runs (lib/liveKeep, the keep
+     * columns below) and is shared with the stream's own audience when it ends. `replaySessionId` is the
+     * recording it shared, `replayShare` how ('public' | 'clan' | 'link'), so turning it off unshares only what
+     * the switch shared.
      */
     publicReplay: boolean('public_replay').notNull().default(false),
     replaySessionId: integer('replay_session_id').references(() => replaySessions.id, { onDelete: 'set null' }),
     replayShare: text('replay_share'),
+    /**
+     * drizzle/0384. "Keep a replay" saves the stream itself (lib/liveKeep): while `publicReplay` is on, its
+     * batches are written as chunks of the streamer's own recording `keepSessionId` (client_key = this row's
+     * id). `keepSeq` is the last batch saved (or skipped), `keepChunks` the chunks claimed so far, `keepStop`
+     * why saving stopped early ('cap' | 'day' | 'room'), `keepEndedAt` when the end closed it (and shared it).
+     */
+    keepSessionId: integer('keep_session_id').references(() => replaySessions.id, { onDelete: 'set null' }),
+    keepSeq: integer('keep_seq').notNull().default(-1),
+    keepChunks: integer('keep_chunks').notNull().default(0),
+    keepStop: text('keep_stop'),
+    keepEndedAt: timestamp('keep_ended_at', { withTimezone: true }),
     /**
      * drizzle/0376. The YouTube live video the streamer pasted for this stream (lib/liveLayer/channels): its
      * 11-character id only, embedded beside the Anvil layer. YouTube's API needs app verification, so the

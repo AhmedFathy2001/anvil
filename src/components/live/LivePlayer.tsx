@@ -91,6 +91,7 @@ import { InstantReplayButton, InstantReplayStage, InstantReplayStatus, useInstan
 import { LivePollOverlay } from './LivePolls';
 import LiveRail, { Diamond, LIVE_REPORT_EVENT } from './LiveRail';
 import { voiceOn } from '@/lib/voice/voiceDropped';
+import { KEEP_END_GRACE_MS } from '@/lib/liveKeepRules';
 
 /** A random id this browser keeps for the stream, only so the viewer count counts it once. */
 function viewerId(): string {
@@ -1551,12 +1552,22 @@ function EndedCard({ streamKey, rsn, who, signedIn, loggedOut, started, sessionI
   const [after, setAfter] = useState<AfterStream | null>(null);
   useEffect(() => {
     let off = false;
-    void clanFetch(`/api/live/${streamKey}/after`)
-      .then((r) => (r.ok ? (r.json() as Promise<AfterStream>) : null))
-      .then((j) => !off && j && setAfter(j))
-      .catch(() => undefined);
+    const ask = () =>
+      clanFetch(`/api/live/${streamKey}/after`)
+        .then((r) => (r.ok ? (r.json() as Promise<AfterStream>) : null))
+        .then((j) => {
+          if (!off && j) setAfter(j);
+          return j;
+        })
+        .catch(() => null);
+    // A replay the stream saved is shared a few seconds after it ends (lib/liveKeep): asked once more then.
+    let again: number | undefined;
+    void ask().then((j) => {
+      if (!off && j && !j.replay) again = window.setTimeout(() => void ask(), KEEP_END_GRACE_MS + 4_000);
+    });
     return () => {
       off = true;
+      if (again) window.clearTimeout(again);
     };
   }, [streamKey]);
   return (

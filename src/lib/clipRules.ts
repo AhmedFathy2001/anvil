@@ -80,6 +80,8 @@ export interface ClipPrefs {
   liveDelay: number;
   /** Also go live when I record: starting a recording starts a stream too, and stopping it ends that stream. Off by default. */
   liveWithRec: boolean;
+  /** Keep a replay of every stream from its start (the live page's switch on when it opens: lib/liveKeep). Off by default. */
+  liveKeep: boolean;
   /**
    * Low latency: at No delay only, Reel sends every tick and viewers play about a second behind (a
    * bigger buffer only as the link needs it). Off by default; a delay always wins (liveLowLatencyOn).
@@ -112,7 +114,7 @@ export function replayWindow(prefs: Pick<ClipPrefs, 'before' | 'after'>, momentA
   return { saveAt, back: saveAt - (momentAt - prefs.before * 1000) };
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false, liveLowLatency: false, longSessions: false, liveHide: [], liveChat: {}, recChat: {} };
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false, liveKeep: false, liveLowLatency: false, longSessions: false, liveHide: [], liveChat: {}, recChat: {} };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -164,6 +166,7 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     liveVis: readLiveVisibility(o.liveVis),
     liveDelay: readLiveDelay(o.liveDelay),
     liveWithRec: o.liveWithRec === true,
+    liveKeep: o.liveKeep === true,
     liveLowLatency: o.liveLowLatency === true,
     longSessions: o.longSessions === true,
     liveHide: normalizeHide(o.liveHide),

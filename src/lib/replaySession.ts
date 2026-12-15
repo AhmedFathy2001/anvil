@@ -45,6 +45,7 @@ import {
   SESSION_EXTENDED_MS,
   SESSION_PART_MS,
   SESSION_USER_MAX_BYTES,
+  sessionPartChunks,
   type LooseReplay,
   type SessionClosed,
   type SessionToken,
@@ -89,8 +90,24 @@ async function tapeKeysOf(q: Pick<typeof db, 'select'>, sessionIds: number[]): P
  * `backlog`: a chunk recorded earlier and kept on the player's PC (Anvil Reel, not signed in then). It
  * never makes room by deleting their older sessions as a live recording does: over the room it is
  * refused (507 storage full, with the bytes still free) and stays on their PC.
+ *
+ * `live`: a chunk of a live stream the streamer keeps (lib/liveKeep), not the plugin's. Its session is keyed by
+ * the stream's id (`clientKey`, never a plugin's start time: those have 12 digits or more) and checked against
+ * the stream's start; it starts at its first tick and never rolls into another: a stream that stops playing or
+ * logs out for a while stays one replay. Over its length cap it is refused (409) and so is a chunk past the
+ * room it has (507): saving stops there and nothing of theirs is deleted to make room. `hider`: World Hider as
+ * the stream last said, for its first chunk.
  */
-export async function storeSessionChunk(t: SessionToken, userId: number, accountId: number, gz: Buffer, now = Date.now(), opts: { backlog?: boolean } = {}): Promise<ChunkStore> {
+export async function storeSessionChunk(
+  t: SessionToken,
+  userId: number,
+  accountId: number,
+  gz: Buffer,
+  now = Date.now(),
+  opts: { backlog?: boolean; live?: { clientKey: number; startMs: number; hider: boolean | null } } = {},
+): Promise<ChunkStore> {
+  const live = opts.live ?? null;
+  const clientKey = live ? live.clientKey : t.startMs;
   if (gz.length === 0 || gz.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
   // A v2 tape (lib/reelTape), read as frames for the summary and the scrub; kept as it came unless the scrub changes it.
   const parsed = readTape(gz) as LooseReplay | null;
@@ -101,7 +118,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   if (refs.rlFrames > SETTINGS_REFS_MAX) return { ok: false, status: 400, error: 'Too many settings references' };
   const stamp = replayStamp(parsed.frames as readonly (readonly unknown[])[]);
   const [npcInfo, loot, prefs, room] = await Promise.all([serverNpcInfo(stamp), serverLootOptions(stamp), getNotifyPrefs(userId).catch(() => null), tapeRoom(userId, now)]);
-  const sum = chunkSummary(parsed, t.startMs, { npcName: (id) => npcInfo(id)?.name ?? null, npcInfo, ...loot });
+  const sum = chunkSummary(parsed, live ? live.startMs : t.startMs, { npcName: (id) => npcInfo(id)?.name ?? null, npcInfo, ...loot });
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
   const capMs = prefs?.clips.longSessions ? SESSION_EXTENDED_MS : SESSION_PART_MS;
 
@@ -110,7 +127,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
     .select({ id: replaySessions.id, accountId: replaySessions.accountId })
     .from(replaySessionChunks)
     .innerJoin(replaySessions, eq(replaySessions.id, replaySessionChunks.sessionId))
-    .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, t.startMs), eq(replaySessionChunks.seq, t.seq)))
+    .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, clientKey), eq(replaySessionChunks.seq, t.seq)))
     .limit(1);
   if (held) return held.accountId === accountId ? { ok: true, sessionId: held.id, dup: true, need: await assetsNeeded(userId, refs, now) } : { ok: false, status: 410, error: 'Another character’s session' };
 
@@ -120,14 +137,14 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   const [prev] = await db
     .select({ h: replaySessions.worldHider })
     .from(replaySessions)
-    .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, t.startMs)))
+    .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, clientKey)))
     .orderBy(desc(replaySessions.part))
     .limit(1);
   // Settings named by reference count as their stored value says, one not held as World Hider on.
   const hiders = await settingsHiders(userId, refs.rl);
   // Then only the chat the person shows in recordings (lib/chatShowRules), as their switches stand now.
   const show = chatShown(prefs?.clips.recChat ?? {}, 'rec');
-  const scrub = scrubPrivate(parsed.frames as unknown[], prev?.h ?? null, (h) => hiders.get(h) ?? null, show.private);
+  const scrub = scrubPrivate(parsed.frames as unknown[], prev ? prev.h : (live?.hider ?? null), (h) => hiders.get(h) ?? null, show.private);
   if (filterChatKinds(parsed.frames as unknown[], show)) scrub.changed = true;
   // What the person's storage counts: this tape as kept. The images and settings it names are not in it
   // (shared images are nobody's; settings are a few small values a person, lib/replayAssets).
@@ -135,7 +152,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   if (data.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
 
   const store = tapeStore();
-  const key = tapeKey(userId, t.startMs, t.seq);
+  const key = tapeKey(userId, clientKey, t.seq);
   let onStore = false;
   if (store) {
     try {
@@ -150,7 +167,8 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   let heldKey: string | null = null;
   const out = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-session'), ${userId})`);
-    if (opts.backlog) {
+    // A backlog chunk, or a kept stream's (it never deletes their other recordings to make room: saving stops).
+    if (opts.backlog || live) {
       const [{ used }] = await tx
         .select({ used: sql<number>`coalesce(sum(${replaySessions.bytes}), 0)::bigint` })
         .from(replaySessions)
@@ -174,7 +192,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
     const parts = await tx
       .select(cols)
       .from(replaySessions)
-      .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, t.startMs)))
+      .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, clientKey)))
       .orderBy(desc(replaySessions.part));
     const open = async (part: number) => {
       const [{ n }] = await tx
@@ -187,11 +205,12 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
         .values({
           userId,
           accountId,
-          clientKey: t.startMs,
+          clientKey,
           part,
           raid: t.raid,
           // The first part starts when the plugin started; a later one at its first tick.
-          startedAt: new Date(part === 0 ? t.startMs : sum.fromMs),
+          // A kept live stream's at its first tick saved (the switch may go on mid-stream).
+          startedAt: new Date(part === 0 && !live ? t.startMs : sum.fromMs),
           lastMs: sum.toMs,
           activeMs: sum.activeAt,
           worldHider: scrub.hider,
@@ -206,6 +225,12 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       const row = await open(0);
       if (!row) return { ok: false as const, status: 429, error: 'Too many sessions today' };
       s = row;
+    } else if (live) {
+      // A kept stream: one session, never rolled; past its length, saving stops.
+      if (sum.toMs > s.startedAt.getTime() + capMs || s.chunks >= sessionPartChunks(capMs)) {
+        if (s.closed !== 'cap') await tx.update(replaySessions).set({ closed: 'cap', updatedAt: new Date(now) }).where(eq(replaySessions.id, s.id));
+        return { ok: false as const, status: 409, error: 'Session closed' };
+      }
     } else if (s.id === latest.id && s.chunks > 0) {
       const v = partVerdict({ startedMs: s.startedAt.getTime(), lastMs: s.lastMs, activeMs: s.activeMs, closed: (s.closed as SessionClosed | null) ?? null, chunks: s.chunks }, sum, capMs);
       if (v.act === 'idle') {
@@ -272,8 +297,8 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       .select({ id: replaySessions.id, startedAt: replaySessions.startedAt, bytes: replaySessions.bytes })
       .from(replaySessions)
       .where(eq(replaySessions.userId, userId));
-    // A backlog chunk was checked to fit above: it never deletes anything of theirs.
-    const evict = opts.backlog
+    // A backlog chunk or a kept stream's was checked to fit above: it never deletes anything of theirs.
+    const evict = opts.backlog || live
       ? []
       : sessionsToEvict(
           all.map((r) => ({ id: r.id, startedAt: r.startedAt.getTime(), bytes: r.bytes })),

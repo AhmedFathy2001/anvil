@@ -34,8 +34,10 @@ export interface LiveHost {
   defaultPublic: boolean;
   live: boolean;
   path: string;
-  /** "Keep a public replay" is on (lib/liveReplay); read with the stream on the page. */
+  /** "Keep a replay" is on (lib/liveReplay, lib/liveKeep); read with the stream on the page. */
   publicReplay?: boolean;
+  /** The streamer only: why saving the replay stopped early (lib/liveKeepRules keepStopNote), or null. */
+  keepStop?: string | null;
   /** The streamer only: plugins on their screen the site doesn't redraw yet (lib/overlayGaps). */
   notDrawn?: string[];
 }
@@ -171,7 +173,7 @@ export default function LiveHostBar({
         <CopyLinkButton path={host.path} label="Copy link" className="inline-flex h-8 items-center rounded-md border border-card-border px-2.5 text-xs text-white/80 hover:border-gold/50 hover:text-gold" />
         {owner && voiceOn() && <VoiceControl kinds={voice} />}
         {owner && <EndLive streamKey={streamKey} disabled={!canChange} onEnded={() => setHost((h) => ({ ...h, live: false }))} />}
-        {owner && <PublicReplaySwitch streamKey={streamKey} initial={!!host.publicReplay} visibility={host.visibility} />}
+        {owner && <PublicReplaySwitch streamKey={streamKey} initial={!!host.publicReplay} visibility={host.visibility} live={host.live && !ended} initialStop={host.keepStop ?? null} />}
         <p className="ml-auto text-xs text-text-muted" data-testid="live-host-note">
           {owner ? selfViewNote(host.delayS) : 'You’re a mod here. Use a chat line’s Options, or the Moderation tab beside the chat.'}
         </p>

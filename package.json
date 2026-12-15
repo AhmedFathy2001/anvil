@@ -44,6 +44,8 @@
     "test:replayhome": "npx tsx --test tests/replay-home-rules.test.ts",
     "test:replayhome-db": "npx tsx --test tests/replay-home-db.test.ts",
     "test:livestream-db": "npx tsx --test tests/live-stream-db.test.ts",
+    "test:livekeep": "npx tsx --test tests/live-keep-rules.test.ts",
+    "test:livekeep-db": "npx tsx --test --test-concurrency=1 tests/live-keep-db.test.ts",
     "test:livereplaypolls": "npx tsx --test tests/live-replay-polls.test.ts",
     "test:livepolls-db": "npx tsx --test --test-concurrency=1 tests/live-polls-db.test.ts",
     "test:livegroup": "npx tsx --test tests/live-group-rules.test.ts tests/replay3d-group-merge.test.ts && npx tsx --test --test-concurrency=1 tests/live-group-db.test.ts",
