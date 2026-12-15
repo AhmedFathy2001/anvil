@@ -13,9 +13,11 @@ const streamingClan = { creator: false, streams: true };
 
 test('a space and a clan get their own tab sets', () => {
   // How the board plays, its rules and who runs it are in the Board & rules drawer, not Settings.
-  assert.deepEqual(tabsFor(space).map((t) => t.label), ['Event', 'Viewers', 'Sign-ups', 'Teams', 'Prizes', 'Chat', 'Stream', 'More']);
-  assert.deepEqual(tabsFor(clan).map((t) => t.label), ['Event', 'Entry & co-hosts', 'Sign-ups', 'Teams', 'Prizes', 'Chat', 'More']);
-  assert.deepEqual(tabsFor(clan, { withBoardRules: true }).map((t) => t.label), ['Event', 'Board & play', 'Entry & co-hosts', 'Sign-ups', 'Teams', 'Prizes', 'Rules', 'Chat', 'Staff', 'More']);
+  assert.deepEqual(tabsFor(space).map((t) => t.label), ['Event', 'Viewers', 'Sign-ups and prizes', 'Teams', 'Chat', 'Stream', 'More']);
+  assert.deepEqual(tabsFor(clan).map((t) => t.label), ['Event', 'Entry & co-hosts', 'Sign-ups and prizes', 'Teams', 'Chat', 'More']);
+  // A weekly competition has no sign-ups, teams or prizes to set here.
+  assert.deepEqual(tabsFor({ ...clan, weekly: true }).map((t) => t.label), ['Event', 'Entry & co-hosts', 'Chat', 'More']);
+  assert.deepEqual(tabsFor(clan, { withBoardRules: true }).map((t) => t.label), ['Event', 'Board & play', 'Entry & co-hosts', 'Sign-ups and prizes', 'Teams', 'Rules', 'Chat', 'Staff', 'More']);
   // A goals board keeps them.
   assert.ok(tabsFor({ ...clan, goals: true }).some((t) => t.key === 'rules'));
   assert.ok(tabsFor(streamingClan).some((t) => t.key === 'stream'), 'a streaming clan gets the Stream tab');
@@ -30,17 +32,18 @@ test('every tab says in one line what is in it', () => {
   }
 });
 
-test('sign-ups, teams and prizes each have a section named for what people look for', () => {
+test('sign-ups and prizes, and teams, each have a section named for what people look for', () => {
   for (const q of ['entry fee', 'approve', 'keep adding', 'sign-up dates', 'signup deadline', 'sign-up form']) {
     const [top] = searchSettings(q, 7, clan);
-    assert.equal(top.where, 'Sign-ups', q);
+    assert.equal(top.where, 'Sign-ups and prizes', q);
   }
   for (const q of ['draft', 'alts']) assert.equal(searchSettings(q, 7, clan)[0].where, 'Teams', q);
   for (const kind of [clan, space]) {
     const [prizes] = searchSettings('prizes', 7, kind);
     assert.equal(prizes.href, '/admin/events/7/settings#prizes');
-    assert.equal(prizes.where, 'Prizes');
+    assert.equal(prizes.where, 'Sign-ups and prizes');
   }
+  assert.ok(!searchSettings('entry fee', 7, { ...clan, weekly: true }).some((h) => h.id === 'fee'), 'a weekly has no fee section');
   assert.equal(searchSettings('sign-up dates', 7, clan)[0].href, '/admin/events/7/settings#signup-dates');
 });
 

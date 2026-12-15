@@ -197,7 +197,7 @@ function GameModeDefaults({ mode }: { mode: Mode }) {
           <li key={line} className="rounded-full border border-card-border bg-brown-dark/40 px-2.5 py-1 text-xs text-foreground/80">{line}</li>
         ))}
       </ul>
-      <p className="mt-2 text-xs text-text-muted">Pick a date below and create it. You can change any of these later in Settings, Board &amp; play.</p>
+      <p className="mt-2 text-xs text-text-muted">Pick a date below and create it. You can change any of these later in the board&rsquo;s Board &amp; rules.</p>
     </section>
   );
 }
@@ -792,7 +792,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
         );
       }
 
-      // A multi-clan event lands on Settings → Who can play, where the co-host invites and roll-up
+      // A multi-clan event lands on Settings → Entry & co-hosts, where the co-host invites and roll-up
       // live — and where an admin can retry whichever ones did not go out. Carried in the URL rather
       // than shown here, because the board exists either way and this form is done.
       // The announcement with its Join button (api/events/[id]/announce), last, once the tiles and
@@ -801,7 +801,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
         await clanFetch(`/api/events/${data.id}/announce`, { method: 'POST' }).catch(() => null);
       }
       const failedQs = failed.length > 0 ? `?uninvited=${encodeURIComponent(failed.join(','))}` : '';
-      router.push(clanUrl(`/admin/events/${data.id}${useMultiClan ? `/settings${failedQs}` : ''}`));
+      router.push(clanUrl(`/admin/events/${data.id}${useMultiClan ? `/settings${failedQs}#tab-access` : ''}`));
       router.refresh();
     } catch {
       setError('Failed to create event');
@@ -1053,7 +1053,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                         mode === 'ladder'
                           ? [
                               { value: 'interval', label: 'On a timer — new tasks open and stay open' },
-                              { value: 'rotating', label: 'Rotating window — new draws expire the oldest' },
+                              { value: 'rotating', label: 'A few tiles at a time: each new draw closes the oldest' },
                               { value: 'bounty', label: 'One at a time — first to finish claims it' },
                             ]
                           : [
@@ -1378,7 +1378,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
               ladder's rotation sub-choice. */}
           {effectivePolicy && !gameMode && (
             <Section title="Reveal & scoring">
-              {mode === 'ladder' && (
+              {/* The pool card above already asks "How tasks open" for a ladder; this was the same question twice. */}
+              {mode === 'ladder' && !poolActive && (
                 <div>
                   <label className="block text-sm font-medium text-foreground/70 mb-1.5">Task rotation</label>
                   <Select
@@ -1387,7 +1388,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                     ariaLabel="Task rotation"
                     options={[
                       { value: 'interval', label: 'Progressive — new tasks appear on a timer and stay open' },
-                      { value: 'rotating', label: 'Rotating window — a few open at once; new draws expire the oldest' },
+                      { value: 'rotating', label: 'A few tiles at a time: each new draw closes the oldest' },
                       { value: 'bounty', label: 'One at a time — first to finish claims it, next is drawn' },
                     ]}
                   />
@@ -1554,7 +1555,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
 
               {/* Lockout — bounty is single-claim by definition, so only offer it on the other modes. */}
               {effectivePolicy !== 'bounty' && (
-                <Checkbox checked={lockout} onChange={setLockout} label="Lockout — the first team to finish a tile locks it for everyone else" className="text-sm text-foreground/70" />
+                <Checkbox checked={lockout} onChange={setLockout} label="Locked after the first team: whoever finishes a tile first locks it for everyone else" className="text-sm text-foreground/70" />
               )}
                 </div>
               </details>

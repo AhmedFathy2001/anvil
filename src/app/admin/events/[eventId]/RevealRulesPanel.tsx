@@ -260,7 +260,7 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
             options={[
               { value: 'all', label: 'All at once — every tile is open from the start' },
               { value: 'interval', label: 'Progressive — new tiles open on a timer and stay open' },
-              { value: 'rotating', label: 'Rotating window — a few open at once; new draws expire the oldest' },
+              { value: 'rotating', label: 'A few tiles at a time: each new draw closes the oldest' },
               { value: 'bounty', label: 'One at a time — first to finish claims it, next is drawn' },
               { value: 'scheduled', label: 'Scheduled: each tile opens at a time you set in the Schedule' },
             ]}
