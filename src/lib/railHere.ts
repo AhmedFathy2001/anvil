@@ -21,14 +21,20 @@ export const WEEKLY_ROWS = 1;
 
 export type RailHereStage = 'build' | 'run' | 'wrap';
 
-/** An event's box rows: always two, so the box never changes height (see above). */
+/**
+ * An event's box rows: always two, so the box never changes height (see above). Only pages this
+ * person may open (`may`, the admin gate lib/adminAccess redirectFor): a board editor never sees the
+ * sign-up or proof counts, a board treasurer never the Overview. Short of two, All events fills in.
+ */
 export function eventHereRows(o: {
   eventId: number;
   stage: RailHereStage;
   pendingSignups: number;
   flaggedProofs: number;
   unpaidPayouts: number;
+  may?: (href: string) => boolean;
 }): { href: string; label: string; count: number; attn: boolean }[] {
+  const may = o.may ?? (() => true);
   const base = `/admin/events/${o.eventId}`;
   const queue =
     o.stage === 'run'
@@ -36,5 +42,15 @@ export function eventHereRows(o: {
       : o.stage === 'wrap'
         ? { href: `${base}/payouts`, label: 'Prizes to pay', count: o.unpaidPayouts, attn: o.unpaidPayouts > 0 }
         : { href: `${base}/signups`, label: 'Sign-ups waiting', count: o.pendingSignups, attn: o.pendingSignups > 0 };
-  return [{ href: base, label: 'Overview', count: 0, attn: false }, queue];
+  const candidates = [
+    { href: base, label: 'Overview', count: 0, attn: false },
+    { href: `${base}/tiles`, label: 'Board', count: 0, attn: false },
+    queue,
+    { href: '/admin/events', label: 'All events', count: 0, attn: false },
+  ];
+  const allowed = candidates.filter((c) => may(c.href));
+  // Overview and Board are one place for whoever has both: keep the queue as the second row.
+  const rows = allowed.some((c) => c.href === base) ? allowed.filter((c) => c.href !== `${base}/tiles`) : allowed;
+  return rows.slice(0, EVENT_ROWS);
 }
+

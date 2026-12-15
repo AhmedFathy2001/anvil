@@ -43,3 +43,15 @@ test('the event box keeps its room only on event pages, at a fixed height', () =
 test('the clan rows keep one order', () => {
   assert.deepEqual([...CLAN_ROWS], ['home', 'todo', 'events', 'people', 'guides', 'team', 'money', 'settings']);
 });
+
+test('the event box only offers what the person may open, and stays two rows', () => {
+  const o = { eventId: 4, stage: 'run' as const, pendingSignups: 5, flaggedProofs: 3, unpaidPayouts: 2 };
+  // A board editor: the board, never the proof count.
+  const editor = eventHereRows({ ...o, may: (h) => h === '/admin/events/4/tiles' || h === '/admin/events' });
+  assert.deepEqual(editor.map((r) => r.label), ['Board', 'All events']);
+  // A board treasurer at the end: prizes, no Overview.
+  const treasurer = eventHereRows({ ...o, stage: 'wrap', may: (h) => h.endsWith('/payouts') || h === '/admin/events' });
+  assert.deepEqual(treasurer.map((r) => r.label), ['Prizes to pay', 'All events']);
+  // An admin: Overview and the queue, Board left to the tab bar.
+  assert.deepEqual(eventHereRows({ ...o, may: () => true }).map((r) => r.label), ['Overview', 'Proofs to check']);
+});

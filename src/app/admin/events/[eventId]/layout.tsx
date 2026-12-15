@@ -14,6 +14,7 @@ import { eventRailGroups } from '@/lib/eventRail';
 import { authoringModel } from '@/lib/tileAuthoring';
 import RailHere from '@/components/shell/RailHere';
 import { eventHereRows } from '@/lib/railHere';
+import { redirectFor } from '@/lib/adminAccess';
 import EventTabs from '@/components/events/EventTabs';
 import { eventStaffTabs } from '@/lib/eventStaffTabs';
 import { eventTabsFor } from '@/lib/eventTabs';
@@ -128,6 +129,12 @@ export default async function EventLayout({
       : null,
   });
 
+  // The side panel's box lists only what this person may open, by the same gate as the pages.
+  const access = session
+    ? { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, treasurerScope: session.treasurerScope }
+    : null;
+  const mayOpen = (href: string) => redirectFor(href, access) === null;
+
   const heroIcon = eventIconUrl(event, await resolveClanById(event.clanId));
   // The board's kind and size, worded as the member page words it (app/events/[eventId]): a race
   // counts the steps its route really has, not the size it was made at, so the two headers agree.
@@ -153,7 +160,8 @@ export default async function EventLayout({
           stage: eventStage(event),
           pendingSignups: stageCounts.pendingSignups,
           unpaidPayouts: stageCounts.unpaidPayouts,
-          flaggedProofs: eventStage(event) === 'run' ? await flaggedProofCount(id) : 0,
+          flaggedProofs: eventStage(event) === 'run' && mayOpen(`/admin/events/${id}/proofs`) ? await flaggedProofCount(id) : 0,
+          may: mayOpen,
         })}
         groups={staffTabs ? undefined : rail}
       />
