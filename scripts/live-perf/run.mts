@@ -33,7 +33,8 @@ import { encodeLiveBatch } from "@/lib/push/liveWire";
 import { assembleWindow, type LooseReplay } from "@/lib/replaySessionRules";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, "../..");
+/** The site whose page is measured (LIVE_PERF_ROOT: another checkout, measured with this harness). */
+const ROOT = process.env.LIVE_PERF_ROOT ? path.resolve(process.env.LIVE_PERF_ROOT) : path.resolve(HERE, "../..");
 const argv = process.argv.slice(2);
 const opt = (k: string, d?: string) => {
   const i = argv.indexOf(k);
@@ -88,6 +89,10 @@ await esbuild.build({
       setup(b) {
         b.onResolve({ filter: /^next\/(link|image)$/ }, () => ({ path: path.join(HERE, "link.tsx") }));
         b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: path.join(ROOT, "scripts/replay-compare/nav.ts") }));
+        // One React: the measured site's (the entry sits in this checkout, which may not be it).
+        b.onResolve({ filter: /^react(-dom)?(\/|$)/ }, (a) =>
+          a.resolveDir.startsWith(ROOT) ? undefined : b.resolve(a.path, { resolveDir: ROOT, kind: a.kind }),
+        );
         b.onResolve({ filter: /^@\// }, (a) => b.resolve("./" + a.path.slice(2), { resolveDir: path.join(ROOT, "src"), kind: a.kind }));
       },
     },
@@ -257,10 +262,10 @@ if (PROFILE) {
   await cdp.send("Profiler.setSamplingInterval", { interval: 500 });
   await cdp.send("Profiler.start");
 }
-await page.evaluate("window.__perf.frames.length = 0; window.__perf.ticks.length = 0; window.__perf.long.length = 0; window.__perf.recording = true");
+await page.evaluate("window.__perf.frames.length = 0; window.__perf.ticks.length = 0; window.__perf.long.length = 0; window.__perf.calls = 0; window.__perf.tris = 0; window.__perf.recording = true");
 await page.waitForTimeout(SECONDS * 1000);
 const got = await page.evaluate<{ frames: number[]; long: [number, number][]; stalls: string; lag: string; level: string | null }>(
-  "(() => { window.__perf.recording = false; const r = document.querySelector('[data-fps]'); const gl = [...document.querySelectorAll('canvas')].find((c) => c.getContext && c.dataset.engine !== undefined || c.width > 300) ; const cs = [...document.querySelectorAll('canvas')].map((c) => c.clientWidth ? +(c.width / c.clientWidth).toFixed(2) + '@' + c.clientWidth : 'x'); return { canvases: cs.join(' '), frames: window.__perf.frames, ticks: window.__perf.ticks, long: window.__perf.long, stalls: r?.dataset.stalls, lag: r?.dataset.lag, level: [...document.querySelectorAll('[aria-label],[title]')].map((e) => (e.getAttribute('aria-label') ?? '') + ' ' + (e.getAttribute('title') ?? '')).find((t) => /(Full|Light|Plain), \\d+p/.test(t)) ?? null }; })()",
+  "(() => { window.__perf.recording = false; const r = document.querySelector('[data-fps]'); const gl = [...document.querySelectorAll('canvas')].find((c) => c.getContext && c.dataset.engine !== undefined || c.width > 300) ; const cs = [...document.querySelectorAll('canvas')].map((c) => c.clientWidth ? +(c.width / c.clientWidth).toFixed(2) + '@' + c.clientWidth : 'x'); return { canvases: cs.join(' '), calls: window.__perf.calls, tris: window.__perf.tris, frames: window.__perf.frames, ticks: window.__perf.ticks, long: window.__perf.long, stalls: r?.dataset.stalls, lag: r?.dataset.lag, level: [...document.querySelectorAll('[aria-label],[title]')].map((e) => (e.getAttribute('aria-label') ?? '') + ' ' + (e.getAttribute('title') ?? '')).find((t) => /(Full|Light|Plain), \\d+p/.test(t)) ?? null }; })()",
 );
 type CpuProfile = { nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number }; hitCount?: number; children?: number[] }[]; samples: number[]; timeDeltas: number[] };
 const profile: CpuProfile | null = PROFILE ? ((await cdp.send("Profiler.stop")) as { profile: CpuProfile }).profile : null;
@@ -295,6 +300,9 @@ const out = {
     return t.length ? Math.round(t[Math.min(t.length - 1, Math.floor(0.99 * t.length))] * 10) / 10 : NaN;
   })(),
   tickOver50: (got as unknown as { ticks: number[] }).ticks.filter((x) => x > 50).length,
+  /** Per drawn frame: WebGL draw calls and triangles (on the page's thread; a worker's are reported by it). */
+  callsPerFrame: f.length ? Math.round((got as unknown as { calls: number }).calls / f.length) : 0,
+  trisPerFrame: f.length ? Math.round((got as unknown as { tris: number }).tris / f.length) : 0,
 };
 console.log(JSON.stringify(out));
 if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify({ ...out, raw: got.frames }));
@@ -327,6 +335,13 @@ if (profile && PROFILE) {
       .slice(0, n)
       .map(([k, v]) => `${v.toFixed(0).padStart(7)} ms  ${k}`)
       .join("\n");
+  let idle = 0;
+  let all = 0;
+  for (const [id, ms] of self) {
+    all += ms;
+    if (byId.get(id)!.callFrame.functionName === "(idle)") idle += ms;
+  }
+  console.log(`main thread busy ${((100 * (all - idle)) / Math.max(1, all)).toFixed(1)}% of ${(all / 1000).toFixed(1)} s`);
   console.log(`\n-- self time by function (${SECONDS}s) --\n${top(fn, 45)}\n\n-- by file --\n${top(file, 30)}`);
 }
 
