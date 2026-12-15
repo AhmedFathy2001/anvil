@@ -260,7 +260,7 @@ if (PROFILE) {
 await page.evaluate("window.__perf.frames.length = 0; window.__perf.ticks.length = 0; window.__perf.long.length = 0; window.__perf.recording = true");
 await page.waitForTimeout(SECONDS * 1000);
 const got = await page.evaluate<{ frames: number[]; long: [number, number][]; stalls: string; lag: string; level: string | null }>(
-  "(() => { window.__perf.recording = false; const r = document.querySelector('[data-fps]'); const gl = [...document.querySelectorAll('canvas')].find((c) => c.getContext && c.dataset.engine !== undefined || c.width > 300) ; const cs = [...document.querySelectorAll('canvas')].map((c) => c.clientWidth ? +(c.width / c.clientWidth).toFixed(2) + '@' + c.clientWidth : 'x'); return { canvases: cs.join(' '), frames: window.__perf.frames, ticks: window.__perf.ticks, long: window.__perf.long, stalls: r?.dataset.stalls, lag: r?.dataset.lag, level: [...document.querySelectorAll('[aria-label],[title]')].map((e) => (e.getAttribute('aria-label') ?? '') + ' ' + (e.getAttribute('title') ?? '')).find((t) => /(Full|Light|Plain), \\d+p/.test(t)) ?? null }; })()",
+  "(() => { window.__perf.recording = false; const r = document.querySelector('[data-fps]'); const gl = [...document.querySelectorAll('canvas')].find((c) => c.getContext && c.dataset.engine !== undefined || c.width > 300) ; const cs = [...document.querySelectorAll('canvas')].map((c) => c.clientWidth ? +(c.width / c.clientWidth).toFixed(2) + '@' + c.clientWidth : 'x'); return { canvases: cs.join(' '), frames: window.__perf.frames, ticks: window.__perf.ticks, long: window.__perf.long, stalls: r?.dataset.stalls, jumps: r?.dataset.jumps, lag: r?.dataset.lag, level: [...document.querySelectorAll('[aria-label],[title]')].map((e) => (e.getAttribute('aria-label') ?? '') + ' ' + (e.getAttribute('title') ?? '')).find((t) => /(Full|Light|Plain), \\d+p/.test(t)) ?? null }; })()",
 );
 type CpuProfile = { nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number }; hitCount?: number; children?: number[] }[]; samples: number[]; timeDeltas: number[] };
 const profile: CpuProfile | null = PROFILE ? ((await cdp.send("Profiler.stop")) as { profile: CpuProfile }).profile : null;
@@ -288,6 +288,7 @@ const out = {
   longTasks: got.long.length,
   longTaskMs: Math.round(got.long.reduce((a, [, d]) => a + d, 0)),
   stalls: Number(got.stalls ?? 0),
+  jumps: Number((got as unknown as { jumps?: string }).jumps ?? 0),
   quality: got.level,
   canvases: (got as unknown as { canvases: string }).canvases,
   tickP99Ms: (() => {

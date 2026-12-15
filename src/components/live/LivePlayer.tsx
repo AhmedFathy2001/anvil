@@ -239,6 +239,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     prevNow: 0,
     prevHead: 0,
     debt: 0,
+    /** Times the picture was moved on to keep to the clock or the edge (a jump the viewer sees). */
+    jumps: 0,
     /** The camera preset and who it follows, put back on each new scene. */
     cam: { camera: 'theirs' as LiveCamera, followKey: null as string | null },
     /** An instant replay plays (components/live/InstantReplay): the speed it holds; the edge isn't followed. */
@@ -616,6 +618,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         }
         const m = liveMove({ playheadMs: head, newestMs: newest, playing, targetMs: target, started: s.started });
         if (m.kind === 'play' || m.kind === 'skip') {
+          if (m.kind === 'skip') s.jumps++;
           pb.seek(timeOf(scene, m.atMs));
           if (!playing) pb.play();
           s.started = true;
@@ -631,6 +634,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         // Small losses add up; made good once worth a seek. A jump (a seek, a new stretch) is not a loss.
         s.debt = lost > -50 && lost < 5_000 ? Math.max(0, s.debt + lost) : 0;
         if (s.debt > 60) {
+          s.jumps++;
           pb.seek(timeOf(scene, head + s.debt));
           head += s.debt;
           s.debt = 0;
@@ -672,6 +676,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         root.current.dataset.target = String(target);
         root.current.dataset.edge = String(Math.round(now - newest));
         root.current.dataset.stalls = String(s.stalls);
+        root.current.dataset.jumps = String(s.jumps);
         root.current.dataset.fps = String(Math.round(pb.stats().fps));
       }
     };
