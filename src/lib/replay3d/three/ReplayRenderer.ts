@@ -26,6 +26,9 @@ import { CHUNK_TILES, type BuiltScene } from './sceneMesh';
 /** What the client clears its game view to (pure black), so the void round a raid room and past the draw distance shows it. */
 export const VOID_COLOUR = 0x000000;
 
+/** The samples a pixel the canvas's own antialiasing gave (`antialias: true`: 4 in every browser), now drawn through a target. */
+export const CANVAS_SAMPLES = 4;
+
 /** One full turn in the client's angle units. */
 const ANGLE_UNITS = 2048;
 
@@ -346,7 +349,9 @@ export class ReplayRenderer {
 
   constructor(readonly canvas: HTMLCanvasElement) {
     // The fast GPU where there are two (a laptop's, or Discord's app, would otherwise pick the low-power one).
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, stencil: true, powerPreference: 'high-performance' });
+    // No multisampling of the canvas's own: draw() multisamples through a target as many times as the
+    // picture calls for (CANVAS_SAMPLES as the canvas did, more for the player's MSAA, none at Plain).
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, stencil: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(livePixelRatio());
     // The client clears the game view to black: every void (round a raid room, past the draw distance) is black.
     this.scene.background = new THREE.Color(VOID_COLOUR);
@@ -688,31 +693,44 @@ export class ReplayRenderer {
     setTextureFiltering(this.tex.texture, level, this.renderer.capabilities.getMaxAnisotropy());
   }
 
-  /** The canvas's own multisampling (the browser's, from `antialias: true`; usually 4). */
-  private canvasSamples = -1;
+  /**
+   * The multisampling every frame gets whatever the recording says: CANVAS_SAMPLES, what the canvas's own
+   * antialiasing gave (`antialias: true`, 4 in every browser), unless the viewer's picture turns it off
+   * (Plain: setBaseSamples(0)).
+   */
+  private baseSamples = CANVAS_SAMPLES;
   /** The most samples the loop lets the player's MSAA have: halved while frames run slow at the lowest pixel ratio. */
   private msaaCap = Infinity;
+
+  /** The multisampling every frame gets (0: none; the player's own MSAA past it is culling.msaa's). */
+  setBaseSamples(n: number): void {
+    this.baseSamples = Math.max(0, Math.min(CANVAS_SAMPLES, Math.trunc(n) || 0));
+  }
   private msaa: { rt: THREE.WebGLRenderTarget; scene: THREE.Scene; cam: THREE.OrthographicCamera; mat: THREE.ShaderMaterial } | null = null;
   private readonly size = new THREE.Vector2();
   private readonly clearAs = new THREE.Color();
   private readonly rgb = { r: 0, g: 0, b: 0 };
 
-  /** Samples the drawn frame gets: the recording's MSAA (GPU plugin), within the device's and the loop's caps. */
+  /** The recording's MSAA (GPU plugin) the drawn frame gets, within the device's and the loop's caps. */
   private msaaSamples(): number {
-    const gl = this.renderer.getContext();
-    if (this.canvasSamples < 0) this.canvasSamples = Number(gl.getParameter(gl.SAMPLES)) || 0;
     const max = this.renderer.capabilities.maxSamples;
     return Math.min(this.culling.msaa ?? 0, max, this.msaaCap);
   }
 
   /**
-   * The scene through `camera` onto the canvas. When the player ran more MSAA than the canvas has
-   * (RuneLite's GPU plugin goes to 16x; the canvas's own is usually 4x), it is drawn into a
-   * multisampled target with that many samples, resolved, and copied onto the canvas as it is.
+   * The scene through `camera` onto the canvas, multisampled as the picture calls for: drawn into a
+   * multisampled target with that many samples (the base CANVAS_SAMPLES, the player's MSAA when more:
+   * RuneLite's GPU plugin goes to 16x), resolved, and copied onto the canvas as it is; with none (Plain),
+   * straight onto the canvas. `ownMsaa` false: the base samples only (exports, which drew with the
+   * canvas's own antialiasing).
    */
-  private draw(camera: THREE.Camera): void {
-    const samples = this.msaaSamples();
-    if (samples <= this.canvasSamples) {
+  drawScene(camera: THREE.Camera, ownMsaa = true): void {
+    this.draw(camera, ownMsaa);
+  }
+
+  private draw(camera: THREE.Camera, ownMsaa = true): void {
+    const samples = Math.min(Math.max(this.baseSamples, ownMsaa ? this.msaaSamples() : 0), this.renderer.capabilities.maxSamples);
+    if (samples <= 0) {
       if (this.msaa) this.dropMsaa();
       this.renderer.render(this.scene, camera);
       return;
@@ -828,9 +846,9 @@ export class ReplayRenderer {
         return;
       }
       const ratio = this.renderer.getPixelRatio();
-      // Slow at the lowest ratio already, with more MSAA than the canvas's own: halve the samples.
-      if (mean > SLOW_FRAME_MS && ratio <= LIVE_PIXEL_RATIO_MIN && this.msaaSamples() > this.canvasSamples) {
-        this.msaaCap = Math.max(this.canvasSamples, this.msaaSamples() >> 1);
+      // Slow at the lowest ratio already, with more MSAA than the base: halve the samples.
+      if (mean > SLOW_FRAME_MS && ratio <= LIVE_PIXEL_RATIO_MIN && this.msaaSamples() > this.baseSamples) {
+        this.msaaCap = Math.max(this.baseSamples, this.msaaSamples() >> 1);
         fastChecks = 0;
       } else if (mean > SLOW_FRAME_MS && ratio > LIVE_PIXEL_RATIO_MIN) {
         ceiling = ratio - PIXEL_RATIO_STEP;

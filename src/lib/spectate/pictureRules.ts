@@ -150,6 +150,14 @@ export interface QualityLevel {
   fps: number;
   /** Anti-aliasing beyond the canvas's own (the GPU plugin's MSAA) kept. */
   msaa: boolean;
+  /** The most of the player's MSAA kept (samples a pixel). */
+  msaaMax: number;
+  /**
+   * The 4x anti-aliasing every frame had from the canvas whatever the recording said (ReplayRenderer
+   * CANVAS_SAMPLES). Off below Full: the client draws its view without it (only the GPU plugin's MSAA
+   * smooths its edges), and 4 samples a pixel is most of what a weak graphics chip spends a frame.
+   */
+  baseAa: boolean;
   /** Draw distance at most (tiles), whatever the choice. */
   reach: number;
   /** See-through faces put in paint order again at most this often (ms; 0 every frame: three/actorMesh faceSorting). */
@@ -160,9 +168,9 @@ export interface QualityLevel {
 }
 
 export const QUALITY_LEVELS: Record<QualityLevel['id'], QualityLevel> = {
-  full: { id: 'full', scale: 1, fps: 0, msaa: true, reach: MAX_DRAW_TILES, sortMs: 0, hudMs: 0, label: 'Full' },
-  light: { id: 'light', scale: 0.6, fps: 60, msaa: false, reach: 40, sortMs: 50, hudMs: 50, label: 'Light' },
-  plain: { id: 'plain', scale: 0.5, fps: 30, msaa: false, reach: 20, sortMs: 100, hudMs: 100, label: 'Plain' },
+  full: { id: 'full', scale: 1, fps: 0, msaa: true, msaaMax: 16, baseAa: true, reach: MAX_DRAW_TILES, sortMs: 0, hudMs: 0, label: 'Full' },
+  light: { id: 'light', scale: 0.6, fps: 60, msaa: false, msaaMax: 0, baseAa: false, reach: 40, sortMs: 50, hudMs: 50, label: 'Light' },
+  plain: { id: 'plain', scale: 0.5, fps: 30, msaa: false, msaaMax: 0, baseAa: false, reach: 20, sortMs: 100, hudMs: 100, label: 'Plain' },
 };
 
 /** Mean frame times (ms) that step Auto down, and that let it step back up. */

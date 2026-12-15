@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ViewerScene } from '@/components/Replay3DViewer';
 import { hudPace } from '@/lib/replay3d/hud/draw';
 import { faceSorting } from '@/lib/replay3d/three/actorMesh';
+import { CANVAS_SAMPLES } from '@/lib/replay3d/three/ReplayRenderer';
 import { autoStart, autoStep, brightnessFor, drawTiles, qualityLevel, type AutoState, type PictureSettings, type QualityLevel } from '@/lib/spectate/pictureRules';
 
 /** How often Auto looks at the frame times (the renderer measures them about once a second, ReplayRenderer pacing; each measure is read once). */
@@ -51,16 +52,18 @@ export function usePicture(scene: ViewerScene | null, settings: PictureSettings,
     if (!scene) return;
     const r = scene.view.renderer;
     r.setRenderScale(level.scale);
+    r.setBaseSamples(level.baseAa ? CANVAS_SAMPLES : 0);
     r.setMaxFps(level.fps);
     faceSorting.everyMs = level.sortMs;
     hudPace.everyMs = level.hudMs;
     return () => {
       r.setRenderScale(1);
+      r.setBaseSamples(CANVAS_SAMPLES);
       r.setMaxFps(0);
       faceSorting.everyMs = 0;
       hudPace.everyMs = 0;
     };
-  }, [scene, level.scale, level.fps, level.sortMs, level.hudMs]);
+  }, [scene, level.scale, level.baseAa, level.fps, level.sortMs, level.hudMs]);
 
   // Draw distance, brightness and MSAA over the player's own, every frame, just before the draw.
   useEffect(() => {
@@ -78,7 +81,7 @@ export function usePicture(scene: ViewerScene | null, settings: PictureSettings,
       c.distance = wrote.distance = Math.min(drawTiles(s.draw, theirs.distance), l.reach);
       if (c.fog != null && c.fog > c.distance) c.fog = c.distance;
       c.brightness = wrote.brightness = brightnessFor(s.bright, theirs.brightness);
-      c.msaa = wrote.msaa = l.msaa ? theirs.msaa : 0;
+      c.msaa = wrote.msaa = l.msaa ? Math.min(l.msaaMax, theirs.msaa) : 0;
     };
     r.beforeDraw.add(hook);
     return () => {
