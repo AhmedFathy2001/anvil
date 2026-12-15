@@ -56,10 +56,10 @@ export function QualityBadge({ state, onOpen }: { state: PictureState; onOpen: (
         aria-haspopup="dialog"
         className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/20 bg-black/65 px-2 text-[11px] font-semibold text-white"
         data-testid="quality-badge"
-        aria-label={`Picture quality: ${qualityBadge(state.level, h, dpr())}${stepped ? ', stepped down' : ''}. Change`}
+        aria-label={`Picture quality: ${qualityBadge(state.level, h, dpr(), state.drawnHeight)}${stepped ? ', stepped down' : ''}. Change`}
       >
         <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${state.level.id === 'full' ? 'bg-[#57b05a]' : 'bg-gold'}`} />
-        {qualityBadge(state.level, h, dpr())}
+        {qualityBadge(state.level, h, dpr(), state.drawnHeight)}
       </button>
     </span>
   );
@@ -115,7 +115,7 @@ export function QualitySheet({ rsn, settings, state, onClose }: { rsn: string; s
             <div role="radiogroup" aria-label="Picture quality" className="mt-3 flex flex-col gap-1.5">
               {QUALITY_ROWS.map((r) => {
                 const on = settings.quality === r.id;
-                const line = r.id === 'auto' ? autoLine(state.auto, QUALITY_LEVELS[state.auto.level], h || 420, dpr(), state.fps) : r.line;
+                const line = r.id === 'auto' ? autoLine(state.auto, QUALITY_LEVELS[state.auto.level], h || 420, dpr(), state.fps, state.drawnHeight) : r.line;
                 return (
                   <button
                     key={r.id}

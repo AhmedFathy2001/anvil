@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { viewPixelScale, type GameView } from '../gameView';
 import type { Model } from '../rs/model/Model';
 import type { TextureLoader } from '../rs/texture/TextureLoader';
 import { addModel, newPair, UNITS_PER_TILE } from './geometry';
@@ -328,8 +329,39 @@ export class ReplayRenderer {
     const s = Math.max(0.25, Math.min(1, Number.isFinite(scale) ? scale : 1));
     if (s === this.renderScale) return;
     this.renderScale = s;
-    this.renderer.setPixelRatio(livePixelRatio() * s);
+    this.renderer.setPixelRatio(this.topRatio());
     this.fit();
+  }
+
+  /**
+   * The client's game view (its viewport, in game pixels) the canvas shows now, when the recording says
+   * (playback sets it each frame): what a native picture draws at.
+   */
+  gameView: GameView | null = null;
+  /** Drawn at the game's own pixels (setNativeView): the client's view size, never past the screen's. */
+  private nativeView = false;
+
+  /**
+   * Draws the scene at the game's own pixels from now on (the viewer's Light picture): the canvas's
+   * drawing buffer as big as the client's game view where the canvas shows it bigger (the page stretches
+   * it), as the client itself drew that view; the screen's pixels where it shows it smaller.
+   */
+  setNativeView(on: boolean): void {
+    if (on === this.nativeView) return;
+    this.nativeView = on;
+    this.renderer.setPixelRatio(this.topRatio());
+    this.fit();
+  }
+
+  /** The pixel ratio the picture draws at, at most (the pace loop works under it). */
+  private topRatio(): number {
+    const screen = livePixelRatio();
+    const gv = this.nativeView ? this.gameView : null;
+    if (gv && gv.width > 0 && gv.height > 0) {
+      const s = viewPixelScale(gv, this.canvas.clientHeight || 450, this.canvas.clientWidth || 800);
+      if (s > 0) return Math.min(screen, 1 / s);
+    }
+    return screen * this.renderScale;
   }
 
   /** Stops drawing (a view off screen), or starts again; drawn once first, so its models are on the GPU when it shows. */
@@ -831,8 +863,16 @@ export class ReplayRenderer {
       // A frame cap makes every frame long on purpose: only time past it counts as slow.
       const slowMs = Math.max(SLOW_FRAME_MS, this.pacing.capMs * 1.2);
       // The viewer's own render scale bounds the ratio (1 leaves it as it was).
-      const top = livePixelRatio() * this.renderScale;
+      const top = this.topRatio();
       const bottom = Math.min(LIVE_PIXEL_RATIO_MIN, top);
+      if (this.nativeView) {
+        // The game's own pixels, whatever the pace (Auto steps the picture down instead).
+        if (Math.abs(this.renderer.getPixelRatio() - top) > 0.01) {
+          this.renderer.setPixelRatio(top);
+          this.fit();
+        }
+        return;
+      }
       if (this.renderScale < 1) {
         const ratio = this.renderer.getPixelRatio();
         if (Math.abs(ratio - top) > 0.01 && ratio > top) {

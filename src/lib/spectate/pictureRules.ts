@@ -158,6 +158,12 @@ export interface QualityLevel {
    * smooths its edges), and 4 samples a pixel is most of what a weak graphics chip spends a frame.
    */
   baseAa: boolean;
+  /**
+   * Drawn at the game's own pixels: the client's view size, stretched by the page where it is shown
+   * bigger (ReplayRenderer setNativeView). The picture the player saw, pixel for pixel; `scale` is used
+   * only until the recording's view size is known.
+   */
+  native: boolean;
   /** Draw distance at most (tiles), whatever the choice. */
   reach: number;
   /** See-through faces put in paint order again at most this often (ms; 0 every frame: three/actorMesh faceSorting). */
@@ -168,9 +174,9 @@ export interface QualityLevel {
 }
 
 export const QUALITY_LEVELS: Record<QualityLevel['id'], QualityLevel> = {
-  full: { id: 'full', scale: 1, fps: 0, msaa: true, msaaMax: 16, baseAa: true, reach: MAX_DRAW_TILES, sortMs: 0, hudMs: 0, label: 'Full' },
-  light: { id: 'light', scale: 0.6, fps: 60, msaa: false, msaaMax: 0, baseAa: false, reach: 40, sortMs: 50, hudMs: 50, label: 'Light' },
-  plain: { id: 'plain', scale: 0.5, fps: 30, msaa: false, msaaMax: 0, baseAa: false, reach: 20, sortMs: 100, hudMs: 100, label: 'Plain' },
+  full: { id: 'full', scale: 1, fps: 0, msaa: true, msaaMax: 16, baseAa: true, native: false, reach: MAX_DRAW_TILES, sortMs: 0, hudMs: 0, label: 'Full' },
+  light: { id: 'light', scale: 0.6, fps: 60, msaa: true, msaaMax: 4, baseAa: false, native: true, reach: 40, sortMs: 50, hudMs: 50, label: 'Light' },
+  plain: { id: 'plain', scale: 0.5, fps: 30, msaa: false, msaaMax: 0, baseAa: false, native: false, reach: 20, sortMs: 100, hudMs: 100, label: 'Plain' },
 };
 
 /** Mean frame times (ms) that step Auto down, and that let it step back up. */
@@ -241,17 +247,20 @@ export function qualityLevel(choice: QualityChoice, auto: AutoState): QualityLev
   return QUALITY_LEVELS[choice === 'auto' ? auto.level : choice];
 }
 
-/** The badge: "Light, 540p" (the picture's height in drawn pixels, rounded to a common step). */
-export function qualityBadge(level: QualityLevel, cssHeight: number, pixelRatio: number): string {
-  const px = Math.max(1, cssHeight * pixelRatio * level.scale);
+/**
+ * The badge: "Light, 540p" (the picture's height in drawn pixels, rounded to a common step). `drawn`: the
+ * height the renderer draws at now, when known (a native picture's follows the recording's view size).
+ */
+export function qualityBadge(level: QualityLevel, cssHeight: number, pixelRatio: number, drawn: number | null = null): string {
+  const px = Math.max(1, level.native && drawn ? drawn : cssHeight * pixelRatio * level.scale);
   const steps = [240, 360, 480, 540, 720, 900, 1080, 1440, 2160];
   const p = steps.reduce((best, s) => (Math.abs(s - px) < Math.abs(best - px) ? s : best), steps[0]);
   return `${level.label}, ${p}p`;
 }
 
 /** Auto's line in the quality sheet: what it picked, and why. */
-export function autoLine(s: AutoState, level: QualityLevel, cssHeight: number, pixelRatio: number, fps: number | null): string {
-  const now = `Now ${qualityBadge(level, cssHeight, pixelRatio)}`;
+export function autoLine(s: AutoState, level: QualityLevel, cssHeight: number, pixelRatio: number, fps: number | null, drawn: number | null = null): string {
+  const now = `Now ${qualityBadge(level, cssHeight, pixelRatio, drawn)}`;
   const rate = fps != null && fps > 0 ? `: ${Math.round(fps)} frames a second` : '';
   const why = s.reason === 'slow' ? '. Stepped down when frames dropped.' : '';
   return `${now}${rate}${why}`;

@@ -1489,6 +1489,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const tick = tickAt(tl.times, ms);
     const look = lookChoice === 'standard' ? DEFAULT_LOOK : (sceneLookAt[tick] ?? DEFAULT_LOOK);
     Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness, anisotropic: look.anisotropic, msaa: look.msaa, cycle: ms / CYCLE_MS });
+    // The client's view size now, for a picture drawn at the game's own pixels (ReplayRenderer setNativeView).
+    renderer.gameView = viewAt(ms);
     const plane = tl.planes[tick] ?? view.plane;
     if (view.map.bounds !== bounds) {
       // The map was built somewhere else: what was placed on the old one goes up again on this one.
