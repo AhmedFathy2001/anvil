@@ -60,7 +60,7 @@ export default async function SessionPage({ params, searchParams }: Params) {
       const viewerId = viewer?.userId ?? null;
       const access = await ra.recordingFor(viewerId, id, code, viewerIsClanInsider);
       if (access) {
-        const o = await sessionOverview(access.ownerId, id);
+        const o = await sessionOverview(access.ownerId, id, access.range);
         if (o) {
           session = access.rights.edit ? o : { ...o, cuts: [] };
           const [versions, clans] = await Promise.all([

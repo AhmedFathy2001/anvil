@@ -407,8 +407,10 @@ export async function eventMoment(event: EventRow, completionId: number, viewer:
     for (const r of sessions.filter((x) => x.accountId === accountId)) {
       const access = await recordingFor(viewer.userId, r.id, null, viewer.insider).catch(() => null);
       if (!access?.rights.watch || access.visibility === 'link') continue;
-      const start = r.startedAt.getTime();
-      const stretch = momentStretch(at, Math.min(r.lastMs, teamGate));
+      // Shared by a live stream: only the part that was live, its offsets from that part's start (lib/recordingAccess).
+      if (access.range && (at < access.range.fromMs || at > access.range.toMs)) continue;
+      const start = access.range ? access.range.fromMs : r.startedAt.getTime();
+      const stretch = momentStretch(at, Math.min(access.range ? access.range.toMs : r.lastMs, teamGate));
       if (!stretch) continue;
       const from = Math.max(0, stretch.from - start);
       const to = Math.max(from + 1, stretch.to - start);

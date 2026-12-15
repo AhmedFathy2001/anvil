@@ -6900,6 +6900,12 @@ export const replaySessions = pgTable(
     clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
     /** drizzle/0384. A Reel recording that joined a kept live stream's recording (lib/liveKeep): its plugin start time. */
     reelKey: bigint('reel_key', { mode: 'number' }),
+    /**
+     * drizzle/0384. Shared by a live stream (lib/liveKeep): anyone but the owner reads only this stretch (epoch ms),
+     * the part that was live. Null: all of it (the owner's own share is of the whole recording).
+     */
+    shareFromMs: bigint('share_from_ms', { mode: 'number' }),
+    shareToMs: bigint('share_to_ms', { mode: 'number' }),
     /** drizzle/0384. The owner's title (lib/replayTitleRules); a kept stream's carries the stream's. Null: the default name. */
     title: text('title'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -7046,6 +7052,9 @@ export const replayStreams = pgTable(
     keepChunks: integer('keep_chunks').notNull().default(0),
     keepStop: text('keep_stop'),
     keepEndedAt: timestamp('keep_ended_at', { withTimezone: true }),
+    /** drizzle/0384. The first and last tick a kept stream saved (lib/liveKeep): what its recording is shared for. */
+    keepFromMs: bigint('keep_from_ms', { mode: 'number' }),
+    keepToMs: bigint('keep_to_ms', { mode: 'number' }),
     /** drizzle/0384. The streamer's title for it (lib/replayTitleRules); carried into its kept recording. */
     title: text('title'),
     /**

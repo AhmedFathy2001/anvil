@@ -2,7 +2,7 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { replaySessions, replayStreamBatches, replayStreams } from '@/db/schema';
-import { finishKeep, flushKeep, recordingOfStream, shareKept } from '@/lib/liveKeep';
+import { finishKeep, flushKeep, recordingOfStream, shareKept, streamShareRange } from '@/lib/liveKeep';
 import { keepResumeAfter } from '@/lib/liveKeepRules';
 import { recordingFor, setRecordingVisibility } from '@/lib/recordingAccess';
 import { readRecordingVisibility, recordingPath } from '@/lib/recordingRules';
@@ -74,7 +74,7 @@ export async function setPublicReplay(s: StreamRow, actorId: number, on: boolean
     } else void flushKeep(s.id, {}, now);
     return { ok: true, publicReplay: true };
   }
-  const w = await setRecordingVisibility(s.userId, sessionId!, share!.visibility, share!.clanId);
+  const w = await setRecordingVisibility(s.userId, sessionId!, share!.visibility, share!.clanId, await streamShareRange(s.id));
   if (!w.ok) return { ok: false, status: w.status, error: w.error };
   await db.update(replayStreams).set({ publicReplay: true, replaySessionId: sessionId, replayShare: share!.visibility }).where(eq(replayStreams.id, s.id));
   return { ok: true, publicReplay: true };
@@ -88,7 +88,7 @@ export async function setPublicReplay(s: StreamRow, actorId: number, on: boolean
 export async function followStreamVisibility(s: StreamRow, visibility: string): Promise<void> {
   if (!s.publicReplay || s.replaySessionId == null) return;
   const share = replayShareFor({ visibility: readLiveVisibility(visibility), clanId: s.clanId });
-  const w = share ? await setRecordingVisibility(s.userId, s.replaySessionId, share.visibility, share.clanId).catch(() => null) : null;
+  const w = share ? await setRecordingVisibility(s.userId, s.replaySessionId, share.visibility, share.clanId, await streamShareRange(s.id)).catch(() => null) : null;
   if (share && w?.ok) {
     await db.update(replayStreams).set({ replayShare: share.visibility }).where(eq(replayStreams.id, s.id));
     return;

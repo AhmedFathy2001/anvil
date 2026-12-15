@@ -29,3 +29,13 @@ CREATE INDEX IF NOT EXISTS "replay_sessions_reel_key_idx" ON "replay_sessions" U
 ALTER TABLE "replay_sessions" ADD COLUMN IF NOT EXISTS "title" text;
 --> statement-breakpoint
 ALTER TABLE "replay_streams" ADD COLUMN IF NOT EXISTS "title" text;
+--> statement-breakpoint
+-- What a kept stream saved (lib/liveKeep): its first and last tick, the stretch its recording is shared for.
+ALTER TABLE "replay_streams" ADD COLUMN IF NOT EXISTS "keep_from_ms" bigint;
+--> statement-breakpoint
+ALTER TABLE "replay_streams" ADD COLUMN IF NOT EXISTS "keep_to_ms" bigint;
+--> statement-breakpoint
+-- A recording a stream shared (lib/recordingAccess): anyone but its owner reads only this stretch. Null: all of it.
+ALTER TABLE "replay_sessions" ADD COLUMN IF NOT EXISTS "share_from_ms" bigint;
+--> statement-breakpoint
+ALTER TABLE "replay_sessions" ADD COLUMN IF NOT EXISTS "share_to_ms" bigint;

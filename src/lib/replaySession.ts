@@ -19,6 +19,7 @@ import { readTape, writeTape } from '@/lib/tapeCodec';
 import { noteOverlayGaps } from '@/lib/overlayGaps';
 import { overlaysNotDrawn } from '@/lib/replay3d/overlays/overlayMap';
 import { KEEP_SEQ_BASE, longestUncovered } from '@/lib/liveKeepRules';
+import type { ShareRange } from '@/lib/recordingAccess';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_MAX_CHUNKS,
@@ -514,15 +515,19 @@ async function sessionCuts(userId: number, id: number, start: number): Promise<S
   });
 }
 
-/** One of your sessions for its page: its list row, the stretches held and its marked moments. Null when not yours. */
-export async function sessionOverview(userId: number, id: number): Promise<SessionOverview | null> {
+/**
+ * One of your sessions for its page: its list row, the stretches held and its marked moments. Null when not yours.
+ * `range` (lib/recordingAccess ShareRange: someone a stream shared it with): only that stretch, as if the recording
+ * were just that, its start, length, chunks, moments and areas.
+ */
+export async function sessionOverview(userId: number, id: number, range: ShareRange | null = null): Promise<SessionOverview | null> {
   const row = await ownSession(userId, id);
   if (!row) return null;
-  const start = row.startedAt.getTime();
+  const start = range ? range.fromMs : row.startedAt.getTime();
   const chunks = await db
     .select({ seq: replaySessionChunks.seq, fromMs: replaySessionChunks.fromMs, toMs: replaySessionChunks.toMs, bytes: replaySessionChunks.bytes, moments: replaySessionChunks.moments })
     .from(replaySessionChunks)
-    .where(eq(replaySessionChunks.sessionId, id))
+    .where(and(eq(replaySessionChunks.sessionId, id), range ? and(gte(replaySessionChunks.toMs, range.fromMs), lte(replaySessionChunks.fromMs, range.toMs)) : undefined))
     .orderBy(asc(replaySessionChunks.fromMs), asc(replaySessionChunks.seq));
   // Chunks read before this MOMENTS_VERSION (or before area marks): read their ticks again, once.
   const stale = chunks.filter((c) => !momentsCurrent(c.moments)).slice(0, MOMENTS_BACKFILL);
@@ -560,6 +565,14 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
     await db.update(replaySessions).set({ raid }).where(and(eq(replaySessions.id, id), eq(replaySessions.userId, userId)));
     row.raid = raid;
   }
+  // Seen through a range: each chunk cut to it, and only the moments inside it.
+  if (range) {
+    for (const c of chunks) {
+      c.fromMs = Math.max(c.fromMs, range.fromMs);
+      c.toMs = Math.min(c.toMs, range.toMs);
+      c.moments = Array.isArray(c.moments) ? (c.moments as unknown[]).filter((m) => Array.isArray(m) && typeof m[0] === 'number' && m[0] >= range.fromMs && m[0] <= range.toMs) : c.moments;
+    }
+  }
   // Neighbouring chunks (one tick apart) join into one stretch.
   const spans: [number, number][] = [];
   for (const c of chunks) {
@@ -569,12 +582,14 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
     if (prev && f - prev[1] <= 2_000) prev[1] = Math.max(prev[1], t);
     else spans.push([f, t]);
   }
+  const mine = toMine(row, Date.now());
   return {
-    ...toMine(row, Date.now()),
+    ...mine,
+    ...(range ? { startedAt: new Date(range.fromMs).toISOString(), durationMs: Math.max(0, range.toMs - range.fromMs), bytes: chunks.reduce((n, c) => n + c.bytes, 0) } : {}),
     spans,
     moments: sessionMoments(chunks.map((c) => c.moments), start),
     areas: sessionAreas(chunks.map((c) => c.moments), start),
-    cuts: await sessionCuts(userId, id, start).catch(() => []),
+    cuts: range ? [] : await sessionCuts(userId, id, start).catch(() => []),
     chunks: chunks.map((c) => [c.seq, Math.max(0, c.fromMs - start), Math.max(0, c.toMs - start), c.bytes]),
   };
 }
@@ -584,16 +599,23 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
  * decodes these itself (lib/studio/sessionBuffer), joining them into stretches as the server's
  * sessionWindow does. Null when not yours or not there.
  */
-export async function sessionChunk(userId: number, id: number, seq: number): Promise<Buffer | null> {
+export async function sessionChunk(userId: number, id: number, seq: number, range: ShareRange | null = null): Promise<Buffer | null> {
   const row = await ownSession(userId, id);
   if (!row) return null;
   const [c] = await db
-    .select({ data: replaySessionChunks.data, dataKey: replaySessionChunks.dataKey })
+    .select({ data: replaySessionChunks.data, dataKey: replaySessionChunks.dataKey, fromMs: replaySessionChunks.fromMs, toMs: replaySessionChunks.toMs })
     .from(replaySessionChunks)
     .where(and(eq(replaySessionChunks.sessionId, id), eq(replaySessionChunks.seq, seq)))
     .limit(1);
+  if (!c) return null;
+  // Seen through a range: none outside it, one reaching past it cut to it.
+  if (range && (c.toMs < range.fromMs || c.fromMs > range.toMs)) return null;
   // The owner check above came first; the bytes come from the private bucket or the row (lib/replayTape).
-  return c ? tapeBytes(c) : null;
+  const gz = await tapeBytes(c);
+  if (!range || !gz || (c.fromMs >= range.fromMs && c.toMs <= range.toMs)) return gz;
+  const r = readTape(gz) as LooseReplay | null;
+  const cut = r && assembleWindow([r], Math.max(c.fromMs, range.fromMs), Math.min(c.toMs, range.toMs), range.fromMs);
+  return cut ? writeTape(cut) : null;
 }
 
 /**
@@ -619,11 +641,18 @@ export async function sessionSettings(userId: number, id: number, hashes: string
  * A stretch of one of your sessions (offsets from its start, at most SESSION_WINDOW_MAX_MS) as one
  * replay, only the chunks that reach it read. Null when not yours or nothing is held there.
  */
-export async function sessionWindow(userId: number, id: number, from: number, to: number): Promise<{ replay: LooseReplay; from: number; to: number; row: typeof replaySessions.$inferSelect } | 'too-big' | null> {
+export async function sessionWindow(
+  userId: number,
+  id: number,
+  from: number,
+  to: number,
+  range: ShareRange | null = null,
+): Promise<{ replay: LooseReplay; from: number; to: number; row: typeof replaySessions.$inferSelect } | 'too-big' | null> {
   const row = await ownSession(userId, id);
   if (!row) return null;
-  const start = row.startedAt.getTime();
-  const w = clampWindow(from, to, sessionDuration(start, row.lastMs));
+  // Seen through a range (lib/recordingAccess): offsets from its start, never past it, nothing before it carried in.
+  const start = range ? range.fromMs : row.startedAt.getTime();
+  const w = clampWindow(from, to, range ? Math.max(0, range.toMs - range.fromMs) : sessionDuration(start, row.lastMs));
   if (!w) return null;
   const fromAbs = start + w.from;
   const toAbs = start + w.to;
@@ -639,7 +668,7 @@ export async function sessionWindow(userId: number, id: number, from: number, to
   const kept = rows.filter((r) => (held += r.bytes) <= SESSION_WINDOW_MAX_BYTES);
   const tape = await tapeBytesAll(kept);
   const chunks = tape.map((b) => readTape(b) as LooseReplay | null).filter((r): r is LooseReplay => r !== null);
-  const replay = assembleWindow(chunks, fromAbs, toAbs);
+  const replay = assembleWindow(chunks, fromAbs, toAbs, range ? range.fromMs : -Infinity);
   if (!replay) return null;
   // The settings it names put back in (a window goes to the studio and to cuts whole), after joining and
   // only where they change, never past the cut's size in all: a tape naming a big value over and over
@@ -666,15 +695,16 @@ const fmtClock = (ms: number) => {
  * Cuts a stretch of one of your sessions into a replay of its own: a private clip row with its scene
  * replay, so the studio opens it, sequences use it and it outlives the session. Never posted anywhere.
  */
-export async function cutSession(userId: number, id: number, from: number, to: number, title: string | null, madeBy: number | null = null): Promise<SessionCut> {
-  const w = await sessionWindow(userId, id, from, to);
+export async function cutSession(userId: number, id: number, from: number, to: number, title: string | null, madeBy: number | null = null, range: ShareRange | null = null): Promise<SessionCut> {
+  const w = await sessionWindow(userId, id, from, to, range);
   if (w === 'too-big') return { ok: false, status: 413, error: 'That stretch is too busy to keep whole. Try a shorter one.' };
   if (!w) return { ok: false, status: 404, error: 'Nothing recorded there' };
   const gz = gzipSync(Buffer.from(JSON.stringify(w.replay)));
   // The shared images it names stay as long as the clip does.
   await keepImages(tapeRefs(w.replay.frames).img);
   if (gz.length > SESSION_CUT_MAX_BYTES) return { ok: false, status: 413, error: 'That stretch is too busy to keep whole. Try a shorter one.' };
-  const fromAbs = w.row.startedAt.getTime() + w.from;
+  const base = range ? range.fromMs : w.row.startedAt.getTime();
+  const fromAbs = base + w.from;
   const text = `${sessionName(w.row.raid)}, ${fmtClock(w.from)} to ${fmtClock(w.to)}`;
   const made: SessionCut = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-session-cut'), ${userId})`);
@@ -690,7 +720,7 @@ export async function cutSession(userId: number, id: number, from: number, to: n
         accountId: w.row.accountId,
         clanId: null,
         moments: [{ key: `session:${id}:${fromAbs}`, kind: 'manual', text, at: fromAbs, eventId: null }],
-        saveAt: new Date(w.row.startedAt.getTime() + w.to),
+        saveAt: new Date(base + w.to),
         status: 'session',
         title: title?.trim().slice(0, 80) || null,
         // A mod's cut is the owner's clip, credited to the mod (lib/recordingRules).
@@ -708,7 +738,7 @@ export async function cutSession(userId: number, id: number, from: number, to: n
     return { ok: true as const, clipId: clip.id };
   });
   // The stretch's voice goes with it (lib/voice): its own copy, so it outlives the session. Best effort.
-  if (made.ok) await copyVoiceToClip(userId, id, made.clipId, fromAbs, w.row.startedAt.getTime() + w.to).catch((e: unknown) => console.error('[replay-session] voice copy', e));
+  if (made.ok) await copyVoiceToClip(userId, id, made.clipId, fromAbs, base + w.to).catch((e: unknown) => console.error('[replay-session] voice copy', e));
   return made;
 }
 

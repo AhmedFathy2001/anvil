@@ -24,6 +24,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return NextResponse.json({ error: 'Pick a stretch first.' }, { status: 400, headers: noStore });
   const title = typeof body?.title === 'string' ? body.title.slice(0, 80) : null;
   // The owner's clip either way; a mod's is credited to them (clips.clipped_by).
-  const r = await cutSession(g.ownerId, g.id, from, to, title, g.viewerId);
+  const r = await cutSession(g.ownerId, g.id, from, to, title, g.viewerId, g.access.range);
   return r.ok ? NextResponse.json({ id: r.clipId }, { headers: noStore }) : NextResponse.json({ error: r.error }, { status: r.status, headers: noStore });
 }

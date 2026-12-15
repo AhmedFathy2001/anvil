@@ -27,7 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const raw = (await params).seq;
   const seq = /^\d{1,4}$/.test(raw) ? Number(raw) : -1;
   if (seq < 0 || seq >= SESSION_MAX_CHUNKS) return notFound();
-  const [stored, sound, show] = await Promise.all([sessionChunk(g.ownerId, g.id, seq), replaySoundModeOf(g.ownerId), g.access.rights.owner ? null : recChatOf(g.ownerId)]);
+  const [stored, sound, show] = await Promise.all([sessionChunk(g.ownerId, g.id, seq, g.access.range), replaySoundModeOf(g.ownerId), g.access.rights.owner ? null : recChatOf(g.ownerId)]);
   if (!stored) return notFound();
   // Anyone but its owner: only the chat its owner shows in recordings as their switches stand now, as the window
   // read gives it (lib/chatShowRules); the stored copy was scrubbed by them as it came.

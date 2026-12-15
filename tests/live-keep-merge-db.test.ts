@@ -12,12 +12,15 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { asc, eq } from 'drizzle-orm';
 import { gunzipSync } from 'node:zlib';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
 import { CLIP_DEFAULTS } from '../src/lib/clipRules.ts';
 import { readTape, writeTape } from '../src/lib/tapeCodec.ts';
 import { chatShown } from '../src/lib/chatShowRules.ts';
 import { KEEP_SEQ_BASE } from '../src/lib/liveKeepRules.ts';
+
+(globalThis as { AsyncLocalStorage?: unknown }).AsyncLocalStorage ??= AsyncLocalStorage;
 
 const DB = useTestDatabase('live-keep-merge-db');
 process.env.OSRS_CACHE_DIR = '/nonexistent-osrs-cache';
@@ -28,6 +31,23 @@ let s: Awaited<ReturnType<typeof loadDb>>['schema'];
 let live: typeof import('../src/lib/liveStream.ts');
 let keep: typeof import('../src/lib/liveKeep.ts');
 let rs: typeof import('../src/lib/replaySession.ts');
+let auth: typeof import('../src/lib/auth.ts');
+let access: typeof import('../src/lib/recordingAccess.ts');
+
+/** A route called as `userId` (null: signed out), as live-follow-db does. */
+async function call(userId: number | null, fn: (req: Request) => Promise<Response>, url: string, ip = '10.0.2.9'): Promise<{ status: number; res: Response }> {
+  const { workAsyncStorage } = await import('next/dist/server/app-render/work-async-storage.external.js');
+  const { workUnitAsyncStorage } = await import('next/dist/server/app-render/work-unit-async-storage.external.js');
+  const { RequestCookiesAdapter } = await import('next/dist/server/web/spec-extension/adapters/request-cookies.js');
+  const { HeadersAdapter } = await import('next/dist/server/web/spec-extension/adapters/headers.js');
+  const { RequestCookies } = await import('next/dist/server/web/spec-extension/cookies.js');
+  const headers = new Headers({ 'x-forwarded-for': ip });
+  if (userId != null) headers.set('cookie', `admin_session=${auth.signUserToken(userId, `u${userId}`, 'member')}`);
+  const req = new Request(`https://example.test${url}`, { headers });
+  const store = { type: 'request', phase: 'render', headers: HeadersAdapter.seal(new Headers(headers)), cookies: RequestCookiesAdapter.seal(new RequestCookies(headers)) };
+  const res = await workAsyncStorage.run({ route: '/test' } as never, () => workUnitAsyncStorage.run(store as never, () => fn(req)));
+  return { status: res.status, res };
+}
 
 const objects = new Map<string, Buffer>();
 const memStore = {
@@ -102,6 +122,8 @@ before(async () => {
   live = await import('../src/lib/liveStream.ts');
   keep = await import('../src/lib/liveKeep.ts');
   rs = await import('../src/lib/replaySession.ts');
+  auth = await import('../src/lib/auth.ts');
+  access = await import('../src/lib/recordingAccess.ts');
   (await import('../src/lib/replayTape.ts')).setTapeStoreForTests(memStore);
 });
 
@@ -225,4 +247,83 @@ test('World Hider never seen: the kept recording masks world numbers', async () 
   const sessionId = (await streamOf(who.userId)).keepSessionId!;
   const text = (await Promise.all((await chunksOf(sessionId)).map(async (c) => JSON.stringify(readTape(await rs.sessionChunk(who.userId, sessionId, c.seq)))))).join('\n');
   assert.doesNotMatch(text, /World 302/, 'unknown World Hider counts as on');
+});
+
+test('shared by the stream: anyone else reads only the part that was live, on every read; the owner reads all', async () => {
+  const who = await person({ liveKeep: true, liveVis: 'public' });
+  const viewer = await person();
+  const start = Date.now() - 900_000;
+  const reelStart = start - 120_000;
+  // Reel before the stream (its last chunk reaching 14.4 s into it), the stream, then Reel after it.
+  for (let q = 0; q < 3; q++) assert.ok((await reel(who, reelStart, q, reelStart + q * 45_000, reelStart + (q + 1) * 45_000 + 1_000)).ok);
+  await feed(who, start, 0, 60, { end: true });
+  const st = await streamOf(who.userId);
+  await keep.flushKeep(st.id);
+  await keep.finishKeep(st.id, start + 60 * BATCH_MS + 20_000);
+  assert.ok((await reel(who, reelStart, 4, start + 120_000, start + 166_000)).ok);
+  assert.ok((await reel(who, reelStart, 5, start + 165_000, start + 211_000, true)).ok);
+  const sess = (await sessionsOf(who.userId))[0];
+  const live0 = start;
+  const live1 = start + 59 * BATCH_MS + 1_200;
+  assert.deepEqual([sess.visibility, sess.shareFromMs, sess.shareToMs], ['public', live0, live1], 'shared for the stream’s stretch');
+
+  // Who reads what: the owner all of it, anyone else (signed in or not) the stream's stretch.
+  const mine = (await access.recordingFor(who.userId, sess.id, null, async () => false))!;
+  assert.equal(mine.range, null);
+  for (const v of [viewer.userId, null]) {
+    const a = (await access.recordingFor(v, sess.id, null, async () => false))!;
+    assert.deepEqual(a.range, { fromMs: live0, toMs: live1 });
+  }
+
+  // The chunk route: outside the stretch 404 for them, the straddling one cut to it, the owner's whole.
+  const { GET: chunkGET } = await import('../src/app/api/replays/sessions/[id]/chunks/[seq]/route.ts');
+  const chunk = async (u: number | null, seq: number) => {
+    const r = await call(u, (req) => chunkGET(req, { params: Promise.resolve({ id: String(sess.id), seq: String(seq) }) }), `/api/replays/sessions/${sess.id}/chunks/${seq}`);
+    return { status: r.status, tape: r.status === 200 ? readTape(Buffer.from(await r.res.arrayBuffer())) : null };
+  };
+  for (const seq of [0, 1, 4, 5]) {
+    assert.equal((await chunk(viewer.userId, seq)).status, 404, `Reel chunk ${seq}, off stream: not theirs to read`);
+    assert.equal((await chunk(null, seq)).status, 404);
+    assert.equal((await chunk(who.userId, seq)).status, 200, 'the owner reads it');
+  }
+  const straddle = await chunk(viewer.userId, 2);
+  assert.equal(straddle.status, 200);
+  const ticks = straddle.tape!.frames.map((f) => f[0] as number);
+  assert.ok(ticks[0] >= live0 && ticks[ticks.length - 1] <= live1, 'cut to the stream’s stretch');
+  assert.ok(straddle.tape!.frames[0][5] && 'inv' in (straddle.tape!.frames[0][5] as object), 'starting from the whole interface');
+  const ownStraddle = await chunk(who.userId, 2);
+  assert.ok((ownStraddle.tape!.frames[0][0] as number) < live0, 'the owner’s is whole');
+  for (const c of await chunksOf(sess.id)) {
+    if (c.seq < KEEP_SEQ_BASE) continue;
+    const r = await chunk(viewer.userId, c.seq);
+    assert.equal(r.status, 200, `stream chunk ${c.seq}`);
+  }
+
+  // The overview and the window: the stretch as the whole recording, nothing from outside it.
+  const ov = (await rs.sessionOverview(who.userId, sess.id, mine.range))!;
+  const theirs = (await rs.sessionOverview(who.userId, sess.id, { fromMs: live0, toMs: live1 }))!;
+  assert.equal(Date.parse(ov.startedAt), reelStart);
+  assert.equal(Date.parse(theirs.startedAt), live0);
+  assert.equal(theirs.durationMs, live1 - live0);
+  assert.ok(theirs.chunks.every(([, f, t]) => f >= 0 && t <= live1 - live0), 'chunks within it');
+  assert.ok(!theirs.chunks.some(([seq]) => seq === 0 || seq === 4 || seq === 5));
+  assert.ok(theirs.spans.every(([, t]) => t <= live1 - live0));
+  assert.deepEqual(theirs.cuts, []);
+  const range = { fromMs: live0, toMs: live1 };
+  const win = await rs.sessionWindow(who.userId, sess.id, 0, 300_000, range);
+  assert.ok(win && win !== 'too-big');
+  const wms = win.replay.frames.map((f) => f[0] as number);
+  assert.ok(wms[0] >= live0 && wms[wms.length - 1] <= live1, 'a window never reaches outside');
+  const own = await rs.sessionWindow(who.userId, sess.id, 0, 300_000);
+  assert.ok(own && own !== 'too-big' && (own.replay.frames[0][0] as number) < live0);
+  // A cut by someone else holds only the stretch too.
+  const cut = await rs.cutSession(who.userId, sess.id, 0, 300_000, null, viewer.userId, range);
+  assert.ok(cut.ok);
+
+  // The owner sharing it by hand shares all of it.
+  await access.setRecordingVisibility(who.userId, sess.id, 'public', null);
+  const after = (await sessionsOf(who.userId))[0];
+  assert.deepEqual([after.shareFromMs, after.shareToMs], [null, null]);
+  assert.equal((await access.recordingFor(viewer.userId, sess.id, null, async () => false))!.range, null);
+  assert.equal((await chunk(viewer.userId, 0)).status, 200);
 });

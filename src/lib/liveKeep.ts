@@ -54,6 +54,8 @@ const COLS = {
   keepChunks: replayStreams.keepChunks,
   keepStop: replayStreams.keepStop,
   keepEndedAt: replayStreams.keepEndedAt,
+  keepFromMs: replayStreams.keepFromMs,
+  keepToMs: replayStreams.keepToMs,
 };
 type KeepRow = { [K in keyof typeof COLS]: (typeof replayStreams.$inferSelect)[K] };
 
@@ -134,6 +136,12 @@ async function flushOnce(streamId: number, final: boolean, offAt: number | undef
           live: { clientKey: s.id, startMs: Math.min(s.startedAt.getTime(), s.firstMs), hider: s.worldHider, sessionId: into },
         });
         // Saved: the recording's copies before this chunk's key batch are needed no more.
+        // What the recording is shared for at the end: from the first tick saved to the last (lib/recordingAccess).
+        if (r.ok)
+          await db
+            .update(replayStreams)
+            .set({ keepFromMs: sql`least(coalesce(${replayStreams.keepFromMs}, ${c.fromMs}), ${c.fromMs})`, keepToMs: sql`greatest(coalesce(${replayStreams.keepToMs}, ${c.toMs}), ${c.toMs})` })
+            .where(eq(replayStreams.id, streamId));
         if (r.ok) await db.update(replayStreamBatches).set({ rec: null }).where(and(eq(replayStreamBatches.streamId, streamId), lt(replayStreamBatches.seq, c.keySeq), isNotNull(replayStreamBatches.rec)));
         if (r.ok) {
           if (r.sessionId !== s.keepSessionId) {
@@ -243,11 +251,26 @@ export async function finishKeep(streamId: number, now = Date.now()): Promise<nu
   return shareKept(after, after.keepSessionId);
 }
 
+/**
+ * The stretch of a recording a stream shares (lib/recordingAccess ShareRange): what it saved, first tick to last
+ * (the switch turned off and on: from the first stretch kept to the last), else the stream's whole time. Anyone
+ * but the owner reads only that: a Reel recording the stream wrote into keeps the rest private.
+ */
+export async function streamShareRange(streamId: number): Promise<{ fromMs: number; toMs: number }> {
+  const [r] = await db
+    .select({ kf: replayStreams.keepFromMs, kt: replayStreams.keepToMs, f: replayStreams.firstMs, t: replayStreams.lastMs })
+    .from(replayStreams)
+    .where(eq(replayStreams.id, streamId))
+    .limit(1);
+  if (!r) return { fromMs: 0, toMs: -1 };
+  return r.kf != null && r.kt != null ? { fromMs: r.kf, toMs: r.kt } : { fromMs: r.f, toMs: r.t };
+}
+
 /** Shares a recording with exactly the stream's audience and notes it on the stream. Null when it can't be. */
 export async function shareKept(s: Pick<KeepRow, 'id' | 'userId' | 'visibility' | 'clanId'>, sessionId: number): Promise<number | null> {
   const share = replayShareFor({ visibility: readLiveVisibility(s.visibility), clanId: s.clanId });
   if (!share) return null;
-  const w = await setRecordingVisibility(s.userId, sessionId, share.visibility, share.clanId);
+  const w = await setRecordingVisibility(s.userId, sessionId, share.visibility, share.clanId, await streamShareRange(s.id));
   if (!w.ok) return null;
   await db.update(replayStreams).set({ replaySessionId: sessionId, replayShare: share.visibility }).where(eq(replayStreams.id, s.id));
   return sessionId;
