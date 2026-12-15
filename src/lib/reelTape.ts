@@ -60,6 +60,14 @@
  * parts with ids below -1: plugins' SpriteManager overrides, as Nexus Map draws the Portal Nexus world map and
  * Teleport Maps the spirit tree and other maps), sprite id -> the same `{"$img": ...}` reference, hashed and
  * asked for the same way. Without it those parts draw nothing (hud/pluginSprites).
+ * `ci` (Reel 2026-12, additive): the chat icons (`<img=n>`) recent chat lines and their drawn forms name, "n" -> the same
+ * `{"$img": ...}` reference: the client numbers plugins' chat icons (the Anvil plugin's star, tenure badges and chat icon)
+ * as they register, so only the recorder knows which picture a number was. Without it, a number past the cache's mod icons
+ * and RuneLite's rank icons draws nothing, as before (hud/pluginSprites chatIconRefs).
+ * `cp` (Reel 2026-12, additive): chat lines as the chat box drew them where a plugin painted them as drawn (the Anvil
+ * plugin's Supporter name colours and badges on a sender, a broadcast's or its own line's painted names), a tick after the
+ * line: [type, name, text, drawn name | null, drawn text | null], the line named by its type, name and text as `chat` has
+ * them. Only tags may differ (colours, icons), never the words; the viewer checks that (hud/state applyDrawn).
  *
  * ASKING: the reply to a stored chunk or batch carries `"need": {"img": [hashes], "rl": [hashes]}` when the
  * site lacks any it named. The recorder then POSTs each one to /api/plugin/replay/asset?kind=img|rl&hash=<h>:

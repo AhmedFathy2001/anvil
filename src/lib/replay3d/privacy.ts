@@ -47,11 +47,12 @@ export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui
  * (Party's status numbers draw only then; partyOnly turns an older tape's members into it first); hi: the item under the
  * mouse (Item Stats' tooltip); tz: the streamer's UTC offset in minutes (Chat Timestamps' times as their client shows them);
  * ph: boss phase marks (the stats' splits); dr: the map's own objects gone since it loaded, as `dl` lists those that came
- * (the minimap draws both); ehv: Entity Hider's verdicts (who is hidden, never why: replay3d/entityHider). Never `eh` (an
+ * (the minimap draws both); ehv: Entity Hider's verdicts (who is hidden, never why: replay3d/entityHider); cp: chat lines as the
+ * chat box drew them (scrubbed as `chat`: hud/state applyDrawn); ci: the chat icons' images by hash. Never `eh` (an
  * unreleased Reel build's raw friend, clan, party and ignore facts), `grp` (the party and instance hashes: co-stream matching only)
  * nor `ov` (the drawn overlays: read at upload for the streamer's note and the staff counts, lib/overlayGaps).
  */
-const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'wsi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz', 'fps', 'dr', 'ehv']);
+const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'wsi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz', 'fps', 'dr', 'ehv', 'cp', 'ci']);
 /** The fields an in-between interface change (`wf`) may carry. */
 const CHANGE_FIELDS = new Set(['cv', 'sl', 'wo', 'pin']);
 const isGroupKey = (k: string) => /^w\d+$/.test(k);
@@ -226,6 +227,12 @@ function scrubChat(v: unknown, world: boolean, keepPm: boolean): unknown[] | nul
     .map((l) => (world && Array.isArray(l) && typeof l[2] === 'string' ? [l[0], l[1], scrubWorld(l[2]), ...l.slice(3)] : l));
 }
 
+/** `cp` (a line as drawn: [type, name, text, drawn name, drawn text]) as `chat`: private ones go, and World Hider takes both texts' world numbers. */
+function scrubDrawn(v: unknown, world: boolean, keepPm: boolean): unknown[] | null {
+  const c = scrubChat(v, world, keepPm);
+  return c && world ? c.map((l) => (Array.isArray(l) && typeof l[4] === 'string' ? [...l.slice(0, 4), scrubWorld(l[4]), ...l.slice(5)] : l)) : c;
+}
+
 /**
  * Party members' synced stats (`pm`: names, hitpoints, prayer, spec, vengeance) never leave the server: only
  * whether the player was in a party (`py`: 1 or 0, as newer Reel builds send it themselves), which is all Party's
@@ -316,6 +323,13 @@ export function scrubPrivate(
         changed = true;
       }
     }
+    if ('cp' in u) {
+      const c = scrubDrawn(u.cp, world, keepPm);
+      if (c && JSON.stringify(c) !== JSON.stringify(u.cp)) {
+        u.cp = c;
+        changed = true;
+      }
+    }
   };
   for (const f of frames) {
     if (!Array.isArray(f)) continue;
@@ -396,6 +410,10 @@ export function sanitizeLive(
     }
     if (chatHidden && Array.isArray(u.chat) && u.chat.length) {
       u.chat = [];
+      changed = true;
+    }
+    if (chatHidden && 'cp' in u) {
+      delete u.cp;
       changed = true;
     }
   };

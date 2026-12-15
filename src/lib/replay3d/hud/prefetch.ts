@@ -101,7 +101,7 @@ export async function prefetchHud(
     );
   }
   await prefetchWidgetModels(cache, frames, needs.models, opts.looks, opts.signal);
-  // Plugins' own sprites the interface shows (wsi: Nexus Map's world map), from the site's image store.
+  // Plugins' own sprites the interface shows (wsi: Nexus Map's world map) and chat icons (ci: the Anvil plugin's), from the site's image store.
   await prefetchPluginSprites(cache, frames, { signal: opts.signal });
   return { bytes: store.bytesFetched - b0, requests: store.requests - r0, needs };
 }

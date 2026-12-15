@@ -145,11 +145,11 @@ const CONSOLE = 99;
 /**
  * A line's message as the chat box draws it (not the sender's name): a game message's markers and
  * colour tags (gameMessageText), RuneLite's notices in its highlight colour. What a player typed stays as
- * typed. `said`: the line carries a sender whose words these are (chatbox.ts NAMED).
+ * typed. `said`: the line carries a sender whose words these are (chatbox.ts NAMED). As drawn (`drawnText`) when a plugin painted it.
  */
-export function messageText(l: Pick<HudChatLine, 'type' | 'name' | 'text'>, transparent: boolean, said: boolean): string {
-  if (said) return l.text;
-  const t = gameMessageText(l.text, transparent);
+export function messageText(l: Pick<HudChatLine, 'type' | 'name' | 'text' | 'drawnText'>, transparent: boolean, said: boolean): string {
+  if (said) return l.drawnText ?? l.text;
+  const t = gameMessageText(l.drawnText ?? l.text, transparent);
   if (l.type === CONSOLE && l.name.replace(/<[^>]*>/g, '') === NOTIFIER && !t.startsWith('<col=')) return `<col=${hex(RUNELITE_HIGHLIGHT)}>${t}`;
   return t;
 }
