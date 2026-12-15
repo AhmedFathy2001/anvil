@@ -8,9 +8,30 @@ import { requireRecording } from '@/lib/recordingSwitch';
 type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ k?: string }> };
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Recorded session', robots: { index: false } };
-
 const validId = (raw: string) => (/^\d{1,10}$/.test(raw) && Number(raw) > 0 && Number(raw) <= 2_147_483_647 ? Number(raw) : null);
+
+/** The link card: the recording's title and maker only when anyone may watch it (lib/replayTitle publicRecordingName). */
+export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  await requireRecording();
+  const id = validId((await params).id);
+  let title = 'Recorded session';
+  if (id) {
+    try {
+      const card = await (await import('@/lib/replayTitle')).publicRecordingName(id);
+      if (card) title = `${card.name} by ${card.rsn}`;
+    } catch {
+      // No database (or it failed): the plain title.
+    }
+  }
+  // The layout's card picture, kept (a page's openGraph replaces the layout's whole).
+  const image = '/api/og/site';
+  return {
+    title,
+    robots: { index: false },
+    openGraph: { title, images: [{ url: image, width: 1200, height: 630 }] },
+    twitter: { card: 'summary_large_image', title, images: [image] },
+  };
+}
 
 /**
  * A recorded session (lib/replaySession), Watch first. Its owner and the mods of their creator space

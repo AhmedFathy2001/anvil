@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { replaySessionChunks, replaySessions, replayStreamBatches, replayStreams } from '@/db/schema';
@@ -6,22 +6,28 @@ import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { setRecordingVisibility } from '@/lib/recordingAccess';
 import { storeSessionChunk } from '@/lib/replaySession';
+import { carryStreamTitle } from '@/lib/replayTitle';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import { writeTape } from '@/lib/tapeCodec';
-import { KEEP_END_GRACE_MS, keepPlan, keepStopFor } from '@/lib/liveKeepRules';
+import { KEEP_END_GRACE_MS, KEEP_SEQ_BASE, keepPlan, keepStopFor } from '@/lib/liveKeepRules';
 import { replayShareFor } from '@/lib/liveReplayRules';
 import { LIVE_IDLE_MS, liveGate, readLiveVisibility } from '@/lib/liveStreamRules';
 
 /**
  * "Keep a replay" saves the live stream itself, the database half (lib/liveKeepRules has the rules).
  *
- * The batches a stream keeps in its ring (lib/liveStream) arrive already made fit for viewers (sanitizeLive:
- * only the HUD fields viewers get, the hidden interfaces closed, private messages and world numbers as the
- * stream shows them, its chat rules). While the switch is on they are joined into chunks of whole key spans and
- * stored through the recording path (lib/replaySession storeSessionChunk), which scrubs them again as any
- * recording (scrubPrivate, the person's chat rules for recordings), puts the tape in the private bucket and
- * counts it against their storage. The session is the streamer's own (private) until the stream ends; then it is
- * shared with exactly the stream's audience (lib/liveReplayRules replayShareFor), as the switch says.
+ * While the switch is on, each batch Reel sends is kept twice in the ring (lib/liveStream): the viewers' copy
+ * (sanitizeLive, the stream's chat rules) and the recording's copy (`rec`: what Reel sent, by the recording rules,
+ * scrubPrivate and the person's chat rules for recordings, as a Reel recording keeps it). The recording's copies
+ * are joined into chunks of whole key spans and stored through the recording path (lib/replaySession
+ * storeSessionChunk), into the private bucket, counted against their storage.
+ *
+ * One recording, never two: when Anvil Reel's Record session runs on the same character, the stream writes into
+ * that recording (reelRecordingAt); a Reel recording begun while the stream is kept joins the stream's
+ * (replaySession joinableStreamRecording). Reel skips its uploads while the live reply says `keep`; any stretch
+ * both send anyway (an older Reel) is stored once (replaySession longestUncovered). The kept chunks are numbered
+ * from KEEP_SEQ_BASE, past Reel's. Who watches it is the recording's (lib/recordingAccess): the owner's own until
+ * the stream ends, then shared with exactly the stream's audience (lib/liveReplayRules replayShareFor).
  *
  * Nothing here runs on the push path: liveStream calls it after the batch's reply, once per key batch.
  */
@@ -105,28 +111,36 @@ async function flushOnce(streamId: number, final: boolean, offAt: number | undef
       .returning({ n: replayStreams.keepChunks });
     // Another process got there first, or the switch went off: it carries on from there.
     if (!claim) return;
-    const chunkSeq = claim.n - 1;
+    const chunkSeq = KEEP_SEQ_BASE + claim.n - 1;
     const giveBack = () =>
       db
         .update(replayStreams)
         .set({ keepSeq: at, keepChunks: sql`${replayStreams.keepChunks} - 1` })
         .where(and(eq(replayStreams.id, streamId), eq(replayStreams.keepSeq, c.toSeq), eq(replayStreams.keepChunks, claim.n)));
     try {
+      // The recording's own copy of each batch (made by the recording rules as it came), else, for one from
+      // before the switch went on, the viewers' copy (stricter: it only keeps less).
       const rows = await db
-        .select({ data: replayStreamBatches.data })
+        .select({ data: sql<Buffer>`coalesce(${replayStreamBatches.rec}, ${replayStreamBatches.data})` })
         .from(replayStreamBatches)
         .where(and(eq(replayStreamBatches.streamId, streamId), gte(replayStreamBatches.seq, c.keySeq), lte(replayStreamBatches.seq, c.toSeq)))
         .orderBy(asc(replayStreamBatches.seq));
       const batches = rows.map((r) => parseReplay(r.data) as LooseReplay | null).filter((r): r is LooseReplay => r !== null);
       const tape = assembleWindow(batches, c.fromMs, c.toMs);
       if (tape) {
+        // One recording: Anvil Reel's recording running on this character, when there is one, else the stream's own.
+        const into = s.keepSessionId ?? (await reelRecordingAt(s.userId, s.accountId, c.fromMs));
         const r = await storeSessionChunk({ startMs: s.startedAt.getTime(), seq: chunkSeq, end: false, raid: null }, s.userId, s.accountId, writeTape(tape), now, {
-          live: { clientKey: s.id, startMs: Math.min(s.startedAt.getTime(), s.firstMs), hider: s.worldHider },
+          live: { clientKey: s.id, startMs: Math.min(s.startedAt.getTime(), s.firstMs), hider: s.worldHider, sessionId: into },
         });
+        // Saved: the recording's copies before this chunk's key batch are needed no more.
+        if (r.ok) await db.update(replayStreamBatches).set({ rec: null }).where(and(eq(replayStreamBatches.streamId, streamId), lt(replayStreamBatches.seq, c.keySeq), isNotNull(replayStreamBatches.rec)));
         if (r.ok) {
           if (r.sessionId !== s.keepSessionId) {
             await db.update(replayStreams).set({ keepSessionId: r.sessionId }).where(eq(replayStreams.id, streamId));
             s.keepSessionId = r.sessionId;
+            // The stream's title names its recording (one of Reel's it wrote into too, when that has none).
+            await carryStreamTitle(streamId);
           }
         } else {
           const stop = keepStopFor(r.status);
@@ -145,6 +159,30 @@ async function flushOnce(streamId: number, final: boolean, offAt: number | undef
     }
     at = c.toSeq;
   }
+}
+
+/**
+ * Anvil Reel's recording of this character running at `ms` (its newest chunk under two minutes before), which a
+ * kept stream writes into rather than starting a second recording. Null when there is none.
+ */
+async function reelRecordingAt(userId: number, accountId: number, ms: number): Promise<number | null> {
+  const [r] = await db
+    .select({ id: replaySessions.id })
+    .from(replaySessions)
+    .where(
+      and(
+        eq(replaySessions.userId, userId),
+        eq(replaySessions.accountId, accountId),
+        isNull(replaySessions.endSeq),
+        // A plugin's start time, not a stream's id (a stream's own recording is found by its id).
+        gt(replaySessions.clientKey, 1_000_000_000_000),
+        gte(replaySessions.lastMs, ms - 120_000),
+        lte(replaySessions.startedAt, new Date(ms + 60_000)),
+      ),
+    )
+    .orderBy(desc(replaySessions.lastMs))
+    .limit(1);
+  return r?.id ?? null;
 }
 
 /** The streamer's own recording that covers the stream (the newest that overlaps it), or null. */
@@ -195,11 +233,12 @@ export async function finishKeep(streamId: number, now = Date.now()): Promise<nu
     const own = await recordingOfStream({ userId: after.userId, accountId: after.accountId, firstMs: after.firstMs, lastMs: after.lastMs });
     return own != null ? shareKept(after, own) : null;
   }
-  // Closed: its last chunk is the plugin's last word, as a recorder's own end says.
+  // Closed: its last chunk is the plugin's last word, as a recorder's own end says. Not a recording Anvil Reel
+  // records too (its own, or one it joined): Reel's end closes that one, and its chunks after the stream go on in it.
   await db
     .update(replaySessions)
     .set({ endSeq: sql`coalesce(${replaySessions.endSeq}, (select max(${replaySessionChunks.seq}) from ${replaySessionChunks} where ${replaySessionChunks.sessionId} = ${after.keepSessionId}))`, updatedAt: new Date(now) })
-    .where(and(eq(replaySessions.id, after.keepSessionId), eq(replaySessions.userId, after.userId)));
+    .where(and(eq(replaySessions.id, after.keepSessionId), eq(replaySessions.userId, after.userId), eq(replaySessions.clientKey, after.id), isNull(replaySessions.reelKey)));
   if (!after.publicReplay || after.endedBy === 'staff') return null;
   return shareKept(after, after.keepSessionId);
 }

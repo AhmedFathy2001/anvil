@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import BetaTag from '@/components/BetaTag';
 import Input from '@/components/Input';
 import Select from '@/components/Select';
+import TitleEditor from '@/components/TitleEditor';
+import { sessionName } from '@/lib/replaySessionRules';
 import Replay3DViewer, { noteSessionStretch, warmSessionStretch, type ViewerScene } from '@/components/Replay3DViewer';
 import ReplayProblemButton from '@/components/replay3d/ReplayProblemButton';
 import SoundControls from '@/components/replay3d/SoundControls';
@@ -36,7 +38,10 @@ import { voiceOn } from '@/lib/voice/voiceDropped';
 
 export interface SessionView {
   id: number;
+  /** What it shows as: the owner's title, else its default name (lib/replayTitleRules recordingTitle). */
   name: string;
+  /** The owner's title (drizzle/0384), null for the default name. */
+  title?: string | null;
   raid: string | null;
   startedAt: string;
   durationMs: number;
@@ -565,7 +570,7 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
 
   const shown = useMemo(() => session.moments.filter((m) => m.kind !== 'drop' || lootShown(m.amount, m.rare, lootMin)), [session.moments, lootMin]);
   const moments = useMemo(() => shown.filter((m) => kinds.has(m.kind)), [shown, kinds]);
-  const chapters = useMemo(() => chaptersOf(session.areas ?? [], dur, session.raid ? session.name : null), [session.areas, dur, session.raid, session.name]);
+  const chapters = useMemo(() => chaptersOf(session.areas ?? [], dur, session.raid ? sessionName(session.raid) : null), [session.areas, dur, session.raid]);
 
   // The likely seek targets: where each chapter (room, place) starts, and the moments shown.
   const targets = useRef<number[]>([]);
@@ -761,6 +766,14 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
   };
 
   const started = new Date(session.startedAt);
+  // Its owner titles it (PATCH /api/replays/sessions/:id/title): the error to show, or null when saved.
+  const renameSession = async (next: string | null): Promise<string | null> => {
+    const r = await clanFetch(`/api/replays/sessions/${session.id}/title`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: next }) }).catch(() => null);
+    const j = r ? ((await r.json().catch(() => null)) as { error?: string; title?: string | null; name?: string } | null) : null;
+    if (!r?.ok || !j?.name) return j?.error ?? 'Could not reach Anvil.';
+    setSession((cur) => ({ ...cur, title: j.title ?? null, name: j.name! }));
+    return null;
+  };
   const waitingFor = waiting != null ? slots[waiting] : null;
   const chunksFailed = !!(loader && waitingFor && loader.failed(waitingFor.from, waitingFor.to));
   // While a stretch is made the last picture stays up with a small spinner on it at once, its word
@@ -776,7 +789,20 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
         </button>
         <span aria-hidden className="h-5 w-px bg-card-border" />
         <span className="ml-1 hidden text-[11px] font-semibold uppercase tracking-[0.12em] text-gold md:inline">Session</span>
-        <h1 className="min-w-0 truncate text-sm font-semibold">{session.name}</h1>
+        {rec.rights.owner ? (
+          <TitleEditor
+            as="h1"
+            value={session.title ?? null}
+            shown={session.name}
+            placeholder={session.name}
+            label="Title"
+            onSave={renameSession}
+            textClassName="text-sm font-semibold"
+            testid="session-title"
+          />
+        ) : (
+          <h1 className="min-w-0 truncate text-sm font-semibold">{session.name}</h1>
+        )}
         <BetaTag />
         <span className="hidden text-xs tabular-nums text-text-muted sm:inline">
           {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}, {sessionClock(session.durationMs)}

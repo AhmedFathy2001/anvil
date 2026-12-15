@@ -24,10 +24,10 @@ export const SLOW_HOLD_MS = 60_000;
 export const KEEP_DAYS = 7;
 
 const CONTROL = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]", "g");
-const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]{2,}\.(?:com|net|org|gg|io|co|me|xyz|ru|cc|tv|ly|to|app|site|shop|store)\b/i;
+export const LINK = /\b(?:https?:\/\/|www\.)\S+|\b[a-z0-9-]{2,}\.(?:com|net|org|gg|io|co|me|xyz|ru|cc|tv|ly|to|app|site|shop|store)\b/i;
 // The phrases a gold seller's line is made of. Deliberately narrow: "selling" alone is a normal word
 // on a board full of drops.
-const GOLD_SELLER = /\b(?:cheap|fast|safe)\s+(?:gp|gold|osrs\s*gold)\b|\b(?:buy|sell)\w*\s+(?:osrs\s+)?gold\b|\b\d+\s*(?:\$|usd)\s*(?:\/|per)\s*m\b|\brs(?:gold|2gp)\b/i;
+export const GOLD_SELLER = /\b(?:cheap|fast|safe)\s+(?:gp|gold|osrs\s*gold)\b|\b(?:buy|sell)\w*\s+(?:osrs\s+)?gold\b|\b\d+\s*(?:\$|usd)\s*(?:\/|per)\s*m\b|\brs(?:gold|2gp)\b/i;
 
 // Game and Swing markup (<col=ff0000>, <img=1>, <html>…): text that a renderer could take for a tag
 // is dropped, never shown as formatting. The plugin escapes what it draws too; this is the other side.

@@ -274,12 +274,12 @@ test('past its length cap a kept stream stops (never rolls into another recordin
   const start = Date.now() - 7 * 3_600_000;
   const at = (ms: number) => writeTape({ v: 1, frames: [tick(ms, { inv: [] }), tick(ms + 600)] as unknown[][], looks: {} });
   const opts = { live: { clientKey: streamId, startMs: start, hider: null } };
-  const first = await rs.storeSessionChunk({ startMs: start, seq: 0, end: false, raid: null }, who.userId, who.accountId, at(start), start + 2_000, opts);
+  const first = await rs.storeSessionChunk({ startMs: start, seq: 3000, end: false, raid: null }, who.userId, who.accountId, at(start), start + 2_000, opts);
   assert.ok(first.ok);
   // Hours later, no logout or idle roll: the same recording.
-  const later = await rs.storeSessionChunk({ startMs: start, seq: 1, end: false, raid: null }, who.userId, who.accountId, at(start + 3 * 3_600_000), start + 3 * 3_600_000 + 2_000, opts);
+  const later = await rs.storeSessionChunk({ startMs: start, seq: 3001, end: false, raid: null }, who.userId, who.accountId, at(start + 3 * 3_600_000), start + 3 * 3_600_000 + 2_000, opts);
   assert.ok(later.ok && later.sessionId === first.sessionId, 'a three hour gap stays one replay');
-  const over = await rs.storeSessionChunk({ startMs: start, seq: 2, end: false, raid: null }, who.userId, who.accountId, at(start + 6 * 3_600_000 + 60_000), Date.now(), opts);
+  const over = await rs.storeSessionChunk({ startMs: start, seq: 3002, end: false, raid: null }, who.userId, who.accountId, at(start + 6 * 3_600_000 + 60_000), Date.now(), opts);
   assert.ok(!over.ok && over.status === 409);
   const rows = await db.select().from(s.replaySessions).where(eq(s.replaySessions.userId, who.userId));
   assert.equal(rows.length, 1, 'no second recording');

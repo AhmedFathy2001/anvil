@@ -6898,11 +6898,16 @@ export const replaySessions = pgTable(
     visibility: text('visibility'),
     shareCode: text('share_code'),
     clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+    /** drizzle/0384. A Reel recording that joined a kept live stream's recording (lib/liveKeep): its plugin start time. */
+    reelKey: bigint('reel_key', { mode: 'number' }),
+    /** drizzle/0384. The owner's title (lib/replayTitleRules); a kept stream's carries the stream's. Null: the default name. */
+    title: text('title'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex('replay_sessions_user_key_unique').on(t.userId, t.clientKey, t.part),
+    index('replay_sessions_reel_key_idx').on(t.userId, t.reelKey).where(sql`reel_key is not null`),
     index('replay_sessions_started_idx').on(t.startedAt),
     uniqueIndex('replay_sessions_share_code_unique').on(t.shareCode).where(sql`share_code is not null`),
   ],
@@ -7041,6 +7046,8 @@ export const replayStreams = pgTable(
     keepChunks: integer('keep_chunks').notNull().default(0),
     keepStop: text('keep_stop'),
     keepEndedAt: timestamp('keep_ended_at', { withTimezone: true }),
+    /** drizzle/0384. The streamer's title for it (lib/replayTitleRules); carried into its kept recording. */
+    title: text('title'),
     /**
      * drizzle/0376. The YouTube live video the streamer pasted for this stream (lib/liveLayer/channels): its
      * 11-character id only, embedded beside the Anvil layer. YouTube's API needs app verification, so the
@@ -7150,6 +7157,11 @@ export const replayStreamBatches = pgTable(
     key: boolean('key').notNull().default(false),
     bytes: integer('bytes').notNull(),
     data: bytea('data').notNull(),
+    /**
+     * drizzle/0384. While the stream is kept (lib/liveKeep): the recording's copy, made from what Reel sent by the
+     * recording rules (scrubPrivate, the recording chat rules), a gzipped tape. Cleared once saved.
+     */
+    rec: bytea('rec'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.streamId, t.seq] }), index('replay_stream_batches_span_idx').on(t.streamId, t.fromMs)],

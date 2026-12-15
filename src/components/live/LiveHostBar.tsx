@@ -8,6 +8,7 @@ import { useDialog } from '@/components/Confirm';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
+import TitleEditor from '@/components/TitleEditor';
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
 import PublicReplaySwitch from '@/components/live/PublicReplaySwitch';
@@ -40,6 +41,8 @@ export interface LiveHost {
   keepStop?: string | null;
   /** The streamer only: plugins on their screen the site doesn't redraw yet (lib/overlayGaps). */
   notDrawn?: string[];
+  /** The stream's title (drizzle/0384, lib/replayTitle), null for none. */
+  title?: string | null;
 }
 
 /** The voice kinds playing on the stream now (what its viewers hear: the player's live voice). */
@@ -81,12 +84,15 @@ export default function LiveHostBar({
   ended,
   voice,
   onDelay,
+  onTitle,
 }: {
   streamKey: string;
   host: LiveHost;
   ended: boolean;
   voice: readonly LiveVoiceKind[];
   onDelay?: (delayMs: number) => void;
+  /** The streamer saved a new title (null: cleared), for the page's header. */
+  onTitle?: (title: string | null) => void;
 }) {
   const [host, setHost] = useState(initial);
   const [custom, setCustom] = useState(delayChoice(initial.delayS) === 'custom');
@@ -114,6 +120,16 @@ export default function LiveHostBar({
     setMsg({ text: j.raised && voiceOn() && voice.length ? `Saved. ${VOICE_DELAY_NOTE}` : 'Saved.', bad: false });
   };
 
+  // The stream's title (POST {title}, lib/replayTitle): the error to show, or null when saved.
+  const saveTitle = async (next: string | null): Promise<string | null> => {
+    const r = await clanFetch(`/api/live/${streamKey}/host`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: next }) }).catch(() => null);
+    const j = r ? ((await r.json().catch(() => null)) as { error?: string; title?: string | null } | null) : null;
+    if (!r?.ok || !j || j.title === undefined) return j?.error ?? 'Could not reach Anvil.';
+    setHost((h) => ({ ...h, title: j.title }));
+    onTitle?.(j.title ?? null);
+    return null;
+  };
+
   const pickDelay = (v: string) => {
     if (v === 'custom') {
       setCustom(true);
@@ -126,6 +142,12 @@ export default function LiveHostBar({
   return (
     <section className="shrink-0 border-b border-card-border bg-gold/[0.04] px-3 py-2" data-testid="live-host-bar" aria-label={owner ? 'Your stream' : 'Moderating this stream'}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {owner && (
+          <span className="flex min-w-0 items-center gap-2 text-xs text-text-muted" data-testid="live-host-title">
+            Title
+            <TitleEditor value={host.title ?? null} shown={host.title ?? null} placeholder="Name this stream" label="Title" onSave={saveTitle} textClassName="max-w-[16rem] text-foreground" />
+          </span>
+        )}
         {owner ? (
           <>
             <label className="flex items-center gap-2 text-xs text-text-muted">

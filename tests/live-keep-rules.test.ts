@@ -129,3 +129,14 @@ test('the per-person default: off unless switched on', () => {
   assert.equal(normalizeClipPrefs({ liveKeep: true }).liveKeep, true);
   assert.equal(normalizeClipPrefs({ liveKeep: 'yes' }).liveKeep, false);
 });
+
+test('longestUncovered: the longest run of ticks no stored span holds, or null', async () => {
+  const { longestUncovered } = await import('../src/lib/liveKeepRules.ts');
+  const ticks = [0, 600, 1200, 1800, 2400, 3000, 3600];
+  assert.deepEqual(longestUncovered(ticks, []), [0, 3600]);
+  assert.deepEqual(longestUncovered(ticks, [[0, 1200]]), [1800, 3600], 'the tail after a held head');
+  assert.deepEqual(longestUncovered(ticks, [[1800, 4000]]), [0, 1200], 'the head before a held tail');
+  assert.deepEqual(longestUncovered(ticks, [[600, 600], [2400, 2400]]), [1200, 1800], 'of runs, the longest (the first on a tie), the longer (first on a tie)');
+  assert.equal(longestUncovered(ticks, [[-100, 5000]]), null, 'all held');
+  assert.equal(longestUncovered([], []), null);
+});

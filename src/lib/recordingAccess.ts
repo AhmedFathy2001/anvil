@@ -14,7 +14,7 @@ import { modRoleFor, newShareCode } from '@/lib/liveClips';
 import { SHARE_CODE_LENGTH, isModRole, isShareCode } from '@/lib/liveViewerRules';
 import { isCutOf, mayChangeVersion, readRecordingVisibility, recordingRights, type RecordingRights, type RecordingVisibility } from '@/lib/recordingRules';
 import { sessionChunksInOrder } from '@/lib/replaySession';
-import { sessionName } from '@/lib/replaySessionRules';
+import { fromStreamKey, recordingTitle } from '@/lib/replayTitleRules';
 import { parseSequence, type SequenceDraft } from '@/lib/studio/sequence';
 
 export interface RecordingAccess {
@@ -231,7 +231,7 @@ async function gunzipMaybe(b: Buffer): Promise<Buffer | null> {
 
 /** The session's name and start, for the download's file name. */
 export async function recordingMeta(id: number): Promise<{ name: string; startedAt: string } | null> {
-  const [r] = await db.select({ raid: replaySessions.raid, startedAt: replaySessions.startedAt }).from(replaySessions).where(eq(replaySessions.id, id)).limit(1);
-  return r ? { name: sessionName(r.raid), startedAt: r.startedAt.toISOString() } : null;
+  const [r] = await db.select({ raid: replaySessions.raid, startedAt: replaySessions.startedAt, title: replaySessions.title, clientKey: replaySessions.clientKey }).from(replaySessions).where(eq(replaySessions.id, id)).limit(1);
+  return r ? { name: recordingTitle({ title: r.title, raid: r.raid, startedAt: r.startedAt, fromStream: fromStreamKey(r.clientKey) }), startedAt: r.startedAt.toISOString() } : null;
 }
 

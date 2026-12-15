@@ -15,3 +15,17 @@ ALTER TABLE "replay_streams" ADD COLUMN IF NOT EXISTS "keep_chunks" integer DEFA
 ALTER TABLE "replay_streams" ADD COLUMN IF NOT EXISTS "keep_stop" text;
 --> statement-breakpoint
 ALTER TABLE "replay_streams" ADD COLUMN IF NOT EXISTS "keep_ended_at" timestamp with time zone;
+--> statement-breakpoint
+-- The recording's copy of a kept stream's batch (lib/liveKeep): made by the recording rules from what Reel sent,
+-- not the viewers' copy; only while the stream is kept, gone once saved (or with the ring).
+ALTER TABLE "replay_stream_batches" ADD COLUMN IF NOT EXISTS "rec" bytea;
+--> statement-breakpoint
+-- A Reel recording that joined a kept stream's recording (one recording, not two): its plugin start time.
+ALTER TABLE "replay_sessions" ADD COLUMN IF NOT EXISTS "reel_key" bigint;
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "replay_sessions_reel_key_idx" ON "replay_sessions" USING btree ("user_id","reel_key") WHERE reel_key is not null;
+--> statement-breakpoint
+-- Titles the owner gives a stream and a recording (lib/replayTitleRules).
+ALTER TABLE "replay_sessions" ADD COLUMN IF NOT EXISTS "title" text;
+--> statement-breakpoint
+ALTER TABLE "replay_streams" ADD COLUMN IF NOT EXISTS "title" text;

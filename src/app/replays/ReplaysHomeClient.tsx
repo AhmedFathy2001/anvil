@@ -7,6 +7,7 @@ import { useState } from 'react';
 import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import CopyLinkButton from '@/components/CopyLinkButton';
+import TitleEditor from '@/components/TitleEditor';
 import { delayLabel } from '@/lib/liveStreamRules';
 import { VISIBILITY_SHORT, keptFor, replayWhen, watchingLabel } from '@/lib/replayHomeRules';
 import { sessionLength } from '@/lib/replaySessionRules';
@@ -99,6 +100,15 @@ export default function ReplaysHomeClient({
     }
   };
 
+  // A recording's title (PATCH /api/replays/sessions/:id/title): the error to show, or null when saved.
+  const renameSession = async (s: MySession, next: string | null): Promise<string | null> => {
+    const res = await fetch(`/api/replays/sessions/${s.id}/title`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: next }) }).catch(() => null);
+    const body = res ? ((await res.json().catch(() => null)) as { error?: string; title?: string | null; name?: string } | null) : null;
+    if (!res?.ok || !body?.name) return body?.error ?? 'That didn’t work, try again.';
+    setSessions((cur) => cur.map((x) => (x.id === s.id ? { ...x, title: body.title ?? null, name: body.name! } : x)));
+    return null;
+  };
+
   const removeClip = async (c: MyReplay) => {
     const ok = await confirm({
       title: 'Delete this clip?',
@@ -158,8 +168,8 @@ export default function ReplaysHomeClient({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     {s.live ? <LivePill /> : <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-text-muted">Ended</span>}
-                    <span className="font-semibold">{s.activity ?? s.rsn}</span>
-                    {s.activity && <span className="text-sm text-text-muted">{s.rsn}</span>}
+                    <span className="font-semibold">{s.title ?? s.activity ?? s.rsn}</span>
+                    {(s.title || s.activity) && <span className="text-sm text-text-muted">{s.title && s.activity ? `${s.activity}, ${s.rsn}` : s.rsn}</span>}
                   </div>
                   <p className="mt-1 text-xs text-text-muted">
                     {replayWhen(new Date(s.startedAtMs).toISOString(), now)}, {sessionLength(s.durationMs)}. {VISIBILITY_SHORT[s.visibility]}, {delayLabel(Math.round(s.delayMs / 1000)).toLowerCase()}
@@ -211,7 +221,7 @@ export default function ReplaysHomeClient({
                         Recording
                       </span>
                     )}
-                    <span className="font-semibold">{s.name}</span>
+                    <TitleEditor value={s.title} shown={s.name} placeholder={s.name} label="Title" onSave={(next) => renameSession(s, next)} textClassName="font-semibold" testid="my-session-title" />
                     <span className="text-sm tabular-nums text-text-muted">{sessionLength(s.durationMs)}</span>
                   </div>
                   <p className="mt-1 text-xs text-text-muted">

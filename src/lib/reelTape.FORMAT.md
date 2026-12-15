@@ -67,6 +67,12 @@ Anything worked out from tapes can be worked out again from the stored tape:
   cached in memory.
 - The privacy scrub runs before anything is stored, because raw private data must never be kept. It is the
   one change made to what is stored, and it only removes data.
-- A live stream kept with "Keep a replay" (`liveKeep.ts`) is stored as its viewers got it (`sanitizeLive`), then
-  scrubbed again as a recording: its chunks are whole key spans of live batches, v2 tapes like any chunk, with
-  its plugin settings as values rather than references.
+- A live stream kept with "Keep a replay" (`liveKeep.ts`) is stored as a recording made from what Reel sent, by
+  the recording rules (`scrubPrivate`, the recording chat switches), never from the viewers' copy (except
+  batches from before the switch went on, which only the viewers' copy holds). Its chunks are whole key spans
+  of live batches, v2 tapes like any chunk, numbered from `KEEP_SEQ_BASE` (3000) so they never clash with
+  Reel's own chunk numbers. With Reel's Record session on too, both write ONE recording: chunks are read in
+  time order (`fromMs`, then `seq`), and a stretch already held is cut away before storing.
+- The reply to a live batch may carry `keep: true`: the site is saving this stream as the recording right now.
+  Reel then skips uploading its recording chunks for that stretch (never the end chunk). Old Reel builds that
+  ignore it still upload; the site drops what it already holds. Sites that don't send it change nothing.

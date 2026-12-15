@@ -119,3 +119,29 @@ export function keepStopNote(stop: KeepStop, longSessions: boolean): string {
  * (the ring still holds the last two minutes of that). The first time on, what the ring holds is saved too.
  */
 export const keepResumeAfter = (keepSeq: number, newestSeq: number | null): number => (keepSeq >= 0 && newestSeq != null ? Math.max(keepSeq, newestSeq) : keepSeq);
+
+/**
+ * A kept stream's chunk numbers in its recording start here (Reel's own count from 0, at most a few hundred in a
+ * 12-hour recording), so a recording both write into (one recording, lib/liveKeep) never has two chunks of one
+ * number. Under SESSION_MAX_CHUNKS (4800): 1800 kept chunks of 30 s at the least is 15 hours.
+ */
+export const KEEP_SEQ_BASE = 3000;
+
+/**
+ * Of a chunk's ticks (their ms), the longest run of ones no stored chunk's span ([from, to], inclusive) holds: what
+ * a chunk adds to a recording that already holds part of its stretch. Null when every tick is held.
+ */
+export function longestUncovered(ticks: readonly number[], spans: readonly (readonly [number, number])[]): [number, number] | null {
+  const held = (ms: number) => spans.some(([f, t]) => ms >= f && ms <= t);
+  let best: [number, number] | null = null;
+  let run: [number, number] | null = null;
+  for (const ms of [...ticks].filter(Number.isFinite).sort((a, b) => a - b)) {
+    if (held(ms)) {
+      run = null;
+      continue;
+    }
+    run = run ? [run[0], ms] : [ms, ms];
+    if (!best || run[1] - run[0] > best[1] - best[0]) best = [run[0], run[1]];
+  }
+  return best;
+}

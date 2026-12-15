@@ -11,7 +11,7 @@ import { liveNextPayload, liveNoticePayload, liveRevokePayload } from '@/lib/pus
 import { pushEnabled } from '@/lib/serverInfo';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { chatShown, filterChatKinds } from '@/lib/chatShowRules';
-import { hiddenGroups, sanitizeLive } from '@/lib/replay3d/privacy';
+import { hiddenGroups, sanitizeLive, scrubPrivate } from '@/lib/replay3d/privacy';
 import { noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
 import { putSettings, SETTINGS_REFS_MAX, tapeRefs } from '@/lib/replayAssetRules';
 import { readTape } from '@/lib/tapeCodec';
@@ -54,7 +54,20 @@ import { replayShareFor } from '@/lib/liveReplayRules';
  * one process's memory. The delay is applied here, on every read.
  */
 
-export type BatchStore = { ok: true; key: string; dup: boolean; need: AssetNeed } | { ok: false; status: number; error: string };
+/** `keep`: the stream is being saved as the streamer's recording, so Reel need not upload its own (lib/liveKeep). */
+export type BatchStore = { ok: true; key: string; dup: boolean; need: AssetNeed; keep: boolean } | { ok: false; status: number; error: string };
+
+/**
+ * A kept stream's batch as the recording keeps it (lib/liveKeep): a copy of what Reel sent, scrubbed by the
+ * recording rules (scrubPrivate with World Hider as the stream last said, the recording chat rules), its plugin
+ * settings left as references as in any recording. Gzipped JSON, as the ring's own copy.
+ */
+function recordingCopy(parsed: LooseReplay, hider: boolean | null, hiderOf: (h: string) => boolean | null, show: ReturnType<typeof chatShown>): Buffer {
+  const frames = structuredClone(parsed.frames) as unknown[][];
+  scrubPrivate(frames, hider, hiderOf, show.private);
+  filterChatKinds(frames, show);
+  return gzipSync(Buffer.from(JSON.stringify({ ...parsed, frames })));
+}
 
 const newKey = () => randomBytes(16).toString('base64url');
 
@@ -112,7 +125,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   const out = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-stream'), ${userId})`);
     let [s] = await tx
-      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility, keep: replayStreams.publicReplay, keepSeq: replayStreams.keepSeq, keepStop: replayStreams.keepStop })
+      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility, keep: replayStreams.publicReplay, keepSeq: replayStreams.keepSeq, keepStop: replayStreams.keepStop, keepEndedAt: replayStreams.keepEndedAt })
       .from(replayStreams)
       .where(and(eq(replayStreams.userId, userId), eq(replayStreams.clientKey, t.startMs)))
       .limit(1);
@@ -150,7 +163,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
           lastMs: sum.toMs,
           lastSeenAt: new Date(now),
         })
-        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility, keep: replayStreams.publicReplay, keepSeq: replayStreams.keepSeq, keepStop: replayStreams.keepStop });
+        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider, trail: replayStreams.activityTrail, visibility: replayStreams.visibility, keep: replayStreams.publicReplay, keepSeq: replayStreams.keepSeq, keepStop: replayStreams.keepStop, keepEndedAt: replayStreams.keepEndedAt });
     }
     if (s.accountId !== accountId) return { ok: false as const, status: 410, error: 'Another character’s stream' };
     // Batches travel on several threads: one sent before the last may land just after it.
@@ -160,6 +173,10 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
     // without the plugin settings goes by the last that had them) (lib/replay3d/privacy). Then only the chat
     // the streamer shows on a stream like this one (lib/chatShowRules), whatever the plugin sent.
     const show = chatShown(clips.liveChat, readLiveVisibility(s.visibility));
+    // Kept (lib/liveKeep): the recording's own copy, from what Reel sent, by the recording rules (as a Reel recording
+    // keeps it: the owner's recording, filtered for anyone else when read), before the viewers' scrub below.
+    const keeping = s.keep && !s.keepStop && !s.keepEndedAt;
+    const rec = keeping ? recordingCopy(parsed, s.worldHider, (h) => hiders.get(h) ?? null, chatShown(clips.recChat, 'rec')) : null;
     const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider, (h) => hiders.get(h) ?? null, hide.size ? hiddenOpenAfter(s.id, t.seq - 1) : false, show.private);
     if (hide.size) noteHiddenOpen(s.id, t.seq, scrub.hiddenOpen);
     if (filterChatKinds(parsed.frames as unknown[], show)) scrub.changed = true;
@@ -169,10 +186,10 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
     if (scrub.hider !== s.worldHider) await tx.update(replayStreams).set({ worldHider: scrub.hider }).where(eq(replayStreams.id, s.id));
     const put = await tx
       .insert(replayStreamBatches)
-      .values({ streamId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, key: t.key, bytes: data.length, data })
+      .values({ streamId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, key: t.key, bytes: data.length, data, rec })
       .onConflictDoNothing()
       .returning({ seq: replayStreamBatches.seq });
-    if (!put.length) return { ok: true as const, key: s.key, dup: true, streamId: s.id, delayMs: s.delayMs, keep: false };
+    if (!put.length) return { ok: true as const, key: s.key, dup: true, streamId: s.id, delayMs: s.delayMs, keep: false, kept: keeping };
     for (const [kind, hash] of [['party', signals?.party], ['inst', signals?.inst]] as const) {
       if (!hash) continue;
       // Client-supplied: a known hash only extends its times; a new one only under the stream's and the person's caps.
@@ -224,7 +241,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
       await tx.delete(replayStreamBatches).where(eq(replayStreamBatches.streamId, s.id));
       return { ok: false as const, status: 409, error: 'No key batch' };
     }
-    return { ok: true as const, key: s.key, dup: false, streamId: s.id, delayMs: s.delayMs, keep: s.keep && !s.keepStop };
+    return { ok: true as const, key: s.key, dup: false, streamId: s.id, delayMs: s.delayMs, keep: s.keep && !s.keepStop, kept: keeping };
   });
   // A stream starting tidies the rest (the daily cron does too): quiet streams end, played-out rings go.
   if (opened) void purgeStreams(new Date(now)).catch((e: unknown) => log.warn('live-stream.purge-failed', { message: (e as Error).message }));
@@ -263,7 +280,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   } catch (err) {
     log.warn('replay-assets.note-fail', { userId }, err);
   }
-  return { ok: true, key: out.key, dup: out.dup, need };
+  return { ok: true, key: out.key, dup: out.dup, need, keep: out.kept };
 }
 
 /** How far back a character's earlier streams hear of a new one (pages left on the ended card). */
@@ -357,6 +374,8 @@ export interface StreamState {
   keep?: { on: boolean; saved: boolean; stop: string | null };
   /** Low latency (the streamer's setting, at No delay only): viewers keep a buffer of about a second. */
   lowLatency: boolean;
+  /** The streamer's title for it (drizzle/0384, lib/replayTitleRules), null for none. Plain text. */
+  title: string | null;
   now: number;
 }
 
@@ -426,6 +445,7 @@ export async function streamState(s: StreamRow, opts: { viewer: string | null; o
     sessionId,
     ...(keep ? { keep } : {}),
     lowLatency: s.delayMs === 0 && liveLowLatencyOn((await getNotifyPrefs(s.userId)).clips),
+    title: s.title ?? null,
     now,
   };
 }
