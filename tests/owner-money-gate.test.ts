@@ -24,18 +24,26 @@ test('every money route guards every handler with requireOwnerApi, and none with
   }
 });
 
-test('the pages 404 for anyone but root, and the nav links are drawn only for root', () => {
+test('the pages 404 for anyone but root, and the nav links are drawn only for root', async () => {
   const page = readFileSync('src/app/staff/money/page.tsx', 'utf8');
   assert.match(page, /requireOwnerPage\(\)/);
   assert.match(page, /if \(!actor\) notFound\(\)/);
   const layout = readFileSync('src/app/staff/layout.tsx', 'utf8');
-  // The rail link and the Money/Subscriptions tab pair, each drawn only for root.
-  assert.match(layout, /isRoot\s*\? \{ href: '\/staff\/money'/);
+  // The Money/Subscriptions tab pair is drawn only for root.
   assert.match(layout, /isRoot \? \[\{ tabs: \[\{ href: '\/staff\/money'/);
-  assert.match(layout, /isRoot \? \[\{ href: '\/staff\/analytics'/);
+  assert.equal((layout.match(/\/staff\/money/g) ?? []).length, 1, 'the tab, nowhere else in the layout');
+  // The platform rows (lib/platformNav, drawn in the side panel): Money and Analytics only for root,
+  // in the rows and in "Find a staff page".
+  const nav = await import('../src/lib/platformNav.ts');
+  const hrefs = (root: boolean) => [
+    ...nav.platformRows(root, {}).flatMap((r) => [r.href, ...(r.children ?? []).map((c) => c.href)]),
+    ...nav.staffPages(root).map((p) => p.href),
+  ];
+  for (const root of [false, true]) {
+    assert.equal(hrefs(root).includes('/staff/money'), root);
+    assert.equal(hrefs(root).includes('/staff/analytics'), root);
+  }
   assert.match(readFileSync('src/app/staff/analytics/page.tsx', 'utf8'), /requireOwnerPage\(\)/);
-  const sidebarLinks = layout.match(/\/staff\/money/g) ?? [];
-  assert.equal(sidebarLinks.length, 2, 'the rail link and its tab, nowhere else');
 });
 
 test('the guard is platform root: the clan owner flag alone gets nothing', () => {

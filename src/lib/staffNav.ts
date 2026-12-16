@@ -63,7 +63,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     return {
       label: 'Your friends events',
       role: 'host',
-      items: [{ href: '/admin/events', label: 'Your boards', icon: '🎯', sprite: 'fireCape', matchPrefix: true }],
+      items: [{ href: '/admin/events', label: 'Your boards', icon: '🎯', sprite: 'fireCape', matchPrefix: true, row: 'events' }],
       primary: { href: '/admin/events/first', label: '+ New friends event' },
     };
   }
@@ -79,9 +79,9 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
 
   if (boardsOnly || isGuideWriter) {
     const items: SidebarItem[] = [
-      ...(boardsOnly ? [{ href: '/admin/events', label: 'My boards', icon: '🎯', sprite: 'fireCape' as const, matchPrefix: true }] : []),
+      ...(boardsOnly ? [{ href: '/admin/events', label: 'My boards', icon: '🎯', sprite: 'fireCape' as const, matchPrefix: true, row: 'events' as const }] : []),
       ...(isGuideWriter || (isBoardTreasurer && session.canEditGuides)
-        ? [{ href: '/admin/guides', label: 'Guides', icon: '📖', sprite: 'graceful' as const, badge: await pendingUpdateCount(clan.id), matchPrefix: true }]
+        ? [{ href: '/admin/guides', label: 'Guides', icon: '📖', sprite: 'graceful' as const, badge: await pendingUpdateCount(clan.id), matchPrefix: true, row: 'guides' as const }]
         : []),
       ...(isScopedEditor ? cohostedItems : []),
     ];
@@ -129,6 +129,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     badge: flagged,
     attn: flagged > 0,
     alsoMatch: ['/admin/proofs', '/admin/setup', '/admin/announce'],
+    row: 'todo',
   };
 
   // A creator space: its events, its players, its settings, and nothing about an in-game clan.
@@ -138,11 +139,11 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
       role: session.role,
       items: [
         todo,
-        ...(canManageEvents ? [{ href: '/admin/events', label: 'Events', icon: '🎯', sprite: 'fireCape' as const, matchPrefix: true }] : []),
-        { href: '/admin/people', label: 'Players', icon: '🛡️', sprite: 'bandos', matchPrefix: true },
-        ...(features.on('fees') && canHandleMoney ? [{ href: '/admin/money', label: 'Money', icon: '💰', sprite: 'coins' as const }] : []),
+        ...(canManageEvents ? [{ href: '/admin/events', label: 'Events', icon: '🎯', sprite: 'fireCape' as const, matchPrefix: true, row: 'events' as const }] : []),
+        { href: '/admin/people', label: 'Players', icon: '🛡️', sprite: 'bandos', matchPrefix: true, row: 'people' },
+        ...(features.on('fees') && canHandleMoney ? [{ href: '/admin/money', label: 'Money', icon: '💰', sprite: 'coins' as const, row: 'money' as const }] : []),
         ...(isAdmin
-          ? [{ href: '/admin/space', label: 'Settings', icon: '🏰', sprite: 'zenyte' as const, matchPrefix: true, alsoMatch: ['/admin/integrations', '/admin/guides'] }]
+          ? [{ href: '/admin/space', label: 'Settings', icon: '🏰', sprite: 'zenyte' as const, matchPrefix: true, alsoMatch: ['/admin/integrations', '/admin/guides'], row: 'settings' as const }]
           : []),
       ],
       primary: isAdmin ? { href: '/admin/events/new', label: '+ New event' } : undefined,
@@ -159,6 +160,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     sprite: 'fireCape',
     matchPrefix: true,
     alsoMatch: ['/admin/schedule', '/admin/weekly', '/admin/clan-events', '/admin/tile-library', '/admin/cohosted'],
+    row: 'events',
   };
 
   const people: SidebarItem = {
@@ -169,11 +171,12 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     badge: provisional + claims,
     attn: provisional + claims > 0,
     matchPrefix: true,
+    row: 'people',
   };
 
   const money: SidebarItem[] =
     canHandleMoney && (features.on('coffer') || features.on('fees'))
-      ? [{ href: '/admin/money', label: 'Money', icon: '💰', sprite: 'coins', badge: cofferPending, attn: cofferPending > 0, alsoMatch: ['/admin/coffer', '/admin/fees'] }]
+      ? [{ href: '/admin/money', label: 'Money', icon: '💰', sprite: 'coins', badge: cofferPending, attn: cofferPending > 0, alsoMatch: ['/admin/coffer', '/admin/fees'], row: 'money' }]
       : [];
 
   // SETTINGS: everything set once and rarely touched. Its tabs (app/admin/clan/ClanSettingsHeader)
@@ -190,6 +193,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     matchPrefix: true,
     alsoMatch: settingsPaths,
     exclude: ['/admin/clan-events'],
+    row: 'settings',
   };
 
   return {
