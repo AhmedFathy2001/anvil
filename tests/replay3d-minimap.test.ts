@@ -246,8 +246,8 @@ test('minimap image: grown past an outdoor scene so the map fills the ring, as t
   assert.deepEqual(b, { baseX: 1223 - MINIMAP_PAD, baseY: 3537 - MINIMAP_PAD, sizeX: 45 + 2 * MINIMAP_PAD, sizeY: 45 + 2 * MINIMAP_PAD });
   // A player on the old edge still has the ring's corner reach (27 tiles at zoom 4) of map round them.
   assert.ok(MINIMAP_PAD >= 27);
-  // An instance (102 tiles, the client's whole 13 x 13 chunks less its edge) is all there is.
-  assert.equal(minimapBounds({ baseX: 6401, baseY: 4001, sizeX: 102, sizeY: 102 }), null);
+  // An instance (104 tiles, the client's whole 13 x 13 chunks) is all there is.
+  assert.equal(minimapBounds({ baseX: 6400, baseY: 4000, sizeX: 104, sizeY: 104 }), null);
 });
 
 // A player-owned house from Ahmed's live stream on beta (stream 7, 2026-12-14), as decoded: the instance at
