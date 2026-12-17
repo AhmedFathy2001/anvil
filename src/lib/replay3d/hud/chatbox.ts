@@ -408,7 +408,7 @@ export function chatboxPieces(lines: readonly HudChatLine[], s: ChatboxSettings,
 
 /** A line's sender as written before its message ("From Name" or "To Name" for a private one), its no-break spaces as spaces. */
 function pmHead(l: HudChatLine): string {
-  const name = l.name.replace(/\u00a0/g, ' ');
+  const name = (l.drawnName ?? l.name).replace(/\u00a0/g, ' ');
   if (l.type === 6) return `To ${name}`;
   if (l.type === 3 || l.type === 7) return `From ${name}`;
   return name;

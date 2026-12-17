@@ -26,6 +26,8 @@ import {
   RENDER_MAX_AGE_MS,
   RENDER_MAX_ATTEMPTS,
   RENDER_MAX_KBPS,
+  RENDER_QUEUE_ON,
+  POST_MAX_AGE_MS,
   type ClipPostState,
   type RenderJobRow,
 } from '../src/lib/clipRenderRules.ts';
@@ -98,8 +100,7 @@ test('given up: out of tries once no live claim holds it, or too old', () => {
 
 // ── The OBS clip or the replay video ─────────────────────────────────────────────────────────────
 
-const queued = { done: false, attached: false };
-const clip = (o: Partial<ClipPostState>): ClipPostState => ({ status: 'pending', postVia: null, createdAt: NOW - 10_000, hasTape: true, render: queued, hasMessage: false, ...o });
+const clip = (o: Partial<ClipPostState>): ClipPostState => ({ status: 'pending', postVia: null, createdAt: NOW - 10_000, hasTape: true, render: null, poster: null, hasMessage: false, ...o });
 
 test('the OBS grace is the OBS flow’s own window for an upload that hasn’t come', () => {
   assert.equal(OBS_GRACE_MS, CLIP_PENDING_GRACE_MS);
@@ -114,13 +115,14 @@ test('OBS on: wait out the grace for the OBS clip, then post without it', () => 
   assert.equal(clipPostPlan(clip({ createdAt: NOW - 1_000, hasTape: false }), NOW), 'wait');
 });
 
-test('no post without OBS unless a replay video is drawn or on its way', () => {
-  // No render job (worker not set up, no clip storage): as before replay videos.
-  assert.equal(clipPostPlan(clip({ createdAt: NOW - OBS_GRACE_MS, render: null }), NOW), 'none');
-  assert.equal(clipPostPlan(clip({ status: 'replay', render: null }), NOW), 'none');
-  // Given up: nothing to edit in later.
-  assert.equal(clipPostPlan(clip({ createdAt: NOW - OBS_GRACE_MS, render: { done: false, attached: false, failed: true } }), NOW), 'none');
-  assert.equal(clipPostPlan(clip({ createdAt: NOW - OBS_GRACE_MS, render: { done: true, attached: false } }), NOW), 'post');
+test('a post without OBS never waits on a replay video: no job, a queued one, a failed one or a done one', () => {
+  assert.equal(RENDER_QUEUE_ON, false);
+  for (const render of [null, { done: false, attached: false }, { done: false, attached: false, failed: true }, { done: true, attached: false }]) {
+    assert.equal(clipPostPlan(clip({ createdAt: NOW - OBS_GRACE_MS, render }), NOW), 'post');
+    assert.equal(clipPostPlan(clip({ status: 'replay', render }), NOW), 'post');
+  }
+  // With or without its poster yet.
+  assert.equal(clipPostPlan(clip({ status: 'replay', poster: { sent: false } }), NOW), 'post');
 });
 
 test('an OBS upload in flight or posted owns the moment: never a second post', () => {
@@ -137,13 +139,33 @@ test('OBS off: post at once when the scene replay is in, once', () => {
   assert.equal(clipPostPlan(clip({ status: 'replay', postVia: 'none' }), NOW), 'none');
 });
 
-test('posted without its video: edit it in once drawn, once', () => {
+test('posted without its poster: edit it in when it comes, once', () => {
+  const base = { status: 'posted', postVia: 'render', hasMessage: true } as const;
+  assert.equal(clipPostPlan(clip({ ...base, poster: null }), NOW), 'none');
+  assert.equal(clipPostPlan(clip({ ...base, poster: { sent: false } }), NOW), 'poster');
+  assert.equal(clipPostPlan(clip({ ...base, poster: { sent: true } }), NOW), 'none');
+  assert.equal(clipPostPlan(clip({ ...base, hasMessage: false, poster: { sent: false } }), NOW), 'none');
+  // The OBS clip's post is never edited.
+  assert.equal(clipPostPlan(clip({ ...base, postVia: 'obs', poster: { sent: false } }), NOW), 'none');
+  // A replay video drawn before renders stopped goes in first.
+  assert.equal(clipPostPlan(clip({ ...base, poster: { sent: false }, render: { done: true, attached: false } }), NOW), 'attach');
+});
+
+test('posted without its video: a video drawn before renders stopped is edited in once', () => {
   const base = { status: 'posted', postVia: 'render', hasMessage: true } as const;
   assert.equal(clipPostPlan(clip({ ...base, render: { done: false, attached: false } }), NOW), 'none');
   assert.equal(clipPostPlan(clip({ ...base, render: null }), NOW), 'none');
   assert.equal(clipPostPlan(clip({ ...base, render: { done: true, attached: false } }), NOW), 'attach');
   assert.equal(clipPostPlan(clip({ ...base, render: { done: true, attached: true } }), NOW), 'none');
   assert.equal(clipPostPlan(clip({ ...base, hasMessage: false, render: { done: true, attached: false } }), NOW), 'none');
+});
+
+test('never posted late: a clip ordered past the post window stays off Discord', () => {
+  assert.equal(clipPostPlan(clip({ createdAt: NOW - POST_MAX_AGE_MS }), NOW), 'post');
+  assert.equal(clipPostPlan(clip({ createdAt: NOW - POST_MAX_AGE_MS - 1 }), NOW), 'none');
+  assert.equal(clipPostPlan(clip({ status: 'replay', createdAt: NOW - POST_MAX_AGE_MS - 1 }), NOW), 'none');
+  // A late poster still goes into a post that went out in time.
+  assert.equal(clipPostPlan(clip({ status: 'posted', postVia: 'render', hasMessage: true, createdAt: NOW - POST_MAX_AGE_MS * 2, poster: { sent: false } }), NOW), 'poster');
 });
 
 test('clips that never go to Discord stay off it', () => {
