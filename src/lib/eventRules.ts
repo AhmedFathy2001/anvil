@@ -3,6 +3,7 @@
 import { nextSlotAfter } from '@/lib/missionSchedule';
 import { isModeKey } from '@/lib/worldModes';
 import { cleanChatTag } from '@/lib/eventChatRules';
+import { type RegionUnlockRules, parseRegionUnlocks, regionUnlocksError } from '@/lib/regionUnlocks';
 import { type BattleshipRules, type EliminationRules, type SnakesRules, type TerritoryRules, gameModeRulesError, parseBattleship, parseElimination, parseSnakes, parseTerritory } from '@/lib/gameModes/rules';
 
 // Per-event game rules — the third axis on top of (format, scoringMode). Stored as JSON in
@@ -237,6 +238,11 @@ export interface EventRules {
   elimination?: EliminationRules;
   /** SHORTCUTS AND SKULLS (lib/gameModes/snakes): a road of tiles, a die, shortcuts up and skulls back. Absent = not one. */
   snakes?: SnakesRules;
+  /**
+   * POINT HUNT REGION UNLOCKS (lib/regionUnlocks): tiles belong to regions, a team opens more as it
+   * scores, and only its regions (and Anywhere tiles) can be completed. Absent = off, every tile open.
+   */
+  regionUnlocks?: RegionUnlockRules;
   /**
    * Game modes (lib/worldModes keys: 'leagues', 'deadman', …) whose worlds COUNT on this board.
    * Empty, the default: a kill or drop on any game-mode world is another save's, and the board
@@ -806,6 +812,7 @@ export function parseEventRules(raw: string | null | undefined): EventRules {
     ...(parseTerritory(obj.territory) ? { territory: parseTerritory(obj.territory)! } : {}),
     ...(parseElimination(obj.elimination) ? { elimination: parseElimination(obj.elimination)! } : {}),
     ...(parseSnakes(obj.snakes) ? { snakes: parseSnakes(obj.snakes)! } : {}),
+    ...(parseRegionUnlocks(obj.regionUnlocks) ? { regionUnlocks: parseRegionUnlocks(obj.regionUnlocks)! } : {}),
     ...(Object.keys(parseTierBonus(obj.tierBonus)).length ? { tierBonus: parseTierBonus(obj.tierBonus) } : {}),
   };
 }
@@ -823,6 +830,8 @@ export function validateEventRules(input: unknown): { rules: string | null } | {
   const o = input as Record<string, unknown>;
   const gameModeError = gameModeRulesError(o);
   if (gameModeError) return { error: gameModeError };
+  const regionError = regionUnlocksError(o.regionUnlocks);
+  if (regionError) return { error: regionError };
   if (o.revealPolicy !== undefined && !REVEAL_POLICIES.includes(o.revealPolicy as RevealPolicy)) {
     return { error: "rules.revealPolicy must be 'all', 'scheduled', 'interval', 'bounty', or 'rotating'" };
   }
@@ -1065,6 +1074,7 @@ export function validateEventRules(input: unknown): { rules: string | null } | {
     !canonical.territory &&
     !canonical.elimination &&
     !canonical.snakes &&
+    !canonical.regionUnlocks &&
     canonical.tierBonus == null &&
     // WITHOUT THIS the toggles are wiped by any other rules edit. "Default" here means "storing
     // nothing loses nothing", and a board that has switched a sign-up section on or off has said

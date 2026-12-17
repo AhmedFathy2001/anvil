@@ -154,6 +154,7 @@ export async function POST(
         firstOnly: t.firstOnly,
         pvpMinLootValue: t.pvpMinLootValue,
         category: t.category,
+        region: t.region,
         points: t.points,
         effortConfig: t.effortConfig,
         // Reveal STATE is per-run: planned times from the old run make no sense on a new
