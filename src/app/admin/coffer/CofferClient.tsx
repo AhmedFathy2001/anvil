@@ -11,11 +11,10 @@ import GuideLink from '@/components/GuideLink';
 import { useDialog } from '@/components/Confirm';
 import LocalTime from '@/components/LocalTime';
 import { parseStamp } from '@/lib/dbTime';
-import type { CofferBalance, CofferMoneyOut } from '@/lib/cofferMath';
+import type { CofferMoneyOut } from '@/lib/cofferMath';
 import type { CofferLedgerRow } from '@/lib/coffer';
 import Checkbox from '@/components/Checkbox';
 import { currencyWords, type PrizeCurrency } from '@/lib/competitionGame';
-import CofferPotTabs from '@/app/coffer/CofferPotTabs';
 
 /**
  * The coffer, from the treasurer's chair.
@@ -34,7 +33,6 @@ export interface DonorSeat {
 export default function CofferClient({
   pot,
   hcwCoffer,
-  balance,
   entries,
   waiting,
   moneyOut,
@@ -45,7 +43,6 @@ export default function CofferClient({
   pot: PrizeCurrency;
   /** Whether the clan keeps a Hardcore Worlds coffer at all (the tabs and the switch below). */
   hcwCoffer: boolean;
-  balance: CofferBalance;
   /** The newest movements, for the ledger list. */
   entries: CofferLedgerRow[];
   /** Every row still waiting on a person, however old: the two queues are built from this. */
@@ -247,41 +244,29 @@ export default function CofferClient({
 
   return (
     <div>
-      <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
-        <div>
-          <h2 className="text-lg font-semibold mb-1 flex items-center gap-2">
-            <span className="w-1 h-5 bg-gold rounded-full" />
-            Coffer
-            <GuideLink href="/guide/coffer">How the coffer works</GuideLink>
-          </h2>
-          <p className="text-sm text-text-muted">
-            The pot event and mission prizes are paid from. Members report what they hand in; nothing counts
-            until you say it happened.
-          </p>
-        </div>
-        {hcwCoffer && <CofferPotTabs pot={pot} />}
-      </div>
-
-      <div className="grid sm:grid-cols-3 gap-3 mb-6">
-        <Figure
-          label="Available"
-          value={formatGp(balance.available)}
-          accent
-          hint={hcw ? 'HCW gp a new prize can be funded against' : 'What a new prize can be funded against'}
-        />
-        <Figure label="Promised" value={formatGp(balance.reserved)} hint="Won, not yet sent" />
-        <Figure label="Confirmed total" value={formatGp(balance.confirmed)} hint="Everything approved, before promises" />
+      {/* On the clan's Coffer page (app/coffer), under the pot's own figures and pot tabs, which are
+          the same three numbers this section used to repeat. */}
+      <div className="mb-5">
+        <h2 className="text-lg font-semibold mb-1 flex items-center gap-2">
+          <span className="w-1 h-5 bg-gold rounded-full" />
+          Run the coffer
+          <GuideLink href="/guide/coffer">How the coffer works</GuideLink>
+        </h2>
+        <p className="text-sm text-text-muted">
+          Members report what they hand in; nothing counts until you say it happened. Only treasurers and
+          admins see this part.
+        </p>
       </div>
 
       {/* A reading, not a balance. It sat in its own card beside the three figures and read as a
           fourth — "which one is the real pot?" — when it is only there to cross-check them against. */}
       {hcw ? (
-        <p className="text-[11px] text-text-muted -mt-3 mb-6">
+        <p className="text-[11px] text-text-muted mb-6">
           Hardcore Worlds has no in-game clan coffer: this pot is only what your staff log here. Coins are
           usually traded to a staff member&apos;s HCW character.
         </p>
       ) : (
-        <p className="text-[11px] text-text-muted -mt-3 mb-6">
+        <p className="text-[11px] text-text-muted mb-6">
           <span className="text-foreground/80">In-game Clan Coffer:</span>{' '}
           {physicalState ? (
             <>
@@ -654,16 +639,6 @@ function statusTone(status: string): string {
   if (status === 'rejected' || status === 'cancelled') return 'text-text-muted/60 line-through';
   if (status === 'unfunded') return 'text-amber-300';
   return 'text-text-muted';
-}
-
-function Figure({ label, value, hint, accent }: { label: string; value: string; hint: string; accent?: boolean }) {
-  return (
-    <div className="border border-card-border rounded-xl bg-card-bg p-4">
-      <p className="text-xs text-text-muted">{label}</p>
-      <p className={`text-2xl font-bold ${accent ? 'text-gold' : 'text-foreground'}`}>{value}</p>
-      <p className="text-[10px] text-text-muted mt-0.5">{hint}</p>
-    </div>
-  );
 }
 
 function Section({

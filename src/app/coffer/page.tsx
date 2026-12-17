@@ -1,11 +1,15 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { cofferName, donorBoard } from '@/lib/cofferView';
-import { requireFeature } from '@/lib/clanFeatures';
+import { getClanFeatures } from '@/lib/clanFeatures';
+import { redirect } from 'next/navigation';
+import { clanHref } from '@/lib/clanPath';
 
 import { clanRoster } from '@/db/schema';
 import { rosterClanSeat } from '@/lib/seatScope';
-import { verifyUser } from '@/lib/auth';
+import { verifyFeeCollector, verifyUser } from '@/lib/auth';
+import CofferSection from '@/app/admin/coffer/CofferSection';
+import FeesSection from '@/app/admin/fees/FeesSection';
 import { requireClan } from '@/lib/clanContext';
 import { creatorPublicAway } from '@/lib/creatorGuard';
 import { getCofferBalance, listCofferEntries, topDonors } from '@/lib/coffer';
@@ -24,15 +28,36 @@ export const dynamic = 'force-dynamic';
  * Public on purpose. A pot that pays out mission prizes is a promise the clan is making to itself,
  * and a promise nobody can check is worth less — so the balance, the recent movements and who has
  * put the most in are all readable, while filing a donation needs a seat.
+ *
+ * ONE PAGE FOR THE MONEY. Treasurers and admins (verifyFeeCollector) also run it from here: the
+ * coffer's queues, prizes, record and correct, and ledger (admin/coffer/CofferSection), then every
+ * board still holding entry fees (admin/fees/FeesSection). Each part checks the gate for itself and
+ * draws nothing for anyone else. /admin/money, /admin/coffer and /admin/fees forward here.
  */
 export default async function CofferPage({ searchParams }: { searchParams: Promise<{ pot?: string }> }) {
   const clan = await requireClan();
   await creatorPublicAway('/coffer', clan);
-  await requireFeature(clan.id, 'coffer', '/');
+  const [features, collector] = await Promise.all([getClanFeatures(clan.id), verifyFeeCollector()]);
+  const cofferOn = features.on('coffer');
+  const feesOn = features.on('fees');
+  // Coffer off: nothing public to show. A treasurer with fees on still runs those from here.
+  if (!cofferOn && !(collector && feesOn)) redirect(await clanHref('/'));
+  const { pot: potParam } = await searchParams;
+  const manage = !!collector && (cofferOn || feesOn);
+  if (!cofferOn) {
+    return (
+      <div className="space-y-12">
+        <MoneyHeading />
+        <section id="fees" className="scroll-mt-24">
+          <FeesSection />
+        </section>
+      </div>
+    );
+  }
   const user = await verifyUser();
   // The Hardcore Worlds pot only while the clan keeps one; a stale ?pot=hcw shows the main pot.
   const hcwCoffer = (await getSetting(clan.id, HCW_COFFER_SETTING_KEY)) === '1';
-  const pot: PrizeCurrency = hcwCoffer && (await searchParams).pot === 'hcw' ? 'hcw' : 'gp';
+  const pot: PrizeCurrency = hcwCoffer && potParam === 'hcw' ? 'hcw' : 'gp';
   const hcw = pot === 'hcw';
 
   // Amounts are public; names are for people inside the clan (lib/cofferView).
@@ -86,6 +111,20 @@ export default async function CofferPage({ searchParams }: { searchParams: Promi
           <p className="text-[10px] text-text-muted mt-0.5">confirmed by staff</p>
         </div>
       </div>
+
+      {/* Treasurers and admins: the coffer's work, right under the figures it changes. */}
+      {manage && (
+        <div className="mb-10 space-y-12 rounded-xl border border-gold/20 bg-gold/[0.03] p-4 sm:p-5">
+          <section id="coffer" className="scroll-mt-24">
+            <CofferSection potParam={potParam} />
+          </section>
+          {feesOn && (
+            <section id="fees" className="scroll-mt-24">
+              <FeesSection />
+            </section>
+          )}
+        </div>
+      )}
 
       <CofferDonateCard
         key={pot}
@@ -158,5 +197,17 @@ export default async function CofferPage({ searchParams }: { searchParams: Promi
         </section>
       </div>
     </div>
+  );
+}
+
+function MoneyHeading() {
+  return (
+    <header>
+      <h1 className="text-2xl font-bold mb-1 flex items-center gap-2">
+        <span className="w-1 h-6 bg-gold rounded-full" />
+        Coffer
+      </h1>
+      <p className="text-sm text-text-muted">Every board still holding entry fees.</p>
+    </header>
   );
 }

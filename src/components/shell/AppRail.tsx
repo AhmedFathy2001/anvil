@@ -18,7 +18,7 @@ import type { SupporterStyle } from '@/lib/supporterStyle';
 import type { SupporterTierId } from '@/lib/supporterTiers';
 import type { StaffNav } from '@/lib/staffNav';
 import { openGlobalSearch } from '@/components/shell/GlobalSearch';
-import { RailBadge, RailHeading, RailItems, isActive, rowClass, under } from './RailGroups';
+import { RailBadge, RailHeading, RailItems, childOn, isActive, rowClass, under } from './RailGroups';
 import { useRailSlotTarget } from './RailSlot';
 
 import Input from '@/components/Input';
@@ -82,11 +82,13 @@ interface Props {
  * THE ONE MENU, ONE SHAPE. Top to bottom, the same on every page:
  *
  * 1. Who and where: the clan switcher (on /staff, the platform card with the way back to your clan).
- * 2. The page you are on, in a gold box right under it: an event (filled in by its layout through
- *    RailSlot, its room kept from the first paint, lib/railHere), or the platform's six rows.
+ * 2. On /staff, the platform's six rows.
  * 3. The clan's rows, in one fixed order for every clan and role (lib/railTypes CLAN_ROWS). Staff see
  *    the same rows pointing at the pages they run them from, with counts; a row you can't use is left
- *    out and nothing else moves.
+ *    out and nothing else moves. A staff row holding several pages (Events, Members, Guides, Settings)
+ *    opens them as a menu in the list's place, with a way back; the menu of the page you are on is
+ *    open when you get there. An event's own pages are one level in from Events: its box, filled in
+ *    by its layout through RailSlot, its room kept from the first paint (lib/railHere).
  * 4. Anvil, folded to one row (Clan Hall, records, help), so opening it moves nothing above.
  * 5. You: your name, tier and main character, with a menu for the rest.
  *
@@ -113,6 +115,10 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
   const [openFor, setOpenFor] = useState<string | null>(null);
   const open = openFor === pathname;
   const close = useCallback(() => setOpenFor(null), []);
+  // A menu picked by hand (or the way back out of one) holds on the page it was picked on; moving to
+  // another page opens that page's own menu again.
+  const [picked, setPicked] = useState<{ menu: string | null; on: string } | null>(null);
+  const openMenu = (menu: string | null) => setPicked({ menu, on: pathname });
   // The clan list is open only on the page it was opened on, like the drawer.
   const [switchingOn, setSwitchingOn] = useState<string | null>(null);
   const switching = switchingOn === pathname;
@@ -157,7 +163,25 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
   // A row staff run the clan from: the same place in the list as the member's row it stands for, lit
   // on that public page too (Events on /events), with its count.
   const staffRow = (item: SidebarItem, icon: React.ReactNode, publicPath?: string) => {
-    const active = isActive(clanHere, item) || (!!publicPath && under(clanHere, publicPath));
+    const active = isActive(clanHere, item) || (!!publicPath && under(clanHere, publicPath)) || !!item.children?.some((k) => childOn(clanHere, k));
+    // A row holding several pages opens them as a menu in its place (see `menuItem` below).
+    if (item.children) {
+      return (
+        <button
+          key={`${item.href}:${item.label}`}
+          type="button"
+          onClick={() => openMenu(menuKey(item))}
+          aria-label={`${item.label}: open its pages`}
+          data-testid={`rail-open-${item.row ?? item.href}`}
+          className={`${rowClass(active, item.quiet)} w-full text-left`}
+        >
+          <span className={`grid h-[18px] w-[18px] shrink-0 place-items-center ${active ? 'text-gold' : 'text-text-dim'}`}>{icon}</span>
+          <span className="truncate">{item.label}</span>
+          <RailBadge value={item.badge} attn={item.attn} />
+          <span aria-hidden className={`${item.badge ? 'ml-1' : 'ml-auto'} shrink-0 text-base leading-none text-text-dim`}>›</span>
+        </button>
+      );
+    }
     return (
       <ClanLink key={`${item.href}:${item.label}`} prefetch={false} href={item.href} aria-current={active ? 'page' : undefined} className={rowClass(active, item.quiet)}>
         <span className={`grid h-[18px] w-[18px] shrink-0 place-items-center ${active ? 'text-gold' : 'text-text-dim'}`}>{icon}</span>
@@ -166,6 +190,14 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
       </ClanLink>
     );
   };
+
+  // /staff is the platform's own place. Staff in a clan used to get the clan's layout there, with the
+  // platform's pages 25 rows down; the platform box now takes the top for every operator.
+  const onStaffPages = (!clan || !!away) && under(here, '/staff');
+  const inPlatform = onStaffPages && !!platform;
+  // An event's box is filled in by its layout after the first paint (RailSlot); its room is kept
+  // from the start (lib/railHere) so the rows under it never move when it does.
+  const hereRows = inPlatform ? null : railHereRows(clanHere);
 
   const kind = clan?.kind;
   const clanHome = clan ? clanBasePath(clan) : '/';
@@ -202,6 +234,54 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
         return s ? [staffRow(s, <SlidersIcon />)] : [];
     }
   };
+  // MENUS. A staff row holding several pages (lib/staffNav `children`) opens them in the list's place,
+  // with a way back, so the panel gets deeper rather than longer. The menu of the page you are on is
+  // open when you arrive; an event's own pages (its box, filled in by its layout through RailSlot) are
+  // one level further in, under Events.
+  const menuKey = (i: SidebarItem) => i.row ?? i.href;
+  const drillable = (staff?.items ?? []).filter((i) => i.children);
+  const eventsMenu = drillable.find((i) => i.row === 'events') ?? null;
+  const pageMenu: string | null =
+    !staff
+      ? null
+      : hereRows != null
+        ? 'event'
+        : kind === 'friends'
+          ? null
+          : (() => {
+            const i = drillable.find((d) => isActive(clanHere, d) || d.children!.some((k) => childOn(clanHere, k)));
+            return i ? menuKey(i) : null;
+          })();
+  const openMenuKey = picked && picked.on === pathname ? picked.menu : pageMenu;
+  const menuItem = openMenuKey && openMenuKey !== 'event' ? (drillable.find((d) => menuKey(d) === openMenuKey) ?? null) : null;
+  const inEvent = openMenuKey === 'event' && hereRows != null;
+
+  const backRow = (label: string, to: string | null) => (
+    <button
+      type="button"
+      onClick={() => openMenu(to)}
+      data-testid="rail-back"
+      className={`${rowClass(false)} w-full text-left`}
+    >
+      <span aria-hidden className="grid h-[18px] w-[18px] shrink-0 place-items-center text-text-dim">←</span>
+      <span className="truncate">{label}</span>
+    </button>
+  );
+
+  const menuRows = (item: SidebarItem): React.ReactNode[] =>
+    item.children!.flatMap((k) => {
+      const on = childOn(clanHere, k);
+      const deeper = /^\/admin\/events\/(weekly\/)?\d+$/.test(k.href);
+      return [
+        ...(k.section ? [<div key={`s:${k.section}`} className="mt-2"><RailHeading>{k.section}</RailHeading></div>] : []),
+        <ClanLink key={k.href} prefetch={false} href={k.href} aria-current={on ? 'page' : undefined} className={rowClass(on)}>
+          <span className="truncate">{k.label}</span>
+          <RailBadge value={k.badge} attn={k.attn} />
+          {deeper && <span aria-hidden className={`${k.badge ? 'ml-1' : 'ml-auto'} shrink-0 text-base leading-none text-text-dim`}>›</span>}
+        </ClanLink>,
+      ];
+    });
+
   const clanRows: React.ReactNode[] = clan
     ? kind === 'friends'
       ? (staff?.items ?? []).map((i) => staffRow(i, <FlagIcon />))
@@ -259,15 +339,8 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
     </>
   );
 
-  // /staff is the platform's own place. Staff in a clan used to get the clan's layout there, with the
-  // platform's pages 25 rows down; the platform box now takes the top for every operator.
-  const onStaffPages = (!clan || !!away) && under(here, '/staff');
-  const inPlatform = onStaffPages && !!platform;
   const switchSub = (role?: string) => `${(role ?? 'support').replace(/^./, (x) => x.toUpperCase())} staff${clan ? ', back to your clan' : ''}`;
 
-  // An event's box is filled in by its layout after the first paint (RailSlot); its room is kept
-  // from the start (lib/railHere) so the rows under it never move when it does.
-  const hereRows = inPlatform ? null : railHereRows(clanHere);
 
   const rail = (
     <>
@@ -345,18 +418,8 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
       )}
       </ClanScope>
 
-      {/* THE PAGE YOU ARE ON, right under the switcher. */}
-      {inPlatform ? (
-        <PlatformBox role={platform?.role ?? 'support'} badges={platform?.badges ?? {}} here={here} />
-      ) : (
-        <div
-          data-testid="rail-here"
-          className={`${HERE_BOX} ${hereRows == null ? '[&:has(>[data-slot]:empty)]:hidden' : ''}`}
-        >
-          <div ref={slotRef} data-slot className="peer flex flex-col gap-px" />
-          {hereRows != null && <HerePlaceholder rows={hereRows} />}
-        </div>
-      )}
+      {/* The platform's own pages, right under the switcher. */}
+      {inPlatform && <PlatformBox role={platform?.role ?? 'support'} badges={platform?.badges ?? {}} here={here} />}
 
       {/* The apex with no clan to show: Anvil's rows lead, then your clans. */}
       {!clan && !inPlatform && (
@@ -391,7 +454,34 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
 
       {/* THE CLAN'S ROWS: the same ones in the same order on every page. */}
       <ClanScope prefix={away?.prefix ?? null}>
-      {clanRows.length > 0 && (
+      {clanRows.length > 0 && inEvent ? (
+        // ONE EVENT: its own pages, one level in from Events.
+        <div className="flex flex-col gap-px" data-testid="rail-menu-event">
+          {backRow(eventsMenu ? eventsMenu.label : (clan?.name ?? 'Back'), eventsMenu ? menuKey(eventsMenu) : null)}
+          <div data-testid="rail-here" className={`${HERE_BOX} mt-1`}>
+            <div ref={slotRef} data-slot className="peer flex flex-col gap-px" />
+            <HerePlaceholder rows={hereRows ?? 1} />
+          </div>
+        </div>
+      ) : clanRows.length > 0 && menuItem ? (
+        // A ROW'S MENU, in the list's place.
+        <div className="flex flex-col gap-px" data-testid={`rail-menu-${menuKey(menuItem)}`}>
+          {backRow(clan?.name ?? 'Back', null)}
+          <RailHeading
+            aside={
+              menuItem.row === 'events' &&
+              staff?.primary && (
+                <ClanLink prefetch={false} href={staff.primary.href} className="rounded-md border border-gold/30 bg-gold/10 px-1.5 py-0.5 text-[11px] font-semibold text-gold hover:bg-gold/20 max-lg:px-2.5 max-lg:py-1.5">
+                  {staff.primary.label}
+                </ClanLink>
+              )
+            }
+          >
+            {menuItem.label}
+          </RailHeading>
+          {menuRows(menuItem)}
+        </div>
+      ) : clanRows.length > 0 && (
         <div className="flex flex-col gap-px">
           <RailHeading
             aside={
