@@ -227,10 +227,10 @@ test('rules: pools, rotateHours and onRotate parse and validate', () => {
 test('daily map post: names today’s tiles, then the rule at the switch', () => {
   const standings = [{ teamId: 1, name: 'Wolves', color: '#fff', regions: 3, points: 50 }];
   const tiles = [
-    { region: 'Fremennik', what: 'most Dagannoth Rex kills' },
+    { region: 'Fremennik', what: 'Most Dagannoth Rex kills' },
     { region: 'Kandarin', what: 'fastest Kraken kill' },
     { region: 'Kourend', what: 'fastest Alchemical Hydra kill' },
-    { region: 'Desert', what: 'most Tempoross kills' },
+    { region: 'Desert', what: 'Most Tempoross kills' },
   ];
   const keep = todayTilesText({ tiles, onRotate: 'keep' });
   assert.equal(

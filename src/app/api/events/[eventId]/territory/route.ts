@@ -65,7 +65,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
 
   // Pools: the tile editors' (the same people who may change the tiles themselves).
   if (action === 'fill-pools' || action === 'swap-pool' || action === 'set-pool') {
-    if (!(await verifyTileEditorForEvent(eId, 'edit'))) return NextResponse.json({ error: 'Only people who can edit this board’s tiles can change its pools.' }, { status: 403 });
+    // Gate by what the action does to tiles: filling makes tiles (and 'over' deletes the old ones),
+    // a swap replaces one, and set-pool deletes any tile it drops from the pool.
+    const needs: ('create' | 'edit' | 'delete')[] = ['edit'];
+    if (action === 'fill-pools') needs.push('create', ...(body?.mode === 'over' ? (['delete'] as const) : []));
+    if (action === 'swap-pool') needs.push('create', 'delete');
+    if (action === 'set-pool' && isRegionKey(body?.region)) {
+      const keep = new Set(Array.isArray(body?.tileIds) ? body.tileIds.map(Number) : []);
+      if ((rules.pools?.[body.region] ?? []).some((id: number) => !keep.has(id))) needs.push('delete');
+    }
+    for (const n of needs) {
+      if (!(await verifyTileEditorForEvent(eId, n))) return NextResponse.json({ error: 'Only people who can edit this board’s tiles can change its pools.' }, { status: 403 });
+    }
     let err: string | null;
     if (action === 'fill-pools') {
       err = await fillTerritoryPools(event, rules, body?.mode === 'over' ? 'over' : 'fill');
