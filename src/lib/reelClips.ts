@@ -1,3 +1,4 @@
+import { clipPosterKey } from '@/lib/clipPoster';
 import { and, desc, eq, ilike, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
@@ -133,8 +134,10 @@ export async function replayClipsPage(
 export async function reelOwnPosterKey(id: number, viewer: ReelViewer): Promise<string | null> {
   // clan-scope: global -- one clip by id; who may see it is checked below.
   const [row] = await db.select({ userId: clips.userId, posterKey: clips.posterKey, removedAt: clips.removedAt }).from(clips).where(eq(clips.id, id)).limit(1);
-  if (!row?.posterKey || row.removedAt) return null;
-  if (row.userId === viewer.userId) return row.posterKey;
+  if (!row || row.removedAt) return null;
+  // Their own clip with no OBS video: the poster still Reel took at the moment (lib/clipPoster).
+  if (row.userId === viewer.userId) return row.posterKey ?? (await clipPosterKey(id));
+  if (!row.posterKey) return null;
   const live = await streamClipById(id);
   if (!live) return null;
   const rights = await rightsFor(live, viewer.userId, null, async (clanId) => viewer.clanIds.includes(clanId));

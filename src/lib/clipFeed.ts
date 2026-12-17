@@ -41,6 +41,7 @@ import { log } from '@/lib/logger';
 import { clipsBucket, presignedGet } from '@/lib/storage';
 import { dropClipVideo } from '@/lib/clipStorage';
 import { renderMedia } from '@/lib/clipRenders';
+import { RENDER_QUEUE_ON } from '@/lib/clipRenderRules';
 import { isHiddenHost } from '@/lib/friendEventsSql';
 import { recordingOn } from '@/lib/recordingSwitch';
 import { isHiddenName, type HiddenNames } from '@/lib/rosterVisibility';
@@ -74,8 +75,10 @@ export interface FeedClip {
   clanHidden?: boolean;
   /** Its video expired to make room in its owner's storage (lib/clipStorage): the card stays, no video. */
   videoExpired?: boolean;
-  /** Its scene replay's page, when it has one: offered in place of an expired video. */
+  /** Its scene replay's page, when it has one (and the viewer has the recording module): offered beside or in place of the video. */
   replay?: string;
+  /** No video to play (posted without an OBS clip, lib/clipRenders): the card shows its poster still and the replay link. */
+  noVideo?: boolean;
   /** Its replay video (drawn from the scene replay, lib/clipRenders), when one is kept: plays, and downloads with ?download=1. */
   renderSrc?: string;
   /** `src` plays the member's own OBS clip (false: the replay video is the clip). */
@@ -219,7 +222,9 @@ async function toFeedClips(
       ...(r.title ? { title: r.title } : {}),
       ...(mine && vis.hidden ? { hidden: true } : {}),
       ...(mine && vis.clanHidden ? { clanHidden: true } : {}),
-      ...(r.videoExpiredAt ? { videoExpired: true, ...(r.hasReplay && recording ? { replay: `/replay/${r.id}` } : {}) } : {}),
+      ...(r.videoExpiredAt ? { videoExpired: true } : {}),
+      ...(r.hasReplay && recording ? { replay: `/replay/${r.id}` } : {}),
+      ...(!videos.obs && !videos.renderSrc && !r.videoExpiredAt ? { noVideo: true } : {}),
       ...(recording ? videos : { obs: videos.obs }),
     });
   }
@@ -234,7 +239,8 @@ async function toFeedClips(
 function clipVideos(r: Pick<ClipListRow, 'id' | 'hasRender' | 'hasReplay' | 'hasVideo' | 'postVia' | 'videoExpiredAt'>, mine: boolean): Pick<FeedClip, 'renderSrc' | 'obs' | 'canRender'> {
   const obs = r.postVia !== 'render' || r.hasVideo;
   const render = r.hasRender && !r.videoExpiredAt;
-  return { ...(render ? { renderSrc: `/api/clips/${r.id}/render` } : {}), obs, ...(mine && !render && r.hasReplay && obs ? { canRender: true } : {}) };
+  // "Make a replay video" only while videos are queued at all (lib/clipRenderRules RENDER_QUEUE_ON).
+  return { ...(render ? { renderSrc: `/api/clips/${r.id}/render` } : {}), obs, ...(RENDER_QUEUE_ON && mine && !render && r.hasReplay && obs ? { canRender: true } : {}) };
 }
 
 /**

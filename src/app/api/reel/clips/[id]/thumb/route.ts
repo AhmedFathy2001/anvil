@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import sharp from 'sharp';
 
 import { publicClipFor } from '@/lib/clipFeed';
+import { clipPosterKey } from '@/lib/clipPoster';
 import { acceptPluginClients, REEL_ONLY } from '@/lib/pluginClient';
 import { rateLimit } from '@/lib/rate-limit';
 import { recordingOn } from '@/lib/recordingSwitch';
@@ -33,7 +34,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!(await recordingOn(viewer.userId))) return notFound();
   const clip = await publicClipFor(id, { playerId: viewer.playerId, userId: viewer.userId });
   // Not a posted clip: the viewer's own, or a stream clip they may watch (lib/reelClips).
-  const posterKey = clip?.posterKey ?? (clip ? null : await reelOwnPosterKey(id, viewer));
+  // A posted clip with no OBS video: the poster still Reel took at the moment (lib/clipPoster).
+  const posterKey = clip ? (clip.posterKey ?? (await clipPosterKey(id))) : await reelOwnPosterKey(id, viewer);
   const bucket = clipsBucket();
   if (!posterKey || !bucket) return notFound();
   const w = thumbWidth(new URL(request.url).searchParams.get('w'));
