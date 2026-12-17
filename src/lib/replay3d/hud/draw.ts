@@ -26,7 +26,7 @@ import { interactRegions, onInterfaceAt, shownMouse } from './interact';
 
 export { onInterfaceAt, shownMouse };
 import { BANK_TAG_SPRITES } from './bankTagSprites';
-import { isPluginSprite, pluginSprite, pluginSpriteGen } from './pluginSprites';
+import { isPluginSprite, pluginChatIcon, pluginSprite, pluginSpriteGen } from './pluginSprites';
 import { decodeSprites, type SpriteFrame } from './sprites';
 import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, minimapSpot, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { fitClient } from '../clientFrame';
@@ -237,24 +237,28 @@ function chatInBox(sf: Surface, a: HudAssets, items: readonly SideItem[], st: Hu
   const open = opaque || s.transparent === true;
   // The split private chat sits over the game view just above the chatbox, its button row while closed.
   const bottom = open ? top : row.y;
-  drawSide(sf, a, memoPieces(splitMemo, st.chat, s, null, false, left, bottom, () => splitChatPieces(st.chat, s, left, bottom)), ox, oy);
+  const gen = pluginSpriteGen(a.cache);
+  drawSide(sf, a, memoPieces(splitMemo, st.chat, s, null, false, left, bottom, gen, () => splitChatPieces(st.chat, s, left, bottom)), ox, oy);
   if (items.some((it) => it.k === 'nest' || it.k === 'model' || (it.k === 'text' && it.y < row.y))) return;
   if (!open) return;
   const view = chatView(items);
-  drawSide(sf, a, memoPieces(boxMemo, st.chat, s, view, opaque, left, top, () => chatboxPieces(st.chat, opaque ? { ...s, transparent: false } : s, font, left, top, view)), ox, oy);
+  drawSide(sf, a, memoPieces(boxMemo, st.chat, s, view, opaque, left, top, gen, () => chatboxPieces(st.chat, opaque ? { ...s, transparent: false } : s, font, left, top, view)), ox, oy);
 }
 
 /** The pieces last laid out for a chat list (one entry a list; the next tick's list is a new array). */
-type PieceMemo = WeakMap<readonly unknown[], { s: ChatboxSettings; view: ChatView | null; opaque: boolean; left: number; top: number; pieces: SideItem[] }>;
+type PieceMemo = WeakMap<readonly unknown[], { s: ChatboxSettings; view: ChatView | null; opaque: boolean; left: number; top: number; gen: number; pieces: SideItem[] }>;
 const boxMemo: PieceMemo = new WeakMap();
 const splitMemo: PieceMemo = new WeakMap();
 
-/** Lays out once per chat list, settings, tab view and place: a frame drawn again reuses the pieces (no measuring or tag parsing per frame). */
-function memoPieces(memo: PieceMemo, chat: readonly unknown[], s: ChatboxSettings, view: ChatView | null, opaque: boolean, left: number, top: number, make: () => SideItem[]): SideItem[] {
+/**
+ * Lays out once per chat list, settings, tab view, place and recorded chat icons (`gen`: an icon's picture arriving changes
+ * the widths): a frame drawn again reuses the pieces (no measuring or tag parsing per frame).
+ */
+function memoPieces(memo: PieceMemo, chat: readonly unknown[], s: ChatboxSettings, view: ChatView | null, opaque: boolean, left: number, top: number, gen: number, make: () => SideItem[]): SideItem[] {
   const had = memo.get(chat);
-  if (had && had.s === s && had.view === view && had.opaque === opaque && had.left === left && had.top === top) return had.pieces;
+  if (had && had.s === s && had.view === view && had.opaque === opaque && had.left === left && had.top === top && had.gen === gen) return had.pieces;
   const pieces = make();
-  memo.set(chat, { s, view, opaque, left, top, pieces });
+  memo.set(chat, { s, view, opaque, left, top, gen, pieces });
   return pieces;
 }
 
@@ -459,8 +463,10 @@ export class HudAssets {
   private readonly chatIcons = new Map<number, SpriteFrame | null>();
   private readonly enums = new Map<number, Map<number, number> | null>();
 
-  /** Chat icon `n` (`<img=n>`): a mod icon, else a rank icon RuneLite adds after them (chatIcons.ts). */
+  /** Chat icon `n` (`<img=n>`): as the recording pictured it (`ci`: a plugin's), else a mod icon, else a rank icon RuneLite adds after them (chatIcons.ts). */
   chatIcon(n: number): SpriteFrame | undefined {
+    const rec = pluginChatIcon(this.cache, n);
+    if (rec) return rec;
     const mod = this.frames(MOD_ICONS);
     if (n < 0 || !mod) return undefined;
     if (n < mod.length) return mod[n];
