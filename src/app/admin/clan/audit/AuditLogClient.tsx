@@ -85,6 +85,8 @@ const EVENT_LABELS: Record<string, { label: string; color: string }> = {
   signup_withdrawn: { label: 'Sign-up withdrawn', color: 'text-yellow-400' },
   signup_admin_added: { label: 'Signed up by admin', color: 'text-gold' },
   signup_answers_edited: { label: 'Sign-up answers edited', color: 'text-text-muted' },
+  rank_role_given: { label: 'Role from rank', color: 'text-gold' },
+  rank_role_taken: { label: 'Role from rank ended', color: 'text-text-muted' },
   captain_promoted: { label: 'Captain promoted', color: 'text-gold' },
   captain_demoted: { label: 'Captain demoted', color: 'text-text-muted' },
   fee_collected: { label: 'Fee marked paid', color: 'text-gold' },

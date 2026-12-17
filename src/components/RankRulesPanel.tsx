@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Checkbox from '@/components/Checkbox';
 import Select, { type SelectOption } from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
-import { applyRankRules, ruleMatches, type RankRule, type StaffSuggestion } from '@/lib/rankRules';
+import { applyRankRules, ruleMatches, STAFF_LEVELS, type RankRule, type StaffSuggestion } from '@/lib/rankRules';
 
 interface View {
   rules: RankRule[];
@@ -28,9 +28,10 @@ const title = (rank: string) => rank.replace(/\b\w/g, (c) => c.toUpperCase());
 const hex = (n: number) => (n ? `#${n.toString(16).padStart(6, '0')}` : undefined);
 
 /**
- * Rank rules: give a Discord role when someone reaches an in-game rank (or any above it), adding up
- * as they climb, and optionally suggest site access for an admin to approve. Shows the clan's rank
- * ladder (reorderable — custom titles have no built-in order) and what each rank ends up with.
+ * Rank rules: when someone reaches an in-game rank (or any above it), give them a Discord role and/or
+ * a site role, adding up as they climb. A site role is given automatically (and taken back when the
+ * rank drops, lib/rankStaffGrants) or suggested for an admin to approve. Shows the clan's rank ladder
+ * (reorderable — custom titles have no built-in order) and what each rank ends up with.
  */
 export default function RankRulesPanel() {
   const [view, setView] = useState<View | null>(null);
@@ -111,7 +112,7 @@ export default function RankRulesPanel() {
   }
 
   const roleOptions: SelectOption[] = useMemo(
-    () => [{ value: '', label: 'Pick a role…' }, ...(view?.roles ?? []).map((r) => ({ value: r.id, label: `@${r.name}`, dot: hex(r.color) }))],
+    () => [{ value: '', label: 'No Discord role' }, ...(view?.roles ?? []).map((r) => ({ value: r.id, label: `@${r.name}`, dot: hex(r.color) }))],
     [view],
   );
 
@@ -132,8 +133,9 @@ export default function RankRulesPanel() {
   return (
     <div className="space-y-5">
       <p className="text-sm text-text-muted">
-        When someone reaches a rank in game, they get a Discord role. Roles add up: passing a rank keeps the roles from
-        every rank below it. Checked every time the roster syncs. People with several accounts count by their highest rank.
+        When someone reaches a rank in game, they can get a Discord role, a role on Anvil, or both. Roles add up: passing
+        a rank keeps the roles from every rank below it. Checked every time the roster syncs. People with several
+        accounts count by their highest rank.
       </p>
 
       <ul className="space-y-2">
@@ -153,7 +155,7 @@ export default function RankRulesPanel() {
                 ariaLabel="Exactly or higher"
                 disabled={saving}
               />
-              <span>→ give</span>
+              <span>give</span>
               <Select
                 className="w-52"
                 value={r.roleId ?? ''}
@@ -163,7 +165,6 @@ export default function RankRulesPanel() {
                 searchable
                 disabled={saving}
               />
-              <span>in Discord</span>
               <span className="ml-auto text-[12px]">{memberCount(view, r)}</span>
               <button
                 type="button"
@@ -180,20 +181,39 @@ export default function RankRulesPanel() {
                 checked={r.keep}
                 disabled={saving}
                 onChange={(keep) => updateRule(r.id, { keep })}
-                label="Keep it after a demotion"
+                label="Keep the Discord role after a demotion"
                 description="Earned once, kept for good (a veteran badge)"
               />
               <label className="flex items-center gap-2 text-[12px] text-text-muted">
-                Also suggest site access <span className="text-text-dim">(optional)</span>
+                Role on Anvil
                 <Select
                   className="w-40"
                   value={r.staff}
                   options={(Object.keys(STAFF_LABEL) as StaffSuggestion[]).map((k) => ({ value: k, label: STAFF_LABEL[k] }))}
                   onChange={(v) => updateRule(r.id, { staff: v as StaffSuggestion })}
-                  ariaLabel="Site access"
+                  ariaLabel="Role on Anvil"
                   disabled={saving}
                 />
               </label>
+              {r.staff !== 'none' && (
+                <Select
+                  className="w-52"
+                  value={r.staffAuto ? 'auto' : 'ask'}
+                  options={[
+                    { value: 'auto', label: 'Give it automatically' },
+                    { value: 'ask', label: 'Ask me first' },
+                  ]}
+                  onChange={(v) => updateRule(r.id, { staffAuto: v === 'auto' })}
+                  ariaLabel="Automatic or ask first"
+                  disabled={saving}
+                />
+              )}
+              {r.staff !== 'none' && r.staffAuto && (
+                <p className="basis-full text-[12px] text-text-muted">
+                  Anyone who reaches this rank in game becomes {STAFF_LABEL[r.staff]} on Anvil, and goes back to what they had
+                  when their rank drops or they leave. Roles you give by hand are never changed, and nobody is made owner.
+                </p>
+              )}
             </div>
           </li>
         ))}
@@ -204,7 +224,7 @@ export default function RankRulesPanel() {
           disabled={saving || view.order.length === 0}
           onClick={() =>
             void save({
-              rules: [...view.rules, { id: `r${Date.now().toString(36)}`, rank: view.order[Math.min(3, view.order.length - 1)], mode: 'up', roleId: null, keep: false, staff: 'none' }],
+              rules: [...view.rules, { id: `r${Date.now().toString(36)}`, rank: view.order[Math.min(3, view.order.length - 1)], mode: 'up', roleId: null, keep: false, staff: 'none', staffAuto: false, rankNum: null }],
             })
           }
           className="rounded-lg border border-gold/50 bg-gold/15 px-4 py-2 text-sm font-semibold text-gold-light transition-colors hover:bg-gold/25 disabled:opacity-50"
@@ -240,7 +260,9 @@ export default function RankRulesPanel() {
                 {[...got.give].map((id) => (
                   <span key={id} className="rounded-full border border-gold/30 bg-gold/15 px-2.5 py-0.5 text-[12px] text-gold">@{roleName(id)}</span>
                 ))}
-                {got.staff !== 'none' && <span className="text-[11px] text-text-muted">+ site {STAFF_LABEL[got.staff].toLowerCase()} (suggested)</span>}
+                {siteRoles(view.rules, view.order, rank).map((t) => (
+                  <span key={t} className="text-[11px] text-text-muted">{t}</span>
+                ))}
               </li>
             );
           })}
@@ -251,7 +273,7 @@ export default function RankRulesPanel() {
         checked={view.remove}
         disabled={saving}
         onChange={(remove) => void save({ remove })}
-        label="Take rule roles away when someone's rank drops"
+        label="Take Discord roles away when someone's rank drops"
         description="Unless the rule says to keep it."
       />
 
@@ -263,7 +285,7 @@ export default function RankRulesPanel() {
             {pending.map((s) => (
               <li key={s.userId} className="flex flex-wrap items-center gap-3 text-[13px]">
                 <span className="font-medium">{s.name}</span>
-                <span className="text-text-muted">{title(s.rank)} · now {STAFF_LABEL[s.current].toLowerCase()} → {STAFF_LABEL[s.suggested]}</span>
+                <span className="text-text-muted">{title(s.rank)}, now {STAFF_LABEL[s.current].toLowerCase()}, suggested {STAFF_LABEL[s.suggested]}</span>
                 <span className="ml-auto flex gap-2">
                   <button type="button" disabled={saving} onClick={() => void approve(s)} className="rounded-lg bg-gold px-3 py-1.5 text-[12px] font-semibold text-brown-dark disabled:opacity-50">Approve</button>
                   <button type="button" onClick={() => setDismissed((d) => new Set(d).add(s.userId))} className="px-2 text-[12px] text-text-muted hover:text-foreground">Not now</button>
@@ -279,8 +301,18 @@ export default function RankRulesPanel() {
   );
 }
 
+/** "+ Moderator on Anvil (automatic)" and/or "(suggested)" for a rank on the ladder. */
+function siteRoles(rules: RankRule[], order: string[], rank: string): string[] {
+  const out: string[] = [];
+  const auto = applyRankRules(rules.filter((r) => r.staffAuto), order, rank).staff;
+  const ask = applyRankRules(rules.filter((r) => !r.staffAuto), order, rank).staff;
+  if (auto !== 'none') out.push(`+ ${STAFF_LABEL[auto]} on Anvil (automatic)`);
+  if (ask !== 'none' && STAFF_LEVELS.indexOf(ask) > STAFF_LEVELS.indexOf(auto)) out.push(`+ ${STAFF_LABEL[ask]} on Anvil (suggested)`);
+  return out;
+}
+
 function memberCount(view: View, rule: RankRule): string {
-  if (!rule.roleId) return 'pick a role';
+  if (!rule.roleId && rule.staff === 'none') return 'pick a role';
   let n = 0;
   for (const [rank, c] of Object.entries(view.rosterRanks)) if (ruleMatches(rule, rank, view.order)) n += c;
   return `matches ${n} ${n === 1 ? 'person' : 'people'} now`;

@@ -23,6 +23,7 @@ import { getInGameClanName } from '@/lib/pluginConfig';
 import { log } from '@/lib/logger';
 import { recordJoinDates } from '@/lib/rosterJoinDates';
 import { RANK_NUMBERS_KEY, parseRankNumbers, rankNumbersFrom } from '@/lib/rankRules';
+import { applyRankStaffRules } from '@/lib/rankStaffApply';
 import { accountChanged, seatChanged, departureFor, lastSeenIsFresh, returnFields, rosterReadVerdict } from '@/lib/rosterSync';
 import { clanKindOf } from '@/lib/creatorSpaces';
 import { rosterClanSeat } from '@/lib/seatScope';
@@ -806,6 +807,9 @@ export async function POST(request: Request) {
     },
   });
   await setSetting(clan.id, 'last_clan_sync', lastSyncSettingValue);
+
+  // Site access from in-game rank (lib/rankStaffApply): automatic rank rules, after the roster is in.
+  void applyRankStaffRules(clan.id).catch(() => 0);
 
   // ── 7) Discord summary (async, never blocks the response) ────────────────
   if (changes.length > 0) {

@@ -29,7 +29,7 @@ import LevelMilestonesSetting from '@/components/LevelMilestonesSetting';
 import PlainSetting from '@/components/PlainSetting';
 import RoleSetting from '@/components/RoleSetting';
 import DiscordCommandToggles from '@/components/DiscordCommandToggles';
-import RankRulesPanel from '@/components/RankRulesPanel';
+import ClanLink from '@/components/ClanLink';
 import RolePanelsPanel from '@/components/RolePanelsPanel';
 import EarnedRolesPanel from '@/components/EarnedRolesPanel';
 import NickKeepAdmin from '@/components/NickKeepAdmin';
@@ -354,9 +354,12 @@ export default function DiscordSettings({
             <Divider />
             <div id="discord-rank-rules" className="scroll-mt-24 space-y-6">
               <Field title="Rank rules">
-                Give Discord roles from in-game rank, adding up as people climb. Runs with the role sync above, so keep that on.
+                Discord roles and Anvil roles from in-game rank now live under{' '}
+                <ClanLink href="/admin/people/staff#rank-rules" className="text-gold hover:underline">
+                  Manage members, Staff &amp; roles
+                </ClanLink>
+                . They run with the role sync above, so keep that on.
               </Field>
-              <RankRulesPanel />
             </div>
           </>
         )}
