@@ -35,7 +35,9 @@ import ShellGuard from "@/components/ShellGuard";
 import { countLiveTeamInvolvements } from "@/lib/myTeamNav";
 import { clanHasCoffer } from "@/lib/coffer";
 import { getClanFeatures } from "@/lib/clanFeatures";
-import { characterCount, clansOfPerson, myProfileHref } from "@/lib/myClans";
+import { characterCount, clansOfPerson, myCharacters, myProfileHref } from "@/lib/myClans";
+import { platformBadgeMap } from "@/lib/platformNavDb";
+import { SUPPORTER_TIERS } from "@/lib/supporterTiers";
 import { clansWithSomethingLive } from "@/lib/apexHome";
 import { clanBasePath } from '@/lib/clanScopedPaths';
 import { railAwayFor } from '@/lib/railAway';
@@ -285,7 +287,7 @@ export default async function RootLayout({
   // Only for someone signed in — a stranger has none, and asking costs two queries.
   const myClans = session ? await clansOfPerson(session.playerId, session.userId) : [];
   // Only the apex rail shows these, so only the apex pays for the queries.
-  const [liveIn, profileHref, friendsRail, staffNav] = session
+  const [liveIn, profileHref, friendsRail, staffNav, characters] = session
     ? await Promise.all([
         clansWithSomethingLive(myClans.map((c) => c.id)),
         myProfileHref(session.playerId),
@@ -293,8 +295,13 @@ export default async function RootLayout({
         clan ? Promise.resolve(null) : friendsRailEntry(session.userId).catch(() => null),
         // What they run here: the staff group of the rail (lib/staffNav).
         staffNavFor(session, clan),
+        // Who you are at the foot of the panel: your main, and the rest to open.
+        myCharacters(session.playerId).catch(() => []),
       ])
-    : [new Set<number>(), null, null, null];
+    : [new Set<number>(), null, null, null, []];
+  // The platform's rows and their counts (lib/platformNav), drawn with the panel so /staff is laid
+  // out on first paint wherever the operator came from.
+  const platformBadges = platformPending ? await platformBadgeMap(platformPending).catch(() => null) : null;
   // The rail's Live now count (lib/replayHome): public streams and this person's clans' own.
   // The switch off (lib/recordingSwitch): no Replays or Live now in the rail, and no count to read. Staff
   // and the allow-list keep the pages by address, but the rail follows the switch itself, so a staff
@@ -352,10 +359,11 @@ export default async function RootLayout({
               clan={railClan ? { slug: railClan.slug, name: railClan.name, logoUrl: railClan.logoUrl, kind: railClan.kind } : null}
               away={away ? { prefix: away.prefix } : null}
               places={navClans.map((c) => ({ ...c, live: liveIn.has(c.id) }))}
-              user={session && userRow ? { displayName: userRow.displayName, avatarUrl: avatar, supporter: mySupport ? { tier: mySupport.tier.id, style: mySupport.style ?? null } : null } : null}
+              user={session && userRow ? { displayName: userRow.displayName, avatarUrl: avatar, supporter: mySupport ? { tier: mySupport.tier.id, style: mySupport.style ?? null, name: SUPPORTER_TIERS[mySupport.tier.id].name } : null } : null}
               clanPages={away ? away.clanPages : { myTeams, coffer: hasCoffer, fund: hasFund, discordInvite }}
               staff={away ? away.staff : staffNav}
-              platform={isPlatformStaff ? platformBadge ?? { count: 0, title: '' } : null}
+              platform={isPlatformStaff ? { ...(platformBadge ?? { count: 0, title: '' }), role: session?.platformRole ?? 'support', badges: platformBadges ?? {} } : null}
+              characters={characters}
               // A library guide editor holds no platform role, so the Platform link would 404 for
               // them; they get a link to the one /staff page that is theirs.
               guideLibrary={!isPlatformStaff && userRow?.platformGuideEditor === true}

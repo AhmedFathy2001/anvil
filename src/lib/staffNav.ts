@@ -1,14 +1,17 @@
 import { db } from '@/db';
-import { clanRoster, cofferEntries } from '@/db/schema';
-import { and, count, eq, isNull } from 'drizzle-orm';
+import { clanRoster, cofferEntries, events as eventsTable, weeklyCompetitions } from '@/db/schema';
+import { and, asc, count, eq, gt, isNull, ne, or, sql } from 'drizzle-orm';
 import type { UserPayload } from '@/lib/auth';
 import type { ClanContext } from '@/lib/clanContext';
-import type { SidebarGroup, SidebarItem } from '@/lib/railTypes';
+import type { SidebarChild, SidebarGroup, SidebarItem } from '@/lib/railTypes';
 import { redirectFor } from '@/lib/adminAccess';
-import { atLeast, isStaffRole } from '@/lib/clanRoles';
+import { atLeast, holdsModeratorTier, isStaffRole } from '@/lib/clanRoles';
 import { rosterClanSeat } from '@/lib/seatScope';
 import { getSetupStatus } from '@/lib/setupStatus';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
+import { waitingCount } from '@/lib/clanTrialsDb';
+import { notPractice } from '@/lib/practiceScope';
+import { weeklyStatus } from '@/lib/weeklyStage';
 import { isFriendsHost } from '@/lib/friendEventRules';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { pendingClaimRequests } from '@/lib/claimRequests';
@@ -25,7 +28,9 @@ import { canPayForPlan } from '@/lib/planPayers';
  * clan's own top bar. The rail is one menu on every page now, so the staff pages are a group in it,
  * there on a player page too: the way back into running the clan is never more than one click.
  *
- * Five lines, no sub-menus: each is a place with its own tabs. The old sidebar listed fifteen.
+ * A handful of lines. The ones that hold several pages (Events, Members, Guides, Settings) carry them
+ * as `children`: the rail opens them as a menu of their own in place of the list, with a way back,
+ * so it gets deeper rather than longer (components/shell/AppRail). Each page keeps its own address.
  *
  * Null for somebody who runs nothing here. Permissions are the same as the admin gate's
  * (lib/adminAccess); every page also checks for itself.
@@ -63,7 +68,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     return {
       label: 'Your friends events',
       role: 'host',
-      items: [{ href: '/admin/events', label: 'Your boards', icon: '🎯', sprite: 'fireCape', matchPrefix: true }],
+      items: [{ href: '/admin/events', label: 'Your boards', icon: '🎯', sprite: 'fireCape', matchPrefix: true, row: 'events' }],
       primary: { href: '/admin/events/first', label: '+ New friends event' },
     };
   }
@@ -79,9 +84,9 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
 
   if (boardsOnly || isGuideWriter) {
     const items: SidebarItem[] = [
-      ...(boardsOnly ? [{ href: '/admin/events', label: 'My boards', icon: '🎯', sprite: 'fireCape' as const, matchPrefix: true }] : []),
+      ...(boardsOnly ? [{ href: '/admin/events', label: 'My boards', icon: '🎯', sprite: 'fireCape' as const, matchPrefix: true, row: 'events' as const }] : []),
       ...(isGuideWriter || (isBoardTreasurer && session.canEditGuides)
-        ? [{ href: '/admin/guides', label: 'Guides', icon: '📖', sprite: 'graceful' as const, badge: await pendingUpdateCount(clan.id), matchPrefix: true }]
+        ? [{ href: '/admin/guides', label: 'Guides', icon: '📖', sprite: 'graceful' as const, badge: await pendingUpdateCount(clan.id), matchPrefix: true, row: 'guides' as const }]
         : []),
       ...(isScopedEditor ? cohostedItems : []),
     ];
@@ -96,8 +101,10 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
   const canCheckProofs = redirectFor('/admin/proofs', access) === null;
   const canManageEvents = isAdmin || session.canEditTiles;
   const canHandleMoney = isAdmin || session.role === 'treasurer';
+  const can = (href: string) => redirectFor(href, access) === null;
+  const isModerator = holdsModeratorTier(session);
 
-  const [provisional, claims, flagged, cofferPending, guideUpdates, setup, payer] = await Promise.all([
+  const [provisional, claims, flagged, cofferPending, guideUpdates, setup, payer, trialsWaiting, running] = await Promise.all([
     creator
       ? Promise.resolve(0)
       : db
@@ -117,7 +124,12 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     pendingUpdateCount(clan.id),
     isAdmin ? getSetupStatus(clan.id) : Promise.resolve(null),
     !isAdmin && !creator ? canPayForPlan(clan.id, session.userId) : Promise.resolve(false),
+    isModerator && !creator ? waitingCount(clan.id) : Promise.resolve(0),
+    canManageEvents ? runningEvents(clan.id) : Promise.resolve([]),
   ]);
+
+  // The events running now, under Events: each opens that event's own pages in the panel.
+  const runningKids: SidebarChild[] = running.map((e, i) => ({ href: e.href, label: e.name, ...(i === 0 ? { section: 'Running now' } : {}) }));
 
   // TO DO: everything waiting on a person. Flagged proofs are part of it (only the ones the system
   // was unsure about ever need a person), so their count is its badge and their queue one of its pages.
@@ -129,6 +141,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     badge: flagged,
     attn: flagged > 0,
     alsoMatch: ['/admin/proofs', '/admin/setup', '/admin/announce'],
+    row: 'todo',
   };
 
   // A creator space: its events, its players, its settings, and nothing about an in-game clan.
@@ -138,11 +151,51 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
       role: session.role,
       items: [
         todo,
-        ...(canManageEvents ? [{ href: '/admin/events', label: 'Events', icon: '🎯', sprite: 'fireCape' as const, matchPrefix: true }] : []),
-        { href: '/admin/people', label: 'Players', icon: '🛡️', sprite: 'bandos', matchPrefix: true },
-        ...(features.on('fees') && canHandleMoney ? [{ href: '/admin/money', label: 'Money', icon: '💰', sprite: 'coins' as const }] : []),
+        ...(canManageEvents
+          ? [
+              {
+                href: '/admin/events',
+                label: 'Events',
+                icon: '🎯',
+                sprite: 'fireCape' as const,
+                matchPrefix: true,
+                alsoMatch: ['/admin/schedule', '/admin/tile-library'],
+                row: 'events' as const,
+                children: menu([
+                  // The page's tabs (Calendar, Task library) are on the page, not repeated here.
+                  { href: '/admin/events', label: 'All events', exact: true, alsoMatch: ['/admin/events/new', '/admin/events/first', '/admin/schedule', '/admin/tile-library'] },
+                  ...runningKids,
+                ]),
+              },
+            ]
+          : []),
+        {
+          href: '/admin/people',
+          label: 'Players',
+          icon: '🛡️',
+          sprite: 'bandos',
+          matchPrefix: true,
+          row: 'people',
+          // No menu: Past viewers and Staff & roles are tabs on the Players page.
+        },
+        ...(features.on('fees') && canHandleMoney ? [{ href: '/admin/money', label: 'Money', icon: '💰', sprite: 'coins' as const, row: 'money' as const }] : []),
         ...(isAdmin
-          ? [{ href: '/admin/space', label: 'Settings', icon: '🏰', sprite: 'zenyte' as const, matchPrefix: true, alsoMatch: ['/admin/integrations', '/admin/guides'] }]
+          ? [
+              {
+                href: '/admin/space',
+                label: 'Settings',
+                icon: '🏰',
+                sprite: 'zenyte' as const,
+                matchPrefix: true,
+                alsoMatch: ['/admin/integrations', '/admin/guides'],
+                row: 'settings' as const,
+                children: menu([
+                  can('/admin/space') && { href: '/admin/space', label: 'Space settings' },
+                  can('/admin/integrations') && { href: '/admin/integrations', label: 'Discord' },
+                  can('/admin/guides') && { href: '/admin/guides', label: 'Guides', badge: guideUpdates },
+                ]),
+              },
+            ]
           : []),
       ],
       primary: isAdmin ? { href: '/admin/events/new', label: '+ New event' } : undefined,
@@ -150,8 +203,19 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     };
   }
 
-  // FIVE LINES, no sub-menus. Each one is a place with its own tabs (Events: list, calendar, clan
-  // events, task library; Settings: profile to activity log), so the menu never grows a tree again.
+  // EVENTS: what members see, then the staff pages (EventsTabs' tabs: a tab shows to whoever the
+  // admin gate lets open it), the events running now, and the tools.
+  const clanEventsTab = can('/admin/clan-events') && !can('/admin/events');
+  // ONE ROW FOR THE STAFF PAGE: its tabs (EventsTabs) are on the page, not repeated here. The row
+  // opens the first tab this person may see and stays lit on all of them.
+  const eventsTabPaths = ['/admin/events/new', '/admin/events/first', '/admin/cohosted', '/admin/schedule', '/admin/weekly', '/admin/clan-events', '/admin/tile-library'];
+  const manageEvents = can('/admin/events')
+    ? '/admin/events'
+    : can('/admin/schedule')
+      ? '/admin/schedule'
+      : clanEventsTab
+        ? '/admin/clan-events'
+        : null;
   const events: SidebarItem = {
     href: canManageEvents ? '/admin/events' : '/admin/schedule',
     label: 'Events',
@@ -159,43 +223,89 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     sprite: 'fireCape',
     matchPrefix: true,
     alsoMatch: ['/admin/schedule', '/admin/weekly', '/admin/clan-events', '/admin/tile-library', '/admin/cohosted'],
+    row: 'events',
+    children: menu([
+      { href: '/events', label: 'Events' },
+      manageEvents && {
+        href: manageEvents,
+        label: 'Manage events',
+        exact: true,
+        alsoMatch: eventsTabPaths,
+      },
+      ...runningKids,
+    ]),
   };
 
   const people: SidebarItem = {
     href: '/admin/people',
-    label: 'People',
+    label: 'Members',
     icon: '🛡️',
     sprite: 'bandos',
-    badge: provisional + claims,
-    attn: provisional + claims > 0,
+    badge: provisional + claims + trialsWaiting,
+    attn: provisional + claims + trialsWaiting > 0,
     matchPrefix: true,
+    row: 'people',
+    // MEMBERS: the public leaderboard first, then the roster and its jobs (app/admin/people/layout's
+    // tabs, shown to the same people).
+    children: menu([
+      { href: '/members', label: 'Members' },
+      // The page's tabs (app/admin/people/layout) are on the page; one row, lit on all of them.
+      {
+        href: '/admin/people',
+        label: 'Manage members',
+        badge: provisional + claims + trialsWaiting,
+        attn: provisional + claims + trialsWaiting > 0,
+      },
+    ]),
   };
+
+  // GUIDES: the clan's guides, and managing them for whoever may.
+  const guides: SidebarItem[] = can('/admin/guides')
+    ? [
+        {
+          href: '/admin/guides',
+          label: 'Guides',
+          icon: '📖',
+          sprite: 'graceful',
+          badge: guideUpdates,
+          matchPrefix: true,
+          row: 'guides',
+          children: menu([
+            { href: '/guides', label: 'Guides' },
+            { href: '/admin/guides', label: 'Manage guides', badge: guideUpdates },
+          ]),
+        },
+      ]
+    : [];
 
   const money: SidebarItem[] =
     canHandleMoney && (features.on('coffer') || features.on('fees'))
-      ? [{ href: '/admin/money', label: 'Money', icon: '💰', sprite: 'coins', badge: cofferPending, attn: cofferPending > 0, alsoMatch: ['/admin/coffer', '/admin/fees'] }]
+      ? // ONE PAGE: the clan's Coffer, with the treasurer's part under the pot (app/coffer).
+        [{ href: '/coffer', label: 'Coffer', icon: '💰', sprite: 'coins', badge: cofferPending, attn: cofferPending > 0, alsoMatch: ['/admin/money', '/admin/coffer', '/admin/fees'], row: 'money' }]
       : [];
 
   // SETTINGS: everything set once and rarely touched. Its tabs (app/admin/clan/ClanSettingsHeader)
   // show what this person may open; the line goes to the first of them.
   const setupOpen = !!setup && !(setup.guide ? setup.guide.complete : setup.allDone) && !setup.dismissed;
-  const settingsPaths = ['/admin/clan', '/admin/features', '/admin/rules', '/admin/integrations', '/admin/guides', '/admin/plan', '/admin/clan/audit'];
+  const settingsPaths = ['/admin/clan', '/admin/features', '/admin/rules', '/admin/integrations', '/admin/plan', '/admin/clan/audit'];
   const firstSetting = isAdmin ? '/admin/clan' : payer ? '/admin/plan' : '/admin/clan/audit';
   const settings: SidebarItem = {
     href: firstSetting,
     label: 'Settings',
     icon: '🏰',
     sprite: 'zenyte',
-    badge: guideUpdates,
+    badge: guides.length ? 0 : guideUpdates,
     matchPrefix: true,
-    alsoMatch: settingsPaths,
+    alsoMatch: guides.length ? settingsPaths : [...settingsPaths, '/admin/guides'],
     exclude: ['/admin/clan-events'],
+    row: 'settings',
+    // No menu: the settings page shows its own tabs (ClanSettingsHeader) to the same people.
   };
 
   return {
     label,
     role: session.role,
-    items: [{ ...todo, badge: flagged + (setupOpen ? 1 : 0), attn: flagged > 0 }, events, people, ...money, settings, ...cohostedItems],
+    items: [{ ...todo, badge: flagged + (setupOpen ? 1 : 0), attn: flagged > 0 }, events, people, ...guides, ...money, settings, ...cohostedItems],
     primary: isAdmin
       ? { href: '/admin/events/new', label: '+ New event' }
       : features.on('weekly')
@@ -208,4 +318,40 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
 /** The rail's groups, for a client that only wants the lists. */
 export function staffGroups(nav: StaffNav | null): SidebarGroup[] {
   return nav ? [{ label: nav.label, items: nav.items }] : [];
+}
+
+/** A row's menu: the entries this person may open, or none when fewer than two are left. */
+function menu(kids: (SidebarChild | false | null | undefined)[]): SidebarChild[] | undefined {
+  const out = kids.filter((k): k is SidebarChild => !!k);
+  return out.length >= 2 ? out : undefined;
+}
+
+/** Events and competitions running in the clan now, newest first: the first five. */
+async function runningEvents(clanId: number): Promise<{ href: string; name: string }[]> {
+  const nowIso = new Date().toISOString();
+  const [ev, wk] = await Promise.all([
+    db
+      .select({ id: eventsTable.id, name: eventsTable.name })
+      .from(eventsTable)
+      .where(
+        and(
+          eq(eventsTable.clanId, clanId),
+          notPractice(),
+          isNull(eventsTable.forceEndedAt),
+          sql`${eventsTable.startDate} is not null and ${eventsTable.startDate} <= ${nowIso}`,
+          or(isNull(eventsTable.endDate), gt(eventsTable.endDate, nowIso)),
+        ),
+      )
+      .orderBy(asc(eventsTable.startDate))
+      .limit(5),
+    db
+      .select({ id: weeklyCompetitions.id, title: weeklyCompetitions.title, startDate: weeklyCompetitions.startDate, endDate: weeklyCompetitions.endDate, status: weeklyCompetitions.status })
+      .from(weeklyCompetitions)
+      .where(and(eq(weeklyCompetitions.clanId, clanId), ne(weeklyCompetitions.status, 'completed')))
+      .then((rows) => rows.filter((w) => weeklyStatus(w) === 'active')),
+  ]);
+  return [
+    ...ev.map((e) => ({ href: `/admin/events/${e.id}`, name: e.name })),
+    ...wk.map((w) => ({ href: `/admin/events/weekly/${w.id}`, name: w.title })),
+  ].slice(0, 5);
 }
