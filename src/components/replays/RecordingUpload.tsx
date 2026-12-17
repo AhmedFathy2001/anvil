@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
+import { isReelFile, readReelFile, REEL_FILE_EXT } from '@/lib/reelExportFile';
 import { planRecordings, type PlannedRecording } from '@/lib/replayFileRules';
 
 /** A picked or dropped file with the folders above it. */
@@ -35,12 +36,32 @@ async function walk(entry: FileSystemEntry, prefix: string, out: Picked[], depth
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * "Upload a recording" on /replays: a recording Anvil Reel kept on this PC (its folder, or Reel's whole `pending`
- * folder), picked or dropped, sent chunk by chunk (POST /api/replays/import, lib/replayFileImport). Says how far
+ * Each Reel export (.anvilreel) picked or dropped, unpacked here into the recording folder's files it holds; the rest
+ * as they are. Errors are what to tell the person about an export that couldn't be read.
+ */
+async function unpack(picked: Picked[]): Promise<{ files: Picked[]; errors: string[] }> {
+  const files: Picked[] = [];
+  const errors: string[] = [];
+  for (const p of picked) {
+    if (!isReelFile(p.path)) {
+      files.push(p);
+      continue;
+    }
+    const r = await readReelFile(p.file).catch(() => ({ error: 'That .anvilreel file couldn’t be read.' }));
+    if ('error' in r) errors.push(r.error);
+    else for (const e of r.entries) files.push({ file: new File([e.blob], e.path.split('/').pop() ?? 'file'), path: e.path, size: e.size });
+  }
+  return { files, errors };
+}
+
+/**
+ * "Upload a recording" on /replays: a recording Anvil Reel kept on this PC (an .anvilreel export, unpacked here by
+ * lib/reelExportFile; its folder; or Reel's whole `pending` folder), picked or dropped, sent chunk by chunk (POST /api/replays/import, lib/replayFileImport). Says how far
  * it got and, for each recording, what came of it. `onDone` reloads the list.
  */
 export default function RecordingUpload({ onDone }: { onDone: () => void }) {
   const input = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -48,17 +69,20 @@ export default function RecordingUpload({ onDone }: { onDone: () => void }) {
 
   const run = async (picked: Picked[]) => {
     if (busy) return;
-    const plans = planRecordings(picked);
+    setBusy(true);
     setOutcomes([]);
+    const { files, errors } = await unpack(picked);
+    const unread: Outcome[] = errors.map((text, i) => ({ key: `unread-${i}`, tone: 'bad', text }));
+    const plans = planRecordings(files);
     if (!plans.length) {
-      setOutcomes([{ key: 'none', tone: 'bad', text: 'No recording found there. Pick a recording’s folder (named s and a long number) from Anvil Reel’s pending folder.' }]);
+      setOutcomes(unread.length ? unread : [{ key: 'none', tone: 'bad', text: 'No recording found there. Pick a recording you exported from Anvil Reel (an .anvilreel file), or its folder from Reel’s pending folder.' }]);
+      setBusy(false);
       return;
     }
-    setBusy(true);
     const total = plans.reduce((n, p) => n + p.chunks.length, 0);
     let done = 0;
     setProgress({ done, total });
-    const results: Outcome[] = [];
+    const results: Outcome[] = [...unread];
     const say = (o: Outcome) => {
       results.push(o);
       setOutcomes([...results]);
@@ -145,7 +169,7 @@ export default function RecordingUpload({ onDone }: { onDone: () => void }) {
 
   const fromInput = (list: FileList | null) => {
     const files = Array.from(list ?? []).map((file) => ({ file, path: file.webkitRelativePath || file.name, size: file.size }));
-    if (input.current) input.current.value = '';
+    for (const el of [input.current, folderInput.current]) if (el) el.value = '';
     void run(files);
   };
 
@@ -181,12 +205,27 @@ export default function RecordingUpload({ onDone }: { onDone: () => void }) {
           {busy ? 'Uploading…' : 'Upload a recording'}
         </button>
         <p className="min-w-0 flex-1 text-xs leading-relaxed text-text-muted">
-          Recorded while signed out of Anvil Reel? Pick or drop its folder from Reel&rsquo;s <span className="text-foreground">pending</span> folder (or the whole pending
-          folder). Only recordings of your own linked characters are taken, and they never count as proof.
+          Recorded while signed out of Anvil Reel? Export it from Reel&rsquo;s side panel (Saved on this PC) and pick or drop the <span className="text-foreground">.anvilreel</span> file
+          here, or{' '}
+          <button type="button" className="text-gold hover:underline disabled:opacity-50" disabled={busy} onClick={() => folderInput.current?.click()} data-testid="recording-upload-folder">
+            pick its folder
+          </button>{' '}
+          from Reel&rsquo;s <span className="text-foreground">pending</span> folder. Only recordings of your own linked characters are taken, and they never count as proof.
         </p>
-        {/* The picker itself stays hidden: the button above opens it. */}
+        {/* The pickers themselves stay hidden: the buttons above open them. */}
         <input
           ref={input}
+          type="file"
+          multiple
+          accept={REEL_FILE_EXT}
+          className="hidden"
+          onChange={(e) => fromInput(e.target.files)}
+          aria-hidden
+          tabIndex={-1}
+          data-testid="recording-upload-file-input"
+        />
+        <input
+          ref={folderInput}
           type="file"
           multiple
           className="hidden"
