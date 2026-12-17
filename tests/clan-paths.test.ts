@@ -303,9 +303,5 @@ test('every clanFetch call to a clan-reading route is clan-scoped', async () => 
       if (route && READS_CLAN.test(readFileSync(route, 'utf8')) && !isClanScopedPath(path)) missing.add(path);
     }
   }
-  // /api/clans/search reads the admin's own clan but sits under the platform root /api/clans, which
-  // wins over any clan root. Moving it needs a middleware change of its own, so it is named here
-  // rather than hidden; delete this line when that lands.
-  missing.delete('/api/clans/search');
   assert.deepEqual([...missing].sort(), []);
 });

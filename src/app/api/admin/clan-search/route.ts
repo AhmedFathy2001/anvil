@@ -9,6 +9,9 @@ import { parseTypedSlug, slugIn } from '@/lib/clanSlugLookup';
 import { listedClanWhere, showcaseJoinOn, isClanListed, PUBLIC_SHOWCASE_KEY } from '@/lib/clanListing';
 
 /**
+ * GET /api/admin/clan-search?q=  (was /api/clans/search, which sat under the platform root /api/clans,
+ * so a /c/<slug> admin page could never send it with its clan and the picker came back empty).
+ *
  * Find a clan to invite (an event invite, a co-host seat) by name or address, instead of making the
  * host know its exact slug.
  *
