@@ -62,6 +62,14 @@ export const CLAN_SCOPED_API_ROOTS = [
   '/api/items',
   '/api/coffer',
   '/api/clan-events',
+  // The clan home's own cards (MyRank, ClanPolls, MyPoints, the Discord hall) and the tile library's proposals. These were missing,
+  // so on a /c/<slug> page the call went out bare, reached the apex with no clan, and the card came
+  // back empty. tests/clan-paths.test.ts now checks every clanFetch call against its route.
+  '/api/ranks',
+  '/api/polls',
+  '/api/points',
+  '/api/library',
+  '/api/discord/hall',
 ] as const;
 
 /** Roots that are the platform's, and must never be prefixed. */

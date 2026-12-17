@@ -265,3 +265,47 @@ test('an anchor does not drag a platform path into a clan', () => {
   assert.equal(withClanPrefix('/c/theafkspot', '/staff#clans'), '/staff#clans');
   assert.equal(withClanPrefix('/c/theafkspot', '/login#top'), '/login#top');
 });
+
+// Every clanFetch call whose route reads the clan from the request must take the prefix. Without it,
+// a page at /c/<slug> sends the call to the apex, where there is no clan, and the route answers as if
+// the member had nothing (MyRank, ClanPolls and MyPoints all rendered empty this way).
+test('every clanFetch call to a clan-reading route is clan-scoped', async () => {
+  const { readdirSync, statSync, existsSync } = await import('node:fs');
+  const root = join(import.meta.dirname, '..', 'src');
+  const files: string[] = [];
+  const walk = (d: string) => {
+    for (const n of readdirSync(d)) {
+      const f = join(d, n);
+      if (statSync(f).isDirectory()) walk(f);
+      else if (/\.tsx?$/.test(n)) files.push(f);
+    }
+  };
+  walk(root);
+  const READS_CLAN = /\b(currentClan|requireClan|requireClanFromRequest|resolveClanFromRequest)\b/;
+  // Find the route file for an API path, matching [param] folders where no exact folder exists.
+  const routeFor = (path: string): string | null => {
+    let dir = join(root, 'app');
+    for (const seg of path.split('/').filter(Boolean)) {
+      const exact = join(dir, seg);
+      if (existsSync(exact) && statSync(exact).isDirectory()) { dir = exact; continue; }
+      const param = readdirSync(dir).find((n) => n.startsWith('['));
+      if (!param) return null;
+      dir = join(dir, param);
+    }
+    const f = join(dir, 'route.ts');
+    return existsSync(f) ? f : null;
+  };
+  const missing = new Set<string>();
+  for (const f of files) {
+    for (const m of readFileSync(f, 'utf8').matchAll(/clanFetch\(\s*[`'"](\/api\/[^`'"?$]*)/g)) {
+      const path = m[1].replace(/\/$/, '');
+      const route = routeFor(path);
+      if (route && READS_CLAN.test(readFileSync(route, 'utf8')) && !isClanScopedPath(path)) missing.add(path);
+    }
+  }
+  // /api/clans/search reads the admin's own clan but sits under the platform root /api/clans, which
+  // wins over any clan root. Moving it needs a middleware change of its own, so it is named here
+  // rather than hidden; delete this line when that lands.
+  missing.delete('/api/clans/search');
+  assert.deepEqual([...missing].sort(), []);
+});
