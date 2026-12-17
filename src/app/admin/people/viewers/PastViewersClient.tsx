@@ -23,7 +23,9 @@ function placeText(rank: number | null, total: number | null): string {
  * finished. Viewers play one event only and are not on your roster. "Make guest" lets one into your
  * other guest events too; the box at the bottom sends a guest back to being one event's viewer.
  */
-export default function PastViewersClient() {
+export default function PastViewersClient({ streams = true }: { streams?: boolean }) {
+  // A Streaming space calls them viewers; a clan's are players from outside it (lib/guestRules).
+  const who = streams ? 'viewer' : 'event player';
   const { confirm, notify } = useDialog();
   const [data, setData] = useState<Data | null>(null);
   const [busy, setBusy] = useState(false);
@@ -72,12 +74,14 @@ export default function PastViewersClient() {
   return (
     <div className="space-y-6">
       <p className="max-w-[70ch] text-sm text-text-muted">
-        Viewers joined one of your streamed events. They play that event only. They are not on your roster or guest list.
+        {streams
+          ? 'Viewers joined one of your streamed events. They play that event only. They are not on your roster or guest list.'
+          : 'People from outside your clan who played one of your events. They play that event only, and are not on your roster or guest list. Make guest keeps one with the clan.'}
       </p>
 
       {data.events.length === 0 ? (
         <div className="rounded-xl border border-card-border bg-card-bg p-5 text-sm text-text-muted">
-          No viewers yet. Open an event to viewers from its settings (“Who can join?”).
+          {streams ? 'No viewers yet. Open an event to viewers from its settings (“Who can join?”).' : 'Nobody from outside your clan has played one of your events yet.'}
         </div>
       ) : (
         data.events.map((ev) => (
@@ -86,8 +90,8 @@ export default function PastViewersClient() {
               <span className="h-5 w-1 rounded-full bg-gold" aria-hidden />
               {ev.eventName}
               <span className="text-sm font-normal text-text-muted">
-                {ev.viewers.length} viewer{ev.viewers.length === 1 ? '' : 's'}
-                {ev.over ? ' · ended' : ''}
+                {ev.viewers.length} {who}{ev.viewers.length === 1 ? '' : 's'}
+                {ev.over ? ', ended' : ''}
               </span>
             </h2>
             <ul className="overflow-hidden rounded-xl border border-card-border bg-card-bg">
@@ -120,7 +124,7 @@ export default function PastViewersClient() {
 
       {data.guests.length > 0 && data.clanEvents.length > 0 && (
         <section className="rounded-xl border border-card-border bg-card-bg p-5">
-          <h2 className="mb-1 font-semibold">Make a guest a viewer again</h2>
+          <h2 className="mb-1 font-semibold">{streams ? 'Make a guest a viewer again' : 'Make a guest an event player'}</h2>
           <p className="mb-3 text-sm text-text-muted">They stop being a guest and can only play the event you pick.</p>
           <div className="flex flex-wrap items-end gap-3">
             <div className="text-sm">
@@ -149,14 +153,14 @@ export default function PastViewersClient() {
               type="button"
               disabled={busy || !guestSeat || !guestEvent}
               onClick={() =>
-                post({ action: 'make-viewer', seatId: Number(guestSeat), eventId: Number(guestEvent) }, 'Done. They are a viewer of that event now.').then(() => {
+                post({ action: 'make-viewer', seatId: Number(guestSeat), eventId: Number(guestEvent) }, `Done. They are ${streams ? 'a viewer' : 'a player'} of that event now.`).then(() => {
                   setGuestSeat('');
                   setGuestEvent('');
                 })
               }
               className="rounded-xl bg-gold px-4 py-2 text-sm font-semibold text-brown-dark transition-colors hover:bg-gold-light disabled:opacity-50"
             >
-              Make viewer
+              {streams ? 'Make viewer' : 'Make event player'}
             </button>
           </div>
         </section>

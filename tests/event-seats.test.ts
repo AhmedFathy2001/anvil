@@ -172,11 +172,13 @@ test('viewers are on no roster, guest list or member count, and never see a priv
   await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clanId));
 });
 
-test('an ordinary clan (Streaming off) is unchanged, even with the viewer flag set on an event', async () => {
+test('an ordinary clan (Streaming off) that keeps its event players as guests is unchanged, even with the viewer flag set', async () => {
   const founder = await person('Plain Founder');
   const made = await C.createClan({ slug: 'plain-clan', name: 'Plain Clan', inGameName: 'Plain Clan', ownerUserId: founder.userId });
   assert.equal(made.ok, true);
   if (!made.ok) return;
+  // "Outsiders in your events: Keep them as guests" (lib/guestRules) — how every clan worked before.
+  await (await import('../src/lib/settings.ts')).setSetting(made.clanId, 'outsiders_in_events', 'guest');
   const [ev] = await db.insert(s.events).values({ clanId: made.clanId, name: 'Plain Bingo', boardSize: 5, entry: 'open', openToViewers: true }).returning();
   const stranger = await person('Plain Stranger');
   assert.deepEqual(await A.canEnterEvent({ eventId: ev.id, playerId: stranger.playerId }), { outcome: 'outsider', needsApproval: true });
@@ -189,6 +191,34 @@ test('an ordinary clan (Streaming off) is unchanged, even with the viewer flag s
   assert.equal(ok.ok, true);
   assert.equal((await seatsOf(stranger.accountId, made.clanId))[0].kind, 'guest');
   assert.equal(await G.gatesForEvent(ev.id), null);
+});
+
+test('an ordinary clan by default seats an outsider for that one event: the request and the yes are about the event', async () => {
+  const founder = await person('Default Founder');
+  const made = await C.createClan({ slug: 'default-clan', name: 'Default Clan', inGameName: 'Default Clan', ownerUserId: founder.userId });
+  assert.equal(made.ok, true);
+  if (!made.ok) return;
+  const [ev] = await db.insert(s.events).values({ clanId: made.clanId, name: 'Default Bingo', boardSize: 5, entry: 'approval' }).returning();
+  const stranger = await person('Default Stranger');
+  // The door is the same as before (here the event asks for approval): only the kind of seat changes.
+  assert.equal((await enter(stranger, ev.id)).outcome, 'pending');
+  assert.deepEqual(await seatsOf(stranger.accountId, made.clanId), [], 'no seat until staff say yes');
+  const req = await db.query.clanJoinRequests.findFirst({ where: eq(s.clanJoinRequests.accountId, stranger.accountId) });
+  assert.equal(req?.eventId, ev.id, 'a request to play this event');
+  const ok = await Adm.approveRequest(req!.id, made.clanId, founder.userId);
+  assert.equal(ok.ok, true);
+  const seats = await seatsOf(stranger.accountId, made.clanId);
+  assert.equal(seats.length, 1);
+  assert.equal(seats[0].kind, 'event', 'an event seat, never a guest one');
+
+  // Somebody the host already said yes to (invited by name, an open event) is seated at once, still
+  // for that event only.
+  const [openEv] = await db.insert(s.events).values({ clanId: made.clanId, name: 'Default Open Bingo', boardSize: 5, entry: 'open' }).returning();
+  const walkIn = await person('Default Walk In');
+  await db.insert(s.eventInvites).values({ eventId: openEv.id, playerId: walkIn.playerId, invitedByUserId: founder.userId });
+  const r = await enter(walkIn, openEv.id);
+  assert.equal(r.outcome, 'seated');
+  assert.equal((await seatsOf(walkIn.accountId, made.clanId))[0].kind, 'event');
 });
 
 test('an approval viewer event asks about that event; the yes is an event seat', async () => {
