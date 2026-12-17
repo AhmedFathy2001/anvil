@@ -7,6 +7,8 @@ import { useState } from 'react';
 import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import CopyLinkButton from '@/components/CopyLinkButton';
+import FromFileTag from '@/components/replays/FromFileTag';
+import RecordingUpload from '@/components/replays/RecordingUpload';
 import TitleEditor from '@/components/TitleEditor';
 import { delayLabel } from '@/lib/liveStreamRules';
 import { VISIBILITY_SHORT, keptFor, replayWhen, watchingLabel } from '@/lib/replayHomeRules';
@@ -79,6 +81,13 @@ export default function ReplaysHomeClient({
   const [clips, setClips] = useState(initialClips);
   const [busy, setBusy] = useState<string | null>(null);
   const { confirm, notify } = useDialog();
+
+  // After an upload from a file: the list as it stands now.
+  const reloadSessions = async () => {
+    const res = await fetch('/api/replays/sessions').catch(() => null);
+    const body = res?.ok ? ((await res.json().catch(() => null)) as { sessions?: MySession[] } | null) : null;
+    if (body?.sessions) setSessions(body.sessions);
+  };
 
   const removeSession = async (s: MySession) => {
     const ok = await confirm({
@@ -196,6 +205,7 @@ export default function ReplaysHomeClient({
       </Section>
 
       <Section id="recordings" title="Recordings" aside={sessions.length > 0 ? 'Only you see these' : undefined}>
+        <RecordingUpload onDone={() => void reloadSessions()} />
         {sessions.length === 0 ? (
           <Empty>
             <p className="font-semibold text-foreground">Nothing recorded yet</p>
@@ -223,6 +233,7 @@ export default function ReplaysHomeClient({
                     )}
                     <TitleEditor value={s.title} shown={s.name} placeholder={s.name} label="Title" onSave={(next) => renameSession(s, next)} textClassName="font-semibold" testid="my-session-title" />
                     <span className="text-sm tabular-nums text-text-muted">{sessionLength(s.durationMs)}</span>
+                    {s.fromFile && <FromFileTag />}
                   </div>
                   <p className="mt-1 text-xs text-text-muted">
                     {replayWhen(s.startedAt, now)}. {keptFor(s.expiresAt, now)}.

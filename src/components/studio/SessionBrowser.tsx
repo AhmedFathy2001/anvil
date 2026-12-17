@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 
 import BetaTag from '@/components/BetaTag';
+import FromFileTag from '@/components/replays/FromFileTag';
 import Input from '@/components/Input';
 import Select from '@/components/Select';
 import TitleEditor from '@/components/TitleEditor';
@@ -56,6 +57,8 @@ export interface SessionView {
   cuts?: { id: number; title: string | null; fromMs: number; toMs: number }[];
   /** Its stored chunks, [seq, from, to, stored bytes] (lib/replaySession): fetched and held by the page (lib/studio/sessionLoader). Older pages may not send it. */
   chunks?: [number, number, number, number][];
+  /** Some of it was uploaded from a file (lib/replayFileRules): labelled for whoever watches. */
+  fromFile?: boolean;
 }
 
 /** h:mm:ss (or m:ss): a place in a session that may run for hours. */
@@ -804,6 +807,7 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
           <h1 className="min-w-0 truncate text-sm font-semibold">{session.name}</h1>
         )}
         <BetaTag />
+        {session.fromFile && <FromFileTag />}
         <span className="hidden text-xs tabular-nums text-text-muted sm:inline">
           {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}, {sessionClock(session.durationMs)}
         </span>

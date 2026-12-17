@@ -53,6 +53,7 @@ import {
   type SessionClosed,
   type SessionToken,
 } from '@/lib/replaySessionRules';
+import { FILE_SOURCE, isFromFile } from '@/lib/replayFileRules';
 import { fromStreamKey, recordingTitle } from '@/lib/replayTitleRules';
 import { copyVoiceToClip, deleteSessionVoice } from '@/lib/voice/voiceStore';
 
@@ -110,10 +111,11 @@ async function recordingOf(
   userId: number,
   accountId: number,
   sum: { fromMs: number; toMs: number },
+  fromFile = false,
 ): Promise<number | null> {
   const [r] = await q.select({ id: replaySessions.id }).from(replaySessions).where(ofRecording).orderBy(desc(replaySessions.part)).limit(1);
   if (r) return r.id;
-  return live ? null : joinableStreamRecording(q, userId, accountId, sum);
+  return live || fromFile ? null : joinableStreamRecording(q, userId, accountId, sum);
 }
 
 /**
@@ -134,6 +136,8 @@ async function joinableStreamRecording(q: Pick<typeof db, 'select'>, userId: num
         // The stream's own recording (not a Reel recording it wrote into), with no Reel recording joined yet.
         sql`${replaySessions.clientKey} = ${replayStreams.id}`,
         isNull(replaySessions.reelKey),
+        // Never one with anything uploaded from a file in it (lib/replayFileImport).
+        isNull(replaySessions.source),
         lte(replaySessions.startedAt, new Date(sum.toMs + 60_000)),
         or(isNull(replayStreams.keepEndedAt), gte(replaySessions.lastMs, sum.fromMs - 120_000)),
         gte(replaySessions.lastMs, sum.fromMs - 6 * 3_600_000),
@@ -150,9 +154,11 @@ export async function storeSessionChunk(
   accountId: number,
   gz: Buffer,
   now = Date.now(),
-  opts: { backlog?: boolean; live?: { clientKey: number; startMs: number; hider: boolean | null; sessionId?: number | null } } = {},
+  opts: { backlog?: boolean; live?: { clientKey: number; startMs: number; hider: boolean | null; sessionId?: number | null }; source?: typeof FILE_SOURCE } = {},
 ): Promise<ChunkStore> {
   const live = opts.live ?? null;
+  // Uploaded from a file (lib/replayFileImport): marks the recording it lands in, and never joins a kept live stream's.
+  const fromFile = opts.source === FILE_SOURCE;
   const clientKey = live ? live.clientKey : t.startMs;
   // Which of their sessions this chunk's recording is: a kept stream's own (or the Reel recording it writes into),
   // else the plugin's, by its start time or as the Reel recording that joined a kept stream's (`reelKey`).
@@ -203,7 +209,7 @@ export async function storeSessionChunk(
   // One recording, never the same stretch twice (a kept stream and Reel's recording of it, lib/liveKeep): the ticks
   // the recording already holds are left out, and of what remains the longest run is kept (one chunk that plays
   // on its own). Nothing left: already held. Storage counts each stretch once.
-  const target = await recordingOf(db, ofRecording, live, userId, accountId, whole);
+  const target = await recordingOf(db, ofRecording, live, userId, accountId, whole, fromFile);
   if (target != null) {
     const spans = await db
       .select({ f: replaySessionChunks.fromMs, t: replaySessionChunks.toMs })
@@ -266,7 +272,7 @@ export async function storeSessionChunk(
     if (!parts.length && live?.sessionId) parts = await tx.select(cols).from(replaySessions).where(and(mine, eq(replaySessions.clientKey, clientKey))).orderBy(desc(replaySessions.part));
     // Reel's recording heard of for the first time while a kept stream's recording runs (Reel skipped its
     // uploads while the stream saved itself): it joins that one, so there is one recording.
-    if (!parts.length && !live) {
+    if (!parts.length && !live && !fromFile) {
       const joined = await joinableStreamRecording(tx, userId, accountId, sum);
       if (joined != null) {
         await tx
@@ -296,6 +302,7 @@ export async function storeSessionChunk(
           lastMs: sum.toMs,
           activeMs: sum.activeAt,
           worldHider: scrub.hider,
+          source: fromFile ? FILE_SOURCE : null,
         })
         .returning(cols);
       return row;
@@ -380,6 +387,8 @@ export async function storeSessionChunk(
         ...(sum.activeAt != null ? { activeMs: sql`greatest(coalesce(${replaySessions.activeMs}, 0), ${sum.activeAt})` } : {}),
         endSeq: t.end ? t.seq : s.endSeq,
         ...(raid !== s.raid ? { raid } : {}),
+        // Any of it from a file and the whole recording is marked so (never proof).
+        ...(fromFile ? { source: FILE_SOURCE } : {}),
         updatedAt: new Date(now),
       })
       .where(eq(replaySessions.id, s.id));
@@ -440,6 +449,8 @@ export interface MySession {
   expiresAt: string;
   /** Why it stopped before the plugin's last word (lib/replaySessionRules SESSION_CLOSED_LABELS), or null. */
   closed: SessionClosed | null;
+  /** Some of it was uploaded from a file (lib/replayFileRules): "Uploaded from a file", never proof. */
+  fromFile: boolean;
 }
 
 function toMine(r: typeof replaySessions.$inferSelect, now: number): MySession {
@@ -456,6 +467,7 @@ function toMine(r: typeof replaySessions.$inferSelect, now: number): MySession {
     live: !r.closed && sessionLive(r.endSeq, r.updatedAt.getTime(), now),
     expiresAt: new Date(start + SESSION_RETENTION_MS).toISOString(),
     closed: r.closed === 'logout' || r.closed === 'cap' || r.closed === 'idle' ? r.closed : null,
+    fromFile: isFromFile(r.source),
   };
 }
 
@@ -479,6 +491,8 @@ function rangedRow(r: typeof replaySessions.$inferSelect, range: ShareRange, chu
     live: false,
     expiresAt: new Date(range.fromMs + SESSION_RETENTION_MS).toISOString(),
     closed: null,
+    // Whoever watches is told: never hidden from a viewer.
+    fromFile: isFromFile(r.source),
   };
 }
 
@@ -756,6 +770,8 @@ export async function cutSession(userId: number, id: number, from: number, to: n
       bytes: gz.length,
       ticks: w.replay.frames.length,
       uploadedAt: new Date(),
+      // Cut from a recording uploaded from a file: the clip carries the mark (never proof).
+      source: isFromFile(w.row.source) ? FILE_SOURCE : null,
     });
     return { ok: true as const, clipId: clip.id };
   });

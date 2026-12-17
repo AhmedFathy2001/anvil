@@ -400,7 +400,15 @@ export async function eventMoment(event: EventRow, completionId: number, viewer:
     .select({ id: replaySessions.id, accountId: replaySessions.accountId, startedAt: replaySessions.startedAt, lastMs: replaySessions.lastMs })
     .from(replaySessions)
     // clan-scope: global -- recordings of characters on this board; recordingFor decides who may watch each.
-    .where(and(inArray(replaySessions.accountId, candidates.length ? candidates : [-1]), lte(replaySessions.startedAt, new Date(at)), gte(replaySessions.lastMs, at - 5_000)))
+    // Never one uploaded from a file (lib/replayFileRules): a file is easy to edit, so it is never shown as footage of a completion.
+    .where(
+      and(
+        inArray(replaySessions.accountId, candidates.length ? candidates : [-1]),
+        lte(replaySessions.startedAt, new Date(at)),
+        gte(replaySessions.lastMs, at - 5_000),
+        isNull(replaySessions.source),
+      ),
+    )
     .orderBy(desc(replaySessions.startedAt))
     .limit(8);
   for (const accountId of candidates) {
