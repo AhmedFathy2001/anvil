@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import ClanLink from '@/components/ClanLink';
 import { Sprite } from '@/components/ItemSlot';
-import type { SidebarGroup, SidebarItem } from '@/lib/railTypes';
+import type { SidebarChild, SidebarGroup, SidebarItem } from '@/lib/railTypes';
 
 /**
  * `here` is `path` or a page under it — by whole path segments, so Clan settings (/admin/clan) is not
@@ -18,6 +18,11 @@ export function isActive(here: string, item: SidebarItem): boolean {
     ((item.matchPrefix ? under(here, item.href) : here === item.href) || !!item.alsoMatch?.some((x) => under(here, x))) &&
     !item.exclude?.some((x) => under(here, x))
   );
+}
+
+/** Is a row's menu entry the page you are on (see SidebarChild exact, alsoMatch, exclude). */
+export function childOn(here: string, kid: SidebarChild): boolean {
+  return ((kid.exact ? here === kid.href : under(here, kid.href)) || !!kid.alsoMatch?.some((x) => under(here, x))) && !kid.exclude?.some((x) => under(here, x));
 }
 
 /** One rail row's classes: the lit one wears the gold edge, the rest are quiet until hovered. */
@@ -117,7 +122,7 @@ export function RailItems({
             {showKids && (
               <ul className="mb-1 ml-[19px] mt-px flex flex-col gap-px border-l border-card-border pl-2">
                 {kids.map((kid) => {
-                  const on = kid.exact ? here === kid.href : under(here, kid.href);
+                  const on = childOn(here, kid);
                   return (
                     <li key={kid.href}>
                       <ClanLink

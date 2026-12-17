@@ -1,7 +1,7 @@
 import { getClanFeatures } from '@/lib/clanFeatures';
 import { requireClan } from '@/lib/clanContext';
 import { verifyFeeCollector } from '@/lib/auth';
-import { getCofferBalance, getCofferMoneyOut, listCofferEntries } from '@/lib/coffer';
+import { getCofferMoneyOut, listCofferEntries } from '@/lib/coffer';
 import { getPhysicalCofferState } from '@/lib/cofferSync';
 import { db } from '@/db';
 import { clanRoster } from '@/db/schema';
@@ -31,8 +31,7 @@ export default async function CofferSection({ potParam }: { potParam?: string })
   const hcwCoffer = (await getSetting(clan.id, HCW_COFFER_SETTING_KEY)) === '1';
   const pot: PrizeCurrency = hcwCoffer && potParam === 'hcw' ? 'hcw' : 'gp';
 
-  const [balance, entries, waiting, moneyOut, roster, physicalState] = await Promise.all([
-    getCofferBalance(clan.id, pot),
+  const [entries, waiting, moneyOut, roster, physicalState] = await Promise.all([
     // The ledger at the bottom of the page: the newest 200 movements.
     listCofferEntries({ clanId: clan.id, limit: 200, currency: pot }),
     // The two queues, read on their own and in full. Filtering them out of the 200 above dropped a
@@ -57,7 +56,6 @@ export default async function CofferSection({ potParam }: { potParam?: string })
     <CofferClient
       pot={pot}
       hcwCoffer={hcwCoffer}
-      balance={balance}
       entries={entries}
       waiting={waiting}
       moneyOut={moneyOut}
