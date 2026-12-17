@@ -64,8 +64,29 @@ export function mapStandings(
     .sort((a, b) => b.points - a.points || b.regions - a.regions || a.name.localeCompare(b.name));
 }
 
-/** The post's words. `day` null = the final picture. */
-export function mapPostText(day: number | null, standings: readonly MapStanding[]): { title: string; description: string } {
+/** Rotating regions: each region's tile from this post on, and what happens to holders at a switch. */
+export interface MapPostTiles {
+  tiles: readonly { region: string; what: string }[];
+  onRotate: 'keep' | 'open';
+}
+
+/** Regions named in the post before "Full list on the event page." */
+export const MAP_POST_TILES_NAMED = 3;
+
+/** "Today Fremennik's tile is most Dagannoth Rex kills, Kandarin's is ... and Kourend's is ..." */
+export function todayTilesText(t: MapPostTiles): string {
+  if (!t.tiles.length) return '';
+  const named = t.tiles.slice(0, MAP_POST_TILES_NAMED).map((x, i) => (i === 0 ? `${x.region}'s tile is ${x.what}` : `${x.region}'s is ${x.what}`));
+  const list = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0];
+  const more = t.tiles.length > MAP_POST_TILES_NAMED ? ' Full list on the event page.' : '';
+  const rule = t.onRotate === 'open'
+    ? ' Every region on a new tile opened up: the best result on it takes it.'
+    : ' Holders keep their regions until a team beats them on the new tile.';
+  return `Today ${list}.${more}${rule}`;
+}
+
+/** The post's words. `day` null = the final picture. `today` = rotating regions' tiles (daily posts only). */
+export function mapPostText(day: number | null, standings: readonly MapStanding[], today?: MapPostTiles | null): { title: string; description: string } {
   const title = day == null ? 'The final map' : `The map after day ${day}`;
   const top = standings[0];
   const tied = standings.length > 1 && standings[1].points === top?.points;
@@ -75,7 +96,8 @@ export function mapPostText(day: number | null, standings: readonly MapStanding[
   // The final post names the map's best, not the event's winner: the end post ranks every point.
   else if (day == null) lead = `${top.name} earned the most from the map: ${top.points} points, with ${plural(top.regions, 'region')} held at the end.`;
   else lead = `${top.name} lead with ${top.points} points and ${plural(top.regions, 'region')}.`;
-  return { title, description: day == null ? lead : `Who holds what after day ${day}. ${lead}` };
+  const tiles = day != null && today ? todayTilesText(today) : '';
+  return { title, description: day == null ? lead : `Who holds what after day ${day}. ${lead}${tiles ? ` ${tiles}` : ''}` };
 }
 
 function plural(n: number, word: string): string {

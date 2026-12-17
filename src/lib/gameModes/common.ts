@@ -143,7 +143,7 @@ export async function resolveChoices(ids: number[]): Promise<void> {
 
 export type GameModeLogKind =
   | 'shot' | 'hit' | 'sunk' | 'repair' | 'sonar' | 'fleet' | 'fleet-out' | 'call'
-  | 'capture' | 'home' | 'area'
+  | 'capture' | 'home' | 'area' | 'rotate'
   | 'cut' | 'cut-undone' | 'move' | 'round'
   | 'roll' | 'shortcut' | 'knocked' | 'saved' | 'ring' | 'finish' | 'swap' | 'staff'
   | 'remind';
