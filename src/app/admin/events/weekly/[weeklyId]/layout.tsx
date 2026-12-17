@@ -7,7 +7,7 @@ import EventLifecycleBar from '../../[eventId]/EventLifecycleBar';
 import { getWeeklyCounts, getWeeklyRow } from '@/lib/weeklyWorkspace';
 import { weeklyBadge, weeklyLifecycleSteps, weeklyStage } from '@/lib/weeklyStage';
 import { weeklyRailGroups } from '@/lib/eventRail';
-import AdminSidebar from '@/app/admin/_components/AdminSidebar';
+import RailHere from '@/components/shell/RailHere';
 import { weeklyMetricLabel } from '@/lib/weeklyLabels';
 import ClanLink from '@/components/ClanLink';
 import { CompetitionTabs } from '@/components/weekly/CompetitionFeed';
@@ -67,13 +67,13 @@ export default async function WeeklyLayout({
 
   return (
     <div className="lg:flex lg:gap-6">
-      {!staffTabs && (
-        <AdminSidebar
-          scope="event"
-          groups={rail}
-          header={{ title: comp.title, subtitle: `${weeklyBadge(comp.type, comp.hunt)}, ${weeklyMetricLabel(comp.type, comp.metric)}` }}
-        />
-      )}
+      {/* Where you are, at the top of the side panel (lib/railHere: one row, always). */}
+      <RailHere
+        title={comp.title}
+        note={stage === 'wrap' ? 'ended' : stage === 'run' ? 'live' : 'upcoming'}
+        rows={[{ href: `/admin/events/weekly/${id}`, label: 'Overview', count: 0, attn: false }]}
+        groups={staffTabs ? undefined : rail}
+      />
       <div className="flex-1 min-w-0">
       <ClanLink
         href="/admin/events"

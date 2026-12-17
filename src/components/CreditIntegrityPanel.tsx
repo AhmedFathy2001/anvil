@@ -80,7 +80,7 @@ function signalText(s: Signal): { tag: string; text: string; weight: number } {
  * and after. Silent when there is nothing to say: an honest board shows no panel at all, so the panel
  * appearing is itself the signal. Each row is a reason to open the tile and look, not a verdict.
  */
-export default function CreditIntegrityPanel({ eventId }: { eventId: number }) {
+export default function CreditIntegrityPanel({ eventId, onCount }: { eventId: number; /** How many rows it shows (Manage's Needs a look bar). */ onCount?: (n: number) => void }) {
   const [flags, setFlags] = useState<Flag[] | null>(null);
   const [signals, setSignals] = useState<Signal[]>([]);
   const [busy, setBusy] = useState<number | null>(null);
@@ -123,10 +123,15 @@ export default function CreditIntegrityPanel({ eventId }: { eventId: number }) {
     .filter((r) => r.weight > 1 || (count.get(r.s.playerId) ?? 0) > 1)
     .sort((a, b) => b.weight - a.weight || a.s.rsn.localeCompare(b.s.rsn));
 
+  const total = (flags?.length ?? 0) + shown.length;
+  useEffect(() => {
+    onCount?.(total);
+  }, [onCount, total]);
+
   if (!flags || (flags.length === 0 && shown.length === 0)) return null;
 
   return (
-    <section className="border border-yellow-500/40 rounded-xl bg-card-bg p-5">
+    <section id="credit-checks" className="scroll-mt-24 border border-yellow-500/40 rounded-xl bg-card-bg p-5">
       <h2 className="text-lg font-bold mb-1 flex items-center gap-2">
         <span className="w-1 h-5 bg-gold rounded-full" />
         Credits &amp; players to check

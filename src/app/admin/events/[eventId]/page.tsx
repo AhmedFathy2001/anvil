@@ -28,6 +28,7 @@ import { requireAdminPath } from '@/lib/adminGuard';
 import { runEventGuideFor } from '@/lib/runEventGuide';
 import { hasBingoChannel } from '@/lib/discord';
 import { isFriendsHost } from '@/lib/friendEventRules';
+import { needsALookFor } from '@/lib/needsALookDb';
 
 export const dynamic = 'force-dynamic';
 
@@ -106,6 +107,16 @@ export default async function EventOverviewPage({
   // Only before the start is there a Discord test to offer.
   const discordReady = stage === 'build' ? await hasBingoChannel(clan.id).catch(() => false) : false;
 
+  // While it runs: Manage's "Needs a look" bar (lib/needsALook).
+  const needsLook =
+    stage === 'run'
+      ? await needsALookFor(
+          event,
+          { pendingSignups: counts.pendingSignups, teams: eventTeams, tiles: eventTiles, completions: eventCompletions },
+          renderedAt,
+        ).catch(() => [])
+      : [];
+
   const held = stage === 'build' && counts.blockers.length > 0 && event.startHoldNotified === 1;
 
   return (
@@ -142,6 +153,7 @@ export default async function EventOverviewPage({
         outRounds={outRounds}
         guide={guide}
         discordReady={discordReady}
+        needsLook={needsLook}
         showChecklist={stage !== 'build' || !modes?.edit || !!modes.editLocked}
         // Once it's over: the zip, and when its proof images leave storage (lib/eventMediaRetention).
         archive={stage === 'wrap' ? <EventArchiveCard event={clientEvent(event)} now={renderedAt} /> : null}
