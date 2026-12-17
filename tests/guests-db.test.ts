@@ -71,6 +71,20 @@ test('a leaver the sync marked waiting is listed, and staff keep or remove them'
   assert.equal((await G.decideLeaver(clanId, waiting, 'keep', staffUser)).ok, false, 'decided once');
 });
 
+test('a banned leaver cannot be kept as a guest, only removed', async () => {
+  const now = new Date().toISOString();
+  const id = await seat('Banned1', { kind: 'member', left: now });
+  await db.insert(s.clanAuditLog).values({ clanId, clanMemberId: id, eventType: 'left', newValue: JSON.stringify({ waiting: true }) });
+  const m = await db.query.clanMemberships.findFirst({ where: eq(s.clanMemberships.id, id) });
+  const acc = await db.query.accounts.findFirst({ where: eq(s.accounts.id, m!.accountId) });
+  await db.insert(s.clanBans).values({ clanId, playerId: acc!.playerId! });
+  const res = await G.decideLeaver(clanId, id, 'keep', staffUser);
+  assert.equal(res.ok, false);
+  const after1 = await db.query.clanMemberships.findFirst({ where: eq(s.clanMemberships.id, id) });
+  assert.notEqual(after1?.leftAt, null, 'still gone');
+  assert.deepEqual(await G.decideLeaver(clanId, id, 'remove', staffUser), { ok: true });
+});
+
 test('guests who only came for an event are listed, and ending one makes them that event’s player', async () => {
   const [ev] = await db.insert(s.events).values({ clanId, name: 'Summer Bingo', boardSize: 5 }).returning();
   const visitor = await seat('Visitor', { kind: 'guest', source: 'application' });

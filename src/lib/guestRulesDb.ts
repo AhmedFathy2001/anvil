@@ -12,6 +12,7 @@ import { and, desc, eq, gte, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { clanAuditLog, clanMemberships, clanRoster, eventSignups, events } from '@/db/schema';
 import { getSetting } from '@/lib/settings';
+import { isBannedFromClan } from '@/lib/clanBans';
 import { makeEventPlayer } from '@/lib/eventPlayers';
 import { notPractice } from '@/lib/practiceScope';
 import { LEAVER_KEY, LEFT_IN_GAME_DAYS, OUTSIDERS_KEY, parseLeaverPolicy, parseOutsiders, type LeaverPolicy, type OutsidersMode } from '@/lib/guestRules';
@@ -29,6 +30,7 @@ export interface LeftInGame {
   rsn: string;
   rank: string | null;
   leftAt: string;
+  playerId: number | null;
 }
 
 /** Seats waiting under "Left in game", most recent first. */
@@ -36,7 +38,7 @@ export async function leftInGame(clanId: number): Promise<LeftInGame[]> {
   const since = new Date(Date.now() - LEFT_IN_GAME_DAYS * 86_400_000).toISOString();
   // clan-scope: this clan -- its own departed roster seats.
   const rows = await db
-    .select({ seatId: clanRoster.id, rsn: clanRoster.rsn, rank: clanRoster.rank, leftAt: clanRoster.leftAt })
+    .select({ seatId: clanRoster.id, rsn: clanRoster.rsn, rank: clanRoster.rank, leftAt: clanRoster.leftAt, playerId: clanRoster.playerId })
     .from(clanRoster)
     .where(
       and(
@@ -53,7 +55,7 @@ export async function leftInGame(clanId: number): Promise<LeftInGame[]> {
       ),
     )
     .orderBy(desc(clanRoster.leftAt));
-  return rows.map((r) => ({ seatId: r.seatId, rsn: r.rsn, rank: r.rank, leftAt: r.leftAt! }));
+  return rows.map((r) => ({ seatId: r.seatId, rsn: r.rsn, rank: r.rank, leftAt: r.leftAt!, playerId: r.playerId ?? null }));
 }
 
 export async function leftInGameCount(clanId: number): Promise<number> {
@@ -74,6 +76,8 @@ export async function decideLeaver(
   const waiting = (await leftInGame(clanId)).find((l) => l.seatId === seatId);
   if (!waiting) return { ok: false, error: 'Already decided, or not waiting any more.' };
   if (decision === 'keep') {
+    // A ban outranks Keep: banning ends every seat, and keeping one would let the person back in.
+    if (await isBannedFromClan(clanId, waiting.playerId)) return { ok: false, error: 'They are banned from the clan. Lift the ban first.' };
     await db.update(clanMemberships).set({ kind: 'guest', leftAt: null }).where(and(eq(clanMemberships.id, seatId), eq(clanMemberships.clanId, clanId)));
   } else {
     await db.update(clanMemberships).set({ source: 'manual' }).where(and(eq(clanMemberships.id, seatId), eq(clanMemberships.clanId, clanId)));
