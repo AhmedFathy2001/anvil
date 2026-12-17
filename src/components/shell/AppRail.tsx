@@ -521,7 +521,11 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
       )}
 
       {/* ANVIL, FOLDED. Last, so opening it moves nothing above. */}
-      {(clan || inPlatform) && <AnvilFold live={recording ? liveCount : 0}>{anvilRows}</AnvilFold>}
+      {(clan || inPlatform) && (
+        <AnvilFold live={recording ? liveCount : 0} here={here} inside={[...ANVIL_FOLD_PATHS, ...(staff?.guide ? [staff.guide.href] : [])].some((p) => under(here, p))}>
+          {anvilRows}
+        </AnvilFold>
+      )}
     </>
   );
 
@@ -727,16 +731,31 @@ function PlatformBox({ role, badges, here }: { role: string; badges: Record<stri
  * Anvil's own pages, folded to one row (Clan Hall, records, help). Remembered open or shut on this
  * device. A stream going on shows on the row while it is shut.
  */
-function AnvilFold({ live, children }: { live: number; children: React.ReactNode }) {
-  // Shut on the server and until this device says otherwise (it is last, so opening moves nothing).
-  const open = useSyncExternalStore(subscribeFold, () => readFold() === 'open', () => false);
-  const toggle = () => writeFold(open ? 'shut' : 'open');
+/** Pages in the fold: on one of them it opens, with that page lit, whatever this device remembers. */
+const ANVIL_FOLD_PATHS = ['/clans', '/leaderboard', '/challenges', '/replays', '/live', '/guide', '/supporter'];
+
+function AnvilFold({ live, here, inside, children }: { live: number; here: string; inside: boolean; children: React.ReactNode }) {
+  // Shut on the server and until this device says otherwise (it is last, so opening moves nothing),
+  // except on its own pages: there it is open from the first paint, so the page you are on is lit.
+  const remembered = useSyncExternalStore(subscribeFold, () => readFold() === 'open', () => false);
+  // Shutting it on one of its own pages holds for that page only, like the drawer.
+  const [shutOn, setShutOn] = useState<string | null>(null);
+  const open = remembered || (inside && shutOn !== here);
+  const toggle = () => {
+    if (open) {
+      writeFold('shut');
+      if (inside) setShutOn(here);
+    } else {
+      setShutOn(null);
+      writeFold('open');
+    }
+  };
   return (
     <div className="flex flex-col gap-px border-t border-card-border-soft pt-2">
-      <button type="button" onClick={toggle} aria-expanded={open} className={`${rowClass(false)} w-full text-left`}>
+      <button type="button" onClick={toggle} aria-expanded={open} data-testid="rail-anvil-fold" className={`${rowClass(false)} w-full text-left`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/icon-48.png" alt="" width={18} height={18} className="shrink-0 rounded" />
-        <span className="shrink-0">Anvil</span>
+        <span className={`shrink-0 ${inside && !open ? 'text-gold' : ''}`}>Anvil</span>
         <span className="min-w-0 flex-1 truncate text-right text-[11px] text-text-dim">{open ? '' : 'Clan Hall, records, help'}</span>
         {!open && live > 0 && <span aria-hidden className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent-red" title={`${live} streaming now`} />}
         <span aria-hidden className={`shrink-0 text-base leading-none text-text-dim transition-transform ${open ? 'rotate-90' : ''}`}>›</span>

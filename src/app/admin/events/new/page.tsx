@@ -21,7 +21,8 @@ import { getSetting } from '@/lib/settings';
 import { getCofferBalance } from '@/lib/coffer';
 import { bingoChannelReady } from '@/lib/discord';
 import { HCW_COFFER_SETTING_KEY } from '@/lib/competitionGame';
-import { FORMAT_GROUP_BLURB, findFormat, type FormatCard } from '@/lib/formatCatalog';
+import { findFormat, type FormatCard } from '@/lib/formatCatalog';
+import FormatGrid from './FormatGrid';
 
 export const dynamic = 'force-dynamic';
 
@@ -142,8 +143,6 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
   );
 }
 
-const GROUPS: FormatCard['group'][] = ['Team bingo', 'Game modes', 'Surprise tasks', 'Solo & ongoing'];
-
 /** "What are you running?" */
 function FormatPicker({ cards, hidden, creator = false, gap = null }: { cards: FormatCard[]; hidden: string[]; creator?: boolean; gap?: GapPrefill | null }) {
   const gapQuery = gap ? `&start=${gap.start}${gap.end ? `&end=${gap.end}` : ''}` : '';
@@ -174,66 +173,11 @@ function FormatPicker({ cards, hidden, creator = false, gap = null }: { cards: F
           <GuideLink href="/guide/formats#choose">Compare the formats</GuideLink>
         </p>
       </header>
-      <div className="space-y-9">
-        {GROUPS.map((group) => {
-          const inGroup = cards.filter((c) => c.group === group);
-          if (inGroup.length === 0) return null;
-          return (
-            <section key={group}>
-              <h2 className="display text-2xl font-semibold">{group}</h2>
-              <p className="text-text-muted mt-1 mb-4">{FORMAT_GROUP_BLURB[group]}</p>
-              <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-                {inGroup.map((c) => (
-                  <ClanLink
-                    key={c.key}
-                    href={`/admin/events/new?format=${c.key}${gapQuery}`}
-                    className={`relative overflow-hidden flex gap-4 items-start p-[18px] rounded-xl border transition-colors ${
-                      c.tag
-                        ? 'border-gold/45 bg-[radial-gradient(70%_90%_at_15%_20%,rgba(224,170,30,.14),transparent_70%)] bg-[#1a1411]'
-                        : 'border-[#2e251d] bg-[#18130f] hover:border-gold/35'
-                    }`}
-                  >
-                    {c.tag && <span aria-hidden="true" className="absolute inset-x-0 top-0 h-[3px] molten" />}
-                    <ItemSlot name={c.sprite} size={60} />
-                    <span className="min-w-0 flex flex-col gap-1.5">
-                      <span className="flex items-center gap-2">
-                        <span className="display text-xl font-semibold text-foreground">{c.name}</span>
-                        {c.tag && (
-                          <span className="text-[11px] font-semibold text-brown-dark bg-gold rounded-full px-2 py-px">{c.tag}</span>
-                        )}
-                      </span>
-                      <span className="text-[#d8cdb8] leading-snug">{c.how}</span>
-                      <span className="text-sm text-[#8f8270]">Good for {c.goodFor}</span>
-                    </span>
-                  </ClanLink>
-                ))}
-              </div>
-            </section>
-          );
-        })}
-        {!creator && (
-        <section>
-          <h2 className="display text-2xl font-semibold">Custom events</h2>
-          <p className="text-text-muted mt-1 mb-4">Nothing to track: a time, a place and who&rsquo;s going.</p>
-          <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
-            <ClanLink
-              href={gap ? `/admin/clan-events?start=${gap.start}` : '/admin/clan-events'}
-              className="flex gap-4 items-start p-[18px] rounded-xl border border-[#2e251d] bg-[#18130f] hover:border-gold/35 transition-colors"
-            >
-              <ItemSlot name="teleport" size={60} />
-              <span className="min-w-0 flex flex-col gap-1.5">
-                <span className="display text-xl font-semibold text-foreground">Clan event</span>
-                <span className="text-[#d8cdb8] leading-snug">
-                  A boss mass, a hangout or a drop party, once or every week. Posted to Discord and reminded before it starts, with
-                  optional sign-ups, entry fee, payouts and a survey.
-                </span>
-                <span className="text-sm text-[#8f8270]">Good for weekly masses and get-togethers</span>
-              </span>
-            </ClanLink>
-          </div>
-        </section>
-        )}
-      </div>
+      <FormatGrid
+        cards={cards}
+        gapQuery={gapQuery}
+        clanEventHref={creator ? null : gap ? `/admin/clan-events?start=${gap.start}` : '/admin/clan-events'}
+      />
       {hidden.length > 0 && (
         <p className="mt-9 text-sm text-text-muted">
           Switched off for this clan: {hidden.join(', ')}.{' '}
