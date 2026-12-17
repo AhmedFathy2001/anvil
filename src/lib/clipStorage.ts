@@ -4,7 +4,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clipRenders, clipStorageState, clips, replayAudioTracks, replaySessions, userNotices, type Clip } from '@/db/schema';
+import { clipRenders, clipReplays, clipStorageState, clips, replayAudioTracks, replaySessions, userNotices, type Clip } from '@/db/schema';
 import { storableClip } from '@/lib/clipFit';
 import {
   clipGraceOver,
@@ -95,6 +95,22 @@ async function usageRows(userIds: number[]): Promise<Map<number, { used: number;
     .where(and(inArray(clipRenders.userId, userIds), isNotNull(clipRenders.videoKey)))
     .groupBy(clipRenders.userId);
   for (const r of rendered) {
+    const u = out.get(r.userId) ?? { used: 0, pinned: 0 };
+    out.set(r.userId, { used: u.used + Number(r.used), pinned: u.pinned + Number(r.pinned) });
+  }
+  // Poster stills (lib/clipPoster): small, counted the same (pinned with their clip), never expired on their own.
+  const posters = await db
+    .select({
+      userId: clips.userId,
+      used: sql<string>`coalesce(sum(${clipReplays.posterBytes}), 0)`,
+      pinned: sql<string>`coalesce(sum(${clipReplays.posterBytes}) filter (where ${clips.pinnedAt} is not null), 0)`,
+    })
+    .from(clipReplays)
+    .innerJoin(clips, eq(clips.id, clipReplays.clipId))
+    // clan-scope: global -- a person's own poster stills, like their clip videos above.
+    .where(and(inArray(clips.userId, userIds), isNotNull(clipReplays.posterKey)))
+    .groupBy(clips.userId);
+  for (const r of posters) {
     const u = out.get(r.userId) ?? { used: 0, pinned: 0 };
     out.set(r.userId, { used: u.used + Number(r.used), pinned: u.pinned + Number(r.pinned) });
   }
@@ -266,8 +282,10 @@ export async function saveClipVideo(clip: Pick<Clip, 'id' | 'userId'>, upload: A
  * says so); otherwise the owner deleted the clip.
  */
 export async function dropClipVideo(clip: Pick<Clip, 'id' | 'userId' | 'videoKey' | 'posterKey'>, opts: { expired: boolean }, deps: ClipVideoDeps | null = clipVideoDeps()): Promise<void> {
-  // Its replay video (lib/clipRenders) goes with it: one clip, its videos together.
+  // Its replay video (lib/clipRenders) goes with it: one clip, its videos together. Its poster still
+  // (lib/clipPoster) goes only when the owner deletes the clip: an expired video's card keeps it.
   const hadRender = await dropClipRender(clip.id, deps);
+  if (!opts.expired) await dropClipPoster(clip.id, deps);
   const keys = clipVideoKeys(clip);
   if (keys.length === 0) {
     if (hadRender && opts.expired) await db.update(clips).set({ videoExpiredAt: new Date() }).where(eq(clips.id, clip.id));
@@ -280,6 +298,15 @@ export async function dropClipVideo(clip: Pick<Clip, 'id' | 'userId' | 'videoKey
     .update(clips)
     .set({ videoKey: null, posterKey: null, ...(opts.expired ? { videoExpiredAt: new Date() } : {}) })
     .where(eq(clips.id, clip.id));
+}
+
+/** A clip's poster still (lib/clipPoster): its object deleted, then forgotten. */
+export async function dropClipPoster(clipId: number, deps: ClipVideoDeps | null = clipVideoDeps()): Promise<void> {
+  const row = await db.query.clipReplays.findFirst({ where: eq(clipReplays.clipId, clipId), columns: { posterKey: true } });
+  if (!row?.posterKey) return;
+  if (deps) await deps.del([row.posterKey]);
+  else log.warn('clip-storage.drop-poster-no-bucket', { clipId });
+  await db.update(clipReplays).set({ posterKey: null, posterBytes: null }).where(eq(clipReplays.clipId, clipId));
 }
 
 /** A clip's replay video: its objects deleted, then its row. True when there was one. */

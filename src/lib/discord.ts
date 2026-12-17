@@ -380,15 +380,22 @@ export interface PostedWebhookMessage {
  */
 export async function postClipMessage(
   webhookUrl: string,
-  payload: { embed: Record<string, unknown>; attachment: { bytes: ArrayBuffer; filename: string } | null; clanId?: number | null },
+  payload: {
+    embed: Record<string, unknown>;
+    attachment: { bytes: ArrayBuffer; filename: string } | null;
+    clanId?: number | null;
+    /** Link buttons under it (the "Watch replay" link, lib/clipPosterRules watchReplayButton). */
+    components?: DiscordWebhookPayload['components'];
+  },
 ): Promise<{ ok: boolean; status: number; webhookUrl?: string; message?: PostedWebhookMessage }> {
-  const { embed, attachment, clanId } = payload;
+  const { embed, attachment, clanId, components } = payload;
   try {
     const payloadJson = JSON.stringify(
       stampEmbeds({
         ...(clanId != null ? await webhookIdentity(clanId) : {}),
         embeds: [embed as unknown as DiscordEmbed],
         allowed_mentions: { parse: [] },
+        ...(components?.length ? { components } : {}),
       }),
     );
     const result = await deliverWebhook(
@@ -396,11 +403,11 @@ export async function postClipMessage(
       () => {
         const form = new FormData();
         form.append('payload_json', payloadJson);
-        // No attachment: the embed alone (a replay video edited in later, lib/clipRenders).
+        // No attachment: the embed alone (its poster edited in later, lib/clipRenders).
         if (attachment) form.append('files[0]', new Blob([attachment.bytes]), attachment.filename);
         return { method: 'POST', body: form };
       },
-      { wait: true },
+      { wait: true, withComponents: !!components?.length },
     );
     if (!result.ok) {
       const text = result.response ? await result.response.text().catch(() => '') : '';
@@ -416,23 +423,24 @@ export async function postClipMessage(
 }
 
 /**
- * Put a video onto a clip message our webhook already posted without one (lib/clipRenders: the embed
- * went out first, the replay video follows): one PATCH to the webhook that owns the message, the embed
- * as it was, the file as its only attachment. Never fails over, never posts anew. `status` is Discord's
- * answer (413: too big for that server).
+ * Put a file onto a clip message our webhook already posted without it (lib/clipRenders: the embed went
+ * out first, its poster still, or a replay video drawn before renders stopped, follows): one PATCH to the
+ * webhook that owns the message, the embed as given, the file as its only attachment, and its link buttons
+ * again. Never fails over, never posts anew. `status` is Discord's answer (413: too big for that server).
  */
 export async function editClipMessageVideo(
   webhookUrl: string,
   messageId: string,
-  payload: { embed: Record<string, unknown>; attachment: { bytes: ArrayBuffer; filename: string } },
+  payload: { embed: Record<string, unknown>; attachment: { bytes: ArrayBuffer; filename: string }; components?: DiscordWebhookPayload['components'] },
 ): Promise<{ ok: boolean; status: number; message?: PostedWebhookMessage }> {
-  const { embed, attachment } = payload;
+  const { embed, attachment, components } = payload;
   try {
     const payloadJson = JSON.stringify(
       stampEmbeds({
         embeds: [embed as unknown as DiscordEmbed],
         attachments: [{ id: 0, filename: attachment.filename }],
         allowed_mentions: { parse: [] },
+        ...(components?.length ? { components } : {}),
       }),
     );
     const result = await deliverWebhook(
@@ -443,7 +451,7 @@ export async function editClipMessageVideo(
         form.append('files[0]', new Blob([attachment.bytes]), attachment.filename);
         return { method: 'PATCH', body: form, signal: AbortSignal.timeout(120_000) };
       },
-      { messageId },
+      { messageId, withComponents: !!components?.length },
     );
     if (!result.ok) {
       const text = result.response ? await result.response.text().catch(() => '') : '';
