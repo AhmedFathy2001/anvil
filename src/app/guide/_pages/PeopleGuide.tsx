@@ -7,7 +7,7 @@ import { paragraphs, rows, rt } from '../_i18n/rich';
 
 // Admin → People for the staff who work it: where a seat comes from (lib/guestAdmission admit, the
 // in-game roster sync in api/plugin/clan-sync, a hand-added seat), what the Roster tab's filters mean,
-// the two waiting queues and which tab each is on, the Who can join policy, and removing or banning.
+// the two waiting queues and which tab each is on, the Guests settings, and removing or banning.
 //
 // Section ids are also the Discord /setup outline (lib/discordGuides GUIDE_OUTLINES.people).
 export const PEOPLE_SECTIONS = ['roster', 'filters', 'review', 'policy', 'manual', 'removing', 'faq'] as const;

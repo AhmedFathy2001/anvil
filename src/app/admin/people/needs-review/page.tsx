@@ -11,6 +11,8 @@ import VerificationsClient, { type PendingMember } from './VerificationsClient';
 import ClaimRequestsClient from './ClaimRequestsClient';
 import GuideLink from '@/components/GuideLink';
 import { creatorAway } from '@/lib/creatorGuard';
+import { leftInGame } from '@/lib/guestRulesDb';
+import LeftInGameClient from './LeftInGameClient';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +23,7 @@ export default async function ClanNeedsReviewPage() {
   // In-game clans only (lib/creatorSpaces CREATOR_HIDDEN_ADMIN_PATHS).
   await creatorAway('/admin/people/needs-review');
   const clan = await requireClan();
-  const claimRequests = await pendingClaimRequests(clan.id);
+  const [claimRequests, leavers] = await Promise.all([pendingClaimRequests(clan.id), leftInGame(clan.id)]);
   const rows = await db
     .select({
       id: clanRoster.id,
@@ -83,6 +85,7 @@ export default async function ClanNeedsReviewPage() {
 
   return (
     <div>
+      <LeftInGameClient initial={leavers} />
       <ClaimRequestsClient items={claimItems} />
 
       <div className="mb-1.5 flex items-center gap-2.5">
