@@ -15,6 +15,7 @@ import { weeklyStatus } from '@/lib/weeklyStage';
 import { isFriendsHost } from '@/lib/friendEventRules';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { pendingClaimRequests } from '@/lib/claimRequests';
+import { leftInGameCount } from '@/lib/guestRulesDb';
 import { pendingUpdateCount } from '@/lib/guides';
 import { coHostedBoardLinks } from '@/lib/coHost';
 import { getClanFeatures } from '@/lib/clanFeatures';
@@ -112,7 +113,8 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
           .from(clanRoster)
           .where(and(eq(clanRoster.clanId, clan.id), eq(clanRoster.provisional, 1), isNull(clanRoster.leftAt), rosterClanSeat()))
           .then((r) => r[0]?.c ?? 0),
-    creator ? Promise.resolve(0) : pendingClaimRequests(clan.id).then((r) => r.length),
+    // Ownership claims, and leavers waiting under "Left in game" (lib/guestRulesDb): both are answered on Needs review.
+    creator ? Promise.resolve(0) : Promise.all([pendingClaimRequests(clan.id), leftInGameCount(clan.id)]).then(([r, left]) => r.length + left),
     canCheckProofs ? flaggedProofBoards(clan.id).then((b) => b.reduce((n, x) => n + x.count, 0)) : Promise.resolve(0),
     canHandleMoney && features.on('coffer')
       ? db

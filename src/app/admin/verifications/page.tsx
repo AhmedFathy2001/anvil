@@ -8,5 +8,5 @@ import { clanHref } from '@/lib/clanPath';
 // sat in here for months, imported across the tree as `../../users/UsersClient`, which made a
 // folder containing one redirect look like a live route.
 export default async function VerificationsRedirect() {
-  redirect(await clanHref('/admin/people/needs-review'));
+  redirect(await clanHref('/admin/people/joining'));
 }

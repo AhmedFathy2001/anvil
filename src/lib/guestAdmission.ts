@@ -8,6 +8,8 @@
 // So there is one function, `admit`, and every one of those paths calls it. What it does depends on
 // the clan's policy, and the policy is a decision the clan made rather than a default nobody chose.
 
+import { getSetting } from '@/lib/settings';
+import { OUTSIDERS_KEY, outsidersGetEventSeats, parseOutsiders } from '@/lib/guestRules';
 import { and, count, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -241,7 +243,10 @@ export async function approveRequest(
       : undefined;
   const host = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true, streaming: true } });
   let seatId: number;
-  if (reqEvent && seatsEventPlayers(host, reqEvent)) {
+  // A clan event's request is answered the same way unless the clan keeps its event players as
+  // guests (lib/guestRules): eventEntry files a per-event request only when they get an event seat.
+  const eventSeatsHere = reqEvent != null && (seatsEventPlayers(host, reqEvent) || outsidersGetEventSeats(host, parseOutsiders(await getSetting(clanId, OUTSIDERS_KEY))));
+  if (reqEvent && eventSeatsHere) {
     seatId = await seatEventPlayer({ clanId, eventId: reqEvent.id, accountId: req.accountId });
   } else {
     seatId = await findOrCreateSeat(clanId, req.accountId, { kind: 'guest', source: 'application' });

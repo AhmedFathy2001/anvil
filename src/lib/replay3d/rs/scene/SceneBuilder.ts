@@ -461,12 +461,11 @@ export class SceneBuilder {
                 const sceneX = localX + offsetX;
                 const sceneY = localY + offsetY;
 
-                if (
-                    sceneX > 0 &&
-                    sceneY > 0 &&
-                    sceneX < scene.sizeX - 1 &&
-                    sceneY < scene.sizeY - 1
-                ) {
+                // The client takes locs standing anywhere but on its scene's outermost ring, which
+                // an instance built here already leaves out (planner.ts instanceBounds): every tile
+                // of the scene. Leaving out this scene's own edge too dropped the locs on the
+                // client's first and last rows inside it.
+                if (sceneX >= 0 && sceneY >= 0 && sceneX < scene.sizeX && sceneY < scene.sizeY) {
                     let transformedLevel = level;
                     if ((scene.tileRenderFlags[1][sceneX][sceneY] & 2) === 2) {
                         transformedLevel = level - 1;
@@ -517,7 +516,9 @@ export class SceneBuilder {
         }
         let startX: number;
         let endX: number;
-        if (tileX + sizeX <= scene.sizeX) {
+        // Centred on its footprint while that lies in the scene or reaches the one tile past it a
+        // loc may (Scene.LOC_OVERHANG): the heights reach that far.
+        if (tileX + sizeX <= scene.sizeX + Scene.LOC_OVERHANG) {
             startX = (sizeX >> 1) + tileX;
             endX = ((sizeX + 1) >> 1) + tileX;
         } else {
@@ -527,7 +528,7 @@ export class SceneBuilder {
 
         let startY: number;
         let endY: number;
-        if (tileY + sizeY <= scene.sizeY) {
+        if (tileY + sizeY <= scene.sizeY + Scene.LOC_OVERHANG) {
             startY = (sizeY >> 1) + tileY;
             endY = tileY + ((sizeY + 1) >> 1);
         } else {

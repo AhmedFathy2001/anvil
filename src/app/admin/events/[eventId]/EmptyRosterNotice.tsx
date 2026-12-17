@@ -34,7 +34,7 @@ export default async function EmptyRosterNotice({ clanId, eventId, entry }: { cl
       </p>
       <div className="mt-2 flex flex-wrap gap-4">
         {policy === 'approval' && (
-          <ClanLink href="/admin/people/access" className="font-semibold text-gold hover:underline">
+          <ClanLink href="/admin/people/joining#guests" className="font-semibold text-gold hover:underline">
             Let anyone in as a guest &rarr;
           </ClanLink>
         )}

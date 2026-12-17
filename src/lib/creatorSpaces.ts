@@ -109,6 +109,9 @@ export const CREATOR_HIDDEN_ADMIN_PATHS = [
   '/admin/setup',
   '/admin/people/needs-review',
   '/admin/people/access',
+  // Manage members' Joining and Ranks & points tabs (the old Needs review, Trials, Guests, Rank-ups and Clan points).
+  '/admin/people/joining',
+  '/admin/people/ranks-points',
   '/admin/verifications',
   '/admin/clan/needs-review',
   '/admin/clan/policy',

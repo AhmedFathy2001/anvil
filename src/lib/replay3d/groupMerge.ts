@@ -28,6 +28,7 @@
  */
 import { chatWithTime as withTime } from './hud/chatbox';
 import { lookKeyOf } from './planner';
+import { CHAT_LINE_KEYS, filterChatLines } from './chatLines';
 
 export const TICK_MS = 600;
 export const CYCLES_PER_TICK = 30;
@@ -375,7 +376,7 @@ export interface MergedReplay {
   ticks: number[];
 }
 
-const TRANSIENT = ['xp', 'chat', 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la'];
+const TRANSIENT = ['xp', ...CHAT_LINE_KEYS, 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la'];
 const CHAT_KEEP = 50;
 const plain = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
@@ -432,12 +433,15 @@ export function mergeForPov(tapes: readonly GroupTape[], al: GroupAlign, povId: 
   // The POV's HUD before the window, folded into the first frame.
   let hud: Record<string, unknown> = {};
   let chat: unknown[] = [];
+  // How the chat box drew the carried lines (cp: they match by type, name and text, the time aside).
+  let drawn: unknown[] = [];
   let i = 0;
   for (; i < pov.frames.length && pov.ticks[i] + sp < from; i++) {
     const ui = plain(pov.frames[i][5]);
     if (!ui) continue;
     hud = { ...hud, ...ui };
     if (Array.isArray(ui.chat)) chat = [...chat, ...ui.chat.map((l) => withTime(l, pov.frames[i][0] as number))].slice(-CHAT_KEEP);
+    if (Array.isArray(ui.cp)) drawn = [...drawn, ...ui.cp].slice(-CHAT_KEEP);
   }
   let base: Frame | null = i > 0 ? pov.frames[i - 1] : null;
   let gc = base ? num(base[6]) : null;
@@ -473,6 +477,7 @@ export function mergeForPov(tapes: readonly GroupTape[], al: GroupAlign, povId: 
       const ui = plain(out[5]);
       const first: Record<string, unknown> = { ...state, ...(ui ?? {}) };
       if (chat.length) first.chat = [...chat, ...(Array.isArray(ui?.chat) ? ui!.chat : [])].slice(-CHAT_KEEP);
+      if (drawn.length) first.cp = [...drawn, ...(Array.isArray(ui?.cp) ? ui!.cp : [])].slice(-CHAT_KEEP);
       out[5] = first;
     }
     frames.push(out);
@@ -524,8 +529,9 @@ export function stripPlayer(frames: Frame[], key: string | readonly string[] | n
     if (ui) {
       const pi = plain(ui.pi);
       if (pi) for (const pk of Object.keys(pi)) if (keys.has(pk)) delete pi[pk];
-      if (who && Array.isArray(ui.chat)) ui.chat = ui.chat.filter((l) => !(Array.isArray(l) && typeof l[1] === 'string' && normName(l[1]) === who));
     }
+    // Their lines in every chat-like list (chat, and the drawn copies in cp by the sender or the drawn name), in-between changes too.
+    if (who) filterChatLines([f], (l, k) => !((typeof l[1] === 'string' && normName(l[1]) === who) || (k === 'cp' && typeof l[3] === 'string' && normName(l[3]) === who)));
     if (!keys.size) continue;
     if (Array.isArray(f[2])) {
       const before = (f[2] as Actor[]).length;

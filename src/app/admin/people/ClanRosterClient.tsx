@@ -249,7 +249,7 @@ function Composition({
         {counts.review > 0 && (
           /* Points at the QUEUE rather than filtering this table: the decisions live there. */
           <ClanLink
-            href="/admin/people/needs-review"
+            href="/admin/people/joining"
             className="text-xs px-2.5 py-1 rounded-full bg-yellow-500/15 text-yellow-400 border border-yellow-500/30 hover:bg-yellow-500/25 transition-colors whitespace-nowrap"
           >
             {counts.review} waiting on review
@@ -1580,7 +1580,7 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
             <p className="text-text-muted text-sm mb-4">
               {roleTarget.userId
                 ? roleTarget.provisional
-                  ? `${roleTarget.rsn} has linked this character but hasn't been checked yet. The role applies once a moderator approves them under Needs review.`
+                  ? `${roleTarget.rsn} has linked this character but hasn't been checked yet. The role applies once a moderator approves them on Joining.`
                   : `${roleTarget.rsn} is already linked and checked — the role applies as soon as you save.`
                 : `Saves a role for ${roleTarget.rsn}. They get it automatically the first time they sign in and link this character.`}
             </p>

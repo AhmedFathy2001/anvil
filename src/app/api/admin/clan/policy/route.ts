@@ -11,6 +11,7 @@ import { getSettingMap, setSetting } from '@/lib/settings';
 import { forgetLinkCards } from '@/lib/ogKit';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 import { visibilityChangeVerdict } from '@/lib/streamingSwitch';
+import { LEAVER_KEY, OUTSIDERS_KEY, isLeaverPolicy, isOutsidersMode, parseLeaverPolicy, parseOutsiders } from '@/lib/guestRules';
 
 /**
  * Who may see this clan, and how somebody gets in.
@@ -39,13 +40,16 @@ export async function GET() {
     where: eq(clans.id, clan.id),
     columns: { visibility: true, guestPolicy: true },
   });
-  const settings = await getSettingMap(clan.id, [SHOWCASE]);
+  const settings = await getSettingMap(clan.id, [SHOWCASE, OUTSIDERS_KEY, LEAVER_KEY]);
 
   return NextResponse.json({
     visibility: row?.visibility ?? 'public',
     guestPolicy: row?.guestPolicy ?? 'approval',
     // Absent means on — the same default getPublicShowcase applies.
     listed: (settings.get(SHOWCASE) || 'on') !== 'off',
+    // lib/guestRules: both settings rows, with their defaults when absent.
+    outsiders: parseOutsiders(settings.get(OUTSIDERS_KEY)),
+    leavers: parseLeaverPolicy(settings.get(LEAVER_KEY)),
   });
 }
 
@@ -91,6 +95,15 @@ export async function PATCH(request: Request) {
     if ('visibility' in patch) forgetLinkCards();
   }
 
+  if ('outsiders' in body) {
+    if (!isOutsidersMode(body.outsiders)) return NextResponse.json({ error: 'Outsiders must be event or guest' }, { status: 400 });
+    await setSetting(clan.id, OUTSIDERS_KEY, body.outsiders);
+  }
+  if ('leavers' in body) {
+    if (!isLeaverPolicy(body.leavers)) return NextResponse.json({ error: 'Leavers must be ask, guest or remove' }, { status: 400 });
+    await setSetting(clan.id, LEAVER_KEY, body.leavers);
+  }
+
   if ('listed' in body) {
     await setSetting(clan.id, SHOWCASE, body.listed ? 'on' : 'off');
     // An unlisted clan drops out of /compare/clans, so its head-to-head cards go too.
@@ -109,8 +122,10 @@ export async function PATCH(request: Request) {
       newValue: JSON.stringify({
         ...patch,
         ...('listed' in body ? { listed: !!body.listed } : {}),
+        ...('outsiders' in body ? { outsiders: body.outsiders } : {}),
+        ...('leavers' in body ? { leavers: body.leavers } : {}),
       }),
-      notes: 'who may see the clan, and how guests get in',
+      notes: 'who may see the clan, and who plays with it as a guest',
     })
     .catch(() => {});
 

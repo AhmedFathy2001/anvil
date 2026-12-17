@@ -5,5 +5,5 @@ import { clanHref } from '@/lib/clanPath';
 // itself. Kept as a redirect: these links get pasted into Discord, and a 404 reads as "the thing is
 // gone" rather than "it moved".
 export default async function NeedsReviewRedirect() {
-  redirect(await clanHref('/admin/people/needs-review'));
+  redirect(await clanHref('/admin/people/joining'));
 }

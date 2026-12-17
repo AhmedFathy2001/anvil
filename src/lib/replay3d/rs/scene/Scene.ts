@@ -17,6 +17,11 @@ import { EntityTag, EntityType, getEntityTypeFromTag } from "./entity/EntityTag"
 export class Scene {
     static readonly MAX_LEVELS = 4;
     static readonly MAP_SQUARE_SIZE = 64;
+    /**
+     * Tiles a loc's footprint may reach past the scene's far edges (Scene.newLoc). The client's scene
+     * is one tile wider on each side than an instance's built here (planner.ts instanceBounds).
+     */
+    static readonly LOC_OVERHANG = 1;
 
     static readonly UNITS_LEVEL_HEIGHT = 240;
     static readonly UNITS_TILE_HEIGHT_BASIS = 8;
@@ -170,11 +175,15 @@ export class Scene {
         const endX = tileX + sizeX - 1;
         const endY = tileY + sizeY - 1;
 
-        for (let sx = startX; sx <= endX; sx++) {
-            for (let sy = startY; sy <= endY; sy++) {
-                if (sx < 0 || sy < 0 || sx >= this.sizeX || sy >= this.sizeY) {
-                    return false;
-                }
+        // A loc may reach LOC_OVERHANG tiles past the scene's far edges (its tiles out there are not
+        // kept): the client's scene runs one tile further than the one built here (planner.ts
+        // instanceBounds), and a big loc standing on its last row is drawn whole there (the Ocellus
+        // arena's floor wedges left holes in the floor where they were dropped).
+        if (startX < 0 || startY < 0 || endX >= this.sizeX + Scene.LOC_OVERHANG || endY >= this.sizeY + Scene.LOC_OVERHANG) {
+            return false;
+        }
+        for (let sx = startX; sx <= Math.min(endX, this.sizeX - 1); sx++) {
+            for (let sy = startY; sy <= Math.min(endY, this.sizeY - 1); sy++) {
                 const tile = this.tiles[level][sx][sy];
                 if (tile && tile.locs.length >= 5) {
                     return false;
@@ -197,8 +206,8 @@ export class Scene {
             endY,
         );
 
-        for (let sx = startX; sx <= endX; sx++) {
-            for (let sy = startY; sy <= endY; sy++) {
+        for (let sx = startX; sx <= Math.min(endX, this.sizeX - 1); sx++) {
+            for (let sy = startY; sy <= Math.min(endY, this.sizeY - 1); sy++) {
                 this.ensureTileExists(0, level, sx, sy);
 
                 this.tiles[level][sx][sy].locs.push(loc);
