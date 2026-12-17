@@ -6780,6 +6780,8 @@ export const clipReplays = pgTable('clip_replays', {
   ticks: integer('ticks'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   uploadedAt: timestamp('uploaded_at', { withTimezone: true }),
+  /** drizzle/0386. 'file': cut from a recording uploaded from a file (lib/replayFileRules), never proof. */
+  source: text('source'),
 });
 
 /**
@@ -6908,6 +6910,11 @@ export const replaySessions = pgTable(
     shareToMs: bigint('share_to_ms', { mode: 'number' }),
     /** drizzle/0384. The owner's title (lib/replayTitleRules); a kept stream's carries the stream's. Null: the default name. */
     title: text('title'),
+    /**
+     * drizzle/0386. 'file': some of it was uploaded from a file Anvil Reel kept on the player's PC (lib/replayFileImport),
+     * shown as "Uploaded from a file" and never counted as proof. Null: all of it came from the recorder.
+     */
+    source: text('source'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
