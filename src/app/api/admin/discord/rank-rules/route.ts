@@ -3,7 +3,8 @@ import { and, count, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clanRoster, clanStaff, users } from '@/db/schema';
-import { verifyAdmin } from '@/lib/auth';
+import { verifyAdmin, verifyUser } from '@/lib/auth';
+import { atLeast } from '@/lib/clanRoles';
 import { requireClan } from '@/lib/clanContext';
 import { refuseCreatorSpace } from '@/lib/creatorGuard';
 import { fetchGuildRoles } from '@/lib/discord-roles';
@@ -19,17 +20,22 @@ import {
   effectiveRankOrder,
   highestRank,
   normalizeRank,
+  parseRankNumbers,
   parseRankOrder,
   parseRankRules,
+  RANK_NUMBERS_KEY,
   type StaffSuggestion,
 } from '@/lib/rankRules';
+import { applyRankStaffRules } from '@/lib/rankStaffApply';
+import { mayAutoGrant } from '@/lib/rankStaffGrants';
 import { getSetting, setSetting } from '@/lib/settings';
 
 /**
  * Rank rules on the Roles page (lib/rankRules): which Discord role each in-game rank earns, the
- * clan's rank ladder that "or higher" reads, and the site-access suggestions waiting for an admin.
- * Site access is only ever SUGGESTED here; approving one goes through the ordinary staff route,
- * with its usual checks. Admins only.
+ * clan's rank ladder that "or higher" reads, and site access: an automatic rule gives and takes it
+ * back on its own (lib/rankStaffApply, after every roster sync and every save here); an "ask me" rule
+ * only suggests it, and approving goes through the ordinary staff route with its usual checks.
+ * Admins only.
  */
 
 /** Where someone's current grant sits on the suggestion scale. */
@@ -67,7 +73,9 @@ async function view(clanId: number) {
   // Site-access suggestions: linked members whose highest rank a rule says should have more access
   // than they hold now. Promotions only — a grant made by hand is never second-guessed downward.
   const suggestions: { userId: number; name: string; rank: string; current: StaffSuggestion; suggested: StaffSuggestion }[] = [];
-  if (rules.some((r) => r.staff !== 'none')) {
+  // Only "ask me" rules suggest; an automatic rule has already given what it gives.
+  const askRules = rules.filter((r) => !r.staffAuto);
+  if (askRules.some((r) => r.staff !== 'none')) {
     const seats = await db
       .select({ userId: users.id, name: users.displayName, rank: clanRoster.rank })
       .from(clanRoster)
@@ -86,7 +94,7 @@ async function view(clanId: number) {
     const grantOf = new Map(grants.map((g) => [g.userId, g]));
     for (const [userId, u] of byUser) {
       const top = highestRank(u.ranks, order);
-      const suggested = applyRankRules(rules, order, top).staff;
+      const suggested = applyRankRules(askRules, order, top).staff;
       const current = currentLevel(grantOf.get(userId));
       if (STAFF_LEVELS.indexOf(suggested) > STAFF_LEVELS.indexOf(current)) {
         suggestions.push({ userId, name: u.name, rank: top ?? '', current, suggested });
@@ -115,7 +123,8 @@ export async function GET() {
 
 /** { rules?, order?, remove? } — each saved when present. */
 export async function PUT(request: Request) {
-  if (!(await verifyAdmin())) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+  const session = await verifyUser();
+  if (!session || !atLeast(session.role, 'admin')) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   const clan = await requireClan();
   // Rank rules read the in-game roster's ranks; a creator space has none.
   const refused = refuseCreatorSpace(clan);
@@ -125,7 +134,31 @@ export async function PUT(request: Request) {
     if (Array.isArray(body.rules) && body.rules.length > MAX_RANK_RULES) {
       return NextResponse.json({ error: `At most ${MAX_RANK_RULES} rules.` }, { status: 400 });
     }
-    const rules = parseRankRules(body.rules);
+    // Stamp each rule with its rank's in-game number, so automatic access compares numbers and a
+    // title renamed in game later can't move it (lib/rankStaffGrants).
+    const numbers = parseRankNumbers(await getSetting(clan.id, RANK_NUMBERS_KEY));
+    const stored = new Map(parseRankRules(await getSetting(clan.id, RANK_RULES_KEY)).map((r) => [r.id, r]));
+    const rules = parseRankRules(body.rules).map((r) => ({ ...r, rankNum: numbers[r.rank] ?? null, autoBy: null as string | null }));
+    // WHO MAY MAKE ACCESS AUTOMATIC: only someone who could give that role by hand, so an automatic
+    // Admin rule needs the owner. The author's role is stored on the rule and caps what it gives
+    // (lib/rankStaffGrants mayAutoGrant). An automatic rule saved unchanged keeps its author, so an
+    // admin editing another rule doesn't trip over the owner's.
+    for (const r of rules) {
+      if (!r.staffAuto || r.staff === 'none') continue;
+      const was = stored.get(r.id);
+      if (was && was.staffAuto && was.autoBy && was.rank === r.rank && was.mode === r.mode && was.staff === r.staff) {
+        r.autoBy = was.autoBy;
+        r.rankNum = was.rankNum ?? r.rankNum;
+        continue;
+      }
+      if (!mayAutoGrant(session.role, r.staff)) {
+        return NextResponse.json(
+          { error: r.staff === 'admin' ? 'Only the owner can give Admin automatically.' : 'You can only make a role automatic if you could give it by hand.' },
+          { status: 403 },
+        );
+      }
+      r.autoBy = session.role;
+    }
     // Only roles the bot may safely automate (no admin / manage permissions, not bot-managed).
     const picked = rules.map((r) => r.roleId).filter((id): id is string => !!id);
     if (picked.length > 0) {
@@ -140,5 +173,7 @@ export async function PUT(request: Request) {
   }
   if (body.order !== undefined) await setSetting(clan.id, RANK_ORDER_KEY, JSON.stringify(parseRankOrder(body.order)));
   if (typeof body.remove === 'boolean') await setSetting(clan.id, RANK_RULES_REMOVE_KEY, body.remove ? 'true' : 'false');
+  // Automatic site access follows the rules as saved, now rather than at the next sync.
+  if (body.rules !== undefined || body.order !== undefined) await applyRankStaffRules(clan.id).catch(() => 0);
   return NextResponse.json(await view(clan.id));
 }
