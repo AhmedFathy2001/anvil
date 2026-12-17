@@ -120,6 +120,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
     'a character on any clan’s roster or event stays as an unclaimed name (as releaseCharacter leaves it) with its proof, Discord id, account hash, look and live stats cleared; a character on no clan record is deleted',
     ex('characters', 'id', 'rsn', 'previous_rsns', 'status', 'is_primary', 'account_type', 'verified_at', 'verification_method', 'claimed_at', 'created_at')),
   e('accounts', 'verified_by_user_id', 'user', 'detach', 'fk', 'who approved somebody else’s character'),
+  e('event_team_regions', 'picked_by', 'user', 'detach', 'fk', 'which captain picked a Point Hunt region for their team; the pick stays without a name on it'),
 
   // Per character. These say what happens for a character that STAYS on a clan record; a character
   // on no clan record is deleted outright and every one of these goes with it.

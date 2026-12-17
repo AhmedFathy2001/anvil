@@ -77,7 +77,10 @@ export async function getStatStandings(eventId: number, tileIds?: number[]): Pro
   const modes = countedModes(parseEventRules(eventRow?.rules));
 
   const statTiles = eventTiles
-    .filter((t) => t.trackedStat && t.statType && t.statGoal && (!tileIds || tileIds.includes(t.id)))
+    // A competitive 'most' stat tile ranks on its gains and may have no goal (lib/competeMore): the
+    // territory war starter's kill count regions are these, and without them here they never ranked.
+    // Asked for by id only (competeSettle), so the boards that list every stat tile are unchanged.
+    .filter((t) => t.trackedStat && t.statType && (t.statGoal || (tileIds && t.compete === 'most')) && (!tileIds || tileIds.includes(t.id)))
     .sort((a, b) => a.position - b.position);
 
   // Only drafted players (on a team) are tracked for stat gains.
@@ -202,7 +205,7 @@ export async function getStatStandings(eventId: number, tileIds?: number[]): Pro
       label: tile.label,
       statType: tile.statType!,
       trackedStatLabel: statLabel(tile.trackedStat, tile.statType),
-      statGoal: tile.statGoal!,
+      statGoal: tile.statGoal ?? 0,
       players: rows,
     };
   });

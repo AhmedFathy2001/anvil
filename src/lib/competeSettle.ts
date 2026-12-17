@@ -10,7 +10,7 @@ import { completions, events, submissions, teams, tiles } from '@/db/schema';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { canSeeTeamProgress } from '@/lib/standingsVisibility';
 import { eventBoardTiles } from '@/lib/comboSql';
-import { type CompeteMeasure, type CompeteRun, type CompeteStanding, isCompeteMeasure, lowerWins, parsePlaces, rankCompete, resultWords, runValue } from '@/lib/competeRules';
+import { type CompeteMeasure, type CompeteRun, type CompeteStanding, type CompeteWindow, gainInWindow, inCompeteWindow, isCompeteMeasure, lowerWins, parsePlaces, rankCompete, resultWords, runValue } from '@/lib/competeRules';
 import { formatGp } from '@/lib/itemPrices';
 import { buildRuns, type RunOut, type RunRef } from '@/lib/competeRuns';
 import { type ScoreRule, normalizeScoreRule, parseRunFacts, scoreSentence } from '@/lib/competeScore';
@@ -55,8 +55,10 @@ interface TileRuns {
   out: RunOut[];
 }
 
+export type { CompeteWindow } from '@/lib/competeRules';
+
 /** Each competitive tile's ranked runs: what the plugin measured (or staff set), never a typed-in web time. */
-async function competeRuns(eventId: number): Promise<TileRuns[]> {
+async function competeRuns(eventId: number, windows?: ReadonlyMap<number, CompeteWindow>): Promise<TileRuns[]> {
   const rows = await db
     .select({ id: tiles.id, compete: tiles.compete, trackingMode: tiles.trackingMode, scoring: tiles.scoring, conditions: tiles.conditions, tileType: tiles.tileType, statType: tiles.statType, trackedStat: tiles.trackedStat, itemRequirements: tiles.itemRequirements })
     .from(tiles)
@@ -70,7 +72,9 @@ async function competeRuns(eventId: number): Promise<TileRuns[]> {
     const gains = await getStatStandings(eventId, statTiles.map((t) => t.id));
     for (const t of statTiles) {
       const g = gains.find((x) => x.tileId === t.id);
-      statRuns.push({ tileId: t.id, measure: 'most', unit: competeUnit(t), solo: isSoloMode(t.trackingMode), rule: null, runs: statGainRuns(g?.players ?? []), out: [] });
+      const w = windows?.get(t.id);
+      const players = (g?.players ?? []).map((p) => ({ ...p, gained: gainInWindow(p.gained, p.playerId, w) }));
+      statRuns.push({ tileId: t.id, measure: 'most', unit: competeUnit(t), solo: isSoloMode(t.trackingMode), rule: null, runs: statGainRuns(players), out: [] });
     }
   }
   if (live.length === 0) return statRuns;
@@ -97,7 +101,8 @@ async function competeRuns(eventId: number): Promise<TileRuns[]> {
   return [...statRuns, ...live.map((t) => {
     const unit = competeUnit(t);
     const solo = isSoloMode(t.trackingMode);
-    const mine = runs.filter((r) => r.tileId === t.id && (r.source === 'plugin' || r.source === 'staff'));
+    const w = windows?.get(t.id);
+    const mine = runs.filter((r) => r.tileId === t.id && (r.source === 'plugin' || r.source === 'staff') && inCompeteWindow(ms(r.createdAt), w));
     // An item set counts each of its items up to the set's own number of it (lib/competeMore).
     const reqs = t.tileType === 'drop' ? (parseJson(t.itemRequirements) as { itemId: number; requiredAmount: number }[] | null) : null;
     if (t.compete === 'most' && Array.isArray(reqs) && reqs.length) {
@@ -127,9 +132,12 @@ function parseJson(s: string | null): unknown {
   }
 }
 
-/** Every competitive tile on the event's board, with each team's best result, leader first. */
-export async function competeStandings(eventId: number): Promise<CompeteTile[]> {
-  return (await competeRuns(eventId)).map((t) => ({ tileId: t.tileId, measure: t.measure, unit: t.unit, rule: t.rule, standings: rankCompete(t.measure, t.runs, t.solo), out: t.out }));
+/**
+ * Every competitive tile on the event's board, with each team's best result, leader first. A tile
+ * in `windows` counts only what was done in its window (lib/gameModes/territory rotation).
+ */
+export async function competeStandings(eventId: number, windows?: ReadonlyMap<number, CompeteWindow>): Promise<CompeteTile[]> {
+  return (await competeRuns(eventId, windows)).map((t) => ({ tileId: t.tileId, measure: t.measure, unit: t.unit, rule: t.rule, standings: rankCompete(t.measure, t.runs, t.solo), out: t.out }));
 }
 
 /**

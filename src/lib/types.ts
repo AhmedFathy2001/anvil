@@ -126,6 +126,8 @@ export interface Tile extends TileRevealState {
   compete?: string | null;
   /** First to finish (0321): only the first team to finish it scores it. Stored 0/1; true/false in the editor. */
   firstOnly?: number | boolean | null;
+  /** Point Hunt region unlocks (lib/regionUnlocks): the region set by hand, or null = auto. */
+  region?: string | null;
   /** A 'score' tile's weights, JSON (lib/competeScore). */
   scoring?: string | null;
   /** Points by place, JSON ([5,3,1]). */

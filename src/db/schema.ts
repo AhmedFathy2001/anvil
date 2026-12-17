@@ -1085,6 +1085,11 @@ export const tiles = pgTable('tiles', {
   // filter tasks by boss/skill/category in the RuneLite plugin's collection-log tab.
   // NULL = uncategorised.
   category: text('category'),
+  // POINT HUNT REGION UNLOCKS (events.rules.regionUnlocks, lib/regionUnlocks): the region this tile
+  // belongs to, set by hand in the tile drawer: a territory region key (lib/gameModes/territoryMap) or
+  // 'anywhere'. NULL = auto, read from the tile's boss / raid / activity (autoRegion), Anywhere when
+  // nothing maps. Ignored on a board without region unlocks.
+  region: text('region'),
   // Point weight for this tile in a 'points'-scoring event (ignored when the
   // event's scoringMode is 'tiles'). Harder tiles carry more points. Defaults to
   // 1 so a points event behaves like a tile-count event until weights are set.
@@ -1449,6 +1454,21 @@ export const snakesTeams = pgTable('snakes_teams', {
 }, (table) => [
   uniqueIndex('snakes_teams_team_unique').on(table.teamId),
   index('snakes_teams_event_idx').on(table.eventId),
+]);
+
+// POINT HUNT REGION UNLOCKS (events.rules.regionUnlocks, lib/regionUnlocks): the regions a team has
+// opened. One row per (team, region); permanent once picked. The starting region is a row too when
+// teams pick it; under "Everyone starts in Misthalin" Misthalin is implied and never stored.
+export const eventTeamRegions = pgTable('event_team_regions', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  teamId: integer('team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  region: text('region').notNull(),
+  unlockedAt: text('unlocked_at').notNull(),
+  pickedBy: integer('picked_by').references(() => users.id, { onDelete: 'set null' }),
+}, (table) => [
+  uniqueIndex('event_team_regions_team_region_unique').on(table.teamId, table.region),
+  index('event_team_regions_event_idx').on(table.eventId),
 ]);
 
 // What happened in a game mode, for the board's feed, Discord and the recap: a shot, a sink, a

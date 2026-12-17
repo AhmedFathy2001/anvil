@@ -39,6 +39,21 @@ function timeLeft(fromMs: number, toIso: string | null): string | null {
   return parts.length ? parts.slice(0, 2).join(' ') : 'moments';
 }
 
+/** "7h 12m" to a moment: the rotation timer. */
+function shortLeft(fromMs: number, toIso: string | null): string | null {
+  if (!toIso) return null;
+  const mins = Math.max(0, Math.round((Date.parse(toIso) - fromMs) / 60_000));
+  const h = Math.floor(mins / 60);
+  return h ? `${h}h ${mins % 60}m` : `${mins}m`;
+}
+
+/** A pool tile's label without its region's name in front ("Kourend: fastest Hydra" → "fastest Hydra"). */
+function tileShort(label: string | null, region: string): string | null {
+  if (!label) return null;
+  const name = regionName(region);
+  return label.startsWith(`${name}: `) ? label.slice(name.length + 2) : label;
+}
+
 function ago(iso: string, nowMs: number): string {
   const m = Math.max(0, Math.round((nowMs - Date.parse(iso)) / 60_000));
   if (m < 1) return 'now';
@@ -141,6 +156,8 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ type: 'error' | 'ok'; text: string } | null>(null);
   const [staffTeam, setStaffTeam] = useState('');
+  // Rotating regions: the map shows today's tiles, or tomorrow's.
+  const [day, setDay] = useState<'today' | 'tomorrow'>('today');
 
   const load = useCallback(async () => {
     try {
@@ -267,6 +284,10 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
   const live = view.phase === 'live';
   const setup = view.phase === 'setup';
   const ended = view.phase === 'ended';
+  const rot = view.rotation;
+  const tom = !!rot && day === 'tomorrow';
+  // 'open' rotation: tomorrow, every region on a new tile starts unheld.
+  const opensTomorrow = (r: TerritoryRegionView | undefined) => tom && rot?.onRotate === 'open' && !!r?.tomorrow && r.tomorrow.tileId !== r.tileId;
   const focusRegion = view.focus?.region ? regionOf.get(view.focus.region) ?? null : null;
   const voice = view.viewer;
 
@@ -354,6 +375,15 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
           <h2 className="mt-1 font-serif text-2xl font-bold sm:text-3xl">War for Gielinor</h2>
           {subline && <p className="mt-1 text-sm text-text-muted">{subline}</p>}
         </div>
+        {rot && (
+          <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+            <div className="rounded-xl border border-[#5a4526] bg-[#2a2117] px-3 py-2">
+              <div className="text-[11px] text-[#d8cbb3]">Next rotation in</div>
+              <div className="text-base font-bold text-gold-light sm:text-lg">{shortLeft(nowMs, rot.nextAt) ?? 'No more rotations'}</div>
+            </div>
+            {days && <Stat label="War day" value={`${setup ? 0 : Math.min(rot.day, days)} of ${days}`} />}
+          </div>
+        )}
         {myTeam && !setup && (
           <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto">
             <Stat label="Regions held" value={`${myTeam.regions ?? 0} of ${regionsInPlay.length}`} />
@@ -376,7 +406,9 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
           {[
             {
               title: 'Win a region',
-              body: `Every region has one challenge, like "${view.regions.find((r) => r.tileLabel)?.tileLabel ?? 'Fastest Vorkath kill'}". The team with the best result holds it. Your home region is yours from the start.${view.rules.flip === 'hourly' ? ' Regions change hands on the hour.' : ''}`,
+              body: rot
+                ? `Every region fights on one challenge at a time, like "${view.regions.find((r) => r.tileLabel)?.tileLabel ?? 'Fastest Vorkath kill'}", and moves to its next one every ${rot.hours} hours. The best result on today's tile holds it. Your home region is yours from the start.${view.rules.flip === 'hourly' ? ' Regions change hands on the hour.' : ''}`
+                : `Every region has one challenge, like "${view.regions.find((r) => r.tileLabel)?.tileLabel ?? 'Fastest Vorkath kill'}". The team with the best result holds it. Your home region is yours from the start.${view.rules.flip === 'hourly' ? ' Regions change hands on the hour.' : ''}`,
             },
             {
               title: 'Hold it to score',
@@ -404,6 +436,31 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr]">
         {/* The map */}
         <div className="min-w-0 space-y-2 lg:col-start-1 lg:row-start-1">
+          {rot && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div role="radiogroup" aria-label="Which tiles the map shows" className="flex gap-1 rounded-xl border border-card-border bg-card-bg p-1">
+                {(['today', 'tomorrow'] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    role="radio"
+                    aria-checked={day === d}
+                    onClick={() => setDay(d)}
+                    className={`min-h-11 rounded-lg px-4 text-sm font-bold ${day === d ? 'bg-gold text-brown-dark' : 'text-[#d8cbb3] hover:text-foreground'}`}
+                  >
+                    {d === 'today' ? 'Today' : 'Tomorrow'}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[13px] text-text-muted">
+                {tom
+                  ? rot.tomorrowAt
+                    ? `Tomorrow from ${new Date(rot.tomorrowAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}. ${rot.onRotate === 'open' ? 'Every region on a new tile opens up at the switch.' : 'Holders keep their regions until beaten.'}`
+                    : 'No switch before tomorrow: the tiles stay the same.'
+                  : `${setup ? 'Day 1' : `Day ${rot.day}`}. Pick a region to see its pool.`}
+              </span>
+            </div>
+          )}
           <div className="relative overflow-hidden rounded-xl border border-[#5a4526] bg-[#1d2a3a] shadow-[0_0_0_3px_#231c15]">
             <svg
               ref={svgRef}
@@ -484,7 +541,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                 if (!inPlay(r.key)) return <path key={r.key} d={r.path} fill="rgba(12,10,10,.62)" />;
                 return (
                   <g key={r.key}>
-                    {holder != null && (
+                    {holder != null && !opensTomorrow(v) && (
                       <path
                         d={r.path}
                         fill={colorOf(holder)}
@@ -494,7 +551,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                         className={attacked.has(r.key) ? 'terr-pulse' : undefined}
                       />
                     )}
-                    {holder != null && <path d={r.path} fill={colorOf(holder)} opacity={0.14} filter="url(#terr-soft)" />}
+                    {holder != null && !opensTomorrow(v) && <path d={r.path} fill={colorOf(holder)} opacity={0.14} filter="url(#terr-soft)" />}
                     {selected?.key === r.key && (
                       <>
                         <path d={r.path} fill="rgba(255,211,92,.10)" stroke="#ffd35c" strokeWidth={7} strokeOpacity={0.55} strokeLinejoin="round" filter="url(#terr-soft)" />
@@ -587,9 +644,14 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                 const isSel = selected?.key === r.key;
                 const underAttack = attacked.has(r.key) && !isSel;
                 const home = v?.homeTeamId != null && v.homeTeamId === holder;
-                const sub = setup
+                const holderSub = setup
                   ? v?.homeTeamId != null ? `${nameOf(v.homeTeamId)} home` : 'Open'
                   : v?.hidden ? 'Hidden' : holder != null ? `${nameOf(holder)}${home ? ', home' : ''}` : 'Unclaimed';
+                // Rotating: the badge names the tile it is fought on (today's, or tomorrow's).
+                const shownTile = rot && v ? (tom ? v.tomorrow : v.tileId != null ? { tileId: v.tileId, label: v.tileLabel, icon: v.icon } : null) : null;
+                const sub = rot ? tileShort(shownTile?.label ?? null, r.key) ?? holderSub : holderSub;
+                const opens = opensTomorrow(v);
+                const badgeIcon = rot ? shownTile?.icon ?? null : v?.icon ?? null;
                 const strip = setup && v?.homeTeamId != null ? colorOf(v.homeTeamId) : holder == null && !v?.hidden ? 'rgba(143,129,112,.45)' : c;
                 const [x, y] = r.at;
                 const bx = x - BADGE.w / 2;
@@ -599,7 +661,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                     key={r.key}
                     role="button"
                     tabIndex={0}
-                    aria-label={`${r.name}, ${sub}${underAttack ? ', under attack' : ''}`}
+                    aria-label={`${r.name}, ${rot ? `${sub}, ${holderSub}` : sub}${opens ? ', opens up' : ''}${underAttack ? ', under attack' : ''}`}
                     aria-pressed={isSel}
                     onClick={() => {
                       if (!moved.current) setSel(r.key);
@@ -619,22 +681,22 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                       <rect
                         x={bx} y={by} width={BADGE.w} height={BADGE.h} rx={10}
                         fill="#1c1714"
-                        stroke={isSel ? '#ffd35c' : underAttack ? ATTACKED : holder == null && !v?.hidden ? UNCLAIMED : c}
+                        stroke={isSel ? '#ffd35c' : underAttack ? ATTACKED : opens ? '#d8cbb3' : holder == null && !v?.hidden ? UNCLAIMED : c}
                         strokeWidth={isSel ? 4 : 2.5}
-                        strokeDasharray={underAttack || (holder == null && !v?.hidden && !setup) ? '7 5' : undefined}
+                        strokeDasharray={underAttack || opens || (holder == null && !v?.hidden && !setup) ? '7 5' : undefined}
                         style={{ filter: 'drop-shadow(0 6px 10px rgba(0,0,0,.55))' }}
                       />
-                      <rect x={bx + 1.5} y={by + 1.5} width={BADGE.w - 3} height={6} rx={3} fill={underAttack ? ATTACKED : strip} />
+                      <rect x={bx + 1.5} y={by + 1.5} width={BADGE.w - 3} height={6} rx={3} fill={underAttack ? ATTACKED : opens ? '#5a4526' : strip} />
                       <circle cx={x} cy={y - 15} r={18} fill="#141010" stroke="#332a22" strokeWidth={1.5} />
-                      {v?.icon ? (
+                      {badgeIcon ? (
                         // eslint-disable-next-line clan-scope/clan-prefix -- an svg picture from our image cache, not a link
-                        <image href={v.icon} x={x - 13} y={y - 28} width={26} height={26} preserveAspectRatio="xMidYMid meet" clipPath={`url(#terr-icon-${r.key})`} style={{ imageRendering: 'pixelated' }} />
+                        <image href={badgeIcon} x={x - 13} y={y - 28} width={26} height={26} preserveAspectRatio="xMidYMid meet" clipPath={`url(#terr-icon-${r.key})`} style={{ imageRendering: 'pixelated' }} />
                       ) : (
                         <text x={x} y={y - 9} textAnchor="middle" fontSize={16} fontWeight={700} fill="#b3a48c">{r.name[0]}</text>
                       )}
                       <text x={x} y={y + 18} textAnchor="middle" fontSize={14} fontWeight={800} fill="#f0e7d6">{r.name}</text>
-                      <text x={x} y={y + 33} textAnchor="middle" fontSize={11} fontWeight={600} fill={holder != null && !v?.hidden ? c : '#b3a48c'}>
-                        {sub.length > 20 ? `${sub.slice(0, 19)}…` : sub}
+                      <text x={x} y={y + 33} textAnchor="middle" fontSize={rot ? 10 : 11} fontWeight={600} fill={rot ? (tom ? '#ffd35c' : '#d8cbb3') : holder != null && !v?.hidden ? c : '#b3a48c'}>
+                        {rot ? (sub.length > 21 ? `${sub.slice(0, 20)}…` : sub) : sub.length > 20 ? `${sub.slice(0, 19)}…` : sub}
                       </text>
                     </g>
                   </g>
@@ -668,9 +730,9 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                 </button>
               )}
             </div>
-            <Legend view={view} className="pointer-events-none absolute bottom-2 right-2 hidden sm:flex" />
+            <Legend view={view} opens={tom && rot?.onRotate === 'open'} className="pointer-events-none absolute bottom-2 right-2 hidden sm:flex" />
           </div>
-          <Legend view={view} className="flex sm:hidden" />
+          <Legend view={view} opens={tom && rot?.onRotate === 'open'} className="flex sm:hidden" />
           {/* Region buttons: big tap targets on small screens */}
           <div className="flex gap-2 overflow-x-auto pb-1 sm:hidden" aria-label="Regions">
             {regionsInPlay.map((r) => (
@@ -831,7 +893,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
   );
 }
 
-function Legend({ view, className }: { view: TerritoryView; className: string }) {
+function Legend({ view, className, opens = false }: { view: TerritoryView; className: string; opens?: boolean }) {
   return (
     <div className={`${className} flex-wrap gap-x-3 gap-y-1 rounded-lg bg-[#141010]/85 px-3 py-1.5 text-[11px]`}>
       {view.teams.map((t) => (
@@ -842,7 +904,7 @@ function Legend({ view, className }: { view: TerritoryView; className: string })
       ))}
       <span className="flex items-center gap-1 text-text-muted">
         <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-text-muted" aria-hidden />
-        Unclaimed
+        {opens ? 'Opens up' : 'Unclaimed'}
       </span>
     </div>
   );
@@ -1234,7 +1296,7 @@ function RegionPanel({
       </div>
       <p className="text-xs text-text-muted">{r.content}</p>
       <div className="flex flex-col gap-1 rounded-lg border border-[#5a4526] bg-[#141010] p-3 text-sm">
-        <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted">Hold challenge</div>
+        <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted">{view.rotation ? 'Today’s tile' : 'Hold challenge'}</div>
         <div className="font-bold">{r.tileLabel ?? (r.tileId == null ? 'No challenge yet: the host maps one in the settings.' : 'Shown when the board is revealed.')}</div>
         {!setup && (
           <div>
@@ -1269,6 +1331,7 @@ function RegionPanel({
           </button>
         )}
       </div>
+      {view.rotation && r.pool && r.pool.length > 0 && <PoolList r={r} view={view} nameOf={nameOf} />}
       <div className="flex items-baseline justify-between gap-3 text-sm">
         <span className="text-text-muted">Worth</span>
         <strong>{perHour(r.worth)}</strong>
@@ -1370,5 +1433,49 @@ function RegionPanel({
         </div>
       )}
     </aside>
+  );
+}
+
+/** Rotating regions: the region's pool in the order it plays, today's tile and tomorrow's marked. */
+function PoolList({ r, view, nameOf }: { r: TerritoryRegionView; view: TerritoryView; nameOf: (id: number | null) => string }) {
+  const rot = view.rotation!;
+  const pool = r.pool ?? [];
+  const cur = r.poolIndex ?? 0;
+  const SHOW = 7;
+  const nextIdx = pool.length > 1 && r.tomorrow ? pool.findIndex((p, i) => i !== cur && p.tileId === r.tomorrow!.tileId) : -1;
+  const next = r.tomorrow?.label ? tileShort(r.tomorrow.label, r.key) : null;
+  const changes = !!r.tomorrow && r.tomorrow.tileId !== r.tileId;
+  const holder = r.hidden ? null : r.holderTeamId;
+  const rule = !changes
+    ? 'Tomorrow it stays on the same tile.'
+    : rot.onRotate === 'open'
+      ? `${r.name} opens up at the switch. The best result on ${next ?? 'the new tile'} takes it.`
+      : holder != null
+        ? `At the switch ${nameOf(holder)} keep ${r.name} until a team beats their result on ${next ?? 'the new tile'}.`
+        : `Still open. The first result on ${next ?? 'the new tile'} takes it.`;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="text-xs text-text-muted">The pool, in order</div>
+      <ol className="flex flex-col gap-1.5">
+        {pool.slice(0, SHOW).map((p, i) => {
+          const isCur = i === cur;
+          const isNext = i === nextIdx;
+          return (
+            <li key={p.tileId} className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 ${isCur ? 'border-gold bg-[#2a2117]' : 'border-[#332a22] bg-[#141010]'}`}>
+              {p.icon ? (
+                // eslint-disable-next-line @next/next/no-img-element -- a small sprite from our image cache
+                <img src={p.icon} alt="" width={22} height={22} className="h-[22px] w-[22px] shrink-0 object-contain [image-rendering:pixelated]" />
+              ) : (
+                <span className="h-[22px] w-[22px] shrink-0" aria-hidden />
+              )}
+              <span className={`min-w-0 flex-1 text-[13px] ${isCur ? 'font-extrabold' : 'font-medium'}`}>{tileShort(p.label, r.key) ?? 'Shown when the board is revealed'}</span>
+              {(isCur || isNext) && <span className={`text-[11px] font-bold ${isCur ? 'text-gold-light' : 'text-[#d8cbb3]'}`}>{isCur ? 'Today' : 'Tomorrow'}</span>}
+            </li>
+          );
+        })}
+        {pool.length > SHOW && <li className="px-2 text-xs text-text-muted">and {pool.length - SHOW} more</li>}
+      </ol>
+      <p className="text-xs leading-relaxed text-text-muted">{rule}</p>
+    </div>
   );
 }

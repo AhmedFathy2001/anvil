@@ -10,8 +10,8 @@ import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
 import { parseEventRules } from '@/lib/eventRules';
 import { COMPETE_LABEL, isCompeteMeasure } from '@/lib/competeRules';
-import { DEFAULT_TERRITORY, type TerritoryRules } from '@/lib/gameModes/rules';
-import { regionTiles } from '@/lib/gameModes/territory';
+import { DEFAULT_TERRITORY, type TerritoryOnRotate, type TerritoryRules } from '@/lib/gameModes/rules';
+import { poolNeed, regionOrder, regionTiles, slotDay } from '@/lib/gameModes/territory';
 import { AREAS, REGIONS, regionName } from '@/lib/gameModes/territoryMap';
 import { TERRITORY_STARTER_WORTH } from '@/lib/gameModes/territoryStarter';
 import { clanFetch } from '@/lib/clanFetch';
@@ -34,7 +34,10 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
   const router = useRouter();
   const stored: TerritoryRules = parseEventRules(event.rules).territory ?? DEFAULT_TERRITORY;
   const storedMap = useMemo(() => regionTiles(stored, tiles), [stored, tiles]);
+  const storedOrder = useMemo(() => regionOrder(stored, tiles), [stored, tiles]);
   const fromStored = () => ({
+    rotateHours: stored.rotateHours,
+    onRotate: stored.onRotate,
     flip: stored.flip,
     homes: stored.homes,
     attack: stored.attack,
@@ -52,6 +55,10 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
   const base = Math.max(1, Math.min(1000, Math.round(form.pointsPerHour) || 1));
   const worthOf = (key: string) => form.regionWorth[key] ?? base;
   const typed = (): TerritoryRules => ({
+    // Pools are edited on the Tiles tab; this panel keeps them as they are.
+    pools: stored.pools ?? {},
+    rotateHours: form.rotateHours,
+    onRotate: form.onRotate,
     flip: form.flip,
     homes: form.homes,
     attack: form.attack,
@@ -79,6 +86,33 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
     for (const v of Object.values(form.regions)) if (v) seen.set(v, (seen.get(v) ?? 0) + 1);
     return new Set([...seen].filter(([, n]) => n > 1).map(([v]) => v));
   }, [form.regions]);
+
+  // Rotation: how many tiles each region needs for the war, and the regions short of it.
+  const when = (v: string | null | undefined) => {
+    const t = v ? Date.parse(v.includes('T') ? v : `${v.replace(' ', 'T')}Z`) : NaN;
+    return Number.isFinite(t) ? t : null;
+  };
+  const startMs = when(event.startDate);
+  const endMs = when(event.endDate);
+  const need = poolNeed({ rotateHours: form.rotateHours }, startMs, endMs);
+  const short = REGIONS.filter((r) => storedOrder[r.key].length < need);
+  const [filling, setFilling] = useState(false);
+  async function fillRest() {
+    if (dirty && !(await save())) return;
+    setFilling(true);
+    try {
+      const res = await clanFetch(`/api/events/${event.id}/territory`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'fill-pools', mode: 'fill' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      setMsg(res.ok ? { type: 'success', text: 'Every region is filled from its own list.' } : { type: 'error', text: data.error || 'Could not fill the regions.' });
+      if (res.ok) router.refresh();
+    } finally {
+      setFilling(false);
+    }
+  }
 
   async function save(): Promise<boolean> {
     if (dupes.size) {
@@ -124,6 +158,9 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
     form.homes === 'random' ? 'Every team starts with a home region dealt at random, spread apart.' : form.homes === 'captains' ? 'Every team starts with a home region its captain picks.' : 'Every team starts with a home region the host assigns.',
     form.attack === 'adjacent' ? 'Teams take regions on the border of what they hold.' : 'Any team can take any region.',
     form.flip === 'instant' ? 'A region changes hands the moment its best result is beaten.' : 'A better result takes a region at the next hour mark.',
+    ...(form.rotateHours > 0
+      ? [`Every ${form.rotateHours} hours each region moves to the next tile of its pool, and only results on the live tile count.${form.onRotate === 'open' ? ' A region on a new tile opens up: the best result on it takes it.' : ' Holders keep a region until a team beats them on the new tile.'}`]
+      : []),
     `Each region held earns ${base} point${base === 1 ? '' : 's'} an hour${odd.length ? ` (${odd.map((r) => `${r.name} ${worthOf(r.key)}`).join(', ')})` : ''}${form.areaBonus > 0 ? `, and holding a whole area adds ${form.areaBonus}` : ''}.`,
     'Most points at the end wins.',
   ];
@@ -177,6 +214,15 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
                       <div className="truncate text-[11.5px] text-text-muted" title={r.content}>{r.content}</div>
                     </div>
                     <div className="col-span-2 min-w-0 sm:col-span-1">
+                      {storedOrder[r.key].length > 1 ? (
+                        <div className="text-[13px]">
+                          <span className="font-semibold">{storedOrder[r.key].length} tiles take turns here.</span>{' '}
+                          <ClanLink href={`/admin/events/${event.id}/tiles#territory-pools`} className="inline-flex min-h-11 items-center font-semibold text-gold hover:underline sm:min-h-0">
+                            Edit the pool
+                          </ClanLink>
+                        </div>
+                      ) : (
+                      <>
                       <Select
                         value={id}
                         onChange={(v) => set('regions', { ...form.regions, [r.key]: v })}
@@ -196,6 +242,8 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
                           </ClanLink>
                         )}
                       </div>
+                      </>
+                      )}
                     </div>
                     <div className="col-span-2 flex items-center gap-2 sm:col-span-1">
                       <span className="text-[12px] text-text-muted sm:hidden">Points an hour</span>
@@ -264,6 +312,73 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
               { value: 'hourly', label: 'On the hour', hint: '"On the hour" stops last-second sniping: a better result waits for the next hour mark before the region flips, so the holder sees it coming.' },
             ]}
           />
+        </SettingRow>
+        <SettingRow title="Rotate every" hint="Each region has a pool of tiles and one is live at a time. Lines up with the daily map post. A region with one tile never rotates." stack>
+          <Segmented
+            label="Rotate every"
+            value={String(form.rotateHours) as '0' | '12' | '24' | '48'}
+            onChange={(v) => set('rotateHours', Number(v))}
+            showHint={false}
+            options={[
+              { value: '0', label: 'Off' },
+              { value: '12', label: '12h' },
+              { value: '24', label: '24h' },
+              { value: '48', label: '48h' },
+            ]}
+          />
+          <div className={`mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2 ${form.rotateHours === 0 || short.length === 0 ? 'border-accent-green/40 bg-accent-green/5' : 'border-[#6b4a1f] bg-[#2b2114]'}`}>
+            <span className={`text-[13px] font-semibold ${form.rotateHours === 0 || short.length === 0 ? 'text-accent-green-light' : 'text-[#f2b45a]'}`}>
+              {form.rotateHours === 0
+                ? 'Rotation is off. Each region keeps its first tile.'
+                : short.length === 0
+                  ? 'Every region is filled for the whole war.'
+                  : `Needs ${need} tiles a region. Fill the rest?`}
+            </span>
+            {form.rotateHours > 0 && short.length > 0 && !started && (
+              <button
+                type="button"
+                onClick={fillRest}
+                disabled={filling || saving}
+                className="min-h-11 rounded-lg border border-gold bg-gold px-4 text-[13px] font-extrabold text-brown-dark disabled:opacity-50"
+              >
+                {filling ? 'Filling…' : 'Fill every region'}
+              </button>
+            )}
+          </div>
+          {form.rotateHours > 0 && short.length > 0 && (
+            <p className="mt-2 text-[12px] text-text-muted">
+              Short now: {short.map((r) => `${r.name} (${storedOrder[r.key].length} of ${need}, repeats from day ${slotDay({ rotateHours: form.rotateHours }, Math.max(1, storedOrder[r.key].length))})`).join(', ')}.
+            </p>
+          )}
+        </SettingRow>
+        <SettingRow title="When a region's tile changes" hint="Only results on the live tile count for its region." stack>
+          <div role="radiogroup" aria-label="When a region's tile changes" className={`grid gap-2 ${form.rotateHours === 0 ? 'opacity-45' : ''}`}>
+            {([
+              ['keep', 'Holder keeps it until beaten on the new tile (default)', 'The team holding the region stays on top. Others must beat them at the new fight.'],
+              ['open', 'Region opens up: best result on the new tile takes it', 'Nobody holds it at the switch, so it earns nobody points until the first result on the new tile claims it.'],
+            ] as [TerritoryOnRotate, string, string][]).map(([v, title, line]) => {
+              const on = form.onRotate === v;
+              return (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  disabled={form.rotateHours === 0}
+                  onClick={() => set('onRotate', v)}
+                  className={`flex min-h-11 items-start gap-3 rounded-lg border px-3.5 py-3 text-left ${on ? 'border-gold bg-[#2a2117]' : 'border-card-border bg-brown-dark hover:border-gold/50'}`}
+                >
+                  <span className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border-2 ${on ? 'border-gold' : 'border-[#5a4526]'}`} aria-hidden>
+                    {on && <span className="h-2 w-2 rounded-full bg-gold" />}
+                  </span>
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-[14px] font-extrabold">{title}</span>
+                    <span className="text-[12px] leading-snug text-text-muted">{line}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </SettingRow>
         <SettingRow title={<StepTitle n={5}>Points an hour</StepTitle>} hint="What a team earns for every hour it holds a region. Set a region's own worth in step 1.">
           <div className="flex items-center gap-2">

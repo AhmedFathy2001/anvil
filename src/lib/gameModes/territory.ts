@@ -11,7 +11,7 @@
 // adds `areaBonus` an hour.
 
 import type { TerritoryRules } from '@/lib/gameModes/rules';
-import { AREAS, DISTANCES, REGION_KEYS, type RegionKey, isRegionKey, neighbours } from '@/lib/gameModes/territoryMap';
+import { AREAS, DISTANCES, REGION_KEYS, type RegionKey, isRegionKey, neighbours, regionName } from '@/lib/gameModes/territoryMap';
 
 export const TERRITORY_HOW_TO_PLAY = 'Beat the results on your gold bar to take or keep regions. Every region you hold earns points each hour.';
 
@@ -27,17 +27,48 @@ export const HOUR_MS = 3_600_000;
 
 // ─── Which tile decides which region ───────────────────────────────────────────────────────
 
+/** The rules a region's tile is worked out from: the single-tile map, and the pools when there are any. */
+export type RegionTileRules = Pick<TerritoryRules, 'regions'> & { pools?: Record<string, readonly number[]> };
+
 /**
- * Region → the tile that decides it. A region the rules map to a tile still on the board keeps it;
- * the rest take the board's tiles in position order (region i ↔ the i-th tile), skipping any tile
- * already mapped. A region left without a tile (a board with fewer than 11) maps to null.
+ * Region → its pool of tiles still on the board, in order (each tile in one pool only). Only the
+ * regions the rules give a pool; the rest decide by a single tile (regionTilesAt).
  */
-export function regionTiles(rules: Pick<TerritoryRules, 'regions'>, tiles: readonly { id: number; position: number }[]): Record<RegionKey, number | null> {
+export function regionPools(rules: RegionTileRules, tiles: readonly { id: number }[]): Partial<Record<RegionKey, number[]>> {
+  const onBoard = new Set(tiles.map((t) => t.id));
+  const used = new Set<number>();
+  const out: Partial<Record<RegionKey, number[]>> = {};
+  for (const key of REGION_KEYS) {
+    const ids = (rules.pools?.[key] ?? []).filter((id) => onBoard.has(id) && !used.has(id));
+    ids.forEach((id) => used.add(id));
+    if (ids.length) out[key] = ids;
+  }
+  return out;
+}
+
+/**
+ * Region → the tile that decides it in rotation slot `slot` (0 = from the start, or rotation off).
+ * A region with a pool plays pool[slot % length]: a pool shorter than the war starts over. Every
+ * other region keeps the single-tile rule: a region the rules map to a tile still on the board keeps
+ * it; the rest take the board's tiles in position order (region i ↔ the i-th tile), skipping any
+ * tile already mapped or in a pool. A region left without a tile maps to null. With no pools this is
+ * exactly the board before pools existed.
+ */
+export function regionTilesAt(rules: RegionTileRules, tiles: readonly { id: number; position: number }[], slot: number): Record<RegionKey, number | null> {
   const sorted = [...tiles].sort((a, b) => a.position - b.position || a.id - b.id);
   const onBoard = new Set(sorted.map((t) => t.id));
+  const pools = regionPools(rules, tiles);
   const out = {} as Record<RegionKey, number | null>;
-  const used = new Set<number>();
+  const used = new Set<number>(Object.values(pools).flat());
+  const done = new Set<RegionKey>();
   for (const key of REGION_KEYS) {
+    const pool = pools[key];
+    if (!pool) continue;
+    out[key] = pool[((Math.max(0, slot) % pool.length) + pool.length) % pool.length];
+    done.add(key);
+  }
+  for (const key of REGION_KEYS) {
+    if (done.has(key)) continue;
     const id = rules.regions?.[key];
     if (id != null && onBoard.has(id) && !used.has(id)) {
       out[key] = id;
@@ -45,13 +76,163 @@ export function regionTiles(rules: Pick<TerritoryRules, 'regions'>, tiles: reado
     }
   }
   REGION_KEYS.forEach((key, i) => {
-    if (out[key] != null) return;
+    if (done.has(key) || out[key] != null) return;
     const byPos = sorted[i];
     const pick = byPos && !used.has(byPos.id) ? byPos : sorted.find((t) => !used.has(t.id));
     out[key] = pick ? pick.id : null;
     if (pick) used.add(pick.id);
   });
   return out;
+}
+
+/** Region → the tile that decides it from the start (the first of each pool). */
+export function regionTiles(rules: RegionTileRules, tiles: readonly { id: number; position: number }[]): Record<RegionKey, number | null> {
+  return regionTilesAt(rules, tiles, 0);
+}
+
+/**
+ * Region → its whole order: the pool when it has one, else its single tile (or nothing). What the
+ * board's region panel and the Edit tiles pool rows list.
+ */
+export function regionOrder(rules: RegionTileRules, tiles: readonly { id: number; position: number }[]): Record<RegionKey, number[]> {
+  const pools = regionPools(rules, tiles);
+  const single = regionTilesAt(rules, tiles, 0);
+  return Object.fromEntries(REGION_KEYS.map((k) => [k, pools[k] ?? (single[k] != null ? [single[k]!] : [])])) as Record<RegionKey, number[]>;
+}
+
+// ─── Rotation ──────────────────────────────────────────────────────────────────────────────
+//
+// With `rotateHours` set, the clock starts at the event's start (so a 24h rotation lands with the
+// daily map post) and every region moves to the next tile of its pool each period. Only results
+// logged during a tile's live WINDOW count for its region: a tile that comes round again starts
+// from nothing, and a run of the same tile (a pool of one) is one window. Rotation off, or no pools,
+// is one window for the whole war: the board as it always was.
+
+export type RotationRules = RegionTileRules & Partial<Pick<TerritoryRules, 'rotateHours' | 'onRotate'>>;
+
+/** Milliseconds between rotations; 0 = rotation off. */
+export function rotationMs(rules: Pick<RotationRules, 'rotateHours'>): number {
+  const h = rules.rotateHours ?? 0;
+  return h > 0 ? h * HOUR_MS : 0;
+}
+
+/** The rotation slot live at `atMs`: 0 before the start, with rotation off, or with no start. */
+export function rotationSlot(rules: Pick<RotationRules, 'rotateHours'>, startMs: number | null, atMs: number): number {
+  const period = rotationMs(rules);
+  if (!period || startMs == null || atMs < startMs) return 0;
+  return Math.floor((atMs - startMs) / period);
+}
+
+/** When slot `slot` begins. */
+export function slotStartMs(rules: Pick<RotationRules, 'rotateHours'>, startMs: number, slot: number): number {
+  return startMs + slot * rotationMs(rules);
+}
+
+/** The next rotation after `nowMs`, or null (off, not started, or the war ends first). */
+export function nextRotationMs(rules: Pick<RotationRules, 'rotateHours'>, startMs: number | null, endMs: number | null, nowMs: number): number | null {
+  const period = rotationMs(rules);
+  if (!period || startMs == null) return null;
+  const next = nowMs < startMs ? startMs + period : slotStartMs(rules, startMs, rotationSlot(rules, startMs, nowMs) + 1);
+  return endMs != null && next >= endMs ? null : next;
+}
+
+/** How many tiles each region needs for the whole war: one per rotation (1 with rotation off). */
+export function poolNeed(rules: Pick<RotationRules, 'rotateHours'>, startMs: number | null, endMs: number | null): number {
+  const period = rotationMs(rules);
+  if (!period) return 1;
+  // No dates yet: plan for a week, the length most wars run.
+  const length = startMs != null && endMs != null && endMs > startMs ? endMs - startMs : 7 * 24 * HOUR_MS;
+  return Math.max(1, Math.min(60, Math.ceil(length / period - 1e-9)));
+}
+
+/** The war day (1 = the first) slot `slot` starts on: "Its tiles repeat from day X". */
+export function slotDay(rules: Pick<RotationRules, 'rotateHours'>, slot: number): number {
+  return Math.floor((slot * (rules.rotateHours ?? 0)) / 24) + 1;
+}
+
+export interface RegionWindow {
+  region: RegionKey;
+  tileId: number;
+  /** Where in the region's order the live tile sits (0-based). */
+  index: number;
+  /** When this tile's window opened: its slot's start (or the start of a run of the same tile). */
+  fromMs: number;
+  /** When it closes: the next slot with another tile, or null (the end of the war). */
+  toMs: number | null;
+}
+
+/**
+ * Each region's live tile at `atMs` and the window its results count in. A region whose tile is
+ * the same in the slots around this one (a pool of one, rotation off) has one window across them.
+ */
+export function regionWindows(
+  rules: RotationRules,
+  tiles: readonly { id: number; position: number }[],
+  startMs: number,
+  atMs: number,
+): Partial<Record<RegionKey, RegionWindow>> {
+  const slot = rotationSlot(rules, startMs, atMs);
+  const order = regionOrder(rules, tiles);
+  const out: Partial<Record<RegionKey, RegionWindow>> = {};
+  for (const key of REGION_KEYS) {
+    const pool = order[key];
+    if (!pool.length) continue;
+    const at = (s: number) => pool[s % pool.length];
+    const tileId = at(slot);
+    const rotates = rotationMs(rules) > 0 && new Set(pool).size > 1;
+    let from = slot;
+    let to: number | null = null;
+    if (rotates) {
+      while (from > 0 && at(from - 1) === tileId) from--;
+      to = slot + 1;
+      while (at(to) === tileId) to++;
+    } else from = 0;
+    out[key] = {
+      region: key,
+      tileId,
+      index: slot % pool.length,
+      fromMs: slotStartMs(rules, startMs, from),
+      toMs: to == null ? null : slotStartMs(rules, startMs, to),
+    };
+  }
+  return out;
+}
+
+/** Region → the live tile at `atMs` (regionTilesAt at the live slot). */
+export function activeRegionTiles(rules: RotationRules, tiles: readonly { id: number; position: number }[], startMs: number | null, atMs: number): Record<RegionKey, number | null> {
+  return regionTilesAt(rules, tiles, rotationSlot(rules, startMs, atMs));
+}
+
+/**
+ * 'open' rotation: the regions whose held region opens up now. A region opens when its tile changed
+ * at the start of the live window and its holder took it before that: the hold closes at the switch
+ * (not at the tick that notices), so nobody earns for a region between the switch and its next
+ * result. Idempotent: once closed, nothing is held from before the switch. 'keep', rotation off or
+ * the first window: nothing.
+ */
+export function regionsToOpen(
+  rules: RotationRules,
+  tiles: readonly { id: number; position: number }[],
+  startMs: number,
+  nowMs: number,
+  openHolds: readonly { regionKey: string; fromMs: number }[],
+): { region: RegionKey; atMs: number }[] {
+  if (rules.onRotate !== 'open' || !rotationMs(rules)) return [];
+  const windows = regionWindows(rules, tiles, startMs, nowMs);
+  const out: { region: RegionKey; atMs: number }[] = [];
+  for (const h of openHolds) {
+    if (!isRegionKey(h.regionKey)) continue;
+    const w = windows[h.regionKey];
+    if (!w || w.fromMs <= startMs || h.fromMs >= w.fromMs) continue;
+    out.push({ region: h.regionKey, atMs: w.fromMs });
+  }
+  return out;
+}
+
+/** "Kourend: fastest Alchemical Hydra kill" → "fastest Alchemical Hydra kill" (the region's name off the front). */
+export function tileWhat(label: string, region: string): string {
+  const name = regionName(region);
+  return label.startsWith(`${name}: `) ? label.slice(name.length + 2) : label;
 }
 
 // ─── Who may attack what ───────────────────────────────────────────────────────────────────
@@ -90,19 +271,21 @@ export function reachableRegions(teamId: number, holdings: Holdings, attack: Ter
 }
 
 /**
- * The board tiles a team's plugin should watch (lib/pluginConfigEnrolled): every tile that decides a
+ * The board tiles a team's plugin should watch (lib/pluginConfigEnrolled): the LIVE tile of every
  * region the team can reach, plus any tile that decides no region at all (a board with more tiles
- * than regions keeps its extras as plain tiles). `tiles` are the board cells (no combo parts).
+ * than regions keeps its extras as plain tiles). A pool's other tiles are not live, so not watched.
+ * `tiles` are the board cells (no combo parts). `at` = the rotation clock (absent: the first slot).
  */
 export function territoryWatchTiles(
-  rules: Pick<TerritoryRules, 'regions' | 'attack'>,
+  rules: RotationRules & Pick<TerritoryRules, 'attack'>,
   tiles: readonly { id: number; position: number }[],
   holdings: Holdings,
   teamId: number,
+  at?: { startMs: number | null; nowMs: number },
 ): Set<number> {
-  const byRegion = regionTiles(rules, tiles);
+  const byRegion = at ? activeRegionTiles(rules, tiles, at.startMs, at.nowMs) : regionTiles(rules, tiles);
   const reach = reachableRegions(teamId, holdings, rules.attack);
-  const regionTileIds = new Set<number>();
+  const regionTileIds = new Set<number>(Object.values(regionPools(rules, tiles)).flat());
   const out = new Set<number>();
   for (const key of REGION_KEYS) {
     const id = byRegion[key];

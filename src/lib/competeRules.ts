@@ -187,3 +187,24 @@ export function parsePlaces(raw: unknown): number[] | null {
 export function hiscoresMayCredit(t: { conditions?: string | null; compete?: string | null }): boolean {
   return !parseConditions(t.conditions ?? null) && !isCompeteMeasure(t.compete);
 }
+
+/**
+ * A time window a tile's results count in (territory war's rotating regions, lib/gameModes/territory):
+ * runs logged in [fromMs, toMs) only, and a hiscores stat tile's gains less what each player had
+ * gained when the window opened (`gainAtStart`, by participant id).
+ */
+export interface CompeteWindow {
+  fromMs: number;
+  toMs: number | null;
+  gainAtStart?: Record<string, number> | null;
+}
+
+/** Was a run logged at `atMs` inside the window? No window: always. */
+export function inCompeteWindow(atMs: number, w: CompeteWindow | null | undefined): boolean {
+  return !w || (atMs >= w.fromMs && (w.toMs == null || atMs < w.toMs));
+}
+
+/** A player's stat gain counted from the window's opening. No window (or no capture): unchanged. */
+export function gainInWindow(gained: number, playerId: number, w: CompeteWindow | null | undefined): number {
+  return w?.gainAtStart ? Math.max(0, gained - (w.gainAtStart[String(playerId)] ?? 0)) : gained;
+}

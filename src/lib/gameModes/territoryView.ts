@@ -7,18 +7,20 @@
 import { verifyCaptain, verifyUser } from '@/lib/auth';
 import { canSeeTeamProgress, standingsHiddenNotice } from '@/lib/standingsVisibility';
 import { standingsScopeForSession, viewerTeamIds } from '@/lib/standingsAccess';
-import { competeStandings } from '@/lib/competeSettle';
 import { COMPETE_LABEL, isCompeteMeasure } from '@/lib/competeRules';
 import type { TerritoryRules } from '@/lib/gameModes/rules';
 import { recentGameModeLog, suggestionTallies, teamVoice, type SuggestionTally } from '@/lib/gameModes/common';
-import { type TerritoryAwards, TERRITORY_HOW_TO_PLAY, areasHeld, canAttack, heldByTeam, incomePerHour, regionTiles, regionWorth, territoryAwards, territoryPoints } from '@/lib/gameModes/territory';
+import {
+  type TerritoryAwards, TERRITORY_HOW_TO_PLAY, areasHeld, canAttack, heldByTeam, incomePerHour, nextRotationMs, regionOrder, regionTilesAt, regionWorth, rotationMs, rotationSlot,
+  slotDay, slotStartMs, territoryAwards, territoryPoints,
+} from '@/lib/gameModes/territory';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import { AREAS, REGIONS, regionName, type RegionKey } from '@/lib/gameModes/territoryMap';
 import { tilesForViewer } from '@/lib/tilesForViewer';
 import { db } from '@/db';
 import { eventParticipants, gameModeChoices } from '@/db/schema';
 import { and, eq, inArray } from 'drizzle-orm';
-import { boardTiles, eventEndMs, eventTeams, holdingsOf, loadHolds, loadHomes, standingWords, tsMs } from '@/lib/gameModes/territoryDb';
+import { boardTiles, eventEndMs, eventTeams, holdingsOf, loadHolds, loadHomes, standingWords, territoryStandings, tsMs } from '@/lib/gameModes/territoryDb';
 import type { events } from '@/db/schema';
 
 type EventRow = typeof events.$inferSelect;
@@ -55,6 +57,13 @@ export interface TerritoryRegionView {
   attackers: number[];
   /** Can the viewer's team take it now. */
   canAttack: boolean;
+  /**
+   * Rotating regions: the region's pool in order (labels only once the viewer may see the tiles),
+   * where the live tile sits in it, and the tile live a day from now. Null with rotation off.
+   */
+  pool: { tileId: number; label: string | null; icon: string | null }[] | null;
+  poolIndex: number | null;
+  tomorrow: { tileId: number; label: string | null; icon: string | null } | null;
 }
 
 export interface TerritoryTeamView {
@@ -75,7 +84,12 @@ export interface TerritoryView {
   startAt: string | null;
   endAt: string | null;
   now: string;
-  rules: Omit<TerritoryRules, 'regions'>;
+  rules: Omit<TerritoryRules, 'regions' | 'pools'>;
+  /**
+   * Rotating regions (rules.rotateHours). Null when rotation is off or no region has more than one
+   * tile. `nextAt` = the next switch (null at the last); `tomorrowAt` = the moment "Tomorrow" shows.
+   */
+  rotation: { hours: number; onRotate: 'keep' | 'open'; day: number; nextAt: string | null; tomorrowAt: string | null } | null;
   howTo: string;
   curtain: string | null;
   regions: TerritoryRegionView[];
@@ -123,15 +137,27 @@ export async function territoryView(event: EventRow, rules: TerritoryRules, nowM
   const staff = voice.staff;
   const visible = (teamId: number | null | undefined) => teamId != null && (staff || teamId === myTeam || canSeeTeamProgress(scope, teamId));
 
-  const standings = phase === 'setup' ? [] : await competeStandings(event.id);
+  const ranked = phase === 'setup' ? null : await territoryStandings(event, rules, tileRows, phase === 'ended' && endMs != null ? endMs - 1 : nowMs);
+  const standings = ranked?.standings ?? [];
   const tileOf = new Map(standings.map((t) => [t.tileId, t]));
-  const byRegion = regionTiles(rules, tileRows);
+  const atMs = phase === 'ended' && endMs != null ? endMs - 1 : nowMs;
+  const byRegion = regionTilesAt(rules, tileRows, rotationSlot(rules, startMs, atMs));
+  // Rotation: what "Tomorrow" shows is the tiles live a day on (before the start, a day after it).
+  const order = regionOrder(rules, tileRows);
+  const rotating = rotationMs(rules) > 0 && Object.values(order).some((p) => new Set(p).size > 1) && phase !== 'ended';
+  const liveSlot = rotationSlot(rules, startMs, atMs);
+  // The slot live a day from now, and when it begins (the switch "Tomorrow" shows). A 48h rotation
+  // may have no switch by then: tomorrow is today's tiles.
+  const tomorrowSlot = rotationSlot(rules, startMs, (startMs != null && nowMs < startMs ? startMs : nowMs) + 24 * 3_600_000);
+  const tomorrowMs = startMs != null && tomorrowSlot > liveSlot ? slotStartMs(rules, startMs, tomorrowSlot) : null;
+  const tomorrowMap = rotating ? regionTilesAt(rules, tileRows, tomorrowSlot) : null;
   // Which tile decides a region is worked out from every tile, but what a tile SAYS (its name, its
   // measure) only from the tiles this viewer may see: nothing before the board is revealed.
   const shownTiles = await tilesForViewer(event, tileRows);
   const labelOf = new Map(shownTiles.map((t) => [t.id, t.label]));
   const iconOf = new Map(shownTiles.map((t) => [t.id, deriveTileIcon(t)]));
   const competeOf = new Map(shownTiles.map((t) => [t.id, t.compete]));
+  const tileBrief = (id: number) => ({ tileId: id, label: labelOf.get(id) ?? null, icon: iconOf.get(id) ?? null });
   const measureOf = (m: unknown) => (isCompeteMeasure(m) ? COMPETE_LABEL[m] : null);
   const holdings = holdingsOf(holds);
   const held = heldByTeam(holdings);
@@ -183,6 +209,9 @@ export async function territoryView(event: EventRow, rules: TerritoryRules, nowM
       challenger,
       attackers: live ? teamIds.filter((t) => visible(t) && (holder === t || canAttack(r.key, held.get(t) ?? new Set(), rules.attack))) : [],
       canAttack: live && myTeam != null && (holder === myTeam || canAttack(r.key, myHeld, rules.attack)),
+      pool: rotating && order[r.key].length ? order[r.key].map(tileBrief) : null,
+      poolIndex: rotating && order[r.key].length ? liveSlot % order[r.key].length : null,
+      tomorrow: tomorrowMap?.[r.key] != null ? tileBrief(tomorrowMap[r.key]!) : null,
     };
   });
 
@@ -229,7 +258,19 @@ export async function territoryView(event: EventRow, rules: TerritoryRules, nowM
     startAt: startMs != null ? new Date(startMs).toISOString() : null,
     endAt: endMs != null ? new Date(endMs).toISOString() : null,
     now: new Date(nowMs).toISOString(),
-    rules: { flip: rules.flip, homes: rules.homes, attack: rules.attack, pointsPerHour: rules.pointsPerHour, regionWorth: rules.regionWorth, areaBonus: rules.areaBonus },
+    rules: { flip: rules.flip, homes: rules.homes, attack: rules.attack, pointsPerHour: rules.pointsPerHour, regionWorth: rules.regionWorth, areaBonus: rules.areaBonus, rotateHours: rules.rotateHours, onRotate: rules.onRotate },
+    rotation: rotating
+      ? {
+          hours: rules.rotateHours,
+          onRotate: rules.onRotate,
+          day: slotDay(rules, liveSlot),
+          nextAt: (() => {
+            const n = nextRotationMs(rules, startMs, endMs, nowMs);
+            return n != null ? new Date(n).toISOString() : null;
+          })(),
+          tomorrowAt: tomorrowMs != null ? new Date(tomorrowMs).toISOString() : null,
+        }
+      : null,
     howTo: TERRITORY_HOW_TO_PLAY,
     curtain: scope.hidden && !staff ? standingsHiddenNotice(scope) : null,
     regions,
