@@ -225,7 +225,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
       { href: '/events', label: 'Events' },
       can('/admin/events') && {
         href: '/admin/events',
-        label: 'All events',
+        label: 'Manage events',
         exact: true,
         alsoMatch: ['/admin/events/new', '/admin/events/first', '/admin/cohosted', ...(clanEventsTab ? [] : ['/admin/clan-events'])],
       },
@@ -249,7 +249,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     // tabs, shown to the same people).
     children: menu([
       { href: '/members', label: 'Members' },
-      { href: '/admin/people', label: 'People', exact: true },
+      { href: '/admin/people', label: 'Manage members', exact: true },
       isModerator && streamsEvents(clan) && { href: '/admin/people/viewers', label: 'Past viewers' },
       { href: '/admin/people/needs-review', label: 'Needs review', badge: provisional + claims, attn: provisional + claims > 0 },
       isModerator && { href: '/admin/people/trials', label: 'Trials', badge: trialsWaiting, attn: trialsWaiting > 0 },
