@@ -41,6 +41,8 @@ import TerritorySettingsPanel from '../TerritorySettingsPanel';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import EliminationSettingsPanel from '../EliminationSettingsPanel';
 import SnakesSettingsPanel from '../SnakesSettingsPanel';
+import RegionUnlocksPanel from '../RegionUnlocksPanel';
+import { modeKeyFor } from '@/lib/eventModes';
 import type { boardTiles, loadSettings } from './load';
 
 /**
@@ -99,7 +101,17 @@ export async function BoardSection({ s, tiles }: { s: Loaded; tiles: Tiles }) {
   const { event } = s;
   // The HOST's bands: the board's tiles were priced against them.
   const tierBands = event.scoringMode === 'points' ? await getTierBands(event.clanId) : undefined;
-  return <SettingsClient event={clientEvent(event)} tiles={tiles} section="board" tierBands={tierBands} />;
+  const settings = <SettingsClient event={clientEvent(event)} tiles={tiles} section="board" tierBands={tierBands} />;
+  // Point Hunt only (lib/regionUnlocks): a plain points task list, not a game mode or a drip-feed board.
+  // Shown while on even if the board later changed type, so it can be switched off.
+  const regions = modeKeyFor(event.format, event.scoringMode, event.rules) === 'leagues' || !!parseEventRules(event.rules).regionUnlocks;
+  if (!regions) return settings;
+  return (
+    <>
+      {settings}
+      <RegionUnlocksPanel event={clientEvent(event)} />
+    </>
+  );
 }
 
 /** The rules players read and the Discord announcement that carries them. */

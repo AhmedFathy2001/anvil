@@ -30,6 +30,7 @@ import { notFound, redirect } from 'next/navigation';
 import ScoreboardClient from './ScoreboardClient';
 import ChallengeBoard from '@/components/board/ChallengeBoard';
 import GameModeBoard from '@/components/board/GameModeBoard';
+import RegionUnlocksBoard from '@/components/board/RegionUnlocksBoard';
 import { gameModeOf } from '@/lib/gameModes/rules';
 import { modeBonusFor } from '@/lib/gameModes/engine';
 import { parsePlacePrize, prizeLine, settledPlaces } from '@/lib/challengePrizes';
@@ -575,6 +576,8 @@ export default async function EventScoreboardPage({
   const pointsMode = isPointsMode(event.scoringMode);
   // A game mode (lib/gameModes) and its points per team: battleship hits and sinks, territory hours.
   const gameModeKey = gameModeOf(rules);
+  // Point Hunt region unlocks (lib/regionUnlocks): its own board carries the tile list, grouped by region.
+  const regionsOn = pointsMode && !!rules.regionUnlocks && !gameModeKey;
   // Behind the standings curtain, only the teams this viewer may see progress for.
   const modeBonusAll = gameModeKey ? await modeBonusFor(event.id, rules) : null;
   const modeBonus = modeBonusAll
@@ -1060,9 +1063,10 @@ export default async function EventScoreboardPage({
         )}
         {/* A game mode leads with its own board: the fleets, the map, the rounds (lib/gameModes). */}
         {gameModeKey && <GameModeBoard eventId={event.id} mode={gameModeKey} />}
+        {regionsOn && <RegionUnlocksBoard eventId={event.id} />}
         {/* Every board opens on the viewer's own team and the board; what already happened follows it. */}
         <ScoreboardClient
-          hideTileList={gameModeKey === 'battleship' || gameModeKey === 'elimination' || gameModeKey === 'territory' || gameModeKey === 'snakes'}
+          hideTileList={regionsOn || gameModeKey === 'battleship' || gameModeKey === 'elimination' || gameModeKey === 'territory' || gameModeKey === 'snakes'}
           hideStandings={gameModeKey === 'territory' || gameModeKey === 'snakes'}
             modeBonus={modeBonus}
           creator={isCreatorSpace(hostClan)}

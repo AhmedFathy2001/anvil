@@ -329,6 +329,13 @@ export async function buildEnrolledConfig(args: {
     const cells = everyEventTile.filter((t) => t.parentTileId == null);
     raceVisible = territoryWatchTiles(rules.territory, cells, holdings, teamId);
   }
+  // Point Hunt region unlocks (lib/regionUnlocks): a tile in a region the team hasn't opened can't be
+  // completed, so the plugin doesn't watch it. Anywhere tiles and missions stay. Picking a region
+  // changes the body, so the ETag moves with it.
+  if (raceVisible == null && rules.regionUnlocks && event.scoringMode === 'points') {
+    const { regionWatchTiles } = await import('@/lib/regionUnlocksDb');
+    raceVisible = await regionWatchTiles(event.id, teamId, rules.regionUnlocks);
+  }
   const onRoute = (t: (typeof fullEventTiles)[number]) =>
     raceVisible == null || isMissionTile(t) || raceVisible.has(t.parentTileId ?? t.id);
   const allEventTiles = fullEventTiles.filter((t) => {

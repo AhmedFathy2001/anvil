@@ -146,7 +146,8 @@ export type GameModeLogKind =
   | 'capture' | 'home' | 'area'
   | 'cut' | 'cut-undone' | 'move' | 'round'
   | 'roll' | 'shortcut' | 'knocked' | 'saved' | 'ring' | 'finish' | 'swap' | 'staff'
-  | 'remind';
+  | 'remind'
+  | 'region';
 
 export interface GameModeLogEntry {
   kind: GameModeLogKind;
@@ -186,7 +187,7 @@ export async function gameModeLogCounts(eventId: number): Promise<{ kind: string
     .groupBy(gameModeLog.kind, gameModeLog.teamId);
 }
 
-const MODE_COLOR = { battleship: 0x3f8fc4, territory: 0xc94f3d, elimination: 0xe0aa1e, snakes: 0x7be08a } as const;
+const MODE_COLOR = { battleship: 0x3f8fc4, territory: 0xc94f3d, elimination: 0xe0aa1e, snakes: 0x7be08a, regions: 0xe0aa1e } as const;
 
 /**
  * A game mode post in the event's Discord channel (post type 'gameMode', so a clan can switch it off
