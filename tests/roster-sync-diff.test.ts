@@ -91,6 +91,18 @@ test('an unclaimed name departs, because there was never anybody there', () => {
   assert.equal(departureFor({ claimed: false }), 'left');
 });
 
+// ── The clan's leaver setting (lib/guestRules): the game can't tell a kick from a leave ─────────
+
+test('a claimed leaver follows the clan: kept as a guest, waiting for staff, or removed', () => {
+  assert.equal(departureFor({ claimed: true }, 'guest'), 'guest');
+  assert.equal(departureFor({ claimed: true }, 'ask'), 'pending');
+  assert.equal(departureFor({ claimed: true }, 'remove'), 'removed');
+});
+
+test('an unclaimed name just leaves, whatever the clan chose', () => {
+  for (const p of ['guest', 'ask', 'remove'] as const) assert.equal(departureFor({ claimed: false }, p), 'left');
+});
+
 // ── The sync summary: a rejoin that reset the rank ────────────────────────────────────────────
 
 test('a member who returned AND changed rank is told once, under Returned, as a re-rank to do', async () => {

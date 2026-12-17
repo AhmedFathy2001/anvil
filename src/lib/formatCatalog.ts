@@ -60,3 +60,11 @@ export const FORMAT_CARDS: readonly FormatCard[] = [
 export function findFormat(key: string | null | undefined): FormatCard | null {
   return FORMAT_CARDS.find((f) => f.key === key) ?? null;
 }
+
+/** The picker's search: every typed word must appear in the card's name, words, group or key. */
+export function formatMatches(card: { key: string; name: string; how: string; goodFor: string; group: string }, query: string): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = `${card.name} ${card.how} ${card.goodFor} ${card.group} ${card.key}`.toLowerCase();
+  return words.every((w) => hay.includes(w));
+}

@@ -398,6 +398,55 @@ export interface HudChatLine {
   ms?: number;
   /** The friends chat or clan channel it came in on (newer recordings, the line's 5th element): drawn as "[The AFK Spot]" before it. */
   channel?: string;
+  /**
+   * The name and the words as the streamer's chat box drew them, when a plugin painted them as drawn (`cp`, linkDrawn: the
+   * Anvil plugin's Supporter colours, star, tenure badge and chat icon). Same visible text as `name` / `text`, other tags only.
+   */
+  drawnName?: string;
+  drawnText?: string;
+}
+
+/** Chat markup a drawn line may carry: colours, icons, line breaks and text, nothing else. */
+const DRAWN_MARKUP = /^(?:<(?:col=[0-9a-fA-F]{6}|\/col|img=\d{1,4}|br)>|[^<>])*$/;
+const visibleText = (s: string): string => s.replace(/<[^>]*>/g, '').replace(/\u00a0/g, ' ').trim();
+/** A drawn form (`cp`) when it is that text with other tags only, else undefined. */
+function drawnForm(v: unknown, as: unknown, max: number): string | undefined {
+  return typeof v === 'string' && typeof as === 'string' && v.length <= max && DRAWN_MARKUP.test(v) && visibleText(v) === visibleText(as) ? v : undefined;
+}
+
+/** Recorded chat lines (their arrays in `chat`) -> how the chat box drew them, from the `cp` entries naming them. */
+const drawnOf = new WeakMap<object, { name?: string; text?: string }>();
+const linked = new WeakSet<object>();
+/** Frames back from a `cp` entry its line may be in (Reel names it a tick or a few after the line). */
+const DRAWN_BACK = 8;
+
+/**
+ * Ties each `cp` entry ([type, name, text, drawn name, drawn text]) to the line it names: the newest not yet tied with the
+ * same type, name and text, in its frame or the few before. The line then draws as drawn from its own tick on (no plain
+ * flash before the entry's tick). Each `cp` list is read once; the frames are never changed.
+ */
+export function linkDrawn(frames: readonly (readonly unknown[])[]): void {
+  for (let i = 0; i < frames.length; i++) {
+    const cp = framePatch(frames[i])?.cp;
+    if (!Array.isArray(cp) || linked.has(cp)) continue;
+    linked.add(cp);
+    for (const e of cp.slice(0, 50)) {
+      if (!Array.isArray(e) || typeof e[2] !== 'string') continue;
+      let line: unknown[] | null = null;
+      for (let j = i; j >= Math.max(0, i - DRAWN_BACK) && !line; j--) {
+        const chat = framePatch(frames[j])?.chat;
+        if (Array.isArray(chat))
+          for (let k = chat.length - 1; k >= 0 && !line; k--) {
+            const l = chat[k];
+            if (Array.isArray(l) && l[0] === e[0] && (l[1] ?? '') === (e[1] ?? '') && l[2] === e[2] && !drawnOf.has(l)) line = l;
+          }
+      }
+      if (!line) continue;
+      const name = drawnForm(e[3], line[1], 600);
+      const text = drawnForm(e[4], line[2], 800);
+      if (name || text) drawnOf.set(line, { ...(name ? { name } : {}), ...(text ? { text } : {}) });
+    }
+  }
 }
 
 /** Chat lines kept (the chatbox shows the last few that fit). */
@@ -411,6 +460,8 @@ export interface HudPatch {
   orbs?: number[];
   xp?: number[];
   chat?: unknown[];
+  /** Chat lines as the chat box drew them (linkDrawn). */
+  cp?: unknown[];
   side?: unknown;
   tabs?: unknown[];
   rp?: unknown;
@@ -615,7 +666,8 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
       const at = typeof l[3] === 'number' && Number.isFinite(l[3]) ? l[3] : ms;
       // The name with its rank and account icons (<img=n>) in newer recordings; the channel (5th element) when it came in one.
       const channel = typeof l[4] === 'string' && l[4] ? l[4].replace(/<[^>]*>/g, '').slice(0, 40) : '';
-      lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 64) : '', text: l[2].slice(0, 200), ...(at !== undefined ? { ms: at } : {}), ...(channel ? { channel } : {}) });
+      const d = drawnOf.get(l);
+      lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 64) : '', text: l[2].slice(0, 200), ...(at !== undefined ? { ms: at } : {}), ...(channel ? { channel } : {}), ...(d?.name ? { drawnName: d.name } : {}), ...(d?.text ? { drawnText: d.text } : {}) });
     }
     if (lines.length) {
       next.chat = [...prev.chat, ...lines].slice(-CHAT_KEEP);
@@ -642,6 +694,7 @@ const frameMs = (f: readonly unknown[] | undefined): number | undefined => (type
 
 /** The interface at tick `index` (clamped), folding every frame's patch up to it. */
 export function hudStateAt(frames: readonly (readonly unknown[])[], index: number): HudState {
+  linkDrawn(frames);
   let s = EMPTY_HUD;
   const end = Math.min(Math.floor(index), frames.length - 1);
   for (let i = 0; i <= end; i++) s = withMe(applyHudPatch(s, framePatch(frames[i]), i, npcIndexOf(frames[i]), frameMs(frames[i])), frames[i]);
@@ -652,6 +705,7 @@ export function hudStateAt(frames: readonly (readonly unknown[])[], index: numbe
 export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[] {
   const out: HudState[] = [];
   let s = EMPTY_HUD;
+  linkDrawn(frames);
   frames.forEach((f, i) => out.push((s = withMe(applyHudPatch(s, framePatch(f), i, npcIndexOf(f), frameMs(f)), f))));
   steadyRebuilds(out);
   const early = parseEarlyXp(frames[0]);

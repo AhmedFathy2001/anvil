@@ -4,6 +4,7 @@
 // replay routes), so an older or altered plugin can't show more.
 
 import type { LiveVisibility } from '@/lib/liveStreamRules';
+import { filterChatLines } from '@/lib/replay3d/chatLines';
 
 export const CHAT_KINDS = ['public', 'clan', 'friends', 'gim', 'private', 'trade', 'game'] as const;
 export type ChatKind = (typeof CHAT_KINDS)[number];
@@ -97,30 +98,9 @@ export function normalizeChatChoices(raw: unknown): ChatChoices {
 }
 
 /**
- * Frames' chat lines (each frame's HUD `chat`, and in-between changes' too) without the kinds switched
- * off, in place. Returns whether anything went.
+ * Frames' chat lines without the kinds switched off, in place: every chat-like list (replay3d/chatLines: `chat` and the
+ * drawn copies in `cp`), in each frame's HUD and its in-between changes. Returns whether anything went.
  */
 export function filterChatKinds(frames: unknown[], show: ChatShow): boolean {
-  let changed = false;
-  const strip = (u: Record<string, unknown>) => {
-    if (!Array.isArray(u.chat)) return;
-    const kept = (u.chat as unknown[]).filter((l) => !Array.isArray(l) || show[chatKindOf(l[0])]);
-    if (kept.length !== u.chat.length) {
-      u.chat = kept;
-      changed = true;
-    }
-  };
-  for (const f of frames) {
-    if (!Array.isArray(f)) continue;
-    const u = f[5];
-    if (!u || typeof u !== 'object' || Array.isArray(u)) continue;
-    const d = u as Record<string, unknown>;
-    strip(d);
-    if (Array.isArray(d.wf))
-      for (const e of d.wf as unknown[]) {
-        const c = Array.isArray(e) ? e[1] : null;
-        if (c && typeof c === 'object' && !Array.isArray(c)) strip(c as Record<string, unknown>);
-      }
-  }
-  return changed;
+  return filterChatLines(frames, (l) => show[chatKindOf(l[0])]);
 }

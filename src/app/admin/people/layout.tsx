@@ -9,6 +9,7 @@ import { atLeast, holdsModeratorTier } from '@/lib/clanRoles';
 import { pendingClaimRequests } from '@/lib/claimRequests';
 import { isCreatorSpace, streamsEvents } from '@/lib/creatorSpaces';
 import { waitingCount } from '@/lib/clanTrialsDb';
+import { leftInGameCount } from '@/lib/guestRulesDb';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +41,9 @@ export default async function PeopleLayout({ children }: { children: React.React
       .then((r) => r[0]?.c ?? 0),
     pendingClaimRequests(clan.id).then((r) => r.length),
   ]);
-  const provisionalCount = provisionalRows + claimRequests;
+  // And leavers waiting under "Left in game" (lib/guestRulesDb), answered on the same tab.
+  const leavers = isCreatorSpace(clan) ? 0 : await leftInGameCount(clan.id);
+  const provisionalCount = provisionalRows + claimRequests + leavers;
   const trialsWaiting = isModerator && !isCreatorSpace(clan) ? await waitingCount(clan.id) : 0;
 
   // A creator space: its players (event guests) and its staff. No roster, nothing provisional to
@@ -65,9 +68,12 @@ export default async function PeopleLayout({ children }: { children: React.React
       <SectionHeader
         pages={[
           { href: '/admin/people', exact: true, title: 'Roster', blurb: 'Who is in the clan, and who is asking to join.' },
-          // Viewers who joined a streamed event: never on the roster, so they get their own list.
-          { href: '/admin/people/viewers', title: 'Past viewers', blurb: 'Viewers from your stream, by event: their team and how it finished.', show: isModerator && streamsEvents(clan) },
-          { href: '/admin/people/needs-review', title: 'Needs review', blurb: 'Newcomers and ownership claims waiting on a yes or no.', badge: provisionalCount },
+          // People from outside who played one event (lib/guestRules): never on the roster, so they get
+          // their own list. A Streaming clan's are its viewers.
+          streamsEvents(clan)
+            ? { href: '/admin/people/viewers', title: 'Past viewers', blurb: 'Viewers from your stream, by event: their team and how it finished.', show: isModerator }
+            : { href: '/admin/people/viewers', title: 'Event players', blurb: 'People from outside the clan who played one of your events.', show: isModerator },
+          { href: '/admin/people/needs-review', title: 'Needs review', blurb: 'Newcomers, ownership claims and people who left in game, waiting on a yes or no.', badge: provisionalCount },
           // Trials to join (lib/clanTrials): the clan's checklist, graded by staff after a raid or a recording.
           { href: '/admin/people/trials', title: 'Trials', blurb: 'Your trial checklist, and applicants waiting to be graded.', show: isModerator, badge: trialsWaiting, beta: true },
           // Rank-ups (lib/rankLadders): what each rank needs, and the weekly review. Admins, like the API.
@@ -76,8 +82,8 @@ export default async function PeopleLayout({ children }: { children: React.React
           { href: '/admin/people/points', title: 'Clan points', blurb: 'Points for turning up and helping, thanks, and drop splits.', show: isModerator, beta: true },
           // Who can act for the clan. Admin-only: handing out authority is not roster work.
           { href: '/admin/people/staff', title: 'Staff & roles', blurb: 'Who helps run the clan, and what each of them can do.', show: isAdmin },
-          // Who may see the clan and how outsiders get in — here, next to the people it decides about.
-          { href: '/admin/people/access', title: 'Who can join', blurb: 'Who may see the clan, and how players from other clans get in.', show: isAdmin },
+          // Members come from the in-game list; this is who else plays with the clan, and for how long.
+          { href: '/admin/people/access', title: 'Guests', blurb: 'Who can be a guest, what happens to people who play one event or leave in game, and who can see the clan.', show: isAdmin },
         ]}
       />
       {children}

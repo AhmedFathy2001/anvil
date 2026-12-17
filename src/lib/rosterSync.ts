@@ -11,6 +11,7 @@
 //
 // Pure (no `@/db`) so the rule is unit-testable and lives in one place rather than inline in the
 // route, where "is this different?" was never asked at all.
+import type { LeaverPolicy } from './guestRules';
 
 /** The subset of a seat + its account that a roster push can change. */
 export interface RosterFacts {
@@ -151,7 +152,11 @@ export interface DepartingSeat {
   claimed: boolean;
 }
 
-export type DepartureOutcome = 'guest' | 'left';
+/**
+ * 'pending': the seat ends, and waits for staff under "Left in game" (Keep as guest or Remove).
+ * 'removed': the seat ends as a decision (source 'manual'), so no plugin play or link brings it back.
+ */
+export type DepartureOutcome = 'guest' | 'left' | 'pending' | 'removed';
 
 /**
  * The in-game roster no longer lists this member. What becomes of their seat?
@@ -168,9 +173,15 @@ export type DepartureOutcome = 'guest' | 'left';
  * MEMBERSHIP IS STILL THE ROSTER'S WORD. A guest is not a member, is not counted as one, and only a
  * later sync or an admin promotes them back. What changes is that leaving the CC stops meaning
  * leaving the site.
+ *
+ * WHAT HAPPENS TO A CLAIMED SEAT IS NOW THE CLAN'S CHOICE (lib/guestRules LeaverPolicy), because the
+ * game cannot tell a kick from a leave: 'guest' is the behaviour above, 'ask' (the default) leaves it
+ * for staff to decide, 'remove' ends it for good. The default argument keeps the old answer for any
+ * caller that does not pass one.
  */
-export function departureFor(seat: DepartingSeat): DepartureOutcome {
-  return seat.claimed ? 'guest' : 'left';
+export function departureFor(seat: DepartingSeat, policy: LeaverPolicy = 'guest'): DepartureOutcome {
+  if (!seat.claimed) return 'left';
+  return policy === 'guest' ? 'guest' : policy === 'remove' ? 'removed' : 'pending';
 }
 
 /** A roster change as the sync summary reads it. */

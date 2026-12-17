@@ -5,6 +5,8 @@
  * names each shown one by the hash of its pixels; the site serves the PNG at /api/replays/img/<hash>.
  * prefetchHud fetches and decodes them before drawing; HudAssets.frames reads them from here. Without them
  * (an older recording, an image never uploaded) those parts draw nothing, as before.
+ * Chat icons (`ci`) the same way: the pictures plugins registered as chat icons (the Anvil plugin's star, tenure badges and
+ * chat icon) under the numbers the streamer's client gave them; drawn in place of what the site would draw for that number.
  */
 import type { ReplayCache } from '../cache';
 import { imageRef, imageUrl } from '../imageRefs';
@@ -39,9 +41,34 @@ export function pluginSpriteRefs(frames: readonly (readonly unknown[])[]): Map<n
   return out;
 }
 
+/** The most chat icons one replay may name. */
+export const MAX_CHAT_ICONS = 64;
+
+/**
+ * Each chat icon number (`<img=n>`) the frames picture (`ci`, lib/reelTape) and its image hash, the latest naming winning:
+ * the client numbers plugins' chat icons as they register, so the recorder's picture is the one that number showed.
+ */
+export function chatIconRefs(frames: readonly (readonly unknown[])[]): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const f of frames) {
+    const ui = f?.[5];
+    const ci = ui && typeof ui === 'object' && !Array.isArray(ui) ? (ui as Record<string, unknown>).ci : undefined;
+    if (!ci || typeof ci !== 'object' || Array.isArray(ci)) continue;
+    for (const [k, v] of Object.entries(ci as Record<string, unknown>)) {
+      const n = Number(k);
+      const h = imageRef(v);
+      if (!h || !Number.isInteger(n) || n < 0 || n > 9999 || (!out.has(n) && out.size >= MAX_CHAT_ICONS)) continue;
+      out.set(n, h);
+    }
+  }
+  return out;
+}
+
 interface Held {
   /** Sprite id -> the hash it shows now. */
   ids: Map<number, string>;
+  /** Chat icon number -> the hash it shows now. */
+  icons: Map<number, string>;
   /** Hash -> decoded image (null: failed, not tried again). */
   images: Map<string, SpriteFrame | null>;
   /** Moves on each time what an id draws changes (a drawn interface keyed on it is drawn again). */
@@ -52,7 +79,7 @@ const held = new WeakMap<ReplayCache, Held>();
 
 function heldFor(cache: ReplayCache): Held {
   let h = held.get(cache);
-  if (!h) held.set(cache, (h = { ids: new Map(), images: new Map(), gen: 0 }));
+  if (!h) held.set(cache, (h = { ids: new Map(), icons: new Map(), images: new Map(), gen: 0 }));
   return h;
 }
 
@@ -65,6 +92,13 @@ export function pluginSpriteGen(cache: ReplayCache): number {
 export function pluginSprite(cache: ReplayCache, id: number): SpriteFrame | undefined {
   const h = held.get(cache);
   const hash = h?.ids.get(id);
+  return (hash && h!.images.get(hash)) || undefined;
+}
+
+/** Chat icon `n` as the recording pictured it (`ci`), or undefined when it didn't (or the image isn't held yet). */
+export function pluginChatIcon(cache: ReplayCache, n: number): SpriteFrame | undefined {
+  const h = held.get(cache);
+  const hash = h?.icons.get(n);
   return (hash && h!.images.get(hash)) || undefined;
 }
 
@@ -96,16 +130,17 @@ export async function prefetchPluginSprites(
   opts: { signal?: AbortSignal; fetchImpl?: typeof fetch; decode?: ImageDecoder } = {},
 ): Promise<number> {
   const refs = pluginSpriteRefs(frames);
-  if (!refs.size) return 0;
+  const icons = chatIconRefs(frames);
+  if (!refs.size && !icons.size) return 0;
   const h = heldFor(cache);
   const doFetch = opts.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
   const decode = opts.decode ?? browserDecode;
   // A long live stream naming many images over hours: the ones no id shows any more go first.
   if (h.images.size > MAX_PLUGIN_SPRITES * 2) {
-    const shown = new Set(h.ids.values());
+    const shown = new Set([...h.ids.values(), ...h.icons.values()]);
     for (const k of h.images.keys()) if (!shown.has(k)) h.images.delete(k);
   }
-  const want = [...new Set(refs.values())].filter((x) => !h.images.has(x));
+  const want = [...new Set([...refs.values(), ...icons.values()])].filter((x) => !h.images.has(x));
   if (doFetch)
     await Promise.all(
       want.map(async (hash) => {
@@ -131,8 +166,10 @@ export async function prefetchPluginSprites(
       }),
     );
   const before = new Map([...refs.keys()].map((id) => [id, pluginSprite(cache, id)]));
+  const iconsBefore = new Map([...icons.keys()].map((n) => [n, pluginChatIcon(cache, n)]));
   for (const [id, hash] of refs) h.ids.set(id, hash);
-  if ([...refs.keys()].some((id) => pluginSprite(cache, id) !== before.get(id))) h.gen++;
+  for (const [n, hash] of icons) h.icons.set(n, hash);
+  if ([...refs.keys()].some((id) => pluginSprite(cache, id) !== before.get(id)) || [...icons.keys()].some((n) => pluginChatIcon(cache, n) !== iconsBefore.get(n))) h.gen++;
   let n = 0;
   for (const id of refs.keys()) if (pluginSprite(cache, id)) n++;
   return n;
