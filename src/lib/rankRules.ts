@@ -21,8 +21,25 @@ export interface RankRule {
   roleId: string | null;
   /** Earned once, kept: a demotion doesn't take it back (leaving the clan still does). */
   keep: boolean;
-  /** Site access to SUGGEST for an admin to approve. Never granted on its own. */
+  /** Site access this rank earns. */
   staff: StaffSuggestion;
+  /**
+   * true = give that site access on its own and take it back when the rank drops or they leave
+   * (lib/rankStaffGrants). false = only suggest it for an admin to approve (the old behaviour).
+   */
+  staffAuto: boolean;
+  /**
+   * The rule's rank as the game numbers it, stamped when the rule is saved (lib/rankRules
+   * RANK_NUMBERS_KEY). Automatic site access compares numbers, so renaming a title in game can't
+   * hand anybody access. Null when the clan's plugin hasn't sent numbers yet.
+   */
+  rankNum: number | null;
+  /**
+   * The clan role of whoever made this rule automatic (or last changed it while automatic). A rule
+   * never gives more than its author could give by hand (lib/rankStaffGrants mayAutoGrant), so an
+   * automatic Admin rule needs the owner. Set by the server, never taken from the client.
+   */
+  autoBy: string | null;
 }
 
 export const RANK_RULES_KEY = 'discord_rank_rules';
@@ -70,6 +87,9 @@ export function parseRankRules(raw: unknown): RankRule[] {
       roleId: typeof o.roleId === 'string' && /^\d{5,25}$/.test(o.roleId) ? o.roleId : null,
       keep: o.keep === true,
       staff: STAFF_LEVELS.includes(o.staff as StaffSuggestion) ? (o.staff as StaffSuggestion) : 'none',
+      staffAuto: o.staffAuto === true,
+      rankNum: typeof o.rankNum === 'number' && Number.isInteger(o.rankNum) && o.rankNum >= -1 && o.rankNum <= 127 ? o.rankNum : null,
+      autoBy: typeof o.autoBy === 'string' && ['owner', 'admin', 'treasurer', 'moderator', 'member'].includes(o.autoBy) ? o.autoBy : null,
     });
     if (out.length >= MAX_RANK_RULES) break;
   }
