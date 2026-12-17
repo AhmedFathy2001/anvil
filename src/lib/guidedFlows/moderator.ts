@@ -51,8 +51,8 @@ export function moderatorFlow(f: ModeratorFacts): FlowView {
         return {
           title: `${plural(f.peopleWaiting, 'person is', 'people are')} waiting for a yes or no`,
           sentence:
-            'Under Players, Needs review, check that the Discord name belongs to the character, then confirm; a request you do not recognise can be left for an admin.',
-          action: { kind: 'link', label: 'Open Needs review', href: '/admin/people/needs-review' },
+            'Under Manage members, Joining, check that the Discord name belongs to the character, then confirm; a request you do not recognise can be left for an admin.',
+          action: { kind: 'link', label: 'Open Joining', href: '/admin/people/joining' },
           guideHref: '/guide/moderator#verify',
         };
     }

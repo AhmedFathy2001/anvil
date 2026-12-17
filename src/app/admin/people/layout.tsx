@@ -67,23 +67,19 @@ export default async function PeopleLayout({ children }: { children: React.React
     <div>
       <SectionHeader
         pages={[
-          { href: '/admin/people', exact: true, title: 'Roster', blurb: 'Who is in the clan, and who is asking to join.' },
+          { href: '/admin/people', exact: true, title: 'Roster', blurb: 'Who is in the clan.' },
+          // JOINING: everything about getting in (left in game, newcomers, claims, guest asks, trials,
+          // and the Guests rules for admins). One badge: everything waiting there.
+          { href: '/admin/people/joining', title: 'Joining', blurb: 'Who is waiting to get in or decide on, and the rules for guests.', badge: provisionalCount + trialsWaiting },
+          // Clan points (lib/clanPoints) and rank-ups (lib/rankLadders): moderators see points, admins also ranks.
+          { href: '/admin/people/ranks-points', title: isAdmin ? 'Ranks & points' : 'Points', blurb: isAdmin ? 'Give points, how they are earned, and what each rank needs.' : 'Give points, and how they are earned.', show: isModerator, beta: true },
+          // Who can act for the clan. Admin-only: handing out authority is not roster work.
+          { href: '/admin/people/staff', title: 'Staff & roles', blurb: 'Who helps run the clan, and what each of them can do.', show: isAdmin },
           // People from outside who played one event (lib/guestRules): never on the roster, so they get
           // their own list. A Streaming clan's are its viewers.
           streamsEvents(clan)
             ? { href: '/admin/people/viewers', title: 'Past viewers', blurb: 'Viewers from your stream, by event: their team and how it finished.', show: isModerator }
             : { href: '/admin/people/viewers', title: 'Event players', blurb: 'People from outside the clan who played one of your events.', show: isModerator },
-          { href: '/admin/people/needs-review', title: 'Needs review', blurb: 'Newcomers, ownership claims and people who left in game, waiting on a yes or no.', badge: provisionalCount },
-          // Trials to join (lib/clanTrials): the clan's checklist, graded by staff after a raid or a recording.
-          { href: '/admin/people/trials', title: 'Trials', blurb: 'Your trial checklist, and applicants waiting to be graded.', show: isModerator, badge: trialsWaiting, beta: true },
-          // Rank-ups (lib/rankLadders): what each rank needs, and the weekly review. Admins, like the API.
-          { href: '/admin/people/ranks', title: 'Rank-ups', blurb: 'What each rank needs, and who is ready for one.', show: isAdmin, beta: true },
-          // Clan points and splits (lib/clanPoints): staff give points; admins set how they're earned.
-          { href: '/admin/people/points', title: 'Clan points', blurb: 'Points for turning up and helping, thanks, and drop splits.', show: isModerator, beta: true },
-          // Who can act for the clan. Admin-only: handing out authority is not roster work.
-          { href: '/admin/people/staff', title: 'Staff & roles', blurb: 'Who helps run the clan, and what each of them can do.', show: isAdmin },
-          // Members come from the in-game list; this is who else plays with the clan, and for how long.
-          { href: '/admin/people/access', title: 'Guests', blurb: 'Who can be a guest, what happens to people who play one event or leave in game, and who can see the clan.', show: isAdmin },
         ]}
       />
       {children}
