@@ -526,7 +526,7 @@ function poolsOf(order: Record<RegionKey, number[]>): Record<string, number[]> {
  * Set a region's pool by hand: reorder it, take a tile out (the tile goes with it), or add one of
  * the board's tiles that decides no region yet ("Pick your own").
  */
-export async function setTerritoryPool(event: EventRow, rules: TerritoryRules, region: RegionKey, tileIds: number[]): Promise<string | null> {
+export async function setTerritoryPool(event: EventRow, rules: TerritoryRules, region: RegionKey, tileIds: number[], canDelete = true): Promise<string | null> {
   const locked = frozen(event);
   if (locked) return locked;
   if (!tileIds.length) return 'A region needs at least one tile.';
@@ -539,6 +539,7 @@ export async function setTerritoryPool(event: EventRow, rules: TerritoryRules, r
     if (elsewhere.has(id)) return 'That tile already decides another region.';
   }
   const removed = order[region].filter((id) => !tileIds.includes(id));
+  if (removed.length && !canDelete) return 'You can reorder this pool, but removing tiles needs permission to delete tiles.';
   if (removed.length) {
     await db.delete(tiles).where(and(eq(tiles.eventId, event.id), inArray(tiles.id, removed)));
     await syncBoardSize(event.id);
