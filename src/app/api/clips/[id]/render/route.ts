@@ -69,6 +69,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const gate = await clipStorageGate(session.userId, EXPECTED_BYTES);
   if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: 507, headers: noStore });
   const r = await queueClipRender(id, 'request');
-  if (!r.ok) return r.why === 'no-store' ? NextResponse.json({ error: 'Replay videos aren’t available here yet.' }, { status: 503, headers: noStore }) : notFound();
+  if (!r.ok) return r.why === 'no-store' || r.why === 'off' ? NextResponse.json({ error: 'Replay videos aren’t available here yet.' }, { status: 503, headers: noStore }) : notFound();
   return NextResponse.json({ ok: true, queued: r.fresh }, { status: 202, headers: noStore });
 }

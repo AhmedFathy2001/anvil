@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useState } from 'react';
 
 import ActionMenu, { type ActionItem } from '@/components/ActionMenu';
@@ -12,6 +13,9 @@ import { captionParts, clipAgo } from '@/lib/clipCaptionParts';
 import { CLIP_TITLE_MAX } from '@/lib/clipFeedRules';
 import Input from '@/components/Input';
 import ClanLink from '@/components/ClanLink';
+
+/** The 3D replay, loaded only when a clip's "Game replay" is picked. */
+const Replay3DViewer = dynamic(() => import('@/components/Replay3DViewer'), { ssr: false });
 
 const fmtCoins = (n: number) =>
   n >= 1e9 ? `${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${n}`;
@@ -158,6 +162,8 @@ export function ClipFigure({
       >
         {gone ? (
           <div className="flex aspect-video w-full items-center justify-center bg-brown-dark/40 text-[13px] text-text-muted">Clip no longer available</div>
+        ) : clip.noVideo ? (
+          <ReplayOnly clip={clip} className={featured ? 'aspect-video lg:aspect-auto lg:flex-1' : 'aspect-video'} />
         ) : clip.videoExpired ? (
           <ExpiredVideo replay={clip.replay} className={featured ? 'aspect-video lg:aspect-auto lg:flex-1' : 'aspect-video'} />
         ) : (
@@ -235,6 +241,8 @@ export function ClipFigure({
         <div className="flex aspect-video w-full items-center justify-center rounded-lg border border-dashed border-card-border bg-brown-dark/40 text-[13px] text-text-muted">
           Clip no longer available
         </div>
+      ) : clip.noVideo ? (
+        <ReplayOnly clip={clip} className="aspect-video rounded-lg border border-card-border" />
       ) : clip.videoExpired ? (
         <ExpiredVideo replay={clip.replay} className="aspect-video rounded-lg border border-dashed border-card-border" />
       ) : (
@@ -312,6 +320,29 @@ function VideoSwitch({ clip, which, onChange, className = '' }: { clip: FeedClip
 }
 
 /**
+ * A clip with no video (posted without an OBS clip, lib/clipRenders): the poster still Anvil Reel took at the
+ * moment, and its replay. Without a still, the replay link alone.
+ */
+export function ReplayOnly({ clip, className = 'aspect-video' }: { clip: Pick<FeedClip, 'poster' | 'replay' | 'rsn'>; className?: string }) {
+  const [still, setStill] = useState(true);
+  return (
+    <div className={`relative flex w-full items-center justify-center overflow-hidden bg-brown-dark/40 ${className}`}>
+      {still && (
+        // eslint-disable-next-line @next/next/no-img-element -- a signed, short-lived link to the private bucket
+        <img src={clip.poster} alt={`Still of ${clip.rsn}'s clip`} loading="lazy" onError={() => setStill(false)} className="absolute inset-0 h-full w-full object-cover" />
+      )}
+      {clip.replay ? (
+        <ClanLink href={clip.replay} className="relative rounded-lg border border-gold/60 bg-black/60 px-3 py-1.5 text-[12.5px] font-semibold text-gold hover:border-gold hover:text-gold-light">
+          Watch replay
+        </ClanLink>
+      ) : (
+        !still && <span className="text-[13px] text-text-muted">No video for this clip</span>
+      )}
+    </div>
+  );
+}
+
+/**
  * In place of a video that expired to make room in its owner's storage (lib/clipStorage): says so, and
  * offers the clip's scene replay when it has one.
  */
@@ -343,12 +374,42 @@ function clipHeadline(clip: FeedClip) {
 export function ClipDialog({ clip, onClose }: { clip: FeedClip; onClose: () => void }) {
   const { lead, more, headline, kicker } = clipHeadline(clip);
   const where = [clip.board, clip.clan].filter(Boolean).join(', ');
-  const [which, setWhich] = useState<VideoPick>('obs');
-  const src = videoSrc(clip, which);
+  const [which, setWhich] = useState<VideoPick | 'replay'>('obs');
+  const src = videoSrc(clip, which === 'replay' ? 'obs' : which);
+  // Its OBS video and its scene replay both there: a switch between them (the replay drawn here, in 3D).
+  const both = !clip.videoExpired && !clip.noVideo && clip.obs !== false && !!clip.replay;
   return (
     <ArcadeModal label={headline} onClose={onClose} wide>
-      {clip.videoExpired ? <ExpiredVideo replay={clip.replay} /> : <ClipPlayer key={src} src={src} label={headline} onError={onClose} />}
-      {!clip.videoExpired && <VideoSwitch clip={clip} which={which} onChange={setWhich} className="px-5 pt-4" />}
+      {clip.noVideo ? (
+        <ReplayOnly clip={clip} />
+      ) : clip.videoExpired ? (
+        <ExpiredVideo replay={clip.replay} />
+      ) : which === 'replay' ? (
+        <div className="aspect-video w-full bg-black">
+          <Replay3DViewer id={clip.id} fixture={false} />
+        </div>
+      ) : (
+        <ClipPlayer key={src} src={src} label={headline} onError={onClose} />
+      )}
+      {both && (
+        <div className="flex flex-wrap items-center gap-2 px-5 pt-4">
+          <Segmented
+            label="Which to watch"
+            value={which === 'replay' ? 'replay' : 'obs'}
+            options={[
+              ['obs', 'OBS video'],
+              ['replay', 'Game replay'],
+            ]}
+            onChange={setWhich}
+          />
+          {which === 'replay' && clip.replay && (
+            <ClanLink href={clip.replay} className="text-[12px] font-semibold text-gold hover:text-gold-light">
+              Open in the studio
+            </ClanLink>
+          )}
+        </div>
+      )}
+      {!clip.videoExpired && !clip.noVideo && which !== 'replay' && <VideoSwitch clip={clip} which={which} onChange={setWhich} className="px-5 pt-4" />}
       <div className="flex items-start gap-4 p-5">
         <span className="mt-1 rounded-md px-2 py-0.5 text-[10.5px] font-black uppercase tracking-[0.12em] text-black" style={{ background: lead.tone }}>
           {lead.kind}

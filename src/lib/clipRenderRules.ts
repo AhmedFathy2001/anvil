@@ -131,60 +131,71 @@ export function renderEncodeArgs(input: string, output: string, videoKbps: numbe
   ];
 }
 
-// ── Discord: the OBS clip or the replay video, never both ──────────────────────────────────────────
+/**
+ * Replay videos are not queued (no render worker runs): a clip without an OBS video posts to Discord with its
+ * poster still and a "Watch replay" link instead (lib/clipPoster). The worker, its routes and the drawn videos
+ * already kept stay as they are; turning this on queues jobs again (lib/clipRenders queueClipRender) for the
+ * clip board only. Discord posts never wait on one either way (clipPostPlan).
+ */
+export const RENDER_QUEUE_ON = false;
+
+// ── Discord: the OBS clip, or its poster and a link to the replay ──────────────────────────────────
 
 export interface ClipPostState {
   /** clips.status */
   status: string;
-  /** clips.post_via */
+  /** clips.post_via ('render': posted without an OBS video) */
   postVia: string | null;
   /** When the clip was ordered (ms). */
   createdAt: number;
   /** Its scene replay came in. */
   hasTape: boolean;
-  /** Its replay video: done and stored, given up, and whether the Discord message has it yet. Null: none asked for. */
+  /** A replay video drawn before renders stopped: done and stored, and whether the Discord message has it yet. Null: none. */
   render: { done: boolean; attached: boolean; failed?: boolean } | null;
-  /** The render post's Discord message is known. */
+  /** Its poster still (Anvil Reel's frame at the moment): kept, and whether the Discord message has it yet. Null: none came. */
+  poster?: { sent: boolean } | null;
+  /** The post's Discord message is known. */
   hasMessage: boolean;
 }
 
 /**
  * What to do about a clip's Discord post now:
  *   'wait'    an OBS clip may still come (or its upload is in flight): nothing yet
- *   'post'    post it without an OBS clip: the embed now, with the replay video when it is ready
- *   'attach'  the embed went out alone; its replay video is ready: edit it in
+ *   'post'    post it without an OBS clip: the embed with its poster (when one came) and a "Watch replay" link
+ *   'poster'  it went out without its poster; the poster came since: edit it in
+ *   'attach'  it went out without a video; a replay video drawn before renders stopped is ready: edit it in
  *   'none'    nothing to do (posted with its OBS clip, already complete, or never a Discord clip)
  *
  * A clip ordered with OBS on ('pending') waits {@link OBS_GRACE_MS}; with OBS off ('replay') there is
- * no clip to wait for. Either needs its scene replay and a replay video drawn or on its way. A clip
- * whose OBS upload claimed it ('posting', 'posted' via OBS) is the OBS clip's alone.
+ * no clip to wait for. Either needs its scene replay (the link goes there). Never waits on a render.
+ * A clip whose OBS upload claimed it ('posting', 'posted' via OBS) is the OBS clip's alone.
  */
-export function clipPostPlan(c: ClipPostState, now: number): 'wait' | 'post' | 'attach' | 'none' {
+export function clipPostPlan(c: ClipPostState, now: number): 'wait' | 'post' | 'poster' | 'attach' | 'none' {
   if (c.status === 'posting') return 'wait';
   if (c.status === 'posted') {
-    if (c.postVia !== 'render') return 'none';
-    return c.hasMessage && c.render?.done && !c.render.attached ? 'attach' : 'none';
+    if (c.postVia !== 'render' || !c.hasMessage) return 'none';
+    if (c.render?.done) return c.render.attached ? 'none' : 'attach';
+    return c.poster && !c.poster.sent ? 'poster' : 'none';
   }
+  // Too old to be news: never posted late (a sweep catching up, or the clips from before posters on its first run).
+  const fresh = now - c.createdAt <= POST_MAX_AGE_MS;
   if (c.status === 'pending') {
     if (!obsGraceOver(c.createdAt, now)) return 'wait';
-    return videoComing(c) ? 'post' : 'none';
+    return c.hasTape && fresh ? 'post' : 'none';
   }
   // A replay-only clip is posted once: a try that found nowhere to go (or failed) marks it ('none').
-  if (c.status === 'replay') return videoComing(c) && c.postVia == null ? 'post' : 'none';
+  if (c.status === 'replay') return c.hasTape && c.postVia == null && fresh ? 'post' : 'none';
   return 'none';
 }
 
-/**
- * A post without OBS goes out only with a replay video drawn or on its way: no render job (the worker
- * isn't set up, no clip storage) or one given up leaves the clip as it was before replay videos.
- */
-const videoComing = (c: ClipPostState) => c.hasTape && !!c.render && !c.render.failed;
+/** A clip ordered longer ago than this never posts without its OBS clip (it would be old news in the channel). */
+export const POST_MAX_AGE_MS = 30 * 60_000;
 
 /** The OBS clip's grace is over: a post may go out without it. */
 export const obsGraceOver = (createdAt: number, now: number) => now - createdAt >= OBS_GRACE_MS;
 
 /**
- * An OBS clip arriving after the replay video already went to Discord for that moment: the site keeps it
+ * An OBS clip arriving after its moment already went to Discord without it (poster and replay link): the site keeps it
  * (both on the clip board) and posts nothing. Only one kept per clip.
  */
 export function lateObsKeeps(c: { status: string; postVia: string | null; videoKey: string | null; fileHash: string | null }): boolean {

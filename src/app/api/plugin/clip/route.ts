@@ -23,11 +23,11 @@ import { archiveClipSoon } from '@/lib/clipArchive';
 import { CLIP_FIT_BYTES, CLIP_SEND_AS_IS_BYTES, nextSmallerTarget } from '@/lib/clipArchiveRules';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { claimClip, claimClipFile, clipByToken, lateObsClip, resolveClipTarget, settleClip } from '@/lib/clipStore';
-import { renderNotNeededForDiscord } from '@/lib/clipRenders';
+import { renderNotNeededForDiscord, replayLink } from '@/lib/clipRenders';
 import { clipBacklogFits, clipStorageGate, saveClipVideo } from '@/lib/clipStorage';
 import { createHash } from 'node:crypto';
 import { clipCaption, parseClipMoments } from '@/lib/clipRules';
-import { clips, events, practiceBoards, type Clip } from '@/db/schema';
+import { clipReplays, clips, events, practiceBoards, type Clip } from '@/db/schema';
 
 /**
  * Clip relay — the clan's clips channel, without every member pasting a webhook.
@@ -391,7 +391,10 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
     return NextResponse.json({ error: 'Clip too large', maxBytes: CLIP_FIT_BYTES }, { status: 413 });
   }
   let sent = fitted;
-  let posted = await postClipMessage(target.url, { embed, attachment: { bytes: sent.bytes, filename: sent.filename }, clanId: target.clanId });
+  // Its scene replay came in already: a "Watch replay" link under the video too (lib/clipPosterRules).
+  const tape = await db.query.clipReplays.findFirst({ where: eq(clipReplays.clipId, clip.id), columns: { uploadedAt: true } }).catch(() => null);
+  const components = replayLink(clip.id, !!tape?.uploadedAt);
+  let posted = await postClipMessage(target.url, { embed, attachment: { bytes: sent.bytes, filename: sent.filename }, clanId: target.clanId, components });
   // The clan's server takes less than the usual limit: shrink to the next size down and try again.
   // The archive still gets the bigger file.
   for (let target2 = nextSmallerTarget(sent.bytes.byteLength); posted.status === 413 && target2 != null; target2 = nextSmallerTarget(sent.bytes.byteLength)) {
@@ -403,7 +406,7 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
     }
     if (!smaller || smaller.bytes.byteLength >= sent.bytes.byteLength) break;
     sent = smaller;
-    posted = await postClipMessage(target.url, { embed, attachment: { bytes: sent.bytes, filename: sent.filename }, clanId: target.clanId });
+    posted = await postClipMessage(target.url, { embed, attachment: { bytes: sent.bytes, filename: sent.filename }, clanId: target.clanId, components });
   }
   const filename = sent.filename;
   if (!posted.ok || !posted.webhookUrl) {
