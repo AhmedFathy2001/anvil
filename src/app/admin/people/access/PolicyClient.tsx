@@ -139,7 +139,7 @@ export default function PolicyClient() {
             {
               value: 'ask',
               label: 'Ask us each time',
-              hint: 'They wait under Left in game on Needs review. Kicked? Remove. Left on good terms? Keep as guest.',
+              hint: 'They wait under Left in game on Joining. Kicked? Remove. Left on good terms? Keep as guest.',
             },
             { value: 'guest', label: 'Keep them as a guest', hint: 'Their stats and history stay. They lose member-only things.' },
             { value: 'remove', label: 'Remove them', hint: 'Off the clan on Anvil too. Playing with the plugin later doesn’t bring them back.' },

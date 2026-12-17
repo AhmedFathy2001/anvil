@@ -28,7 +28,7 @@ export default async function AdminClanPage() {
   const isModerator = holdsModeratorTier(session);
   const [pending, requests, compInvites] = await Promise.all([
     isAdmin ? pendingCoHostInvites(clan.id) : Promise.resolve([]),
-    isModerator ? pendingRequests(clan.id) : Promise.resolve([]),
+    isModerator && isCreatorSpace(clan) ? pendingRequests(clan.id) : Promise.resolve([]),
     // Clan vs clan competition invites — an owner/admin answers, same bar as co-hosting.
     isAdmin ? competitionInvitesForClan(clan.id) : Promise.resolve([]),
   ]);
@@ -45,9 +45,9 @@ export default async function AdminClanPage() {
       </>
     );
   }
+  // Join requests live on Joining for a clan (app/admin/people/joining); a creator space keeps them above.
   return (
     <>
-      {requests.length > 0 && <JoinRequests initial={requests} />}
       {pending.length > 0 && <PendingCoHostInvites initial={pending} />}
       {compInvites.length > 0 && <CompetitionInvites initial={compInvites} />}
       {/* Only the owner can hand out Admin (Staff & roles' rule), so only they are offered it. */}

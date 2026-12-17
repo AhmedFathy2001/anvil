@@ -127,9 +127,9 @@ export function pathChip(path: JoinPath | null | undefined): { label: string; ti
     case 'vouched':
       return { label: 'vouched by staff', title: 'Your staff confirmed this character belongs to this person.', tone: 'ok' };
     case 'xp':
-      return { label: 'verified by XP check', title: 'Passed the XP check. Added automatically; confirm it in Needs review when you can.', tone: 'check' };
+      return { label: 'verified by XP check', title: 'Passed the XP check. Added automatically; confirm it on Joining when you can.', tone: 'check' };
     case 'manual':
-      return { label: 'awaiting your staff: vouch', title: 'Asked your staff to vouch for this character. Nothing proves it yet: held until someone vouches in Needs review.', tone: 'wait' };
+      return { label: 'awaiting your staff: vouch', title: 'Asked your staff to vouch for this character. Nothing proves it yet: held until someone vouches on Joining.', tone: 'wait' };
     default:
       return null;
   }

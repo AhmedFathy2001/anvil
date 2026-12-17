@@ -596,12 +596,12 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
             sub={`${feeCounts.toSign} to sign · ${feeCounts.owed} to collect · ${provisionalCount} to verify`}
             // Fees only when there are fees; otherwise "3 to verify" sent the reader to an empty Fees page.
             href={
-              feeCounts.owed + feeCounts.toSign === 0 && provisionalCount > 0 && canReach('/admin/people/needs-review')
-                ? '/admin/people/needs-review'
+              feeCounts.owed + feeCounts.toSign === 0 && provisionalCount > 0 && canReach('/admin/people/joining')
+                ? '/admin/people/joining'
                 : canReach('/admin/fees')
                   ? '/admin/fees'
-                  : canReach('/admin/people/needs-review')
-                    ? '/admin/people/needs-review'
+                  : canReach('/admin/people/joining')
+                    ? '/admin/people/joining'
                     : null
             }
           />
@@ -1279,7 +1279,7 @@ function Snapshot({
           <SnapshotRow
             label="Pending mod review"
             value={`${provisionalCount} member${provisionalCount === 1 ? '' : 's'}`}
-            href="/admin/people/needs-review"
+            href="/admin/people/joining"
             emphasize={provisionalCount > 0}
           />
         )}

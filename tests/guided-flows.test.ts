@@ -429,7 +429,7 @@ test('moderator: once the queue is clear, the people waiting come next, then it 
   assertWellFormed(people);
   assert.equal(people.current?.key, 'next');
   assert.equal(people.current?.title, '1 person is waiting for a yes or no');
-  assert.equal((people.current!.action as { href: string }).href, '/admin/people/needs-review');
+  assert.equal((people.current!.action as { href: string }).href, '/admin/people/joining');
 
   const done = moderatorFlow({ flaggedProofs: 0, peopleWaiting: 0, onQueue: true });
   assertWellFormed(done);
