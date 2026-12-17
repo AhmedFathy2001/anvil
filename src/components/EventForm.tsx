@@ -6,8 +6,9 @@ import type { TileCsvRow } from '@/lib/csvTiles';
 import { EVENT_MODES as MODES, GAME_MODES, gridSizeHelp, type EventMode as Mode } from '@/lib/eventModes';
 import { MAX_BOARD_TILES, MIN_GRID_SIDE } from '@/lib/gridDims';
 import { TERRITORY_STARTER_WORTH, territoryStarterRows } from '@/lib/gameModes/territoryStarter';
+
 import { eliminationLengthHours } from '@/lib/gameModes/elimination';
-import { DEFAULT_ELIMINATION } from '@/lib/gameModes/rules';
+import { DEFAULT_ELIMINATION, TERRITORY_NEW_ROTATE_HOURS } from '@/lib/gameModes/rules';
 import { GAME_MODE_DEFAULTS } from '@/lib/quickCreate';
 import { defaultWeeklyTitle } from '@/lib/weeklyRepeatPlan';
 import { BOSSES, EFFICIENCY_METRICS, RAIDS_ANY_MODE, SKILLS, SKILL_LABELS, metricKeys, weeklyMetricLabel } from '@/lib/constants';
@@ -708,7 +709,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
           // A game mode: its rules key with every default (lib/gameModes/rules). An elimination is also
           // a scheduled board underneath: its rounds open the tiles (lib/gameModes/elimination).
           ...(mode === 'battleship' ? { rules: { battleship: {} } } : {}),
-          ...(mode === 'territory' ? { rules: { territory: { regionWorth: TERRITORY_STARTER_WORTH } } } : {}),
+          // A new war rotates its regions every day (lib/gameModes/territory); the pools are filled below.
+          ...(mode === 'territory' ? { rules: { territory: { regionWorth: TERRITORY_STARTER_WORTH, rotateHours: TERRITORY_NEW_ROTATE_HOURS } } } : {}),
           ...(mode === 'elimination' ? { rules: { revealPolicy: 'scheduled', elimination: {} } } : {}),
           ...(mode === 'snakes' ? { rules: { snakes: {} } } : {}),
           ...(effectivePolicy && !gameMode
@@ -757,6 +759,15 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ rows: richRows }),
+        }).catch(() => {});
+      }
+      // Territory war: every region's pool filled for the whole war from its own list. Never fatal:
+      // Edit tiles has the same "Fill every region" button.
+      if (mode === 'territory') {
+        await clanFetch(`/api/events/${data.id}/territory`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'fill-pools', mode: 'fill' }),
         }).catch(() => {});
       }
 

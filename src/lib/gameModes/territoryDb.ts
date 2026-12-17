@@ -16,16 +16,24 @@ import { getSetting, setSetting } from '@/lib/settings';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { eventParticipants, events, teams, territoryHolds, territoryHomes, tiles } from '@/db/schema';
+import { eventParticipants, events, settings, teams, territoryHolds, territoryHomes, tiles } from '@/db/schema';
 import { eventBoardTiles } from '@/lib/comboSql';
-import { competeStandings, type CompeteTile } from '@/lib/competeSettle';
+import { competeStandings, type CompeteTile, type CompeteWindow } from '@/lib/competeSettle';
+import { getStatStandings } from '@/lib/statStandings';
 import { resultWords } from '@/lib/competeRules';
 import { formatGp } from '@/lib/itemPrices';
 import { log } from '@/lib/logger';
 import type { TerritoryRules } from '@/lib/gameModes/rules';
 import { logGameMode, postGameMode, suggestionTallies, type GameModeLogEntry } from '@/lib/gameModes/common';
-import { type Holdings, areasHeld, dealHomes, flipDue, heldByTeam, regionTiles, resolveCaptures, seedOf, territoryPoints } from '@/lib/gameModes/territory';
+import {
+  type Holdings, type RegionWindow, areasHeld, dealHomes, flipDue, heldByTeam, poolNeed, regionOrder, regionPools, regionTilesAt, regionWindows, regionsToOpen, resolveCaptures, rotationMs,
+  rotationSlot, seedOf, slotDay, territoryPoints,
+} from '@/lib/gameModes/territory';
 import { AREAS, REGION_KEYS, type RegionKey, isRegionKey, regionName } from '@/lib/gameModes/territoryMap';
+import { planPoolFill, swapRow } from '@/lib/gameModes/territoryStarter';
+import type { TileCsvRow } from '@/lib/csvTiles';
+import { mergeEventRulesPatch, validateEventRules } from '@/lib/eventRules';
+import { tilesFrozenByStart } from '@/lib/practiceRules';
 
 type EventRow = typeof events.$inferSelect;
 
@@ -129,6 +137,115 @@ async function openHomes(event: EventRow, rules: TerritoryRules, startMs: number
   await logGameMode(event.id, [...dealt].map(([teamId, region]) => ({ kind: 'home', teamId, subject: region, text: `${name.get(teamId) ?? 'A team'} start in ${regionName(region)}.` })), at);
 }
 
+// ─── Rotation (rules.rotateHours, lib/gameModes/territory) ─────────────────────────────────
+
+type BoardTile = Awaited<ReturnType<typeof boardTiles>>[number];
+
+/** Settings key: a stat tile's gains when its live window opened ({ from, g: participant → gain }). */
+const windowKey = (eventId: number, tileId: number) => `territory_win:${eventId}:${tileId}`;
+
+/**
+ * What each player had gained on these hiscores tiles when their windows opened. Captured the first
+ * time a window is seen (the tick, every minute) and kept, so only what is done in the window counts;
+ * a tile that comes round again is captured again. A window that opens at the start needs none.
+ */
+async function windowGains(event: EventRow, windows: readonly { tileId: number; fromMs: number }[]): Promise<Map<number, Record<string, number>>> {
+  const out = new Map<number, Record<string, number>>();
+  const missing: { tileId: number; fromMs: number }[] = [];
+  for (const w of windows) {
+    const raw = await getSetting(event.clanId, windowKey(event.id, w.tileId));
+    try {
+      const v = raw ? (JSON.parse(raw) as { from?: number; g?: Record<string, number> }) : null;
+      if (v && v.from === w.fromMs && v.g && typeof v.g === 'object') {
+        out.set(w.tileId, v.g);
+        continue;
+      }
+    } catch {
+      // A broken record is captured again below.
+    }
+    missing.push(w);
+  }
+  if (missing.length) {
+    const gains = await getStatStandings(event.id, missing.map((w) => w.tileId));
+    for (const w of missing) {
+      const g = Object.fromEntries((gains.find((x) => x.tileId === w.tileId)?.players ?? []).map((p) => [String(p.playerId), p.gained]));
+      out.set(w.tileId, g);
+      await setSetting(event.clanId, windowKey(event.id, w.tileId), JSON.stringify({ from: w.fromMs, g }));
+    }
+  }
+  return out;
+}
+
+/**
+ * Each region's live tile now and the standings that decide it. With rotation on, a region's
+ * results are only those of its live tile's window (lib/competeSettle CompeteWindow). With rotation
+ * off, or before the start, the standings are the whole war's, exactly as before.
+ */
+export async function territoryStandings(
+  event: EventRow,
+  rules: TerritoryRules,
+  tileRows: readonly BoardTile[],
+  nowMs: number,
+): Promise<{ standings: CompeteTile[]; byRegion: Record<RegionKey, number | null>; windows: Partial<Record<RegionKey, RegionWindow>> }> {
+  const startMs = tsMs(event.startDate);
+  const slot = rotationSlot(rules, startMs, nowMs);
+  const byRegion = regionTilesAt(rules, tileRows, slot);
+  const windows = startMs != null ? regionWindows(rules, tileRows, startMs, nowMs) : {};
+  const rotating = startMs != null && rotationMs(rules) > 0 && nowMs >= startMs;
+  if (!rotating) return { standings: await competeStandings(event.id), byRegion, windows };
+  const pools = regionPools(rules, tileRows);
+  const live = Object.values(windows).filter((w): w is RegionWindow => !!w && !!pools[w.region] && new Set(pools[w.region]).size > 1);
+  const byId = new Map(tileRows.map((t) => [t.id, t]));
+  const statLive = live.filter((w) => w.fromMs > startMs && byId.get(w.tileId)?.trackedStat && byId.get(w.tileId)?.statType && byId.get(w.tileId)?.compete === 'most');
+  const gains = await windowGains(event, statLive.map((w) => ({ tileId: w.tileId, fromMs: w.fromMs })));
+  const map = new Map<number, CompeteWindow>(live.map((w) => [w.tileId, { fromMs: w.fromMs, toMs: w.toMs, gainAtStart: gains.get(w.tileId) ?? null }]));
+  return { standings: await competeStandings(event.id, map), byRegion, windows };
+}
+
+/** Settings key: the last rotation slot the feed announced. */
+const rotationKey = (eventId: number) => `territory_rot_slot:${eventId}`;
+
+/** Claim a rotation's feed line: true for the one caller that moves the marker forward. */
+async function claimRotation(event: EventRow, slot: number): Promise<boolean> {
+  const claimed = await db
+    .insert(settings)
+    .values({ clanId: event.clanId, key: rotationKey(event.id), value: String(slot) })
+    .onConflictDoUpdate({
+      target: [settings.clanId, settings.key],
+      set: { value: String(slot) },
+      setWhere: sql`coalesce(nullif(${settings.value}, ''), '0')::int < ${slot}`,
+    })
+    .returning({ key: settings.key });
+  return claimed.length > 0;
+}
+
+/**
+ * The rotation's work, each tick: 'open' closes the holds on the regions whose tile changed (at the
+ * switch itself), and the feed gets one line per rotation. Idempotent.
+ */
+async function rotate(event: EventRow, rules: TerritoryRules, startMs: number, nowMs: number): Promise<void> {
+  if (!rotationMs(rules)) return;
+  const slot = rotationSlot(rules, startMs, nowMs);
+  if (slot < 1) return;
+  const tileRows = await boardTiles(event.id);
+  const pools = regionPools(rules, tileRows);
+  if (!Object.values(pools).some((p) => p && new Set(p).size > 1)) return;
+  const holds = await loadHolds(event.id);
+  const opens = regionsToOpen(rules, tileRows, startMs, nowMs, holds.filter((h) => h.toAt == null).map((h) => ({ regionKey: h.regionKey, fromMs: tsMs(h.fromAt) ?? startMs })));
+  for (const o of opens) {
+    await db
+      .update(territoryHolds)
+      .set({ toAt: iso(o.atMs) })
+      .where(and(eq(territoryHolds.eventId, event.id), eq(territoryHolds.regionKey, o.region), isNull(territoryHolds.toAt), sql`${territoryHolds.fromAt} < ${iso(o.atMs)}`));
+  }
+  const at = iso(startMs + slot * rotationMs(rules));
+  if (!(await claimRotation(event, slot))) return;
+  const text = rules.onRotate === 'open'
+    ? `New tiles on day ${slotDay(rules, slot)}. Every region on a new tile opened up: the best result on it takes it.`
+    : `New tiles on day ${slotDay(rules, slot)}. Holders keep their regions until a team beats them on the new tile.`;
+  await logGameMode(event.id, [{ kind: 'rotate', text }], at);
+}
+
 /** One result in words, with who set it: "Vex, 4:12". */
 export function standingWords(tile: CompeteTile, value: number): string {
   return resultWords(tile.measure, value, formatGp, tile.rule, tile.unit);
@@ -142,8 +259,8 @@ async function participantNames(ids: number[]): Promise<Map<number, string>> {
 
 /** Hand regions to their best eligible results. Returns how many changed hands. */
 async function evaluateCaptures(event: EventRow, rules: TerritoryRules, nowMs: number, teamRows: { id: number; name: string }[]): Promise<number> {
-  const [standings, tileRows, holds] = await Promise.all([competeStandings(event.id), boardTiles(event.id), loadHolds(event.id)]);
-  const byRegion = regionTiles(rules, tileRows);
+  const [tileRows, holds] = await Promise.all([boardTiles(event.id), loadHolds(event.id)]);
+  const { standings, byRegion } = await territoryStandings(event, rules, tileRows, nowMs);
   const tileOf = new Map(standings.map((t) => [t.tileId, t]));
   const ranked: Record<string, number[]> = {};
   for (const key of REGION_KEYS) {
@@ -220,6 +337,7 @@ export async function territoryTick(event: EventRow, rules: TerritoryRules, nowM
   }
   if (endMs != null && nowMs >= endMs) return;
   await openHomes(event, rules, startMs, teamRows);
+  await rotate(event, rules, startMs, nowMs);
   // 'hourly': the last evaluation is kept in the clan's settings (lib/settings) as well as in memory,
   // so a restart neither skips an hour nor flips twice in one.
   const evalKey = `territory_last_eval:${event.id}`;
@@ -289,4 +407,141 @@ export async function staffSetHolder(event: EventRow, region: RegionKey, teamId:
   await logGameMode(event.id, [{ kind: 'capture', teamId, otherTeamId: prev, subject: region, text }], at);
   log.info('territory.staff-set', { eventId: event.id, region, teamId, prev });
   return null;
+}
+
+// ─── Pools (Edit tiles, the create form) ───────────────────────────────────────────────────
+//
+// Every region's pool of tiles for a rotating war: filled by the generator (lib/gameModes/territoryStarter
+// planPoolFill), then edited by hand. Tiles are frozen once the war starts (lib/practiceRules), so
+// pools are too: a pool edit mid-war would swap the live tile under the teams.
+
+type TileRow = TileCsvRow;
+
+function tileFields(row: TileRow) {
+  return {
+    label: String(row.label ?? '').slice(0, 200),
+    description: row.description ?? null,
+    tileType: row.tileType || 'standard',
+    trackedStat: row.trackedStat ?? null,
+    statType: row.statType ?? null,
+    statGoal: null,
+    timedActivity: row.timedActivity ?? null,
+    compete: row.compete ?? null,
+    conditions: null,
+    icon: null,
+    points: 0,
+    category: row.category ?? 'Territory',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+async function savePools(event: EventRow, rules: TerritoryRules, pools: Record<string, number[]>): Promise<string | null> {
+  const territory: TerritoryRules = {
+    ...rules,
+    pools,
+    // The single-tile map follows each pool's first tile, so anything reading it alone agrees.
+    regions: { ...rules.regions, ...Object.fromEntries(Object.entries(pools).filter(([, p]) => p.length).map(([k, p]) => [k, p[0]])) },
+  };
+  const checked = validateEventRules(mergeEventRulesPatch(event.rules, { territory }));
+  if ('error' in checked) return checked.error;
+  await db.update(events).set({ rules: checked.rules }).where(eq(events.id, event.id));
+  return null;
+}
+
+async function poolContext(event: EventRow, rules: TerritoryRules) {
+  const tileRows = await boardTiles(event.id);
+  const cells = tileRows;
+  const order = regionOrder(rules, cells);
+  const labelOf = new Map(cells.map((t) => [t.id, t.label]));
+  return { cells, order, labelOf };
+}
+
+function frozen(event: EventRow): string | null {
+  return tilesFrozenByStart(event) ? 'Tiles are locked once the war starts, so the pools are too.' : null;
+}
+
+async function insertRows(eventId: number, rows: TileRow[]): Promise<number[]> {
+  if (!rows.length) return [];
+  const [{ max }] = await db.select({ max: sql<number>`coalesce(max(${tiles.position}), -1)` }).from(tiles).where(eq(tiles.eventId, eventId));
+  const created = await db
+    .insert(tiles)
+    .values(rows.map((r, i) => ({ eventId, position: Number(max) + 1 + i, ...tileFields(r) })))
+    .returning({ id: tiles.id, position: tiles.position });
+  return created.sort((a, b) => a.position - b.position).map((c) => c.id);
+}
+
+async function syncBoardSize(eventId: number): Promise<void> {
+  const [{ n }] = await db.select({ n: sql<number>`count(*)` }).from(tiles).where(and(eq(tiles.eventId, eventId), isNull(tiles.parentTileId)));
+  await db.update(events).set({ boardSize: Number(n) }).where(eq(events.id, eventId));
+}
+
+/**
+ * Fill the map. 'fill': every region short of the war's need gets tiles from its own list (what it
+ * has is kept). 'over': every region's pool is dealt again from its list, the old tiles reused in
+ * place and any left over removed. A list that runs out leaves the pool short: its tiles repeat.
+ */
+export async function fillTerritoryPools(event: EventRow, rules: TerritoryRules, mode: 'fill' | 'over'): Promise<string | null> {
+  const locked = frozen(event);
+  if (locked) return locked;
+  const need = poolNeed(rules, tsMs(event.startDate), eventEndMs(event));
+  const { order, labelOf } = await poolContext(event, rules);
+  const pools: Record<string, number[]> = {};
+  const drop: number[] = [];
+  for (const key of REGION_KEYS) {
+    const have = order[key];
+    if (mode === 'fill') {
+      const plan = planPoolFill(key, have.map((id) => labelOf.get(id) ?? ''), need);
+      pools[key] = [...have, ...(await insertRows(event.id, plan.add))];
+      continue;
+    }
+    const rows = planPoolFill(key, [], need).add;
+    const reuse = have.slice(0, rows.length);
+    for (const [i, id] of reuse.entries()) await db.update(tiles).set(tileFields(rows[i])).where(and(eq(tiles.id, id), eq(tiles.eventId, event.id)));
+    pools[key] = [...reuse, ...(await insertRows(event.id, rows.slice(reuse.length)))];
+    drop.push(...have.slice(rows.length));
+  }
+  if (drop.length) await db.delete(tiles).where(and(eq(tiles.eventId, event.id), inArray(tiles.id, drop)));
+  await syncBoardSize(event.id);
+  return savePools(event, rules, pools);
+}
+
+/** Swap: one tile of a region's pool becomes the next entry of its list the pool doesn't have. */
+export async function swapTerritoryTile(event: EventRow, rules: TerritoryRules, region: RegionKey, tileId: number): Promise<string | null> {
+  const locked = frozen(event);
+  if (locked) return locked;
+  const { order, labelOf } = await poolContext(event, rules);
+  const pool = order[region];
+  if (!pool.includes(tileId)) return `That tile is not in ${regionName(region)}'s pool.`;
+  const row = swapRow(region, labelOf.get(tileId) ?? '', pool.map((id) => labelOf.get(id) ?? ''));
+  if (!row) return `Every tile on ${regionName(region)}'s list is already in its pool.`;
+  await db.update(tiles).set(tileFields(row)).where(and(eq(tiles.id, tileId), eq(tiles.eventId, event.id)));
+  return savePools(event, rules, { ...poolsOf(order), [region]: pool });
+}
+
+function poolsOf(order: Record<RegionKey, number[]>): Record<string, number[]> {
+  return Object.fromEntries(Object.entries(order).filter(([, p]) => p.length));
+}
+
+/**
+ * Set a region's pool by hand: reorder it, take a tile out (the tile goes with it), or add one of
+ * the board's tiles that decides no region yet ("Pick your own").
+ */
+export async function setTerritoryPool(event: EventRow, rules: TerritoryRules, region: RegionKey, tileIds: number[]): Promise<string | null> {
+  const locked = frozen(event);
+  if (locked) return locked;
+  if (!tileIds.length) return 'A region needs at least one tile.';
+  if (new Set(tileIds).size !== tileIds.length) return 'A tile can sit in a pool only once.';
+  const { cells, order } = await poolContext(event, rules);
+  const onBoard = new Set(cells.map((t) => t.id));
+  const elsewhere = new Set(REGION_KEYS.filter((k) => k !== region).flatMap((k) => order[k]));
+  for (const id of tileIds) {
+    if (!onBoard.has(id)) return 'That tile is not on this board.';
+    if (elsewhere.has(id)) return 'That tile already decides another region.';
+  }
+  const removed = order[region].filter((id) => !tileIds.includes(id));
+  if (removed.length) {
+    await db.delete(tiles).where(and(eq(tiles.eventId, event.id), inArray(tiles.id, removed)));
+    await syncBoardSize(event.id);
+  }
+  return savePools(event, rules, { ...poolsOf(order), [region]: tileIds });
 }

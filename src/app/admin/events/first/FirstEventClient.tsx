@@ -235,6 +235,14 @@ export default function FirstEventClient({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ rows: tiles.rows }),
         }).catch(() => {});
+        // Territory war: every region's pool filled for the whole war (Edit tiles can do it again).
+        if (f.starter?.kind === 'territory') {
+          await clanFetch(`/api/events/${data.id}/territory`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'fill-pools', mode: 'fill' }),
+          }).catch(() => {});
+        }
         if (tiles.boardId != null) {
           await clanFetch(`/api/admin/library/boards/${tiles.boardId}/use`, {
             method: 'POST',

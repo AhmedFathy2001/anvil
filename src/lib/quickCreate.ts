@@ -7,6 +7,7 @@
 
 import type { FeatureKey } from '@/lib/features';
 import { eliminationLengthHours } from '@/lib/gameModes/elimination';
+import { TERRITORY_NEW_ROTATE_HOURS } from '@/lib/gameModes/rules';
 import type { EventMode } from '@/lib/eventModes';
 
 export type QuickKind = 'classic' | 'leagues' | 'race' | 'challenge' | 'battleship' | 'territory' | 'elimination' | 'luckydraw' | 'solo';
@@ -137,7 +138,8 @@ export function quickCreateBody(args: {
   const rules =
     f.key === 'challenge' ? { challenge: true }
     : f.key === 'battleship' ? { battleship: {} }
-    : f.key === 'territory' ? { territory: {} }
+    // A new war rotates its regions daily; Edit tiles fills every region's pool right after.
+    : f.key === 'territory' ? { territory: { rotateHours: TERRITORY_NEW_ROTATE_HOURS } }
     : f.key === 'elimination' ? { revealPolicy: 'scheduled', elimination: { roundHours } }
     : f.key === 'luckydraw' ? { revealPolicy: 'interval', revealIntervalMinutes: 60, revealBatchSize: 1, revealOrder: 'random' }
     : null;
