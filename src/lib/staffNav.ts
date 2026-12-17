@@ -8,7 +8,7 @@ import { redirectFor } from '@/lib/adminAccess';
 import { atLeast, holdsModeratorTier, isStaffRole } from '@/lib/clanRoles';
 import { rosterClanSeat } from '@/lib/seatScope';
 import { getSetupStatus } from '@/lib/setupStatus';
-import { isCreatorSpace, streamsEvents } from '@/lib/creatorSpaces';
+import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { waitingCount } from '@/lib/clanTrialsDb';
 import { notPractice } from '@/lib/practiceScope';
 import { weeklyStatus } from '@/lib/weeklyStage';
@@ -130,8 +130,6 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
 
   // The events running now, under Events: each opens that event's own pages in the panel.
   const runningKids: SidebarChild[] = running.map((e, i) => ({ href: e.href, label: e.name, ...(i === 0 ? { section: 'Running now' } : {}) }));
-  const taskLibrary: SidebarChild | null =
-    can('/admin/tile-library') && session.canEditTiles !== false ? { href: '/admin/tile-library', label: 'Task library', section: 'Tools' } : null;
 
   // TO DO: everything waiting on a person. Flagged proofs are part of it (only the ones the system
   // was unsure about ever need a person), so their count is its badge and their queue one of its pages.
@@ -164,10 +162,9 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
                 alsoMatch: ['/admin/schedule', '/admin/tile-library'],
                 row: 'events' as const,
                 children: menu([
-                  { href: '/admin/events', label: 'All events', exact: true, alsoMatch: ['/admin/events/new', '/admin/events/first'] },
-                  can('/admin/schedule') && { href: '/admin/schedule', label: 'Calendar' },
+                  // The page's tabs (Calendar, Task library) are on the page, not repeated here.
+                  { href: '/admin/events', label: 'All events', exact: true, alsoMatch: ['/admin/events/new', '/admin/events/first', '/admin/schedule', '/admin/tile-library'] },
                   ...runningKids,
-                  taskLibrary,
                 ]),
               },
             ]
@@ -179,11 +176,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
           sprite: 'bandos',
           matchPrefix: true,
           row: 'people',
-          children: menu([
-            { href: '/admin/people', label: 'Players', exact: true },
-            isModerator && { href: '/admin/people/viewers', label: 'Past viewers' },
-            isAdmin && { href: '/admin/people/staff', label: 'Staff & roles' },
-          ]),
+          // No menu: Past viewers and Staff & roles are tabs on the Players page.
         },
         ...(features.on('fees') && canHandleMoney ? [{ href: '/admin/money', label: 'Money', icon: '💰', sprite: 'coins' as const, row: 'money' as const }] : []),
         ...(isAdmin
@@ -213,6 +206,16 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
   // EVENTS: what members see, then the staff pages (EventsTabs' tabs: a tab shows to whoever the
   // admin gate lets open it), the events running now, and the tools.
   const clanEventsTab = can('/admin/clan-events') && !can('/admin/events');
+  // ONE ROW FOR THE STAFF PAGE: its tabs (EventsTabs) are on the page, not repeated here. The row
+  // opens the first tab this person may see and stays lit on all of them.
+  const eventsTabPaths = ['/admin/events/new', '/admin/events/first', '/admin/cohosted', '/admin/schedule', '/admin/weekly', '/admin/clan-events', '/admin/tile-library'];
+  const manageEvents = can('/admin/events')
+    ? '/admin/events'
+    : can('/admin/schedule')
+      ? '/admin/schedule'
+      : clanEventsTab
+        ? '/admin/clan-events'
+        : null;
   const events: SidebarItem = {
     href: canManageEvents ? '/admin/events' : '/admin/schedule',
     label: 'Events',
@@ -223,16 +226,13 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     row: 'events',
     children: menu([
       { href: '/events', label: 'Events' },
-      can('/admin/events') && {
-        href: '/admin/events',
+      manageEvents && {
+        href: manageEvents,
         label: 'Manage events',
         exact: true,
-        alsoMatch: ['/admin/events/new', '/admin/events/first', '/admin/cohosted', ...(clanEventsTab ? [] : ['/admin/clan-events'])],
+        alsoMatch: eventsTabPaths,
       },
-      can('/admin/schedule') && { href: '/admin/schedule', label: 'Calendar', alsoMatch: ['/admin/weekly'] },
-      clanEventsTab && { href: '/admin/clan-events', label: 'Clan events' },
       ...runningKids,
-      taskLibrary,
     ]),
   };
 
@@ -249,14 +249,13 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     // tabs, shown to the same people).
     children: menu([
       { href: '/members', label: 'Members' },
-      { href: '/admin/people', label: 'Manage members', exact: true },
-      isModerator && streamsEvents(clan) && { href: '/admin/people/viewers', label: 'Past viewers' },
-      { href: '/admin/people/needs-review', label: 'Needs review', badge: provisional + claims, attn: provisional + claims > 0 },
-      isModerator && { href: '/admin/people/trials', label: 'Trials', badge: trialsWaiting, attn: trialsWaiting > 0 },
-      isAdmin && { href: '/admin/people/ranks', label: 'Rank-ups' },
-      isModerator && { href: '/admin/people/points', label: 'Clan points' },
-      isAdmin && { href: '/admin/people/staff', label: 'Staff & roles' },
-      isAdmin && { href: '/admin/people/access', label: 'Who can join' },
+      // The page's tabs (app/admin/people/layout) are on the page; one row, lit on all of them.
+      {
+        href: '/admin/people',
+        label: 'Manage members',
+        badge: provisional + claims + trialsWaiting,
+        attn: provisional + claims + trialsWaiting > 0,
+      },
     ]),
   };
 
@@ -300,16 +299,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     alsoMatch: guides.length ? settingsPaths : [...settingsPaths, '/admin/guides'],
     exclude: ['/admin/clan-events'],
     row: 'settings',
-    // ClanSettingsHeader's tabs, shown to the same people; Guides has its own row.
-    children: menu([
-      can('/admin/features') && { href: '/admin/clan', label: 'Clan profile', exclude: ['/admin/clan/boosts', '/admin/clan/audit'] },
-      can('/admin/features') && { href: '/admin/features', label: 'Features' },
-      can('/admin/rules') && { href: '/admin/rules', label: 'Rules & scoring' },
-      can('/admin/integrations') && { href: '/admin/integrations', label: 'Discord' },
-      can('/admin/features') && { href: '/admin/clan/boosts', label: 'Boosts' },
-      can('/admin/plan') && { href: '/admin/plan', label: 'Plan and billing' },
-      can('/admin/clan/audit') && { href: '/admin/clan/audit', label: 'Activity log' },
-    ]),
+    // No menu: the settings page shows its own tabs (ClanSettingsHeader) to the same people.
   };
 
   return {
