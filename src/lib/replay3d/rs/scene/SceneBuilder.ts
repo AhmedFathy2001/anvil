@@ -118,7 +118,7 @@ export class SceneBuilder {
         smoothUnderlays: boolean = false,
         locLoadType: LocLoadType = LocLoadType.MODELS,
     ): Generator<void, Scene, void> {
-        const scene = new Scene(Scene.MAX_LEVELS, sizeX, sizeY);
+        const scene = new Scene(Scene.MAX_LEVELS, sizeX, sizeY, this.instanceChunks ? Scene.INSTANCE_LOC_OVERHANG : 0);
 
         const mapStartX = Math.floor(baseX / Scene.MAP_SQUARE_SIZE);
         const mapStartY = Math.floor(baseY / Scene.MAP_SQUARE_SIZE);
@@ -461,10 +461,9 @@ export class SceneBuilder {
                 const sceneX = localX + offsetX;
                 const sceneY = localY + offsetY;
 
-                // The client takes locs standing anywhere but on its scene's outermost ring, which
-                // an instance built here already leaves out (planner.ts instanceBounds): every tile
-                // of the scene. Leaving out this scene's own edge too dropped the locs on the
-                // client's first and last rows inside it.
+                // Every tile of the scene: the client takes locs standing out to expanded map
+                // loading's reach past its 104-tile scene (with it off, all but the outermost ring),
+                // and an instance built here is that whole scene (planner.ts instanceBounds).
                 if (sceneX >= 0 && sceneY >= 0 && sceneX < scene.sizeX && sceneY < scene.sizeY) {
                     let transformedLevel = level;
                     if ((scene.tileRenderFlags[1][sceneX][sceneY] & 2) === 2) {
@@ -516,9 +515,9 @@ export class SceneBuilder {
         }
         let startX: number;
         let endX: number;
-        // Centred on its footprint while that lies in the scene or reaches the one tile past it a
-        // loc may (Scene.LOC_OVERHANG): the heights reach that far.
-        if (tileX + sizeX <= scene.sizeX + Scene.LOC_OVERHANG) {
+        // Centred on its footprint while that lies in the scene or as far past it as a loc may
+        // reach (scene.locOverhang): the heights reach that far.
+        if (tileX + sizeX <= scene.sizeX + scene.locOverhang) {
             startX = (sizeX >> 1) + tileX;
             endX = ((sizeX + 1) >> 1) + tileX;
         } else {
@@ -528,7 +527,7 @@ export class SceneBuilder {
 
         let startY: number;
         let endY: number;
-        if (tileY + sizeY <= scene.sizeY + Scene.LOC_OVERHANG) {
+        if (tileY + sizeY <= scene.sizeY + scene.locOverhang) {
             startY = (sizeY >> 1) + tileY;
             endY = tileY + ((sizeY + 1) >> 1);
         } else {

@@ -1,6 +1,7 @@
-// Run: npx tsx --test tests/replay3d-scene-edge.test.ts. Locs at the scene's edges: an instance is built
-// as the client's 104-tile scene less its outer ring, so a loc the client keeps may stand on that ring
-// (the Ocellus arena's floor wedge 62926 reached its last row and was dropped: a hole in the floor).
+// Run: npx tsx --test tests/replay3d-scene-edge.test.ts. Locs at the scene's edges: the client builds an
+// instance's 104-tile scene 40 tiles into its 184-tile extended one and keeps a loc whose footprint fits
+// that, so a big loc on the last rows reaches past the scene (the Ocellus arena's floor wedge 62926 left
+// a hole in the floor, and its 8 x 8 corner cave walls 62905/62906 black sky, while they were dropped).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -14,8 +15,8 @@ const entity = {} as Entity;
 const tag = calculateEntityTag(0, 0, EntityType.LOC, false, 1);
 const place = (s: Scene, x: number, y: number, sx: number, sy: number) => s.newLoc(1, x, y, 0, sx, sy, entity, 0, tag, 10);
 
-test('a loc may reach one tile past the far edges, kept on the tiles inside', () => {
-  const s = new Scene(2, 10, 10);
+test('an instance\'s loc may reach locOverhang tiles past the far edges, kept on the tiles inside', () => {
+  const s = new Scene(2, 10, 10, 1);
   // A 3x4 loc on tiles 7..9 x 7..10: one row past the top.
   assert.equal(place(s, 7, 7, 3, 4), true);
   assert.equal(s.tiles[1][9][9].locs.length, 1);
@@ -26,15 +27,34 @@ test('a loc may reach one tile past the far edges, kept on the tiles inside', ()
 });
 
 test('a loc reaching further, or starting outside, is still turned away', () => {
-  const s = new Scene(2, 10, 10);
+  const s = new Scene(2, 10, 10, 1);
   assert.equal(place(s, 7, 7, 3, 5), false);
   assert.equal(place(s, 8, 2, 4, 1), false);
   assert.equal(place(s, -1, 2, 2, 2), false);
   assert.equal(s.tiles[1][9]?.[9], undefined);
 });
 
-test('five locs to a tile, counted on the tiles inside', () => {
+test('the open world keeps no overhang: its loc stays inside the scene', () => {
   const s = new Scene(2, 10, 10);
+  assert.equal(s.locOverhang, 0);
+  assert.equal(place(s, 7, 7, 3, 4), false);
+  assert.equal(place(s, 7, 6, 3, 4), true);
+  assert.equal(s.tileHeights[0].length, 11);
+});
+
+test('the height maps run as far as a loc may reach, at 0 out there', () => {
+  const s = new Scene(2, 10, 10, Scene.INSTANCE_LOC_OVERHANG);
+  assert.equal(Scene.INSTANCE_LOC_OVERHANG, 40);
+  assert.equal(s.tileHeights[1].length, 51);
+  assert.equal(s.tileHeights[1][50].length, 51);
+  assert.equal(s.tileHeights[1][50][50], 0);
+  // An 8 x 8 corner wall on the scene's last rows is placed whole (its tiles out there not kept).
+  assert.equal(place(s, 6, 9, 8, 8), true);
+  assert.equal(s.tiles[1][9][9].locs.length, 1);
+});
+
+test('five locs to a tile, counted on the tiles inside', () => {
+  const s = new Scene(2, 10, 10, 1);
   for (let i = 0; i < 5; i++) assert.equal(place(s, 9, 9, 2, 2), true);
   assert.equal(place(s, 9, 9, 2, 2), false);
   assert.equal(s.tiles[1][9][9].locs.length, 5);
