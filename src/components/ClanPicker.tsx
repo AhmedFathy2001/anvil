@@ -11,7 +11,7 @@ export interface PickedClan {
 }
 
 /**
- * Search for a clan by name or address and pick one (api/clans/search) — for inviting a clan to an
+ * Search for a clan by name or address and pick one (api/admin/clan-search) — for inviting a clan to an
  * event or as a co-host, where the host used to have to know the exact slug. Typing a full address
  * still works for clans that keep themselves out of the directory.
  */
@@ -42,7 +42,7 @@ export default function ClanPicker({
     let cancelled = false;
     const t = setTimeout(() => {
       setLoading(true);
-      clanFetch(`/api/clans/search?q=${encodeURIComponent(q)}`)
+      clanFetch(`/api/admin/clan-search?q=${encodeURIComponent(q)}`)
         .then((r) => (r.ok ? r.json() : { clans: [] }))
         .then((d: { clans?: PickedClan[] }) => {
           if (cancelled) return;

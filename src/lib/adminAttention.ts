@@ -319,7 +319,7 @@ export function attentionQueue(facts: AttentionFacts): AttentionItem[] {
       severity: 'warn',
       title: `${plural(facts.pendingVerifications, 'person', 'people')} waiting on mod review`,
       detail: 'They self-reported through the plugin and can’t be scored until verified.',
-      href: '/admin/people/needs-review',
+      href: '/admin/people/joining',
       action: 'Review them',
       at: 0,
     });

@@ -29,7 +29,7 @@ export default function PathChip({
   const label = path === 'vouched' && waitingForHost ? 'vouched by staff, waiting for the host' : chip.label;
   if (path === 'manual') {
     return (
-      <ClanLink href="/admin/people/needs-review" title={chip.title} className={cls}>
+      <ClanLink href="/admin/people/joining" title={chip.title} className={cls}>
         {label}
       </ClanLink>
     );

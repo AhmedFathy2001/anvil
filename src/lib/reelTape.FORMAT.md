@@ -31,6 +31,9 @@ new feature must never need them deleted or recorded again. Old recordings keep 
     interacting actor on the rows (17th field): it counts from known attack animations alone;
   - a plugin's settings not recorded (older tapes): its redraw is off (`overlays/hubx`, `drawn` and
     `installedOn`).
+  - no `cp` or `ci` (older tapes, or no plugin painting chat): chat names and lines draw as recorded, and a
+    chat icon number past the cache's mod icons and RuneLite's rank icons draws nothing (`hud/state` applyDrawn,
+    `hud/pluginSprites`). The site never paints Anvil flair itself: only what the streamer's chat box drew.
   - no `ehv` (older tapes, or Entity Hider off): every actor, projectile and graphic shows (`replay3d/entityHider`).
     Reel sends Entity Hider's verdicts only, never the friend, clan, party or ignore facts behind them; an `eh`
     field (raw facts) is dropped by `scrubPrivate` and never reaches viewers.

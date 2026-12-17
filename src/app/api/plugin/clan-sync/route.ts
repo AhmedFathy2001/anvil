@@ -27,6 +27,7 @@ import { applyRankStaffRules } from '@/lib/rankStaffApply';
 import { accountChanged, seatChanged, departureFor, lastSeenIsFresh, returnFields, rosterReadVerdict } from '@/lib/rosterSync';
 import { clanKindOf } from '@/lib/creatorSpaces';
 import { rosterClanSeat } from '@/lib/seatScope';
+import { LEAVER_KEY, parseLeaverPolicy } from '@/lib/guestRules';
 
 interface IncomingMember {
   rsn: string;
@@ -735,10 +736,15 @@ export async function POST(request: Request) {
           : eq(clanRoster.source, 'roster'),
       ),
     );
-  // WHO IS BEHIND THE SEAT DECIDES WHAT LEAVING MEANS — an unclaimed name departs, a claimed one
-  // becomes a guest. The rule, and why, is in lib/rosterSync.departureFor.
-  const becomingGuests = departing.filter((d) => departureFor({ claimed: d.claimedAt != null }) === 'guest');
-  const trulyDeparting = departing.filter((d) => departureFor({ claimed: d.claimedAt != null }) === 'left');
+  // WHO IS BEHIND THE SEAT DECIDES WHAT LEAVING MEANS — an unclaimed name departs; a claimed one
+  // follows the clan's leaver setting (lib/guestRules): kept as a guest, left for staff to decide
+  // ("Left in game"), or removed. The rule, and why, is in lib/rosterSync.departureFor.
+  const leaverPolicy = parseLeaverPolicy(await getSetting(clan.id, LEAVER_KEY));
+  const outcome = new Map(departing.map((d) => [d.id, departureFor({ claimed: d.claimedAt != null }, leaverPolicy)]));
+  const becomingGuests = departing.filter((d) => outcome.get(d.id) === 'guest');
+  // 'pending' and 'removed' seats end like any departure; 'removed' is then marked below.
+  const trulyDeparting = departing.filter((d) => outcome.get(d.id) !== 'guest');
+  const removedIds = departing.filter((d) => outcome.get(d.id) === 'removed').map((d) => d.id);
 
   const guestResult = becomingGuests.length
     ? await db
@@ -764,6 +770,12 @@ export async function POST(request: Request) {
         })
     : [];
 
+  // 'remove': ended as a decision. `manual` is the mark nothing automatic undoes (a plugin play, a
+  // link); rejoining in game still makes them a member again, as it does for anyone.
+  if (removedIds.length > 0) {
+    await db.update(clanMemberships).set({ source: 'manual' }).where(inArray(clanMemberships.id, removedIds));
+  }
+
   // Both are announced as having left, because that is the fact: they are off the in-game roster.
   // The difference is what the site did with the seat, which the clan's own history records.
   for (const guest of guestResult) {
@@ -784,7 +796,14 @@ export async function POST(request: Request) {
       clanMemberId: left.id,
       eventType: 'left',
       oldValue: JSON.stringify({ rsn: left.rsn }),
-      notes: 'Detected via clan-sync (missing from roster)',
+      // The mark "Left in game" lists by (lib/guestRulesDb leftInGame): this departure waits for staff.
+      newValue: outcome.get(left.id) === 'pending' ? JSON.stringify({ waiting: true }) : null,
+      notes:
+        outcome.get(left.id) === 'pending'
+          ? 'Missing from the in-game roster — waiting for staff under Left in game'
+          : outcome.get(left.id) === 'removed'
+            ? 'Missing from the in-game roster — removed, as the clan’s leaver setting says'
+            : 'Detected via clan-sync (missing from roster)',
     });
   }
 

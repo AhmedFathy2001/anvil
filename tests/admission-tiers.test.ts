@@ -67,6 +67,9 @@ async function newcomer(tier: Tier, rsn = `Rsn${++n}`) {
 
 async function clan(slug: string, extra: Partial<typeof s.clans.$inferInsert> = {}) {
   const [c] = await db.insert(s.clans).values({ slug, name: slug, ...extra }).returning();
+  // This file is about the GUEST door, so its clans keep outsiders as guests (lib/guestRules); the
+  // default, one event's seat, is held down in tests/event-seats.
+  await (await import('../src/lib/settings.ts')).setSetting(c.id, 'outsiders_in_events', 'guest');
   return c.id;
 }
 

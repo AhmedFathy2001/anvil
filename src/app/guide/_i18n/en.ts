@@ -194,7 +194,7 @@ export const en = {
         eyebrow: 'For clan staff',
         title: 'Your people: roster, guests and who can join',
         blurb:
-          'Where members come from, what the Roster tab’s filters mean, join requests and Needs review, the three Who can join settings, and removing or banning someone.',
+          'Where members come from, what the Roster tab’s filters mean, join requests and the Joining tab, the Guests settings, and removing or banning someone.',
         minutes: '~6 min',
       },
       staffRoles: {
@@ -436,7 +436,7 @@ export const en = {
         },
         {
           term: 'They ask to join',
-          body: 'Members come only from your in-game member list. If the plugin sees someone playing in your in-game clan before your roster has them, it files a join request for them, which staff answer at the top of the **Roster** tab. Anyone else can press **Apply** on your clan page with their in-game name: someone who confirms the character with the plugin or the XP check becomes a guest straight away, and someone who asks your staff to vouch follows **Who can join**: where guests need approval it is a join request and they have no place until you accept it, and where guests are let in freely they are added as a guest. Either way they are held under **Needs review** until you vouch. Setting **Who can join** to closed stops all of it. Someone who plays a character already on your roster is confirmed under **Needs review** instead. The details are in [Your people]({peopleGuide}).',
+          body: 'Members come only from your in-game member list. If the plugin sees someone playing in your in-game clan before your roster has them, it files a join request for them, which staff answer on the **Joining** tab. Anyone else can press **Apply** on your clan page with their in-game name: someone who confirms the character with the plugin or the XP check becomes a guest straight away, and someone who asks your staff to vouch follows **Guests**: where guests need approval it is a join request and they have no place until you accept it, and where guests are let in freely they are added as a guest. Either way they are held on **Joining** until you vouch. Setting **Who can be a guest** to **Nobody** stops all of it. Someone who plays a character already on your roster is confirmed on **Joining** instead. The details are in [Your people]({peopleGuide}).',
         },
         {
           term: 'By hand',
@@ -445,7 +445,7 @@ export const en = {
       ],
       note: {
         tag: 'Guests are not a problem to solve',
-        body: 'A guest plays in your events without being in your in-game clan: a visiting clan’s player, a friend, an alt. They get a seat when staff approve their request, or straight away if **Who can join** is set to **Let anyone in**. They are tracked and can enter events, and they do not count towards your plan. Someone who joins you in game becomes a member on the next roster sync.',
+        body: 'A guest plays in your events without being in your in-game clan: a visiting clan’s player, a friend, an alt. They get a seat when staff approve their request, or straight away if **Who can be a guest** is set to **Anyone**. They are tracked and can enter events, and they do not count towards your plan. Someone who joins you in game becomes a member on the next roster sync.',
       },
     },
 
@@ -1247,7 +1247,7 @@ export const en = {
       title: 'Get your roster in',
       body: [
         'Clan membership comes from one place: an in-game roster sync. Install the [Anvil RuneLite plugin]({pluginGuide}) on an _admin’s_ account, open your in-game clan window, and press the **Anvil** button in its title bar. That pushes your actual in-game clan list to the site in one click.',
-        'Signing in, linking a character or playing with the plugin never puts anyone on the roster. If the plugin sees someone playing in your in-game clan before the roster has them, it files a join request; anyone else can ask with **Apply** on your clan page. Staff answer requests at the top of **People → Roster**, and **People → Who can join** decides whether people wait for a yes, get a guest seat straight away, or cannot ask at all. That’s deliberate: nobody joins your clan by typing its name. The whole picture is in [Your people]({peopleGuide}).',
+        'Signing in, linking a character or playing with the plugin never puts anyone on the roster. If the plugin sees someone playing in your in-game clan before the roster has them, it files a join request; anyone else can ask with **Apply** on your clan page. Staff answer requests on **People → Joining**, and the **Guests** settings there decide whether people wait for a yes, get a guest seat straight away, or cannot ask at all. That’s deliberate: nobody joins your clan by typing its name. The whole picture is in [Your people]({peopleGuide}).',
         'You can also add someone by hand from **People → + Add Manually**, and sign them up to an event on their behalf with **Add member** on the event’s **Sign-ups** page when they can’t reach the site.',
       ],
     },
@@ -2492,7 +2492,7 @@ export const en = {
         },
         {
           term: 'Verify by XP',
-          body: 'for players without the plugin. The site picks a random skill and they gain 1,000 XP in it within thirty minutes. It checks itself, and a pass adds them to your clan automatically as a guest, flagged in **Needs review** for you to check when you can (remove them there if it is wrong), because XP shows someone trained, not who. A failed check is the one to look at more closely.',
+          body: 'for players without the plugin. The site picks a random skill and they gain 1,000 XP in it within thirty minutes. It checks itself, and a pass adds them to your clan automatically as a guest, flagged on **Joining** for you to check when you can (remove them there if it is wrong), because XP shows someone trained, not who. A failed check is the one to look at more closely.',
         },
         {
           term: 'Manual review',
@@ -2509,7 +2509,7 @@ export const en = {
       title: 'Keeping the roster true',
       body: [
         'The roster comes from one place: an admin runs a sync from the in-game clan list, with the **Anvil** button in the clan window’s title bar (or **Sync clan roster** in the plugin’s side panel). Everything else — verifications, links, sign-ups — hangs off it.',
-        'So the maintenance job is small but real: ask an admin to run the sync after any recruitment round (it turns guests who joined in game into members), answer the join requests at the top of the **Roster** tab, and work through **Needs review** rather than waiting for people to complain. See [Your people]({peopleGuide}).',
+        'So the maintenance job is small but real: ask an admin to run the sync after any recruitment round (it turns guests who joined in game into members), and work through the **Joining** tab (join requests, newcomers, claims) rather than waiting for people to complain. See [Your people]({peopleGuide}).',
       ],
       note: {
         tag: 'Last seen is not last played',
@@ -3276,7 +3276,7 @@ export const en = {
   people: {
     metaTitle: 'Your people: roster, guests and who can join — Anvil',
     metaDescription:
-      'Where an Anvil clan’s roster comes from, what Members, Guests, Roster only, Departed and Quiet mean, how join requests and Needs review work, the three Who can join settings, and removing or banning someone.',
+      'Where an Anvil clan’s roster comes from, what Members, Guests, Roster only, Departed and Quiet mean, how join requests and the Joining tab work, the Guests settings, and removing or banning someone.',
     eyebrow: 'Anvil · for clan staff',
     title: 'Your people: roster, guests and who can join',
     dek: 'Everyone under Admin → **People** got there one of four ways: the in-game clan list named them, staff approved them, the clan lets anyone in, or somebody added them by hand. This is how each one works, what the Roster tab is telling you, and what to check when someone is in the wrong place.',
@@ -3286,7 +3286,7 @@ export const en = {
       { strong: 'Two queues', rest: 'on two different tabs' },
     ],
     footnote:
-      'Everything here is under Admin → **People**. Roster and Needs review are moderator work. **Who can join** and **Staff & roles** are admin-only tabs. For who can do what across the whole admin area, see [Staff roles: who can do what]({staffGuide}).',
+      'Everything here is under Admin → **People**. Roster, Joining and Points are moderator work. The **Guests** settings on Joining, Rank-ups and **Staff & roles** are admin-only. For who can do what across the whole admin area, see [Staff roles: who can do what]({staffGuide}).',
 
     roster: {
       title: 'Where the roster comes from',
@@ -3340,7 +3340,7 @@ export const en = {
     },
 
     review: {
-      title: 'Join requests and Needs review',
+      title: 'Join requests and the Joining tab',
       intro: 'Two kinds of people wait for a yes, and they wait on different tabs.',
       rows: [
         {
@@ -3349,39 +3349,39 @@ export const en = {
         },
         {
           term: 'Awaiting confirmation',
-          body: 'on **Needs review**. People who linked one of your roster characters by gaining XP on it, by asking, or by playing it with the plugin. They can already play while they wait. Check the Discord name matches the character, then press **Approve**. **Not our member** takes the character off your list and leaves it with its owner. **Report to Anvil** is for a character that is not theirs.',
+          body: 'on **Joining**. People who linked one of your roster characters by gaining XP on it, by asking, or by playing it with the plugin. They can already play while they wait. Check the Discord name matches the character, then press **Approve**. **Not our member** takes the character off your list and leaves it with its owner. **Report to Anvil** is for a character that is not theirs.',
         },
         {
           term: 'Claim requests',
-          body: 'also on **Needs review**. Someone played a character that is already an established member here, so Anvil would not link it to them by itself. If you know it is them, press **Yes, that’s them**; if not, **Not them**. A character that has only ever been in your clan is linked straight away. One that is also in another clan goes to Anvil to decide.',
+          body: 'also on **Joining**. Someone played a character that is already an established member here, so Anvil would not link it to them by itself. If you know it is them, press **Yes, that’s them**; if not, **Not them**. A character that has only ever been in your clan is linked straight away. One that is also in another clan goes to Anvil to decide.',
         },
       ],
       note: {
         tag: 'The badge does not count join requests',
-        body: 'The number on **Needs review**, and on **People** in the sidebar, counts Awaiting confirmation and Claim requests. Join requests are not in it, so look at the top of the Roster tab as well.',
+        body: 'The number on **Joining**, and on **Manage members** in the sidebar, counts Awaiting confirmation, Claim requests, Left in game and trials to grade. Join requests are on Joining too, under **Asking to guest**.',
       },
     },
 
     policy: {
-      title: 'Who can join',
+      title: 'Guests',
       intro:
-        'Admin → People → **Who can join** holds three settings, and only admins see the tab. The one that decides how outsiders get in is **Players from other clans**:',
+        'Admin → Manage members → **Joining** → **Guests** decides who plays with the clan without being in it in game, and only admins see it. Members always come from your in-game clan list. The first setting is **Who can be a guest**:',
       rows: [
+        {
+          term: 'Anyone',
+          body: 'asking is enough. They get a guest seat straight away and no request is filed. Good for an open clan, noisy otherwise.',
+        },
         {
           term: 'Ask first',
           body: 'the default. Someone who applies, or whom the plugin picks up from your in-game clan, waits as a join request until staff approve them. Nobody gets a seat without a yes.',
         },
         {
-          term: 'Let anyone in',
-          body: 'asking is enough. They get a guest seat straight away and no request is filed. Good for an open event, noisy otherwise.',
-        },
-        {
-          term: 'No guests',
-          body: 'only your own members play. Players from other clans cannot enter your events or ask to join, and the plugin files nothing for them.',
+          term: 'Nobody',
+          body: 'only your own members play. People from outside cannot enter your events or ask to join, and the plugin files nothing for them.',
         },
       ],
       outro:
-        '**Who can see this clan** is **Anyone** (a board link works for whoever you send it to) or **Members only** (everyone else sees the clan’s card and an invitation to apply). **List in the Clan Hall** puts the clan on the public list of clans. Turning it off does not make the clan private.',
+        '**Outsiders in your events** is **Just that event** (the default: someone from outside plays that event and is gone from the clan when it ends; they show under **Event players**, where **Make guest** keeps one) or **Keep them as guests**. **When someone leaves the clan in game** is **Ask us each time** (the default: they wait under **Left in game** on Joining, with Keep as guest or Remove, because the game cannot tell a kick from a leave), **Keep them as a guest**, or **Remove them**. **Who can see this clan** is **Anyone** (a board link works for whoever you send it to) or **Members only** (everyone else sees the clan’s card and an invitation to apply). **List in the Clan Hall** puts the clan on the public list of clans. Turning it off does not make the clan private.',
       note: {
         tag: 'None of these touch your members',
         body: 'The roster sync seats members whatever these say. Your own staff are never treated as guests either: a staff member’s character gets a member seat without a request.',
@@ -3411,7 +3411,7 @@ export const en = {
         },
         {
           term: 'Not our member',
-          body: 'on Needs review, for a character someone linked that is not in your clan. It comes off your list and stays with its owner.',
+          body: 'on Joining, for a character someone linked that is not in your clan. It comes off your list and stays with its owner.',
         },
         {
           term: 'Ban from this clan',
@@ -3449,7 +3449,7 @@ export const en = {
           body: 'Removing someone does not change the in-game clan, so the next sync adds them back while the game still lists them. Remove them in game, or ban them here.',
         },
         {
-          term: 'A moderator cannot see Who can join',
+          term: 'A moderator cannot see Guests',
           body: 'It is an admin-only tab, like Staff & roles. See [Staff roles: who can do what]({staffGuide}).',
         },
       ],
@@ -3485,7 +3485,7 @@ export const en = {
         },
         {
           term: 'Treasurer',
-          body: 'fees, the coffer and prizes, on top of everything a moderator does: the roster, proofs, competitions, the Schedule and Needs review.',
+          body: 'fees, the coffer and prizes, on top of everything a moderator does: the roster, proofs, competitions, the Schedule and Joining.',
         },
         {
           term: 'Moderator',
@@ -3511,7 +3511,7 @@ export const en = {
         'If they should build boards too, tick **Can build bingo boards**.',
       ],
       outro:
-        'Not signed in yet? Find their character on the **Roster** tab, open its menu and choose **Set role**. That saves the role against the character. They get it the first time they sign in and link it, or, if they are waiting on Needs review, when a moderator approves them.',
+        'Not signed in yet? Find their character on the **Roster** tab, open its menu and choose **Set role**. That saves the role against the character. They get it the first time they sign in and link it, or, if they are waiting on Joining, when a moderator approves them.',
       note: {
         tag: 'Taking it away',
         body: 'Set the role back to **Member**. Changing someone’s role also removes any board jobs they had on this clan’s boards (see step 5), so add those again afterwards if they should keep them.',
@@ -3561,10 +3561,10 @@ export const en = {
         { area: 'Clan events', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
         { area: 'Schedule', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
         { area: 'Roster: view, add, remove', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
-        { area: 'Join requests and Needs review', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
+        { area: 'Join requests and Joining', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
         { area: 'Ban someone from the clan', cells: ['Yes', 'Below admin', 'No', 'No', 'No'] },
         { area: 'Staff & roles', cells: ['Yes', 'Below admin', 'No', 'No', 'No'] },
-        { area: 'Who can join', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },
+        { area: 'Guests', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },
         { area: 'Coffer and prize ladders', cells: ['Yes', 'Yes', 'Yes', 'No', 'No'] },
         { area: 'Fees: mark collected', cells: ['Yes', 'Yes', 'Yes', 'No', 'No'] },
         { area: 'Fees: confirm (the second signature)', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },

@@ -96,6 +96,9 @@ before(async () => {
     ])
     .returning();
   [clanId, otherClanId] = clans.map((c) => c.id);
+  // This file pins the 'guest' leaver setting (lib/guestRules): the clan keeps its leavers as guests.
+  // The default, 'ask', leaves them for staff instead (last test).
+  await (await import('../src/lib/settings.ts')).setSetting(clanId, 'leaver_policy', 'guest');
 
   const [person] = await db.insert(s.players).values({ displayName: 'tolleybt' }).returning();
   await db
@@ -203,4 +206,19 @@ test('somebody else’s character is not seated by your client', async () => {
   await A.resolvePluginMember(play('afk', 'FASCIST'));
   const seat = await seatIn(clanId, 'FASCIST');
   assert.notEqual(seat.leftAt, null, 'their seat is still theirs, and still departed');
+});
+
+test('a clan that asks about each leaver keeps the seat gone until staff decide', async () => {
+  const settings = await import('../src/lib/settings.ts');
+  await settings.setSetting(clanId, 'leaver_policy', 'ask');
+  try {
+    const [person] = await db.select({ id: s.players.id }).from(s.players).where(eq(s.players.displayName, 'tolleybt'));
+    await character(person.id, 'WAITER', { clan: clanId, kind: 'member', left: true });
+    await A.resolvePluginMember(play('afk', 'WAITER'));
+    const after = await seatIn(clanId, 'WAITER');
+    assert.notEqual(after.leftAt, null, 'a login does not answer for staff');
+    assert.equal(after.kind, 'member');
+  } finally {
+    await settings.setSetting(clanId, 'leaver_policy', 'guest');
+  }
 });

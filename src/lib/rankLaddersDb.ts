@@ -310,7 +310,7 @@ async function tellStaff(clanId: number, text: string): Promise<void> {
   if (!channel) return;
   const creds = await getBotCredentials(clanId);
   if (!creds) return;
-  const link = await clanLink(clanId, '/admin/people/ranks');
+  const link = await clanLink(clanId, '/admin/people/ranks-points#ranks');
   await discordRest(creds.botToken, `/channels/${channel}/messages`, {
     method: 'POST',
     body: JSON.stringify({ content: link ? `${text}\n${link}` : text, allowed_mentions: { parse: [] } }),

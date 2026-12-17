@@ -31,6 +31,8 @@ import { lastSeenIsFresh } from '@/lib/rosterSync';
 import { labParticipantScope } from '@/lib/lab';
 import { admit } from '@/lib/guestAdmission';
 import { isBannedFromClan } from '@/lib/clanBans';
+import { getSetting } from '@/lib/settings';
+import { LEAVER_KEY, parseLeaverPolicy, revivesOnPlay } from '@/lib/guestRules';
 import { clanSeat, rosterClanSeat, rosterSeatOpensEventSql } from '@/lib/seatScope';
 import { isEventSeat } from '@/lib/seatKinds';
 import { parsePlayerSessionPayload, playerSessionMatchesRow } from '@/lib/playerSession';
@@ -1230,7 +1232,8 @@ export function autoClaimAllowed(
  * - A LIVE seat is stamped and left alone — a member stays a member, and a guest stays a guest.
  * - A DEPARTED seat comes back as a guest rather than as whatever it was (the in-game roster dropped
  *   them, so member is exactly what they are not) — and only when the person is not BANNED from the
- *   clan. A ban empties a person's seats; reviving one because they logged in would undo it.
+ *   clan. A ban empties a person's seats; reviving one because they logged in would undo it. And
+ *   only where the clan keeps its leavers as guests (lib/guestRules); otherwise staff decide.
  * - NO seat: only in the person's HOME clan, i.e. where they already hold a live member seat on
  *   another character — their alts do turn up there. Even then it goes through `admit()`, the one
  *   door onto a roster, so the clan's guest policy and bans apply; under `approval` nothing is filed
@@ -1300,6 +1303,10 @@ async function seatOwnedCharacterAsGuest(
     return;
   }
   if (await isBannedFromClan(clanId, playerId)) return;
+  // Only a clan that keeps its leavers as guests (lib/guestRules LeaverPolicy 'guest'). Under 'ask'
+  // the seat is waiting for staff under "Left in game", and a login must not answer for them; under
+  // 'remove' it stays gone.
+  if (!revivesOnPlay(parseLeaverPolicy(await getSetting(clanId, LEAVER_KEY)))) return;
   await db
     .update(clanMemberships)
     .set({ kind: 'guest', leftAt: null, lastSeenInClan: nowIso })
