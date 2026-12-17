@@ -224,7 +224,7 @@ export default function RankRulesPanel() {
           disabled={saving || view.order.length === 0}
           onClick={() =>
             void save({
-              rules: [...view.rules, { id: `r${Date.now().toString(36)}`, rank: view.order[Math.min(3, view.order.length - 1)], mode: 'up', roleId: null, keep: false, staff: 'none', staffAuto: false, rankNum: null }],
+              rules: [...view.rules, { id: `r${Date.now().toString(36)}`, rank: view.order[Math.min(3, view.order.length - 1)], mode: 'up', roleId: null, keep: false, staff: 'none', staffAuto: false, rankNum: null, autoBy: null }],
             })
           }
           className="rounded-lg border border-gold/50 bg-gold/15 px-4 py-2 text-sm font-semibold text-gold-light transition-colors hover:bg-gold/25 disabled:opacity-50"

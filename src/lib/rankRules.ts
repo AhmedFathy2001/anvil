@@ -34,6 +34,12 @@ export interface RankRule {
    * hand anybody access. Null when the clan's plugin hasn't sent numbers yet.
    */
   rankNum: number | null;
+  /**
+   * The clan role of whoever made this rule automatic (or last changed it while automatic). A rule
+   * never gives more than its author could give by hand (lib/rankStaffGrants mayAutoGrant), so an
+   * automatic Admin rule needs the owner. Set by the server, never taken from the client.
+   */
+  autoBy: string | null;
 }
 
 export const RANK_RULES_KEY = 'discord_rank_rules';
@@ -83,6 +89,7 @@ export function parseRankRules(raw: unknown): RankRule[] {
       staff: STAFF_LEVELS.includes(o.staff as StaffSuggestion) ? (o.staff as StaffSuggestion) : 'none',
       staffAuto: o.staffAuto === true,
       rankNum: typeof o.rankNum === 'number' && Number.isInteger(o.rankNum) && o.rankNum >= -1 && o.rankNum <= 127 ? o.rankNum : null,
+      autoBy: typeof o.autoBy === 'string' && ['owner', 'admin', 'treasurer', 'moderator', 'member'].includes(o.autoBy) ? o.autoBy : null,
     });
     if (out.length >= MAX_RANK_RULES) break;
   }
