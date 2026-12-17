@@ -76,7 +76,9 @@ export const MAP_POST_TILES_NAMED = 3;
 /** "Today Fremennik's tile is most Dagannoth Rex kills, Kandarin's is ... and Kourend's is ..." */
 export function todayTilesText(t: MapPostTiles): string {
   if (!t.tiles.length) return '';
-  const named = t.tiles.slice(0, MAP_POST_TILES_NAMED).map((x, i) => (i === 0 ? `${x.region}'s tile is ${x.what}` : `${x.region}'s is ${x.what}`));
+  // Tile names read as titles ("Most Vorkath kills"); mid-sentence they start lower case.
+  const inline = (w: string) => w.replace(/^(Most|Fastest) /, (m) => m.toLowerCase());
+  const named = t.tiles.slice(0, MAP_POST_TILES_NAMED).map((x, i) => (i === 0 ? `${x.region}'s tile is ${inline(x.what)}` : `${x.region}'s is ${inline(x.what)}`));
   const list = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0];
   const more = t.tiles.length > MAP_POST_TILES_NAMED ? ' Full list on the event page.' : '';
   const rule = t.onRotate === 'open'
