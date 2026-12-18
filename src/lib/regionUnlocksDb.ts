@@ -70,6 +70,8 @@ export interface RegionCard {
   points: number;
   /** The biggest tiles, for the pick card's "Top:" line. */
   top: { label: string; points: number }[];
+  /** How many of its tiles the viewer's team has finished (0 with no team). */
+  done: number;
 }
 
 export interface RegionBoardTile {
@@ -104,6 +106,11 @@ export interface RegionBoardView {
     startPick: boolean;
   };
   staff: boolean;
+  /**
+   * Every team's regions, for staff and for anyone the standings let see every team: what each holds,
+   * its points and the picks it is owed. Null when the viewer may not see them all.
+   */
+  teams: null | { id: number; name: string; points: number; held: RegionKey[]; owed: number }[];
 }
 
 export async function regionBoardView(
@@ -120,16 +127,6 @@ export async function regionBoardView(
 
   const all = await regionTiles(event.id);
   const shown = await tilesForViewer(event, all);
-  const regions: RegionCard[] = TILE_REGIONS.filter((r): r is RegionKey => r !== ANYWHERE).map((key) => {
-    const mine = shown.filter((t) => t.regionTag === key);
-    return {
-      key,
-      name: regionName(key),
-      tiles: mine.length,
-      points: mine.reduce((s, t) => s + (t.points ?? 0), 0),
-      top: [...mine].sort((a, b) => (b.points ?? 0) - (a.points ?? 0)).slice(0, 2).map((t) => ({ label: t.label, points: t.points ?? 0 })),
-    };
-  });
   const any = shown.filter((t) => t.regionTag === ANYWHERE);
 
   const myTeamIds = person.userId != null || person.playerId != null ? await viewerTeamIds(event.id, person) : [];
@@ -170,6 +167,36 @@ export async function regionBoardView(
     };
   }
 
+  const regions: RegionCard[] = TILE_REGIONS.filter((r): r is RegionKey => r !== ANYWHERE).map((key) => {
+    const mine = shown.filter((t) => t.regionTag === key);
+    return {
+      key,
+      name: regionName(key),
+      tiles: mine.length,
+      points: mine.reduce((s, t) => s + (t.points ?? 0), 0),
+      done: mine.filter((t) => doneIds.has(t.id)).length,
+      top: [...mine].sort((a, b) => (b.points ?? 0) - (a.points ?? 0)).slice(0, 2).map((t) => ({ label: t.label, points: t.points ?? 0 })),
+    };
+  });
+
+  // Every team at once, for staff (and for anyone allowed to see every team's progress).
+  let allTeams: RegionBoardView['teams'] = null;
+  if (staff || eventTeams.every((t) => canSeeTeamProgress(scope, t.id))) {
+    const [rows, standings] = await Promise.all([
+      db.select({ teamId: eventTeamRegions.teamId, region: eventTeamRegions.region }).from(eventTeamRegions)
+        .where(eq(eventTeamRegions.eventId, event.id)).orderBy(asc(eventTeamRegions.unlockedAt), asc(eventTeamRegions.id)),
+      getTeamStandings(event.id, event.scoringMode ?? 'points'),
+    ]);
+    const pointsOf = new Map(standings.map((s) => [s.teamId, s.score]));
+    allTeams = eventTeams
+      .map((t) => {
+        const held = [...heldRegions(rules, rows.filter((r) => r.teamId === t.id).map((r) => r.region))] as RegionKey[];
+        const points = pointsOf.get(t.id) ?? 0;
+        return { id: t.id, name: t.name, points, held, owed: regionProgress(rules, points, held.length).pending };
+      })
+      .sort((a, b) => b.points - a.points);
+  }
+
   return {
     rules: { max: rules.max, start: rules.start, thresholds: unlockThresholds(rules), plan: regionPlanLine(rules) },
     started,
@@ -179,6 +206,7 @@ export async function regionBoardView(
     tiles: shown.map((t) => ({ id: t.id, label: t.label, icon: deriveTileIcon(t), points: t.points ?? 0, region: t.regionTag, done: doneIds.has(t.id) })),
     team,
     staff,
+    teams: allTeams,
   };
 }
 

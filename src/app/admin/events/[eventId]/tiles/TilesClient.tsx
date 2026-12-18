@@ -22,7 +22,7 @@ import { quickAddUndoLine, tilesAddedSince, undoableAdd } from '@/lib/quickAddUn
 import { draftToTileConfig } from '@/lib/tileCreatorConfig';
 import ClogGenerator from './ClogGenerator';
 import BoardBalancePanel from './BoardBalancePanel';
-import TileHistoryPanel from './TileHistoryPanel';
+import TileHistoryPanel, { SingleTileHistory } from './TileHistoryPanel';
 import { HEADER_BTN, HEADER_BTN_PRIMARY } from './headerButtons';
 import TestInLabButton from '@/components/TestInLabButton';
 import SkillTileGenerator from './SkillTileGenerator';
@@ -2628,6 +2628,13 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
               onOpen={raceEasier.onOpen}
               onChanged={(easier) => raceEasier.onChanged(tile.id, easier)}
             />
+          )}
+
+          {/* Who changed this tile and what, folded shut until someone asks. */}
+          {!creating && (
+            <div className="mt-6">
+              <SingleTileHistory key={`history-${tile.id}`} eventId={eventId} tileId={tile.id} />
+            </div>
           )}
 
           {/* Deleting stays down here, on its own, with a confirm. */}

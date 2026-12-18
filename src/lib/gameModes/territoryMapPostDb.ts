@@ -22,7 +22,7 @@ import { standingsHidden } from '@/lib/standingsVisibility';
 import type { TerritoryRules } from '@/lib/gameModes/rules';
 import { postGameMode } from '@/lib/gameModes/common';
 import { activeRegionTiles, regionOrder, rotationMs, rotationSlot, territoryPoints, tileWhat } from '@/lib/gameModes/territory';
-import { REGION_KEYS, regionName } from '@/lib/gameModes/territoryMap';
+import { REGION_KEYS, regionName, type RegionKey } from '@/lib/gameModes/territoryMap';
 import { boardTiles, eventEndMs, eventTeams, loadHolds, tsMs } from '@/lib/gameModes/territoryDb';
 import { MAP_POST_DAY_MS, dueMapDay, holdingsAt, mapPostText, mapStandings, type HoldSpan, type MapPostTiles } from '@/lib/gameModes/territoryMapPost';
 import { territoryMapImageQuery, type TerritoryMapImageData } from '@/lib/territoryMapImage';
@@ -46,11 +46,17 @@ export async function territoryMapData(event: EventRow, rules: TerritoryRules, a
     ? territoryPoints(spans.map((s) => ({ region: s.regionKey, teamId: s.teamId, fromMs: s.fromMs, toMs: s.toMs })), { startMs, endMs }, at, rules)
     : new Map<number, { points: number }>();
   const teams = teamRows.map((t) => ({ id: t.id, name: t.name, color: t.color }));
+  // Each badge names what decides its region today; the final picture is about who won, not what's next.
+  const labelOf = new Map(tileRows.map((t) => [t.id, t.label]));
+  const tileOf = (key: RegionKey) => {
+    const id = day == null ? null : byRegion[key];
+    return id != null ? tileWhat(labelOf.get(id) ?? '', key) || null : null;
+  };
   return {
     eventName: event.name,
     day,
     teams,
-    regions: REGION_KEYS.map((key) => ({ key, holderTeamId: hidden ? null : holdings[key] ?? null, inPlay: byRegion[key] != null })),
+    regions: REGION_KEYS.map((key) => ({ key, holderTeamId: hidden ? null : holdings[key] ?? null, inPlay: byRegion[key] != null, tile: tileOf(key) })),
     standings: hidden ? null : mapStandings(teams, holdings, points),
   };
 }

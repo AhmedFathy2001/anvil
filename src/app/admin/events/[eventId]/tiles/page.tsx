@@ -12,7 +12,7 @@ import { notFound, redirect } from 'next/navigation';
 import TilesClient from './TilesClient';
 import TerritoryRegionsPanel from './TerritoryRegionsPanel';
 import { poolNeed, regionOrder, regionWorth, rotationSlot } from '@/lib/gameModes/territory';
-import { TERRITORY_CONTENT, TERRITORY_STARTER_WORTH } from '@/lib/gameModes/territoryStarter';
+import { territoryContentRows, TERRITORY_CONTENT, TERRITORY_STARTER_WORTH } from '@/lib/gameModes/territoryStarter';
 import { tilesFrozenByStart } from '@/lib/practiceRules';
 import { tsMs } from '@/lib/gameModes/territoryDb';
 import { REGIONS } from '@/lib/gameModes/territoryMap';
@@ -146,6 +146,11 @@ export default async function EventTilesPage({
             worth: regionWorth(r.key, territory),
             raid: (TERRITORY_STARTER_WORTH[r.key] ?? 0) > 1,
             listSize: TERRITORY_CONTENT[r.key].length,
+            // Its list's entries the pool doesn't have yet: what "Pick your own" offers besides spare tiles.
+            unused: (() => {
+              const have = new Set(order[r.key].map((id) => byId.get(id)?.label));
+              return territoryContentRows(r.key).map((row) => String(row.label)).filter((l) => !have.has(l));
+            })(),
             live: order[r.key].length ? slot % order[r.key].length : null,
             tiles: order[r.key].map(brief),
           })),

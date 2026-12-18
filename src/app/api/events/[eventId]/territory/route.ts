@@ -7,7 +7,7 @@ import { verifyUser } from '@/lib/auth';
 import { eventForRequest, readableEventForRequest } from '@/lib/eventScope';
 import { parseEventRules } from '@/lib/eventRules';
 import { setSingleChoice, teamVoice, toggleSuggestion } from '@/lib/gameModes/common';
-import { fillTerritoryPools, setHome, setTerritoryPool, staffSetHolder, swapTerritoryTile, tsMs } from '@/lib/gameModes/territoryDb';
+import { fillTerritoryPools, setHome, setTerritoryPool, staffSetHolder, swapTerritoryTile, addTerritoryListTile, tsMs } from '@/lib/gameModes/territoryDb';
 import { verifyTileEditorForEvent } from '@/lib/auth';
 import { territoryView } from '@/lib/gameModes/territoryView';
 import { isRegionKey } from '@/lib/gameModes/territoryMap';
@@ -64,12 +64,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
   const before = startMs == null || now < startMs;
 
   // Pools: the tile editors' (the same people who may change the tiles themselves).
-  if (action === 'fill-pools' || action === 'swap-pool' || action === 'set-pool') {
+  if (action === 'fill-pools' || action === 'swap-pool' || action === 'set-pool' || action === 'add-pool') {
     // Gate by what the action does to tiles: filling makes tiles (and 'over' deletes the old ones),
     // a swap replaces one; set-pool checks delete itself, against the pool it actually edits.
     const needs: ('create' | 'edit' | 'delete')[] = ['edit'];
     if (action === 'fill-pools') needs.push('create', ...(body?.mode === 'over' ? (['delete'] as const) : []));
     if (action === 'swap-pool') needs.push('create', 'delete');
+    if (action === 'add-pool') needs.push('create');
     for (const n of needs) {
       if (!(await verifyTileEditorForEvent(eId, n))) return NextResponse.json({ error: 'Only people who can edit this board’s tiles can change its pools.' }, { status: 403 });
     }
@@ -82,6 +83,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
         const tileId = Number(body?.tileId);
         if (!Number.isInteger(tileId)) return NextResponse.json({ error: 'tileId is required.' }, { status: 400 });
         err = await swapTerritoryTile(event, rules, body.region, tileId);
+      } else if (action === 'add-pool') {
+        if (typeof body?.label !== 'string' || !body.label) return NextResponse.json({ error: 'label is required.' }, { status: 400 });
+        err = await addTerritoryListTile(event, rules, body.region, body.label);
       } else {
         const ids = Array.isArray(body?.tileIds) ? body.tileIds.map(Number) : null;
         if (!ids || ids.some((n) => !Number.isInteger(n))) return NextResponse.json({ error: 'tileIds must be a list of tile ids.' }, { status: 400 });

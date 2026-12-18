@@ -12,6 +12,9 @@ import { tabHref } from '@/lib/eventSettingsTabs';
 import { requireClan } from '@/lib/clanContext';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { idParam } from '@/lib/routeIds';
+import { eventStage } from '@/lib/eventStage';
+import FinalHourButton from '@/components/FinalHourButton';
+import { Section } from './EventDiscordClient';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,7 +26,7 @@ export const dynamic = 'force-dynamic';
  */
 export default async function EventDiscordPage({ params }: { params: Promise<{ eventId: string }> }) {
   const id = idParam((await params).eventId);
-  await requireEventForPage(id);
+  const event = await requireEventForPage(id);
   const creator = isCreatorSpace(await requireClan());
   const [eventTeams, cohosts] = await Promise.all([
     db.select({ id: teams.id, name: teams.name, color: teams.color }).from(teams).where(eq(teams.eventId, id)),
@@ -55,6 +58,18 @@ export default async function EventDiscordPage({ params }: { params: Promise<{ e
       <div id="event-discord-posts" className="scroll-mt-24">
         <EventDiscordClient eventId={id} hasCohosts={!creator && cohosts.length > 0} advanced={advanced} />
       </div>
+      {/* The countdown post belongs with the rest of what this event says in Discord. Home keeps it as
+          a shortcut once the board is ready; here it is always reachable until the start. */}
+      {eventStage(event) === 'build' && !!event.startDate && (
+        <Section title="Before the start">
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="flex-1 min-w-[16rem] text-sm text-text-muted">
+              A live countdown to the start in each clan&rsquo;s bingo channel, and a ping for every team in its own channel. Send it once, close to the start.
+            </p>
+            <FinalHourButton eventId={id} />
+          </div>
+        </Section>
+      )}
       {/* The event chat and drops feed moved to Settings › Chat; old #event-chat links land here. */}
       <p id="event-chat" className="scroll-mt-24 text-sm text-text-muted">
         Chat settings moved to the{' '}
