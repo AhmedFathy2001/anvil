@@ -211,7 +211,7 @@ test('moments: kills, deaths, levels and worthwhile loot, at their tick’s own 
   );
   // The newest kept past the cap.
   assert.equal(liveMoments(frames, ev, 2).map((x) => x.kind).join(), 'death,level');
-  assert.equal(momentAt(NOW + 500, NOW, NOW + 1000), 0.5);
+  assert.equal(momentAt(NOW + 500, NOW, NOW + 1000), 1 - 500 / 120_000);
   assert.equal(momentAt(NOW - 1, NOW, NOW + 1000), null);
   assert.equal(agoLabel(NOW - 19_000, NOW), '−0:19');
   assert.equal(agoLabel(NOW - 111_000, NOW), '−1:51');
@@ -309,4 +309,14 @@ test('endedAtLogout: the newest tabs field with the logout tab open', async () =
   assert.equal(endedAtLogout([]), false);
   assert.equal(liveEndLine('dead person', true), 'dead person logged out.');
   assert.equal(liveEndLine('dead person', false), 'dead person’s stream has ended.');
+});
+
+test('live bar: full at the edge, a fixed two-minute scale behind it', async () => {
+  const { liveBarAt, liveBarMs, LIVE_BAR_MS } = await import('../src/lib/liveViewerRules');
+  assert.equal(liveBarAt(95_000, 100_000, true), 1);
+  assert.equal(liveBarAt(100_000 - LIVE_BAR_MS / 2, 100_000, false), 0.5);
+  assert.equal(liveBarAt(0, 1_000_000, false), 0);
+  // The same point on the bar names the same distance from the edge, however much is held.
+  assert.equal(liveBarMs(0.5, 200_000, 0), 200_000 - LIVE_BAR_MS / 2);
+  assert.equal(liveBarMs(0, 200_000, 150_000), 150_000);
 });
