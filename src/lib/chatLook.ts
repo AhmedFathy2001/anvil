@@ -50,3 +50,26 @@ export function effectiveLook(prefs: ChatFeedPrefs, tier: SupporterTierId | null
 export function effectiveBrief(prefs: ChatFeedPrefs, tier: SupporterTierId | null | undefined): BriefItem[] {
   return canShapeBrief(tier) ? prefs.brief : DEFAULT_BRIEF;
 }
+
+/**
+ * What Anvil Reel's own chat lines ("[Anvil Reel] …") take from the same look, so they match Anvil's:
+ * the tag's colour when set, and for a custom palette its info and warn colours (Reel's system and
+ * warning lines). 'anvil' and 'plain' send no colours: Reel has Anvil's defaults (and their opaque-box
+ * inks) built in, and 'plain' means the player's own text colour.
+ */
+export interface ReelChatLook {
+  palette: ChatLook['palette'];
+  tag?: string;
+  text?: string;
+  warn?: string;
+}
+
+export function reelChatLook(look: ChatLook): ReelChatLook {
+  const out: ReelChatLook = { palette: look.palette };
+  if (look.tag) out.tag = look.tag;
+  if (look.palette === 'custom' && look.colors) {
+    out.text = look.colors.info;
+    out.warn = look.colors.warn;
+  }
+  return out;
+}

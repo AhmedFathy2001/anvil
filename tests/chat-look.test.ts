@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { composeBrief } from '../src/lib/chatBrief.ts';
 import { DEFAULT_PREFS, cleanPrefs, feedMessage } from '../src/lib/chatFeedRules.ts';
-import { ANVIL_COLORS, effectiveBrief, effectiveLook } from '../src/lib/chatLook.ts';
+import { ANVIL_COLORS, effectiveBrief, effectiveLook, reelChatLook } from '../src/lib/chatLook.ts';
 import { weeklyRsnKey } from '../src/lib/weeklyRsn.ts';
 
 test('own colours are a Supporter perk; without it the Anvil palette applies', () => {
@@ -92,4 +92,12 @@ test('the [Anvil] tag colour is free in every palette; boards kept out of the ch
   assert.deepEqual(effectiveLook(prefs, null).off, ['12', '7']);
   assert.deepEqual(effectiveLook(cleanPrefs({ palette: 'plain', chatboxOff: [3] }), null).off, ['3']);
   assert.equal(effectiveLook(cleanPrefs({}), null).off, undefined);
+});
+
+test('Anvil Reel gets the same look: tag colour always, line colours only for a custom palette', () => {
+  const custom = cleanPrefs({ palette: 'custom', tagColor: '#AA00FF', colors: { info: '#123456' } });
+  assert.deepEqual(reelChatLook(effectiveLook(custom, 'supporter')), { palette: 'custom', tag: 'aa00ff', text: '123456', warn: ANVIL_COLORS.warn.slice(1) });
+  assert.deepEqual(reelChatLook(effectiveLook(custom, null)), { palette: 'anvil', tag: 'aa00ff' }, 'not a Supporter: Anvil colours, own tag');
+  assert.deepEqual(reelChatLook(effectiveLook(cleanPrefs({ palette: 'plain' }), null)), { palette: 'plain' });
+  assert.deepEqual(reelChatLook(effectiveLook(cleanPrefs({}), null)), { palette: 'anvil' });
 });
