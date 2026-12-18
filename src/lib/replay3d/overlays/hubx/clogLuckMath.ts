@@ -11,7 +11,33 @@
  * Pure: a log view and the settings in, numbers out. Where the log view can't say (a kill count or a set item's
  * count this recording never showed), `clogLuck` gives null and nothing is drawn.
  */
-import { LOG_ITEMS, SOURCES, type LogItemRow, type RollRow } from './clogLuckItems';
+import type { LogItemRow, RollRow } from './clogLuckItems';
+
+/**
+ * The most a kill count, an item's count or a count setting is taken to be: far past any real log, and what keeps a
+ * forged recording (a kill count of a billion) from costing the viewer more than a moment.
+ */
+export const COUNT_CAP = 1_000_000;
+export const capCount = (n: number) => Math.max(0, Math.min(COUNT_CAP, n));
+
+// The drop table (118 KB) loads on demand: only once a collection log is on screen with the plugin on.
+let SOURCES: Readonly<Record<string, string>> = {};
+let ITEMS_BY_ID: ReadonlyMap<number, LogItemRow> = new Map();
+let loading: Promise<void> | null = null;
+let loaded = false;
+
+/** Whether the drop table is in. */
+export const clogLuckTableLoaded = () => loaded;
+
+/** Loads the drop table (once); resolves when it is in. */
+export function loadClogLuckTable(): Promise<void> {
+  loading ??= import('./clogLuckItems').then((m) => {
+    SOURCES = m.SOURCES;
+    ITEMS_BY_ID = new Map(m.LOG_ITEMS.map((r) => [r[0], r]));
+    loaded = true;
+  });
+  return loading;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // The plugin's settings that change the maths (CollectionLogLuckConfig), with its defaults.
@@ -107,7 +133,8 @@ export function clogLuckKnobs(get: (key: string) => string | undefined): ClogLuc
     else {
       // ConfigManager reads an int with Integer.parseInt and a double with Double.parseDouble; else the default.
       const n = v == null || v.trim() === '' ? NaN : Number(v);
-      out[name] = !Number.isFinite(n) || (kind === 'int' && !Number.isInteger(n)) ? d : kind === 'int' ? Math.max(-2147483648, Math.min(2147483647, n)) : n;
+      // Counts (ints) kept to +-COUNT_CAP: the plugin rolls once per kill a setting adds (Demonic Brutus kills).
+      out[name] = !Number.isFinite(n) || (kind === 'int' && !Number.isInteger(n)) ? d : kind === 'int' ? Math.max(-COUNT_CAP, Math.min(COUNT_CAP, n)) : n;
     }
   }
   return out as unknown as ClogLuckKnobs;
@@ -342,18 +369,25 @@ export function poissonBinomialCdf(ps: readonly number[], x: number): number {
   return cdf;
 }
 
-/** Volkova's refined normal approximation of the Poisson binomial. */
-export function poissonBinomialRefinedCdf(ps: readonly number[], x: number): number {
-  checkProbabilities(ps);
+/** Rolls as [chance, how many]: one source's rolls share a chance. */
+export type RollGroup = readonly [p: number, count: number];
+
+/**
+ * Volkova's refined normal approximation of the Poisson binomial. It needs only sums over the rolls, so it takes them
+ * grouped by chance (never one array entry a roll: a kill count can be large).
+ */
+export function poissonBinomialRefinedCdf(groups: readonly RollGroup[], x: number): number {
+  checkProbabilities(groups.map(([p]) => p));
+  const total = groups.reduce((t, [, c]) => t + c, 0);
   if (x < 0) return 0;
-  if (x > ps.length) return 1;
+  if (x > total) return 1;
   let mean = 0;
   let v = 0;
   let sk = 0;
-  for (const p of ps) {
-    mean += p;
-    v += p * (1 - p);
-    sk += p * (1 - p) * (1 - 2 * p);
+  for (const [p, c] of groups) {
+    mean += c * p;
+    v += c * (p * (1 - p));
+    sk += c * (p * (1 - p) * (1 - 2 * p));
   }
   const sd = Math.sqrt(v);
   const skew = Math.pow(sd, -3) * sk;
@@ -676,20 +710,22 @@ class SinglePityDrop extends FiniteBinomialDrop {
 }
 
 class PoissonBinomialDrop extends Drop {
-  private probabilities(log: ClogView, k: ClogLuckKnobs): number[] {
-    const out: number[] = [];
-    this.rolls.forEach((roll, i) => {
+  /** Each roll row's chance and how many rolls it stands for. */
+  private groups(log: ClogView, k: ClogLuckKnobs): RollGroup[] {
+    return this.rolls.map((roll, i): RollGroup => {
       const [src, , per] = roll;
-      let n = Math.round(kcOf(log, src) * per);
-      n = this.customRolls(src, i, n, k);
-      const c = this.dropChance(roll, log, k);
-      for (let j = 0; j < n; j++) out.push(c);
+      const n = this.customRolls(src, i, Math.round(kcOf(log, src) * per), k);
+      return [this.dropChance(roll, log, k), Math.max(0, n)];
     });
-    return out;
   }
+  /** The plugin's choice: the exact distribution up to 100 successes and 500 trials, else the refined normal. */
   private cdf(successes: number, trials: number, log: ClogView, k: ClogLuckKnobs): number {
-    const ps = this.probabilities(log, k);
-    return successes > 100 || trials > 500 ? poissonBinomialRefinedCdf(ps, successes) : poissonBinomialCdf(ps, successes);
+    const groups = this.groups(log, k);
+    if (successes > 100 || trials > 500) return poissonBinomialRefinedCdf(groups, successes);
+    // Few trials: one entry a roll, as the exact sum wants (only a count setting can make many, kept to COUNT_CAP).
+    const ps: number[] = [];
+    for (const [p, c] of groups) for (let j = 0; j < c; j++) ps.push(p);
+    return poissonBinomialCdf(ps, successes);
   }
   luck(id: number, log: ClogView, k: ClogLuckKnobs): number {
     const s = this.numSuccesses(id, log, k);
@@ -763,10 +799,9 @@ function makeDrop(row: LogItemRow): Drop {
   }
 }
 
-const ITEMS_BY_ID: ReadonlyMap<number, LogItemRow> = new Map(LOG_ITEMS.map((r) => [r[0], r]));
 const drops = new Map<number, Drop>();
 
-/** Whether the plugin works out luck for this item at all (a supported drop with every setting it needs). */
+/** Whether the plugin works out luck for this item at all (a supported drop with every setting it needs); false until the table is in. */
 export function clogLuckSupported(id: number, k: ClogLuckKnobs): boolean {
   const row = ITEMS_BY_ID.get(id);
   if (!row) return false;

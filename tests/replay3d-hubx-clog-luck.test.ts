@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { parsePluginSettings } from '../src/lib/replay3d/overlays/parse.ts';
-import { brighter, clogLuck, clogLuckKnobs, clogLuckLabel, darker, DEFAULT_KNOBS, luckColour, ordinalSuffix, overallLuck, type ClogView } from '../src/lib/replay3d/overlays/hubx/clogLuckMath.ts';
+import { brighter, clogLuck, clogLuckKnobs, clogLuckLabel, clogLuckTableLoaded, COUNT_CAP, darker, DEFAULT_KNOBS, loadClogLuckTable, luckColour, ordinalSuffix, overallLuck, type ClogView } from '../src/lib/replay3d/overlays/hubx/clogLuckMath.ts';
 import { LOG_ITEMS } from '../src/lib/replay3d/overlays/hubx/clogLuckItems.ts';
 import { clogLabels, clogLuckRegion, clogLuckSettings, clogLuckTimeline, collectionLogLuck, isOwnLog, parseKillCount, type LabelFont } from '../src/lib/replay3d/overlays/hubx/collectionLogLuck.ts';
 import { hubxAboveWidgets, hubxHudTimeline } from '../src/lib/replay3d/overlays/hubx/hud.ts';
@@ -36,6 +36,17 @@ const CUSTOM: Record<string, string> = {
   nightmare_kc_pre_buff: '12', phosanis_nightmare_kc_pre_buff: '8', shellbane_gryphon_kc_pre_buff: '4', shellbane_gryphon_kc_pre_buff2: '6',
   sarachnis_kc_before_pristine_spider_silk: '9', demonic_brutus_kc: '7', num_crystal_weapon_seeds_purchased: '1',
 };
+
+// First, before anything loads the drop table: it isn't in the bundle until a log is on screen with the plugin on.
+test('the drop table loads only when a collection log is drawn, and the labels follow', async () => {
+  assert.equal(clogLuckTableLoaded(), false);
+  const s = clogLuckSettings(new Map());
+  // A log page without the plugin's table yet: nothing this frame, the load started.
+  assert.deepEqual(clogLabels(coxLog(COX_KCS), s, null), []);
+  await loadClogLuckTable();
+  assert.equal(clogLuckTableLoaded(), true);
+  assert.equal(clogLabels(coxLog(COX_KCS), s, null).length, COX_PAGE.filter(([, , l]) => l).length);
+});
 
 test("the maths gives the plugin's own luck, dryness, label and colour for every golden case", () => {
   const custom = clogLuckKnobs((k) => CUSTOM[k]);
@@ -105,6 +116,20 @@ test("another player's log (the adventure log) and an unknown item draw nothing"
   assert.equal(isOwnLog(coxLog(COX_KCS, COX_PAGE, "Zezima's Collection Log")), false);
   assert.equal(clogLabels(coxLog(COX_KCS, COX_PAGE, "Zezima's Collection Log"), s, null).length, 0);
   assert.equal(clogLabels([...coxLog(COX_KCS).filter((it) => it.k !== 'item'), { k: 'item', x: 0, y: 0, id: 4151, qty: 1 }], s, null).length, 0);
+});
+
+test('a forged recording with a billion kills is capped and costs next to nothing', () => {
+  assert.deepEqual(parseKillCount('Chambers of Xeric completions: 1,000,000,000'), ['Chambers of Xeric completions', COUNT_CAP]);
+  const s = clogLuckSettings(new Map());
+  const huge: [string, number][] = [['Chambers of Xeric completions', 2_000_000_000], ['Chambers of Xeric (CM) completions', 2_000_000_000]];
+  const items = coxLog(huge, COX_PAGE.map(([n, q, l]) => [n, q ? 2_000_000_000 : 0, l]));
+  const t0 = performance.now();
+  const labels = clogLabels(items, s, null);
+  assert.ok(labels.length > 0);
+  // Every source and count read as given to the maths directly too (no cap there): still quick, as sums over the rolls.
+  const view: ClogView = { kc: () => 2_000_000_000, qty: () => 1_000_000 };
+  for (const name of ['Twisted bow', 'Olmlet', 'Dark relic', 'Dragon pickaxe', 'Abyssal pearls']) clogLuck(idOf(name), view, DEFAULT_KNOBS);
+  assert.ok(performance.now() - t0 < 2000, `took ${performance.now() - t0} ms`);
 });
 
 test('kill count lines read as the plugin reads them', () => {

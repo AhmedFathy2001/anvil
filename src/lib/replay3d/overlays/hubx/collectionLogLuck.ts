@@ -14,7 +14,7 @@
  */
 import { removeTags } from './reminderTape';
 import type { HubxPlugin, TapeFrame } from './types';
-import { brighter, clogLuck, clogLuckKnobs, clogLuckLabel, clogLuckSupported, darker, type ClogLuckKnobs, type ClogView } from './clogLuckMath';
+import { brighter, capCount, clogLuck, clogLuckKnobs, clogLuckLabel, clogLuckSupported, clogLuckTableLoaded, darker, loadClogLuckTable, type ClogLuckKnobs, type ClogView } from './clogLuckMath';
 import { framePatch, parseUiItems, type SideItem } from '../../hud/state';
 import { Surface } from '../../hud/surface';
 
@@ -64,7 +64,8 @@ export function parseKillCount(text: string): [name: string, count: number] | nu
   const amount = removeTags(parts[1]).replace(/,/g, '');
   if (!/^[+-]?\d{1,10}$/.test(amount)) return null;
   const n = Number(amount);
-  return n > 2147483647 || n < -2147483648 ? null : [parts[0], n];
+  // Kept to what a log can hold (a forged recording's billion kills would cost the viewer seconds).
+  return n > 2147483647 || n < -2147483648 ? null : [parts[0], capCount(n)];
 }
 
 /** Whether these parts are the player's own collection log (its title "Collection Log - ..."), not another's. */
@@ -80,7 +81,7 @@ export function pageSeen(items: readonly SideItem[]): { kcs: [string, number][];
     if (it.k === 'text') {
       const kc = parseKillCount(it.text);
       if (kc) kcs.push([kc[0].toLowerCase(), kc[1]]);
-    } else if (it.k === 'item' && it.id > 0) qtys.push([it.id, (it.opacity ?? 0) === 0 ? it.qty : 0]);
+    } else if (it.k === 'item' && it.id > 0) qtys.push([it.id, (it.opacity ?? 0) === 0 ? capCount(it.qty) : 0]);
   }
   return { kcs, qtys };
 }
@@ -132,6 +133,11 @@ export interface ClogLabel {
 /** The labels over the collection log's items on screen (`items`: interface 621 as drawn now). */
 export function clogLabels(items: readonly SideItem[], s: ClogLuckSettings, seen: ClogSeen | null): ClogLabel[] {
   if (!isOwnLog(items)) return [];
+  // The drop table loads the first time a log is on screen with the plugin on: its labels come a frame or so later.
+  if (!clogLuckTableLoaded()) {
+    void loadClogLuckTable();
+    return [];
+  }
   const view = clogView(pageSeen(items), seen);
   const out: ClogLabel[] = [];
   for (const it of items) {
@@ -176,7 +182,8 @@ export function clogLuckRegion(font: LabelFont | null, s: ClogLuckSettings, item
   const last = regions.get(items);
   if (last && last.font === font && last.s === s && last.seen === seen) return last.region;
   const region = drawRegion(font, s, items, seen);
-  regions.set(items, { font, s, seen, region });
+  // Not kept while the drop table is still loading: the next frame draws the labels.
+  if (clogLuckTableLoaded()) regions.set(items, { font, s, seen, region });
   return region;
 }
 
