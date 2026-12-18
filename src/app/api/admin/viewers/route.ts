@@ -14,6 +14,7 @@ import { makeEventPlayer, makeGuest, pastViewers } from '@/lib/eventPlayers';
  *
  *   POST { action: 'make-guest',  seatId }           an event player becomes a guest of the clan
  *   POST { action: 'make-viewer', seatId, eventId }  a guest goes back to being one event's player
+ *   POST { action: 'make-viewer', seatIds, eventId } the same for several guests at once (up to 200)
  *
  * Moderator tier, like the roster (a clan treasurer included; a board-only grant not). Bans stay on the roster.
  */
@@ -45,7 +46,26 @@ export async function GET() {
 export async function POST(request: Request) {
   const g = await guard();
   if ('error' in g) return g.error;
-  const body = (await request.json().catch(() => null)) as { action?: unknown; seatId?: unknown; eventId?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { action?: unknown; seatId?: unknown; seatIds?: unknown; eventId?: unknown } | null;
+
+  // Several guests to one event: each goes through the same door as one, so each is checked alone.
+  if (body?.action === 'make-viewer' && Array.isArray(body.seatIds)) {
+    const ids = [...new Set(body.seatIds.map(Number))];
+    if (ids.length === 0 || ids.length > 200 || ids.some((n) => !Number.isInteger(n) || n <= 0)) {
+      return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+    }
+    const eventId = Number(body.eventId);
+    if (!Number.isInteger(eventId) || eventId <= 0) return NextResponse.json({ error: 'Pick an event' }, { status: 400 });
+    let done = 0;
+    const failed: { seatId: number; error: string }[] = [];
+    for (const id of ids) {
+      const r = await makeEventPlayer(g.clan.id, id, eventId, g.user.userId);
+      if (r.ok) done++;
+      else failed.push({ seatId: id, error: r.error });
+    }
+    return NextResponse.json({ ok: failed.length === 0, done, failed });
+  }
+
   const seatId = Number(body?.seatId);
   if (!Number.isInteger(seatId) || seatId <= 0) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
 

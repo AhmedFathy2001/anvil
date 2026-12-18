@@ -67,13 +67,8 @@ export default async function WeeklyLayout({
 
   return (
     <div className="lg:flex lg:gap-6">
-      {/* Where you are, at the top of the side panel (lib/railHere: one row, always). */}
-      <RailHere
-        title={comp.title}
-        note={stage === 'wrap' ? 'ended' : stage === 'run' ? 'live' : 'upcoming'}
-        rows={[{ href: `/admin/events/weekly/${id}`, label: 'Overview', count: 0, attn: false }]}
-        groups={staffTabs ? undefined : rail}
-      />
+      {/* The competition's pages are its tab bar. Only without one are they listed in the side panel. */}
+      {!staffTabs && <RailHere title={comp.title} note={stage === 'wrap' ? 'ended' : stage === 'run' ? 'live' : 'upcoming'} groups={rail} />}
       <div className="flex-1 min-w-0">
       <ClanLink
         href="/admin/events"

@@ -355,7 +355,7 @@ export default function DiscordSettings({
             <div id="discord-rank-rules" className="scroll-mt-24 space-y-6">
               <Field title="Rank rules">
                 Discord roles and Anvil roles from in-game rank now live under{' '}
-                <ClanLink href="/admin/people/staff#rank-rules" className="text-gold hover:underline">
+                <ClanLink href="/admin/people/ranks-points#rank-rules" className="text-gold hover:underline">
                   Manage members, Staff &amp; roles
                 </ClanLink>
                 . They run with the role sync above, so keep that on.
