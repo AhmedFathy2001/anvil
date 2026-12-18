@@ -4,6 +4,8 @@
 // is no webhook or switch to copy into the plugin. Not signed in, Reel posts OBS clips to one Discord
 // webhook the player pastes into its own config, and records or streams nothing.
 
+import crypto from 'node:crypto';
+
 import { liveLowLatencyOn, type ClipPrefs } from '@/lib/clipRules';
 import { chatShown, shownKinds, type ChatKind } from '@/lib/chatShowRules';
 
@@ -58,4 +60,13 @@ export function reelConfig(clips: ClipPrefs, mine: boolean): ReelConfig {
     livePublic: clips.liveVis === 'public',
     chat: { live: shownKinds(chatShown(clips.liveChat, clips.liveVis)), rec: shownKinds(chatShown(clips.recChat, 'rec')) },
   };
+}
+
+/**
+ * The signed-in person as Reel stores them beside a tape or clip (its `owner`): the same for every
+ * sign-in of theirs, so signing in again still matches their own items, but not reversible to the user
+ * id and not guessable for anyone else (keyed by a server secret, under its own label).
+ */
+export function reelOwnerId(userId: number, secret: string): string {
+  return crypto.createHmac('sha256', secret).update(`anvil-reel-owner:v1|${userId}`).digest('hex').slice(0, 16);
 }
