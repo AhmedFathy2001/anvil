@@ -987,11 +987,11 @@ const PAGES: readonly SettingEntry[] = [
   },
   {
     id: 'discord-rank-rules',
-    label: 'Rank rules',
-    description: 'Give Discord roles from in-game rank, keep them after a demotion, and suggest site access.',
+    label: 'Roles from in-game ranks',
+    description: 'Give a Discord role, an Anvil role (moderator, admin, treasurer), or both from in-game rank.',
     keywords: ['rank', 'ranks', 'rank rules', 'in-game rank', 'promotion', 'demotion', 'ladder'],
-    href: `${DISCORD}#discord-rank-rules`,
-    section: 'Discord → Roles & nicknames',
+    href: '/admin/people/ranks-points#rank-rules',
+    section: 'People',
     only: 'clan',
   },
   {
@@ -1151,8 +1151,8 @@ const DETAILS: readonly SettingEntry[] = [
     label: 'Take rule roles away when someone’s rank drops',
     description: 'Remove rank-rule roles on a demotion, unless a rule says keep it.',
     keywords: ['demotion', 'rank drop', 'remove role', 'rank rules'],
-    href: `${DISCORD}#discord-rank-rules`,
-    section: 'Discord → Roles & nicknames',
+    href: '/admin/people/ranks-points#rank-rules',
+    section: 'People',
     only: 'clan',
   },
   // Team channels, Clan Hall

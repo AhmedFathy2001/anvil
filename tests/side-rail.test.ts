@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findStaffPages, inboxCount, platformRows, staffPages } from '../src/lib/platformNav.ts';
-import { eventHereRows, railHereRows } from '../src/lib/railHere.ts';
+import { childOn } from '../src/components/shell/RailGroups.tsx';
 import { CLAN_ROWS } from '../src/lib/railTypes.ts';
 
 test('the platform box is six rows, Inbox counting every queue', () => {
@@ -27,31 +27,19 @@ test('find a staff page reaches pages no row lists', () => {
   assert.ok(!findStaffPages(pages, 'analytics').length);
 });
 
-test('the event box keeps its room only on event pages, at a fixed height', () => {
-  assert.equal(railHereRows('/admin/events/12'), 2);
-  assert.equal(railHereRows('/admin/events/12/players'), 2);
-  assert.equal(railHereRows('/admin/events/weekly/3'), 1);
-  assert.equal(railHereRows('/admin/events'), null);
-  assert.equal(railHereRows('/admin/events/new'), null);
-  for (const stage of ['build', 'run', 'wrap'] as const) {
-    assert.equal(eventHereRows({ eventId: 4, stage, pendingSignups: 0, flaggedProofs: 0, unpaidPayouts: 0 }).length, 2);
-  }
-  const run = eventHereRows({ eventId: 4, stage: 'run', pendingSignups: 5, flaggedProofs: 3, unpaidPayouts: 0 });
-  assert.deepEqual(run[1], { href: '/admin/events/4/proofs', label: 'Proofs to check', count: 3, attn: true });
+test('on an event, Events stays open with that event lit, else Manage events', () => {
+  // As lib/staffNav builds them, with event 12 running.
+  const running = ['/admin/events/12'];
+  const manage = { href: '/admin/events', label: 'Manage events', exact: true, alsoMatch: ['/admin/schedule', '/admin/events'], exclude: running };
+  const live = { href: '/admin/events/12', label: 'Bingo' };
+  assert.ok(childOn('/admin/events/12/proofs', live));
+  assert.ok(!childOn('/admin/events/12/proofs', manage));
+  assert.ok(!childOn('/admin/events/120', live));
+  assert.ok(childOn('/admin/events/120', manage));
+  assert.ok(childOn('/admin/events/weekly/3', manage));
+  assert.ok(childOn('/admin/events', manage));
 });
 
 test('the clan rows keep one order', () => {
   assert.deepEqual([...CLAN_ROWS], ['home', 'todo', 'events', 'people', 'guides', 'team', 'money', 'settings']);
-});
-
-test('the event box only offers what the person may open, and stays two rows', () => {
-  const o = { eventId: 4, stage: 'run' as const, pendingSignups: 5, flaggedProofs: 3, unpaidPayouts: 2 };
-  // A board editor: the board, never the proof count.
-  const editor = eventHereRows({ ...o, may: (h) => h === '/admin/events/4/tiles' || h === '/admin/events' });
-  assert.deepEqual(editor.map((r) => r.label), ['Board', 'All events']);
-  // A board treasurer at the end: prizes, no Overview.
-  const treasurer = eventHereRows({ ...o, stage: 'wrap', may: (h) => h.endsWith('/payouts') || h === '/admin/events' });
-  assert.deepEqual(treasurer.map((r) => r.label), ['Prizes to pay', 'All events']);
-  // An admin: Overview and the queue, Board left to the tab bar.
-  assert.deepEqual(eventHereRows({ ...o, may: () => true }).map((r) => r.label), ['Overview', 'Proofs to check']);
 });

@@ -13,8 +13,6 @@ import { getStageCounts } from '@/lib/eventStageCounts';
 import { eventRailGroups } from '@/lib/eventRail';
 import { authoringModel } from '@/lib/tileAuthoring';
 import RailHere from '@/components/shell/RailHere';
-import { eventHereRows } from '@/lib/railHere';
-import { redirectFor } from '@/lib/adminAccess';
 import EventTabs from '@/components/events/EventTabs';
 import { eventStaffTabs } from '@/lib/eventStaffTabs';
 import { eventTabsFor } from '@/lib/eventTabs';
@@ -30,8 +28,8 @@ import { isFriendsHost } from '@/lib/friendEventRules';
 import { ensureInviteToken } from '@/lib/friendEvents';
 import FriendsInviteLink from '@/components/FriendsInviteLink';
 import { db } from '@/db';
-import { clans, submissions, tiles } from '@/db/schema';
-import { and, count, eq, isNotNull } from 'drizzle-orm';
+import { clans, tiles } from '@/db/schema';
+import { eq } from 'drizzle-orm';
 import { raceGraph } from '@/lib/raceRoutes';
 import { idParam } from '@/lib/routeIds';
 
@@ -129,12 +127,6 @@ export default async function EventLayout({
       : null,
   });
 
-  // The side panel's box lists only what this person may open, by the same gate as the pages.
-  const access = session
-    ? { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, treasurerScope: session.treasurerScope }
-    : null;
-  const mayOpen = (href: string) => redirectFor(href, access) === null;
-
   const heroIcon = eventIconUrl(event, await resolveClanById(event.clanId));
   // The board's kind and size, worded as the member page words it (app/events/[eventId]): a race
   // counts the steps its route really has, not the size it was made at, so the two headers agree.
@@ -150,21 +142,9 @@ export default async function EventLayout({
 
   return (
     <div data-stable-scroll className="lg:flex lg:gap-6">
-      {/* Where you are, at the top of the side panel: the event, how it stands, and the queue its
-          stage has. Its pages are the tab bar; only without one are they listed there too. */}
-      <RailHere
-        title={event.name}
-        note={status.label === 'Active' ? 'running' : status.label.toLowerCase()}
-        rows={eventHereRows({
-          eventId: id,
-          stage: eventStage(event),
-          pendingSignups: stageCounts.pendingSignups,
-          unpaidPayouts: stageCounts.unpaidPayouts,
-          flaggedProofs: eventStage(event) === 'run' && mayOpen(`/admin/events/${id}/proofs`) ? await flaggedProofCount(id) : 0,
-          may: mayOpen,
-        })}
-        groups={staffTabs ? undefined : rail}
-      />
+      {/* The event's pages are its tab bar. Only without one (a co-host's staff on the host's address)
+          are they listed in the side panel. */}
+      {!staffTabs && <RailHere title={event.name} note={status.label === 'Active' ? 'running' : status.label.toLowerCase()} groups={rail} />}
       <div className="flex-1 min-w-0">
       <ClanLink
         href="/admin/events"
@@ -288,12 +268,3 @@ async function friendsHostOfEventKind(clanId: number): Promise<boolean> {
   return isFriendsHost(clan);
 }
 
-/** Proofs flagged for a look on this event: the count on the side panel's Proofs row. */
-async function flaggedProofCount(eventId: number): Promise<number> {
-  const [row] = await db
-    .select({ n: count() })
-    .from(submissions)
-    .innerJoin(tiles, eq(tiles.id, submissions.tileId))
-    .where(and(eq(tiles.eventId, eventId), isNotNull(submissions.flaggedReason)));
-  return row?.n ?? 0;
-}
