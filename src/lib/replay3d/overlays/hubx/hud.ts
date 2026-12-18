@@ -8,6 +8,7 @@ import type { PixelSprite } from '../../hud/itemIcon';
 import type { HudState } from '../../hud/state';
 import { Surface } from '../../hud/surface';
 import { AMULET_OF_BOUNTY, amuletOfBountyTimeline, type AmuletOfBountySettings } from './amuletOfBounty';
+import { CLOG_GROUP, clogLuckRegion, clogLuckTimeline, type ClogLuckSettings, type ClogSeen } from './collectionLogLuck';
 import { fpsText, fpsTimeline, type FpsControlSettings } from './fpsControl';
 import { heartPaint, IMBUED_HEART, imbuedHeartTimeline, SATURATED_HEART, type ImbuedHeartSettings } from './imbuedHeart';
 import { flickLine, type PrayerFlickSettings } from './prayerFlick';
@@ -32,11 +33,20 @@ export function hubxUnderWidgets(a: BarAssets, ex: HudExtras | null, st: HudStat
 const ORBS_GROUP = 160;
 const ORB_FRAME = 1071;
 
-/** Drawn over the interfaces (OverlayLayer.ABOVE_WIDGETS): Prayer Markers, Prayer's flick helper, FPS Control. `t`: replay time in ticks. */
+/**
+ * Drawn over the interfaces (OverlayLayer.ABOVE_WIDGETS): Prayer Markers, Prayer's flick helper, FPS Control; and
+ * Collection Log Luck's labels (drawn after the collection log, which nothing the HUD draws covers). `t`: replay time in ticks.
+ */
 export function hubxAboveWidgets(a: Pick<ExtrasAssets, 'font'>, ex: HudExtras | null, st: HudState, canvas: readonly [number, number], t: number): Region[] {
   if (!ex) return [];
   const out: Region[] = [];
   const hx = ex.settings.hubx;
+  const cl = hx.collectionLogLuck as ClogLuckSettings | undefined;
+  const clog = cl ? st.side.get(CLOG_GROUP) : undefined;
+  if (cl && clog) {
+    const r = clogLuckRegion(a.font(ex.settings.look.font), cl, clog, (ex.hubx?.collectionLogLuck as ClogSeen | null | undefined) ?? null);
+    if (r) out.push(r);
+  }
   const pm = hx.prayerMarkers as PrayerMarkersSettings | undefined;
   const r = pm ? prayerMarkersRegion(pm, st.side.get(PRAYER_GROUP)) : null;
   if (r) out.push(r);
@@ -71,8 +81,9 @@ export function hubxHudTimeline(frames: readonly TapeFrame[], hubxAt: (i: number
   const fps = on('fpsControl') ? fpsTimeline(frames) : null;
   const heart = on('imbuedHeart') ? imbuedHeartTimeline(frames) : null;
   const bounty = on('amuletOfBounty') ? amuletOfBountyTimeline(frames, (i) => (hubxAt(i).amuletOfBounty as AmuletOfBountySettings | undefined) ?? null) : null;
-  if (!fps && !heart && !bounty) return null;
-  return frames.map((_, i) => ({ fpsControl: fps?.[i] ?? null, imbuedHeart: heart?.[i] ?? false, amuletOfBounty: bounty?.[i] ?? false }));
+  const clog = on('collectionLogLuck') ? clogLuckTimeline(frames, (i) => hubxAt(i).collectionLogLuck != null) : null;
+  if (!fps && !heart && !bounty && !clog) return null;
+  return frames.map((_, i) => ({ fpsControl: fps?.[i] ?? null, imbuedHeart: heart?.[i] ?? false, amuletOfBounty: bounty?.[i] ?? false, collectionLogLuck: clog?.[i] ?? null }));
 }
 
 /** The icons the item extras draw with. */

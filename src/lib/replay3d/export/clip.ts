@@ -30,7 +30,8 @@ export function renderScene(r: ReplayRenderer, camera: THREE.PerspectiveCamera, 
   }
   camera.updateMatrixWorld();
   for (const f of r.beforeDraw) f(camera);
-  r.renderer.render(r.scene, camera);
+  // Multisampled as the canvas's own antialiasing did (not the player's MSAA past it).
+  r.drawScene(camera, false);
   return r.renderer.domElement;
 }
 

@@ -69,6 +69,7 @@ export const OVERLAY_RENDERERS: Readonly<Record<string, string | null>> = {
   // Timers CA: the fight times panel, and Duke Sucellus's respawn ticks over the player.
   'Timers CA/TimersCAPanelOverlay': 'timersCa',
   'Timers CA/TimersCAOverlay': 'timersCa',
+  'Collection Log Luck/CollectionLogWidgetItemOverlay': 'collectionLogLuck',
   // Anvil's own: never part of the picture.
   'Anvil Reel/*': null,
   'Anvil/*': null,

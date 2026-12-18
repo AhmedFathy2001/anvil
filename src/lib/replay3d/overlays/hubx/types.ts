@@ -95,7 +95,7 @@ export function installedOn(m: ReadonlyMap<string, string>, p: Pick<HubxPlugin, 
 }
 
 /** The hub plugins Reel lists in `runelite.externalPlugins` (SceneTape.DRAWN_HUB) when they are installed. */
-export const REEL_LISTED_HUB: ReadonlySet<string> = new Set(['world-hider', 'target-true-tile', 'better-npc-highlight', 'cox-additions', 'tile-packs', 'prayer-markers', 'custom-vital-bars', 'timers-ca']);
+export const REEL_LISTED_HUB: ReadonlySet<string> = new Set(['world-hider', 'target-true-tile', 'better-npc-highlight', 'cox-additions', 'tile-packs', 'prayer-markers', 'custom-vital-bars', 'timers-ca', 'collection-log-luck']);
 
 /** The config group each redrawn hub plugin keeps its settings in (Reel's GROUPS), for those Reel doesn't list. */
 const HUB_GROUPS: Readonly<Record<string, string>> = {
