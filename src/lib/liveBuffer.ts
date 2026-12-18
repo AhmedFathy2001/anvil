@@ -6,7 +6,7 @@
  * No clock of its own and no DOM: tested in tests/live-buffer.test.ts.
  */
 import type { SceneBounds } from '@/lib/replay3d/planner';
-import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
+import { assembleWindow, WINDOW_CHAT_LINES, type LooseReplay } from '@/lib/replaySessionRules';
 
 /** The feed is asked this often (the plugin sends a batch every 2 ticks, 1.2 s). */
 export const LIVE_POLL_MS = 1_200;
@@ -174,6 +174,47 @@ export function mergeFeed(held: LooseReplay | null, batches: readonly FeedBatchL
   if (!parts.length) return held;
   // Put together again (the held replay is one assembleWindow made): the lines keep the times that gave them.
   return assembleWindow(parts, restart ? -Infinity : keepFromMs, Infinity, -Infinity, true);
+}
+
+/**
+ * A join handed while a replay is already held (the tab came back, lib LivePlayer onVis): the join's chatbox holds only
+ * what was said since the key batch it starts from (a key batch carries no chat history), so the lines the viewer
+ * already had go before it, each with the time it came. Only those older than every line the join carries, so none
+ * shows twice; the drawn forms (`cp`) go with them. Lines said while the tab was away and before the join's ring are
+ * gone either way.
+ */
+export function carryChat(held: LooseReplay | null, join: LooseReplay): LooseReplay {
+  const first = join.frames?.[0];
+  if (!held?.frames?.length || !Array.isArray(first) || typeof first[0] !== 'number') return join;
+  const at = first[0];
+  const ui = first[5] && typeof first[5] === 'object' && !Array.isArray(first[5]) ? (first[5] as Record<string, unknown>) : {};
+  const own = Array.isArray(ui.chat) ? ui.chat : [];
+  // The oldest line the join already has (its carried lines are timed; its first tick's own are not).
+  let from = at;
+  for (const l of own) if (Array.isArray(l) && typeof l[3] === 'number' && l[3] < from) from = l[3];
+  let lines: unknown[] = [];
+  let drawn: unknown[] = [];
+  for (const f of held.frames) {
+    if (!Array.isArray(f) || typeof f[0] !== 'number') continue;
+    const ms = f[0];
+    if (ms >= from) break;
+    const u = f[5] && typeof f[5] === 'object' && !Array.isArray(f[5]) ? (f[5] as Record<string, unknown>) : null;
+    if (Array.isArray(u?.chat))
+      for (const l of u.chat) {
+        if (!Array.isArray(l) || l.length < 3) continue;
+        // A carried line keeps its time (and stays the same line, so how it was drawn holds); a tick's own takes the tick's.
+        const t = typeof l[3] === 'number' && Number.isFinite(l[3]) ? l[3] : ms;
+        if (t < from) lines.push(t === l[3] ? l : [l[0], l[1], l[2], t, ...l.slice(4)]);
+      }
+    if (Array.isArray(u?.cp)) drawn = [...drawn, ...u.cp];
+  }
+  if (!lines.length) return join;
+  lines = [...lines, ...own].slice(-WINDOW_CHAT_LINES);
+  const g = [...first];
+  while (g.length < 6) g.push(null);
+  const cp = [...drawn, ...(Array.isArray(ui.cp) ? ui.cp : [])].slice(-WINDOW_CHAT_LINES);
+  g[5] = { ...ui, chat: lines, ...(cp.length ? { cp } : {}) };
+  return { ...join, frames: [g, ...join.frames.slice(1)] };
 }
 
 /** How a replay on screen becomes `next`: its first `dropped` ticks gone, `added` new ones after its last. */

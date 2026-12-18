@@ -50,6 +50,7 @@ import {
   leavesAt,
   liveMove,
   mergeFeed,
+  carryChat,
   feedDue,
   feedRevoked,
   LIVE_PUSH_WAKE_MS,
@@ -417,7 +418,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       }
       if (j.join !== undefined) {
         if (!j.join) return;
-        s.held = j.join;
+        // Back from a hidden tab: the chatbox keeps what it had (the join's holds only what came since its key batch).
+        s.held = carryChat(s.held, j.join);
         s.cursor = j.cursor;
         s.holes = [];
         s.lags = [];
