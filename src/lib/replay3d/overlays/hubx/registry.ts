@@ -2,6 +2,7 @@
  * The plugins redrawn from their behaviour (each its own module here). Their order is the Plugins
  * menu's, and the order their panels are offered for placing (ties in priority keep it).
  */
+import { agility } from './agility';
 import { amuletOfBounty } from './amuletOfBounty';
 import { attackTimer } from './attackTimer';
 import { chatFade } from './chatFade';
@@ -18,6 +19,7 @@ import { spellReminder } from './spellReminder';
 import { toaQol } from './toaQol';
 import { tobQol } from './tobQol';
 import { tobMetronome } from './tobMetronome';
+import { timersCa } from './timersCa';
 import { tobUtilities } from './tobUtilities';
 import type { HubxPlugin } from './types';
 import { unpottedReminder } from './unpottedReminder';
@@ -54,4 +56,6 @@ export const HUBX_PLUGINS: readonly HubxPlugin<any, any>[] = [
   protectItemNotify,
   imbuedHeart,
   attackTimer,
+  timersCa,
+  agility,
 ];

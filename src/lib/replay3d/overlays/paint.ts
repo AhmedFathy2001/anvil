@@ -11,6 +11,7 @@ import * as THREE from 'three';
 
 import type { InstanceTemplate } from '../instance';
 import type { SpriteFrame } from '../hud/sprites';
+import type { LocShape } from '../three/locShapes';
 import { FONT_REGULAR, FONT_SMALL, monsterHpLabel, monsterHpRule, NOT_HUD_BOSSES, opponentHealth } from './health';
 import { convexHull, drawOutline, isDying, MAX_MODEL_SHAPES, projectedTriangles, trianglesHull, type NpcInfo } from './npcs';
 import { clickColour, hoveredNpc, type HoverEntry } from './interactHighlight';
@@ -56,6 +57,8 @@ export interface OverlayWorld {
   pileHeight?(x: number, y: number, plane: number): number;
   /** A game sprite's first frame (trimmed, with its place on the group's canvas), or null until its file is here. */
   sprite?(id: number): SpriteFrame | null;
+  /** The map's locs with these ids as the scene draws them (three/locShapes), found once per map and id set. */
+  locShapes?(ids: ReadonlySet<number>): readonly LocShape[];
 }
 
 /** What else a frame's overlays need: the instance in force, Monster HP's health per NPC, the boss hud. */
