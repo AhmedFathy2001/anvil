@@ -180,7 +180,6 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
   const [ready, setReady] = useState<boolean[]>(() => SLOTS.map(() => false));
   /** Where each slot's stretch is first shown (session ms): its map is built for the place there. */
   const [firstShown, setFirstShown] = useState<number[]>(() => SLOTS.map(() => firstAt));
-  const [ownerHeard, setOwnerHeard] = useState(false);
   /** The slot being built to show next (its picture not there yet), for the loading note. */
   const [waiting, setWaiting] = useState<number | null>(0);
   /** The wait has gone on long enough to say so (a short one shows nothing). */
@@ -396,7 +395,6 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
       if (s) failed.current[slot] = false;
       setReady((r) => r.map((x, k) => (k === slot ? !!s : x)));
       if (!s) return;
-      if (s.audio) setOwnerHeard(s.audio.ownerHeard);
       s.playback.setSpeed(live.current.speed);
       const w = want.current;
       if (w && w.slot === slot) {
@@ -1020,7 +1018,7 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
               </button>
             ))}
           </div>
-          <SoundControls heardDefault={ownerHeard} />
+          <SoundControls />
           {!portrait && <PictureButton rsn={rec.ownerName || 'the player'} settings={view.settings} state={view.picture} />}
           {rec.rights.owner && voiceOn() && <SessionVoice sessionId={session.id} startMs={startMs} clock={clock} scene={() => scenes.current[live.current.active] ?? null} speed={() => live.current.speed} />}
           <ReplayProblemButton scene={() => scenes.current[live.current.active] ?? null} sessionId={session.id} at={sessionMsOf} surface="session" />

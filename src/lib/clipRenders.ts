@@ -56,7 +56,7 @@ import { editClipMessageVideo, postClipMessage } from '@/lib/discord';
 import { clipEmbed } from '@/lib/discordEmbeds';
 import { boostedClanIdsForAccount, withBoosterAuthor } from '@/lib/clanBoosts';
 import { log } from '@/lib/logger';
-import { getNotifyPrefs, recChatOf, replaySoundModeOf } from '@/lib/notifyPrefsStore';
+import { getNotifyPrefs, recChatOf } from '@/lib/notifyPrefsStore';
 import { filterChatKinds } from '@/lib/chatShowRules';
 import { scrubPrivate } from '@/lib/replay3d/privacy';
 import { apexOrigin } from '@/lib/seo';
@@ -193,8 +193,8 @@ export async function jobForClaim(id: number, claim: string, now = Date.now()): 
 
 /**
  * The job's tape as the worker draws it: the clip's scene replay, scrubbed of private messages and (World
- * Hider on) world numbers the way a session's tape is (lib/replay3d/privacy), with its owner's game-sound
- * choice. The same replay anyone allowed to watch the clip is shown.
+ * Hider on) world numbers the way a session's tape is (lib/replay3d/privacy); its game sound plays as the
+ * player heard it (lib/replay3d/audio). The same replay anyone allowed to watch the clip is shown.
  */
 export async function renderTape(job: Pick<ClipRender, 'clipId' | 'userId'>): Promise<Record<string, unknown> | null> {
   const replay = await replayOf(job.clipId);
@@ -202,10 +202,10 @@ export async function renderTape(job: Pick<ClipRender, 'clipId' | 'userId'>): Pr
   const parsed = parseReplay(replay.data);
   if (!parsed) return null;
   // Only the chat its owner shows in recordings (lib/chatShowRules); private messages, when shown, World Hider still scrubbed.
-  const [sound, show] = await Promise.all([replaySoundModeOf(job.userId), recChatOf(job.userId)]);
+  const show = await recChatOf(job.userId);
   scrubPrivate(parsed.frames as unknown[], null, () => null, show.private);
   filterChatKinds(parsed.frames as unknown[], show);
-  return { ...parsed, sound };
+  return { ...parsed };
 }
 
 /**

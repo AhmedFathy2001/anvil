@@ -2,13 +2,15 @@
  * What a replay says to play, read from its frames' interface map (frame[5], see hud/state), as the
  * plugin records it:
  *
- *   snd: [[id, delay, loops, srcX, srcY, range], ...]   sound effects that tick (64 at most)
+ *   snd: [[id, delay, loops, srcX, srcY, range, muted], ...]   sound effects that tick (64 at most)
  *        id      an index 4 sound effect
  *        delay   the game's delay for it, in client cycles (20 ms each)
  *        loops   0: not known (played once)
  *        srcX/Y  -1 for a sound with no place (interface, your own); else the world position of the
  *                tile's middle in 1/128 tile
  *        range   area sounds: heard within this many tiles, fading with distance
+ *        muted   1: a RuneLite plugin muted it (the Music plugin's mutes), so the player didn't hear it;
+ *                left off otherwise (and on older tapes). Silent when heard as the player heard it.
  *   mus: [track, music, sound, area, master]           sent when any of it changes (carries over)
  *        track   varp 3883: the row of the game's music table playing, -1 for none (mapped to its
  *                index 6 track through MUSIC_TRACK_ROWS)
@@ -50,6 +52,8 @@ export interface SoundCue {
   loops: number;
   /** Area sounds: where (1/128 tile) and how far it carries (tiles). Null: heard at full sound volume. */
   area: { x: number; y: number; range: number } | null;
+  /** RuneLite muted it for the player (snd's 7th element): silent when heard as they heard it. */
+  muted?: true;
 }
 
 export interface MusicSetting {
@@ -75,6 +79,8 @@ export interface ReplaySound {
   times: Float64Array;
   /** Play at the recorded volume settings (as the player heard it) rather than full volume. */
   heard: boolean;
+  /** Leave out the sounds RuneLite muted for the player even when not `heard` (a viewer took over from following them, prefs.ts). */
+  dropMuted?: boolean;
 }
 
 const int = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : null);
@@ -119,7 +125,9 @@ function readCue(e: unknown, tick: number, tickMs: number): SoundCue | null {
     if (x == null || y == null || range == null) return null;
     area = { x, y, range: Math.min(range, SOUND_RANGE_MAX) };
   }
-  return { tick, at: tickMs + Math.min(delay, SOUND_DELAY_MAX) * SOUND_DELAY_UNIT_MS, id, loops: Math.max(1, Math.min(loops, SOUND_LOOPS_MAX)), area };
+  const cue: SoundCue = { tick, at: tickMs + Math.min(delay, SOUND_DELAY_MAX) * SOUND_DELAY_UNIT_MS, id, loops: Math.max(1, Math.min(loops, SOUND_LOOPS_MAX)), area };
+  if (e.length > 6 && e[6] === 1) cue.muted = true;
+  return cue;
 }
 
 type FrameLike = readonly unknown[];
@@ -227,6 +235,32 @@ export function heardAt(set: MusicSetting | null, heard: boolean): MusicSetting 
   return { ...base, music: base.music * base.master, sound: base.sound * base.master, areaSound: base.areaSound * base.master, master: 1 };
 }
 
+/**
+ * Whether the player's game sound was off at replay ms `ms`, as recorded: their sound effects and area
+ * sounds both at 0, or their master volume at 0 (the music doesn't count: the site's is a stand-in).
+ * False before any setting and on tapes that recorded none.
+ */
+export function playerQuietAt(s: ReplaySound, ms: number): boolean {
+  const set = recordedAt(s, ms);
+  return !!set && (set.master <= 0 || (set.sound <= 0 && set.areaSound <= 0));
+}
+
+/** The setting recorded at `ms` (the first one before it), null when none was. */
+function recordedAt(s: ReplaySound, ms: number): MusicSetting | null {
+  let set: MusicSetting | null = null;
+  for (const m of s.music) {
+    if (m.at > ms) break;
+    set = m;
+  }
+  return set ?? s.music[0] ?? null;
+}
+
+/** What the player heard at `ms`: their effects, area sound and music volumes times master (0..1); full when none was recorded. */
+export function playerLevelsAt(s: ReplaySound, ms: number): { effects: number; area: number; music: number } {
+  const set = heardAt(recordedAt(s, ms), true);
+  return { effects: set.sound, area: set.areaSound, music: set.music };
+}
+
 /** The tick index at replay ms `ms` (binary search over the tick times). */
 export function tickIndexAt(times: Float64Array, ms: number): number {
   let lo = 0;
@@ -279,6 +313,7 @@ export function soundIds(s: ReplaySound): { effects: number[]; tracks: number[] 
  * starts (the client drops those).
  */
 export function cueGain(s: ReplaySound, cue: SoundCue, ms: number): number {
+  if (cue.muted && (s.heard || s.dropMuted)) return 0;
   const set = musicAt(s, ms);
   if (!cue.area) return set.sound;
   if (areaFalloff(cue.area, meAt(s, cue.at)) <= 0) return 0;

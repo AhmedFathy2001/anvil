@@ -286,11 +286,10 @@ test('cues: volumes read on the scale the plugin sends each on; music table rows
   );
 });
 
-test('cues: heard or full follows the viewer once they pick, else the owner', () => {
-  assert.equal(resolveHeard({ heard: null }, true), true);
-  assert.equal(resolveHeard({ heard: null }, false), false);
-  assert.equal(resolveHeard({ heard: false }, true), false);
-  assert.equal(resolveHeard({ heard: true }, false), true);
+test('cues: heard or full follows the viewer once they pick, else as heard', () => {
+  assert.equal(resolveHeard({ heard: null }), true, 'as the player heard it unless the viewer chose otherwise');
+  assert.equal(resolveHeard({ heard: false }), false);
+  assert.equal(resolveHeard({ heard: true }), true);
   const s = readReplaySound(withSound());
   const ui = s.cues.find((c) => c.id === 2500)!;
   s.heard = true;

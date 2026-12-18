@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 
 import { streamFeed } from '@/lib/liveStream';
 import { readCursor } from '@/lib/liveStreamRules';
-import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
 
 import { noStore, streamGate } from '../gate';
 import { recordingApiGate } from '@/lib/recordingSwitch';
@@ -27,6 +26,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
   const viewer = v && /^[A-Za-z0-9_-]{8,40}$/.test(v) ? v : null;
   const cursor = readCursor(q.get('seq'), q.get('after'));
   const feed = await streamFeed(g.stream, { cursor, viewer });
-  const sound = feed.join ? await replaySoundModeOf(g.stream.userId) : undefined;
-  return NextResponse.json(feed.join ? { ...feed, join: { ...feed.join, sound } } : feed, { headers: noStore });
+  return NextResponse.json(feed, { headers: noStore });
 }

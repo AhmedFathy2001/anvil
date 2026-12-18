@@ -673,7 +673,7 @@ export default function Replay3DViewer({
       };
       renderer.beforeRender.add(placeCamera);
       // The game's sound effects and music, fetched behind the picture and played along with it.
-      const audio = audioLib.startReplayAudio(replay.frames, playback, cache, replay.sound === 'heard');
+      const audio = audioLib.startReplayAudio(replay.frames, playback, cache);
       // The sound a live stream started later (extend) is the one to stop.
       const audioRef = { audio };
       let unfollow: (() => void) | null = null;
@@ -939,7 +939,7 @@ export default function Replay3DViewer({
           playback.extend(dropped);
           if (ready.audio) ready.audio.extend(replay.frames, shift);
           else {
-            ready.audio = audioLib.startReplayAudio(replay.frames, playback, cache, replay.sound === 'heard');
+            ready.audio = audioLib.startReplayAudio(replay.frames, playback, cache);
             audioRef.audio = ready.audio;
           }
           if (hud) {
@@ -1166,7 +1166,7 @@ export default function Replay3DViewer({
               ))}
             </div>
             <span ref={clock} className="w-24 text-right text-xs tabular-nums text-white/60" />
-            {scene?.audio && <SoundControls heardDefault={scene.audio.ownerHeard} />}
+            {scene?.audio && <SoundControls />}
             {scene && !fixture && !src && !data && voiceOn() && <ClipVoice clipId={id} scene={scene} />}
           </div>
         )}

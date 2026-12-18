@@ -228,7 +228,6 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   // The streamer's title (lib/replayTitle), as the page read it; the host bar changes it here when they rename.
   const [title, setTitle] = useState(initial.title ?? null);
   const [voiceKinds, setVoiceKinds] = useState<LiveVoiceKind[]>([]);
-  const [ownerHeard, setOwnerHeard] = useState(false);
   const [ui, setUi] = useState<Ui>({ catching: false, reconnecting: false, behind: false, playing: false, done: initial.over, waiting: true, behindS: 0 });
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -642,7 +641,6 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       const s = st.current;
       s.scenes[slot] = scene;
       if (!scene) return;
-      if (scene.audio) setOwnerHeard(scene.audio.ownerHeard);
       scene.playback.pause();
       const old = s.scenes[s.active];
       // Mid-stream (a teleport, an instance entered): the old picture plays on to where they left, then this one
@@ -1237,7 +1235,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             <>
               {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact={!midUp} />}
               <ShareButton path={host?.path ?? sharePath} />
-              {!layer?.hideControls && <SoundControls heardDefault={ownerHeard} />}
+              {!layer?.hideControls && <SoundControls />}
             </>
           )}
           {/* Voice is dropped (lib/voice/voiceDropped): Spectate has no voice. */}
@@ -1481,7 +1479,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             <div className="flex shrink-0 items-center gap-2 border-t border-card-border bg-brown-dark px-3 py-2" data-testid="live-phone-actions">
               {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact />}
               <ShareButton path={host?.path ?? sharePath} />
-              <SoundControls heardDefault={ownerHeard} align="left" className="ml-auto" />
+              <SoundControls align="left" className="ml-auto" />
             </div>
           )}
         </div>
