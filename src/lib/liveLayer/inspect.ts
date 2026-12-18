@@ -77,7 +77,10 @@ function items(flat: unknown, size: number): { id: number; qty: number }[] {
 
 /** What the streamer wears and carries at the playhead (empty slots left out). */
 export function streamerKit(frames: readonly (readonly unknown[])[], headMs: number, looks?: Record<string, unknown>): { worn: InspectItem[]; pack: InspectItem[] } {
-  const shown = framesUpTo(frames, headMs);
+  // A picture behind the first tick held (a new scene built from a later tick, the old one still showing): the
+  // kit at that first tick, never nothing (the Inspect tab emptied at each teleport or instance until play caught up).
+  const upTo = framesUpTo(frames, headMs);
+  const shown = upTo.length ? upTo : frames.slice(0, 1);
   const rawEq = latestUi(shown, 'eq');
   const eq = items(rawEq, 14);
   const inv = items(latestUi(shown, 'inv'), 28);

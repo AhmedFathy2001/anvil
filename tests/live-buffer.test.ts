@@ -46,7 +46,9 @@ import {
   LIVE_DEBT_FLOOR_MS,
   LIVE_DEBT_SEEK_MS,
   type FeedBatchLike,
+  feedStalled,
 } from '../src/lib/liveBuffer.ts';
+import { HITCH_MS, paceMean } from '../src/lib/replay3d/three/pace.ts';
 import { hudTimeline } from '../src/lib/replay3d/hud/state.ts';
 
 const NOW = 1_797_000_000_000;
@@ -312,4 +314,23 @@ test('stats for nerds: the window, and whose fault a stutter is', () => {
   // Old frames leave the window.
   noteFrame(w, T + 60_000, 16.7, 'held');
   assert.equal(statsSummary(w, T + 60_000).frames, 1);
+});
+
+test('a stop at the scene edge grows the buffer only when the feed ran dry, not while a scene is built', () => {
+  // Ticks held past the scene's newest (a new place being mounted, or not yet added): not a stall of the feed.
+  assert.equal(feedStalled(10_000, 5_000, false), false);
+  assert.equal(feedStalled(10_000, 9_800, true), false);
+  // Nothing newer held: the feed ran dry.
+  assert.equal(feedStalled(5_000, 5_000, false), true);
+  assert.equal(feedStalled(5_400, 5_000, false), true);
+  assert.equal(feedStalled(null, 5_000, false), true);
+});
+
+test('pace check: one-off stalls (a scene built) are left out of the mean, so the picture is not stepped down', () => {
+  // 43 frames at 16.7 ms and two 250 ms stalls: the plain mean reads slow (27 ms), the check reads 16.7.
+  assert.ok((43 * 16.7 + 500) / 45 > 26);
+  assert.equal(Math.round(paceMean(43 * 16.7, 43, 500, 2) * 10) / 10, 16.7);
+  // A machine under 10 fps (most frames long): counted, so it still steps down.
+  assert.ok(paceMean(100, 2, 8 * 150, 8) > 100);
+  assert.ok(HITCH_MS >= 100);
 });
