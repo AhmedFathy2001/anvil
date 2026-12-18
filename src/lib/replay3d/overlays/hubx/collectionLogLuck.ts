@@ -10,12 +10,16 @@
  * (the viewer joined late, the page was opened before the recording began) leaves that item blank rather than
  * guessing 0, so a label drawn is always the plugin's own number.
  *
+ * The plugin forgets all it has seen on a world hop or a logout (clearCache on HOPPING and LOGIN_SCREEN): so does
+ * the timeline, where the tape's game state counts step (`gsn`), or on a live stream's pause tick (`pz`) for a tape without them.
+ *
  * Only tapes whose Reel records the plugin (its settings and switch, and the items' fading) draw anything.
  */
 import { removeTags } from './reminderTape';
 import type { HubxPlugin, TapeFrame } from './types';
 import { brighter, capCount, clogLuck, clogLuckKnobs, clogLuckLabel, clogLuckSupported, clogLuckTableLoaded, darker, loadClogLuckTable, type ClogLuckKnobs, type ClogView } from './clogLuckMath';
 import { framePatch, parseUiItems, type SideItem } from '../../hud/state';
+import { gameStateCounts, gameStateSteps, type GameStateCounts } from './gameStates';
 import { Surface } from '../../hud/surface';
 
 /** The collection log's interface. */
@@ -95,11 +99,24 @@ export function foldSeen(seen: ClogSeen, page: ReturnType<typeof pageSeen>): Clo
 
 const NOTHING: ClogSeen = { kcs: new Map(), qtys: new Map() };
 
-/** What the log had shown by each tick (null on ticks it is off), from the recorded interface 621. */
+/**
+ * What the log had shown by each tick (null on ticks it is off), from the recorded interface 621. A hop or a logout
+ * before a tick forgets it all, as the plugin does.
+ */
 export function clogLuckTimeline(frames: readonly TapeFrame[], on: (i: number) => boolean): (ClogSeen | null)[] {
   let seen = NOTHING;
+  let counts: GameStateCounts | null = null;
   return frames.map((f, i) => {
-    const v = (framePatch(f) as Record<string, unknown> | undefined)?.[`w${CLOG_GROUP}`];
+    const patch = framePatch(f) as Record<string, unknown> | undefined;
+    const now = gameStateCounts(patch);
+    if (now) {
+      const step = gameStateSteps(counts, now);
+      if (step.hop || step.login) seen = NOTHING;
+      counts = now;
+    }
+    // A live stream's pause tick (logged out or hopping): the step itself, on a tape that has no counts.
+    if (!counts && typeof patch?.pz === 'number' && patch.pz > 0) seen = NOTHING;
+    const v = patch?.[`w${CLOG_GROUP}`];
     if (v !== undefined) {
       const items = parseUiItems(v);
       if (isOwnLog(items)) seen = foldSeen(seen, pageSeen(items));

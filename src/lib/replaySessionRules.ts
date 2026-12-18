@@ -498,7 +498,7 @@ function untimedLine(l: unknown): unknown {
 }
 
 /** HUD entries that belong to their own tick only, never carried into a keyframe (chat: only its last lines, below). */
-const TRANSIENT = ['xp', ...CHAT_LINE_KEYS, 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la', 'tca'];
+const TRANSIENT = ['xp', ...CHAT_LINE_KEYS, 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la', 'ad', 'tca'];
 
 /**
  * Xp gains carried into a window's first tick (as `xpb`, [[ms, skill, amount, ..]..]): those of the ticks in

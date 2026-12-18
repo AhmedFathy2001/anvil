@@ -56,6 +56,17 @@ new feature must never need them deleted or recorded again. Old recordings keep 
   - no `tca` on a window's first tick (a stored tape never has it: `assembleWindow` adds it): Timers CA starts from
     nothing at the window's start. With it, the plugin's memory as the ticks held before the window left it
     (`overlays/hubx/timersCaState` timersCaLead), so a fight already on keeps its start. Derived, never stored by Reel.
+  - no `gsn` (older tapes): the plugins that forget on a game state step don't, except on a live stream's pause
+    tick (`pz`). `gsn` is [left LOGGED_IN, HOPPING, LOGIN_SCREEN]: how often the game state stepped to each since
+    Reel started (counts, never a world), sent when it changes so key frames carry it; a count up between two
+    ticks is a step (`overlays/hubx/gameStates`). Collection Log Luck forgets on a hop or logout, Timers CA stops
+    Vardorvis on any step and every boss on the login screen, Agility reads its shortcut gates at a map load.
+  - no `pan` (older tapes): Timers CA splits the Hueycoatl's head when a Hueycoatl starts animation 11700. `pan`
+    counts the client making animation 11700 (PostAnimation), which is what the plugin splits on.
+  - no `ad` (older tapes): Timers CA takes Vorkath's health bar at 0 as his isDead. `ad` is a tick's own (never in a
+    key frame): the NPC keys that died that tick (ActorDeath).
+  - no `agq` (older tapes, or Agility off): Agility leaves out the shortcuts gated on a quest or varbit. `agq` is
+    [Garden of Tranquillity done, Sins of the Father done, varbits 15720, 15445, 4441, 5023], only those values.
   - no `mus` (older tapes): nothing to follow, so a replay or stream opens at the viewer's own sound settings;
     with it, it opens at the player's in-game volumes and muted while their effects and area sounds (or master)
     were at 0, until the viewer touches a sound control (`replay3d/audio/prefs` follow).
