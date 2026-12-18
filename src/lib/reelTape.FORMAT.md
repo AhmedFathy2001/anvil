@@ -43,6 +43,9 @@ new feature must never need them deleted or recorded again. Old recordings keep 
   - no 7th element on a `snd` entry (older tapes, or a sound the player heard): it plays. A 1 there means a
     RuneLite plugin muted it for the player (the Music plugin's mutes); played as the player heard it (and while
     a viewer follows the player's sound) it stays silent, with every game sound on it plays (`replay3d/audio/cues`).
+  - no last element on an interface item (`[2, x, y, id, qty, qmode]` or with its 4-number clip, 6 or 10 long): it
+    draws opaque. A 7th or 11th is the widget's opacity (0 opaque to 255 clear), sent only when it isn't 0: the
+    collection log fades the items not yet obtained (`replay3d/hud/state` parseUiItems, `hud/draw` drawItem).
   - no `mus` (older tapes): nothing to follow, so a replay or stream opens at the viewer's own sound settings;
     with it, it opens at the player's in-game volumes and muted while their effects and area sounds (or master)
     were at 0, until the viewer touches a sound control (`replay3d/audio/prefs` follow).
