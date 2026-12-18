@@ -46,6 +46,9 @@ import {
   jitterSettle,
   jitterStalled,
   feedStalled,
+  handoverDue,
+  mountOverdue,
+  remountWait,
   jitterStart,
   leavesAt,
   liveMove,
@@ -261,6 +264,13 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
      * buffer from scratch, no frozen first frame).
      */
     pendingSlot: null as number | null,
+    /** When the scene in pendingSlot was ready (lib/liveBuffer handoverDue: it goes on screen by then at the latest). */
+    pendingSince: 0,
+    /** The slot being built and since when (mountOverdue), and the builds that failed in a row (remountWait). */
+    mountSlot: -1,
+    mountSince: 0,
+    mountFails: 0,
+    remountTimer: 0 as ReturnType<typeof setTimeout> | 0,
     pumping: false,
     dirty: false,
     /** When ticks were last added to the scene, and the wait for the next run (lib/liveBuffer extendWait). */
@@ -294,6 +304,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     const s = st.current;
     const slot = s.scenes[s.active] ? 1 - s.active : s.active;
     s.mounting = true;
+    s.mountSlot = slot;
+    s.mountSince = Date.now();
     const w: Slot = { n: ++s.n, data: { ...(data as unknown as Replay3D) } };
     setSlots((cur) => (slot === 0 ? [w, cur[1]] : [cur[0], w]));
   }, []);
@@ -596,7 +608,10 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       const s = st.current;
       const scene = s.scenes[slot];
       s.pendingSlot = null;
+      s.pendingSince = 0;
       if (!scene) return;
+      s.mountSince = 0;
+      s.mountFails = 0;
       const old = s.active;
       if (old !== slot && s.scenes[old]) {
         s.scenes[old]?.playback.pause();
@@ -647,12 +662,51 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       // carries on from there (the frame loop swaps them). Paused, an instant replay or a join: on screen now.
       if (old && s.active !== slot && s.started && !s.userPaused && s.replay == null && s.following) {
         s.pendingSlot = slot;
+        s.pendingSince = Date.now();
         return;
       }
       activate(slot, null);
     },
     [activate],
   );
+  /**
+   * A scene that couldn't be built (a throw while drawing it, its game data not loading) or took too long: dropped,
+   * and built again after a wait from the newest ticks held (so the picture comes back at the live edge). The old
+   * picture, if any, plays on meanwhile; never left waiting on a scene that won't come ("Catching up" for good).
+   */
+  const sceneFailed = useCallback(
+    (slot: number) => {
+      const s = st.current;
+      if (!s.mounting || s.mountSlot !== slot) return;
+      s.mounting = false;
+      s.mountSince = 0;
+      s.mountSlot = -1;
+      if (s.pendingSlot === slot) {
+        s.pendingSlot = null;
+        s.pendingSince = 0;
+      }
+      s.scenes[slot] = null;
+      if (s.active === slot) s.started = false;
+      setSlots((cur) => (slot === 0 ? [null, cur[1]] : [cur[0], null]));
+      s.mountFails++;
+      if (s.remountTimer) clearTimeout(s.remountTimer);
+      s.remountTimer = setTimeout(() => {
+        const t = st.current;
+        t.remountTimer = 0;
+        if (!t.mounting && t.held) mount(t.held);
+      }, remountWait(s.mountFails));
+    },
+    [mount],
+  );
+  useEffect(
+    () => () => {
+      const t = st.current.remountTimer;
+      if (t) clearTimeout(t);
+    },
+    [],
+  );
+  const onFailed0 = useCallback(() => sceneFailed(0), [sceneFailed]);
+  const onFailed1 = useCallback(() => sceneFailed(1), [sceneFailed]);
   const onScene0 = useCallback((sc: ViewerScene | null) => sceneReady(0, sc), [sceneReady]);
   const onScene1 = useCallback((sc: ViewerScene | null) => sceneReady(1, sc), [sceneReady]);
 
@@ -692,13 +746,22 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       const s = st.current;
       const scene = s.scenes[s.active];
       const now = Date.now();
+      // A build that never finishes is given up (built again from the newest ticks).
+      if (s.mounting && s.pendingSlot == null && mountOverdue(s.mountSince, now)) sceneFailed(s.mountSlot);
       if (s.pendingSlot != null) {
         const next = s.scenes[s.pendingSlot];
         const nextFirst = next?.replay.frames.length ? (next.replay.frames[0][0] as number) : null;
         const oldHead = scene?.replay.frames.length ? playheadOf(scene) : null;
         const atEdge = !scene || !scene.playback.playing();
-        if (next && nextFirst != null && (oldHead == null || oldHead >= nextFirst || atEdge)) {
+        const due = handoverDue(s.pendingSince, now);
+        if (next && nextFirst != null && (oldHead == null || oldHead >= nextFirst || atEdge || due)) {
           activate(s.pendingSlot, Math.max(nextFirst, oldHead ?? nextFirst));
+          return;
+        }
+        // Waited its longest with nothing to play from: on screen anyway, waiting for the buffer like a join.
+        if (due) {
+          if (next) activate(s.pendingSlot, null);
+          else sceneFailed(s.pendingSlot);
           return;
         }
       }
@@ -790,7 +853,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [activate]);
+  }, [activate, sceneFailed]);
 
   const goLive = () => {
     const s = st.current;
@@ -1304,6 +1367,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                     idle={i !== active}
                     shareKey={`live:${key}`}
                     onScene={i === 0 ? onScene0 : onScene1}
+                    onFailed={i === 0 ? onFailed0 : onFailed1}
                     hide={shownHide}
                     hud={!ended && view.recordedHud}
                     fillFrame={portrait}

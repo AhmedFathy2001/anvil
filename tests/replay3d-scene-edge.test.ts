@@ -79,3 +79,34 @@ test('every loc standing in the scene is read, its edge rows and columns include
     [7, 1, 4, 9],
   ]);
 });
+
+test('the light occlusion grid runs as far as a loc may reach (a CoX room\'s edge loc threw building the scene)', () => {
+  const s = new Scene(2, 10, 10, Scene.INSTANCE_LOC_OVERHANG);
+  assert.equal(s.tileLightOcclusions[1].length, 51);
+  assert.equal(s.tileLightOcclusions[1][50].length, 51);
+});
+
+test('a loc that throws while placed is left out, the scene goes on (one bad loc never kills the whole picture)', () => {
+  const locs: MapLoc[] = [
+    { id: 5, level: 1, x: 0, y: 0, type: 10, rotation: 0 },
+    { id: 6, level: 1, x: 9, y: 4, type: 10, rotation: 2 },
+    { id: 7, level: 1, x: 4, y: 9, type: 10, rotation: 0 },
+  ];
+  const s = new Scene(2, 10, 10);
+  const added: number[] = [];
+  const builder = {
+    addLoc: (_s: Scene, _l: number, _x: number, _y: number, id: number) => {
+      if (id === 6) throw new TypeError("Cannot read properties of undefined (reading '50')");
+      added.push(id);
+    },
+  };
+  const warn = console.warn;
+  console.warn = () => undefined;
+  try {
+    const steps = SceneBuilder.prototype.decodeLocs.call(builder as unknown as SceneBuilder, s, encodeLocFile(locs), 0, 0, LocLoadType.MODELS);
+    while (!steps.next().done);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(added, [5, 7]);
+});

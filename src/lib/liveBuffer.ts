@@ -67,6 +67,31 @@ export const jitterStart = (now: number, mode: JitterMode = JITTER_NORMAL): Jitt
 /** The picture caught up with the newest tick held: hold a little more from now on. */
 export const jitterStalled = (j: Jitter, now: number, mode: JitterMode = JITTER_NORMAL): Jitter => ({ targetMs: Math.min(mode.maxMs, j.targetMs + mode.growMs), calmSince: now });
 
+/**
+ * A new place's scene waits behind the old picture at most this long (LivePlayer's hand-over): then it goes on
+ * screen whatever the old one is doing, so a picture that never reaches the new scene's first tick can't hold it.
+ */
+export const HANDOVER_MAX_MS = 4_000;
+/** A scene still not built after this long is given up and built again from the newest ticks held. */
+export const MOUNT_MAX_MS = 30_000;
+/** The wait before building again after a scene failed (doubled each failure in a row, up to the last). */
+const REMOUNT_WAITS_MS = [1_000, 2_000, 4_000, 8_000];
+
+/** Whether the scene waiting to take over (since `pendingSince`) goes on screen now regardless. */
+export function handoverDue(pendingSince: number, now: number): boolean {
+  return pendingSince > 0 && now - pendingSince >= HANDOVER_MAX_MS;
+}
+
+/** Whether a scene being built since `mountSince` has taken too long and is built again. */
+export function mountOverdue(mountSince: number, now: number): boolean {
+  return mountSince > 0 && now - mountSince >= MOUNT_MAX_MS;
+}
+
+/** How long to wait before building a scene again after `failures` failed in a row (1 or more). */
+export function remountWait(failures: number): number {
+  return REMOUNT_WAITS_MS[Math.min(REMOUNT_WAITS_MS.length, Math.max(1, failures)) - 1];
+}
+
 /** A tick's worth: held ticks newer than the scene's by less are the same edge. */
 const TICK_GRACE_MS = 600;
 
