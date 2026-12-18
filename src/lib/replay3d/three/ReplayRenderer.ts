@@ -17,15 +17,57 @@ import { HITCH_MS, paceMean } from './pace';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { canvasAntialiasAtStart, parsePicture, PICTURE_KEY } from '../../spectate/pictureRules';
+import { viewPixelScale, type GameView } from '../gameView';
 import type { Model } from '../rs/model/Model';
 import type { TextureLoader } from '../rs/texture/TextureLoader';
 import { addModel, newPair, UNITS_PER_TILE } from './geometry';
-import { createCuller, DRAW_DISTANCE, type CullingState } from './culling';
+import { createCuller, DRAW_DISTANCE, partedMeshes, type ChunkPart, type CullingState } from './culling';
 import { DEFAULT_ANISOTROPIC, RENDER_ORDER_DECAL, RENDER_ORDER_MAP, sceneMaterials, setTextureFiltering, type TextureArray } from './materials';
 import { CHUNK_TILES, type BuiltScene } from './sceneMesh';
 
 /** What the client clears its game view to (pure black), so the void round a raid room and past the draw distance shows it. */
 export const VOID_COLOUR = 0x000000;
+
+/** The samples a pixel the canvas's own antialiasing gave (`antialias: true`: 4 in every browser), now drawn through a target. */
+export const CANVAS_SAMPLES = 4;
+
+/** The client's frame rate when the recording doesn't say: a game cycle (20 ms) a frame. */
+export const CLIENT_FPS = 50;
+
+/**
+ * Whether a new canvas gets the browser's own antialiasing: as the viewer's picture starts on this
+ * device (lib/spectate/pictureRules canvasAntialiasAtStart, from the saved settings); yes off a browser.
+ */
+function canvasAntialias(): boolean {
+  if (typeof window === 'undefined') return true;
+  let saved: unknown = null;
+  try {
+    saved = window.localStorage.getItem(PICTURE_KEY);
+  } catch {
+    saved = null;
+  }
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  return canvasAntialiasAtStart(parsePicture(saved), {
+    phone: window.matchMedia?.('(max-width: 639px)').matches ?? false,
+    memoryGb: nav.deviceMemory ?? null,
+    cores: nav.hardwareConcurrency ?? null,
+  });
+}
+
+/**
+ * A frame cap's clock: whether an animation frame at `now` is drawn under a cap of `fps` (0: none), given
+ * when the next frame was due (0: none yet). -1: not drawn; else when the one after is due (0 with no
+ * cap). Each due time is one interval after the last, so 50 a second on a 60 Hz screen draws five
+ * frames of every six (waiting a whole interval from the last one drawn would draw every other one);
+ * a frame more than an interval late (a stall, a hidden tab) starts the count again from it.
+ */
+export function framePace(due: number, now: number, fps: number): number {
+  if (!(fps > 0)) return 0;
+  const every = 1000 / fps;
+  if (due && now < due - 1) return -1;
+  return due && now - due < every ? due + every : now + every;
+}
 
 /** One full turn in the client's angle units. */
 const ANGLE_UNITS = 2048;
@@ -136,6 +178,9 @@ interface MapBlock {
   radius: number;
   opaque: THREE.BufferGeometry | null;
   decal: THREE.BufferGeometry | null;
+  /** Where each merged chunk's vertices lie in `opaque` and `decal`, and its bounds (culling.ts partedMeshes). */
+  opaqueParts: ChunkPart[];
+  decalParts: ChunkPart[];
 }
 
 /** A built map's merged blocks, made once per map (a map shown again reuses them). */
@@ -179,21 +224,34 @@ export function* mergedBlocksSteps(built: BuiltScene): Generator<void, MapBlock[
     const x1 = Math.max(...xs) + CHUNK_TILES / 2;
     const y0 = Math.min(...ys) - CHUNK_TILES / 2;
     const y1 = Math.max(...ys) + CHUNK_TILES / 2;
-    const merge = (geos: (THREE.BufferGeometry | null)[]) => {
+    // The chunks' geometry one after another (mergeGeometries keeps the order), each chunk's run and bounds noted.
+    const merge = (geos: (THREE.BufferGeometry | null)[]): [THREE.BufferGeometry | null, ChunkPart[]] => {
       const list = geos.filter((g): g is THREE.BufferGeometry => !!g);
-      if (list.length <= 1) return list[0] ?? null;
+      const parts: ChunkPart[] = [];
+      let start = 0;
+      for (const g of list) {
+        const count = g.getAttribute('position').count;
+        g.computeBoundingBox();
+        parts.push({ start, count, box: g.boundingBox!.clone() });
+        start += count;
+      }
+      if (list.length <= 1) return [list[0] ?? null, parts];
       const g = mergeGeometries(list, false) ?? null;
       // Its bounds now, a block a step (else the first draw, or each copy made of it, works them all out).
       g?.computeBoundingSphere();
-      return g;
+      return [g, g ? parts : []];
     };
+    const [opaque, opaqueParts] = merge(chunks.map((c) => c.opaque));
+    const [decal, decalParts] = merge(chunks.map((c) => c.decal));
     out.push({
       x: (x0 + x1) / 2,
       z: -(y0 + y1) / 2,
       level,
       radius: Math.hypot(x1 - x0, y1 - y0) / 2,
-      opaque: merge(chunks.map((c) => c.opaque)),
-      decal: merge(chunks.map((c) => c.decal)),
+      opaque,
+      decal,
+      opaqueParts,
+      decalParts,
     });
     yield;
   }
@@ -300,9 +358,23 @@ export class ReplayRenderer {
    */
   readonly pacing = { meanMs: 0, fps: 0, capMs: 0, workMs: 0, n: 0 };
 
-  /** Draws at most `fps` frames a second from now on (0: as many as the screen shows). */
+  /** Draws at most `fps` frames a second from now on (0: as many as the screen shows, up to the client's). */
   setMaxFps(fps: number): void {
     this.maxFps = Number.isFinite(fps) && fps > 0 ? Math.min(240, fps) : 0;
+  }
+
+  /**
+   * The client's own frame rate (playback sets it: the recording's FPS when it says, else CLIENT_FPS).
+   * Nothing the client showed changes between its frames, so frames drawn faster only repeat the work.
+   * 0: no cap of its own.
+   */
+  clientFps = CLIENT_FPS;
+
+  /** Frames a second drawn at most now (0: no cap). */
+  frameCap(): number {
+    const own = this.clientFps > 0 ? this.clientFps : 0;
+    if (this.maxFps > 0) return own > 0 ? Math.min(own, this.maxFps) : this.maxFps;
+    return own;
   }
 
   /** Draws at `scale` of the screen's pixel ratio from now on (the viewer's Plain or Light picture). */
@@ -310,8 +382,39 @@ export class ReplayRenderer {
     const s = Math.max(0.25, Math.min(1, Number.isFinite(scale) ? scale : 1));
     if (s === this.renderScale) return;
     this.renderScale = s;
-    this.renderer.setPixelRatio(livePixelRatio() * s);
+    this.renderer.setPixelRatio(this.topRatio());
     this.fit();
+  }
+
+  /**
+   * The client's game view (its viewport, in game pixels) the canvas shows now, when the recording says
+   * (playback sets it each frame): what a native picture draws at.
+   */
+  gameView: GameView | null = null;
+  /** Drawn at the game's own pixels (setNativeView): the client's view size, never past the screen's. */
+  private nativeView = false;
+
+  /**
+   * Draws the scene at the game's own pixels from now on (the viewer's Light picture): the canvas's
+   * drawing buffer as big as the client's game view where the canvas shows it bigger (the page stretches
+   * it), as the client itself drew that view; the screen's pixels where it shows it smaller.
+   */
+  setNativeView(on: boolean): void {
+    if (on === this.nativeView) return;
+    this.nativeView = on;
+    this.renderer.setPixelRatio(this.topRatio());
+    this.fit();
+  }
+
+  /** The pixel ratio the picture draws at, at most (the pace loop works under it). */
+  private topRatio(): number {
+    const screen = livePixelRatio();
+    const gv = this.nativeView ? this.gameView : null;
+    if (gv && gv.width > 0 && gv.height > 0) {
+      const s = viewPixelScale(gv, this.canvas.clientHeight || 450, this.canvas.clientWidth || 800);
+      if (s > 0) return Math.min(screen, 1 / s);
+    }
+    return screen * this.renderScale;
   }
 
   /** Stops drawing (a view off screen), or starts again; drawn once first, so its models are on the GPU when it shows. */
@@ -331,7 +434,11 @@ export class ReplayRenderer {
 
   constructor(readonly canvas: HTMLCanvasElement) {
     // The fast GPU where there are two (a laptop's, or Discord's app, would otherwise pick the low-power one).
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, stencil: true, powerPreference: 'high-performance' });
+    // The canvas's own multisampling where the picture starts at Full (canvasAntialias); else none, and
+    // draw() multisamples through a target as many times as the picture calls for (CANVAS_SAMPLES as the
+    // canvas did, more for the player's MSAA, none at Plain).
+    this.canvasAa = canvasAntialias();
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.canvasAa, preserveDrawingBuffer: true, stencil: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(livePixelRatio());
     // The client clears the game view to black: every void (round a raid room, past the draw distance) is black.
     this.scene.background = new THREE.Color(VOID_COLOUR);
@@ -390,7 +497,10 @@ export class ReplayRenderer {
     for (const b of mergedBlocks(built)) {
       const g = new THREE.Group();
       g.userData.chunk = { x: b.x, z: b.z, level: b.level, radius: b.radius };
-      for (const m of this.blockMeshes(b)) g.add(m);
+      // Each drawn a run of its chunks at a time, leaving out those the draw distance or the view has
+      // no pixel of (culling.ts); the whole mesh stays for rays (groundHit, clickHit, blocked).
+      const meshes = this.blockMeshes(b);
+      for (const m of meshes) for (const x of partedMeshes(m, m.material === this.mats.decal ? b.decalParts : b.opaqueParts)) g.add(x);
       if (g.children.length) this.mapGroup.add(g);
     }
     for (const c of built.chunks) {
@@ -670,31 +780,47 @@ export class ReplayRenderer {
     setTextureFiltering(this.tex.texture, level, this.renderer.capabilities.getMaxAnisotropy());
   }
 
-  /** The canvas's own multisampling (the browser's, from `antialias: true`; usually 4). */
-  private canvasSamples = -1;
+  /**
+   * The multisampling every frame gets whatever the recording says: CANVAS_SAMPLES, what the canvas's own
+   * antialiasing gave (`antialias: true`, 4 in every browser), unless the viewer's picture turns it off
+   * (Plain: setBaseSamples(0)).
+   */
+  private baseSamples = CANVAS_SAMPLES;
+  /** Made with the browser's own antialiasing (CANVAS_SAMPLES a pixel, whatever the picture asks). */
+  private readonly canvasAa: boolean;
   /** The most samples the loop lets the player's MSAA have: halved while frames run slow at the lowest pixel ratio. */
   private msaaCap = Infinity;
+
+  /** The multisampling every frame gets (0: none; the player's own MSAA past it is culling.msaa's). */
+  setBaseSamples(n: number): void {
+    this.baseSamples = Math.max(0, Math.min(CANVAS_SAMPLES, Math.trunc(n) || 0));
+  }
   private msaa: { rt: THREE.WebGLRenderTarget; scene: THREE.Scene; cam: THREE.OrthographicCamera; mat: THREE.ShaderMaterial } | null = null;
   private readonly size = new THREE.Vector2();
   private readonly clearAs = new THREE.Color();
   private readonly rgb = { r: 0, g: 0, b: 0 };
 
-  /** Samples the drawn frame gets: the recording's MSAA (GPU plugin), within the device's and the loop's caps. */
+  /** The recording's MSAA (GPU plugin) the drawn frame gets, within the device's and the loop's caps. */
   private msaaSamples(): number {
-    const gl = this.renderer.getContext();
-    if (this.canvasSamples < 0) this.canvasSamples = Number(gl.getParameter(gl.SAMPLES)) || 0;
     const max = this.renderer.capabilities.maxSamples;
     return Math.min(this.culling.msaa ?? 0, max, this.msaaCap);
   }
 
   /**
-   * The scene through `camera` onto the canvas. When the player ran more MSAA than the canvas has
-   * (RuneLite's GPU plugin goes to 16x; the canvas's own is usually 4x), it is drawn into a
-   * multisampled target with that many samples, resolved, and copied onto the canvas as it is.
+   * The scene through `camera` onto the canvas, multisampled as the picture calls for: drawn into a
+   * multisampled target with that many samples (the base CANVAS_SAMPLES, the player's MSAA when more:
+   * RuneLite's GPU plugin goes to 16x), resolved, and copied onto the canvas as it is; with none (Plain),
+   * straight onto the canvas. `ownMsaa` false: the base samples only (exports, which drew with the
+   * canvas's own antialiasing).
    */
-  private draw(camera: THREE.Camera): void {
-    const samples = this.msaaSamples();
-    if (samples <= this.canvasSamples) {
+  drawScene(camera: THREE.Camera, ownMsaa = true): void {
+    this.draw(camera, ownMsaa);
+  }
+
+  private draw(camera: THREE.Camera, ownMsaa = true): void {
+    const samples = Math.min(Math.max(this.baseSamples, ownMsaa ? this.msaaSamples() : 0), this.renderer.capabilities.maxSamples);
+    // No more than the canvas's own gives: straight onto it (a target would only add the copy's cost).
+    if (samples <= 0 || (this.canvasAa && samples <= CANVAS_SAMPLES)) {
       if (this.msaa) this.dropMsaa();
       this.renderer.render(this.scene, camera);
       return;
@@ -773,6 +899,7 @@ export class ReplayRenderer {
     let worked = 0;
     let fastChecks = 0;
     let ceiling = livePixelRatio();
+    /** When the next frame is due under the frame cap (0: none yet). */
     let drawnAt = 0;
     const pace = (now: number) => {
       // Not while an export drives the renderer (it sets its own size on the instance).
@@ -800,12 +927,20 @@ export class ReplayRenderer {
       work = worked = 0;
       this.pacing.meanMs = mean;
       this.pacing.fps = mean > 0 ? 1000 / mean : 0;
-      this.pacing.capMs = this.maxFps > 0 ? 1000 / this.maxFps : 0;
+      this.pacing.capMs = this.frameCap() > 0 ? 1000 / this.frameCap() : 0;
       // A frame cap makes every frame long on purpose: only time past it counts as slow.
       const slowMs = Math.max(SLOW_FRAME_MS, this.pacing.capMs * 1.2);
       // The viewer's own render scale bounds the ratio (1 leaves it as it was).
-      const top = livePixelRatio() * this.renderScale;
+      const top = this.topRatio();
       const bottom = Math.min(LIVE_PIXEL_RATIO_MIN, top);
+      if (this.nativeView) {
+        // The game's own pixels, whatever the pace (Auto steps the picture down instead).
+        if (Math.abs(this.renderer.getPixelRatio() - top) > 0.01) {
+          this.renderer.setPixelRatio(top);
+          this.fit();
+        }
+        return;
+      }
       if (this.renderScale < 1) {
         const ratio = this.renderer.getPixelRatio();
         if (Math.abs(ratio - top) > 0.01 && ratio > top) {
@@ -819,16 +954,19 @@ export class ReplayRenderer {
         return;
       }
       const ratio = this.renderer.getPixelRatio();
-      // Slow at the lowest ratio already, with more MSAA than the canvas's own: halve the samples.
-      if (mean > SLOW_FRAME_MS && ratio <= LIVE_PIXEL_RATIO_MIN && this.msaaSamples() > this.canvasSamples) {
-        this.msaaCap = Math.max(this.canvasSamples, this.msaaSamples() >> 1);
+      // Fast: frames well under FAST_FRAME_MS, or (under a frame cap, which holds every frame to it) at
+      // the cap with the drawing's own work a small share of it.
+      const fast = mean < FAST_FRAME_MS || (this.pacing.capMs > 0 && mean < this.pacing.capMs * 1.1 && this.pacing.workMs < this.pacing.capMs / 3);
+      // Slow at the lowest ratio already, with more MSAA than the base: halve the samples.
+      if (mean > SLOW_FRAME_MS && ratio <= LIVE_PIXEL_RATIO_MIN && this.msaaSamples() > this.baseSamples) {
+        this.msaaCap = Math.max(this.baseSamples, this.msaaSamples() >> 1);
         fastChecks = 0;
       } else if (mean > SLOW_FRAME_MS && ratio > LIVE_PIXEL_RATIO_MIN) {
         ceiling = ratio - PIXEL_RATIO_STEP;
         this.renderer.setPixelRatio(Math.max(LIVE_PIXEL_RATIO_MIN, ceiling));
         this.fit();
         fastChecks = 0;
-      } else if (mean < FAST_FRAME_MS && ratio < Math.min(ceiling, livePixelRatio())) {
+      } else if (fast && ratio < Math.min(ceiling, livePixelRatio())) {
         if (++fastChecks >= 3) {
           this.renderer.setPixelRatio(Math.min(ceiling, livePixelRatio(), ratio + PIXEL_RATIO_STEP));
           this.fit();
@@ -842,9 +980,10 @@ export class ReplayRenderer {
         last = 0;
         return;
       }
-      // The viewer's frame cap (Plain, Light): skip frames that come sooner than it allows.
-      if (this.maxFps > 0 && drawnAt && now - drawnAt < 1000 / this.maxFps - 2) return;
-      drawnAt = now;
+      // The frame cap: the client's own frame rate, or the viewer's Plain or Light cap when lower (framePace).
+      const due = framePace(drawnAt, now, this.frameCap());
+      if (due < 0) return;
+      drawnAt = due;
       const t0 = performance.now();
       this.renderOnce(now);
       work += performance.now() - t0;

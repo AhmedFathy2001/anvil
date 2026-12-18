@@ -11,6 +11,8 @@
  * --throttle CDP CPU throttling (the page's main thread; a weak laptop is about 4-6x)
  * --gpu      the machine's GPU; otherwise SwiftShader (software GL: a weak integrated GPU's stand-in)
  * --profile  a CPU profile of the measured stretch, and its top functions by self time printed
+ * --quality  the viewer's picture choice: auto (the default), full or plain
+ * --cores    the cores the page is told it has (navigator.hardwareConcurrency): 4 starts Auto at Light, as on a weak laptop
  * --shots    a folder: a screenshot of the page every --shot-every ms (default 1000) over the measured stretch,
  *            named by the picture's game time (a scene change's first frames, checked by eye)
  * --budget   fail (exit 1) when the drawn frames' p95 is over this many ms: a regression check, e.g.
@@ -36,7 +38,8 @@ import { encodeLiveBatch } from "@/lib/push/liveWire";
 import { assembleWindow, type LooseReplay } from "@/lib/replaySessionRules";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(HERE, "../..");
+/** The site whose page is measured (LIVE_PERF_ROOT: another checkout, measured with this harness). */
+const ROOT = process.env.LIVE_PERF_ROOT ? path.resolve(process.env.LIVE_PERF_ROOT) : path.resolve(HERE, "../..");
 const argv = process.argv.slice(2);
 const opt = (k: string, d?: string) => {
   const i = argv.indexOf(k);
@@ -61,6 +64,9 @@ const JSON_OUT = opt("--json");
 const SHOTS = opt("--shots");
 const SHOT_EVERY = Number(opt("--shot-every", "1000"));
 const BUDGET = opt("--budget") ? Number(opt("--budget")) : null;
+/** The viewer's picture choice (auto, full or plain: what this browser keeps) and the cores the page says it has (Auto starts at Light on 4 or fewer). */
+const QUALITY = opt("--quality");
+const CORES = opt("--cores") ? Number(opt("--cores")) : null;
 const ORIGIN = process.env.REPLAY_COMPARE_CACHE_ORIGIN ?? "https://127.0.0.1:8443";
 process.env.NODE_TLS_REJECT_UNAUTHORIZED ??= "0";
 
@@ -93,6 +99,10 @@ await esbuild.build({
       setup(b) {
         b.onResolve({ filter: /^next\/(link|image)$/ }, () => ({ path: path.join(HERE, "link.tsx") }));
         b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: path.join(ROOT, "scripts/replay-compare/nav.ts") }));
+        // One React: the measured site's (the entry sits in this checkout, which may not be it).
+        b.onResolve({ filter: /^react(-dom)?(\/|$)/ }, (a) =>
+          a.resolveDir.startsWith(ROOT) ? undefined : b.resolve(a.path, { resolveDir: ROOT, kind: a.kind }),
+        );
         b.onResolve({ filter: /^@\// }, (a) => b.resolve("./" + a.path.slice(2), { resolveDir: path.join(ROOT, "src"), kind: a.kind }));
       },
     },
@@ -229,6 +239,7 @@ type Page = {
   waitForTimeout(ms: number): Promise<void>;
   on(e: string, f: (x: { text(): string; type(): string }) => void): void;
   context(): { newCDPSession(p: Page): Promise<CDP> };
+  addInitScript(f: string): Promise<void>;
 };
 const pw = createRequire(import.meta.url)(process.env.REPLAY_COMPARE_PLAYWRIGHT ?? "playwright-core") as {
   chromium: { launch(o: unknown): Promise<{ newPage(o: unknown): Promise<Page>; close(): Promise<void> }> };
@@ -244,6 +255,8 @@ page.on("console", (m) => {
   if (process.env.LIVE_PERF_DEBUG || (m.type() === "error" && !/404|Failed to load resource/.test(m.text()))) console.log("[page]", m.type(), m.text().slice(0, 300));
 });
 (page as unknown as { on(e: string, f: (e: Error) => void): void }).on("pageerror", (e) => console.log("[page error]", String(e.stack ?? e).slice(0, 600)));
+if (QUALITY) await page.addInitScript(`localStorage.setItem("anvil.picture.v1", ${JSON.stringify(JSON.stringify({ quality: QUALITY }))})`);
+if (CORES) await page.addInitScript(`Object.defineProperty(navigator, "hardwareConcurrency", { get: () => ${CORES} })`);
 const cdp = await page.context().newCDPSession(page);
 await page.goto(`http://127.0.0.1:${port}/`);
 // Playing: the player's root carries its readouts once the picture follows the edge.
@@ -264,7 +277,7 @@ if (PROFILE) {
 }
 // The picture's own counts at the start of the measured stretch (taken off the end's).
 const before = await page.evaluate<{ jumps: number; uneven: number }>(
-  "(() => { const r = document.querySelector('[data-fps]'); window.__perf.frames.length = 0; window.__perf.ticks.length = 0; window.__perf.long.length = 0; window.__perf.recording = true; return { jumps: Number(r?.dataset.jumps ?? 0), uneven: Number(r?.dataset.uneven ?? 0) }; })()",
+  "(() => { const r = document.querySelector('[data-fps]'); window.__perf.frames.length = 0; window.__perf.ticks.length = 0; window.__perf.long.length = 0; window.__perf.calls = 0; window.__perf.tris = 0; window.__perf.recording = true; return { jumps: Number(r?.dataset.jumps ?? 0), uneven: Number(r?.dataset.uneven ?? 0) }; })()",
 );
 if (SHOTS) {
   fs.mkdirSync(SHOTS, { recursive: true });
@@ -276,7 +289,7 @@ if (SHOTS) {
   }
 } else await page.waitForTimeout(SECONDS * 1000);
 const got = await page.evaluate<{ frames: number[]; long: [number, number][]; stalls: string; lag: string; level: string | null }>(
-  "(() => { window.__perf.recording = false; const r = document.querySelector('[data-fps]'); const gl = [...document.querySelectorAll('canvas')].find((c) => c.getContext && c.dataset.engine !== undefined || c.width > 300) ; const cs = [...document.querySelectorAll('canvas')].map((c) => c.clientWidth ? +(c.width / c.clientWidth).toFixed(2) + '@' + c.clientWidth : 'x'); return { canvases: cs.join(' '), frames: window.__perf.frames, ticks: window.__perf.ticks, long: window.__perf.long, stalls: r?.dataset.stalls, jumps: r?.dataset.jumps, uneven: r?.dataset.uneven, lag: r?.dataset.lag, level: [...document.querySelectorAll('[aria-label],[title]')].map((e) => (e.getAttribute('aria-label') ?? '') + ' ' + (e.getAttribute('title') ?? '')).find((t) => /(Full|Light|Plain), \\d+p/.test(t)) ?? null }; })()",
+  "(() => { window.__perf.recording = false; const r = document.querySelector('[data-fps]'); const gl = [...document.querySelectorAll('canvas')].find((c) => c.getContext && c.dataset.engine !== undefined || c.width > 300) ; const cs = [...document.querySelectorAll('canvas')].map((c) => c.clientWidth ? +(c.width / c.clientWidth).toFixed(2) + '@' + c.clientWidth : 'x'); return { canvases: cs.join(' '), calls: window.__perf.calls, tris: window.__perf.tris, frames: window.__perf.frames, ticks: window.__perf.ticks, long: window.__perf.long, stalls: r?.dataset.stalls, jumps: r?.dataset.jumps, uneven: r?.dataset.uneven, lag: r?.dataset.lag, level: [...document.querySelectorAll('[aria-label],[title]')].map((e) => (e.getAttribute('aria-label') ?? '') + ' ' + (e.getAttribute('title') ?? '')).find((t) => /(Full|Light|Plain), \\d+p/.test(t)) ?? null }; })()",
 );
 type CpuProfile = { nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number }; hitCount?: number; children?: number[] }[]; samples: number[]; timeDeltas: number[] };
 const profile: CpuProfile | null = PROFILE ? ((await cdp.send("Profiler.stop")) as { profile: CpuProfile }).profile : null;
@@ -314,6 +327,9 @@ const out = {
     return t.length ? Math.round(t[Math.min(t.length - 1, Math.floor(0.99 * t.length))] * 10) / 10 : NaN;
   })(),
   tickOver50: (got as unknown as { ticks: number[] }).ticks.filter((x) => x > 50).length,
+  /** Per drawn frame: WebGL draw calls and triangles (on the page's thread; a worker's are reported by it). */
+  callsPerFrame: f.length ? Math.round((got as unknown as { calls: number }).calls / f.length) : 0,
+  trisPerFrame: f.length ? Math.round((got as unknown as { tris: number }).tris / f.length) : 0,
 };
 console.log(JSON.stringify(out));
 if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify({ ...out, raw: got.frames }));
@@ -346,6 +362,13 @@ if (profile && PROFILE) {
       .slice(0, n)
       .map(([k, v]) => `${v.toFixed(0).padStart(7)} ms  ${k}`)
       .join("\n");
+  let idle = 0;
+  let all = 0;
+  for (const [id, ms] of self) {
+    all += ms;
+    if (byId.get(id)!.callFrame.functionName === "(idle)") idle += ms;
+  }
+  console.log(`main thread busy ${((100 * (all - idle)) / Math.max(1, all)).toFixed(1)}% of ${(all / 1000).toFixed(1)} s`);
   console.log(`\n-- self time by function (${SECONDS}s) --\n${top(fn, 45)}\n\n-- by file --\n${top(file, 30)}`);
 }
 

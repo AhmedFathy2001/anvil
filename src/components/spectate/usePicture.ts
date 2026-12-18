@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ViewerScene } from '@/components/Replay3DViewer';
 import { hudPace } from '@/lib/replay3d/hud/draw';
 import { faceSorting } from '@/lib/replay3d/three/actorMesh';
+import { CANVAS_SAMPLES } from '@/lib/replay3d/three/ReplayRenderer';
 import { autoStart, autoStep, brightnessFor, drawTiles, qualityLevel, type AutoState, type PictureSettings, type QualityLevel } from '@/lib/spectate/pictureRules';
 
 /** How often Auto looks at the frame times (the renderer measures them about once a second, ReplayRenderer pacing; each measure is read once). */
@@ -17,6 +18,8 @@ export interface PictureState {
   fps: number | null;
   /** The player's own draw distance (tiles) as the tape gives it now, for the settings' hints. */
   theirTiles: number;
+  /** The height the picture is drawn at now (drawing buffer pixels; null before the first look). */
+  drawnHeight: number | null;
 }
 
 /**
@@ -39,6 +42,7 @@ export function usePicture(scene: ViewerScene | null, settings: PictureSettings,
   );
   const [fps, setFps] = useState<number | null>(null);
   const [theirTiles, setTheirTiles] = useState(25);
+  const [drawnHeight, setDrawnHeight] = useState<number | null>(null);
   const theirsRef = useRef(25);
   const level = qualityLevel(settings.quality, auto);
   const want = useRef({ settings, level });
@@ -51,16 +55,20 @@ export function usePicture(scene: ViewerScene | null, settings: PictureSettings,
     if (!scene) return;
     const r = scene.view.renderer;
     r.setRenderScale(level.scale);
+    r.setNativeView(level.native);
+    r.setBaseSamples(level.baseAa ? CANVAS_SAMPLES : 0);
     r.setMaxFps(level.fps);
     faceSorting.everyMs = level.sortMs;
     hudPace.everyMs = level.hudMs;
     return () => {
       r.setRenderScale(1);
+      r.setNativeView(false);
+      r.setBaseSamples(CANVAS_SAMPLES);
       r.setMaxFps(0);
       faceSorting.everyMs = 0;
       hudPace.everyMs = 0;
     };
-  }, [scene, level.scale, level.fps, level.sortMs, level.hudMs]);
+  }, [scene, level.scale, level.native, level.baseAa, level.fps, level.sortMs, level.hudMs]);
 
   // Draw distance, brightness and MSAA over the player's own, every frame, just before the draw.
   useEffect(() => {
@@ -78,7 +86,7 @@ export function usePicture(scene: ViewerScene | null, settings: PictureSettings,
       c.distance = wrote.distance = Math.min(drawTiles(s.draw, theirs.distance), l.reach);
       if (c.fog != null && c.fog > c.distance) c.fog = c.distance;
       c.brightness = wrote.brightness = brightnessFor(s.bright, theirs.brightness);
-      c.msaa = wrote.msaa = l.msaa ? theirs.msaa : 0;
+      c.msaa = wrote.msaa = l.msaa ? Math.min(l.msaaMax, theirs.msaa) : 0;
     };
     r.beforeDraw.add(hook);
     return () => {
@@ -97,6 +105,7 @@ export function usePicture(scene: ViewerScene | null, settings: PictureSettings,
     let seen = -1;
     const t = setInterval(() => {
       setTheirTiles(Math.round(theirsRef.current));
+      setDrawnHeight(r.renderer.domElement.height || null);
       const p = r.pacing;
       // Only a fresh measure (each check covers about a second, or 45 frames).
       if (!p.meanMs || p.n === seen) return;
@@ -115,5 +124,5 @@ export function usePicture(scene: ViewerScene | null, settings: PictureSettings,
     return () => clearInterval(t);
   }, [scene]);
 
-  return { level, auto, fps, theirTiles };
+  return { level, auto, fps, theirTiles, drawnHeight };
 }

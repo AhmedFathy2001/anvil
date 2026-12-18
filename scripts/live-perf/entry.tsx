@@ -15,8 +15,11 @@ type Perf = {
   ticks: number[];
   long: [number, number][];
   recording: boolean;
+  /** Draw calls and triangles drawn while recording (all WebGL contexts on the page's thread). */
+  calls: number;
+  tris: number;
 };
-const perf: Perf = { frames: [], ticks: [], long: [], recording: false };
+const perf: Perf = { frames: [], ticks: [], long: [], recording: false, calls: 0, tris: 0 };
 (window as unknown as { __perf: Perf }).__perf = perf;
 
 // A frame the picture was drawn in: a draw call on a WebGL context (seen by the next animation frame,
@@ -27,8 +30,14 @@ for (const C of [WebGL2RenderingContext, WebGLRenderingContext])
     const proto = C.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
     const f = proto[m];
     if (typeof f !== "function") continue;
+    const counted = m.startsWith("drawElements") ? 1 : 2;
     proto[m] = function (this: unknown, ...a: unknown[]) {
       drew = true;
+      if (perf.recording) {
+        perf.calls++;
+        // TRIANGLES (4): count is a's second argument for drawElements, third for drawArrays.
+        if (a[0] === 4) perf.tris += (Number(a[counted]) / 3) * (m.endsWith("Instanced") ? Number(a[m.startsWith("drawElements") ? 4 : 3]) || 1 : 1);
+      }
       return f.apply(this, a);
     };
   }
