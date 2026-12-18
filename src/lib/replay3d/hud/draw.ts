@@ -441,6 +441,9 @@ export class HudAssets {
         } catch {
           out = null;
         }
+      } else if (id >= 0) {
+        // Not fetched yet (a live stream's new chat line names a rank icon the join didn't): asked again next time.
+        return null;
       }
       this.sprites.set(id, out);
     }
@@ -472,15 +475,23 @@ export class HudAssets {
     if (n < mod.length) return mod[n];
     if (!this.chatIcons.has(n)) {
       let out: SpriteFrame | null = null;
+      let unfetched = false;
       try {
         const r = rankChatIcon(n, mod.length, (id) => {
           if (!this.enums.has(id)) {
             const f = this.cache.configArchive(ENUM_GROUP).getFile(id);
-            this.enums.set(id, f ? decodeIntEnum(f.data) : null);
+            // Not fetched yet: asked again next time.
+            if (!f) {
+              unfetched = true;
+              return null;
+            }
+            this.enums.set(id, decodeIntEnum(f.data));
           }
           return this.enums.get(id) ?? null;
         });
         const s = r ? this.frames(r.sprite)?.[0] : undefined;
+        // Its sprite not fetched yet: not kept as missing (fetched with the live ticks that name it).
+        if ((r && !s) || unfetched) return undefined;
         if (r && s) out = { canvasWidth: RANK_ICON_SIZE, canvasHeight: RANK_ICON_SIZE, offsetX: 0, offsetY: 0, width: RANK_ICON_SIZE, height: RANK_ICON_SIZE, rgba: rankIconPixels(s.rgba, s.width, s.height, r.outline) };
       } catch {
         // The enums or sprites not fetched (prefetchHud fetches them for a replay that uses them).
