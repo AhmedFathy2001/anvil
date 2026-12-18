@@ -144,7 +144,8 @@ export default async function CofferPage({ searchParams }: { searchParams: Promi
       hcwCoffer={hcwCoffer}
       available={balance.available}
       confirmed={balance.confirmed}
-      insights={insights}
+      // donorsMonth holds real names: it goes out below, masked for readers outside the clan.
+      insights={{ ...insights, donorsMonth: [] }}
       ledger={ledger}
       donorsAll={allDonors.map((d) => ({ name: d.rsn, total: d.total }))}
       donorsMonth={insights.donorsMonth.slice(0, 8).map((d) => ({ name: cofferName(d.name, insider), total: d.total }))}
