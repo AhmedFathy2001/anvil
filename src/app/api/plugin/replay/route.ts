@@ -1,3 +1,4 @@
+import { livePath } from '@/lib/liveViewerRules';
 import { NextResponse } from 'next/server';
 import { acceptPluginClients, BOTH } from '@/lib/pluginClient';
 
@@ -133,7 +134,8 @@ async function liveBatch(request: Request, userId: number, token: string) {
   const region = readRegion(request.headers.get('x-reel-region'));
   const r = await storeLiveBatch(t, userId, who.accountId, who.clanId, body, Date.now(), region);
   // `keep`: the stream is being saved as their recording (lib/liveKeep), so Reel skips uploading its own chunks meanwhile.
-  return r.ok ? NextResponse.json({ live: r.key, dup: r.dup, ...needOf(r.need), ...(r.keep ? { keep: true } : {}) }) : NextResponse.json({ error: r.error }, { status: r.status });
+  // `path`: where the stream is watched, as the site links it (a public stream at the streamer's name, else its key).
+  return r.ok ? NextResponse.json({ live: r.key, path: livePath({ key: r.key, visibility: r.visibility, rsn: request.headers.get('X-RSN') ?? '' }), dup: r.dup, ...needOf(r.need), ...(r.keep ? { keep: true } : {}) }) : NextResponse.json({ error: r.error }, { status: r.status });
 }
 
 /** What the recorder is asked to upload (POST /api/plugin/replay/asset), only when there is anything. */
