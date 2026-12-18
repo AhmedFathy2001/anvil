@@ -68,6 +68,7 @@ export const OVERLAY_RENDERERS: Readonly<Record<string, string | null>> = {
   'Attack Timer Metronome/AttackTimerMetronomeTileOverlay': 'attackTimer',
   // Timers CA: the fight times panel (its Duke Sucellus respawn ticks over the player aren't drawn yet).
   'Timers CA/TimersCAPanelOverlay': 'timersCa',
+  'Collection Log Luck/CollectionLogWidgetItemOverlay': 'collectionLogLuck',
   // Anvil's own: never part of the picture.
   'Anvil Reel/*': null,
   'Anvil/*': null,

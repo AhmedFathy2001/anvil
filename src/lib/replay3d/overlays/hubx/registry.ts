@@ -6,6 +6,7 @@ import { agility } from './agility';
 import { amuletOfBounty } from './amuletOfBounty';
 import { attackTimer } from './attackTimer';
 import { chatFade } from './chatFade';
+import { collectionLogLuck } from './collectionLogLuck';
 import { coxQol } from './coxQol';
 import { crabSolver } from './crabSolver';
 import { fpsControl } from './fpsControl';
@@ -58,4 +59,5 @@ export const HUBX_PLUGINS: readonly HubxPlugin<any, any>[] = [
   attackTimer,
   timersCa,
   agility,
+  collectionLogLuck,
 ];
