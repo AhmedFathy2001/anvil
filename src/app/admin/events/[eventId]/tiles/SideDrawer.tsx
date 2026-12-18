@@ -17,6 +17,7 @@ export default function SideDrawer({
   title,
   subtitle,
   wide = false,
+  narrow = false,
   children,
 }: {
   open: boolean;
@@ -25,6 +26,8 @@ export default function SideDrawer({
   subtitle?: string;
   /** Room for settings cards (label column beside the controls). */
   wide?: boolean;
+  /** A short form (the Coffer page's record / correct / settings). */
+  narrow?: boolean;
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -62,7 +65,7 @@ export default function SideDrawer({
         aria-label={title}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className={`flex h-full w-full ${wide ? 'max-w-4xl' : 'max-w-2xl'} flex-col border-l border-card-border bg-card-bg shadow-2xl shadow-black/60 focus:outline-none`}
+        className={`flex h-full w-full ${wide ? 'max-w-4xl' : narrow ? 'max-w-md' : 'max-w-2xl'} flex-col border-l border-card-border bg-card-bg shadow-2xl shadow-black/60 focus:outline-none`}
       >
         <div className="flex items-start gap-3 border-b border-card-border px-5 py-4">
           <div className="min-w-0 flex-1">
