@@ -94,3 +94,10 @@ test('a clan notice with no channel takes the clan name its chat came in', () =>
   assert.equal(chat[1].channel, 'The AFK Spot');
   assert.equal(chat[2].channel, undefined, 'no guest clan line seen: none guessed');
 });
+
+test("a clan line's sender rank icon (newer Reel: RuneLite's clan title icon in the name) stays through a join's carry", () => {
+  const held = tape([frame(T0, { chat: [[41, '<img=72>Yakatak', 'Omg wc', null, 'The AFK Spot']] }), frame(T0 + 600)]);
+  const join = assembleWindow([tape([frame(T0 + 1200), frame(T0 + 1800)])], T0 + 1200, Infinity)!;
+  const [l] = lastChat(carryChat(held, join));
+  assert.deepEqual([l.name, l.channel], ['<img=72>Yakatak', 'The AFK Spot']);
+});
