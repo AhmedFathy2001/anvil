@@ -34,6 +34,7 @@
  */
 import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, goneLocsByTick, groundItemObjects, groundLocSettled, tileObjectHeight, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
 import { applyVars, recordedVarKeys, varsByTick } from './vars';
+import { locShapes, type LocShape } from './three/locShapes';
 import { frameGroundItems, parseDynamicLocs, type DynamicLoc, type GroundItem } from './planner';
 import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
 import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
@@ -399,6 +400,20 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const k = `${x},${y},${p}`;
     if (!piles.has(k)) piles.set(k, tileObjectHeight(cache, built, x, y, p));
     return piles.get(k)!;
+  };
+  // The map's locs an overlay outlines (Agility's obstacles), found once per map built and id set.
+  const shapes = new Map<ReadonlySet<number>, readonly LocShape[]>();
+  let shapesOf: unknown = null;
+  const locShapesOf: OverlayWorld['locShapes'] = (ids) => {
+    const built = renderer.builtScene;
+    if (!built) return [];
+    if (shapesOf !== built) {
+      shapes.clear();
+      shapesOf = built;
+    }
+    let v = shapes.get(ids);
+    if (!v) shapes.set(ids, (v = locShapes(cache, built, ids)));
+    return v;
   };
   let pluginsOn = true;
   // Player Indicators' friends chat rank and clan title icons (prefetchPlayerIndicators fetched them).
@@ -1184,7 +1199,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       plugins.at(tick),
       tl.planes[tick] ?? view.plane,
       list,
-      { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon, pileHeight },
+      { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon, pileHeight, locShapes: locShapesOf },
       { ...plugins.frame(tick), ms, interactHl: interactNow(tick, ms, s) },
     );
     const at = plugins.at(tick);
@@ -1213,7 +1228,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     cycle: Math.floor(ms / CYCLE_MS),
     plane: tl.planes[tick] ?? view.plane,
     actors: actorsNow,
-    world: { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes!, text: overlayText, rankIcon, pileHeight, sprite: (id) => art.sprite(id) },
+    world: { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes!, text: overlayText, rankIcon, pileHeight, sprite: (id) => art.sprite(id), locShapes: locShapesOf },
     frame: plugins!.frame(tick),
     look: plugins!.at(tick).settings.look,
     frames: replay.frames as unknown[][],

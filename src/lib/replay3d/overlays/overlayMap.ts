@@ -42,6 +42,8 @@ export const OVERLAY_RENDERERS: Readonly<Record<string, string | null>> = {
   // Prayer: the flick helper on the orb only (its dose ring and prayer bar aren't drawn yet).
   'Prayer/PrayerFlickOverlay': 'prayerFlick',
   'FPS Control/FpsOverlay': 'fpsControl',
+  // Agility: obstacle and shortcut clickboxes, traps, marks of grace (its lap counter and Agility Arena timer aren't drawn yet).
+  'Agility/AgilityOverlay': 'agility',
   // Plugin Hub plugins, by plugin name (their overlays' class names aren't checked yet: make them exact when known).
   'Radius Markers/*': 'radiusmarkers',
   'Target True Tile/*': 'targettruetile',
@@ -64,6 +66,8 @@ export const OVERLAY_RENDERERS: Readonly<Record<string, string | null>> = {
   'Imbued Heart Notifier/ImbuedHeartNotifierOverlay': 'imbuedHeart',
   // Attack Timer Metronome: the tick count over the player (its attack bar, off by default, isn't drawn yet).
   'Attack Timer Metronome/AttackTimerMetronomeTileOverlay': 'attackTimer',
+  // Timers CA: the fight times panel (its Duke Sucellus respawn ticks over the player aren't drawn yet).
+  'Timers CA/TimersCAPanelOverlay': 'timersCa',
   // Anvil's own: never part of the picture.
   'Anvil Reel/*': null,
   'Anvil/*': null,
