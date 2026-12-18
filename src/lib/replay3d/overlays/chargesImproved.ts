@@ -7,29 +7,13 @@
  */
 import TABLE from './chargesImproved.data.json';
 
+export { foldCharges } from './chargesFold';
+
 /** Item id -> its config key, or [key, fixed charges] for a form that always shows the same. */
 const KEYS = TABLE as unknown as Readonly<Record<string, string | [string, number]>>;
 
-/** The most keys folded (the plugin knows a few hundred items). */
-const MAX_KEYS = 1000;
-
 /** The plugin's colours: white, red when empty, grey when unknown (its defaults). */
 export const IMPROVED_COLOURS = { normal: 0xffffff, empty: 0xff0000, unknown: 0x808080 } as const;
-
-/** Folds one tick's `ich` into the charges known so far (a new map when anything changed). */
-export function foldCharges(prev: ReadonlyMap<string, number>, ich: unknown): ReadonlyMap<string, number> {
-  if (!Array.isArray(ich) || ich.length < 2) return prev;
-  let next: Map<string, number> | null = null;
-  for (let i = 0; i + 1 < ich.length && i < 2 * MAX_KEYS; i += 2) {
-    const k = ich[i];
-    const v = ich[i + 1];
-    if (typeof k !== 'string' || !/^[a-z0-9_]{1,60}$/.test(k) || typeof v !== 'number' || !Number.isInteger(v)) continue;
-    if (prev.get(k) === v) continue;
-    if (!next) next = new Map(prev);
-    if (next.has(k) || next.size < MAX_KEYS) next.set(k, v);
-  }
-  return next ?? prev;
-}
 
 /** The plugin's short form: -2 unlimited, -1 "?", 1.2K under 10,000, 12K, 1M. */
 export function minifiedCharges(n: number): string {

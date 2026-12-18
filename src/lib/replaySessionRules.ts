@@ -8,6 +8,7 @@
 import { BOSSES } from '@/lib/constants';
 import { partyOnly } from '@/lib/replay3d/privacy';
 import { CHAT_LINE_KEYS } from '@/lib/replay3d/chatLines';
+import { chargesList, foldChargesInto } from '@/lib/replay3d/overlays/chargesFold';
 import type { DeathOptions } from '@/lib/studio/deaths';
 import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
 import { LOOT_KEEP_MIN, lootShown, type LootOptions } from '@/lib/studio/loot';
@@ -489,13 +490,6 @@ function timedLine(l: unknown, ms: number, keep: boolean): unknown {
   return [l[0], l[1], l[2], ms, ...l.slice(4)];
 }
 
-/** Two [key, value, ...] lists as one, the later's value winning for a key both have (`ich`). */
-function mergeKeyed(a: readonly unknown[], b: readonly unknown[]): unknown[] {
-  const m = new Map<unknown, unknown>();
-  for (const l of [a, b]) for (let i = 0; i + 1 < l.length; i += 2) m.set(l[i], l[i + 1]);
-  return [...m].flat();
-}
-
 /** A window's first tick's own line without any time it brought (a null 4th element when a channel follows it). */
 function untimedLine(l: unknown): unknown {
   if (!Array.isArray(l)) return l;
@@ -546,6 +540,8 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
   let drawn: unknown[] = [];
   let chatAt = -Infinity;
   let xpb: unknown[][] = [];
+  // Item Charges Improved's charges seen before the window (each tick carries only those that changed).
+  const charges = new Map<string, number>();
   let last = -Infinity;
   for (const c of chunks) {
     if (!Array.isArray(c.frames)) continue;
@@ -555,8 +551,9 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
       const ms = f[0];
       const ui = plainObj(f[5]);
       if (ms < fromMs || ms <= last) {
-        // Item Charges Improved's charges come as those that changed: folded by key, not replaced.
-        if (ui) hud = { ...hud, ...ui, ...(Array.isArray(ui.ich) && Array.isArray(hud.ich) ? { ich: mergeKeyed(hud.ich, ui.ich) } : {}) };
+        if (ui) hud = { ...hud, ...ui };
+        // Item Charges Improved's charges come as those that changed: folded by key into one map (bounded), not replaced.
+        if (ui) foldChargesInto(charges, ui.ich);
         // Before the window (a tick two chunks both hold adds its lines once).
         if (ms < fromMs && ms > chatAt && ms >= since) {
           chatAt = ms;
@@ -608,7 +605,11 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
         const state = { ...hud };
         for (const k of TRANSIENT) delete state[k];
         while (g.length < 6) g.push(null);
-        g[5] = { ...state, ...(ui ?? {}), ...(Array.isArray(ui?.ich) && Array.isArray(state.ich) ? { ich: mergeKeyed(state.ich, ui.ich) } : {}) };
+        g[5] = { ...state, ...(ui ?? {}) };
+        // Every charge known so far, the first tick's own folded in.
+        if (ui) foldChargesInto(charges, ui.ich);
+        if (charges.size) (g[5] as Record<string, unknown>).ich = chargesList(charges);
+        else delete (g[5] as Record<string, unknown>).ich;
         // The chatbox as it stood: the lines before the window, then the first tick's own.
         // The first tick's own lines lose any time they brought: only the window's carried lines are timed.
         // Its channel (the 5th element) stays. Put together again (`keepTimes`): the lines as they are, times and all.

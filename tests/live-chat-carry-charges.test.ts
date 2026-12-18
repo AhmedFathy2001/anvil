@@ -118,3 +118,31 @@ test('Item Charges Improved prints charges as the client did (verify capture 179
   assert.equal(improvedCharge(25818, ich), null, 'charges never seen: nothing');
   assert.equal(improvedCharge(4151, ich), null, 'not one of its items');
 });
+
+test('a crafted ich stays bounded: bad pairs dropped, at most MAX_CHARGE_KEYS keys, cleaned at ingest', async () => {
+  const { MAX_CHARGE_KEYS, cleanCharges, foldChargesInto } = await import('../src/lib/replay3d/overlays/chargesFold.ts');
+  const { scrubPrivate } = await import('../src/lib/replay3d/privacy.ts');
+  // 200,000 distinct keys, plus junk: objects, long keys, fractions, huge numbers, tags.
+  const huge: unknown[] = [];
+  for (let i = 0; i < 200_000; i++) huge.push(`k${i}`, i);
+  const junk = [{ a: 1 }, 5, 'x'.repeat(61), 1, 'ok_key', 1.5, 'ok_key', 1e12, '<img=1>', 3, 'ok_key', 7];
+  const m = new Map<string, number>();
+  foldChargesInto(m, [...junk, ...huge]);
+  assert.equal(m.get('ok_key'), 7);
+  assert.ok(m.size <= MAX_CHARGE_KEYS);
+  assert.equal(cleanCharges('nope'), null);
+  assert.equal(cleanCharges([{}, 1]), null);
+  const good = ['a', 1, 'b', 2];
+  assert.equal(cleanCharges(good), good, 'already clean: the same array');
+  assert.deepEqual(cleanCharges(['a', 1, 'a', 2, 'Bad', 3]), ['a', 2]);
+  // At ingest: the tick's ich is cut down to the clean, bounded form; a non-list goes.
+  const frames: unknown[][] = [frame(T0, { ich: [...junk, ...huge] }), frame(T0 + 600, { ich: 'x' })];
+  scrubPrivate(frames, false);
+  const kept = (frames[0][5] as { ich: unknown[] }).ich;
+  assert.ok(kept.length <= 2 * MAX_CHARGE_KEYS);
+  assert.ok(!('ich' in (frames[1][5] as object)));
+  // A window over many ticks of crafted charges: one bounded list, not every tick's.
+  const many = { v: 1, frames: Array.from({ length: 300 }, (_, t) => frame(T0 + t * 600, { ich: huge.slice(t * 2000, t * 2000 + 2000) })), looks: {} };
+  const w = assembleWindow([many], T0 + 299 * 600, Infinity)!;
+  assert.ok(((w.frames[0][5] as { ich: unknown[] }).ich).length <= 2 * MAX_CHARGE_KEYS);
+});

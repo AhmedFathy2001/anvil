@@ -7,6 +7,7 @@
 
 import { settingsRef } from './imageRefs';
 import { CHAT_LINE_KEYS, type ChatLineKey } from './chatLines';
+import { cleanCharges } from './overlays/chargesFold';
 
 /** The interface groups each choice covers. */
 export const HIDE_CHOICES = {
@@ -298,6 +299,17 @@ export function scrubPrivate(
     for (const k of ['grp', 'ov', 'eh'] as const) {
       if (top && k in u) {
         delete u[k];
+        changed = true;
+      }
+    }
+    // Item Charges Improved's charges: well-formed pairs only, a bounded number (overlays/chargesFold), else none.
+    if ('ich' in u) {
+      const c = top ? cleanCharges(u.ich) : null;
+      if (c === null) {
+        delete u.ich;
+        changed = true;
+      } else if (c !== u.ich) {
+        u.ich = c;
         changed = true;
       }
     }
