@@ -49,11 +49,11 @@ import { clipReplays, clips, events, practiceBoards, type Clip } from '@/db/sche
  *
  * TOKEN MODE ('clips' capability, lib/clipRules): `payload_json` is `{ token }`, a token the moments
  * reply handed out for a clip the SITE picked. The clip's caption comes from the moments stored on
- * it, and its destination is resolved now (the member's settings may have changed): the clan's clips
+ * it, and its Discord destination (if any) is resolved now (the member's settings may have changed): the clan's clips
  * channel when they share, else their own webhooks that take clips. It posts with `?wait=true` and
  * keeps the message reference. The site also keeps the video itself (lib/clipStorage, R2), and its own
  * clip pages play that copy.
- * 200 posted, 410 token unknown/expired/used, 204 nowhere to post (the plugin keeps the file),
+ * 200 posted (to Discord, or to the profile alone when there's no channel or webhook), 410 token unknown/expired/used,
  * 507 clip storage full (pinned clips fill it, or over it past the grace; the plugin keeps the file).
  * A backlog clip (X-Reel-Backlog: 1, recorded earlier on the player's PC) that doesn't fit is refused
  * 507 { error: 'storage full', room } before its token is spent, never by expiring their older clips.
@@ -340,11 +340,9 @@ async function postTokenClip(request: Request, userId: number, token: string, fi
 
 async function postClaimedClip(request: Request, userId: number, clip: Clip, file: File): Promise<Response> {
   const prefs = (await getNotifyPrefs(userId)).clips;
+  // Profile first, Discord second: every clip is kept on the site and shown on the profile; a clan
+  // clips channel or a personal webhook, when there is one, gets it as well.
   const target = prefs.on ? await resolveClipTarget(userId, clip.clanId, prefs) : null;
-  if (!target) {
-    await settleClip(clip.id, { status: 'local' });
-    return new NextResponse(null, { status: 204 });
-  }
 
   // The site keeps every clip's video (lib/clipStorage). Refused when it can't fit and nothing may be
   // expired to make room (pinned clips fill it, or the grace is over): they're told why (a notice, and
@@ -360,6 +358,18 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
   const bytes = await file.arrayBuffer();
   const fileHash = createHash('sha256').update(new Uint8Array(bytes)).digest('hex');
   if ((await claimClipFile(clip, fileHash)) != null) return NextResponse.json({ ok: true, duplicate: true });
+
+  // Nowhere on Discord: the profile alone. Kept on the site, posted (to the profile), never a 204.
+  if (!target) {
+    if (!(await saveClipVideo(clip, bytes))) {
+      await settleClip(clip.id, { status: 'failed' });
+      return NextResponse.json({ error: 'Could not keep the clip' }, { status: 502 });
+    }
+    await settleClip(clip.id, { status: 'posted', destKind: 'profile' });
+    await db.update(clips).set({ postVia: 'obs' }).where(eq(clips.id, clip.id));
+    await renderNotNeededForDiscord(clip.id).catch(() => undefined);
+    return NextResponse.json({ ok: true, posted: false, profile: true });
+  }
 
   const moments = parseClipMoments(clip.moments);
   const rsn = await posterRsn(request, userId).catch(() => null);

@@ -24,6 +24,8 @@ export function clipName(title: string | null, moments: unknown, createdAt: Date
 export interface ReplayShareInfo {
   /** The viewer recorded it. */
   mine: boolean;
+  /** The viewer may edit it in the studio: they recorded it, or they mod the recording's owner. */
+  edit: boolean;
   /** Anyone with the link may watch (a posted clip in a clan open to all). */
   anyone: boolean;
   /** Posted in a clan (who then may watch is that clan's readers). */
@@ -39,7 +41,7 @@ export interface ReplayShareInfo {
  * gets nulls (the player itself then says it isn't there).
  */
 export async function replayShareInfo(id: number, viewer: { userId: number; playerId?: number | null } | null): Promise<ReplayShareInfo> {
-  const none: ReplayShareInfo = { mine: false, anyone: false, clanName: null, title: null, rsn: null };
+  const none: ReplayShareInfo = { mine: false, edit: false, anyone: false, clanName: null, title: null, rsn: null };
   const [row] = await db
     .select({ userId: clips.userId, clanId: clips.clanId, title: clips.title, moments: clips.moments, createdAt: clips.createdAt, rsn: accounts.rsn, uploadedAt: clipReplays.uploadedAt })
     .from(clipReplays)
@@ -57,7 +59,7 @@ export async function replayShareInfo(id: number, viewer: { userId: number; play
   const asMod = !mine && !asViewer && !asStranger && viewer ? await mayEditSessionClip(id, viewer.userId) : false;
   if (!mine && !asViewer && !asStranger && !asMod) return none;
   const [clan] = row.clanId != null ? await db.select({ name: clans.name }).from(clans).where(eq(clans.id, row.clanId)).limit(1) : [];
-  return { mine, anyone: !!asStranger, clanName: clan?.name ?? null, title: clipName(row.title, row.moments, row.createdAt), rsn: row.rsn ?? null };
+  return { mine, edit: mine || asMod, anyone: !!asStranger, clanName: clan?.name ?? null, title: clipName(row.title, row.moments, row.createdAt), rsn: row.rsn ?? null };
 }
 
 /** The card a link to replay `id` unfurls into: only for a replay anyone may watch, else null. */

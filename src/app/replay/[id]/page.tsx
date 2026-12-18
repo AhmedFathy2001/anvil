@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import ReplayStudio from '@/components/studio/ReplayStudio';
+import ReplayWatch from '@/components/replays/ReplayWatch';
 import type { ShareInfo } from '@/components/studio/panels';
 import { requireRecording } from '@/lib/recordingSwitch';
 
@@ -50,7 +51,7 @@ export default async function ReplayPage({ params, searchParams }: Params) {
   const [{ id: raw }, sp] = await Promise.all([params, searchParams]);
   const id = validId(raw) ?? 0;
   const fixture = process.env.NODE_ENV !== 'production' && sp.fixture === '1';
-  let share: ShareInfo | null = null;
+  let share: (ShareInfo & { edit?: boolean }) | null = null;
   let signedIn = false;
   if (!fixture && id) {
     try {
@@ -62,6 +63,8 @@ export default async function ReplayPage({ params, searchParams }: Params) {
       console.error('[replay] share info', e);
     }
   }
+  // Watching is not editing: anyone else who may see it (signed out included) gets the player alone.
+  if (!fixture && !share?.edit) return <ReplayWatch id={id} title={share?.title ?? null} rsn={share?.rsn ?? null} />;
   // The studio is a full-window editor of its own (fixed over the site's chrome, with its own way back).
   return <ReplayStudio id={id} fixture={fixture} share={share} signedIn={signedIn} />;
 }
