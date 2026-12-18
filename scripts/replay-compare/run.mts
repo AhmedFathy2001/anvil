@@ -16,7 +16,8 @@
  *
  * Needs playwright-core (REPLAY_COMPARE_PLAYWRIGHT: its folder, else resolved from here) and a
  * Chromium (REPLAY_COMPARE_CHROMIUM, else playwright's own). Game files come from
- * REPLAY_COMPARE_CACHE_ORIGIN (default https://beta.anvilosrs.com), kept under out/.netcache.
+ * REPLAY_COMPARE_CACHE_ORIGIN (default https://beta.anvilosrs.com), kept under out/.netcache, and so
+ * do the info box images a tape names by hash (/api/replays/img/<hash>).
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -375,7 +376,9 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url!, "http://x");
   const u = url.pathname;
   try {
-    if (u.startsWith("/api/osrs-cache/")) {
+    // Game files, and the info box and plugin sprite images v2 tapes name by hash (lib/reelTape
+    // `{"$img": hash}`, public and immutable on the site): without them every info box draws empty.
+    if (u.startsWith("/api/osrs-cache/") || /^\/api\/replays\/img\/[0-9a-f]{64}$/.test(u)) {
       const a = await fetchCached(req.url!);
       res.writeHead(a.status, { "Content-Type": a.type });
       res.end(a.body);
