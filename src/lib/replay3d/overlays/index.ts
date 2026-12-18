@@ -76,6 +76,20 @@ function loadedImage(src: string): HTMLImageElement | null {
   return img;
 }
 
+/**
+ * Settles once every info box image asked for so far has loaded or failed (at most `ms`): a still drawn
+ * once (an export frame, the parity harness) waits on it and draws again, else its boxes come out empty.
+ */
+export function overlayImagesSettled(ms = 5000): Promise<void> {
+  const waiting = [...images.values()].filter((img) => !img.complete);
+  if (!waiting.length) return Promise.resolve();
+  const each = waiting.map((img) => new Promise<void>((r) => {
+    img.addEventListener('load', () => r(), { once: true });
+    img.addEventListener('error', () => r(), { once: true });
+  }));
+  return Promise.race([Promise.all(each).then(() => undefined), new Promise<void>((r) => setTimeout(r, ms))]);
+}
+
 /** For a replay's frames, or null when it recorded no plugin settings. */
 export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginOverlays | null {
   const tl = pluginTimeline(frames);

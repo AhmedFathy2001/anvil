@@ -18,7 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { argOf, CORPUS_DEFAULT, HERE, type Manifest } from "./common.mts";
+import { argOf, CORPUS_DEFAULT, HERE, SETTINGS_FILE, withSettings, type Manifest } from "./common.mts";
 import { writeReport } from "./report.mts";
 import { mouseSpots, scoreFrame, type FrameResult } from "./score.mts";
 
@@ -45,6 +45,8 @@ if (!fs.existsSync(path.join(SITE, "scripts/replay-compare/run.mts"))) {
   process.exit(2);
 }
 const manifest: Manifest = JSON.parse(fs.readFileSync(path.join(CORPUS, "manifest.json"), "utf8"));
+const settingsFile = path.join(CORPUS, SETTINGS_FILE);
+const settings: Record<string, unknown> = fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, "utf8")) : {};
 const cases = manifest.cases.filter((c) => !ONLY || ONLY.some((o) => c.id.includes(o)));
 fs.mkdirSync(path.join(OUTDIR, "cases"), { recursive: true });
 
@@ -71,9 +73,17 @@ async function runCase(c: Manifest["cases"][number]) {
   const sdir = path.join(caseOut, String(c.tapeNum));
   fs.mkdirSync(sdir, { recursive: true });
   const tapeDir = path.join(CORPUS, "tapes", c.tape);
+  const tape = JSON.parse(fs.readFileSync(path.join(tapeDir, "chunks.json"), "utf8")) as { frames?: unknown }[];
+  // The settings the tape names by hash put in, as the site's player does (else every plugin setting is its default).
+  const resolved = withSettings(tape, settings);
   for (const f of ["chunks.json", "session.json"]) {
     const to = path.join(sdir, f);
-    if (!fs.existsSync(to)) fs.symlinkSync(path.join(tapeDir, f), to);
+    if (f === "chunks.json" && resolved) {
+      // Never through a link left by an older run (it would write into the corpus's own tape).
+      fs.rmSync(to, { force: true });
+      fs.writeFileSync(to, JSON.stringify(resolved));
+    }
+    else if (!fs.existsSync(to)) fs.symlinkSync(path.join(tapeDir, f), to);
   }
   const nc = path.join(caseOut, ".netcache");
   if (!fs.existsSync(nc)) fs.symlinkSync(path.join(CORPUS, ".netcache"), nc);
@@ -101,7 +111,7 @@ async function runCase(c: Manifest["cases"][number]) {
   log.end();
   const drawn: { epochMs: number; sceneMs: number }[] = fs.existsSync(path.join(sdir, "frames.json")) ? JSON.parse(fs.readFileSync(path.join(sdir, "frames.json"), "utf8")) : [];
   if (code !== 0) failures.push({ case: c.id, error: `renderer exited ${code} (${drawn.length} frames drawn), see ${path.join(caseOut, "log.txt")}` });
-  const spots = mouseSpots(JSON.parse(fs.readFileSync(path.join(tapeDir, "chunks.json"), "utf8")));
+  const spots = mouseSpots(tape as Parameters<typeof mouseSpots>[0]);
   const byEpoch = new Map(drawn.map((d) => [d.epochMs, d]));
   let n = 0;
   for (const f of frames) {
