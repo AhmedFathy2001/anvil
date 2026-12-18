@@ -10,6 +10,7 @@ import {
   itemStatTooltips, statSource,
   type Effect, type ItemStatSettings, type ItemStatTick,
 } from './itemStats';
+import { itemStatsTable } from './itemEquipStats';
 
 export const ATTACK_POT = boost(ATTACK, perc(.10, 3));
 export const STRENGTH_POT = boost(STRENGTH, perc(.10, 3));
@@ -379,9 +380,15 @@ export function itemStatChanges(): ReadonlyMap<number, Effect> {
   return (table = effects);
 }
 
+/** Whether a menu entry's target is an item (the client colours item names ff9040): Item Stats reads the item off it. */
+export function menuTargetIsItem(top: readonly [string, string] | null | undefined): boolean {
+  return !!top && /<col=ff9040>/i.test(top[1]);
+}
+
 /**
- * What Item Stats adds under the mouse tooltip at a moment: nothing while the menu is open or nothing
- * is hovered, else the hovered item's tooltips (itemStats.ts itemStatTooltips) from the recorded levels,
+ * What Item Stats adds under the mouse tooltip at a moment: nothing while the menu is open, nothing is
+ * hovered or the top entry at that moment isn't an item (`hi` is sampled once a tick, the menu entries
+ * within it: the mouse may be off the item for part of the tick), else the hovered item's tooltips (itemStats.ts itemStatTooltips) from the recorded levels,
  * run energy and containers.
  */
 export function hoveredItemTooltips(
@@ -391,8 +398,9 @@ export function hoveredItemTooltips(
   worn: readonly { id: number }[],
   inv: readonly { id: number }[],
   menuOpen: boolean,
+  onItem = true,
 ): string[] {
-  if (!s || !tick || menuOpen || tick.hovered < 0) return [];
+  if (!s || !tick || menuOpen || !onItem || tick.hovered < 0) return [];
   const src = statSource(tick.levels, run, worn, inv);
-  return src ? itemStatTooltips(s, tick.hovered, src, itemStatChanges()) : [];
+  return src ? itemStatTooltips(s, tick.hovered, src, itemStatChanges(), s.equipment !== false ? itemStatsTable() : null) : [];
 }

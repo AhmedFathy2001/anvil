@@ -138,6 +138,9 @@ from their sources:
   `GroundItemsConfig`, `ItemThreshold`, `ItemList`) and `QuantityFormatter.quantityToStackSize`.
 - `npcHealthData.json`: the NPC hitpoints RuneLite's `NpcManager` reads (static.runelite.net `npcs/npcs.min.json`,
   id and hitpoints only), for Opponent Information's hitpoints text.
+- `itemEquipStats.ts`, `itemEquipStats.data.json`: Item Stats' equipment tooltip (`ItemStatOverlay.buildStatBonusString`)
+  and the item weights and equipment bonuses it reads (`ItemManager.getItemStats`: static.runelite.net
+  `item/stats.ids.min.json`, compacted).
 - `players.ts`: Player Indicators' colours, names, rank icons, tiles and minimap names (`PlayerIndicatorsService`,
   `PlayerIndicatorsOverlay`, `PlayerIndicatorsTileOverlay`, `PlayerIndicatorsMinimapOverlay`), the rank icons as
   `ChatIconManager` and `ImageUtil` make them, and the enum reader of `EnumLoader`.

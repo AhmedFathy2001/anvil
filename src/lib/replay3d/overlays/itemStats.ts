@@ -7,10 +7,11 @@
  * Adapted from RuneLite (BSD-2-Clause, see THIRD_PARTY_NOTICES.md).
  *
  * Not recorded, so not followed: the Leagues combat masteries (their varbits), the spice doses of a
- * spicy stew (varbits: the stew shows nothing), and the item's weight and equipment bonuses (the
- * "equipmentStats" tooltip: Anvil has no item weights). Pure: levels and containers in, text out.
+ * spicy stew (varbits: the stew shows nothing). The weight and equipment bonuses tooltip is
+ * itemEquipStats.ts. Pure: levels and containers in, text out.
  */
 import type { Argb } from './parse';
+import { statBonusText, type ItemStatsRow } from './itemEquipStats';
 
 /** What the stat math reads off the client: levels in Skill order, run energy, worn items and the inventory. */
 export interface StatSource {
@@ -318,6 +319,12 @@ export interface ItemStatSettings {
   theoretical: boolean;
   /** Colours by Positivity (WORSE ... BETTER_UNCAPPED). */
   colours: readonly [Argb, Argb, Argb, Argb, Argb];
+  /** "Equipment stats" (its weight and bonuses tooltip, itemEquipStats.ts); older tapes: the plugin's default, on. */
+  equipment?: boolean;
+  /** "Show weight". */
+  weight?: boolean;
+  /** "Always show base stats". */
+  alwaysBase?: boolean;
 }
 
 export const ITEM_STAT_DEFAULTS: ItemStatSettings = {
@@ -326,6 +333,9 @@ export const ITEM_STAT_DEFAULTS: ItemStatSettings = {
   absolute: true,
   theoretical: false,
   colours: [0xffee3333, 0xffeeeeee, 0xffeeee33, 0xff9cee33, 0xff33ee33],
+  equipment: true,
+  weight: true,
+  alwaysBase: false,
 };
 
 /** String.format("%+d"). */
@@ -359,16 +369,37 @@ export function statChangeLine(s: ItemStatSettings, ch: StatChange): string {
  * The tooltips Item Stats adds for item `id` under the mouse (each a text with </br> between lines),
  * in its order: the stat changes, then the duration. Empty when it adds none.
  */
-export function itemStatTooltips(s: ItemStatSettings | null, id: number, src: StatSource, table: ReadonlyMap<number, Effect>): string[] {
-  if (!s || id < 0 || (!s.relative && !s.absolute && !s.theoretical) || !s.consumable) return [];
+export function itemStatTooltips(
+  s: ItemStatSettings | null,
+  id: number,
+  src: StatSource,
+  table: ReadonlyMap<number, Effect>,
+  equip?: ReadonlyMap<number, ItemStatsRow> | null,
+): string[] {
+  if (!s || id < 0 || (!s.relative && !s.absolute && !s.theoretical)) return [];
   const out: string[] = [];
-  const effect = table.get(id);
-  if (effect) {
-    const lines = effect.calculate(src).map((ch) => statChangeLine(s, ch));
-    if (lines.length) out.push(lines.join('</br>'));
+  if (s.consumable) {
+    const effect = table.get(id);
+    if (effect) {
+      const lines = effect.calculate(src).map((ch) => statChangeLine(s, ch));
+      if (lines.length) out.push(lines.join('</br>'));
+    }
+    const d = durationText(id);
+    if (d) out.push(d);
   }
-  const d = durationText(id);
-  if (d) out.push(d);
+  // Then the weight and equipment bonuses, against what is worn now.
+  const it = s.equipment !== false ? equip?.get(id) : undefined;
+  if (it && equip) {
+    const t = statBonusText(
+      { weight: s.weight !== false, alwaysBase: !!s.alwaysBase, worse: s.colours[WORSE], better: s.colours[BETTER_UNCAPPED] },
+      it,
+      (slot) => {
+        const w = src.worn[slot];
+        return w != null && w >= 0 ? (equip.get(w) ?? null) : null;
+      },
+    );
+    if (t) out.push(t);
+  }
   return out;
 }
 

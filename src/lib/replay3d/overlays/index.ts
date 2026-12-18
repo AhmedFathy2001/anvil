@@ -4,7 +4,8 @@
  */
 import type { ReplayCache } from '../cache';
 import { instancesByTick } from '../instance';
-import { hpHudTimeline, interactingAt, monsterHpTimeline, opponentsByTick } from './health';
+import { hpHudTimeline, hudShowsNpc, interactingAt, monsterHpTimeline, opponentBoxes, opponentsByTick, type OpponentBox } from './health';
+import { varsByTick } from '../vars';
 import type { NpcInfo } from './npcs';
 import { PARAM_DEATH_HIDER_EXCLUDE } from './npcs';
 import { paintOpponentInfo, paintPluginOverlays, type OverlayActor, type OverlayFrame, type OverlayWorld } from './paint';
@@ -45,8 +46,10 @@ export interface PluginOverlays {
   frame(i: number): OverlayFrame;
   /** Opponent Information's opponent on tick `i` from the recorded interacting target; undefined when not recorded. */
   opponent(i: number): string | null | undefined;
-  /** An actor's last health bar seen on or before tick `i` (ratio, scale), as Opponent Information keeps it. */
-  lastBar(key: string, i: number): [number, number] | null;
+  /** Opponent Information's box on tick `i` (health.ts opponentBoxes), following `keyAt` (kept per function given). */
+  opponentBox(i: number, keyAt: (i: number) => string | null): OpponentBox | null;
+  /** hasHpHud from the recorded vars on tick `i` for NPC id `npcId`; undefined when the tape doesn't carry them. */
+  hudShows(i: number, npcId: number): boolean | undefined;
   /** An info box image (`ibi`) decoded, or null while it isn't (or isn't recorded, or there is no DOM). */
   image(key: string): HTMLImageElement | null;
   /** Whether the recording carries the info box image `key` at all (else its name's fallback is drawn). */
@@ -86,6 +89,8 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
   let hubTl: ReturnType<typeof hubTimeline> | null = null;
   let items: ReturnType<typeof groundEntriesByTick> | null = null;
   let opponents: (string | null)[] | null = null;
+  let boxes: { keyAt: (i: number) => string | null; list: (OpponentBox | null)[] } | null = null;
+  let vars: ReturnType<typeof varsByTick> | null = null;
   // Tile Packs' built-in packs, fetched the first time a tick shows any; the tiles on, per settings seen.
   let builtIn: Record<string, { name: string; tiles: PackTile[] }> | null = null;
   let packsAsked = false;
@@ -181,13 +186,13 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
       opponents ??= opponentsByTick(frames) ?? [];
       return opponents.length ? (opponents[clamp(i)] ?? null) : undefined;
     },
-    lastBar(key, i) {
-      for (let k = clamp(i), n = 0; k >= 0 && n < 500; k--, n++) {
-        const acts = frames[k]?.[2];
-        if (!Array.isArray(acts)) continue;
-        for (const a of acts) if (Array.isArray(a) && a[0] === key && typeof a[9] === 'number' && a[9] > 0 && typeof a[8] === 'number') return [a[8], a[9]];
-      }
-      return null;
+    opponentBox(i, keyAt) {
+      if (boxes?.keyAt !== keyAt) boxes = { keyAt, list: opponentBoxes(frames, keyAt) };
+      return boxes.list[clamp(i)] ?? null;
+    },
+    hudShows(i, npcId) {
+      vars ??= varsByTick(frames);
+      return hudShowsNpc(vars[clamp(i)], npcId);
     },
     recorded(key) {
       pngs ??= infoBoxImages(frames);
