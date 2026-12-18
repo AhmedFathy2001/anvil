@@ -38,6 +38,7 @@ import {
   ringDrop,
   streamLive,
   streamOver,
+  joinChatFrom,
   windowPlan,
   type FeedCursor,
   type LiveToken,
@@ -530,7 +531,7 @@ export async function streamFeed(s: StreamRow, q: { cursor: FeedCursor | null; v
     const rows = await db
       .select({ seq: replayStreamBatches.seq, fromMs: replayStreamBatches.fromMs, data: replayStreamBatches.data })
       .from(replayStreamBatches)
-      .where(and(eq(replayStreamBatches.streamId, s.id), gte(replayStreamBatches.seq, plan.fromSeq), lte(replayStreamBatches.fromMs, plan.to)))
+      .where(and(eq(replayStreamBatches.streamId, s.id), gte(replayStreamBatches.seq, joinChatFrom(ring, plan, gate)), lte(replayStreamBatches.fromMs, plan.to)))
       .orderBy(asc(replayStreamBatches.seq))
       .limit(LIVE_WINDOW_MAX_BATCHES);
     const join = assembleWindow(
