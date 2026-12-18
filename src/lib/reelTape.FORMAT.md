@@ -34,6 +34,9 @@ new feature must never need them deleted or recorded again. Old recordings keep 
   - no `cp` or `ci` (older tapes, or no plugin painting chat): chat names and lines draw as recorded, and a
     chat icon number past the cache's mod icons and RuneLite's rank icons draws nothing (`hud/state` applyDrawn,
     `hud/pluginSprites`). The site never paints Anvil flair itself: only what the streamer's chat box drew.
+  - no `ich` (older tapes, or Item Charges Improved off): that plugin's own charges aren't drawn, only its potion doses
+    (`overlays/chargesImproved`). `ich` is [config key, charges, ...] of the keys that changed (all of them on a
+    recording's first tick): readers fold it by key, never replace it (Reel's key frames, `assembleWindow`, the HUD).
   - no `ehv` (older tapes, or Entity Hider off): every actor, projectile and graphic shows (`replay3d/entityHider`).
     Reel sends Entity Hider's verdicts only, never the friend, clan, party or ignore facts behind them; an `eh`
     field (raw facts) is dropped by `scrubPrivate` and never reaches viewers.

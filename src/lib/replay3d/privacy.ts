@@ -7,6 +7,7 @@
 
 import { settingsRef } from './imageRefs';
 import { CHAT_LINE_KEYS, type ChatLineKey } from './chatLines';
+import { cleanCharges } from './overlays/chargesFold';
 
 /** The interface groups each choice covers. */
 export const HIDE_CHOICES = {
@@ -49,11 +50,11 @@ export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui
  * mouse (Item Stats' tooltip); tz: the streamer's UTC offset in minutes (Chat Timestamps' times as their client shows them);
  * ph: boss phase marks (the stats' splits); dr: the map's own objects gone since it loaded, as `dl` lists those that came
  * (the minimap draws both); ehv: Entity Hider's verdicts (who is hidden, never why: replay3d/entityHider); cp: chat lines as the
- * chat box drew them (scrubbed as `chat`: hud/state applyDrawn); ci: the chat icons' images by hash. Never `eh` (an
+ * chat box drew them (scrubbed as `chat`: hud/state applyDrawn); ci: the chat icons' images by hash; ich: Item Charges Improved's charges by its config key (item counts, nothing else). Never `eh` (an
  * unreleased Reel build's raw friend, clan, party and ignore facts), `grp` (the party and instance hashes: co-stream matching only)
  * nor `ov` (the drawn overlays: read at upload for the streamer's note and the staff counts, lib/overlayGaps).
  */
-const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'wsi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz', 'fps', 'dr', 'ehv', 'cp', 'ci']);
+const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'wsi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz', 'fps', 'dr', 'ehv', 'cp', 'ci', 'ich']);
 /** The fields an in-between interface change (`wf`) may carry. */
 const CHANGE_FIELDS = new Set(['cv', 'sl', 'wo', 'pin']);
 const isGroupKey = (k: string) => /^w\d+$/.test(k);
@@ -298,6 +299,17 @@ export function scrubPrivate(
     for (const k of ['grp', 'ov', 'eh'] as const) {
       if (top && k in u) {
         delete u[k];
+        changed = true;
+      }
+    }
+    // Item Charges Improved's charges: well-formed pairs only, a bounded number (overlays/chargesFold), else none.
+    if ('ich' in u) {
+      const c = top ? cleanCharges(u.ich) : null;
+      if (c === null) {
+        delete u.ich;
+        changed = true;
+      } else if (c !== u.ich) {
+        u.ich = c;
         changed = true;
       }
     }

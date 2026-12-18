@@ -8,6 +8,7 @@
 import { regenTimeline } from '../overlays/regen';
 import { framePatch, parseOrbs } from './state';
 import { FIXED_CHARGES, STORED_CHARGES } from '../overlays/itemCharges';
+import { foldCharges, improvedCharge } from '../overlays/chargesImproved';
 import { BAR_ANCHOR_BOTTOM, pluginTimeline, type Argb, type BarMode, type ItemCharges, type PluginSettings, type StatusBars } from '../overlays/parse';
 import { maskSettings } from '../overlays/catalog';
 import { itemStatTimeline, type ItemStatTick } from '../overlays/itemStats';
@@ -31,6 +32,8 @@ export interface HudExtras {
   itemStat?: ItemStatTick;
   /** What the HUD's hub plugins keep this tick, by plugin id (overlays/hubx/hud hubxHudTimeline). */
   hubx?: Readonly<Record<string, unknown>>;
+  /** Item Charges Improved's charges by its config key, as the tape carried them up to this tick (`ich`). */
+  ich?: ReadonlyMap<string, number>;
 }
 
 /** The assets the extras draw with (HudAssets has them). */
@@ -233,6 +236,13 @@ export function drawItemExtras(sf: Surface, a: ExtrasAssets, ex: HudExtras, st: 
     const f = t && a.font(FONT.P11);
     if (t && f) f.draw(sf, t.text, x - 1, y + 15, rgbOf(t.colour), 0x000000, alphaOf(t.colour));
   }
+  // Item Charges Improved: its own charges at the item's bottom left (RuneLite's small font, shadowed), in the
+  // inventory, worn equipment and bank, as its overlay draws them.
+  if (charges?.improved && (inv || group === EQUIPMENT_GROUP || group === BANK_GROUP)) {
+    const t = improvedCharge(id, ex.ich);
+    const f = t && a.font(FONT.P11);
+    if (t && f) f.draw(sf, t.text, x, y + 32, t.colour, 0x000000);
+  }
   if (inv) hubxItemExtras(sf, a, ex, id, qty, x, y, outlineOf);
   if (pouch && pouch.mode !== 'MOUSE_HOVER' && POUCH_IDS.has(id) && (inv || group === BANK_GROUP)) {
     const f = a.font(FONT.P11);
@@ -394,9 +404,14 @@ export function hudExtrasTimeline(frames: readonly (readonly unknown[])[]): HudE
   }
   const stats = tl.some((t) => t.settings.itemStats) ? itemStatTimeline(frames) : null;
   const hubx = hubxHudTimeline(frames, (j) => tl[Math.min(j, tl.length - 1)].settings.hubx);
+  // Item Charges Improved's charges, folded tick by tick (each tick carries only those that changed).
+  let ich: ReadonlyMap<string, number> = new Map();
+  const ichAt = tl.some((t) => t.settings.charges?.improved)
+    ? frames.map((f) => (ich = foldCharges(ich, (framePatch(f) as { ich?: unknown } | undefined)?.ich)))
+    : null;
   return tl.map((t, i) => {
     const hits = frames[i]?.[3];
     if (Array.isArray(hits) && hits.some((h) => Array.isArray(h) && h[0] === 'me')) last = i;
-    return { settings: t.settings, sinceHit: i - last, ...(regen && wantsRegen(t.settings) ? { regen: regen[i] } : {}), ...(stats && t.settings.itemStats ? { itemStat: stats[i] } : {}), ...(hubx ? { hubx: hubx[i] } : {}) };
+    return { settings: t.settings, sinceHit: i - last, ...(regen && wantsRegen(t.settings) ? { regen: regen[i] } : {}), ...(stats && t.settings.itemStats ? { itemStat: stats[i] } : {}), ...(hubx ? { hubx: hubx[i] } : {}), ...(ichAt?.[i]?.size ? { ich: ichAt[i] } : {}) };
   });
 }
