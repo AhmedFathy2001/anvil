@@ -1,6 +1,6 @@
 {
   "source": "https://oldschool.runescape.wiki/w/Combat_Achievements/All_tasks (Bucket: combat_achievement)",
-  "generatedAt": "2026-10-22T04:58:00.476Z",
+  "generatedAt": "2026-12-18T12:59:08.183Z",
   "taskCount": 655,
   "tiers": [
     "Easy",
@@ -3864,7 +3864,7 @@
       "name": "Chompington",
       "monster": "Tombs of Amascut",
       "tier": "Master",
-      "type": "Mechanical",
+      "type": "Restriction",
       "description": "Defeat Zebak using only melee attacks and without dying yourself."
     },
     {

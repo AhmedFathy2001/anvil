@@ -1,6 +1,6 @@
 {
   "source": "https://oldschool.runescape.wiki/w/Special:Bucket/infobox_monster",
-  "generatedAt": "2026-12-04",
+  "generatedAt": "2026-12-18",
   "note": "Slayer task groups and their monsters. Names are in-game names (wiki disambiguation stripped), which is what a kill tile matches against. Rebuild with `npm run data:slayer`.",
   "categoryCount": 121,
   "monsterCount": 654,
@@ -3626,7 +3626,7 @@
       ]
     },
     {
-      "label": "Vampyres'\"`UNIQ--ref-00000003-QINU`\"'",
+      "label": "Vampyres'\"`UNIQ--ref-000000AC-QINU`\"'",
       "monsters": [
         {
           "name": "Vanstrom Klause",
