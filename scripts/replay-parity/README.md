@@ -17,6 +17,9 @@ checkouts (`REPLAY_PARITY_CORPUS` or `--corpus` to move it).
   joining viewer sees them) and saved fixtures (`../replay-fixtures/<name>/NNNN.gz`).
 - Keeps at most `--per-case` captures per tape and capture session, spread over the map regions
   visited (at least 2 each), hard linked into `captures/`.
+- Keeps the RuneLite settings the session tapes name by hash (`{"$rl": hash}`) in `settings.json`
+  (read only, from `replay_settings`); `run.mts` puts them into each case's tape as the site's player
+  does. Without them every plugin setting is its default (info box wrap, fonts, overlay places).
 - Writes `manifest.json` (cases, frames, area per frame, tapes with no captures, captures with no
   tape) and `regions.jpg`, one capture per map region. Name areas by hand in `labels.json`
   (`"<region>"`, `"<region>:<plane>"` or `"<tape>@<epochMs>"` keys); rerun with `--no-fetch` to apply.
@@ -27,7 +30,9 @@ checkouts (`REPLAY_PARITY_CORPUS` or `--corpus` to move it).
     REPLAY_COMPARE_CHROMIUM=~/.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell \
     npx tsx scripts/replay-parity/run.mts --site <checkout> --label <name> [--workers 2] [--max-frames N] [--cases s33,ring-]
 
-(Both env vars default to those paths.) Each case is drawn by the checkout's own
+(Both env vars default to those paths.) The info box images a tape names by hash (`/api/replays/img/<hash>`)
+come from the cache origin like the game files, kept in `.netcache`; each still waits for them to load
+and draws again. Each case is drawn by the checkout's own
 `scripts/replay-compare/run.mts` (headless, one page, nice 19), then scored here, so runs of different
 checkouts are scored by the same code. `--workers` is cases at once, at most 4. A full run of the
 current corpus (368 frames) takes about half an hour at 2 workers.
