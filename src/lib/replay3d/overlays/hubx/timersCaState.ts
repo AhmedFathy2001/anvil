@@ -7,7 +7,11 @@
  * The plugin's events come from the tape: an NPC key new on a tick is its NpcSpawned, one gone its NpcDespawned,
  * the same key with another id its NpcChanged, another animation on the same key its AnimationChanged, a hit on
  * an NPC (the frame's hits) its HitsplatApplied, the seer's overhead text the Hueycoatl's read, a chat line its
- * ChatMessage (a tick's chat rides on the frame after it). Within a tick these all come before GameTick, as in
+ * ChatMessage (a tick's chat rides on the frame after it). Newer Reel adds what has no trace in the scene: the game
+ * state's steps (`gsn`, GameStateChanged: Vardorvis stops on any, every boss on the login screen), the client making
+ * animation 11700 (`pan`, the Hueycoatl's PostAnimation) and the NPCs that died (`ad`, ActorDeath: Vorkath's isDead).
+ * Older tapes stand in for those as before: a live pause tick (`pz`), animation 11700 on a Hueycoatl, Vorkath's
+ * health bar at 0. Within a tick these all come before GameTick, as in
  * the client. GameTick subscribers run by priority, then by class name (com.TimersCA.Bosses.* before
  * TimersCAPlugin): Yama (100) and Hydra (10), then the other bosses' own, then the plugin's, then Vorkath's (-10).
  *
@@ -22,6 +26,7 @@
  * the first minion phase), since the count of phases before isn't held.
  */
 import { parseInstance, rotateTile, chunkAt, type InstanceTemplate } from '../../instance';
+import { gameStateCounts, gameStateSteps, type GameStateCounts } from './gameStates';
 
 export type TimersCaBoss =
   | 'duke'
@@ -145,7 +150,10 @@ const HYDRA_NAMED = new Set([8615, 8616, 8617, 8618, 8619, 8620, 8621, 8622, 863
 const SEER = 14008;
 const HUEY_ALIVE = 14009;
 const HUEY_DEAD = 14012;
-/** The ids an animation 11700 (the Hueycoatl's PostAnimation) is looked for on: the Hueycoatl's. */
+/**
+ * Animation 11700: the plugin splits the Hueycoatl's head off when the client makes it (PostAnimation, `pan` counts
+ * those). Older tapes: when a Hueycoatl id starts it (the client makes it the first time it is played).
+ */
 const HUEY_IDS = new Set([14009, 14010, 14011, 14012]);
 const HUEY_HEAD = 11700;
 const HUEY_START_TEXT = "Let's convince that beastie to move!";
@@ -254,7 +262,11 @@ export interface TcaState {
     hp: number | null;
   };
   zulrah: { anim: number | null };
-  vorkath: { key: string | null };
+  /** key: the NPC the plugin holds; dead: the Vorkath ids' NPCs whose isDead is set (died, no health over 0 since). */
+  vorkath: { key: string | null; dead: string[] };
+  /** The game state counts (`gsn`) and animation 11700's (`pan`) as last seen; null: the tape has none (older Reel). */
+  gsn: GameStateCounts | null;
+  pan: number | null;
   hydra: { inRoom: boolean };
   huey: { text: string | null; onTail: boolean; tail: string | null; head: string | null; headStart: number | null };
   araxxor: { region: number; fresh: boolean; startCA: number | null; anim: number | null; ca: string | null; at5: string | null; at6: string | null; kills: number | null; counting: boolean };
@@ -281,7 +293,9 @@ export function freshTcaState(): TcaState {
     duke: { revive: 0, dukeStart: null, prep: null, duke: null, onPrep: false, dead: false },
     yama: { key: null, phase: 0, minion: 0, phaseTimes: [], minionTimes: [], phaseStart: [], minionStart: [], current: null, last: null, hp: null },
     zulrah: { anim: null },
-    vorkath: { key: null },
+    vorkath: { key: null, dead: [] },
+    gsn: null,
+    pan: null,
     hydra: { inRoom: false },
     huey: { text: null, onTail: false, tail: null, head: null, headStart: null },
     araxxor: { region: -1, fresh: false, startCA: null, anim: null, ca: null, at5: null, at6: null, kills: null, counting: false },
@@ -300,6 +314,7 @@ export function readTcaState(v: unknown): TcaState | null {
   // Copied so the tape's own object is never changed; a boss missing (an older state) starts fresh.
   const out = structuredClone({ ...base, ...s }) as TcaState;
   for (const k of TCA_BOSSES) if (!out.b[k]) out.b[k] = common();
+  if (!out.vorkath || !Array.isArray(out.vorkath.dead)) out.vorkath = { key: out.vorkath?.key ?? null, dead: [] };
   return out;
 }
 
@@ -394,6 +409,13 @@ export class TcaMachine {
     this.region = region;
     const ux = uiOf(f);
     const paused = ux != null && typeof ux.pz === 'number' && ux.pz > 0;
+    // GameStateChanged since the last tick (gsn), and the client making animation 11700 (pan).
+    const counts = gameStateCounts(ux);
+    const steps = counts ? gameStateSteps(s.gsn, counts) : null;
+    if (counts) s.gsn = counts;
+    const pan = typeof ux?.pan === 'number' && Number.isSafeInteger(ux.pan) ? ux.pan : null;
+    const head = pan != null && s.pan != null && pan > s.pan;
+    if (pan != null) s.pan = pan;
 
     if (!s.begun) {
       // The tape's first tick: who is there was there before it. What the plugin held of them isn't known.
@@ -405,7 +427,10 @@ export class TcaMachine {
         if (ux!.pz === 1) for (const k of TCA_BOSSES) s.b[k].on = false;
         s.b.vardorvis.on = false;
       }
-      this.events(rows, prev, now, f, next, anim, p);
+      // TimersCAPlugin: the login screen stops every boss; Vardorvis: any state but LOGGED_IN.
+      if (steps?.login) for (const k of TCA_BOSSES) s.b[k].on = false;
+      if (steps?.left) s.b.vardorvis.on = false;
+      this.events(rows, prev, now, f, next, anim, p, head);
     }
     s.prev = rows.map((r) => [r[0] as string, r[1] as number, anim(r)]);
     // Yama's health bar as last seen.
@@ -454,6 +479,7 @@ export class TcaMachine {
     next: readonly unknown[] | undefined,
     anim: (r: Row) => number,
     p: [number, number, number] | null,
+    head: boolean,
   ): void {
     const s = this.s;
     const t = s.t;
@@ -479,6 +505,8 @@ export class TcaMachine {
       }
       if (id === VARDORVIS) b.vardorvis.on = false;
       if (MUSPAH_IDS.has(id)) b.muspah.on = false;
+      // Gone, its NPC with it: one that comes back is a new NPC, not dead.
+      if (VORKATH_IDS.has(id)) s.vorkath.dead = s.vorkath.dead.filter((k) => k !== key);
       if (VORKATH_IDS.has(id)) b.vorkath.on = false;
       if (DUSK_NAMED.has(id)) b.grotesque.on = false;
       if (HYDRA_NAMED.has(id)) b.hydra.on = false;
@@ -514,6 +542,17 @@ export class TcaMachine {
       }
       if (was[0] !== id) this.npcChanged(was[0], id, r);
       if (was[1] !== anim(r)) this.animChanged(r, anim(r));
+    }
+    // Animation 11700 made (PostAnimation): the Hueycoatl's head.
+    if (head) this.hueyHead(t);
+    // Deaths (ActorDeath) of the Vorkath ids' NPCs set their isDead; a health bar over 0 since clears it.
+    if (s.gsn != null) {
+      const died = new Set<string>();
+      const ad = uiOf(f)?.ad;
+      if (Array.isArray(ad)) for (const k of ad) if (typeof k === 'string' && VORKATH_IDS.has(now.get(k)?.[1] as number)) died.add(k);
+      const dead = s.vorkath.dead.filter((k) => died.has(k) || !(typeof now.get(k)?.[8] === 'number' && (now.get(k)![8] as number) > 0));
+      for (const k of died) if (!dead.includes(k)) dead.push(k);
+      s.vorkath.dead = dead;
     }
     // Hits on Vardorvis (HitsplatApplied).
     const hits = Array.isArray(f[3]) ? (f[3] as unknown[]) : [];
@@ -604,15 +643,20 @@ export class TcaMachine {
       }
       x.anim = a;
     }
-    if (HUEY_IDS.has(id) && a === HUEY_HEAD) {
-      const h = s.huey;
-      h.onTail = false;
-      h.headStart = t;
-      // The head up in a fight from before the tape: its own clock starts here.
-      if (!s.b.hueycoatl.known) {
-        s.b.hueycoatl.known = true;
-        s.b.hueycoatl.on = true;
-      }
+    // Older tapes (no `pan`): the animation starting on a Hueycoatl stands for the client making it.
+    if (s.pan == null && HUEY_IDS.has(id) && a === HUEY_HEAD) this.hueyHead(t);
+  }
+
+  /** Hueycoatl.onPostAnimation (11700): the body's split ends, the head's starts. */
+  private hueyHead(t: number): void {
+    const s = this.s;
+    const h = s.huey;
+    h.onTail = false;
+    h.headStart = t;
+    // The head up in a fight from before the tape: its own clock starts here.
+    if (!s.b.hueycoatl.known) {
+      s.b.hueycoatl.known = true;
+      s.b.hueycoatl.on = true;
     }
   }
 
@@ -698,10 +742,14 @@ export class TcaMachine {
       s.lastIn = t;
       this.updateTime(actual, t, region);
     }
-    // Vorkath (-10): dead, its clock stops from the next tick.
+    // Vorkath (-10): dead (isDead), its clock stops from the next tick. Older tapes: his health bar at 0.
     if (s.vorkath.key) {
-      const v = rows.find((r) => r[0] === s.vorkath.key);
-      if (v && v[8] === 0) b.vorkath.on = false;
+      if (s.gsn != null) {
+        if (s.vorkath.dead.includes(s.vorkath.key)) b.vorkath.on = false;
+      } else {
+        const v = rows.find((r) => r[0] === s.vorkath.key);
+        if (v && v[8] === 0) b.vorkath.on = false;
+      }
     }
   }
 

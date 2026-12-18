@@ -17,7 +17,8 @@
  *
  * Layout: tapes/<tape>/{chunks.json,session.json}, captures/<capture>/<epochMs>.{png,json} (hard
  * links where possible), manifest.json, labels.json (area names by map region, edited by hand: kept
- * across rebuilds), .netcache (game files, shared by every run).
+ * across rebuilds), settings.json (the RuneLite settings session tapes name by hash), .netcache (game
+ * files and info box images, shared by every run).
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -28,7 +29,7 @@ import { gunzipSync } from "node:zlib";
 import sharp from "sharp";
 
 import { decodeTape, tapeVersion } from "../../src/lib/reelTape.ts";
-import { argOf, argsOf, CORPUS_DEFAULT, type Manifest, type CaseEntry, type FrameEntry } from "./common.mts";
+import { argOf, argsOf, CORPUS_DEFAULT, SETTINGS_FILE, settingsHashes, type Manifest, type CaseEntry, type FrameEntry } from "./common.mts";
 
 const argv = process.argv.slice(2);
 const CORPUS = path.resolve(argOf(argv, "--corpus") ?? CORPUS_DEFAULT);
@@ -194,6 +195,36 @@ for (const id of fs.readdirSync(path.join(CORPUS, "tapes"))) {
   const kind: Tape["kind"] = id.startsWith("ring-") ? "ring" : id.startsWith("fx-") ? "fixture" : "session";
   if (kind !== "session") continue;
   tapes.push({ id, num: s.id, kind, source: s.source ?? `beta replay_sessions ${s.id}`, raid: s.raid ?? null, ...span(readTape(id)) });
+}
+
+// ── settings the session tapes name by hash ─────────────────────────────────────────────────
+
+// A v2 tape names RuneLite's settings by hash (`{"$rl": hash}`, lib/reelTape); the site's player puts
+// the stored value in (lib/studio/sessionLoader withSettings). Without them every plugin setting falls
+// back to its default (info box wrap, fonts, overlay places, Opponent Information...), so the values are
+// kept in settings.json (hash -> value) and run.mts puts them in. Read only, as the tapes are.
+if (FETCH) {
+  const file = path.join(CORPUS, SETTINGS_FILE);
+  const held: Record<string, unknown> = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {};
+  const want = new Set<string>();
+  for (const t of tapes) for (const h of settingsHashes(readTape(t.id))) if (!(h in held)) want.add(h);
+  if (want.size) {
+    const list = [...want].filter((h) => /^[0-9a-f]{64}$/.test(h));
+    const rows = sql(`select distinct on (hash) hash || '|' || encode(value, 'base64') || '#' from replay_settings where hash in (${list.map((h) => `'${h}'`).join(",")}) order by hash;`)
+      .replace(/\s+/g, "")
+      .split("#")
+      .filter(Boolean)
+      .map((x) => x.split("|"));
+    for (const [h, b64] of rows) {
+      try {
+        held[h] = JSON.parse(gunzipSync(Buffer.from(b64, "base64")).toString("utf8"));
+      } catch {
+        console.warn(`settings ${h}: unreadable`);
+      }
+    }
+    fs.writeFileSync(file, JSON.stringify(held));
+    console.log(`settings: ${rows.length} of ${want.size} new values from beta (${Object.keys(held).length} held)`);
+  }
 }
 
 // ── tapes: live ring dumps ──────────────────────────────────────────────────────────────────

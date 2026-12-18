@@ -62,3 +62,50 @@ export const groupOf = (region: string): Group | null =>
 
 /** How far a region is from the real frame: 0 same, higher worse (1 - SSIM plus the mismatch share). */
 export const gapOf = (s: { ssim: number; mismatch: number }) => 1 - s.ssim + s.mismatch;
+
+/** The corpus file holding the RuneLite settings session tapes name by hash (hash -> value). */
+export const SETTINGS_FILE = "settings.json";
+
+type LooseChunk = { frames?: unknown };
+const refOf = (ui: unknown): string | null => {
+  if (!ui || typeof ui !== "object" || Array.isArray(ui)) return null;
+  const rl = (ui as Record<string, unknown>).rl;
+  if (!rl || typeof rl !== "object" || Array.isArray(rl)) return null;
+  const keys = Object.keys(rl);
+  const h = (rl as Record<string, unknown>).$rl;
+  return keys.length === 1 && typeof h === "string" ? h : null;
+};
+
+/** The settings hashes a tape's chunks name (`{"$rl": hash}`, lib/reelTape). */
+export function settingsHashes(chunks: readonly LooseChunk[]): Set<string> {
+  const out = new Set<string>();
+  for (const c of chunks)
+    if (Array.isArray(c.frames))
+      for (const f of c.frames) {
+        const h = Array.isArray(f) ? refOf(f[5]) : null;
+        if (h) out.add(h);
+      }
+  return out;
+}
+
+/**
+ * A tape's chunks with the settings they name put in, as the site's player does (lib/studio/sessionLoader
+ * withSettings): a value not held is taken out, so the settings stay as they were. Null when it names none.
+ */
+export function withSettings<T extends LooseChunk>(chunks: readonly T[], values: Readonly<Record<string, unknown>>): T[] | null {
+  if (!settingsHashes(chunks).size) return null;
+  return chunks.map((c) => {
+    if (!Array.isArray(c.frames)) return c;
+    const frames = (c.frames as unknown[]).map((f) => {
+      const h = Array.isArray(f) ? refOf(f[5]) : null;
+      if (!h) return f;
+      const u = { ...(f as unknown[])[5] as Record<string, unknown> };
+      if (h in values) u.rl = values[h];
+      else delete u.rl;
+      const g = [...(f as unknown[])];
+      g[5] = u;
+      return g;
+    });
+    return { ...c, frames };
+  });
+}

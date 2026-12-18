@@ -14,6 +14,7 @@ import Replay3DViewer, { type ViewerScene } from "@/components/Replay3DViewer";
 import { clientSize } from "@/lib/replay3d/clientFrame";
 import { holdLiveLoop } from "@/lib/replay3d/export/clip";
 import { pageFonts } from "@/lib/replay3d/overlay";
+import { overlayImagesSettled } from "@/lib/replay3d/overlays";
 import { paintSegment } from "@/lib/studio/compose";
 import { DEFAULT_LOOK } from "@/lib/studio/effects";
 import { sourceOf } from "@/lib/studio/sources";
@@ -106,7 +107,7 @@ async function still(w: number, h: number, ms: number): Promise<string | null> {
   const undo = holdLiveLoop(src.renderer);
   const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 500);
   lastActors = [];
-  try {
+  const draw = () => {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, w, h);
     paintSegment(
@@ -121,6 +122,14 @@ async function still(w: number, h: number, ms: number): Promise<string | null> {
       { canvas: null },
       { mouse: true },
     );
+  };
+  try {
+    draw();
+    // Info box images load as they are first asked for (the draw above asked): wait for them, then
+    // draw again, else a box first seen at this still comes out without its image. The live player
+    // draws every frame and so never waits.
+    await overlayImagesSettled();
+    draw();
     // The actors the renderer holds at that moment: key, whether it has a model, whether it is shown.
     for (const [key, a] of src.renderer.actors) {
       let shown = a.root.visible;
