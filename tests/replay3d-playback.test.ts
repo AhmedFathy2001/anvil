@@ -451,3 +451,25 @@ test('hitsplat types: opcode 12 is the full-actor rule', () => {
   assert.equal(decodeHitsplat(new Int8Array([0])).replace, -1);
   assert.equal(decodeHitsplat(new Int8Array([12, 1, 0])).replace, 1);
 });
+
+test("Yama's wave (spot 3278) plays on through the throne's id change: one start, no jump, gone after its last tick", () => {
+  // Session 30 (stream 12): the throne's row as recorded, 124 (Yama on his throne) to 14157 (the empty throne) on the
+  // wave's last tick, the spot's frame 30 cycles on each tick.
+  const wave = [[3278, 0, 0, 1], [3278, 0, -30, 31], [3278, 0, -60, 61], [3278, 0, -90, 91], [3278, 0, -120, 121]];
+  const row = (i: number) => {
+    const r = N('throne', 6000, 6000, null, [-1, i < wave.length ? [wave[i]] : []]) as unknown as unknown[];
+    r[1] = i === 4 ? 14157 : 124;
+    return r;
+  };
+  const frames = Array.from({ length: 7 }, (_, i) => [i * 600, 0, [row(i)], [], [], null, 1000 + i * 30]) as unknown as [number, number, ReplayActor[], unknown[], unknown[]][];
+  const lengths = Array.from({ length: 150 }, () => 1);
+  const spotTiming = (id: number) => (id === 3278 ? seq(lengths) : undefined);
+  const tl = buildTimeline(frames, () => undefined, () => 151 * 20, { spotTiming });
+  const s = tl.tracks.get('throne')!.samples;
+  const starts = s.slice(0, 5).map((x) => x!.spots[0]?.start);
+  assert.deepEqual(new Set(starts).size, 1, 'one start the whole wave, the id change included');
+  const at = (ms: number) => actorStateAt(tl, tl.tracks.get('throne')!, ms, () => undefined, spotTiming)!;
+  const frameAt = [0, 300, 600, 1500, 2400, 2700].map((ms) => at(ms).spots[0]?.frame);
+  for (let k = 1; k < frameAt.length; k++) assert.ok(frameAt[k]! > frameAt[k - 1]!, `frames climb: ${frameAt}`);
+  assert.equal(at(3000).spots.length, 0, 'gone once the client stopped showing it');
+});

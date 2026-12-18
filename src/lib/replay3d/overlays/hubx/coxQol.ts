@@ -110,6 +110,18 @@ const gfxOf = (f: TapeFrame): number[][] => {
 
 const OVERLOAD_MSG = /has received: 1 x overload \(\+\)\(4\)\.$/;
 
+/**
+ * Reel's `cxt` [ms, running] on a tape's first tick: when the last message that starts (1) or stops (0) the instance
+ * timer came, though the line itself came before the tape (a recording or live join begun after "Inviting party...").
+ * Read as that message, timed: the first tick's own chat lines come after it and agree with it or are newer.
+ */
+function timerFact(f: TapeFrame): [number, string, string, number][] {
+  const u = f[5];
+  const c = u && typeof u === 'object' && !Array.isArray(u) ? (u as { cxt?: unknown }).cxt : null;
+  if (!Array.isArray(c) || typeof c[0] !== 'number' || !Number.isFinite(c[0]) || (c[1] !== 0 && c[1] !== 1)) return [];
+  return [[0, '', c[1] === 1 ? 'Inviting party...' : 'The raid has begun!', c[0]]];
+}
+
 /** The plugin's memory per tick, from the tape. */
 export function coxQolTimeline(frames: readonly TapeFrame[]): CoxQolTick[] {
   const inst = instancesByTick(frames as readonly (readonly unknown[])[]);
@@ -145,7 +157,7 @@ export function coxQolTimeline(frames: readonly TapeFrame[]): CoxQolTick[] {
       olmPhase = '';
     }
     wasRaid = inRaid;
-    for (const line of chatOf(f)) {
+    for (const line of i === 0 ? [...timerFact(f), ...chatOf(f)] : chatOf(f)) {
       const m = standardize(line[2]);
       // A line from before the first frame (a window's or live viewer's buffer cut): the ticks it has run since.
       const before = i === 0 ? ticksBefore(frames, line, true) : 0;

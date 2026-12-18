@@ -46,6 +46,13 @@ new feature must never need them deleted or recorded again. Old recordings keep 
   - no last element on an interface item (`[2, x, y, id, qty, qmode]` or with its 4-number clip, 6 or 10 long): it
     draws opaque. A 7th or 11th is the widget's opacity (0 opaque to 255 clear), sent only when it isn't 0: the
     collection log fades the items not yet obtained (`replay3d/hud/state` parseUiItems, `hud/draw` drawItem).
+  - no `cxt` (older tapes, or no CoX QoL timer message since Reel started): CoX QoL's instance timer starts only on
+    a message the tape itself holds. `cxt` is [ms, running]: the frame time of the last message that starts (1,
+    "Inviting party...") or stops (0, "The raid has begun!" and the like) it, never the line. Sent on change, so key
+    frames carry it; read on a tape's first tick as that message, timed (`overlays/hubx/coxQol` timerFact).
+  - no `tca` on a window's first tick (a stored tape never has it: `assembleWindow` adds it): Timers CA starts from
+    nothing at the window's start. With it, the plugin's memory as the ticks held before the window left it
+    (`overlays/hubx/timersCaState` timersCaLead), so a fight already on keeps its start. Derived, never stored by Reel.
   - no `mus` (older tapes): nothing to follow, so a replay or stream opens at the viewer's own sound settings;
     with it, it opens at the player's in-game volumes and muted while their effects and area sounds (or master)
     were at 0, until the viewer touches a sound control (`replay3d/audio/prefs` follow).
