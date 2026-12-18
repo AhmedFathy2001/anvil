@@ -123,7 +123,8 @@ export class ViewHub {
   add(client: PushClient): () => void {
     const sc = client.scope;
     // A Reel socket is in no room but its character's, never a board, team or feed. It is among its
-    // person's clients only for {"t":"me"} (tellPeople; its ticket carries `me` and none of rows, flair, feed or notice).
+    // person's clients only for {"t":"me"} (tellPeople; its ticket carries `me` and none of rows, flair,
+    // feed or notice) and {"t":"look"} aimed at its person (deliverRows: it reads its config again).
     if (sc.reel != null) {
       const reel = sc.reel;
       addTo(this.reels, reel, client);
@@ -226,10 +227,12 @@ export class ViewHub {
     let bare: string | null | undefined;
     const bareText = () => (bare !== undefined ? bare : (bare = notice.m.t === 'rowsreact' ? null : JSON.stringify(withoutReacts(notice.m))));
     const sent = new Set<PushClient>();
+    const look = notice.m.t === 'look' && notice.e == null;
     const send = (set: Set<PushClient> | undefined, room = false) => {
       for (const c of set ?? []) {
-        // Only a plugin that said it reads rows: an older one would log a warning for each.
-        if (sent.has(c) || !c.scope.rows) continue;
+        // Only a plugin that said it reads rows: an older one would log a warning for each. A Reel socket
+        // takes a look change aimed at its person (it reads /api/reel/config again), never a row.
+        if (sent.has(c) || !(c.scope.rows || (look && c.scope.reel != null))) continue;
         sent.add(c);
         const out = room && notice.rx && !seatedOn(c.scope, notice.e!) ? bareText() : text;
         if (out != null) c.send(out);

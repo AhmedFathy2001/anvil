@@ -6,13 +6,14 @@
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { acceptPluginClients, acceptedPluginClients, BOTH, pluginClientAllowed, readPluginClient, REEL_ONLY } from '../src/lib/pluginClient.ts';
 import { claimSubject, judgeClaim, SAME_OCCURRENCE_MS, type ClaimRow } from '../src/lib/eventClaimRules.ts';
 import { clipOnlyMoments, eventAsMoment, fmtTime, readEvents, MAX_EVENTS } from '../src/lib/pluginEventRules.ts';
-import { reelConfig } from '../src/lib/reelConfig.ts';
+import { reelConfig, reelOwnerId } from '../src/lib/reelConfig.ts';
 import { CLIP_DEFAULTS, planClips } from '../src/lib/clipRules.ts';
 import { REEL_CHAT_MAX, parseReel, plainChat, reelChatNotice, reelNotice } from '../src/lib/push/reelWire.ts';
 import { signTicket, ticketKey, verifyTicket } from '../src/lib/push/ticket.ts';
@@ -199,6 +200,32 @@ test('clip orders reach only that character’s Reel sockets, never an Anvil soc
   assert.equal(got.reel.length, 1);
   hub.tellPeople([7]);
   assert.equal(got.reel.at(-1), '{"t":"me"}');
+});
+
+test('a look change aimed at a person reaches their Reel sockets too, and no row ever does', () => {
+  const hub = new ViewHub({ fetchView: async () => null, later: () => () => {} });
+  const got: Record<string, string[]> = { reel: [], anvil: [], oldAnvil: [], otherReel: [] };
+  const sock = (name: string, userId: number, scope: object) => ({ scope: { userId, eventIds: [], teamId: null, ...scope }, send: (m: string) => got[name].push(m) });
+  hub.add(sock('reel', 7, { reel: 42, me: true }));
+  hub.add(sock('anvil', 7, { rows: true, me: true }));
+  hub.add(sock('oldAnvil', 7, { me: true }));
+  hub.add(sock('otherReel', 8, { reel: 43, me: true }));
+  hub.deliverRows({ u: [7], m: { t: 'look' } });
+  assert.deepEqual(got.reel, ['{"t":"look"}']);
+  assert.deepEqual(got.anvil, ['{"t":"look"}']);
+  assert.equal(got.oldAnvil.length + got.otherReel.length, 0, 'not a plugin that reads no rows, not someone else');
+  hub.deliverRows({ u: [7], m: { t: 'rows', rows: [] } });
+  assert.equal(got.reel.length, 1, 'a Reel socket hears no panel rows');
+  assert.equal(got.anvil.length, 2);
+});
+
+test('Reel’s owner id: stable per person, different across people and secrets, not the user id', () => {
+  const a = reelOwnerId(7, 'secret-a');
+  assert.match(a, /^[0-9a-f]{16}$/);
+  assert.equal(reelOwnerId(7, 'secret-a'), a, 'the same for every sign-in');
+  assert.notEqual(reelOwnerId(8, 'secret-a'), a);
+  assert.notEqual(reelOwnerId(7, 'secret-b'), a, 'keyed by the server secret');
+  assert.notEqual(a, createHash('sha256').update('7').digest('hex').slice(0, 16), 'not a plain hash anyone could rebuild');
 });
 
 test('no orders, no notice; and only a well-formed reel payload is read', () => {

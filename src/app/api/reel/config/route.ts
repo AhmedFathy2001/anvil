@@ -5,7 +5,8 @@ import { getNotifyPrefs, setNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { acceptPluginClients, REEL_ONLY } from '@/lib/pluginClient';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
-import { reelConfig, reelConfigOff } from '@/lib/reelConfig';
+import { reelConfig, reelConfigOff, reelOwnerId } from '@/lib/reelConfig';
+import { requireSecret } from '@/lib/env';
 import { recordingOn } from '@/lib/recordingSwitch';
 import { discoverTip } from '@/lib/reelBrowseRules';
 import { db } from '@/db';
@@ -36,6 +37,8 @@ export const dynamic = 'force-dynamic';
  *
  * Either way GET carries `look` (lib/chatLook reelChatLook): the person's in-game chat look from
  * /settings, the same one Anvil's brief hands the Anvil plugin, so Reel's "[Anvil Reel]" lines match.
+ * And `owner` (lib/reelConfig reelOwnerId): a stable, non-reversible id for this person, which Reel keeps
+ * beside its tapes and clips so a later sign-in still knows them as this person's.
  */
 export async function GET(request: Request) {
   acceptPluginClients(request, REEL_ONLY);
@@ -56,8 +59,9 @@ export async function GET(request: Request) {
   const look = chatPrefs ? reelChatLook(effectiveLook(chatPrefs, supporter?.tier.id ?? null)) : { palette: 'anvil' as const };
   const mine = character != null && character.userId === user.userId;
   const day = Math.floor(Date.now() / 86_400_000);
+  const owner = reelOwnerId(user.userId, requireSecret('ADMIN_SESSION_SECRET', 'dev-admin-secret'));
   // Off: no push host either, so Reel opens no socket for clip orders; the Discover line has no live or voice tip.
-  if (!open) return NextResponse.json({ ...reelConfigOff(mine), push: false, tip: discoverTip(anvil.length > 0, day, false), look }, { headers: { 'Cache-Control': 'no-store' } });
+  if (!open) return NextResponse.json({ ...reelConfigOff(mine), push: false, tip: discoverTip(anvil.length > 0, day, false), look, owner }, { headers: { 'Cache-Control': 'no-store' } });
   const host = pushEnabled() ? pushHost() : null;
   return NextResponse.json(
     {
@@ -67,6 +71,7 @@ export async function GET(request: Request) {
       ...(host ? { pushHost: host } : {}),
       tip: discoverTip(anvil.length > 0, day),
       look,
+      owner,
     },
     { headers: { 'Cache-Control': 'no-store' } },
   );
