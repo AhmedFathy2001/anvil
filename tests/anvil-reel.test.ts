@@ -214,6 +214,7 @@ test('every route Anvil Reel calls takes its token, and no other plugin route do
     'src/app/api/plugin/clip/route.ts',
     'src/app/api/plugin/replay/route.ts',
     'src/app/api/plugin/replay/asset/route.ts',
+    'src/app/api/plugin/replay/poster/route.ts',
     'src/app/api/plugin/push/ticket/route.ts',
     'src/app/api/reel/config/route.ts',
     'src/app/api/plugin/clips/missed/route.ts',
