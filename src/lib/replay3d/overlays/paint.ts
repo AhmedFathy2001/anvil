@@ -59,6 +59,11 @@ export interface OverlayWorld {
   sprite?(id: number): SpriteFrame | null;
   /** The map's locs with these ids as the scene draws them (three/locShapes), found once per map and id set. */
   locShapes?(ids: ReadonlySet<number>): readonly LocShape[];
+  /**
+   * The type a multiloc shows with the vars in force now (ObjectComposition.getImpostor: -1 when it shows none), the id
+   * itself for a plain loc, or null when the recording doesn't carry the var it is picked by (not known).
+   */
+  variant?(id: number): number | null;
 }
 
 /** What else a frame's overlays need: the instance in force, Monster HP's health per NPC, the boss hud. */

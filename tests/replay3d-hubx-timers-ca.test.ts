@@ -96,6 +96,10 @@ interface Tick {
   hits?: string[];
   chat?: string;
   pz?: number;
+  /** Newer Reel: game state counts, animation 11700's count, NPCs that died this tick. */
+  gsn?: [number, number, number];
+  pan?: number;
+  ad?: string[];
 }
 const centre = (r: number): [number, number] => [(r >> 8) * 64 + 32, (r & 255) * 64 + 32];
 function tape(ticks: readonly Tick[]): unknown[][] {
@@ -111,6 +115,9 @@ function tape(ticks: readonly Tick[]): unknown[][] {
     const said = ticks[i - 1]?.chat;
     if (said) ui.chat = [[0, '', said]];
     if (t.pz) ui.pz = t.pz;
+    if (t.gsn) ui.gsn = t.gsn;
+    if (t.pan != null) ui.pan = t.pan;
+    if (t.ad) ui.ad = t.ad;
     return [i * 600, 0, rows, (t.hits ?? []).map((k) => [k, 5, 1, i * 30, i * 30 + 60]), [], ui, i * 30];
   });
 }
@@ -229,6 +236,44 @@ test('Vorkath: waking starts it; dead (health 0) stops it from the next tick; hi
   assert.deepEqual(t[15], [['Vorkath', time(9)]]);
 });
 
+test('Vorkath, newer Reel: isDead is his ActorDeath (ad), not a health bar at 0; cleared by health over 0', () => {
+  // The bar reads 0 from tick 6 but he only dies (ActorDeath) on 10: the plugin goes by isDead.
+  const t = L(run(20, (i) => ({ at: 9023, gsn: [1, 0, 0], npcs: [['k', i < 2 ? 8058 : 8061, -1, i >= 6 ? 0 : 20]], ad: i === 10 ? ['k'] : [] })));
+  assert.deepEqual(t[8], [['Vorkath', time(7)]]);
+  assert.deepEqual(t[10], [['Vorkath', time(9)]]);
+  assert.deepEqual(t[15], [['Vorkath', time(9)]]);
+  // Dead before he woke (the same NPC, no health over 0 since): stopped on waking, as the plugin's isDead is still set.
+  const pre = L(run(10, (i) => ({ at: 9023, gsn: [1, 0, 0], npcs: [['k', i < 4 ? 8058 : 8061, -1, i === 2 ? 0 : -1]], ad: i === 2 ? ['k'] : [] })));
+  assert.deepEqual(pre[4], [['Vorkath', time(1)]]);
+  assert.deepEqual(pre[8], [['Vorkath', time(1)]]);
+  // A health bar over 0 after the death clears it: the next waking runs.
+  const back = L(run(12, (i) => ({ at: 9023, gsn: [1, 0, 0], npcs: [['k', i < 6 ? 8058 : 8061, -1, i === 2 ? 0 : i === 4 ? 30 : -1]], ad: i === 2 ? ['k'] : [] })));
+  assert.deepEqual(back[11], [['Vorkath', time(6)]]);
+  // A despawn forgets it: one that comes back under the same key is a new NPC.
+  const re = L(run(12, (i) => ({ at: 9023, gsn: [1, 0, 0], npcs: i === 3 ? [] : [['k', i < 6 ? 8058 : 8061, -1, i === 2 ? 0 : -1]], ad: i === 2 ? ['k'] : [] })));
+  assert.deepEqual(re[11], [['Vorkath', time(6)]]);
+});
+
+test('Vardorvis: a game state step off LOGGED_IN (a map loading) stops it; older tapes only on a pause', () => {
+  const t = L(run(20, (i) => ({ at: 4405, gsn: [i >= 9 ? 2 : 1, 0, 0], npcs: [['v', 12223]], hits: i === 4 ? ['v'] : [] })));
+  assert.deepEqual(t[8], [['Vardorvis', time(5)]]);
+  // The load between ticks 8 and 9: off before tick 9's GameTick.
+  assert.deepEqual(t[9], [['Vardorvis', time(5)]]);
+  assert.deepEqual(t[15], [['Vardorvis', time(5)]]);
+  // A later hit starts it again (HitsplatApplied while off).
+  const again = L(run(20, (i) => ({ at: 4405, gsn: [i >= 9 ? 2 : 1, 0, 0], npcs: [['v', 12223]], hits: i === 4 || i === 12 ? ['v'] : [] })));
+  assert.deepEqual(again[14], [['Vardorvis', time(3)]]);
+  // The first tick's counts are where it starts from, not a step.
+  const first = L(run(6, (i) => ({ at: 4405, gsn: [7, 2, 1], npcs: [['v', 12223]], hits: i === 1 ? ['v'] : [] })));
+  assert.deepEqual(first[5], [['Vardorvis', time(5)]]);
+});
+
+test('the login screen (gsn) stops every boss, as TimersCAPlugin does', () => {
+  const t = L(run(12, (i) => ({ at: 9023, gsn: i >= 6 ? [2, 0, 1] : [1, 0, 0], npcs: [['k', i < 2 ? 8058 : 8061, -1, 20]] })));
+  assert.deepEqual(t[5], [['Vorkath', time(4)]]);
+  assert.deepEqual(t[9], [['Vorkath', time(4)]]);
+});
+
 test('Hespori: from a tick after its spawn to its despawn', () => {
   const t = L(run(15, (i) => ({ at: 5021, npcs: i >= 2 && i < 10 ? [['h', 8583]] : [] })));
   assert.deepEqual(t[2], [['Hespori', time(0)]]);
@@ -269,6 +314,19 @@ test('The Hueycoatl: the seer calls it (3 ticks back), its head splits Body from
   assert.deepEqual(t[25], [['Total', time(21)], ['Body', time(11)], ['Hueycoatl', time(10)]]);
   const one = L(run(5, (i) => ({ at: 5939, npcs: [['s', 14008, -1, -1, i >= 2 ? "Let's convince that beastie to move!" : '']] })), { ...defaults, hueySplit: false });
   assert.deepEqual(one[3], [['Total', time(5)]]);
+});
+
+test('The Hueycoatl, newer Reel: its head splits on the client making animation 11700 (pan), wherever it played', () => {
+  const seer = (i: number): Npc => ['s', 14008, -1, -1, i >= 2 ? "Let's convince that beastie to move!" : 'Hello'];
+  // The client makes 11700 on tick 10 (pan steps); the Hueycoatl playing it again on 14 (already made) doesn't split again.
+  const t = L(run(30, (i) => ({ at: 5939, pan: i >= 10 ? 4 : 3, npcs: [seer(i), ['h', i < 20 ? 14009 : 14012, (i >= 10 && i < 12) || i === 14 ? 11700 : -1]] })));
+  assert.deepEqual(t[15], [['Total', time(17)], ['Body', time(11)], ['Hueycoatl', time(6)]]);
+  // The animation played but not made (cached from before): no split, Body runs on.
+  const cached = L(run(16, (i) => ({ at: 5939, pan: 3, npcs: [seer(i), ['h', 14009, i >= 10 && i < 12 ? 11700 : -1]] })));
+  assert.deepEqual(cached[15], [['Total', time(17)], ['Body', time(17)], ['Hueycoatl', '']]);
+  // Made with no Hueycoatl id on it (another NPC, or none in view): the plugin splits all the same.
+  const other = L(run(16, (i) => ({ at: 5939, pan: i >= 10 ? 1 : 0, npcs: [seer(i)] })));
+  assert.deepEqual(other[15], [['Total', time(17)], ['Body', time(11)], ['Hueycoatl', time(6)]]);
 });
 
 test('Amoxliatl: its spawn to the kill count message', () => {
