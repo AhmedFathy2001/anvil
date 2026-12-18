@@ -74,7 +74,8 @@ export class Scene {
             this.tileOverlays[l] = new Array(this.sizeX);
             this.tileShapes[l] = new Array(this.sizeX);
             this.tileRotations[l] = new Array(this.sizeX);
-            this.tileLightOcclusions[l] = new Array(this.sizeX + 1);
+            // As far out as the heights: a big loc on the scene's edge reaches past it (locOverhang).
+            this.tileLightOcclusions[l] = new Array(this.sizeX + 1 + locOverhang);
             for (let x = 0; x < this.sizeX; x++) {
                 this.tiles[l][x] = new Array(this.sizeY);
                 this.tileRenderFlags[l][x] = new Uint8Array(this.sizeY);
@@ -83,8 +84,8 @@ export class Scene {
                 this.tileShapes[l][x] = new Uint8Array(this.sizeY);
                 this.tileRotations[l][x] = new Uint8Array(this.sizeY);
             }
-            for (let x = 0; x < this.sizeX + 1; x++) {
-                this.tileLightOcclusions[l][x] = new Uint8Array(this.sizeY + 1);
+            for (let x = 0; x < this.sizeX + 1 + locOverhang; x++) {
+                this.tileLightOcclusions[l][x] = new Uint8Array(this.sizeY + 1 + locOverhang);
             }
             for (let x = 0; x < this.sizeX + 1 + locOverhang; x++) {
                 this.tileHeights[l][x] = new Int32Array(this.sizeY + 1 + locOverhang);

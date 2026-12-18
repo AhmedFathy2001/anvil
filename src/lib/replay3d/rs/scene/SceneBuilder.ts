@@ -35,6 +35,9 @@ function readTerrainValue(buffer: ByteBuffer, newFormat: boolean, signed: boolea
 }
 
 export class SceneBuilder {
+    /** A loc left out of a scene has been logged (once a page). */
+    static locWarned = false;
+
     static readonly BLEND_RADIUS = 5;
 
     private static readonly displacementX: number[] = [1, 0, -1, 0];
@@ -475,17 +478,25 @@ export class SceneBuilder {
                         collisionMap = scene.collisionMaps[transformedLevel];
                     }
 
-                    this.addLoc(
-                        scene,
-                        level,
-                        sceneX,
-                        sceneY,
-                        id,
-                        type,
-                        rotation,
-                        collisionMap,
-                        locLoadType,
-                    );
+                    // One loc that can't be placed is left out, never the whole scene.
+                    try {
+                        this.addLoc(
+                            scene,
+                            level,
+                            sceneX,
+                            sceneY,
+                            id,
+                            type,
+                            rotation,
+                            collisionMap,
+                            locLoadType,
+                        );
+                    } catch (e) {
+                        if (!SceneBuilder.locWarned) {
+                            SceneBuilder.locWarned = true;
+                            console.warn(`[replay3d] loc ${id} at ${sceneX},${sceneY} left out`, e);
+                        }
+                    }
                 }
             }
         }
@@ -658,8 +669,12 @@ export class SceneBuilder {
                         }
                     }
 
-                    for (let sx = tileX; sx <= tileX + sizeX; sx++) {
-                        for (let sy = tileY; sy <= tileY + sizeY; sy++) {
+                    // Only the tiles the scene holds: a loc on its edge reaches past it (CoX's rooms threw here).
+                    const occ = scene.tileLightOcclusions[level];
+                    const maxX = Math.min(tileX + sizeX, occ.length - 1);
+                    for (let sx = tileX; sx <= maxX; sx++) {
+                        const maxY = Math.min(tileY + sizeY, occ[sx].length - 1);
+                        for (let sy = tileY; sy <= maxY; sy++) {
                             const currentOcclusion = scene.tileLightOcclusions[level][sx][sy];
                             if (lightOcclusion > currentOcclusion) {
                                 scene.tileLightOcclusions[level][sx][sy] = lightOcclusion;
