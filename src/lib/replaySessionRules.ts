@@ -9,6 +9,7 @@ import { BOSSES } from '@/lib/constants';
 import { partyOnly } from '@/lib/replay3d/privacy';
 import { CHAT_LINE_KEYS } from '@/lib/replay3d/chatLines';
 import { chargesList, foldChargesInto } from '@/lib/replay3d/overlays/chargesFold';
+import { timersCaLead } from '@/lib/replay3d/overlays/hubx/timersCaState';
 import type { DeathOptions } from '@/lib/studio/deaths';
 import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
 import { LOOT_KEEP_MIN, lootShown, type LootOptions } from '@/lib/studio/loot';
@@ -497,7 +498,7 @@ function untimedLine(l: unknown): unknown {
 }
 
 /** HUD entries that belong to their own tick only, never carried into a keyframe (chat: only its last lines, below). */
-const TRANSIENT = ['xp', ...CHAT_LINE_KEYS, 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la'];
+const TRANSIENT = ['xp', ...CHAT_LINE_KEYS, 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la', 'tca'];
 
 /**
  * Xp gains carried into a window's first tick (as `xpb`, [[ms, skill, amount, ..]..]): those of the ticks in
@@ -542,6 +543,9 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
   let xpb: unknown[][] = [];
   // Item Charges Improved's charges seen before the window (each tick carries only those that changed).
   const charges = new Map<string, number>();
+  // The ticks held before the window, once each, oldest first: Timers CA's memory is worked out over them.
+  const lead: unknown[][] = [];
+  let leadAt = -Infinity;
   let last = -Infinity;
   for (const c of chunks) {
     if (!Array.isArray(c.frames)) continue;
@@ -552,6 +556,10 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
       const ui = plainObj(f[5]);
       if (ms < fromMs || ms <= last) {
         if (ui) hud = { ...hud, ...ui };
+        if (ms < fromMs && ms > leadAt) {
+          leadAt = ms;
+          lead.push(f);
+        }
         // Item Charges Improved's charges come as those that changed: folded by key into one map (bounded), not replaced.
         if (ui) foldChargesInto(charges, ui.ich);
         // Before the window (a tick two chunks both hold adds its lines once).
@@ -616,6 +624,13 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
         const own = Array.isArray(ui?.chat) ? (keepTimes ? ui.chat : ui.chat.map(untimedLine)) : [];
         if (chat.length || own.length) (g[5] as Record<string, unknown>).chat = [...chat, ...own].slice(-WINDOW_CHAT_LINES);
         if (drawn.length) (g[5] as Record<string, unknown>).cp = [...drawn, ...(Array.isArray(ui?.cp) ? ui.cp : [])].slice(-WINDOW_CHAT_LINES);
+        // Timers CA's memory from the ticks held before (a fight already on keeps its start): handed to the window's
+        // readers (overlays/hubx/timersCa). With none before, the first tick keeps any it brought itself.
+        if (lead.length) {
+          const tca = timersCaLead(lead, f);
+          if (tca) (g[5] as Record<string, unknown>).tca = tca;
+          else delete (g[5] as Record<string, unknown>).tca;
+        }
         const xpNear = xpb.filter((e) => (e[0] as number) >= ms - WINDOW_XP_MS);
         if (xpNear.length) (g[5] as Record<string, unknown>).xpb = xpNear;
         else delete (g[5] as Record<string, unknown>).xpb;

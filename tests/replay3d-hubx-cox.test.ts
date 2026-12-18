@@ -127,6 +127,21 @@ test('CoX QoL timeline: the instance timer from the party call, vanguards health
   assert.ok(tl[0].solo);
 });
 
+test("CoX QoL timeline: a tape begun after the party call counts on from Reel's cxt, as the whole tape does", () => {
+  const n = 20;
+  const said = 3;
+  // The whole tape: the call on tick 3 (its line rides on frame 3, timed at that frame).
+  const full = Array.from({ length: n }, (_, i) => frame(i * 600, 0, [me(3202, 5122)], i === 0 ? { ...LOBBY } : i === said ? { chat: [[0, '', 'Inviting party...']] } : undefined));
+  // The same from tick 10 on, the line not held: only Reel's fact on the first tick (its frame's time), as a key frame has it.
+  const late = full.slice(10).map((f, i) => (i === 0 ? frame(f[0] as number, 0, [me(3202, 5122)], { ...LOBBY, cxt: [said * 600, 1] }) : f));
+  const a = coxQolTimeline(full).map((t) => t.timer);
+  assert.deepEqual(coxQolTimeline(late).map((t) => t.timer), a.slice(10));
+  assert.ok(a.slice(10).every((x) => x != null));
+  // Stopped (the raid begun): nothing; no cxt (an older Reel): nothing either.
+  assert.ok(coxQolTimeline(late.map((f, i) => (i === 0 ? frame(f[0] as number, 0, [me(3202, 5122)], { ...LOBBY, cxt: [said * 600, 0] }) : f))).every((t) => t.timer == null));
+  assert.ok(coxQolTimeline(full.slice(10).map((f, i) => (i === 0 ? frame(f[0] as number, 0, [me(3202, 5122)], { ...LOBBY }) : f))).every((t) => t.timer == null));
+});
+
 test('CoX QoL timeline: the Muttadiles keep their last bar while none shows; the big one waits for the small', () => {
   const m = (id: number, key: string, r: number, s: number) => [key, id, 0, 0, 0, -1, -1, -1, r, s];
   const frames = [

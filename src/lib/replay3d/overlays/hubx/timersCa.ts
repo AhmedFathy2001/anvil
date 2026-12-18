@@ -1,37 +1,32 @@
 /**
- * Timers CA (PaJau's hub plugin "timers-ca"): a panel of fight times for some Combat Achievement bosses,
- * snapped at top left under the info boxes. Yama's has splits: "Total", then "Phase n" for each of
- * Yama's phases and "Minion n" after the phase it follows; the other bosses drawn here show one line,
- * the boss's name and its time. Times are ticks as m:ss.t ("%2d:%02d.%d", a tick 0.6 s).
+ * Timers CA (PaJau's hub plugin "timers-ca"): a panel of fight times for Combat Achievement bosses, snapped at
+ * top left under the info boxes, and Duke Sucellus's ticks to respawn over the player. Times are ticks as
+ * m:ss.t ("%2d:%02d.%d", a tick 0.6 s).
  *
- * The plugin keeps its state from game events; here they come from the tape:
- * - the player's map region (its template's, inside an instance) says which boss's room they are in;
- *   every tick there the panel is kept up for "Display duration" ticks (100) after they leave, showing
- *   the last boss's lines, which a leave or a reset doesn't clear;
- * - Yama (NPC 14176): the fight starts the tick the plugin first finds her in the NPC list (3 ticks
- *   counted before it), and ends at her death animation (12161) or "Your Yama success count is";
- *   she despawning (her id no longer hers) resets the plugin's count. A minion phase is the player
- *   standing in either jump area beside the arena (template tiles 1476/1525, 10076, 8 x 26), a
- *   Yama phase is anywhere else, each new one starting that phase's clock;
- * - Leviathan (12214) and Hespori (8583): from their spawn to their despawn; Amoxliatl (13685) from
- *   its spawn to the kill count message.
+ * The plugin's memory per tick is timersCaState's machine; here are its settings, the lines each boss draws
+ * (Boss.getLines and its overrides) and the drawing:
+ * - TimersCAPanelOverlay: the last boss's lines while "Display duration" ticks (100) are left since the player
+ *   was last in its region, and its `<boss>Show` is on. A leave or a reset doesn't clear them: the last fight's
+ *   values stay up (Yama's splits until her next fight, Duke's until he next falls asleep).
+ * - TimersCAOverlay: Duke Sucellus's respawn ticks (20 from his kill message, counting down in his region) over
+ *   the player's tile, Arial bold 16, orange.
  *
- * Its other bosses (Duke Sucellus, Vardorvis, Whisperer, Muspah, Zulrah, Vorkath, Grotesque Guardians,
- * Hydra, Hueycoatl, Araxxor, Maggot King, Royal Titans, Mad Angel) aren't followed yet: their rooms show
- * no panel. A fight the tape joins after it started (a live viewer, a window) shows nothing until the
- * next one starts: what came before isn't on the tape.
+ * A tape that starts mid-fight: a window's or a live join's first tick carries what the ticks held before it
+ * gave (`tca`, lib/replaySessionRules assembleWindow); without them the fight's lines wait for the next thing
+ * the plugin times from (see timersCaState).
  */
-import { chunkAt, instancesByTick, rotateTile } from '../../instance';
 import { drawPanel, measureWith, panelLayout, STANDARD_WIDTH, type PanelLine } from './draw';
-import { chatOn, removeTags, PRIORITY_DEFAULT } from './reminderTape';
+import { PRIORITY_DEFAULT } from './reminderTape';
+import { formatTicks, readTcaState, TCA_BOSSES, TCA_NAMES, TcaMachine, type TcaState, type TimersCaBoss } from './timersCaState';
 import type { HubxPlugin, TapeFrame } from './types';
-import { bool, int, reader } from './util';
+import { bool, int, oneOf, reader, rgba } from './util';
+import { project } from './ground';
 
-export type TimersCaBoss = 'yama' | 'leviathan' | 'hespori' | 'amoxliatl';
-const BOSSES: readonly TimersCaBoss[] = ['yama', 'leviathan', 'hespori', 'amoxliatl'];
-const NAMES: Readonly<Record<TimersCaBoss, string>> = { yama: 'Yama', leviathan: 'Leviathan', hespori: 'Hespori', amoxliatl: 'Amoxliatl' };
-/** Each boss's map regions (template regions inside an instance). */
-const REGIONS: Readonly<Record<TimersCaBoss, readonly number[]>> = { yama: [6045], leviathan: [8291], hespori: [5021, 4765], amoxliatl: [5446] };
+export { formatTicks, type TimersCaBoss };
+
+type DisplayTimer = 'ALWAYS' | 'ON_DEATH' | 'NEVER';
+type AraxxorStop = 'SIX_KILLS' | 'FIVE_KILLS' | 'DONT_SHOW' | 'NEVER';
+type MaggotCaKills = 'CONDENSED' | 'DETAILED' | 'DONT_SHOW';
 
 export interface TimersCaSettings {
   /** "Display duration": ticks the panel stays up after leaving a boss's room. */
@@ -40,240 +35,137 @@ export interface TimersCaSettings {
   show: Readonly<Record<TimersCaBoss, boolean>>;
   yamaSplits: boolean;
   minionSplits: boolean;
+  /** Duke Sucellus: "Ticks to respawn", "Duke Time", "Prep Time". */
+  dukeRespawn: boolean;
+  dukeTime: DisplayTimer;
+  prepTime: DisplayTimer;
+  /** Hueycoatl's "Show split" (key `hueycoatl`). */
+  hueySplit: boolean;
+  araxxorStop: AraxxorStop;
+  maggotKills: boolean;
+  maggotExpected: boolean;
+  maggotCaKills: MaggotCaKills;
 }
 
 /** Group "timersCaKat". */
 export function timersCaSettings(m: ReadonlyMap<string, string>): TimersCaSettings {
   const g = reader(m, 'timersCaKat');
   const show = {} as Record<TimersCaBoss, boolean>;
-  for (const b of BOSSES) show[b] = bool(g(`${b}Show`), true);
+  for (const b of TCA_BOSSES) show[b] = bool(g(`${b}Show`), true);
+  const timers = ['ALWAYS', 'ON_DEATH', 'NEVER'] as const;
   return {
     displayTicks: int(g('displayTicksRemaining'), 100, -1e6, 1e6),
     show,
     yamaSplits: bool(g('showYamaSplits'), true),
     minionSplits: bool(g('showMinionSplits'), true),
+    dukeRespawn: bool(g('showDukeTicksToRespawn'), true),
+    dukeTime: oneOf(g('dukeTime'), timers, 'ALWAYS'),
+    prepTime: oneOf(g('prepTime'), timers, 'ALWAYS'),
+    hueySplit: bool(g('hueycoatl'), true),
+    araxxorStop: oneOf(g('araxxorStop'), ['SIX_KILLS', 'FIVE_KILLS', 'DONT_SHOW', 'NEVER'] as const, 'SIX_KILLS'),
+    maggotKills: bool(g('maggotKingInstanceKills'), true),
+    maggotExpected: bool(g('maggotKingExpectedKillTime'), true),
+    maggotCaKills: oneOf(g('maggotCaKills'), ['CONDENSED', 'DETAILED', 'DONT_SHOW'] as const, 'CONDENSED'),
   };
 }
 
-/** Boss.formatTime: ticks as "%s%2d:%02d.%d" (sign, minutes padded to two, seconds, tenths). */
-export function formatTicks(ticks: number): string {
-  const ms = Math.abs(ticks) * 600;
-  const min = Math.floor(ms / 60000);
-  const sec = Math.floor(ms / 1000) % 60;
-  const tenth = Math.floor((ms % 1000) / 100);
-  return `${ticks < 0 ? '-' : ''}${String(min).padStart(2, ' ')}:${String(sec).padStart(2, '0')}.${tenth}`;
+/** One LineComponent: left, right, and the right's colour when not white. */
+export type TimersCaLine = readonly [string, string] | readonly [string, string, number];
+
+/** What the plugin draws on a tick: the panel's lines (null: no panel) and Duke's respawn ticks (0: none). */
+export interface TimersCaTick {
+  lines: readonly TimersCaLine[] | null;
+  revive: number;
 }
 
-/** The panel's lines on a tick, or null when it isn't up. */
-export type TimersCaTick = readonly (readonly [string, string])[] | null;
+const PASTEL_GREEN = rgba(150, 255, 150);
+const PASTEL_RED = rgba(255, 150, 150);
+const WHITE = rgba(255, 255, 255);
 
-const YAMA = 14176;
-const YAMA_DEATH = 12161;
-const YAMA_SPAWN = 12156;
-const LEVIATHAN = 12214;
-const HESPORI = 8583;
-const AMOXLIATL = 13685;
-/** The jump areas the minions are fought in: x, y, width, height, plane (template tiles). */
-const LEFT_JUMP = [1476, 10076, 8, 26, 0] as const;
-const RIGHT_JUMP = [1525, 10076, 8, 26, 0] as const;
-/** TimersCAPlugin.KILL_PATTERN, matched against the whole message with its tags gone. */
-const KILL = /^Your [\w\s]+ (?:kill count|success count) is: [,\d]+\.$/;
+const shown = (v: string | null) => v ?? '';
 
-const inArea = (p: readonly [number, number, number], a: readonly [number, number, number, number, number]) =>
-  p[2] === a[4] && p[0] >= a[0] && p[0] < a[0] + a[2] && p[1] >= a[1] && p[1] < a[1] + a[3];
-
-type Fighting = 'YAMA' | 'RIGHT' | 'LEFT';
-
-interface BossState {
-  /** Whether the fight its lines show was seen from its start (else nothing is drawn for it). */
-  known: boolean;
-  onFight: boolean;
-  startTick: number;
-  time: string;
+/** The boss's getLines() for the state after a tick. */
+export function timersCaLines(boss: TimersCaBoss, st: TcaState, s: TimersCaSettings): TimersCaLine[] {
+  const c = st.b[boss];
+  const name = TCA_NAMES[boss];
+  const time = shown(c.time);
+  switch (boss) {
+    case 'yama': {
+      if (!s.yamaSplits) return [[name, time]];
+      const out: TimersCaLine[] = [['Total', time]];
+      const minions = new Map(st.yama.minionTimes);
+      for (const [k, v] of st.yama.phaseTimes) {
+        out.push([`Phase ${k}`, v]);
+        const m = s.minionSplits ? minions.get(k) : undefined;
+        if (m != null) out.push([`Minion ${k}`, m]);
+      }
+      return out;
+    }
+    case 'duke': {
+      const d = st.duke;
+      const out: TimersCaLine[] = [['Total', time]];
+      if (s.prepTime === 'ALWAYS' || (s.prepTime === 'ON_DEATH' && d.dead)) out.push(['Prep', shown(d.prep)]);
+      if (s.dukeTime === 'ALWAYS' || (s.dukeTime === 'ON_DEATH' && d.dead)) out.push([name, shown(d.duke)]);
+      return out;
+    }
+    case 'hueycoatl': {
+      const out: TimersCaLine[] = [['Total', time]];
+      if (s.hueySplit) out.push(['Body', shown(st.huey.tail)], [name, shown(st.huey.head)]);
+      return out;
+    }
+    case 'araxxor': {
+      const a = st.araxxor;
+      const out: TimersCaLine[] = [[name, time]];
+      if (s.araxxorStop !== 'DONT_SHOW') {
+        const kills = a.kills ?? -1;
+        // The C.A. clock as the setting stops it: at the fifth or sixth kill, or never.
+        const ca = s.araxxorStop === 'SIX_KILLS' && kills >= 6 && a.at6 != null ? a.at6 : s.araxxorStop === 'FIVE_KILLS' && kills >= 5 && a.at5 != null ? a.at5 : a.ca;
+        out.push(['C.A.', shown(ca)], ['Kills', a.kills == null ? '' : String(a.kills)]);
+      }
+      return out;
+    }
+    case 'maggotking': {
+      const m = st.maggot;
+      const out: TimersCaLine[] = [[name, time]];
+      if (!s.maggotKills) return out;
+      out.push(['Kills', m.kills == null ? '' : String(m.kills)]);
+      // The instance's kills from before what the tape holds: the lines that count them aren't drawn.
+      if (m.kills == null) return out;
+      const valid = m.times.filter((x) => x > 0).length;
+      if (s.maggotCaKills === 'DETAILED' && m.kills <= 5) m.times.forEach((x, i) => x > 0 && out.push([`Kill ${i + 1}`, formatTicks(x), x > 180 ? PASTEL_RED : PASTEL_GREEN]));
+      if (s.maggotCaKills !== 'DONT_SHOW') out.push([`C.A. (${valid})`, shown(m.ca)]);
+      if (s.maggotExpected && m.kills < 5 && m.expected != null) out.push(['Estimated', m.expected, m.expected.startsWith('-') ? PASTEL_RED : WHITE]);
+      return out;
+    }
+    default:
+      return [[name, time]];
+  }
 }
 
-interface YamaState extends BossState {
-  /** The NPC the plugin holds as Yama (its tape key), or null. */
-  key: string | null;
-  /** 0: no fight; -1: one under way that started before the tape. */
-  phase: number;
-  minionPhase: number;
-  phaseTimes: Map<number, string>;
-  minionTimes: Map<number, string>;
-  phaseStart: Map<number, number>;
-  minionStart: Map<number, number>;
-  current: Fighting | null;
-  last: Fighting | null;
-}
-
-const fresh = (): BossState => ({ known: false, onFight: false, startTick: -1, time: '' });
-
-/** The player's tile as the plugin reads it (WorldPoint.fromLocalInstance: the template's tile and plane in an instance). */
-function realPoint(f: TapeFrame, inst: ReturnType<typeof instancesByTick>[number]): [number, number, number] | null {
-  const a = f[2];
-  if (!Array.isArray(a)) return null;
-  const me = a.find((r): r is unknown[] => Array.isArray(r) && r[0] === 'me');
-  if (!me || typeof me[2] !== 'number' || typeof me[3] !== 'number') return null;
-  const plane = typeof f[1] === 'number' ? f[1] : 0;
-  const x = Math.floor(me[2] / 128);
-  const y = Math.floor(me[3] / 128);
-  if (!inst) return [x, y, plane];
-  const sx = x - inst.baseX;
-  const sy = y - inst.baseY;
-  const c = sx >= 0 && sy >= 0 ? chunkAt(inst, plane, sx >> 3, sy >> 3) : null;
-  if (!c) return [x, y, plane];
-  const [tx, ty] = rotateTile(sx & 7, sy & 7, 4 - c.rotation);
-  return [c.chunkX * 8 + tx, c.chunkY * 8 + ty, c.plane];
-}
-
-const regionOf = (p: readonly [number, number, number]) => ((p[0] >> 6) << 8) | (p[1] >> 6);
-
-/** The plugin's panel per tick, from the tape. `settingsAt(i)` null: the plugin off then. */
+/** The plugin's drawing per tick, from the tape. `settingsAt(i)` null: the plugin off then. */
 export function timersCaTimeline(frames: readonly TapeFrame[], settingsAt: (i: number) => TimersCaSettings | null): TimersCaTick[] {
-  const inst = instancesByTick(frames as readonly (readonly unknown[])[]);
-  const bossOf = new Map<number, TimersCaBoss>();
-  for (const b of BOSSES) for (const r of REGIONS[b]) bossOf.set(r, b);
-  const yama: YamaState = {
-    ...fresh(),
-    key: null,
-    phase: 0,
-    minionPhase: 0,
-    phaseTimes: new Map(),
-    minionTimes: new Map(),
-    phaseStart: new Map(),
-    minionStart: new Map(),
-    current: null,
-    last: null,
-  };
-  const states: Record<TimersCaBoss, BossState> = { yama, leviathan: fresh(), hespori: fresh(), amoxliatl: fresh() };
-  const resetYama = () => {
-    yama.key = null;
-    yama.phase = 0;
-    yama.minionPhase = 0;
-    yama.current = null;
-    yama.last = null;
-  };
-  let lastBoss: TimersCaBoss | null = null;
-  // Whether the plugin's own state (its last boss, the ticks left) is known: once the tape has been in a room.
-  let plugKnown = false;
-  let displayLeft = 0;
-  let prev = new Map<string, number>();
+  // A window's first tick may carry what the ticks before it gave (its own lines came before it, already read).
+  const f0 = frames[0]?.[5];
+  const seed = f0 && typeof f0 === 'object' && !Array.isArray(f0) ? readTcaState((f0 as { tca?: unknown }).tca) : null;
+  const m = new TcaMachine(seed ?? undefined);
   const out: TimersCaTick[] = [];
   for (let i = 0; i < frames.length; i++) {
+    m.step(frames[i], frames[i + 1]);
     const s = settingsAt(i);
-    const f = frames[i];
-    const rows = Array.isArray(f[2]) ? (f[2] as unknown[]).filter((r): r is unknown[] => Array.isArray(r) && typeof r[0] === 'string') : [];
-    const now = new Map<string, number>();
-    for (const r of rows) if (typeof r[1] === 'number' && r[1] >= 0) now.set(r[0] as string, r[1] as number);
-    const rowOf = (k: string) => rows.find((r) => r[0] === k);
-    // The tick's events, before its GameTick: chat, Yama's animation, spawns and despawns (none on the
-    // tape's first tick: what is there then was there before it).
-    for (const [, , text] of chatOn(frames, i)) if (lastBoss && KILL.test(removeTags(text).trim())) states[lastBoss].onFight = false;
-    if (yama.key && rowOf(yama.key)?.[5] === YAMA_DEATH) yama.onFight = false;
-    if (i > 0) {
-      for (const [k, id] of now) {
-        if (prev.has(k)) continue;
-        const b = id === LEVIATHAN ? states.leviathan : id === HESPORI ? states.hespori : id === AMOXLIATL ? states.amoxliatl : null;
-        if (!b) continue;
-        b.startTick = id === HESPORI ? i + 1 : i;
-        b.onFight = true;
-        b.known = true;
-      }
-      for (const [k, id] of prev) {
-        if (now.has(k)) continue;
-        if (id === LEVIATHAN) states.leviathan.onFight = false;
-        else if (id === HESPORI) states.hespori.onFight = false;
-      }
-    }
-    prev = now;
-    const p = realPoint(f, inst[i]);
-    const region = p ? regionOf(p) : -1;
-    // Yama's GameTick (its subscriber runs before the plugin's: they're ordered by class name).
-    if (p && region === REGIONS.yama[0]) {
-      if (yama.key == null) {
-        const r = rows.find((x) => x[1] === YAMA);
-        if (r) {
-          yama.key = r[0] as string;
-          if (yama.phase === 0) {
-            if (i === 0 && r[5] !== YAMA_SPAWN) {
-              // Found on the tape's first tick, not rising: a fight already under way.
-              yama.phase = -1;
-              yama.known = false;
-            } else {
-              yama.startTick = i - 3;
-              yama.onFight = true;
-              yama.known = true;
-              yama.phaseTimes.clear();
-              yama.minionTimes.clear();
-              yama.phaseStart.clear();
-              yama.minionStart.clear();
-              yama.current = 'YAMA';
-            }
-          }
-        }
-      }
-      // The plugin holds the NPC; once it is gone its id isn't Yama's.
-      if (yama.key != null && now.get(yama.key) !== YAMA) {
-        yama.onFight = false;
-        resetYama();
-      }
-      if (yama.phase > 0) yama.current = inArea(p, RIGHT_JUMP) ? 'RIGHT' : inArea(p, LEFT_JUMP) ? 'LEFT' : 'YAMA';
-      if (yama.phase >= 0 && yama.current !== yama.last) {
-        if (yama.current === 'YAMA') {
-          yama.phase++;
-          yama.phaseStart.set(yama.phase, yama.phase === 1 ? i - 3 : i);
-        } else if (yama.current) {
-          yama.minionPhase++;
-          yama.minionStart.set(yama.minionPhase, i);
-        }
-        yama.last = yama.current;
-      }
-    }
-    // The plugin's GameTick.
-    displayLeft--;
-    const actual = region >= 0 ? (bossOf.get(region) ?? null) : null;
-    if ((actual == null || actual !== lastBoss) && lastBoss != null) {
-      states[lastBoss].onFight = false;
-      if (lastBoss === 'yama') resetYama();
-    }
-    if (actual) {
-      lastBoss = actual;
-      plugKnown = true;
-      displayLeft = s?.displayTicks ?? 100;
-      const b = states[actual];
-      if (b.onFight) {
-        if (actual === 'yama') {
-          b.time = formatTicks(Math.max(0, i - b.startTick));
-          if (yama.current === 'YAMA') {
-            const at = yama.phaseStart.get(yama.phase);
-            if (at != null) yama.phaseTimes.set(yama.phase, formatTicks(Math.max(0, i - at)));
-          } else if (yama.current) {
-            const at = yama.minionStart.get(yama.minionPhase);
-            if (at != null) yama.minionTimes.set(yama.minionPhase, formatTicks(Math.max(0, i - at)));
-          }
-        } else b.time = formatTicks(Math.max(0, i - b.startTick + 1));
-      }
-    }
-    // TimersCAPanelOverlay: the last boss's lines while ticks are left and its Show is on.
-    if (!s || !plugKnown || displayLeft <= 0 || !lastBoss || !s.show[lastBoss] || !states[lastBoss].known) {
-      out.push(null);
+    const v = m.view();
+    if (!s || !v) {
+      out.push({ lines: null, revive: 0 });
       continue;
     }
-    out.push(linesOf(lastBoss, states[lastBoss], yama, s));
+    const revive = s.dukeRespawn ? v.revive : 0;
+    // TimersCAPanelOverlay: the last boss's lines while ticks are left and its Show is on.
+    const up = Number.isFinite(v.since) && s.displayTicks - v.since > 0 && s.show[v.boss];
+    out.push({ lines: up ? timersCaLines(v.boss, m.s, s) : null, revive });
   }
   return out;
 }
 
-function linesOf(boss: TimersCaBoss, b: BossState, yama: YamaState, s: TimersCaSettings): TimersCaTick {
-  if (boss !== 'yama' || !s.yamaSplits) return [[NAMES[boss], b.time]];
-  const out: [string, string][] = [['Total', b.time]];
-  for (const [k, v] of yama.phaseTimes) {
-    out.push([`Phase ${k}`, v]);
-    const m = s.minionSplits ? yama.minionTimes.get(k) : undefined;
-    if (m != null) out.push([`Minion ${k}`, m]);
-  }
-  return out;
-}
+const ORANGE = rgba(255, 200, 0);
 
 export const timersCa: HubxPlugin<TimersCaSettings, TimersCaTick> = {
   id: 'timersCa',
@@ -282,10 +174,31 @@ export const timersCa: HubxPlugin<TimersCaSettings, TimersCaTick> = {
   enableKey: 'timerscaplugin',
   settings: timersCaSettings,
   timeline: timersCaTimeline,
+  scene(x, _s, t) {
+    if (!t?.revive) return;
+    // TimersCAOverlay: Perspective.getCanvasTextLocation at the player's tile (z offset 0), centred on its
+    // width, then renderTextLocation (a black shadow 1 px down-right, then the text) in Arial bold 16.
+    const me = x.actors.find((a) => a.key === 'me');
+    if (!me || !x.world.inBounds(me.x, me.y)) return;
+    const at = project(x.cam, x.world.worldToScene(me.x, me.y, x.plane), x.w, x.h);
+    if (!at) return;
+    const c = x.c;
+    const text = String(t.revive);
+    c.save();
+    c.font = `bold ${Math.round(16 * x.scale)}px Arial, Helvetica, sans-serif`;
+    c.textBaseline = 'alphabetic';
+    const left = Math.round(at[0] - Math.trunc(c.measureText(text).width / 2));
+    const d = Math.max(1, Math.round(x.scale));
+    c.fillStyle = '#000';
+    c.fillText(text, left + d, at[1] + d);
+    c.fillStyle = `rgb(${(ORANGE >> 16) & 255},${(ORANGE >> 8) & 255},${ORANGE & 255})`;
+    c.fillText(text, left, at[1]);
+    c.restore();
+  },
   panels(x, _s, t) {
-    if (!t?.length) return [];
+    if (!t?.lines?.length) return [];
     const font = x.look.interfaceFont;
-    const lines: PanelLine[] = t.map(([left, right]) => ({ left, right }));
+    const lines: PanelLine[] = t.lines.map((l) => (l.length === 3 ? { left: l[0], right: l[1], rightColour: l[2] } : { left: l[0], right: l[1] }));
     // OverlayPanel's PanelComponent at its default width, in the panels' font and background.
     const p = panelLayout(lines, STANDARD_WIDTH, font, measureWith(x.world, font));
     const bg = x.look.background;

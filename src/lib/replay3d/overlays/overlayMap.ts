@@ -66,8 +66,9 @@ export const OVERLAY_RENDERERS: Readonly<Record<string, string | null>> = {
   'Imbued Heart Notifier/ImbuedHeartNotifierOverlay': 'imbuedHeart',
   // Attack Timer Metronome: the tick count over the player (its attack bar, off by default, isn't drawn yet).
   'Attack Timer Metronome/AttackTimerMetronomeTileOverlay': 'attackTimer',
-  // Timers CA: the fight times panel (its Duke Sucellus respawn ticks over the player aren't drawn yet).
+  // Timers CA: the fight times panel, and Duke Sucellus's respawn ticks over the player.
   'Timers CA/TimersCAPanelOverlay': 'timersCa',
+  'Timers CA/TimersCAOverlay': 'timersCa',
   'Collection Log Luck/CollectionLogWidgetItemOverlay': 'collectionLogLuck',
   // Anvil's own: never part of the picture.
   'Anvil Reel/*': null,
