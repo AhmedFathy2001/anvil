@@ -41,18 +41,18 @@ after(async () => {
   await dropDatabase(DB);
 });
 
-test('clanless: a clip with nowhere to post is kept local; a retried push orders nothing again', async () => {
+test('clanless: a clip with no channel or webhook still uploads, for the profile; a retried push orders nothing again', async () => {
   const who = await person();
   const now = Date.now();
   const first = await store.clipsForPush({ ...who, clanId: null, prefs: ON, candidates: [moment('p1', now - 1000)], now });
   assert.equal(first.clips.length, 1);
   assert.equal(first.clips[0].key, 'p1');
-  assert.equal(first.clips[0].token, null, 'no clan, no webhook: local');
+  assert.ok(first.clips[0].token, 'no clan, no webhook: it still uploads, for the profile');
   assert.equal(first.clips[0].label, 'got p1');
   assert.deepEqual(first.clipSkips, []);
   const [row] = await db.select().from(s.clips).where(eq(s.clips.userId, who.userId));
   assert.equal(row.clanId, null);
-  assert.equal(row.status, 'local');
+  assert.equal(row.status, 'pending');
 
   // The same push again: the key is on a clip already.
   const again = await store.clipsForPush({ ...who, clanId: null, prefs: ON, candidates: [moment('p1', now - 1000)], now: now + 500 });

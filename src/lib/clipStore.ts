@@ -119,8 +119,8 @@ export interface ClipReply {
  * Turn a push's clip-worthy moments into clip orders for the plugin. Moments close to a clip already
  * held fold into it and order nothing new; the rest start clips while the person's allowance
  * (lib/clipRules clipAllowance, by their own Supporter tier) has room. A moment already on one of
- * their clips (a retried push) orders nothing again. With OBS on and no destination the clip is kept
- * as 'local' (token null): the plugin saves it and uploads nothing. With OBS off it is 'replay': only
+ * their clips (a retried push) orders nothing again. With OBS on it always uploads: the profile keeps it
+ * and a clan channel or webhook, when there is one, posts it too. With OBS off it is 'replay': only
  * its scene replay, ordered in `replays`.
  */
 export async function clipsForPush(opts: {
@@ -139,7 +139,7 @@ export async function clipsForPush(opts: {
   // Per PERSON, not per character: two clients on one PC share one OBS, which tells every client
   // about every save. A second character's moment near a held clip folds into it, so only one client
   // is ever asked to save. Locked per person so two clients' pushes landing together can't both start one.
-  const [dest, tier] = await Promise.all([prefs.obs ? resolveClipDestination(userId, clanId, prefs) : null, clipTierFor(userId)]);
+  const tier = await clipTierFor(userId);
   const since = new Date(now - CLIP_WINDOW_MS);
   const keys = [...new Set(candidates.map((c) => c.key))];
   return db.transaction(async (tx) => {
@@ -173,7 +173,8 @@ export async function clipsForPush(opts: {
 
     const orders: ClipOrder[] = [];
     const replays: ReplayOrder[] = [];
-    const status = newClipStatus(prefs, dest != null);
+    // Profile first: an OBS clip always goes up (the profile keeps it); Discord is decided at upload.
+    const status = newClipStatus(prefs, true);
     for (const c of plan.fresh) {
       const token = status === 'pending' ? randomBytes(24).toString('base64url') : null;
       const [row] = await tx
@@ -314,8 +315,14 @@ export async function settleClip(
   id: number,
   result:
     | { status: 'posted'; destKind: 'clan' | 'personal'; destRef: string; webhookUrl: string; channelId: string | null; messageId: string | null; filename: string }
+    /** Kept on the site and shown on the profile only: no Discord channel or webhook took it. */
+    | { status: 'posted'; destKind: 'profile' }
     | { status: 'local' | 'failed' | 'pending' },
 ): Promise<void> {
+  if (result.status === 'posted' && result.destKind === 'profile') {
+    await db.update(clips).set({ status: 'posted', destKind: 'profile', postedAt: new Date() }).where(eq(clips.id, id));
+    return;
+  }
   if (result.status === 'posted') {
     await db
       .update(clips)
