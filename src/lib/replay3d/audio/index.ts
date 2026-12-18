@@ -8,22 +8,22 @@
  */
 import type { ReplayCache } from '../cache';
 import { SoundBank } from './bank';
-import { hasSound, readReplaySound, soundIds, type ReplaySound } from './cues';
+import { hasSound, playerQuietAt, readReplaySound, soundIds, type ReplaySound } from './cues';
 import { armAudioUnlock, ReplayAudio, type AudioClock } from './engine';
-import { getSoundPrefs, resolveHeard, subscribeSoundPrefs, type SoundPrefs } from './prefs';
+import { followingPlayer, getSoundPrefs, resolveHeard, setPlayerSound, startFollowingPlayer, subscribeSoundPrefs, type SoundPrefs } from './prefs';
 import type { Timeline } from '../actors';
 import { setGameSoundRebuilt } from './context';
 import { deriveSoundCues, gameSoundOff, recordedAnySound, type SeqSounds } from './derive';
 
 export { SoundBank, AUDIO_IDX } from './bank';
-export { areaFalloff, cueGain, hasSound, meAt, musicAt, readReplaySound, readVolume, soundIds, trackStartAt, type MusicSetting, type ReplaySound, type SoundCue } from './cues';
+export { areaFalloff, cueGain, hasSound, meAt, musicAt, playerQuietAt, readReplaySound, readVolume, soundIds, trackStartAt, type MusicSetting, type ReplaySound, type SoundCue } from './cues';
 export { armAudioUnlock, audioState, DEFAULT_MIX, laneLevel, EFFECT_SPEED_MAX, EFFECT_SPEED_MIN, ReplayAudio, sharedAudioContext, subscribeAudioState, unlockAudio, type AudioClock, type AudioMix } from './engine';
 export { loopEffect, synthesizeEffect, SYNTH_RATE, type SynthPcm } from './synth';
 export { parseMidi, trackToMidi, type MidiSong } from './track';
 export { renderSong, type MusicPcm } from './music';
 export { encodeWav, levels } from './wav';
 export { actionPlays, deriveSoundCues, gameSoundOff, recordedAnySound, type ActionPlay, type SeqSounds } from './derive';
-export { DEFAULT_PREFS, getSoundPrefs, LANE_MAX, parsePrefs, resolveHeard, setSoundPrefs, subscribeSoundPrefs, type SoundPrefs } from './prefs';
+export { DEFAULT_PREFS, followingPlayer, getSoundPrefs, LANE_MAX, parsePrefs, resolveHeard, setPlayerSound, setSoundPrefs, startFollowingPlayer, subscribeSoundPrefs, type SoundPrefs } from './prefs';
 
 export interface ReplayAudioHandle {
   sound: ReplaySound;
@@ -46,9 +46,10 @@ export interface ReplayAudioHandle {
 /**
  * Sound for a loaded replay, following `clock` (a Playback): reads its cues, fetches their groups in
  * the background (the picture never waits for them) and plays along at the page's sound settings
- * (prefs.ts), following them as they change. `ownerHeard`: the owner's "Sound in my replays" choice
- * (the replay JSON's `sound` is 'heard'), used unless the viewer picked for themselves. Null when the
- * replay recorded no sound.
+ * (prefs.ts), following them as they change. It starts following the player's own in-game volumes
+ * (prefs.ts `follow`: muted while their sound was off) until the viewer touches a sound control.
+ * `ownerHeard`: the owner's "Sound in my replays" choice (the replay JSON's `sound` is 'heard'), used
+ * after that unless the viewer picked for themselves. Null when the replay recorded no sound.
  */
 export function startReplayAudio(
   frames: readonly (readonly unknown[])[],
@@ -69,9 +70,17 @@ export function startReplayAudio(
   setGameSoundRebuilt(rebuilt);
   const bank = new SoundBank(cache);
   const engine = new ReplayAudio(sound, bank, clock).attach();
+  // Heard as the player heard it while following them (muted while their sound was off, prefs.ts).
+  // Otherwise: the player's game was muted, so "as they heard it" would be silence: full volume.
+  const heard = (p: SoundPrefs) => (followingPlayer() ? true : rebuilt ? false : resolveHeard(p, ownerHeard));
+  const playerSound = (ms: number) => setPlayerSound(sound.music.length > 0, playerQuietAt(sound, ms));
+  const token = (followToken = {});
+  startFollowingPlayer(sound.music.length > 0, playerQuietAt(sound, clock.time()));
+  const unframe = clock.onFrame((ms) => {
+    if (followToken === token) playerSound(ms);
+  });
   const apply = (p: SoundPrefs) => {
-    // The player's game was muted: "as they heard it" would be silence, so it plays at full volume.
-    sound.heard = rebuilt ? false : resolveHeard(p, ownerHeard);
+    sound.heard = heard(p);
     engine.setMix({ master: p.master, muted: p.muted, effects: p.effects, area: p.area, music: p.music, effectsMuted: p.effectsMuted, areaMuted: p.areaMuted, musicMuted: p.musicMuted });
   };
   apply(getSoundPrefs());
@@ -98,19 +107,26 @@ export function startReplayAudio(
       handle.rebuilt = rebuilt;
       setGameSoundRebuilt(rebuilt);
       engine.replaceSound(sound, shiftMs);
-      sound.heard = rebuilt ? false : resolveHeard(getSoundPrefs(), ownerHeard);
+      sound.heard = heard(getSoundPrefs());
+      if (followToken === token) playerSound(clock.time());
       handle.sound = sound;
       void bank.prefetch(soundIds(sound), abort.signal).catch(() => undefined);
     },
     dispose() {
       abort.abort();
       unsub();
+      unframe();
+      // Nothing left to follow (unless another replay took over since).
+      if (followToken === token) setPlayerSound(false, false);
       engine.dispose();
       setGameSoundRebuilt(false);
     },
   };
   return handle;
 }
+
+/** The replay whose player the sound follows: the one opened last. */
+let followToken: object | null = null;
 
 /** A seq's sounds from the cache (null when it has none or can't be read), kept per cache. */
 const seqSoundCache = new WeakMap<object, Map<number, SeqSounds | null>>();

@@ -1004,7 +1004,7 @@ export function PluginPostsPanel({ initial, recording = true }: { initial: Emiss
         </PrefRow>
         <PrefRow
           title="Sound in my replays"
-          hint="All game sound plays every sound your replay recorded. As I heard it keeps the music, sound effect and area sound volumes you had set in game. Anyone watching can still change it for themselves."
+          hint="Watching on Anvil starts at the volumes you had set in game, muted while your game sound was off. This picks how it plays once a viewer changes their sound, and in videos made from your replays: All game sound plays every sound your replay recorded, As I heard it keeps your music, sound effect and area sound volumes."
         >
           <Select
             value={p.clips.sound}

@@ -40,6 +40,12 @@ new feature must never need them deleted or recorded again. Old recordings keep 
   - no `ehv` (older tapes, or Entity Hider off): every actor, projectile and graphic shows (`replay3d/entityHider`).
     Reel sends Entity Hider's verdicts only, never the friend, clan, party or ignore facts behind them; an `eh`
     field (raw facts) is dropped by `scrubPrivate` and never reaches viewers.
+  - no 7th element on a `snd` entry (older tapes, or a sound the player heard): it plays. A 1 there means a
+    RuneLite plugin muted it for the player (the Music plugin's mutes); played as the player heard it (and while
+    a viewer follows the player's sound) it stays silent, with every game sound on it plays (`replay3d/audio/cues`).
+  - no `mus` (older tapes): nothing to follow, so a replay or stream opens at the viewer's own sound settings;
+    with it, it opens at the player's in-game volumes and muted while their effects and area sounds (or master)
+    were at 0, until the viewer touches a sound control (`replay3d/audio/prefs` follow).
 - Readers ignore fields they don't know. `decodeTapeV2` keeps unknown HUD fields and drops unknown top-level
   keys, and the viewer draws only what it knows.
 - Reel never assumes the site reads a field newer than this site. A field the site doesn't know does nothing.

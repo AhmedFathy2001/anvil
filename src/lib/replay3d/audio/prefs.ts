@@ -2,7 +2,8 @@
  * The viewer's sound settings, one set for the whole site in this browser (localStorage): master
  * volume and mute, the effects and music lane volumes, whether studio exports carry the music, and
  * (once they choose) whether replays play as their player heard them. Every live replay sound
- * follows them as they change.
+ * follows them as they change. Until the viewer touches them, a replay starts at its player's own
+ * in-game volumes (see `follow`).
  */
 import { DEFAULT_MIX, type AudioMix } from './engine';
 
@@ -36,7 +37,7 @@ export function parsePrefs(raw: unknown): SoundPrefs {
   };
 }
 
-/** Whether a replay plays as its player heard it: the viewer's own pick, else its owner's choice. */
+/** Whether a replay plays as its player heard it: the viewer's own pick, else its owner's choice (once the viewer stopped following the player, see `follow`). */
 export const resolveHeard = (prefs: Pick<SoundPrefs, 'heard'>, ownerHeard: boolean): boolean => prefs.heard ?? ownerHeard;
 
 let current: SoundPrefs | null = null;
@@ -61,31 +62,72 @@ function stored(): SoundPrefs {
   return current;
 }
 
-/** The prefs the game sound plays by: the stored ones, muted while silenced. The same object until either changes. */
+/**
+ * Following the player's sound, for this view only (never stored): a replay or stream starts at the volumes its
+ * player had set in game (heard as they heard it) and muted while their game sound was off, following their
+ * changes as it plays, until the viewer touches a sound control (setSoundPrefs). From then on the viewer's own
+ * settings play, as before. A viewer who saved "As the player heard it" off never follows. `known`: the replay
+ * recorded the player's settings (older tapes didn't: nothing to follow); `quiet`: at this moment their sound
+ * effects and area sounds were both at 0, or their master volume was.
+ */
+const follow = { on: true, known: false, quiet: false };
+
+/** Whether the sound follows the player now (see `follow`). */
+export function followingPlayer(): boolean {
+  return follow.on && follow.known && stored().heard !== false;
+}
+
+/** The prefs the game sound plays by: the stored ones, muted while silenced or while following a player whose sound was off. The same object until any changes. */
 export function getSoundPrefs(): SoundPrefs {
   const p = stored();
-  if (!silenced || p.muted) return p;
+  const mute = silenced || (follow.quiet && followingPlayer());
+  if (!mute || p.muted) return p;
   if (effective?.from !== p) effective = { from: p, out: { ...p, muted: true } };
   return effective.out;
 }
 
+const notify = () => {
+  const now = getSoundPrefs();
+  for (const cb of subs) cb(now);
+};
+
+/** A replay or stream opened: follow its player again (`known`: it recorded their settings), whatever the viewer did in the last one. */
+export function startFollowingPlayer(known: boolean, quiet: boolean): void {
+  follow.on = true;
+  follow.known = known;
+  follow.quiet = quiet;
+  effective = null;
+  notify();
+}
+
+/** The player's sound as it plays (see `follow`); only a change tells anyone. */
+export function setPlayerSound(known: boolean, quiet: boolean): void {
+  if (follow.known === known && follow.quiet === quiet) return;
+  follow.known = known;
+  follow.quiet = quiet;
+  effective = null;
+  notify();
+}
+
+/** The viewer changed their sound: it stops following the player for this view. */
 export function setSoundPrefs(p: Partial<SoundPrefs>): void {
+  follow.on = false;
+  effective = null;
   current = parsePrefs({ ...stored(), ...p });
   try {
     localStorage.setItem(KEY, JSON.stringify(current));
   } catch {
     // Private mode or full: kept for this page only.
   }
-  const now = getSoundPrefs();
-  for (const cb of subs) cb(now);
+  notify();
 }
 
 /** Silence the game sound for this page (true) or give the viewer's own setting back (false). Never stored. */
 export function silenceGameSound(on: boolean): void {
   if (silenced === on) return;
   silenced = on;
-  const now = getSoundPrefs();
-  for (const cb of subs) cb(now);
+  effective = null;
+  notify();
 }
 
 export function subscribeSoundPrefs(cb: (p: SoundPrefs) => void): () => void {
