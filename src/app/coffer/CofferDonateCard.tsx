@@ -20,6 +20,7 @@ export default function CofferDonateCard({
   signedIn,
   hcwCoffer = false,
   pot = 'gp',
+  bare = false,
 }: {
   seats: { id: number; rsn: string }[];
   signedIn: boolean;
@@ -27,6 +28,8 @@ export default function CofferDonateCard({
   hcwCoffer?: boolean;
   /** The pot the page is showing: where a donation is filed unless they pick the other. */
   pot?: PrizeCurrency;
+  /** Inside the Coffer page's side panel: no card around it and no heading (the panel has one). */
+  bare?: boolean;
 }) {
   const router = useRouter();
   const [amount, setAmount] = useState('');
@@ -83,11 +86,11 @@ export default function CofferDonateCard({
   }
 
   return (
-    <div className="border border-gold/25 rounded-xl bg-gold/5 p-4 space-y-3">
+    <div className={bare ? 'space-y-3' : 'border border-gold/25 rounded-xl bg-gold/5 p-4 space-y-3'}>
       <div>
-        <p className="text-sm font-semibold">Donated to the coffer?</p>
-        <p className="text-[11px] text-text-muted">
-          Tell staff here. It shows in the pot once they confirm it — nothing moves until then.
+        {!bare && <p className="text-sm font-semibold">Donated to the coffer?</p>}
+        <p className={bare ? 'text-sm text-text-muted' : 'text-[11px] text-text-muted'}>
+          Tell staff about gp you handed over in game. It shows in the pot once they confirm it; nothing moves until then.
         </p>
       </div>
 
@@ -166,7 +169,7 @@ export default function CofferDonateCard({
       {parsed != null && !filed && (
         <p className="text-[11px] text-text-muted">Filing {formatGp(parsed)} {unit} for staff to confirm.</p>
       )}
-      {filed && <p className="text-[11px] text-accent-green-light">Filed — staff will confirm it.</p>}
+      {filed && <p className="text-[11px] text-accent-green-light">Filed. Staff will confirm it.</p>}
       {msg && <p className="text-[11px] text-amber-300">{msg}</p>}
     </div>
   );
