@@ -45,6 +45,7 @@ import {
   frameDiff,
   jitterSettle,
   jitterStalled,
+  feedStalled,
   jitterStart,
   leavesAt,
   liveMove,
@@ -255,6 +256,12 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     scenes: [null, null] as [ViewerScene | null, ViewerScene | null],
     active: 0,
     mounting: false,
+    /**
+     * A new place's scene built while the old one still plays up to where they left it: swapped in by the frame
+     * loop once the old picture reaches the new one's first tick, playing on from there (no wait to refill the
+     * buffer from scratch, no frozen first frame).
+     */
+    pendingSlot: null as number | null,
     pumping: false,
     dirty: false,
     /** When ticks were last added to the scene, and the wait for the next run (lib/liveBuffer extendWait). */
@@ -584,15 +591,16 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     };
   }, [key, initial.over, pump, followName]);
 
-  const sceneReady = useCallback(
-    (slot: number, scene: ViewerScene | null) => {
+  /** Puts a built scene on screen; `atMs`: play straight on from there (a new place mid-stream), else wait for the buffer. */
+  const activate = useCallback(
+    (slot: number, atMs: number | null) => {
       const s = st.current;
-      s.scenes[slot] = scene;
+      const scene = s.scenes[slot];
+      s.pendingSlot = null;
       if (!scene) return;
-      if (scene.audio) setOwnerHeard(scene.audio.ownerHeard);
-      scene.playback.pause();
       const old = s.active;
       if (old !== slot && s.scenes[old]) {
+        s.scenes[old]?.playback.pause();
         s.scenes[old] = null;
         setSlots((cur) => (old === 0 ? [null, cur[1]] : [cur[0], null]));
       }
@@ -614,12 +622,38 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         prevMs = ms;
       });
       s.mounting = false;
-      s.started = false;
       setHasTheirs(!!scene.cam.recorded);
       applyCamera(scene, st.current.cam.camera, st.current.cam.followKey);
+      if (atMs != null) {
+        pb.seek(timeOf(scene, atMs));
+        pb.play();
+        s.started = true;
+        s.stallAt = 0;
+      } else {
+        s.started = false;
+      }
       void pump();
     },
     [pump],
+  );
+
+  const sceneReady = useCallback(
+    (slot: number, scene: ViewerScene | null) => {
+      const s = st.current;
+      s.scenes[slot] = scene;
+      if (!scene) return;
+      if (scene.audio) setOwnerHeard(scene.audio.ownerHeard);
+      scene.playback.pause();
+      const old = s.scenes[s.active];
+      // Mid-stream (a teleport, an instance entered): the old picture plays on to where they left, then this one
+      // carries on from there (the frame loop swaps them). Paused, an instant replay or a join: on screen now.
+      if (old && s.active !== slot && s.started && !s.userPaused && s.replay == null && s.following) {
+        s.pendingSlot = slot;
+        return;
+      }
+      activate(slot, null);
+    },
+    [activate],
   );
   const onScene0 = useCallback((sc: ViewerScene | null) => sceneReady(0, sc), [sceneReady]);
   const onScene1 = useCallback((sc: ViewerScene | null) => sceneReady(1, sc), [sceneReady]);
@@ -660,6 +694,16 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       const s = st.current;
       const scene = s.scenes[s.active];
       const now = Date.now();
+      if (s.pendingSlot != null) {
+        const next = s.scenes[s.pendingSlot];
+        const nextFirst = next?.replay.frames.length ? (next.replay.frames[0][0] as number) : null;
+        const oldHead = scene?.replay.frames.length ? playheadOf(scene) : null;
+        const atEdge = !scene || !scene.playback.playing();
+        if (next && nextFirst != null && (oldHead == null || oldHead >= nextFirst || atEdge)) {
+          activate(s.pendingSlot, Math.max(nextFirst, oldHead ?? nextFirst));
+          return;
+        }
+      }
       if (!scene || !scene.replay.frames.length) return;
       const pb = scene.playback;
       const frames = scene.replay.frames;
@@ -674,7 +718,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         if (s.started && !playing && !s.stallAt) {
           s.stallAt = now;
           s.stalls++;
-          s.jitter = jitterStalled(s.jitter, now, s.mode);
+          // Only the feed running dry grows the buffer (lib/liveBuffer feedStalled), not a scene being built.
+          const held = s.held?.frames;
+          if (feedStalled(held?.length ? (held[held.length - 1][0] as number) : null, newest, s.mounting)) s.jitter = jitterStalled(s.jitter, now, s.mode);
         }
         const m = liveMove({ playheadMs: head, newestMs: newest, playing, targetMs: target, started: s.started });
         if (m.kind === 'play' || m.kind === 'skip') {
@@ -735,6 +781,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       if (root.current && now - lastAttr > 250) {
         lastAttr = now;
         root.current.dataset.lag = String(Math.round(now - head));
+        root.current.dataset.head = String(Math.round(head));
         root.current.dataset.target = String(target);
         root.current.dataset.edge = String(Math.round(now - newest));
         root.current.dataset.stalls = String(s.stalls);
@@ -745,7 +792,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [activate]);
 
   const goLive = () => {
     const s = st.current;

@@ -15,8 +15,12 @@ export const LIVE_POLL_MAX_BACKOFF_MS = 10_000;
 /** The viewer is counted on every this many polls (the count is only written every 10 s anyway). */
 export const LIVE_COUNT_EVERY = 5;
 
-/** The jitter buffer: how far behind the newest tick held the picture plays. */
-export const JITTER_BASE_MS = 3_000;
+/**
+ * The jitter buffer: how far behind the newest tick held the picture plays. 2 s: Reel sends a batch a tick
+ * (600 ms) and the box has them about 90 ms later (p95 about 115 ms, stream 11 on beta), so a second over one
+ * batch's wait still covers a late one; a link that wobbles more grows it (liveJitterMs, a stall).
+ */
+export const JITTER_BASE_MS = 2_000;
 export const JITTER_MAX_MS = 10_000;
 /** Grown this much at each stall. */
 export const JITTER_GROW_MS = 1_000;
@@ -63,6 +67,19 @@ export const jitterStart = (now: number, mode: JitterMode = JITTER_NORMAL): Jitt
 /** The picture caught up with the newest tick held: hold a little more from now on. */
 export const jitterStalled = (j: Jitter, now: number, mode: JitterMode = JITTER_NORMAL): Jitter => ({ targetMs: Math.min(mode.maxMs, j.targetMs + mode.growMs), calmSince: now });
 
+/** A tick's worth: held ticks newer than the scene's by less are the same edge. */
+const TICK_GRACE_MS = 600;
+
+/**
+ * Whether the picture stopping at the scene's newest tick is the feed running dry (a stall that grows the
+ * buffer), not the page: a new scene being built (a teleport, an instance entered) or ticks held but not
+ * yet added to the scene. Those are waits the buffer can't help with; counted as stalls, each instance
+ * entered left the stream a second further behind for minutes (No delay played about 5 s behind).
+ */
+export function feedStalled(heldNewestMs: number | null, sceneNewestMs: number, mounting: boolean): boolean {
+  if (mounting) return false;
+  return heldNewestMs == null || heldNewestMs <= sceneNewestMs + TICK_GRACE_MS;
+}
 /** A long calm: back a step towards the base. */
 export function jitterSettle(j: Jitter, now: number, mode: JitterMode = JITTER_NORMAL): Jitter {
   if (j.targetMs <= mode.baseMs || now - j.calmSince < JITTER_CALM_MS) return j;

@@ -13,6 +13,7 @@
  * with a seq and frame); the actor's transform is kept.
  */
 import * as THREE from 'three';
+import { HITCH_MS, paceMean } from './pace';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -766,6 +767,8 @@ export class ReplayRenderer {
     let last = 0;
     let sum = 0;
     let count = 0;
+    let hitchSum = 0;
+    let hitches = 0;
     let work = 0;
     let worked = 0;
     let fastChecks = 0;
@@ -778,13 +781,20 @@ export class ReplayRenderer {
         return;
       }
       if (last) {
-        sum += Math.min(250, now - last);
-        count++;
+        const ms = Math.min(250, now - last);
+        if (ms >= HITCH_MS) {
+          hitchSum += ms;
+          hitches++;
+        } else {
+          sum += ms;
+          count++;
+        }
       }
       last = now;
-      if (count < PACE_FRAMES && (count < PACE_MIN_FRAMES || sum < PACE_MAX_MS)) return;
-      const mean = sum / count;
-      sum = count = 0;
+      const n = count + hitches;
+      if (n < PACE_FRAMES && (n < PACE_MIN_FRAMES || sum + hitchSum < PACE_MAX_MS)) return;
+      const mean = paceMean(sum, count, hitchSum, hitches);
+      sum = count = hitchSum = hitches = 0;
       this.pacing.workMs = worked ? work / worked : 0;
       this.pacing.n++;
       work = worked = 0;
