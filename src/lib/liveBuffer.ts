@@ -155,7 +155,8 @@ export function mergeFeed(held: LooseReplay | null, batches: readonly FeedBatchL
   if (held && !restart) parts.push(held);
   for (const b of batches) parts.push({ v: 1, frames: b.frames, looks: b.looks });
   if (!parts.length) return held;
-  return assembleWindow(parts, restart ? -Infinity : keepFromMs, Infinity);
+  // Put together again (the held replay is one assembleWindow made): the lines keep the times that gave them.
+  return assembleWindow(parts, restart ? -Infinity : keepFromMs, Infinity, -Infinity, true);
 }
 
 /** How a replay on screen becomes `next`: its first `dropped` ticks gone, `added` new ones after its last. */

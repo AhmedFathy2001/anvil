@@ -337,7 +337,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           // Off the map built (a teleport, a raid's next room): a new scene from where they went.
           const fresh = held.frames.slice(held.frames.length - d.added);
           const from = leavesAt(fresh, scene.view.map.bounds) ?? (fresh[0]?.[0] as number | undefined) ?? -Infinity;
-          s.held = assembleWindow([held], from, Infinity) ?? held;
+          s.held = assembleWindow([held], from, Infinity, -Infinity, true) ?? held;
           mount(s.held);
           break;
         }

@@ -6,6 +6,7 @@
  * own pictures (`ci`, pluginSprites chatIconRefs), else not drawn.
  */
 import { CLAN_RANK_GRAPHIC, FRIENDS_CHAT_RANK_ICONS } from '../overlays/players';
+import { chatIconRefs } from './pluginSprites';
 
 /** The rank sprite icon `n` is, and whether RuneLite outlines it (friends chat); null when `n` isn't one. */
 export function rankChatIcon(n: number, modIcons: number, enums: (id: number) => ReadonlyMap<number, number> | null): { sprite: number; outline: boolean } | null {
@@ -35,4 +36,12 @@ export function chatIconNumbers(frames: readonly (readonly unknown[])[]): number
   };
   for (const f of frames) scan(f[5], 0);
   return [...out];
+}
+
+/**
+ * What a live stream's new ticks may need fetched for their chat icons, as keys to remember once fetched: each icon
+ * number its lines name (`ic<n>`: a rank icon's enums and sprite) and each picture the tape gives one (`ci<n>:<hash>`).
+ */
+export function chatIconKeys(frames: readonly (readonly unknown[])[]): string[] {
+  return [...chatIconNumbers(frames).map((n) => `ic${n}`), ...[...chatIconRefs(frames)].map(([n, h]) => `ci${n}:${h}`)];
 }

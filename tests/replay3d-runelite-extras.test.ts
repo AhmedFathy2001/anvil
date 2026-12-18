@@ -278,6 +278,28 @@ test('drawing: tag outline, underline and charges land where RuneLite puts them'
   assert.deepEqual(a.texts, []);
 });
 
+test('drawing: Item Charges Improved writes its charges at the bottom left, from the tape\'s ich, inventory, worn and bank', () => {
+  const frames = [
+    [0, 0, [], [], [], { rl: { 'tictac7x-charges': 'on' }, ich: ['eye_of_ayak', 5400, 'kharedsts_memoirs', 141] }],
+    [600, 0, [], [], [], { ich: ['eye_of_ayak', 5399] }],
+  ];
+  const tl = hudExtrasTimeline(frames as never)!;
+  assert.ok(tl[1].settings.charges?.improved);
+  assert.equal(tl[1].ich?.get('eye_of_ayak'), 5399);
+  assert.equal(tl[1].ich?.get('kharedsts_memoirs'), 141);
+  const a = fakeAssets();
+  for (const g of [149, 387, 12]) drawItemExtras(new Surface(80, 80), a, tl[1], EMPTY_HUD, g, 31113, 1, 10, 10);
+  assert.deepEqual(a.texts, [
+    ['5.4K', 10, 42, 0xffffff],
+    ['5.4K', 10, 42, 0xffffff],
+    ['5.4K', 10, 42, 0xffffff],
+  ]);
+  // A tape without ich (older Reel): nothing.
+  a.texts.length = 0;
+  drawItemExtras(new Surface(80, 80), a, tl[0].ich ? { ...tl[0], ich: undefined } : tl[0], EMPTY_HUD, 149, 31113, 1, 10, 10);
+  assert.deepEqual(a.texts, []);
+});
+
 test('drawing: the rune pouch, in the inventory and the bank, not on hover-only', () => {
   const st = applyHudPatch(EMPTY_HUD, { rp: [8, 14, 0, 0, 0, 0, 500, 1200, 0, 0, 0, 0] } as never);
   const a = fakeAssets();

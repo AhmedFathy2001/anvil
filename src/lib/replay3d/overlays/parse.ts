@@ -111,6 +111,8 @@ export interface ItemCharges {
   lowColour: Argb;
   /** Stored key -> charges (absent: unknown). */
   stored: ReadonlyMap<string, number>;
+  /** The hub's Item Charges Improved is on: its charges (the tape's `ich`, overlays/chargesImproved) at each item's bottom left. */
+  improved?: boolean;
 }
 
 export const POUCH_MODES = ['INVENTORY', 'MOUSE_HOVER', 'BOTH'] as const;
@@ -624,7 +626,7 @@ const POTION_CHARGES = CHARGE_TYPES.findIndex(([key]) => key === 'showPotionDose
 
 /**
  * Item Charges (core), and the hub's Item Charges Improved (tictac7x-charges), whose potion doses show
- * the same way: on, it adds the doses (its other counts need its own stored charges, which no tape has).
+ * the same way: on, it adds the doses; its other counts come from the charges newer tapes carry (`ich`, chargesImproved.ts).
  */
 function itemCharges(m: Map<string, string>): ItemCharges | null {
   const core = m.has('itemCharge');
@@ -643,6 +645,7 @@ function itemCharges(m: Map<string, string>): ItemCharges | null {
     veryLowColour: colourOr(g('veryLowWarningColor'), (OPAQUE | 0xff0000) >>> 0),
     lowColour: colourOr(g('lowWarningColor'), YELLOW),
     stored,
+    ...(improved ? { improved: true } : {}),
   };
 }
 
