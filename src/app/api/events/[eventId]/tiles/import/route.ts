@@ -1,4 +1,5 @@
 import { RAID_TILE_TYPE, conditionsKindError, validateConditions } from '@/lib/tileConditionsCheck';
+import { isTileRegion } from '@/lib/regionUnlocks';
 import { STAFF_HIDE_ERROR, staffHideBlocksEventId } from '@/lib/raceHideAheadDb';
 import { NextResponse } from 'next/server';
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
@@ -94,6 +95,8 @@ interface ImportRow {
   conditions?: unknown;
   /** Competitive measure (lib/competeRules): the best result wins the tile. Pre-start only; null clears. */
   compete?: string | null;
+  /** Point Hunt region (lib/regionUnlocks) set by hand; null = auto. Editable any time, like the drawer's tag. */
+  region?: string | null;
 }
 
 // Drop fields derived from a row's resolved `items` list — built before the transaction so the
@@ -462,6 +465,7 @@ function tileFieldsFromRow(row: ImportRow, allowPreStart: boolean, derived: Deri
   // of daily missions is re-uploaded, not clicked through, and a prize that cannot be corrected
   // mid-month by the sheet that set it is a prize the host has to fix twenty times by hand.
   // Unflagging drops the rules with it, exactly as the single-tile route does.
+  if (row.region !== undefined) s.region = isTileRegion(row.region) ? row.region : null;
   if (row.mission !== undefined) s.mission = row.mission ? 1 : 0;
   if (row.mission === false) s.rules = null;
   else if (row.missionRules !== undefined) s.rules = serializeTileMissionRules(row.missionRules);

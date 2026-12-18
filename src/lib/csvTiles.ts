@@ -116,9 +116,13 @@ export const TILE_CSV_COLUMNS = [
   // A raid or run tile's raids, or any tile's play rules (lib/conditionsCell): "tob trio under 15:30
   // or tob 5 man under 13:45", "doom delve 8 under 7:00", or the stored JSON.
   'conditions',
+  // Point Hunt region unlocks (lib/regionUnlocks): the region a tile belongs to, by name
+  // ("Kourend", "Anywhere"); blank = worked out from what the tile tracks.
+  'region',
 ] as const;
 
 import { parseComboRule, type ComboRule } from '@/lib/combo';
+import { TILE_REGIONS, isTileRegion, tileRegionName } from '@/lib/regionUnlocks';
 import { parseCapBy } from '@/lib/tileCaps';
 import { parseConditions, type TileConditions } from '@/lib/tileConditions';
 import { conditionsCell, readConditionsCell } from '@/lib/conditionsCell';
@@ -194,6 +198,8 @@ export interface TileCsvRow {
    * its own row (any kind but a combo). Only a tile race keeps them on import.
    */
   easier?: TileCsvRow[] | null;
+  /** Point Hunt region set by hand (lib/regionUnlocks); null = auto. */
+  region?: string | null;
   /** Competitive measure (lib/competeRules), e.g. 'most' or 'fastest'; no spreadsheet column (yet). */
   compete?: string | null;
 }
@@ -454,6 +460,7 @@ export function parseTileGrid(grid: string[][]): ParsedTileCsv {
     setsRequired: idx('setsrequired'),
     countMode: idx('countmode'),
     conditions: idx('conditions'),
+    region: idx('region'),
   };
   if (col.label === -1 && col.description === -1 && col.points === -1) {
     return {
@@ -552,6 +559,12 @@ export function parseTileGrid(grid: string[][]): ParsedTileCsv {
     if (col.setsRequired >= 0) {
       const n = toNumberLoose(get(cells, col.setsRequired));
       row.setsRequired = n != null && n >= 2 ? Math.floor(n) : null;
+    }
+    if (col.region >= 0) {
+      // A name or a key ("Kourend", "kourend", "Anywhere"); blank or unknown = auto.
+      const v = get(cells, col.region).trim().toLowerCase();
+      const hit = TILE_REGIONS.find((r) => r === v || tileRegionName(r).toLowerCase() === v);
+      row.region = hit ?? null;
     }
     if (col.countMode >= 0) {
       const mode = get(cells, col.countMode).trim().toLowerCase();
@@ -830,6 +843,7 @@ export function tileToCsvCells(t: Tile): string[] {
     t.setsRequired != null && t.setsRequired > 1 ? String(t.setsRequired) : '',
     t.countMode === 'distinct' || t.countMode === 'complete' ? t.countMode : '',
     conditionsCell(parseConditions(t.conditions)),
+    t.region && isTileRegion(t.region) ? tileRegionName(t.region) : '',
   ];
 }
 

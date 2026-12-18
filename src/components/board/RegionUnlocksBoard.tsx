@@ -51,6 +51,8 @@ function Board({ view, filter, setFilter, eventId, reload }: { view: RegionBoard
   const p = team?.progress ?? null;
   const pending = !!p && p.pending > 0 && !view.ended;
 
+  // Every team's regions: staff always, and anyone not on a team when the standings show every team.
+  const showTeams = !!view.teams?.length && (view.staff || !team);
   const lockedSub = pending ? 'Pick waiting' : p?.next != null ? `Unlocks at ${p.next} pts` : 'Region limit reached';
   // What the team holds first (in the order it opened them), then Anywhere, then the locked regions.
   const order: TileRegion[] = team
@@ -63,7 +65,7 @@ function Board({ view, filter, setFilter, eventId, reload }: { view: RegionBoard
     let sub: string;
     if (!team) sub = r === ANYWHERE ? `${view.anywhere.tiles} tiles` : `${card?.tiles ?? 0} tiles, ${card?.points ?? 0} pts`;
     else if (r === ANYWHERE) sub = 'Always open';
-    else if (h) sub = h.at === 'start' ? 'Start region' : `Unlocked, ${h.at} pts`;
+    else if (h) sub = `${h.at === 'start' ? 'Start' : `Opened at ${h.at}`}, ${card?.done ?? 0} of ${card?.tiles ?? 0} done`;
     else sub = lockedSub;
     return { r, open, sub };
   });
@@ -183,9 +185,10 @@ function Board({ view, filter, setFilter, eventId, reload }: { view: RegionBoard
       </div>
 
       {/* On a phone a waiting pick comes first, above the long tile list. */}
-      {team && (
-        <div className={pending ? 'max-lg:order-first' : ''}>
-          <PickColumn view={view} eventId={eventId} reload={reload} onPicked={(r) => setFilter(r)} />
+      {(team || showTeams) && (
+        <div className={`flex flex-col gap-4 ${pending ? 'max-lg:order-first' : ''}`}>
+          {team && <PickColumn view={view} eventId={eventId} reload={reload} onPicked={(r) => setFilter(r)} />}
+          {showTeams && <TeamsColumn teams={view.teams!} max={view.rules.max} ended={view.ended} />}
         </div>
       )}
     </section>
@@ -316,4 +319,36 @@ function PickColumn({ view, eventId, reload, onPicked }: { view: RegionBoardView
 function cardLine(c: RegionBoardView['regions'][number]): string {
   const top = c.top.map((t) => `${t.label} ${t.points}`).join(', ');
   return `${c.tiles} ${c.tiles === 1 ? 'tile' : 'tiles'}${top ? `. Top: ${top}` : ''}`;
+}
+
+/** Every team's regions at a glance, most points first: what each holds and whether a pick is waiting. */
+function TeamsColumn({ teams, max, ended }: { teams: NonNullable<RegionBoardView['teams']>; max: number; ended: boolean }) {
+  return (
+    <div className="rounded-xl border border-card-border bg-card-bg p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <div className="h-5 w-1 rounded bg-gold" />
+        <h3 className="font-semibold">Every team</h3>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {teams.map((t) => (
+          <li key={t.id} className="rounded-lg border border-card-border bg-brown-dark px-3 py-2">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="truncate text-sm font-bold">{t.name}</span>
+              <span className="shrink-0 text-xs text-text-muted">{t.points} pts, {t.held.length} of {max}</span>
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {t.held.length === 0 && <span className="text-xs text-text-muted">No region yet</span>}
+              {t.held.map((r) => (
+                <span key={r} className="flex items-center gap-1 rounded border border-gold/30 px-1.5 py-0.5 text-[11px] text-gold" title={tileRegionName(r)}>
+                  <RegionArt region={r} size={14} />
+                  {tileRegionName(r)}
+                </span>
+              ))}
+              {t.owed > 0 && !ended && <span className="text-[11px] font-semibold text-amber-300">{t.owed === 1 ? 'A pick is waiting' : `${t.owed} picks waiting`}</span>}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }

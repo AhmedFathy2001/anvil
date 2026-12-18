@@ -30,7 +30,7 @@ import {
   rotationSlot, seedOf, slotDay, territoryPoints,
 } from '@/lib/gameModes/territory';
 import { AREAS, REGION_KEYS, type RegionKey, isRegionKey, regionName } from '@/lib/gameModes/territoryMap';
-import { planPoolFill, swapRow } from '@/lib/gameModes/territoryStarter';
+import { planPoolFill, swapRow, territoryContentRows } from '@/lib/gameModes/territoryStarter';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { mergeEventRulesPatch, validateEventRules } from '@/lib/eventRules';
 import { tilesFrozenByStart } from '@/lib/practiceRules';
@@ -516,6 +516,20 @@ export async function swapTerritoryTile(event: EventRow, rules: TerritoryRules, 
   if (!row) return `Every tile on ${regionName(region)}'s list is already in its pool.`;
   await db.update(tiles).set(tileFields(row)).where(and(eq(tiles.id, tileId), eq(tiles.eventId, event.id)));
   return savePools(event, rules, { ...poolsOf(order), [region]: pool });
+}
+
+/** "Pick your own" from the region's list: one entry it doesn't have yet joins the end of its pool as a new tile. */
+export async function addTerritoryListTile(event: EventRow, rules: TerritoryRules, region: RegionKey, label: string): Promise<string | null> {
+  const locked = frozen(event);
+  if (locked) return locked;
+  const { order, labelOf } = await poolContext(event, rules);
+  const pool = order[region];
+  const row = territoryContentRows(region).find((r) => r.label === label);
+  if (!row) return `That is not on ${regionName(region)}'s list.`;
+  if (pool.some((id) => labelOf.get(id) === label)) return `${regionName(region)} already has that tile.`;
+  const [id] = await insertRows(event.id, [row]);
+  await syncBoardSize(event.id);
+  return savePools(event, rules, { ...poolsOf(order), [region]: [...pool, id] });
 }
 
 function poolsOf(order: Record<RegionKey, number[]>): Record<string, number[]> {

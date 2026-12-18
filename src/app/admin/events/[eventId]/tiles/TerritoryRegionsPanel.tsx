@@ -23,6 +23,8 @@ export interface RegionPoolRow {
   raid: boolean;
   /** How many entries the region's content list has (Swap draws from it). */
   listSize: number;
+  /** Entries of the region's list its pool doesn't have yet ("Pick your own" offers them). */
+  unused: string[];
   /** Where the live tile sits in the pool (null: no tiles). */
   live: number | null;
   tiles: PoolTile[];
@@ -270,6 +272,27 @@ export default function TerritoryRegionsPanel({
                         {t.measure == null && <span className="ml-1 text-gold">(not competitive yet)</span>}
                       </ClanLink>
                       {isLive && <span className="shrink-0 rounded bg-gold px-1.5 py-px text-[10px] font-extrabold text-brown-dark">Today</span>}
+                      {!locked && n > 1 && (
+                        // Dragging needs a mouse; on a touch screen the order moves a step at a time.
+                        <span className="hidden shrink-0 pointer-coarse:flex">
+                          {([[-1, 'up', 'M1 7l4-4 4 4'], [1, 'down', 'M1 3l4 4 4-4']] as const).map(([d, word, path]) => (
+                            <button
+                              key={word}
+                              type="button"
+                              disabled={busy || i + d < 0 || i + d >= n}
+                              onClick={() => {
+                                const ids = r.tiles.map((x) => x.id);
+                                [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+                                void setPool(r, ids);
+                              }}
+                              className="flex h-11 w-8 items-center justify-center rounded-md hover:bg-white/5 disabled:opacity-30"
+                              aria-label={`Move ${t.label} ${word}`}
+                            >
+                              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden><path d={path} fill="none" stroke="#8f8170" strokeWidth="1.6" /></svg>
+                            </button>
+                          ))}
+                        </span>
+                      )}
                       {!locked && (
                         <>
                           {swapLeft && (
@@ -317,12 +340,31 @@ export default function TerritoryRegionsPanel({
               )}
             </div>
             {picking === r.key && (
-              <div className="rounded-lg border border-card-border bg-card-bg p-2.5 text-xs">
-                {spare.length === 0 ? (
-                  <p className="text-text-muted">Add a tile in the editor below, then pick it here to add it to {r.name}.</p>
-                ) : (
-                  <>
-                    <p className="mb-1.5 text-text-muted">Tiles from the editor below that decide no region yet:</p>
+              <div className="space-y-2.5 rounded-lg border border-card-border bg-card-bg p-2.5 text-xs">
+                {r.unused.length > 0 && (
+                  <div>
+                    <p className="mb-1.5 text-text-muted">More from {r.name}&apos;s list:</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {r.unused.map((label) => (
+                        <button
+                          key={label}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setPicking(null);
+                            void post({ action: 'add-pool', region: r.key, label }, `${regionPrefix(label, r.name)} joins ${r.name}.`);
+                          }}
+                          className="min-h-11 rounded-lg border border-card-border px-3 font-semibold hover:border-gold/60 disabled:opacity-50"
+                        >
+                          Add {regionPrefix(label, r.name)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {spare.length > 0 ? (
+                  <div>
+                    <p className="mb-1.5 text-text-muted">Your own tiles from the editor below that decide no region yet:</p>
                     <div className="flex flex-wrap gap-1.5">
                       {spare.map((t) => (
                         <button
@@ -339,7 +381,9 @@ export default function TerritoryRegionsPanel({
                         </button>
                       ))}
                     </div>
-                  </>
+                  </div>
+                ) : (
+                  <p className="text-text-muted">To add a challenge of your own, make a tile in the editor below, then pick it here.</p>
                 )}
               </div>
             )}
@@ -353,7 +397,7 @@ export default function TerritoryRegionsPanel({
             {all ? 'Show fewer regions' : `Show the other ${rows.length - FIRST_ROWS} regions`}
           </button>
         ) : <span />}
-        {!locked && <span className="text-xs text-text-muted">Swap rerolls one tile from that region&apos;s list. Drag to reorder.</span>}
+        {!locked && <span className="text-xs text-text-muted">Swap rerolls one tile from that region&apos;s list. Drag to reorder, or use the arrows on a phone.</span>}
       </div>
     </section>
   );

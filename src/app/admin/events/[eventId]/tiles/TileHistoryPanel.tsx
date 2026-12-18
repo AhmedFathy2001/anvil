@@ -180,72 +180,116 @@ export default function TileHistoryPanel({ eventId }: { eventId: number }) {
           </p>
         )}
 
-        <ol className="space-y-2">
-          {shown.map((entry) => {
-            const meta = ACTION_META[entry.action];
-            const when = parseUtc(entry.occurredAt);
-            const changes = safeParse<FieldChange[]>(entry.changedFields) ?? [];
-            const summary = summaryLine(entry);
-            return (
-              <li key={entry.id} className="border border-card-border rounded-lg p-3 bg-brown-dark/40 text-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${meta.cls}`}>
-                    {meta.label}
-                  </span>
-                  {entry.action === 'updated' &&
-                    safeParse<{ liveOverride?: boolean }>(entry.newValue)?.liveOverride && (
-                      <span
-                        title="A normally-frozen field was edited on a live event by an admin."
-                        className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border bg-amber-500/15 text-amber-300 border-amber-500/30"
-                      >
-                        Live override
-                      </span>
-                    )}
-                  {entry.action === 'updated' &&
-                    safeParse<{ platformStaff?: boolean }>(entry.newValue)?.platformStaff && (
-                      <span
-                        title="Changed by Anvil platform staff. It is also in your clan's audit log."
-                        className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border bg-gold/10 text-gold border-gold/30"
-                      >
-                        Anvil staff
-                      </span>
-                    )}
-                  {entry.tileLabel ? (
-                    <span className="font-medium">{entry.tileLabel}</span>
-                  ) : (
-                    <span className="text-text-muted italic">board</span>
-                  )}
-                  <span className="ml-auto text-xs text-text-muted" title={when.toLocaleString()}>
-                    {relativeTime(when)}
-                  </span>
-                </div>
-
-                <div className="text-xs text-text-muted mt-1">
-                  by {entry.actorName ?? 'Unknown'}
-                </div>
-
-                {/* Edited: field-by-field diff */}
-                {entry.action === 'updated' && changes.length > 0 && (
-                  <ul className="mt-2 space-y-1">
-                    {changes.map((c, i) => (
-                      <li key={i} className="text-xs flex flex-wrap items-baseline gap-1.5">
-                        <span className="text-text-muted">{c.label}:</span>
-                        <span className="line-through text-red-400/80">{formatValue(c.from)}</span>
-                        <span className="text-text-muted">→</span>
-                        <span className="text-accent-green-light">{formatValue(c.to)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {/* Import / reorder summary */}
-                {summary && <div className="text-xs text-text-muted mt-1.5">{summary}</div>}
-              </li>
-            );
-          })}
-        </ol>
+        <HistoryList entries={shown} />
       </div>
     </SideDrawer>
     </>
+  );
+}
+
+/** The entries themselves, newest first: shared by the board's History drawer and the tile editor's fold. */
+function HistoryList({ entries, hideTile = false }: { entries: HistoryEntry[]; hideTile?: boolean }) {
+  return (
+  <ol className="space-y-2">
+    {entries.map((entry) => {
+      const meta = ACTION_META[entry.action];
+      const when = parseUtc(entry.occurredAt);
+      const changes = safeParse<FieldChange[]>(entry.changedFields) ?? [];
+      const summary = summaryLine(entry);
+      return (
+        <li key={entry.id} className="border border-card-border rounded-lg p-3 bg-brown-dark/40 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${meta.cls}`}>
+              {meta.label}
+            </span>
+            {entry.action === 'updated' &&
+              safeParse<{ liveOverride?: boolean }>(entry.newValue)?.liveOverride && (
+                <span
+                  title="A normally-frozen field was edited on a live event by an admin."
+                  className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border bg-amber-500/15 text-amber-300 border-amber-500/30"
+                >
+                  Live override
+                </span>
+              )}
+            {entry.action === 'updated' &&
+              safeParse<{ platformStaff?: boolean }>(entry.newValue)?.platformStaff && (
+                <span
+                  title="Changed by Anvil platform staff. It is also in your clan's audit log."
+                  className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border bg-gold/10 text-gold border-gold/30"
+                >
+                  Anvil staff
+                </span>
+              )}
+            {hideTile ? null : entry.tileLabel ? (
+              <span className="font-medium">{entry.tileLabel}</span>
+            ) : (
+              <span className="text-text-muted italic">board</span>
+            )}
+            <span className="ml-auto text-xs text-text-muted" title={when.toLocaleString()}>
+              {relativeTime(when)}
+            </span>
+          </div>
+
+          <div className="text-xs text-text-muted mt-1">
+            by {entry.actorName ?? 'Unknown'}
+          </div>
+
+          {/* Edited: field-by-field diff */}
+          {entry.action === 'updated' && changes.length > 0 && (
+            <ul className="mt-2 space-y-1">
+              {changes.map((c, i) => (
+                <li key={i} className="text-xs flex flex-wrap items-baseline gap-1.5">
+                  <span className="text-text-muted">{c.label}:</span>
+                  <span className="line-through text-red-400/80">{formatValue(c.from)}</span>
+                  <span className="text-text-muted">→</span>
+                  <span className="text-accent-green-light">{formatValue(c.to)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {/* Import / reorder summary */}
+          {summary && <div className="text-xs text-text-muted mt-1.5">{summary}</div>}
+        </li>
+      );
+    })}
+  </ol>
+  );
+}
+
+/**
+ * One tile's history, inside the tile editor: folded shut, and loaded only when someone opens it.
+ */
+export function SingleTileHistory({ eventId, tileId }: { eventId: number; tileId: number }) {
+  const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
+  const [error, setError] = useState(false);
+  async function load() {
+    setError(false);
+    try {
+      const res = await clanFetch(`/api/events/${eventId}/tiles/history?tileId=${tileId}`);
+      if (!res.ok) throw new Error();
+      setEntries(await res.json());
+    } catch {
+      setError(true);
+    }
+  }
+  return (
+    <details
+      className="group rounded-lg border border-card-border"
+      onToggle={(e) => {
+        if ((e.currentTarget as HTMLDetailsElement).open) void load();
+      }}
+    >
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3 text-sm text-text-muted hover:text-foreground">
+        <span className="transition-transform group-open:rotate-90">›</span>
+        History of this tile
+      </summary>
+      <div className="px-3 pb-3">
+        {error && <p className="text-sm text-red-400">Could not load history.</p>}
+        {!error && entries === null && <p className="text-sm text-text-muted">Loading…</p>}
+        {entries && entries.length === 0 && <p className="text-sm text-text-muted">No changes recorded for this tile yet.</p>}
+        {entries && entries.length > 0 && <HistoryList entries={entries} hideTile />}
+      </div>
+    </details>
   );
 }
