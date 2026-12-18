@@ -376,7 +376,7 @@ export interface MergedReplay {
   ticks: number[];
 }
 
-const TRANSIENT = ['xp', ...CHAT_LINE_KEYS, 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la'];
+const TRANSIENT = ['xp', ...CHAT_LINE_KEYS, 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la', 'ad'];
 const CHAT_KEEP = 50;
 const plain = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 

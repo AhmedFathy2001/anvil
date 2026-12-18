@@ -199,6 +199,34 @@ test('the timeline folds each page drawn, only while the plugin is on', () => {
   assert.equal((hud?.[3].collectionLogLuck as { kcs: Map<string, number> }).kcs.size, 2);
 });
 
+test('a world hop or a logout forgets what the log showed, as the plugin clears its cache; a map load does not', () => {
+  const frames = tape({ 1: coxLog([COX_KCS[1]]) }, 8);
+  const ui = (i: number) => (frames[i][5] ??= {}) as Record<string, unknown>;
+  // Counts [left LOGGED_IN, HOPPING, LOGIN_SCREEN]: the first tick's are where they start.
+  ui(0).gsn = [5, 2, 1];
+  ui(3).gsn = [6, 2, 1]; // a map loading: kept
+  ui(5).gsn = [8, 3, 1]; // a hop (HOPPING, LOADING): forgotten
+  const tl = clogLuckTimeline(frames, () => true);
+  assert.equal(tl[1]?.kcs.size, 1);
+  assert.equal(tl[4]?.kcs.size, 1);
+  assert.equal(tl[5]?.kcs.size, 0);
+  // A logout, then the log opened again: only what it shows from then.
+  const out = tape({ 1: coxLog([COX_KCS[1]]), 6: coxLog([COX_KCS[0]]) }, 8);
+  out[0][5] = { gsn: [1, 0, 0] };
+  out[4][5] = { gsn: [2, 0, 1] };
+  const tlo = clogLuckTimeline(out, () => true);
+  assert.equal(tlo[3]?.kcs.size, 1);
+  assert.equal(tlo[4]?.kcs.size, 0);
+  assert.equal(tlo[6]?.kcs.get('chambers of xeric completions'), 118);
+  assert.equal(tlo[6]?.kcs.has('chambers of xeric (cm) completions'), false);
+  // An older live tape: its pause tick (pz) stands for the hop.
+  const old = tape({ 1: coxLog([COX_KCS[1]]) }, 5);
+  old[3][5] = { brb: 1, pz: 2 };
+  const tlp = clogLuckTimeline(old, () => true);
+  assert.equal(tlp[2]?.kcs.size, 1);
+  assert.equal(tlp[3]?.kcs.size, 0);
+});
+
 /** A font one pixel wide a character: draws a pixel per character at the baseline. */
 const font: LabelFont = {
   width: (t) => t.length,

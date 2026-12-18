@@ -11,7 +11,7 @@ import * as THREE from 'three';
 // The overlay settings first, as the app loads them (they list the hubx modules).
 import { pluginTimeline } from '../src/lib/replay3d/overlays/parse.ts';
 
-import { agility, agilitySettings, agilityTimeline, AGILITY_IDS, kept, obstacleLook, shortcutFor } from '../src/lib/replay3d/overlays/hubx/agility.ts';
+import { agility, agilityGatesTimeline, agilitySettings, agilityTicks, agilityTimeline, AGILITY_IDS, kept, obstacleLook, shortcutFor } from '../src/lib/replay3d/overlays/hubx/agility.ts';
 import { clickboxMask, clickboxPixels, hullOf, modelClickbox } from '../src/lib/replay3d/overlays/hubx/clickbox.ts';
 import { HUBX_PLUGINS } from '../src/lib/replay3d/overlays/hubx/registry.ts';
 import { installedOn } from '../src/lib/replay3d/overlays/hubx/types.ts';
@@ -159,4 +159,126 @@ test('drawn only with Reel recording the group; listed and mapped', () => {
   assert.ok(installedOn(new Map(), agility));
   assert.ok(HUBX_PLUGINS.includes(agility));
   assert.equal(overlayRenderer('Agility/AgilityOverlay'), 'agility');
+});
+
+// The shortcuts AgilityShortcut.matches gates: the trellis (Garden of Tranquillity), the Darkmeyer rocks (Sins of the
+// Father), the Wyrmscraig rocks (varbit 15720), the Vampyrium pillar (15445), the Mausoleum bridge (4441 and 5023 at 2),
+// the Weiss fence (its multiloc showing 46817), the Al Kharid window (its second id at one place only).
+const TRELLIS = 2149;
+const DARKMEYER = 29044;
+const WYRMSCRAIG = 62267;
+const VAMPYRIUM = 61116;
+const MAUSOLEUM = 57715;
+const WEISS = 46815;
+const WINDOW_EAST = 33348;
+/** agq: [garden done, sins done, 15720, 15445, 4441, 5023]. */
+const ALL_OPEN = [1, 1, 1, 1, 2, 2];
+
+test('gated shortcuts: kept only with their quest or varbit as the plugin checks it; coloured by level like the rest', () => {
+  const none = { gates: null };
+  const open = { gates: ALL_OPEN };
+  for (const [id, x, y] of [
+    [TRELLIS, 3227, 3471],
+    [DARKMEYER, 3563, 3380],
+    [WYRMSCRAIG, 2551, 2208],
+    [VAMPYRIUM, 2571, 7797],
+    [MAUSOLEUM, 3504, 3560],
+  ]) {
+    // An older tape (no agq): left out, as before.
+    assert.equal(kept(id, x, y), false, `${id} without gates`);
+    assert.equal(kept(id, x, y, none), false);
+    assert.ok(kept(id, x, y, open), `${id} open`);
+    assert.ok(AGILITY_IDS.has(id));
+  }
+  // Each gate on its own value.
+  assert.equal(kept(TRELLIS, 3227, 3471, { gates: [0, 1, 1, 1, 2, 2] }), false);
+  assert.equal(kept(DARKMEYER, 3563, 3380, { gates: [1, 0, 1, 1, 2, 2] }), false);
+  assert.equal(kept(WYRMSCRAIG, 2551, 2208, { gates: [1, 1, 0, 1, 2, 2] }), false);
+  assert.equal(kept(VAMPYRIUM, 2571, 7797, { gates: [1, 1, 1, 0, 2, 2] }), false);
+  assert.equal(kept(MAUSOLEUM, 3504, 3560, { gates: [1, 1, 1, 1, 2, 1] }), false);
+  // Level colour as any shortcut: the trellis is 35, the Darkmeyer rocks 86.
+  assert.deepEqual(obstacleLook(defaults, TRELLIS, 3227, 3471, 35, false, open), { colour: GREEN, trap: false });
+  assert.deepEqual(obstacleLook(defaults, DARKMEYER, 3563, 3380, 85, false, open), { colour: ORANGE, trap: false });
+  assert.equal(kept(DARKMEYER, 3563, 3380, none), false);
+  // The Weiss fence by its multiloc now; not known: left out.
+  assert.equal(kept(WEISS, 2850, 3950, { gates: null, variant: () => 46817 }), true);
+  assert.equal(kept(WEISS, 2850, 3950, { gates: null, variant: () => 46816 }), false);
+  assert.equal(kept(WEISS, 2850, 3950, { gates: null, variant: () => null }), false);
+  // The Al Kharid window: its first id anywhere, its second only at 3295,3158.
+  assert.ok(kept(33344, 3293, 3158));
+  assert.ok(kept(WINDOW_EAST, 3295, 3158));
+  assert.equal(kept(WINDOW_EAST, 3296, 3158), false);
+});
+
+test('the gates hold as they stood at the last map load (the plugin matches on spawn)', () => {
+  const f = (ui: Record<string, unknown>) => [0, 0, [], [], [], ui];
+  const tl = agilityGatesTimeline([
+    f({ gsn: [3, 0, 0], agq: [0, 0, 0, 0, 0, 0] }),
+    f({ agq: [1, 0, 0, 0, 0, 0] }), // done mid-scene: not until the next load
+    f({}),
+    f({ gsn: [4, 0, 0] }), // a map load
+    f({}),
+  ]);
+  assert.deepEqual(tl[0], [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(tl[2], [0, 0, 0, 0, 0, 0]);
+  assert.deepEqual(tl[3], [1, 0, 0, 0, 0, 0]);
+  assert.deepEqual(tl[4], [1, 0, 0, 0, 0, 0]);
+  // None known: null; the first known is held.
+  assert.deepEqual(agilityGatesTimeline([f({}), f({ agq: ALL_OPEN })]), [null, ALL_OPEN]);
+  assert.deepEqual(agilityTicks([f({ agq: ALL_OPEN })]), [{ level: null, gates: ALL_OPEN }]);
+});
+
+test("Port Roberts' stepping stones: skipped while their multiloc shows the dangerous stone; not known, left out", () => {
+  assert.equal(obstacleLook(defaults, 63486, 0, 0, 99, false, { gates: null, variant: () => 63485 }), null);
+  assert.deepEqual(obstacleLook(defaults, 63486, 0, 0, 99, false, { gates: null, variant: () => 63486 }), { colour: GREEN, trap: false });
+  assert.equal(obstacleLook(defaults, 63486, 0, 0, 99, false), null);
+});
+
+test("Hallowed Sepulchre: the obstacles and skill statues by their switches; the arrows' and swords' tiles in the projectile colour", () => {
+  assert.equal(defaults.sepulchreNpcs, true);
+  assert.equal(defaults.sepulchreColour, GREEN);
+  const s = agilitySettings(new Map([['agility.highlightSepulchreNpcs', 'false'], ['agility.sepulchreHighlightColor', '-65536'], ['agility.highlightSepulchreSkilling', 'false']]));
+  assert.equal(s.sepulchreNpcs, false);
+  assert.equal(s.sepulchreColour, RED);
+  // HALLOWED_PATH_END_GATE (an obstacle) and HALLOWED_MAGIC_MULTI (a skill challenge statue).
+  assert.deepEqual(obstacleLook(defaults, 38460, 0, 0, 1, false), { colour: GREEN, trap: false });
+  assert.deepEqual(obstacleLook(defaults, 39533, 0, 0, 1, false), { colour: GREEN, trap: false });
+  assert.equal(obstacleLook(s, 39533, 0, 0, 1, false), null);
+  assert.equal(obstacleLook({ ...defaults, sepulchreObstacles: false }, 38460, 0, 0, 1, false), null);
+
+  // The arrows and swords (9669 to 9674): their tiles drawn, a 2-wide one over two tiles; others not.
+  const cam = new THREE.OrthographicCamera(-20, 20, 20, -20, 0.1, 100);
+  cam.position.set(0, 50, 0);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  const polys: { colour: string; pts: number[][] }[] = [];
+  let pts: number[][] = [];
+  const c = new Proxy({} as Record<string, unknown>, {
+    get: (o, k) => {
+      if (k === 'beginPath') return () => (pts = []);
+      if (k === 'moveTo' || k === 'lineTo') return (x: number, y: number) => pts.push([Math.round(x), Math.round(y)]);
+      if (k === 'stroke') return () => polys.push({ colour: String(o.strokeStyle), pts });
+      if (typeof o[k as string] !== 'undefined') return o[k as string];
+      return () => undefined;
+    },
+    set: (o, k, v) => ((o[k as string] = v), true),
+  }) as unknown as CanvasRenderingContext2D;
+  const actor = (key: string, npcId: number, x: number, y: number) => ({ key, npcId, x, y, plane: 0, trueTile: null, hpRatio: -1, hpScale: -1, model: () => null });
+  const world = {
+    worldToScene: (x: number, y: number) => new THREE.Vector3(x / 128, 0, -y / 128),
+    inBounds: () => true,
+    npc: (id: number) => ({ size: id === 9672 ? 2 : 1 }) as never,
+    loc: () => null,
+    locShapes: () => [],
+  };
+  const scene = { c, cam, w: 400, h: 400, scale: 1, tick: 0, ms: 0, cycle: 0, plane: 0, world, frame: {}, look: {}, frames: [] } as never as Parameters<NonNullable<typeof agility.scene>>[0];
+  const actors = [actor('me', -1, 64, 64), actor('n1', 9669, 64 + 128, 64), actor('n2', 9672, 512, 512), actor('n3', 1, 64, 64)];
+  agility.scene!({ ...scene, actors }, defaults, { level: 99, gates: null });
+  assert.equal(polys.length, 2);
+  assert.ok(polys.every((p) => p.colour === 'rgba(0,255,0,1)' || /0, ?255, ?0/.test(p.colour)), JSON.stringify(polys.map((p) => p.colour)));
+  const span = (p: number[][]) => Math.max(...p.map((q) => q[0])) - Math.min(...p.map((q) => q[0]));
+  assert.ok(Math.abs(span(polys[1].pts) - 2 * span(polys[0].pts)) <= 1, JSON.stringify(polys.map((p) => p.pts)));
+  polys.length = 0;
+  agility.scene!({ ...scene, actors }, { ...defaults, sepulchreNpcs: false }, { level: 99, gates: null });
+  assert.equal(polys.length, 0);
 });
