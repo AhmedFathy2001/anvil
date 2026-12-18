@@ -167,8 +167,12 @@ export type SideItem =
   | { k: 'sprite'; x: number; y: number; w: number; h: number; sprite: number; opacity: number; rows?: [number, number]; cols?: [number, number]; tiled?: boolean; flip?: number }
   /** Text `rows` and `cols`: as a sprite's, what a scroll layer above shows of it when it cuts it (newer recordings). */
   | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; /** 0 opaque to 255 clear (newer recordings: the colour's top byte). */ opacity?: number; xAlign: number; yAlign: number; shadow: boolean; text: string; rows?: [number, number]; cols?: [number, number] }
-  /** Item `rows` and `cols`: as text's. `qmode`: when the client writes its quantity (0 never, 1 always, 2 when it stacks or the quantity is not 1), when recorded. */
-  | { k: 'item'; x: number; y: number; id: number; qty: number; rows?: [number, number]; cols?: [number, number]; qmode?: number }
+  /**
+   * Item `rows` and `cols`: as text's. `qmode`: when the client writes its quantity (0 never, 1 always, 2 when it stacks or
+   * the quantity is not 1), when recorded. `opacity`: 0 opaque to 255 clear, the widget's own (the collection log's items not
+   * yet obtained); newer recordings send it when it isn't 0, older ones never (drawn opaque).
+   */
+  | { k: 'item'; x: number; y: number; id: number; qty: number; rows?: [number, number]; cols?: [number, number]; qmode?: number; opacity?: number }
   | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean }
   /** Where the client draws something itself (the minimap, the compass): its content type and mask sprite. */
   | { k: 'engine'; x: number; y: number; w: number; h: number; content: number; sprite: number }
@@ -292,10 +296,14 @@ export function parseUiItems(v: unknown, bound = UI_BOUND, itemModel = 0): SideI
         items.push({ k: 'sprite', x, y, w: size(e[3]), h: size(e[4]), sprite: n(e[5]), opacity: n(e[6]), ...(flagged ? { tiled: (f & 1) === 1, ...((f & 6) !== 0 ? { flip: (f >> 1) & 3 } : {}), ...clip(8) } : clip(7)) });
       } else if (k === 1 && typeof e[10] === 'string')
         items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]) & 0xffffff, ...(n(e[6]) >>> 24 ? { opacity: n(e[6]) >>> 24 } : {}), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 600), ...clip(11) });
-      // Old: 5 entries. New: 6 (with the quantity mode), or 10 with the clip.
+      // Old: 5 entries. New: 6 (with the quantity mode), or 10 with the clip; one more at the end (7 or 11) is the widget's
+      // opacity, sent only when it isn't 0 (after the clip, so a site that doesn't know it still reads the clip).
       else if (k === 2 && itemModel > 0) {
         if (models++ < MODELS_PER_GROUP) items.push({ k: 'model', x, y, w: itemModel, h: itemModel, type: 4, id: n(e[3]), anim: -1, rotX: 0, rotY: 0, rotZ: 0, zoom: 1, since: 0, objView: true });
-      } else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]), ...(e.length >= 6 ? { qmode: n(e[5]), ...clip(6) } : {}) });
+      } else if (k === 2) {
+        const op = e.length === 7 || e.length === 11 ? Math.max(0, Math.min(255, n(e[e.length - 1]))) : 0;
+        items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]), ...(e.length >= 6 ? { qmode: n(e[5]), ...clip(6) } : {}), ...(op ? { opacity: op } : {}) });
+      }
       else if (k === 3) items.push({ k: 'box', x, y, w: size(e[3]), h: size(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
       else if (k === 4) items.push({ k: 'engine', x, y, w: size(e[3]), h: size(e[4]), content: n(e[5]), sprite: n(e[6]) });
       else if (k === 5 && models++ < MODELS_PER_GROUP && MODEL_TYPES.has(n(e[5])) && (n(e[6]) >= 0 || n(e[5]) === 3))
