@@ -105,7 +105,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
   const can = (href: string) => redirectFor(href, access) === null;
   const isModerator = holdsModeratorTier(session);
 
-  const [provisional, claims, flagged, cofferPending, guideUpdates, setup, payer, trialsWaiting, running] = await Promise.all([
+  const [provisional, claims, flaggedBoards, cofferPending, guideUpdates, setup, payer, trialsWaiting, running] = await Promise.all([
     creator
       ? Promise.resolve(0)
       : db
@@ -115,7 +115,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
           .then((r) => r[0]?.c ?? 0),
     // Ownership claims, and leavers waiting under "Left in game" (lib/guestRulesDb): both are answered on Needs review.
     creator ? Promise.resolve(0) : Promise.all([pendingClaimRequests(clan.id), leftInGameCount(clan.id)]).then(([r, left]) => r.length + left),
-    canCheckProofs ? flaggedProofBoards(clan.id).then((b) => b.reduce((n, x) => n + x.count, 0)) : Promise.resolve(0),
+    canCheckProofs ? flaggedProofBoards(clan.id) : Promise.resolve([] as { eventId: number; count: number }[]),
     canHandleMoney && features.on('coffer')
       ? db
           .select({ c: count() })
@@ -130,8 +130,14 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     canManageEvents ? runningEvents(clan.id) : Promise.resolve([]),
   ]);
 
-  // The events running now, under Events: each opens that event's own pages in the panel.
-  const runningKids: SidebarChild[] = running.map((e, i) => ({ href: e.href, label: e.name, ...(i === 0 ? { section: 'Running now' } : {}) }));
+  const flagged = flaggedBoards.reduce((n, x) => n + x.count, 0);
+  // The events running now, under Events. Each opens the event, whose pages are its own tab bar; the
+  // row carries the queue a running event has (proofs the system was unsure about) as its badge.
+  const proofsOn = new Map(flaggedBoards.map((b) => [`/admin/events/${b.eventId}`, b.count]));
+  const runningKids: SidebarChild[] = running.map((e, i) => {
+    const waiting = proofsOn.get(e.href) ?? 0;
+    return { href: e.href, label: e.name, ...(waiting > 0 ? { badge: waiting, attn: true } : {}), ...(i === 0 ? { section: 'Running now' } : {}) };
+  });
 
   // TO DO: everything waiting on a person. Flagged proofs are part of it (only the ones the system
   // was unsure about ever need a person), so their count is its badge and their queue one of its pages.
@@ -165,7 +171,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
                 row: 'events' as const,
                 children: menu([
                   // The page's tabs (Calendar, Task library) are on the page, not repeated here.
-                  { href: '/admin/events', label: 'All events', exact: true, alsoMatch: ['/admin/events/new', '/admin/events/first', '/admin/schedule', '/admin/tile-library'] },
+                  { href: '/admin/events', label: 'All events', exact: true, alsoMatch: ['/admin/events', '/admin/schedule', '/admin/tile-library'], exclude: running.map((e) => e.href) },
                   ...runningKids,
                 ]),
               },
@@ -232,7 +238,9 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
         href: manageEvents,
         label: 'Manage events',
         exact: true,
-        alsoMatch: eventsTabPaths,
+        // Any one event's pages too, unless it is listed under Running now (then that row is lit).
+        alsoMatch: [...eventsTabPaths, '/admin/events'],
+        exclude: running.map((e) => e.href),
       },
       ...runningKids,
     ]),

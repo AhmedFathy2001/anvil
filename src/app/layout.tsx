@@ -286,13 +286,14 @@ export default async function RootLayout({
   // The person's clans, so the header can say where you are and offer the rest of what is yours.
   // Only for someone signed in — a stranger has none, and asking costs two queries.
   const myClans = session ? await clansOfPerson(session.playerId, session.userId) : [];
-  // Only the apex rail shows these, so only the apex pays for the queries.
+  // What the rail shows of the person: live clans, profile, friends events, staff pages, characters.
   const [liveIn, profileHref, friendsRail, staffNav, characters] = session
     ? await Promise.all([
         clansWithSomethingLive(myClans.map((c) => c.id)),
         myProfileHref(session.playerId),
-        // Their friends events (lib/friendEvents): a Supporter perk with its own rail group.
-        clan ? Promise.resolve(null) : friendsRailEntry(session.userId).catch(() => null),
+        // Their friends events (lib/friendEvents): a Supporter perk with its own rail group, on every
+        // page, in a clan or not, so the group never comes and goes as you move around.
+        friendsRailEntry(session.userId).catch(() => null),
         // What they run here: the staff group of the rail (lib/staffNav).
         staffNavFor(session, clan),
         // Who you are at the foot of the panel: your main, and the rest to open.
