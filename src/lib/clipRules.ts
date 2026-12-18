@@ -73,7 +73,10 @@ export interface ClipPrefs {
   session: boolean;
   /** Record raids: each ToA, ToB and CoX run records as a session on its own. Off by default. */
   raids: boolean;
-  /** How their replays sound to anyone watching (lib/replay3d/audio): every recorded sound at full volume, or at the in-game volumes they had set. */
+  /**
+   * Retired: the old "Sound in my replays" setting. Nothing reads it any more (replays and videos play as the player
+   * heard it, lib/replay3d/audio); kept as stored so saved prefs round-trip unchanged, with no migration.
+   */
   sound: ReplaySoundMode;
   /** Live streams (lib/liveStreamRules): who may watch, and how far behind the game they are (seconds). Read when a stream starts. */
   liveVis: LiveVisibility;
@@ -96,10 +99,8 @@ export interface ClipPrefs {
   recChat: ChatChoices;
 }
 
-/** 'full': every recorded sound at the viewer's volume. 'heard': the recorded in-game volumes applied, as the player heard it. */
+/** The retired "Sound in my replays" value (ClipPrefs.sound): stored, never read. */
 export type ReplaySoundMode = 'full' | 'heard';
-export const REPLAY_SOUND_MODES: readonly ReplaySoundMode[] = ['full', 'heard'];
-export const REPLAY_SOUND_LABELS: Record<ReplaySoundMode, string> = { full: 'All game sound', heard: 'As I heard it' };
 export const readReplaySoundMode = (v: unknown): ReplaySoundMode => (v === 'heard' ? 'heard' : 'full');
 
 /** The replay window's bounds, in seconds: the plugin keeps a minute and caps what it sends at 55 s. */

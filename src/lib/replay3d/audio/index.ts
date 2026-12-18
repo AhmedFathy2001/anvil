@@ -8,29 +8,27 @@
  */
 import type { ReplayCache } from '../cache';
 import { SoundBank } from './bank';
-import { hasSound, playerQuietAt, readReplaySound, soundIds, type ReplaySound } from './cues';
+import { hasSound, playerLevelsAt, playerQuietAt, readReplaySound, soundIds, type ReplaySound } from './cues';
 import { armAudioUnlock, ReplayAudio, type AudioClock } from './engine';
-import { followingPlayer, getSoundPrefs, resolveHeard, setPlayerSound, startFollowingPlayer, subscribeSoundPrefs, type SoundPrefs } from './prefs';
+import { followingPlayer, getSoundPrefs, resolveHeard, setPlayerSound, startFollowingPlayer, subscribeSoundPrefs, takeoverLevels, type SoundPrefs } from './prefs';
 import type { Timeline } from '../actors';
 import { setGameSoundRebuilt } from './context';
 import { deriveSoundCues, gameSoundOff, recordedAnySound, type SeqSounds } from './derive';
 
 export { SoundBank, AUDIO_IDX } from './bank';
-export { areaFalloff, cueGain, hasSound, meAt, musicAt, playerQuietAt, readReplaySound, readVolume, soundIds, trackStartAt, type MusicSetting, type ReplaySound, type SoundCue } from './cues';
+export { areaFalloff, cueGain, hasSound, meAt, musicAt, playerLevelsAt, playerQuietAt, readReplaySound, readVolume, soundIds, trackStartAt, type MusicSetting, type ReplaySound, type SoundCue } from './cues';
 export { armAudioUnlock, audioState, DEFAULT_MIX, laneLevel, EFFECT_SPEED_MAX, EFFECT_SPEED_MIN, ReplayAudio, sharedAudioContext, subscribeAudioState, unlockAudio, type AudioClock, type AudioMix } from './engine';
 export { loopEffect, synthesizeEffect, SYNTH_RATE, type SynthPcm } from './synth';
 export { parseMidi, trackToMidi, type MidiSong } from './track';
 export { renderSong, type MusicPcm } from './music';
 export { encodeWav, levels } from './wav';
 export { actionPlays, deriveSoundCues, gameSoundOff, recordedAnySound, type ActionPlay, type SeqSounds } from './derive';
-export { DEFAULT_PREFS, followingPlayer, getSoundPrefs, LANE_MAX, parsePrefs, resolveHeard, setPlayerSound, setSoundPrefs, startFollowingPlayer, subscribeSoundPrefs, type SoundPrefs } from './prefs';
+export { DEFAULT_PREFS, followingPlayer, getSoundPrefs, LANE_MAX, parsePrefs, resolveHeard, setPlayerSound, setSoundPrefs, startFollowingPlayer, subscribeSoundPrefs, takeoverLevels, type PlayerLevels, type SoundPrefs } from './prefs';
 
 export interface ReplayAudioHandle {
   sound: ReplaySound;
   bank: SoundBank;
   engine: ReplayAudio;
-  /** The replay's owner's choice: heard as they heard it (their in-game volumes) by default. */
-  ownerHeard: boolean;
   /** The game's sound was off when it was recorded: the effects are rebuilt from its animations (derive.ts). */
   rebuilt: boolean;
   /** Settles when the replay's effects and tracks have been fetched (and the first track rendered). */
@@ -47,15 +45,14 @@ export interface ReplayAudioHandle {
  * Sound for a loaded replay, following `clock` (a Playback): reads its cues, fetches their groups in
  * the background (the picture never waits for them) and plays along at the page's sound settings
  * (prefs.ts), following them as they change. It starts following the player's own in-game volumes
- * (prefs.ts `follow`: muted while their sound was off) until the viewer touches a sound control.
- * `ownerHeard`: the owner's "Sound in my replays" choice (the replay JSON's `sound` is 'heard'), used
- * after that unless the viewer picked for themselves. Null when the replay recorded no sound.
+ * (prefs.ts `follow`: muted while their sound was off) until the viewer touches a sound control, then
+ * plays the viewer's sound from the levels they were hearing. Heard as the player heard it unless the
+ * viewer picked otherwise (videos made from replays too). Null when the replay recorded no sound.
  */
 export function startReplayAudio(
   frames: readonly (readonly unknown[])[],
   clock: AudioClock & { ticks: number; tickTime(i: number): number; timeline?(): Timeline },
   cache: ReplayCache,
-  ownerHeard = false,
 ): ReplayAudioHandle | null {
   const read = (f: readonly (readonly unknown[])[]) => {
     const times = Array.from({ length: clock.ticks }, (_, i) => clock.tickTime(i));
@@ -70,18 +67,21 @@ export function startReplayAudio(
   setGameSoundRebuilt(rebuilt);
   const bank = new SoundBank(cache);
   const engine = new ReplayAudio(sound, bank, clock).attach();
-  // Heard as the player heard it while following them (muted while their sound was off, prefs.ts).
-  // Otherwise: the player's game was muted, so "as they heard it" would be silence: full volume.
-  const heard = (p: SoundPrefs) => (followingPlayer() ? true : rebuilt ? false : resolveHeard(p, ownerHeard));
-  const playerSound = (ms: number) => setPlayerSound(sound.music.length > 0, playerQuietAt(sound, ms));
+  // The player's game was muted (rebuilt): "as they heard it" would be silence, so full volume (while
+  // following, muted, prefs.ts). Following: as they heard it. Taken over: the levels heard then, as the base
+  // the viewer's lanes play over. Else the viewer's pick, as the player heard it unless they chose otherwise.
+  const heard = (p: SoundPrefs) => (rebuilt ? false : followingPlayer() ? true : takeoverLevels() ? false : resolveHeard(p));
+  const playerSound = (ms: number) => setPlayerSound(sound.music.length > 0, playerQuietAt(sound, ms), playerLevelsAt(sound, ms));
   const token = (followToken = {});
-  startFollowingPlayer(sound.music.length > 0, playerQuietAt(sound, clock.time()));
+  startFollowingPlayer(sound.music.length > 0, playerQuietAt(sound, clock.time()), playerLevelsAt(sound, clock.time()));
   const unframe = clock.onFrame((ms) => {
     if (followToken === token) playerSound(ms);
   });
   const apply = (p: SoundPrefs) => {
     sound.heard = heard(p);
-    engine.setMix({ master: p.master, muted: p.muted, effects: p.effects, area: p.area, music: p.music, effectsMuted: p.effectsMuted, areaMuted: p.areaMuted, musicMuted: p.musicMuted });
+    const b = !rebuilt && sound.heard === false ? takeoverLevels() : null;
+    sound.dropMuted = !!b;
+    engine.setMix({ master: p.master, muted: p.muted, effects: p.effects * (b?.effects ?? 1), area: p.area * (b?.area ?? 1), music: p.music * (b?.music ?? 1), effectsMuted: p.effectsMuted, areaMuted: p.areaMuted, musicMuted: p.musicMuted });
   };
   apply(getSoundPrefs());
   const unsub = subscribeSoundPrefs(apply);
@@ -99,7 +99,6 @@ export function startReplayAudio(
     sound,
     bank,
     engine,
-    ownerHeard,
     rebuilt,
     ready,
     extend(next, shiftMs = 0) {
@@ -107,8 +106,8 @@ export function startReplayAudio(
       handle.rebuilt = rebuilt;
       setGameSoundRebuilt(rebuilt);
       engine.replaceSound(sound, shiftMs);
-      sound.heard = heard(getSoundPrefs());
       if (followToken === token) playerSound(clock.time());
+      apply(getSoundPrefs());
       handle.sound = sound;
       void bank.prefetch(soundIds(sound), abort.signal).catch(() => undefined);
     },

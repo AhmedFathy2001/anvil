@@ -37,8 +37,16 @@ export function parsePrefs(raw: unknown): SoundPrefs {
   };
 }
 
-/** Whether a replay plays as its player heard it: the viewer's own pick, else its owner's choice (once the viewer stopped following the player, see `follow`). */
-export const resolveHeard = (prefs: Pick<SoundPrefs, 'heard'>, ownerHeard: boolean): boolean => prefs.heard ?? ownerHeard;
+/** Whether a replay plays as its player heard it: the viewer's own pick, else yes. */
+export const resolveHeard = (prefs: Pick<SoundPrefs, 'heard'>): boolean => prefs.heard ?? true;
+
+/** The player's effects, area sound and music levels as heard (0..1, their master volume in each). */
+export interface PlayerLevels {
+  effects: number;
+  area: number;
+  music: number;
+}
+const FULL: PlayerLevels = { effects: 1, area: 1, music: 1 };
 
 let current: SoundPrefs | null = null;
 const subs = new Set<(p: SoundPrefs) => void>();
@@ -65,12 +73,24 @@ function stored(): SoundPrefs {
 /**
  * Following the player's sound, for this view only (never stored): a replay or stream starts at the volumes its
  * player had set in game (heard as they heard it) and muted while their game sound was off, following their
- * changes as it plays, until the viewer touches a sound control (setSoundPrefs). From then on the viewer's own
- * settings play, as before. A viewer who saved "As the player heard it" off never follows. `known`: the replay
- * recorded the player's settings (older tapes didn't: nothing to follow); `quiet`: at this moment their sound
- * effects and area sounds were both at 0, or their master volume was.
+ * changes as it plays, until the viewer touches a sound control (setSoundPrefs). A viewer who saved "As the
+ * player heard it" off never follows. `known`: the replay recorded the player's settings (older tapes didn't:
+ * nothing to follow); `quiet`: at this moment their sound effects and area sounds were both at 0, or their
+ * master volume was; `levels`: what they heard at this moment.
+ *
+ * Taking over never jumps: the levels heard at that moment stay as the view's base (`base`: the viewer's lanes
+ * play on top of them, no longer following the player), and a mute heard then stays (`muted`) until the viewer
+ * unmutes. Only the viewer's own change applies on top. A player who was quiet: the mute holds and the base is
+ * full, so turning the sound on plays everything. Picking "As the player heard it" either way drops the base.
  */
-const follow = { on: true, known: false, quiet: false };
+const follow: { on: boolean; known: boolean; quiet: boolean; levels: PlayerLevels; base: PlayerLevels | null; muted: boolean } = {
+  on: true,
+  known: false,
+  quiet: false,
+  levels: FULL,
+  base: null,
+  muted: false,
+};
 
 /** Whether the sound follows the player now (see `follow`). */
 export function followingPlayer(): boolean {
@@ -80,7 +100,7 @@ export function followingPlayer(): boolean {
 /** The prefs the game sound plays by: the stored ones, muted while silenced or while following a player whose sound was off. The same object until any changes. */
 export function getSoundPrefs(): SoundPrefs {
   const p = stored();
-  const mute = silenced || (follow.quiet && followingPlayer());
+  const mute = silenced || follow.muted || (follow.quiet && followingPlayer());
   if (!mute || p.muted) return p;
   if (effective?.from !== p) effective = { from: p, out: { ...p, muted: true } };
   return effective.out;
@@ -92,16 +112,20 @@ const notify = () => {
 };
 
 /** A replay or stream opened: follow its player again (`known`: it recorded their settings), whatever the viewer did in the last one. */
-export function startFollowingPlayer(known: boolean, quiet: boolean): void {
+export function startFollowingPlayer(known: boolean, quiet: boolean, levels: PlayerLevels = FULL): void {
   follow.on = true;
   follow.known = known;
   follow.quiet = quiet;
+  follow.levels = levels;
+  follow.base = null;
+  follow.muted = false;
   effective = null;
   notify();
 }
 
-/** The player's sound as it plays (see `follow`); only a change tells anyone. */
-export function setPlayerSound(known: boolean, quiet: boolean): void {
+/** The player's sound as it plays (see `follow`); only a change of `known` or `quiet` tells anyone. */
+export function setPlayerSound(known: boolean, quiet: boolean, levels: PlayerLevels = FULL): void {
+  follow.levels = levels;
   if (follow.known === known && follow.quiet === quiet) return;
   follow.known = known;
   follow.quiet = quiet;
@@ -109,9 +133,23 @@ export function setPlayerSound(known: boolean, quiet: boolean): void {
   notify();
 }
 
-/** The viewer changed their sound: it stops following the player for this view. */
+/**
+ * The base levels a view plays the viewer's lanes over after they took over from following the player (see
+ * `follow`); null while following, when the viewer never followed, or once they picked "As the player heard it".
+ */
+export function takeoverLevels(): PlayerLevels | null {
+  return follow.on ? null : follow.base;
+}
+
+/** The viewer changed their sound: it stops following the player for this view, from the levels they were hearing. */
 export function setSoundPrefs(p: Partial<SoundPrefs>): void {
+  if (followingPlayer()) {
+    follow.base = follow.quiet ? FULL : { ...follow.levels };
+    follow.muted = follow.quiet;
+  }
   follow.on = false;
+  if ('heard' in p) follow.base = null;
+  if ('muted' in p) follow.muted = false;
   effective = null;
   current = parsePrefs({ ...stored(), ...p });
   try {

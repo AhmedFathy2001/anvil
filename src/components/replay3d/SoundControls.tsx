@@ -26,19 +26,17 @@ function Speaker({ muted, size = 16 }: { muted: boolean; size?: number }) {
 
 /**
  * The replay's sound controls: mute and master volume, and a panel with "As the player heard it"
- * (`heardDefault`: the replay owner's choice, shown until the viewer flips it) and, with `lanes`, the
+ * (on unless the viewer turned it off) and, with `lanes`, the
  * game sound and music volumes and whether the music goes into exported videos. One setting for the
  * whole site in this browser (lib/replay3d/audio/prefs); every playing replay follows it. Until the
  * viewer touches any of it, a replay follows its player's own in-game volumes, with a note saying so.
  */
 export default function SoundControls({
   lanes = false,
-  heardDefault = false,
   align = 'right',
   className = '',
 }: {
   lanes?: boolean;
-  heardDefault?: boolean;
   align?: 'left' | 'right';
   className?: string;
 }) {
@@ -112,7 +110,7 @@ export default function SoundControls({
               Following the player&apos;s sound. Change anything here to set your own.
             </p>
           )}
-          <Switch checked={following || resolveHeard(prefs, heardDefault)} onChange={(on) => setSoundPrefs({ heard: on })}>
+          <Switch checked={following || resolveHeard(prefs)} onChange={(on) => setSoundPrefs({ heard: on })}>
             As the player heard it
           </Switch>
           <p className="mt-1 text-[11px] leading-snug text-text-dim">On: the music and sound volumes they had set in game. Off: every sound the replay recorded.</p>

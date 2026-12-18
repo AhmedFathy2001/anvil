@@ -142,8 +142,6 @@ export interface LoaderStats {
 export class SessionLoader {
   /** Whether the whole session is fetched and kept (else a window around the playhead). */
   readonly whole: boolean;
-  /** The owner's sound choice, from the first chunk that came. */
-  sound: Replay3D['sound'] = undefined;
   private held = new Map<number, { r: LooseReplay; bytes: number; raw: number; usedAt: number }>();
   private inFlight = new Map<number, AbortController>();
   private failures = new Map<number, { n: number; until: number }>();
@@ -234,7 +232,6 @@ export class SessionLoader {
     });
     const r = assembleWindow(parts, this.startMs + from, this.startMs + to) as Replay3D | null;
     if (!r) return null;
-    r.sound = this.sound;
     // Kept unless asked for once only (warming its game data): a view built from it is handed the same one.
     if (!keep) return r;
     this.joined.set(key, r);
@@ -282,8 +279,6 @@ export class SessionLoader {
     try {
       const res = await this.fetchImpl(this.url(c.seq), { signal: ac.signal });
       if (!res.ok) throw Object.assign(new Error(`chunk ${c.seq}: ${res.status}`), { status: res.status });
-      const sound = res.headers.get('X-Replay-Sound');
-      if (sound === 'full' || sound === 'heard') this.sound = sound;
       const buf = await res.arrayBuffer();
       this.stats.fetchedBytes += buf.byteLength;
       const t0 = performance.now();

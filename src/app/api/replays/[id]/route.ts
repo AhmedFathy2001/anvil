@@ -8,7 +8,7 @@ import { partyOnly } from '@/lib/replay3d/privacy';
 import { rightsFor, streamClipById } from '@/lib/liveClips';
 import { mayEditSessionClip } from '@/lib/recordingAccess';
 import { filterChatKinds } from '@/lib/chatShowRules';
-import { recChatOf, replaySoundModeOf } from '@/lib/notifyPrefsStore';
+import { recChatOf } from '@/lib/notifyPrefsStore';
 import { rateLimit } from '@/lib/rate-limit';
 import { recordingApiGate } from '@/lib/recordingSwitch';
 
@@ -17,8 +17,7 @@ export const dynamic = 'force-dynamic';
 /**
  * GET /api/replays/:id — a clip's scene replay as JSON (stored gzipped, sent as is). Its owner may
  * always load it; anyone else only when they may see the clip itself (lib/clipFeed publicClipFor).
- * Not allowed and not there answer alike. `sound` carries the owner's choice of how it sounds
- * (lib/clipRules ReplaySoundMode), the default for whoever watches.
+ * Not allowed and not there answer alike.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   // The recording module is off for this caller (lib/recordingSwitch): 403 { error: 'recording_off' }.
@@ -39,9 +38,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // Party members (older tapes) go as the in-party flag only.
   partyOnly(parsed.frames as unknown[]);
   // Only the chat its owner shows in recordings, as their switches stand now (lib/chatShowRules).
-  const [sound, show] = await Promise.all([replaySoundModeOf(replay.userId), recChatOf(replay.userId)]);
+  const show = await recChatOf(replay.userId);
   filterChatKinds(parsed.frames as unknown[], show);
-  return NextResponse.json({ ...parsed, sound }, { headers: { 'Cache-Control': 'private, no-store' } });
+  return NextResponse.json(parsed, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 function notFound() {

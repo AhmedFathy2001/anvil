@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 
 import { streamWindow } from '@/lib/liveStream';
-import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
 
 import { noStore, notFound, streamGate } from '../gate';
 import { recordingApiGate } from '@/lib/recordingSwitch';
@@ -20,6 +19,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
   const g = await streamGate(request, 'live-replay', 30, params);
   if (g instanceof NextResponse) return g;
   const q = new URL(request.url).searchParams;
-  const [w, sound] = await Promise.all([streamWindow(g.stream, Number(q.get('from') ?? 0), Number(q.get('to') ?? 0)), replaySoundModeOf(g.stream.userId)]);
-  return w ? NextResponse.json({ ...w, sound }, { headers: noStore }) : notFound();
+  const w = await streamWindow(g.stream, Number(q.get('from') ?? 0), Number(q.get('to') ?? 0));
+  return w ? NextResponse.json(w, { headers: noStore }) : notFound();
 }
