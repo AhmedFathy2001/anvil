@@ -665,7 +665,10 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
       // A line carried from before a live window may bring its own time (a 4th element).
       const at = typeof l[3] === 'number' && Number.isFinite(l[3]) ? l[3] : ms;
       // The name with its rank and account icons (<img=n>) in newer recordings; the channel (5th element) when it came in one.
-      const channel = typeof l[4] === 'string' && l[4] ? l[4].replace(/<[^>]*>/g, '').slice(0, 40) : '';
+      let channel = typeof l[4] === 'string' && l[4] ? l[4].replace(/<[^>]*>/g, '').slice(0, 40) : '';
+      // A clan notice with no channel (Chat Channels' "Gym Main has left." goes with no sender): the client still writes
+      // the clan's name before it, the one its chat lines came in.
+      if (!channel && CLAN_OF_NOTICE.has(int(l[0]))) channel = clanChannel(CLAN_OF_NOTICE.get(int(l[0]))!, lines, prev.chat);
       const d = drawnOf.get(l);
       lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 64) : '', text: l[2].slice(0, 200), ...(at !== undefined ? { ms: at } : {}), ...(channel ? { channel } : {}), ...(d?.name ? { drawnName: d.name } : {}), ...(d?.text ? { drawnText: d.text } : {}) });
     }
@@ -677,6 +680,18 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
     }
   }
   return next;
+}
+
+/** Clan notices (43 the clan's, 46 the guest clan's) to the types of that clan's lines (chat 41 / 44 and its notices). */
+const CLAN_OF_NOTICE: ReadonlyMap<number, readonly number[]> = new Map([
+  [43, [41, 43]],
+  [46, [44, 46]],
+]);
+
+/** The channel the newest of these lines (of `types`) came in, the newest first; '' when none is known. */
+function clanChannel(types: readonly number[], ...lists: readonly (readonly HudChatLine[])[]): string {
+  for (const list of lists) for (let i = list.length - 1; i >= 0; i--) if (list[i].channel && types.includes(list[i].type)) return list[i].channel!;
+  return '';
 }
 
 /** The player's look at a frame (its `me` actor's look ref, else its key), kept on the state. */

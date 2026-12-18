@@ -239,6 +239,20 @@ export function windowPlan(
   return { fromSeq: start.seq, from: f, to: t };
 }
 
+/**
+ * Where a join's read starts: the batches of the ring back to LIVE_JOIN_WINDOW_MS before the gate, not only from the key
+ * batch before the join, so its chatbox holds what was said in them (each tick carries only its new lines, and a key
+ * batch none of the old ones: from the key batch alone the chatbox started empty). The ticks before the join only build
+ * its first tick's interface and chat (assembleWindow). Never more than LIVE_WINDOW_MAX_BATCHES in all.
+ */
+export function joinChatFrom(ring: readonly RingBatch[], plan: { fromSeq: number; to: number }, gate: number): number {
+  const back = windowPlan(ring, gate - LIVE_JOIN_WINDOW_MS, gate, gate);
+  let from = Math.min(plan.fromSeq, back?.fromSeq ?? plan.fromSeq);
+  const seqs = ring.filter((r) => r.seq >= from && r.fromMs <= plan.to).map((r) => r.seq).sort((a, b) => a - b);
+  if (seqs.length > LIVE_WINDOW_MAX_BATCHES) from = Math.min(plan.fromSeq, seqs[seqs.length - LIVE_WINDOW_MAX_BATCHES]);
+  return from;
+}
+
 export interface StreamAccess {
   visibility: LiveVisibility;
   /** The clan the stream was started in (the plugin's clan then), if any. */
