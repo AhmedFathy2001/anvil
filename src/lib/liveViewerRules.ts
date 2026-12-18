@@ -307,9 +307,27 @@ export function momentsSeen<T extends { ms: number }>(list: readonly T[], headMs
 }
 
 /** A moment's place on the bar, 0..1 of the held stretch (null: outside it). */
+/**
+ * The seek bar, the way live players draw it: the live edge is always the right end, and the bar is a
+ * fixed two minutes wide, so it never changes scale as the held window grows and trims or a new scene
+ * starts. Watching live, it is simply full.
+ */
+export const LIVE_BAR_MS = 120_000;
+
+/** Where on the bar (0..1) a moment at `ms` sits; 1 while following the edge. */
+export function liveBarAt(ms: number, newestMs: number, following: boolean): number {
+  if (following) return 1;
+  return Math.min(1, Math.max(0, 1 - (newestMs - ms) / LIVE_BAR_MS));
+}
+
+/** The moment a point on the bar (0..1) names, never before what is held. */
+export function liveBarMs(frac: number, newestMs: number, firstMs: number): number {
+  return Math.max(firstMs, newestMs - (1 - Math.min(1, Math.max(0, frac))) * LIVE_BAR_MS);
+}
+
 export function momentAt(ms: number, firstMs: number, newestMs: number): number | null {
-  if (newestMs <= firstMs || ms < firstMs || ms > newestMs) return null;
-  return (ms - firstMs) / (newestMs - firstMs);
+  if (newestMs <= firstMs || ms < firstMs || ms > newestMs || newestMs - ms > LIVE_BAR_MS) return null;
+  return liveBarAt(ms, newestMs, false);
 }
 
 /** "-0:19": how long before the newest tick a moment was, for the Feed tab. */

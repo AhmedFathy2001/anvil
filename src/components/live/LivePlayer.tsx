@@ -90,6 +90,8 @@ import {
   liveMoments,
   livePath,
   momentAt,
+  liveBarAt,
+  liveBarMs,
   momentsSeen,
   nextCamera,
   nextFollow,
@@ -859,7 +861,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         seenRef.current = { list: seen.list, n };
         setMoments((m) => (m.list === seen.list ? { ...m, headMs: head } : m));
       }
-      if (fill.current) fill.current.style.width = `${newest > first ? Math.min(100, ((head - first) / (newest - first)) * 100) : 100}%`;
+      // Full at the live edge; behind it, a fixed two-minute scale anchored at the edge (liveBarAt).
+      if (fill.current) fill.current.style.width = `${liveBarAt(head, newest, !next.behind) * 100}%`;
       // For checks: how far behind the game the picture is, the buffer, the stalls so far.
       if (root.current && now - lastAttr > 250) {
         lastAttr = now;
@@ -910,7 +913,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     const first = frames[0][0] as number;
     const newest = frames[frames.length - 1][0] as number;
     const r = bar.current.getBoundingClientRect();
-    const at = first + Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * (newest - first);
+    const at = liveBarMs((clientX - r.left) / r.width, newest, first);
     s.following = newest - at <= bufferTarget(s.jitter, s.lags, s.mode) + LIVE_BEHIND_MS;
     s.stallAt = 0;
     scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? bufferTarget(s.jitter, s.lags, s.mode) : 0))));
@@ -1506,7 +1509,10 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                 }}
                 onPointerMove={(e) => e.buttons === 1 && seekTo(e.clientX)}
               >
-                <div ref={fill} className="absolute inset-y-0 left-0 rounded-full bg-gold" />
+                <div ref={fill} className="absolute inset-y-0 left-0 rounded-full bg-gold">
+                  {/* The playhead knob, as on any video player: shown on hover and while dragging. */}
+                  <span aria-hidden className="absolute right-0 top-1/2 h-3 w-3 -translate-y-1/2 translate-x-1/2 scale-0 rounded-full bg-gold shadow transition-transform group-hover:scale-100 group-active:scale-100" />
+                </div>
                 {seenMoments.map((m) => {
                   const at = momentAt(m.ms, moments.firstMs, moments.newestMs);
                   return at == null ? null : (
