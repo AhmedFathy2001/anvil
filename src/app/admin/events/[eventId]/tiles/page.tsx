@@ -11,7 +11,10 @@ import { eq } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import TilesClient from './TilesClient';
 import TerritoryRegionsPanel from './TerritoryRegionsPanel';
-import { regionTiles, regionWorth } from '@/lib/gameModes/territory';
+import { poolNeed, regionOrder, regionWorth, rotationSlot } from '@/lib/gameModes/territory';
+import { territoryContentRows, TERRITORY_CONTENT, TERRITORY_STARTER_WORTH } from '@/lib/gameModes/territoryStarter';
+import { tilesFrozenByStart } from '@/lib/practiceRules';
+import { tsMs } from '@/lib/gameModes/territoryDb';
 import { REGIONS } from '@/lib/gameModes/territoryMap';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import { COMPETE_LABEL, isCompeteMeasure } from '@/lib/competeRules';
@@ -118,22 +121,40 @@ export default async function EventTilesPage({
   // Territory war: the tiles read as "Regions" (each region's hold challenge), above the editor.
   const territory = parseEventRules(event.rules).territory;
   const squares = eventTiles.filter((t) => !t.mission && t.parentTileId == null);
-  const regionRows = territory
+  // Rotating regions: each region's pool in order, the war's need, and the board's spare tiles.
+  const regionPanel = territory
     ? (() => {
-        const byRegion = regionTiles(territory, squares);
+        const order = regionOrder(territory, squares);
         const byId = new Map(squares.map((t) => [t.id, t]));
-        return REGIONS.map((r) => {
-          const t = byRegion[r.key] != null ? byId.get(byRegion[r.key]!) : undefined;
-          return {
+        const startMs = tsMs(event.startDate);
+        const endMs = tsMs(event.forceEndedAt) ?? tsMs(event.endDate);
+        const slot = rotationSlot(territory, startMs, Date.now());
+        const brief = (id: number) => {
+          const t = byId.get(id)!;
+          return { id, label: t.label, icon: deriveTileIcon(t), measure: isCompeteMeasure(t.compete) ? COMPETE_LABEL[t.compete] : null };
+        };
+        const inRegions = new Set(Object.values(order).flat());
+        return {
+          rotateHours: territory.rotateHours,
+          need: poolNeed(territory, startMs, endMs),
+          days: startMs != null && endMs != null && endMs > startMs ? Math.max(1, Math.round((endMs - startMs) / 86_400_000)) : null,
+          locked: tilesFrozenByStart(event),
+          spare: squares.filter((t) => !inRegions.has(t.id)).map((t) => brief(t.id)),
+          rows: REGIONS.map((r) => ({
             key: r.key,
             name: r.name,
-            tileId: t?.id ?? null,
-            label: t?.label ?? null,
-            icon: t ? deriveTileIcon(t) : null,
-            measure: t && isCompeteMeasure(t.compete) ? COMPETE_LABEL[t.compete] : null,
             worth: regionWorth(r.key, territory),
-          };
-        });
+            raid: (TERRITORY_STARTER_WORTH[r.key] ?? 0) > 1,
+            listSize: TERRITORY_CONTENT[r.key].length,
+            // Its list's entries the pool doesn't have yet: what "Pick your own" offers besides spare tiles.
+            unused: (() => {
+              const have = new Set(order[r.key].map((id) => byId.get(id)?.label));
+              return territoryContentRows(r.key).map((row) => String(row.label)).filter((l) => !have.has(l));
+            })(),
+            live: order[r.key].length ? slot % order[r.key].length : null,
+            tiles: order[r.key].map(brief),
+          })),
+        };
       })()
     : null;
 
@@ -163,7 +184,7 @@ export default async function EventTilesPage({
     )}
     {stage === 'build' && <OwnCharacterNudge eventId={event.id} />}
     {stage === 'build' && <EmptyRosterNotice clanId={event.clanId} eventId={event.id} entry={event.entry} />}
-    {regionRows && <TerritoryRegionsPanel eventId={event.id} rows={regionRows} />}
+    {regionPanel && <TerritoryRegionsPanel eventId={event.id} {...regionPanel} />}
     {/* Suggestions come from co-host clans; a creator space has none (lib/coHost coHostKindRefusal),
         and nor does a practice board (it has no co-hosts). */}
     {!isCreatorSpace(clan) && !event.practice && (

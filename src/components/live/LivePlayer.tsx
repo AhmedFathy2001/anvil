@@ -45,10 +45,15 @@ import {
   frameDiff,
   jitterSettle,
   jitterStalled,
+  feedStalled,
+  handoverDue,
+  mountOverdue,
+  remountWait,
   jitterStart,
   leavesAt,
   liveMove,
   mergeFeed,
+  carryChat,
   feedDue,
   feedRevoked,
   LIVE_PUSH_WAKE_MS,
@@ -227,7 +232,6 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   // The streamer's title (lib/replayTitle), as the page read it; the host bar changes it here when they rename.
   const [title, setTitle] = useState(initial.title ?? null);
   const [voiceKinds, setVoiceKinds] = useState<LiveVoiceKind[]>([]);
-  const [ownerHeard, setOwnerHeard] = useState(false);
   const [ui, setUi] = useState<Ui>({ catching: false, reconnecting: false, behind: false, playing: false, done: initial.over, waiting: true, behindS: 0 });
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -255,6 +259,19 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     scenes: [null, null] as [ViewerScene | null, ViewerScene | null],
     active: 0,
     mounting: false,
+    /**
+     * A new place's scene built while the old one still plays up to where they left it: swapped in by the frame
+     * loop once the old picture reaches the new one's first tick, playing on from there (no wait to refill the
+     * buffer from scratch, no frozen first frame).
+     */
+    pendingSlot: null as number | null,
+    /** When the scene in pendingSlot was ready (lib/liveBuffer handoverDue: it goes on screen by then at the latest). */
+    pendingSince: 0,
+    /** The slot being built and since when (mountOverdue), and the builds that failed in a row (remountWait). */
+    mountSlot: -1,
+    mountSince: 0,
+    mountFails: 0,
+    remountTimer: 0 as ReturnType<typeof setTimeout> | 0,
     pumping: false,
     dirty: false,
     /** When ticks were last added to the scene, and the wait for the next run (lib/liveBuffer extendWait). */
@@ -288,6 +305,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     const s = st.current;
     const slot = s.scenes[s.active] ? 1 - s.active : s.active;
     s.mounting = true;
+    s.mountSlot = slot;
+    s.mountSince = Date.now();
     const w: Slot = { n: ++s.n, data: { ...(data as unknown as Replay3D) } };
     setSlots((cur) => (slot === 0 ? [w, cur[1]] : [cur[0], w]));
   }, []);
@@ -337,7 +356,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           // Off the map built (a teleport, a raid's next room): a new scene from where they went.
           const fresh = held.frames.slice(held.frames.length - d.added);
           const from = leavesAt(fresh, scene.view.map.bounds) ?? (fresh[0]?.[0] as number | undefined) ?? -Infinity;
-          s.held = assembleWindow([held], from, Infinity) ?? held;
+          s.held = assembleWindow([held], from, Infinity, -Infinity, true) ?? held;
           mount(s.held);
           break;
         }
@@ -411,7 +430,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       }
       if (j.join !== undefined) {
         if (!j.join) return;
-        s.held = j.join;
+        // Back from a hidden tab: the chatbox keeps what it had (the join's holds only what came since its key batch).
+        s.held = carryChat(s.held, j.join);
         s.cursor = j.cursor;
         s.holes = [];
         s.lags = [];
@@ -584,15 +604,19 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     };
   }, [key, initial.over, pump, followName]);
 
-  const sceneReady = useCallback(
-    (slot: number, scene: ViewerScene | null) => {
+  /** Puts a built scene on screen; `atMs`: play straight on from there (a new place mid-stream), else wait for the buffer. */
+  const activate = useCallback(
+    (slot: number, atMs: number | null) => {
       const s = st.current;
-      s.scenes[slot] = scene;
+      const scene = s.scenes[slot];
+      s.pendingSlot = null;
+      s.pendingSince = 0;
       if (!scene) return;
-      if (scene.audio) setOwnerHeard(scene.audio.ownerHeard);
-      scene.playback.pause();
+      s.mountSince = 0;
+      s.mountFails = 0;
       const old = s.active;
       if (old !== slot && s.scenes[old]) {
+        s.scenes[old]?.playback.pause();
         s.scenes[old] = null;
         setSlots((cur) => (old === 0 ? [null, cur[1]] : [cur[0], null]));
       }
@@ -614,13 +638,77 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         prevMs = ms;
       });
       s.mounting = false;
-      s.started = false;
       setHasTheirs(!!scene.cam.recorded);
       applyCamera(scene, st.current.cam.camera, st.current.cam.followKey);
+      if (atMs != null) {
+        pb.seek(timeOf(scene, atMs));
+        pb.play();
+        s.started = true;
+        s.stallAt = 0;
+      } else {
+        s.started = false;
+      }
       void pump();
     },
     [pump],
   );
+
+  const sceneReady = useCallback(
+    (slot: number, scene: ViewerScene | null) => {
+      const s = st.current;
+      s.scenes[slot] = scene;
+      if (!scene) return;
+      scene.playback.pause();
+      const old = s.scenes[s.active];
+      // Mid-stream (a teleport, an instance entered): the old picture plays on to where they left, then this one
+      // carries on from there (the frame loop swaps them). Paused, an instant replay or a join: on screen now.
+      if (old && s.active !== slot && s.started && !s.userPaused && s.replay == null && s.following) {
+        s.pendingSlot = slot;
+        s.pendingSince = Date.now();
+        return;
+      }
+      activate(slot, null);
+    },
+    [activate],
+  );
+  /**
+   * A scene that couldn't be built (a throw while drawing it, its game data not loading) or took too long: dropped,
+   * and built again after a wait from the newest ticks held (so the picture comes back at the live edge). The old
+   * picture, if any, plays on meanwhile; never left waiting on a scene that won't come ("Catching up" for good).
+   */
+  const sceneFailed = useCallback(
+    (slot: number) => {
+      const s = st.current;
+      if (!s.mounting || s.mountSlot !== slot) return;
+      s.mounting = false;
+      s.mountSince = 0;
+      s.mountSlot = -1;
+      if (s.pendingSlot === slot) {
+        s.pendingSlot = null;
+        s.pendingSince = 0;
+      }
+      s.scenes[slot] = null;
+      if (s.active === slot) s.started = false;
+      setSlots((cur) => (slot === 0 ? [null, cur[1]] : [cur[0], null]));
+      s.mountFails++;
+      if (s.remountTimer) clearTimeout(s.remountTimer);
+      s.remountTimer = setTimeout(() => {
+        const t = st.current;
+        t.remountTimer = 0;
+        if (!t.mounting && t.held) mount(t.held);
+      }, remountWait(s.mountFails));
+    },
+    [mount],
+  );
+  useEffect(
+    () => () => {
+      const t = st.current.remountTimer;
+      if (t) clearTimeout(t);
+    },
+    [],
+  );
+  const onFailed0 = useCallback(() => sceneFailed(0), [sceneFailed]);
+  const onFailed1 = useCallback(() => sceneFailed(1), [sceneFailed]);
   const onScene0 = useCallback((sc: ViewerScene | null) => sceneReady(0, sc), [sceneReady]);
   const onScene1 = useCallback((sc: ViewerScene | null) => sceneReady(1, sc), [sceneReady]);
 
@@ -660,6 +748,25 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       const s = st.current;
       const scene = s.scenes[s.active];
       const now = Date.now();
+      // A build that never finishes is given up (built again from the newest ticks).
+      if (s.mounting && s.pendingSlot == null && mountOverdue(s.mountSince, now)) sceneFailed(s.mountSlot);
+      if (s.pendingSlot != null) {
+        const next = s.scenes[s.pendingSlot];
+        const nextFirst = next?.replay.frames.length ? (next.replay.frames[0][0] as number) : null;
+        const oldHead = scene?.replay.frames.length ? playheadOf(scene) : null;
+        const atEdge = !scene || !scene.playback.playing();
+        const due = handoverDue(s.pendingSince, now);
+        if (next && nextFirst != null && (oldHead == null || oldHead >= nextFirst || atEdge || due)) {
+          activate(s.pendingSlot, Math.max(nextFirst, oldHead ?? nextFirst));
+          return;
+        }
+        // Waited its longest with nothing to play from: on screen anyway, waiting for the buffer like a join.
+        if (due) {
+          if (next) activate(s.pendingSlot, null);
+          else sceneFailed(s.pendingSlot);
+          return;
+        }
+      }
       if (!scene || !scene.replay.frames.length) return;
       const pb = scene.playback;
       const frames = scene.replay.frames;
@@ -674,7 +781,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         if (s.started && !playing && !s.stallAt) {
           s.stallAt = now;
           s.stalls++;
-          s.jitter = jitterStalled(s.jitter, now, s.mode);
+          // Only the feed running dry grows the buffer (lib/liveBuffer feedStalled), not a scene being built.
+          const held = s.held?.frames;
+          if (feedStalled(held?.length ? (held[held.length - 1][0] as number) : null, newest, s.mounting)) s.jitter = jitterStalled(s.jitter, now, s.mode);
         }
         const m = liveMove({ playheadMs: head, newestMs: newest, playing, targetMs: target, started: s.started });
         if (m.kind === 'play' || m.kind === 'skip') {
@@ -735,6 +844,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       if (root.current && now - lastAttr > 250) {
         lastAttr = now;
         root.current.dataset.lag = String(Math.round(now - head));
+        root.current.dataset.head = String(Math.round(head));
         root.current.dataset.target = String(target);
         root.current.dataset.edge = String(Math.round(now - newest));
         root.current.dataset.stalls = String(s.stalls);
@@ -745,7 +855,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [activate, sceneFailed]);
 
   const goLive = () => {
     const s = st.current;
@@ -1190,7 +1300,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             <>
               {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact={!midUp} />}
               <ShareButton path={host?.path ?? sharePath} />
-              {!layer?.hideControls && <SoundControls heardDefault={ownerHeard} />}
+              {!layer?.hideControls && <SoundControls />}
             </>
           )}
           {/* Voice is dropped (lib/voice/voiceDropped): Spectate has no voice. */}
@@ -1259,6 +1369,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                     idle={i !== active}
                     shareKey={`live:${key}`}
                     onScene={i === 0 ? onScene0 : onScene1}
+                    onFailed={i === 0 ? onFailed0 : onFailed1}
                     hide={shownHide}
                     hud={!ended && view.recordedHud}
                     fillFrame={portrait}
@@ -1434,7 +1545,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             <div className="flex shrink-0 items-center gap-2 border-t border-card-border bg-brown-dark px-3 py-2" data-testid="live-phone-actions">
               {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact />}
               <ShareButton path={host?.path ?? sharePath} />
-              <SoundControls heardDefault={ownerHeard} align="left" className="ml-auto" />
+              <SoundControls align="left" className="ml-auto" />
             </div>
           )}
         </div>

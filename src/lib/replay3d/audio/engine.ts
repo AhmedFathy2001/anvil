@@ -428,6 +428,7 @@ export class ReplayAudio {
    */
   replaceSound(sound: ReplaySound, shiftMs = 0): void {
     sound.heard = this.sound.heard;
+    sound.dropMuted = this.sound.dropMuted;
     this.sound = sound;
     this.lastMs -= shiftMs;
     this.horizon -= shiftMs;

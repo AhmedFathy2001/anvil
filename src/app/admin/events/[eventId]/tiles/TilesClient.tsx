@@ -6,6 +6,7 @@ import { parsePlaces } from '@/lib/competeRules';
 import { parsePlacePrize } from '@/lib/challengePrizes';
 import { useLeaveGuard } from '@/components/UnsavedChanges';
 import { isPlaceholderTile } from '@/lib/placeholderTile';
+import TileRegionField from '@/components/board/TileRegionField';
 import DateTimePicker from '@/components/DateTimePicker';
 import type { Event, Tile, ItemRequirement } from '@/lib/types';
 import { useEffect, useMemo, useRef, useState, useDeferredValue } from 'react';
@@ -21,7 +22,7 @@ import { quickAddUndoLine, tilesAddedSince, undoableAdd } from '@/lib/quickAddUn
 import { draftToTileConfig } from '@/lib/tileCreatorConfig';
 import ClogGenerator from './ClogGenerator';
 import BoardBalancePanel from './BoardBalancePanel';
-import TileHistoryPanel from './TileHistoryPanel';
+import TileHistoryPanel, { SingleTileHistory } from './TileHistoryPanel';
 import { HEADER_BTN, HEADER_BTN_PRIMARY } from './headerButtons';
 import TestInLabButton from '@/components/TestInLabButton';
 import SkillTileGenerator from './SkillTileGenerator';
@@ -1177,6 +1178,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
           }
         : null
     }
+    regions={pointsMode && !!eventRules.regionUnlocks}
     raceEasier={
       isTileRaceFormat(event.format)
         ? {
@@ -2400,6 +2402,8 @@ export interface DrawerProps {
   raceEasier?: { onOpen: (tileId: number) => void; onChanged: (parentId: number, easier: Tile[]) => void } | null;
   /** Sent with every save beside the form's fields (TileTrackingConfig extraPayload): staff's lock override. */
   extraPayload?: Record<string, unknown>;
+  /** Point Hunt region unlocks are on (lib/regionUnlocks): the drawer shows the tile's Region field. */
+  regions?: boolean;
   /** A "Clear credits" went through: the caller refreshes what it shows of the board. */
   onCreditsCleared?: () => void;
   /** Whether it shows as the large dialog: the page keeps its layout behind one. */
@@ -2407,7 +2411,7 @@ export interface DrawerProps {
 }
 
 /** Also opened by the platform staff board page (/staff/boards/<id>), which saves through the same tiles route (lib/staffBoardEdit). */
-export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, onCreditsCleared, onLargeChange }: DrawerProps) {
+export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, regions = false, onCreditsCleared, onLargeChange }: DrawerProps) {
   const isEase = tile.easeLevel != null && tile.parentTileId != null;
   // A blank placeholder before the start is a NEW tile: it opens on the tile creator ("what should
   // players do?") instead of the full editor, which stays one tap away under "All settings".
@@ -2613,6 +2617,8 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
           />
           )}
 
+          {regions && !creating && !tile.mission && tile.parentTileId == null && <TileRegionField key={`region-${tile.id}`} eventId={eventId} tile={tile} />}
+
           {raceEasier && !isEase && !creating && !tile.mission && (
             <EaseOptionsSection
               key={tile.id}
@@ -2622,6 +2628,13 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
               onOpen={raceEasier.onOpen}
               onChanged={(easier) => raceEasier.onChanged(tile.id, easier)}
             />
+          )}
+
+          {/* Who changed this tile and what, folded shut until someone asks. */}
+          {!creating && (
+            <div className="mt-6">
+              <SingleTileHistory key={`history-${tile.id}`} eventId={eventId} tileId={tile.id} />
+            </div>
           )}
 
           {/* Deleting stays down here, on its own, with a confirm. */}

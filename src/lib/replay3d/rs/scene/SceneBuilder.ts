@@ -35,6 +35,9 @@ function readTerrainValue(buffer: ByteBuffer, newFormat: boolean, signed: boolea
 }
 
 export class SceneBuilder {
+    /** A loc left out of a scene has been logged (once a page). */
+    static locWarned = false;
+
     static readonly BLEND_RADIUS = 5;
 
     private static readonly displacementX: number[] = [1, 0, -1, 0];
@@ -118,7 +121,7 @@ export class SceneBuilder {
         smoothUnderlays: boolean = false,
         locLoadType: LocLoadType = LocLoadType.MODELS,
     ): Generator<void, Scene, void> {
-        const scene = new Scene(Scene.MAX_LEVELS, sizeX, sizeY);
+        const scene = new Scene(Scene.MAX_LEVELS, sizeX, sizeY, this.instanceChunks ? Scene.INSTANCE_LOC_OVERHANG : 0);
 
         const mapStartX = Math.floor(baseX / Scene.MAP_SQUARE_SIZE);
         const mapStartY = Math.floor(baseY / Scene.MAP_SQUARE_SIZE);
@@ -461,12 +464,10 @@ export class SceneBuilder {
                 const sceneX = localX + offsetX;
                 const sceneY = localY + offsetY;
 
-                if (
-                    sceneX > 0 &&
-                    sceneY > 0 &&
-                    sceneX < scene.sizeX - 1 &&
-                    sceneY < scene.sizeY - 1
-                ) {
+                // Every tile of the scene: the client takes locs standing out to expanded map
+                // loading's reach past its 104-tile scene (with it off, all but the outermost ring),
+                // and an instance built here is that whole scene (planner.ts instanceBounds).
+                if (sceneX >= 0 && sceneY >= 0 && sceneX < scene.sizeX && sceneY < scene.sizeY) {
                     let transformedLevel = level;
                     if ((scene.tileRenderFlags[1][sceneX][sceneY] & 2) === 2) {
                         transformedLevel = level - 1;
@@ -477,17 +478,25 @@ export class SceneBuilder {
                         collisionMap = scene.collisionMaps[transformedLevel];
                     }
 
-                    this.addLoc(
-                        scene,
-                        level,
-                        sceneX,
-                        sceneY,
-                        id,
-                        type,
-                        rotation,
-                        collisionMap,
-                        locLoadType,
-                    );
+                    // One loc that can't be placed is left out, never the whole scene.
+                    try {
+                        this.addLoc(
+                            scene,
+                            level,
+                            sceneX,
+                            sceneY,
+                            id,
+                            type,
+                            rotation,
+                            collisionMap,
+                            locLoadType,
+                        );
+                    } catch (e) {
+                        if (!SceneBuilder.locWarned) {
+                            SceneBuilder.locWarned = true;
+                            console.warn(`[replay3d] loc ${id} at ${sceneX},${sceneY} left out`, e);
+                        }
+                    }
                 }
             }
         }
@@ -517,7 +526,9 @@ export class SceneBuilder {
         }
         let startX: number;
         let endX: number;
-        if (tileX + sizeX <= scene.sizeX) {
+        // Centred on its footprint while that lies in the scene or as far past it as a loc may
+        // reach (scene.locOverhang): the heights reach that far.
+        if (tileX + sizeX <= scene.sizeX + scene.locOverhang) {
             startX = (sizeX >> 1) + tileX;
             endX = ((sizeX + 1) >> 1) + tileX;
         } else {
@@ -527,7 +538,7 @@ export class SceneBuilder {
 
         let startY: number;
         let endY: number;
-        if (tileY + sizeY <= scene.sizeY) {
+        if (tileY + sizeY <= scene.sizeY + scene.locOverhang) {
             startY = (sizeY >> 1) + tileY;
             endY = tileY + ((sizeY + 1) >> 1);
         } else {
@@ -658,8 +669,12 @@ export class SceneBuilder {
                         }
                     }
 
-                    for (let sx = tileX; sx <= tileX + sizeX; sx++) {
-                        for (let sy = tileY; sy <= tileY + sizeY; sy++) {
+                    // Only the tiles the scene holds: a loc on its edge reaches past it (CoX's rooms threw here).
+                    const occ = scene.tileLightOcclusions[level];
+                    const maxX = Math.min(tileX + sizeX, occ.length - 1);
+                    for (let sx = tileX; sx <= maxX; sx++) {
+                        const maxY = Math.min(tileY + sizeY, occ[sx].length - 1);
+                        for (let sy = tileY; sy <= maxY; sy++) {
                             const currentOcclusion = scene.tileLightOcclusions[level][sx][sy];
                             if (lightOcclusion > currentOcclusion) {
                                 scene.tileLightOcclusions[level][sx][sy] = lightOcclusion;

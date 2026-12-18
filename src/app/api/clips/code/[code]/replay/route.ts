@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { parseReplay, replayOf } from '@/lib/clipReplay';
 import { partyOnly } from '@/lib/replay3d/privacy';
 import { filterChatKinds } from '@/lib/chatShowRules';
-import { recChatOf, replaySoundModeOf } from '@/lib/notifyPrefsStore';
+import { recChatOf } from '@/lib/notifyPrefsStore';
 
 import { codeGate, noStore, notFound } from '../gate';
 import { recordingApiGate } from '@/lib/recordingSwitch';
@@ -23,7 +23,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
   // Party members (older tapes) go as the in-party flag only.
   partyOnly(parsed.frames as unknown[]);
   // Only the chat its owner shows in recordings (lib/chatShowRules).
-  const [sound, show] = await Promise.all([replaySoundModeOf(g.clip.ownerId), recChatOf(g.clip.ownerId)]);
+  const show = await recChatOf(g.clip.ownerId);
   filterChatKinds(parsed.frames as unknown[], show);
-  return NextResponse.json({ ...parsed, sound }, { headers: noStore });
+  return NextResponse.json(parsed, { headers: noStore });
 }

@@ -9,7 +9,7 @@
 //
 // No video is kept on the box here either: the bytes live in memory for one post, then go.
 
-import { and, eq, gt, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gt, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clanAuditLog, clips, type Clip } from '@/db/schema';
@@ -345,6 +345,8 @@ export async function runClipArchiveRetry(nowMs: number = Date.now()): Promise<{
           // Taken down by the clan's staff on the site: never copied into the archive.
           isNull(clips.clanHiddenAt),
           isNotNull(clips.messageId),
+          // Posted without an OBS video (lib/clipRenders): its message holds only the poster still, never a clip to copy.
+          or(isNull(clips.postVia), ne(clips.postVia, 'render'), and(isNotNull(clips.filename), ne(clips.filename, ''))),
           lt(clips.archiveTries, ARCHIVE_MAX_TRIES),
           gt(clips.postedAt, new Date(nowMs - ARCHIVE_RETRY_WINDOW_MS)),
           or(isNull(clips.archiveTriedAt), lt(clips.archiveTriedAt, new Date(nowMs - 15 * 60_000))),

@@ -17,6 +17,13 @@ import { EntityTag, EntityType, getEntityTypeFromTag } from "./entity/EntityTag"
 export class Scene {
     static readonly MAX_LEVELS = 4;
     static readonly MAP_SQUARE_SIZE = 64;
+    /**
+     * Tiles an instance's locs may reach past its scene's far edges (Scene.newLoc): the client builds
+     * the 104-tile scene inside its 184-tile extended one, 40 tiles in from each side, and takes any
+     * loc whose footprint fits the extended scene. Nothing is loaded out there for an instance (its
+     * template is 13 x 13 chunks), so those tiles stay empty with height 0.
+     */
+    static readonly INSTANCE_LOC_OVERHANG = 40;
 
     static readonly UNITS_LEVEL_HEIGHT = 240;
     static readonly UNITS_TILE_HEIGHT_BASIS = 8;
@@ -41,6 +48,11 @@ export class Scene {
         readonly levels: number,
         readonly sizeX: number,
         readonly sizeY: number,
+        /**
+         * Tiles a loc's footprint may reach past the far edges (INSTANCE_LOC_OVERHANG for an
+         * instance, else 0). The height maps run that far too, at 0, as the client's do.
+         */
+        readonly locOverhang: number = 0,
     ) {
         this.tiles = new Array(levels);
         this.collisionMaps = new Array(levels);
@@ -56,13 +68,14 @@ export class Scene {
         for (let l = 0; l < levels; l++) {
             this.tiles[l] = new Array(this.sizeX);
             this.collisionMaps[l] = new CollisionMap(this.sizeX, this.sizeY);
-            this.tileHeights[l] = new Array(this.sizeX + 1);
+            this.tileHeights[l] = new Array(this.sizeX + 1 + locOverhang);
             this.tileRenderFlags[l] = new Array(this.sizeX);
             this.tileUnderlays[l] = new Array(this.sizeX);
             this.tileOverlays[l] = new Array(this.sizeX);
             this.tileShapes[l] = new Array(this.sizeX);
             this.tileRotations[l] = new Array(this.sizeX);
-            this.tileLightOcclusions[l] = new Array(this.sizeX + 1);
+            // As far out as the heights: a big loc on the scene's edge reaches past it (locOverhang).
+            this.tileLightOcclusions[l] = new Array(this.sizeX + 1 + locOverhang);
             for (let x = 0; x < this.sizeX; x++) {
                 this.tiles[l][x] = new Array(this.sizeY);
                 this.tileRenderFlags[l][x] = new Uint8Array(this.sizeY);
@@ -71,9 +84,11 @@ export class Scene {
                 this.tileShapes[l][x] = new Uint8Array(this.sizeY);
                 this.tileRotations[l][x] = new Uint8Array(this.sizeY);
             }
-            for (let x = 0; x < this.sizeX + 1; x++) {
-                this.tileHeights[l][x] = new Int32Array(this.sizeY + 1);
-                this.tileLightOcclusions[l][x] = new Uint8Array(this.sizeY + 1);
+            for (let x = 0; x < this.sizeX + 1 + locOverhang; x++) {
+                this.tileLightOcclusions[l][x] = new Uint8Array(this.sizeY + 1 + locOverhang);
+            }
+            for (let x = 0; x < this.sizeX + 1 + locOverhang; x++) {
+                this.tileHeights[l][x] = new Int32Array(this.sizeY + 1 + locOverhang);
             }
         }
     }
@@ -170,11 +185,15 @@ export class Scene {
         const endX = tileX + sizeX - 1;
         const endY = tileY + sizeY - 1;
 
-        for (let sx = startX; sx <= endX; sx++) {
-            for (let sy = startY; sy <= endY; sy++) {
-                if (sx < 0 || sy < 0 || sx >= this.sizeX || sy >= this.sizeY) {
-                    return false;
-                }
+        // A loc may reach locOverhang tiles past the scene's far edges (its tiles out there are not
+        // kept): the client's extended scene runs that far past an instance, and a big loc standing
+        // on its last rows is drawn whole (the Ocellus arena's floor wedges left holes in the floor,
+        // and its corner cave walls black sky, where they were dropped).
+        if (startX < 0 || startY < 0 || endX >= this.sizeX + this.locOverhang || endY >= this.sizeY + this.locOverhang) {
+            return false;
+        }
+        for (let sx = startX; sx <= Math.min(endX, this.sizeX - 1); sx++) {
+            for (let sy = startY; sy <= Math.min(endY, this.sizeY - 1); sy++) {
                 const tile = this.tiles[level][sx][sy];
                 if (tile && tile.locs.length >= 5) {
                     return false;
@@ -197,8 +216,8 @@ export class Scene {
             endY,
         );
 
-        for (let sx = startX; sx <= endX; sx++) {
-            for (let sy = startY; sy <= endY; sy++) {
+        for (let sx = startX; sx <= Math.min(endX, this.sizeX - 1); sx++) {
+            for (let sy = startY; sy <= Math.min(endY, this.sizeY - 1); sy++) {
                 this.ensureTileExists(0, level, sx, sy);
 
                 this.tiles[level][sx][sy].locs.push(loc);

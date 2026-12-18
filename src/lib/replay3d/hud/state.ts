@@ -167,8 +167,12 @@ export type SideItem =
   | { k: 'sprite'; x: number; y: number; w: number; h: number; sprite: number; opacity: number; rows?: [number, number]; cols?: [number, number]; tiled?: boolean; flip?: number }
   /** Text `rows` and `cols`: as a sprite's, what a scroll layer above shows of it when it cuts it (newer recordings). */
   | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; /** 0 opaque to 255 clear (newer recordings: the colour's top byte). */ opacity?: number; xAlign: number; yAlign: number; shadow: boolean; text: string; rows?: [number, number]; cols?: [number, number] }
-  /** Item `rows` and `cols`: as text's. `qmode`: when the client writes its quantity (0 never, 1 always, 2 when it stacks or the quantity is not 1), when recorded. */
-  | { k: 'item'; x: number; y: number; id: number; qty: number; rows?: [number, number]; cols?: [number, number]; qmode?: number }
+  /**
+   * Item `rows` and `cols`: as text's. `qmode`: when the client writes its quantity (0 never, 1 always, 2 when it stacks or
+   * the quantity is not 1), when recorded. `opacity`: 0 opaque to 255 clear, the widget's own (the collection log's items not
+   * yet obtained); newer recordings send it when it isn't 0, older ones never (drawn opaque).
+   */
+  | { k: 'item'; x: number; y: number; id: number; qty: number; rows?: [number, number]; cols?: [number, number]; qmode?: number; opacity?: number }
   | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean }
   /** Where the client draws something itself (the minimap, the compass): its content type and mask sprite. */
   | { k: 'engine'; x: number; y: number; w: number; h: number; content: number; sprite: number }
@@ -292,10 +296,14 @@ export function parseUiItems(v: unknown, bound = UI_BOUND, itemModel = 0): SideI
         items.push({ k: 'sprite', x, y, w: size(e[3]), h: size(e[4]), sprite: n(e[5]), opacity: n(e[6]), ...(flagged ? { tiled: (f & 1) === 1, ...((f & 6) !== 0 ? { flip: (f >> 1) & 3 } : {}), ...clip(8) } : clip(7)) });
       } else if (k === 1 && typeof e[10] === 'string')
         items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]) & 0xffffff, ...(n(e[6]) >>> 24 ? { opacity: n(e[6]) >>> 24 } : {}), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 600), ...clip(11) });
-      // Old: 5 entries. New: 6 (with the quantity mode), or 10 with the clip.
+      // Old: 5 entries. New: 6 (with the quantity mode), or 10 with the clip; one more at the end (7 or 11) is the widget's
+      // opacity, sent only when it isn't 0 (after the clip, so a site that doesn't know it still reads the clip).
       else if (k === 2 && itemModel > 0) {
         if (models++ < MODELS_PER_GROUP) items.push({ k: 'model', x, y, w: itemModel, h: itemModel, type: 4, id: n(e[3]), anim: -1, rotX: 0, rotY: 0, rotZ: 0, zoom: 1, since: 0, objView: true });
-      } else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]), ...(e.length >= 6 ? { qmode: n(e[5]), ...clip(6) } : {}) });
+      } else if (k === 2) {
+        const op = e.length === 7 || e.length === 11 ? Math.max(0, Math.min(255, n(e[e.length - 1]))) : 0;
+        items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]), ...(e.length >= 6 ? { qmode: n(e[5]), ...clip(6) } : {}), ...(op ? { opacity: op } : {}) });
+      }
       else if (k === 3) items.push({ k: 'box', x, y, w: size(e[3]), h: size(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
       else if (k === 4) items.push({ k: 'engine', x, y, w: size(e[3]), h: size(e[4]), content: n(e[5]), sprite: n(e[6]) });
       else if (k === 5 && models++ < MODELS_PER_GROUP && MODEL_TYPES.has(n(e[5])) && (n(e[6]) >= 0 || n(e[5]) === 3))
@@ -398,6 +406,55 @@ export interface HudChatLine {
   ms?: number;
   /** The friends chat or clan channel it came in on (newer recordings, the line's 5th element): drawn as "[The AFK Spot]" before it. */
   channel?: string;
+  /**
+   * The name and the words as the streamer's chat box drew them, when a plugin painted them as drawn (`cp`, linkDrawn: the
+   * Anvil plugin's Supporter colours, star, tenure badge and chat icon). Same visible text as `name` / `text`, other tags only.
+   */
+  drawnName?: string;
+  drawnText?: string;
+}
+
+/** Chat markup a drawn line may carry: colours, icons, line breaks and text, nothing else. */
+const DRAWN_MARKUP = /^(?:<(?:col=[0-9a-fA-F]{6}|\/col|img=\d{1,4}|br)>|[^<>])*$/;
+const visibleText = (s: string): string => s.replace(/<[^>]*>/g, '').replace(/\u00a0/g, ' ').trim();
+/** A drawn form (`cp`) when it is that text with other tags only, else undefined. */
+function drawnForm(v: unknown, as: unknown, max: number): string | undefined {
+  return typeof v === 'string' && typeof as === 'string' && v.length <= max && DRAWN_MARKUP.test(v) && visibleText(v) === visibleText(as) ? v : undefined;
+}
+
+/** Recorded chat lines (their arrays in `chat`) -> how the chat box drew them, from the `cp` entries naming them. */
+const drawnOf = new WeakMap<object, { name?: string; text?: string }>();
+const linked = new WeakSet<object>();
+/** Frames back from a `cp` entry its line may be in (Reel names it a tick or a few after the line). */
+const DRAWN_BACK = 8;
+
+/**
+ * Ties each `cp` entry ([type, name, text, drawn name, drawn text]) to the line it names: the newest not yet tied with the
+ * same type, name and text, in its frame or the few before. The line then draws as drawn from its own tick on (no plain
+ * flash before the entry's tick). Each `cp` list is read once; the frames are never changed.
+ */
+export function linkDrawn(frames: readonly (readonly unknown[])[]): void {
+  for (let i = 0; i < frames.length; i++) {
+    const cp = framePatch(frames[i])?.cp;
+    if (!Array.isArray(cp) || linked.has(cp)) continue;
+    linked.add(cp);
+    for (const e of cp.slice(0, 50)) {
+      if (!Array.isArray(e) || typeof e[2] !== 'string') continue;
+      let line: unknown[] | null = null;
+      for (let j = i; j >= Math.max(0, i - DRAWN_BACK) && !line; j--) {
+        const chat = framePatch(frames[j])?.chat;
+        if (Array.isArray(chat))
+          for (let k = chat.length - 1; k >= 0 && !line; k--) {
+            const l = chat[k];
+            if (Array.isArray(l) && l[0] === e[0] && (l[1] ?? '') === (e[1] ?? '') && l[2] === e[2] && !drawnOf.has(l)) line = l;
+          }
+      }
+      if (!line) continue;
+      const name = drawnForm(e[3], line[1], 600);
+      const text = drawnForm(e[4], line[2], 800);
+      if (name || text) drawnOf.set(line, { ...(name ? { name } : {}), ...(text ? { text } : {}) });
+    }
+  }
 }
 
 /** Chat lines kept (the chatbox shows the last few that fit). */
@@ -411,6 +468,8 @@ export interface HudPatch {
   orbs?: number[];
   xp?: number[];
   chat?: unknown[];
+  /** Chat lines as the chat box drew them (linkDrawn). */
+  cp?: unknown[];
   side?: unknown;
   tabs?: unknown[];
   rp?: unknown;
@@ -614,8 +673,12 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
       // A line carried from before a live window may bring its own time (a 4th element).
       const at = typeof l[3] === 'number' && Number.isFinite(l[3]) ? l[3] : ms;
       // The name with its rank and account icons (<img=n>) in newer recordings; the channel (5th element) when it came in one.
-      const channel = typeof l[4] === 'string' && l[4] ? l[4].replace(/<[^>]*>/g, '').slice(0, 40) : '';
-      lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 64) : '', text: l[2].slice(0, 200), ...(at !== undefined ? { ms: at } : {}), ...(channel ? { channel } : {}) });
+      let channel = typeof l[4] === 'string' && l[4] ? l[4].replace(/<[^>]*>/g, '').slice(0, 40) : '';
+      // A clan notice with no channel (Chat Channels' "Gym Main has left." goes with no sender): the client still writes
+      // the clan's name before it, the one its chat lines came in.
+      if (!channel && CLAN_OF_NOTICE.has(int(l[0]))) channel = clanChannel(CLAN_OF_NOTICE.get(int(l[0]))!, lines, prev.chat);
+      const d = drawnOf.get(l);
+      lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 64) : '', text: l[2].slice(0, 200), ...(at !== undefined ? { ms: at } : {}), ...(channel ? { channel } : {}), ...(d?.name ? { drawnName: d.name } : {}), ...(d?.text ? { drawnText: d.text } : {}) });
     }
     if (lines.length) {
       next.chat = [...prev.chat, ...lines].slice(-CHAT_KEEP);
@@ -625,6 +688,18 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
     }
   }
   return next;
+}
+
+/** Clan notices (43 the clan's, 46 the guest clan's) to the types of that clan's lines (chat 41 / 44 and its notices). */
+const CLAN_OF_NOTICE: ReadonlyMap<number, readonly number[]> = new Map([
+  [43, [41, 43]],
+  [46, [44, 46]],
+]);
+
+/** The channel the newest of these lines (of `types`) came in, the newest first; '' when none is known. */
+function clanChannel(types: readonly number[], ...lists: readonly (readonly HudChatLine[])[]): string {
+  for (const list of lists) for (let i = list.length - 1; i >= 0; i--) if (list[i].channel && types.includes(list[i].type)) return list[i].channel!;
+  return '';
 }
 
 /** The player's look at a frame (its `me` actor's look ref, else its key), kept on the state. */
@@ -642,6 +717,7 @@ const frameMs = (f: readonly unknown[] | undefined): number | undefined => (type
 
 /** The interface at tick `index` (clamped), folding every frame's patch up to it. */
 export function hudStateAt(frames: readonly (readonly unknown[])[], index: number): HudState {
+  linkDrawn(frames);
   let s = EMPTY_HUD;
   const end = Math.min(Math.floor(index), frames.length - 1);
   for (let i = 0; i <= end; i++) s = withMe(applyHudPatch(s, framePatch(frames[i]), i, npcIndexOf(frames[i]), frameMs(frames[i])), frames[i]);
@@ -652,6 +728,7 @@ export function hudStateAt(frames: readonly (readonly unknown[])[], index: numbe
 export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[] {
   const out: HudState[] = [];
   let s = EMPTY_HUD;
+  linkDrawn(frames);
   frames.forEach((f, i) => out.push((s = withMe(applyHudPatch(s, framePatch(f), i, npcIndexOf(f), frameMs(f)), f))));
   steadyRebuilds(out);
   const early = parseEarlyXp(frames[0]);

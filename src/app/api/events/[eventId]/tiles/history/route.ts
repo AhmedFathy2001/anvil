@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { eventForRequest } from '@/lib/eventScope';
 import { db } from '@/db';
 import { tileAuditLog, users } from '@/db/schema';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { verifyTileEditorForEvent } from '@/lib/auth';
 
 // Most recent tile-history entries for an event, newest first. Staff/editor only (same gate as
@@ -27,6 +27,10 @@ export async function GET(
   }
   if (await staffHideBlocksEventId(eId)) return NextResponse.json({ error: STAFF_HIDE_ERROR }, { status: 403 });
 
+  // ?tileId= narrows it to one tile (the tile editor's own History fold).
+  const tileParam = new URL(request.url).searchParams.get('tileId');
+  const tileId = tileParam && /^\d+$/.test(tileParam) ? parseInt(tileParam, 10) : null;
+
   const rows = await db
     .select({
       id: tileAuditLog.id,
@@ -42,7 +46,7 @@ export async function GET(
     })
     .from(tileAuditLog)
     .leftJoin(users, eq(users.id, tileAuditLog.actorUserId))
-    .where(eq(tileAuditLog.eventId, eId))
+    .where(tileId ? and(eq(tileAuditLog.eventId, eId), eq(tileAuditLog.tileId, tileId)) : eq(tileAuditLog.eventId, eId))
     .orderBy(desc(tileAuditLog.occurredAt), desc(tileAuditLog.id))
     .limit(LIMIT);
 

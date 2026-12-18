@@ -673,7 +673,7 @@ export default function Replay3DViewer({
       };
       renderer.beforeRender.add(placeCamera);
       // The game's sound effects and music, fetched behind the picture and played along with it.
-      const audio = audioLib.startReplayAudio(replay.frames, playback, cache, replay.sound === 'heard');
+      const audio = audioLib.startReplayAudio(replay.frames, playback, cache);
       // The sound a live stream started later (extend) is the one to stop.
       const audioRef = { audio };
       let unfollow: (() => void) | null = null;
@@ -925,7 +925,10 @@ export default function Replay3DViewer({
             if (fresh.some((f) => f[5] != null)) {
               // The interface's items, sprites and models: fetched again only when something new shows.
               const hn = hud?.hudNeeds(fresh);
-              const fresh2 = hn ? [...hn.objIds.map((id) => `i${id}`), ...hn.spriteIds.map((id) => `p${id}`), `m${JSON.stringify(hn.models)}`, ...(hn.pin ? ['pin'] : [])].filter((k) => !seen.has(k) && (seen.add(k), true)) : null;
+              // A new chat line's rank icon or recorded icon picture (a clan mate's rank, the Anvil flair) counts too:
+              // drawn from the tick it shows, not only once something else new comes.
+              const icons = hud ? hud.chatIconKeys(fresh) : [];
+              const fresh2 = hn ? [...hn.objIds.map((id) => `i${id}`), ...hn.spriteIds.map((id) => `p${id}`), `m${JSON.stringify(hn.models)}`, ...(hn.pin ? ['pin'] : []), ...icons].filter((k) => !seen.has(k) && (seen.add(k), true)) : null;
               if (!fresh2 || fresh2.length) await lib.prefetchHud(cache, fresh, { signal: abort.signal, looks: next.looks });
             }
           }
@@ -936,7 +939,7 @@ export default function Replay3DViewer({
           playback.extend(dropped);
           if (ready.audio) ready.audio.extend(replay.frames, shift);
           else {
-            ready.audio = audioLib.startReplayAudio(replay.frames, playback, cache, replay.sound === 'heard');
+            ready.audio = audioLib.startReplayAudio(replay.frames, playback, cache);
             audioRef.audio = ready.audio;
           }
           if (hud) {
@@ -1163,7 +1166,7 @@ export default function Replay3DViewer({
               ))}
             </div>
             <span ref={clock} className="w-24 text-right text-xs tabular-nums text-white/60" />
-            {scene?.audio && <SoundControls heardDefault={scene.audio.ownerHeard} />}
+            {scene?.audio && <SoundControls />}
             {scene && !fixture && !src && !data && voiceOn() && <ClipVoice clipId={id} scene={scene} />}
           </div>
         )}

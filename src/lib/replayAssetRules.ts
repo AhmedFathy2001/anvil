@@ -113,7 +113,7 @@ export interface TapeRefs {
   rlFrames: number;
 }
 
-/** The images and settings a tape's frames name (anything else in `ibi`, `wsi` or `rl` is not a reference and is ignored). */
+/** The images and settings a tape's frames name (anything else in `ibi`, `wsi`, `ci` or `rl` is not a reference and is ignored). */
 export function tapeRefs(frames: readonly unknown[]): TapeRefs {
   const out: TapeRefs = { img: new Set(), rl: new Set(), rlFrames: 0 };
   for (const f of frames) {
@@ -126,7 +126,7 @@ export function tapeRefs(frames: readonly unknown[]): TapeRefs {
       out.rl.add(r);
       out.rlFrames++;
     }
-    for (const m of [u.ibi, u.wsi])
+    for (const m of [u.ibi, u.wsi, u.ci])
       if (m && typeof m === 'object' && !Array.isArray(m))
         for (const v of Object.values(m)) {
           const h = imageRef(v);

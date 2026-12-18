@@ -7,6 +7,8 @@
  */
 import { BOSSES } from '@/lib/constants';
 import { partyOnly } from '@/lib/replay3d/privacy';
+import { CHAT_LINE_KEYS } from '@/lib/replay3d/chatLines';
+import { chargesList, foldChargesInto } from '@/lib/replay3d/overlays/chargesFold';
 import type { DeathOptions } from '@/lib/studio/deaths';
 import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
 import { LOOT_KEEP_MIN, lootShown, type LootOptions } from '@/lib/studio/loot';
@@ -478,8 +480,24 @@ export function clampWindow(from: number, to: number, durationMs: number): { fro
   return t > f ? { from: f, to: t } : null;
 }
 
+/**
+ * A chat line carried from a tick before a window, with that tick's ms as its time (4th element) and anything after it
+ * (the channel, 5th) kept. `keep`: a line already timed by an earlier window keeps its time and stays the same array.
+ */
+function timedLine(l: unknown, ms: number, keep: boolean): unknown {
+  if (!Array.isArray(l) || l.length < 3) return l;
+  if (keep && typeof l[3] === 'number' && Number.isFinite(l[3])) return l;
+  return [l[0], l[1], l[2], ms, ...l.slice(4)];
+}
+
+/** A window's first tick's own line without any time it brought (a null 4th element when a channel follows it). */
+function untimedLine(l: unknown): unknown {
+  if (!Array.isArray(l)) return l;
+  return l.length > 4 ? [l[0], l[1], l[2], null, ...l.slice(4)] : [l[0], l[1], l[2]];
+}
+
 /** HUD entries that belong to their own tick only, never carried into a keyframe (chat: only its last lines, below). */
-const TRANSIENT = ['xp', 'chat', 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la'];
+const TRANSIENT = ['xp', ...CHAT_LINE_KEYS, 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la'];
 
 /**
  * Xp gains carried into a window's first tick (as `xpb`, [[ms, skill, amount, ..]..]): those of the ticks in
@@ -506,14 +524,24 @@ const sameLook = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
  * (`since`: ticks before it build the interface the window starts with but bring no chat lines or xp drops: a
  * stretch shared on its own, lib/recordingAccess ShareRange, shows nothing said before it.)
  */
-export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, toMs: number, since = -Infinity): LooseReplay | null {
+/**
+ * (`keepTimes`: the chunks are a replay this function already put together (a live viewer's held replay cut again,
+ * lib/liveBuffer mergeFeed): a line that already has its time (the 4th element, set by that earlier window) keeps it and
+ * stays the same array, so the chat box's link to how it was drawn (`cp`, hud/state linkDrawn) holds. Never for a tape
+ * as Reel sent it, whose times are not trusted.)
+ */
+export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, toMs: number, since = -Infinity, keepTimes = false): LooseReplay | null {
   const frames: unknown[][] = [];
   const looks: Record<string, unknown> = {};
   let hud: Record<string, unknown> = {};
   // The chat lines seen before the window (each tick carries only its new ones), the last few kept.
   let chat: unknown[] = [];
+  // How the chat box drew the carried lines (cp), carried with them.
+  let drawn: unknown[] = [];
   let chatAt = -Infinity;
   let xpb: unknown[][] = [];
+  // Item Charges Improved's charges seen before the window (each tick carries only those that changed).
+  const charges = new Map<string, number>();
   let last = -Infinity;
   for (const c of chunks) {
     if (!Array.isArray(c.frames)) continue;
@@ -524,6 +552,8 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
       const ui = plainObj(f[5]);
       if (ms < fromMs || ms <= last) {
         if (ui) hud = { ...hud, ...ui };
+        // Item Charges Improved's charges come as those that changed: folded by key into one map (bounded), not replaced.
+        if (ui) foldChargesInto(charges, ui.ich);
         // Before the window (a tick two chunks both hold adds its lines once).
         if (ms < fromMs && ms > chatAt && ms >= since) {
           chatAt = ms;
@@ -532,7 +562,8 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
           // Each with the time it came (a 4th element): Chat Timestamps and join/leave expiry go by it.
           // Always the tick's own ms: a time the tape brought with the line is replaced, never trusted. A newer
           // line's 5th element (its channel) stays after the time.
-          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat.map((l) => (Array.isArray(l) && l.length >= 3 ? [l[0], l[1], l[2], ms, ...l.slice(4)] : l))].slice(-WINDOW_CHAT_LINES);
+          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat.map((l) => timedLine(l, ms, keepTimes))].slice(-WINDOW_CHAT_LINES);
+          if (Array.isArray(ui?.cp)) drawn = [...drawn, ...ui.cp].slice(-WINDOW_CHAT_LINES);
         }
         continue;
       }
@@ -575,10 +606,16 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
         for (const k of TRANSIENT) delete state[k];
         while (g.length < 6) g.push(null);
         g[5] = { ...state, ...(ui ?? {}) };
+        // Every charge known so far, the first tick's own folded in.
+        if (ui) foldChargesInto(charges, ui.ich);
+        if (charges.size) (g[5] as Record<string, unknown>).ich = chargesList(charges);
+        else delete (g[5] as Record<string, unknown>).ich;
         // The chatbox as it stood: the lines before the window, then the first tick's own.
         // The first tick's own lines lose any time they brought: only the window's carried lines are timed.
-        const own = Array.isArray(ui?.chat) ? ui.chat.map((l) => (Array.isArray(l) ? [l[0], l[1], l[2]] : l)) : [];
+        // Its channel (the 5th element) stays. Put together again (`keepTimes`): the lines as they are, times and all.
+        const own = Array.isArray(ui?.chat) ? (keepTimes ? ui.chat : ui.chat.map(untimedLine)) : [];
         if (chat.length || own.length) (g[5] as Record<string, unknown>).chat = [...chat, ...own].slice(-WINDOW_CHAT_LINES);
+        if (drawn.length) (g[5] as Record<string, unknown>).cp = [...drawn, ...(Array.isArray(ui?.cp) ? ui.cp : [])].slice(-WINDOW_CHAT_LINES);
         const xpNear = xpb.filter((e) => (e[0] as number) >= ms - WINDOW_XP_MS);
         if (xpNear.length) (g[5] as Record<string, unknown>).xpb = xpNear;
         else delete (g[5] as Record<string, unknown>).xpb;

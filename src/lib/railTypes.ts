@@ -31,13 +31,33 @@ export interface SidebarItem {
   children?: SidebarChild[];
   /** A pattern (RegExp source) for pages deep inside the hub where its children stay folded. */
   kidsStepAsideUnder?: string;
+  /**
+   * The clan row this staff page takes the place of (components/shell/AppRail): staff see the same
+   * rows as a member, in the same order, each pointing at the page they run it from. Unset = an extra
+   * row under the fixed ones (a co-hosted board).
+   */
+  row?: ClanRow;
 }
+
+/** The clan's rows, in the order the rail always draws them. */
+export const CLAN_ROWS = ['home', 'todo', 'events', 'people', 'guides', 'team', 'money', 'settings'] as const;
+export type ClanRow = (typeof CLAN_ROWS)[number];
 
 export interface SidebarChild {
   href: string;
   label: string;
   /** Lit only on exactly this path — the hub's first tab shares its address with the hub. */
   exact?: boolean;
+  /** A count (hidden at 0), as on a rail row. */
+  badge?: number;
+  /** Amber count: waiting on someone. */
+  attn?: boolean;
+  /** A small heading this one starts, in a staff row's menu: "Running now", "Tools". */
+  section?: string;
+  /** Other path prefixes that light this one up (the Calendar's weekly pages). */
+  alsoMatch?: string[];
+  /** Sub-paths that have their own entry, so this one stays dark there. */
+  exclude?: string[];
 }
 
 export interface SidebarGroup {

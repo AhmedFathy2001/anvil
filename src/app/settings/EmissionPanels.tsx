@@ -28,9 +28,6 @@ import {
   perWindowNeedsConfirm,
   REPLAY_AFTER,
   REPLAY_BEFORE,
-  REPLAY_SOUND_LABELS,
-  REPLAY_SOUND_MODES,
-  readReplaySoundMode,
   type ClipPrefs,
 } from '@/lib/clipRules';
 import Slider from '@/components/Slider';
@@ -1001,19 +998,6 @@ export function PluginPostsPanel({ initial, recording = true }: { initial: Emiss
               );
             })}
           </div>
-        </PrefRow>
-        <PrefRow
-          title="Sound in my replays"
-          hint="All game sound plays every sound your replay recorded. As I heard it keeps the music, sound effect and area sound volumes you had set in game. Anyone watching can still change it for themselves."
-        >
-          <Select
-            value={p.clips.sound}
-            onChange={(v) => saveClips({ sound: readReplaySoundMode(v) })}
-            options={REPLAY_SOUND_MODES.map((m) => ({ value: m, label: REPLAY_SOUND_LABELS[m] }))}
-            disabled={busy || !p.clips.on}
-            ariaLabel="Sound in my replays"
-            className="w-48 shrink-0"
-          />
         </PrefRow>
         <p className="max-w-[70ch] text-[12.5px] text-text-muted">
           Replays capture what your screen showed, including other players&rsquo; chat and names. Private messages are left out unless you show them above, and with the World Hider plugin on your world never is. They stay private to you until you share them. Turn them off in the plugin with its Scene replays switch.

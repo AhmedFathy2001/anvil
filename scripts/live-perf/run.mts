@@ -13,6 +13,8 @@
  * --profile  a CPU profile of the measured stretch, and its top functions by self time printed
  * --quality  the viewer's picture choice: auto (the default), full or plain
  * --cores    the cores the page is told it has (navigator.hardwareConcurrency): 4 starts Auto at Light, as on a weak laptop
+ * --shots    a folder: a screenshot of the page every --shot-every ms (default 1000) over the measured stretch,
+ *            named by the picture's game time (a scene change's first frames, checked by eye)
  * --budget   fail (exit 1) when the drawn frames' p95 is over this many ms: a regression check, e.g.
  *            --throttle 4 --budget 70 on the Royal Titans tape (beta at 97b11b1: p95 about 117 ms there, this branch 67)
  *
@@ -59,6 +61,8 @@ const [W, H] = (opt("--size", "1280x720") ?? "1280x720").split("x").map(Number);
 const GPU = argv.includes("--gpu");
 const PROFILE = opt("--profile");
 const JSON_OUT = opt("--json");
+const SHOTS = opt("--shots");
+const SHOT_EVERY = Number(opt("--shot-every", "1000"));
 const BUDGET = opt("--budget") ? Number(opt("--budget")) : null;
 /** The viewer's picture choice (auto, full or plain: what this browser keeps) and the cores the page says it has (Auto starts at Light on 4 or fewer). */
 const QUALITY = opt("--quality");
@@ -275,7 +279,15 @@ if (PROFILE) {
 const before = await page.evaluate<{ jumps: number; uneven: number }>(
   "(() => { const r = document.querySelector('[data-fps]'); window.__perf.frames.length = 0; window.__perf.ticks.length = 0; window.__perf.long.length = 0; window.__perf.calls = 0; window.__perf.tris = 0; window.__perf.recording = true; return { jumps: Number(r?.dataset.jumps ?? 0), uneven: Number(r?.dataset.uneven ?? 0) }; })()",
 );
-await page.waitForTimeout(SECONDS * 1000);
+if (SHOTS) {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const until = Date.now() + SECONDS * 1000;
+  for (let i = 0; Date.now() < until; i++) {
+    const at = await page.evaluate<string>("(() => { const r = document.querySelector('[data-fps]'); return String(r?.dataset.head ?? ''); })()");
+    await (page as unknown as { screenshot(o: { path: string; fullPage?: boolean }): Promise<unknown> }).screenshot({ path: path.join(SHOTS, `${String(i).padStart(3, "0")}${at ? `-${at}` : ""}.png`), fullPage: true });
+    await page.waitForTimeout(SHOT_EVERY);
+  }
+} else await page.waitForTimeout(SECONDS * 1000);
 const got = await page.evaluate<{ frames: number[]; long: [number, number][]; stalls: string; lag: string; level: string | null }>(
   "(() => { window.__perf.recording = false; const r = document.querySelector('[data-fps]'); const gl = [...document.querySelectorAll('canvas')].find((c) => c.getContext && c.dataset.engine !== undefined || c.width > 300) ; const cs = [...document.querySelectorAll('canvas')].map((c) => c.clientWidth ? +(c.width / c.clientWidth).toFixed(2) + '@' + c.clientWidth : 'x'); return { canvases: cs.join(' '), calls: window.__perf.calls, tris: window.__perf.tris, frames: window.__perf.frames, ticks: window.__perf.ticks, long: window.__perf.long, stalls: r?.dataset.stalls, jumps: r?.dataset.jumps, uneven: r?.dataset.uneven, lag: r?.dataset.lag, level: [...document.querySelectorAll('[aria-label],[title]')].map((e) => (e.getAttribute('aria-label') ?? '') + ' ' + (e.getAttribute('title') ?? '')).find((t) => /(Full|Light|Plain), \\d+p/.test(t)) ?? null }; })()",
 );

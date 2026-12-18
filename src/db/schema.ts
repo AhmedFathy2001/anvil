@@ -1085,6 +1085,11 @@ export const tiles = pgTable('tiles', {
   // filter tasks by boss/skill/category in the RuneLite plugin's collection-log tab.
   // NULL = uncategorised.
   category: text('category'),
+  // POINT HUNT REGION UNLOCKS (events.rules.regionUnlocks, lib/regionUnlocks): the region this tile
+  // belongs to, set by hand in the tile drawer: a territory region key (lib/gameModes/territoryMap) or
+  // 'anywhere'. NULL = auto, read from the tile's boss / raid / activity (autoRegion), Anywhere when
+  // nothing maps. Ignored on a board without region unlocks.
+  region: text('region'),
   // Point weight for this tile in a 'points'-scoring event (ignored when the
   // event's scoringMode is 'tiles'). Harder tiles carry more points. Defaults to
   // 1 so a points event behaves like a tile-count event until weights are set.
@@ -1449,6 +1454,21 @@ export const snakesTeams = pgTable('snakes_teams', {
 }, (table) => [
   uniqueIndex('snakes_teams_team_unique').on(table.teamId),
   index('snakes_teams_event_idx').on(table.eventId),
+]);
+
+// POINT HUNT REGION UNLOCKS (events.rules.regionUnlocks, lib/regionUnlocks): the regions a team has
+// opened. One row per (team, region); permanent once picked. The starting region is a row too when
+// teams pick it; under "Everyone starts in Misthalin" Misthalin is implied and never stored.
+export const eventTeamRegions = pgTable('event_team_regions', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  teamId: integer('team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  region: text('region').notNull(),
+  unlockedAt: text('unlocked_at').notNull(),
+  pickedBy: integer('picked_by').references(() => users.id, { onDelete: 'set null' }),
+}, (table) => [
+  uniqueIndex('event_team_regions_team_region_unique').on(table.teamId, table.region),
+  index('event_team_regions_event_idx').on(table.eventId),
 ]);
 
 // What happened in a game mode, for the board's feed, Discord and the recap: a shot, a sink, a
@@ -6740,7 +6760,8 @@ export const clips = pgTable('clips', {
   videoExpiredAt: timestamp('video_expired_at', { withTimezone: true }),
   /**
    * drizzle/0364. Which video its Discord post carries: 'obs' (the member's own upload) or 'render' (no
-   * OBS clip came in time: the embed posted alone, the replay video attached by an edit, lib/clipRenders).
+   * OBS clip came in time, or OBS off: posted with its poster still and a "Watch replay" link, lib/clipRenders;
+   * a replay video drawn before renders stopped was edited in).
    * Null: posted before this existed (an OBS clip), or not posted.
    */
   postVia: text('post_via'),
@@ -6780,6 +6801,15 @@ export const clipReplays = pgTable('clip_replays', {
   ticks: integer('ticks'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   uploadedAt: timestamp('uploaded_at', { withTimezone: true }),
+  // drizzle/0385. Its poster: one frame of the game view Anvil Reel took at the moment (lib/clipPoster),
+  // re-encoded and kept in the private clips bucket, counted in its owner's clip storage. The Discord post
+  // of a clip with no OBS video shows it.
+  posterKey: text('poster_key'),
+  posterBytes: integer('poster_bytes'),
+  /** The clip's Discord message carries the poster (posted with it, or edited in after). */
+  posterSentAt: timestamp('poster_sent_at', { withTimezone: true }),
+  /** drizzle/0386. 'file': cut from a recording uploaded from a file (lib/replayFileRules), never proof. */
+  source: text('source'),
 });
 
 /**
@@ -6908,6 +6938,11 @@ export const replaySessions = pgTable(
     shareToMs: bigint('share_to_ms', { mode: 'number' }),
     /** drizzle/0384. The owner's title (lib/replayTitleRules); a kept stream's carries the stream's. Null: the default name. */
     title: text('title'),
+    /**
+     * drizzle/0386. 'file': some of it was uploaded from a file Anvil Reel kept on the player's PC (lib/replayFileImport),
+     * shown as "Uploaded from a file" and never counted as proof. Null: all of it came from the recorder.
+     */
+    source: text('source'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },

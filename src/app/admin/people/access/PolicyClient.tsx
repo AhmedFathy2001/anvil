@@ -5,15 +5,22 @@ import { useEffect, useState } from 'react';
 import { clanFetch } from '@/lib/clanFetch';
 import Checkbox from '@/components/Checkbox';
 import Radio from '@/components/Radio';
+import EventOnlyGuests from './EventOnlyGuests';
 
 interface Policy {
   visibility: 'public' | 'members';
   guestPolicy: 'approval' | 'open' | 'closed';
   listed: boolean;
+  outsiders: 'event' | 'guest';
+  leavers: 'ask' | 'guest' | 'remove';
 }
 
 /**
- * Three decisions about who can reach this clan, in one place.
+ * The Guests tab. Members come from the in-game clan list and nowhere else, so this is everyone
+ * else: who may be a guest, what happens to people from outside who play one event, what happens to
+ * people who leave in game, and who can see the clan (lib/guestRules).
+ *
+ * It began as three decisions about who can reach this clan, in one place.
  *
  * They already existed — as a column, a default and code that read them — with no way to change any
  * of them. A setting nobody can set is worse than one that does not exist: the behaviour is real,
@@ -71,6 +78,76 @@ export default function PolicyClient() {
   return (
     <div className="flex flex-col gap-8">
       <Group
+        id="access-guests"
+        title="Who can be a guest"
+        lede="Members come from your in-game clan list. Guests are everyone else who plays with the clan: friends, regulars, people from other clans."
+      >
+        <Choice
+          name="guestPolicy"
+          value={policy.guestPolicy}
+          onChange={(v) => save({ guestPolicy: v as Policy['guestPolicy'] })}
+          options={[
+            { value: 'open', label: 'Anyone', hint: 'Turning up is enough. Good for an open clan, noisy otherwise.' },
+            {
+              value: 'approval',
+              label: 'Ask first',
+              hint: 'Requests show under “Asking to join” at the top of the Roster tab, and nobody plays until you say yes.',
+            },
+            {
+              value: 'closed',
+              label: 'Nobody',
+              hint: 'Only your own members play. People from outside can’t enter your events or ask to.',
+            },
+          ]}
+        />
+      </Group>
+
+      <Group
+        id="access-outsiders"
+        title="Outsiders in your events"
+        lede="Somebody from outside who plays one of your events. Their results stay on the event and their own profile either way."
+      >
+        <Choice
+          name="outsiders"
+          value={policy.outsiders}
+          onChange={(v) => save({ outsiders: v as Policy['outsiders'] })}
+          options={[
+            {
+              value: 'event',
+              label: 'Just that event',
+              hint: 'They play it, and they’re gone from the clan when it ends. They show under Event players, where Make guest keeps one.',
+            },
+            {
+              value: 'guest',
+              label: 'Keep them as guests',
+              hint: 'Everyone who plays one of your events stays on as a guest until you end it.',
+            },
+          ]}
+        />
+      </Group>
+
+      <Group
+        id="access-leavers"
+        title="When someone leaves the clan in game"
+        lede="The game doesn’t tell Anvil whether they left or were kicked, so you choose. Rejoining in game always makes them a member again."
+      >
+        <Choice
+          name="leavers"
+          value={policy.leavers}
+          onChange={(v) => save({ leavers: v as Policy['leavers'] })}
+          options={[
+            {
+              value: 'ask',
+              label: 'Ask us each time',
+              hint: 'They wait under Left in game on Joining. Kicked? Remove. Left on good terms? Keep as guest.',
+            },
+            { value: 'guest', label: 'Keep them as a guest', hint: 'Their stats and history stay. They lose member-only things.' },
+            { value: 'remove', label: 'Remove them', hint: 'Off the clan on Anvil too. Playing with the plugin later doesn’t bring them back.' },
+          ]}
+        />
+      </Group>
+
+      <Group
         id="access-visibility"
         title="Who can see this clan"
         lede="Boards, roster and records. Most clans paste the board link into Discord, so this is public by default."
@@ -95,31 +172,6 @@ export default function PolicyClient() {
       </Group>
 
       <Group
-        id="access-guests"
-        title="Players from other clans"
-        lede="Guests can play in your events without leaving their own clan."
-      >
-        <Choice
-          name="guestPolicy"
-          value={policy.guestPolicy}
-          onChange={(v) => save({ guestPolicy: v as Policy['guestPolicy'] })}
-          options={[
-            {
-              value: 'approval',
-              label: 'Ask first',
-              hint: 'Requests show under “Asking to join” at the top of the Roster tab, and nobody plays until you say yes.',
-            },
-            { value: 'open', label: 'Let anyone in', hint: 'Turning up is enough. Good for an open event, noisy otherwise.' },
-            {
-              value: 'closed',
-              label: 'No guests',
-              hint: 'Only your own members play. Players from other clans cannot enter your events or ask to.',
-            },
-          ]}
-        />
-      </Group>
-
-      <Group
         id="access-listing"
         title="Listing"
         lede="Whether this clan appears where people go looking for one."
@@ -138,6 +190,8 @@ export default function PolicyClient() {
           }
         />
       </Group>
+
+      <EventOnlyGuests />
 
       <div className="flex h-5 items-center gap-3 text-[13px]">
         {saving && <span className="text-text-muted">Saving…</span>}

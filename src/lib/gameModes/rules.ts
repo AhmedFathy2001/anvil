@@ -47,6 +47,12 @@ export interface BattleshipRules {
 export type TerritoryFlip = 'instant' | 'hourly';
 /** How home regions are given out. */
 export type TerritoryHomes = 'random' | 'captains' | 'host';
+/** What a region does when its tile changes: the holder keeps it until beaten, or it opens up. */
+export type TerritoryOnRotate = 'keep' | 'open';
+/** How often every region moves to the next tile of its pool. 0 = never (one tile a region). */
+export const TERRITORY_ROTATE_HOURS = [0, 12, 24, 48] as const;
+/** What a new territory war rotates at (a board saved before rotation existed reads as 0, Off). */
+export const TERRITORY_NEW_ROTATE_HOURS = 24;
 
 export interface TerritoryRules {
   /** Region key (lib/gameModes/territoryMap) → the competitive tile that decides it. */
@@ -67,6 +73,21 @@ export interface TerritoryRules {
   regionWorth: Record<string, number>;
   /** Holding every region of an area (lib/gameModes/territoryMap AREAS) adds this per hour. 0 = off. */
   areaBonus: number;
+  /**
+   * Region key → its POOL of tiles, in order (lib/gameModes/territory regionTilesAt). One is live at
+   * a time; every `rotateHours` each region moves to the next, and a pool shorter than the war starts
+   * over. A region missing here keeps its single tile from `regions`. Empty on boards made before
+   * pools existed, so they play exactly as before.
+   */
+  pools: Record<string, number[]>;
+  /** Hours between rotations, from the start: 0 (Off), 12, 24 or 48. Absent = 0, so live wars never change. */
+  rotateHours: number;
+  /**
+   * When a region's tile changes. 'keep' (default): the holder keeps it until a team allowed to attack
+   * beats them on the new tile. 'open': nobody holds it from the switch until a result on the new
+   * tile takes it (it earns nobody points in between).
+   */
+  onRotate: TerritoryOnRotate;
 }
 
 /** What happens to a knocked-out team's players. */
@@ -158,6 +179,9 @@ export const DEFAULT_TERRITORY: TerritoryRules = {
   pointsPerHour: 1,
   regionWorth: {},
   areaBonus: 1,
+  pools: {},
+  rotateHours: 0,
+  onRotate: 'keep',
 };
 
 export const DEFAULT_ELIMINATION: EliminationRules = {
@@ -188,6 +212,9 @@ export const SNAKES_JUMP_KINDS: readonly SnakesJumpKind[] = ['fairy_ring', 'spir
 export const SNAKES_UP_KINDS: readonly SnakesJumpKind[] = ['fairy_ring', 'spirit_tree', 'glider', 'agility'];
 /** The most steps a road can have (one tile each). */
 export const SNAKES_MAX_STEPS = 200;
+
+/** The most tiles one region's pool holds (60 days at 24h, 30 at 12h). */
+export const TERRITORY_POOL_MAX = 60;
 
 export const BATTLESHIP_SHIP_MIN = 2;
 export const BATTLESHIP_SHIP_MAX = 6;
@@ -244,9 +271,26 @@ export function parseTerritory(raw: unknown): TerritoryRules | null {
   const regionWorth: Record<string, number> = {};
   const w = obj(o.regionWorth);
   if (w) for (const [k, v] of Object.entries(w)) if (/^[a-z_]{2,24}$/.test(k) && typeof v === 'number' && Number.isFinite(v)) regionWorth[k] = int(v, 0, 1000, 1);
+  // Pools: region → tile ids in order, each tile in one pool at most (the first region to list it).
+  const pools: Record<string, number[]> = {};
+  const pooled = new Set<number>();
+  const po = obj(o.pools);
+  if (po) {
+    for (const [k, v] of Object.entries(po)) {
+      if (!/^[a-z_]{2,24}$/.test(k) || !Array.isArray(v)) continue;
+      const ids = v.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n > 0 && !pooled.has(n)).slice(0, TERRITORY_POOL_MAX);
+      const unique = [...new Set(ids)];
+      unique.forEach((n) => pooled.add(n));
+      if (unique.length) pools[k] = unique;
+    }
+  }
+  const rotateHours = (TERRITORY_ROTATE_HOURS as readonly number[]).includes(o.rotateHours as number) ? (o.rotateHours as number) : 0;
   return {
     regions,
     regionWorth,
+    pools,
+    rotateHours,
+    onRotate: oneOf(o.onRotate, ['keep', 'open'] as const, DEFAULT_TERRITORY.onRotate),
     flip: oneOf(o.flip, ['instant', 'hourly'] as const, DEFAULT_TERRITORY.flip),
     homes: oneOf(o.homes, ['random', 'captains', 'host'] as const, DEFAULT_TERRITORY.homes),
     attack: oneOf(o.attack, ['adjacent', 'any'] as const, DEFAULT_TERRITORY.attack),
@@ -339,6 +383,11 @@ export function gameModeRulesError(o: Record<string, unknown>): string | null {
       return `rules.territory.${key} must be one of ${options.join(', ')}`;
     }
   }
+  if (t?.onRotate !== undefined && t.onRotate !== 'keep' && t.onRotate !== 'open') return 'rules.territory.onRotate must be one of keep, open';
+  if (t?.rotateHours !== undefined && !(TERRITORY_ROTATE_HOURS as readonly unknown[]).includes(t.rotateHours)) {
+    return `rules.territory.rotateHours must be one of ${TERRITORY_ROTATE_HOURS.join(', ')}`;
+  }
+  if (t?.pools !== undefined && !obj(t.pools)) return 'rules.territory.pools must be an object';
   const e = obj(o.elimination);
   if (e?.knockedOut !== undefined && !['join-lowest', 'draft', 'sit-out'].includes(e.knockedOut as string)) {
     return 'rules.elimination.knockedOut must be one of join-lowest, draft, sit-out';

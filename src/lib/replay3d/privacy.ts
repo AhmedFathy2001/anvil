@@ -6,6 +6,8 @@
  */
 
 import { settingsRef } from './imageRefs';
+import { CHAT_LINE_KEYS, type ChatLineKey } from './chatLines';
+import { cleanCharges } from './overlays/chargesFold';
 
 /** The interface groups each choice covers. */
 export const HIDE_CHOICES = {
@@ -47,11 +49,12 @@ export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui
  * (Party's status numbers draw only then; partyOnly turns an older tape's members into it first); hi: the item under the
  * mouse (Item Stats' tooltip); tz: the streamer's UTC offset in minutes (Chat Timestamps' times as their client shows them);
  * ph: boss phase marks (the stats' splits); dr: the map's own objects gone since it loaded, as `dl` lists those that came
- * (the minimap draws both); ehv: Entity Hider's verdicts (who is hidden, never why: replay3d/entityHider). Never `eh` (an
+ * (the minimap draws both); ehv: Entity Hider's verdicts (who is hidden, never why: replay3d/entityHider); cp: chat lines as the
+ * chat box drew them (scrubbed as `chat`: hud/state applyDrawn); ci: the chat icons' images by hash; ich: Item Charges Improved's charges by its config key (item counts, nothing else). Never `eh` (an
  * unreleased Reel build's raw friend, clan, party and ignore facts), `grp` (the party and instance hashes: co-stream matching only)
  * nor `ov` (the drawn overlays: read at upload for the streamer's note and the staff counts, lib/overlayGaps).
  */
-const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'wsi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz', 'fps', 'dr', 'ehv']);
+const LIVE_FIELDS = new Set(['ph', 'cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'pz', 'ib', 'ibi', 'wsi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py', 'hi', 'tz', 'fps', 'dr', 'ehv', 'cp', 'ci', 'ich']);
 /** The fields an in-between interface change (`wf`) may carry. */
 const CHANGE_FIELDS = new Set(['cv', 'sl', 'wo', 'pin']);
 const isGroupKey = (k: string) => /^w\d+$/.test(k);
@@ -219,11 +222,22 @@ function scrubList(v: unknown): boolean {
 }
 
 /** Chat lines without private messages (unless the person shows them: `keepPm`), and (World Hider on) without world numbers. */
-function scrubChat(v: unknown, world: boolean, keepPm: boolean): unknown[] | null {
-  if (!Array.isArray(v)) return null;
+/**
+ * A chat-like list (replay3d/chatLines: `chat`, and `cp` the lines as drawn, [type, name, text, drawn name, drawn text]):
+ * private ones go unless kept, and World Hider takes the world numbers out of the words (a drawn line's both texts).
+ * Anything but a list: [] (nothing of it is kept).
+ */
+function scrubChat(v: unknown, world: boolean, keepPm: boolean, key: ChatLineKey = 'chat'): unknown[] {
+  if (!Array.isArray(v)) return [];
+  const texts = key === 'cp' ? [2, 4] : [2];
   return v
     .filter((l) => keepPm || !(Array.isArray(l) && PM_TYPES.has(l[0] as number)))
-    .map((l) => (world && Array.isArray(l) && typeof l[2] === 'string' ? [l[0], l[1], scrubWorld(l[2]), ...l.slice(3)] : l));
+    .map((l) => {
+      if (!world || !Array.isArray(l)) return l;
+      const out = [...l];
+      for (const i of texts) if (typeof out[i] === 'string') out[i] = scrubWorld(out[i] as string);
+      return out;
+    });
 }
 
 /**
@@ -288,6 +302,17 @@ export function scrubPrivate(
         changed = true;
       }
     }
+    // Item Charges Improved's charges: well-formed pairs only, a bounded number (overlays/chargesFold), else none.
+    if ('ich' in u) {
+      const c = top ? cleanCharges(u.ich) : null;
+      if (c === null) {
+        delete u.ich;
+        changed = true;
+      } else if (c !== u.ich) {
+        u.ich = c;
+        changed = true;
+      }
+    }
     for (const k of Object.keys(u)) {
       if (!isGroupKey(k)) continue;
       const g = Number(k.slice(1));
@@ -309,10 +334,12 @@ export function scrubPrivate(
             }
           } else if (world && (e[0] === WORLD_SWITCHER ? scrubSwitcherAll(e[1], lists) : scrubList(e[1]))) changed = true;
         }
-    if ('chat' in u) {
-      const c = scrubChat(u.chat, world, keepPm);
-      if (c && JSON.stringify(c) !== JSON.stringify(u.chat)) {
-        u.chat = c;
+    // Every chat-like list (chat, cp: replay3d/chatLines), the same way.
+    for (const k of CHAT_LINE_KEYS) {
+      if (!(k in u)) continue;
+      const c = scrubChat(u[k], world, keepPm, k);
+      if (JSON.stringify(c) !== JSON.stringify(u[k])) {
+        u[k] = c;
         changed = true;
       }
     }
@@ -394,10 +421,13 @@ export function sanitizeLive(
         changed = true;
       }
     }
-    if (chatHidden && Array.isArray(u.chat) && u.chat.length) {
-      u.chat = [];
-      changed = true;
-    }
+    // The chat box hidden: every chat-like list goes (chat, cp: replay3d/chatLines).
+    if (chatHidden)
+      for (const k of CHAT_LINE_KEYS)
+        if (k in u && !(Array.isArray(u[k]) && !(u[k] as unknown[]).length)) {
+          u[k] = [];
+          changed = true;
+        }
   };
   for (const f of frames) {
     if (!Array.isArray(f)) continue;

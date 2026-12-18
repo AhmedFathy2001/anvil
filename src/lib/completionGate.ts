@@ -44,6 +44,8 @@ export interface CompletionGateResult {
   beforeStart?: boolean;
   /** Blocked only because the tile isn't open on the team's race route (lib/raceRoutes). */
   raceLocked?: boolean;
+  /** Blocked only because the tile's region isn't open for the team (lib/regionUnlocks). */
+  regionLocked?: boolean;
   rules: EventRules;
   /**
    * Set when the completion is landing on a mission that pays a placement ladder: where in the
@@ -192,6 +194,20 @@ export async function evaluateCompletionGate(args: {
         ? 'This task has expired.'
         : 'This tile has already been claimed.';
     return { allowed: false, reason, awardedPoints: null, bounty, rules };
+  }
+
+  // POINT HUNT REGION UNLOCKS (lib/regionUnlocks): a tile in a region the team hasn't opened can't be
+  // completed, from any path. Anywhere tiles and missions always can. The refusal says which region
+  // to open; evidence for it stays pending and counts once the region is picked.
+  if (eventRules.regionUnlocks && event.scoringMode === 'points' && !isMission) {
+    const { tileRegion, regionOpen, lockedReason } = await import('@/lib/regionUnlocks');
+    const region = tileRegion(tile);
+    if (region !== 'anywhere') {
+      const { teamHeldRegions } = await import('@/lib/regionUnlocksDb');
+      if (!regionOpen(region, await teamHeldRegions(event.id, teamId, eventRules.regionUnlocks))) {
+        return { allowed: false, reason: lockedReason(region), awardedPoints: null, bounty, rules, regionLocked: true };
+      }
+    }
   }
 
   // Tile race: only a tile OPEN on the team's route credits (lib/raceRoutes) — the next tile on a

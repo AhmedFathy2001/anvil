@@ -38,6 +38,7 @@ import {
   ringDrop,
   streamLive,
   streamOver,
+  joinChatFrom,
   windowPlan,
   type FeedCursor,
   type LiveToken,
@@ -55,7 +56,7 @@ import { replayShareFor } from '@/lib/liveReplayRules';
  */
 
 /** `keep`: the stream is being saved as the streamer's recording, so Reel need not upload its own (lib/liveKeep). */
-export type BatchStore = { ok: true; key: string; dup: boolean; need: AssetNeed; keep: boolean } | { ok: false; status: number; error: string };
+export type BatchStore = { ok: true; key: string; dup: boolean; need: AssetNeed; keep: boolean; visibility: string } | { ok: false; status: number; error: string };
 
 /**
  * A kept stream's batch as the recording keeps it (lib/liveKeep): a copy of what Reel sent, scrubbed by the
@@ -189,7 +190,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
       .values({ streamId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, key: t.key, bytes: data.length, data, rec })
       .onConflictDoNothing()
       .returning({ seq: replayStreamBatches.seq });
-    if (!put.length) return { ok: true as const, key: s.key, dup: true, streamId: s.id, delayMs: s.delayMs, keep: false, kept: keeping };
+    if (!put.length) return { ok: true as const, key: s.key, dup: true, streamId: s.id, delayMs: s.delayMs, keep: false, kept: keeping, visibility: s.visibility };
     for (const [kind, hash] of [['party', signals?.party], ['inst', signals?.inst]] as const) {
       if (!hash) continue;
       // Client-supplied: a known hash only extends its times; a new one only under the stream's and the person's caps.
@@ -241,7 +242,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
       await tx.delete(replayStreamBatches).where(eq(replayStreamBatches.streamId, s.id));
       return { ok: false as const, status: 409, error: 'No key batch' };
     }
-    return { ok: true as const, key: s.key, dup: false, streamId: s.id, delayMs: s.delayMs, keep: s.keep && !s.keepStop, kept: keeping };
+    return { ok: true as const, key: s.key, dup: false, streamId: s.id, delayMs: s.delayMs, keep: s.keep && !s.keepStop, kept: keeping, visibility: s.visibility };
   });
   // A stream starting tidies the rest (the daily cron does too): quiet streams end, played-out rings go.
   if (opened) void purgeStreams(new Date(now)).catch((e: unknown) => log.warn('live-stream.purge-failed', { message: (e as Error).message }));
@@ -280,7 +281,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   } catch (err) {
     log.warn('replay-assets.note-fail', { userId }, err);
   }
-  return { ok: true, key: out.key, dup: out.dup, need, keep: out.kept };
+  return { ok: true, key: out.key, dup: out.dup, need, keep: out.kept, visibility: out.visibility };
 }
 
 /** How far back a character's earlier streams hear of a new one (pages left on the ended card). */
@@ -530,7 +531,7 @@ export async function streamFeed(s: StreamRow, q: { cursor: FeedCursor | null; v
     const rows = await db
       .select({ seq: replayStreamBatches.seq, fromMs: replayStreamBatches.fromMs, data: replayStreamBatches.data })
       .from(replayStreamBatches)
-      .where(and(eq(replayStreamBatches.streamId, s.id), gte(replayStreamBatches.seq, plan.fromSeq), lte(replayStreamBatches.fromMs, plan.to)))
+      .where(and(eq(replayStreamBatches.streamId, s.id), gte(replayStreamBatches.seq, joinChatFrom(ring, plan, gate)), lte(replayStreamBatches.fromMs, plan.to)))
       .orderBy(asc(replayStreamBatches.seq))
       .limit(LIVE_WINDOW_MAX_BATCHES);
     const join = assembleWindow(

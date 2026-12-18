@@ -338,6 +338,14 @@ test('inspect: every key frame names the worn container, so ammo and ring show w
   assert.ok(!drawn.worn.some((x) => x.slot === 'Ammo' || x.slot === 'Ring'));
 });
 
+test('inspect: a picture behind the first tick held still shows the kit (no empty tab at a scene change)', () => {
+  const frames = fight({ kills: 1, ticksPerKill: 8 });
+  const eq = Array.from({ length: 14 }, (_, i) => [i === 3 ? 4151 : -1, 1]).flat();
+  frames[0][5] = { ...frames[0][5], eq };
+  const kit = streamerKit(frames, T0 - 5_000);
+  assert.ok(kit.worn.some((x) => x.slot === 'Weapon' && x.id === 4151));
+});
+
 test('inspect: the streamer’s kit at the playhead; other players only as drawn, numbered, never named', () => {
   const frames = fight({ kills: 1, ticksPerKill: 6 });
   frames[0][5] = { ...frames[0][5], eq: [1, 1, 2, 1, 3, 1, 9185, 1, 4, 1, 5, 1, 6, 1, 7, 1, 8, 1, 9, 1, 10, 1, 11, 1, 12, 1, 13, 1], inv: [2444, 3, -1, 0] };

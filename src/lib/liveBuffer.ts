@@ -6,7 +6,7 @@
  * No clock of its own and no DOM: tested in tests/live-buffer.test.ts.
  */
 import type { SceneBounds } from '@/lib/replay3d/planner';
-import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
+import { assembleWindow, WINDOW_CHAT_LINES, type LooseReplay } from '@/lib/replaySessionRules';
 
 /** The feed is asked this often (the plugin sends a batch every 2 ticks, 1.2 s). */
 export const LIVE_POLL_MS = 1_200;
@@ -15,8 +15,12 @@ export const LIVE_POLL_MAX_BACKOFF_MS = 10_000;
 /** The viewer is counted on every this many polls (the count is only written every 10 s anyway). */
 export const LIVE_COUNT_EVERY = 5;
 
-/** The jitter buffer: how far behind the newest tick held the picture plays. */
-export const JITTER_BASE_MS = 3_000;
+/**
+ * The jitter buffer: how far behind the newest tick held the picture plays. 2 s: Reel sends a batch a tick
+ * (600 ms) and the box has them about 90 ms later (p95 about 115 ms, stream 11 on beta), so a second over one
+ * batch's wait still covers a late one; a link that wobbles more grows it (liveJitterMs, a stall).
+ */
+export const JITTER_BASE_MS = 2_000;
 export const JITTER_MAX_MS = 10_000;
 /** Grown this much at each stall. */
 export const JITTER_GROW_MS = 1_000;
@@ -63,6 +67,44 @@ export const jitterStart = (now: number, mode: JitterMode = JITTER_NORMAL): Jitt
 /** The picture caught up with the newest tick held: hold a little more from now on. */
 export const jitterStalled = (j: Jitter, now: number, mode: JitterMode = JITTER_NORMAL): Jitter => ({ targetMs: Math.min(mode.maxMs, j.targetMs + mode.growMs), calmSince: now });
 
+/**
+ * A new place's scene waits behind the old picture at most this long (LivePlayer's hand-over): then it goes on
+ * screen whatever the old one is doing, so a picture that never reaches the new scene's first tick can't hold it.
+ */
+export const HANDOVER_MAX_MS = 4_000;
+/** A scene still not built after this long is given up and built again from the newest ticks held. */
+export const MOUNT_MAX_MS = 30_000;
+/** The wait before building again after a scene failed (doubled each failure in a row, up to the last). */
+const REMOUNT_WAITS_MS = [1_000, 2_000, 4_000, 8_000];
+
+/** Whether the scene waiting to take over (since `pendingSince`) goes on screen now regardless. */
+export function handoverDue(pendingSince: number, now: number): boolean {
+  return pendingSince > 0 && now - pendingSince >= HANDOVER_MAX_MS;
+}
+
+/** Whether a scene being built since `mountSince` has taken too long and is built again. */
+export function mountOverdue(mountSince: number, now: number): boolean {
+  return mountSince > 0 && now - mountSince >= MOUNT_MAX_MS;
+}
+
+/** How long to wait before building a scene again after `failures` failed in a row (1 or more). */
+export function remountWait(failures: number): number {
+  return REMOUNT_WAITS_MS[Math.min(REMOUNT_WAITS_MS.length, Math.max(1, failures)) - 1];
+}
+
+/** A tick's worth: held ticks newer than the scene's by less are the same edge. */
+const TICK_GRACE_MS = 600;
+
+/**
+ * Whether the picture stopping at the scene's newest tick is the feed running dry (a stall that grows the
+ * buffer), not the page: a new scene being built (a teleport, an instance entered) or ticks held but not
+ * yet added to the scene. Those are waits the buffer can't help with; counted as stalls, each instance
+ * entered left the stream a second further behind for minutes (No delay played about 5 s behind).
+ */
+export function feedStalled(heldNewestMs: number | null, sceneNewestMs: number, mounting: boolean): boolean {
+  if (mounting) return false;
+  return heldNewestMs == null || heldNewestMs <= sceneNewestMs + TICK_GRACE_MS;
+}
 /** A long calm: back a step towards the base. */
 export function jitterSettle(j: Jitter, now: number, mode: JitterMode = JITTER_NORMAL): Jitter {
   if (j.targetMs <= mode.baseMs || now - j.calmSince < JITTER_CALM_MS) return j;
@@ -155,7 +197,49 @@ export function mergeFeed(held: LooseReplay | null, batches: readonly FeedBatchL
   if (held && !restart) parts.push(held);
   for (const b of batches) parts.push({ v: 1, frames: b.frames, looks: b.looks });
   if (!parts.length) return held;
-  return assembleWindow(parts, restart ? -Infinity : keepFromMs, Infinity);
+  // Put together again (the held replay is one assembleWindow made): the lines keep the times that gave them.
+  return assembleWindow(parts, restart ? -Infinity : keepFromMs, Infinity, -Infinity, true);
+}
+
+/**
+ * A join handed while a replay is already held (the tab came back, lib LivePlayer onVis): the join's chatbox holds only
+ * what was said since the key batch it starts from (a key batch carries no chat history), so the lines the viewer
+ * already had go before it, each with the time it came. Only those older than every line the join carries, so none
+ * shows twice; the drawn forms (`cp`) go with them. Lines said while the tab was away and before the join's ring are
+ * gone either way.
+ */
+export function carryChat(held: LooseReplay | null, join: LooseReplay): LooseReplay {
+  const first = join.frames?.[0];
+  if (!held?.frames?.length || !Array.isArray(first) || typeof first[0] !== 'number') return join;
+  const at = first[0];
+  const ui = first[5] && typeof first[5] === 'object' && !Array.isArray(first[5]) ? (first[5] as Record<string, unknown>) : {};
+  const own = Array.isArray(ui.chat) ? ui.chat : [];
+  // The oldest line the join already has (its carried lines are timed; its first tick's own are not).
+  let from = at;
+  for (const l of own) if (Array.isArray(l) && typeof l[3] === 'number' && l[3] < from) from = l[3];
+  let lines: unknown[] = [];
+  let drawn: unknown[] = [];
+  for (const f of held.frames) {
+    if (!Array.isArray(f) || typeof f[0] !== 'number') continue;
+    const ms = f[0];
+    if (ms >= from) break;
+    const u = f[5] && typeof f[5] === 'object' && !Array.isArray(f[5]) ? (f[5] as Record<string, unknown>) : null;
+    if (Array.isArray(u?.chat))
+      for (const l of u.chat) {
+        if (!Array.isArray(l) || l.length < 3) continue;
+        // A carried line keeps its time (and stays the same line, so how it was drawn holds); a tick's own takes the tick's.
+        const t = typeof l[3] === 'number' && Number.isFinite(l[3]) ? l[3] : ms;
+        if (t < from) lines.push(t === l[3] ? l : [l[0], l[1], l[2], t, ...l.slice(4)]);
+      }
+    if (Array.isArray(u?.cp)) drawn = [...drawn, ...u.cp];
+  }
+  if (!lines.length) return join;
+  lines = [...lines, ...own].slice(-WINDOW_CHAT_LINES);
+  const g = [...first];
+  while (g.length < 6) g.push(null);
+  const cp = [...drawn, ...(Array.isArray(ui.cp) ? ui.cp : [])].slice(-WINDOW_CHAT_LINES);
+  g[5] = { ...ui, chat: lines, ...(cp.length ? { cp } : {}) };
+  return { ...join, frames: [g, ...join.frames.slice(1)] };
 }
 
 /** How a replay on screen becomes `next`: its first `dropped` ticks gone, `added` new ones after its last. */

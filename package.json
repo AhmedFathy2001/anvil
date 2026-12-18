@@ -38,6 +38,8 @@
     "test:storageretry": "npx tsx --test tests/storage-retry.test.ts",
     "test:settilestarted": "npx tsx --test tests/set-tile-started.test.ts",
     "test:clips": "npx tsx --test tests/clips.test.ts",
+    "test:clipposter": "npx tsx --test tests/clip-poster.test.ts tests/clip-renders.test.ts",
+    "test:clipposterdb": "npx tsx --test --test-concurrency=1 tests/clip-poster-db.test.ts",
     "test:discover": "npx tsx --test tests/discover-rules.test.ts",
     "test:discoverdb": "npx tsx --test --test-concurrency=1 tests/discover-db.test.ts",
     "test:livestream": "npx tsx --test tests/live-stream-rules.test.ts tests/live-buffer.test.ts",
@@ -211,6 +213,8 @@
     "test:erasedb": "npx tsx --test --test-concurrency=1 tests/erase-person.test.ts tests/banned-discord-ids-migration.test.ts",
     "test:mergeseats": "npx tsx --test tests/merge-seats.test.ts",
     "test:leaverguest": "npx tsx --test tests/leaver-stays-guest.test.ts",
+    "test:guestrules": "npx tsx --test tests/guest-rules.test.ts",
+    "test:guestsdb": "npx tsx --test tests/guests-db.test.ts",
     "test:leaveclan": "npx tsx --test tests/leave-clan.test.ts",
     "test:splitgp": "npx tsx --test tests/split-gp.test.ts",
     "test:signupwindow": "npx tsx --test tests/signup-window.test.ts",
@@ -224,7 +228,7 @@
     "test:progress": "node --experimental-strip-types --test tests/member-progress.test.ts tests/game-values.test.ts && npx tsx --test tests/member-progress-items.test.ts",
     "test:sets": "node --experimental-strip-types --test tests/collection-sets.test.ts && npx tsx --test tests/tile-csv-sets.test.ts",
     "test:eventhooks": "node --experimental-strip-types --test tests/event-webhook-kinds.test.ts",
-    "test:discordpolicy": "node --experimental-strip-types --test tests/discord-post-policy.test.ts tests/rank-rules.test.ts tests/cohost-board-access.test.ts && npx tsx --test tests/discord-feeds.test.ts tests/partner-readiness.test.ts",
+    "test:discordpolicy": "node --experimental-strip-types --test tests/discord-post-policy.test.ts tests/rank-rules.test.ts tests/cohost-board-access.test.ts && npx tsx --test tests/discord-feeds.test.ts tests/rank-staff-grants.test.ts tests/partner-readiness.test.ts",
     "test:coop": "node --experimental-strip-types --test tests/coop-runs.test.ts",
     "test:trials": "node --experimental-strip-types --test tests/barracuda-trials.test.ts",
     "test:counters": "npx tsx --test tests/ingame-counters.test.ts tests/game-counters.test.ts",
@@ -306,7 +310,8 @@
     "test:replaytape-db": "npx tsx --test --test-concurrency=1 tests/replay-tape-db.test.ts",
     "test:reeltape": "npx tsx --test tests/reel-tape.test.ts tests/tape-format.test.ts tests/overlay-map.test.ts",
     "test:recordingswitch": "npx tsx --test tests/recording-switch.test.ts && npx tsx --test --test-concurrency=1 tests/recording-switch-db.test.ts",
-    "test:chatshow": "npx tsx --test tests/chat-show-rules.test.ts"
+    "test:chatshow": "npx tsx --test tests/chat-show-rules.test.ts",
+    "test:replayfile": "npx tsx --test tests/replay-file-rules.test.ts tests/reel-export-file.test.ts && npx tsx --test --test-concurrency=1 tests/replay-file-import-db.test.ts"
   },
   "dependencies": {
     "@discord/embedded-app-sdk": "^2.5.0",

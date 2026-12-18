@@ -26,6 +26,8 @@ import { streamPlanId } from '@/lib/creatorPlans';
 import { freemiumEnforced } from '@/lib/entitlements';
 import { hostRoomVerdict } from '@/lib/creatorPlansDb';
 import { withPlanInForce } from '@/lib/planTrials';
+import { getSetting } from '@/lib/settings';
+import { OUTSIDERS_KEY, outsidersGetEventSeats, parseOutsiders } from '@/lib/guestRules';
 
 export interface InviteStanding {
   ok: boolean;
@@ -220,12 +222,38 @@ export async function enterEvent(opts: {
   const mayAddress = invited || (await mayAddressClan({ clanId: event.clanId, playerId: opts.playerId, userId: opts.actorUserId, countRequests: tier === 'manual' }));
   // An unproven claim at a clan that is not theirs to address: as if the event were not there.
   if (tier === 'manual' && !mayAddress) return { outcome: 'refused', reason: 'not-visible', status: 404, error: 'Not found' };
+  const doorFor = async () =>
+    invited ? ('open' as const) : doorPolicy({ tier, mayAddress, removedByStaff: await removedByStaff(event.clanId, opts.accountId), eventNeedsApproval: verdict.needsApproval });
+
+  // OUTSIDERS PLAY THE EVENT, NOT THE CLAN (lib/guestRules): unless the clan keeps everyone who
+  // plays its events as guests, somebody from outside gets an EVENT seat for this event alone. The
+  // clan's door is the same as before (its guest setting, approval, removals, bans): only the kind of
+  // seat changes. An approval becomes a request to play THIS event, which approveRequest answers with
+  // the same event seat. The clan's own staff still play on their clan seat (admit's staff path).
+  const mode = parseOutsiders(await getSetting(event.clanId, OUTSIDERS_KEY));
+  if (outsidersGetEventSeats(host, mode) && !(await staffOfClan(event.clanId, opts.playerId))) {
+    if (host?.guestPolicy === 'closed') return { outcome: 'refused', reason: 'closed', status: 403, error: 'This clan is not taking guests.' };
+    const door = (await doorFor()) ?? (host?.guestPolicy === 'open' ? 'open' : 'approval');
+    if (door !== 'open') {
+      await requestEventEntry({
+        clanId: event.clanId,
+        eventId: event.id,
+        accountId: opts.accountId,
+        playerId: opts.playerId,
+        message: tier === 'manual' ? `Asks staff to vouch for ${account.rsn} (no plugin or XP check). Wants to play in ${event.name}.` : `Wants to play in ${event.name}.`,
+      });
+      return { outcome: 'pending', message: 'Sent to the host — you’ll be able to sign up once they accept.' };
+    }
+    const seatId = await seatEventPlayer({ clanId: event.clanId, eventId: event.id, accountId: opts.accountId });
+    await audit(event.clanId, seatId, 'entered_event_as_player', opts, account.rsn);
+    return { outcome: 'seated', seatId };
+  }
   const admission = await admit({
     clanId: event.clanId,
     accountId: opts.accountId,
     source: 'web',
     message: tier === 'manual' ? `Asks staff to vouch for ${account.rsn} (no plugin or XP check). Wants to play in ${event.name}.` : `Wants to play in ${event.name}.`,
-    policy: invited ? 'open' : doorPolicy({ tier, mayAddress, removedByStaff: await removedByStaff(event.clanId, opts.accountId), eventNeedsApproval: verdict.needsApproval }),
+    policy: await doorFor(),
   });
 
   if (admission.outcome === 'refused') {

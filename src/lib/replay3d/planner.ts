@@ -450,11 +450,13 @@ export function sceneInstanceByTick(frames: readonly (readonly unknown[])[], bou
 }
 
 /**
- * The tiles the client draws of an instance: its 104 x 104 scene less the outermost ring (the
- * client's tile models start one in, and its scene holds nothing beyond). Pure.
+ * The tiles the client draws of an instance: its whole 104 x 104 scene. The client builds it 40 tiles
+ * into its 184-tile extended scene, so the outermost ring gets tile models too; nothing is loaded
+ * beyond (an instance's template is 13 x 13 chunks; expanded map loading only widens the open
+ * world), though big locs on the last rows reach out there (Scene.INSTANCE_LOC_OVERHANG). Pure.
  */
 export function instanceBounds(t: Pick<InstanceTemplate, 'baseX' | 'baseY'>): SceneBounds {
-  return { baseX: t.baseX + 1, baseY: t.baseY + 1, sizeX: INSTANCE_TILES - 2, sizeY: INSTANCE_TILES - 2 };
+  return { baseX: t.baseX, baseY: t.baseY, sizeX: INSTANCE_TILES, sizeY: INSTANCE_TILES };
 }
 
 /** The area an instance is drawn as: its own tiles (instanceBounds), on `area`'s plane. Pure. */

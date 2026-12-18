@@ -8,17 +8,22 @@
  * kept in the PRIVATE clips bucket, counted in its owner's clip storage, beside (never instead of) the
  * member's OBS clip.
  *
+ * NO JOBS ARE QUEUED NOW (lib/clipRenderRules RENDER_QUEUE_ON is off: no render worker runs). The worker's
+ * side below stays for when one does; videos already drawn still play and still go into a post.
+ *
  * Discord: a moment's post carries the member's OBS clip when one comes (the upload route, as ever).
- * When none comes within the OBS grace, or the member has OBS off, the embed posts alone and the replay
- * video is edited into that message once drawn (straight in, when it is ready already). A clip's
- * status moves pending/replay → posting → posted under one conditional update, the same one the OBS
- * upload's claim uses, so one moment is never posted twice.
+ * When none comes within the OBS grace, or the member has OBS off, the embed posts with the clip's poster
+ * still (lib/clipPoster, Anvil Reel's frame at the moment) and a "Watch replay" link; a poster that comes
+ * after the post is edited in. A clip's status moves pending/replay → posting → posted under one
+ * conditional update, the same one the OBS upload's claim uses, so one moment is never posted twice.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clipRenders, clipReplays, clips, events, practiceBoards, type Clip, type ClipRender } from '@/db/schema';
+import { clipPosterBytes } from '@/lib/clipPoster';
+import { POSTER_FILENAME, watchReplayButton } from '@/lib/clipPosterRules';
 import { nextSmallerTarget } from '@/lib/clipArchiveRules';
 import { containerOf, fitClip, ClipBusyError } from '@/lib/clipFit';
 import { parseReplay, replayOf } from '@/lib/clipReplay';
@@ -26,6 +31,7 @@ import {
   clipPostPlan,
   OBS_GRACE_MS,
   pickRenderJob,
+  POST_MAX_AGE_MS,
   PRIORITY_BOARD,
   PRIORITY_DISCORD,
   RENDER_CAP_BYTES,
@@ -34,6 +40,7 @@ import {
   RENDER_HEIGHT,
   RENDER_MAX_AGE_MS,
   RENDER_MAX_ATTEMPTS,
+  RENDER_QUEUE_ON,
   RENDER_WIDTH,
   renderFileName,
   renderGivenUp,
@@ -49,7 +56,7 @@ import { editClipMessageVideo, postClipMessage } from '@/lib/discord';
 import { clipEmbed } from '@/lib/discordEmbeds';
 import { boostedClanIdsForAccount, withBoosterAuthor } from '@/lib/clanBoosts';
 import { log } from '@/lib/logger';
-import { getNotifyPrefs, recChatOf, replaySoundModeOf } from '@/lib/notifyPrefsStore';
+import { getNotifyPrefs, recChatOf } from '@/lib/notifyPrefsStore';
 import { filterChatKinds } from '@/lib/chatShowRules';
 import { scrubPrivate } from '@/lib/replay3d/privacy';
 import { apexOrigin } from '@/lib/seo';
@@ -61,7 +68,7 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 
 // ── Queueing ────────────────────────────────────────────────────────────────────────────────────
 
-export type QueueResult = { ok: true; id: number; fresh: boolean } | { ok: false; why: 'no-clip' | 'no-tape' | 'no-store' };
+export type QueueResult = { ok: true; id: number; fresh: boolean } | { ok: false; why: 'no-clip' | 'no-tape' | 'no-store' | 'off' };
 
 /** The moment on the tape's own clock (ms after its first tick stamp), and the tape's length. */
 function tapeClock(frames: readonly (readonly unknown[])[], momentAt: number | null): { momentMs: number | null; tapeMs: number } {
@@ -74,9 +81,10 @@ function tapeClock(frames: readonly (readonly unknown[])[], momentAt: number | n
 /**
  * Queue a replay video for a clip whose scene replay is in. Once per clip: a second call finds the job
  * already there (a failed one asked for again by its owner starts over). Nothing without the private
- * bucket to keep it in.
+ * bucket to keep it in, and nothing at all while RENDER_QUEUE_ON is off (no worker runs).
  */
 export async function queueClipRender(clipId: number, reason: RenderReason): Promise<QueueResult> {
+  if (!RENDER_QUEUE_ON) return { ok: false, why: 'off' };
   if (!clipsBucket()) return { ok: false, why: 'no-store' };
   const clip = await db.query.clips.findFirst({ where: eq(clips.id, clipId), columns: { id: true, userId: true, status: true, moments: true } });
   if (!clip) return { ok: false, why: 'no-clip' };
@@ -115,14 +123,19 @@ export async function renderNotNeededForDiscord(clipId: number): Promise<void> {
 }
 
 /**
- * A scene replay just came in for a clip: queue its video, and post now when nothing waits on an OBS
- * clip (OBS off). In the background: the plugin's upload is answered first. Never throws.
+ * A scene replay just came in for a clip: post now when nothing waits on an OBS clip (OBS off). No video
+ * is queued for it (RENDER_QUEUE_ON). In the background: the plugin's upload is answered first. Never throws.
  */
 export function afterReplayStored(clipId: number): void {
   void (async () => {
     await queueClipRender(clipId, 'moment');
     await dispatchClipPost(clipId);
   })().catch((e: unknown) => log.warn('clip-render.after-replay-failed', { clipId, error: (e as Error).message }));
+}
+
+/** A poster just came in for a clip: into its post when that went out without one. Never throws. */
+export function afterPosterStored(clipId: number): void {
+  void dispatchClipPost(clipId).catch((e: unknown) => log.warn('clip-poster.dispatch-failed', { clipId, error: (e as Error).message }));
 }
 
 // ── The worker's side ───────────────────────────────────────────────────────────────────────────
@@ -180,8 +193,8 @@ export async function jobForClaim(id: number, claim: string, now = Date.now()): 
 
 /**
  * The job's tape as the worker draws it: the clip's scene replay, scrubbed of private messages and (World
- * Hider on) world numbers the way a session's tape is (lib/replay3d/privacy), with its owner's game-sound
- * choice. The same replay anyone allowed to watch the clip is shown.
+ * Hider on) world numbers the way a session's tape is (lib/replay3d/privacy); its game sound plays as the
+ * player heard it (lib/replay3d/audio). The same replay anyone allowed to watch the clip is shown.
  */
 export async function renderTape(job: Pick<ClipRender, 'clipId' | 'userId'>): Promise<Record<string, unknown> | null> {
   const replay = await replayOf(job.clipId);
@@ -189,10 +202,10 @@ export async function renderTape(job: Pick<ClipRender, 'clipId' | 'userId'>): Pr
   const parsed = parseReplay(replay.data);
   if (!parsed) return null;
   // Only the chat its owner shows in recordings (lib/chatShowRules); private messages, when shown, World Hider still scrubbed.
-  const [sound, show] = await Promise.all([replaySoundModeOf(job.userId), recChatOf(job.userId)]);
+  const show = await recChatOf(job.userId);
   scrubPrivate(parsed.frames as unknown[], null, () => null, show.private);
   filterChatKinds(parsed.frames as unknown[], show);
-  return { ...parsed, sound };
+  return { ...parsed };
 }
 
 /**
@@ -360,37 +373,57 @@ async function sendShrinking<R extends { ok: boolean; status: number }>(file: { 
   return { result, file: sent };
 }
 
+/** The clip's scene replay row: whether it came in, and its poster still. */
+type TapeRow = { uploadedAt: Date | null; posterKey: string | null; posterSentAt: Date | null };
+
+/** The poster still as an attachment, and the embed pointing at it; the embed as it was when there is none. */
+async function withPoster(embed: Record<string, unknown>, tape: TapeRow | null): Promise<{ embed: Record<string, unknown>; file: { bytes: ArrayBuffer; filename: string } | null }> {
+  const bytes = tape?.posterKey ? await clipPosterBytes(tape.posterKey) : null;
+  if (!bytes) return { embed, file: null };
+  return {
+    embed: { ...embed, image: { url: `attachment://${POSTER_FILENAME}` } },
+    file: { bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, filename: POSTER_FILENAME },
+  };
+}
+
+/** The "Watch replay" link button for a clip that has its scene replay (empty when it hasn't). */
+export const replayLink = (clipId: number, hasTape: boolean) => (hasTape ? watchReplayButton(apexOrigin(), clipId) : undefined);
+
 /**
  * Bring a clip's Discord post up to date (lib/clipRenderRules clipPostPlan): post it without an OBS clip
- * once nothing waits on one, or edit its replay video in once drawn. Settings are read now, as the OBS
- * upload reads them: Clips off, sharing off, the clan's clips feed off or no destination, and nothing
- * posts. Safe to call any time, from anywhere, more than once.
+ * once nothing waits on one (its poster and a "Watch replay" link), edit its poster in when that came after,
+ * or a replay video drawn before renders stopped. Settings are read now, as the OBS upload reads them: Clips
+ * off, sharing off, the clan's clips feed off or no destination, and nothing posts. Safe to call any time,
+ * from anywhere, more than once.
  */
 export async function dispatchClipPost(clipId: number, now = Date.now()): Promise<'wait' | 'posted' | 'attached' | 'none'> {
   const clip = await db.query.clips.findFirst({ where: eq(clips.id, clipId) });
   // Deleted, or hidden by its owner or the clan's staff: nothing more goes to Discord for it.
   if (!clip || clip.removedAt || clip.hiddenAt || clip.clanHiddenAt) return 'none';
-  const [tape, render] = await Promise.all([
-    db.query.clipReplays.findFirst({ where: and(eq(clipReplays.clipId, clipId), isNotNull(clipReplays.uploadedAt)), columns: { clipId: true } }),
+  const [tapeRow, render] = await Promise.all([
+    db.query.clipReplays.findFirst({ where: eq(clipReplays.clipId, clipId), columns: { uploadedAt: true, posterKey: true, posterSentAt: true } }),
     db.query.clipRenders.findFirst({ where: eq(clipRenders.clipId, clipId) }),
   ]);
+  const tape = tapeRow ?? null;
   const plan = clipPostPlan(
     {
       status: clip.status,
       postVia: clip.postVia,
       createdAt: clip.createdAt.getTime(),
-      hasTape: !!tape,
+      hasTape: !!tape?.uploadedAt,
       render: render ? { done: render.status === 'done' && !!render.videoKey, attached: render.attachedAt != null, failed: render.status === 'failed' } : null,
+      poster: tape?.posterKey ? { sent: tape.posterSentAt != null } : null,
       hasMessage: !!clip.messageId,
     },
     now,
   );
-  if (plan === 'post') return postWithoutObs(clip, render ?? null);
-  if (plan === 'attach' && render) return attachRender(clip, render);
+  if (plan === 'post') return postWithoutObs(clip, render ?? null, tape);
+  if (plan === 'attach' && render) return attachRender(clip, render, !!tape?.uploadedAt);
+  if (plan === 'poster' && tape) return attachPoster(clip, tape);
   return plan === 'wait' ? 'wait' : 'none';
 }
 
-async function postWithoutObs(clip: Clip, render: ClipRender | null): Promise<'posted' | 'none'> {
+async function postWithoutObs(clip: Clip, render: ClipRender | null, tape: TapeRow | null): Promise<'posted' | 'none'> {
   const was = clip.status as 'pending' | 'replay';
   // The claim: the same move the OBS upload makes (lib/clipStore claimClip), so only one of them posts.
   const claimed = await db
@@ -413,21 +446,26 @@ async function postWithoutObs(clip: Clip, render: ClipRender | null): Promise<'p
       await undo(false);
       return 'none';
     }
-    const embed = await clipPostEmbed(clip, target);
+    const base = await clipPostEmbed(clip, target);
+    const components = replayLink(clip.id, !!tape?.uploadedAt);
+    // A replay video drawn before renders stopped still goes in; otherwise the poster still, when one came.
     const ready = render?.status === 'done' && render.videoKey ? await renderFile(render, clip) : null;
     let posted: Awaited<ReturnType<typeof postClipMessage>>;
     let filename: string | null = null;
+    let posterSent = false;
     if (ready) {
-      const r = await sendShrinking(ready, (f) => postClipMessage(target.url, { embed, attachment: f, clanId: target.clanId }));
+      const r = await sendShrinking(ready, (f) => postClipMessage(target.url, { embed: base, attachment: f, clanId: target.clanId, components }));
       posted = r.result;
       filename = r.file.filename;
       // Too big for that server even shrunk: the embed alone, as when no video is ready.
       if (!posted.ok && posted.status === 413) {
-        posted = await postClipMessage(target.url, { embed, attachment: null, clanId: target.clanId });
+        posted = await postClipMessage(target.url, { embed: base, attachment: null, clanId: target.clanId, components });
         filename = null;
       }
     } else {
-      posted = await postClipMessage(target.url, { embed, attachment: null, clanId: target.clanId });
+      const { embed, file } = await withPoster(base, tape);
+      posted = await postClipMessage(target.url, { embed, attachment: file, clanId: target.clanId, components });
+      posterSent = !!file && posted.ok;
     }
     if (!posted.ok || !posted.webhookUrl) {
       await undo(true);
@@ -441,11 +479,13 @@ async function postWithoutObs(clip: Clip, render: ClipRender | null): Promise<'p
       webhookUrl: posted.webhookUrl,
       channelId: posted.message?.channel_id ?? null,
       messageId: posted.message?.id ?? null,
-      filename: posted.message?.attachments?.[0]?.filename ?? filename ?? '',
+      // Only a video's name: the poster is never taken for the clip's file.
+      filename: filename ? (posted.message?.attachments?.[0]?.filename ?? filename) : '',
     });
     // Posted with the video in it (or it could never fit there): nothing to edit in later.
     if (render && ready) await db.update(clipRenders).set({ attachedAt: new Date(), ...(filename ? {} : { error: 'too-big-for-channel' }) }).where(eq(clipRenders.id, render.id));
-    log.info('clip-render.posted', { clipId: clip.id, withVideo: !!filename });
+    if (posterSent) await db.update(clipReplays).set({ posterSentAt: new Date() }).where(eq(clipReplays.clipId, clip.id));
+    log.info('clip-render.posted', { clipId: clip.id, withVideo: !!filename, withPoster: posterSent });
     return 'posted';
   } catch (e) {
     await undo(true).catch(() => undefined);
@@ -453,7 +493,50 @@ async function postWithoutObs(clip: Clip, render: ClipRender | null): Promise<'p
   }
 }
 
-async function attachRender(clip: Clip, render: ClipRender): Promise<'attached' | 'none'> {
+/** The message the clip posted, the webhook that owns it, and the embed as it would be built now. */
+async function postedMessage(clip: Clip): Promise<{ hook: string; embed: Record<string, unknown> } | null> {
+  const hook = await clipWebhookUrl(clip);
+  // The webhook it posted through is gone: nothing can edit that message any more.
+  if (!hook) return null;
+  // The embed as it would be built now (the author line may have changed: that is fine on an edit).
+  const target: ClipTarget = clip.destKind === 'clan' && clip.clanId != null ? { destKind: 'clan', destRef: clip.destRef ?? '', clanId: clip.clanId, url: hook } : { destKind: 'personal', destRef: clip.destRef ?? '', clanId: null, url: hook };
+  return { hook, embed: await clipPostEmbed(clip, target) };
+}
+
+/** The poster came after the post: edited into the message (its embed's image), the replay link kept. */
+async function attachPoster(clip: Clip, tape: TapeRow): Promise<'attached' | 'none'> {
+  // Claimed by marking it sent first: two sweeps never edit one message twice.
+  const claimed = await db
+    .update(clipReplays)
+    .set({ posterSentAt: new Date() })
+    .where(and(eq(clipReplays.clipId, clip.id), isNull(clipReplays.posterSentAt), isNotNull(clipReplays.posterKey)))
+    .returning({ clipId: clipReplays.clipId });
+  if (!claimed.length || !clip.messageId) return 'none';
+  const release = () => db.update(clipReplays).set({ posterSentAt: null }).where(eq(clipReplays.clipId, clip.id));
+  try {
+    const msg = await postedMessage(clip);
+    if (!msg) return 'none';
+    const { embed, file } = await withPoster(msg.embed, tape);
+    if (!file) {
+      await release();
+      return 'none';
+    }
+    const result = await editClipMessageVideo(msg.hook, clip.messageId, { embed, attachment: file, components: replayLink(clip.id, !!tape.uploadedAt) });
+    if (result.ok) {
+      log.info('clip-poster.attached', { clipId: clip.id });
+      return 'attached';
+    }
+    // 404: the message is gone (deleted in Discord). Done either way, but a passing failure is tried again.
+    if (result.status === 404 || result.status === 413) return 'none';
+    await release();
+    return 'none';
+  } catch (e) {
+    await release().catch(() => undefined);
+    throw e;
+  }
+}
+
+async function attachRender(clip: Clip, render: ClipRender, hasTape: boolean): Promise<'attached' | 'none'> {
   // Claimed by marking it attached first: two sweeps never edit one message twice.
   const claimed = await db
     .update(clipRenders)
@@ -463,18 +546,14 @@ async function attachRender(clip: Clip, render: ClipRender): Promise<'attached' 
   if (!claimed.length || !clip.messageId) return 'none';
   const release = () => db.update(clipRenders).set({ attachedAt: null }).where(eq(clipRenders.id, render.id));
   try {
-    const hook = await clipWebhookUrl(clip);
-    // The webhook it posted through is gone: nothing can edit that message any more.
-    if (!hook) return 'none';
+    const msg = await postedMessage(clip);
+    if (!msg) return 'none';
     const file = await renderFile(render, clip);
     if (!file) {
       await release();
       return 'none';
     }
-    // The embed as it would be built now (the author line may have changed: that is fine on an edit).
-    const target: ClipTarget = clip.destKind === 'clan' && clip.clanId != null ? { destKind: 'clan', destRef: clip.destRef ?? '', clanId: clip.clanId, url: hook } : { destKind: 'personal', destRef: clip.destRef ?? '', clanId: null, url: hook };
-    const embed = await clipPostEmbed(clip, target);
-    const { result, file: sent } = await sendShrinking(file, (f) => editClipMessageVideo(hook, clip.messageId!, { embed, attachment: f }));
+    const { result, file: sent } = await sendShrinking(file, (f) => editClipMessageVideo(msg.hook, clip.messageId!, { embed: msg.embed, attachment: f, components: replayLink(clip.id, hasTape) }));
     if (result.ok) {
       await db
         .update(clips)
@@ -500,8 +579,9 @@ async function attachRender(clip: Clip, render: ClipRender): Promise<'attached' 
 
 /**
  * Every minute: give up jobs out of tries or too old; post the clips whose OBS grace ran out (and any
- * replay-only clip whose post was missed); edit finished videos into posts that went out without one;
- * and queue a video for any recent clip whose replay came in without one being queued.
+ * replay-only clip whose post was missed); edit posters (and videos drawn before renders stopped) into
+ * posts that went out without them; and, only while RENDER_QUEUE_ON, queue a video for a recent clip
+ * whose replay came in without one.
  */
 export async function runClipRenderSweep(now = Date.now()): Promise<{ gaveUp: number; posted: number; attached: number; queued: number }> {
   let gaveUp = 0;
@@ -521,6 +601,8 @@ export async function runClipRenderSweep(now = Date.now()): Promise<{ gaveUp: nu
   }
 
   const since = new Date(now - RENDER_MAX_AGE_MS);
+  // Not yet posted: only within the post window (lib/clipRenderRules POST_MAX_AGE_MS); posted ones may still get their poster.
+  const postSince = new Date(now - POST_MAX_AGE_MS);
   const hasTape = sql`exists (select 1 from "clip_replays" cr where cr."clip_id" = "clips"."id" and cr."uploaded_at" is not null)`;
   // clan-scope: global -- the platform's own upkeep of clip posts, each settled by its own clip's settings.
   const due = await db
@@ -530,12 +612,12 @@ export async function runClipRenderSweep(now = Date.now()): Promise<{ gaveUp: nu
       and(
         gte(clips.createdAt, since),
         hasTape,
-        sql`exists (select 1 from "clip_renders" r0 where r0."clip_id" = "clips"."id" and r0."status" <> 'failed')`,
         sql`(
-          (${clips.status} = 'pending' and ${clips.createdAt} <= ${new Date(now - OBS_GRACE_MS)})
-          or (${clips.status} = 'replay' and ${clips.postVia} is null)
-          or (${clips.status} = 'posted' and ${clips.postVia} = 'render' and exists (
-            select 1 from "clip_renders" r where r."clip_id" = "clips"."id" and r."status" = 'done' and r."attached_at" is null))
+          (${clips.status} = 'pending' and ${clips.createdAt} <= ${new Date(now - OBS_GRACE_MS)} and ${clips.createdAt} >= ${postSince})
+          or (${clips.status} = 'replay' and ${clips.postVia} is null and ${clips.createdAt} >= ${postSince})
+          or (${clips.status} = 'posted' and ${clips.postVia} = 'render' and (
+            exists (select 1 from "clip_renders" r where r."clip_id" = "clips"."id" and r."status" = 'done' and r."attached_at" is null)
+            or exists (select 1 from "clip_replays" cp where cp."clip_id" = "clips"."id" and cp."poster_key" is not null and cp."poster_sent_at" is null)))
         )`,
       ),
     )
@@ -562,7 +644,7 @@ export async function runClipRenderSweep(now = Date.now()): Promise<{ gaveUp: nu
 
   // A replay that came in while the queue step failed (or before this shipped, within the hour).
   let queued = 0;
-  if (clipsBucket()) {
+  if (RENDER_QUEUE_ON && clipsBucket()) {
     const missing = await db
       .select({ id: clips.id })
       .from(clips)

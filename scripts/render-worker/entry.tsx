@@ -106,7 +106,7 @@ async function render(job: Job): Promise<{ bytes: number; ms: number; codec: str
   try {
     const composer = makeComposer({ segments: [seg], sources: new Map([[1, src]]), branding: { watermark: true, endCard: false }, fonts: pageFonts(), mouse: true });
 
-    // Sound: the game's (as the owner chose it to sound) and the recorded voice, as a public viewer hears it.
+    // Sound: the game's (as the player heard it, lib/replay3d/audio) and the recorded voice, as a public viewer hears it.
     const game = new Map<number, GameAudioSource>();
     if (scene.audio) {
       await scene.audio.ready;

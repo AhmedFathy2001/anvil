@@ -31,9 +31,24 @@ new feature must never need them deleted or recorded again. Old recordings keep 
     interacting actor on the rows (17th field): it counts from known attack animations alone;
   - a plugin's settings not recorded (older tapes): its redraw is off (`overlays/hubx`, `drawn` and
     `installedOn`).
+  - no `cp` or `ci` (older tapes, or no plugin painting chat): chat names and lines draw as recorded, and a
+    chat icon number past the cache's mod icons and RuneLite's rank icons draws nothing (`hud/state` applyDrawn,
+    `hud/pluginSprites`). The site never paints Anvil flair itself: only what the streamer's chat box drew.
+  - no `ich` (older tapes, or Item Charges Improved off): that plugin's own charges aren't drawn, only its potion doses
+    (`overlays/chargesImproved`). `ich` is [config key, charges, ...] of the keys that changed (all of them on a
+    recording's first tick): readers fold it by key, never replace it (Reel's key frames, `assembleWindow`, the HUD).
   - no `ehv` (older tapes, or Entity Hider off): every actor, projectile and graphic shows (`replay3d/entityHider`).
     Reel sends Entity Hider's verdicts only, never the friend, clan, party or ignore facts behind them; an `eh`
     field (raw facts) is dropped by `scrubPrivate` and never reaches viewers.
+  - no 7th element on a `snd` entry (older tapes, or a sound the player heard): it plays. A 1 there means a
+    RuneLite plugin muted it for the player (the Music plugin's mutes); played as the player heard it (and while
+    a viewer follows the player's sound) it stays silent, with every game sound on it plays (`replay3d/audio/cues`).
+  - no last element on an interface item (`[2, x, y, id, qty, qmode]` or with its 4-number clip, 6 or 10 long): it
+    draws opaque. A 7th or 11th is the widget's opacity (0 opaque to 255 clear), sent only when it isn't 0: the
+    collection log fades the items not yet obtained (`replay3d/hud/state` parseUiItems, `hud/draw` drawItem).
+  - no `mus` (older tapes): nothing to follow, so a replay or stream opens at the viewer's own sound settings;
+    with it, it opens at the player's in-game volumes and muted while their effects and area sounds (or master)
+    were at 0, until the viewer touches a sound control (`replay3d/audio/prefs` follow).
 - Readers ignore fields they don't know. `decodeTapeV2` keeps unknown HUD fields and drops unknown top-level
   keys, and the viewer draws only what it knows.
 - Reel never assumes the site reads a field newer than this site. A field the site doesn't know does nothing.

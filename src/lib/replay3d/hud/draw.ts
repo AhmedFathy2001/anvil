@@ -26,7 +26,7 @@ import { interactRegions, onInterfaceAt, shownMouse } from './interact';
 
 export { onInterfaceAt, shownMouse };
 import { BANK_TAG_SPRITES } from './bankTagSprites';
-import { isPluginSprite, pluginSprite, pluginSpriteGen } from './pluginSprites';
+import { isPluginSprite, pluginChatIcon, pluginSprite, pluginSpriteGen } from './pluginSprites';
 import { decodeSprites, type SpriteFrame } from './sprites';
 import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, minimapSpot, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { fitClient } from '../clientFrame';
@@ -237,24 +237,28 @@ function chatInBox(sf: Surface, a: HudAssets, items: readonly SideItem[], st: Hu
   const open = opaque || s.transparent === true;
   // The split private chat sits over the game view just above the chatbox, its button row while closed.
   const bottom = open ? top : row.y;
-  drawSide(sf, a, memoPieces(splitMemo, st.chat, s, null, false, left, bottom, () => splitChatPieces(st.chat, s, left, bottom)), ox, oy);
+  const gen = pluginSpriteGen(a.cache);
+  drawSide(sf, a, memoPieces(splitMemo, st.chat, s, null, false, left, bottom, gen, () => splitChatPieces(st.chat, s, left, bottom)), ox, oy);
   if (items.some((it) => it.k === 'nest' || it.k === 'model' || (it.k === 'text' && it.y < row.y))) return;
   if (!open) return;
   const view = chatView(items);
-  drawSide(sf, a, memoPieces(boxMemo, st.chat, s, view, opaque, left, top, () => chatboxPieces(st.chat, opaque ? { ...s, transparent: false } : s, font, left, top, view)), ox, oy);
+  drawSide(sf, a, memoPieces(boxMemo, st.chat, s, view, opaque, left, top, gen, () => chatboxPieces(st.chat, opaque ? { ...s, transparent: false } : s, font, left, top, view)), ox, oy);
 }
 
 /** The pieces last laid out for a chat list (one entry a list; the next tick's list is a new array). */
-type PieceMemo = WeakMap<readonly unknown[], { s: ChatboxSettings; view: ChatView | null; opaque: boolean; left: number; top: number; pieces: SideItem[] }>;
+type PieceMemo = WeakMap<readonly unknown[], { s: ChatboxSettings; view: ChatView | null; opaque: boolean; left: number; top: number; gen: number; pieces: SideItem[] }>;
 const boxMemo: PieceMemo = new WeakMap();
 const splitMemo: PieceMemo = new WeakMap();
 
-/** Lays out once per chat list, settings, tab view and place: a frame drawn again reuses the pieces (no measuring or tag parsing per frame). */
-function memoPieces(memo: PieceMemo, chat: readonly unknown[], s: ChatboxSettings, view: ChatView | null, opaque: boolean, left: number, top: number, make: () => SideItem[]): SideItem[] {
+/**
+ * Lays out once per chat list, settings, tab view, place and recorded chat icons (`gen`: an icon's picture arriving changes
+ * the widths): a frame drawn again reuses the pieces (no measuring or tag parsing per frame).
+ */
+function memoPieces(memo: PieceMemo, chat: readonly unknown[], s: ChatboxSettings, view: ChatView | null, opaque: boolean, left: number, top: number, gen: number, make: () => SideItem[]): SideItem[] {
   const had = memo.get(chat);
-  if (had && had.s === s && had.view === view && had.opaque === opaque && had.left === left && had.top === top) return had.pieces;
+  if (had && had.s === s && had.view === view && had.opaque === opaque && had.left === left && had.top === top && had.gen === gen) return had.pieces;
   const pieces = make();
-  memo.set(chat, { s, view, opaque, left, top, pieces });
+  memo.set(chat, { s, view, opaque, left, top, gen, pieces });
   return pieces;
 }
 
@@ -292,7 +296,7 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
       const rows = it.rows ?? (scroll && itemInScrollArea(it, scroll) ? ([scroll.top, scroll.bottom] as [number, number]) : null);
       if (rows && (rows[0] >= it.y + ICON_H || rows[1] <= it.y)) continue;
       if (clipTo(sf, ox, oy, rows, it.cols)) {
-        drawItem(sf, a, { id: it.id, qty: it.qty }, x, y, it.qmode);
+        drawItem(sf, a, { id: it.id, qty: it.qty }, x, y, it.qmode, it.opacity);
         hook?.(sf, it.id, it.qty, x, y);
       }
       unclip(sf);
@@ -437,6 +441,9 @@ export class HudAssets {
         } catch {
           out = null;
         }
+      } else if (id >= 0) {
+        // Not fetched yet (a live stream's new chat line names a rank icon the join didn't): asked again next time.
+        return null;
       }
       this.sprites.set(id, out);
     }
@@ -459,22 +466,32 @@ export class HudAssets {
   private readonly chatIcons = new Map<number, SpriteFrame | null>();
   private readonly enums = new Map<number, Map<number, number> | null>();
 
-  /** Chat icon `n` (`<img=n>`): a mod icon, else a rank icon RuneLite adds after them (chatIcons.ts). */
+  /** Chat icon `n` (`<img=n>`): as the recording pictured it (`ci`: a plugin's), else a mod icon, else a rank icon RuneLite adds after them (chatIcons.ts). */
   chatIcon(n: number): SpriteFrame | undefined {
+    const rec = pluginChatIcon(this.cache, n);
+    if (rec) return rec;
     const mod = this.frames(MOD_ICONS);
     if (n < 0 || !mod) return undefined;
     if (n < mod.length) return mod[n];
     if (!this.chatIcons.has(n)) {
       let out: SpriteFrame | null = null;
+      let unfetched = false;
       try {
         const r = rankChatIcon(n, mod.length, (id) => {
           if (!this.enums.has(id)) {
             const f = this.cache.configArchive(ENUM_GROUP).getFile(id);
-            this.enums.set(id, f ? decodeIntEnum(f.data) : null);
+            // Not fetched yet: asked again next time.
+            if (!f) {
+              unfetched = true;
+              return null;
+            }
+            this.enums.set(id, decodeIntEnum(f.data));
           }
           return this.enums.get(id) ?? null;
         });
         const s = r ? this.frames(r.sprite)?.[0] : undefined;
+        // Its sprite not fetched yet: not kept as missing (fetched with the live ticks that name it).
+        if ((r && !s) || unfetched) return undefined;
         if (r && s) out = { canvasWidth: RANK_ICON_SIZE, canvasHeight: RANK_ICON_SIZE, offsetX: 0, offsetY: 0, width: RANK_ICON_SIZE, height: RANK_ICON_SIZE, rgba: rankIconPixels(s.rgba, s.width, s.height, r.outline) };
       } catch {
         // The enums or sprites not fetched (prefetchHud fetches them for a replay that uses them).
@@ -896,18 +913,22 @@ export function writesQuantity(qmode: number, qty: number, stackable: () => bool
  * `qmode`: when the component writes the quantity, when recorded: 0 never, 1 always, 2 when the item stacks or the
  * quantity isn't 1 (a storage's vials). A quantity of -1 (a spell tooltip's runes) shows the item alone, no number.
  */
-function drawItem(sf: Surface, a: HudAssets, it: HudItem, x: number, y: number, qmode?: number): void {
+export function drawItem(sf: Surface, a: Pick<HudAssets, 'icon' | 'placeholder' | 'showsStack' | 'stackable' | 'font'>, it: HudItem, x: number, y: number, qmode?: number, opacity = 0): void {
   if (it.id < 0) return;
+  // The widget's own opacity (0 opaque to 255 clear: the collection log fades the items not yet obtained). The client
+  // draws the whole icon at it, the quantity with it (the number is part of the icon it makes).
+  const alpha = 255 - Math.max(0, Math.min(255, opacity));
+  if (alpha <= 0) return;
   // Bank placeholders and slots for items not held: the item faded, no number.
   if (it.qty >= MISSING_QTY || it.qty === 0 || a.placeholder(it.id)) {
-    sf.pixels(a.icon(it.id, 1), x, y, PLACEHOLDER_ALPHA);
+    sf.pixels(a.icon(it.id, 1), x, y, Math.round((PLACEHOLDER_ALPHA * alpha) / 255));
     return;
   }
-  sf.pixels(a.icon(it.id, Math.max(1, it.qty)), x, y);
+  sf.pixels(a.icon(it.id, Math.max(1, it.qty)), x, y, alpha);
   if (qmode === undefined ? a.showsStack(it.id, it.qty) : writesQuantity(qmode, it.qty, () => a.stackable(it.id))) {
     const f = a.font(FONT.P11);
     const { text, color } = stackText(it.qty);
-    f?.draw(sf, text, x, y + 9, color);
+    f?.draw(sf, text, x, y + 9, color, 0x000000, alpha);
   }
 }
 

@@ -21,10 +21,10 @@ import { eventPageUrl, siteBaseUrl } from '@/lib/eventLinks';
 import { standingsHidden } from '@/lib/standingsVisibility';
 import type { TerritoryRules } from '@/lib/gameModes/rules';
 import { postGameMode } from '@/lib/gameModes/common';
-import { regionTiles, territoryPoints } from '@/lib/gameModes/territory';
-import { REGION_KEYS } from '@/lib/gameModes/territoryMap';
+import { activeRegionTiles, regionOrder, rotationMs, rotationSlot, territoryPoints, tileWhat } from '@/lib/gameModes/territory';
+import { REGION_KEYS, regionName, type RegionKey } from '@/lib/gameModes/territoryMap';
 import { boardTiles, eventEndMs, eventTeams, loadHolds, tsMs } from '@/lib/gameModes/territoryDb';
-import { MAP_POST_DAY_MS, dueMapDay, holdingsAt, mapPostText, mapStandings, type HoldSpan } from '@/lib/gameModes/territoryMapPost';
+import { MAP_POST_DAY_MS, dueMapDay, holdingsAt, mapPostText, mapStandings, type HoldSpan, type MapPostTiles } from '@/lib/gameModes/territoryMapPost';
 import { territoryMapImageQuery, type TerritoryMapImageData } from '@/lib/territoryMapImage';
 
 type EventRow = typeof events.$inferSelect;
@@ -41,18 +41,45 @@ export async function territoryMapData(event: EventRow, rules: TerritoryRules, a
   const spans: HoldSpan[] = holds.map((h) => ({ regionKey: h.regionKey, teamId: h.teamId, fromMs: tsMs(h.fromAt) ?? startMs ?? 0, toMs: tsMs(h.toAt) }));
   // At the very end the last holds are still open, or were closed at the end: either way, as they stood.
   const holdings = holdingsAt(spans, endMs != null && at >= endMs ? endMs - 1 : at);
-  const byRegion = regionTiles(rules, tileRows);
+  const byRegion = activeRegionTiles(rules, tileRows, startMs, at);
   const points = startMs != null
     ? territoryPoints(spans.map((s) => ({ region: s.regionKey, teamId: s.teamId, fromMs: s.fromMs, toMs: s.toMs })), { startMs, endMs }, at, rules)
     : new Map<number, { points: number }>();
   const teams = teamRows.map((t) => ({ id: t.id, name: t.name, color: t.color }));
+  // Each badge names what decides its region today; the final picture is about who won, not what's next.
+  const labelOf = new Map(tileRows.map((t) => [t.id, t.label]));
+  const tileOf = (key: RegionKey) => {
+    const id = day == null ? null : byRegion[key];
+    return id != null ? tileWhat(labelOf.get(id) ?? '', key) || null : null;
+  };
   return {
     eventName: event.name,
     day,
     teams,
-    regions: REGION_KEYS.map((key) => ({ key, holderTeamId: hidden ? null : holdings[key] ?? null, inPlay: byRegion[key] != null })),
+    regions: REGION_KEYS.map((key) => ({ key, holderTeamId: hidden ? null : holdings[key] ?? null, inPlay: byRegion[key] != null, tile: tileOf(key) })),
     standings: hidden ? null : mapStandings(teams, holdings, points),
   };
+}
+
+/**
+ * Rotating regions: each region's tile live at `atMs`, the ones that just changed first (null with
+ * rotation off or no pool that rotates). A war's tiles are never hidden (a game mode has no reveal policy).
+ */
+export async function todayTiles(event: EventRow, rules: TerritoryRules, atMs: number): Promise<MapPostTiles | null> {
+  if (!rotationMs(rules)) return null;
+  const startMs = tsMs(event.startDate);
+  if (startMs == null) return null;
+  const tileRows = await boardTiles(event.id);
+  const order = regionOrder(rules, tileRows);
+  if (!Object.values(order).some((p) => new Set(p).size > 1)) return null;
+  const slot = rotationSlot(rules, startMs, atMs);
+  const label = new Map(tileRows.map((t) => [t.id, t.label]));
+  const tiles = REGION_KEYS.filter((k) => order[k].length).map((k) => {
+    const id = order[k][slot % order[k].length];
+    const before = slot > 0 ? order[k][(slot - 1) % order[k].length] : id;
+    return { region: regionName(k), what: tileWhat(label.get(id) ?? '', k), changed: before !== id };
+  });
+  return { tiles: [...tiles.filter((t) => t.changed), ...tiles.filter((t) => !t.changed)].map(({ region, what }) => ({ region, what })), onRotate: rules.onRotate };
 }
 
 /**
@@ -66,7 +93,7 @@ export async function postTerritoryMap(event: EventRow, rules: TerritoryRules, d
   if (!base) return false;
   const data = await territoryMapData(event, rules, at, false, day);
   if (!data.standings?.length) return false;
-  const { title, description } = mapPostText(day, data.standings);
+  const { title, description } = mapPostText(day, data.standings, day != null ? await todayTiles(event, rules, at) : null);
   postGameMode(event, 'territory', {
     title,
     description,

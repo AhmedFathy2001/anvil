@@ -102,6 +102,8 @@ export interface TerritoryMapRegion {
   holderTeamId: number | null;
   /** False = no tile decides it on this board: drawn dark, as on the board. */
   inPlay: boolean;
+  /** The tile that decides it right now, shortened ("Most Vorkath kills"); null on the final map. */
+  tile?: string | null;
 }
 
 export interface TerritoryMapImageData {
@@ -168,7 +170,7 @@ function mapSvg(data: TerritoryMapImageData, colorOf: (id: number | null) => str
   );
 }
 
-function Badge({ name, holder, color, x, y, dim, hidden }: { name: string; holder: string | null; color: string | null; x: number; y: number; dim: boolean; hidden: boolean }) {
+function Badge({ name, holder, color, x, y, dim, hidden, tile }: { name: string; holder: string | null; color: string | null; x: number; y: number; dim: boolean; hidden: boolean; tile: string | null }) {
   const edge = color ?? '#6b5d49';
   return (
     <div
@@ -193,6 +195,11 @@ function Badge({ name, holder, color, x, y, dim, hidden }: { name: string; holde
       <div style={{ display: 'flex', marginBottom: 6, maxWidth: BADGE_W - 12, overflow: 'hidden', whiteSpace: 'nowrap', fontSize: 14, color: color ?? C.muted }}>
         {holder ?? (dim ? 'Not in play' : hidden ? 'Holder hidden' : 'Unclaimed')}
       </div>
+      {tile && (
+        <div style={{ display: 'flex', alignSelf: 'stretch', justifyContent: 'center', marginTop: -2, marginBottom: 6, padding: '0 6px', fontSize: 12, color: C.muted }}>
+          <span style={{ overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{tile}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -263,7 +270,7 @@ export async function territoryMapImage(data: TerritoryMapImageData): Promise<Im
             const v = regionOf.get(r.key);
             const holder = v && data.standings && v.holderTeamId != null ? teamOf.get(v.holderTeamId) ?? null : null;
             const [x, y] = px(r.at[0], r.at[1]);
-            return <Badge key={r.key} name={r.name} holder={holder?.name ?? null} color={holder?.color ?? null} x={x} y={y} dim={!v?.inPlay} hidden={!data.standings} />;
+            return <Badge key={r.key} name={r.name} holder={holder?.name ?? null} color={holder?.color ?? null} x={x} y={y} dim={!v?.inPlay} hidden={!data.standings} tile={v?.tile ?? null} />;
           })}
         </div>
 
