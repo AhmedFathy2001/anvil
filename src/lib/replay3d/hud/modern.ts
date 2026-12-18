@@ -300,16 +300,28 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
   sf.fillRect(r.x - ox + Math.round(cx) - 1, r.y - oy + Math.round(cy) - 1, 3, 3, 0xffffff);
 }
 
+/** The compass's turn as the client works it out: sine and cosine of `yaw` (2048 a turn) in 16.16 fixed point. */
+export function compassTurn(yaw: number): [number, number] {
+  const a = (yaw & 2047) / 326.11;
+  return [Math.trunc(Math.sin(a) * 65536), Math.trunc(Math.cos(a) * 65536)];
+}
+
+/**
+ * The compass sprite pixel shown at (x, y) of its mask (w x h), turned by `yaw`: the client's sums, whole
+ * pixels from the mask's centre turned about the sprite's centre pixel (`cw` x `ch`), rounded down.
+ */
+export function compassPixel(x: number, y: number, w: number, h: number, cw: number, ch: number, yaw: number): [number, number] {
+  const [sin, cos] = compassTurn(yaw);
+  const dx = x - (w >> 1);
+  const dy = y - (h >> 1);
+  return [(cw >> 1) + ((dx * cos + dy * sin) >> 16), (ch >> 1) + ((dy * cos - dx * sin) >> 16)];
+}
+
 /** The compass (sprite 169) turned with the camera inside its round mask. */
 function drawCompass(sf: Surface, a: HudAssets, r: Rect, maskRect: Rect | undefined, ox: number, oy: number, yaw: number): void {
   const comp = a.sprite(169);
   const mask = a.sprite(1179);
   if (!comp) return;
-  const ang = ((yaw & 2047) / 2048) * Math.PI * 2;
-  const sin = Math.sin(ang);
-  const cos = Math.cos(ang);
-  const scx = comp.canvasWidth / 2;
-  const scy = comp.canvasHeight / 2;
   const m = maskRect ?? r;
   for (let y = 0; y < m.h; y++) {
     for (let x = 0; x < m.w; x++) {
@@ -318,11 +330,10 @@ function drawCompass(sf: Surface, a: HudAssets, r: Rect, maskRect: Rect | undefi
         const sy = y - mask.offsetY;
         if (sx >= 0 && sy >= 0 && sx < mask.width && sy < mask.height && mask.rgba[(sy * mask.width + sx) * 4 + 3] !== 0) continue;
       }
-      const dx = x - m.w / 2;
-      const dy = y - m.h / 2;
       // The needle turns as the minimap does: north on the right at yaw 512 (the camera facing west).
-      const u = Math.floor(scx + dx * cos + dy * sin) - comp.offsetX;
-      const v = Math.floor(scy - dx * sin + dy * cos) - comp.offsetY;
+      const [cu, cv] = compassPixel(x, y, m.w, m.h, comp.canvasWidth, comp.canvasHeight, yaw);
+      const u = cu - comp.offsetX;
+      const v = cv - comp.offsetY;
       if (u < 0 || v < 0 || u >= comp.width || v >= comp.height) continue;
       const k = (v * comp.width + u) * 4;
       if (!comp.rgba[k + 3]) continue;

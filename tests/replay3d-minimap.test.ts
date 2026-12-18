@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
 import type { ReplayCache } from '../src/lib/replay3d/cache.ts';
-import { minimapOffset, minimapSample, minimapSpot } from '../src/lib/replay3d/hud/modern.ts';
+import { compassPixel, compassTurn, minimapOffset, minimapSample, minimapSpot } from '../src/lib/replay3d/hud/modern.ts';
 import { MinimapRenderer } from '../src/lib/replay3d/rs/map/MinimapRenderer.ts';
 import { Rasterizer2D } from '../src/lib/replay3d/rs/graphics/Rasterizer2D.ts';
 import type { LocTypeLoader } from '../src/lib/replay3d/rs/config/loctype/LocTypeLoader.ts';
@@ -337,4 +337,20 @@ test('minimap with recorded locs: the house\'s own wall over the template\'s win
   assert.deepEqual([12, 13, 14, 15].map((x) => at(x, 0)), [WALL, WALL, WALL, WALL], 'a different loc gone: the map\'s stays');
   // Drawn again without changes: the map as it is.
   assert.equal(r.renderMinimap(scene, 0)[0], DOOR);
+});
+
+test('compass: turned with the client\'s sums (whole-pixel centres, 16.16 fixed point, rounded down)', () => {
+  // The client's turn: sine and cosine of yaw / 326.11, truncated to 16.16.
+  assert.deepEqual(compassTurn(0), [0, 65536]);
+  assert.deepEqual(compassTurn(512), [65535, 50]);
+  // Not turned: the 35 px mask's centre pixel (17) shows the 51 px sprite's centre pixel (25), the rest one for one.
+  assert.deepEqual(compassPixel(17, 17, 35, 35, 51, 51, 0), [25, 25]);
+  assert.deepEqual(compassPixel(0, 0, 35, 35, 51, 51, 0), [8, 8]);
+  // A quarter turn: the mask's left middle shows the sprite's bottom middle. Half-pixel centres (17.5, 25.5)
+  // and rounding the sum instead put it two rows lower and a column right (25, 43): the needle drawn off centre.
+  assert.deepEqual(compassPixel(0, 17, 35, 35, 51, 51, 512), [24, 41]);
+  assert.deepEqual(compassPixel(34, 17, 35, 35, 51, 51, 512), [25, 8]);
+  // A half turn: top and bottom swap.
+  assert.deepEqual(compassPixel(17, 0, 35, 35, 51, 51, 1024), [24, 41]);
+  assert.deepEqual(compassPixel(17, 34, 35, 35, 51, 51, 1024), [25, 8]);
 });
