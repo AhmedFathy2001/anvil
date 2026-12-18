@@ -38,6 +38,28 @@ export function modelTop(vy: ArrayLike<number>, count = vy.length): number {
   return top < 0 ? -top * S : 0;
 }
 
+/**
+ * How far a model reaches out from its origin across the ground, in tiles (the larger of its x and z
+ * reach: the square the client's tiles make).
+ */
+export function modelReach(vx: ArrayLike<number>, vz: ArrayLike<number>, count = vx.length): number {
+  let reach = 0;
+  for (let v = 0; v < count; v++) reach = Math.max(reach, Math.abs(vx[v]), Math.abs(vz[v]));
+  return reach * S;
+}
+
+/**
+ * How far past the square it is painted over (footprintDistance) a model must reach, in tiles, to be
+ * drawn at its own depth in front of that square (materials.ts actorSlabDepth `overhang`). Players and
+ * most NPCs (a raised arm, a weapon swung over the next tile) stay well inside it.
+ */
+export const OVERHANG_TILES = 1;
+
+/** Whether a model reaching `reach` tiles from its origin hangs out of the square an actor of `size` is painted over. */
+export function overhangs(reach: number, size: number): boolean {
+  return reach > footprintHalf(size) + OVERHANG_TILES;
+}
+
 export function poseOf(model: Model, withAlpha = false): Pose {
   return {
     vx: model.verticesX,
@@ -96,6 +118,9 @@ function setActorAnchor(this: THREE.Mesh, _r: THREE.WebGLRenderer, _s: THREE.Sce
   // A layer playback gave it (actors sharing a spot each drawn whole, one over the next), else its own.
   const layer = o.userData.drawLayer as number | undefined;
   u.value.set(d, Math.max(0.05, near + (layer ?? 0)), Math.max(0.05, near));
+  // A model far bigger than its tiles (Yama's throne: one tile, seven across) is drawn at its own depth in front of them.
+  const over = (material as THREE.ShaderMaterial).uniforms.actorOverhang;
+  if (over) over.value = overhangs((this.parent?.userData.drawReach as number | undefined) ?? 0, (o.userData.drawSize as number | undefined) ?? 1) ? 1 : 0;
   (material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
   // Its paint rank where it lands, for scenery painted after it (drawOrder.ts, materials.ts sceneryOpaque).
   const rank = o.userData.drawRank as number | undefined;
@@ -111,7 +136,7 @@ function setActorAnchor(this: THREE.Mesh, _r: THREE.WebGLRenderer, _s: THREE.Sce
  * and pets sunk into the ground (session 8).
  */
 export function footprintDistance(at: { x: number; y: number; z: number }, size: number, cam: { x: number; y: number; z: number }): number {
-  const half = (Math.max(1, size) * 64 - 64 + ACTOR_SPAN) / 128;
+  const half = footprintHalf(size);
   const dx = Math.max(0, Math.abs(cam.x - at.x) - half);
   const dz = Math.max(0, Math.abs(cam.z - at.z) - half);
   return Math.hypot(dx, cam.y - at.y, dz);
@@ -119,6 +144,11 @@ export function footprintDistance(at: { x: number; y: number; z: number }, size:
 
 /** The client's reach of a size-1 actor over the tiles around it (units, 1/128 tile). */
 const ACTOR_SPAN = 60;
+
+/** Half the side of the square an actor of `size` is painted over, in tiles. */
+function footprintHalf(size: number): number {
+  return (Math.max(1, size) * 64 - 64 + ACTOR_SPAN) / 128;
+}
 
 /** Face alphas within this of fully clear or fully solid count as that (a fade's ends). */
 const FADE_EDGE = 0.04;
@@ -149,6 +179,8 @@ export class ActorMesh {
     const vz = model.verticesZ;
     const uvs = model.uvs;
     this.baseHeight = this.posedHeight = modelTop(vy, model.verticesCount);
+    // Read when drawn (setActorAnchor): a model far past its tiles is drawn at its own depth.
+    this.object.userData.drawReach = modelReach(vx, vz, model.verticesCount);
     const faces = allSeeThrough ? allDrawnFaces(model) : getModelFaces(model);
     for (const face of faces) {
       const i = face.index;

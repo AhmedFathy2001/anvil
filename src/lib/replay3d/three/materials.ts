@@ -121,11 +121,15 @@ export const ACTOR_DEPTH_SQUEEZE = 0.05;
  * footprint, a pet under its owner) never takes a vertex deeper than it really is, so the floor in front
  * of where it stands never covers what lies on that floor (a dead titan's block of ice, cut in half).
  */
-export function actorSlabDepth(d: number, anchor: number, drawnAt: number, ownAt: number, pull = 0): number {
+export function actorSlabDepth(d: number, anchor: number, drawnAt: number, ownAt: number, pull = 0, overhang = false): number {
   const own = (d - anchor - pull) * ACTOR_DEPTH_SQUEEZE;
   const target = drawnAt + own;
   const slab = ownAt + own;
-  return target > slab ? Math.min(target, Math.max(d, slab)) : target;
+  const at = target > slab ? Math.min(target, Math.max(d, slab)) : target;
+  // A model far bigger than the tiles it is painted over (actorMesh.ts overhangs: Yama's throne, one
+  // tile with a seven-tile rock) never goes deeper than it really is: squeezed back to its tile, the
+  // floor in front of that tile covered the rock's whole front.
+  return overhang ? Math.min(at, d) : at;
 }
 const LOC_PRIORITY_DEPTH_STEP = 0.0015;
 /** The palette brightness texels are drawn at before the recorded brightness is applied (rs/util/ColorUtil's 0.8). */
@@ -151,6 +155,8 @@ const vertexShader = /* glsl */ `
   // Actors: the anchor's distance from the camera, the distance it is drawn at (with its layer), and
   // the distance it is drawn at with no layer.
   uniform vec3 actorAnchor;
+  // 1: the model reaches far past its tiles (actorSlabDepth's overhang).
+  uniform float actorOverhang;
   out vec3 vColor;
   out vec2 vUv;
   flat out float vLayer;
@@ -190,6 +196,7 @@ const vertexShader = /* glsl */ `
       // Pushed back, never deeper than it really is (actorSlabDepth, the same in TypeScript).
       float slab = actorAnchor.z + own;
       if (target > slab) target = min(target, max(d, slab));
+      if (actorOverhang > 0.5) target = min(target, d);
       vec4 squeezed = projectionMatrix * vec4(mv.xyz * max(0.01, target / d), 1.0);
       gl_Position.z = squeezed.z / squeezed.w * gl_Position.w;
     } else if (pull != 0.0 && d > 0.001) {
@@ -298,7 +305,7 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
       vertexShader,
       fragmentShader,
       // Its own actorMode; the rest are the same uniform objects (so fog is still set once).
-      uniforms: { ...uniforms, actorMode: { value: actor ? 1 : 0 }, actorAnchor: { value: new THREE.Vector3(0, 0, 0) } },
+      uniforms: { ...uniforms, actorMode: { value: actor ? 1 : 0 }, actorAnchor: { value: new THREE.Vector3(0, 0, 0) }, actorOverhang: { value: 0 } },
       vertexColors: true,
       side: actor ? ACTOR_SIDE : THREE.DoubleSide,
       transparent,

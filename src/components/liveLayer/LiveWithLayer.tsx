@@ -100,8 +100,9 @@ export default function LiveWithLayer({
               <SilenceGameSound on={onStage} />
               {replay && InstantReplay && <InstantReplay streamKey={initial.key} fromMs={replay.from} toMs={replay.to} title={replay.title} onClose={() => setReplay(null)} />}
               {!onStage && <LiveStatsOverlay />}
+              {/* Over the scene, clear of the top-left corner: RuneLite stacks its info boxes and panels there. */}
               {!onStage && (
-                <div className="pointer-events-auto absolute left-3 top-12 z-[13]">
+                <div className="pointer-events-auto absolute left-1/2 top-[18%] z-[13] -translate-x-1/2">
                   <LiveCatchUpCard />
                 </div>
               )}
