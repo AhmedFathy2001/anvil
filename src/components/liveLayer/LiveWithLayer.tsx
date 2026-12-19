@@ -50,6 +50,7 @@ export default function LiveWithLayer({
   boards = [],
   followName = null,
   views = null,
+  below = null,
 }: {
   initial: StreamState;
   signedIn: boolean;
@@ -68,6 +69,8 @@ export default function LiveWithLayer({
   followName?: string | null;
   /** Everyone who watched this stream so far and the most at once (lib/contentViews, replay_streams.peak_viewers). */
   views?: LiveViews | null;
+  /** Under the player and the chat (clips, more from this streamer, related lives). */
+  below?: React.ReactNode;
 }) {
   const store = useMemo(() => new LiveTapeStore(), []);
   // Stable: the player attaches its tape once (a new function each render would detach it every render).
@@ -124,7 +127,7 @@ export default function LiveWithLayer({
           // With their video on the stage, Catch me up on join is the rail's first tab (the video keeps its size).
           railInitialTab: video ? (initial.edgeMs - initial.firstMs >= CATCH_UP_MIN_AGE_MS ? 'catchup' : 'stats') : undefined,
         };
-        return <LivePlayer initial={initial} signedIn={signedIn} clipCount={clipCount} host={host} who={who} layer={slots} followName={followName} views={views} />;
+        return <LivePlayer initial={initial} signedIn={signedIn} clipCount={clipCount} host={host} who={who} layer={slots} followName={followName} views={views} boards={boards} below={below} />;
       }}
     </LayerShell>
   );

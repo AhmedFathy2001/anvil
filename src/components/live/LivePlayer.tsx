@@ -19,6 +19,7 @@ import LiveAvatar from '@/components/live/LiveAvatar';
 import LiveFollowButton from '@/components/live/LiveFollowButton';
 import { useNextStream } from '@/components/live/useNextStream';
 import type { LiveWho } from '@/lib/liveViewerMeta';
+import type { BroadcastEntry } from '@/lib/broadcast';
 import { clanFetch } from '@/lib/clanFetch';
 import { liveCaptureHandle } from '@/lib/voice/capture';
 import {
@@ -177,6 +178,10 @@ interface LivePlayerProps {
   followName?: string | null;
   /** Everyone who has watched it (counted once a day each, lib/contentViews) and the most at once, beside the watching count. */
   views?: LiveViews | null;
+  /** Event boards this streamer is on that this viewer may see (lib/broadcast): linked under the title. */
+  boards?: readonly BroadcastEntry[];
+  /** Under the player and the chat (the watch page's clips, more from this streamer, related lives); not in a frame or the Activity. */
+  below?: React.ReactNode;
 }
 
 export interface LiveViews {
@@ -199,7 +204,7 @@ export default function LivePlayer(props: LivePlayerProps) {
   return <StreamPlayer key={props.initial.key} {...props} />;
 }
 
-function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null, layer, embed = false, followName = null, views = null }: LivePlayerProps) {
+function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null, layer, embed = false, followName = null, views = null, boards = [], below = null }: LivePlayerProps) {
   const key = initial.key;
   const sharePath = livePath(initial);
   const [camera, setCamera] = useState<LiveCamera>('theirs');
@@ -1220,6 +1225,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
 
   const following = follows.find((c) => c.key === (followKey ?? follows[0]?.key)) ?? null;
   const showRail = !theatre && !full;
+  // The watch page (a streaming-site page: the picture, the title and streamer under it, the chat beside it, more below). In a frame, the Activity or full screen it stays the one full-window player.
+  const flow = !embed && !onBack && !full;
   const hasStage = !ended && !!(slots[0] || slots[1]);
   const camPlace: 'header' | 'strip' | 'footer' | null = !hasStage ? null : full ? (midUp ? 'footer' : 'strip') : wide && !embed ? 'header' : 'strip';
   const cameraControls = (up: boolean) => (
@@ -1239,12 +1246,42 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
     </>
   );
 
+  const moreMenu = (
+    <ActionMenu
+      ariaLabel="More"
+      triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md border border-card-border text-text-muted hover:border-gold/50 hover:text-gold"
+      label={
+        <svg viewBox="0 0 24 24" width={15} height={15} fill="currentColor" aria-hidden>
+          <circle cx="5" cy="12" r="1.8" />
+          <circle cx="12" cy="12" r="1.8" />
+          <circle cx="19" cy="12" r="1.8" />
+        </svg>
+      }
+      items={[
+        { label: 'Keyboard shortcuts', onClick: () => setHelp((h) => !h) },
+        { label: 'Ask for a RuneLite plugin to show', onClick: () => window.open('/replays/plugins', '_blank', 'noopener') },
+        ...(signedIn && showRail && host?.role !== 'owner' ? [{ label: 'Report this stream', separatorBefore: true, variant: 'danger' as const, onClick: () => window.dispatchEvent(new Event(LIVE_REPORT_EVENT)) }] : []),
+      ]}
+    />
+  );
+  const statePill =
+    !ended && live ? (
+      <span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-accent-red px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white" data-testid="live-pill">
+        <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+        Live
+      </span>
+    ) : (
+      <span className="shrink-0 rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-text-muted" data-testid="live-ended">
+        {ended ? 'Ended' : 'Ending'}
+      </span>
+    );
+
   return (
-    <div ref={root} className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="live-player" data-theatre={theatre ? '1' : undefined}>
+    <div ref={root} className={flow ? 'bg-background text-foreground' : 'fixed inset-0 z-40 flex flex-col bg-background text-foreground'} data-testid="live-player" data-flow={flow ? '1' : undefined} data-theatre={theatre ? '1' : undefined}>
       {/* Hidden: the stage's picture, streamed in for picture in picture. */}
       <video ref={pipVideo} muted playsInline className="hidden" aria-hidden />
       <PictureColours v={view} />
-      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 sm:gap-3 ${full || embed || (portrait && hasStage) ? 'h-0 overflow-hidden border-0' : 'h-14'}`} data-testid="live-header">
+      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 sm:gap-3 ${full || embed || (portrait && hasStage) ? 'h-0 overflow-hidden border-0' : flow ? 'h-12' : 'h-14'}`} data-testid="live-header">
         {onBack ? (
           <button type="button" onClick={onBack} className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="What’s on">
             <Icon name="back" size={15} />
@@ -1253,9 +1290,19 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         ) : (
           <ClanLink href="/live" className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="Live now">
             <Icon name="back" size={15} />
-            <span className="max-lg:hidden">Live now</span>
+            <span className={flow ? '' : 'max-lg:hidden'}>{flow ? 'Watch' : 'Live now'}</span>
           </ClanLink>
         )}
+        {flow && (
+          <div className="flex min-w-0 items-center gap-2" data-testid="live-flow-state">
+            {statePill}
+            <span className="truncate text-xs text-text-muted max-sm:hidden" data-testid="live-delay">
+              {[delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`].filter(Boolean).join(', ')}
+            </span>
+          </div>
+        )}
+        {!flow && (
+          <>
         <LiveAvatar name={initial.rsn} avatar={who?.avatar} rankIcon={who?.rankIcon} size={34} className="max-sm:hidden" />
         <div className="min-w-0 max-sm:flex-1">
           <div className="flex min-w-0 items-center gap-2">
@@ -1298,7 +1345,9 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
             )}
           </p>
         </div>
-        <span className="hidden shrink-0 items-center gap-1.5 rounded-full border border-card-border px-2.5 py-0.5 text-xs text-text-muted lg:inline-flex">
+          </>
+        )}
+        <span className={`hidden shrink-0 items-center gap-1.5 rounded-full border border-card-border px-2.5 py-0.5 text-xs text-text-muted ${flow ? '' : 'lg:inline-flex'}`}>
           {[delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`, viewsLine(views, viewers)].filter(Boolean).join(', ')}
         </span>
         {host && <LiveHostBadge role={host.role} live={!ended && live} viewers={viewers} />}
@@ -1313,8 +1362,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           {phone ? null : (
             <>
-              {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact={!midUp} />}
-              <ShareButton path={host?.path ?? sharePath} />
+              {!flow && who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact={!midUp} />}
+              {!flow && <ShareButton path={host?.path ?? sharePath} />}
               {!layer?.hideControls && <SoundControls />}
             </>
           )}
@@ -1338,22 +1387,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
               <Icon name={full ? 'exitFullscreen' : 'fullscreen'} size={15} />
             </SquareBtn>
           </span>
-          <ActionMenu
-            ariaLabel="More"
-            triggerClassName="inline-flex h-8 w-8 items-center justify-center rounded-md border border-card-border text-text-muted hover:border-gold/50 hover:text-gold"
-            label={
-              <svg viewBox="0 0 24 24" width={15} height={15} fill="currentColor" aria-hidden>
-                <circle cx="5" cy="12" r="1.8" />
-                <circle cx="12" cy="12" r="1.8" />
-                <circle cx="19" cy="12" r="1.8" />
-              </svg>
-            }
-            items={[
-              { label: 'Keyboard shortcuts', onClick: () => setHelp((h) => !h) },
-              { label: 'Ask for a RuneLite plugin to show', onClick: () => window.open('/replays/plugins', '_blank', 'noopener') },
-              ...(signedIn && showRail && host?.role !== 'owner' ? [{ label: 'Report this stream', separatorBefore: true, variant: 'danger' as const, onClick: () => window.dispatchEvent(new Event(LIVE_REPORT_EVENT)) }] : []),
-            ]}
-          />
+          {!flow && moreMenu}
         </span>
       </header>
       {host && !full && !embed && <LiveHostBar streamKey={key} host={host} ended={ended} voice={voiceKinds} onDelay={setDelayMs} onTitle={setTitle} />}
@@ -1363,10 +1397,10 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
         </div>
       )}
 
-      <div className={`flex min-h-0 flex-1 ${showRail ? 'max-lg:flex-col' : ''}`}>
+      <div className={`flex ${flow ? 'mx-auto w-full max-w-[1760px] lg:gap-4 lg:px-5 lg:pt-4' : 'min-h-0 flex-1'} ${showRail ? 'max-lg:flex-col' : ''}`}>
         <div className={`flex min-w-0 flex-col ${showRail ? 'max-lg:flex-none lg:flex-1' : 'flex-1'}`}>
           <main
-            className={`relative overflow-hidden bg-black ${portrait && hasStage ? 'h-[50vh] min-h-[300px] shrink-0' : showRail ? 'max-lg:aspect-video max-lg:max-h-[45vh] lg:min-h-[240px] lg:flex-1' : 'min-h-[240px] flex-1'}`}
+            className={`relative overflow-hidden bg-black ${portrait && hasStage ? 'h-[50vh] min-h-[300px] shrink-0' : flow ? 'aspect-video w-full shrink-0 lg:max-h-[74dvh]' : showRail ? 'max-lg:aspect-video max-lg:max-h-[45vh] lg:min-h-[240px] lg:flex-1' : 'min-h-[240px] flex-1'}`}
             data-testid="live-stage"
             data-picture-stage=""
           >
@@ -1558,15 +1592,31 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           )}
           {phone && !full && (
             <div className="flex shrink-0 items-center gap-2 border-t border-card-border bg-brown-dark px-3 py-2" data-testid="live-phone-actions">
-              {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact />}
-              <ShareButton path={host?.path ?? sharePath} />
+              {!flow && who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact />}
+              {!flow && <ShareButton path={host?.path ?? sharePath} />}
               <SoundControls align="left" className="ml-auto" />
             </div>
           )}
+          {flow && (
+            <StreamBar
+              title={title}
+              rsn={initial.rsn}
+              who={who}
+              signedIn={signedIn}
+              streamKey={key}
+              watchLine={[delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`, viewsLine(views, viewers)].filter(Boolean).join(', ')}
+              startedAtMs={started.getTime()}
+              live={!ended && live}
+              clipCount={clipCount}
+              boards={boards}
+              share={<ShareButton path={host?.path ?? sharePath} />}
+              more={moreMenu}
+            />
+          )}
         </div>
         {showRail && (
-          <div className="flex min-h-0 w-full flex-col max-lg:flex-1 max-lg:border-t max-lg:border-card-border lg:w-[330px] lg:shrink-0">
-            <div className="min-h-0 flex-1">
+          <div className={`flex w-full flex-col max-lg:border-t max-lg:border-card-border ${flow ? 'max-lg:h-[72dvh] lg:relative lg:w-[340px] lg:shrink-0 lg:overflow-hidden lg:rounded-xl lg:border lg:border-card-border' : 'min-h-0 max-lg:flex-1 lg:w-[330px] lg:shrink-0'}`} data-testid="live-rail-box">
+            <div className={flow ? 'min-h-0 flex-1 lg:absolute lg:inset-0' : 'min-h-0 flex-1'}>
               <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} extraTabs={ended ? undefined : layer?.railTabs} initialExtra={layer?.railInitialTab} />
             </div>
             {/* Streamers belong on their own platform (lib/spectateRules): the way to link a channel. */}
@@ -1574,7 +1624,96 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           </div>
         )}
       </div>
+      {flow && below && <div className="mx-auto w-full max-w-[1760px] px-3 pb-10 pt-6 lg:px-5">{below}</div>}
     </div>
+  );
+}
+
+/** Under the picture (the watch page): the title, who is streaming with Follow, the count, and Share, Clips and More. */
+function StreamBar({
+  title,
+  rsn,
+  who,
+  signedIn,
+  streamKey,
+  watchLine,
+  startedAtMs,
+  live,
+  clipCount,
+  boards,
+  share,
+  more,
+}: {
+  title: string | null;
+  rsn: string;
+  who: LiveWho | null;
+  signedIn: boolean;
+  streamKey: string;
+  watchLine: string;
+  startedAtMs: number;
+  live: boolean;
+  clipCount: number;
+  boards: readonly BroadcastEntry[];
+  share: React.ReactNode;
+  more: React.ReactNode;
+}) {
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    tick();
+    const t = window.setInterval(tick, 30_000);
+    return () => window.clearInterval(t);
+  }, []);
+  const mins = now == null ? null : Math.max(0, Math.floor((now - startedAtMs) / 60_000));
+  const liveFor = mins == null ? null : mins < 60 ? `${mins} m` : `${Math.floor(mins / 60)} h ${mins % 60} m`;
+  const followers = who?.follow?.followers ?? 0;
+  const sub = [who?.clan?.name ?? null, followers > 0 ? `${compactCount(followers)} ${followers === 1 ? 'follower' : 'followers'}` : null].filter(Boolean).join(', ');
+  return (
+    <section className="flex flex-col gap-3 px-3 pb-2 pt-3.5 lg:px-0" data-testid="live-streambar" aria-label="About this stream">
+      <h1 className="text-lg font-extrabold leading-snug sm:text-[22px]" data-testid="live-title">
+        {title ?? `${rsn} live`}
+      </h1>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
+        <LiveAvatar name={rsn} avatar={who?.avatar} rankIcon={who?.rankIcon} size={44} className="ring-2 ring-accent-red/80" />
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate text-[15px] font-extrabold leading-tight">{rsn}</span>
+          {sub && (
+            <span className="truncate text-[13px] text-text-muted">
+              {who?.clan ? (
+                <ClanLink href={`/c/${who.clan.slug}`} className="hover:text-gold">
+                  {who.clan.name}
+                </ClanLink>
+              ) : null}
+              {who?.clan && followers > 0 ? ', ' : ''}
+              {followers > 0 ? `${compactCount(followers)} ${followers === 1 ? 'follower' : 'followers'}` : ''}
+            </span>
+          )}
+        </span>
+        {who && !who.own && <LiveFollowButton target={{ key: streamKey }} initial={who.follow} signedIn={signedIn} compact />}
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          {share}
+          {clipCount > 0 && (
+            <a href="#stream-clips" className="inline-flex h-8 items-center gap-1.5 rounded-md border border-card-border px-2.5 text-xs font-semibold text-foreground/85 hover:border-gold/50 hover:text-gold" data-testid="live-clips-link">
+              Clips ({clipCount})
+            </a>
+          )}
+          {more}
+        </span>
+      </div>
+      <p className="text-[13px] text-text-muted" data-testid="live-meta">
+        {[watchLine, live && liveFor ? `Live for ${liveFor}` : null].filter(Boolean).join(', ')}
+      </p>
+      {boards.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]" data-testid="live-boards">
+          <span className="text-text-muted">On event boards:</span>
+          {boards.map((b) => (
+            <ClanLink key={b.path} href={b.path} className="text-gold hover:underline">
+              {b.name}
+            </ClanLink>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
