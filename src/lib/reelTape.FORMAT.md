@@ -29,6 +29,9 @@ new feature must never need them deleted or recorded again. Old recordings keep 
     player's tile; no `sc` (live viewers): Wilderness Lines take a scene round the player;
   - no varp 43 (`~43`, the attack style) in `vb`: Attack Timer Metronome never takes rapid's tick off; no
     interacting actor on the rows (17th field): it counts from known attack animations alone;
+  - no varp 1683 (`~1683`, the health hud's NPC) in `vb`: Opponent Information hides its box while the boss
+    hud's text names its opponent (`overlays/health` hudShowsNpc); with it (and varbit 12389, the hud's switch),
+    by NPC id as the plugin does;
   - a plugin's settings not recorded (older tapes): its redraw is off (`overlays/hubx`, `drawn` and
     `installedOn`).
   - no `cp` or `ci` (older tapes, or no plugin painting chat): chat names and lines draw as recorded, and a

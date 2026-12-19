@@ -1283,30 +1283,44 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     boxImages.set(name, out);
     return out;
   };
+  // Whom Opponent Information follows on each tick, for these overlays and hits (its box keeps per function).
+  let oppKeys: { p: NonNullable<typeof plugins>; h: typeof hits; at: (i: number) => string | null } | null = null;
   const paintPanels = (c: CanvasRenderingContext2D, ms: number, s: number) => {
     if (!plugins || !pluginTypes) return;
     const tick = tickAt(tl.times, ms);
     const pt = plugins.at(tick);
     const look = pt.settings.look;
     const world = { worldToScene: (x: number, y: number, p: number) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon };
-    // Opponent Information's opponent, unless the game's boss hud shows it.
+    // Opponent Information's box, unless the game's boss hud shows its opponent.
     const cfg = pt.settings.opponent;
     let opponent: Opponent | null = null;
-    // The recorded interacting target as the plugin follows it; older recordings: who our hits last landed on.
-    const tracked = cfg ? plugins.opponent(tick) : undefined;
-    const key = cfg ? (tracked !== undefined ? tracked : opponentAt(hits, ms)) : null;
-    const st = key ? states.get(key) : undefined;
-    const info = st && st.npcId >= 0 ? pluginTypes.npc(st.npcId) : null;
-    if (key && info) {
-      const name = info.hpName ?? info.name.replace(/<[^>]*>/g, '');
+    // Whom the plugin follows: the recorded interacting target; older recordings: who our hits last landed on.
+    if (cfg && (!oppKeys || oppKeys.p !== plugins || oppKeys.h !== hits)) {
+      const p = plugins, h = hits;
+      oppKeys = {
+        p,
+        h,
+        at: (i) => {
+          const t = p.opponent(i);
+          return t !== undefined ? t : opponentAt(h, tl.times[i] ?? 0);
+        },
+      };
+    }
+    // What the box read off its opponent while that showed a bar (health.ts opponentBoxes): a kill's 0.0%, kept.
+    const box = cfg && oppKeys ? plugins.opponentBox(tick, oppKeys.at) : null;
+    const info = box ? pluginTypes.npc(box.npcId) : null;
+    if (box && info) {
+      const strip = (n: string) => n.replace(/<[^>]*>/g, '');
+      const name = info.hpName ?? strip(info.name);
+      // OpponentInfoOverlay.hasHpHud, of the opponent followed now: the game's health hud (varp HPBAR_HUD_NPC)
+      // names its NPC id; older tapes: the hud's name is its. Theatre of Blood's own bar (no name) isn't that hud.
+      const st = states.get(box.key);
+      const cur = st && st.npcId >= 0 ? pluginTypes.npc(st.npcId) : null;
       const hud = plugins.frame(tick).hud;
-      // OpponentInfoOverlay.hasHpHud: hidden while the game's health hud (varp HPBAR_HUD_NPC) shows this
-      // NPC. Theatre of Blood's own bar (no name here) isn't that hud: the box shows there.
-      if (!(hud && hud.name !== '' && (hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, '')))) {
-        const bar = plugins.lastBar(key, tick);
+      const named = !!(hud && hud.name !== '' && cur && (hud.name === (cur.hpName ?? strip(cur.name)) || hud.name === strip(cur.name)));
+      if (!((st && st.npcId >= 0 ? plugins.hudShows(tick, st.npcId) : undefined) ?? named))
         // NpcManager.getHealth: RuneLite's own list (none: the percentage alone), not the game's stats.
-        opponent = { name, ratio: bar?.[0] ?? -1, scale: bar?.[1] ?? -1, max: rlHealth ? (rlHealth.get(st?.npcId ?? -1) ?? null) : info.hitpoints };
-      }
+        opponent = { name, ratio: box.ratio, scale: box.scale, max: rlHealth ? (rlHealth.get(box.npcId) ?? null) : info.hitpoints };
     }
     const boxes = pt.boxes;
     // The redrawn hub plugins' panels, placed with RuneLite's own.

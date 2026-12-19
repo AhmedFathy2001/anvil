@@ -328,6 +328,63 @@ export function opponentsByTick(frames: readonly (readonly unknown[])[]): (strin
   return out;
 }
 
+/** What Opponent Information's box holds: the NPC and health bar it last read off its opponent. */
+export interface OpponentBox {
+  /** The opponent the box shows now (the one it follows, whatever the box still reads). */
+  key: string;
+  /** The NPC id it read the name and hitpoints from (that NPC's, while the box hasn't read another's). */
+  npcId: number;
+  ratio: number;
+  scale: number;
+}
+
+/**
+ * Opponent Information's box on each tick (OpponentInfoOverlay): it reads its opponent's name and health
+ * bar only while that opponent shows a bar (getHealthScale > 0), and otherwise keeps what it read last, so
+ * after a kill it shows "0.0%" until it stops following, and a new opponent without a bar yet shows the
+ * one before. It empties when the plugin follows no one. `keyAt`: whom it follows on tick i.
+ */
+export function opponentBoxes(frames: readonly (readonly unknown[])[], keyAt: (i: number) => string | null): (OpponentBox | null)[] {
+  const rows = new Map<string, [number, number, number]>();
+  const out: (OpponentBox | null)[] = [];
+  let box: OpponentBox | null = null;
+  for (let i = 0; i < frames.length; i++) {
+    const acts = frames[i][2];
+    if (Array.isArray(acts))
+      for (const a of acts)
+        if (Array.isArray(a) && typeof a[0] === 'string' && a[0][0] === 'n' && typeof a[1] === 'number' && typeof a[8] === 'number' && typeof a[9] === 'number') rows.set(a[0], [a[1], a[8], a[9]]);
+    const key = keyAt(i);
+    if (!key) box = null;
+    else {
+      const r = rows.get(key);
+      if (r && r[0] >= 0 && r[2] > 0) box = { key, npcId: r[0], ratio: r[1], scale: r[2] };
+      else if (box && box.key !== key) box = { key, npcId: box.npcId, ratio: box.ratio, scale: box.scale };
+    }
+    out.push(box);
+  }
+  return out;
+}
+
+/** OpponentInfoOverlay.hasHpHud's varp (HPBAR_HUD_NPC: the NPC the game's health hud shows) and its switch (varbit 12389: 0 on). */
+export const HP_HUD_NPC_VARP = 1683;
+export const BOSS_HEALTH_OVERLAY_VARBIT = 12389;
+
+/**
+ * hasHpHud from the recorded vars (newer tapes): the hud is on and names this NPC id. Undefined when the
+ * tape doesn't carry varp 1683 (the boss hud's text stands in).
+ */
+export function hudShowsNpc(vars: readonly (readonly [number, number])[] | null | undefined, npcId: number): boolean | undefined {
+  if (!vars) return undefined;
+  let npc: number | undefined;
+  let off = 0;
+  for (const [k, v] of vars) {
+    if (k === ~HP_HUD_NPC_VARP) npc = v;
+    else if (k === BOSS_HEALTH_OVERLAY_VARBIT) off = v;
+  }
+  if (npc === undefined) return undefined;
+  return off === 0 && npc !== -1 && npc === npcId;
+}
+
 /**
  * The hitpoints the plugin shows from a ratio: the server's ratio = 1 + (scale - 1) * hp / max (0 at
  * 0 hp), turned back into the middle of the hitpoints it can stand for (OpponentInfoOverlay).

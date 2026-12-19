@@ -816,6 +816,9 @@ function itemStatSettings(m: Map<string, string>): ItemStatSettings | null {
     absolute: bool(g('absolute'), d.absolute),
     theoretical: bool(g('theoretical'), d.theoretical),
     colours: [colourOr(g('colorWorse'), c[0]), colourOr(g('colorNoChange'), c[1]), colourOr(g('colorBetterCapped'), c[2]), colourOr(g('colorBetterSomecapped'), c[3]), colourOr(g('colorBetterUncapped'), c[4])],
+    equipment: bool(g('equipmentStats'), true),
+    weight: bool(g('showWeight'), true),
+    alwaysBase: bool(g('alwaysShowBaseStats'), false),
   };
 }
 
