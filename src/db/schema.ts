@@ -416,6 +416,10 @@ export const accounts = pgTable('accounts', {
   // (lib/erasedCharacters). Its clans keep the name on their records.
   erasedAt: text('erased_at'),
   claimedAt: text('claimed_at'),
+  // Asked to be left out of hiscores reading while not on Anvil (lib/hiscoresMembers): the sweep
+  // skips the account while it is unclaimed and its readings were dropped when this was set. A clan's
+  // staff or Anvil staff set it on the person's behalf, since they have no login to do it with.
+  hiscoresOptOutAt: text('hiscores_opt_out_at'),
 
   // ── Game mode ────────────────────────────────────────────────────────────────────────────
   // 'normal' | 'ironman' | 'hardcore' | 'ultimate' | 'group' | 'hardcore_group' | 'unranked_group'.

@@ -70,6 +70,8 @@ export interface CompetitionEntry {
   stopped: boolean;
   /** Staff corrected the gain (lib/weeklyCorrections). */
   adjusted?: boolean;
+  /** Not on Anvil yet: counted from hiscores readings only (lib/hiscoresMembers). */
+  hiscores?: boolean;
   isMe: boolean;
 }
 
@@ -262,7 +264,7 @@ export async function buildCompetitionView(
   const seriesByRsn = new Map(series.map((s) => [s.rsn, s]));
   const flagByRsn = new Map(participants.map((p) => [p.rsn, { flagged: !!p.flagged, reason: p.flagReason ?? null }]));
   const countsOn = competition.countsOn ?? MAIN;
-  const gameByRsn = new Map(participants.map((p) => [p.rsn, { hcw: isHardcoreEntrant(p.hiscoresTable, countsOn), stopped: p.stoppedAt != null }]));
+  const gameByRsn = new Map(participants.map((p) => [p.rsn, { hcw: isHardcoreEntrant(p.hiscoresTable, countsOn), stopped: p.stoppedAt != null, hiscores: p.clanMemberId != null && p.claimedAt == null }]));
   const myRsns = new Set(
     participants.filter((p) => p.clanMemberId != null && viewerMemberIds.includes(p.clanMemberId)).map((p) => p.rsn),
   );
@@ -316,6 +318,7 @@ export async function buildCompetitionView(
       hcw: gameByRsn.get(b.rsn)?.hcw ?? false,
       stopped: gameByRsn.get(b.rsn)?.stopped ?? false,
       ...(b.adjusted ? { adjusted: true } : {}),
+      ...(gameByRsn.get(b.rsn)?.hiscores ? { hiscores: true } : {}),
       isMe: myRsns.has(b.rsn),
     };
   });

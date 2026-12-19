@@ -287,6 +287,29 @@ export const WEBHOOK_SECTIONS = [
       },
     ],
   },
+  {
+    id: 'hiscores-members',
+    group: 'filters',
+    title: 'Members not on Anvil yet',
+    blurb:
+      'Names from your roster read that nobody has claimed. Anvil reads their XP and kills from the official Jagex hiscores, from the day it first sees them. Only your clan sees them: no page, search result or link preview until they join.',
+    fields: [
+      {
+        kind: 'toggle',
+        key: 'hiscores_members',
+        label: 'Read the hiscores for members not on Anvil',
+        help: "On by default. Your Members page then shows the whole clan, with their total level, XP and kills from the hiscores. Active names are read first and quiet ones once a week at most. Turn this off and we stop reading them; their readings are deleted 30 days after the last one. Staff can also leave one person out from their panel on the Members page.",
+        defaultOn: true,
+      },
+      {
+        kind: 'toggle',
+        key: 'hiscores_in_competitions',
+        label: 'Count them in Skill and Boss of the Week',
+        help: "On by default. Members not on Anvil are entered into your weekly competitions and scored from their hiscores readings, marked as hiscores on the standings. Off enters only people on Anvil. Changes who is entered in competitions that start after it. Bingo tiles always need the plugin.",
+        defaultOn: true,
+      },
+    ],
+  },
 ] as const satisfies readonly WebhookSection[];
 
 // Widened back to the interface before flattening: the const tuple's per-section literal types make
