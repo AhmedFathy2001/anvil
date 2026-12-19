@@ -296,11 +296,11 @@ const da: PartialGuideDict = {
     staff: {
       title: 'Hvis du driver klanen',
       body: [
-        '**Lad botten sætte jeres kanaler op.** Gå til Admin → Discord → **Set it up for me**. Vælg én kanal eller flere. Hvis et andet plugin postede et sted, så sæt kryds ved _Use the same channels_. Intet flytter sig for dine medlemmer.',
+        '**Lad botten sætte dine kanaler op.** Gå til Admin → Settings → Discord → **Set it up for me**. Vælg én kanal eller flere. Hvis et andet plugin postede et sted, så sæt flueben i _Use the same channels_. Intet flytter sig for dine medlemmer.',
         '**Synkronisér medlemslisten.** Åbn Anvil-pluginnets indstillinger i RuneLite. Slå **Keep the clan roster in sync** til. Én admin gør det én gang i spillet. Det erstatter enhver medlemsliste, du har ført andre steder.',
         '**Start en Skill eller Boss of the Week.** Gå til Admin → All events → **+ New event**, og vælg Skill of the Week eller Boss of the Week. Alle på medlemslisten er automatisk med. Det erstatter konkurrencer, du har kørt andre steder.',
-        '**Fortæl det til dine medlemmer.** Gå til Admin → Discord → **Tell your members** → **Post it**. Botten poster spillertrinnene for dig.',
-        '**En uge senere: ryd op.** Gå til Admin → Discord → **Remove old webhooks from other plugins**, sæt kryds ved dem, der skal væk, tryk på **Remove … webhooks** og derefter **Yes, remove them**. Derefter kan intet blive postet to gange. Tryk **Keep** ved dem, du vil lade være.',
+        '**Fortæl dine medlemmer det.** Gå til Admin → Settings → Discord → **Tell your members** → **Post it**. Botten poster spiller-trinene for dig.',
+        '**En uge senere, ryd op.** Gå til Admin → Settings → Discord → **Remove old webhooks from other plugins**, sæt flueben ved dem, der skal væk, tryk på **Remove … webhooks** og derefter **Yes, remove them**. Herefter kan intet poste to gange. Tryk på **Keep** ved dem, du vil lade være.',
       ],
     },
 
@@ -353,7 +353,7 @@ const da: PartialGuideDict = {
         rest: 'til en fungerende klan',
       },
     ],
-    footnote: 'Du kan ændre alt dette senere under Admin → **Clan settings**, undtagen adressen — den er værd at tænke over nu.',
+    footnote: 'Du kan ændre alle disse senere fra Admin → **Settings**, undtagen adressen — den er et øjeblik værd at tænke over allerede nu.',
     before: {
       title: 'Før du går i gang',
       body: [
@@ -363,7 +363,7 @@ const da: PartialGuideDict = {
       ],
       note: {
         tag: 'Du bliver dens ejer',
-        body: 'Ejer er den ene rolle, ingen kan tage fra dig, og den går til den, der opretter klanen. Tilføj stab bagefter under Admin → **People** → **Staff & roles**; se [På vagtplanen]({moderatorGuide}).',
+        body: 'Owner er den rolle ingen kan tage fra dig, og den går til den, der opretter klanen. Tilføj staff bagefter fra Admin → **Manage members** → **Staff & roles**; se [On the rota]({moderatorGuide}).',
       },
     },
     create: {
@@ -417,7 +417,7 @@ const da: PartialGuideDict = {
         },
       ],
       after: [
-        'Du kan springe guiden helt over med **Skip setup** og gøre det hele senere under Admin → **Clan settings** og Admin → **Discord**. Den findes, fordi rækkefølgen betyder noget, når man aldrig har gjort det før: Discord før kanaler, medlemmer før et bræt, de skal tilmelde sig.',
+        'Du kan springe guiden over helt med **Skip setup** og gøre alt senere fra Admin → **Settings** og Admin → **Settings** → **Discord**. Den findes, fordi rækkefølgen betyder noget, når du aldrig har prøvet det før: Discord før kanalerne, medlemmer før et board de skal tilmelde sig.',
       ],
     },
     members: {
@@ -436,7 +436,7 @@ const da: PartialGuideDict = {
         },
         {
           term: 'I hånden',
-          body: 'Admin → **People** → **+ Add Manually** tager navne ét ad gangen, til den der spiller på mobil eller den officielle klient og slet ikke kan køre pluginet.',
+          body: 'Admin → **Manage members** → **+ Add Manually** tager navne ét ad gangen, til personen på mobil eller den officielle klient, som slet ikke kan køre pluginet.',
         },
       ],
       note: {
@@ -468,7 +468,7 @@ const da: PartialGuideDict = {
       title: 'Klan-boosts',
       body: [
         'Medlemmer, der betaler for Anvil Supporter som **Champion** (ét boost) eller **Patron** (to), kan booste klanen fra deres egne **Settings → Clan boosts**. Et boost tæller, når deres plads i klanen er 14 dage gammel, og der tæller højst to fra den samme person.',
-        'Du ser, hvor I står, på Admin → **Clan settings** → **Boosts**: klanens niveau, hvor mange boosts der tæller, og hvor mange flere det næste niveau kræver. Niveau 1 kræver 3 boosts, niveau 2 kræver 8 og niveau 3 kræver 15. Falder antallet af boosts under et niveau, bliver dets fordele hængende en uge først.',
+        'Du kan se, hvor du står, under Admin → **Settings** → **Boosts**: klanens niveau, hvor mange boosts der tæller, og hvor mange flere det næste niveau kræver. Niveau 1 kræver 3 boosts, niveau 2 kræver 8 og niveau 3 kræver 15. Falder boosts under et niveau, beholder det sine fordele i en uge først.',
         'Niveau 1 sætter et **Boosted**-mærke på jeres klanside, jeres kort i Clan Hall og i søgningen, viser jer over klaner uden boost i Clan Hall og giver jeres navn en farvegradient. Niveau 2 giver en plads i Clan Halls Featured-række, afspiller jeres animerede banner og låser op for en **Recruiting line**: én sætning på op til 140 tegn, som besøgende ser. Niveau 3 giver et Spotlight øverst i Clan Hall og ét **Recruitment post in the Anvil Discord** om måneden, op til 500 tegn, sendt én gang med **Post to the Anvil Discord**, med et link til jeres klanside og uden at pinge nogen.',
       ],
       note: {
@@ -517,7 +517,7 @@ const da: PartialGuideDict = {
         rest: 'hver feed er slukket, til du peger den et sted hen',
       },
     ],
-    footnote: 'Alt her ligger på Admin → **Discord**: hurtig opsætning øverst, derefter **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands og Post without a bot.',
+    footnote: 'Alt her ligger under Admin → **Settings** → **Discord**: den hurtige opsætning øverst, og derefter **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands og Post without a bot.',
     bot: {
       title: 'Én bot, allerede bygget',
       body: [
@@ -565,7 +565,7 @@ const da: PartialGuideDict = {
       steps: [
         {
           term: 'Inviter botten',
-          body: 'Admin → **Discord** → **Connect your Discord server** (eller **Add Anvil to Discord**). Discord spørger, hvilken server Anvil skal tilføjes til, og sender dig tilbage hertil, så du kan ikke tilføje den til den forkerte ved et uheld. Senere ligger **Invite / re-invite the bot** under **More settings → Connection**.',
+          body: 'Admin → **Settings** → **Discord** → **Connect your Discord server** (eller **Add Anvil to Discord**). Discord spørger, hvilken server Anvil skal tilføjes til, og sender dig tilbage hertil, så du ikke kan tilføje den til den forkerte ved en fejl. Senere ligger **Invite / re-invite the bot** under **More settings → Connection**.',
         },
         {
           term: 'Sæt server-id’et',
@@ -584,7 +584,7 @@ const da: PartialGuideDict = {
       title: 'Opsæt webhooks',
       body: [
         'Anvil skriver gennem **webhooks**, én pr. kanal, og hver eneste er valgfri. Der skrives intet nogen steder, før du peger en feed mod en kanal — en frisk klan er tavs med vilje, ikke ved et uheld.',
-        'Med Anvil-botten på din server opretter **Set it up for me** øverst på **Admin → Discord** kanalerne og peger hvert feed på dem. Vil du gøre det i hånden, så åbn **More settings → What goes where**, og begynd med **Catch-all channel** på **Clan & events**, derefter **In-game catch-all** på **In-game (plugin)**: vælg en kanal i dropdown-menuen, så gemmes den. Uden botten går du i Discord til kanalens **Rediger kanal → Integrationer → Webhooks**, opretter en, kopierer URL’en, vælger **Paste a webhook…** i dropdown-menuen, indsætter den og trykker **Save**. En webhook-URL kan skrive i kanalen, så behandl den som en adgangskode; slet den i Discord og lav en ny, hvis den lækker. **Test**, og **Add another** til at fordele travle opslag mellem to webhooks, ligger under **Post without a bot**.',
+        'Med Anvil-botten på din server opretter **Set it up for me** øverst under Admin → **Settings** → **Discord** kanalerne og peger hvert feed derhen. For at gøre det manuelt, åbn **More settings → What goes where** og start med **Catch-all channel** under **Clan & events**, og derefter **In-game catch-all** under **In-game (plugin)**: vælg en kanal i rullelisten, så gemmes den. Uden botten åbner du **Rediger kanal → Integrationer → Webhooks** på den Discord-kanal, opretter en, kopierer dens URL, vælger **Paste a webhook…** i rullelisten, indsætter den og trykker på **Save**. En webhook-URL kan poste til sin kanal, så behandl den som en adgangskode; lækker den, så slet den i Discord og opret en ny. **Test**, og **Add another** for at skifte travle opslag mellem to webhooks, ligger under **Post without a bot**.',
       ],
       feeds: [
         {
@@ -616,7 +616,7 @@ const da: PartialGuideDict = {
     roles: {
       title: 'Roller og kaldenavne',
       body: [
-        'Begge synkroniseringer er slukket, indtil du aktiverer dem under **Admin → Discord → Roles & nicknames**, og begge styres af medlemslisten. Slå **Enable Discord role sync** til, lad **Auto-match in-game rank → Discord role by name** være slået til, vælg eventuelle generelle **Member roles** og **Guest roles**, gem, og tryk så **Sync roles & nicknames now**. Roller går til personer, der har logget ind på Anvil med Discord. Et medlem, der ikke har logget ind, får kun roller, hvis du også slår **Also match members by Discord nickname** til, og den er slået fra fra start i hver klan. Synkroniseringsrapporten nævner alle, den ikke kunne finde ud af.',
+        'Begge synkroniseringer er slået fra, indtil du slår dem til under Admin → **Settings** → **Discord** → **Roles & nicknames**, og begge styres af medlemslisten. Slå **Enable Discord role sync** til, lad **Auto-match in-game rank → Discord role by name** være til, vælg eventuelle generelle **Member roles** og **Guest roles**, gem, og tryk derefter på **Sync roles & nicknames now**. Roller gives til personer, der har logget ind i Anvil med Discord. Et medlem, der ikke har logget ind, får kun roller, hvis du også slår **Also match members by Discord nickname** til, som er slået fra fra start i hver klan. Synkroniseringsrapporten nævner alle, den ikke kunne matche.',
       ],
       ways: [
         {
@@ -659,7 +659,7 @@ const da: PartialGuideDict = {
     modes: {
       title: 'Leagues, Deadman og andre spiltilstande',
       body: [
-        'Leagues, Deadman, hardcore og andre modes kører på egne verdener med egne karakterer. Deres posts er altid mærket og tæller aldrig med i boards eller konkurrencer. De har deres egen fane: **Admin → Discord → What goes where → Game modes**. En mode dukker op der, første gang et medlem spiller den.',
+        'Leagues, Deadman, hardcore og andre spiltilstande kører på deres egne verdener med egne karakterer. Deres opslag er altid mærkede og tæller aldrig mod boards eller konkurrencer. De har deres egen fane: **Admin → Settings → Discord → What goes where → Game modes**. En spiltilstand dukker op der første gang, et medlem spiller den.',
         'Hver mode har en kontakt og en **To**-kanal. Slå **Send game-mode posts to their own channels** til for at bruge disse kanaler. Lader du den være fra, poster alle modes til de normale kanaler, stadig mærket. Knappen **Posts** i en mode\'s række viser alt, den sender – de sædvanlige og modens egne events – hver med sin egen kontakt.',
         'Under listen laver **Custom thresholds**, at en mode poster mindre end hovedspillet. **Post drops rarer than 1 in…** (mindst 2) og **Post drops worth at least (gp)** (mindst 1,000) sætter egne gulve (tom = samme som hovedspillet). Tryk derefter på **Save drop thresholds**: items der altid postes, bliver stadig postet, men drops der kun tæller på deres værdi, gør ikke. **Use its own level milestones** poster kun et level-up, hvis det opfylder begge regelsæt.',
       ],
@@ -689,7 +689,7 @@ const da: PartialGuideDict = {
       ],
       note: {
         tag: 'Kun admins, med botten',
-        body: 'Den skriver som Anvils bot, så forbind din server først. Moderatorer kan ikke se den. Det er kontakten **Post to Discord** under **Clan settings → Features**; slået fra forsvinder den fra menuen.',
+        body: 'Den poster som Anvils bot, så forbind din server først. Moderatorer ser den ikke. Det er kontakten **Post to Discord** under Admin → **Settings** → **Features**; slået fra forsvinder den fra menuen.',
       },
     },
     quiet: {
@@ -724,7 +724,7 @@ const da: PartialGuideDict = {
       title: 'Droptærskler',
       body: [
         'Anvil starter ved **1m gp** eller **1 in 1,000**. Et drop postes, når det opfylder en af dem. Ingen kan sætte egne tal under dem, og 0 slår en fra.',
-        'Angiv din klans standarder under **Admin → Discord → What goes where → Drops**: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** og **Require both**. Slår du **Require both** til, skal et drop opfylde værdien **and** sjældenheden.',
+        'Sæt din klans standarder under Admin → **Settings** → **Discord** → **What goes where** → **Drops**: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** og **Require both**. Slår du **Require both** til, skal et drop både ramme værdien **og** sjældenheden.',
         'Hver karakter følger standarden for den klan, den er medlem af, og Anvils standard, hvis den ingen har. Spillere kan vælge egne tal i **Settings**. Der vises **Using clan default** eller **Custom**, og **Reset** går tilbage.',
         '**Hard floor: never post drops more common than 1 in…** er den strenge. Medlemmer kan ikke gå løsere end den i dine klans kanaler. Deres egne webhooks kan.',
       ],
@@ -1206,7 +1206,7 @@ const da: PartialGuideDict = {
     dek: 'Hele vejen, i den rækkefølge du faktisk går den: få {clanName} sat op, få medlemslisten ind, byg et bræt, draft hold, sæt det i gang, og del præmierne ud. Cirka en aftens arbejde for den første bingo — minutter for den næste.',
     facts: [
       { strong: '5 trin', rest: 'på opsætningstjeklisten' },
-      { strong: '7 formater', rest: 'at bygge et bræt af' },
+      { strong: 'Bingo to battleship', rest: 'og alle formater derimellem' },
       { strong: '1 knap', rest: 'til at synkronisere medlemslisten' },
     ],
     footnote:
@@ -1215,7 +1215,7 @@ const da: PartialGuideDict = {
     access: {
       title: 'Hvem må hvad',
       intro:
-        'Alle logger ind med Discord — der er ingen kodeord. Den første admin er ejeren, altså den der oprettede klanen; derefter forfremmer en admin folk fra **People → Staff & roles**. Rollerne stabler nedad: alt en moderator kan, kan en treasurer og en admin også.',
+        'Alle logger ind med Discord — der er ingen adgangskoder. Den første admin er owner, den der oprettede klanen; herefter forfremmer en admin folk under **Manage members → Staff & roles**. Roller stables nedad: alt en moderator kan, kan en kasserer og en admin også.',
       rows: [
         {
           term: 'Admin',
@@ -1243,7 +1243,7 @@ const da: PartialGuideDict = {
     setup: {
       title: 'Navngiv klanen, forbind Discord',
       intro:
-        '**Settings → Finish setup** er en kort guide (den bliver i menuen, indtil du er færdig eller springer den over), og dashboardet holder en tjekliste i fem trin, indtil de er klaret: navngiv klanen, forbind Discord, hent dine medlemmer, opret et event, tilføj felter. Status regnes ud fra rigtige data, så et trin bliver først flueben, når det virkelig er færdigt.',
+        'En ny klan åbner en kort opsætningsside, og **To do** holder sin femtrins-tjekliste, indtil den er færdig: navngiv klanen, forbind pluginet, bevis at klanen er din, hent dine medlemmer ind og opret dit første event. Status beregnes ud fra rigtige data, så et trin først bliver markeret, når det virkelig er færdigt. Discord er valgfrit og ligger under **Settings** → **Discord**, når du vil have det.',
       discord:
         'Til Discord har du to veje, og de kan kombineres: giv Anvil en **bot**, og den kan oprette webhooks, synkronisere roller og kaldenavne og bygge private holdkanaler for dig; giv den en enkelt **webhook-URL**, og den kan poste beskeder og intet andet. Start med webhooken, hvis du vil være i luften om to minutter, og tilføj botten, når du vil have automatikken.',
       permsNote: {
@@ -1270,8 +1270,8 @@ const da: PartialGuideDict = {
       title: 'Få din medlemsliste ind',
       body: [
         'Medlemskab af klanen kommer ét sted fra: en synkronisering af medlemslisten inde fra spillet. Installér [Anvils RuneLite-plugin]({pluginGuide}) på en _admins_ konto, åbn dit klanvindue i spillet, og tryk på **Anvil**-knappen i dets titellinje. Det skubber jeres faktiske klanliste fra spillet op på siden med ét klik.',
-        'At logge ind, linke en karakter eller spille med pluginet sætter aldrig nogen på medlemslisten. Ser pluginet nogen spille i jeres klan i spillet, før medlemslisten har dem, opretter det en anmodning om at komme ind; alle andre kan spørge med **Apply** på jeres klanside. Staben svarer på anmodninger øverst på **People → Roster**, og **People → Who can join** afgør, om folk venter på et ja, får en gæsteplads med det samme eller slet ikke kan spørge. Det er med vilje: ingen kommer ind i jeres klan ved at skrive dens navn. Hele billedet står i [Dine folk]({peopleGuide}).',
-        'Du kan også tilføje nogen i hånden fra **People → + Add Manually** og tilmelde dem et event på deres vegne med **Add member** på eventets **Sign-ups**-side, når de ikke kan nå siden.',
+        'Login, tilknyttede karakterer eller at spille med pluginet lægger aldrig nogen på listen. Hvis pluginet ser nogen spille i din klan i spillet, før listen har personen, opretter det en tilmeldingsanmodning; alle andre kan bede om det med **Apply** på din klanside. Staff besvarer anmodninger under **Manage members → Joining**, og indstillingerne for **Guests** dér bestemmer, om folk venter på et ja, straks får en gæsteplads, eller slet ikke kan bede om optagelse. Det er bevidst: ingen melder sig ind i din klan ved at skrive dens navn. Det fulde billede findes i [Your people]({peopleGuide}).',
+        'Du kan også tilføje nogen manuelt under **Manage members → + Add Manually**, og tilmelde dem til et event på deres vegne med **Add member** på eventets **Sign-ups**-side, når de ikke kan nå siden.',
       ],
     },
 
@@ -1295,7 +1295,7 @@ const da: PartialGuideDict = {
         showdown: {
           label: 'Showdown',
           blurb:
-            'Felterne er skjult indtil deres planlagte tidspunkt — sæt hver afsløring på Tiles-fanen. Pointbaseret, i DMM All Stars-stil.',
+            'Felterne er skjult, indtil deres planlagte tidspunkt. Sæt afsløringstidspunktet for hvert på fanen **Board** under **Edit**. Pointbaseret, i stil med DMM All Stars.',
         },
         luckydraw: {
           label: 'Lykketrækning',
@@ -1326,13 +1326,13 @@ const da: PartialGuideDict = {
     tiles: {
       title: 'Fyld brættet',
       body: [
-        'Eventets **Tiles**-fane er der, hvor et bræt bliver til en bingo. Hvert felt er én _slags_ opgave, og slagsen afgør, hvad pluginnet holder øje med: et drop, en boss-killcount, skill-XP, et NPC-kill, en tid at slå, en achievement diary, en combat achievement, en collection log-oplåsning, et PvP-kill, en gevinst i inventory eller en tur uden dødsfald. Manuelle felter — dem et menneske godkender ud fra et screenshot — er også altid en mulighed.',
+        'Eventets fane **Board**, med **Edit** valgt, er der et board bliver til bingo. Hvert felt er en _type_ opgave, og typen afgør, hvad pluginet holder øje med: et drop, et bosses dræbtællere, skill-XP, et NPC-drab, en tidsbestemt gennemspilning, en achievement diary, en Combat Achievement, en collection log-oplåsning, et PvP-drab, en inventarstigning eller en gennemspilning uden død. Manuelle felter — dem et menneske verificerer ud fra et skærmbillede — er altid også en mulighed.',
         'Til et helt bræt er det hurtigere at skrive dem i bulk: eksportér arket, udfyld det i et regneark, og importér det tilbage. Både CSV og .xlsx kan gå frem og tilbage, og rækkerne følger positionerne, så du kan skrive et helt 25-felters gitter om i én indsætning.',
       ],
       rows: [
         {
           term: 'Sværhedsgrader',
-          body: 'pointværdier oversættes til navngivne bånd (easy → elite). Rediger båndene under **Clan settings → Rules & scoring → Difficulty & balance**, hvis din klan graduerer anderledes.',
+          body: 'pointværdier knyttes til navngivne niveauer (easy → elite). Redigér niveauerne under **Admin → Settings → Rules & scoring → Difficulty & balance**, hvis din klan bedømmer anderledes.',
         },
         {
           term: 'Balance-revisor',
@@ -1703,7 +1703,7 @@ const da: PartialGuideDict = {
     title: 'Byg et bræt, der tracker sig selv',
     dek: 'Et felt er et løfte om, at nogen lægger mærke til noget. Her står, hvad hver type faktisk kan se, hvordan du skriver to hundrede af dem uden at bruge hele aftenen, og de få fejl der går galt i stilhed — feltet udløses bare aldrig, og ingen opdager det før dag fire.',
     facts: [
-      { strong: '15 typer', rest: 'én pr. felt, aldrig blandet' },
+      { strong: 'Én type', rest: 'pr. felt, og den afgør, hvad der tæller' },
       { strong: '1000 felter', rest: 'pr. bræt, via regneark' },
       { strong: 'I stilhed', rest: 'er sådan et dårligt felt fejler' },
     ],
@@ -1804,12 +1804,12 @@ const da: PartialGuideDict = {
     bulk: {
       title: 'Skriv dem i bulk, ikke i browseren',
       body: [
-        'At klikke sig gennem et 25-felters gitter er fint. At klikke sig gennem et Point Hunt-bræt med 200 opgaver er det ikke — og at læse korrektur bagefter er værre. Tiles-fanen har en tur-retur bygget til præcis det.',
+        'At klikke et 25-felts gitter sammen er fint. At klikke et 200-opgaves Point Hunt-board sammen er ikke, og det er heller ikke at korrekturlæse det bagefter. **Edit** på fanen Board har en rundtur bygget netop til dette.',
       ],
       steps: [
-        '**Tiles**-fanen → **Add tiles** → **Download spreadsheet** på eventet. Du får en .xlsx af brættet, som det ser ud nu, med dropdowns, itemlisten og kolonnevejledningen på hver sit ark.',
+        'Fanen **Board** → **Edit** → **Add tiles** → **Download spreadsheet** på eventet. Du får en .xlsx af boardet, som det er nu, med rullelister, itemlisten og kolonneinstruktionerne på egne ark.',
         'Ret i det. Én række pr. felt; rækkefølgen af rækker er rækkefølgen af felter.',
-        '**Upload CSV / Excel** på samme fane. Kun **Tiles**-arket bliver læst.',
+        '**Upload CSV or Excel** samme sted. Kun arket **Tiles** læses.',
       ],
       rules: [
         {
@@ -1876,7 +1876,7 @@ const da: PartialGuideDict = {
       body: [
         'På et pointbaseret bræt har hvert felt sin egen værdi, og de værdier oversættes til navngivne sværhedsbånd — easy til elite — som du kan redigere under **Rules & scoring**, hvis din klan graduerer anderledes. Båndet er det, spillerne læser; tallet er det, der giver point.',
         'Markér et felt som **optional**, og det holder op med at tælle med i brættets total. Sådan tilføjer du strækmål uden at gøre en blackout umulig.',
-        'Når brættet er fyldt, så kør **balance-revisoren** fra Tiles-fanen. Den tjekker strukturen og fordelingen af arbejde og fortæller dig, hvor brættet er skævt — en kategori ingen kan gøre færdig, et bånd der er langt mere værd i timen end naboerne — før spillerne finder de ting for dig og styrer uden om dem.',
+        'Når boardet er fuldt, kør **balance auditor** fra fanen Board under **Edit**. Den tjekker strukturen og fordelingen af indsats og fortæller, hvor boardet er skævt — en kategori ingen kan gennemføre, et niveau der er langt mere værd i timen end sine naboer — før spillerne opdager det selv og går udenom.',
       ],
     },
 
@@ -1940,7 +1940,7 @@ const da: PartialGuideDict = {
       intro:
         'På et tile-kapløbs-board bygger du en bane i stedet for et gitter. Tiles ligger på nummererede trin, og et hold bevæger sig langs dem.',
       body: [
-        'Åbn **Tiles** og brug sektionen **Route**. Vælg en skabelon (**Diamond** er standard), tilføj dine tiles til trinene og tryk på **Save roads**. Hvert tile du linker til, skal ligge på det næste trin.',
+        'Åbn fanen **Board** under **Edit** og brug afsnittet **Route**. Vælg en skabelon (**Diamond** er standard), føj dine felter til trinene, og tryk på **Save roads**. Hvert felt, du forbinder, skal ligge på det næste trin.',
         'Veje kan dele sig og mødes igen, men der er kun ét mål. Ved en vejgaffel vælger du, om fuldførelse af et tile sætter vejen, eller om kaptajnen vælger den og låser den. Den fulde liste over valg, og hvad spillerne ser, står i [Formats, and how tiles open]({formatsGuide}).',
       ],
     },
@@ -2067,12 +2067,12 @@ const da: PartialGuideDict = {
   formats: {
     metaTitle: 'Formater, og hvordan felter åbner — Anvil',
     metaDescription:
-      'De syv eventformater, de fem måder felter kan åbne på, og pointmodifikatorerne — hvad hver af dem gør ved, hvordan et event føles at spille.',
+      'Alle eventformater, de fem måder felter kan åbnes på, og pointmodifikatorerne — hvad hver af dem gør ved, hvordan et event føles at spille.',
     eyebrow: 'Anvil · til klanens stab',
     title: 'Formater, og hvordan felter åbner',
     dek: 'To beslutninger former et event mere end alle felterne i det: hvilken form brættet har, og hvordan felter bliver spilbare. De er uafhængige — ethvert format kan bruge enhver afsløringspolitik — og tilsammen er de forskellen på en uges slid og et natligt kapløb.',
     facts: [
-      { strong: '7 formater', rest: 'brættets form' },
+      { strong: 'Alle formater', rest: 'brættets form' },
       { strong: '5 politikker', rest: 'hvordan felter åbner' },
       { strong: '3 modifikatorer', rest: 'hvad en gennemførelse er værd' },
     ],
@@ -2085,7 +2085,7 @@ const da: PartialGuideDict = {
         'Formatet afgør, hvordan brættet giver point, og hvad oprettelsesformularen spørger dig om bagefter. Alt andet på denne side lægger sig oven på det.',
       note: {
         tag: 'Fast gitter eller opgaveliste',
-        body: 'Et **klassisk** bræt er et ægte kvadrat, så “N på 5” betyder præcis 25 felter, og antallet kan aldrig ændre sig. Alt andet er en opgaveliste af vilkårlig længde — og det er også den eneste slags bræt, en regnearksimport kan få til at vokse. Skal du generere hundrede opgaver, træffes den beslutning her.',
+        body: 'Et **klassisk** board er et fast gitter, kvadratisk eller en anden form, så dets størrelse bestemmes af den form, du vælger. Alt andet er en opgaveliste af vilkårlig længde, og det er også den eneste slags board, et regnearksimport kan udvide. Hvis du genererer hundrede opgaver, er den beslutning truffet her.',
       },
     },
 
@@ -2100,7 +2100,7 @@ const da: PartialGuideDict = {
         },
         {
           term: 'Planlagt',
-          body: 'hvert felt har sit eget afsløringstidspunkt, sat på Tiles-fanen, og går live når tiden passerer. Et “timens felt”-bræt: det sætter tempoet for dig og kræver, at tiderne er skrevet ind på forhånd.',
+          body: 'hvert felt har sit eget afsløringstidspunkt, sat på fanen **Board** under **Edit**, og går live, når tidspunktet passerer. Et time-for-time-board: det sætter tempoet for dig og kræver, at tiderne er skrevet på forhånd.',
         },
         {
           term: 'Interval',
@@ -2189,7 +2189,7 @@ const da: PartialGuideDict = {
         },
       ],
       steps: [
-        'Åbn eventets **Tiles**-side og find **Route**.',
+        'Åbn eventets fane **Board**, skift til **Edit** og find **Route**.',
         'Vælg en **Route template** og tryk på **Apply template**. **Diamond** er standard: én start, to veje, ét mål. **Two roads**, **Braid**, **Straight line** og **Free** (uden links) findes også.',
         'Vælg **How a team’s road is set at a fork**: efter præstation, eller vælg og lås.',
         'Tilføj eller flyt trin med **+ Empty step before**, **Move step earlier/later** og **Remove step**, og tryk derefter på **Save roads**.',
@@ -2213,12 +2213,12 @@ const da: PartialGuideDict = {
       { strong: '1 række', rest: 'pr. person der får penge' },
     ],
     footnote:
-      'Gebyrer og udbetalinger er kassérens flade. En kassér kan alt det, en moderator kan, plus dette; en almindelig moderator ser slet ikke gebyrsiderne.',
+      'Gebyrer og udbetalinger er kassererens flade, og de ligger på klanens **Coffer**-side. En kasserer kan gøre alt, en moderator kan, plus dette; en almindelig moderator ser slet ikke gebyrværktøjerne.',
 
     set: {
       title: 'At sætte gebyret',
       body: [
-        'Tilmeldingsgebyret ligger på eventet, sat når du opretter det, eller redigeret fra dets **Sign-ups**-fane. Intet gebyr er et helt fint svar — masser af events kører alene på en pulje, værten har lagt i.',
+        'Deltagergebyret ligger på eventet, sat når du opretter det, eller ændret senere under eventets **Settings** → **Sign-ups and prizes** → **Entry fee**. Et gebyr på nul er et helt fint svar — mange events kører udelukkende på en pulje, værten har lagt i.',
         'To indstillinger afgør, hvad gebyret rent faktisk betyder, og de er nemme at overse:',
       ],
       rows: [
@@ -2246,7 +2246,7 @@ const da: PartialGuideDict = {
       body: [
         'Gebyrer bliver samlet ind på den måde, din klan i forvejen samler penge ind — i spillet, på Discord, som I nu gør. Anvils job begynder i det øjeblik, pengene lander: nogen med stabsadgang markerer det **betalt**, og det stempler, hvem der siger, de tog imod, og hvornår.',
         'Spillerne har også et ord at skulle have sagt. Et medlem kan indberette, hvem de betalte til, og vedhæfte et screenshot — og det er dét, der gør “jeg har helt sikkert betalt” til en registrering med to ender. Når spillerens indberetning og indsamlerens påstand nævner forskellige personer, er det en uenighed, siden kan vise dig, i stedet for en du opdager midt i et skænderi.',
-        'At rykke for betaling er én knap: **Remind unpaid** under Admin → **Fees** sender en Discord-DM til alle i det event, der stadig skylder.',
+        'Opkrævning er én knap. Hvert board, der stadig har deltagergebyrer, vises under **Needs you** på siden **Coffer**, og **Remind unpaid** der sender en Discord-DM til alle på eventet, der stadig skylder. Når eventet er slut, afregner **Close out** det, der blev indsamlet, og afskriver det, der aldrig kom ind.',
       ],
       note: {
         tag: 'Beviset bliver slettet med vilje',
@@ -2258,7 +2258,7 @@ const da: PartialGuideDict = {
       title: 'Den anden underskrift',
       body: [
         'Et gebyr står som **modtaget**, indtil et _andet_ stabsmedlem bekræfter, at det kom frem. Den, der håndterede pengene, kan ikke også være den, der skriver under på, at de dukkede op — det er hele kontrollen, og det er derfor, siden afviser en indsamlers egen bekræftelse i stedet for bare at fraråde den.',
-        'Hvor mange underskrifter et gebyr kræver, er en klanindstilling (**Clan settings → Rules & scoring → Fee sign-off**) fra nul til fem. Nul findes af en rigtig grund: i en klan hvor kassereren _er_ ejeren, er der ingen anden at skrive under, og “34 gebyrer venter på en anden underskrift” bliver en kø, der aldrig kan tømmes, og permanent det højeste på dashboardet. Ved nul **er** det at markere et gebyr betalt selve underskriften.',
+        'Hvor mange underskrifter et gebyr kræver, er en klanindstilling (**Admin → Settings → Rules & scoring → Fee sign-off**), fra nul til fem. Nul findes af en god grund: i en klan, hvor kassereren _er_ owner, er der ingen anden at skrive under, og “34 gebyrer venter på en anden underskrift” ville blive en kø, der aldrig kan tømmes, og for evigt den højlydeste ting på dashboardet. Ved nul **er** det at markere et gebyr som betalt selve godkendelsen.',
         'Sæt den til én — standarden — hvis I er to. Sæt den til nul, hvis I ærligt talt ikke er, og sæt den højere kun hvis din klan har både folkene og grunden.',
       ],
     },
@@ -2308,31 +2308,31 @@ const da: PartialGuideDict = {
     title: 'Klankassen',
     dek: 'De fleste klaner har deres gp i én persons bank og deres regnskab i én persons hukommelse. Kassen er én pulje med en linje for hver bevægelse — hvem der gav den, hvad den er lovet væk til, og hvem der rent faktisk sendte den.',
     facts: [
-      { strong: '3 tal', rest: 'i kassen, lovet væk, frit at love væk' },
+      { strong: '3 tal', rest: 'Free to promise, won but not sent, held' },
       { strong: '3 veje ud', rest: 'ugekonkurrencer, missionsfelter, en plades pulje' },
       { strong: 'Kasserer', rest: 'eller admin — aldrig rang alene' },
     ],
     footnote:
-      'Alt herfra ligger under Admin → **Coffer**, undtagen præmiestigerne, som ligger på det der bliver betalt for. Den offentlige halvdel er `/coffer`: saldoen, de største givere og de seneste bevægelser, til medlemmerne.',
+      'Alt her ligger på én side, **Coffer** i menuen, undtagen præmiestigerne, som ligger hos det, der udbetales. Medlemmer ser den samme side uden staff-værktøjerne: saldoen, de største donorer og bevægelserne samt en knap **I donated**. Kasserere og admins får også kort for **This month**, **Pot over 12 weeks** og **Runway**, en liste **Needs you** (donationer der skal bekræftes, præmier der skal sendes, boards der stadig har deltagergebyrer), én hovedbog med filtrene **All**, **In**, **Out** og **Waiting**, og sidepaneler til **Record a donation**, **Correct the pot** og **Settings**.',
 
     what: {
       title: 'Hvad den er',
       body: [
         'Et regnskab, ikke en pengepung. Anvil ligger aldrig inde med jeres gp — den bliver hvor klanen i forvejen har den — så kassen er registreringen af hvad der kom ind, hvad der er lovet væk, og hvad der faktisk er udleveret. Nytten er, at løftet og betalingen er to forskellige linjer.',
-        'Siden starter med tre tal, og de er tre fordi de svarer på tre forskellige spørgsmål:',
+        'Siden starter med puljen: ét stort tal og en bjælke, der deler den i to. Der er tre tal, fordi de besvarer tre forskellige spørgsmål:',
       ],
       rows: [
         {
-          term: 'Confirmed total',
+          term: 'Held',
           body: 'godkendte donationer og reguleringer. Hvad klanen har fået, minus hvad den har afskrevet.',
         },
         {
-          term: 'Promised',
+          term: 'Won, not sent yet',
           body: 'gp som en præmie har gjort krav på — vundet men ikke sendt endnu, plus en eventuel pulje sat af til en plade. Disponeret, også selvom det stadig står i nogens bank.',
         },
         {
-          term: 'Available',
-          body: 'Confirmed total minus Promised. Det eneste tal en ny præmie bliver holdt op imod, for alternativet er at love de samme 50m til to vindere, mens kassereren sover.',
+          term: 'Free to promise',
+          body: 'det der er holdt minus det, der er vundet men ikke sendt endnu. Det store tal på siden. Det eneste tal en ny præmie tjekkes mod, for alternativet er at love de samme 50m til to vindere, mens en kasserer sover.',
         },
       ],
       note: {
@@ -2345,21 +2345,21 @@ const da: PartialGuideDict = {
       title: 'At få gp ind',
       body: [
         'RuneLite-pluginet klarer den almindelige vej automatisk: åbn Clan Coffer i spillet, så registrerer Anvil indskud og hævninger ud fra dens rigtige møntsaldo. Det første kig er kun et udgangspunkt — det lader aldrig, som om den, der åbnede den, har doneret alt det, der allerede lå i den.',
-        'Manuelle registreringer er der stadig til alt, der skete, mens ingen havde pluginet åbent. Et medlem indberetter sin egen donation fra `/coffer`, og den venter på at staben tror på den; en kasserer registrerer en der allerede er ankommet, og at vedkommende taster den **er** godkendelsen.',
+        'Manuelle registreringer gælder stadig for alt, der skete, mens ingen havde pluginet åbent. Et medlem melder sin egen donation med **I donated** på Coffer-siden, og den venter, til staff tror på den; en kasserer registrerer en, der allerede er kommet ind, og at skrive den ind **er** godkendelsen.',
         'Uanset hvad bliver den krediteret en **person**. Det betyder mere end det lyder: listen over de største givere på den offentlige side er den eneste tak de fleste givere nogensinde får, og gp der ankommer som "klanen" takker ingen.',
       ],
       rows: [
         {
           term: 'Åbn kassen i spillet',
-          body: 'med Anvil slået til og logget ind (Profile sync → **Sync Clan Coffer** er slået til som standard). En matchende spilbesked krediterer dit eget indskud eller din egen hævning til dig; ændringer, der ses efter et hul, bliver afstemt uden at navngive den, der så dem. Admin → Coffer viser det seneste fysiske beløb, og hvornår det blev set.',
+          body: 'med Anvil aktiveret og logget ind (Profile sync → **Sync Clan Coffer** er slået til som standard). En matchende spilbesked krediterer din egen indbetaling eller overførsel fra kassen til banken til dig; ændringer, der ses efter et hul, afstemmes uden at navngive observatøren. En overførsel til din bank bliver i Anvil-saldoen, indtil staff registrerer en faktisk udbetaling eller udgift. Coffer-siden viser staff det sidste fysiske beløb og hvornår det blev set.',
         },
         {
           term: 'Et medlem indberetter en',
-          body: 'fra den offentlige kasseside, med et skærmbillede hvis de har et. Den lander som afventende og dukker op i din kø. At godkende den er det, der gør den til rigtige penge.',
+          body: 'med **I donated** på Coffer-siden. Den lander som afventende og vises under **Needs you**. At bekræfte den er det, der gør den til rigtige penge.',
         },
         {
           term: 'Du registrerer en',
-          body: 'Admin → Coffer → **Record a donation**. Søg i medlemslisten efter hvem der gav den, sæt et beløb ud for navnet, færdig. Gæster kan også krediteres — en der ikke er fuldt medlem kan sagtens have betalt til kassen.',
+          body: '**Record a donation** øverst på Coffer-siden åbner et sidepanel. Søg i listen efter, hvem der gav, sæt beløbet ved deres navn, færdig. Gæster kan også krediteres — en, der ikke er fuldt medlem, kan stadig have betalt ind i puljen.',
         },
         {
           term: 'Flere sammen',
@@ -2405,7 +2405,7 @@ const da: PartialGuideDict = {
         },
         {
           term: 'En moderator',
-          body: 'intet af det. De ser slet ikke kassesiden — at samle penge ind er kassererens arbejde, og rang alene har aldrig givet ret til det.',
+          body: 'ingenting af det. De ser Coffer-siden, som et medlem gør, uden staff-værktøjer. At indsamle penge er kassererens job, og rang alene har aldrig givet det.',
         },
         {
           term: 'En pladekasserer',
@@ -2418,7 +2418,7 @@ const da: PartialGuideDict = {
       ],
       note: {
         tag: 'Fortæl klanen det, i en kanal',
-        body: 'Peg **Coffer ledger** på en Discord-kanal under Admin → Discord → What goes where → **Staff only**, så bliver hver bevægelse skrevet med den saldo, den efterlader. Det er det ene feed uden reserveløsning: lad det stå tomt, og der bliver ikke skrevet noget om pengene nogen steder. Se [Anvil i Discord]({discordGuide}).',
+        body: 'Peg **Coffer ledger** på en Discord-kanal under Admin → Settings → Discord → What goes where → **Staff only**, og hver bevægelse poster med det saldo, den efterlader. Det er det eneste feed uden reserve: lades det tomt, bliver intet om pengene postet nogen steder. Se [Anvil i Discord]({discordGuide}).',
       },
     },
 
@@ -2529,7 +2529,7 @@ const da: PartialGuideDict = {
       rows: [
         {
           term: 'Ingen Anvil-kommandoer på listen',
-          body: 'botten blev inviteret uden sine kommandoer — det er en separat rettighed, og ældre invitationslinks bad kun om den ene. En admin kører **Invite / re-invite the bot** igen fra Admin → Discord → **Connection**. Det smider ikke botten ud og nulstiller ingenting. Nytilføjede kommandoer kan være op til en time om at dukke op.',
+          body: 'botten blev inviteret uden sine kommandoer — det er en separat tilladelse, og ældre invitationslinks bad kun om den ene. En admin kører **Invite / re-invite the bot** igen fra Admin → Settings → Discord → **Connection**. Det smider ikke botten ud og nulstiller intet. Nyligt tilføjede kommandoer kan tage op til en time at dukke op.',
         },
         {
           term: '"The application did not respond"',
@@ -3230,7 +3230,7 @@ const da: PartialGuideDict = {
     on: {
       title: 'Slå Streaming til',
       body: [
-        'Gå til Admin → **Clan settings** → **Profile** og slå **Streaming** til.',
+        'Gå til Admin → **Settings** → **Profile** og slå **Streaming** til.',
         'Kun en offentlig klan kan streame. Seerne skal kunne åbne din event-side, og en privat klan skjuler den for dem. En klan med Streaming slået til kan ikke blive privat, før du slår det fra.',
         'Når det er slået til, forbinder du din Twitch-, YouTube- eller Kick-kanal lige under.',
       ],
@@ -3250,7 +3250,7 @@ const da: PartialGuideDict = {
       body: [
         'En seer, der deltager, er en **event player**. De spiller det ene event.',
         'De er ikke klanmedlemmer og ikke gæster. De kommer aldrig på din klanliste, og de får ingen rang.',
-        'Du kan se alle, der er kommet ind på den måde, under **People** → **Past viewers**.',
+        'Du kan se alle, der har deltaget på den måde, under **Manage members** → **Past viewers**.',
         'En stamgæst du gerne vil beholde? **Make guest** på deres række gør dem til en klangæst, så de kan deltage i alle dine events, der er åbne for gæster, ikke kun dette. **Make a guest a viewer again** gør en gæst til en seer af ét event igen.',
       ],
     },
@@ -3259,7 +3259,7 @@ const da: PartialGuideDict = {
       title: 'Dine stream-værktøjer',
       body: [
         'Streamer-værktøjerne virker som i et creator-rum: verificerede kanallinks, **Who can join?**-tjek, OBS-overlayet og `!join` i chatten.',
-        'Overlay-linkene til et klan-event ligger i eventets **Settings** → **Stream** → **Stream overlay**. `!join` og overlay-mærket ligger under **Clan settings** → **Profile** → **Streaming**.',
+        'Overlay-linkene til et klanevent findes under eventets **Settings** → **Stream** → **Stream overlay**. `!join` og overlay-mærket ligger under Admin → **Settings** → **Profile** → **Streaming**.',
         '[Creator-vejledningen]({creatorsGuide}) forklarer hver enkelt trin for trin.',
         'Stream-highlights virker også her: med Twitch eller YouTube forbundet klipper Anvil de store øjeblikke i events, der er åbne for seere. `!join` i Kick-chat har sin egen kontakt i boksen **Kick channel**.',
       ],
@@ -3291,14 +3291,14 @@ const da: PartialGuideDict = {
       'Hvor en Anvil-klans medlemsliste kommer fra, hvad Members, Guests, Roster only, Departed og Quiet betyder, hvordan anmodninger om at komme ind og Needs review fungerer, de tre indstillinger under Who can join, og hvordan du fjerner eller bandlyser nogen.',
     eyebrow: 'Anvil · til klanens stab',
     title: 'Dine folk: medlemsliste, gæster og hvem der kan komme ind',
-    dek: 'Alle under Admin → **People** er kommet dertil på en af fire måder: klanlisten i spillet nævnte dem, staben godkendte dem, klanen lukker alle ind, eller nogen tilføjede dem i hånden. Her er, hvordan hver af dem virker, hvad Roster-fanen fortæller dig, og hvad du skal tjekke, når nogen står det forkerte sted.',
+    dek: 'Alle under Admin → **Manage members** er kommet dertil på en af fire måder: klanlisten i spillet nævnte dem, staff godkendte dem, klanen lukker alle ind, eller nogen tilføjede dem manuelt. Her forklares, hvordan hver enkelt virker, hvad Roster-fanen fortæller dig, og hvad du skal tjekke, når nogen står det forkerte sted.',
     facts: [
       { strong: 'Medlemslisten i spillet', rest: 'den eneste automatiske vej til at blive medlem' },
       { strong: 'At logge ind', rest: 'sætter aldrig nogen på medlemslisten' },
       { strong: 'To køer', rest: 'på to forskellige faner' },
     ],
     footnote:
-      'Alt her ligger under Admin → **People**. Roster og Needs review er moderatorarbejde. **Who can join** og **Staff & roles** er faner kun for admins. Hvem der kan hvad i hele adminområdet, står i [Stabsroller: hvem kan hvad]({staffGuide}).',
+      'Alt dette ligger under Admin → **Manage members**. Roster, Joining og pointene under **Ranks & points** er moderatorarbejde. Indstillingerne for **Guests** under Joining, forfremmelserne og rangreglerne under **Ranks & points** og **Staff & roles** er kun for admins. For hvem der kan gøre hvad i hele adminområdet, se [Staff roles: who can do what]({staffGuide}).',
 
     roster: {
       title: 'Hvor medlemslisten kommer fra',
@@ -3347,7 +3347,7 @@ const da: PartialGuideDict = {
         'Kolonnen **Source** viser, hvordan hver plads startede: **Clan sync**, **Added manually** eller **Applied or self-reported**. **Last played** kommer fra pluginnet, ikke fra synkroniseringen af medlemslisten.',
       note: {
         tag: 'Rang og rolle er to forskellige ting',
-        body: 'De to rullemenuer ved siden af knapperne filtrerer på rang i spillet og på rolle på siden. Rangen er det, spillet melder. Rollen på siden er det, en admin sætter under **Staff & roles**. Den ene sætter aldrig den anden.',
+        body: 'De to rullelister ved siden af chipsene filtrerer på rang i spillet og på sideroller. Rangen er det, spillet rapporterer. Siderollen sættes af en admin under **Staff & roles**, eller af en regel under **Ranks & points** → **Roles from in-game ranks**. En regel kan give en siderolle til alle med en bestemt rang i spillet, enten automatisk eller som et forslag, en admin godkender. Automatiske roller tages tilbage, når rangen falder, eller personen forlader klanen. Roller givet i hånden ændres aldrig af en regel, og ingen regel gør nogen til owner.',
       },
     },
 
@@ -3474,7 +3474,7 @@ const da: PartialGuideDict = {
       'Klanrollerne på Anvil (ejer, admin, kasserer, moderator, medlem), hvad hver af dem når, hvordan du gør nogen til moderator, hvem der kan give hvilken rolle, og de opgaver, der kun gælder ét event.',
     eyebrow: 'Anvil · til ejere og admins',
     title: 'Stabsroller: hvem kan hvad',
-    dek: 'Fem roller, sat for hver klan under Admin → People → **Staff & roles**. En rolle her giver intet i nogen anden klan, og ingen kan give en rolle, der er lige så høj som eller højere end deres egen. Denne side er hele kortet: hvad hver rolle når, hvordan du giver en, og de opgaver, der dækker et enkelt event.',
+    dek: 'Fem roller, sat pr. klan under Admin → Manage members → **Staff & roles**. En rolle her giver intet i nogen anden klan, og ingen kan uddele en rolle på eller over sin egen. Denne side er hele kortet: hvad hver rolle rækker, hvordan man uddeler en, og de opgaver der dækker ét enkelt event.',
     facts: [
       { strong: 'For hver klan', rest: 'en rolle her betyder intet andre steder' },
       { strong: 'Under din egen', rest: 'er alt, du kan give' },
@@ -3509,7 +3509,7 @@ const da: PartialGuideDict = {
         },
       ],
       outro:
-        'Under rollen på Staff & roles sidder to afkrydsningsfelter, for alle under admin, almindelige medlemmer inklusive. **Can build bingo boards** åbner Tiles-fanen på alle bræt og Task library. **Can write guides** lader dem skrive klanens guides. Admins har begge dele i forvejen.',
+        'Under rollen på Staff & roles står to felter for alle under admin, også almindelige medlemmer. **Can build bingo boards** åbner **Edit** på fanen Board for hvert board og Task library. **Can write guides** lader dem skrive klanens guides. Admins har begge dele allerede.',
     },
 
     assign: {
@@ -3517,13 +3517,13 @@ const da: PartialGuideDict = {
       intro:
         'De skal have logget ind med Discord og linket en karakter, der står på jeres medlemsliste, som medlem eller gæst. Så:',
       steps: [
-        'Åbn Admin → **People** → **Staff & roles**.',
+        'Åbn Admin → **Manage members** → **Staff & roles**.',
         'Listen åbner på **Staff**. Skift til **Members** eller **All accounts**, og søg efter deres navn.',
         'Vælg **Moderator: newcomers, roster, sign-ups, proofs** i kolonnen **Role**. Det gemmes, så snart du vælger.',
         'Skal de også bygge bræt, så sæt flueben i **Can build bingo boards**.',
       ],
       outro:
-        'Har de ikke logget ind endnu? Find deres karakter på **Roster**-fanen, åbn dens menu, og vælg **Set role**. Så gemmes rollen på karakteren. De får den første gang, de logger ind og linker den, eller, hvis de venter på Needs review, når en moderator godkender dem.',
+        'Er de ikke logget ind endnu? Find deres karakter på fanen **Roster**, åbn dens menu og vælg **Set role**. Det gemmer rollen på karakteren. De får den første gang, de logger ind og forbinder, eller, hvis de venter under Joining, når en moderator godkender dem. Du kan også lade rang i spillet uddele sideroller. Under **Ranks & points** → **Roles from in-game ranks** kan en regel som “når rangen er Captain eller højere” sætte en **Role on Anvil**, enten **Give it automatically** eller **Ask me first**. Automatiske roller tages tilbage, når rangen falder eller personen forlader klanen; roller du har givet i hånden ændres aldrig, og ingen regel gør nogen til owner.',
       note: {
         tag: 'Tag den fra dem igen',
         body: 'Sæt rollen tilbage til **Member**. At ændre nogens rolle fjerner også de brætopgaver, de havde på klanens bræt (se trin 5), så giv dem dem igen bagefter, hvis de skal beholde dem.',
@@ -3582,7 +3582,7 @@ const da: PartialGuideDict = {
         { area: 'Gebyrer: bekræfte (den anden underskrift)', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
         { area: 'Discord-indstillinger', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
         { area: 'Poste i Discord', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
-        { area: 'Klanindstillinger: Profile, Features, Rules & scoring, Boosts', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
+        { area: 'Settings: Profile, Features, Rules & scoring, Boosts', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
         { area: 'Abonnement og betaling', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
         { area: 'Guides', cells: ['Skrive', 'Skrive', 'Læse; skrive hvis valgt', 'Læse; skrive hvis valgt', 'Skrive hvis valgt'] },
         { area: 'Aktivitetslog', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },
@@ -3637,7 +3637,7 @@ const da: PartialGuideDict = {
         },
         {
           term: 'Penge kræver to personer',
-          body: 'når et gebyr skal bekræftes, skal bekræftelsen komme fra en anden admin end den, der markerede det som indsamlet. Hvor mange bekræftelser et gebyr kræver, fra nul til fem, sættes under **Clan settings** → **Rules & scoring** → **Fee sign-off**. En admin, der er alene om pengene, kan stadig tvinge et gebyr lukket med en særskilt knap.',
+          body: 'når et gebyr skal bekræftes, skal bekræftelsen komme fra en anden admin end den, der markerede det som indsamlet. Hvor mange bekræftelser et gebyr kræver, fra nul til fem, sættes under Admin → **Settings** → **Rules & scoring** → **Fee sign-off**. En admin, der er den eneste, der håndterer penge, kan stadig tvinge et gebyr lukket med en separat knap.',
         },
         {
           term: 'Det kan en moderator ikke',
@@ -3656,7 +3656,7 @@ const da: PartialGuideDict = {
     log: {
       title: 'Aktivitetsloggen',
       body: [
-        '**Activity log** i admin-menuen viser de nyeste 200 ændringer, og alle stabsmedlemmer kan læse den: tilslutninger, afgange, omdøbninger og verifikationer, ejerskabsoverdragelser, kaptajner tilføjet og fjernet, tilmeldinger godkendt eller afvist, gebyrer bekræftet, funktioner slået til eller fra og indstillinger ændret. **Filter by event type** indsnævrer den.',
+        '**Activity log**, en fane under **Settings**, viser de seneste 200 ændringer, og alle i staff kan læse den: tilmeldinger, afgange, omdøbninger og verifikationer, ejerskifter, kaptajner der er udnævnt og fjernet, tilmeldinger der er godkendt eller afvist, gebyrer der er bekræftet, funktioner der er slået til eller fra, og indstillinger der er ændret. **Filter by event type** indsnævrer listen.',
         'Det er også der, dubletter bliver ryddet op. **Merge two members** slår en dublet ind i den rigtige, og **Suspected renames** viser navneændringer, Anvil har set, som du kan bekræfte eller afvise.',
       ],
     },
@@ -4112,7 +4112,7 @@ const da: PartialGuideDict = {
       { strong: 'Én gang om ugen', rest: 'kan et boost flyttes' },
     ],
     footnote:
-      'Medlemmer placerer boosts under **Settings** → **Profile & look** → **Clan boosts**. Klanens stab ser niveauet og dets muligheder under Admin → **Clan settings** → **Boosts**. Selve niveauerne står i [Anvil Supporter: niveauer og fordele]({supporterGuide}).',
+      'Medlemmer placerer boosts under **Settings** → **Profile & look** → **Clan boosts**. Klanens staff ser niveauet og dets muligheder under Admin → **Settings** → **Boosts**. For selve niveauerne, se [Anvil Supporter: tiers and perks]({supporterGuide}).',
 
     what: {
       title: 'Hvem har boosts',
@@ -4170,7 +4170,7 @@ const da: PartialGuideDict = {
         'Medlemmer ser fremskridtet på klanens side, fx “5 of 8 to Level 2”. En klan, der stiger, får det nye niveau med det samme.',
       note: {
         tag: 'En uges henstand',
-        body: 'Når antallet af boosts falder under et niveau, beholder klanen niveauets fordele i 7 dage. Admin → Clan settings → Boosts viser, hvornår de udløber. Booster medlemmerne den op igen i tide, ændrer intet sig.',
+        body: 'Når boosts falder under et niveau, beholder klanen dette niveaus fordele i 7 dage. Admin → Settings → Boosts viser, hvornår de udløber. Hvis medlemmer booster igen i tide, ændrer intet sig.',
       },
     },
 
@@ -4200,7 +4200,7 @@ const da: PartialGuideDict = {
     colours: {
       title: 'Klanens navnefarver',
       intro:
-        'Fra niveau 1 bærer klanens navn Anvils gradient. Ejere og admins kan vælge deres egne under Admin → **Clan settings** → **Boosts** → **Clan name colours**:',
+        'Fra niveau 1 bærer klanens navn Anvils gradient. Owners og admins kan vælge deres egne under Admin → **Settings** → **Boosts** → **Clan name colours**:',
       rows: [
         {
           term: 'En til fire farver',
@@ -4222,7 +4222,7 @@ const da: PartialGuideDict = {
     staff: {
       title: 'Til klanens stab',
       intro:
-        'Admin → **Clan settings** → **Boosts** er for ejere og admins. Staben kan ikke placere boosts for medlemmer; medlemmerne placerer deres egne.',
+        'Admin → **Settings** → **Boosts** er for owners og admins. Staff kan ikke placere boosts for medlemmer; medlemmer placerer deres egne.',
       rows: [
         {
           term: 'Niveauet',
@@ -4680,7 +4680,7 @@ const da: PartialGuideDict = {
       "steps": [
         "Som admin eller højere i værtsklanen sætter du **Format** til **Clan vs clan**.",
         "Inviter de andre klaner med deres adresse. Gør det på oprettelsesformularen, eller senere på konkurrencens **Clans**-side.",
-        "Den inviterede klans ejer eller admin accepterer eller afslår på sin **People**-side eller **Events**-liste. En moderator kan ikke. Ingen fra den klan bliver tilmeldt, før den har accepteret.",
+        'Den inviterede klans owner eller admin accepterer eller afviser på sin **Manage members**-side eller sin **Events**-liste. En moderator kan ikke. Ingen fra den klan bliver tilmeldt, før den accepterer.',
         "Når den accepterer, vælger den, hvem der deltager: **All members** på dens roster, eller **Selected people** den vælger. Den kan ændre det senere fra samme kort.",
       ],
       "body": [

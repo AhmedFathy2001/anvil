@@ -289,11 +289,11 @@ const ko: PartialGuideDict = {
     staff: {
       title: '클랜을 운영한다면',
       body: [
-        '**봇이 채널을 설정하게 하세요.** Admin → Discord → **Set it up for me**로 가세요. 채널을 하나 또는 여러 개 고르세요. 다른 플러그인이 어딘가에 올리고 있었다면 _Use the same channels_를 체크하세요. 멤버들에게는 달라지는 게 없습니다.',
+        '**봇이 채널을 설정하게 하세요.** Admin → Settings → Discord → **Set it up for me**로 이동하세요. 채널 하나 또는 여러 개를 고르세요. 다른 플러그인이 어딘가에 게시하고 있었다면 _Use the same channels_에 체크하세요. 멤버에게는 아무것도 바뀌지 않습니다.',
         '**클랜 명단을 동기화하세요.** RuneLite에서 Anvil 플러그인 설정을 열고 **Keep the clan roster in sync**를 켜세요. 관리자 한 명이 게임 안에서 한 번만 하면 됩니다. 다른 곳에서 관리하던 클랜 명단을 대신합니다.',
         '**Skill 또는 Boss of the Week를 시작하세요.** Admin → All events → **+ New event**로 가서 Skill of the Week나 Boss of the Week를 고르세요. 클랜 명단의 모든 사람이 자동으로 참여합니다. 다른 곳에서 열던 대회를 대신합니다.',
-        '**멤버들에게 알리세요.** Admin → Discord → **Tell your members** → **Post it**로 가세요. 플레이어용 안내 단계를 봇이 대신 올려 줍니다.',
-        '**일주일 뒤에 정리하세요.** Admin → Discord → **Remove old webhooks from other plugins**에서 지울 웹훅을 체크하고 **Remove … webhooks**를 누른 다음 **Yes, remove them**을 누르세요. 그 뒤로는 중복 게시가 생기지 않습니다. 그대로 두고 싶은 웹훅에는 **Keep**을 누르세요.',
+        '**멤버에게 알리세요.** Admin → Settings → Discord → **Tell your members** → **Post it**로 이동하세요. 봇이 플레이어 단계를 대신 게시합니다.',
+        '**일주일 뒤 정리하세요.** Admin → Settings → Discord → **Remove old webhooks from other plugins**로 이동해 삭제할 것에 체크하고 **Remove … webhooks**를 누른 다음 **Yes, remove them**을 누르세요. 그 뒤에는 아무것도 두 번 게시되지 않습니다. 그대로 두고 싶은 것에는 **Keep**을 누르세요.',
       ],
     },
 
@@ -346,7 +346,7 @@ const ko: PartialGuideDict = {
         rest: '작동하는 클랜까지',
       },
     ],
-    footnote: '여기 나오는 것들은 나중에 Admin → **Clan settings**에서 모두 바꿀 수 있습니다. 주소만 예외이고, 그건 지금 잠깐 생각해둘 값어치가 있습니다.',
+    footnote: '이 모든 것은 나중에 Admin → **Settings**에서 바꿀 수 있습니다. 다만 주소만 예외이니, 지금 잠깐 생각해 볼 가치가 있습니다.',
     before: {
       title: '시작하기 전에',
       body: [
@@ -356,7 +356,7 @@ const ko: PartialGuideDict = {
       ],
       note: {
         tag: '당신이 소유자가 됩니다',
-        body: '소유자는 누구도 빼앗을 수 없는 유일한 역할이며, 클랜을 만든 사람에게 갑니다. 스태프는 그 뒤에 Admin → **People** → **Staff & roles**에서 추가하세요. [당번표에서]({moderatorGuide}) 참고.',
+        body: '소유자는 아무도 빼앗을 수 없는 유일한 역할이며, 클랜을 만든 사람에게 돌아갑니다. 스태프는 나중에 Admin → **Manage members** → **Staff & roles**에서 추가하세요. [On the rota]({moderatorGuide})를 참고하세요.',
       },
     },
     create: {
@@ -410,7 +410,7 @@ const ko: PartialGuideDict = {
         },
       ],
       after: [
-        '**Skip setup**으로 마법사를 통째로 건너뛰고 나중에 Admin → **Clan settings**와 Admin → **Discord**에서 전부 해도 됩니다. 이게 있는 이유는 처음 해볼 때는 순서가 중요하기 때문입니다. 채널보다 Discord가 먼저, 멤버가 신청해야 하는 보드보다 멤버가 먼저입니다.',
+        '**Skip setup**으로 설정 마법사를 통째로 건너뛰고, 나중에 Admin → **Settings**와 Admin → **Settings** → **Discord**에서 모두 설정할 수 있습니다. 마법사가 있는 이유는 처음 해 볼 때 순서가 중요하기 때문입니다. 채널보다 Discord가 먼저, 가입 신청을 받을 보드보다 멤버가 먼저입니다.',
       ],
     },
     members: {
@@ -429,7 +429,7 @@ const ko: PartialGuideDict = {
         },
         {
           term: '수동으로',
-          body: 'Admin → **People** → **+ Add Manually**에서 이름을 하나씩 넣을 수 있습니다. 모바일이나 공식 클라이언트로 플레이해 플러그인을 아예 쓸 수 없는 사람을 위한 방법입니다.',
+          body: 'Admin → **Manage members** → **+ Add Manually**는 모바일이나 플러그인을 전혀 실행할 수 없는 공식 클라이언트를 쓰는 사람을 위해, 이름을 한 번에 하나씩 추가합니다.',
         },
       ],
       note: {
@@ -461,7 +461,7 @@ const ko: PartialGuideDict = {
       title: '클랜 부스트',
       body: [
         'Anvil Supporter를 **Champion**(부스트 1개) 또는 **Patron**(2개)으로 결제한 멤버는 자기 **Settings → Clan boosts**에서 클랜을 부스트할 수 있습니다. 부스트는 그 클랜에서의 자리가 14일이 지나야 집계되고, 한 사람에게서 집계되는 것은 최대 두 개입니다.',
-        '현재 상황은 Admin → **Clan settings** → **Boosts**에서 볼 수 있습니다: 클랜 레벨, 집계 중인 부스트 수, 다음 레벨까지 더 필요한 수. 레벨 1은 부스트 3개, 레벨 2는 8개, 레벨 3은 15개가 필요합니다. 부스트가 어떤 레벨 아래로 떨어져도 그 레벨의 혜택은 일주일 동안 먼저 유지됩니다.',
+        'Admin → **Settings** → **Boosts**에서 현재 위치를 확인할 수 있습니다. 클랜의 레벨, 계산에 들어가는 부스트 수, 다음 레벨까지 필요한 개수를 보여 줍니다. 레벨 1은 부스트 3개, 레벨 2는 8개, 레벨 3은 15개가 필요합니다. 부스트가 어떤 레벨 아래로 떨어지면, 그 레벨의 혜택은 먼저 일주일 동안 유지됩니다.',
         '레벨 1은 클랜 페이지, Clan Hall 카드, 검색 결과에 **Boosted** 배지를 달고, Clan Hall에서 부스트 없는 클랜보다 위에 보여 주며, 이름에 그라데이션을 입힙니다. 레벨 2는 Clan Hall의 Featured 줄에 자리를 더하고, 움직이는 배너를 재생하며, **Recruiting line**을 열어 줍니다: 방문자에게 보이는 최대 140자의 한 문장입니다. 레벨 3은 Clan Hall 맨 위의 Spotlight와 한 달에 한 번의 **Recruitment post in the Anvil Discord**를 더합니다. 최대 500자이고, **Post to the Anvil Discord**로 한 번만 보내지며, 클랜 페이지 링크가 붙고 아무도 멘션하지 않습니다.',
       ],
       note: {
@@ -510,7 +510,7 @@ const ko: PartialGuideDict = {
         rest: '가리키기 전까지 모든 피드는 꺼져 있음',
       },
     ],
-    footnote: '여기 있는 건 전부 Admin → **Discord**에 있습니다. 맨 위에 빠른 설정, 그 아래 **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands, Post without a bot.',
+    footnote: '여기 있는 것은 모두 Admin → **Settings** → **Discord**에 있습니다. 맨 위에 빠른 설정이 있고, 그 아래 **More settings**에 Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands, Post without a bot이 있습니다.',
     bot: {
       title: '봇 하나, 이미 만들어져 있음',
       body: [
@@ -558,7 +558,7 @@ const ko: PartialGuideDict = {
       steps: [
         {
           term: '봇 초대하기',
-          body: 'Admin → **Discord** → **Connect your Discord server**(또는 **Add Anvil to Discord**). Discord가 Anvil을 어느 서버에 추가할지 묻고 다시 이곳으로 돌려보내므로, 실수로 엉뚱한 서버에 넣을 일이 없습니다. 나중에 쓸 **Invite / re-invite the bot**은 **More settings → Connection**에 있습니다.',
+          body: 'Admin → **Settings** → **Discord** → **Connect your Discord server**(또는 **Add Anvil to Discord**). Discord가 Anvil을 어느 서버에 추가할지 묻고 이곳으로 돌려보내 주므로, 실수로 잘못된 서버에 추가할 일은 없습니다. 나중에 **Invite / re-invite the bot**은 **More settings → Connection**에 있습니다.',
         },
         {
           term: '서버 ID 설정',
@@ -577,7 +577,7 @@ const ko: PartialGuideDict = {
       title: '웹훅 설정',
       body: [
         'Anvil은 **웹훅**으로 올립니다. 채널마다 하나씩이고, 전부 선택 사항입니다. 피드를 채널로 향하게 하기 전까지는 아무 데도 아무것도 올라가지 않습니다 — 갓 만든 클랜이 조용한 건 사고가 아니라 설계입니다.',
-        'Anvil 봇이 서버에 있다면 **Admin → Discord** 맨 위의 **Set it up for me**가 채널을 만들고 모든 피드를 거기로 연결합니다. 손으로 하려면 **More settings → What goes where**를 열고 **Clan & events** 탭의 **Catch-all channel**부터, 그다음 **In-game (plugin)** 탭의 **In-game catch-all**을 설정하세요. 드롭다운에서 채널을 고르면 바로 저장됩니다. 봇이 없다면 Discord에서 해당 채널의 **채널 편집 → 연동 → 웹후크**를 열어 웹훅을 만들고, URL을 복사한 뒤 드롭다운에서 **Paste a webhook…**을 골라 붙여넣고 **Save**를 누르세요. 웹훅 URL은 채널에 글을 올릴 수 있으므로 비밀번호처럼 다뤄야 합니다. 유출되면 Discord에서 삭제하고 새로 만드세요. **Test**와, 게시량이 많을 때 웹훅 두 개를 번갈아 쓰게 하는 **Add another**는 **Post without a bot** 아래에 있습니다.',
+        '서버에 Anvil 봇이 있으면, Admin → **Settings** → **Discord** 맨 위의 **Set it up for me**가 채널을 만들고 모든 피드를 그쪽으로 연결합니다. 직접 하려면 **More settings → What goes where**를 열고, **Clan & events**의 **Catch-all channel**부터 시작한 다음, **In-game (plugin)**의 **In-game catch-all**을 설정하세요. 드롭다운에서 채널을 고르면 저장됩니다. 봇이 없다면, 해당 Discord 채널의 **Edit Channel → Integrations → Webhooks**를 열어 웹훅을 만들고, URL을 복사한 뒤, 드롭다운에서 **Paste a webhook…**을 고르고, 붙여 넣은 다음 **Save**를 누르세요. 웹훅 URL은 그 채널에 글을 올릴 수 있으니 비밀번호처럼 다루세요. 유출되면 Discord에서 삭제하고 새로 만드세요. **Test**와, 바쁜 게시물을 두 웹훅 사이에 번갈아 보내는 **Add another**는 **Post without a bot** 아래에 있습니다.',
       ],
       feeds: [
         {
@@ -608,7 +608,7 @@ const ko: PartialGuideDict = {
     roles: {
       title: '역할과 별명',
       body: [
-        '두 동기화는 **Admin → Discord → Roles & nicknames**에서 켜기 전까지 꺼져 있고, 둘 다 명단을 기준으로 움직입니다. **Enable Discord role sync**를 켜고, **Auto-match in-game rank → Discord role by name**은 켠 채로 두고, 공통 **Member roles**와 **Guest roles** 중 원하는 것을 선택한 뒤 저장하고 **Sync roles & nicknames now**를 누르세요. 역할은 Discord로 Anvil에 로그인한 사람에게 지급됩니다. 아직 로그인하지 않은 멤버는, 각 클랜에서 기본으로 꺼져 있는 **Also match members by Discord nickname**까지 켜야 역할을 받습니다. 동기화 보고서에 확인하지 못한 사람의 이름이 나옵니다.',
+        '두 동기화는 Admin → **Settings** → **Discord** → **Roles & nicknames**에서 켜기 전까지 꺼져 있습니다. 둘 다 명단을 기준으로 작동합니다. **Enable Discord role sync**를 켜고, **Auto-match in-game rank → Discord role by name**은 켠 상태로 두고, 일반 **Member roles**와 **Guest roles**를 고른 뒤 저장하고, **Sync roles & nicknames now**를 누르세요. 역할은 Discord로 Anvil에 로그인한 사람에게 줍니다. 로그인하지 않은 멤버는 **Also match members by Discord nickname**도 켜야 역할을 받으며, 이 옵션은 각 클랜에서 처음에는 꺼져 있습니다. 동기화 보고서에는 매칭하지 못한 사람이 표시됩니다.',
       ],
       ways: [
         {
@@ -651,7 +651,7 @@ const ko: PartialGuideDict = {
     modes: {
       title: 'Leagues, Deadman 등 다른 모드',
       body: [
-        'Leagues, Deadman, hardcore 등 다른 모드는 자체 월드와 자체 캐릭터로 진행됩니다. 이 모드의 게시물은 항상 라벨이 붙으며, 보드나 대회에는 포함되지 않습니다. 전용 탭이 있습니다: **Admin → Discord → What goes where → Game modes**. 멤버가 해당 모드를 처음 플레이하면 그곳에 나타납니다.',
+        'Leagues, Deadman, 하드코어 등 다른 모드는 자체 월드와 자체 캐릭터로 실행됩니다. 이 모드의 게시물은 항상 표시가 붙으며, 보드나 대회에 절대 포함되지 않습니다. 전용 탭이 있습니다: Admin → **Settings** → **Discord** → **What goes where** → **Game modes**. 멤버가 처음 플레이할 때 모드가 그곳에 나타납니다.',
         '각 모드에는 스위치와 **To** 채널이 있습니다. 전용 채널을 사용하려면 **Send game-mode posts to their own channels**를 켜세요. 끄면 모든 모드가 일반 채널에 라벨과 함께 게시됩니다. 모드 행의 **Posts** 버튼을 누르면 해당 모드가 보내는 모든 종류(일반 종류와 모드 전용 이벤트)가 나오고, 각각 개별 스위치가 있습니다.',
         '그 목록 아래의 **Custom thresholds**로 모드가 메인 게임보다 적게 게시하도록 설정할 수 있습니다. **Post drops rarer than 1 in…**(2 이상)과 **Post drops worth at least (gp)**(1,000 이상)로 자체 하한을 정하고(비워 두면 메인 게임과 동일), **Save drop thresholds**를 누르세요. 항상 게시되는 아이템은 계속 게시되지만, 가치로만 조건을 충족하는 드롭은 게시되지 않습니다. **Use its own level milestones**는 두 규칙 세트를 모두 만족하는 경우에만 레벨업을 게시합니다.',
       ],
@@ -681,7 +681,7 @@ const ko: PartialGuideDict = {
       ],
       note: {
         tag: '관리자 전용, 봇 필요',
-        body: 'Anvil 봇으로 게시하므로 먼저 서버를 연결하세요. 모더레이터에게는 보이지 않습니다. **Clan settings → Features**의 **Post to Discord** 스위치로 켜고 끄며, 끄면 메뉴에서 사라집니다.',
+        body: 'Anvil 봇 이름으로 게시되므로, 먼저 서버를 연결하세요. 모더레이터에게는 보이지 않습니다. Admin → **Settings** → **Features** 아래의 **Post to Discord** 스위치입니다. 꺼 두면 메뉴에서 사라집니다.',
       },
     },
     quiet: {
@@ -716,7 +716,7 @@ const ko: PartialGuideDict = {
       title: '드롭 기준',
       body: [
         'Anvil은 **1m gp** 또는 **1 in 1,000**에서 시작합니다. 드롭은 둘 중 하나를 충족하면 게시됩니다. 누구도 이보다 낮게 설정할 수 없으며, 0으로 하면 해당 기준을 끕니다.',
-        '**Admin → Discord → What goes where → Drops**에서 클랜 기본값을 설정하세요: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…**, **Require both**. **Require both**를 켜면 드롭은 가치 **and** 희귀도를 모두 충족해야 합니다.',
+        '클랜의 기본값은 Admin → **Settings** → **Discord** → **What goes where** → **Drops**에서 설정하세요: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…**, **Require both**. **Require both**를 켜면 드롭이 가치와 희귀도를 **모두** 충족해야 합니다.',
         '각 캐릭터는 소속 클랜의 기본값을 따르며, 클랜이 없으면 Anvil 기본값을 따릅니다. 플레이어는 **Settings**에서 자신의 수치를 고를 수 있습니다. **Using clan default** 또는 **Custom**이 표시되며, **Reset**을 누르면 기본값으로 돌아갑니다.',
         '**Hard floor: never post drops more common than 1 in…**는 엄격한 기준입니다. 멤버는 클랜 채널에서 이보다 느슨하게 설정할 수 없습니다. 개인 webhook은 가능합니다.',
       ],
@@ -1197,7 +1197,7 @@ const ko: PartialGuideDict = {
     dek: '실제로 걷게 될 순서 그대로의 전체 경로: {clanName} 설정을 마치고, 멤버 명단을 들여오고, 보드를 만들고, 드래프트로 팀을 짜고, 굴리고, 상품을 나눠 주기까지. 첫 빙고는 대략 하룻밤치 작업 —— 두 번째부터는 몇 분입니다.',
     facts: [
       { strong: '5단계', rest: '설정 체크리스트의 절차' },
-      { strong: '7가지 형식', rest: '으로 보드를 만들 수 있음' },
+      { strong: '빙고에서 배틀십까지', rest: '그 사이의 모든 형식' },
       { strong: '버튼 하나', rest: '로 멤버 명단 동기화' },
     ],
     footnote:
@@ -1206,7 +1206,7 @@ const ko: PartialGuideDict = {
     access: {
       title: '누가 무엇을 할 수 있는가',
       intro:
-        '모두 Discord로 로그인합니다 —— 비밀번호는 없습니다. 첫 관리자는 소유자, 즉 클랜을 만든 사람이고, 그 뒤로는 관리자가 **People → Staff & roles**에서 다른 사람을 승격시킵니다. 역할은 아래로 쌓입니다: moderator가 할 수 있는 것은 회계 담당과 admin도 모두 할 수 있습니다.',
+        '모두 Discord로 로그인하며, 비밀번호는 없습니다. 첫 번째 관리자는 소유자, 즉 클랜을 만든 사람입니다. 그 뒤에는 관리자가 **Manage members → Staff & roles**에서 사람을 승급시킵니다. 역할은 아래로 쌓입니다. 모더레이터가 할 수 있는 모든 일은 재무 담당자와 관리자도 할 수 있습니다.',
       rows: [
         {
           term: 'Admin',
@@ -1234,7 +1234,7 @@ const ko: PartialGuideDict = {
     setup: {
       title: '클랜 이름을 정하고 Discord를 연결하기',
       intro:
-        '**Settings → Finish setup**은 짧은 마법사입니다(끝내거나 건너뛸 때까지 메뉴에 남아 있습니다). 대시보드도 끝날 때까지 5단계 체크리스트를 유지합니다: 클랜 이름 정하기, Discord 연결, 멤버 불러오기, 이벤트 만들기, 칸 추가하기. 상태는 실제 데이터로 계산되므로, 단계는 정말로 끝났을 때만 체크됩니다.',
+        '새 클랜은 짧은 설정 페이지로 열리고, **To do**가 완료될 때까지 다섯 단계 체크리스트를 유지합니다: 클랜 이름 짓기, 플러그인 연결, 클랜이 내 것임을 증명, 멤버 데려오기, 첫 이벤트 만들기. 상태는 실제 데이터로 계산되므로, 정말로 끝난 단계만 체크됩니다. Discord는 선택 사항이며, 원할 때 언제든 **Settings** → **Discord** 아래에서 설정할 수 있습니다.',
       discord:
         'Discord에는 두 갈래가 있고 함께 쓸 수 있습니다: Anvil에 **봇**을 주면 웹훅 생성, 역할과 별명 동기화, 비공개 팀 채널 생성까지 할 수 있습니다. **웹훅 주소** 하나만 주면 공지를 올리는 것 외엔 아무것도 못 합니다. 2분 만에 돌리고 싶다면 웹훅으로 시작하고, 자동화가 필요해지면 봇을 더하세요.',
       permsNote: {
@@ -1261,8 +1261,8 @@ const ko: PartialGuideDict = {
       title: '멤버 명단 들여오기',
       body: [
         '클랜 소속의 출처는 단 하나입니다: 게임 내 멤버 명단 동기화. _관리자_ 계정에 [Anvil의 RuneLite 플러그인]({pluginGuide})을 설치하고, 게임 안에서 클랜 창을 열어 그 제목 표시줄의 **Anvil** 버튼을 누르세요. 그것만으로 실제 게임 내 클랜 목록이 사이트로 올라갑니다.',
-        '로그인하거나, 캐릭터를 연결하거나, 플러그인으로 플레이해도 누구도 명단에 오르지 않습니다. 명단에 오르기 전에 우리 게임 내 클랜에서 플레이하는 사람을 플러그인이 보면 가입 요청을 넣고, 그 밖의 사람은 클랜 페이지의 **Apply**로 요청할 수 있습니다. 스태프는 **People → Roster** 맨 위에서 요청에 답하고, **People → Who can join**이 사람들이 승인을 기다릴지, 바로 게스트 자리를 받을지, 아예 요청할 수 없을지를 정합니다. 일부러 이렇게 만들었습니다: 클랜 이름을 입력하는 것만으로는 아무도 클랜에 들어오지 못합니다. 전체 그림은 [우리 사람들]({peopleGuide})에 있습니다.',
-        '**People → + Add Manually**에서 손으로 추가할 수도 있고, 사이트에 접속할 수 없는 사람은 이벤트의 **Sign-ups** 페이지에 있는 **Add member**로 대신 신청해 줄 수 있습니다.',
+        '로그인, 캐릭터 연결, 플러그인을 사용한 플레이는 누구도 명단에 올리지 않습니다. 명단에 아직 없는 사람이 게임 내 클랜에서 플레이하는 것을 플러그인이 보면, 가입 요청을 보냅니다. 다른 사람은 클랜 페이지의 **Apply**로 요청할 수 있습니다. 스태프는 **Manage members → Joining**에서 요청에 응답합니다. 그곳의 **Guests** 설정이 사람들이 승인을 기다릴지, 바로 게스트 자리를 받을지, 아니면 아예 요청할 수 없을지를 정합니다. 이것은 의도된 설계입니다. 클랜 이름을 입력한다고 아무나 가입할 수 있으면 안 되니까요. 전체 내용은 [Your people]({peopleGuide})에 있습니다.',
+        '**Manage members → + Add Manually**에서 사람을 직접 추가할 수도 있습니다. 또한 사이트에 접속할 수 없는 사람을 대신해, 이벤트의 **Sign-ups** 페이지에서 **Add member**로 이벤트에 등록할 수도 있습니다.',
       ],
     },
 
@@ -1286,7 +1286,7 @@ const ko: PartialGuideDict = {
         showdown: {
           label: 'Showdown',
           blurb:
-            '칸이 예정된 시각까지 숨겨져 있습니다 —— 각 공개 시각은 Tiles 탭에서 설정합니다. 점수제, DMM All Stars 느낌.',
+            '타일은 예약된 시점까지 숨겨져 있습니다. 각 공개 시간은 **Board** 탭에서 **Edit** 아래에 설정하세요. DMM All Stars처럼 점수제로 진행됩니다.',
         },
         luckydraw: {
           label: '행운 추첨',
@@ -1316,13 +1316,13 @@ const ko: PartialGuideDict = {
     tiles: {
       title: '보드 채우기',
       body: [
-        '이벤트의 **Tiles** 탭에서 보드가 빙고가 됩니다. 각 칸은 한 _종류_의 과제이며, 그 종류가 플러그인이 무엇을 감시할지 정합니다: 드롭, 보스 처치 수, 스킬 경험치, NPC 처치, 시간 내 완료, achievement diary, Combat Achievement, collection log 해금, PvP 처치, 아이템 획득, 무사망 클리어 중 하나입니다. 수동 칸(사람이 스크린샷으로 확인하는 칸)도 언제나 선택할 수 있습니다.',
+        '이벤트의 **Board** 탭을 **Edit**로 전환하면, 보드가 빙고가 되는 곳입니다. 각 타일은 한 가지 _종류_의 과제이며, 그 종류에 따라 플러그인이 무엇을 감시할지 정해집니다: 드롭, 보스 처치 수, 스킬 경험치, NPC 처치, 시간 제한 클리어, achievement diary, Combat Achievement, collection log 해금, PvP 처치, 인벤토리 획득, 또는 무사망 완주. 사람이 스크린샷으로 확인하는 수동 타일도 항상 선택할 수 있습니다.',
         '보드 전체를 채울 때는 한꺼번에 작성하세요: 시트를 내보내고, 표 계산 프로그램에서 채우고, 다시 가져오면 됩니다. CSV와 .xlsx 모두 왕복이 되고, 행이 위치에 대응하므로 25칸 격자 전체를 한 번의 붙여넣기로 다시 쓸 수 있습니다.',
       ],
       rows: [
         {
           term: '난이도 구간',
-          body: '점수 값이 이름 붙은 구간(easy → elite)에 대응됩니다. 클랜의 분류 방식이 다르다면 **Clan settings → Rules & scoring → Difficulty & balance**에서 구간을 수정하세요.',
+          body: '점수 값은 이름 붙은 구간(쉬움에서 엘리트까지)에 대응합니다. 클랜의 등급 기준이 다르다면, Admin → **Settings** → **Rules & scoring** → **Difficulty & balance**에서 구간을 편집하세요.',
         },
         {
           term: '균형 점검기',
@@ -1694,7 +1694,7 @@ const ko: PartialGuideDict = {
     title: '스스로 기록하는 보드 만들기',
     dek: '칸이란 “무언가가 눈에 띌 것”이라는 약속입니다. 여기 적은 것은 각 종류가 실제로 무엇을 볼 수 있는지, 저녁을 통째로 날리지 않고 200개를 쓰는 법, 그리고 조용히 실패하는 몇 안 되는 실수들입니다 —— 칸은 그저 한 번도 발동하지 않고, 4일째까지 아무도 눈치채지 못합니다.',
     facts: [
-      { strong: '15가지 종류', rest: '칸 하나에 하나씩, 섞을 수 없음' },
+      { strong: '한 가지 종류', rest: '타일마다 하나씩, 무엇이 집계되는지를 결정합니다' },
       { strong: '1000칸', rest: '보드당, 스프레드시트로' },
       { strong: '조용히', rest: '나쁜 칸은 그렇게 실패합니다' },
     ],
@@ -1795,12 +1795,12 @@ const ko: PartialGuideDict = {
     bulk: {
       title: '브라우저 말고 한꺼번에 작성하세요',
       body: [
-        '25칸 격자를 클릭으로 만드는 건 괜찮습니다. 과제 200개짜리 Point Hunt 보드를 클릭으로 만드는 건 아니고, 그걸 나중에 검수하는 건 더더욱 아닙니다. Tiles 탭에는 바로 그것을 위한 왕복 경로가 있습니다.',
+        '25칸짜리 그리드를 브라우저에서 클릭해 만드는 것은 괜찮습니다. 200개 과제의 Point Hunt 보드를 클릭해 만드는 것은 그렇지 않으며, 나중에 교정하는 것도 마찬가지입니다. 보드 **Board** 탭의 **Edit**에는 바로 이런 용도로 만든 왕복 기능이 있습니다.',
       ],
       steps: [
-        '이벤트의 **Tiles** 탭 → **Add tiles** → **Download spreadsheet**. 현재 보드의 .xlsx 파일을 받을 수 있으며, 드롭다운, 아이템 목록, 열 설명이 각각 별도 시트에 들어 있습니다.',
+        '이벤트의 **Board** 탭 → **Edit** → **Add tiles** → **Download spreadsheet**. 현재 보드의 .xlsx 파일을 받을 수 있으며, 드롭다운, 아이템 목록, 열 설명이 각각 별도의 시트에 들어 있습니다.',
         '편집합니다. 칸 하나에 한 행씩, 행 순서가 곧 칸 순서입니다.',
-        '같은 탭에서 **Upload CSV / Excel**. 읽히는 것은 **Tiles** 시트뿐입니다.',
+        '같은 위치의 **Upload CSV or Excel**. **Tiles** 시트만 읽힙니다.',
       ],
       rules: [
         {
@@ -1867,7 +1867,7 @@ const ko: PartialGuideDict = {
       body: [
         '점수제 보드에서는 각 칸이 자기 점수를 가지고, 그 점수는 이름 붙은 난이도 구간 —— easy에서 elite —— 에 대응됩니다. 클랜의 분류 방식이 다르다면 **Rules & scoring**에서 구간을 수정할 수 있습니다. 플레이어가 읽는 것은 구간이고, 점수가 되는 것은 숫자입니다.',
         '칸을 **optional**로 표시하면 보드 총점에서 빠집니다 —— 블랙아웃을 불가능하게 만들지 않으면서 도전 과제를 더하는 방법입니다.',
-        '보드가 다 차면 Tiles 탭에서 **균형 점검기**를 돌리세요. 구조와 노력 분포를 살펴 보드가 어디로 기울었는지 —— 아무도 끝낼 수 없는 분류, 이웃보다 시간당 값이 훨씬 큰 구간 —— 을 알려 줍니다. 플레이어가 먼저 그걸 찾아내 돌아가기 전에 말이죠.',
+        '보드를 다 채우면 **Board** 탭의 **Edit**에서 **balance auditor**를 실행하세요. 구조와 노력의 분포를 검사해, 어디가 치우쳤는지 알려 줍니다. 아무도 끝낼 수 없는 카테고리나, 시간당 가치가 이웃 구간보다 훨씬 높은 구간 등입니다. 플레이어가 먼저 찾아내서 우회하기 전에 바로잡을 수 있습니다.',
       ],
     },
 
@@ -1930,7 +1930,7 @@ const ko: PartialGuideDict = {
       title: '타일 레이스 트랙',
       intro: '타일 레이스 보드에서는 그리드 대신 트랙을 만듭니다. 타일은 번호가 매겨진 단계에 놓이고, 팀은 그 단계를 따라 이동합니다.',
       body: [
-        '**Tiles**를 열고 **Route** 섹션을 사용하세요. 템플릿을 고르고(기본값은 **Diamond**), 칸을 단계에 추가한 뒤 **Save roads**를 누르세요. 연결하는 모든 칸은 다음 단계에 있어야 합니다.',
+        '**Edit** 상태의 **Board** 탭을 열고 **Route** 섹션을 사용하세요. 템플릿을 고르고(기본값은 **Diamond**), 타일을 단계에 추가한 뒤 **Save roads**를 누르세요. 연결하는 모든 타일은 다음 단계에 있어야 합니다.',
         '길은 나뉘었다가 합쳐질 수 있지만 결승선은 하나입니다. 갈림길에서는 타일 완료 시 길이 정해질지, 아니면 캡틴이 골라서 확정할지 선택합니다. 전체 선택지와 플레이어가 보는 내용은 [Formats, and how tiles open]({formatsGuide})에 있습니다.',
       ],
     },
@@ -2057,12 +2057,12 @@ const ko: PartialGuideDict = {
   formats: {
     metaTitle: '형식, 그리고 칸이 열리는 방식 — Anvil',
     metaDescription:
-      '일곱 가지 이벤트 형식, 칸이 열릴 수 있는 다섯 가지 방식, 그리고 점수 보정 —— 각각이 이벤트의 감촉을 어떻게 바꾸는가.',
+      '모든 이벤트 형식, 타일이 열리는 다섯 가지 방식, 점수 수정자를 다룹니다. 각각이 이벤트를 어떻게 플레이하게 만드는지 설명합니다.',
     eyebrow: 'Anvil · 클랜 운영진용',
     title: '형식, 그리고 칸이 열리는 방식',
     dek: '안에 든 어떤 칸보다도 이벤트를 크게 좌우하는 결정이 둘 있습니다: 보드가 어떤 형태인가, 그리고 칸이 어떻게 플레이 가능해지는가. 둘은 서로 독립적이고 —— 어떤 형식이든 어떤 공개 정책과도 짝지을 수 있습니다 —— 합쳐지면 “한 주짜리 노동”과 “하룻밤의 경주”만큼 차이가 납니다.',
     facts: [
-      { strong: '7가지 형식', rest: '보드의 형태' },
+      { strong: '모든 형식', rest: '보드의 형태' },
       { strong: '5가지 정책', rest: '칸이 열리는 방식' },
       { strong: '3가지 보정', rest: '완료 한 번의 값' },
     ],
@@ -2075,7 +2075,7 @@ const ko: PartialGuideDict = {
         '형식은 보드의 채점 방식과, 생성 양식이 다음에 무엇을 물을지를 정합니다. 이 페이지의 나머지는 모두 그 위에 얹힙니다.',
       note: {
         tag: '고정 격자인가, 과제 목록인가',
-        body: '**클래식** 보드는 진짜 정사각형이라 “N이 5”면 정확히 25칸이고, 그 수는 결코 바뀌지 않습니다. 그 밖의 모든 것은 길이 제한 없는 과제 목록이고, 스프레드시트 가져오기로 키울 수 있는 유일한 보드 종류이기도 합니다. 과제 백 개를 만들 생각이라면 그 결정은 바로 여기서 내려집니다.',
+        body: '**classic** 보드는 정사각형이나 다른 모양의 고정 그리드이므로, 크기는 고른 모양으로 정해집니다. 나머지는 길이가 자유로운 과제 목록이며, 스프레드시트 대량 가져오기로 늘릴 수 있는 유일한 보드 종류이기도 합니다. 과제를 100개 생성할 계획이라면, 이 결정을 여기서 내립니다.',
       },
     },
 
@@ -2090,7 +2090,7 @@ const ko: PartialGuideDict = {
         },
         {
           term: '예약 공개',
-          body: '각 칸이 자기 공개 시각을 갖고(Tiles 탭에서 설정) 그 시각이 지나면 열립니다. “시간마다 한 칸”식 보드: 박자를 대신 정해 주는 대신, 시각을 미리 적어 두어야 합니다.',
+          body: '각 타일은 자체 공개 시간을 가지며, **Board** 탭의 **Edit**에서 설정합니다. 그 시간이 지나면 열립니다. 시간마다 열리는 보드로, 템포를 대신 정해 주지만 시간을 미리 입력해야 합니다.',
         },
         {
           term: '간격 공개',
@@ -2175,7 +2175,7 @@ const ko: PartialGuideDict = {
         },
       ],
       steps: [
-        '이벤트의 **Tiles** 페이지를 열고 **Route**를 찾으세요.',
+        '이벤트의 **Board** 탭을 열고 **Edit**로 전환한 뒤 **Route**를 찾으세요.',
         '**Route template**을 고르고 **Apply template**을 누르세요. 기본값은 **Diamond**로, 시작점 하나, 길 두 개, 결승선 하나입니다. **Two roads**, **Braid**, **Straight line**, **Free**(링크 없음)도 있습니다.',
         '**How a team’s road is set at a fork**를 고르세요: 달성 순서, 또는 선택 후 확정.',
         '**+ Empty step before**, **Move step earlier/later**, **Remove step**으로 단계를 추가하거나 옮긴 다음 **Save roads**를 누르세요.',
@@ -2199,12 +2199,12 @@ const ko: PartialGuideDict = {
       { strong: '1행', rest: '지급받는 사람 한 명당' },
     ],
     footnote:
-      '참가비와 상금은 회계 담당의 영역입니다. 회계 담당은 관리자가 할 수 있는 모든 것에 더해 이것도 할 수 있고, 평범한 관리자에게는 참가비 페이지가 아예 보이지 않습니다.',
+      '요금과 지급은 재무 담당자의 영역이며, 클랜의 **Coffer** 페이지에 있습니다. 재무 담당자는 모더레이터가 할 수 있는 모든 것과 이것까지 할 수 있습니다. 일반 모더레이터에게는 요금 도구가 전혀 보이지 않습니다.',
 
     set: {
       title: '참가비 정하기',
       body: [
-        '참가비는 이벤트에 붙어 있고, 생성할 때 정하거나 **Sign-ups** 탭에서 수정합니다. 참가비를 아예 두지 않는 것도 완전히 타당한 답입니다 —— 주최자가 넣은 풀만으로 돌아가는 이벤트도 많습니다.',
+        '참가비는 이벤트를 만들 때 설정하거나, 나중에 이벤트의 **Settings** → **Sign-ups and prizes** → **Entry fee**에서 바꿀 수 있습니다. 참가비가 0인 것도 완전히 괜찮은 선택입니다. 많은 이벤트가 호스트가 추가한 상금 풀만으로 운영됩니다.',
         '참가비가 실제로 무엇을 뜻하는지 정하는 설정이 둘 있고, 둘 다 지나치기 쉽습니다:',
       ],
       rows: [
@@ -2232,7 +2232,7 @@ const ko: PartialGuideDict = {
       body: [
         '참가비는 클랜이 원래 돈을 걷던 방식 그대로 걷으면 됩니다 —— 게임 안에서든, Discord에서든. Anvil의 일은 돈이 도착한 순간부터 시작됩니다: 운영 권한이 있는 누군가가 **납부 완료**로 표시하면, 누가 받았다고 말하는지와 그 시각이 새겨집니다.',
         '플레이어에게도 발언권이 있습니다. 멤버는 누구에게 냈는지 신고하고 스크린샷을 붙일 수 있습니다 —— 바로 그것이 “분명히 냈다”를 양쪽 끝이 있는 기록으로 바꿉니다. 플레이어의 신고와 수령자의 주장이 서로 다른 사람을 가리키면, 그건 다툼 도중에 알게 되는 불일치가 아니라 사이트가 당신에게 보여 줄 수 있는 불일치가 됩니다.',
-        '독촉은 버튼 하나면 됩니다: 관리 → **Fees**의 **Remind unpaid**가 그 이벤트에서 아직 내지 않은 모두에게 Discord DM을 보냅니다.',
+        '독촉은 버튼 하나로 합니다. 아직 참가비가 남은 보드는 모두 **Coffer** 페이지의 **Needs you** 아래에 표시되고, 그곳의 **Remind unpaid**는 그 이벤트에서 아직 내야 할 모든 사람에게 Discord DM을 보냅니다. 이벤트가 끝나면 **Close out**이 거둬들인 금액을 정산하고, 들어오지 않은 금액을 탕감합니다.',
       ],
       note: {
         tag: '증빙은 의도적으로 삭제됩니다',
@@ -2244,7 +2244,7 @@ const ko: PartialGuideDict = {
       title: '두 번째 서명',
       body: [
         '참가비는 _다른_ 운영진이 도착을 확인해 줄 때까지 **수령함** 상태로 남습니다. 돈을 다룬 사람이 그것이 도착했다고 서명하는 사람을 겸할 수는 없습니다 —— 그게 이 통제의 전부이고, 그래서 사이트는 수령자 본인의 확인을 권장하지 않는 정도가 아니라 아예 거부합니다.',
-        '한 건에 서명이 몇 개 필요한지는 클랜 설정(**Clan settings → Rules & scoring → Fee sign-off**)이고 0에서 5까지입니다. 0이 존재하는 데는 진짜 이유가 있습니다: 회계 담당이 _곧 소유자_인 클랜에는 서명해 줄 다른 사람이 없고, “34건이 두 번째 서명 대기 중”은 결코 비워지지 않는 줄이 되어 대시보드에서 영원히 가장 시끄러운 것이 됩니다. 0일 때는 납부 완료로 표시하는 행위 **자체가** 서명입니다.',
+        '요금에 필요한 서명 수는 클랜 설정(Admin → **Settings** → **Rules & scoring** → **Fee sign-off**)이며, 0부터 5까지입니다. 0에는 실질적인 이유가 있습니다. 재무 담당자가 소유자인 클랜에서는 서명할 다른 사람이 없고, \'두 번째 서명을 기다리는 요금 34개\'는 끝내 비워지지 않는 대기열이 되어 대시보드에서 항상 가장 시끄러운 항목이 되어 버립니다. 0일 때는 요금을 지급 완료로 표시하는 것 **자체**가 서명입니다.',
         '두 명이라면 1 —— 기본값 —— 로 두세요. 솔직히 두 명이 아니라면 0으로. 그보다 높이는 것은 인원과 이유가 둘 다 있을 때뿐입니다.',
       ],
     },
@@ -2294,31 +2294,31 @@ const ko: PartialGuideDict = {
     title: '클랜 금고',
     dek: '대부분의 클랜은 gp를 누군가의 은행에, 장부를 누군가의 기억에 둡니다. 금고는 하나의 통이고, 움직임마다 한 줄이 남습니다 — 누가 냈는지, 무엇에 약속되었는지, 실제로 누가 보냈는지.',
     facts: [
-      { strong: '숫자 3개', rest: '보유, 묶임, 약속 가능' },
+      { strong: '숫자 3개', rest: '약속할 수 있음, 획득했지만 아직 보내지 않음, 보유 중' },
       { strong: '나가는 길 3개', rest: '주간 대회, 미션 칸, 보드의 상금 풀' },
       { strong: '회계 담당', rest: '또는 관리자 — 직급만으로는 안 됨' },
     ],
     footnote:
-      '여기 있는 내용은 모두 Admin → **Coffer**에 있습니다. 상금 사다리만 예외로, 값이 치러지는 대상 쪽에 붙어 있습니다. 공개된 절반은 `/coffer` — 잔액, 기부 순위, 최근 움직임을 멤버에게 보여주는 페이지입니다.',
+      '여기 있는 모든 것은 메뉴의 **Coffer**라는 한 페이지에 있습니다. 다만 상금 사다리는 예외로, 상금이 걸린 대상과 함께 있습니다. 멤버는 스태프 도구 없이 같은 페이지를 봅니다. 잔액, 상위 기부자, 최근 움직임, 그리고 **I donated** 버튼입니다. 재무 담당자와 관리자는 **This month**, **Pot over 12 weeks**, **Runway** 카드도 보며, **Needs you** 목록(확인할 기부, 보낼 상금, 아직 참가비가 남은 보드), **All**, **In**, **Out**, **Waiting** 필터가 있는 하나의 원장, 그리고 **Record a donation**, **Correct the pot**, **Settings**용 사이드 패널도 봅니다.',
 
     what: {
       title: '무엇인가',
       body: [
         '지갑이 아니라 장부입니다. Anvil은 여러분의 gp를 절대 보관하지 않습니다 — gp는 클랜이 이미 두고 있는 곳에 그대로 있습니다 — 그러니 금고는 무엇이 들어왔고, 무엇이 약속되었으며, 실제로 무엇이 건네졌는지에 대한 기록입니다. 약속과 지급이 서로 다른 줄이라는 점이 그 쓸모입니다.',
-        '페이지는 세 개의 숫자로 시작합니다. 셋인 이유는 서로 다른 세 가지 질문에 답하기 때문입니다.',
+        '페이지는 팟을 맨 위에 보여 줍니다. 큰 숫자 하나와 그것을 둘로 나누는 막대입니다. 세 개의 숫자인 이유는 서로 다른 세 가지 질문에 답하기 때문입니다:',
       ],
       rows: [
         {
-          term: 'Confirmed total',
+          term: '보유 중',
           body: '승인된 기부와 조정. 클랜이 받은 것에서 손실 처리한 것을 뺀 값.',
         },
         {
-          term: 'Promised',
+          term: '획득했지만 아직 보내지 않음',
           body: '어떤 상금이 걸어둔 gp — 이겼지만 아직 보내지 않은 몫과, 보드를 위해 떼어둔 풀. 아직 누군가의 은행에 있어도 임자는 정해져 있습니다.',
         },
         {
-          term: 'Available',
-          body: '보유 금액에서 약속된 금액을 뺀 값. 새 상금을 대조하는 유일한 숫자입니다. 그렇지 않으면 회계 담당자가 자는 사이 같은 50m을 두 명의 우승자에게 약속하는 일이 생길 수 있습니다.',
+          term: '약속할 수 있음',
+          body: '보유 중인 금액에서 획득했지만 아직 보내지 않은 금액을 뺀 값입니다. 페이지의 큰 숫자입니다. 새 상금은 이 숫자와만 비교합니다. 그렇지 않으면 재무 담당자가 자는 사이에 같은 5000만 gp를 두 명의 우승자에게 약속하게 되기 때문입니다.',
         },
       ],
       note: {
@@ -2331,21 +2331,21 @@ const ko: PartialGuideDict = {
       title: 'gp를 들여오기',
       body: [
         '평소의 경로는 RuneLite 플러그인이 자동으로 처리합니다. 게임 안에서 Clan Coffer를 열면 Anvil이 실제 코인 잔액을 보고 입금과 출금을 기록합니다. 처음 본 금액은 기준점일 뿐이며, 연 사람이 안에 있던 돈을 전부 기부한 것처럼 꾸미지 않습니다.',
-        '수동 기록은 아무도 플러그인을 켜 두지 않은 사이에 일어난 일을 위해 남아 있습니다. 멤버는 `/coffer`에서 자기 기부를 신고하고 스태프가 믿어주기를 기다립니다. 회계 담당은 이미 도착한 것을 기록하는데, 그 입력 **자체가** 승인입니다.',
+        '플러그인이 열려 있지 않았던 동안 일어난 일에 대해서는 수동 기록이 여전히 필요합니다. 멤버는 Coffer 페이지의 **I donated**로 자신의 기부를 알리고, 스태프가 믿어 주기를 기다립니다. 재무 담당자가 이미 도착한 기부를 기록하면, 그 입력 자체가 **승인**입니다.',
         '어느 쪽이든 기부는 **사람**에게 귀속됩니다. 이는 들리는 것보다 무겁습니다. 공개 페이지의 기부 순위는 대다수 기부자가 받는 유일한 감사이고, 「클랜」 이름으로 들어온 gp는 아무에게도 고마움을 표하지 않습니다.',
       ],
       rows: [
         {
           term: '게임 안에서 금고 열기',
-          body: 'Anvil을 켜고 로그인한 상태에서 (Profile sync → **Sync Clan Coffer**는 기본으로 켜져 있습니다). 일치하는 게임 메시지가 나오면 본인의 입금이나 출금이 본인 이름으로 기록됩니다. 공백 뒤에 발견된 변화는 본 사람의 이름을 붙이지 않고 맞춰 넣습니다. Admin → Coffer에는 마지막으로 확인된 실제 금액과 그 시각이 표시됩니다.',
+          body: 'Anvil이 켜져 있고 로그인된 상태에서(Profile sync → **Sync Clan Coffer**는 기본적으로 켜져 있습니다). 일치하는 게임 메시지가 당신 자신의 입금이나 클랜 금고에서 은행으로의 이동을 당신에게 적립합니다. 간격이 있은 뒤 보이는 변화는 관찰자를 지목하지 않고 조정됩니다. 은행으로의 이동은 스태프가 실제 지급이나 지출을 기록할 때까지 Anvil 잔액에 남습니다. Coffer 페이지는 스태프에게 마지막 게임 내 금액과 그것을 본 시간을 보여 줍니다.',
         },
         {
           term: '멤버가 신고한다',
-          body: '공개 금고 페이지에서, 스크린샷이 있다면 함께. 대기 상태로 들어와 당신의 대기열에 나타납니다. 승인해야 비로소 진짜 돈이 됩니다.',
+          body: 'Coffer 페이지에서 **I donated**로 알리세요. 스크린샷이 있다면 함께 첨부하면 됩니다. 보류 상태로 들어가고 **Needs you**에 나타납니다. 확인되어야 실제 돈이 됩니다.',
         },
         {
           term: '당신이 기록한다',
-          body: 'Admin → Coffer → **Record a donation**. 명단에서 누가 냈는지 검색하고 이름 옆에 금액을 넣으면 끝입니다. 게스트도 기록할 수 있습니다 — 정식 멤버가 아니어도 금고에 보탰을 수 있으니까요.',
+          body: 'Coffer 페이지 상단의 **Record a donation**은 사이드 패널을 엽니다. 명단에서 누가 줬는지 검색하고, 그 사람 이름에 금액을 넣으면 끝입니다. 게스트에게도 기부를 적립할 수 있습니다. 정식 멤버가 아니더라도 팟에 돈을 낸 사람이 있을 수 있으니까요.',
         },
         {
           term: '여러 명이 함께',
@@ -2391,7 +2391,7 @@ const ko: PartialGuideDict = {
         },
         {
           term: '모더레이터',
-          body: '아무것도 못 합니다. 금고 페이지 자체가 보이지 않습니다 — 돈을 걷는 일은 회계 담당의 몫이고, 직급만으로 그 권리가 생긴 적은 없습니다.',
+          body: '이 중 아무것도 하지 않습니다. 그들은 멤버와 같은 방식으로 Coffer 페이지를 보며, 스태프 도구는 없습니다. 돈을 모으는 일은 재무 담당자의 업무이며, 직급만으로 그 권한이 주어진 적은 없습니다.',
         },
         {
           term: '보드 회계 담당',
@@ -2404,7 +2404,7 @@ const ko: PartialGuideDict = {
       ],
       note: {
         tag: '채널에서 클랜에 알리기',
-        body: 'Admin → Discord → What goes where → **Staff only**에서 **Coffer ledger**를 디스코드 채널로 지정하면, 움직임마다 그것이 남긴 잔액과 함께 올라갑니다. 대체 경로가 없는 유일한 피드입니다 — 비워두면 돈에 관해서는 어디에도 올라가지 않습니다. [디스코드의 Anvil]({discordGuide}) 참고.',
+        body: 'Admin → Settings → Discord → What goes where → **Staff only** 아래에서 **Coffer ledger**를 Discord 채널로 지정하세요. 그러면 모든 움직임이 남은 잔액과 함께 게시됩니다. 이것은 대체 수단이 없는 유일한 피드입니다. 비워 두면 돈과 관련된 내용은 어디에도 게시되지 않습니다. [Anvil in Discord]({discordGuide})를 참고하세요.',
       },
     },
 
@@ -2648,7 +2648,7 @@ const ko: PartialGuideDict = {
       rows: [
         {
           term: '목록에 Anvil 명령어가 없음',
-          body: '봇이 명령어 없이 초대되었습니다 — 그건 별개의 권한이고, 오래된 초대 링크는 한쪽만 요청했습니다. 관리자가 Admin → Discord → **Connection**에서 **Invite / re-invite the bot**을 다시 실행합니다. 봇이 쫓겨나거나 무언가 초기화되지는 않습니다. 새로 추가된 명령어는 나타나기까지 최대 한 시간이 걸릴 수 있습니다.',
+          body: '봇이 명령 없이 초대되었습니다. 명령은 별도의 권한이며, 오래된 초대 링크는 그중 하나만 요청했습니다. 관리자가 Admin → Settings → Discord → **Connection**에서 **Invite / re-invite the bot**을 다시 실행하세요. 봇을 추방하거나 무언가를 초기화하지 않습니다. 새로 추가된 명령은 나타나기까지 최대 한 시간이 걸릴 수 있습니다.',
         },
         {
           term: '“The application did not respond”',
@@ -3213,7 +3213,7 @@ const ko: PartialGuideDict = {
     on: {
       title: 'Streaming 켜기',
       body: [
-        'Admin → **Clan settings** → **Profile**로 가서 **Streaming**을 켜세요.',
+        'Admin → **Settings** → **Profile**로 이동해 **Streaming**을 켜세요.',
         '공개 클랜만 방송할 수 있어요. 시청자가 이벤트 페이지를 열어야 하는데, 비공개 클랜은 그것을 숨기기 때문이에요. Streaming이 켜진 클랜은 끌 때까지 비공개로 바꿀 수 없습니다.',
         '켠 뒤에는 바로 아래에서 Twitch, YouTube, Kick 채널을 연결하세요.',
       ],
@@ -3233,7 +3233,7 @@ const ko: PartialGuideDict = {
       body: [
         '합류한 시청자는 **event player**입니다. 그 이벤트 하나만 플레이합니다.',
         '클랜 멤버도 게스트도 아닙니다. 클랜 목록에 올라가지 않으며 계급도 받지 않습니다.',
-        '이런 방식으로 들어온 모든 사람은 **People** → **Past viewers**에서 볼 수 있습니다.',
+        '이 방식으로 참여한 모든 사람은 **Manage members** → **Past viewers**에서 볼 수 있습니다.',
         '계속 함께하고 싶은 단골이 있나요? 그 사람의 행에서 **Make guest**를 누르면 클랜 게스트가 되어, 이 이벤트뿐 아니라 게스트에게 열린 이벤트 어디든 참여할 수 있습니다. **Make a guest a viewer again**은 게스트를 다시 한 이벤트의 시청자로 되돌립니다.',
       ],
     },
@@ -3242,7 +3242,7 @@ const ko: PartialGuideDict = {
       title: '방송 도구',
       body: [
         '스트리머 도구는 크리에이터 스페이스와 똑같이 동작해요: 인증된 채널 링크, **Who can join?** 확인, OBS 오버레이, 채팅의 `!join`.',
-        '클랜 이벤트의 오버레이 링크는 이벤트의 **Settings** → **Stream** → **Stream overlay**에 있어요. `!join`과 오버레이 마크는 **Clan settings** → **Profile** → **Streaming**에 있습니다.',
+        '클랜 이벤트의 오버레이 링크는 이벤트의 **Settings** → **Stream** → **Stream overlay**에 있습니다. `!join`과 오버레이 표시는 Admin → **Settings** → **Profile** → **Streaming** 아래에 있습니다.',
         '[크리에이터 가이드]({creatorsGuide})가 하나씩 차근차근 설명해 줍니다.',
         '방송 하이라이트도 여기서 동작해요: Twitch나 YouTube를 연결하면, 시청자에게 열린 이벤트의 큰 순간을 Anvil이 클립합니다. Kick 채팅의 `!join`은 **Kick channel** 칸에 따로 스위치가 있어요.',
       ],
@@ -3273,14 +3273,14 @@ const ko: PartialGuideDict = {
       'Anvil 클랜의 명단은 어디서 오는지, Members·Guests·Roster only·Departed·Quiet가 무슨 뜻인지, 가입 요청과 Needs review가 어떻게 돌아가는지, Who can join의 세 가지 설정, 그리고 누군가를 내보내거나 차단하는 법.',
     eyebrow: 'Anvil · 클랜 스태프용',
     title: '우리 사람들: 명단, 게스트, 그리고 누가 들어올 수 있나',
-    dek: 'Admin → **People**에 있는 사람은 모두 네 가지 길 중 하나로 들어왔습니다: 게임 내 클랜 명단에 이름이 있었거나, 스태프가 승인했거나, 클랜이 누구나 받아들이거나, 누군가 직접 추가했거나. 여기서는 각각이 어떻게 동작하는지, Roster 탭이 무엇을 알려 주는지, 그리고 누군가 엉뚱한 곳에 있을 때 무엇을 확인할지 설명합니다.',
+    dek: 'Admin → **Manage members** 아래의 모든 사람은 네 가지 방법 중 하나로 들어왔습니다. 게임 내 클랜 명단이 그들을 지목했거나, 스태프가 승인했거나, 클랜이 누구나 들어오도록 허용했거나, 누군가 직접 추가했거나. 여기서는 각 방식이 어떻게 작동하는지, Roster 탭이 무엇을 알려 주는지, 누군가 잘못된 자리에 있을 때 무엇을 확인해야 하는지 설명합니다.',
     facts: [
       { strong: '게임 내 명단', rest: '이 멤버가 되는 유일한 자동 경로' },
       { strong: '로그인', rest: '만으로는 절대 명단에 오르지 않음' },
       { strong: '대기열 두 개', rest: '가 서로 다른 탭에 있음' },
     ],
     footnote:
-      '여기 나오는 모든 것은 Admin → **People** 아래에 있습니다. Roster와 Needs review는 관리자의 일입니다. **Who can join**과 **Staff & roles**는 admin 전용 탭입니다. 관리 화면 전체에서 누가 무엇을 할 수 있는지는 [스태프 역할: 누가 무엇을 할 수 있나]({staffGuide})를 보세요.',
+      '여기 있는 모든 것은 Admin → **Manage members** 아래에 있습니다. Roster, Joining, **Ranks & points**의 포인트는 모더레이터의 업무입니다. Joining의 **Guests** 설정, **Ranks & points**의 랭크업과 랭크 규칙, 그리고 **Staff & roles**는 관리자만 할 수 있습니다. 관리 영역 전체에서 누가 무엇을 할 수 있는지는 [Staff roles: who can do what]({staffGuide})를 참고하세요.',
 
     roster: {
       title: '명단은 어디서 오나',
@@ -3329,7 +3329,7 @@ const ko: PartialGuideDict = {
         '**Source** 열은 각 자리가 어떻게 시작됐는지 알려 줍니다: **Clan sync**, **Added manually**, **Applied or self-reported** 중 하나입니다. **Last played**는 명단 동기화가 아니라 플러그인에서 옵니다.',
       note: {
         tag: '등급과 역할은 다릅니다',
-        body: '칩 옆의 드롭다운 두 개는 각각 게임 내 등급과 사이트 역할로 거릅니다. 등급은 게임이 보고한 그대로입니다. 사이트 역할은 admin이 **Staff & roles**에서 정한 것입니다. 한쪽이 다른 쪽을 바꾸는 일은 없습니다.',
+        body: '칩 옆의 두 드롭다운은 게임 내 랭크와 사이트 역할로 필터링합니다. 랭크는 게임이 보고하는 값입니다. 사이트 역할은 관리자가 **Staff & roles**에서 설정하거나, **Ranks & points** → **Roles from in-game ranks**의 규칙으로 설정합니다. 규칙은 특정 게임 내 랭크에 있는 모든 사람에게 사이트 역할을 줄 수 있으며, 자동으로 주거나 관리자가 승인하는 제안으로 줄 수 있습니다. 자동으로 준 역할은 랭크가 떨어지거나 사람이 떠나면 회수됩니다. 직접 준 역할은 규칙으로 바뀌지 않으며, 어떤 규칙도 누군가를 소유자로 만들지 않습니다.',
       },
     },
 
@@ -3456,7 +3456,7 @@ const ko: PartialGuideDict = {
       'Anvil의 클랜 역할(소유자, admin, 회계 담당, 관리자, 멤버), 각자 닿는 범위, 누군가를 관리자로 만드는 법, 누가 어떤 역할을 줄 수 있는지, 그리고 이벤트 하나만 맡는 직무.',
     eyebrow: 'Anvil · 소유자와 admin용',
     title: '스태프 역할: 누가 무엇을 할 수 있나',
-    dek: '역할은 다섯 개이고, 클랜마다 Admin → People → **Staff & roles**에서 정합니다. 여기서의 역할은 다른 클랜에서는 아무 의미가 없고, 누구도 자기와 같거나 더 높은 역할은 줄 수 없습니다. 이 페이지가 전체 지도입니다: 각 역할이 닿는 범위, 역할을 주는 법, 그리고 이벤트 하나만 맡는 직무.',
+    dek: '클랜별로 Admin → Manage members → **Staff & roles**에서 설정하는 다섯 가지 역할입니다. 여기서 주는 역할은 다른 클랜에서는 아무 효과가 없으며, 자신과 같거나 높은 역할은 누구도 줄 수 없습니다. 이 페이지는 전체 지도입니다. 각 역할이 닿는 범위, 주는 방법, 그리고 하나의 이벤트를 담당하는 업무가 정리되어 있습니다.',
     facts: [
       { strong: '클랜마다', rest: '여기서의 역할은 다른 곳에서 의미 없음' },
       { strong: '자기보다 아래', rest: '역할만 줄 수 있음' },
@@ -3491,7 +3491,7 @@ const ko: PartialGuideDict = {
         },
       ],
       outro:
-        'Staff & roles에서 역할 아래에 체크박스가 두 개 있고, admin보다 아래인 누구에게나(평범한 멤버 포함) 쓸 수 있습니다. **Can build bingo boards**는 모든 보드의 Tiles 탭과 Task library를 엽니다. **Can write guides**는 클랜 가이드를 쓸 수 있게 합니다. admin은 처음부터 둘 다 가지고 있습니다.',
+        'Staff & roles의 역할 아래에는 관리자 아래 모든 사람(일반 멤버 포함)을 위한 두 개의 상자가 있습니다. **Can build bingo boards**는 모든 보드의 Board 탭에 있는 **Edit**와 Task library를 열어 줍니다. **Can write guides**는 클랜 가이드를 쓸 수 있게 합니다. 관리자는 이미 둘 다 가지고 있습니다.',
     },
 
     assign: {
@@ -3499,13 +3499,13 @@ const ko: PartialGuideDict = {
       intro:
         '그 사람이 Discord로 로그인했고, 명단에 있는 캐릭터(멤버든 게스트든)를 연결해 둔 상태여야 합니다. 그다음:',
       steps: [
-        'Admin → **People** → **Staff & roles**를 엽니다.',
+        'Admin → **Manage members** → **Staff & roles**를 엽니다.',
         '목록은 **Staff**로 열립니다. **Members**나 **All accounts**로 바꾸고 이름을 검색하세요.',
         '**Role** 열에서 **Moderator: newcomers, roster, sign-ups, proofs**를 고릅니다. 고르는 즉시 저장됩니다.',
         '보드도 만들게 하려면 **Can build bingo boards**를 체크합니다.',
       ],
       outro:
-        '아직 로그인하지 않았나요? **Roster** 탭에서 그 사람의 캐릭터를 찾아 메뉴를 열고 **Set role**을 고르세요. 역할이 그 캐릭터에 저장됩니다. 그 사람이 처음 로그인해서 캐릭터를 연결할 때, 또는 Needs review에서 기다리는 중이라면 관리자가 승인할 때 역할을 받습니다.',
+        '아직 로그인하지 않았나요? **Roster** 탭에서 그 캐릭터를 찾아 메뉴를 열고 **Set role**을 고르세요. 역할은 캐릭터에 저장됩니다. 그 사람이 처음 로그인해 연결하면 받고, Joining에서 기다리는 중이라면 모더레이터가 승인할 때 받습니다. 게임 내 랭크가 사이트 역할을 주도록 할 수도 있습니다. **Ranks & points** → **Roles from in-game ranks** 아래에서 \'랭크가 Captain 이상일 때\' 같은 규칙으로 **Role on Anvil**을 설정할 수 있으며, **Give it automatically** 또는 **Ask me first** 중에서 고르면 됩니다. 자동 역할은 랭크가 떨어지거나 사람이 떠나면 회수되고, 직접 준 역할은 바뀌지 않으며, 어떤 규칙도 누군가를 소유자로 만들지 않습니다.',
       note: {
         tag: '역할 거두기',
         body: '역할을 **Member**로 되돌리세요. 누군가의 역할을 바꾸면 이 클랜 보드에서 맡던 보드 직무도 함께 사라지니(5단계 참고), 계속 맡겨야 한다면 나중에 다시 추가하세요.',
@@ -3564,7 +3564,7 @@ const ko: PartialGuideDict = {
         { area: '참가비: 확인(두 번째 서명)', cells: ['가능', '가능', '불가', '불가', '불가'] },
         { area: 'Discord 설정', cells: ['가능', '가능', '불가', '불가', '불가'] },
         { area: 'Discord에 게시', cells: ['가능', '가능', '불가', '불가', '불가'] },
-        { area: '클랜 설정: Profile, Features, Rules & scoring, Boosts', cells: ['가능', '가능', '불가', '불가', '불가'] },
+        { area: 'Settings: Profile, Features, Rules & scoring, Boosts', cells: ['가능', '가능', '불가', '불가', '불가'] },
         { area: '요금제와 결제', cells: ['가능', '가능', '불가', '불가', '불가'] },
         { area: '가이드', cells: ['쓰기', '쓰기', '읽기, 체크 시 쓰기', '읽기, 체크 시 쓰기', '체크 시 쓰기'] },
         { area: 'Activity log', cells: ['가능', '가능', '가능', '가능', '불가'] },
@@ -3619,7 +3619,7 @@ const ko: PartialGuideDict = {
         },
         {
           term: '돈에는 두 사람이 필요합니다',
-          body: '참가비에 확인이 필요할 때, 그 확인은 걷음으로 표시한 사람이 아닌 다른 admin이 해야 합니다. 참가비 하나에 확인이 몇 번 필요한지(0에서 5까지)는 **Clan settings** → **Rules & scoring** → **Fee sign-off**에서 정합니다. 돈을 다루는 admin이 혼자뿐이어도 별도 버튼으로 참가비를 강제로 마감할 수 있습니다.',
+          body: '요금에 확인이 필요할 때, 확인은 그 요금을 수금 완료로 표시한 사람과 다른 관리자가 해야 합니다. 요금에 필요한 확인 수(0~5)는 Admin → **Settings** → **Rules & scoring** → **Fee sign-off**에서 설정합니다. 돈을 다루는 사람이 혼자뿐인 관리자는, 별도의 버튼으로 요금을 강제로 닫을 수 있습니다.',
         },
         {
           term: '관리자가 할 수 없는 것',
@@ -3638,7 +3638,7 @@ const ko: PartialGuideDict = {
     log: {
       title: '활동 로그',
       body: [
-        '관리자 메뉴의 **Activity log**는 최근 200개의 변경 내역을 보여 주며, 모든 운영진이 읽을 수 있습니다: 가입, 탈퇴, 이름 변경, 인증, 소유권 이전, 주장 임명 및 해제, 참가 신청 승인 또는 거절, 참가비 확인, 기능 전환, 설정 변경. **Filter by event type**으로 범위를 좁힙니다.',
+        '**Activity log**는 **Settings** 아래의 탭으로, 최근 200개의 변경 사항을 나열하며 모든 스태프가 읽을 수 있습니다. 가입, 탈퇴, 이름 변경과 인증, 소유권 이전, 캡틴 임명과 해제, 가입 신청의 승인 또는 거절, 요금 확인, 기능 켜기와 끄기, 설정 변경이 기록됩니다. **Filter by event type**으로 범위를 좁힐 수 있습니다.',
         '중복 정리도 여기서 합니다. **Merge two members**는 중복 항목을 실제 멤버로 합치고, **Suspected renames**는 Anvil이 찾아낸 이름 변경 목록을 보여 주어 확인하거나 거절할 수 있게 합니다.',
       ],
     },
@@ -4089,7 +4089,7 @@ const ko: PartialGuideDict = {
       { strong: '일주일에 한 번', rest: '부스트를 옮길 수 있음' },
     ],
     footnote:
-      '멤버는 **Settings** → **Profile & look** → **Clan boosts**에서 부스트를 놓습니다. 클랜 스태프는 Admin → **Clan settings** → **Boosts**에서 레벨과 그 옵션을 봅니다. 등급 자체는 [Anvil Supporter: 등급과 혜택]({supporterGuide})을 보세요.',
+      '멤버는 **Settings** → **Profile & look** → **Clan boosts**에서 부스트를 배치합니다. 클랜 스태프는 Admin → **Settings** → **Boosts**에서 레벨과 그 옵션을 볼 수 있습니다. 등급 자체는 [Anvil Supporter: tiers and perks]({supporterGuide})를 참고하세요.',
 
     what: {
       title: '누가 부스트를 가지나',
@@ -4147,7 +4147,7 @@ const ko: PartialGuideDict = {
         '멤버는 클랜 페이지에서 진행 상황을 봅니다. 예를 들면 “5 of 8 to Level 2”. 레벨이 오른 클랜은 새 레벨을 바로 받습니다.',
       note: {
         tag: '일주일의 유예',
-        body: '부스트가 어떤 레벨 아래로 떨어지면, 클랜은 그 레벨의 혜택을 7일 동안 유지합니다. 끝나는 때는 Admin → Clan settings → Boosts에 나옵니다. 그 안에 멤버들이 다시 부스트하면 아무것도 바뀌지 않습니다.',
+        body: '부스트가 어떤 레벨 아래로 떨어지면, 클랜은 그 레벨의 혜택을 7일 동안 유지합니다. Admin → Settings → Boosts에서 언제 끝나는지 보여 줍니다. 기한 안에 멤버가 다시 부스트하면 아무것도 바뀌지 않습니다.',
       },
     },
 
@@ -4177,7 +4177,7 @@ const ko: PartialGuideDict = {
     colours: {
       title: '클랜 이름 색',
       intro:
-        '레벨 1부터 클랜 이름에 Anvil의 그라데이션이 입혀집니다. 소유자와 admin은 Admin → **Clan settings** → **Boosts** → **Clan name colours**에서 직접 고를 수 있습니다:',
+        '레벨 1부터 클랜 이름에 Anvil의 그라데이션이 적용됩니다. 소유자와 관리자는 Admin → **Settings** → **Boosts** → **Clan name colours**에서 직접 색을 고를 수 있습니다:',
       rows: [
         {
           term: '한 가지에서 네 가지 색',
@@ -4199,7 +4199,7 @@ const ko: PartialGuideDict = {
     staff: {
       title: '클랜 스태프를 위해',
       intro:
-        'Admin → **Clan settings** → **Boosts**는 소유자와 admin용입니다. 스태프가 멤버 대신 부스트를 놓을 수는 없습니다. 멤버가 직접 놓습니다.',
+        'Admin → **Settings** → **Boosts**는 소유자와 관리자를 위한 것입니다. 스태프는 멤버 대신 부스트를 배치할 수 없습니다. 멤버가 직접 배치합니다.',
       rows: [
         {
           term: '레벨',
@@ -4657,7 +4657,7 @@ const ko: PartialGuideDict = {
       "steps": [
         "호스트 클랜의 admin 이상 권한으로 **Format**을 **Clan vs clan**으로 설정합니다.",
         "다른 클랜을 주소로 초대합니다. 생성 양식에서 하거나, 나중에 대회의 **Clans** 페이지에서 할 수 있습니다.",
-        "초대받은 클랜의 owner 또는 admin이 **People** 페이지나 **Events** 목록에서 수락 또는 거절합니다. moderator는 할 수 없습니다. 수락하기 전까지는 그 클랜의 누구도 등록되지 않습니다.",
+        '초대받은 클랜의 소유자나 관리자가 자신의 **Manage members** 페이지나 **Events** 목록에서 수락하거나 거절합니다. 모더레이터는 할 수 없습니다. 수락되기 전까지는 그 클랜의 누구도 참가하지 않습니다.',
         "수락하면 누가 경기에 나갈지 정합니다. 로스터의 **All members**, 또는 직접 고른 **Selected people** 중에서 고를 수 있습니다. 같은 카드에서 나중에 바꿀 수 있습니다.",
       ],
       "body": [
