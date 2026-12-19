@@ -174,28 +174,39 @@ export async function dropReadings(accountId: number): Promise<void> {
 
 /**
  * Leave a name not on Anvil out of hiscores reading, or read it again. Leaving out drops the readings
- * at once and takes them out of any running Skill or Boss of the Week. Refuses an account on Anvil:
- * that person decides for themselves.
+ * at once and takes them out of this clan's running Skill or Boss of the Week. Refuses an account on
+ * Anvil (that person decides for themselves), and an account another clan also has on its live roster:
+ * one clan's staff can't wipe what another clan relies on.
  */
-export async function setHiscoresOptOut(accountId: number, leaveOut: boolean): Promise<'ok' | 'claimed' | 'missing'> {
+export async function setHiscoresOptOut(
+  accountId: number,
+  clanId: number,
+  leaveOut: boolean,
+): Promise<'ok' | 'claimed' | 'missing' | 'shared'> {
   // clan-scope: global -- one account, by id; the route checked the caller's seat in a clan holding it.
   const acct = await db.query.accounts.findFirst({ where: eq(accounts.id, accountId), columns: { id: true, claimedAt: true } });
   if (!acct) return 'missing';
   if (acct.claimedAt) return 'claimed';
-  // clan-scope: global -- the same account, by id.
+  // clan-scope: global -- this account's live seats in every clan, to see whether another clan holds it.
+  const seats = await db
+    .select({ id: clanMemberships.id, clanId: clanMemberships.clanId })
+    .from(clanMemberships)
+    .where(and(eq(clanMemberships.accountId, accountId), isNull(clanMemberships.leftAt)));
+  if (!seats.some((s) => s.clanId === clanId)) return 'missing';
+  if (seats.some((s) => s.clanId !== clanId)) return 'shared';
+  // clan-scope: global -- the same account, by id; only this clan holds it (checked above).
   await db.update(accounts).set({ hiscoresOptOutAt: leaveOut ? new Date().toISOString() : null }).where(eq(accounts.id, accountId));
   if (leaveOut) {
     await dropReadings(accountId);
-    // clan-scope: global -- a person asking to be left out is left out everywhere they are read.
-    const seatIds = (await db.select({ id: clanMemberships.id }).from(clanMemberships).where(eq(clanMemberships.accountId, accountId))).map((r) => r.id);
-    if (seatIds.length) {
-      const live = db.select({ id: weeklyCompetitions.id }).from(weeklyCompetitions).where(inArray(weeklyCompetitions.status, ['active', 'upcoming']));
-      // clan-scope: global -- this account's own seats' rows, in competitions still running.
-      await db
-        .update(weeklyParticipants)
-        .set({ optedOut: true })
-        .where(and(inArray(weeklyParticipants.clanMemberId, seatIds), inArray(weeklyParticipants.competitionId, live)));
-    }
+    const seatIds = seats.map((s) => s.id);
+    const live = db
+      .select({ id: weeklyCompetitions.id })
+      .from(weeklyCompetitions)
+      .where(inArray(weeklyCompetitions.status, ['active', 'upcoming']));
+    await db
+      .update(weeklyParticipants)
+      .set({ optedOut: true })
+      .where(and(inArray(weeklyParticipants.clanMemberId, seatIds), inArray(weeklyParticipants.competitionId, live)));
   }
   return 'ok';
 }

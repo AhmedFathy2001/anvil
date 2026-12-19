@@ -29,8 +29,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   const seat = await seatForRequest(request, seatId);
   if (!seat || isEventSeat(seat)) return NextResponse.json({ error: 'Member not found' }, { status: 404 });
 
-  const result = await setHiscoresOptOut(seat.accountId, body.leaveOut);
+  const result = await setHiscoresOptOut(seat.accountId, seat.clanId, body.leaveOut);
   if (result === 'missing') return NextResponse.json({ error: 'Member not found' }, { status: 404 });
+  if (result === 'shared') return NextResponse.json({ error: 'Another clan also has them on its roster. Ask Anvil staff on Discord to leave them out.' }, { status: 409 });
   if (result === 'claimed') return NextResponse.json({ error: 'They are on Anvil now and choose this themselves.' }, { status: 409 });
 
   db.insert(clanAuditLog)
