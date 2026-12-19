@@ -9,6 +9,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, clanMemberships, clanRecruitRequests, clans, userNotices, users } from '@/db/schema';
 import { accountTypeLabel } from '@/lib/accountType';
+import { directoryClans } from '@/lib/apexDirectory';
 import { mayJoinWith } from '@/lib/characterState';
 import { loadSheet, startTrial } from '@/lib/clanTrialsDb';
 import { discordRest, getBotCredentials } from '@/lib/discord-roles';
@@ -408,4 +409,75 @@ async function dmApplicant(clanId: number, userId: number, content: string): Pro
   const creds = await getBotCredentials(clanId);
   if (!creds) return;
   await sendDm(creds.botToken, u.discordId, { content: content.slice(0, 1900), allowed_mentions: { parse: [] } });
+}
+
+/** The person's main character with its checks, or null (one stats read, not one per character). */
+export async function mainCheckedCharacter(playerId: number): Promise<FitCharacter | null> {
+  const [a] = await db
+    .select({ id: accounts.id, accountType: accounts.accountType, verifiedAt: accounts.verifiedAt, provisional: accounts.provisional, verificationMethod: accounts.verificationMethod })
+    .from(accounts)
+    .where(and(eq(accounts.playerId, playerId), notErasedStandIn))
+    .orderBy(desc(accounts.isPrimary), accounts.id)
+    .limit(1);
+  if (!a || !mayJoinWith(a)) return null;
+  return (await fitCharacterOf(a.id)) ?? { accountType: a.accountType, totalLevel: 0, ehp: null, skills: {}, kc: {}, hasStats: false };
+}
+
+/** A member of no in-game clan (guest and event seats don't count). */
+export async function isClanless(playerId: number): Promise<boolean> {
+  const [seat] = await db
+    .select({ id: clanMemberships.id })
+    .from(clanMemberships)
+    .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
+    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .where(and(eq(accounts.playerId, playerId), isNull(clanMemberships.leftAt), eq(clanMemberships.kind, 'member'), sql`${clans.kind} <> 'creator'`))
+    .limit(1);
+  return !seat;
+}
+
+export interface RecruitDirectoryClan {
+  id: number;
+  slug: string;
+  name: string;
+  tagline: string | null;
+  members: number;
+  activeThisWeek: number;
+  settings: RecruitSettings;
+  mix: AccountMix | null;
+}
+
+let dirCache: { at: number; value: Promise<RecruitDirectoryClan[]> } | null = null;
+
+/**
+ * Listed in-game clans with their recruiting settings and mix, shared for a minute: the plugin's Look
+ * up asks for this every time someone opens Clans, and the directory read is several queries.
+ */
+export function recruitDirectory(): Promise<RecruitDirectoryClan[]> {
+  if (dirCache && Date.now() - dirCache.at < 60_000) return dirCache.value;
+  const value = (async () => {
+    const rows = (await directoryClans()).filter((r) => r.kind === 'clan' && r.id != null);
+    const ids = rows.map((r) => r.id as number);
+    if (!ids.length) return [];
+    const [mixes, settingRows] = await Promise.all([
+      clanMixes(ids),
+      // clan-scope: global -- the listed clans' own recruiting settings.
+      db
+        .select({ id: clans.id, recruiting: clans.recruiting, welcomeTypes: clans.welcomeTypes, requirements: clans.requirements, joinQuestions: clans.joinQuestions })
+        .from(clans)
+        .where(inArray(clans.id, ids)),
+    ]);
+    const settingsBy = new Map(settingRows.map((r) => [r.id, recruitSettingsOf(r)]));
+    return rows.map((r) => ({
+      id: r.id as number,
+      slug: r.slug,
+      name: r.name,
+      tagline: r.tagline ?? null,
+      members: r.members,
+      activeThisWeek: r.activeThisWeek,
+      settings: settingsBy.get(r.id as number) ?? { recruiting: false, welcomeTypes: [], requirements: {}, questions: [] },
+      mix: mixes.get(r.id as number) ?? null,
+    }));
+  })().catch(() => [] as RecruitDirectoryClan[]);
+  dirCache = { at: Date.now(), value };
+  return value;
 }
