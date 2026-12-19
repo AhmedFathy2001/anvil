@@ -2,17 +2,17 @@
  * What the RuneLite plugin does beyond filling tiles: the landing's answer to "why install it".
  *
  * Eight, so the grid is 2×4 or 4×2 with no ragged row (TileKinds' rule). Each line is something the
- * released plugin does today; keep it that way when a feature changes. Clips lead because they are
- * the one a streamer or a clan can show off.
+ * released plugin does today; keep it that way when a feature changes. Clips are not here: they
+ * come from the second plugin, Anvil Reel, which is behind the recording switch.
  */
 const FEATURES: { title: string; body: string }[] = [
   {
-    title: 'Clips of the big moments',
-    body: 'Record with OBS and the plugin keeps a clip of each big drop, posted with the drop for your clan or your stream.',
-  },
-  {
     title: 'A side panel that updates live',
     body: 'Standings, your team and the board change the moment something counts. Nothing to refresh.',
+  },
+  {
+    title: 'Raid room and wave times',
+    body: 'Raid rooms under a time in CoX, ToB and ToA, and how far you got in the Inferno, Colosseum or Doom.',
   },
   {
     title: 'Tiles pinned on screen',
