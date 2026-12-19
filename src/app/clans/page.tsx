@@ -6,7 +6,7 @@ import type { Metadata } from 'next';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, events, weeklyCompetitions } from '@/db/schema';
+import { clans, clans as clansTable, events, weeklyCompetitions } from '@/db/schema';
 import { directoryClans } from '@/lib/apexDirectory';
 import { isApexHost } from '@/lib/clanContext';
 import { verifyUser } from '@/lib/auth';
@@ -16,6 +16,8 @@ import ClanLookup, { type LookupClan } from '@/components/ClanLookup';
 import { CLANS_FAQ } from '@/lib/answers';
 import { JsonLd, faqLd } from '@/lib/jsonLd';
 import { clanBoostDisplays, type ClanBoostDisplay } from '@/lib/clanBoosts';
+import { clanMixes, myCheckedCharacters, myRecruitRequests, recruitSettingsOf } from '@/lib/recruit';
+import { checkFit, requirementLine } from '@/lib/recruitRules';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,6 +77,25 @@ export default async function ClansPage() {
   // Clan tenure (lib/clanTenure): decoration, so a failed read is no badges.
   const tenure = await clanTenureBadges(rows.map((r) => r.id).filter((x): x is number => x != null)).catch(() => new Map());
 
+  // RECRUITING (lib/recruit): each clan's account-type mix (counts only), what it takes and asks, and
+  // for a signed-in viewer how their main character fits and where their requests stand.
+  const clanIds = rows.filter((r) => r.kind === 'clan' && r.id != null).map((r) => r.id as number);
+  const [mixes, recruitRows, chars, asks] = await Promise.all([
+    clanMixes(clanIds).catch(() => new Map()),
+    clanIds.length
+      ? db
+          .select({ id: clansTable.id, recruiting: clansTable.recruiting, welcomeTypes: clansTable.welcomeTypes, requirements: clansTable.requirements, joinQuestions: clansTable.joinQuestions })
+          .from(clansTable)
+          .where(inArray(clansTable.id, clanIds))
+      : Promise.resolve([]),
+    session?.playerId ? myCheckedCharacters(session.playerId).catch(() => []) : Promise.resolve([]),
+    session?.playerId ? myRecruitRequests(session.playerId).catch(() => new Map()) : Promise.resolve(new Map()),
+  ]);
+  const settingsBy = new Map(recruitRows.map((r) => [r.id, recruitSettingsOf(r)]));
+  const main = chars.find((c) => c.isMain) ?? chars[0] ?? null;
+  // In no in-game clan as a member: Clan Hall leads with clans to ask, fits first.
+  const clanless = !!session && !mine.some((c) => c.seat === 'member' && c.clanKind !== 'creator');
+
   const clans: LookupClan[] = rows.map((r) => ({
     slug: r.slug,
     name: r.name,
@@ -102,13 +123,40 @@ export default async function ClansPage() {
     boostNameStyle: r.kind === 'clan' && r.id != null ? (boosts.get(r.id)?.nameStyle ?? null) : null,
     recruitingLine: r.kind === 'clan' && r.id != null ? (boosts.get(r.id)?.recruitingLine ?? null) : null,
     tenure: r.id != null ? (tenure.get(r.id) ?? null) : null,
+    ...recruitBits(r.id),
   }));
+
+  function recruitBits(id: number | null | undefined): Partial<LookupClan> {
+    const st = id != null ? settingsBy.get(id) : undefined;
+    if (id == null || !st) return {};
+    const ask = asks.get(id);
+    return {
+      mix: mixes.get(id) ?? null,
+      welcomeTypes: st.welcomeTypes,
+      plays: st.requirements.plays ?? [],
+      reqLine: requirementLine(st.welcomeTypes, st.requirements),
+      region: [st.requirements.region, st.requirements.timezone].filter(Boolean).join(', ') || null,
+      fit: main ? checkFit(main.fit, st.welcomeTypes, st.requirements) : null,
+      ask: ask ? { status: ask.status, staffReply: ask.staffReply } : null,
+    };
+  }
 
   return (
     // One root with the page first: Next scrolls a navigation to the segment's first element, and a
     // leading invisible <script> sent it to the questions at the foot instead of the top.
     <div>
-      <ClanLookup clans={clans} />
+      <ClanLookup
+        clans={clans}
+        viewer={
+          session
+            ? {
+                signedIn: true,
+                clanless,
+                main: main ? { rsn: main.rsn, typeLabel: main.typeLabel, totalLevel: main.fit.hasStats ? main.fit.totalLevel : null } : null,
+              }
+            : { signedIn: false, clanless: false, main: null }
+        }
+      />
       {/* For searches more than for members: quiet, below the directory, every answer in the HTML. */}
       <section aria-label="About clans" className="mx-auto mt-16 grid w-full max-w-5xl gap-6 border-t border-card-border pt-8 sm:grid-cols-3">
         {CLANS_FAQ.map((f) => (
