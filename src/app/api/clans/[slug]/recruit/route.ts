@@ -8,7 +8,7 @@ import { isBannedFromClan } from '@/lib/clanBans';
 import { resolveClanBySlug } from '@/lib/clanContext';
 import { rateLimitByKey } from '@/lib/rate-limit';
 import { askToJoin, myCheckedCharacters, myRecruitRequests, recruitSettingsOf, withdrawRequest } from '@/lib/recruit';
-import { checkFit } from '@/lib/recruitRules';
+import { checkFit, typeRefusal } from '@/lib/recruitRules';
 
 /**
  * Asking to join a recruiting clan (lib/recruit), from /clans and the plugin's "Ask to join on Anvil".
@@ -71,10 +71,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
 
   const body = await request.json().catch(() => null);
   const accountId = Number(body?.accountId);
+  // Only the signed-in person's own proven characters (myCheckedCharacters reads by their player id),
+  // so an id belonging to somebody else is simply not found.
   const chars = await myCheckedCharacters(session.playerId);
-  if (!chars.some((c) => c.id === accountId)) {
+  const chosen = chars.find((c) => c.id === accountId);
+  if (!chosen) {
     return NextResponse.json({ error: chars.length ? 'Pick one of your characters.' : 'Link and verify a character first, in Settings.' }, { status: 400 });
   }
+  // The clan's welcome types are a rule, not a hint. An unknown type goes through; staff see it as unknown.
+  const refused = typeRefusal(found.settings.welcomeTypes, chosen.accountType);
+  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
   const out = await askToJoin({
     clan: { id: found.ctx.id, name: found.ctx.name, slug: found.ctx.slug, kind: found.ctx.kind },
     playerId: session.playerId,

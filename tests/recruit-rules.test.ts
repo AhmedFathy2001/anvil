@@ -20,6 +20,7 @@ import {
   NO_FILTERS,
   requirementLine,
   welcomeTypeOf,
+  typeRefusal,
   type FitCharacter,
 } from '../src/lib/recruitRules.ts';
 
@@ -135,4 +136,12 @@ test('filters', () => {
   assert.equal(matchesFilters({ ...clan, fit: null }, { ...NO_FILTERS, meets: true }), false);
   assert.equal(fitRank(clan), 0);
   assert.equal(fitRank({ recruiting: false, fit }), 2);
+});
+
+test('type refusal: welcome list enforced, unknown let through', () => {
+  assert.equal(typeRefusal([], 'ironman'), null);
+  assert.equal(typeRefusal(['mains'], 'normal'), null);
+  assert.equal(typeRefusal(['mains'], 'ironman'), "This clan isn't taking ironman accounts right now.");
+  assert.equal(typeRefusal(['ironman'], 'hardcore_group'), "This clan isn't taking group iron accounts right now.");
+  assert.equal(typeRefusal(['ironman'], null), null);
 });

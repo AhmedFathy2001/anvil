@@ -180,6 +180,17 @@ export function welcomes(welcome: readonly WelcomeType[], t: WelcomeType): boole
   return welcome.length === 0 || welcome.includes(t);
 }
 
+/**
+ * Why a clan refuses this character's type, or null when it may ask. An unknown type (the plugin has
+ * not said) is let through: staff see the check as unknown and decide.
+ */
+export function typeRefusal(welcome: readonly WelcomeType[], accountType: string | null | undefined): string | null {
+  if (welcome.length === 0) return null;
+  const t = welcomeTypeOf(accountType);
+  if (!t || welcome.includes(t)) return null;
+  return `This clan isn't taking ${TYPE_SINGULAR[t].toLowerCase()} accounts right now.`;
+}
+
 export interface MixPart {
   type: WelcomeType;
   count: number;
