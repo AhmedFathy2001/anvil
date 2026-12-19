@@ -1004,7 +1004,7 @@ export function PluginPostsPanel({ initial, recording = true }: { initial: Emiss
         </p>
         <PrefRow
           title="Share my clips with my clan"
-          hint="Posts your OBS videos to your clan's clips channel when it has one. Otherwise they go to your own webhooks that take clips, and with neither they stay on your computer."
+          hint="Posts your OBS videos to your clan's clips channel when it has one. Otherwise they go to your own webhooks that take clips. With neither, they're saved to Your clips on your Anvil profile."
         >
           <Switch checked={p.clips.share} onChange={(v) => saveClips({ share: v })} disabled={busy || !p.clips.on || !p.clips.obs} label="Share my clips with my clan" />
         </PrefRow>

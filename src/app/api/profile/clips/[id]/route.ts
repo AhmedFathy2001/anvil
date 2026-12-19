@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clips } from '@/db/schema';
@@ -9,7 +9,8 @@ import { freshClipUrl } from '@/lib/clipFeed';
 export const dynamic = 'force-dynamic';
 
 /**
- * GET /api/profile/clips/:id — one of the caller's posted clips, as a redirect to its video.
+ * GET /api/profile/clips/:id — one of the caller's own clips (posted, or kept on the site with nowhere to
+ * post), as a redirect to its video.
  *
  * The site's own copy (lib/clipStorage) when it kept one. Older clips live only in Discord, whose
  * attachment links expire after about a day. So each
@@ -24,8 +25,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const clip = await db.query.clips.findFirst({ where: and(eq(clips.id, id), eq(clips.userId, session.userId), eq(clips.status, 'posted'), isNull(clips.removedAt)) });
-  if (!clip?.messageId) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const clip = await db.query.clips.findFirst({ where: and(eq(clips.id, id), eq(clips.userId, session.userId), inArray(clips.status, ['posted', 'kept']), isNull(clips.removedAt)) });
+  // A kept clip has no Discord message: only the site's own copy.
+  if (!clip || (!clip.messageId && !clip.videoKey && !clip.videoExpiredAt)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   if (clip.videoExpiredAt && !clip.videoKey) return NextResponse.json({ error: 'This clip’s video has expired.', expired: true }, { status: 404 });
   const url = await freshClipUrl(clip);

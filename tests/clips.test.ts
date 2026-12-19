@@ -141,7 +141,12 @@ test('a new clip: replay-only with OBS off, else an upload when it has somewhere
   assert.equal(newClipStatus({ obs: false }, true), 'replay');
   assert.equal(newClipStatus({ obs: false }, false), 'replay');
   assert.equal(newClipStatus({ obs: true }, true), 'pending');
-  assert.equal(newClipStatus({ obs: true }, false), 'local');
+  // Nowhere to post: still an upload, kept on the site on their profile ('kept' once it comes).
+  assert.equal(newClipStatus({ obs: true }, false), 'pending');
+  assert.equal(newClipStatus({ obs: true }, false, true), 'pending');
+  // Only a site with no clip storage leaves it on the player's PC.
+  assert.equal(newClipStatus({ obs: true }, false, false), 'local');
+  assert.equal(newClipStatus({ obs: true }, true, false), 'pending');
   // Replay-only clips count toward the allowance like any other.
   assert.equal(countsTowardLimit({ status: 'replay', createdAt: NOW - CLIP_WINDOW_MS + 1 }, NOW), true);
 });
@@ -308,6 +313,7 @@ test('only real clips count: a pending one whose upload never came stops countin
   assert.equal(countsTowardLimit({ status: 'posted', createdAt: ago(9) }, NOW), true);
   assert.equal(countsTowardLimit({ status: 'posting', createdAt: ago(9) }, NOW), true);
   assert.equal(countsTowardLimit({ status: 'local', createdAt: ago(9) }, NOW), true);
+  assert.equal(countsTowardLimit({ status: 'kept', createdAt: ago(9) }, NOW), true);
   assert.equal(countsTowardLimit({ status: 'pending', createdAt: NOW - CLIP_PENDING_GRACE_MS + 1000 }, NOW), true);
   assert.equal(countsTowardLimit({ status: 'pending', createdAt: NOW - CLIP_PENDING_GRACE_MS }, NOW), false);
   assert.equal(countsTowardLimit({ status: 'failed', createdAt: NOW }, NOW), false);

@@ -168,7 +168,8 @@ export interface ClipPostState {
  *
  * A clip ordered with OBS on ('pending') waits {@link OBS_GRACE_MS}; with OBS off ('replay') there is
  * no clip to wait for. Either needs its scene replay (the link goes there). Never waits on a render.
- * A clip whose OBS upload claimed it ('posting', 'posted' via OBS) is the OBS clip's alone.
+ * A clip whose OBS upload claimed it ('posting', 'posted' via OBS) is the OBS clip's alone, and one kept
+ * on the site with nowhere to post ('kept') never posts.
  */
 export function clipPostPlan(c: ClipPostState, now: number): 'wait' | 'post' | 'poster' | 'attach' | 'none' {
   if (c.status === 'posting') return 'wait';
@@ -181,7 +182,8 @@ export function clipPostPlan(c: ClipPostState, now: number): 'wait' | 'post' | '
   const fresh = now - c.createdAt <= POST_MAX_AGE_MS;
   if (c.status === 'pending') {
     if (!obsGraceOver(c.createdAt, now)) return 'wait';
-    return c.hasTape && fresh ? 'post' : 'none';
+    // Tried already and found nowhere to post (postVia 'none'): its OBS upload, if it comes, keeps it on their profile.
+    return c.hasTape && fresh && c.postVia == null ? 'post' : 'none';
   }
   // A replay-only clip is posted once: a try that found nowhere to go (or failed) marks it ('none').
   if (c.status === 'replay') return c.hasTape && c.postVia == null && fresh ? 'post' : 'none';

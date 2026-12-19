@@ -281,6 +281,12 @@ Distinct failures the plugin is expected to surface rather than swallow: `501` (
 has no clips channel configured), `413` (too big to post anywhere), `502` (Discord refused).
 Rate limit is 6/min per token holder.
 
+Token mode (`payload_json` `{ token }`, a clip the site ordered): with nowhere to post (no clan clips
+channel shared to, no webhook of the player's that takes clips), the site keeps the video on the
+player's profile (Your clips) and answers `200 { ok: true, posted: false, kept: true }`. `204` only
+when there is nowhere to post and the site keeps no clips at all (no clip storage); the plugin keeps
+the file. `507`: the player's clip storage is full, the plugin keeps the file.
+
 A plugin keeps both fallbacks: the user-pasted webhook when a site lacks this capability,
 and local-only when there is neither.
 

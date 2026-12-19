@@ -41,7 +41,33 @@ after(async () => {
   await dropDatabase(DB);
 });
 
-test('clanless: a clip with nowhere to post is kept local; a retried push orders nothing again', async () => {
+test('clanless: a clip with nowhere to post gets an upload token when the site keeps clips', async () => {
+  const was = process.env.S3_CLIPS_BUCKET;
+  process.env.S3_CLIPS_BUCKET = 'clips-test';
+  try {
+    const who = await person();
+    const now = Date.now();
+    const first = await store.clipsForPush({ ...who, clanId: null, prefs: ON, candidates: [moment('k1', now - 1000)], now });
+    assert.equal(first.clips.length, 1);
+    assert.equal(typeof first.clips[0].token, 'string', 'kept on their profile: the video comes up');
+    const [row] = await db.select().from(s.clips).where(eq(s.clips.userId, who.userId));
+    assert.equal(row.status, 'pending');
+  } finally {
+    if (was == null) delete process.env.S3_CLIPS_BUCKET;
+    else process.env.S3_CLIPS_BUCKET = was;
+  }
+});
+
+test('clanless with no clip storage: a clip with nowhere to post is kept local; a retried push orders nothing again', async (t) => {
+  const was = process.env.S3_CLIPS_BUCKET;
+  const env = process.env as Record<string, string | undefined>;
+  const node = env.NODE_ENV;
+  delete process.env.S3_CLIPS_BUCKET;
+  env.NODE_ENV = 'production';
+  t.after(() => {
+    if (was != null) process.env.S3_CLIPS_BUCKET = was;
+    env.NODE_ENV = node;
+  });
   const who = await person();
   const now = Date.now();
   const first = await store.clipsForPush({ ...who, clanId: null, prefs: ON, candidates: [moment('p1', now - 1000)], now });

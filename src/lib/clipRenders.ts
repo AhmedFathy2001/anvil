@@ -429,15 +429,16 @@ async function postWithoutObs(clip: Clip, render: ClipRender | null, tape: TapeR
   const claimed = await db
     .update(clips)
     .set({ status: 'posting', postVia: 'render' })
-    .where(and(eq(clips.id, clip.id), eq(clips.status, was), was === 'replay' ? isNull(clips.postVia) : sql`true`))
+    .where(and(eq(clips.id, clip.id), eq(clips.status, was), isNull(clips.postVia)))
     .returning({ id: clips.id });
   if (!claimed.length) return 'none';
-  // Nothing posted: an OBS-on clip ends as the OBS flow ends one ('local' with nowhere to go, 'failed'
-  // when Discord refused); a replay-only clip goes back to being one, marked as tried.
+  // Nothing posted. An OBS-on clip with nowhere to go waits on for its OBS upload, marked as tried (the
+  // upload keeps it on their profile, lib/clipStore 'kept'); 'failed' when Discord refused. A replay-only
+  // clip goes back to being one, marked as tried.
   const undo = (failed: boolean) =>
     db
       .update(clips)
-      .set(was === 'pending' ? { status: failed ? 'failed' : 'local', postVia: null } : { status: 'replay', postVia: 'none' })
+      .set(was === 'pending' ? (failed ? { status: 'failed', postVia: null } : { status: 'pending', postVia: 'none' }) : { status: 'replay', postVia: 'none' })
       .where(eq(clips.id, clip.id));
   try {
     const prefs = (await getNotifyPrefs(clip.userId)).clips;
@@ -613,7 +614,7 @@ export async function runClipRenderSweep(now = Date.now()): Promise<{ gaveUp: nu
         gte(clips.createdAt, since),
         hasTape,
         sql`(
-          (${clips.status} = 'pending' and ${clips.createdAt} <= ${new Date(now - OBS_GRACE_MS)} and ${clips.createdAt} >= ${postSince})
+          (${clips.status} = 'pending' and ${clips.postVia} is null and ${clips.createdAt} <= ${new Date(now - OBS_GRACE_MS)} and ${clips.createdAt} >= ${postSince})
           or (${clips.status} = 'replay' and ${clips.postVia} is null and ${clips.createdAt} >= ${postSince})
           or (${clips.status} = 'posted' and ${clips.postVia} = 'render' and (
             exists (select 1 from "clip_renders" r where r."clip_id" = "clips"."id" and r."status" = 'done' and r."attached_at" is null)
@@ -653,7 +654,7 @@ export async function runClipRenderSweep(now = Date.now()): Promise<{ gaveUp: nu
         and(
           isNotNull(clipReplays.uploadedAt),
           gte(clipReplays.uploadedAt, new Date(now - 60 * 60_000)),
-          inArray(clips.status, ['pending', 'posting', 'posted', 'local', 'replay']),
+          inArray(clips.status, ['pending', 'posting', 'posted', 'kept', 'local', 'replay']),
           sql`not exists (select 1 from "clip_renders" r where r."clip_id" = "clips"."id")`,
         ),
       )
