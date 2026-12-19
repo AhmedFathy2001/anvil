@@ -154,6 +154,8 @@ export interface PublicClanActivity {
   week: { top: { rsn: string; hours: number }[]; activeThisWeek: number };
   /** What its members did lately: pets, log slots, 99s, maxes (lib/clanMoments). */
   moments: Moment[];
+  /** Invited-only boards a stranger can't open, so the banner's race leaves them out too. */
+  hiddenBoards: number[];
 }
 
 // Keyed by lib/weeklyCards WeeklyKind. (Upper-case keys here never matched, so every week read "Competition".)
@@ -239,5 +241,6 @@ export async function publicClanActivity(clanId: number, now = new Date()): Prom
     // owner (lib/rosterVisibility); the active count still covers everyone.
     week: { top: withoutHiddenRows(analytics?.topWeek ?? [], banned).slice(0, 5), activeThisWeek: analytics?.activeThisWeek ?? 0 },
     moments: withoutHiddenRows(moments, banned),
+    hiddenBoards: [...hidden],
   };
 }
