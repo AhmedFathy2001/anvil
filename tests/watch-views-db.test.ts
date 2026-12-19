@@ -107,9 +107,9 @@ test('POST /api/views: once per viewer per day, never the owner, a bot, a bounce
 
   await postView(watched, { ip: '10.0.3.1' });
   await postView(watched, { ip: '10.0.3.1' });
-  await postView(watched, { ip: '10.0.3.2' });
+  await postView(watched, { ip: '10.0.5.1' });
   const anon = (await rowsOf('clip', id)).filter((r) => r.viewer.startsWith('a'));
-  assert.equal(anon.length, 2, 'two addresses, two views; one address twice, one');
+  assert.equal(anon.length, 2, 'two networks, two views; one network twice, one');
   assert.ok(anon.every((r) => !r.viewer.includes('10.0.3')), 'no address is stored');
 
   await postView(watched, { userId: owner.userId, ip: '10.0.4.1' });
@@ -119,6 +119,24 @@ test('POST /api/views: once per viewer per day, never the owner, a bot, a bounce
   await postView({ t: t.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A')), ms: 8_000 }, { ip: '10.0.4.5' });
   await postView({ t: cv.viewTicket('clip', id, owner.userId, Date.now() - 13 * 60 * 60_000), ms: 8_000 }, { ip: '10.0.4.6' });
   assert.equal((await rowsOf('clip', id)).length, 3, 'owner, bot, no browser, bounce, forged and stale tickets add nothing');
+  assert.equal(await cv.viewTotal('clip', id), 3);
+});
+
+test('one network rotating its browser name counts once; people signed in behind it each count', async () => {
+  const owner = await person();
+  const id = await streamClip(owner, 'public', null);
+  const watched = { t: cv.viewTicket('clip', id, owner.userId), ms: 8_000 };
+  for (let i = 0; i < 6; i++) {
+    await postView(watched, { ip: '10.0.7.1', ua: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${120 + i}.0 Safari/537.36` });
+  }
+  assert.equal((await rowsOf('clip', id)).length, 1, 'six browser names from one IP are one view');
+  await postView(watched, { ip: '10.0.7.200', ua: CHROME });
+  assert.equal((await rowsOf('clip', id)).length, 1, 'another address in the same /24 is the same network: still one view');
+  const a = await person();
+  const b = await person();
+  await postView(watched, { userId: a.userId, ip: '10.0.7.1' });
+  await postView(watched, { userId: b.userId, ip: '10.0.7.1' });
+  assert.equal((await rowsOf('clip', id)).length, 3, 'two people signed in on the same network are two more');
   assert.equal(await cv.viewTotal('clip', id), 3);
 });
 

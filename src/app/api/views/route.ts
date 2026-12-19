@@ -50,7 +50,6 @@ export async function POST(request: Request) {
   const viewer = viewerKey({
     userId,
     ip: getClientIp(request),
-    ua: ua ?? '',
     day: viewDay(now),
     secret,
   });

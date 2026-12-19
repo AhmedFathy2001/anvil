@@ -2,8 +2,11 @@
 // read it bare.
 //
 // WHAT COUNTS. One view per viewer per item per UTC day. A signed-in viewer is their user id; anyone else
-// is a hash of their address and browser under a salt that is derived fresh for each day from a server
-// secret, so no address is stored and Tuesday's hash can't be matched to Monday's. The owner opening
+// is a hash of their network (the /24 of an IPv4 address, the /64 of an IPv6 one) under a salt derived
+// fresh for each day from a server secret, so no address is stored and Tuesday's hash can't be matched to
+// Monday's. The browser name is left out on purpose: it is the caller's to change, so keying on it would let
+// one machine count again and again by rotating it. One network is one anonymous view per item per day;
+// people signed in behind the same network each count, by user id. The owner opening
 // their own item never counts, nor a crawler, nor a page left open for less than VIEW_MIN_WATCH_MS.
 //
 // WHO MAY COUNT. A watch page that has already decided this viewer may watch the item hands its browser a
@@ -13,6 +16,7 @@
 // were never shown.
 
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { isIPv6 } from 'node:net';
 
 import { VIEW_MIN_WATCH_MS } from './contentViewLabels.ts';
 
@@ -78,13 +82,31 @@ export function readViewToken(secret: string, token: unknown, now: number): View
 }
 
 /**
- * Who this viewer is for today's count: 'u<id>' signed in; otherwise 'a' + a hash of address and
- * browser under today's salt (derived from the secret and the day, never stored).
+ * The network an address belongs to, for counting: the /24 of IPv4 (IPv4-mapped IPv6 included), the /64 of
+ * IPv6. Anything unreadable is one shared bucket, so a junk header can't mint fresh viewers.
  */
-export function viewerKey(v: { userId: number | null; ip: string; ua: string; day: string; secret: string }): string {
+export function ipBucket(ip: string): string {
+  const raw = (ip || '').trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+  const v4 = /^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/.exec(raw);
+  if (v4) return `${v4[1]}.${v4[2]}.${v4[3]}.0/24`;
+  if (isIPv6(raw)) {
+    const [head, tail = ''] = raw.split('::');
+    const left = head ? head.split(':') : [];
+    const right = raw.includes('::') && tail ? tail.split(':') : [];
+    const groups = raw.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+    return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+  }
+  return 'unknown';
+}
+
+/**
+ * Who this viewer is for today's count: 'u<id>' signed in; otherwise 'a' + a hash of their network
+ * (ipBucket) under today's salt (derived from the secret and the day, never stored). Not the browser name.
+ */
+export function viewerKey(v: { userId: number | null; ip: string; day: string; secret: string }): string {
   if (v.userId != null) return `u${v.userId}`;
   const salt = createHmac('sha256', `${v.secret}:view-salt`).update(v.day).digest();
-  return `a${createHash('sha256').update(salt).update(v.ip).update('\n').update(v.ua).digest('base64url').slice(0, 32)}`;
+  return `a${createHash('sha256').update(salt).update(ipBucket(v.ip)).digest('base64url').slice(0, 32)}`;
 }
 
 /** Crawlers, link unfurlers, scripts and headless browsers: not viewers. No browser name at all is one too. */

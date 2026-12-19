@@ -21,7 +21,7 @@ import {
   streamTitle,
   type TrendCandidate,
 } from '../src/lib/watchBrowseRules.ts';
-import { compactCount, dayBefore, isBotAgent, readViewToken, signViewToken, VIEW_MIN_WATCH_MS, viewCounts, viewDay, viewerKey, viewsLabel } from '../src/lib/contentViewRules.ts';
+import { compactCount, dayBefore, isBotAgent, readViewToken, signViewToken, VIEW_MIN_WATCH_MS, viewCounts, viewDay, viewerKey, viewsLabel, ipBucket } from '../src/lib/contentViewRules.ts';
 
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const DAY = 86_400_000;
@@ -142,11 +142,19 @@ test('a view ticket holds only with its signature and until it runs out', () => 
 });
 
 test('who a viewer is for the day: their user id, else a hash that changes every day and holds no address', () => {
-  assert.equal(viewerKey({ userId: 5, ip: '1.2.3.4', ua: CHROME, day: '2026-12-19', secret: SECRET }), 'u5');
-  const today = viewerKey({ userId: null, ip: '1.2.3.4', ua: CHROME, day: '2026-12-19', secret: SECRET });
-  const again = viewerKey({ userId: null, ip: '1.2.3.4', ua: CHROME, day: '2026-12-19', secret: SECRET });
-  const tomorrow = viewerKey({ userId: null, ip: '1.2.3.4', ua: CHROME, day: '2026-12-20', secret: SECRET });
-  const other = viewerKey({ userId: null, ip: '1.2.3.5', ua: CHROME, day: '2026-12-19', secret: SECRET });
+  assert.equal(viewerKey({ userId: 5, ip: '1.2.3.4', day: '2026-12-19', secret: SECRET }), 'u5');
+  const today = viewerKey({ userId: null, ip: '1.2.3.4', day: '2026-12-19', secret: SECRET });
+  const again = viewerKey({ userId: null, ip: '1.2.3.4', day: '2026-12-19', secret: SECRET });
+  const tomorrow = viewerKey({ userId: null, ip: '1.2.3.4', day: '2026-12-20', secret: SECRET });
+  const sameNet = viewerKey({ userId: null, ip: '1.2.3.5', day: '2026-12-19', secret: SECRET });
+  const other = viewerKey({ userId: null, ip: '1.2.4.4', day: '2026-12-19', secret: SECRET });
+  assert.equal(today, sameNet, 'one /24 is one anonymous viewer');
+  assert.equal(ipBucket('::ffff:1.2.3.9'), '1.2.3.0/24');
+  assert.equal(ipBucket('2001:db8:aa:bb:1:2:3:4'), '2001:db8:aa:bb::/64');
+  assert.equal(ipBucket('2001:db8:aa:bb::9'), ipBucket('[2001:db8:aa:bb:ffff::1]'));
+  assert.notEqual(ipBucket('2001:db8:aa:bc::1'), ipBucket('2001:db8:aa:bb::1'));
+  assert.equal(ipBucket('2001:db8::1'), '2001:db8:0:0::/64');
+  assert.equal(ipBucket('nonsense'), 'unknown');
   assert.equal(today, again);
   assert.notEqual(today, tomorrow);
   assert.notEqual(today, other);
