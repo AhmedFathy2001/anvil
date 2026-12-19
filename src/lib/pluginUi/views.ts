@@ -455,16 +455,17 @@ async function lookupClansView(request: Request): Promise<View> {
         null),
     mix: c.mix,
   });
+  // Taking members, the ones the viewer meets first (an iron sees iron-friendly clans first).
   const fits = withFit
-    .filter((x) => x.c.settings.recruiting && (!main || x.fit?.meets))
-    .sort((a, b) => fitRank({ recruiting: true, fit: a.fit }) - fitRank({ recruiting: true, fit: b.fit }) || b.c.activeThisWeek - a.c.activeThisWeek)
+    .filter((x) => x.c.settings.recruiting)
+    .sort((a, b) => fitRank({ recruiting: true, fit: a.fit }) - fitRank({ recruiting: true, fit: b.fit }) || b.c.activeThisWeek - a.c.activeThisWeek || b.c.members - a.c.members)
     .slice(0, 5);
   const taken = new Set(fits.map((x) => x.c.id));
   const active = withFit
-    .filter((x) => !taken.has(x.c.id) && x.c.activeThisWeek > 0)
-    .sort((a, b) => b.c.activeThisWeek - a.c.activeThisWeek)
+    .filter((x) => !taken.has(x.c.id) && x.c.members > 0)
+    .sort((a, b) => b.c.activeThisWeek - a.c.activeThisWeek || b.c.members - a.c.members)
     .slice(0, 5);
-  return { ui: lookupClansUi(fits.map(toRow), active.map(toRow), { checked: !!main }) };
+  return { ui: lookupClansUi(fits.map(toRow), active.map(toRow), { checked: !!fits[0]?.fit?.meets }) };
 }
 
 /** Look up's Players before anything is typed: your clan's busiest this week, then the top of Anvil. */

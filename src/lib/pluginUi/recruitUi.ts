@@ -97,9 +97,11 @@ export function clanRecruitUi(r: {
   const known = r.mix && r.mix.known > 0 ? `${mixLine(r.mix)} (from ${r.mix.known} of ${r.mix.total})` : null;
   const fitLine = r.fit
     ? r.fit.lines.length === 0
-      ? { ok: true, text: 'Asks for nothing in particular' }
-      : { ok: r.fit.meets, text: r.fit.lines.map((l) => l.text).join(', ') }
+      ? { ok: true as boolean | null, text: 'Asks for nothing in particular' }
+      : { ok: r.fit.meets ? true : r.fit.lines.some((l) => l.ok === false) ? false : null, text: r.fit.lines.map((l) => l.text).join(', ') }
     : null;
+  const fitHead = (ok: boolean | null) => (ok ? 'You meet it' : ok === false ? 'Not yet' : 'Anvil can’t tell yet');
+  const fitColor = (ok: boolean | null) => (ok ? GREEN : ok === false ? CORAL : 'muted');
   return section(
     [
       row(title(r.recruiting ? 'Taking members' : 'Not taking members'), undefined, undefined),
@@ -107,8 +109,8 @@ export function clanRecruitUi(r: {
       known ? small(known, 'muted', { wrap: CARD_W }) : null,
       fitLine
         ? row(
-            icon({ glyph: fitLine.ok ? 'check' : 'close', w: 10, h: 10, color: fitLine.ok ? GREEN : CORAL }),
-            col([text(fitLine.ok ? 'You meet it' : 'Not yet', fitLine.ok ? GREEN : CORAL, { font: 'small' }), small(fitLine.text, 'muted', { wrap: CARD_W })], { gap: 1 }),
+            fitLine.ok === null ? undefined : icon({ glyph: fitLine.ok ? 'check' : 'close', w: 10, h: 10, color: fitColor(fitLine.ok) }),
+            col([text(fitHead(fitLine.ok), fitColor(fitLine.ok), { font: 'small' }), small(fitLine.text, 'muted', { wrap: CARD_W })], { gap: 1 }),
             undefined,
             { gap: 6 },
           )

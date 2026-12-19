@@ -522,8 +522,8 @@ function RecruitCard({ clan, viewer, onAsk }: { clan: LookupClan; viewer: Lookup
         )}
         <div className="mt-auto flex flex-wrap items-center gap-2 text-[12.5px]">
           {clan.reqLine ? (
-            <span className={fit ? (fit.meets ? 'text-[#86e0b4]' : 'text-[#ff9b8f]') : 'text-text-muted'}>
-              {fit ? (fit.meets ? '✓ You meet: ' : '✕ ') : 'Asks for: '}
+            <span className={fit?.meets ? 'text-[#86e0b4]' : fit?.lines.some((l) => l.ok === false) ? 'text-[#ff9b8f]' : 'text-text-muted'}>
+              {fit?.meets ? '✓ You meet: ' : fit?.lines.some((l) => l.ok === false) ? '✕ ' : 'Asks for: '}
               {clan.reqLine}
             </span>
           ) : (

@@ -126,6 +126,25 @@ export default async function JoiningPage() {
   }));
 
   const sections: JoiningSection[] = [
+    // Players asking to join first: the newest kind of waiting, and the one a stranger is watching.
+    ...(isModerator
+      ? [
+          {
+            key: "recruits",
+            label: "Asking to join",
+            count: recruits.length,
+            node: (
+              <div id="recruits" className="scroll-mt-20">
+                <RecruitRequests
+                  initial={recruits}
+                  trialsOn={!!trialSheet?.on}
+                  hasInvite={!!invite}
+                />
+              </div>
+            ),
+          },
+        ]
+      : []),
     {
       key: "left",
       label: "Left in game",
@@ -176,24 +195,6 @@ export default async function JoiningPage() {
         </div>
       ),
     },
-    ...(isModerator
-      ? [
-          {
-            key: "recruits",
-            label: "Asking to join",
-            count: recruits.length,
-            node: (
-              <div id="recruits" className="scroll-mt-20">
-                <RecruitRequests
-                  initial={recruits}
-                  trialsOn={!!trialSheet?.on}
-                  hasInvite={!!invite}
-                />
-              </div>
-            ),
-          },
-        ]
-      : []),
     ...(isModerator
       ? [
           {
