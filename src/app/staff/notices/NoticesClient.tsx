@@ -51,6 +51,27 @@ function audienceText(a: string): string {
   return a;
 }
 
+/**
+ * Notices written ahead of time, kept here as drafts. "Put it in the form" only fills the form: it
+ * sends nothing, and the usual Send confirmation still stands between it and anyone's inbox.
+ */
+const DRAFTS = [
+  {
+    id: 'wrapped-2026',
+    name: 'Wrapped 2026 is out',
+    when: 'Draft. Not sent. For December, once the owner says go.',
+    title: 'Your 2026 Wrapped is out',
+    body: 'Your year on Anvil: the XP, the kills, your rarest new log slot and the title you earned. Every slide saves as a picture. In the plugin: it is on the site, under your profile.',
+    linkUrl: '/wrapped',
+    linkLabel: 'Open your year',
+    audience: 'everyone',
+    inPlugin: true,
+    inBrief: false,
+    byDm: true,
+    expires: '30',
+  },
+];
+
 export default function NoticesClient({ canWrite, initial }: { canWrite: boolean; initial: Row[] }) {
   const router = useRouter();
   const { confirm } = useDialog();
@@ -124,8 +145,47 @@ export default function NoticesClient({ canWrite, initial }: { canWrite: boolean
     router.refresh();
   }
 
+  function fillFromDraft(d: (typeof DRAFTS)[number]) {
+    setTitle(d.title);
+    setBody(d.body);
+    setLinkUrl(d.linkUrl);
+    setLinkLabel(d.linkLabel);
+    setAudience(d.audience);
+    setInPlugin(d.inPlugin);
+    setInBrief(d.inBrief);
+    setByDm(d.byDm);
+    setImportant(false);
+    setExpires(d.expires);
+    setMsg({ ok: true, text: 'Draft is in the form. Nothing has been sent.' });
+  }
+
   return (
     <>
+      {canWrite && (
+        <section className="mb-6 space-y-2">
+          <h2 className="text-sm font-semibold text-text-muted">Drafts</h2>
+          {DRAFTS.map((d) => (
+            <div key={d.id} className="rounded-xl border border-dashed border-gold/40 bg-card-bg p-4">
+              <div className="flex flex-wrap items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-gold">{d.name}</p>
+                  <p className="mt-0.5 text-xs text-text-muted">{d.when}</p>
+                </div>
+                <button type="button" onClick={() => fillFromDraft(d)} className="shrink-0 rounded-lg border border-gold/50 px-3 py-1.5 text-xs font-semibold text-gold hover:bg-gold/10">
+                  Put it in the form
+                </button>
+              </div>
+              <div className="mt-3 rounded-lg border border-card-border bg-background/60 p-3 text-sm">
+                <p className="font-semibold">{d.title}</p>
+                <p className="mt-1 text-text-muted">{d.body}</p>
+                <p className="mt-2 text-xs text-text-muted">
+                  To everyone on Anvil, in the site inbox, the plugin panel and a DM to people who said yes to DMs. The link opens each reader&rsquo;s own year.
+                </p>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
       {canWrite && (
         <form onSubmit={send} className="space-y-4 rounded-xl border border-card-border bg-card-bg p-5">
           <div>

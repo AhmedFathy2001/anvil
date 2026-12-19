@@ -1,8 +1,7 @@
 import { apexCharacter } from '@/lib/apexProfiles';
 import { ourImageAsDataUrl } from '@/lib/crestImage';
 import { getMonthlyWrapped } from '@/lib/monthlyWrapped';
-import { getYearlyWrapped } from '@/lib/yearlyWrapped';
-import { yearlyCardStats, yearlyHighlights } from '@/lib/yearlyWrappedRules';
+import { yearWithStory } from '@/lib/yearlyStory';
 import {
   isMonthKey,
   isYearKey,
@@ -13,19 +12,13 @@ import {
   monthlyFeature,
   monthlyHighlights,
   monthlyStory,
-  monthLabel,
 } from '@/lib/monthlyWrappedRules';
-import { siteCard, wrappedCard } from '@/lib/ogCard';
-import { cachedCard, cardParam, remoteSprite } from '@/lib/ogKit';
+import { siteCard, wrappedCard, yearCard } from '@/lib/ogCard';
+import { cachedCard, cardParam, remoteScene, remoteSprite } from '@/lib/ogKit';
 
 export const dynamic = 'force-dynamic';
 
 type Params = { rsn: string; month: string };
-
-/** '2026-08-12' → '12 Aug'. */
-function shortDay(day: string): string {
-  return new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-}
 
 /**
  * A character's month as a picture — what /p/<rsn>/wrapped/<month> unfurls into.
@@ -43,8 +36,24 @@ async function load(_request: Request, { params }: { params: Promise<Params> }):
   const character = await apexCharacter(rsn, null);
   if (!character) return siteCard();
 
-  const year = isYearKey(month) ? await getYearlyWrapped(character.accountId, character.rsn, month) : null;
-  const w = year ?? (await getMonthlyWrapped(character.accountId, character.rsn, month));
+  if (isYearKey(month)) {
+    // A year draws its own card: the player on the place their top boss lives, with their title.
+    const { y, story } = await yearWithStory(character.accountId, character.rsn, month, character.clan?.name ?? null);
+    if (!monthHasAnything(y)) return siteCard();
+    const title = story.slides.at(-1)!;
+    const card = title.card!;
+    return yearCard({
+      name: character.rsn,
+      year: month,
+      title: { name: card.title.name, color: card.title.color },
+      scene: await remoteScene(title.scene, 1200, 630),
+      render: title.art ? await remoteSprite(title.art.src, 560) : null,
+      drop: card.drop ? { sprite: await remoteSprite(card.drop.icon, 56), name: card.drop.name, detail: card.drop.detail } : null,
+      stats: card.stats,
+    });
+  }
+
+  const w = await getMonthlyWrapped(character.accountId, character.rsn, month);
   if (!monthHasAnything(w)) return siteCard();
 
   const feature = monthlyFeature(w);
@@ -54,11 +63,11 @@ async function load(_request: Request, { params }: { params: Promise<Params> }):
     clanName: character.clan?.name ?? null,
     clanLogo: character.clan ? await ourImageAsDataUrl(character.clan.logoUrl, { width: 300, height: 300 }, 'png') : null,
     accent: null,
-    line: (year?.trackedSince ? `${monthlyCardLine(w)} since ${shortDay(year.trackedSince)}` : monthlyCardLine(w)) || null,
-    stats: year ? yearlyCardStats(year, monthlyCardStats(w)) : monthlyCardStats(w),
+    line: monthlyCardLine(w) || null,
+    stats: monthlyCardStats(w),
     feature: feature && { ...feature, sprite: await remoteSprite(feature.image, 150) },
-    awards: year ? yearlyHighlights(year, monthlyHighlights(w)) : monthlyHighlights(w),
-    luck: (year?.busiestMonth ? `Busiest month: ${monthLabel(year.busiestMonth.key).split(' ')[0]}` : null) ?? monthlyStory(w),
+    awards: monthlyHighlights(w),
+    luck: monthlyStory(w),
   });
 }
 
