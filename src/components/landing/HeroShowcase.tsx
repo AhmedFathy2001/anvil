@@ -13,7 +13,7 @@ import { itemIconUrl } from '@/lib/tileIcons';
  * hand-drawn facsimile would look right today and drift the first time a tile gains a state nobody
  * remembered to mirror here.
  *
- * A FEW FORMATS, not one. Bingo opens because everyone recognises it, but leading with it alone sold
+ * A FEW FORMATS, not one (the full list of twelve is FormatList, below the fold). Bingo opens because everyone recognises it, but leading with it alone sold
  * a quarter of the product: Anvil runs every format in EVENT_MODES, and the ones beside bingo are what make it a
  * platform rather than a bingo site. Each panel is the format's own shape — a board, a task list, a
  * track, a table — because "we also do X" as a bullet point convinces nobody.
@@ -61,12 +61,6 @@ const LEAGUES = [
   { task: 'Grandmaster combat achievement', pts: 80, done: false },
 ];
 
-const RACE = [
-  { team: 'Team Molten', at: 31, rank: 0 },
-  { team: 'Team Quench', at: 28, rank: 1 },
-  { team: 'Team Ember', at: 22, rank: 2 },
-];
-
 const WEEK = [
   { rsn: 'Denoverse', kc: 248, you: false },
   { rsn: 'Kpx Nisbro', kc: 201, you: false },
@@ -75,21 +69,33 @@ const WEEK = [
   { rsn: 'Sam Says', kc: 54, you: false },
 ];
 
-const LADDER: { task: string; note?: string; pts: number; hot?: boolean; done?: boolean }[] = [
-  { task: 'Kill 50 Vorkath', note: 'expires in 4h', pts: 120, hot: true },
-  { task: 'Any collection log slot', pts: 75 },
-  { task: 'Three Barrows chests', pts: 40 },
-  { task: '10 Wintertodt crates', pts: 25, done: true },
+// A battleship sea mid-event, as Red Fleet sees its own waters: rivals' shots that hit (and sank a
+// ship), shots that missed, and the ships still afloat. 7 by 7, the size a 49-tile board plays at.
+const SEA_N = 7;
+const SEA: Record<number, 'hit' | 'miss' | 'ship' | 'sunk'> = {
+  3: 'miss', 9: 'sunk', 10: 'sunk', 11: 'sunk', 16: 'miss', 22: 'ship', 29: 'ship', 36: 'hit', 41: 'miss',
+  31: 'ship', 32: 'ship', 33: 'hit', 34: 'ship', 45: 'miss', 26: 'miss',
+};
+
+const REGIONS: { region: string; holder: string; best: string; you: boolean }[] = [
+  { region: 'Morytania', holder: 'Team Molten', best: 'ToB in 17:42', you: true },
+  { region: 'Kharidian Desert', holder: 'Team Quench', best: 'ToA 400 in 31:05', you: false },
+  { region: 'Kandarin', holder: 'Team Molten', best: 'CoX in 21:10', you: true },
+  { region: 'Wilderness', holder: 'Team Ember', best: '41 Callisto kills', you: false },
+  { region: 'Fremennik', holder: 'Team Molten', best: 'Vorkath in 1:02', you: true },
+  { region: 'Tirannwn', holder: 'Nobody yet', best: 'Zalcano, 9 left', you: false },
 ];
 
-type Format = 'bingo' | 'leagues' | 'race' | 'week' | 'ladder';
+type Format = 'bingo' | 'battleship' | 'territory' | 'leagues' | 'week';
 
+// Five, not all twelve: the ones whose own shape says the most. The rest are listed whole in the
+// formats section below the fold (FormatList).
 const FORMATS: { key: Format; label: string }[] = [
   { key: 'bingo', label: 'Bingo' },
+  { key: 'battleship', label: 'Battleship' },
+  { key: 'territory', label: 'Territory' },
   { key: 'leagues', label: 'Point Hunt' },
-  { key: 'race', label: 'Tile race' },
   { key: 'week', label: 'Boss week' },
-  { key: 'ladder', label: 'Ladder' },
 ];
 
 export default function HeroShowcase() {
@@ -116,7 +122,7 @@ export default function HeroShowcase() {
       </div>
 
       {/*
-        ALL FIVE PANELS SHARE ONE CELL, and the inactive ones are hidden rather than unmounted.
+        EVERY PANEL SHARES ONE CELL, and the inactive ones are hidden rather than unmounted.
         Rendering only the active panel made the box as tall as whatever you had clicked — a 25-tile
         board, then four rows of text — so the tabs slid out from under the cursor and the headline
         beside them jumped on every click. The panels are different heights and always will be; the
@@ -138,7 +144,7 @@ export default function HeroShowcase() {
           >
             {f.key === 'bingo' && (
               <>
-                <Head title="Summer Bingo — Team Molten" meta={`${DONE.length} / 25`} />
+                <Head title="Summer Bingo, Team Molten" meta={`${DONE.length} / 25`} />
                 {/* boardSize is N, the grid's EDGE — not the tile count. Passing 25 laid the board
                     out as one 25-wide strip with its own scrollbar. */}
                 <BingoBoard tiles={TILES} boardSize={5} completions={COMPLETIONS} teams={TEAMS} activeTeamId={1} />
@@ -148,7 +154,7 @@ export default function HeroShowcase() {
 
             {f.key === 'leagues' && (
               <>
-                <Head title="Summer Hunt — 40 tasks" meta="610 pts" />
+                <Head title="Summer Hunt, 40 tasks" meta="610 pts" />
                 <div className="flex flex-col gap-1 px-0.5 pt-0.5">
                   {LEAGUES.map((t) => (
                     <Row key={t.task} tone={t.done ? 'done' : 'idle'} label={t.task} value={String(t.pts)} />
@@ -158,54 +164,49 @@ export default function HeroShowcase() {
               </>
             )}
 
-            {f.key === 'race' && (
+            {f.key === 'battleship' && (
               <>
-                <Head title="Tile race — 40 tiles" meta="day 5" />
-                <div className="flex flex-col gap-4 px-0.5 pt-1">
-                  {RACE.map((r) => {
-                    const pct = (r.at / 40) * 100;
+                <Head title="Battleship, Red Fleet's waters" meta="3 of 4 afloat" />
+                <div
+                  className="mx-auto grid w-full max-w-[420px] gap-1 rounded-lg border border-[#1d4d6e] bg-[#0b2a40] p-1.5"
+                  style={{ gridTemplateColumns: `repeat(${SEA_N}, minmax(0, 1fr))` }}
+                >
+                  {Array.from({ length: SEA_N * SEA_N }, (_, i) => {
+                    const k = SEA[i];
+                    const cls =
+                      k === 'sunk'
+                        ? 'border-[#cf4a3e] bg-[#4a1713] text-[#ffb4aa]'
+                        : k === 'hit'
+                          ? 'border-[#cf4a3e] bg-[#6b1f1a] text-[#ffb4aa]'
+                          : k === 'ship'
+                            ? 'border-[#7d8a96] bg-[#3c4650]'
+                            : 'border-[#1d4d6e] bg-[#0f3550] text-[#cfe3f2]';
                     return (
-                      <div key={r.team}>
-                        <div className="mb-1.5 flex items-baseline gap-2 text-[12.5px]">
-                          <span className={r.rank === 0 ? 'text-gold' : ''}>{r.team}</span>
-                          <span className="ml-auto font-mono text-[11px] tabular-nums text-text-muted">
-                            {r.at} / 40
-                          </span>
-                        </div>
-                        <div className="relative h-[22px] overflow-hidden rounded-md border border-tile-border bg-tile-bg">
-                          <div
-                            className={`absolute inset-y-0 left-0 ${
-                              r.rank === 0 ? 'bg-gold/30' : r.rank === 1 ? 'bg-gold-dark/30' : 'bg-gold-dark/20'
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
-                          <div className="absolute inset-0 grid grid-cols-10">
-                            {Array.from({ length: 10 }, (_, i) => (
-                              <span key={i} className="border-r border-tile-border/70 last:border-r-0" />
-                            ))}
-                          </div>
-                          <div
-                            className={`absolute top-1/2 -ml-[6.5px] -mt-[6.5px] h-[13px] w-[13px] rounded-full ${
-                              r.rank === 0
-                                ? 'bg-gold-light ring-[3px] ring-gold/25'
-                                : r.rank === 1
-                                  ? 'bg-gold-dark ring-[3px] ring-gold-dark/25'
-                                  : 'bg-text-dim ring-[3px] ring-text-dim/20'
-                            }`}
-                            style={{ left: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
+                      <span key={i} className={`grid aspect-square place-items-center rounded border text-[11px] font-bold ${cls}`}>
+                        {k === 'hit' || k === 'sunk' ? '✕' : k === 'miss' ? '•' : ''}
+                      </span>
                     );
                   })}
                 </div>
-                <Foot>Teams unlock the next tile only when the last one lands.</Foot>
+                <Foot>Every team hides a fleet under the board. Finish a square your team called and it fires at every rival.</Foot>
+              </>
+            )}
+
+            {f.key === 'territory' && (
+              <>
+                <Head title="Territory war, hour 31" meta="you hold 3 of 11" />
+                <div className="flex flex-col gap-1 px-0.5 pt-0.5">
+                  {REGIONS.map((r) => (
+                    <Row key={r.region} tone={r.you ? 'done' : 'idle'} label={`${r.region}, ${r.holder}`} value={r.best} />
+                  ))}
+                </div>
+                <Foot>Each region is one challenge. Beat the best result to take it, and every region held scores each hour.</Foot>
               </>
             )}
 
             {f.key === 'week' && (
               <>
-                <Head title="BOTW — Phosani's Nightmare" meta="ends Sun" />
+                <Head title="BOTW, Phosani's Nightmare" meta="ends Sun" />
                 <div className="flex flex-col gap-0.5 px-0.5 pt-0.5">
                   {WEEK.map((r, i) => (
                     <div
@@ -223,7 +224,7 @@ export default function HeroShowcase() {
                       </span>
                       <span className="truncate">
                         {r.rsn}
-                        {r.you && ' — you'}
+                        {r.you && ', you'}
                       </span>
                       <span
                         className={`ml-auto font-mono text-xs tabular-nums ${r.you ? 'text-gold' : 'text-text-muted'}`}
@@ -234,29 +235,12 @@ export default function HeroShowcase() {
                   ))}
                 </div>
                 <Foot>
-                  Skill, boss, or pure efficiency (hours played / hours bossed). Baselines taken Monday — nobody entered
+                  Skill, boss, or pure efficiency (hours played / hours bossed). Baselines taken Monday, nobody entered
                   anything.
                 </Foot>
               </>
             )}
 
-            {f.key === 'ladder' && (
-              <>
-                <Head title="Ladder — rolling missions" meta="live" />
-                <div className="flex flex-col gap-1 px-0.5 pt-0.5">
-                  {LADDER.map((m) => (
-                    <Row
-                      key={m.task}
-                      tone={m.hot ? 'hot' : m.done ? 'done' : 'idle'}
-                      label={m.task}
-                      note={m.note}
-                      value={String(m.pts)}
-                    />
-                  ))}
-                </div>
-                <Foot>Missions appear mid-event and decay. Claim them before they go.</Foot>
-              </>
-            )}
           </div>
         ))}
       </div>

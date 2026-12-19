@@ -3,12 +3,14 @@ import ClanLink from '@/components/ClanLink';
 import HeroShowcase from '@/components/landing/HeroShowcase';
 import TileKinds, { TILE_KIND_COUNT, TileRules } from '@/components/landing/TileKinds';
 import FeatureGroups from '@/components/landing/FeatureGroups';
+import FormatList from '@/components/landing/FormatList';
+import ClanTools from '@/components/landing/ClanTools';
 import LandingSearch from '@/components/landing/LandingSearch';
 import PluginFeatures from '@/components/landing/PluginFeatures';
 import Faq from '@/components/landing/Faq';
 import ClanCrest from '@/components/ClanCrest';
 import { FEATURE_PAGES, LANDING_FAQ } from '@/lib/answers';
-import { EVENT_MODES } from '@/lib/eventModes';
+import type { EventMode } from '@/lib/eventModes';
 import { PLANS } from '@/lib/plans';
 import { heroCounts, type ShowcaseClan } from '@/lib/landingClansRules';
 import type { PlatformStats } from '@/lib/platformStats';
@@ -39,12 +41,23 @@ import { autoTrialDays } from '@/lib/planTrialRules';
  * is real in only three moments — needing a clan, needing an opponent, playing one. Those are
  * utilities you visit on purpose, which is what /clans is for.
  */
-export default function ApexLanding({ stats, clans }: { stats: PlatformStats; clans: ShowcaseClan[] }) {
+export default function ApexLanding({
+  stats,
+  clans,
+  openModes,
+}: {
+  stats: PlatformStats;
+  clans: ShowcaseClan[];
+  /** Event modes open to every clan (lib/eventTypeRollout openEventModes). */
+  openModes: EventMode[];
+}) {
   const counts = heroCounts(stats);
   return (
     // The landing bleeds out of the shell's padding on purpose: it is the one page whose bands and
-    // hero should touch the rail rather than sit in a column.
-    <div className="-mx-4 -my-8 sm:-mx-6 lg:-mx-8">
+    // hero should touch the rail rather than sit in a column. `data-full-bleed` also lifts the
+    // shell's 1280px cap on <main> (globals.css); without it the bands stopped short of the rail
+    // on wide screens and the glow ended in a hard edge. Every section keeps its own 1180px column.
+    <div data-full-bleed className="-mx-4 -my-6 sm:-mx-6 lg:-mx-8 lg:-my-8">
       {/* The band bleeds; its CONTENTS sit in the same column as every section below. Letting the
           hero span an ultrawide monitor put a third of a metre of empty ground between the headline
           and the board, and the two stopped reading as one thought. */}
@@ -76,9 +89,9 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
             .
           </h1>
           <p className="mt-5 max-w-[48ch] text-[16.5px] leading-relaxed text-text-muted">
-            Bingos, tile races, boss rushes and skill or boss weeks, for your clan or your stream’s
-            viewers. The RuneLite plugin watches the game, fills the board in while you play, and
-            clips the big moments.
+            Bingos, battleship, territory wars, boss rushes and skill or boss weeks, for your clan or
+            your stream’s viewers. The RuneLite plugin watches the game and fills the board in while
+            you play.
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-3">
             <ClanLink
@@ -174,13 +187,23 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
 
       <div className="border-b border-card-border">
         <div className="mx-auto grid max-w-[1180px] grid-cols-3">
-          <Figure n={String(EVENT_MODES.length)} k="Event formats" />
+          <Figure n={String(openModes.length)} k="Event formats" />
           <Figure n={String(TILE_KIND_COUNT)} k="Things a tile can track" />
           {stats.xpThisWeek > 0 && <Figure n={compact(stats.xpThisWeek)} k="XP counted this week" />}
         </div>
       </div>
 
       <div className="mx-auto max-w-[1180px] px-5 pb-20 sm:px-8">
+        {/* Every format, then everything else a clan runs on Anvil. The hero shows five formats
+            in their own shapes; this is the whole list, so nobody leaves thinking it is a bingo site. */}
+        <Section title={`${openModes.length === 12 ? 'Twelve' : openModes.length} ways to play.`} lede="Every one is counted by the same plugin, so a new format costs you nothing to try.">
+          <FormatList modes={openModes} />
+        </Section>
+
+        <Section title="And the clan, between events." lede="The jobs that live in a spreadsheet and three staff DMs today.">
+          <ClanTools />
+        </Section>
+
         <Section
           title="If it happens in game, it counts."
           lede={`${TILE_KIND_COUNT} kinds of tile, all filled in by the plugin while you play. Boss, raid and run tiles can also add rules the plugin checks on the fight itself: gear budgets, supply caps, team size, or a contest for the cheapest or fastest clear. It takes the screenshot too, so nobody chases proof.`}

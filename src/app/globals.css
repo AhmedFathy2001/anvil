@@ -620,3 +620,8 @@ input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; marg
 @keyframes arc-band { from { background-position: 0% 0; } to { background-position: 200% 0; } }
 .arc-band { animation: arc-band 6s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .arc-band { animation: none; } }
+
+/* The landing's bands run edge to edge of the content column; its sections keep their own column. */
+main:has([data-full-bleed]) {
+  max-width: none;
+}

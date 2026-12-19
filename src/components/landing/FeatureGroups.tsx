@@ -11,7 +11,6 @@ const AREAS: { id: string; title: string; lede: string; guide: { href: string; l
   { id: 'plugin', title: 'The RuneLite side panel', lede: 'Your clan, in the game window you already have open.', guide: { href: '/guide/side-panel', label: 'Side panel guide' } },
   { id: 'discord', title: 'Discord, tuned to your clan', lede: 'The bot posts what happened where your clan already talks, and you decide how loud it is.', guide: { href: '/guide/discord', label: 'Discord guide' } },
   { id: 'fair', title: 'Fair play and balanced boards', lede: 'A board is only fun if it is fair to build and fair to win.', guide: { href: '/guide/moderator', label: 'Moderator guide' } },
-  { id: 'clans', title: 'A home for the clan', lede: 'Everything the clan needs between events, not just during them.', guide: { href: '/guide/clan', label: 'Clan guide' } },
   { id: 'players', title: 'For players, wherever you play', lede: 'One account follows you across every clan you join.', guide: { href: '/guide/profile', label: 'Profile guide' } },
 ];
 
