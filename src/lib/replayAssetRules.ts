@@ -113,7 +113,7 @@ export interface TapeRefs {
   rlFrames: number;
 }
 
-/** The images and settings a tape's frames name (anything else in `ibi`, `wsi`, `ci` or `rl` is not a reference and is ignored). */
+/** The images and settings a tape's frames name (anything else in `ibi`, `wsi`, `ci`, `poh` or `rl` is not a reference and is ignored). */
 export function tapeRefs(frames: readonly unknown[]): TapeRefs {
   const out: TapeRefs = { img: new Set(), rl: new Set(), rlFrames: 0 };
   for (const f of frames) {
@@ -132,6 +132,12 @@ export function tapeRefs(frames: readonly unknown[]): TapeRefs {
           const h = imageRef(v);
           if (h) out.img.add(h);
         }
+    // The POH plugin's minimap icons: [x, y, {"$img": hash}, ...].
+    if (Array.isArray(u.poh))
+      for (const v of u.poh) {
+        const h = imageRef(v);
+        if (h) out.img.add(h);
+      }
   }
   return out;
 }

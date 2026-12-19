@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
+import { decodeMapElementSprite, destinationsByTick, DOT, expandedLoadingByTick, expandedSceneOf, groundItemTilesByTick, pohIconsByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
 import type { ReplayCache } from '../src/lib/replay3d/cache.ts';
 import { compassPixel, compassTurn, minimapOffset, minimapSample, minimapSpot } from '../src/lib/replay3d/hud/modern.ts';
 import { MinimapRenderer } from '../src/lib/replay3d/rs/map/MinimapRenderer.ts';
@@ -36,6 +36,20 @@ test('map icons: floor decorations whose loc names a map element', () => {
   const spots = mapIconSpots(scene, 0, (id) => (id === 10 ? 58 : -1));
   assert.deepEqual(spots, [{ tileX: 2, tileY: 3, element: 58 }]);
   assert.equal(mapIconSpots(scene, 1, (id) => (id === 10 ? 58 : -1)).length, 1, 'each plane its own');
+});
+
+test('map icons: under a bridge the level above is read, as the client lowers it (the Grand Exchange)', () => {
+  // A level-1 icon on a bridge tile (2, 3) and one on a plain tile (5, 5).
+  const tags = new Map<string, bigint>([
+    ['1,2,3', BigInt(10) << BigInt(17)],
+    ['1,5,5', BigInt(10) << BigInt(17)],
+  ]);
+  const flags = Array.from({ length: 4 }, () => Array.from({ length: 8 }, () => new Uint8Array(8)));
+  flags[1][2][3] = 2;
+  const scene = { sizeX: 8, sizeY: 8, tileRenderFlags: flags, getFloorDecorationTag: (l: number, x: number, y: number) => tags.get(`${l},${x},${y}`) ?? BigInt(0) };
+  const el = (id: number) => (id === 10 ? 80 : -1);
+  assert.deepEqual(mapIconSpots(scene, 0, el), [{ tileX: 2, tileY: 3, element: 80 }], 'plane 0 shows the bridge tile only');
+  assert.deepEqual(mapIconSpots(scene, 1, el), [{ tileX: 5, tileY: 5, element: 80 }], 'plane 1 has the bridge tile lowered away');
 });
 
 test('minimap: things turn with the camera the client way', () => {
@@ -353,4 +367,32 @@ test('compass: turned with the client\'s sums (whole-pixel centres, 16.16 fixed 
   // A half turn: top and bottom swap.
   assert.deepEqual(compassPixel(17, 0, 35, 35, 51, 51, 1024), [24, 41]);
   assert.deepEqual(compassPixel(17, 34, 35, 35, 51, 51, 1024), [25, 8]);
+});
+
+test('expanded scene: the GPU plugin\'s expanded loading, in the open world only', () => {
+  const gpu = (n: string) => ({ rl: { gpu: 'on', 'gpu.expandedMapLoadingChunks': n } });
+  const frames = [
+    [0, 0, [], [], [], gpu('3')],
+    [600, 0, [], [], [], null],
+    [1200, 0, [], [], [], gpu('0')],
+    [1800, 0, [], [], [], { rl: { runelite: 'on' } }],
+  ];
+  assert.deepEqual(expandedLoadingByTick(frames), [true, true, false, false], 'held between settings; the plugin off is no expansion');
+  // An open-world scene (odd tiles across) is expanded; an instance (the client's own 104, chunk-aligned) never.
+  assert.equal(expandedSceneOf({ baseX: 2775, baseY: 2876, sizeX: 153, sizeY: 153 }, true), true);
+  assert.equal(expandedSceneOf({ baseX: 13032, baseY: 16184, sizeX: 104, sizeY: 104 }, true), false);
+  assert.equal(expandedSceneOf({ baseX: 2775, baseY: 2876, sizeX: 153, sizeY: 153 }, false), false);
+});
+
+test('POH plugin icons: carried until they change, bad entries left out', () => {
+  const h = 'a'.repeat(64);
+  const frames = [
+    [0, 0, [], [], [], { poh: [1567168, 37568, { $img: h }, -5, 3, { $img: h }, 7, 8, 'x'] }],
+    [600, 0, [], [], [], null],
+    [1200, 0, [], [], [], { poh: [] }],
+  ];
+  const t = pohIconsByTick(frames);
+  assert.deepEqual(t[0], [{ x: 1567168, y: 37568, hash: h }]);
+  assert.equal(t[1], t[0]);
+  assert.deepEqual(t[2], []);
 });

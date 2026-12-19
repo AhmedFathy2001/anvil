@@ -14,6 +14,7 @@ export { renderItemIcon, stackText, type PixelSprite } from './itemIcon';
 export { FONT, hudNeeds, hudObjIds, hudSpriteIds, PRAYERS, SKILL_ICONS, SPRITE, type HudNeeds } from './plan';
 export { prefetchHud, type HudPrefetchStats } from './prefetch';
 export { chatIconKeys } from './chatIcons';
+export { pluginImage } from './pluginSprites';
 export { hudExtrasTimeline, maskExtras, type HudExtras } from './runelite';
 export { maskSettings } from '../overlays/catalog';
 export { decodeSprites, type SpriteFrame } from './sprites';
@@ -23,4 +24,4 @@ export type { SideItem, HudItem, HudMusic, HudOrbs, HudPatch, HudState, HudXpDro
 export { parseScrollLayers, parseScrollSamples, scrollSide, type ScrollLayer, type ScrollSample } from './scroll';
 export { Surface } from './surface';
 export { IF_CHAT, IF_MODERN, IF_ORBS, minimapOffset, onRecordedInterface, modernLayout, type HudWorld, type MinimapIcon, type MinimapImage, type ModernLayout } from './modern';
-export { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, loadMinimapIcons, lookTeam, mapIconSpots, minimapBounds, minimapImage, minimapImageOf, playerDot, recordedLocsByTick, recordedLocsKey, wideMinimapImage, type MapTiles, type RecordedLocs } from './minimap';
+export { decodeMapElementSprite, destinationsByTick, DOT, expandedLoadingByTick, expandedSceneOf, pohIconsByTick, groundItemTilesByTick, loadMinimapIcons, lookTeam, mapIconSpots, minimapBounds, minimapImage, minimapImageOf, playerDot, recordedLocsByTick, recordedLocsKey, wideMinimapImage, type MapTiles, type RecordedLocs } from './minimap';
