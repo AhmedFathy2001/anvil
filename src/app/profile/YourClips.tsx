@@ -9,7 +9,7 @@ import { postedClipsFor } from '@/lib/clipStore';
 import { recordingOn } from '@/lib/recordingSwitch';
 
 /**
- * Your clips (lib/clipRules): the last few your plugin posted. Each plays through /api/profile/clips/:id
+ * Your clips (lib/clipRules): your last few, posted or kept here with nowhere to post. Each plays through /api/profile/clips/:id
  * (the site's own copy, or a fresh Discord link for older clips) when it is pressed. Nothing loads until
  * then. A video that expired from your storage (lib/clipStorage) offers its scene replay instead.
  */
@@ -55,7 +55,7 @@ export default async function YourClips({ userId }: { userId: number }) {
               <figcaption className="mt-1.5 text-[12.5px] text-text-muted">
                 <span className="text-foreground">{first ? first.text.charAt(0).toUpperCase() + first.text.slice(1) : 'Clip'}</span>
                 {more > 0 && <> and {more} more</>}
-                {c.postedAt && <span className="block text-[11.5px] text-text-dim">{c.postedAt.toISOString().slice(0, 10)}</span>}
+                <span className="block text-[11.5px] text-text-dim">{c.saveAt.toISOString().slice(0, 10)}</span>
               </figcaption>
             </figure>
           );

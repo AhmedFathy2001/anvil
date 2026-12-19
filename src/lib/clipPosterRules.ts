@@ -23,7 +23,7 @@ export const POSTER_PER_MIN = 10;
 export const POSTER_FILENAME = 'poster.jpg';
 
 /** The clip statuses a poster is still taken for (ordered, and not thrown away as a repeat or a failure). */
-const LIVE_STATUSES = new Set(['pending', 'posting', 'posted', 'local', 'replay']);
+const LIVE_STATUSES = new Set(['pending', 'posting', 'posted', 'kept', 'local', 'replay']);
 
 export interface PosterTarget {
   /** The clip's owner and character. */

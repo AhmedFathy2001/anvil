@@ -139,6 +139,10 @@ test('OBS off: post at once when the scene replay is in, once', () => {
   assert.equal(clipPostPlan(clip({ status: 'replay', postVia: 'none' }), NOW), 'none');
 });
 
+test('OBS on with nowhere to post: tried once, then it only waits for its OBS upload (kept on the profile)', () => {
+  assert.equal(clipPostPlan(clip({ createdAt: NOW - OBS_GRACE_MS, postVia: 'none' }), NOW), 'none');
+});
+
 test('posted without its poster: edit it in when it comes, once', () => {
   const base = { status: 'posted', postVia: 'render', hasMessage: true } as const;
   assert.equal(clipPostPlan(clip({ ...base, poster: null }), NOW), 'none');
@@ -169,7 +173,7 @@ test('never posted late: a clip ordered past the post window stays off Discord',
 });
 
 test('clips that never go to Discord stay off it', () => {
-  for (const status of ['local', 'failed', 'duplicate', 'session']) assert.equal(clipPostPlan(clip({ status, createdAt: NOW - OBS_GRACE_MS * 2 }), NOW), 'none', status);
+  for (const status of ['kept', 'local', 'failed', 'duplicate', 'session']) assert.equal(clipPostPlan(clip({ status, createdAt: NOW - OBS_GRACE_MS * 2 }), NOW), 'none', status);
 });
 
 test('a late OBS clip is kept on the site only after the replay video posted, once', () => {

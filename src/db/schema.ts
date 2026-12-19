@@ -6697,7 +6697,8 @@ export const discoverPrefs = pgTable('discover_prefs', {
  * The video is NEVER kept. A posted clip is only its Discord reference: which destination posted it
  * (`destKind` 'clan' + the clan setting key, or 'personal' + the user_webhooks id), the webhook id
  * that owns the message, and channel/message ids. Showing it later re-reads the message for a fresh
- * attachment URL. `status` 'local' = no destination when picked: the plugin keeps the file itself.
+ * attachment URL. `status` 'kept' = nowhere to post: the site keeps the video on its owner's profile only.
+ * 'local' = nowhere to post on a site with no clip storage (and older clips): the plugin keeps the file itself.
  */
 export const clips = pgTable('clips', {
   id: serial('id').primaryKey(),
@@ -6709,7 +6710,7 @@ export const clips = pgTable('clips', {
   /** The moments the clip shows, anchor first: [{ key, kind, text, at, eventId }]. */
   moments: jsonb('moments').notNull().default([]),
   saveAt: timestamp('save_at', { withTimezone: true }).notNull(),
-  /** 'pending' | 'posting' (upload in flight) | 'posted' | 'local' | 'failed' | 'duplicate' (same file as another clip) | 'replay' (no video) | 'session' (cut from a recorded session, lib/replaySession). */
+  /** 'pending' | 'posting' (upload in flight) | 'posted' | 'kept' (on the site only, nowhere to post) | 'local' | 'failed' | 'duplicate' (same file as another clip) | 'replay' (no video) | 'session' (cut from a recorded session, lib/replaySession). */
   status: text('status').notNull().default('pending'),
   /** 'clan' | 'personal', set when posted. */
   destKind: text('dest_kind'),

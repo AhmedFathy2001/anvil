@@ -359,7 +359,7 @@ export function clipsPerWindow(l: ClipLimits): number {
 
 /** Whether a held clip uses up allowance: a real clip, or one ordered so recently its upload may still come. */
 export function countsTowardLimit(c: { status?: string; createdAt: number }, now: number): boolean {
-  if (c.status == null || c.status === 'posting' || c.status === 'posted' || c.status === 'local' || c.status === 'replay') return true;
+  if (c.status == null || c.status === 'posting' || c.status === 'posted' || c.status === 'kept' || c.status === 'local' || c.status === 'replay') return true;
   return c.status === 'pending' && now - c.createdAt < CLIP_PENDING_GRACE_MS;
 }
 
@@ -471,19 +471,21 @@ export function planClips(
 
 /**
  * How a new clip is kept. OBS off: a scene replay only ('replay', no upload token), never shown as
- * a video kept on the player's computer. OBS on: an upload token when it has somewhere to post,
- * else 'local' (OBS keeps the file).
+ * a video kept on the player's computer. OBS on: an upload token ('pending'). With somewhere to post,
+ * the upload posts there; with nowhere, the site keeps the video on the player's profile (Your clips)
+ * and posts it nowhere ('kept'). Only a site with no clip storage (`canKeep` false) and nowhere to post
+ * leaves it 'local': no token, OBS keeps the file on the player's PC.
  */
-export function newClipStatus(prefs: Pick<ClipPrefs, 'obs'>, hasDestination: boolean): 'pending' | 'local' | 'replay' {
+export function newClipStatus(prefs: Pick<ClipPrefs, 'obs'>, hasDestination: boolean, canKeep = true): 'pending' | 'local' | 'replay' {
   if (!prefs.obs) return 'replay';
-  return hasDestination ? 'pending' : 'local';
+  return hasDestination || canKeep ? 'pending' : 'local';
 }
 
 export type ClipDestination = { kind: 'clan'; clanId: number } | { kind: 'personal'; hookIds: number[] } | null;
 
 /**
  * Where a clip posts: the clan's clips channel when the member shares and the clan has one, else
- * the member's own webhooks that take clips, else nowhere (the plugin keeps it).
+ * the member's own webhooks that take clips, else nowhere (the site keeps it on their profile, lib/clipStore).
  */
 export function clipDestination(opts: { share: boolean; clanId: number | null; clanHasChannel: boolean; personalHookIds: number[] }): ClipDestination {
   if (opts.share && opts.clanId != null && opts.clanHasChannel) return { kind: 'clan', clanId: opts.clanId };

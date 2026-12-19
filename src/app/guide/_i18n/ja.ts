@@ -5139,7 +5139,7 @@ const ja: PartialGuideDict = {
         'OBSは記録中の映像の直前数秒を、**Replay Buffer**に保持できます。選んだ瞬間（ペット、珍しいドロップ、レベルアップなど）が起きたとき、またはクリップ用ホットキーを押したときに、Anvil ReelがOBSにそのバッファの保存を指示します。その後Anvilが動画をクランのクリップチャンネル、または自分のWebhookに投稿します。',
         '**Anvil Reelをインストール。** RuneLiteでPlugin Hubを開き、**Anvil Reel**を検索して**Install**を押します。サイドパネルの**Sign in with Discord**を押します。サインインすると、クリップの設定はすべてAnvilの設定から取得されるので、貼り付ける必要はありません。また、セッションやレイドを記録してAnvilでライブ配信もでき、通信量は少なく、OBSも不要です。',
         '**サインインしない場合**、Anvil ReelはOBSのクリップ機能だけを使います。その**Without signing in**設定にDiscordのWebhookを1つ貼り付け、クリップしたい瞬間にチェックを入れてください。クリップを保存し、そのWebhookへ自分で投稿します。Discordの上限を超える大きなクリップは動画なしで投稿され、OBSのビットレートを下げるようメモが付きます。録画とライブにはサインインが必要です。',
-        '[Settings → Posts & alerts → Clips](/settings/posts#posts-clips) で有効にして、必要な瞬間にチェックを入れてください。**Share my clips with my clan** をオンにすると、クランにクリップチャンネルがある場合はそこに送られます。ない場合は、クリップを受け取る自分の Webhook に送られます。どちらもない場合、クリップはパソコンに残ります。',
+        '[Settings → Posts & alerts → Clips](/settings/posts#posts-clips) で有効にして、必要な瞬間にチェックを入れてください。**Share my clips with my clan** をオンにすると、クランにクリップチャンネルがある場合はそこに送られます。ない場合は、クリップを受け取る自分の Webhook に送られます。どちらもない場合、クリップは Anvil プロフィールの **Your clips** に保存されます。',
       ],
     },
     obs: {
