@@ -4,7 +4,6 @@ import HeroShowcase from '@/components/landing/HeroShowcase';
 import TileKinds, { TILE_KIND_COUNT, TileRules } from '@/components/landing/TileKinds';
 import FeatureGroups from '@/components/landing/FeatureGroups';
 import FormatList from '@/components/landing/FormatList';
-import ClanTools from '@/components/landing/ClanTools';
 import LandingSearch from '@/components/landing/LandingSearch';
 import PluginFeatures from '@/components/landing/PluginFeatures';
 import Faq from '@/components/landing/Faq';
@@ -15,6 +14,12 @@ import { PLANS } from '@/lib/plans';
 import { heroCounts, type ShowcaseClan } from '@/lib/landingClansRules';
 import type { PlatformStats } from '@/lib/platformStats';
 import { autoTrialDays } from '@/lib/planTrialRules';
+import { wikiImageUrl } from '@/lib/assetUrls';
+import { DISCORD_LOCALES } from '@/lib/discordI18n';
+
+/** The Grand Exchange, from the wiki through our cache: a real place in the game behind the hero, in
+ *  place of a texture. Darkened from the left so the words stay readable over it. */
+const HERO_SCENE = wikiImageUrl('Grand_Exchange.png');
 
 /**
  * The apex, to someone who has not signed in.
@@ -61,56 +66,48 @@ export default function ApexLanding({
       {/* The band bleeds; its CONTENTS sit in the same column as every section below. Letting the
           hero span an ultrawide monitor put a third of a metre of empty ground between the headline
           and the board, and the two stopped reading as one thought. */}
-      <header className="forge-ground forge-heat relative overflow-hidden border-b border-card-border">
-        {/* THE MARK, whole, behind the words. Cropping it off the corner left only the top slab and
-            half the waist showing, which reads as a stray pale rectangle rather than an anvil — a
-            silhouette has to be complete to be recognised at all. Hidden below `sm`, where there is
-            no room for it to be anything but clutter. */}
-        <AnvilMark
-          size={620}
-          className="pointer-events-none absolute -left-[60px] top-1/2 hidden -translate-y-1/2 text-gold/[0.035] sm:block xl:left-[2%]"
+      <header className="relative isolate overflow-hidden border-b border-card-border">
+        <div
+          aria-hidden
+          className="absolute inset-0 -z-10 bg-cover bg-[position:center_35%]"
+          style={{ backgroundImage: `url(${HERO_SCENE})` }}
         />
+        <div aria-hidden className="absolute inset-0 -z-10 bg-[rgba(20,16,16,0.86)] xl:bg-transparent xl:bg-[linear-gradient(90deg,#141010_0%,rgba(20,16,16,0.88)_36%,rgba(20,16,16,0.45)_66%,rgba(20,16,16,0.6)_100%)]" />
+        <div aria-hidden className="absolute inset-x-0 bottom-0 -z-10 h-1/3 bg-gradient-to-b from-transparent to-background" />
         {/* Two columns at `xl`, not `lg`. The rail becomes the 240px sidebar at `lg`, so splitting
             the hero there too took both bites out of the same 1024px at once and left the board
             about 300px wide — tiles too small to read their own labels. Between 1024 and 1280 the
             hero stacks and gets the full column, which is the shape that reads best anyway. */}
         <div className="mx-auto grid max-w-[1180px] items-center gap-10 px-5 py-14 sm:px-8 sm:py-16 xl:grid-cols-[minmax(0,1.02fr)_minmax(0,1fr)] xl:gap-12 xl:py-20">
         <div className="relative min-w-0">
-          <div className="mb-5 flex items-center gap-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-gold-dark">
-            For Old School RuneScape clans, streamers and players
-            <span className="h-px w-12 bg-gradient-to-r from-gold-dark to-transparent" />
-          </div>
           <h1 className="display display-lg text-[clamp(2.1rem,5.5vw,3.7rem)] font-semibold leading-[1.04] [text-wrap:balance]">
             Every event you play,
             <br />
-            <span className="bg-gradient-to-b from-gold-light to-gold bg-clip-text text-transparent">
-              already counted
-            </span>
-            .
+            <span className="text-gold-light">already counted</span>.
           </h1>
-          <p className="mt-5 max-w-[48ch] text-[16.5px] leading-relaxed text-text-muted">
+          <p className="mt-5 max-w-[48ch] text-[16.5px] leading-relaxed text-[#d8ccb6]">
             Bingos, battleship, territory wars, boss rushes and skill or boss weeks, for your clan or
             your stream’s viewers. The RuneLite plugin watches the game and fills the board in while
             you play.
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-3">
+            {/* ONE way in for everybody. /welcome asks which of the three you are (putting a clan on
+                Anvil, joining the clan your friends run, or tracking yourself), so the hero no longer
+                guesses with "Create your clan" — most people arriving already have a clan in game. */}
+            <ClanLink
+              href="/welcome"
+              className="rounded-lg bg-gold px-5 py-3 font-semibold text-brown-dark transition-colors hover:bg-gold-light"
+            >
+              Get started free
+            </ClanLink>
             <ClanLink
               href="/clans"
-              className="rounded-lg bg-gold px-5 py-3 font-semibold text-brown-dark transition-colors hover:bg-gold-light"
+              className="rounded-lg border border-[#5a4a3a] bg-background/60 px-5 py-3 transition-colors hover:border-gold-dark hover:bg-card-bg"
             >
               Find a clan
             </ClanLink>
-            <ClanLink
-              href="/clans/new"
-              className="rounded-lg border border-card-border px-5 py-3 transition-colors hover:border-gold-dark hover:bg-card-bg"
-            >
-              Create your clan
-            </ClanLink>
             {/* The second audience, as a door of its own: somebody with viewers and no in-game clan. */}
-            <ClanLink
-              href="/host"
-              className="rounded-lg border border-card-border px-5 py-3 transition-colors hover:border-gold-dark hover:bg-card-bg"
-            >
+            <ClanLink href="/host" className="px-2 py-3 text-[14.5px] text-gold transition-colors hover:text-gold-light">
               Host for your viewers
             </ClanLink>
           </div>
@@ -127,7 +124,7 @@ export default function ApexLanding({
           </p>
           {/* Real counts, each only once it is big enough to say. See lib/landingClansRules. */}
           {counts.length > 0 && (
-            <p className="mt-2 font-mono text-[11.5px] text-text-dim">
+            <p className="mt-2 text-[12px] text-text-dim">
               {counts.map((c) => `${c.n.toLocaleString()} ${c.label}`).join(', ')}
             </p>
           )}
@@ -151,7 +148,7 @@ export default function ApexLanding({
         <div className="border-b border-card-border">
           <div className="mx-auto max-w-[1180px] px-5 py-6 sm:px-8">
             <div className="mb-3 flex items-baseline justify-between gap-3">
-              <h2 className="font-mono text-[11px] uppercase tracking-[0.15em] text-text-muted">
+              <h2 className="text-[14px] font-semibold text-text-muted">
                 Clans playing this week
               </h2>
               <ClanLink href="/clans" className="text-[13px] font-medium text-gold hover:text-gold-light">
@@ -186,10 +183,11 @@ export default function ApexLanding({
       )}
 
       <div className="border-b border-card-border">
-        <div className="mx-auto grid max-w-[1180px] grid-cols-3">
+        <div className="mx-auto grid max-w-[1180px] grid-cols-2 sm:auto-cols-fr sm:grid-flow-col sm:grid-cols-none">
           <Figure n={String(openModes.length)} k="Event formats" />
           <Figure n={String(TILE_KIND_COUNT)} k="Things a tile can track" />
           {stats.xpThisWeek > 0 && <Figure n={compact(stats.xpThisWeek)} k="XP counted this week" />}
+          <Figure n={String(DISCORD_LOCALES.length)} k="Languages in Discord" />
         </div>
       </div>
 
@@ -200,9 +198,8 @@ export default function ApexLanding({
           <FormatList modes={openModes} />
         </Section>
 
-        <Section title="And the clan, between events." lede="The jobs that live in a spreadsheet and three staff DMs today.">
-          <ClanTools />
-        </Section>
+        <FeatureGroups />
+
 
         <Section
           title="If it happens in game, it counts."
@@ -224,7 +221,7 @@ export default function ApexLanding({
         >
           <div className="grid gap-px overflow-hidden rounded-2xl border border-card-border bg-card-border sm:grid-cols-2">
             <div className="bg-card-bg p-5 sm:p-6">
-              <div className="mb-3 font-mono text-[10px] uppercase tracking-[0.15em] text-text-dim">
+              <div className="mb-3 text-[13px] font-semibold text-text-dim">
                 The usual way
               </div>
               <ul className="m-0 list-none p-0">
@@ -244,7 +241,7 @@ export default function ApexLanding({
               </ul>
             </div>
             <div className="bg-card-bg p-5 sm:p-6">
-              <div className="mb-3 font-mono text-[10px] uppercase tracking-[0.15em] text-gold-dark">
+              <div className="mb-3 text-[13px] font-semibold text-gold">
                 With Anvil
               </div>
               <ul className="m-0 list-none p-0">
@@ -317,7 +314,6 @@ export default function ApexLanding({
             </ClanLink>
           </div>
         </section>
-        <FeatureGroups />
 
         {/* The plain-words half of the page. Everything above argues; this states — what it is,
             what it costs, what it needs — in sentences a search engine or an AI answer can quote
@@ -362,10 +358,16 @@ export default function ApexLanding({
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <ClanLink
-              href="/clans/new"
+              href="/welcome"
               className="rounded-lg bg-gold px-5 py-3 font-semibold text-brown-dark transition-colors hover:bg-gold-light"
             >
-              Create your clan
+              Get started free
+            </ClanLink>
+            <ClanLink
+              href="/clans/new"
+              className="rounded-lg border border-card-border px-5 py-3 transition-colors hover:border-gold-dark hover:bg-card-bg"
+            >
+              Put your clan on Anvil
             </ClanLink>
             <ClanLink
               href="/host"
@@ -424,10 +426,10 @@ function Figure({ n, k }: { n: string; k: string }) {
     // breakpoint: two columns want a divider after 1 and 3, four columns after 1, 2 and 3. Restoring
     // it at `sm` for every even cell put one back after the fourth, hanging off the end of the band.
     <div className="border-r border-card-border px-5 py-5 last:border-r-0 sm:px-8">
-      <div className="font-mono text-[clamp(1.4rem,2.6vw,1.9rem)] font-medium tabular-nums tracking-tight">
+      <div className="display text-[clamp(1.6rem,3vw,2.2rem)] font-semibold tabular-nums leading-none">
         {n}
       </div>
-      <div className="mt-1.5 font-mono text-[10.5px] uppercase tracking-[0.15em] text-text-muted">
+      <div className="mt-2 text-[13px] text-text-muted">
         {k}
       </div>
     </div>

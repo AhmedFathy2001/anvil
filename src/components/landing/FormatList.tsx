@@ -1,6 +1,7 @@
 import ClanLink from '@/components/ClanLink';
 import { EVENT_MODES, type EventMode } from '@/lib/eventModes';
 import { QUICK_FORMATS } from '@/lib/quickCreate';
+import FormatPreview from '@/components/landing/FormatPreview';
 
 /**
  * Every format Anvil runs, one honest line each. The list is EVENT_MODES itself, so a new format
@@ -28,16 +29,17 @@ export default function FormatList({ modes }: { modes: readonly EventMode[] }) {
   const open = new Set(modes);
   return (
     <>
-      <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {EVENT_MODES.filter((m) => open.has(m.key)).map((m) => (
-          <li key={m.key} className="rounded-xl border border-card-border bg-card-bg px-4 py-3">
-            <div className="flex items-center gap-2">
+          <li key={m.key} className="flex flex-col gap-2.5 rounded-xl border border-card-border bg-card-bg p-2.5 pb-3.5">
+            <FormatPreview mode={m.key} />
+            <div className="flex items-center gap-2 px-1.5">
               <b className="text-[14px] font-semibold">{m.label}</b>
               {NEW.has(m.key) && (
                 <span className="rounded bg-gold/15 px-1.5 py-px text-[10px] font-bold text-gold-light">New</span>
               )}
             </div>
-            <span className="mt-0.5 block text-[12.5px] leading-[1.5] text-text-muted">
+            <span className="-mt-1.5 block px-1.5 text-[12.5px] leading-[1.5] text-text-muted">
               {LINES[m.key] ?? m.blurb.split('. ')[0]}
             </span>
           </li>

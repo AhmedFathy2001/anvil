@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import BingoBoard from '@/components/BingoBoard';
 import { itemIconUrl } from '@/lib/tileIcons';
@@ -48,8 +48,11 @@ const TILES = (
 }));
 
 // Nine done, scattered rather than in a line — a board mid-event, not a solved one.
-const DONE = [1, 3, 5, 7, 10, 11, 13, 17, 19];
+// The last one is the twisted bow, the drop the note under the board names.
+const DONE = [1, 3, 5, 10, 11, 13, 17, 19, 7];
 const COMPLETIONS = DONE.map((tileId) => ({ teamId: 1, tileId }));
+/** Ticked before the page has done anything: the server's board is already mid-event. */
+const DONE_AT_START = 5;
 
 const LEAGUES = [
   { task: 'Complete a Chambers of Xeric raid', pts: 30, done: true },
@@ -100,6 +103,18 @@ const FORMATS: { key: Format; label: string }[] = [
 
 export default function HeroShowcase() {
   const [format, setFormat] = useState<Format>('bingo');
+  // THE ONE MOVING THING on the page: the last few tiles tick themselves off, then the note of the
+  // drop that did it slides in. It plays once, and not at all for reduced motion.
+  const [ticked, setTicked] = useState(DONE_AT_START);
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setTicked(DONE.length);
+      return;
+    }
+    const t = setInterval(() => setTicked((n) => (n >= DONE.length ? n : n + 1)), 650);
+    return () => clearInterval(t);
+  }, []);
+  const landed = ticked >= DONE.length;
 
   return (
     <div className="rounded-2xl border border-card-border bg-brown-dark/70 p-3.5 shadow-[0_24px_70px_-35px_rgba(0,0,0,0.95)] sm:p-4">
@@ -110,7 +125,7 @@ export default function HeroShowcase() {
             type="button"
             onClick={() => setFormat(f.key)}
             aria-current={format === f.key}
-            className={`rounded-md border px-2.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.1em] transition-colors ${
+            className={`rounded-md border px-2.5 py-1.5 text-[12.5px] font-medium transition-colors ${
               format === f.key
                 ? 'border-gold/30 bg-gold/[0.07] text-gold'
                 : 'border-transparent text-text-muted hover:bg-brown-light hover:text-foreground'
@@ -144,10 +159,22 @@ export default function HeroShowcase() {
           >
             {f.key === 'bingo' && (
               <>
-                <Head title="Summer Bingo, Team Molten" meta={`${DONE.length} / 25`} />
+                <Head title="Summer Bingo, Team Molten" meta={`${ticked} / 25`} />
                 {/* boardSize is N, the grid's EDGE — not the tile count. Passing 25 laid the board
                     out as one 25-wide strip with its own scrollbar. */}
-                <BingoBoard tiles={TILES} boardSize={5} completions={COMPLETIONS} teams={TEAMS} activeTeamId={1} />
+                <BingoBoard tiles={TILES} boardSize={5} completions={COMPLETIONS.slice(0, ticked)} teams={TEAMS} activeTeamId={1} />
+                <div
+                  className={`mt-3 flex items-center gap-2.5 rounded-lg border border-card-border bg-card-bg px-3 py-2 transition-all duration-500 motion-reduce:transition-none ${
+                    landed ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'
+                  }`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={itemIconUrl(20997)} alt="" className="h-7 w-7 object-contain [image-rendering:pixelated]" />
+                  <span className="min-w-0 text-[13px]">
+                    <b className="font-semibold">Drenvox</b> got a Twisted bow. Tile done, 10 points to Team Molten.
+                  </span>
+                  <span className="ml-auto shrink-0 text-[11.5px] text-text-dim">just now</span>
+                </div>
                 <Foot>Every one of those was sent in by the plugin, which takes the screenshot itself.</Foot>
               </>
             )}
@@ -284,7 +311,7 @@ function Head({ title, meta }: { title: string; meta: string }) {
         AF
       </span>
       <span className="min-w-0 truncate text-[13.5px] font-medium">{title}</span>
-      <span className="ml-auto shrink-0 font-mono text-[11px] text-text-dim">{meta}</span>
+      <span className="ml-auto shrink-0 text-[12px] text-text-dim">{meta}</span>
     </div>
   );
 }
