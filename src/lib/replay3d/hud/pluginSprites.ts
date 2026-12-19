@@ -64,6 +64,24 @@ export function chatIconRefs(frames: readonly (readonly unknown[])[]): Map<numbe
   return out;
 }
 
+/** The most POH icon pictures one replay may name (the plugin has 53). */
+export const MAX_POH_ICONS = 64;
+
+/** The pictures the POH plugin's minimap icons name (`poh`: [x, y, {"$img": hash}, ...]), each once. */
+export function pohIconHashes(frames: readonly (readonly unknown[])[]): Set<string> {
+  const out = new Set<string>();
+  for (const f of frames) {
+    const ui = f?.[5];
+    const poh = ui && typeof ui === 'object' && !Array.isArray(ui) ? (ui as Record<string, unknown>).poh : undefined;
+    if (!Array.isArray(poh)) continue;
+    for (let i = 2; i < poh.length; i += 3) {
+      const h = imageRef(poh[i]);
+      if (h && (out.has(h) || out.size < MAX_POH_ICONS)) out.add(h);
+    }
+  }
+  return out;
+}
+
 interface Held {
   /** Sprite id -> the hash it shows now. */
   ids: Map<number, string>;
@@ -102,6 +120,11 @@ export function pluginChatIcon(cache: ReplayCache, n: number): SpriteFrame | und
   return (hash && h!.images.get(hash)) || undefined;
 }
 
+/** A plugin picture by its hash, as decoded for drawing, or undefined when it isn't (yet) held. */
+export function pluginImage(cache: ReplayCache, hash: string): SpriteFrame | undefined {
+  return held.get(cache)?.images.get(hash) ?? undefined;
+}
+
 /** Decodes a PNG's bytes to RGBA (browser: createImageBitmap and a canvas), or null where it can't. */
 export type ImageDecoder = (bytes: ArrayBuffer) => Promise<{ width: number; height: number; rgba: Uint8ClampedArray } | null>;
 
@@ -131,16 +154,17 @@ export async function prefetchPluginSprites(
 ): Promise<number> {
   const refs = pluginSpriteRefs(frames);
   const icons = chatIconRefs(frames);
-  if (!refs.size && !icons.size) return 0;
+  const poh = pohIconHashes(frames);
+  if (!refs.size && !icons.size && !poh.size) return 0;
   const h = heldFor(cache);
   const doFetch = opts.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
   const decode = opts.decode ?? browserDecode;
   // A long live stream naming many images over hours: the ones no id shows any more go first.
   if (h.images.size > MAX_PLUGIN_SPRITES * 2) {
-    const shown = new Set([...h.ids.values(), ...h.icons.values()]);
+    const shown = new Set([...h.ids.values(), ...h.icons.values(), ...poh]);
     for (const k of h.images.keys()) if (!shown.has(k)) h.images.delete(k);
   }
-  const want = [...new Set([...refs.values(), ...icons.values()])].filter((x) => !h.images.has(x));
+  const want = [...new Set([...refs.values(), ...icons.values(), ...poh])].filter((x) => !h.images.has(x));
   if (doFetch)
     await Promise.all(
       want.map(async (hash) => {

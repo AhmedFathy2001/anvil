@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
+import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, pohIconsByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
 import type { ReplayCache } from '../src/lib/replay3d/cache.ts';
-import { compassPixel, compassTurn, minimapOffset, minimapSample, minimapSpot } from '../src/lib/replay3d/hud/modern.ts';
+import { compassPixel, compassTurn, minimapOffset, minimapSample, minimapSpot, minimapSpriteSpot } from '../src/lib/replay3d/hud/modern.ts';
 import { MinimapRenderer } from '../src/lib/replay3d/rs/map/MinimapRenderer.ts';
 import { Rasterizer2D } from '../src/lib/replay3d/rs/graphics/Rasterizer2D.ts';
 import type { LocTypeLoader } from '../src/lib/replay3d/rs/config/loctype/LocTypeLoader.ts';
@@ -36,6 +36,20 @@ test('map icons: floor decorations whose loc names a map element', () => {
   const spots = mapIconSpots(scene, 0, (id) => (id === 10 ? 58 : -1));
   assert.deepEqual(spots, [{ tileX: 2, tileY: 3, element: 58 }]);
   assert.equal(mapIconSpots(scene, 1, (id) => (id === 10 ? 58 : -1)).length, 1, 'each plane its own');
+});
+
+test('map icons: under a bridge the level above is read, as the client lowers it (the Grand Exchange)', () => {
+  // A level-1 icon on a bridge tile (2, 3) and one on a plain tile (5, 5).
+  const tags = new Map<string, bigint>([
+    ['1,2,3', BigInt(10) << BigInt(17)],
+    ['1,5,5', BigInt(10) << BigInt(17)],
+  ]);
+  const flags = Array.from({ length: 4 }, () => Array.from({ length: 8 }, () => new Uint8Array(8)));
+  flags[1][2][3] = 2;
+  const scene = { sizeX: 8, sizeY: 8, tileRenderFlags: flags, getFloorDecorationTag: (l: number, x: number, y: number) => tags.get(`${l},${x},${y}`) ?? BigInt(0) };
+  const el = (id: number) => (id === 10 ? 80 : -1);
+  assert.deepEqual(mapIconSpots(scene, 0, el), [{ tileX: 2, tileY: 3, element: 80 }], 'plane 0 shows the bridge tile only');
+  assert.deepEqual(mapIconSpots(scene, 1, el), [{ tileX: 5, tileY: 5, element: 80 }], 'plane 1 has the bridge tile lowered away');
 });
 
 test('minimap: things turn with the camera the client way', () => {
@@ -240,6 +254,17 @@ test('minimap: dots land on whole pixels the client way (distance cut to pixels,
   assert.deepEqual(minimapSpot(128, 0, 8, 0), [8, 0]);
 });
 
+test('minimap: the client\'s own sprites round the northward distance down, RuneLite\'s overlays the downward one', () => {
+  // Straight turns: the sums are whole, both agree.
+  for (const yaw of [0, 512, 1024, 1536]) assert.deepEqual(minimapSpriteSpot(371, -128, 4, yaw), minimapSpot(371, -128, 4, yaw), `yaw ${yaw}`);
+  // Turned a little (yaw 17): 3 tiles north turns to 11.98 pixels up. The client's drawSpriteOnMinimap
+  // rounds the 11.98 up-distance down (11 up); RuneLite's localToMinimap rounds -11.98 down (12 up).
+  assert.deepEqual(minimapSpriteSpot(0, 384, 4, 17), [0, -11]);
+  assert.deepEqual(minimapSpot(0, 384, 4, 17), [0, -12]);
+  // x is the same sum in both.
+  assert.equal(minimapSpriteSpot(371, 200, 4, 300)[0], minimapSpot(371, 200, 4, 300)[0]);
+});
+
 test('minimap image: grown past an outdoor scene so the map fills the ring, as the client\'s 104-tile scene does', () => {
   // An outdoor scene the camera needs (45 tiles): the image reaches MINIMAP_PAD tiles further each way.
   const b = minimapBounds({ baseX: 1223, baseY: 3537, sizeX: 45, sizeY: 45 })!;
@@ -353,4 +378,17 @@ test('compass: turned with the client\'s sums (whole-pixel centres, 16.16 fixed 
   // A half turn: top and bottom swap.
   assert.deepEqual(compassPixel(17, 0, 35, 35, 51, 51, 1024), [24, 41]);
   assert.deepEqual(compassPixel(17, 34, 35, 35, 51, 51, 1024), [25, 8]);
+});
+
+test('POH plugin icons: carried until they change, bad entries left out', () => {
+  const h = 'a'.repeat(64);
+  const frames = [
+    [0, 0, [], [], [], { poh: [1567168, 37568, { $img: h }, -5, 3, { $img: h }, 7, 8, 'x'] }],
+    [600, 0, [], [], [], null],
+    [1200, 0, [], [], [], { poh: [] }],
+  ];
+  const t = pohIconsByTick(frames);
+  assert.deepEqual(t[0], [{ x: 1567168, y: 37568, hash: h }]);
+  assert.equal(t[1], t[0]);
+  assert.deepEqual(t[2], []);
 });
