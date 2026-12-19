@@ -223,7 +223,9 @@ function SlideView({ slide: s, rsn, year, saveHref, onCopy }: { slide: Slide; rs
         <div className="absolute inset-0 overflow-hidden">
           <Scene src={s.scene} dim={0.3} />
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_60%,transparent,#0d0a09_75%)]" />
-          <div className="wr-beam absolute bottom-0 left-1/2 h-full w-6 -translate-x-1/2" style={{ background: 'linear-gradient(to top,#fff,#ffe1a0 40%,transparent)' }} />
+          {/* A thin loot beam under the year, stopping short of it. Full height and 24px wide, it read as a
+              bar struck through the number. */}
+          <div className="wr-beam absolute bottom-0 left-1/2 h-[30%] w-[3px] -translate-x-1/2 opacity-60" style={{ background: 'linear-gradient(to top,#ffe1a0,transparent)' }} />
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-8 text-center">
             <div className="wr-r1 text-sm font-semibold text-gold">{s.kicker}</div>
             <div className="display wr-slam text-[clamp(7rem,42vw,11rem)] font-bold leading-[0.8]">{s.big}</div>
@@ -344,7 +346,7 @@ function SlideView({ slide: s, rsn, year, saveHref, onCopy }: { slide: Slide; rs
               <div className="text-xs text-white">{s.popup}</div>
             </div>
           )}
-          <div className="wr-beam absolute bottom-0 left-1/2 h-full w-7 -translate-x-1/2" style={{ background: `linear-gradient(to top,#fff,${s.accent} 40%,transparent)` }} />
+          <div className="wr-beam absolute bottom-0 left-1/2 h-[55%] w-[3px] -translate-x-1/2 opacity-70" style={{ background: `linear-gradient(to top,${s.accent},transparent)` }} />
           {s.art && (
             <Img src={s.art.src} fallback={s.art.fallback} className="wr-px wr-hover absolute left-1/2 top-[24%] -ml-[72px] h-36 w-36 object-contain" />
           )}
