@@ -159,10 +159,11 @@ export function minimapOffset(e: number, n: number, yaw: number): [number, numbe
 }
 
 /**
- * Where a spot `dx` east and `dy` north of the player (world, 1/128 tile) shows on the minimap, as the
- * client places its dots: whole pixels from the minimap's centre, y down. The distance scaled to the
- * zoom and cut to whole pixels first, then turned with the camera in the client's 16.16 sums (each
- * rounded down), as RuneLite's Perspective.localToMinimap does it (BSD-2-Clause, RuneLite).
+ * Where a spot `dx` east and `dy` north of the player (world, 1/128 tile) shows on the minimap, as
+ * RuneLite places its overlays there (Player Indicators' names, plugins' icons): whole pixels from the
+ * minimap's centre, y down. The distance scaled to the zoom and cut to whole pixels first, then turned
+ * with the camera in the client's 16.16 sums (each rounded down), as RuneLite's Perspective.localToMinimap
+ * does it (BSD-2-Clause, RuneLite). The client's own sprites: minimapSpriteSpot.
  */
 export function minimapSpot(dx: number, dy: number, zoom: number, yaw: number): [number, number] {
   const x = Math.trunc((dx * zoom) / 128);
@@ -170,6 +171,21 @@ export function minimapSpot(dx: number, dy: number, zoom: number, yaw: number): 
   const sin = SINE[yaw & 2047];
   const cos = COSINE[yaw & 2047];
   return [Math.floor((cos * x + sin * y) / 65536), Math.floor((sin * x - cos * y) / 65536)];
+}
+
+/**
+ * Where the client draws its own minimap sprites (map icons, dots, the flag) for a spot `dx` east and `dy`
+ * north of the player (world, 1/128 tile): whole pixels from the minimap's centre, y down. Its
+ * drawSpriteOnMinimap turns the northward distance first and rounds that down (`(cos * y - sin * x) >> 16`),
+ * then goes that far up from the centre; RuneLite's overlays (minimapSpot) round the downward distance
+ * down instead, a pixel higher than the client's sprites at every turn but the four straight ones.
+ */
+export function minimapSpriteSpot(dx: number, dy: number, zoom: number, yaw: number): [number, number] {
+  const x = Math.trunc((dx * zoom) / 128);
+  const y = Math.trunc((dy * zoom) / 128);
+  const sin = SINE[yaw & 2047];
+  const cos = COSINE[yaw & 2047];
+  return [Math.floor((cos * x + sin * y) / 65536), -Math.floor((cos * y - sin * x) / 65536)];
 }
 
 /** The laid-out frame for a recorded game window. */
@@ -286,7 +302,7 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
     const e = ((wx - world.me!.x) / 128) * zoom;
     const n = ((wy - world.me!.y) / 128) * zoom;
     if (e * e + n * n > MINIMAP_REACH * MINIMAP_REACH) return;
-    const [ox2, oy2] = minimapSpot(wx - world.me!.x, wy - world.me!.y, zoom, yaw);
+    const [ox2, oy2] = minimapSpriteSpot(wx - world.me!.x, wy - world.me!.y, zoom, yaw);
     const x0 = Math.floor(cx) + ox2 - (s.canvasWidth >> 1) + s.offsetX;
     const y0 = Math.floor(cy) + oy2 - (s.canvasHeight >> 1) + s.offsetY;
     for (let sy = 0; sy < s.height; sy++) {
@@ -455,7 +471,7 @@ export function minimapKey(a: HudAssets, r: Rect, world: HudWorld): string {
     const e = ((wx - me.x) / 128) * zoom;
     const n = ((wy - me.y) / 128) * zoom;
     if (e * e + n * n > MINIMAP_REACH * MINIMAP_REACH) return;
-    const [x, y] = minimapSpot(wx - me.x, wy - me.y, zoom, yaw);
+    const [x, y] = minimapSpriteSpot(wx - me.x, wy - me.y, zoom, yaw);
     parts.push(`${kind}:${x}:${y}`);
   };
   for (const ic of world.icons ?? []) spot(`i${idOf(ic.sprite)}`, ic.x, ic.y);

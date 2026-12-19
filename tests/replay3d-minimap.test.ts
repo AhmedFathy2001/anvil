@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, pohIconsByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
 import type { ReplayCache } from '../src/lib/replay3d/cache.ts';
-import { compassPixel, compassTurn, minimapOffset, minimapSample, minimapSpot } from '../src/lib/replay3d/hud/modern.ts';
+import { compassPixel, compassTurn, minimapOffset, minimapSample, minimapSpot, minimapSpriteSpot } from '../src/lib/replay3d/hud/modern.ts';
 import { MinimapRenderer } from '../src/lib/replay3d/rs/map/MinimapRenderer.ts';
 import { Rasterizer2D } from '../src/lib/replay3d/rs/graphics/Rasterizer2D.ts';
 import type { LocTypeLoader } from '../src/lib/replay3d/rs/config/loctype/LocTypeLoader.ts';
@@ -252,6 +252,17 @@ test('minimap: dots land on whole pixels the client way (distance cut to pixels,
   assert.deepEqual(minimapSpot(20, 20, 4, 0), [0, 0]);
   // Zoomed in to 8 a tile: twice as far.
   assert.deepEqual(minimapSpot(128, 0, 8, 0), [8, 0]);
+});
+
+test('minimap: the client\'s own sprites round the northward distance down, RuneLite\'s overlays the downward one', () => {
+  // Straight turns: the sums are whole, both agree.
+  for (const yaw of [0, 512, 1024, 1536]) assert.deepEqual(minimapSpriteSpot(371, -128, 4, yaw), minimapSpot(371, -128, 4, yaw), `yaw ${yaw}`);
+  // Turned a little (yaw 17): 3 tiles north turns to 11.98 pixels up. The client's drawSpriteOnMinimap
+  // rounds the 11.98 up-distance down (11 up); RuneLite's localToMinimap rounds -11.98 down (12 up).
+  assert.deepEqual(minimapSpriteSpot(0, 384, 4, 17), [0, -11]);
+  assert.deepEqual(minimapSpot(0, 384, 4, 17), [0, -12]);
+  // x is the same sum in both.
+  assert.equal(minimapSpriteSpot(371, 200, 4, 300)[0], minimapSpot(371, 200, 4, 300)[0]);
 });
 
 test('minimap image: grown past an outdoor scene so the map fills the ring, as the client\'s 104-tile scene does', () => {
