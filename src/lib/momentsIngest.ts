@@ -26,7 +26,7 @@ import { recordH2hDrops, type ReportedDrop } from '@/lib/h2h';
 import { recordHuntReports } from '@/lib/itemHuntDb';
 import { log } from '@/lib/logger';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
-import { clipBoardsOf, observedClipCandidates, pkCandidates, type ClipMoment } from '@/lib/clipRules';
+import { clipBoardsOf, lootKeyClips, observedClipCandidates, pkCandidates, type ClipMoment } from '@/lib/clipRules';
 import { clipsForPush, type ClipReply } from '@/lib/clipStore';
 import { claimReports } from '@/lib/eventClaims';
 import type { PluginClient } from '@/lib/pluginClient';
@@ -242,13 +242,15 @@ async function clipReply(opts: {
   const { who, clanId, observations, sent, kills, now } = opts;
   if (observations.length === 0 && kills.length === 0) return NO_CLIPS;
   try {
-    const prefs = (await getNotifyPrefs(who.userId)).clips;
+    const notify = await getNotifyPrefs(who.userId);
+    const prefs = notify.clips;
     if (!prefs.on) return NO_CLIPS;
     const observed = observations.flatMap((obs) => {
       const from = sent.get(obs.dedupKey);
       return from ? [{ obs, key: from.key, at: from.at }] : [];
     });
-    const candidates = [...observedClipCandidates(observed, opts.scope, opts.boards), ...kills].map((m) => ({ ...m, who: who.rsn }));
+    // A loot key clips at or over the person's loot key value; its value never rides on the stored clip.
+    const candidates = [...observedClipCandidates(observed, opts.scope, opts.boards), ...kills.filter((m) => lootKeyClips(m, notify.keyMin)).map((m) => ({ ...m, valueGp: undefined }))].map((m) => ({ ...m, who: who.rsn }));
     return await clipsForPush({ userId: who.userId, accountId: who.accountId, clanId, prefs, candidates, now });
   } catch (err) {
     log.warn('moments.clips-failed', { clanId }, err);
