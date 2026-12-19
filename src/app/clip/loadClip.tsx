@@ -28,9 +28,13 @@ export async function loadClip(code: string): Promise<{ card: ClipCard; rsn: str
     const viewer = await verifyUser().catch(() => null);
     const rights = await lc.rightsFor(clip, viewer?.userId ?? null, code, viewerIsClanInsider);
     if (!rights.watch) return null;
+    const cv = await import('@/lib/contentViews');
+    const views = await cv.viewTotal('clip', clip.id).catch(() => 0);
+    // The streamer watching their own clip is not a view.
+    const viewTicket = viewer?.userId === clip.ownerId ? null : cv.viewTicket('clip', clip.id, clip.ownerId);
     return {
       rsn: clip.rsn,
-      card: { id: clip.id, code, path: rules.clipPath(code, clip.rsn), title: lc.liveClipName(clip), rsn: clip.rsn, clippedBy: clip.clipperName, createdAt: clip.createdAt.toISOString(), rights },
+      card: { id: clip.id, code, path: rules.clipPath(code, clip.rsn), title: lc.liveClipName(clip), rsn: clip.rsn, clippedBy: clip.clipperName, createdAt: clip.createdAt.toISOString(), rights, views, viewTicket },
     };
   } catch (e) {
     console.error('[clip] page', e);

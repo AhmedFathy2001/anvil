@@ -1,47 +1,49 @@
 import type { Metadata } from 'next';
 
-import BetaTag from '@/components/BetaTag';
-import ClanLink from '@/components/ClanLink';
 import RecordingComingSoon from '@/components/RecordingComingSoon';
+import WatchBrowse, { type BrowseEnded, type BrowseLiveCard } from '@/components/watch/WatchBrowse';
 import { verifyUser } from '@/lib/auth';
-import { viewerIsClanInsider } from '@/lib/clanInsider';
-import { delayLabel } from '@/lib/liveStreamRules';
-import { livePath } from '@/lib/liveViewerRules';
-import { recordingOn } from '@/lib/recordingSwitch';
-import LiveBroadcastList from '@/components/broadcast/LiveBroadcastList';
 import { liveBroadcasts, type BroadcastEntry } from '@/lib/broadcast';
-import { canSeeEvent } from '@/lib/eventAccess';
+import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { competitionStandingsReadableBy } from '@/lib/competitionTeamsDb';
-import LiveDirectory, { type EndedCard, type LiveCard, type LiveShow } from '@/components/live/LiveDirectory';
-import PlatformLiveList from '@/components/spectate/PlatformLiveList';
-import StreamerPointer from '@/components/spectate/StreamerPointer';
-import { platformLiveNow } from '@/lib/platformLiveNow';
-import type { PlatformLiveCard } from '@/lib/spectateRules';
+import { watchingShort } from '@/lib/contentViewRules';
+import { viewTotals } from '@/lib/contentViews';
+import { canSeeEvent } from '@/lib/eventAccess';
+import { followViews } from '@/lib/followViews';
+import type { FollowState } from '@/lib/liveFollow';
+import { delayLabel } from '@/lib/liveStreamRules';
 import { liveCardExtras, recentlyEnded, type EndedStream, type LiveCardExtras } from '@/lib/liveViewerMeta';
+import { livePath } from '@/lib/liveViewerRules';
+import { clansOfPerson } from '@/lib/myClans';
+import { platformLiveNow } from '@/lib/platformLiveNow';
+import { recordingOn } from '@/lib/recordingSwitch';
 import { liveNowList, type LiveNowRow } from '@/lib/replayHome';
 import { sessionLength } from '@/lib/replaySessionRules';
-import { watchingLabel } from '@/lib/replayHomeRules';
+import type { PlatformLiveCard } from '@/lib/spectateRules';
+import { trendingClips, type TrendClip } from '@/lib/watchBrowse';
+import { activityCategory, readBrowseShow, streamTitle, type TrendWindow } from '@/lib/watchBrowseRules';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
-  title: 'Live now on Anvil',
-  description: 'Players streaming on Twitch and Kick, and players to spectate: their game drawn live from the Anvil plugin.',
+  title: 'Watch on Anvil',
+  description: 'Players, streamers and clans live now, their trending clips and recent replays: the game drawn live from the Anvil plugin, beside their own video when they stream.',
 };
 
 /**
- * Live now, in two lists: people streaming on Twitch or Kick (lib/platformLiveNow; each opens
- * their stream page), and Spectate, the Anvil plugin's own live view of players who don't stream.
- * Spectate lists the streams running that this viewer may see listed (lib/replayHome liveNowList):
- * public ones, and their own clans' clan-only ones. Link-only streams are never listed, nor a hidden
- * streamer's. Each opens its watch page (/live/<key>), where the delay is applied again.
+ * Watch, the Browse tab: other people's live streams, clips and replays. One Live now list, the Anvil
+ * plugin's own live view and people live on their linked Twitch, Kick or YouTube channel together (a
+ * person on both is one card, "Also live on their channel"). Each list is what this viewer may see listed:
+ * streams by lib/replayHome liveNowList (public ones, their own clans' clan-only ones, never a link-only
+ * stream or a hidden streamer's), ended streams by lib/liveViewerMeta recentlyEnded, clips by
+ * lib/watchBrowse, event boards by lib/broadcast. Each card opens its own page, which checks again.
+ * Your studio (/replays) is the other tab.
  */
-export default async function LiveNowPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
-  const show = (await searchParams).show;
-  const initialShow: LiveShow = show === 'following' || show === 'clan' ? show : 'everyone';
+export default async function WatchBrowsePage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
+  const initialShow = readBrowseShow((await searchParams).show);
   const session = await verifyUser().catch(() => null);
   const userId = session?.userId ?? null;
   // The recording module is off for this viewer (lib/recordingSwitch): coming soon, nothing listed.
-  if (!(await recordingOn(userId))) return <RecordingComingSoon title="Live now" />;
+  if (!(await recordingOn(userId))) return <RecordingComingSoon title="Watch" />;
   // Server component: the clock is read once per request.
   // eslint-disable-next-line react-hooks/purity
   const now = Date.now();
@@ -50,84 +52,129 @@ export default async function LiveNowPage({ searchParams }: { searchParams: Prom
   let ended: EndedStream[] = [];
   let broadcasts: BroadcastEntry[] = [];
   let streaming: PlatformLiveCard[] = [];
+  let trending: Record<TrendWindow, TrendClip[]> = {
+    today: [],
+    week: [],
+    all: [],
+  };
+  let clanIds: number[] = [];
+  let follows = new Map<number, FollowState>();
+  let replayViews = new Map<number, number>();
   try {
-    rows = await liveNowList(userId, viewerIsClanInsider, now);
     const viewer = { playerId: session?.playerId ?? null, userId };
-    [extras, ended, broadcasts, streaming] = await Promise.all([
+    clanIds = userId != null ? (await clansOfPerson(viewer.playerId, userId).catch(() => [])).map((c) => c.id) : [];
+    rows = await liveNowList(userId, viewerIsClanInsider, now);
+    [extras, ended, broadcasts, streaming, trending] = await Promise.all([
       liveCardExtras(rows, userId),
-      recentlyEnded(userId, viewerIsClanInsider, now, 6),
+      recentlyEnded(userId, viewerIsClanInsider, now, 8),
       // Events with these streamers on them (lib/broadcast): their broadcast pages, for whoever may see each.
-      liveBroadcasts(rows, { event: (eventId) => canSeeEvent({ eventId, playerId: viewer.playerId }), weekly: (c) => competitionStandingsReadableBy(c, viewer) }, now).catch(() => []),
+      liveBroadcasts(
+        rows,
+        {
+          event: (eventId) => canSeeEvent({ eventId, playerId: viewer.playerId }),
+          weekly: (c) => competitionStandingsReadableBy(c, viewer),
+        },
+        now,
+      ).catch(() => []),
       platformLiveNow(now),
+      trendingClips({ userId, playerId: viewer.playerId, clanIds }, viewerIsClanInsider, now).catch((e: unknown) => {
+        console.error('[watch] trending', e);
+        return { today: [], week: [], all: [] };
+      }),
+    ]);
+    [follows, replayViews] = await Promise.all([
+      followViews(userId, [...rows.map((r) => r.userId), ...streaming.map((s) => s.userId), ...ended.map((e) => e.userId)]),
+      viewTotals(
+        'recording',
+        ended.map((e) => e.replaySessionId).filter((n): n is number => n != null),
+      ),
     ]);
   } catch (e) {
     console.error('[live-now] list', e);
   }
-  const cards: LiveCard[] = rows.map((r) => ({
-    key: r.key,
-    path: livePath(r),
-    rsn: r.rsn,
-    clan: r.clan?.name ?? null,
-    clanOnly: r.visibility === 'clan',
-    activity: r.activity,
-    paused: r.paused,
-    delay: delayLabel(Math.round(r.delayMs / 1000)),
-    liveFor: sessionLength(Math.max(0, now - r.startedAtMs)),
-    watching: watchingLabel(r.viewers),
-    avatar: extras.avatars.get(r.accountId) ?? null,
-    following: extras.followed.has(r.userId),
-    title: r.title,
-  }));
-  const endedCards: EndedCard[] = ended.map((e) => ({
-    path: e.path,
+  const channelOf = new Map(streaming.map((s) => [s.userId, s]));
+  const followOf = (id: number) => (userId == null || id === userId ? null : (follows.get(id) ?? null));
+  const anvilCards: BrowseLiveCard[] = rows.map((r) => {
+    const ch = channelOf.get(r.userId);
+    return {
+      id: `s:${r.key}`,
+      key: r.key,
+      path: livePath(r),
+      rsn: r.rsn,
+      userId: r.userId,
+      title: streamTitle(r.title, r.rsn),
+      clan: r.clan?.name ?? null,
+      clanOnly: r.visibility === 'clan',
+      activity: r.activity,
+      cat: activityCategory(r.activity),
+      paused: r.paused,
+      delay: delayLabel(Math.round(r.delayMs / 1000)),
+      liveFor: sessionLength(Math.max(0, now - r.startedAtMs)),
+      startedAtMs: r.startedAtMs,
+      viewers: r.viewers,
+      watching: watchingShort(r.viewers),
+      avatar: extras.avatars.get(r.accountId) ?? null,
+      following: extras.followed.has(r.userId),
+      channel: ch ? ch.platforms.map((p) => p.label).join(' and ') : null,
+      follow: followOf(r.userId),
+    };
+  });
+  // Live on their own channel only (no Anvil stream running): a card too, opening their stream page.
+  const onAnvil = new Set(rows.map((r) => r.userId));
+  const channelCards: BrowseLiveCard[] = streaming
+    .filter((s) => !onAnvil.has(s.userId))
+    .map((s) => ({
+      id: `c:${s.userId}`,
+      key: null,
+      path: s.path,
+      rsn: s.rsn,
+      userId: s.userId,
+      title: `${s.rsn} live on ${s.platforms.map((p) => p.label).join(' and ')}`,
+      clan: null,
+      clanOnly: false,
+      activity: null,
+      cat: null,
+      paused: false,
+      delay: null,
+      liveFor: null,
+      startedAtMs: 0,
+      viewers: 0,
+      watching: null,
+      avatar: null,
+      following: extras.followed.has(s.userId) || (follows.get(s.userId)?.following ?? false),
+      channel: s.platforms.map((p) => p.label).join(' and '),
+      // Followed by name only where they have a stream this viewer may watch: not known here, so no button.
+      follow: null,
+    }));
+  const endedCards: BrowseEnded[] = ended.map((e) => ({
+    id: e.key,
+    path: e.replay ?? e.path,
+    streamPath: e.path,
     rsn: e.rsn,
+    userId: e.userId,
     avatar: e.avatar,
-    when: `Ended ${sessionLength(Math.max(0, now - e.endedAtMs))} ago, streamed for ${sessionLength(Math.max(0, e.endedAtMs - e.startedAtMs))}`,
+    title: e.title?.trim() || `${e.rsn}’s stream`,
+    ago: `ended ${sessionLength(Math.max(0, now - e.endedAtMs))} ago`,
+    length: sessionLength(Math.max(0, e.endedAtMs - e.startedAtMs)),
+    endedAtMs: e.endedAtMs,
     clips: e.clips.map((c) => ({ path: c.path, title: c.title })),
-    replay: e.replay,
-    title: e.title ?? null,
+    replay: e.replay != null,
+    views: e.replaySessionId != null ? (replayViews.get(e.replaySessionId) ?? 0) : null,
+    following: extras.followed.has(e.userId),
+    follow: followOf(e.userId),
   }));
 
   return (
-    <div className="mx-auto w-full max-w-6xl" data-testid="live-now">
-      <div className="mb-2 flex flex-wrap items-center gap-3">
-        <h1 className="flex items-center gap-2.5 text-3xl font-bold tracking-tight">
-          <span className="h-7 w-1 rounded-full bg-gold" />
-          Live now
-        </h1>
-        <BetaTag />
-        {rows.length > 0 && (
-          <span className="inline-flex items-center gap-1.5 rounded bg-accent-red/15 px-2 py-0.5 text-xs font-semibold text-[#ee8075]">
-            <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
-            {rows.length} to spectate
-          </span>
-        )}
-        {userId != null && (
-          <ClanLink href="/replays" className="ml-auto inline-flex min-h-9 items-center rounded-lg border border-card-border bg-card-bg px-3 py-1.5 text-[13px] hover:border-gold/40 hover:text-gold-light">
-            Your replays
-          </ClanLink>
-        )}
-      </div>
-      <p className="mb-6 max-w-[70ch] text-sm text-text-muted">
-        Streamers on Twitch and Kick, with their game beside their video. And Spectate: the game only, drawn live from the Anvil plugin for players
-        who don&rsquo;t stream, with no camera and no voice.
-      </p>
-      <LiveBroadcastList list={broadcasts} />
-      <PlatformLiveList cards={streaming} />
-      <section aria-labelledby="live-spectate-title" data-testid="live-spectate-list">
-        <div className="mb-1 flex flex-wrap items-center gap-2">
-          <h2 id="live-spectate-title" className="flex items-center gap-2 text-lg font-semibold">
-            <span className="h-5 w-1 rounded-full bg-gold" />
-            Spectate
-          </h2>
-          <BetaTag />
-        </div>
-        <p className="mb-4 max-w-[70ch] text-[13px] text-text-muted">
-          Clan raids, friends and event players, each behind the delay they picked. Public ones show to everyone; a clan&rsquo;s own show to the people in that clan.
-        </p>
-        <LiveDirectory cards={cards} ended={endedCards} initialShow={initialShow} signedIn={userId != null} />
-        <StreamerPointer className="mt-6 max-w-xl" />
-      </section>
-    </div>
+    <WatchBrowse
+      live={[...anvilCards, ...channelCards]}
+      ended={endedCards}
+      trending={trending}
+      boards={broadcasts}
+      initialShow={initialShow}
+      signedIn={userId != null}
+      clanIds={clanIds}
+      followedIds={[...extras.followed]}
+      viewerId={userId}
+    />
   );
 }
