@@ -173,3 +173,22 @@ test('a kept clip never appears in a clan feed, and clan staff cannot act on it'
   const mineList = await feed.browseClips('mine', { userId: owner.userId, playerId: null, clanIds: [] }, { q: '', like: '%', before: null, limit: 10 });
   assert.equal(mineList.items.some((i) => i.id === kept.id), true);
 });
+
+test('a kept clip with a moment on a practice board is hidden from others, shown to its owner', async () => {
+  const feed = await import('../src/lib/clipFeed.ts');
+  const owner = await person();
+  const other = await person();
+  const [clan] = await db.insert(s.clans).values({ slug: 'kept-board', name: 'Kept Board' }).returning();
+  const [ev] = await db.insert(s.events).values({ clanId: clan.id, name: 'Secret Board', boardSize: 25, practice: true }).returning();
+  const moments = [{ key: 'b1', kind: 'pet', text: 'got b1', at: Date.now(), eventId: ev.id }];
+  const [kept] = await db.insert(s.clips).values({ userId: owner.userId, accountId: owner.accountId, clanId: null, moments, status: 'kept', saveAt: new Date() }).returning();
+  const stranger = { userId: other.userId, playerId: null };
+  const mine = { userId: owner.userId, playerId: null };
+  assert.equal(await feed.publicClipFor(kept.id, stranger), null);
+  assert.equal(await feed.publicClipFor(kept.id, null), null);
+  assert.equal((await feed.publicClipFor(kept.id, mine))?.id, kept.id);
+  assert.equal((await feed.profileClipIndex(owner.accountId, stranger)).clips.length, 0);
+  const own = (await feed.profileClipIndex(owner.accountId, mine)).clips;
+  assert.equal(own.length, 1);
+  assert.equal(own[0].board, null, 'a hidden board is never named');
+});

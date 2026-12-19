@@ -180,3 +180,10 @@ test('clan staff may act on a posted clan clip, never on a kept one or one with 
   assert.equal(clanStaffMayAct({ status: 'kept', clanId: null }), false);
   assert.equal(clanStaffMayAct({ status: 'posted', clanId: null }), false);
 });
+
+test('a kept clip on a hidden board is hidden from others and shown to its owner', () => {
+  const o = (viewerIsOwner: boolean) => ({ ...keptOpts({ removed: false, hidden: false, viewerIsOwner }), hiddenBoard: true });
+  assert.equal(clipShown(o(false)), false);
+  assert.equal(clipShown(o(true)), true);
+  assert.equal(clipShown({ ...o(true), kept: { removed: true, hidden: false, viewerIsOwner: true } }), false);
+});

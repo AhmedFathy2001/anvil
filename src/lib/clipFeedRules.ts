@@ -70,7 +70,7 @@ export function clanStaffMayAct(c: { status: string; clanId: number | null }): b
 
 /**
  * Should this one clip show to this viewer? A kept clip (isKeptClip) is the player's own: shown when
- * it is not removed and either not hidden or the viewer is its owner, with no clan check at all.
+ * it is not removed and either not hidden or the viewer is its owner, with no clan check at all. A moment on a hidden-standings or practice board keeps it from everyone but its owner.
  * Every other input is already answered for the viewer:
  * `clanViewable` (clipClanViewable), `ownerHidden` (the character's owner is banned from the platform
  * or it was left by a deleted account, and the viewer is outside the clan: lib/clanInsider),
@@ -88,7 +88,7 @@ export function clipShown(opts: {
 }): boolean {
   if (isKeptClip(opts.clip)) {
     const k = opts.kept;
-    return !!k && !k.removed && (!k.hidden || k.viewerIsOwner);
+    return !!k && !k.removed && (!k.hidden || k.viewerIsOwner) && (!opts.hiddenBoard || k.viewerIsOwner);
   }
   return isPublicClip(opts.clip) && opts.clanViewable && !opts.ownerHidden && !opts.clanBanned && !opts.hiddenBoard;
 }
