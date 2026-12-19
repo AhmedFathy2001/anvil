@@ -15,7 +15,10 @@ import {
   clipPageWindow,
   clipShown,
   interleaveByTime,
+  isKeptClip,
+  clanStaffMayAct,
   isPublicClip,
+  clipActions,
   publicClipCaption,
   publicClipMoments,
 } from '../src/lib/clipFeedRules.ts';
@@ -128,4 +131,52 @@ test('interleaveByTime: newest first across both, moment before clip on a tie, b
   // An unparseable stamp sinks to the end instead of breaking the order.
   const bad = interleaveByTime([{ id: 1, at: 'nope' }, { id: 2, at: '2026-11-20 12:00:00' }], (m) => m.at, [] as { id: number; at: string }[], (c) => c.at);
   assert.deepEqual(bad.map((x) => x.m!.id), [2, 1]);
+});
+
+const KEPT = { status: 'kept', destKind: null, clanId: null, messageId: null };
+const keptOpts = (kept: { removed: boolean; hidden: boolean; viewerIsOwner: boolean }, clip = KEPT) => ({
+  clip,
+  clanViewable: false,
+  ownerHidden: true,
+  clanBanned: true,
+  hiddenBoard: false,
+  kept,
+});
+
+test('a kept clip is its player\'s, not a clan\'s; isPublicClip stays false for it', () => {
+  assert.equal(isKeptClip(KEPT), true);
+  assert.equal(isKeptClip(POSTED), false);
+  assert.equal(isKeptClip({ status: 'local' }), false);
+  assert.equal(isPublicClip(KEPT), false);
+});
+
+test('a kept clip shows to anyone, whatever the clan gates say, unless removed or hidden', () => {
+  assert.equal(clipShown(keptOpts({ removed: false, hidden: false, viewerIsOwner: false })), true);
+  assert.equal(clipShown(keptOpts({ removed: false, hidden: false, viewerIsOwner: false }, { ...KEPT, clanId: 7 as never })), true);
+  assert.equal(clipShown(keptOpts({ removed: false, hidden: true, viewerIsOwner: false })), false);
+  assert.equal(clipShown(keptOpts({ removed: false, hidden: true, viewerIsOwner: true })), true);
+  assert.equal(clipShown(keptOpts({ removed: true, hidden: false, viewerIsOwner: true })), false);
+  assert.equal(clipShown(keptOpts({ removed: true, hidden: true, viewerIsOwner: false })), false);
+});
+
+test('a kept clip with no facts about removal or hiding is not shown (fail closed)', () => {
+  assert.equal(clipShown({ ...ok, clip: KEPT }), false);
+});
+
+test('other statuses stay closed: local, session and replay clips are never public', () => {
+  for (const status of ['local', 'pending', 'duplicate', 'session', 'replay']) {
+    assert.equal(clipShown({ ...ok, clip: { ...POSTED, status } }), false, status);
+  }
+});
+
+test('a kept clip offers its owner hide/remove and nobody clan staff actions', () => {
+  const a = clipActions({ viewerIsOwner: true, viewerIsClanStaff: false, where: 'profile', hidden: false, clanHidden: false });
+  assert.equal(a.hide && a.remove && !a.clanHide && !a.clanShow, true);
+});
+
+test('clan staff may act on a posted clan clip, never on a kept one or one with no clan', () => {
+  assert.equal(clanStaffMayAct(POSTED), true);
+  assert.equal(clanStaffMayAct({ status: 'kept', clanId: 7 }), false);
+  assert.equal(clanStaffMayAct({ status: 'kept', clanId: null }), false);
+  assert.equal(clanStaffMayAct({ status: 'posted', clanId: null }), false);
 });

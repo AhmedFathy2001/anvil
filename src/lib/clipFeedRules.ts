@@ -55,7 +55,23 @@ export function isPublicClip(c: ClipRowFacts): c is ClipRowFacts & { clanId: num
 }
 
 /**
- * Should this one clip show to this viewer? Every input is already answered for the viewer:
+ * A clip kept on Anvil with no Discord destination (status 'kept'). It belongs to its player, not to a
+ * clan: anyone may see it unless its owner hid it (the owner still does) or it was removed. Clan access
+ * gates never apply to it, and it never appears on a clan's feed.
+ */
+export function isKeptClip(c: Pick<ClipRowFacts, 'status'>): boolean {
+  return c.status === 'kept';
+}
+
+/** May clan staff act (clanHide/clanShow) on this clip? Never on a kept clip or one with no clan: not the clan's to moderate. */
+export function clanStaffMayAct(c: { status: string; clanId: number | null }): boolean {
+  return !isKeptClip(c) && c.clanId != null;
+}
+
+/**
+ * Should this one clip show to this viewer? A kept clip (isKeptClip) is the player's own: shown when
+ * it is not removed and either not hidden or the viewer is its owner, with no clan check at all.
+ * Every other input is already answered for the viewer:
  * `clanViewable` (clipClanViewable), `ownerHidden` (the character's owner is banned from the platform
  * or it was left by a deleted account, and the viewer is outside the clan: lib/clanInsider),
  * `clanBanned` (the clan has barred its owner: lib/clanBans), `hiddenBoard` (one of its moments is on
@@ -67,7 +83,13 @@ export function clipShown(opts: {
   ownerHidden: boolean;
   clanBanned: boolean;
   hiddenBoard: boolean;
+  /** Kept clips only: removed, hidden by its owner, and whether the viewer is that owner. */
+  kept?: { removed: boolean; hidden: boolean; viewerIsOwner: boolean };
 }): boolean {
+  if (isKeptClip(opts.clip)) {
+    const k = opts.kept;
+    return !!k && !k.removed && (!k.hidden || k.viewerIsOwner);
+  }
   return isPublicClip(opts.clip) && opts.clanViewable && !opts.ownerHidden && !opts.clanBanned && !opts.hiddenBoard;
 }
 

@@ -113,3 +113,63 @@ test('the allowance: five at once, then a reason and a wait; stale pending clips
   const fresh = await store.clipsForPush({ ...other, clanId: null, prefs: ON, candidates: [moment('ok', now - 1000)], now });
   assert.equal(fresh.clips.length, 1);
 });
+
+// ── Kept clips are public on the profile (lib/clipFeed, lib/clipFeedRules isKeptClip) ──────────────
+
+test('a kept clip is public on its player\'s profile and via publicClipFor, unless hidden or removed', async () => {
+  const feed = await import('../src/lib/clipFeed.ts');
+  const owner = await person();
+  const other = await person();
+  const [clan] = await db.insert(s.clans).values({ slug: 'kept-pub', name: 'Kept Pub', visibility: 'members' }).returning();
+  const base = { userId: owner.userId, accountId: owner.accountId, moments: [], status: 'kept' };
+  const [noClan] = await db.insert(s.clips).values({ ...base, clanId: null, saveAt: new Date() }).returning();
+  // A kept clip that has a clan id, in a members-only clan the viewer is outside of: still the player's.
+  const [withClan] = await db.insert(s.clips).values({ ...base, clanId: clan.id, saveAt: new Date(Date.now() - 1000) }).returning();
+  const [hiddenClip] = await db.insert(s.clips).values({ ...base, clanId: null, saveAt: new Date(Date.now() - 2000), hiddenAt: new Date() }).returning();
+  const [removedClip] = await db.insert(s.clips).values({ ...base, clanId: null, saveAt: new Date(Date.now() - 3000), removedAt: new Date() }).returning();
+  const [posted] = await db.insert(s.clips).values({ ...base, status: 'local', clanId: null, saveAt: new Date(Date.now() - 4000) }).returning();
+
+  const stranger = { userId: other.userId, playerId: null };
+  const mine = { userId: owner.userId, playerId: null };
+  const ids = async (v: typeof stranger | null) => (await feed.profileClipIndex(owner.accountId, v)).clips.map((c) => c.id).sort();
+  assert.deepEqual(await ids(stranger), [noClan.id, withClan.id].sort(), 'another viewer sees the two visible kept clips');
+  assert.deepEqual(await ids(null), [noClan.id, withClan.id].sort(), 'signed out too');
+  assert.deepEqual(await ids(mine), [noClan.id, withClan.id, hiddenClip.id].sort(), 'the owner also sees their hidden one');
+  assert.equal((await feed.profileClipCount(owner.accountId, stranger)), 2);
+  const page = await feed.profileClipPage(owner.accountId, stranger, { q: null, kind: null, before: null });
+  assert.deepEqual(page.clips.map((c) => c.id).sort(), [noClan.id, withClan.id].sort());
+  assert.ok(page.clips.every((c) => !c.actions), 'a stranger is offered no actions');
+  const ownPage = await feed.profileClipPage(owner.accountId, mine, { q: null, kind: null, before: null });
+  const own = ownPage.clips.find((c) => c.id === noClan.id)!;
+  assert.equal(!!own.actions?.clanHide, false);
+  assert.equal(own.actions?.hide, true);
+  // A clan's narrowed view of its member shows the clan's clips only.
+  assert.deepEqual((await feed.profileClipIndex(owner.accountId, stranger, { clanId: clan.id })).clips, []);
+
+  assert.equal((await feed.publicClipFor(noClan.id, stranger))?.id, noClan.id);
+  assert.equal((await feed.publicClipFor(noClan.id, null))?.id, noClan.id);
+  assert.equal((await feed.publicClipFor(withClan.id, null))?.id, withClan.id);
+  assert.equal(await feed.publicClipFor(hiddenClip.id, stranger), null, 'hidden: invisible to others');
+  assert.equal(await feed.publicClipFor(hiddenClip.id, null), null);
+  assert.equal((await feed.publicClipFor(hiddenClip.id, mine))?.id, hiddenClip.id, 'hidden: the owner still sees it');
+  assert.equal(await feed.publicClipFor(removedClip.id, mine), null, 'removed: never');
+  assert.equal(await feed.publicClipFor(removedClip.id, stranger), null);
+  assert.equal(await feed.publicClipFor(posted.id, stranger), null, 'a non-kept, non-posted clip stays private');
+});
+
+test('a kept clip never appears in a clan feed, and clan staff cannot act on it', async () => {
+  const feed = await import('../src/lib/clipFeed.ts');
+  const rules = await import('../src/lib/clipFeedRules.ts');
+  const owner = await person();
+  const [clan] = await db.insert(s.clans).values({ slug: 'kept-feed', name: 'Kept Feed', visibility: 'public' }).returning();
+  const [kept] = await db.insert(s.clips).values({ userId: owner.userId, accountId: owner.accountId, clanId: clan.id, moments: [], status: 'kept', saveAt: new Date() }).returning();
+  const feedClips = await feed.clanFeedClips(clan.id, null, { before: null, from: null, hidden: { names: new Set(), ids: new Set() } as never });
+  assert.deepEqual(feedClips.filter((c) => c.id === kept.id), []);
+  const explore = await feed.browseClips('clan', { userId: owner.userId, playerId: null, clanIds: [clan.id] }, { q: '', like: '%', before: null, limit: 10 });
+  assert.equal(explore.items.some((i) => i.id === kept.id), false, 'not on the clan scope either');
+  assert.equal(rules.clanStaffMayAct(kept), false);
+  // The owner can still act on it.
+  assert.equal((await feed.clipForAction(kept.id))?.id, kept.id);
+  const mineList = await feed.browseClips('mine', { userId: owner.userId, playerId: null, clanIds: [] }, { q: '', like: '%', before: null, limit: 10 });
+  assert.equal(mineList.items.some((i) => i.id === kept.id), true);
+});
