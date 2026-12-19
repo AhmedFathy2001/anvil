@@ -48,6 +48,11 @@ export interface Replay3D {
   /** [ms, plane, actors, hits, shots, ui?] (ui: the player's interface, see hud/state). */
   frames: [number, number, ReplayActor[], unknown[], unknown[], unknown?][];
   looks?: Record<string, number[]>;
+  /**
+   * A viewer's window (lib/replaySessionRules assembleWindow `lead`): the ticks before its first, the last of them that
+   * first tick as it came. Never drawn: the plugin redraws' memory is worked out over them (overlays/index pluginOverlays).
+   */
+  lead?: unknown[][];
 }
 
 export interface Replay3DView {

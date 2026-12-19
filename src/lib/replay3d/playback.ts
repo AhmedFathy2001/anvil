@@ -362,7 +362,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   const hitsOf = () => buildHits(replay.frames as unknown[][], tl.times, (type) => (art.baseType(type)?.displayCycles ?? 70) * CYCLE_MS, (type) => art.baseType(type)?.replace ?? -1);
   let hits = hitsOf();
   // RuneLite's core plugin overlays as the player had them (newer recordings).
-  let plugins = pluginOverlays(replay.frames as unknown[][]);
+  let plugins = pluginOverlays(replay.frames as unknown[][], replay.lead);
   // Ground Items' Grand Exchange prices: the recording's, then the site's for the items it lacks
   // (unnoted ids; untradeable ones have none).
   const groundPrices = recordedPrices(replay.frames as unknown[][]);
@@ -1801,7 +1801,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       shots = shotsOf();
       hits = hitsOf();
       const hiddenWas = plugins?.hidden;
-      plugins = pluginOverlays(replay.frames as unknown[][]);
+      plugins = pluginOverlays(replay.frames as unknown[][], replay.lead);
       if (hiddenWas?.size) plugins?.setHidden(hiddenWas);
       pluginTypes = plugins ? (pluginTypes ?? overlayTypes(cache, groundPrices)) : null;
       olmAnims = olmLocAnims(locsByTick, tl.times, shots);

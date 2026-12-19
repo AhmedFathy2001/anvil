@@ -54,6 +54,9 @@ export const SESSION_CHUNK_MAX_SPAN_MS = 90_000;
 export const SESSION_WINDOW_MAX_CHUNKS = Math.ceil(SESSION_WINDOW_MAX_MS / 45_000) + 3;
 /** And at most this many stored (compressed) bytes read for one window. */
 export const SESSION_WINDOW_MAX_BYTES = 6 << 20;
+/** The chunks only before a viewer's window read for its lead (assembleWindow WINDOW_LEAD_MS), and their stored bytes at most. */
+export const SESSION_WINDOW_LEAD_CHUNKS = 3;
+export const SESSION_WINDOW_LEAD_BYTES = 1 << 20;
 /** A cut's gzipped replay may be at most this. */
 export const SESSION_CUT_MAX_BYTES = 3 * 1024 * 1024;
 /** Clips cut from sessions one person may keep. */
@@ -222,6 +225,8 @@ export interface LooseReplay {
   v: number;
   frames: unknown[][];
   looks?: Record<string, unknown>;
+  /** A viewer's window only (assembleWindow `leadMs`): the ticks before its first, for the plugin redraws' memory. Never stored. */
+  lead?: unknown[][];
 }
 
 /** [epoch ms, kind, label, amount]: a moment of a chunk, kept for the session's overview. */
@@ -531,7 +536,73 @@ const sameLook = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
  * stays the same array, so the chat box's link to how it was drawn (`cp`, hud/state linkDrawn) holds. Never for a tape
  * as Reel sent it, whose times are not trusted.)
  */
-export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, toMs: number, since = -Infinity, keepTimes = false): LooseReplay | null {
+/**
+ * (`leadMs`: the window also hands the ticks held in this many ms before its first one as `lead` (WINDOW_LEAD_MS for a
+ * viewer's window, 0 for what is stored): oldest first, the first of them carrying the interface as it stood like a
+ * window's first tick, the last of them the window's first tick as it came. Never drawn: the viewer runs the plugin
+ * redraws' memory over them (overlays/index pluginOverlays), so a window starting mid-fight shows what the client
+ * showed. Never before `since`. A chunk that brings its own `lead` (a held replay cut again) hands it on.)
+ */
+export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, toMs: number, since = -Infinity, keepTimes = false, leadMs = 0): LooseReplay | null {
+  // A held replay's own lead is only ever before its window: never played again (a cut from -Infinity starts at its first tick).
+  let held = Infinity;
+  for (const c of chunks) if (Array.isArray(c.lead) && c.lead.length && Array.isArray(c.frames?.[0]) && typeof c.frames[0][0] === 'number') held = Math.min(held, c.frames[0][0]);
+  if (held < Infinity) fromMs = Math.max(fromMs, held);
+  const win = assembleSpan(chunks, fromMs, toMs, since, keepTimes);
+  if (!win || !(leadMs > 0)) return win;
+  const first = win.frames[0][0] as number;
+  const lead = windowLead(chunks, first, leadMs, since, keepTimes);
+  return lead ? { ...win, lead } : win;
+}
+
+/**
+ * The ticks a viewer's window hands before its first (assembleWindow `lead`): at most `leadMs` of them (a tick each 500 ms at
+ * most) before the tick at `firstMs`, put together like a window (its first carries the interface, the chat and the
+ * plugins' carried memory), ending with that tick as it came. Null when fewer than one tick is held before it.
+ */
+function windowLead(chunks: readonly LooseReplay[], firstMs: number, leadMs: number, since: number, keepTimes: boolean): unknown[][] | null {
+  let from = Math.max(firstMs - leadMs, since);
+  let span = assembleSpan(chunks, from, firstMs, since, keepTimes);
+  // At most a tick each 500 ms (a tape of short ticks): only the last of them.
+  const most = Math.ceil(leadMs / 500);
+  if (span && span.frames.length > most + 1) {
+    from = span.frames[span.frames.length - 1 - most][0] as number;
+    span = assembleSpan(chunks, from, firstMs, since, keepTimes);
+  }
+  const f = span?.frames;
+  if (!f || f.length < 2 || f[f.length - 1][0] !== firstMs) return null;
+  return f.map(leanLeadTick);
+}
+
+/**
+ * What a lead's ticks go without: what happened between ticks (the mouse's path, animation frames, in-between interface
+ * changes, menu samples, clicks, sounds, loc animations). No plugin redraw's memory reads them (they are drawn on their
+ * own tick or not at all), and they are near half a busy tick's bytes.
+ */
+const LEAD_DROP = ['mv', 'af', 'wf', 'ix', 'click', 'snd', 'la'];
+
+function leanLeadTick(f: unknown[]): unknown[] {
+  const ui = plainObj(f[5]);
+  if (!ui || !LEAD_DROP.some((k) => k in ui)) return f;
+  const lean = { ...ui };
+  for (const k of LEAD_DROP) delete lean[k];
+  const g = [...f];
+  g[5] = lean;
+  return g;
+}
+
+/** How far before a viewer's window its `lead` reaches (assembleWindow); at most a tick each 500 ms of it. */
+export const WINDOW_LEAD_MS = 60_000;
+
+/** The ticks of a chunk in order: its own `lead` first (those before its first tick), then its frames. */
+function chunkTicks(c: LooseReplay): readonly unknown[] {
+  if (!Array.isArray(c.lead) || !c.lead.length) return c.frames;
+  const first = Array.isArray(c.frames[0]) ? c.frames[0][0] : undefined;
+  const before = typeof first === 'number' ? c.lead.filter((f) => Array.isArray(f) && typeof f[0] === 'number' && f[0] < first) : [];
+  return before.length ? [...before, ...c.frames] : c.frames;
+}
+
+function assembleSpan(chunks: readonly LooseReplay[], fromMs: number, toMs: number, since: number, keepTimes: boolean): LooseReplay | null {
   const frames: unknown[][] = [];
   const looks: Record<string, unknown> = {};
   let hud: Record<string, unknown> = {};
@@ -550,7 +621,7 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
   for (const c of chunks) {
     if (!Array.isArray(c.frames)) continue;
     const rename = new Map<string, string>();
-    for (const f of c.frames) {
+    for (const f of chunkTicks(c)) {
       if (!Array.isArray(f) || typeof f[0] !== 'number') continue;
       const ms = f[0];
       const ui = plainObj(f[5]);
