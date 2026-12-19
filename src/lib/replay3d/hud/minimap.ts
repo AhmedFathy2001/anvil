@@ -23,7 +23,6 @@ import type { BuiltScene } from '../three/sceneMesh';
 import type { MinimapIcon, MinimapImage } from './modern';
 import { decodeSprites } from './sprites';
 import { errorKey, noteProblem } from '../problems';
-import { gpuSettingsOf } from '../overlays/parse';
 import { imageRef } from '../imageRefs';
 
 /** The map scene icons (trees, rocks, ladders): sprite group 317. */
@@ -148,32 +147,6 @@ export const MINIMAP_PAD = 30;
 export function minimapBounds(b: SceneBounds): SceneBounds | null {
   if (b.sizeX >= CLIENT_SCENE_TILES - 2 && b.sizeY >= CLIENT_SCENE_TILES - 2) return null;
   return { baseX: b.baseX - MINIMAP_PAD, baseY: b.baseY - MINIMAP_PAD, sizeX: b.sizeX + MINIMAP_PAD * 2, sizeY: b.sizeY + MINIMAP_PAD * 2 };
-}
-
-/**
- * Per tick, whether the client had RuneLite's expanded scene on (the GPU plugin on with "Expanded map
- * loading" above 0), from the recorded RuneLite settings (`rl`), held between the ticks that carry them.
- * The client only expands the open world, so a caller ands this with expandedSceneOf.
- */
-export function expandedLoadingByTick(frames: readonly (readonly unknown[])[]): boolean[] {
-  let on = false;
-  return frames.map((f) => {
-    const ui = f[5];
-    if (ui && typeof ui === 'object' && !Array.isArray(ui) && 'rl' in ui) {
-      const gpu = gpuSettingsOf((ui as { rl?: unknown }).rl);
-      on = !!gpu && gpu.expandedChunks > 0;
-    }
-    return on;
-  });
-}
-
-/**
- * Whether a replay scene is open world the client would have expanded: not an instance (built as the
- * client's own 104-tile, chunk-aligned scene; an open-world scene here is an odd number of tiles across).
- */
-export function expandedSceneOf(b: SceneBounds, expandedLoading: boolean): boolean {
-  const instance = b.sizeX === CLIENT_SCENE_TILES && b.sizeY === CLIENT_SCENE_TILES && b.baseX % 8 === 0 && b.baseY % 8 === 0;
-  return expandedLoading && !instance;
 }
 
 /**

@@ -755,13 +755,11 @@ export default function Replay3DViewer({
       let hud: typeof import('@/lib/replay3d/hud') | null = null;
       let itemTiles: { x: number; y: number; plane: number }[][] = [];
       let flags: ({ x: number; y: number } | null)[] = [];
-      let expandedLoading: boolean[] = [];
       let pohIcons: ReturnType<typeof import('@/lib/replay3d/hud').pohIconsByTick> = [];
       void import('@/lib/replay3d/hud').then((m) => {
         hud = m;
         itemTiles = m.groundItemTilesByTick(replay.frames);
         flags = m.destinationsByTick(replay.frames);
-        expandedLoading = m.expandedLoadingByTick(replay.frames);
         pohIcons = m.pohIconsByTick(replay.frames);
       });
       const clickSpots = new Map<string, ReturnType<typeof lib.clickSpot>>();
@@ -860,7 +858,6 @@ export default function Replay3DViewer({
           dots,
           icons: iconsOf(plane),
           flag: flag ? { x: flag.x * 128 + 64, y: flag.y * 128 + 64 } : null,
-          expandedScene: hud.expandedSceneOf(built.bounds, expandedLoading[tick] ?? false),
           pluginIcons: (pohIcons[tick] ?? []).flatMap((p) => {
             const sprite = hud!.pluginImage(cache, p.hash);
             return sprite ? [{ x: p.x, y: p.y, sprite }] : [];
@@ -954,7 +951,6 @@ export default function Replay3DViewer({
           if (hud) {
             itemTiles = hud.groundItemTilesByTick(replay.frames);
             flags = hud.destinationsByTick(replay.frames);
-            expandedLoading = hud.expandedLoadingByTick(replay.frames);
             pohIcons = hud.pohIconsByTick(replay.frames);
           }
           unfollow?.();

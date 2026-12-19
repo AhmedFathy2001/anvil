@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decodeMapElementSprite, destinationsByTick, DOT, expandedLoadingByTick, expandedSceneOf, groundItemTilesByTick, pohIconsByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
+import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, pohIconsByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
 import type { ReplayCache } from '../src/lib/replay3d/cache.ts';
 import { compassPixel, compassTurn, minimapOffset, minimapSample, minimapSpot } from '../src/lib/replay3d/hud/modern.ts';
 import { MinimapRenderer } from '../src/lib/replay3d/rs/map/MinimapRenderer.ts';
@@ -367,21 +367,6 @@ test('compass: turned with the client\'s sums (whole-pixel centres, 16.16 fixed 
   // A half turn: top and bottom swap.
   assert.deepEqual(compassPixel(17, 0, 35, 35, 51, 51, 1024), [24, 41]);
   assert.deepEqual(compassPixel(17, 34, 35, 35, 51, 51, 1024), [25, 8]);
-});
-
-test('expanded scene: the GPU plugin\'s expanded loading, in the open world only', () => {
-  const gpu = (n: string) => ({ rl: { gpu: 'on', 'gpu.expandedMapLoadingChunks': n } });
-  const frames = [
-    [0, 0, [], [], [], gpu('3')],
-    [600, 0, [], [], [], null],
-    [1200, 0, [], [], [], gpu('0')],
-    [1800, 0, [], [], [], { rl: { runelite: 'on' } }],
-  ];
-  assert.deepEqual(expandedLoadingByTick(frames), [true, true, false, false], 'held between settings; the plugin off is no expansion');
-  // An open-world scene (odd tiles across) is expanded; an instance (the client's own 104, chunk-aligned) never.
-  assert.equal(expandedSceneOf({ baseX: 2775, baseY: 2876, sizeX: 153, sizeY: 153 }, true), true);
-  assert.equal(expandedSceneOf({ baseX: 13032, baseY: 16184, sizeX: 104, sizeY: 104 }, true), false);
-  assert.equal(expandedSceneOf({ baseX: 2775, baseY: 2876, sizeX: 153, sizeY: 153 }, false), false);
 });
 
 test('POH plugin icons: carried until they change, bad entries left out', () => {

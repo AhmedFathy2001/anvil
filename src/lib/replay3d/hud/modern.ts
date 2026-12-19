@@ -106,25 +106,12 @@ export interface HudWorld {
   /** Player Indicators' names on the minimap (world, 1/128 tile; text; ARGB colour). */
   names?: readonly { x: number; y: number; text: string; colour: number }[];
   /**
-   * The client loaded this map as RuneLite's expanded scene (the GPU plugin's "Expanded map loading", open
-   * world only): its minimap's contents then sit a row lower (MAP_ROW_EXPANDED).
-   */
-  expandedScene?: boolean;
-  /**
    * Plugins' own minimap icons (the Player-owned House plugin's): world (1/128 tile) and picture. Drawn as RuneLite's
    * overlays draw them (Perspective.getMiniMapImageLocation): from the minimap widget's centre, over everything, not
    * clipped to the round mask.
    */
   pluginIcons?: readonly MinimapIcon[];
 }
-
-/**
- * Rows the minimap's contents (map, icons, dots, flag; not the player's square) sit lower in a map the client
- * loaded as RuneLite's expanded scene. Measured against real-client captures (scripts/replay-parity): in every
- * open-world area, at every camera turn, the client's map and dots matched one row lower than the mask's
- * centre gives while its square stayed put; in instances (never expanded) they matched as drawn.
- */
-export const MAP_ROW_EXPANDED = 1;
 
 /** The flag on the tile the player walks to (sprite group 422). */
 const MAP_MARKER = 422;
@@ -269,8 +256,6 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
   const cos = COSINE[yaw] / 65536;
   const cx = r.w / 2;
   const cy = r.h / 2;
-  // Where the contents centre: a row lower in an expanded scene (the square stays at the centre).
-  const my0 = cy + (world.expandedScene ? MAP_ROW_EXPANDED : 0);
   // The player's spot on the map image (4 px a tile; image rows run north to south), in whole map pixels
   // as the client centres it (its local position / 32): the map steps a pixel at a time as the player walks.
   const mx = Math.trunc((world.me.x - map.baseX * 128) / 32);
@@ -286,7 +271,7 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
       if (!open(x, y)) continue;
       // Screen to map: undo the camera's turn (screen up is the way the camera faces).
       const dx = x - cx;
-      const up = my0 - y;
+      const up = cy - y;
       // Screen pixels to map pixels (the map image is 4 a tile; the client's zoom is `zoom` a tile).
       const east = ((dx * cos - up * sin) * 4) / zoom;
       const north = ((dx * sin + up * cos) * 4) / zoom;
@@ -303,7 +288,7 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
     if (e * e + n * n > MINIMAP_REACH * MINIMAP_REACH) return;
     const [ox2, oy2] = minimapSpot(wx - world.me!.x, wy - world.me!.y, zoom, yaw);
     const x0 = Math.floor(cx) + ox2 - (s.canvasWidth >> 1) + s.offsetX;
-    const y0 = Math.floor(my0) + oy2 - (s.canvasHeight >> 1) + s.offsetY;
+    const y0 = Math.floor(cy) + oy2 - (s.canvasHeight >> 1) + s.offsetY;
     for (let sy = 0; sy < s.height; sy++) {
       for (let sx = 0; sx < s.width; sx++) {
         const k = (sy * s.width + sx) * 4;
@@ -318,7 +303,7 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
   for (const kind of DOT_ORDER) for (const d of world.dots) if (d.kind === kind) put(dots?.[d.kind], d.x, d.y);
   if (world.flag) put(a.sprite(MAP_MARKER), world.flag.x, world.flag.y);
   // Plugins' icons (RuneLite overlays): the picture's top left at the spot less half its size, from the widget's
-  // centre (whole pixels, the client's own rows: not moved with an expanded scene's contents), unclipped by the mask.
+  // centre (whole pixels), unclipped by the mask.
   for (const ic of world.pluginIcons ?? []) {
     const s = ic.sprite;
     const [sx0, sy0] = minimapSpot(ic.x - world.me.x, ic.y - world.me.y, zoom, yaw);
@@ -464,7 +449,7 @@ export function minimapKey(a: HudAssets, r: Rect, world: HudWorld): string {
   if (!map || !me) return `none|${r.x},${r.y},${r.w},${r.h}`;
   const yaw = world.yaw & 2047;
   const zoom = world.zoom && world.zoom > 0 ? world.zoom : 4;
-  const parts: (string | number)[] = [r.x, r.y, r.w, r.h, idOf(map), idOf(a.sprite(1178)), idOf(a.frames(300)), idOf(a.sprite(MAP_MARKER)), yaw, zoom, world.expandedScene ? 1 : 0];
+  const parts: (string | number)[] = [r.x, r.y, r.w, r.h, idOf(map), idOf(a.sprite(1178)), idOf(a.frames(300)), idOf(a.sprite(MAP_MARKER)), yaw, zoom];
   parts.push(Math.trunc((me.x - map.baseX * 128) / 32), Math.trunc((me.y - map.baseY * 128) / 32));
   const spot = (kind: number | string, wx: number, wy: number) => {
     const e = ((wx - me.x) / 128) * zoom;
