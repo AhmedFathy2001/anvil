@@ -347,6 +347,8 @@ export interface FeedRow {
 /** A view: the node tree plus whether the plugin may hold it a while (a lookup) or not (your own). */
 export interface View {
   ui: Node;
+  /** View 'lookup-home' only: which list it answered with, so the plugin lights that tab. */
+  mode?: 'players' | 'clans';
   /**
    * View 'trip' only (capability 'trip-check', pluginUi/tripView): the pre-trip check's short answer
    * for the plugin's overlay, or null when no trip matches. Other views leave it out.

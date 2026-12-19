@@ -501,7 +501,9 @@ async function lookupHomeView(request: Request, a: Args): Promise<View> {
     const playerId = await viewerPlayerId(request);
     mode = playerId != null && (await isClanless(playerId).catch(() => false)) ? 'clans' : 'players';
   }
-  return mode === 'clans' ? lookupClansView(request) : lookupPlayersView(request, a);
+  // The mode picked rides along so the plugin can light the matching tab (Players or Clans).
+  const v = mode === 'clans' ? await lookupClansView(request) : await lookupPlayersView(request, a);
+  return { ...v, mode };
 }
 
 /** Is the place the plugin is pointed at a creator space? */
