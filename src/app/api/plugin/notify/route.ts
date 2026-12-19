@@ -2,10 +2,10 @@ import { NextResponse, after } from 'next/server';
 import { recordPluginDrop } from '@/lib/clanSplitsDb';
 import { discordMessageLink } from '@/lib/splitDropCheck';
 import { clanGuildId } from '@/lib/discord-roles';
-import { clogSlotPostedRecently } from '@/lib/notifySeen';
+import { clogSlotPostedRecently, clogUnlockSeenRecently } from '@/lib/notifySeen';
 import { duplicateClogSlot, duplicateNotableDrop, itemKey } from '@/lib/notifyDedupe';
 import { claimWindow } from '@/lib/crossProcess';
-import { withPetName } from '@/lib/petName';
+import { duplicatePetLookupName, settlePetDuplicate, withPetName } from '@/lib/petName';
 import { judgeDropRequest, withHeldBefore, withNotableFacts, withPetRarity } from '@/lib/notifyDropJudge';
 import { keepDropDestinations, type DropVerdict } from '@/lib/notifyDrops';
 import { characterClanDrops, characterClanKinds, clanMainRarity } from '@/lib/notifyDefaults';
@@ -280,7 +280,12 @@ export async function POST(request: Request) {
       }
     });
   }
-  if (kind === 'pet') facts = await withPetRarity(withPetName(facts));
+  if (kind === 'pet') {
+    facts = await withPetRarity(withPetName(facts));
+    // "Would have been followed" is also a NEW pet sent to Probita: the log's new slot decides.
+    const dupName = duplicatePetLookupName(facts);
+    facts = settlePetDuplicate(facts, !!(dupName && member && (await clogUnlockSeenRecently(member.accountId, dupName))));
+  }
   // WHO POSTED IS THE TOKEN'S CHARACTER, for every kind: the `rsn` a body names is ignored and replaced
   // by the character the token resolved (its seat's name; else the poster lookup). A body name let a
   // client post a drop, pet or level under someone else's name into clan channels.
