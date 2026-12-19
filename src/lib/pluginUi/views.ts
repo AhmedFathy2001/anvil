@@ -1,4 +1,8 @@
 import { momentLabel } from '@/lib/petName';
+import { topPlayers } from '@/lib/clanLeaderboard';
+import { isClanless, mainCheckedCharacter, myRecruitRequests, recruitDirectory, typeLabelOf } from '@/lib/recruit';
+import { checkFit, fitRank, requirementLine, PLAY_TIME_LABEL } from '@/lib/recruitRules';
+import { clanRecruitUi, lookupClansUi, lookupPlayersUi, type LookupClanRow } from './recruitUi';
 import { tripEnabled } from '@/lib/serverInfo';
 import type { PanelHighlights } from './highlightsUi';
 import { spendLifeline, teamEasePayload } from '@/lib/raceEaseDb';
@@ -88,7 +92,7 @@ import { clanBoostLevels } from '@/lib/clanBoosts';
 import { racePageUi, raceTileProgressUi } from './raceUi';
 import { boardFeedLinks } from './feedUi';
 import { section } from './sections';
-import { type Action, type Node, type View, applyFlair, backRow, button, card, col, gap, message, muted, namesIn, text } from './nodes';
+import { type Action, type Node, type View, applyFlair, backRow, button, card, col, count, gap, message, muted, namesIn, text } from './nodes';
 import { notFoundUi, playerCardUi } from './playerCardUi';
 import { bingoSignupAct, bingoSignupForm, bingoSignupState, bingoWithdrawAct, clanEventForm, clanEventSignupAct, weeklyEntryState, weeklyOptAct } from './signupPanel';
 import { type GoalBoardBrief, casUi, clogPageUi, compareUi, dueOnFrom, goalFormUi, goalsUi } from './playerMoreUi';
@@ -409,7 +413,95 @@ async function clanView(request: Request, a: Args): Promise<View> {
   // The Feed tab is the plugin's own clan's feed, so pointing at it from someone else's card opened
   // the wrong clan. Any other clan gets its drops live in place instead.
   const own = mine === clan.slug;
-  return { ui: clanCardUi(await loadClanCard(clan), compare, own && hasFeedTab(request), own && hasTabLinks(request), hasPanelImages(request), hasTenureGlyphs(request)) };
+  const cardUi = clanCardUi(await loadClanCard(clan), compare, own && hasFeedTab(request), own && hasTabLinks(request), hasPanelImages(request), hasTenureGlyphs(request));
+  // Someone else's clan: whether it takes members, who is in it, whether you meet it, and the way to ask.
+  const recruit = !own && !isCreatorSpace(clan) ? await clanRecruitNode(request, clan.id, clan.slug).catch(() => null) : null;
+  return { ui: recruit ? col([recruit, cardUi], { gap: 8 }) : cardUi };
+}
+
+async function clanRecruitNode(request: Request, clanId: number, slug: string): Promise<Node | null> {
+  const c = (await recruitDirectory()).find((x) => x.id === clanId);
+  if (!c) return null;
+  const playerId = await viewerPlayerId(request);
+  const [main, asks] = await Promise.all([
+    playerId != null ? mainCheckedCharacter(playerId).catch(() => null) : null,
+    playerId != null ? myRecruitRequests(playerId).catch(() => new Map()) : new Map(),
+  ]);
+  return clanRecruitUi({
+    slug,
+    recruiting: c.settings.recruiting,
+    mix: c.mix,
+    reqLine: requirementLine(c.settings.welcomeTypes, c.settings.requirements),
+    fit: main ? checkFit(main, c.settings.welcomeTypes, c.settings.requirements) : null,
+    asked: asks.get(clanId)?.status === 'open',
+  });
+}
+
+/** Look up's Clans before anything is typed. */
+async function lookupClansView(request: Request): Promise<View> {
+  const all = await recruitDirectory();
+  const playerId = await viewerPlayerId(request);
+  const main = playerId != null ? await mainCheckedCharacter(playerId).catch(() => null) : null;
+  const withFit = all.map((c) => ({ c, fit: main ? checkFit(main, c.settings.welcomeTypes, c.settings.requirements) : null }));
+  const toRow = ({ c }: { c: (typeof all)[number] }): LookupClanRow => ({
+    slug: c.slug,
+    name: c.name,
+    members: c.members,
+    line:
+      c.tagline ??
+      ([requirementLine(c.settings.welcomeTypes, c.settings.requirements), (c.settings.requirements.plays ?? []).map((p) => PLAY_TIME_LABEL[p].toLowerCase()).join(', ')]
+        .filter(Boolean)
+        .join(', ') ||
+        null),
+    mix: c.mix,
+  });
+  // Taking members, the ones the viewer meets first (an iron sees iron-friendly clans first).
+  const fits = withFit
+    .filter((x) => x.c.settings.recruiting)
+    .sort((a, b) => fitRank({ recruiting: true, fit: a.fit }) - fitRank({ recruiting: true, fit: b.fit }) || b.c.activeThisWeek - a.c.activeThisWeek || b.c.members - a.c.members)
+    .slice(0, 5);
+  const taken = new Set(fits.map((x) => x.c.id));
+  const active = withFit
+    .filter((x) => !taken.has(x.c.id) && x.c.members > 0)
+    .sort((a, b) => b.c.activeThisWeek - a.c.activeThisWeek || b.c.members - a.c.members)
+    .slice(0, 5);
+  return { ui: lookupClansUi(fits.map(toRow), active.map(toRow), { checked: !!fits[0]?.fit?.meets }) };
+}
+
+/** Look up's Players before anything is typed: your clan's busiest this week, then the top of Anvil. */
+async function lookupPlayersView(request: Request, a: Args): Promise<View> {
+  const clan = a.clan ? await visibleClan(request, a.clan).catch(() => null) : null;
+  const ownClan = clan && !isCreatorSpace(clan) ? clan : null;
+  const [mineTop, anvilTop] = await Promise.all([
+    ownClan ? topPlayers('7d', 5, ownClan.slug).catch(() => []) : Promise.resolve([]),
+    topPlayers('7d', 5).catch(() => []),
+  ]);
+  const xp = (n: number) => `+${count(n)} xp`;
+  const toRow = (p: (typeof anvilTop)[number], withClan: boolean) => ({
+    rsn: p.rsn,
+    value: xp(p.xpGained),
+    line: [typeLabelOf(p.accountType), withClan ? p.clanName : null].filter(Boolean).join(', ') || null,
+  });
+  return {
+    ui: lookupPlayersUi(
+      ownClan?.name ?? null,
+      mineTop.filter((p) => p.xpGained > 0).map((p) => toRow(p, false)),
+      anvilTop.filter((p) => p.xpGained > 0).map((p) => toRow(p, true)),
+    ),
+  };
+}
+
+/**
+ * `lookup-home`: what Look up shows before anything is typed (capability 'lookup-home'). `mode`
+ * players | clans; with no mode, a clanless viewer gets Clans (they are here to find one).
+ */
+async function lookupHomeView(request: Request, a: Args): Promise<View> {
+  let mode = a.mode;
+  if (mode !== 'players' && mode !== 'clans') {
+    const playerId = await viewerPlayerId(request);
+    mode = playerId != null && (await isClanless(playerId).catch(() => false)) ? 'clans' : 'players';
+  }
+  return mode === 'clans' ? lookupClansView(request) : lookupPlayersView(request, a);
 }
 
 /** Is the place the plugin is pointed at a creator space? */
@@ -429,6 +521,8 @@ async function clanCompareView(request: Request, a: Args): Promise<View> {
 /** Public, listed clans only (the directory's own rule) — an unlisted clan is not something to search for. */
 async function clansView(request: Request, q: string): Promise<View> {
   const query = q.trim().slice(0, 60);
+  // Nothing typed yet: clans worth a look (taking members and fitting you, then the most active).
+  if (query.length === 0) return lookupClansView(request);
   if (query.length < 2) return message('Search a clan by name.');
   const like = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   // clan-scope: global -- searching the public directory is a platform question.
@@ -1198,7 +1292,10 @@ export async function pluginView(request: Request, v: string, a: Args): Promise<
 async function viewFor(request: Request, v: string, a: Args): Promise<View | null> {
   switch (v) {
     case 'player':
-      return playerView(request, (a.rsn ?? '').trim());
+      // Nothing typed: the pre-search players list.
+      return (a.rsn ?? '').trim() ? playerView(request, (a.rsn ?? '').trim()) : lookupPlayersView(request, a);
+    case 'lookup-home':
+      return lookupHomeView(request, a);
     case 'you':
       return youView(await asLauncherCharacter(request));
     case 'cas':
