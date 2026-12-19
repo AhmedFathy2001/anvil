@@ -185,6 +185,7 @@ export const PROFILE_CLIP_FILTERS: readonly { value: ClipKind; label: string }[]
   { value: 'chest', label: 'Chest loot' },
   { value: 'pet', label: 'Pets' },
   { value: 'pk', label: 'Player kills' },
+  { value: 'lootkey', label: 'Loot keys' },
   { value: 'ally', label: 'Clanmate or friend deaths' },
   { value: 'manual', label: 'Hotkey clips' },
   { value: 'ca', label: 'Combat tasks' },

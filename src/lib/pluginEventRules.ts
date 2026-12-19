@@ -16,6 +16,7 @@
 //   timeMs, pb                              a kill or room time, and whether it was a personal best
 //   raid ('cox'|'tob'|'toa'), raidMode, raidLevel, party, room, stage ('room'|'complete')
 //   cause                                   what killed the player (a death)
+//   victim                                  the player killed (a pk)
 //   purple                                  a raid chest held a unique
 //   region                                  the map region it happened in
 //
@@ -26,7 +27,7 @@
 
 import type { ClipKind, ClipMoment } from '@/lib/clipRules';
 
-export const EVENT_KINDS = ['pet', 'drop', 'death', 'ca', 'level', 'clog', 'diary', 'quest', 'pk', 'ally', 'clip', 'kill', 'pb', 'raid', 'wipe', 'chest'] as const;
+export const EVENT_KINDS = ['pet', 'drop', 'death', 'ca', 'level', 'clog', 'diary', 'quest', 'pk', 'ally', 'clip', 'kill', 'pb', 'raid', 'wipe', 'chest', 'lootkey'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 export const MAX_EVENTS = 25;
 
@@ -112,7 +113,7 @@ export function eventAsMoment(e: Record<string, unknown>): Record<string, unknow
     case 'pk':
     case 'clip':
     case 'ally':
-      put(o, 'source', str(e.npc ?? e.source));
+      put(o, 'source', str(e.victim ?? e.npc ?? e.source));
       put(o, 'sourceKind', str(e.sourceKind, 16));
       put(o, 'raid', raid);
       break;
@@ -129,7 +130,7 @@ export function eventAsMoment(e: Record<string, unknown>): Record<string, unknow
   return o;
 }
 
-/** Reel's own clip-only kinds as clip moments: boss kills, personal bests, raid rooms and completions, wipes, purple chests. */
+/** Reel's own clip-only kinds as clip moments: boss kills, personal bests, raid rooms and completions, wipes, purple chests, opened loot keys. */
 export function clipOnlyMoments(events: Record<string, unknown>[]): ClipMoment[] {
   const out: ClipMoment[] = [];
   for (const e of events) {
@@ -169,6 +170,15 @@ export function clipOnlyMoments(events: Record<string, unknown>[]): ClipMoment[]
         kind = 'chest';
         text = raid ? `opened a purple in ${raid}` : 'opened a purple';
         break;
+      case 'lootkey': {
+        // The game's broadcast "Name has opened a loot key worth N coins!"; its number can come blank. Clipped
+        // only over the person's loot key value (lib/momentsIngest clipReply), so a key with no value never is.
+        const gp = num(e.valueGp, 1_000_000_000_000);
+        kind = 'lootkey';
+        text = gp != null ? `opened a loot key worth ${gp.toLocaleString('en-US')} coins` : 'opened a loot key';
+        out.push({ key, kind, text, at, eventId: null, ...(gp != null ? { valueGp: gp } : {}) });
+        continue;
+      }
       default:
         continue;
     }

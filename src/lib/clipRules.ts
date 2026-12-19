@@ -16,7 +16,7 @@ import type { SupporterTierId } from '@/lib/supporterTiers';
 import { normalizeHide, type HideChoice } from '@/lib/replay3d/privacy';
 
 /** The moment kinds a member can clip, as POST /api/plugin/moments names them. */
-export const CLIP_KINDS = ['pet', 'drop', 'chest', 'pk', 'death', 'ally', 'ca', 'level', 'clog', 'diary', 'quest', 'kill', 'pb', 'raid'] as const;
+export const CLIP_KINDS = ['pet', 'drop', 'chest', 'pk', 'death', 'ally', 'ca', 'level', 'clog', 'diary', 'quest', 'kill', 'pb', 'raid', 'lootkey'] as const;
 /** 'manual': the player's clip hotkey. Always clipped while Clips is on; never a tick box. */
 export type ClipKind = (typeof CLIP_KINDS)[number] | 'manual';
 export const isClipKind = (v: unknown): v is ClipKind => v === 'manual' || (typeof v === 'string' && (CLIP_KINDS as readonly string[]).includes(v));
@@ -37,6 +37,7 @@ export const CLIP_KIND_LABELS: Record<(typeof CLIP_KINDS)[number], string> = {
   kill: 'Boss kills (Anvil Reel)',
   pb: 'Personal bests (Anvil Reel)',
   raid: 'Raid rooms, completions and wipes (Anvil Reel)',
+  lootkey: 'Loot keys opened (Anvil Reel)',
 };
 
 /** How long after the moment the plugin saves the buffer, so the reaction is in the clip too. */
@@ -191,7 +192,12 @@ export interface ClipMoment {
   eventId: number | null;
   /** The character it happened to. Clips group per person, so one clip can show two characters. */
   who?: string | null;
+  /** A loot key's value, for the person's loot key floor (lib/momentsIngest). Never stored on the clip. */
+  valueGp?: number;
 }
+
+/** A Reel loot key clips only at or over the person's loot key value (their notify prefs' keyMin), the drop floor of loot keys. */
+export const lootKeyClips = (m: ClipMoment, keyMin: number): boolean => m.kind !== 'lootkey' || (m.valueGp != null && m.valueGp >= keyMin);
 
 /** One observation of a push, with the plugin's own key and time for it. */
 export interface ObservedForClip {
@@ -501,6 +507,7 @@ const CLIP_EMOJI: Record<ClipKind, string> = {
   kill: '⚔️',
   pb: '⏱️',
   raid: '🏰',
+  lootkey: '🔑',
 };
 
 /** The clip's caption lines for clipEmbed: the anchor moment first (the headline), the rest after. */
