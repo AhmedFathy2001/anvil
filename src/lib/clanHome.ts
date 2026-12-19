@@ -24,14 +24,9 @@ import { listClanEvents } from '@/lib/clanEvents';
 import { loadHubView, weeklyValueText, type HubKind } from '@/lib/eventsHub';
 import { getClanAnalytics, listMembers } from '@/lib/memberProfile';
 
-export type ClanFocus = 'pvm' | 'skilling' | 'pvp' | 'social' | 'ironman';
-
-export interface ClanRequirements {
-  minTotal?: number;
-  minEhp?: number;
-  region?: string;
-  timezone?: string;
-}
+// Focus tags and requirements live in the pure lib/recruitRules (the /clans filters and the plugin read them too).
+import { asFocus, cleanRequirements, type ClanFocus, type ClanRequirements } from '@/lib/recruitRules';
+export { asFocus, type ClanFocus, type ClanRequirements };
 
 export interface PublicClanHome {
   id: number;
@@ -62,23 +57,6 @@ export interface PublicClanHome {
   eventsRun: number;
   recentEvents: { id: number; name: string; startDate: string | null; endDate: string | null }[];
   discordInvite: string | null;
-}
-
-export function asFocus(raw: unknown): ClanFocus[] {
-  const ok: ClanFocus[] = ['pvm', 'skilling', 'pvp', 'social', 'ironman'];
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((x): x is ClanFocus => typeof x === 'string' && (ok as string[]).includes(x));
-}
-
-function asRequirements(raw: unknown): ClanRequirements {
-  if (!raw || typeof raw !== 'object') return {};
-  const r = raw as Record<string, unknown>;
-  const out: ClanRequirements = {};
-  if (typeof r.minTotal === 'number') out.minTotal = r.minTotal;
-  if (typeof r.minEhp === 'number') out.minEhp = r.minEhp;
-  if (typeof r.region === 'string' && r.region.trim()) out.region = r.region.trim();
-  if (typeof r.timezone === 'string' && r.timezone.trim()) out.timezone = r.timezone.trim();
-  return out;
 }
 
 /**
@@ -123,7 +101,7 @@ export async function publicClanHomeView(clanId: number, discordInvite: string |
     tagline: clan.tagline,
     description: clan.description,
     focus: asFocus(clan.focus),
-    requirements: asRequirements(clan.requirements),
+    requirements: cleanRequirements(clan.requirements),
     verified: clan.ingameNameVerifiedAt != null,
     tenure: tenureOf(clan),
     heat: await clanStreaks(clan.id)
