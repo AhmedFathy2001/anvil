@@ -43,8 +43,10 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
   const counts = heroCounts(stats);
   return (
     // The landing bleeds out of the shell's padding on purpose: it is the one page whose bands and
-    // hero should touch the rail rather than sit in a column.
-    <div className="-mx-4 -my-8 sm:-mx-6 lg:-mx-8">
+    // hero should touch the rail rather than sit in a column. `data-full-bleed` also lifts the
+    // shell's 1280px cap on <main> (globals.css); without it the bands stopped short of the rail
+    // on wide screens and the glow ended in a hard edge. Every section keeps its own 1180px column.
+    <div data-full-bleed className="-mx-4 -my-6 sm:-mx-6 lg:-mx-8 lg:-my-8">
       {/* The band bleeds; its CONTENTS sit in the same column as every section below. Letting the
           hero span an ultrawide monitor put a third of a metre of empty ground between the headline
           and the board, and the two stopped reading as one thought. */}
