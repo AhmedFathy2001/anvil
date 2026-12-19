@@ -7859,3 +7859,35 @@ export const streamTools = pgTable('stream_tools', {
   stats: jsonb('stats'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex('stream_tools_overlay_key_unique').on(t.overlayKey)]);
+
+/**
+ * drizzle/0389. Views of watch pages (lib/contentViews, lib/contentViewRules): one row per viewer per
+ * item per day, so a viewer counts once a day however often they come back. `kind` is 'clip' (clips.id),
+ * 'recording' (replay_sessions.id) or 'live' (replay_streams.id). `viewer` is 'u<userId>' signed in, or
+ * 'a' + a hash of the address and browser under a salt that changes every day (no address is stored,
+ * and yesterday's hash can't be matched to today's). The owner viewing their own item is never written.
+ */
+export const contentViews = pgTable(
+  'content_views',
+  {
+    kind: text('kind').notNull(),
+    itemId: integer('item_id').notNull(),
+    /** The UTC day, 'YYYY-MM-DD'. */
+    day: text('day').notNull(),
+    viewer: text('viewer').notNull(),
+    seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.itemId, t.day, t.viewer] }), index('content_views_day_idx').on(t.kind, t.day, t.itemId)],
+);
+
+/** drizzle/0389. Each item's views so far (rows of content_views ever written for it), kept beside them so a card reads one row. */
+export const contentViewTotals = pgTable(
+  'content_view_totals',
+  {
+    kind: text('kind').notNull(),
+    itemId: integer('item_id').notNull(),
+    views: integer('views').notNull().default(0),
+    lastAt: timestamp('last_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.itemId] })],
+);

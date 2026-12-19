@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 
-import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
 import RecordingComingSoon from '@/components/RecordingComingSoon';
+import WatchHeader from '@/components/watch/WatchHeader';
 import { verifyUser } from '@/lib/auth';
 import { clipsIClipped } from '@/lib/liveClips';
 import { livePath } from '@/lib/liveViewerRules';
@@ -29,19 +29,22 @@ export default async function ReplaysPage() {
   if (!(await recordingOn(session?.userId ?? null))) return <RecordingComingSoon title="Your replays" />;
   if (!session?.userId) {
     return (
-      <div className="mx-auto w-full max-w-3xl px-4 py-16 text-center">
-        <h1 className="display display-lg text-[clamp(1.7rem,4vw,2.2rem)] font-semibold">Your replays</h1>
-        <p className="mx-auto mt-3 max-w-[52ch] text-text-muted">
-          Your recorded sessions, replay clips and live streams from the Anvil plugin, all in one place. Sign in to see yours.
-        </p>
-        <ClanLink href="/login?return=%2Freplays" className="mt-6 inline-block rounded-lg bg-gold px-4 py-2 font-semibold text-brown-dark transition-colors hover:bg-gold-light">
-          Sign in
-        </ClanLink>
-        <p className="mt-6 text-sm">
-          <ClanLink href="/live" className="text-gold hover:underline">
-            See who is live now
+      <div className="mx-auto w-full max-w-5xl">
+        <WatchHeader active="studio" />
+        <div className="mx-auto w-full max-w-3xl px-4 py-16 text-center">
+          <h2 className="display display-lg text-[clamp(1.7rem,4vw,2.2rem)] font-semibold">Your replays</h2>
+          <p className="mx-auto mt-3 max-w-[52ch] text-text-muted">
+            Your recorded sessions, replay clips and live streams from the Anvil plugin, all in one place. Sign in to see yours.
+          </p>
+          <ClanLink href="/login?return=%2Freplays" className="mt-6 inline-block rounded-lg bg-gold px-4 py-2 font-semibold text-brown-dark transition-colors hover:bg-gold-light">
+            Sign in
           </ClanLink>
-        </p>
+          <p className="mt-6 text-sm">
+            <ClanLink href="/live" className="text-gold hover:underline">
+              See who is live now
+            </ClanLink>
+          </p>
+        </div>
       </div>
     );
   }
@@ -70,17 +73,15 @@ export default async function ReplaysPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl" data-testid="replays-home">
+      <div className="mb-6">
+        <WatchHeader active="studio" />
+      </div>
       <div className="mb-5 flex flex-wrap items-center gap-3">
-        <h1 className="flex items-center gap-2.5 text-3xl font-bold tracking-tight">
-          <span className="h-7 w-1 rounded-full bg-gold" />
+        <h2 className="flex items-center gap-2.5 text-xl font-bold tracking-tight">
+          <span className="h-5 w-1 rounded-full bg-gold" />
           Your replays
-        </h1>
-        <BetaTag />
+        </h2>
         <span className="ml-auto flex flex-wrap items-center gap-2">
-          <ClanLink href="/live" className={HEAD_BTN}>
-            <span aria-hidden className="h-2 w-2 rounded-full bg-accent-red" />
-            Live now
-          </ClanLink>
           <ClanLink href="/replays/plugins" className={HEAD_BTN} title="Ask for a RuneLite plugin to show in replays, and vote for others' requests">
             Request a plugin
           </ClanLink>

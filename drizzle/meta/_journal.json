@@ -2206,6 +2206,13 @@
       "when": 1797104007000,
       "tag": "0387_point_hunt_regions",
       "breakpoints": true
+    },
+    {
+      "idx": 383,
+      "version": "7",
+      "when": 1797104207000,
+      "tag": "0389_content_views",
+      "breakpoints": true
     }
   ]
 }
