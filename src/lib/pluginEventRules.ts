@@ -171,8 +171,8 @@ export function clipOnlyMoments(events: Record<string, unknown>[]): ClipMoment[]
         text = raid ? `opened a purple in ${raid}` : 'opened a purple';
         break;
       case 'lootkey': {
-        // The game's broadcast "Name has opened a loot key worth N coins!"; its number can come blank. Clipped
-        // only over the person's loot key value (lib/momentsIngest clipReply), so a key with no value never is.
+        // RuneLite's loot tracker opening a key at the Loot Chest, valued at GE prices. Clipped only at or over the
+        // person's loot key value (lib/momentsIngest clipReply), so a key with no value never is.
         const gp = num(e.valueGp, 1_000_000_000_000);
         kind = 'lootkey';
         text = gp != null ? `opened a loot key worth ${gp.toLocaleString('en-US')} coins` : 'opened a loot key';
