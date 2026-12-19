@@ -57,3 +57,11 @@ threshold; writes `compare.md` / `compare.json` and exits 1 if anything got wors
 from two runs of one checkout:
 
     npx tsx scripts/replay-parity/compare.mts --calibrate <runA> <runB>     (writes <corpus>/noise.json)
+
+## Plugin warm-up (no drawing)
+
+    npx tsx scripts/replay-parity/warmup.mts [--leads 0,30,60,120] [--tapes s33,ring-]
+
+How much of the plugin redraws' memory (each hub plugin's timeline, Opponent Information's box) a window's lead
+(lib/replaySessionRules assembleWindow `leadMs`) brings back at its first ticks, against 10 minutes of history, per
+lead length, with the lead's size and the time its timelines take. Windows start at every room change and every 90 s.

@@ -67,7 +67,7 @@ import {
 } from '@/lib/liveBuffer';
 import { startLiveSocket, type PushBatch } from '@/lib/liveSocket';
 import type { StreamFeed, StreamState } from '@/lib/liveStream';
-import { delayLabel, type FeedCursor } from '@/lib/liveStreamRules';
+import { delayLabel, LIVE_LEAD_MS, type FeedCursor } from '@/lib/liveStreamRules';
 import type { Replay3D } from '@/lib/replay3d';
 import { playheadOf, timeOf } from '@/lib/replay3d/sceneClock';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
@@ -356,7 +356,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           // Off the map built (a teleport, a raid's next room): a new scene from where they went.
           const fresh = held.frames.slice(held.frames.length - d.added);
           const from = leavesAt(fresh, scene.view.map.bounds) ?? (fresh[0]?.[0] as number | undefined) ?? -Infinity;
-          s.held = assembleWindow([held], from, Infinity, -Infinity, true) ?? held;
+          // The ticks before the cut go with it as its lead: the plugin redraws keep what they showed across the new scene.
+          s.held = assembleWindow([held], from, Infinity, -Infinity, true, LIVE_LEAD_MS) ?? held;
           mount(s.held);
           break;
         }

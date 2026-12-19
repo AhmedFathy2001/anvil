@@ -9,7 +9,7 @@
  */
 import { decodeTape, decodeTapeSource, tapeVersion } from '@/lib/reelTape';
 import { settingsRef } from '@/lib/replay3d/imageRefs';
-import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
+import { assembleWindow, WINDOW_LEAD_MS, type LooseReplay } from '@/lib/replaySessionRules';
 import type { Replay3D } from '@/lib/replay3d';
 
 import { FETCH_AT_ONCE, bufferedRanges, chunksIn, keepRange, readsWhole, stretchHeld, toCancel, toEvict, toFetch, wantedChunks, type BufferChunk } from './sessionBuffer';
@@ -225,12 +225,16 @@ export class SessionLoader {
     }
     if (!this.has(from, to)) return null;
     const now = performance.now();
-    const parts = chunksIn(this.chunks, from, to).map((c) => {
-      const h = this.held.get(c.seq)!;
-      h.usedAt = now;
-      return withSettings(h.r, this.settings);
-    });
-    const r = assembleWindow(parts, this.startMs + from, this.startMs + to) as Replay3D | null;
+    // The chunks of the minute before it too, those held (its lead: the plugin redraws' memory, never drawn).
+    const window = new Set(chunksIn(this.chunks, from, to).map((c) => c.seq));
+    const parts = chunksIn(this.chunks, from - WINDOW_LEAD_MS, to)
+      .filter((c) => window.has(c.seq) || this.held.has(c.seq))
+      .map((c) => {
+        const h = this.held.get(c.seq)!;
+        h.usedAt = now;
+        return withSettings(h.r, this.settings);
+      });
+    const r = assembleWindow(parts, this.startMs + from, this.startMs + to, -Infinity, false, WINDOW_LEAD_MS) as Replay3D | null;
     if (!r) return null;
     // Kept unless asked for once only (warming its game data): a view built from it is handed the same one.
     if (!keep) return r;

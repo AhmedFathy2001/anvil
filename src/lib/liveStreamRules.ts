@@ -253,6 +253,22 @@ export function joinChatFrom(ring: readonly RingBatch[], plan: { fromSeq: number
   return from;
 }
 
+/**
+ * Where a viewer's stretch's read starts for its lead (lib/replaySessionRules assembleWindow `leadMs`): the key batch at or
+ * before the tick `leadMs` before it (a lead's first tick carries the whole interface, its plugin settings too, only when
+ * read from a key batch), never later than the stretch's own start, and never more than LIVE_WINDOW_MAX_BATCHES in all.
+ */
+export function leadFromSeq(ring: readonly RingBatch[], plan: { fromSeq: number; from: number; to: number }, leadMs: number, gate: number): number {
+  const back = windowPlan(ring, plan.from - leadMs, plan.to, gate);
+  let from = Math.min(plan.fromSeq, back?.fromSeq ?? plan.fromSeq);
+  const seqs = ring.filter((r) => r.seq >= from && r.fromMs <= plan.to).map((r) => r.seq).sort((a, b) => a - b);
+  if (seqs.length > LIVE_WINDOW_MAX_BATCHES) from = Math.min(plan.fromSeq, seqs[seqs.length - LIVE_WINDOW_MAX_BATCHES]);
+  return from;
+}
+
+/** How far before a live viewer's join or stretch its lead reaches (the plugin redraws' memory, lib/liveStream). */
+export const LIVE_LEAD_MS = 60_000;
+
 export interface StreamAccess {
   visibility: LiveVisibility;
   /** The clan the stream was started in (the plugin's clan then), if any. */

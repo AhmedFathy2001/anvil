@@ -7,6 +7,7 @@
  */
 import type { SceneBounds } from '@/lib/replay3d/planner';
 import { assembleWindow, WINDOW_CHAT_LINES, type LooseReplay } from '@/lib/replaySessionRules';
+import { LIVE_LEAD_MS } from '@/lib/liveStreamRules';
 
 /** The feed is asked this often (the plugin sends a batch every 2 ticks, 1.2 s). */
 export const LIVE_POLL_MS = 1_200;
@@ -198,7 +199,23 @@ export function mergeFeed(held: LooseReplay | null, batches: readonly FeedBatchL
   for (const b of batches) parts.push({ v: 1, frames: b.frames, looks: b.looks });
   if (!parts.length) return held;
   // Put together again (the held replay is one assembleWindow made): the lines keep the times that gave them.
-  return assembleWindow(parts, restart ? -Infinity : keepFromMs, Infinity, -Infinity, true);
+  // The held replay's lead (and the ticks cut off now) stays its lead while it holds less than a lead's worth of its own
+  // (just joined, or a new scene): the plugin redraws' memory outlives the cut. Past that, the picture near the edge has
+  // a minute of memory in what is held, and the lead would only cost every extend its timelines again (smoothness).
+  return assembleWindow(parts, restart ? -Infinity : keepFromMs, Infinity, -Infinity, true, heldSpan(parts) < LIVE_LEAD_MS ? LIVE_LEAD_MS : 0);
+}
+
+/** From the first tick of the parts to their newest (ms), 0 for none. */
+function heldSpan(parts: readonly LooseReplay[]): number {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const p of parts) {
+    const a = p.frames[0]?.[0];
+    const b = p.frames[p.frames.length - 1]?.[0];
+    if (typeof a === 'number') lo = Math.min(lo, a);
+    if (typeof b === 'number') hi = Math.max(hi, b);
+  }
+  return hi > lo ? hi - lo : 0;
 }
 
 /**

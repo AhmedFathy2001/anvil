@@ -34,6 +34,7 @@ import {
   chunkSummary,
   sessionAreas,
   sessionMoments,
+  WINDOW_LEAD_MS,
   type LooseReplay,
 } from "@/lib/replaySessionRules";
 
@@ -321,13 +322,19 @@ for (const c of picked) {
       caps: [c],
     });
 }
+// As the site's window read (/api/replays/sessions/:id/replay): with the minute before it as its lead (the plugin
+// redraws' memory, never drawn), the chunks that reach it read too.
 const replayOf = (w: Win) =>
   assembleWindow(
     chunks.filter(
-      (_, i) => chunkSpan[i].to >= w.from && chunkSpan[i].from <= w.to,
+      (_, i) =>
+        chunkSpan[i].to >= w.from - WINDOW_LEAD_MS && chunkSpan[i].from <= w.to,
     ),
     w.from,
     w.to,
+    -Infinity,
+    false,
+    WINDOW_LEAD_MS,
   );
 
 // ── the server: the page, the windows, game files ───────────────────────────────────────────

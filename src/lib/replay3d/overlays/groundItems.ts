@@ -14,6 +14,7 @@
  */
 import { frameGroundItems } from '../planner';
 import { parseColour, wildcard, type Argb } from './parse';
+import { warmOrigin } from './warmOrigin';
 
 export type PriceDisplayMode = 'BOTH' | 'GE' | 'HA' | 'OFF';
 export type ValueMode = 'HA' | 'GE' | 'HIGHEST';
@@ -282,7 +283,8 @@ export function groundEntriesByTick(frames: readonly (readonly unknown[])[]): Gr
   // The plugin's timers start when it first sees an item: its ticks left then, counted down in real time.
   let seen = new Map<string, Pick<GroundEntry, 'despawnMs' | 'visibleMs'>>();
   // Replay ms count from the first frame (the playback's clock); the frames carry epoch ms.
-  const first = frames.find((f) => typeof f[0] === 'number')?.[0] as number | undefined;
+  // (From the window's first tick when a lead goes before it: overlays/warmOrigin.)
+  const first = (frames.slice(warmOrigin(frames)).find((f) => typeof f[0] === 'number')?.[0]) as number | undefined;
   for (const f of frames) {
     const ui = f[5] as { gi?: unknown; tk?: unknown } | null | undefined;
     const ms = typeof f[0] === 'number' ? f[0] - (first ?? 0) : 0;

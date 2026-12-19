@@ -56,6 +56,13 @@ new feature must never need them deleted or recorded again. Old recordings keep 
   - no `tca` on a window's first tick (a stored tape never has it: `assembleWindow` adds it): Timers CA starts from
     nothing at the window's start. With it, the plugin's memory as the ticks held before the window left it
     (`overlays/hubx/timersCaState` timersCaLead), so a fight already on keeps its start. Derived, never stored by Reel.
+  - no `lead` beside a window's `frames` (a stored tape, a clip, an older server): every plugin redraw's memory starts at
+    the window's first tick. `lead` is top-level and derived, never stored or recorded: a viewer's window, live join or
+    live stretch (`assembleWindow` `leadMs`, a minute) hands the ticks before its first, oldest first, the first of them
+    carrying the interface like a window's first tick (and its `tca`, `xpb`, chat), the last the window's first tick as
+    it came, without the between-tick fields (`mv`, `af`, `wf`, `ix`, `click`, `snd`, `la`). The viewer only works the
+    plugin redraws' memory out over them (`overlays/index` warmFrames; times count from the window's first tick,
+    `overlays/warmOrigin`); a lead that doesn't end on the first tick is ignored. Never before a shared range's start.
   - no `gsn` (older tapes): the plugins that forget on a game state step don't, except on a live stream's pause
     tick (`pz`). `gsn` is [left LOGGED_IN, HOPPING, LOGIN_SCREEN]: how often the game state stepped to each since
     Reel started (counts, never a world), sent when it changes so key frames carry it; a count up between two

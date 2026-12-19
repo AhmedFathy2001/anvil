@@ -13,6 +13,7 @@ import { MAX_TICKS_BEFORE } from './reminderTape';
 import type { HubxPanel, HubxPlugin, HubxScene, TapeFrame } from './types';
 import { bool, colourOr, int, oneOf, reader, rgba } from './util';
 import { colourTag } from '../../hud/chatTags';
+import { warmOrigin } from '../warmOrigin';
 
 /** ChatMessageType ids as the tape's chat lines carry them (GIM chat reports -1). */
 export const T = {
@@ -486,7 +487,9 @@ export function fadeAlpha(s: ChatFadeSettings, l: FadeLine, age: number): number
 export function tickTimes(frames: readonly TapeFrame[]): number[] {
   const cyc = frames.map((f) => (typeof f[6] === 'number' && Number.isSafeInteger(f[6]) && (f[6] as number) >= 0 ? (f[6] as number) : null));
   const byCycle = cyc.length > 0 && cyc.every((c, i) => c != null && (i === 0 || (c > cyc[i - 1]! && c - cyc[i - 1]! <= 3000)));
-  return byCycle ? cyc.map((c) => (c! - cyc[0]!) * 20) : frames.map((_, i) => i * 600);
+  // From the window's first tick (overlays/warmOrigin: a lead before it counts below 0).
+  const o = warmOrigin(frames);
+  return byCycle ? cyc.map((c) => (c! - cyc[o]!) * 20) : frames.map((_, i) => (i - o) * 600);
 }
 
 /** The recorded chatbox (w162 items): closed, nested interface, tab states, top of its message area. */
