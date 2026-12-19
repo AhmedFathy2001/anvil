@@ -14,7 +14,7 @@ import { acceptPluginClients, acceptedPluginClients, BOTH, pluginClientAllowed, 
 import { claimSubject, judgeClaim, SAME_OCCURRENCE_MS, type ClaimRow } from '../src/lib/eventClaimRules.ts';
 import { clipOnlyMoments, eventAsMoment, fmtTime, readEvents, MAX_EVENTS } from '../src/lib/pluginEventRules.ts';
 import { reelConfig, reelOwnerId } from '../src/lib/reelConfig.ts';
-import { CLIP_DEFAULTS, planClips } from '../src/lib/clipRules.ts';
+import { CLIP_DEFAULTS, clipCaption, lootKeyClips, pkCandidates, planClips } from '../src/lib/clipRules.ts';
 import { REEL_CHAT_MAX, parseReel, plainChat, reelChatNotice, reelNotice } from '../src/lib/push/reelWire.ts';
 import { signTicket, ticketKey, verifyTicket } from '../src/lib/push/ticket.ts';
 import { ViewHub } from '../src/lib/push/hub.ts';
@@ -149,6 +149,31 @@ test("Reel's own kinds clip, worded by the site", () => {
     ['chest', 'opened a purple in the Tombs of Amascut'],
   ]);
   assert.equal(fmtTime(3_723_400), '1:02:03.4');
+});
+
+test("Reel's player kill: the victim rides as the report's source, worded like the Anvil plugin's and paired with it", () => {
+  const pk = eventAsMoment({ kind: 'pk', key: 'pk1', at, victim: 'Zezima' });
+  assert.deepEqual(pk, { kind: 'pk', key: 'pk1', at, source: 'Zezima' });
+  assert.deepEqual(pkCandidates([pk]).map((x) => [x.kind, x.text]), [['pk', 'killed Zezima']]);
+  assert.deepEqual(claimSubject(pk!), claimSubject({ kind: 'pk', source: 'Zezima' }), 'the same subject as the Anvil plugin’s pk');
+});
+
+test("Reel's loot key: worded with its value, clipped only at or over the person's loot key value", () => {
+  const [worth, blank] = clipOnlyMoments([
+    { kind: 'lootkey', key: 'lk', at, valueGp: 245_003 },
+    { kind: 'lootkey', key: 'lb', at },
+  ]);
+  assert.deepEqual([worth.kind, worth.text, worth.valueGp], ['lootkey', 'opened a loot key worth 245,003 coins', 245_003]);
+  assert.equal(blank.text, 'opened a loot key');
+  assert.ok(lootKeyClips(worth, 200_000));
+  assert.ok(!lootKeyClips(worth, 1_000_000), 'under the floor');
+  assert.ok(!lootKeyClips(blank, 0), 'no value: never judged worth a clip');
+  assert.equal(clipCaption('Flat Pint', [worth]), '🔑 Flat Pint opened a loot key worth 245,003 coins');
+  assert.ok((readEvents({ events: [{ kind: 'lootkey' }] }) as { events: unknown[] }).events.length === 1, 'an accepted kind');
+  const now = 1_800_000_000_000;
+  const [k] = clipOnlyMoments([{ kind: 'lootkey', key: 'k', at: new Date(now - 2_000).toISOString(), valueGp: 2_000_000 }]);
+  assert.equal(planClips([k], [], CLIP_DEFAULTS, now).fresh.length, 0, 'off by default');
+  assert.equal(planClips([k], [], { ...CLIP_DEFAULTS, kinds: ['lootkey'] }, now).fresh.length, 1);
 });
 
 test('a ticked Reel kind clips; an unticked one does not', () => {
