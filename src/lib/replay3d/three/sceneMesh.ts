@@ -96,6 +96,25 @@ export function heldApartShape(type: number): boolean {
 export const MAX_ANIMATED_LOCS = 400;
 
 /**
+ * Most map locs held apart because a replay's loc takes or leaves their slot. A budget of its own, apart
+ * from the animated ones: a slot loc left merged can never be hidden, so the floor a boss breaks stayed
+ * half drawn (the Wardens' arena holds ~345 animated locs, which used to spend the one shared budget
+ * before the ~140 floor tiles that crumble in P3 were reached).
+ */
+export const MAX_SLOT_LOCS = 2000;
+
+/**
+ * Whether the next loc the map build reaches is held apart, as the build counts them: one in a replay's
+ * slot (`slot`) against MAX_SLOT_LOCS, any other (animated, or a multiloc following a var) against
+ * MAX_ANIMATED_LOCS. Each call that answers true takes one from its budget.
+ */
+export function heldApartBudget(): (slot: boolean) => boolean {
+  let slots = 0;
+  let others = 0;
+  return (slot) => (slot ? slots < MAX_SLOT_LOCS && ++slots > 0 : others < MAX_ANIMATED_LOCS && ++others > 0);
+}
+
+/**
  * Decodes the scene for `bounds` (world tiles) and returns its geometry, every level of it, split by
  * the level each tile is drawn from (roofs.ts leaves the ones above the client's draw level out).
  * `plane` is the viewer's level, for the ground height the camera looks at.
@@ -161,18 +180,20 @@ export function* buildSceneGeometrySteps(
   };
 
   const animated: MapAnimLoc[] = [];
-  // An animated loc, or one a replay's loc replaces, goes on the list instead of into the mesh (up to
-  // MAX_ANIMATED_LOCS).
+  const budget = heldApartBudget();
+  // An animated loc, or one a replay's loc replaces, goes on the list instead of into the mesh (each kind
+  // up to its own budget: heldApartBudget).
   // `slotOnly`: held only when a replay's loc takes or leaves its slot (a wall: animated and multi-state
   // walls stay merged as before).
   const held = (entity: Entity | undefined, loc: SceneLoc, floor: boolean, level: number, slotOnly = false): boolean => {
-    if (!(entity instanceof LocEntity) || animated.length >= MAX_ANIMATED_LOCS) return false;
+    if (!(entity instanceof LocEntity)) return false;
     const key = slotOf(entity.level, entity.tileX, entity.tileY, entity.type);
     const slot = key && replaced?.has(key) ? key : undefined;
     if (slotOnly && !slot) return false;
     // A multiloc whose variant follows a var the replay records: resolved again as the values change.
     const varies = cache.recordedVars.size > 0 && locVaries(cache.locTypes.load(entity.id), cache.recordedVars);
     if (entity.seqId < 0 && !slot && !varies) return false;
+    if (!budget(!!slot)) return false;
     animated.push({ entity, x: loc.x, y: loc.y, floor, level, ...(slot ? { slot } : {}), ...(varies ? { varies } : {}) });
     return true;
   };
