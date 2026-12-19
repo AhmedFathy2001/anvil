@@ -6,7 +6,9 @@ import { isGoalsHost } from '@/lib/goalBoardRules';
 import { memberStartGuide, personStartGuide } from '@/lib/guidedFlowFacts';
 import GuidedFlow from '@/components/GuidedFlow';
 import { clansOfPerson } from '@/lib/myClans';
-import { clanBasePath } from '@/lib/clanScopedPaths';
+import { clanBasePath, clanPathOf } from '@/lib/clanScopedPaths';
+import ClanWrappedRibbon from '@/components/wrapped/ClanWrappedRibbon';
+import { clanHasYearData } from '@/lib/clanYear';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
@@ -284,6 +286,13 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     : false;
   const insider = !!session && (myMemberIds.length > 0 || staffHere);
 
+  // While a year's Wrapped is out (December and January): the clan's own year, for everyone here.
+  const season = wrappedSeason();
+  const clanWrapped =
+    season && clan.kind === 'clan' && (await clanHasYearData(clan.id, season).catch(() => false)) ? (
+      <ClanWrappedRibbon year={season} href={clanPathOf(clan, `/wrapped/${season}`)} clanName={clan.name} className="mb-4" />
+    ) : null;
+
   // Who's around (lib/clanHall). Names for insiders; for everyone else only when the clan chose that.
   // A Discord that is off, unreachable or switched off for the server is simply no card.
   // The clan's Clan Hall switches, read once: the hall card and the boosters wall both follow its
@@ -342,6 +351,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               discordInvite: publicView.discordInvite,
             })}
           />
+          {clanWrapped}
           <LiveStreams where={{ clanId: clan.id }} place={{ clanId: clan.id, insider: false }} className="mb-4" />
           <PublicClanHome
             guide={arrivalGuide ? <GuidedFlow view={arrivalGuide} className="mt-4" /> : null}
@@ -394,6 +404,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   return (
     <div>
       <Hero view={view} boostLevel={boost?.level ?? 0} boostNameStyle={boost?.nameStyle} />
+      {clanWrapped}
       {guide && <GuidedFlow view={guide} className="mb-4" />}
       <YouStrip you={view.you} signedIn={!!session?.userId} discordInvite={view.discordInvite} returnTo={clanBasePath(clan)} />
       <LiveNow view={view} />

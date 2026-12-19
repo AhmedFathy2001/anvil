@@ -963,6 +963,10 @@ export interface SlideSquareData {
   sub?: string | null;
   scene: Pic;
   art: Pic;
+  /** The line over the name. Left out: "Anvil Wrapped <year>". */
+  label?: string;
+  /** A list slide's rows (the clan story): up to four, drawn under the line. */
+  rows?: { a: string; b?: string; v?: string; gold?: boolean }[];
 }
 
 const SQUARE = 1080;
@@ -990,7 +994,7 @@ export async function slideSquare(d: SlideSquareData): Promise<Response> {
         ) : null}
         <div style={{ ...full, border: `6px solid ${accent}`, borderRadius: 0 }} />
         <div style={{ position: 'absolute', left: 72, top: 72, width: SQUARE - 144, height: SQUARE - 144, display: 'flex', flexDirection: 'column' }}>
-          <div style={{ display: 'flex', fontSize: 32, fontWeight: 600, color: accent }}>{`Anvil Wrapped ${d.year}`}</div>
+          <div style={{ display: 'flex', fontSize: 32, fontWeight: 600, color: accent }}>{d.label ?? `Anvil Wrapped ${d.year}`}</div>
           <div style={{ display: 'flex', fontFamily: DISPLAY, fontWeight: 700, fontSize: 64, marginTop: 6 }}>{clip(d.name, 16)}</div>
           <div style={{ display: 'flex', flexDirection: 'column', marginTop: 'auto' }}>
             <div style={{ display: 'flex', fontSize: 40, fontWeight: 700, color: accent }}>{clip(d.kicker, 40)}</div>
@@ -1000,6 +1004,19 @@ export async function slideSquare(d: SlideSquareData): Promise<Response> {
             </div>
             <div style={{ display: 'flex', fontSize: 40, fontWeight: 700, lineHeight: 1.25, marginTop: 18 }}>{clip(d.line, 90)}</div>
             {d.sub ? <div style={{ display: 'flex', fontSize: 28, color: '#c9bca6', marginTop: 12 }}>{clip(d.sub, 110)}</div> : null}
+            {d.rows?.length ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 22 }}>
+                {d.rows.slice(0, 4).map((r, i) => (
+                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 18, padding: '12px 18px', borderRadius: 14, background: 'rgba(28,23,20,0.9)', border: '1px solid #2a221c' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', fontSize: 28, fontWeight: 600 }}>{clip(r.a, 34)}</div>
+                      {r.b ? <div style={{ display: 'flex', fontSize: 22, color: '#a89b86' }}>{clip(r.b, 48)}</div> : null}
+                    </div>
+                    {r.v ? <div style={{ display: 'flex', fontSize: 28, fontWeight: 600, color: r.gold ? C.gold : C.text }}>{clip(r.v, 16)}</div> : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <div style={{ display: 'flex', alignItems: 'center', marginTop: 40 }}>
               <Brand size={44} />
               <div style={{ display: 'flex', marginLeft: 'auto', fontSize: 26, color: C.muted }}>anvilosrs.com</div>
