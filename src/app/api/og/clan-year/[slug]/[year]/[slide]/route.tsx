@@ -1,4 +1,5 @@
 import { siteCard, slideSquare } from '@/lib/ogCard';
+import { ourImageAsDataUrl } from '@/lib/crestImage';
 import { cachedCard, remoteScene } from '@/lib/ogKit';
 import { PUBLIC_CLAN_SLIDES, type ClanSlideId } from '@/lib/clanYearRules';
 
@@ -31,8 +32,13 @@ async function load({ params }: { params: Promise<Params> }): Promise<Response> 
     line: isClose ? (s.stats ?? []).slice(3).map((st) => `${st.value} ${st.label}`).join(', ') : s.line,
     sub: s.foot && s.id !== 'opening' ? s.foot : null,
     rows: s.rows.map((r) => ({ a: r.label, b: r.detail, v: r.value, gold: r.gold })),
-    scene: await remoteScene(s.scene, 1080, 1080),
+    // The clan's own banner is our upload, fetched as one (remoteScene only takes game art), cropped where the clan chose.
+    scene:
+      s.scene === story.clan.bannerUrl
+        ? await ourImageAsDataUrl(story.clan.bannerUrl, { width: 1080, height: 1080 }, 'jpeg', story.clan.bannerPosition)
+        : await remoteScene(s.scene, 1080, 1080),
     art: null,
+    clanFace: { name: story.clan.name, logo: await ourImageAsDataUrl(story.clan.logoUrl, { width: 300, height: 300 }, 'png') },
   });
 }
 

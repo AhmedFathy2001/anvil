@@ -14,6 +14,8 @@ import { canSeeClan } from '@/lib/clanAccess';
 import { currentClan } from '@/lib/clanContext';
 import { clanViewer, clanYearInput, storyHasYear, wrappedClan } from '@/lib/clanYear';
 import { CLAN_WHAT_COUNTS, PUBLIC_CLAN_SLIDES, buildClanStory, clanCardStats, type ClanSlideId } from '@/lib/clanYearRules';
+import { boostPerks } from '@/lib/clanBoostRules';
+import { clanBoostLevel } from '@/lib/clanBoosts';
 import { clanBasePath, clanPathOf } from '@/lib/clanScopedPaths';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
 import { isYearKey, wrappedIsOpen, wrappedOpensAt } from '@/lib/monthlyWrappedRules';
@@ -130,6 +132,8 @@ export default async function ClanWrappedPage({ params, searchParams }: { params
 
   const start = slideParam((await searchParams).s);
   const stats = clanCardStats(input);
+  // The banner moves here only where it moves on the clan's home: boost Level 2 and up.
+  const animatedBanner = boostPerks((await clanBoostLevel(clan.id)).level).animatedBanner;
   const isPublic = clanVisibilityOf(clan.visibility) === 'public';
   return (
     <div className="mx-auto max-w-5xl space-y-8">
@@ -137,13 +141,15 @@ export default async function ClanWrappedPage({ params, searchParams }: { params
       <div className="max-w-3xl">
         <ClanWrappedStory
           clanName={clan.name}
+          look={{ slug: clan.slug, logoUrl: clan.logoUrl, bannerUrl: clan.bannerUrl, bannerPosition: clan.bannerPosition, animatedBanner }}
           year={year}
           slides={slides}
           saveBase={`/api/og/clan-year/${clan.slug}/${year}`}
           startAt={Math.max(0, slides.findIndex((x) => x.id === start))}
           staff={staff}
           visitor={!viewer && !staff}
-          joinHref={clanBasePath(clan)}
+          joinHref={clan.recruiting ? `/clans?ask=${encodeURIComponent(clan.slug)}` : clanBasePath(clan)}
+          joinLabel={clan.recruiting ? 'Recruiting? Ask to join' : `See ${clan.name}`}
         />
       </div>
 

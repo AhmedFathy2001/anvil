@@ -3,9 +3,22 @@
 import { useEffect, useState } from 'react';
 
 import SideDrawer from '@/app/admin/events/[eventId]/tiles/SideDrawer';
+import ClanCrest from '@/components/ClanCrest';
 import ClanLink from '@/components/ClanLink';
+import MotionImg from '@/components/MotionImg';
 import Textarea from '@/components/Textarea';
 import type { FitLine } from '@/lib/recruitRules';
+
+/** The clan being asked, with its own look: logo, banner where it chose to crop it, and whether the banner may move. */
+export interface AskClan {
+  slug: string;
+  name: string;
+  logoUrl: string | null;
+  bannerUrl: string | null;
+  bannerPosition: number | null;
+  /** An animated banner plays from boost Level 2, as on the clan's home and its Clan Hall card. */
+  animatedBanner: boolean;
+}
 
 export type AskState = { status: 'open' | 'accepted' | 'declined' | 'withdrawn'; staffReply: string | null } | null;
 
@@ -26,7 +39,7 @@ export default function AskToJoinDrawer({
   onClose,
   onChange,
 }: {
-  clan: { slug: string; name: string } | null;
+  clan: AskClan | null;
   onClose: () => void;
   /** The request's new state, so the card behind says "Asked, waiting". */
   onChange: (slug: string, ask: AskState) => void;
@@ -44,7 +57,7 @@ function AskBody({
   onClose,
   onChange,
 }: {
-  clan: { slug: string; name: string };
+  clan: AskClan;
   onClose: () => void;
   onChange: (slug: string, ask: AskState) => void;
 }) {
@@ -105,6 +118,17 @@ function AskBody({
 
   return (
       <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4" data-testid="ask-drawer">
+        {/* Who you are asking, as the clan shows itself: its banner and its logo. */}
+        <div className="relative h-20 shrink-0 overflow-hidden rounded-xl border border-card-border bg-background">
+          {clan.bannerUrl ? (
+            <MotionImg src={clan.bannerUrl} className="h-full w-full object-cover" style={{ objectPosition: `50% ${clan.bannerPosition ?? 50}%` }} still={!clan.animatedBanner} />
+          ) : null}
+          <div aria-hidden className="absolute inset-0 bg-[linear-gradient(90deg,#141010e6_0%,#14101066_70%,transparent_100%)]" />
+          <div className="absolute inset-0 flex items-center gap-3 px-3">
+            <ClanCrest name={clan.name} logoUrl={clan.logoUrl} size={48} rounded="rounded-xl" className="shrink-0 text-base" />
+            <span className="min-w-0 truncate text-[15px] font-semibold">{clan.name}</span>
+          </div>
+        </div>
         <p className="text-[13px] leading-relaxed text-text-muted">Staff see your character as Anvil knows it. Nothing to screenshot.</p>
         {error && <p className="text-[13px] text-accent-red">{error}</p>}
         {!data && !error && <p className="text-[13px] text-text-muted">Loading…</p>}
