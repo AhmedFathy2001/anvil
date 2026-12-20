@@ -1,3 +1,4 @@
+import ClanCrest from '@/components/ClanCrest';
 import ClanLink from '@/components/ClanLink';
 import ShowcaseBoardView from '@/components/landing/ShowcaseBoardView';
 import { EVENT_MODES, type EventMode } from '@/lib/eventModes';
@@ -56,8 +57,10 @@ export default function FormatList({ modes, showcase }: { modes: readonly EventM
                 <span className="block text-[12.5px] leading-[1.5] text-text-muted">{LINES[m.key] ?? m.blurb.split('. ')[0]}</span>
                 <span className="mt-auto pt-1.5 text-[12px] text-text-dim">
                   {board.source === 'real' && board.href ? (
-                    <ClanLink href={board.href} className="text-gold/90 hover:text-gold-light">
-                      {board.name}, {board.clanName}
+                    <ClanLink href={board.href} className="flex min-w-0 items-center gap-2 text-gold/90 hover:text-gold-light">
+                      {/* The clan's own logo, as on its home; the crest when it has none. */}
+                      {board.clanSlug ? <ClanCrest slug={board.clanSlug} name={board.clanName} logoUrl={board.clanLogoUrl} size={18} rounded="rounded" className="shrink-0 text-[9px]" /> : null}
+                      <span className="truncate">{board.name}, {board.clanName}</span>
                     </ClanLink>
                   ) : (
                     'Sample board'
