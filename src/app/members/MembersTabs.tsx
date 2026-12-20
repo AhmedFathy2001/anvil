@@ -14,6 +14,7 @@ import type {
 } from '@/lib/memberProfile';
 import type { SupporterLook } from '@/lib/supporterStyle';
 import type { MemberSortKey } from '@/lib/memberSort';
+import type { HiscoresRosterView } from '@/lib/hiscoresMembers';
 
 // The roster is what people come here for, so it stays the landing view and keeps the length it
 // always had. The clue/minigame/collection-log analytics are a whole page of their own — parked on
@@ -48,7 +49,10 @@ export default function MembersTabs({
   initialSort = 'week',
   streaks = {},
   initialTab,
+  hiscores,
 }: {
+  /** Names not on Anvil, read from the hiscores (lib/hiscoresMembers). Clan insiders only. */
+  hiscores?: HiscoresRosterView;
   /** ?tab= from the URL; anything unknown is the roster. */
   initialTab?: string;
   /** This clan's boosting characters by name, for the Booster mark (lib/clanBoosts boosterMarks). */
@@ -115,7 +119,7 @@ export default function MembersTabs({
           <div id="clan-week" className="mb-8 scroll-mt-24">
             <ClanPulse analytics={analytics} members={members} rosterLog={rosterLog} supporterLooks={supporterLooks} heat={heatOf(members, streaks)} />
           </div>
-          <MembersDirectory members={members} movement={movement} rankOrder={rankOrder} supporterLooks={supporterLooks} boosters={boosters} initialSort={initialSort} streaks={streaks} />
+          <MembersDirectory members={members} movement={movement} rankOrder={rankOrder} supporterLooks={supporterLooks} boosters={boosters} initialSort={initialSort} streaks={streaks} hiscores={hiscores} />
         </>
       )}
 

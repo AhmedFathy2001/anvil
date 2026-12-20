@@ -14,6 +14,7 @@ import { parseStamp } from '@/lib/dbTime';
 import { labQuarantine } from '@/lib/lab';
 import { logTimeKey, splitLogTimes } from '@/lib/gameValues';
 import { log } from '@/lib/logger';
+import { noteClogUnlock } from '@/lib/notifySeen';
 import { worldModeIgnored, worldModeOf } from '@/lib/worldModeRequest';
 import type { WorldMode } from '@/lib/worldModes';
 
@@ -608,6 +609,8 @@ async function modeUnlocks(request: Request, mode: WorldMode, body: { unlocks?: 
     return NextResponse.json({ error: 'Too many unlocks' }, { status: 429, headers: rateLimitHeaders(rl) });
   }
   const names = unlockNames(raw);
+  // The pet post reads this: a new slot beside a "would have been followed" line is a pet sent to Probita (lib/petName).
+  await Promise.all(names.map((n) => noteClogUnlock(member.accountId, n.name)));
   const tileSlots = await creditClogUnlocks(member.accountId, names, { mode: mode.key });
   return NextResponse.json({ ok: true, recorded: 0, tileSlots, mode: mode.label });
 }

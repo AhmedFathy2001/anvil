@@ -1,3 +1,4 @@
+import CountingSince from './CountingSince';
 import { ranksFor } from '@/lib/guideCommunity';
 import { impactBand } from '@/lib/guideCredit';
 import { currentClan } from '@/lib/clanContext';
@@ -330,6 +331,8 @@ export default async function ProfilePage({
               />
             </div>
           )}
+          {/* Read from the hiscores before they joined: what carried over (lib/hiscoresMembers). */}
+          {recordsAccount.clanView && <CountingSince accountId={recordsAccount.accountId} clanId={clan.id} clanName={clanName} />}
           <section id="records" className="mt-4 scroll-mt-20" aria-label={`${recordsAccount.rsn}'s profile`}>
             <Suspense key={recordsAccount.accountId} fallback={<RecordsSkeleton />}>
               <LockerCharacterProfile
