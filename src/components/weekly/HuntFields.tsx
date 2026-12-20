@@ -1054,7 +1054,7 @@ export function RushFields({
         {targets.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5">
             {targets.map((t) => (
-              <span key={t} className="flex min-h-9 items-center gap-1.5 rounded-full border border-gold/40 bg-gold/[0.06] pl-3 pr-1 text-xs">
+              <span key={t} className={`flex min-h-9 items-center gap-1.5 rounded-full border border-gold/40 bg-gold/[0.06] pl-3.5 text-xs ${!lockTargets && onRemove ? 'pr-1' : 'pr-3.5'}`}>
                 {t}
                 {!lockTargets && onRemove && (
                   <button type="button" onClick={() => onRemove(t)} className="min-h-9 min-w-9 rounded-full text-text-muted hover:text-red-400" aria-label={`Remove ${t}`}>
