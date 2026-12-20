@@ -199,10 +199,12 @@ export async function setHiscoresOptOut(
   if (leaveOut) {
     await dropReadings(accountId);
     const seatIds = seats.map((s) => s.id);
+    // clan-scope: global -- narrowed by the next query to this clan's own seats' participant rows.
     const live = db
       .select({ id: weeklyCompetitions.id })
       .from(weeklyCompetitions)
       .where(inArray(weeklyCompetitions.status, ['active', 'upcoming']));
+    // clan-scope: this clan -- seatIds are this clan's seats only (checked above).
     await db
       .update(weeklyParticipants)
       .set({ optedOut: true })
