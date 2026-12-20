@@ -45,6 +45,7 @@
     "test:livestream": "npx tsx --test tests/live-stream-rules.test.ts tests/live-buffer.test.ts",
     "test:replayhome": "npx tsx --test tests/replay-home-rules.test.ts",
     "test:replayhome-db": "npx tsx --test tests/replay-home-db.test.ts",
+    "test:watchbrowse": "npx tsx --test tests/watch-browse-rules.test.ts && npx tsx --test --test-concurrency=1 tests/watch-views-db.test.ts",
     "test:livestream-db": "npx tsx --test tests/live-stream-db.test.ts",
     "test:livekeep": "npx tsx --test tests/live-keep-rules.test.ts",
     "test:livekeep-db": "npx tsx --test --test-concurrency=1 tests/live-keep-db.test.ts",

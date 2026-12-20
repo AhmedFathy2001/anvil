@@ -291,11 +291,11 @@ const ptBr: PartialGuideDict = {
     staff: {
       title: 'Se você administra o clã',
       body: [
-        '**Deixe o bot configurar seus canais.** Vá em Admin → Discord → **Set it up for me**. Escolha um canal ou vários. Se outro plugin publicava em algum lugar, marque _Use the same channels_. Nada muda para seus membros.',
+        '**Deixe o bot configurar seus canais.** Vá em Admin → Settings → Discord → **Set it up for me**. Escolha um canal ou alguns. Se outro plugin estava publicando em algum lugar, marque _Use the same channels_. Nada muda para seus membros.',
         '**Sincronize a lista do clã.** No RuneLite, abra as configurações do plugin do Anvil. Ative **Keep the clan roster in sync**. Um admin faz isso uma vez, dentro do jogo. Isso substitui qualquer lista do clã que você mantinha em outro lugar.',
         '**Comece uma Skill ou Boss of the Week.** Vá em Admin → All events → **+ New event** e escolha Skill of the Week ou Boss of the Week. Todo mundo da lista do clã entra automaticamente. Isso substitui as competições que você rodava em outro lugar.',
-        '**Avise seus membros.** Vá em Admin → Discord → **Tell your members** → **Post it**. O bot publica os passos dos jogadores por você.',
-        '**Uma semana depois, faça a limpeza.** Vá em Admin → Discord → **Remove old webhooks from other plugins**, marque os que devem sair, aperte **Remove … webhooks** e depois **Yes, remove them**. Depois disso, nada pode ser publicado em dobro. Aperte **Keep** em qualquer um que você queira deixar como está.',
+        '**Avise seus membros.** Vá em Admin → Settings → Discord → **Tell your members** → **Post it**. O bot publica os passos para os jogadores por você.',
+        '**Uma semana depois, faça a limpeza.** Vá em Admin → Settings → Discord → **Remove old webhooks from other plugins**, marque os que devem sair, clique em **Remove … webhooks** e depois em **Yes, remove them**. Depois disso, nada pode publicar duas vezes. Clique em **Keep** nos que quiser deixar como estão.',
       ],
     },
 
@@ -348,7 +348,7 @@ const ptBr: PartialGuideDict = {
         rest: 'até um clã funcionando',
       },
     ],
-    footnote: 'Dá para mudar tudo isso depois em Admin → **Clan settings**, menos o endereço — nesse vale pensar um pouco agora.',
+    footnote: 'Você pode mudar todas essas opções depois em Admin → **Settings**, exceto o endereço — esse merece uma pausa para pensar agora.',
     before: {
       title: 'Antes de começar',
       body: [
@@ -358,7 +358,7 @@ const ptBr: PartialGuideDict = {
       ],
       note: {
         tag: 'Você será o dono',
-        body: 'Dono é o único cargo que ninguém pode tirar de você, e vai para quem cria o clã. Adicione a equipe depois em Admin → **People** → **Staff & roles**; veja [Na escala]({moderatorGuide}).',
+        body: 'O dono é o único cargo que ninguém pode tirar de você, e ele vai para quem criar o clã. Adicione a equipe depois em Admin → **Manage members** → **Staff & roles**; veja [On the rota]({moderatorGuide}).',
       },
     },
     create: {
@@ -412,7 +412,7 @@ const ptBr: PartialGuideDict = {
         },
       ],
       after: [
-        'Dá para pular o assistente inteiro com **Skip setup** e fazer tudo depois em Admin → **Clan settings** e Admin → **Discord**. Ele existe porque a ordem importa quando você nunca fez isso: Discord antes dos canais, membros antes de um quadro em que eles precisam se inscrever.',
+        'Você pode pular o assistente por completo com **Skip setup** e fazer tudo depois em Admin → **Settings** e Admin → **Settings** → **Discord**. Ele existe porque a ordem importa quando você nunca fez isso: Discord antes dos canais, membros antes de um quadro para o qual eles precisam se inscrever.',
       ],
     },
     members: {
@@ -431,7 +431,7 @@ const ptBr: PartialGuideDict = {
         },
         {
           term: 'Na mão',
-          body: 'Admin → **People** → **+ Add Manually** aceita nomes um por vez, para quem joga no celular ou no cliente oficial e não consegue usar o plugin.',
+          body: 'Admin → **Manage members** → **+ Add Manually** adiciona nomes um de cada vez, para quem está no celular ou no cliente oficial e não consegue rodar o plugin de jeito nenhum.',
         },
       ],
       note: {
@@ -464,7 +464,7 @@ const ptBr: PartialGuideDict = {
       title: 'Boosts de clã',
       body: [
         'Membros que pagam o Anvil Supporter no nível **Champion** (um boost) ou **Patron** (dois) podem dar boost no clã pelas próprias **Settings → Clan boosts**. Um boost passa a contar quando a vaga da pessoa no clã completa 14 dias, e no máximo dois contam vindos da mesma pessoa.',
-        'Você vê onde está em Admin → **Clan settings** → **Boosts**: o nível do clã, quantos boosts estão contando e quantos mais o próximo nível precisa. O nível 1 exige 3 boosts, o nível 2 exige 8 e o nível 3 exige 15. Se os boosts caírem abaixo de um nível, as vantagens dele ainda ficam por uma semana.',
+        'Você vê sua situação em Admin → **Settings** → **Boosts**: o nível do clã, quantos boosts estão contando e quantos faltam para o próximo nível. O Nível 1 exige 3 boosts, o Nível 2 exige 8 e o Nível 3 exige 15. Se os boosts caírem abaixo de um nível, os benefícios dele ficam por uma semana antes de sumir.',
         'O nível 1 coloca um selo **Boosted** na página do clã, no cartão do Clan Hall e na busca, lista vocês acima dos clãs sem boost no Clan Hall e dá um gradiente ao nome. O nível 2 adiciona um lugar na fileira Featured do Clan Hall, ativa seu banner animado e libera uma **Recruiting line**: uma frase, de até 140 caracteres, mostrada aos visitantes. O nível 3 adiciona um Spotlight no topo do Clan Hall e um **Recruitment post in the Anvil Discord** por mês, de até 500 caracteres, enviado uma vez com **Post to the Anvil Discord**, com um link para a página do clã e sem marcar ninguém.',
       ],
       note: {
@@ -513,7 +513,7 @@ const ptBr: PartialGuideDict = {
         rest: 'cada feed fica desligado até você apontá-lo',
       },
     ],
-    footnote: 'Tudo isto fica em Admin → **Discord**: a configuração rápida no topo, depois **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands e Post without a bot.',
+    footnote: 'Tudo isso fica em Admin → **Settings** → **Discord**: a configuração rápida no topo, depois **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands e Post without a bot.',
     bot: {
       title: 'Um bot, já pronto',
       body: [
@@ -561,7 +561,7 @@ const ptBr: PartialGuideDict = {
       steps: [
         {
           term: 'Convide o bot',
-          body: 'Admin → **Discord** → **Connect your Discord server** (ou **Add Anvil to Discord**). O Discord pergunta em qual servidor adicionar o Anvil e te manda de volta para cá, então não dá para adicionar no errado sem querer. Depois, **Invite / re-invite the bot** fica em **More settings → Connection**.',
+          body: 'Admin → **Settings** → **Discord** → **Connect your Discord server** (ou **Add Anvil to Discord**). O Discord pergunta a qual servidor adicionar o Anvil e manda você de volta para cá, então você não consegue adicioná-lo ao servidor errado por acidente. Depois, **Invite / re-invite the bot** fica em **More settings → Connection**.',
         },
         {
           term: 'Defina o ID do servidor',
@@ -580,7 +580,7 @@ const ptBr: PartialGuideDict = {
       title: 'Configurar webhooks',
       body: [
         'O Anvil posta por **webhooks**, um por canal, e cada um deles é opcional. Nada é postado em lugar nenhum até você apontar um feed para um canal — um clã recém-criado fica em silêncio de propósito, não por acidente.',
-        'Com o bot do Anvil no seu servidor, **Set it up for me** no topo de **Admin → Discord** cria os canais e aponta cada feed para eles. Para fazer na mão, abra **More settings → What goes where** e comece pelo **Catch-all channel** em **Clan & events**, depois pelo **In-game catch-all** em **In-game (plugin)**: escolha um canal na lista suspensa e ele salva. Sem o bot, abra no Discord **Editar canal → Integrações → Webhooks** daquele canal, crie um, copie a URL, escolha **Paste a webhook…** na lista suspensa, cole e aperte **Save**. Uma URL de webhook pode postar no canal, então trate-a como senha; se vazar, apague-a no Discord e crie outra. **Test**, e **Add another** para alternar as postagens de maior volume entre dois webhooks, ficam em **Post without a bot**.',
+        'Com o bot do Anvil no seu servidor, **Set it up for me** no topo de **Admin → Settings → Discord** cria os canais e aponta cada feed para eles. Para fazer à mão, abra **More settings → What goes where** e comece pelo **Catch-all channel** em **Clan & events**, depois pelo **In-game catch-all** em **In-game (plugin)**: escolha um canal na lista suspensa e ele é salvo. Sem o bot, abra **Editar canal → Integrações → Webhooks** naquele canal do Discord, crie um, copie a URL, escolha **Paste a webhook…** na lista suspensa, cole e clique em **Save**. Uma URL de webhook pode publicar no canal dela, então trate-a como uma senha; se vazar, apague-a no Discord e crie outra. **Test**, e **Add another** para alternar publicações movimentadas entre dois webhooks, ficam em **Post without a bot**.',
       ],
       feeds: [
         {
@@ -612,7 +612,7 @@ const ptBr: PartialGuideDict = {
     roles: {
       title: 'Cargos e apelidos',
       body: [
-        'As duas sincronizações ficam desligadas até você ativá-las em **Admin → Discord → Roles & nicknames**, e as duas são guiadas pela lista do clã. Ligue **Enable Discord role sync**, deixe ligado **Auto-match in-game rank → Discord role by name**, escolha os **Member roles** e **Guest roles** gerais que quiser, salve e aperte **Sync roles & nicknames now**. Os cargos vão para pessoas que entraram no Anvil com o Discord. Um membro que não entrou só recebe cargos se você também ligar **Also match members by Discord nickname**, que começa desligado em cada clã. O relatório da sincronização nomeia quem não pôde ser identificado.',
+        'As duas sincronizações ficam desligadas até você ativá-las em **Admin → Settings → Discord → Roles & nicknames**, e ambas são guiadas pela lista de membros. Ligue **Enable Discord role sync**, deixe **Auto-match in-game rank → Discord role by name** ativado, selecione os **Member roles** gerais e os **Guest roles** que quiser, salve e depois clique em **Sync roles & nicknames now**. Os cargos vão para quem entrou no Anvil com o Discord. Um membro que ainda não entrou só recebe cargos se você também ativar **Also match members by Discord nickname**, que começa desligado em cada clã. O relatório de sincronização informa quem não pôde ser identificado.',
       ],
       ways: [
         {
@@ -655,7 +655,7 @@ const ptBr: PartialGuideDict = {
     modes: {
       title: 'Leagues, Deadman e outros modos',
       body: [
-        'Leagues, Deadman, hardcore e outros modos rodam em mundos próprios, com personagens próprios. As publicações deles são sempre identificadas e nunca contam para tabelas ou competições. Eles têm aba própria: **Admin → Discord → What goes where → Game modes**. Um modo aparece ali na primeira vez que um membro o joga.',
+        'Leagues, Deadman, hardcore e outros modos rodam em mundos próprios, com personagens próprios. As publicações deles são sempre identificadas e nunca contam para quadros ou competições. Eles têm uma aba própria: **Admin → Settings → Discord → What goes where → Game modes**. Um modo aparece ali na primeira vez que um membro joga nele.',
         'Cada modo tem um interruptor e um canal **To**. Ative **Send game-mode posts to their own channels** para usar esses canais; se deixar desligado, todos os modos publicam nos canais normais, sempre identificados. O botão **Posts** na linha de um modo lista todos os tipos que ele envia (os habituais e os eventos do próprio modo), cada um com seu interruptor.',
         'Abaixo dessa lista, **Custom thresholds** fazem um modo publicar menos que o jogo principal. **Post drops rarer than 1 in…** (mínimo 2) e **Post drops worth at least (gp)** (mínimo 1,000) definem seus próprios limites (em branco = igual ao jogo principal). Depois pressione **Save drop thresholds**: itens de publicação obrigatória continuam sendo publicados, mas drops que só contam pelo valor não. **Use its own level milestones** publica um level-up somente se atender aos dois conjuntos de regras.',
       ],
@@ -685,7 +685,7 @@ const ptBr: PartialGuideDict = {
       ],
       note: {
         tag: 'Só admins, com o bot',
-        body: 'Ele posta como o bot do Anvil, então conecte seu servidor primeiro. Moderadores não o veem. É o interruptor **Post to Discord** em **Clan settings → Features**; desligado, ele some do menu.',
+        body: 'Ele publica como o bot do Anvil, então conecte seu servidor primeiro. Moderadores não o veem. É o switch **Post to Discord** em **Admin → Settings → Features**; desligado, ele sai do menu.',
       },
     },
     quiet: {
@@ -720,7 +720,7 @@ const ptBr: PartialGuideDict = {
       title: 'Limites de drop',
       body: [
         'Anvil começa em **1m gp** ou **1 in 1,000**. Um drop é publicado quando atende a qualquer um dos dois. Ninguém pode definir números abaixo desses, e 0 desativa um deles.',
-        'Defina os padrões do seu clã em **Admin → Discord → What goes where → Drops**: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** e **Require both**. Ative **Require both** e um drop precisa atingir o valor **and** a raridade.',
+        'Defina os padrões do seu clã em **Admin → Settings → Discord → What goes where → Drops**: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** e **Require both**. Ative **Require both** e um drop precisa atingir o valor **e** a raridade.',
         'Cada personagem segue o padrão do clã do qual é membro, e o padrão da Anvil se não tiver nenhum. Os jogadores podem escolher os próprios números em **Settings**. Aparece **Using clan default** ou **Custom**, e **Reset** volta ao padrão.',
         '**Hard floor: never post drops more common than 1 in…** é a regra estrita. Os membros não podem ir além dela nos canais do seu clã. Os webhooks próprios deles podem.',
       ],
@@ -1199,7 +1199,7 @@ const ptBr: PartialGuideDict = {
     dek: 'O caminho inteiro, na ordem em que você vai realmente percorrê-lo: deixar {clanName} configurado, trazer o quadro de membros, montar um tabuleiro, formar os times, dar a largada e distribuir os prêmios. Grosso modo o trabalho de uma noite no primeiro bingo —— minutos no segundo.',
     facts: [
       { strong: '5 passos', rest: 'na lista de configuração' },
-      { strong: '7 formatos', rest: 'para montar um tabuleiro' },
+      { strong: 'Bingo to battleship', rest: 'e todos os formatos entre eles' },
       { strong: '1 botão', rest: 'para sincronizar a lista do clã' },
     ],
     footnote:
@@ -1208,7 +1208,7 @@ const ptBr: PartialGuideDict = {
     access: {
       title: 'Quem pode o quê',
       intro:
-        'Todo mundo entra com Discord —— não há senhas. O primeiro admin é o dono, quem criou o clã; depois disso, um admin promove pessoas em **People → Staff & roles**. Os papéis se acumulam para baixo: tudo o que um moderador pode fazer, um tesoureiro e um admin também podem.',
+        'Todos entram com o Discord — não há senhas. O primeiro admin é o dono, quem criou o clã; depois disso, um admin promove pessoas em **Manage members → Staff & roles**. Os cargos se acumulam de cima para baixo: tudo que um moderador pode fazer, um tesoureiro e um admin também podem.',
       rows: [
         {
           term: 'Admin',
@@ -1236,7 +1236,7 @@ const ptBr: PartialGuideDict = {
     setup: {
       title: 'Dê nome ao clã, conecte o Discord',
       intro:
-        '**Settings → Finish setup** é um assistente curto (ele fica no menu até você concluir ou pular), e o painel mantém uma lista de conferência de cinco passos até estarem prontos: dar nome ao clã, conectar o Discord, carregar seus membros, criar um evento, adicionar casas. O status é calculado a partir de dados reais, então um passo só é marcado quando está genuinamente concluído.',
+        'Um clã novo abre numa página curta de configuração, e **To do** mantém a lista de cinco passos até ela ser concluída: dar nome ao clã, conectar o plugin, provar que o clã é seu, trazer seus membros e criar seu primeiro evento. O status é calculado a partir de dados reais, então um passo só é marcado quando está de fato concluído. O Discord é opcional e fica em **Settings** → **Discord** sempre que você quiser.',
       discord:
         'Para o Discord você tem dois caminhos, e eles se somam: dê ao Anvil um **bot** e ele poderá criar webhooks, sincronizar cargos e apelidos e montar canais privados de time; dê a ele uma única **URL de webhook** e ele poderá publicar anúncios e nada mais. Comece pelo webhook se quer estar no ar em dois minutos, e adicione o bot quando quiser a automação.',
       permsNote: {
@@ -1263,8 +1263,8 @@ const ptBr: PartialGuideDict = {
       title: 'Traga seu quadro de membros',
       body: [
         'A participação no clã vem de um único lugar: uma sincronização da lista do clã no jogo. Instale o [plugin Anvil para RuneLite]({pluginGuide}) na conta de um _admin_, abra a janela do clã no jogo e aperte o botão **Anvil** na barra de título. Isso manda sua lista real do clã para o site num clique.',
-        'Entrar no site, vincular um personagem ou jogar com o plugin nunca coloca ninguém no quadro de membros. Se o plugin vê alguém jogando no seu clã do jogo antes de o quadro ter essa pessoa, ele abre um pedido para entrar; qualquer outra pessoa pode pedir com **Apply** na página do seu clã. A staff responde aos pedidos no topo de **People → Roster**, e **People → Who can join** decide se as pessoas esperam um sim, ganham uma vaga de convidado na hora ou nem podem pedir. Isso é de propósito: ninguém entra no seu clã digitando o nome dele. O quadro completo está em [Sua gente]({peopleGuide}).',
-        'Você também pode adicionar alguém na mão em **People → + Add Manually**, e inscrever a pessoa num evento em nome dela com **Add member** na página **Sign-ups** do evento, quando ela não consegue acessar o site.',
+        'Entrar, vincular um personagem ou jogar com o plugin nunca coloca ninguém na lista. Se o plugin vir alguém jogando no seu clã no jogo antes de a lista ter essa pessoa, ele registra um pedido de entrada; qualquer outra pessoa pode pedir com **Apply** na página do seu clã. A equipe responde aos pedidos em **Manage members → Joining**, e as configurações de **Guests** ali decidem se as pessoas esperam por um sim, ganham uma vaga de convidado na hora ou não podem pedir. Isso é intencional: ninguém entra no seu clã digitando o nome dele. O quadro completo está em [Your people]({peopleGuide}).',
+        'Você também pode adicionar alguém manualmente em **Manage members → + Add Manually**, e inscrevê-lo em um evento em nome dele com **Add member** na página **Sign-ups** do evento quando ele não conseguir acessar o site.',
       ],
     },
 
@@ -1279,7 +1279,7 @@ const ptBr: PartialGuideDict = {
         showdown: {
           label: 'Showdown',
           blurb:
-            'As casas ficam ocultas até o horário marcado —— defina cada horário de abertura na aba Tiles. Por pontos, no estilo DMM All Stars.',
+            'Os tiles ficam ocultos até o momento agendado. Defina o horário de revelação de cada um na aba **Board**, em **Edit**. Pontos marcados, no estilo DMM All Stars.',
         },
         luckydraw: {
           label: 'Sorteio',
@@ -1309,13 +1309,13 @@ const ptBr: PartialGuideDict = {
     tiles: {
       title: 'Preencha o tabuleiro',
       body: [
-        'A aba **Tiles** do evento é onde um tabuleiro vira um bingo. Cada casa é um único _tipo_ de tarefa, e o tipo decide o que o plugin observa: um drop, um killcount de boss, XP de skill, a morte de um NPC, uma conclusão cronometrada, um achievement diary, um Combat Achievement, um desbloqueio no Collection Log, um kill de PvP, um ganho de inventário ou uma run sem mortes. Casas manuais —— as que uma pessoa verifica por captura —— também são sempre uma opção.',
+        'A aba **Board** do evento, com **Edit** selecionado, é onde um quadro vira bingo. Cada tile é um _tipo_ de tarefa, e o tipo decide o que o plugin observa: um drop, uma contagem de abates de chefe, XP de skill, um abate de NPC, uma limpeza cronometrada, um diário de conquistas, uma Combat Achievement, um desbloqueio do collection log, um abate em PvP, um ganho no inventário ou uma run sem morte. Tiles manuais — aqueles que uma pessoa verifica por captura de tela — também são sempre uma opção.',
         'Para um tabuleiro inteiro, escreva em massa: exporte a planilha, preencha num editor de planilhas e importe de volta. CSV e .xlsx fazem a volta completa, e as linhas correspondem às posições, então dá para reescrever uma grade inteira de 25 casas com um único colar.',
       ],
       rows: [
         {
           term: 'Faixas de dificuldade',
-          body: 'os valores em pontos se mapeiam em faixas nomeadas (easy → elite). Edite as faixas em **Clan settings → Rules & scoring → Difficulty & balance** se seu clã classifica de outro jeito.',
+          body: 'valores de pontos são mapeados para faixas nomeadas (easy → elite). Edite as faixas em **Admin → Settings → Rules & scoring → Difficulty & balance** se o seu clã avalia de outro jeito.',
         },
         {
           term: 'Auditor de equilíbrio',
@@ -1685,7 +1685,7 @@ const ptBr: PartialGuideDict = {
     title: 'Um tabuleiro que se registra sozinho',
     dek: 'Uma casa é a promessa de que algo será notado. Isto é o que cada tipo realmente enxerga, como escrever duzentas sem perder sua noite, e o punhado de erros que falham em silêncio —— a casa simplesmente nunca dispara, e ninguém descobre até o quarto dia.',
     facts: [
-      { strong: '15 tipos', rest: 'um por casa, nunca misturados' },
+      { strong: 'Um tipo', rest: 'por tile, e ele decide o que conta' },
       { strong: '1000 casas', rest: 'por tabuleiro, via planilha' },
       { strong: 'Em silêncio', rest: 'é como uma casa ruim falha' },
     ],
@@ -1786,12 +1786,12 @@ const ptBr: PartialGuideDict = {
     bulk: {
       title: 'Escreva em massa, não no navegador',
       body: [
-        'Clicar uma grade de 25 casas tudo bem. Clicar um tabuleiro Point Hunt de 200 tarefas não, e revisar depois também não. A aba Tiles tem uma volta completa feita exatamente para isso.',
+        'Clicar para montar uma grade de 25 tiles é tranquilo. Clicar para montar um quadro de Point Hunt de 200 tarefas não é, e revisar depois também não. **Edit** na aba Board tem um ciclo de ida e volta feito exatamente para isso.',
       ],
       steps: [
-        '**Tiles** tab → **Add tiles** → **Download spreadsheet** no evento. Você recebe um .xlsx do tabuleiro como ele está, com listas suspensas, a lista de itens e as instruções das colunas em abas próprias.',
+        'Aba **Board** → **Edit** → **Add tiles** → **Download spreadsheet** no evento. Você recebe um .xlsx do quadro como está, com listas suspensas, a lista de itens e as instruções das colunas em abas próprias.',
         'Edite. Uma linha por casa; a ordem das linhas é a ordem das casas.',
-        '**Upload CSV / Excel** na mesma aba. Só a aba **Tiles** é lida.',
+        '**Upload CSV or Excel** no mesmo lugar. Só a aba **Tiles** é lida.',
       ],
       rules: [
         {
@@ -1858,7 +1858,7 @@ const ptBr: PartialGuideDict = {
       body: [
         'Num tabuleiro pontuado cada casa carrega o próprio valor, e esses valores se mapeiam em faixas de dificuldade nomeadas —— de easy a elite —— que você pode editar em **Rules & scoring** se o seu clã classifica de outro jeito. A faixa é o que os jogadores leem; o número é o que pontua.',
         'Marque uma casa como **opcional** e ela deixa de contar para o total do tabuleiro —— é assim que se adicionam metas extras sem tornar o blackout impossível.',
-        'Quando o tabuleiro estiver cheio, rode o **auditor de equilíbrio** na aba Tiles. Ele confere a estrutura e a distribuição de esforço e te diz onde o tabuleiro está torto —— uma categoria que ninguém consegue fechar, uma faixa que vale muito mais por hora que as vizinhas —— antes que os jogadores achem isso por você e contornem.',
+        'Quando o quadro estiver completo, rode o **balance auditor** pela aba Board, em **Edit**. Ele verifica a estrutura e a distribuição de esforço e aponta onde o quadro está desequilibrado — uma categoria que ninguém consegue concluir, uma faixa que vale muito mais por hora do que as vizinhas — antes que os jogadores encontrem isso sozinhos e contornem o problema.',
       ],
     },
 
@@ -1922,7 +1922,7 @@ const ptBr: PartialGuideDict = {
       intro:
         'Em um board de corrida de tiles, você monta uma trilha em vez de uma grade. Os tiles ficam em passos numerados, e um time avança por eles.',
       body: [
-        'Abra **Tiles** e use a seção **Route**. Escolha um modelo (**Diamond** é o padrão), adicione seus tiles aos passos e aperte **Save roads**. Todo tile que você vincular deve ficar no passo seguinte.',
+        'Abra a aba **Board** em **Edit** e use a seção **Route**. Escolha um modelo (**Diamond** é o padrão), adicione seus tiles aos passos e clique em **Save roads**. Cada tile que você vincular precisa estar no próximo passo.',
         'As estradas podem se dividir e se unir, mas há um só ponto de chegada. Em uma bifurcação, você escolhe se concluir um tile define a estrada, ou se o capitão a escolhe e a trava. A lista completa de opções, e o que os jogadores veem, está em [Formats, and how tiles open]({formatsGuide}).',
       ],
     },
@@ -2049,12 +2049,12 @@ const ptBr: PartialGuideDict = {
   formats: {
     metaTitle: 'Formatos e como as casas abrem — Anvil',
     metaDescription:
-      'Os sete formatos de evento, as cinco maneiras de as casas abrirem, e os modificadores de pontuação —— o que cada um faz com a sensação de jogar um evento.',
+      'Todos os formatos de evento, as cinco formas de abrir tiles e os modificadores de pontuação — o que cada um faz com a sensação de jogar um evento.',
     eyebrow: 'Anvil · para a staff do clã',
     title: 'Formatos, e como as casas abrem',
     dek: 'Duas decisões moldam um evento mais do que qualquer casa dentro dele: qual é o formato do tabuleiro, e como as casas viram jogáveis. Elas são independentes —— qualquer formato aceita qualquer política de revelação —— e juntas são a diferença entre uma semana de moagem e uma corrida de uma noite.',
     facts: [
-      { strong: '7 formatos', rest: 'o formato do tabuleiro' },
+      { strong: 'Todos os formatos', rest: 'o formato do tabuleiro' },
       { strong: '5 políticas', rest: 'como as casas abrem' },
       { strong: '3 modificadores', rest: 'quanto vale uma conclusão' },
     ],
@@ -2067,7 +2067,7 @@ const ptBr: PartialGuideDict = {
         'O formato decide como o tabuleiro é pontuado e o que o formulário de criação pergunta em seguida. Todo o resto desta página se monta em cima disso.',
       note: {
         tag: 'Grade fixa ou lista de tarefas',
-        body: 'Um tabuleiro **clássico** é um quadrado de verdade, então “N igual a 5” significa exatamente 25 casas e essa conta nunca muda. Todo o resto é uma lista de tarefas de qualquer tamanho, que também é o único tipo de tabuleiro que uma importação em massa consegue fazer crescer. Se você vai gerar cem tarefas, essa decisão é tomada bem aqui.',
+        body: 'Um quadro **clássico** é uma grade fixa, quadrada ou de outro formato, então o tamanho é definido pelo formato escolhido. Todo o resto é uma lista de tarefas de qualquer tamanho, que também é o único tipo de quadro que uma importação por planilha consegue aumentar. Se você estiver gerando cem tarefas, essa decisão é tomada aqui.',
       },
     },
 
@@ -2082,7 +2082,7 @@ const ptBr: PartialGuideDict = {
         },
         {
           term: 'Agendada',
-          body: 'cada casa carrega o próprio horário de revelação, definido na aba Tiles, e entra no ar quando esse horário passa. Um tabuleiro de “uma casa por hora”: dita o ritmo por você e exige os horários escritos antes.',
+          body: 'cada tile tem seu próprio horário de revelação, definido na aba **Board** em **Edit**, e fica disponível conforme esse horário passa. Um quadro de um tile por hora: ele define o ritmo para você e precisa dos horários definidos antecipadamente.',
         },
         {
           term: 'Por intervalo',
@@ -2171,7 +2171,7 @@ const ptBr: PartialGuideDict = {
         },
       ],
       steps: [
-        'Abra a página **Tiles** do evento e encontre **Route**.',
+        'Abra a aba **Board** do evento, mude para **Edit** e encontre **Route**.',
         'Escolha um **Route template** e pressione **Apply template**. **Diamond** é o padrão: um início, duas estradas, um fim. **Two roads**, **Braid**, **Straight line** e **Free** (sem links) também estão disponíveis.',
         'Escolha **How a team’s road is set at a fork**: por conquista, ou escolher e travar.',
         'Adicione ou mova passos com **+ Empty step before**, **Move step earlier/later** e **Remove step**, depois aperte **Save roads**.',
@@ -2195,12 +2195,12 @@ const ptBr: PartialGuideDict = {
       { strong: '1 linha', rest: 'por pessoa paga' },
     ],
     footnote:
-      'Taxas e premiação são a área do tesoureiro. Um tesoureiro pode tudo o que um moderador pode, mais isto; um moderador comum nem vê as páginas de taxas.',
+      'Taxas e pagamentos são a área do tesoureiro, e ficam na página **Coffer** do clã. Um tesoureiro pode fazer tudo que um moderador pode, mais isso; um moderador comum nunca vê as ferramentas de taxa.',
 
     set: {
       title: 'Definindo a taxa',
       body: [
-        'A taxa de inscrição vive no evento, definida quando você o cria ou editada na aba **Sign-ups**. Nenhuma taxa é uma resposta perfeitamente boa —— muitos eventos rodam só com um bolo colocado pelo anfitrião.',
+        'A taxa de entrada fica no evento, definida quando você o cria ou alterada depois em **Settings** → **Sign-ups and prizes** → **Entry fee** do evento. Taxa zero é uma resposta perfeitamente válida — muitos eventos rodam só com um pote adicionado pelo host.',
         'Duas configurações decidem o que a taxa realmente significa, e é fácil passar batido:',
       ],
       rows: [
@@ -2228,7 +2228,7 @@ const ptBr: PartialGuideDict = {
       body: [
         'As taxas são recebidas do jeito que seu clã já recebe dinheiro —— no jogo, no Discord, como vocês fizerem. O trabalho do Anvil começa no instante em que ela chega: alguém com acesso de staff marca como **paid**, e isso carimba quem diz ter recebido e quando.',
         'Os jogadores também têm voz. Um membro pode informar a quem pagou e anexar uma captura, e é isso que transforma “eu com certeza paguei” num registro com dois lados. Quando o relato do jogador e a alegação de quem recebeu apontam pessoas diferentes, isso é uma divergência que o site consegue te mostrar, em vez de uma que você descobre no meio de uma briga.',
-        'Cobrar é um botão só: **Remind unpaid** em Admin → **Fees** manda uma DM no Discord para todo mundo daquele evento que ainda deve.',
+        'Cobrar é um botão só. Todo quadro que ainda tenha taxas de entrada aparece em **Needs you** na página **Coffer**, e **Remind unpaid** ali envia uma DM no Discord para todos do evento que ainda devem. Quando o evento termina, **Close out** acerta o que foi arrecadado e dá baixa no que nunca entrou.',
       ],
       note: {
         tag: 'A prova é apagada de propósito',
@@ -2240,7 +2240,7 @@ const ptBr: PartialGuideDict = {
       title: 'A segunda assinatura',
       body: [
         'Uma taxa fica em **collected** até que um membro da staff _diferente_ confirme que ela chegou. Quem mexeu no dinheiro não pode ser também quem assina que ele chegou —— esse é todo o controle, e é por isso que o site recusa a confirmação do próprio recebedor em vez de apenas desencorajá-la.',
-        'Quantas assinaturas uma taxa exige é uma configuração do clã (**Clan settings → Rules & scoring → Fee sign-off**), de zero a cinco. O zero existe por um motivo real: num clã em que o tesoureiro _é_ o dono, não há mais ninguém para assinar, e “34 taxas esperando uma segunda assinatura” vira uma fila que nunca pode ser esvaziada e permanentemente a coisa mais barulhenta do painel. No zero, marcar uma taxa como paga **é** a assinatura.',
+        'A quantidade de assinaturas que uma taxa precisa é uma configuração do clã (**Admin → Settings → Rules & scoring → Fee sign-off**), de zero a cinco. Zero existe por um motivo real: em um clã onde o tesoureiro _é_ o dono, não há ninguém mais para assinar, e “34 taxas esperando uma segunda assinatura” viraria uma fila que nunca se esvazia e ficaria para sempre como o alerta mais barulhento do painel. Com zero, marcar uma taxa como paga **é** a assinatura.',
         'Coloque em um —— o padrão —— se vocês são duas pessoas. Coloque em zero se honestamente não são, e aumente só se o seu clã tem tanto a staff quanto o motivo.',
       ],
     },
@@ -2290,31 +2290,31 @@ const ptBr: PartialGuideDict = {
     title: 'O caixa do clã',
     dek: 'A maioria dos clãs guarda o gp no banco de alguém e a contabilidade na memória de alguém. O caixa é um único bolo com uma linha para cada movimento — quem deu, para que está prometido e quem de fato enviou.',
     facts: [
-      { strong: '3 números', rest: 'em caixa, comprometido, livre para prometer' },
+      { strong: '3 números', rest: 'Free to promise, won but not sent, held' },
       { strong: '3 saídas', rest: 'competições semanais, casas de missão, o bolo de um board' },
       { strong: 'Tesoureiro', rest: 'ou admin — nunca o cargo sozinho' },
     ],
     footnote:
-      'Tudo isso fica em Admin → **Coffer**, exceto as escadas de prêmio, que vivem naquilo pelo qual se paga. A metade pública é `/coffer`: o saldo, os maiores doadores e os movimentos recentes, para os membros.',
+      'Tudo isso fica em uma única página, **Coffer** no menu, exceto as escadas de prêmios, que ficam no item que está sendo pago. Os membros veem a mesma página sem as ferramentas da equipe: o saldo, os maiores doadores e as movimentações, além de um botão **I donated**. Tesoureiros e admins também recebem cards para **This month**, **Pot over 12 weeks** e **Runway**, uma lista **Needs you** (doações a confirmar, prêmios a enviar, quadros que ainda têm taxas de entrada), um livro-razão com os filtros **All**, **In**, **Out** e **Waiting**, e painéis laterais para **Record a donation**, **Correct the pot** e **Settings**.',
 
     what: {
       title: 'O que é',
       body: [
         'Um livro-caixa, não uma carteira. O Anvil nunca guarda o gp de vocês — ele fica onde o clã já o mantém — então o caixa é o registro do que entrou, do que foi prometido e do que realmente foi entregue. A utilidade está em a promessa e o pagamento serem duas linhas diferentes.',
-        'A página começa com três números, e são três porque respondem a três perguntas diferentes:',
+        'A página começa pelo pote: um número grande e uma barra que o divide em duas partes. São três números porque respondem a três perguntas diferentes:',
       ],
       rows: [
         {
-          term: 'Confirmed total',
+          term: 'Held',
           body: 'doações aprovadas e ajustes. O que o clã recebeu, menos o que deu como perdido.',
         },
         {
-          term: 'Promised',
+          term: 'Won, not sent yet',
           body: 'gp que um prêmio reivindicou — ganho mas ainda não enviado, mais qualquer bolo separado para um board. Reservado, mesmo que ainda esteja no banco de alguém.',
         },
         {
-          term: 'Available',
-          body: 'o Confirmed total menos o que já está prometido. O único número contra o qual um prêmio novo é conferido, porque a alternativa é prometer os mesmos 50M a dois vencedores enquanto um tesoureiro dorme.',
+          term: 'Free to promise',
+          body: 'o que está retido menos o que foi ganho e ainda não foi enviado. O número grande da página. É o único número contra o qual um novo prêmio é checado, porque a alternativa é prometer os mesmos 50m a dois vencedores enquanto um tesoureiro dorme.',
         },
       ],
       note: {
@@ -2327,21 +2327,21 @@ const ptBr: PartialGuideDict = {
       title: 'Fazer gp entrar',
       body: [
         'O plugin do RuneLite cuida do caminho comum sozinho: abra o Clan Coffer dentro do jogo e o Anvil registra depósitos e saques a partir do saldo real de moedas. A primeira olhada serve só de base —— nunca finge que quem abriu doou tudo o que já estava lá dentro.',
-        'Os registros manuais continuam para tudo o que aconteceu enquanto ninguém estava com o plugin aberto. Um membro declara a própria doação em `/coffer` e ela espera que a equipe acredite; um tesoureiro registra uma que já chegou, e o simples ato de digitá-la **é** a aprovação.',
+        'Os registros manuais continuam valendo para tudo que aconteceu quando ninguém tinha o plugin aberto. Um membro informa a própria doação com **I donated** na página Coffer e ela fica esperando a equipe confirmar; um tesoureiro registra uma que já chegou, e digitá-la **é** a aprovação.',
         'De um jeito ou de outro, ela é creditada a uma **pessoa**. Isso pesa mais do que parece: a lista de maiores doadores na página pública é o único agradecimento que a maioria vai receber, e gp que chega como «o clã» não agradece a ninguém.',
       ],
       rows: [
         {
           term: 'Abra o caixa no jogo',
-          body: 'com o Anvil ativado e logado (Profile sync → **Sync Clan Coffer** vem ligado por padrão). Uma mensagem do jogo que bate credita o seu próprio depósito ou saque a você; mudanças vistas depois de um intervalo são conciliadas sem citar quem observou. Admin → Coffer mostra o último valor físico e quando ele foi visto.',
+          body: 'com o Anvil ativado e logado (Profile sync → **Sync Clan Coffer** fica ligado por padrão). Uma mensagem correspondente no jogo credita a você a sua própria doação ou transferência do cofre para o banco; mudanças vistas depois de uma lacuna são reconciliadas sem nomear quem observou. Uma transferência para o seu banco permanece no saldo do Anvil até a equipe registrar um pagamento ou gasto efetivo. A página Coffer mostra para a equipe o último valor no jogo e quando foi visto.',
         },
         {
           term: 'Um membro declara',
-          body: 'pela página pública do caixa, com print se tiver. Chega como pendente e aparece na sua fila. Aprovar é o que a transforma em dinheiro de verdade.',
+          body: 'com **I donated** na página Coffer. Ela fica pendente e aparece em **Needs you**. Confirmá-la é o que a torna dinheiro de verdade.',
         },
         {
           term: 'Você registra',
-          body: 'Admin → Coffer → **Record a donation**. Procure na lista quem doou, ponha um valor ao lado do nome, pronto. Convidados também podem ser creditados — quem não é membro pleno pode perfeitamente ter contribuído.',
+          body: '**Record a donation** no topo da página Coffer abre um painel lateral. Pesquise no roster quem doou, coloque o valor no nome dessa pessoa, pronto. Convidados também podem ser creditados — alguém que não é membro completo pode ter contribuído para o pote.',
         },
         {
           term: 'Várias pessoas juntas',
@@ -2387,7 +2387,7 @@ const ptBr: PartialGuideDict = {
         },
         {
           term: 'Um moderador',
-          body: 'nada disso. Nem verá a página do caixa — arrecadar dinheiro é trabalho do tesoureiro, e o cargo sozinho nunca deu esse direito.',
+          body: 'nada disso. Eles veem a página Coffer como um membro veria, sem ferramentas de equipe. Cobrar dinheiro é trabalho do tesoureiro, e o cargo, sozinho, nunca deu esse direito.',
         },
         {
           term: 'Um tesoureiro de board',
@@ -2400,7 +2400,7 @@ const ptBr: PartialGuideDict = {
       ],
       note: {
         tag: 'Conte ao clã, num canal',
-        body: 'Aponte o **Coffer ledger** para um canal do Discord em Admin → Discord → What goes where → **Staff only** e cada movimento é publicado com o saldo que deixa para trás. É o único feed sem plano B: deixe vazio e nada sobre o dinheiro é publicado em lugar nenhum. Veja [Anvil no Discord]({discordGuide}).',
+        body: 'Aponte o **Coffer ledger** para um canal do Discord em Admin → Settings → Discord → What goes where → **Staff only** e cada movimentação é publicada com o saldo que deixa. É o único feed sem fallback: se ficar em branco, nada sobre o dinheiro é publicado em lugar nenhum. Veja [Anvil no Discord]({discordGuide}).',
       },
     },
 
@@ -2511,7 +2511,7 @@ const ptBr: PartialGuideDict = {
       rows: [
         {
           term: 'Nenhum comando do Anvil na lista',
-          body: 'o bot foi convidado sem os comandos — é uma permissão separada, e links de convite mais antigos pediam só uma. Um admin usa de novo **Invite / re-invite the bot** em Admin → Discord → **Connection**. Isso não expulsa o bot nem zera nada. Comandos recém-adicionados podem levar até uma hora para aparecer.',
+          body: 'o bot foi convidado sem os comandos dele — essa é uma permissão separada, e links de convite antigos pediam apenas uma. Um admin roda de novo **Invite / re-invite the bot** em Admin → Settings → Discord → **Connection**. Isso não expulsa o bot nem reseta nada. Comandos novos podem levar até uma hora para aparecer.',
         },
         {
           term: '«The application did not respond»',
@@ -3209,7 +3209,7 @@ const ptBr: PartialGuideDict = {
     on: {
       title: 'Ative o Streaming',
       body: [
-        'Vá em Admin → **Clan settings** → **Profile** e ative o **Streaming**.',
+        'Vá em Admin → **Settings** → **Profile** e ative **Streaming**.',
         'Só um clã público pode fazer stream. Os espectadores precisam abrir a página do seu evento, e um clã privado a esconde deles. Um clã com Streaming ativo não pode virar privado até você desativar.',
         'Depois de ativar, conecte seu canal da Twitch, YouTube ou Kick logo abaixo.',
       ],
@@ -3229,7 +3229,7 @@ const ptBr: PartialGuideDict = {
       body: [
         'Um espectador que entra é um **event player**. Ele joga apenas aquele evento.',
         'Ele não é membro do clã nem convidado. Nunca aparece na sua lista de clã e não recebe rank.',
-        'Você pode ver todos que entraram assim em **People** → **Past viewers**.',
+        'Você pode ver todos que entraram assim em **Manage members** → **Past viewers**.',
         'Um frequentador que você quer manter? **Make guest** na linha dele o transforma em convidado do clã, para que ele possa entrar em qualquer evento seu aberto a convidados, não só neste. **Make a guest a viewer again** transforma um convidado de volta em espectador de um só evento.',
       ],
     },
@@ -3238,7 +3238,7 @@ const ptBr: PartialGuideDict = {
       title: 'Suas ferramentas de stream',
       body: [
         'As ferramentas de streamer funcionam igual a um espaço de criador: links de canal verificados, conferências de **Who can join?**, o overlay do OBS e `!join` no chat.',
-        'Os links do overlay de um evento do clã ficam em **Settings** → **Stream** → **Stream overlay** do evento. O `!join` e a marca do overlay ficam em **Clan settings** → **Profile** → **Streaming**.',
+        'Os links de overlay de um evento do clã ficam em **Settings** → **Stream** → **Stream overlay** do evento. `!join` e a marca do overlay ficam em Admin → **Settings** → **Profile** → **Streaming**.',
         'O [guia para criadores]({creatorsGuide}) explica cada um passo a passo.',
         'Os destaques da stream funcionam aqui também: com Twitch ou YouTube conectado, o Anvil clipa os grandes momentos de eventos abertos a espectadores. O `!join` no chat da Kick tem sua própria opção na caixa **Kick channel**.',
       ],
@@ -3270,14 +3270,14 @@ const ptBr: PartialGuideDict = {
       'De onde vem o quadro de membros de um clã no Anvil, o que significam Members, Guests, Roster only, Departed e Quiet, como funcionam os pedidos para entrar e o Needs review, as três opções de Who can join, e como remover ou banir alguém.',
     eyebrow: 'Anvil · para a staff do clã',
     title: 'Sua gente: quadro de membros, convidados e quem pode entrar',
-    dek: 'Todo mundo em Admin → **People** chegou lá de um de quatro jeitos: a lista do clã no jogo trouxe a pessoa, a staff aprovou, o clã deixa qualquer um entrar, ou alguém adicionou na mão. Aqui está como cada um funciona, o que a aba Roster está te dizendo, e o que conferir quando alguém está no lugar errado.',
+    dek: 'Todos em Admin → **Manage members** chegaram por uma de quatro formas: a lista de clã do jogo os nomeou, a equipe os aprovou, o clã deixa qualquer um entrar, ou alguém os adicionou manualmente. Aqui está como cada uma funciona, o que a aba Roster está mostrando e o que verificar quando alguém está no lugar errado.',
     facts: [
       { strong: 'Lista do jogo', rest: 'o único caminho automático para virar membro' },
       { strong: 'Fazer login', rest: 'nunca coloca ninguém no quadro' },
       { strong: 'Duas filas', rest: 'em duas abas diferentes' },
     ],
     footnote:
-      'Tudo aqui fica em Admin → **People**. Roster e Needs review são trabalho de moderador. **Who can join** e **Staff & roles** são abas só de admin. Para quem pode fazer o quê em toda a área administrativa, veja [Papéis da staff: quem pode fazer o quê]({staffGuide}).',
+      'Tudo isto fica em Admin → **Manage members**. Roster, Joining e os pontos em **Ranks & points** são trabalho de moderador. As configurações de **Guests** em Joining, as regras de promoção e de cargo em **Ranks & points**, e **Staff & roles** são exclusivos de admin. Para ver quem pode fazer o quê em toda a área admin, veja [Staff roles: who can do what]({staffGuide}).',
 
     roster: {
       title: 'De onde vem o quadro de membros',
@@ -3326,7 +3326,7 @@ const ptBr: PartialGuideDict = {
         'A coluna **Source** diz como cada vaga começou: **Clan sync**, **Added manually** ou **Applied or self-reported**. O **Last played** vem do plugin, não da sincronização do quadro.',
       note: {
         tag: 'Rank e papel são coisas diferentes',
-        body: 'Os dois menus ao lado dos filtros filtram por rank no jogo e por papel no site. O rank é o que o jogo informa. O papel no site é o que um admin define em **Staff & roles**. Um nunca define o outro.',
+        body: 'Os dois menus suspensos ao lado dos chips filtram por cargo no jogo e por cargo no site. O cargo no jogo é o que o jogo informa. O cargo no site é definido por um admin em **Staff & roles**, ou por uma regra em **Ranks & points** → **Roles from in-game ranks**. Uma regra pode dar um cargo no site a todos com um determinado cargo no jogo, seja automaticamente, seja como uma sugestão que um admin aprova. Os automáticos são retirados quando o cargo cai ou a pessoa sai. Cargos dados manualmente nunca são alterados por uma regra, e nenhuma regra torna alguém dono.',
       },
     },
 
@@ -3453,7 +3453,7 @@ const ptBr: PartialGuideDict = {
       'Os papéis de clã no Anvil (dono, admin, tesoureiro, moderador, membro), o que cada um alcança, como tornar alguém moderador, quem pode dar qual papel, e as funções que valem para um único evento.',
     eyebrow: 'Anvil · para donos e admins',
     title: 'Papéis da staff: quem pode fazer o quê',
-    dek: 'Cinco papéis, definidos por clã em Admin → People → **Staff & roles**. Um papel aqui não dá nada em nenhum outro clã, e ninguém pode dar um papel igual ou acima do seu. Esta página é o mapa inteiro: o que cada papel alcança, como dar um, e as funções que valem para um único evento.',
+    dek: 'Cinco cargos, definidos por clã em Admin → Manage members → **Staff & roles**. Um cargo aqui não dá nada em nenhum outro clã, e ninguém pode conceder um cargo igual ou acima do próprio. Esta página é o mapa completo: o que cada cargo alcança, como entregar um e as tarefas que cobrem um único evento.',
     facts: [
       { strong: 'Por clã', rest: 'um papel aqui não vale em outro lugar' },
       { strong: 'Abaixo do seu', rest: 'é tudo o que você pode dar' },
@@ -3488,7 +3488,7 @@ const ptBr: PartialGuideDict = {
         },
       ],
       outro:
-        'Duas caixas ficam abaixo do papel em Staff & roles, para qualquer um abaixo de admin, membros simples incluídos. **Can build bingo boards** abre a aba Tiles de todo tabuleiro e a Task library. **Can write guides** deixa a pessoa escrever os guias do clã. Admins já têm as duas.',
+        'Duas caixas ficam abaixo do cargo em Staff & roles, para quem está abaixo de admin, inclusive membros comuns. **Can build bingo boards** libera **Edit** na aba Board de todo quadro e a Task library. **Can write guides** permite escrever os guias do clã. Admins já têm as duas.',
     },
 
     assign: {
@@ -3496,13 +3496,13 @@ const ptBr: PartialGuideDict = {
       intro:
         'A pessoa precisa ter entrado com o Discord e vinculado um personagem que esteja no seu quadro, como membro ou convidado. Então:',
       steps: [
-        'Abra Admin → **People** → **Staff & roles**.',
+        'Abra Admin → **Manage members** → **Staff & roles**.',
         'A lista abre em **Staff**. Troque para **Members** ou **All accounts** e procure o nome da pessoa.',
         'Na coluna **Role**, escolha **Moderator: newcomers, roster, sign-ups, proofs**. Salva assim que você escolhe.',
         'Se ela também deve montar tabuleiros, marque **Can build bingo boards**.',
       ],
       outro:
-        'Ainda não entrou no site? Ache o personagem na aba **Roster**, abra o menu dele e escolha **Set role**. Isso salva o papel no personagem. A pessoa o recebe na primeira vez que entrar e vincular o personagem, ou, se estiver esperando no Needs review, quando um moderador a aprovar.',
+        'Ainda não entrou? Encontre o personagem dele na aba **Roster**, abra o menu e escolha **Set role**. Isso salva o cargo no personagem. Ele recebe o cargo na primeira vez que entrar e vincular, ou, se estiver esperando em Joining, quando um moderador aprovar. Você também pode deixar os cargos do jogo entregarem cargos no site. Em **Ranks & points** → **Roles from in-game ranks**, uma regra como “quando o cargo for Captain ou superior” pode definir um **Role on Anvil**, seja **Give it automatically** ou **Ask me first**. Cargos automáticos voltam quando o cargo cai ou a pessoa sai, cargos que você deu manualmente nunca são alterados, e nenhuma regra torna alguém dono.',
       note: {
         tag: 'Tirando o papel',
         body: 'Mude o papel de volta para **Member**. Mudar o papel de alguém também remove as funções que a pessoa tinha nos tabuleiros deste clã (veja o passo 5), então adicione-as de novo depois se ela deve mantê-las.',
@@ -3561,7 +3561,7 @@ const ptBr: PartialGuideDict = {
         { area: 'Taxas: confirmar (a segunda assinatura)', cells: ['Sim', 'Sim', 'Não', 'Não', 'Não'] },
         { area: 'Configurações do Discord', cells: ['Sim', 'Sim', 'Não', 'Não', 'Não'] },
         { area: 'Postar no Discord', cells: ['Sim', 'Sim', 'Não', 'Não', 'Não'] },
-        { area: 'Configurações do clã: Profile, Features, Rules & scoring, Boosts', cells: ['Sim', 'Sim', 'Não', 'Não', 'Não'] },
+        { area: 'Settings: Profile, Features, Rules & scoring, Boosts', cells: ['Sim', 'Sim', 'Não', 'Não', 'Não'] },
         { area: 'Plano e cobrança', cells: ['Sim', 'Sim', 'Não', 'Não', 'Não'] },
         { area: 'Guias', cells: ['Escrever', 'Escrever', 'Ler; escrever se marcado', 'Ler; escrever se marcado', 'Escrever se marcado'] },
         { area: 'Activity log', cells: ['Sim', 'Sim', 'Sim', 'Sim', 'Não'] },
@@ -3616,7 +3616,7 @@ const ptBr: PartialGuideDict = {
         },
         {
           term: 'Dinheiro exige duas pessoas',
-          body: 'quando uma taxa precisa de confirmação, ela tem de vir de um admin diferente de quem a marcou como recebida. Quantas confirmações uma taxa precisa, de zero a cinco, se define em **Clan settings** → **Rules & scoring** → **Fee sign-off**. Um admin que é o único a cuidar do dinheiro ainda pode forçar o fechamento de uma taxa, com um botão separado.',
+          body: 'quando uma taxa precisa de confirmação, a confirmação tem de vir de um admin diferente de quem a marcou como cobrada. Quantas confirmações uma taxa precisa, de zero a cinco, é definido em Admin → **Settings** → **Rules & scoring** → **Fee sign-off**. Um admin que é o único a lidar com dinheiro ainda pode forçar o fechamento de uma taxa, com um botão separado.',
         },
         {
           term: 'O que um moderador não pode fazer',
@@ -3635,7 +3635,7 @@ const ptBr: PartialGuideDict = {
     log: {
       title: 'O log de atividades',
       body: [
-        '**Activity log** no menu admin lista as 200 mudanças mais recentes, e qualquer membro da staff pode lê-lo: entradas, saídas, renomeações e verificações, transferências de propriedade, capitães criados e removidos, inscrições aprovadas ou recusadas, taxas confirmadas, recursos ligados e configurações alteradas. **Filter by event type** restringe a lista.',
+        '**Activity log**, uma aba em **Settings**, lista as 200 alterações mais recentes, e qualquer membro da equipe pode lê-la: entradas, saídas, renomeações e verificações, transferências de propriedade, capitães criados e removidos, inscrições aprovadas ou recusadas, taxas confirmadas, recursos ligados e configurações alteradas. **Filter by event type** restringe a lista.',
         'É também onde as duplicatas são arrumadas. **Merge two members** junta um duplicado ao verdadeiro, e **Suspected renames** lista mudanças de nome que o Anvil percebeu para você confirmar ou rejeitar.',
       ],
     },
@@ -4092,7 +4092,7 @@ const ptBr: PartialGuideDict = {
       { strong: 'Uma vez por semana', rest: 'um boost pode mudar de lugar' },
     ],
     footnote:
-      'Os membros colocam boosts em **Settings** → **Profile & look** → **Clan boosts**. A staff do clã vê o nível e as opções dele em Admin → **Clan settings** → **Boosts**. Sobre os próprios níveis de assinatura, veja [Anvil Supporter: níveis e vantagens]({supporterGuide}).',
+      'Membros colocam boosts em **Settings** → **Profile & look** → **Clan boosts**. A equipe do clã vê o nível e suas opções em Admin → **Settings** → **Boosts**. Para os níveis em si, veja [Anvil Supporter: tiers and perks]({supporterGuide}).',
 
     what: {
       title: 'Quem tem boosts',
@@ -4150,7 +4150,7 @@ const ptBr: PartialGuideDict = {
         'Os membros veem o progresso na página do clã, por exemplo “5 of 8 to Level 2”. Um clã que sobe ganha o novo nível na hora.',
       note: {
         tag: 'Uma semana de carência',
-        body: 'Quando os boosts caem abaixo de um nível, o clã mantém as vantagens daquele nível por 7 dias. Admin → Clan settings → Boosts mostra quando elas acabam. Se os membros derem boost de novo a tempo, nada muda.',
+        body: 'Quando os boosts caem abaixo de um nível, o clã mantém os benefícios desse nível por 7 dias. Admin → Settings → Boosts mostra quando eles terminam. Se os membros derem boost de volta a tempo, nada muda.',
       },
     },
 
@@ -4180,7 +4180,7 @@ const ptBr: PartialGuideDict = {
     colours: {
       title: 'As cores do nome do clã',
       intro:
-        'A partir do nível 1, o nome do clã usa o gradiente do Anvil. Donos e admins podem escolher as próprias em Admin → **Clan settings** → **Boosts** → **Clan name colours**:',
+        'A partir do Nível 1, o nome do clã usa o gradiente do Anvil. Donos e admins podem escolher o próprio em Admin → **Settings** → **Boosts** → **Clan name colours**:',
       rows: [
         {
           term: 'De uma a quatro cores',
@@ -4202,7 +4202,7 @@ const ptBr: PartialGuideDict = {
     staff: {
       title: 'Para a staff do clã',
       intro:
-        'Admin → **Clan settings** → **Boosts** é para donos e admins. A staff não pode colocar boosts pelos membros; os membros colocam os seus.',
+        'Admin → **Settings** → **Boosts** é para donos e admins. A equipe não pode colocar boosts pelos membros; os membros colocam os próprios.',
       rows: [
         {
           term: 'O nível',
@@ -4660,7 +4660,7 @@ const ptBr: PartialGuideDict = {
       "steps": [
         "Como admin ou superior no clã anfitrião, defina **Format** como **Clan vs clan**.",
         "Convide os outros clãs pelo endereço deles. Faça isso no formulário de criação, ou depois, na página **Clans** da competição.",
-        "O dono ou admin do clã convidado aceita ou recusa na página **People** ou na lista de **Events** dele. Moderador não pode. Ninguém desse clã entra até que ele aceite.",
+        'O dono ou o admin do clã convidado aceita ou recusa na página **Manage members** ou na lista **Events** dele. Um moderador não pode. Ninguém desse clã entra até que ele aceite.',
         "Ao aceitar, ele escolhe quem disputa: **All members** do seu roster, ou **Selected people** que ele mesmo indicar. Ele pode mudar isso depois, pelo mesmo card.",
       ],
       "body": [

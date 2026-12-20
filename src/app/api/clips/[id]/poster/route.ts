@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server';
 import { verifyUser } from '@/lib/auth';
 import { clipMedia, publicClipFor } from '@/lib/clipFeed';
 import { clipPosterUrl } from '@/lib/clipPoster';
+import { viewerIsClanInsider } from '@/lib/clanInsider';
+import { rightsFor, streamClipById } from '@/lib/liveClips';
 import { recordingOn } from '@/lib/recordingSwitch';
 import { rateLimit } from '@/lib/rate-limit';
 
@@ -24,12 +26,26 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!Number.isInteger(id) || id <= 0) return notFound();
   const session = await verifyUser();
   const clip = await publicClipFor(id, session ? { playerId: session.playerId, userId: session.userId } : null);
-  if (!clip) return notFound();
+  if (!clip) return streamClipPoster(id, session?.userId ?? null);
   const media = await clipMedia(clip);
   // 410 tells the card the clip itself is gone (it shows "no longer available"); 404 is just no still.
   if (media.state === 'gone') return NextResponse.json({ error: 'Gone' }, { status: 410, headers: { 'Cache-Control': 'private, no-store' } });
   // No OBS still: the poster Reel took at the moment (lib/clipPoster), for viewers with the recording module on.
   const still = media.state === 'ok' && media.media.poster ? media.media.poster : (await recordingOn(session?.userId ?? null)) ? await clipPosterUrl(id) : null;
+  if (!still) return notFound();
+  return NextResponse.redirect(still, { status: 302, headers: { 'Cache-Control': 'private, max-age=300' } });
+}
+
+/**
+ * A clip cut from a live stream (Watch's trending clips): its poster, when its own rights let this viewer
+ * watch it by id (lib/liveViewerRules clipRights; a link clip stays closed without its code) and the
+ * recording module is on for them.
+ */
+async function streamClipPoster(id: number, userId: number | null) {
+  const live = await streamClipById(id).catch(() => null);
+  if (!live || !(await recordingOn(userId))) return notFound();
+  if (!(await rightsFor(live, userId, null, viewerIsClanInsider)).watch) return notFound();
+  const still = await clipPosterUrl(id);
   if (!still) return notFound();
   return NextResponse.redirect(still, { status: 302, headers: { 'Cache-Control': 'private, max-age=300' } });
 }

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import Input from '@/components/Input';
 import Switch from '@/components/Switch';
 import { PRESET_LABELS } from '@/lib/replay3d/camera';
+import { viewsLabel } from '@/lib/contentViewLabels';
 import type { AspectId, SegmentCamera } from '@/lib/studio/sequence';
 
 import { formatClock } from './clock';
@@ -51,6 +52,8 @@ export interface ShareInfo {
   clanName: string | null;
   title: string | null;
   rsn: string | null;
+  /** Views so far (lib/contentViews); absent where it isn't counted. */
+  views?: number;
 }
 
 export function SharePanel({ replayId, info, playhead }: { replayId: number; info: ShareInfo | null; playhead: () => number }) {
@@ -90,6 +93,11 @@ export function SharePanel({ replayId, info, playhead }: { replayId: number; inf
         <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${info?.anyone ? 'bg-gold' : 'bg-text-muted'}`} />
         <p className="text-foreground/85">{who}</p>
       </div>
+      {info?.views != null && (
+        <p className="text-[11px] text-text-muted" data-testid="replay-views">
+          {viewsLabel(info.views)}
+        </p>
+      )}
       {info && (
         <div className="space-y-2">
           <p className={sub}>Link to this replay</p>

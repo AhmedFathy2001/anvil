@@ -8,7 +8,7 @@ import { items, rows, rt } from '../_i18n/rich';
 
 // Who can do what in a clan, for the owner or admin handing jobs out. The rules it describes live in
 // lib/clanRoles (canGrantRole, canModify), lib/adminAccess (which admin pages a grant reaches), the
-// admin layout's sidebar, api/admin/users/[userId] (role changes) and the per-event grants in
+// staff rail (lib/staffNav), app/admin/people/staff, api/admin/users/[userId] (role changes) and the per-event grants in
 // lib/eventEditors and lib/teamStaff. When one of those changes, the access table here has to too.
 //
 // Section ids are also the Discord /setup outline (lib/discordGuides GUIDE_OUTLINES.staffroles).

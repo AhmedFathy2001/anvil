@@ -1,0 +1,33 @@
+/* The yearly Wrapped story (components/wrapped/WrappedStory). Game moments, not decoration: a loot
+   beam, a number landing, XP drops rising. No glows, no text shadows. */
+
+@keyframes wr-rise { from { transform: translateY(16px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes wr-slam { 0% { transform: scale(1.9); opacity: 0 } 60% { transform: scale(.97); opacity: 1 } 100% { transform: scale(1) } }
+@keyframes wr-beam { 0% { transform: scaleY(0); opacity: 0 } 40% { opacity: 1 } 100% { transform: scaleY(1); opacity: .9 } }
+@keyframes wr-grow { from { transform: scaleY(0) } to { transform: scaleY(1) } }
+@keyframes wr-growx { from { transform: scaleX(0) } to { transform: scaleX(1) } }
+@keyframes wr-drift { from { transform: translateX(40px) scale(1.06) } to { transform: none } }
+@keyframes wr-hover { 0%, 100% { transform: translateY(0) rotate(-5deg) } 50% { transform: translateY(-10px) rotate(4deg) } }
+@keyframes wr-popin { from { transform: translateY(-70px) } to { transform: none } }
+@keyframes wr-float { 0% { transform: translateY(0); opacity: 0 } 20% { opacity: 1 } 100% { transform: translateY(-240px); opacity: 0 } }
+@keyframes wr-lit { from { background: #2a1d14 } to { background: var(--wr-c) } }
+@keyframes wr-scene { from { transform: scale(1.08) } to { transform: scale(1) } }
+
+.wr-r1 { animation: wr-rise .5s .35s both }
+.wr-r2 { animation: wr-rise .5s .65s both }
+.wr-r3 { animation: wr-rise .5s .95s both }
+.wr-slam { animation: wr-slam .65s cubic-bezier(.2, .9, .25, 1) both }
+.wr-beam { transform-origin: bottom; animation: wr-beam 1s .1s ease-out both }
+.wr-grow { transform-origin: bottom; animation: wr-grow .7s ease-out both }
+.wr-growx { transform-origin: left; animation: wr-growx .8s ease-out both }
+.wr-drift { animation: wr-drift 1.4s ease-out both }
+.wr-hover { animation: wr-hover 3s 1s ease-in-out infinite }
+.wr-popin { animation: wr-popin .45s 1.2s cubic-bezier(.2, .9, .3, 1.2) both }
+.wr-float { animation: wr-float linear infinite }
+.wr-lit { animation: wr-lit .25s both }
+.wr-scene { animation: wr-scene 6s ease-out both }
+.wr-px { image-rendering: pixelated }
+
+@media (prefers-reduced-motion: reduce) {
+  .wr-story * { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important }
+}

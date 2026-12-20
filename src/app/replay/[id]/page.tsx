@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import ReplayStudio from '@/components/studio/ReplayStudio';
+import ViewCounter from '@/components/ViewCounter';
 import type { ShareInfo } from '@/components/studio/panels';
 import { requireRecording } from '@/lib/recordingSwitch';
 
@@ -52,16 +53,29 @@ export default async function ReplayPage({ params, searchParams }: Params) {
   const fixture = process.env.NODE_ENV !== 'production' && sp.fixture === '1';
   let share: ShareInfo | null = null;
   let signedIn = false;
+  let viewTicket: string | null = null;
   if (!fixture && id) {
     try {
       const [{ verifyUser }, { replayShareInfo }] = await Promise.all([import('@/lib/auth'), import('@/lib/replayStudio')]);
       const session = await verifyUser();
       signedIn = !!session?.userId;
       share = await replayShareInfo(id, session?.userId ? { userId: session.userId, playerId: session.playerId } : null);
+      // A replay this viewer may watch (replayShareInfo found it, so it has a title): its views, and a
+      // ticket to count theirs unless it is their own.
+      if (share?.title != null) {
+        const cv = await import('@/lib/contentViews');
+        share = { ...share, views: await cv.viewTotal('clip', id).catch(() => 0) };
+        if (!share.mine) viewTicket = cv.viewTicket('clip', id, null);
+      }
     } catch (e) {
       console.error('[replay] share info', e);
     }
   }
   // The studio is a full-window editor of its own (fixed over the site's chrome, with its own way back).
-  return <ReplayStudio id={id} fixture={fixture} share={share} signedIn={signedIn} />;
+  return (
+    <>
+      <ViewCounter ticket={viewTicket} />
+      <ReplayStudio id={id} fixture={fixture} share={share} signedIn={signedIn} />
+    </>
+  );
 }
