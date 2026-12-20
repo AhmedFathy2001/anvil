@@ -7,6 +7,7 @@ import ClanLink from '@/components/ClanLink';
 import ClanCrest from '@/components/ClanCrest';
 import CompetitionBadge from '@/components/events/CompetitionBadge';
 import type { PublicClanActivity, PublicClanHome as View, ClanFocus } from '@/lib/clanHome';
+import { FOCUS_LABEL as FOCUS_RULE_LABELS, PLAY_TIME_LABEL, bossLabel, skillLabel } from '@/lib/recruitRules';
 import { SITE } from '@/lib/site';
 import { clanBasePath } from '@/lib/clanScopedPaths';
 import ApplyToClan from '@/components/ApplyToClan';
@@ -22,13 +23,7 @@ import { boostNameClass, boostPerks } from '@/lib/clanBoostRules';
 /** Live events shown before "Show N more" on the public clan home. */
 const LIVE_SHOWN = 4;
 
-const FOCUS_LABEL: Record<ClanFocus, string> = {
-  pvm: 'PvM',
-  skilling: 'Skilling',
-  pvp: 'PvP',
-  social: 'Social',
-  ironman: 'Ironman',
-};
+const FOCUS_LABEL: Record<ClanFocus, string> = FOCUS_RULE_LABELS;
 
 /** "Nov 7" — dates on this page are day-level; the event pages carry the times. */
 function shortDate(iso: string): string {
@@ -123,7 +118,7 @@ export default function PublicClanHome({
   hall?: ReactNode;
 }) {
   const reqs = view.requirements;
-  const hasReqs = reqs.minTotal != null || reqs.minEhp != null || reqs.region != null || reqs.timezone != null;
+  const hasReqs = reqs.minTotal != null || reqs.minEhp != null || reqs.region != null || reqs.timezone != null || !!reqs.kc?.length || !!reqs.skills?.length || !!reqs.plays?.length;
   const level = boost?.level ?? 0;
   const perks = boostPerks(level);
   const hasLive = !!activity && activity.live.length > 0;
@@ -285,6 +280,11 @@ export default function PublicClanHome({
                   : 'New members are reviewed before joining.'}
             </div>
             {/* The clan's own trial (lib/clanTrials): read the checklist, raid with staff or send a recording. */}
+            {/* Asking to join (lib/recruit): the form lives on Clan Hall, with the checks against their character. */}
+            {/* clan-prefix: platform -- Clan Hall is the apex's. */}
+            <ClanLink href={`/clans?ask=${encodeURIComponent(view.slug)}`} className="mt-1 mr-3 inline-block text-[13px] font-semibold text-[var(--sa-text)] underline underline-offset-2">
+              Ask to join on Anvil
+            </ClanLink>
             {view.trials && (
               <ClanLink href={`/clans/trial/${view.slug}`} className="mt-1 inline-block text-[13px] font-semibold text-[var(--sa-text)] underline underline-offset-2">
                 Take the trial: see what’s checked
@@ -445,6 +445,24 @@ export default function PublicClanHome({
                   <div className="flex justify-between gap-2">
                     <dt className="text-text-muted">Min hours played</dt>
                     <dd className="font-medium tabular-nums text-foreground">{reqs.minEhp.toLocaleString()}</dd>
+                  </div>
+                )}
+                {(reqs.skills ?? []).map((r) => (
+                  <div key={r.skill} className="flex justify-between gap-2">
+                    <dt className="text-text-muted">{skillLabel(r.skill)}</dt>
+                    <dd className="font-medium tabular-nums text-foreground">{r.min}</dd>
+                  </div>
+                ))}
+                {(reqs.kc ?? []).map((r) => (
+                  <div key={r.boss} className="flex justify-between gap-2">
+                    <dt className="text-text-muted">{bossLabel(r.boss)} kills</dt>
+                    <dd className="font-medium tabular-nums text-foreground">{r.min.toLocaleString()}</dd>
+                  </div>
+                ))}
+                {!!reqs.plays?.length && (
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-text-muted">Plays most</dt>
+                    <dd className="font-medium text-foreground">{reqs.plays.map((p) => PLAY_TIME_LABEL[p]).join(', ')}</dd>
                   </div>
                 )}
                 {reqs.region && (

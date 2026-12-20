@@ -7,20 +7,34 @@ import { useEffect, useState } from 'react';
 import { clanFetch } from '@/lib/clanFetch';
 import Checkbox from '@/components/Checkbox';
 import Input from '@/components/Input';
-import type { ClanFocus } from '@/lib/clanHome';
+import Select from '@/components/Select';
+import Switch from '@/components/Switch';
+import { BOSSES } from '@/lib/constants';
+import {
+  CLAN_FOCUS,
+  FOCUS_LABEL,
+  MAX_KC_REQS,
+  MAX_QUESTIONS,
+  MAX_SKILL_REQS,
+  PLAY_TIME_LABEL,
+  PLAY_TIMES,
+  SKILL_OPTIONS,
+  WELCOME_LABEL,
+  WELCOME_TYPES,
+  skillLabel,
+  type ClanFocus,
+  type ClanRequirements,
+  type WelcomeType,
+} from '@/lib/recruitRules';
 import ClanCrest from '@/components/ClanCrest';
 import ClanLink from '@/components/ClanLink';
 import Slider from '@/components/Slider';
 import MotionImg from '@/components/MotionImg';
 import { boostPerks } from '@/lib/clanBoostRules';
 
-const FOCUS: { value: ClanFocus; label: string }[] = [
-  { value: 'pvm', label: 'PvM' },
-  { value: 'skilling', label: 'Skilling' },
-  { value: 'pvp', label: 'PvP' },
-  { value: 'social', label: 'Social' },
-  { value: 'ironman', label: 'Ironman' },
-];
+const FOCUS: { value: ClanFocus; label: string }[] = CLAN_FOCUS.map((value) => ({ value, label: FOCUS_LABEL[value] }));
+const BOSS_OPTIONS = BOSSES.map((b) => ({ value: b.key, label: b.label, keywords: b.aliases }));
+const SKILL_SELECT = SKILL_OPTIONS.map((k) => ({ value: k, label: skillLabel(k) }));
 
 interface Form {
   logoUrl: string | null;
@@ -31,7 +45,9 @@ interface Form {
   focus: ClanFocus[];
   recruiting: boolean;
   openToChallenges: boolean;
-  requirements: { minTotal?: number; minEhp?: number; region?: string; timezone?: string };
+  requirements: ClanRequirements;
+  welcomeTypes: WelcomeType[];
+  joinQuestions: string[];
 }
 
 /**
@@ -65,6 +81,8 @@ export default function ProfileClient({ clanName = 'Clan' }: { clanName?: string
           recruiting: !!d.recruiting,
           openToChallenges: !!d.openToChallenges,
           requirements: d.requirements ?? {},
+          welcomeTypes: Array.isArray(d.welcomeTypes) ? d.welcomeTypes : [],
+          joinQuestions: Array.isArray(d.joinQuestions) ? d.joinQuestions : [],
         };
         setForm(loaded);
         setSavedForm(loaded);
@@ -76,12 +94,12 @@ export default function ProfileClient({ clanName = 'Clan' }: { clanName?: string
     setForm((f) => (f ? { ...f, [key]: value } : f));
     setSaved(false);
   }
-  function setReq(key: keyof Form['requirements'], value: number | string | undefined) {
+  function setReq<K extends keyof ClanRequirements>(key: K, value: ClanRequirements[K] | undefined) {
     setForm((f) => {
       if (!f) return f;
       const requirements = { ...f.requirements };
-      if (value === undefined || value === '' || (typeof value === 'number' && !Number.isFinite(value))) delete requirements[key];
-      else (requirements[key] as number | string) = value;
+      if (value === undefined || value === '' || (typeof value === 'number' && !Number.isFinite(value)) || (Array.isArray(value) && value.length === 0)) delete requirements[key];
+      else requirements[key] = value;
       return { ...f, requirements };
     });
     setSaved(false);
@@ -189,46 +207,174 @@ export default function ProfileClient({ clanName = 'Clan' }: { clanName?: string
         </div>
       </Group>
 
-      <Group id="clan-discovery" title="Discovery" lede="Whether you want more members, and whether other clans can challenge you.">
-        <div className="flex flex-col gap-2.5">
-          <Checkbox
-            className="rounded-xl border border-card-border bg-brown-dark/60 p-3.5 transition-colors hover:border-gold/40"
-            checked={form.recruiting}
-            onChange={(v) => set('recruiting', v)}
-            labelClassName="block text-[14px] font-medium"
-            label="We're recruiting"
-            description={<span className="mt-0.5 block text-[13px] text-text-muted">Shows a recruiting call on your clan home. Who can actually apply is set on{' '}<ClanLink href="/admin/people/joining#guests" className="text-gold hover:text-gold-light underline underline-offset-2">Guests</ClanLink>.</span>}
-          />
-          <Checkbox
-            className="rounded-xl border border-card-border bg-brown-dark/60 p-3.5 transition-colors hover:border-gold/40"
-            checked={form.openToChallenges}
-            onChange={(v) => set('openToChallenges', v)}
-            labelClassName="block text-[14px] font-medium"
-            label="Open to challenges"
-            description={<span className="mt-0.5 block text-[13px] text-text-muted">Other clans can invite you to co-hosted events.</span>}
-          />
+      <Group
+        id="clan-recruiting"
+        title="Recruiting"
+        lede="Who you take and what you ask. It shows on your clan home and on Clan Hall, where players filter by it and ask to join. Anvil checks your requirements against their character, and their requests land in Members, Joining."
+      >
+        <div className="flex flex-col gap-5">
+          <Switch checked={form.recruiting} onChange={(v) => set('recruiting', v)}>
+            <span className="text-[14px] font-medium">Taking members: people can ask to join</span>
+          </Switch>
+          <p className="-mt-3 ml-1 text-[12.5px] text-text-muted">
+            Guests for your events are a separate setting, on{' '}
+            <ClanLink href="/admin/people/joining#guests" className="text-gold underline underline-offset-2 hover:text-gold-light">Guests</ClanLink>.
+          </p>
+
+          <div>
+            <p className="mb-1.5 text-[13px] font-medium text-text-muted">Account types welcome</p>
+            <div className="flex flex-wrap gap-2">
+              {WELCOME_TYPES.map((t) => {
+                const on = form.welcomeTypes.includes(t);
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => set('welcomeTypes', on ? form.welcomeTypes.filter((x) => x !== t) : WELCOME_TYPES.filter((x) => x === t || form.welcomeTypes.includes(x)))}
+                    className={`rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
+                      on ? 'border-gold/60 bg-gold/10 text-gold' : 'border-card-border bg-brown-dark/60 text-text-muted hover:border-gold/30'
+                    }`}
+                  >
+                    {WELCOME_LABEL[t]}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[12.5px] text-text-dim">
+              {form.welcomeTypes.length === 0 ? 'None picked: every account type is welcome.' : 'Only these can ask to join.'}
+            </p>
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-[13px] font-medium text-text-muted">Requirements (Anvil checks these against their character)</p>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[12.5px] text-text-muted">Total level</label>
+                <Input value={form.requirements.minTotal?.toString() ?? ''} onChange={(e) => setReq('minTotal', numOrUndef(e.target.value))} inputMode="numeric" placeholder="any" className="mt-1" />
+              </div>
+              <div>
+                <label className="text-[12.5px] text-text-muted">Hours played</label>
+                <Input value={form.requirements.minEhp?.toString() ?? ''} onChange={(e) => setReq('minEhp', numOrUndef(e.target.value))} inputMode="numeric" placeholder="any" className="mt-1" />
+              </div>
+            </div>
+            {(form.requirements.skills ?? []).map((r, i) => (
+              <div key={`s${i}`} className="mt-2 flex items-center gap-2">
+                <Select
+                  value={r.skill}
+                  onChange={(v) => setReq('skills', (form.requirements.skills ?? []).map((x, j) => (j === i ? { ...x, skill: v } : x)))}
+                  options={SKILL_SELECT}
+                  ariaLabel="Skill"
+                  className="flex-1"
+                />
+                <Input
+                  value={String(r.min)}
+                  onChange={(e) => setReq('skills', (form.requirements.skills ?? []).map((x, j) => (j === i ? { ...x, min: Math.min(99, numOrUndef(e.target.value) ?? 1) } : x)))}
+                  inputMode="numeric"
+                  aria-label="Level"
+                  className="w-24"
+                />
+                <RemoveButton onClick={() => setReq('skills', (form.requirements.skills ?? []).filter((_, j) => j !== i))} />
+              </div>
+            ))}
+            {(form.requirements.kc ?? []).map((r, i) => (
+              <div key={`k${i}`} className="mt-2 flex items-center gap-2">
+                <Select
+                  value={r.boss}
+                  onChange={(v) => setReq('kc', (form.requirements.kc ?? []).map((x, j) => (j === i ? { ...x, boss: v } : x)))}
+                  options={BOSS_OPTIONS}
+                  searchable
+                  ariaLabel="Boss"
+                  className="flex-1"
+                />
+                <Input
+                  value={String(r.min)}
+                  onChange={(e) => setReq('kc', (form.requirements.kc ?? []).map((x, j) => (j === i ? { ...x, min: numOrUndef(e.target.value) ?? 1 } : x)))}
+                  inputMode="numeric"
+                  aria-label="Kills"
+                  className="w-24"
+                />
+                <RemoveButton onClick={() => setReq('kc', (form.requirements.kc ?? []).filter((_, j) => j !== i))} />
+              </div>
+            ))}
+            <div className="mt-2 flex flex-wrap gap-4 text-[13px]">
+              {(form.requirements.skills ?? []).length < MAX_SKILL_REQS && (
+                <button type="button" className="text-gold hover:text-gold-light" onClick={() => setReq('skills', [...(form.requirements.skills ?? []), { skill: 'slayer', min: 70 }])}>
+                  + Add a skill level
+                </button>
+              )}
+              {(form.requirements.kc ?? []).length < MAX_KC_REQS && (
+                <button type="button" className="text-gold hover:text-gold-light" onClick={() => setReq('kc', [...(form.requirements.kc ?? []), { boss: 'chambersOfXeric', min: 50 }])}>
+                  + Add a kill count
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-[13px] font-medium text-text-muted">Questions (up to {MAX_QUESTIONS})</p>
+            {form.joinQuestions.map((q, i) => (
+              <div key={i} className="mb-2 flex items-center gap-2">
+                <Input
+                  value={q}
+                  onChange={(e) => set('joinQuestions', form.joinQuestions.map((x, j) => (j === i ? e.target.value.slice(0, 140) : x)))}
+                  placeholder="What do you want from a clan?"
+                  className="flex-1"
+                />
+                <RemoveButton onClick={() => set('joinQuestions', form.joinQuestions.filter((_, j) => j !== i))} />
+              </div>
+            ))}
+            {form.joinQuestions.length < MAX_QUESTIONS && (
+              <button type="button" className="text-[13px] text-gold hover:text-gold-light" onClick={() => set('joinQuestions', [...form.joinQuestions, ''])}>
+                + Add a question
+              </button>
+            )}
+          </div>
+
+          <div>
+            <p className="mb-1.5 text-[13px] font-medium text-text-muted">When you play most</p>
+            <div className="flex flex-wrap gap-2">
+              {PLAY_TIMES.map((t) => {
+                const plays = form.requirements.plays ?? [];
+                const on = plays.includes(t);
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setReq('plays', on ? plays.filter((x) => x !== t) : PLAY_TIMES.filter((x) => x === t || plays.includes(x)))}
+                    className={`rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
+                      on ? 'border-gold/60 bg-gold/10 text-gold' : 'border-card-border bg-brown-dark/60 text-text-muted hover:border-gold/30'
+                    }`}
+                  >
+                    {PLAY_TIME_LABEL[t]}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-[12.5px] text-text-muted">Region</label>
+                <Input value={form.requirements.region ?? ''} onChange={(e) => setReq('region', e.target.value.slice(0, 40) || undefined)} placeholder="Europe" className="mt-1" />
+              </div>
+              <div>
+                <label className="text-[12.5px] text-text-muted">Timezone</label>
+                <Input value={form.requirements.timezone ?? ''} onChange={(e) => setReq('timezone', e.target.value.slice(0, 40) || undefined)} placeholder="UTC+1" className="mt-1" />
+              </div>
+            </div>
+          </div>
         </div>
       </Group>
 
-      <Group id="clan-requirements" title="To join" lede="Optional — what a recruit needs. Left blank, nothing shows.">
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-[13px] font-medium text-text-muted">Min total level</label>
-            <Input value={form.requirements.minTotal?.toString() ?? ''} onChange={(e) => setReq('minTotal', numOrUndef(e.target.value))} inputMode="numeric" placeholder="any" className="mt-1" />
-          </div>
-          <div>
-            <label className="text-[13px] font-medium text-text-muted">Min hours played</label>
-            <Input value={form.requirements.minEhp?.toString() ?? ''} onChange={(e) => setReq('minEhp', numOrUndef(e.target.value))} inputMode="numeric" placeholder="any" className="mt-1" />
-          </div>
-          <div>
-            <label className="text-[13px] font-medium text-text-muted">Region</label>
-            <Input value={form.requirements.region ?? ''} onChange={(e) => setReq('region', e.target.value.slice(0, 40) || undefined)} placeholder="EU / NA…" className="mt-1" />
-          </div>
-          <div>
-            <label className="text-[13px] font-medium text-text-muted">Timezone</label>
-            <Input value={form.requirements.timezone ?? ''} onChange={(e) => setReq('timezone', e.target.value.slice(0, 40) || undefined)} placeholder="GMT±0…" className="mt-1" />
-          </div>
-        </div>
+      <Group id="clan-discovery" title="Challenges" lede="Whether other clans can challenge you.">
+        <Checkbox
+          className="rounded-xl border border-card-border bg-brown-dark/60 p-3.5 transition-colors hover:border-gold/40"
+          checked={form.openToChallenges}
+          onChange={(v) => set('openToChallenges', v)}
+          labelClassName="block text-[14px] font-medium"
+          label="Open to challenges"
+          description={<span className="mt-0.5 block text-[13px] text-text-muted">Other clans can invite you to co-hosted events.</span>}
+        />
       </Group>
 
       <div className="flex items-center gap-3">
@@ -245,6 +391,14 @@ export default function ProfileClient({ clanName = 'Clan' }: { clanName?: string
         {error && <span className="text-[13px] text-accent-red">{error}</span>}
       </div>
     </div>
+  );
+}
+
+function RemoveButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-label="Remove" className="shrink-0 rounded-md border border-card-border px-2.5 py-1.5 text-[13px] text-text-muted transition-colors hover:border-accent-red/40 hover:text-accent-red">
+      Remove
+    </button>
   );
 }
 

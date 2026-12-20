@@ -316,6 +316,7 @@ test('no table references a person without mergePeople knowing about it', () => 
     'users',
     'clanBans',
     'clanJoinRequests',
+    'clanRecruitRequests',
     'eventInvites',
     'characterReports',
     'accountOwnershipClaims',

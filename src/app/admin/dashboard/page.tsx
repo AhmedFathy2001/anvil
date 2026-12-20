@@ -1,4 +1,5 @@
 import { notPractice } from '@/lib/practiceScope';
+import { openRecruitCount } from '@/lib/recruit';
 import { countRunning, runningLabel, runningParts } from '@/lib/runningCount';
 import { requireClan } from '@/lib/clanContext';
 import { parseBillingInterval } from '@/lib/billingInterval';
@@ -309,7 +310,8 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
           href: `/admin/events/${r.eventId}/signups`,
         })),
       ),
-    pendingRequestCount(clan.id),
+    // Guest asks and players asking to join (lib/recruit): both answered on Joining.
+    Promise.all([pendingRequestCount(clan.id), openRecruitCount(clan.id).catch(() => 0)]).then(([a, b]) => a + b),
     pendingCoHostInvites(clan.id).then((r) => r.length),
     openRequestCountForClan(clan.id),
     // Sign-ups nobody has answered yet, and the boards they are for. Same shape as the fee query

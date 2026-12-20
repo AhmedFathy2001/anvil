@@ -6,7 +6,7 @@ import { db } from '@/db';
 import { clanAuditLog, clans } from '@/db/schema';
 import { requireClan } from '@/lib/clanContext';
 import { verifyAdmin, verifyUser } from '@/lib/auth';
-import type { ClanFocus, ClanRequirements } from '@/lib/clanHome';
+import { CLAN_FOCUS, cleanQuestions, cleanRequirements, cleanWelcomeTypes, type ClanFocus } from '@/lib/recruitRules';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 import { clanBoostLevel } from '@/lib/clanBoosts';
 
@@ -18,7 +18,7 @@ import { clanBoostLevel } from '@/lib/clanBoosts';
  * cosmetic/discovery fields, not the who-can-see-me gate.
  */
 
-const FOCUS: readonly ClanFocus[] = ['pvm', 'skilling', 'pvp', 'social', 'ironman'];
+const FOCUS: readonly ClanFocus[] = CLAN_FOCUS;
 
 /**
  * Did this URL come out of our own upload endpoint?
@@ -35,20 +35,6 @@ function isOurMediaUrl(url: string): boolean {
   return base !== '' && url.startsWith(`${base}/`);
 }
 
-function cleanRequirements(raw: unknown): ClanRequirements {
-  if (!raw || typeof raw !== 'object') return {};
-  const r = raw as Record<string, unknown>;
-  const out: ClanRequirements = {};
-  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined);
-  const t = num(r.minTotal);
-  if (t != null) out.minTotal = t;
-  const e = num(r.minEhp);
-  if (e != null) out.minEhp = e;
-  if (typeof r.region === 'string' && r.region.trim()) out.region = r.region.trim().slice(0, 40);
-  if (typeof r.timezone === 'string' && r.timezone.trim()) out.timezone = r.timezone.trim().slice(0, 40);
-  return out;
-}
-
 export async function GET() {
   const clan = await requireClan();
   if (!(await verifyAdmin())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -57,7 +43,7 @@ export async function GET() {
     where: eq(clans.id, clan.id),
     columns: {
       tagline: true, description: true, focus: true, recruiting: true, openToChallenges: true,
-      requirements: true, logoUrl: true, bannerUrl: true, bannerPosition: true,
+      requirements: true, welcomeTypes: true, joinQuestions: true, logoUrl: true, bannerUrl: true, bannerPosition: true,
     },
   });
 
@@ -68,6 +54,8 @@ export async function GET() {
     recruiting: row?.recruiting ?? false,
     openToChallenges: row?.openToChallenges ?? false,
     requirements: cleanRequirements(row?.requirements),
+    welcomeTypes: cleanWelcomeTypes(row?.welcomeTypes),
+    joinQuestions: cleanQuestions(row?.joinQuestions),
     logoUrl: row?.logoUrl ?? null,
     bannerUrl: row?.bannerUrl ?? null,
     bannerPosition: row?.bannerPosition ?? null,
@@ -129,6 +117,8 @@ export async function PATCH(request: Request) {
   if ('recruiting' in body) patch.recruiting = !!body.recruiting;
   if ('openToChallenges' in body) patch.openToChallenges = !!body.openToChallenges;
   if ('requirements' in body) patch.requirements = cleanRequirements(body.requirements);
+  if ('welcomeTypes' in body) patch.welcomeTypes = cleanWelcomeTypes(body.welcomeTypes);
+  if ('joinQuestions' in body) patch.joinQuestions = cleanQuestions(body.joinQuestions);
 
   if (Object.keys(patch).length === 0) return NextResponse.json({ error: 'Nothing to change' }, { status: 400 });
 
