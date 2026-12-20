@@ -335,10 +335,10 @@ export async function clanHasYearData(clanId: number, year: string): Promise<boo
 }
 
 /** The clan as the story needs it, by id: name, banner, and what decides who may read it. */
-export async function wrappedClan(id: number): Promise<(ClanYearClan & { slug: string; kind: string; visibility: string; status: string }) | null> {
+export async function wrappedClan(id: number): Promise<(ClanYearClan & { slug: string; kind: string; visibility: string; status: string; recruiting: boolean }) | null> {
   const c = await db.query.clans.findFirst({
     where: eq(clans.id, id),
-    columns: { id: true, name: true, bannerUrl: true, slug: true, kind: true, visibility: true, status: true },
+    columns: { id: true, name: true, bannerUrl: true, slug: true, kind: true, visibility: true, status: true, recruiting: true },
   });
   return c ? { ...c, bannerUrl: c.bannerUrl ?? null } : null;
 }

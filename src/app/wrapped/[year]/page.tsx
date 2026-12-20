@@ -143,7 +143,8 @@ export default async function ClanWrappedPage({ params, searchParams }: { params
           startAt={Math.max(0, slides.findIndex((x) => x.id === start))}
           staff={staff}
           visitor={!viewer && !staff}
-          joinHref={clanBasePath(clan)}
+          joinHref={clan.recruiting ? `/clans?ask=${encodeURIComponent(clan.slug)}` : clanBasePath(clan)}
+          joinLabel={clan.recruiting ? 'Recruiting? Ask to join' : `See ${clan.name}`}
         />
       </div>
 

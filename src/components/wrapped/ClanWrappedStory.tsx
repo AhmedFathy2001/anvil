@@ -23,6 +23,7 @@ export default function ClanWrappedStory({
   staff,
   visitor,
   joinHref,
+  joinLabel,
 }: {
   clanName: string;
   year: string;
@@ -34,6 +35,8 @@ export default function ClanWrappedStory({
   /** Not a member: the closing card offers Ask to join. */
   visitor: boolean;
   joinHref: string;
+  /** The visitor button's words: Ask to join when the clan recruits, otherwise the clan's own page. */
+  joinLabel: string;
 }) {
   return (
     <WrappedStory<ClanSlide>
@@ -46,7 +49,7 @@ export default function ClanWrappedStory({
       privateIds={['you']}
       playLabel={`Play our ${year} story`}
       fileStem={`${clanName.replace(/[^\w-]+/g, '-')}-wrapped-${year}`}
-      renderSlide={(slide, ctx) => <ClanSlideView slide={slide} clanName={clanName} year={year} saveHref={ctx.saveHref} onCopy={ctx.onCopy} staff={staff} visitor={visitor} joinHref={joinHref} />}
+      renderSlide={(slide, ctx) => <ClanSlideView slide={slide} clanName={clanName} year={year} saveHref={ctx.saveHref} onCopy={ctx.onCopy} staff={staff} visitor={visitor} joinHref={joinHref} joinLabel={joinLabel} />}
     />
   );
 }
@@ -94,6 +97,7 @@ function ClanSlideView({
   staff,
   visitor,
   joinHref,
+  joinLabel,
 }: {
   slide: ClanSlide;
   clanName: string;
@@ -103,6 +107,8 @@ function ClanSlideView({
   staff: boolean;
   visitor: boolean;
   joinHref: string;
+  /** The visitor button's words: Ask to join when the clan recruits, otherwise the clan's own page. */
+  joinLabel: string;
 }) {
   const [posted, setPosted] = useState<string | null>(null);
   const backdrop = (
@@ -181,7 +187,7 @@ function ClanSlideView({
           )}
           {visitor && (
             <ClanLink href={joinHref} className="rounded-xl border border-gold/60 p-3 text-center text-sm font-bold text-gold-light">
-              Recruiting? Ask to join
+              {joinLabel}
             </ClanLink>
           )}
           {posted && <span className="text-center text-xs text-white/70">{posted}</span>}
