@@ -190,12 +190,12 @@ export function sampleBoard(mode: EventMode): ShowcaseBoard {
     case 'luckydraw':
     case 'bounty':
       return base(mode, 'Sample board', {
-        boardSize: mode === 'bounty' ? 1 : 2,
-        boardCols: mode === 'luckydraw' ? 4 : 3,
+        boardSize: 2,
+        boardCols: 3,
         // Showdown, lucky draw and bounty play on the same grid; what differs is when a tile opens.
-        // Each sample shows only the tiles that are out, as a visitor sees them.
-        tiles: (mode === 'bounty' ? [12, 2, 22] : mode === 'luckydraw' ? [9, 13, 16, 21, 0, 4, 19] : [5, 6, 7, 10, 14, 18]).map((n, i) => tile(n, { id: i + 1, position: i })),
-        completions: done(mode === 'bounty' ? [[1, 1], [1, 2]] : mode === 'luckydraw' ? [[1, 1], [2, 3], [1, 4], [1, 6]] : [[1, 1], [2, 2], [3, 4], [1, 5]]),
+        // Each sample shows only the tiles that are out, as a visitor sees them (bounty: five claimed, one open).
+        tiles: (mode === 'bounty' ? [12, 2, 22, 8, 17, 24] : mode === 'luckydraw' ? [9, 13, 16, 21, 0, 4] : [5, 6, 7, 10, 14, 18]).map((n, i) => tile(n, { id: i + 1, position: i })),
+        completions: done(mode === 'bounty' ? [[1, 1], [2, 2], [3, 3], [1, 4], [2, 5]] : mode === 'luckydraw' ? [[1, 1], [2, 3], [1, 4], [3, 6]] : [[1, 1], [2, 2], [3, 4], [1, 5]]),
       });
     case 'challenge':
       return base(mode, 'Sample challenge', {

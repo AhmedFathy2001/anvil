@@ -8,6 +8,7 @@
 import BingoBoard from '@/components/BingoBoard';
 import LeaguesBoard from '@/components/LeaguesBoard';
 import TileRaceBoard from '@/components/TileRaceBoard';
+import FitWidth from '@/components/landing/FitWidth';
 import { BattleshipSeaPreview } from '@/components/board/BattleshipSea';
 import EliminationPool from '@/components/board/EliminationPool';
 import TerritoryBoard from '@/components/board/TerritoryBoard';
@@ -19,6 +20,13 @@ import type { ShowcaseBoard } from '@/lib/landingShowcaseTypes';
 
 /** How big a slot the board is drawn into: the hero's panel, the hero on a phone, or a format card. */
 export type BoardSize = 'hero' | 'phone' | 'card';
+
+/** The most of a grid each slot shows. Past this the tile names stop fitting; the hero says how much it left out. */
+export const GRID_CAP: Record<BoardSize, { maxCols: number; maxRows: number }> = {
+  hero: { maxCols: 5, maxRows: 5 },
+  phone: { maxCols: 4, maxRows: 5 },
+  card: { maxCols: 4, maxRows: 3 },
+};
 
 export default function ShowcaseBoardView({ board, size }: { board: ShowcaseBoard; size: BoardSize }) {
   const g = board.game;
@@ -44,12 +52,12 @@ export default function ShowcaseBoardView({ board, size }: { board: ShowcaseBoar
   if (g?.kind === 'snakes') return <SnakesBoard eventId={board.eventId} initial={g.view} preview />;
 
   if (board.format === 'tilerace') {
-    // The race as its event page draws it (roads, left to right), at seven tenths: the map wants the
-    // page's width, and laid out to a card's it turns on end and the card shows only its first step.
+    // The race as its event page draws it (roads, left to right). The map lays itself out at the
+    // page's width, so it is drawn at that width and scaled down to the slot, every step in view.
     return (
-      <div style={{ zoom: 0.7 }}>
+      <FitWidth max={size === 'card' ? 0.75 : 0.85}>
         <TileRaceBoard tiles={board.tiles} completions={board.completions} teams={board.teams} raceLayout="track" />
-      </div>
+      </FitWidth>
     );
   }
 
@@ -62,8 +70,7 @@ export default function ShowcaseBoardView({ board, size }: { board: ShowcaseBoar
 
   // A grid: the whole board in the hero, its top-left corner on a card.
   const { cols } = gridDims({ boardSize: board.boardSize, boardCols: board.boardCols });
-  const maxCols = size === 'hero' ? 7 : 4;
-  const maxRows = size === 'hero' ? 7 : size === 'phone' ? 5 : 3;
+  const { maxCols, maxRows } = GRID_CAP[size];
   const tiles = cols > maxCols || Math.ceil(board.tiles.length / cols) > maxRows ? cropGrid(board.tiles, cols, maxCols, maxRows) : board.tiles;
   const shownCols = Math.min(cols, maxCols);
   const rows = Math.max(1, Math.ceil(tiles.length / shownCols));
@@ -89,3 +96,4 @@ function fits(ship: { cell: number; len: number; vertical: boolean }, n: number,
   const c = ship.cell % n;
   return ship.vertical ? r + ship.len <= keep && c < keep : c + ship.len <= keep && r < keep;
 }
+

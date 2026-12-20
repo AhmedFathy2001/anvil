@@ -2,7 +2,7 @@ import ClanCrest from '@/components/ClanCrest';
 import ClanLink from '@/components/ClanLink';
 import ThingIcon from '@/components/ThingIcon';
 import HeroTabs from '@/components/landing/HeroTabs';
-import ShowcaseBoardView from '@/components/landing/ShowcaseBoardView';
+import ShowcaseBoardView, { GRID_CAP } from '@/components/landing/ShowcaseBoardView';
 import { EVENT_MODES, type EventMode } from '@/lib/eventModes';
 import { gridDims } from '@/lib/gridDims';
 import { sampleBoard } from '@/lib/landingSamples';
@@ -39,7 +39,11 @@ function Panel({ board, recent, nowMs }: { board: ShowcaseBoard; recent: RecentC
   const grid = !board.game && board.format !== 'tilerace' && !board.pointsMode;
   const leadId = leadTeam(board.completions);
   const lead = board.teams.length > 1 ? board.teams.find((t) => t.id === leadId) ?? null : null;
-  const wide = grid && gridDims({ boardSize: board.boardSize, boardCols: board.boardCols }).cols > 5;
+  const dims = gridDims({ boardSize: board.boardSize, boardCols: board.boardCols });
+  const rows = Math.ceil(board.tiles.length / Math.max(1, dims.cols));
+  const wide = grid && dims.cols > GRID_CAP.phone.maxCols;
+  // A big board is shown by its top-left corner, so the tile names stay readable; say so.
+  const cropped = grid && (dims.cols > GRID_CAP.hero.maxCols || rows > GRID_CAP.hero.maxRows);
   return (
     <div className="min-w-0">
       <div className="mb-3 flex items-center gap-2.5">
@@ -68,6 +72,11 @@ function Panel({ board, recent, nowMs }: { board: ShowcaseBoard; recent: RecentC
       ) : (
         <ShowcaseBoardView board={board} size="hero" />
       )}
+      {cropped && (
+        <p className="mt-1.5 text-[12px] text-text-dim">
+          The top corner of a {dims.cols} by {rows} board.
+        </p>
+      )}
 
       {recent.length > 0 && (
         <div className="mt-3">
@@ -80,13 +89,16 @@ function Panel({ board, recent, nowMs }: { board: ShowcaseBoard; recent: RecentC
                     <ThingIcon src={r.icon} alt="" size={22} />
                   </span>
                 )}
-                <span className="min-w-0 flex-1 truncate text-[13px]">
-                  <b className="font-semibold">{r.label}</b>
-                  <span className="text-text-muted">
-                    {r.player ? ` by ${r.player}, ` : ' for '}
+                {/* One line from sm up; on a phone the tile on one line and who did it on the next. */}
+                <span className="min-w-0 flex-1 text-[13px] leading-snug sm:truncate">
+                  <b className="block truncate font-semibold sm:inline">{r.label}</b>
+                  <span className="block truncate sm:inline">
+                    <span className="text-text-muted">
+                      {r.player ? <><span className="hidden sm:inline"> </span>by {r.player}, </> : <><span className="hidden sm:inline"> </span>for </>}
+                    </span>
+                    <span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-full align-[1px]" style={{ background: r.teamColor }} />
+                    <span className="text-text-muted">{r.teamName}</span>
                   </span>
-                  <span aria-hidden className="mr-1 inline-block h-2 w-2 rounded-full align-[1px]" style={{ background: r.teamColor }} />
-                  <span className="text-text-muted">{r.teamName}</span>
                 </span>
                 <span className="shrink-0 text-[11.5px] text-text-dim">{agoWords(r.at, nowMs)}</span>
               </li>
