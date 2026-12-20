@@ -1615,7 +1615,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           )}
         </div>
         {showRail && (
-          <div className={`flex w-full flex-col max-lg:border-t max-lg:border-card-border ${flow ? 'max-lg:h-[72dvh] lg:relative lg:w-[340px] lg:shrink-0 lg:overflow-hidden lg:rounded-xl lg:border lg:border-card-border' : 'min-h-0 max-lg:flex-1 lg:w-[330px] lg:shrink-0'}`} data-testid="live-rail-box">
+          <div className={`flex w-full flex-col max-lg:border-t max-lg:border-card-border ${flow ? 'max-lg:h-[min(52dvh,420px)] lg:relative lg:w-[340px] lg:shrink-0 lg:overflow-hidden lg:rounded-xl lg:border lg:border-card-border' : 'min-h-0 max-lg:flex-1 lg:w-[330px] lg:shrink-0'}`} data-testid="live-rail-box">
             <div className={flow ? 'min-h-0 flex-1 lg:absolute lg:inset-0' : 'min-h-0 flex-1'}>
               <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} extraTabs={ended ? undefined : layer?.railTabs} initialExtra={layer?.railInitialTab} />
             </div>
