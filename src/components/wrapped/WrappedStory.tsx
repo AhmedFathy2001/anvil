@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import type { Slide } from '@/lib/yearlyStoryRules';
 
@@ -16,7 +16,14 @@ import './wrappedStory.css';
  *
  * Closing it leaves the full page underneath, for every month, event and drop.
  */
-export default function WrappedStory({
+/** What the frame needs of a slide; the player story's Slide and the clan story's ClanSlide both fit. */
+export interface StorySlide {
+  id: string;
+  /** The place behind it: the closed story's button shows the last slide's. */
+  scene?: string | null;
+}
+
+export default function WrappedStory<S extends StorySlide = Slide>({
   rsn,
   year,
   slides,
@@ -24,16 +31,32 @@ export default function WrappedStory({
   startAt = 0,
   openOnLoad = true,
   dismissKey,
+  renderSlide,
+  finalId = 'title',
+  privateIds = [],
+  playLabel,
+  fileStem,
 }: {
+  /** The story's name: the character, or the clan. */
   rsn: string;
   year: string;
-  slides: Slide[];
+  slides: S[];
   /** The square card route: `${saveBase}/${slide.id}`. */
   saveBase: string;
   startAt?: number;
   openOnLoad?: boolean;
   /** localStorage key the site banner reads: set once the owner opens their story. */
   dismissKey?: string | null;
+  /** Draws one slide. Left out, the player story's slides (needs S = Slide). */
+  renderSlide?: (slide: S, ctx: { saveHref: string; onCopy: () => void }) => ReactNode;
+  /** The closing slide, which carries its own buttons in place of the shared bar. */
+  finalId?: string;
+  /** Slides only the viewer sees: no save or share bar. */
+  privateIds?: readonly string[];
+  /** The closed story's button. */
+  playLabel?: string;
+  /** Saved pictures are named `${fileStem}-${slide}.jpg`. */
+  fileStem?: string;
 }) {
   const [open, setOpen] = useState(openOnLoad);
   const [i, setI] = useState(Math.min(Math.max(0, startAt), slides.length - 1));
@@ -103,9 +126,9 @@ export default function WrappedStory({
         }}
         className="group relative flex w-full items-center gap-4 overflow-hidden rounded-xl border border-gold/50 bg-card-bg px-5 py-4 text-left transition-colors hover:border-gold"
       >
-        <img src={slides.at(-1)?.scene} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />
+        {slides.at(-1)?.scene ? <img src={slides.at(-1)!.scene!} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" /> : null}
         <span className="relative">
-          <span className="display block text-2xl font-semibold text-gold-light">Play your {year} story</span>
+          <span className="display block text-2xl font-semibold text-gold-light">{playLabel ?? `Play your ${year} story`}</span>
           <span className="block text-sm text-text-muted">{slides.length} slides, tap or use the arrow keys</span>
         </span>
         <span className="relative ml-auto rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-brown-dark">Play</span>
@@ -113,7 +136,8 @@ export default function WrappedStory({
     );
   }
 
-  const isTitle = slide.id === 'title';
+  const isTitle = slide.id === finalId;
+  const stem = fileStem ?? `${rsn}-wrapped-${year}`;
   return (
     <div className="wr-story fixed inset-0 z-[80] flex items-center justify-center bg-[#0a0807]" role="dialog" aria-modal="true" aria-label={`${rsn}’s ${year} Wrapped`}>
       <div
@@ -121,7 +145,11 @@ export default function WrappedStory({
         tabIndex={-1}
         className="relative h-[100svh] w-full overflow-hidden bg-[#0d0a09] text-[#f5efe6] outline-none sm:h-[min(100svh-64px,860px)] sm:-mt-6 sm:w-[420px] sm:rounded-[28px] sm:border sm:border-card-border"
       >
-        <SlideView key={i} slide={slide} rsn={rsn} year={year} saveHref={`${saveBase}/${slide.id}`} onCopy={() => void share(slide.id)} />
+        {renderSlide ? (
+          <Fragment key={i}>{renderSlide(slide, { saveHref: `${saveBase}/${slide.id}`, onCopy: () => void share(slide.id) })}</Fragment>
+        ) : (
+          <SlideView key={i} slide={slide as unknown as Slide} rsn={rsn} year={year} saveHref={`${saveBase}/${slide.id}`} onCopy={() => void share(slide.id)} />
+        )}
 
         {/* Progress */}
         <div className="absolute left-3.5 right-3.5 top-3 z-[3] flex gap-1">
@@ -148,11 +176,11 @@ export default function WrappedStory({
         <button type="button" aria-label="Back" onClick={prev} className="absolute bottom-16 left-0 top-14 z-[2] w-[35%] cursor-w-resize bg-transparent" />
         <button type="button" aria-label="Next" onClick={next} className={`absolute right-0 top-14 z-[2] w-[65%] bg-transparent ${isTitle ? 'bottom-[45%]' : 'bottom-16'} cursor-e-resize`} />
 
-        {slide.id !== 'opening' && !isTitle && (
+        {slide.id !== 'opening' && !isTitle && !privateIds.includes(slide.id) && (
           <div className="absolute bottom-4 left-4 right-4 z-[3] flex items-center gap-2">
             {/* eslint-disable-next-line clan-scope/clan-prefix -- a picture download from a platform API path (lib/clanScopedPaths), never a clan page */}
             <a href={`${saveBase}/${slide.id}`}
-              download={`${rsn}-wrapped-${year}-${slide.id}.jpg`}
+              download={`${stem}-${slide.id}.jpg`}
               className="rounded-full border border-white/25 bg-black/55 px-3 py-1.5 text-xs font-semibold hover:border-white/60"
             >
               Save this slide
