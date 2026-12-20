@@ -290,11 +290,11 @@ const fi: PartialGuideDict = {
     staff: {
       title: 'Jos johdat klaania',
       body: [
-        '**Anna botin määrittää kanavat.** Mene kohtaan Admin → Discord → **Set it up for me**. Valitse yksi kanava tai useampi. Jos jokin muu lisäosa julkaisi jonnekin, rastita _Use the same channels_. Jäsenillesi ei muutu mikään.',
+        '**Anna botin määrittää kanavasi.** Mene kohtaan Admin → Settings → Discord → **Set it up for me**. Valitse yksi kanava tai muutama. Jos toinen lisäosa julkaisi jonnekin, ruksaa _Use the same channels_. Jäsenillesi ei siirry mikään.',
         '**Synkronoi klaanilista.** Avaa Anvil-lisäosan asetukset RuneLitessa. Laita päälle **Keep the clan roster in sync**. Yksi admin tekee tämän kerran pelissä. Tämä korvaa muualla pitämäsi klaanilistan.',
         '**Aloita Skill tai Boss of the Week.** Mene kohtaan Admin → All events → **+ New event** ja valitse Skill of the Week tai Boss of the Week. Kaikki klaanilistalla olevat ovat mukana automaattisesti. Tämä korvaa muualla järjestämäsi kilpailut.',
-        '**Kerro jäsenillesi.** Mene kohtaan Admin → Discord → **Tell your members** → **Post it**. Botti postaa pelaajien ohjeet puolestasi.',
-        '**Viikon päästä: siivoa.** Mene kohtaan Admin → Discord → **Remove old webhooks from other plugins**, rastita poistettavat, paina **Remove … webhooks** ja sitten **Yes, remove them**. Sen jälkeen mikään ei voi postautua kahdesti. Paina **Keep** niiden kohdalla, jotka haluat jättää rauhaan.',
+        '**Kerro jäsenillesi.** Mene kohtaan Admin → Settings → Discord → **Tell your members** → **Post it**. Botti julkaisee pelaajan ohjeet puolestasi.',
+        '**Viikon päästä siivous.** Mene kohtaan Admin → Settings → Discord → **Remove old webhooks from other plugins**, ruksaa poistettavat, paina **Remove … webhooks** ja sitten **Yes, remove them**. Sen jälkeen mikään ei voi julkaista kahdesti. Paina **Keep** niihin, jotka haluat jättää rauhaan.',
       ],
     },
 
@@ -347,7 +347,7 @@ const fi: PartialGuideDict = {
         rest: 'toimivaan klaaniin',
       },
     ],
-    footnote: 'Kaikkea tätä voi muuttaa myöhemmin kohdasta Admin → **Clan settings**, paitsi osoitetta — sitä kannattaa miettiä hetki nyt.',
+    footnote: 'Kaikkia näitä voi muuttaa myöhemmin kohdasta Admin → **Settings**, paitsi osoitetta. Sitä kannattaa miettiä hetki jo nyt.',
     before: {
       title: 'Ennen kuin aloitat',
       body: [
@@ -357,7 +357,7 @@ const fi: PartialGuideDict = {
       ],
       note: {
         tag: 'Sinusta tulee sen omistaja',
-        body: 'Omistaja on se yksi rooli jota kukaan ei voi ottaa sinulta, ja se menee sille joka luo klaanin. Lisää henkilökuntaa jälkeenpäin kohdasta Admin → **People** → **Staff & roles**; katso [Vuorolistalla]({moderatorGuide}).',
+        body: 'Omistaja on ainoa rooli, jonka kukaan ei voi ottaa sinulta pois, ja se kuuluu sille, joka luo klaanin. Lisää henkilökunta myöhemmin kohdasta Admin → **Manage members** → **Staff & roles**. Katso [Vuorossa]({moderatorGuide}).',
       },
     },
     create: {
@@ -411,7 +411,7 @@ const fi: PartialGuideDict = {
         },
       ],
       after: [
-        'Voit ohittaa ohjatun toiminnon kokonaan painikkeella **Skip setup** ja tehdä kaiken myöhemmin kohdista Admin → **Clan settings** ja Admin → **Discord**. Se on olemassa koska järjestys merkitsee kun ei ole koskaan tehnyt tätä: Discord ennen kanavia, jäsenet ennen taulua johon heidän pitää ilmoittautua.',
+        'Voit ohittaa ohjatun asennuksen kokonaan painikkeella **Skip setup** ja tehdä kaiken myöhemmin kohdista Admin → **Settings** ja Admin → **Settings** → **Discord**. Ohjattu asennus on olemassa, koska järjestyksellä on väliä, kun et ole tehnyt tätä ennen: Discord ennen kanavia, jäsenet ennen lautaa, johon heidän pitää ilmoittautua.',
       ],
     },
     members: {
@@ -430,7 +430,7 @@ const fi: PartialGuideDict = {
         },
         {
           term: 'Käsin',
-          body: 'Admin → **People** → **+ Add Manually** ottaa nimiä yksitellen, sitä varten joka pelaa mobiililla tai virallisella clientilla eikä voi ajaa lisäosaa lainkaan.',
+          body: 'Admin → **Manage members** → **+ Add Manually** lisää nimiä yksi kerrallaan, esimerkiksi henkilölle, joka on mobiilissa tai virallisella asiakkaalla, joka ei voi ajaa lisäosaa lainkaan.',
         },
       ],
       note: {
@@ -462,7 +462,7 @@ const fi: PartialGuideDict = {
       title: 'Klaanin boostit',
       body: [
         'Jäsenet, jotka maksavat Anvil Supporterista tasolla **Champion** (yksi boosti) tai **Patron** (kaksi), voivat boostata klaania omista asetuksistaan kohdasta **Settings → Clan boosts**. Boosti lasketaan, kun heidän paikkansa klaanissa on 14 päivää vanha, eikä yhdeltä ihmiseltä lasketa enempää kuin kaksi.',
-        'Näet tilanteesi kohdasta Admin → **Clan settings** → **Boosts**: klaanin tason, montako boostia lasketaan ja montako lisää seuraava taso vaatii. Taso 1 vaatii 3 boostia, taso 2 vaatii 8 ja taso 3 vaatii 15. Jos boostit putoavat tason alle, sen edut pysyvät vielä viikon.',
+        'Näet missä mennään kohdasta Admin → **Settings** → **Boosts**: klaanin taso, montako boostia lasketaan ja montako lisää seuraava taso vaatii. Taso 1 vaatii 3 boostia, taso 2 vaatii 8 ja taso 3 vaatii 15. Jos boostit putoavat tason alle, sen edut säilyvät ensin viikon.',
         'Taso 1 lisää **Boosted**-merkin klaanisivullesi, Clan Hall -kortillesi ja hakuun, listaa klaanisi boostaamattomien klaanien yläpuolelle Clan Hallissa ja antaa klaanisi nimelle liukuvärin. Taso 2 lisää paikan Clan Hallin Featured-rivillä, toistaa animoidun bannerisi ja avaa rekrytointirivin (**Recruiting line**): yksi lause, enintään 140 merkkiä, joka näytetään vierailijoille. Taso 3 lisää Spotlightin Clan Hallin yläreunaan ja yhden rekrytointijulkaisun kuukaudessa Anvilin Discordiin (**Recruitment post in the Anvil Discord**): enintään 500 merkkiä, lähetetään kerran painikkeella **Post to the Anvil Discord**, mukana linkki klaanisivullesi, eikä ketään pingata.',
       ],
       note: {
@@ -511,7 +511,7 @@ const fi: PartialGuideDict = {
         rest: 'jokainen syöte on pois kunnes osoitat sen jonnekin',
       },
     ],
-    footnote: 'Kaikki tämä on kohdassa Admin → **Discord**: pika-asetukset ylimpänä, sitten **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands ja Post without a bot.',
+    footnote: 'Kaikki tämä on Admin → **Settings** → **Discord** -kohdassa: pikaasennus ylhäällä, sitten **More settings**, eli Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands ja Post without a bot.',
     bot: {
       title: 'Yksi botti, jo rakennettu',
       body: [
@@ -559,7 +559,7 @@ const fi: PartialGuideDict = {
       steps: [
         {
           term: 'Kutsu botti',
-          body: 'Admin → **Discord** → **Connect your Discord server** (tai **Add Anvil to Discord**). Discord kysyy, mille palvelimelle Anvil lisätään, ja palauttaa sinut tänne, joten et voi lisätä sitä väärään vahingossa. Myöhemmin **Invite / re-invite the bot** löytyy kohdasta **More settings → Connection**.',
+          body: 'Admin → **Settings** → **Discord** → **Connect your Discord server** (tai **Add Anvil to Discord**). Discord kysyy, mihin palvelimeen Anvil lisätään, ja lähettää sinut takaisin tänne, joten et voi lisätä sitä vahingossa väärään. Myöhemmin **Invite / re-invite the bot** löytyy kohdasta **More settings → Connection**.',
         },
         {
           term: 'Aseta palvelintunnus',
@@ -578,7 +578,7 @@ const fi: PartialGuideDict = {
       title: 'Webhookien määritys',
       body: [
         'Anvil julkaisee **webhookien** kautta, yksi per kanava, ja jokainen niistä on valinnainen. Mitään ei julkaista minnekään ennen kuin osoitat syötteen kanavalle — tuore klaani on hiljainen tarkoituksella, ei vahingossa.',
-        'Kun Anvil-botti on palvelimellasi, **Set it up for me** sivun **Admin → Discord** yläosassa tekee kanavat ja osoittaa jokaisen syötteen niihin. Jos teet sen käsin, avaa **More settings → What goes where** ja aloita kanavasta **Catch-all channel** välilehdellä **Clan & events**, sitten **In-game catch-all** välilehdellä **In-game (plugin)**: valitse kanava pudotusvalikosta, niin se tallentuu. Ilman bottia avaa Discord-kanavan **Muokkaa kanavaa → Integraatiot → Webhookit**, luo webhook, kopioi sen URL, valitse pudotusvalikosta **Paste a webhook…**, liitä se ja paina **Save**. Webhook-URL voi julkaista kanavalleen, joten käsittele sitä salasanana; jos se vuotaa, poista se Discordissa ja luo uusi. **Test** sekä **Add another**, jolla vilkkaat julkaisut kierrätetään kahden webhookin välillä, löytyvät kohdasta **Post without a bot**.',
+        'Kun Anvil-botti on palvelimellasi, **Set it up for me** Admin → **Settings** → **Discord** -sivun yläreunassa luo kanavat ja ohjaa jokaisen syötteen niihin. Tehdäksesi sen käsin, avaa **More settings → What goes where** ja aloita **Catch-all channel** -kohdasta **Clan & events**, sitten **In-game catch-all** kohdasta **In-game (plugin)**. Valitse kanava pudotusvalikosta, ja se tallentuu. Ilman bottia avaa kyseisen Discord-kanavan **Edit Channel → Integrations → Webhooks**, luo webhook, kopioi sen URL, valitse pudotusvalikosta **Paste a webhook…**, liitä URL ja paina **Save**. Webhook-URL voi lähettää viestejä kanavaan, joten käsittele sitä kuin salasanaa. Jos se vuotaa, poista se Discordissa ja luo uusi. **Test** ja **Add another**, jolla vilkkaita julkaisuja vaihdellaan kahden webhookin välillä, löytyvät kohdasta **Post without a bot**.',
       ],
       feeds: [
         {
@@ -610,7 +610,7 @@ const fi: PartialGuideDict = {
     roles: {
       title: 'Roolit ja nimimerkit',
       body: [
-        'Molemmat synkronoinnit ovat pois käytöstä, kunnes otat ne käyttöön kohdassa **Admin → Discord → Roles & nicknames**, ja molempia ohjaa jäsenlista. Laita **Enable Discord role sync** päälle, jätä **Auto-match in-game rank → Discord role by name** päälle, valitse mahdolliset yleiset **Member roles** ja **Guest roles**, tallenna ja paina sitten **Sync roles & nicknames now**. Roolit menevät henkilöille, jotka ovat kirjautuneet Anviliin Discordilla. Jäsen, joka ei ole kirjautunut, saa roolit vain, jos laitat myös päälle **Also match members by Discord nickname** -asetuksen; se on kussakin klaanissa aluksi pois päältä. Synkronointiraportti nimeää kaikki, joita se ei pystynyt tunnistamaan.',
+        'Molemmat synkronoinnit ovat pois päältä, kunnes otat ne käyttöön kohdassa **Admin → Settings → Discord → Roles & nicknames**. Molemmat perustuvat rosteriin. Kytke **Enable Discord role sync** päälle, jätä **Auto-match in-game rank → Discord role by name** päälle, valitse yleiset **Member roles** ja **Guest roles**, tallenna ja paina **Sync roles & nicknames now**. Roolit menevät ihmisille, jotka ovat kirjautuneet Anvilin sisään Discordilla. Jäsen, joka ei ole kirjautunut, saa roolit vain, jos kytket päälle **Also match members by Discord nickname**. Se on alussa pois päältä jokaisessa klaanissa. Synkronointiraportti nimeää jokaisen, jota se ei onnistunut tunnistamaan.',
       ],
       ways: [
         {
@@ -653,7 +653,7 @@ const fi: PartialGuideDict = {
     modes: {
       title: 'Leagues, Deadman ja muut pelimuodot',
       body: [
-        'Leagues, Deadman, hardcore ja muut moodit toimivat omissa maailmoissaan omilla hahmoillaan. Niiden julkaisut on aina merkitty, eivätkä ne koskaan lasketa tauluihin tai kilpailuihin. Niillä on oma välilehti: **Admin → Discord → What goes where → Game modes**. Moodi ilmestyy sinne, kun jäsen pelaa sitä ensimmäisen kerran.',
+        'Leagues, Deadman, hardcore ja muut modet toimivat omilla maailmoillaan omilla hahmoillaan. Niiden julkaisut on aina merkitty, eivätkä ne koskaan lasketa lautoihin tai kilpailuihin. Niillä on oma välilehtensä: **Admin → Settings → Discord → What goes where → Game modes**. Moodi ilmestyy sinne, kun jäsen pelaa sitä ensimmäisen kerran.',
         'Jokaisessa moodissa on kytkin ja **To**-kanava. Kytke **Send game-mode posts to their own channels** päälle, jos haluat käyttää niiden omia kanavia. Jos se on pois päältä, kaikki moodit julkaisevat tavallisiin kanaviin, silti merkittyinä. Moodin rivin painike **Posts** listaa kaikki sen lähettämät tyypit, sekä tavalliset että moodin omat tapahtumat, kullakin oma kytkin.',
         'Tämän listan alla **Custom thresholds** saa moodin julkaisemaan vähemmän kuin pääpeli. **Post drops rarer than 1 in…** (vähintään 2) ja **Post drops worth at least (gp)** (vähintään 1,000) asettavat omat rajansa (tyhjä = sama kuin pääpeli). Paina sitten **Save drop thresholds**: aina julkaistavat esineet julkaistaan edelleen, mutta dropit, jotka lasketaan vain arvonsa perusteella, eivät. **Use its own level milestones** julkaisee tasonnousun vain, jos se täyttää molemmat sääntösarjat.',
       ],
@@ -683,7 +683,7 @@ const fi: PartialGuideDict = {
       ],
       note: {
         tag: 'Vain adminit, botin kanssa',
-        body: 'Se julkaisee Anvilin bottina, joten yhdistä palvelimesi ensin. Moderaattorit eivät näe sitä. Se on **Post to Discord** -kytkin kohdassa **Clan settings → Features**; pois päältä se katoaa valikosta.',
+        body: 'Se julkaisee Anvilin botin nimissä, joten yhdistä palvelimesi ensin. Moderaattorit eivät näe sitä. Se on **Post to Discord** -kytkin kohdassa **Admin → Settings → Features**. Kun se on pois päältä, se poistuu valikosta.',
       },
     },
     quiet: {
@@ -718,7 +718,7 @@ const fi: PartialGuideDict = {
       title: 'Drop-rajat',
       body: [
         'Anvil alkaa **1m gp** tai **1 in 1,000**. Drop julkaistaan, kun se täyttää jommankumman. Kukaan ei voi asettaa omia lukujaan näitä alemmas, ja 0 kytkee rajan pois.',
-        'Aseta klaanisi oletukset kohdassa **Admin → Discord → What goes where → Drops**: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** ja **Require both**. Kun kytket **Require both** päälle, dropin on täytettävä arvo **and** harvinaisuus.',
+        'Aseta klaanisi oletukset kohdassa **Admin → Settings → Discord → What goes where → Drops**: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** ja **Require both**. Kun **Require both** on päällä, drop täyttää sekä arvon **että** harvinaisuuden.',
         'Jokainen hahmo seuraa sen klaanin oletusta, jonka jäsen se on, ja Anvilin oletusta, jos klaania ei ole. Pelaajat voivat valita omat lukunsa kohdassa **Settings**. Siinä näkyy **Using clan default** tai **Custom**, ja **Reset** palauttaa oletukseen.',
         '**Hard floor: never post drops more common than 1 in…** on tiukka raja. Jäsenet eivät voi mennä sen yli klaanisi kanavilla. Heidän omat webhookinsa voivat.',
       ],
@@ -1199,7 +1199,7 @@ const fi: PartialGuideDict = {
     dek: 'Koko polku siinä järjestyksessä jossa sen oikeasti kuljet: saa {clanName} konfiguroitua, saa jäsenlista sisään, rakenna taulu, draftaa joukkueet, käynnistä koko homma ja jaa palkinnot. Suunnilleen illan työ ensimmäiselle bingolle — minuutteja toiselle.',
     facts: [
       { strong: '5 vaihetta', rest: 'käyttöönoton tarkistuslistalla' },
-      { strong: '7 formaattia', rest: 'joista rakentaa taulu' },
+      { strong: 'Bingosta laivanupotukseen', rest: 'ja kaikki näiden välissä olevat muodot' },
       { strong: '1 painike', rest: 'jäsenlistan synkronointiin' },
     ],
     footnote:
@@ -1208,7 +1208,7 @@ const fi: PartialGuideDict = {
     access: {
       title: 'Kuka saa tehdä mitä',
       intro:
-        'Kaikki kirjautuvat sisään Discordilla — salasanoja ei ole. Ensimmäinen ylläpitäjä on omistaja, eli se joka loi klaanin; sen jälkeen ylläpitäjä ylentää muita kohdasta **People → Staff & roles**. Roolit pinoutuvat alaspäin: kaiken minkä moderaattori voi, voi myös rahastonhoitaja ja ylläpitäjä.',
+        'Kaikki kirjautuvat sisään Discordilla, salasanoja ei ole. Ensimmäinen ylläpitäjä on omistaja, eli klaanin luoja. Sen jälkeen ylläpitäjä ylentää ihmisiä kohdasta **Manage members → Staff & roles**. Roolit periytyvät alaspäin: kaikki, minkä moderaattori voi tehdä, onnistuu myös kassanhoitajalta ja ylläpitäjältä.',
       rows: [
         {
           term: 'Admin',
@@ -1236,7 +1236,7 @@ const fi: PartialGuideDict = {
     setup: {
       title: 'Nimeä klaani, yhdistä Discord',
       intro:
-        '**Settings → Finish setup** on lyhyt velho (se pysyy valikossa, kunnes olet viimeistellyt tai ohittanut sen), ja työpöytä pitää viiden vaiheen tarkistuslistan, kunnes ne on tehty: nimeä klaani, yhdistä Discord, lataa jäsenet, luo tapahtuma, lisää ruudut. Tila lasketaan oikeasta datasta, joten vaihe kuittautuu vasta kun se on aidosti valmis.',
+        'Uusi klaani avautuu lyhyelle asetussivulle, ja **To do** pitää viiden vaiheen tarkistuslistaa, kunnes se on tehty: nimeä klaani, yhdistä lisäosa, todista, että klaani on sinun, tuo jäsenet mukaan ja luo ensimmäinen tapahtumasi. Tila lasketaan oikeasta datasta, joten vaihe rastitetaan vasta, kun se on oikeasti valmis. Discord on valinnainen, ja se löytyy kohdasta **Settings** → **Discord** silloin kun haluat.',
       discord:
         'Discordiin on kaksi reittiä, ja ne täydentävät toisiaan: anna Anvilille **botti**, niin se voi luoda webhookeja, synkronoida rooleja ja nimimerkkejä sekä rakentaa yksityisiä joukkuekanavia; anna sille yksi **webhook-osoite**, niin se voi julkaista ilmoituksia eikä mitään muuta. Aloita webhookista jos haluat olla pystyssä kahdessa minuutissa, ja lisää botti kun haluat automatiikan.',
       permsNote: {
@@ -1263,8 +1263,8 @@ const fi: PartialGuideDict = {
       title: 'Saa jäsenlistasi sisään',
       body: [
         'Klaanijäsenyys tulee yhdestä paikasta: pelinsisäisestä jäsenlistan synkronoinnista. Asenna [Anvilin RuneLite-plugin]({pluginGuide}) _ylläpitäjän_ tilille, avaa pelin klaani-ikkunasi, ja paina sen otsikkopalkin **Anvil**-painiketta. Se työntää todellisen klaanilistanne pelistä sivustolle yhdellä klikkauksella.',
-        'Sisäänkirjautuminen, hahmon yhdistäminen tai pluginilla pelaaminen ei koskaan lisää ketään jäsenlistalle. Jos plugin näkee jonkun pelaavan pelin klaanissanne ennen kuin jäsenlistalla on hänet, se tekee liittymispyynnön; kuka tahansa muu voi pyytää klaanisivunne **Apply**-painikkeella. Henkilökunta vastaa pyyntöihin kohdan **People → Roster** yläosassa, ja **People → Who can join** ratkaisee, odottavatko ihmiset hyväksyntää, saavatko he vieraspaikan heti vai eivätkö he voi pyytää lainkaan. Se on tarkoituksellista: kukaan ei liity klaaniinne kirjoittamalla sen nimen. Koko kuva on oppaassa [Väkesi]({peopleGuide}).',
-        'Voit myös lisätä jonkun käsin kohdasta **People → + Add Manually**, ja ilmoittaa hänet tapahtumaan hänen puolestaan painikkeella **Add member** tapahtuman **Sign-ups**-sivulla, kun hän ei pääse sivustolle.',
+        'Kirjautuminen, hahmon linkittäminen tai lisäosalla pelaaminen ei koskaan lisää ketään rosteriin. Jos lisäosa näkee jonkun pelaavan klaanisi pelin sisäisessä klaanissa ennen kuin rosterissa on hänet, se jättää liittymispyynnön. Muut voivat pyytää paikkaa **Apply**-napilla klaanisi sivulla. Henkilökunta vastaa pyyntöihin kohdassa **Manage members → Joining**. Siellä olevat **Guests**-asetukset päättävät, odottaako ihminen hyväksyntää, saako hän vieraspaikan heti vai eikö hän voi pyytää lainkaan. Tämä on tarkoituksellista: kukaan ei liity klaaniin kirjoittamalla sen nimen. Kokonaiskuva löytyy kohdasta [Your people]({peopleGuide}).',
+        'Voit lisätä jonkun käsin kohdasta **Manage members → + Add Manually**. Voit myös ilmoittaa hänet tapahtumaan hänen puolestaan **Add member** -napilla tapahtuman **Sign-ups**-sivulla, jos hän ei pääse sivustolle.',
       ],
     },
 
@@ -1288,7 +1288,7 @@ const fi: PartialGuideDict = {
         showdown: {
           label: 'Showdown',
           blurb:
-            'Ruudut pysyvät piilossa aikataulunsa mukaiseen hetkeen — aseta kunkin paljastusaika Tiles-välilehdellä. Pisteytetty, DMM All Stars -tyyliin.',
+            'Tiilet pysyvät piilossa, kunnes niiden ajastettu hetki koittaa. Aseta jokaisen paljastusaika **Board**-välilehdellä kohdassa **Edit**. Pistepohjainen, DMM All Stars -tyylinen.',
         },
         luckydraw: {
           label: 'Onnenarvonta',
@@ -1318,13 +1318,13 @@ const fi: PartialGuideDict = {
     tiles: {
       title: 'Täytä taulu',
       body: [
-        'Tapahtuman **Tiles**-välilehti on se paikka, jossa taulusta tulee bingo. Jokainen ruutu on yhtä _tyyppiä_ oleva tehtävä, ja tyyppi ratkaisee, mitä plugin tarkkailee: droppia, bossin tappomäärää, taidon XP:tä, NPC-tappoa, aikarajassa suorittamista, achievement diarya, Combat Achievementia, collection log -avausta, PvP-tappoa, esinesaalista tai kuolematonta suoritusta. Manuaaliset ruudut — ne jotka ihminen vahvistaa kuvakaappauksesta — ovat myös aina vaihtoehto.',
+        'Tapahtuman **Board**-välilehti, kun se on **Edit**-tilassa, on paikka, jossa lauta muuttuu bingoksi. Jokainen tiili on yksi _tyyppi_ tehtävästä, ja tyyppi päättää, mitä lisäosa seuraa: pudotus, pomon tappomäärä, taitokokemus, NPC-tappo, ajastettu läpäisy, achievement diary, Combat Achievement, collection log -avaus, PvP-tappo, inventaarion lisäys tai kuolematon suoritus. Manuaaliset tiilet, jotka ihminen vahvistaa kuvakaappauksesta, ovat aina myös vaihtoehto.',
         'Täyttä taulua varten laadi ruudut massana: vie taulukko ulos, täytä se taulukkolaskennassa, ja tuo takaisin. Sekä CSV että .xlsx kulkevat molempiin suuntiin, ja rivit vastaavat paikkoja, joten voit kirjoittaa koko 25 ruudun ruudukon uusiksi yhdellä liittämisellä.',
       ],
       rows: [
         {
           term: 'Vaikeusasteet',
-          body: 'pistearvot kääntyvät nimetyiksi kaistoiksi (easy → elite). Muokkaa kaistoja kohdassa **Clan settings → Rules & scoring → Difficulty & balance** jos klaanisi luokittelee toisin.',
+          body: 'pistearvot kuvautuvat nimettyihin tasoihin (helppo → eliitti). Muokkaa tasoja kohdassa **Admin → Settings → Rules & scoring → Difficulty & balance**, jos klaanisi arvioi toisin.',
         },
         {
           term: 'Tasapainotarkastaja',
@@ -1696,7 +1696,7 @@ const fi: PartialGuideDict = {
     title: 'Rakenna taulu, joka seuraa itse itseään',
     dek: 'Ruutu on lupaus siitä että jokin huomataan. Tässä on mitä kukin tyyppi oikeasti näkee, miten kirjoitat kaksisataa niistä menettämättä iltaasi, ja ne muutamat virheet jotka epäonnistuvat hiljaa — ruutu ei yksinkertaisesti koskaan laukea, eikä kukaan huomaa sitä ennen neljättä päivää.',
     facts: [
-      { strong: '15 tyyppiä', rest: 'yksi ruutua kohden, ei koskaan sekaisin' },
+      { strong: 'Yksi tyyppi', rest: 'per tiili, ja se päättää, mikä lasketaan' },
       { strong: '1000 ruutua', rest: 'taulua kohden, taulukkolaskennalla' },
       { strong: 'Hiljaa', rest: 'näin huono ruutu epäonnistuu' },
     ],
@@ -1797,12 +1797,12 @@ const fi: PartialGuideDict = {
     bulk: {
       title: 'Laadi ne massana, ei selaimessa',
       body: [
-        '25 ruudun ruudukon klikkaaminen käy hyvin. 200 tehtävän Point Hunt-taulun klikkaaminen ei käy, eikä sen oikoluku jälkikäteen. Tiles-välilehdellä on juuri tähän rakennettu edestakainen kierto.',
+        '25 tiilen ruudukon klikkaaminen on ihan hyvä. 200 tehtävän Point Hunt -laudan klikkaaminen ei ole, eikä sen oikolukeminen jälkikäteen ole. **Edit** Board-välilehdellä on kierros, joka on tehty juuri tähän.',
       ],
       steps: [
-        '**Tiles**-välilehti → **Add tiles** → **Download spreadsheet** tapahtumassa. Saat .xlsx-tiedoston taulusta sellaisena kuin se on, pudotusvalikoineen, esinelistoineen ja sarakeohjeineen omilla välilehdillään.',
+        '**Board** -välilehti → **Edit** → **Add tiles** → **Download spreadsheet** tapahtumassa. Saat .xlsx-tiedoston laudasta sellaisena kuin se on, pudotusvalikoilla, kohdelistalla ja sarakeohjeilla omilla välilehdillään.',
         'Muokkaa sitä. Yksi rivi ruutua kohden; rivijärjestys on ruutujärjestys.',
-        '**Upload CSV / Excel** samalla välilehdellä. Vain **Tiles**-välilehti luetaan.',
+        '**Upload CSV or Excel** samassa paikassa. Vain **Tiles**-välilehti luetaan.',
       ],
       rules: [
         {
@@ -1869,7 +1869,7 @@ const fi: PartialGuideDict = {
       body: [
         'Pisteytetyllä taululla jokaisella ruudulla on oma arvonsa, ja nuo arvot kääntyvät nimetyiksi vaikeuskaistoiksi — easy–elite — joita voit muokata kohdassa **Rules & scoring** jos klaanisi luokittelee toisin. Kaista on se minkä pelaajat lukevat; luku on se joka lasketaan.',
         'Merkitse ruutu **optional**, niin se lakkaa laskemasta taulun kokonaissummaan, ja näin lisäät venytystavoitteita tekemättä blackoutista mahdotonta.',
-        'Kun taulu on täynnä, aja **tasapainotarkastaja** Tiles-välilehdeltä. Se tarkistaa rakenteen ja työn jakautumisen ja kertoo missä taulu kallistuu — kategoria jota kukaan ei voi saada valmiiksi, kaista joka on tunnissa paljon arvokkaampi kuin naapurinsa — ennen kuin pelaajat löytävät ne puolestasi ja kiertävät ne.',
+        'Kun lauta on täynnä, aja **balance auditor** Board-välilehdeltä kohdasta **Edit**. Se tarkistaa rakenteen ja vaikeusjakauman ja kertoo, missä lauta on epätasainen. Esimerkiksi kategoriaan ei voi päästä läpi, tai taso on tuntia kohden paljon arvokkaampi kuin sen naapurit. Näin pelaajat eivät löydä näitä itse ja kierrä niitä.',
       ],
     },
 
@@ -1933,7 +1933,7 @@ const fi: PartialGuideDict = {
       intro:
         'Tile-kilpailutaululla rakennat radan ruudukon sijaan. Tiilet ovat numeroiduilla askelmilla, ja tiimi etenee niitä pitkin.',
       body: [
-        'Avaa **Tiles** ja käytä osiota **Route**. Valitse malli (oletus **Diamond**), lisää ruudut askelmille ja paina **Save roads**. Jokaisen linkittämäsi ruudun on oltava seuraavalla askelmalla.',
+        'Avaa **Board**-välilehti kohdasta **Edit** ja käytä **Route**-osiota. Valitse malli (**Diamond** on oletus), lisää tiilet askeleisiin ja paina **Save roads**. Jokaisen linkittämäsi tiilen pitää olla seuraavalla askeleella.',
         'Reitit voivat haarautua ja yhdistyä, mutta maali on yksi. Haarautumassa valitset, asettaako tilen suorittaminen reitin vai valitseeko kapteeni sen ja lukitsee sen. Täydellinen lista valinnoista ja siitä, mitä pelaajat näkevät, on kohdassa [Formats, and how tiles open]({formatsGuide}).',
       ],
     },
@@ -2060,12 +2060,12 @@ const fi: PartialGuideDict = {
   formats: {
     metaTitle: 'Formaatit ja ruutujen avautuminen — Anvil',
     metaDescription:
-      'Seitsemän tapahtumaformaattia, viisi tapaa joilla ruudut voivat avautua, ja pistekertoimet — mitä kukin niistä tekee sille miltä tapahtuma tuntuu pelata.',
+      'Kaikki tapahtumamuodot, viisi tapaa avata tiilet ja pistekertoimet. Mitä kukin tekee tapahtuman tuntumalle pelata.',
     eyebrow: 'Anvil · klaanin henkilökunnalle',
     title: 'Formaatit ja ruutujen avautuminen',
     dek: 'Kaksi päätöstä muovaa tapahtumaa enemmän kuin yksikään sen ruuduista: minkä muotoinen taulu on, ja miten ruuduista tulee pelattavia. Ne ovat riippumattomia — mikä tahansa formaatti voi käyttää mitä tahansa paljastuskäytäntöä — ja yhdessä ne ovat ero viikon puurtamisen ja yhden illan kisan välillä.',
     facts: [
-      { strong: '7 formaattia', rest: 'taulun muoto' },
+      { strong: 'Kaikki muodot', rest: 'taulun muoto' },
       { strong: '5 käytäntöä', rest: 'miten ruudut avautuvat' },
       { strong: '3 kerrointa', rest: 'mitä suoritus on arvoltaan' },
     ],
@@ -2078,7 +2078,7 @@ const fi: PartialGuideDict = {
         'Formaatti ratkaisee miten taulu pisteytetään ja mitä luontilomake seuraavaksi kysyy. Kaikki muu tällä sivulla rakentuu sen päälle.',
       note: {
         tag: 'Kiinteä ruudukko vai tehtävälista',
-        body: '**Klassinen** taulu on aito neliö, joten “N arvolla 5” tarkoittaa tasan 25 ruutua eikä määrä voi koskaan muuttua. Kaikki muu on minkä tahansa mittainen tehtävälista, ja se on myös ainoa taulutyyppi jota taulukkotuonti voi kasvattaa. Jos aiot tuottaa sata tehtävää, se päätös tehdään tässä.',
+        body: '**Classic**-lauta on kiinteä ruudukko, neliö tai muu muoto, joten sen koko määräytyy valitsemasi muodon mukaan. Kaikki muu on tehtävälistaa mielivaltaisen pituisena, ja se on myös ainoa lautatyyppi, jota taulukkotuonti voi kasvattaa. Jos generoit sata tehtävää, päätös tehdään tässä.',
       },
     },
 
@@ -2093,7 +2093,7 @@ const fi: PartialGuideDict = {
         },
         {
           term: 'Aikataulutettu',
-          body: 'jokaisella ruudulla on oma paljastusaikansa, asetettuna Tiles-välilehdellä, ja se avautuu kun aika kuluu. “Tunnin ruutu” -taulu: se asettaa tahdin puolestasi ja vaatii aikojen kirjaamisen etukäteen.',
+          body: 'jokaisella tiilellä on oma paljastusaikansa, joka asetetaan **Board**-välilehdellä kohdassa **Edit**. Tiili aukeaa, kun aika kuluu. Tämä on tunnin tiili -lauta: se asettaa tahdin puolestasi ja vaatii ajat kirjoitettuna etukäteen.',
         },
         {
           term: 'Väli',
@@ -2182,7 +2182,7 @@ const fi: PartialGuideDict = {
         },
       ],
       steps: [
-        'Avaa tapahtuman **Tiles**-sivu ja etsi **Route**.',
+        'Avaa tapahtuman **Board**-välilehti, siirry kohtaan **Edit** ja etsi **Route**.',
         'Valitse **Route template** ja paina **Apply template**. **Diamond** on oletus: yksi lähtö, kaksi reittiä, yksi maali. Mukana ovat myös **Two roads**, **Braid**, **Straight line** ja **Free** (ei linkkejä).',
         'Valitse **How a team’s road is set at a fork**: saavutuksella tai valitse ja lukitse.',
         'Lisää tai siirrä askelmia painikkeilla **+ Empty step before**, **Move step earlier/later** ja **Remove step**, ja paina sitten **Save roads**.',
@@ -2206,12 +2206,12 @@ const fi: PartialGuideDict = {
       { strong: '1 rivi', rest: 'jokaista maksun saajaa kohden' },
     ],
     footnote:
-      'Maksut ja palkintojen jako ovat rahastonhoitajan pinta. Rahastonhoitaja voi kaiken minkä moderaattorikin, sekä tämän; pelkkä moderaattori ei näe maksusivuja lainkaan.',
+      'Maksut ja palkkiot kuuluvat kassanhoitajalle, ja ne ovat klaanin **Coffer**-sivulla. Kassanhoitaja voi tehdä kaiken, mitä moderaattori voi, ja tämän lisäksi. Tavallinen moderaattori ei näe maksusivuja lainkaan.',
 
     set: {
       title: 'Maksun asettaminen',
       body: [
-        'Osallistumismaksu on tapahtumalla, asetettuna kun luot sen tai muokattuna sen **Sign-ups**-välilehdeltä. Ei maksua lainkaan on täysin kelvollinen vastaus — monet tapahtumat pyörivät pelkällä isännän lisäämällä potilla.',
+        'Osallistumismaksu asetetaan tapahtumalle, kun luot sen, tai muutetaan myöhemmin kohdassa **Settings** → **Sign-ups and prizes** → **Entry fee**. Nollamaksu on täysin hyvä vastaus. Monet tapahtumat toimivat pelkän isännän lisäämän potin varassa.',
         'Kaksi asetusta ratkaisee mitä maksu oikeasti tarkoittaa, ja ne on helppo ohittaa:',
       ],
       rows: [
@@ -2239,7 +2239,7 @@ const fi: PartialGuideDict = {
       body: [
         'Maksut kerätään sillä tavalla jolla klaanisi jo kerää rahaa — pelissä, Discordissa, miten teettekin. Anvilin työ alkaa sillä hetkellä kun raha saapuu: joku jolla on henkilökunnan pääsy merkitsee sen **maksetuksi**, ja se leimaa kuka sanoo ottaneensa sen vastaan ja milloin.',
         'Pelaajillakin on sananvaltaa. Jäsen voi ilmoittaa kenelle maksoi ja liittää kuvakaappauksen, ja juuri se muuttaa lauseen “maksoin ihan varmasti” merkinnäksi jolla on kaksi päätä. Kun pelaajan ilmoitus ja kerääjän väite nimeävät eri henkilöt, se on erimielisyys jonka sivusto voi näyttää sinulle sen sijaan että saisit sen tietää kesken riidan.',
-        'Muistuttaminen on yksi painallus: **Remind unpaid** kohdassa Admin → **Fees** lähettää Discord-yksityisviestin kaikille, jotka ovat vielä velkaa siitä tapahtumasta.',
+        'Jäljittäminen onnistuu yhdellä napilla. Kaikki laudat, joilla on vielä osallistumismaksuja, näkyvät kohdassa **Needs you** **Coffer**-sivulla. **Remind unpaid** lähettää siellä Discord-viestin jokaiselle, joka on tapahtumassa vielä velkaa. Kun tapahtuma on ohi, **Close out** tasaa kerätyt maksut ja kirjaa pois ne, joita ei koskaan saatu.',
       ],
       note: {
         tag: 'Todiste poistetaan tarkoituksella',
@@ -2251,7 +2251,7 @@ const fi: PartialGuideDict = {
       title: 'Toinen allekirjoitus',
       body: [
         'Maksu on tilassa **kerätty** kunnes _toinen_ henkilökunnan jäsen vahvistaa sen saapuneen. Se joka käsitteli rahat ei voi olla myös se joka allekirjoittaa niiden ilmestyneen — se on koko kontrolli, ja siksi sivusto hylkää kerääjän oman vahvistuksen sen sijaan että vain paheksuisi sitä.',
-        'Montako allekirjoitusta maksu vaatii on klaaniasetus (**Clan settings → Rules & scoring → Fee sign-off**), nollasta viiteen. Nolla on olemassa todellisesta syystä: klaanissa jossa rahastonhoitaja _on_ omistaja ei ole ketään muuta allekirjoittamaan, ja “34 maksua odottaa toista allekirjoitusta” muuttuu jonoksi jota ei voi koskaan tyhjentää ja pysyvästi äänekkäimmäksi asiaksi työpöydällä. Nollalla maksun merkitseminen maksetuksi **on** allekirjoitus.',
+        'Kuinka monta allekirjoitusta maksu tarvitsee, on klaaniasetus (**Admin → Settings → Rules & scoring → Fee sign-off**), nollasta viiteen. Nolla on olemassa syystä. Klaanissa, jossa kassanhoitaja _on_ omistaja, ei ole ketään muuta allekirjoittamaan, ja “34 maksua odottaa toista allekirjoitusta” muuttuisi jonoksi, jota ei koskaan saa tyhjäksi ja joka olisi pysyvästi kojelaudan kovaäänisin asia. Nollalla maksun merkitseminen maksetuksi **on** allekirjoitus.',
         'Aseta se yhteen — oletus — jos teitä on kaksi. Aseta se nollaan jos rehellisesti sanottuna ei ole, ja aseta korkeammaksi vain jos klaanillasi on sekä ihmiset että syy.',
       ],
     },
@@ -2301,31 +2301,31 @@ const fi: PartialGuideDict = {
     title: 'Klaanin kassa',
     dek: 'Useimmilla klaaneilla gp on yhden ihmisen pankissa ja kirjanpito yhden ihmisen muistissa. Kassa on yksi potti, jossa on rivi jokaisesta liikkeestä — kuka antoi sen, mihin se on luvattu, ja kuka sen oikeasti lähetti.',
     facts: [
-      { strong: '3 lukua', rest: 'kassassa, luvattu, vapaana luvattavaksi' },
+      { strong: '3 lukua', rest: 'vapaana lupaamiseen, voitettu mutta ei vielä lähetetty, pidossa' },
       { strong: '3 ulostuloa', rest: 'viikkokisat, tehtäväruudut, laudan potti' },
       { strong: 'Rahastonhoitaja', rest: 'tai admin — ei koskaan pelkkä arvo' },
     ],
     footnote:
-      'Kaikki tämä on kohdassa Admin → **Coffer**, paitsi palkintoportaat, jotka ovat siinä mistä maksetaan. Julkinen puoli on `/coffer`: saldo, suurimmat lahjoittajat ja viimeisimmät liikkeet, jäsenille.',
+      'Kaikki tämä on yhdellä sivulla, **Coffer** valikossa. Palkintoportaat ovat poikkeus, koska ne ovat siinä, mitä palkitaan. Jäsenet näkevät saman sivun ilman henkilökunnan työkaluja: saldon, suurimmat lahjoittajat ja liikkeet sekä **I donated** -napin. Kassanhoitajat ja ylläpitäjät saavat myös kortit **This month**, **Pot over 12 weeks** ja **Runway**. Lisäksi heillä on **Needs you** -lista (vahvistettavat lahjoitukset, lähetettävät palkinnot ja laudat, joilla on vielä osallistumismaksuja), yksi kirjanpito suodattimilla **All**, **In**, **Out** ja **Waiting** sekä sivupaneelit **Record a donation**, **Correct the pot** ja **Settings**.',
 
     what: {
       title: 'Mikä se on',
       body: [
         'Kirjanpito, ei lompakko. Anvil ei koskaan pidä hallussaan teidän gp:tänne — se pysyy siellä missä klaani sitä jo säilyttää — joten kassa on merkintä siitä mitä tuli sisään, mitä on luvattu ja mitä on oikeasti annettu. Hyöty on siinä, että lupaus ja maksu ovat kaksi eri riviä.',
-        'Sivu alkaa kolmella luvulla, ja niitä on kolme koska ne vastaavat kolmeen eri kysymykseen:',
+        'Sivu alkaa potilla: yksi iso luku ja palkki, joka jakaa sen kahtia. Lukuja on kolme, koska ne vastaavat kolmeen eri kysymykseen:',
       ],
       rows: [
         {
-          term: 'Confirmed total',
+          term: 'Pidossa',
           body: 'hyväksytyt lahjoitukset ja oikaisut. Mitä klaani on saanut, miinus se mitä se on kirjannut pois.',
         },
         {
-          term: 'Promised',
+          term: 'Voitettu, ei vielä lähetetty',
           body: 'gp, jonka palkinto on vaatinut — voitettu mutta ei vielä lähetetty, plus laudalle varattu potti. Varattua, vaikka se yhä olisi jonkun pankissa.',
         },
         {
-          term: 'Available',
-          body: 'Confirmed total miinus Promised. Ainoa luku, jota vasten uutta palkintoa verrataan, koska vaihtoehto on luvata samat 50m kahdelle voittajalle rahastonhoitajan nukkuessa.',
+          term: 'Vapaana lupaamiseen',
+          body: 'pidossa oleva miinus se, mikä on voitettu mutta ei vielä lähetetty. Sivun iso luku. Ainoa luku, johon uutta palkintoa verrataan, koska vaihtoehto on luvata sama 50 miljoonaa kahdelle voittajalle, kun kassanhoitaja nukkuu.',
         },
       ],
       note: {
@@ -2338,21 +2338,21 @@ const fi: PartialGuideDict = {
       title: 'Gp:n saaminen sisään',
       body: [
         'RuneLite-plugin hoitaa tavallisen reitin automaattisesti: avaa pelin Clan Coffer, niin Anvil kirjaa talletukset ja nostot sen todellisesta kolikkosaldosta. Ensimmäinen vilkaisu on vain lähtötaso — se ei koskaan oleta, että avaaja lahjoitti kaiken mitä siellä jo oli.',
-        'Manuaalinen kirjaus on yhä olemassa kaikelle, mikä tapahtui kun kenelläkään ei ollut pluginia auki. Jäsen ilmoittaa oman lahjoituksensa osoitteessa `/coffer` ja se odottaa että henkilökunta uskoo sen; rahastonhoitaja kirjaa jo saapuneen, ja hänen kirjaamisensa **on** hyväksyntä.',
+        'Manuaaliset kirjaukset ovat tarpeen kaikelle, mikä tapahtui, kun kukaan ei pitänyt lisäosaa auki. Jäsen ilmoittaa oman lahjoituksensa **I donated** -napilla Coffer-sivulla, ja se odottaa, että henkilökunta uskoo sen. Kassanhoitaja kirjaa jo saapuneen lahjoituksen, ja hänen kirjoittamisensa **on** hyväksyntä.',
         'Kummassakin tapauksessa se kirjataan **henkilölle**. Sillä on enemmän väliä kuin miltä kuulostaa: julkisen sivun lahjoittajalista on ainoa kiitos jonka useimmat lahjoittajat koskaan saavat, ja "klaanilta" saapunut gp ei kiitä ketään.',
       ],
       rows: [
         {
           term: 'Avaa kassa pelissä',
-          body: 'Anvil käytössä ja sisäänkirjautuneena (Profile sync → **Sync Clan Coffer** on oletuksena päällä). Vastaava peliviesti kirjaa oman talletuksesi tai nostosi sinulle; tauon jälkeen havaitut muutokset täsmäytetään nimeämättä havaitsijaa. Admin → Coffer näyttää viimeksi nähdyn fyysisen summan ja milloin se nähtiin.',
+          body: 'kun Anvil on käytössä ja kirjauduttu sisään (Profile sync → **Sync Clan Coffer** on oletuksena päällä). Vastaava pelin viesti hyvittää oman talletuksesi tai kassasta pankkiin tehdyn siirron sinulle. Muutokset, jotka näkyvät aukon jälkeen, sovitetaan ilman, että havainnoijaa nimetään. Siirto omaan pankkiisi pysyy Anvilin saldossa, kunnes henkilökunta kirjaa oikean maksun tai kulun. Coffer-sivu näyttää henkilökunnalle viimeisen pelin sisäisen summan ja sen, milloin se nähtiin.',
         },
         {
           term: 'Jäsen ilmoittaa lahjoituksen',
-          body: 'julkiselta kassasivulta, kuvakaappauksen kanssa jos sellainen on. Se saapuu odottavana ja ilmestyy jonoosi. Hyväksyminen on se, mikä tekee siitä oikeaa rahaa.',
+          body: '**I donated** -napilla Coffer-sivulla, ja mukaan voi liittää kuvakaappauksen. Se jää odottamaan ja ilmestyy kohtaan **Needs you**. Vahvistaminen tekee siitä oikeaa rahaa.',
         },
         {
           term: 'Sinä kirjaat sen',
-          body: 'Admin → Coffer → **Record a donation**. Hae listalta kuka sen antoi, laita summa nimen kohdalle, valmis. Myös vieraat voidaan kirjata — joku joka ei ole täysjäsen on silti voinut maksaa kassaan.',
+          body: '**Record a donation** Coffer-sivun yläreunassa avaa sivupaneelin. Hae rosterista, kuka antoi, kirjoita summa hänen nimensä kohdalle, ja valmis. Myös vieraille voi kirjata lahjoituksia. Joku, joka ei ole täysjäsen, on voinut silti maksaa pottiin.',
         },
         {
           term: 'Useampi yhdessä',
@@ -2398,7 +2398,7 @@ const fi: PartialGuideDict = {
         },
         {
           term: 'Moderaattori',
-          body: 'ei mitään näistä. He eivät näe kassasivua lainkaan — rahan kerääminen on rahastonhoitajan työ, eikä pelkkä arvo ole koskaan antanut siihen oikeutta.',
+          body: 'ei mitään tästä. He näkevät Coffer-sivun samalla tavalla kuin jäsen, ilman henkilökunnan työkaluja. Rahan kerääminen on kassanhoitajan työtä, eikä pelkkä arvo ole koskaan antanut sitä oikeutta.',
         },
         {
           term: 'Laudan rahastonhoitaja',
@@ -2411,7 +2411,7 @@ const fi: PartialGuideDict = {
       ],
       note: {
         tag: 'Kerro klaanille, kanavalla',
-        body: 'Osoita **Coffer ledger** Discord-kanavalle kohdassa Admin → Discord → What goes where → **Staff only**, niin jokainen liike julkaistaan sen jättämän saldon kanssa. Se on ainoa syöte ilman varareittiä: jätä tyhjäksi, eikä rahasta julkaista mitään missään. Katso [Anvil Discordissa]({discordGuide}).',
+        body: 'Osoita **Coffer ledger** Discord-kanavaan kohdassa Admin → Settings → Discord → What goes where → **Staff only**. Jokainen liike julkaistaan sen jälkeen jäävän saldon kanssa. Tämä on ainoa syöte ilman varasuunnitelmaa: jos jätät sen tyhjäksi, rahasta ei julkaista mitään missään. Katso [Anvil Discordissa]({discordGuide}).',
       },
     },
 
@@ -2655,7 +2655,7 @@ const fi: PartialGuideDict = {
       rows: [
         {
           term: 'Listalla ei ole Anvil-komentoja',
-          body: 'botti kutsuttiin ilman sen komentoja — se on erillinen oikeus, ja vanhemmat kutsulinkit pyysivät vain toista. Admin ajaa **Invite / re-invite the bot** uudelleen kohdasta Admin → Discord → **Connection**. Se ei poista bottia eikä nollaa mitään. Uusien komentojen ilmestyminen voi kestää jopa tunnin.',
+          body: 'botti kutsuttiin ilman komentojaan. Se on erillinen oikeus, ja vanhemmat kutsulinkit pyysivät vain yhtä. Ylläpitäjä ajaa uudelleen **Invite / re-invite the bot** kohdasta Admin → Settings → Discord → **Connection**. Se ei potkaise bottia eikä nollaa mitään. Uudet komennot voivat kestää tunnin ilmestyä.',
         },
         {
           term: '"The application did not respond"',
@@ -3220,7 +3220,7 @@ const fi: PartialGuideDict = {
     on: {
       title: 'Laita Streaming päälle',
       body: [
-        'Mene kohtaan Admin → **Clan settings** → **Profile** ja laita **Streaming** päälle.',
+        'Mene kohtaan Admin → **Settings** → **Profile** ja kytke **Streaming** päälle.',
         'Vain julkinen klaani voi striimata. Katsojien pitää voida avata tapahtumasivusi, ja yksityinen klaani piilottaa sen heiltä. Klaanista, jolla Streaming on päällä, ei voi tehdä yksityistä ennen kuin laitat sen pois.',
         'Kun se on päällä, yhdistä Twitch-, YouTube- tai Kick-kanavasi heti sen alla.',
       ],
@@ -3240,7 +3240,7 @@ const fi: PartialGuideDict = {
       body: [
         'Katsoja, joka liittyy, on **event player**. Hän pelaa vain sen yhden tapahtuman.',
         'He eivät ole klaanijäseniä eivätkä vieraita. He eivät koskaan päädy klaanilistallesi, eikä heille anneta arvoa.',
-        'Kaikki näin liittyneet näet kohdasta **People** → **Past viewers**.',
+        'Näet kaikki, jotka liittyivät näin, kohdassa **Manage members** → **Past viewers**.',
         'Vakituinen, jonka haluat pitää? **Make guest** hänen rivillään tekee hänestä klaanivieraan, joka voi liittyä mihin tahansa vieraille avoimeen tapahtumaasi, ei vain tähän. **Make a guest a viewer again** muuttaa vieraan takaisin yhden tapahtuman katsojaksi.',
       ],
     },
@@ -3249,7 +3249,7 @@ const fi: PartialGuideDict = {
       title: 'Striimityökalusi',
       body: [
         'Striimaajan työkalut toimivat kuten creator-tilassa: vahvistetut kanavalinkit, **Who can join?** -tarkistukset, OBS-overlay ja `!join` chatissa.',
-        'Klaanitapahtuman overlay-linkit ovat tapahtuman kohdassa **Settings** → **Stream** → **Stream overlay**. `!join` ja overlay-merkki ovat kohdassa **Clan settings** → **Profile** → **Streaming**.',
+        'Klaanitapahtuman overlay-linkit löytyvät tapahtuman kohdasta **Settings** → **Stream** → **Stream overlay**. `!join` ja overlay-merkki ovat kohdassa Admin → **Settings** → **Profile** → **Streaming**.',
         '[Creator-opas]({creatorsGuide}) selittää jokaisen vaihe vaiheelta.',
         'Striimin kohokohdat toimivat täälläkin: kun Twitch tai YouTube on yhdistetty, Anvil klippaa katsojille avoimien tapahtumien isot hetket. `!join` Kick-chatissa on omalla kytkimellään **Kick channel** -laatikossa.',
       ],
@@ -3281,14 +3281,14 @@ const fi: PartialGuideDict = {
       'Mistä Anvil-klaanin jäsenlista tulee, mitä Members, Guests, Roster only, Departed ja Quiet tarkoittavat, miten liittymispyynnöt ja Needs review toimivat, Who can join -kohdan kolme asetusta sekä jonkun poistaminen tai porttikielto.',
     eyebrow: 'Anvil · klaanin henkilökunnalle',
     title: 'Väkesi: jäsenlista, vieraat ja kuka saa liittyä',
-    dek: 'Jokainen kohdassa Admin → **People** on päätynyt sinne yhtä neljästä reitistä: pelin klaanilista nimesi hänet, henkilökunta hyväksyi hänet, klaani päästää kaikki sisään, tai joku lisäsi hänet käsin. Tässä kerrotaan, miten kukin reitti toimii, mitä Roster-välilehti kertoo, ja mitä tarkistaa, kun joku on väärässä paikassa.',
+    dek: 'Kaikki kohdassa Admin → **Manage members** ovat päässeet sinne yhdellä neljästä tavasta: pelin klaanilista nimesi heidät, henkilökunta hyväksyi heidät, klaani päästää kenet tahansa sisään tai joku lisäsi heidät käsin. Tässä kerrotaan, miten kukin toimii, mitä Roster-välilehti kertoo sinulle ja mitä tarkistaa, kun joku on väärässä paikassa.',
     facts: [
       { strong: 'Pelin jäsenlista', rest: 'ainoa automaattinen tapa tulla jäseneksi' },
       { strong: 'Kirjautuminen', rest: 'ei koskaan lisää ketään jäsenlistalle' },
       { strong: 'Kaksi jonoa', rest: 'kahdella eri välilehdellä' },
     ],
     footnote:
-      'Kaikki tässä löytyy kohdasta Admin → **People**. Roster ja Needs review ovat moderaattorin työtä. **Who can join** ja **Staff & roles** ovat vain ylläpitäjille näkyviä välilehtiä. Kuka saa tehdä mitä koko hallintapaneelissa, katso [Henkilökunnan roolit: kuka saa tehdä mitä]({staffGuide}).',
+      'Kaikki täällä on kohdassa Admin → **Manage members**. Roster, Joining ja pisteet **Ranks & points** -välilehdellä ovat moderaattorin työtä. **Guests**-asetukset Joining-välilehdellä, rank-upit ja rank-säännöt **Ranks & points** -välilehdellä sekä **Staff & roles** ovat vain ylläpitäjän. Kaikesta, mitä kukin saa tehdä koko hallintoalueella, katso [Staff roles: who can do what]({staffGuide}).',
 
     roster: {
       title: 'Mistä jäsenlista tulee',
@@ -3337,7 +3337,7 @@ const fi: PartialGuideDict = {
         'Sarake **Source** kertoo, miten kukin paikka sai alkunsa: **Clan sync**, **Added manually** tai **Applied or self-reported**. **Last played** tulee pluginilta, ei jäsenlistan synkronoinnista.',
       note: {
         tag: 'Arvonimi ja rooli ovat eri asioita',
-        body: 'Sirujen vieressä olevat kaksi pudotusvalikkoa suodattavat pelin arvonimen ja sivuston roolin mukaan. Arvonimi on se, minkä peli ilmoittaa. Sivuston roolin asettaa ylläpitäjä kohdassa **Staff & roles**. Kumpikaan ei koskaan aseta toista.',
+        body: 'Kaksi pudotusvalikkoa sirujen vieressä suodattavat pelin sisäisen arvon ja sivuston roolin mukaan. Arvo on sitä, mitä peli raportoi. Sivuston roolin asettaa ylläpitäjä kohdassa **Staff & roles**, tai se tulee säännöstä kohdassa **Ranks & points** → **Roles from in-game ranks**. Sääntö voi antaa sivuston roolin kaikille tietyssä pelin arvossa, joko automaattisesti tai ehdotuksena, jonka ylläpitäjä hyväksyy. Automaattiset roolit peruutetaan, kun arvo laskee tai henkilö lähtee. Käsin annettuja rooleja sääntö ei koskaan muuta, eikä mikään sääntö tee kenestäkään omistajaa.',
       },
     },
 
@@ -3464,7 +3464,7 @@ const fi: PartialGuideDict = {
       'Anvilin klaaniroolit (omistaja, ylläpitäjä, rahastonhoitaja, moderaattori, jäsen), mihin kukin pääsee, miten jostakusta tehdään moderaattori, kuka voi antaa minkäkin roolin, ja yhtä tapahtumaa koskevat tehtävät.',
     eyebrow: 'Anvil · omistajille ja ylläpitäjille',
     title: 'Henkilökunnan roolit: kuka saa tehdä mitä',
-    dek: 'Viisi roolia, jotka asetetaan klaanikohtaisesti kohdassa Admin → People → **Staff & roles**. Rooli täällä ei anna mitään missään muussa klaanissa, eikä kukaan voi antaa omaansa samanarvoista tai korkeampaa roolia. Tämä sivu on koko kartta: mihin kukin rooli pääsee, miten roolin antaa, ja yhtä tapahtumaa koskevat tehtävät.',
+    dek: 'Viisi roolia, asetettuna klaanikohtaisesti kohdassa Admin → Manage members → **Staff & roles**. Tämän roolin antamalla ei ole vaikutusta muissa klaaneissa, eikä kukaan voi antaa roolia omaansa korkeammalle tai samalle tasolle. Tämä sivu on koko kartta: mihin kukin rooli ulottuu, miten sen antaa ja mitkä tehtävät kattavat yhden tapahtuman.',
     facts: [
       { strong: 'Klaanikohtainen', rest: 'rooli täällä ei tarkoita mitään muualla' },
       { strong: 'Omaasi alempi', rest: 'on kaikki, mitä voit antaa' },
@@ -3499,7 +3499,7 @@ const fi: PartialGuideDict = {
         },
       ],
       outro:
-        'Staff & roles -kohdassa roolin alla on kaksi valintaruutua kaikille ylläpitäjää alemmille, myös tavallisille jäsenille. **Can build bingo boards** avaa jokaisen taulun Tiles-välilehden ja Task libraryn. **Can write guides** antaa kirjoittaa klaanin oppaita. Ylläpitäjillä on jo molemmat.',
+        'Roolin alla kohdassa Staff & roles on kaksi ruutua kaikille ylläpitäjän alapuolella oleville, tavalliset jäsenet mukaan lukien. **Can build bingo boards** avaa **Edit**-tilan jokaisen laudan Board-välilehdellä sekä Task library -kirjaston. **Can write guides** antaa oikeuden kirjoittaa klaanin oppaat. Ylläpitäjillä on molemmat jo.',
     },
 
     assign: {
@@ -3507,13 +3507,13 @@ const fi: PartialGuideDict = {
       intro:
         'Hänen täytyy olla kirjautunut Discordilla ja yhdistänyt hahmon, joka on jäsenlistallanne jäsenenä tai vieraana. Sitten:',
       steps: [
-        'Avaa Admin → **People** → **Staff & roles**.',
+        'Avaa Admin → **Manage members** → **Staff & roles**.',
         'Lista avautuu kohtaan **Staff**. Vaihda kohtaan **Members** tai **All accounts** ja hae hänen nimellään.',
         'Valitse sarakkeesta **Role** vaihtoehto **Moderator: newcomers, roster, sign-ups, proofs**. Se tallentuu heti, kun valitset sen.',
         'Jos hänen pitää myös rakentaa tauluja, valitse **Can build bingo boards**.',
       ],
       outro:
-        'Eikö hän ole vielä kirjautunut? Etsi hänen hahmonsa **Roster**-välilehdeltä, avaa sen valikko ja valitse **Set role**. Se tallentaa roolin hahmolle. Hän saa sen, kun hän kirjautuu ensimmäisen kerran ja yhdistää hahmon, tai, jos hän odottaa kohdassa Needs review, kun moderaattori hyväksyy hänet.',
+        'Ei vielä kirjautunut sisään? Etsi hahmo **Roster**-välilehdeltä, avaa valikko ja valitse **Set role**. Se tallentaa roolin hahmoon. Hän saa roolin, kun kirjautuu ensimmäisen kerran ja linkittää hahmon, tai jos hän odottaa Joining-listalla, kun moderaattori hyväksyy hänet. Voit myös antaa pelin sisäisten arvojen jakaa sivuston roolit. Kohdassa **Ranks & points** → **Roles from in-game ranks** sääntö, kuten “kun arvo on Captain tai korkeampi”, voi asettaa **Role on Anvil** -roolin, joko **Give it automatically** tai **Ask me first**. Automaattiset roolit palautuvat, kun arvo laskee tai henkilö lähtee. Käsin annettuja rooleja ei muuteta, eikä mikään sääntö tee kenestäkään omistajaa.',
       note: {
         tag: 'Roolin poistaminen',
         body: 'Aseta rooliksi taas **Member**. Roolin muuttaminen poistaa myös kaikki taulutehtävät, joita hänellä oli tämän klaanin tauluilla (katso vaihe 5), joten lisää ne sen jälkeen uudelleen, jos hänen pitää säilyttää ne.',
@@ -3572,7 +3572,7 @@ const fi: PartialGuideDict = {
         { area: 'Maksut: vahvista (toinen allekirjoitus)', cells: ['Kyllä', 'Kyllä', 'Ei', 'Ei', 'Ei'] },
         { area: 'Discord-asetukset', cells: ['Kyllä', 'Kyllä', 'Ei', 'Ei', 'Ei'] },
         { area: 'Julkaisu Discordiin', cells: ['Kyllä', 'Kyllä', 'Ei', 'Ei', 'Ei'] },
-        { area: 'Klaanin asetukset: Profile, Features, Rules & scoring, Boosts', cells: ['Kyllä', 'Kyllä', 'Ei', 'Ei', 'Ei'] },
+        { area: 'Settings: Profile, Features, Rules & scoring, Boosts', cells: ['Kyllä', 'Kyllä', 'Ei', 'Ei', 'Ei'] },
         { area: 'Tilaus ja laskutus', cells: ['Kyllä', 'Kyllä', 'Ei', 'Ei', 'Ei'] },
         { area: 'Oppaat', cells: ['Kirjoitus', 'Kirjoitus', 'Luku; kirjoitus jos valittu', 'Luku; kirjoitus jos valittu', 'Kirjoitus jos valittu'] },
         { area: 'Toimintaloki', cells: ['Kyllä', 'Kyllä', 'Kyllä', 'Kyllä', 'Ei'] },
@@ -3627,7 +3627,7 @@ const fi: PartialGuideDict = {
         },
         {
           term: 'Raha vaatii kaksi ihmistä',
-          body: 'kun maksu pitää vahvistaa, vahvistuksen on tultava eri ylläpitäjältä kuin siltä, joka merkitsi sen kerätyksi. Montako vahvistusta maksu tarvitsee, nollasta viiteen, asetetaan kohdassa **Clan settings** → **Rules & scoring** → **Fee sign-off**. Ylläpitäjä, joka hoitaa rahaa yksin, voi silti pakottaa maksun suljetuksi erillisellä painikkeella.',
+          body: 'kun maksu tarvitsee vahvistuksen, vahvistuksen on tultava ylläpitäjältä, joka ei ole se, joka merkitsi maksun kerätyksi. Kuinka monta vahvistusta maksu tarvitsee, nollasta viiteen, asetetaan kohdassa Admin → **Settings** → **Rules & scoring** → **Fee sign-off**. Ylläpitäjä, joka on ainoa rahoista huolehtija, voi silti pakottaa maksun suljetuksi erillisellä napilla.',
         },
         {
           term: 'Mitä moderaattori ei voi tehdä',
@@ -3646,7 +3646,7 @@ const fi: PartialGuideDict = {
     log: {
       title: 'Toimintaloki',
       body: [
-        '**Activity log** ylläpitovalikossa listaa uusimmat 200 muutosta, ja jokainen henkilökunnan jäsen voi lukea sen: liittymiset, poistumiset, uudelleennimeämiset ja vahvistukset, omistajuuden siirrot, kapteenien lisäykset ja poistot, ilmoittautumiset hyväksytty tai hylätty, maksut vahvistettu, ominaisuudet kytketty ja asetukset muutettu. **Filter by event type** kaventaa sitä.',
+        '**Activity log**, välilehti kohdassa **Settings**, listaa uusimmat 200 muutosta. Jokainen henkilökunnan jäsen voi lukea sen: liittymiset, lähdöt, nimenmuutokset ja vahvistukset, omistajuuden siirrot, kapteenit lisätty ja poistettu, ilmoittautumiset hyväksytty tai hylätty, maksut vahvistettu, ominaisuudet kytketty ja asetukset muutettu. **Filter by event type** kaventaa listaa.',
         'Myös kaksoiskappaleet siivotaan täällä. **Merge two members** yhdistää kaksoiskappaleen oikeaan, ja **Suspected renames** listaa nimenvaihdot, jotka Anvil huomasi, vahvistettavaksi tai hylättäväksi.',
       ],
     },
@@ -4103,7 +4103,7 @@ const fi: PartialGuideDict = {
       { strong: 'Kerran viikossa', rest: 'boostia voi siirtää' },
     ],
     footnote:
-      'Jäsenet asettavat boostit kohdassa **Settings** → **Profile & look** → **Clan boosts**. Klaanin henkilökunta näkee tason ja sen asetukset kohdassa Admin → **Clan settings** → **Boosts**. Itse Supporter-tasoista: [Anvil Supporter: tasot ja edut]({supporterGuide}).',
+      'Jäsenet asettavat boostit kohdassa **Settings** → **Profile & look** → **Clan boosts**. Klaanin henkilökunta näkee tason ja sen vaihtoehdot kohdassa Admin → **Settings** → **Boosts**. Tasoista itsestään katso [Anvil Supporter: tiers and perks]({supporterGuide}).',
 
     what: {
       title: 'Kenellä on boosteja',
@@ -4161,7 +4161,7 @@ const fi: PartialGuideDict = {
         'Jäsenet näkevät edistymisen klaanin sivulla, esimerkiksi “5 of 8 to Level 2”. Nouseva klaani saa uuden tason heti.',
       note: {
         tag: 'Viikon armonaika',
-        body: 'Kun boostit putoavat tason alle, klaani pitää sen tason edut 7 päivää. Admin → Clan settings → Boosts näyttää, milloin ne päättyvät. Jos jäsenet boostaavat sen takaisin ajoissa, mikään ei muutu.',
+        body: 'Kun boostit putoavat tason alle, klaani säilyttää kyseisen tason edut 7 päivää. Admin → Settings → Boosts näyttää, milloin ne päättyvät. Jos jäsenet boostaavat klaanin takaisin ajoissa, mikään ei muutu.',
       },
     },
 
@@ -4191,7 +4191,7 @@ const fi: PartialGuideDict = {
     colours: {
       title: 'Klaanin nimen värit',
       intro:
-        'Tasolta 1 alkaen klaanin nimi on Anvilin liukuvärissä. Omistajat ja ylläpitäjät voivat valita omat kohdassa Admin → **Clan settings** → **Boosts** → **Clan name colours**:',
+        'Tasosta 1 alkaen klaanin nimi saa Anvilin liukuvärin. Omistajat ja ylläpitäjät voivat valita omat kohdassa Admin → **Settings** → **Boosts** → **Clan name colours**:',
       rows: [
         {
           term: 'Yhdestä neljään väriä',
@@ -4213,7 +4213,7 @@ const fi: PartialGuideDict = {
     staff: {
       title: 'Klaanin henkilökunnalle',
       intro:
-        'Admin → **Clan settings** → **Boosts** on omistajille ja ylläpitäjille. Henkilökunta ei voi asettaa boosteja jäsenten puolesta; jäsenet asettavat omansa.',
+        'Admin → **Settings** → **Boosts** on omistajille ja ylläpitäjille. Henkilökunta ei voi asettaa boosteja jäsenten puolesta. Jäsenet asettavat omansa.',
       rows: [
         {
           term: 'Taso',
@@ -4671,7 +4671,7 @@ const fi: PartialGuideDict = {
       "steps": [
         "Aseta isäntäklaanissa admin- tai sitä korkeampi oikeus ja valitse **Format** arvoon **Clan vs clan**.",
         "Kutsu muut klaanit niiden osoitteella. Tee se luontilomakkeella tai myöhemmin kilpailun **Clans**-sivulla.",
-        "Kutsutun klaanin omistaja tai admin hyväksyy tai hylkää sen **People**-sivulla tai **Events**-listalla. Moderaattori ei voi. Klaanista ei oteta ketään mukaan ennen kuin se hyväksyy.",
+        'Kutsutun klaanin omistaja tai ylläpitäjä hyväksyy tai hylkää kutsun **Manage members** -sivullaan tai **Events**-listassa. Moderaattori ei voi. Kukaan kyseisestä klaanista ei osallistu ennen kuin se hyväksyy.',
         "Hyväksyessään klaani valitsee, kuka kilpailee: joko kaikki sen kokoonpanon **All members** tai sen valitsemat **Selected people**. Sen voi muuttaa myöhemmin samasta kortista.",
       ],
       "body": [

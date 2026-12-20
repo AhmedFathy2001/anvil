@@ -300,11 +300,11 @@ export const en = {
     staff: {
       title: 'If you run the clan',
       body: [
-        '**Let the bot set up your channels.** Go to Admin → Discord → **Set it up for me**. Pick one channel or a few. If another plugin was posting somewhere, tick _Use the same channels_. Nothing moves for your members.',
+        '**Let the bot set up your channels.** Go to Admin → Settings → Discord → **Set it up for me**. Pick one channel or a few. If another plugin was posting somewhere, tick _Use the same channels_. Nothing moves for your members.',
         '**Sync your clan list.** In RuneLite, open the Anvil plugin’s settings. Turn on **Keep the clan roster in sync**. One admin does this once, in game. This replaces any clan list you kept elsewhere.',
         '**Start a Skill or Boss of the Week.** Go to Admin → All events → **+ New event**, and pick Skill of the Week or Boss of the Week. Everyone on the clan list is in it automatically. This replaces competitions you ran elsewhere.',
-        '**Tell your members.** Go to Admin → Discord → **Tell your members** → **Post it**. The bot posts the player steps for you.',
-        '**A week later, clean up.** Go to Admin → Discord → **Remove old webhooks from other plugins**, tick the ones to go, press **Remove … webhooks** and then **Yes, remove them**. After that, nothing can post twice. Press **Keep** on any you want to leave alone.',
+        '**Tell your members.** Go to Admin → Settings → Discord → **Tell your members** → **Post it**. The bot posts the player steps for you.',
+        '**A week later, clean up.** Go to Admin → Settings → Discord → **Remove old webhooks from other plugins**, tick the ones to go, press **Remove … webhooks** and then **Yes, remove them**. After that, nothing can post twice. Press **Keep** on any you want to leave alone.',
       ],
     },
 
@@ -350,7 +350,7 @@ export const en = {
       { strong: '~4 min', rest: 'to a working clan' },
     ],
     footnote:
-      'You can change every one of these later from Admin → **Clan settings**, except the address — that one is worth a moment’s thought now.',
+      'You can change every one of these later from Admin → **Settings**, except the address — that one is worth a moment’s thought now.',
 
     before: {
       title: 'Before you start',
@@ -361,7 +361,7 @@ export const en = {
       ],
       note: {
         tag: 'You will be its owner',
-        body: 'Owner is the one role nobody can take from you, and it goes to whoever creates the clan. Add staff afterwards from Admin → **People** → **Staff & roles**; see [On the rota]({moderatorGuide}).',
+        body: 'Owner is the one role nobody can take from you, and it goes to whoever creates the clan. Add staff afterwards from Admin → **Manage members** → **Staff & roles**; see [On the rota]({moderatorGuide}).',
       },
     },
 
@@ -420,7 +420,7 @@ export const en = {
         },
       ],
       after: [
-        'You can skip the wizard entirely with **Skip setup** and do all of it later from Admin → **Clan settings** and Admin → **Discord**. It exists because the order matters when you have never done it: Discord before channels, members before a board they need to sign up for.',
+        'You can skip the wizard entirely with **Skip setup** and do all of it later from Admin → **Settings** and Admin → **Settings** → **Discord**. It exists because the order matters when you have never done it: Discord before channels, members before a board they need to sign up for.',
       ],
     },
 
@@ -440,7 +440,7 @@ export const en = {
         },
         {
           term: 'By hand',
-          body: 'Admin → **People** → **+ Add Manually** takes names one at a time, for the person on mobile or the official client who cannot run the plugin at all.',
+          body: 'Admin → **Manage members** → **+ Add Manually** takes names one at a time, for the person on mobile or the official client who cannot run the plugin at all.',
         },
       ],
       note: {
@@ -475,7 +475,7 @@ export const en = {
       title: 'Clan boosts',
       body: [
         'Members who pay for Anvil Supporter at **Champion** (one boost) or **Patron** (two) can boost the clan from their own **Settings → Clan boosts**. A boost counts once their seat in the clan is 14 days old, and no more than two count from one person.',
-        'You see where you stand on Admin → **Clan settings** → **Boosts**: the clan’s level, how many boosts are counting and how many more the next level needs. Level 1 takes 3 boosts, Level 2 takes 8 and Level 3 takes 15. If boosts fall below a level, its perks stay for a week first.',
+        'You see where you stand on Admin → **Settings** → **Boosts**: the clan’s level, how many boosts are counting and how many more the next level needs. Level 1 takes 3 boosts, Level 2 takes 8 and Level 3 takes 15. If boosts fall below a level, its perks stay for a week first.',
         'Level 1 puts a **Boosted** badge on your clan page, Clan Hall card and in search, lists you above unboosted clans in the Clan Hall and gives your name a gradient. Level 2 adds a spot in the Clan Hall’s Featured row, plays your animated banner and unlocks a **Recruiting line**: one sentence, up to 140 characters, shown to visitors. Level 3 adds a Spotlight at the top of the Clan Hall and one **Recruitment post in the Anvil Discord** a month, up to 500 characters, sent once with **Post to the Anvil Discord**, with a link to your clan page and nobody pinged.',
       ],
       note: {
@@ -511,7 +511,7 @@ export const en = {
       { strong: 'Opt-in', rest: 'every feed is off until you point it somewhere' },
     ],
     footnote:
-      'Everything here lives on Admin → **Discord**: the quick setup at the top, then **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands and Post without a bot.',
+      'Everything here lives on Admin → **Settings** → **Discord**: the quick setup at the top, then **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands and Post without a bot.',
 
     bot: {
       title: 'One bot, already built',
@@ -562,7 +562,7 @@ export const en = {
       steps: [
         {
           term: 'Invite the bot',
-          body: 'Admin → **Discord** → **Connect your Discord server** (or **Add Anvil to Discord**). Discord asks which server to add Anvil to and sends you back here, so you cannot add it to the wrong one by accident. Later, **Invite / re-invite the bot** is under **More settings → Connection**.',
+          body: 'Admin → **Settings** → **Discord** → **Connect your Discord server** (or **Add Anvil to Discord**). Discord asks which server to add Anvil to and sends you back here, so you cannot add it to the wrong one by accident. Later, **Invite / re-invite the bot** is under **More settings → Connection**.',
         },
         {
           term: 'Set the server ID',
@@ -582,7 +582,7 @@ export const en = {
       title: 'Set up webhooks',
       body: [
         'Anvil posts through **webhooks**, one per channel, and every one of them is optional. Nothing posts anywhere until you point a feed at a channel — a fresh clan is silent by design rather than by accident.',
-        'With the Anvil bot in your server, **Set it up for me** at the top of **Admin → Discord** makes the channels and points every feed at them. To do it by hand, open **More settings → What goes where** and start with the **Catch-all channel** on **Clan & events**, then the **In-game catch-all** on **In-game (plugin)**: pick a channel from the dropdown and it saves. Without the bot, open that Discord channel’s **Edit Channel → Integrations → Webhooks**, create one, copy its URL, choose **Paste a webhook…** in the dropdown, paste it and press **Save**. A webhook URL can post to its channel, so treat it like a password; if it leaks, delete it in Discord and create a new one. **Test**, and **Add another** to rotate busy posts between two webhooks, are under **Post without a bot**.',
+        'With the Anvil bot in your server, **Set it up for me** at the top of **Admin → Settings → Discord** makes the channels and points every feed at them. To do it by hand, open **More settings → What goes where** and start with the **Catch-all channel** on **Clan & events**, then the **In-game catch-all** on **In-game (plugin)**: pick a channel from the dropdown and it saves. Without the bot, open that Discord channel’s **Edit Channel → Integrations → Webhooks**, create one, copy its URL, choose **Paste a webhook…** in the dropdown, paste it and press **Save**. A webhook URL can post to its channel, so treat it like a password; if it leaks, delete it in Discord and create a new one. **Test**, and **Add another** to rotate busy posts between two webhooks, are under **Post without a bot**.',
       ],
       feeds: [
         {
@@ -611,7 +611,7 @@ export const en = {
     roles: {
       title: 'Roles and nicknames',
       body: [
-        'Both syncs are off until you enable them under **Admin → Discord → Roles & nicknames**, and both are driven by the roster. Turn on **Enable Discord role sync**, leave **Auto-match in-game rank → Discord role by name** on, select any general **Member roles** and **Guest roles**, save, then press **Sync roles & nicknames now**. Roles go to people who signed in to Anvil with Discord. A member who has not signed in only gets roles if you also turn on **Also match members by Discord nickname**, which is off to start in each clan. The sync report names anyone it could not resolve.',
+        'Both syncs are off until you enable them under **Admin → Settings → Discord → Roles & nicknames**, and both are driven by the roster. Turn on **Enable Discord role sync**, leave **Auto-match in-game rank → Discord role by name** on, select any general **Member roles** and **Guest roles**, save, then press **Sync roles & nicknames now**. Roles go to people who signed in to Anvil with Discord. A member who has not signed in only gets roles if you also turn on **Also match members by Discord nickname**, which is off to start in each clan. The sync report names anyone it could not resolve.',
       ],
       ways: [
         {
@@ -657,7 +657,7 @@ export const en = {
     modes: {
       title: 'Leagues, Deadman and other modes',
       body: [
-        'Leagues, Deadman, hardcore and other modes run on their own worlds with their own characters. Their posts are always labelled and never count toward boards or competitions. They have their own tab: **Admin → Discord → What goes where → Game modes**. A mode appears there the first time a member plays it.',
+        'Leagues, Deadman, hardcore and other modes run on their own worlds with their own characters. Their posts are always labelled and never count toward boards or competitions. They have their own tab: **Admin → Settings → Discord → What goes where → Game modes**. A mode appears there the first time a member plays it.',
         'Each mode has a switch and a **To** channel. Turn on **Send game-mode posts to their own channels** to use those channels; leave it off and every mode posts to the normal channels, still labelled. The **Posts** button on a mode’s row lists every kind it sends — the usual ones and the mode’s own events — each with its own switch.',
         'Under that list, **Custom thresholds** make a mode post less than the main game. **Post drops rarer than 1 in…** (at least 2) and **Post drops worth at least (gp)** (at least 1,000) set their own floors (blank = same as the main game), then press **Save drop thresholds**: always-post items still post, but drops that only count for their value don’t. **Use its own level milestones** posts a level-up only if it matches both sets of rules.',
       ],
@@ -684,7 +684,7 @@ export const en = {
       title: 'Drop thresholds',
       body: [
         'Anvil starts at **1m gp** or **1 in 1,000**. A drop posts when it meets either one. Nobody can set their own numbers below those, and 0 switches one off.',
-        'Set your clan’s defaults under **Admin → Discord → What goes where → Drops**: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** and **Require both**. Turn on **Require both** and a drop must meet the value **and** the rarity.',
+        'Set your clan’s defaults under **Admin → Settings → Discord → What goes where → Drops**: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** and **Require both**. Turn on **Require both** and a drop must meet the value **and** the rarity.',
         'Each character follows the default of the clan it is a member of, and Anvil’s default if it has none. Players can pick their own numbers in **Settings**. It shows **Using clan default** or **Custom**, and **Reset** goes back.',
         '**Hard floor: never post drops more common than 1 in…** is the strict one. Members can’t go looser than it in your clan’s channels. Their own webhooks can.',
       ],
@@ -716,7 +716,7 @@ export const en = {
       ],
       note: {
         tag: 'Admins only, with the bot',
-        body: 'It posts as Anvil’s bot, so connect your server first. Moderators don’t see it. It is the **Post to Discord** switch under **Clan settings → Features**; switched off, it leaves the menu.',
+        body: 'It posts as Anvil’s bot, so connect your server first. Moderators don’t see it. It is the **Post to Discord** switch under **Admin → Settings → Features**; switched off, it leaves the menu.',
       },
     },
 
@@ -1183,7 +1183,7 @@ export const en = {
     dek: 'The whole path, in the order you’ll actually walk it: get {clanName} configured, get the roster in, build a board, draft teams, start the thing, and hand out the prizes. Roughly an evening’s work for a first bingo — minutes for the second.',
     facts: [
       { strong: '5 steps', rest: 'on the setup checklist' },
-      { strong: '7 formats', rest: 'to build a board from' },
+      { strong: 'Bingo to battleship', rest: 'and every format between' },
       { strong: '1 button', rest: 'to sync the clan roster' },
     ],
     footnote:
@@ -1192,7 +1192,7 @@ export const en = {
     access: {
       title: 'Who can do what',
       intro:
-        'Everyone signs in with Discord — there are no passwords. The first admin is the owner, whoever created the clan; after that, an admin promotes people from **People → Staff & roles**. Roles stack downward: everything a moderator can do, a treasurer and an admin can do too.',
+        'Everyone signs in with Discord — there are no passwords. The first admin is the owner, whoever created the clan; after that, an admin promotes people from **Manage members → Staff & roles**. Roles stack downward: everything a moderator can do, a treasurer and an admin can do too.',
       rows: [
         {
           term: 'Admin',
@@ -1220,7 +1220,7 @@ export const en = {
     setup: {
       title: 'Name the clan, connect Discord',
       intro:
-        '**Settings → Finish setup** is a short wizard (it stays in the menu until you finish or skip it), and the dashboard keeps a five-step checklist until it’s done: name the clan, connect Discord, load your members, create an event, add tiles. Status is computed from real data, so a step only ticks when it’s genuinely finished.',
+        'A new clan opens on a short setup page, and **To do** keeps its five-step checklist until it’s done: name the clan, connect the plugin, prove the clan is yours, bring your members in, create your first event. Status is computed from real data, so a step only ticks when it’s genuinely finished. Discord is optional and sits under **Settings** → **Discord** whenever you want it.',
       discord:
         'For Discord you have two routes, and they compose: give Anvil a **bot** and it can create webhooks, sync roles and nicknames, and build private team channels for you; give it a single **webhook URL** and it can post announcements and nothing else. Start with the webhook if you want to be live in two minutes, add the bot when you want the automation.',
       permsNote: {
@@ -1247,8 +1247,8 @@ export const en = {
       title: 'Get your roster in',
       body: [
         'Clan membership comes from one place: an in-game roster sync. Install the [Anvil RuneLite plugin]({pluginGuide}) on an _admin’s_ account, open your in-game clan window, and press the **Anvil** button in its title bar. That pushes your actual in-game clan list to the site in one click.',
-        'Signing in, linking a character or playing with the plugin never puts anyone on the roster. If the plugin sees someone playing in your in-game clan before the roster has them, it files a join request; anyone else can ask with **Apply** on your clan page. Staff answer requests on **People → Joining**, and the **Guests** settings there decide whether people wait for a yes, get a guest seat straight away, or cannot ask at all. That’s deliberate: nobody joins your clan by typing its name. The whole picture is in [Your people]({peopleGuide}).',
-        'You can also add someone by hand from **People → + Add Manually**, and sign them up to an event on their behalf with **Add member** on the event’s **Sign-ups** page when they can’t reach the site.',
+        'Signing in, linking a character or playing with the plugin never puts anyone on the roster. If the plugin sees someone playing in your in-game clan before the roster has them, it files a join request; anyone else can ask with **Apply** on your clan page. Staff answer requests on **Manage members → Joining**, and the **Guests** settings there decide whether people wait for a yes, get a guest seat straight away, or cannot ask at all. That’s deliberate: nobody joins your clan by typing its name. The whole picture is in [Your people]({peopleGuide}).',
+        'You can also add someone by hand from **Manage members → + Add Manually**, and sign them up to an event on their behalf with **Add member** on the event’s **Sign-ups** page when they can’t reach the site.',
       ],
     },
 
@@ -1263,7 +1263,7 @@ export const en = {
         showdown: {
           label: 'Showdown',
           blurb:
-            'Tiles stay hidden until their scheduled moment — set each reveal time on the Tiles tab. Points-scored, DMM All Stars style.',
+            'Tiles stay hidden until their scheduled moment. Set each reveal time on the **Board** tab, in **Edit**. Points-scored, DMM All Stars style.',
         },
         luckydraw: {
           label: 'Lucky draw',
@@ -1293,13 +1293,13 @@ export const en = {
     tiles: {
       title: 'Fill the board',
       body: [
-        'The event’s **Tiles** tab is where a board becomes a bingo. Each tile is one _kind_ of task, and the kind decides what the plugin watches for: a drop, a boss kill-count, skill XP, an NPC kill, a timed clear, an achievement diary, a Combat Achievement, a collection-log unlock, a PvP kill, an inventory gain, or a deathless run. Manual tiles — the ones a human verifies from a screenshot — are always an option too.',
+        'The event’s **Board** tab, switched to **Edit**, is where a board becomes a bingo. Each tile is one _kind_ of task, and the kind decides what the plugin watches for: a drop, a boss kill-count, skill XP, an NPC kill, a timed clear, an achievement diary, a Combat Achievement, a collection-log unlock, a PvP kill, an inventory gain, or a deathless run. Manual tiles — the ones a human verifies from a screenshot — are always an option too.',
         'For a full board, author in bulk: export the sheet, fill it in a spreadsheet, and import it back. CSV and .xlsx both round-trip, and rows map to positions, so you can rewrite a whole 25-tile grid in one paste.',
       ],
       rows: [
         {
           term: 'Difficulty tiers',
-          body: 'point values map to named bands (easy → elite). Edit the bands in **Clan settings → Rules & scoring → Difficulty & balance** if your clan grades differently.',
+          body: 'point values map to named bands (easy → elite). Edit the bands in **Admin → Settings → Rules & scoring → Difficulty & balance** if your clan grades differently.',
         },
         {
           term: 'Balance auditor',
@@ -1673,7 +1673,7 @@ export const en = {
     title: 'Building a board that tracks itself',
     dek: 'A tile is a promise that something will be noticed. This is what each kind can actually see, how to write two hundred of them without losing your evening, and the handful of mistakes that fail quietly — the tile just never fires, and nobody finds out until day four.',
     facts: [
-      { strong: '15 kinds', rest: 'one per tile, never mixed' },
+      { strong: 'One kind', rest: 'per tile, and it decides what counts' },
       { strong: '1000 tiles', rest: 'per board, by spreadsheet' },
       { strong: 'Silent', rest: 'is how a bad tile fails' },
     ],
@@ -1792,12 +1792,12 @@ export const en = {
     bulk: {
       title: 'Author in bulk, not in the browser',
       body: [
-        'Clicking out a 25-tile grid is fine. Clicking out a 200-task Point Hunt board is not, and neither is proof-reading it afterwards. The Tiles tab has a round trip built for exactly this.',
+        'Clicking out a 25-tile grid is fine. Clicking out a 200-task Point Hunt board is not, and neither is proof-reading it afterwards. **Edit** on the Board tab has a round trip built for exactly this.',
       ],
       steps: [
-        '**Tiles** tab → **Add tiles** → **Download spreadsheet** on the event. You get an .xlsx of the board as it stands, with dropdowns, the item list and the column instructions on their own sheets.',
+        '**Board** tab → **Edit** → **Add tiles** → **Download spreadsheet** on the event. You get an .xlsx of the board as it stands, with dropdowns, the item list and the column instructions on their own sheets.',
         'Edit it. One row per tile; row order is tile order.',
-        '**Upload CSV / Excel** on the same tab. Only the **Tiles** sheet is read.',
+        '**Upload CSV or Excel** in the same place. Only the **Tiles** sheet is read.',
       ],
       rules: [
         {
@@ -1864,7 +1864,7 @@ export const en = {
       body: [
         'On a points-scored board every tile carries its own value, and those values map onto named difficulty bands — easy through elite — which you can edit under **Rules & scoring** if your clan grades differently. The band is what players read; the number is what scores.',
         'Mark a tile **optional** and it stops counting toward the board total, which is how you add stretch goals without making a blackout impossible.',
-        'When the board is full, run the **balance auditor** from the Tiles tab. It checks the structure and the effort spread and tells you where the board is lopsided — a category nobody can finish, a tier that is worth far more per hour than its neighbours — before players find those things for you and route around them.',
+        'When the board is full, run the **balance auditor** from the Board tab, in **Edit**. It checks the structure and the effort spread and tells you where the board is lopsided — a category nobody can finish, a tier that is worth far more per hour than its neighbours — before players find those things for you and route around them.',
       ],
     },
 
@@ -1932,7 +1932,7 @@ export const en = {
       title: 'Tile race tracks',
       intro: 'On a tile race board you build a track instead of a grid. Tiles sit on numbered steps, and a team moves along them.',
       body: [
-        'Open **Tiles** and use the **Route** section. Pick a template (**Diamond** is the default), add your tiles to the steps and press **Save roads**. Every tile you link must sit on the next step.',
+        'Open the **Board** tab in **Edit** and use the **Route** section. Pick a template (**Diamond** is the default), add your tiles to the steps and press **Save roads**. Every tile you link must sit on the next step.',
         'Roads can split and merge, but there is one finish. At a fork you choose whether finishing a tile sets the road, or the captain picks it and locks it in. The full list of choices, and what players see, is in [Formats, and how tiles open]({formatsGuide}).',
       ],
     },
@@ -2059,12 +2059,12 @@ export const en = {
   formats: {
     metaTitle: 'Formats and how tiles open — Anvil',
     metaDescription:
-      'The seven event formats, the five ways tiles can open, and the scoring modifiers — what each one does to how an event feels to play.',
+      'Every event format, the five ways tiles can open, and the scoring modifiers — what each one does to how an event feels to play.',
     eyebrow: 'Anvil · for clan staff',
     title: 'Formats, and how tiles open',
     dek: 'Two decisions shape an event more than every tile in it: what shape the board is, and how tiles become playable. They are independent — any format can use any reveal policy — and together they are the difference between a week-long grind and a nightly race.',
     facts: [
-      { strong: '7 formats', rest: 'the shape of the board' },
+      { strong: 'Every format', rest: 'the shape of the board' },
       { strong: '5 policies', rest: 'how tiles open' },
       { strong: '3 modifiers', rest: 'what a completion is worth' },
     ],
@@ -2077,7 +2077,7 @@ export const en = {
         'The format decides how the board is scored and what the create form asks you for next. Everything else on this page composes on top of it.',
       note: {
         tag: 'Fixed grid or task list',
-        body: 'A **classic** board is a true square, so “N of 5” means exactly 25 tiles and the count can never change. Everything else is a task list of any length, which is also the only kind of board a bulk spreadsheet import can grow. If you are generating a hundred tasks, that decision is made here.',
+        body: 'A **classic** board is a fixed grid, square or another shape, so its size is set by the shape you pick. Everything else is a task list of any length, which is also the only kind of board a bulk spreadsheet import can grow. If you are generating a hundred tasks, that decision is made here.',
       },
     },
 
@@ -2092,7 +2092,7 @@ export const en = {
         },
         {
           term: 'Scheduled',
-          body: 'each tile carries its own reveal time, set on the Tiles tab, and goes live as that time passes. A tile-of-the-hour board: it sets the tempo for you and needs the times authored up front.',
+          body: 'each tile carries its own reveal time, set on the **Board** tab in **Edit**, and goes live as that time passes. A tile-of-the-hour board: it sets the tempo for you and needs the times authored up front.',
         },
         {
           term: 'Interval',
@@ -2154,7 +2154,7 @@ export const en = {
         { term: 'Bank early finishes', body: 'off by default, so only tiles open on a team’s road count. Turn it on and a finish on a tile the team hasn’t reached yet is kept. It completes when the road gets there. It never skips a team ahead or opens anything early.' },
       ],
       steps: [
-        'Open the event’s **Tiles** page and find **Route**.',
+        'Open the event’s **Board** tab, switch to **Edit** and find **Route**.',
         'Pick a **Route template** and press **Apply template**. **Diamond** is the default: one start, two roads, one finish. **Two roads**, **Braid**, **Straight line** and **Free** (no links) are there too.',
         'Choose **How a team’s road is set at a fork**: by achievement, or choose and lock in.',
         'Add or move steps with **+ Empty step before**, **Move step earlier/later** and **Remove step**, then press **Save roads**.',
@@ -2192,12 +2192,12 @@ export const en = {
       { strong: '1 row', rest: 'per person paid' },
     ],
     footnote:
-      'Fees and payouts are the treasurer’s surface. A treasurer can do everything a moderator can, plus this; a plain moderator does not see the fees pages at all.',
+      'Fees and payouts are the treasurer’s surface, and they live on the clan’s **Coffer** page. A treasurer can do everything a moderator can, plus this; a plain moderator never sees the fee tools at all.',
 
     set: {
       title: 'Setting the fee',
       body: [
-        'The entry fee lives on the event, set when you create it or edited from its **Sign-ups** tab. A fee of nothing is a perfectly good answer — plenty of events run on a host-added pool alone.',
+        'The entry fee lives on the event, set when you create it or changed later under the event’s **Settings** → **Sign-ups and prizes** → **Entry fee**. A fee of nothing is a perfectly good answer — plenty of events run on a host-added pool alone.',
         'Two settings decide what the fee actually means, and they are easy to skip past:',
       ],
       rows: [
@@ -2225,7 +2225,7 @@ export const en = {
       body: [
         'Fees are collected the way your clan already collects money — in game, in Discord, however you do it. Anvil’s job starts the moment it arrives: somebody with staff access marks it **paid**, and that stamps who says they took it and when.',
         'Players have a say too. A member can report who they paid and attach a screenshot, which is what turns “I definitely paid” into a record with two ends. When the player’s report and the collector’s claim name different people, that is a dispute the site can show you rather than one you find out about in an argument.',
-        'Chasing is one button: **Remind unpaid** on Admin → **Fees** sends a Discord DM to everyone on that event who still owes.',
+        'Chasing is one button. Every board still holding entry fees shows under **Needs you** on the **Coffer** page, and **Remind unpaid** there sends a Discord DM to everyone on that event who still owes. When the event is done, **Close out** settles what was collected and writes off what never came in.',
       ],
       note: {
         tag: 'The proof is deleted on purpose',
@@ -2237,7 +2237,7 @@ export const en = {
       title: 'The second signature',
       body: [
         'A fee sits at **collected** until a _different_ staff member confirms it arrived. Whoever handled the money cannot also be the person who signs off that it turned up — that is the whole control, and it is why the site refuses a collector’s own confirmation rather than merely discouraging it.',
-        'How many signatures a fee needs is a clan setting (**Clan settings → Rules & scoring → Fee sign-off**), from zero to five. Zero exists for a real reason: in a clan where the treasurer _is_ the owner, there is nobody else to sign, and “34 fees waiting on a second signature” becomes a queue that can never be cleared and permanently the loudest thing on the dashboard. At zero, marking a fee paid **is** the sign-off.',
+        'How many signatures a fee needs is a clan setting (**Admin → Settings → Rules & scoring → Fee sign-off**), from zero to five. Zero exists for a real reason: in a clan where the treasurer _is_ the owner, there is nobody else to sign, and “34 fees waiting on a second signature” becomes a queue that can never be cleared and permanently the loudest thing on the dashboard. At zero, marking a fee paid **is** the sign-off.',
         'Set it to one — the default — if you have two people. Set it to zero if you honestly do not, and set it higher only if your clan has both the staff and the reason.',
       ],
     },
@@ -2287,31 +2287,31 @@ export const en = {
     title: 'The clan coffer',
     dek: 'Most clans keep their gp in somebody’s bank and their record of it in somebody’s memory. The coffer is one pot with a line for every movement — who gave it, what it was promised to, and who actually sent it.',
     facts: [
-      { strong: '3 numbers', rest: 'held, committed, free to promise' },
+      { strong: '3 numbers', rest: 'free to promise, won but not sent, held' },
       { strong: '3 ways out', rest: 'weeklies, mission tiles, a board’s pool' },
       { strong: 'Treasurer', rest: 'or admin — never rank alone' },
     ],
     footnote:
-      'Everything here is Admin → **Coffer**, except the prize ladders, which live on the thing being paid for. The public half is `/coffer`: the balance, the top donors and the recent movements, for members.',
+      'Everything here is on one page, **Coffer** in the menu, except the prize ladders, which live on the thing being paid for. Members see the same page without the staff tools: the balance, the top donors and the movements, and an **I donated** button. Treasurers and admins also get cards for **This month**, **Pot over 12 weeks** and **Runway**, a **Needs you** list (donations to confirm, prizes to send, boards still holding entry fees), one ledger with **All**, **In**, **Out** and **Waiting** filters, and side panels for **Record a donation**, **Correct the pot** and **Settings**.',
 
     what: {
       title: 'What it is',
       body: [
         'A ledger, not a wallet. Anvil never holds your gp — it stays wherever your clan already keeps it — so the coffer is the record of what came in, what has been promised and what has actually been handed over. Its usefulness is that the promise and the payment are two different lines.',
-        'The page leads with three numbers, and they are three because they answer three different questions:',
+        'The page leads with the pot: one big number and a bar that splits it in two. They are three numbers because they answer three different questions:',
       ],
       rows: [
         {
-          term: 'Confirmed total',
+          term: 'Held',
           body: 'approved donations and adjustments. What the clan has been given, minus what it has written off.',
         },
         {
-          term: 'Promised',
+          term: 'Won, not sent yet',
           body: 'gp a prize has claimed — won but not yet sent, plus any pool set aside for a board. Spoken for, even if it is still in somebody’s bank.',
         },
         {
-          term: 'Available',
-          body: 'the confirmed total minus what is promised. The only number a new prize is checked against, because the alternative is promising the same 50m to two winners while a treasurer is asleep.',
+          term: 'Free to promise',
+          body: 'what is held minus what is won but not sent. The big number on the page. The only number a new prize is checked against, because the alternative is promising the same 50m to two winners while a treasurer is asleep.',
         },
       ],
       note: {
@@ -2324,21 +2324,21 @@ export const en = {
       title: 'Getting gp in',
       body: [
         'The RuneLite plugin handles the ordinary route automatically: open the in-game Clan Coffer and Anvil records deposits and coffer-to-bank transfers from its real coin balance. Deposits fund the ledger; banking coins only changes custody and does not mark them spent. The first look is only a baseline — it never pretends the person who opened it donated everything already inside.',
-        'Manual records remain for anything that happened while nobody had the plugin open. A member reports their own donation from `/coffer` and it waits for staff to believe it; a treasurer records one that already arrived, and their typing it **is** the approval.',
+        'Manual records remain for anything that happened while nobody had the plugin open. A member reports their own donation with **I donated** on the Coffer page and it waits for staff to believe it; a treasurer records one that already arrived, and their typing it **is** the approval.',
         'Either way it is credited to a **person**. That matters more than it looks: the top-donor list on the public page is the only thanks most donors ever get, and gp that arrives as “the clan” thanks nobody.',
       ],
       rows: [
         {
           term: 'Open the coffer in game',
-          body: 'with Anvil enabled and signed in (Profile sync → **Sync Clan Coffer** is on by default). A matching game message credits your own deposit or coffer-to-bank transfer to you; changes seen after a gap are reconciled without naming the observer. A transfer to your bank stays in the Anvil balance until staff record an actual payout or spend. Admin → Coffer shows the last physical amount and when it was seen.',
+          body: 'with Anvil enabled and signed in (Profile sync → **Sync Clan Coffer** is on by default). A matching game message credits your own deposit or coffer-to-bank transfer to you; changes seen after a gap are reconciled without naming the observer. A transfer to your bank stays in the Anvil balance until staff record an actual payout or spend. The Coffer page shows staff the last in-game amount and when it was seen.',
         },
         {
           term: 'A member reports one',
-          body: 'from the public coffer page, with a screenshot if they have one. It lands pending and shows up in your queue. Approving it is what makes it real money.',
+          body: 'with **I donated** on the Coffer page. It lands pending and shows up under **Needs you**. Confirming it is what makes it real money.',
         },
         {
           term: 'You record one',
-          body: 'Admin → Coffer → **Record a donation**. Search the roster for who gave it, put an amount against their name, done. Guests can be credited too — somebody who is not a full member can still have paid into the pot.',
+          body: '**Record a donation** at the top of the Coffer page opens a side panel. Search the roster for who gave it, put an amount against their name, done. Guests can be credited too — somebody who is not a full member can still have paid into the pot.',
         },
         {
           term: 'Several people together',
@@ -2386,7 +2386,7 @@ export const en = {
         },
         {
           term: 'A moderator',
-          body: 'none of it. They will not see the coffer page at all — collecting money is the treasurer’s job, and rank alone has never conferred it.',
+          body: 'none of it. They see the Coffer page the way a member does, with no staff tools. Collecting money is the treasurer’s job, and rank alone has never conferred it.',
         },
         {
           term: 'A board treasurer',
@@ -2399,7 +2399,7 @@ export const en = {
       ],
       note: {
         tag: 'Tell the clan, in a channel',
-        body: 'Point the **Coffer ledger** at a Discord channel under Admin → Discord → What goes where → **Staff only** and every movement posts with the balance it leaves behind. It is the one feed with no fallback: leave it blank and nothing about the money is posted anywhere. See [Anvil in Discord]({discordGuide}).',
+        body: 'Point the **Coffer ledger** at a Discord channel under Admin → Settings → Discord → What goes where → **Staff only** and every movement posts with the balance it leaves behind. It is the one feed with no fallback: leave it blank and nothing about the money is posted anywhere. See [Anvil in Discord]({discordGuide}).',
       },
     },
 
@@ -2644,7 +2644,7 @@ export const en = {
       rows: [
         {
           term: 'No Anvil commands in the list',
-          body: 'the bot was invited without its commands — that is a separate permission, and older invite links only asked for one. An admin re-runs **Invite / re-invite the bot** from Admin → Discord → **Connection**. It doesn’t kick the bot or reset anything. Newly added commands can take up to an hour to appear.',
+          body: 'the bot was invited without its commands — that is a separate permission, and older invite links only asked for one. An admin re-runs **Invite / re-invite the bot** from Admin → Settings → Discord → **Connection**. It doesn’t kick the bot or reset anything. Newly added commands can take up to an hour to appear.',
         },
         {
           term: '“The application did not respond”',
@@ -3218,7 +3218,7 @@ export const en = {
     on: {
       title: 'Turn on Streaming',
       body: [
-        'Go to Admin → **Clan settings** → **Profile** and turn on **Streaming**.',
+        'Go to Admin → **Settings** → **Profile** and turn on **Streaming**.',
         'Only a public clan can stream. Viewers have to open your event page, and a private clan hides it from them. A clan with Streaming on can’t go private until you turn it off.',
         'Once it is on, connect your Twitch, YouTube or Kick channel right below it.',
       ],
@@ -3238,7 +3238,7 @@ export const en = {
       body: [
         'A viewer who joins is an **event player**. They play that one event.',
         'They are not clan members and not guests. They never land on your clan list, and they get no rank.',
-        'You can see everyone who joined this way under **People** → **Past viewers**.',
+        'You can see everyone who joined this way under **Manage members** → **Past viewers**.',
         'A regular you want to keep? **Make guest** on their row turns them into a clan guest, so they can join any of your events open to guests, not just this one. **Make a guest a viewer again** turns a guest back into a viewer of one event.',
       ],
     },
@@ -3247,7 +3247,7 @@ export const en = {
       title: 'Your stream tools',
       body: [
         'The streamer tools work the same as in a creator space: verified channel links, **Who can join?** checks, the OBS overlay and `!join` in chat.',
-        'The overlay links for a clan event are in the event’s **Settings** → **Stream** → **Stream overlay**. `!join` and the overlay mark are under **Clan settings** → **Profile** → **Streaming**.',
+        'The overlay links for a clan event are in the event’s **Settings** → **Stream** → **Stream overlay**. `!join` and the overlay mark are under Admin → **Settings** → **Profile** → **Streaming**.',
         'The [creator guide]({creatorsGuide}) explains each one step by step.',
         'Stream highlights work here too: with Twitch or YouTube connected, Anvil clips the big moments of events open to viewers. `!join` in Kick chat has its own switch in the **Kick channel** box.',
       ],
@@ -3279,14 +3279,14 @@ export const en = {
       'Where an Anvil clan’s roster comes from, what Members, Guests, Roster only, Departed and Quiet mean, how join requests and the Joining tab work, the Guests settings, and removing or banning someone.',
     eyebrow: 'Anvil · for clan staff',
     title: 'Your people: roster, guests and who can join',
-    dek: 'Everyone under Admin → **People** got there one of four ways: the in-game clan list named them, staff approved them, the clan lets anyone in, or somebody added them by hand. This is how each one works, what the Roster tab is telling you, and what to check when someone is in the wrong place.',
+    dek: 'Everyone under Admin → **Manage members** got there one of four ways: the in-game clan list named them, staff approved them, the clan lets anyone in, or somebody added them by hand. This is how each one works, what the Roster tab is telling you, and what to check when someone is in the wrong place.',
     facts: [
       { strong: 'In-game roster', rest: 'the only automatic way to become a member' },
       { strong: 'Signing in', rest: 'never puts anyone on the roster' },
       { strong: 'Two queues', rest: 'on two different tabs' },
     ],
     footnote:
-      'Everything here is under Admin → **People**. Roster, Joining and Points are moderator work. The **Guests** settings on Joining, Rank-ups and **Staff & roles** are admin-only. For who can do what across the whole admin area, see [Staff roles: who can do what]({staffGuide}).',
+      'Everything here is under Admin → **Manage members**. Roster, Joining and the points on **Ranks & points** are moderator work. The **Guests** settings on Joining, the rank-ups and rank rules on **Ranks & points**, and **Staff & roles** are admin-only. For who can do what across the whole admin area, see [Staff roles: who can do what]({staffGuide}).',
 
     roster: {
       title: 'Where the roster comes from',
@@ -3335,7 +3335,7 @@ export const en = {
         'The **Source** column says how each seat started: **Clan sync**, **Added manually**, or **Applied or self-reported**. **Last played** comes from the plugin, not from the roster sync.',
       note: {
         tag: 'Rank and role are different things',
-        body: 'The two dropdowns beside the chips filter by in-game rank and by site role. The rank is whatever the game reports. The site role is what an admin sets under **Staff & roles**. One never sets the other.',
+        body: 'The two dropdowns beside the chips filter by in-game rank and by site role. The rank is whatever the game reports. The site role is set by an admin under **Staff & roles**, or by a rule under **Ranks & points** → **Roles from in-game ranks**. A rule can give a site role to everyone at an in-game rank, either automatically or as a suggestion an admin approves. Automatic ones are taken back when the rank drops or the person leaves. Roles given by hand are never changed by a rule, and no rule makes anyone owner.',
       },
     },
 
@@ -3462,7 +3462,7 @@ export const en = {
       'The clan roles on Anvil (owner, admin, treasurer, moderator, member), what each one can reach, how to make someone a moderator, who can grant which role, and the jobs that cover one event.',
     eyebrow: 'Anvil · for owners and admins',
     title: 'Staff roles: who can do what',
-    dek: 'Five roles, set per clan under Admin → People → **Staff & roles**. A role here gives nothing in any other clan, and nobody can hand out a role at or above their own. This page is the whole map: what each role reaches, how to give one out, and the jobs that cover a single event.',
+    dek: 'Five roles, set per clan under Admin → Manage members → **Staff & roles**. A role here gives nothing in any other clan, and nobody can hand out a role at or above their own. This page is the whole map: what each role reaches, how to give one out, and the jobs that cover a single event.',
     facts: [
       { strong: 'Per clan', rest: 'a role here means nothing elsewhere' },
       { strong: 'Below your own', rest: 'is all you can grant' },
@@ -3497,7 +3497,7 @@ export const en = {
         },
       ],
       outro:
-        'Two boxes sit under the role on Staff & roles, for anyone below admin, plain members included. **Can build bingo boards** opens the Tiles tab of every board and the Task library. **Can write guides** lets them write the clan’s guides. Admins have both already.',
+        'Two boxes sit under the role on Staff & roles, for anyone below admin, plain members included. **Can build bingo boards** opens **Edit** on the Board tab of every board, and the Task library. **Can write guides** lets them write the clan’s guides. Admins have both already.',
     },
 
     assign: {
@@ -3505,13 +3505,13 @@ export const en = {
       intro:
         'They need to have signed in with Discord and linked a character that is on your roster, as a member or a guest. Then:',
       steps: [
-        'Open Admin → **People** → **Staff & roles**.',
+        'Open Admin → **Manage members** → **Staff & roles**.',
         'The list opens on **Staff**. Switch to **Members** or **All accounts** and search for their name.',
         'In the **Role** column, pick **Moderator: newcomers, roster, sign-ups, proofs**. It saves as soon as you pick it.',
         'If they should build boards too, tick **Can build bingo boards**.',
       ],
       outro:
-        'Not signed in yet? Find their character on the **Roster** tab, open its menu and choose **Set role**. That saves the role against the character. They get it the first time they sign in and link it, or, if they are waiting on Joining, when a moderator approves them.',
+        'Not signed in yet? Find their character on the **Roster** tab, open its menu and choose **Set role**. That saves the role against the character. They get it the first time they sign in and link it, or, if they are waiting on Joining, when a moderator approves them. You can also let in-game ranks hand out site roles. Under **Ranks & points** → **Roles from in-game ranks**, a rule like “when rank is Captain or higher” can set a **Role on Anvil**, either **Give it automatically** or **Ask me first**. Automatic roles go back when the rank drops or the person leaves, roles you gave by hand are never changed, and no rule makes anyone owner.',
       note: {
         tag: 'Taking it away',
         body: 'Set the role back to **Member**. Changing someone’s role also removes any board jobs they had on this clan’s boards (see step 5), so add those again afterwards if they should keep them.',
@@ -3570,7 +3570,7 @@ export const en = {
         { area: 'Fees: confirm (the second signature)', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },
         { area: 'Discord settings', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },
         { area: 'Post to Discord', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },
-        { area: 'Clan settings: Profile, Features, Rules & scoring, Boosts', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },
+        { area: 'Settings: Profile, Features, Rules & scoring, Boosts', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },
         { area: 'Plan and billing', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },
         { area: 'Guides', cells: ['Write', 'Write', 'Read; write if ticked', 'Read; write if ticked', 'Write if ticked'] },
         { area: 'Activity log', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
@@ -3625,7 +3625,7 @@ export const en = {
         },
         {
           term: 'Money takes two people',
-          body: 'when a fee needs confirming, the confirmation has to come from an admin other than whoever marked it collected. How many confirmations a fee needs, from zero to five, is set under **Clan settings** → **Rules & scoring** → **Fee sign-off**. An admin who is the only one handling money can still force a fee closed, with a separate button.',
+          body: 'when a fee needs confirming, the confirmation has to come from an admin other than whoever marked it collected. How many confirmations a fee needs, from zero to five, is set under Admin → **Settings** → **Rules & scoring** → **Fee sign-off**. An admin who is the only one handling money can still force a fee closed, with a separate button.',
         },
         {
           term: 'What a moderator cannot do',
@@ -3645,7 +3645,7 @@ export const en = {
     log: {
       title: 'The activity log',
       body: [
-        '**Activity log** in the admin menu lists the newest 200 changes, and every staff member can read it: joins, leaves, renames and verifications, ownership transfers, captains made and removed, sign-ups approved or turned down, fees confirmed, features switched and settings changed. **Filter by event type** narrows it.',
+        '**Activity log**, a tab under **Settings**, lists the newest 200 changes, and every staff member can read it: joins, leaves, renames and verifications, ownership transfers, captains made and removed, sign-ups approved or turned down, fees confirmed, features switched and settings changed. **Filter by event type** narrows it.',
         'It is also where duplicates get tidied. **Merge two members** folds a duplicate into the real one, and **Suspected renames** lists name changes Anvil spotted for you to confirm or reject.',
       ],
     },
@@ -4087,7 +4087,7 @@ export const en = {
       { strong: 'Once a week', rest: 'a boost can move' },
     ],
     footnote:
-      'Members place boosts under **Settings** → **Profile & look** → **Clan boosts**. Clan staff see the level and its options under Admin → **Clan settings** → **Boosts**. For the tiers themselves, see [Anvil Supporter: tiers and perks]({supporterGuide}).',
+      'Members place boosts under **Settings** → **Profile & look** → **Clan boosts**. Clan staff see the level and its options under Admin → **Settings** → **Boosts**. For the tiers themselves, see [Anvil Supporter: tiers and perks]({supporterGuide}).',
 
     what: {
       title: 'Who has boosts',
@@ -4145,7 +4145,7 @@ export const en = {
         'Members see the progress on the clan’s page, for example “5 of 8 to Level 2”. A clan that rises gets the new level at once.',
       note: {
         tag: 'A week of grace',
-        body: 'When boosts fall below a level, the clan keeps that level’s perks for 7 days. Admin → Clan settings → Boosts shows when they end. If members boost it back in time, nothing changes.',
+        body: 'When boosts fall below a level, the clan keeps that level’s perks for 7 days. Admin → Settings → Boosts shows when they end. If members boost it back in time, nothing changes.',
       },
     },
 
@@ -4175,7 +4175,7 @@ export const en = {
     colours: {
       title: 'The clan’s name colours',
       intro:
-        'From Level 1 the clan’s name wears Anvil’s gradient. Owners and admins can choose their own under Admin → **Clan settings** → **Boosts** → **Clan name colours**:',
+        'From Level 1 the clan’s name wears Anvil’s gradient. Owners and admins can choose their own under Admin → **Settings** → **Boosts** → **Clan name colours**:',
       rows: [
         {
           term: 'One to four colours',
@@ -4197,7 +4197,7 @@ export const en = {
     staff: {
       title: 'For clan staff',
       intro:
-        'Admin → **Clan settings** → **Boosts** is for owners and admins. Staff cannot place boosts for members; members place their own.',
+        'Admin → **Settings** → **Boosts** is for owners and admins. Staff cannot place boosts for members; members place their own.',
       rows: [
         {
           term: 'The level',
@@ -4643,7 +4643,7 @@ export const en = {
       steps: [
         'As an admin or higher in the host clan, set **Format** to **Clan vs clan**.',
         'Invite the other clans by their address. Do it on the create form, or later on the competition’s **Clans** page.',
-        'The invited clan’s owner or admin accepts or declines on their **People** page or **Events** list. A moderator can’t. Nobody from that clan is entered until it accepts.',
+        'The invited clan’s owner or admin accepts or declines on their **Manage members** page or **Events** list. A moderator can’t. Nobody from that clan is entered until it accepts.',
         'When it accepts, it chooses who races: **All members** of its roster, or **Selected people** it picks. It can change this later from the same card.',
       ],
       body: [

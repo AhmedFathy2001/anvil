@@ -292,11 +292,11 @@ const fr: PartialGuideDict = {
     staff: {
       title: 'Si tu diriges le clan',
       body: [
-        '**Laisse le bot configurer tes salons.** Va dans Admin → Discord → **Set it up for me**. Choisis un salon ou plusieurs. Si un autre plugin publiait quelque part, coche _Use the same channels_. Rien ne change pour tes membres.',
+        '**Laisse le bot configurer tes canaux.** Va dans Admin → Settings → Discord → **Set it up for me**. Choisis un canal ou plusieurs. Si un autre plugin publiait quelque part, coche _Use the same channels_. Rien ne bouge pour tes membres.',
         '**Synchronise la liste du clan.** Dans RuneLite, ouvre les réglages du plugin Anvil. Active **Keep the clan roster in sync**. Un admin le fait une seule fois, en jeu. Cela remplace toute liste de clan tenue ailleurs.',
         '**Lance un Skill ou Boss of the Week.** Va dans Admin → All events → **+ New event**, puis choisis Skill of the Week ou Boss of the Week. Toute la liste du clan y participe automatiquement. Cela remplace les compétitions organisées ailleurs.',
-        '**Préviens tes membres.** Va dans Admin → Discord → **Tell your members** → **Post it**. Le bot publie les étapes pour les joueurs à ta place.',
-        '**Une semaine plus tard, fais le ménage.** Va dans Admin → Discord → **Remove old webhooks from other plugins**, coche ceux à supprimer, appuie sur **Remove … webhooks** puis sur **Yes, remove them**. Après ça, plus rien ne peut être publié en double. Appuie sur **Keep** pour ceux que tu veux laisser tranquilles.',
+        '**Préviens tes membres.** Va dans Admin → Settings → Discord → **Tell your members** → **Post it**. Le bot publie les étapes pour les joueurs à ta place.',
+        '**Une semaine plus tard, fais le ménage.** Va dans Admin → Settings → Discord → **Remove old webhooks from other plugins**, coche ceux à supprimer, appuie sur **Remove … webhooks** puis sur **Yes, remove them**. Ensuite, plus rien ne peut publier deux fois. Appuie sur **Keep** pour ceux que tu veux garder.',
       ],
     },
 
@@ -349,7 +349,7 @@ const fr: PartialGuideDict = {
         rest: 'jusqu’à un clan qui fonctionne',
       },
     ],
-    footnote: 'Vous pourrez tout modifier plus tard depuis Admin → **Clan settings**, sauf l’adresse — celle-là mérite d’y réfléchir maintenant.',
+    footnote: 'Tu pourras tout modifier plus tard dans Admin → **Settings**, sauf l’adresse — celle-là mérite un moment de réflexion dès maintenant.',
     before: {
       title: 'Avant de commencer',
       body: [
@@ -359,7 +359,7 @@ const fr: PartialGuideDict = {
       ],
       note: {
         tag: 'Vous en serez le propriétaire',
-        body: 'Propriétaire est le seul rôle que personne ne peut vous retirer, et il revient à qui crée le clan. Ajoutez du staff ensuite depuis Admin → **People** → **Staff & roles** ; voir [Dans la rotation]({moderatorGuide}).',
+        body: 'Owner est le seul rôle que personne ne peut te retirer, et il revient à celui qui crée le clan. Ajoute le staff ensuite depuis Admin → **Manage members** → **Staff & roles** ; voir [On the rota]({moderatorGuide}).',
       },
     },
     create: {
@@ -413,7 +413,7 @@ const fr: PartialGuideDict = {
         },
       ],
       after: [
-        'Vous pouvez sauter l’assistant entièrement avec **Skip setup** et tout faire plus tard depuis Admin → **Clan settings** et Admin → **Discord**. Il existe parce que l’ordre compte quand on ne l’a jamais fait : Discord avant les salons, les membres avant un tableau auquel ils doivent s’inscrire.',
+        'Tu peux sauter l’assistant entièrement avec **Skip setup** et tout faire plus tard depuis Admin → **Settings** et Admin → **Settings** → **Discord**. Il existe parce que l’ordre compte quand on n’a jamais fait la procédure : Discord avant les canaux, les membres avant un board pour lequel ils doivent s’inscrire.',
       ],
     },
     members: {
@@ -432,7 +432,7 @@ const fr: PartialGuideDict = {
         },
         {
           term: 'À la main',
-          body: 'Admin → **People** → **+ Add Manually** accepte les noms un par un, pour la personne sur mobile ou sur le client officiel qui ne peut pas du tout faire tourner le plugin.',
+          body: 'Admin → **Manage members** → **+ Add Manually** ajoute les noms un par un, pour la personne sur mobile ou sur le client officiel qui ne peut pas du tout faire tourner le plugin.',
         },
       ],
       note: {
@@ -464,7 +464,7 @@ const fr: PartialGuideDict = {
       title: 'Boosts de clan',
       body: [
         'Les membres qui paient Anvil Supporter au palier **Champion** (un boost) ou **Patron** (deux) peuvent booster le clan depuis leurs propres **Settings → Clan boosts**. Un boost compte une fois que leur place dans le clan a 14 jours, et pas plus de deux ne comptent pour une même personne.',
-        'Vous voyez où vous en êtes dans Admin → **Clan settings** → **Boosts** : le niveau du clan, combien de boosts comptent et combien il en faut encore pour le niveau suivant. Le niveau 1 demande 3 boosts, le niveau 2 en demande 8 et le niveau 3, 15. Si les boosts passent sous un niveau, ses avantages restent encore une semaine.',
+        'Tu vois où en est le clan dans Admin → **Settings** → **Boosts** : le niveau du clan, le nombre de boosts comptés et ceux qui manquent pour le niveau suivant. Le niveau 1 demande 3 boosts, le niveau 2 en demande 8 et le niveau 3 en demande 15. Si les boosts passent sous un niveau, ses avantages restent une semaine avant de disparaître.',
         'Le niveau 1 met un badge **Boosted** sur la page de votre clan, sur sa carte du Clan Hall et dans la recherche, vous place au-dessus des clans non boostés dans le Clan Hall et donne un dégradé à votre nom. Le niveau 2 ajoute une place dans la rangée Featured du Clan Hall, fait jouer votre bannière animée et débloque une ligne de recrutement (**Recruiting line**) : une phrase, jusqu’à 140 caractères, montrée aux visiteurs. Le niveau 3 ajoute un Spotlight en haut du Clan Hall et une annonce de recrutement par mois sur le Discord d’Anvil (**Recruitment post in the Anvil Discord**), jusqu’à 500 caractères, envoyée une seule fois avec **Post to the Anvil Discord**, avec un lien vers la page de votre clan et sans mentionner personne.',
       ],
       note: {
@@ -513,7 +513,7 @@ const fr: PartialGuideDict = {
         rest: 'chaque flux est coupé tant que vous ne le dirigez pas',
       },
     ],
-    footnote: 'Tout ceci se trouve dans Admin → **Discord** : la configuration rapide en haut, puis **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands et Post without a bot.',
+    footnote: 'Tout ceci se trouve dans Admin → **Settings** → **Discord** : la configuration rapide en haut, puis **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands et Post without a bot.',
     bot: {
       title: 'Un bot, déjà construit',
       body: [
@@ -561,7 +561,7 @@ const fr: PartialGuideDict = {
       steps: [
         {
           term: 'Inviter le bot',
-          body: 'Admin → **Discord** → **Connect your Discord server** (ou **Add Anvil to Discord**). Discord vous demande sur quel serveur ajouter Anvil et vous renvoie ici, vous ne pouvez donc pas l’ajouter au mauvais par accident. Plus tard, **Invite / re-invite the bot** se trouve sous **More settings → Connection**.',
+          body: 'Admin → **Settings** → **Discord** → **Connect your Discord server** (ou **Add Anvil to Discord**). Discord demande à quel serveur ajouter Anvil et te renvoie ici, donc tu ne peux pas l’ajouter au mauvais par erreur. Plus tard, **Invite / re-invite the bot** se trouve sous **More settings → Connection**.',
         },
         {
           term: 'Renseigner l’identifiant du serveur',
@@ -580,7 +580,7 @@ const fr: PartialGuideDict = {
       title: 'Configurer les webhooks',
       body: [
         'Anvil publie via des **webhooks**, un par salon, et chacun est facultatif. Rien n’est publié nulle part tant que vous ne dirigez pas un flux vers un salon — un clan tout neuf est silencieux à dessein, pas par accident.',
-        'Avec le bot Anvil sur votre serveur, **Set it up for me**, en haut de **Admin → Discord**, crée les salons et y dirige chaque flux. Pour le faire à la main, ouvrez **More settings → What goes where** et commencez par le **Catch-all channel** de l’onglet **Clan & events**, puis le **In-game catch-all** de l’onglet **In-game (plugin)** : choisissez un salon dans la liste déroulante et c’est enregistré. Sans le bot, ouvrez dans ce salon Discord **Modifier le salon → Intégrations → Webhooks**, créez-en un, copiez son URL, choisissez **Paste a webhook…** dans la liste déroulante, collez-la et appuyez sur **Save**. Une URL de webhook peut publier dans son salon : traitez-la comme un mot de passe ; si elle fuit, supprimez-la dans Discord et recréez-en une. **Test**, et **Add another** pour répartir les publications chargées entre deux webhooks, se trouvent sous **Post without a bot**.',
+        'Avec le bot Anvil sur ton serveur, **Set it up for me** en haut de **Admin → Settings → Discord** crée les canaux et fait pointer chaque flux vers eux. Pour le faire à la main, ouvre **More settings → What goes where** et commence par le **Catch-all channel** sous **Clan & events**, puis le **In-game catch-all** sous **In-game (plugin)** : choisis un canal dans la liste et c’est enregistré. Sans le bot, ouvre **Edit Channel → Integrations → Webhooks** de ce canal Discord, crée-en un, copie son URL, choisis **Paste a webhook…** dans la liste, colle-la et appuie sur **Save**. Une URL de webhook peut publier dans son canal, traite-la comme un mot de passe ; si elle fuite, supprime-la dans Discord et crée-en une nouvelle. **Test**, et **Add another** pour alterner les publications entre deux webhooks, se trouvent sous **Post without a bot**.',
       ],
       feeds: [
         {
@@ -612,7 +612,7 @@ const fr: PartialGuideDict = {
     roles: {
       title: 'Rôles et pseudos',
       body: [
-        'Les deux synchronisations sont coupées jusqu’à leur activation sous **Admin → Discord → Roles & nicknames**, et toutes deux suivent la liste des membres. Activez **Enable Discord role sync**, laissez **Auto-match in-game rank → Discord role by name** activé, choisissez au besoin des **Member roles** et **Guest roles** généraux, enregistrez, puis appuyez sur **Sync roles & nicknames now**. Les rôles vont aux personnes ayant ouvert une session Anvil avec Discord. Un membre qui ne s’est pas connecté ne reçoit des rôles que si vous activez aussi **Also match members by Discord nickname**, désactivée au départ dans chaque clan. Le rapport de synchronisation nomme quiconque n’a pas pu être identifié.',
+        'Les deux synchros sont désactivées tant que tu ne les actives pas sous **Admin → Settings → Discord → Roles & nicknames**, et les deux sont pilotées par la liste de membres. Active **Enable Discord role sync**, laisse **Auto-match in-game rank → Discord role by name** activé, sélectionne les **Member roles** et **Guest roles** généraux de ton choix, enregistre, puis appuie sur **Sync roles & nicknames now**. Les rôles vont aux personnes connectées à Anvil avec Discord. Un membre qui ne s’est pas connecté ne reçoit des rôles que si tu actives aussi **Also match members by Discord nickname**, désactivé au départ dans chaque clan. Le rapport de synchro nomme ceux qu’il n’a pas pu identifier.',
       ],
       ways: [
         {
@@ -655,7 +655,7 @@ const fr: PartialGuideDict = {
     modes: {
       title: 'Leagues, Deadman et autres modes',
       body: [
-        'Leagues, Deadman, hardcore et les autres modes tournent sur leurs propres mondes, avec leurs propres personnages. Leurs posts sont toujours étiquetés et ne comptent jamais pour les tableaux ni pour les compétitions. Ils ont leur propre onglet : **Admin → Discord → What goes where → Game modes**. Un mode y apparaît la première fois qu’un membre y joue.',
+        'Leagues, Deadman, hardcore et les autres modes tournent sur leurs propres mondes avec leurs propres personnages. Leurs publications sont toujours étiquetées et ne comptent jamais pour les boards ou les compétitions. Elles ont leur propre onglet : **Admin → Settings → Discord → What goes where → Game modes**. Un mode y apparaît dès qu’un membre y joue pour la première fois.',
         'Chaque mode a un interrupteur et un canal **To**. Activez **Send game-mode posts to their own channels** pour utiliser ces canaux ; si vous le laissez désactivé, chaque mode publie dans les canaux habituels, toujours étiqueté. Le bouton **Posts** sur la ligne d’un mode liste tous les types qu’il envoie, les habituels comme les événements propres au mode, chacun avec son propre interrupteur.',
         'Sous cette liste, **Custom thresholds** permet à un mode de publier moins que le jeu principal. **Post drops rarer than 1 in…** (au moins 2) et **Post drops worth at least (gp)** (au moins 1,000) fixent leurs propres seuils (vide = identique au jeu principal). Appuyez ensuite sur **Save drop thresholds** : les objets toujours publiés le restent, mais les drops qui ne comptent que par leur valeur ne le sont plus. **Use its own level milestones** ne publie un passage de niveau que s’il respecte les deux jeux de règles.',
       ],
@@ -685,7 +685,7 @@ const fr: PartialGuideDict = {
       ],
       note: {
         tag: 'Admins seulement, avec le bot',
-        body: 'Il publie en tant que bot d’Anvil, connectez donc d’abord votre serveur. Les modérateurs ne le voient pas. C’est l’interrupteur **Post to Discord** sous **Clan settings → Features** ; désactivé, il disparaît du menu.',
+        body: 'Il publie en tant que bot d’Anvil, donc connecte d’abord ton serveur. Les modérateurs ne le voient pas. C’est l’interrupteur **Post to Discord** sous **Admin → Settings → Features** ; désactivé, il quitte le menu.',
       },
     },
     quiet: {
@@ -720,7 +720,7 @@ const fr: PartialGuideDict = {
       title: 'Seuils de drop',
       body: [
         'Anvil démarre à **1m gp** ou **1 in 1,000**. Un drop est publié dès qu’il atteint l’un des deux. Personne ne peut fixer des valeurs inférieures à celles-ci, et 0 désactive un seuil.',
-        'Définissez les valeurs par défaut de votre clan dans **Admin → Discord → What goes where → Drops** : **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** et **Require both**. Activez **Require both** et un drop doit atteindre la valeur **and** la rareté.',
+        'Règle les valeurs par défaut de ton clan sous **Admin → Settings → Discord → What goes where → Drops** : **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** et **Require both**. Active **Require both** et un drop doit atteindre la valeur **et** la rareté.',
         'Chaque personnage suit la valeur par défaut du clan dont il est membre, et celle d’Anvil s’il n’en a pas. Les joueurs peuvent choisir leurs propres valeurs dans **Settings**. Il affiche **Using clan default** ou **Custom**, et **Reset** revient en arrière.',
         '**Hard floor: never post drops more common than 1 in…** est la règle stricte. Les membres ne peuvent pas aller au-delà dans les canaux de votre clan. Leurs propres webhooks, si.',
       ],
@@ -1202,7 +1202,7 @@ const fr: PartialGuideDict = {
     dek: 'Tout le chemin, dans l’ordre où vous le parcourrez vraiment : configurer {clanName}, faire entrer la liste des membres, construire une grille, drafter les équipes, lancer le tout, et distribuer les prix. Environ une soirée de travail pour le premier bingo — quelques minutes pour le deuxième.',
     facts: [
       { strong: '5 étapes', rest: 'dans la liste de configuration' },
-      { strong: '7 formats', rest: 'pour construire une grille' },
+      { strong: 'Du bingo au battleship', rest: 'et tout ce qui se trouve entre' },
       { strong: '1 bouton', rest: 'pour synchroniser la liste des membres' },
     ],
     footnote:
@@ -1211,7 +1211,7 @@ const fr: PartialGuideDict = {
     access: {
       title: 'Qui peut faire quoi',
       intro:
-        'Tout le monde se connecte avec Discord — il n’y a pas de mots de passe. Le premier admin est le propriétaire, celui qui a créé le clan ; ensuite, un admin promeut les autres depuis **People → Staff & roles**. Les rôles s’empilent vers le bas : tout ce qu’un modérateur peut faire, un trésorier et un admin le peuvent aussi.',
+        'Tout le monde se connecte avec Discord — il n’y a pas de mots de passe. Le premier admin est le propriétaire, c’est-à-dire celui qui a créé le clan ; ensuite, un admin promeut des personnes depuis **Manage members → Staff & roles**. Les rôles s’empilent vers le bas : tout ce qu’un modérateur peut faire, un trésorier et un admin peuvent aussi le faire.',
       rows: [
         {
           term: 'Admin',
@@ -1239,7 +1239,7 @@ const fr: PartialGuideDict = {
     setup: {
       title: 'Nommer le clan, relier Discord',
       intro:
-        '**Settings → Finish setup** est un court assistant (il reste dans le menu jusqu’à ce que vous le terminiez ou le passiez), et le tableau de bord garde une liste de cinq étapes jusqu’à ce qu’elle soit faite : nommer le clan, relier Discord, charger vos membres, créer un événement, ajouter des cases. Le statut est calculé à partir de données réelles, donc une étape ne se coche que lorsqu’elle est vraiment terminée.',
+        'Un nouveau clan s’ouvre sur une page de configuration courte, et **To do** garde sa checklist en cinq étapes jusqu’à ce qu’elle soit terminée : nommer le clan, connecter le plugin, prouver que le clan est à toi, faire venir tes membres, créer ton premier événement. Le statut est calculé à partir de données réelles, donc une étape ne se coche que lorsqu’elle est vraiment terminée. Discord est facultatif et se trouve sous **Settings** → **Discord** quand tu le souhaites.',
       discord:
         'Pour Discord vous avez deux voies, et elles se combinent : donnez un **bot** à Anvil et il pourra créer des webhooks, synchroniser rôles et surnoms, et construire des salons d’équipe privés ; donnez-lui une simple **URL de webhook** et il pourra publier des annonces et rien d’autre. Commencez par le webhook si vous voulez être en ligne en deux minutes, ajoutez le bot quand vous voulez l’automatisation.',
       permsNote: {
@@ -1266,8 +1266,8 @@ const fr: PartialGuideDict = {
       title: 'Faire entrer votre liste de membres',
       body: [
         'L’appartenance au clan vient d’un seul endroit : une synchronisation de la liste depuis le jeu. Installez [le plugin RuneLite d’Anvil]({pluginGuide}) sur le compte d’un _admin_, ouvrez la fenêtre de clan en jeu et appuyez sur le bouton **Anvil** de sa barre de titre. Cela pousse votre véritable liste de clan depuis le jeu vers le site en un clic.',
-        'Se connecter, relier un personnage ou jouer avec le plugin n’inscrit jamais personne sur la liste. Si le plugin voit quelqu’un jouer dans votre clan en jeu avant que la liste ne l’ait, il fait une demande d’adhésion ; n’importe qui d’autre peut demander avec **Apply** sur la page de votre clan. Le staff répond aux demandes en haut de **People → Roster**, et **People → Who can join** décide si les gens attendent un oui, reçoivent tout de suite une place d’invité ou ne peuvent pas demander du tout. C’est délibéré : personne ne rejoint votre clan en tapant son nom. Le tableau complet est dans [Vos membres]({peopleGuide}).',
-        'Vous pouvez aussi ajouter quelqu’un à la main depuis **People → + Add Manually**, et l’inscrire à un événement en son nom avec **Add member** sur la page **Sign-ups** de l’événement quand il ne peut pas accéder au site.',
+        'Se connecter, lier un personnage ou jouer avec le plugin ne met jamais personne sur la liste de membres. Si le plugin voit quelqu’un jouer dans ton clan en jeu alors que la liste ne le contient pas encore, il crée une demande d’adhésion ; tout autre joueur peut demander avec **Apply** sur la page de ton clan. Le staff répond aux demandes sur **Manage members → Joining**, et les réglages **Guests** là-bas décident si les gens attendent un oui, reçoivent tout de suite une place d’invité ou ne peuvent pas demander. C’est voulu : personne ne rejoint ton clan en tapant son nom. Le tableau complet est dans [Your people]({peopleGuide}).',
+        'Tu peux aussi ajouter quelqu’un à la main depuis **Manage members → + Add Manually**, et l’inscrire à un événement à sa place avec **Add member** sur la page **Sign-ups** de l’événement, quand il ne peut pas accéder au site.',
       ],
     },
 
@@ -1291,7 +1291,7 @@ const fr: PartialGuideDict = {
         showdown: {
           label: 'Showdown',
           blurb:
-            'Les cases restent cachées jusqu’à leur horaire prévu — réglez chaque révélation dans l’onglet Tiles. Aux points, dans l’esprit DMM All Stars.',
+            'Les tuiles restent cachées jusqu’à leur moment prévu. Règle chaque heure de révélation dans l’onglet **Board**, en **Edit**. Score en points, façon DMM All Stars.',
         },
         luckydraw: {
           label: 'Tirage au sort',
@@ -1321,13 +1321,13 @@ const fr: PartialGuideDict = {
     tiles: {
       title: 'Remplir la grille',
       body: [
-        'L’onglet **Tiles** de l’événement est l’endroit où un tableau devient un bingo. Chaque case est un _type_ de tâche, et le type détermine ce que le plugin surveille : un drop, un compteur de kills de boss, de l’XP de compétence, un kill de PNJ, un temps à battre, un achievement diary, un Combat Achievement, un déblocage du collection log, un kill PvP, un gain d’objet, ou une run sans mort. Les cases manuelles — celles qu’un humain valide à partir d’une capture — sont toujours possibles aussi.',
+        'L’onglet **Board** de l’événement, passé en **Edit**, est l’endroit où un board devient un bingo. Chaque case est un _type_ de tâche, et ce type détermine ce que le plugin surveille : un drop, un compteur de kills de boss, de l’XP de compétence, un kill de PNJ, un clear chronométré, un journal de succès, un Combat Achievement, un objet du journal de collection, un kill PvP, un gain d’inventaire ou un run sans mort. Les cases manuelles — celles qu’un humain vérifie sur une capture d’écran — sont aussi toujours possibles.',
         'Pour une grille complète, créez en masse : exportez la feuille, remplissez-la dans un tableur, et réimportez-la. CSV et .xlsx font l’aller-retour, et les lignes suivent les positions, vous pouvez donc réécrire une grille entière de 25 cases en un seul collage.',
       ],
       rows: [
         {
           term: 'Niveaux de difficulté',
-          body: 'les valeurs en points correspondent à des paliers nommés (easy → elite). Modifiez les paliers dans **Clan settings → Rules & scoring → Difficulty & balance** si votre clan classe autrement.',
+          body: 'les valeurs en points correspondent à des paliers nommés (easy → elite). Modifie les paliers dans **Admin → Settings → Rules & scoring → Difficulty & balance** si ton clan note autrement.',
         },
         {
           term: 'Vérificateur d’équilibre',
@@ -1699,7 +1699,7 @@ const fr: PartialGuideDict = {
     title: 'Construire une grille qui se suit toute seule',
     dek: 'Une case est la promesse que quelque chose sera remarqué. Voici ce que chaque type peut réellement voir, comment en écrire deux cents sans y perdre votre soirée, et la poignée d’erreurs qui échouent en silence — la case ne se déclenche tout simplement jamais, et personne ne s’en aperçoit avant le quatrième jour.',
     facts: [
-      { strong: '15 types', rest: 'un par case, jamais mélangés' },
+      { strong: 'Un seul type', rest: 'par case, et c’est lui qui décide de ce qui compte' },
       { strong: '1000 cases', rest: 'par grille, par tableur' },
       { strong: 'En silence', rest: 'c’est ainsi qu’une mauvaise case échoue' },
     ],
@@ -1800,12 +1800,12 @@ const fr: PartialGuideDict = {
     bulk: {
       title: 'Créez-les en masse, pas dans le navigateur',
       body: [
-        'Cliquer une grille de 25 cases, ça va. Cliquer une grille Point Hunt de 200 tâches, non, et la relire ensuite non plus. L’onglet Tiles a un aller-retour prévu exactement pour ça.',
+        'Cliquer une grille de 25 cases, ça va. Cliquer un board Point Hunt de 200 tâches, non, et le relire ensuite non plus. **Edit** dans l’onglet Board offre un aller-retour conçu exactement pour cela.',
       ],
       steps: [
-        '**Tiles** → **Add tiles** → **Download spreadsheet** sur l’événement. Vous obtenez un .xlsx de la grille telle qu’elle est, avec listes déroulantes, liste d’objets et consignes de colonnes sur leurs propres feuilles.',
+        'Onglet **Board** → **Edit** → **Add tiles** → **Download spreadsheet** sur l’événement. Tu obtiens un .xlsx du board tel qu’il est, avec les listes déroulantes, la liste des objets et les instructions des colonnes sur leurs propres feuilles.',
         'Modifiez-le. Une ligne par case ; l’ordre des lignes est l’ordre des cases.',
-        '**Upload CSV / Excel** dans le même onglet. Seule la feuille **Tiles** est lue.',
+        '**Upload CSV or Excel** au même endroit. Seule la feuille **Tiles** est lue.',
       ],
       rules: [
         {
@@ -1872,7 +1872,7 @@ const fr: PartialGuideDict = {
       body: [
         'Sur une grille aux points, chaque case porte sa propre valeur, et ces valeurs correspondent à des paliers de difficulté nommés — easy à elite — que vous pouvez modifier dans **Rules & scoring** si votre clan classe autrement. Le palier est ce que lisent les joueurs ; le chiffre est ce qui compte.',
         'Marquez une case **optional** et elle cesse de compter dans le total de la grille — c’est ainsi qu’on ajoute des objectifs bonus sans rendre un blackout impossible.',
-        'Quand la grille est pleine, lancez le **vérificateur d’équilibre** depuis l’onglet Tiles. Il examine la structure et la répartition de l’effort et vous dit où la grille penche — une catégorie que personne ne peut finir, un palier qui vaut bien plus à l’heure que ses voisins — avant que les joueurs ne trouvent ces choses à votre place et les contournent.',
+        'Quand le board est complet, lance le **balance auditor** depuis l’onglet Board, en **Edit**. Il vérifie la structure et la répartition de l’effort, et te dit où le board penche — une catégorie que personne ne peut finir, un palier qui rapporte bien plus par heure que ses voisins — avant que les joueurs ne trouvent ces défauts eux-mêmes et ne les contournent.',
       ],
     },
 
@@ -1936,7 +1936,7 @@ const fr: PartialGuideDict = {
       intro:
         'Sur un tableau de course de tiles, vous construisez un parcours au lieu d’une grille. Les tiles sont placées sur des étapes numérotées, et une équipe avance le long de celles-ci.',
       body: [
-        'Ouvrez **Tiles** et utilisez la section **Route**. Choisissez un modèle (**Diamond** par défaut), ajoutez vos tiles aux étapes et appuyez sur **Save roads**. Chaque tile liée doit se trouver sur l’étape suivante.',
+        'Ouvre l’onglet **Board** en **Edit** et utilise la section **Route**. Choisis un modèle (**Diamond** est celui par défaut), ajoute tes cases aux étapes et appuie sur **Save roads**. Chaque case que tu lies doit se trouver sur l’étape suivante.',
         'Les routes peuvent se diviser et se rejoindre, mais il n’y a qu’une arrivée. À une bifurcation, vous choisissez si terminer une tile fixe la route, ou si le capitaine la choisit et la verrouille. La liste complète des options, et ce que voient les joueurs, se trouve dans [Formats, and how tiles open]({formatsGuide}).',
       ],
     },
@@ -2063,12 +2063,12 @@ const fr: PartialGuideDict = {
   formats: {
     metaTitle: 'Formats, et comment les cases s’ouvrent — Anvil',
     metaDescription:
-      'Les sept formats d’événement, les cinq façons dont les cases peuvent s’ouvrir, et les modificateurs de points — ce que chacun change au ressenti d’un événement.',
+      'Chaque format d’événement, les cinq façons dont les cases peuvent s’ouvrir et les modificateurs de score — ce que chacun change à l’ambiance de jeu d’un événement.',
     eyebrow: 'Anvil · pour l’équipe du clan',
     title: 'Formats, et comment les cases s’ouvrent',
     dek: 'Deux décisions façonnent un événement plus que toutes ses cases : la forme de la grille, et la façon dont les cases deviennent jouables. Elles sont indépendantes — n’importe quel format accepte n’importe quelle règle de révélation — et ensemble elles font la différence entre une semaine de labeur et une course d’une soirée.',
     facts: [
-      { strong: '7 formats', rest: 'la forme de la grille' },
+      { strong: 'Chaque format', rest: 'la forme de la grille' },
       { strong: '5 règles', rest: 'comment les cases s’ouvrent' },
       { strong: '3 modificateurs', rest: 'ce que vaut une réussite' },
     ],
@@ -2081,7 +2081,7 @@ const fr: PartialGuideDict = {
         'Le format décide comment la grille est notée et ce que le formulaire de création vous demandera ensuite. Tout le reste de cette page se construit dessus.',
       note: {
         tag: 'Grille fixe ou liste de tâches',
-        body: 'Une grille **classique** est un vrai carré, « N à 5 » signifie donc exactement 25 cases et ce nombre ne peut jamais changer. Tout le reste est une liste de tâches de longueur libre, et c’est aussi le seul type de grille qu’un import de tableur peut agrandir. Si vous générez une centaine de tâches, la décision se prend ici.',
+        body: 'Un board **classic** est une grille fixe, carrée ou d’une autre forme, donc sa taille dépend de la forme que tu choisis. Tout le reste est une liste de tâches de longueur libre, et c’est aussi le seul type de board qu’un import de tableur en masse peut agrandir. Si tu génères une centaine de tâches, c’est ici que se prend cette décision.',
       },
     },
 
@@ -2096,7 +2096,7 @@ const fr: PartialGuideDict = {
         },
         {
           term: 'Programmé',
-          body: 'chaque case porte son propre horaire de révélation, réglé dans l’onglet Tiles, et s’ouvre quand l’heure passe. Une grille « case de l’heure » : elle impose le rythme et exige que les horaires soient saisis à l’avance.',
+          body: 'chaque case porte sa propre heure de révélation, réglée dans l’onglet **Board** en **Edit**, et devient active au moment venu. Un board à cases horaires : il donne le rythme à ta place et il faut en définir les heures à l’avance.',
         },
         {
           term: 'Intervalle',
@@ -2185,7 +2185,7 @@ const fr: PartialGuideDict = {
         },
       ],
       steps: [
-        'Ouvrez la page **Tiles** de l’événement et trouvez **Route**.',
+        'Ouvre l’onglet **Board** de l’événement, passe en **Edit** et repère **Route**.',
         'Choisissez un **Route template** et appuyez sur **Apply template**. **Diamond** est le modèle par défaut : un départ, deux routes, une arrivée. **Two roads**, **Braid**, **Straight line** et **Free** (sans liens) sont aussi disponibles.',
         'Choisissez **How a team’s road is set at a fork** : par achievement, ou choisir et verrouiller.',
         'Ajoutez ou déplacez des étapes avec **+ Empty step before**, **Move step earlier/later** et **Remove step**, puis appuyez sur **Save roads**.',
@@ -2209,12 +2209,12 @@ const fr: PartialGuideDict = {
       { strong: '1 ligne', rest: 'par personne payée' },
     ],
     footnote:
-      'Frais et récompenses sont le domaine du trésorier. Un trésorier peut tout ce que peut un modérateur, plus ceci ; un simple modérateur ne voit pas du tout les pages des frais.',
+      'Les frais et les versements relèvent de l’espace du trésorier et se trouvent sur la page **Coffer** du clan. Un trésorier peut tout faire comme un modérateur, plus cela ; un modérateur ordinaire ne voit jamais les outils de frais.',
 
     set: {
       title: 'Fixer les frais',
       body: [
-        'Les frais d’inscription tiennent à l’événement, réglés à sa création ou modifiés depuis son onglet **Sign-ups**. Pas de frais du tout est une réponse parfaitement valable — beaucoup d’événements tournent sur une seule cagnotte ajoutée par l’organisateur.',
+        'Le droit d’inscription se règle sur l’événement, à sa création ou plus tard dans **Settings** → **Sign-ups and prizes** → **Entry fee** de l’événement. Un droit à zéro est une réponse tout à fait valable : beaucoup d’événements tournent uniquement sur une cagnotte ajoutée par l’hôte.',
         'Deux réglages décident de ce que les frais veulent vraiment dire, et on les saute facilement :',
       ],
       rows: [
@@ -2242,7 +2242,7 @@ const fr: PartialGuideDict = {
       body: [
         'Les frais s’encaissent comme votre clan encaisse déjà l’argent — en jeu, sur Discord, comme vous faites. Le travail d’Anvil commence à l’instant où l’argent arrive : quelqu’un ayant l’accès équipe le marque **payé**, et cela enregistre qui dit l’avoir pris, et quand.',
         'Les joueurs ont aussi leur mot à dire. Un membre peut signaler à qui il a payé et joindre une capture, et c’est ce qui transforme « j’ai payé, c’est sûr » en une trace à deux bouts. Quand le signalement du joueur et la déclaration de l’encaisseur nomment des personnes différentes, c’est un différend que le site peut vous montrer plutôt qu’un que vous découvrez en pleine dispute.',
-        'Relancer tient en un bouton : **Remind unpaid** dans Admin → **Fees** envoie un MP Discord à toutes les personnes de cet événement qui doivent encore payer.',
+        'Relancer se fait en un bouton. Chaque board qui détient encore des droits d’inscription apparaît sous **Needs you** sur la page **Coffer**, et **Remind unpaid** là-bas envoie un DM Discord à tous ceux de cet événement qui doivent encore payer. Une fois l’événement terminé, **Close out** solde ce qui a été collecté et passe en pertes ce qui n’est jamais arrivé.',
       ],
       note: {
         tag: 'La preuve est supprimée volontairement',
@@ -2254,7 +2254,7 @@ const fr: PartialGuideDict = {
       title: 'La deuxième signature',
       body: [
         'Des frais restent en **encaissés** jusqu’à ce qu’un _autre_ membre de l’équipe confirme leur arrivée. Celui qui a manipulé l’argent ne peut pas être aussi celui qui signe qu’il est arrivé — c’est là tout le contrôle, et c’est pour ça que le site refuse la confirmation de l’encaisseur lui-même plutôt que de simplement la déconseiller.',
-        'Combien de signatures des frais exigent est un réglage de clan (**Clan settings → Rules & scoring → Fee sign-off**), de zéro à cinq. Zéro existe pour une vraie raison : dans un clan où le trésorier _est_ le propriétaire, il n’y a personne d’autre pour signer, et « 34 frais en attente d’une deuxième signature » devient une file qu’on ne peut jamais vider et en permanence la chose la plus bruyante du tableau de bord. À zéro, marquer des frais payés **est** la signature.',
+        'Le nombre de signatures requises pour un frais est un réglage du clan (**Admin → Settings → Rules & scoring → Fee sign-off**), de zéro à cinq. Zéro existe pour une bonne raison : dans un clan où le trésorier _est_ le propriétaire, il n’y a personne d’autre pour signer, et « 34 frais en attente d’une deuxième signature » deviendrait une file qui ne se vide jamais et l’alerte la plus bruyante du tableau de bord. À zéro, marquer un frais comme payé **est** la validation.',
         'Mettez un — la valeur par défaut — si vous êtes deux. Mettez zéro si honnêtement vous ne l’êtes pas, et plus haut seulement si votre clan a à la fois les gens et la raison.',
       ],
     },
@@ -2304,31 +2304,31 @@ const fr: PartialGuideDict = {
     title: 'La caisse du clan',
     dek: 'La plupart des clans gardent leurs po sur la banque de quelqu\'un et leur comptabilité dans la mémoire de quelqu\'un. La caisse, c\'est une seule cagnotte avec une ligne par mouvement — qui a donné, à quoi c\'est promis, et qui l\'a réellement envoyé.',
     facts: [
-      { strong: '3 chiffres', rest: 'en caisse, engagé, libre de promesse' },
+      { strong: '3 chiffres', rest: 'libre à promettre, gagné mais pas encore envoyé, détenu' },
       { strong: '3 sorties', rest: 'compétitions hebdo, cases mission, cagnotte d\'un plateau' },
       { strong: 'Trésorier', rest: 'ou admin — jamais le rang seul' },
     ],
     footnote:
-      'Tout ceci se trouve sous Admin → **Coffer**, sauf les grilles de prix, qui vivent sur ce qui est payé. La moitié publique, c\'est `/coffer` : le solde, les plus gros donateurs et les mouvements récents, pour les membres.',
+      'Tout est sur une seule page, **Coffer** dans le menu, sauf les échelles de prix, qui se trouvent sur ce qui est récompensé. Les membres voient la même page sans les outils du staff : le solde, les plus gros donateurs et les mouvements, ainsi qu’un bouton **I donated**. Les trésoriers et les admins ont en plus des cartes **This month**, **Pot over 12 weeks** et **Runway**, une liste **Needs you** (dons à confirmer, prix à envoyer, boards qui retiennent encore des frais), un journal unique avec les filtres **All**, **In**, **Out** et **Waiting**, et des panneaux latéraux pour **Record a donation**, **Correct the pot** et **Settings**.',
 
     what: {
       title: 'Ce que c\'est',
       body: [
         'Un livre de comptes, pas un porte-monnaie. Anvil ne détient jamais vos po — ils restent là où le clan les garde déjà — la caisse est donc la trace de ce qui est entré, de ce qui est promis et de ce qui a réellement été remis. Son intérêt : la promesse et le paiement sont deux lignes distinctes.',
-        'La page s\'ouvre sur trois chiffres, et ils sont trois parce qu\'ils répondent à trois questions différentes :',
+        'La page commence par la cagnotte : un grand chiffre et une barre qui la coupe en deux. Ce sont trois chiffres parce qu’ils répondent à trois questions différentes :',
       ],
       rows: [
         {
-          term: 'Confirmed total',
+          term: 'Détenu',
           body: 'dons approuvés et ajustements. Ce que le clan a reçu, moins ce qu\'il a passé en perte.',
         },
         {
-          term: 'Promised',
+          term: 'Gagné, pas encore envoyé',
           body: 'les po qu\'un prix a réclamés — gagnés mais pas encore envoyés, plus toute cagnotte mise de côté pour un plateau. Réservé, même si c\'est encore sur la banque de quelqu\'un.',
         },
         {
-          term: 'Available',
-          body: 'Confirmed total moins Promised. Le seul chiffre auquel un nouveau prix est confronté, parce que l’alternative serait de promettre les mêmes 50M à deux gagnants pendant qu’un trésorier dort.',
+          term: 'Libre à promettre',
+          body: 'ce qui est détenu, moins ce qui est gagné mais pas encore envoyé. Le grand chiffre de la page. Le seul chiffre auquel un nouveau prix est vérifié, car l’alternative serait de promettre les mêmes 50m à deux gagnants pendant qu’un trésorier dort.',
         },
       ],
       note: {
@@ -2341,21 +2341,21 @@ const fr: PartialGuideDict = {
       title: 'Faire entrer des po',
       body: [
         'Le plugin RuneLite gère automatiquement le cas ordinaire : ouvrez le Clan Coffer en jeu et Anvil enregistre les dépôts et les retraits à partir de son vrai solde en pièces. Le premier coup d’œil ne sert que de point de référence — il ne prétend jamais que la personne qui l’a ouvert a donné tout ce qui s’y trouvait déjà.',
-        'Les enregistrements manuels restent pour tout ce qui s’est passé pendant que personne n’avait le plugin ouvert. Un membre déclare son propre don depuis `/coffer` et il attend que le staff le croie ; un trésorier enregistre un don déjà arrivé, et le fait de le saisir **vaut** approbation.',
+        'Les saisies manuelles restent pour tout ce qui s’est passé alors que personne n’avait le plugin ouvert. Un membre déclare son propre don avec **I donated** sur la page Coffer et il attend que le staff le valide ; un trésorier saisit un don déjà arrivé, et sa saisie **est** la validation.',
         'Dans les deux cas, il est crédité à une **personne**. Cela compte plus qu\'il n\'y paraît : la liste des plus gros donateurs sur la page publique est le seul merci que la plupart recevront, et des po arrivés au nom du « clan » ne remercient personne.',
       ],
       rows: [
         {
           term: 'Ouvrir la caisse en jeu',
-          body: 'avec Anvil activé et connecté (Profile sync → **Sync Clan Coffer** est activé par défaut). Un message de jeu correspondant vous crédite votre propre dépôt ou retrait ; les changements constatés après une absence sont rapprochés sans nommer celui qui les a observés. Admin → Coffer affiche le dernier montant physique et le moment où il a été vu.',
+          body: 'avec Anvil activé et connecté (Profile sync → **Sync Clan Coffer** est activé par défaut). Un message de jeu correspondant te crédite ton propre dépôt ou ton transfert coffre-vers-banque ; les changements vus après une coupure sont réconciliés sans nommer l’observateur. Un transfert vers ta banque reste dans le solde Anvil jusqu’à ce que le staff enregistre un versement ou une dépense réelle. La page Coffer montre au staff le dernier montant en jeu et la date à laquelle il a été vu.',
         },
         {
           term: 'Un membre le déclare',
-          body: 'depuis la page publique de la caisse, avec une capture d\'écran s\'il en a une. Il arrive en attente et apparaît dans votre file. C\'est l\'approbation qui en fait de l\'argent réel.',
+          body: 'avec **I donated** sur la page Coffer. Il arrive en attente et apparaît sous **Needs you**. La confirmation est ce qui en fait un vrai montant.',
         },
         {
           term: 'Vous l\'enregistrez',
-          body: 'Admin → Coffer → **Record a donation**. Cherchez dans l\'effectif qui l\'a donné, mettez un montant en face du nom, terminé. Les invités peuvent aussi être crédités — quelqu\'un qui n\'est pas membre à part entière a très bien pu contribuer.',
+          body: '**Record a donation** en haut de la page Coffer ouvre un panneau latéral. Cherche dans la liste qui a donné, indique un montant pour son nom, c’est fait. Les invités peuvent aussi être crédités — quelqu’un qui n’est pas membre à part entière a pu tout de même verser à la cagnotte.',
         },
         {
           term: 'Plusieurs ensemble',
@@ -2401,7 +2401,7 @@ const fr: PartialGuideDict = {
         },
         {
           term: 'Un modérateur',
-          body: 'rien de tout cela. Il ne verra même pas la page de la caisse — collecter l\'argent est le travail du trésorier, et le rang seul n\'a jamais conféré ce droit.',
+          body: 'rien de tout cela. Ils voient la page Coffer comme un membre, sans outils du staff. Collecter l’argent est le travail du trésorier, et le rang seul ne l’a jamais conféré.',
         },
         {
           term: 'Un trésorier de plateau',
@@ -2414,7 +2414,7 @@ const fr: PartialGuideDict = {
       ],
       note: {
         tag: 'Dites-le au clan, dans un salon',
-        body: 'Pointez le **Coffer ledger** vers un salon Discord sous Admin → Discord → What goes where → **Staff only** et chaque mouvement est publié avec le solde qu\'il laisse derrière lui. C\'est le seul flux sans repli : laissez-le vide et rien sur l\'argent n\'est publié nulle part. Voir [Anvil sur Discord]({discordGuide}).',
+        body: 'Pointe le **Coffer ledger** vers un canal Discord sous Admin → Settings → Discord → What goes where → **Staff only** : chaque mouvement publie le solde qu’il laisse derrière lui. C’est le seul flux sans solution de repli : si tu le laisses vide, rien concernant l’argent n’est publié nulle part. Voir [Anvil in Discord]({discordGuide}).',
       },
     },
 
@@ -2525,7 +2525,7 @@ const fr: PartialGuideDict = {
       rows: [
         {
           term: 'Aucune commande Anvil dans la liste',
-          body: 'le bot a été invité sans ses commandes — c’est une permission distincte, et les anciens liens d’invitation n’en demandaient qu’une. Un admin relance **Invite / re-invite the bot** depuis Admin → Discord → **Connection**. Cela n’expulse pas le bot et ne réinitialise rien. Les commandes nouvellement ajoutées peuvent mettre jusqu’à une heure à apparaître.',
+          body: 'le bot a été invité sans ses commandes — c’est une permission distincte, et les anciens liens d’invitation n’en demandaient qu’une. Un admin relance **Invite / re-invite the bot** depuis Admin → Settings → Discord → **Connection**. Cela n’expulse pas le bot et ne réinitialise rien. Les commandes nouvellement ajoutées peuvent prendre jusqu’à une heure pour apparaître.',
         },
         {
           term: '« The application did not respond »',
@@ -3223,7 +3223,7 @@ const fr: PartialGuideDict = {
     on: {
       title: 'Active Streaming',
       body: [
-        'Va dans Admin → **Clan settings** → **Profile** et active **Streaming**.',
+        'Va dans Admin → **Settings** → **Profile** et active **Streaming**.',
         'Seul un clan public peut streamer. Les viewers doivent ouvrir la page de ton événement, et un clan privé la leur cache. Un clan avec Streaming activé ne peut pas passer en privé tant que tu ne le désactives pas.',
         'Une fois activé, connecte ta chaîne Twitch, YouTube ou Kick juste en dessous.',
       ],
@@ -3243,7 +3243,7 @@ const fr: PartialGuideDict = {
       body: [
         'Un viewer qui rejoint devient un **event player**. Il ne joue que cet événement.',
         'Ce ne sont ni des membres du clan, ni des invités. Ils n’apparaissent jamais dans la liste de ton clan et n’obtiennent aucun rang.',
-        'Tu peux voir tous ceux qui ont rejoint ainsi sous **People** → **Past viewers**.',
+        'Tu peux voir tous ceux qui ont rejoint de cette façon sous **Manage members** → **Past viewers**.',
         'Un habitué que tu veux garder ? **Make guest** sur sa ligne en fait un invité du clan, pour qu’il puisse rejoindre tous tes événements ouverts aux invités, pas seulement celui-ci. **Make a guest a viewer again** refait d’un invité un viewer d’un seul événement.',
       ],
     },
@@ -3252,7 +3252,7 @@ const fr: PartialGuideDict = {
       title: 'Tes outils de stream',
       body: [
         'Les outils du streamer fonctionnent comme dans un espace créateur : liens de chaîne vérifiés, vérifications **Who can join?**, l’overlay OBS et `!join` dans le chat.',
-        'Les liens d’overlay d’un événement de clan sont dans les **Settings** de l’événement → **Stream** → **Stream overlay**. `!join` et la marque de l’overlay sont sous **Clan settings** → **Profile** → **Streaming**.',
+        'Les liens d’overlay d’un événement de clan se trouvent dans **Settings** → **Stream** → **Stream overlay** de l’événement. `!join` et la marque d’overlay se trouvent sous Admin → **Settings** → **Profile** → **Streaming**.',
         'Le [guide du créateur]({creatorsGuide}) explique chacun pas à pas.',
         'Les temps forts du stream marchent ici aussi : avec Twitch ou YouTube connecté, Anvil clippe les grands moments des événements ouverts aux viewers. `!join` dans le chat Kick a son propre interrupteur dans le bloc **Kick channel**.',
       ],
@@ -3284,14 +3284,14 @@ const fr: PartialGuideDict = {
       'D’où vient la liste des membres d’un clan Anvil, ce que veulent dire Members, Guests, Roster only, Departed et Quiet, comment fonctionnent les demandes d’adhésion et Needs review, les trois réglages de Who can join, et retirer ou bannir quelqu’un.',
     eyebrow: 'Anvil · pour l’équipe du clan',
     title: 'Vos membres : liste, invités et qui peut rejoindre',
-    dek: 'Toute personne sous Admin → **People** est arrivée là de l’une de quatre façons : la liste du clan en jeu l’a nommée, le staff l’a acceptée, le clan laisse entrer tout le monde, ou quelqu’un l’a ajoutée à la main. Voici comment fonctionne chacune, ce que vous dit l’onglet Roster, et quoi vérifier quand quelqu’un n’est pas au bon endroit.',
+    dek: 'Toutes les personnes sous Admin → **Manage members** y sont arrivées de l’une de quatre façons : la liste du clan en jeu les a nommées, le staff les a approuvées, le clan accepte n’importe qui, ou quelqu’un les a ajoutées à la main. Voici comment fonctionne chacune, ce que te dit l’onglet Roster et quoi vérifier quand quelqu’un est au mauvais endroit.',
     facts: [
       { strong: 'Liste du clan en jeu', rest: 'la seule façon automatique de devenir membre' },
       { strong: 'Se connecter', rest: 'n’inscrit jamais personne sur la liste' },
       { strong: 'Deux files d’attente', rest: 'sur deux onglets différents' },
     ],
     footnote:
-      'Tout ceci se trouve sous Admin → **People**. Roster et Needs review relèvent des modérateurs. **Who can join** et **Staff & roles** sont des onglets réservés aux admins. Pour savoir qui peut faire quoi dans toute l’administration, voir [Rôles du staff : qui peut faire quoi]({staffGuide}).',
+      'Tout ceci se trouve sous Admin → **Manage members**. Roster, Joining et les points sous **Ranks & points** relèvent du travail de modérateur. Les réglages **Guests** de Joining, les promotions de rang et les règles de rang sous **Ranks & points**, ainsi que **Staff & roles**, sont réservés aux admins. Pour savoir qui peut faire quoi dans toute la zone admin, voir [Staff roles: who can do what]({staffGuide}).',
 
     roster: {
       title: 'D’où vient la liste des membres',
@@ -3340,7 +3340,7 @@ const fr: PartialGuideDict = {
         'La colonne **Source** indique comment chaque place a commencé : **Clan sync**, **Added manually** ou **Applied or self-reported**. **Last played** vient du plugin, pas de la synchronisation de la liste.',
       note: {
         tag: 'Le rang et le rôle sont deux choses différentes',
-        body: 'Les deux menus déroulants à côté des puces filtrent par rang en jeu et par rôle sur le site. Le rang est ce que le jeu rapporte. Le rôle sur le site est ce qu’un admin règle sous **Staff & roles**. L’un ne règle jamais l’autre.',
+        body: 'Les deux listes déroulantes à côté des puces filtrent par rang en jeu et par rôle sur le site. Le rang est ce que rapporte le jeu. Le rôle sur le site est défini par un admin sous **Staff & roles**, ou par une règle sous **Ranks & points** → **Roles from in-game ranks**. Une règle peut donner un rôle sur le site à tous ceux d’un rang en jeu, soit automatiquement, soit sous forme de suggestion qu’un admin approuve. Les rôles automatiques sont retirés quand le rang baisse ou quand la personne quitte le clan. Les rôles donnés à la main ne sont jamais modifiés par une règle, et aucune règle ne fait de quiconque le propriétaire.',
       },
     },
 
@@ -3467,7 +3467,7 @@ const fr: PartialGuideDict = {
       'Les rôles de clan sur Anvil (propriétaire, admin, trésorier, modérateur, membre), ce que chacun peut atteindre, comment nommer un modérateur, qui peut donner quel rôle, et les fonctions limitées à un seul événement.',
     eyebrow: 'Anvil · pour les propriétaires et les admins',
     title: 'Rôles du staff : qui peut faire quoi',
-    dek: 'Cinq rôles, réglés clan par clan sous Admin → People → **Staff & roles**. Un rôle ici ne donne rien dans un autre clan, et personne ne peut attribuer un rôle égal ou supérieur au sien. Cette page est la carte complète : ce que chaque rôle atteint, comment le donner, et les fonctions qui couvrent un seul événement.',
+    dek: 'Cinq rôles, définis par clan sous Admin → Manage members → **Staff & roles**. Un rôle ici ne donne rien dans un autre clan, et personne ne peut attribuer un rôle égal ou supérieur au sien. Cette page est la carte complète : ce que chaque rôle atteint, comment en donner un et les tâches qui couvrent un seul événement.',
     facts: [
       { strong: 'Par clan', rest: 'un rôle ici ne vaut rien ailleurs' },
       { strong: 'En dessous du vôtre', rest: 'c’est tout ce que vous pouvez donner' },
@@ -3502,7 +3502,7 @@ const fr: PartialGuideDict = {
         },
       ],
       outro:
-        'Deux cases se trouvent sous le rôle dans Staff & roles, pour toute personne en dessous d’admin, simples membres compris. **Can build bingo boards** ouvre l’onglet Tiles de chaque plateau et la Task library. **Can write guides** permet d’écrire les guides du clan. Les admins ont déjà les deux.',
+        'Deux cases se trouvent sous le rôle dans **Staff & roles**, pour tous ceux en dessous d’admin, y compris les membres ordinaires. **Can build bingo boards** ouvre **Edit** dans l’onglet Board de chaque board, ainsi que la bibliothèque de tâches. **Can write guides** leur permet d’écrire les guides du clan. Les admins ont déjà les deux.',
     },
 
     assign: {
@@ -3510,13 +3510,13 @@ const fr: PartialGuideDict = {
       intro:
         'La personne doit s’être connectée avec Discord et avoir relié un personnage qui est sur votre liste, comme membre ou comme invité. Ensuite :',
       steps: [
-        'Ouvrez Admin → **People** → **Staff & roles**.',
+        'Ouvre Admin → **Manage members** → **Staff & roles**.',
         'La liste s’ouvre sur **Staff**. Passez à **Members** ou **All accounts** et cherchez son nom.',
         'Dans la colonne **Role**, choisissez **Moderator: newcomers, roster, sign-ups, proofs**. C’est enregistré dès que vous le choisissez.',
         'Si elle doit aussi construire des plateaux, cochez **Can build bingo boards**.',
       ],
       outro:
-        'Pas encore connectée ? Trouvez son personnage dans l’onglet **Roster**, ouvrez son menu et choisissez **Set role**. Le rôle est alors enregistré sur le personnage. Elle le reçoit la première fois qu’elle se connecte et le relie, ou, si elle attend sur Needs review, quand un modérateur l’accepte.',
+        'Pas encore connecté ? Repère son personnage dans l’onglet **Roster**, ouvre son menu et choisis **Set role**. Cela enregistre le rôle sur le personnage. Il l’obtient à sa première connexion et liaison, ou, s’il attend sur Joining, quand un modérateur l’approuve. Tu peux aussi laisser les rangs en jeu attribuer des rôles sur le site. Sous **Ranks & points** → **Roles from in-game ranks**, une règle du type « quand le rang est Captain ou plus » peut définir un **Role on Anvil**, soit **Give it automatically**, soit **Ask me first**. Les rôles automatiques sont retirés quand le rang baisse ou quand la personne quitte le clan, les rôles donnés à la main ne sont jamais modifiés, et aucune règle ne fait de quiconque le propriétaire.',
       note: {
         tag: 'Le retirer',
         body: 'Remettez le rôle sur **Member**. Changer le rôle de quelqu’un retire aussi ses fonctions sur les plateaux de ce clan (voir l’étape 5) ; rendez-les-lui ensuite s’il doit les garder.',
@@ -3575,7 +3575,7 @@ const fr: PartialGuideDict = {
         { area: 'Frais : confirmer (la seconde signature)', cells: ['Oui', 'Oui', 'Non', 'Non', 'Non'] },
         { area: 'Réglages Discord', cells: ['Oui', 'Oui', 'Non', 'Non', 'Non'] },
         { area: 'Publier sur Discord', cells: ['Oui', 'Oui', 'Non', 'Non', 'Non'] },
-        { area: 'Réglages du clan : Profile, Features, Rules & scoring, Boosts', cells: ['Oui', 'Oui', 'Non', 'Non', 'Non'] },
+        { area: 'Settings: Profile, Features, Rules & scoring, Boosts', cells: ['Oui', 'Oui', 'Non', 'Non', 'Non'] },
         { area: 'Formule et facturation', cells: ['Oui', 'Oui', 'Non', 'Non', 'Non'] },
         { area: 'Guides', cells: ['Écriture', 'Écriture', 'Lecture ; écriture si coché', 'Lecture ; écriture si coché', 'Écriture si coché'] },
         { area: 'Journal d’activité', cells: ['Oui', 'Oui', 'Oui', 'Oui', 'Non'] },
@@ -3630,7 +3630,7 @@ const fr: PartialGuideDict = {
         },
         {
           term: 'L’argent demande deux personnes',
-          body: 'quand des frais doivent être confirmés, la confirmation doit venir d’un autre admin que celui qui les a marqués encaissés. Le nombre de confirmations nécessaires, de zéro à cinq, se règle sous **Clan settings** → **Rules & scoring** → **Fee sign-off**. Un admin qui gère seul l’argent peut toujours forcer la clôture des frais, avec un bouton à part.',
+          body: 'quand un frais doit être confirmé, la confirmation doit venir d’un admin autre que celui qui l’a marqué comme encaissé. Le nombre de confirmations requises pour un frais, de zéro à cinq, se règle sous Admin → **Settings** → **Rules & scoring** → **Fee sign-off**. Un admin qui est le seul à gérer l’argent peut tout de même forcer la clôture d’un frais, avec un bouton séparé.',
         },
         {
           term: 'Ce qu’un modérateur ne peut pas faire',
@@ -3649,7 +3649,7 @@ const fr: PartialGuideDict = {
     log: {
       title: 'Le journal d’activité',
       body: [
-        '**Activity log** dans le menu admin liste les 200 changements les plus récents, et tout membre du staff peut le lire : arrivées, départs, renommages et vérifications, transferts de propriété, capitaines nommés et retirés, inscriptions approuvées ou refusées, frais confirmés, fonctionnalités activées et réglages modifiés. **Filter by event type** le restreint.',
+        '**Activity log**, un onglet sous **Settings**, liste les 200 dernières modifications, et chaque membre du staff peut la lire : arrivées, départs, renommages et vérifications, transferts de propriété, capitaines nommés et retirés, inscriptions acceptées ou refusées, frais confirmés, fonctionnalités activées ou désactivées et paramètres modifiés. **Filter by event type** la réduit.',
         'C’est aussi là que l’on nettoie les doublons. **Merge two members** fusionne un doublon dans le bon membre, et **Suspected renames** liste les changements de nom repérés par Anvil, à confirmer ou à rejeter.',
       ],
     },
@@ -4107,7 +4107,7 @@ const fr: PartialGuideDict = {
       { strong: 'Une fois par semaine', rest: 'un boost peut être déplacé' },
     ],
     footnote:
-      'Les membres placent leurs boosts sous **Settings** → **Profile & look** → **Clan boosts**. Le staff du clan voit le niveau et ses options sous Admin → **Clan settings** → **Boosts**. Pour les paliers eux-mêmes, voir [Anvil Supporter : paliers et avantages]({supporterGuide}).',
+      'Les membres placent leurs boosts sous **Settings** → **Profile & look** → **Clan boosts**. Le staff du clan voit le niveau et ses options sous Admin → **Settings** → **Boosts**. Pour les paliers eux-mêmes, voir [Anvil Supporter: tiers and perks]({supporterGuide}).',
 
     what: {
       title: 'Qui a des boosts',
@@ -4165,7 +4165,7 @@ const fr: PartialGuideDict = {
         'Les membres voient la progression sur la page du clan, par exemple « 5 of 8 to Level 2 ». Un clan qui monte reçoit le nouveau niveau immédiatement.',
       note: {
         tag: 'Une semaine de grâce',
-        body: 'Quand les boosts passent sous un niveau, le clan garde les avantages de ce niveau pendant 7 jours. Admin → Clan settings → Boosts indique quand ils prennent fin. Si les membres le reboostent à temps, rien ne change.',
+        body: 'Quand les boosts passent sous un niveau, le clan garde les avantages de ce niveau pendant 7 jours. Admin → Settings → Boosts indique quand ils prennent fin. Si les membres relancent les boosts à temps, rien ne change.',
       },
     },
 
@@ -4195,7 +4195,7 @@ const fr: PartialGuideDict = {
     colours: {
       title: 'Les couleurs du nom du clan',
       intro:
-        'Dès le niveau 1, le nom du clan porte le dégradé d’Anvil. Les propriétaires et les admins peuvent choisir le leur sous Admin → **Clan settings** → **Boosts** → **Clan name colours** :',
+        'À partir du niveau 1, le nom du clan prend le dégradé d’Anvil. Les owners et admins peuvent choisir les leurs sous Admin → **Settings** → **Boosts** → **Clan name colours** :',
       rows: [
         {
           term: 'Une à quatre couleurs',
@@ -4217,7 +4217,7 @@ const fr: PartialGuideDict = {
     staff: {
       title: 'Pour le staff du clan',
       intro:
-        'Admin → **Clan settings** → **Boosts** est réservé aux propriétaires et aux admins. Le staff ne peut pas placer de boosts pour les membres ; les membres placent les leurs.',
+        'Admin → **Settings** → **Boosts** est réservé aux owners et aux admins. Le staff ne peut pas placer de boosts pour les membres ; les membres placent les leurs.',
       rows: [
         {
           term: 'Le niveau',
@@ -4675,7 +4675,7 @@ const fr: PartialGuideDict = {
       "steps": [
         "En tant qu'admin ou plus dans le clan hôte, réglez **Format** sur **Clan vs clan**.",
         "Invitez les autres clans à partir de leur adresse. Faites-le sur le formulaire de création, ou plus tard sur la page **Clans** de la compétition.",
-        "Le propriétaire ou l'admin du clan invité accepte ou refuse sur sa page **People** ou dans la liste **Events**. Un modérateur ne le peut pas. Personne de ce clan n'est inscrit tant qu'il n'a pas accepté.",
+        "Le owner ou l’admin du clan invité accepte ou refuse depuis sa page **Manage members** ou sa liste **Events**. Un modérateur ne le peut pas. Personne de ce clan n’est inscrit tant qu’il n’a pas accepté.",
         "Une fois accepté, le clan choisit qui participe : **All members** de son roster, ou **Selected people** qu'il désigne. Il peut changer cela plus tard depuis la même carte.",
       ],
       "body": [
