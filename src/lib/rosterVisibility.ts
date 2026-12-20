@@ -1,10 +1,12 @@
 // Who a clan's public pages may name.
 //
-// Every character is public, with one exception: a person banned from the platform. The rule these
-// helpers hold:
+// Every character on Anvil is public, with one exception: a person banned from the platform. A roster
+// name NOT on Anvil yet (nobody claimed it; we only read its hiscores, lib/hiscoresMembers) is the
+// clan's alone. The rule these helpers hold:
 //
 //   An INSIDER of the clan — someone with a live seat in it, its staff, platform staff — sees the
-//   whole roster. Everyone else sees every character except those of a platform-banned owner.
+//   whole roster. Everyone else sees every character except those of a platform-banned owner and
+//   those not on Anvil yet.
 //
 // Counts and clan-wide totals are not names and stay whole; only rows that NAME a hidden character
 // are dropped.

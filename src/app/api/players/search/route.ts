@@ -1,7 +1,7 @@
 import { ownerNotBanned } from '@/lib/bannedPeople';
 import { notErasedStandIn } from '@/lib/erasedCharacters';
 import { NextResponse } from 'next/server';
-import { and, asc, desc, eq, isNull, like, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull, like, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanMemberships, clans } from '@/db/schema';
@@ -60,7 +60,9 @@ export async function GET(request: Request) {
         eq(clans.visibility, 'public'),
       ),
     )
-    .where(and(ownerNotBanned, notErasedStandIn, like(accounts.rsnNormalized, `${term}%`)))
+    // On Anvil only: a roster name nobody has claimed is its clan's to see, not a search result
+    // (lib/hiscoresMembers).
+    .where(and(ownerNotBanned, notErasedStandIn, isNotNull(accounts.claimedAt), like(accounts.rsnNormalized, `${term}%`)))
     // A name that STARTS with what was typed, best-known first — somebody typing three letters is
     // far more often after the account with numbers on it than the one nobody has seen.
     .orderBy(desc(sql`coalesce(${accounts.statsOverallXp}, 0)`), asc(accounts.rsnNormalized))

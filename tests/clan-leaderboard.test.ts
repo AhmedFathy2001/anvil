@@ -32,7 +32,7 @@ let hidden: number;
 
 const today = new Date().toISOString().slice(0, 10);
 
-async function gainer(clanId: number | null, rsn: string, xp: number, opts: { kind?: 'member' | 'guest' } = {}) {
+async function gainer(clanId: number | null, rsn: string, xp: number, opts: { kind?: 'member' | 'guest'; claimed?: boolean } = {}) {
   const { db, schema: s } = await loadDb();
   const [pl] = await db.insert(s.players).values({ displayName: rsn }).returning();
   const [acct] = await db
@@ -41,6 +41,8 @@ async function gainer(clanId: number | null, rsn: string, xp: number, opts: { ki
       playerId: pl.id,
       rsn,
       rsnNormalized: rsn.toLowerCase(),
+      // On Anvil unless said otherwise: a name nobody claimed is not on the player table (lib/hiscoresMembers).
+      claimedAt: opts.claimed === false ? null : '2026-11-01T00:00:00.000Z',
     })
     .returning();
   if (clanId != null) {
@@ -201,6 +203,14 @@ test('every character is named in the player table', async () => {
   const names = players.map((p) => p.rsn);
   assert.ok(names.includes('Alpha One'));
   assert.ok(names.includes('Alpha Two'));
+});
+
+test('a roster name not on Anvil counts in its clan total but is not named on the player table', async () => {
+  const { db, schema: s } = await loadDb();
+  const [c] = await db.insert(s.clans).values({ slug: 'hsonly', name: 'Hs Only', inGameName: 'Hs Only CC', ingameNameVerifiedAt: new Date().toISOString() }).returning();
+  await gainer(c.id, 'Hiscores Only', 900_000, { claimed: false });
+  const names = (await L.topPlayers('7d', 100)).map((p) => p.rsn);
+  assert.equal(names.includes('Hiscores Only'), false);
 });
 
 test('a clan total counts every member', async () => {
