@@ -102,12 +102,16 @@ function Art({ jump, className, style }: { jump: Pick<SnakesJumpView, 'art' | 'p
   );
 }
 
-export default function SnakesBoard({ eventId }: { eventId: number }) {
-  const [view, setView] = useState<SnakesView | null>(null);
+/**
+ * `initial` + `preview`: the road alone, read-only and never fetched or polled, from a view the
+ * caller already has (the landing's format card, which reads a public board or draws a sample).
+ */
+export default function SnakesBoard({ eventId, initial, preview = false }: { eventId: number; initial?: SnakesView; preview?: boolean }) {
+  const [view, setView] = useState<SnakesView | null>(initial ?? null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  const [width, setWidth] = useState(1000);
+  const [width, setWidth] = useState(preview ? 340 : 1000);
   const [hover, setHover] = useState<number | null>(null);
   const [playing, setPlaying] = useState<Playing[]>([]);
   const [jolt, setJolt] = useState(false);
@@ -130,12 +134,13 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
   }, [eventId]);
 
   useEffect(() => {
+    if (preview) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the board's own state, fetched on mount
     void load();
-  }, [load]);
+  }, [load, preview]);
 
   // Poll while the road is open; pause while the tab is hidden and catch up when it comes back.
-  const running = view != null && !view.ended;
+  const running = !preview && view != null && !view.ended;
   useEffect(() => {
     if (!running) return;
     let id: ReturnType<typeof setInterval> | null = null;
@@ -400,7 +405,7 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
   const feedTint: Record<string, string> = { roll: '#2a221b', shortcut: '#183020', knocked: '#3a1d18', saved: '#3a3014', ring: '#3a3014', finish: '#4a3a10' };
 
   return (
-    <section {...nav} className="mb-6 space-y-3" aria-labelledby="snakes-title">
+    <section {...nav} className={preview ? 'space-y-3' : 'mb-6 space-y-3'} aria-labelledby={preview ? undefined : 'snakes-title'} aria-label={preview ? 'Shortcuts and skulls road' : undefined}>
       <style>{`
         @keyframes snk-pulse{0%,100%{box-shadow:0 0 0 2px #ffd35c,0 0 0 0 rgba(224,170,30,0)}50%{box-shadow:0 0 0 2px #ffd35c,0 0 0 8px rgba(224,170,30,.35)}}
         .snk-mine{animation:snk-pulse 1.6s ease-in-out infinite}
@@ -436,6 +441,7 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
       `}</style>
 
       {/* The teams, furthest along first. */}
+      {!preview && (
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2.5">
@@ -470,10 +476,12 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
           </ol>
         )}
       </div>
+      )}
 
       <div
         ref={boxRef}
-        className={`relative w-full overflow-hidden rounded-[14px] border border-[#332a22] bg-[#120e0c] ${jolt ? 'snk-jolt' : ''}`}
+        inert={preview}
+        className={`relative w-full overflow-hidden rounded-[14px] border border-[#332a22] bg-[#120e0c] ${jolt ? 'snk-jolt' : ''} ${preview ? 'pointer-events-none' : ''}`}
         style={{ height: layout.h * u }}
       >
         {/* Each shortcut and skull brings its place with it: mood behind its stretch of road, between its square and its sign. */}
@@ -760,13 +768,14 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
           </>
         )}
 
-        {wide && (
+        {wide && !preview && (
           <div className="absolute bottom-3 left-3.5 z-[3] max-w-[calc(100%-1.75rem)] rounded-full border border-[#332a22] bg-[rgba(20,16,16,.88)] px-3 py-1.5 text-xs text-[#d8cbb4]">
             <span className="mr-2 inline-block h-[11px] w-[11px] rotate-45 rounded-[2px] border-2 border-[#d8cbb4] align-[-1px]" aria-hidden />
             Diamonds are not tiles: <span style={{ color: GREEN }} className="font-extrabold">shortcuts</span> jump you ahead, <span style={{ color: RED }} className="font-extrabold">skulls</span> knock you back, to the step on their pill.
           </div>
         )}
       </div>
+      {!preview && (<>
       {!wide && (
         <p className="text-xs leading-relaxed text-text-muted">
           <span className="mr-2 inline-block h-2.5 w-2.5 rotate-45 rounded-[2px] border-2 border-[#d8cbb4]" aria-hidden />
@@ -887,6 +896,7 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
           {snakesRuleLines(v.rules).map((l) => <li key={l.key}>{l.text}</li>)}
         </ul>
       </details>
+      </>)}
     </section>
   );
 }

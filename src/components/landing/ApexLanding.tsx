@@ -16,6 +16,7 @@ import type { PlatformStats } from '@/lib/platformStats';
 import { autoTrialDays } from '@/lib/planTrialRules';
 import { wikiImageUrl } from '@/lib/assetUrls';
 import { DISCORD_LOCALES } from '@/lib/discordI18n';
+import type { ShowcaseSet } from '@/lib/landingShowcaseTypes';
 
 /** The Grand Exchange, from the wiki through our cache: a real place in the game behind the hero, in
  *  place of a texture. Darkened from the left so the words stay readable over it. */
@@ -50,8 +51,14 @@ export default function ApexLanding({
   stats,
   clans,
   openModes,
+  showcase,
+  nowMs,
 }: {
   stats: PlatformStats;
+  /** The real boards per format (lib/landingShowcase). A format missing from it draws its sample. */
+  showcase: ShowcaseSet;
+  /** When the page was drawn, for "Finished 3 days ago" and "4m ago". */
+  nowMs: number;
   clans: ShowcaseClan[];
   /** Event modes open to every clan (lib/eventTypeRollout openEventModes). */
   openModes: EventMode[];
@@ -133,10 +140,7 @@ export default function ApexLanding({
         {/* Capped while stacked: given the whole 1180 column the board grows to a wall of sprites.
             A board wants to be about as wide as it is tall. */}
         <div className="relative w-full min-w-0 max-w-[620px] xl:max-w-none">
-          <HeroShowcase />
-          <p className="mt-2 text-center text-[11.5px] text-text-dim">
-            A sample board, not a real clan. Every clan builds its own.
-          </p>
+          <HeroShowcase showcase={showcase} nowMs={nowMs} />
         </div>
         </div>
       </header>
@@ -195,10 +199,10 @@ export default function ApexLanding({
         {/* Every format, then everything else a clan runs on Anvil. The hero shows five formats
             in their own shapes; this is the whole list, so nobody leaves thinking it is a bingo site. */}
         <Section title={`${openModes.length === 12 ? 'Twelve' : openModes.length} ways to play.`} lede="Every one is counted by the same plugin, so a new format costs you nothing to try.">
-          <FormatList modes={openModes} />
+          <FormatList modes={openModes} showcase={showcase} />
         </Section>
 
-        <FeatureGroups />
+        <FeatureGroups features={showcase.features} />
 
 
         <Section
