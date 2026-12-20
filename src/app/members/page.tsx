@@ -1,6 +1,12 @@
 import { getWeekLuck } from '@/lib/weekLuck';
 import type { Metadata } from 'next';
-import { hiddenNamesForViewer } from '@/lib/clanInsider';
+import { hiddenNamesForViewer, viewerIsClanInsider } from '@/lib/clanInsider';
+import { countedFrom, memberSource, sourceCounts, type HiscoresRosterView } from '@/lib/hiscoresMembers';
+import { hiscoresSwitches, notOnAnvilDetails } from '@/lib/hiscoresMembersDb';
+import { atLeast } from '@/lib/clanRoles';
+import { absoluteUrl, clanCanonicalPath } from '@/lib/seo';
+import { itemAssetUrl } from '@/lib/assetUrls';
+import type { MemberListRow } from '@/lib/memberProfile';
 import { withoutHiddenKeys, withoutHiddenNames, withoutHiddenRows } from '@/lib/rosterVisibility';
 import { clanStreaks } from '@/lib/activityStreaks';
 import RecordsBoard from '@/components/records/RecordsBoard';
@@ -80,7 +86,10 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   // guest row reaches the page's payload for anyone.
   const hideGuests = (await getSetting(clan.id, 'members_hide_guests')) === '1';
   const allMembers = (await listMembers(clan.id)).filter((m) => !hideGuests || !m.isGuest);
-  const members = withoutHiddenRows(allMembers, hidden);
+  // Roster names not on Anvil yet (lib/hiscoresMembers): an outsider's `hidden` already holds them, so
+  // only the clan's own people get them, marked by where their numbers come from.
+  const hiscores = await hiscoresRosterFor(clan, withoutHiddenRows(allMembers, hidden));
+  const members = withoutHiddenRows(hiscores?.members ?? allMembers, hidden);
   // Guests are listed but not counted, unless this clan says otherwise — see getClanAnalytics.
   // Hidden guests are never counted: a total that includes people the page won't show can't be checked.
   const countGuests = !hideGuests && (await getSetting(clan.id, 'members_count_guests')) === '1';
@@ -170,6 +179,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         luck={luck}
         supporterLooks={supporterLooks}
         boosters={boosters}
+        hiscores={hiscores?.view}
         records={
           <div className="border border-card-border rounded-xl bg-card-bg p-4">
             <p className="text-sm text-text-muted mb-3">Who holds the clan&apos;s biggest day, week, month and year for each skill and boss. Counted from when Anvil started tracking records.</p>
@@ -195,6 +205,52 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       />
     </main>
   );
+}
+
+/**
+ * The members list's view of names not on Anvil, for a clan insider; null for anyone else (they never
+ * get those rows). A name the clan does not read has its stale figures blanked here.
+ */
+async function hiscoresRosterFor(
+  clan: { id: number; name: string; slug: string; kind?: string | null },
+  rows: MemberListRow[],
+): Promise<{ view: HiscoresRosterView; members: MemberListRow[] } | null> {
+  if (!(await viewerIsClanInsider(clan.id))) return null;
+  const [switches, session, clanName] = await Promise.all([hiscoresSwitches(clan.id), verifyUser(), getClanDisplayName(clan.id, clan.name)]);
+  const unclaimed = rows.filter((m) => !m.claimed);
+  const details = await notOnAnvilDetails(clan.id, unclaimed.map((m) => m.accountId));
+  const bySeat: HiscoresRosterView['bySeat'] = {};
+  const members = rows.map((m) => {
+    const d = details[m.accountId];
+    const source = memberSource({
+      claimed: !!m.claimed,
+      status: m.status,
+      hasReading: m.overallXp != null || !!d?.hasReading,
+      clanReads: switches.reads,
+      optedOut: d?.optedOut ?? false,
+    });
+    bySeat[m.id] = { source, from: countedFrom(source, d?.firstReadDay ?? null) };
+    return source === 'off' ? { ...m, overallXp: null, ehp: null, ehb: null } : m;
+  });
+  return {
+    members,
+    view: {
+      counts: sourceCounts(Object.values(bySeat)),
+      bySeat,
+      details,
+      clanName: clanName || clan.name,
+      inviteUrl: absoluteUrl(clanCanonicalPath(clan)),
+      canLeaveOut: atLeast(session?.role, 'moderator'),
+      // Vorki, the collection log, a stopwatch, a casket: what the plugin brings once they join.
+      locked: [
+        { label: 'Drops and pets', icon: itemAssetUrl(21992) },
+        { label: 'Collection log', icon: itemAssetUrl(22711) },
+        { label: 'Personal bests', icon: itemAssetUrl(2575) },
+        { label: 'Bingo tiles and when they play', icon: itemAssetUrl(405) },
+      ],
+      readsOn: switches.reads,
+    },
+  };
 }
 
 async function boosterMarksFor(clanId: number): Promise<Record<string, number>> {

@@ -8,6 +8,9 @@ import Input from '@/components/Input';
 import SupporterName from '@/components/SupporterName';
 import { BoosterMark } from '@/components/ClanBoost';
 import type { SupporterLook } from '@/lib/supporterStyle';
+import type { HiscoresRosterView } from '@/lib/hiscoresMembers';
+import RosterSources, { SourceDot } from './RosterSources';
+import NotOnAnvilPanel, { type PanelMember } from './NotOnAnvilPanel';
 
 // Filtering happens in the browser, on a list the server already sent whole. A clan is hundreds of
 // rows, not thousands of pages — shipping the array once and filtering locally makes search instant
@@ -17,7 +20,7 @@ import type { SupporterLook } from '@/lib/supporterStyle';
 // streak, and how many places they've climbed. Totals alone tell you who has played the most since
 // 2013; these tell you who is playing now, which is the thing a roster is actually checked for.
 
-type Membership = 'all' | 'members' | 'guests';
+type Membership = 'all' | 'members' | 'guests' | 'notOnAnvil';
 
 /** The way each column sorts on first click: names A→Z, everything else highest (or most senior) first. */
 const FIRST_DESC: Record<SortKey, boolean> = { name: false, rank: true, week: true, streak: true, ehp: true, ehb: true, xp: true };
@@ -95,7 +98,10 @@ export default function MembersDirectory({
   boosters = {},
   streaks = {},
   initialSort = 'week',
+  hiscores,
 }: {
+  /** Names not on Anvil, read from the hiscores (lib/hiscoresMembers). Clan insiders only. */
+  hiscores?: HiscoresRosterView;
   /** Weekly activity streak (weeks) by roster name; only members on one. */
   streaks?: Record<string, number>;
   /** This clan's boosting characters by name (lib/clanBoosts boosterMarks). */
@@ -117,17 +123,24 @@ export default function MembersDirectory({
     setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: FIRST_DESC[key] }));
 
   const guestCount = useMemo(() => members.filter((m) => m.isGuest).length, [members]);
+  const [picked, setPicked] = useState<PanelMember | null>(null);
+  const sourceOf = (seatId: number) => hiscores?.bySeat[seatId];
+  const notOnAnvilCount = useMemo(
+    () => (hiscores ? members.filter((m) => (hiscores.bySeat[m.id]?.source ?? 'anvil') !== 'anvil').length : 0),
+    [members, hiscores],
+  );
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     const filtered = members.filter((m) => {
       if (membership === 'members' && m.isGuest) return false;
       if (membership === 'guests' && !m.isGuest) return false;
+      if (membership === 'notOnAnvil' && (hiscores?.bySeat[m.id]?.source ?? 'anvil') === 'anvil') return false;
       if (q && !m.rsn.toLowerCase().includes(q)) return false;
       return true;
     });
     return sortMembers(filtered, { key: sort.key, desc: sort.desc, movement, rankOrder, streaks });
-  }, [members, query, membership, sort, movement, rankOrder, streaks]);
+  }, [members, query, membership, sort, movement, rankOrder, streaks, hiscores]);
 
   const chip = (active: boolean) =>
     `px-3 py-1.5 text-xs rounded-md border transition-colors ${
@@ -160,6 +173,7 @@ export default function MembersDirectory({
 
   return (
     <div>
+      {hiscores && <RosterSources counts={hiscores.counts} readsOn={hiscores.readsOn} />}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4">
         <Input
           value={query}
@@ -191,6 +205,11 @@ export default function MembersDirectory({
           </button>
             </>
           )}
+          {notOnAnvilCount > 0 && (
+            <button type="button" onClick={() => setMembership('notOnAnvil')} className={chip(membership === 'notOnAnvil')}>
+              Not on Anvil {notOnAnvilCount}
+            </button>
+          )}
         </div>
       </div>
 
@@ -217,23 +236,40 @@ export default function MembersDirectory({
           <div>
             {shown.slice(0, limit).map((m, i) => {
               const mv = movement[m.id];
-              return (
-                <ClanLink
-                  key={m.id}
-                  href={`/members/${encodeURIComponent(m.rsn)}`}
-                  className={`grid ${cols} gap-2 px-4 py-2.5 max-sm:min-h-11 text-sm items-center hover:bg-brown-light transition-colors ${
-                    i % 2 ? 'bg-card-bg' : ''
-                  }`}
-                >
+              const src = sourceOf(m.id);
+              // A name not on Anvil opens the side panel rather than a page (lib/hiscoresMembers).
+              const notOnAnvil = !!src && src.source !== 'anvil';
+              const rowClass = `grid ${cols} gap-2 px-4 py-2.5 max-sm:min-h-11 text-sm items-center hover:bg-brown-light transition-colors text-left w-full ${
+                i % 2 ? 'bg-card-bg' : ''
+              } ${picked?.seatId === m.id ? 'bg-brown-light' : ''}`;
+              const row = (children: React.ReactNode) =>
+                notOnAnvil ? (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={rowClass}
+                    onClick={() => setPicked({ seatId: m.id, accountId: m.accountId, rsn: m.rsn, rank: m.rank, isGuest: m.isGuest, source: src!.source })}
+                  >
+                    {children}
+                  </button>
+                ) : (
+                  <ClanLink key={m.id} href={`/members/${encodeURIComponent(m.rsn)}`} className={rowClass}>
+                    {children}
+                  </ClanLink>
+                );
+              return row(
+                <>
                   <span className="min-w-0 truncate flex items-center gap-2">
+                    {src && <SourceDot source={src.source} />}
                     <SupporterName name={m.rsn} tier={supporterLooks[m.rsn]?.tier} style={supporterLooks[m.rsn]?.style} tenure={supporterLooks[m.rsn]?.tenure} className="text-gold truncate" plain />
                     {boosters[m.rsn] ? <BoosterMark count={boosters[m.rsn]} /> : null}
                     {mv && <Delta places={mv.delta} />}
-                    {m.status !== 'active' && (
+                    {m.status !== 'active' && !notOnAnvil && (
                       <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-red-500/15 text-red-300 shrink-0">
                         {m.status}
                       </span>
                     )}
+                    {notOnAnvil && <span className="hidden sm:inline truncate text-[11.5px] text-text-dim">{src!.from}</span>}
                   </span>
 
                   <span className="hidden sm:block">
@@ -260,7 +296,7 @@ export default function MembersDirectory({
                   <span className="hidden sm:block text-right tabular-nums text-text-muted">{formatHours(m.ehp)}</span>
                   <span className="hidden sm:block text-right tabular-nums text-text-muted">{formatHours(m.ehb)}</span>
                   <span className="text-right tabular-nums text-text-muted">{formatXp(m.overallXp)}</span>
-                </ClanLink>
+                </>,
               );
             })}
           </div>
@@ -276,6 +312,8 @@ export default function MembersDirectory({
           Show {Math.min(CHUNK, shown.length - limit)} more{shown.length - limit > CHUNK ? ` (${shown.length - limit} left)` : ''}
         </button>
       )}
+
+      {picked && hiscores && <NotOnAnvilPanel key={picked.seatId} member={picked} view={hiscores} onClose={() => setPicked(null)} />}
 
       <p className="mt-3 text-xs text-text-muted">
         Showing {Math.min(limit, shown.length)} of {members.length}. Stats come from the latest OSRS Hiscores check — a dash

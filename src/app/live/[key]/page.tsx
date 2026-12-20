@@ -4,7 +4,8 @@ import ClanLink from '@/components/ClanLink';
 import type { LiveHost } from '@/components/live/LiveHostBar';
 import LiveOffline from '@/components/live/LiveOffline';
 import InstantReplayPopover from '@/components/live/InstantReplayPopover';
-import LivePlayer from '@/components/live/LivePlayer';
+import LivePlayer, { type LiveViews } from '@/components/live/LivePlayer';
+import ViewCounter from '@/components/ViewCounter';
 import LiveWithLayer from '@/components/liveLayer/LiveWithLayer';
 import type { BroadcastEntry } from '@/lib/broadcast';
 import type { StreamChannel } from '@/lib/liveLayer/embed';
@@ -65,6 +66,9 @@ export default async function LivePage({ params, searchParams }: Params) {
   let notes: string[] = [];
   // The event boards this streamer is on that this viewer may see (lib/broadcast): the rail's Board tab.
   let boards: BroadcastEntry[] = [];
+  // Its view count (lib/contentViews): a ticket for this viewer's browser, and the stream's totals so far.
+  let viewTicket: string | null = null;
+  let views: LiveViews | null = null;
   if (isStreamKey(key) || isNameRef(key)) {
     try {
       const [{ verifyUser }, { viewerIsClanInsider }, { mayWatch, streamByKey, streamByName, streamState }] = await Promise.all([import('@/lib/auth'), import('@/lib/clanInsider'), import('@/lib/liveStream')]);
@@ -84,6 +88,12 @@ export default async function LivePage({ params, searchParams }: Params) {
         who = await (await import('@/lib/liveViewerMeta')).liveWho(stream, userId, viewerIsClanInsider).catch(() => null);
         if (!state.over) channels = await (await import('@/lib/liveLayer/channels')).streamChannels(stream);
         youtubeVideoId = stream.youtubeVideoId ?? null;
+        if (!embed) {
+          const cv = await import('@/lib/contentViews');
+          views = { total: await cv.viewTotal('live', stream.id).catch(() => 0), peak: stream.peakViewers };
+          // The streamer watching their own stream is not a view.
+          if (userId !== stream.userId) viewTicket = cv.viewTicket('live', stream.id, stream.userId);
+        }
         if (!embed && !state.over) {
           const [{ liveBroadcasts }, { canSeeEvent }, { competitionStandingsReadableBy }] = await Promise.all([import('@/lib/broadcast'), import('@/lib/eventAccess'), import('@/lib/competitionTeamsDb')]);
           const reader = { playerId: viewer?.playerId ?? null, userId };
@@ -127,5 +137,10 @@ export default async function LivePage({ params, searchParams }: Params) {
   // Framed in a broadcast: the picture alone, no layer, header, rail or voice.
   // Keyed by the stream: the streamer's next stream (useNextStream re-renders this page) starts from nothing.
   if (embed) return <LivePlayer key={state.key} initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} embed followName={followName} />;
-  return <LiveWithLayer key={state.key} followName={followName} initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} channels={channels} youtubeVideoId={youtubeVideoId} InstantReplay={InstantReplayPopover} notes={notes} boards={boards} />;
+  return (
+    <>
+      <ViewCounter ticket={viewTicket} />
+      <LiveWithLayer key={state.key} followName={followName} initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} channels={channels} youtubeVideoId={youtubeVideoId} InstantReplay={InstantReplayPopover} notes={notes} boards={boards} views={views} />
+    </>
+  );
 }

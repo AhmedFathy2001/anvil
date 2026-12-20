@@ -99,6 +99,10 @@ export interface EndedStream {
   replay: string | null;
   /** The streamer's title for it (drizzle/0384), null for none. Plain text. */
   title?: string | null;
+  /** The streamer (users.id). */
+  userId: number;
+  /** The kept recording `replay` opens (replay_sessions.id), for its view count; null without one. */
+  replaySessionId: number | null;
 }
 
 const streamCols = { s: replayStreams, rsn: accounts.rsn, pBanned: players.banned, uBanned: users.banned } as const;
@@ -117,6 +121,8 @@ async function endedView(row: StreamRow, viewerId: number | null, insider: (clan
     avatar: who.avatar,
     clips: clipsOf,
     replay,
+    userId: row.userId,
+    replaySessionId: replay ? (row.replaySessionId ?? null) : null,
   };
 }
 

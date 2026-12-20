@@ -5,7 +5,7 @@ import { db } from '@/db';
 import { clips } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { clipForAction, deleteClip, isClipStaff, setClipClanHidden, setClipHidden, setClipPinned, setClipTitle } from '@/lib/clipFeed';
-import { CLIP_PIN_MAX, cleanClipTitle } from '@/lib/clipFeedRules';
+import { CLIP_PIN_MAX, cleanClipTitle, clanStaffMayAct } from '@/lib/clipFeedRules';
 import { rateLimit } from '@/lib/rate-limit';
 import { clipPinFits } from '@/lib/clipStorage';
 
@@ -21,7 +21,7 @@ const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, 
 /**
  * POST /api/clips/:id/manage {action} — hide or show a clip (drizzle/0311).
  *   hide / show: its owner, off their profile and the clan feed (they still see it, marked).
- *   clan-hide / clan-show: the clan's moderators and up, off the clan's feed and public profiles.
+ *   clan-hide / clan-show: the clan's moderators and up, off the clan's feed and public profiles. Never for a kept clip.
  *   pin / unpin: its owner, to the top of their profile's clips (drizzle/0332), CLIP_PIN_MAX at most.
  *   rename {title}: its owner; an empty title gives the caption back its headline.
  * DELETE /api/clips/:id/manage — its owner deletes it: the Discord message, then the clip.
@@ -61,7 +61,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (clip.userId !== session.userId) return notFound();
     await setClipHidden(clip.id, action === 'hide');
   } else {
-    if (clip.clanId == null || !(await isClipStaff(clip.clanId, session.userId))) return notFound();
+    // A kept clip (or any with no clan) is its player's own: clan staff have no say over it.
+    if (!clanStaffMayAct(clip) || !(await isClipStaff(clip.clanId!, session.userId))) return notFound();
     // Hiding also deletes the archive copy (lib/clipFeed). Hidden either way; a failed archive delete
     // only asks to press again (the copy can't play while hidden).
     if ((await setClipClanHidden(clip.id, action === 'clan-hide', session.userId)) === 'error') {

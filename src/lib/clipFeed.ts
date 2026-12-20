@@ -20,6 +20,8 @@ import {
   clipFeedKind,
   clipOnHiddenBoard,
   clipShown,
+  isKeptClip,
+  clanStaffMayAct,
   clipCaptionMatches,
   clipLikePattern,
   clipPosterUrl,
@@ -141,6 +143,23 @@ const notClanBanned = sql`not exists (select 1 from "clan_bans" cb where cb."cla
 
 const PUBLIC_CLIP = and(eq(clips.status, 'posted'), isNull(clips.removedAt), eq(clips.destKind, 'clan'), isNotNull(clips.messageId), isNotNull(clips.clanId), notClanBanned);
 
+/**
+ * A clip kept on Anvil with no Discord destination: the player's own, public on their profile unless
+ * they hid it (profileVisible) and never on a clan feed. No clan gate: not a clan's clip, so the clan's
+ * visibility and bans don't apply. Only a platform-banned player's are held back.
+ */
+const KEPT_CLIP = and(
+  eq(clips.status, 'kept'),
+  isNull(clips.removedAt),
+  sql`not exists (select 1 from "players" kp where kp."id" = "accounts"."player_id" and kp."banned")`,
+);
+
+/** Clan clips and kept clips: what a profile and a clip's own page may show. */
+const PUBLIC_OR_KEPT = or(PUBLIC_CLIP, KEPT_CLIP);
+
+/** What a kept clip's viewer is told: nothing clan-shaped to gate on. */
+const KEPT_ACCESS = { viewable: true, insider: false, ownerHidden: false };
+
 /** Neither its owner nor the clan's staff hid it (drizzle/0311). */
 const NOT_HIDDEN = and(isNull(clips.hiddenAt), isNull(clips.clanHiddenAt));
 /** On a profile its owner also sees their own hidden ones (lib/clipFeedRules clipVisibleTo). */
@@ -190,17 +209,29 @@ async function toFeedClips(
   );
   const out: FeedClip[] = [];
   for (const { r, moments } of parsed) {
-    if (r.clanId == null) continue;
-    const v = per(r);
-    if (!clipShown({ clip: r, clanViewable: v.viewable, ownerHidden: v.ownerHidden, clanBanned: false, hiddenBoard: clipOnHiddenBoard(moments, hidden) })) continue;
+    const kept = isKeptClip(r);
+    // A clip with no clan is only ever a kept one.
+    if (r.clanId == null && !kept) continue;
+    const v = kept ? KEPT_ACCESS : per(r);
     const mine = ctx.viewerUserId != null && r.userId === ctx.viewerUserId;
+    if (
+      !clipShown({
+        clip: r,
+        clanViewable: v.viewable,
+        ownerHidden: v.ownerHidden,
+        clanBanned: false,
+        hiddenBoard: clipOnHiddenBoard(moments, hidden),
+        kept: { removed: r.removedAt != null, hidden: r.hiddenAt != null, viewerIsOwner: mine },
+      })
+    )
+      continue;
     const videos = clipVideos(r, mine);
     if (!recording && !videos.obs) continue;
-    const vis = { removed: r.removedAt != null, hidden: r.hiddenAt != null, clanHidden: r.clanHiddenAt != null };
+    const vis = { removed: r.removedAt != null, hidden: r.hiddenAt != null, clanHidden: !kept && r.clanHiddenAt != null };
     if (!clipVisibleTo(vis, ctx.where, mine)) continue;
     const pinned = ctx.where === 'profile' && r.pinnedAt != null;
     const actions = {
-      ...clipActions({ viewerIsOwner: mine, viewerIsClanStaff: ctx.staffOf.has(r.clanId), where: ctx.where, hidden: vis.hidden, clanHidden: vis.clanHidden }),
+      ...clipActions({ viewerIsOwner: mine, viewerIsClanStaff: clanStaffMayAct(r) && ctx.staffOf.has(r.clanId!), where: ctx.where, hidden: vis.hidden, clanHidden: vis.clanHidden }),
       // Pins are the owner's, on their own profile.
       ...(mine && ctx.where === 'profile' ? { pin: !pinned, unpin: pinned } : {}),
       ...(mine ? { rename: true } : {}),
@@ -215,7 +246,7 @@ async function toFeedClips(
       caption,
       src: `/api/clips/${r.id}`,
       poster: `/api/clips/${r.id}/poster`,
-      clan: clanNames.get(r.clanId) ?? null,
+      clan: kept || r.clanId == null ? null : (clanNames.get(r.clanId) ?? null),
       board: anchorBoard,
       ...(Object.values(actions).some(Boolean) ? { actions } : {}),
       ...(pinned ? { pinned: true } : {}),
@@ -295,6 +326,9 @@ async function profileAnswers(accountId: number, clanIds: number[], viewer: Clip
   );
 }
 
+/** A profile's clips: clan clips and kept ones. A clan's own narrowed view of a member (`clanId`) shows the clan's clips only. */
+const profileClipGate = (opts: { clanId?: number }) => (opts.clanId != null ? PUBLIC_CLIP : PUBLIC_OR_KEPT);
+
 const NO_ACCESS = { viewable: false, insider: false, ownerHidden: true };
 
 /** A profile's lists: hidden ones only to their owner; no clan-staff actions off the clan's own feed. */
@@ -330,7 +364,7 @@ export async function profileClipIndex(
     .from(clips)
     .innerJoin(accounts, eq(accounts.id, clips.accountId))
     // clan-scope: global -- one character's clips; each clan's are then counted only where it may be read.
-    .where(and(eq(clips.accountId, accountId), PUBLIC_CLIP, profileVisible(viewer), opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined))
+    .where(and(eq(clips.accountId, accountId), profileClipGate(opts), profileVisible(viewer), opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined))
     .orderBy(desc(clips.saveAt))
     .limit(PROFILE_CLIPS_COUNT_CAP);
   if (rows.length === 0) return { clips: [], anchors: new Map() };
@@ -370,7 +404,7 @@ export async function profileClipPage(
         and(
           // clan-scope: global -- one character's clips; each clan's are then shown only where it may be read.
           eq(clips.accountId, accountId),
-          PUBLIC_CLIP,
+          profileClipGate(opts),
           profileVisible(viewer),
           opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined,
           before ? lt(clips.saveAt, before) : undefined,
@@ -401,7 +435,7 @@ export async function profileClipPage(
     .from(clips)
     .innerJoin(accounts, eq(accounts.id, clips.accountId))
     // clan-scope: global -- the same character's clips, under the same gates as the page above.
-    .where(and(eq(clips.accountId, accountId), PUBLIC_CLIP, profileVisible(viewer), isNotNull(clips.pinnedAt), opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined))
+    .where(and(eq(clips.accountId, accountId), profileClipGate(opts), profileVisible(viewer), isNotNull(clips.pinnedAt), opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined))
     .orderBy(desc(clips.pinnedAt))
     .limit(CLIP_PIN_MAX);
   const unknown = [...new Set(pinnedRows.map((r) => r.clanId).filter((c): c is number => c != null && !answers.has(c)))];
@@ -465,7 +499,8 @@ export async function browseClips(
       .where(
         and(
           scopeWhere,
-          PUBLIC_CLIP,
+          // Kept clips are the player's own: never on a clan's list.
+          scope === 'clan' ? PUBLIC_CLIP : PUBLIC_OR_KEPT,
           opts.q ? or(ilike(accounts.rsn, opts.like), ilike(clips.title, opts.like)) : undefined,
           before ? or(lt(clips.saveAt, new Date(before.ms)), and(eq(clips.saveAt, new Date(before.ms)), lt(clips.id, before.id))) : undefined,
         ),
@@ -562,10 +597,18 @@ export async function publicClipFor(id: number, viewer: ClipViewer | null): Prom
     .from(clips)
     .innerJoin(accounts, eq(accounts.id, clips.accountId))
     // clan-scope: global -- one clip by id; its own clan is checked below.
-    .where(and(eq(clips.id, id), PUBLIC_CLIP, profileVisible(viewer)))
+    .where(and(eq(clips.id, id), PUBLIC_OR_KEPT, profileVisible(viewer)))
     .limit(1);
   const clip = row?.clip;
-  if (!clip || clip.clanId == null) return null;
+  if (!clip) return null;
+  if (isKeptClip(clip)) {
+    // The player's own: no clan gate. Hidden is already out above unless the viewer is the owner.
+    const moments = parseClipMoments(clip.moments);
+    const hidden = await hiddenBoardsAmong(clipEventIds(moments));
+    const mine = viewer?.userId != null && clip.userId === viewer.userId;
+    return clipShown({ clip, clanViewable: true, ownerHidden: false, clanBanned: false, hiddenBoard: clipOnHiddenBoard(moments, hidden), kept: { removed: clip.removedAt != null, hidden: clip.hiddenAt != null, viewerIsOwner: mine } }) ? clip : null;
+  }
+  if (clip.clanId == null) return null;
   const access = await clanClipAccess(clip.clanId, viewer);
   if (!access.viewable) return null;
   const moments = parseClipMoments(clip.moments);
@@ -699,10 +742,10 @@ export async function freshClipUrl(clip: Clip, now = Date.now()): Promise<string
 
 // ── Hide, show, delete (drizzle/0311) ────────────────────────────────────────────────────────────
 
-/** A posted clan clip by id, not removed: what the card's menu acts on. */
+/** A posted clan clip, or a kept one, by id, not removed: what the card's menu acts on. */
 export async function clipForAction(id: number): Promise<Clip | null> {
   // clan-scope: global -- one clip by id; who may act on it is checked by the caller.
-  const clip = await db.query.clips.findFirst({ where: and(eq(clips.id, id), eq(clips.status, 'posted'), isNull(clips.removedAt)) });
+  const clip = await db.query.clips.findFirst({ where: and(eq(clips.id, id), inArray(clips.status, ['posted', 'kept']), isNull(clips.removedAt)) });
   return clip ?? null;
 }
 
