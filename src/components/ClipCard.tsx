@@ -360,7 +360,7 @@ export function ExpiredVideo({ replay, className = 'aspect-video' }: { replay?: 
 }
 
 /** The card's words: an owner's title leads when there is one, with the caption's own line above it. */
-function clipHeadline(clip: FeedClip) {
+export function clipHeadline(clip: FeedClip) {
   const [head, ...rest] = clip.caption;
   const lead = captionParts(head ?? '', clip.rsn);
   const more = rest.map((line) => captionParts(line, clip.rsn));
@@ -430,13 +430,18 @@ export function ClipDialog({ clip, onClose }: { clip: FeedClip; onClose: () => v
             {clip.rsn}, {clipAgo(clip.at)}
             {where ? `, ${where}` : ''}
           </span>
+          {clip.replay && (
+            <ClanLink href={`${clip.replay}?watch=1`} className="mt-2 inline-block text-[12px] font-semibold text-gold hover:text-gold-light">
+              Open clip page
+            </ClanLink>
+          )}
         </span>
       </div>
     </ArcadeModal>
   );
 }
 
-function RenameDialog({ current, fallback, onClose, onSave }: { current: string; fallback: string; onClose: () => void; onSave: (title: string) => Promise<void> }) {
+export function RenameDialog({ current, fallback, onClose, onSave }: { current: string; fallback: string; onClose: () => void; onSave: (title: string) => Promise<void> }) {
   const [value, setValue] = useState(current);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

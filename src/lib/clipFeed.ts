@@ -444,6 +444,28 @@ export async function profileClipPage(
   return { clips: page, next, pinned };
 }
 
+/**
+ * A clip's own watch page (components/watch/ReplayWatch): the clip as the profile would draw it for this
+ * viewer (same gates: publicClipFor, then the profile list's own checks), the streamer's ids for Follow,
+ * and more of their clips under the same rules. Null when this viewer may not see it.
+ */
+export async function watchClipFor(id: number, viewer: ClipViewer | null): Promise<{ clip: FeedClip; accountId: number; userId: number; clanId: number | null; more: FeedClip[] } | null> {
+  if (!(await publicClipFor(id, viewer))) return null;
+  const [row] = await db
+    .select(CLIP_COLUMNS)
+    .from(clips)
+    .innerJoin(accounts, eq(accounts.id, clips.accountId))
+    // clan-scope: global -- one clip already gated by publicClipFor above.
+    .where(eq(clips.id, id))
+    .limit(1);
+  if (!row) return null;
+  const answers = row.clanId != null ? await profileAnswers(row.accountId, [row.clanId], viewer) : new Map<number, { viewable: boolean; insider: boolean; ownerHidden: boolean }>();
+  const [clip] = await toFeedClips([row], (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS, profileCtx(viewer));
+  if (!clip) return null;
+  const page = await profileClipPage(row.accountId, viewer, { q: null, kind: null, before: null }, { limit: 8 }).catch(() => null);
+  return { clip, accountId: row.accountId, userId: row.userId, clanId: row.clanId, more: (page?.clips ?? []).filter((c) => c.id !== id).slice(0, 7) };
+}
+
 /** One of Anvil Reel's Clips rows (GET /api/reel/clips). */
 export interface ReelClip {
   id: number;
