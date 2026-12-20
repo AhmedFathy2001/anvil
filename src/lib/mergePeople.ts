@@ -12,13 +12,15 @@
 // MOVE what the row carries before deleting it, which is what this does, rather than to leave litter
 // in the one tool an operator uses to check that identity merged.
 //
-// EVERY TABLE THAT NAMES A PERSON IS HANDLED HERE. There are nine, and the list is load-bearing: a
+// EVERY TABLE THAT NAMES A PERSON IS HANDLED HERE. There are ten, and the list is load-bearing: a
 // table added later and forgotten would be silently cascade-deleted by the delete at the end.
 //
 //   accounts.player_id            NOT NULL, cascade   → moved
 //   users.player_id               nullable, set null  → moved
 //   clan_bans.player_id           NOT NULL, cascade   → moved, duplicates lifted (see below)
 //   clan_join_requests.player_id  nullable, set null  → moved
+//   clan_recruit_requests.player_id NOT NULL, cascade → moved; an open ask the survivor already has
+//                                 open with the same clan is withdrawn first (one open ask per clan)
 //   event_invites.player_id       nullable, cascade   → moved, duplicates dropped
 //   character_reports.claimant_player_id nullable, set null → moved
 //   account_ownership_claims.claimant_player_id / owner_player_id  NOT NULL, cascade → both moved;
@@ -43,6 +45,7 @@ import {
   clanAuditLog,
   clanBans,
   clanJoinRequests,
+  clanRecruitRequests,
   eventInvites,
   h2hChallenges,
   h2hPrefs,
@@ -216,6 +219,24 @@ async function mergePeopleWith(
       .set({ playerId: targetPlayerId })
       .where(eq(clanJoinRequests.playerId, sourcePlayerId))
       .returning({ id: clanJoinRequests.id });
+
+    // Asks to join a recruiting clan (lib/recruit): one OPEN ask per clan per person, so an open ask
+    // the survivor already has with the same clan wins and the husk's is withdrawn before moving.
+    const survivorOpen = tx
+      .select({ clanId: clanRecruitRequests.clanId })
+      .from(clanRecruitRequests)
+      .where(and(eq(clanRecruitRequests.playerId, targetPlayerId), eq(clanRecruitRequests.status, 'open')));
+    await tx
+      .update(clanRecruitRequests)
+      .set({ status: 'withdrawn', updatedAt: new Date().toISOString() })
+      .where(
+        and(
+          eq(clanRecruitRequests.playerId, sourcePlayerId),
+          eq(clanRecruitRequests.status, 'open'),
+          inArray(clanRecruitRequests.clanId, survivorOpen),
+        ),
+      );
+    await tx.update(clanRecruitRequests).set({ playerId: targetPlayerId }).where(eq(clanRecruitRequests.playerId, sourcePlayerId));
 
     // Claim reports are the breadcrumb that says WHO asked to receive a character. Leaving this on
     // the soon-to-be-deleted placeholder made ON DELETE SET NULL erase the claimant at exactly the

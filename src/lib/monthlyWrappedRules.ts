@@ -8,6 +8,7 @@
 import { BOSSES } from '@/lib/constants';
 import { bossImageUrl, itemIconUrl } from '@/lib/tileIcons';
 import { cardHours, shortNumber } from '@/lib/eventWrappedRules';
+import { parseStamp } from '@/lib/dbTime';
 
 export interface MonthDayRow {
   xpGained: number;
@@ -135,6 +136,24 @@ export function previousMonthKeyOf(key: string): string {
   const y = Number(key.slice(0, 4));
   const m = Number(key.slice(5));
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+}
+
+/** How long after an account's first PB push a stamp still counts as part of that first push. */
+export const FIRST_PUSH_GRACE_MS = 60 * 60_000;
+
+/**
+ * The PBs set inside a period ('YYYY-MM' or 'YYYY'), from ONE account's rows. A PB's date is when it
+ * reached us, and the FIRST push brings every best a player has ever set, all stamped that moment.
+ * Those aren't this period's PBs, so anything stamped within an hour of the account's first PB push
+ * is left out; only later improvements count.
+ */
+export function pbsSetInPeriod<T extends { achievedAt: string | null }>(pbs: T[], periodKey: string): T[] {
+  const stamps = pbs.map((p) => parseStamp(p.achievedAt)).filter((t): t is number => t != null);
+  const firstPush = stamps.length ? Math.min(...stamps) : null;
+  return pbs.filter((p) => {
+    const t = parseStamp(p.achievedAt);
+    return t != null && p.achievedAt!.startsWith(periodKey) && (firstPush == null || t >= firstPush + FIRST_PUSH_GRACE_MS);
+  });
 }
 
 /** A PB time as the game shows it: 1:23.40, or 1:02:03.00 past the hour. */

@@ -145,8 +145,14 @@ export const clans = pgTable('clans', {
   // The two discovery switches: taking members / open to being challenged.
   recruiting: boolean('recruiting').notNull().default(false),
   openToChallenges: boolean('open_to_challenges').notNull().default(false),
-  // What a recruit needs, as JSON: { minTotal?, minEhp?, region?, timezone? }.
+  // What a recruit needs, as JSON (lib/recruitRules ClanRequirements): { minTotal?, minEhp?, region?,
+  // timezone?, plays?: ('mornings'|'evenings'|'weekends')[], kc?: [{boss, min}], skills?: [{skill, min}] }.
   requirements: jsonb('requirements').notNull().default({}),
+  // Recruiting (lib/recruitRules): which account types the clan takes, from
+  // {mains, ironman, hardcore, ultimate, group}. Empty = every type is welcome.
+  welcomeTypes: jsonb('welcome_types').notNull().default([]),
+  // Up to five questions a player answers when they ask to join (clan_recruit_requests.answers).
+  joinQuestions: jsonb('join_questions').notNull().default([]),
   // HIDDEN BY THE PLATFORM, overriding the clan's own choices: off every public listing (lib/clanListing)
   // and no Discord card for outsiders (lib/clanHall), whatever `visibility` and `public_showcase` say.
   // Set from /staff/clans and logged in the clan's own audit log. The tile-lab clan is born with it.
@@ -416,6 +422,10 @@ export const accounts = pgTable('accounts', {
   // (lib/erasedCharacters). Its clans keep the name on their records.
   erasedAt: text('erased_at'),
   claimedAt: text('claimed_at'),
+  // Asked to be left out of hiscores reading while not on Anvil (lib/hiscoresMembers): the sweep
+  // skips the account while it is unclaimed and its readings were dropped when this was set. A clan's
+  // staff or Anvil staff set it on the person's behalf, since they have no login to do it with.
+  hiscoresOptOutAt: text('hiscores_opt_out_at'),
 
   // ── Game mode ────────────────────────────────────────────────────────────────────────────
   // 'normal' | 'ironman' | 'hardcore' | 'ultimate' | 'group' | 'hardcore_group' | 'unranked_group'.
@@ -2890,6 +2900,40 @@ export const clanTrials = pgTable('clan_trials', {
 }, (table) => [
   uniqueIndex('clan_trials_live_unique').on(table.clanId, table.accountId).where(sql`status in ('draft', 'submitted')`),
   index('clan_trials_clan_status_idx').on(table.clanId, table.status),
+]);
+
+/**
+ * A player asking to JOIN a clan (lib/recruit), from /clans or the plugin's Look up.
+ *
+ * Not `clan_join_requests`: that one asks for a GUEST SEAT on Anvil and approving it seats them. This
+ * one is a person telling a recruiting clan "I want in": staff accept (Discord invite, trial), reply
+ * or decline. Being accepted never puts anyone on the roster: membership is still the in-game list.
+ *
+ * Per PERSON: one open request per person per clan, whichever character they asked with.
+ * status: 'open' | 'accepted' | 'declined' | 'withdrawn'. Timestamps are JS ISO strings.
+ */
+export const clanRecruitRequests = pgTable('clan_recruit_requests', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  playerId: integer('player_id').notNull().references(() => players.id, { onDelete: 'cascade' }),
+  // The login that asked: notices and a DM go here.
+  userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+  // The character they asked with (checked against the clan's requirements).
+  accountId: integer('account_id').references(() => accounts.id, { onDelete: 'set null' }),
+  // [{ q, a }]: the clan's questions as they were asked, and the answers.
+  answers: jsonb('answers').notNull().default([]),
+  status: text('status').notNull().default('open'),
+  // Staff's words to the applicant (a reply, or with the decision). Shown to them on Anvil.
+  staffReply: text('staff_reply'),
+  repliedAt: text('replied_at'),
+  decidedAt: text('decided_at'),
+  decidedByUserId: integer('decided_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  uniqueIndex('clan_recruit_requests_open_unique').on(table.clanId, table.playerId).where(sql`status = 'open'`),
+  index('clan_recruit_requests_clan_status_idx').on(table.clanId, table.status),
+  index('clan_recruit_requests_player_idx').on(table.playerId),
 ]);
 
 export const userNotices = pgTable('user_notices', {

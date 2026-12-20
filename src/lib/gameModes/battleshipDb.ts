@@ -352,6 +352,22 @@ export async function revealAllFleets(event: { id: number; clanId: number; name:
   return rows.map((f) => ({ teamId: f.teamId, ships: f.ships }));
 }
 
+/** Staff: one team's fleet, opened to move it for them before the start. Logged, as it shows a hidden fleet. */
+export async function openTeamFleet(event: { id: number; clanId: number; name: string }, team: { id: number; name: string }, byUserId: number | null): Promise<Ship[] | null> {
+  const row = (await loadFleets(event.id)).find((f) => f.teamId === team.id) ?? null;
+  await db
+    .insert(clanAuditLog)
+    .values({
+      clanId: event.clanId,
+      eventType: 'battleship_fleets_revealed',
+      actorUserId: byUserId,
+      newValue: JSON.stringify({ eventId: event.id, teamId: team.id }),
+      notes: `Opened ${team.name}'s battleship fleet on ${event.name} to place it for them`,
+    })
+    .catch((err) => log.warn('battleship.audit-failed', { eventId: event.id, message: (err as Error).message }));
+  return row ? row.ships : null;
+}
+
 /** Staff: take one shot back (a mistaken completion). Its points go with it; its log line stays. */
 export async function undoShot(event: { id: number; clanId: number; name: string }, shotId: number, byUserId: number | null): Promise<boolean> {
   const removed = await db

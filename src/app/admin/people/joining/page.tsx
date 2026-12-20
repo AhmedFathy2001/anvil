@@ -21,6 +21,10 @@ import { atLeast, holdsModeratorTier } from "@/lib/clanRoles";
 import { pendingRequests } from "@/lib/guestAdmission";
 import { waitingCount } from "@/lib/clanTrialsDb";
 import JoinRequests from "../JoinRequests";
+import RecruitRequests from "../RecruitRequests";
+import { openRecruitRequests } from "@/lib/recruit";
+import { loadSheet } from "@/lib/clanTrialsDb";
+import { getDiscordInviteUrl } from "@/lib/pluginConfig";
 import TrialsAdmin from "../trials/TrialsAdmin";
 import PolicyClient from "../access/PolicyClient";
 import JoiningFilter, { type JoiningSection } from "./JoiningFilter";
@@ -41,11 +45,15 @@ export default async function JoiningPage() {
   // Moderator TIER, as each part's own API asks: guest asks and trials are moderator work, the
   // Guests rules are an admin's (they decide who can reach the clan at all).
   const isModerator = holdsModeratorTier(session);
-  const [claimRequests, leavers, requests, trialsWaiting] = await Promise.all([
+  const [claimRequests, leavers, requests, trialsWaiting, recruits, trialSheet, invite] = await Promise.all([
     pendingClaimRequests(clan.id),
     leftInGame(clan.id),
     isModerator ? pendingRequests(clan.id) : Promise.resolve([]),
     isModerator ? waitingCount(clan.id) : Promise.resolve(0),
+    // Players asking to join (lib/recruit): moderator work, like guest asks.
+    isModerator ? openRecruitRequests(clan.id) : Promise.resolve([]),
+    isModerator ? loadSheet(clan.id).catch(() => null) : Promise.resolve(null),
+    isModerator ? getDiscordInviteUrl(clan.id).catch(() => null) : Promise.resolve(null),
   ]);
   const rows = await db
     .select({
@@ -118,6 +126,25 @@ export default async function JoiningPage() {
   }));
 
   const sections: JoiningSection[] = [
+    // Players asking to join first: the newest kind of waiting, and the one a stranger is watching.
+    ...(isModerator
+      ? [
+          {
+            key: "recruits",
+            label: "Asking to join",
+            count: recruits.length,
+            node: (
+              <div id="recruits" className="scroll-mt-20">
+                <RecruitRequests
+                  initial={recruits}
+                  trialsOn={!!trialSheet?.on}
+                  hasInvite={!!invite}
+                />
+              </div>
+            ),
+          },
+        ]
+      : []),
     {
       key: "left",
       label: "Left in game",

@@ -6,6 +6,7 @@ import ClanLink, { useClanPrefixValue } from '@/components/ClanLink';
 import { usePageActive } from '@/hooks/usePageActive';
 import { clanFetch } from '@/lib/clanFetch';
 import type { ClanHallView, HallPerson } from '@/lib/clanHallMerge';
+import { aroundChips } from '@/lib/clanHomeRules';
 
 type View = ClanHallView & { viewerTeamId: number | null };
 
@@ -97,7 +98,17 @@ function Bar({ parts }: { parts: { n: number; color: string }[] }) {
  * Re-reads every minute only while somebody is looking (hooks/usePageActive) — a tab left open does
  * not keep asking.
  */
-export default function ClanHall({ initial, src }: { initial: View; /** Which surface, for join counting. */ src: 'home' | 'public' }) {
+export default function ClanHall({
+  initial,
+  src,
+  compact = false,
+}: {
+  initial: View;
+  /** Which surface, for join counting. */
+  src: 'home' | 'public';
+  /** The clan home's side column: counts, a few chips and "+N more", the voice line and Join. */
+  compact?: boolean;
+}) {
   const prefix = useClanPrefixValue();
   const [view, setView] = useState<View>(initial);
   const [filter, setFilter] = useState<'all' | 'game' | 'team'>('all');
@@ -138,6 +149,90 @@ export default function ClanHall({ initial, src }: { initial: View; /** Which su
   // "Everyone" counts past Discord's 100-person list: the widget's own total, plus those only in game.
   const total = people && filter === 'all' ? counts.discord + people.filter((p) => !p.status).length : shown.length;
   const hiddenCount = showAll ? 0 : Math.max(0, total - ROSTER_ROWS);
+
+  if (compact) {
+    const chips = aroundChips(shown, showAll ? shown.length : 6);
+    const voiceLine =
+      view.rooms.length > 0
+        ? `${counts.voice} in voice: ${view.rooms.map((r) => r.name).join(', ')}.`
+        : 'Nobody in voice.';
+    return (
+      <section className="flex flex-col gap-2 rounded-2xl border border-card-border bg-card-bg px-4 py-3.5" aria-label="Who's around">
+        <div className="flex items-center gap-2">
+          <h2 className="display text-[18px] font-bold">Around now</h2>
+          <span className="ml-auto text-right text-xs text-accent-green-light">
+            <i aria-hidden className="mr-1 inline-block h-[7px] w-[7px] rounded-full bg-accent-green-light" />
+            {counts.inGame} in game, {counts.discord} on Discord
+          </span>
+        </div>
+        {people && showAll && (
+          <div className="inline-flex w-fit gap-0.5 rounded-lg border border-card-border p-0.5" role="group" aria-label="Filter who's around">
+            {(
+              [
+                ['all', 'Everyone'],
+                ['game', 'In game'],
+                ...(view.viewerTeamId != null ? [['team', 'My team']] : []),
+              ] as [typeof filter, string][]
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={filter === k}
+                onClick={() => setFilter(k)}
+                className={`rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors ${filter === k ? 'bg-card-bg-hover text-foreground' : 'text-text-muted hover:text-foreground'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {people ? (
+          <div className="flex flex-wrap gap-1.5">
+            {chips.shown.length === 0 && <span className="text-xs text-text-dim">{filter === 'all' ? 'Nobody around right now.' : 'Nobody here right now.'}</span>}
+            {chips.shown.map((p, i) => {
+              const label = `${p.rsn || p.name}${p.voiceChannel ? ', in voice' : p.inGame ? ', in game' : ''}`;
+              const cls = `inline-flex items-center gap-1.5 rounded-full border bg-card-bg-hover py-0.5 pl-0.5 pr-2.5 text-xs ${p.inGame ? 'border-gold/40' : 'border-card-border'}`;
+              return p.rsn ? (
+                <ClanLink key={`${p.name}-${i}`} href={`/members/${encodeURIComponent(p.rsn)}`} className={`${cls} hover:border-gold/60`}>
+                  <Face p={p} size={20} />
+                  {label}
+                </ClanLink>
+              ) : (
+                <span key={`${p.name}-${i}`} className={cls}>
+                  <Face p={p} size={20} />
+                  {label}
+                </span>
+              );
+            })}
+            {(chips.more > 0 || (!showAll && total > chips.shown.length)) && (
+              <button type="button" onClick={() => setShowAll(true)} className="px-1.5 py-0.5 text-xs text-gold hover:text-gold-light">
+                +{Math.max(chips.more, total - chips.shown.length)} more
+              </button>
+            )}
+            {showAll && (
+              <button type="button" onClick={() => { setShowAll(false); setFilter('all'); }} className="px-1.5 py-0.5 text-xs text-text-muted hover:text-foreground">
+                Show fewer
+              </button>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-text-muted">{counts.online} online, {counts.idle} idle, {counts.dnd} busy. The clan keeps names to members.</p>
+        )}
+        <p className="text-xs text-text-muted">
+          {voiceLine}
+          {view.guild?.inviteUrl && (
+            <>
+              {' '}
+              <a href={`${prefix}/api/discord/join?src=${src}`} target="_blank" rel="noopener noreferrer" className="text-gold hover:text-gold-light">
+                Join the Discord →
+              </a>
+            </>
+          )}
+        </p>
+        {view.truncated && <p className="text-[11px] text-text-dim">Discord lists the first 100 people.</p>}
+      </section>
+    );
+  }
 
   const funnel = (
     <div className="flex flex-col gap-3.5">

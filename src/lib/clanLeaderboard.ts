@@ -19,7 +19,7 @@
 
 import { cache } from 'react';
 
-import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanMemberships, clans, memberDailyStats, settings } from '@/db/schema';
@@ -249,6 +249,8 @@ export async function topPlayers(
         ownerNotBanned,
         // An erased person's leftover character has no page to link to (lib/erasedCharacters).
         notErasedStandIn,
+        // On Anvil only: a roster name read from the hiscores is its clan's to see (lib/hiscoresMembers).
+        isNotNull(accounts.claimedAt),
         since ? gte(memberDailyStats.day, since) : sql`true`,
         // Only a clan has members to rank; a same-slug space must not pull its namesake's rows in.
         clanSlug ? slugIn(clanSlug, 'clan') : sql`true`,
@@ -358,6 +360,8 @@ export async function standingFor(
     with totals as (
       select d.account_id, coalesce(sum(d.xp_gained), 0) as gained
         from member_daily_stats d
+        -- On Anvil only, as the table itself (topPlayers): a name nobody claimed does not rank here.
+        join accounts a on a.id = d.account_id and a.claimed_at is not null
        where true ${sinceClause}
        group by d.account_id
     )

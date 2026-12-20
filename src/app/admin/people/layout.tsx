@@ -9,6 +9,7 @@ import { atLeast, holdsModeratorTier } from '@/lib/clanRoles';
 import { pendingClaimRequests } from '@/lib/claimRequests';
 import { isCreatorSpace, streamsEvents } from '@/lib/creatorSpaces';
 import { waitingCount } from '@/lib/clanTrialsDb';
+import { openRecruitCount } from '@/lib/recruit';
 import { leftInGameCount } from '@/lib/guestRulesDb';
 
 export const dynamic = 'force-dynamic';
@@ -45,6 +46,8 @@ export default async function PeopleLayout({ children }: { children: React.React
   const leavers = isCreatorSpace(clan) ? 0 : await leftInGameCount(clan.id);
   const provisionalCount = provisionalRows + claimRequests + leavers;
   const trialsWaiting = isModerator && !isCreatorSpace(clan) ? await waitingCount(clan.id) : 0;
+  // Players asking to join (lib/recruit), answered on Joining too.
+  const recruitsWaiting = isModerator && !isCreatorSpace(clan) ? await openRecruitCount(clan.id) : 0;
 
   // A creator space: its players (event guests) and its staff. No roster, nothing provisional to
   // review, and who may join is each event's own entry setting.
@@ -70,7 +73,7 @@ export default async function PeopleLayout({ children }: { children: React.React
           { href: '/admin/people', exact: true, title: 'Roster', blurb: 'Who is in the clan.' },
           // JOINING: everything about getting in (left in game, newcomers, claims, guest asks, trials,
           // and the Guests rules for admins). One badge: everything waiting there.
-          { href: '/admin/people/joining', title: 'Joining', blurb: 'Who is waiting to get in or decide on, and the rules for guests.', badge: provisionalCount + trialsWaiting },
+          { href: '/admin/people/joining', title: 'Joining', blurb: 'Who is waiting to get in or decide on, and the rules for guests.', badge: provisionalCount + trialsWaiting + recruitsWaiting },
           // Clan points (lib/clanPoints) and rank-ups (lib/rankLadders): moderators see points, admins also ranks.
           { href: '/admin/people/ranks-points', title: isAdmin ? 'Ranks & points' : 'Points', blurb: isAdmin ? 'Give points, how they are earned, and what each rank needs.' : 'Give points, and how they are earned.', show: isModerator, beta: true },
           // Who can act for the clan. Admin-only: handing out authority is not roster work.

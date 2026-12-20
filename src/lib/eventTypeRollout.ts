@@ -10,6 +10,7 @@ import { db } from '@/db';
 import { clanAuditLog, clans } from '@/db/schema';
 import { getClanFeatures } from '@/lib/clanFeatures';
 import { FORMAT_CARDS, type FormatCard, type FormatKey } from '@/lib/formatCatalog';
+import { EVENT_MODES, type EventMode } from '@/lib/eventModes';
 import { log } from '@/lib/logger';
 import { getPlatformSetting, setPlatformSetting } from '@/lib/platformSettings';
 import {
@@ -85,4 +86,13 @@ export async function rolloutClans(map: RolloutMap): Promise<{ id: number; name:
 /** Tests: forget the cached map. */
 export function forgetRolloutCache(): void {
   cache = null;
+}
+
+/**
+ * The event modes open to every clan (not held back at /staff/rollouts), for pages that speak to
+ * everyone at once, like the landing. A type tried out with a few clans is not advertised yet.
+ */
+export async function openEventModes(): Promise<EventMode[]> {
+  const map = await eventTypeRollouts().catch(() => ({}) as RolloutMap);
+  return EVENT_MODES.filter((m) => typeOpenTo(map, m.key, null)).map((m) => m.key);
 }

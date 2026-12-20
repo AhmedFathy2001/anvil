@@ -1,13 +1,34 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import AnvilMark from '@/components/AnvilMark';
 import ClanCrest from '@/components/ClanCrest';
 import ClanLink from '@/components/ClanLink';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import MotionImg from '@/components/MotionImg';
-import type { ClanFocus } from '@/lib/clanHome';
+import AskToJoinDrawer, { type AskState } from '@/components/AskToJoinDrawer';
+import Input from '@/components/Input';
+import {
+  CLAN_FOCUS,
+  FOCUS_LABEL,
+  NO_FILTERS,
+  PLAY_TIME_LABEL,
+  PLAY_TIMES,
+  TYPE_COLOR,
+  WELCOME_LABEL,
+  WELCOME_TYPES,
+  fitRank,
+  matchesFilters,
+  mixKnownLine,
+  mixLine,
+  type AccountMix,
+  type ClanFilters,
+  type ClanFocus,
+  type Fit,
+  type PlayTime,
+  type WelcomeType,
+} from '@/lib/recruitRules';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { BoostedBadge, BoostedClanName } from '@/components/ClanBoost';
 import { SupporterStar } from '@/components/SupporterName';
@@ -52,22 +73,31 @@ export interface LookupClan {
   boostNameStyle?: import('@/lib/clanBoostRules').ClanBoostNameStyle | null;
   /** Level 2+: the clan's own one-line pitch to recruits. */
   recruitingLine?: string | null;
+  /** Recruiting (lib/recruit): the account-type mix of its members, counts only. */
+  mix?: AccountMix | null;
+  /** Types it takes; empty = all. */
+  welcomeTypes?: WelcomeType[];
+  plays?: PlayTime[];
+  /** "1,750 total, 50 Chambers of Xeric kills", or null when it asks nothing. */
+  reqLine?: string | null;
+  /** "Europe, UTC+1". */
+  region?: string | null;
+  /** The viewer's main character against it, or null with no character. */
+  fit?: Fit | null;
+  /** The viewer's request here. */
+  ask?: AskState;
+}
+
+export interface LookupViewer {
+  signedIn: boolean;
+  /** Signed in and a member of no in-game clan: recruiting clans that fit them lead. */
+  clanless: boolean;
+  main: { rsn: string; typeLabel: string | null; totalLevel: number | null } | null;
 }
 
 type Sort = 'active' | 'size' | 'name';
 
-/**
- * Whether a stranger can get in, or wants a fight. The first questions anybody browsing has.
- */
-type Filter = 'any' | 'open' | 'challenge';
 
-const FOCUS_LABEL: Record<ClanFocus, string> = {
-  pvm: 'PvM',
-  skilling: 'Skilling',
-  pvp: 'PvP',
-  social: 'Social',
-  ironman: 'Ironman',
-};
 
 /**
  * Somewhere to play, or somebody to play against.
@@ -88,75 +118,72 @@ const FOCUS_LABEL: Record<ClanFocus, string> = {
  * members — so the clan list, its counts and its filters are clans only, and listed creator spaces
  * get their own "Creators" section below (featured ones first), matched by the same search box.
  */
-/** Below this many clans the filter and sort rows are left out. */
-const FILTER_MIN_CLANS = 6;
 
-export default function ClanLookup({ clans: everything }: { clans: LookupClan[] }) {
-  const clans = useMemo(() => everything.filter((c) => !isCreatorSpace(c)), [everything]);
-  const creators = useMemo(() => everything.filter((c) => isCreatorSpace(c)), [everything]);
+export default function ClanLookup({ clans: everything, viewer = NO_VIEWER }: { clans: LookupClan[]; viewer?: LookupViewer }) {
+  const [asks, setAsks] = useState<Record<string, AskState>>({});
+  const withAsks = useMemo(() => everything.map((c) => (c.slug in asks ? { ...c, ask: asks[c.slug] } : c)), [everything, asks]);
+  const clans = useMemo(() => withAsks.filter((c) => !isCreatorSpace(c)), [withAsks]);
+  const creators = useMemo(() => withAsks.filter((c) => isCreatorSpace(c)), [withAsks]);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('active');
-  const [filter, setFilter] = useState<Filter>('any');
+  // Someone with no clan is here to find one: start on clans taking members.
+  const [filters, setFilters] = useState<ClanFilters>(viewer.clanless ? { ...NO_FILTERS, recruiting: 'taking' } : NO_FILTERS);
+  const [asking, setAsking] = useState<{ slug: string; name: string } | null>(null);
+
+  // `/clans?ask=<slug>`: the clan home's and the plugin's "Ask to join on Anvil" open the form here.
+  useEffect(() => {
+    const slug = new URLSearchParams(window.location.search).get('ask');
+    const c = slug ? everything.find((x) => x.slug === slug && !isCreatorSpace(x)) : null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the address once, after hydration
+    if (c) setAsking({ slug: c.slug, name: c.name });
+  }, [everything]);
+
+  const filtering = filters.type != null || filters.recruiting !== 'any' || filters.plays != null || filters.content.length > 0 || filters.meets;
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     let filtered = clans;
     if (q) {
       filtered = filtered.filter(
-        (c) =>
-          c.name.toLowerCase().includes(q) ||
-          c.slug.includes(q) ||
-          (c.tagline ?? '').toLowerCase().includes(q),
+        (c) => c.name.toLowerCase().includes(q) || c.slug.includes(q) || (c.tagline ?? '').toLowerCase().includes(q),
       );
     }
-    if (filter === 'open') filtered = filtered.filter((c) => c.guestPolicy !== 'closed' || c.recruiting);
-    if (filter === 'challenge') filtered = filtered.filter((c) => c.openToChallenges);
+    filtered = filtered.filter((c) =>
+      matchesFilters({ recruiting: !!c.recruiting, welcomeTypes: c.welcomeTypes ?? [], plays: c.plays ?? [], focus: c.focus ?? [], fit: c.fit ?? null }, filters),
+    );
     return [...filtered].sort((a, b) => {
+      // No clan yet: taking members and fits you first, whatever the sort.
+      const lead = viewer.clanless ? fitRank({ recruiting: !!a.recruiting, fit: a.fit ?? null }) - fitRank({ recruiting: !!b.recruiting, fit: b.fit ?? null }) : 0;
+      if (lead) return lead;
       if (sort === 'name') return a.name.localeCompare(b.name);
       if (sort === 'size') return b.members - a.members || a.name.localeCompare(b.name);
       // Activity, and the share that played breaks the tie — so a small clan that all turned up
       // outranks a large one where the same number did. Boosted clans first in this default order
       // and in search results (a boost perk: placement, never a rank anywhere else).
-      return (
-        byBoostLevel(a, b) || b.activeThisWeek - a.activeThisWeek || share(b) - share(a) || a.name.localeCompare(b.name)
-      );
+      return byBoostLevel(a, b) || b.activeThisWeek - a.activeThisWeek || share(b) - share(a) || a.name.localeCompare(b.name);
     });
-  }, [clans, query, sort, filter]);
+  }, [clans, query, sort, filters, viewer.clanless]);
 
   // SPOTLIGHT and FEATURED, while nobody is searching or filtering: Level 3 clans get the spotlight at
-  // the very top, Level 2 the Featured row under it (lib/clanBoostRules boostPerks). They're left out of the grid below meanwhile,
-  // so no clan shows twice.
-  const browsing = !query.trim() && filter === 'any';
-  const spotlight = useMemo(
-    () => (browsing ? clans.filter((c) => boostPerks(c.boostLevel ?? 0).spotlight).sort(byActivity) : []),
-    [clans, browsing],
-  );
+  // the very top, Level 2 the Featured row under it (lib/clanBoostRules boostPerks). They're left out
+  // of the list below meanwhile, so no clan shows twice.
+  const browsing = !query.trim() && !filtering;
+  const spotlight = useMemo(() => (browsing ? clans.filter((c) => boostPerks(c.boostLevel ?? 0).spotlight).sort(byActivity) : []), [clans, browsing]);
   const featured = useMemo(
-    () =>
-      browsing
-        ? clans.filter((c) => boostPerks(c.boostLevel ?? 0).featured && !boostPerks(c.boostLevel ?? 0).spotlight).sort(byActivity)
-        : [],
+    () => (browsing ? clans.filter((c) => boostPerks(c.boostLevel ?? 0).featured && !boostPerks(c.boostLevel ?? 0).spotlight).sort(byActivity) : []),
     [clans, browsing],
   );
   const featuredSlugs = useMemo(() => new Set([...spotlight, ...featured].map((c) => c.slug)), [spotlight, featured]);
-  const grid = useMemo(() => shown.filter((c) => !featuredSlugs.has(c.slug)), [shown, featuredSlugs]);
+  const list = useMemo(() => shown.filter((c) => !featuredSlugs.has(c.slug)), [shown, featuredSlugs]);
 
-  // Creators: the search applies; the clan filters (taking members, challenges) do not. Featured
-  // spaces first (a Silver+ perk, lib/creatorPlans featuredListing), then whoever is live, then
-  // events run.
+  // Creators: the search applies; the clan filters do not. Featured spaces first (a Silver+ perk,
+  // lib/creatorPlans featuredListing), then whoever is live, then events run.
   const shownCreators = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const filtered = q
-      ? creators.filter(
-          (c) => c.name.toLowerCase().includes(q) || c.slug.includes(q) || (c.tagline ?? '').toLowerCase().includes(q),
-        )
-      : creators;
+    const filtered = q ? creators.filter((c) => c.name.toLowerCase().includes(q) || c.slug.includes(q) || (c.tagline ?? '').toLowerCase().includes(q)) : creators;
     return [...filtered].sort(
       (a, b) =>
-        Number(!!b.featured) - Number(!!a.featured) ||
-        Number(!!b.doing) - Number(!!a.doing) ||
-        (b.events ?? 0) - (a.events ?? 0) ||
-        a.name.localeCompare(b.name),
+        Number(!!b.featured) - Number(!!a.featured) || Number(!!b.doing) - Number(!!a.doing) || (b.events ?? 0) - (a.events ?? 0) || a.name.localeCompare(b.name),
     );
   }, [creators, query]);
 
@@ -171,35 +198,30 @@ export default function ClanLookup({ clans: everything }: { clans: LookupClan[] 
     [clans],
   );
 
+  const ask = (c: LookupClan) => setAsking({ slug: c.slug, name: c.name });
+
   return (
-    <div className="mx-auto w-full max-w-5xl">
+    <div className="mx-auto w-full max-w-6xl">
       <header className="relative mb-6 overflow-hidden">
-        <AnvilMark
-          size={190}
-          className="pointer-events-none absolute -top-10 right-0 hidden text-gold/[0.04] sm:block"
-        />
-        <h1 className="display display-lg relative text-[clamp(1.7rem,4vw,2.2rem)] font-semibold">
-          Clan Hall
-        </h1>
+        <AnvilMark size={190} className="pointer-events-none absolute -top-10 right-0 hidden text-gold/[0.04] sm:block" />
+        <h1 className="display display-lg relative text-[clamp(1.7rem,4vw,2.2rem)] font-semibold">Clan Hall</h1>
         <p className="relative mt-2 max-w-[62ch] text-[14.5px] text-text-muted">
-          For when you want somewhere to play, or somebody to play against. Joining one never affects
-          the others — your account and characters follow you between them.
+          For when you want somewhere to play, or somebody to play against. Joining one never affects the others: your account and characters
+          follow you between them.
         </p>
       </header>
 
-      {/* BOTH WAYS IN, side by side. The rail's "Join or start a clan" lands here, so this is where
-          the choice is made — joining is the common case and the cards below are how; starting one
-          is a button, not a footnote at the end of the grid. */}
+      {/* BOTH WAYS IN, side by side. Joining is the common case: Ask to join on a card sends the clan's
+          staff your character with its checks. Starting one is a button, not a footnote. */}
       <div className="mb-6 grid gap-3 sm:grid-cols-2">
-        <div className="rounded-xl border border-card-border bg-card-bg p-4">
-          <p className="text-[14.5px] font-semibold">Join a clan</p>
+        <div className={`rounded-xl border p-4 ${viewer.clanless ? 'border-gold/30 bg-gold/[0.06]' : 'border-card-border bg-card-bg'}`}>
+          <p className={`text-[14.5px] font-semibold ${viewer.clanless ? 'text-gold' : ''}`}>{viewer.clanless ? 'Find your clan and ask to join' : 'Join a clan'}</p>
           <p className="mt-1 text-[13px] text-text-muted">
-            Find yours below and open its page — that is where you ask to join, or join their events as
-            a guest.
+            Press Ask to join on a clan taking members. Their staff see {viewer.main ? viewer.main.rsn : 'your character'} as Anvil knows it, with a
+            tick for each thing they ask.
           </p>
           <p className="mt-2 text-[12.5px] text-text-dim">
-            Can&rsquo;t find your clan? It may not be on Anvil yet. Ask its leader to start it, and send
-            them this:{' '}
+            Can&rsquo;t find your clan? It may not be on Anvil yet. Ask its leader to start it, and send them this:{' '}
             <CopyLinkButton
               path="/clans/new"
               label="Copy the link"
@@ -209,7 +231,7 @@ export default function ClanLookup({ clans: everything }: { clans: LookupClan[] 
         </div>
         <ClanLink
           href="/clans/new"
-          className="group flex items-center gap-4 rounded-xl border border-gold/30 bg-gold/[0.06] p-4 transition-colors hover:border-gold/50 hover:bg-gold/10"
+          className="group flex items-center gap-4 rounded-xl border border-card-border bg-card-bg p-4 transition-colors hover:border-gold/50 hover:bg-gold/10"
         >
           <span className="min-w-0 flex-1">
             <span className="block text-[14.5px] font-semibold text-gold">Start your own clan</span>
@@ -223,33 +245,20 @@ export default function ClanLookup({ clans: everything }: { clans: LookupClan[] 
         <Stat label="Clans listed" value={totals.clans.toLocaleString()} />
         <Stat label="Members" value={totals.members.toLocaleString()} />
         <Stat label="Played this week" value={totals.played.toLocaleString()} />
-        <Stat
-          label="Running now"
-          value={totals.live.toLocaleString()}
-          dot={totals.live > 0}
-          note={totals.live === 1 ? 'clan with a live event' : 'clans with a live event'}
-        />
+        <Stat label="Running now" value={totals.live.toLocaleString()} dot={totals.live > 0} note={totals.live === 1 ? 'clan with a live event' : 'clans with a live event'} />
       </div>
 
-      <div className="mb-5 flex flex-wrap items-center gap-3">
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search clans…"
-          className="min-w-0 flex-1 rounded-lg border border-card-border bg-card-bg px-3.5 py-2 text-[14px] outline-none transition-colors placeholder:text-text-dim focus:border-gold/45"
-        />
-        {/* Filters and sorting only earn their place once there is a list to narrow: a row of six
-            buttons above two clans is weight, not help. Search stays. */}
-        {clans.length >= FILTER_MIN_CLANS && (
-          <>
-            <Chips
-              value={filter}
-              onChange={setFilter}
-              options={[
-                ['any', 'All clans'],
-                ['open', 'Taking members'],
-                ['challenge', 'Open to challenges'],
-              ]}
+      <div className="grid gap-5 lg:grid-cols-[250px_minmax(0,1fr)]">
+        <FilterSidebar filters={filters} onChange={setFilters} viewer={viewer} />
+
+        <section className="min-w-0">
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search clans…"
+              aria-label="Search clans"
+              className="min-w-0 flex-1 rounded-lg bg-card-bg px-3.5 py-2 text-[14px]"
             />
             <Chips
               value={sort}
@@ -260,89 +269,337 @@ export default function ClanLookup({ clans: everything }: { clans: LookupClan[] 
                 ['name', 'A–Z'],
               ]}
             />
-          </>
-        )}
-      </div>
-
-      {spotlight.length > 0 && (
-        <section className="mb-8">
-          <div className="mb-1 flex items-center gap-2.5">
-            <span className="h-5 w-1 rounded-sm bg-gradient-to-b from-[#ffd27a] via-[#ff7ab8] to-[#7a8cff]" />
-            <h2 className="text-[16.5px] font-semibold">Spotlight</h2>
-            <span className="font-mono text-[11px] text-text-dim">{spotlight.length}</span>
           </div>
-          <p className="mb-3 text-[13px] text-text-muted">Clans their own members boosted to Level 3. Not a ranking.</p>
-          <div className="grid gap-4 sm:grid-cols-2">
-            {spotlight.map((c) => (
-              <div key={c.slug} className="rounded-[13px] bg-gradient-to-br from-[#ffd27a]/40 via-[#ff7ab8]/40 to-[#7a8cff]/40 p-px">
-                <Card clan={c} />
+
+          {spotlight.length > 0 && (
+            <section className="mb-8">
+              <div className="mb-1 flex items-center gap-2.5">
+                <span className="h-5 w-1 rounded-sm bg-gradient-to-b from-[#ffd27a] via-[#ff7ab8] to-[#7a8cff]" />
+                <h2 className="text-[16.5px] font-semibold">Spotlight</h2>
+                <span className="font-mono text-[11px] text-text-dim">{spotlight.length}</span>
               </div>
-            ))}
-          </div>
-        </section>
-      )}
+              <p className="mb-3 text-[13px] text-text-muted">Clans their own members boosted to Level 3. Not a ranking.</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {spotlight.map((c) => (
+                  <div key={c.slug} className="rounded-[13px] bg-gradient-to-br from-[#ffd27a]/40 via-[#ff7ab8]/40 to-[#7a8cff]/40 p-px">
+                    <Card clan={c} />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
-      {featured.length > 0 && (
-        <section className="mb-8">
-          <div className="mb-1 flex items-center gap-2.5">
+          {featured.length > 0 && (
+            <section className="mb-8">
+              <div className="mb-1 flex items-center gap-2.5">
+                <span className="h-5 w-1 rounded-sm bg-gold" />
+                <h2 className="text-[16.5px] font-semibold">Featured</h2>
+                <span className="font-mono text-[11px] text-text-dim">{featured.length}</span>
+              </div>
+              <p className="mb-3 text-[13px] text-text-muted">Clans their own members boosted to Level 2.</p>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {featured.map((c) => (
+                  <Card key={c.slug} clan={c} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          <div className="mb-3 flex items-center gap-2.5">
             <span className="h-5 w-1 rounded-sm bg-gold" />
-            <h2 className="text-[16.5px] font-semibold">Featured</h2>
-            <span className="font-mono text-[11px] text-text-dim">{featured.length}</span>
+            <h2 className="text-[16.5px] font-semibold" data-testid="clan-count">
+              {filtering ? `${shown.length} clan${shown.length === 1 ? '' : 's'} fit` : 'Every clan'}
+            </h2>
+            {!filtering && <span className="font-mono text-[11px] text-text-dim">{list.length}</span>}
+            {viewer.clanless && <span className="ml-auto text-[12px] text-text-dim">Taking members and fits you first</span>}
           </div>
-          <p className="mb-3 text-[13px] text-text-muted">Clans their own members boosted to Level 2.</p>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {featured.map((c) => (
-              <Card key={c.slug} clan={c} />
-            ))}
-          </div>
-        </section>
-      )}
 
-      <div className="mb-3 flex items-center gap-2.5">
-        <span className="h-5 w-1 rounded-sm bg-gold" />
-        <h2 className="text-[16.5px] font-semibold">
-          {filter === 'open' ? 'Taking members' : filter === 'challenge' ? 'Open to challenges' : 'Every clan'}
-        </h2>
-        <span className="font-mono text-[11px] text-text-dim">{grid.length}</span>
+          {list.length === 0 && featured.length === 0 && spotlight.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-card-border px-5 py-10 text-center text-sm text-text-muted">
+              {query
+                ? `Nothing matching “${query}”. Not on Anvil yet? Ask your clan’s leader to start it.`
+                : clans.length > 0
+                  ? 'No clan fits that yet. Try fewer filters.'
+                  : 'No clans are listed yet.'}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {list.map((c) => (
+                <RecruitCard key={c.slug} clan={c} viewer={viewer} onAsk={ask} />
+              ))}
+              <StartYourOwn />
+            </div>
+          )}
+
+          {shownCreators.length > 0 && (
+            <section id="creators" className="mt-10 scroll-mt-24">
+              <div className="mb-1 flex items-center gap-2.5">
+                <span className="h-5 w-1 rounded-sm bg-gold" />
+                <h2 className="text-[16.5px] font-semibold">Creators</h2>
+                <span className="font-mono text-[11px] text-text-dim">{shownCreators.length}</span>
+              </div>
+              <p className="mb-3 text-[13px] text-text-muted">Streamers and groups hosting events on Anvil without an in-game clan. Anyone can play.</p>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {shownCreators.map((c) => (
+                  <Card key={c.slug} clan={c} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          <p className="mt-6 text-xs text-text-dim">
+            Every clan here chose to be listed. A clan that keeps to itself is still reachable by link if it allows that: being unlisted is not the
+            same as being private.
+          </p>
+        </section>
       </div>
 
-      {grid.length === 0 && featured.length === 0 && spotlight.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-card-border px-5 py-10 text-center text-sm text-text-muted">
-          {query ? `Nothing matching “${query}”. Not on Anvil yet? Ask your clan’s leader to start it.` : clans.length > 0 ? 'No clan fits that filter yet.' : 'No clans are listed yet.'}
-        </p>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {grid.map((c) => (
-            <Card key={c.slug} clan={c} />
-          ))}
-          <StartYourOwn />
-        </div>
-      )}
-
-      {shownCreators.length > 0 && (
-        <section id="creators" className="mt-10 scroll-mt-24">
-          <div className="mb-1 flex items-center gap-2.5">
-            <span className="h-5 w-1 rounded-sm bg-gold" />
-            <h2 className="text-[16.5px] font-semibold">Creators</h2>
-            <span className="font-mono text-[11px] text-text-dim">{shownCreators.length}</span>
-          </div>
-          <p className="mb-3 text-[13px] text-text-muted">
-            Streamers and groups hosting events on Anvil without an in-game clan. Anyone can play.
-          </p>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {shownCreators.map((c) => (
-              <Card key={c.slug} clan={c} />
-            ))}
-          </div>
-        </section>
-      )}
-
-      <p className="mt-6 text-xs text-text-dim">
-        Every clan here chose to be listed. A clan that keeps to itself is still reachable by link if
-        it allows that — being unlisted is not the same as being private.
-      </p>
+      <AskToJoinDrawer clan={asking} onClose={() => setAsking(null)} onChange={(slug, a) => setAsks((v) => ({ ...v, [slug]: a }))} />
     </div>
   );
+}
+
+const NO_VIEWER: LookupViewer = { signedIn: false, clanless: false, main: null };
+
+/** The filter column: who a clan welcomes, whether it is taking members, when it plays, what it does, and whether you fit. */
+function FilterSidebar({ filters, onChange, viewer }: { filters: ClanFilters; onChange: (f: ClanFilters) => void; viewer: LookupViewer }) {
+  const set = <K extends keyof ClanFilters>(k: K, v: ClanFilters[K]) => onChange({ ...filters, [k]: v });
+  return (
+    <aside className="flex flex-col gap-4 self-start rounded-xl border border-card-border bg-card-bg p-4" aria-label="Find a clan">
+      <span className="text-[15px] font-semibold">Find a clan</span>
+      <FilterGroup label="Account types welcome">
+        <Pill on={filters.type == null} onClick={() => set('type', null)}>
+          Any
+        </Pill>
+        {WELCOME_TYPES.map((t) => (
+          <Pill key={t} on={filters.type === t} onClick={() => set('type', t)}>
+            {WELCOME_LABEL[t]}
+          </Pill>
+        ))}
+      </FilterGroup>
+      <FilterGroup label="Recruiting">
+        {(
+          [
+            ['taking', 'Taking members'],
+            ['invite', 'Not taking now'],
+            ['any', 'Any'],
+          ] as const
+        ).map(([k, l]) => (
+          <Pill key={k} on={filters.recruiting === k} onClick={() => set('recruiting', k)}>
+            {l}
+          </Pill>
+        ))}
+      </FilterGroup>
+      <FilterGroup label="Plays most">
+        <Pill on={filters.plays == null} onClick={() => set('plays', null)}>
+          Any
+        </Pill>
+        {PLAY_TIMES.map((t) => (
+          <Pill key={t} on={filters.plays === t} onClick={() => set('plays', t)}>
+            {PLAY_TIME_LABEL[t]}
+          </Pill>
+        ))}
+      </FilterGroup>
+      <FilterGroup label="Content">
+        {CLAN_FOCUS.filter((f) => f !== 'ironman').map((f) => {
+          const on = filters.content.includes(f);
+          return (
+            <Pill key={f} on={on} onClick={() => set('content', on ? filters.content.filter((x) => x !== f) : [...filters.content, f])}>
+              {FOCUS_LABEL[f]}
+            </Pill>
+          );
+        })}
+      </FilterGroup>
+      {viewer.main ? (
+        <>
+          <button
+            type="button"
+            aria-pressed={filters.meets}
+            onClick={() => set('meets', !filters.meets)}
+            className={`rounded-lg border px-3 py-2 text-left text-[12.5px] transition-colors ${
+              filters.meets ? 'border-[#86e0b4] bg-[#86e0b41a] text-[#86e0b4]' : 'border-card-border text-text-muted hover:text-foreground'
+            }`}
+          >
+            {filters.meets ? '✓ ' : ''}I meet the requirements
+          </button>
+          <span className="text-[11.5px] leading-snug text-text-dim">
+            Checks your own character: {viewer.main.rsn}
+            {viewer.main.typeLabel ? `, ${viewer.main.typeLabel}` : ''}
+            {viewer.main.totalLevel ? `, ${viewer.main.totalLevel.toLocaleString()} total` : ''}.
+          </span>
+        </>
+      ) : (
+        <span className="text-[11.5px] leading-snug text-text-dim">
+          {viewer.signedIn ? 'Link a character to check which clans you meet.' : 'Sign in to check which clans your character meets.'}
+        </span>
+      )}
+    </aside>
+  );
+}
+
+function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[12px] text-text-muted">{label}</span>
+      <div className="flex flex-wrap gap-1.5">{children}</div>
+    </div>
+  );
+}
+
+function Pill({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={`rounded-full border px-2.5 py-1 text-[12px] transition-colors ${
+        on ? 'border-gold bg-gold/[0.12] font-semibold text-gold-light' : 'border-card-border text-text-muted hover:text-foreground'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
+ * One clan in the recruiting list: who it is and what it does on the left, who is in it (the
+ * account-type mix, counts only) and who it welcomes on the right, and Ask to join.
+ */
+function RecruitCard({ clan, viewer, onAsk }: { clan: LookupClan; viewer: LookupViewer; onAsk: (c: LookupClan) => void }) {
+  const level = clan.boostLevel ?? 0;
+  const focus = clan.focus ?? [];
+  const mix = clan.mix ?? null;
+  const meta = [clan.region, `${clan.members.toLocaleString()} member${clan.members === 1 ? '' : 's'}`, `${clan.activeThisWeek.toLocaleString()} played this week`]
+    .filter(Boolean)
+    .join(', ');
+  const ask = clan.ask ?? null;
+  const welcome = clan.welcomeTypes ?? [];
+  const fit = clan.fit ?? null;
+  const btn = 'rounded-lg px-3.5 py-1.5 text-[13px] transition-colors';
+
+  return (
+    <div className="grid gap-4 rounded-xl border border-card-border bg-card-bg px-4 py-3.5 md:grid-cols-[minmax(0,1fr)_300px]" data-testid="recruit-card">
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex items-center gap-3">
+          <ClanLink href={clanBasePath(clan)} className="shrink-0">
+            <ClanCrest name={clan.name} logoUrl={clan.logoUrl} size={42} rounded="rounded-xl" />
+          </ClanLink>
+          <div className="min-w-0">
+            <ClanLink href={clanBasePath(clan)} className="flex items-center gap-1.5 hover:text-gold">
+              <BoostedClanName name={clan.name} level={level} nameStyle={clan.boostNameStyle} className="truncate text-[16px] font-semibold" />
+              {clan.verified && (
+                <span title="In-game name verified" className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent-green/80 text-[10px] font-bold text-brown-dark">
+                  ✓
+                </span>
+              )}
+              {perksBadge(level)}
+            </ClanLink>
+            <span className="block truncate text-[12px] text-text-dim">{meta}</span>
+          </div>
+          <span
+            className={`ml-auto shrink-0 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold ${
+              clan.seat ? 'bg-gold/10 text-gold' : clan.recruiting ? 'bg-[#86e0b41f] text-[#86e0b4]' : 'bg-brown-light text-text-muted'
+            }`}
+          >
+            {clan.seat ? (clan.seat === 'member' ? 'Your clan' : 'You’re a guest') : clan.recruiting ? 'Taking members' : 'Not taking members'}
+          </span>
+        </div>
+        <p className="line-clamp-2 text-[13px] text-text-muted">
+          {clan.tagline ?? (clan.events ? `${clan.events} event${clan.events === 1 ? '' : 's'} run on Anvil.` : 'New on Anvil.')}
+          {clan.doing && <span className="ml-1 text-accent-green-light">Running now: {clan.doing}.</span>}
+        </p>
+        {boostPerks(level).recruitingLine && clan.recruitingLine && !clan.seat && (
+          <p className="line-clamp-2 text-[12.5px] leading-snug text-[#ffc2de]">{clan.recruitingLine}</p>
+        )}
+        {focus.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {focus.map((f) => (
+              <span key={f} className="rounded-full border border-card-border px-2 py-px text-[11.5px] text-text-muted">
+                {FOCUS_LABEL[f]}
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="mt-auto flex flex-wrap items-center gap-2 text-[12.5px]">
+          {clan.reqLine ? (
+            <span className={fit?.meets ? 'text-[#86e0b4]' : fit?.lines.some((l) => l.ok === false) ? 'text-[#ff9b8f]' : 'text-text-muted'}>
+              {fit?.meets ? '✓ You meet: ' : fit?.lines.some((l) => l.ok === false) ? '✕ ' : 'Asks for: '}
+              {clan.reqLine}
+            </span>
+          ) : (
+            clan.recruiting && <span className="text-text-dim">No requirements listed</span>
+          )}
+          <span className="ml-auto">
+            {clan.seat ? (
+              <ClanLink href={clanBasePath(clan)} className="text-[13px] text-gold hover:text-gold-light">
+                Open →
+              </ClanLink>
+            ) : ask?.status === 'open' ? (
+              <button type="button" onClick={() => onAsk(clan)} className={`${btn} border border-card-border text-text-muted hover:text-foreground`}>
+                {ask.staffReply ? 'Asked, they replied' : 'Asked, waiting'}
+              </button>
+            ) : ask?.status === 'accepted' ? (
+              <button type="button" onClick={() => onAsk(clan)} className={`${btn} border border-[#86e0b4]/50 text-[#86e0b4]`}>
+                They said yes
+              </button>
+            ) : clan.recruiting ? (
+              viewer.signedIn ? (
+                <button type="button" onClick={() => onAsk(clan)} className={`${btn} bg-gold font-semibold text-brown-dark hover:bg-gold-light`} data-testid="ask-to-join">
+                  Ask to join
+                </button>
+              ) : (
+                <ClanLink href={`/login?return=${encodeURIComponent(`/clans?ask=${clan.slug}`)}`} className={`${btn} bg-gold font-semibold text-brown-dark hover:bg-gold-light`}>
+                  Sign in to ask
+                </ClanLink>
+              )
+            ) : (
+              <ClanLink href={clanBasePath(clan)} className="text-[13px] text-text-dim hover:text-gold">
+                View clan →
+              </ClanLink>
+            )}
+          </span>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <div className="flex text-[12px] text-text-muted">
+          <span>Who&rsquo;s in it</span>
+          <span className="ml-auto text-text-dim">{mix && mix.known > 0 ? mixKnownLine(mix) : 'not known yet'}</span>
+        </div>
+        {mix && mix.parts.length > 0 ? (
+          <>
+            <div className="flex h-3 overflow-hidden rounded-full bg-brown-light" role="img" aria-label={mixLine(mix, 5)}>
+              {mix.parts.map((p) => (
+                <span key={p.type} style={{ width: `${p.pct}%`, background: TYPE_COLOR[p.type] }} />
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] text-text-muted">
+              {mix.parts.map((p) => (
+                <span key={p.type} className="flex items-center gap-1.5">
+                  <span className="inline-block h-2 w-2 rounded-sm" style={{ background: TYPE_COLOR[p.type] }} />
+                  {p.pct}% {WELCOME_LABEL[p.type].toLowerCase()}
+                </span>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="h-3 rounded-full bg-brown-light" />
+        )}
+        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+          <span className="text-[11.5px] text-text-dim">Welcome:</span>
+          {(welcome.length ? welcome : WELCOME_TYPES).map((w) => (
+            <span key={w} className="rounded-md bg-[#86e0b41f] px-1.5 py-px text-[11.5px] text-[#86e0b4]">
+              {WELCOME_LABEL[w]}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function perksBadge(level: number) {
+  return boostPerks(level).badge ? <BoostedBadge level={level} compact /> : null;
 }
 
 function Stat({ label, value, note, dot }: { label: string; value: string; note?: string; dot?: boolean }) {

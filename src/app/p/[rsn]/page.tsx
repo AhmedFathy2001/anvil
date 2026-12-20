@@ -11,6 +11,10 @@ import { getAccountProfile } from '@/lib/memberProfile';
 import CharacterProfile from '@/components/character/CharacterProfile';
 import LiveStreams from '@/components/live/LiveStreams';
 import ReportButton from '@/components/ReportButton';
+import ClanLink from '@/components/ClanLink';
+import WrappedBanner from '@/components/wrapped/WrappedBanner';
+import { hasYearData } from '@/lib/yearlyStory';
+import { wrappedSeason } from '@/lib/yearlyStoryRules';
 
 export const dynamic = 'force-dynamic';
 
@@ -100,10 +104,26 @@ export default async function CharacterPage({
   const profile = await getAccountProfile(character.accountId);
   if (!profile) notFound();
 
+  // While a year's Wrapped is out (December and January): a banner for the owner, a ribbon for anyone else.
+  const season = wrappedSeason();
+  const wrappedYear = season && (await hasYearData(character.accountId, season).catch(() => false)) ? season : null;
+  const wrappedHref = wrappedYear ? `/p/${encodeURIComponent(character.rsn)}/wrapped/${wrappedYear}` : null;
+
   // The one character profile (components/character) in its public context: no clan placings,
   // persona, competition history or moments — those are a clan's, and this page has no clan behind it.
   return (
     <div className="mx-auto w-full max-w-5xl">
+      {wrappedHref && wrappedYear && character.viewerOwns && <WrappedBanner year={wrappedYear} href={wrappedHref} className="mx-4 mb-3 sm:mx-0" />}
+      {wrappedHref && wrappedYear && !character.viewerOwns && (
+        <ClanLink
+          href={wrappedHref}
+          className="mx-4 mb-3 flex items-center gap-2 rounded-lg border border-gold/40 bg-gold/[0.06] px-3 py-2 text-sm hover:border-gold sm:mx-0"
+        >
+          <span className="display font-bold text-gold">{wrappedYear}</span>
+          <span>{character.rsn}&rsquo;s Wrapped is out</span>
+          <span className="ml-auto text-gold">See their year</span>
+        </ClanLink>
+      )}
       <div className="mb-3 px-4 sm:px-0">
         <LiveStreams where={{ accountIds: [character.accountId] }} place={{ clanId: null, insider: false }} />
       </div>

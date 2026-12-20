@@ -368,8 +368,8 @@ export function attentionQueue(facts: AttentionFacts): AttentionItem[] {
       snoozable: false,
       severity: 'warn',
       title: `${plural(facts.joinRequests, 'person', 'people')} asking to join`,
-      detail: 'They applied, or entered one of your events as a guest, and are waiting on an answer.',
-      href: '/admin/people',
+      detail: 'They asked to join, or entered one of your events as a guest, and are waiting on an answer.',
+      href: '/admin/people/joining',
       action: 'Decide',
       at: 0,
     });

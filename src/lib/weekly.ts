@@ -1,4 +1,6 @@
 import { db } from '@/db';
+import { competitionMayEnter } from '@/lib/hiscoresMembers';
+import { hiscoresSwitches } from '@/lib/hiscoresMembersDb';
 import { getSetting } from '@/lib/settings';
 import { accounts, clanMemberships, clanRoster, pendingRenames, playerSnapshots, weeklyCompetitionClans, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { findRosterSeat, updateAccountOfSeat } from '@/lib/roster';
@@ -80,10 +82,17 @@ export async function enrollAllPlayers(competitionId: number) {
   // blanket suppression stood in its place — which is how this query came to enrol every seat on the
   // platform into one clan's competition. Repeating one condition is a cheap price for the check
   // being real.
-  const activeMembers = await db
-    .select({ id: clanRoster.id, rsn: clanRoster.rsn })
+  const seats = await db
+    .select({ id: clanRoster.id, rsn: clanRoster.rsn, claimedAt: clanRoster.claimedAt, optOut: accounts.hiscoresOptOutAt })
     .from(clanRoster)
+    .innerJoin(accounts, eq(accounts.id, clanRoster.accountId))
     .where(and(eq(clanRoster.clanId, comp.clanId), whereClause));
+  // Names not on Anvil count from their hiscores readings only while the clan allows it, and never
+  // once they asked to be left out (lib/hiscoresMembers).
+  const switches = await hiscoresSwitches(comp.clanId);
+  const activeMembers = seats.filter((m) =>
+    competitionMayEnter({ claimed: m.claimedAt != null, clanReads: switches.reads, clanCompetitions: switches.competitions, optedOut: m.optOut != null }),
+  );
 
   // Count only rows actually inserted (not conflicts that hit the unique index) so
   // callers can tell "did anyone new join this comp on this run". .returning() yields
@@ -634,6 +643,8 @@ export async function getEffectiveParticipants(competitionId: number) {
       // a board that read member_daily_stats/_milestones by clanMemberId matched nothing; it must
       // filter by this instead. Null only for a participant whose seat has since gone.
       accountId: clanRoster.accountId,
+      // Null for a name not on Anvil: boards mark it as counted from the hiscores (lib/hiscoresMembers).
+      claimedAt: clanRoster.claimedAt,
       flagged: weeklyParticipants.flagged,
       flagReason: weeklyParticipants.flagReason,
       // Which hiscores a character is scored from (null = the main game's) and whether a Hardcore

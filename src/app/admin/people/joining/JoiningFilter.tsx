@@ -42,7 +42,7 @@ export default function JoiningFilter({
       </div>
       {total === 0 ? (
         <p className="mb-5 ml-4 text-[13.5px] text-text-muted">
-          Nobody is waiting. New people, claims, guest asks, trials and anyone
+          Nobody is waiting. Players asking to join, new people, claims, guest asks, trials and anyone
           who leaves in game show up here.
         </p>
       ) : (

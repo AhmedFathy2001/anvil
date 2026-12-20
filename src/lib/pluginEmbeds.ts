@@ -100,6 +100,8 @@ export interface PetFacts {
   name?: string | null;
   itemId?: number | null;
   duplicate?: boolean;
+  /** The site's own mark (lib/petName settlePetDuplicate): the "would have been followed" line, but its collection-log slot was new, so the pet went to Probita. */
+  probita?: boolean;
   source?: string | null;
   /** Skilling pet's skill (lowercase dataset key) when there is no source. */
   skill?: string | null;
@@ -494,13 +496,16 @@ function petEmbed(f: PetFacts): DiscordEmbed {
   const e = base(
     f.rsn,
     named ? `🐾 ${f.name}` : '🐾 Pet drop!',
-    f.duplicate
-      // The game's own joke about a pet you already have.
-      ? `${who(f.rsn)} has a funny feeling like they would have been followed.`
-      : `${who(f.rsn)} has a funny feeling like they're being followed.`,
+    f.probita
+      // Brand new, but the follower was out and the pack full: the game says the same line and sends it to Probita.
+      ? `${who(f.rsn)} has a funny feeling like they would have been followed, so it went to Probita.`
+      : f.duplicate
+        // The game's own joke about a pet you already have.
+        ? `${who(f.rsn)} has a funny feeling like they would have been followed.`
+        : `${who(f.rsn)} has a funny feeling like they're being followed.`,
     PLUGIN_COLOR.rare,
   );
-  e.fields = [stat('Status', f.duplicate ? 'Duplicate' : 'New!')];
+  e.fields = [stat('Status', f.probita ? 'New! (sent to Probita)' : f.duplicate ? 'Duplicate' : 'New!')];
   if (f.source) e.fields.push(stat('From', f.source));
   else if (f.skill) e.fields.push(stat('From', f.skill.charAt(0).toUpperCase() + f.skill.slice(1)));
   if (f.kc != null && f.kc > 0) e.fields.push(stat('KC', commas(f.kc)));
@@ -766,7 +771,7 @@ function parseFacts(kind: PluginEmbedKind, raw: unknown): PluginEmbedFacts {
         facts: {
           // A generic name ("pet") is no name: the post reads "Pet drop!" rather than "🐾 pet".
           // No name (a duplicate names none): the one pet its source drops ("Tombs of Amascut" → Tumeken's guardian).
-          rsn: rsnOf(o), name: isGenericPetName(optStr(o, 'name')) ? petForSource(optStr(o, 'source'))?.name ?? null : optStr(o, 'name'), itemId: optInt(o, 'itemId'), duplicate: flag(o, 'duplicate'),
+          rsn: rsnOf(o), name: isGenericPetName(optStr(o, 'name')) ? petForSource(optStr(o, 'source'))?.name ?? null : optStr(o, 'name'), itemId: optInt(o, 'itemId'), duplicate: flag(o, 'duplicate'), probita: flag(o, 'probita'),
           source: optStr(o, 'source'), skill: optStr(o, 'skill', 32), kc: optInt(o, 'kc'),
           dropRate: optRate(o, 'dropRate'),
         },

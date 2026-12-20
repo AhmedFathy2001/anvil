@@ -15,7 +15,9 @@ export const dynamic = 'force-dynamic';
 
 const FOCUS_LABEL: Record<string, string> = {
   pvm: 'PvM',
+  raids: 'Raids',
   skilling: 'Skilling',
+  clues: 'Clues',
   pvp: 'PvP',
   social: 'Social',
   ironman: 'Ironman',

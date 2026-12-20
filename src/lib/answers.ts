@@ -16,6 +16,7 @@
 import { PLANS, earlyBird } from '@/lib/plans';
 import { autoTrialDays } from '@/lib/planTrialRules';
 import { EVENT_MODES } from '@/lib/eventModes';
+import { DISCORD_LOCALES } from '@/lib/discordI18n';
 
 export interface Faq {
   q: string;
@@ -26,13 +27,13 @@ const price = (n: number | null) => (n == null ? '' : `$${n.toFixed(2)}`);
 
 /** The one-sentence definition. Lead of llms.txt, the FAQ's first answer, every feature page's footer. */
 export const ANVIL_DEFINITION =
-  'Anvil is an events and competition platform for Old School RuneScape: a website plus a RuneLite plugin that runs bingos, tile races, boss rushes, ladders, Skill of the Week, Boss of the Week and clan-vs-clan events for clans, streamers and their viewers, and tracks drops, kill counts, XP and personal bests automatically while players play.';
+  'Anvil is an events and competition platform for Old School RuneScape: a website plus a RuneLite plugin that runs bingos, tile races, battleship, territory wars, boss rushes, ladders, Skill of the Week, Boss of the Week and clan-vs-clan events for clans, streamers and their viewers, and tracks drops, kill counts, XP and personal bests automatically while players play.';
 
 export const GENERAL_FAQ: Faq[] = [
   { q: 'What is Anvil?', a: ANVIL_DEFINITION },
   {
     q: 'Is there a RuneLite plugin for OSRS clan bingo?',
-    a: 'Yes. The Anvil plugin is on the RuneLite Plugin Hub — search "Anvil". It credits bingo tiles automatically: item drops, boss kill counts, skill XP, NPC kills, timed clears, raids, agility laps, achievement diaries, combat achievements, PvP kills and more. Members install it once and it works for every clan and event they join. If you record with OBS, it can also keep a clip of each big drop.',
+    a: 'Yes. The Anvil plugin is on the RuneLite Plugin Hub — search "Anvil". It credits bingo tiles automatically: item drops, boss kill counts, skill XP, NPC kills, timed clears, raids, agility laps, achievement diaries, combat achievements, PvP kills and more. Members install it once and it works for every clan and event they join.',
   },
   {
     q: 'Can a streamer run an OSRS event for viewers without a clan?',
@@ -56,7 +57,7 @@ export const GENERAL_FAQ: Faq[] = [
   },
   {
     q: 'Does Anvil work with Discord?',
-    a: 'Yes. Sign-in is Discord. The Anvil bot posts drops, deaths, standings and winners to the channels you choose, syncs roles and nicknames from the roster, builds private team channels for a draft, and answers slash commands like /bingo and /sotw in 15 languages.',
+    a: `Yes. Sign-in is Discord. The Anvil bot posts drops, deaths, standings and winners to the channels you choose, syncs roles and nicknames from the roster, builds private team channels for a draft, and answers slash commands like /bingo and /sotw in ${DISCORD_LOCALES.length} languages.`,
   },
   {
     q: 'Can two clans play the same bingo?',

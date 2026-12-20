@@ -17,6 +17,7 @@ import type { ReactNode } from 'react';
 
 import {
   BRAND_CLEARANCE,
+  Brand,
   C,
   ClanFace,
   DISPLAY,
@@ -890,6 +891,142 @@ export async function wrappedCard(d: WrappedCardData): Promise<Response> {
       </div>
     </Frame>
   ));
+}
+
+// ── Wrapped: the year ──────────────────────────────────────────────────────────────────────────
+
+export interface YearCardData {
+  name: string;
+  year: string;
+  /** "The Slayer", in its colour. */
+  title: { name: string; color: string };
+  /** The place the top boss lives, already fitted (remoteScene), or null for the plain forge. */
+  scene: Pic;
+  /** The top boss's picture, on the right. */
+  render: Pic;
+  /** The rarest new log slot's sprite, and its "1 in 1,001". */
+  drop: { sprite: Pic; name: string; detail: string } | null;
+  stats: { value: string; label: string }[];
+}
+
+/**
+ * The link card for a year's Wrapped: the player on the place their top boss lives, their title for
+ * the year in its colour, and four numbers. What Discord and X show for the link.
+ */
+export async function yearCard(d: YearCardData): Promise<Response> {
+  const size = titleSize(d.name, [[10, 64], [14, 56]], 46);
+  const titleColor = /^#[0-9a-f]{6}$/i.test(d.title.color) ? d.title.color : C.gold;
+  return renderCard(['wrapped-year', d], async () => (
+    <Frame background={d.scene} backdrop={await backdrop({ overBanner: true, seed: seedOf(d.name), sparkCount: 0 })}>
+      {d.render ? (
+        // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+        <img src={d.render} width={560} height={560} style={{ position: 'absolute', right: -50, top: 20, width: 560, height: 560, objectFit: 'contain' }} />
+      ) : null}
+      <div style={{ ...PANE, left: 60, top: 54, width: 760, height: 530, flexDirection: 'column' }}>
+        <div style={{ display: 'flex', fontSize: 24, fontWeight: 600, color: C.gold }}>{`Anvil Wrapped ${d.year}`}</div>
+        <div style={{ display: 'flex', fontFamily: DISPLAY, fontWeight: 700, fontSize: size, lineHeight: 1.05, marginTop: 10, color: C.text }}>{clip(d.name, 16)}</div>
+        <div style={{ display: 'flex', fontFamily: DISPLAY, fontWeight: 700, fontSize: 118, lineHeight: 0.95, letterSpacing: -2, color: titleColor, marginTop: 4 }}>
+          {clip(d.title.name, 16)}
+        </div>
+        {d.drop ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, fontSize: 26, color: C.text, marginTop: 16 }}>
+            {d.drop.sprite ? (
+              // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+              <img src={d.drop.sprite} width={56} height={56} style={{ width: 56, height: 56 }} />
+            ) : null}
+            {clip(`${d.drop.name}, ${d.drop.detail}`, 44)}
+          </div>
+        ) : null}
+        <div style={{ display: 'flex', gap: 34, marginTop: 'auto' }}>
+          {d.stats.slice(0, 4).map((st) => (
+            <div key={st.label} style={{ display: 'flex', flexDirection: 'column' }}>
+              <div style={{ display: 'flex', fontFamily: DISPLAY, fontWeight: 700, fontSize: 52, lineHeight: 1, color: C.text }}>{st.value}</div>
+              <div style={{ display: 'flex', fontSize: 20, color: '#c9bca6', marginTop: 4 }}>{st.label}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Frame>
+  ));
+}
+
+export interface SlideSquareData {
+  name: string;
+  year: string;
+  accent: string;
+  kicker: string;
+  big: string;
+  bigTail?: string;
+  /** The title slide draws its title in the title's own colour. */
+  bigColor?: string | null;
+  line: string;
+  sub?: string | null;
+  scene: Pic;
+  art: Pic;
+  /** The line over the name. Left out: "Anvil Wrapped <year>". */
+  label?: string;
+  /** A list slide's rows (the clan story): up to four, drawn under the line. */
+  rows?: { a: string; b?: string; v?: string; gold?: boolean }[];
+}
+
+const SQUARE = 1080;
+
+/**
+ * One story slide as a 1080×1080 square: what "Save this slide" downloads. The same words as the
+ * slide (lib/yearlyStoryRules buildStory), on the same place, in the slide's colour.
+ */
+export async function slideSquare(d: SlideSquareData): Promise<Response> {
+  const accent = /^#[0-9a-f]{6}$/i.test(d.accent) ? d.accent : C.gold;
+  const bigSize = d.big.length <= 5 ? 250 : d.big.length <= 9 ? 170 : d.big.length <= 14 ? 120 : d.big.length <= 22 ? 100 : 84;
+  const full = { display: 'flex', position: 'absolute' as const, left: 0, top: 0, width: SQUARE, height: SQUARE };
+  return renderCard(
+    ['wrapped-slide', d],
+    () => (
+      <div style={{ width: '100%', height: '100%', display: 'flex', position: 'relative', background: '#0d0a09', fontFamily: 'Geist', color: C.text, overflow: 'hidden' }}>
+        {d.scene ? (
+          // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+          <img src={d.scene} width={SQUARE} height={SQUARE} style={{ ...full, objectFit: 'cover' }} />
+        ) : null}
+        <div style={{ ...full, backgroundImage: 'linear-gradient(180deg, rgba(13,10,9,0.8) 0%, rgba(13,10,9,0.66) 40%, rgba(13,10,9,0.95) 72%)' }} />
+        {d.art ? (
+          // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+          <img src={d.art} width={420} height={420} style={{ position: 'absolute', right: 40, top: 90, width: 420, height: 420, objectFit: 'contain' }} />
+        ) : null}
+        <div style={{ ...full, border: `6px solid ${accent}`, borderRadius: 0 }} />
+        <div style={{ position: 'absolute', left: 72, top: 72, width: SQUARE - 144, height: SQUARE - 144, display: 'flex', flexDirection: 'column' }}>
+          <div style={{ display: 'flex', fontSize: 32, fontWeight: 600, color: accent }}>{d.label ?? `Anvil Wrapped ${d.year}`}</div>
+          <div style={{ display: 'flex', fontFamily: DISPLAY, fontWeight: 700, fontSize: 64, marginTop: 6 }}>{clip(d.name, 16)}</div>
+          <div style={{ display: 'flex', flexDirection: 'column', marginTop: 'auto' }}>
+            <div style={{ display: 'flex', fontSize: 40, fontWeight: 700, color: accent }}>{clip(d.kicker, 40)}</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', fontFamily: DISPLAY, fontWeight: 700, fontSize: bigSize, lineHeight: 0.95, letterSpacing: -3, marginTop: 8, color: d.bigColor && /^#[0-9a-f]{6}$/i.test(d.bigColor) ? d.bigColor : C.text }}>
+              {clip(d.big, 40)}
+              {d.bigTail ? <span style={{ fontSize: Math.round(bigSize * 0.36), color: accent, marginLeft: 8 }}>{clip(d.bigTail.trim(), 22)}</span> : null}
+            </div>
+            <div style={{ display: 'flex', fontSize: 40, fontWeight: 700, lineHeight: 1.25, marginTop: 18 }}>{clip(d.line, 90)}</div>
+            {d.sub ? <div style={{ display: 'flex', fontSize: 28, color: '#c9bca6', marginTop: 12 }}>{clip(d.sub, 110)}</div> : null}
+            {d.rows?.length ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 22 }}>
+                {d.rows.slice(0, 4).map((r, i) => (
+                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 18, padding: '12px 18px', borderRadius: 14, background: 'rgba(28,23,20,0.9)', border: '1px solid #2a221c' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', fontSize: 28, fontWeight: 600 }}>{clip(r.a, 34)}</div>
+                      {r.b ? <div style={{ display: 'flex', fontSize: 22, color: '#a89b86' }}>{clip(r.b, 48)}</div> : null}
+                    </div>
+                    {r.v ? <div style={{ display: 'flex', fontSize: 28, fontWeight: 600, color: r.gold ? C.gold : C.text }}>{clip(r.v, 16)}</div> : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <div style={{ display: 'flex', alignItems: 'center', marginTop: 40 }}>
+              <Brand size={44} />
+              <div style={{ display: 'flex', marginLeft: 'auto', fontSize: 26, color: C.muted }}>anvilosrs.com</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    ),
+    { size: { width: SQUARE, height: SQUARE } },
+  );
 }
 
 // ── Head to head ───────────────────────────────────────────────────────────────────────────────
