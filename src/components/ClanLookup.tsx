@@ -7,7 +7,7 @@ import ClanCrest from '@/components/ClanCrest';
 import ClanLink from '@/components/ClanLink';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import MotionImg from '@/components/MotionImg';
-import AskToJoinDrawer, { type AskState } from '@/components/AskToJoinDrawer';
+import AskToJoinDrawer, { type AskClan, type AskState } from '@/components/AskToJoinDrawer';
 import Input from '@/components/Input';
 import {
   CLAN_FOCUS,
@@ -128,14 +128,14 @@ export default function ClanLookup({ clans: everything, viewer = NO_VIEWER }: { 
   const [sort, setSort] = useState<Sort>('active');
   // Someone with no clan is here to find one: start on clans taking members.
   const [filters, setFilters] = useState<ClanFilters>(viewer.clanless ? { ...NO_FILTERS, recruiting: 'taking' } : NO_FILTERS);
-  const [asking, setAsking] = useState<{ slug: string; name: string } | null>(null);
+  const [asking, setAsking] = useState<AskClan | null>(null);
 
   // `/clans?ask=<slug>`: the clan home's and the plugin's "Ask to join on Anvil" open the form here.
   useEffect(() => {
     const slug = new URLSearchParams(window.location.search).get('ask');
     const c = slug ? everything.find((x) => x.slug === slug && !isCreatorSpace(x)) : null;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the address once, after hydration
-    if (c) setAsking({ slug: c.slug, name: c.name });
+    if (c) setAsking(askClan(c));
   }, [everything]);
 
   const filtering = filters.type != null || filters.recruiting !== 'any' || filters.plays != null || filters.content.length > 0 || filters.meets;
@@ -198,7 +198,7 @@ export default function ClanLookup({ clans: everything, viewer = NO_VIEWER }: { 
     [clans],
   );
 
-  const ask = (c: LookupClan) => setAsking({ slug: c.slug, name: c.name });
+  const ask = (c: LookupClan) => setAsking(askClan(c));
 
   return (
     <div className="mx-auto w-full max-w-6xl">
@@ -853,6 +853,11 @@ function doorway(policy: string): string {
   if (policy === 'open') return 'Guests welcome';
   if (policy === 'closed') return 'No guests';
   return 'Guests by approval';
+}
+
+/** A Clan Hall clan as the Ask to join panel shows it. */
+function askClan(c: LookupClan): AskClan {
+  return { slug: c.slug, name: c.name, logoUrl: c.logoUrl ?? null, bannerUrl: c.bannerUrl ?? null, bannerPosition: c.bannerPosition ?? null, animatedBanner: boostPerks(c.boostLevel ?? 0).animatedBanner };
 }
 
 /** The same hue ClanCrest's initials variant derives, so the banner strip matches the icon. */

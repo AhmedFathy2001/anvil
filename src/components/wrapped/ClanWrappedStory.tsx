@@ -4,9 +4,21 @@
 
 import { useState } from 'react';
 
+import ClanCrest from '@/components/ClanCrest';
 import ClanLink from '@/components/ClanLink';
+import MotionImg from '@/components/MotionImg';
 import type { ClanSlide } from '@/lib/clanYearRules';
 import WrappedStory from '@/components/wrapped/WrappedStory';
+
+/** The clan's own look, as its home shows it: its logo, its banner where it chose to crop it, and whether the banner may move. */
+export interface ClanLook {
+  slug: string;
+  logoUrl: string | null;
+  bannerUrl: string | null;
+  bannerPosition: number | null;
+  /** An animated banner plays from boost Level 2 (lib/clanBoostRules), as on the clan's home; below that its still frame. */
+  animatedBanner: boolean;
+}
 
 /**
  * Clan Wrapped: the player story's frame (components/wrapped/WrappedStory) with the clan's slides
@@ -24,8 +36,10 @@ export default function ClanWrappedStory({
   visitor,
   joinHref,
   joinLabel,
+  look,
 }: {
   clanName: string;
+  look: ClanLook;
   year: string;
   slides: ClanSlide[];
   saveBase: string;
@@ -49,7 +63,7 @@ export default function ClanWrappedStory({
       privateIds={['you']}
       playLabel={`Play our ${year} story`}
       fileStem={`${clanName.replace(/[^\w-]+/g, '-')}-wrapped-${year}`}
-      renderSlide={(slide, ctx) => <ClanSlideView slide={slide} clanName={clanName} year={year} saveHref={ctx.saveHref} onCopy={ctx.onCopy} staff={staff} visitor={visitor} joinHref={joinHref} joinLabel={joinLabel} />}
+      renderSlide={(slide, ctx) => <ClanSlideView slide={slide} clanName={clanName} look={look} year={year} saveHref={ctx.saveHref} onCopy={ctx.onCopy} staff={staff} visitor={visitor} joinHref={joinHref} joinLabel={joinLabel} />}
     />
   );
 }
@@ -91,6 +105,7 @@ function Rows({ slide }: { slide: ClanSlide }) {
 function ClanSlideView({
   slide: s,
   clanName,
+  look,
   year,
   saveHref,
   onCopy,
@@ -101,6 +116,7 @@ function ClanSlideView({
 }: {
   slide: ClanSlide;
   clanName: string;
+  look: ClanLook;
   year: string;
   saveHref: string;
   onCopy: () => void;
@@ -111,10 +127,18 @@ function ClanSlideView({
   joinLabel: string;
 }) {
   const [posted, setPosted] = useState<string | null>(null);
+  // The opening and the closing card sit on the clan's own banner when it has one.
+  const onBanner = !!s.scene && s.scene === look.bannerUrl;
+  const scene = (className: string, filter: string) =>
+    !s.scene ? null : onBanner ? (
+      <MotionImg src={s.scene} className={className} style={{ filter, objectPosition: `50% ${look.bannerPosition ?? 50}%` }} still={!look.animatedBanner} />
+    ) : (
+      <img src={s.scene} alt="" className={className} style={{ filter }} />
+    );
   const backdrop = (
     <>
       {s.scene ? (
-        <img src={s.scene} alt="" className="wr-scene absolute inset-0 h-full w-full object-cover" style={{ filter: 'brightness(0.75) saturate(1.1)' }} />
+        scene('wr-scene absolute inset-0 h-full w-full object-cover', 'brightness(0.75) saturate(1.1)')
       ) : (
         <div className="absolute inset-0 bg-[#1c1714]" />
       )}
@@ -127,6 +151,7 @@ function ClanSlideView({
       <div className="absolute inset-0 overflow-hidden">
         {backdrop}
         <div className="absolute inset-0 flex flex-col justify-center gap-3 px-8 pb-20 pt-24">
+          <ClanCrest variant="letter" slug={look.slug} name={clanName} logoUrl={look.logoUrl} size={64} rounded="rounded-[14px]" className="wr-r1 text-2xl" />
           <div className="wr-r1 text-base font-semibold text-gold">{s.kicker}</div>
           <div className="display wr-slam text-[clamp(4rem,20vw,6rem)] font-bold leading-[0.9]">{s.big}</div>
           <div className="wr-r2 text-base text-[#d8ccb6]">{s.line}</div>
@@ -152,7 +177,7 @@ function ClanSlideView({
     return (
       <div className="absolute inset-0 flex flex-col gap-3 px-5 pb-6 pt-16">
         <div className="wr-slam relative flex flex-1 flex-col gap-2 overflow-hidden rounded-[20px] border-2 border-gold bg-[#120a0a] p-[18px]">
-          {s.scene ? <img src={s.scene} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ filter: 'brightness(0.5)' }} /> : null}
+          {scene('absolute inset-0 h-full w-full object-cover', 'brightness(0.5)')}
           <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg,#120a0acc 0%,#120a0a55 35%,#120a0a88 60%,#120a0af2 88%)' }} />
           <span className="relative text-xs font-semibold text-gold">{s.kicker}</span>
           <span className="display relative text-[clamp(1.7rem,8vw,2.2rem)] font-bold leading-[1.05]">{s.big}</span>
@@ -165,7 +190,8 @@ function ClanSlideView({
               </div>
             ))}
           </div>
-          <div className="relative flex items-center border-t border-white/15 pt-2">
+          <div className="relative flex items-center gap-2 border-t border-white/15 pt-2">
+            <ClanCrest variant="letter" slug={look.slug} name={clanName} logoUrl={look.logoUrl} size={22} rounded="rounded-md" className="text-[11px]" />
             <span className="text-[12.5px]">{clanName}</span>
             <span className="ml-auto text-[11px] text-text-muted">anvilosrs.com</span>
           </div>

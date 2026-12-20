@@ -334,11 +334,13 @@ export async function clanHasYearData(clanId: number, year: string): Promise<boo
   return rows.length > 0;
 }
 
-/** The clan as the story needs it, by id: name, banner, and what decides who may read it. */
-export async function wrappedClan(id: number): Promise<(ClanYearClan & { slug: string; kind: string; visibility: string; status: string; recruiting: boolean }) | null> {
+/** The clan as the story needs it, by id: name, its own logo and banner, and what decides who may read it. */
+export async function wrappedClan(id: number): Promise<
+  (ClanYearClan & { slug: string; kind: string; visibility: string; status: string; recruiting: boolean; logoUrl: string | null; bannerPosition: number | null }) | null
+> {
   const c = await db.query.clans.findFirst({
     where: eq(clans.id, id),
-    columns: { id: true, name: true, bannerUrl: true, slug: true, kind: true, visibility: true, status: true, recruiting: true },
+    columns: { id: true, name: true, bannerUrl: true, bannerPosition: true, logoUrl: true, slug: true, kind: true, visibility: true, status: true, recruiting: true },
   });
-  return c ? { ...c, bannerUrl: c.bannerUrl ?? null } : null;
+  return c ? { ...c, bannerUrl: c.bannerUrl ?? null, logoUrl: c.logoUrl ?? null, bannerPosition: c.bannerPosition ?? null } : null;
 }

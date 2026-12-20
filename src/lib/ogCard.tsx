@@ -904,6 +904,8 @@ export interface YearCardData {
   scene: Pic;
   /** The top boss's picture, on the right. */
   render: Pic;
+  /** A clan's year: its face (its own logo, else the monogram), on the right where a player's boss goes. */
+  clanFace?: { name: string; logo: Pic };
   /** The rarest new log slot's sprite, and its "1 in 1,001". */
   drop: { sprite: Pic; name: string; detail: string } | null;
   stats: { value: string; label: string }[];
@@ -921,6 +923,10 @@ export async function yearCard(d: YearCardData): Promise<Response> {
       {d.render ? (
         // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
         <img src={d.render} width={560} height={560} style={{ position: 'absolute', right: -50, top: 20, width: 560, height: 560, objectFit: 'contain' }} />
+      ) : d.clanFace ? (
+        <div style={{ display: 'flex', position: 'absolute', right: 90, top: 185 }}>
+          <ClanFace name={d.clanFace.name} logo={d.clanFace.logo} size={260} />
+        </div>
       ) : null}
       <div style={{ ...PANE, left: 60, top: 54, width: 760, height: 530, flexDirection: 'column' }}>
         <div style={{ display: 'flex', fontSize: 24, fontWeight: 600, color: C.gold }}>{`Anvil Wrapped ${d.year}`}</div>
@@ -967,6 +973,8 @@ export interface SlideSquareData {
   label?: string;
   /** A list slide's rows (the clan story): up to four, drawn under the line. */
   rows?: { a: string; b?: string; v?: string; gold?: boolean }[];
+  /** The clan story: the clan's face (its own logo, else the monogram) beside its name. */
+  clanFace?: { name: string; logo: Pic };
 }
 
 const SQUARE = 1080;
@@ -995,7 +1003,10 @@ export async function slideSquare(d: SlideSquareData): Promise<Response> {
         <div style={{ ...full, border: `6px solid ${accent}`, borderRadius: 0 }} />
         <div style={{ position: 'absolute', left: 72, top: 72, width: SQUARE - 144, height: SQUARE - 144, display: 'flex', flexDirection: 'column' }}>
           <div style={{ display: 'flex', fontSize: 32, fontWeight: 600, color: accent }}>{d.label ?? `Anvil Wrapped ${d.year}`}</div>
-          <div style={{ display: 'flex', fontFamily: DISPLAY, fontWeight: 700, fontSize: 64, marginTop: 6 }}>{clip(d.name, 16)}</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 20, marginTop: 6 }}>
+            {d.clanFace ? <ClanFace name={d.clanFace.name} logo={d.clanFace.logo} size={72} /> : null}
+            <div style={{ display: 'flex', fontFamily: DISPLAY, fontWeight: 700, fontSize: 64 }}>{clip(d.name, 16)}</div>
+          </div>
           <div style={{ display: 'flex', flexDirection: 'column', marginTop: 'auto' }}>
             <div style={{ display: 'flex', fontSize: 40, fontWeight: 700, color: accent }}>{clip(d.kicker, 40)}</div>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', fontFamily: DISPLAY, fontWeight: 700, fontSize: bigSize, lineHeight: 0.95, letterSpacing: -3, marginTop: 8, color: d.bigColor && /^#[0-9a-f]{6}$/i.test(d.bigColor) ? d.bigColor : C.text }}>
