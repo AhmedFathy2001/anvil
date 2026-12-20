@@ -315,6 +315,19 @@ export async function streamByKey(key: string): Promise<StreamRow | null> {
   return row ? { ...row.s, rsn: row.rsn, ownerHidden: row.pBanned || row.uBanned } : null;
 }
 
+/** A stream by its row id (same shape as streamByKey); null when there is none. */
+export async function streamById(id: number): Promise<StreamRow | null> {
+  const [row] = await db
+    .select({ s: replayStreams, rsn: accounts.rsn, pBanned: players.banned, uBanned: users.banned })
+    .from(replayStreams)
+    .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
+    .innerJoin(players, eq(players.id, accounts.playerId))
+    .innerJoin(users, eq(users.id, replayStreams.userId))
+    .where(eq(replayStreams.id, id))
+    .limit(1);
+  return row ? { ...row.s, rsn: row.rsn, ownerHidden: row.pBanned || row.uBanned } : null;
+}
+
 /**
  * A PUBLIC stream by its streamer's character name, the readable address /live/<name>
  * (lib/liveViewerRules livePath). One namespace only: a character name, and only a verified character
