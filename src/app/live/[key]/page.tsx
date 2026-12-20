@@ -7,6 +7,7 @@ import InstantReplayPopover from '@/components/live/InstantReplayPopover';
 import LivePlayer, { type LiveViews } from '@/components/live/LivePlayer';
 import ViewCounter from '@/components/ViewCounter';
 import LiveWithLayer from '@/components/liveLayer/LiveWithLayer';
+import WatchLiveMore, { type MoreClip, type MoreEarlier, type MoreLive } from '@/components/watch/WatchLiveMore';
 import type { BroadcastEntry } from '@/lib/broadcast';
 import type { StreamChannel } from '@/lib/liveLayer/embed';
 import type { StreamState } from '@/lib/liveStream';
@@ -14,6 +15,9 @@ import { isStreamKey } from '@/lib/liveStreamRules';
 import type { EndedStream, LiveWho } from '@/lib/liveViewerMeta';
 import { followNameOf, isNameRef } from '@/lib/liveViewerRules';
 import { requireRecording } from '@/lib/recordingSwitch';
+import { livePath } from '@/lib/liveViewerRules';
+import { sessionLength } from '@/lib/replaySessionRules';
+import { streamTitle } from '@/lib/watchBrowseRules';
 
 type Params = { params: Promise<{ key: string }>; searchParams?: Promise<{ embed?: string }> };
 
@@ -69,6 +73,8 @@ export default async function LivePage({ params, searchParams }: Params) {
   // Its view count (lib/contentViews): a ticket for this viewer's browser, and the stream's totals so far.
   let viewTicket: string | null = null;
   let views: LiveViews | null = null;
+  // Under the player: clips cut from this stream, the streamer's earlier streams, and other streams on now.
+  let more: { clips: MoreClip[]; earlier: MoreEarlier[]; related: MoreLive[]; rsn: string } | null = null;
   if (isStreamKey(key) || isNameRef(key)) {
     try {
       const [{ verifyUser }, { viewerIsClanInsider }, { mayWatch, streamByKey, streamByName, streamState }] = await Promise.all([import('@/lib/auth'), import('@/lib/clanInsider'), import('@/lib/liveStream')]);
@@ -98,6 +104,9 @@ export default async function LivePage({ params, searchParams }: Params) {
           const [{ liveBroadcasts }, { canSeeEvent }, { competitionStandingsReadableBy }] = await Promise.all([import('@/lib/broadcast'), import('@/lib/eventAccess'), import('@/lib/competitionTeamsDb')]);
           const reader = { playerId: viewer?.playerId ?? null, userId };
           boards = await liveBroadcasts([{ accountId: stream.accountId }], { event: (eventId) => canSeeEvent({ eventId, playerId: reader.playerId }), weekly: (c) => competitionStandingsReadableBy(c, reader) }, Date.now(), 3).catch(() => []);
+        }
+        if (!embed) {
+          more = await moreAround(stream, userId, viewerIsClanInsider).catch(() => null);
         }
         if (!embed) {
           const shownTo = Date.now() - (stream.delayMs ?? 0);
@@ -140,7 +149,49 @@ export default async function LivePage({ params, searchParams }: Params) {
   return (
     <>
       <ViewCounter ticket={viewTicket} />
-      <LiveWithLayer key={state.key} followName={followName} initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} channels={channels} youtubeVideoId={youtubeVideoId} InstantReplay={InstantReplayPopover} notes={notes} boards={boards} views={views} />
+      <LiveWithLayer key={state.key} followName={followName} initial={state} signedIn={signedIn} clipCount={clipCount} host={host} who={who} channels={channels} youtubeVideoId={youtubeVideoId} InstantReplay={InstantReplayPopover} notes={notes} boards={boards} views={views} below={more ? <WatchLiveMore {...more} /> : null} />
     </>
   );
+}
+
+/** What sits under the player (nothing here is live): each read is gated like its own page, and a failure leaves the section out. */
+async function moreAround(
+  stream: { id: number; userId: number; key: string; rsn: string },
+  userId: number | null,
+  insider: (clanId: number) => Promise<boolean>,
+): Promise<{ clips: MoreClip[]; earlier: MoreEarlier[]; related: MoreLive[]; rsn: string }> {
+  const now = Date.now();
+  const [{ streamClips, recentlyEnded, liveCardExtras }, { liveNowList }, { viewTotals }] = await Promise.all([import('@/lib/liveViewerMeta'), import('@/lib/replayHome'), import('@/lib/contentViews')]);
+  const [clips, ended, rows] = await Promise.all([
+    streamClips(stream.id, 8).catch(() => []),
+    recentlyEnded(userId, insider, now, 12).catch(() => []),
+    liveNowList(userId, insider, now, 24).catch(() => []),
+  ]);
+  const mine = ended.filter((e) => e.userId === stream.userId && e.key !== stream.key).slice(0, 4);
+  const others = rows.filter((r) => r.key !== stream.key && r.userId !== stream.userId).sort((a, b) => b.viewers - a.viewers).slice(0, 4);
+  const [extras, views] = await Promise.all([
+    liveCardExtras(others, userId).catch(() => ({ avatars: new Map<number, string>(), followed: new Set<number>() })),
+    viewTotals('recording', mine.map((e) => e.replaySessionId).filter((n): n is number => n != null)).catch(() => new Map<number, number>()),
+  ]);
+  return {
+    rsn: stream.rsn,
+    clips,
+    earlier: mine.map((e) => ({
+      path: e.replay ?? e.path,
+      title: streamTitle(e.title, e.rsn),
+      replay: !!e.replay,
+      ago: `ended ${sessionLength(Math.max(0, now - e.endedAtMs))} ago`,
+      views: e.replaySessionId != null ? (views.get(e.replaySessionId) ?? 0) : 0,
+    })),
+    related: others.map((r) => ({
+      path: livePath(r),
+      rsn: r.rsn,
+      title: streamTitle(r.title, r.rsn),
+      avatar: extras.avatars.get(r.accountId) ?? null,
+      userId: r.userId,
+      watching: r.viewers,
+      activity: r.activity,
+      clan: r.clan?.name ?? null,
+    })),
+  };
 }
