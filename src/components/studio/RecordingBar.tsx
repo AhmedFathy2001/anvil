@@ -1,6 +1,7 @@
 'use client';
 
 import { overlayNoteLine } from '@/lib/replay3d/overlays/overlayMap';
+import { viewsLabel } from '@/lib/contentViewLabels';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
@@ -30,6 +31,8 @@ export interface RecordingView {
   clans: { id: number; name: string }[];
   /** The owner only: plugins on their screen the site doesn't redraw yet (lib/overlayGaps). */
   notDrawn?: string[];
+  /** Views so far (lib/contentViews), shown once it has any. */
+  views?: number;
 }
 
 /**
@@ -100,6 +103,11 @@ export default function RecordingBar({ sessionId, rec, mode, onMode }: { session
 
   return (
     <div ref={box} className="ml-auto flex items-center gap-2" data-testid="recording-bar">
+      {!!rec.views && (
+        <span className="text-xs text-text-muted" data-testid="recording-views">
+          {viewsLabel(rec.views)}
+        </span>
+      )}
       {rec.rights.edit && (
         <div role="group" aria-label="Watch or edit" className="inline-flex overflow-hidden rounded border border-card-border">
           {(['watch', 'edit'] as const).map((m) => (

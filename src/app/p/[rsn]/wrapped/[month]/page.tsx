@@ -23,8 +23,10 @@ import {
   wrappedOpensAt,
   type MonthItem,
 } from '@/lib/monthlyWrappedRules';
-import { getYearlyWrapped } from '@/lib/yearlyWrapped';
+import { yearWithStory, type YearStory } from '@/lib/yearlyStory';
+import { SLIDE_ORDER, TITLES, WHAT_COUNTS, earnedTitles, titleInputOf, type SlideId } from '@/lib/yearlyStoryRules';
 import type { YearlyWrapped } from '@/lib/yearlyWrappedRules';
+import WrappedStory from '@/components/wrapped/WrappedStory';
 import { configuredOrigin } from '@/lib/request-origin';
 import { itemIconUrl } from '@/lib/tileIcons';
 
@@ -43,30 +45,43 @@ async function load(p: Params) {
   // A year is previewable by its owner before it opens; a running month isn't worth previewing.
   const preview = !open && isYearKey(key) && character.viewerOwns;
   const months = await monthsWithData(character.accountId);
-  if (!open && !preview) return { character, w: null, year: null, months, key, preview };
-  const year: YearlyWrapped | null = isYearKey(key) ? await getYearlyWrapped(character.accountId, character.rsn, key) : null;
+  if (!open && !preview) return { character, w: null, year: null, story: null, months, key, preview };
+  const both = isYearKey(key) ? await yearWithStory(character.accountId, character.rsn, key, character.clan?.name ?? null) : null;
+  const year: YearlyWrapped | null = both?.y ?? null;
+  const story: YearStory | null = both?.story ?? null;
   const w = year ?? (await getMonthlyWrapped(character.accountId, character.rsn, key));
-  return { character, w, year, months, key, preview };
+  return { character, w, year, story, months, key, preview };
 }
 
 const opensOn = (key: string) =>
   wrappedOpensAt(key).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
+type Search = Promise<Record<string, string | string[] | undefined>>;
+
+/** ?s=<slide>: a shared slide. Opens the story there, and the link shows that slide's square. */
+function slideParam(raw: string | string[] | undefined): SlideId | null {
+  return typeof raw === 'string' && (SLIDE_ORDER as readonly string[]).includes(raw) ? (raw as SlideId) : null;
+}
+
+export async function generateMetadata({ params, searchParams }: { params: Promise<Params>; searchParams: Search }): Promise<Metadata> {
   const data = await load(await params);
   if (!data?.w || data.preview) return {};
-  const { character, w } = data;
+  const { character, w, story } = data;
   const path = `/p/${encodeURIComponent(character.rsn)}/wrapped/${w.monthKey}`;
-  const facts = monthlyCardStats(w).map((s) => `${s.value} ${s.label.toLowerCase()}`).join(' · ');
+  const facts = monthlyCardStats(w).map((s) => `${s.value} ${s.label.toLowerCase()}`).join(', ');
   const title = `${character.rsn} — ${w.monthLabel} Wrapped on Anvil`;
   const description = facts || `${character.rsn}'s ${w.monthLabel} in Old School RuneScape.`;
-  const image = `/api/og/monthly/${encodeURIComponent(character.rsn)}/${w.monthKey}`;
+  const slide = story ? slideParam((await searchParams).s) : null;
+  const shown = slide && story?.slides.some((x) => x.id === slide) ? slide : null;
+  const image = shown
+    ? { url: `/api/og/year/${encodeURIComponent(character.rsn)}/${w.monthKey}/${shown}`, width: 1080, height: 1080 }
+    : { url: `/api/og/monthly/${encodeURIComponent(character.rsn)}/${w.monthKey}`, width: 1200, height: 630 };
   return {
     title,
     description,
     alternates: { canonical: `${configuredOrigin()}${path}` },
-    openGraph: { type: 'profile', title, description, url: `${configuredOrigin()}${path}`, images: [{ url: image, width: 1200, height: 630 }] },
-    twitter: { card: 'summary_large_image', title, description, images: [image] },
+    openGraph: { type: 'profile', title, description, url: `${configuredOrigin()}${path}`, images: [image] },
+    twitter: { card: 'summary_large_image', title, description, images: [image.url] },
   };
 }
 
@@ -111,7 +126,7 @@ function Row({ left, right, icon }: { left: ReactNode; right: ReactNode; icon?: 
 const SLOT_LIMIT = 15;
 
 function itemRight(i: MonthItem): string {
-  if (i.denominator != null) return `1 in ${i.denominator.toLocaleString('en-US')}${i.source ? ` · ${i.source}` : ''}`;
+  if (i.denominator != null) return `1 in ${i.denominator.toLocaleString('en-US')}${i.source ? `, ${i.source}` : ''}`;
   return i.source ?? '';
 }
 
@@ -121,10 +136,11 @@ function itemRight(i: MonthItem): string {
  * Same gate as the character page (shared, or the viewer's own). Everything comes off the account,
  * so it works the same for a player in no clan.
  */
-export default async function MonthlyWrappedPage({ params }: { params: Promise<Params> }) {
+export default async function MonthlyWrappedPage({ params, searchParams }: { params: Promise<Params>; searchParams: Search }) {
   const data = await load(await params);
   if (!data) notFound();
-  const { character, w, year, months, key, preview } = data;
+  const { character, w, year, story, months, key, preview } = data;
+  const startSlide = slideParam((await searchParams).s);
   const base = `/p/${encodeURIComponent(character.rsn)}`;
   const isYear = isYearKey(key);
   const idx = months.indexOf(key);
@@ -186,6 +202,18 @@ export default async function MonthlyWrappedPage({ params }: { params: Promise<P
         </div>
       ) : (
         <>
+          {story && (
+            <div className="max-w-3xl">
+              <WrappedStory
+                rsn={character.rsn}
+                year={key}
+                slides={story.slides}
+                saveBase={`/api/og/year/${encodeURIComponent(character.rsn)}/${key}`}
+                startAt={Math.max(0, story.slides.findIndex((x) => x.id === startSlide))}
+                dismissKey={character.viewerOwns ? `anvil-wrapped-${key}-seen` : null}
+              />
+            </div>
+          )}
           <div className="max-w-3xl space-y-3">
             {!preview && (
               <CardImage src={`/api/og/monthly/${encodeURIComponent(character.rsn)}/${key}`} alt={`${character.rsn}'s ${monthLabel(key)} Wrapped`} />
@@ -216,18 +244,18 @@ export default async function MonthlyWrappedPage({ params }: { params: Promise<P
             <div className="flex flex-wrap gap-2">
               {year.streak?.milestone && (
                 <span className="rounded-full border border-[#ff8a3d]/50 bg-[#ff8a3d]/10 px-3 py-1 text-sm text-[#ffb27a]">
-                  {year.streak.milestone} · {year.streak.best}-week streak
+                  {year.streak.milestone}, {year.streak.best}-week streak
                 </span>
               )}
               {year.supporter && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-gold/50 bg-gold/10 px-3 py-1 text-sm text-gold-light">
                   <SupporterStar size={14} tenure={year.supporter.tenure} decorative />
-                  Anvil {year.supporter.tierName} · {year.supporter.tenureName}
+                  Anvil {year.supporter.tierName}, {year.supporter.tenureName}
                 </span>
               )}
               {year.gifted && (
                 <span className="rounded-full border border-[#ff7ab8]/50 bg-[#ff7ab8]/10 px-3 py-1 text-sm text-[#ff9cc8]">
-                  Gifted {year.gifted.months} month{year.gifted.months === 1 ? '' : 's'} of Supporter{year.gifted.rank ? ` · ${year.gifted.rank}` : ''}
+                  Gifted {year.gifted.months} month{year.gifted.months === 1 ? '' : 's'} of Supporter{year.gifted.rank ? `, ${year.gifted.rank}` : ''}
                 </span>
               )}
             </div>
@@ -259,11 +287,11 @@ export default async function MonthlyWrappedPage({ params }: { params: Promise<P
                       )}
                       <span className="text-sm text-text-muted">
                         {[
-                          e.team ? `${ordinal(e.team.rank)} of ${e.team.of} · ${e.team.name}` : null,
+                          e.team ? `${ordinal(e.team.rank)} of ${e.team.of} with ${e.team.name}` : null,
                           e.placeInTeam ? `${ordinal(e.placeInTeam.rank)} on the team` : null,
                         ]
                           .filter(Boolean)
-                          .join(' · ')}
+                          .join(', ')}
                       </span>
                     </div>
                     {e.awards.length > 0 && (
@@ -331,7 +359,7 @@ export default async function MonthlyWrappedPage({ params }: { params: Promise<P
                       <Row
                         icon={w.biggestDrop.itemId}
                         left={w.biggestDrop.itemName}
-                        right={w.biggestDrop.valueGp ? `Biggest drop · ${shortNumber(w.biggestDrop.valueGp)} gp` : 'Biggest drop'}
+                        right={w.biggestDrop.valueGp ? `Biggest drop, ${shortNumber(w.biggestDrop.valueGp)} gp` : 'Biggest drop'}
                       />
                     )}
                   </Rows>
@@ -358,8 +386,54 @@ export default async function MonthlyWrappedPage({ params }: { params: Promise<P
               )}
             </div>
           </div>
+
+          {story && <YearTitles story={story} />}
+          {story && <WhatCounts />}
         </>
       )}
     </div>
+  );
+}
+
+/** Every title a year can earn: the ones this year earned lit, the card's own first. */
+function YearTitles({ story }: { story: YearStory }) {
+  const earned = new Set(earnedTitles(titleInputOf(story.input)).map((t) => t.id));
+  const shown = story.slides.at(-1)?.card?.title.id ?? null;
+  return (
+    <Section title="Titles">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {TITLES.map((t) => {
+          const on = earned.has(t.id) || t.id === shown;
+          return (
+            <div key={t.id} className={`rounded-xl border px-3 py-2.5 ${t.id === shown ? 'border-gold/70 bg-gold/[0.06]' : 'border-card-border bg-card-bg'} ${on ? '' : 'opacity-45'}`}>
+              <div className="display text-lg font-semibold leading-tight" style={{ color: on ? t.color : undefined }}>{t.name}</div>
+              <div className="mt-0.5 text-xs text-text-muted">{t.rule}</div>
+              {t.id === shown && <div className="mt-1 text-xs font-semibold text-gold">On your card</div>}
+            </div>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+const COUNT_TONE: Record<string, string> = { Counts: 'text-[#8fc49a]', Estimated: 'text-gold-light', 'Says so': 'text-[#a9c3de]', 'Left out': 'text-[#d48f80]' };
+
+/** The honesty rules, so nobody has to guess what a number means. */
+function WhatCounts() {
+  return (
+    <Section title="What counts">
+      <p className="mb-3 max-w-3xl text-sm text-text-muted">
+        Only what happened this year, as far as Anvil can tell. A first sync brings years of log and PBs at once, so those never count as this year&rsquo;s.
+      </p>
+      <Rows>
+        {WHAT_COUNTS.map((c) => (
+          <div key={c.text} className="flex items-baseline gap-3 px-4 py-2.5 text-sm">
+            <span className={`w-20 shrink-0 text-xs font-bold ${COUNT_TONE[c.kind]}`}>{c.kind}</span>
+            <span>{c.text}</span>
+          </div>
+        ))}
+      </Rows>
+    </Section>
   );
 }

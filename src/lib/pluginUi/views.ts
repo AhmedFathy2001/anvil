@@ -496,8 +496,9 @@ async function lookupPlayersView(request: Request, a: Args): Promise<View> {
  * players | clans; with no mode, a clanless viewer gets Clans (they are here to find one).
  */
 async function lookupHomeView(request: Request, a: Args): Promise<View> {
-  let mode = a.mode;
-  if (mode !== 'players' && mode !== 'clans') {
+  let mode: 'players' | 'clans';
+  if (a.mode === 'players' || a.mode === 'clans') mode = a.mode;
+  else {
     const playerId = await viewerPlayerId(request);
     mode = playerId != null && (await isClanless(playerId).catch(() => false)) ? 'clans' : 'players';
   }

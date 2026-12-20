@@ -6,6 +6,7 @@ import ActionMenu from '@/components/ActionMenu';
 import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
 import { useClanHref } from '@/lib/useClanPath';
+import { compactCount } from '@/lib/contentViewLabels';
 import Replay3DViewer, { warmSessionStretch, type ViewerScene } from '@/components/Replay3DViewer';
 import SoundControls from '@/components/replay3d/SoundControls';
 import HideChips from '@/components/replay3d/HideChips';
@@ -174,6 +175,20 @@ interface LivePlayerProps {
   embed?: boolean;
   /** Reached by the streamer's name (/live/<name>): when this stream ends the page moves to their next one by itself (useNextStream). */
   followName?: string | null;
+  /** Everyone who has watched it (counted once a day each, lib/contentViews) and the most at once, beside the watching count. */
+  views?: LiveViews | null;
+}
+
+export interface LiveViews {
+  total: number;
+  peak: number;
+}
+
+/** "212 viewers so far, 40 at most": the stream's own stats beside its live count. Null before anyone. */
+function viewsLine(v: LiveViews | null | undefined, watching: number): string | null {
+  if (!v || v.total <= 0) return null;
+  const peak = Math.max(v.peak, watching);
+  return `${compactCount(v.total)} ${v.total === 1 ? 'viewer' : 'viewers'} so far${peak > 0 ? `, ${compactCount(peak)} at most` : ''}`;
 }
 
 /**
@@ -184,7 +199,7 @@ export default function LivePlayer(props: LivePlayerProps) {
   return <StreamPlayer key={props.initial.key} {...props} />;
 }
 
-function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null, layer, embed = false, followName = null }: LivePlayerProps) {
+function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null, who = null, layer, embed = false, followName = null, views = null }: LivePlayerProps) {
   const key = initial.key;
   const sharePath = livePath(initial);
   const [camera, setCamera] = useState<LiveCamera>('theirs');
@@ -1284,7 +1299,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           </p>
         </div>
         <span className="hidden shrink-0 items-center gap-1.5 rounded-full border border-card-border px-2.5 py-0.5 text-xs text-text-muted lg:inline-flex">
-          {[delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`].filter(Boolean).join(', ')}
+          {[delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`, viewsLine(views, viewers)].filter(Boolean).join(', ')}
         </span>
         {host && <LiveHostBadge role={host.role} live={!ended && live} viewers={viewers} />}
         {layer?.header}

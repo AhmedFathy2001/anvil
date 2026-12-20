@@ -9,6 +9,8 @@ import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
 import type { ClipRights } from '@/lib/liveViewerRules';
+import { viewsLabel } from '@/lib/contentViewLabels';
+import ViewCounter from '@/components/ViewCounter';
 
 const BTN = 'inline-flex h-8 items-center gap-1.5 rounded-md border border-card-border px-2.5 text-xs text-foreground/85 transition-colors hover:border-gold/50 hover:text-gold';
 
@@ -22,7 +24,19 @@ export default function ClipWatch({
   clip,
   startS,
 }: {
-  clip: { id: number; code: string; path: string; title: string; rsn: string; clippedBy: string | null; createdAt: string; rights: ClipRights };
+  clip: {
+    id: number;
+    code: string;
+    path: string;
+    title: string;
+    rsn: string;
+    clippedBy: string | null;
+    createdAt: string;
+    rights: ClipRights;
+    /** Views so far (lib/contentViews), and this viewer's ticket to count theirs (null for the streamer). */
+    views?: number;
+    viewTicket?: string | null;
+  };
   startS: number;
 }) {
   const [title, setTitle] = useState(clip.title);
@@ -69,6 +83,7 @@ export default function ClipWatch({
   const made = new Date(clip.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   return (
     <div className="mx-auto w-full max-w-5xl px-3 py-4" data-testid="clip-watch">
+      <ViewCounter ticket={clip.viewTicket ?? null} />
       <div className="mb-3 flex flex-wrap items-center gap-2.5">
         <ClanLink href="/replays" className="inline-flex h-8 items-center gap-1.5 rounded px-1.5 text-xs text-text-muted hover:text-foreground">
           <Icon name="back" size={15} />
@@ -92,6 +107,7 @@ export default function ClipWatch({
         <BetaTag />
         <span className="text-xs text-text-muted">
           {clip.rsn}, {made}
+          {clip.views ? `, ${viewsLabel(clip.views).toLowerCase()}` : ''}
         </span>
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <button

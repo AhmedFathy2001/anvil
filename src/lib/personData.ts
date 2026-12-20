@@ -120,6 +120,8 @@ export const PERSON_DATA: PersonDataEntry[] = [
     'a character on any clan’s roster or event stays as an unclaimed name (as releaseCharacter leaves it) with its proof, Discord id, account hash, look and live stats cleared; a character on no clan record is deleted',
     ex('characters', 'id', 'rsn', 'previous_rsns', 'status', 'is_primary', 'account_type', 'verified_at', 'verification_method', 'claimed_at', 'created_at')),
   e('accounts', 'verified_by_user_id', 'user', 'detach', 'fk', 'who approved somebody else’s character'),
+  e('clan_recruit_requests', 'user_id', 'user', 'detach', 'fk', 'which login sent an ask to join; the ask itself goes with the person (player_id)'),
+  e('clan_recruit_requests', 'account_id', 'account', 'detach', 'sql', 'which character an ask to join was for; the ask itself goes with the person (player_id)'),
   e('event_team_regions', 'picked_by', 'user', 'detach', 'fk', 'which captain picked a Point Hunt region for their team; the pick stays without a name on it'),
 
   // Per character. These say what happens for a character that STAYS on a clan record; a character
@@ -240,6 +242,8 @@ export const PERSON_DATA: PersonDataEntry[] = [
   e('clan_bans', 'player_id', 'player', 'delete', 'fk',
     'A BAN SURVIVES, BUT NOT HERE. Before the person is deleted, a ban still in force is copied to banned_discord_ids (Discord id, clan, date, and the clan’s own reason with their Discord id and name taken out); these rows then go with the person. A lifted ban is simply deleted.'),
   e('clan_join_requests', 'player_id', 'player', 'delete', 'sql', 'their requests to join a clan'),
+  e('clan_recruit_requests', 'player_id', 'player', 'delete', 'fk', 'their asks to join a recruiting clan, with their answers',
+    ex('clan_recruit_requests', 'clan_id', 'status', 'answers', 'staff_reply', 'created_at', 'decided_at')),
   e('event_invites', 'player_id', 'player', 'delete', 'fk', 'an invite is an offer to them, not a record of anything that happened'),
   e('h2h_challenges', 'cancel_requested_by', 'player', 'detach', 'fk', 'who asked to cancel'),
   e('h2h_challenges', 'challenger_player_id', 'player', 'delete', 'fk', 'head-to-head challenges are between two people', ex('challenges', 'id', 'kind', 'label', 'status', 'created_at', 'finished_at')),
@@ -361,7 +365,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
     ['character_reports', 'reported_by_user_id'], ['character_reports', 'resolved_by_user_id'], ['chat_pattern_overrides', 'updated_by'],
     ['clan_splits', 'staff_by'], ['clan_bans', 'banned_by_user_id'], ['clan_bans', 'lifted_by_user_id'], ['clan_blocks', 'blocked_by_user_id'], ['clan_boost_state', 'gifted_by'],
     ['clan_boost_state', 'last_recruit_post_by'], ['clan_event_payouts', 'paid_by_user_id'], ['clan_events', 'created_by_id'],
-    ['clan_event_signups', 'collected_by_user_id'], ['clan_event_signups', 'confirmed_by_user_id'], ['clan_join_requests', 'decided_by_user_id'],
+    ['clan_event_signups', 'collected_by_user_id'], ['clan_event_signups', 'confirmed_by_user_id'], ['clan_join_requests', 'decided_by_user_id'], ['clan_recruit_requests', 'decided_by_user_id'],
     ['clan_kick_channels', 'linked_by_user_id'], ['clan_ownership_transfers', 'decided_by_user_id'], ['clan_ownership_transfers', 'staff_cleared_by_user_id'],
     ['space_handovers', 'prepared_by_user_id'], ['space_handovers', 'claimant_user_id'], ['space_handovers', 'decided_by_user_id'],
     ['clan_twitch_channels', 'linked_by_user_id'], ['clan_youtube_channels', 'linked_by_user_id'], ['coffer_entries', 'created_by_user_id'],

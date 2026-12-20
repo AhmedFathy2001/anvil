@@ -40,7 +40,8 @@ import { HuntClaim, HuntHero, HuntStandingsTable } from '@/components/weekly/Hun
 import { loadHuntPage } from '@/lib/itemHuntView';
 import BroadcastEntry from '@/components/broadcast/BroadcastEntry';
 import { streamCountFor } from '@/lib/broadcast';
-import { viewerIsClanInsider } from '@/lib/clanInsider';
+import { hiddenNamesForViewer, viewerIsClanInsider } from '@/lib/clanInsider';
+import { maskHiddenNames } from '@/lib/hiscoresMembers';
 import { recordingOn } from '@/lib/recordingSwitch';
 import { huntScoresPoints } from '@/lib/itemHunt';
 import { buildCompetitionFeed, buildHuntFeed, rushFeedExtra, watchedPlaces, type FeedFilter } from '@/lib/competitionFeed';
@@ -109,7 +110,10 @@ export async function generateMetadata({
   }
 
   const participants = await getEffectiveParticipants(compId);
-  const board = (await competitionBoard(competition, participants)).filter((e) => e.gained > 0);
+  // A link preview is read by whoever it is pasted to: names not on Anvil yet are masked.
+  const hidden = new Set<string>();
+  for (const c of await racingClans(competition)) for (const k of await hiddenNamesForViewer(c.id, false)) hidden.add(k);
+  const board = maskHiddenNames((await competitionBoard(competition, participants)).filter((e) => e.gained > 0), hidden);
   return clanSectionMetadata({
     title: `${competition.title} — ${clanName}`,
     // Who's winning, said the way the card shows it, so the line and the picture agree.
@@ -164,6 +168,13 @@ export default async function WeeklyLeaderboardPage({
     mode === 'clans'
       ? (await Promise.all((await racingClans(competition)).map((c) => viewerMemberIds(c.id, session)))).flat()
       : await viewerMemberIds(clan.id, session);
+  // Names a viewer outside the racing clans must not be shown: roster names not on Anvil yet and a
+  // platform-banned owner's characters (lib/clanInsider). Masked in place, never dropped, so nobody
+  // inherits their place (lib/hiscoresMembers maskHiddenNames).
+  const hidden = new Set<string>();
+  for (const id of mode === 'clans' ? (await racingClans(competition)).map((c) => c.id) : [clan.id]) {
+    for (const k of await hiddenNamesForViewer(id)) hidden.add(k);
+  }
   // Entry fees added to the prizes: what is in so far (lib/weeklySignups weeklyFeePotGp).
   const feePot = competition.feesToPrizes ? { gp: await weeklyFeePotGp(compId), each: competition.entryFee } : null;
   // A competition that takes sign-ups (lib/weeklySignups): the Enter card, on the host clan's own page.
@@ -181,7 +192,7 @@ export default async function WeeklyLeaderboardPage({
   ) : null;
   // An item hunt has its own page: a list of drops, not a week of gains (lib/itemHuntView).
   if (competition.type === 'hunt') {
-    const huntPage = await loadHuntPage(competition, myMemberIds);
+    const huntPage = maskHiddenNames(await loadHuntPage(competition, myMemberIds), hidden);
     if (!huntPage) notFound();
     const hunt = huntPage.view;
     const running = hunt.status === 'active';
@@ -311,8 +322,8 @@ export default async function WeeklyLeaderboardPage({
     );
   }
 
-  const view = await buildCompetitionView(competition, myMemberIds);
-  const groups = mode === 'solo' ? null : await buildGroupStandings(competition, { memberIds: myMemberIds });
+  const view = maskHiddenNames(await buildCompetitionView(competition, myMemberIds), hidden);
+  const groups = mode === 'solo' ? null : maskHiddenNames(await buildGroupStandings(competition, { memberIds: myMemberIds }), hidden);
   const myRsns = new Set(view.entries.filter((e) => e.isMe).map((e) => e.rsn.toLowerCase()));
   // The team lists tag HCW and fallen characters off the individual board, so the two never disagree.
   const tagsOf = new Map(view.entries.map((e) => [e.rsn.toLowerCase(), { hcw: e.hcw, stopped: e.stopped }]));

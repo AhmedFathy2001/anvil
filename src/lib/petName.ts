@@ -120,3 +120,29 @@ export function withPetName(facts: unknown): unknown {
   const pet = petForSource(typeof o.source === 'string' ? o.source : null);
   return pet ? { ...o, name: pet.name, itemId: pet.id } : facts;
 }
+
+/**
+ * "Would have been followed" is also what the game says when a NEW pet can't come out (follower out,
+ * pack full) and goes to Probita, so the line alone can't say duplicate. The collection log can: a new
+ * slot for this very pet, unlocked around the same tick, means it was new. Pure; `newInLog` is the
+ * caller's lookup (lib/notifySeen clogUnlockSeenRecently).
+ *
+ * Returns the facts unchanged unless they are a named duplicate that the log says was new: then
+ * `duplicate` clears and `probita` is set (the embed's Status and line follow). The request's own
+ * `probita` is always dropped: it is the site's mark, never a client's.
+ */
+export function settlePetDuplicate(facts: unknown, newInLog: boolean): unknown {
+  if (!facts || typeof facts !== 'object') return facts;
+  const { probita: _p, ...o } = facts as Record<string, unknown>;
+  void _p;
+  if (o.duplicate === true && newInLog) return { ...o, duplicate: false, probita: true };
+  return o;
+}
+
+/** The item name a duplicate pet fact would be looked up by in the log, or null when it names none. */
+export function duplicatePetLookupName(facts: unknown): string | null {
+  if (!facts || typeof facts !== 'object') return null;
+  const o = facts as Record<string, unknown>;
+  if (o.duplicate !== true || typeof o.name !== 'string' || isGenericPetName(o.name)) return null;
+  return o.name;
+}

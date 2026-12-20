@@ -6,7 +6,9 @@ import { isGoalsHost } from '@/lib/goalBoardRules';
 import { memberStartGuide, personStartGuide } from '@/lib/guidedFlowFacts';
 import GuidedFlow from '@/components/GuidedFlow';
 import { clansOfPerson } from '@/lib/myClans';
-import { clanBasePath, linkCharacterHref } from '@/lib/clanScopedPaths';
+import { clanBasePath, clanPathOf, linkCharacterHref } from '@/lib/clanScopedPaths';
+import ClanWrappedRibbon from '@/components/wrapped/ClanWrappedRibbon';
+import { clanHasYearData } from '@/lib/clanYear';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
@@ -21,7 +23,11 @@ import { ANVIL_DEFINITION, LANDING_FAQ } from '@/lib/answers';
 import { clanSectionMetadata } from '@/lib/seoPages';
 import { ordinal } from '@/lib/utils';
 import ApexLanding from '@/components/landing/ApexLanding';
+import { openEventModes } from '@/lib/eventTypeRollout';
 import ApexHome from '@/components/landing/ApexHome';
+import WrappedBanner from '@/components/wrapped/WrappedBanner';
+import { hasYearData } from '@/lib/yearlyStory';
+import { wrappedSeason } from '@/lib/yearlyStoryRules';
 import { platformStats } from '@/lib/platformStats';
 import { apexHomeView } from '@/lib/apexHome';
 import { apexSignals } from '@/lib/apexHomeSignals';
@@ -171,7 +177,7 @@ async function ApexRoot() {
         <JsonLd data={softwareLd({ description: ANVIL_DEFINITION })} />
         {/* Matches the FAQ ApexLanding renders, item for item. */}
         <JsonLd data={faqLd(LANDING_FAQ)} />
-        <ApexLanding stats={await platformStats()} clans={await landingClans()} />
+        <ApexLanding stats={await platformStats()} clans={await landingClans()} openModes={await openEventModes()} />
       </>
     );
   }
@@ -195,7 +201,20 @@ async function ApexRoot() {
   // clanless one; otherwise the member one, pointed at their first clan's events and team page.
   // The same choice /profile makes (lib/guidedFlowFacts personStartGuide), so the two never disagree.
   const guide = await personStartGuide(session.userId, session.playerId, view.clans, view.discover?.length ?? 0);
+  // While a year's Wrapped is out: the first of their characters with anything in it gets the banner.
+  const season = wrappedSeason();
+  let wrapped: { year: string; href: string } | null = null;
+  if (season) {
+    for (const c of view.characters.slice(0, 5)) {
+      if (await hasYearData(c.id, season).catch(() => false)) {
+        wrapped = { year: season, href: `/p/${encodeURIComponent(c.rsn)}/wrapped/${season}` };
+        break;
+      }
+    }
+  }
   return (
+    <>
+    {wrapped && <WrappedBanner year={wrapped.year} href={wrapped.href} className="mx-auto mb-6 w-full max-w-5xl" />}
     <ApexHome
       recruiting={recruiting}
       guide={guide}
@@ -205,6 +224,7 @@ async function ApexRoot() {
       found={found}
       flair={supporter ? { tier: supporter.tier.id, style: supporter.style } : null}
     />
+    </>
   );
 }
 
@@ -277,6 +297,13 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const insiderView = insider && !asVisitor;
   const now = Date.now();
 
+  // While a year's Wrapped is out (December and January): the clan's own year, for everyone here.
+  const season = wrappedSeason();
+  const clanWrapped =
+    season && clan.kind === 'clan' && (await clanHasYearData(clan.id, season).catch(() => false)) ? (
+      <ClanWrappedRibbon year={season} href={clanPathOf(clan, `/wrapped/${season}`)} clanName={clan.name} className="mb-4" />
+    ) : null;
+
   // Who's around (lib/clanHall). Names for insiders; for everyone else only when the clan chose that.
   // A Discord that is off, unreachable or switched off for the server is simply no card.
   // The clan's Clan Hall switches, read once: the hall card and the boosters wall both follow its
@@ -348,6 +375,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             })}
           />
           {asVisitor && <PreviewBar />}
+          {clanWrapped}
+          <LiveStreams where={{ clanId: clan.id }} place={{ clanId: clan.id, insider: false }} className="mb-4" />
           <PublicClanHome
             guide={arrivalGuide ? <GuidedFlow view={arrivalGuide} className="mb-4" /> : null}
             view={publicView}
@@ -461,6 +490,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           )
         }
       />
+      {clanWrapped}
       {guide && <GuidedFlow view={guide} className="mb-4" />}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-4">

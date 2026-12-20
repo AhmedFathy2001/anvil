@@ -121,31 +121,210 @@ const MINIMAP_REACH = 80;
 const DOT_ORDER = [0, 1, 2, 4, 3, 5];
 
 /**
- * The minimap image's colour for a screen pixel whose sample lands on (`fx`, `fy`) (map pixels) and
- * which covers `step` map pixels a side. Zoomed in or at the client's 4 pixels a tile (step <= 1) it is
- * the pixel the sample lands on. Zoomed out, one sample a screen pixel would step over the 1-pixel
- * wall and door marks (whole walls vanish at 2 pixels a tile), so each screen pixel takes the map
- * pixels whose centres it covers and shows a mark among them when there is one: every mark shows,
- * one screen pixel thick, as the game's zoomed-out minimap draws them.
+ * How the client lays the map out under the minimap (RuneLite 1.13.10, its minimap-zoom path, which RuneLite
+ * takes whenever its minimap zoom is on, the default): it draws the scene's tiles afresh each frame onto a
+ * square picture `size` pixels a side (the widget's longer side and 16), at `zoom` pixels a tile, the player
+ * near its middle, then turns that picture onto the widget. The picture starts `half` world units (1/128 tile)
+ * west and south of the player, whole units: `half` is the picture's half size over zoom/128, cut to a whole
+ * number. Tile edges then fall at whole pixels: the first tile's west edge `offX` pixels in (its distance past
+ * the start, times zoom/128, cut towards 0: 0 or less), each next edge `zoom` further, every edge cut to a
+ * whole pixel; rows the same from the picture's bottom up. So the map moves a pixel for each 128/zoom units
+ * the player walks (64 at zoom 2), from where the edges were cut, not from the player's own pixel.
  */
-export function minimapSample(map: Pick<MinimapImage, 'pixels' | 'lines' | 'width' | 'height'>, fx: number, fy: number, step: number): number {
-  const { width, height } = map;
-  if (step <= 1 || !map.lines) {
-    const px = Math.floor(fx);
-    const py = Math.floor(fy);
-    return px >= 0 && py >= 0 && px < width && py < height ? map.pixels[py * width + px] : 0;
+export interface MinimapPlacement {
+  size: number;
+  /** World tile of each picture column (row), its first pixel and its width (height) in pixels; 0 wide: not drawn. */
+  colTile: Int32Array;
+  colStart: Int32Array;
+  colSize: Int32Array;
+  rowTile: Int32Array;
+  rowStart: Int32Array;
+  rowSize: Int32Array;
+}
+
+/** Where the client's minimap picture starts: its size, first tile and that tile's edge in pixels, a side. */
+export function minimapOrigin(meX: number, meY: number, zoom: number, w: number, h: number): { size: number; tileX: number; tileY: number; offX: number; offY: number } {
+  const size = Math.max(w, h) + 16;
+  const scale = zoom / 128;
+  const half = Math.trunc((size >> 1) / scale);
+  const x0 = Math.floor(meX) - half;
+  const y0 = Math.floor(meY) - half;
+  return { size, tileX: Math.floor(x0 / 128), tileY: Math.floor(y0 / 128), offX: Math.trunc(-(x0 & 127) * scale) | 0, offY: Math.trunc(-(y0 & 127) * scale) | 0 };
+}
+
+/** The client's minimap picture for the player at (`meX`, `meY`) (world, 1/128 tile), a `w` x `h` widget: see MinimapPlacement. */
+export function minimapPlacement(meX: number, meY: number, zoom: number, w: number, h: number): MinimapPlacement {
+  const o = minimapOrigin(meX, meY, zoom, w, h);
+  const size = o.size;
+  const p: MinimapPlacement = {
+    size,
+    colTile: new Int32Array(size),
+    colStart: new Int32Array(size),
+    colSize: new Int32Array(size),
+    rowTile: new Int32Array(size),
+    rowStart: new Int32Array(size),
+    rowSize: new Int32Array(size),
+  };
+  // West to east: each edge the last plus zoom (a double, added up as the client does), cut to a pixel; a tile
+  // whose east edge passes the picture's is not drawn, nor any after it.
+  let left = o.offX;
+  for (let n = 0; ; n++) {
+    const right = left + zoom;
+    const l = Math.trunc(left);
+    const r = Math.trunc(right);
+    if (r > size) break;
+    for (let x = Math.max(0, l); x < r; x++) {
+      p.colTile[x] = o.tileX + n;
+      p.colStart[x] = l;
+      p.colSize[x] = r - l;
+    }
+    left = right;
   }
-  const x0 = Math.ceil(fx - 0.5);
-  const y0 = Math.ceil(fy - 0.5);
-  const x1 = Math.max(x0, Math.ceil(fx + step - 0.5) - 1);
-  const y1 = Math.max(y0, Math.ceil(fy + step - 0.5) - 1);
-  for (let py = Math.max(0, y0); py <= y1 && py < height; py++) {
-    for (let px = Math.max(0, x0); px <= x1 && px < width; px++) {
-      const l = map.lines[py * width + px];
-      if (l) return l;
+  // South to north from the picture's bottom (row 0 is its top, north): a tile whose north edge passes the top is not drawn.
+  let bottom = size - o.offY;
+  for (let m = 0; ; m++) {
+    const top = bottom - zoom;
+    const t = Math.trunc(top);
+    const b = Math.trunc(bottom);
+    if (t < 0) break;
+    for (let y = t; y < Math.min(size, b); y++) {
+      p.rowTile[y] = o.tileY + m;
+      p.rowStart[y] = t;
+      p.rowSize[y] = b - t;
+    }
+    bottom = top;
+  }
+  return p;
+}
+
+/**
+ * The client's tile shapes are 8 x 8 and sampled at each drawn pixel's centre: `(offset * 8 + 4) * STEP[size - 1] >> 7`
+ * (its own table, 128 over the tile's size in pixels). Our map image holds 4 x 4 a tile, so that over 2.
+ */
+const SHAPE_STEP = [128, 64, 42, 32, 25, 21, 18, 16];
+const shapeSub = (offset: number, size: number) => Math.min(3, (((offset * 8 + 4) * SHAPE_STEP[Math.min(size, 8) - 1]) >> 7) >> 1);
+
+/** Whether the client's line from (x0, y0) to (x1, y1) (its Rasterizer2D line: 16.16, half a pixel in, slope rounded) covers (px, py). */
+export function lineCovers(x0: number, y0: number, x1: number, y1: number, px: number, py: number): boolean {
+  let dx = x1 - x0;
+  let dy = y1 - y0;
+  if (dy === 0) return py === y0 && px >= Math.min(x0, x1) && px <= Math.max(x0, x1);
+  if (dx === 0) return px === x0 && py >= Math.min(y0, y1) && py <= Math.max(y0, y1);
+  if (dx + dy < 0) {
+    x0 += dx;
+    dx = -dx;
+    y0 += dy;
+    dy = -dy;
+  }
+  if (dx > dy) {
+    const step = Math.floor((dy * 65536) / dx + 0.5);
+    if (px < x0 || px > x0 + dx) return false;
+    return (((y0 << 16) + 32768 + step * (px - x0)) >> 16) === py;
+  }
+  const step = Math.floor((dx * 65536) / dy + 0.5);
+  if (py < y0 || py > y0 + dy) return false;
+  return (((x0 << 16) + 32768 + step * (py - y0)) >> 16) === px;
+}
+
+/**
+ * The wall or door mark at pixel (`ox`, `oy`) of a tile drawn `w` x `h` pixels, as the client draws them on its
+ * zoomable minimap: a wall one pixel along the tile's edge, a corner post a quarter of the tile (at least a
+ * pixel), a diagonal a line corner to corner. Read back from the tile's 4 x 4 marks in our image (`col0`,
+ * `row0` its top left): an edge has its middle marks, a diagonal its middle ones, a post its corner alone.
+ * 0: none here.
+ */
+function tileMark(lines: Int32Array, width: number, col0: number, row0: number, w: number, h: number, ox: number, oy: number): number {
+  const at = (u: number, v: number) => lines[(row0 + v) * width + col0 + u];
+  const rise = at(1, 2) || at(2, 1);
+  if (rise && lineCovers(0, h - 1, w - 1, 0, ox, oy)) return rise;
+  const fall = at(1, 1) || at(2, 2);
+  if (fall && lineCovers(0, 0, w - 1, h - 1, ox, oy)) return fall;
+  const west = at(0, 1) || at(0, 2);
+  const east = at(3, 1) || at(3, 2);
+  const north = at(1, 0) || at(2, 0);
+  const south = at(1, 3) || at(2, 3);
+  if (west && ox === 0) return west;
+  if (east && ox === w - 1) return east;
+  if (north && oy === 0) return north;
+  if (south && oy === h - 1) return south;
+  const pw = Math.max(1, w >> 2);
+  const ph = Math.max(1, h >> 2);
+  const left = ox < pw;
+  const right = ox >= w - pw;
+  const top = oy < ph;
+  const low = oy >= h - ph;
+  if (left && top && !west && !north && !fall && at(0, 0)) return at(0, 0);
+  if (right && top && !east && !north && !rise && at(3, 0)) return at(3, 0);
+  if (left && low && !west && !south && !rise && at(0, 3)) return at(0, 3);
+  if (right && low && !east && !south && !fall && at(3, 3)) return at(3, 3);
+  return 0;
+}
+
+/**
+ * The colour of pixel (`ix`, `iy`) of the client's minimap picture (`p`), from our map image (4 pixels a tile):
+ * its tile's mark there if the client draws one, else the tile's shape sampled where the client samples it
+ * (a mark's own pixel standing in for the floor under it takes the nearest unmarked one). 0: nothing drawn.
+ */
+export function minimapPixel(map: Pick<MinimapImage, 'pixels' | 'lines' | 'width' | 'height' | 'baseX' | 'baseY'>, p: MinimapPlacement, ix: number, iy: number): number {
+  if (ix < 0 || iy < 0 || ix >= p.size || iy >= p.size) return 0;
+  const w = p.colSize[ix];
+  const h = p.rowSize[iy];
+  if (!w || !h) return 0;
+  const tx = p.colTile[ix] - map.baseX;
+  const ty = p.rowTile[iy] - map.baseY;
+  const col0 = tx * 4;
+  const row0 = map.height - (ty + 1) * 4;
+  if (tx < 0 || row0 < 0 || col0 + 4 > map.width) return 0;
+  const ox = ix - p.colStart[ix];
+  const oy = iy - p.rowStart[iy];
+  const u = shapeSub(ox, w);
+  const v = shapeSub(oy, h);
+  const lines = map.lines;
+  if (lines) {
+    const m = tileMark(lines, map.width, col0, row0, w, h, ox, oy);
+    if (m) return m;
+    if (lines[(row0 + v) * map.width + col0 + u]) {
+      let best = -1;
+      let dist = 99;
+      for (let b = 0; b < 4; b++) {
+        for (let a = 0; a < 4; a++) {
+          const i = (row0 + b) * map.width + col0 + a;
+          const d = Math.abs(a - u) + Math.abs(b - v);
+          if (!lines[i] && d < dist) {
+            dist = d;
+            best = i;
+          }
+        }
+      }
+      if (best >= 0) return map.pixels[best];
     }
   }
-  return x0 >= 0 && y0 >= 0 && x0 < width && y0 < height ? map.pixels[y0 * width + x0] : 0;
+  return map.pixels[(row0 + v) * map.width + col0 + u];
+}
+
+/** The client's own sine and cosine of its fine camera turn (16384 a turn), 16.16, as its minimap turns by them. */
+const FINE_SIN = new Int32Array(16384);
+const FINE_COS = new Int32Array(16384);
+for (let i = 0; i < 16384; i++) {
+  FINE_SIN[i] = Math.trunc(65536 * Math.sin(3.834951969714103e-4 * i));
+  FINE_COS[i] = Math.trunc(65536 * Math.cos(3.834951969714103e-4 * i));
+}
+
+/** The camera's turn in the client's fine units (16384 a turn) for `yaw` in 2048 units (newer recordings carry eighths). */
+export const minimapTurn = (yaw: number) => Math.round(yaw * 8) & 16383;
+
+/**
+ * Which pixel of the client's minimap picture (`size` a side) the widget's pixel (`x`, `y`) of a `w` x `h`
+ * widget shows, turned by `turn` (16384 a turn): its sprite-turning blit, from the widget's middle (sizes
+ * halved and cut) round the picture's, in 16.16 sums rounded down.
+ */
+export function minimapPictureSpot(x: number, y: number, w: number, h: number, size: number, turn: number): [number, number] {
+  const sin = FINE_SIN[turn & 16383];
+  const cos = FINE_COS[turn & 16383];
+  const dx = x - Math.trunc(w / 2);
+  const dy = y - Math.trunc(h / 2);
+  const c = (size >> 1) * 65536;
+  return [Math.floor((c + dy * sin + dx * cos) / 65536), Math.floor((c + dy * cos - dx * sin) / 65536)];
 }
 
 /**
@@ -268,31 +447,29 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
   if (!mask || !map || !world.me) return;
   const yaw = world.yaw & 2047;
   const zoom = world.zoom && world.zoom > 0 ? world.zoom : 4;
-  const sin = SINE[yaw] / 65536;
-  const cos = COSINE[yaw] / 65536;
   const cx = r.w / 2;
   const cy = r.h / 2;
-  // The player's spot on the map image (4 px a tile; image rows run north to south), in whole map pixels
-  // as the client centres it (its local position / 32): the map steps a pixel at a time as the player walks.
-  const mx = Math.trunc((world.me.x - map.baseX * 128) / 32);
-  const my = map.height - Math.trunc((world.me.y - map.baseY * 128) / 32);
+  // The map as the client lays it out (MinimapPlacement) and turns it onto the widget.
+  const p = minimapPlacement(world.me.x, world.me.y, zoom, r.w, r.h);
+  const turn = minimapTurn(world.yaw);
   const open = (x: number, y: number) => {
     const sx = x - mask.offsetX;
     const sy = y - mask.offsetY;
     if (sx < 0 || sy < 0 || sx >= mask.width || sy >= mask.height) return true;
     return mask.rgba[(sy * mask.width + sx) * 4 + 3] === 0;
   };
+  // minimapPictureSpot, a step at a time as the client's blit goes.
+  const sin = FINE_SIN[turn];
+  const cos = FINE_COS[turn];
+  const c = (p.size >> 1) * 65536;
+  const hw = Math.trunc(r.w / 2);
+  const hh = Math.trunc(r.h / 2);
   for (let y = 0; y < r.h; y++) {
-    for (let x = 0; x < r.w; x++) {
+    let fx = c + (y - hh) * sin - hw * cos;
+    let fy = c + (y - hh) * cos + hw * sin;
+    for (let x = 0; x < r.w; x++, fx += cos, fy -= sin) {
       if (!open(x, y)) continue;
-      // Screen to map: undo the camera's turn (screen up is the way the camera faces).
-      const dx = x - cx;
-      const up = cy - y;
-      // Screen pixels to map pixels (the map image is 4 a tile; the client's zoom is `zoom` a tile).
-      const east = ((dx * cos - up * sin) * 4) / zoom;
-      const north = ((dx * sin + up * cos) * 4) / zoom;
-      const c = minimapSample(map, mx + east, my - north, 4 / zoom);
-      sf.plot(r.x - ox + x, r.y - oy + y, c || 0, 255);
+      sf.plot(r.x - ox + x, r.y - oy + y, minimapPixel(map, p, Math.floor(fx / 65536), Math.floor(fy / 65536)), 255);
     }
   }
   // Icons, items, npcs, players and the flag, as the client draws them: centred on their spot, only
@@ -466,7 +643,8 @@ export function minimapKey(a: HudAssets, r: Rect, world: HudWorld): string {
   const yaw = world.yaw & 2047;
   const zoom = world.zoom && world.zoom > 0 ? world.zoom : 4;
   const parts: (string | number)[] = [r.x, r.y, r.w, r.h, idOf(map), idOf(a.sprite(1178)), idOf(a.frames(300)), idOf(a.sprite(MAP_MARKER)), yaw, zoom];
-  parts.push(Math.trunc((me.x - map.baseX * 128) / 32), Math.trunc((me.y - map.baseY * 128) / 32));
+  const o = minimapOrigin(me.x, me.y, zoom, r.w, r.h);
+  parts.push(minimapTurn(world.yaw), o.tileX, o.tileY, o.offX, o.offY);
   const spot = (kind: number | string, wx: number, wy: number) => {
     const e = ((wx - me.x) / 128) * zoom;
     const n = ((wy - me.y) / 128) * zoom;

@@ -7,7 +7,7 @@ import { guideMetadata } from '../_i18n/meta';
 import { rt } from '../_i18n/rich';
 
 // Team and clan-vs-clan formats for skill/boss competitions (lib/competitionTeams, lib/competitionTeamsDb,
-// app/admin/events/weekly/[weeklyId]/teams + clans).
+// app/admin/events/weekly/[weeklyId]/format).
 //
 // Section ids are also the Discord /setup outline (lib/discordGuides GUIDE_OUTLINES).
 export const TEAM_COMPS_SECTIONS = ['teams', 'clans', 'scoring', 'players', 'faq'] as const;

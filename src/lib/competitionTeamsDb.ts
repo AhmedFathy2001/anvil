@@ -13,6 +13,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, notInArray, or } from '
 
 import { db } from '@/db';
 import {
+  accounts,
   clanRoster,
   clanStaff,
   clans,
@@ -28,6 +29,8 @@ import { atLeast } from '@/lib/clanRoles';
 import { canSeeClan } from '@/lib/clanAccess';
 import { blockClan, inviteGate, reinvitedAt } from '@/lib/clanBlocks';
 import { rosterClanSeat } from '@/lib/seatScope';
+import { competitionMayEnter } from '@/lib/hiscoresMembers';
+import { hiscoresSwitches } from '@/lib/hiscoresMembersDb';
 import { countsTowardLeaderboard } from '@/lib/weekly';
 import { readMetricFromSnapshot } from '@/lib/weeklyMetric';
 import {
@@ -762,9 +765,10 @@ export async function enrollPartnerClans(competitionId: number): Promise<number>
     );
   let enrolled = 0;
   for (const { clanId } of partners) {
-    const seats = await db
-      .select({ id: clanRoster.id, rsn: clanRoster.rsn })
+    const rows = await db
+      .select({ id: clanRoster.id, rsn: clanRoster.rsn, claimedAt: clanRoster.claimedAt, optOut: accounts.hiscoresOptOutAt })
       .from(clanRoster)
+      .innerJoin(accounts, eq(accounts.id, clanRoster.accountId))
       .where(
         and(
           eq(clanRoster.clanId, clanId),
@@ -774,6 +778,11 @@ export async function enrollPartnerClans(competitionId: number): Promise<number>
           sweepSeatsSql(comp.includeGuests),
         ),
       );
+    // Each clan's own switches decide whether its names not on Anvil count (lib/hiscoresMembers).
+    const switches = await hiscoresSwitches(clanId);
+    const seats = rows.filter((m) =>
+      competitionMayEnter({ claimed: m.claimedAt != null, clanReads: switches.reads, clanCompetitions: switches.competitions, optedOut: m.optOut != null }),
+    );
     for (const s of seats) {
       const ins = await db
         .insert(weeklyParticipants)

@@ -43,7 +43,7 @@ import { battleshipReminderPayload, remindWaitMs, waitWords, type RemindTeam } f
 import { sendEventBingoWebhook } from '@/lib/discord';
 import { eventPageUrl } from '@/lib/eventLinks';
 import { claimWindow } from '@/lib/crossProcess';
-import { battleshipPhase, battleshipSquares, loadFleets, loadShots, revealAllFleets, saveFleet, undoShot } from '@/lib/gameModes/battleshipDb';
+import { battleshipPhase, battleshipSquares, loadFleets, loadShots, revealAllFleets, openTeamFleet, saveFleet, undoShot } from '@/lib/gameModes/battleshipDb';
 
 // Battleship (rules.battleship, lib/gameModes/battleship).
 //   GET  — the viewer's board: squares, every shot they may see, their own fleet (never a rival's,
@@ -277,6 +277,18 @@ export async function POST(request: Request, { params }: Params) {
       text: `Staff reminded ${waiting.length === 1 ? '1 team' : `${waiting.length} teams`} in Discord to place ${waiting.length === 1 ? 'its fleet' : 'their fleets'}.`,
     }]);
     return NextResponse.json({ ok: true, teams: waiting.length, pinged });
+  }
+
+  // Staff opening ONE team's fleet to move it for them (before the start). Logged like show-fleets:
+  // it shows staff a fleet rivals never see.
+  if (action === 'team-fleet') {
+    const user = await verifyUser();
+    if (!user || !(await verifyAdmin())) return err('Only event staff can do that.', 403);
+    if (phase.started) return err('Fleets are locked: the event has started.');
+    const tid = Number(body?.teamId);
+    const team = Number.isInteger(tid) ? await db.query.teams.findFirst({ where: and(eq(teams.id, tid), eq(teams.eventId, eId)) }) : null;
+    if (!team) return err('Team not found', 404);
+    return NextResponse.json({ ships: await openTeamFleet(event, team, user.userId) });
   }
 
   if (action === 'show-fleets' || action === 'undo-shot') {

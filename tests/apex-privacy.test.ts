@@ -47,10 +47,12 @@ before(async () => {
   const [person] = await db.insert(s.players).values({ displayName: DISCORD_NAME }).returning();
   personId = person.id;
 
+  // Claimed: a person on Anvil. A character nobody claimed has no public page at all (below).
+  const claimedAt = '2026-11-01T00:00:00.000Z';
   await db.insert(s.accounts).values([
-    { playerId: personId, rsn: 'Main Guy', rsnNormalized: 'main guy', isPrimary: 1 },
-    { playerId: personId, rsn: 'Quiet Iron', rsnNormalized: 'quiet iron' },
-    { playerId: personId, rsn: 'Alt Guy', rsnNormalized: 'alt guy' },
+    { playerId: personId, rsn: 'Main Guy', rsnNormalized: 'main guy', isPrimary: 1, claimedAt },
+    { playerId: personId, rsn: 'Quiet Iron', rsnNormalized: 'quiet iron', claimedAt },
+    { playerId: personId, rsn: 'Alt Guy', rsnNormalized: 'alt guy', claimedAt },
   ]);
 });
 
@@ -123,7 +125,7 @@ test('somebody with ONE character has no owner line at all', async () => {
   // No "also", and the person page behind the link would list only the character you are reading.
   const { db, schema: s } = await loadDb();
   const [solo] = await db.insert(s.players).values({ displayName: 'SoloOnDiscord', linkAccountsPublicly: true }).returning();
-  await db.insert(s.accounts).values({ playerId: solo.id, rsn: 'Only One', rsnNormalized: 'only one', isPrimary: 1 });
+  await db.insert(s.accounts).values({ playerId: solo.id, rsn: 'Only One', rsnNormalized: 'only one', isPrimary: 1, claimedAt: '2026-11-01T00:00:00.000Z' });
 
   const c = await P.apexCharacter('Only One');
   assert.equal(c!.owner, null, 'no other character to name, so no line');
@@ -173,4 +175,15 @@ test('/profile refuses a signed-out visitor, and sends them back where they were
   // which is what the previous version of this test pinned in place.
   assert.doesNotMatch(src, /return=\/profile'/, 'the return must follow the clan, not a constant');
   assert.match(src, /const back = clan \? clanPathOf\(clan, '\/profile'\) : '\/profile'/);
+});
+
+// ── Not on Anvil yet ──────────────────────────────────────────────────────────────────────────
+
+test('a roster name nobody claimed has no public page until they join (lib/hiscoresMembers)', async () => {
+  const { db, schema: s } = await loadDb();
+  const [stranger] = await db.insert(s.players).values({ displayName: null }).returning();
+  await db.insert(s.accounts).values({ playerId: stranger.id, rsn: 'Elvarg Slayer', rsnNormalized: 'elvarg slayer' });
+  assert.equal(await P.apexCharacter('Elvarg Slayer', null), null, 'unclaimed: no /p/ page, card or lookup hit');
+  await db.update(s.accounts).set({ claimedAt: '2026-12-16T10:00:00.000Z' }).where(eq(s.accounts.rsnNormalized, 'elvarg slayer'));
+  assert.ok(await P.apexCharacter('Elvarg Slayer', null), 'claimed: public like any character on Anvil');
 });

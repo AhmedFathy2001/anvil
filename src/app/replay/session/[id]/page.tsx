@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import ClanLink from '@/components/ClanLink';
+import ViewCounter from '@/components/ViewCounter';
 
 import type { RecordingView } from '@/components/studio/RecordingBar';
 import SessionBrowser from '@/components/studio/SessionBrowser';
@@ -46,6 +47,7 @@ export default async function SessionPage({ params, searchParams }: Params) {
   const code = typeof sp.k === 'string' ? sp.k : null;
   let session = null;
   let recording: RecordingView | null = null;
+  let viewTicket: string | null = null;
   if (id) {
     try {
       const [{ verifyUser }, { sessionOverview }, ra, rules, { viewerIsClanInsider }, { clansOfPerson }] = await Promise.all([
@@ -87,6 +89,10 @@ export default async function SessionPage({ params, searchParams }: Params) {
             // The recorder alone: plugins on their screen not shown here yet (never to anyone it is shared with).
             notDrawn: access.rights.owner && viewerId === access.ownerId ? await (await import('@/lib/overlayGaps')).ownOverlayNote({ session: id }, viewerId).catch(() => []) : undefined,
           };
+          // Its views (lib/contentViews); the recorder watching their own is not one.
+          const cv = await import('@/lib/contentViews');
+          recording.views = await cv.viewTotal('recording', id).catch(() => 0);
+          if (viewerId !== access.ownerId) viewTicket = cv.viewTicket('recording', id, access.ownerId);
         }
       }
     } catch (e) {
@@ -104,5 +110,10 @@ export default async function SessionPage({ params, searchParams }: Params) {
       </main>
     );
   }
-  return <SessionBrowser session={session} recording={recording} />;
+  return (
+    <>
+      <ViewCounter ticket={viewTicket} />
+      <SessionBrowser session={session} recording={recording} />
+    </>
+  );
 }

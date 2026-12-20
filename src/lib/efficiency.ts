@@ -354,3 +354,39 @@ export function rebasedBaseline(stored: number | null, snapshot: HiscoresSnapsho
   return wroteIt ? now : null;
 }
 
+
+/**
+ * Hours a PERIOD's gains took, by skill and by boss, on the same model as the headline numbers:
+ * each skill's hours from where it started the period (`xpNow` minus the period's gain) to
+ * `xpNow`, with the Slayer and bonus discounts applied as they are to a whole account, and each
+ * boss's kills at its kills per hour (skilling bosses out, as above). An estimate, and callers must
+ * say so: the period's start is inferred from today's XP, so the band rates are approximate.
+ */
+export function periodHours(
+  xpNow: Map<string, number>,
+  skillGains: Record<string, number>,
+  bossGains: Record<string, number>,
+  table: RateTable = 'main',
+): { skills: Record<string, number>; bosses: Record<string, number> } {
+  const start = new Map<string, number>();
+  for (const s of TRAINABLE) {
+    const now = Math.max(xpNow.get(s) ?? 0, skillGains[s] ?? 0);
+    start.set(s, Math.max(0, now - Math.max(0, skillGains[s] ?? 0)));
+  }
+  const end = new Map<string, number>([...start].map(([s, v]) => [s, v + Math.max(0, skillGains[s] ?? 0)]));
+  const after = playedHours(table, end);
+  const before = playedHours(table, start);
+  const skills: Record<string, number> = {};
+  for (const s of TRAINABLE) {
+    const h = (after[s] ?? 0) - (before[s] ?? 0);
+    if (h > 0) skills[s] = h;
+  }
+  const bosses: Record<string, number> = {};
+  const bossRates = RATES.bosses[table] ?? RATES.bosses.main;
+  for (const [boss, kc] of Object.entries(bossGains)) {
+    if (SKILLING_BOSSES.has(boss) || !(kc > 0)) continue;
+    const rate = bossRates[boss]?.killsPerHour;
+    if (rate && rate > 0) bosses[boss] = kc / rate;
+  }
+  return { skills, bosses };
+}

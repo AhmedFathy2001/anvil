@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { buildTileGfx } from '../src/lib/replay3d/effects';
 import { parseDynamicLocs, parseGroundItems, replayNeedsAll } from '../src/lib/replay3d/planner';
 import { goneLocKey, goneLocsByTick, groundLocSettled, locCycles, locFrameAt, locOrigin, mapLocHidden, replacedSlots } from '../src/lib/replay3d/three/dynamicLocs';
-import { heldApartShape, locSlotKey } from '../src/lib/replay3d/three/sceneMesh';
+import { heldApartBudget, heldApartShape, locSlotKey, MAX_ANIMATED_LOCS, MAX_SLOT_LOCS } from '../src/lib/replay3d/three/sceneMesh';
 import type { ReplayCache } from '../src/lib/replay3d/cache';
 
 test('objects that came after the map loaded: parsed from the flat list, bad entries dropped', () => {
@@ -137,4 +137,34 @@ test('map locs gone (dr): hidden only while that same loc is the map\'s there; a
   const taken = new Set([locSlotKey(0, 13983, 7197, 0)]);
   assert.equal(mapLocHidden({ slot: locSlotKey(0, 13983, 7197, 0), entity: { id: 13830 } } as Parameters<typeof mapLocHidden>[0], taken), true, 'a recorded wall hides the template window under it');
   assert.equal(mapLocHidden({ entity: { id: 13830 } } as Parameters<typeof mapLocHidden>[0], taken, gone[2]), false, 'not held apart: never hidden');
+});
+
+// The Wardens' P3 floor in ToA (Ahmed's beta session 37, 2026-12-19), as decoded: the first tiles to crumble,
+// the map's floor (45646/45647, shape 22) recorded as gone (dr) and the crumbling Void (45730) put in each slot.
+const WARDENS_DR = [45646, 14048, 12077, 1, 406, 45646, 14049, 12077, 1, 406, 45647, 14051, 12077, 1, 406, 45646, 14053, 12077, 1, 406, 45646, 14055, 12077, 1, 406, 45646, 14041, 12077, 1, 406, 45646, 14039, 12077, 1, 406];
+const WARDENS_DL = [45730, 14048, 12077, 1, 342, 45730, 14049, 12077, 1, 342, 45730, 14051, 12077, 1, 342, 45730, 14053, 12077, 1, 342, 45730, 14055, 12077, 1, 342, 45730, 14041, 12077, 1, 342, 45730, 14039, 12077, 1, 342];
+
+test("a floor a boss breaks is held apart whole, however many animated locs the map has (the Wardens' P3 floor)", () => {
+  const frames = [
+    [0, 1, [], [], [], { dl: [] }],
+    [600, 1, [], [], [], { dl: WARDENS_DL, dr: WARDENS_DR }],
+  ];
+  const slots = replacedSlots(oneByOne, frames);
+  assert.equal(slots.size, 7, 'each crumbling tile is one floor decoration slot, taken and left');
+  assert.ok(slots.has(locSlotKey(1, 14048, 12077, 22)));
+  // The arena's map as the build reaches it: ~345 animated locs first, then the ~140 floor tiles that crumble
+  // by the end of the fight (one shared budget of 400 left 86 of them merged: never hidden, the floor half there).
+  const take = heldApartBudget();
+  let animated = 0;
+  for (let i = 0; i < 345; i++) if (take(false)) animated++;
+  let floor = 0;
+  for (let i = 0; i < 141; i++) if (take(true)) floor++;
+  assert.equal(animated, 345);
+  assert.equal(floor, 141, 'every floor slot held apart, so every one can be hidden as it goes');
+  // Each kind still has its bound.
+  for (let i = 0; i < 1000; i++) take(false);
+  assert.equal(take(false), false, `animated locs past ${MAX_ANIMATED_LOCS} rest in the mesh`);
+  assert.equal(take(true), true, 'the animated budget spent does not stop a slot loc');
+  for (let i = 0; i < MAX_SLOT_LOCS; i++) take(true);
+  assert.equal(take(true), false, `slot locs bounded at ${MAX_SLOT_LOCS}`);
 });
