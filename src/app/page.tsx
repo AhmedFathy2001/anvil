@@ -22,6 +22,9 @@ import { clanSectionMetadata } from '@/lib/seoPages';
 import { ordinal } from '@/lib/utils';
 import ApexLanding from '@/components/landing/ApexLanding';
 import ApexHome from '@/components/landing/ApexHome';
+import WrappedBanner from '@/components/wrapped/WrappedBanner';
+import { hasYearData } from '@/lib/yearlyStory';
+import { wrappedSeason } from '@/lib/yearlyStoryRules';
 import { platformStats } from '@/lib/platformStats';
 import { apexHomeView } from '@/lib/apexHome';
 import { apexSignals } from '@/lib/apexHomeSignals';
@@ -191,7 +194,20 @@ async function ApexRoot() {
   // clanless one; otherwise the member one, pointed at their first clan's events and team page.
   // The same choice /profile makes (lib/guidedFlowFacts personStartGuide), so the two never disagree.
   const guide = await personStartGuide(session.userId, session.playerId, view.clans, view.discover?.length ?? 0);
+  // While a year's Wrapped is out: the first of their characters with anything in it gets the banner.
+  const season = wrappedSeason();
+  let wrapped: { year: string; href: string } | null = null;
+  if (season) {
+    for (const c of view.characters.slice(0, 5)) {
+      if (await hasYearData(c.id, season).catch(() => false)) {
+        wrapped = { year: season, href: `/p/${encodeURIComponent(c.rsn)}/wrapped/${season}` };
+        break;
+      }
+    }
+  }
   return (
+    <>
+    {wrapped && <WrappedBanner year={wrapped.year} href={wrapped.href} className="mx-auto mb-6 w-full max-w-5xl" />}
     <ApexHome
       recruiting={recruiting}
       guide={guide}
@@ -201,6 +217,7 @@ async function ApexRoot() {
       found={found}
       flair={supporter ? { tier: supporter.tier.id, style: supporter.style } : null}
     />
+    </>
   );
 }
 

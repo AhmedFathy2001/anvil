@@ -140,11 +140,11 @@ function cardResponse(body: Buffer, etag: string, cacheControl: string, overflow
   return new Response(new Uint8Array(body), { headers });
 }
 
-async function draw(build: () => Promise<ReactElement> | ReactElement): Promise<Buffer> {
+async function draw(build: () => Promise<ReactElement> | ReactElement, size?: { width: number; height: number }): Promise<Buffer> {
   if (active >= MAX_RENDERING) await new Promise<void>((resolve) => renderQueue.push(resolve));
   active++;
   try {
-    const image = new ImageResponse(await build(), { width: OG_WIDTH, height: OG_HEIGHT, fonts: await ogFonts() });
+    const image = new ImageResponse(await build(), { width: size?.width ?? OG_WIDTH, height: size?.height ?? OG_HEIGHT, fonts: await ogFonts() });
     const png = Buffer.from(await image.arrayBuffer());
     const { default: sharp } = await import('sharp');
     return await sharp(png).jpeg({ quality: 88, mozjpeg: true }).toBuffer();
@@ -163,7 +163,8 @@ async function draw(build: () => Promise<ReactElement> | ReactElement): Promise<
 export async function renderCard(
   key: unknown,
   build: () => Promise<ReactElement> | ReactElement,
-  opts: { cacheControl?: string; isOverflowCard?: boolean } = {},
+  /** `size`: a picture other than a link card (a saved square), 1200×630 when left out. */
+  opts: { cacheControl?: string; isOverflowCard?: boolean; size?: { width: number; height: number } } = {},
 ): Promise<Response> {
   const cacheControl = opts.cacheControl ?? OG_CACHE_CONTROL;
   const hash = createHash('sha256').update(JSON.stringify(key)).digest('hex').slice(0, 32);
@@ -176,7 +177,7 @@ export async function renderCard(
     // Over the queue limit: turn it away now rather than queue more CPU behind it.
     if (renderQueue.length >= MAX_QUEUED) return overflowResponse();
     const started = generation;
-    pending = draw(build)
+    pending = draw(build, opts.size)
       .then((body) => {
         if (started !== generation) return body;
         if (rendered.size >= RENDER_CAP) {
@@ -794,6 +795,39 @@ export function remoteSprite(url: string | null | undefined, box: number): Promi
     if (oldest !== undefined) fitted.delete(oldest);
   }
   fitted.set(key, p);
+  return p;
+}
+
+const scenes = new Map<string, Promise<string | null>>();
+
+/**
+ * A big picture (a place off the wiki) cut to fill `width`×`height`, as a JPEG data URL: the scene a
+ * card sits on. Same source cache as remoteSprite. Null on any failure; the card keeps its plain dark.
+ */
+export function remoteScene(url: string | null | undefined, width: number, height: number): Promise<string | null> {
+  if (!url) return Promise.resolve(null);
+  const key = `${width}x${height}|${url}`;
+  const hit = scenes.get(key);
+  if (hit) return hit;
+  const p = (async () => {
+    const bytes = await sourceBytes(url);
+    if (!bytes) return null;
+    try {
+      const { default: sharp } = await import('sharp');
+      const jpg = await sharp(bytes).resize(width, height, { fit: 'cover' }).jpeg({ quality: 80 }).toBuffer();
+      return `data:image/jpeg;base64,${jpg.toString('base64')}`;
+    } catch {
+      return null;
+    }
+  })();
+  p.then((v) => {
+    if (v === null) scenes.delete(key);
+  });
+  if (scenes.size >= 40) {
+    const oldest = scenes.keys().next().value;
+    if (oldest !== undefined) scenes.delete(oldest);
+  }
+  scenes.set(key, p);
   return p;
 }
 
