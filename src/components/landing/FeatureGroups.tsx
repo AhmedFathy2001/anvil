@@ -2,6 +2,7 @@ import ClanLink from '@/components/ClanLink';
 import { wikiImageUrl } from '@/lib/assetUrls';
 import { DISCORD_LOCALES } from '@/lib/discordI18n';
 import { PLANS } from '@/lib/plans';
+import type { ShowcaseCard, ShowcaseSet } from '@/lib/landingShowcaseTypes';
 
 /**
  * Everything Anvil does, by who it is for. The front page used to stop at events, so a player with
@@ -13,12 +14,17 @@ import { PLANS } from '@/lib/plans';
  *
  * Every row links somewhere that goes deeper, so this replaced the old six-card map without losing
  * any of its guide links. Server component, no client JS.
+ *
+ * ONE REAL PAGE ON TOP OF EACH COLUMN, when there is one: a player's card, a clan's, a creator
+ * space's, each the social card Anvil makes for that page and shown the way a stranger sees it
+ * (lib/landingShowcase featuresFor). The rows under it are unchanged; nothing was dropped for it.
  */
 
 type Item = { title: string; line: string; icon: string; href: string };
 
-const GROUPS: { title: string; note: string; items: Item[] }[] = [
+const GROUPS: { key: 'player' | 'clan' | 'space'; title: string; note: string; items: Item[] }[] = [
   {
+    key: 'player',
     title: 'For players',
     note: 'no clan needed',
     items: [
@@ -32,6 +38,7 @@ const GROUPS: { title: string; note: string; items: Item[] }[] = [
     ],
   },
   {
+    key: 'clan',
     title: 'For clans',
     note: `free up to ${PLANS.free.memberCap} members`,
     items: [
@@ -47,6 +54,7 @@ const GROUPS: { title: string; note: string; items: Item[] }[] = [
     ],
   },
   {
+    key: 'space',
     title: 'For streamers',
     note: 'your own space',
     items: [
@@ -59,7 +67,7 @@ const GROUPS: { title: string; note: string; items: Item[] }[] = [
   },
 ];
 
-export default function FeatureGroups() {
+export default function FeatureGroups({ features }: { features?: ShowcaseSet['features'] }) {
   return (
     <section className="pt-14 sm:pt-16">
       <div className="mb-2.5 flex items-center gap-3">
@@ -78,6 +86,7 @@ export default function FeatureGroups() {
               <h3 className="display text-[19px] font-semibold">{g.title}</h3>
               <span className="ml-auto text-[12.5px] text-text-muted">{g.note}</span>
             </header>
+            {features?.[g.key] && <RealCard card={features[g.key]!} kind={g.key} />}
             <ul className="m-0 list-none p-0">
               {g.items.map((it) => (
                 <li key={it.title} className="border-b border-[#2a221c] last:border-b-0">
@@ -98,5 +107,29 @@ export default function FeatureGroups() {
         ))}
       </div>
     </section>
+  );
+}
+
+const CAPTION: Record<'player' | 'clan' | 'space', (name: string) => string> = {
+  player: (n) => `${n}, on Anvil. The card their profile shares.`,
+  clan: (n) => `${n}, this week's busiest clan here.`,
+  space: (n) => `${n}, a creator space on Anvil.`,
+};
+
+/** A real page's social card, linking to the page. */
+function RealCard({ card, kind }: { card: ShowcaseCard; kind: 'player' | 'clan' | 'space' }) {
+  return (
+    <ClanLink href={card.href} className="block border-b border-card-border p-3 transition-colors hover:bg-brown-light/40">
+      {/* eslint-disable-next-line @next/next/no-img-element -- our own card route, already sized and cached */}
+      <img
+        src={card.image}
+        alt={`${card.name} on Anvil`}
+        loading="lazy"
+        width={1200}
+        height={630}
+        className="aspect-[1200/630] h-auto w-full rounded-lg border border-card-border bg-background object-cover"
+      />
+      <span className="mt-2 block text-[12px] text-text-muted">{CAPTION[kind](card.name)}</span>
+    </ClanLink>
   );
 }

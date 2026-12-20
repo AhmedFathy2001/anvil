@@ -23,6 +23,7 @@ import { ANVIL_DEFINITION, LANDING_FAQ } from '@/lib/answers';
 import { clanSectionMetadata } from '@/lib/seoPages';
 import { ordinal } from '@/lib/utils';
 import ApexLanding from '@/components/landing/ApexLanding';
+import { landingShowcase } from '@/lib/landingShowcase';
 import { openEventModes } from '@/lib/eventTypeRollout';
 import ApexHome from '@/components/landing/ApexHome';
 import WrappedBanner from '@/components/wrapped/WrappedBanner';
@@ -177,7 +178,7 @@ async function ApexRoot() {
         <JsonLd data={softwareLd({ description: ANVIL_DEFINITION })} />
         {/* Matches the FAQ ApexLanding renders, item for item. */}
         <JsonLd data={faqLd(LANDING_FAQ)} />
-        <ApexLanding stats={await platformStats()} clans={await landingClans()} openModes={await openEventModes()} />
+        <ApexLanding stats={await platformStats()} clans={await landingClans()} openModes={await openEventModes()} showcase={await landingShowcase()} nowMs={Date.now()} />
       </>
     );
   }
