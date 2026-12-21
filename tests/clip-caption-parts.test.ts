@@ -21,5 +21,6 @@ test('ago reads in plain words', () => {
   const now = Date.parse('2026-12-08T12:00:00Z');
   assert.equal(clipAgo('2026-12-08T09:00:00Z', now), '3 hours ago');
   assert.equal(clipAgo('2026-12-07T10:00:00Z', now), 'yesterday');
-  assert.equal(clipAgo('2026-11-01T10:00:00Z', now), '2026-11-01');
+  assert.equal(clipAgo('2026-11-01T10:00:00Z', now), '1 Nov');
+  assert.equal(clipAgo('2025-11-01T10:00:00Z', now), '1 Nov 2025');
 });

@@ -222,6 +222,8 @@ export interface ProfileClipQuery {
   kind: ClipKind | null;
   /** Only clips saved strictly before this (the last card's time): the next page. */
   before: Date | null;
+  /** 'popular': most viewed first (one page of up to PROFILE_CLIPS_COUNT_CAP, no cursor). Default newest first. */
+  sort: 'latest' | 'popular';
 }
 
 /** The tab's query string → a query, anything unknown dropped. */
@@ -233,6 +235,7 @@ export function parseProfileClipQuery(sp: { get(name: string): string | null }):
     q: q.length >= 2 ? q : null,
     kind: PROFILE_CLIP_FILTERS.some((f) => f.value === kind) ? (kind as ClipKind) : null,
     before: Number.isFinite(before) ? new Date(before) : null,
+    sort: sp.get('sort') === 'popular' ? 'popular' : 'latest',
   };
 }
 
