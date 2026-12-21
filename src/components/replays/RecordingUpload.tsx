@@ -204,7 +204,7 @@ export default function RecordingUpload({ onDone }: { onDone: () => void }) {
         <button type="button" className={BTN_GOLD} disabled={busy} onClick={() => input.current?.click()} data-testid="recording-upload-button">
           {busy ? 'Uploading…' : 'Upload a recording'}
         </button>
-        <p className="min-w-0 flex-1 text-xs leading-relaxed text-text-muted">
+        <p className="min-w-0 basis-full text-xs leading-relaxed text-text-muted sm:flex-1 sm:basis-0">
           Recorded while signed out of Anvil Reel? Export it from Reel&rsquo;s side panel (Saved on this PC) and pick or drop the <span className="text-foreground">.anvilreel</span> file
           here, or{' '}
           <button type="button" className="text-gold hover:underline disabled:opacity-50" disabled={busy} onClick={() => folderInput.current?.click()} data-testid="recording-upload-folder">

@@ -14,6 +14,7 @@ import { normalizeChatChoices, type ChatChoices } from '@/lib/chatShowRules';
 import { LIVE_DELAY_DEFAULT, readLiveDelay, readLiveVisibility, type LiveVisibility } from '@/lib/liveStreamRules';
 import type { SupporterTierId } from '@/lib/supporterTiers';
 import { normalizeHide, type HideChoice } from '@/lib/replay3d/privacy';
+import { checkTitle } from '@/lib/replayTitleRules';
 
 /** The moment kinds a member can clip, as POST /api/plugin/moments names them. */
 export const CLIP_KINDS = ['pet', 'drop', 'chest', 'pk', 'death', 'ally', 'ca', 'level', 'clog', 'diary', 'quest', 'kill', 'pb', 'raid', 'lootkey'] as const;
@@ -82,6 +83,8 @@ export interface ClipPrefs {
   /** Live streams (lib/liveStreamRules): who may watch, and how far behind the game they are (seconds). Read when a stream starts. */
   liveVis: LiveVisibility;
   liveDelay: number;
+  /** The title each new stream starts with (Your studio, Live settings; lib/replayTitleRules): '' for none, so the default name shows. A stream's own page changes it for that one stream. */
+  liveTitle: string;
   /** Also go live when I record: starting a recording starts a stream too, and stopping it ends that stream. Off by default. */
   liveWithRec: boolean;
   /** Keep a replay of every stream from its start (the live page's switch on when it opens: lib/liveKeep). Off by default. */
@@ -116,7 +119,7 @@ export function replayWindow(prefs: Pick<ClipPrefs, 'before' | 'after'>, momentA
   return { saveAt, back: saveAt - (momentAt - prefs.before * 1000) };
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false, liveKeep: false, liveLowLatency: false, longSessions: false, liveHide: [], liveChat: {}, recChat: {} };
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveTitle: '', liveWithRec: false, liveKeep: false, liveLowLatency: false, longSessions: false, liveHide: [], liveChat: {}, recChat: {} };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -167,6 +170,7 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     sound: readReplaySoundMode(o.sound),
     liveVis: readLiveVisibility(o.liveVis),
     liveDelay: readLiveDelay(o.liveDelay),
+    liveTitle: readLiveTitle(o.liveTitle),
     liveWithRec: o.liveWithRec === true,
     liveKeep: o.liveKeep === true,
     liveLowLatency: o.liveLowLatency === true,
@@ -175,6 +179,12 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     liveChat: normalizeChatChoices(o.liveChat),
     recChat: normalizeChatChoices(o.recChat),
   };
+}
+
+/** A saved default stream title: as a stream's own title may be stored (checked, cleaned, at most TITLE_MAX); anything else is none. */
+export function readLiveTitle(v: unknown): string {
+  const t = checkTitle(v);
+  return t.ok ? (t.title ?? '') : '';
 }
 
 /** Low latency is in force: switched on, and the stream has no delay (a delay always wins). */

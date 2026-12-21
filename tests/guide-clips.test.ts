@@ -122,7 +122,7 @@ test('the Clips settings link to the guide and ask before more-than-one-client t
   for (const s of strings(PER_WINDOW_CONFIRM)) assert.ok(!s.includes(' · '));
   assert.match(PER_WINDOW_CONFIRM.body, /Source Record/);
 
-  const panel = read('src/app/settings/EmissionPanels.tsx');
+  const panel = read('src/app/replays/settings/StudioSettingsPanel.tsx');
   assert.match(panel, /href=\{CLIPS_GUIDE_HREF\}/);
   assert.match(panel, /href=\{SOURCE_RECORD_GUIDE_HREF\}/);
   assert.match(panel, /onChange=\{\(v\) => void savePerWindow\(v\)\}/);

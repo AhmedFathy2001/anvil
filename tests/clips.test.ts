@@ -47,7 +47,7 @@ const ON: ClipPrefs = { ...CLIP_DEFAULTS, on: true };
 const m = (key: string, kind: ClipMoment['kind'], at: number): ClipMoment => ({ key, kind, text: `did ${key}`, at, eventId: null });
 
 test('clip prefs: on by default (scene replays), OBS and voice off, pet/drop/clog/ca ticked, sharing on', () => {
-  const fresh = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: 60, liveWithRec: false, liveKeep: false, liveLowLatency: false, longSessions: false, liveHide: [], liveChat: {}, recChat: {} };
+  const fresh = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: 60, liveTitle: '', liveWithRec: false, liveKeep: false, liveLowLatency: false, longSessions: false, liveHide: [], liveChat: {}, recChat: {} };
   assert.deepEqual(normalizeClipPrefs(null), fresh);
   assert.deepEqual(normalizeClipPrefs({}), fresh);
   assert.deepEqual(NOTIFY_DEFAULTS.clips, CLIP_DEFAULTS);
@@ -68,7 +68,7 @@ test('clip prefs: on by default (scene replays), OBS and voice off, pet/drop/clo
     raids: false,
     sound: 'full',
     liveVis: 'public',
-    liveDelay: 60,
+    liveDelay: 60, liveTitle: '',
     liveWithRec: false,
     liveKeep: false,
     liveLowLatency: false,

@@ -20,6 +20,7 @@ import { noteOverlayGaps } from '@/lib/overlayGaps';
 import { overlaysNotDrawn } from '@/lib/replay3d/overlays/overlayMap';
 import { KEEP_SEQ_BASE, longestUncovered } from '@/lib/liveKeepRules';
 import type { ShareRange } from '@/lib/recordingAccess';
+import { readRecordingVisibility, type RecordingVisibility } from '@/lib/recordingRules';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_MAX_CHUNKS,
@@ -451,6 +452,8 @@ export interface MySession {
   closed: SessionClosed | null;
   /** Some of it was uploaded from a file (lib/replayFileRules): "Uploaded from a file", never proof. */
   fromFile: boolean;
+  /** Who else may watch it (lib/recordingRules): 'private' for the owner and their mods only. */
+  visibility: RecordingVisibility;
 }
 
 function toMine(r: typeof replaySessions.$inferSelect, now: number): MySession {
@@ -468,6 +471,7 @@ function toMine(r: typeof replaySessions.$inferSelect, now: number): MySession {
     expiresAt: new Date(start + SESSION_RETENTION_MS).toISOString(),
     closed: r.closed === 'logout' || r.closed === 'cap' || r.closed === 'idle' ? r.closed : null,
     fromFile: isFromFile(r.source),
+    visibility: readRecordingVisibility(r.visibility),
   };
 }
 
@@ -493,6 +497,7 @@ function rangedRow(r: typeof replaySessions.$inferSelect, range: ShareRange, chu
     closed: null,
     // Whoever watches is told: never hidden from a viewer.
     fromFile: isFromFile(r.source),
+    visibility: 'private',
   };
 }
 

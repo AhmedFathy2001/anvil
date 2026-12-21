@@ -157,6 +157,8 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
           clientKey: t.startMs,
           visibility: prefs.clips.liveVis,
           delayMs: prefs.clips.liveDelay * 1000,
+          // The title they set as their default in Your studio (lib/clipRules liveTitle); none, the default name.
+          title: prefs.clips.liveTitle || null,
           // "Keep a replay" from the start when the streamer set it as their default (lib/liveKeep), where it can be shared.
           publicReplay: prefs.clips.liveKeep && replayShareFor({ visibility: prefs.clips.liveVis, clanId }) != null,
           startedAt: new Date(t.startMs),
