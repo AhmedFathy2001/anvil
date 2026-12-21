@@ -200,10 +200,10 @@ export function ClipFigure({
           />
           </div>
         )}
-        <figcaption className={`flex items-start gap-2 ${featured ? 'p-4' : 'flex-1 px-3.5 py-3'}`}>
+        <figcaption className={`flex items-start gap-2 ${featured ? 'p-4' : 'flex-1 px-2.5 py-2.5 sm:px-3.5 sm:py-3'}`}>
           <span className="min-w-0 flex-1">
             {kicker && <span className="block truncate text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">{kicker}</span>}
-            <span className={`flex items-baseline gap-2 font-bold leading-snug text-foreground ${featured ? 'text-xl' : 'text-[15px]'}`}>
+            <span className={`flex items-baseline gap-2 font-bold leading-snug text-foreground ${featured ? 'text-xl' : 'text-[13.5px] sm:text-[15px]'}`}>
               <span className="min-w-0">{headline}</span>
               {lead.coins != null && <span className="shrink-0 font-mono text-[13px] font-bold text-gold">{fmtCoins(lead.coins)}</span>}
               {hiddenChips}
@@ -217,7 +217,18 @@ export function ClipFigure({
             {where && <span className="mt-1.5 block text-[11.5px] text-text-dim">{where}</span>}
             {clip.views != null && <span className="mt-1 block text-[11.5px] text-text-dim">{viewsLabel(clip.views)}</span>}
           </span>
-          {!gone && items.length > 0 && <ActionMenu items={items} label="Clip actions" />}
+          {!gone && items.length > 0 && (
+            <ActionMenu
+              items={items}
+              ariaLabel="Clip actions"
+              label={
+                <>
+                  <span className="max-sm:hidden">Clip actions</span>
+                  <span className="sm:hidden">More</span>
+                </>
+              }
+            />
+          )}
         </figcaption>
         {open && <ClipDialog clip={{ ...clip, title: title ?? undefined }} onClose={() => setOpen(false)} />}
         {renaming && (
@@ -274,7 +285,7 @@ export function ClipFigure({
             </span>
           ))}
           <span className="block text-[11.5px] text-text-dim">
-            {clip.at.slice(0, 10)}
+            {clipAgo(clip.at)}
             {where ? `, ${where}` : ''}
           </span>
         </span>

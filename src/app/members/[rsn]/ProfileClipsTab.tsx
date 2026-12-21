@@ -124,7 +124,7 @@ export default function ProfileClipsTab({ accountId, clanId }: { accountId: numb
           </div>
         </div>
       )}
-      {rest.length > 0 && <div className="grid grid-cols-1 gap-4 min-[560px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{rest.map(card)}</div>}
+      {rest.length > 0 && <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">{rest.map(card)}</div>}
 
       {!loading && !failed && shownClips.length === 0 && (
         <div className="rounded-xl border border-dashed border-card-border p-8 text-center text-sm text-text-muted">
