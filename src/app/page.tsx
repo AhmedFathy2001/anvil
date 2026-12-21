@@ -375,7 +375,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               discordInvite: publicView.discordInvite,
             })}
           />
-          {asVisitor && <PreviewBar />}
+          {asVisitor && <PreviewBar home={clanBasePath(clan)} />}
           {clanWrapped}
           <LiveStreams where={{ clanId: clan.id }} place={{ clanId: clan.id, insider: false }} className="mb-4" />
           <PublicClanHome
@@ -481,7 +481,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           ...(view.clanWeek.total > 0 ? [{ n: shortNumber(view.clanWeek.total), label: 'XP this week' }] : []),
           ...(view.competitionsRun > 0 ? [{ n: view.competitionsRun.toLocaleString('en-US'), label: 'competitions run' }] : []),
         ]}
-        corner={staffHere ? <SeeAsVisitor /> : null}
+        corner={staffHere ? <SeeAsVisitor home={clanBasePath(clan)} /> : null}
         foot={youBlock}
         side={
           race ? (
