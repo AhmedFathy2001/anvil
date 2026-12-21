@@ -20,9 +20,12 @@ let alice: number;
 let bob: number;
 let carol: number;
 
-const T0 = '2026-10-20T12:00:00.000Z';
-const T1 = '2026-10-20T18:00:00.000Z'; // same day
-const T2 = '2026-10-22T12:00:00.000Z'; // two days on
+// Relative to today: the ghost page only lists sightings inside GAME_CLAN_STALE_DAYS, so fixed dates
+// age out of it and the test starts failing on its own.
+const DAY0 = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
+const T0 = `${DAY0}T12:00:00.000Z`;
+const T1 = `${DAY0}T18:00:00.000Z`; // same day
+const T2 = new Date(Date.parse(T0) + 2 * 86_400_000).toISOString(); // two days on
 
 async function account(rsn: string): Promise<number> {
   const [pl] = await db.insert(s.players).values({ displayName: rsn }).returning();
