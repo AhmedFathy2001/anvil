@@ -31,7 +31,7 @@ export default async function YourClips({ userId }: { userId: number }) {
         <h2 className="text-lg font-semibold">Your clips</h2>
         {/* Off, the Clips settings are hidden (lib/recordingSwitch): no link to them. */}
         {recording && (
-          <ClanLink href="/settings/posts#posts-clips" className="ml-auto text-xs text-gold hover:text-gold-light">
+          <ClanLink href="/replays/settings#clips" className="ml-auto text-xs text-gold hover:text-gold-light">
             Clip settings
           </ClanLink>
         )}

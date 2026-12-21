@@ -162,7 +162,7 @@ export function clipObjectKeys(userId: number, random: string): { video: string;
 }
 
 /** The settings link the warnings point at. */
-export const CLIP_STORAGE_HREF = '/settings/posts#posts-clips';
+export const CLIP_STORAGE_HREF = '/replays/settings#clips';
 
 /** The words of each notice (user_notices kind 'clip-storage'). */
 export function clipStorageNoticeText(
