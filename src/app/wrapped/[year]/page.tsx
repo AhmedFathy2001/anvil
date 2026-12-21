@@ -7,13 +7,14 @@ import { db } from '@/db';
 import { clanStaff } from '@/db/schema';
 import ClanLink from '@/components/ClanLink';
 import ClanWrappedStory from '@/components/wrapped/ClanWrappedStory';
+import { ClanWhatCounts, ClanYearGlance } from '@/components/wrapped/ClanYearGlance';
 import CopyLink from '@/app/events/[eventId]/wrapped/CopyLink';
 import { CardImage } from '@/app/events/[eventId]/wrapped/parts';
 import { verifyUser } from '@/lib/auth';
 import { canSeeClan } from '@/lib/clanAccess';
 import { currentClan } from '@/lib/clanContext';
 import { clanViewer, clanYearInput, storyHasYear, wrappedClan } from '@/lib/clanYear';
-import { CLAN_WHAT_COUNTS, PUBLIC_CLAN_SLIDES, buildClanStory, clanCardStats, type ClanSlideId } from '@/lib/clanYearRules';
+import { PUBLIC_CLAN_SLIDES, buildClanStory, clanCardStats, type ClanSlideId } from '@/lib/clanYearRules';
 import { boostPerks } from '@/lib/clanBoostRules';
 import { clanBoostLevel } from '@/lib/clanBoosts';
 import { clanBasePath, clanPathOf } from '@/lib/clanScopedPaths';
@@ -163,8 +164,9 @@ export default async function ClanWrappedPage({ params, searchParams }: { params
         </div>
       )}
 
-      {stats.length > 0 && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {/* The card already carries these figures; without one (a members-only clan) they stand alone. */}
+      {!isPublic && stats.length > 0 && (
+        <div className="grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-4">
           {stats.map((s) => (
             <div key={s.label} className="rounded-xl border border-card-border bg-card-bg px-4 py-3">
               <div className="text-xs text-text-muted">{s.label.replace(/^./, (c) => c.toUpperCase())}</div>
@@ -174,16 +176,12 @@ export default async function ClanWrappedPage({ params, searchParams }: { params
         </div>
       )}
 
-      <Section title="What counts">
-        <ul className="divide-y divide-card-border rounded-xl border border-card-border bg-card-bg">
-          {CLAN_WHAT_COUNTS.map((w) => (
-            <li key={w.text} className="flex gap-3 px-4 py-2.5 text-sm">
-              <span className="w-20 shrink-0 font-semibold text-gold">{w.kind}</span>
-              <span className="text-text-muted">{w.text}</span>
-            </li>
-          ))}
-        </ul>
-      </Section>
+      <div className="max-w-3xl space-y-4">
+        <Section title="The year at a glance">
+          <ClanYearGlance slides={slides} />
+        </Section>
+        <ClanWhatCounts />
+      </div>
     </div>
   );
 }
