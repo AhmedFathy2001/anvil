@@ -260,13 +260,13 @@ export default function ReplaysHomeClient({
               role="tab"
               aria-selected={tab === t.id}
               onClick={() => setTab(t.id)}
-              className={`-mb-px h-10 border-b-2 px-3 text-sm font-semibold transition-colors ${tab === t.id ? 'border-gold text-gold-light' : 'border-transparent text-text-muted hover:text-foreground'}`}
+              className={`-mb-px h-10 shrink-0 whitespace-nowrap border-b-2 px-2.5 text-[13px] font-semibold transition-colors sm:px-3 sm:text-sm ${tab === t.id ? 'border-gold text-gold-light' : 'border-transparent text-text-muted hover:text-foreground'}`}
             >
               {t.label} <span className="font-mono text-xs opacity-70">{count(t.id)}</span>
             </button>
           ))}
           <span className="ml-auto flex w-full items-center gap-3 pb-1.5 sm:w-auto">
-            <label className="flex cursor-pointer items-center gap-2 text-[13px] text-text-muted" title="Pick everything shown">
+            <label className="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap text-[13px] text-text-muted" title="Pick everything shown">
               <CheckboxBox checked={allPicked} disabled={pickable.length === 0} onChange={(e) => setPicked(e.target.checked ? new Set(pickable) : new Set())} aria-label="Pick all recordings and clips shown" />
               Pick all
             </label>
@@ -304,7 +304,7 @@ export default function ReplaysHomeClient({
             {overMax && <span className="w-full text-xs text-accent-red">Pick {BULK_MAX} or fewer at a time.</span>}
           </div>
         )}
-        <p className="min-h-4 text-xs text-text-muted" role="status" aria-live="polite" data-testid="studio-bulk-note">
+        <p className={bulkNote ? 'text-xs text-text-muted' : 'sr-only'} role="status" aria-live="polite" data-testid="studio-bulk-note">
           {bulkNote}
         </p>
       </div>
