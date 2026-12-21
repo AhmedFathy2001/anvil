@@ -793,7 +793,6 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
       const pb = scene.playback;
       const frames = scene.replay.frames;
       const newest = frames[frames.length - 1][0] as number;
-      const first = frames[0][0] as number;
       let head = playheadOf(scene);
       let playing = pb.playing();
       s.jitter = jitterSettle(s.jitter, now, s.mode);
