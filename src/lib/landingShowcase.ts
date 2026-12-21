@@ -17,6 +17,7 @@ import { standingsHidden } from '@/lib/standingsVisibility';
 import { raceHideOn } from '@/lib/raceHideAheadDb';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import { clanPathOf } from '@/lib/clanScopedPaths';
+import { openEventModes } from '@/lib/eventTypeRollout';
 import { battleshipSquares, loadFleets, loadShots } from '@/lib/gameModes/battleshipDb';
 import { cellName, publicWrecks, shotsForViewer } from '@/lib/gameModes/battleship';
 import { eliminationView } from '@/lib/gameModes/eliminationDb';
@@ -161,6 +162,9 @@ async function loadShowcase(nowMs: number): Promise<ShowcaseSet> {
     boards[mode] = board;
   }
 
+  // A type held back at /staff/rollouts is shown to nobody here, not even through a clan that has it.
+  const open = new Set(await openEventModes());
+  for (const m of Object.keys(boards) as EventMode[]) if (!open.has(m)) delete boards[m];
   const heroModes = heroModesOf(new Map(Object.entries(boards)) as Map<EventMode, ShowcaseBoard>);
   const recent: ShowcaseSet['recent'] = {};
   for (const m of heroModes) recent[m] = await recentOn(boards[m]!, doneRows);

@@ -93,7 +93,7 @@ export default function ApexLanding({
             <span className="text-gold-light">already counted</span>.
           </h1>
           <p className="mt-5 max-w-[48ch] text-[16.5px] leading-relaxed text-[#d8ccb6]">
-            Bingos, battleship, territory wars, boss rushes and skill or boss weeks, for your clan or
+            Bingos, tile races, boss rushes and skill or boss weeks, for your clan or
             your stream’s viewers. The RuneLite plugin watches the game and fills the board in while
             you play.
           </p>
