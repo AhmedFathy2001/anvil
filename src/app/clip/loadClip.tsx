@@ -32,9 +32,14 @@ export async function loadClip(code: string): Promise<{ card: ClipCard; rsn: str
     const views = await cv.viewTotal('clip', clip.id).catch(() => 0);
     // The streamer watching their own clip is not a view.
     const viewTicket = viewer?.userId === clip.ownerId ? null : cv.viewTicket('clip', clip.id, clip.ownerId);
+    const path = rules.clipPath(code, clip.rsn);
+    const [who, upNext] = await Promise.all([
+      (await import('@/lib/watchWho')).ownerWho({ userId: clip.ownerId, accountId: clip.accountId, clanId: clip.clanId, rsn: clip.rsn }, viewer?.userId ?? null),
+      (await import('@/lib/watchUpNext')).streamerUpNext({ userId: clip.ownerId, streamId: clip.streamId, skipPath: path, viewerId: viewer?.userId ?? null, insider: viewerIsClanInsider }).catch(() => []),
+    ]);
     return {
       rsn: clip.rsn,
-      card: { id: clip.id, code, path: rules.clipPath(code, clip.rsn), title: lc.liveClipName(clip), rsn: clip.rsn, clippedBy: clip.clipperName, createdAt: clip.createdAt.toISOString(), rights, views, viewTicket },
+      card: { id: clip.id, code, path, title: lc.liveClipName(clip), rsn: clip.rsn, clippedBy: clip.clipperName, createdAt: clip.createdAt.toISOString(), rights, views, viewTicket, who, upNext, signedIn: viewer?.userId != null },
     };
   } catch (e) {
     console.error('[clip] page', e);

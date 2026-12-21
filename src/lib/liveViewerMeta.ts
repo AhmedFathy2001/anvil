@@ -7,7 +7,8 @@ import { replayFor } from '@/lib/liveReplay';
 import { mayWatch, type StreamRow } from '@/lib/liveStream';
 import { LIVE_IDLE_MS, readLiveVisibility } from '@/lib/liveStreamRules';
 import { clipPath, livePath } from '@/lib/liveViewerRules';
-import { liveClipName } from '@/lib/liveClips';
+import { liveClipName, modRoleFor } from '@/lib/liveClips';
+import { clipRights, readClipVisibility } from '@/lib/liveViewerRules';
 import { rankIconFile } from '@/lib/liveChatLook';
 import { mediaForCharacter } from '@/lib/profileMedia';
 import { clanNamedOnList } from '@/lib/replayHomeRules';
@@ -71,18 +72,48 @@ export interface StreamClip {
   by: string | null;
 }
 
-/** Clips cut from a stream the viewer may watch (clips share its audience), newest first. */
-export async function streamClips(streamId: number, limit = 8): Promise<StreamClip[]> {
+/**
+ * Clips cut from a stream, newest first, that this viewer may watch WITHOUT a share code (the same
+ * rights check as the clip page with code null): public ones, clan ones for the clan, and any of their
+ * own or ones they may edit. A link-only clip is never listed to anyone else, so its code never leaves
+ * the page it was shared on. The caller has already checked the viewer may watch the stream.
+ */
+export async function streamClips(
+  streamId: number,
+  viewer: { userId: number | null; insider: (clanId: number) => Promise<boolean> },
+  limit = 8,
+): Promise<StreamClip[]> {
   const rows = await db
-    .select({ code: clips.shareCode, title: clips.title, moments: clips.moments, rsn: accounts.rsn, by: users.displayName, ticks: clipReplays.ticks })
+    .select({
+      code: clips.shareCode,
+      title: clips.title,
+      moments: clips.moments,
+      rsn: accounts.rsn,
+      by: users.displayName,
+      ticks: clipReplays.ticks,
+      ownerId: clips.userId,
+      clippedBy: clips.clippedBy,
+      visibility: clips.visibility,
+      clanId: clips.clanId,
+    })
     .from(clips)
     .innerJoin(accounts, eq(accounts.id, clips.accountId))
     .innerJoin(clipReplays, eq(clipReplays.clipId, clips.id))
     .leftJoin(users, eq(users.id, clips.clippedBy))
     .where(and(eq(clips.streamId, streamId), isNull(clips.removedAt), isNull(clips.hiddenAt), isNull(clips.clanHiddenAt), isNotNull(clips.shareCode)))
     .orderBy(desc(clips.createdAt))
-    .limit(limit);
-  return rows.map((r) => ({ path: clipPath(r.code!, r.rsn), title: liveClipName(r), lengthS: r.ticks ? Math.round(r.ticks * 0.6) : null, by: r.by ?? null }));
+    .limit(Math.max(limit * 4, 24));
+  const out: StreamClip[] = [];
+  for (const r of rows) {
+    if (out.length >= limit) break;
+    const visibility = readClipVisibility(r.visibility);
+    const mod = viewer.userId != null && viewer.userId !== r.ownerId ? await modRoleFor(r.ownerId, viewer.userId) : null;
+    const inClan = visibility === 'clan' && r.clanId != null && viewer.userId != null ? await viewer.insider(r.clanId).catch(() => false) : false;
+    const rights = clipRights({ ownerId: r.ownerId, clippedBy: r.clippedBy, visibility, removed: false, ownerHidden: false }, { userId: viewer.userId, modRole: mod, insider: inClan, viaCode: false });
+    if (!rights.watch) continue;
+    out.push({ path: clipPath(r.code!, r.rsn), title: liveClipName(r), lengthS: r.ticks ? Math.round(r.ticks * 0.6) : null, by: r.by ?? null });
+  }
+  return out;
 }
 
 export interface EndedStream {
@@ -108,7 +139,7 @@ export interface EndedStream {
 const streamCols = { s: replayStreams, rsn: accounts.rsn, pBanned: players.banned, uBanned: users.banned } as const;
 
 async function endedView(row: StreamRow, viewerId: number | null, insider: (clanId: number) => Promise<boolean>): Promise<EndedStream> {
-  const [clipsOf, replay, who] = await Promise.all([streamClips(row.id, 4), replayFor(row, viewerId, insider), liveWho(row, viewerId, insider)]);
+  const [clipsOf, replay, who] = await Promise.all([streamClips(row.id, { userId: viewerId, insider }, 4), replayFor(row, viewerId, insider), liveWho(row, viewerId, insider)]);
   return {
     key: row.key,
     rsn: row.rsn,

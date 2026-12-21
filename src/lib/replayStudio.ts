@@ -32,6 +32,8 @@ export interface ReplayShareInfo {
   title: string | null;
   /** The recording character's name, when the viewer may see it. */
   rsn: string | null;
+  /** The viewer may edit it in the studio: its owner, or the owner's mod. Everyone else watches. */
+  edit?: boolean;
 }
 
 /**
@@ -57,7 +59,7 @@ export async function replayShareInfo(id: number, viewer: { userId: number; play
   const asMod = !mine && !asViewer && !asStranger && viewer ? await mayEditSessionClip(id, viewer.userId) : false;
   if (!mine && !asViewer && !asStranger && !asMod) return none;
   const [clan] = row.clanId != null ? await db.select({ name: clans.name }).from(clans).where(eq(clans.id, row.clanId)).limit(1) : [];
-  return { mine, anyone: !!asStranger, clanName: clan?.name ?? null, title: clipName(row.title, row.moments, row.createdAt), rsn: row.rsn ?? null };
+  return { mine, anyone: !!asStranger, clanName: clan?.name ?? null, title: clipName(row.title, row.moments, row.createdAt), rsn: row.rsn ?? null, edit: mine || asMod };
 }
 
 /** The card a link to replay `id` unfurls into: only for a replay anyone may watch, else null. */

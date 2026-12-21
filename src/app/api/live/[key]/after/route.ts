@@ -19,6 +19,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
   if (recordingOff) return recordingOff;
   const g = await streamGate(request, 'live-after', 20, params);
   if (g instanceof NextResponse) return g;
-  const [clips, replay] = await Promise.all([streamClips(g.stream.id, 4), replayFor(g.stream, g.userId, viewerIsClanInsider, true)]);
+  const [clips, replay] = await Promise.all([streamClips(g.stream.id, { userId: g.userId, insider: viewerIsClanInsider }, 4), replayFor(g.stream, g.userId, viewerIsClanInsider, true)]);
   return NextResponse.json({ clips, replay }, { headers: noStore });
 }

@@ -163,7 +163,7 @@ async function moreAround(
   const now = Date.now();
   const [{ streamClips, recentlyEnded, liveCardExtras }, { liveNowList }, { viewTotals }] = await Promise.all([import('@/lib/liveViewerMeta'), import('@/lib/replayHome'), import('@/lib/contentViews')]);
   const [clips, ended, rows] = await Promise.all([
-    streamClips(stream.id, 8).catch(() => []),
+    streamClips(stream.id, { userId, insider }, 8).catch(() => []),
     recentlyEnded(userId, insider, now, 12).catch(() => []),
     liveNowList(userId, insider, now, 24).catch(() => []),
   ]);
