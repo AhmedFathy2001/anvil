@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
+import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, pohIconsByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot, recordedLocsByTick, recordedLocsKey, sceneLocChanges } from '../src/lib/replay3d/hud/minimap.ts';
 import type { ReplayCache } from '../src/lib/replay3d/cache.ts';
-import { compassPixel, compassTurn, minimapOffset, minimapSample, minimapSpot } from '../src/lib/replay3d/hud/modern.ts';
+import { compassPixel, compassTurn, lineCovers, minimapOffset, minimapOrigin, minimapPictureSpot, minimapPixel, minimapPlacement, minimapSpot, minimapSpriteSpot, minimapTurn } from '../src/lib/replay3d/hud/modern.ts';
 import { MinimapRenderer } from '../src/lib/replay3d/rs/map/MinimapRenderer.ts';
 import { Rasterizer2D } from '../src/lib/replay3d/rs/graphics/Rasterizer2D.ts';
 import type { LocTypeLoader } from '../src/lib/replay3d/rs/config/loctype/LocTypeLoader.ts';
@@ -36,6 +36,20 @@ test('map icons: floor decorations whose loc names a map element', () => {
   const spots = mapIconSpots(scene, 0, (id) => (id === 10 ? 58 : -1));
   assert.deepEqual(spots, [{ tileX: 2, tileY: 3, element: 58 }]);
   assert.equal(mapIconSpots(scene, 1, (id) => (id === 10 ? 58 : -1)).length, 1, 'each plane its own');
+});
+
+test('map icons: under a bridge the level above is read, as the client lowers it (the Grand Exchange)', () => {
+  // A level-1 icon on a bridge tile (2, 3) and one on a plain tile (5, 5).
+  const tags = new Map<string, bigint>([
+    ['1,2,3', BigInt(10) << BigInt(17)],
+    ['1,5,5', BigInt(10) << BigInt(17)],
+  ]);
+  const flags = Array.from({ length: 4 }, () => Array.from({ length: 8 }, () => new Uint8Array(8)));
+  flags[1][2][3] = 2;
+  const scene = { sizeX: 8, sizeY: 8, tileRenderFlags: flags, getFloorDecorationTag: (l: number, x: number, y: number) => tags.get(`${l},${x},${y}`) ?? BigInt(0) };
+  const el = (id: number) => (id === 10 ? 80 : -1);
+  assert.deepEqual(mapIconSpots(scene, 0, el), [{ tileX: 2, tileY: 3, element: 80 }], 'plane 0 shows the bridge tile only');
+  assert.deepEqual(mapIconSpots(scene, 1, el), [{ tileX: 5, tileY: 5, element: 80 }], 'plane 1 has the bridge tile lowered away');
 });
 
 test('minimap: things turn with the camera the client way', () => {
@@ -175,37 +189,184 @@ test('minimap walls: a map scene icon drawn over a mark takes it out of the mark
   assert.deepEqual([0, 1, 2, 3].map((x) => r.lines[row + x]), [0, 0, WALL, WALL]);
 });
 
-test('minimap zoomed out: every 1-pixel wall still shows, once', () => {
-  // An 8x8 image: a wall along row 3, a door down column 5, a diagonal, on a grey floor.
-  const width = 8;
-  const height = 8;
-  const pixels = new Int32Array(width * height).fill(0x555555);
-  const lines = new Int32Array(width * height);
+// The client's zoomable minimap (RuneLite 1.13.10, minimap zoom on): a picture (widget's longer side + 16 a side)
+// drawn from the player's position less `half` units, tile edges at whole pixels. Values below are worked by hand
+// from its sums, for a 152 x 152 widget: picture 168, its middle 84.
+const T = 3200 * 128; // the west (south) edge of tile 3200, world units
+
+test('minimap picture at zoom 2: the start and first edge, in 64-unit steps', () => {
+  // half = trunc(84 / (2/128)) = 5376. Standing on the tile's west edge: x0 = T - 5376 = 3158 * 128 exactly, edge 0.
+  assert.deepEqual(minimapOrigin(T, T, 2, 152, 152), { size: 168, tileX: 3158, tileY: 3158, offX: 0, offY: 0 });
+  // 32 units in (floor(X/32) odd): -(32 * 2/128) = -0.5, cut towards 0: still 0. Nothing moves.
+  assert.deepEqual(minimapOrigin(T + 32, T + 32, 2, 152, 152), { size: 168, tileX: 3158, tileY: 3158, offX: 0, offY: 0 });
+  assert.deepEqual(minimapOrigin(T + 63, T + 63, 2, 152, 152), { size: 168, tileX: 3158, tileY: 3158, offX: 0, offY: 0 });
+  // 64 in: -(64 * 2/128) = -1. 96 in (odd again): -1.5 cut to -1.
+  assert.deepEqual(minimapOrigin(T + 64, T + 96, 2, 152, 152), { size: 168, tileX: 3158, tileY: 3158, offX: -1, offY: -1 });
+  // A tile on: the start tile moves with it, the edge back to 0.
+  assert.deepEqual(minimapOrigin(T + 128, T + 128, 2, 152, 152), { size: 168, tileX: 3159, tileY: 3159, offX: 0, offY: 0 });
+});
+
+test('minimap picture at zoom 2: which tile each picture pixel is', () => {
+  const p = minimapPlacement(T + 64, T + 64, 2, 152, 152);
+  // Columns: tile 3158 at [-1, 1) (only column 0 on the picture), tile 3200 (n = 42) at [83, 85).
+  assert.deepEqual([p.colTile[0], p.colStart[0], p.colSize[0]], [3158, -1, 2]);
+  assert.deepEqual([p.colTile[83], p.colStart[83], p.colTile[84], p.colTile[85]], [3200, 83, 3200, 3201]);
+  // East: tile n = 84 at [167, 169) passes the picture's 168: not drawn.
+  assert.deepEqual([p.colTile[166], p.colSize[166], p.colSize[167]], [3241, 2, 0]);
+  // Rows from the bottom: 168 + 1 = 169, tile 3158 at [167, 169); tile 3200 at [83, 85); the last, n = 83, at [1, 3);
+  // n = 84 would start at -1: not drawn, so row 0 is empty.
+  assert.deepEqual([p.rowTile[167], p.rowStart[167], p.rowSize[167]], [3158, 167, 2]);
+  assert.deepEqual([p.rowTile[84], p.rowTile[83], p.rowStart[83], p.rowTile[82]], [3200, 3200, 83, 3201]);
+  assert.deepEqual([p.rowTile[1], p.rowStart[1], p.rowSize[0]], [3241, 1, 0]);
+  // On the tile's centre (T + 64) the player's tile is under the middle (84), and stays there to T + 127.
+  const q = minimapPlacement(T + 127, T + 127, 2, 152, 152);
+  assert.deepEqual([q.colTile[84], q.colStart[84], q.rowTile[84], q.rowStart[84]], [3200, 83, 3200, 83]);
+});
+
+test('minimap picture at zoom 2.25: edges added up and cut, so tiles are 2 or 3 pixels', () => {
+  // half = trunc(84 / (2.25/128)) = trunc(4778.67) = 4778; x0 = T - 4778 = 3162 * 128 + 86; -(86 * 2.25/128) = -1.51 -> -1.
+  const p = minimapPlacement(T, T, 2.25, 152, 152);
+  // Edges -1, 1.25, 3.5, 5.75, 8: cut to -1, 1, 3, 5, 8.
+  assert.deepEqual([0, 1, 3, 5, 7, 8].map((x) => [p.colTile[x], p.colStart[x], p.colSize[x]]), [
+    [3162, -1, 2],
+    [3163, 1, 2],
+    [3164, 3, 2],
+    [3165, 5, 3],
+    [3165, 5, 3],
+    [3166, 8, 2],
+  ]);
+  // Rows: the start lined up on a tile (y0 = 3163 * 128, edge 0), from 168 down by 2.25. The 75th tile's north edge is
+  // at -0.75, cut towards 0: 0, so it is drawn, one pixel (row 0), as the client's (int) cast does.
+  const y = 3163 * 128 + 4778;
+  const q = minimapPlacement(T, y, 2.25, 152, 152);
+  assert.deepEqual([q.rowTile[0], q.rowStart[0], q.rowSize[0]], [3163 + 74, 0, 1]);
+  assert.deepEqual([q.rowTile[1], q.rowStart[1], q.rowSize[1]], [3163 + 73, 1, 2]);
+  assert.deepEqual([q.rowTile[167], q.rowStart[167], q.rowSize[167]], [3163, 165, 3]);
+});
+
+test('minimap picture at the default zoom 4: the same pixels as the client\'s fixed minimap (its local position / 32)', () => {
+  // A map image whose pixels are their own index, and no marks: which image pixel each picture pixel shows.
+  const width = 104 * 4;
+  const height = 104 * 4;
+  const pixels = new Int32Array(width * height).map((_, i) => i);
+  const map = { pixels, width, height, baseX: 3150, baseY: 3150 };
+  for (const [mx, my] of [[0, 0], [31, 33], [32, 64], [95, 127], [77, 5]]) {
+    const X = T + mx;
+    const Y = T + my;
+    const p = minimapPlacement(X, Y, 4, 152, 152);
+    // The fixed path: picture column 48 + localX / 32, row 464 - localY / 32 at its middle, a map pixel a pixel.
+    const cx = Math.trunc((X - map.baseX * 128) / 32);
+    const cy = height - Math.trunc((Y - map.baseY * 128) / 32);
+    for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [-37, 22], [41, -50]]) {
+      const got = minimapPixel(map, p, 84 + dx, 84 + dy);
+      assert.equal(got, (cy + dy) * width + cx + dx, `at ${mx},${my} +${dx},${dy}`);
+    }
+  }
+});
+
+test('minimap picture: tile shapes sampled where the client samples its 8 x 8 shapes (pixel centres)', () => {
+  // One tile, its 4 x 4 pixels numbered 0-15 (row by row from the north).
+  const pixels = new Int32Array(16).map((_, i) => i + 1);
+  const map = { pixels, width: 4, height: 4, baseX: 100, baseY: 100 };
+  const grid = (zoom: number) => {
+    // Tile 100 the picture's first column (edge 0); at y the player is south of 0, so tiles are negative: row 100's.
+    const p = minimapPlacement(100 * 128 + 5376 * (2 / zoom), 0, zoom, 152, 152);
+    const ix0 = p.colTile.indexOf(100);
+    const n = p.colSize[ix0];
+    const out: number[] = [];
+    for (let x = 0; x < n; x++) out.push(pixels.indexOf(minimapPixel({ ...map, baseY: p.rowTile[100] }, p, ix0 + x, p.rowStart[100])) % 4);
+    return out;
+  };
+  // 2 a tile: centres at 8x8 columns 2 and 6, our columns 1 and 3. 4 a tile: all four. 8 a tile: each twice.
+  assert.deepEqual(grid(2), [1, 3]);
+  assert.deepEqual(grid(4), [0, 1, 2, 3]);
+  assert.deepEqual(grid(8), [0, 0, 1, 1, 2, 2, 3, 3]);
+});
+
+test('minimap picture: walls a pixel along the tile edge, posts a quarter tile, diagonals the client\'s line', () => {
+  const FLOOR = 0x555555;
+  // Three tiles in a row (west to east): a door on the west and north sides (one corner loc); a north-west post; a / diagonal.
+  const width = 12;
+  const pixels = new Int32Array(width * 4).fill(FLOOR);
+  const lines = new Int32Array(width * 4);
   const put = (x: number, y: number, c: number) => {
     pixels[y * width + x] = c;
     lines[y * width + x] = c;
   };
-  for (let x = 0; x < 8; x++) put(x, 3, WALL);
-  for (let y = 0; y < 3; y++) put(5, y, DOOR);
-  for (let i = 4; i < 8; i++) put(i - 4, i, WALL);
-  const map = { pixels, lines, width, height };
-  for (const off of [0, 0.3, 0.5, 0.9, 1, 1.4]) {
-    // 2 pixels a tile: each screen pixel covers 2 map pixels a side.
-    const shown = (sx: number, sy: number) => minimapSample(map, off + sx * 2, off + sy * 2, 2);
-    const rows = [0, 1, 2, 3].map((sy) => [0, 1, 2, 3].map((sx) => shown(sx, sy)));
-    const wallRows = rows.filter((r) => r.filter((c) => c === WALL).length >= 3).length;
-    assert.equal(wallRows, 1, `the wall shows on one screen row (offset ${off})`);
-    const doorPixels = rows.flat().filter((c) => c === DOOR).length;
-    assert.ok(doorPixels >= 1, `the door shows (offset ${off})`);
-    const flat = rows.flat();
-    assert.ok(flat.includes(0x555555), 'the floor between');
-  }
-  // One sample a screen pixel at the client's own 4 pixels a tile: the pixel it lands on.
-  assert.equal(minimapSample(map, 2.7, 3.2, 1), WALL);
-  assert.equal(minimapSample(map, 2.7, 4.2, 1), 0x555555);
-  // Without the marks (an older image), the plain sample.
-  assert.equal(minimapSample({ pixels, width, height }, 0.2, 2.2, 2), 0x555555);
-  assert.equal(minimapSample(map, -5, -5, 2), 0);
+  for (let i = 0; i < 4; i++) put(0, i, DOOR);
+  for (let i = 0; i < 4; i++) put(i, 0, DOOR);
+  put(4, 0, WALL);
+  for (let i = 0; i < 4; i++) put(8 + i, 3 - i, WALL);
+  const map = { pixels, lines, width, height: 4, baseX: 0, baseY: 0 };
+  const tileAt = (zoom: number, tile: number) => {
+    // Standing `half` east and north of the tile's south-west corner: the tile is the picture's first column and its
+    // bottom row (167 up), edges at 0.
+    const half = Math.trunc(84 / (zoom / 128));
+    const p = minimapPlacement(tile * 128 + half, half, zoom, 152, 152);
+    const ix0 = 0;
+    const iy0 = p.rowStart[167];
+    const n = p.colSize[ix0];
+    const rows: number[][] = [];
+    for (let y = 0; y < n; y++) {
+      const row: number[] = [];
+      for (let x = 0; x < n; x++) row.push(minimapPixel(map, p, ix0 + x, iy0 + y));
+      rows.push(row);
+    }
+    return rows;
+  };
+  // Zoom 2: each tile 2 x 2. The door along the top row and down the west column.
+  assert.deepEqual(tileAt(2, 0), [
+    [DOOR, DOOR],
+    [DOOR, FLOOR],
+  ]);
+  // The post: its corner pixel only. The diagonal: bottom-left to top-right.
+  assert.deepEqual(tileAt(2, 1), [
+    [WALL, FLOOR],
+    [FLOOR, FLOOR],
+  ]);
+  assert.deepEqual(tileAt(2, 2), [
+    [FLOOR, WALL],
+    [WALL, FLOOR],
+  ]);
+  // Zoom 8: walls stay one pixel (the next column in shows the floor, not the mark it samples), the post 2 x 2.
+  const big = tileAt(8, 0);
+  assert.deepEqual(big[0], Array(8).fill(DOOR));
+  assert.deepEqual(big.slice(1).map((r) => r.slice(0, 3)), Array(7).fill([DOOR, FLOOR, FLOOR]));
+  const post = tileAt(8, 1);
+  assert.deepEqual(post.slice(0, 3).map((r) => r.slice(0, 3)), [
+    [WALL, WALL, FLOOR],
+    [WALL, WALL, FLOOR],
+    [FLOOR, FLOOR, FLOOR],
+  ]);
+  const diag = tileAt(8, 2);
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) assert.equal(diag[y][x], x + y === 7 ? WALL : FLOOR, `diagonal ${x},${y}`);
+});
+
+test('minimap picture: the client\'s line (16.16, half a pixel in, slope rounded)', () => {
+  // 3 wide, 2 high, bottom-left to top-right: x-major, slope round(-1 / 2 * 65536) = -32768; y 1.5, 1.0, 0.5 -> 1, 1, 0.
+  assert.ok(lineCovers(0, 1, 2, 0, 0, 1));
+  assert.ok(lineCovers(0, 1, 2, 0, 1, 1));
+  assert.ok(lineCovers(0, 1, 2, 0, 2, 0));
+  assert.ok(!lineCovers(0, 1, 2, 0, 1, 0));
+  // Drawn backwards (dx + dy < 0) it is flipped to run forwards first.
+  assert.ok(lineCovers(2, 2, 0, 0, 1, 1));
+  assert.ok(lineCovers(0, 0, 0, 0, 0, 0));
+});
+
+test('minimap picture: turned onto the widget from its middle, 16.16, rounded down', () => {
+  // Facing north: a straight copy around the middles (76 -> 84).
+  assert.deepEqual(minimapPictureSpot(76, 76, 152, 152, 168, 0), [84, 84]);
+  assert.deepEqual(minimapPictureSpot(86, 70, 152, 152, 168, 0), [94, 78]);
+  // A quarter turn (4096): sin 65536, cos trunc(65536 * 6e-17) = 0. Ten right of the middle shows ten up (north).
+  assert.deepEqual(minimapPictureSpot(86, 76, 152, 152, 168, 4096), [84, 74]);
+  // An eighth (2048): sin = cos = 46340. One right: x 84 + 0.707 -> 84, y 84 - 0.707 -> 83.
+  assert.deepEqual(minimapPictureSpot(77, 76, 152, 152, 168, 2048), [84, 83]);
+  // An odd-sized widget halves cut: 151 -> 75.
+  assert.deepEqual(minimapPictureSpot(75, 75, 151, 151, 167, 0), [83, 83]);
+  // The fine turn from a 2048-unit yaw (newer recordings carry eighths).
+  assert.equal(minimapTurn(512), 4096);
+  assert.equal(minimapTurn(10.875), 87);
+  assert.equal(minimapTurn(2047.95), 0);
 });
 
 test('minimap on the top plane under a bridge: the shifted level is past the last, so nothing is drawn there (no throw)', () => {
@@ -238,6 +399,17 @@ test('minimap: dots land on whole pixels the client way (distance cut to pixels,
   assert.deepEqual(minimapSpot(20, 20, 4, 0), [0, 0]);
   // Zoomed in to 8 a tile: twice as far.
   assert.deepEqual(minimapSpot(128, 0, 8, 0), [8, 0]);
+});
+
+test('minimap: the client\'s own sprites round the northward distance down, RuneLite\'s overlays the downward one', () => {
+  // Straight turns: the sums are whole, both agree.
+  for (const yaw of [0, 512, 1024, 1536]) assert.deepEqual(minimapSpriteSpot(371, -128, 4, yaw), minimapSpot(371, -128, 4, yaw), `yaw ${yaw}`);
+  // Turned a little (yaw 17): 3 tiles north turns to 11.98 pixels up. The client's drawSpriteOnMinimap
+  // rounds the 11.98 up-distance down (11 up); RuneLite's localToMinimap rounds -11.98 down (12 up).
+  assert.deepEqual(minimapSpriteSpot(0, 384, 4, 17), [0, -11]);
+  assert.deepEqual(minimapSpot(0, 384, 4, 17), [0, -12]);
+  // x is the same sum in both.
+  assert.equal(minimapSpriteSpot(371, 200, 4, 300)[0], minimapSpot(371, 200, 4, 300)[0]);
 });
 
 test('minimap image: grown past an outdoor scene so the map fills the ring, as the client\'s 104-tile scene does', () => {
@@ -353,4 +525,17 @@ test('compass: turned with the client\'s sums (whole-pixel centres, 16.16 fixed 
   // A half turn: top and bottom swap.
   assert.deepEqual(compassPixel(17, 0, 35, 35, 51, 51, 1024), [24, 41]);
   assert.deepEqual(compassPixel(17, 34, 35, 35, 51, 51, 1024), [25, 8]);
+});
+
+test('POH plugin icons: carried until they change, bad entries left out', () => {
+  const h = 'a'.repeat(64);
+  const frames = [
+    [0, 0, [], [], [], { poh: [1567168, 37568, { $img: h }, -5, 3, { $img: h }, 7, 8, 'x'] }],
+    [600, 0, [], [], [], null],
+    [1200, 0, [], [], [], { poh: [] }],
+  ];
+  const t = pohIconsByTick(frames);
+  assert.deepEqual(t[0], [{ x: 1567168, y: 37568, hash: h }]);
+  assert.equal(t[1], t[0]);
+  assert.deepEqual(t[2], []);
 });

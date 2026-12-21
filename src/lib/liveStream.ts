@@ -158,6 +158,8 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
           clientKey: t.startMs,
           visibility: prefs.clips.liveVis,
           delayMs: prefs.clips.liveDelay * 1000,
+          // The title they set as their default in Your studio (lib/clipRules liveTitle); none, the default name.
+          title: prefs.clips.liveTitle || null,
           // "Keep a replay" from the start when the streamer set it as their default (lib/liveKeep), where it can be shared.
           publicReplay: prefs.clips.liveKeep && replayShareFor({ visibility: prefs.clips.liveVis, clanId }) != null,
           startedAt: new Date(t.startMs),
@@ -312,6 +314,19 @@ export async function streamByKey(key: string): Promise<StreamRow | null> {
     .innerJoin(players, eq(players.id, accounts.playerId))
     .innerJoin(users, eq(users.id, replayStreams.userId))
     .where(eq(replayStreams.key, key))
+    .limit(1);
+  return row ? { ...row.s, rsn: row.rsn, ownerHidden: row.pBanned || row.uBanned } : null;
+}
+
+/** A stream by its row id (same shape as streamByKey); null when there is none. */
+export async function streamById(id: number): Promise<StreamRow | null> {
+  const [row] = await db
+    .select({ s: replayStreams, rsn: accounts.rsn, pBanned: players.banned, uBanned: users.banned })
+    .from(replayStreams)
+    .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
+    .innerJoin(players, eq(players.id, accounts.playerId))
+    .innerJoin(users, eq(users.id, replayStreams.userId))
+    .where(eq(replayStreams.id, id))
     .limit(1);
   return row ? { ...row.s, rsn: row.rsn, ownerHidden: row.pBanned || row.uBanned } : null;
 }

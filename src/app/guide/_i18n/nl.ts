@@ -291,11 +291,11 @@ const nl: PartialGuideDict = {
     staff: {
       title: 'Als je de clan leidt',
       body: [
-        '**Laat de bot je kanalen instellen.** Ga naar Admin → Discord → **Set it up for me**. Kies één kanaal of meerdere. Als een andere plugin ergens postte, vink dan _Use the same channels_ aan. Voor je leden verandert er niets.',
+        '**Laat de bot je kanalen instellen.** Ga naar Admin → Settings → Discord → **Set it up for me**. Kies één kanaal of een paar. Als een andere plugin ergens postte, vink _Use the same channels_ aan. Voor je leden verandert er niets.',
         '**Synchroniseer je clanlijst.** Open in RuneLite de instellingen van de Anvil-plugin. Zet **Keep the clan roster in sync** aan. Eén admin doet dit één keer, in het spel. Dit vervangt een clanlijst die je ergens anders bijhield.',
         '**Start een Skill of Boss of the Week.** Ga naar Admin → All events → **+ New event** en kies Skill of the Week of Boss of the Week. Iedereen op de clanlijst doet automatisch mee. Dit vervangt wedstrijden die je ergens anders hield.',
-        '**Vertel het je leden.** Ga naar Admin → Discord → **Tell your members** → **Post it**. De bot post de stappen voor spelers voor je.',
-        '**Een week later: opruimen.** Ga naar Admin → Discord → **Remove old webhooks from other plugins**, vink aan welke weg mogen, klik op **Remove … webhooks** en daarna op **Yes, remove them**. Daarna kan niets meer dubbel posten. Klik op **Keep** bij elke webhook die je met rust wilt laten.',
+        '**Vertel het je leden.** Ga naar Admin → Settings → Discord → **Tell your members** → **Post it**. De bot plaatst de stappen voor spelers voor je.',
+        '**Een week later opruimen.** Ga naar Admin → Settings → Discord → **Remove old webhooks from other plugins**, vink de te verwijderen aan, druk op **Remove … webhooks** en dan op **Yes, remove them**. Daarna kan niets meer dubbel posten. Druk op **Keep** bij alles wat je wilt laten staan.',
       ],
     },
 
@@ -348,7 +348,7 @@ const nl: PartialGuideDict = {
         rest: 'tot een werkende clan',
       },
     ],
-    footnote: 'Dit kun je later allemaal aanpassen via Admin → **Clan settings**, behalve het adres — daar is het nu even over nadenken waard.',
+    footnote: 'Alles hiervan kun je later wijzigen via Admin → **Settings**, behalve het adres — dat is het waard om er nu even over na te denken.',
     before: {
       title: 'Voordat je begint',
       body: [
@@ -358,7 +358,7 @@ const nl: PartialGuideDict = {
       ],
       note: {
         tag: 'Jij wordt de eigenaar',
-        body: 'Eigenaar is de ene rol die niemand je kan afnemen, en die gaat naar wie de clan aanmaakt. Voeg daarna staf toe via Admin → **People** → **Staff & roles**; zie [Op het rooster]({moderatorGuide}).',
+        body: 'Owner is de ene rol die niemand je kan afnemen, en hij gaat naar wie de clan aanmaakt. Voeg daarna staff toe via Admin → **Manage members** → **Staff & roles**; zie [On the rota]({moderatorGuide}).',
       },
     },
     create: {
@@ -412,7 +412,7 @@ const nl: PartialGuideDict = {
         },
       ],
       after: [
-        'Je kunt de wizard helemaal overslaan met **Skip setup** en alles later doen via Admin → **Clan settings** en Admin → **Discord**. Hij bestaat omdat de volgorde ertoe doet als je het nooit eerder gedaan hebt: Discord vóór kanalen, leden vóór een bord waarvoor ze zich moeten aanmelden.',
+        'Je kunt de wizard helemaal overslaan met **Skip setup** en alles later doen via Admin → **Settings** en Admin → **Settings** → **Discord**. Hij bestaat omdat de volgorde ertoe doet als je het nog nooit gedaan hebt: Discord vóór de kanalen, leden vóór een board waarvoor zij zich moeten aanmelden.',
       ],
     },
     members: {
@@ -431,7 +431,7 @@ const nl: PartialGuideDict = {
         },
         {
           term: 'Met de hand',
-          body: 'Via Admin → **People** → **+ Add Manually** voeg je namen één voor één toe, voor de persoon op mobiel of de officiële client die de plugin helemaal niet kan draaien.',
+          body: 'Admin → **Manage members** → **+ Add Manually** voegt namen één voor één toe, voor wie op mobiel zit of de officiële client gebruikt en de plugin helemaal niet kan draaien.',
         },
       ],
       note: {
@@ -463,7 +463,7 @@ const nl: PartialGuideDict = {
       title: 'Clanboosts',
       body: [
         'Leden die Anvil Supporter op **Champion** (één boost) of **Patron** (twee) betalen, kunnen de clan boosten via hun eigen **Settings → Clan boosts**. Een boost telt zodra hun plek in de clan 14 dagen oud is, en van één persoon tellen er nooit meer dan twee.',
-        'Waar je staat zie je op Admin → **Clan settings** → **Boosts**: het level van de clan, hoeveel boosts er meetellen en hoeveel het volgende level er nog nodig heeft. Level 1 vraagt 3 boosts, Level 2 vraagt er 8 en Level 3 vraagt er 15. Zakken de boosts onder een level, dan blijven de voordelen ervan eerst nog een week.',
+        'Waar de clan staat zie je onder Admin → **Settings** → **Boosts**: het niveau van de clan, hoeveel boosts meetellen en hoeveel er nog nodig zijn voor het volgende niveau. Niveau 1 kost 3 boosts, niveau 2 kost 8 en niveau 3 kost 15. Zakken de boosts onder een niveau, dan blijven de voordelen daarvan eerst een week.',
         'Level 1 zet een **Boosted**-badge op je clanpagina, op je kaart in de Clan Hall en in de zoekresultaten, zet je in de Clan Hall boven clans zonder boost en geeft je naam een kleurverloop. Level 2 voegt een plek in de Featured-rij van de Clan Hall toe, speelt je geanimeerde banner af en ontgrendelt een **Recruiting line**: één zin, tot 140 tekens, die bezoekers te zien krijgen. Level 3 voegt een Spotlight bovenaan de Clan Hall toe en één **Recruitment post in the Anvil Discord** per maand, tot 500 tekens, één keer verstuurd met **Post to the Anvil Discord**, met een link naar je clanpagina en zonder dat iemand gepingd wordt.',
       ],
       note: {
@@ -512,7 +512,7 @@ const nl: PartialGuideDict = {
         rest: 'elke feed staat uit tot je hem ergens op richt',
       },
     ],
-    footnote: 'Alles hier staat op Admin → **Discord**: bovenaan de snelle installatie, daaronder **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands en Post without a bot.',
+    footnote: 'Alles hiervan staat onder Admin → **Settings** → **Discord**: de snelle installatie bovenaan, dan **More settings** — Connection, What goes where, Event posts, Roles & nicknames, Team channels, Commands en Post without a bot.',
     bot: {
       title: 'Eén bot, al gebouwd',
       body: [
@@ -560,7 +560,7 @@ const nl: PartialGuideDict = {
       steps: [
         {
           term: 'Nodig de bot uit',
-          body: 'Admin → **Discord** → **Connect your Discord server** (of **Add Anvil to Discord**). Discord vraagt aan welke server je Anvil wilt toevoegen en stuurt je daarna hierheen terug, dus je kunt hem niet per ongeluk aan de verkeerde toevoegen. Later staat **Invite / re-invite the bot** onder **More settings → Connection**.',
+          body: 'Admin → **Settings** → **Discord** → **Connect your Discord server** (of **Add Anvil to Discord**). Discord vraagt aan welke server Anvil moet worden toegevoegd en stuurt je hier terug, dus je kunt hem niet per ongeluk op de verkeerde zetten. Later staat **Invite / re-invite the bot** onder **More settings → Connection**.',
         },
         {
           term: 'Stel het server-ID in',
@@ -579,7 +579,7 @@ const nl: PartialGuideDict = {
       title: 'Webhooks instellen',
       body: [
         'Anvil post via **webhooks**, één per kanaal, en elk daarvan is optioneel. Er wordt nergens iets gepost tot je een feed op een kanaal richt — een verse clan is stil met opzet, niet per ongeluk.',
-        'Zit de Anvil-bot in je server, dan maakt **Set it up for me** bovenaan **Admin → Discord** de kanalen aan en richt hij elke feed erop. Wil je het met de hand doen, open dan **More settings → What goes where** en begin met het **Catch-all channel** op **Clan & events**, daarna de **In-game catch-all** op **In-game (plugin)**: kies een kanaal uit de keuzelijst en het wordt opgeslagen. Zonder bot open je in Discord bij dat kanaal **Kanaal bewerken → Integraties → Webhooks**, maak je er een, kopieer je de URL, kies je **Paste a webhook…** in de keuzelijst, plak je hem en druk je op **Save**. Een webhook-URL kan in zijn kanaal posten, dus behandel hem als een wachtwoord; verwijder hem in Discord en maak een nieuwe als hij uitlekt. **Test**, en **Add another** om drukke posts over twee webhooks te verdelen, staan onder **Post without a bot**.',
+        'Met de Anvil-bot op je server maakt **Set it up for me** bovenaan **Admin → Settings → Discord** de kanalen aan en laat het elke feed daarnaartoe posten. Om het met de hand te doen, open je **More settings → What goes where** en begin je met de **Catch-all channel** onder **Clan & events**, daarna de **In-game catch-all** onder **In-game (plugin)**: kies een kanaal uit de keuzelijst en het wordt opgeslagen. Zonder de bot open je bij dat Discord-kanaal **Edit Channel → Integrations → Webhooks**, maak je er een aan, kopieer je de URL, kies je **Paste a webhook…** in de keuzelijst, plak je hem en druk je op **Save**. Een webhook-URL kan in zijn kanaal posten, dus behandel hem als een wachtwoord; als hij lekt, verwijder je hem in Discord en maak je een nieuwe. **Test** en **Add another**, om drukke berichten over twee webhooks te verdelen, staan onder **Post without a bot**.',
       ],
       feeds: [
         {
@@ -611,7 +611,7 @@ const nl: PartialGuideDict = {
     roles: {
       title: 'Rollen en bijnamen',
       body: [
-        'Beide synchronisaties staan uit tot je ze inschakelt onder **Admin → Discord → Roles & nicknames**, en beide worden aangestuurd door de ledenlijst. Zet **Enable Discord role sync** aan, laat **Auto-match in-game rank → Discord role by name** aanstaan, kies eventueel algemene **Member roles** en **Guest roles**, sla op en druk op **Sync roles & nicknames now**. Rollen gaan naar mensen die zich met Discord bij Anvil hebben aangemeld. Een lid dat zich niet heeft aangemeld, krijgt alleen rollen als je ook **Also match members by Discord nickname** aanzet; dat staat in elke clan in het begin uit. Het synchronisatierapport noemt iedereen die het niet kon thuisbrengen.',
+        'Beide synchronisaties staan uit tot je ze inschakelt onder **Admin → Settings → Discord → Roles & nicknames**, en beide worden aangestuurd door de ledenlijst. Zet **Enable Discord role sync** aan, laat **Auto-match in-game rank → Discord role by name** aan, selecteer algemene **Member roles** en **Guest roles**, sla op en druk op **Sync roles & nicknames now**. Rollen gaan naar mensen die zich met Discord bij Anvil hebben aangemeld. Een lid dat zich niet heeft aangemeld krijgt alleen rollen als je ook **Also match members by Discord nickname** aanzet, wat bij elke clan standaard uit staat. Het synchronisatierapport noemt iedereen die het niet kon koppelen.',
       ],
       ways: [
         {
@@ -654,7 +654,7 @@ const nl: PartialGuideDict = {
     modes: {
       title: 'Leagues, Deadman en andere modi',
       body: [
-        'Leagues, Deadman, hardcore en andere modi draaien op hun eigen werelden met hun eigen personages. Hun berichten worden altijd gelabeld en tellen nooit mee voor boards of competities. Ze hebben een eigen tabblad: **Admin → Discord → What goes where → Game modes**. Een modus verschijnt daar de eerste keer dat een lid hem speelt.',
+        'Leagues, Deadman, hardcore en andere modi draaien op eigen werelden met eigen personages. Hun berichten zijn altijd gelabeld en tellen nooit mee voor boards of competities. Ze hebben een eigen tabblad: **Admin → Settings → Discord → What goes where → Game modes**. Een modus verschijnt daar zodra een lid hem voor het eerst speelt.',
         'Elke modus heeft een schakelaar en een kanaal **To**. Zet **Send game-mode posts to their own channels** aan om die kanalen te gebruiken; laat je het uit, dan gaan alle modi naar de gewone kanalen, wel gelabeld. Met de knop **Posts** in de rij van een modus zie je alle soorten die hij stuurt — de gebruikelijke en de eigen events van de modus — elk met een eigen schakelaar.',
         'Onder die lijst maken **Custom thresholds** dat een modus minder plaatst dan het hoofdspel. **Post drops rarer than 1 in…** (minstens 2) en **Post drops worth at least (gp)** (minstens 1,000) stellen hun eigen ondergrens in (leeg = hetzelfde als het hoofdspel). Druk daarna op **Save drop thresholds**: items die altijd worden geplaatst, worden nog steeds geplaatst, maar drops die alleen op waarde tellen niet. **Use its own level milestones** plaatst een level-up alleen als die aan beide regelsets voldoet.',
       ],
@@ -684,7 +684,7 @@ const nl: PartialGuideDict = {
       ],
       note: {
         tag: 'Alleen admins, met de bot',
-        body: 'Het post als de bot van Anvil, dus koppel eerst je server. Moderators zien het niet. Het is de schakelaar **Post to Discord** onder **Clan settings → Features**; staat die uit, dan verdwijnt het uit het menu.',
+        body: 'Het plaatst als Anvils bot, dus verbind eerst je server. Moderators zien het niet. Het is de schakelaar **Post to Discord** onder **Admin → Settings → Features**; uitgezet, verdwijnt het uit het menu.',
       },
     },
     quiet: {
@@ -719,7 +719,7 @@ const nl: PartialGuideDict = {
       title: 'Dropterskels',
       body: [
         'Anvil begint bij **1m gp** of **1 in 1,000**. Een drop wordt geplaatst als hij aan een van beide voldoet. Niemand kan eigen getallen lager zetten dan die, en 0 schakelt er een uit.',
-        'Stel de standaarden van je clan in onder **Admin → Discord → What goes where → Drops**: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** en **Require both**. Zet **Require both** aan en een drop moet zowel aan de waarde **and** aan de zeldzaamheid voldoen.',
+        'Stel de standaardwaarden van je clan in onder **Admin → Settings → Discord → What goes where → Drops**: **Default minimum drop value (gp)**, **Default: post drops rarer than 1 in…** en **Require both**. Zet **Require both** aan en een drop moet aan de waarde **én** aan de zeldzaamheid voldoen.',
         'Elk personage volgt de standaard van de clan waarvan het lid is, en de standaard van Anvil als er geen is. Spelers kunnen eigen getallen kiezen in **Settings**. Er staat **Using clan default** of **Custom**, en met **Reset** ga je terug.',
         '**Hard floor: never post drops more common than 1 in…** is de strikte. Leden kunnen in de kanalen van je clan niet losser gaan dan dat. Hun eigen webhooks kunnen dat wel.',
       ],
@@ -1201,7 +1201,7 @@ const nl: PartialGuideDict = {
     dek: 'De hele route, in de volgorde waarin je hem echt aflegt: {clanName} instellen, de ledenlijst binnenhalen, een bord bouwen, teams draften, het geheel starten, en de prijzen uitdelen. Ongeveer een avond werk voor de eerste bingo — minuten voor de tweede.',
     facts: [
       { strong: '5 stappen', rest: 'op de instelchecklist' },
-      { strong: '7 formats', rest: 'om een bord van te bouwen' },
+      { strong: 'Van bingo tot battleship', rest: 'en alles daartussen' },
       { strong: '1 knop', rest: 'om de ledenlijst te synchroniseren' },
     ],
     footnote:
@@ -1210,7 +1210,7 @@ const nl: PartialGuideDict = {
     access: {
       title: 'Wie mag wat',
       intro:
-        'Iedereen logt in met Discord — er zijn geen wachtwoorden. De eerste admin is de eigenaar, degene die de clan heeft aangemaakt; daarna promoveert een admin anderen via **People → Staff & roles**. De rollen stapelen naar beneden: alles wat een moderator kan, kunnen een penningmeester en een admin ook.',
+        'Iedereen logt in met Discord — er zijn geen wachtwoorden. De eerste admin is de owner, wie de clan heeft aangemaakt; daarna maakt een admin mensen hogerop via **Manage members → Staff & roles**. Rollen werken naar beneden: alles wat een moderator kan, kan een penningmeester en een admin ook.',
       rows: [
         {
           term: 'Admin',
@@ -1238,7 +1238,7 @@ const nl: PartialGuideDict = {
     setup: {
       title: 'Noem de clan, koppel Discord',
       intro:
-        '**Settings → Finish setup** is een korte wizard (hij blijft in het menu staan tot je hem afrondt of overslaat), en het dashboard houdt een checklist van vijf stappen tot ze klaar zijn: noem de clan, koppel Discord, laad je leden, maak een event aan, voeg vakjes toe. De status wordt uit echte gegevens berekend, dus een stap wordt pas afgevinkt als hij echt af is.',
+        'Een nieuwe clan opent op een korte instelpagina, en **To do** houdt de checklist van vijf stappen bij tot hij af is: de clan een naam geven, de plugin koppelen, bewijzen dat de clan van jou is, je leden binnenhalen, je eerste event maken. De status wordt berekend uit echte gegevens, dus een stap wordt pas afgevinkt als hij echt klaar is. Discord is optioneel en staat onder **Settings** → **Discord** wanneer je het wilt.',
       discord:
         'Voor Discord heb je twee routes, en ze vullen elkaar aan: geef Anvil een **bot**, dan kan hij webhooks aanmaken, rollen en bijnamen synchroniseren en privé teamkanalen bouwen; geef hem één **webhook-URL**, dan kan hij aankondigingen posten en verder niets. Begin met de webhook als je binnen twee minuten live wil zijn, en voeg de bot toe wanneer je de automatisering wil.',
       permsNote: {
@@ -1265,8 +1265,8 @@ const nl: PartialGuideDict = {
       title: 'Haal je ledenlijst binnen',
       body: [
         'Clanlidmaatschap komt uit precies één plek: een synchronisatie van de ledenlijst vanuit het spel. Installeer [Anvils RuneLite-plugin]({pluginGuide}) op het account van een _admin_, open je clanvenster in het spel, en druk op de **Anvil**-knop in de titelbalk. Dat duwt jullie werkelijke clanlijst met één klik vanuit het spel naar de site.',
-        'Inloggen, een character koppelen of spelen met de plugin zet nooit iemand op de ledenlijst. Ziet de plugin iemand spelen in jullie clan in het spel voordat de ledenlijst hem heeft, dan dient hij een joinverzoek in; ieder ander kan het vragen met **Apply** op jullie clanpagina. De staf beantwoordt verzoeken bovenaan **People → Roster**, en **People → Who can join** bepaalt of mensen op een ja wachten, meteen een gastplek krijgen of helemaal niet kunnen vragen. Dat is opzet: niemand komt jullie clan binnen door de naam in te tikken. Het hele verhaal staat in [Je mensen]({peopleGuide}).',
-        'Je kunt iemand ook met de hand toevoegen via **People → + Add Manually**, en hem met **Add member** op de **Sign-ups**-pagina van het event namens zichzelf inschrijven wanneer hij de site niet kan bereiken.',
+        'Inloggen, een personage koppelen of met de plugin spelen zet nooit iemand op de ledenlijst. Als de plugin iemand in-game in je clan ziet spelen die nog niet op de lijst staat, maakt hij een aanvraag aan; iedereen kan vragen met **Apply** op je clanpagina. Staf beantwoordt aanvragen onder **Manage members → Joining**, en de **Guests**-instellingen daar bepalen of mensen op een ja wachten, meteen een gastplek krijgen of helemaal niet kunnen vragen. Dat is bewust: niemand komt in je clan door zijn naam in te typen. Het hele plaatje staat in [Your people]({peopleGuide}).',
+        'Je kunt iemand ook met de hand toevoegen via **Manage members → + Add Manually**, en hem namens hem inschrijven voor een event met **Add member** op de **Sign-ups**-pagina van het event, als hij de site niet kan bereiken.',
       ],
     },
 
@@ -1290,7 +1290,7 @@ const nl: PartialGuideDict = {
         showdown: {
           label: 'Showdown',
           blurb:
-            'Vakjes blijven verborgen tot hun geplande moment — stel elke onthulling in op het Tiles-tabblad. Op punten, in DMM All Stars-stijl.',
+            'Tegels blijven verborgen tot hun geplande moment. Stel elke onthultijd in op het tabblad **Board**, bij **Edit**. Puntentelling, in de stijl van DMM All Stars.',
         },
         luckydraw: {
           label: 'Gelukstrekking',
@@ -1320,13 +1320,13 @@ const nl: PartialGuideDict = {
     tiles: {
       title: 'Vul het bord',
       body: [
-        'De **Tiles**-tab van het event is waar een bord een bingo wordt. Elk vakje is één _soort_ taak, en de soort bepaalt waar de plugin op let: een drop, een boss-killcount, skill-XP, een NPC-kill, een tijd halen, een achievement diary, een Combat Achievement, een collection log-ontgrendeling, een PvP-kill, itemwinst of een run zonder doodgaan. Handmatige vakjes — die een mens aan de hand van een screenshot verifieert — zijn ook altijd een optie.',
+        'Het tabblad **Board** van het event, op **Edit** gezet, is waar een board een bingo wordt. Elke tegel is één _soort_ opdracht, en de soort bepaalt waar de plugin op let: een drop, een boss-killcount, skill-XP, een NPC-kill, een getimede clear, een achievement diary, een Combat Achievement, een collection-log-unlock, een PvP-kill, een inventarisgain of een run zonder dood. Handmatige tegels — die een mens vanaf een screenshot controleert — kan er ook altijd zijn.',
         'Voor een vol bord werk je in bulk: exporteer het blad, vul het in een spreadsheet, en importeer het terug. CSV en .xlsx gaan allebei heen en weer, en rijen volgen posities, dus je kunt een heel raster van 25 vakjes met één plakactie herschrijven.',
       ],
       rows: [
         {
           term: 'Moeilijkheidsgraden',
-          body: 'puntenwaarden vertalen naar benoemde banden (easy → elite). Pas de banden aan onder **Clan settings → Rules & scoring → Difficulty & balance** als je clan anders indeelt.',
+          body: 'puntwaarden worden aan benoemde niveaus gekoppeld (easy → elite). Pas de niveaus aan onder **Admin → Settings → Rules & scoring → Difficulty & balance** als je clan anders beoordeelt.',
         },
         {
           term: 'Balanscontrole',
@@ -1698,7 +1698,7 @@ const nl: PartialGuideDict = {
     title: 'Bouw een bord dat zichzelf bijhoudt',
     dek: 'Een vakje is een belofte dat iets zal worden opgemerkt. Dit is wat elke soort werkelijk kan zien, hoe je er tweehonderd schrijft zonder je avond kwijt te raken, en de handvol fouten die stilletjes mislukken — het vakje gaat simpelweg nooit af, en niemand merkt het voor dag vier.',
     facts: [
-      { strong: '15 soorten', rest: 'één per vakje, nooit gemengd' },
+      { strong: 'Eén soort', rest: 'per tegel, en die bepaalt wat telt' },
       { strong: '1000 vakjes', rest: 'per bord, via een spreadsheet' },
       { strong: 'Stilletjes', rest: 'zo mislukt een slecht vakje' },
     ],
@@ -1799,12 +1799,12 @@ const nl: PartialGuideDict = {
     bulk: {
       title: 'Stel ze in bulk op, niet in de browser',
       body: [
-        'Een raster van 25 vakjes bij elkaar klikken gaat prima. Een Point Hunt-bord met 200 taken bij elkaar klikken niet, en het daarna nalezen evenmin. Het Tiles-tabblad heeft daar een heen-en-weer voor.',
+        'Een raster van 25 tegels aanklikken kan prima. Een Point Hunt-board van 200 opdrachten aanklikken kan niet, en het achteraf nalezen ook niet. **Edit** op het tabblad Board heeft een heen-en-weer-route die precies hiervoor is gemaakt.',
       ],
       steps: [
-        '**Tiles** tab → **Add tiles** → **Download spreadsheet** op het event. Je krijgt een .xlsx van het bord zoals het nu is, met keuzelijsten, de itemlijst en de kolomuitleg op eigen bladen.',
+        '**Board**-tabblad → **Edit** → **Add tiles** → **Download spreadsheet** bij het event. Je krijgt een .xlsx van het board zoals het nu is, met keuzelijsten, de itemlijst en de kolominstructies op eigen tabbladen.',
         'Bewerk het. Eén rij per vakje; de rijvolgorde is de vakjesvolgorde.',
-        '**Upload CSV / Excel** op hetzelfde tabblad. Alleen het blad **Tiles** wordt gelezen.',
+        '**Upload CSV or Excel** op dezelfde plek. Alleen het **Tiles**-blad wordt gelezen.',
       ],
       rules: [
         {
@@ -1871,7 +1871,7 @@ const nl: PartialGuideDict = {
       body: [
         'Op een bord op punten draagt elk vakje zijn eigen waarde, en die waarden vertalen naar benoemde moeilijkheidsbanden — easy tot elite — die je onder **Rules & scoring** kunt aanpassen als je clan anders indeelt. De band is wat spelers lezen; het getal is wat telt.',
         'Markeer een vakje als **optional** en het telt niet meer mee in het totaal van het bord — zo voeg je stretchdoelen toe zonder een blackout onmogelijk te maken.',
-        'Als het bord vol is, draai dan de **balanscontrole** vanaf het Tiles-tabblad. Die kijkt naar de structuur en de spreiding van werk en vertelt je waar het bord scheef ligt — een categorie die niemand kan afmaken, een band die per uur veel meer waard is dan zijn buren — voordat spelers die dingen voor je vinden en eromheen spelen.',
+        'Als het board vol is, draai je de **balance auditor** vanuit het Board-tabblad, bij **Edit**. Hij controleert de structuur en de verdeling van de inspanning en laat zien waar het board scheef hangt — een categorie die niemand kan afmaken, een niveau dat per uur veel meer oplevert dan zijn buren — voordat spelers die dingen voor je ontdekken en eromheen spelen.',
       ],
     },
 
@@ -1935,7 +1935,7 @@ const nl: PartialGuideDict = {
       intro:
         'Op een tegelrace-board bouw je een baan in plaats van een raster. Tegels liggen op genummerde stappen, en een team beweegt er langs.',
       body: [
-        'Open **Tiles** en gebruik de sectie **Route**. Kies een sjabloon (**Diamond** is de standaard), voeg je vakjes toe aan de stappen en druk op **Save roads**. Elk vakje dat je koppelt moet op de volgende stap liggen.',
+        'Open het **Board**-tabblad in **Edit** en gebruik de sectie **Route**. Kies een sjabloon (**Diamond** is de standaard), voeg je tegels toe aan de stappen en druk op **Save roads**. Elke tegel die je koppelt moet op de volgende stap staan.',
         'Wegen kunnen splitsen en samenkomen, maar er is één finish. Bij een splitsing kies je of het afronden van een tegel de weg bepaalt, of dat de captain die kiest en vastzet. De volledige lijst met keuzes, en wat spelers zien, staat in [Formats, and how tiles open]({formatsGuide}).',
       ],
     },
@@ -2062,12 +2062,12 @@ const nl: PartialGuideDict = {
   formats: {
     metaTitle: 'Formats, en hoe vakjes opengaan — Anvil',
     metaDescription:
-      'De zeven eventformats, de vijf manieren waarop vakjes kunnen opengaan, en de puntenmodifiers — wat elk daarvan doet met hoe een event aanvoelt.',
+      'Elk eventformaat, de vijf manieren waarop tegels kunnen openen en de puntenmodificatoren — wat elk ervan doet met hoe een event aanvoelt om te spelen.',
     eyebrow: 'Anvil · voor de clanstaf',
     title: 'Formats, en hoe vakjes opengaan',
     dek: 'Twee keuzes bepalen een event sterker dan welk vakje erin dan ook: welke vorm het bord heeft, en hoe vakjes speelbaar worden. Ze staan los van elkaar — elk format kan elke onthullingsregel gebruiken — en samen zijn ze het verschil tussen een week ploeteren en een race op één avond.',
     facts: [
-      { strong: '7 formats', rest: 'de vorm van het bord' },
+      { strong: 'Elk formaat', rest: 'de vorm van het bord' },
       { strong: '5 regels', rest: 'hoe vakjes opengaan' },
       { strong: '3 modifiers', rest: 'wat een voltooiing waard is' },
     ],
@@ -2080,7 +2080,7 @@ const nl: PartialGuideDict = {
         'Het format bepaalt hoe het bord scoort en wat het aanmaakformulier je daarna vraagt. Al het andere op deze pagina bouwt daarop.',
       note: {
         tag: 'Vast raster of takenlijst',
-        body: 'Een **klassiek** bord is een echt vierkant, dus “N is 5” betekent precies 25 vakjes en dat aantal kan nooit veranderen. Al het andere is een takenlijst van willekeurige lengte, en dat is ook het enige soort bord dat een spreadsheetimport kan laten groeien. Wil je honderd taken genereren, dan valt die keuze hier.',
+        body: 'Een **klassiek** board is een vast raster, vierkant of een andere vorm, dus de grootte wordt bepaald door de vorm die je kiest. Al het andere is een takenlijst van willekeurige lengte, en dat is ook het enige soort board dat een bulkimport uit een spreadsheet kan laten groeien. Als je honderd taken genereert, wordt die keuze hier gemaakt.',
       },
     },
 
@@ -2095,7 +2095,7 @@ const nl: PartialGuideDict = {
         },
         {
           term: 'Gepland',
-          body: 'elk vakje draagt zijn eigen onthullingstijd, ingesteld op het Tiles-tabblad, en gaat live wanneer die tijd verstrijkt. Een “vakje van het uur”-bord: het bepaalt het tempo voor je en vraagt dat de tijden vooraf worden ingevuld.',
+          body: 'elke tegel heeft zijn eigen onthultijd, ingesteld op het tabblad **Board** bij **Edit**, en wordt live zodra die tijd verstrijkt. Een tegel-per-uur-board: die bepaalt het tempo voor je en vereist dat de tijden vooraf zijn ingevuld.',
         },
         {
           term: 'Interval',
@@ -2184,7 +2184,7 @@ const nl: PartialGuideDict = {
         },
       ],
       steps: [
-        'Open de **Tiles**-pagina van het event en zoek **Route**.',
+        'Open het **Board**-tabblad van het event, zet het op **Edit** en zoek **Route**.',
         'Kies een **Route template** en druk op **Apply template**. **Diamond** is de standaard: één start, twee wegen, één finish. **Two roads**, **Braid**, **Straight line** en **Free** (zonder koppelingen) zijn er ook.',
         'Kies **How a team’s road is set at a fork**: op prestatie, of kiezen en vastzetten.',
         'Voeg stappen toe of verplaats ze met **+ Empty step before**, **Move step earlier/later** en **Remove step**, en druk daarna op **Save roads**.',
@@ -2208,12 +2208,12 @@ const nl: PartialGuideDict = {
       { strong: '1 rij', rest: 'per persoon die betaald krijgt' },
     ],
     footnote:
-      'Inleg en uitbetalingen zijn het terrein van de penningmeester. Een penningmeester kan alles wat een moderator kan, plus dit; een gewone moderator ziet de inlegpagina’s helemaal niet.',
+      'Inleggeld en uitbetalingen zijn het werkterrein van de penningmeester en staan op de **Coffer**-pagina van de clan. Een penningmeester kan alles wat een moderator kan, plus dit; een gewone moderator ziet de kostentools helemaal niet.',
 
     set: {
       title: 'De inleg instellen',
       body: [
-        'De inleg hangt aan het event, ingesteld bij het aanmaken of bewerkt via het **Sign-ups**-tabblad. Helemaal geen inleg is een prima antwoord — heel wat events draaien op alleen een pot die de organisator zelf heeft ingelegd.',
+        'Het inschrijfgeld hoort bij het event, ingesteld bij het maken of later gewijzigd onder **Settings** → **Sign-ups and prizes** → **Entry fee** van het event. Een inschrijfgeld van niets is een prima antwoord — veel events draaien puur op een pot die de host toevoegt.',
         'Twee instellingen bepalen wat de inleg werkelijk betekent, en ze worden makkelijk overgeslagen:',
       ],
       rows: [
@@ -2241,7 +2241,7 @@ const nl: PartialGuideDict = {
       body: [
         'Inleg wordt geïnd zoals jullie clan sowieso al geld int — in het spel, op Discord, hoe jullie het ook doen. Anvils werk begint op het moment dat het binnenkomt: iemand met stafttoegang markeert het als **betaald**, en dat legt vast wie zegt het te hebben ontvangen, en wanneer.',
         'Spelers hebben ook een stem. Een lid kan melden aan wie hij betaalde en er een schermafbeelding bij hangen, en dat is wat “ik heb echt betaald” tot een vastlegging met twee kanten maakt. Wanneer de melding van de speler en de bewering van de inner verschillende mensen noemen, is dat een geschil dat de site je kan tonen in plaats van een dat je midden in een ruzie ontdekt.',
-        'Achter mensen aan zitten is één knop: **Remind unpaid** bij Admin → **Fees** stuurt een Discord-DM naar iedereen bij dat event die nog moet betalen.',
+        'Opvolgen gaat met één knop. Elk board dat nog inschrijfgeld vasthoudt verschijnt onder **Needs you** op de **Coffer**-pagina, en **Remind unpaid** daar stuurt een Discord-DM naar iedereen bij dat event die nog niet heeft betaald. Als het event klaar is, rekent **Close out** af wat is opgehaald en schrijft af wat nooit is binnengekomen.',
       ],
       note: {
         tag: 'Het bewijs wordt met opzet verwijderd',
@@ -2253,7 +2253,7 @@ const nl: PartialGuideDict = {
       title: 'De tweede handtekening',
       body: [
         'Inleg staat op **geïnd** tot een _ander_ staflid bevestigt dat hij is aangekomen. Wie het geld heeft aangenomen kan niet ook degene zijn die tekent dat het is aangekomen — dat is de hele controle, en daarom weigert de site de eigen bevestiging van een inner in plaats van er alleen van af te raden.',
-        'Hoeveel handtekeningen een inleg vraagt is een claninstelling (**Clan settings → Rules & scoring → Fee sign-off**), van nul tot vijf. Nul bestaat om een echte reden: in een clan waar de penningmeester _de_ eigenaar is, is er niemand anders om te tekenen, en “34 inlegposten wachten op een tweede handtekening” wordt een rij die nooit leeg kan en permanent het luidste op het dashboard. Bij nul **is** het als betaald markeren de handtekening.',
+        'Hoeveel handtekeningen een bijdrage nodig heeft is een clan-instelling (**Admin → Settings → Rules & scoring → Fee sign-off**), van nul tot vijf. Nul bestaat om een goede reden: in een clan waarin de penningmeester _de_ owner is, is er niemand anders om te tekenen, en “34 bijdragen wachten op een tweede handtekening” zou een wachtrij worden die nooit leeg raakt en voorgoed het luidste ding op het dashboard. Bij nul is een bijdrage als betaald markeren **de** goedkeuring.',
         'Zet hem op één — de standaard — als jullie met z’n tweeën zijn. Zet hem op nul als dat eerlijk gezegd niet zo is, en hoger alleen als je clan zowel de mensen als de reden heeft.',
       ],
     },
@@ -2303,31 +2303,31 @@ const nl: PartialGuideDict = {
     title: 'De clankas',
     dek: 'De meeste clans bewaren hun gp op iemands bank en hun boekhouding in iemands hoofd. De kas is één pot met een regel voor elke beweging — wie hem gaf, waaraan hij beloofd is, en wie hem daadwerkelijk stuurde.',
     facts: [
-      { strong: '3 getallen', rest: 'in kas, vastgelegd, vrij te beloven' },
+      { strong: '3 getallen', rest: 'vrij om toe te zeggen, gewonnen maar nog niet verstuurd, vastgehouden' },
       { strong: '3 uitgangen', rest: 'weekcompetities, missievakjes, de pot van een bord' },
       { strong: 'Penningmeester', rest: 'of admin — nooit rang alleen' },
     ],
     footnote:
-      'Alles hier staat onder Admin → **Coffer**, behalve de prijsladders, die staan bij datgene waarvoor betaald wordt. De publieke helft is `/coffer`: het saldo, de grootste gevers en de recente bewegingen, voor de leden.',
+      'Alles staat op één pagina, **Coffer** in het menu, behalve de prijsladders, die bij de prijs zelf horen. Leden zien dezelfde pagina zonder de staftools: het saldo, de grootste donateurs en de bewegingen, en een knop **I donated**. Penningmeesters en admins krijgen daarnaast kaarten voor **This month**, **Pot over 12 weeks** en **Runway**, een lijst **Needs you** (donaties om te bevestigen, prijzen om te versturen, boards die nog inschrijfgeld vasthouden), één grootboek met de filters **All**, **In**, **Out** en **Waiting**, en zijpanelen voor **Record a donation**, **Correct the pot** en **Settings**.',
 
     what: {
       title: 'Wat het is',
       body: [
         'Een grootboek, geen portemonnee. Anvil houdt jullie gp nooit vast — het blijft waar de clan het al bewaart — dus de kas is de vastlegging van wat binnenkwam, wat beloofd is en wat er daadwerkelijk is overhandigd. Het nut zit erin dat de belofte en de betaling twee verschillende regels zijn.',
-        'De pagina begint met drie getallen, en het zijn er drie omdat ze drie verschillende vragen beantwoorden:',
+        'De pagina opent met de pot: één groot getal en een balk die hem in twee splitst. Het zijn drie getallen omdat ze drie verschillende vragen beantwoorden:',
       ],
       rows: [
         {
-          term: 'Confirmed total',
+          term: 'Vastgehouden',
           body: 'goedgekeurde donaties en correcties. Wat de clan gekregen heeft, min wat ze heeft afgeschreven.',
         },
         {
-          term: 'Promised',
+          term: 'Gewonnen, nog niet verstuurd',
           body: 'gp waar een prijs aanspraak op maakt — gewonnen maar nog niet verstuurd, plus een pot die voor een bord opzij is gezet. Bestemd, ook al staat het nog op iemands bank.',
         },
         {
-          term: 'Available',
-          body: 'Confirmed total min Promised. Het enige getal waar een nieuwe prijs tegen wordt gecontroleerd, want het alternatief is dezelfde 50m aan twee winnaars beloven terwijl de penningmeester slaapt.',
+          term: 'Vrij om toe te zeggen',
+          body: 'wat vastgehouden wordt min wat gewonnen is maar nog niet verstuurd. Het grote getal op de pagina. Het enige getal waartegen een nieuwe prijs wordt gecontroleerd, want het alternatief is dezelfde 50m beloven aan twee winnaars terwijl een penningmeester slaapt.',
         },
       ],
       note: {
@@ -2340,21 +2340,21 @@ const nl: PartialGuideDict = {
       title: 'Gp binnenkrijgen',
       body: [
         'De RuneLite-plugin regelt de gewone route automatisch: open de Clan Coffer in het spel en Anvil legt stortingen en opnames vast aan de hand van het echte muntensaldo. De eerste blik is alleen een nulmeting — hij doet nooit alsof degene die hem opende alles gedoneerd heeft wat er al in zat.',
-        'Handmatige vastleggingen blijven voor alles wat gebeurde terwijl niemand de plugin open had. Een lid meldt zijn eigen donatie via `/coffer` en die wacht tot de staf hem gelooft; een penningmeester legt er een vast die al binnen is, en dat hij hem intikt **is** de goedkeuring.',
+        'Handmatige registraties blijven voor alles wat gebeurde terwijl niemand de plugin open had. Een lid meldt zijn eigen donatie met **I donated** op de Coffer-pagina en wacht tot staf het gelooft; een penningmeester registreert er een die al binnen is, en zijn invoer **is** de goedkeuring.',
         'Hoe dan ook wordt hij aan een **persoon** toegeschreven. Dat weegt zwaarder dan het klinkt: de lijst met grootste gevers op de publieke pagina is het enige bedankje dat de meeste gevers ooit krijgen, en gp dat binnenkomt als "de clan" bedankt niemand.',
       ],
       rows: [
         {
           term: 'Open de kas in het spel',
-          body: 'met Anvil ingeschakeld en ingelogd (Profile sync → **Sync Clan Coffer** staat standaard aan). Een bijpassend spelbericht schrijft je eigen storting of opname aan jou toe; veranderingen die pas na een onderbreking gezien worden, worden verrekend zonder de waarnemer te noemen. Admin → Coffer toont het laatst geziene fysieke bedrag en wanneer dat gezien is.',
+          body: 'met Anvil aan en ingelogd (Profile sync → **Sync Clan Coffer** staat standaard aan). Een passend spelbericht schrijft je eigen storting of coffer-naar-bank-overboeking aan jou toe; wijzigingen na een gat worden verwerkt zonder de waarnemer te noemen. Een overboeking naar je bank blijft in het Anvil-saldo staan tot staf een echte uitbetaling of uitgave registreert. De Coffer-pagina toont staf het laatste bedrag in het spel en wanneer het is gezien.',
         },
         {
           term: 'Een lid meldt er een',
-          body: 'via de publieke kaspagina, met een schermafbeelding als die er is. Hij komt binnen als wachtend en verschijnt in je wachtrij. Goedkeuren is wat er echt geld van maakt.',
+          body: 'met **I donated** op de Coffer-pagina. Het komt in behandeling te staan en verschijnt onder **Needs you**. Bevestigen is wat het echt geld maakt.',
         },
         {
           term: 'Jij legt er een vast',
-          body: 'Admin → Coffer → **Record a donation**. Zoek in de ledenlijst wie hem gaf, zet een bedrag naast de naam, klaar. Gasten kunnen ook worden toegeschreven — wie geen volwaardig lid is, kan best hebben bijgedragen.',
+          body: '**Record a donation** bovenaan de Coffer-pagina opent een zijpaneel. Zoek in de ledenlijst wie het gaf, zet een bedrag bij zijn naam, klaar. Gasten kunnen ook worden gecrediteerd — iemand die geen volwaardig lid is, kan toch in de pot hebben betaald.',
         },
         {
           term: 'Meerdere samen',
@@ -2400,7 +2400,7 @@ const nl: PartialGuideDict = {
         },
         {
           term: 'Een moderator',
-          body: 'niets daarvan. Ze zien de kaspagina helemaal niet — geld ophalen is het werk van de penningmeester, en rang alleen heeft dat recht nooit gegeven.',
+          body: 'niets daarvan. Ze zien de Coffer-pagina zoals een lid dat ziet, zonder staftools. Geld innen is het werk van de penningmeester, en rang alleen heeft dat nooit gegeven.',
         },
         {
           term: 'Een bordpenningmeester',
@@ -2413,7 +2413,7 @@ const nl: PartialGuideDict = {
       ],
       note: {
         tag: 'Vertel het de clan, in een kanaal',
-        body: 'Richt het **Coffer ledger** onder Admin → Discord → What goes where → **Staff only** op een Discord-kanaal, dan wordt elke beweging geplaatst met het saldo dat ze achterlaat. Het is de enige feed zonder terugval: laat hem leeg en er wordt nergens iets over het geld geplaatst. Zie [Anvil in Discord]({discordGuide}).',
+        body: 'Koppel het **Coffer ledger** aan een Discord-kanaal onder Admin → Settings → Discord → What goes where → **Staff only** en elke beweging plaatst het saldo dat erna overblijft. Het is de enige feed zonder terugvaloptie: laat je hem leeg, dan wordt er nergens iets over het geld geplaatst. Zie [Anvil in Discord]({discordGuide}).',
       },
     },
 
@@ -2657,7 +2657,7 @@ const nl: PartialGuideDict = {
       rows: [
         {
           term: 'Geen Anvil-commando’s in de lijst',
-          body: 'de bot is uitgenodigd zonder zijn commando’s — dat is een losse permissie, en oudere uitnodigingslinks vroegen er maar één. Een admin gebruikt opnieuw **Invite / re-invite the bot** via Admin → Discord → **Connection**. Dat schopt de bot er niet uit en zet niets terug. Nieuw toegevoegde commando’s kunnen tot een uur nodig hebben om te verschijnen.',
+          body: 'de bot is uitgenodigd zonder zijn commando’s — dat is een apart recht, en oudere uitnodigingslinks vroegen er maar om één. Een admin draait **Invite / re-invite the bot** opnieuw vanuit Admin → Settings → Discord → **Connection**. Dit gooit de bot niet eruit en zet niets terug. Nieuw toegevoegde commando’s kunnen tot een uur duren voordat ze verschijnen.',
         },
         {
           term: '"The application did not respond"',
@@ -3221,7 +3221,7 @@ const nl: PartialGuideDict = {
     on: {
       title: 'Zet Streaming aan',
       body: [
-        'Ga naar Admin → **Clan settings** → **Profile** en zet **Streaming** aan.',
+        'Ga naar Admin → **Settings** → **Profile** en zet **Streaming** aan.',
         'Alleen een openbare clan kan streamen. Kijkers moeten je eventpagina kunnen openen, en een privéclan verbergt die. Een clan met Streaming aan kan niet privé worden totdat je het uitzet.',
         'Staat het aan, koppel dan direct eronder je Twitch-, YouTube- of Kick-kanaal.',
       ],
@@ -3241,7 +3241,7 @@ const nl: PartialGuideDict = {
       body: [
         'Een kijker die meedoet, is een **event player**. Die speelt alleen dat ene event.',
         'Het zijn geen clanleden en ook geen gasten. Ze komen nooit op je clanlijst te staan en krijgen geen rang.',
-        'Alle mensen die zo zijn meegedaan, zie je onder **People** → **Past viewers**.',
+        'Je ziet iedereen die zo is binnengekomen onder **Manage members** → **Past viewers**.',
         'Een vaste kijker die je wilt houden? **Make guest** op hun rij maakt er een clangast van, zodat ze mee kunnen doen aan elk van je events die voor gasten openstaan, niet alleen dit ene. **Make a guest a viewer again** maakt van een gast weer een kijker van één event.',
       ],
     },
@@ -3250,7 +3250,7 @@ const nl: PartialGuideDict = {
       title: 'Je streamtools',
       body: [
         'De streamertools werken hetzelfde als in een creator-space: geverifieerde kanaallinks, **Who can join?**-controles, de OBS-overlay en `!join` in de chat.',
-        'De overlaylinks voor een clanevent staan in de **Settings** van het event → **Stream** → **Stream overlay**. `!join` en het overlayteken staan onder **Clan settings** → **Profile** → **Streaming**.',
+        'De overlaylinks voor een clanevent staan bij het event onder **Settings** → **Stream** → **Stream overlay**. `!join` en de overlaymarkering staan onder Admin → **Settings** → **Profile** → **Streaming**.',
         'De [creatorgids]({creatorsGuide}) legt elk ervan stap voor stap uit.',
         'Stream-highlights werken hier ook: is Twitch of YouTube gekoppeld, dan clipt Anvil de grote momenten van events die open zijn voor kijkers. `!join` in de Kick-chat heeft een eigen schakelaar in het vak **Kick channel**.',
       ],
@@ -3282,14 +3282,14 @@ const nl: PartialGuideDict = {
       'Waar de ledenlijst van een Anvil-clan vandaan komt, wat Members, Guests, Roster only, Departed en Quiet betekenen, hoe joinverzoeken en Needs review werken, de drie instellingen onder Who can join, en iemand verwijderen of verbannen.',
     eyebrow: 'Anvil · voor clanstaf',
     title: 'Je mensen: ledenlijst, gasten en wie mag joinen',
-    dek: 'Iedereen onder Admin → **People** is daar op een van vier manieren gekomen: de clanlijst in het spel noemde hem, de staf keurde hem goed, de clan laat iedereen toe, of iemand voegde hem met de hand toe. Zo werkt elke route, dit vertelt het Roster-tabblad je, en dit controleer je als iemand op de verkeerde plek staat.',
+    dek: 'Iedereen onder Admin → **Manage members** kwam op een van vier manieren binnen: de clanlijst in het spel noemde ze, staf keurde ze goed, de clan laat iedereen toe, of iemand voegde ze met de hand toe. Dit is hoe elk werkt, wat het tabblad Roster je vertelt en wat je moet controleren als iemand op de verkeerde plek staat.',
     facts: [
       { strong: 'Ledenlijst in het spel', rest: 'de enige automatische manier om lid te worden' },
       { strong: 'Inloggen', rest: 'zet nooit iemand op de ledenlijst' },
       { strong: 'Twee wachtrijen', rest: 'op twee verschillende tabbladen' },
     ],
     footnote:
-      'Alles hier staat onder Admin → **People**. Roster en Needs review zijn werk voor moderators. **Who can join** en **Staff & roles** zijn tabbladen alleen voor admins. Wie wat mag in de hele adminomgeving staat in [Stafrollen: wie mag wat]({staffGuide}).',
+      'Alles hier staat onder Admin → **Manage members**. Roster, Joining en de punten op **Ranks & points** zijn moderatorwerk. De **Guests**-instellingen bij Joining, de rangopwaarderingen en rangregels op **Ranks & points**, en **Staff & roles** zijn alleen voor admins. Wie wat mag in het hele admingebied, staat in [Staff roles: who can do what]({staffGuide}).',
 
     roster: {
       title: 'Waar de ledenlijst vandaan komt',
@@ -3338,7 +3338,7 @@ const nl: PartialGuideDict = {
         'De kolom **Source** zegt hoe elke plek begon: **Clan sync**, **Added manually** of **Applied or self-reported**. **Last played** komt van de plugin, niet van de synchronisatie van de ledenlijst.',
       note: {
         tag: 'Rang en rol zijn twee verschillende dingen',
-        body: 'De twee keuzelijsten naast de chips filteren op rang in het spel en op rol op de site. De rang is wat het spel doorgeeft. De rol op de site stelt een admin in onder **Staff & roles**. Het een stelt nooit het ander in.',
+        body: 'De twee keuzelijsten naast de chips filteren op rang in het spel en op sitegebruikerrol. De rang is wat het spel doorgeeft. De sitegebruikerrol wordt door een admin ingesteld onder **Staff & roles**, of door een regel onder **Ranks & points** → **Roles from in-game ranks**. Een regel kan iedereen met een bepaalde rang in het spel een sitegebruikerrol geven, automatisch of als suggestie die een admin goedkeurt. Automatische rollen worden ingetrokken als de rang daalt of de persoon vertrekt. Met de hand gegeven rollen worden nooit door een regel gewijzigd, en geen enkele regel maakt iemand owner.',
       },
     },
 
@@ -3465,7 +3465,7 @@ const nl: PartialGuideDict = {
       'De clanrollen op Anvil (eigenaar, admin, penningmeester, moderator, lid), waar elke rol bij kan, hoe je iemand moderator maakt, wie welke rol mag geven, en de taken voor één event.',
     eyebrow: 'Anvil · voor eigenaars en admins',
     title: 'Stafrollen: wie mag wat',
-    dek: 'Vijf rollen, per clan ingesteld onder Admin → People → **Staff & roles**. Een rol hier geeft niets in een andere clan, en niemand kan een rol geven die gelijk aan of hoger dan zijn eigen rol is. Deze pagina is de hele kaart: waar elke rol bij kan, hoe je er een geeft, en de taken voor één event.',
+    dek: 'Vijf rollen, per clan ingesteld onder Admin → Manage members → **Staff & roles**. Een rol hier geeft niets in een andere clan, en niemand kan een rol gelijk aan of hoger dan de eigen rol uitdelen. Deze pagina is de volledige kaart: wat elke rol bereikt, hoe je er een uitdeelt en de taken die één event dekken.',
     facts: [
       { strong: 'Per clan', rest: 'een rol hier betekent elders niets' },
       { strong: 'Onder je eigen rol', rest: 'is alles wat je kunt geven' },
@@ -3500,7 +3500,7 @@ const nl: PartialGuideDict = {
         },
       ],
       outro:
-        'Onder de rol op Staff & roles staan twee vakjes, voor iedereen onder admin, gewone leden inbegrepen. **Can build bingo boards** opent het Tiles-tabblad van elk bord en de Task library. **Can write guides** laat ze de handleidingen van de clan schrijven. Admins hebben ze allebei al.',
+        'Onder de rol op **Staff & roles** staan twee vakjes, voor iedereen onder admin, ook gewone leden. **Can build bingo boards** opent **Edit** op het Board-tabblad van elk board, en de taakbibliotheek. **Can write guides** laat ze de gidsen van de clan schrijven. Admins hebben beide al.',
     },
 
     assign: {
@@ -3508,13 +3508,13 @@ const nl: PartialGuideDict = {
       intro:
         'Hij moet met Discord hebben ingelogd en een character hebben gekoppeld dat op jullie ledenlijst staat, als lid of als gast. Dan:',
       steps: [
-        'Open Admin → **People** → **Staff & roles**.',
+        'Open Admin → **Manage members** → **Staff & roles**.',
         'De lijst opent op **Staff**. Schakel naar **Members** of **All accounts** en zoek op zijn naam.',
         'Kies in de kolom **Role** voor **Moderator: newcomers, roster, sign-ups, proofs**. Het wordt meteen opgeslagen als je kiest.',
         'Moet hij ook borden bouwen, vink dan **Can build bingo boards** aan.',
       ],
       outro:
-        'Nog niet ingelogd? Zoek zijn character op het tabblad **Roster**, open het menu en kies **Set role**. Dat slaat de rol op bij het character. Hij krijgt hem de eerste keer dat hij inlogt en het koppelt, of, als hij bij Needs review wacht, zodra een moderator hem goedkeurt.',
+        'Nog niet ingelogd? Zoek hun personage op het tabblad **Roster**, open het menu en kies **Set role**. Dat slaat de rol op het personage op. Ze krijgen hem bij de eerste keer inloggen en koppelen, of, als ze op Joining wachten, zodra een moderator ze goedkeurt. Je kunt ook in-game rangen sitegebruikerrollen laten uitdelen. Onder **Ranks & points** → **Roles from in-game ranks** kan een regel zoals “als de rang Captain of hoger is” een **Role on Anvil** instellen, ofwel **Give it automatically** ofwel **Ask me first**. Automatische rollen worden ingetrokken als de rang daalt of de persoon vertrekt, met de hand gegeven rollen worden nooit gewijzigd, en geen enkele regel maakt iemand owner.',
       note: {
         tag: 'Het weer afnemen',
         body: 'Zet de rol terug op **Member**. Iemands rol wijzigen haalt ook alle bordtaken weg die hij op de borden van deze clan had (zie stap 5), dus voeg die daarna opnieuw toe als hij ze moet houden.',
@@ -3573,7 +3573,7 @@ const nl: PartialGuideDict = {
         { area: 'Inleg: bevestigen (de tweede handtekening)', cells: ['Ja', 'Ja', 'Nee', 'Nee', 'Nee'] },
         { area: 'Discord-instellingen', cells: ['Ja', 'Ja', 'Nee', 'Nee', 'Nee'] },
         { area: 'Posten op Discord', cells: ['Ja', 'Ja', 'Nee', 'Nee', 'Nee'] },
-        { area: 'Claninstellingen: Profile, Features, Rules & scoring, Boosts', cells: ['Ja', 'Ja', 'Nee', 'Nee', 'Nee'] },
+        { area: 'Settings: Profile, Features, Rules & scoring, Boosts', cells: ['Ja', 'Ja', 'Nee', 'Nee', 'Nee'] },
         { area: 'Abonnement en facturatie', cells: ['Ja', 'Ja', 'Nee', 'Nee', 'Nee'] },
         { area: 'Handleidingen', cells: ['Schrijven', 'Schrijven', 'Lezen; schrijven indien aangevinkt', 'Lezen; schrijven indien aangevinkt', 'Schrijven indien aangevinkt'] },
         { area: 'Activiteitenlog', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nee'] },
@@ -3628,7 +3628,7 @@ const nl: PartialGuideDict = {
         },
         {
           term: 'Geld vraagt om twee mensen',
-          body: 'moet inleg worden bevestigd, dan moet die bevestiging komen van een andere admin dan degene die hem als geïnd markeerde. Hoeveel bevestigingen inleg nodig heeft, van nul tot vijf, stel je in onder **Clan settings** → **Rules & scoring** → **Fee sign-off**. Een admin die als enige met geld werkt, kan inleg toch afsluiten, met een aparte knop.',
+          body: 'wanneer een bijdrage bevestigd moet worden, moet de bevestiging komen van een admin die niet degene is die hem als geïnd heeft gemarkeerd. Hoeveel bevestigingen een bijdrage nodig heeft, van nul tot vijf, wordt ingesteld onder Admin → **Settings** → **Rules & scoring** → **Fee sign-off**. Een admin die als enige met geld bezig is, kan een bijdrage toch geforceerd sluiten, met een aparte knop.',
         },
         {
           term: 'Wat een moderator niet kan',
@@ -3647,7 +3647,7 @@ const nl: PartialGuideDict = {
     log: {
       title: 'Het activiteitenlogboek',
       body: [
-        '**Activity log** in het admin-menu toont de nieuwste 200 wijzigingen, en elk stafflid kan het lezen: aanmeldingen, vertrekken, hernoemingen en verificaties, eigendomsoverdrachten, aangewezen en ingetrokken captains, aanmeldingen goedgekeurd of afgewezen, kosten bevestigd, functies aan- of uitgezet en instellingen gewijzigd. **Filter by event type** beperkt het overzicht.',
+        '**Activity log**, een tabblad onder **Settings**, toont de nieuwste 200 wijzigingen, en elk staflid kan hem lezen: aansluitingen, vertrekken, hernoemingen en verificaties, eigendomsoverdrachten, aangewezen en verwijderde captains, goedgekeurde of afgewezen inschrijvingen, bevestigde bijdragen, aan- en uitgezette functies en gewijzigde instellingen. **Filter by event type** beperkt de lijst.',
         'Hier worden ook dubbelen opgeruimd. **Merge two members** voegt een dubbel toe aan het echte lid, en **Suspected renames** toont naamswijzigingen die Anvil voor je heeft gezien, om te bevestigen of af te wijzen.',
       ],
     },
@@ -4104,7 +4104,7 @@ const nl: PartialGuideDict = {
       { strong: 'Eén keer per week', rest: 'kan een boost verhuizen' },
     ],
     footnote:
-      'Leden plaatsen boosts onder **Settings** → **Profile & look** → **Clan boosts**. De clanstaf ziet het level en de opties ervan onder Admin → **Clan settings** → **Boosts**. Voor de Supporter-niveaus zelf, zie [Anvil Supporter: niveaus en voordelen]({supporterGuide}).',
+      'Leden plaatsen boosts onder **Settings** → **Profile & look** → **Clan boosts**. Clanstaf ziet het niveau en de opties onder Admin → **Settings** → **Boosts**. Voor de niveaus zelf, zie [Anvil Supporter: tiers and perks]({supporterGuide}).',
 
     what: {
       title: 'Wie boosts heeft',
@@ -4162,7 +4162,7 @@ const nl: PartialGuideDict = {
         'Leden zien de voortgang op de pagina van de clan, bijvoorbeeld “5 of 8 to Level 2”. Een clan die stijgt, krijgt het nieuwe level meteen.',
       note: {
         tag: 'Een week respijt',
-        body: 'Zakken de boosts onder een level, dan houdt de clan de voordelen van dat level nog 7 dagen. Admin → Clan settings → Boosts toont wanneer ze aflopen. Boosten de leden hem op tijd weer omhoog, dan verandert er niets.',
+        body: 'Zakken de boosts onder een niveau, dan houdt de clan de voordelen van dat niveau 7 dagen. Admin → Settings → Boosts toont wanneer ze aflopen. Als leden op tijd weer boosten, verandert er niets.',
       },
     },
 
@@ -4192,7 +4192,7 @@ const nl: PartialGuideDict = {
     colours: {
       title: 'De naamkleuren van de clan',
       intro:
-        'Vanaf Level 1 draagt de naam van de clan het kleurverloop van Anvil. Eigenaars en admins kunnen hun eigen kiezen onder Admin → **Clan settings** → **Boosts** → **Clan name colours**:',
+        'Vanaf niveau 1 krijgt de naam van de clan Anvils verloop. Owners en admins kunnen er zelf een kiezen onder Admin → **Settings** → **Boosts** → **Clan name colours**:',
       rows: [
         {
           term: 'Eén tot vier kleuren',
@@ -4214,7 +4214,7 @@ const nl: PartialGuideDict = {
     staff: {
       title: 'Voor clanstaf',
       intro:
-        'Admin → **Clan settings** → **Boosts** is voor eigenaars en admins. De staf kan geen boosts plaatsen voor leden; leden plaatsen hun eigen.',
+        'Admin → **Settings** → **Boosts** is voor owners en admins. Staf kan geen boosts voor leden plaatsen; leden plaatsen hun eigen.',
       rows: [
         {
           term: 'Het level',
@@ -4672,7 +4672,7 @@ const nl: PartialGuideDict = {
       "steps": [
         "Zet als admin of hoger in de hostclan **Format** op **Clan vs clan**.",
         "Nodig de andere clans uit via hun adres. Doe dat op het aanmaakformulier, of later op de pagina **Clans** van de wedstrijd.",
-        "De eigenaar of admin van de uitgenodigde clan accepteert of weigert op hun pagina **People** of in de lijst **Events**. Een moderator kan dat niet. Niemand uit die clan wordt ingeschreven totdat die clan accepteert.",
+        "De owner of admin van de uitgenodigde clan accepteert of weigert op hun pagina **Manage members** of de lijst **Events**. Een moderator kan dat niet. Niemand uit die clan wordt ingeschreven tot die accepteert.",
         "Bij acceptatie kiest de clan wie er meedoet: **All members** van de ledenlijst, of **Selected people** die zij zelf kiezen. Dit kan later worden aangepast vanaf dezelfde kaart.",
       ],
       "body": [
@@ -5159,7 +5159,7 @@ const nl: PartialGuideDict = {
         'OBS kan de laatste paar seconden van wat het opneemt bewaren in zijn **Replay Buffer**. Wanneer een van de momenten die je hebt gekozen zich voordoet (een huisdier, een opvallende drop, een level enzovoort), of je drukt op je clip-sneltoets, dan vertelt Anvil Reel OBS om die buffer op te slaan. Anvil plaatst de video daarna in het clipskanaal van je clan of in je eigen webhook.',
         '**Installeer Anvil Reel.** Open in RuneLite de Plugin Hub, zoek naar **Anvil Reel** en klik op **Install**. Klik in het zijpaneel op **Sign in with Discord**. Eenmaal aangemeld haalt het alle clipinstellingen uit je Anvil-instellingen, dus je hoeft niets te plakken. Het neemt ook je sessies en raids op en zendt ze live uit op Anvil, dat is licht voor je verbinding en heeft helemaal geen OBS nodig.',
         '**Zonder aan te melden** doet Anvil Reel alleen OBS-clips: plak één Discord-webhook in de instellingen **Without signing in** en vink de momenten aan die je wilt clippen. Het slaat de clip op en plaatst die zelf in die webhook. Een clip die te groot is voor Discord wordt zonder video geplaatst, met een melding om je OBS-bitrate te verlagen. Opnemen en live vereisen aanmelden.',
-        'Zet het aan in [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) en vink de momenten aan die je wilt. Met **Share my clips with my clan** aan gaan clips naar het clips-kanaal van je clan als die er een heeft. Anders gaan ze naar je eigen webhooks die clips accepteren. Staat geen van beide aan, dan blijven ze op je computer.',
+        'Zet het aan in [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) en vink de momenten aan die je wilt. Met **Share my clips with my clan** aan gaan clips naar het clips-kanaal van je clan als die er een heeft. Anders gaan ze naar je eigen webhooks die clips accepteren. Staat geen van beide aan, dan worden ze opgeslagen in **Your clips** op je Anvil-profiel.',
       ],
     },
     obs: {

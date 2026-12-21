@@ -64,6 +64,9 @@
  * `{"$img": ...}` reference: the client numbers plugins' chat icons (the Anvil plugin's star, tenure badges and chat icon)
  * as they register, so only the recorder knows which picture a number was. Without it, a number past the cache's mod icons
  * and RuneLite's rank icons draws nothing, as before (hud/pluginSprites chatIconRefs).
+ * `poh` (Reel 2026-12, additive): what RuneLite's Player-owned House plugin draws on the minimap (PohOverlay), on change:
+ * [x, y (world, 1/128 tile: the object's centre), {"$img": hash}, ...], each icon shown of the house objects on the player's
+ * plane within its reach, the icon's picture by the same reference as `wsi`. Empty when the plugin is off or none are near.
  * `cp` (Reel 2026-12, additive): chat lines as the chat box drew them where a plugin painted them as drawn (the Anvil
  * plugin's Supporter name colours and badges on a sender, a broadcast's or its own line's painted names), a tick after the
  * line: [type, name, text, drawn name | null, drawn text | null], the line named by its type, name and text as `chat` has

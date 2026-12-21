@@ -242,6 +242,10 @@ export const PLUGIN_CAPABILITIES = [
   // a saved setup's, or 'clear') and answers `armed`; POST /api/plugin/items takes `tripEnd` and
   // answers `armed`. While armed, the plugin asks on a bank close at ANY bank, once per trip.
   'trip-target',
+  // Look up before typing (lib/pluginUi/recruitUi): view 'lookup-home' (mode players | clans; no mode =
+  // Clans for someone in no clan, else Players), and 'clans' with an empty q / 'player' with an empty rsn
+  // answer the same lists. A clan's card carries its recruiting block with "Ask to join on Anvil".
+  'lookup-home',
 ] as const;
 
 /** The `server` block returned to the plugin (and /api/version). */

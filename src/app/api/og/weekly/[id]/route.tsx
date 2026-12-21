@@ -6,8 +6,10 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { weeklyCompetitions } from '@/db/schema';
 import { resolveClanById } from '@/lib/clanContext';
+import { hiddenNamesForViewer } from '@/lib/clanInsider';
+import { maskHiddenNames } from '@/lib/hiscoresMembers';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
-import { ANONYMOUS_VIEWER, competitionReadableBy } from '@/lib/competitionTeamsDb';
+import { ANONYMOUS_VIEWER, competitionReadableBy, racingClans } from '@/lib/competitionTeamsDb';
 import { weeklyMetricLabel } from '@/lib/constants';
 import { momentsForCompetition } from '@/lib/momentsStore';
 import { siteCard, weeklyCard } from '@/lib/ogCard';
@@ -52,7 +54,11 @@ async function load(_request: Request, { params }: { params: Promise<{ id: strin
   const stage = weeklyStatus(comp);
 
   const [participants, clanName] = await Promise.all([getEffectiveParticipants(comp.id), getClanDisplayName(clan.id, clan.name)]);
-  const board = (await competitionBoard(comp, participants)).filter((e) => e.gained > 0);
+  // Drawn for nobody in particular, so as a stranger sees it: names not on Anvil yet (and a banned
+  // owner's) are masked, never dropped (lib/hiscoresMembers maskHiddenNames).
+  const hidden = new Set<string>();
+  for (const c of await racingClans(comp)) for (const k of await hiddenNamesForViewer(c.id, false)) hidden.add(k);
+  const board = maskHiddenNames((await competitionBoard(comp, participants)).filter((e) => e.gained > 0), hidden);
   const name = clanName || clan.name;
 
   // An item hunt draws the item or pet it hunts.

@@ -29,10 +29,12 @@ import { webhookIdOf } from '@/lib/webhookPool';
 import { issueReplayToken } from '@/lib/clipReplay';
 import { lateObsKeeps } from '@/lib/clipRenderRules';
 import { recordingOn } from '@/lib/recordingSwitch';
+import { clipsBucket } from '@/lib/storage';
 
 /**
  * The clips table (lib/clipRules decides, this keeps). A clip is handed to the plugin as a token;
- * only the token's hash is stored, and only a Discord reference once it posts. No video, ever.
+ * only the token's hash is stored, a Discord reference once it posts, and the video in the site's own
+ * storage (lib/clipStorage). A clip with nowhere to post is kept there only ('kept'), on its owner's profile.
  */
 
 /** The clan setting a shared clip posts through. Its own channel only: never the base catch-all. */
@@ -119,9 +121,10 @@ export interface ClipReply {
  * Turn a push's clip-worthy moments into clip orders for the plugin. Moments close to a clip already
  * held fold into it and order nothing new; the rest start clips while the person's allowance
  * (lib/clipRules clipAllowance, by their own Supporter tier) has room. A moment already on one of
- * their clips (a retried push) orders nothing again. With OBS on and no destination the clip is kept
- * as 'local' (token null): the plugin saves it and uploads nothing. With OBS off it is 'replay': only
- * its scene replay, ordered in `replays`.
+ * their clips (a retried push) orders nothing again. With OBS on the clip gets an upload token even with
+ * no destination: the site keeps that video on their profile ('kept', the upload route). Only with no
+ * clip storage on this site as well is it 'local' (token null): the plugin saves it and uploads nothing.
+ * With OBS off it is 'replay': only its scene replay, ordered in `replays`.
  */
 export async function clipsForPush(opts: {
   userId: number;
@@ -148,7 +151,7 @@ export async function clipsForPush(opts: {
       .select({ id: clips.id, saveAt: clips.saveAt, createdAt: clips.createdAt, status: clips.status, removedAt: clips.removedAt, kind: sql<string | null>`${clips.moments}->0->>'kind'` })
       .from(clips)
       // Same clan only: one character's moments never ride into another clan's channel.
-      .where(and(eq(clips.userId, userId), sameClan(clanId), gte(clips.createdAt, since), inArray(clips.status, ['pending', 'posting', 'posted', 'local', 'replay'])));
+      .where(and(eq(clips.userId, userId), sameClan(clanId), gte(clips.createdAt, since), inArray(clips.status, ['pending', 'posting', 'posted', 'kept', 'local', 'replay'])));
     // A retried push resends the same keys: any of this person's clips, in any clan, already holding
     // one is that moment's clip.
     const taken = await tx.execute<{ key: string }>(sql`
@@ -173,7 +176,7 @@ export async function clipsForPush(opts: {
 
     const orders: ClipOrder[] = [];
     const replays: ReplayOrder[] = [];
-    const status = newClipStatus(prefs, dest != null);
+    const status = newClipStatus(prefs, dest != null, clipsBucket() != null);
     for (const c of plan.fresh) {
       const token = status === 'pending' ? randomBytes(24).toString('base64url') : null;
       const [row] = await tx
@@ -250,7 +253,7 @@ export async function claimClipFile(clip: Clip, fileHash: string): Promise<numbe
           eq(clips.userId, clip.userId),
           eq(clips.fileHash, fileHash),
           sameClan(clip.clanId),
-          inArray(clips.status, ['posting', 'posted']),
+          inArray(clips.status, ['posting', 'posted', 'kept']),
           isNull(clips.removedAt),
           gte(clips.createdAt, new Date(Date.now() - SAME_FILE_MS)),
           sql`${clips.id} <> ${clip.id}`,
@@ -314,7 +317,7 @@ export async function settleClip(
   id: number,
   result:
     | { status: 'posted'; destKind: 'clan' | 'personal'; destRef: string; webhookUrl: string; channelId: string | null; messageId: string | null; filename: string }
-    | { status: 'local' | 'failed' | 'pending' },
+    | { status: 'kept' | 'local' | 'failed' | 'pending' },
 ): Promise<void> {
   if (result.status === 'posted') {
     await db
@@ -335,13 +338,13 @@ export async function settleClip(
   await db.update(clips).set({ status: result.status }).where(eq(clips.id, id));
 }
 
-/** A member's posted clips, newest first, for their locker. */
+/** A member's own clips, newest first, for their locker: posted ones and those kept on the site only. */
 export async function postedClipsFor(userId: number, limit = 6): Promise<Clip[]> {
   return db
     .select()
     .from(clips)
-    .where(and(eq(clips.userId, userId), eq(clips.status, 'posted'), isNull(clips.removedAt)))
-    .orderBy(desc(clips.postedAt))
+    .where(and(eq(clips.userId, userId), inArray(clips.status, ['posted', 'kept']), isNull(clips.removedAt)))
+    .orderBy(desc(clips.saveAt))
     .limit(limit);
 }
 

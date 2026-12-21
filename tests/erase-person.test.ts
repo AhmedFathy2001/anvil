@@ -187,10 +187,11 @@ test('the person goes; the clan’s roster seat and event history stay under the
   assert.ok(kept.erasedAt, 'marked as left behind by a deletion');
   const { apexCharacter } = await import('../src/lib/apexProfiles.ts');
   assert.equal(await apexCharacter('ZezimaMain'), null, '/p/ answers not found');
-  // An ordinary unclaimed roster placeholder is still public.
+  // An ordinary unclaimed roster placeholder has no page either, until somebody claims it: it is a
+  // name read from the hiscores, its clan's to see (lib/hiscoresMembers).
   const [stand] = await db.insert(s.players).values({ displayName: 'Plain Placeholder' }).returning();
   await db.insert(s.accounts).values({ playerId: stand.id, rsn: 'Plain Placeholder', rsnNormalized: 'plain placeholder' });
-  assert.ok(await apexCharacter('Plain Placeholder'), 'a placeholder nobody erased keeps its page');
+  assert.equal(await apexCharacter('Plain Placeholder'), null, 'a placeholder nobody claimed has no page');
   // Somebody claiming the RSN later is a new owner, and the page opens again.
   await db.update(s.accounts).set({ claimedAt: new Date().toISOString() }).where(eq(s.accounts.id, p.seated));
   assert.ok(await apexCharacter('ZezimaMain'), 'claimed again: public again');

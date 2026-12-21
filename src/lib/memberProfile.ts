@@ -50,6 +50,8 @@ export interface MemberListRow {
   ehp: number | null;
   ehb: number | null;
   lastSeenAt: string | null;
+  /** On Anvil: a signed-in person claimed this character. False for a roster name read only from the hiscores. */
+  claimed?: boolean;
 }
 
 /**
@@ -84,6 +86,7 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
       kind: clanRoster.kind,
       status: clanRoster.status,
       lastSeenAt: clanRoster.lastSeenInClan,
+      claimedAt: clanRoster.claimedAt,
       overallXp: memberDailyStats.overallXp,
       ehpMilli: memberDailyStats.ehpMilli,
       ehbMilli: memberDailyStats.ehbMilli,
@@ -113,6 +116,7 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
       isGuest: r.kind === 'guest',
       status: r.status,
       lastSeenAt: r.lastSeenAt,
+      claimed: r.claimedAt != null,
       overallXp: r.overallXp ?? null,
       ehp: r.ehpMilli != null ? r.ehpMilli / EFFICIENCY_SCALE : null,
       ehb: r.ehbMilli != null ? r.ehbMilli / EFFICIENCY_SCALE : null,

@@ -2072,13 +2072,13 @@
       "version": "7",
       "when": 1797014800000,
       "tag": "0368_weekly_run_count",
-        "breakpoints": true
-      },
-      {
-        "idx": 363,
-        "version": "7",
-        "when": 1797014900000,
-        "tag": "0369_reel_obs_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 363,
+      "version": "7",
+      "when": 1797014900000,
+      "tag": "0369_reel_obs_status",
       "breakpoints": true
     },
     {
@@ -2191,13 +2191,13 @@
       "version": "7",
       "when": 1797104005000,
       "tag": "0385_clip_poster",
-        "breakpoints": true
-      },
-      {
-        "idx": 380,
-        "version": "7",
-        "when": 1797104006000,
-        "tag": "0386_replay_file_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 380,
+      "version": "7",
+      "when": 1797104006000,
+      "tag": "0386_replay_file_source",
       "breakpoints": true
     },
     {
@@ -2205,6 +2205,27 @@
       "version": "7",
       "when": 1797104007000,
       "tag": "0387_point_hunt_regions",
+      "breakpoints": true
+    },
+    {
+      "idx": 383,
+      "version": "7",
+      "when": 1797104207000,
+      "tag": "0389_content_views",
+      "breakpoints": true
+    },
+    {
+      "idx": 384,
+      "version": "7",
+      "when": 1797104307000,
+      "tag": "0390_hiscores_opt_out",
+      "breakpoints": true
+    },
+    {
+      "idx": 385,
+      "version": "7",
+      "when": 1797104407000,
+      "tag": "0391_recruiting",
       "breakpoints": true
     }
   ]

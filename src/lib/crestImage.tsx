@@ -127,14 +127,30 @@ const oursCache = new Map<string, { at: number; value: Promise<string | null> }>
  * Cached by url and size for an hour. A re-upload gets a new url, so the cache never shows an old
  * logo for longer than the card it's on is cached anyway; a failure is not kept.
  */
+/** Cover `size`, keeping the band `focusY` percent down the picture (and the middle across). First frame only. */
+async function coverAt(sharp: (typeof import('sharp'))['default'], bytes: Buffer, size: { width: number; height: number }, focusY: number) {
+  const meta = await sharp(bytes).metadata();
+  const w = meta.width ?? size.width;
+  const h = meta.pageHeight ?? meta.height ?? size.height;
+  const k = Math.max(size.width / w, size.height / h);
+  const rw = Math.max(size.width, Math.ceil(w * k));
+  const rh = Math.max(size.height, Math.ceil(h * k));
+  const y = Math.min(100, Math.max(0, focusY));
+  return sharp(bytes)
+    .resize(rw, rh)
+    .extract({ left: Math.floor((rw - size.width) / 2), top: Math.round(((rh - size.height) * y) / 100), width: size.width, height: size.height });
+}
+
 export function ourImageAsDataUrl(
   url: string | null | undefined,
   size: { width: number; height: number },
   format: 'png' | 'jpeg' = 'jpeg',
+  /** Which band of a tall crop shows, 0 (top) to 100 (bottom): a banner's own position. Left out: the middle. */
+  focusY: number | null = null,
 ): Promise<string | null> {
   const target = url ? logoFetchUrl(url) : null;
   if (!target) return Promise.resolve(null);
-  const key = `${format}|${size.width}x${size.height}|${target.href}`;
+  const key = `${format}|${size.width}x${size.height}|${focusY ?? ''}|${target.href}`;
   const hit = oursCache.get(key);
   if (hit && Date.now() - hit.at < OURS_TTL) return hit.value;
 
@@ -143,7 +159,8 @@ export function ourImageAsDataUrl(
       const res = await fetch(target, { signal: AbortSignal.timeout(8_000), redirect: 'error' });
       if (!res.ok) return null;
       const { default: sharp } = await import('sharp');
-      const img = sharp(Buffer.from(await res.arrayBuffer())).resize(size.width, size.height, { fit: 'cover' });
+      const bytes = Buffer.from(await res.arrayBuffer());
+      const img = focusY == null ? sharp(bytes).resize(size.width, size.height, { fit: 'cover' }) : await coverAt(sharp, bytes, size, focusY);
       const buf = format === 'png' ? await img.png().toBuffer() : await img.jpeg({ quality: 82 }).toBuffer();
       return `data:image/${format};base64,${buf.toString('base64')}`;
     } catch {

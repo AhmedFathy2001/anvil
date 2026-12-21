@@ -145,8 +145,14 @@ export const clans = pgTable('clans', {
   // The two discovery switches: taking members / open to being challenged.
   recruiting: boolean('recruiting').notNull().default(false),
   openToChallenges: boolean('open_to_challenges').notNull().default(false),
-  // What a recruit needs, as JSON: { minTotal?, minEhp?, region?, timezone? }.
+  // What a recruit needs, as JSON (lib/recruitRules ClanRequirements): { minTotal?, minEhp?, region?,
+  // timezone?, plays?: ('mornings'|'evenings'|'weekends')[], kc?: [{boss, min}], skills?: [{skill, min}] }.
   requirements: jsonb('requirements').notNull().default({}),
+  // Recruiting (lib/recruitRules): which account types the clan takes, from
+  // {mains, ironman, hardcore, ultimate, group}. Empty = every type is welcome.
+  welcomeTypes: jsonb('welcome_types').notNull().default([]),
+  // Up to five questions a player answers when they ask to join (clan_recruit_requests.answers).
+  joinQuestions: jsonb('join_questions').notNull().default([]),
   // HIDDEN BY THE PLATFORM, overriding the clan's own choices: off every public listing (lib/clanListing)
   // and no Discord card for outsiders (lib/clanHall), whatever `visibility` and `public_showcase` say.
   // Set from /staff/clans and logged in the clan's own audit log. The tile-lab clan is born with it.
@@ -416,6 +422,10 @@ export const accounts = pgTable('accounts', {
   // (lib/erasedCharacters). Its clans keep the name on their records.
   erasedAt: text('erased_at'),
   claimedAt: text('claimed_at'),
+  // Asked to be left out of hiscores reading while not on Anvil (lib/hiscoresMembers): the sweep
+  // skips the account while it is unclaimed and its readings were dropped when this was set. A clan's
+  // staff or Anvil staff set it on the person's behalf, since they have no login to do it with.
+  hiscoresOptOutAt: text('hiscores_opt_out_at'),
 
   // ── Game mode ────────────────────────────────────────────────────────────────────────────
   // 'normal' | 'ironman' | 'hardcore' | 'ultimate' | 'group' | 'hardcore_group' | 'unranked_group'.
@@ -2890,6 +2900,40 @@ export const clanTrials = pgTable('clan_trials', {
 }, (table) => [
   uniqueIndex('clan_trials_live_unique').on(table.clanId, table.accountId).where(sql`status in ('draft', 'submitted')`),
   index('clan_trials_clan_status_idx').on(table.clanId, table.status),
+]);
+
+/**
+ * A player asking to JOIN a clan (lib/recruit), from /clans or the plugin's Look up.
+ *
+ * Not `clan_join_requests`: that one asks for a GUEST SEAT on Anvil and approving it seats them. This
+ * one is a person telling a recruiting clan "I want in": staff accept (Discord invite, trial), reply
+ * or decline. Being accepted never puts anyone on the roster: membership is still the in-game list.
+ *
+ * Per PERSON: one open request per person per clan, whichever character they asked with.
+ * status: 'open' | 'accepted' | 'declined' | 'withdrawn'. Timestamps are JS ISO strings.
+ */
+export const clanRecruitRequests = pgTable('clan_recruit_requests', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  playerId: integer('player_id').notNull().references(() => players.id, { onDelete: 'cascade' }),
+  // The login that asked: notices and a DM go here.
+  userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+  // The character they asked with (checked against the clan's requirements).
+  accountId: integer('account_id').references(() => accounts.id, { onDelete: 'set null' }),
+  // [{ q, a }]: the clan's questions as they were asked, and the answers.
+  answers: jsonb('answers').notNull().default([]),
+  status: text('status').notNull().default('open'),
+  // Staff's words to the applicant (a reply, or with the decision). Shown to them on Anvil.
+  staffReply: text('staff_reply'),
+  repliedAt: text('replied_at'),
+  decidedAt: text('decided_at'),
+  decidedByUserId: integer('decided_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  uniqueIndex('clan_recruit_requests_open_unique').on(table.clanId, table.playerId).where(sql`status = 'open'`),
+  index('clan_recruit_requests_clan_status_idx').on(table.clanId, table.status),
+  index('clan_recruit_requests_player_idx').on(table.playerId),
 ]);
 
 export const userNotices = pgTable('user_notices', {
@@ -6697,7 +6741,8 @@ export const discoverPrefs = pgTable('discover_prefs', {
  * The video is NEVER kept. A posted clip is only its Discord reference: which destination posted it
  * (`destKind` 'clan' + the clan setting key, or 'personal' + the user_webhooks id), the webhook id
  * that owns the message, and channel/message ids. Showing it later re-reads the message for a fresh
- * attachment URL. `status` 'local' = no destination when picked: the plugin keeps the file itself.
+ * attachment URL. `status` 'kept' = nowhere to post: the site keeps the video on its owner's profile only.
+ * 'local' = nowhere to post on a site with no clip storage (and older clips): the plugin keeps the file itself.
  */
 export const clips = pgTable('clips', {
   id: serial('id').primaryKey(),
@@ -6709,7 +6754,7 @@ export const clips = pgTable('clips', {
   /** The moments the clip shows, anchor first: [{ key, kind, text, at, eventId }]. */
   moments: jsonb('moments').notNull().default([]),
   saveAt: timestamp('save_at', { withTimezone: true }).notNull(),
-  /** 'pending' | 'posting' (upload in flight) | 'posted' | 'local' | 'failed' | 'duplicate' (same file as another clip) | 'replay' (no video) | 'session' (cut from a recorded session, lib/replaySession). */
+  /** 'pending' | 'posting' (upload in flight) | 'posted' | 'kept' (on the site only, nowhere to post) | 'local' | 'failed' | 'duplicate' (same file as another clip) | 'replay' (no video) | 'session' (cut from a recorded session, lib/replaySession). */
   status: text('status').notNull().default('pending'),
   /** 'clan' | 'personal', set when posted. */
   destKind: text('dest_kind'),
@@ -7858,3 +7903,35 @@ export const streamTools = pgTable('stream_tools', {
   stats: jsonb('stats'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex('stream_tools_overlay_key_unique').on(t.overlayKey)]);
+
+/**
+ * drizzle/0389. Views of watch pages (lib/contentViews, lib/contentViewRules): one row per viewer per
+ * item per day, so a viewer counts once a day however often they come back. `kind` is 'clip' (clips.id),
+ * 'recording' (replay_sessions.id) or 'live' (replay_streams.id). `viewer` is 'u<userId>' signed in, or
+ * 'a' + a hash of the address and browser under a salt that changes every day (no address is stored,
+ * and yesterday's hash can't be matched to today's). The owner viewing their own item is never written.
+ */
+export const contentViews = pgTable(
+  'content_views',
+  {
+    kind: text('kind').notNull(),
+    itemId: integer('item_id').notNull(),
+    /** The UTC day, 'YYYY-MM-DD'. */
+    day: text('day').notNull(),
+    viewer: text('viewer').notNull(),
+    seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.itemId, t.day, t.viewer] }), index('content_views_day_idx').on(t.kind, t.day, t.itemId)],
+);
+
+/** drizzle/0389. Each item's views so far (rows of content_views ever written for it), kept beside them so a card reads one row. */
+export const contentViewTotals = pgTable(
+  'content_view_totals',
+  {
+    kind: text('kind').notNull(),
+    itemId: integer('item_id').notNull(),
+    views: integer('views').notNull().default(0),
+    lastAt: timestamp('last_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.itemId] })],
+);

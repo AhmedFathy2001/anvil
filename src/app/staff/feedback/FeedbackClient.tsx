@@ -49,9 +49,16 @@ const KIND_CLS: Record<string, string> = {
   bug: 'border-accent-red/40 text-accent-red',
   feedback: 'border-gold/40 text-gold',
   feature: 'border-blue-400/40 text-blue-300',
+  plugin: 'border-purple-400/40 text-purple-300',
 };
 
-type KindFilter = 'all' | FeedbackKind;
+// Requests for a plugin replays should support (/replays/plugins) land here as kind 'plugin'. They
+// are not a feedback form, so they are not in FEEDBACK_KINDS, but they need a filter of their own:
+// without one "Everything" counted them and every other chip read 0.
+type KindFilter = 'all' | FeedbackKind | 'plugin';
+const FILTERS: readonly KindFilter[] = ['all', 'bug', 'feedback', 'feature', 'plugin'];
+const FILTER_LABEL: Record<KindFilter, string> = { all: 'Everything', bug: 'Bug reports', feedback: 'Feedback', feature: 'Feature requests', plugin: 'Plugin requests' };
+const TAG_LABEL: Record<string, string> = { ...KIND_LABEL, plugin: 'Plugin request' };
 
 const LINKS = [
   { path: '/feedback/bug', label: 'Bug report' },
@@ -133,7 +140,7 @@ export default function FeedbackClient() {
   const byStatus = filter === 'open' ? items.filter((i) => i.status === 'open' || i.status === 'in_progress') : items;
   let shown = kind === 'all' ? byStatus : byStatus.filter((i) => i.kind === kind);
   // Feature requests read best by demand.
-  if (kind === 'feature') shown = [...shown].sort((a, b) => b.votes - a.votes);
+  if (kind === 'feature' || kind === 'plugin') shown = [...shown].sort((a, b) => b.votes - a.votes);
   const countOf = (k: KindFilter) => (k === 'all' ? byStatus.length : byStatus.filter((i) => i.kind === k).length);
 
   return (
@@ -150,7 +157,7 @@ export default function FeedbackClient() {
       </div>
 
       <div className="flex flex-wrap items-center gap-2 mb-4">
-        {(['all', 'bug', 'feedback', 'feature'] as const).map((k) => (
+        {FILTERS.filter((k) => k !== 'plugin' || countOf(k) > 0 || kind === k).map((k) => (
           <button
             key={k}
             onClick={() => setKind(k)}
@@ -158,7 +165,7 @@ export default function FeedbackClient() {
               kind === k ? 'bg-gold/20 border-gold text-gold' : 'border-card-border text-text-muted hover:border-gold/40'
             }`}
           >
-            {k === 'all' ? 'Everything' : k === 'feedback' ? 'Feedback' : `${KIND_LABEL[k]}s`} <span className="text-text-dim">{countOf(k)}</span>
+            {FILTER_LABEL[k]} <span className="text-text-dim">{countOf(k)}</span>
           </button>
         ))}
         <span className="mx-1 h-5 w-px bg-card-border" />
@@ -191,10 +198,10 @@ export default function FeedbackClient() {
                 <div className="flex items-start gap-3 flex-wrap">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${KIND_CLS[i.kind] ?? KIND_CLS.feedback}`}>{KIND_LABEL[i.kind as FeedbackKind] ?? i.kind}</span>
+                      <span className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${KIND_CLS[i.kind] ?? KIND_CLS.feedback}`}>{TAG_LABEL[i.kind] ?? i.kind}</span>
                       <span className="font-semibold">{i.subject}</span>
                       <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${STATUS_CLS[i.status] ?? ''}`}>{i.status.replace('_', ' ')}</span>
-                      {i.kind === 'feature' && <span className="text-xs text-blue-300">{i.votes === 1 ? '1 vote' : `${i.votes} votes`}</span>}
+                      {(i.kind === 'feature' || i.kind === 'plugin') && <span className="text-xs text-blue-300">{i.votes === 1 ? '1 vote' : `${i.votes} votes`}</span>}
                     </div>
                     <div className="text-xs text-text-muted mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
                       <span>{i.reporter ?? (i.contact ? `Signed out, Discord: ${i.contact}` : 'Signed out')}</span>

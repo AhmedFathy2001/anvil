@@ -25,6 +25,7 @@ import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { claimClip, claimClipFile, clipByToken, lateObsClip, resolveClipTarget, settleClip } from '@/lib/clipStore';
 import { renderNotNeededForDiscord, replayLink } from '@/lib/clipRenders';
 import { clipBacklogFits, clipStorageGate, saveClipVideo } from '@/lib/clipStorage';
+import { clipsBucket } from '@/lib/storage';
 import { createHash } from 'node:crypto';
 import { clipCaption, parseClipMoments } from '@/lib/clipRules';
 import { clipReplays, clips, events, practiceBoards, type Clip } from '@/db/schema';
@@ -53,8 +54,10 @@ import { clipReplays, clips, events, practiceBoards, type Clip } from '@/db/sche
  * channel when they share, else their own webhooks that take clips. It posts with `?wait=true` and
  * keeps the message reference. The site also keeps the video itself (lib/clipStorage, R2), and its own
  * clip pages play that copy.
- * 200 posted, 410 token unknown/expired/used, 204 nowhere to post (the plugin keeps the file),
- * 507 clip storage full (pinned clips fill it, or over it past the grace; the plugin keeps the file).
+ * With nowhere to post, the site keeps the video on the player's profile (Your clips) and posts it nowhere:
+ * status 'kept', answered 200 { ok, posted: false, kept: true }.
+ * 200 posted (or kept), 410 token unknown/expired/used, 204 nowhere to post and no clip storage on this
+ * site (the plugin keeps the file), 507 clip storage full (pinned clips fill it, or over it past the grace; the plugin keeps the file).
  * A backlog clip (X-Reel-Backlog: 1, recorded earlier on the player's PC) that doesn't fit is refused
  * 507 { error: 'storage full', room } before its token is spent, never by expiring their older clips.
  */
@@ -341,7 +344,8 @@ async function postTokenClip(request: Request, userId: number, token: string, fi
 async function postClaimedClip(request: Request, userId: number, clip: Clip, file: File): Promise<Response> {
   const prefs = (await getNotifyPrefs(userId)).clips;
   const target = prefs.on ? await resolveClipTarget(userId, clip.clanId, prefs) : null;
-  if (!target) {
+  // Nowhere to post and no clip storage on this site (a self-host without it): the plugin keeps the file.
+  if (!target && !clipsBucket()) {
     await settleClip(clip.id, { status: 'local' });
     return new NextResponse(null, { status: 204 });
   }
@@ -360,6 +364,18 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
   const bytes = await file.arrayBuffer();
   const fileHash = createHash('sha256').update(new Uint8Array(bytes)).digest('hex');
   if ((await claimClipFile(clip, fileHash)) != null) return NextResponse.json({ ok: true, duplicate: true });
+
+  // Nowhere to post: kept on the site only, on their profile (Your clips). Not kept after all (the store
+  // failed): failed, and the plugin keeps its file to try again.
+  if (!target) {
+    if (!(await saveClipVideo(clip, bytes))) {
+      await settleClip(clip.id, { status: 'failed' });
+      return NextResponse.json({ error: 'Could not keep the clip' }, { status: 502 });
+    }
+    await settleClip(clip.id, { status: 'kept' });
+    await renderNotNeededForDiscord(clip.id).catch(() => undefined);
+    return NextResponse.json({ ok: true, posted: false, kept: true });
+  }
 
   const moments = parseClipMoments(clip.moments);
   const rsn = await posterRsn(request, userId).catch(() => null);

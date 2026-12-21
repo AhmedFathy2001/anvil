@@ -45,11 +45,24 @@ export function AdjustedTag() {
   );
 }
 
+/** Not on Anvil yet: counted from their hiscores readings, XP and kills only (lib/hiscoresMembers). */
+export function HiscoresTag() {
+  return (
+    <span
+      className="ml-1.5 align-middle text-[10px] font-semibold text-text-dim"
+      title="Not on Anvil yet. Counted from our readings of the official hiscores, which the clan allows."
+    >
+      hiscores
+    </span>
+  );
+}
+
 /** The marks for one entrant, in the order they read. */
-export function EntrantTags({ hcw, stopped, adjusted }: { hcw?: boolean; stopped?: boolean; adjusted?: boolean }) {
+export function EntrantTags({ hcw, stopped, adjusted, hiscores }: { hcw?: boolean; stopped?: boolean; adjusted?: boolean; hiscores?: boolean }) {
   return (
     <>
       {hcw && <HcwTag />}
+      {hiscores && <HiscoresTag />}
       {stopped && <FellTag />}
       {adjusted && <AdjustedTag />}
     </>

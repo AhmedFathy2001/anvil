@@ -168,6 +168,7 @@ export async function clipFromStream(s: StreamRow, viewerId: number, atMs: numbe
 export interface LiveClipRow {
   id: number;
   ownerId: number;
+  accountId: number;
   clippedBy: number | null;
   streamId: number | null;
   clanId: number | null;
@@ -196,6 +197,7 @@ export async function clipByCode(code: string): Promise<LiveClipRow | null> {
     .select({
       id: clips.id,
       ownerId: clips.userId,
+      accountId: clips.accountId,
       clippedBy: clips.clippedBy,
       streamId: clips.streamId,
       clanId: clips.clanId,

@@ -14,6 +14,7 @@ import { normalizeChatChoices, type ChatChoices } from '@/lib/chatShowRules';
 import { LIVE_DELAY_DEFAULT, readLiveDelay, readLiveVisibility, type LiveVisibility } from '@/lib/liveStreamRules';
 import type { SupporterTierId } from '@/lib/supporterTiers';
 import { normalizeHide, type HideChoice } from '@/lib/replay3d/privacy';
+import { checkTitle } from '@/lib/replayTitleRules';
 
 /** The moment kinds a member can clip, as POST /api/plugin/moments names them. */
 export const CLIP_KINDS = ['pet', 'drop', 'chest', 'pk', 'death', 'ally', 'ca', 'level', 'clog', 'diary', 'quest', 'kill', 'pb', 'raid', 'lootkey'] as const;
@@ -82,6 +83,8 @@ export interface ClipPrefs {
   /** Live streams (lib/liveStreamRules): who may watch, and how far behind the game they are (seconds). Read when a stream starts. */
   liveVis: LiveVisibility;
   liveDelay: number;
+  /** The title each new stream starts with (Your studio, Live settings; lib/replayTitleRules): '' for none, so the default name shows. A stream's own page changes it for that one stream. */
+  liveTitle: string;
   /** Also go live when I record: starting a recording starts a stream too, and stopping it ends that stream. Off by default. */
   liveWithRec: boolean;
   /** Keep a replay of every stream from its start (the live page's switch on when it opens: lib/liveKeep). Off by default. */
@@ -116,7 +119,7 @@ export function replayWindow(prefs: Pick<ClipPrefs, 'before' | 'after'>, momentA
   return { saveAt, back: saveAt - (momentAt - prefs.before * 1000) };
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false, liveKeep: false, liveLowLatency: false, longSessions: false, liveHide: [], liveChat: {}, recChat: {} };
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveTitle: '', liveWithRec: false, liveKeep: false, liveLowLatency: false, longSessions: false, liveHide: [], liveChat: {}, recChat: {} };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -167,6 +170,7 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     sound: readReplaySoundMode(o.sound),
     liveVis: readLiveVisibility(o.liveVis),
     liveDelay: readLiveDelay(o.liveDelay),
+    liveTitle: readLiveTitle(o.liveTitle),
     liveWithRec: o.liveWithRec === true,
     liveKeep: o.liveKeep === true,
     liveLowLatency: o.liveLowLatency === true,
@@ -175,6 +179,12 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     liveChat: normalizeChatChoices(o.liveChat),
     recChat: normalizeChatChoices(o.recChat),
   };
+}
+
+/** A saved default stream title: as a stream's own title may be stored (checked, cleaned, at most TITLE_MAX); anything else is none. */
+export function readLiveTitle(v: unknown): string {
+  const t = checkTitle(v);
+  return t.ok ? (t.title ?? '') : '';
 }
 
 /** Low latency is in force: switched on, and the stream has no delay (a delay always wins). */
@@ -359,7 +369,7 @@ export function clipsPerWindow(l: ClipLimits): number {
 
 /** Whether a held clip uses up allowance: a real clip, or one ordered so recently its upload may still come. */
 export function countsTowardLimit(c: { status?: string; createdAt: number }, now: number): boolean {
-  if (c.status == null || c.status === 'posting' || c.status === 'posted' || c.status === 'local' || c.status === 'replay') return true;
+  if (c.status == null || c.status === 'posting' || c.status === 'posted' || c.status === 'kept' || c.status === 'local' || c.status === 'replay') return true;
   return c.status === 'pending' && now - c.createdAt < CLIP_PENDING_GRACE_MS;
 }
 
@@ -471,19 +481,21 @@ export function planClips(
 
 /**
  * How a new clip is kept. OBS off: a scene replay only ('replay', no upload token), never shown as
- * a video kept on the player's computer. OBS on: an upload token when it has somewhere to post,
- * else 'local' (OBS keeps the file).
+ * a video kept on the player's computer. OBS on: an upload token ('pending'). With somewhere to post,
+ * the upload posts there; with nowhere, the site keeps the video on the player's profile (Your clips)
+ * and posts it nowhere ('kept'). Only a site with no clip storage (`canKeep` false) and nowhere to post
+ * leaves it 'local': no token, OBS keeps the file on the player's PC.
  */
-export function newClipStatus(prefs: Pick<ClipPrefs, 'obs'>, hasDestination: boolean): 'pending' | 'local' | 'replay' {
+export function newClipStatus(prefs: Pick<ClipPrefs, 'obs'>, hasDestination: boolean, canKeep = true): 'pending' | 'local' | 'replay' {
   if (!prefs.obs) return 'replay';
-  return hasDestination ? 'pending' : 'local';
+  return hasDestination || canKeep ? 'pending' : 'local';
 }
 
 export type ClipDestination = { kind: 'clan'; clanId: number } | { kind: 'personal'; hookIds: number[] } | null;
 
 /**
  * Where a clip posts: the clan's clips channel when the member shares and the clan has one, else
- * the member's own webhooks that take clips, else nowhere (the plugin keeps it).
+ * the member's own webhooks that take clips, else nowhere (the site keeps it on their profile, lib/clipStore).
  */
 export function clipDestination(opts: { share: boolean; clanId: number | null; clanHasChannel: boolean; personalHookIds: number[] }): ClipDestination {
   if (opts.share && opts.clanId != null && opts.clanHasChannel) return { kind: 'clan', clanId: opts.clanId };

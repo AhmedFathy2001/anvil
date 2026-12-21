@@ -5,7 +5,9 @@ import { db } from '@/db';
 import { weeklyParticipants } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { verifyUser } from '@/lib/auth';
-import { competitionStandingsReadableBy } from '@/lib/competitionTeamsDb';
+import { competitionStandingsReadableBy, racingClans } from '@/lib/competitionTeamsDb';
+import { hiddenNamesForViewer } from '@/lib/clanInsider';
+import { maskHiddenNames } from '@/lib/hiscoresMembers';
 
 export async function GET(
   _request: Request,
@@ -30,7 +32,10 @@ export async function GET(
   const participants = await db.select().from(weeklyParticipants)
     .where(eq(weeklyParticipants.competitionId, compId));
 
-  const leaderboard = await competitionBoard(comp[0], participants);
+  // Names not on Anvil yet are their clan's: masked for anyone outside the racing clans (lib/hiscoresMembers).
+  const hidden = new Set<string>();
+  for (const c of await racingClans(comp[0])) for (const k of await hiddenNamesForViewer(c.id)) hidden.add(k);
+  const leaderboard = maskHiddenNames(await competitionBoard(comp[0], participants), hidden);
 
   return NextResponse.json({
     competition: {

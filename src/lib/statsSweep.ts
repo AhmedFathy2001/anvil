@@ -23,6 +23,8 @@ import { computeGain, reconcileLive, pruneStaleOverlay, isIndividualMode, isMile
 import { eligibleSinceReveal, gainSinceReveal, parseRevealStats } from '@/lib/revealStats';
 import { parseStatKeyTimes } from '@/lib/liveStats';
 import { readAllActivities } from '@/lib/hiscoresActivities';
+import { HISCORES_MEMBERS_KEY, clanBusyness, fillerOrder, hiscoresOnlyDue, isActiveName, rosterSeatReadable } from '@/lib/hiscoresMembers';
+import { clansWithSwitchOff } from '@/lib/hiscoresMembersDb';
 
 // A live-overlay entry not refreshed within this window is stale: OSRS force-logs-out at ~6h, so
 // hiscores must reflect real XP/KC by then. Anything the overlay still holds above hiscores past this
@@ -131,6 +133,15 @@ interface MemberWork {
   hasActivities: boolean;
   /** True while no competition has claimed them: swept only on leftover budget. */
   rosterOnly: boolean;
+  /**
+   * A roster name not on Anvil (lib/hiscoresMembers): read at most weekly while quiet, and queued by
+   * how busy its clan is. Only ever set on roster filler.
+   */
+  hiscoresOnly?: boolean;
+  /** The clan whose roster put them in the queue (roster filler only). */
+  rosterClanId?: number;
+  /** When their hiscores last moved (accounts.stats_changed_at). */
+  changedAt?: string | null;
   /** Last plugin push and last hiscores poll — the plugin-first rule (lib/pollLadder sweepDue). */
   liveStatsAt?: string | null;
   polledAt?: string | null;
@@ -353,11 +364,30 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
   // idle account settles to an occasional check rather than being polled every tick forever.
   //
   // clan-scope: global -- same reason as the events query above: a cron tick IS every clan.
+  //
+  // NAMES NOT ON ANVIL (lib/hiscoresMembers): read only while their clan reads them and they have not
+  // asked to be left out — and, while quiet, once a week at most (see the due filter below).
+  const clansNotReading = await clansWithSwitchOff(HISCORES_MEMBERS_KEY);
   const rosterSeats = await db
-    .select({ id: clanRoster.id, rsn: clanRoster.rsn, accountId: clanRoster.accountId })
+    .select({
+      id: clanRoster.id,
+      rsn: clanRoster.rsn,
+      accountId: clanRoster.accountId,
+      clanId: clanRoster.clanId,
+      claimedAt: clanRoster.claimedAt,
+      optOut: accounts.hiscoresOptOutAt,
+    })
     .from(clanRoster)
+    .innerJoin(accounts, eq(accounts.id, clanRoster.accountId))
     .where(and(isNull(clanRoster.leftAt), eq(clanRoster.kind, 'member'), eq(clanRoster.status, 'active')));
-  for (const seat of rosterSeats) ensureEntry(seat.id, seat.rsn, seat.accountId);
+  for (const seat of rosterSeats) {
+    const claimed = seat.claimedAt != null;
+    const readable = rosterSeatReadable({ claimed, kind: 'member', left: false, clanReads: !clansNotReading.has(seat.clanId), optedOut: seat.optOut != null });
+    if (!readable) continue;
+    const entry = ensureEntry(seat.id, seat.rsn, seat.accountId);
+    entry.rosterClanId = seat.clanId;
+    if (!claimed) entry.hiscoresOnly = true;
+  }
 
   // CLAIMED ACCOUNTS NO ROSTER PASS COVERS. The fourth source, and the smallest.
   //
@@ -474,7 +504,7 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
   if (workAccountIds.length > 0) {
     // clan-scope: global -- account rows the work list already holds; a cron tick IS every clan.
     const pushState = await db
-      .select({ id: accounts.id, liveStatsAt: accounts.liveStatsAt, polledAt: accounts.statsPolledAt })
+      .select({ id: accounts.id, liveStatsAt: accounts.liveStatsAt, polledAt: accounts.statsPolledAt, changedAt: accounts.statsChangedAt })
       .from(accounts)
       .where(inArray(accounts.id, workAccountIds));
     const byId = new Map(pushState.map((r) => [r.id, r]));
@@ -483,6 +513,7 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
       if (r) {
         entry.liveStatsAt = r.liveStatsAt;
         entry.polledAt = r.polledAt;
+        entry.changedAt = r.changedAt;
       }
     }
   }
@@ -505,6 +536,10 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
       nowDate,
     );
     if (!isDueNow && isDue(entry.nextDueAt, nowDate)) pluginSkipped++;
+    // A name not on Anvil, read only because it is on a roster: a quiet one waits out the week.
+    if (entry.rosterOnly && entry.hiscoresOnly) {
+      return hiscoresOnlyDue({ ladderDue: isDueNow, polledAt: entry.polledAt, changedAt: entry.changedAt }, nowDate.getTime());
+    }
     return isDueNow;
   });
   // TWO QUEUES, ONE BUDGET. Competition work goes first and roster filler takes whatever is left of
@@ -520,12 +555,23 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
   // A member with no snapshot has never been seen at all, so they go ahead of anyone we already
   // have a reading for, however stale. That drains the backlog in a few ticks and only then settles
   // into the backoff rhythm.
+  //
+  // Then active names before quiet ones, and busier clans first (lib/hiscoresMembers fillerOrder).
+  const busy = clanBusyness(
+    allWork.filter((e) => e.rosterOnly && e.rosterClanId != null).map((e) => ({ clanId: e.rosterClanId!, changedAt: e.changedAt })),
+    nowDate.getTime(),
+  );
+  const orderKey = (e: MemberWork) => ({
+    neverSeen: !e.lastSnapshot,
+    active: isActiveName(e.changedAt, nowDate.getTime()),
+    busy: e.rosterClanId != null ? busy.get(e.rosterClanId) ?? 0 : 0,
+    nextDueAt: e.nextDueAt,
+  });
   const fillerDue = due
     .filter((e) => e.rosterOnly)
-    .sort((a, b) => {
-      const seen = (e: MemberWork) => (e.lastSnapshot ? 1 : 0);
-      return seen(a) - seen(b) || (a.nextDueAt ?? '').localeCompare(b.nextDueAt ?? '');
-    });
+    .map((e) => ({ e, k: orderKey(e) }))
+    .sort((a, b) => fillerOrder(a.k, b.k))
+    .map((x) => x.e);
   const filler = fillerDue.slice(0, ROSTER_FILLER_PER_TICK);
   const deferred = allWork.length - due.length;
   const fetchedBingo: FetchedBingo[] = [];

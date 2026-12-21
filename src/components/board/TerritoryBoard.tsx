@@ -139,8 +139,12 @@ function RegionIcon({ r, size }: { r: TerritoryRegionView; size: number }) {
   return <span className="font-serif font-bold text-text-muted" style={{ fontSize: size * 0.6 }} aria-hidden>{r.name[0]}</span>;
 }
 
-export default function TerritoryBoard({ eventId }: { eventId: number }) {
-  const [view, setView] = useState<TerritoryView | null>(null);
+/**
+ * `initial` + `preview`: the map alone, read-only and never fetched or polled, from a view the
+ * caller already has (the landing's format card, which reads a public board or draws a sample).
+ */
+export default function TerritoryBoard({ eventId, initial, preview = false }: { eventId: number; initial?: TerritoryView; preview?: boolean }) {
+  const [view, setView] = useState<TerritoryView | null>(initial ?? null);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<RegionKey | null>(null);
   const [hover, setHover] = useState<RegionKey | null>(null);
@@ -174,6 +178,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
   }, [eventId]);
 
   useEffect(() => {
+    if (preview) return;
     void load();
     let timer: ReturnType<typeof setInterval> | null = null;
     const start = () => {
@@ -195,7 +200,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
       stop();
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [load]);
+  }, [load, preview]);
 
   const teamOf = useMemo(() => new Map((view?.teams ?? []).map((t) => [t.id, t])), [view]);
   const myTeam = view?.viewer.teamId != null ? teamOf.get(view.viewer.teamId) ?? null : null;
@@ -203,10 +208,10 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
 
   // The region panel opens on the team's focus, else its home, else the first region in play.
   const selected: TerritoryRegionView | null = useMemo(() => {
-    if (!view) return null;
+    if (!view || preview) return null;
     const key = sel ?? view.focus?.region ?? myTeam?.home ?? view.regions.find((r) => r.tileId != null)?.key ?? null;
     return (key && regionOf.get(key)) || null;
-  }, [view, sel, myTeam, regionOf]);
+  }, [view, sel, myTeam, regionOf, preview]);
 
   // The tile dialog's Left / Right go region by region, over the ones with a challenge to open.
   const nav = useTileNavBoard(view ? view.regions.filter((r) => r.tileId != null && r.tileLabel).map((r) => r.tileId!) : []);
@@ -345,23 +350,309 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
     setup && left ? `Starts in ${left}.` : live && left ? `${left} left.` : ended ? 'The war is over.' : null,
   ].filter(Boolean).join(' ');
 
+  const styleEl = (
+    <style>{`
+      @keyframes terr-drift { to { transform: translate(-120px, 30px); } }
+      @keyframes terr-march { to { stroke-dashoffset: -24; } }
+      @keyframes terr-pulse { 0%,100% { opacity: .62 } 50% { opacity: .3 } }
+      @keyframes terr-contest { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+      .terr-waves { animation: terr-drift 22s linear infinite; }
+      .terr-march { animation: terr-march 1s linear infinite; }
+      .terr-pulse { animation: terr-pulse 1.4s ease-in-out infinite; }
+      .terr-contest { transform-box: fill-box; transform-origin: center; animation: terr-contest 1.2s ease-in-out infinite; }
+      @keyframes terr-arrow-in { from { opacity: 0; } to { opacity: 1; } }
+      .terr-arrow { animation: terr-arrow-in .18s ease-out; }
+      @keyframes terr-chip-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+      .terr-chip { animation: terr-chip-in .25s ease-out both; }
+      @media (prefers-reduced-motion: reduce) { .terr-waves, .terr-march, .terr-pulse, .terr-contest, .terr-arrow, .terr-chip { animation: none; } }
+    `}</style>
+  );
+  const mapEl = (
+    <div className="relative overflow-hidden rounded-xl border border-[#5a4526] bg-[#1d2a3a] shadow-[0_0_0_3px_#231c15]">
+      <svg
+        ref={svgRef}
+        viewBox={`${VB.x} ${VB.y} ${VB.w} ${VB.h}`}
+        className={`block h-auto w-full select-none ${z > minZ + 0.001 || zoomed ? 'cursor-grab active:cursor-grabbing' : ''}`}
+        style={{ touchAction: z > 1.001 ? 'none' : 'pan-y' }}
+        role="group"
+        aria-label="Map of Gielinor"
+        onMouseLeave={() => setHover(null)}
+        onPointerDown={(e) => {
+          pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          moved.current = false;
+          const v = vbRef.current;
+          dragFrom.current = { x: e.clientX, y: e.clientY, cx: v.x + v.w / 2, cy: v.y + v.h / 2 };
+          if (pointers.current.size === 2) {
+            const [a, b] = [...pointers.current.values()];
+            pinchFrom.current = Math.hypot(a.x - b.x, a.y - b.y);
+          }
+        }}
+        onPointerMove={(e) => {
+          if (!pointers.current.has(e.pointerId)) return;
+          pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (pointers.current.size === 2 && pinchFrom.current) {
+            const [a, b] = [...pointers.current.values()];
+            const d = Math.hypot(a.x - b.x, a.y - b.y);
+            moved.current = true;
+            zoomAt(d / pinchFrom.current, toMap((a.x + b.x) / 2, (a.y + b.y) / 2));
+            pinchFrom.current = d;
+            return;
+          }
+          const f = dragFrom.current;
+          const el = svgRef.current;
+          if (!f || !el) return;
+          const dx = e.clientX - f.x;
+          const dy = e.clientY - f.y;
+          if (!moved.current && Math.hypot(dx, dy) < 5) return;
+          if (!moved.current) {
+            moved.current = true;
+            el.setPointerCapture(e.pointerId);
+          }
+          const v = vbRef.current;
+          const k = v.w / el.getBoundingClientRect().width;
+          setCam({ z: v.z, cx: f.cx - dx * k, cy: f.cy - dy * k });
+        }}
+        onPointerUp={(e) => {
+          pointers.current.delete(e.pointerId);
+          pinchFrom.current = null;
+          dragFrom.current = null;
+        }}
+        onPointerCancel={(e) => {
+          pointers.current.delete(e.pointerId);
+          pinchFrom.current = null;
+          dragFrom.current = null;
+        }}
+      >
+        <defs>
+          <filter id="terr-soft" x="-10%" y="-10%" width="120%" height="120%">
+            <feGaussianBlur stdDeviation="7" />
+          </filter>
+          {/* Glints on the water, drifting: one tile of the pattern is exactly one loop of the drift. */}
+          <pattern id="terr-wave" width="120" height="30" patternUnits="userSpaceOnUse">
+            <ellipse cx="30" cy="8" rx="22" ry="2" fill="rgba(220,240,255,.16)" />
+            <ellipse cx="90" cy="23" rx="30" ry="2.4" fill="rgba(200,230,255,.11)" />
+          </pattern>
+          {REGIONS.map((r) => (
+            <clipPath key={r.key} id={`terr-icon-${r.key}`}>
+              <circle cx={r.at[0]} cy={r.at[1] - 15} r={17} />
+            </clipPath>
+          ))}
+        </defs>
+        {/* The world map itself; regions are tinted over it in their holder's colour. */}
+        {/* eslint-disable-next-line clan-scope/clan-prefix -- an svg picture from our image cache, not a link */}
+        <image href={WORLD_MAP_URL} x={0} y={0} width={MAP_FRAME.w} height={MAP_FRAME.h} preserveAspectRatio="none" />
+        <rect x={W.x} y={W.y} width={W.w} height={W.h} fill="rgba(10,8,8,.18)" />
+        {REGIONS.map((r) => {
+          const v = regionOf.get(r.key);
+          const holder = v?.hidden ? null : v?.holderTeamId ?? null;
+          if (!inPlay(r.key)) return <path key={r.key} d={r.path} fill="rgba(12,10,10,.62)" />;
+          return (
+            <g key={r.key}>
+              {holder != null && !opensTomorrow(v) && (
+                <path
+                  d={r.path}
+                  fill={colorOf(holder)}
+                  opacity={0.62}
+                  filter="url(#terr-soft)"
+                  style={{ mixBlendMode: 'color' }}
+                  className={attacked.has(r.key) ? 'terr-pulse' : undefined}
+                />
+              )}
+              {holder != null && !opensTomorrow(v) && <path d={r.path} fill={colorOf(holder)} opacity={0.14} filter="url(#terr-soft)" />}
+              {selected?.key === r.key && (
+                <>
+                  <path d={r.path} fill="rgba(255,211,92,.10)" stroke="#ffd35c" strokeWidth={7} strokeOpacity={0.55} strokeLinejoin="round" filter="url(#terr-soft)" />
+                  <path d={r.path} fill="none" stroke="#ffe08a" strokeWidth={1.6} strokeLinejoin="round" />
+                </>
+              )}
+            </g>
+          );
+        })}
+        <rect x={W.x - 240} y={W.y - 60} width={W.w + 480} height={W.h + 120} fill="url(#terr-wave)" className="terr-waves" style={{ mixBlendMode: 'screen' }} pointerEvents="none" />
+        {/* Borders */}
+        {BORDERS.map(({ a, b, sea }) => {
+          if (!inPlay(a) || !inPlay(b)) return null;
+          const A = REGIONS.find((r) => r.key === a)!.at;
+          const B = REGIONS.find((r) => r.key === b)!.at;
+          const k = linkKey(a, b);
+          const attack = k === attackKey;
+          return (
+            <line
+              key={k}
+              x1={A[0]} y1={A[1]} x2={B[0]} y2={B[1]}
+              stroke={attack ? '#ffd35c' : 'rgba(20,16,16,.6)'}
+              strokeWidth={attack ? 6 : 3}
+              strokeDasharray={attack ? '12 12' : sea ? '3 9' : '8 8'}
+              strokeLinecap="round"
+              className={attack ? 'terr-march' : undefined}
+              opacity={active && !attack ? 0.35 : 1}
+            />
+          );
+        })}
+        {/* Arrows from the hovered or picked region to where it can move */}
+        {active && arrows.map(({ to, own, color }) => {
+          const A = REGIONS.find((r) => r.key === active)!.at;
+          const B = REGIONS.find((r) => r.key === to)!.at;
+          const dx = B[0] - A[0];
+          const dy = B[1] - A[1];
+          const len = Math.hypot(dx, dy) || 1;
+          const hw = BADGE.w / 2;
+          const hh = BADGE.h / 2;
+          // Leave each badge before the line starts, and stop short of the next.
+          const edge = (pad: number) => Math.min((hw + pad) / Math.abs(dx || 1e-6), (hh + pad) / Math.abs(dy || 1e-6)) * len;
+          const s0 = edge(4);
+          const s1 = edge(8);
+          let path: string;
+          let head: string;
+          if (len - s0 - s1 >= 24) {
+            const ux = dx / len;
+            const uy = dy / len;
+            const x1 = A[0] + ux * s0;
+            const y1 = A[1] + uy * s0;
+            const x2 = B[0] - ux * s1;
+            const y2 = B[1] - uy * s1;
+            const hx = x2 - ux * 16;
+            const hy = y2 - uy * 16;
+            path = `M${x1} ${y1}L${hx} ${hy}`;
+            head = `${x2},${y2} ${hx - uy * 9},${hy + ux * 9} ${hx + uy * 9},${hy - ux * 9}`;
+          } else {
+            // Badges side by side: hop over them, top edge to top edge.
+            const x1 = A[0] + Math.sign(dx) * 20;
+            const y1 = A[1] - hh - 2;
+            const x2 = B[0] - Math.sign(dx) * 20;
+            const y2 = B[1] - hh - 4;
+            const cx = (x1 + x2) / 2;
+            const cy = Math.min(y1, y2) - 46;
+            const tx = x2 - cx;
+            const ty = y2 - cy;
+            const tl = Math.hypot(tx, ty) || 1;
+            const ux = tx / tl;
+            const uy = ty / tl;
+            const hx = x2 - ux * 16;
+            const hy = y2 - uy * 16;
+            path = `M${x1} ${y1}Q${cx} ${cy} ${hx} ${hy}`;
+            head = `${x2},${y2} ${hx - uy * 9},${hy + ux * 9} ${hx + uy * 9},${hy - ux * 9}`;
+          }
+          const stroke = own ? 'rgba(240,231,214,.55)' : color;
+          return (
+            <g key={`arrow-${active}-${to}`} className="terr-arrow" pointerEvents="none">
+              <path d={path} fill="none" stroke="rgba(10,8,8,.75)" strokeWidth={9} strokeLinecap="round" />
+              <path d={path} fill="none" stroke={stroke} strokeWidth={5} strokeDasharray="12 10" strokeLinecap="round" className="terr-march" />
+              <polygon points={head} fill={stroke} stroke="rgba(10,8,8,.75)" strokeWidth={2} strokeLinejoin="round" />
+            </g>
+          );
+        })}
+        {/* Badges: holder strip, the challenge's icon, the region, who holds it */}
+        {REGIONS.map((r) => {
+          if (!inPlay(r.key)) return null;
+          const v = regionOf.get(r.key);
+          const holder = v?.hidden ? null : v?.holderTeamId ?? null;
+          const c = v?.hidden ? HIDDEN : colorOf(holder);
+          const isSel = selected?.key === r.key;
+          const underAttack = attacked.has(r.key) && !isSel;
+          const home = v?.homeTeamId != null && v.homeTeamId === holder;
+          const holderSub = setup
+            ? v?.homeTeamId != null ? `${nameOf(v.homeTeamId)} home` : 'Open'
+            : v?.hidden ? 'Hidden' : holder != null ? `${nameOf(holder)}${home ? ', home' : ''}` : 'Unclaimed';
+          // Rotating: the badge names the tile it is fought on (today's, or tomorrow's).
+          const shownTile = rot && v ? (tom ? v.tomorrow : v.tileId != null ? { tileId: v.tileId, label: v.tileLabel, icon: v.icon } : null) : null;
+          const sub = rot ? tileShort(shownTile?.label ?? null, r.key) ?? holderSub : holderSub;
+          const opens = opensTomorrow(v);
+          const badgeIcon = rot ? shownTile?.icon ?? null : v?.icon ?? null;
+          const strip = setup && v?.homeTeamId != null ? colorOf(v.homeTeamId) : holder == null && !v?.hidden ? 'rgba(143,129,112,.45)' : c;
+          const [x, y] = r.at;
+          const bx = x - BADGE.w / 2;
+          const by = y - BADGE.h / 2;
+          return (
+            <g
+              key={r.key}
+              role="button"
+              tabIndex={0}
+              aria-label={`${r.name}, ${rot ? `${sub}, ${holderSub}` : sub}${opens ? ', opens up' : ''}${underAttack ? ', under attack' : ''}`}
+              aria-pressed={isSel}
+              onClick={() => {
+                if (!moved.current) setSel(r.key);
+              }}
+              onMouseEnter={() => setHover(r.key)}
+              onFocus={() => setHover(r.key)}
+              onBlur={() => setHover(null)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setSel(r.key);
+                }
+              }}
+              className="cursor-pointer outline-none [&:focus-visible>g>rect:first-child]:stroke-[#ffd35c]"
+            >
+              <g className={underAttack ? 'terr-contest' : undefined}>
+                <rect
+                  x={bx} y={by} width={BADGE.w} height={BADGE.h} rx={10}
+                  fill="#1c1714"
+                  stroke={isSel ? '#ffd35c' : underAttack ? ATTACKED : opens ? '#d8cbb3' : holder == null && !v?.hidden ? UNCLAIMED : c}
+                  strokeWidth={isSel ? 4 : 2.5}
+                  strokeDasharray={underAttack || opens || (holder == null && !v?.hidden && !setup) ? '7 5' : undefined}
+                  style={{ filter: 'drop-shadow(0 6px 10px rgba(0,0,0,.55))' }}
+                />
+                <rect x={bx + 1.5} y={by + 1.5} width={BADGE.w - 3} height={6} rx={3} fill={underAttack ? ATTACKED : opens ? '#5a4526' : strip} />
+                <circle cx={x} cy={y - 15} r={18} fill="#141010" stroke="#332a22" strokeWidth={1.5} />
+                {badgeIcon ? (
+                  // eslint-disable-next-line clan-scope/clan-prefix -- an svg picture from our image cache, not a link
+                  <image href={badgeIcon} x={x - 13} y={y - 28} width={26} height={26} preserveAspectRatio="xMidYMid meet" clipPath={`url(#terr-icon-${r.key})`} style={{ imageRendering: 'pixelated' }} />
+                ) : (
+                  <text x={x} y={y - 9} textAnchor="middle" fontSize={16} fontWeight={700} fill="#b3a48c">{r.name[0]}</text>
+                )}
+                <text x={x} y={y + 18} textAnchor="middle" fontSize={14} fontWeight={800} fill="#f0e7d6">{r.name}</text>
+                <text x={x} y={y + 33} textAnchor="middle" fontSize={rot ? 10 : 11} fontWeight={600} fill={rot ? (tom ? '#ffd35c' : '#d8cbb3') : holder != null && !v?.hidden ? c : '#b3a48c'}>
+                  {rot ? (sub.length > 21 ? `${sub.slice(0, 20)}…` : sub) : sub.length > 20 ? `${sub.slice(0, 19)}…` : sub}
+                </text>
+              </g>
+            </g>
+          );
+        })}
+      </svg>
+      {!preview && <div className="absolute left-2 top-2 flex flex-col gap-1.5">
+        {[
+          { label: 'Zoom in', text: '+', factor: 1.4, off: z >= 4 },
+          { label: 'Zoom out', text: '−', factor: 1 / 1.4, off: z <= minZ + 0.001 },
+        ].map((b) => (
+          <button
+            key={b.label}
+            type="button"
+            aria-label={b.label}
+            title={b.label}
+            disabled={b.off}
+            onClick={() => zoomAt(b.factor)}
+            className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#5a4526] bg-[#141010]/85 text-xl font-bold text-foreground hover:border-gold/70 disabled:opacity-40"
+          >
+            {b.text}
+          </button>
+        ))}
+        {zoomed && (
+          <button
+            type="button"
+            onClick={() => setCam({ z: 1, cx: null, cy: null })}
+            className="h-11 rounded-lg border border-[#5a4526] bg-[#141010]/85 px-2 text-xs font-semibold text-foreground hover:border-gold/70"
+          >
+            Fit
+          </button>
+        )}
+      </div>}
+      <Legend view={view} opens={tom && rot?.onRotate === 'open'} className="pointer-events-none absolute bottom-2 right-2 hidden sm:flex" />
+    </div>
+  );
+  // The landing's card: the map alone, fitted to the board's regions, nothing to press.
+  if (preview) {
+    return (
+      <section inert aria-label="Territory war map" className="pointer-events-none">
+        {styleEl}
+        {mapEl}
+      </section>
+    );
+  }
+
   return (
     <section {...nav} className="space-y-4" aria-label="Territory war">
-      <style>{`
-        @keyframes terr-drift { to { transform: translate(-120px, 30px); } }
-        @keyframes terr-march { to { stroke-dashoffset: -24; } }
-        @keyframes terr-pulse { 0%,100% { opacity: .62 } 50% { opacity: .3 } }
-        @keyframes terr-contest { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
-        .terr-waves { animation: terr-drift 22s linear infinite; }
-        .terr-march { animation: terr-march 1s linear infinite; }
-        .terr-pulse { animation: terr-pulse 1.4s ease-in-out infinite; }
-        .terr-contest { transform-box: fill-box; transform-origin: center; animation: terr-contest 1.2s ease-in-out infinite; }
-        @keyframes terr-arrow-in { from { opacity: 0; } to { opacity: 1; } }
-        .terr-arrow { animation: terr-arrow-in .18s ease-out; }
-        @keyframes terr-chip-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-        .terr-chip { animation: terr-chip-in .25s ease-out both; }
-        @media (prefers-reduced-motion: reduce) { .terr-waves, .terr-march, .terr-pulse, .terr-contest, .terr-arrow, .terr-chip { animation: none; } }
-      `}</style>
+      {styleEl}
 
       {/* Heading */}
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -461,277 +752,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
               </span>
             </div>
           )}
-          <div className="relative overflow-hidden rounded-xl border border-[#5a4526] bg-[#1d2a3a] shadow-[0_0_0_3px_#231c15]">
-            <svg
-              ref={svgRef}
-              viewBox={`${VB.x} ${VB.y} ${VB.w} ${VB.h}`}
-              className={`block h-auto w-full select-none ${z > minZ + 0.001 || zoomed ? 'cursor-grab active:cursor-grabbing' : ''}`}
-              style={{ touchAction: z > 1.001 ? 'none' : 'pan-y' }}
-              role="group"
-              aria-label="Map of Gielinor"
-              onMouseLeave={() => setHover(null)}
-              onPointerDown={(e) => {
-                pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-                moved.current = false;
-                const v = vbRef.current;
-                dragFrom.current = { x: e.clientX, y: e.clientY, cx: v.x + v.w / 2, cy: v.y + v.h / 2 };
-                if (pointers.current.size === 2) {
-                  const [a, b] = [...pointers.current.values()];
-                  pinchFrom.current = Math.hypot(a.x - b.x, a.y - b.y);
-                }
-              }}
-              onPointerMove={(e) => {
-                if (!pointers.current.has(e.pointerId)) return;
-                pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-                if (pointers.current.size === 2 && pinchFrom.current) {
-                  const [a, b] = [...pointers.current.values()];
-                  const d = Math.hypot(a.x - b.x, a.y - b.y);
-                  moved.current = true;
-                  zoomAt(d / pinchFrom.current, toMap((a.x + b.x) / 2, (a.y + b.y) / 2));
-                  pinchFrom.current = d;
-                  return;
-                }
-                const f = dragFrom.current;
-                const el = svgRef.current;
-                if (!f || !el) return;
-                const dx = e.clientX - f.x;
-                const dy = e.clientY - f.y;
-                if (!moved.current && Math.hypot(dx, dy) < 5) return;
-                if (!moved.current) {
-                  moved.current = true;
-                  el.setPointerCapture(e.pointerId);
-                }
-                const v = vbRef.current;
-                const k = v.w / el.getBoundingClientRect().width;
-                setCam({ z: v.z, cx: f.cx - dx * k, cy: f.cy - dy * k });
-              }}
-              onPointerUp={(e) => {
-                pointers.current.delete(e.pointerId);
-                pinchFrom.current = null;
-                dragFrom.current = null;
-              }}
-              onPointerCancel={(e) => {
-                pointers.current.delete(e.pointerId);
-                pinchFrom.current = null;
-                dragFrom.current = null;
-              }}
-            >
-              <defs>
-                <filter id="terr-soft" x="-10%" y="-10%" width="120%" height="120%">
-                  <feGaussianBlur stdDeviation="7" />
-                </filter>
-                {/* Glints on the water, drifting: one tile of the pattern is exactly one loop of the drift. */}
-                <pattern id="terr-wave" width="120" height="30" patternUnits="userSpaceOnUse">
-                  <ellipse cx="30" cy="8" rx="22" ry="2" fill="rgba(220,240,255,.16)" />
-                  <ellipse cx="90" cy="23" rx="30" ry="2.4" fill="rgba(200,230,255,.11)" />
-                </pattern>
-                {REGIONS.map((r) => (
-                  <clipPath key={r.key} id={`terr-icon-${r.key}`}>
-                    <circle cx={r.at[0]} cy={r.at[1] - 15} r={17} />
-                  </clipPath>
-                ))}
-              </defs>
-              {/* The world map itself; regions are tinted over it in their holder's colour. */}
-              {/* eslint-disable-next-line clan-scope/clan-prefix -- an svg picture from our image cache, not a link */}
-              <image href={WORLD_MAP_URL} x={0} y={0} width={MAP_FRAME.w} height={MAP_FRAME.h} preserveAspectRatio="none" />
-              <rect x={W.x} y={W.y} width={W.w} height={W.h} fill="rgba(10,8,8,.18)" />
-              {REGIONS.map((r) => {
-                const v = regionOf.get(r.key);
-                const holder = v?.hidden ? null : v?.holderTeamId ?? null;
-                if (!inPlay(r.key)) return <path key={r.key} d={r.path} fill="rgba(12,10,10,.62)" />;
-                return (
-                  <g key={r.key}>
-                    {holder != null && !opensTomorrow(v) && (
-                      <path
-                        d={r.path}
-                        fill={colorOf(holder)}
-                        opacity={0.62}
-                        filter="url(#terr-soft)"
-                        style={{ mixBlendMode: 'color' }}
-                        className={attacked.has(r.key) ? 'terr-pulse' : undefined}
-                      />
-                    )}
-                    {holder != null && !opensTomorrow(v) && <path d={r.path} fill={colorOf(holder)} opacity={0.14} filter="url(#terr-soft)" />}
-                    {selected?.key === r.key && (
-                      <>
-                        <path d={r.path} fill="rgba(255,211,92,.10)" stroke="#ffd35c" strokeWidth={7} strokeOpacity={0.55} strokeLinejoin="round" filter="url(#terr-soft)" />
-                        <path d={r.path} fill="none" stroke="#ffe08a" strokeWidth={1.6} strokeLinejoin="round" />
-                      </>
-                    )}
-                  </g>
-                );
-              })}
-              <rect x={W.x - 240} y={W.y - 60} width={W.w + 480} height={W.h + 120} fill="url(#terr-wave)" className="terr-waves" style={{ mixBlendMode: 'screen' }} pointerEvents="none" />
-              {/* Borders */}
-              {BORDERS.map(({ a, b, sea }) => {
-                if (!inPlay(a) || !inPlay(b)) return null;
-                const A = REGIONS.find((r) => r.key === a)!.at;
-                const B = REGIONS.find((r) => r.key === b)!.at;
-                const k = linkKey(a, b);
-                const attack = k === attackKey;
-                return (
-                  <line
-                    key={k}
-                    x1={A[0]} y1={A[1]} x2={B[0]} y2={B[1]}
-                    stroke={attack ? '#ffd35c' : 'rgba(20,16,16,.6)'}
-                    strokeWidth={attack ? 6 : 3}
-                    strokeDasharray={attack ? '12 12' : sea ? '3 9' : '8 8'}
-                    strokeLinecap="round"
-                    className={attack ? 'terr-march' : undefined}
-                    opacity={active && !attack ? 0.35 : 1}
-                  />
-                );
-              })}
-              {/* Arrows from the hovered or picked region to where it can move */}
-              {active && arrows.map(({ to, own, color }) => {
-                const A = REGIONS.find((r) => r.key === active)!.at;
-                const B = REGIONS.find((r) => r.key === to)!.at;
-                const dx = B[0] - A[0];
-                const dy = B[1] - A[1];
-                const len = Math.hypot(dx, dy) || 1;
-                const hw = BADGE.w / 2;
-                const hh = BADGE.h / 2;
-                // Leave each badge before the line starts, and stop short of the next.
-                const edge = (pad: number) => Math.min((hw + pad) / Math.abs(dx || 1e-6), (hh + pad) / Math.abs(dy || 1e-6)) * len;
-                const s0 = edge(4);
-                const s1 = edge(8);
-                let path: string;
-                let head: string;
-                if (len - s0 - s1 >= 24) {
-                  const ux = dx / len;
-                  const uy = dy / len;
-                  const x1 = A[0] + ux * s0;
-                  const y1 = A[1] + uy * s0;
-                  const x2 = B[0] - ux * s1;
-                  const y2 = B[1] - uy * s1;
-                  const hx = x2 - ux * 16;
-                  const hy = y2 - uy * 16;
-                  path = `M${x1} ${y1}L${hx} ${hy}`;
-                  head = `${x2},${y2} ${hx - uy * 9},${hy + ux * 9} ${hx + uy * 9},${hy - ux * 9}`;
-                } else {
-                  // Badges side by side: hop over them, top edge to top edge.
-                  const x1 = A[0] + Math.sign(dx) * 20;
-                  const y1 = A[1] - hh - 2;
-                  const x2 = B[0] - Math.sign(dx) * 20;
-                  const y2 = B[1] - hh - 4;
-                  const cx = (x1 + x2) / 2;
-                  const cy = Math.min(y1, y2) - 46;
-                  const tx = x2 - cx;
-                  const ty = y2 - cy;
-                  const tl = Math.hypot(tx, ty) || 1;
-                  const ux = tx / tl;
-                  const uy = ty / tl;
-                  const hx = x2 - ux * 16;
-                  const hy = y2 - uy * 16;
-                  path = `M${x1} ${y1}Q${cx} ${cy} ${hx} ${hy}`;
-                  head = `${x2},${y2} ${hx - uy * 9},${hy + ux * 9} ${hx + uy * 9},${hy - ux * 9}`;
-                }
-                const stroke = own ? 'rgba(240,231,214,.55)' : color;
-                return (
-                  <g key={`arrow-${active}-${to}`} className="terr-arrow" pointerEvents="none">
-                    <path d={path} fill="none" stroke="rgba(10,8,8,.75)" strokeWidth={9} strokeLinecap="round" />
-                    <path d={path} fill="none" stroke={stroke} strokeWidth={5} strokeDasharray="12 10" strokeLinecap="round" className="terr-march" />
-                    <polygon points={head} fill={stroke} stroke="rgba(10,8,8,.75)" strokeWidth={2} strokeLinejoin="round" />
-                  </g>
-                );
-              })}
-              {/* Badges: holder strip, the challenge's icon, the region, who holds it */}
-              {REGIONS.map((r) => {
-                if (!inPlay(r.key)) return null;
-                const v = regionOf.get(r.key);
-                const holder = v?.hidden ? null : v?.holderTeamId ?? null;
-                const c = v?.hidden ? HIDDEN : colorOf(holder);
-                const isSel = selected?.key === r.key;
-                const underAttack = attacked.has(r.key) && !isSel;
-                const home = v?.homeTeamId != null && v.homeTeamId === holder;
-                const holderSub = setup
-                  ? v?.homeTeamId != null ? `${nameOf(v.homeTeamId)} home` : 'Open'
-                  : v?.hidden ? 'Hidden' : holder != null ? `${nameOf(holder)}${home ? ', home' : ''}` : 'Unclaimed';
-                // Rotating: the badge names the tile it is fought on (today's, or tomorrow's).
-                const shownTile = rot && v ? (tom ? v.tomorrow : v.tileId != null ? { tileId: v.tileId, label: v.tileLabel, icon: v.icon } : null) : null;
-                const sub = rot ? tileShort(shownTile?.label ?? null, r.key) ?? holderSub : holderSub;
-                const opens = opensTomorrow(v);
-                const badgeIcon = rot ? shownTile?.icon ?? null : v?.icon ?? null;
-                const strip = setup && v?.homeTeamId != null ? colorOf(v.homeTeamId) : holder == null && !v?.hidden ? 'rgba(143,129,112,.45)' : c;
-                const [x, y] = r.at;
-                const bx = x - BADGE.w / 2;
-                const by = y - BADGE.h / 2;
-                return (
-                  <g
-                    key={r.key}
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`${r.name}, ${rot ? `${sub}, ${holderSub}` : sub}${opens ? ', opens up' : ''}${underAttack ? ', under attack' : ''}`}
-                    aria-pressed={isSel}
-                    onClick={() => {
-                      if (!moved.current) setSel(r.key);
-                    }}
-                    onMouseEnter={() => setHover(r.key)}
-                    onFocus={() => setHover(r.key)}
-                    onBlur={() => setHover(null)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        setSel(r.key);
-                      }
-                    }}
-                    className="cursor-pointer outline-none [&:focus-visible>g>rect:first-child]:stroke-[#ffd35c]"
-                  >
-                    <g className={underAttack ? 'terr-contest' : undefined}>
-                      <rect
-                        x={bx} y={by} width={BADGE.w} height={BADGE.h} rx={10}
-                        fill="#1c1714"
-                        stroke={isSel ? '#ffd35c' : underAttack ? ATTACKED : opens ? '#d8cbb3' : holder == null && !v?.hidden ? UNCLAIMED : c}
-                        strokeWidth={isSel ? 4 : 2.5}
-                        strokeDasharray={underAttack || opens || (holder == null && !v?.hidden && !setup) ? '7 5' : undefined}
-                        style={{ filter: 'drop-shadow(0 6px 10px rgba(0,0,0,.55))' }}
-                      />
-                      <rect x={bx + 1.5} y={by + 1.5} width={BADGE.w - 3} height={6} rx={3} fill={underAttack ? ATTACKED : opens ? '#5a4526' : strip} />
-                      <circle cx={x} cy={y - 15} r={18} fill="#141010" stroke="#332a22" strokeWidth={1.5} />
-                      {badgeIcon ? (
-                        // eslint-disable-next-line clan-scope/clan-prefix -- an svg picture from our image cache, not a link
-                        <image href={badgeIcon} x={x - 13} y={y - 28} width={26} height={26} preserveAspectRatio="xMidYMid meet" clipPath={`url(#terr-icon-${r.key})`} style={{ imageRendering: 'pixelated' }} />
-                      ) : (
-                        <text x={x} y={y - 9} textAnchor="middle" fontSize={16} fontWeight={700} fill="#b3a48c">{r.name[0]}</text>
-                      )}
-                      <text x={x} y={y + 18} textAnchor="middle" fontSize={14} fontWeight={800} fill="#f0e7d6">{r.name}</text>
-                      <text x={x} y={y + 33} textAnchor="middle" fontSize={rot ? 10 : 11} fontWeight={600} fill={rot ? (tom ? '#ffd35c' : '#d8cbb3') : holder != null && !v?.hidden ? c : '#b3a48c'}>
-                        {rot ? (sub.length > 21 ? `${sub.slice(0, 20)}…` : sub) : sub.length > 20 ? `${sub.slice(0, 19)}…` : sub}
-                      </text>
-                    </g>
-                  </g>
-                );
-              })}
-            </svg>
-            <div className="absolute left-2 top-2 flex flex-col gap-1.5">
-              {[
-                { label: 'Zoom in', text: '+', factor: 1.4, off: z >= 4 },
-                { label: 'Zoom out', text: '−', factor: 1 / 1.4, off: z <= minZ + 0.001 },
-              ].map((b) => (
-                <button
-                  key={b.label}
-                  type="button"
-                  aria-label={b.label}
-                  title={b.label}
-                  disabled={b.off}
-                  onClick={() => zoomAt(b.factor)}
-                  className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#5a4526] bg-[#141010]/85 text-xl font-bold text-foreground hover:border-gold/70 disabled:opacity-40"
-                >
-                  {b.text}
-                </button>
-              ))}
-              {zoomed && (
-                <button
-                  type="button"
-                  onClick={() => setCam({ z: 1, cx: null, cy: null })}
-                  className="h-11 rounded-lg border border-[#5a4526] bg-[#141010]/85 px-2 text-xs font-semibold text-foreground hover:border-gold/70"
-                >
-                  Fit
-                </button>
-              )}
-            </div>
-            <Legend view={view} opens={tom && rot?.onRotate === 'open'} className="pointer-events-none absolute bottom-2 right-2 hidden sm:flex" />
-          </div>
+          {mapEl}
           <Legend view={view} opens={tom && rot?.onRotate === 'open'} className="flex sm:hidden" />
           {/* Region buttons: big tap targets on small screens */}
           <div className="flex gap-2 overflow-x-auto pb-1 sm:hidden" aria-label="Regions">

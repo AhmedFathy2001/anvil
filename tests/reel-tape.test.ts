@@ -198,6 +198,9 @@ test('what a tape names; settings put back in, a missing value left out', () => 
   // Plugins' interface sprites (wsi) are named the same way and asked for with the info box images.
   const w = tapeRefs([[0, 0, [], [], [], { wsi: { '-18200': { $img: H('map') }, '-18100': 'not a ref' }, ibi: { k: { $img: H('img') } } }, 0]]);
   assert.deepEqual([...w.img].sort(), [H('img'), H('map')].sort());
+  // The POH plugin's minimap icons ([x, y, ref, ...]) name their pictures the same way.
+  const p = tapeRefs([[0, 0, [], [], [], { poh: [1567168, 37568, { $img: H('altar') }, 1, 2, 'not a ref'] }, 0]]);
+  assert.deepEqual([...p.img], [H('altar')]);
   const viewed = withSettings(r, new Map([[H('rl'), { a: '1' }]]));
   assert.deepEqual((viewed.frames[0][5] as Record<string, unknown>).rl, { a: '1' });
   assert.deepEqual((r.frames[0][5] as Record<string, unknown>).rl, { $rl: H('rl') }, 'the held chunk is not changed');

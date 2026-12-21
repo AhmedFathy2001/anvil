@@ -23,6 +23,7 @@ import type { BuiltScene } from '../three/sceneMesh';
 import type { MinimapIcon, MinimapImage } from './modern';
 import { decodeSprites } from './sprites';
 import { errorKey, noteProblem } from '../problems';
+import { imageRef } from '../imageRefs';
 
 /** The map scene icons (trees, rocks, ladders): sprite group 317. */
 const MAP_SCENES = 317;
@@ -222,18 +223,28 @@ export function decodeMapElementSprite(data: Int8Array): number {
 export interface IconScene {
   sizeX: number;
   sizeY: number;
+  /** Per level, column and row: the map's tile flags (bit 2 on level 1: a bridge, the level above drawn as the one below). */
+  tileRenderFlags?: readonly (readonly ArrayLike<number>[])[];
   getFloorDecorationTag(level: number, tileX: number, tileY: number): bigint;
 }
 
 /**
  * The map function icons of a scene's `plane`, as the client finds them: every tile's floor
  * decoration whose loc names a map element (`elementOf`, -1 none). Scene tiles, west to east.
+ *
+ * The client's scene has its bridges already lowered: where a level-1 tile is flagged a bridge, each
+ * level's tile there holds the map's level above (the Grand Exchange's middle, whose icons the map puts
+ * on level 1 is such a "bridge" under the player on level 0). This scene keeps the map's levels as they
+ * are, so the level read is moved up the same way, as MinimapRenderer does for the image.
  */
 export function mapIconSpots(scene: IconScene, plane: number, elementOf: (locId: number) => number): { tileX: number; tileY: number; element: number }[] {
   const out: { tileX: number; tileY: number; element: number }[] = [];
+  const bridges = scene.tileRenderFlags?.[1];
   for (let x = 0; x < scene.sizeX; x++) {
     for (let y = 0; y < scene.sizeY; y++) {
-      const tag = scene.getFloorDecorationTag(plane, x, y);
+      const level = bridges && (bridges[x]?.[y] & 0x2) === 2 ? plane + 1 : plane;
+      if (level >= (scene.tileRenderFlags?.length ?? 4)) continue;
+      const tag = scene.getFloorDecorationTag(level, x, y);
       if (!tag) continue;
       const element = elementOf(getIdFromTag(tag));
       if (element >= 0) out.push({ tileX: x, tileY: y, element });
@@ -318,6 +329,40 @@ export function destinationsByTick(frames: readonly (readonly unknown[])[]): ({ 
     if (ui && typeof ui === 'object' && Array.isArray(ui.tl)) {
       const v = ui.tl[0];
       cur = typeof v === 'number' && Number.isInteger(v) && v >= 0 ? { x: v >>> 16, y: v & 0xffff } : null;
+    }
+    out[i] = cur;
+  });
+  return out;
+}
+
+/** One icon the POH plugin drew on the minimap: where (world, 1/128 tile) and its picture's hash. */
+export interface PohIcon {
+  x: number;
+  y: number;
+  hash: string;
+}
+
+/** The most POH icons a tick may hold (Reel keeps at most 200 house objects). */
+const MAX_POH_AT = 200;
+
+/**
+ * Per tick, the icons RuneLite's Player-owned House plugin drew on the minimap (`poh`, newer recordings: [x, y,
+ * {"$img": hash}, ...], sent when they change), carried until the next. Empty where it drew none or it wasn't recorded.
+ */
+export function pohIconsByTick(frames: readonly (readonly unknown[])[]): PohIcon[][] {
+  const out: PohIcon[][] = [];
+  let cur: PohIcon[] = [];
+  frames.forEach((f, i) => {
+    const ui = f[5] as { poh?: unknown } | null | undefined;
+    if (ui && typeof ui === 'object' && 'poh' in ui) {
+      cur = [];
+      const v = Array.isArray(ui.poh) ? ui.poh : [];
+      for (let k = 0; k + 2 < v.length && cur.length < MAX_POH_AT; k += 3) {
+        const x = v[k];
+        const y = v[k + 1];
+        const hash = imageRef(v[k + 2]);
+        if (hash && Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0) cur.push({ x, y, hash });
+      }
     }
     out[i] = cur;
   });

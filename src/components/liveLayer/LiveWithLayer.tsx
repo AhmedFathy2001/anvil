@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import LiveBroadcastList from '@/components/broadcast/LiveBroadcastList';
 import type { LiveHost } from '@/components/live/LiveHostBar';
-import LivePlayer from '@/components/live/LivePlayer';
+import LivePlayer, { type LiveViews } from '@/components/live/LivePlayer';
 import { pickChannel, type StreamChannel } from '@/lib/liveLayer/embed';
 import { CATCH_UP_MIN_AGE_MS } from '@/lib/liveLayer/catchUp';
 import { clock } from '@/lib/liveLayer/stats';
@@ -49,6 +49,8 @@ export default function LiveWithLayer({
   notes,
   boards = [],
   followName = null,
+  views = null,
+  below = null,
 }: {
   initial: StreamState;
   signedIn: boolean;
@@ -65,6 +67,10 @@ export default function LiveWithLayer({
   boards?: readonly BroadcastEntry[];
   /** Reached by the streamer's name: the page moves to their next stream when this one ends (components/live/useNextStream). */
   followName?: string | null;
+  /** Everyone who watched this stream so far and the most at once (lib/contentViews, replay_streams.peak_viewers). */
+  views?: LiveViews | null;
+  /** Under the player and the chat (clips, more from this streamer, related lives). */
+  below?: React.ReactNode;
 }) {
   const store = useMemo(() => new LiveTapeStore(), []);
   // Stable: the player attaches its tape once (a new function each render would detach it every render).
@@ -121,7 +127,7 @@ export default function LiveWithLayer({
           // With their video on the stage, Catch me up on join is the rail's first tab (the video keeps its size).
           railInitialTab: video ? (initial.edgeMs - initial.firstMs >= CATCH_UP_MIN_AGE_MS ? 'catchup' : 'stats') : undefined,
         };
-        return <LivePlayer initial={initial} signedIn={signedIn} clipCount={clipCount} host={host} who={who} layer={slots} followName={followName} />;
+        return <LivePlayer initial={initial} signedIn={signedIn} clipCount={clipCount} host={host} who={who} layer={slots} followName={followName} views={views} boards={boards} below={below} />;
       }}
     </LayerShell>
   );

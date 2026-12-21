@@ -18,6 +18,7 @@ import { openBoardTile } from '@/hooks/useUrlTile';
 import { formatCountdown } from '@/lib/eventTime';
 import { eliminationRuleLines, joinNames, ordinal, outWords, playersWord, roundLengthLabel } from '@/lib/gameModes/elimination';
 import type { EliminationView } from '@/lib/gameModes/eliminationDb';
+import EliminationPool from '@/components/board/EliminationPool';
 
 const POLL_MS = 30_000;
 
@@ -426,14 +427,14 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
           )}
 
           {/* On a phone the pool waits until after the standings (below). */}
-          {v.pool.some((t) => t.state !== 'spare') && <div className={ended ? '' : 'hidden lg:block'}><Pool v={v} /></div>}
+          {v.pool.some((t) => t.state !== 'spare') && <div className={ended ? '' : 'hidden lg:block'}><EliminationPool v={v} /></div>}
         </div>
 
         {/* Column two: the round standings with the cut line, and who is out. */}
         {!ended && (
           <div className="min-w-0 flex flex-col gap-4">
             {(playing || setup) && <Standings v={v} setup={setup} />}
-            {v.pool.some((t) => t.state !== 'spare') && <div className="lg:hidden"><Pool v={v} /></div>}
+            {v.pool.some((t) => t.state !== 'spare') && <div className="lg:hidden"><EliminationPool v={v} /></div>}
             {!ended && v.knockedOut.length > 0 && (
               <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
                 <SectionTitle aside={`${v.knockedOut.length} of ${v.teamCount} ${many}`}>Knocked out</SectionTitle>
@@ -519,43 +520,6 @@ const FEED_TAG: Record<string, { word: string; cls: string }> = {
   draft: { word: 'DRAFT', cls: 'text-[#8fd0ea]' },
   hold: { word: 'HOLD', cls: 'text-gold' },
 };
-
-function Pool({ v }: { v: EliminationView }) {
-  const shown = v.pool.filter((t) => t.state !== 'spare');
-  const gone = shown.filter((t) => t.state === 'gone').length;
-  const sealed = shown.filter((t) => t.state === 'hidden').length;
-  return (
-    <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
-      <SectionTitle aside={v.phase === 'setup' ? `${sealed} tiles over ${v.roundTotal} ${v.roundTotal === 1 ? 'round' : 'rounds'}` : `${gone} gone, ${sealed} sealed`}>The board shrinks</SectionTitle>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-1.5">
-        {shown.map((t, i) => (
-          <div
-            key={i}
-            title={t.label ?? (t.round ? (t.round === v.roundTotal ? 'Sealed until the final' : `Sealed until round ${t.round}`) : 'Sealed')}
-            className={`relative flex aspect-square min-h-11 items-center justify-center rounded-lg border ${
-              t.state === 'live' ? 'border-gold bg-[#2a2117]' : t.state === 'gone' ? 'border-card-border bg-[#141010] opacity-35' : 'border-dashed border-card-border bg-brown-dark/50'
-            }`}
-          >
-            {t.state === 'hidden' ? (
-              <span className="flex flex-col items-center text-[10px] leading-tight text-text-muted">
-                <svg aria-hidden viewBox="0 0 16 16" className="h-3.5 w-3.5 fill-current opacity-70"><path d="M5 7V5a3 3 0 0 1 6 0v2h1v7H4V7zm1.5 0h3V5a1.5 1.5 0 0 0-3 0z" /></svg>
-                {t.round === v.roundTotal ? 'Final' : t.round ? `R${t.round}` : ''}
-              </span>
-            ) : (
-              <>
-                <ThingIcon src={t.icon} alt={t.label ?? ''} size={30} />
-                {t.state === 'gone' && <span aria-hidden className="absolute left-1 right-1 top-1/2 h-0.5 -rotate-[20deg] bg-[#b7442c]" />}
-              </>
-            )}
-          </div>
-        ))}
-      </div>
-      <p className="text-xs text-text-muted">
-        Each round opens a few tiles and closes them at the cut, done or not. The hardest come first, so later rounds are short and frantic. Struck-through tiles are gone; locked ones open in their round.
-      </p>
-    </div>
-  );
-}
 
 function Standings({ v, setup }: { v: EliminationView; setup: boolean }) {
   const isFinal = v.current === v.roundTotal;

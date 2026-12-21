@@ -9,15 +9,13 @@ import { db } from '@/db';
 import { clanMemberships, clans, memberClogItems, memberDailyStats, memberMilestones, memberPersonalBests, moments } from '@/db/schema';
 import { clogItemLabels, clogPageIndex } from '@/lib/clogDataset';
 import { clogItemRarity } from '@/lib/clogRarity';
-import { parseStamp } from '@/lib/dbTime';
-import { periodDays, shapeMonthlyWrapped, wrappedIsOpen, type MonthlyWrapped } from '@/lib/monthlyWrappedRules';
+import { pbsSetInPeriod, periodDays, shapeMonthlyWrapped, wrappedIsOpen, type MonthlyWrapped } from '@/lib/monthlyWrappedRules';
 
 /**
  * A past month never changes, and a running one changes slowly; a pasted link fetches the card
  * several times over. Ten minutes is plenty fresh for "so far".
  */
 const CACHE_MS = 10 * 60_000;
-const FIRST_PUSH_GRACE_MS = 60 * 60_000;
 const cache = new Map<string, { at: number; value: Promise<MonthlyWrapped> }>();
 
 export function getMonthlyWrapped(accountId: number, rsn: string, monthKey: string): Promise<MonthlyWrapped> {
@@ -96,15 +94,8 @@ async function computeMonthlyWrapped(accountId: number, rsn: string, monthKey: s
       : Promise.resolve([]),
   ]);
 
-  // A PB's date is when it reached us, and the FIRST push brings every best a player has ever set,
-  // all stamped that moment. Those aren't this period's PBs, so anything stamped within an hour of
-  // the account's first PB push is left out; only later improvements count.
-  const stamps = pbs.map((p) => parseStamp(p.achievedAt)).filter((t): t is number => t != null);
-  const firstPush = stamps.length ? Math.min(...stamps) : null;
-  const periodPbs = pbs.filter((p) => {
-    const t = parseStamp(p.achievedAt);
-    return t != null && p.achievedAt!.startsWith(monthKey) && (firstPush == null || t >= firstPush + FIRST_PUSH_GRACE_MS);
-  });
+  // The first push (every best they ever set) is left out: lib/monthlyWrappedRules pbsSetInPeriod.
+  const periodPbs = pbsSetInPeriod(pbs, monthKey);
 
   const names = clogItemLabels();
   return shapeMonthlyWrapped({

@@ -39,8 +39,10 @@ import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
  * tracking.
  */
 
-/** How many weeklies the rail carries. A year is fifty-two; the rail is a highlight, not an archive. */
-const RAIL_LIMIT = 8;
+/** How many weeklies the rail carries. A year is fifty-two; the rail is a highlight, not an archive.
+ *  Fourteen, not eight: a clan running a daily Boss Rush finishes seven a week, and the home folds
+ *  those runs into one line (lib/clanHomeRules foldFinished), which needs the week's runs to fold. */
+const RAIL_LIMIT = 14;
 /** Only recent weeks get their day-by-day shape — older ones keep the result and skip the query. */
 const SHAPE_WINDOW_DAYS = 60;
 
@@ -595,7 +597,7 @@ export async function buildHomeView(clanId: number, viewerMemberIds: number[] = 
     start: e.occurrence.start,
     end: e.occurrence.end,
     live: e.phase === 'live',
-    where: [e.location, e.world ? `W${e.world}` : null].filter(Boolean).join(' · ') || null,
+    where: [e.location, e.world ? `W${e.world}` : null].filter(Boolean).join(', ') || null,
     imageUrl: e.imageUrl,
     going: takesNames(e.modules) ? e.going : null,
     signups: e.modules.signups.on,

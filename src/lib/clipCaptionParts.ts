@@ -63,5 +63,8 @@ export function clipAgo(iso: string, now = Date.now()): string {
   if (hours < 24) return hours === 1 ? 'an hour ago' : `${hours} hours ago`;
   const days = Math.round(hours / 24);
   if (days < 14) return days === 1 ? 'yesterday' : `${days} days ago`;
-  return iso.slice(0, 10);
+  // Older: "7 Dec", with the year only when it isn't this year ("7 Dec 2025").
+  const d = new Date(iso);
+  const sameYear = d.getUTCFullYear() === new Date(now).getUTCFullYear();
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'UTC' });
 }

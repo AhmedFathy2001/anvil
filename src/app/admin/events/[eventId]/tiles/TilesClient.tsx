@@ -1,5 +1,6 @@
 'use client';
 
+import { gridSide } from '@/lib/gameModes/battleship';
 import { useTileNeighbours } from '@/hooks/useTileNav';
 import { positionOrder } from '@/lib/tileNav';
 import { parsePlaces } from '@/lib/competeRules';
@@ -1585,10 +1586,14 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             {model.gameMode === 'battleship' ? (
               // Before the start the sea is the fleet-placement screen; the squares themselves are
               // a plain grid of the same size.
+              // A battleship board's size is its SQUARE COUNT (49), and the sea is the square that
+              // fits it (7×7, lib/gameModes/battleship gridSide). Passed as the size, 49 drew one
+              // row of 49 columns.
               <EventBoard
                 format={event.format}
                 tiles={localTiles}
-                boardSize={event.boardSize}
+                boardSize={gridSide(event.boardSize) || event.boardSize}
+                boardCols={gridSide(event.boardSize) || null}
                 completions={[]}
                 teams={[]}
                 pointsMode={false}

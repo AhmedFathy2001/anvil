@@ -16,12 +16,18 @@ import type { ClipMoment } from '../src/lib/clipRules.ts';
 const params = (o: Record<string, string>) => new URLSearchParams(o);
 
 test('query: short or unknown parts are dropped', () => {
-  assert.deepEqual(parseProfileClipQuery(params({ q: ' a ', kind: 'nope', before: 'x' })), { q: null, kind: null, before: null });
+  assert.deepEqual(parseProfileClipQuery(params({ q: ' a ', kind: 'nope', before: 'x' })), { q: null, kind: null, before: null, sort: 'latest' });
   const p = parseProfileClipQuery(params({ q: '  Zulrah   pet ', kind: 'death', before: '2026-11-29T10:00:00.000Z' }));
   assert.equal(p.q, 'Zulrah pet');
   assert.equal(p.kind, 'death');
   assert.equal(p.before?.toISOString(), '2026-11-29T10:00:00.000Z');
   assert.equal(parseProfileClipQuery(params({ q: 'x'.repeat(200) })).q?.length, 60);
+});
+
+test('query: sort is popular only when asked', () => {
+  assert.equal(parseProfileClipQuery(params({})).sort, 'latest');
+  assert.equal(parseProfileClipQuery(params({ sort: 'weird' })).sort, 'latest');
+  assert.equal(parseProfileClipQuery(params({ sort: 'popular' })).sort, 'popular');
 });
 
 test('LIKE pattern takes %, _ and \\ literally', () => {

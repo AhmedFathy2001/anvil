@@ -287,11 +287,11 @@ const zhHans: PartialGuideDict = {
     staff: {
       title: '如果你负责管理公会',
       body: [
-        '**让机器人帮你设置频道。** 前往 Admin → Discord → **Set it up for me**。选一个频道或几个都行。如果其他插件之前在某个频道发消息，就勾选 _Use the same channels_。成员那边不会有任何变化。',
+        '**让机器人替你设置频道。** 进入 管理 → Settings → Discord → **Set it up for me**。选一个或几个频道。如果之前有其他插件在某处发消息，勾选 _Use the same channels_。你的成员那边什么都不会变。',
         '**同步公会名单。** 在 RuneLite 里打开 Anvil 插件的设置，开启 **Keep the clan roster in sync**。由一位管理员在游戏里操作一次即可。这会取代你在其他地方维护的公会名单。',
         '**开始一场 Skill 或 Boss of the Week。** 前往 Admin → All events → **+ New event**，选择 Skill of the Week 或 Boss of the Week。公会名单里的所有人会自动参加。这会取代你在其他地方举办的比赛。',
-        '**通知你的成员。** 前往 Admin → Discord → **Tell your members** → **Post it**。机器人会替你发布玩家要做的步骤。',
-        '**一周后，清理一下。** 前往 Admin → Discord → **Remove old webhooks from other plugins**，勾选要删掉的那些，按 **Remove … webhooks**，再按 **Yes, remove them**。之后就不会再有重复发布了。想保留的，就在它上面按 **Keep**。',
+        '**告诉你的成员。** 进入 管理 → Settings → Discord → **Tell your members** → **Post it**。机器人会替你发布玩家步骤。',
+        '**一周后清理。** 进入 管理 → Settings → Discord → **Remove old webhooks from other plugins**，勾选要删除的，按 **Remove … webhooks**，再按 **Yes, remove them**。之后就不会再重复发消息了。想保留的，按 **Keep**。',
       ],
     },
 
@@ -344,7 +344,7 @@ const zhHans: PartialGuideDict = {
         rest: '到一个能用的氏族',
       },
     ],
-    footnote: '这些以后都能在 管理 → **Clan settings** 里改，只有地址例外——那个现在值得想一下。',
+    footnote: '以后都能在 管理 → **Settings** 里改，只有地址例外，那个现在值得想一下。',
     before: {
       title: '开始之前',
       body: [
@@ -354,7 +354,7 @@ const zhHans: PartialGuideDict = {
       ],
       note: {
         tag: '你会成为它的所有者',
-        body: '所有者是唯一没人能从你手里拿走的角色，它归创建氏族的人。之后从 管理 → **People** → **Staff & roles** 添加管理团队；参见[值班表上]({moderatorGuide})。',
+        body: '所有者是唯一没人能从你手里拿走的身份，它属于创建俱乐部的人。之后可以在 管理 → **Manage members** → **Staff & roles** 里添加工作人员；参见 [值班]({moderatorGuide})。',
       },
     },
     create: {
@@ -408,7 +408,7 @@ const zhHans: PartialGuideDict = {
         },
       ],
       after: [
-        '你完全可以用 **Skip setup** 跳过向导，之后在 管理 → **Clan settings** 和 管理 → **Discord** 里把这些做完。它之所以存在，是因为第一次做的时候顺序很重要：先 Discord 后频道，先成员后他们要报名的板。',
+        '你可以直接点 **Skip setup** 跳过向导，之后在 管理 → **Settings** 和 管理 → **Settings** → **Discord** 里完成所有设置。向导的存在是因为顺序很重要，尤其是第一次做的时候：先 Discord 再频道，先成员再要求他们报名的面板。',
       ],
     },
     members: {
@@ -427,7 +427,7 @@ const zhHans: PartialGuideDict = {
         },
         {
           term: '手动添加',
-          body: '管理 → **People** → **+ Add Manually** 可以一个一个地添加名字，适合那些用手机或官方客户端、完全无法运行插件的人。',
+          body: '管理 → **Manage members** → **+ Add Manually** 可以逐个添加名字，适用于用手机或官方客户端、根本无法运行插件的人。',
         },
       ],
       note: {
@@ -460,7 +460,7 @@ const zhHans: PartialGuideDict = {
       title: '氏族助力',
       body: [
         '购买了 Anvil Supporter **Champion**（一次助力）或 **Patron**（两次）档位的成员，可以在自己的 **Settings → Clan boosts** 里为氏族助力。一次助力要等此人在氏族里的席位满 14 天才算数，而且同一个人最多只有两次算数。',
-        '你可以在 管理 → **Clan settings** → **Boosts** 看到当前情况：氏族的等级、有多少次助力正在算数，以及升到下一级还需要多少次。1 级需要 3 次助力，2 级需要 8 次，3 级需要 15 次。如果助力数掉到某一级以下，该级的福利还会先保留一周。',
+        '在 管理 → **Settings** → **Boosts** 里可以看到你的位置：俱乐部等级、正在计入的助力数，以及下一级还需要多少。1 级需要 3 个助力，2 级需要 8 个，3 级需要 15 个。如果助力数低于某个等级，该等级的权益会先保留一周。',
         '1 级会在你的氏族页面、Clan Hall 卡片和搜索结果上加一个 **Boosted** 徽章，在 Clan Hall 里把你排在未助力的氏族之前，并让你的名字显示渐变色。2 级增加 Clan Hall 中 Featured 一栏里的一个位置，播放你的动态横幅，并解锁一条 **Recruiting line**：一句话，最多 140 个字符，展示给访客。3 级增加 Clan Hall 顶部的一个 Spotlight，以及每月一条 **Recruitment post in the Anvil Discord**，最多 500 个字符，用 **Post to the Anvil Discord** 发送一次，附带你氏族页面的链接，且不会 @ 任何人。',
       ],
       note: {
@@ -509,7 +509,7 @@ const zhHans: PartialGuideDict = {
         rest: '每个信息流在你指定去处前都是关的',
       },
     ],
-    footnote: '这里的一切都在 管理 → **Discord** 上：顶部是快速设置，下面是 **More settings**——Connection、What goes where、Event posts、Roles & nicknames、Team channels、Commands 和 Post without a bot。',
+    footnote: '这些都在 管理 → **Settings** → **Discord** 里：顶部是快速设置，然后是 **More settings**，包括 Connection、What goes where、Event posts、Roles & nicknames、Team channels、Commands 和 Post without a bot。',
     bot: {
       title: '一个机器人，已经建好',
       body: [
@@ -557,7 +557,7 @@ const zhHans: PartialGuideDict = {
       steps: [
         {
           term: '邀请机器人',
-          body: '管理 → **Discord** → **Connect your Discord server**（或 **Add Anvil to Discord**）。Discord 会问你要把 Anvil 加到哪个服务器，然后把你送回这里，所以你不会误加到别的服务器。之后，**Invite / re-invite the bot** 在 **More settings → Connection** 下。',
+          body: '管理 → **Settings** → **Discord** → **Connect your Discord server**（或 **Add Anvil to Discord**）。Discord 会询问要把 Anvil 添加到哪个服务器，并把你送回这里，所以不会不小心添加到错误的服务器。之后 **Invite / re-invite the bot** 在 **More settings → Connection** 下面。',
         },
         {
           term: '填入服务器 ID',
@@ -576,7 +576,7 @@ const zhHans: PartialGuideDict = {
       title: '设置 Webhook',
       body: [
         'Anvil 通过 **Webhook** 发帖，每个频道一个，而且全都是可选的。在你把某个信息流指向某个频道之前，什么都不会发到任何地方——崭新的氏族是刻意安静，不是出了差错。',
-        'Anvil 机器人在你的服务器里时，**Admin → Discord** 顶部的 **Set it up for me** 会建好频道，并把每个信息流都指向它们。想手动设置，就打开 **More settings → What goes where**，先设 **Clan & events** 上的 **Catch-all channel**，再设 **In-game (plugin)** 上的 **In-game catch-all**：从下拉菜单里选一个频道，就会自动保存。没有机器人时，在 Discord 中打开该频道的 **编辑频道 → 整合 → Webhook**，创建一个，复制网址，在下拉菜单里选 **Paste a webhook…**，粘贴后按 **Save**。Webhook 网址可以向频道发帖，所以要像密码一样保管；如果泄露，请在 Discord 中删除并新建。**Test**，以及用来在两个 Webhook 之间轮换繁忙帖子的 **Add another**，都在 **Post without a bot** 下。',
+        '服务器里有 Anvil 机器人时，管理 → **Settings** → **Discord** 顶部的 **Set it up for me** 会创建频道，并把每个消息源指向它们。想手动设置，打开 **More settings → What goes where**，先设置 **Clan & events** 下的 **Catch-all channel**，再设置 **In-game (plugin)** 下的 **In-game catch-all**：从下拉框选一个频道即可自动保存。没有机器人的话，打开该 Discord 频道的 **Edit Channel → Integrations → Webhooks**，创建一个，复制它的 URL，在下拉框选 **Paste a webhook…**，粘贴后按 **Save**。Webhook URL 可以向其频道发消息，所以要像密码一样保管；如果泄露，就在 Discord 里删除并重新创建。**Test** 以及用于在两个 webhook 之间轮换高频消息的 **Add another**，都在 **Post without a bot** 下面。',
       ],
       feeds: [
         {
@@ -606,7 +606,7 @@ const zhHans: PartialGuideDict = {
     roles: {
       title: '身份组与昵称',
       body: [
-        '两种同步默认关闭，需要在 **Admin → Discord → Roles & nicknames** 中启用，两者都以成员名单为依据。打开 **Enable Discord role sync**，保持 **Auto-match in-game rank → Discord role by name** 开启，按需选择通用的 **Member roles** 和 **Guest roles**，保存后按 **Sync roles & nicknames now**。身份组只发给用 Discord 登录过 Anvil 的人。未登录过的成员，只有在打开 **Also match members by Discord nickname**（每个氏族默认关闭）后才会获得身份组。同步报告会列出它无法识别的人。',
+        '两项同步在你到 管理 → **Settings** → **Discord** → **Roles & nicknames** 中启用之前都是关闭的，而且两者都以名单为依据。打开 **Enable Discord role sync**，保持 **Auto-match in-game rank → Discord role by name** 开启，选择通用的 **Member roles** 和 **Guest roles**，保存，然后按 **Sync roles & nicknames now**。角色会发给用 Discord 登录过 Anvil 的人。未登录的成员只有在你同时打开 **Also match members by Discord nickname** 时才会获得角色，而该选项在每个俱乐部默认关闭。同步报告会列出无法匹配的人。',
       ],
       ways: [
         {
@@ -649,7 +649,7 @@ const zhHans: PartialGuideDict = {
     modes: {
       title: 'Leagues、Deadman 及其他模式',
       body: [
-        'Leagues、Deadman、hardcore 及其他模式运行在各自的世界中，使用各自的角色。它们的帖子始终带有标识，且从不计入排行榜或比赛。它们有自己的标签页：**Admin → Discord → What goes where → Game modes**。成员首次游玩某模式后，该模式会出现在那里。',
+        'Leagues、Deadman、硬核及其他模式在各自的世界里、用各自的角色运行。它们的消息总是带有标签，且从不计入面板或比赛。它们有自己的标签页：管理 → **Settings** → **Discord** → **What goes where** → **Game modes**。成员第一次玩某个模式时，该模式就会出现在那里。',
         '每个模式都有一个开关和一个 **To** 频道。开启 **Send game-mode posts to their own channels** 即可使用这些频道；关闭则所有模式都发到普通频道，但仍带有标识。模式行上的 **Posts** 按钮会列出它发送的每种类型（常规类型以及该模式自己的活动），每种都有自己的开关。',
         '在该列表下方，**Custom thresholds** 可让某模式发布的内容少于主游戏。**Post drops rarer than 1 in…**（至少 2）和 **Post drops worth at least (gp)**（至少 1,000）设定各自的下限（留空 = 与主游戏相同），然后按 **Save drop thresholds**：总是发布的物品仍会发布，但只因价值而计入的掉落则不会。**Use its own level milestones** 仅当升级同时符合两套规则时才发布。',
       ],
@@ -679,7 +679,7 @@ const zhHans: PartialGuideDict = {
       ],
       note: {
         tag: '仅限管理员，需要机器人',
-        body: '它以 Anvil 机器人的身份发帖，所以请先连接你的服务器。版主看不到它。它就是 **Clan settings → Features** 下的 **Post to Discord** 开关；关掉后，它会从菜单中消失。',
+        body: '它以 Anvil 机器人的身份发布，所以请先连接你的服务器。版主看不到它。它是管理 → **Settings** → **Features** 下的 **Post to Discord** 开关；关闭后，它会从菜单中消失。',
       },
     },
     quiet: {
@@ -714,7 +714,7 @@ const zhHans: PartialGuideDict = {
       title: '掉落阈值',
       body: [
         'Anvil 默认为 **1m gp** 或 **1 in 1,000**。掉落满足其中任一条件即发布。任何人都不能将数值设得低于这些，设为 0 则关闭该项。',
-        '在 **Admin → Discord → What goes where → Drops** 下设置团队默认值：**Default minimum drop value (gp)**、**Default: post drops rarer than 1 in…** 和 **Require both**。开启 **Require both** 后，掉落必须同时满足价值**and**稀有度。',
+        '在 管理 → **Settings** → **Discord** → **What goes where** → **Drops** 下设置俱乐部的默认值：**Default minimum drop value (gp)**、**Default: post drops rarer than 1 in…** 和 **Require both**。打开 **Require both** 后，掉落物必须同时满足价值**和**稀有度。',
         '每个角色都遵循其所属团队的默认值，若无团队则遵循 Anvil 的默认值。玩家可以在 **Settings** 中自行设置数值。页面显示 **Using clan default** 或 **Custom**，**Reset** 可恢复默认。',
         '**Hard floor: never post drops more common than 1 in…** 是严格的限制。成员在你团队的频道中不能设得比它更宽松。他们自己的 webhook 则不受此限。',
       ],
@@ -1194,7 +1194,7 @@ const zhHans: PartialGuideDict = {
     dek: '完整的路径，按你实际会走的顺序排列：把 {clanName} 配置好、把成员名单导进来、搭一块棋盘、选秀分队、开赛，然后发奖。第一场宾果大约要花一个晚上 —— 第二场只要几分钟。',
     facts: [
       { strong: '5 个步骤', rest: '在设置清单里' },
-      { strong: '7 种赛制', rest: '可用来搭棋盘' },
+      { strong: '从 Bingo 到战舰', rest: '以及两者之间的每一种格式' },
       { strong: '1 个按钮', rest: '就能同步成员名单' },
     ],
     footnote:
@@ -1203,7 +1203,7 @@ const zhHans: PartialGuideDict = {
     access: {
       title: '谁能做什么',
       intro:
-        '所有人都用 Discord 登录 —— 没有密码。第一位管理员就是所有者，也就是创建氏族的人；之后由管理员在 **People → Staff & roles** 中提升他人。角色是向下叠加的：管理员（moderator）能做的一切，司库和 admin 也都能做。',
+        '所有人都用 Discord 登录，没有密码。第一位管理员是所有者，即创建俱乐部的人；之后，管理员从 **Manage members → Staff & roles** 提升他人。角色向下叠加：版主能做的一切，财务和管理员也能做。',
       rows: [
         {
           term: 'Admin',
@@ -1231,7 +1231,7 @@ const zhHans: PartialGuideDict = {
     setup: {
       title: '给氏族起名，接上 Discord',
       intro:
-        '**Settings → Finish setup** 是一个简短的向导（在你完成或跳过之前，它会一直留在菜单里），仪表盘也会把这五项当成清单保留到全部完成为止：给氏族起名、接上 Discord、载入成员、创建活动、添加格子。状态是根据真实数据计算的，因此某一步只有真正完成时才会被勾掉。',
+        '新俱乐部会打开一个简短的设置页面，**To do** 会保留五步清单直到完成：命名俱乐部、连接插件、证明俱乐部归你所有、把成员请进来、创建第一个活动。状态基于真实数据计算，只有真正完成时才会勾选。Discord 是可选的，随时可以在 **Settings** → **Discord** 下设置。',
       discord:
         'Discord 有两条路，而且可以叠加：给 Anvil 一个**机器人**，它就能创建 webhook、同步身份组和昵称、并为你搭建私密的队伍频道；只给它一个 **webhook 网址**，它就只能发公告、别的什么都做不了。想两分钟内跑起来就先用 webhook，等你需要自动化时再把机器人加上。',
       permsNote: {
@@ -1258,8 +1258,8 @@ const zhHans: PartialGuideDict = {
       title: '把成员名单导进来',
       body: [
         '氏族成员资格只有一个来源：从游戏内同步一次成员名单。在一位_管理员_的账号上安装 [Anvil 的 RuneLite 插件]({pluginGuide})，在游戏里打开氏族窗口，然后按标题栏上的 **Anvil** 按钮。这会一键把你们真实的游戏内氏族名单推送到网站。',
-        '登录、关联角色或带着插件游玩，都不会把任何人放进名单。如果插件看到有人在你们的游戏内氏族里游玩、而名单上还没有他，它会提交一份加入申请；其他人可以在你们的氏族页面上用 **Apply** 申请。管理团队在 **People → Roster** 顶部处理申请，而 **People → Who can join** 决定大家是等一个「同意」、直接拿到访客席位，还是根本不能申请。这是有意为之：没有人能靠输入氏族名就加入你们。完整说明见[你的成员]({peopleGuide})。',
-        '你也可以在 **People → + Add Manually** 里手动添加某人；在他们无法访问网站时，还可以在活动的 **Sign-ups** 页面用 **Add member** 代为报名。',
+        '登录、绑定角色或使用插件游戏，都不会把任何人放进名单。如果插件在名单还没有某人之前就看到他在你游戏内的俱乐部里玩，它会提交一个加入请求；其他人可以在你的俱乐部页面用 **Apply** 申请。工作人员在 **Manage members → Joining** 里处理请求，那里的 **Guests** 设置决定人们是等待批准、立即获得访客席位，还是根本不能申请。这是刻意设计的：没有人可以通过输入俱乐部名称加入它。完整说明见 [Your people]({peopleGuide})。',
+        '你也可以从 **Manage members → + Add Manually** 手动添加某人，并在对方无法访问网站时，在活动的 **Sign-ups** 页面用 **Add member** 替他报名。',
       ],
     },
 
@@ -1283,7 +1283,7 @@ const zhHans: PartialGuideDict = {
         showdown: {
           label: 'Showdown',
           blurb:
-            '格子在各自预定的时刻之前一直隐藏 —— 在 Tiles 标签页里设定每一格的开放时间。按分数计，DMM All Stars 风格。',
+            '内容块会一直隐藏，直到预定时刻。在 **Board** 标签页的 **Edit** 下设置每个揭晓时间。按积分计分，类似 DMM All Stars。',
         },
         luckydraw: {
           label: '幸运抽取',
@@ -1313,13 +1313,13 @@ const zhHans: PartialGuideDict = {
     tiles: {
       title: '把棋盘填满',
       body: [
-        '活动的 **Tiles** 标签页是棋盘变成宾果的地方。每个格子是一_种_任务，而这个种类决定了插件盯着什么：一次掉落、一个 boss 击杀数、技能经验、一次 NPC 击杀、限时通关、成就日记、Combat Achievement、收藏日志解锁、PvP 击杀、物品获取，或一次零死亡的通关。手动格子 —— 由人依据截图核验的那种 —— 也始终是可选项。',
+        '活动的 **Board** 标签页切换到 **Edit** 后，就是把面板变成 Bingo 的地方。每个内容块是一种任务_类型_，类型决定插件监控什么：掉落、Boss 击杀数、技能经验、NPC 击杀、限时通关、成就日记、Combat Achievement、收藏日志解锁、PvP 击杀、背包获得，或无死亡通关。手动内容块（由人通过截图核实的）也始终可选。',
         '要填满整块棋盘，请批量编写：导出表格，在表格软件里填好，再导回来。CSV 与 .xlsx 都能双向往返，而且行与位置一一对应，所以你可以一次粘贴就把整块 25 格的网格重写一遍。',
       ],
       rows: [
         {
           term: '难度档位',
-          body: '分值会映射到有名字的档位（easy → elite）。如果你的氏族有不同的分级习惯，可以在 **Clan settings → Rules & scoring → Difficulty & balance** 里编辑这些档位。',
+          body: '分值会对应到命名的难度档（从简单到精英）。如果你的俱乐部评分不同，可以在 管理 → **Settings** → **Rules & scoring** → **Difficulty & balance** 中编辑这些档位。',
         },
         {
           term: '平衡审核器',
@@ -1691,7 +1691,7 @@ const zhHans: PartialGuideDict = {
     title: '做一块会自己记账的棋盘',
     dek: '一个格子，是「某件事会被注意到」的承诺。这里讲的是每种格子究竟能看到什么、怎样写出两百个而不搭上整个晚上，以及那少数几种会无声失败的错误 —— 格子干脆永远不触发，而没人会在第四天之前发现。',
     facts: [
-      { strong: '15 种类型', rest: '每格一种，绝不混用' },
+      { strong: '一种类型', rest: '每个内容块一种，且它决定什么算数' },
       { strong: '1000 个格子', rest: '每块棋盘，用表格编写' },
       { strong: '无声地', rest: '一个坏格子就是这样失败的' },
     ],
@@ -1792,12 +1792,12 @@ const zhHans: PartialGuideDict = {
     bulk: {
       title: '批量编写，别在浏览器里点',
       body: [
-        '手点一块 25 格的网格没问题。手点一块 200 项任务的 Point Hunt 棋盘就不行了，事后校对更不行。Tiles 标签页里有一条正为此而设的往返通道。',
+        '在浏览器里点击制作一个 25 格的网格没问题。点击制作一个 200 项的 Point Hunt 面板就不行了，事后逐条校对也不行。面板的 **Board** 标签页里的 **Edit** 就是为此设计的往返流程。',
       ],
       steps: [
-        '在活动上依次打开 **Tiles** 标签页 → **Add tiles** → **Download spreadsheet**。你会得到一份反映棋盘当前状态的 .xlsx，下拉选项、物品清单和字段说明各占一个工作表。',
+        '活动的 **Board** 标签页 → **Edit** → **Add tiles** → **Download spreadsheet**。你会得到当前面板的 .xlsx 文件，包含下拉菜单、物品列表和列说明，各自位于独立的工作表中。',
         '编辑它。一行一个格子；行的顺序就是格子的顺序。',
-        '在同一个标签页点 **Upload CSV / Excel**。只有 **Tiles** 工作表会被读取。',
+        '在同一位置点 **Upload CSV or Excel**。只读取 **Tiles** 工作表。',
       ],
       rules: [
         {
@@ -1864,7 +1864,7 @@ const zhHans: PartialGuideDict = {
       body: [
         '在按分数计的棋盘上，每个格子都带有自己的分值，而这些分值会映射到有名字的难度档位 —— easy 到 elite —— 如果你的氏族分级方式不同，可以在 **Rules & scoring** 里修改这些档位。玩家读的是档位；计分的是数字。',
         '把一个格子标记为 **optional**，它就不再计入棋盘总分 —— 你可以借此加入进阶目标，同时又不会让全盘通关变得不可能。',
-        '棋盘填满之后，从 Tiles 标签页跑一次**平衡审核器**。它会检查结构和投入的分布，告诉你棋盘在哪里偏了 —— 某个没人做得完的类别、某个每小时收益远高于邻居的档位 —— 赶在玩家替你发现这些问题、并绕着走之前。',
+        '面板完成后，在 **Board** 标签页的 **Edit** 下运行 **balance auditor**。它会检查结构和难度分布，并告诉你哪里不平衡：比如某个类别没人能完成，或某个档位每小时的价值远高于相邻档位。这样玩家就不会先发现这些问题并绕开它们。',
       ],
     },
 
@@ -1927,7 +1927,7 @@ const zhHans: PartialGuideDict = {
       title: 'Tile 竞速赛道',
       intro: '在 tile 竞速面板上，你要搭建赛道而不是网格。Tile 位于编号的步骤上，队伍沿着它们前进。',
       body: [
-        '打开 **Tiles**，使用 **Route** 部分。选择一个模板（默认为 **Diamond**），把你的 tile 添加到各步骤上，然后按 **Save roads**。你链接的每个 tile 都必须位于下一步上。',
+        '在 **Edit** 下打开 **Board** 标签页，使用 **Route** 部分。选择一个模板（默认是 **Diamond**），把内容块添加到步骤上，然后按 **Save roads**。你链接的每个内容块都必须位于下一步。',
         '道路可以分叉和合并，但终点只有一个。在分叉处，你可以选择完成一个 tile 是否决定道路，还是由队长选择并锁定。完整的选项列表，以及玩家看到的内容，见 [Formats, and how tiles open]({formatsGuide})。',
       ],
     },
@@ -2054,12 +2054,12 @@ const zhHans: PartialGuideDict = {
   formats: {
     metaTitle: '赛制，以及格子如何开放 — Anvil',
     metaDescription:
-      '七种活动赛制、格子可以开放的五种方式，以及分数修正项 —— 它们各自会如何改变一场活动玩起来的感觉。',
+      '每种活动格式、内容块的五种开启方式，以及积分修饰符，以及它们如何影响活动玩起来的感觉。',
     eyebrow: 'Anvil · 面向氏族管理层',
     title: '赛制，以及格子如何开放',
     dek: '有两个决定，对一场活动的影响超过里面的任何一个格子：棋盘是什么形状，以及格子如何变得可玩。它们相互独立 —— 任何赛制都能搭配任何公布策略 —— 而两者合在一起，就是「熬一周」和「一晚上的竞速」之间的差别。',
     facts: [
-      { strong: '7 种赛制', rest: '棋盘的形状' },
+      { strong: '所有格式', rest: '棋盘的形状' },
       { strong: '5 种策略', rest: '格子如何开放' },
       { strong: '3 个修正项', rest: '一次完成值多少' },
     ],
@@ -2072,7 +2072,7 @@ const zhHans: PartialGuideDict = {
         '赛制决定棋盘如何计分，以及创建表单接下来会问你什么。本页其余的一切都建立在它之上。',
       note: {
         tag: '固定网格还是任务清单',
-        body: '**经典**棋盘是真正的正方形，所以「N 为 5」就意味着恰好 25 个格子，而且这个数字永远不会变。其余全是任意长度的任务清单 —— 那也是表格导入唯一能让其变大的棋盘类型。如果你打算生成一百个任务，这个决定就是在这里做的。',
+        body: '**classic** 面板是固定的网格，可以是正方形或其他形状，因此它的大小由你选择的形状决定。其他面板都是任意长度的任务列表，这也是唯一能通过表格批量导入来扩展的面板类型。如果你要生成一百个任务，就在这里做这个决定。',
       },
     },
 
@@ -2087,7 +2087,7 @@ const zhHans: PartialGuideDict = {
         },
         {
           term: '定时',
-          body: '每个格子都带有自己的公布时间，在 Tiles 标签页里设定，时间一到就开放。「整点一格」式的棋盘：它替你定好了节奏，但要求时间提前写好。',
+          body: '每个内容块都有自己的揭晓时间，在 **Edit** 下的 **Board** 标签页中设置，时间到了就会上线。这是一种按小时出现的面板：它替你设定节奏，并且需要预先写好时间。',
         },
         {
           term: '间隔',
@@ -2170,7 +2170,7 @@ const zhHans: PartialGuideDict = {
         },
       ],
       steps: [
-        '打开活动的 **Tiles** 页面，找到 **Route**。',
+        '打开活动的 **Board** 标签页，切换到 **Edit**，然后找到 **Route**。',
         '选择 **Route template**，然后按 **Apply template**。**Diamond** 为默认：一个起点、两条道路、一个终点。**Two roads**、**Braid**、**Straight line** 和 **Free**（无链接）也可以选择。',
         '选择 **How a team’s road is set at a fork**：按成就，或选择并锁定。',
         '使用 **+ Empty step before**、**Move step earlier/later** 和 **Remove step** 添加或移动步骤，然后按 **Save roads**。',
@@ -2194,12 +2194,12 @@ const zhHans: PartialGuideDict = {
       { strong: '1 行', rest: '对应一位领钱的人' },
     ],
     footnote:
-      '报名费与奖金发放是司库的地盘。司库能做管理员能做的一切，外加这些；普通管理员根本看不到报名费相关的页面。',
+      '费用和发放属于财务的职责范围，它们位于俱乐部的 **Coffer** 页面。财务可以做版主能做的所有事情，外加这些；普通版主根本看不到费用相关页面。',
 
     set: {
       title: '设定费用',
       body: [
-        '报名费挂在活动上，创建时设定，或者在它的 **Sign-ups** 标签页里修改。完全不收费也是个完全站得住脚的答案 —— 很多活动只靠主办方追加的奖池就跑起来了。',
+        '报名费在你创建活动时设置，或之后在 **Settings** → **Sign-ups and prizes** → **Entry fee** 下修改。零费用也是完全合理的选择，很多活动只靠主办方添加的奖池运行。',
         '有两个设置决定了这笔费用真正的含义，而它们很容易被略过：',
       ],
       rows: [
@@ -2227,7 +2227,7 @@ const zhHans: PartialGuideDict = {
       body: [
         '费用怎么收，就按你们氏族本来收钱的方式来 —— 游戏里、Discord 里，你们怎么做都行。Anvil 的工作从钱到账那一刻开始：有管理权限的人把它标记为**已付**，这会记下是谁说自己收的、以及什么时候。',
         '玩家也有发言权。成员可以上报自己付给了谁，并附上一张截图 —— 正是这一点，把「我肯定交了」变成一条两头都有据可查的记录。当玩家的上报与收款人的说法指向不同的人时，这是一个网站能摆到你面前的分歧，而不是你在争吵中途才发现的分歧。',
-        '催款只要一个按钮：管理 → **Fees** 里的 **Remind unpaid** 会给这场活动里所有还没交钱的人发一条 Discord 私信。',
+        '催缴只需一个按钮。所有仍有报名费未付的面板，都会在 **Coffer** 页面的 **Needs you** 下显示，在那里按 **Remind unpaid**，会向该活动中仍欠费的每个人发送 Discord 私信。活动结束后，**Close out** 会结算已收的款项，并核销从未收到的部分。',
       ],
       note: {
         tag: '凭证是刻意删除的',
@@ -2239,7 +2239,7 @@ const zhHans: PartialGuideDict = {
       title: '第二个签名',
       body: [
         '一笔费用会停在**已收**状态，直到_另一位_管理层成员确认它确实到账。经手钱的人不能同时是签字确认钱已到的人 —— 这就是整套控制的全部，也正因如此，网站是直接拒绝收款人给自己确认，而不只是劝阻。',
-        '一笔费用需要几个签名，是一项氏族设置（**Clan settings → Rules & scoring → Fee sign-off**），范围是零到五。零之所以存在，是有真实理由的：在司库_就是_所有者的氏族里，根本没有第二个人可以签，于是「34 笔费用等待第二个签名」会变成一条永远清不空的队列，并且永远是仪表盘上最刺眼的东西。设为零时，把费用标记为已付**本身就是**那个签名。',
+        '一笔费用需要多少个签字，是俱乐部设置（管理 → **Settings** → **Rules & scoring** → **Fee sign-off**），可选 0 到 5。设为 0 有其正当理由：在财务同时也是所有者的俱乐部里，没有其他人可以签字；如果出现“34 笔费用等待第二个签字”的情况，就会变成一个永远清不完的队列，并且永远是仪表盘上最吵闹的东西。设为 0 时，把费用标记为已付**就是**签字。',
         '你们有两个人就设为一 —— 也就是默认值。如果坦白讲并没有第二个人，就设为零；只有在你们既有人手也有理由时，才把它调得更高。',
       ],
     },
@@ -2289,31 +2289,31 @@ const zhHans: PartialGuideDict = {
     title: '氏族金库',
     dek: '多数氏族把金币放在某个人的银行里，把账目放在某个人的记忆里。金库是一个池子，每一笔进出都有一行记录 — 谁给的、许给了什么、以及实际是谁发出去的。',
     facts: [
-      { strong: '3 个数字', rest: '库存、已占用、可承诺' },
+      { strong: '3 个数字', rest: '可用于承诺、已获胜但尚未发放、已持有' },
       { strong: '3 条出口', rest: '周赛、任务格、板子的奖池' },
       { strong: '财务', rest: '或管理员 — 光有职级不算' },
     ],
     footnote:
-      '这里说的一切都在 Admin → **Coffer**，只有奖励阶梯例外，它跟着被支付的那样东西走。公开的一半是 `/coffer`：余额、捐款榜和最近的进出，给成员看。',
+      '这一切都在一个页面上，即菜单中的 **Coffer**，但奖励阶梯例外，它们和被奖励的东西放在一起。成员看到的是同一页面，但没有工作人员工具：余额、最大捐助者和动态，以及 **I donated** 按钮。财务和管理员还能看到 **This month**、**Pot over 12 weeks** 和 **Runway** 卡片，**Needs you** 列表（待确认的捐款、待发放的奖励、仍持有报名费的面板），以及带有 **All**、**In**、**Out** 和 **Waiting** 筛选的统一账本，还有用于 **Record a donation**、**Correct the pot** 和 **Settings** 的侧边面板。',
 
     what: {
       title: '它是什么',
       body: [
         '是一本账，不是钱包。Anvil 从不代管你们的金币 — 金币仍然放在氏族原本存放的地方 — 所以金库记录的是进来了多少、许出去多少、以及实际交付了多少。它的价值在于：承诺和支付是两行不同的记录。',
-        '页面开头是三个数字，之所以是三个，是因为它们回答三个不同的问题：',
+        '页面以奖池为首：一个大数字，加上一个将其分成两半的进度条。之所以是三个数字，是因为它们回答三个不同的问题：',
       ],
       rows: [
         {
-          term: '库存（Confirmed total）',
+          term: '已持有',
           body: '已批准的捐款加调整。氏族收到的，减去已核销的。',
         },
         {
-          term: '已占用（Promised）',
+          term: '已获胜，尚未发放',
           body: '被某个奖励认领的金币 — 已经赢下但尚未发出，加上为某块板子预留的奖池。即便还躺在某人的银行里，也已经名花有主。',
         },
         {
-          term: '可承诺（Available）',
-          body: '库存（Confirmed total）减去已占用（Promised）。新奖励唯一会去核对的数字，因为另一种做法是趁财务睡觉时把同样的 5000 万许给两个赢家。',
+          term: '可用于承诺',
+          body: '已持有减去已获胜但尚未发放的部分。页面上的大数字。新奖励只与这个数字比较，因为替代方案是在财务睡觉时，把同样的 5000 万承诺给两个获胜者。',
         },
       ],
       note: {
@@ -2326,21 +2326,21 @@ const zhHans: PartialGuideDict = {
       title: '让金币进来',
       body: [
         '日常的那条路由 RuneLite 插件自动处理：在游戏里打开 Clan Coffer，Anvil 就会根据它真实的金币余额记录存入和取出。第一次看到的数额只是基准 — 它从不假装打开的人捐出了里面原有的全部金币。',
-        '手动登记留给没人开着插件时发生的事。成员在 `/coffer` 自己上报捐款，等管理层相信它；财务登记一笔已经到账的，而他登记这个动作**本身**就是批准。',
+        '对于没有人打开插件时发生的任何事情，仍然需要手动记录。成员可以在 Coffer 页面用 **I donated** 报告自己的捐款，并等待工作人员确认；财务记录一笔已经到账的捐款，他们输入的行为**就是**批准。',
         '无论哪条路，都要记到某个**人**头上。这比听起来重要：公开页上的捐款榜，是多数捐款人唯一会得到的谢意，而以「氏族」名义进来的金币不感谢任何人。',
       ],
       rows: [
         {
           term: '在游戏里打开金库',
-          body: '启用 Anvil 并登录（Profile sync → **Sync Clan Coffer** 默认开启）。出现对应的游戏消息时，你自己的存入或取出会记在你名下；隔了一段时间才看到的变化会被对账补齐，但不会记在看到它的人名下。Admin → Coffer 会显示最后一次看到的实际金额及其时间。',
+          body: '在启用 Anvil 并登录的情况下（Profile sync → **Sync Clan Coffer** 默认开启）。匹配的游戏消息会把你自己的存入或从俱乐部宝库转入银行的记录归到你名下；隔了一段时间后看到的变化会被调和，而不会点出观察者是谁。转入你银行的款项会保留在 Anvil 余额中，直到工作人员记录实际的发放或支出。Coffer 页面会向工作人员显示游戏内最后一次的金额以及何时看到的。',
         },
         {
           term: '成员自己上报',
-          body: '在公开的金库页面提交，有截图更好。它以待处理状态落地并出现在你的队列里。批准，才让它变成真钱。',
+          body: '在 Coffer 页面用 **I donated** 报告，如果有截图可以附上。它会以待处理状态进入，并显示在 **Needs you** 下。确认之后，它才会变成真正的钱。',
         },
         {
           term: '由你登记',
-          body: 'Admin → Coffer → **Record a donation**。在名册里搜到是谁给的，在名字旁填上金额，完成。访客也能记名 — 不是正式成员的人一样可能往池子里掏过钱。',
+          body: 'Coffer 页面顶部的 **Record a donation** 会打开一个侧边面板。在名单中搜索是谁捐的，把金额填在他的名字旁边，完成。访客也可以记入捐款；不是正式成员的人也可能向奖池投过钱。',
         },
         {
           term: '几个人一起凑',
@@ -2386,7 +2386,7 @@ const zhHans: PartialGuideDict = {
         },
         {
           term: '版主',
-          body: '一样都不行。他们连金库页面都看不到 — 收钱是财务的活儿，光凭职级从来就不带来这项权利。',
+          body: '这些都不做。他们看到的 Coffer 页面和成员看到的一样，没有工作人员工具。收钱是财务的工作，而职位本身从来不赋予这项权限。',
         },
         {
           term: '板子财务',
@@ -2399,7 +2399,7 @@ const zhHans: PartialGuideDict = {
       ],
       note: {
         tag: '在频道里告诉全氏族',
-        body: '在 Admin → Discord → What goes where → **Staff only** 里把 **Coffer ledger** 指向一个 Discord 频道，每一笔进出都会连同它留下的余额一起发出来。这是唯一没有后备通道的推送：留空，关于钱的事哪里都不会发。参见 [Anvil 与 Discord]({discordGuide})。',
+        body: '在管理 → Settings → Discord → What goes where → **Staff only** 下，把 **Coffer ledger** 指向一个 Discord 频道，之后每次变动都会附带变动后的余额发布。这是唯一一个没有备用方案的消息源：留空的话，关于资金的任何内容都不会发布到任何地方。参见 [Anvil in Discord]({discordGuide})。',
       },
     },
 
@@ -2643,7 +2643,7 @@ const zhHans: PartialGuideDict = {
       rows: [
         {
           term: '列表里没有 Anvil 命令',
-          body: '机器人被邀请时没带上它的命令 — 这是一项单独的权限，较早的邀请链接只申请了其中一项。由管理员在 Admin → Discord → **Connection** 重新运行 **Invite / re-invite the bot**。这不会踢出机器人，也不会重置任何东西。新加入的命令最多可能要一小时才会出现。',
+          body: '机器人是在没有命令的情况下被邀请的。这是一项单独的权限，而较早的邀请链接只请求了一项。管理员可以在 管理 → Settings → Discord → **Connection** 中重新运行 **Invite / re-invite the bot**。这不会踢出机器人，也不会重置任何东西。新添加的命令可能需要一个小时才会出现。',
         },
         {
           term: '“The application did not respond”',
@@ -3208,7 +3208,7 @@ const zhHans: PartialGuideDict = {
     on: {
       title: '打开 Streaming',
       body: [
-        '打开 Admin → **Clan settings** → **Profile**，把 **Streaming** 打开。',
+        '进入 管理 → **Settings** → **Profile**，打开 **Streaming**。',
         '只有公开氏族可以直播。观众必须能打开你的活动页面，而私密氏族会把它对他们隐藏。打开了 Streaming 的氏族，在你关掉它之前不能设为私密。',
         '打开之后，就在它下面连接你的 Twitch、YouTube 或 Kick 频道。',
       ],
@@ -3228,7 +3228,7 @@ const zhHans: PartialGuideDict = {
       body: [
         '加入的观众是**活动玩家**，只参加那一场活动。',
         '他们不是氏族成员，也不是访客。他们永远不会出现在你的氏族名单上，也不会获得任何等级。',
-        '你可以在 **People** → **Past viewers** 下看到所有以这种方式加入的人。',
+        '你可以在 **Manage members** → **Past viewers** 下看到以这种方式加入的所有人。',
         '有想留住的常客？在他们那一行按 **Make guest**，即可把他们变为氏族访客，这样他们就能加入你所有对访客开放的活动，而不仅限于这一场。**Make a guest a viewer again** 则会把访客改回只属于某一场活动的观众。',
       ],
     },
@@ -3237,7 +3237,7 @@ const zhHans: PartialGuideDict = {
       title: '你的直播工具',
       body: [
         '直播工具和创作者空间里一样：已验证的频道链接、**Who can join?** 检查、OBS 浮层和聊天里的 `!join`。',
-        '氏族活动的浮层链接在活动的 **Settings** → **Stream** → **Stream overlay**。`!join` 和浮层标记在 **Clan settings** → **Profile** → **Streaming** 下。',
+        '俱乐部活动的 overlay 链接位于活动的 **Settings** → **Stream** → **Stream overlay** 中。`!join` 和 overlay 标记在 管理 → **Settings** → **Profile** → **Streaming** 下。',
         '[创作者指南]({creatorsGuide})会一步一步讲每一项。',
         '直播高光在这里也能用：连接 Twitch 或 YouTube 后，Anvil 会剪下向观众开放的活动里的精彩时刻。Kick 聊天里的 `!join` 在 **Kick channel** 框里有自己的开关。',
       ],
@@ -3268,14 +3268,14 @@ const zhHans: PartialGuideDict = {
       'Anvil 氏族的成员名单从哪里来，Members、Guests、Roster only、Departed 和 Quiet 各是什么意思，加入申请与 Needs review 怎样运作，Who can join 的三个设置，以及移除或封禁某人。',
     eyebrow: 'Anvil · 面向氏族管理团队',
     title: '你的成员：名单、访客与谁能加入',
-    dek: 'Admin → **People** 下的每个人，都是从四条路之一进来的：游戏内氏族名单列出了他们、管理团队批准了他们、氏族允许任何人进入，或者有人手动添加了他们。这里讲每条路怎样运作、Roster 标签页在告诉你什么，以及有人出现在错误位置时该查什么。',
+    dek: '管理 → **Manage members** 下的每个人都是通过四种方式之一进入的：游戏内俱乐部名单点名了他们，工作人员批准了他们，俱乐部允许任何人加入，或者有人手动添加了他们。这里说明每种方式如何运作，名单标签页告诉你什么，以及当有人出现在错误位置时要检查什么。',
     facts: [
       { strong: '游戏内名单', rest: '是成为成员唯一的自动途径' },
       { strong: '登录', rest: '从不会把任何人放进名单' },
       { strong: '两条队列', rest: '分别在两个不同的标签页' },
     ],
     footnote:
-      '这里的一切都在 Admin → **People** 下。Roster 和 Needs review 是管理员的工作。**Who can join** 和 **Staff & roles** 是仅限 admin 的标签页。整个管理区域里谁能做什么，见[管理团队角色：谁能做什么]({staffGuide})。',
+      '这里的一切都在 管理 → **Manage members** 下。名单、加入和 **Ranks & points** 上的积分是版主的工作。加入标签页上的 **Guests** 设置、**Ranks & points** 上的段位提升和段位规则，以及 **Staff & roles** 都仅限管理员。要了解整个管理区域中谁能做什么，请参见 [Staff roles: who can do what]({staffGuide})。',
 
     roster: {
       title: '名单从哪里来',
@@ -3324,7 +3324,7 @@ const zhHans: PartialGuideDict = {
         '**Source** 列说明每个席位是怎么来的：**Clan sync**、**Added manually** 或 **Applied or self-reported**。**Last played** 来自插件，而不是名单同步。',
       note: {
         tag: '等级和角色是两回事',
-        body: '标签旁的两个下拉菜单，分别按游戏内等级和站点角色筛选。等级就是游戏报告的那个。站点角色是 admin 在 **Staff & roles** 里设定的。两者互不影响。',
+        body: '芯片旁边的两个下拉框分别按游戏内段位和网站角色筛选。段位是游戏报告的内容。网站角色由管理员在 **Staff & roles** 下设置，或由 **Ranks & points** → **Roles from in-game ranks** 下的规则设置。规则可以把网站角色赋予所有达到某个游戏内段位的人，可以自动赋予，也可以作为管理员批准的建议。自动赋予的角色会在段位下降或人员离开时被收回。手动赋予的角色不会被规则改变，也没有任何规则能让人成为所有者。',
       },
     },
 
@@ -3451,7 +3451,7 @@ const zhHans: PartialGuideDict = {
       'Anvil 上的氏族角色（所有者、admin、司库、管理员、成员），各自能管到哪里，怎样让某人成为管理员，谁能授予哪个角色，以及只负责一场活动的职务。',
     eyebrow: 'Anvil · 面向所有者和 admin',
     title: '管理团队角色：谁能做什么',
-    dek: '五个角色，按氏族在 Admin → People → **Staff & roles** 里设定。这里的角色在任何其他氏族里都不起作用，而且没人能授予与自己同级或更高的角色。本页是完整的地图：每个角色能管到哪里、怎样授予，以及只负责一场活动的职务。',
+    dek: '在 管理 → Manage members → **Staff & roles** 中按俱乐部设置五种角色。这里的角色在其他俱乐部中不产生任何效果，而且没有人能授予高于或等于自己的角色。本页是完整的地图：每种角色能触达什么、如何授予，以及覆盖单个活动的任务。',
     facts: [
       { strong: '按氏族', rest: '这里的角色在别处毫无意义' },
       { strong: '低于你自己', rest: '的角色才能授予' },
@@ -3486,7 +3486,7 @@ const zhHans: PartialGuideDict = {
         },
       ],
       outro:
-        'Staff & roles 里角色下方有两个勾选框，适用于 admin 以下的任何人，包括普通成员。**Can build bingo boards** 会开放每块棋盘的 Tiles 标签页和 Task library。**Can write guides** 让他们能为氏族编写指南。admin 本就两者都有。',
+        '在 Staff & roles 中，角色下方有两个复选框，适用于管理员以下的所有人，包括普通成员。**Can build bingo boards** 会打开每个面板的 Board 标签页中的 **Edit**，以及任务库。**Can write guides** 允许他们编写俱乐部指南。管理员两项都已经有了。',
     },
 
     assign: {
@@ -3494,13 +3494,13 @@ const zhHans: PartialGuideDict = {
       intro:
         '对方需要已经用 Discord 登录，并关联了一个在你们名单上的游戏角色（成员或访客均可）。然后：',
       steps: [
-        '打开 Admin → **People** → **Staff & roles**。',
+        '打开 管理 → **Manage members** → **Staff & roles**。',
         '列表默认显示 **Staff**。切换到 **Members** 或 **All accounts**，搜索他的名字。',
         '在 **Role** 列中选择 **Moderator: newcomers, roster, sign-ups, proofs**。一选就会保存。',
         '如果他也该搭建棋盘，勾选 **Can build bingo boards**。',
       ],
       outro:
-        '还没登录？在 **Roster** 标签页找到他的游戏角色，打开菜单并选择 **Set role**。这样角色会先记在这个游戏角色上。他第一次登录并关联它时就会拿到；如果他正在 Needs review 里等待，则在管理员批准他时拿到。',
+        '还没有登录？在 **Roster** 标签页找到他的角色，打开其菜单并选择 **Set role**。这会把角色保存到该角色上。他第一次登录并绑定时获得它；或者如果他在 Joining 中等待，则在版主批准后获得。你也可以让游戏内段位发放网站角色。在 **Ranks & points** → **Roles from in-game ranks** 下，像“段位为 Captain 或更高时”这样的规则可以设置 **Role on Anvil**，选择 **Give it automatically** 或 **Ask me first**。段位下降或人员离开时，自动角色会被收回；手动赋予的角色永远不会被改动，也没有任何规则能让人成为所有者。',
       note: {
         tag: '收回角色',
         body: '把角色改回 **Member**。更改某人的角色，也会移除他在本氏族棋盘上的所有棋盘职务（见步骤 5），所以如果他还该保留，之后再重新添加。',
@@ -3559,7 +3559,7 @@ const zhHans: PartialGuideDict = {
         { area: '报名费：确认（第二个签名）', cells: ['是', '是', '否', '否', '否'] },
         { area: 'Discord 设置', cells: ['是', '是', '否', '否', '否'] },
         { area: '发布到 Discord', cells: ['是', '是', '否', '否', '否'] },
-        { area: '氏族设置：Profile、Features、Rules & scoring、Boosts', cells: ['是', '是', '否', '否', '否'] },
+        { area: 'Settings: Profile、Features、Rules & scoring、Boosts', cells: ['是', '是', '否', '否', '否'] },
         { area: '套餐与账单', cells: ['是', '是', '否', '否', '否'] },
         { area: '指南', cells: ['可写', '可写', '可读；勾选时可写', '可读；勾选时可写', '勾选时可写'] },
         { area: 'Activity log', cells: ['是', '是', '是', '是', '否'] },
@@ -3614,7 +3614,7 @@ const zhHans: PartialGuideDict = {
         },
         {
           term: '钱要两个人经手',
-          body: '当一笔报名费需要确认时，确认必须来自标记「已收」那个人以外的另一位 admin。一笔费用需要几次确认（零到五次），在 **Clan settings** → **Rules & scoring** → **Fee sign-off** 中设定。独自管钱的 admin 仍可以用一个单独的按钮强制结清费用。',
+          body: '当一笔费用需要确认时，确认必须来自一位与标记收款的人不同的管理员。费用需要多少次确认（从 0 到 5）在 管理 → **Settings** → **Rules & scoring** → **Fee sign-off** 下设置。如果一个管理员是唯一经手钱款的人，仍然可以用一个单独的按钮强制关闭某笔费用。',
         },
         {
           term: '管理员不能做的事',
@@ -3633,7 +3633,7 @@ const zhHans: PartialGuideDict = {
     log: {
       title: '活动日志',
       body: [
-        '管理菜单中的 **Activity log** 列出最新的 200 条变更，每位工作人员都可以阅读：加入、离开、改名与验证、所有权转移、队长的任命与撤销、报名的批准或拒绝、费用的确认、功能的开关以及设置的更改。**Filter by event type** 可以缩小范围。',
+        '**Activity log** 是 **Settings** 下的一个标签页，列出最新 200 条变更，每位工作人员都可以阅读：加入、离开、改名和验证，所有权转移，队长的任命与撤销，报名的批准或拒绝，费用确认，功能开关，以及设置变更。**Filter by event type** 可以缩小范围。',
         '重复记录也在这里被整理。**Merge two members** 会把重复的成员并入真正的那一位，**Suspected renames** 则列出 Anvil 为你发现的改名，供你确认或驳回。',
       ],
     },
@@ -4081,7 +4081,7 @@ const zhHans: PartialGuideDict = {
       { strong: '每周一次', rest: '助力可以移动' },
     ],
     footnote:
-      '成员在 **Settings** → **Profile & look** → **Clan boosts** 下放置助力。氏族管理团队在 管理 → **Clan settings** → **Boosts** 下查看等级及其选项。档位本身见[Anvil Supporter：档位与福利]({supporterGuide})。',
+      '成员在 **Settings** → **Profile & look** → **Clan boosts** 下放置助力。俱乐部工作人员可以在 管理 → **Settings** → **Boosts** 下查看等级及其选项。关于各个档位本身，参见 [Anvil Supporter: tiers and perks]({supporterGuide})。',
 
     what: {
       title: '谁拥有助力',
@@ -4139,7 +4139,7 @@ const zhHans: PartialGuideDict = {
         '成员可以在氏族页面上看到进度，例如「5 of 8 to Level 2」。升级的氏族会立刻获得新等级。',
       note: {
         tag: '一周宽限期',
-        body: '当助力数掉到某一级以下时，氏族会在 7 天内保留该级的福利。管理 → Clan settings → Boosts 会显示何时结束。如果成员们及时把助力补回来，就什么都不会变。',
+        body: '当助力数低于某个等级时，俱乐部会保留该等级的权益 7 天。管理 → Settings → Boosts 会显示它们何时结束。如果成员及时把助力补回来，什么都不会改变。',
       },
     },
 
@@ -4169,7 +4169,7 @@ const zhHans: PartialGuideDict = {
     colours: {
       title: '氏族的名字颜色',
       intro:
-        '从 1 级开始，氏族名字使用 Anvil 的渐变色。所有者和 admin 可以在 管理 → **Clan settings** → **Boosts** → **Clan name colours** 下自己选择：',
+        '从 1 级开始，俱乐部名称会带有 Anvil 的渐变色。所有者和管理员可以在 管理 → **Settings** → **Boosts** → **Clan name colours** 下选择自己的颜色：',
       rows: [
         {
           term: '一到四种颜色',
@@ -4191,7 +4191,7 @@ const zhHans: PartialGuideDict = {
     staff: {
       title: '给氏族管理团队',
       intro:
-        '管理 → **Clan settings** → **Boosts** 供所有者和 admin 使用。管理团队不能替成员放置助力；成员自己放置。',
+        '管理 → **Settings** → **Boosts** 供所有者和管理员使用。工作人员不能替成员放置助力；成员自己放置。',
       rows: [
         {
           term: '等级',
@@ -4649,7 +4649,7 @@ const zhHans: PartialGuideDict = {
       "steps": [
         "在主办 clan 中，以管理员或更高权限将 **Format** 设为 **Clan vs clan**。",
         "通过地址邀请其他 clan。可以在创建表单中邀请，也可以之后在竞赛的 **Clans** 页面邀请。",
-        "受邀 clan 的所有者或管理员在其 **People** 页面或 **Events** 列表中接受或拒绝。版主无权操作。在该 clan 接受之前，其成员都不会被加入。",
+        '受邀俱乐部的所有者或管理员，可以在他们的 **Manage members** 页面或 **Events** 列表中接受或拒绝。版主不能这样做。在该俱乐部接受之前，它的成员都不会参赛。',
         "接受后，该 clan 选择参赛人员：其名单中的 **All members**，或由其挑选的 **Selected people**。之后可以在同一张卡片上修改。",
       ],
       "body": [
@@ -5131,7 +5131,7 @@ const zhHans: PartialGuideDict = {
         'OBS 可以在它的 **Replay Buffer** 中保留所录内容的最近几秒。当你选定的时刻发生（宠物、珍贵掉落、升级等）或按下剪辑快捷键时，Anvil Reel 会让 OBS 保存该缓冲区。然后 Anvil 把视频发布到你的公会剪辑频道，或你自己的 webhook。',
         '**安装 Anvil Reel。** 在 RuneLite 中打开 Plugin Hub，搜索 **Anvil Reel** 并点击 **Install**。在其侧边栏点击 **Sign in with Discord**。登录后，它会从你的 Anvil 设置中获取所有剪辑设置，因此无需粘贴任何内容。它还会记录你的会话和团队副本，并在 Anvil 上直播，占用的网络很少，也完全不需要 OBS。',
         '**不登录时**，Anvil Reel 只做 OBS 剪辑：在其 **Without signing in** 设置中粘贴一个 Discord webhook，并勾选要剪辑的时刻。它会自行保存剪辑并发布到该 webhook。超过 Discord 大小限制的剪辑会不带视频发布，并附上降低 OBS 码率的提示。录制和直播需要登录。',
-        '在 [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) 中开启并勾选你想要的时刻。开启 **Share my clips with my clan** 后，如果 clan 设有片段频道，片段会发到那里；否则发到你自己接收片段的 webhook。两者都没有时，片段只保存在你的电脑上。',
+        '在 [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) 中开启并勾选你想要的时刻。开启 **Share my clips with my clan** 后，如果 clan 设有片段频道，片段会发到那里；否则发到你自己接收片段的 webhook。两者都没有时，片段会保存到你 Anvil 个人资料的 **Your clips** 中。',
       ],
     },
     obs: {
