@@ -111,7 +111,7 @@ export interface ProfileArcadeProps {
   bossTasks?: Record<string, BossTask[]>;
   /** Moment id → the clip of it (lib/clipMomentLinks), so a Lately row can play it. */
   clipLinks?: Record<number, FeedClip>;
-  clips?: { count: number; capped: boolean; accountId: number; clanId?: number };
+  clips?: { count: number; capped: boolean; accountId: number; clanId?: number; /** The Latest clips row: only with the recording module on. */ latest?: boolean };
   streak: { weeks: number; best: number; history: string[] } | null;
 }
 
@@ -393,7 +393,7 @@ function Overview({
 
       <TrophyShelf profile={profile} collection={collection} trends={trends} killSteps={killSteps} onTab={onTab} />
 
-      {clips && clips.count > 0 && (
+      {clips && clips.count > 0 && clips.latest && (
         <LatestClips
           accountId={clips.accountId}
           clanId={clips.clanId}
