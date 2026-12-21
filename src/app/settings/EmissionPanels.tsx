@@ -609,7 +609,7 @@ function DropModeRow({
 export function PrefRow({ title, hint, children, tag }: { title: string; hint: React.ReactNode; children: React.ReactNode; tag?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 basis-64">
         <p className="flex items-center gap-2 text-sm font-medium">
           {title}
           {tag}
