@@ -1,6 +1,5 @@
 'use client';
 
-import { gridSide } from '@/lib/gameModes/battleship';
 import { useTileNeighbours } from '@/hooks/useTileNav';
 import { positionOrder } from '@/lib/tileNav';
 import { parsePlaces } from '@/lib/competeRules';
@@ -45,6 +44,7 @@ import { isPointsMode, isTileRaceFormat } from '@/lib/utils';
 import { parseEventRules, hasRevealPolicy, boardTiles, missionTiles, parseTileMissionRules } from '@/lib/eventRules';
 import EventBoard from '@/components/EventBoard';
 import GameModeBoard from '@/components/board/GameModeBoard';
+import BattleshipEditSea from '@/components/board/BattleshipEditSea';
 import type { GameModeKey } from '@/lib/gameModes/rules';
 import {
   TILE_KIND_FILTERS,
@@ -1584,23 +1584,8 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               The board as members see it. Click any {model.noun} on it to write it.
             </p>
             {model.gameMode === 'battleship' ? (
-              // Before the start the sea is the fleet-placement screen; the squares themselves are
-              // a plain grid of the same size.
-              // A battleship board's size is its SQUARE COUNT (49), and the sea is the square that
-              // fits it (7×7, lib/gameModes/battleship gridSide). Passed as the size, 49 drew one
-              // row of 49 columns.
-              <EventBoard
-                format={event.format}
-                tiles={localTiles}
-                boardSize={gridSide(event.boardSize) || event.boardSize}
-                boardCols={gridSide(event.boardSize) || null}
-                completions={[]}
-                teams={[]}
-                pointsMode={false}
-                onTileClick={(tileId) => openTileGuarded(tileId)}
-                showStatusFilter={false}
-                staffOnlyTileIds={hiddenTileIds}
-              />
+              // The sea as members see it, without fleets or shots: the same squares in the same order.
+              <BattleshipEditSea tiles={localTiles} onOpen={(tileId) => openTileGuarded(tileId)} staffOnlyTileIds={hiddenTileIds} />
             ) : (
               <GameModeBoard eventId={event.id} mode={model.gameMode} />
             )}
