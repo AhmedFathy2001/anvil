@@ -79,6 +79,8 @@ export interface FeedClip {
   videoExpired?: boolean;
   /** Its scene replay's page, when it has one (and the viewer has the recording module): offered beside or in place of the video. */
   replay?: string;
+  /** Its watch page (/replay/<id>), for a clip with a scene replay or an OBS video, when the viewer has the recording module. */
+  page?: string;
   /** No video to play (posted without an OBS clip, lib/clipRenders): the card shows its poster still and the replay link. */
   noVideo?: boolean;
   /** Its replay video (drawn from the scene replay, lib/clipRenders), when one is kept: plays, and downloads with ?download=1. */
@@ -255,6 +257,7 @@ async function toFeedClips(
       ...(mine && vis.clanHidden ? { clanHidden: true } : {}),
       ...(r.videoExpiredAt ? { videoExpired: true } : {}),
       ...(r.hasReplay && recording ? { replay: `/replay/${r.id}` } : {}),
+      ...((r.hasReplay || r.hasVideo) && recording ? { page: `/replay/${r.id}` } : {}),
       ...(!videos.obs && !videos.renderSrc && !r.videoExpiredAt ? { noVideo: true } : {}),
       ...(recording ? videos : { obs: videos.obs }),
     });
