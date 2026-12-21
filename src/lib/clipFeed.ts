@@ -45,6 +45,7 @@ import { dropClipVideo } from '@/lib/clipStorage';
 import { renderMedia } from '@/lib/clipRenders';
 import { RENDER_QUEUE_ON } from '@/lib/clipRenderRules';
 import { isHiddenHost } from '@/lib/friendEventsSql';
+import { viewTotals } from '@/lib/contentViews';
 import { recordingOn } from '@/lib/recordingSwitch';
 import { isHiddenName, type HiddenNames } from '@/lib/rosterVisibility';
 import { standingsHidden } from '@/lib/standingsVisibility';
@@ -89,6 +90,10 @@ export interface FeedClip {
   obs?: boolean;
   /** Its owner may ask for its replay video (it has a scene replay and no replay video yet). */
   canRender?: boolean;
+  /** Views so far (lib/contentViews), on a profile's Clips tab. */
+  views?: number;
+  /** Length of its scene replay, in seconds, when it has one (ticks x 0.6, the same as Browse). */
+  seconds?: number;
 }
 
 export interface ClipViewer {
@@ -428,9 +433,18 @@ export async function profileClipPage(
       break;
     }
   }
-  const page = out.slice(0, limit);
+  const popular = query.sort === 'popular';
+  let page = out.slice(0, limit);
   const more = out.length > limit || before != null;
-  const next = more && page.length > 0 ? page[page.length - 1].at : null;
+  let next = more && page.length > 0 ? page[page.length - 1].at : null;
+  if (popular) {
+    // One list, most viewed first (ties newest first): no cursor, the cap bounds it.
+    page = await withStats(out.slice(0, PROFILE_CLIPS_COUNT_CAP));
+    page.sort((a, b) => (b.views ?? 0) - (a.views ?? 0) || b.at.localeCompare(a.at));
+    next = null;
+  } else {
+    page = await withStats(page);
+  }
   // The pins ride on the first page of the plain list; the list itself keeps its newest-first paging.
   if (query.before || query.q || query.kind) return { clips: page, next };
   const pinnedRows = await db
@@ -444,7 +458,19 @@ export async function profileClipPage(
   const unknown = [...new Set(pinnedRows.map((r) => r.clanId).filter((c): c is number => c != null && !answers.has(c)))];
   for (const [id, a] of await profileAnswers(accountId, unknown, viewer)) answers.set(id, a);
   const pinned = await toFeedClips(pinnedRows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS, profileCtx(viewer));
-  return { clips: page, next, pinned };
+  return { clips: page, next, pinned: await withStats(pinned) };
+}
+
+/** Views (lib/contentViews) and replay length on each clip of a list already gated for this viewer. */
+async function withStats(list: FeedClip[]): Promise<FeedClip[]> {
+  if (list.length === 0) return list;
+  const ids = list.map((c) => c.id);
+  const [views, lens] = await Promise.all([
+    viewTotals('clip', ids).catch(() => new Map<number, number>()),
+    db.select({ id: clipReplays.clipId, ticks: clipReplays.ticks }).from(clipReplays).where(inArray(clipReplays.clipId, ids)).catch(() => []),
+  ]);
+  const secs = new Map(lens.filter((l) => l.ticks != null && l.ticks > 0).map((l) => [l.id, Math.round(l.ticks! * 0.6)] as const));
+  return list.map((c) => ({ ...c, views: views.get(c.id) ?? 0, ...(secs.has(c.id) ? { seconds: secs.get(c.id)! } : {}) }));
 }
 
 /**
@@ -465,7 +491,7 @@ export async function watchClipFor(id: number, viewer: ClipViewer | null): Promi
   const answers = row.clanId != null ? await profileAnswers(row.accountId, [row.clanId], viewer) : new Map<number, { viewable: boolean; insider: boolean; ownerHidden: boolean }>();
   const [clip] = await toFeedClips([row], (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS, profileCtx(viewer));
   if (!clip) return null;
-  const page = await profileClipPage(row.accountId, viewer, { q: null, kind: null, before: null }, { limit: 8 }).catch(() => null);
+  const page = await profileClipPage(row.accountId, viewer, { q: null, kind: null, before: null, sort: 'latest' }, { limit: 8 }).catch(() => null);
   return { clip, accountId: row.accountId, userId: row.userId, clanId: row.clanId, more: (page?.clips ?? []).filter((c) => c.id !== id).slice(0, 7) };
 }
 

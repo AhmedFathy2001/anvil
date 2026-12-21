@@ -136,10 +136,10 @@ test('a kept clip is public on its player\'s profile and via publicClipFor, unle
   assert.deepEqual(await ids(null), [noClan.id, withClan.id].sort(), 'signed out too');
   assert.deepEqual(await ids(mine), [noClan.id, withClan.id, hiddenClip.id].sort(), 'the owner also sees their hidden one');
   assert.equal((await feed.profileClipCount(owner.accountId, stranger)), 2);
-  const page = await feed.profileClipPage(owner.accountId, stranger, { q: null, kind: null, before: null });
+  const page = await feed.profileClipPage(owner.accountId, stranger, { q: null, kind: null, before: null, sort: 'latest' });
   assert.deepEqual(page.clips.map((c) => c.id).sort(), [noClan.id, withClan.id].sort());
   assert.ok(page.clips.every((c) => !c.actions), 'a stranger is offered no actions');
-  const ownPage = await feed.profileClipPage(owner.accountId, mine, { q: null, kind: null, before: null });
+  const ownPage = await feed.profileClipPage(owner.accountId, mine, { q: null, kind: null, before: null, sort: 'latest' });
   const own = ownPage.clips.find((c) => c.id === noClan.id)!;
   assert.equal(!!own.actions?.clanHide, false);
   assert.equal(own.actions?.hide, true);

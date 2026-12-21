@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
 import { profileClipPage } from '@/lib/clipFeed';
-import { parseProfileClipQuery } from '@/lib/clipFeedRules';
+import { parseProfileClipQuery, PROFILE_CLIPS_COUNT_CAP } from '@/lib/clipFeedRules';
 import { rateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -25,11 +25,13 @@ export async function GET(request: Request) {
   const clanId = clanRaw ? Number(clanRaw) : undefined;
   if (clanId !== undefined && (!Number.isInteger(clanId) || clanId <= 0)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const session = await verifyUser();
+  const query = parseProfileClipQuery(sp);
   const page = await profileClipPage(
     accountId,
     session ? { playerId: session.playerId, userId: session.userId } : null,
-    parseProfileClipQuery(sp),
-    { clanId },
+    query,
+    // Popular reads the whole (capped) list once and ranks it; Latest pages.
+    { clanId, ...(query.sort === 'popular' ? { limit: PROFILE_CLIPS_COUNT_CAP } : {}) },
   );
   return NextResponse.json(page, { headers: { 'Cache-Control': 'private, no-store' } });
 }

@@ -9,6 +9,7 @@ import type { FeedClip } from '@/lib/clipFeed';
 import ClipPlayer from '@/components/ClipPlayer';
 import ClipThumb from '@/components/ClipThumb';
 import { ArcadeModal, Segmented } from '@/components/character/arcade/parts';
+import { viewsLabel } from '@/lib/contentViewLabels';
 import { captionParts, clipAgo } from '@/lib/clipCaptionParts';
 import { CLIP_TITLE_MAX } from '@/lib/clipFeedRules';
 import Input from '@/components/Input';
@@ -189,6 +190,11 @@ export function ClipFigure({
                   <span className="absolute top-2.5 left-2.5 translate-y-7 rounded-md bg-black/70 px-2 py-0.5 text-[10.5px] font-bold text-gold ring-1 ring-gold/40">Pinned</span>
                 )}
                 <span className="absolute top-2.5 right-3 text-[11px] font-semibold text-white/85 drop-shadow">{clipAgo(clip.at)}</span>
+                {clip.seconds != null && (
+                  <span className="absolute right-2 bottom-2 rounded bg-black/70 px-1.5 py-0.5 text-[11px] font-semibold text-white">
+                    {Math.floor(clip.seconds / 60)}:{String(clip.seconds % 60).padStart(2, '0')}
+                  </span>
+                )}
               </span>
             }
           />
@@ -209,6 +215,7 @@ export function ClipFigure({
               </span>
             ))}
             {where && <span className="mt-1.5 block text-[11.5px] text-text-dim">{where}</span>}
+            {clip.views != null && <span className="mt-1 block text-[11.5px] text-text-dim">{viewsLabel(clip.views)}</span>}
           </span>
           {!gone && items.length > 0 && <ActionMenu items={items} label="Clip actions" />}
         </figcaption>
