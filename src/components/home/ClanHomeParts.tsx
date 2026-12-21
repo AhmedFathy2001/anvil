@@ -226,21 +226,25 @@ export function OnNowMini({ items }: { items: { key: string; href: string; name:
 }
 
 /** The bar a staff member sees above the visitor's page. */
-export function PreviewBar() {
+export function PreviewBar({ home }: { home: string }) {
   return (
     <div className="mb-2.5 flex flex-col gap-2 rounded-[10px] border border-card-border bg-card-bg px-3.5 py-2.5 text-[13px] sm:flex-row sm:items-center">
       <span>You’re seeing the page as someone outside the clan sees it. Presence, your own standing and members-only events follow what the clan shows strangers.</span>
-      <ClanLink href="/" className="shrink-0 self-start rounded-lg border border-gold px-3 py-1.5 text-[12.5px] font-semibold text-gold-light transition-colors hover:bg-gold/10 sm:ml-auto sm:self-auto">
+      <ClanLink href={home} className="shrink-0 self-start rounded-lg border border-gold px-3 py-1.5 text-[12.5px] font-semibold text-gold-light transition-colors hover:bg-gold/10 sm:ml-auto sm:self-auto">
         Back to my view
       </ClanLink>
     </div>
   );
 }
 
-/** Staff's switch to the visitor's view, in the banner's corner. */
-export function SeeAsVisitor() {
+/**
+ * Staff's switch to the visitor's view, in the banner's corner. `home` is the clan's own address
+ * (clanBasePath): a bare "/" is not a clan path, so ClanLink would leave it alone and send staff to
+ * Anvil's home instead.
+ */
+export function SeeAsVisitor({ home }: { home: string }) {
   return (
-    <ClanLink href="/?as=visitor" className="inline-block rounded-lg border border-card-border bg-[#141010cc] px-[11px] py-1.5 text-xs text-foreground transition-colors hover:border-gold/60">
+    <ClanLink href={`${home}?as=visitor`} className="inline-block rounded-lg border border-card-border bg-[#141010cc] px-[11px] py-1.5 text-xs text-foreground transition-colors hover:border-gold/60">
       See it as a visitor
     </ClanLink>
   );
