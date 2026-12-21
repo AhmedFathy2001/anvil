@@ -208,10 +208,13 @@ export default async function GuideIndex({ lang, tab = 'anvil' }: { lang: string
 
   return (
     <div className="max-w-3xl" lang={locale.code} dir={locale.dir}>
-      <LanguageBar current={locale.code} page="" label={t.common.language} />
-
       <header className="mb-6">
-        <h1 className="text-2xl font-bold text-gold sm:text-3xl">{t.index.title}</h1>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h1 className="text-2xl font-bold text-gold sm:text-3xl">{t.index.title}</h1>
+          <div className="[&>div]:mb-0">
+            <LanguageBar current={locale.code} page="" label={t.common.language} />
+          </div>
+        </div>
         <p className="mt-1 text-sm text-text-muted">{rt(t.index.dek)}</p>
         <p className="mt-2 text-[13px] text-text-muted">
           <ClanLink href="/whats-new" className="text-gold hover:text-gold-light">

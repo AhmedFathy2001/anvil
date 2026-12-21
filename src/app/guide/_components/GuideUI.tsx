@@ -16,6 +16,8 @@
 
 import HeadingAnchor from './HeadingAnchor';
 import { SITE } from '@/lib/site';
+import ClanLink from '@/components/ClanLink';
+import { DEFAULT_LOCALE, guideHref } from '../_i18n';
 
 export interface LegendItem {
   n: number;
@@ -271,18 +273,50 @@ export function GuideShell({
    *  nested route can't reach the document element, and a correct `lang` here is what a screen
    *  reader and the browser's own text shaping actually read. */
   locale?: { code: string; dir: 'ltr' | 'rtl' };
-  labels: { contents: string; minRead: string; support?: { lead: string; link: string } };
+  labels: { contents: string; minRead: string; backToGuides?: string; support?: { lead: string; link: string } };
   /** The same page in every other language. Rendered above the contents rail. */
   languages?: React.ReactNode;
   /** Shown before the body — used to admit that a translation is incomplete. */
   notice?: React.ReactNode;
 }) {
+  // Framed like every other page: the way back and the language on one line at the top, then the
+  // title from the column's left edge, then the contents beside the text. (The title used to start
+  // right of the contents list and there was no way back to the guides but the rail.)
   return (
-    <div
-      className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10"
-      lang={locale?.code}
-      dir={locale?.dir}
-    >
+    <div lang={locale?.code} dir={locale?.dir}>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <ClanLink href={guideHref(locale?.code ?? DEFAULT_LOCALE, '')} className="text-sm text-text-muted transition-colors hover:text-gold">
+          &larr; {labels.backToGuides ?? 'All guides'}
+        </ClanLink>
+        {languages && <div className="[&>div]:mb-0">{languages}</div>}
+      </div>
+
+      <header className="mb-8 max-w-4xl">
+        <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-[11px] uppercase tracking-widest text-gold/80">{eyebrow}</span>
+          {minutes !== undefined && (
+            <span className="text-[11px] uppercase tracking-widest text-text-muted">
+              {labels.minRead.replace('{n}', String(minutes))}
+            </span>
+          )}
+        </div>
+        <h1 className="mb-3 text-2xl font-bold text-gold sm:text-3xl">{title}</h1>
+        <p className="text-sm text-text-muted">{dek}</p>
+        {facts && facts.length > 0 && (
+          <div className="mt-5 flex flex-wrap gap-2 text-[11.5px]">
+            {facts.map((f) => (
+              <span
+                key={f.strong}
+                className="rounded-lg border border-card-border bg-card-bg px-2.5 py-1 text-text-muted"
+              >
+                <span className="font-semibold text-gold">{f.strong}</span> {f.rest}
+              </span>
+            ))}
+          </div>
+        )}
+      </header>
+
+      <div className="lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-10">
       <aside className="hidden lg:block">
         <nav className="sticky top-24 text-sm" aria-label={labels.contents}>
           <div className="text-[11px] uppercase tracking-widest text-text-muted mb-3">
@@ -305,35 +339,6 @@ export function GuideShell({
       </aside>
 
       <article className="max-w-3xl">
-        {languages}
-        <header className="mb-8">
-          <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-[11px] uppercase tracking-widest text-gold/80">{eyebrow}</span>
-            {minutes !== undefined && (
-              <>
-                <span className="text-[11px] text-text-muted/50" aria-hidden>·</span>
-                <span className="text-[11px] uppercase tracking-widest text-text-muted">
-                  {labels.minRead.replace('{n}', String(minutes))}
-                </span>
-              </>
-            )}
-          </div>
-          <h1 className="mb-3 text-2xl font-bold text-gold sm:text-3xl">{title}</h1>
-          <p className="text-sm text-text-muted">{dek}</p>
-          {facts && facts.length > 0 && (
-            <div className="mt-5 flex flex-wrap gap-2 text-[11.5px]">
-              {facts.map((f) => (
-                <span
-                  key={f.strong}
-                  className="rounded-lg border border-card-border bg-card-bg px-2.5 py-1 text-text-muted"
-                >
-                  <span className="font-semibold text-gold">{f.strong}</span> {f.rest}
-                </span>
-              ))}
-            </div>
-          )}
-        </header>
-
         {notice}
 
         <div className="space-y-12">{children}</div>
@@ -350,6 +355,7 @@ export function GuideShell({
           </p>
         )}
       </article>
+      </div>
     </div>
   );
 }
