@@ -375,6 +375,7 @@ export function ClipDialog({ clip, onClose }: { clip: FeedClip; onClose: () => v
   const { lead, more, headline, kicker } = clipHeadline(clip);
   const where = [clip.board, clip.clan].filter(Boolean).join(', ');
   const [which, setWhich] = useState<VideoPick | 'replay'>('obs');
+  const [linkCopied, setLinkCopied] = useState(false);
   const src = videoSrc(clip, which === 'replay' ? 'obs' : which);
   // Its OBS video and its scene replay both there: a switch between them (the replay drawn here, in 3D).
   const both = !clip.videoExpired && !clip.noVideo && clip.obs !== false && !!clip.replay;
@@ -430,10 +431,22 @@ export function ClipDialog({ clip, onClose }: { clip: FeedClip; onClose: () => v
             {clip.rsn}, {clipAgo(clip.at)}
             {where ? `, ${where}` : ''}
           </span>
-          {clip.replay && (
-            <ClanLink href={`${clip.replay}?watch=1`} className="mt-2 inline-block text-[12px] font-semibold text-gold hover:text-gold-light">
-              Open clip page
-            </ClanLink>
+          {clip.page && (
+            <span className="mt-2 flex items-center gap-4">
+              <ClanLink href={`${clip.page}?watch=1`} className="text-[12px] font-semibold text-gold hover:text-gold-light">
+                Open clip page
+              </ClanLink>
+              <button
+                type="button"
+                className="text-[12px] font-semibold text-gold hover:text-gold-light"
+                data-testid="clip-dialog-share"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(`${window.location.origin}${clip.page}`).then(() => setLinkCopied(true));
+                }}
+              >
+                {linkCopied ? 'Link copied' : 'Share'}
+              </button>
+            </span>
           )}
         </span>
       </div>

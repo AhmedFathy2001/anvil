@@ -39,6 +39,7 @@ export default function ReplayWatch({
   views,
   viewTicket,
   canStudio,
+  hasScene = true,
   upNext,
 }: {
   id: number;
@@ -51,12 +52,14 @@ export default function ReplayWatch({
   views: number;
   viewTicket: string | null;
   canStudio: boolean;
+  /** False: an OBS video alone, so the player has no scene to switch to. */
+  hasScene?: boolean;
   upNext: UpNextItem[];
 }) {
   const { confirm, notify } = useDialog();
   const hasObs = !!clip && !clip.noVideo && !clip.videoExpired && clip.obs !== false;
   const hasRender = !!clip && !!clip.renderSrc && !clip.noVideo;
-  const [which, setWhich] = useState<Which>(hasObs ? 'obs' : hasRender ? 'render' : 'replay');
+  const [which, setWhich] = useState<Which>(hasObs ? 'obs' : hasRender ? 'render' : hasScene ? 'replay' : 'obs');
   const [copied, setCopied] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState<string | null>(clip?.title ?? null);
@@ -144,16 +147,16 @@ export default function ReplayWatch({
   const options: [Which, string][] = [];
   if (hasObs) options.push(['obs', 'OBS video']);
   if (hasRender) options.push(['render', 'Replay video']);
-  options.push(['replay', 'Game replay']);
+  if (hasScene) options.push(['replay', 'Game replay']);
   const videoSrc = which === 'render' && clip?.renderSrc ? clip.renderSrc : clip?.src;
 
   const player =
-    which === 'replay' ? (
+    which === 'replay' && hasScene ? (
       <div className="aspect-video w-full bg-black lg:aspect-auto">
         <Replay3DViewer id={id} fixture={false} />
       </div>
     ) : videoSrc ? (
-      <ClipPlayer key={videoSrc} src={videoSrc} label={shownTitle} onError={() => setWhich('replay')} />
+      <ClipPlayer key={videoSrc} src={videoSrc} label={shownTitle} onError={() => hasScene && setWhich('replay')} />
     ) : (
       <ExpiredVideo replay={clip?.replay} />
     );

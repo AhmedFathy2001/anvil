@@ -34,6 +34,8 @@ export interface ReplayShareInfo {
   rsn: string | null;
   /** The viewer may edit it in the studio: its owner, or the owner's mod. Everyone else watches. */
   edit?: boolean;
+  /** It has a scene replay. False: an OBS video alone, which gets the watch page and no studio. */
+  hasScene?: boolean;
 }
 
 /**
@@ -43,13 +45,16 @@ export interface ReplayShareInfo {
 export async function replayShareInfo(id: number, viewer: { userId: number; playerId?: number | null } | null): Promise<ReplayShareInfo> {
   const none: ReplayShareInfo = { mine: false, anyone: false, clanName: null, title: null, rsn: null };
   const [row] = await db
-    .select({ userId: clips.userId, clanId: clips.clanId, title: clips.title, moments: clips.moments, createdAt: clips.createdAt, rsn: accounts.rsn, uploadedAt: clipReplays.uploadedAt })
-    .from(clipReplays)
-    .innerJoin(clips, eq(clips.id, clipReplays.clipId))
+    .select({ userId: clips.userId, clanId: clips.clanId, title: clips.title, moments: clips.moments, createdAt: clips.createdAt, rsn: accounts.rsn, uploadedAt: clipReplays.uploadedAt, videoKey: clips.videoKey, removedAt: clips.removedAt })
+    .from(clips)
+    .leftJoin(clipReplays, eq(clips.id, clipReplays.clipId))
     .innerJoin(accounts, eq(accounts.id, clips.accountId))
-    .where(eq(clipReplays.clipId, id))
+    .where(eq(clips.id, id))
     .limit(1);
-  if (!row?.uploadedAt) return none;
+  // A scene replay, or else an OBS video: a clip with neither has no page.
+  const hasScene = !!row?.uploadedAt;
+  // An OBS-only clip that was deleted has no page, even for its owner.
+  if (!row || (!hasScene && (!row.videoKey || row.removedAt != null))) return none;
   const mine = viewer?.userId === row.userId;
   const [asStranger, asViewer] = await Promise.all([
     publicClipFor(id, null),
@@ -59,23 +64,24 @@ export async function replayShareInfo(id: number, viewer: { userId: number; play
   const asMod = !mine && !asViewer && !asStranger && viewer ? await mayEditSessionClip(id, viewer.userId) : false;
   if (!mine && !asViewer && !asStranger && !asMod) return none;
   const [clan] = row.clanId != null ? await db.select({ name: clans.name }).from(clans).where(eq(clans.id, row.clanId)).limit(1) : [];
-  return { mine, anyone: !!asStranger, clanName: clan?.name ?? null, title: clipName(row.title, row.moments, row.createdAt), rsn: row.rsn ?? null, edit: mine || asMod };
+  return { mine, anyone: !!asStranger, clanName: clan?.name ?? null, title: clipName(row.title, row.moments, row.createdAt), rsn: row.rsn ?? null, edit: hasScene && (mine || asMod), hasScene };
 }
 
 /** The card a link to replay `id` unfurls into: only for a replay anyone may watch, else null. */
-export async function publicReplayCard(id: number): Promise<{ title: string; rsn: string | null; clanName: string | null; ticks: number | null } | null> {
+export async function publicReplayCard(id: number): Promise<{ title: string; rsn: string | null; clanName: string | null; ticks: number | null; hasScene: boolean } | null> {
   const clip = await publicClipFor(id, null);
   if (!clip) return null;
   const [row] = await db
     .select({ ticks: clipReplays.ticks, uploadedAt: clipReplays.uploadedAt, rsn: accounts.rsn, clanName: clans.name })
-    .from(clipReplays)
-    .innerJoin(clips, eq(clips.id, clipReplays.clipId))
+    .from(clips)
+    .leftJoin(clipReplays, eq(clips.id, clipReplays.clipId))
     .innerJoin(accounts, eq(accounts.id, clips.accountId))
     .leftJoin(clans, eq(clans.id, clips.clanId))
-    .where(eq(clipReplays.clipId, id))
+    .where(eq(clips.id, id))
     .limit(1);
-  if (!row?.uploadedAt) return null;
-  return { title: clipName(clip.title, clip.moments, clip.createdAt), rsn: row.rsn ?? null, clanName: row.clanName ?? null, ticks: row.ticks };
+  const hasScene = !!row?.uploadedAt;
+  if (!row || (!hasScene && !clip.videoKey)) return null;
+  return { title: clipName(clip.title, clip.moments, clip.createdAt), rsn: row.rsn ?? null, clanName: row.clanName ?? null, ticks: row.ticks, hasScene };
 }
 
 export interface MyReplay {
