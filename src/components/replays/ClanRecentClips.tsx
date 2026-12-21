@@ -3,17 +3,20 @@ import { ClipFigure } from '@/components/ClipCard';
 import { verifyUser } from '@/lib/auth';
 import { hiddenNamesForViewer } from '@/lib/clanInsider';
 import { clanFeedClips, type FeedClip } from '@/lib/clipFeed';
+import { recordingOn } from '@/lib/recordingSwitch';
 
 /**
  * "Recent clips" on a clan's home: the newest few clips posted to the clan's clips channel, the same
  * ones (and the same gates) as the Members page's Lately feed (lib/clipFeed clanFeedClips): only
  * clips the clan shares, nothing hidden by their owner or the clan's staff, nobody the viewer may
- * not see named. Nothing when there are none.
+ * not see named. Nothing when there are none, or with the recording module off (lib/recordingSwitch):
+ * it is part of that release.
  */
 export default async function ClanRecentClips({ clanId, className = '' }: { clanId: number; className?: string }) {
   let clips: FeedClip[] = [];
   try {
     const session = await verifyUser().catch(() => null);
+    if (!(await recordingOn(session?.userId ?? null))) return null;
     const hidden = await hiddenNamesForViewer(clanId);
     clips = await clanFeedClips(clanId, session ? { playerId: session.playerId, userId: session.userId } : null, { before: null, from: null, hidden, limit: 3 });
   } catch (e) {

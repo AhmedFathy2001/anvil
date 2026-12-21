@@ -1,3 +1,4 @@
+import { recordingOn } from '@/lib/recordingSwitch';
 import type { ReactNode } from 'react';
 import { formatJoinDate } from '@/lib/clanJoinDate';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
@@ -239,7 +240,9 @@ export default async function CharacterProfile({
     // ever the viewer's OWN list — it says these accounts are one person.
     show.publicSwitcher && !embedded ? characterList(viewerPlayerId) : Promise.resolve([]),
   ]);
-  const [streak, clipIndex] = await Promise.all([streakP, clipsP]);
+  // The profile's Latest clips row is part of the recording module (lib/recordingSwitch): off on
+  // production until it is released. The Clips tab itself predates it and stays.
+  const [streak, clipIndex, latestClips] = await Promise.all([streakP, clipsP, recordingOn(viewer?.userId ?? null).catch(() => false)]);
   const clips = clipIndex.clips.length;
   const clipById = new Map(clipIndex.clips.map((c) => [c.id, c]));
   const clipLinks = Object.fromEntries(
@@ -506,7 +509,7 @@ export default async function CharacterProfile({
         goals={<GoalBoardsShelf accountId={accountId} owner={!!show.ownerControls} />}
         bossPages={bossPagesFor(profile.bosses)}
         bossTasks={caItems ? bossTasksByKey(combatTasks(caItems.items), BOSSES.filter((b) => profile.bosses.some((p) => p.key === b.key && p.kc > 0))) : undefined}
-        clips={{ count: clips, capped: clips >= PROFILE_CLIPS_COUNT_CAP, accountId, clanId: clanCtx?.clanId }}
+        clips={{ count: clips, capped: clips >= PROFILE_CLIPS_COUNT_CAP, accountId, clanId: clanCtx?.clanId, latest: latestClips }}
         initial={progressTab && !link.tab ? { ...link, tab: 'collection' } : link}
         profile={profile}
         series={series}
