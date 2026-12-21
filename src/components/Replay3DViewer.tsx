@@ -942,6 +942,7 @@ export default function Replay3DViewer({
           const shift = dropped > 0 ? playback.tickTime(dropped) : 0;
           replay.frames = next.frames;
           replay.looks = next.looks;
+          replay.lead = next.lead;
           playback.extend(dropped);
           if (ready.audio) ready.audio.extend(replay.frames, shift);
           else {

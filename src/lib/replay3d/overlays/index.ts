@@ -15,6 +15,7 @@ import { groundEntriesByTick, type GroundItemType } from './groundItems';
 import { infoBoxImages, pluginTimeline, unpackTile, type CursorStyle, type PluginTick } from './parse';
 import { maskTick, pluginsInRecording, type PluginEntry } from './catalog';
 import { HUBX_PLUGINS } from './hubx/registry';
+import { setWarmOrigin } from './warmOrigin';
 
 export { convexHull, opponentPanelSize, paintOpponentInfo, paintPluginOverlays, type Opponent, type OverlayActor, type OverlayFrame, type OverlayWorld, type TextImage } from './paint';
 export { HealthBars, opponentAt, opponentsByTick, prefetchHealthBars } from './health';
@@ -90,8 +91,30 @@ export function overlayImagesSettled(ms = 5000): Promise<void> {
   return Promise.race([Promise.all(each).then(() => undefined), new Promise<void>((r) => setTimeout(r, ms))]);
 }
 
-/** For a replay's frames, or null when it recorded no plugin settings. */
-export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginOverlays | null {
+/**
+ * The ticks the plugin redraws' memory is worked out over (the warm-up): a window's `lead` (lib/replaySessionRules
+ * assembleWindow: the ticks before its first, the last of them that first tick as it came), then the window's ticks after
+ * its first; `off` is where the window's first tick sits. Without a lead that fits (older servers, stored clips), the
+ * window alone, as before: every plugin's memory starts at its first tick.
+ */
+export function warmFrames(frames: readonly (readonly unknown[])[], lead: readonly (readonly unknown[])[] | null | undefined): { all: readonly (readonly unknown[])[]; off: number } {
+  const first = frames[0]?.[0];
+  const last = lead?.[lead.length - 1];
+  if (!lead || lead.length < 2 || typeof first !== 'number' || !Array.isArray(last) || last[0] !== first) return { all: frames, off: 0 };
+  // Each before the next (a lead out of order is no lead).
+  for (let i = 1; i < lead.length; i++) if (!Array.isArray(lead[i - 1]) || !((lead[i - 1][0] as number) < (lead[i][0] as number))) return { all: frames, off: 0 };
+  const all = [...lead, ...frames.slice(1)];
+  setWarmOrigin(all, lead.length - 1);
+  return { all, off: lead.length - 1 };
+}
+
+/**
+ * For a replay's frames, or null when it recorded no plugin settings. `lead`: the ticks before them (warmFrames), so
+ * every plugin redraw's memory (each hub plugin's timeline, Opponent Information's box, Monster HP, true tiles, ...)
+ * stands at the window's first tick as the client's did. Tick `i` asked for is always the window's.
+ */
+export function pluginOverlays(windowFrames: readonly (readonly unknown[])[], lead?: readonly (readonly unknown[])[] | null): PluginOverlays | null {
+  const { all: frames, off } = warmFrames(windowFrames, lead);
   const tl = pluginTimeline(frames);
   if (!tl) return null;
   const tiles = new Map<number, Map<string, [number, number]>>();
@@ -123,7 +146,9 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
     return t;
   };
   const decoded = new Map<string, HTMLImageElement | null>();
-  const clamp = (i: number) => Math.max(0, Math.min(tl.length - 1, Math.floor(i)));
+  // A window tick as an index into the ticks worked over; `whole` one of those itself (the timelines' own callbacks).
+  const clamp = (i: number) => off + Math.max(0, Math.min(tl.length - 1 - off, Math.floor(i)));
+  const whole = (j: number) => Math.max(0, Math.min(tl.length - 1, Math.floor(j)));
   let hidden: ReadonlySet<string> = new Set();
   // Masked ticks share their settings object while the recorded one is the same (settings change rarely).
   let masked = new WeakMap<PluginTick['settings'], PluginTick['settings']>();
@@ -142,7 +167,7 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
     },
     recordedAt: (i) => tl[clamp(i)],
     get present() {
-      return (present ??= pluginsInRecording(tl));
+      return (present ??= pluginsInRecording(off ? tl.slice(off) : tl));
     },
     setHidden(ids) {
       hidden = new Set(ids);
@@ -155,7 +180,7 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
       let t = hubxTl.get(id);
       if (!t) {
         const p = HUBX_PLUGINS.find((x) => x.id === id);
-        t = p?.timeline ? p.timeline(frames, (j) => tl[clamp(j)].settings.hubx[id] ?? null) : [];
+        t = p?.timeline ? p.timeline(frames, (j) => tl[whole(j)].settings.hubx[id] ?? null) : [];
         hubxTl.set(id, t);
       }
       return t[clamp(i)];
@@ -189,8 +214,8 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
       const hs = tl[k].settings.hub;
       hubTl ??= hubTimeline(
         frames,
-        (j) => tl[clamp(j)].settings.hub.ttt?.timeoutMs ?? 15_000,
-        (j) => tl[clamp(j)].settings.hub.ttt?.multiple ?? false,
+        (j) => tl[whole(j)].settings.hub.ttt?.timeoutMs ?? 15_000,
+        (j) => tl[whole(j)].settings.hub.ttt?.multiple ?? false,
       );
       const hubFrame = { ...hubTl[k], packs: packs(hs.packs) };
       if (!items && tl[k].settings.items) items = groundEntriesByTick(frames);
@@ -201,7 +226,11 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
       return opponents.length ? (opponents[clamp(i)] ?? null) : undefined;
     },
     opponentBox(i, keyAt) {
-      if (boxes?.keyAt !== keyAt) boxes = { keyAt, list: opponentBoxes(frames, keyAt) };
+      if (boxes?.keyAt !== keyAt) {
+        // `keyAt` is asked of the window's ticks; the lead's follow the recorded interacting target (none: no box yet).
+        const lead = off ? (opponents ??= opponentsByTick(frames) ?? []) : [];
+        boxes = { keyAt, list: opponentBoxes(frames, (j) => (j >= off ? keyAt(j - off) : (lead[j] ?? null))) };
+      }
       return boxes.list[clamp(i)] ?? null;
     },
     hudShows(i, npcId) {

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { streamFeed } from '@/lib/liveStream';
-import { readCursor } from '@/lib/liveStreamRules';
+import { LIVE_LEAD_MS, readCursor } from '@/lib/liveStreamRules';
 
 import { noStore, streamGate } from '../gate';
 import { recordingApiGate } from '@/lib/recordingSwitch';
@@ -25,6 +25,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
   const v = q.get('v');
   const viewer = v && /^[A-Za-z0-9_-]{8,40}$/.test(v) ? v : null;
   const cursor = readCursor(q.get('seq'), q.get('after'));
-  const feed = await streamFeed(g.stream, { cursor, viewer });
+  // A join hands its lead (the plugin redraws' memory) to this viewer; the group view's feed never does (it strips players).
+  const feed = await streamFeed(g.stream, { cursor, viewer, leadMs: LIVE_LEAD_MS });
   return NextResponse.json(feed, { headers: noStore });
 }

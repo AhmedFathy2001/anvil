@@ -13,6 +13,7 @@ import { subjectLimit } from './safeRegex';
 import type { Argb } from '../parse';
 import { drawPanel, measureWith, panelLayout } from './draw';
 import type { HubxPanel, HubxScene, TapeFrame } from './types';
+import { warmOrigin } from '../warmOrigin';
 
 /** A frame's `ui` patch, or undefined. */
 export function uiOf(f: TapeFrame | undefined): Record<string, unknown> | undefined {
@@ -24,7 +25,9 @@ export function uiOf(f: TapeFrame | undefined): Record<string, unknown> | undefi
 export function tickTimes(frames: readonly TapeFrame[]): number[] {
   const cyc = frames.map((f) => (typeof f[6] === 'number' && Number.isSafeInteger(f[6]) && (f[6] as number) >= 0 ? (f[6] as number) : null));
   const byCycle = cyc.length > 0 && cyc.every((c, i) => c != null && (i === 0 || (c > cyc[i - 1]! && c - cyc[i - 1]! <= 3000)));
-  return byCycle ? cyc.map((c) => (c! - cyc[0]!) * 20) : frames.map((_, i) => i * 600);
+  // From the window's first tick (overlays/warmOrigin: a lead before it counts below 0).
+  const o = warmOrigin(frames);
+  return byCycle ? cyc.map((c) => (c! - cyc[o]!) * 20) : frames.map((_, i) => (i - o) * 600);
 }
 
 /** The client's game cycle at replay time `ms` (the first frame's cycle on; ms / 20 without one). */

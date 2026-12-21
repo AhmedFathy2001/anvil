@@ -15,6 +15,8 @@
  * --cores    the cores the page is told it has (navigator.hardwareConcurrency): 4 starts Auto at Light, as on a weak laptop
  * --shots    a folder: a screenshot of the page every --shot-every ms (default 1000) over the measured stretch,
  *            named by the picture's game time (a scene change's first frames, checked by eye)
+ * --lead     seconds of ticks before the join handed with it as its lead (the plugin redraws' warm-up, lib/replaySessionRules
+ *            assembleWindow `leadMs`; the site's LIVE_LEAD_MS); default 0, as before leads
  * --budget   fail (exit 1) when the drawn frames' p95 is over this many ms: a regression check, e.g.
  *            --throttle 4 --budget 70 on the Royal Titans tape (beta at 97b11b1: p95 about 117 ms there, this branch 67)
  *
@@ -64,6 +66,9 @@ const JSON_OUT = opt("--json");
 const SHOTS = opt("--shots");
 const SHOT_EVERY = Number(opt("--shot-every", "1000"));
 const BUDGET = opt("--budget") ? Number(opt("--budget")) : null;
+const LEAD_MS = Number(opt("--lead", "0")) * 1000;
+/** The join answer's JSON size (bytes), and when the page asked for it. */
+let joinBytes = 0;
 /** The viewer's picture choice (auto, full or plain: what this browser keeps) and the cores the page says it has (Auto starts at Light on 4 or fewer). */
 const QUALITY = opt("--quality");
 const CORES = opt("--cores") ? Number(opt("--cores")) : null;
@@ -141,11 +146,13 @@ function feed(cursor: Cursor | null) {
   if (!cursor) {
     // The join: from the key batch before (gate - 8 s) to the gate, as one replay.
     const back = g - 8_000;
-    let k = tape.findIndex((b) => first(b) > back);
+    // With a lead: read from the key batch before its start too (lib/liveStreamRules leadFromSeq).
+    let k = tape.findIndex((b) => first(b) > back - LEAD_MS);
     if (k < 0) k = tape.length - 1;
     while (k > 0 && !tape[k].key) k--;
     const rows = tape.filter((b, i) => i >= k && first(b) <= g);
-    const join = assembleWindow(rows as unknown as LooseReplay[], back, g);
+    const join = LEAD_MS > 0 ? assembleWindow(rows as unknown as LooseReplay[], back, g, -Infinity, false, LEAD_MS) : assembleWindow(rows as unknown as LooseReplay[], back, g);
+    joinBytes = JSON.stringify(join).length;
     const lastMs = join ? msOf(join.frames[join.frames.length - 1] as unknown[]) : null;
     let seq = rows[0]?.seq ?? 0;
     for (const r of rows) if (lastMs != null && first(r) <= lastMs) seq = Math.max(seq, r.seq);
@@ -258,10 +265,13 @@ page.on("console", (m) => {
 if (QUALITY) await page.addInitScript(`localStorage.setItem("anvil.picture.v1", ${JSON.stringify(JSON.stringify({ quality: QUALITY }))})`);
 if (CORES) await page.addInitScript(`Object.defineProperty(navigator, "hardwareConcurrency", { get: () => ${CORES} })`);
 const cdp = await page.context().newCDPSession(page);
+const opened = Date.now();
 await page.goto(`http://127.0.0.1:${port}/`);
 // Playing: the player's root carries its readouts once the picture follows the edge.
+let playAfterMs = NaN;
 try {
-  await page.waitForFunction("document.querySelector('[data-fps]') && Number(document.querySelector('[data-fps]').dataset.fps) > 0", undefined, { timeout: Number(process.env.LIVE_PERF_WAIT ?? 180_000), polling: 500 });
+  await page.waitForFunction("document.querySelector('[data-fps]') && Number(document.querySelector('[data-fps]').dataset.fps) > 0", undefined, { timeout: Number(process.env.LIVE_PERF_WAIT ?? 180_000), polling: 50 });
+  playAfterMs = Date.now() - opened;
 } catch (e) {
   const shot = path.join(OUT, "stuck.png");
   await (page as unknown as { screenshot(o: { path: string }): Promise<unknown> }).screenshot({ path: shot });
@@ -303,6 +313,10 @@ const f = [...got.frames].sort((a, b) => a - b);
 const q = (p: number) => (f.length ? f[Math.min(f.length - 1, Math.floor(p * f.length))] : NaN);
 const total = got.frames.reduce((a, b) => a + b, 0);
 const out = {
+  /** From opening the page to the picture playing (the join, its game files, the scene built, the first frames). */
+  playAfterMs,
+  joinKB: Math.round(joinBytes / 1024),
+  leadS: LEAD_MS / 1000,
   throttle: THROTTLE,
   dpr: DPR,
   gpu: GPU,

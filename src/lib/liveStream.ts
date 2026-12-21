@@ -39,6 +39,7 @@ import {
   streamLive,
   streamOver,
   joinChatFrom,
+  leadFromSeq,
   windowPlan,
   type FeedCursor,
   type LiveToken,
@@ -470,7 +471,7 @@ export async function streamState(s: StreamRow, opts: { viewer: string | null; o
  * A stretch of a stream [from, to] (epoch ms) as one replay, the shape /api/replays/:id answers,
  * never past the delay. Null when nothing is held there yet.
  */
-export async function streamWindow(s: StreamRow, from: number, to: number, now = Date.now()): Promise<LooseReplay | null> {
+export async function streamWindow(s: StreamRow, from: number, to: number, now = Date.now(), leadMs = 0): Promise<LooseReplay | null> {
   const gate = Math.min(s.lastMs, liveGate(now, s.delayMs));
   const ring = await db
     .select({ seq: replayStreamBatches.seq, fromMs: replayStreamBatches.fromMs, toMs: replayStreamBatches.toMs, key: replayStreamBatches.key, bytes: replayStreamBatches.bytes })
@@ -478,14 +479,16 @@ export async function streamWindow(s: StreamRow, from: number, to: number, now =
     .where(eq(replayStreamBatches.streamId, s.id));
   const plan = windowPlan(ring, from, to, gate);
   if (!plan) return null;
+  // A viewer's stretch (`leadMs`): the batches before it too, for its lead (the plugin redraws' memory), within the batch cap.
+  const fromSeq = leadMs > 0 ? leadFromSeq(ring, plan, leadMs, gate) : plan.fromSeq;
   const rows = await db
     .select({ data: replayStreamBatches.data })
     .from(replayStreamBatches)
-    .where(and(eq(replayStreamBatches.streamId, s.id), gte(replayStreamBatches.seq, plan.fromSeq), lte(replayStreamBatches.fromMs, plan.to)))
+    .where(and(eq(replayStreamBatches.streamId, s.id), gte(replayStreamBatches.seq, fromSeq), lte(replayStreamBatches.fromMs, plan.to)))
     .orderBy(asc(replayStreamBatches.seq))
     .limit(LIVE_WINDOW_MAX_BATCHES);
   const batches = rows.map((r) => parseReplay(r.data) as LooseReplay | null).filter((r): r is LooseReplay => r !== null);
-  return assembleWindow(batches, plan.from, plan.to);
+  return assembleWindow(batches, plan.from, plan.to, -Infinity, false, leadMs);
 }
 
 /** One batch of the live feed: only the ticks the viewer hasn't had, never past the delay. */
@@ -523,7 +526,7 @@ const framesOf = (r: LooseReplay | null): unknown[][] => (r && Array.isArray(r.f
  * only the ticks since the viewer's cursor, read from the few batches after it. The delay is applied
  * here on every read.
  */
-export async function streamFeed(s: StreamRow, q: { cursor: FeedCursor | null; viewer: string | null }, now = Date.now()): Promise<StreamFeed> {
+export async function streamFeed(s: StreamRow, q: { cursor: FeedCursor | null; viewer: string | null; leadMs?: number }, now = Date.now()): Promise<StreamFeed> {
   const gate = Math.min(s.lastMs, liveGate(now, s.delayMs));
   const ended = s.endedAt?.getTime() ?? null;
   const lastSeen = s.lastSeenAt.getTime();
@@ -543,16 +546,21 @@ export async function streamFeed(s: StreamRow, q: { cursor: FeedCursor | null; v
       .where(eq(replayStreamBatches.streamId, s.id));
     const plan = windowPlan(ring, gate - LIVE_JOIN_BACK_MS, gate, gate);
     if (!plan) return { ...base, cursor: null, join: null };
+    const leadMs = q.leadMs ?? 0;
     const rows = await db
       .select({ seq: replayStreamBatches.seq, fromMs: replayStreamBatches.fromMs, data: replayStreamBatches.data })
       .from(replayStreamBatches)
-      .where(and(eq(replayStreamBatches.streamId, s.id), gte(replayStreamBatches.seq, joinChatFrom(ring, plan, gate)), lte(replayStreamBatches.fromMs, plan.to)))
+      .where(and(eq(replayStreamBatches.streamId, s.id), gte(replayStreamBatches.seq, Math.min(joinChatFrom(ring, plan, gate), leadMs > 0 ? leadFromSeq(ring, plan, leadMs, gate) : Infinity)), lte(replayStreamBatches.fromMs, plan.to)))
       .orderBy(asc(replayStreamBatches.seq))
       .limit(LIVE_WINDOW_MAX_BATCHES);
+    // A viewer's join (`leadMs`) hands the ticks before it as its lead: the plugin redraws warm up on them (never drawn).
     const join = assembleWindow(
       rows.map((r) => parseReplay(r.data) as LooseReplay | null).filter((r): r is LooseReplay => r !== null),
       plan.from,
       plan.to,
+      -Infinity,
+      false,
+      leadMs,
     );
     const lastMs = join ? (join.frames[join.frames.length - 1][0] as number) : null;
     // The batch the last tick handed came from: the newest that starts by it.

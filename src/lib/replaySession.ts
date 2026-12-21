@@ -29,8 +29,11 @@ import {
   SESSION_RETENTION_MS,
   sessionRaidAfter,
   SESSIONS_PER_DAY,
+  SESSION_WINDOW_LEAD_BYTES,
+  SESSION_WINDOW_LEAD_CHUNKS,
   SESSION_WINDOW_MAX_BYTES,
   SESSION_WINDOW_MAX_CHUNKS,
+  WINDOW_LEAD_MS,
   assembleWindow,
   chunkAllowed,
   chunkSummary,
@@ -688,6 +691,7 @@ export async function sessionWindow(
   from: number,
   to: number,
   range: ShareRange | null = null,
+  withLead = false,
 ): Promise<{ replay: LooseReplay; from: number; to: number; row: typeof replaySessions.$inferSelect } | 'too-big' | null> {
   const row = await ownSession(userId, id);
   if (!row) return null;
@@ -697,24 +701,37 @@ export async function sessionWindow(
   if (!w) return null;
   const fromAbs = start + w.from;
   const toAbs = start + w.to;
+  // A viewer's window also reads the chunks of the minute before it (its `lead`, the plugin redraws' memory), never before a range.
+  const leadFrom = withLead ? Math.max(fromAbs - WINDOW_LEAD_MS, range ? range.fromMs : -Infinity) : fromAbs;
   // Chunks that reach the window (the first one's earlier ticks build its interface).
   const rows = await db
-    .select({ data: replaySessionChunks.data, dataKey: replaySessionChunks.dataKey, bytes: replaySessionChunks.bytes })
+    .select({ data: replaySessionChunks.data, dataKey: replaySessionChunks.dataKey, bytes: replaySessionChunks.bytes, toMs: replaySessionChunks.toMs })
     .from(replaySessionChunks)
-    .where(and(eq(replaySessionChunks.sessionId, id), gte(replaySessionChunks.toMs, fromAbs), lte(replaySessionChunks.fromMs, toAbs)))
+    .where(and(eq(replaySessionChunks.sessionId, id), gte(replaySessionChunks.toMs, leadFrom), lte(replaySessionChunks.fromMs, toAbs)))
     .orderBy(asc(replaySessionChunks.fromMs), asc(replaySessionChunks.seq))
-    .limit(SESSION_WINDOW_MAX_CHUNKS);
-  // Held to SESSION_WINDOW_MAX_BYTES stored in all (each chunk was already capped when it came).
+    .limit(SESSION_WINDOW_MAX_CHUNKS + SESSION_WINDOW_LEAD_CHUNKS);
+  // Held to SESSION_WINDOW_MAX_BYTES stored in all (each chunk was already capped when it came); those only
+  // before it (the lead's) to SESSION_WINDOW_LEAD_BYTES more, the newest of them first.
   let held = 0;
-  const kept = rows.filter((r) => (held += r.bytes) <= SESSION_WINDOW_MAX_BYTES);
-  const tape = await tapeBytesAll(kept);
+  const kept = rows.filter((r) => r.toMs >= fromAbs).slice(0, SESSION_WINDOW_MAX_CHUNKS).filter((r) => (held += r.bytes) <= SESSION_WINDOW_MAX_BYTES);
+  let leadHeld = 0;
+  const before = rows
+    .filter((r) => r.toMs < fromAbs)
+    .slice(-SESSION_WINDOW_LEAD_CHUNKS)
+    .reverse()
+    .filter((r) => (leadHeld += r.bytes) <= SESSION_WINDOW_LEAD_BYTES)
+    .reverse();
+  const tape = await tapeBytesAll([...before, ...kept]);
   const chunks = tape.map((b) => readTape(b) as LooseReplay | null).filter((r): r is LooseReplay => r !== null);
-  const replay = assembleWindow(chunks, fromAbs, toAbs, range ? range.fromMs : -Infinity);
+  const replay = assembleWindow(chunks, fromAbs, toAbs, range ? range.fromMs : -Infinity, false, withLead ? WINDOW_LEAD_MS : 0);
   if (!replay) return null;
   // The settings it names put back in (a window goes to the studio and to cuts whole), after joining and
   // only where they change, never past the cut's size in all: a tape naming a big value over and over
-  // can't make the server build something huge.
-  const added = putSettings(replay.frames, await settingsValues(userId, tapeRefs(replay.frames).rl));
+  // can't make the server build something huge. The lead's too (its plugins' settings, never drawn).
+  const values = await settingsValues(userId, tapeRefs([...(replay.lead ?? []), ...replay.frames]).rl);
+  // A lead naming more than a little: left off (it only warms the plugins up), never a reason to refuse the window.
+  if (replay.lead && putSettings(replay.lead, values) > SESSION_CUT_MAX_BYTES / 4) delete replay.lead;
+  const added = putSettings(replay.frames, values);
   if (added > SESSION_CUT_MAX_BYTES) {
     log.warn('replay-session.window-settings-too-big', { userId, sessionId: id, added });
     return 'too-big';
