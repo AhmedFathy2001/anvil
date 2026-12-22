@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import FrameTitle from '@/components/eventFrame/FrameTitle';
 import ClanLink from '@/components/ClanLink';
 import { cn } from '@/lib/utils';
 import { ROADS_OPEN_NOTE, frontOpen, roadChoiceLine, type RaceGraph, type TeamRoute } from '@/lib/raceRoutes';
@@ -16,15 +17,7 @@ import type { TeamMvp } from '@/lib/memberBreakdown';
 const MEDALS = ['🥇', '🥈', '🥉'];
 
 function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
-  return (
-    <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-      <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-        <span className="w-1 h-5 bg-gold rounded-full" />
-        {children}
-      </h2>
-      {aside}
-    </div>
-  );
+  return <FrameTitle aside={aside} className="mb-3">{children}</FrameTitle>;
 }
 
 export { SectionTitle as RaceSectionTitle };
