@@ -30,6 +30,7 @@ import { gameModeOf } from '@/lib/gameModes/rules';
 import { parseTileParam } from '@/lib/urlTile';
 import type { FlowView } from '@/lib/guidedFlow';
 import EventChecklist, { type ChecklistIssue } from './EventChecklist';
+import CrowdList from '@/components/eventFrame/CrowdList';
 import NeedsALookBar from './NeedsALookBar';
 import type { NeedsALookItem } from '@/lib/needsALook';
 
@@ -684,6 +685,7 @@ export function StandingsPanel({
   topScore: number;
   pointsMode: boolean;
 }) {
+  const ranked = useMemo(() => standings.map((row, i) => ({ row, i })), [standings]);
   if (standings.length === 0) return null;
   return (
     <section className="border border-card-border rounded-xl bg-card-bg p-5">
@@ -691,9 +693,10 @@ export function StandingsPanel({
         <span className="w-1 h-5 bg-gold rounded-full" />
         Standings
       </h2>
+      <CrowdList rows={ranked} noun="teams" namesOf={(r) => r.row.team.name} render={(list) => (
       <div className="space-y-1">
-        {standings.map((row, i) => (
-          <div key={row.team.id} className="grid grid-cols-[14px_1fr_auto] gap-2.5 items-center text-sm py-0.5">
+        {list.map(({ row, i }) => (
+          <div key={row.team.id} className="grid grid-cols-[minmax(14px,auto)_1fr_auto] gap-2.5 items-center text-sm py-0.5">
             <span className="text-xs text-text-muted/70 tabular-nums">{i + 1}</span>
             <span className="flex items-center gap-2 min-w-0">
               <span className={`truncate ${row.outRound ? 'text-text-muted line-through decoration-text-dim' : ''}`}>{row.team.name}</span>
@@ -716,6 +719,7 @@ export function StandingsPanel({
           </div>
         ))}
       </div>
+      )} />
     </section>
   );
 }

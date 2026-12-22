@@ -5,12 +5,13 @@ import BattleshipBoard from '@/components/board/BattleshipBoard';
 import TerritoryBoard from '@/components/board/TerritoryBoard';
 import EliminationBoard from '@/components/board/EliminationBoard';
 import SnakesBoard from '@/components/board/SnakesBoard';
+import type { ModeFrame } from '@/components/eventFrame/modeFrame';
 import type { GameModeKey } from '@/lib/gameModes/rules';
 
-export default function GameModeBoard({ eventId, mode }: { eventId: number; mode: GameModeKey | null }) {
-  if (mode === 'battleship') return <BattleshipBoard eventId={eventId} />;
+export default function GameModeBoard({ eventId, mode, frame }: { eventId: number; mode: GameModeKey | null; frame?: ModeFrame }) {
+  if (mode === 'battleship') return <BattleshipBoard eventId={eventId} frame={frame} />;
   if (mode === 'territory') return <TerritoryBoard eventId={eventId} />;
-  if (mode === 'elimination') return <EliminationBoard eventId={eventId} />;
+  if (mode === 'elimination') return <EliminationBoard eventId={eventId} frame={frame} />;
   if (mode === 'snakes') return <SnakesBoard eventId={eventId} />;
   return null;
 }

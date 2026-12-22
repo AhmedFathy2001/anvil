@@ -1,5 +1,6 @@
 'use client';
 
+import { unpackCompletions, type PackedCompletion } from '@/lib/completionWire';
 import { raceGraph, raceFieldSize, raceRouteOpts } from '@/lib/raceRoutes';
 import { gapWatch, orderLinesBy, raceLines, raceStatCards } from '@/lib/raceSummary';
 import { isRaceHidden } from '@/lib/raceHideAhead';
@@ -47,6 +48,10 @@ import ClanLink from '@/components/ClanLink';
 import Input from '@/components/Input';
 import { tileMatchesSearch } from '@/lib/tileSearch';
 import { comboView, comboProgressLine } from '@/lib/comboProgress';
+import GameModeBoard from '@/components/board/GameModeBoard';
+import type { GameModeKey } from '@/lib/gameModes/rules';
+import StandingsHiddenNotice from '@/components/StandingsHiddenNotice';
+import type { ModeFrame } from '@/components/eventFrame/modeFrame';
 import EventStandings from '@/components/eventFrame/EventStandings';
 import FrameTitle from '@/components/eventFrame/FrameTitle';
 import type { StandingsCurtainInfo } from '@/lib/standingsVisibility';
@@ -135,7 +140,7 @@ interface Props {
   event: Event;
   tiles: Tile[];
   teams: Team[];
-  completions: Completion[];
+  packedCompletions: PackedCompletion[];
   tierBands?: TierBand[];
   mvp?: EventMvp | null;
   mvpToday?: EventMvp | null;
@@ -185,7 +190,8 @@ interface Props {
   /** A game mode draws the board itself above (battleship's sea): no tile list here, standings only. */
   hideTileList?: boolean;
   /** The game mode's board shows its own standings (territory): the generic card would only confuse. */
-  hideStandings?: boolean;
+  /** A game mode's board (lib/gameModes) stands in for the tile list. */
+  gameMode?: GameModeKey | null;
   /**
    * A board of many teams of any size (lib/standingsWindow isManyTeams): the same cut list as `solo`,
    * worded as teams. `teamMembers` carries each team's member names for the row count and the search.
@@ -230,7 +236,9 @@ interface TeamGains {
   tileMembers: Record<number, { name: string; gained: number }[]>;
 }
 
-export default function ScoreboardClient({ event, tiles, teams: allTeams, completions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, signedIn = false, manyTeams = false, teamMembers, modeBonus = null, hideTileList = false, hideStandings = false }: Props) {
+export default function ScoreboardClient({ event, tiles, teams: allTeams, packedCompletions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, signedIn = false, manyTeams = false, teamMembers, modeBonus = null, hideTileList: hideTiles = false, gameMode = null }: Props) {
+  const hideTileList = hideTiles || gameMode != null;
+  const completions: Completion[] = useMemo(() => unpackCompletions(packedCompletions), [packedCompletions]);
   // Solo-like and many-teams boards both draw the cut list and the compact lens.
   const windowed = solo || manyTeams;
   // Behind the curtain the teams whose progress this page deals in are the viewer's own; the rest
@@ -471,19 +479,22 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
   // Build drop progress by team (only for required tiles)
   const dropProgressByTeam = new Map<number, { inProgress: number; total: number }>();
   const dropTiles = tiles.filter((t) => t.tileType === 'drop' && t.requiredAmount && !t.optional);
-  for (const team of teams) {
-    let inProgress = 0;
-    for (const tile of dropTiles) {
-      // The tile's own credits — a cap counter's rows aren't progress (lib/tileCaps).
-      const tileSubs = submissions.filter((s) => s.tileId === tile.id && s.teamId === team.id && s.goal == null);
-      const current = tileSubs.reduce((sum, s) => sum + s.amount, 0);
-      const isComplete = completions.some((c) => c.tileId === tile.id && c.teamId === team.id);
-      if (current > 0 && !isComplete) {
-        inProgress++;
-      }
+  // From the submissions up, not teams times tiles times completions: a solo event has hundreds of teams.
+  if (submissions.length > 0) {
+    const dropIds = new Set(dropTiles.map((t) => t.id));
+    const teamIds = new Set(teams.map((t) => t.id));
+    const doneKeys = new Set(completions.map((c) => `${c.teamId}:${c.tileId}`));
+    const sums = new Map<string, number>();
+    for (const s of submissions) {
+      // The tile's own credits: a cap counter's rows aren't progress (lib/tileCaps).
+      if (s.goal != null || !dropIds.has(s.tileId) || !teamIds.has(s.teamId)) continue;
+      const key = `${s.teamId}:${s.tileId}`;
+      sums.set(key, (sums.get(key) ?? 0) + s.amount);
     }
-    if (inProgress > 0) {
-      dropProgressByTeam.set(team.id, { inProgress, total: dropTiles.length });
+    for (const [key, sum] of sums) {
+      if (sum <= 0 || doneKeys.has(key)) continue;
+      const teamId = Number(key.split(':')[0]);
+      dropProgressByTeam.set(teamId, { inProgress: (dropProgressByTeam.get(teamId)?.inProgress ?? 0) + 1, total: dropTiles.length });
     }
   }
 
@@ -600,17 +611,20 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
   const raceTeams: RaceTeam[] = useMemo(() => {
     if (axes.shape !== 'track') return [];
     const ordered = [...board].sort((a, b) => a.position - b.position);
+    const boardIds = new Set(board.map((t) => t.id));
+    const byTeam = new Map<number, Completion[]>();
+    for (const c of completions) byTeam.set(c.teamId, [...(byTeam.get(c.teamId) ?? []), c]);
     return teams.map((team) => {
-      const done = new Set(completions.filter((c) => c.teamId === team.id).map((c) => c.tileId));
+      const own = byTeam.get(team.id) ?? [];
+      const done = new Set(own.map((c) => c.tileId));
       let reached = 0;
       for (const tile of ordered) {
         if (!done.has(tile.id)) break;
         reached++;
       }
-      const boardIds = new Set(board.map((t) => t.id));
-      const times = completions
+      const times = own
         // Board cells only — a combo part's completion (lib/combo) isn't a step on the track.
-        .filter((c) => c.teamId === team.id && boardIds.has(c.tileId))
+        .filter((c) => boardIds.has(c.tileId))
         .map((c) => c.completedAt)
         .sort();
       return { id: team.id, name: team.name, color: team.color, reached, firstAt: times[0] ?? null, lastAt: times[times.length - 1] ?? null };
@@ -998,27 +1012,58 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
     }
   }
 
+  // One standings per page. Battleship places it among its own cards; elimination, territory and
+  // snakes rank by their own rules, so theirs is the one shown.
+  const standingsInBoard = gameMode != null;
+  const standingsPanel = (teamLines?: Record<number, string>) => (
+      <EventStandings curtain={curtain} ownTeamNames={teams.map((t) => t.name)}>
+      {windowed && !curtain ? (
+        <SoloStandings teams={teams} scores={scores} eventId={event.id} pointsMode={pointsMode} myTeamIds={myTeamIds} noun={solo ? 'players' : 'teams'} members={teamMembers} teamLines={teamLines} />
+      ) : (!curtain || teams.length > 0) && <Scoreboard
+        teams={teams}
+        scores={scores}
+        eventId={event.id}
+        dropProgressByTeam={dropProgressByTeam}
+        pointsMode={pointsMode}
+        teamMvps={teamMvps}
+        unranked={!!curtain}
+        teamLines={teamLines}
+      />}
+      </EventStandings>
+  );
+  const modeFrame: ModeFrame = {
+    eventId: event.id,
+    standings: standingsPanel,
+    eventPoints: (teamId) => scores.get(teamId)?.score ?? null,
+    hiddenNotice: curtain ? <StandingsHiddenNotice curtain={curtain} ownTeamNames={teams.map((t) => t.name)} /> : null,
+  };
+  const showXpGained = statTiles.some((t) => t.statType === 'skill' && t.statBasis !== 'milestone') && teamGains.length > 0;
+  // Territory's gold bar and the snakes turn card already are the viewer's own team bar.
+  const modeHasTeamBar = gameMode === 'territory' || gameMode === 'snakes';
+
   return (
     <div>
-      {myTeam && myScore && standing && (
+      {!modeHasTeamBar && myTeam && myScore && standing && (
         <YourTeamBar
           label={solo ? 'Your board' : 'Your team'}
           teamName={myTeam.name}
-          rank={curtain ? null : standing.rank}
+          rank={curtain || gameMode === 'elimination' ? null : standing.rank}
           of={standing.of}
           noun={solo ? 'players' : 'teams'}
-          score={`${myScore.score.toLocaleString()} of ${myScore.total.toLocaleString()} ${pointsMode ? 'points' : 'tiles'}`}
+          // An elimination round has its own points; these are the whole event's.
+          score={gameMode === 'elimination' ? `${myScore.score.toLocaleString()} event ${myScore.score === 1 ? 'point' : 'points'}` : `${myScore.score.toLocaleString()} of ${myScore.total.toLocaleString()} ${pointsMode ? 'points' : 'tiles'}`}
           gap={standing.gap}
           heading={yourHeading}
           tiles={yourTiles}
           onTileClick={setSelectedTileId}
         />
       )}
+      {gameMode && <GameModeBoard eventId={event.id} mode={gameMode} frame={modeFrame} />}
       {/* Identity, prize and countdown now live in the EventHero above the board; this row keeps just
           the board-level controls. */}
       {/* Phones: this row only shows for a live draft link. Its standings toggle moves into the board's
           own heading there, so the board is not pushed down by a row holding one button. */}
-      <div className={`mb-6 flex flex-wrap items-center gap-3 ${draftActive ? '' : 'max-sm:hidden'}`}>
+      {(draftActive || !hideTileList) && <div className={`mb-6 flex flex-wrap items-center gap-3 ${draftActive ? '' : 'max-sm:hidden'}`}>
         {draftActive && (
           <ClanLink
             href={`/events/${event.id}/draft`}
@@ -1038,7 +1083,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
         >
           {fullscreen ? 'Show Standings' : 'Fullscreen Board'}
         </button>}
-      </div>
+      </div>}
 
       {/* The board keeps the room; the standings sit in a rail beside it (under it on a phone). */}
       <div className={`grid gap-8 items-start ${fullscreen || hideTileList ? '' : 'lg:grid-cols-[minmax(0,1fr)_360px]'}`}>
@@ -1305,6 +1350,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           {/* What a classic board is really played for, and what a race is really about. */}
           {isGrid && teams.length > 0 && (
             <LineWatch
+              mine={proofTeamId != null ? [proofTeamId, ...myTeamIds] : myTeamIds}
               size={gridShape}
               teams={lineTeams}
               existingPositions={existingPositions}
@@ -1324,24 +1370,12 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           </>
           )}
         </div>
-        {(!fullscreen || hideTileList) && !hideStandings && (
+        {(!fullscreen || hideTileList) && (!standingsInBoard || (showXpGained && !modeHasTeamBar)) && (
           <div className="min-w-0">
-            <EventStandings curtain={curtain} ownTeamNames={teams.map((t) => t.name)}>
-            {windowed && !curtain ? (
-              <SoloStandings teams={teams} scores={scores} eventId={event.id} pointsMode={pointsMode} myTeamIds={myTeamIds} noun={solo ? 'players' : 'teams'} members={teamMembers} />
-            ) : (!curtain || teams.length > 0) && <Scoreboard
-              teams={teams}
-              scores={scores}
-              eventId={event.id}
-              dropProgressByTeam={dropProgressByTeam}
-              pointsMode={pointsMode}
-              teamMvps={teamMvps}
-              unranked={!!curtain}
-            />}
-            </EventStandings>
+            {!standingsInBoard && standingsPanel()}
 
             {/* XP/Stat Gains */}
-            {statTiles.some((t) => t.statType === 'skill' && t.statBasis !== 'milestone') && teamGains.length > 0 && (
+            {showXpGained && (
               <div className="mt-6">
                 <h3 className="text-md font-bold mb-3 text-foreground flex items-center gap-2">
                   <span className="w-1 h-4 bg-blue-400 rounded-full" />

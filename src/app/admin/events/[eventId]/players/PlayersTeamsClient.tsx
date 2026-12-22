@@ -17,6 +17,9 @@ import { useDialog } from '@/components/Confirm';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import { joinCounts, joinSteps, PAID } from '@/lib/joinFlow';
 import type { TeamPlacement } from '@/lib/teamPlacement';
+import CrowdList from '@/components/eventFrame/CrowdList';
+import { joinNames } from '@/lib/gameModes/elimination';
+import { STANDINGS_PAGE_SIZE } from '@/lib/standingsWindow';
 import { formatGp } from '@/lib/adminEventsFormat';
 
 export interface PTEvent {
@@ -200,7 +203,7 @@ export default function PlayersTeamsClient({
       title: 'Start the draft?',
       body:
         (missing.length
-          ? `${missing.map((t) => t.name).join(', ')} ${missing.length === 1 ? 'has' : 'have'} no captain, so staff pick for ${missing.length === 1 ? 'it' : 'them'}. `
+          ? `${joinNames(missing.map((t) => t.name))} ${missing.length === 1 ? 'has' : 'have'} no captain, so staff pick for ${missing.length === 1 ? 'it' : 'them'}. `
           : 'Captains pick from their own page, in this order, snaking back each round. ') +
         'Nobody can be moved by hand until it ends.',
       confirmLabel: 'Start the draft',
@@ -261,6 +264,10 @@ export default function PlayersTeamsClient({
   const showPool = hasBoard && (pool.length > 0 || event.teamPlacement === 'draft' || event.teamPlacement === 'pick');
   const teamsWithoutCaptain = teams.filter((t) => t.captainUserId == null);
   const clockTeam = onClock != null ? teamById.get(onClock) ?? null : null;
+  // With pages of teams, the one picking comes first; a search finds a team by anyone on it.
+  const teamCards = clockTeam && teams.length > STANDINGS_PAGE_SIZE ? [clockTeam, ...teams.filter((t) => t.id !== clockTeam.id)] : teams;
+  const namesByTeam = new Map<number, string[]>();
+  for (const p of players) if (p.teamId != null) namesByTeam.set(p.teamId, [...(namesByTeam.get(p.teamId) ?? []), p.name]);
   const isDraftBoard = event.teamPlacement === 'draft' && hasBoard;
   const strengths = useTeamStrengths({ eventId: event.id, signature: players.map((p) => `${p.id}:${p.teamId ?? ''}`).join(','), enabled: isDraftBoard && !event.started });
   const openPlayer = open?.player != null ? players.find((p) => p.id === open.player) ?? null : null;
@@ -588,7 +595,7 @@ export default function PlayersTeamsClient({
           )}
           {isDraftBoard && !drafting && editable && teams.length > 0 && teamsWithoutCaptain.length > 0 && (
             <p className="rounded-lg border border-gold/30 bg-gold/5 px-4 py-2.5 text-sm text-gold">
-              {teamsWithoutCaptain.length === teams.length ? 'No team has a captain yet.' : `${teamsWithoutCaptain.map((t) => t.name).join(', ')} ${teamsWithoutCaptain.length === 1 ? 'has' : 'have'} no captain yet.`}{' '}
+              {teamsWithoutCaptain.length === teams.length ? 'No team has a captain yet.' : `${joinNames(teamsWithoutCaptain.map((t) => t.name))} ${teamsWithoutCaptain.length === 1 ? 'has' : 'have'} no captain yet.`}{' '}
               <span className="text-text-muted">Click a name in the pool to make them captain, or you pick for those teams in the draft.</span>
             </p>
           )}
@@ -620,8 +627,9 @@ export default function PlayersTeamsClient({
                     </button>
                   </div>
                 )}
+                <CrowdList rows={pool} browse inCard noun="players" namesOf={(p) => p.name} render={(list) => (
                 <div className="flex flex-col gap-1.5 px-2">
-                  {pool.map((p) => (
+                  {list.map((p) => (
                     <div key={p.id} className="flex items-center gap-1.5">
                       <PlayerChip p={p} onOpen={() => openChip(p)} captainOf={captainOf(p)} />
                       {drafting && event.draftStatus === 'active' && !locked && (
@@ -632,10 +640,13 @@ export default function PlayersTeamsClient({
                     </div>
                   ))}
                 </div>
+                )} />
               </section>
             )}
+            <div>
+            <CrowdList rows={teamCards} browse noun="teams" namesOf={(t) => [t.name, ...(namesByTeam.get(t.id) ?? [])]} render={(list) => (
             <div className="grid items-start gap-3 [grid-template-columns:repeat(auto-fill,minmax(210px,1fr))]">
-              {teams.map((t) => {
+              {list.map((t) => {
                 const members = players.filter((p) => p.teamId === t.id).sort((a, b) => Number(captainOf(b)?.id === t.id) - Number(captainOf(a)?.id === t.id));
                 return (
                   <section key={t.id} className={`flex flex-col gap-2 rounded-xl border bg-card-bg pb-3 ${onClock === t.id ? 'border-gold' : 'border-card-border'} ${t.outRound ? 'opacity-60' : ''}`}>
@@ -662,6 +673,8 @@ export default function PlayersTeamsClient({
                   </section>
                 );
               })}
+            </div>
+            )} />
               {teams.length === 0 && (
                 <p className="rounded-xl border border-card-border bg-card-bg p-4 text-sm text-text-muted">
                   {event.teamPlacement === 'auto' ? 'No teams yet. Anvil makes them as people get in.' : 'No teams yet. Add one to start.'}
@@ -922,14 +935,15 @@ function PeopleList({
           </button>
         </div>
       )}
+      {rows.length === 0 && <p className="px-4 py-6 text-center text-sm text-text-muted">Nobody here.</p>}
+      <CrowdList rows={rows} browse inCard noun="people" namesOf={(r) => [r.name, r.team?.name ?? '']} render={(list) => <>
       <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)] gap-3 border-b border-card-border px-4 py-2 text-xs text-text-dim max-sm:hidden">
         <span>Player</span>
         <span>Where they are</span>
         <span>Team</span>
         <span>Entry fee</span>
       </div>
-      {rows.length === 0 && <p className="px-4 py-6 text-center text-sm text-text-muted">Nobody here.</p>}
-      {rows.map((r) => (
+      {list.map((r) => (
         <button
           type="button"
           key={r.key}
@@ -951,6 +965,7 @@ function PeopleList({
           <span className={r.unpaid ? 'text-gold' : 'text-text-muted'}>{r.fee}</span>
         </button>
       ))}
+      </>} />
     </section>
   );
 }

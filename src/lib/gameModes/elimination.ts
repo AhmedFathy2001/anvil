@@ -502,6 +502,7 @@ export function ordinal(n: number): string {
 
 /** "A", "A and B", "A, B and C". */
 export function joinNames(names: string[]): string {
+  if (names.length > 8) return `${names.slice(0, 5).join(', ')} and ${names.length - 5} others`;
   if (names.length <= 1) return names[0] ?? '';
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }

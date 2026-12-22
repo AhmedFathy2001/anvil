@@ -12,8 +12,15 @@
 import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useState } from 'react';
 
+import ClanLink from '@/components/ClanLink';
+import CrowdList from '@/components/eventFrame/CrowdList';
+import FeedList from '@/components/eventFrame/FeedList';
+import SectionTitle from '@/components/eventFrame/FrameCardTitle';
+import FrameLoading from '@/components/eventFrame/FrameLoading';
+import type { ModeFrame } from '@/components/eventFrame/modeFrame';
 import ThingIcon from '@/components/ThingIcon';
 import { clanFetch } from '@/lib/clanFetch';
+import { usePollWhileVisible } from '@/hooks/usePollWhileVisible';
 import { openBoardTile } from '@/hooks/useUrlTile';
 import { formatCountdown } from '@/lib/eventTime';
 import { eliminationRuleLines, joinNames, ordinal, outWords, playersWord, roundLengthLabel } from '@/lib/gameModes/elimination';
@@ -44,19 +51,19 @@ function when(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <div className="flex items-center gap-2">
-        <div className="w-1 h-5 bg-gold rounded" />
-        <h3 className="font-semibold text-foreground">{children}</h3>
-      </div>
-      {aside && <span className="text-xs text-text-muted">{aside}</span>}
-    </div>
-  );
+/** A team's name, opening its own board on the event page. */
+function TeamName({ frame, teamId, name, className }: { frame?: ModeFrame; teamId: number; name: string; className: string }) {
+  if (!frame) return <span className={className}>{name}</span>;
+  return <ClanLink href={`/events/${frame.eventId}/teams/${teamId}`} className={`${className} hover:underline`}>{name}</ClanLink>;
 }
 
-export default function EliminationBoard({ eventId }: { eventId: number }) {
+/** "42 event points": the whole event's total, which breaks ties. */
+function eventPointsWords(frame: ModeFrame | undefined, teamId: number): string | null {
+  const p = frame?.eventPoints(teamId);
+  return p == null ? null : `${p.toLocaleString()} event ${p === 1 ? 'point' : 'points'}`;
+}
+
+export default function EliminationBoard({ eventId, frame }: { eventId: number; frame?: ModeFrame }) {
   const [view, setView] = useState<EliminationView | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -86,30 +93,7 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
 
   // Poll while the event runs; pause while the tab is hidden and catch up when it comes back.
   const running = view != null && view.phase !== 'ended';
-  useEffect(() => {
-    if (!running) return;
-    let id: ReturnType<typeof setInterval> | null = null;
-    const start = () => {
-      if (id == null) id = setInterval(() => void load(), POLL_MS);
-    };
-    const stop = () => {
-      if (id != null) clearInterval(id);
-      id = null;
-    };
-    const onVis = () => {
-      if (document.hidden) stop();
-      else {
-        void load();
-        start();
-      }
-    };
-    if (!document.hidden) start();
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', onVis);
-    };
-  }, [running, load]);
+  usePollWhileVisible(load, running, POLL_MS);
 
   const now = useNow(running) + skew;
 
@@ -144,9 +128,7 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
   const nav = useTileNavBoard(view ? view.tiles.map((t) => t.id) : []);
 
   if (!view) {
-    return failed ? null : (
-      <section className="mb-6 rounded-xl border border-card-border bg-card-bg p-5 text-sm text-text-muted">Loading the rounds…</section>
-    );
+    return failed ? null : <FrameLoading>Loading the rounds…</FrameLoading>;
   }
 
   const v = view;
@@ -304,7 +286,7 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
               <li
                 key={r.n}
                 aria-current={isNow ? 'step' : undefined}
-                title={gone.length ? `Out: ${gone.map((t) => t.name).join(', ')}` : undefined}
+                title={gone.length ? `Out: ${joinNames(gone.map((t) => t.name))}` : undefined}
                 className={`relative min-w-[9.5rem] shrink-0 snap-start rounded-[10px] border px-3 py-2 sm:min-w-0 ${isNow ? 'border-gold bg-[#2a2117]' : done ? 'border-card-border bg-brown-dark/60' : 'border-card-border bg-card-bg'}`}
               >
                 <div className="flex items-baseline justify-between gap-2 text-xs">
@@ -354,16 +336,27 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
       {ended && v.final && (
         <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
           <SectionTitle aside="By knockout order">Final placings</SectionTitle>
+          <CrowdList
+            rows={[...v.final.map((t) => ({ ...t, note: 'reached the final' })), ...v.knockedOut.map((t) => ({ ...t, note: `out in round ${t.round}` }))].map((t, i) => ({ ...t, i }))}
+            noun={many}
+            namesOf={(t) => t.name}
+            isMine={(t) => t.teamId === v.viewer.teamId}
+            render={(list) => (
           <ol className="space-y-1.5">
-            {[...v.final.map((t) => ({ ...t, note: 'reached the final' })), ...v.knockedOut.map((t) => ({ ...t, note: `out in round ${t.round}` }))].map((t, i) => (
+            {list.map((t) => { const i = t.i; return (
               <li key={t.teamId} className={`flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2 ${i === 0 ? 'elim-slam border-gold bg-gold/10' : 'border-card-border bg-brown-dark'}`}>
                 <span className={`w-10 text-sm tabular-nums ${i === 0 ? 'font-bold text-gold' : 'text-text-muted'}`}>{ordinal(i + 1)}</span>
                 <span aria-hidden className="h-3 w-3 shrink-0 rounded-[3px]" style={{ background: t.color }} />
-                <span className={`flex-1 truncate ${i === 0 ? 'text-base font-bold text-gold' : 'text-sm text-foreground'}`}>{t.name}</span>
+                <span className="min-w-0 flex-1">
+                  <TeamName frame={frame} teamId={t.teamId} name={t.name} className={`block truncate ${i === 0 ? 'text-base font-bold text-gold' : 'text-sm text-foreground'}`} />
+                  {eventPointsWords(frame, t.teamId) && <span className="block text-[11px] text-text-muted">{eventPointsWords(frame, t.teamId)}</span>}
+                </span>
                 <span className="text-xs text-text-muted">{i === 0 ? 'Winner' : t.note}</span>
               </li>
-            ))}
+            ); })}
           </ol>
+            )}
+          />
         </div>
       )}
 
@@ -433,20 +426,25 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
         {/* Column two: the round standings with the cut line, and who is out. */}
         {!ended && (
           <div className="min-w-0 flex flex-col gap-4">
-            {(playing || setup) && <Standings v={v} setup={setup} />}
+            {(playing || setup) && <Standings v={v} setup={setup} frame={frame} />}
             {v.pool.some((t) => t.state !== 'spare') && <div className="lg:hidden"><EliminationPool v={v} /></div>}
             {!ended && v.knockedOut.length > 0 && (
               <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
                 <SectionTitle aside={`${v.knockedOut.length} of ${v.teamCount} ${many}`}>Knocked out</SectionTitle>
+                <CrowdList rows={v.knockedOut} noun={many} namesOf={(t) => t.name} isMine={(t) => t.teamId === v.viewer.teamId} render={(list) => (
                 <ul className="space-y-1.5">
-                  {v.knockedOut.map((t) => (
+                  {list.map((t) => (
                     <li key={t.teamId} className="flex min-h-11 items-center gap-3 rounded-lg border border-card-border bg-brown-dark/60 px-3 py-2">
                       <span aria-hidden className="h-3 w-3 shrink-0 rounded-[3px] opacity-50 grayscale" style={{ background: t.color }} />
-                      <span className="flex-1 truncate text-sm text-text-muted line-through decoration-[#b7442c]">{t.name}</span>
+                      <span className="min-w-0 flex-1">
+                        <TeamName frame={frame} teamId={t.teamId} name={t.name} className="block truncate text-sm text-text-muted line-through decoration-[#b7442c]" />
+                        {eventPointsWords(frame, t.teamId) && <span className="block text-[11px] text-text-muted">{eventPointsWords(frame, t.teamId)}</span>}
+                      </span>
                       <span className="text-xs text-[#ff9a85]">Out in round {t.round}, {ordinal(t.place)}</span>
                     </li>
                   ))}
                 </ul>
+                )} />
               </div>
             )}
           </div>
@@ -478,22 +476,10 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
       {v.feed.length > 0 && (
         <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-2">
           <SectionTitle>What happened</SectionTitle>
-          <ul className="space-y-1.5">
-            {v.feed.slice(0, 12).map((f) => {
-              const tag = FEED_TAG[f.kind] ?? null;
-              return (
-                <li key={f.id} className="flex gap-3 text-sm">
-                  <span className="w-14 shrink-0 pt-0.5 text-[11px] tabular-nums text-text-muted">
-                    {new Date(f.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                  <span className="text-foreground/85">
-                    {tag && <strong className={`mr-1.5 ${tag.cls}`}>{tag.word}</strong>}
-                    {f.text}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          <FeedList
+            compact
+            lines={v.feed.slice(0, 12).map((f) => ({ key: f.id, tag: FEED_TAG[f.kind], text: f.text, when: new Date(f.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) }))}
+          />
         </div>
       )}
     </section>
@@ -512,16 +498,16 @@ function clockTime(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
-const FEED_TAG: Record<string, { word: string; cls: string }> = {
-  cut: { word: 'OUT', cls: 'text-[#ff9a85]' },
-  'cut-undone': { word: 'BACK', cls: 'text-accent-green-light' },
-  round: { word: 'ROUND', cls: 'text-gold' },
-  move: { word: 'MOVE', cls: 'text-[#8fd0ea]' },
-  draft: { word: 'DRAFT', cls: 'text-[#8fd0ea]' },
-  hold: { word: 'HOLD', cls: 'text-gold' },
+const FEED_TAG: Record<string, { label: string; cls: string }> = {
+  cut: { label: 'Out', cls: 'border-current/40 text-[#ff9a85]' },
+  'cut-undone': { label: 'Back', cls: 'border-current/40 text-accent-green-light' },
+  round: { label: 'Round', cls: 'border-current/40 text-gold' },
+  move: { label: 'Move', cls: 'border-current/40 text-[#8fd0ea]' },
+  draft: { label: 'Draft', cls: 'border-current/40 text-[#8fd0ea]' },
+  hold: { label: 'Hold', cls: 'border-current/40 text-gold' },
 };
 
-function Standings({ v, setup }: { v: EliminationView; setup: boolean }) {
+function Standings({ v, setup, frame }: { v: EliminationView; setup: boolean; frame?: ModeFrame }) {
   const isFinal = v.current === v.roundTotal;
   const safe = v.standings.length - v.outThisRound;
   const { one, many } = v.noun;
@@ -532,15 +518,17 @@ function Standings({ v, setup }: { v: EliminationView; setup: boolean }) {
         {v.standings.length === 0 ? (
           <p className="text-sm text-text-muted">No {many} yet. They appear here once the host sets them up.</p>
         ) : (
+          <CrowdList rows={v.standings} noun={many} namesOf={(t) => t.name} isMine={(t) => t.mine} render={(list) => (
           <ul className="space-y-1">
-            {v.standings.map((t) => (
+            {list.map((t) => (
               <li key={t.teamId} className={`flex min-h-11 items-center gap-3 rounded-[10px] border border-card-border bg-[#141010] px-3 py-1.5 ${t.mine ? 'ring-1 ring-gold/60' : ''}`}>
                 <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: t.color }} />
-                <span className={`min-w-0 flex-1 truncate text-sm ${t.mine ? 'font-semibold text-gold' : 'text-foreground'}`}>{t.name}</span>
+                <TeamName frame={frame} teamId={t.teamId} name={t.name} className={`min-w-0 flex-1 truncate text-sm ${t.mine ? 'font-semibold text-gold' : 'text-foreground'}`} />
                 <span className="text-xs text-text-muted">{playersWord(t.players)}</span>
               </li>
             ))}
           </ul>
+          )} />
         )}
         <p className="text-xs text-text-muted">Everyone starts every round on zero. The round&apos;s standings and the red line show up here once round 1 begins.</p>
       </div>
@@ -548,13 +536,9 @@ function Standings({ v, setup }: { v: EliminationView; setup: boolean }) {
   }
   return (
     <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="h-5 w-1 rounded bg-gold" />
-          <h3 className="font-semibold text-foreground">{isFinal ? 'Final standings' : 'Round standings'}</h3>
-        </div>
-        <span className="text-xs font-bold text-[#ff9a85]">{isFinal ? `Top ${one} wins` : v.outThisRound ? `Bottom ${v.outThisRound} ${v.outThisRound === 1 ? 'goes' : 'go'} out` : 'Nobody goes out'}</span>
-      </div>
+      <SectionTitle aside={<span className="font-bold text-[#ff9a85]">{isFinal ? `Top ${one} wins` : v.outThisRound ? `Bottom ${v.outThisRound} ${v.outThisRound === 1 ? 'goes' : 'go'} out` : 'Nobody goes out'}</span>}>
+        {isFinal ? 'Final standings' : 'Round standings'}
+      </SectionTitle>
       {v.myLine && (
         <p className={`text-sm font-medium ${v.myLine.danger ? 'text-red-300' : 'text-foreground'}`}>
           {isFinal
@@ -566,19 +550,29 @@ function Standings({ v, setup }: { v: EliminationView; setup: boolean }) {
                 : `You're ${ordinal(v.myLine.place)}.`}
         </p>
       )}
-      {v.standingsHidden && <p className="text-xs text-text-muted">The standings are hidden for now. You can see your own {one}&apos;s points.</p>}
+      {v.standingsHidden && frame?.hiddenNotice}
+      {v.standingsHidden && !frame?.hiddenNotice && <p className="text-xs text-text-muted">The standings are hidden for now. You can see your own {one}&apos;s points.</p>}
+      <CrowdList
+        rows={v.standings}
+        noun={many}
+        namesOf={(t) => t.name}
+        isMine={(t) => t.mine}
+        // The two either side of the red line are the story of the round.
+        keep={!v.standingsHidden && v.outThisRound > 0 ? [safe - 2, safe - 1, safe, safe + 1] : undefined}
+        render={(list) => (
       <ol className="space-y-1">
-        {v.standings.map((t, i) => {
+        {list.map((t) => {
           const meta = [
             playersWord(t.players),
             t.tilesDone != null ? `${t.tilesDone} ${t.tilesDone === 1 ? 'tile' : 'tiles'} done` : null,
             t.joined > 0 ? `${t.joined} joined` : null,
+            eventPointsWords(frame, t.teamId),
           ]
             .filter(Boolean)
             .join(', ');
           return (
             <li key={t.teamId}>
-              {!v.standingsHidden && v.outThisRound > 0 && i === safe && (
+              {!v.standingsHidden && v.outThisRound > 0 && t.teamId === v.standings[safe]?.teamId && (
                 <div className="my-1.5 flex items-center gap-2" aria-label="The cut line">
                   <span className="h-0.5 flex-1 rounded bg-[#b7442c]" />
                   <span className="text-[10px] font-bold uppercase tracking-wide text-[#ff9a85]">Out below</span>
@@ -589,7 +583,7 @@ function Standings({ v, setup }: { v: EliminationView; setup: boolean }) {
                 <span className={`w-6 text-sm font-extrabold tabular-nums ${t.danger ? 'text-[#ff9a85]' : 'text-text-muted'}`}>{t.place ?? ''}</span>
                 <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: t.color }} />
                 <div className="min-w-0 flex-1">
-                  <div className={`truncate text-sm font-semibold ${t.mine ? 'text-gold' : 'text-foreground'}`}>{t.name}</div>
+                  <TeamName frame={frame} teamId={t.teamId} name={t.name} className={`block truncate text-sm font-semibold ${t.mine ? 'text-gold' : 'text-foreground'}`} />
                   <div className="text-[11px] text-text-muted">{meta}</div>
                 </div>
                 <strong className="text-sm tabular-nums text-foreground">{t.points ?? ''}</strong>
@@ -598,6 +592,8 @@ function Standings({ v, setup }: { v: EliminationView; setup: boolean }) {
           );
         })}
       </ol>
+        )}
+      />
       {!isFinal && <p className="text-xs text-text-muted">Below the red line when the clock hits zero: knocked out. Ties go to event points, then to whoever got there first.</p>}
     </div>
   );

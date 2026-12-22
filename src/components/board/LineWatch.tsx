@@ -1,5 +1,6 @@
 'use client';
 
+import { CROWD_MIN } from '@/lib/standingsWindow';
 import { useEffect, useRef, useState } from 'react';
 import { useDialog } from '@/components/Confirm';
 import { blackout, completedLines, lineProgress, nearlyLines, positionsOf, type LineGrid } from '@/lib/bingoLines';
@@ -49,6 +50,7 @@ export default function LineWatch({
   labelFor,
   ownerNamesFor,
   lensTeamId,
+  mine = [],
 }: {
   size: LineGrid;
   teams: LineWatchTeam[];
@@ -58,8 +60,14 @@ export default function LineWatch({
   /** Which teams already have that tile — the "doesn't stop you" note. */
   ownerNamesFor: (position: number) => string[];
   lensTeamId: number | null;
+  /** The viewer's own teams: always in the key, and the only ones announced on a crowded board. */
+  mine?: number[];
 }) {
   const state = computeLineState(size, teams, existingPositions);
+  const crowd = teams.length > CROWD_MIN;
+  // A key for a few teams; with hundreds, the five nearest to done and your own.
+  const best = crowd ? new Set([...state].sort((a, b) => b.complete.length - a.complete.length || b.black.pct - a.black.pct).slice(0, 5).map((s) => s.team.id)) : null;
+  const keyed = best ? state.filter((s) => best.has(s.team.id) || mine.includes(s.team.id) || s.team.id === lensTeamId) : state;
   const dialog = useDialog();
   const seen = useRef<Map<number, number> | null>(null);
   const [pulse, setPulse] = useState<Set<number>>(new Set());
@@ -72,7 +80,7 @@ export default function LineWatch({
     if (!prev) return;
     const risen = risenTeams(prev, counts);
     if (risen.length === 0) return;
-    for (const t of risen) dialog.notify(`${t.name} completed a line (${t.count} now)`);
+    for (const t of crowd ? risen.filter((r) => mine.includes(r.id)) : risen) dialog.notify(`${t.name} completed a line (${t.count} now)`);
     setPulse(new Set(risen.map((t) => t.id)));
     const timer = setTimeout(() => setPulse(new Set()), 4000);
     return () => clearTimeout(timer);
@@ -127,13 +135,14 @@ export default function LineWatch({
       )}
 
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-card-border/60 pt-2.5 text-[11.5px] text-text-muted">
-        {state.map((s) => (
+        {keyed.map((s) => (
           <span key={s.team.id} className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.team.color }} />
             <b className="font-semibold text-foreground">{s.team.name}</b>
             {s.complete.length > 0 && <span className={pulse.has(s.team.id) ? 'animate-pulse font-bold text-gold' : undefined}> {s.complete.length}🏁</span>} {s.black.pct}% of the board
           </span>
         ))}
+        {keyed.length < state.length && <span>{(state.length - keyed.length).toLocaleString()} more in the standings</span>}
       </div>
     </div>
   );

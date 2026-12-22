@@ -21,6 +21,7 @@ import TileTargets from './TileTargets';
 import { winChip } from '@/lib/tileWinWords';
 import LapCounterTip from './LapCounterTip';
 import TileBeforeYouStart from './TileBeforeYouStart';
+import CrowdList from '@/components/eventFrame/CrowdList';
 import { outcomeLines } from '@/lib/tileOutcome';
 import { statLabel, statUnit, parseJsonArray, howTileCounts, tileKindKey, TILE_KIND_BADGES } from '@/lib/tileKinds';
 import { killSourceOf } from '@/lib/killSource';
@@ -318,6 +319,7 @@ export default function TileDetailModal({
   }, [tile.id, currentPlayerId]);
 
   const isCompleted = completedBy.length > 0;
+  const statRows = [...(teamStatProgress ?? [])].sort((a, b) => b.gained - a.gained);
   const isDrop = tile.tileType === 'drop';
   const isKill = tile.tileType === 'kill';
   const isLap = tile.tileType === 'lap';
@@ -1027,8 +1029,9 @@ export default function TileDetailModal({
 
           {/* Completion status */}
           {completedBy.length > 0 && (
+            <CrowdList rows={completedBy} noun="teams" namesOf={(t) => t.teamName} isMine={(t) => t.teamId === teamId} render={(list) => (
             <div className="flex flex-wrap gap-1.5">
-              {completedBy.map((team) => (
+              {list.map((team) => (
                 <span
                   key={team.teamId}
                   className="inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded-full border"
@@ -1039,6 +1042,7 @@ export default function TileDetailModal({
                 </span>
               ))}
             </div>
+            )} />
           )}
 
           {/* COMBO (lib/combo): the rule, then each part with its own progress — every part is tracked
@@ -1112,7 +1116,7 @@ export default function TileDetailModal({
                               })()}
                             </button>
                           )}
-                          {teamsDone.map((t) => (
+                          {teamsDone.slice(0, 12).map((t) => (
                             <span key={t.teamName} title={`${t.teamName} did this part`} className="w-2 h-2 rounded-full" style={{ backgroundColor: t.color }} />
                           ))}
                         </div>
@@ -1312,8 +1316,9 @@ export default function TileDetailModal({
               <h3 className="text-sm font-semibold text-foreground mb-2">
                 Team Progress ({statLabel(tile.trackedStat, tile.statType)})
               </h3>
+              <CrowdList rows={statRows} noun="teams" namesOf={(t) => [t.teamName, ...(t.members ?? []).map((m) => m.name)]} isMine={(t) => t.teamId === teamId} render={(list) => (
               <div className="space-y-2 max-h-80 overflow-y-auto">
-                {[...teamStatProgress].sort((a, b) => b.gained - a.gained).map((t) => {
+                {list.map((t) => {
                   const goal = tile.statGoal || 0;
                   const percentage = goal > 0 ? Math.min(100, (t.gained / goal) * 100) : 0;
                   const isGoalMet = goal > 0 && t.gained >= goal;
@@ -1369,6 +1374,7 @@ export default function TileDetailModal({
                   );
                 })}
               </div>
+              )} />
             </div>
           )}
 

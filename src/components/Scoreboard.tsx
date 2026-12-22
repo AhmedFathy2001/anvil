@@ -23,13 +23,15 @@ interface ScoreboardProps {
   teamMvps?: Record<number, TeamMvp | null>;
   /** Hidden standings: the cards are the viewer's own team(s), not a ranking — no medals, no #n. */
   unranked?: boolean;
+  /** A game mode's own line per team ("3 of 5 ships afloat, 4 hits"). */
+  teamLines?: Record<number, string>;
 }
 
 const ZERO: TeamScore = { teamId: 0, boardScore: 0, bonusScore: 0, score: 0, total: 0, unit: 'tiles', pct: 0 };
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 
-export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam, pointsMode, teamMvps, unranked = false }: ScoreboardProps) {
+export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam, pointsMode, teamMvps, unranked = false, teamLines }: ScoreboardProps) {
   const scoreOf = (teamId: number) => scores.get(teamId) ?? ZERO;
   // Rank on total earned, mission bonus included — it's points the team actually holds.
   const sortedTeams = [...teams].sort((a, b) => scoreOf(b.id).score - scoreOf(a.id).score);
@@ -121,6 +123,7 @@ export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam,
               <span className="text-[11px] text-text-muted">{Math.round(percentage)}% complete{gapText ? ` · ${gapText}` : ''}</span>
               <span className="text-[11px] text-text-muted">View board &rarr;</span>
             </div>
+            {teamLines?.[team.id] && <p className="mt-1.5 text-xs text-foreground/85">{teamLines[team.id]}</p>}
             {mvp && (
               <div className="flex items-center gap-1.5 mt-2 pt-2 border-t border-card-border/60 text-[11px] text-text-muted">
                 <span aria-hidden>🏆</span>

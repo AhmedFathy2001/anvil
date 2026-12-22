@@ -13,6 +13,7 @@ import LiveRefresher from '@/components/LiveRefresher';
 import { getEventStats, type StatsWindow } from '@/lib/eventStats';
 import { stampMs } from '@/lib/eventDay';
 import { eventHasStarted } from '@/lib/completionGate';
+import { crowdStats } from '@/lib/statsCrowd';
 import StatsDashboard from './StatsDashboard';
 import StandingsHiddenNotice from '@/components/StandingsHiddenNotice';
 import { standingsScopeForSession } from '@/lib/standingsAccess';
@@ -154,7 +155,7 @@ export default async function EventStatsPage({
           chip(`/events/${id}/stats?day=${d}`, data.event.currentDay === d ? `Day ${d} (live)` : `Day ${d}`, data.window.day === d),
         )}
       </nav>
-      <StatsDashboard data={data} viewerIds={mine} />
+      <StatsDashboard data={crowdStats(data, mine)} viewerIds={mine} />
       {/* Firsts and luck moved here from the Board tab: facts about the whole event, beside its numbers. */}
       {firsts.length > 0 && (
         <div className="mt-8">

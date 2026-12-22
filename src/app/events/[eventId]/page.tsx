@@ -1,10 +1,11 @@
+import { packCompletions } from '@/lib/completionWire';
 import { maskRaceTilesForSession } from '@/lib/raceHideAheadDb';
 import { discordStartHref } from '@/lib/discordStart';
 import SignInReceives from '@/components/SignInReceives';
 import { clientEvent } from '@/lib/clientRows';
 import { isRaceHidden } from '@/lib/raceHideAhead';
 import { raceViewData } from '@/lib/raceSummary';
-import { raceRouteOpts } from '@/lib/raceRoutes';
+import { raceFieldSize, raceRouteOpts } from '@/lib/raceRoutes';
 import { paidEntriesLabel, standardFee } from '@/lib/entryFeeMath';
 import CohostTileSuggest from '@/components/CohostTileSuggest';
 import { parseBoardAccess } from '@/lib/cohostBoardAccess';
@@ -29,7 +30,6 @@ import { and, eq, isNull, inArray, count } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import ScoreboardClient from './ScoreboardClient';
 import ChallengeBoard from '@/components/board/ChallengeBoard';
-import GameModeBoard from '@/components/board/GameModeBoard';
 import RegionUnlocksBoard from '@/components/board/RegionUnlocksBoard';
 import { gameModeOf } from '@/lib/gameModes/rules';
 import { modeBonusFor } from '@/lib/gameModes/engine';
@@ -185,7 +185,7 @@ export default async function EventScoreboardPage({
   }[] = [];
   if (tileIds.length > 0) {
     const tileIdSet = new Set(tileIds);
-    const allCompletions = await db.select().from(completions);
+    const allCompletions = await db.select().from(completions).where(inArray(completions.tileId, tileIds));
     eventCompletions = allCompletions
       .filter((c) => tileIdSet.has(c.tileId) && eventActivityIsValid(event, c.completedAt))
       .filter((c) => canSeeTeamProgress(standingsScope, c.teamId))
@@ -1061,13 +1061,11 @@ export default async function EventScoreboardPage({
         {rules.challenge && (
           <ChallengeBoard eventId={event.id} ended={isEventEnded(event)} challenges={boardTiles.filter((t) => !!t.compete).map((t) => ({ id: t.id, label: t.label, compete: t.compete ?? null, prizes: prizeLine(settledPlaces(parsePlaces(t.places), { pointsBoard: pointsMode, challenge: true }), event.practice ? null : parsePlacePrize(t.places)) }))} />
         )}
-        {/* A game mode leads with its own board: the fleets, the map, the rounds (lib/gameModes). */}
-        {gameModeKey && <GameModeBoard eventId={event.id} mode={gameModeKey} />}
         {regionsOn && <RegionUnlocksBoard eventId={event.id} />}
         {/* Every board opens on the viewer's own team and the board; what already happened follows it. */}
         <ScoreboardClient
-          hideTileList={regionsOn || gameModeKey === 'battleship' || gameModeKey === 'elimination' || gameModeKey === 'territory' || gameModeKey === 'snakes'}
-          hideStandings={gameModeKey === 'territory' || gameModeKey === 'snakes'}
+          hideTileList={regionsOn}
+          gameMode={gameModeKey}
             modeBonus={modeBonus}
           creator={isCreatorSpace(hostClan)}
           curtain={curtain}
@@ -1076,12 +1074,13 @@ export default async function EventScoreboardPage({
           lockedMissions={lockedMissionPreviews(eventTiles)}
           raceStandings={raceStandings}
           raceStepProgress={raceStepProgress}
-          teams={safeTeams}
-          completions={eventCompletions}
+          teams={safeTeams.map(({ id, eventId, name, color }) => ({ id, eventId, name, color }))}
+          packedCompletions={packCompletions(eventCompletions)}
           tierBands={tierBands}
           mvp={mvp}
           mvpToday={mvpToday}
-          teamMvps={teamMvps}
+          // A line per team on the cards and the short race lists; a crowd's lists don't show it.
+          teamMvps={raceFieldSize(safeTeams.length) !== 'huge' ? teamMvps : {}}
           hiddenTileCount={hiddenTileCount}
           nextRevealAt={upcomingRevealAt}
           staffOnlyTileIds={staffOnlyTileIds}

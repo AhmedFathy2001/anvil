@@ -118,6 +118,10 @@ export interface EventStatsData {
   drops: DropLine[];
   deaths: { total: number; killers: { name: string; count: number }[]; recent: DropLine[] };
   tiles: TileLine[];
+  /** Every finished tile, when `tiles` holds only the latest (lib/statsCrowd). */
+  tilesTotal?: number;
+  /** With a crowd, the only teams the charts carry (lib/statsCrowd). */
+  chartTeams?: number[];
   hourly: HourlySeries;
   /** False when no hourly row exists yet — the curves for counters are empty, points/drops still draw. */
   hourlyRecorded: boolean;

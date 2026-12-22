@@ -13,15 +13,23 @@
 import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import CrowdList from '@/components/eventFrame/CrowdList';
+import FeedList from '@/components/eventFrame/FeedList';
+import SectionTitle from '@/components/eventFrame/FrameCardTitle';
+import FrameLoading from '@/components/eventFrame/FrameLoading';
 import ThingIcon from '@/components/ThingIcon';
 import { clanFetch } from '@/lib/clanFetch';
+import { usePollWhileVisible } from '@/hooks/usePollWhileVisible';
 import { openBoardTile } from '@/hooks/useUrlTile';
 import { RING_ART, snakesRuleLines } from '@/lib/gameModes/snakes';
 import { jumpArc, roadLayout, signSpots, slotsPerRow, wideLayout, type RoadLayout } from '@/lib/gameModes/snakesLayout';
 import type { SnakesJumpView, SnakesView } from '@/lib/gameModes/snakesDb';
+import { CROWD_MIN } from '@/lib/standingsWindow';
 
 const POLL_MS = 20_000;
 const STEP_MS = 170;
+/** With a crowd on the road, flags drawn on one step; the rest are a count. */
+const FLAGS_A_STEP = 3;
 const GREEN = '#7be08a';
 const RED = '#ff6a52';
 const GOLD = '#ffd35c';
@@ -46,18 +54,6 @@ interface Playing {
   landed: number;
   end: number;
   float: { text: string; color: string; pt: Pt } | null;
-}
-
-function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <div className="flex items-center gap-2">
-        <div className="h-5 w-1 rounded bg-gold" />
-        <h3 className="font-semibold text-foreground">{children}</h3>
-      </div>
-      {aside && <span className="text-xs text-text-muted">{aside}</span>}
-    </div>
-  );
 }
 
 function Die({ value, rolling, off }: { value: number | null; rolling: boolean; off?: boolean }) {
@@ -141,30 +137,7 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
 
   // Poll while the road is open; pause while the tab is hidden and catch up when it comes back.
   const running = !preview && view != null && !view.ended;
-  useEffect(() => {
-    if (!running) return;
-    let id: ReturnType<typeof setInterval> | null = null;
-    const start = () => {
-      if (id == null) id = setInterval(() => void load(), POLL_MS);
-    };
-    const stop = () => {
-      if (id != null) clearInterval(id);
-      id = null;
-    };
-    const onVis = () => {
-      if (document.hidden) stop();
-      else {
-        void load();
-        start();
-      }
-    };
-    if (!document.hidden) start();
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', onVis);
-    };
-  }, [running, load]);
+  usePollWhileVisible(load, running, POLL_MS);
 
   // The road re-flows to the board's width: open ground on a wide screen, rows on a phone.
   useEffect(() => {
@@ -275,7 +248,7 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
   );
 
   if (!view) {
-    return failed ? null : <section className="mb-6 rounded-xl border border-card-border bg-card-bg p-5 text-sm text-text-muted">Loading the road…</section>;
+    return failed ? null : <FrameLoading>Loading the road…</FrameLoading>;
   }
 
   const v = view;
@@ -287,6 +260,8 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
   const rolling = busy === `roll${me?.teamId}`;
   const lastRoll = myTeam?.last?.roll ?? v.teams.find((t) => t.last?.roll != null)?.last?.roll ?? null;
   const ordered = [...v.teams].sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || b.step - a.step);
+  // Hundreds on one road (a solo event): the front-runners up top, everyone in a list, and a few flags a step.
+  const crowd = v.teams.length > CROWD_MIN;
   const stepOf = (n: number) => v.road[n - 1] ?? null;
 
   // What a playing move shows right now.
@@ -309,7 +284,8 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
 
   // Pins: where each team's flag stands now (mid-move while a move plays), fanned out when they share a step.
   const share = new Map<number, number>();
-  const pins = v.teams.map((t) => {
+  const flagged = crowd ? [...ordered].sort((a, b) => Number(b.mine) - Number(a.mine)) : v.teams;
+  const pins = flagged.map((t) => {
     const slot = t.place != null ? v.steps + 1 : t.step;
     const n = share.get(slot) ?? 0;
     share.set(slot, n + 1);
@@ -318,8 +294,9 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
     const hidden = !!lp && lp.p.jump?.how === 'tele' && lp.f.phase === 'jump';
     const ghost = !!lp && lp.p.tone === 'down' && lp.f.phase === 'back';
     const knocked = !!lp && lp.p.tone === 'down' && lp.f.phase === 'hit' && lp.p.at >= 2;
-    return { t, pt, fan: n, hidden, ghost, knocked, fast: !!lp && lp.f.phase !== 'walk' };
-  });
+    return { t, pt, fan: n, hidden, ghost, knocked, fast: !!lp && lp.f.phase !== 'walk', moving: !!lp };
+  }).filter((p) => !crowd || p.moving || p.t.mine || p.fan < FLAGS_A_STEP);
+  const unflagged = crowd ? [...share].filter(([, n]) => n > FLAGS_A_STEP).map(([slot, n]) => ({ slot, more: n - FLAGS_A_STEP })) : [];
 
   // Callouts: a jump in reach of your next roll, one you point at, or the one a move is using shows
   // its route and its sign; every other jump is just its diamond and a small pill.
@@ -454,7 +431,7 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
         </div>
         {ordered.length > 0 && (
           <ol className="flex flex-wrap gap-2.5">
-            {ordered.map((t) => {
+            {(crowd ? ordered.filter((t, i) => i < 5 || t.mine) : ordered).map((t) => {
               const tile = t.step > 0 && t.place == null ? stepOf(t.step) : null;
               return (
                 <li key={t.id} className="min-w-[128px] max-w-[160px] rounded-xl border bg-[#1c1714] px-3 py-2" style={{ borderColor: t.mine ? '#e0aa1e' : '#332a22' }}>
@@ -750,6 +727,15 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
           </div>
         ))}
 
+        {unflagged.map(({ slot, more }) => {
+          const [mx, my] = at(slot);
+          return (
+            <span key={`more${slot}`} className="pointer-events-none absolute rounded-full border border-[#5a4526] bg-[#141010] px-1 font-bold tabular-nums text-[#f0e7d6]" style={{ left: s(mx) + z(16), top: s(my) - z(14), fontSize: Math.max(9, z(11)), zIndex: 5 }}>
+              +{more}
+            </span>
+          );
+        })}
+
         {floats.map(({ p }) => (
           <div key={`float${p.teamId}`} className="snk-float pointer-events-none absolute whitespace-nowrap font-bold" style={{ left: s(p.float!.pt[0]), top: s(p.float!.pt[1]) - z(64), color: p.float!.color, fontSize: Math.max(16, z(30)), textShadow: `0 2px 0 #000, 0 0 14px ${p.float!.color}`, zIndex: 8, fontFamily: 'var(--font-display, Georgia), serif' }}>
             {p.float!.text}
@@ -852,29 +838,56 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
           {v.feed.length === 0 ? (
             <p className="mt-2 text-sm text-text-muted">Nothing yet. Rolls, shortcuts and skulls show up here.</p>
           ) : (
-            <ul className="mt-1 max-h-64 overflow-y-auto">
-              {v.feed.slice(0, 15).map((f) => {
+            <FeedList
+              compact
+              className="mt-2 max-h-64 overflow-y-auto pr-1"
+              lines={v.feed.slice(0, 15).map((f) => {
                 const art = feedArt(f);
-                return (
-                  <li key={f.id} className="flex items-center gap-2.5 border-b border-[#2a221b] py-1 text-sm">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg text-[11px] font-black text-[#d8cbb4]" style={{ background: feedTint[f.kind] ?? '#2a221b' }} aria-hidden>
+                return {
+                  key: f.id,
+                  lead: (
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center self-center overflow-hidden rounded-lg text-[11px] font-black text-[#d8cbb4]" style={{ background: feedTint[f.kind] ?? '#2a221b' }} aria-hidden>
                       {art ? <Art jump={art} className="h-full w-full" /> : f.kind === 'finish' ? <span style={{ color: GOLD }}>★</span> : f.kind === 'roll' ? '⚄' : '•'}
                     </span>
-                    <span className="min-w-0 flex-1 truncate" title={f.text}>{f.text}</span>
-                    <span className="shrink-0 text-xs text-[#8f8170]">{ago(f.at, v.nowMs)}</span>
-                  </li>
-                );
+                  ),
+                  text: f.text,
+                  when: ago(f.at, v.nowMs),
+                };
               })}
-            </ul>
+            />
           )}
         </div>
       </div>
 
+      {crowd && (
+        <div className="rounded-[14px] border border-card-border bg-card-bg p-3.5">
+          <SectionTitle aside={`${v.teams.length.toLocaleString()} on the road`}>Standings</SectionTitle>
+          <CrowdList
+            rows={ordered}
+            noun="entries"
+            namesOf={(t) => t.name}
+            isMine={(t) => t.mine}
+            render={(list) => (
+              <ol className="mt-2 divide-y divide-card-border/60 text-sm">
+                {list.map((t) => (
+                  <li key={t.id} className="flex min-h-9 items-center gap-2.5">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: t.color ?? '#8f8170' }} aria-hidden />
+                    <span className={`min-w-0 flex-1 truncate ${t.mine ? 'font-bold text-gold' : ''}`}>{t.name}</span>
+                    <span className="shrink-0 tabular-nums text-text-muted">{t.place != null ? (t.place === 1 ? 'Finished first' : `Finished #${t.place}`) : t.step === 0 ? 'At the start' : `Step ${t.step} of ${v.steps}`}</span>
+                  </li>
+                ))}
+              </ol>
+            )}
+          />
+        </div>
+      )}
+
       {v.staff && v.started && (
         <div className="rounded-[14px] border border-card-border bg-card-bg p-3.5">
           <SectionTitle aside="No shortcut or skull fires on a hand move, and it is logged.">Move a team by hand</SectionTitle>
+          <CrowdList rows={ordered} noun="teams" namesOf={(t) => t.name} isMine={(t) => t.mine} render={(list) => (
           <ol className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {ordered.map((t) => (
+            {list.map((t) => (
               <li key={t.id} className="flex items-center gap-2 rounded-lg border border-card-border px-3 py-1.5">
                 <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: t.color ?? '#8f8170' }} aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-sm">{t.name}</span>
@@ -884,6 +897,7 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
               </li>
             ))}
           </ol>
+          )} />
         </div>
       )}
 
