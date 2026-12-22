@@ -1042,7 +1042,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           rank={curtain || gameMode === 'elimination' ? null : standing.rank}
           of={standing.of}
           noun={solo ? 'players' : 'teams'}
-          score={`${myScore.score.toLocaleString()} of ${myScore.total.toLocaleString()} ${pointsMode ? 'points' : 'tiles'}`}
+          // An elimination round has its own points; these are the whole event's.
+          score={gameMode === 'elimination' ? `${myScore.score.toLocaleString()} event ${myScore.score === 1 ? 'point' : 'points'}` : `${myScore.score.toLocaleString()} of ${myScore.total.toLocaleString()} ${pointsMode ? 'points' : 'tiles'}`}
           gap={standing.gap}
           heading={yourHeading}
           tiles={yourTiles}
@@ -1054,7 +1055,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           the board-level controls. */}
       {/* Phones: this row only shows for a live draft link. Its standings toggle moves into the board's
           own heading there, so the board is not pushed down by a row holding one button. */}
-      <div className={`mb-6 flex flex-wrap items-center gap-3 ${draftActive ? '' : 'max-sm:hidden'}`}>
+      {(draftActive || !hideTileList) && <div className={`mb-6 flex flex-wrap items-center gap-3 ${draftActive ? '' : 'max-sm:hidden'}`}>
         {draftActive && (
           <ClanLink
             href={`/events/${event.id}/draft`}
@@ -1074,7 +1075,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
         >
           {fullscreen ? 'Show Standings' : 'Fullscreen Board'}
         </button>}
-      </div>
+      </div>}
 
       {/* The board keeps the room; the standings sit in a rail beside it (under it on a phone). */}
       <div className={`grid gap-8 items-start ${fullscreen || hideTileList ? '' : 'lg:grid-cols-[minmax(0,1fr)_360px]'}`}>
