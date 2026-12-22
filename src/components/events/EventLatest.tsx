@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 
 import ClanLink from '@/components/ClanLink';
-import LocalTime from '@/components/LocalTime';
+import FeedList from '@/components/eventFrame/FeedList';
+import FrameTitle from '@/components/eventFrame/FrameTitle';
 import type { LatestLine, LatestTag } from '@/lib/eventLatest';
 
 /**
@@ -48,28 +49,17 @@ export default function EventLatest({
       {lines.length > 0 && (
         <section aria-label="Latest" className="min-w-0 rounded-2xl border border-card-border bg-card-bg p-4 sm:p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-lg font-bold">
-              <span aria-hidden className="h-5 w-1 rounded-full bg-gold" />
-              Latest
-            </h2>
+            <FrameTitle>Latest</FrameTitle>
             {feedHref && (
               <ClanLink href={feedHref} className="inline-flex min-h-11 items-center text-sm text-gold hover:text-gold-light sm:min-h-0">
                 Open the full feed and chat
               </ClanLink>
             )}
           </div>
-          <ul className="mt-2">
-            {lines.map((l) => (
-              <li key={l.key} className="flex items-baseline justify-between gap-3 border-t border-card-border/60 py-2.5 text-sm">
-                <span className="min-w-0">
-                  <span className={`mr-2 inline-block rounded border px-1.5 py-px align-middle text-[10px] font-bold uppercase tracking-wide ${TAG[l.tag].cls}`}>{TAG[l.tag].label}</span>
-                  <b>{l.who}</b> {l.text}
-                  {l.detail && <span className="ml-1.5 text-text-muted">{l.detail}</span>}
-                </span>
-                {l.at && <LocalTime date={l.at} format="short" className="shrink-0 text-xs text-text-muted" />}
-              </li>
-            ))}
-          </ul>
+          <FeedList
+            className="mt-2"
+            lines={lines.map((l) => ({ key: l.key, tag: TAG[l.tag], who: l.who, text: l.text, detail: l.detail || null, at: l.at }))}
+          />
           {children && (
             <details className="mt-2 border-t border-card-border/60 pt-2">
               <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm text-gold hover:text-gold-light">Show all moments</summary>

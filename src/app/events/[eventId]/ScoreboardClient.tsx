@@ -47,7 +47,8 @@ import ClanLink from '@/components/ClanLink';
 import Input from '@/components/Input';
 import { tileMatchesSearch } from '@/lib/tileSearch';
 import { comboView, comboProgressLine } from '@/lib/comboProgress';
-import StandingsHiddenNotice from '@/components/StandingsHiddenNotice';
+import EventStandings from '@/components/eventFrame/EventStandings';
+import FrameTitle from '@/components/eventFrame/FrameTitle';
 import type { StandingsCurtainInfo } from '@/lib/standingsVisibility';
 
 interface Tile {
@@ -890,8 +891,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
         {/* Standings, with the race at a glance beside them. */}
         <div className="mb-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0">
-              <RaceSectionTitle>{curtain ? (teams.length > 0 ? 'Your team' : 'Standings') : 'Standings'}</RaceSectionTitle>
-              {curtain && <StandingsHiddenNotice curtain={curtain} ownTeamNames={teams.map((t) => t.name)} className="mb-4" />}
+              <EventStandings curtain={curtain} ownTeamNames={teams.map((t) => t.name)} titleClassName="mb-3">
               {variant === 'huge' && !curtain ? (
                 <SoloStandings
                   teams={teams}
@@ -905,6 +905,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
               ) : (
                 <RaceStandings lines={raceLineList} steps={steps} labelOf={labelOf} hiddenTile={(id) => isRaceHidden(tileById.get(id) ?? {})} stepProgress={raceStepProgress} teamMvps={teamMvps} eventId={event.id} viewerTeamId={raceViewer} compact={variant === 'medium'} />
               )}
+              </EventStandings>
           </div>
           <aside className="min-w-0 space-y-4">
           {me && !ownRace && (
@@ -1043,11 +1044,10 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
       <div className={`grid gap-8 items-start ${fullscreen || hideTileList ? '' : 'lg:grid-cols-[minmax(0,1fr)_360px]'}`}>
         <div className={hideTileList ? 'hidden' : 'min-w-0'}>
           <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-            <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-              <span className="w-1 h-5 bg-gold rounded-full" />
+            <FrameTitle>
               {scheduled ? 'Tonight\u2019s schedule' : liveDropBoard ? 'Live board' : 'Board Overview'}
               <span className="text-xs font-normal text-text-muted ml-2 max-sm:hidden">(click tiles for details)</span>
-            </h2>
+            </FrameTitle>
             {/* Phones: the standings toggle lives here (see the controls row above). */}
             <button
               type="button"
@@ -1326,11 +1326,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
         </div>
         {(!fullscreen || hideTileList) && !hideStandings && (
           <div className="min-w-0">
-            <h2 className="text-lg font-bold mb-4 text-foreground flex items-center gap-2">
-              <span className="w-1 h-5 bg-gold rounded-full" />
-              {curtain ? (teams.length > 0 ? 'Your team' : 'Standings') : 'Standings'}
-            </h2>
-            {curtain && <StandingsHiddenNotice curtain={curtain} ownTeamNames={teams.map((t) => t.name)} className="mb-4" />}
+            <EventStandings curtain={curtain} ownTeamNames={teams.map((t) => t.name)}>
             {windowed && !curtain ? (
               <SoloStandings teams={teams} scores={scores} eventId={event.id} pointsMode={pointsMode} myTeamIds={myTeamIds} noun={solo ? 'players' : 'teams'} members={teamMembers} />
             ) : (!curtain || teams.length > 0) && <Scoreboard
@@ -1342,6 +1338,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
               teamMvps={teamMvps}
               unranked={!!curtain}
             />}
+            </EventStandings>
 
             {/* XP/Stat Gains */}
             {statTiles.some((t) => t.statType === 'skill' && t.statBasis !== 'milestone') && teamGains.length > 0 && (
