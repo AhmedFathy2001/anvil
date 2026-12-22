@@ -28,7 +28,6 @@ import { TileStateChip } from '@/components/board/TileState';
 import { type ModeBonus, scoreTeams, tierBonusStatus, tierBonusText, tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
 import { statKeys, tileKindFilterKey, tileKindOptions } from '@/lib/tileKinds';
 import { eventAxes, taskNoun } from '@/lib/eventAxes';
-import LiveDropBoard from '@/components/LiveDropBoard';
 import TeamLens from '@/components/board/TeamLens';
 import LineWatch, { completedLinePositions, needyPositions } from '@/components/board/LineWatch';
 import { lineProgress, nearlyLines } from '@/lib/bingoLines';
@@ -37,7 +36,7 @@ import { closestToDone, lineNotes, ordinal, teamStanding } from '@/lib/yourTeam'
 import YourTeamBar, { type YourTeamTile } from '@/components/board/YourTeamBar';
 import BoardMinimap from '@/components/board/BoardMinimap';
 import RacePace, { type RaceTeam } from '@/components/board/RacePace';
-import RevealSchedule from '@/components/board/RevealSchedule';
+import ClockBoard, { clockKind } from '@/components/eventFrame/ClockBoard';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import type { Tile as FullTile, Submission as FullSubmission } from '@/lib/types';
 import type { EventMvp, TeamMvp } from '@/lib/memberBreakdown';
@@ -640,37 +639,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
 
   // A showdown IS a schedule — its own surface, rather than the generic live board.
   const scheduled = eventRules.revealPolicy === 'scheduled';
-  const scheduleTiles = useMemo(
-    () =>
-      scheduled
-        ? board.map((t) => ({
-            id: t.id,
-            label: t.label,
-            // A "Score each piece" set is worth its pieces plus its set bonus (lib/boardScoring).
-            points: tileFullPoints(t) as number | null,
-            icon: deriveTileIcon(t),
-            revealAt: (t as { revealAt?: string | null }).revealAt ?? null,
-            revealedAt: t.revealedAt ?? null,
-            closedAt: t.closedAt ?? null,
-            claims: completions.filter((c) => c.tileId === t.id).length,
-            claimed: completions.some((c) => c.tileId === t.id),
-          })).concat(
-            hiddenSchedule.map((h, i) => ({
-              id: -1 - i, // placeholder: not a real tile, and never clickable
-              label: '',
-              points: h.points,
-              icon: null,
-              revealAt: h.revealAt ?? null,
-              revealedAt: null,
-              closedAt: null,
-              claims: 0,
-              claimed: false,
-            })),
-          )
-        : [],
-    [scheduled, board, completions, hiddenSchedule],
-  );
-
+  const clock = clockKind(event, eventRules);
   const draftActive = event.draftStatus === 'active' || event.draftStatus === 'paused';
 
   // Board filters — by text search, content category, tile type, and difficulty tier (from points).
@@ -1109,18 +1078,18 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
             )}
           </div>
 
-          {scheduled ? (
-            <RevealSchedule tiles={scheduleTiles} pointsMode={pointsMode} onTileClick={setSelectedTileId} />
-          ) : liveDropBoard ? (
-            <LiveDropBoard
-              tiles={board}
+          {clock ? (
+            <ClockBoard
+              kind={clock}
+              event={event}
               rules={eventRules}
-              nextRevealAt={nextRevealAt}
+              tiles={board}
+              completions={completions}
+              hiddenSchedule={hiddenSchedule}
               hiddenCount={hiddenTileCount}
+              nextRevealAt={nextRevealAt}
               pointsMode={pointsMode}
-              completedTileIds={new Set(completions.map((c) => c.tileId))}
               onTileClick={setSelectedTileId}
-              noun={taskNoun(axes)}
             />
           ) : (
           <>

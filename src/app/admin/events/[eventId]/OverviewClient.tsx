@@ -6,6 +6,9 @@ import type { Event, Tile, Team, Completion, Submission } from '@/lib/types';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import EventBoard from '@/components/EventBoard';
+import ChallengeBoard from '@/components/board/ChallengeBoard';
+import ClockBoard, { clockKind } from '@/components/eventFrame/ClockBoard';
+import { unpackCompletions, type PackedCompletion } from '@/lib/completionWire';
 import StaffTileDrawer from './StaffTileDrawer';
 import MissionAdminPanel from '@/components/MissionAdminPanel';
 import MonthEndPanel from '@/components/MonthEndPanel';
@@ -18,7 +21,7 @@ import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import type { EventStage, StageCounts } from '@/lib/eventStage';
 import { findBoardProblems, type BoardProblem } from '@/lib/boardMisconfig';
 import { boardChecklistIssues } from '@/lib/boardChecklistIssues';
-import { parseEventRules, tierBonusOnlyRules } from '@/lib/eventRules';
+import { boardTiles, parseEventRules, tierBonusOnlyRules } from '@/lib/eventRules';
 import LiveFixPanel from './LiveFixPanel';
 import type { RecordedTeamResult } from '@/lib/adminEventsOverview';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
@@ -40,7 +43,9 @@ interface Props {
   event: Event;
   tiles: Tile[];
   teams: Team[];
-  completions: Completion[];
+  packedCompletions: PackedCompletion[];
+  /** When the next tile opens, on a board that opens them on a clock. */
+  nextRevealAt?: string | null;
   stage: EventStage;
   counts: StageCounts;
   /** Finished events only: the standings as recorded when the event ended (lib/adminEventsOverview). */
@@ -78,7 +83,8 @@ export default function OverviewClient({
   event,
   tiles,
   teams,
-  completions,
+  packedCompletions,
+  nextRevealAt = null,
   stage,
   counts,
   recorded = [],
@@ -102,7 +108,7 @@ export default function OverviewClient({
     setCurrentEvent(event);
   }
   const [localTiles, setLocalTiles] = useState<Tile[]>(tiles);
-  const [liveCompletions, setLiveCompletions] = useState<Completion[]>(completions);
+  const [liveCompletions, setLiveCompletions] = useState<Completion[]>(() => unpackCompletions(packedCompletions) as Completion[]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
 
@@ -143,12 +149,14 @@ export default function OverviewClient({
         modeBonus,
       }).map((s) => [s.teamId, s]),
     );
+    const doneBy = new Map<number, number>();
+    for (const c of liveCompletions) doneBy.set(c.teamId, (doneBy.get(c.teamId) ?? 0) + 1);
     return teams
       .map((team) => ({
         team,
         score: scored.get(team.id)?.score ?? 0,
         bonus: scored.get(team.id)?.bonusScore ?? 0,
-        tiles: liveCompletions.filter((c) => c.teamId === team.id).length,
+        tiles: doneBy.get(team.id) ?? 0,
         outRound: outRounds?.[team.id],
       }))
       // Elimination: the teams still in come first; the knocked-out ones after, latest out first.
@@ -160,6 +168,9 @@ export default function OverviewClient({
   const parsedRules = useMemo(() => parseEventRules(currentEvent.rules), [currentEvent.rules]);
   const gameMode = gameModeOf(parsedRules);
   const missionOn = parsedRules.mission != null;
+  // The board members see, once it is on: the timetable, what is open now, or each challenge's placings.
+  const clock = stage === 'build' || gameMode ? null : clockKind(currentEvent, parsedRules);
+  const challenges = stage !== 'build' && parsedRules.challenge ? localTiles.filter((t) => !!t.compete) : [];
   const startProofOn = parsedRules.startProof != null;
   const missionsAllowed = supportsMissions(eventAxes(currentEvent));
   const problems = useMemo(
@@ -322,6 +333,27 @@ export default function OverviewClient({
           {/* A game mode's board brings its own title ("Battleship, 4 fleets"); a second one over it repeated it. */}
           {gameMode ? null : 'Board'}
         </SectionTitle>
+        {challenges.length > 0 && (
+          <ChallengeBoard eventId={currentEvent.id} ended={stage === 'wrap'} challenges={challenges.map((t) => ({ id: t.id, label: t.label, compete: t.compete ?? null }))} />
+        )}
+        {clock && (
+          <div className="mb-6">
+            <ClockBoard
+              kind={clock}
+              event={currentEvent}
+              rules={parsedRules}
+              tiles={boardTiles(localTiles)}
+              completions={liveCompletions}
+              hiddenCount={boardTiles(localTiles).filter((t) => !t.revealedAt).length}
+              nextRevealAt={nextRevealAt}
+              pointsMode={pointsMode}
+              finished={stage === 'wrap'}
+              onTileClick={setSelectedTileId}
+            />
+          </div>
+        )}
+        {/* Staff can open any tile, drawn yet or not, so the whole list stays under the live board. */}
+        {clock && <h3 className="mb-2 text-sm font-semibold">Every tile, open or not</h3>}
         {gameMode ? (
           <GameModeBoard eventId={currentEvent.id} mode={gameMode} />
         ) : (
