@@ -14,9 +14,11 @@ import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import BattleshipShip from '@/components/board/BattleshipShip';
+import CrowdList from '@/components/eventFrame/CrowdList';
 import FeedList from '@/components/eventFrame/FeedList';
 import SectionTitle from '@/components/eventFrame/FrameCardTitle';
 import type { ModeFrame } from '@/components/eventFrame/modeFrame';
+import Select from '@/components/Select';
 import ThingIcon from '@/components/ThingIcon';
 import { EFFORT_GRADE_WORD, type EffortGrade } from '@/lib/effortGrade';
 import { usePollWhileVisible } from '@/hooks/usePollWhileVisible';
@@ -658,8 +660,9 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                     : 'This event places every fleet at random at the start. You can drop one now.'}
                 </p>
               )}
+              <CrowdList rows={data.teams} noun="fleets" namesOf={(t) => t.name} isMine={(t) => t.id === myTeamId} render={(list) => (
               <ul className="space-y-1 text-sm">
-                {data.teams.map((t) => (
+                {list.map((t) => (
                   <li key={t.id} className="flex min-h-[44px] items-center justify-between gap-2">
                     <span className="flex min-w-0 items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: t.color }} /><span className="truncate">{t.name}</span></span>
                     <span className="flex shrink-0 items-center gap-2">
@@ -689,6 +692,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                   </li>
                 ))}
               </ul>
+              )} />
               {staff && placedCount < data.teams.length && (
                 <div className="space-y-2">
                   <div className="flex flex-col gap-2 sm:flex-row">
@@ -873,6 +877,16 @@ function LiveView({
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <SectionTitle>{onTeam ? 'Enemy waters' : 'The fleets'}</SectionTitle>
+            {rivals.length > MANY_FLEETS ? (
+              <Select
+                value={target ? String(target.id) : ''}
+                onChange={(id) => setTab(Number(id))}
+                options={rivals.map((t) => ({ value: String(t.id), label: tabStat(t) ? `${t.name}, ${tabStat(t)}` : t.name, dot: t.color }))}
+                ariaLabel="Fleet"
+                searchable
+                className="w-full sm:w-72"
+              />
+            ) : (
             <div role="tablist" aria-label="Fleet" className="flex flex-wrap gap-1.5">
               {rivals.map((t) => {
                 const on = t.id === target?.id;
@@ -892,6 +906,7 @@ function LiveView({
                 );
               })}
             </div>
+            )}
           </div>
           {target ? (
             <div className="bs-sea rounded-xl border border-[#5a4526] p-2 shadow-[inset_0_0_60px_rgba(0,0,0,.45),0_0_0_3px_#231c15] sm:p-4">
@@ -1054,7 +1069,8 @@ function SelectedSquare({
           <div className="text-sm text-text-muted">{note}</div>
           {onTeam && (
             <div className="flex flex-wrap gap-1.5 pt-1">
-              {data.teams.filter((t) => t.id !== myTeamId).map((t) => (
+              {/* With a crowd, only the fleets something has happened to on this square. */}
+              {data.teams.filter((t) => t.id !== myTeamId && (data.teams.length <= MANY_FLEETS || ['sunk', 'hit', 'patched', 'miss'].includes(lookOn(t.id, sq.cell)))).slice(0, 12).map((t) => (
                 <span key={t.id} className="rounded-md border border-card-border bg-brown-dark px-2 py-1 text-xs">{t.name}: <strong>{WORD[lookOn(t.id, sq.cell)]}</strong></span>
               ))}
             </div>
@@ -1083,12 +1099,14 @@ function SelectedSquare({
         )}
         {staff && shotsHere.length > 0 && (
           <div className="space-y-1">
-            {shotsHere.map((s) => (
+            <CrowdList rows={shotsHere} noun="shots" namesOf={(s) => [teamName(s.shooterTeamId), teamName(s.targetTeamId)]} render={(list) => <>
+            {list.map((s) => (
               <div key={s.id} className="flex items-center gap-2 text-xs">
                 <span className="flex-1">{teamName(s.shooterTeamId)} on {teamName(s.targetTeamId)}: {s.result}{s.via === 'strike' ? ' (strike)' : ''}</span>
                 <button type="button" disabled={busy} onClick={() => onUndo(s)} className="min-h-[44px] rounded-lg border border-card-border px-2 text-xs hover:border-red-400/60">Undo</button>
               </div>
             ))}
+            </>} />
           </div>
         )}
       </div>
@@ -1281,6 +1299,9 @@ function PowerUpsCard({ data, onSelect }: { data: State; onSelect: (cell: number
 }
 
 /** Hits and points from the battle, best first. The scoreboard below adds tile points on top. */
+/** More rivals than this and they are picked from a list instead of a tab each. */
+const MANY_FLEETS = 8;
+
 /** Each fleet's own line on the event's standings: what is still afloat and what it has scored in battle. */
 function fleetLines(teams: TeamRow[]): Record<number, string> {
   const n = (x: number, one: string) => `${x} ${one}${x === 1 ? '' : 's'}`;
@@ -1300,6 +1321,7 @@ function StandingsCard({ data }: { data: State }) {
   return (
     <Card>
       <SectionTitle>Standings</SectionTitle>
+      <CrowdList rows={rows} noun="fleets" namesOf={(t) => t.name} isMine={(t) => t.id === data.me?.teamId} render={(list) => (
       <table className="w-full text-sm">
         <thead>
           <tr className="text-left text-xs text-text-muted">
@@ -1310,7 +1332,7 @@ function StandingsCard({ data }: { data: State }) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((t) => {
+          {list.map((t) => {
             const me = t.id === data.me?.teamId;
             return (
               <tr key={t.id} className="border-t border-card-border/60">
@@ -1328,6 +1350,7 @@ function StandingsCard({ data }: { data: State }) {
           })}
         </tbody>
       </table>
+      )} />
       <p className="text-xs text-text-muted">
         {rules.hitPoints} {rules.hitPoints === 1 ? 'point' : 'points'} per square hit, +{rules.sinkPoints} per ship sunk.
         {rules.endWhenSunk ? ' Sink every rival fleet to end it early.' : ''} The scoreboard adds tile points to these.

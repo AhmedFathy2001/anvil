@@ -204,7 +204,11 @@ function Badge({ name, holder, color, x, y, dim, hidden, tile }: { name: string;
   );
 }
 
-function Strip({ standings }: { standings: MapStanding[] }) {
+/** Teams the strip draws, best first: four rows. A solo war can have hundreds. */
+const STRIP_MAX = 16;
+
+function Strip({ standings: all }: { standings: MapStanding[] }) {
+  const standings = all.slice(0, STRIP_MAX);
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 16 }}>
       {standings.map((s, i) => (
@@ -239,7 +243,7 @@ function Strip({ standings }: { standings: MapStanding[] }) {
 
 /** Rows the strip takes, for the image's height. */
 function stripRows(n: number): number {
-  return n <= 4 ? 1 : Math.ceil(n / 4);
+  return n <= 4 ? 1 : Math.ceil(Math.min(n, STRIP_MAX) / 4);
 }
 
 export async function territoryMapImage(data: TerritoryMapImageData): Promise<ImageResponse> {

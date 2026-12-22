@@ -10,6 +10,7 @@
 import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ClanLink from '@/components/ClanLink';
+import CrowdList from '@/components/eventFrame/CrowdList';
 import FeedList from '@/components/eventFrame/FeedList';
 import SectionTitle from '@/components/eventFrame/FrameCardTitle';
 import Select from '@/components/Select';
@@ -20,6 +21,8 @@ import type { TerritoryRegionView, TerritoryTeamView, TerritoryView } from '@/li
 import { BORDERS, MAP_VIEWBOX, REGIONS, type RegionKey, neighbours, regionName } from '@/lib/gameModes/territoryMap';
 import { REGION_BOXES } from '@/lib/gameModes/territoryShapes';
 import { WORLD_MAP_URL } from '@/lib/assetUrls';
+import { joinNames } from '@/lib/gameModes/elimination';
+import { CROWD_MIN } from '@/lib/standingsWindow';
 
 /** The map frame the regions are drawn in: the whole world map at an eighth of its size. */
 const MAP_FRAME = { w: 1152, h: 816 };
@@ -773,6 +776,7 @@ export default function TerritoryBoard({ eventId, initial, preview = false }: { 
           {/* Standings */}
           <div className="rounded-xl border border-card-border bg-card-bg p-4">
             <SectionTitle className="mb-3">Standings</SectionTitle>
+            <CrowdList rows={sortedTeams} noun="teams" namesOf={(t) => t.name} isMine={(t) => t.id === myTeam?.id} render={(list) => (
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-text-muted">
@@ -783,7 +787,7 @@ export default function TerritoryBoard({ eventId, initial, preview = false }: { 
                 </tr>
               </thead>
               <tbody>
-                {sortedTeams.map((t) => (
+                {list.map((t) => (
                   <tr key={t.id} className={`border-t border-card-border/60 ${t.id === myTeam?.id ? 'font-semibold text-gold' : ''}`}>
                     <td className="py-2">
                       <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ background: t.color }} aria-hidden />
@@ -796,6 +800,7 @@ export default function TerritoryBoard({ eventId, initial, preview = false }: { 
                 ))}
               </tbody>
             </table>
+            )} />
             {view.teams.length === 0 ? (
               <p className="mt-2 text-xs text-text-muted">No teams yet.</p>
             ) : (
@@ -886,10 +891,17 @@ export default function TerritoryBoard({ eventId, initial, preview = false }: { 
   );
 }
 
+/** The teams worth a key: all of a few, or with a crowd only those holding a region, and your own. */
+function onTheMap(view: TerritoryView): TerritoryTeamView[] {
+  if (view.teams.length <= CROWD_MIN) return view.teams;
+  const holders = new Set(view.regions.map((r) => r.holderTeamId));
+  return view.teams.filter((t) => holders.has(t.id) || t.id === view.viewer.teamId);
+}
+
 function Legend({ view, className, opens = false }: { view: TerritoryView; className: string; opens?: boolean }) {
   return (
     <div className={`${className} flex-wrap gap-x-3 gap-y-1 rounded-lg bg-[#141010]/85 px-3 py-1.5 text-[11px]`}>
-      {view.teams.map((t) => (
+      {onTheMap(view).map((t) => (
         <span key={t.id} className="flex items-center gap-1">
           <span className="h-2.5 w-2.5 rounded-sm" style={{ background: t.color }} aria-hidden />
           {t.name}
@@ -1076,8 +1088,9 @@ function HomesCard({ view }: { view: TerritoryView }) {
       {view.teams.length === 0 ? (
         <p className="text-sm text-text-muted">No teams yet. Homes are given out once there are teams.</p>
       ) : (
+        <CrowdList rows={view.teams} noun="teams" namesOf={(t) => t.name} isMine={(t) => t.id === view.viewer.teamId} render={(list) => (
         <ul className="grid gap-2 sm:grid-cols-2">
-          {view.teams.map((t) => (
+          {list.map((t) => (
             <li key={t.id} className="flex items-center gap-2 text-sm">
               <span className="h-3 w-3 rounded-sm" style={{ background: t.color }} aria-hidden />
               <span className="font-medium">{t.name}</span>
@@ -1085,6 +1098,7 @@ function HomesCard({ view }: { view: TerritoryView }) {
             </li>
           ))}
         </ul>
+        )} />
       )}
       {view.homeSuggestions && view.homeSuggestions.length > 0 && (
         <p className="mt-2 text-xs text-text-muted">
@@ -1183,7 +1197,7 @@ function HostChecklist({ view, nameOf }: { view: TerritoryView; nameOf: (id: num
           <ClanLink href={settings} className="inline-flex min-h-11 items-center font-semibold text-gold hover:underline">Change the war rules</ClanLink>
         </p>
         {!setup && view.teams.length > 0 && (
-          <p className="text-xs text-text-muted">Teams: {view.teams.map((t) => `${nameOf(t.id)} ${t.regions ?? 0}`).join(', ')} regions.</p>
+          <p className="text-xs text-text-muted">Teams: {onTheMap(view).map((t) => `${nameOf(t.id)} ${t.regions ?? 0}`).join(', ')} regions.</p>
         )}
       </div>
     </details>
@@ -1333,7 +1347,7 @@ function RegionPanel({
         <p className="-mt-2 text-xs text-text-muted">Part of {area.name}: hold {listWords(area.regions.map(regionName))} for +{view.rules.areaBonus} more an hour.</p>
       )}
       {live && r.attackers.length > 0 && view.rules.attack !== 'any' && (
-        <p className="-mt-1 text-xs text-text-muted">Can be taken by {listWords(r.attackers.filter((t) => t !== r.holderTeamId).map(nameOf)) || 'nobody else right now'}.</p>
+        <p className="-mt-1 text-xs text-text-muted">Can be taken by {joinNames(r.attackers.filter((t) => t !== r.holderTeamId).map(nameOf)) || 'nobody else right now'}.</p>
       )}
 
       {primary && (

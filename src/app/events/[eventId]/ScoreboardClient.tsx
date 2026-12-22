@@ -1006,11 +1006,11 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
 
   // One standings per page. Battleship places it among its own cards; elimination, territory and
   // snakes rank by their own rules, so theirs is the one shown.
-  const standingsInBoard = gameMode === 'territory' || gameMode === 'snakes' || ((gameMode === 'battleship' || gameMode === 'elimination') && !windowed);
+  const standingsInBoard = gameMode != null;
   const standingsPanel = (teamLines?: Record<number, string>) => (
       <EventStandings curtain={curtain} ownTeamNames={teams.map((t) => t.name)}>
       {windowed && !curtain ? (
-        <SoloStandings teams={teams} scores={scores} eventId={event.id} pointsMode={pointsMode} myTeamIds={myTeamIds} noun={solo ? 'players' : 'teams'} members={teamMembers} />
+        <SoloStandings teams={teams} scores={scores} eventId={event.id} pointsMode={pointsMode} myTeamIds={myTeamIds} noun={solo ? 'players' : 'teams'} members={teamMembers} teamLines={teamLines} />
       ) : (!curtain || teams.length > 0) && <Scoreboard
         teams={teams}
         scores={scores}
@@ -1023,7 +1023,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
       />}
       </EventStandings>
   );
-  const modeFrame: ModeFrame | undefined = windowed ? undefined : {
+  const modeFrame: ModeFrame = {
     eventId: event.id,
     standings: standingsPanel,
     eventPoints: (teamId) => scores.get(teamId)?.score ?? null,
@@ -1342,6 +1342,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           {/* What a classic board is really played for, and what a race is really about. */}
           {isGrid && teams.length > 0 && (
             <LineWatch
+              mine={proofTeamId != null ? [proofTeamId, ...myTeamIds] : myTeamIds}
               size={gridShape}
               teams={lineTeams}
               existingPositions={existingPositions}

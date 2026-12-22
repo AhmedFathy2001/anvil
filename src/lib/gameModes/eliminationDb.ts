@@ -430,7 +430,7 @@ async function endRound(event: EventRow, rules: EliminationRules, st: ModeState,
   if (out.length) {
     const tail =
       mode === 'join-lowest'
-        ? moveLines.length ? `Their players join the lowest teams:\n${moveLines.join('\n')}` : ''
+        ? moveLines.length ? `Their players join the lowest teams:\n${moveLines.slice(0, 10).join('\n')}${moveLines.length > 10 ? `\nAnd ${moveLines.length - 10} more teams.` : ''}` : ''
         : mode === 'draft'
           ? `Their players are up for the draft for ${rules.draftMinutes} minutes. Captains pick; anyone unpicked joins the lowest teams.`
           : 'They sit the rest out.';

@@ -13,6 +13,7 @@ import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
+import CrowdList from '@/components/eventFrame/CrowdList';
 import FeedList from '@/components/eventFrame/FeedList';
 import SectionTitle from '@/components/eventFrame/FrameCardTitle';
 import FrameLoading from '@/components/eventFrame/FrameLoading';
@@ -285,7 +286,7 @@ export default function EliminationBoard({ eventId, frame }: { eventId: number; 
               <li
                 key={r.n}
                 aria-current={isNow ? 'step' : undefined}
-                title={gone.length ? `Out: ${gone.map((t) => t.name).join(', ')}` : undefined}
+                title={gone.length ? `Out: ${joinNames(gone.map((t) => t.name))}` : undefined}
                 className={`relative min-w-[9.5rem] shrink-0 snap-start rounded-[10px] border px-3 py-2 sm:min-w-0 ${isNow ? 'border-gold bg-[#2a2117]' : done ? 'border-card-border bg-brown-dark/60' : 'border-card-border bg-card-bg'}`}
               >
                 <div className="flex items-baseline justify-between gap-2 text-xs">
@@ -335,8 +336,14 @@ export default function EliminationBoard({ eventId, frame }: { eventId: number; 
       {ended && v.final && (
         <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
           <SectionTitle aside="By knockout order">Final placings</SectionTitle>
+          <CrowdList
+            rows={[...v.final.map((t) => ({ ...t, note: 'reached the final' })), ...v.knockedOut.map((t) => ({ ...t, note: `out in round ${t.round}` }))].map((t, i) => ({ ...t, i }))}
+            noun={many}
+            namesOf={(t) => t.name}
+            isMine={(t) => t.teamId === v.viewer.teamId}
+            render={(list) => (
           <ol className="space-y-1.5">
-            {[...v.final.map((t) => ({ ...t, note: 'reached the final' })), ...v.knockedOut.map((t) => ({ ...t, note: `out in round ${t.round}` }))].map((t, i) => (
+            {list.map((t) => { const i = t.i; return (
               <li key={t.teamId} className={`flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2 ${i === 0 ? 'elim-slam border-gold bg-gold/10' : 'border-card-border bg-brown-dark'}`}>
                 <span className={`w-10 text-sm tabular-nums ${i === 0 ? 'font-bold text-gold' : 'text-text-muted'}`}>{ordinal(i + 1)}</span>
                 <span aria-hidden className="h-3 w-3 shrink-0 rounded-[3px]" style={{ background: t.color }} />
@@ -346,8 +353,10 @@ export default function EliminationBoard({ eventId, frame }: { eventId: number; 
                 </span>
                 <span className="text-xs text-text-muted">{i === 0 ? 'Winner' : t.note}</span>
               </li>
-            ))}
+            ); })}
           </ol>
+            )}
+          />
         </div>
       )}
 
@@ -422,8 +431,9 @@ export default function EliminationBoard({ eventId, frame }: { eventId: number; 
             {!ended && v.knockedOut.length > 0 && (
               <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
                 <SectionTitle aside={`${v.knockedOut.length} of ${v.teamCount} ${many}`}>Knocked out</SectionTitle>
+                <CrowdList rows={v.knockedOut} noun={many} namesOf={(t) => t.name} isMine={(t) => t.teamId === v.viewer.teamId} render={(list) => (
                 <ul className="space-y-1.5">
-                  {v.knockedOut.map((t) => (
+                  {list.map((t) => (
                     <li key={t.teamId} className="flex min-h-11 items-center gap-3 rounded-lg border border-card-border bg-brown-dark/60 px-3 py-2">
                       <span aria-hidden className="h-3 w-3 shrink-0 rounded-[3px] opacity-50 grayscale" style={{ background: t.color }} />
                       <span className="min-w-0 flex-1">
@@ -434,6 +444,7 @@ export default function EliminationBoard({ eventId, frame }: { eventId: number; 
                     </li>
                   ))}
                 </ul>
+                )} />
               </div>
             )}
           </div>
@@ -507,8 +518,9 @@ function Standings({ v, setup, frame }: { v: EliminationView; setup: boolean; fr
         {v.standings.length === 0 ? (
           <p className="text-sm text-text-muted">No {many} yet. They appear here once the host sets them up.</p>
         ) : (
+          <CrowdList rows={v.standings} noun={many} namesOf={(t) => t.name} isMine={(t) => t.mine} render={(list) => (
           <ul className="space-y-1">
-            {v.standings.map((t) => (
+            {list.map((t) => (
               <li key={t.teamId} className={`flex min-h-11 items-center gap-3 rounded-[10px] border border-card-border bg-[#141010] px-3 py-1.5 ${t.mine ? 'ring-1 ring-gold/60' : ''}`}>
                 <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: t.color }} />
                 <TeamName frame={frame} teamId={t.teamId} name={t.name} className={`min-w-0 flex-1 truncate text-sm ${t.mine ? 'font-semibold text-gold' : 'text-foreground'}`} />
@@ -516,6 +528,7 @@ function Standings({ v, setup, frame }: { v: EliminationView; setup: boolean; fr
               </li>
             ))}
           </ul>
+          )} />
         )}
         <p className="text-xs text-text-muted">Everyone starts every round on zero. The round&apos;s standings and the red line show up here once round 1 begins.</p>
       </div>
@@ -539,8 +552,16 @@ function Standings({ v, setup, frame }: { v: EliminationView; setup: boolean; fr
       )}
       {v.standingsHidden && frame?.hiddenNotice}
       {v.standingsHidden && !frame?.hiddenNotice && <p className="text-xs text-text-muted">The standings are hidden for now. You can see your own {one}&apos;s points.</p>}
+      <CrowdList
+        rows={v.standings}
+        noun={many}
+        namesOf={(t) => t.name}
+        isMine={(t) => t.mine}
+        // The two either side of the red line are the story of the round.
+        keep={!v.standingsHidden && v.outThisRound > 0 ? [safe - 2, safe - 1, safe, safe + 1] : undefined}
+        render={(list) => (
       <ol className="space-y-1">
-        {v.standings.map((t, i) => {
+        {list.map((t) => {
           const meta = [
             playersWord(t.players),
             t.tilesDone != null ? `${t.tilesDone} ${t.tilesDone === 1 ? 'tile' : 'tiles'} done` : null,
@@ -551,7 +572,7 @@ function Standings({ v, setup, frame }: { v: EliminationView; setup: boolean; fr
             .join(', ');
           return (
             <li key={t.teamId}>
-              {!v.standingsHidden && v.outThisRound > 0 && i === safe && (
+              {!v.standingsHidden && v.outThisRound > 0 && t.teamId === v.standings[safe]?.teamId && (
                 <div className="my-1.5 flex items-center gap-2" aria-label="The cut line">
                   <span className="h-0.5 flex-1 rounded bg-[#b7442c]" />
                   <span className="text-[10px] font-bold uppercase tracking-wide text-[#ff9a85]">Out below</span>
@@ -571,6 +592,8 @@ function Standings({ v, setup, frame }: { v: EliminationView; setup: boolean; fr
           );
         })}
       </ol>
+        )}
+      />
       {!isFinal && <p className="text-xs text-text-muted">Below the red line when the clock hits zero: knocked out. Ties go to event points, then to whoever got there first.</p>}
     </div>
   );

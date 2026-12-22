@@ -196,3 +196,10 @@ test('weekly moves count only scorers passed: stepping over idle names is not a 
   assert.equal(m2.get('b'), -1);
   assert.equal(scoredMoves([{ key: 'z', gained: 4 }], null).get('z'), null, 'no baseline');
 });
+
+test('standingsWindow keep: rows either side of a cut line are always drawn', () => {
+  const rows = Array.from({ length: 300 }, (_, i) => i);
+  const w = standingsWindow(rows, (r) => r === 40, { keep: [199, 200, 300, -1] });
+  assert.deepEqual(w.parts.flatMap((p) => (p.kind === 'rows' ? p.rows : [])), [0, 1, 2, 3, 4, 38, 39, 40, 41, 42, 199, 200]);
+  assert.equal(w.complete, false);
+});

@@ -19,6 +19,8 @@
 // Pure, no `@/` import: tested directly (tests/standings-window.test.ts).
 
 export const SOLO_MIN_TEAMS = 12;
+/** Longer lists than this are cut, wherever a board lists its teams (components/eventFrame/CrowdList). */
+export const CROWD_MIN = SOLO_MIN_TEAMS;
 export const WINDOW_TOP = 5;
 export const WINDOW_AROUND = 2;
 /** A person with several accounts on the board has several lines; this many are drawn, then "+N more". */
@@ -73,6 +75,8 @@ export interface WindowOpts {
   top?: number;
   around?: number;
   maxMine?: number;
+  /** Rows drawn whatever else is, by index (either side of a cut line). */
+  keep?: number[];
 }
 
 /**
@@ -92,6 +96,7 @@ export function standingsWindow<T>(rows: T[], isMine: (r: T) => boolean, opts: W
   for (const i of mine.slice(0, maxMine)) {
     for (let j = Math.max(0, i - around); j <= Math.min(total - 1, i + around); j++) show.add(j);
   }
+  for (const i of opts.keep ?? []) if (i >= 0 && i < total) show.add(i);
   // Fill one-row holes, so a gap always hides at least two.
   for (let i = 1; i < total - 1; i++) if (!show.has(i) && show.has(i - 1) && show.has(i + 1)) show.add(i);
   // A single hidden row at the very end is drawn too.
