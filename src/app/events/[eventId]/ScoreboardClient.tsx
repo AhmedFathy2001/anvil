@@ -1,5 +1,6 @@
 'use client';
 
+import { unpackCompletions, type PackedCompletion } from '@/lib/completionWire';
 import { raceGraph, raceFieldSize, raceRouteOpts } from '@/lib/raceRoutes';
 import { gapWatch, orderLinesBy, raceLines, raceStatCards } from '@/lib/raceSummary';
 import { isRaceHidden } from '@/lib/raceHideAhead';
@@ -139,7 +140,7 @@ interface Props {
   event: Event;
   tiles: Tile[];
   teams: Team[];
-  completions: Completion[];
+  packedCompletions: PackedCompletion[];
   tierBands?: TierBand[];
   mvp?: EventMvp | null;
   mvpToday?: EventMvp | null;
@@ -235,8 +236,9 @@ interface TeamGains {
   tileMembers: Record<number, { name: string; gained: number }[]>;
 }
 
-export default function ScoreboardClient({ event, tiles, teams: allTeams, completions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, signedIn = false, manyTeams = false, teamMembers, modeBonus = null, hideTileList: hideTiles = false, gameMode = null }: Props) {
+export default function ScoreboardClient({ event, tiles, teams: allTeams, packedCompletions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, signedIn = false, manyTeams = false, teamMembers, modeBonus = null, hideTileList: hideTiles = false, gameMode = null }: Props) {
   const hideTileList = hideTiles || gameMode != null;
+  const completions: Completion[] = useMemo(() => unpackCompletions(packedCompletions), [packedCompletions]);
   // Solo-like and many-teams boards both draw the cut list and the compact lens.
   const windowed = solo || manyTeams;
   // Behind the curtain the teams whose progress this page deals in are the viewer's own; the rest
@@ -477,19 +479,22 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
   // Build drop progress by team (only for required tiles)
   const dropProgressByTeam = new Map<number, { inProgress: number; total: number }>();
   const dropTiles = tiles.filter((t) => t.tileType === 'drop' && t.requiredAmount && !t.optional);
-  for (const team of teams) {
-    let inProgress = 0;
-    for (const tile of dropTiles) {
-      // The tile's own credits — a cap counter's rows aren't progress (lib/tileCaps).
-      const tileSubs = submissions.filter((s) => s.tileId === tile.id && s.teamId === team.id && s.goal == null);
-      const current = tileSubs.reduce((sum, s) => sum + s.amount, 0);
-      const isComplete = completions.some((c) => c.tileId === tile.id && c.teamId === team.id);
-      if (current > 0 && !isComplete) {
-        inProgress++;
-      }
+  // From the submissions up, not teams times tiles times completions: a solo event has hundreds of teams.
+  if (submissions.length > 0) {
+    const dropIds = new Set(dropTiles.map((t) => t.id));
+    const teamIds = new Set(teams.map((t) => t.id));
+    const doneKeys = new Set(completions.map((c) => `${c.teamId}:${c.tileId}`));
+    const sums = new Map<string, number>();
+    for (const s of submissions) {
+      // The tile's own credits: a cap counter's rows aren't progress (lib/tileCaps).
+      if (s.goal != null || !dropIds.has(s.tileId) || !teamIds.has(s.teamId)) continue;
+      const key = `${s.teamId}:${s.tileId}`;
+      sums.set(key, (sums.get(key) ?? 0) + s.amount);
     }
-    if (inProgress > 0) {
-      dropProgressByTeam.set(team.id, { inProgress, total: dropTiles.length });
+    for (const [key, sum] of sums) {
+      if (sum <= 0 || doneKeys.has(key)) continue;
+      const teamId = Number(key.split(':')[0]);
+      dropProgressByTeam.set(teamId, { inProgress: (dropProgressByTeam.get(teamId)?.inProgress ?? 0) + 1, total: dropTiles.length });
     }
   }
 
@@ -606,17 +611,20 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
   const raceTeams: RaceTeam[] = useMemo(() => {
     if (axes.shape !== 'track') return [];
     const ordered = [...board].sort((a, b) => a.position - b.position);
+    const boardIds = new Set(board.map((t) => t.id));
+    const byTeam = new Map<number, Completion[]>();
+    for (const c of completions) byTeam.set(c.teamId, [...(byTeam.get(c.teamId) ?? []), c]);
     return teams.map((team) => {
-      const done = new Set(completions.filter((c) => c.teamId === team.id).map((c) => c.tileId));
+      const own = byTeam.get(team.id) ?? [];
+      const done = new Set(own.map((c) => c.tileId));
       let reached = 0;
       for (const tile of ordered) {
         if (!done.has(tile.id)) break;
         reached++;
       }
-      const boardIds = new Set(board.map((t) => t.id));
-      const times = completions
+      const times = own
         // Board cells only — a combo part's completion (lib/combo) isn't a step on the track.
-        .filter((c) => c.teamId === team.id && boardIds.has(c.tileId))
+        .filter((c) => boardIds.has(c.tileId))
         .map((c) => c.completedAt)
         .sort();
       return { id: team.id, name: team.name, color: team.color, reached, firstAt: times[0] ?? null, lastAt: times[times.length - 1] ?? null };

@@ -5,7 +5,7 @@ import { requireEventForPage } from '@/lib/eventScope';
 import { requireClan } from '@/lib/clanContext';
 import { events, tiles, teams, completions, eliminationCuts, clans } from '@/db/schema';
 import { nestParts } from '@/lib/combo';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import { clanHref } from '@/lib/clanPath';
 import BoardModeBar from '@/components/events/BoardModeBar';
@@ -66,8 +66,7 @@ export default async function EventOverviewPage({
 
   const tileIds = new Set(eventTiles.map((t) => t.id));
   const eventCompletions = tileIds.size
-    ? (await db.select().from(completions))
-        .filter((c) => tileIds.has(c.tileId))
+    ? (await db.select().from(completions).where(inArray(completions.tileId, [...tileIds])))
         .map((c) => ({
           id: c.id,
           teamId: c.teamId,

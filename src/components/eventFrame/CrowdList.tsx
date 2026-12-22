@@ -19,6 +19,8 @@ export default function CrowdList<T>({
   render,
   noun,
   always = false,
+  browse = false,
+  inCard = false,
   keep,
   mineMoreWords,
   note,
@@ -33,6 +35,10 @@ export default function CrowdList<T>({
   noun: string;
   /** Cut even a short list (the ranked list does; it is one line per entrant from the start). */
   always?: boolean;
+  /** Staff lists and tables, where any row is as likely as the next: search and pages from the start. */
+  browse?: boolean;
+  /** The list runs edge to edge in a card, so the search and the pager bring their own padding. */
+  inCard?: boolean;
   /** Rows that always show, by index: either side of elimination's red line. */
   keep?: number[];
   /** "of your accounts": the viewer has more rows than are drawn. */
@@ -48,10 +54,46 @@ export default function CrowdList<T>({
   const [showAll, setShowAll] = useState(false);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
-  if (cut.complete || (!always && rows.length <= CROWD_MIN)) return <>{render(rows)}{note}</>;
+  if (browse ? rows.length <= STANDINGS_PAGE_SIZE : cut.complete || (!always && rows.length <= CROWD_MIN)) return <>{render(rows)}{note}</>;
   const paged = standingsPage(rows, namesOf, { page, query, pageSize: STANDINGS_PAGE_SIZE });
   const pageButton =
     'min-h-11 rounded-lg border border-card-border px-3 transition-colors hover:border-gold/50 hover:text-gold disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-9';
+
+  const full = (
+    <div>
+      <Input
+        type="search"
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setPage(1);
+        }}
+        placeholder="Search by name"
+        aria-label={`Search ${noun} by name`}
+        className={inCard ? 'm-3 w-[calc(100%-1.5rem)]' : 'mb-2'}
+      />
+      {paged.rows.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-card-border px-4 py-6 text-center text-xs text-text-muted">
+          No {noun} match &quot;{query.trim()}&quot;.
+        </p>
+      ) : (
+        render(paged.rows)
+      )}
+      <div className={`mt-2 flex items-center justify-between gap-3 text-xs text-text-muted ${inCard ? 'px-3 pb-3' : ''}`}>
+        <button type="button" onClick={() => setPage(paged.page - 1)} disabled={paged.page <= 1} className={pageButton}>
+          ‹ Prev
+        </button>
+        <span className="text-center">
+          Page {paged.page} of {paged.pages}
+          {query.trim() ? `, ${paged.matched.toLocaleString()} match${paged.matched === 1 ? '' : 'es'}` : ''}
+        </span>
+        <button type="button" onClick={() => setPage(paged.page + 1)} disabled={paged.page >= paged.pages} className={pageButton}>
+          Next ›
+        </button>
+      </div>
+    </div>
+  );
+  if (browse) return <>{full}{note}</>;
 
   return (
     <div>
@@ -81,40 +123,7 @@ export default function CrowdList<T>({
       >
         {showAll ? 'Hide the full list' : `View all ${rows.length.toLocaleString()} ${noun}`}
       </button>
-      {showAll && (
-        <div className="mt-3">
-          <Input
-            type="search"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search by name"
-            aria-label={`Search ${noun} by name`}
-            className="mb-2"
-          />
-          {paged.rows.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-card-border px-4 py-6 text-center text-xs text-text-muted">
-              No {noun} match &quot;{query.trim()}&quot;.
-            </p>
-          ) : (
-            render(paged.rows)
-          )}
-          <div className="mt-2 flex items-center justify-between gap-3 text-xs text-text-muted">
-            <button type="button" onClick={() => setPage(paged.page - 1)} disabled={paged.page <= 1} className={pageButton}>
-              ‹ Prev
-            </button>
-            <span className="text-center">
-              Page {paged.page} of {paged.pages}
-              {query.trim() ? `, ${paged.matched.toLocaleString()} match${paged.matched === 1 ? '' : 'es'}` : ''}
-            </span>
-            <button type="button" onClick={() => setPage(paged.page + 1)} disabled={paged.page >= paged.pages} className={pageButton}>
-              Next ›
-            </button>
-          </div>
-        </div>
-      )}
+      {showAll && <div className="mt-3">{full}</div>}
     </div>
   );
 }

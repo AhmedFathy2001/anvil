@@ -1,6 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import CrowdList from '@/components/eventFrame/CrowdList';
+import Select from '@/components/Select';
+import { CROWD_MIN } from '@/lib/standingsWindow';
 import { itemIconUrl } from '@/lib/tileIcons';
 import type { DropLine, EventStatsData, MemberStats, SeriesKey } from '@/lib/eventStats';
 
@@ -110,7 +113,10 @@ function TimeChart({
   label: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const max = niceMax(Math.max(0, ...lines.flatMap((l) => l.values.filter((v): v is number => v != null))));
+  // A loop, not Math.max(...every point): a long event with many lines has more points than a call can take.
+  let top = 0;
+  for (const l of lines) for (const v of l.values) if (v != null && v > top) top = v;
+  const max = niceMax(top);
 
   // Wide and short: the page is wide, and a curve's story is its shape over time, not its height.
   const W = 1000;
@@ -182,7 +188,8 @@ function ProgressChart({ data }: { data: EventStatsData }) {
   const [key, setKey] = useState<SeriesKey>('points');
   const { at, series } = data.hourly;
   const spec = SERIES.find((s) => s.key === key)!;
-  const lines: ChartLine[] = data.sides.map((side) => ({ key: side.teamId, label: side.clanName ?? side.name, color: side.color, values: series[key][side.teamId] ?? [] }));
+  const sides = data.chartTeams ? data.sides.filter((s) => data.chartTeams!.includes(s.teamId)) : data.sides;
+  const lines: ChartLine[] = sides.map((side) => ({ key: side.teamId, label: side.clanName ?? side.name, color: side.color, values: series[key][side.teamId] ?? [] }));
   const counterSeries = key === 'xp' || key === 'kc' || key === 'deaths' || key === 'loot';
   const empty = counterSeries && lines.every((l) => l.values.every((v) => v == null));
 
@@ -371,13 +378,26 @@ function MembersTable({ data, viewerIds }: { data: EventStatsData; viewerIds: nu
       return (va < vb ? -1 : va > vb ? 1 : 0) * sort.dir || a.name.localeCompare(b.name);
     });
   }, [data.members, team, sort]);
+  const ranked = useMemo(() => rows.map((m, i) => ({ m, i })), [rows]);
   const mine = useMemo(() => new Set(viewerIds), [viewerIds]);
   const click = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: (s.dir * -1) as 1 | -1 } : { key, dir: key === 'name' ? 1 : -1 }));
   const arrow = (key: SortKey) => (sort.key === key ? (sort.dir === -1 ? ' ▾' : ' ▴') : '');
 
   return (
     <Card className="overflow-hidden">
-      {data.sides.length > 1 && (
+      {data.sides.length > CROWD_MIN && (
+        <div className="border-b border-card-border p-3">
+          <Select
+            value={String(team)}
+            onChange={(v) => setTeam(v === 'all' ? 'all' : Number(v))}
+            options={[{ value: 'all', label: 'Everyone' }, ...data.sides.map((s) => ({ value: String(s.teamId), label: s.clanName ?? s.name, dot: s.color }))]}
+            ariaLabel="Whose players"
+            searchable
+            className="w-full sm:w-72"
+          />
+        </div>
+      )}
+      {data.sides.length > 1 && data.sides.length <= CROWD_MIN && (
         <div className="flex flex-wrap gap-2 p-3 border-b border-card-border">
           {[{ id: 'all' as const, label: 'Everyone', color: null as string | null }, ...data.sides.map((s) => ({ id: s.teamId, label: s.clanName ?? s.name, color: s.color }))].map((t) => (
             <button
@@ -393,6 +413,7 @@ function MembersTable({ data, viewerIds }: { data: EventStatsData; viewerIds: nu
           ))}
         </div>
       )}
+      <CrowdList rows={ranked} browse inCard noun="players" namesOf={(r) => r.m.name} render={(list) => (
       <div className="overflow-x-auto overflow-y-hidden">
         <table className="w-full text-sm">
           <thead>
@@ -410,8 +431,7 @@ function MembersTable({ data, viewerIds }: { data: EventStatsData; viewerIds: nu
           </thead>
           <tbody>
             {/* The viewer's own row is pinned on top (with its real rank) as well as sitting in the list, where it is only highlighted ("(you)" prints once). */}
-            {[...rows.map((m, i) => ({ m, i, pinned: false })), ...rows.flatMap((m, i) => (mine.has(m.id) ? [{ m, i, pinned: true }] : []))]
-              .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.i - b.i)
+            {[...ranked.filter((r) => mine.has(r.m.id)).map((r) => ({ ...r, pinned: true })), ...list.map((r) => ({ ...r, pinned: false }))]
               .map(({ m, i, pinned }) => {
                 const side = m.teamId != null ? sideById.get(m.teamId) : null;
                 const you = mine.has(m.id);
@@ -432,6 +452,7 @@ function MembersTable({ data, viewerIds }: { data: EventStatsData; viewerIds: nu
           </tbody>
         </table>
       </div>
+      )} />
       {data.members.some((m) => !m.counters) && (
         <p className="text-xs text-text-muted px-3 py-2 border-t border-card-border">
           “—” = this day’s XP, KC, deaths, loot and play time weren’t recorded (hourly tracking began later). Drops, tiles and submissions always count.
@@ -531,7 +552,7 @@ function Feeds({ data }: { data: EventStatsData }) {
       </Card>
 
       <Card className="p-4">
-        <SectionTitle aside={<span className="text-sm text-text-muted tabular-nums">{data.tiles.length}</span>}>Tiles completed</SectionTitle>
+        <SectionTitle aside={<span className="text-sm text-text-muted tabular-nums">{(data.tilesTotal ?? data.tiles.length).toLocaleString()}</span>}>Tiles completed</SectionTitle>
         {data.tiles.length === 0 ? (
           <p className="text-sm text-text-muted py-4">No tiles in this window.</p>
         ) : (
@@ -573,6 +594,9 @@ export default function StatsDashboard({ data, viewerIds = [] }: { data: EventSt
   const known = data.sides.some((s) => s.counters);
   const dash = (v: string) => (known ? v : '—');
   const leader = data.sides[0];
+  const sideRows = useMemo(() => data.sides.map((s, i) => ({ s, i })), [data.sides]);
+  const mySides = useMemo(() => new Set(data.members.filter((m) => viewerIds.includes(m.id)).map((m) => m.teamId)), [data.members, viewerIds]);
+  const isMySide = useCallback((r: { s: { teamId: number } }) => mySides.has(r.s.teamId), [mySides]);
   const sideWord = data.isClanBoard ? 'Clans' : 'Teams';
 
   return (
@@ -593,8 +617,9 @@ export default function StatsDashboard({ data, viewerIds = [] }: { data: EventSt
       {data.sides.length > 1 && (
         <section>
           <SectionTitle>{sideWord}</SectionTitle>
+          <CrowdList rows={sideRows} noun={sideWord.toLowerCase()} namesOf={(r) => r.s.clanName ?? r.s.name} isMine={isMySide} render={(list) => (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {data.sides.map((s, i) => (
+            {list.map(({ s, i }) => (
               <Card key={s.teamId} className={`p-4 ${s === leader && s.score > 0 ? 'ring-1 ring-gold/50' : ''}`}>
                 <div className="flex items-center gap-2 mb-2">
                   <span className="inline-block w-3 h-3 rounded-full" style={{ background: s.color }} aria-hidden />
@@ -618,6 +643,7 @@ export default function StatsDashboard({ data, viewerIds = [] }: { data: EventSt
               </Card>
             ))}
           </div>
+          )} />
         </section>
       )}
 

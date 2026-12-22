@@ -1,10 +1,11 @@
+import { packCompletions } from '@/lib/completionWire';
 import { maskRaceTilesForSession } from '@/lib/raceHideAheadDb';
 import { discordStartHref } from '@/lib/discordStart';
 import SignInReceives from '@/components/SignInReceives';
 import { clientEvent } from '@/lib/clientRows';
 import { isRaceHidden } from '@/lib/raceHideAhead';
 import { raceViewData } from '@/lib/raceSummary';
-import { raceRouteOpts } from '@/lib/raceRoutes';
+import { raceFieldSize, raceRouteOpts } from '@/lib/raceRoutes';
 import { paidEntriesLabel, standardFee } from '@/lib/entryFeeMath';
 import CohostTileSuggest from '@/components/CohostTileSuggest';
 import { parseBoardAccess } from '@/lib/cohostBoardAccess';
@@ -184,7 +185,7 @@ export default async function EventScoreboardPage({
   }[] = [];
   if (tileIds.length > 0) {
     const tileIdSet = new Set(tileIds);
-    const allCompletions = await db.select().from(completions);
+    const allCompletions = await db.select().from(completions).where(inArray(completions.tileId, tileIds));
     eventCompletions = allCompletions
       .filter((c) => tileIdSet.has(c.tileId) && eventActivityIsValid(event, c.completedAt))
       .filter((c) => canSeeTeamProgress(standingsScope, c.teamId))
@@ -1073,12 +1074,13 @@ export default async function EventScoreboardPage({
           lockedMissions={lockedMissionPreviews(eventTiles)}
           raceStandings={raceStandings}
           raceStepProgress={raceStepProgress}
-          teams={safeTeams}
-          completions={eventCompletions}
+          teams={safeTeams.map(({ id, eventId, name, color }) => ({ id, eventId, name, color }))}
+          packedCompletions={packCompletions(eventCompletions)}
           tierBands={tierBands}
           mvp={mvp}
           mvpToday={mvpToday}
-          teamMvps={teamMvps}
+          // A line per team on the cards and the short race lists; a crowd's lists don't show it.
+          teamMvps={raceFieldSize(safeTeams.length) !== 'huge' ? teamMvps : {}}
           hiddenTileCount={hiddenTileCount}
           nextRevealAt={upcomingRevealAt}
           staffOnlyTileIds={staffOnlyTileIds}
