@@ -47,6 +47,10 @@ import ClanLink from '@/components/ClanLink';
 import Input from '@/components/Input';
 import { tileMatchesSearch } from '@/lib/tileSearch';
 import { comboView, comboProgressLine } from '@/lib/comboProgress';
+import GameModeBoard from '@/components/board/GameModeBoard';
+import type { GameModeKey } from '@/lib/gameModes/rules';
+import StandingsHiddenNotice from '@/components/StandingsHiddenNotice';
+import type { ModeFrame } from '@/components/eventFrame/modeFrame';
 import EventStandings from '@/components/eventFrame/EventStandings';
 import FrameTitle from '@/components/eventFrame/FrameTitle';
 import type { StandingsCurtainInfo } from '@/lib/standingsVisibility';
@@ -185,7 +189,8 @@ interface Props {
   /** A game mode draws the board itself above (battleship's sea): no tile list here, standings only. */
   hideTileList?: boolean;
   /** The game mode's board shows its own standings (territory): the generic card would only confuse. */
-  hideStandings?: boolean;
+  /** A game mode's board (lib/gameModes) stands in for the tile list. */
+  gameMode?: GameModeKey | null;
   /**
    * A board of many teams of any size (lib/standingsWindow isManyTeams): the same cut list as `solo`,
    * worded as teams. `teamMembers` carries each team's member names for the row count and the search.
@@ -230,7 +235,8 @@ interface TeamGains {
   tileMembers: Record<number, { name: string; gained: number }[]>;
 }
 
-export default function ScoreboardClient({ event, tiles, teams: allTeams, completions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, signedIn = false, manyTeams = false, teamMembers, modeBonus = null, hideTileList = false, hideStandings = false }: Props) {
+export default function ScoreboardClient({ event, tiles, teams: allTeams, completions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, signedIn = false, manyTeams = false, teamMembers, modeBonus = null, hideTileList: hideTiles = false, gameMode = null }: Props) {
+  const hideTileList = hideTiles || gameMode != null;
   // Solo-like and many-teams boards both draw the cut list and the compact lens.
   const windowed = solo || manyTeams;
   // Behind the curtain the teams whose progress this page deals in are the viewer's own; the rest
@@ -998,13 +1004,42 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
     }
   }
 
+  // One standings per page. Battleship places it among its own cards; elimination, territory and
+  // snakes rank by their own rules, so theirs is the one shown.
+  const standingsInBoard = gameMode === 'territory' || gameMode === 'snakes' || ((gameMode === 'battleship' || gameMode === 'elimination') && !windowed);
+  const standingsPanel = (teamLines?: Record<number, string>) => (
+      <EventStandings curtain={curtain} ownTeamNames={teams.map((t) => t.name)}>
+      {windowed && !curtain ? (
+        <SoloStandings teams={teams} scores={scores} eventId={event.id} pointsMode={pointsMode} myTeamIds={myTeamIds} noun={solo ? 'players' : 'teams'} members={teamMembers} />
+      ) : (!curtain || teams.length > 0) && <Scoreboard
+        teams={teams}
+        scores={scores}
+        eventId={event.id}
+        dropProgressByTeam={dropProgressByTeam}
+        pointsMode={pointsMode}
+        teamMvps={teamMvps}
+        unranked={!!curtain}
+        teamLines={teamLines}
+      />}
+      </EventStandings>
+  );
+  const modeFrame: ModeFrame | undefined = windowed ? undefined : {
+    eventId: event.id,
+    standings: standingsPanel,
+    eventPoints: (teamId) => scores.get(teamId)?.score ?? null,
+    hiddenNotice: curtain ? <StandingsHiddenNotice curtain={curtain} ownTeamNames={teams.map((t) => t.name)} /> : null,
+  };
+  const showXpGained = statTiles.some((t) => t.statType === 'skill' && t.statBasis !== 'milestone') && teamGains.length > 0;
+  // Territory's gold bar and the snakes turn card already are the viewer's own team bar.
+  const modeHasTeamBar = gameMode === 'territory' || gameMode === 'snakes';
+
   return (
     <div>
-      {myTeam && myScore && standing && (
+      {!modeHasTeamBar && myTeam && myScore && standing && (
         <YourTeamBar
           label={solo ? 'Your board' : 'Your team'}
           teamName={myTeam.name}
-          rank={curtain ? null : standing.rank}
+          rank={curtain || gameMode === 'elimination' ? null : standing.rank}
           of={standing.of}
           noun={solo ? 'players' : 'teams'}
           score={`${myScore.score.toLocaleString()} of ${myScore.total.toLocaleString()} ${pointsMode ? 'points' : 'tiles'}`}
@@ -1014,6 +1049,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           onTileClick={setSelectedTileId}
         />
       )}
+      {gameMode && <GameModeBoard eventId={event.id} mode={gameMode} frame={modeFrame} />}
       {/* Identity, prize and countdown now live in the EventHero above the board; this row keeps just
           the board-level controls. */}
       {/* Phones: this row only shows for a live draft link. Its standings toggle moves into the board's
@@ -1324,24 +1360,12 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           </>
           )}
         </div>
-        {(!fullscreen || hideTileList) && !hideStandings && (
+        {(!fullscreen || hideTileList) && (!standingsInBoard || (showXpGained && !modeHasTeamBar)) && (
           <div className="min-w-0">
-            <EventStandings curtain={curtain} ownTeamNames={teams.map((t) => t.name)}>
-            {windowed && !curtain ? (
-              <SoloStandings teams={teams} scores={scores} eventId={event.id} pointsMode={pointsMode} myTeamIds={myTeamIds} noun={solo ? 'players' : 'teams'} members={teamMembers} />
-            ) : (!curtain || teams.length > 0) && <Scoreboard
-              teams={teams}
-              scores={scores}
-              eventId={event.id}
-              dropProgressByTeam={dropProgressByTeam}
-              pointsMode={pointsMode}
-              teamMvps={teamMvps}
-              unranked={!!curtain}
-            />}
-            </EventStandings>
+            {!standingsInBoard && standingsPanel()}
 
             {/* XP/Stat Gains */}
-            {statTiles.some((t) => t.statType === 'skill' && t.statBasis !== 'milestone') && teamGains.length > 0 && (
+            {showXpGained && (
               <div className="mt-6">
                 <h3 className="text-md font-bold mb-3 text-foreground flex items-center gap-2">
                   <span className="w-1 h-4 bg-blue-400 rounded-full" />

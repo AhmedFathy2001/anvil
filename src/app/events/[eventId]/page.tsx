@@ -29,7 +29,6 @@ import { and, eq, isNull, inArray, count } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import ScoreboardClient from './ScoreboardClient';
 import ChallengeBoard from '@/components/board/ChallengeBoard';
-import GameModeBoard from '@/components/board/GameModeBoard';
 import RegionUnlocksBoard from '@/components/board/RegionUnlocksBoard';
 import { gameModeOf } from '@/lib/gameModes/rules';
 import { modeBonusFor } from '@/lib/gameModes/engine';
@@ -1061,13 +1060,11 @@ export default async function EventScoreboardPage({
         {rules.challenge && (
           <ChallengeBoard eventId={event.id} ended={isEventEnded(event)} challenges={boardTiles.filter((t) => !!t.compete).map((t) => ({ id: t.id, label: t.label, compete: t.compete ?? null, prizes: prizeLine(settledPlaces(parsePlaces(t.places), { pointsBoard: pointsMode, challenge: true }), event.practice ? null : parsePlacePrize(t.places)) }))} />
         )}
-        {/* A game mode leads with its own board: the fleets, the map, the rounds (lib/gameModes). */}
-        {gameModeKey && <GameModeBoard eventId={event.id} mode={gameModeKey} />}
         {regionsOn && <RegionUnlocksBoard eventId={event.id} />}
         {/* Every board opens on the viewer's own team and the board; what already happened follows it. */}
         <ScoreboardClient
-          hideTileList={regionsOn || gameModeKey === 'battleship' || gameModeKey === 'elimination' || gameModeKey === 'territory' || gameModeKey === 'snakes'}
-          hideStandings={gameModeKey === 'territory' || gameModeKey === 'snakes'}
+          hideTileList={regionsOn}
+          gameMode={gameModeKey}
             modeBonus={modeBonus}
           creator={isCreatorSpace(hostClan)}
           curtain={curtain}

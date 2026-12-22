@@ -10,8 +10,11 @@
 import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ClanLink from '@/components/ClanLink';
+import FeedList from '@/components/eventFrame/FeedList';
+import SectionTitle from '@/components/eventFrame/FrameCardTitle';
 import Select from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
+import { usePollWhileVisible } from '@/hooks/usePollWhileVisible';
 import { openBoardTile } from '@/hooks/useUrlTile';
 import type { TerritoryRegionView, TerritoryTeamView, TerritoryView } from '@/lib/gameModes/territoryView';
 import { BORDERS, MAP_VIEWBOX, REGIONS, type RegionKey, neighbours, regionName } from '@/lib/gameModes/territoryMap';
@@ -83,15 +86,6 @@ function feedParts(text: string): [string, string] {
   const j = text.indexOf('. ');
   if (j > 0) return [text.slice(0, j + 1), text.slice(j + 2)];
   return [text, ''];
-}
-
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mb-3 flex items-center gap-2">
-      <span className="h-5 w-1 rounded bg-gold" aria-hidden />
-      <h3 className="text-sm font-bold text-foreground">{children}</h3>
-    </div>
-  );
 }
 
 /**
@@ -180,27 +174,8 @@ export default function TerritoryBoard({ eventId, initial, preview = false }: { 
   useEffect(() => {
     if (preview) return;
     void load();
-    let timer: ReturnType<typeof setInterval> | null = null;
-    const start = () => {
-      if (timer == null) timer = setInterval(() => void load(), POLL_MS);
-    };
-    const stop = () => {
-      if (timer != null) clearInterval(timer);
-      timer = null;
-    };
-    const onVis = () => {
-      if (document.visibilityState === 'visible') {
-        void load();
-        start();
-      } else stop();
-    };
-    if (document.visibilityState === 'visible') start();
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', onVis);
-    };
   }, [load, preview]);
+  usePollWhileVisible(load, !preview, POLL_MS);
 
   const teamOf = useMemo(() => new Map((view?.teams ?? []).map((t) => [t.id, t])), [view]);
   const myTeam = view?.viewer.teamId != null ? teamOf.get(view.viewer.teamId) ?? null : null;
@@ -797,7 +772,7 @@ export default function TerritoryBoard({ eventId, initial, preview = false }: { 
 
           {/* Standings */}
           <div className="rounded-xl border border-card-border bg-card-bg p-4">
-            <SectionTitle>Standings</SectionTitle>
+            <SectionTitle className="mb-3">Standings</SectionTitle>
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs text-text-muted">
@@ -830,22 +805,19 @@ export default function TerritoryBoard({ eventId, initial, preview = false }: { 
 
           {/* War feed */}
           <div className="rounded-xl border border-card-border bg-card-bg p-4">
-            <SectionTitle>War feed</SectionTitle>
+            <SectionTitle className="mb-3">War feed</SectionTitle>
             {view.feed.length === 0 ? (
               <p className="text-sm text-text-muted">{setup ? 'The war feed starts with the war.' : 'No captures yet. The first result on a region takes it.'}</p>
             ) : (
-              <ul className="max-h-[28rem] space-y-2.5 overflow-y-auto pr-1 text-sm">
-                {view.feed.map((e) => {
+              <FeedList
+                compact
+                className="max-h-[28rem] overflow-y-auto pr-1"
+                lines={view.feed.map((e) => {
                   const [head, rest] = feedParts(e.text);
                   const mine = e.teamId != null && e.teamId === myTeam?.id;
-                  return (
-                    <li key={e.id} className="leading-snug">
-                      <strong style={{ color: e.teamId != null ? colorOf(e.teamId) : undefined }}>{mine ? head.replace(myTeam!.name, 'You') : head}</strong>
-                      {rest ? ` ${rest}` : ''} <span className="text-xs text-text-muted">{ago(e.at, nowMs)}</span>
-                    </li>
-                  );
+                  return { key: e.id, who: mine ? head.replace(myTeam!.name, 'You') : head, whoColor: e.teamId != null ? colorOf(e.teamId) : undefined, text: rest, when: ago(e.at, nowMs) };
                 })}
-              </ul>
+              />
             )}
           </div>
         </div>
@@ -875,7 +847,7 @@ export default function TerritoryBoard({ eventId, initial, preview = false }: { 
           {/* Where next: the team's suggestions */}
           {myTeam && view.focus && live && (
             <div className="rounded-xl border border-card-border bg-card-bg p-4">
-              <SectionTitle>Where next</SectionTitle>
+              <SectionTitle className="mb-3">Where next</SectionTitle>
               <p className="mb-3 text-xs text-text-muted">
                 Anyone on the team can back the next region to attack. {voice.decider ? 'You set the team focus; the gold bar leads with it.' : 'Your captain sets the team focus; the gold bar leads with it.'}
               </p>
@@ -1092,7 +1064,7 @@ function GoldBar({
 function HomesCard({ view }: { view: TerritoryView }) {
   return (
     <div className="rounded-xl border border-card-border bg-card-bg p-4">
-      <SectionTitle>Home regions</SectionTitle>
+      <SectionTitle className="mb-3">Home regions</SectionTitle>
       <p className="mb-3 text-sm text-text-muted">
         {view.rules.homes === 'random'
           ? 'Homes are dealt at random, spread apart, and dealt again if the teams change.'
@@ -1229,7 +1201,7 @@ function Recap({ view, nameOf, colorOf }: { view: TerritoryView; nameOf: (id: nu
   ].filter((c): c is { title: string; team: number; body: string } => !!c);
   return (
     <div className="rounded-xl border border-gold/60 bg-card-bg p-4">
-      <SectionTitle>War recap</SectionTitle>
+      <SectionTitle className="mb-3">War recap</SectionTitle>
       {winner && winner.points != null && (
         <p className="mb-3 text-sm">
           <strong style={{ color: winner.color }}>{winner.name}</strong> won with {winner.points} points from the hours they held. The map below is how the war ended.

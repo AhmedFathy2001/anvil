@@ -14,8 +14,12 @@ import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import BattleshipShip from '@/components/board/BattleshipShip';
+import FeedList from '@/components/eventFrame/FeedList';
+import SectionTitle from '@/components/eventFrame/FrameCardTitle';
+import type { ModeFrame } from '@/components/eventFrame/modeFrame';
 import ThingIcon from '@/components/ThingIcon';
 import { EFFORT_GRADE_WORD, type EffortGrade } from '@/lib/effortGrade';
+import { usePollWhileVisible } from '@/hooks/usePollWhileVisible';
 import { openBoardTile } from '@/hooks/useUrlTile';
 import { useDialog } from '@/components/Confirm';
 import { useModalA11y } from '@/hooks/useModalA11y';
@@ -111,20 +115,11 @@ function clock(iso: string): string {
   return Number.isFinite(d.getTime()) ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
 }
 
-function SectionTitle({ children, id }: { children: ReactNode; id?: string }) {
-  return (
-    <div className="flex items-center gap-2">
-      <div className="w-1 h-5 bg-gold rounded" />
-      <h3 id={id} className="font-semibold text-foreground">{children}</h3>
-    </div>
-  );
-}
-
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <div className={`border border-card-border rounded-xl bg-card-bg p-4 space-y-3 ${className}`}>{children}</div>;
 }
 
-export default function BattleshipBoard({ eventId }: { eventId: number }) {
+export default function BattleshipBoard({ eventId, frame }: { eventId: number; frame?: ModeFrame }) {
   const [data, setData] = useState<State | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tab, setTab] = useState<number | null>(null);
@@ -153,23 +148,7 @@ export default function BattleshipBoard({ eventId }: { eventId: number }) {
     void load();
   }, [load]);
 
-  // Every 30 seconds while the event isn't over, paused while the tab is hidden.
-  const phase = data?.phase;
-  useEffect(() => {
-    if (phase === 'ended') return;
-    const tick = () => {
-      if (document.visibilityState === 'visible') void load();
-    };
-    const id = window.setInterval(tick, 30_000);
-    const onVis = () => {
-      if (document.visibilityState === 'visible') void load();
-    };
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener('visibilitychange', onVis);
-    };
-  }, [phase, load]);
+  usePollWhileVisible(load, data?.phase !== 'ended', 30_000);
 
   const act = useCallback(
     async (body: Record<string, unknown>, ok?: string): Promise<Record<string, unknown> | null> => {
@@ -206,6 +185,7 @@ export default function BattleshipBoard({ eventId }: { eventId: number }) {
     return (
       <section className="mb-6">
         <Card><p className="text-sm text-text-muted">{loadError}</p></Card>
+        {frame && <div className="mt-6">{frame.standings()}</div>}
       </section>
     );
   }
@@ -234,6 +214,7 @@ export default function BattleshipBoard({ eventId }: { eventId: number }) {
               : 'The board is still being set up.'}
           </p>
         </Card>
+        {frame && <div className="mt-6">{frame.standings()}</div>}
       </section>
     );
   }
@@ -248,10 +229,14 @@ export default function BattleshipBoard({ eventId }: { eventId: number }) {
         </p>
       )}
       {data.phase === 'setup' ? (
-        <SetupView data={data} busy={busy} act={act} />
+        <>
+          <SetupView data={data} busy={busy} act={act} />
+          {frame && <div className="pt-2">{frame.standings()}</div>}
+        </>
       ) : (
         <LiveView
           data={data}
+          frame={frame}
           busy={busy}
           act={act}
           tab={tab}
@@ -304,7 +289,7 @@ function Header({ data }: { data: State }) {
       const seen = data.teams.filter((t) => t.bonus != null);
       const bonus = Object.fromEntries(seen.map((t) => [t.id, t.bonus ?? 0]));
       const place = bonusPlace(myTeam.id, bonus, seen.map((t) => t.id));
-      chips.push({ label: 'Your score', value: seen.length > 1 ? `${myTeam.bonus} pts, ${ordinal(place)}` : `${myTeam.bonus} pts` });
+      chips.push({ label: 'Battle points', value: seen.length > 1 ? `${myTeam.bonus} pts, ${ordinal(place)}` : `${myTeam.bonus} pts` });
     }
     if (myTeam.afloat != null) chips.push({ label: 'Your fleet', value: `${myTeam.afloat} of ${myTeam.ships} afloat` });
   }
@@ -806,7 +791,7 @@ function RulesCard({ data }: { data: State }) {
 // ── While it runs, and after ────────────────────────────────────────────────────────────────────
 
 function LiveView({
-  data,
+  data, frame,
   busy,
   act,
   tab,
@@ -818,6 +803,7 @@ function LiveView({
   onUndo,
 }: {
   data: State;
+  frame?: ModeFrame;
   busy: boolean;
   act: (b: Record<string, unknown>, ok?: string) => Promise<Record<string, unknown> | null>;
   tab: number | null;
@@ -1016,7 +1002,7 @@ function LiveView({
       </div>
       )}
       <div className={`grid min-w-0 content-start items-start gap-4 ${onTeam ? 'sm:grid-cols-2 xl:col-start-1 xl:row-start-2' : 'xl:col-start-2 xl:row-start-1'}`}>
-        <StandingsCard data={data} />
+        {frame ? <div className="min-w-0">{frame.standings(fleetLines(data.teams))}</div> : <StandingsCard data={data} />}
         <Feed data={data} />
       </div>
     </div>
@@ -1295,6 +1281,18 @@ function PowerUpsCard({ data, onSelect }: { data: State; onSelect: (cell: number
 }
 
 /** Hits and points from the battle, best first. The scoreboard below adds tile points on top. */
+/** Each fleet's own line on the event's standings: what is still afloat and what it has scored in battle. */
+function fleetLines(teams: TeamRow[]): Record<number, string> {
+  const n = (x: number, one: string) => `${x} ${one}${x === 1 ? '' : 's'}`;
+  return Object.fromEntries(
+    teams.map((t) => [
+      t.id,
+      [t.afloat != null ? `${t.afloat} of ${n(t.ships, 'ship')} afloat` : '', t.hits != null ? n(t.hits, 'hit') : '', t.bonus != null ? n(t.bonus, 'battle point') : ''].filter(Boolean).join(', '),
+    ]),
+  );
+}
+
+/** The battle's own table, where the event's standings are not on the page (Manage, Edit). */
 function StandingsCard({ data }: { data: State }) {
   const { rules } = data;
   const rows = [...data.teams].sort((a, b) => (b.bonus ?? -1) - (a.bonus ?? -1) || (b.hits ?? -1) - (a.hits ?? -1) || a.name.localeCompare(b.name));
@@ -1366,14 +1364,14 @@ function SquarePopup({ onClose, title, children }: { onClose: () => void; title:
   );
 }
 
-const FEED_TAG: Record<string, { word: string; cls: string }> = {
-  shot: { word: 'SHOT', cls: 'text-[#f3c79a]' },
-  sunk: { word: 'SUNK', cls: 'text-[#ff9a85]' },
-  'fleet-out': { word: 'FLEET OUT', cls: 'text-[#ff9a85]' },
-  repair: { word: 'FIXED', cls: 'text-[#d7b27a]' },
-  sonar: { word: 'SONAR', cls: 'text-[#8fd0ea]' },
-  call: { word: 'CALL', cls: 'text-gold' },
-  fleet: { word: 'FLEET', cls: 'text-gold' },
+const FEED_TAG: Record<string, { label: string; cls: string }> = {
+  shot: { label: 'Shot', cls: 'border-current/40 text-[#f3c79a]' },
+  sunk: { label: 'Sunk', cls: 'border-current/40 text-[#ff9a85]' },
+  'fleet-out': { label: 'Fleet out', cls: 'border-current/40 text-[#ff9a85]' },
+  repair: { label: 'Fixed', cls: 'border-current/40 text-[#d7b27a]' },
+  sonar: { label: 'Sonar', cls: 'border-current/40 text-[#8fd0ea]' },
+  call: { label: 'Call', cls: 'border-current/40 text-gold' },
+  fleet: { label: 'Fleet', cls: 'border-current/40 text-gold' },
 };
 
 function Feed({ data }: { data: State }) {
@@ -1383,16 +1381,10 @@ function Feed({ data }: { data: State }) {
       {data.feed.length === 0 ? (
         <p className="text-sm text-text-muted">No shots yet. The first called tile someone finishes opens fire.</p>
       ) : (
-        <ul className="space-y-2.5 text-sm">
-          {data.feed.map((l) => {
-            const tag = FEED_TAG[l.kind] ?? { word: l.kind.toUpperCase(), cls: 'text-text-muted' };
-            return (
-              <li key={l.id}>
-                <span className={`font-extrabold ${tag.cls}`}>{tag.word}</span> {l.text} <span className="text-xs text-text-muted">{ago(l.at)}</span>
-              </li>
-            );
-          })}
-        </ul>
+        <FeedList
+          compact
+          lines={data.feed.map((l) => ({ key: l.id, tag: FEED_TAG[l.kind] ?? { label: l.kind, cls: 'border-card-border text-text-muted' }, text: l.text, when: ago(l.at) }))}
+        />
       )}
     </Card>
   );

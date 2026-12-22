@@ -13,8 +13,12 @@
 import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import FeedList from '@/components/eventFrame/FeedList';
+import SectionTitle from '@/components/eventFrame/FrameCardTitle';
+import FrameLoading from '@/components/eventFrame/FrameLoading';
 import ThingIcon from '@/components/ThingIcon';
 import { clanFetch } from '@/lib/clanFetch';
+import { usePollWhileVisible } from '@/hooks/usePollWhileVisible';
 import { openBoardTile } from '@/hooks/useUrlTile';
 import { RING_ART, snakesRuleLines } from '@/lib/gameModes/snakes';
 import { jumpArc, roadLayout, signSpots, slotsPerRow, wideLayout, type RoadLayout } from '@/lib/gameModes/snakesLayout';
@@ -46,18 +50,6 @@ interface Playing {
   landed: number;
   end: number;
   float: { text: string; color: string; pt: Pt } | null;
-}
-
-function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-baseline justify-between gap-2">
-      <div className="flex items-center gap-2">
-        <div className="h-5 w-1 rounded bg-gold" />
-        <h3 className="font-semibold text-foreground">{children}</h3>
-      </div>
-      {aside && <span className="text-xs text-text-muted">{aside}</span>}
-    </div>
-  );
 }
 
 function Die({ value, rolling, off }: { value: number | null; rolling: boolean; off?: boolean }) {
@@ -141,30 +133,7 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
 
   // Poll while the road is open; pause while the tab is hidden and catch up when it comes back.
   const running = !preview && view != null && !view.ended;
-  useEffect(() => {
-    if (!running) return;
-    let id: ReturnType<typeof setInterval> | null = null;
-    const start = () => {
-      if (id == null) id = setInterval(() => void load(), POLL_MS);
-    };
-    const stop = () => {
-      if (id != null) clearInterval(id);
-      id = null;
-    };
-    const onVis = () => {
-      if (document.hidden) stop();
-      else {
-        void load();
-        start();
-      }
-    };
-    if (!document.hidden) start();
-    document.addEventListener('visibilitychange', onVis);
-    return () => {
-      stop();
-      document.removeEventListener('visibilitychange', onVis);
-    };
-  }, [running, load]);
+  usePollWhileVisible(load, running, POLL_MS);
 
   // The road re-flows to the board's width: open ground on a wide screen, rows on a phone.
   useEffect(() => {
@@ -275,7 +244,7 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
   );
 
   if (!view) {
-    return failed ? null : <section className="mb-6 rounded-xl border border-card-border bg-card-bg p-5 text-sm text-text-muted">Loading the road…</section>;
+    return failed ? null : <FrameLoading>Loading the road…</FrameLoading>;
   }
 
   const v = view;
@@ -852,20 +821,23 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
           {v.feed.length === 0 ? (
             <p className="mt-2 text-sm text-text-muted">Nothing yet. Rolls, shortcuts and skulls show up here.</p>
           ) : (
-            <ul className="mt-1 max-h-64 overflow-y-auto">
-              {v.feed.slice(0, 15).map((f) => {
+            <FeedList
+              compact
+              className="mt-2 max-h-64 overflow-y-auto pr-1"
+              lines={v.feed.slice(0, 15).map((f) => {
                 const art = feedArt(f);
-                return (
-                  <li key={f.id} className="flex items-center gap-2.5 border-b border-[#2a221b] py-1 text-sm">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg text-[11px] font-black text-[#d8cbb4]" style={{ background: feedTint[f.kind] ?? '#2a221b' }} aria-hidden>
+                return {
+                  key: f.id,
+                  lead: (
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center self-center overflow-hidden rounded-lg text-[11px] font-black text-[#d8cbb4]" style={{ background: feedTint[f.kind] ?? '#2a221b' }} aria-hidden>
                       {art ? <Art jump={art} className="h-full w-full" /> : f.kind === 'finish' ? <span style={{ color: GOLD }}>★</span> : f.kind === 'roll' ? '⚄' : '•'}
                     </span>
-                    <span className="min-w-0 flex-1 truncate" title={f.text}>{f.text}</span>
-                    <span className="shrink-0 text-xs text-[#8f8170]">{ago(f.at, v.nowMs)}</span>
-                  </li>
-                );
+                  ),
+                  text: f.text,
+                  when: ago(f.at, v.nowMs),
+                };
               })}
-            </ul>
+            />
           )}
         </div>
       </div>
