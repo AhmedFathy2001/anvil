@@ -82,6 +82,11 @@ interface EventBoardProps {
   /** The race map scales up to fill its box (the race track's fullscreen overlay). */
   raceFit?: boolean;
   raceLens?: number | null;
+  /** Manage: how many teams play. A task list then says how many have each tile, instead of ticking it. */
+  staffTeams?: number;
+  staffNoun?: 'teams' | 'players';
+  /** Manage, a drawn board: whether each tile is open, closed or not drawn yet. */
+  tileState?: Map<number, 'open' | 'waiting' | 'closed'>;
 }
 
 /**
@@ -100,6 +105,9 @@ export default function EventBoard({
   raceFit,
   raceLens,
   onTileIntent,
+  staffTeams,
+  staffNoun,
+  tileState,
   ...rest
 }: EventBoardProps) {
   const { completions, activeTeamId, dropProgress, statProgress, matchedTileIds } = rest;
@@ -163,7 +171,7 @@ export default function EventBoard({
     // Point Hunt (points scoring) renders as a task-list accordion, not a square grid —
     // so it isn't bound to a perfect-square tile count. The status map lets it sort
     // incomplete-first by default, like the plugin's collection-log list.
-    <LeaguesBoard tiles={iconedTiles} {...boardRest} statusById={statusById} closestFirst={closestFirst} />
+    <LeaguesBoard tiles={iconedTiles} {...boardRest} statusById={statusById} closestFirst={closestFirst} staffTeams={staffTeams} staffNoun={staffNoun} tileState={tileState} />
   ) : (
     <BingoBoard boardSize={boardSize} boardCols={boardCols} pointsMode={pointsMode} tiles={iconedTiles} {...boardRest} onTileIntent={onTileIntent} />
   );
@@ -171,7 +179,7 @@ export default function EventBoard({
   // The ✋ corner mark explains itself only on hover, which a phone never does. One visible line under
   // the grid, only on boards that have such tiles.
   const legend = isTileRaceFormat(format) || pointsMode || !tiles.some((t) => isManualTile(t)) ? null : (
-    <p className="mt-2 text-xs text-text-muted">✋ needs a screenshot · tap any tile to see how it counts</p>
+    <p className="mt-2 text-xs text-text-muted">✋ needs a screenshot. Tap any tile to see how it counts.</p>
   );
 
   // Only worth showing once a board actually has some progress to sort by.

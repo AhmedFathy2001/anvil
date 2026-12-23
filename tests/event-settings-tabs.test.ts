@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { SETTINGS_INDEX, searchSettings, settingHref, staffTab, tabHref, tabsFor } from '../src/lib/eventSettingsTabs.ts';
+import { BOARD_RULES_ANCHORS, boardRulesParts, SETTINGS_INDEX, searchSettings, settingHref, staffTab, tabHref, tabsFor } from '../src/lib/eventSettingsTabs.ts';
 
 const space = { creator: true, streams: true };
 const clan = { creator: false, streams: false };
@@ -101,4 +101,13 @@ test('everything chat is on the Chat tab, for a clan and a space alike', () => {
 test('every index entry has a unique id', () => {
   const ids = SETTINGS_INDEX.map((e) => e.id);
   assert.equal(new Set(ids).size, ids.length);
+});
+
+test('Settings lists the Board & rules parts this board has, each one an anchor in the drawer', () => {
+  const plain = { race: false, practice: false };
+  assert.deepEqual(boardRulesParts(clan, plain).map((p) => p.label), ['How it plays', 'Rules', 'People']);
+  assert.deepEqual(boardRulesParts({ ...clan, mode: 'battleship' }, plain).map((p) => p.label), ['Battleship', 'How it plays', 'Rules', 'People']);
+  assert.deepEqual(boardRulesParts(space, { race: true, practice: true }).map((p) => p.label), ['Race rules', 'How it plays', 'Rules']);
+  assert.deepEqual(boardRulesParts({ ...clan, goals: true }, plain), []);
+  for (const p of boardRulesParts({ ...clan, mode: 'snakes' }, { race: true, practice: false })) assert.ok(BOARD_RULES_ANCHORS.has(p.anchor), p.anchor);
 });

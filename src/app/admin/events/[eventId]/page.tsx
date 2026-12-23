@@ -15,9 +15,9 @@ import OverviewClient from './OverviewClient';
 import EventArchiveCard from './EventArchiveCard';
 import { gameModeOf } from '@/lib/gameModes/rules';
 import { modeBonusFor } from '@/lib/gameModes/engine';
-import { parseEventRules } from '@/lib/eventRules';
+import { packCompletions } from '@/lib/completionWire';
+import { hasRevealPolicy, nextRevealAt, parseEventRules } from '@/lib/eventRules';
 import { getTierBands } from '@/lib/pluginConfig';
-import { parseContributionSnapshot } from '@/lib/statTracking';
 import { eventStage } from '@/lib/eventStage';
 import { getRecordedTeamResults } from '@/lib/adminEventsOverview';
 import { getStageCounts } from '@/lib/eventStageCounts';
@@ -72,7 +72,6 @@ export default async function EventOverviewPage({
           teamId: c.teamId,
           tileId: c.tileId,
           completedAt: c.completedAt,
-          statContributions: parseContributionSnapshot(c.statContributions),
         }))
     : [];
 
@@ -141,8 +140,9 @@ export default async function EventOverviewPage({
       <OverviewClient
         event={clientEvent(event)}
         tiles={withSearchText(nestParts(eventTiles))}
-        teams={eventTeams}
-        completions={eventCompletions}
+        teams={eventTeams.map(({ captainPassword: _, ...t }) => t)}
+        packedCompletions={packCompletions(eventCompletions)}
+        nextRevealAt={hasRevealPolicy(rules) ? nextRevealAt(event, rules, eventTiles) : null}
         stage={stage}
         counts={counts}
         recorded={recorded}

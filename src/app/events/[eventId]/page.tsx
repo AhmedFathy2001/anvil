@@ -273,7 +273,7 @@ export default async function EventScoreboardPage({
       ? null
       : mvpTodayRaw;
 
-  // Ladder events rank PEOPLE and usually never end, so they get their own surface (LadderClient)
+  // Ladder events rank PEOPLE and usually never end, so their board is their own (LadderClient)
   // rather than the team scoreboard with the team parts switched off. Everything it renders —
   // seasons, movement, streaks, the hall — is derived here from rows already loaded above.
   const isLadder = eventAxes(event).competitors === 'individuals';
@@ -651,6 +651,8 @@ export default async function EventScoreboardPage({
         })
       : null;
 
+  // The ladder's part of the page, drawn under the same header, tabs and notices as every board.
+  let ladderBoard: React.ReactNode = null;
   if (ladderView) {
     // Members see only what's been revealed; staff see the whole pool so they can still configure it.
     const ladderTiles = scoredBoardTiles(eventTiles).filter((t) => isTileRevealed(rules, t));
@@ -661,7 +663,7 @@ export default async function EventScoreboardPage({
     );
     // Supporter flair on the names the standings show: one query for every row in every scope.
     const ladderLooks = await supporterLooksByName([...new Set(ladderView.scopes.flatMap((sc) => sc.rows.map((r) => r.name)))]);
-    return (
+    ladderBoard = (
       <LadderClient
         event={clientEvent(event)}
         tiles={ladderTiles
@@ -674,12 +676,9 @@ export default async function EventScoreboardPage({
             closedAt: t.closedAt,
           }))}
         view={ladderView}
-        shapeBadge={raceRouteGraph && event.tilesRevealed ? `Race of ${raceRouteGraph.lastStep + 1} steps` : eventShapeBadge(event.format, event.scoringMode, event.tilesRevealed ? event.boardSize : null, event.rules, event.boardCols)}
         hiddenTileCount={hiddenTileCount}
         nextRevealAt={upcomingRevealAt}
-        prizePool={prizePool}
-        prizeBreakdown={prizeBreakdownParts.length ? prizeBreakdownParts.join('  +  ') : null}
-        placementPrizes={placementPrizes}
+        hasPrize={prizePool > 0}
         expiryByTile={Object.fromEntries(expiries)}
         showTeam={ladderHasTeams}
         poolSize={scoredBoardTiles(eventTiles).length}
@@ -798,8 +797,9 @@ export default async function EventScoreboardPage({
         hostedBy={isCreatorSpace(hostClan) || isFriendsHost(hostClan) ? hostClan?.name ?? null : null}
         organizedBy={organizer}
         shapeBadge={raceRouteGraph && event.tilesRevealed ? `Race of ${raceRouteGraph.lastStep + 1} steps` : eventShapeBadge(event.format, event.scoringMode, event.tilesRevealed ? event.boardSize : null, event.rules, event.boardCols)}
-        pointsOnBoard={pointsOnBoard}
-        teamsCount={safeTeams.length}
+        // A ladder's pool opens a few tasks at a time and is scored per person: no board total, and people not teams.
+        pointsOnBoard={isLadder ? null : pointsOnBoard}
+        teamsCount={isLadder && !ladderHasTeams ? eventPlayers.length : safeTeams.length}
         prizePool={prizePool}
         prizeBreakdown={prizeBreakdownParts.length ? prizeBreakdownParts.join('  +  ') : null}
         startDate={event.startDate}
@@ -808,7 +808,7 @@ export default async function EventScoreboardPage({
         placementPrizes={placementPrizes}
         startProof={!!parseEventRules(event.rules).startProof}
         startHeld={event.startHoldNotified === 1 && !event.startNotified}
-        solo={soloBoard}
+        solo={soloBoard || (isLadder && !ladderHasTeams)}
       />
       {/* Players of this board streaming now (lib/liveStream): public streams, and this clan's own to people inside it. */}
       <BroadcastEntry href={`/events/${event.id}/broadcast`} streams={broadcastStreams} className="mb-3" />
@@ -1058,12 +1058,13 @@ export default async function EventScoreboardPage({
           </div>
         )}
         {/* A challenge event leads with every challenge's leaderboard (lib/eventModes 'challenge'). */}
-        {rules.challenge && (
+        {ladderBoard}
+        {!ladderBoard && rules.challenge && (
           <ChallengeBoard eventId={event.id} ended={isEventEnded(event)} challenges={boardTiles.filter((t) => !!t.compete).map((t) => ({ id: t.id, label: t.label, compete: t.compete ?? null, prizes: prizeLine(settledPlaces(parsePlaces(t.places), { pointsBoard: pointsMode, challenge: true }), event.practice ? null : parsePlacePrize(t.places)) }))} />
         )}
         {regionsOn && <RegionUnlocksBoard eventId={event.id} />}
         {/* Every board opens on the viewer's own team and the board; what already happened follows it. */}
-        <ScoreboardClient
+        {!ladderBoard && <ScoreboardClient
           hideTileList={regionsOn}
           gameMode={gameModeKey}
             modeBonus={modeBonus}
@@ -1094,8 +1095,9 @@ export default async function EventScoreboardPage({
           myTeamIds={myTeamIds}
           proofTeamId={viewerTeamIds[0] ?? null}
           signedIn={!!session?.userId}
-        />
-        <EventLatest
+        />}
+        {/* A ladder has its own feed beside its standings. */}
+        {!ladderBoard && <EventLatest
           lines={latestLines}
           feedHref={eventTabs.live ? `/events/${event.id}/live` : null}
           statsHref={eventTabs.stats ? `/events/${event.id}/stats` : null}
@@ -1108,7 +1110,7 @@ export default async function EventScoreboardPage({
           {!eventTabs.live && eventMoments.length > 5 ? (
             <MomentsFeed moments={eventMoments} streamLinks={momentStreamLinks} reactions={momentReactions} looks={momentLooks} />
           ) : null}
-        </EventLatest>
+        </EventLatest>}
         <div className="mt-8">
           <HighlightsStrip highlights={highlightStrip} canReport={canReport} />
         </div>

@@ -1,7 +1,7 @@
 'use client';
 
-import { useTileNeighbours } from '@/hooks/useTileNav';
-import { positionOrder } from '@/lib/tileNav';
+import { useTileArrowKeys, useTileWalk, type TileWalk } from '@/hooks/useTileNav';
+import TileWalkButtons from '@/components/TileWalkButtons';
 import { parsePlaces } from '@/lib/competeRules';
 import { parsePlacePrize } from '@/lib/challengePrizes';
 import { useLeaveGuard } from '@/components/UnsavedChanges';
@@ -201,12 +201,12 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   }, [tilesSig, tiles]);
   // Opening another tile or closing the editor throws away an open tile's unsaved edits: ask first.
   const leaveGuard = useLeaveGuard();
+  // A tile this viewer only sees as a locked "?" (lib/raceHideAhead) has nothing to open.
+  const lockedToMe = (id: number) => tiles.some((t) => t.id === id && t.raceHidden);
+  const tellLocked = () =>
+    notify('This tile is hidden from event staff until a team can reach it. The clan owner, the board’s organizer and its tile editors can open it.', 'error');
   const openTileGuarded = (id: number | null) => {
-    // A tile this viewer only sees as a locked "?" (lib/raceHideAhead) has nothing to open.
-    if (id != null && tiles.some((t) => t.id === id && t.raceHidden)) {
-      notify('This tile is hidden from event staff until a team can reach it. The clan owner, the board’s organizer and its tile editors can open it.', 'error');
-      return;
-    }
+    if (id != null && lockedToMe(id)) return tellLocked();
     // A started board opens the tile's progress first (every team, proofs, marks); Edit tile from there.
     if (id != null && tilesFrozenByStart(event) && teams.length) {
       leaveGuard(() => {
@@ -220,8 +220,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   const [viewingTileId, setViewingTileId] = useState<number | null>(null);
   const viewingTile = viewingTileId == null ? null : tiles.find((t) => t.id === viewingTileId) ?? null;
   // Left / Right in the drawer: the board it was opened from, else the tiles in position order (hooks/useTileNav).
-  const navFallback = useMemo(() => positionOrder(tiles), [tiles]);
-  const tileNav = useTileNeighbours(viewingTileId, navFallback);
+  const tileWalk = useTileWalk(viewingTileId, tiles, setViewingTileId);
   const [importing, setImporting] = useState(false);
   const [savingToLibrary, setSavingToLibrary] = useState(false);
   // Which generator dialog the Add tiles menu has open, if any.
@@ -413,12 +412,19 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   // closing releases it. The lock only warns — the hard guard is the updatedAt check the
   // tiles PUT enforces, which 409s a stale save instead of clobbering.
   const [editingFresh, setEditingFresh] = useState<Tile | null>(null);
+  // Stepped to from the tile before: the editor is already open, so it does not slide in again.
+  const [stepped, setStepped] = useState(false);
   const [lockHolder, setLockHolder] = useState<string | null>(null);
   useEffect(() => {
-    if (editingTileId == null) return;
+    if (editingTileId == null) {
+      setEditingFresh(null);
+      setStepped(false);
+      return;
+    }
     let cancelled = false;
     let heartbeat: ReturnType<typeof setInterval> | null = null;
-    setEditingFresh(null);
+    // The tile that was open stays on screen (switched off) until this one is here: clearing it shut
+    // the editor for a moment on every step through the tiles.
     setLockHolder(null);
     const lockUrl = `/api/events/${event.id}/tiles/${editingTileId}/lock`;
     const applyLock = (lock: { mine?: boolean; holder?: string } | null) => {
@@ -437,6 +443,8 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
         setEditingFresh(fresh);
         // Keep the list row in step so card meta/labels reflect the other admin's edits too.
         setLocalTiles((prev) => prev.map((t) => (t.id === fresh.id ? fresh : t)));
+      } else {
+        setEditingFresh(null);
       }
       applyLock(await lockRes.json().catch(() => null));
       heartbeat = setInterval(() => {
@@ -534,7 +542,8 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     }
   }
 
-  const editingTile = editingTileId != null && editingFresh?.id === editingTileId ? editingFresh : null;
+  const editingTile = editingTileId != null ? editingFresh : null;
+  const editorLoading = editingTile != null && editingTile.id !== editingTileId;
   // Leagues (bingo+points) and Tile-race boards are arbitrary-length task lists, so tiles can be
   // added/removed; a classic bingo grid is a fixed N×N square and stays locked to its size.
   const boardShape = model.axes.shape;
@@ -1156,6 +1165,16 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     }
   }
 
+  // Previous / next in the editor, as in every tile dialog: the board it was opened from, else the list
+  // as filtered. Unsaved edits ask first. An easier option is not on the board, so it has neither.
+  const editorWalk = useTileWalk(editingTileId, listFiltered ? filteredTiles : localTiles, (id) => {
+    if (lockedToMe(id)) return tellLocked();
+    leaveGuard(() => {
+      setStepped(true);
+      setEditingTileId(id);
+    });
+  });
+
   // One editor, rendered in one of two places: a column beside the cards when there's room, a
   // covering drawer everywhere else. Every view opens it — the grid, the track, the schedule and
   // the rotation all pick tiles, and until now only Cards rendered anything when they did.
@@ -1166,6 +1185,15 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     noun={editingTile.easeLevel != null ? 'Easier option for tile' : model.Noun}
     key={editingTile.id}
     tile={editingTile}
+    loading={editorLoading}
+    still={stepped}
+    walk={editingTile.easeLevel == null ? editorWalk : null}
+    // Once the board runs: back to where every team stands on it (the staff drawer's Edit tile, reversed).
+    onProgress={
+      eventStarted && teams.length > 0 && !editingTile.mission && editingTile.easeLevel == null
+        ? () => leaveGuard(() => { setEditingTileId(null); setViewingTileId(editingTile.id); })
+        : undefined
+    }
     // Its place in the order, with Move earlier / later, inside the editor itself. The same bar
     // sits above the cards in List view, but a covering editor (every phone, and Board view) hides
     // or never draws that one, so on a phone there was no way to reorder at all.
@@ -1260,10 +1288,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
           setEditingTileId(viewingTile.id);
         }}
         onClose={() => setViewingTileId(null)}
-        nav={{
-          onPrev: tileNav.prev != null ? () => setViewingTileId(tileNav.prev) : undefined,
-          onNext: tileNav.next != null ? () => setViewingTileId(tileNav.next) : undefined,
-        }}
+        nav={tileWalk}
       />
     )}
     {/* THE HEADER sits outside the locked fieldset below: on a finished board the views, the history
@@ -2347,6 +2372,14 @@ function RevealAtEditor({
 }
 
 export interface DrawerProps {
+  /** The next tile is on its way: this one stays drawn, switched off. */
+  loading?: boolean;
+  /** Reached with previous / next: no opening animation. */
+  still?: boolean;
+  /** Previous / next tile; null hides the buttons. */
+  walk?: TileWalk | null;
+  /** A running board: where every team stands on this tile. */
+  onProgress?: () => void;
   tile: Tile;
   /** Where the tile sits in the order and how to move it; null when it cannot be moved (started, a mission, a filtered list). */
   order?: { index: number; total: number; busy: boolean; onMove: (delta: -1 | 1) => void } | null;
@@ -2401,7 +2434,7 @@ export interface DrawerProps {
 }
 
 /** Also opened by the platform staff board page (/staff/boards/<id>), which saves through the same tiles route (lib/staffBoardEdit). */
-export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, regions = false, onCreditsCleared, onLargeChange }: DrawerProps) {
+export function TileConfigDrawer({ tile, loading = false, still = false, walk = null, onProgress, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, regions = false, onCreditsCleared, onLargeChange }: DrawerProps) {
   const isEase = tile.easeLevel != null && tile.parentTileId != null;
   // A blank placeholder before the start is a NEW tile: it opens on the tile creator ("what should
   // players do?") instead of the full editor, which stays one tap away under "All settings".
@@ -2420,6 +2453,7 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
   }, [large, onLargeChange]);
   const asDialog = large || !docked;
   const ref = useModalA11y<HTMLDivElement>({ onClose, modal: asDialog });
+  useTileArrowKeys(ref, asDialog ? walk?.onPrev : undefined, asDialog ? walk?.onNext : undefined);
   // Opening a tile should show its editor: when it sits beside or below a tall board, bring it in view.
   useEffect(() => {
     if (!docked || large) return;
@@ -2457,13 +2491,15 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
         role={asDialog ? 'dialog' : undefined}
         aria-modal={asDialog ? 'true' : undefined}
         aria-labelledby={titleId}
+        aria-busy={loading}
+        inert={loading}
         tabIndex={-1}
         className={
           large
-            ? 'relative w-full max-w-[1240px] min-h-dvh sm:min-h-0 bg-card-bg sm:border border-gold/30 sm:rounded-2xl shadow-2xl shadow-black/50 flex flex-col focus:outline-none animate-dialog-pop'
+            ? 'relative w-full max-w-[1240px] min-h-dvh sm:min-h-0 bg-card-bg sm:border border-gold/30 sm:rounded-2xl shadow-2xl shadow-black/50 flex flex-col focus:outline-none' + (still ? '' : ' animate-dialog-pop')
             : docked
             ? 'sticky top-[4.5rem] max-h-[calc(100vh-6rem)] flex flex-col rounded-xl border border-card-border bg-card-bg overflow-hidden focus:outline-none'
-            : 'relative w-full sm:max-w-xl h-full bg-card-bg sm:border-l border-card-border shadow-2xl flex flex-col focus:outline-none animate-drawer-slide'
+            : 'relative w-full sm:max-w-xl h-full bg-card-bg sm:border-l border-card-border shadow-2xl flex flex-col focus:outline-none' + (still ? '' : ' animate-drawer-slide')
         }
       >
         {/* Header */}
@@ -2475,6 +2511,13 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
             </h3>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+            {/* First in the row, so the editor opens with focus here and Left / Right work straight away
+                (the switch beside it uses the arrows itself). */}
+            {walk && (
+              <div className="flex shrink-0">
+                <TileWalkButtons walk={walk} />
+              </div>
+            )}
             {/* How tiles open, for this person (this browser): a pop-up over the board, or the side
                 panel beside it. */}
             {docked && (
@@ -2495,6 +2538,15 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
             {/* The quiet tools: copy it, try it in the lab, clear its credits (only once it has some to clear). */}
             {menuItems.length > 0 && <ActionMenu items={menuItems} label="⋯" ariaLabel={`More for this ${noun.toLowerCase()}`} />}
           </div>
+          {onProgress && (
+            <button
+              type="button"
+              onClick={onProgress}
+              className="shrink-0 rounded-lg border border-gold/40 px-3 py-1.5 max-sm:min-h-11 text-xs font-semibold text-gold hover:bg-gold/10"
+            >
+              Team progress
+            </button>
+          )}
           <button
             onClick={onClose}
             aria-label="Close configuration"
@@ -2699,9 +2751,9 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
       }
     >
       {large ? (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm animate-drawer-fade" onClick={onClose} aria-hidden="true" />
+        <div className={`fixed inset-0 bg-black/70 backdrop-blur-sm ${still ? '' : 'animate-drawer-fade'}`} onClick={onClose} aria-hidden="true" />
       ) : !docked ? (
-        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-drawer-fade" onClick={onClose} aria-hidden="true" />
+        <div className={`absolute inset-0 bg-black/60 backdrop-blur-sm ${still ? '' : 'animate-drawer-fade'}`} onClick={onClose} aria-hidden="true" />
       ) : null}
       {panel}
     </div>

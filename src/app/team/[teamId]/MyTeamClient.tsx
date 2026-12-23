@@ -1,7 +1,6 @@
 'use client';
 
-import { useTileNeighbours } from '@/hooks/useTileNav';
-import { positionOrder } from '@/lib/tileNav';
+import { useTileWalk } from '@/hooks/useTileNav';
 import type { Event, Tile, Team, Completion, Submission, Player, PlayerGain } from '@/lib/types';
 import type { ReactNode } from 'react';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -85,8 +84,7 @@ export default function MyTeamClient({
   // The open tile lives in the URL (?tile=ID), same as the event page: deep link, Back closes.
   const [selectedTileId, setSelectedTileId] = useUrlTile((id) => tiles.some((t) => t.id === id));
   // Left / Right in the tile dialog walk the board the tile was opened from (hooks/useTileNav).
-  const navFallback = useMemo(() => positionOrder(tiles), [tiles]);
-  const tileNav = useTileNeighbours(selectedTileId, navFallback);
+  const tileWalk = useTileWalk(selectedTileId, tiles, setSelectedTileId);
   const [editingName, setEditingName] = useState(false);
   const [newName, setNewName] = useState(initialTeam.name);
   const [newColor, setNewColor] = useState(initialTeam.color);
@@ -785,10 +783,7 @@ export default function MyTeamClient({
           }}
           onToggle={handleToggle}
           onClose={() => setSelectedTileId(null)}
-          nav={{
-            onPrev: tileNav.prev != null ? () => setSelectedTileId(tileNav.prev!) : undefined,
-            onNext: tileNav.next != null ? () => setSelectedTileId(tileNav.next!) : undefined,
-          }}
+          nav={tileWalk}
           eventId={event.id}
           teamId={team.id}
           dropProgress={dropProgress.get(selectedTile.id)}
