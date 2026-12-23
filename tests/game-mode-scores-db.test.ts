@@ -78,6 +78,10 @@ test('battleship: hits decide it, everywhere', async () => {
     { eventId: event.id, shooterTeamId: blue.id, targetTeamId: red.id, tileId: tiles[1].id, cell: 1, result: 'sunk', firedAt: iso(START + 20 * HOUR) },
     { eventId: event.id, shooterTeamId: red.id, targetTeamId: blue.id, tileId: tiles[2].id, cell: 2, result: 'miss', firedAt: iso(START + 2 * HOUR) },
   ]);
+  // A team's page gets its own points and never a rival's: the standings may be hidden.
+  const { modeBonusForTeam } = await import('../src/lib/gameModes/scores.ts');
+  const { parseEventRules } = await import('../src/lib/eventRules.ts');
+  assert.deepEqual((await modeBonusForTeam(event.id, parseEventRules(event.rules), red.id))?.byTeam, { [red.id]: 0 });
   const w = await winners(event.id);
   assert.deepEqual(w.standings.map((t) => [t.name, t.score]), [['Blue', 11], ['Red', 3]]);
   assert.equal(w.paid, 'Sea Blue');

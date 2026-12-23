@@ -57,6 +57,15 @@ export async function modeBonusFor(eventId: number, rules: EventRules, nowMs = D
 }
 
 /**
+ * One team's own points from the mode, for a page about that team. The page's data reaches the
+ * browser, so the other teams' points must not be in it: the standings may be hidden.
+ */
+export async function modeBonusForTeam(eventId: number, rules: EventRules, teamId: number): Promise<ModeBonus | null> {
+  const all = await modeBonusFor(eventId, rules);
+  return all && { label: all.label, byTeam: { [teamId]: all.byTeam[teamId] ?? 0 } };
+}
+
+/**
  * The order of an event's teams when the mode decides it, while it runs and at the end (elimination:
  * survivors first, then by the round they went out; shortcuts: first over the line, then furthest
  * along). Null = rank by score as usual.

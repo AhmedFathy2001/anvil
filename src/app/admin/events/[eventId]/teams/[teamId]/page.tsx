@@ -1,4 +1,4 @@
-import { modeBonusFor } from '@/lib/gameModes/scores';
+import { modeBonusForTeam } from '@/lib/gameModes/scores';
 import { parseEventRules } from '@/lib/eventRules';
 import { tilesForStaffPage } from '@/lib/tilesForViewer';
 import { clientEvent, staffPlayer } from '@/lib/clientRows';
@@ -82,7 +82,7 @@ export default async function AdminTeamBoardPage({
   }
 
   const { captainPassword: _, ...safeTeam } = team;
-  const modeBonus = await modeBonusFor(event.id, parseEventRules(event.rules));
+  const modeBonus = await modeBonusForTeam(event.id, parseEventRules(event.rules), team.id);
 
   return (
     <>

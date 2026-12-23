@@ -17,7 +17,7 @@ import { signupWindowState } from '@/lib/signup';
 import { getTierBands } from '@/lib/pluginConfig';
 import { parseContributionSnapshot } from '@/lib/statTracking';
 import { parseEventRules, visibleTiles } from '@/lib/eventRules';
-import { modeBonusFor } from '@/lib/gameModes/scores';
+import { modeBonusForTeam } from '@/lib/gameModes/scores';
 import { loadPlayerOwners, attachOwners } from '@/lib/draftProfiles';
 import type { Completion } from '@/lib/types';
 import { idParam } from '@/lib/routeIds';
@@ -159,7 +159,7 @@ export default async function TeamBoardPage({
   // Tiles past the viewer's next step on a race that hides them (lib/raceHideAhead): locked "?" cells.
   const boardTiles = await maskRaceTilesForSession(event, nestParts(visibleTiles(parseEventRules(event.rules), eventTiles)));
 
-  const modeBonus = await modeBonusFor(event.id, parseEventRules(event.rules));
+  const modeBonus = await modeBonusForTeam(event.id, parseEventRules(event.rules), team.id);
 
   return (
     <>
