@@ -1,3 +1,5 @@
+import { modeBonusFor } from '@/lib/gameModes/scores';
+import { parseEventRules } from '@/lib/eventRules';
 import { tilesForStaffPage } from '@/lib/tilesForViewer';
 import { clientEvent, staffPlayer } from '@/lib/clientRows';
 import { db } from '@/db';
@@ -80,6 +82,7 @@ export default async function AdminTeamBoardPage({
   }
 
   const { captainPassword: _, ...safeTeam } = team;
+  const modeBonus = await modeBonusFor(event.id, parseEventRules(event.rules));
 
   return (
     <>
@@ -101,6 +104,7 @@ export default async function AdminTeamBoardPage({
         completions={teamCompletions}
         players={eventPlayers.map(staffPlayer)}
         tierBands={tierBands}
+        modeBonus={modeBonus}
       />
     </>
   );

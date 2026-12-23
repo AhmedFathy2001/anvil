@@ -1,4 +1,4 @@
-import { scoreTeams, type ScoringTile } from '@/lib/boardScoring';
+import { scoreTeams, type ModeBonus, type ScoringTile } from '@/lib/boardScoring';
 import { DAY_MS, HOUR_MS, stampMs } from '@/lib/eventDay';
 import type { EventRules } from '@/lib/eventRules';
 import { computeMemberBreakdown, rollupByOwner, type StatGainMap } from '@/lib/memberBreakdown';
@@ -73,6 +73,8 @@ export function computePointsTimeline(args: {
   rules?: EventRules;
   /** The host clan's tier bands, for `rules.tierBonus` (lib/boardScoring). */
   tierBands?: TierBand[];
+  /** A game mode's points at a moment (lib/gameModes/scores modeBonusCurve). */
+  modeBonusAt?: ((ms: number) => ModeBonus) | null;
   startMs: number;
   /** min(end, now): the last point. */
   toMs: number;
@@ -129,7 +131,7 @@ export function computePointsTimeline(args: {
   let unit: 'pts' | 'tiles' = scoringMode === 'points' ? 'pts' : 'tiles';
   at.forEach((ms, i) => {
     const done = upTo(ms);
-    const scored = scoreTeams({ scoringMode, rules, tiles, completions: done, teams, tierBands: args.tierBands });
+    const scored = scoreTeams({ scoringMode, rules, tiles, completions: done, teams, tierBands: args.tierBands, modeBonus: args.modeBonusAt?.(ms) });
     unit = scored[0]?.unit ?? unit;
     for (const s of scored) teamValues.get(s.teamId)?.push(s.score);
 

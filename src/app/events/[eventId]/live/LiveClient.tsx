@@ -627,7 +627,7 @@ function FeedPane({
 }) {
   return (
     <Card>
-      <SectionBar title="Feed" right={<span className="text-xs text-text-muted">finished tiles, drops, deaths and milestones, newest first</span>} />
+      <SectionBar title="Feed" right={<span className="hidden text-xs text-text-muted sm:inline">finished tiles, drops, deaths and milestones, newest first</span>} />
       {feed && (
         <div className="flex flex-wrap gap-1.5 px-4 pb-3">
           {feed.filters.map((f) => (

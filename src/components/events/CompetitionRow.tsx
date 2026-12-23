@@ -46,7 +46,7 @@ export default function CompetitionRow({
 
   return (
     <div
-      className={`relative flex h-full flex-wrap items-start gap-x-3 gap-y-1.5 overflow-hidden rounded-xl border bg-card-bg py-3 pl-4 pr-3.5 transition-colors hover:bg-card-bg-hover has-[a:focus-visible]:border-gold has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-gold ${
+      className={`@container relative flex h-full flex-wrap items-start gap-x-3 gap-y-1.5 overflow-hidden rounded-xl border bg-card-bg py-3 pl-4 pr-3.5 transition-colors hover:bg-card-bg-hover has-[a:focus-visible]:border-gold has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-gold ${
         row.state === 'live' ? 'border-accent-green/40 hover:border-accent-green/70' : 'border-card-border hover:border-gold/45'
       }`}
     >
@@ -74,7 +74,7 @@ export default function CompetitionRow({
         {row.meta.length > 0 && <p className="mt-0.5 text-xs leading-snug text-text-muted">{row.meta.join(' · ')}</p>}
       </div>
 
-      <div className="w-full min-w-0 pl-[52px] text-xs leading-snug sm:w-auto sm:max-w-[46%] sm:pl-0 sm:text-right">
+      <div className="w-full min-w-0 pl-[52px] text-xs leading-snug @[560px]:w-auto @[560px]:max-w-[46%] @[560px]:pl-0 @[560px]:text-right">
         {row.leader ? (
           <p className="text-[13px]">
             <span className="text-text-muted">{row.leader.label} </span>
@@ -102,7 +102,7 @@ export default function CompetitionRow({
         {row.yours && <p className="mt-0.5 font-semibold text-accent-green-light">{row.yours}</p>}
         {row.standing && <p className="mt-0.5 font-semibold text-accent-green-light">{row.standing}</p>}
         {aside ? (
-          <div className="relative z-10 mt-0.5 sm:flex sm:justify-end">{aside}</div>
+          <div className="relative z-10 mt-0.5 @[560px]:flex @[560px]:justify-end">{aside}</div>
         ) : (
           !row.yours && !row.standing && mine && <p className="mt-0.5 font-semibold text-accent-green-light">You’re in</p>
         )}

@@ -86,9 +86,10 @@ test('celebrations are opt-in: only celebrate=1 turns them on', () => {
 
 // ── Visibility: the curtain ─────────────────────────────────────────────────────────────────────
 
+// Best first, as lib/statStandings getTeamStandings hands them over.
 const TEAMS = [
-  { teamId: 1, name: 'Blue', color: '#0000ff', score: 4, total: 25, unit: 'tiles', pct: 16 },
   { teamId: 2, name: 'Red', color: 'red; background:url(x)', score: 9, total: 25, unit: 'tiles', pct: 36 },
+  { teamId: 1, name: 'Blue', color: '#0000ff', score: 4, total: 25, unit: 'tiles', pct: 16 },
   { teamId: 3, name: 'Green', color: null, score: 4, total: 25, unit: 'tiles', pct: 16 },
 ];
 
@@ -100,6 +101,12 @@ test('standings: ranked, ties share a rank, colours sanitised, limited', () => {
   const all = standingsPayload(TEAMS, UP, 10);
   assert.ok('rows' in all);
   assert.deepEqual(all.rows.map((r) => r.rank), [1, 2, 2]);
+});
+
+test('standings: an event that places its own teams keeps that order and those places', () => {
+  const p = standingsPayload([{ ...TEAMS[1], place: 1 }, { ...TEAMS[0], place: 2 }], UP, 10);
+  assert.ok('rows' in p);
+  assert.deepEqual(p.rows.map((r) => [r.rank, r.name]), [[1, 'Blue'], [2, 'Red']]);
 });
 
 test('standings: the curtain hides every team, names included in order', () => {

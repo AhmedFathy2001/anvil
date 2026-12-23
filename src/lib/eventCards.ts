@@ -11,6 +11,8 @@ import { eventShapeBadge, isPointsMode } from '@/lib/utils';
 import { standingsHidden } from '@/lib/standingsVisibility';
 import { eventStage, START_WAITING_WORDS, startIsHeld } from '@/lib/eventStage';
 import { raceStandingsForEvent } from '@/lib/raceRoutesDb';
+import { gameModeOf } from '@/lib/gameModes/rules';
+import { getTeamStandings } from '@/lib/statStandings';
 
 /**
  * One event, reduced to what a card needs.
@@ -54,7 +56,7 @@ export interface EventCard {
       card's own scoring, from the same read as `top`, so it costs no query. Empty when no place can
       be given: standings hidden, not started, a tile race (ordered by route, not score) or a ladder
       (ranked by stats). `teams` is the whole field, scoring or not. */
-  ranking: { teams: number; scores: { teamId: number; value: number }[] };
+  ranking: { teams: number; scores: { teamId: number; value: number; place?: number }[] };
   /** The card's picture: the event's own icon, else its HOST clan's logo; null = the crest. */
   iconUrl: string | null;
 }
@@ -261,6 +263,21 @@ export async function loadEventCards(
     if (team) raceTop.set(event.id, { name: team.name, color: team.color, score: first.stepsDone, total: event.tilesRevealed || past.some((e) => e.id === event.id) ? race.steps : 0, unit: 'steps' });
   }
 
+  // A game mode adds its own points (battleship hits, regions held) or places the teams itself
+  // (elimination, shortcuts and skulls), which the sums above know nothing about: those few boards read
+  // the standings the event page and the payouts use.
+  const modeRows = new Map<number, Awaited<ReturnType<typeof getTeamStandings>>>();
+  await Promise.all(
+    shown.map(async (event) => {
+      const mode = gameModeOf(rulesById.get(event.id)!);
+      if (!mode || upcoming.some((e) => e.id === event.id) || standingsHidden({ ...event, rules: rulesById.get(event.id)! })) return;
+      const rows = await getTeamStandings(event.id, event.scoringMode).catch(() => null);
+      if (rows) modeRows.set(event.id, rows);
+    }),
+  );
+  /** The mode places its teams itself, so first is first whatever the points say. */
+  const modePlaces = (id: number) => ['elimination', 'snakes'].includes(gameModeOf(rulesById.get(id)!) ?? '');
+
   return shown.map((event) => {
     const status: EventCard['status'] = live.some((e) => e.id === event.id)
       ? 'live'
@@ -297,6 +314,11 @@ export async function loadEventCards(
       if (!team || team.eventId !== event.id) continue;
       top = { name: team.name, color: team.color, score: value, total, unit };
     }
+    const byMode = modeRows.get(event.id);
+    if (byMode) {
+      const first = byMode.find((r) => modePlaces(event.id) || r.score > 0);
+      top = first && byMode.some((r) => r.score > 0) ? { name: first.name, color: first.color, score: first.score, total, unit } : null;
+    }
     if (event.format === 'tilerace') top = scoreable ? raceTop.get(event.id) ?? null : null;
 
     const teamCount = teamCounts.get(event.id) ?? 0;
@@ -316,13 +338,17 @@ export async function loadEventCards(
     const rankable = scoreable && event.format !== 'tilerace' && event.format !== 'ladder';
     const ranking: EventCard['ranking'] = {
       teams: teamCount,
-      scores: rankable
-        ? [...(teamScores.get(event.id) ?? [])]
+      scores: !rankable
+        ? []
+        : byMode
+        ? byMode
+            .map((r, i) => ({ teamId: r.teamId, value: r.score, ...(modePlaces(event.id) ? { place: i + 1 } : {}) }))
+            .filter((r) => r.value > 0)
+        : [...(teamScores.get(event.id) ?? [])]
             .filter(([teamId]) => teamById.get(teamId)?.eventId === event.id)
             .map(([teamId, score]) => ({ teamId, value: points ? score.points : score.tiles }))
             .filter((r) => r.value > 0)
-            .sort((a, b) => b.value - a.value || a.teamId - b.teamId)
-        : [],
+            .sort((a, b) => b.value - a.value || a.teamId - b.teamId),
     };
 
     return {

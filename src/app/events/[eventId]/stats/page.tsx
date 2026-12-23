@@ -133,6 +133,7 @@ export default async function EventStatsPage({
 
   const [firsts, luck] = await Promise.all([firstsForViewer(event).catch(() => []), getEventLuck(id).catch(() => null)]);
   const days = Array.from({ length: data.event.dayCount }, (_, i) => i + 1).filter((d) => startMs + (d - 1) * 86_400_000 <= data.event.nowMs);
+  const longEvent = days.length > 14;
   const chip = (href: string, label: string, active: boolean) => (
     <ClanLink
       key={label}
@@ -149,9 +150,10 @@ export default async function EventStatsPage({
     <div>
       {header()}
       {data.window.live && <LiveRefresher url={`/api/events/${id}/pulse`} />}
-      <nav className="flex flex-wrap gap-2 mb-6" aria-label="Pick a day">
+      {/* A long event (an open-ended ladder) keeps its days on one row that scrolls, newest first. */}
+      <nav className={`mb-6 flex gap-2 ${longEvent ? 'overflow-x-auto pb-2 [&>a]:shrink-0' : 'flex-wrap'}`} aria-label="Pick a day">
         {chip(`/events/${id}/stats`, 'Whole event', data.window.kind === 'all')}
-        {days.map((d) =>
+        {(longEvent ? [...days].reverse() : days).map((d) =>
           chip(`/events/${id}/stats?day=${d}`, data.event.currentDay === d ? `Day ${d} (live)` : `Day ${d}`, data.window.day === d),
         )}
       </nav>

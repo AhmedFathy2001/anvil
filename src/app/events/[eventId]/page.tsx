@@ -32,7 +32,7 @@ import ScoreboardClient from './ScoreboardClient';
 import ChallengeBoard from '@/components/board/ChallengeBoard';
 import RegionUnlocksBoard from '@/components/board/RegionUnlocksBoard';
 import { gameModeOf } from '@/lib/gameModes/rules';
-import { modeBonusFor } from '@/lib/gameModes/engine';
+import { modeBonusFor } from '@/lib/gameModes/scores';
 import { parsePlacePrize, prizeLine, settledPlaces } from '@/lib/challengePrizes';
 import { parsePlaces } from '@/lib/competeRules';
 import { verifyUser } from '@/lib/auth';

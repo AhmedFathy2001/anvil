@@ -12,7 +12,7 @@ import { eventStage } from '@/lib/eventStage';
 import { useRouter } from 'next/navigation';
 import { ErrorBanner } from '@/components/BoardSkeleton';
 import { isPointsMode } from '@/lib/utils';
-import { scoreTeam } from '@/lib/boardScoring';
+import { scoreTeam, type ModeBonus } from '@/lib/boardScoring';
 import { tierBonusOnlyRules } from '@/lib/eventRules';
 import { computeMemberBreakdown, topMember, rollupByOwner } from '@/lib/memberBreakdown';
 import MemberBreakdown from '@/components/MemberBreakdown';
@@ -34,13 +34,15 @@ interface Props {
   /** Late joiners whose starting stats are being read, or were just taken (lib/startingStats). */
   startingStats?: Record<number, StartingStatsStatus>;
   tierBands?: TierBand[];
+  /** A game mode's points for this team (lib/gameModes/scores modeBonusFor), worked out on the server. */
+  modeBonus?: ModeBonus | null;
   /** Weekly activity streak (weeks) by player name (lib/activityStreaks), for the member list. */
   streaks?: Record<string, number>;
   /** Names with an active day this week (lib/activityStreaks), streak or not. */
   activeNow?: string[];
 }
 
-export default function TeamBoardClient({ event, team, tiles, completions, players, startingStats = {}, tierBands = DEFAULT_TIER_BANDS, streaks = {}, activeNow = [] }: Props) {
+export default function TeamBoardClient({ event, team, tiles, completions, players, startingStats = {}, tierBands = DEFAULT_TIER_BANDS, modeBonus = null, streaks = {}, activeNow = [] }: Props) {
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [matchedTileIds, setMatchedTileIds] = useState<Set<number> | null>(null);
   const [gains, setGains] = useState<Record<number, PlayerGain[]>>({});
@@ -133,8 +135,8 @@ export default function TeamBoardClient({ event, team, tiles, completions, playe
   // Scored by lib/boardScoring, shared with the scoreboard — this screen also used to ignore a
   // frozen awardedPoints and re-price completions off the tile's live weight.
   const score = useMemo(
-    () => scoreTeam({ scoringMode: event.scoringMode, rules: tierBonusOnlyRules(event.rules), tiles, completions, teamId: team.id, tierBands }),
-    [event.scoringMode, event.rules, tiles, completions, team.id, tierBands],
+    () => scoreTeam({ scoringMode: event.scoringMode, rules: tierBonusOnlyRules(event.rules), tiles, completions, teamId: team.id, tierBands, modeBonus }),
+    [event.scoringMode, event.rules, tiles, completions, team.id, tierBands, modeBonus],
   );
   const completed = score.score;
   const total = score.total;

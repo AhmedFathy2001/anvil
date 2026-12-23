@@ -5,7 +5,8 @@ import { db } from '@/db';
 import { clans, completions, eventHourSnapshots, eventParticipants, events, moments, submissions, teams, tiles } from '@/db/schema';
 import { tierBandsForScoring } from '@/lib/scoringBands';
 import { eq, inArray } from 'drizzle-orm';
-import { scoreTeams } from '@/lib/boardScoring';
+import { inModeOrder, scoreTeams } from '@/lib/boardScoring';
+import { gameModeEndOrder, modeBonusCurve } from '@/lib/gameModes/scores';
 import { parseEventRules, visibleTiles } from '@/lib/eventRules';
 import { effectiveStatsForPlayers } from '@/lib/liveStats';
 import { countTurnIns } from '@/lib/turnIns';
@@ -129,6 +130,9 @@ export interface EventStatsData {
   pointsTimeline: PointsTimeline;
 }
 
+/** The most points the hour-by-hour chart draws (25 days of hours). */
+const MAX_CHART_POINTS = 600;
+
 const ZERO: HourPlayerTuple = [0, 0, 0, 0, 0];
 
 const toCounters = (t: HourPlayerTuple): StatsCounters => ({ xp: t[0], kc: t[1], deaths: t[2], loot: t[3], minutes: t[4] });
@@ -166,8 +170,9 @@ export async function getEventStats(
   const event = await db.query.events.findFirst({ where: eq(events.id, eventId) });
   if (!event) return null;
   const startMs = stampMs(event.startDate);
-  const endMs = stampMs(event.endDate);
-  if (startMs == null || endMs == null) return null;
+  if (startMs == null) return null;
+  // No end date (an open-ended ladder): it runs to now, and is never over until staff end it.
+  const endMs = stampMs(event.endDate) ?? Math.max(startMs, nowMs) + 1;
   const effectiveEnd = event.forceEndedAt ? Math.min(endMs, stampMs(event.forceEndedAt) ?? endMs) : endMs;
   const win = resolveWindow(w, startMs, effectiveEnd, nowMs);
   if (!win) return null;
@@ -223,7 +228,9 @@ export async function getEventStats(
   // clan-scope: global -- names of the clans already on this event's teams.
   const clanRows = clanIds.length ? await db.select({ id: clans.id, name: clans.name }).from(clans).where(inArray(clans.id, clanIds)) : [];
   const clanName = new Map(clanRows.map((c) => [c.id, c.name]));
-  const isClanBoard = clanIds.length >= 2;
+  // Clan against clan: each team IS a clan. On a co-hosted board the teams are mixed or have names of
+  // their own, and naming the clan there hid which team was meant.
+  const isClanBoard = clanIds.length >= 2 && event.teamFormation === 'per_clan';
 
   const inWin = (stamp: string | null | undefined) => {
     const ms = stampMs(stamp);
@@ -258,7 +265,11 @@ export async function getEventStats(
 
   // ── Scoring at a moment, from completions ──────────────────────────────────────────────────────
   const rules = parseEventRules(event.rules);
-  const tierBands = await tierBandsForScoring(event.clanId, rules);
+  const [tierBands, modeBonusAt, modeOrder] = await Promise.all([
+    tierBandsForScoring(event.clanId, rules),
+    modeBonusCurve(eventId, rules),
+    gameModeEndOrder(eventId, rules),
+  ]);
   const scoreAt = (ms: number) => {
     const scored = scoreTeams({
       scoringMode: event.scoringMode,
@@ -267,6 +278,7 @@ export async function getEventStats(
       completions: scoringCompletions.filter((c) => (stampMs(c.completedAt) ?? 0) <= ms),
       teams: eventTeams,
       tierBands,
+      modeBonus: modeBonusAt?.(ms),
     });
     return { byTeam: new Map(scored.map((s) => [s.teamId, s.score])), unit: scored[0]?.unit };
   };
@@ -306,7 +318,7 @@ export async function getEventStats(
       teamId: t.id,
       name: t.name,
       color: t.color,
-      clanName: t.clanId != null ? clanName.get(t.clanId) ?? null : null,
+      clanName: isClanBoard && t.clanId != null ? clanName.get(t.clanId) ?? null : null,
       score: scoreEnd.byTeam.get(t.id) ?? 0,
       scoreGained: (scoreEnd.byTeam.get(t.id) ?? 0) - (scoreStart.get(t.id) ?? 0),
       counters: opening ? roster.reduce<StatsCounters | null>((sum, m) => addCounters(sum, m.counters), { xp: 0, kc: 0, deaths: 0, loot: 0, minutes: 0 }) : null,
@@ -318,6 +330,8 @@ export async function getEventStats(
     };
   });
   sides.sort((a, b) => b.score - a.score);
+  // Elimination and shortcuts place the teams themselves; a single day still ranks by its points.
+  if (win.kind === 'all') sides.splice(0, sides.length, ...inModeOrder(sides, modeOrder));
 
   // ── Feeds ──────────────────────────────────────────────────────────────────────────────────────
   const line = (m: (typeof eventMoments)[number]): DropLine => ({
@@ -367,7 +381,9 @@ export async function getEventStats(
   // Points on every whole hour of the event inside the window, plus the window's two ends.
   const at: number[] = [win.fromMs];
   const firstHour = Math.floor((win.fromMs - startMs) / HOUR_MS) + 1;
-  for (let h = firstHour; startMs + h * HOUR_MS < win.toMs; h++) at.push(startMs + h * HOUR_MS);
+  // A long event draws fewer points, still on whole hours: an open-ended ladder has thousands of them.
+  const hourStep = Math.max(1, Math.ceil((win.toMs - win.fromMs) / HOUR_MS / MAX_CHART_POINTS));
+  for (let h = firstHour; startMs + h * HOUR_MS < win.toMs; h += hourStep) at.push(startMs + h * HOUR_MS);
   if (win.toMs > win.fromMs) at.push(win.toMs);
 
   const teamOf = new Map(eventPlayers.map((p) => [p.id, p.teamId]));
@@ -423,6 +439,7 @@ export async function getEventStats(
     scoringMode: event.scoringMode,
     rules,
     tierBands,
+    modeBonusAt,
     startMs,
     toMs: Math.max(startMs, Math.min(effectiveEnd, nowMs)),
     teams: eventTeams,

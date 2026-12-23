@@ -2242,8 +2242,8 @@ interface EventEndNotifyParams {
 export async function notifyEventForceEnd(params: EventEndNotifyParams): Promise<boolean> {
   const { eventId, eventName, standings, totalTiles, unit = 'tiles' } = params;
 
+  // Best first already: an elimination, a road or a race is not placed by points.
   const standingsText = standings
-    .sort((a, b) => b.tilesCompleted - a.tilesCompleted)
     .map((s, i) => {
       const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}.`;
       return `${medal} **${s.teamName}** - ${s.tilesCompleted}/${totalTiles} ${unit}`;
@@ -2265,8 +2265,8 @@ export async function notifyEventForceEnd(params: EventEndNotifyParams): Promise
 export async function notifyEventEnd(params: EventEndNotifyParams): Promise<boolean> {
   const { eventId, eventName, standings, totalTiles, unit = 'tiles', superlatives, facts } = params;
 
+  // Best first already: an elimination, a road or a race is not placed by points.
   const standingsText = standings
-    .sort((a, b) => b.tilesCompleted - a.tilesCompleted)
     .map((s, i) => {
       const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `${i + 1}.`;
       return `${medal} **${s.teamName}** - ${s.tilesCompleted}/${totalTiles} ${unit}`;

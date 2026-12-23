@@ -11,7 +11,7 @@ import { useTileWalk } from '@/hooks/useTileNav';
 import { useDropProgress } from '@/hooks/useDropProgress';
 import { tileWithPartIds } from '@/lib/combo';
 import { isPointsMode } from '@/lib/utils';
-import { scoreTeam } from '@/lib/boardScoring';
+import { scoreTeam, type ModeBonus } from '@/lib/boardScoring';
 import { tierBonusOnlyRules } from '@/lib/eventRules';
 import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import { clanFetch } from '@/lib/clanFetch';
@@ -25,9 +25,11 @@ interface Props {
   completions: Completion[];
   players: Player[];
   tierBands?: TierBand[];
+  /** A game mode's points for this team (lib/gameModes/scores modeBonusFor), worked out on the server. */
+  modeBonus?: ModeBonus | null;
 }
 
-export default function AdminTeamBoardClient({ event, team, tiles, completions: initialCompletions, players, tierBands = DEFAULT_TIER_BANDS }: Props) {
+export default function AdminTeamBoardClient({ event, team, tiles, completions: initialCompletions, players, tierBands = DEFAULT_TIER_BANDS, modeBonus = null }: Props) {
   const router = useRouter();
   const [completions, setCompletions] = useState(initialCompletions);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
@@ -94,7 +96,7 @@ export default function AdminTeamBoardClient({ event, team, tiles, completions: 
 
   const pointsMode = isPointsMode(event.scoringMode);
   // Scored by lib/boardScoring, so what staff see here matches the public board and the payouts.
-  const score = scoreTeam({ scoringMode: event.scoringMode, rules: tierBonusOnlyRules(event.rules), tiles, completions, teamId: team.id, tierBands });
+  const score = scoreTeam({ scoringMode: event.scoringMode, rules: tierBonusOnlyRules(event.rules), tiles, completions, teamId: team.id, tierBands, modeBonus });
   const completed = score.score;
   const total = score.total;
 

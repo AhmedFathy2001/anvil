@@ -6,7 +6,8 @@ import { getStatStandings } from '@/lib/statStandings';
 import { parseContributionSnapshot, type StatContributionSnapshot } from '@/lib/statTracking';
 import { isEventEnded } from '@/lib/survey';
 import { parseEventRules } from '@/lib/eventRules';
-import { scoreTeams } from '@/lib/boardScoring';
+import { inModeOrder, scoreTeams } from '@/lib/boardScoring';
+import { gameModeEndOrder, modeBonusFor } from '@/lib/gameModes/scores';
 import { tierBandsForScoring } from '@/lib/scoringBands';
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -174,6 +175,7 @@ export async function computePlayerEventFacts(eventId: number): Promise<PlayerEv
   // only count tiles that actually went live — exact mirror of the lifecycle standings math.
   const rules = parseEventRules(event.rules);
   const tierBands = await tierBandsForScoring(event.clanId, rules);
+  const [modeBonus, modeOrder] = await Promise.all([modeBonusFor(eventId, rules), gameModeEndOrder(eventId, rules)]);
   const teamPointsMap = new Map<number, number>(
     scoreTeams({
       scoringMode: event.scoringMode,
@@ -182,11 +184,12 @@ export async function computePlayerEventFacts(eventId: number): Promise<PlayerEv
       completions: scoringCompletions,
       teams: eventTeams,
       tierBands,
+      modeBonus,
     }).map((s) => [s.teamId, s.score]),
   );
-  const rankedTeams = [...teamPointsMap.entries()].sort((a, b) => b[1] - a[1]);
-  const teamRank = new Map(rankedTeams.map(([tid], i) => [tid, i + 1]));
-  const topTeamPoints = rankedTeams[0]?.[1] ?? 0;
+  const rankedTeams = inModeOrder([...teamPointsMap].map(([teamId, points]) => ({ teamId, points })).sort((a, b) => b.points - a.points), modeOrder);
+  const teamRank = new Map(rankedTeams.map((t, i) => [t.teamId, i + 1]));
+  const topTeamPoints = Math.max(0, ...teamPointsMap.values());
 
   // Timeline: 1-based day index of each credited submission → activeDays / lastActiveDay. Stat-tile
   // grinders may have no submissions; their activity shows in xp/kcGained instead (a known gap the

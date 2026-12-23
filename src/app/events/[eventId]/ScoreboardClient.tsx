@@ -259,12 +259,15 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [teamGains, setTeamGains] = useState<TeamGains[]>([]);
   // Which team's board the viewer is looking at. Null = everyone's, the shared view.
-  // Behind the curtain a one-team viewer looks through their own team's lens from the start.
+  // A viewer with a team opens on it: "All teams" ticks a tile when ANY team has it, which read as
+  // their own board being further along than it is. Behind the curtain that is their only team anyway.
   // `?team=ID` opens on that team: old team links, and the way here from the Your team tab.
   const [lensTeamId, setLensTeamId] = useState<number | null>(() => {
     const asked = Number(searchParams.get('team'));
     if (asked && teams.some((t) => t.id === asked)) return asked;
-    return curtain && curtain.ownTeamIds.length === 1 ? curtain.ownTeamIds[0] : null;
+    if (curtain && curtain.ownTeamIds.length === 1) return curtain.ownTeamIds[0];
+    const own = seats[0]?.teamId ?? proofTeamId ?? myTeamIds[0];
+    return own != null && teams.some((t) => t.id === own) ? own : null;
   });
   // Board or its tiles as a list (a points board is that list already).
   const [boardView, setBoardView] = useState<'board' | 'tiles'>('board');
@@ -878,6 +881,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
     };
     const racersFor = (tileId: number) =>
       raceLineList.filter((l) => l.team.id !== raceViewer && l.route.open.includes(tileId)).map((l) => ({ name: l.team.name, color: l.team.color }));
+    // On the start line everyone is "1st": say a place once somebody has moved.
+    const raceMoved = raceLineList.some((l) => l.stepsDone > 0);
     const variant = raceFieldSize(teams.length);
     // The gold bar is the viewer's own race; looking at another team through the lens shows that
     // team's next tiles as a plain section instead.
@@ -891,11 +896,11 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
             <div className="min-w-0">
               <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">{solo ? 'Your race' : 'Your team'}: {me.team.name}</div>
               <div className="mt-1.5 flex items-baseline gap-2">
-                {!curtain && <span className="text-3xl font-bold leading-none tabular-nums">{ordinal(me.rank)}</span>}
-                {!curtain && <span className="text-sm text-text-muted">of {raceLineList.length}</span>}
+                {!curtain && raceMoved && <span className="text-3xl font-bold leading-none tabular-nums">{ordinal(me.rank)}</span>}
+                {!curtain && raceMoved && <span className="text-sm text-text-muted">of {raceLineList.length}</span>}
               </div>
               <div className="mt-2 text-sm text-foreground/90 tabular-nums">{me.stepsDone} of {steps} steps done</div>
-              {!curtain && !me.finished && (
+              {!curtain && raceMoved && !me.finished && (
                 <div className="mt-0.5 text-xs text-text-muted">{me.behind === 0 ? (me.rank === 1 ? 'In the lead' : 'Level with the leader') : `${me.behind} behind the leader`}</div>
               )}
             </div>
@@ -1115,7 +1120,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
         <YourTeamBar
           label={solo ? 'Your board' : 'Your team'}
           teamName={myTeam.name}
-          rank={curtain || gameMode === 'elimination' ? null : standing.rank}
+          // No place before anyone has scored: "1st of 2" at nothing each says nothing.
+          rank={curtain || gameMode === 'elimination' || standing.gap == null ? null : standing.rank}
           of={standing.of}
           noun={solo ? 'players' : 'teams'}
           // An elimination round has its own points; these are the whole event's.
@@ -1425,6 +1431,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
                   .slice(0, 2)
               }
               lensTeamId={lensTeamId}
+              ended={finished}
             />
           )}
           {axes.shape === 'track' && raceTeams.length > 0 && (

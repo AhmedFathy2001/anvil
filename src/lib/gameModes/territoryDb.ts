@@ -27,7 +27,7 @@ import type { TerritoryRules } from '@/lib/gameModes/rules';
 import { logGameMode, postGameMode, suggestionTallies, type GameModeLogEntry } from '@/lib/gameModes/common';
 import {
   type Holdings, type RegionWindow, areasHeld, dealHomes, flipDue, heldByTeam, poolNeed, regionOrder, regionPools, regionTilesAt, regionWindows, regionsToOpen, resolveCaptures, rotationMs,
-  rotationSlot, seedOf, slotDay, territoryPoints,
+  rotationSlot, seedOf, slotDay,
 } from '@/lib/gameModes/territory';
 import { AREAS, REGION_KEYS, type RegionKey, isRegionKey, regionName } from '@/lib/gameModes/territoryMap';
 import { planPoolFill, swapRow, territoryContentRows } from '@/lib/gameModes/territoryStarter';
@@ -351,22 +351,6 @@ export async function territoryTick(event: EventRow, rules: TerritoryRules, nowM
   if (rules.flip === 'hourly') await setSetting(event.clanId, evalKey, String(nowMs));
   const n = await evaluateCaptures(event, rules, nowMs, teamRows);
   if (n) log.info('territory.captures', { eventId: event.id, n });
-}
-
-/** Each team's territory points (lib/gameModes/engine modeBonusFor). */
-export async function territoryBonus(eventId: number, rules: TerritoryRules, nowMs: number): Promise<Record<number, number>> {
-  // clan-scope: this clan -- the event being scored, by its id.
-  const [event] = await db.select({ startDate: events.startDate, endDate: events.endDate, forceEndedAt: events.forceEndedAt }).from(events).where(eq(events.id, eventId)).limit(1);
-  const startMs = tsMs(event?.startDate);
-  if (!event || startMs == null) return {};
-  const holds = await loadHolds(eventId);
-  const pts = territoryPoints(
-    holds.map((h) => ({ region: h.regionKey, teamId: h.teamId, fromMs: tsMs(h.fromAt) ?? startMs, toMs: tsMs(h.toAt) })),
-    { startMs, endMs: eventEndMs(event) },
-    nowMs,
-    rules,
-  );
-  return Object.fromEntries([...pts].map(([team, s]) => [team, s.points]));
 }
 
 // ─── Actions (the board route) ─────────────────────────────────────────────────────────────

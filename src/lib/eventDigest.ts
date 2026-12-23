@@ -1,6 +1,6 @@
 import { notPractice } from '@/lib/practiceScope';
 import { awardTextPrefix } from '@/lib/recapAward';
-import { modeBonusFor } from '@/lib/gameModes/engine';
+import { modeBonusFor } from '@/lib/gameModes/scores';
 import { competeStandings } from '@/lib/competeSettle';
 import { tileAwards } from '@/lib/coffer';
 import { resultWords } from '@/lib/competeRules';

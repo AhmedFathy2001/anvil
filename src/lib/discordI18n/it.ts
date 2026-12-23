@@ -64,6 +64,27 @@ const it: PartialDiscordDict = {
     scoringPoints:
       '• **Punteggio** — ogni casella vale i propri punti; il punteggio di una squadra è la somma di ciò che ha completato.',
     scoringTiles: '• **Punteggio** — un punto per casella; il punteggio di una squadra è quante ne ha completate.',
+    modeBattleship:
+      '• **Battaglia navale** — ogni squadra nasconde una flotta sotto il tabellone. Completando una casella scelta dalla vostra squadra, si spara su quella casella nel tabellone di ogni avversario.',
+    modeBattleshipEvery:
+      '• **Battaglia navale** — ogni squadra nasconde una flotta sotto il tabellone. Completando una qualsiasi casella si spara su quella casella nel tabellone di ogni avversario.',
+    modeBattleshipPoints:
+      '• **Colpi** — colpire una nave aggiunge {hit} al punteggio, e affondarla ne aggiunge altri {sink}.',
+    modeBattleshipEnd: '• **Fine anticipata** — l’evento termina appena resta una sola flotta a galla.',
+    modeTerritory:
+      '• **Guerra dei territori** — ogni regione della mappa è una sfida. Il risultato migliore tiene la regione, e ogni regione che tenete fa guadagnare punti ogni ora.',
+    modeTerritoryAdjacent: '• **Attacco** — potete conquistare solo regioni confinanti con quelle che già tenete.',
+    modeTerritoryArea: '• **Zone** — tenere tutte le regioni di una zona aggiunge {n} all’ora.',
+    modeElimination:
+      '• **Eliminazione** — ogni round dura {hours} ore e apre le proprie caselle. Conta solo quello che segnate in questo round, e le squadre più basse escono alla sua fine.',
+    modeEliminationJoin:
+      '• **Eliminati** — continuate a giocare: vi unite a una delle squadre più basse ancora in gara.',
+    modeEliminationDraft:
+      '• **Eliminati** — continuate a giocare: i capitani ancora in gara vi scelgono per le loro squadre.',
+    modeEliminationOut: '• **Eliminati** — la vostra squadra resta fuori dal resto, ma mantiene il suo piazzamento.',
+    modeSnakes:
+      '• **Scorciatoie e teschi** — ogni passo del percorso è una casella. Completate quella su cui siete e il dado vi fa avanzare. Le scorciatoie vi fanno avanzare, i teschi vi fanno tornare indietro.',
+    modeSnakesFinish: '• **Vittoria** — vince la prima squadra che taglia il traguardo.',
     tileRace:
       '• **Corsa a caselle** — il tabellone è un percorso ordinato. Avanzate lungo di esso; la casella più lontana è la vostra posizione.',
     raceEase:

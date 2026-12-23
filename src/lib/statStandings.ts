@@ -4,7 +4,8 @@ import { eventScoringTiles } from '@/lib/comboSql';
 import { tierBandsForScoring } from '@/lib/scoringBands';
 import { eq, inArray } from 'drizzle-orm';
 import { parseEventRules } from '@/lib/eventRules';
-import { scoreTeams } from '@/lib/boardScoring';
+import { inModeOrder, scoreTeams } from '@/lib/boardScoring';
+import { gameModeEndOrder, modeBonusFor } from '@/lib/gameModes/scores';
 import { statKeys, statLabel } from '@/lib/tileKinds';
 import { jsonStatValue, effectiveValue, computeGainFromJson, parseContributionSnapshot } from '@/lib/statTracking';
 import { closeGains, gainAtClose, gainSinceReveal, parseRevealStats } from '@/lib/revealStats';
@@ -224,6 +225,8 @@ export interface TeamStanding {
   total: number;
   unit: string; // 'pts' | 'tiles'
   pct: number;
+  /** Set only where a game mode places the teams itself (elimination, shortcuts and skulls): 1 = first. */
+  place?: number;
 }
 
 // Every team's current score vs the board total — the at-a-glance "who's ahead" leaderboard.
@@ -242,7 +245,11 @@ export async function getTeamStandings(eventId: number, scoringMode: string): Pr
     db.select().from(tiles).where(eventScoringTiles(eventId)),
   ]);
   const rules = parseEventRules(eventRow?.rules);
-  const tierBands = await tierBandsForScoring(eventRow?.clanId, rules);
+  const [tierBands, modeBonus, modeOrder] = await Promise.all([
+    tierBandsForScoring(eventRow?.clanId, rules),
+    modeBonusFor(eventId, rules),
+    gameModeEndOrder(eventId, rules),
+  ]);
   const tileIds = allEventTiles.map((t) => t.id);
   const eventCompletions = tileIds.length
     ? await db.select().from(completions).where(inArray(completions.tileId, tileIds))
@@ -256,6 +263,7 @@ export async function getTeamStandings(eventId: number, scoringMode: string): Pr
       completions: eventCompletions,
       teams: eventTeams,
       tierBands,
+      modeBonus,
     }).map((s) => [s.teamId, s]),
   );
 
@@ -270,5 +278,7 @@ export async function getTeamStandings(eventId: number, scoringMode: string): Pr
     const order = new Map(rankRaceTeams(raceGraph(allEventTiles.filter((t) => t.parentTileId == null)), eventTeams, eventCompletions.filter((c) => allEventTiles.some((t) => t.id === c.tileId && t.parentTileId == null))).map((r, i) => [r.teamId, i]));
     return standings.sort((a, b) => (order.get(a.teamId) ?? 1e9) - (order.get(b.teamId) ?? 1e9));
   }
-  return standings.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  // Elimination and shortcuts and skulls are placed by the mode, not by points: same reason, same place.
+  const byScore = standings.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  return modeOrder ? inModeOrder(byScore, modeOrder).map((t, i) => ({ ...t, place: i + 1 })) : byScore;
 }

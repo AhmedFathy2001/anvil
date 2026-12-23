@@ -67,6 +67,27 @@ const pl: PartialDiscordDict = {
     scoringPoints:
       '• **Punktacja** — każde pole jest warte własne punkty; wynik drużyny to suma tego, co ukończyła.',
     scoringTiles: '• **Punktacja** — jeden punkt za pole; wynik drużyny to liczba ukończonych pól.',
+    modeBattleship:
+      '• **Statki** — każda drużyna ukrywa flotę pod planszą. Gdy wasza drużyna ukończy wybrane pole, strzał pada w to pole na planszy każdego rywala.',
+    modeBattleshipEvery:
+      '• **Statki** — każda drużyna ukrywa flotę pod planszą. Ukończenie dowolnego pola oddaje strzał w to pole na planszy każdego rywala.',
+    modeBattleshipPoints:
+      '• **Trafienia** — trafienie statku daje {hit} punktów, a jego zatopienie dodaje kolejne {sink}.',
+    modeBattleshipEnd: '• **Wczesny koniec** — wydarzenie kończy się, gdy na wodzie zostanie tylko jedna flota.',
+    modeTerritory:
+      '• **Wojna o terytoria** — każdy region mapy to wyzwanie. Najlepszy wynik zajmuje region, a każdy region, który trzymacie, daje punkty co godzinę.',
+    modeTerritoryAdjacent: '• **Atak** — możecie zdobywać tylko regiony sąsiadujące z tymi, które już trzymacie.',
+    modeTerritoryArea: '• **Strefy** — trzymanie wszystkich regionów strefy daje {n} na godzinę.',
+    modeElimination:
+      '• **Eliminacje** — każda runda trwa {hours} godz. i otwiera własne pola. Liczy się tylko to, co zdobędziecie w tej rundzie, a najsłabsze drużyny odpadają na jej końcu.',
+    modeEliminationJoin:
+      '• **Po odpadnięciu** — grasz dalej: dołączasz do jednej z najsłabszych drużyn, które wciąż grają.',
+    modeEliminationDraft:
+      '• **Po odpadnięciu** — grasz dalej: kapitanowie, którzy wciąż grają, wybierają cię do swoich drużyn.',
+    modeEliminationOut: '• **Po odpadnięciu** — wasza drużyna nie gra dalej, ale zachowuje swoje miejsce.',
+    modeSnakes:
+      '• **Skróty i czaszki** — każdy krok drogi to pole. Ukończ pole, na którym stoisz, a kostka rzuci cię dalej. Skróty przesuwają do przodu, czaszki cofają.',
+    modeSnakesFinish: '• **Zwycięstwo** — wygrywa pierwsza drużyna, która dotrze do mety.',
     tileRace:
       '• **Wyścig po polach** — plansza to ustalona trasa. Posuwacie się po niej; najdalsze pole to wasza pozycja.',
     raceEase:

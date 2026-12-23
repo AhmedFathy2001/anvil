@@ -5,6 +5,7 @@ import { and, eq, gte, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import { modeKeyFor } from '@/lib/eventModes';
 import { EFFICIENCY_LABELS, bossMetricLabel, skillMetricLabel } from '@/lib/constants';
 import type { HubKind } from '@/lib/eventsHub';
+import { weeklyKindOf } from '@/lib/weeklyCards';
 
 /**
  * Every competition on one time axis.
@@ -100,6 +101,7 @@ export async function loadCalendar(
         status: weeklyCompetitions.status,
         type: weeklyCompetitions.type,
         metric: weeklyCompetitions.metric,
+        hunt: weeklyCompetitions.hunt,
       })
       .from(weeklyCompetitions)
       .where(
@@ -132,11 +134,10 @@ export async function loadCalendar(
     });
   }
 
-  const WEEK_KIND: Record<string, HubKind> = { skill: 'sotw', boss: 'botw', efficiency: 'eff', hunt: 'hunt' };
   for (const w of weekRows) {
     items.push({
       key: `w${w.id}`,
-      kind: WEEK_KIND[w.type] ?? 'sotw',
+      kind: weeklyKindOf(w),
       name: w.title,
       shortName: weeklyMetricLabel(w.type, w.metric),
       href: `/weekly/${w.id}`,

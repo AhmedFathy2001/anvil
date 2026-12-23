@@ -19,6 +19,7 @@ import { eventActivityIsValid } from '@/lib/completionGate';
 import { attachOwners, loadEventProfiles, loadPlayerOwners } from '@/lib/draftProfiles';
 import { areEventRostersFinal } from '@/lib/eventReadiness';
 import { parseEventRules, visibleTiles } from '@/lib/eventRules';
+import { modeBonusFor } from '@/lib/gameModes/scores';
 import type { ScopedEvent } from '@/lib/eventScope';
 import { eventStage } from '@/lib/eventStage';
 import { loadFleets } from '@/lib/gameModes/battleshipDb';
@@ -136,6 +137,7 @@ export default async function YourTeam({
   const boardHidden = !event.tilesRevealed;
   const rules = parseEventRules(event.rules);
   const battleship = rules.battleship;
+  const modeBonus = await modeBonusFor(event.id, rules);
   const fleetPlaced = battleship && !eventStarted ? (await loadFleets(event.id)).some((f) => f.teamId === team.id) : null;
   const eventTiles = boardHidden ? [] : await maskRaceTilesForTeams(event, [team.id], visibleTiles(rules, allEventTiles));
   const teamPlayers = withoutLabPins(attachOwners(teamRows, await loadPlayerOwners(teamRows)), await isLabClan(event.clanId));
@@ -209,6 +211,7 @@ export default async function YourTeam({
         myPlayerName={teamPlayers.find((p) => p.id === seat.playerId)?.name ?? null}
         boardHidden={boardHidden}
         tierBands={tierBands}
+        modeBonus={modeBonus}
         streaks={await streaksFor(teamRows.map((p) => p.name))}
         tools={tools}
         shape={shape.answered > 0 ? <RosterShapePanel shape={shape} gaps={gaps} title="Your roster, on paper" collapsed /> : null}

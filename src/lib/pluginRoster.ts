@@ -5,6 +5,8 @@ import { db } from '@/db';
 import { accounts, eventParticipants, teams, users } from '@/db/schema';
 import { verifyPluginTokenUser } from '@/lib/auth';
 import { formatScore } from '@/lib/boardScoring';
+import { parseEventRules } from '@/lib/eventRules';
+import { gameModeEndOrder } from '@/lib/gameModes/scores';
 import { canSeeEvent } from '@/lib/eventAccess';
 import { eventAxes } from '@/lib/eventAxes';
 import { rosterOverview, rosterSearch, rosterTeam, type RosterInput, type RosterOverview, type RosterSearchPage, type RosterTeamPage } from '@/lib/eventRoster';
@@ -68,6 +70,8 @@ export async function pluginRoster(
 
   // Scores only once there is a board to score: before the reveal every team is on nothing.
   const scoreByTeam = new Map<number, { score: number; text: string }>();
+  // Elimination and shortcuts place their teams themselves (lib/gameModes/scores).
+  const placed = scored && !individuals ? await gameModeEndOrder(eventId, parseEventRules(event.rules)) : null;
   if (scored && !individuals && teamRows.length > 0) {
     for (const s of await getTeamStandings(eventId, event.scoringMode)) {
       scoreByTeam.set(s.teamId, { score: s.score, text: formatScore({ ...s, unit: s.unit as 'pts' | 'tiles' }) });
@@ -85,7 +89,7 @@ export async function pluginRoster(
       score: race ? raceBy.get(t.id)?.stepsDone ?? 0 : scoreByTeam.get(t.id)?.score ?? null,
       scoreText: race ? (raceBy.get(t.id)?.finished ? 'finished' : `${raceBy.get(t.id)?.stepsDone ?? 0}/${race.steps} steps`) : scoreByTeam.get(t.id)?.text ?? null,
       captainPlayerId: t.captainPlayerId ?? null,
-      ...(race ? { rank: raceBy.get(t.id)?.rank ?? null } : {}),
+      ...(race ? { rank: raceBy.get(t.id)?.rank ?? null } : placed?.includes(t.id) ? { rank: placed.indexOf(t.id) + 1 } : {}),
     })),
     people,
     viewerPlayerId,
