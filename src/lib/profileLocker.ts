@@ -119,8 +119,8 @@ export interface LockerCareer {
   eventWins: number;
   eventPodiums: number;
   weeklyWins: number;
-  /** Career bingo points across every account, from the frozen per-event facts. */
-  points: number;
+  /** Tiles they had a hand in, across every event. Points are not summed: each event prices its own. */
+  tilesHelped: number;
   totalXp: number | null;
   /** Best clan placing across the member's accounts, on whichever metric they rank highest. */
   rank: { metric: 'Hours bossed' | 'Hours played' | 'XP'; place: number; outOf: number } | null;
@@ -738,7 +738,7 @@ export async function buildLocker(
     eventWins,
     eventPodiums,
     weeklyWins,
-    points: [...myFacts.values()].reduce((sum, f) => sum + (f.points ?? 0), 0),
+    tilesHelped: [...myFacts.values()].reduce((sum, f) => sum + (f.tilesContributed ?? 0), 0),
     totalXp,
     rank: bestRank,
     weekStreak,

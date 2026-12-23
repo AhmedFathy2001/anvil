@@ -7,6 +7,7 @@ import { abilityTable, claimedWeeklyHours, hoursFactor, type AccountEvidence, ty
 import { activitySpecs } from '@/lib/capabilityData';
 import { loadAccountEvidence, accountsByPerson } from '@/lib/capabilityDb';
 import { loadEventProfiles } from '@/lib/draftProfiles';
+import { foldEvidence, scorerAverages } from '@/lib/eventEvidence';
 
 export const CAPABILITY_MARKERS_SETTING_KEY = 'capability_markers';
 
@@ -14,7 +15,8 @@ export const CAPABILITY_MARKERS_SETTING_KEY = 'capability_markers';
 // The longitudinal player profile (balance-engine plan B2/B4): a pre-event rating per person built
 // from capability markers (hiscores snapshot), grind volume (KC breadth×depth + XP stock), recent
 // activity (KC/XP deltas between consecutive event snapshots — flow, the strongest signal), and
-// prior-event evidence (player_event_facts points, recency-decayed, shrinkage-blended).
+// prior-event evidence (player_event_facts points against that event's average scorer, never raw —
+// lib/eventEvidence — recency-decayed, shrinkage-blended).
 //
 // Constants are the v5 backtest values, validated on the July Bingo (2.2% mean team-share miss vs
 // 6.3% uniform baseline, 4/6 exact ranks). Semantics that came out of that tuning and are NOT
@@ -111,8 +113,9 @@ export interface PlayerProfile {
   /** KC-volume / XP gained since the previous event snapshot; null = no prior snapshot. */
   activityKc: number | null;
   activityXp: number | null;
-  /** Recency-decayed avg points per prior event; 0 with no history. */
+  /** Recency-decayed score per prior event, 1 = that event's average scorer; 0 with no history. */
   evidence: number;
+  /** Prior events where anyone scored; the rest back no rating. */
   evidenceEvents: number;
   /** 0..1 attendance signal from facts (activeDays/eventDays), collapse-discounted. Null = no history. */
   reliability: number | null;
@@ -304,6 +307,7 @@ export async function computePlayerProfiles(clanId: number, opts: { eventId?: nu
   const facts = clanEventIds.length
     ? await db.select().from(playerEventFacts).where(inArray(playerEventFacts.eventId, clanEventIds))
     : [];
+  const averages = scorerAverages(facts);
   const factsByPerson = new Map<string, typeof facts>();
   for (const f of facts) {
     if (opts.eventId != null && f.eventId === opts.eventId) continue; // strictly prior evidence
@@ -387,12 +391,11 @@ export async function computePlayerProfiles(clanId: number, opts: { eventId?: nu
       }
     }
 
-    // Evidence: recency-decayed points per prior event. Reliability: attendance share, with a
+    // Evidence: recency-decayed score per prior event. Reliability: attendance share, with a
     // collapse discount — a bottom-ranked team at <35% of the winner's points demoralizes; those
     // events count at 30% weight so the ghosting reads as environmental.
     const personFacts = factsByPerson.get(person.personKey) ?? [];
-    let evidence = 0;
-    let wsum = 0;
+    const scored: { eventId: number; points: number; weight: number }[] = [];
     let relSum = 0;
     let relW = 0;
     let subbedOutBefore = false;
@@ -400,8 +403,7 @@ export async function computePlayerProfiles(clanId: number, opts: { eventId?: nu
       const start = startByEvent.get(f.eventId) ?? referenceIso;
       const ageDays = Math.max(0, (Date.parse(referenceIso) - Date.parse(start!)) / 86_400_000);
       const w = Math.pow(0.5, ageDays / DECAY_HALF_LIFE_DAYS);
-      evidence += w * f.points;
-      wsum += w;
+      scored.push({ eventId: f.eventId, points: f.points, weight: w });
       if (f.subbedOut) subbedOutBefore = true;
       if (f.eventDays && f.eventDays > 0) {
         const collapsed =
@@ -415,6 +417,7 @@ export async function computePlayerProfiles(clanId: number, opts: { eventId?: nu
         relW += rw;
       }
     }
+    const past = foldEvidence(scored, averages);
     raws.push({
       ...person,
       cap,
@@ -423,8 +426,8 @@ export async function computePlayerProfiles(clanId: number, opts: { eventId?: nu
       xp,
       actKc,
       actXp,
-      evidence: wsum > 0 ? evidence / wsum : 0,
-      evidenceEvents: personFacts.length,
+      evidence: past.evidence,
+      evidenceEvents: past.events,
       reliability: relW > 0 ? relSum / relW : null,
       subbedOutBefore,
       claimedWeekly: claimedWeeklyHours(signup),

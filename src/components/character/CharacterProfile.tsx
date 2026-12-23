@@ -76,7 +76,6 @@ const NO_COMPETITIONS: CompetitionHistory = {
   eventPodiums: 0,
   weeklyWins: 0,
   weeklyPodiums: 0,
-  totalPoints: 0,
 };
 const NO_STANDINGS: { ehp?: Standing | null; ehb?: Standing | null; xp?: Standing | null } = {};
 

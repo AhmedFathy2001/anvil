@@ -174,9 +174,9 @@ export default function PlayerCard({
               <Stat
                 label="Events played"
                 value={String(career.eventsPlayed)}
-                sub={career.eventWins > 0 ? `· ${career.eventWins} won` : undefined}
+                sub={career.eventWins > 0 ? `${career.eventWins} won` : undefined}
               />
-              <Stat label="Bingo points" value={Math.round(career.points).toLocaleString()} />
+              <Stat label="Tiles helped with" value={career.tilesHelped.toLocaleString()} />
               {career.rank ? (
                 <Stat
                   label={`${career.rank.metric} rank`}
@@ -192,7 +192,7 @@ export default function PlayerCard({
           ) : (
             <>
               <div className="col-span-2 sm:col-span-4 text-sm text-text-muted">
-                Your card fills in as you play — events played, points scored, and where you sit in the clan.
+                Your card fills in as you play — events played, tiles helped with, and where you sit in the clan.
               </div>
             </>
           )}
