@@ -124,8 +124,8 @@ const no: PartialDiscordDict = {
       '• **Drops, kills og ruter på tid** krever bevis — det gjelder hver eneste rute her. Pluginen arkiverer det automatisk; uten den laster du opp et skjermbilde selv {where}.',
     trackingProofSome:
       '• **Drops, kills og ruter på tid** krever bevis — {n} av disse. Pluginen arkiverer det automatisk; uten den laster du opp et skjermbilde selv {where}.',
-    trackingWhereUrl: 'på **My Team** på {url}/team',
-    trackingWhereNoUrl: 'på My Team-siden',
+    trackingWhereUrl: 'fra ruten på brettet til eventet: {url}',
+    trackingWhereNoUrl: 'fra ruten på brettet til eventet',
     trackingKeepShot:
       '-# Ta vare på ditt eget skjermbilde av alt stort uansett — det koster ingenting og avgjør enhver diskusjon.',
   },

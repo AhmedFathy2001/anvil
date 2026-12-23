@@ -124,8 +124,8 @@ const de: PartialDiscordDict = {
       '• **Drops, Kills und Zeitaufgaben** brauchen einen Nachweis — hier jedes einzelne Feld. Das Plugin legt ihn automatisch ab; ohne es lädst du selbst einen Screenshot hoch {where}.',
     trackingProofSome:
       '• **Drops, Kills und Zeitaufgaben** brauchen einen Nachweis — {n} davon. Das Plugin legt ihn automatisch ab; ohne es lädst du selbst einen Screenshot hoch {where}.',
-    trackingWhereUrl: 'unter **My Team** auf {url}/team',
-    trackingWhereNoUrl: 'auf der Seite My Team',
+    trackingWhereUrl: 'beim Feld auf dem Event-Brett: {url}',
+    trackingWhereNoUrl: 'beim Feld auf dem Event-Brett',
     trackingKeepShot:
       '-# Mach so oder so einen eigenen Screenshot von allem Großen — er kostet nichts und beendet jede Diskussion.',
   },

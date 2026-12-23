@@ -124,8 +124,8 @@ const es: PartialDiscordDict = {
       '• **Drops, kills y retos cronometrados** necesitan prueba — aquí todas las casillas. El plugin la archiva solo; sin él, subes tú mismo una captura {where}.',
     trackingProofSome:
       '• **Drops, kills y retos cronometrados** necesitan prueba — {n} de estas. El plugin la archiva solo; sin él, subes tú mismo una captura {where}.',
-    trackingWhereUrl: 'en **My Team**, en {url}/team',
-    trackingWhereNoUrl: 'en la página My Team',
+    trackingWhereUrl: 'desde la casilla en el tablero del evento: {url}',
+    trackingWhereNoUrl: 'desde la casilla en el tablero del evento',
     trackingKeepShot:
       '-# Guarda igualmente tu propia captura de todo lo importante — no cuesta nada y zanja cualquier discusión.',
   },

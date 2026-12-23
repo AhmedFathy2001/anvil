@@ -112,3 +112,10 @@ test('clanMarkUrl: versioned by the logo, stable otherwise', () => {
   assert.equal(b, c);
   assert.notEqual(b, d);
 });
+
+test('proof is sent to the event board, not the old My Team page', () => {
+  const [withUrl] = buildRulesEmbeds(en, facts(), { origin: 'https://anvilosrs.com/c/guest' });
+  assert.ok(withUrl.description?.includes(`https://anvilosrs.com/c/guest/events/${facts().event.id}`));
+  const [without] = buildRulesEmbeds(en, facts(), { origin: null });
+  for (const e of [withUrl, without]) assert.doesNotMatch(e.description ?? '', /My Team|\/team/);
+});

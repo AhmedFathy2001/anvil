@@ -124,8 +124,8 @@ const fr: PartialDiscordDict = {
       '• **Drops, kills et défis chronométrés** exigent une preuve — ici, chaque case. Le plugin la dépose automatiquement ; sans lui, tu envoies toi-même une capture {where}.',
     trackingProofSome:
       '• **Drops, kills et défis chronométrés** exigent une preuve — {n} d’entre elles. Le plugin la dépose automatiquement ; sans lui, tu envoies toi-même une capture {where}.',
-    trackingWhereUrl: 'sur **My Team** à l’adresse {url}/team',
-    trackingWhereNoUrl: 'sur la page My Team',
+    trackingWhereUrl: 'depuis la case du plateau de l’événement : {url}',
+    trackingWhereNoUrl: 'depuis la case du plateau de l’événement',
     trackingKeepShot:
       '-# Garde de toute façon ta propre capture de tout ce qui est important — ça ne coûte rien et ça tranche n’importe quel litige.',
   },

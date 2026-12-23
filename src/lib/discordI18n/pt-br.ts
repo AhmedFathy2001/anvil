@@ -124,8 +124,8 @@ const ptBr: PartialDiscordDict = {
       '• **Drops, kills e tarefas cronometradas** precisam de prova — aqui, todas as casas. O plugin arquiva sozinho; sem ele, você mesmo envia uma captura {where}.',
     trackingProofSome:
       '• **Drops, kills e tarefas cronometradas** precisam de prova — {n} destas. O plugin arquiva sozinho; sem ele, você mesmo envia uma captura {where}.',
-    trackingWhereUrl: 'em **My Team**, no {url}/team',
-    trackingWhereNoUrl: 'na página My Team',
+    trackingWhereUrl: 'pela casa no tabuleiro do evento: {url}',
+    trackingWhereNoUrl: 'pela casa no tabuleiro do evento',
     trackingKeepShot:
       '-# Guarde sua própria captura de tudo o que for grande de qualquer jeito — não custa nada e resolve qualquer discussão.',
   },

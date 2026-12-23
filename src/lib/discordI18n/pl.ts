@@ -127,8 +127,8 @@ const pl: PartialDiscordDict = {
       '• **Dropy, zabójstwa i zadania na czas** wymagają dowodu — tutaj każde pole. Plugin archiwizuje go automatycznie; bez niego sam wgrywasz zrzut ekranu {where}.',
     trackingProofSome:
       '• **Dropy, zabójstwa i zadania na czas** wymagają dowodu — takich pól jest {n}. Plugin archiwizuje go automatycznie; bez niego sam wgrywasz zrzut ekranu {where}.',
-    trackingWhereUrl: 'na **My Team** pod adresem {url}/team',
-    trackingWhereNoUrl: 'na stronie My Team',
+    trackingWhereUrl: 'z pola na planszy wydarzenia: {url}',
+    trackingWhereNoUrl: 'z pola na planszy wydarzenia',
     trackingKeepShot:
       '-# Tak czy siak zachowaj własny zrzut wszystkiego, co ważne — nic nie kosztuje, a rozstrzyga każdy spór.',
   },

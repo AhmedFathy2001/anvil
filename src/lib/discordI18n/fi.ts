@@ -124,8 +124,8 @@ const fi: PartialDiscordDict = {
       '• **Dropit, tapot ja aikarajoitetut tehtävät** vaativat todisteen — tässä jokainen ruutu. Lisäosa arkistoi sen automaattisesti; ilman sitä lataat kuvakaappauksen itse {where}.',
     trackingProofSome:
       '• **Dropit, tapot ja aikarajoitetut tehtävät** vaativat todisteen — näistä {n}. Lisäosa arkistoi sen automaattisesti; ilman sitä lataat kuvakaappauksen itse {where}.',
-    trackingWhereUrl: '**My Team** -sivulla osoitteessa {url}/team',
-    trackingWhereNoUrl: 'My Team -sivulla',
+    trackingWhereUrl: 'tapahtuman taululla olevasta ruudusta: {url}',
+    trackingWhereNoUrl: 'tapahtuman taululla olevasta ruudusta',
     trackingKeepShot:
       '-# Ota joka tapauksessa itse kuvakaappaus kaikesta isosta — se ei maksa mitään ja ratkaisee jokaisen kiistan.',
   },

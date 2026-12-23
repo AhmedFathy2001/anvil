@@ -114,8 +114,8 @@ const ja: PartialDiscordDict = {
       '• **ドロップ・討伐・タイムアタック**には証拠が必要 —— ここでは全タイルが該当します。プラグインが自動で保存します。ない場合は{where}自分でスクリーンショットをアップロードしてください。',
     trackingProofSome:
       '• **ドロップ・討伐・タイムアタック**には証拠が必要 —— このうち {n} 枚です。プラグインが自動で保存します。ない場合は{where}自分でスクリーンショットをアップロードしてください。',
-    trackingWhereUrl: '{url}/team の **My Team** で',
-    trackingWhereNoUrl: 'My Team ページで',
+    trackingWhereUrl: 'イベントのボード（{url} ）のマスから',
+    trackingWhereNoUrl: 'イベントのボードのマスから',
     trackingKeepShot: '-# いずれにせよ大きな出来事は自分でもスクリーンショットを残してください —— 手間はゼロで、あらゆる揉め事を終わらせます。',
   },
 

@@ -197,11 +197,12 @@ export function mechanicsLines(
  * and the honest answer depends on the tiles. Hiscores-backed tiles (boss KC, skilling) need no
  * client at all, only a logout; everything else needs evidence, which the plugin files for you and
  * which you can otherwise upload yourself. Saying that with the board's own numbers in it beats a
- * paragraph of general advice. `origin` is where the reader uploads proof — their own clan's site.
+ * paragraph of general advice. `eventUrl` is the event on the reader's own
+ * clan's site: proof goes in from the tile on its board.
  */
 export function trackingLines(
   t: DiscordDict,
-  origin: string | null,
+  eventUrl: string | null,
   boardTilesOnly: { trackedStat: string | null }[],
 ): string[] {
   if (boardTilesOnly.length === 0) return [];
@@ -218,7 +219,7 @@ export function trackingLines(
     );
   }
   if (proof > 0) {
-    const where = origin ? fmt(t.rules.trackingWhereUrl, { url: origin }) : t.rules.trackingWhereNoUrl;
+    const where = eventUrl ? fmt(t.rules.trackingWhereUrl, { url: eventUrl }) : t.rules.trackingWhereNoUrl;
     out.push(
       proof === boardTilesOnly.length
         ? fmt(t.rules.trackingProofAll, { where })
@@ -234,7 +235,7 @@ export function defaultRulesMessage(t: DiscordDict, facts: RulesFacts, origin: s
   return [
     ...mechanicsLines(t, facts.event, facts.rules, facts.pool, facts.fee, facts.missionCounts, facts.guestFee ?? null, facts.scoring),
     // Tile names stay hidden on an unrevealed board, but HOW tracking works is not a spoiler.
-    ...trackingLines(t, origin, facts.boardTiles),
+    ...trackingLines(t, origin ? `${origin}/events/${facts.event.id}` : null, facts.boardTiles),
   ].join('\n');
 }
 
