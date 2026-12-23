@@ -9,6 +9,9 @@ import { and, count, desc, eq } from 'drizzle-orm';
 import EventForm from '@/components/EventForm';
 import { BUILTIN_PRESETS, suggestEventName, type EventPreset } from '@/lib/eventPresets';
 import { modeKeyFor } from '@/lib/eventModes';
+import { parseEventRules } from '@/lib/eventRules';
+import { isTeamPlacement } from '@/lib/teamPlacement';
+import { parseTileSnapshot } from '@/lib/tileCopy';
 import { parseTileCsv } from '@/lib/csvTiles';
 import { getClanDisplayName } from '@/lib/pluginConfig';
 import ClanLink from '@/components/ClanLink';
@@ -86,16 +89,25 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
   // rows/labels here so applying one seeds the board through the same import pipeline a
   // manual CSV upload uses.
   const customPresets: EventPreset[] = savedRows.map((p) => {
-    const parsed = p.tiles ? parseTileCsv(p.tiles) : null;
-    const csv = parsed && !parsed.error ? { rows: parsed.rows, labels: parsed.labels } : null;
+    const parsed = p.tiles && !p.board ? parseTileCsv(p.tiles) : null;
+    const board = parseTileSnapshot(p.board)?.filter((t) => t.parentTileId == null) ?? null;
+    const csv = board ? { rows: [], labels: board.map((t) => t.label) } : parsed && !parsed.error ? { rows: parsed.rows, labels: parsed.labels } : null;
+    const mode = modeKeyFor(p.format, p.scoringMode, p.rules);
     return {
       key: `custom-${p.id}`,
       id: p.id,
       label: p.name,
       blurb: csv ? `Your saved template · ${csv.labels.length} tiles` : 'Your saved template',
       emoji: '⭐',
-      mode: modeKeyFor(p.format, p.scoringMode),
-      size: p.boardSize,
+      mode,
+      // A battleship's form asks for the side of its square; the board stores the tile count.
+      size: mode === 'battleship' ? Math.round(Math.sqrt(p.boardSize)) : p.boardSize,
+      rules: p.rules ? parseEventRules(p.rules) : null,
+      placement: isTeamPlacement(p.teamPlacement) ? p.teamPlacement : null,
+      teamCount: p.teamCount,
+      teamCap: p.teamCap,
+      fullTiles: !!board,
+      perClan: p.teamFormation === 'per_clan',
       cols: p.boardCols,
       custom: true,
       csv,

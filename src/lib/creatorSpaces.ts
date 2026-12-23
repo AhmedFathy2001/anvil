@@ -105,6 +105,7 @@ export const CREATOR_HIDDEN_ADMIN_PATHS = [
   '/admin/people/points',
   '/admin/events/weekly',
   '/admin/clan-events',
+  '/admin/polls',
   '/admin/coffer',
   '/admin/setup',
   '/admin/people/needs-review',

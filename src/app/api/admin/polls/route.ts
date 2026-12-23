@@ -1,3 +1,4 @@
+import { getClanFeatures } from '@/lib/clanFeatures';
 import { NextResponse } from 'next/server';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 
@@ -74,6 +75,9 @@ export async function POST(request: Request) {
   const user = await verifyAdminOrModerator();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const clan = await requireClan();
+  if (!(await getClanFeatures(clan.id)).on('weekly')) {
+    return NextResponse.json({ error: 'Skill & Boss of the Week is switched off for this clan, and a poll sets one up. An admin can switch it back on under Features.' }, { status: 403 });
+  }
   const b = await request.json().catch(() => null);
   if (!b || typeof b !== 'object') return NextResponse.json({ error: 'Bad request' }, { status: 400 });
 

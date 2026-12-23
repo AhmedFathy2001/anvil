@@ -1,6 +1,6 @@
 import { parseStamp } from '@/lib/dbTime';
-import { eventTypeOpen } from '@/lib/eventTypeRollout';
-import { EVENT_TYPE_HELD_ERROR, formatKeyForBoard } from '@/lib/eventTypeRolloutRules';
+import { eventTypeRefusal } from '@/lib/eventTypeRollout';
+import { formatKeyForBoard } from '@/lib/eventTypeRolloutRules';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { getTeamStandings } from '@/lib/statStandings';
 import { eventHasStarted } from '@/lib/completionGate';
@@ -8,7 +8,7 @@ import { settleCompeteTiles, unsettleCompeteTiles } from '@/lib/competeSettle';
 import { notifyBoardPeople } from '@/lib/pushNotify';
 import { MAX_ACCOUNTS_CAP, validAccountLimit } from '@/lib/accountCap';
 import { NextResponse } from 'next/server';
-import { isTeamPlacement, normaliseTeamCap, normaliseTeamCount, placementOf } from '@/lib/teamPlacement';
+import { DEFAULT_NEW_EVENT_PLACEMENT, isTeamPlacement, normaliseTeamCap, normaliseTeamCount, placementOf } from '@/lib/teamPlacement';
 import { eventForRequest, readableEventForRequest } from '@/lib/eventScope';
 import { requireClan } from '@/lib/clanContext';
 import { db } from '@/db';
@@ -597,9 +597,8 @@ export async function PATCH(
     {
       const target = formatKeyForBoard({ format, scoringMode: resolvedScoringMode, rules: resolvedRules, teamPlacement: event.teamPlacement });
       const current = formatKeyForBoard({ format: event.format, scoringMode: event.scoringMode, rules: event.rules, teamPlacement: event.teamPlacement });
-      if (target !== current && !(await eventTypeOpen(target, event.clanId))) {
-        return NextResponse.json({ error: EVENT_TYPE_HELD_ERROR }, { status: 403 });
-      }
+      const refused = target !== current ? await eventTypeRefusal(target, event.clanId) : null;
+      if (refused) return NextResponse.json({ error: refused }, { status: 403 });
     }
     {
       const before = parseEventRules(event.rules).raceHideAhead;
@@ -664,7 +663,18 @@ export async function PATCH(
       await tx.insert(tiles).values(tileValues);
       const [row] = await tx
         .update(events)
-        .set({ format, scoringMode: resolvedScoringMode, boardSize, boardCols: storedCols, rules: resolvedRules })
+        .set({
+          format,
+          scoringMode: resolvedScoringMode,
+          boardSize,
+          boardCols: storedCols,
+          rules: resolvedRules,
+          // A ladder ranks each player on their own spot, so sign-ups get one; leaving it goes back to
+          // teams. A clan against clan event keeps its team per clan.
+          ...(event.teamFormation !== 'per_clan' && (format === 'ladder') !== (event.format === 'ladder')
+            ? { teamPlacement: format === 'ladder' ? 'solo' : DEFAULT_NEW_EVENT_PLACEMENT }
+            : {}),
+        })
         .where(eq(events.id, id))
         .returning();
       return row;
@@ -882,9 +892,8 @@ export async function PATCH(
     };
     const target = formatKeyForBoard(final);
     const current = formatKeyForBoard({ format: existing.format, scoringMode: existing.scoringMode, rules: existing.rules, teamPlacement: existing.teamPlacement });
-    if (target !== current && !(await eventTypeOpen(target, existing.clanId))) {
-      return NextResponse.json({ error: EVENT_TYPE_HELD_ERROR }, { status: 403 });
-    }
+    const refused = target !== current ? await eventTypeRefusal(target, existing.clanId) : null;
+    if (refused) return NextResponse.json({ error: refused }, { status: 403 });
   }
   const finalStart = 'startDate' in body ? (body.startDate as string | null) : existing.startDate;
   const finalEnd = 'endDate' in body ? (body.endDate as string | null) : existing.endDate;

@@ -1,6 +1,6 @@
 import { MAX_BOARD_TILES, gridDims, gridLabel, storedBoardCols, validateGrid } from '@/lib/gridDims';
-import { eventTypeOpen } from '@/lib/eventTypeRollout';
-import { EVENT_TYPE_HELD_ERROR, formatKeyForBoard } from '@/lib/eventTypeRolloutRules';
+import { eventTypeRefusal } from '@/lib/eventTypeRollout';
+import { formatKeyForBoard } from '@/lib/eventTypeRolloutRules';
 import { notPractice } from '@/lib/practiceScope';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { NextResponse } from 'next/server';
@@ -8,14 +8,16 @@ import { MAX_ACCOUNTS_CAP, validAccountLimit } from '@/lib/accountCap';
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { requireClan } from '@/lib/clanContext';
-import { events, tiles } from '@/db/schema';
+import { eventPresets, events, tiles } from '@/db/schema';
 import { verifyAdmin, verifyUser } from '@/lib/auth';
 import { isLiveEvent, meteredPlan } from '@/lib/creatorPlans';
 import { PlanLimitError } from '@/lib/creatorPlansDb';
 import { newInviteToken, withHostEventSlot } from '@/lib/friendEvents';
 import { friendsInvitePath, isFriendsHost } from '@/lib/friendEventRules';
-import { validateEventRules } from '@/lib/eventRules';
+import { mergeEventRulesPatch, validateEventRules } from '@/lib/eventRules';
 import { modeKeyFor } from '@/lib/eventModes';
+import { mapRuleTileIds } from '@/lib/rulesTileIds';
+import { insertTileCopies, parseTileSnapshot } from '@/lib/tileCopy';
 import { isTeamFormation } from '@/lib/teamFormation';
 import { DEFAULT_NEW_EVENT_PLACEMENT, isTeamPlacement, normaliseTeamCap, normaliseTeamCount } from '@/lib/teamPlacement';
 import { isVisibility } from '@/lib/eventVisibility';
@@ -46,7 +48,7 @@ export async function POST(request: Request) {
   const me = await verifyUser();
   const creatorId = me && me.userId > 0 ? me.userId : null;
 
-  const { name, boardSize, boardCols, tileLabels, tileIcons, scoringMode, format, maxAccountsPerPerson, accountSlotMode, feeMode, rules, startDate, endDate, teamFormation, cashPolicy, visibility, teamPlacement, teamCount, teamCap } = await request.json();
+  const { name, boardSize, boardCols, tileLabels, tileIcons, scoringMode, format, maxAccountsPerPerson, accountSlotMode, feeMode, rules, startDate, endDate, teamFormation, cashPolicy, visibility, teamPlacement, teamCount, teamCap, presetId, useTemplateTiles } = await request.json();
 
   if (!name || !boardSize) {
     return NextResponse.json({ error: 'Name and boardSize are required' }, { status: 400 });
@@ -76,8 +78,8 @@ export async function POST(request: Request) {
   const resolvedVisibility = isVisibility(visibility) ? visibility : resolvedFormation === 'per_clan' ? 'invited' : 'clan';
 
   // Team placement (lib/teamPlacement): where a sign-up lands. A new team board defaults to
-  // auto-balance; a per-clan board places by clan, and a ladder is a personal leaderboard, so both
-  // keep the pool ('draft') — the column's own default, which every older event also reads.
+  // auto-balance; a per-clan board places by clan and keeps the pool ('draft'). A ladder is a personal
+  // leaderboard: each sign-up gets a spot of their own, or nothing they do could score.
   if (teamPlacement !== undefined && !isTeamPlacement(teamPlacement)) {
     return NextResponse.json({ error: "teamPlacement must be 'auto', 'pick', 'draft' or 'solo'" }, { status: 400 });
   }
@@ -100,7 +102,7 @@ export async function POST(request: Request) {
       : isTeamPlacement(teamPlacement)
         ? teamPlacement
         : resolvedFormat === 'ladder'
-          ? 'draft'
+          ? 'solo'
           : DEFAULT_NEW_EVENT_PLACEMENT;
 
   if (scoringMode !== undefined && scoringMode !== 'tiles' && scoringMode !== 'points') {
@@ -131,7 +133,12 @@ export async function POST(request: Request) {
   // Per-event game rules (reveal policy + scoring modifiers — lib/eventRules). Validated and
   // canonicalised; all-defaults stores NULL so classic events stay exactly as before. Reveal
   // policies ride on the points list shape, not the fixed N×N grid or the sequential race.
-  const rulesResult = validateEventRules(rules);
+  // Started from a saved template: its rules come first, and what the form chose goes over them.
+  const template = Number.isInteger(presetId)
+    ? (await db.select().from(eventPresets).where(and(eq(eventPresets.id, presetId), eq(eventPresets.clanId, (await requireClan()).id))).limit(1))[0]
+    : undefined;
+  if (presetId != null && !template) return NextResponse.json({ error: 'That template is gone. Pick another, or start from a blank board.' }, { status: 404 });
+  const rulesResult = validateEventRules(template?.rules ? mergeEventRulesPatch(template.rules, rules ?? {}) : rules);
   if ('error' in rulesResult) {
     return NextResponse.json({ error: rulesResult.error }, { status: 400 });
   }
@@ -196,8 +203,12 @@ export async function POST(request: Request) {
   }
   // tileLabels is optional — when omitted (the "blank create" path) we generate
   // placeholder labels and the user fills tiles in via the per-tile editor / CSV import.
+  // A template's own tiles are written whole (lib/tileCopy), so there are no labels to check.
+  const templateTiles = useTemplateTiles === true ? parseTileSnapshot(template?.board) : null;
   let resolvedLabels: string[];
-  if (Array.isArray(tileLabels) && tileLabels.length > 0) {
+  if (templateTiles) {
+    resolvedLabels = templateTiles.filter((t) => t.parentTileId == null).map((t) => t.label);
+  } else if (Array.isArray(tileLabels) && tileLabels.length > 0) {
     if (tileLabels.length !== expectedTiles) {
       const shape = isClassicGrid
         ? `${gridLabel(gridDims({ boardSize, boardCols: storedCols }))} grid`
@@ -223,9 +234,8 @@ export async function POST(request: Request) {
   // event #8 — recoverable only via a manual backfill.
   const clan = await requireClan();
   // An event type staff are still trying on a few clans (lib/eventTypeRollout).
-  if (!(await eventTypeOpen(formatKeyForBoard({ format, scoringMode, rules, teamPlacement }), clan.id))) {
-    return NextResponse.json({ error: EVENT_TYPE_HELD_ERROR }, { status: 403 });
-  }
+  const refused = await eventTypeRefusal(formatKeyForBoard({ format, scoringMode, rules: resolvedRules, teamPlacement }), clan.id);
+  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
   // A goals host's boards are made by lib/goalBoards (one player, its character), never here.
   if (isGoalsHost(clan)) return NextResponse.json({ error: 'A goals board has one player, its character, and is made from /goals.' }, { status: 400 });
   // A creator space that advertises itself on Anvil starts its new events advertised too
@@ -267,7 +277,16 @@ export async function POST(request: Request) {
       label,
       icon: icons[index] || null,
     }));
-    await tx.insert(tiles).values(tileValues);
+    const newIdOf = templateTiles ? await insertTileCopies(tx, templateTiles, created.id) : new Map<number, number>();
+    if (!templateTiles) await tx.insert(tiles).values(tileValues);
+    // A territory war's rules name its tiles by id: point the template's at the new ones.
+    if (template?.rules) {
+      const mapped = mapRuleTileIds(resolvedRules, (tileId) => newIdOf.get(tileId));
+      if (mapped !== resolvedRules) {
+        await tx.update(events).set({ rules: mapped }).where(eq(events.id, created.id));
+        created.rules = mapped;
+      }
+    }
     return created;
   });
   } catch (e) {

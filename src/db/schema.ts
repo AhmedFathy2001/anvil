@@ -3387,7 +3387,17 @@ export const eventPresets = pgTable('event_presets', {
   boardSize: integer('board_size').notNull(),
   // A classic grid's columns, as events.board_cols (0349): null = square.
   boardCols: integer('board_cols'),
+  // The event's rules (events.rules) and how its teams are made, so a template comes back as the type
+  // it was saved from. Null on templates saved before these existed: format and scoring decide, as then.
+  // A territory war's tile ids are the ones in `board`, mapped to the new tiles when it is used.
+  rules: text('rules'),
+  teamFormation: text('team_formation'),
+  teamPlacement: text('team_placement'),
+  teamCount: integer('team_count'),
+  teamCap: integer('team_cap'),
   tiles: text('tiles'),
+  // The tiles in full (lib/tileCopy): combo parts, contests and weights have no spreadsheet column.
+  board: text('board'),
   createdByUserId: integer('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
 }, (table) => [

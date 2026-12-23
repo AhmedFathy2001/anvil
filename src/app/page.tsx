@@ -338,8 +338,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       boostPromise,
       // The banner's "who plays here" and the visitor's fit (lib/clanHomeData).
       takingMembers(clan.id, asVisitor ? null : session?.playerId ?? null).catch(() => null),
-      weekLoot(clan.id, now).catch(() => ({ items: [], total: 0 })),
-      topPlayerWeek(clan.id).catch(() => null),
+      weekLoot(clan.id, now, 8, true).catch(() => ({ items: [], total: 0 })),
+      topPlayerWeek(clan.id, new Date(now), true).catch(() => null),
       clanWeekXp(clan.id).catch(() => null),
     ]);
     if (publicView) {

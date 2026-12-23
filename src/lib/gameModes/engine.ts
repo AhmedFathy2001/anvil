@@ -4,12 +4,13 @@
 //
 // clan-scope: global -- the tick is cron-driven and spans clans by design, like the lifecycle.
 
-import { and, eq, sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { events } from '@/db/schema';
 import { parseEventRules } from '@/lib/eventRules';
-import { notPractice } from '@/lib/practiceScope';
+import { practiceRunning } from '@/lib/practiceRules';
+import { endStepPending } from '@/lib/practiceScope';
 import { log } from '@/lib/logger';
 import { gameModeOf } from '@/lib/gameModes/rules';
 import { battleshipTick } from '@/lib/gameModes/battleshipDb';
@@ -32,12 +33,14 @@ export async function processGameModes(nowMs: number): Promise<void> {
     .select()
     .from(events)
     .where(and(
-      notPractice(),
-      eq(events.endNotified, 0),
+      // Practice boards too: playing the mode is what one is for. Their posts go to their test webhook
+      // only (lib/discord sendPracticePost).
+      endStepPending(),
       sql`${events.forceEndedAt} is null`,
       sql`${events.rules} ~ '"(battleship|territory|elimination|snakes)"'`,
     ));
   for (const event of rows) {
+    if (event.practice && !practiceRunning(event, nowMs)) continue;
     const rules = parseEventRules(event.rules);
     try {
       if (rules.battleship) await battleshipTick(event, rules.battleship, nowMs);

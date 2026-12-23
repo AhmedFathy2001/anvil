@@ -10,6 +10,7 @@ import { TILE_CSV_COLUMNS, tileToCsvCells } from '@/lib/csvTiles';
 import type { Tile } from '@/lib/types';
 import { atLeast } from '@/lib/clanRoles';
 import { refusePractice } from '@/lib/practiceGuard';
+import { snapshotTiles } from '@/lib/tileCopy';
 
 // Save an existing event as a reusable template. Captures the event's shape (format / scoring /
 // size) plus its tiles serialized to the canonical tile CSV, so re-applying the preset runs the
@@ -63,6 +64,8 @@ export async function POST(
     .where(eventBoardTiles(id))
     .orderBy(asc(tiles.position));
 
+  // The whole board too, parts and contests included: the spreadsheet has no place for either.
+  const allTiles = await db.select().from(tiles).where(eq(tiles.eventId, id)).orderBy(asc(tiles.position), asc(tiles.id));
   const clan = await requireClan();
   const [preset] = await db
     .insert(eventPresets)
@@ -73,7 +76,13 @@ export async function POST(
       scoringMode: event.scoringMode,
       boardSize: event.boardSize,
       boardCols: event.boardCols,
+      rules: event.rules,
+      teamFormation: event.teamFormation,
+      teamPlacement: event.teamPlacement,
+      teamCount: event.teamCount,
+      teamCap: event.teamCap,
       tiles: eventTiles.length ? tilesToCsv(eventTiles as Tile[]) : null,
+      board: allTiles.length ? snapshotTiles(allTiles) : null,
       createdByUserId: session.userId > 0 ? session.userId : null,
     })
     .returning();

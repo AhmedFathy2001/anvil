@@ -21,6 +21,8 @@ import {
   type PointsConfig,
   type ThanksRefusal,
 } from '@/lib/clanPoints';
+import { huntRowPlaced, huntRsnKey } from '@/lib/itemHunt';
+import { huntStandings } from '@/lib/itemHuntDb';
 import { log } from '@/lib/logger';
 import { getSetting, setSetting } from '@/lib/settings';
 
@@ -30,6 +32,21 @@ export async function loadPointsConfig(clanId: number): Promise<PointsConfig> {
 
 export async function savePointsConfig(clanId: number, cfg: PointsConfig): Promise<void> {
   await setSetting(clanId, POINTS_KEY, JSON.stringify(cfg));
+}
+
+/** A finished hunt's first ten placed entrants from this clan's roster, best first. */
+async function huntTopSeats(comp: typeof weeklyCompetitions.$inferSelect, clanId: number): Promise<{ seatId: number | null }[]> {
+  const st = await huntStandings(comp);
+  if (!st) return [];
+  const ours = await db
+    .select({ rsn: weeklyParticipants.rsn, seatId: weeklyParticipants.clanMemberId })
+    .from(weeklyParticipants)
+    .where(and(eq(weeklyParticipants.competitionId, comp.id), eq(weeklyParticipants.flagged, 0), sql`(${weeklyParticipants.clanId} is null or ${weeklyParticipants.clanId} = ${clanId})`));
+  const seatOf = new Map(ours.map((p) => [huntRsnKey(p.rsn), p.seatId]));
+  return st.rows
+    .filter((r) => huntRowPlaced(st.config, r) && seatOf.has(huntRsnKey(r.rsn)))
+    .slice(0, 10)
+    .map((r) => ({ seatId: seatOf.get(huntRsnKey(r.rsn)) ?? null }));
 }
 
 export interface Award {
@@ -135,11 +152,12 @@ export async function sweepAutoPoints(clanId: number, cfg: PointsConfig, now = D
 
   if (cfg.auto.weekly > 0) {
     const comps = await db
-      .select({ id: weeklyCompetitions.id })
+      .select()
       .from(weeklyCompetitions)
       .where(and(eq(weeklyCompetitions.clanId, clanId), eq(weeklyCompetitions.status, 'completed'), gte(sql`replace(${weeklyCompetitions.endDate}, 'T', ' ')`, since)));
     for (const c of comps) {
-      const top = await db
+      // A hunt is won by its own rule (drops, points, who was first), not by the kills or XP behind it.
+      const top = c.type === 'hunt' ? await huntTopSeats(c, clanId) : await db
         .select({ seatId: weeklyParticipants.clanMemberId })
         .from(weeklyParticipants)
         .where(

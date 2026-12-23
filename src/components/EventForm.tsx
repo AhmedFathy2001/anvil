@@ -14,6 +14,7 @@ import { defaultWeeklyTitle } from '@/lib/weeklyRepeatPlan';
 import { BOSSES, EFFICIENCY_METRICS, RAIDS_ANY_MODE, SKILLS, SKILL_LABELS, metricKeys, weeklyMetricLabel } from '@/lib/constants';
 import { MAX_WEEKLY_METRIC_KEYS, joinWeeklyMetricPicks, weeklyMetricPicks } from '@/lib/weeklyMetricInput';
 import type { EventPreset } from '@/lib/eventPresets';
+import type { RevealPolicy } from '@/lib/eventRules';
 import Input from '@/components/Input';
 import { formatGp, parseGpInput } from '@/lib/adminEventsFormat';
 import { localDayIso } from '@/lib/gapPrefill';
@@ -232,7 +233,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   const [batchSize, setBatchSize] = useState(1);
   // Ladder rotation is a sub-choice within the one 'ladder' mode: progressive (interval),
   // one-at-a-time (bounty) or a rotating window (rotating). Other reveal modes fix their policy.
-  const [ladderRotation, setLadderRotation] = useState<'interval' | 'bounty' | 'rotating'>('interval');
+  const [ladderRotation, setLadderRotation] = useState<RevealPolicy>('interval');
   const [windowSize, setWindowSize] = useState(3);
   const [revealOrder, setRevealOrder] = useState<'random' | 'sequential'>('random');
   const [firstBonus, setFirstBonus] = useState(0);
@@ -540,6 +541,31 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
     setStartFrom('template');
     setDrawn(null);
     setMode(preset.mode);
+    // A saved template brings back how it was played: what the form shows is filled in here, and the
+    // rest of its rules (a game mode's settings, say) is put back by the server from the template.
+    if (preset.rules) {
+      const r = preset.rules;
+      if (preset.mode === 'ladder') setLadderRotation(r.revealPolicy);
+      setIntervalMinutes(r.revealIntervalMinutes);
+      setBatchSize(r.revealBatchSize);
+      setWindowSize(r.revealWindowSize);
+      setRevealOrder(r.revealOrder);
+      setFirstBonus(r.firstBonus);
+      setLockout(r.lockout);
+      setDecayEnabled(r.decay != null);
+      if (r.decay) {
+        setDecayMode(r.decay.targetPct > 100 ? 'grow' : 'decay');
+        setDecayTargetPct(r.decay.targetPct);
+        setDecayHours(r.decay.hours);
+      }
+    }
+    // "Solo" as the chosen type stays solo, whatever the template was.
+    if (preset.placement && choice?.placement !== 'solo') {
+      setPlacement(preset.placement);
+      if (preset.teamCount) setTeamCount(preset.teamCount);
+      setTeamCap(preset.teamCap ?? 0);
+    }
+    if (preset.perClan && !creator) setMultiClan(true);
     setSize(preset.size);
     setColsPick(preset.mode === 'classic' && preset.cols ? preset.cols : null);
     setActivePreset(preset.key);
@@ -671,6 +697,10 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
         return;
       }
     }
+    // Its rules hold the mode's own settings, so the defaults below are left out for it.
+    const saved = presets.find((p) => p.key === activePreset && p.id != null && p.mode === mode);
+    const template = saved?.rules ? saved : undefined;
+    const templateTiles = !!saved?.fullTiles && !!presetCsv;
     setLoading(true);
     try {
       const res = await clanFetch('/api/events', {
@@ -684,6 +714,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
           ...(mode === 'classic' && gridCols !== size ? { boardCols: gridCols } : {}),
           format: meta.format,
           scoringMode: meta.scoringMode,
+          ...(template || templateTiles ? { presetId: saved!.id } : {}),
+          ...(templateTiles ? { useTemplateTiles: true } : {}),
           maxAccountsPerPerson: maxAccounts,
           accountSlotMode,
           feeMode,
@@ -705,14 +737,14 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
               ? { endDate: new Date(Date.parse(startDate) + eliminationLengthHours(teamCount, DEFAULT_ELIMINATION) * 3_600_000).toISOString() }
               : {}),
           // A challenge event: a points board whose tiles are all competitive (lib/competeRules).
-          ...(mode === 'challenge' ? { rules: { challenge: true } } : {}),
+          ...(mode === 'challenge' && !template ? { rules: { challenge: true } } : {}),
           // A game mode: its rules key with every default (lib/gameModes/rules). An elimination is also
           // a scheduled board underneath: its rounds open the tiles (lib/gameModes/elimination).
-          ...(mode === 'battleship' ? { rules: { battleship: {} } } : {}),
+          ...(mode === 'battleship' && !template ? { rules: { battleship: {} } } : {}),
           // A new war rotates its regions every day (lib/gameModes/territory); the pools are filled below.
-          ...(mode === 'territory' ? { rules: { territory: { regionWorth: TERRITORY_STARTER_WORTH, rotateHours: TERRITORY_NEW_ROTATE_HOURS } } } : {}),
-          ...(mode === 'elimination' ? { rules: { revealPolicy: 'scheduled', elimination: {} } } : {}),
-          ...(mode === 'snakes' ? { rules: { snakes: {} } } : {}),
+          ...(mode === 'territory' && !template ? { rules: { territory: { regionWorth: TERRITORY_STARTER_WORTH, rotateHours: TERRITORY_NEW_ROTATE_HOURS } } } : {}),
+          ...(mode === 'elimination' && !template ? { rules: { revealPolicy: 'scheduled', elimination: {} } } : {}),
+          ...(mode === 'snakes' && !template ? { rules: { snakes: {} } } : {}),
           ...(effectivePolicy && !gameMode
             ? {
                 rules: {
@@ -727,10 +759,12 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                 },
               }
             : {}),
-          ...(mode === 'territory'
+          ...(mode === 'territory' && !presetCsv
             ? { tileLabels: territoryStarterRows().map((r) => r.label) }
             : startFrom === 'generate' && drawn
             ? { tileLabels: drawn.map((t) => t.label) }
+            : templateTiles
+              ? {}
             : presetCsv
               ? { tileLabels: presetCsv.labels }
               : presetLabels
@@ -749,7 +783,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
       // the shared importer rather than the create API, which only speaks labels. The event already
       // exists with the right labels either way, so a failed import degrades to a named-but-blank
       // board instead of losing the event.
-      const richRows = mode === 'territory'
+      const richRows = mode === 'territory' && !presetCsv
         ? territoryStarterRows()
         : startFrom === 'generate' && drawn
         ? drawn.map((t) => ({ ...t.config, label: t.label, points: t.points, category: t.category ?? undefined }))
@@ -763,7 +797,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
       }
       // Territory war: every region's pool filled for the whole war from its own list. Never fatal:
       // Edit tiles has the same "Fill every region" button.
-      if (mode === 'territory') {
+      if (mode === 'territory' && !presetCsv) {
         await clanFetch(`/api/events/${data.id}/territory`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -972,6 +1006,9 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                               { value: 'interval', label: 'On a timer — new tasks open and stay open' },
                               { value: 'rotating', label: 'A few tiles at a time: each new draw closes the oldest' },
                               { value: 'bounty', label: 'One at a time — first to finish claims it' },
+                              // Only from a template that ran this way: a new ladder starts on a rotation.
+                              ...(ladderRotation === 'all' ? [{ value: 'all', label: 'All at once: every task is open from the start' }] : []),
+                              ...(ladderRotation === 'scheduled' ? [{ value: 'scheduled', label: 'Per-task times: you set each one on the Board, in Edit' }] : []),
                             ]
                           : [
                               { value: 'interval', label: 'On a timer — new tasks open and stay open' },
@@ -1188,7 +1225,9 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                 )}
               </div>
               <p className="text-xs text-text-muted">
-                {selectedOnly
+                {signupEntry
+                  ? 'Members enter themselves on the competition’s page. Nobody is entered for them.'
+                  : selectedOnly
                   ? 'Only the people you add are entered. There is no sign-up.'
                   : 'Everyone on the roster is entered automatically when it starts — there\u2019s nothing to draft and no sign-up.'}{' '}
                 {isHunt ? 'Only drops between the start and the end count.' : 'Baselines come from the hiscores at the start time.'}
@@ -1476,7 +1515,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
               <span className="text-text-muted transition-transform group-open:rotate-90" aria-hidden="true">›</span>
             </summary>
             <div className="px-4 pb-4 space-y-5">
-          {!weeklyType && mode !== 'territory' && (
+          {!weeklyType && (mode !== 'territory' || presets.some((p) => p.id != null)) && (
           <div>
             <label className="block text-sm font-medium text-foreground/70 mb-1.5">Start from</label>
             <div className="flex flex-wrap gap-2">
@@ -1485,7 +1524,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                 ['library', 'Board library'],
                 ['template', 'Your templates'],
                 ['generate', 'Draw tasks'],
-              ] as const).map(([key, label]) => (
+              ] as const).filter(([key]) => mode !== 'territory' || key === 'blank' || key === 'template').map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
@@ -1509,7 +1548,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                       : 'border-card-border text-text-muted hover:border-gold/50'
                   }`}
                 >
-                  {label}
+                  {mode === 'territory' && key === 'blank' ? 'The starter map' : label}
                 </button>
               ))}
             </div>
@@ -1622,7 +1661,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                   <label className="block text-sm font-medium text-foreground/70 mb-1.5">Task rotation</label>
                   <Select
                     value={ladderRotation}
-                    onChange={(v) => setLadderRotation(v as 'interval' | 'bounty' | 'rotating')}
+                    onChange={(v) => setLadderRotation(v as RevealPolicy)}
                     ariaLabel="Task rotation"
                     options={[
                       { value: 'interval', label: 'Progressive — new tasks appear on a timer and stay open' },

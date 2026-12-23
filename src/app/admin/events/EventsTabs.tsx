@@ -2,6 +2,7 @@ import SectionHeader from '@/components/SectionHeader';
 import { verifyUser } from '@/lib/auth';
 import { redirectFor, type AdminAccess } from '@/lib/adminAccess';
 import { requireClan } from '@/lib/clanContext';
+import { getClanFeatures } from '@/lib/clanFeatures';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 
 /**
@@ -19,6 +20,7 @@ export default async function EventsTabs() {
     : null;
   const can = (href: string) => redirectFor(href, access) === null;
   const creator = isCreatorSpace(clan);
+  const features = await getClanFeatures(clan.id);
   return (
     <SectionHeader
       bare
@@ -28,6 +30,7 @@ export default async function EventsTabs() {
         // All events lists clan events and New event makes them, so this tab is only for someone who
         // cannot open All events (a moderator without authoring): the clan events page is theirs.
         { href: '/admin/clan-events', title: 'Clan events', blurb: '', show: !creator && can('/admin/clan-events') && !can('/admin/events') },
+        { href: '/admin/polls', title: 'Polls', blurb: '', show: !creator && features.on('weekly') && can('/admin/polls') },
         { href: '/admin/tile-library', title: 'Task library', blurb: '', show: can('/admin/tile-library') && session?.canEditTiles !== false },
       ]}
     />

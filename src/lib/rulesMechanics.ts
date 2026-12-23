@@ -168,7 +168,7 @@ export function mechanicsLines(
 
   if (!event.tilesRevealed) out.push(t.rules.notRevealed);
 
-  if (rules.lockout && rules.revealPolicy !== 'bounty') out.push(t.rules.lockout);
+  if (rules.lockout && !rules.snakes && rules.revealPolicy !== 'bounty') out.push(t.rules.lockout);
   if (rules.firstBonus > 0) {
     out.push(fmt(t.rules.firstBonus, { amount: code(`+${rules.firstBonus}`) }));
   }

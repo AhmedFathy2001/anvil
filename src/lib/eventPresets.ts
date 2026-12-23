@@ -1,5 +1,7 @@
 import type { EventMode } from './eventModes';
 import type { TileCsvRow } from './csvTiles';
+import type { EventRules } from './eventRules';
+import type { TeamPlacement } from './teamPlacement';
 
 // A ready-made starting point for a new event. A preset pre-fills the mode + size (and,
 // later, a starter tile pack via `tileLabels`) so a non-technical officer can go from
@@ -21,8 +23,18 @@ export interface EventPreset {
   custom?: boolean;
   /** DB id for a saved preset — enables the delete affordance. */
   id?: number;
+  /** A saved template's rules, parsed, to fill the form's own controls. The server applies the rest by `id`. */
+  rules?: EventRules | null;
+  /** How the saved event made its teams. Null on templates saved before this was kept. */
+  placement?: TeamPlacement | null;
+  teamCount?: number | null;
+  teamCap?: number | null;
+  /** One team per clan. */
+  perClan?: boolean;
   /** Full captured tile config for a saved preset (fed through the CSV import pipeline). */
   csv?: { rows: TileCsvRow[]; labels: string[] } | null;
+  /** The template keeps its tiles whole: the server writes them, so there are no rows to import. */
+  fullTiles?: boolean;
 }
 
 // Ready-made boards with real tiles live in the board library now (lib/libraryBoards) — the first

@@ -102,7 +102,8 @@ export function findBoardProblems(tiles: MisconfigTile[], opts: { pointsMode: bo
       case null:
       case undefined:
         // A "standard" tile with a tracked stat is a hiscores tile; without a goal it can't finish.
-        if (tile.trackedStat && !tile.statGoal) {
+        // One won by the most gained needs none: every bit counts until the end.
+        if (tile.trackedStat && !tile.statGoal && !tile.compete) {
           push('broken', 'A stat is tracked but no goal is set', 'Set the XP or kill count that finishes it.');
         }
         break;

@@ -5,6 +5,7 @@
 // and race links included, through lib/practice copyTiles) and its rules. Nothing is read back from
 // the copy and nothing is written to the source: no teams, entrants or progress come along.
 
+import { mapRuleTileIds } from '@/lib/rulesTileIds';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -38,11 +39,11 @@ export async function labSessionFromEvent(actorUserId: number, source: typeof ev
       .from(tiles)
       .where(and(eq(tiles.eventId, source.id), isNull(tiles.parentTileId)))
       .orderBy(asc(tiles.position), asc(tiles.id));
-    await copyTiles(tx, source, board.map((t) => t.id), eventId, 0, parseStamp(lab?.startDate ?? null) ?? Date.now());
+    const newIdOf = await copyTiles(tx, source, board.map((t) => t.id), eventId, 0, parseStamp(lab?.startDate ?? null) ?? Date.now());
     // The board's own shape and rules, not the lab format's defaults: those are what is being tested.
     await tx
       .update(events)
-      .set({ boardSize: source.boardSize, boardCols: source.boardCols, format: source.format, scoringMode: source.scoringMode, rules: source.rules, chatFeed: source.chatFeed })
+      .set({ boardSize: source.boardSize, boardCols: source.boardCols, format: source.format, scoringMode: source.scoringMode, rules: mapRuleTileIds(source.rules, (id) => newIdOf.get(id)), chatFeed: source.chatFeed })
       .where(eq(events.id, eventId));
   });
   return eventId;

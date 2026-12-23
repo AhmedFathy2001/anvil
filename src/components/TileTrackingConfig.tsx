@@ -129,6 +129,10 @@ interface Props {
    * canTurnIntoMission). A tile that already is one always shows its mission settings.
    */
   missionsAllowed?: boolean;
+  /** Tiles here can be contests (lib/eventAxes supportsContests). A tile that already is one keeps its settings. */
+  contestsAllowed?: boolean;
+  /** A tile here can go to the first team only (lib/eventAxes supportsFirstOnly). */
+  firstAllowed?: boolean;
   /**
    * Gp the clan coffer can actually cover right now. Passed only so the prize editor can say when a
    * mission is promising more than the pot holds — the board still drops either way.
@@ -690,6 +694,8 @@ function TileTrackingEditor({
   categorySuggestions,
   teamPlay = true,
   missionsAllowed = false,
+  contestsAllowed = true,
+  firstAllowed = true,
   cofferAvailable = null,
   prizeCoffer = null,
   asPart = false,
@@ -4287,7 +4293,10 @@ function TileTrackingEditor({
     const competeKind = competeKindOf(derived, frozenKillSource === 'hiscores');
     const fightKind = limitsApply(competeKind) ? competeKind : null;
     // A task library entry (onSave) doesn't keep first to finish: only a board tile can.
-    const winChoices = winChoicesFor(competeKind, { challenge, mission, noFirst: !!onSave });
+    // Where a contest would stall the board it isn't offered, except on a tile that already is one.
+    const noContest = !contestsAllowed && !mission && !initial.compete;
+    const noFirst = !!onSave || (!firstAllowed && !initial.firstOnly);
+    const winChoices = winChoicesFor(competeKind, { challenge, mission, noFirst, noContest });
     const fightContent = contentFor(derived.fightKind, conditions, timedActivity);
     const counts = countsFrom(f, derived);
     const soon = new Set(comingSoonNow);
@@ -4404,7 +4413,7 @@ function TileTrackingEditor({
 
             {!asPart && winChoices.length > 1 && (
               <EditorSection title="How it’s won" hint="“Just do it” is pass or fail. “First to finish” goes to one team. The rest rank teams against each other.">
-                {fightKind && (
+                {fightKind && !noContest && (
                   <QuickStart
                     tileType={fightKind}
                     run={kind === 'run'}
@@ -4433,7 +4442,8 @@ function TileTrackingEditor({
                   scoring={scoring}
                   challenge={challenge}
                   mission={mission}
-                  noFirst={!!onSave}
+                  noFirst={noFirst}
+                  noContest={noContest}
                   places={places}
                   onPlaces={setPlaces}
                   prize={prizeCoffer != null && !asPart ? placePrize : undefined}
@@ -4474,7 +4484,7 @@ function TileTrackingEditor({
               <div className="space-y-4 px-4 pb-4">
                 {categoryBlock}
                 {fightKind && (
-                  <FightAdvanced kind={fightKind} compete={compete} onCompete={setCompete} scoring={scoring} onScoring={setScoring} content={fightContent} gear={gearRules} onGear={setGearRules} disabled={locked} />
+                  <FightAdvanced noContest={noContest} kind={fightKind} compete={compete} onCompete={setCompete} scoring={scoring} onScoring={setScoring} content={fightContent} gear={gearRules} onGear={setGearRules} disabled={locked} />
                 )}
                 {iconBlock}
                 {/* Board tiles calibrate in the Balance panel (tiles/CalibrateTileDialog); a task library entry has none. */}

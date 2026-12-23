@@ -240,11 +240,15 @@ export async function evaluateCompletionGate(args: {
   // first-clear bonus in the set of rules that care who got here first.
   const mission: MissionRules | null = isMission ? parseTileMissionRules(tile.rules) : null;
   const reward = mission?.reward ?? null;
-  const claimCap = mission ? missionClaimCap(mission) : rules.lockout ? 1 : null;
+  // On Shortcuts and skulls every team that lands on a step has to finish its tile to roll again, so
+  // nothing there may be closed by another team getting to it first.
+  const shared = !!eventRules.snakes && !isMission;
+  const lockout = rules.lockout && !shared;
+  const claimCap = mission ? missionClaimCap(mission) : lockout ? 1 : null;
 
   // Only hit the DB when a rule actually cares who completed the tile before.
-  const firstOnly = !isMission && !!tile.firstOnly;
-  const needExisting = rules.lockout || firstOnly || rules.firstBonus > 0 || reward != null || claimCap != null;
+  const firstOnly = !isMission && !shared && !!tile.firstOnly;
+  const needExisting = lockout || firstOnly || rules.firstBonus > 0 || reward != null || claimCap != null;
   let existing: { teamId: number }[] = [];
   if (needExisting) {
     existing = await db
@@ -253,9 +257,9 @@ export async function evaluateCompletionGate(args: {
       .where(eq(completions.tileId, tile.id));
   }
   // First to finish (lib/firstToFinish): this one tile goes to the first team that finishes it.
-  const taken = firstToFinishRefusal(tile, existing.map((c) => c.teamId), teamId);
+  const taken = shared ? null : firstToFinishRefusal(tile, existing.map((c) => c.teamId), teamId);
   if (taken) return { allowed: false, reason: taken, awardedPoints: null, bounty, rules };
-  if (rules.lockout && existing.some((c) => c.teamId !== teamId)) {
+  if (lockout && existing.some((c) => c.teamId !== teamId)) {
     return {
       allowed: false,
       reason: 'Another team completed this tile first — it is locked.',

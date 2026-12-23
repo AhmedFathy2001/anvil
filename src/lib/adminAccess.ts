@@ -85,6 +85,8 @@ const MODERATOR_PATHS = [
   '/admin/schedule',
   // Clan events (a mass, a hangout): scheduling them is the same job as the calendar they sit on.
   '/admin/clan-events',
+  // Voting on the next competition: whoever may schedule one may let the clan pick it.
+  '/admin/polls',
   '/admin/verifications',
   '/admin/fees',
   // Money: the coffer and every board's fees on one page. Same tier and same MONEY_PATHS rule as both.

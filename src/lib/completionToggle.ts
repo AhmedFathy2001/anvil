@@ -4,6 +4,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '@/db';
 import { completions, events, teams, tiles } from '@/db/schema';
 import { notifyTeamWin, notifyTileCompletion } from '@/lib/discord';
+import { isCompeteMeasure } from '@/lib/competeRules';
 import { evaluateCompletionGate } from '@/lib/completionGate';
 import { handleBountyClaim, reopenBountyTileIfUnclaimed } from '@/lib/revealEngine';
 import { afterPartCompletion } from '@/lib/comboCompletion';
@@ -37,6 +38,18 @@ export async function toggleCompletion(args: {
   // A combo (lib/combo) completes from its parts — only an admin can force it either way.
   if (tile.tileType === 'combo' && !isAdmin) {
     return NextResponse.json({ error: 'A combo completes from its parts, not a manual toggle' }, { status: 400 });
+  }
+
+  // A contest is won when the event ends, by the results, and the settle (lib/competeSettle) removes any
+  // other team's mark: one made by hand now would be gone at the end. Removing an old one stays possible.
+  if (isCompeteMeasure(tile.compete)) {
+    const marked = await db.query.completions.findFirst({ where: and(eq(completions.teamId, teamId), eq(completions.tileId, tileId)) });
+    if (!marked && !event.endNotified) {
+      return NextResponse.json(
+        { error: 'This tile is a contest: the best result wins it when the event ends, so it can’t be marked by hand. To change who leads, add or correct a result on the tile.' },
+        { status: 400 },
+      );
+    }
   }
 
   // Drop tiles: only admin can force-toggle; captains/players use submissions

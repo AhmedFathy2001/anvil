@@ -10,7 +10,6 @@
 export type FeatureKey =
   | 'weekly'
   | 'poolFormats'
-  | 'missions'
   | 'survey'
   | 'fees'
   | 'coffer'
@@ -33,7 +32,6 @@ export interface FeatureDef {
 export const FEATURES: readonly FeatureDef[] = [
   { key: 'weekly', group: 'Events', name: 'Skill & Boss of the Week', what: 'Week-long competitions the whole roster is entered in automatically.', guide: '/guide/clan#first', offForNewClans: false },
   { key: 'poolFormats', group: 'Events', name: 'Surprise-task formats', what: 'Showdown, Lucky draw, Bounty hunt and Ladder in the New event picker.', guide: '/guide/formats', offForNewClans: true },
-  { key: 'missions', group: 'Events', name: 'Missions', what: 'Extra tasks you announce in the middle of an event, for bonus points.', guide: '/guide/admin#launch', offForNewClans: true },
   { key: 'survey', group: 'Events', name: 'Post-event survey', what: 'Ask players what they thought once an event ends.', guide: '/guide/admin#after', offForNewClans: true },
   { key: 'fees', group: 'Money', name: 'Sign-up fees', what: 'Charge gp to join an event and keep track of who has paid.', guide: '/guide/fees', offForNewClans: false },
   { key: 'coffer', group: 'Money', name: 'Clan coffer', what: 'A record of the clan’s gp: donations in, prizes out.', guide: '/guide/coffer', offForNewClans: true },
