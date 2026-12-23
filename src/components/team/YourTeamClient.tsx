@@ -10,7 +10,7 @@ import LocalTime from '@/components/LocalTime';
 import { useRefreshCountdown } from '@/hooks/useCountdown';
 import { ErrorBanner } from '@/components/BoardSkeleton';
 import { isPointsMode } from '@/lib/utils';
-import { scoreTeam } from '@/lib/boardScoring';
+import { scoreTeam, type ModeBonus } from '@/lib/boardScoring';
 import { tierBonusOnlyRules } from '@/lib/eventRules';
 import Input from '@/components/Input';
 import { computeMemberBreakdown, topMember, rollupByOwner } from '@/lib/memberBreakdown';
@@ -38,6 +38,8 @@ interface Props {
   myPlayerId: number | null;
   myPlayerName: string | null;
   tierBands?: TierBand[];
+  /** A game mode's points for this team (lib/gameModes/scores modeBonusFor), worked out on the server. */
+  modeBonus?: ModeBonus | null;
   /** The tiles aren't out yet: they never reach this component, so there is no progress to show. */
   boardHidden?: boolean;
   /** The draft, the fleet, the roster tools: what this viewer has to do for the team, under its name. */
@@ -63,6 +65,7 @@ export default function YourTeamClient({
   myPlayerId,
   myPlayerName,
   tierBands = DEFAULT_TIER_BANDS,
+  modeBonus = null,
   boardHidden = false,
   tools = null,
   shape = null,
@@ -237,8 +240,8 @@ export default function YourTeamClient({
   // One shared scorer (lib/boardScoring) across every surface, so My Team can't quietly disagree
   // with the scoreboard about what this team has.
   const score = useMemo(
-    () => scoreTeam({ scoringMode: event.scoringMode, rules: tierBonusOnlyRules(event.rules), tiles, completions, teamId: team.id, tierBands }),
-    [event.scoringMode, event.rules, tiles, completions, team.id, tierBands],
+    () => scoreTeam({ scoringMode: event.scoringMode, rules: tierBonusOnlyRules(event.rules), tiles, completions, teamId: team.id, tierBands, modeBonus }),
+    [event.scoringMode, event.rules, tiles, completions, team.id, tierBands, modeBonus],
   );
   const completed = score.score;
   const total = score.total;

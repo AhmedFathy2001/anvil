@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { hubKind } from '@/lib/hubKinds';
+import { HUB_KINDS, hubKind } from '@/lib/hubKinds';
 import type { CalendarItem } from '@/lib/eventsCalendar';
 import ClanLink from '@/components/ClanLink';
 
@@ -132,7 +132,7 @@ export default function SeasonCalendar({
       laneFor('Boards', (i) => !i.clanEvent && hubKind(i.kind).group === 'boards'),
       laneFor('Skill', (i) => i.kind === 'sotw'),
       laneFor('Boss', (i) => i.kind === 'botw'),
-      laneFor('Other', (i) => !i.clanEvent && (i.kind === 'eff' || i.kind === 'hunt')),
+      laneFor('Other', (i) => !i.clanEvent && (i.kind === 'eff' || i.kind === 'hunt' || i.kind === 'rush')),
       laneFor('Clan events', (i) => !!i.clanEvent),
     ].filter((l) => l.rows.length > 0);
 
@@ -257,8 +257,9 @@ export default function SeasonCalendar({
         </div>
 
         <div className="mt-4 flex min-w-[620px] flex-wrap gap-x-3 gap-y-1.5 text-[11px] text-text-muted">
-          {['classic', 'leagues', 'race', 'showdown', 'luckydraw', 'bounty', 'ladder', 'sotw', 'botw', 'eff', 'hunt'].map((k) => {
-            const meta = hubKind(k as CalendarItem['kind']);
+          {/* Only the kinds on this calendar: there are too many to list them all. */}
+          {HUB_KINDS.filter((k) => items.some((i) => !i.clanEvent && i.kind === k.key)).map((meta) => {
+            const k = meta.key;
             return (
               <span key={k} className="inline-flex items-center gap-1.5">
                 <span aria-hidden className="h-2 w-2 rounded-sm" style={{ background: meta.accent }} />

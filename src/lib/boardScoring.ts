@@ -94,6 +94,16 @@ export interface ModeBonus {
   byTeam: Record<number, number>;
 }
 
+/**
+ * Teams in the order a game mode placed them (lib/gameModes/scores gameModeEndOrder); a team the mode
+ * doesn't know goes last. No order = the rows as they came.
+ */
+export function inModeOrder<T extends { teamId: number }>(rows: readonly T[], order: readonly number[] | null | undefined): T[] {
+  if (!order?.length) return [...rows];
+  const at = new Map(order.map((id, i) => [id, i]));
+  return [...rows].sort((a, b) => (at.get(a.teamId) ?? Infinity) - (at.get(b.teamId) ?? Infinity) || 0);
+}
+
 /** One tier's bonus as a team stands on it: "3 of 5 Elite done, +100 when finished". */
 export interface TierBonusLine {
   key: string;

@@ -277,6 +277,8 @@ export interface RaceEntry {
   value: number;
   /** The viewer's own entry (their character, or their team). */
   mine: boolean;
+  /** A place the event decides itself (elimination, shortcuts and skulls), whatever the points say. */
+  place?: number;
 }
 
 export interface RaceRow {
@@ -295,10 +297,10 @@ export interface RaceRow {
  * the top rows (a row of zeroes says nothing) but the viewer's own row shows even at zero.
  */
 export function raceRows(entries: readonly RaceEntry[], top = 4): RaceRow[] {
-  const sorted = [...entries].sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
-  const max = Math.max(sorted[0]?.value ?? 0, 1);
+  const sorted = [...entries].sort((a, b) => (a.place ?? 0) - (b.place ?? 0) || b.value - a.value || a.name.localeCompare(b.name));
+  const max = Math.max(1, ...sorted.map((e) => e.value));
   const ranked = sorted.map((e) => ({
-    rank: sorted.filter((o) => o.value > e.value).length + 1,
+    rank: e.place ?? sorted.filter((o) => o.value > e.value).length + 1,
     name: e.name,
     value: e.value,
     pct: Math.max(0, Math.min(100, Math.round((e.value / max) * 100))),
@@ -317,6 +319,8 @@ export function raceNote(rows: readonly RaceRow[], all: readonly RaceEntry[], un
   const mine = rows.find((r) => r.mine);
   if (!mine) return null;
   if (mine.rank === 1) return mine.value > 0 ? 'You’re in front.' : null;
+  // Placed by the event itself: a points gap would not say how to climb.
+  if (all.some((e) => e.place != null)) return null;
   const above = [...all].filter((e) => e.value > mine.value).sort((a, b) => a.value - b.value)[0];
   if (!above) return null;
   const gap = above.value - mine.value;

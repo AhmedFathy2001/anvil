@@ -26,7 +26,7 @@ function weeklyValue(w: HomeWeekly, value: number): string {
   return `${short(value)} ${w.type === 'skill' ? 'XP' : 'KC'}`;
 }
 
-const kindOf = (w: HomeWeekly): HubKind => (w.hunt ? 'hunt' : ((WEEK_KIND[w.type] ?? 'sotw') as HubKind));
+const kindOf = (w: HomeWeekly): HubKind => (w.rush ? 'rush' : w.hunt ? 'hunt' : ((WEEK_KIND[w.type] ?? 'sotw') as HubKind));
 
 const endsText = (iso: string | null) => {
   const t = stampMs(iso);

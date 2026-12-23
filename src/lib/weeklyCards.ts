@@ -26,7 +26,7 @@ import { huntStandings } from '@/lib/itemHuntDb';
  * the hub draws it.
  */
 
-export type WeeklyKind = 'sotw' | 'botw' | 'eff' | 'hunt';
+export type WeeklyKind = 'sotw' | 'botw' | 'eff' | 'hunt' | 'rush';
 
 export interface WeeklyCard {
   id: number;
@@ -69,6 +69,12 @@ export interface LoadWeeklyCardsOptions {
 }
 
 const KIND: Record<string, WeeklyKind> = { skill: 'sotw', boss: 'botw', efficiency: 'eff', hunt: 'hunt' };
+
+/** The hub's name for a weekly: a Boss Rush is stored as a hunt, but nobody calls it an item hunt. */
+export function weeklyKindOf(c: { type: string; hunt?: string | null }): WeeklyKind {
+  if (c.type === 'hunt' && parseHunt(c.hunt)?.rule === 'rush') return 'rush';
+  return KIND[c.type] ?? 'sotw';
+}
 
 function metricLabel(type: string, metric: string): string {
   if (type === 'skill') return skillMetricLabel(metric) || metric;
@@ -284,7 +290,7 @@ export async function loadWeeklyCards(
     const hunt = c.type === 'hunt' ? parseHunt(c.hunt) : null;
     return {
       id: c.id,
-      kind: KIND[c.type] ?? 'sotw',
+      kind: weeklyKindOf(c),
       name: c.title,
       // "Uncut onyx from Zulrah · most by the end": a hunt's card names its rule too.
       metricLabel: c.type === 'hunt' ? huntLine(hunt, c.metric) : runLabel(c) ?? metricLabel(c.type, c.metric),
@@ -293,7 +299,8 @@ export async function loadWeeklyCards(
       startDate: c.startDate,
       endDate: c.endDate,
       entrants: unreadable.has(c.id) ? 0 : entrants.get(c.id) ?? 0,
-      unit: runUnit(c) ?? unitFor(c.type),
+      // A points hunt and a Boss Rush are won on points; the rest of the hunts on drops.
+      unit: hunt && (hunt.rule === 'points' || hunt.rule === 'rush') ? 'pts' : runUnit(c) ?? unitFor(c.type),
       top: !unreadable.has(c.id) && leader && leader.gained > 0 ? { rsn: leader.rsn, value: leader.gained, tied: leader.tied } : null,
       days: unreadable.has(c.id) ? [] : shapeFor.get(c.id) ?? [],
       hostName: hosts.get(c.clanId)?.name ?? null,

@@ -269,7 +269,7 @@ export async function liveRace(
     return {
       href: `/weekly/${w.id}`,
       name: w.title,
-      kind: hubKind(w.hunt ? 'hunt' : WEEK_KIND[w.type] ?? 'sotw').label,
+      kind: hubKind(w.rush ? 'rush' : w.hunt ? 'hunt' : WEEK_KIND[w.type] ?? 'sotw').label,
       endDate: w.endDate,
       entrants: w.entrants,
       unit,
@@ -285,7 +285,7 @@ export async function liveRace(
   const names = ids.length ? await db.select({ id: teams.id, name: teams.name }).from(teams).where(inArray(teams.id, ids)) : [];
   const nameOf = new Map(names.map((n) => [n.id, n.name]));
   const mineIds = new Set(visitor ? [] : viewer?.boards.get(e.id)?.teamIds ?? []);
-  const entries: RaceEntry[] = ranking.scores.map((s) => ({ name: nameOf.get(s.teamId) ?? 'A team', value: s.value, mine: mineIds.has(s.teamId) }));
+  const entries: RaceEntry[] = ranking.scores.map((s) => ({ name: nameOf.get(s.teamId) ?? 'A team', value: s.value, mine: mineIds.has(s.teamId), place: s.place }));
   const unit = e.top?.unit ?? 'pts';
   const rows = raceRows(entries, visitor ? 5 : 4);
   return {

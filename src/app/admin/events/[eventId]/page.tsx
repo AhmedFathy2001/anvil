@@ -15,7 +15,7 @@ import { boardModesForSession } from '@/lib/eventStaffTabs';
 import OverviewClient from './OverviewClient';
 import EventArchiveCard from './EventArchiveCard';
 import { gameModeOf } from '@/lib/gameModes/rules';
-import { modeBonusFor } from '@/lib/gameModes/engine';
+import { modeBonusFor } from '@/lib/gameModes/scores';
 import { packCompletions } from '@/lib/completionWire';
 import { hasRevealPolicy, nextRevealAt, parseEventRules } from '@/lib/eventRules';
 import { getTierBands } from '@/lib/pluginConfig';

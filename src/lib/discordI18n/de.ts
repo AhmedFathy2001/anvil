@@ -64,6 +64,27 @@ const de: PartialDiscordDict = {
     scoringPoints:
       '• **Wertung** — jedes Feld ist seine eigenen Punkte wert; die Teampunktzahl ist die Summe des Geschafften.',
     scoringTiles: '• **Wertung** — ein Punkt pro Feld; die Teampunktzahl ist, wie viele geschafft wurden.',
+    modeBattleship:
+      '• **Schiffe versenken** — jedes Team versteckt eine Flotte unter dem Brett. Wenn euer Team ein gewähltes Feld abschließt, wird auf dieses Feld im Brett jedes Gegners geschossen.',
+    modeBattleshipEvery:
+      '• **Schiffe versenken** — jedes Team versteckt eine Flotte unter dem Brett. Jedes abgeschlossene Feld schießt auf dieses Feld im Brett jedes Gegners.',
+    modeBattleshipPoints:
+      '• **Treffer** — ein Treffer bringt dir {hit} Punkte, und ein versenktes Schiff bringt zusätzlich {sink}.',
+    modeBattleshipEnd: '• **Vorzeitiges Ende** — das Event endet, sobald nur noch eine Flotte schwimmt.',
+    modeTerritory:
+      '• **Gebietskrieg** — jede Region der Karte ist eine Herausforderung. Das beste Ergebnis hält die Region, und jede Region, die ihr haltet, bringt jede Stunde Punkte.',
+    modeTerritoryAdjacent: '• **Angriff** — ihr könnt nur Regionen erobern, die an schon gehaltene grenzen.',
+    modeTerritoryArea: '• **Zonen** — wenn ihr alle Regionen einer Zone haltet, gibt es {n} pro Stunde.',
+    modeElimination:
+      '• **Ausscheidung** — jede Runde dauert {hours} Stunden und öffnet eigene Felder. Nur was ihr in dieser Runde erzielt, zählt, und die schwächsten Teams scheiden am Ende aus.',
+    modeEliminationJoin:
+      '• **Ausgeschieden** — du spielst weiter: du trittst einem der schwächsten verbliebenen Teams bei.',
+    modeEliminationDraft:
+      '• **Ausgeschieden** — du spielst weiter: die verbliebenen Kapitäne wählen dich für ihre Teams aus.',
+    modeEliminationOut: '• **Ausgeschieden** — euer Team pausiert für den Rest, behält aber seine Platzierung.',
+    modeSnakes:
+      '• **Abkürzungen und Totenköpfe** — jeder Schritt auf dem Weg ist ein Feld. Schließ das Feld ab, auf dem du stehst, und der Würfel bewegt dich weiter. Abkürzungen bringen dich vor, Totenköpfe werfen dich zurück.',
+    modeSnakesFinish: '• **Sieg** — das erste Team im Ziel gewinnt.',
     tileRace:
       '• **Feldrennen** — das Brett ist eine feste Strecke. Ihr rückt darauf vor; euer weitestes Feld ist eure Position.',
     raceEase:

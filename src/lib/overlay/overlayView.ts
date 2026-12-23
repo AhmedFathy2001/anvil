@@ -140,6 +140,8 @@ export interface StandingsRowIn {
   total: number;
   unit: string;
   pct: number;
+  /** A place the event decides itself, in place of the score's. */
+  place?: number;
 }
 
 export interface StandingsRowOut {
@@ -174,15 +176,15 @@ export function curtainNotice(c: OverlayCurtain): string {
 /** Ranked teams, or the curtain's notice. Ties share a rank. */
 export function standingsPayload(rows: StandingsRowIn[], curtain: OverlayCurtain, limit: number): StandingsPayload {
   if (curtain.hidden) return { notice: curtainNotice(curtain) };
-  const sorted = [...rows].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  // Rows come best first (lib/statStandings): a game mode or a race isn't placed by points.
   const out: StandingsRowOut[] = [];
   let rank = 0;
   let prev: number | null = null;
-  sorted.forEach((r, i) => {
+  rows.forEach((r, i) => {
     if (prev === null || r.score !== prev) rank = i + 1;
     prev = r.score;
     out.push({
-      rank,
+      rank: r.place ?? rank,
       name: r.name,
       color: safeColor(r.color, i),
       score: r.score,

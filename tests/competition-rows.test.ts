@@ -335,3 +335,11 @@ test('the clan home counts what the viewer is in the way the events page does, a
   assert.equal(youreInNote({ events: 2, competitions: 0 }, { events: 0, competitions: 0 }), '2 events');
   assert.equal(youreInNote({ events: 0, competitions: 1 }, { events: 1, competitions: 0 }), '1 event and 1 competition · 1 event shown above');
 });
+
+test('a Boss Rush counts points, and a mode that places its teams keeps its places', () => {
+  assert.equal(weeklyValueText('pts', 1240), '1,240 pts');
+  const viewer = { teamNames: ['Red'], signedUp: true, teamIds: [1] };
+  // Red has more points, but the road (or the cut) put it second.
+  const ranking = { teams: 2, scores: [{ teamId: 2, value: 3, place: 1 }, { teamId: 1, value: 9, place: 2 }] };
+  assert.equal(boardPlaceWords(viewer, ranking), '2nd of 2');
+});

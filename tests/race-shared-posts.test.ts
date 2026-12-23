@@ -280,13 +280,13 @@ const opts: RacePageOpts = {
   teams: { a: 'load', v: 'teams', args: {} }, reload: { a: 'load', v: 'home', args: {} }, pick: { event: '0', home: 'board' },
 };
 
-test('the locked step node: "Step 4 · Locked · 5 tiles", no name, no icon, nothing to open', () => {
+test('the locked step node: "Step 4, Locked, 5 tiles", no name, no icon, nothing to open', () => {
   const n = lockedStop('Step 4', 5) as { t: string; dot: string; on?: unknown };
   assert.equal(n.t, 'step');
   assert.equal(n.dot, 'lock');
   assert.equal(n.on, undefined);
-  assert.deepEqual(texts(n), ['Step 4', 'Locked · 5 tiles']);
-  assert.deepEqual(texts(lockedStop('Finish', 1, true)), ['Finish', 'Locked · 1 tile']);
+  assert.deepEqual(texts(n), ['Step 4', 'Locked, 5 tiles']);
+  assert.deepEqual(texts(lockedStop('Finish', 1, true)), ['Finish', 'Locked, 1 tile']);
   assert.equal((lockedStop('Finish', 1, true) as { dot: string }).dot, 'end');
 });
 
@@ -295,8 +295,8 @@ test('a hidden race on the panel: steps not unlocked show as locked with their t
   const s = texts(main);
   // Step 3 (the viewer stands on it: its tile is open) keeps its name; step 4, the finish, is locked.
   const steps = walk(main).filter((x) => x.t === 'step');
-  const lockedRows = steps.filter((x) => texts(x).some((t) => t.startsWith('Locked · ')));
-  assert.deepEqual(lockedRows.map((x) => texts(x)), [['Finish', 'Locked · 1 tile']]);
+  const lockedRows = steps.filter((x) => texts(x).some((t) => t.startsWith('Locked, ')));
+  assert.deepEqual(lockedRows.map((x) => texts(x)), [['Finish', 'Locked, 1 tile']]);
   assert.ok(lockedRows.every((x) => x.on === undefined));
   // No hidden tile's name anywhere on the page, and no "Locked tile" placeholder rows on the track.
   for (const name of ['Zulrah unique', 'Chambers of Xeric']) assert.ok(!s.some((t) => t.includes(name)), name);
@@ -315,12 +315,12 @@ test('a viewer two steps from a hidden step sees each locked step with its count
   b.tiles = b.tiles.map((t) => (t.tileId === 1 ? { ...t, label: 'Wintertodt crate', raceHidden: undefined, raceState: 'open', complete: false } : { ...maskRaceTile({ id: t.tileId as number, label: 'x', ...t }), tileId: t.tileId, raceState: 'ahead' }));
   const main = (racePageUi(b as unknown as Board, opts) as { panes: Record<string, Node> }).panes.main;
   const locked = walk(main).filter((x) => x.t === 'step').map((x) => texts(x)).filter((t) => t[1]?.startsWith('Locked'));
-  assert.deepEqual(locked, [['Step 2', 'Locked · 2 tiles'], ['Step 3', 'Locked · 5 tiles'], ['Finish', 'Locked · 1 tile']]);
+  assert.deepEqual(locked, [['Step 2', 'Locked, 2 tiles'], ['Step 3', 'Locked, 5 tiles'], ['Finish', 'Locked, 1 tile']]);
 });
 
 test('unlocked steps keep the existing look (no lock rows on an open board)', () => {
   const main = (racePageUi(hiddenBoard(false), opts) as { panes: Record<string, Node> }).panes.main;
-  assert.ok(!texts(main).some((t) => t.startsWith('Locked · ')));
+  assert.ok(!texts(main).some((t) => t.startsWith('Locked, ')));
 });
 
 // Keep the type import honest: every step kind has words.

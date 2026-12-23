@@ -2,7 +2,7 @@ import { parseStamp } from '@/lib/dbTime';
 import { eventTypeOpen } from '@/lib/eventTypeRollout';
 import { EVENT_TYPE_HELD_ERROR, formatKeyForBoard } from '@/lib/eventTypeRolloutRules';
 import { isGoalsHost } from '@/lib/goalBoardRules';
-import { modeBonusFor } from '@/lib/gameModes/engine';
+import { getTeamStandings } from '@/lib/statStandings';
 import { eventHasStarted } from '@/lib/completionGate';
 import { settleCompeteTiles, unsettleCompeteTiles } from '@/lib/competeSettle';
 import { notifyBoardPeople } from '@/lib/pushNotify';
@@ -191,42 +191,17 @@ export async function PATCH(
     await settleCompeteTiles(id).catch((err) => console.warn('[events] compete settle failed', err));
 
     // Compute standings for Discord notification
-    const eventTeams = await db.select().from(teams).where(eq(teams.eventId, id));
-    // Board cells only — combo parts (lib/combo) never score.
-    const eventTiles = await db.select().from(tiles).where(eventBoardTiles(id));
-    const eventTileIds = eventTiles.map(t => t.id);
-    const eventCompletions = eventTileIds.length > 0
-      ? await db.select().from(completions).where(inArray(completions.tileId, eventTileIds))
-      : [];
-
-    // Points-scoring events tally summed point weights of non-optional tiles;
-    // classic events tally raw completed-tile counts. Mirrors eventLifecycle: frozen
-    // awardedPoints win over live weights, and only revealed tiles count in the total.
-    const forceEndRules = parseEventRules(event.rules);
-    const pointsMode = event.scoringMode === 'points';
-    const scoredTiles = visibleTiles(forceEndRules, eventTiles).filter(t => !t.optional);
-    const weightById = new Map(scoredTiles.map(t => [t.id, pointsMode ? (t.points ?? 0) : 1]));
-    const totalScore = scoredTiles.reduce((sum, t) => sum + (pointsMode ? (t.points ?? 0) : 1), 0);
-
-    // A game mode's own points (lib/gameModes): battleship hits and sinks, territory regions held.
-    const forceEndBonus = await modeBonusFor(event.id, forceEndRules);
-    const standings = eventTeams.map(team => {
-      const teamScore = (forceEndBonus?.byTeam[team.id] ?? 0) + eventCompletions
-        .filter(c => c.teamId === team.id && weightById.has(c.tileId))
-        .reduce(
-          (sum, c) => sum + (pointsMode && c.awardedPoints != null ? c.awardedPoints : weightById.get(c.tileId) || 0),
-          0,
-        );
-      return { teamName: team.name, tilesCompleted: teamScore };
-    });
+    // Final standings exactly as the payouts below read them (lib/statStandings): bonus points, a
+    // game mode's placings and a race's order included.
+    const finalStandings = await getTeamStandings(event.id, event.scoringMode ?? 'tiles');
 
     notifyEventForceEnd({
       clanId: clan.id,
       eventId: event.id,
       eventName: event.name,
-      standings,
-      totalTiles: pointsMode ? totalScore : scoredTiles.length,
-      unit: pointsMode ? 'pts' : 'tiles',
+      standings: finalStandings.map((t) => ({ teamName: t.name, tilesCompleted: t.score })),
+      totalTiles: finalStandings[0]?.total ?? 0,
+      unit: finalStandings[0]?.unit === 'pts' ? 'pts' : 'tiles',
     }).catch(() => {});
 
     // Auto-build payouts from the configured prize structure + final standings (no-op if no
