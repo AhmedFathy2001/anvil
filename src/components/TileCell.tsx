@@ -63,6 +63,9 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
   const hasStatProgress = statProgress && statProgress.current > 0 && !isCompleted;
   // A COMBO with its parts' progress: a segmented bar (one segment per part), and on roomy cells a
   // short "1 of 2 parts" line. Phones and 5x5 / 7x7 boards keep to the bar; the hover card lists the parts.
+  // "0/1" says nothing the unmarked tile doesn't: a single drop shows a count only once it has moved.
+  const dropCount = isDrop && progress && !isCompleted && (progress.required > 1 || !!hasPartialProgress || !!progress.text) ? progress : null;
+  const hasCount = !!dropCount || !!(statProgress && statProgress.goal > 0);
   const combo = tileType === 'combo' && progress?.combo && progress.combo.parts.length > 0 && !isCompleted ? progress.combo : null;
   const comboLine = combo && (size <= 4 || (expanded && size <= 5)) ? comboCellLine(combo) : null;
 
@@ -196,9 +199,9 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
       {icon && (
         <div className={cn(
           'flex-shrink-0',
-          size <= 3 ? 'w-10 h-10 sm:w-14 sm:h-14' : size <= 5 ? 'w-5 h-5 sm:w-10 sm:h-10' : 'w-6 h-6 sm:w-7 sm:h-7',
+          size <= 3 ? 'w-10 h-10 sm:w-16 sm:h-16' : size <= 5 ? 'w-5 h-5 sm:w-12 sm:h-12' : size <= 7 ? 'w-7 h-7 sm:w-10 sm:h-10' : 'w-6 h-6 sm:w-8 sm:h-8',
           // The count sits along the bottom of the cell; on a phone lift the picture clear of it.
-          size >= 6 && !isCompleted && ((isDrop && progress) || (statProgress && statProgress.goal > 0)) && 'max-sm:-translate-y-1.5',
+          size >= 6 && !isCompleted && hasCount && 'max-sm:-translate-y-1.5',
         )}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -206,7 +209,7 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
             alt=""
             className={cn(
               'w-full h-full object-contain drop-shadow-md',
-              isCompleted ? 'opacity-100' : size >= 6 ? 'opacity-90 sm:opacity-60' : 'opacity-60',
+              isCompleted ? 'opacity-100' : 'opacity-85',
             )}
             loading="lazy"
           />
@@ -218,13 +221,15 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
         className={cn(
           // Phones: at most two lines, anywhere-wrapping; the full name is in the tile dialog on tap.
           // A word too long for the tile breaks with a hyphen ("Void-waker"), not bare mid-word.
-          'leading-tight font-medium px-0.5 max-sm:line-clamp-2 max-sm:[overflow-wrap:anywhere] max-sm:[hyphens:auto]',
+          'leading-tight font-medium px-0.5 max-sm:[overflow-wrap:anywhere] max-sm:[hyphens:auto]',
+          // The picture, a two-line name and a count don't fit one small cell: then one line of name.
+          !combo && hasCount && !isCompleted && icon && size >= 4 ? 'max-sm:line-clamp-1' : 'max-sm:line-clamp-2',
           icon ? 'mt-0.5' : '',
           // Six or more across on a phone: the cell has room for the picture or a cut-off name, not both.
           // The name is still read out, and on the tile's own card one tap away.
           icon && size >= 6 ? 'max-sm:sr-only' : '',
           // Phones: the count under the name is 12px now; lift the name clear of it.
-          !combo && !isCompleted && ((isDrop && progress) || (statProgress && statProgress.goal > 0)) ? 'max-sm:mb-3.5' : '',
+          !combo && !isCompleted && hasCount ? (size >= 6 ? 'mb-3.5 sm:line-clamp-2' : 'max-sm:mb-3.5') : '',
           // A combo: two lines at most, lifted clear of its bar (and its parts line where shown).
           combo && 'line-clamp-2 [overflow-wrap:anywhere]',
           combo && (comboLine ? 'mb-2 sm:mb-5' : 'mb-2'),
@@ -260,18 +265,18 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
       )}
 
       {/* Drop tile progress indicator */}
-      {!combo && isDrop && progress && !isCompleted && (
+      {!combo && dropCount && (
         <div className="absolute bottom-0 left-0 right-0">
           <div className="flex items-center justify-center mb-0.5">
-            <span className="text-[12px] leading-none sm:text-[10px] sm:leading-normal text-yellow-400 font-medium" title={progress.note}>
-              {progress.text ?? `${progress.current}/${progress.required}`}
+            <span className="text-[12px] leading-none sm:text-[10px] sm:leading-normal text-yellow-400 font-medium" title={dropCount.note}>
+              {dropCount.text ?? `${dropCount.current}/${dropCount.required}`}
             </span>
           </div>
           <div className="h-1 bg-brown-dark/60 rounded-b-lg overflow-hidden">
             <div
               className="h-full transition-all duration-500"
               style={{
-                width: `${Math.min(100, (progress.current / progress.required) * 100)}%`,
+                width: `${Math.min(100, (dropCount.current / dropCount.required) * 100)}%`,
                 background: 'linear-gradient(90deg, #eab308cc, #eab308)',
               }}
             />

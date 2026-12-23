@@ -1,7 +1,7 @@
 'use client';
 
 import ScrollStrip from '@/components/ScrollStrip';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import ClanLink, { useClanPrefixValue, useClanRelativePath } from '@/components/ClanLink';
 import ActionMenu from '@/components/ActionMenu';
@@ -9,6 +9,7 @@ import type { EventTabsData } from '@/lib/eventTabs';
 import type { EventStaffTabs } from '@/lib/eventStaffTabs';
 import { isActive } from '@/components/shell/RailGroups';
 import { withClanPrefix } from '@/lib/clanScopedPaths';
+import { OPEN_RULES } from '@/components/eventFrame/HowItCounts';
 
 /** 'staff': a staff page of the event, where none of the players' tabs is the one open. */
 type Active = 'board' | 'team' | 'stats' | 'live' | 'chat' | 'staff';
@@ -43,6 +44,17 @@ export default function EventTabs({
   staff?: EventStaffTabs | null;
 }) {
   const [open, setOpen] = useState(rulesOpen);
+  const bar = useRef<HTMLDivElement>(null);
+  // "All the rules" in the How it counts line opens the panel up here.
+  useEffect(() => {
+    if (!rules) return;
+    const show = () => {
+      setOpen(true);
+      bar.current?.scrollIntoView({ block: 'start' });
+    };
+    window.addEventListener(OPEN_RULES, show);
+    return () => window.removeEventListener(OPEN_RULES, show);
+  }, [rules]);
   const here = useClanRelativePath();
   const prefix = useClanPrefixValue();
   const router = useRouter();
@@ -59,7 +71,7 @@ export default function EventTabs({
   const boardLit = active === 'staff' && !!board && [board.manage, board.edit].some((h) => h && h.split('?')[0] === here);
 
   return (
-    <div id={rules ? 'rules' : undefined} className="mb-6 scroll-mt-20">
+    <div ref={bar} id={rules ? 'rules' : undefined} className="mb-6 scroll-mt-20">
       {/* "More" sits outside the strip: inside it, it scrolled out of view and its menu was clipped. */}
       <div className="flex items-stretch border-b border-card-border">
       <ScrollStrip

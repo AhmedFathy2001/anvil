@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import TeamInvitePanel from '@/components/TeamInvitePanel';
 import { clanFetch } from '@/lib/clanFetch';
 import StartingStatsLine, { useStartingStatsPoll } from '@/components/StartingStatsLine';
@@ -122,8 +123,15 @@ export default function TeamManageClient({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<'roster' | 'requests' | 'proof' | 'fees' | 'payouts' | 'invites'>('roster');
-  const [open, setOpen] = useState(defaultOpen);
+  // `?manage=proof` (the captain's buttons on the event page) opens straight on that part.
+  const asked = useSearchParams().get('manage');
+  const askedTab = asked === 'roster' || asked === 'proof' || asked === 'fees' ? asked : null;
+  const [tab, setTab] = useState<'roster' | 'requests' | 'proof' | 'fees' | 'payouts' | 'invites'>(askedTab ?? 'roster');
+  const [open, setOpen] = useState(defaultOpen || askedTab != null);
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (askedTab) box.current?.scrollIntoView({ block: 'start' });
+  }, [askedTab]);
   const [invites, setInvites] = useState<{ mayMint: boolean; out: number }>({ mayMint: false, out: 0 });
 
   const load = useCallback(async () => {
@@ -390,7 +398,7 @@ export default function TeamManageClient({
     .join(', ');
 
   return (
-    <section className="border border-card-border rounded-xl bg-card-bg p-5">
+    <section ref={box} className="border border-card-border rounded-xl bg-card-bg p-5 scroll-mt-20">
       <button
         type="button"
         onClick={() => setOpen(!open)}

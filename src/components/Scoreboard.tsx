@@ -28,13 +28,15 @@ interface ScoreboardProps {
   ended?: boolean;
   /** A game mode's own line per team ("3 of 5 ships afloat, 4 hits"). */
   teamLines?: Record<number, string>;
+  /** Draw this team's board beside the standings (the page's team lens). Absent: no such board here. */
+  onSeeBoard?: (teamId: number) => void;
+  /** The viewer's own teams, tinted. */
+  mine?: number[];
 }
 
 const ZERO: TeamScore = { teamId: 0, boardScore: 0, bonusScore: 0, score: 0, total: 0, unit: 'tiles', pct: 0 };
 
-const MEDALS = ['🥇', '🥈', '🥉'];
-
-export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam, pointsMode, teamMvps, unranked = false, ended = false, teamLines }: ScoreboardProps) {
+export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam, pointsMode, teamMvps, unranked = false, ended = false, teamLines, onSeeBoard, mine = [] }: ScoreboardProps) {
   const scoreOf = (teamId: number) => scores.get(teamId) ?? ZERO;
   // Rank on total earned, mission bonus included — it's points the team actually holds.
   const sortedTeams = [...teams].sort((a, b) => scoreOf(b.id).score - scoreOf(a.id).score);
@@ -75,80 +77,65 @@ export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam,
                 : `level with ${above.name}`;
         const dropInfo = dropProgressByTeam?.get(team.id);
         const mvp = teamMvps?.[team.id] ?? null;
+        const isMine = mine.includes(team.id);
+        const href = `/events/${eventId}/teams/${team.id}`;
 
         return (
-          <ClanLink
+          <div
             key={team.id}
-            href={`/events/${eventId}/teams/${team.id}`}
-            className="block border rounded-xl p-4 transition-all duration-200 hover:scale-[1.01] hover:shadow-lg"
+            className="rounded-xl border px-3.5 py-3"
             style={{
-              borderColor: isLeading ? team.color + '60' : 'var(--card-border)',
-              backgroundColor: isLeading ? team.color + '08' : 'var(--card-bg)',
-              boxShadow: isLeading ? `0 0 20px ${team.color}15` : undefined,
+              borderColor: isMine || isLeading ? team.color + '80' : 'var(--card-border)',
+              backgroundColor: isMine ? team.color + '14' : 'var(--card-bg)',
             }}
           >
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-3 min-w-0">
-                {numbered && <span className="text-lg w-7 text-center shrink-0">
-                  {place <= 3 && completed > 0 ? MEDALS[place - 1] : (
-                    <span className="text-text-muted text-sm font-mono">#{place}</span>
-                  )}
-                </span>}
-                <div
-                  className="w-3.5 h-3.5 rounded-full ring-2 ring-offset-1 ring-offset-background ring-current shrink-0"
-                  style={{ backgroundColor: team.color, color: team.color }}
-                />
-                <span className="font-bold text-lg truncate">{team.name}</span>
-              </div>
-              <div className="text-right min-w-0">
-                <div className="whitespace-nowrap">
-                  <span className="text-xl font-bold" style={{ color: team.color }}>
-                    {completed}
+            <div className="flex items-start gap-2.5">
+              {numbered && (
+                <span className={`display w-7 shrink-0 text-2xl font-semibold leading-none ${place === 1 ? 'text-gold' : 'text-text-muted'}`}>{place}</span>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline gap-2">
+                  <span aria-hidden className="h-2.5 w-2.5 shrink-0 self-center rounded-full" style={{ backgroundColor: team.color }} />
+                  <ClanLink href={href} className="min-w-0 truncate text-[15px] font-semibold hover:underline" title={team.name}>{team.name}</ClanLink>
+                  <span className="ml-auto shrink-0 whitespace-nowrap">
+                    <span className="display text-xl font-semibold tabular-nums">{completed.toLocaleString()}</span>
+                    <span className="text-[13px] text-text-muted"> of {score.total.toLocaleString()}{pointsMode ? ' pts' : ''}</span>
                   </span>
-                  <span className="text-text-muted text-sm">/{score.total}{pointsMode ? ' pts' : ''}</span>
-                  {/* Missions are bonus: they're in the big number but not in the total, which reads
-                      as an error unless the extra is named. Shown only when there is one. */}
-                  {score.bonusScore > 0 && (
-                    <span title={bonusSources(score)} className="ml-1.5 text-[11px] rounded px-1.5 py-0.5 bg-purple-500/20 text-purple-200 border border-purple-400/30 align-middle">
-                      +{score.bonusScore} bonus
-                    </span>
-                  )}
                 </div>
-                <p className="text-xs text-text-muted">
-                  {tilesLeft} {pointsMode ? 'pts ' : ''}remaining
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-brown-dark">
+                  <div className="h-full rounded-full transition-all duration-700 ease-out" style={{ width: `${percentage}%`, backgroundColor: team.color }} />
+                </div>
+                <p className="mt-1.5 text-[13px] text-text-muted">
+                  {gapText ? `${gapText[0].toUpperCase()}${gapText.slice(1)}, ` : ''}
+                  {tilesLeft.toLocaleString()} {pointsMode ? 'pts ' : ''}remaining
                   {dropInfo && dropInfo.inProgress > 0 && (
-                    <span className="text-yellow-400">
-                      {' · '}{dropInfo.inProgress} drop{dropInfo.inProgress !== 1 ? 's' : ''} in progress
-                    </span>
+                    <span className="text-yellow-400">, {dropInfo.inProgress} drop{dropInfo.inProgress !== 1 ? 's' : ''} in progress</span>
                   )}
                 </p>
+                {/* Missions are bonus: they're in the big number but not in the total, which reads
+                    as an error unless the extra is named. Shown only when there is one. */}
+                {score.bonusScore > 0 && (
+                  <p title={bonusSources(score)} className="mt-0.5 text-[13px] text-purple-200">+{score.bonusScore} bonus</p>
+                )}
+                {teamLines?.[team.id] && <p className="mt-1 text-[13px] text-foreground/85">{teamLines[team.id]}</p>}
+                {mvp && (
+                  <p className="mt-0.5 text-[13px] text-text-muted">
+                    Top player: <span className="font-medium text-foreground">{mvp.name}</span>, {pointsMode ? `${mvp.points.toLocaleString()} pts` : `${mvp.tasks} tile${mvp.tasks !== 1 ? 's' : ''}`}
+                  </p>
+                )}
+                <div className="-mb-2 flex flex-wrap gap-x-5">
+                  {onSeeBoard && (
+                    <button type="button" onClick={() => onSeeBoard(team.id)} className="inline-flex min-h-10 items-center text-sm text-gold hover:underline" aria-label={`See ${team.name}'s board`}>
+                      See board
+                    </button>
+                  )}
+                  <ClanLink href={href} className="inline-flex min-h-10 items-center text-sm text-gold hover:underline" aria-label={`${team.name}'s team page`}>
+                    Team page
+                  </ClanLink>
+                </div>
               </div>
             </div>
-            <div className="w-full bg-brown-dark rounded-full h-3 overflow-hidden">
-              <div
-                className="h-full rounded-full transition-all duration-700 ease-out"
-                style={{
-                  width: `${percentage}%`,
-                  background: `linear-gradient(90deg, ${team.color}cc, ${team.color})`,
-                  boxShadow: percentage > 0 ? `0 0 8px ${team.color}60` : undefined,
-                }}
-              />
-            </div>
-            <div className="flex justify-between mt-1.5">
-              <span className="text-[11px] text-text-muted">{Math.round(percentage)}% complete{gapText ? ` · ${gapText}` : ''}</span>
-              <span className="text-[11px] text-text-muted">View board &rarr;</span>
-            </div>
-            {teamLines?.[team.id] && <p className="mt-1.5 text-xs text-foreground/85">{teamLines[team.id]}</p>}
-            {mvp && (
-              <div className="flex items-center gap-1.5 mt-2 pt-2 border-t border-card-border/60 text-[11px] text-text-muted">
-                <span aria-hidden>🏆</span>
-                <span className="text-gold/90 font-medium truncate min-w-0">{mvp.name}</span>
-                <span className="shrink-0 ml-auto">
-                  {pointsMode ? `${mvp.points.toLocaleString()} pts` : `${mvp.tasks} task${mvp.tasks !== 1 ? 's' : ''}`}
-                </span>
-              </div>
-            )}
-          </ClanLink>
+          </div>
         );
       })}
       {teams.length === 0 && (

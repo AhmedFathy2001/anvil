@@ -48,6 +48,8 @@ import { countPaidEntries, computePrizePool } from '@/lib/prizePool';
 import { eventPoolGp } from '@/lib/coffer';
 import { placementAmounts } from '@/lib/payouts';
 import EventHero from '@/components/EventHero';
+import { parseJsonArray } from '@/lib/tileKinds';
+import { bossScene, sceneForMetric, type Scene } from '@/lib/scenes';
 import StartProofCard from '@/components/StartProofCard';
 import { startProofState } from '@/lib/startProof';
 import EventLatest from '@/components/events/EventLatest';
@@ -403,15 +405,15 @@ export default async function EventScoreboardPage({
   // The viewer's own team(s) on any board shape: the tile dialog's "Submit proof" hand-off needs one,
   // and the players board's lens marks them (that one only on a players / many-teams board).
   let viewerTeamIds: number[] = [];
+  /** The viewer's own characters by team: "Playing as". */
+  const playingAs: Record<number, string[]> = {};
   if (session?.playerId != null) {
     const myAccountIds = new Set(
       (await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.playerId, session.playerId))).map((a) => a.id),
     );
-    viewerTeamIds = [...new Set(
-      eventPlayers
-        .filter((p) => p.teamId != null && (myPlayerIds.includes(p.id) || (p.accountId != null && myAccountIds.has(p.accountId))))
-        .map((p) => p.teamId!),
-    )];
+    const mine = eventPlayers.filter((p) => p.teamId != null && (myPlayerIds.includes(p.id) || (p.accountId != null && myAccountIds.has(p.accountId))));
+    for (const p of mine) (playingAs[p.teamId!] ??= []).push(p.name);
+    viewerTeamIds = [...new Set(mine.map((p) => p.teamId!))];
   }
   // What this viewer can do here for a team of their own: file proof, manage it, pick in the draft
   // (lib/teamSeats). A captain or a team's staff member who doesn't play still has a team to work on.
@@ -432,7 +434,9 @@ export default async function EventScoreboardPage({
   const boardNeedsPlugin = allTileRows.some(
     (t) => !isManualTile(t) && !['standard', 'skill', 'boss', 'combo'].includes(tileKindKey(t)),
   );
-  if (boardNeedsPlugin && myPlayerIds.length > 0 && startedAt <= Date.now() && !isEventEnded(event)) {
+  // A held start hasn't begun, whatever its start date says.
+  const heldStart = event.startHoldNotified === 1 && !event.startNotified;
+  if (boardNeedsPlugin && !heldStart && myPlayerIds.length > 0 && startedAt <= Date.now() && !isEventEnded(event)) {
     const pushes = await db
       .select({ at: accounts.liveStatsAt })
       .from(eventParticipants)
@@ -760,6 +764,19 @@ export default async function EventScoreboardPage({
     ? await eventStreamCount(event, { userId: session?.userId ?? null, insider: viewerIsClanInsider }).catch(() => 0)
     : 0;
   // Staff looking at the curtain (View as a member): where the real board is.
+  // Behind the header when the host has no banner: the first boss on the board. Not before the tiles
+  // are out, when it would give one away.
+  let heroScene: Scene | null = null;
+  if (!event.bannerUrl && event.tilesRevealed) {
+    for (const t of boardTiles) {
+      heroScene = t.statType === 'boss' ? sceneForMetric('boss', t.trackedStat) : t.tileType === 'kill' ? bossScene(parseJsonArray<string>(t.targetNpcs)[0]) : null;
+      if (heroScene) break;
+    }
+  }
+  // What is waiting on the staff, from their own tabs ("Proofs: 8 to check").
+  const staffJobs = (staffTabs?.tabs ?? [])
+    .filter((t) => t.attn && t.badge != null && t.badge !== 0 && t.badge !== '')
+    .map((t) => ({ label: `${t.label}: ${t.badge}`, href: t.href, waiting: true }));
   const staffBoardHref = staffTabs?.board
     ? staffTabs.board.edit && !staffTabs.board.editLocked
       ? staffTabs.board.edit
@@ -816,8 +833,9 @@ export default async function EventScoreboardPage({
         forceEndedAt={event.forceEndedAt}
         placementPrizes={placementPrizes}
         startProof={!!parseEventRules(event.rules).startProof}
-        startHeld={event.startHoldNotified === 1 && !event.startNotified}
+        startHeld={heldStart}
         solo={soloBoard || (isLadder && !ladderHasTeams)}
+        scene={heroScene}
       />
       {/* Players of this board streaming now (lib/liveStream): public streams, and this clan's own to people inside it. */}
       <BroadcastEntry href={`/events/${event.id}/broadcast`} streams={broadcastStreams} className="mb-3" />
@@ -980,7 +998,6 @@ export default async function EventScoreboardPage({
       {(showRecapCta || showSurveyCta) && (
         <div className="mb-6 rounded-xl border border-card-border bg-card-bg p-4 flex items-center justify-between gap-4 flex-wrap">
           <div className="min-w-0 flex items-center gap-3">
-            <span className="text-xl leading-none" aria-hidden>🏁</span>
             <div className="min-w-0">
               <p className="font-semibold">This event has ended</p>
               <p className="text-sm text-text-muted">
@@ -998,7 +1015,7 @@ export default async function EventScoreboardPage({
                 href={`/events/${id}/recap`}
                 className="text-sm font-semibold bg-gold/20 text-gold border border-gold/30 px-4 py-2 rounded-lg hover:bg-gold/30 transition-colors"
               >
-                🏆 See the recap →
+                See the recap
               </ClanLink>
             )}
             {showRecapCta && (
@@ -1006,7 +1023,7 @@ export default async function EventScoreboardPage({
                 href={`/events/${id}/wrapped`}
                 className="text-sm font-semibold bg-gold/20 text-gold border border-gold/30 px-4 py-2 rounded-lg hover:bg-gold/30 transition-colors"
               >
-                🎁 Your Wrapped card →
+                Your Wrapped card
               </ClanLink>
             )}
             {showSurveyCta && (
@@ -1062,10 +1079,9 @@ export default async function EventScoreboardPage({
             that stops being true the moment someone else claims one. */}
         {staffSeesCurtain && (
           <div className="mb-4 rounded-xl border border-gold/25 bg-gold/5 px-4 py-2.5 text-sm text-foreground/90">
-            <span aria-hidden className="mr-1.5">👁</span>
             Standings are hidden from players
             {staffCurtainAt ? <> until <LocalTime date={staffCurtainAt} /></> : ' until the event ends'}
-            <span className="text-text-muted"> — you see them because you&apos;re staff.</span>
+            <span className="text-text-muted">. You see them because you&apos;re staff.</span>
           </div>
         )}
         {/* A challenge event leads with every challenge's leaderboard (lib/eventModes 'challenge'). */}
@@ -1106,6 +1122,10 @@ export default async function EventScoreboardPage({
           myTeamIds={myTeamIds}
           proofTeamId={viewerTeamIds[0] ?? null}
           seats={seats}
+          playingAs={playingAs}
+          staffJobs={staffJobs}
+          hasFees={(event.signupFee ?? 0) > 0 || (event.guestSignupFee ?? 0) > 0}
+          hasRules={!!rulesFacts}
           signedIn={!!session?.userId}
         />}
         {/* A ladder has its own feed beside its standings. */}

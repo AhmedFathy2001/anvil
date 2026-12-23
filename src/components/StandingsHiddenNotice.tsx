@@ -18,7 +18,6 @@ export default function StandingsHiddenNotice({
   return (
     <div className={`rounded-xl border border-dashed border-gold/30 bg-gold/5 p-5 ${className}`}>
       <p className="flex items-center gap-2 font-semibold text-foreground">
-        <span aria-hidden>🙈</span>
         {curtain.mode === 'at-date' && curtain.revealAt ? (
           <span>
             Standings are hidden until <LocalTime date={curtain.revealAt} />

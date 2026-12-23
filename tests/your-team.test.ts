@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { closestToDone, lineNotes, ordinal, teamStanding } from '../src/lib/yourTeam.ts';
+import { closestToDone, leaderOf, lineNotes, ordinal, rivalOneAway, teamStanding } from '../src/lib/yourTeam.ts';
 
 const teams = [
   { id: 1, name: 'Blue' },
@@ -18,8 +18,10 @@ test('nobody has a place before anyone scores', () => {
   assert.equal(teamStanding(teams, scores({}), 2, false, true)?.gap, 'Nobody scored');
 });
 
-test('the leader alone is in the lead', () => {
-  assert.deepEqual(teamStanding(teams, scores({ 1: 4, 2: 6, 3: 1 }), 2, false), { place: '1st', of: 3, gap: 'In the lead' });
+test('the leader alone is told how far ahead, and of whom', () => {
+  assert.deepEqual(teamStanding(teams, scores({ 1: 4, 2: 6, 3: 1 }), 2, false), { place: '1st', of: 3, gap: '2 ahead of Blue' });
+  assert.equal(teamStanding(teams, scores({ 1: 4, 2: 6 }), 2, true)?.gap, '2 pts ahead of Blue');
+  assert.equal(teamStanding([teams[1]], scores({ 2: 6 }), 2, false)?.gap, 'In the lead');
 });
 
 test('level teams share a place and say so', () => {
@@ -62,4 +64,27 @@ test('a tile that finishes a line says so, even when it also helps another', () 
   ]);
   assert.equal(notes.get(7), 'Finishes column 3');
   assert.equal(notes.get(9), 'Row 2 needs this and one more');
+});
+
+const coloured = teams.map((t, i) => ({ ...t, color: `#00000${i}` }));
+
+test('a visitor sees who is in front, once somebody has scored', () => {
+  assert.equal(leaderOf(coloured, scores({}), 'teams'), null);
+  assert.equal(leaderOf(coloured.slice(0, 1), scores({ 1: 3 }), 'teams'), null);
+  assert.deepEqual(leaderOf(coloured, scores({ 1: 3, 2: 5 }), 'teams'), { name: 'Red', color: '#000001', score: 5, line: 'In the lead' });
+  assert.equal(leaderOf(coloured, scores({ 1: 3, 2: 5 }), 'teams', true)?.line, 'Finished first');
+  assert.deepEqual(leaderOf(coloured, scores({ 1: 5, 2: 5 }), 'teams'), { name: 'Blue and Red', color: null, score: 5, line: 'Level at the top' });
+  assert.equal(leaderOf(coloured, scores({ 1: 5, 2: 5, 3: 5 }), 'players')?.name, '3 players');
+});
+
+test('the rival to watch is the best placed one a single tile from a line', () => {
+  const line = { name: 'Row 1' };
+  assert.equal(rivalOneAway([{ name: 'Blue', score: 9, nearly: [{ line, missing: [1, 2] }] }]), null);
+  assert.deepEqual(
+    rivalOneAway([
+      { name: 'Gold', score: 2, nearly: [{ line, missing: [4] }] },
+      { name: 'Blue', score: 9, nearly: [{ line, missing: [1, 2] }, { line, missing: [7] }] },
+    ]),
+    { name: 'Blue', position: 7, line },
+  );
 });
