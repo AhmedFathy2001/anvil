@@ -117,7 +117,7 @@ export function memberStartFlow(f: MemberStartFacts): FlowView {
         return {
           title: 'Send your first proof',
           sentence:
-            'Most tiles count by themselves through the plugin; for one that needs a screenshot, the proof form is on your team page: open the tile there and upload it.',
+            'Most tiles count by themselves through the plugin; for one that needs a screenshot, open the tile on the event’s board and upload it there.',
           action: { kind: 'link', label: 'Open my team', href: f.teamHref ?? '/team' },
           guideHref: '/guide/plugin#bingo',
         };

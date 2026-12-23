@@ -22,6 +22,7 @@ import React from 'react';
  *   **bold**   *italic*   __underline__   ~~strike~~   `code`
  *   - bullets (also * and •)     1. numbered
  *   > quote                      # heading
+ *   -# small print
  *   https://links                blank line = new paragraph
  *
  * Anything unrecognised stays literal text, which is the right failure for a rules document: a
@@ -100,6 +101,7 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
 const BULLET_RE = /^\s*[-*•]\s+(.*)$/;
 const NUMBER_RE = /^\s*\d+[.)]\s+(.*)$/;
 const HEADING_RE = /^\s*(#{1,3})\s+(.*)$/;
+const SUBTEXT_RE = /^\s*-#\s+(.*)$/;
 const QUOTE_RE = /^\s*>\s?(.*)$/;
 
 /**
@@ -147,6 +149,18 @@ export function renderMarkdown(source: string | null | undefined): React.ReactNo
     if (!line.trim()) {
       flushList();
       flushPara();
+      continue;
+    }
+
+    const subtext = SUBTEXT_RE.exec(line);
+    if (subtext) {
+      flushList();
+      flushPara();
+      blocks.push(
+        <p key={blocks.length} className="my-2 text-[13px] leading-relaxed text-text-muted">
+          {renderInline(subtext[1], `s${blocks.length}`)}
+        </p>,
+      );
       continue;
     }
 

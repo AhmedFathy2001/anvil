@@ -45,14 +45,15 @@ export function prefetchTileDialog(opts: { eventId: number; tile: TileNeedsLike 
 /**
  * `url` read through the cache: the cached value at once when there is one, the fresh one when it
  * lands, and the previous value kept (never blanked) while a refetch runs. `undefined` until the
- * first answer, or `fallback` when the read fails. Pass null to skip.
+ * first answer, or `fallback` when the read fails. Pass null to skip. A changed `version` reads it
+ * again past the cache, for a write that just changed the answer.
  */
-export function useTileData<T>(url: string | null, fallback?: T): T | undefined {
+export function useTileData<T>(url: string | null, fallback?: T, version = 0): T | undefined {
   const [got, setGot] = useState<{ url: string; data: T } | null>(null);
   useEffect(() => {
     if (!url) return;
     let gone = false;
-    cache.load<T>(keyOf(url)).then((d) => {
+    cache.load<T>(keyOf(url), { force: version > 0 }).then((d) => {
       if (gone) return;
       if (d !== undefined) setGot({ url, data: d });
       else if (fallback !== undefined) setGot((prev) => (prev?.url === url ? prev : { url, data: fallback }));
@@ -61,7 +62,7 @@ export function useTileData<T>(url: string | null, fallback?: T): T | undefined 
       gone = true;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url]);
+  }, [url, version]);
   if (!url) return undefined;
   if (got && got.url === url) return got.data;
   return peekTileData<T>(url);

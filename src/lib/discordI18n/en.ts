@@ -139,8 +139,8 @@ export const en = {
       '• **Drops, kills and timed tasks** need evidence — every tile here. The plugin files it automatically; without it, upload a screenshot yourself {where}.',
     trackingProofSome:
       '• **Drops, kills and timed tasks** need evidence — {n} of these. The plugin files it automatically; without it, upload a screenshot yourself {where}.',
-    trackingWhereUrl: 'on **My Team** at {url}/team',
-    trackingWhereNoUrl: 'on the My Team page',
+    trackingWhereUrl: 'from the tile on the event board: {url}',
+    trackingWhereNoUrl: 'from the tile on the event board',
     trackingKeepShot:
       '-# Keep your own screenshot of anything big either way — it costs nothing and settles any dispute.',
   },

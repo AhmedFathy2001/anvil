@@ -10,10 +10,10 @@
 // creates a guest seat in the host clan, through the same admission path everything else uses. A
 // visitor to your event becomes a guest of your clan, which is exactly what they are.
 
-import { and, eq, isNull, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clanStaff, clans, eventCohosts, eventInvites, eventParticipants, events, users } from '@/db/schema';
+import { accounts, clanMemberships, clanStaff, clans, eventCohosts, eventInvites, eventParticipants, events, teams, teamStaff, users } from '@/db/schema';
 import { atLeast } from '@/lib/clanRoles';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
@@ -68,10 +68,27 @@ export async function canSeeEvent(opts: {
   // running a team here, whatever the visibility says.
   if (await inAcceptedCohostClan(opts.eventId, opts.playerId)) return true;
 
+  // Captains a team here, or holds a staff seat on one: their team lives on this event's pages, so
+  // the event has to open for them whatever clan they come from.
+  if (await runsTeamOn(opts.eventId, opts.playerId)) return true;
+
   if (visibility === 'clan') return false;
 
   // invited — by name, or by belonging to an invited clan.
   return invitedToEvent(opts.eventId, opts.playerId);
+}
+
+/** Captain of a team on this event, or holding a staff seat on one (lib/teamStaff). */
+async function runsTeamOn(eventId: number, playerId: number): Promise<boolean> {
+  const logins = (await db.select({ id: users.id }).from(users).where(eq(users.playerId, playerId))).map((u) => u.id);
+  if (logins.length === 0) return false;
+  const [row] = await db
+    .select({ id: teams.id })
+    .from(teams)
+    .leftJoin(teamStaff, and(eq(teamStaff.teamId, teams.id), inArray(teamStaff.userId, logins)))
+    .where(and(eq(teams.eventId, eventId), or(inArray(teams.captainUserId, logins), isNotNull(teamStaff.id))))
+    .limit(1);
+  return !!row;
 }
 
 /** Does this clan let strangers read it? `public` unless an admin has said otherwise. */

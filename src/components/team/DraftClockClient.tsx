@@ -3,7 +3,7 @@
 import { formatClock } from '@/lib/clockFormat';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WarRoom, WarRoomPerson } from '@/lib/warRoom';
-import PlayerDrawer, { DOMAIN_LABEL } from './applicants/PlayerDrawer';
+import PlayerDrawer, { DOMAIN_LABEL } from './PlayerDrawer';
 import { clanFetch } from '@/lib/clanFetch';
 import ClanLink from '@/components/ClanLink';
 import { useVisiblePoll } from '@/hooks/useVisiblePoll';
@@ -328,7 +328,7 @@ export default function DraftClockClient({ teamId, eventId }: { teamId: number; 
                 {rest.length > 25 && (
                   <p className="text-xs text-text-muted pt-1">
                     +{rest.length - 25} more — use the{' '}
-                    <ClanLink href={`/team/${teamId}/applicants`} className="text-gold hover:text-gold-light">
+                    <ClanLink href={`/events/${eventId}/teams/${teamId}/applicants`} className="text-gold hover:text-gold-light">
                       war room
                     </ClanLink>{' '}
                     to search and shortlist.

@@ -1566,10 +1566,10 @@ const pl: PartialGuideDict = {
       body: [
         'Domyślnie tylko gospodarz może tworzyć linki, a kapitanowi, który spróbuje, zostaje to powiedziane. To ustawienie jest właściwe przy zwykłym wydarzeniu klanowym —— kapitan rozdający miejsca zapełniałby skład, którego nikt nie zatwierdził —— i niewłaściwe przy klan kontra klan, gdzie odwiedzająca strona zna swój skład lepiej niż ty.',
         'Przełącznik jest w tym samym panelu **Invite links**: **Let captains make their own links**. Dotyczy _każdej drużyny w tym wydarzeniu_, nie tylko tej, na którą patrzysz, i o to właśnie chodzi, gdy obie strony są klanami z zewnątrz.',
-        'Przy włączonym przełączniku kapitan drużyny i każdy z miejscem w sztabie mogą sami generować linki w **My Team → Invite links**. Dostają ten sam panel co ty, tylko bez przełącznika.',
+        'Przy włączonym przełączniku kapitan drużyny i każdy z miejscem w sztabie mogą sami generować linki w **Your team → Invite links**. Dostają ten sam panel co ty, tylko bez przełącznika.',
       ],
       figure: {
-        caption: 'My Team → drużyna → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'Zakładka Invite links po stronie kapitana w hubie drużyny, z polami miejsc i wygaśnięcia oraz jednym aktywnym linkiem',
         legend: [
           {
@@ -1945,7 +1945,7 @@ const pl: PartialGuideDict = {
       title: 'Co dostajesz i kiedy',
       body: [
         'Gospodarz mianuje cię kapitanem, a to robi dwie rzeczy: sadza cię w drużynie jako gracza i otwiera ci ekrany drużyny. Jeśli strona drużyny ostrzega, że tak naprawdę nie ma cię na składzie, przyjmij proponowaną poprawkę —— kapitan poza własną drużyną to stan, który miesza wszystkie ekrany niżej.',
-        'Od tej chwili masz dwa miejsca. **My Team** to hub twojej drużyny i tam spędzasz wydarzenie. **Sztab** to ekran dnia draftu i otwiera się, gdy tylko ruszą zapisy —— na długo przed wieczorem draftu.',
+        'Od tej chwili masz dwa miejsca. **Your team** to hub twojej drużyny i tam spędzasz wydarzenie. **Sztab** to ekran dnia draftu i otwiera się, gdy tylko ruszą zapisy —— na długo przed wieczorem draftu.',
       ],
       note: {
         tag: 'Wejdź wcześnie',
@@ -2005,7 +2005,7 @@ const pl: PartialGuideDict = {
     roster: {
       title: 'Hub twojej drużyny, przez całe wydarzenie',
       intro:
-        'W **My Team** karta **Manage this team** mieści wszystko, co możesz zrobić dla swojej strony. Przychodzi zwinięta; rozwiń raz, a zostanie tam, gdzie ją zostawiłeś.',
+        'W **Your team** karta **Manage this team** mieści wszystko, co możesz zrobić dla swojej strony. Przychodzi zwinięta; rozwiń raz, a zostanie tam, gdzie ją zostawiłeś.',
       rows: [
         {
           term: 'Roster',

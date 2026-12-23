@@ -113,8 +113,8 @@ const zhHans: PartialDiscordDict = {
       '• **掉落、击杀和限时任务**需要凭证 —— 这里每一个格子都是。插件会自动归档；没有插件就自己{where}上传截图。',
     trackingProofSome:
       '• **掉落、击杀和限时任务**需要凭证 —— 其中 {n} 个。插件会自动归档；没有插件就自己{where}上传截图。',
-    trackingWhereUrl: '到 {url}/team 的 **My Team** 页面',
-    trackingWhereNoUrl: '在 My Team 页面',
+    trackingWhereUrl: '在活动面板（{url} ）的格子里',
+    trackingWhereNoUrl: '在活动面板的格子里',
     trackingKeepShot: '-# 不管怎样，重要的东西都自己留一张截图 —— 不花任何成本，却能了结任何争议。',
   },
 

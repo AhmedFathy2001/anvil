@@ -129,9 +129,9 @@ test('unclaim only removes the named person’s claim', async () => {
   assert.deepEqual(left.map((c) => c.userId), [alice]);
 });
 
-test('claims are wired into the team page and the AUTHED plugin board only — never a public board or the pulse', async () => {
+test('claims reach a browser only through the team’s own signed-in route, never in a page’s data or the pulse', async () => {
   const { execFileSync } = await import('node:child_process');
-  const hits = execFileSync('git', ['grep', '-l', '-E', 'claimedBy=|useTeamClaims|/claims`|listTeamClaims', '--', 'src/app'], {
+  const hits = execFileSync('git', ['grep', '-l', '-E', 'claimedBy=|useTeamClaims|/claims`|listTeamClaims', '--', 'src/app', 'src/components/team'], {
     encoding: 'utf8',
   })
     .trim()
@@ -142,9 +142,15 @@ test('claims are wired into the team page and the AUTHED plugin board only — n
     // The authed plugin board (its anonymous path is covered by the test above).
     'src/app/api/plugin/board/route.ts',
     'src/app/api/team/[teamId]/claims/route.ts',
-    'src/app/team/[teamId]/MyTeamClient.tsx',
-    'src/app/team/[teamId]/TeamClaims.tsx',
+    // The board draws the markers its viewer's own team route answered with (useSeatTools).
+    'src/app/events/[eventId]/ScoreboardClient.tsx',
+    'src/components/team/TeamClaims.tsx',
+    'src/components/team/useSeatTools.tsx',
   ]);
+  const { readFileSync } = await import('node:fs');
+  // The board takes them from the hook alone; the page that renders it never holds a claim.
+  assert.match(readFileSync('src/app/events/[eventId]/ScoreboardClient.tsx', 'utf8'), /claimedBy=\{tools\.claimedBy\}/);
+  assert.doesNotMatch(readFileSync('src/app/events/[eventId]/page.tsx', 'utf8'), /tileClaims['"]/);
 });
 
 test('the plugin board carries claims for the caller’s own team only, never on the anonymous preview', async () => {

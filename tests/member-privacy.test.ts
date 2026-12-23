@@ -107,8 +107,7 @@ test('a draft spectator gets name, team and pick: no stat caches, seat id or con
 
 test('no page hands a whole participant row or a raw event to a client component', () => {
   for (const page of [
-    'app/team/[teamId]/page.tsx',
-    'app/captain/[teamId]/page.tsx',
+    'app/events/[eventId]/teams/[teamId]/YourTeam.tsx',
     'app/events/[eventId]/teams/[teamId]/page.tsx',
     'app/admin/events/[eventId]/teams/page.tsx',
     'app/admin/events/[eventId]/teams/[teamId]/page.tsx',
@@ -116,7 +115,8 @@ test('no page hands a whole participant row or a raw event to a client component
   ]) {
     const text = src(page);
     assert.doesNotMatch(text, /players=\{eventPlayers\}/, `${page} serialises raw participant rows`);
-    assert.doesNotMatch(text, /event=\{event\}/, `${page} serialises the raw event row`);
+    // YourTeam is a server component, so the page may hand IT the row; it passes clientEvent(event) on.
+    assert.doesNotMatch(text.replace(/<YourTeam event=\{event\}/, ''), /event=\{event\}/, `${page} serialises the raw event row`);
   }
 });
 

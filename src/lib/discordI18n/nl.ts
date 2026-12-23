@@ -124,8 +124,8 @@ const nl: PartialDiscordDict = {
       '• **Drops, kills en vakjes op tijd** hebben bewijs nodig — hier elk vakje. De plugin legt het automatisch vast; zonder plugin upload je zelf een screenshot {where}.',
     trackingProofSome:
       '• **Drops, kills en vakjes op tijd** hebben bewijs nodig — {n} hiervan. De plugin legt het automatisch vast; zonder plugin upload je zelf een screenshot {where}.',
-    trackingWhereUrl: 'bij **My Team** op {url}/team',
-    trackingWhereNoUrl: 'op de pagina My Team',
+    trackingWhereUrl: 'via het vakje op het eventbord: {url}',
+    trackingWhereNoUrl: 'via het vakje op het eventbord',
     trackingKeepShot:
       '-# Maak sowieso je eigen screenshot van alles wat groot is — het kost niets en beslecht elke discussie.',
   },

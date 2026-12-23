@@ -1554,10 +1554,10 @@ export const en = {
       body: [
         'By default only a host can make links, and a captain who tries is told so. That default is right for a normal clan event — a captain handing out seats would be filling a roster nobody approved — and wrong for a clan-v-clan, where the visiting side knows its own roster better than you do.',
         'The switch is on the same **Invite links** panel: **Let captains make their own links**. It applies to _every team in this event_, not just the one you’re looking at, which is what you want when both sides are visiting clans.',
-        'With it on, the team’s captain and anyone holding a staff seat can mint links themselves from **My Team → Invite links**. They get the same panel you do, minus the switch.',
+        'With it on, the team’s captain and anyone holding a staff seat can mint links themselves from **Your team → Invite links**. They get the same panel you do, minus the switch.',
       ],
       figure: {
-        caption: 'My Team → the team → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'The captain-side Invite links tab on the team hub, with the seats and expiry fields and one live link',
         legend: [
           {
@@ -1957,7 +1957,7 @@ export const en = {
       title: 'What you get, and when',
       body: [
         'A host names you captain, which does two things: it seats you on the team as a player, and it opens the team’s surfaces to you. If the team page ever warns that you aren’t actually on the roster, take the fix it offers — a captain outside their own team is a state that confuses every screen downstream.',
-        'From then on you have two places to be. **My Team** is your team’s hub, and it is where you spend the event. The **war room** is the draft-day screen, and it opens as soon as sign-ups do — long before draft night.',
+        'From then on you have two places to be. The event’s **Your team** tab is your side’s hub, next to the board where you add and remove proof. The **war room** is the draft-day screen, and it opens as soon as sign-ups do — long before draft night.',
       ],
       note: {
         tag: 'Go early',
@@ -2017,7 +2017,7 @@ export const en = {
     roster: {
       title: 'Your team hub, all event',
       intro:
-        'On **My Team**, the **Manage this team** card holds everything you can do for your side. It ships collapsed; open it once and it stays where you put it.',
+        'On **Your team**, the **Manage this team** card holds everything you can do for your side. It ships collapsed; open it once and it stays where you put it.',
       rows: [
         {
           term: 'Roster',

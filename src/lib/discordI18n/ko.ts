@@ -114,8 +114,8 @@ const ko: PartialDiscordDict = {
       '• **드롭, 처치, 시간제한 과제**에는 증빙이 필요합니다 —— 여기서는 모든 칸이 그렇습니다. 플러그인이 자동으로 보관해 주며, 없다면 {where} 직접 스크린샷을 올리면 됩니다.',
     trackingProofSome:
       '• **드롭, 처치, 시간제한 과제**에는 증빙이 필요합니다 —— 이 중 {n}칸입니다. 플러그인이 자동으로 보관해 주며, 없다면 {where} 직접 스크린샷을 올리면 됩니다.',
-    trackingWhereUrl: '{url}/team 의 **My Team**에서',
-    trackingWhereNoUrl: 'My Team 페이지에서',
+    trackingWhereUrl: '이벤트 보드({url} )의 칸에서',
+    trackingWhereNoUrl: '이벤트 보드의 칸에서',
     trackingKeepShot: '-# 어느 쪽이든 큰 건은 스스로 스크린샷을 남겨 두세요 —— 비용은 없고, 어떤 다툼이든 정리해 줍니다.',
   },
 

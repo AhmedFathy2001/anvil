@@ -124,8 +124,8 @@ const da: PartialDiscordDict = {
       '• **Drops, kills og felter på tid** kræver bevis — det gælder hvert eneste felt her. Pluginnet arkiverer det automatisk; uden det uploader du selv et screenshot {where}.',
     trackingProofSome:
       '• **Drops, kills og felter på tid** kræver bevis — {n} af disse. Pluginnet arkiverer det automatisk; uden det uploader du selv et screenshot {where}.',
-    trackingWhereUrl: 'på **My Team** på {url}/team',
-    trackingWhereNoUrl: 'på My Team-siden',
+    trackingWhereUrl: 'fra feltet på eventets bræt: {url}',
+    trackingWhereNoUrl: 'fra feltet på eventets bræt',
     trackingKeepShot:
       '-# Gem selv et screenshot af alt stort uanset hvad — det koster ingenting og afgør enhver diskussion.',
   },

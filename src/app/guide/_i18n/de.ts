@@ -1579,10 +1579,10 @@ const de: PartialGuideDict = {
       body: [
         'Standardmäßig kann nur ein Ausrichter Links erzeugen, und ein Kapitän, der es versucht, bekommt das gesagt. Diese Voreinstellung ist für ein normales Clanevent richtig — ein Kapitän, der Plätze verteilt, würde eine Aufstellung füllen, die niemand freigegeben hat — und für ein Clan-gegen-Clan falsch, wo die Gastseite ihre eigene Mannschaft besser kennt als du.',
         'Der Schalter sitzt im selben **Invite links**-Panel: **Let captains make their own links**. Er gilt für _jedes Team in diesem Event_, nicht nur für das, das du gerade ansiehst — genau das willst du, wenn beide Seiten Gastclans sind.',
-        'Ist er an, können der Kapitän des Teams und jeder mit einem Platz im Stab selbst Links erzeugen, über **My Team → Invite links**. Sie bekommen dasselbe Panel wie du, ohne den Schalter.',
+        'Ist er an, können der Kapitän des Teams und jeder mit einem Platz im Stab selbst Links erzeugen, über **Your team → Invite links**. Sie bekommen dasselbe Panel wie du, ohne den Schalter.',
       ],
       figure: {
-        caption: 'My Team → das Team → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'Der Invite-links-Reiter aus Sicht des Kapitäns im Team-Hub, mit den Feldern für Plätze und Ablauf und einem aktiven Link',
         legend: [
           {
@@ -1959,7 +1959,7 @@ const de: PartialGuideDict = {
       title: 'Was du bekommst, und wann',
       body: [
         'Ein Ausrichter ernennt dich zum Kapitän, was zwei Dinge tut: es setzt dich als Spieler ins Team, und es öffnet dir die Oberflächen des Teams. Warnt die Teamseite je, dass du gar nicht in der Aufstellung stehst, nimm die angebotene Korrektur an — ein Kapitän außerhalb seines eigenen Teams ist ein Zustand, der jeden nachgelagerten Bildschirm verwirrt.',
-        'Danach hast du zwei Orte. **My Team** ist der Knotenpunkt deines Teams, und dort verbringst du das Event. Der **Kriegsraum** ist der Bildschirm des Drafttags, und er öffnet, sobald die Anmeldung öffnet — lange vor dem Draftabend.',
+        'Danach hast du zwei Orte. **Your team** ist der Knotenpunkt deines Teams, und dort verbringst du das Event. Der **Kriegsraum** ist der Bildschirm des Drafttags, und er öffnet, sobald die Anmeldung öffnet — lange vor dem Draftabend.',
       ],
       note: {
         tag: 'Geh früh hin',
@@ -2019,7 +2019,7 @@ const de: PartialGuideDict = {
     roster: {
       title: 'Der Knotenpunkt deines Teams, das ganze Event',
       intro:
-        'Auf **My Team** enthält die Karte **Manage this team** alles, was du für deine Seite tun kannst. Sie kommt eingeklappt; öffne sie einmal, dann bleibt sie, wo du sie gelassen hast.',
+        'Auf **Your team** enthält die Karte **Manage this team** alles, was du für deine Seite tun kannst. Sie kommt eingeklappt; öffne sie einmal, dann bleibt sie, wo du sie gelassen hast.',
       rows: [
         {
           term: 'Roster',

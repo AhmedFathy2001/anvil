@@ -1578,10 +1578,10 @@ const fi: PartialGuideDict = {
       body: [
         'Oletuksena vain isäntä voi luoda linkkejä, ja kapteenille joka yrittää kerrotaan siitä. Se oletus on oikea tavalliselle klaanitapahtumalle — paikkoja jakava kapteeni täyttäisi kokoonpanoa jota kukaan ei ole hyväksynyt — ja väärä klaani vastaan klaani -tapahtumalle, jossa vieraileva puoli tuntee oman kokoonpanonsa paremmin kuin sinä.',
         'Kytkin on samassa **Invite links** -paneelissa: **Let captains make their own links**. Se koskee _jokaista joukkuetta tässä tapahtumassa_, ei vain sitä jota katsot — mikä on juuri se mitä haluat kun molemmat puolet ovat vierailevia klaaneja.',
-        'Sen ollessa päällä joukkueen kapteeni ja kaikki joilla on paikka henkilökunnassa voivat luoda linkkejä itse kohdasta **My Team → Invite links**. He saavat saman paneelin kuin sinä, ilman kytkintä.',
+        'Sen ollessa päällä joukkueen kapteeni ja kaikki joilla on paikka henkilökunnassa voivat luoda linkkejä itse kohdasta **Your team → Invite links**. He saavat saman paneelin kuin sinä, ilman kytkintä.',
       ],
       figure: {
-        caption: 'My Team → joukkue → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'Invite links -välilehti kapteenin näkökulmasta joukkuekeskuksessa, paikka- ja vanhenemiskenttineen ja yhdellä voimassa olevalla linkillä',
         legend: [
           {
@@ -1958,7 +1958,7 @@ const fi: PartialGuideDict = {
       title: 'Mitä saat ja milloin',
       body: [
         'Isäntä nimeää sinut kapteeniksi, mikä tekee kaksi asiaa: se istuttaa sinut joukkueeseen pelaajana, ja se avaa joukkueen pinnat sinulle. Jos joukkuesivu koskaan varoittaa ettet oikeasti ole kokoonpanossa, ota vastaan sen tarjoama korjaus — kapteeni oman joukkueensa ulkopuolella on tila joka hämmentää jokaista alempaa näkymää.',
-        'Sen jälkeen sinulla on kaksi paikkaa. **My Team** on joukkueesi keskus, ja siellä vietät tapahtuman. **Sotahuone** on draft-päivän näkymä, ja se aukeaa heti kun ilmoittautuminen aukeaa — kauan ennen draft-iltaa.',
+        'Sen jälkeen sinulla on kaksi paikkaa. **Your team** on joukkueesi keskus, ja siellä vietät tapahtuman. **Sotahuone** on draft-päivän näkymä, ja se aukeaa heti kun ilmoittautuminen aukeaa — kauan ennen draft-iltaa.',
       ],
       note: {
         tag: 'Mene sinne ajoissa',
@@ -2018,7 +2018,7 @@ const fi: PartialGuideDict = {
     roster: {
       title: 'Joukkueesi keskus, koko tapahtuman ajan',
       intro:
-        'Sivulla **My Team** kortti **Manage this team** sisältää kaiken mitä voit tehdä omalle puolellesi. Se tulee kasaan taitettuna; avaa se kerran, niin se pysyy siinä mihin jätit sen.',
+        'Sivulla **Your team** kortti **Manage this team** sisältää kaiken mitä voit tehdä omalle puolellesi. Se tulee kasaan taitettuna; avaa se kerran, niin se pysyy siinä mihin jätit sen.',
       rows: [
         {
           term: 'Roster',

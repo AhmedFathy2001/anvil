@@ -1568,10 +1568,10 @@ const it: PartialGuideDict = {
       body: [
         'Di base solo chi ospita può creare link, e a un capitano che ci prova viene detto. Quel valore predefinito è giusto per un normale evento di clan —— un capitano che distribuisce posti riempirebbe un roster che nessuno ha approvato —— ed è sbagliato per un clan contro clan, dove la squadra in visita conosce il proprio roster meglio di te.',
         'L’interruttore è nello stesso pannello **Invite links**: **Let captains make their own links**. Vale per _ogni squadra di questo evento_, non solo per quella che stai guardando, che è esattamente ciò che serve quando entrambe le parti sono clan in visita.',
-        'Con l’interruttore attivo, il capitano della squadra e chiunque abbia un posto nello staff possono generare link da **My Team → Invite links**. Hanno lo stesso pannello che hai tu, meno l’interruttore.',
+        'Con l’interruttore attivo, il capitano della squadra e chiunque abbia un posto nello staff possono generare link da **Your team → Invite links**. Hanno lo stesso pannello che hai tu, meno l’interruttore.',
       ],
       figure: {
-        caption: 'My Team → la squadra → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'La scheda Invite links lato capitano nell’hub della squadra, con i campi posti e scadenza e un link attivo',
         legend: [
           {
@@ -1947,7 +1947,7 @@ const it: PartialGuideDict = {
       title: 'Cosa ricevi, e quando',
       body: [
         'Chi ospita ti nomina capitano, e questo fa due cose: ti mette in squadra come giocatore e ti apre le schermate della squadra. Se la pagina della squadra ti avverte che in realtà non sei nel roster, accetta la correzione che ti propone —— un capitano fuori dalla propria squadra è uno stato che confonde ogni schermata a valle.',
-        'Da lì in poi hai due posti dove stare. **My Team** è l’hub della tua squadra, ed è dove passi l’evento. La **sala operativa** è la schermata del giorno del draft, e si apre appena si aprono le iscrizioni —— molto prima della serata del draft.',
+        'Da lì in poi hai due posti dove stare. **Your team** è l’hub della tua squadra, ed è dove passi l’evento. La **sala operativa** è la schermata del giorno del draft, e si apre appena si aprono le iscrizioni —— molto prima della serata del draft.',
       ],
       note: {
         tag: 'Entraci presto',
@@ -2007,7 +2007,7 @@ const it: PartialGuideDict = {
     roster: {
       title: 'L’hub della tua squadra, per tutto l’evento',
       intro:
-        'Su **My Team**, la scheda **Manage this team** contiene tutto ciò che puoi fare per la tua parte. Arriva chiusa; aprila una volta e resta dove l’hai messa.',
+        'Su **Your team**, la scheda **Manage this team** contiene tutto ciò che puoi fare per la tua parte. Arriva chiusa; aprila una volta e resta dove l’hai messa.',
       rows: [
         {
           term: 'Roster',

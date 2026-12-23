@@ -1581,10 +1581,10 @@ const fr: PartialGuideDict = {
       body: [
         'Par défaut, seul un organisateur peut créer des liens, et un capitaine qui essaie se le voit signifier. Ce défaut est juste pour un événement de clan normal — un capitaine qui distribue des places remplirait un effectif que personne n’a validé — et faux pour un clan contre clan, où le camp invité connaît son effectif mieux que vous.',
         'L’interrupteur est sur le même panneau **Invite links** : **Let captains make their own links**. Il s’applique à _toutes les équipes de cet événement_, pas seulement à celle que vous regardez — ce que vous voulez précisément quand les deux camps sont des clans invités.',
-        'Une fois activé, le capitaine de l’équipe et toute personne détenant une place peuvent créer des liens eux-mêmes depuis **My Team → Invite links**. Ils obtiennent le même panneau que vous, sans l’interrupteur.',
+        'Une fois activé, le capitaine de l’équipe et toute personne détenant une place peuvent créer des liens eux-mêmes depuis **Your team → Invite links**. Ils obtiennent le même panneau que vous, sans l’interrupteur.',
       ],
       figure: {
-        caption: 'My Team → l’équipe → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'L’onglet Invite links côté capitaine dans le centre d’équipe, avec les champs de places et d’expiration et un lien actif',
         legend: [
           {
@@ -1961,7 +1961,7 @@ const fr: PartialGuideDict = {
       title: 'Ce que vous obtenez, et quand',
       body: [
         'Un organisateur vous nomme capitaine, ce qui fait deux choses : cela vous installe dans l’équipe en tant que joueur, et cela vous ouvre les interfaces de l’équipe. Si la page d’équipe vous avertit un jour que vous n’êtes pas réellement dans l’effectif, acceptez la correction proposée — un capitaine hors de sa propre équipe est un état qui déroute tous les écrans en aval.',
-        'Ensuite vous avez deux endroits. **My Team** est le centre de votre équipe, et c’est là que vous passez l’événement. La **salle de guerre** est l’écran du jour de draft, et elle ouvre dès l’ouverture des inscriptions — bien avant la soirée du draft.',
+        'Ensuite vous avez deux endroits. **Your team** est le centre de votre équipe, et c’est là que vous passez l’événement. La **salle de guerre** est l’écran du jour de draft, et elle ouvre dès l’ouverture des inscriptions — bien avant la soirée du draft.',
       ],
       note: {
         tag: 'Allez-y tôt',
@@ -2021,7 +2021,7 @@ const fr: PartialGuideDict = {
     roster: {
       title: 'Le centre de votre équipe, tout l’événement',
       intro:
-        'Sur **My Team**, la carte **Manage this team** contient tout ce que vous pouvez faire pour votre camp. Elle arrive repliée ; ouvrez-la une fois et elle reste où vous l’avez laissée.',
+        'Sur **Your team**, la carte **Manage this team** contient tout ce que vous pouvez faire pour votre camp. Elle arrive repliée ; ouvrez-la une fois et elle reste où vous l’avez laissée.',
       rows: [
         {
           term: 'Roster',
