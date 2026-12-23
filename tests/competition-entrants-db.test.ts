@@ -394,9 +394,10 @@ test("events list: a foreign clan-vs-clan card hides its leader unless the viewe
       (await loadWeeklyCards(clan.fourth, { viewer })).find((w) => w.id === c.id)!;
     assert.equal((await hostCard(null)).top, null, 'host list, stranger: partner private');
     assert.equal((await hostCard({ playerId: player.Fay, userId: null })).top, null, 'host member who cannot see the partner');
-    assert.equal((await hostCard({ playerId: player.Tia, userId: null })).top?.rsn, 'Fay', 'a partner member sees both clans: shown');
+    assert.equal((await hostCard({ playerId: player.Tia, userId: null })).top?.rsn, 'Clan member 1', 'a partner member sees both clans, but Fay is not on Anvil yet: her name is her own clan’s (as on the competition page)');
+    assert.equal((await hostCard({ playerId: player.Tia, userId: null })).top?.value, 999, 'the lead itself is shown');
     await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clan.third));
-    assert.equal((await hostCard(null)).top?.rsn, 'Fay', 'both public: shown');
+    assert.equal((await hostCard(null)).top?.rsn, 'Clan member 1', 'both public: shown, with the name masked for a stranger');
   } finally {
     await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clan.fourth));
     await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clan.third));

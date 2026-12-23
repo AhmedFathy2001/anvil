@@ -11,6 +11,7 @@
 // clan-scope: every read and write is keyed by an event id the caller (the cron, or a route that
 // scoped the event with eventForRequest / readableEventForRequest) already holds.
 
+import { endStepPending } from '@/lib/practiceScope';
 import { randomInt } from 'node:crypto';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
@@ -119,15 +120,16 @@ function readiness(row: TeamRow, stepTiles: { id: number }[], done: Map<number, 
 }
 
 /** Has the road closed: the event ended (planned or forced) or its end step ran? */
-function roadClosed(e: Pick<EventRow, 'endDate' | 'forceEndedAt' | 'endNotified'>, nowMs: number): boolean {
+function roadClosed(e: Pick<EventRow, 'endDate' | 'forceEndedAt' | 'endNotified' | 'practice'>, nowMs: number): boolean {
   const endMs = ms(e.forceEndedAt) ?? ms(e.endDate);
-  return !!e.endNotified || (endMs != null && nowMs >= endMs);
+  // A practice board is born with its end step marked done (lib/practice).
+  return (!!e.endNotified && !e.practice) || (endMs != null && nowMs >= endMs);
 }
 
 /** Inside a move's locked transaction: is the event, read fresh, still running? */
 async function stillOpen(tx: Pick<typeof db, 'select'>, eventId: number, nowMs: number): Promise<boolean> {
   // clan-scope: this clan -- the event id came from a route or the cron that already scoped it.
-  const [e] = await tx.select({ endDate: events.endDate, forceEndedAt: events.forceEndedAt, endNotified: events.endNotified }).from(events).where(eq(events.id, eventId)).limit(1);
+  const [e] = await tx.select({ endDate: events.endDate, forceEndedAt: events.forceEndedAt, endNotified: events.endNotified, practice: events.practice }).from(events).where(eq(events.id, eventId)).limit(1);
   return !!e && !roadClosed(e, nowMs);
 }
 
@@ -138,7 +140,7 @@ async function endNow(event: EventRow, nowMs: number, winner: string): Promise<v
     .set({ endDate: iso(nowMs), originalEndDate: sql`coalesce(${events.originalEndDate}, ${events.endDate})` })
     .where(and(
       eq(events.id, event.id),
-      eq(events.endNotified, 0),
+      endStepPending(),
       isNull(events.forceEndedAt),
       event.endDate == null ? isNull(events.endDate) : eq(events.endDate, event.endDate),
     ))

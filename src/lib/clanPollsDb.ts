@@ -191,7 +191,7 @@ export async function expireDiscordPoll(poll: PollRow): Promise<void> {
 async function tellStaff(clanId: number, text: string): Promise<void> {
   const channel = await getSetting(clanId, POLLS_STAFF_CHANNEL_KEY);
   if (!channel) return;
-  const link = await clanLink(clanId, '/admin/weekly#polls');
+  const link = await clanLink(clanId, '/admin/polls');
   await botPost(clanId, channel, { content: link ? `${text}\n${link}` : text, allowed_mentions: { parse: [] } }).catch(() => null);
 }
 

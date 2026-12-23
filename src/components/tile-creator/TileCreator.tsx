@@ -51,6 +51,8 @@ export interface TileCreatorProps {
   pointsMode: boolean;
   tierBands: TierBand[];
   teamPlay: boolean;
+  /** This board can hold contests (lib/eventAxes supportsContests). */
+  contestsAllowed?: boolean;
   /** The task to start from (a bulk row being fixed, or a query handed over). */
   initialQuery?: string;
   initialCandidate?: TaskCandidate;
@@ -84,7 +86,7 @@ function screenFor(c: TaskCandidate): Screen {
  * one way to set a tile up by hand.
  */
 export default function TileCreator(props: TileCreatorProps) {
-  const { tile, eventId, pointsMode, tierBands, teamPlay, onSaved, onDone, renderFullEditor, onOpenBulk } = props;
+  const { tile, eventId, pointsMode, tierBands, teamPlay, contestsAllowed = true, onSaved, onDone, renderFullEditor, onOpenBulk } = props;
   const detached = !!onDone;
   const blank: TileDraft = { label: '', config: {}, points: null, trackingMode: teamPlay === false ? 'individual' : 'team' };
   const [stack, setStack] = useState<Screen[]>(() =>
@@ -121,7 +123,7 @@ export default function TileCreator(props: TileCreatorProps) {
       setLoading(true);
       try {
         // A bulk row is saved through the importer, which carries no competitive fields.
-        const res = await clanFetch(`/api/admin/task-suggest?q=${encodeURIComponent(query)}${detached ? '&compete=0' : ''}`);
+        const res = await clanFetch(`/api/admin/task-suggest?q=${encodeURIComponent(query)}${detached || !contestsAllowed ? '&compete=0' : ''}`);
         const data = res.ok ? ((await res.json()) as TaskCandidate[]) : [];
         if (mine === seq.current) setResults(data);
       } catch {
@@ -131,7 +133,7 @@ export default function TileCreator(props: TileCreatorProps) {
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [q, detached]);
+  }, [q, detached, contestsAllowed]);
 
   const shown = q.trim().length >= 2 ? results : null;
 

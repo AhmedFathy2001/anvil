@@ -1,7 +1,7 @@
 // Event type rollout (lib/eventTypeRolloutRules): the stored map, cached, and what each clan is offered.
 //
 //   Pickers   await offeredFormats(clan.id)      the cards a clan may pick (its Features and the rollout)
-//   APIs      if (!(await eventTypeOpen(key, clanId))) return 403 EVENT_TYPE_HELD_ERROR
+//   APIs      const refused = await eventTypeRefusal(key, clanId); if (refused) return 403 refused
 //   Staff     setEventTypeRollout(...)           audit-logged, root only (api/staff/rollouts)
 
 import { inArray } from 'drizzle-orm';
@@ -15,6 +15,7 @@ import { log } from '@/lib/logger';
 import { getPlatformSetting, setPlatformSetting } from '@/lib/platformSettings';
 import {
   EVENT_TYPE_ROLLOUT_AUDIT,
+  EVENT_TYPE_HELD_ERROR,
   EVENT_TYPE_ROLLOUT_KEY,
   parseRolloutMap,
   typeOpenTo,
@@ -39,6 +40,21 @@ export async function eventTypeRollouts(fresh = false): Promise<RolloutMap> {
 export async function eventTypeOpen(key: FormatKey | null, clanId: number): Promise<boolean> {
   if (!key) return true;
   return typeOpenTo(await eventTypeRollouts(), key, clanId);
+}
+
+/**
+ * Why this clan can't create this type (or change an event into it), or null when it can: staff are
+ * still trying it on a few clans, or the clan switched it off on its Features page. An event already of
+ * that type is never asked.
+ */
+export async function eventTypeRefusal(key: FormatKey | null, clanId: number): Promise<string | null> {
+  if (!key) return null;
+  if (!(await eventTypeOpen(key, clanId))) return EVENT_TYPE_HELD_ERROR;
+  const card = FORMAT_CARDS.find((f) => f.key === key);
+  if (card?.feature && !(await getClanFeatures(clanId)).on(card.feature)) {
+    return `${card.name} is switched off for this clan. An admin can switch it back on under Features.`;
+  }
+  return null;
 }
 
 /**

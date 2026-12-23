@@ -11,6 +11,7 @@ import NumberInput from '@/components/NumberInput';
 import RevealRulesPanel from '../RevealRulesPanel';
 import TierBonusPanel from '../TierBonusPanel';
 import { parseEventRules } from '@/lib/eventRules';
+import { tierBonusShows } from '@/lib/eventAxes';
 import type { TierBand } from '@/lib/tileFilter';
 import StandingsVisibilityPanel from '../StandingsVisibilityPanel';
 import GameModeWorldsPanel from '../GameModeWorldsPanel';
@@ -677,7 +678,9 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
       </div>
 
       {/* Points boards: a bonus per difficulty tier (rules.tierBonus). */}
-      {currentEvent.scoringMode === 'points' && tierBands && tierBands.length > 0 && (
+      {/* Elimination and Shortcuts and skulls place teams by the rounds and the road, not points: only a
+          board that already has bonuses still shows them there. */}
+      {currentEvent.scoringMode === 'points' && tierBands && tierBands.length > 0 && tierBonusShows(parseEventRules(currentEvent.rules)) && (
         <div id="tier-bonus" className="scroll-mt-28 rounded-xl">
           <TierBonusPanel event={currentEvent} tierBands={tierBands} />
         </div>

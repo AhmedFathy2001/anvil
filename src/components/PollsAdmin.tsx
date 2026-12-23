@@ -118,17 +118,11 @@ export default function PollsAdmin() {
   const channelOptions: SelectOption[] = [{ value: '', label: 'Site only' }, ...view.channels.map((c) => ({ value: c.id, label: `#${c.name}${c.parentName ? ` (${c.parentName})` : ''}` }))];
 
   return (
-    <section id="polls" className="mt-10 scroll-mt-20 space-y-6">
-      <header>
-        <h2 className="flex items-center gap-2.5 text-xl font-bold text-gold">
-          <span className="h-5 w-1 rounded-sm bg-gold" />
-          Polls
-        </h2>
-        <p className="mt-1 text-sm text-text-muted">
-          Let the clan vote on the next competition. It shows on the clan home and as a Discord poll; a person counts once either way.
-          {!view.botReady && ' Connect Anvil’s bot to post polls in Discord. Until then they run on the site.'}
-        </p>
-      </header>
+    <section id="polls" className="scroll-mt-20 space-y-6">
+      <p className="text-sm text-text-muted">
+        A poll shows on the clan home and in Discord, and a person counts once either way.
+        {!view.botReady && ' Connect Anvil’s bot to post polls in Discord. Until then they run on the site.'}
+      </p>
       {view.polls.length > 0 && <PollList polls={view.polls} metrics={view.metrics} onChange={load} />}
       <NewPoll view={view} channelOptions={channelOptions} onMade={load} />
       <WinnersPick view={view} channelOptions={channelOptions} onSaved={load} />

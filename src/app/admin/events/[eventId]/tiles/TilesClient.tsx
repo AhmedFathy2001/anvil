@@ -57,6 +57,7 @@ import {
 } from '@/lib/tileKinds';
 import { authoringModel, unfinishedFormatJob, type AuthoringView } from '@/lib/tileAuthoring';
 import { findBoardProblems } from '@/lib/boardMisconfig';
+import { eventAxes, supportsContests, supportsFirstOnly } from '@/lib/eventAxes';
 import { parseTileCsv, tileToCsvRow, tilesToCsvText } from '@/lib/csvTiles';
 import { tileTierKey, tileCategories, tileHasCategory, tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import { clanFetch } from '@/lib/clanFetch';
@@ -1228,6 +1229,8 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     categorySuggestions={categories}
     teamPlay={teamPlay}
     missionsAllowed={canTurnIntoMission && editingTile.easeLevel == null}
+    contestsAllowed={supportsContests(eventAxes(event))}
+    firstAllowed={supportsFirstOnly(eventAxes(event))}
     cofferAvailable={cofferAvailable}
     prizeCoffer={prizeCoffer}
     // A mission is no square of the grid, so it can go from any board until the start.
@@ -2410,6 +2413,9 @@ export interface DrawerProps {
   teamPlay?: boolean;
   /** This tile can be turned into a mission, or back (lib/eventAxes canTurnIntoMission). */
   missionsAllowed?: boolean;
+  /** Tiles here can be contests, or go to the first team only (lib/eventAxes supportsContests, supportsFirstOnly). */
+  contestsAllowed?: boolean;
+  firstAllowed?: boolean;
   /** Coffer gp available for mission prizes, or null where the board pays none. */
   cofferAvailable?: number | null;
   /** Coffer gp available for a competitive tile's coin prizes; null where the clan keeps no coffer (fields hidden). */
@@ -2438,7 +2444,7 @@ export interface DrawerProps {
 }
 
 /** Also opened by the platform staff board page (/staff/boards/<id>), which saves through the same tiles route (lib/staffBoardEdit). */
-export function TileConfigDrawer({ tile, loading = false, still = false, walk = null, onProgress, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, regions = false, onCreditsCleared, onLargeChange }: DrawerProps) {
+export function TileConfigDrawer({ tile, loading = false, still = false, walk = null, onProgress, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, contestsAllowed = true, firstAllowed = true, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, regions = false, onCreditsCleared, onLargeChange }: DrawerProps) {
   const isEase = tile.easeLevel != null && tile.parentTileId != null;
   // A blank placeholder before the start is a NEW tile: it opens on the tile creator ("what should
   // players do?") instead of the full editor, which stays one tap away under "All settings".
@@ -2611,6 +2617,7 @@ export function TileConfigDrawer({ tile, loading = false, still = false, walk = 
               pointsMode={pointsMode}
               tierBands={tierBands ?? DEFAULT_TIER_BANDS}
               teamPlay={teamPlay ?? true}
+              contestsAllowed={contestsAllowed}
               canAddAnother={canAddAnother}
               onSaved={onCreated}
               onOpenBulk={onOpenBulk}
@@ -2629,6 +2636,8 @@ export function TileConfigDrawer({ tile, loading = false, still = false, walk = 
                   categorySuggestions={categorySuggestions}
                   teamPlay={teamPlay}
                   missionsAllowed={missionsAllowed}
+                  contestsAllowed={contestsAllowed}
+                  firstAllowed={firstAllowed}
                   cofferAvailable={cofferAvailable}
                   prizeCoffer={prizeCoffer}
                   hideTaskFinder
@@ -2655,6 +2664,8 @@ export function TileConfigDrawer({ tile, loading = false, still = false, walk = 
             categorySuggestions={categorySuggestions}
             teamPlay={teamPlay}
             missionsAllowed={missionsAllowed}
+            contestsAllowed={contestsAllowed}
+            firstAllowed={firstAllowed}
             cofferAvailable={cofferAvailable}
             extraPayload={extraPayload}
             prizeCoffer={prizeCoffer}

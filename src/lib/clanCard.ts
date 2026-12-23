@@ -1,7 +1,7 @@
 import { momentLabel } from '@/lib/petName';
 import { withoutPetDoubles } from '@/lib/momentDupes';
 import { normalizeHex } from '@/lib/artPalette';
-import { bannedRosterNames } from '@/lib/clanInsider';
+import { hiddenNamesForViewer } from '@/lib/clanInsider';
 import { withoutHiddenKeys, withoutHiddenRows } from '@/lib/rosterVisibility';
 import { eq, inArray } from 'drizzle-orm';
 
@@ -136,7 +136,7 @@ export async function loadClanCard(clan: {
   // The card is the clan's public face (the showcase, link previews, the compare page), so it names
   // no character of a platform-banned owner (lib/rosterVisibility). The counts and totals still
   // cover the whole roster.
-  const hidden = await bannedRosterNames(clan.id);
+  const hidden = await hiddenNamesForViewer(clan.id, false);
   const [analytics, moments, weekly, clogRows] = await Promise.all([
     getClanAnalytics(members),
     momentsForClan(clan.id, 12),

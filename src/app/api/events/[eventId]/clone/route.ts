@@ -1,6 +1,4 @@
-import { parsePlaces } from '@/lib/competeRules';
 import { isGoalsHost } from '@/lib/goalBoardRules';
-import { encodePlaces } from '@/lib/challengePrizes';
 import { NextResponse } from 'next/server';
 import { eventForRequest } from '@/lib/eventScope';
 import { db } from '@/db';
@@ -14,6 +12,8 @@ import { newInviteToken, withHostEventSlot } from '@/lib/friendEvents';
 import { isFriendsHost } from '@/lib/friendEventRules';
 import { track } from '@/lib/analytics';
 import { refusePractice } from '@/lib/practiceGuard';
+import { mapRuleTileIds } from '@/lib/rulesTileIds';
+import { insertTileCopies } from '@/lib/tileCopy';
 
 // Clone an event: copy its configuration, full tile board, and survey questions into a brand-new
 // event, resetting everything run-specific — no teams/players/completions/submissions/sign-ups, no
@@ -76,6 +76,14 @@ export async function POST(
       maxAccountsPerPerson: source.maxAccountsPerPerson,
       accountSlotMode: source.accountSlotMode,
       feeMode: source.feeMode,
+      // How teams are made: without these a Solo board's copy waited for the host to draft it, and a
+      // clan against clan one lost its team per clan. The clans themselves are invited again.
+      teamFormation: source.teamFormation,
+      teamPlacement: source.teamPlacement,
+      teamCount: source.teamCount,
+      teamCap: source.teamCap,
+      cashPolicy: source.cashPolicy,
+      ...(source.teamFormation === 'per_clan' ? { visibility: source.visibility } : {}),
       placementPrizes: source.placementPrizes,
       // Game rules (reveal policy, scoring modifiers) are config, not run state — per-tile reveal
       // STATE lives on the tiles and is reset in the copy below.
@@ -110,75 +118,10 @@ export async function POST(
     .where(eq(tiles.eventId, sourceId))
     .orderBy(asc(tiles.position));
   if (sourceTiles.length > 0) {
-    const copyOf = (t: (typeof sourceTiles)[number]) => ({
-        eventId: created.id,
-        position: t.position,
-        label: t.label,
-        icon: t.icon,
-        description: t.description,
-        tileType: t.tileType,
-        requiredAmount: t.requiredAmount,
-        trackedStat: t.trackedStat,
-        statType: t.statType,
-        statGoal: t.statGoal,
-        trackingMode: t.trackingMode,
-        optional: t.optional,
-        lottery: t.lottery,
-        autoTrackDisabled: t.autoTrackDisabled,
-        trackedItemIds: t.trackedItemIds,
-        itemRequirements: t.itemRequirements,
-        groupMode: t.groupMode,
-        setsRequired: t.setsRequired,
-        countMode: t.countMode,
-        perKillCap: t.perKillCap,
-        // Combos (lib/combo): the rule rides the parent; parts are re-pointed at the new parent below.
-        comboRule: t.comboRule,
-        // A race tile's easier option (lib/raceEase) stays one on the copy.
-        easeLevel: t.easeLevel,
-        capBy: t.capBy,
-        coopCredit: t.coopCredit,
-        coopMinMembers: t.coopMinMembers,
-        acceptedSources: t.acceptedSources,
-        sourceNpcs: t.sourceNpcs,
-        targetNpcs: t.targetNpcs,
-        timedActivity: t.timedActivity,
-        timeThresholdSeconds: t.timeThresholdSeconds,
-        partySize: t.partySize,
-        minRaidLevel: t.minRaidLevel,
-        partyTeamOnly: t.partyTeamOnly,
-        conditions: t.conditions,
-        compete: t.compete,
-        scoring: t.scoring,
-        // Points by place only: a coin prize is set and held again on the new board (lib/challengePrizes).
-        places: encodePlaces(parsePlaces(t.places), null),
-        firstOnly: t.firstOnly,
-        pvpMinLootValue: t.pvpMinLootValue,
-        category: t.category,
-        region: t.region,
-        points: t.points,
-        effortConfig: t.effortConfig,
-        // Reveal STATE is per-run: planned times from the old run make no sense on a new
-        // schedule, and revealedAt/closedAt are stamps the reveal engine sets live.
-        revealAt: null,
-        revealedAt: null,
-        closedAt: null,
-        // The race route (lib/raceRoutes): the step copies; links are re-pointed at the copies below.
-        raceStep: t.raceStep,
-        raceNext: null,
-      });
-    // Board tiles first, then each combo's parts pointed at the copy of their parent.
-    const board = sourceTiles.filter((t) => t.parentTileId == null);
-    const parts = sourceTiles.filter((t) => t.parentTileId != null);
-    const inserted = await db.insert(tiles).values(board.map(copyOf)).returning({ id: tiles.id });
-    const newIdOf = new Map(board.map((t, i) => [t.id, inserted[i].id]));
-    for (const t of board) {
-      const links = Array.isArray(t.raceNext) ? t.raceNext.map((id) => newIdOf.get(id)).filter((id): id is number => id != null) : null;
-      if (links && links.length) await db.update(tiles).set({ raceNext: links }).where(eq(tiles.id, newIdOf.get(t.id)!));
-    }
-    const partRows = parts
-      .filter((p) => newIdOf.has(p.parentTileId!))
-      .map((p) => ({ ...copyOf(p), parentTileId: newIdOf.get(p.parentTileId!)! }));
-    if (partRows.length > 0) await db.insert(tiles).values(partRows);
+    const newIdOf = await insertTileCopies(db, sourceTiles, created.id);
+    // A territory war's regions and pools name tiles by id: point them at the copies.
+    const rules = mapRuleTileIds(source.rules, (tileId) => newIdOf.get(tileId));
+    if (rules !== source.rules) await db.update(events).set({ rules }).where(eq(events.id, created.id));
   }
 
   const sourceQuestions = await db

@@ -22,6 +22,8 @@ import type { Event } from '@/lib/types';
 export default function TierBonusPanel({ event, tierBands }: { event: Event; tierBands: TierBand[] }) {
   const router = useRouter();
   const stored = parseEventRules(event.rules).tierBonus ?? {};
+  const rules = parseEventRules(event.rules);
+  const placedOtherwise = !!rules.elimination || !!rules.snakes;
   const bands = [...tierBands].sort((a, b) => a.min - b.min);
   const fromStored = () => Object.fromEntries(bands.map((b) => [b.key, stored[b.key] ? String(stored[b.key]) : '']));
   const [values, setValues] = useState<Record<string, string>>(fromStored);
@@ -73,6 +75,7 @@ export default function TierBonusPanel({ event, tierBands }: { event: Event; tie
       title="Tier bonuses"
       description={
         <>
+          {placedOtherwise && 'On this kind of event these change the points shown, not who wins. '}
           Extra points for a team that finishes every tile in a tier. Paid once per tier, on top of the
           board, like a mission. Leave a tier blank for no bonus. The tiers are your clan&apos;s bands,
           set in{' '}

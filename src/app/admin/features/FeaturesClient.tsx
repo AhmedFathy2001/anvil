@@ -12,7 +12,6 @@ import { CheckboxBox } from '@/components/Checkbox';
 const SPRITE: Record<FeatureKey, SpriteName> = {
   weekly: 'stats',
   poolFormats: 'casket',
-  missions: 'dagger',
   survey: 'emblem',
   fees: 'coins',
   coffer: 'coins',

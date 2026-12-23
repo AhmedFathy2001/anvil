@@ -5,7 +5,7 @@
 // to say "not practice" itself. These are the two ways to say it — on a query that has `events`
 // joined, and on one that holds only an event id column.
 
-import { eq, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
+import { eq, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { events, practiceBoards } from '@/db/schema';
@@ -13,6 +13,14 @@ import { events, practiceBoards } from '@/db/schema';
 /** WHERE fragment for a query with `events` in it: not a practice board. */
 export function notPractice(): SQL {
   return eq(events.practice, false);
+}
+
+/**
+ * WHERE fragment for "this event's end step hasn't run". A practice board is born with that step marked
+ * done, so nothing posts or pays out for it, while it is still being played.
+ */
+export function endStepPending(): SQL {
+  return or(eq(events.endNotified, 0), eq(events.practice, true))!;
 }
 
 /**

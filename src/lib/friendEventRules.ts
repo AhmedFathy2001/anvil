@@ -327,7 +327,6 @@ export const FRIENDS_FEATURES_OFF: readonly FeatureKey[] = [
   'funMessages',
   'fees',
   'poolFormats',
-  'missions',
   'survey',
 ];
 

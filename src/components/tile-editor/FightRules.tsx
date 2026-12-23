@@ -41,6 +41,7 @@ export function WinRow({
   challenge,
   mission,
   noFirst = false,
+  noContest = false,
   places,
   onPlaces,
   prize,
@@ -62,6 +63,8 @@ export function WinRow({
   mission: boolean;
   /** No First to finish here (a task library entry doesn't keep it). */
   noFirst?: boolean;
+  /** No contests on this board (lib/eventAxes supportsContests). */
+  noContest?: boolean;
   places: string;
   onPlaces: (v: string) => void;
   /** Coin prizes by place from the clan coffer (lib/challengePrizes); no onPrize hides them. */
@@ -77,7 +80,7 @@ export function WinRow({
   disabled?: boolean;
 }) {
   const placesId = useId();
-  const choices = winChoicesFor(kind, { challenge, mission, noFirst });
+  const choices = winChoicesFor(kind, { challenge, mission, noFirst, noContest });
   // 'food' is the supplies chip with "food only" ticked; a score shows as its own chip.
   const value: string = compete == null ? (firstOnly ? 'first' : 'none') : compete === 'food' ? 'supplies' : compete;
   // A contest the released plugin can't judge yet (lib/pluginFeatureGate) isn't offered; a tile that
@@ -279,7 +282,10 @@ export function FightAdvanced({
   gear,
   onGear,
   disabled,
+  noContest = false,
 }: {
+  /** No contests on this board (lib/eventAxes supportsContests), so no score either. */
+  noContest?: boolean;
   kind: FightKind;
   compete: CompeteMeasure | null;
   onCompete: (m: CompeteMeasure | null) => void;
@@ -294,7 +300,7 @@ export function FightAdvanced({
   const rule = fitRule(scoring, factors);
   const scored = compete === 'score';
   const preset = scored ? presetOf(scoring, factors) : null;
-  const canScore = !competeError(kind, 'score');
+  const canScore = !competeError(kind, 'score') && !noContest;
   const pick = (k: string) => {
     onCompete('score');
     if (k === 'custom') {

@@ -52,6 +52,8 @@ interface Props {
     tierBands: TierBand[];
     teamPlay: boolean;
     missionsAllowed: boolean;
+    contestsAllowed: boolean;
+    firstAllowed: boolean;
     cofferAvailable: number | null;
   };
 }
@@ -350,6 +352,8 @@ export default function StaffBoardClient({ event, tiles, teams, completions, cre
             tierBands={editor.tierBands}
             teamPlay={editor.teamPlay}
             missionsAllowed={editor.missionsAllowed && editingTile.easeLevel == null}
+            contestsAllowed={editor.contestsAllowed}
+            firstAllowed={editor.firstAllowed}
             cofferAvailable={editor.cofferAvailable}
             extraPayload={locked && overrideLock ? { staffLockOverride: true } : undefined}
             onClose={() => setEditingTileId(null)}

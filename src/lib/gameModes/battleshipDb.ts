@@ -6,6 +6,7 @@
 // clan-scope: every query is keyed by an event id (or a team / shot id checked against it) that the
 // caller already scoped; the tick is cron-driven across clans by design, like the lifecycle.
 
+import { endStepPending } from '@/lib/practiceScope';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -273,7 +274,7 @@ export async function battleshipTick(event: EventRow, rules: BattleshipRules, no
       .set({ endDate: nowIso, originalEndDate: sql`coalesce(${events.originalEndDate}, ${events.endDate})` })
       .where(and(
         eq(events.id, event.id),
-        eq(events.endNotified, 0),
+        endStepPending(),
         isNull(events.forceEndedAt),
         event.endDate == null ? isNull(events.endDate) : eq(events.endDate, event.endDate),
       ))

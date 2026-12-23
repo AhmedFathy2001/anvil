@@ -1,5 +1,6 @@
 import { RAID_TILE_TYPE, conditionsKindError, validateConditions } from '@/lib/tileConditionsCheck';
 import { isTileRegion } from '@/lib/regionUnlocks';
+import { NO_CONTESTS_ERROR, eventAxes, supportsContests } from '@/lib/eventAxes';
 import { STAFF_HIDE_ERROR, staffHideBlocksEventId } from '@/lib/raceHideAheadDb';
 import { NextResponse } from 'next/server';
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
@@ -877,6 +878,15 @@ export async function POST(
     );
     if (kindErr) {
       return NextResponse.json({ error: kindErr }, { status: 400 });
+    }
+  }
+
+  // A contest settles at the end, which stalls some boards (lib/eventAxes supportsContests).
+  if (!supportsContests(eventAxes(event))) {
+    for (let i = 0; i < processed; i++) {
+      const row = rows[i] as ImportRow;
+      const isContest = isCompeteMeasure(row.compete) && !row.mission && !(i < updates && (isCompeteMeasure(targets[i].compete) || targets[i].mission));
+      if (isContest) return NextResponse.json({ error: `Row ${i + 1}: ${NO_CONTESTS_ERROR}` }, { status: 400 });
     }
   }
 

@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import Select from '@/components/Select';
 import NumberInput from '@/components/NumberInput';
 import { parseEventRules, nextRevealAt, type RevealPolicy, type RevealOrder } from '@/lib/eventRules';
-import { eventAxes, supportsRevealPolicy } from '@/lib/eventAxes';
+import { eventAxes, openingSettings } from '@/lib/eventAxes';
 import { eventModeLabel } from '@/lib/utils';
 import type { Event, Tile } from '@/lib/types';
 import { clanFetch } from '@/lib/clanFetch';
@@ -35,7 +35,6 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
   const axes = eventAxes(event);
   // Individual boards call them tasks and use "rotation"; team boards call them tiles.
   const isLadder = axes.competitors === 'individuals';
-  const pointsMode = axes.scoring === 'points';
 
   const [policy, setPolicy] = useState<RevealPolicy>(stored.revealPolicy);
   const [intervalMinutes, setIntervalMinutes] = useState(stored.revealIntervalMinutes);
@@ -74,7 +73,9 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
   // COULD take one — a ladder whose rules are still NULL (cloned, templated, or made before the
   // rotation existed) has no other way to get an interval, which is the bug that motivated this.
   // Tiles-scored classic bingo is left out: reveal policies only ever shipped on points boards.
-  const canConfigure = stored.revealPolicy !== 'all' || supportsRevealPolicy(axes);
+  // Each setting shows only where it does something (lib/eventAxes openingSettings).
+  const shows = openingSettings(event, policy);
+  const canConfigure = shows.policy || shows.firstBonus || shows.decay || shows.lockout;
   const eventStarted = !!event.startDate && new Date(event.startDate) <= new Date();
 
   const live = tiles.filter((t) => t.revealedAt && !t.closedAt).length;
@@ -207,8 +208,14 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
   };
 
   return (
-    <SettingsCard title="Reveal &amp; rotation" description={<>How and when tasks open on this board. Safe to change mid-event — nothing already live is
-        taken away.</>}>
+    <SettingsCard
+      title={shows.policy ? 'Reveal & rotation' : 'Extra scoring'}
+      description={
+        shows.policy
+          ? 'How and when tasks open on this board. Safe to change mid-event: nothing already live is taken away.'
+          : 'What being first to a tile is worth.'
+      }
+    >
 
       {/* The named modes are presets over these axes, not separate systems — so the label is shown
           as a consequence of the settings rather than a type the event is stuck with. Change how
@@ -249,7 +256,7 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
         </div>
         )}
 
-        <div>
+        {shows.policy && <div>
           <label className="block text-xs text-text-muted mb-1">
             {isLadder ? 'Task rotation' : 'How tiles open'}
           </label>
@@ -274,7 +281,7 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
               </>
             )}
           </p>
-        </div>
+        </div>}
 
         {policy === 'scheduled' && (
           <p className="text-xs text-text-muted leading-relaxed rounded-lg border border-card-border bg-brown-dark/30 px-3 py-2">
@@ -339,9 +346,9 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
           </div>
         )}
 
-        {pointsMode && (
-          <div className="border-t border-card-border pt-4 space-y-4">
-            <div>
+        {(shows.firstBonus || shows.decay || shows.lockout) && (
+          <div className={`space-y-4 ${shows.policy ? 'border-t border-card-border pt-4' : ''}`}>
+            {shows.firstBonus && <div>
               <label className="block text-xs text-text-muted mb-1">First-finisher bonus points</label>
               <div className="flex items-center gap-2 flex-wrap">
                 <NumberInput
@@ -356,9 +363,9 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
                   {firstBonus > 0 ? `+${firstBonus} for finishing a task first.` : '0 = no bonus.'}
                 </span>
               </div>
-            </div>
+            </div>}
 
-            <div>
+            {shows.decay && <div>
               <Checkbox checked={decayEnabled} onChange={setDecayEnabled} label="Points change the longer a task has been open" className="text-sm" />
               {decayEnabled && (
                 <div className="grid sm:grid-cols-3 gap-3 mt-3">
@@ -409,9 +416,9 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
                   </p>
                 </div>
               )}
-            </div>
+            </div>}
 
-            {policy !== 'bounty' && (
+            {shows.lockout && policy !== 'bounty' && (
               <Checkbox checked={lockout} onChange={setLockout} label="First finisher locks the task for everyone else" className="text-sm" />
             )}
           </div>
@@ -420,7 +427,7 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
         {/* Open things by hand. The policy above decides what opens on its own; this is for the
             night you want the next one NOW — or all of them, because something's gone wrong and the
             schedule is no longer the plan. Only on a started board: nothing opens before that. */}
-        {eventStarted && hidden > 0 && (
+        {eventStarted && hidden > 0 && stored.revealPolicy !== 'all' && (
           <div className="rounded-lg border border-card-border bg-brown-dark/30 px-3 py-2.5">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs text-text-muted flex-1 min-w-[12rem]">

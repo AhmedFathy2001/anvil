@@ -14,6 +14,7 @@
 // clan-scope: every read and write is keyed by an event id the caller already scoped (the tick is
 // cron-driven and spans clans by design, like the lifecycle).
 
+import { endStepPending } from '@/lib/practiceScope';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -379,7 +380,7 @@ async function endRound(event: EventRow, rules: EliminationRules, st: ModeState,
       await db
         .update(events)
         .set({ endDate: at, originalEndDate: sql`coalesce(${events.originalEndDate}, ${events.endDate})` })
-        .where(and(eq(events.id, event.id), eq(events.endNotified, 0), event.endDate == null ? isNull(events.endDate) : eq(events.endDate, event.endDate)));
+        .where(and(eq(events.id, event.id), endStepPending(), event.endDate == null ? isNull(events.endDate) : eq(events.endDate, event.endDate)));
     }
     log.info('elimination.final', { eventId: event.id, order });
     return;
@@ -634,7 +635,7 @@ export async function holdCut(event: EventRow, rules: EliminationRules, nowMs: n
       await db
         .update(events)
         .set({ endDate: iso(lastEnd), originalEndDate: sql`coalesce(${events.originalEndDate}, ${events.endDate})` })
-        .where(and(eq(events.id, event.id), eq(events.endNotified, 0)));
+        .where(and(eq(events.id, event.id), endStepPending()));
     }
     const cutAt = roundWindow(held, r).endMs;
     postGameMode(event, 'elimination', { title: `Round ${r} cut held ${ELIMINATION_HOLD_MINUTES} minutes`, description: `The cut is now at ${discordTime(cutAt)}.` });

@@ -7,7 +7,9 @@ import { competitionIconUrl } from '@/lib/tileIcons';
 import { dayRange, metricGain, type CompetitionType } from '@/lib/competitionInsights';
 import { countsTowardLeaderboard } from '@/lib/weekly';
 import { weeklyStage } from '@/lib/weeklyStage';
-import { competitionReadableBy } from '@/lib/competitionTeamsDb';
+import { competitionReadableBy, racingClans } from '@/lib/competitionTeamsDb';
+import { hiddenNamesForViewer, isClanInsider } from '@/lib/clanInsider';
+import { maskHiddenNames } from '@/lib/hiscoresMembers';
 import { huntIconUrl, huntLine, parseHunt } from '@/lib/itemHunt';
 import { huntStandings } from '@/lib/itemHuntDb';
 
@@ -281,6 +283,22 @@ export async function loadWeeklyCards(
     if (!readable) unreadable.add(c.id);
   }
 
+  // The names this viewer must not be shown (lib/clanInsider), as the competition's own page masks
+  // them: a card that named the leader told a stranger what the page behind it holds back.
+  const hiddenByClan = new Map<number, Promise<Set<string>>>();
+  const hiddenOf = (id: number) => {
+    let p = hiddenByClan.get(id);
+    if (!p) hiddenByClan.set(id, (p = isClanInsider(id, opts.viewer ?? null).then((inside) => hiddenNamesForViewer(id, inside))));
+    return p;
+  };
+  const hiddenFor = new Map<number, Set<string>>();
+  for (const c of shown) {
+    if (unreadable.has(c.id)) continue;
+    const racing = c.mode === 'clans' ? (await racingClans(c)).map((r) => r.id) : [c.clanId];
+    const sets = await Promise.all(racing.map(hiddenOf));
+    hiddenFor.set(c.id, sets.length === 1 ? sets[0] : new Set(sets.flatMap((s) => [...s])));
+  }
+
   return shown.map((c) => {
     // The stage, not the raw status: a week stays 'active' until the lifecycle cron closes it, so a
     // Boss of the Week that ended yesterday sat under "On now" with a LIVE badge until then.
@@ -301,7 +319,7 @@ export async function loadWeeklyCards(
       entrants: unreadable.has(c.id) ? 0 : entrants.get(c.id) ?? 0,
       // A points hunt and a Boss Rush are won on points; the rest of the hunts on drops.
       unit: hunt && (hunt.rule === 'points' || hunt.rule === 'rush') ? 'pts' : runUnit(c) ?? unitFor(c.type),
-      top: !unreadable.has(c.id) && leader && leader.gained > 0 ? { rsn: leader.rsn, value: leader.gained, tied: leader.tied } : null,
+      top: !unreadable.has(c.id) && leader && leader.gained > 0 ? maskHiddenNames({ rsn: leader.rsn, value: leader.gained, tied: leader.tied }, hiddenFor.get(c.id) ?? new Set()) : null,
       days: unreadable.has(c.id) ? [] : shapeFor.get(c.id) ?? [],
       hostName: hosts.get(c.clanId)?.name ?? null,
       hostSlug: hosts.get(c.clanId)?.slug ?? null,

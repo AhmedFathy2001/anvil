@@ -7,7 +7,7 @@
 
 import { loadSheet } from '@/lib/clanTrialsDb';
 import { notPractice } from '@/lib/practiceScope';
-import { bannedRosterNames } from '@/lib/clanInsider';
+import { hiddenNamesForViewer } from '@/lib/clanInsider';
 import { withoutHiddenRows } from '@/lib/rosterVisibility';
 import { sceneFor } from '@/lib/scenes';
 import { clanTenure, clanTenureLine } from '@/lib/clanTenure';
@@ -186,7 +186,8 @@ export async function publicClanActivity(clanId: number, now = new Date()): Prom
     : [];
   const hidden = new Set(invited.map((r) => r.id));
   const analytics = await getClanAnalytics(members).catch(() => null);
-  const banned = await bannedRosterNames(clanId).catch(() => new Set<string>());
+  // Always a stranger's view, so roster names not on Anvil yet stay out with the banned owners'.
+  const banned = await hiddenNamesForViewer(clanId, false);
 
   const board = (b: (typeof hub.live.boards)[number]): VisitorItem => ({
     key: `e${b.id}`,

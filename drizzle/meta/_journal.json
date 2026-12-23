@@ -2227,6 +2227,13 @@
       "when": 1797104407000,
       "tag": "0391_recruiting",
       "breakpoints": true
+    },
+    {
+      "idx": 386,
+      "version": "7",
+      "when": 1797190807000,
+      "tag": "0392_template_rules",
+      "breakpoints": true
     }
   ]
 }

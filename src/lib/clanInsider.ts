@@ -20,12 +20,17 @@ import { clanSeat } from '@/lib/seatScope';
  * platform staff? Signed out is always outside.
  */
 export async function viewerIsClanInsider(clanId: number): Promise<boolean> {
-  const session = await verifyUser();
-  if (!session) return false;
-  if ((await viewerMemberIds(clanId, session)).length > 0) return true;
-  if (await clanGrant(clanId, session.userId)) return true;
+  return isClanInsider(clanId, await verifyUser());
+}
+
+/** The same question for a viewer the caller already knows (null = signed out). */
+export async function isClanInsider(clanId: number, viewer: { playerId: number | null; userId: number | null } | null): Promise<boolean> {
+  if (!viewer) return false;
+  if (viewer.playerId != null && (await viewerMemberIds(clanId, { playerId: viewer.playerId })).length > 0) return true;
+  if (viewer.userId == null) return false;
+  if (await clanGrant(clanId, viewer.userId)) return true;
   // clan-scope: global -- a platform role is not a clan's.
-  const row = await db.query.users.findFirst({ where: eq(users.id, session.userId), columns: { platformRole: true } });
+  const row = await db.query.users.findFirst({ where: eq(users.id, viewer.userId), columns: { platformRole: true } });
   return !!row?.platformRole && row.platformRole !== 'none';
 }
 

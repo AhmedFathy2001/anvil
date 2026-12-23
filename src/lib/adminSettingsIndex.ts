@@ -146,6 +146,15 @@ const PAGES: readonly SettingEntry[] = [
     section: 'Events',
   },
   {
+    id: 'polls',
+    label: 'Polls',
+    description: 'Let the clan vote on the next skill or boss of the week, or let the last winner pick it.',
+    keywords: ['poll', 'vote', 'winner’s pick', 'winners pick', 'sotw', 'botw', 'choose the next'],
+    href: '/admin/polls',
+    section: 'Events',
+    feature: 'weekly',
+  },
+  {
     id: 'proofs',
     label: 'Proofs to check',
     description: 'Flagged screenshots and submissions across every board, waiting for a moderator.',

@@ -59,6 +59,7 @@ import { captureRaceOpenStats, clearRaceOpenStats } from '@/lib/revealStatsCaptu
 import { creditStatTilesForTeam } from '@/lib/statTileCredit';
 import { syncDropTileCompletion } from '@/lib/submissions';
 import { notifyBoardPeople } from '@/lib/pushNotify';
+import { mapRuleTileIds } from '@/lib/rulesTileIds';
 import { statKeys } from '@/lib/tileKinds';
 import {
   PRACTICE_MAX_TILES,
@@ -145,8 +146,8 @@ function copyOf(t: TileRow, eventId: number, position: number, shiftMs: number |
 
 /**
  * Copy these board tiles of `sourceEventId` (with their combo parts and race easier options) onto
- * `eventId`, from `startPosition` on. Race links between copied tiles are kept. Returns how many
- * board tiles landed.
+ * `eventId`, from `startPosition` on. Race links between copied tiles are kept. Returns each board
+ * tile's new id by its old one.
  */
 export async function copyTiles(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
@@ -155,7 +156,7 @@ export async function copyTiles(
   eventId: number,
   startPosition: number,
   startMs: number,
-): Promise<number> {
+): Promise<Map<number, number>> {
   const all = await tx.select().from(tiles).where(eq(tiles.eventId, source.id)).orderBy(asc(tiles.position), asc(tiles.id));
   const wanted = new Set(tileIds);
   const board = all.filter((t) => t.parentTileId == null && wanted.has(t.id));
@@ -175,7 +176,7 @@ export async function copyTiles(
   if (children.length) {
     await tx.insert(tiles).values(children.map((c) => ({ ...copyOf(c, eventId, c.position, shift), parentTileId: newIdOf.get(c.parentTileId!)! })));
   }
-  return board.length;
+  return newIdOf;
 }
 
 /** The seats asked for, checked against THIS clan: live member or guest seats only. */
@@ -320,7 +321,10 @@ export async function createPracticeBoard(
     });
 
     if (source && input.tiles.mode === 'copy') {
-      await copyTiles(tx, source, input.tiles.tileIds, event.id, 0, startMs);
+      const newIdOf = await copyTiles(tx, source, input.tiles.tileIds, event.id, 0, startMs);
+      // A territory war's regions name tiles by id: the ones copied, and no others.
+      const mapped = mapRuleTileIds(rules, (id) => newIdOf.get(id));
+      if (mapped !== rules) await tx.update(events).set({ rules: mapped }).where(eq(events.id, event.id));
     } else {
       if (pick > 0) await tx.insert(tiles).values(Array.from({ length: pick }, (_, i) => placeholder(event.id, i)));
       // The import route is the one place a library row becomes a tile; it asks for an editor. So
@@ -364,7 +368,7 @@ export async function addPracticeTilesFromBoard(clanId: number, practice: EventR
   const next = have.reduce((m, t) => Math.max(m, t.position + 1), 0);
   const startMs = parseStamp(practice.startDate) ?? Date.now();
   const added = await db.transaction(async (tx) => {
-    const n = await copyTiles(tx, source, tileIds, practice.id, next, startMs);
+    const n = (await copyTiles(tx, source, tileIds, practice.id, next, startMs)).size;
     await tx.update(events).set({ boardSize: practice.scoringMode === 'tiles' && practice.format === 'bingo' ? practice.boardSize : have.length + n }).where(eq(events.id, practice.id));
     return n;
   });

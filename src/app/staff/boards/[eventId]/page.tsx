@@ -7,7 +7,7 @@ import { clans, completions, eventParticipants, events, submissions, teams, tile
 import { hasPlatformRole } from '@/lib/clanRoles';
 import { nestParts } from '@/lib/combo';
 import { getCofferBalance } from '@/lib/coffer';
-import { canTurnIntoMission, eventAxes, supportsMissions } from '@/lib/eventAxes';
+import { canTurnIntoMission, eventAxes, supportsMissions, supportsContests, supportsFirstOnly } from '@/lib/eventAxes';
 import { eventEditLocked } from '@/lib/eventLock';
 import { parseEventRules } from '@/lib/eventRules';
 import { isLabClan } from '@/lib/lab';
@@ -155,6 +155,8 @@ export default async function StaffBoardPage({ params }: { params: Promise<{ eve
           tierBands,
           teamPlay,
           missionsAllowed: canTurnIntoMission(axes),
+          contestsAllowed: supportsContests(axes),
+          firstAllowed: supportsFirstOnly(axes),
           cofferAvailable: coffer?.available ?? null,
         }}
       />

@@ -221,7 +221,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
   const clanEventsTab = can('/admin/clan-events') && !can('/admin/events');
   // ONE ROW FOR THE STAFF PAGE: its tabs (EventsTabs) are on the page, not repeated here. The row
   // opens the first tab this person may see and stays lit on all of them.
-  const eventsTabPaths = ['/admin/events/new', '/admin/events/first', '/admin/cohosted', '/admin/schedule', '/admin/weekly', '/admin/clan-events', '/admin/tile-library'];
+  const eventsTabPaths = ['/admin/events/new', '/admin/events/first', '/admin/cohosted', '/admin/schedule', '/admin/weekly', '/admin/clan-events', '/admin/polls', '/admin/tile-library'];
   const manageEvents = can('/admin/events')
     ? '/admin/events'
     : can('/admin/schedule')
@@ -235,7 +235,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     icon: '🎯',
     sprite: 'fireCape',
     matchPrefix: true,
-    alsoMatch: ['/admin/schedule', '/admin/weekly', '/admin/clan-events', '/admin/tile-library', '/admin/cohosted'],
+    alsoMatch: ['/admin/schedule', '/admin/weekly', '/admin/clan-events', '/admin/polls', '/admin/tile-library', '/admin/cohosted'],
     row: 'events',
     children: menu([
       { href: '/events', label: 'Events' },

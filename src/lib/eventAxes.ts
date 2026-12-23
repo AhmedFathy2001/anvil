@@ -130,6 +130,65 @@ export function supportsRevealPolicy(axes: EventAxes): boolean {
   return axes.scoring === 'points';
 }
 
+/**
+ * Can a tile here be a contest (lib/competeRules)? A contest has no winner until the event ends, so a
+ * board that needs tiles finished to move on would wait on it for good: a shot (battleship), a round's
+ * score (elimination), the next step (shortcuts, tile race). One already on such a board is left alone.
+ */
+export function supportsContests(axes: EventAxes): boolean {
+  return axes.shape !== 'track' && axes.gameMode !== 'battleship' && axes.gameMode !== 'elimination' && axes.gameMode !== 'snakes';
+}
+
+/**
+ * Can a tile here go to the first team that finishes it? Not on Shortcuts and skulls: every team that
+ * lands on a step has to finish its tile to roll again, so one team taking it would strand the rest.
+ */
+export function supportsFirstOnly(axes: EventAxes): boolean {
+  return axes.gameMode !== 'snakes';
+}
+
+/** Why a contest is refused here, in the words the tile editor and the importer show. */
+export const NO_CONTESTS_ERROR = 'A contest is only decided when the event ends, and this board needs tiles finished while it runs. Use “Just do it” or “First to finish”.';
+
+/** Which of the "how tiles open" settings do something on this board. */
+export interface OpeningSettings {
+  /** Choosing when tiles open. A game mode or a challenge event settles that itself. */
+  policy: boolean;
+  firstBonus: boolean;
+  decay: boolean;
+  lockout: boolean;
+}
+
+/**
+ * What the opening panel offers. A setting shows where it works, and wherever it has already been
+ * changed, so nothing in effect is ever out of reach.
+ *  - Points that change while a tile is open need an opening time: nothing has one when every tile is
+ *    open from the start (`policy` is the one being picked, which may not be saved yet).
+ *  - A challenge event and a territory war are decided by contests at the end, so nobody is ever first
+ *    to finish a tile. Shortcuts and skulls is won by crossing the line, and a locked tile would strand
+ *    every other team that lands on its step.
+ */
+export function openingSettings(event: AxesInput, policy?: RevealPolicy): OpeningSettings {
+  const axes = eventAxes(event);
+  const rules = typeof event.rules === 'string' || event.rules == null ? parseEventRules(event.rules ?? null) : event.rules;
+  const points = axes.scoring === 'points';
+  const atTheEnd = !!rules.challenge || axes.gameMode === 'territory' || axes.gameMode === 'snakes';
+  return {
+    policy: rules.revealPolicy !== 'all' || (supportsRevealPolicy(axes) && axes.gameMode === null && !rules.challenge),
+    firstBonus: points && (!atTheEnd || rules.firstBonus > 0),
+    decay: points && ((policy ?? rules.revealPolicy) !== 'all' || rules.decay != null),
+    lockout: points && (!atTheEnd || rules.lockout),
+  };
+}
+
+/**
+ * Tier bonuses move places on a board ranked by points. Elimination and Shortcuts and skulls rank by the
+ * rounds and the road, so they show there only when some are already set.
+ */
+export function tierBonusShows(rules: EventRules): boolean {
+  return (!rules.elimination && !rules.snakes) || Object.keys(rules.tierBonus ?? {}).length > 0;
+}
+
 /** What to call one entry on this board, in a sentence. */
 export function taskNoun(axes: EventAxes): 'tile' | 'task' {
   return axes.competitors === 'individuals' ? 'task' : 'tile';

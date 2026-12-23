@@ -1,6 +1,6 @@
 import { getSetting } from '@/lib/settings';
-import { eventTypeOpen } from '@/lib/eventTypeRollout';
-import { EVENT_TYPE_HELD_ERROR, formatKeyForWeekly } from '@/lib/eventTypeRolloutRules';
+import { eventTypeRefusal } from '@/lib/eventTypeRollout';
+import { formatKeyForWeekly } from '@/lib/eventTypeRolloutRules';
 import { checkCountsOn, cleanPingRole, HCW_COFFER_SETTING_KEY, prizeCurrencyFor } from '@/lib/competitionGame';
 import { cleanEntryFee } from '@/lib/weeklySignups';
 import { parseStamp } from '@/lib/dbTime';
@@ -183,9 +183,8 @@ export async function POST(request: Request) {
 
   const clan = await requireClan();
   // An event type staff are still trying on a few clans (lib/eventTypeRollout).
-  if (!(await eventTypeOpen(formatKeyForWeekly(type, (body.hunt as { rule?: unknown } | undefined)?.rule), clan.id))) {
-    return NextResponse.json({ error: EVENT_TYPE_HELD_ERROR }, { status: 403 });
-  }
+  const refused = await eventTypeRefusal(formatKeyForWeekly(type, (body.hunt as { rule?: unknown } | undefined)?.rule), clan.id);
+  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
   // Which game counts (lib/competitionGame): the main game unless the form says otherwise. A skill or
   // boss competition needs a mode with hiscores to be scored from.
   const counts = checkCountsOn(body.countsOn, type);

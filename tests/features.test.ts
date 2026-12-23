@@ -21,8 +21,8 @@ test('absent or garbage storage means everything on, so existing clans lose noth
 });
 
 test('unknown keys are dropped, known ones round-trip', () => {
-  const off = parseFeaturesOff('["coffer","noSuchThing","missions"]');
-  assert.deepEqual([...off].sort(), ['coffer', 'missions']);
+  const off = parseFeaturesOff('["coffer","missions","survey"]');
+  assert.deepEqual([...off].sort(), ['coffer', 'survey']);
   assert.deepEqual(parseFeaturesOff(serializeFeaturesOff(off)), off);
 });
 

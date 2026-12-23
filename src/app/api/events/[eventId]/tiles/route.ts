@@ -17,7 +17,7 @@ import { setTilePool } from '@/lib/coffer';
 import { isEventEnded } from '@/lib/survey';
 import { logTileAudit, diffTiles, snapshotTile } from '@/lib/tile-audit';
 import { MISSION_GP_TREASURER_ERROR, isMissionTile, missionGpTerms, serializeTileMissionRules, withoutMissionGp, type MissionRules } from '@/lib/eventRules';
-import { eventAxes, supportsMissions } from '@/lib/eventAxes';
+import { NO_CONTESTS_ERROR, eventAxes, supportsContests, supportsFirstOnly, supportsMissions } from '@/lib/eventAxes';
 import { assertEventEditable } from '@/lib/eventLock';
 import { recordStaffBoardEdit, staffBoardEditor, staffLockGate, type StaffBoardEditor } from '@/lib/staffBoardEdit';
 import { describeStaffChange } from '@/lib/staffBoardEditRules';
@@ -399,6 +399,16 @@ async function applyTileUpdate(
   // Competitive measure (lib/competeRules): null/'' clears.
   if (compete !== undefined && compete !== null && compete !== '' && !isCompeteMeasure(compete)) {
     return NextResponse.json({ error: "compete must be 'most', 'fastest', 'cheapest', 'score', 'supplies', 'food' or 'longest'." }, { status: 400 });
+  }
+
+  // A contest settles at the end, which stalls some boards (lib/eventAxes supportsContests). One already
+  // on the tile can stay or be changed; a mission is beside the board, so it may be one anywhere.
+  if (isCompeteMeasure(compete) && !isCompeteMeasure(tile.compete) && event && !tile.mission && !mission && !supportsContests(eventAxes(event))) {
+    return NextResponse.json({ error: NO_CONTESTS_ERROR }, { status: 400 });
+  }
+
+  if (firstOnly === true && !tile.firstOnly && event && !supportsFirstOnly(eventAxes(event))) {
+    return NextResponse.json({ error: 'Every team that lands on this step has to finish its tile, so it can’t go to the first one only.' }, { status: 400 });
   }
 
   // First to finish (0321): only the first team to finish the tile scores it. A boolean; null clears.

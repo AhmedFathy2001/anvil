@@ -12,7 +12,9 @@ import { rankBestDrops } from '@/lib/bestDrops';
 import { momentsForClan } from '@/lib/momentsStore';
 import { huntStandings } from '@/lib/itemHuntDb';
 import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
-import { bannedRosterNames } from '@/lib/clanInsider';
+import { bannedRosterNames, hiddenNamesForViewer } from '@/lib/clanInsider';
+import { maskHiddenNames } from '@/lib/hiscoresMembers';
+import { racingClans } from '@/lib/competitionTeamsDb';
 import { isHiddenName } from '@/lib/rosterVisibility';
 import type { BoardViewer } from '@/lib/competitionRows';
 import type { HomeEvent, HomeWeekly } from '@/lib/homeView';
@@ -153,10 +155,10 @@ export interface LootItem extends LootIn {
  * clan feed's own read (lib/momentsStore momentsForClan): member seats only, hidden boards left out.
  * `total` is how many drops worth a line the week had.
  */
-export async function weekLoot(clanId: number, now = Date.now(), limit = 8): Promise<{ items: LootItem[]; total: number }> {
+export async function weekLoot(clanId: number, now = Date.now(), limit = 8, visitor = false): Promise<{ items: LootItem[]; total: number }> {
   const since = new Date(now - 7 * 86_400_000).toISOString();
   const rows = (await momentsForClan(clanId, 200, ['pet', 'unique', 'loot'])).filter((r) => r.occurredAt >= since);
-  const banned = await bannedRosterNames(clanId).catch(() => new Set<string>());
+  const banned = await namesLeftOut(clanId, visitor);
   const lines = rankBestDrops(rows).filter((d) => !isHiddenName(banned, d.rsn));
   const all: LootItem[] = lines.map((d) => ({
     key: d.key,
@@ -175,7 +177,7 @@ export async function weekLoot(clanId: number, now = Date.now(), limit = 8): Pro
 // ── The top player this week ────────────────────────────────────────────────────────────────────
 
 /** The member seat with the most XP over the last seven days, or null when nobody gained any. */
-export async function topPlayerWeek(clanId: number, now = new Date()): Promise<{ rsn: string; xp: number } | null> {
+export async function topPlayerWeek(clanId: number, now = new Date(), visitor = false): Promise<{ rsn: string; xp: number } | null> {
   const since = new Date(now.getTime() - 6 * 86_400_000).toISOString().slice(0, 10);
   const rows = await db
     .select({ rsn: clanRoster.rsn, xp: sql<number>`sum(${memberDailyStats.xpGained})`.mapWith(Number) })
@@ -185,7 +187,7 @@ export async function topPlayerWeek(clanId: number, now = new Date()): Promise<{
     .groupBy(clanRoster.rsn)
     .orderBy(desc(sql`sum(${memberDailyStats.xpGained})`))
     .limit(6);
-  const banned = await bannedRosterNames(clanId).catch(() => new Set<string>());
+  const banned = await namesLeftOut(clanId, visitor);
   const top = rows.find((r) => r.xp > 0 && !isHiddenName(banned, r.rsn));
   return top ? { rsn: top.rsn, xp: top.xp } : null;
 }
@@ -234,13 +236,9 @@ export async function liveRace(
   picks.sort((a, b) => Number(b.mine) - Number(a.mine) || b.size - a.size);
   const p = picks[0];
   const rsns = new Set((viewer?.rsns ?? []).map((r) => r.toLowerCase()));
-  // A stranger's page names no character of a platform-banned owner (lib/rosterVisibility).
-  const banned =
-    visitor && p.w
-      ? await clanOfWeekly(p.w.id)
-          .then((c) => (c != null ? bannedRosterNames(c) : new Set<string>()))
-          .catch(() => new Set<string>())
-      : new Set<string>();
+  // A stranger's page masks the names the competition's own page masks (lib/clanInsider), in place:
+  // dropping the row would hand its spot to whoever is next.
+  const hidden = visitor && p.w ? await namesHiddenOnWeekly(p.w.id) : new Set<string>();
 
   if (p.w) {
     const w = p.w;
@@ -260,12 +258,15 @@ export async function liveRace(
         .filter((r) => !r.optedOut)
         .map((r) => {
           const v = Math.max(0, (r.cur ?? 0) - (r.base ?? 0));
-          return { name: r.rsn, value: w.type === 'efficiency' ? Math.round(v / 100) / 10 : v, mine: !visitor && r.seat != null && ids.has(r.seat) };
+          return { name: r.rsn, value: v, mine: !visitor && r.seat != null && ids.has(r.seat) };
         });
     }
-    entries = entries.filter((e) => !isHiddenName(banned, e.name));
+    entries = maskHiddenNames(entries, hidden);
     const unit = weekUnit(w);
-    const rows = raceRows(entries, visitor ? 5 : 4).map((r) => (r.mine ? { ...r, name: 'You' } : r));
+    // Ranked on what was stored, then turned into hours: rounding first tied everyone under 3 minutes
+    // of gains with the leader, and called 22nd place 1st.
+    const inUnit = (v: number) => (w.type === 'efficiency' && !w.hunt ? Math.round(v / 10) / 100 : v);
+    const rows = raceRows(entries, visitor ? 5 : 4).map((r) => ({ ...r, value: inUnit(r.value), ...(r.mine ? { name: 'You' } : {}) }));
     return {
       href: `/weekly/${w.id}`,
       name: w.title,
@@ -274,7 +275,7 @@ export async function liveRace(
       entrants: w.entrants,
       unit,
       rows,
-      note: (!visitor && raceNote(rows, entries, unit)) || `${w.entrants.toLocaleString('en-US')} entered. ${w.metricLabel.replaceAll(' · ', ', ')}.`,
+      note: (!visitor && raceNote(rows, entries.map((e) => ({ ...e, value: inUnit(e.value) })), unit)) || `${w.entrants.toLocaleString('en-US')} entered. ${w.metricLabel.replaceAll(' · ', ', ')}.`,
     };
   }
 
@@ -307,8 +308,16 @@ export async function seatRsns(clanId: number, seatIds: number[]): Promise<strin
   return rows.map((r) => r.rsn);
 }
 
-async function clanOfWeekly(id: number): Promise<number | null> {
+/** Names a stranger must not see on this competition: every racing clan's (lib/clanInsider). */
+async function namesHiddenOnWeekly(id: number): Promise<Set<string>> {
   // clan-scope: global -- the owning clan of a competition already on this clan's rail.
-  const row = await db.select({ clanId: weeklyCompetitions.clanId }).from(weeklyCompetitions).where(eq(weeklyCompetitions.id, id)).limit(1);
-  return row[0]?.clanId ?? null;
+  const [comp] = await db.select({ id: weeklyCompetitions.id, clanId: weeklyCompetitions.clanId }).from(weeklyCompetitions).where(eq(weeklyCompetitions.id, id)).limit(1);
+  if (!comp) return new Set();
+  const sets = await Promise.all((await racingClans(comp)).map((c) => hiddenNamesForViewer(c.id, false)));
+  return new Set(sets.flatMap((s) => [...s]));
+}
+
+/** The names a clan home card leaves out: banned owners' for everyone, and for a visitor the roster names not on Anvil too. */
+function namesLeftOut(clanId: number, visitor: boolean): Promise<Set<string>> {
+  return visitor ? hiddenNamesForViewer(clanId, false) : bannedRosterNames(clanId).catch(() => new Set<string>());
 }
