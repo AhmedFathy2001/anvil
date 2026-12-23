@@ -8,6 +8,7 @@ import BoardFilters from '@/components/BoardFilters';
 import EventBoard from '@/components/EventBoard';
 import Select from '@/components/Select';
 import TileDetailModal from '@/components/TileDetailModal';
+import { useTileWalk } from '@/hooks/useTileNav';
 import { useDropProgress } from '@/hooks/useDropProgress';
 import { scoreTeams } from '@/lib/boardScoring';
 import { boardStaffActions } from '@/lib/boardStaffActions';
@@ -54,6 +55,7 @@ export default function LabBoardPanel({
 }) {
   const [teamId, setTeamId] = useState<number | null>(null);
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
+  const tileWalk = useTileWalk(selectedTileId, tiles, setSelectedTileId);
   const [matchedTileIds, setMatchedTileIds] = useState<Set<number> | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [gains, setGains] = useState<Record<number, PlayerGain[]>>({});
@@ -216,6 +218,7 @@ export default function LabBoardPanel({
           onSetItem={canManage && team ? actions.setItem : undefined}
           onToggle={canManage && team ? (tileId) => actions.toggle(team.id, tileId) : undefined}
           onClose={() => setSelectedTileId(null)}
+          nav={tileWalk}
           eventId={event.id}
           teamId={team?.id}
           teamNameById={team ? undefined : teamNameById}

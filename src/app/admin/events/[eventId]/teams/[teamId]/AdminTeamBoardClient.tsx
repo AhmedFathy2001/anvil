@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import EventBoard from '@/components/EventBoard';
 import BoardFilters from '@/components/BoardFilters';
 import TileDetailModal from '@/components/TileDetailModal';
+import { useTileWalk } from '@/hooks/useTileNav';
 import { useDropProgress } from '@/hooks/useDropProgress';
 import { tileWithPartIds } from '@/lib/combo';
 import { isPointsMode } from '@/lib/utils';
@@ -31,6 +32,7 @@ export default function AdminTeamBoardClient({ event, team, tiles, completions: 
   const [completions, setCompletions] = useState(initialCompletions);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
+  const tileWalk = useTileWalk(selectedTileId, tiles, setSelectedTileId);
   const [matchedTileIds, setMatchedTileIds] = useState<Set<number> | null>(null);
   const [gains, setGains] = useState<Record<number, PlayerGain[]>>({});
 
@@ -160,6 +162,7 @@ export default function AdminTeamBoardClient({ event, team, tiles, completions: 
             await fetchCompletions();
           }}
           onClose={() => setSelectedTileId(null)}
+          nav={tileWalk}
           eventId={event.id}
           teamId={team.id}
           // A tile race: the tile's place on this team's route, its easier options and its lifeline

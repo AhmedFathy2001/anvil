@@ -1,5 +1,6 @@
 'use client';
 
+import CrowdList from '@/components/eventFrame/CrowdList';
 import { Delta } from './YouStrip';
 import type { LadderScope } from '@/lib/ladderView';
 import SupporterName from '@/components/SupporterName';
@@ -19,12 +20,6 @@ import type { SupporterLook } from '@/lib/supporterStyle';
  */
 
 const MEDALS = ['🥇', '🥈', '🥉'];
-
-// The chase is everyone from 4th down, which on an open ladder is the whole clan. Past this many it
-// scrolls inside its own frame rather than pushing the activity feed off the page. Matches the
-// roster directory's cap (src/app/members/MembersDirectory.tsx).
-const VISIBLE_ROWS = 12;
-const ROW_PX = 38;
 
 function Sparkline({ points, gold }: { points: number[]; gold: boolean }) {
   if (!points.length || points.every((p) => p === 0)) return null;
@@ -186,7 +181,8 @@ export function Chase({
   /** Supporter tier by row name; only supporters appear. */
   supporterLooks?: Record<string, SupporterLook>;
 }) {
-  const chase = scope.rows.slice(3);
+  // Everyone from 4th down: on an open ladder that can be hundreds of people, so it is a cut list.
+  const chase = scope.rows.slice(3).map((r, i) => ({ r, rank: i + 4 }));
   return (
     <div>
       <h2 className="mb-4 flex flex-wrap items-center gap-2 text-lg font-bold text-foreground">
@@ -203,55 +199,53 @@ export function Chase({
             : 'The rest of the ladder shows up here as people start claiming.'}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-card-border">
-          <div
-            // The capped, scrolling list is for wide screens. On a phone a scroll box inside the page
-            // traps the thumb, so the whole list is laid out and the page does the scrolling.
-            className="sm:overflow-y-auto sm:max-h-[var(--list-max)]"
-            style={{ '--list-max': chase.length > VISIBLE_ROWS ? `${VISIBLE_ROWS * ROW_PX}px` : 'none' } as React.CSSProperties}
-          >
-          {chase.map((r, i) => {
-            const isMe = r.playerId === mePlayerId;
-            return (
-              <div
-                key={r.playerId}
-                className={`grid grid-cols-[34px_minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-card-border/60 px-3 py-2 last:border-b-0 ${
-                  isMe
-                    ? 'bg-gradient-to-r from-accent-green/20 to-card-bg shadow-[inset_3px_0_0_#34d058]'
-                    : 'bg-card-bg'
-                } ${r.frozenAt ? 'opacity-60' : ''}`}
-              >
-                <span className="font-mono text-xs text-text-muted">#{i + 4}</span>
-                <span className="min-w-0 truncate text-sm">
-                  <SupporterName name={r.name} tier={supporterLooks[r.name]?.tier} style={supporterLooks[r.name]?.style} tenure={supporterLooks[r.name]?.tenure} className={isMe ? 'font-bold' : 'font-medium'} />
-                  {streaks[r.playerId] > 1 && <span className="ml-1.5 text-xs">🔥</span>}
-                  {showTeam && (
-                    <span className="ml-2 inline-flex items-center gap-1 text-[11px] text-text-muted">
-                      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: r.teamColor }} />
-                      {r.teamName}
+        <CrowdList
+          // Another scope is another list: its search and page start again.
+          key={scope.key}
+          rows={chase}
+          isMine={({ r }) => r.playerId === mePlayerId}
+          namesOf={({ r }) => (showTeam ? [r.name, r.teamName] : r.name)}
+          noun="players"
+          render={(rows) => (
+            <div className="overflow-hidden rounded-xl border border-card-border">
+              {rows.map(({ r, rank }) => {
+                const isMe = r.playerId === mePlayerId;
+                return (
+                  <div
+                    key={r.playerId}
+                    className={`grid grid-cols-[40px_minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-card-border/60 px-3 py-2 last:border-b-0 ${
+                      isMe
+                        ? 'bg-gradient-to-r from-accent-green/20 to-card-bg shadow-[inset_3px_0_0_#34d058]'
+                        : 'bg-card-bg'
+                    } ${r.frozenAt ? 'opacity-60' : ''}`}
+                  >
+                    <span className="font-mono text-xs text-text-muted">#{rank}</span>
+                    <span className="min-w-0 truncate text-sm">
+                      <SupporterName name={r.name} tier={supporterLooks[r.name]?.tier} style={supporterLooks[r.name]?.style} tenure={supporterLooks[r.name]?.tenure} className={isMe ? 'font-bold' : 'font-medium'} />
+                      {streaks[r.playerId] > 1 && <span className="ml-1.5 text-xs">🔥</span>}
+                      {showTeam && (
+                        <span className="ml-2 inline-flex items-center gap-1 text-[11px] text-text-muted">
+                          <span className="h-2 w-2 rounded-full" style={{ backgroundColor: r.teamColor }} />
+                          {r.teamName}
+                        </span>
+                      )}
+                      {r.frozenAt && <span className="ml-2 text-[10px] uppercase tracking-wide text-amber-300/80">subbed out</span>}
+                      <span className="ml-2 text-xs text-text-muted">
+                        {r.tasks} task{r.tasks === 1 ? '' : 's'}
+                      </span>
                     </span>
-                  )}
-                  {r.frozenAt && <span className="ml-2 text-[10px] uppercase tracking-wide text-amber-300/80">subbed out</span>}
-                  <span className="ml-2 text-xs text-text-muted">
-                    {r.tasks} task{r.tasks === 1 ? '' : 's'}
-                  </span>
-                </span>
-                <span className="text-right font-mono text-sm font-bold tabular-nums text-accent-green-light">
-                  {Math.round(r.points).toLocaleString()}
-                </span>
-                <span className="w-8 text-right">
-                  <Delta value={scope.movement[r.playerId]} />
-                </span>
-              </div>
-            );
-          })}
-          </div>
-          {chase.length > VISIBLE_ROWS && (
-            <div className="border-t border-card-border/60 bg-brown-dark/40 px-3 py-1.5 text-center text-[11px] text-text-muted">
-              scroll for {chase.length - VISIBLE_ROWS} more
+                    <span className="text-right font-mono text-sm font-bold tabular-nums text-accent-green-light">
+                      {Math.round(r.points).toLocaleString()}
+                    </span>
+                    <span className="w-8 text-right">
+                      <Delta value={scope.movement[r.playerId]} />
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           )}
-        </div>
+        />
       )}
     </div>
   );

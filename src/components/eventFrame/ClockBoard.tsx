@@ -34,6 +34,7 @@ export default function ClockBoard({
   nextRevealAt,
   pointsMode,
   finished,
+  staff = false,
   onTileClick,
 }: {
   kind: 'schedule' | 'drops';
@@ -47,6 +48,8 @@ export default function ClockBoard({
   nextRevealAt?: string | null;
   pointsMode: boolean;
   finished?: boolean;
+  /** Manage: nobody's own ticks, just how many teams have each tile. */
+  staff?: boolean;
   onTileClick: (tileId: number) => void;
 }) {
   const claims = useMemo(() => {
@@ -54,15 +57,17 @@ export default function ClockBoard({
     for (const c of completions) n.set(c.tileId, (n.get(c.tileId) ?? 0) + 1);
     return n;
   }, [completions]);
+  const drops = useMemo(() => tiles.map((t) => ({ ...t, icon: deriveTileIcon(t) })), [tiles]);
   if (kind === 'drops') {
     return (
       <LiveDropBoard
-        tiles={tiles}
+        tiles={drops}
         rules={rules}
         nextRevealAt={nextRevealAt}
         hiddenCount={hiddenCount}
         pointsMode={pointsMode}
-        completedTileIds={new Set(claims.keys())}
+        completedTileIds={staff ? new Set() : new Set(claims.keys())}
+        claimsByTile={staff ? Object.fromEntries(claims) : undefined}
         onTileClick={onTileClick}
         noun={taskNoun(eventAxes({ ...event, rules }))}
         finished={finished}

@@ -35,7 +35,7 @@ export default function YouStrip({ me, openNow, finished }: { me: LadderMe; open
           )}
         </div>
         <div className="text-xs text-text-muted">
-          {Math.round(me.points).toLocaleString()} pts · {me.tasks} task{me.tasks === 1 ? '' : 's'}
+          {Math.round(me.points).toLocaleString()} pts, {me.tasks} task{me.tasks === 1 ? '' : 's'}
         </div>
       </div>
 

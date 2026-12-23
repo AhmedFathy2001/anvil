@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useId, useRef, useSyncExternalStore, type RefObject } from 'react';
+import { useEffect, useId, useMemo, useRef, useSyncExternalStore, type RefObject } from 'react';
 import { isTopModal } from '@/hooks/useModalA11y';
-import { arrowStep, ownsArrowKeys, pickTileOrder, tileNeighbours } from '@/lib/tileNav';
+import { arrowStep, ownsArrowKeys, pickTileOrder, positionOrder, tileNeighbours } from '@/lib/tileNav';
 
 // Every board on the page publishes the tiles it shows, in the order it shows them (filters applied,
 // hidden placeholders left out). A click inside a board marks it as the one the open tile came from,
@@ -69,11 +69,32 @@ export function useTileNeighbours(current: number | null, fallback: readonly num
   return tileNeighbours(pickTileOrder(boards, lastBoard, current, fallback), current);
 }
 
+/** What a tile dialog needs to walk: a missing side is an end of the board (its button is off). */
+export interface TileWalk {
+  onPrev?: () => void;
+  onNext?: () => void;
+}
+
+/**
+ * THE walk through a board's tiles, for every dialog that opens one (the event page, My team, Manage,
+ * Edit, a team's board, the lab): the board the tile was opened from, else `tiles` by position.
+ */
+export function useTileWalk(current: number | null, tiles: readonly { id: number; position: number }[], go: (id: number) => void): TileWalk {
+  const fallback = useMemo(() => positionOrder(tiles), [tiles]);
+  const { prev, next } = useTileNeighbours(current, fallback);
+  return {
+    onPrev: prev != null ? () => go(prev) : undefined,
+    onNext: next != null ? () => go(next) : undefined,
+  };
+}
+
 /** Is another dialog (an image viewer, a confirm) open over or inside this one? */
 function covered(el: HTMLElement): boolean {
   if (!isTopModal(el)) return true;
   for (const d of document.querySelectorAll<HTMLElement>('[aria-modal="true"], [role="alertdialog"], dialog[open]')) {
     if (d === el || d.contains(el)) continue;
+    // A side drawer stays on the page while closed (tiles/SideDrawer): it covers nothing.
+    if (d.closest('[hidden]')) continue;
     if (el.contains(d)) return true;
     if (el.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING) return true;
   }

@@ -1,6 +1,6 @@
 import { atLeast } from '@/lib/clanRoles';
 import { boardOwnerCandidates, boardOwnerFor, mayChangeOwner } from '@/lib/boardOwner';
-import { tabsFor } from '@/lib/eventSettingsTabs';
+import { boardRulesParts, tabsFor } from '@/lib/eventSettingsTabs';
 import BoardOwnerPanel from './BoardOwnerPanel';
 import BoardRulesDrawer, { BoardRulesPart } from './BoardRulesDrawer';
 import { boardTiles, loadSettings } from './settings/load';
@@ -22,6 +22,9 @@ export default async function BoardRules({ eventId }: { eventId: number }) {
   if (!s.isAdmin || s.kind.goals) return null;
   const tiles = await boardTiles(eventId);
   const tabs = tabsFor(s.kind, { withBoardRules: true });
+  // Headings and which parts there are: shared with the list on Settings (lib/eventSettingsTabs).
+  const parts = new Map(boardRulesParts(s.kind, { race: s.event.format === 'tilerace', practice: !!s.event.practice }).map((p) => [p.key, p]));
+  const title = (k: 'mode' | 'race' | 'board' | 'rules' | 'staff') => parts.get(k)?.label ?? '';
   const blurb = (k: string) => tabs.find((t) => t.key === k)?.blurb ?? '';
   const session = s.session;
   const [owner, candidates] = await Promise.all([boardOwnerFor(s.event), boardOwnerCandidates(s.event.clanId)]);
@@ -31,24 +34,24 @@ export default async function BoardRules({ eventId }: { eventId: number }) {
 
   return (
     <BoardRulesDrawer>
-      {s.kind.mode && (
-        <BoardRulesPart id="tab-mode" title={tabs.find((t) => t.key === 'mode')?.label ?? 'Game mode'} blurb={blurb('mode')}>
+      {parts.has('mode') && (
+        <BoardRulesPart id="tab-mode" title={title('mode')} blurb={blurb('mode')}>
           <ModeSection s={s} tiles={tiles} />
         </BoardRulesPart>
       )}
       {race && (
-        <BoardRulesPart id="race-rules" title="Race rules" blurb="What happens at a fork, easier options and hidden tiles. Each one saves as you change it.">
+        <BoardRulesPart id="race-rules" title={title('race')} blurb="What happens at a fork, easier options and hidden tiles. Each one saves as you change it.">
           <RaceRulesPanel {...race} />
         </BoardRulesPart>
       )}
-      <BoardRulesPart id="tab-board" title="How it plays" blurb={blurb('board')}>
+      <BoardRulesPart id="tab-board" title={title('board')} blurb={blurb('board')}>
         <BoardSection s={s} tiles={tiles} />
       </BoardRulesPart>
-      <BoardRulesPart id="tab-rules" title="Rules" blurb={blurb('rules')}>
+      <BoardRulesPart id="tab-rules" title={title('rules')} blurb={blurb('rules')}>
         <RulesSection s={s} tiles={tiles} />
       </BoardRulesPart>
-      {!s.event.practice && (
-        <BoardRulesPart id="tab-staff" title="People" blurb="Who organizes this board, and who helps: tile editors and treasurers.">
+      {parts.has('staff') && (
+        <BoardRulesPart id="tab-staff" title={title('staff')} blurb="Who organizes this board, and who helps: tile editors and treasurers.">
           <BoardOwnerPanel
             eventId={eventId}
             owner={owner}

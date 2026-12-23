@@ -4,10 +4,10 @@ import ScrollStrip from '@/components/ScrollStrip';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { useClanRelativePath } from '@/components/ClanLink';
+import ClanLink, { useClanRelativePath } from '@/components/ClanLink';
 import { clanUrl } from '@/lib/clanFetch';
 import { revealHash } from '@/components/HashReveal';
-import { searchSettings, tabHref, type SettingsKind, type TabInfo } from '@/lib/eventSettingsTabs';
+import { boardRulesHref, searchSettings, tabHref, type BoardRulesPartInfo, type SettingsKind, type TabInfo } from '@/lib/eventSettingsTabs';
 import { useSettingsTab } from './SettingsTabs';
 
 /**
@@ -16,7 +16,7 @@ import { useSettingsTab } from './SettingsTabs';
  * the page; arrows move, Enter opens, Esc closes. Opening a result goes to its tab and brings the
  * setting into view with a brief ring, so "where did it go" has an answer you can see.
  */
-export default function SettingsNav({ eventId, kind, tabs }: { eventId: number; kind: SettingsKind; tabs: TabInfo[] }) {
+export default function SettingsNav({ eventId, kind, tabs, boardParts = [] }: { eventId: number; kind: SettingsKind; tabs: TabInfo[]; boardParts?: BoardRulesPartInfo[] }) {
   const router = useRouter();
   const pathname = useClanRelativePath();
   const [q, setQ] = useState('');
@@ -163,6 +163,15 @@ export default function SettingsNav({ eventId, kind, tabs }: { eventId: number; 
             </a>
           );
         })}
+        {/* One entry for the drawer on a phone's strip: its own headings name the parts. */}
+        {boardParts.length > 0 && (
+          <ClanLink
+            href={boardRulesHref(eventId)}
+            className="whitespace-nowrap border-l border-card-border px-3 py-2.5 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center text-sm font-medium text-text-muted transition-colors hover:text-foreground"
+          >
+            Board &amp; rules
+          </ClanLink>
+        )}
       </ScrollStrip>
 
           {searchBox(false)}
@@ -190,6 +199,26 @@ export default function SettingsNav({ eventId, kind, tabs }: { eventId: number; 
             );
           })}
         </nav>
+        {/* How the board plays is set on the Board, where it shows (BoardRules): listed here so nothing is missing. */}
+        {boardParts.length > 0 && (
+          <nav className="mt-5" aria-labelledby="settings-on-the-board">
+            <p id="settings-on-the-board" className="text-[13px] font-semibold text-foreground">
+              Board &amp; rules
+            </p>
+            <p className="mb-1.5 text-xs text-text-muted">Opens on the Board</p>
+            <div className="flex flex-col border-l border-card-border">
+              {boardParts.map((p) => (
+                <ClanLink
+                  key={p.key}
+                  href={boardRulesHref(eventId, p.anchor)}
+                  className="-ml-px border-l-2 border-transparent py-1.5 pl-3 text-[13px] text-text-muted transition-colors hover:text-foreground"
+                >
+                  {p.label}
+                </ClanLink>
+              ))}
+            </div>
+          </nav>
+        )}
       </aside>
     </>
   );

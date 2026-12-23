@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
 import TileDetailModal from '@/components/TileDetailModal';
+import type { TileWalk } from '@/hooks/useTileNav';
 import { clanFetch } from '@/lib/clanFetch';
 import { tileWithPartIds } from '@/lib/combo';
 import type { Completion, Submission, Tile } from '@/lib/types';
@@ -50,7 +51,7 @@ export default function StaffTileDrawer({
   onEdit?: () => void;
   onClose: () => void;
   /** Left / Right through the board's tiles (TileDetailModal's nav). */
-  nav?: { onPrev?: () => void; onNext?: () => void };
+  nav?: TileWalk;
 }) {
   const [ownSubs, setOwnSubs] = useState<Submission[] | null>(null);
   const [ownCompletions, setOwnCompletions] = useState<Completion[] | null>(null);

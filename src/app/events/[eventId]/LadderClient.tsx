@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import LiveDropBoard from '@/components/LiveDropBoard';
 import TileDetailModal from '@/components/TileDetailModal';
-import LadderHero from '@/components/ladder/LadderHero';
+import { useTileWalk } from '@/hooks/useTileNav';
+import LadderSeason from '@/components/ladder/LadderSeason';
 import YouStrip from '@/components/ladder/YouStrip';
 import YourSeason from '@/components/ladder/YourSeason';
 import { ScopeBar, Podium, Chase } from '@/components/ladder/LadderBoard';
@@ -23,8 +24,9 @@ import type { SupporterLook } from '@/lib/supporterStyle';
 /**
  * The ladder event page.
  *
- * A ladder is scored per person and usually never ends, so it gets its own surface rather than the
- * team scoreboard with the team parts switched off: the hero counts down to the RESET, the viewer's
+ * The ladder's own part of the event page, under the same header, tabs and notices as every board.
+ * A ladder is scored per person and usually never ends, so in place of the team scoreboard it has a
+ * season card counting down to the RESET, the viewer's
  * own position is pinned to the top, the top three get a podium, and the board itself is the small
  * set of tasks that are open right now rather than a grid of everything that exists.
  *
@@ -52,16 +54,14 @@ interface Props {
   };
   tiles: LadderTile[];
   view: LadderView;
-  shapeBadge: string;
   hiddenTileCount: number;
   nextRevealAt: string | null;
-  prizePool: number;
-  prizeBreakdown: string | null;
-  placementPrizes: number[];
+  /** Something is on the line; the header says what. */
+  hasPrize: boolean;
   /** Rotation expiry per open tile, computed server-side from the reveal rules. */
   expiryByTile: Record<number, string>;
   showTeam: boolean;
-  /** Every task in the pool, revealed or not — the hero's "N open of M". */
+  /** Every task in the pool, revealed or not — the season card's "N open of M". */
   poolSize: number;
   /**
    * Hidden standings (lib/standingsVisibility). When set, the view was built from the viewer's own
@@ -77,12 +77,9 @@ export default function LadderClient({
   event,
   tiles,
   view,
-  shapeBadge,
   hiddenTileCount,
   nextRevealAt,
-  prizePool,
-  prizeBreakdown,
-  placementPrizes,
+  hasPrize,
   expiryByTile,
   showTeam,
   poolSize,
@@ -124,6 +121,8 @@ export default function LadderClient({
 
   // Proof for the tile the viewer opened, fetched on demand (a busy ladder has thousands of rows).
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
+  const openTiles = useMemo(() => tiles.map((t, position) => ({ id: t.id, position })), [tiles]);
+  const tileWalk = useTileWalk(selectedTileId, openTiles, setSelectedTileId);
   const [tileProof, setTileProof] = useState<{ tileId: number; rows: FullSubmission[] } | null>(null);
   useEffect(() => {
     if (!selectedTileId) return;
@@ -148,20 +147,15 @@ export default function LadderClient({
 
   return (
     <div>
-      <LadderHero
-        name={event.name}
+      <LadderSeason
         lifecycle={view.lifecycle}
         season={view.season}
         startDate={event.startDate}
-        endDate={event.endDate}
-        forceEndedAt={event.forceEndedAt}
-        shapeBadge={shapeBadge}
+        finished={finished}
         openNow={openNow}
         poolSize={poolSize}
         totalPlayers={view.totalPlayers}
-        prizePool={prizePool}
-        prizeBreakdown={prizeBreakdown}
-        placementPrizes={placementPrizes}
+        hasPrize={hasPrize}
         champion={curtain ? null : view.champion}
         chaser={curtain ? null : view.chaser}
       />
@@ -243,6 +237,7 @@ export default function LadderClient({
           canManage={false}
           canToggle={false}
           onClose={() => setSelectedTileId(null)}
+          nav={tileWalk}
           eventId={event.id}
           pointsMode={pointsMode}
         />

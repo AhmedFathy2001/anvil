@@ -91,6 +91,28 @@ export function boardRulesHref(eventId: number, anchor?: string): string {
   return `/admin/events/${eventId}/tiles?rules=1${anchor ? `#${anchor}` : ''}`;
 }
 
+/** One part of the Board & rules drawer: its anchor there and its heading. */
+export interface BoardRulesPartInfo {
+  key: 'mode' | 'race' | 'board' | 'rules' | 'staff';
+  anchor: string;
+  label: string;
+}
+
+/**
+ * The drawer's parts, in its order, for this board. The drawer draws them (BoardRules) and Settings
+ * lists them under its own sections, so Settings is the one place that names every setting.
+ */
+export function boardRulesParts(kind: SettingsKind, board: { race: boolean; practice: boolean }): BoardRulesPartInfo[] {
+  if (kind.goals) return [];
+  return [
+    ...(kind.mode ? [{ key: 'mode' as const, anchor: 'tab-mode', label: MODE_LABEL[kind.mode] }] : []),
+    ...(board.race ? [{ key: 'race' as const, anchor: 'race-rules', label: 'Race rules' }] : []),
+    { key: 'board', anchor: 'tab-board', label: 'How it plays' },
+    { key: 'rules', anchor: 'tab-rules', label: 'Rules' },
+    ...(board.practice ? [] : [{ key: 'staff' as const, anchor: 'tab-staff', label: 'People' }]),
+  ];
+}
+
 /**
  * The sections Settings shows. `withBoardRules` keeps the ones that moved to the Board & rules drawer
  * (for the drawer's own headings and the settings map).
@@ -139,7 +161,7 @@ export function tabHref(eventId: number, tab: SettingsTab, kind?: Pick<SettingsK
  */
 export const BOARD_RULES_ANCHORS: ReadonlySet<string> = new Set([
   'tab-mode', 'tab-board', 'tab-rules', 'tab-staff',
-  'game-mode', 'reveal', 'opening', 'tier-bonus', 'standings', 'worlds',
+  'race-rules', 'game-mode', 'reveal', 'opening', 'tier-bonus', 'standings', 'worlds',
   'rulebook', 'missions', 'start-proof', 'staff', 'board-owner', 'territory-regions',
 ]);
 

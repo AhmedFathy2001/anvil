@@ -11,8 +11,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { dropProgressFor, type DropProgress } from '@/hooks/useDropProgress';
 import { useUrlTile } from '@/hooks/useUrlTile';
-import { useTileNavBoard, useTileNeighbours } from '@/hooks/useTileNav';
-import { positionOrder } from '@/lib/tileNav';
+import { useTileNavBoard, useTileWalk } from '@/hooks/useTileNav';
 import { eventStage } from '@/lib/eventStage';
 import EventBoard from '@/components/EventBoard';
 import Scoreboard from '@/components/Scoreboard';
@@ -440,8 +439,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   // Left / Right in the tile dialog: the board the tile was opened from publishes its own order
   // (hooks/useTileNav); a deep-linked tile walks the board in position order.
   const missionNav = useTileNavBoard(missions.map((m) => m.id));
-  const navFallback = useMemo(() => positionOrder(board), [board]);
-  const tileNav = useTileNeighbours(selectedTileId, navFallback);
+  const tileWalk = useTileWalk(selectedTileId, board, setSelectedTileId);
 
   const pointsMode = isPointsMode(event.scoringMode);
   // Scores come from lib/boardScoring — the same function payouts, the admin surfaces, the team
@@ -747,10 +745,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
           pointsMode={pointsMode}
           highlights={tileHighlights?.[selectedTile.id]}
           submitProof={submitProof(selectedTile.id)}
-          nav={{
-            onPrev: tileNav.prev != null ? () => setSelectedTileId(tileNav.prev!) : undefined,
-            onNext: tileNav.next != null ? () => setSelectedTileId(tileNav.next!) : undefined,
-          }}
+          nav={tileWalk}
         />
   ) : null;
 

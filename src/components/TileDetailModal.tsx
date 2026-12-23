@@ -38,7 +38,8 @@ import { isManualTile } from '@/lib/clogManual';
 import { COMING_SOON_NOTE, tileComingSoon } from '@/lib/pluginFeatureGate';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { useGuardedClose } from '@/components/UnsavedChanges';
-import { useTileArrowKeys } from '@/hooks/useTileNav';
+import { useTileArrowKeys, type TileWalk } from '@/hooks/useTileNav';
+import TileWalkButtons from '@/components/TileWalkButtons';
 import { clanFetch } from '@/lib/clanFetch';
 import { clogTileLooseSpec, clogTileSetupNote } from '@/lib/clogTileWords';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
@@ -167,7 +168,7 @@ interface Props {
    * Step to the board's previous / next tile (Left / Right, and the arrows in the header). Pass the
    * object to show the arrows; a missing side is the end of the board.
    */
-  nav?: { onPrev?: () => void; onNext?: () => void };
+  nav?: TileWalk;
 }
 
 /** Combo parts that take a screenshot of their own (the kinds the submission forms below serve). */
@@ -938,30 +939,7 @@ export default function TileDetailModal({
             </div>
           </div>
           <div className="flex flex-shrink-0 items-start ml-2 -mr-1 -mt-1">
-            {nav && (
-              <>
-                <button
-                  type="button"
-                  onClick={guardedPrev}
-                  disabled={!nav.onPrev}
-                  aria-label="Previous tile"
-                  title="Previous tile (Left arrow)"
-                  className="text-text-muted hover:text-foreground text-xl leading-none p-2 disabled:opacity-30 disabled:hover:text-text-muted"
-                >
-                  &lsaquo;
-                </button>
-                <button
-                  type="button"
-                  onClick={guardedNext}
-                  disabled={!nav.onNext}
-                  aria-label="Next tile"
-                  title="Next tile (Right arrow)"
-                  className="text-text-muted hover:text-foreground text-xl leading-none p-2 disabled:opacity-30 disabled:hover:text-text-muted"
-                >
-                  &rsaquo;
-                </button>
-              </>
-            )}
+            {nav && <TileWalkButtons walk={{ onPrev: nav.onPrev && guardedPrev, onNext: nav.onNext && guardedNext }} />}
             <button
               type="button"
               onClick={guardedClose}

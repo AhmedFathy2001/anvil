@@ -5,6 +5,7 @@ import type { Event, Tile, Team, Completion, Submission, Player, PlayerGain } fr
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import EventBoard from '@/components/EventBoard';
 import TileDetailModal from '@/components/TileDetailModal';
+import { useTileWalk } from '@/hooks/useTileNav';
 import LocalTime from '@/components/LocalTime';
 import { useCountdown, useRefreshCountdown } from '@/hooks/useCountdown';
 import { useDropProgress } from '@/hooks/useDropProgress';
@@ -33,6 +34,7 @@ export default function CaptainBoardClient({ event, team: initialTeam, tiles, co
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [gains, setGains] = useState<Record<number, PlayerGain[]>>({});
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
+  const tileWalk = useTileWalk(selectedTileId, tiles, setSelectedTileId);
   const [editingName, setEditingName] = useState(false);
   const [newName, setNewName] = useState(team.name);
   const [savingName, setSavingName] = useState(false);
@@ -496,6 +498,7 @@ export default function CaptainBoardClient({ event, team: initialTeam, tiles, co
           }}
           onToggle={handleToggle}
           onClose={() => setSelectedTileId(null)}
+          nav={tileWalk}
           eventId={event.id}
           teamId={team.id}
           dropProgress={dropProgress.get(selectedTile.id)}

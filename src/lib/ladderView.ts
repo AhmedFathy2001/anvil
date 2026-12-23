@@ -331,8 +331,8 @@ export function buildLadderView(input: LadderViewInput): LadderView {
         lifecycle === 'bounded'
           ? 'the whole run — final standings lock at the end'
           : lifecycle === 'endless'
-            ? `${monthLabel(month.start.slice(0, 7))} · the board never wipes`
-            : `Season ${season!.number} · resets ${new Date(resetAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`,
+            ? `${monthLabel(month.start.slice(0, 7))}, the board never wipes`
+            : `Season ${season!.number}, resets ${new Date(resetAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`,
     },
   ];
   if (lifecycle !== 'bounded') {
@@ -418,7 +418,7 @@ export function buildLadderView(input: LadderViewInput): LadderView {
         key,
         label: monthLabel(key),
         value: rows[0].name,
-        sub: `${Math.round(rows[0].points).toLocaleString()} pts · won by ${margin.toLocaleString()}`,
+        sub: `${Math.round(rows[0].points).toLocaleString()} pts, won by ${margin.toLocaleString()}`,
       });
     }
     pushRecords(cards, claims, standingsFor, now);
@@ -510,7 +510,7 @@ function pushRecords(
       key: 'best-season',
       label: 'Best month',
       value: `${bestSeason.points.toLocaleString()} pts`,
-      sub: `${bestSeason.name} · ${bestSeason.label}`,
+      sub: `${bestSeason.name}, ${bestSeason.label}`,
     });
   }
 
@@ -530,7 +530,7 @@ function pushRecords(
       key: 'best-week',
       label: 'Most tasks in a week',
       value: String(week.tasks),
-      sub: `${nameOf(week.playerId)} · ${Math.round(week.points).toLocaleString()} pts`,
+      sub: `${nameOf(week.playerId)}, ${Math.round(week.points).toLocaleString()} pts`,
     });
   }
 }

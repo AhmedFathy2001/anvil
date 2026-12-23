@@ -1,7 +1,7 @@
 import { SettingsTabsProvider } from './SettingsTabs';
 import { requireClan } from '@/lib/clanContext';
 import { requireEventForPage } from '@/lib/eventScope';
-import { tabsFor } from '@/lib/eventSettingsTabs';
+import { boardRulesParts, tabsFor } from '@/lib/eventSettingsTabs';
 import SettingsNav from './SettingsNav';
 import { settingsKindFor } from './load';
 import { SaveBarProvider } from './SaveBar';
@@ -12,7 +12,8 @@ export const dynamic = 'force-dynamic';
 /**
  * Settings, one page of sections (lib/eventSettingsTabs): a creator space and a clan get their own
  * set, a strip jumps between them and a search box rings any setting, or names the event page it
- * actually lives on. One column, one width.
+ * actually lives on. The parts of the Board & rules drawer are listed too, so every setting of the event
+ * can be found from here. One column, one width.
  */
 export default async function EventSettingsLayout({ children, params }: { children: React.ReactNode; params: Promise<{ eventId: string }> }) {
   const id = idParam((await params).eventId);
@@ -22,7 +23,7 @@ export default async function EventSettingsLayout({ children, params }: { childr
   return (
     <div data-settings-root className="lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-10">
       <SettingsTabsProvider first={tabsFor(kind)[0]?.key ?? 'event'}>
-        <SettingsNav eventId={id} kind={kind} tabs={tabsFor(kind)} />
+        <SettingsNav eventId={id} kind={kind} tabs={tabsFor(kind)} boardParts={boardRulesParts(kind, { race: event.format === 'tilerace', practice: !!event.practice })} />
         {/* One save bar for every section (SaveBar): panels register their unsaved edits with it. */}
         <SaveBarProvider>
           {/* A screen tall at least: switching to a short section never shortens the page under the
