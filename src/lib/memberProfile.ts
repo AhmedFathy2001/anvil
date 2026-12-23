@@ -1101,7 +1101,6 @@ export interface CompetitionHistory {
   eventPodiums: number;
   weeklyWins: number;
   weeklyPodiums: number;
-  totalPoints: number;
 }
 
 /**
@@ -1321,7 +1320,6 @@ export async function getCompetitionHistory(
     eventPodiums: eventResults.filter((e) => e.teamRank !== null && e.teamRank <= 3).length,
     weeklyWins: weeklies.filter((w) => w.rank === 1).length,
     weeklyPodiums: weeklies.filter((w) => w.rank <= 3).length,
-    totalPoints: eventResults.reduce((sum, e) => sum + (e.points ?? 0), 0),
   };
 }
 
