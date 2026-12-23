@@ -1568,10 +1568,10 @@ const ptBr: PartialGuideDict = {
       body: [
         'Por padrão só um anfitrião pode criar links, e um capitão que tenta é avisado. Esse padrão é o certo para um evento normal de clã —— um capitão distribuindo vagas estaria preenchendo um elenco que ninguém aprovou —— e é errado para um clã contra clã, onde o lado visitante conhece o próprio elenco melhor que você.',
         'A chave está no mesmo painel **Invite links**: **Let captains make their own links**. Ela vale para _todo time deste evento_, não só o que você está olhando, que é justamente o que se quer quando os dois lados são clãs visitantes.',
-        'Com ela ligada, o capitão do time e qualquer pessoa com assento de staff podem gerar links em **My Team → Invite links**. Eles recebem o mesmo painel que você, menos a chave.',
+        'Com ela ligada, o capitão do time e qualquer pessoa com assento de staff podem gerar links em **Your team → Invite links**. Eles recebem o mesmo painel que você, menos a chave.',
       ],
       figure: {
-        caption: 'My Team → o time → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'A aba Invite links do lado do capitão no hub do time, com os campos de vagas e validade e um link ativo',
         legend: [
           {
@@ -1947,7 +1947,7 @@ const ptBr: PartialGuideDict = {
       title: 'O que você recebe, e quando',
       body: [
         'Um anfitrião te nomeia capitão, e isso faz duas coisas: te senta no time como jogador e abre as telas do time para você. Se a página do time avisar que você não está no elenco, aceite a correção oferecida —— um capitão fora do próprio time é um estado que confunde todas as telas seguintes.',
-        'Daí em diante você tem dois lugares. **My Team** é o hub do seu time, e é onde você passa o evento. A **sala de guerra** é a tela do dia do draft, e abre assim que as inscrições abrem —— bem antes da noite do draft.',
+        'Daí em diante você tem dois lugares. **Your team** é o hub do seu time, e é onde você passa o evento. A **sala de guerra** é a tela do dia do draft, e abre assim que as inscrições abrem —— bem antes da noite do draft.',
       ],
       note: {
         tag: 'Entre cedo',
@@ -2007,7 +2007,7 @@ const ptBr: PartialGuideDict = {
     roster: {
       title: 'O hub do seu time, o evento inteiro',
       intro:
-        'Em **My Team**, o cartão **Manage this team** guarda tudo o que você pode fazer pelo seu lado. Ele vem recolhido; abra uma vez e ele fica como você deixou.',
+        'Em **Your team**, o cartão **Manage this team** guarda tudo o que você pode fazer pelo seu lado. Ele vem recolhido; abra uma vez e ele fica como você deixou.',
       rows: [
         {
           term: 'Roster',

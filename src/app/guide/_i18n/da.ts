@@ -1586,10 +1586,10 @@ const da: PartialGuideDict = {
       body: [
         'Som udgangspunkt er det kun en vært, der kan lave links, og en kaptajn, der prøver, får det at vide. Den standard er rigtig til et almindeligt klanevent — en kaptajn, der deler pladser ud, ville fylde en trup, ingen har godkendt — og forkert til en clan-mod-clan, hvor gæsteklanen kender sin egen trup bedre end du gør.',
         'Kontakten sidder på det samme **Invite links**-panel: **Let captains make their own links**. Den gælder _hvert hold i dette event_, ikke kun det, du står på — hvilket netop er, hvad du vil have, når begge sider er gæsteklaner.',
-        'Med den slået til kan holdets kaptajn og alle med en plads i holdstaben selv lave links fra **My Team → Invite links**. De får det samme panel som dig, minus kontakten.',
+        'Med den slået til kan holdets kaptajn og alle med en plads i holdstaben selv lave links fra **Your team → Invite links**. De får det samme panel som dig, minus kontakten.',
       ],
       figure: {
-        caption: 'My Team → holdet → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'Invite links-fanen set fra kaptajnens side i holdcentret, med felterne til pladser og udløb og ét aktivt link',
         legend: [
           {
@@ -1965,7 +1965,7 @@ const da: PartialGuideDict = {
       title: 'Hvad du får, og hvornår',
       body: [
         'En vært udpeger dig som kaptajn, og det gør to ting: det sætter dig på holdet som spiller, og det åbner holdets flader for dig. Advarer holdsiden nogensinde om, at du faktisk ikke står på truppen, så tag imod den rettelse, den tilbyder — en kaptajn uden for sit eget hold er en tilstand, der forvirrer hver eneste skærm nedenfor.',
-        'Derfra har du to steder at være. **My Team** er dit holds hovedkvarter, og det er der, du tilbringer eventet. **Krigsrummet** er draftdagens skærm, og det åbner, så snart tilmeldingen gør — længe før draftaftenen.',
+        'Derfra har du to steder at være. **Your team** er dit holds hovedkvarter, og det er der, du tilbringer eventet. **Krigsrummet** er draftdagens skærm, og det åbner, så snart tilmeldingen gør — længe før draftaftenen.',
       ],
       note: {
         tag: 'Gå derind tidligt',
@@ -2025,7 +2025,7 @@ const da: PartialGuideDict = {
     roster: {
       title: 'Dit holds hovedkvarter, hele eventet',
       intro:
-        'På **My Team** rummer kortet **Manage this team** alt, hvad du kan gøre for din side. Det starter foldet sammen; åbn det én gang, så bliver det, hvor du lagde det.',
+        'På **Your team** rummer kortet **Manage this team** alt, hvad du kan gøre for din side. Det starter foldet sammen; åbn det én gang, så bliver det, hvor du lagde det.',
       rows: [
         {
           term: 'Roster',

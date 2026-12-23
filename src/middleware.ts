@@ -19,7 +19,6 @@ import {
 } from '@/lib/requestHeaderProof';
 
 const ADMIN_SESSION_SECRET = requireSecret('ADMIN_SESSION_SECRET', 'dev-admin-secret');
-const CAPTAIN_SESSION_SECRET = requireSecret('CAPTAIN_SESSION_SECRET', 'dev-captain-secret');
 const PLAYER_SESSION_SECRET = requireSecret('PLAYER_SESSION_SECRET', 'dev-player-secret');
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -287,26 +286,6 @@ export async function middleware(request: NextRequest) {
     // the grant for the clan actually being looked at (lib/adminAccess).
   }
 
-  // Protect captain routes (except the login page itself)
-  if (pathname.startsWith('/captain') && pathname !== '/captain') {
-    const token = request.cookies.get('captain_session')?.value;
-    if (!token) {
-      return NextResponse.redirect(new URL('/captain', request.url));
-    }
-    const payload = await verifyToken(token, CAPTAIN_SESSION_SECRET);
-    if (!payload) {
-      return NextResponse.redirect(new URL('/captain', request.url));
-    }
-    try {
-      const data = JSON.parse(payload);
-      if (data.role !== 'captain' || typeof data.teamId !== 'number') {
-        return NextResponse.redirect(new URL('/captain', request.url));
-      }
-    } catch {
-      return NextResponse.redirect(new URL('/captain', request.url));
-    }
-  }
-
   // Protect player dashboard (except login page and direct link)
   if (pathname === '/player/dashboard') {
     const token = request.cookies.get('player_session')?.value;
@@ -327,8 +306,8 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // Unified "My Team" surface — open to any logged-in Discord user; the page itself
-  // resolves captain/player membership per team.
+  // The list of the viewer's teams, and old team addresses on their way to the event: signed in only.
+  // The page itself resolves what they hold on each team.
   if (pathname.startsWith('/team')) {
     // Under /c/<slug> this is the second pass, over the path with the prefix taken off: put it back,
     // or signing in lands on the apex instead of the clan page that was asked for.

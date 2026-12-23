@@ -1580,10 +1580,10 @@ const es: PartialGuideDict = {
       body: [
         'Por defecto solo un anfitrión puede crear enlaces, y a un capitán que lo intente se le dice. Ese valor por defecto es el correcto para un evento de clan normal — un capitán repartiendo puestos estaría llenando una plantilla que nadie ha aprobado — y el equivocado para un clan contra clan, donde el bando visitante conoce su propia plantilla mejor que tú.',
         'El interruptor está en ese mismo panel **Invite links**: **Let captains make their own links**. Se aplica a _todos los equipos de este evento_, no solo al que estás mirando — que es justo lo que quieres cuando los dos bandos son clanes invitados.',
-        'Con él activado, el capitán del equipo y cualquiera con un puesto en el equipo técnico pueden crear enlaces por su cuenta desde **My Team → Invite links**. Reciben el mismo panel que tú, sin el interruptor.',
+        'Con él activado, el capitán del equipo y cualquiera con un puesto en el equipo técnico pueden crear enlaces por su cuenta desde **Your team → Invite links**. Reciben el mismo panel que tú, sin el interruptor.',
       ],
       figure: {
-        caption: 'My Team → el equipo → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'La pestaña Invite links desde el lado del capitán en el centro del equipo, con los campos de puestos y caducidad y un enlace activo',
         legend: [
           {
@@ -1960,7 +1960,7 @@ const es: PartialGuideDict = {
       title: 'Qué recibes, y cuándo',
       body: [
         'Un anfitrión te nombra capitán, y eso hace dos cosas: te sienta en el equipo como jugador, y te abre las pantallas del equipo. Si la página del equipo avisa alguna vez de que en realidad no estás en la plantilla, acepta el arreglo que ofrece — un capitán fuera de su propio equipo es un estado que confunde a todas las pantallas de después.',
-        'A partir de ahí tienes dos sitios. **My Team** es el centro de tu equipo, y ahí pasas el evento. La **sala de guerra** es la pantalla del día del draft, y se abre en cuanto abren las inscripciones — mucho antes de la noche del draft.',
+        'A partir de ahí tienes dos sitios. **Your team** es el centro de tu equipo, y ahí pasas el evento. La **sala de guerra** es la pantalla del día del draft, y se abre en cuanto abren las inscripciones — mucho antes de la noche del draft.',
       ],
       note: {
         tag: 'Ve pronto',
@@ -2020,7 +2020,7 @@ const es: PartialGuideDict = {
     roster: {
       title: 'El centro de tu equipo, todo el evento',
       intro:
-        'En **My Team**, la tarjeta **Manage this team** contiene todo lo que puedes hacer por tu bando. Viene plegada; ábrela una vez y se queda donde la dejaste.',
+        'En **Your team**, la tarjeta **Manage this team** contiene todo lo que puedes hacer por tu bando. Viene plegada; ábrela una vez y se queda donde la dejaste.',
       rows: [
         {
           term: 'Roster',

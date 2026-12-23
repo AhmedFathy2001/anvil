@@ -76,6 +76,7 @@ import { deriveTileIcon } from '@/lib/tileIcons';
 import { buildLadderView } from '@/lib/ladderView';
 import LadderClient from './LadderClient';
 import EventRulesCard from '@/components/events/EventRulesCard';
+import DraftLink from '@/components/events/DraftLink';
 import EventTabs from '@/components/events/EventTabs';
 import BoardModeBar from '@/components/events/BoardModeBar';
 import { organizerName } from '@/lib/boardOwner';
@@ -100,6 +101,9 @@ import { isCreatorSpace, seatsEventPlayers, streamedEvent } from '@/lib/creatorS
 import { isFriendsHost } from '@/lib/friendEventRules';
 import { goalBoardPath, isGoalsHost } from '@/lib/goalBoardRules';
 import { withSearchText } from '@/lib/tileSearchText';
+import { labelIcons } from '@/lib/tileLabelIcons';
+import { eventSeatsFor } from '@/lib/teamSeats';
+import type { BoardSeat } from '@/components/team/useSeatTools';
 import { standingsLayout } from '@/lib/standingsWindow';
 import { placementOf } from '@/lib/teamPlacement';
 import { supporterLooksByName } from '@/lib/supporter';
@@ -135,7 +139,8 @@ export default async function EventScoreboardPage({
   searchParams,
 }: {
   params: Promise<{ eventId: string }>;
-  searchParams: Promise<{ tile?: string | string[]; rules?: string | string[] }>;
+  // `team` opens the board on one team; the board reads it itself.
+  searchParams: Promise<{ tile?: string | string[]; rules?: string | string[]; team?: string | string[] }>;
 }) {
   const { eventId } = await params;
   const query = await searchParams;
@@ -408,9 +413,16 @@ export default async function EventScoreboardPage({
         .map((p) => p.teamId!),
     )];
   }
+  // What this viewer can do here for a team of their own: file proof, manage it, pick in the draft
+  // (lib/teamSeats). A captain or a team's staff member who doesn't play still has a team to work on.
+  const seats: BoardSeat[] = (await eventSeatsFor(event.id, session)).map((s) => ({
+    ...s,
+    roster: eventPlayers.filter((p) => p.teamId === s.teamId).map((p) => ({ id: p.id, name: p.name })),
+  }));
+  viewerTeamIds = [...new Set([...viewerTeamIds, ...seats.map((s) => s.teamId)])];
   const myTeamIds = soloBoard || manyTeamsBoard ? viewerTeamIds : [];
-  // A team's plans ("Going for it: ...") are NOT passed to this page, even the viewer's own: claims
-  // live on the team page and the authed plugin board only (tests/tile-claims.test.ts).
+  // A team's plans ("Going for it: ...") are NOT in this page's data, even for the viewer's own team:
+  // the board reads them from the team's own signed-in route (tests/tile-claims.test.ts).
 
   // Playing, but the plugin hasn't been heard from since the start? Then drop, kill and lap tiles
   // are silently not counting for them, and nothing on the board said so.
@@ -436,7 +448,7 @@ export default async function EventScoreboardPage({
   // the board just vanished for them), and somebody who never signed up (the banner went blank).
   const underway = startedAt <= Date.now() && !isEventEnded(event);
   const offBoard =
-    session && underway && myPlayerIds.length === 0 && !isOutsider
+    session && underway && myPlayerIds.length === 0 && seats.length === 0 && !isOutsider
       ? mySignup && mySignup.status === 'approved'
         ? ('signed-up' as const)
         : !mySignup || mySignup.status === 'withdrawn'
@@ -573,6 +585,8 @@ export default async function EventScoreboardPage({
   });
 
   // Hero props: shape/points badge and the advertised prize-per-placement structure (public).
+  // Tiles staff tick by hand track nothing to draw, so read a picture off the name. Never for one kept hidden.
+  const tilePictures = labelIcons(boardTiles.filter((t) => !isRaceHidden(t)));
   const pointsMode = isPointsMode(event.scoringMode);
   // A game mode (lib/gameModes) and its points per team: battleship hits and sinks, territory hours.
   const gameModeKey = gameModeOf(rules);
@@ -585,7 +599,7 @@ export default async function EventScoreboardPage({
     : null;
   // The tab bar and the Latest strip point at the same pages, so the tabs are worked out once.
   const [eventTabs, staffTabs] = await Promise.all([
-    eventTabsFor(event, { userId: session?.userId ?? null, apiPrefix, active: 'board', access: viewerChat, curtained: !!curtain }),
+    eventTabsFor(event, { userId: session?.userId ?? null, apiPrefix, active: 'board', access: viewerChat, curtained: !!curtain, seats }),
     // The staff's tabs after the players' (lib/eventStaffTabs); not on another clan's address.
     apiPrefix ? Promise.resolve(null) : eventStaffTabs(event, session),
   ]);
@@ -666,15 +680,10 @@ export default async function EventScoreboardPage({
     ladderBoard = (
       <LadderClient
         event={clientEvent(event)}
-        tiles={ladderTiles
-          .map((t) => ({
-            id: t.id,
-            label: t.label,
-            points: t.points,
-            icon: deriveTileIcon(t),
-            revealedAt: t.revealedAt,
-            closedAt: t.closedAt,
-          }))}
+        tiles={ladderTiles.map((t) => ({ ...t, icon: deriveTileIcon(t) }))}
+        seats={seats}
+        signedIn={!!session?.userId}
+        doneByTeam={Object.fromEntries(seats.map((x) => [x.teamId, eventCompletions.filter((c) => c.teamId === x.teamId).map((c) => c.tileId)]))}
         view={ladderView}
         hiddenTileCount={hiddenTileCount}
         nextRevealAt={upcomingRevealAt}
@@ -1013,6 +1022,8 @@ export default async function EventScoreboardPage({
       )}
       {hideBoardFromPlayer ? (
         <>
+        {/* A draft usually runs before the tiles are out, so the board's own link to it isn't here yet. */}
+        {(event.draftStatus === 'active' || event.draftStatus === 'paused') && <DraftLink eventId={event.id} seat={seats[0] ?? null} className="mb-4" />}
         {window.reason === 'not_open_yet' ? (
           <div className="border border-dashed border-card-border rounded-xl p-10 text-center text-text-muted">
             <p className="text-lg font-semibold mb-1">The board is hidden until sign-ups open</p>
@@ -1071,7 +1082,7 @@ export default async function EventScoreboardPage({
           creator={isCreatorSpace(hostClan)}
           curtain={curtain}
           event={clientEvent(event)}
-          tiles={withSearchText(boardTiles)}
+          tiles={withSearchText(boardTiles.map((t) => (!t.icon && tilePictures[t.id] ? { ...t, icon: tilePictures[t.id] } : t)))}
           lockedMissions={lockedMissionPreviews(eventTiles)}
           raceStandings={raceStandings}
           raceStepProgress={raceStepProgress}
@@ -1094,6 +1105,7 @@ export default async function EventScoreboardPage({
           teamMembers={teamMembers}
           myTeamIds={myTeamIds}
           proofTeamId={viewerTeamIds[0] ?? null}
+          seats={seats}
           signedIn={!!session?.userId}
         />}
         {/* A ladder has its own feed beside its standings. */}

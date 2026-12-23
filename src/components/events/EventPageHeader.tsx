@@ -13,6 +13,7 @@ import type { ChatAccess } from '@/lib/eventChat';
 import type { ScopedEvent } from '@/lib/eventScope';
 import { eventTabsFor } from '@/lib/eventTabs';
 import { eventStaffTabs } from '@/lib/eventStaffTabs';
+import type { EventSeat } from '@/lib/teamSeats';
 
 /**
  * The top of an event's own pages (Stats, Feed & chat, Moderate): the event's icon and name (back to
@@ -26,22 +27,27 @@ export default async function EventPageHeader({
   title,
   access,
   curtained,
+  seats,
+  teamId,
   children,
 }: {
   event: ScopedEvent;
   apiPrefix: string | null;
-  active: 'stats' | 'live' | 'chat';
+  active: 'team' | 'stats' | 'live' | 'chat';
   /** The page's name, for screen readers: the lit tab says it to everyone else. */
   title: string;
   access?: ChatAccess | null;
   curtained?: boolean;
+  /** The Your team page: the viewer's seats, and which team it is about. */
+  seats?: EventSeat[];
+  teamId?: number;
   children?: ReactNode;
 }) {
   const session = await verifyUser();
   const [hostClan, paid, cofferFunded] = await Promise.all([resolveClanById(event.clanId), countPaidEntries(event.id), eventPoolGp(event.id)]);
   const prizePool = computePrizePool({ addedPrizePool: event.addedPrizePool, signupFee: event.signupFee, approvedCount: paid.count, paidFeesGp: paid.gp, cofferFunded });
   const [tabs, staff] = await Promise.all([
-    eventTabsFor(event, { userId: session?.userId ?? null, apiPrefix, active, access, curtained }),
+    eventTabsFor(event, { userId: session?.userId ?? null, apiPrefix, active, access, curtained, seats, teamId }),
     // The staff's tabs after the players' (lib/eventStaffTabs); not on another clan's address.
     apiPrefix ? Promise.resolve(null) : eventStaffTabs(event, session),
   ]);
@@ -55,7 +61,7 @@ export default async function EventPageHeader({
             <ClanLink href={`/events/${event.id}`} className="transition-colors hover:text-gold-light">
               {event.name}
             </ClanLink>
-            <span className="sr-only"> · {title}</span>
+            <span className="sr-only">, {title}</span>
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm text-foreground/80">

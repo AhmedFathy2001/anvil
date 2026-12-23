@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { db } from '@/db';
 import { teams, events, users } from '@/db/schema';
 import { eq, and } from 'drizzle-orm';
-import { verifyAdmin, verifyCaptain } from '@/lib/auth';
+import { resolveTeamMembership, verifyAdmin, verifyCaptain } from '@/lib/auth';
 import { updateTeamDiscordIdentity } from '@/lib/discord-teams';
 import { updateTeamEventDiscordIdentity } from '@/lib/eventDiscord';
 import { captainConflict, captainSeatNotice, placeCaptainOnTeam } from '@/lib/teamCaptain';
@@ -233,8 +233,12 @@ export async function PATCH(
   // Check auth: admin or captain of this team
   const isAdmin = await verifyAdmin();
   const captain = isAdmin ? null : await verifyCaptain();
+  // The captain by their Discord sign-in, which is how captains work now; the cookie is the old way.
+  const isTeamCaptain = isAdmin
+    ? false
+    : captain?.teamId === teamId || (Number.isInteger(teamId) && !!(await resolveTeamMembership(eId, teamId))?.isCaptain);
 
-  if (!isAdmin && (!captain || captain.teamId !== teamId)) {
+  if (!isAdmin && !isTeamCaptain) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

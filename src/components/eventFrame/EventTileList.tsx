@@ -12,9 +12,10 @@ import { isManualTile } from '@/lib/clogManual';
 import { decayedPoints, type EventRules } from '@/lib/eventRules';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import type { Tile } from '@/lib/types';
+import { formatNumber } from '@/lib/utils';
 
 type State = 'open' | 'waiting' | 'closed';
-type Tab = 'all' | State | 'nobody' | 'someone';
+type Tab = 'all' | State | 'nobody' | 'someone' | 'todo' | 'done';
 type Sort = 'board' | 'most' | 'fewest' | 'points';
 
 const PAGE = 30;
@@ -36,11 +37,12 @@ function until(iso: string, now: number): string {
 }
 
 /**
- * Manage's one list of tiles, the same for every event type: what each is, where it stands, how many
- * have it and what it's worth. A board whose tiles open on a clock switches between open, coming up
- * and closed; any other between done by someone and by nobody.
+ * The one list of tiles, the same for every event type: what each is, where it stands, how many have
+ * it and what it's worth. A board whose tiles open on a clock switches between open, coming up and
+ * closed; any other between done by someone and by nobody. Manage shows it, and the event page's
+ * Tiles view: there `own` turns it into one team's list, still to do and done.
  */
-export default function StaffTileList({
+export default function EventTileList({
   tiles,
   completions,
   entrants,
@@ -52,6 +54,9 @@ export default function StaffTileList({
   finished = false,
   notes,
   onTileClick,
+  own,
+  showCounts = true,
+  searchable = true,
 }: {
   tiles: Tile[];
   completions: readonly { tileId: number }[];
@@ -67,6 +72,12 @@ export default function StaffTileList({
   /** A line under a tile's name: a race's step and road. */
   notes?: Map<number, string>;
   onTileClick: (tileId: number) => void;
+  /** One team's own standing: what it has finished, and how far along the rest is. */
+  own?: { done: Set<number>; progress: Map<number, { current: number; goal: number; text?: string }> } | null;
+  /** Off while the standings are hidden: how many have a tile is other teams' business then. */
+  showCounts?: boolean;
+  /** Off where the page around it already searches the board. */
+  searchable?: boolean;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const ticks = !!clock && !finished;
@@ -93,7 +104,15 @@ export default function StaffTileList({
           { key: 'closed' as const, label: 'Closed', count: count((t) => stateOf(t) === 'closed') },
           all,
         ]
-      : [
+      : own
+        ? [
+            all,
+            { key: 'todo' as const, label: 'To do', count: count((t) => !own.done.has(t.id)) },
+            { key: 'done' as const, label: 'Done', count: count((t) => own.done.has(t.id)) },
+          ]
+        : !showCounts
+          ? [all]
+          : [
           all,
           { key: 'someone' as const, label: 'Done by someone', count: count((t) => claims.has(t.id)) },
           { key: 'nobody' as const, label: 'Nobody yet', count: count((t) => !claims.has(t.id)) },
@@ -114,6 +133,8 @@ export default function StaffTileList({
       if (tab === 'all') return true;
       if (tab === 'someone') return claims.has(t.id);
       if (tab === 'nobody') return !claims.has(t.id);
+      if (tab === 'todo') return !own?.done.has(t.id);
+      if (tab === 'done') return !!own?.done.has(t.id);
       return stateOf(t) === tab;
     })
     .sort((a, b) => {
@@ -153,7 +174,7 @@ export default function StaffTileList({
         {tabs.length > 1 && <ViewSwitch label="Which tiles" value={tab} onChange={(t) => { setPicked(t); setShown(PAGE); }} options={tabs} />}
         {next && <span className="px-1 text-sm font-semibold text-gold" suppressHydrationWarning>{next}</span>}
         <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
-          {tiles.length > SEARCH_FROM && (
+          {searchable && tiles.length > SEARCH_FROM && (
             <Input
               type="search"
               value={query}
@@ -170,8 +191,12 @@ export default function StaffTileList({
             className="w-44 shrink-0"
             options={[
               { value: 'board', label: clock === 'schedule' ? 'By time' : 'Board order' },
-              { value: 'most', label: 'Most done' },
-              { value: 'fewest', label: 'Least done' },
+              ...(showCounts
+                ? [
+                    { value: 'most', label: 'Most done' },
+                    { value: 'fewest', label: 'Least done' },
+                  ]
+                : []),
               ...(pointsMode ? [{ value: 'points', label: 'Most points' }] : []),
             ]}
           />
@@ -188,7 +213,14 @@ export default function StaffTileList({
           // A piece-by-piece set doesn't ramp; anything else shows what a claim pays right now.
           const live = clock && state === 'open' && t.points != null && face === t.points ? decayedPoints(t.points, t.revealedAt, rules.decay, now) : face;
           const stands = clock ? whereItStands(t) : null;
-          const share = entrants > 0 ? Math.min(100, (n / entrants) * 100) : 0;
+          const have = n === 0 ? 'Nobody yet' : `${n.toLocaleString()} of ${entrants.toLocaleString()} ${noun}`;
+          const got = own?.done.has(t.id) ?? false;
+          const step = got ? null : own?.progress.get(t.id);
+          const share = own
+            ? got ? 100 : step ? Math.min(100, (step.current / Math.max(1, step.goal)) * 100) : 0
+            : entrants > 0 ? Math.min(100, (n / entrants) * 100) : 0;
+          // With a team in hand its own progress takes the bar, and how many have it drops under the name.
+          const under = [stands ?? notes?.get(t.id), own && showCounts ? (n === 0 ? 'Nobody has it yet' : `${have} have it`) : null].filter(Boolean).join(', ');
           return (
             <li key={t.id}>
               <button
@@ -210,19 +242,23 @@ export default function StaffTileList({
                     {isManualTile(t) && <ManualOnlyBadge compact byStaff={!!t.autoTrackDisabled} className="shrink-0" />}
                     {!!t.optional && <span className="shrink-0 rounded-full bg-yellow-500/15 px-1.5 py-0.5 text-[10px] text-yellow-400">Optional</span>}
                   </span>
-                  {(stands || notes?.get(t.id)) && (
+                  {under && (
                     <span className={`block truncate text-xs ${state === 'open' && clock ? 'text-accent-green-light' : 'text-text-muted'}`} suppressHydrationWarning>
-                      {stands ?? notes?.get(t.id)}
+                      {under}
                     </span>
                   )}
                 </span>
                 <span className="col-start-2 row-start-2 flex min-w-0 items-center gap-3 sm:col-start-3 sm:row-start-1">
-                  <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/[0.06]" aria-hidden>
-                    <span className="block h-full rounded-full bg-accent-green" style={{ width: `${n > 0 ? Math.max(2, share) : 0}%` }} />
-                  </span>
-                  <span className="shrink-0 text-right text-xs tabular-nums text-text-muted sm:w-32">
-                    {n === 0 ? 'Nobody yet' : `${n.toLocaleString()} of ${entrants.toLocaleString()} ${noun}`}
-                  </span>
+                  {(own || showCounts) && (
+                    <>
+                      <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/[0.06]" aria-hidden>
+                        <span className={`block h-full rounded-full ${own && !got ? 'bg-gold' : 'bg-accent-green'}`} style={{ width: `${share > 0 ? Math.max(2, share) : 0}%` }} />
+                      </span>
+                      <span className={`shrink-0 text-right text-xs tabular-nums sm:w-32 ${got ? 'font-semibold text-accent-green-light' : 'text-text-muted'}`}>
+                        {own ? (got ? 'Done' : step ? (step.text ?? `${formatNumber(step.current)} of ${formatNumber(step.goal)}`) : 'Not started') : have}
+                      </span>
+                    </>
+                  )}
                 </span>
                 {pointsMode && <span className="col-start-3 row-span-2 row-start-1 text-right sm:col-start-4 sm:row-span-1">
                   {!t.optional && (

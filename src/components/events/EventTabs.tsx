@@ -11,10 +11,10 @@ import { isActive } from '@/components/shell/RailGroups';
 import { withClanPrefix } from '@/lib/clanScopedPaths';
 
 /** 'staff': a staff page of the event, where none of the players' tabs is the one open. */
-type Active = 'board' | 'stats' | 'live' | 'chat' | 'staff';
+type Active = 'board' | 'team' | 'stats' | 'live' | 'chat' | 'staff';
 
 /**
- * The event's own pages as one tab bar: Board, Feed & chat, Stats, Rules, and Moderate on the far
+ * The event's own pages as one tab bar: Board, Your team (for whoever holds a seat on one), Feed & chat, Stats, Rules, and Moderate on the far
  * right for chat staff. The same bar sits on the event page and on its Stats, Feed & chat and
  * Moderate pages (which tabs show: lib/eventTabs eventTabsFor), so people move between them.
  *
@@ -47,7 +47,7 @@ export default function EventTabs({
   const prefix = useClanPrefixValue();
   const router = useRouter();
   const showRules = !!rules || hasRules;
-  if (!tabs.stats && !tabs.live && !tabs.moderate && !showRules && !staff) return null;
+  if (!tabs.team && !tabs.stats && !tabs.live && !tabs.moderate && !showRules && !staff) return null;
 
   // With the staff's half the bar holds up to ten tabs: closer together, so they fit a laptop.
   const tab = `flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 ${staff ? 'px-2.5' : 'px-3.5'} py-2.5 text-sm font-semibold transition-colors`;
@@ -88,6 +88,12 @@ export default function EventTabs({
           <ClanLink prefetch={false} href={staff?.board?.landing ?? base} className={idle}>
             <Icon d={BOARD} />
             Board
+          </ClanLink>
+        )}
+        {tabs.team && (
+          <ClanLink prefetch={false} href={`${base}/teams/${tabs.team.teamId}`} className={active === 'team' ? on : idle} aria-current={active === 'team' ? 'page' : undefined}>
+            <Icon d={TEAM} />
+            {tabs.team.label}
           </ClanLink>
         )}
         {tabs.live && (
@@ -198,6 +204,7 @@ export default function EventTabs({
 }
 
 const BOARD = 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z';
+const TEAM = 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.3M18 14.3c2.2.8 3.5 2.9 3.5 5.7';
 const RULES = 'M4 6h16M4 12h10M4 18h7';
 
 function Icon({ d }: { d: string }) {

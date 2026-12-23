@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import EventBoard from '@/components/EventBoard';
 import ChallengeBoard from '@/components/board/ChallengeBoard';
 import { clockKind } from '@/components/eventFrame/ClockBoard';
-import StaffTileList from '@/components/eventFrame/StaffTileList';
+import EventTileList from '@/components/eventFrame/EventTileList';
 import type { ModeFrame } from '@/components/eventFrame/modeFrame';
 import ViewSwitch from '@/components/ViewSwitch';
 import { raceGraph, roadOf, stepLine } from '@/lib/raceRoutes';
@@ -356,7 +356,7 @@ export default function OverviewClient({
           Board
         </SectionTitle>
         {showList ? (
-          <StaffTileList
+          <EventTileList
             tiles={listTiles}
             completions={liveCompletions}
             entrants={teams.length}

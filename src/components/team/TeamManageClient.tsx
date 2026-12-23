@@ -80,7 +80,22 @@ const FEE_BUCKET: Record<string, { label: string; cls: string }> = {
   closed: { label: 'Closed', cls: 'text-text-muted border-card-border' },
 };
 
-export default function TeamManageClient({ teamId, eventEnded = false }: { teamId: number; /** The event is over (lib/eventStage 'wrap'). */ eventEnded?: boolean }) {
+/**
+ * The people side of running a team. A captain of a drafted team mostly needs none of it (their work is
+ * proof and picks), so a tab only shows when there is something behind it for this team; a co-host
+ * clan's own captain and staff (`delegated`) run their people here and always get all of them.
+ */
+export default function TeamManageClient({
+  teamId,
+  eventEnded = false,
+  defaultOpen = false,
+}: {
+  teamId: number;
+  /** The event is over (lib/eventStage 'wrap'). */
+  eventEnded?: boolean;
+  /** Start open: a co-host clan's people come here to run their side. */
+  defaultOpen?: boolean;
+}) {
   const [roster, setRoster] = useState<RosterRow[]>([]);
   const [startingStats, setStartingStats] = useState<Record<number, StartingStatsStatus>>({});
   const { confirm, ask, notify } = useDialog();
@@ -108,15 +123,17 @@ export default function TeamManageClient({ teamId, eventEnded = false }: { teamI
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<'roster' | 'requests' | 'proof' | 'fees' | 'payouts' | 'invites'>('roster');
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  const [invites, setInvites] = useState<{ mayMint: boolean; out: number }>({ mayMint: false, out: 0 });
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [rosterRes, feesRes, requestsRes] = await Promise.all([
+      const [rosterRes, feesRes, requestsRes, invitesRes] = await Promise.all([
         clanFetch(`/api/team/${teamId}/roster`),
         clanFetch(`/api/team/${teamId}/fees`),
         clanFetch(`/api/team/${teamId}/requests`),
+        clanFetch(`/api/team/${teamId}/invites`),
       ]);
       if (rosterRes.ok) {
         const data = await rosterRes.json();
@@ -135,6 +152,10 @@ export default function TeamManageClient({ teamId, eventEnded = false }: { teamI
       }
       // Empty on a drafted event — nobody can request a team there, so the tab just never appears.
       if (requestsRes.ok) setRequests((await requestsRes.json()).requests ?? []);
+      if (invitesRes.ok) {
+        const d = await invitesRes.json();
+        setInvites({ mayMint: !!d.mayMint, out: (d.invites ?? []).length });
+      }
     } finally {
       setLoading(false);
     }
@@ -366,7 +387,7 @@ export default function TeamManageClient({ teamId, eventEnded = false }: { teamI
     proof.length > 0 ? `${proof.length} proof` : null,
   ]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 
   return (
     <section className="border border-card-border rounded-xl bg-card-bg p-5">
@@ -380,7 +401,6 @@ export default function TeamManageClient({ teamId, eventEnded = false }: { teamI
         <h2 className="text-lg font-semibold">Manage this team</h2>
         <span className="text-sm text-text-muted truncate">
           {loading ? '' : summary}
-          {owed > 0 && <span className="text-yellow-400"> ·</span>}
         </span>
         <span className={`ml-auto text-text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden>
           ▾
@@ -393,21 +413,19 @@ export default function TeamManageClient({ teamId, eventEnded = false }: { teamI
         <div className="flex gap-1.5 flex-wrap">
           {(
             [
-              ['roster', `Roster · ${roster.length}`],
-              ...(requests.length > 0 ? ([['requests', `Requests · ${requests.length}`]] as const) : []),
-              ['proof', `Proof · ${proof.length}`],
-              [
-                'fees',
-                // Not a count when this team isn't the one collecting: "Fees · 0" beside a tab that
-                // then explains the host holds them reads as a number that failed to load.
-                feeContext && !feeContext.collects
-                  ? 'Fees'
-                  : owed > 0
-                    ? `Fees · ${owed} owed`
-                    : `Fees · ${fees.length}`,
-              ],
-              ...(showPayouts ? ([['payouts', owedWinnings > 0 ? `Winnings · ${owedWinnings} to pay` : `Winnings · ${payouts.length}`]] as const) : []),
-              ['invites', 'Invite links'],
+              ['roster', `Roster (${roster.length})`],
+              ...(requests.length > 0 ? ([['requests', `Requests (${requests.length})`]] as const) : []),
+              ['proof', `Proof (${proof.length})`],
+              ...(canManageAccounts || fees.length > 0
+                ? ([[
+                    'fees',
+                    // Not a count when this team isn't the one collecting: a zero beside a tab that
+                    // then explains the host holds them reads as a number that failed to load.
+                    feeContext && !feeContext.collects ? 'Fees' : owed > 0 ? `Fees (${owed} owed)` : `Fees (${fees.length})`,
+                  ]] as const)
+                : []),
+              ...(showPayouts ? ([['payouts', owedWinnings > 0 ? `Winnings (${owedWinnings} to pay)` : `Winnings (${payouts.length})`]] as const) : []),
+              ...(canManageAccounts || invites.mayMint || invites.out > 0 ? ([['invites', 'Invite links']] as const) : []),
             ] as const
           ).map(([key, label]) => (
             <button

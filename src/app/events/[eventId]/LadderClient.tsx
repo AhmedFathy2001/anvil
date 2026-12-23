@@ -16,7 +16,11 @@ import { parseEventRules } from '@/lib/eventRules';
 import { isPointsMode } from '@/lib/utils';
 import type { LadderScope, LadderView } from '@/lib/ladderView';
 import type { Tile as FullTile, Submission as FullSubmission } from '@/lib/types';
-import { clanFetch } from '@/lib/clanFetch';
+import { useUrlTile } from '@/hooks/useUrlTile';
+import { dropProgressFor } from '@/hooks/useDropProgress';
+import { tileProofUrl, useTileData } from '@/lib/tileData';
+import { completionMarkers } from '@/lib/tileClaimsView';
+import { useSeatTools, type BoardSeat } from '@/components/team/useSeatTools';
 import StandingsHiddenNotice from '@/components/StandingsHiddenNotice';
 import type { StandingsCurtainInfo } from '@/lib/standingsVisibility';
 import type { SupporterLook } from '@/lib/supporterStyle';
@@ -33,9 +37,11 @@ import type { SupporterLook } from '@/lib/supporterStyle';
  * All the derivation lives on the server (lib/ladderView) — this composes and ticks.
  */
 
+/** The whole tile, for its dialog; these are the parts the board itself reads. */
 interface LadderTile {
   id: number;
   label: string;
+  trackedStat?: string | null;
   points?: number | null;
   icon?: string | null;
   revealedAt?: string | null;
@@ -71,6 +77,11 @@ interface Props {
   curtain?: StandingsCurtainInfo | null;
   /** Supporter tier by standings name; only supporters appear. */
   supporterLooks?: Record<string, SupporterLook>;
+  /** Tiles each of the viewer's own teams has finished, by team id. */
+  doneByTeam?: Record<number, number[]>;
+  /** What the viewer may do here: their seats on this event (lib/teamSeats). */
+  seats?: BoardSeat[];
+  signedIn?: boolean;
 }
 
 export default function LadderClient({
@@ -85,6 +96,9 @@ export default function LadderClient({
   poolSize,
   curtain = null,
   supporterLooks = {},
+  doneByTeam = {},
+  seats = [],
+  signedIn = false,
 }: Props) {
   const router = useRouter();
   const rules = useMemo(() => parseEventRules(event.rules), [event.rules]);
@@ -119,29 +133,22 @@ export default function LadderClient({
   const onBoardChange = useCallback(() => router.refresh(), [router]);
   useLiveRefresh({ url: `/api/events/${event.id}/pulse`, onChange: onBoardChange, enabled: !event.forceEndedAt && !(event.endDate && Date.parse(event.endDate) <= Date.now()) });
 
-  // Proof for the tile the viewer opened, fetched on demand (a busy ladder has thousands of rows).
-  const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
+  // The open tile is in the address (?tile=ID), as on every other board: it links, and Back closes it.
+  const [selectedTileId, setSelectedTileId] = useUrlTile((id) => tiles.some((t) => t.id === id));
   const openTiles = useMemo(() => tiles.map((t, position) => ({ id: t.id, position })), [tiles]);
   const tileWalk = useTileWalk(selectedTileId, openTiles, setSelectedTileId);
-  const [tileProof, setTileProof] = useState<{ tileId: number; rows: FullSubmission[] } | null>(null);
-  useEffect(() => {
-    if (!selectedTileId) return;
-    let cancelled = false;
-    const tileId = selectedTileId;
-    clanFetch(`/api/events/${event.id}/submissions?tileId=${tileId}&limit=500`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((rows: FullSubmission[]) => {
-        if (!cancelled) setTileProof({ tileId, rows: Array.isArray(rows) ? rows : [] });
-      })
-      .catch(() => {
-        if (!cancelled) setTileProof({ tileId, rows: [] });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedTileId, event.id]);
-  const proofForOpenTile = tileProof && tileProof.tileId === selectedTileId ? tileProof.rows : null;
+  const tools = useSeatTools({ eventId: event.id, seats, lensTeamId: null, startDate: event.startDate, finished, refresh: onBoardChange });
+  const proofRows = useTileData<FullSubmission[]>(selectedTileId ? tileProofUrl(event.id, selectedTileId, tools.proofTeamId) : null, [], tools.version);
+  const proofForOpenTile = selectedTileId ? (proofRows === undefined ? null : Array.isArray(proofRows) ? proofRows : []) : null;
+  // The acting team's own finishes; without a team, none.
+  const myDoneTileIds = tools.acting ? doneByTeam[tools.acting.teamId] ?? [] : [];
   const selectedTile = selectedTileId ? tiles.find((t) => t.id === selectedTileId) : null;
+
+  const acting = tools.acting;
+  const actingDone = !!selectedTile && !!acting && myDoneTileIds.includes(selectedTile.id);
+  const counts = selectedTile && acting
+    ? dropProgressFor([selectedTile as unknown as FullTile], (proofForOpenTile ?? []).filter((x) => x.teamId === acting.teamId), [], acting.teamId)
+    : null;
 
   const word = view.lifecycle === 'bounded' ? 'run' : view.lifecycle === 'endless' ? 'month' : 'season';
 
@@ -231,11 +238,20 @@ export default function LadderClient({
           tile={selectedTile as unknown as FullTile}
           submissions={proofForOpenTile ?? []}
           submissionsLoading={proofForOpenTile === null}
-          completedBy={[]}
+          completedBy={actingDone && acting ? [{ teamId: acting.teamId, teamName: acting.name, color: acting.color }] : []}
+          dropProgress={counts?.dropProgress.get(selectedTile.id)}
+          perItemProgress={counts?.perItemProgressMap.get(selectedTile.id)}
           ended={finished}
-          canSubmit={false}
-          canManage={false}
-          canToggle={false}
+          {...tools.dialogFor(selectedTile)}
+          extra={tools.dialogTop(
+            selectedTile.id,
+            actingDone,
+            actingDone && acting
+              ? completionMarkers({ completion: {}, submissions: (proofForOpenTile ?? []).filter((x) => x.teamId === acting.teamId), players: acting.roster, myPlayerId: acting.playerId })
+              : [],
+          )}
+          proofScope={tools.proofScope(showTeam ? 'teams' : 'players')}
+          noProofReason={finished || tools.home ? null : signedIn ? 'You can submit proof once you are in this event.' : 'Sign in to submit proof.'}
           onClose={() => setSelectedTileId(null)}
           nav={tileWalk}
           eventId={event.id}
