@@ -61,6 +61,19 @@ const zhHans: PartialDiscordDict = {
 
     scoringPoints: '• **计分** —— 每个格子有自己的分值；队伍得分是已完成格子的分值总和。',
     scoringTiles: '• **计分** —— 每格 1 分；队伍得分就是完成了多少格。',
+    modeBattleship: '• **海战棋** —— 每支队伍在棋盘下藏一支舰队。完成队伍选定的格子时，会向每个对手棋盘上的同一格开火。',
+    modeBattleshipEvery: '• **海战棋** —— 每支队伍在棋盘下藏一支舰队。完成任意格子，都会向每个对手棋盘上的同一格开火。',
+    modeBattleshipPoints: '• **命中** —— 击中一艘舰船加 {hit} 分，击沉再加 {sink} 分。',
+    modeBattleshipEnd: '• **提前结束** —— 当只剩一支舰队仍在海上时，活动结束。',
+    modeTerritory: '• **地盘战** —— 地图上的每个区域都是一项挑战。最佳成绩者占有该区域，你们占有的每个区域每小时都会带来积分。',
+    modeTerritoryAdjacent: '• **进攻** —— 只能争夺与你们已占有区域相邻的区域。',
+    modeTerritoryArea: '• **区域** —— 占有某个区域内的全部地区，每小时额外获得 {n}。',
+    modeElimination: '• **淘汰赛** —— 每轮持续 {hours} 小时，并开启各自的格子。只计算本轮得分，轮次结束时得分最低的队伍出局。',
+    modeEliminationJoin: '• **已淘汰** —— 你继续参与：加入仍在比赛中、得分最低的某支队伍。',
+    modeEliminationDraft: '• **已淘汰** —— 你继续参与：仍在比赛中的队长会把你选入他们的队伍。',
+    modeEliminationOut: '• **已淘汰** —— 你的队伍不再参与其余比赛，但保留其名次。',
+    modeSnakes: '• **捷径与骷髅** —— 道路上的每一步都是一个格子。完成你所在的格子，骰子就会带你前进。捷径让你前进，骷髅让你后退。',
+    modeSnakesFinish: '• **获胜** —— 第一个冲过终点的队伍获胜。',
     tileRace: '• **格子竞速** —— 版面是一条有顺序的赛道。你们沿着它前进；走到最远的格子就是你们的位置。',
     raceEase:
       '• **随时间变简单** —— 开始后每 {hours} 小时，下一步会多出一个更简单的选项。完成任意一个版本都算完成格子。',
@@ -113,8 +126,8 @@ const zhHans: PartialDiscordDict = {
       '• **掉落、击杀和限时任务**需要凭证 —— 这里每一个格子都是。插件会自动归档；没有插件就自己{where}上传截图。',
     trackingProofSome:
       '• **掉落、击杀和限时任务**需要凭证 —— 其中 {n} 个。插件会自动归档；没有插件就自己{where}上传截图。',
-    trackingWhereUrl: '到 {url}/team 的 **My Team** 页面',
-    trackingWhereNoUrl: '在 My Team 页面',
+    trackingWhereUrl: '在活动面板（{url} ）的格子里',
+    trackingWhereNoUrl: '在活动面板的格子里',
     trackingKeepShot: '-# 不管怎样，重要的东西都自己留一张截图 —— 不花任何成本，却能了结任何争议。',
   },
 

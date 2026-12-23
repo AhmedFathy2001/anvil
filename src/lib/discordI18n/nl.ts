@@ -64,6 +64,28 @@ const nl: PartialDiscordDict = {
     scoringPoints:
       '• **Punten** — elk vakje is zijn eigen punten waard; de score van een team is de som van wat het afmaakte.',
     scoringTiles: '• **Punten** — één punt per vakje; de score van een team is hoeveel het er afmaakte.',
+    modeBattleship:
+      '• **Zeeslag** — elk team verbergt een vloot onder het bord. Als jullie team een gekozen vakje afmaakt, wordt op dat vakje op het bord van elke rivaal geschoten.',
+    modeBattleshipEvery:
+      '• **Zeeslag** — elk team verbergt een vloot onder het bord. Elk afgemaakt vakje schiet op dat vakje op het bord van elke rivaal.',
+    modeBattleshipPoints:
+      '• **Treffers** — een schip raken levert {hit} punten op, en het laten zinken nog {sink} erbij.',
+    modeBattleshipEnd: '• **Vroegtijdig einde** — het evenement stopt zodra er nog maar één vloot drijft.',
+    modeTerritory:
+      '• **Gebiedsoorlog** — elke regio op de kaart is een uitdaging. Het beste resultaat houdt de regio, en elke regio die je houdt levert elk uur punten op.',
+    modeTerritoryAdjacent:
+      '• **Aanvallen** — je kunt alleen regio’s veroveren die grenzen aan regio’s die je al houdt.',
+    modeTerritoryArea: '• **Gebieden** — alle regio’s van een gebied houden levert {n} per uur op.',
+    modeElimination:
+      '• **Afvalronde** — elke ronde duurt {hours} uur en opent eigen vakjes. Alleen wat je in deze ronde scoort telt, en de laagste teams vallen af als hij eindigt.',
+    modeEliminationJoin:
+      '• **Uitgeschakeld** — je blijft spelen: je sluit je aan bij een van de laagste teams die nog meedoen.',
+    modeEliminationDraft:
+      '• **Uitgeschakeld** — je blijft spelen: de aanvoerders die nog meedoen kiezen jou voor hun team.',
+    modeEliminationOut: '• **Uitgeschakeld** — jullie team zit de rest uit, maar behoudt de plek.',
+    modeSnakes:
+      '• **Sneltrajecten en doodshoofden** — elke stap op de weg is een vakje. Maak het vakje af waar je op staat en de dobbelsteen gooit je verder. Sneltrajecten springen je vooruit, doodshoofden slaan je terug.',
+    modeSnakesFinish: '• **Winnen** — het eerste team dat over de finish komt, wint.',
     tileRace:
       '• **Vakjesrace** — het bord is een vaste route. Jullie schuiven erlangs op; jullie verste vakje is jullie positie.',
     raceEase:
@@ -124,8 +146,8 @@ const nl: PartialDiscordDict = {
       '• **Drops, kills en vakjes op tijd** hebben bewijs nodig — hier elk vakje. De plugin legt het automatisch vast; zonder plugin upload je zelf een screenshot {where}.',
     trackingProofSome:
       '• **Drops, kills en vakjes op tijd** hebben bewijs nodig — {n} hiervan. De plugin legt het automatisch vast; zonder plugin upload je zelf een screenshot {where}.',
-    trackingWhereUrl: 'bij **My Team** op {url}/team',
-    trackingWhereNoUrl: 'op de pagina My Team',
+    trackingWhereUrl: 'via het vakje op het eventbord: {url}',
+    trackingWhereNoUrl: 'via het vakje op het eventbord',
     trackingKeepShot:
       '-# Maak sowieso je eigen screenshot van alles wat groot is — het kost niets en beslecht elke discussie.',
   },

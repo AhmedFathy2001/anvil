@@ -89,13 +89,13 @@ export default function DraftSpectatorClient({ event, captainOf = null }: Props)
       <h1 className="text-2xl sm:text-3xl font-bold text-gold mb-1">{event.name}</h1>
       {captainOf ? (
         <p className="text-text-muted text-sm mb-6">
-          Player draft · you pick for {captainOf.name}.{' '}
-          <ClanLink href={`/team/${captainOf.id}`} className="text-gold hover:underline">
-            Make your picks on your team page
+          Player draft: you pick for {captainOf.name}.{' '}
+          <ClanLink href={`/events/${event.id}/teams/${captainOf.id}`} className="text-gold hover:underline">
+            Make your picks on the Your team tab
           </ClanLink>
         </p>
       ) : (
-        <p className="text-text-muted text-sm mb-6">Player draft · watching live</p>
+        <p className="text-text-muted text-sm mb-6">Player draft, live</p>
       )}
 
       {draft.status === 'none' && (

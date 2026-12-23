@@ -1579,10 +1579,10 @@ const sv: PartialGuideDict = {
       body: [
         'Som standard är det bara en värd som kan skapa länkar, och en kapten som försöker får veta det. Den standarden är rätt för ett vanligt klanevent — en kapten som delar ut platser fyller en trupp ingen godkänt — och fel för ett klan-mot-klan, där den besökande sidan känner sin egen trupp bättre än du.',
         'Reglaget sitter i samma **Invite links**-panel: **Let captains make their own links**. Det gäller _varje lag i det här eventet_, inte bara det du tittar på — vilket är precis vad du vill när båda sidor är gästklaner.',
-        'Med det påslaget kan lagets kapten och alla med en plats i staben skapa länkar själva från **My Team → Invite links**. De får samma panel som du, minus reglaget.',
+        'Med det påslaget kan lagets kapten och alla med en plats i staben skapa länkar själva från **Your team → Invite links**. De får samma panel som du, minus reglaget.',
       ],
       figure: {
-        caption: 'My Team → laget → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'Invite links-fliken sedd från kaptenens håll i lagnavet, med fälten för platser och giltighetstid och en aktiv länk',
         legend: [
           {
@@ -1959,7 +1959,7 @@ const sv: PartialGuideDict = {
       title: 'Vad du får, och när',
       body: [
         'En värd utser dig till kapten, vilket gör två saker: det placerar dig i laget som spelare, och det öppnar lagets ytor för dig. Varnar lagsidan någonsin för att du faktiskt inte står i truppen, ta emot rättelsen den erbjuder — en kapten utanför sitt eget lag är ett tillstånd som förvirrar varje skärm längre ner.',
-        'Därefter har du två ställen att vara på. **My Team** är ditt lags nav, och det är där du tillbringar eventet. **Krigsrummet** är draftdagens skärm, och det öppnar så snart anmälan gör det — långt före draftkvällen.',
+        'Därefter har du två ställen att vara på. **Your team** är ditt lags nav, och det är där du tillbringar eventet. **Krigsrummet** är draftdagens skärm, och det öppnar så snart anmälan gör det — långt före draftkvällen.',
       ],
       note: {
         tag: 'Gå in tidigt',
@@ -2019,7 +2019,7 @@ const sv: PartialGuideDict = {
     roster: {
       title: 'Ditt lags nav, hela eventet',
       intro:
-        'På **My Team** rymmer kortet **Manage this team** allt du kan göra för din sida. Det kommer hopfällt; öppna det en gång så stannar det där du lämnade det.',
+        'På **Your team** rymmer kortet **Manage this team** allt du kan göra för din sida. Det kommer hopfällt; öppna det en gång så stannar det där du lämnade det.',
       rows: [
         {
           term: 'Roster',

@@ -63,7 +63,7 @@ export default function LineWatch({
   lensTeamId: number | null;
   /** The viewer's own teams: always in the key, and the only ones announced on a crowded board. */
   mine?: number[];
-  /** The event is over: the lines claimed stay, what was still needed does not. */
+  /** The event is over: the lines each team made, and nothing about what they still need. */
   ended?: boolean;
 }) {
   const state = computeLineState(size, teams, existingPositions);
@@ -102,7 +102,7 @@ export default function LineWatch({
       <h3 className="flex flex-wrap items-baseline gap-2 text-sm font-bold">
         {ended ? 'Lines' : 'Line watch'}
         <span className="text-xs font-normal text-text-muted">
-          {totalLines === 0 ? ended ? 'no lines claimed' : 'no lines claimed yet' : `${totalLines} line${totalLines === 1 ? '' : 's'} claimed`}
+          {totalLines === 0 ? (ended ? 'nobody finished a line' : 'no lines claimed yet') : `${totalLines} line${totalLines === 1 ? '' : 's'} claimed`}
         </span>
       </h3>
 

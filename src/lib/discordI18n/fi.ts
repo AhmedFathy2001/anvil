@@ -64,6 +64,25 @@ const fi: PartialDiscordDict = {
     scoringPoints:
       '• **Pisteytys** — jokainen ruutu on omien pisteidensä arvoinen; joukkueen pisteet ovat sen suorittamien summa.',
     scoringTiles: '• **Pisteytys** — piste per ruutu; joukkueen pisteet ovat se, montako se on suorittanut.',
+    modeBattleship:
+      '• **Laivanupotus** — jokainen joukkue piilottaa laivastonsa laudan alle. Kun joukkueesi suorittaa valitsemansa ruudun, ammutaan kyseiseen ruutuun jokaisen kilpailijan laudalla.',
+    modeBattleshipEvery:
+      '• **Laivanupotus** — jokainen joukkue piilottaa laivastonsa laudan alle. Minkä tahansa ruudun suorittaminen ampuu kyseiseen ruutuun jokaisen kilpailijan laudalla.',
+    modeBattleshipPoints: '• **Osumat** — laivaan osuminen tuo {hit} pistettä, ja sen upottaminen {sink} lisää.',
+    modeBattleshipEnd: '• **Aikainen loppu** — tapahtuma päättyy heti, kun vain yksi laivasto on enää pinnalla.',
+    modeTerritory:
+      '• **Aluesota** — jokainen kartan alue on haaste. Paras tulos pitää alueen, ja jokainen pitämäsi alue tuo pisteitä joka tunti.',
+    modeTerritoryAdjacent: '• **Hyökkäys** — voit valloittaa vain alueita, jotka rajoittuvat jo pitämiisi alueisiin.',
+    modeTerritoryArea: '• **Alueryhmät** — kun pidät hallussasi kaikki alueryhmän alueet, saat {n} tunnissa.',
+    modeElimination:
+      '• **Karsinta** — jokainen kierros kestää {hours} tuntia ja avaa omat ruutunsa. Vain tässä kierroksessa kertyvät pisteet lasketaan, ja heikoimmat joukkueet putoavat kierroksen päättyessä.',
+    modeEliminationJoin:
+      '• **Pudonnut** — pelaat edelleen: liityt yhteen heikoimmista joukkueista, jotka ovat vielä mukana.',
+    modeEliminationDraft: '• **Pudonnut** — pelaat edelleen: mukana olevat kapteenit valitsevat sinut joukkueisiinsa.',
+    modeEliminationOut: '• **Pudonnut** — joukkueesi istuu loput pelit sivussa, mutta säilyttää sijoituksensa.',
+    modeSnakes:
+      '• **Oikotiet ja kallot** — jokainen tien askel on ruutu. Suorita ruutu, jolla seisot, ja noppa heittää sinua eteenpäin. Oikotiet vievät eteenpäin, kallot palauttavat taaksepäin.',
+    modeSnakesFinish: '• **Voitto** — ensimmäinen maaliin ylittävä joukkue voittaa.',
     tileRace:
       '• **Ruutukisa** — taulu on järjestetty rata. Etenette sitä pitkin; kauimmainen ruutunne on sijoituksenne.',
     raceEase:
@@ -124,8 +143,8 @@ const fi: PartialDiscordDict = {
       '• **Dropit, tapot ja aikarajoitetut tehtävät** vaativat todisteen — tässä jokainen ruutu. Lisäosa arkistoi sen automaattisesti; ilman sitä lataat kuvakaappauksen itse {where}.',
     trackingProofSome:
       '• **Dropit, tapot ja aikarajoitetut tehtävät** vaativat todisteen — näistä {n}. Lisäosa arkistoi sen automaattisesti; ilman sitä lataat kuvakaappauksen itse {where}.',
-    trackingWhereUrl: '**My Team** -sivulla osoitteessa {url}/team',
-    trackingWhereNoUrl: 'My Team -sivulla',
+    trackingWhereUrl: 'tapahtuman taululla olevasta ruudusta: {url}',
+    trackingWhereNoUrl: 'tapahtuman taululla olevasta ruudusta',
     trackingKeepShot:
       '-# Ota joka tapauksessa itse kuvakaappaus kaikesta isosta — se ei maksa mitään ja ratkaisee jokaisen kiistan.',
   },

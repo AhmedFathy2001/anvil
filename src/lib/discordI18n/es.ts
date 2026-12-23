@@ -64,6 +64,27 @@ const es: PartialDiscordDict = {
     scoringPoints:
       '• **Puntuación** — cada casilla vale sus propios puntos; la puntuación de un equipo es la suma de lo que ha completado.',
     scoringTiles: '• **Puntuación** — un punto por casilla; la puntuación de un equipo es cuántas ha completado.',
+    modeBattleship:
+      '• **Batalla naval** — cada equipo esconde una flota bajo el tablero. Al completar una casilla que vuestro equipo haya elegido, se dispara a esa casilla en el tablero de cada rival.',
+    modeBattleshipEvery:
+      '• **Batalla naval** — cada equipo esconde una flota bajo el tablero. Al completar cualquier casilla, se dispara a esa casilla en el tablero de cada rival.',
+    modeBattleshipPoints:
+      '• **Aciertos** — acertar a un barco suma {hit} a vuestra puntuación, y hundirlo suma {sink} más.',
+    modeBattleshipEnd: '• **Final anticipado** — el evento termina en cuanto solo quede una flota a flote.',
+    modeTerritory:
+      '• **Guerra de territorios** — cada región del mapa es un desafío. El mejor resultado se queda con la región, y cada una que tengáis da puntos cada hora.',
+    modeTerritoryAdjacent: '• **Ataque** — solo podéis tomar regiones junto a las que ya tenéis.',
+    modeTerritoryArea: '• **Zonas** — tener todas las regiones de una zona suma {n} por hora.',
+    modeElimination:
+      '• **Eliminación** — cada ronda dura {hours} horas y abre sus propias casillas. Solo cuenta lo que puntuáis en esta ronda, y los equipos más bajos quedan fuera al terminar.',
+    modeEliminationJoin:
+      '• **Eliminados** — seguís jugando: os unís a uno de los equipos más bajos que sigan en juego.',
+    modeEliminationDraft:
+      '• **Eliminados** — seguís jugando: los capitanes que siguen en juego os eligen para sus equipos.',
+    modeEliminationOut: '• **Eliminados** — vuestro equipo queda fuera del resto, pero conserva su puesto.',
+    modeSnakes:
+      '• **Atajos y calaveras** — cada paso del camino es una casilla. Completa la que pisas y el dado os mueve. Los atajos os adelantan, las calaveras os hacen retroceder.',
+    modeSnakesFinish: '• **Victoria** — gana el primer equipo que cruce la meta.',
     tileRace:
       '• **Carrera de casillas** — el tablero es un recorrido ordenado. Avanzáis por él; vuestra casilla más lejana es vuestra posición.',
     raceEase:
@@ -124,8 +145,8 @@ const es: PartialDiscordDict = {
       '• **Drops, kills y retos cronometrados** necesitan prueba — aquí todas las casillas. El plugin la archiva solo; sin él, subes tú mismo una captura {where}.',
     trackingProofSome:
       '• **Drops, kills y retos cronometrados** necesitan prueba — {n} de estas. El plugin la archiva solo; sin él, subes tú mismo una captura {where}.',
-    trackingWhereUrl: 'en **My Team**, en {url}/team',
-    trackingWhereNoUrl: 'en la página My Team',
+    trackingWhereUrl: 'desde la casilla en el tablero del evento: {url}',
+    trackingWhereNoUrl: 'desde la casilla en el tablero del evento',
     trackingKeepShot:
       '-# Guarda igualmente tu propia captura de todo lo importante — no cuesta nada y zanja cualquier discusión.',
   },

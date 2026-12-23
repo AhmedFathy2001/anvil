@@ -53,6 +53,12 @@ import type { ModeFrame } from '@/components/eventFrame/modeFrame';
 import EventStandings from '@/components/eventFrame/EventStandings';
 import FrameTitle from '@/components/eventFrame/FrameTitle';
 import type { StandingsCurtainInfo } from '@/lib/standingsVisibility';
+import DraftLink from '@/components/events/DraftLink';
+import EventTileList from '@/components/eventFrame/EventTileList';
+import ViewSwitch from '@/components/ViewSwitch';
+import { TeamPlanPanel } from '@/components/team/TeamClaims';
+import { useSeatTools, type BoardSeat } from '@/components/team/useSeatTools';
+import { completionMarkers } from '@/lib/tileClaimsView';
 
 interface Tile {
   id: number;
@@ -182,6 +188,8 @@ interface Props {
   myTeamIds?: number[];
   /** The viewer's own team in this event (any board shape), for the tile dialog's "Submit proof" hand-off. */
   proofTeamId?: number | null;
+  /** What the viewer may do here: their seats on this event's teams (lib/teamSeats), captain first. */
+  seats?: BoardSeat[];
   signedIn?: boolean;
   /** A game mode's points per team (lib/gameModes modeBonusFor): battleship hits, territory hours. */
   modeBonus?: ModeBonus | null;
@@ -198,10 +206,6 @@ interface Props {
   teamMembers?: Record<number, string[]>;
   /** A streamed board's tile clips by tile id (lib/highlights), already cut to what this viewer may see. */
   tileHighlights?: Record<number, ShownHighlight[]>;
-  /**
-   * The viewer's OWN teams' plans (lib/tileClaims), by team id: who is going for which tile. From the
-   * server page, so the board's hover card never fetches. Never holds another team's.
-   */
 }
 
 /**
@@ -234,7 +238,7 @@ interface TeamGains {
   tileMembers: Record<number, { name: string; gained: number }[]>;
 }
 
-export default function ScoreboardClient({ event, tiles, teams: allTeams, packedCompletions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, signedIn = false, manyTeams = false, teamMembers, modeBonus = null, hideTileList: hideTiles = false, gameMode = null }: Props) {
+export default function ScoreboardClient({ event, tiles, teams: allTeams, packedCompletions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, seats = [], signedIn = false, manyTeams = false, teamMembers, modeBonus = null, hideTileList: hideTiles = false, gameMode = null }: Props) {
   const hideTileList = hideTiles || gameMode != null;
   const completions: Completion[] = useMemo(() => unpackCompletions(packedCompletions), [packedCompletions]);
   // Solo-like and many-teams boards both draw the cut list and the compact lens.
@@ -255,10 +259,18 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [teamGains, setTeamGains] = useState<TeamGains[]>([]);
   // Which team's board the viewer is looking at. Null = everyone's, the shared view.
-  // Behind the curtain a one-team viewer looks through their own team's lens from the start.
-  const [lensTeamId, setLensTeamId] = useState<number | null>(() =>
-    curtain && curtain.ownTeamIds.length === 1 ? curtain.ownTeamIds[0] : null,
-  );
+  // A viewer with a team opens on it: "All teams" ticks a tile when ANY team has it, which read as
+  // their own board being further along than it is. Behind the curtain that is their only team anyway.
+  // `?team=ID` opens on that team: old team links, and the way here from the Your team tab.
+  const [lensTeamId, setLensTeamId] = useState<number | null>(() => {
+    const asked = Number(searchParams.get('team'));
+    if (asked && teams.some((t) => t.id === asked)) return asked;
+    if (curtain && curtain.ownTeamIds.length === 1) return curtain.ownTeamIds[0];
+    const own = seats[0]?.teamId ?? proofTeamId ?? myTeamIds[0];
+    return own != null && teams.some((t) => t.id === own) ? own : null;
+  });
+  // Board or its tiles as a list (a points board is that list already).
+  const [boardView, setBoardView] = useState<'board' | 'tiles'>('board');
   // Board filters survive a reload: they start from the URL (?cat ?tier ?type ?q) and write back to it.
   const [categoryFilter, setCategoryFilter] = useState<string>(() => searchParams.get('cat') || 'all');
   const [tierFilter, setTierFilter] = useState<string>(() => searchParams.get('tier') || 'all');
@@ -277,66 +289,6 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
     }
     if (changed) window.history.replaceState(window.history.state, '', url);
   }, [categoryFilter, tierFilter, typeFilter, searchQuery]);
-
-  // Proof for the tile the viewer opened. The board itself only needs the light projection above,
-  // and a busy event has thousands of submissions, so the full rows (screenshot, note, who credited
-  // it) are fetched per tile on open. Without this the public board passed an empty list and the
-  // modal had no proof to show — which had no workaround at all on a ladder, where "go look at the
-  // team page" isn't a place that exists.
-  // Stamped with the tile it belongs to rather than cleared on close: that way the modal can only
-  // ever show proof for the tile actually open, with no flash of the previous one's while the next
-  // is in flight — and the effect never has to setState just to reset.
-  // Read through the tile-data cache: a hover/focus on the tile warmed it already, a reopened tile
-  // paints its last proof at once, and the fresh read replaces it when it lands.
-  const proofRows = useTileData<FullSubmission[]>(selectedTileId ? tileProofUrl(event.id, selectedTileId, lensTeamId) : null, []);
-  // Any answer is an answer: an empty list reads as empty, and an odd shape is no proof, never "loading".
-  const proofForOpenTile = selectedTileId ? (proofRows === undefined ? null : Array.isArray(proofRows) ? proofRows : []) : null;
-  const intentTile = useCallback(
-    (tileId: number) => {
-      const t = tiles.find((x) => x.id === tileId);
-      if (t) prefetchTileDialog({ eventId: event.id, tile: t as unknown as TileNeedsLike & { id: number }, teamId: lensTeamId, race: event.format === 'tilerace' });
-    },
-    [tiles, event.id, event.format, lensTeamId],
-  );
-
-  const staffOnlySet = useMemo(
-    () => (staffOnlyTileIds.length > 0 ? new Set(staffOnlyTileIds) : null),
-    [staffOnlyTileIds],
-  );
-
-  const selectedTile = selectedTileId ? tiles.find((t) => t.id === selectedTileId) : null;
-  // A COMBO (lib/combo): which teams did each part, and — through a team lens — its progress.
-  const selectedParts = (selectedTile as { parts?: FullTile[] } | null | undefined)?.parts;
-  const partCompletedBy = selectedParts
-    ? Object.fromEntries(
-        selectedParts.map((p) => [
-          p.id,
-          completions
-            .filter((c) => c.tileId === p.id && (lensTeamId == null || c.teamId === lensTeamId))
-            .map((c) => {
-              const team = teams.find((t) => t.id === c.teamId);
-              return { teamName: team?.name || 'Unknown', color: team?.color || '#888' };
-            }),
-        ]),
-      )
-    : undefined;
-  // The same team the board's cells read (a race shows your own team's with no lens picked).
-  const comboTeamId = event.format === 'tilerace' ? (lensTeamId ?? myTeamIds[0] ?? null) : lensTeamId;
-  const lensCombo = selectedParts && comboTeamId != null && selectedTile
-    ? comboView(selectedTile as unknown as FullTile, selectedParts, (id) => {
-        const c = completions.find((x) => x.tileId === id && x.teamId === comboTeamId);
-        return {
-          done: !!c,
-          doneBy: (c as { creditPlayerId?: number | null } | undefined)?.creditPlayerId ?? null,
-          subs: submissions.filter((x) => x.tileId === id && x.teamId === comboTeamId),
-          // An XP / KC part: the team's gain on it (one row, so the team sum is that gain).
-          stat: [{ playerId: 0, gained: teamGains.find((g) => g.teamId === comboTeamId)?.tileGains[id] ?? 0 }],
-        };
-      })
-    : null;
-  const selectedTileCompletions = selectedTileId
-    ? completions.filter((c) => c.tileId === selectedTileId)
-    : [];
 
   const router = useRouter();
 
@@ -402,9 +354,6 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
       .catch(() => {});
   }, [event.id, teams, tiles]);
 
-  useEffect(() => { refetchSubmissions(); }, [refetchSubmissions]);
-  useEffect(() => { refetchGains(); }, [refetchGains]);
-
   // Semi-realtime: on tab-focus (throttled) poll a tiny pulse endpoint; only when the board actually
   // changes do we pull fresh data — router.refresh() for the server-rendered standings/completions,
   // plus the client-side submissions/gains. An unchanged board is a 304 (no body), so it's cheap.
@@ -416,6 +365,75 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   // A finished event can't change: no polling at all. The stats pulse is a second token for stat tiles
   // only, so a board without any doesn't ask for it.
   const finished = eventStage({ startDate: event.startDate ?? null, endDate: event.endDate ?? null, forceEndedAt: event.forceEndedAt ?? null }) === 'wrap';
+  // What the viewer can do for their own team, here on the one board (components/team/useSeatTools).
+  const tools = useSeatTools({ eventId: event.id, seats, lensTeamId, startDate: event.startDate, finished, refresh: onBoardChange });
+  const ownTeamId = tools.home?.teamId ?? proofTeamId;
+  const ownTeamIds = useMemo(() => [...new Set([...seats.map((x) => x.teamId), ...myTeamIds])], [seats, myTeamIds]);
+
+  // Proof for the tile the viewer opened. The board itself only needs the light projection above,
+  // and a busy event has thousands of submissions, so the full rows (screenshot, note, who credited
+  // it) are fetched per tile on open. Without this the public board passed an empty list and the
+  // modal had no proof to show — which had no workaround at all on a ladder, where "go look at the
+  // team page" isn't a place that exists.
+  // Stamped with the tile it belongs to rather than cleared on close: that way the modal can only
+  // ever show proof for the tile actually open, with no flash of the previous one's while the next
+  // is in flight — and the effect never has to setState just to reset.
+  // Read through the tile-data cache: a hover/focus on the tile warmed it already, a reopened tile
+  // paints its last proof at once, and the fresh read replaces it when it lands.
+  const proofRows = useTileData<FullSubmission[]>(selectedTileId ? tileProofUrl(event.id, selectedTileId, tools.proofTeamId) : null, [], tools.version);
+  // Any answer is an answer: an empty list reads as empty, and an odd shape is no proof, never "loading".
+  const proofForOpenTile = selectedTileId ? (proofRows === undefined ? null : Array.isArray(proofRows) ? proofRows : []) : null;
+  const intentTile = useCallback(
+    (tileId: number) => {
+      const t = tiles.find((x) => x.id === tileId);
+      if (t) prefetchTileDialog({ eventId: event.id, tile: t as unknown as TileNeedsLike & { id: number }, teamId: tools.proofTeamId, race: event.format === 'tilerace' });
+    },
+    [tiles, event.id, event.format, tools.proofTeamId],
+  );
+
+  const staffOnlySet = useMemo(
+    () => (staffOnlyTileIds.length > 0 ? new Set(staffOnlyTileIds) : null),
+    [staffOnlyTileIds],
+  );
+
+  const selectedTile = selectedTileId ? tiles.find((t) => t.id === selectedTileId) : null;
+  // A COMBO (lib/combo): which teams did each part, and — through a team lens — its progress.
+  const selectedParts = (selectedTile as { parts?: FullTile[] } | null | undefined)?.parts;
+  const partCompletedBy = selectedParts
+    ? Object.fromEntries(
+        selectedParts.map((p) => [
+          p.id,
+          completions
+            .filter((c) => c.tileId === p.id && (lensTeamId == null || c.teamId === lensTeamId))
+            .map((c) => {
+              const team = teams.find((t) => t.id === c.teamId);
+              return { teamName: team?.name || 'Unknown', color: team?.color || '#888' };
+            }),
+        ]),
+      )
+    : undefined;
+  // The team the dialog speaks for: the one looked at, else the viewer's own.
+  const dialogTeamId = lensTeamId ?? ownTeamId ?? null;
+  const comboTeamId = dialogTeamId;
+  const lensCombo = selectedParts && comboTeamId != null && selectedTile
+    ? comboView(selectedTile as unknown as FullTile, selectedParts, (id) => {
+        const c = completions.find((x) => x.tileId === id && x.teamId === comboTeamId);
+        return {
+          done: !!c,
+          doneBy: (c as { creditPlayerId?: number | null } | undefined)?.creditPlayerId ?? null,
+          subs: submissions.filter((x) => x.tileId === id && x.teamId === comboTeamId),
+          // An XP / KC part: the team's gain on it (one row, so the team sum is that gain).
+          stat: [{ playerId: 0, gained: teamGains.find((g) => g.teamId === comboTeamId)?.tileGains[id] ?? 0 }],
+        };
+      })
+    : null;
+  const selectedTileCompletions = selectedTileId
+    ? completions.filter((c) => c.tileId === selectedTileId)
+    : [];
+
+  useEffect(() => { refetchSubmissions(); }, [refetchSubmissions]);
+  useEffect(() => { refetchGains(); }, [refetchGains]);
+
   const hasStatTiles = tiles.some((t) => (t.trackedStat && t.statGoal) || ((t as { parts?: FullTile[] }).parts ?? []).some((p) => p.trackedStat && p.statGoal));
   useLiveRefresh({ url: `/api/events/${event.id}/pulse`, onChange: onBoardChange, enabled: !finished });
   // KC/XP moves without the board changing (a plugin push, a hiscores fetch): a second, equally cheap
@@ -464,7 +482,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
 
   // Tier bonuses (rules.tierBonus): per tier, how far the viewer's team (the lens, or their only
   // team) is from finishing it. Without a team in view, what each tier asks for.
-  const tierTeamId = lensTeamId ?? (myTeamIds.length === 1 ? myTeamIds[0] : null);
+  const tierTeamId = lensTeamId ?? ownTeamId;
   const tierLines = useMemo(
     () =>
       pointsMode && eventRules.tierBonus
@@ -519,7 +537,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   // Count progress ("12 of 50") for the board and its hover card, from the submissions this page
   // already holds: the team the board is drawn for, or with nobody picked the furthest team's, as
   // statProgressMap does.
-  const boardTeamId = event.format === 'tilerace' ? (lensTeamId ?? myTeamIds[0] ?? null) : lensTeamId;
+  const boardTeamId = event.format === 'tilerace' ? (lensTeamId ?? ownTeamId) : lensTeamId;
   const dropProgressMap = useMemo(() => {
     const byTeam = new Map<number, FullSubmission[]>();
     for (const s of submissions as unknown as FullSubmission[]) {
@@ -668,7 +686,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   const isRace = event.format === 'tilerace';
   // The viewer's own team is the default view on every race, team races included (proofTeamId is
   // their team when myTeamIds is only filled for solo and many-team boards).
-  const raceViewer = isRace ? (lensTeamId ?? myTeamIds[0] ?? proofTeamId ?? null) : null;
+  const raceViewer = isRace ? (lensTeamId ?? ownTeamId ?? null) : null;
   const raceG = useMemo(() => (isRace ? raceGraph(board) : null), [isRace, board]);
   const racePick = useRacePick(isRace ? event.id : undefined, raceViewer, raceG ?? raceGraph([]));
   const raceLineList = useMemo(
@@ -700,20 +718,41 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
     return () => clearInterval(t);
   }, [isRace]);
 
-  // Proof is filed on the team page (the one copy of the form); from here we point at it. Nothing to
-  // offer once the event is over, and a plain reason when the viewer has no team to file for.
-  const submitProof = (tileId: number): { href: string } | { reason: string } | null => {
-    if (finished) return null;
-    if (proofTeamId != null) return { href: `/team/${proofTeamId}?tile=${tileId}` };
-    return { reason: signedIn ? 'You can submit proof once you are on a team in this event.' : 'Sign in to submit proof for your team.' };
-  };
+  // A plain reason when the viewer has no team to file for. Nothing to say once the event is over.
+  const noProofReason = finished || tools.home
+    ? null
+    : signedIn ? 'You can submit proof once you are on a team in this event.' : 'Sign in to submit proof for your team.';
+  // One team's counts on the open tile: "12 of 50", a set's pieces, a combo's parts.
+  const dialogCounts = selectedTile && dialogTeamId != null
+    ? dropProgressFor(
+        [selectedTile as unknown as FullTile],
+        (submissions as unknown as FullSubmission[]).filter((x) => x.teamId === dialogTeamId),
+        completions,
+        dialogTeamId,
+        (id) => [{ playerId: 0, gained: teamGains.find((g) => g.teamId === dialogTeamId)?.tileGains[id] ?? 0 }],
+      )
+    : null;
+  const actingDone = !!selectedTile && tools.acting != null && selectedTileCompletions.some((c) => c.teamId === tools.acting!.teamId);
+  // Who finished it: the members the hiscores moved for on an XP / KC tile, whoever has proof on any other.
+  const actingCompleters = !actingDone || !selectedTile
+    ? []
+    : selectedTile.trackedStat
+      ? (teamGains.find((g) => g.teamId === tools.acting!.teamId)?.tileMembers[selectedTile.id] ?? [])
+          .map((m) => ({ name: m.name, mine: m.name === tools.acting!.roster.find((p) => p.id === tools.acting!.playerId)?.name }))
+      : completionMarkers({
+          completion: {},
+          submissions: (proofForOpenTile ?? []).filter((x) => x.teamId === tools.acting!.teamId),
+          players: tools.acting!.roster,
+          myPlayerId: tools.acting!.playerId,
+        });
 
   const tileModal = selectedTile ? (
         <TileDetailModal
           tile={selectedTile as unknown as FullTile}
-          race={event.format === 'tilerace' ? { tiles: board, completions: completions, teams: teams, viewerTeamId: raceViewer ?? lensTeamId, proofTeamId, onOpenTile: (id: number) => setSelectedTileId(id) } : null}
+          race={event.format === 'tilerace' ? { tiles: board, completions: completions, teams: teams, viewerTeamId: raceViewer ?? lensTeamId, proofTeamId: tools.acting?.teamId ?? null, onOpenTile: (id: number) => setSelectedTileId(id) } : null}
           partCompletedBy={partCompletedBy}
-          dropProgress={lensCombo ? { current: lensCombo.done, required: lensCombo.needed, note: comboProgressLine(lensCombo), combo: lensCombo } : undefined}
+          dropProgress={lensCombo ? { current: lensCombo.done, required: lensCombo.needed, note: comboProgressLine(lensCombo), combo: lensCombo } : dialogCounts?.dropProgress.get(selectedTile.id)}
+          perItemProgress={dialogCounts?.perItemProgressMap.get(selectedTile.id)}
           submissions={proofForOpenTile ?? []}
           submissionsLoading={proofForOpenTile === null}
           ended={finished}
@@ -723,9 +762,11 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
             const team = teams.find((t) => t.id === c.teamId);
             return { teamId: c.teamId, teamName: team?.name || 'Unknown', color: team?.color || '#888', completedAt: c.completedAt };
           })}
-          canSubmit={false}
-          canManage={false}
-          canToggle={false}
+          {...tools.dialogFor(selectedTile)}
+          extra={tools.dialogTop(selectedTile.id, actingDone, actingCompleters)}
+          proofScope={teams.length > 1 ? tools.proofScope(solo ? 'players' : 'teams') : null}
+          // Every team's proof in one list: say whose each is.
+          teamNameById={tools.everyTeamsProof ? Object.fromEntries(teams.map((t) => [t.id, t.name])) : undefined}
           onClose={() => setSelectedTileId(null)}
           eventId={event.id}
           teamStatProgress={
@@ -744,10 +785,80 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
           }
           pointsMode={pointsMode}
           highlights={tileHighlights?.[selectedTile.id]}
-          submitProof={submitProof(selectedTile.id)}
+          noProofReason={noProofReason}
           nav={tileWalk}
         />
   ) : null;
+
+  // The draft, while it runs: the captain's picks are made on their own team's page.
+  const draftLink = draftActive ? <DraftLink eventId={event.id} seat={tools.home} /> : null;
+
+  // The team's plan (who's going for what). Read by the browser from the team's own route, never part
+  // of this page: the page is public, a plan is not.
+  const actingDoneIds = new Set(tools.acting ? completions.filter((c) => c.teamId === tools.acting!.teamId).map((c) => c.tileId) : []);
+  const claimIds = tools.claimIds(board, actingDoneIds);
+  const planPanel = tools.acting && !finished && board.length > 0 ? (
+    <TeamPlanPanel
+      claims={tools.claims}
+      tiles={board as unknown as FullTile[]}
+      completedIds={actingDoneIds}
+      pointsMode={pointsMode}
+      filter={tools.claimFilter}
+      onFilter={hideTileList || clock ? undefined : tools.setClaimFilter}
+      onOpenTile={setSelectedTileId}
+    />
+  ) : null;
+  // The filters above the board and the plan's own, together.
+  const shownTileIds = matchedTileIds && claimIds ? new Set([...matchedTileIds].filter((id) => claimIds.has(id))) : (matchedTileIds ?? claimIds);
+
+  // The board as a list. With a team in view, that team's own progress; otherwise how many have each.
+  const listTeamId = lensTeamId ?? ownTeamId ?? null;
+  const tilesList = () => {
+    const done = new Set(completions.filter((c) => c.teamId === listTeamId).map((c) => c.tileId));
+    const gains = teamGains.find((g) => g.teamId === listTeamId)?.tileGains ?? {};
+    const progress = new Map<number, { current: number; goal: number; text?: string }>();
+    if (listTeamId != null) {
+      const counts = dropProgressFor(
+        tiles as unknown as FullTile[],
+        (submissions as unknown as FullSubmission[]).filter((x) => x.teamId === listTeamId),
+        completions,
+        listTeamId,
+        (id) => [{ playerId: 0, gained: gains[id] ?? 0 }],
+      ).dropProgress;
+      for (const t of board) {
+        const c = counts.get(t.id);
+        if (t.trackedStat && t.statGoal) {
+          if ((gains[t.id] ?? 0) > 0) progress.set(t.id, { current: gains[t.id], goal: t.statGoal });
+        } else if (c && (c.current > 0 || c.started)) progress.set(t.id, { current: c.current, goal: c.required, text: c.text });
+      }
+    }
+    return (
+      <EventTileList
+        tiles={(shownTileIds ? board.filter((t) => shownTileIds.has(t.id)) : board) as unknown as FullTile[]}
+        completions={completions}
+        entrants={teams.length}
+        noun={solo ? 'players' : 'teams'}
+        pointsMode={pointsMode}
+        rules={eventRules}
+        finished={finished}
+        onTileClick={setSelectedTileId}
+        own={listTeamId != null ? { done, progress } : null}
+        showCounts={!curtain}
+        searchable={isRace}
+      />
+    );
+  };
+  const viewSwitch = (
+    <ViewSwitch
+      label="Board view"
+      value={boardView}
+      onChange={setBoardView}
+      options={[
+        { key: 'board', label: isRace ? 'Map' : 'Board' },
+        { key: 'tiles', label: 'Tiles', count: board.length },
+      ]}
+    />
+  );
 
   if (isRace && raceG) {
     // (Esc closes the race's fullscreen overlay — see the effect below.)
@@ -770,34 +881,23 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
     };
     const racersFor = (tileId: number) =>
       raceLineList.filter((l) => l.team.id !== raceViewer && l.route.open.includes(tileId)).map((l) => ({ name: l.team.name, color: l.team.color }));
+    // On the start line everyone is "1st": say a place once somebody has moved.
+    const raceMoved = raceLineList.some((l) => l.stepsDone > 0);
     const variant = raceFieldSize(teams.length);
     // The gold bar is the viewer's own race; looking at another team through the lens shows that
     // team's next tiles as a plain section instead.
-    // Nobody has a place while every team stands on the start line.
-    const raceMoving = raceLineList.some((l) => l.stepsDone > 0);
-    const ownRace = raceViewer != null && (raceViewer === proofTeamId || myTeamIds.includes(raceViewer));
+    const ownRace = raceViewer != null && (raceViewer === proofTeamId || ownTeamIds.includes(raceViewer));
     return (
       <div>
-        {draftActive && (
-          <div className="mb-6">
-            <ClanLink
-              href={`/events/${event.id}/draft`}
-              className="inline-flex items-center gap-2 text-sm font-medium bg-accent-green/15 text-accent-green-light border border-accent-green/25 px-3 py-1.5 rounded-lg hover:bg-accent-green/25 transition-colors"
-            >
-              <span className="w-2 h-2 rounded-full bg-accent-green-light animate-pulse" />
-              Draft in Progress — Watch Live
-            </ClanLink>
-          </div>
-        )}
-
+        {draftLink && <div className="mb-6">{draftLink}</div>}
         {/* Your race: where your team stands and the tile to go for next, before anything else. */}
         {me && ownRace && (
           <section aria-label={solo ? 'Your race' : 'Your team'} className="mb-6 grid items-start gap-5 rounded-2xl border border-gold/40 bg-gold/[0.06] p-4 sm:p-5 lg:grid-cols-[220px_minmax(0,1fr)]">
             <div className="min-w-0">
               <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">{solo ? 'Your race' : 'Your team'}: {me.team.name}</div>
               <div className="mt-1.5 flex items-baseline gap-2">
-                {!curtain && raceMoving && <span className="text-3xl font-bold leading-none tabular-nums">{ordinal(me.rank)}</span>}
-                {!curtain && raceMoving && <span className="text-sm text-text-muted">of {raceLineList.length}</span>}
+                {!curtain && raceMoved && <span className="text-3xl font-bold leading-none tabular-nums">{ordinal(me.rank)}</span>}
+                {!curtain && raceMoved && <span className="text-sm text-text-muted">of {raceLineList.length}</span>}
               </div>
               <div className="mt-2 text-sm text-foreground/90 tabular-nums">{me.stepsDone} of {steps} steps done</div>
               {!curtain && !me.finished && (
@@ -822,6 +922,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
           </section>
         )}
 
+        {planPanel}
+
         {/* The track keeps the full width: its map only shrinks to 85% before it scrolls sideways
             (lib/raceMapLayout), so a rail beside it would cut the far steps off on most races. */}
         <div className="mb-8 min-w-0">
@@ -838,14 +940,15 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
               <>
                 <span className="text-xs font-normal text-text-muted">click a tile for details</span>
                 <div className="ml-auto flex flex-wrap items-center gap-2">
-                  <TeamLens teams={teams} value={lensTeamId} onChange={setLensTeamId} compact={windowed} mine={myTeamIds} noun={solo ? 'player' : 'team'} />
+                  {viewSwitch}
+                  <TeamLens teams={teams} value={lensTeamId} onChange={setLensTeamId} compact={windowed} mine={ownTeamIds} noun={solo ? 'player' : 'team'} />
                 </div>
               </>
             }
           >
             Race track
           </RaceSectionTitle>
-          <EventBoard
+          {boardView === 'tiles' ? tilesList() : <EventBoard
             format={event.format}
             tiles={board}
             boardSize={event.boardSize}
@@ -859,12 +962,13 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
             dropProgress={dropProgressMap}
             expanded
             pointsMode={pointsMode}
-            matchedTileIds={null}
+            matchedTileIds={claimIds}
+            claimedBy={tools.claimedBy}
             staffOnlyTileIds={staffOnlySet}
             showStatusFilter={false}
             raceLayout="track"
             raceLens={lensTeamId}
-          />
+          />}
         </section>
         </div>
 
@@ -917,7 +1021,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   // The viewer's own team, where it stands, and up to three tiles worth going for: the ones nearest
   // to done; with nothing started, the biggest still open on a points board, or the tiles that would
   // finish a line on a grid.
-  const myTeam = [proofTeamId, ...myTeamIds].map((id) => teams.find((t) => t.id === id)).find((t) => t != null);
+  const myTeam = [ownTeamId, ...myTeamIds].map((id) => teams.find((t) => t.id === id)).find((t) => t != null);
   const myScore = myTeam ? scores.get(myTeam.id) : undefined;
   const standing = myTeam ? teamStanding(teams, (id) => scores.get(id)?.score ?? 0, myTeam.id, pointsMode, finished) : null;
   let yourHeading: string | null = null;
@@ -1008,6 +1112,9 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   // Territory's gold bar and the snakes turn card already are the viewer's own team bar.
   const modeHasTeamBar = gameMode === 'territory' || gameMode === 'snakes';
 
+  // A points board is a list already, and a timed one has its own; a grid and a snakes track gain the view.
+  const hasTileView = axes.shape !== 'list' && !clock;
+
   return (
     <div>
       {!modeHasTeamBar && myTeam && myScore && standing && (
@@ -1026,21 +1133,14 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
           onTileClick={setSelectedTileId}
         />
       )}
+      {planPanel}
       {gameMode && <GameModeBoard eventId={event.id} mode={gameMode} frame={modeFrame} />}
       {/* Identity, prize and countdown now live in the EventHero above the board; this row keeps just
           the board-level controls. */}
       {/* Phones: this row only shows for a live draft link. Its standings toggle moves into the board's
           own heading there, so the board is not pushed down by a row holding one button. */}
       {(draftActive || !hideTileList) && <div className={`mb-6 flex flex-wrap items-center gap-3 ${draftActive ? '' : 'max-sm:hidden'}`}>
-        {draftActive && (
-          <ClanLink
-            href={`/events/${event.id}/draft`}
-            className="inline-flex items-center gap-2 text-sm font-medium bg-accent-green/15 text-accent-green-light border border-accent-green/25 px-3 py-1.5 rounded-lg hover:bg-accent-green/25 transition-colors"
-          >
-            <span className="w-2 h-2 rounded-full bg-accent-green-light animate-pulse" />
-            Draft in Progress — Watch Live
-          </ClanLink>
-        )}
+        {draftLink}
         {!hideTileList && <button
           onClick={() => setFullscreen(!fullscreen)}
           className={`text-xs px-3 py-1.5 max-sm:hidden rounded-lg border transition-colors ${
@@ -1072,8 +1172,9 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
               {fullscreen ? 'Show standings' : 'Hide standings'}
             </button>
             {/* Multi-claim boards read very differently as "everyone" vs "us" — so let the viewer choose. */}
+            {hasTileView && viewSwitch}
             {!liveDropBoard && (
-              <TeamLens teams={teams} value={lensTeamId} onChange={setLensTeamId} className="ml-auto" compact={windowed} mine={myTeamIds} noun={solo ? 'player' : 'team'} />
+              <TeamLens teams={teams} value={lensTeamId} onChange={setLensTeamId} className="ml-auto" compact={windowed} mine={ownTeamIds} noun={solo ? 'player' : 'team'} />
             )}
           </div>
 
@@ -1292,7 +1393,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
           )}
 
           {/* Phones: fullscreen lets the board bleed to the screen edges so tiles use every pixel. */}
-          <div className={fullscreen ? 'max-sm:-mx-4' : undefined}>
+          {hasTileView && boardView === 'tiles' ? tilesList() : <div className={fullscreen ? 'max-sm:-mx-4' : undefined}>
           <EventBoard
             format={event.format}
             tiles={board}
@@ -1307,18 +1408,19 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
             dropProgress={dropProgressMap}
             expanded={fullscreen}
             pointsMode={pointsMode}
-            matchedTileIds={matchedTileIds}
+            matchedTileIds={shownTileIds}
+            claimedBy={tools.claimedBy}
             staffOnlyTileIds={staffOnlySet}
             linePositions={linePositions}
             neededPositions={neededPositions}
             tierBands={tierBands}
           />
-          </div>
+          </div>}
 
           {/* What a classic board is really played for, and what a race is really about. */}
           {isGrid && teams.length > 0 && (
             <LineWatch
-              mine={proofTeamId != null ? [proofTeamId, ...myTeamIds] : myTeamIds}
+              mine={ownTeamId != null ? [...new Set([ownTeamId, ...ownTeamIds])] : ownTeamIds}
               size={gridShape}
               teams={lineTeams}
               existingPositions={existingPositions}

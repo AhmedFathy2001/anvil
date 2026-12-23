@@ -79,6 +79,20 @@ export const en = {
     scoringPoints:
       '• **Scoring** — each tile is worth its own points; a team’s score is the sum of what it finished.',
     scoringTiles: '• **Scoring** — one point per tile; a team’s score is how many it finished.',
+    // The game modes (lib/gameModes), one line per setting that changes how the event plays.
+    modeBattleship: '• **Battleship** — every team hides a fleet under the board. Finishing a tile your team has called fires at that square on every rival’s board.',
+    modeBattleshipEvery: '• **Battleship** — every team hides a fleet under the board. Finishing any tile fires at that square on every rival’s board.',
+    modeBattleshipPoints: '• **Hits** — hitting a ship adds {hit} to your score, and sinking one adds {sink} more.',
+    modeBattleshipEnd: '• **Early finish** — the event ends as soon as only one fleet is still afloat.',
+    modeTerritory: '• **Territory war** — every region of the map is a challenge. The best result holds the region, and each one you hold earns points every hour.',
+    modeTerritoryAdjacent: '• **Attacking** — you can only take regions next to ones you already hold.',
+    modeTerritoryArea: '• **Areas** — holding every region of an area adds {n} an hour.',
+    modeElimination: '• **Elimination** — each round lasts {hours} hours and opens its own tiles. Only what you score in this round counts, and the lowest teams go out when it ends.',
+    modeEliminationJoin: '• **Knocked out** — you keep playing: you join one of the lowest teams still in.',
+    modeEliminationDraft: '• **Knocked out** — you keep playing: the captains still in pick you for their teams.',
+    modeEliminationOut: '• **Knocked out** — your team sits out the rest, but keeps its placing.',
+    modeSnakes: '• **Shortcuts and skulls** — every step of the road is a tile. Finish the one you stand on and the die rolls you on. Shortcuts jump you ahead, skulls knock you back.',
+    modeSnakesFinish: '• **Winning** — the first team over the finish wins.',
     tileRace:
       '• **Tile race** — the board is an ordered track. You advance along it; your furthest tile is your position.',
     raceEase:
@@ -139,8 +153,8 @@ export const en = {
       '• **Drops, kills and timed tasks** need evidence — every tile here. The plugin files it automatically; without it, upload a screenshot yourself {where}.',
     trackingProofSome:
       '• **Drops, kills and timed tasks** need evidence — {n} of these. The plugin files it automatically; without it, upload a screenshot yourself {where}.',
-    trackingWhereUrl: 'on **My Team** at {url}/team',
-    trackingWhereNoUrl: 'on the My Team page',
+    trackingWhereUrl: 'from the tile on the event board: {url}',
+    trackingWhereNoUrl: 'from the tile on the event board',
     trackingKeepShot:
       '-# Keep your own screenshot of anything big either way — it costs nothing and settles any dispute.',
   },

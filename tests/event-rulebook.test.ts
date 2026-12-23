@@ -112,3 +112,26 @@ test('clanMarkUrl: versioned by the logo, stable otherwise', () => {
   assert.equal(b, c);
   assert.notEqual(b, d);
 });
+
+test('proof is sent to the event board, not the old My Team page', () => {
+  const [withUrl] = buildRulesEmbeds(en, facts(), { origin: 'https://anvilosrs.com/c/guest' });
+  assert.ok(withUrl.description?.includes(`https://anvilosrs.com/c/guest/events/${facts().event.id}`));
+  const [without] = buildRulesEmbeds(en, facts(), { origin: null });
+  for (const e of [withUrl, without]) assert.doesNotMatch(e.description ?? '', /My Team|\/team/);
+});
+
+test('mechanicsLines: a game mode explains itself, and says nothing that is not true of it', () => {
+  const lines = (rules: Record<string, unknown>) =>
+    mechanicsLines(en, { ...facts().event, tilesRevealed: true }, parseEventRules(JSON.stringify(rules)), 0, null, { total: 0, announced: 0 }).join('\n');
+  assert.match(lines({ battleship: { hitPoints: 2, sinkPoints: 5 } }), /Battleship.*\n.*`\+2`.*`\+5`/);
+  assert.match(lines({ battleship: { targeting: 'every' } }), /Finishing any tile fires/);
+  assert.match(lines({ territory: {} }), /Territory war/);
+  const out = lines({ elimination: { roundHours: 12, knockedOut: 'sit-out' } });
+  assert.match(out, /each round lasts 12 hours/);
+  assert.match(out, /sits out/);
+  assert.doesNotMatch(out, /open from the start/);
+  const road = lines({ snakes: {} });
+  assert.match(road, /first team over the finish wins/);
+  assert.doesNotMatch(road, /Scoring|open from the start/);
+  assert.doesNotMatch(lines({}), /Battleship|Territory|Elimination|skulls/);
+});

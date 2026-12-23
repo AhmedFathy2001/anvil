@@ -62,6 +62,8 @@ export function weeklyValueText(unit: string, value: number): string {
   if (unit === 'KC') return `${whole(value)} KC`;
   // An item hunt's number is its drops (lib/itemHunt).
   if (unit === 'drops') return `${whole(value)} ${value === 1 ? 'drop' : 'drops'}`;
+  // A Boss Rush or a points hunt.
+  if (unit === 'pts') return `${whole(value)} pts`;
   return `${short(value)} XP`;
 }
 
@@ -143,7 +145,7 @@ export interface WeeklyRowInput {
 /** 'Fishing XP', 'Vorkath KC'; an efficiency race's label already says hours. */
 function measured(metricLabel: string, unit: string): string {
   // An item hunt's label is its targets and rule already ("Uncut onyx from Zulrah · most by the end").
-  return unit === 'h' || unit === 'drops' ? metricLabel : `${metricLabel} ${unit}`;
+  return unit === 'h' || unit === 'drops' || unit === 'pts' ? metricLabel : `${metricLabel} ${unit}`;
 }
 
 function noLeaderWords(state: RowState): string | null {
@@ -211,7 +213,7 @@ export interface BoardViewer {
 /** A board's team scores, best first, as lib/eventCards ranks them. Empty when there is no place to give. */
 export interface BoardRanking {
   teams: number;
-  scores: { teamId: number; value: number }[];
+  scores: { teamId: number; value: number; place?: number }[];
 }
 
 /**
@@ -222,6 +224,8 @@ export function boardPlaceWords(v: BoardViewer, ranking: BoardRanking | null | u
   if (!ranking || ranking.scores.length === 0 || v.teamIds?.length !== 1) return null;
   const mine = ranking.scores.find((s) => s.teamId === v.teamIds![0]);
   if (!mine || mine.value <= 0) return null;
+  // A game mode that places its teams itself (elimination, shortcuts and skulls) has no ties to share.
+  if (mine.place != null) return placeWords(mine.place, Math.max(ranking.teams, ranking.scores.length), mine.place === 1 && ranking.teams > 1);
   const ahead = ranking.scores.filter((s) => s.value > mine.value).length;
   const tied = ranking.scores.filter((s) => s.value === mine.value).length;
   return placeWords(ahead + 1, Math.max(ranking.teams, ranking.scores.length), ahead === 0 && tied === 1 && ranking.teams > 1);

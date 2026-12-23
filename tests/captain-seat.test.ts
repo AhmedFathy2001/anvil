@@ -91,3 +91,50 @@ test('a captain sitting unassigned in the pool is moved onto their team', async 
   // And draft start's pass over every captain doesn't throw.
   await C.seatEventCaptains(ev.id);
 });
+
+// What a seat adds to the event page. The three kinds differ in exactly these flags, and each mirrors
+// a check the API makes for itself.
+test('seats: a captain files and manages, a player files, team staff manage, a stranger has none', async () => {
+  const { eventSeatsFor } = await import('../src/lib/teamSeats.ts');
+  const { eq } = await import('drizzle-orm');
+  const flags = (seat: { isCaptain: boolean; isStaff: boolean; canManage: boolean; canSubmit: boolean; delegated: boolean }) =>
+    ({ captain: seat.isCaptain, staff: seat.isStaff, manage: seat.canManage, submit: seat.canSubmit, delegated: seat.delegated });
+  const person = (await db.query.users.findFirst({ where: eq(s.users.id, captainUser) }))!;
+  const me = { userId: captainUser, playerId: person.playerId };
+
+  const [captain] = await eventSeatsFor(eventId, me);
+  assert.equal(captain.teamId, teamId);
+  assert.equal(captain.playerId, participantId);
+  assert.deepEqual(flags(captain), { captain: true, staff: false, manage: true, submit: true, delegated: false });
+
+  await db.update(s.teams).set({ captainUserId: null }).where(eq(s.teams.id, teamId));
+  const [player] = await eventSeatsFor(eventId, me);
+  assert.deepEqual(flags(player), { captain: false, staff: false, manage: false, submit: true, delegated: false });
+
+  // A visiting clan's moderator, on a team that is a co-host clan's.
+  const [visitors] = await db.insert(s.clans).values({ slug: 'visitors', name: 'Visitors' }).returning();
+  const [mod] = await db.insert(s.players).values({ displayName: 'Visiting mod' }).returning();
+  const [modUser] = await db.insert(s.users).values({ displayName: 'Visiting mod', playerId: mod.id }).returning();
+  await db.update(s.teams).set({ clanId: visitors.id, captainUserId: captainUser }).where(eq(s.teams.id, teamId));
+  await db.insert(s.teamStaff).values({ teamId, userId: modUser.id });
+  const [staff] = await eventSeatsFor(eventId, { userId: modUser.id, playerId: mod.id });
+  assert.deepEqual(flags(staff), { captain: false, staff: true, manage: true, submit: false, delegated: true });
+
+  // The team's pages are on the event, so an invite-only event opens for them and still not for a stranger.
+  const { canSeeEvent } = await import('../src/lib/eventAccess.ts');
+  await db.update(s.events).set({ visibility: 'invited' }).where(eq(s.events.id, eventId));
+  const [stranger] = await db.insert(s.players).values({ displayName: 'Stranger' }).returning();
+  const [strangerUser] = await db.insert(s.users).values({ displayName: 'Stranger', playerId: stranger.id }).returning();
+  assert.equal(await canSeeEvent({ eventId, playerId: mod.id }), true);
+  assert.equal(await canSeeEvent({ eventId, playerId: stranger.id }), false);
+  assert.equal(await canSeeEvent({ eventId, playerId: null }), false);
+  assert.deepEqual(await eventSeatsFor(eventId, { userId: strangerUser.id, playerId: stranger.id }), []);
+  assert.deepEqual(await eventSeatsFor(eventId, null), []);
+});
+
+test('an old team address becomes the team page, or the board with that team or tile open', async () => {
+  const { teamPath } = await import('../src/lib/teamPath.ts');
+  assert.equal(teamPath(8, 7), '/events/8/teams/7');
+  assert.equal(teamPath(8, 7, { board: true }), '/events/8?team=7');
+  assert.equal(teamPath(8, 7, { tile: 49 }), '/events/8?team=7&tile=49');
+});

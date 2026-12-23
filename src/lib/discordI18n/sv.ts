@@ -64,6 +64,26 @@ const sv: PartialDiscordDict = {
     scoringPoints:
       '• **Poäng** — varje ruta är värd sina egna poäng; ett lags poäng är summan av det de klarat.',
     scoringTiles: '• **Poäng** — ett poäng per ruta; ett lags poäng är hur många de klarat.',
+    modeBattleship:
+      '• **Sänka skepp** — varje lag gömmer en flotta under brädet. När ditt lag klarar en ruta som det valt, skjuts det mot den rutan på varje rivals bräda.',
+    modeBattleshipEvery:
+      '• **Sänka skepp** — varje lag gömmer en flotta under brädet. Varje klarad ruta skjuter mot den rutan på varje rivals bräda.',
+    modeBattleshipPoints: '• **Träffar** — att träffa ett skepp ger {hit} poäng, och att sänka det ger {sink} till.',
+    modeBattleshipEnd: '• **Tidigt slut** — eventet tar slut så snart bara en flotta fortfarande flyter.',
+    modeTerritory:
+      '• **Områdeskrig** — varje region på kartan är en utmaning. Bästa resultatet håller regionen, och varje region ni håller ger poäng varje timme.',
+    modeTerritoryAdjacent: '• **Anfall** — ni kan bara ta regioner som gränsar till sådana ni redan håller.',
+    modeTerritoryArea: '• **Områden** — att hålla alla regioner i ett område ger {n} per timme.',
+    modeElimination:
+      '• **Utslagning** — varje omgång varar i {hours} timmar och öppnar egna rutor. Bara det ni får i den här omgången räknas, och de lägsta lagen åker ut när den är slut.',
+    modeEliminationJoin:
+      '• **Utslagen** — du fortsätter spela: du går med i ett av de lägsta lagen som fortfarande är kvar.',
+    modeEliminationDraft:
+      '• **Utslagen** — du fortsätter spela: de kaptener som fortfarande är kvar väljer in dig i sina lag.',
+    modeEliminationOut: '• **Utslagen** — ert lag sitter ute resten, men behåller sin placering.',
+    modeSnakes:
+      '• **Genvägar och dödskallar** — varje steg på vägen är en ruta. Klara rutan du står på så slår tärningen dig vidare. Genvägar hoppar dig framåt, dödskallar knuffar tillbaka dig.',
+    modeSnakesFinish: '• **Vinst** — första laget över mållinjen vinner.',
     tileRace:
       '• **Rutrace** — brädan är en fastlagd bana. Ni avancerar längs den; er längsta ruta är er placering.',
     raceEase:
@@ -124,8 +144,8 @@ const sv: PartialDiscordDict = {
       '• **Drops, kills och rutor på tid** kräver bevis — det gäller varenda ruta här. Pluginet arkiverar det automatiskt; utan det laddar du upp en skärmbild själv {where}.',
     trackingProofSome:
       '• **Drops, kills och rutor på tid** kräver bevis — {n} av dessa. Pluginet arkiverar det automatiskt; utan det laddar du upp en skärmbild själv {where}.',
-    trackingWhereUrl: 'på **My Team** på {url}/team',
-    trackingWhereNoUrl: 'på My Team-sidan',
+    trackingWhereUrl: 'från rutan på eventets bräde: {url}',
+    trackingWhereNoUrl: 'från rutan på eventets bräde',
     trackingKeepShot:
       '-# Spara en egen skärmbild av allt stort ändå — det kostar ingenting och avgör varje diskussion.',
   },

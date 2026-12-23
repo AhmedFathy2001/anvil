@@ -8,17 +8,18 @@ import EventApiHost from '@/components/EventApiHost';
 import { events, tiles, teams, completions, eventParticipants } from '@/db/schema';
 import { nestParts } from '@/lib/combo';
 import { eq } from 'drizzle-orm';
-import { notFound, redirect } from 'next/navigation';
+import { notFound } from 'next/navigation';
 import TeamBoardClient from './TeamBoardClient';
-import { verifyUser, resolveTeamMembership } from '@/lib/auth';
+import YourTeam from './YourTeam';
+import { verifyUser } from '@/lib/auth';
+import { eventSeatsFor } from '@/lib/teamSeats';
 import { signupWindowState } from '@/lib/signup';
 import { getTierBands } from '@/lib/pluginConfig';
 import { parseContributionSnapshot } from '@/lib/statTracking';
 import { parseEventRules, visibleTiles } from '@/lib/eventRules';
+import { modeBonusForTeam } from '@/lib/gameModes/scores';
 import { loadPlayerOwners, attachOwners } from '@/lib/draftProfiles';
 import type { Completion } from '@/lib/types';
-import { atLeast } from '@/lib/clanRoles';
-import { clanHref } from '@/lib/clanPath';
 import { idParam } from '@/lib/routeIds';
 import { withSearchText } from '@/lib/tileSearchText';
 import { startingStatsFor } from '@/lib/startingStats';
@@ -51,14 +52,14 @@ export default async function TeamBoardPage({
   });
   if (!team || team.eventId !== eId) notFound();
 
-  // If you're actually on this team, the general-board "View board" link should land you on your
-  // full My Team experience (submit / toggle / manage), not this read-only board — so the two
-  // routes to your own team feel identical. Other teams (and staff/guests) stay on the view board.
-  const myMembership = await resolveTeamMembership(eId, tId);
-  if (myMembership && (myMembership.isCaptain || myMembership.playerId != null)) {
-    // Carry the origin so My Team's back link returns to the scoreboard (this route), not the My
-    // Teams hub — reaching your own team here should feel like it did on the general board.
-    redirect(await clanHref(`/team/${tId}?from=scoreboard`));
+  // Your own team is the Your team tab, with whatever your seat on it lets you do. This page below is
+  // everyone else's view of a team.
+  const viewer = await verifyUser();
+  const seats = await eventSeatsFor(eId, viewer);
+  const seat = seats.find((x) => x.teamId === tId);
+  if (seat) {
+    const { captainPassword: _p, ...own } = team;
+    return <YourTeam event={event} apiPrefix={apiPrefix} team={own} seat={seat} seats={seats} />;
   }
 
   const eventTiles = await db.select().from(tiles).where(eq(tiles.eventId, eId));
@@ -158,6 +159,8 @@ export default async function TeamBoardPage({
   // Tiles past the viewer's next step on a race that hides them (lib/raceHideAhead): locked "?" cells.
   const boardTiles = await maskRaceTilesForSession(event, nestParts(visibleTiles(parseEventRules(event.rules), eventTiles)));
 
+  const modeBonus = await modeBonusForTeam(event.id, parseEventRules(event.rules), team.id);
+
   return (
     <>
       <EventApiHost eventId={event.id} prefix={apiPrefix} />
@@ -169,6 +172,7 @@ export default async function TeamBoardPage({
         players={eventPlayers.map(boardPlayer)}
         startingStats={await startingStatsFor(event, rawEventPlayers.filter((p) => p.teamId === tId))}
         tierBands={tierBands}
+        modeBonus={modeBonus}
         {...(await teamStreaks(rawEventPlayers.filter((p) => p.teamId === tId).map((p) => p.name)))}
       />
     </>

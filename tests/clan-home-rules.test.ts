@@ -195,3 +195,10 @@ test('countdown and ends-in', () => {
   assert.equal(endsInText((1440 + 4 * 60) * 60_000), 'ends in 1 day 4 hours');
   assert.equal(endsInText(35 * 60_000), 'ends in 35 min');
 });
+
+test('raceRows: an event that places its own teams keeps those places over the points', () => {
+  const entries = [{ name: 'Red', value: 9, mine: true, place: 2 }, { name: 'Blue', value: 3, mine: false, place: 1 }];
+  const rows = raceRows(entries);
+  assert.deepEqual(rows.map((r) => [r.rank, r.name, r.leader]), [[1, 'Blue', true], [2, 'Red', false]]);
+  assert.equal(raceNote(rows, entries, 'pts'), null);
+});

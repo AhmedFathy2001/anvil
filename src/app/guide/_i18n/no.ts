@@ -1579,10 +1579,10 @@ const no: PartialGuideDict = {
       body: [
         'Som standard er det bare en vert som kan lage lenker, og en kaptein som prøver, får beskjed om det. Den standarden er riktig for et vanlig klanevent — en kaptein som deler ut plasser, fyller en tropp ingen har godkjent — og feil for en klan-mot-klan, der den besøkende siden kjenner sin egen tropp bedre enn deg.',
         'Bryteren sitter i det samme **Invite links**-panelet: **Let captains make their own links**. Den gjelder _hvert lag i dette eventet_, ikke bare det du ser på — noe som er nettopp det du vil ha når begge sider er gjesteklaner.',
-        'Med den slått på kan lagets kaptein og alle med en plass i staben lage lenker selv fra **My Team → Invite links**. De får det samme panelet som deg, minus bryteren.',
+        'Med den slått på kan lagets kaptein og alle med en plass i staben lage lenker selv fra **Your team → Invite links**. De får det samme panelet som deg, minus bryteren.',
       ],
       figure: {
-        caption: 'My Team → laget → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'Invite links-fanen sett fra kapteinens side i lagsenteret, med feltene for plasser og utløp og én aktiv lenke',
         legend: [
           {
@@ -1959,7 +1959,7 @@ const no: PartialGuideDict = {
       title: 'Hva du får, og når',
       body: [
         'En vert utpeker deg til kaptein, noe som gjør to ting: det setter deg på laget som spiller, og det åpner lagets flater for deg. Advarer lagsiden noen gang om at du faktisk ikke står i troppen, ta imot rettelsen den tilbyr — en kaptein utenfor sitt eget lag er en tilstand som forvirrer hver eneste skjerm nedenfor.',
-        'Deretter har du to steder å være. **My Team** er lagets senter, og det er der du tilbringer eventet. **Krigsrommet** er draftdagens skjerm, og det åpner så snart påmeldingen gjør det — lenge før draftkvelden.',
+        'Deretter har du to steder å være. **Your team** er lagets senter, og det er der du tilbringer eventet. **Krigsrommet** er draftdagens skjerm, og det åpner så snart påmeldingen gjør det — lenge før draftkvelden.',
       ],
       note: {
         tag: 'Gå inn tidlig',
@@ -2019,7 +2019,7 @@ const no: PartialGuideDict = {
     roster: {
       title: 'Lagets senter, hele eventet',
       intro:
-        'På **My Team** rommer kortet **Manage this team** alt du kan gjøre for din side. Det kommer sammenslått; åpne det én gang, så blir det stående der du la det.',
+        'På **Your team** rommer kortet **Manage this team** alt du kan gjøre for din side. Det kommer sammenslått; åpne det én gang, så blir det stående der du la det.',
       rows: [
         {
           term: 'Roster',

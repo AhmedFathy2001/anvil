@@ -39,8 +39,8 @@ export function revealFields(
   standings: { name: string; score: number; unit: string }[],
 ): DiscordEmbedField[] {
   if (!standings.length) return [];
-  const lines = [...standings]
-    .sort((a, b) => b.score - a.score)
+  // In the order given (lib/statStandings settles it): a game mode or a race isn't placed by points.
+  const lines = standings
     .slice(0, 20)
     .map((s, i) => `${MEDALS[i] ?? `**#${i + 1}**`} **${s.name}** — ${s.score.toLocaleString('en-US')} ${s.unit}`);
   return [field('📊 Standings', lines.join('\n'), false)];

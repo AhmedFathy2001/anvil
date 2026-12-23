@@ -70,7 +70,7 @@ export async function eventForRequest(request: Request, eventId: number): Promis
  * pages that poll these same routes:
  *
  *   - Anyone on one of its teams. A visiting clan's captain or team-staff seat holds no seat in the
- *     host clan, yet /team/<id> and /captain/<id> show them their team's board.
+ *     host clan, yet their team's page in the event is theirs to run.
  *   - Its staff. A board-scoped editor, a co-host's staff the host let onto the board, and Anvil
  *     staff all work in /admin on an event they hold no seat for (lib/standingsAccess
  *     isStandingsStaff — the people who can already open every team's board there).

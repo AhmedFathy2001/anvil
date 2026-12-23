@@ -326,15 +326,6 @@ export async function battleshipTick(event: EventRow, rules: BattleshipRules, no
   }
 }
 
-/** Hit and sink points per team, for scoreTeams. */
-export async function battleshipBonus(eventId: number, rules: BattleshipRules): Promise<Record<number, number>> {
-  const rows = await db
-    .select({ shooterTeamId: battleshipShots.shooterTeamId, result: battleshipShots.result, via: battleshipShots.via })
-    .from(battleshipShots)
-    .where(eq(battleshipShots.eventId, eventId));
-  return bonusFromShots(rows as { shooterTeamId: number; result: ShotResult; via: ShotVia }[], rules);
-}
-
 /** Staff: every fleet, written to the host clan's audit log with who looked. */
 export async function revealAllFleets(event: { id: number; clanId: number; name: string }, byUserId: number | null) {
   const rows = await loadFleets(event.id);

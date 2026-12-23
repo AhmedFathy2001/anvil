@@ -20,7 +20,7 @@ export function clockKind(event: Parameters<typeof eventAxes>[0], rules: EventRu
 }
 
 /**
- * The members' board of an event whose tiles open on a clock (staff on Manage read eventFrame/StaffTileList):
+ * The members' board of an event whose tiles open on a clock (staff on Manage read eventFrame/EventTileList):
  * a showdown reads as its schedule, a lucky draw, bounty or ladder as what is open now.
  */
 export default function ClockBoard({

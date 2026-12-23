@@ -64,6 +64,27 @@ const no: PartialDiscordDict = {
     scoringPoints:
       '• **Poeng** — hver rute er verdt sine egne poeng; et lags poengsum er summen av det de har fullført.',
     scoringTiles: '• **Poeng** — ett poeng per rute; et lags poengsum er hvor mange de har fullført.',
+    modeBattleship:
+      '• **Sjøslag** — hvert lag skjuler en flåte under brettet. Når laget ditt fullfører en rute det har valgt, skytes det mot den ruten på hvert rivaliserende lags brett.',
+    modeBattleshipEvery:
+      '• **Sjøslag** — hvert lag skjuler en flåte under brettet. Når en hvilken som helst rute fullføres, skytes det mot den ruten på hvert rivaliserende lags brett.',
+    modeBattleshipPoints:
+      '• **Treff** — å treffe et skip gir {hit} til poengsummen din, og å senke det gir {sink} i tillegg.',
+    modeBattleshipEnd: '• **Tidlig slutt** — arrangementet avsluttes så snart bare én flåte fortsatt flyter.',
+    modeTerritory:
+      '• **Territoriekrig** — hver region på kartet er en utfordring. Det beste resultatet holder regionen, og hver region dere holder gir poeng hver time.',
+    modeTerritoryAdjacent: '• **Angrep** — dere kan bare ta regioner ved siden av dem dere allerede holder.',
+    modeTerritoryArea: '• **Områder** — å holde alle regionene i et område gir {n} per time.',
+    modeElimination:
+      '• **Utslagsrunde** — hver runde varer {hours} timer og åpner egne ruter. Bare det dere scorer i denne runden teller, og de laveste lagene går ut når den er ferdig.',
+    modeEliminationJoin:
+      '• **Slått ut** — du fortsetter å spille: du blir med i et av de laveste lagene som fortsatt er med.',
+    modeEliminationDraft:
+      '• **Slått ut** — du fortsetter å spille: kapteinene som fortsatt er med, velger deg til lagene sine.',
+    modeEliminationOut: '• **Slått ut** — laget ditt sitter over resten, men beholder plasseringen.',
+    modeSnakes:
+      '• **Snarveier og dødningehoder** — hvert steg på veien er en rute. Fullfør ruten du står på, så slår terningen deg videre. Snarveier hopper deg fremover, dødningehoder slår deg tilbake.',
+    modeSnakesFinish: '• **Seier** — det første laget over målstreken vinner.',
     tileRace:
       '• **Ruteløp** — brettet er en fastsatt løype. Dere rykker fremover langs den; deres fjerneste rute er plasseringen deres.',
     raceEase:
@@ -124,8 +145,8 @@ const no: PartialDiscordDict = {
       '• **Drops, kills og ruter på tid** krever bevis — det gjelder hver eneste rute her. Pluginen arkiverer det automatisk; uten den laster du opp et skjermbilde selv {where}.',
     trackingProofSome:
       '• **Drops, kills og ruter på tid** krever bevis — {n} av disse. Pluginen arkiverer det automatisk; uten den laster du opp et skjermbilde selv {where}.',
-    trackingWhereUrl: 'på **My Team** på {url}/team',
-    trackingWhereNoUrl: 'på My Team-siden',
+    trackingWhereUrl: 'fra ruten på brettet til eventet: {url}',
+    trackingWhereNoUrl: 'fra ruten på brettet til eventet',
     trackingKeepShot:
       '-# Ta vare på ditt eget skjermbilde av alt stort uansett — det koster ingenting og avgjør enhver diskusjon.',
   },

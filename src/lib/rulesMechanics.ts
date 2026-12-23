@@ -91,6 +91,31 @@ export function feeAmountText(t: DiscordDict, fee: number | null, guestFee: numb
   return fmt(t.apply.feeSplit, { member: code(formatGp(member)), guest: code(formatGp(guestFee)) });
 }
 
+/** How a game mode (lib/gameModes) plays, from the event's own settings. Nothing on a plain board. */
+function modeLines(t: DiscordDict, rules: EventRules): string[] {
+  const { battleship, territory, elimination, snakes } = rules;
+  if (battleship) {
+    const out = [battleship.targeting === 'every' ? t.rules.modeBattleshipEvery : t.rules.modeBattleship];
+    if (battleship.hitPoints > 0 || battleship.sinkPoints > 0) {
+      out.push(fmt(t.rules.modeBattleshipPoints, { hit: code(`+${battleship.hitPoints}`), sink: code(`+${battleship.sinkPoints}`) }));
+    }
+    if (battleship.endWhenSunk) out.push(t.rules.modeBattleshipEnd);
+    return out;
+  }
+  if (territory) {
+    const out: string[] = [t.rules.modeTerritory];
+    if (territory.attack === 'adjacent') out.push(t.rules.modeTerritoryAdjacent);
+    if (territory.areaBonus > 0) out.push(fmt(t.rules.modeTerritoryArea, { n: code(`+${territory.areaBonus}`) }));
+    return out;
+  }
+  if (elimination) {
+    const after = { 'join-lowest': t.rules.modeEliminationJoin, draft: t.rules.modeEliminationDraft, 'sit-out': t.rules.modeEliminationOut };
+    return [fmt(t.rules.modeElimination, { hours: elimination.roundHours }), after[elimination.knockedOut]];
+  }
+  if (snakes) return [t.rules.modeSnakes, t.rules.modeSnakesFinish];
+  return [];
+}
+
 /** Sentences describing how the board scores and opens. One bullet per rule that is actually on. */
 export function mechanicsLines(
   t: DiscordDict,
@@ -104,7 +129,9 @@ export function mechanicsLines(
 ): string[] {
   const out: string[] = [];
 
-  out.push(event.scoringMode === 'points' ? t.rules.scoringPoints : t.rules.scoringTiles);
+  out.push(...modeLines(t, rules));
+  // Shortcuts and skulls is won by getting there first, so no tile or point total decides it.
+  if (!rules.snakes) out.push(event.scoringMode === 'points' ? t.rules.scoringPoints : t.rules.scoringTiles);
 
   if (event.format === 'tilerace') out.push(t.rules.tileRace);
   // Easier options (lib/raceEase): timed easing, and lifelines with their wait when there is one.
@@ -135,7 +162,8 @@ export function mechanicsLines(
       out.push(fmt(t.rules.revealRotating, { n: rules.revealWindowSize }));
       break;
     default:
-      if (event.tilesRevealed) out.push(t.rules.revealAll);
+      // An elimination opens tiles by the round, a road by the step and a rotating war by the hour.
+      if (event.tilesRevealed && !rules.elimination && !rules.snakes && !rules.territory?.rotateHours) out.push(t.rules.revealAll);
   }
 
   if (!event.tilesRevealed) out.push(t.rules.notRevealed);
@@ -197,11 +225,12 @@ export function mechanicsLines(
  * and the honest answer depends on the tiles. Hiscores-backed tiles (boss KC, skilling) need no
  * client at all, only a logout; everything else needs evidence, which the plugin files for you and
  * which you can otherwise upload yourself. Saying that with the board's own numbers in it beats a
- * paragraph of general advice. `origin` is where the reader uploads proof — their own clan's site.
+ * paragraph of general advice. `eventUrl` is the event on the reader's own
+ * clan's site: proof goes in from the tile on its board.
  */
 export function trackingLines(
   t: DiscordDict,
-  origin: string | null,
+  eventUrl: string | null,
   boardTilesOnly: { trackedStat: string | null }[],
 ): string[] {
   if (boardTilesOnly.length === 0) return [];
@@ -218,7 +247,7 @@ export function trackingLines(
     );
   }
   if (proof > 0) {
-    const where = origin ? fmt(t.rules.trackingWhereUrl, { url: origin }) : t.rules.trackingWhereNoUrl;
+    const where = eventUrl ? fmt(t.rules.trackingWhereUrl, { url: eventUrl }) : t.rules.trackingWhereNoUrl;
     out.push(
       proof === boardTilesOnly.length
         ? fmt(t.rules.trackingProofAll, { where })
@@ -234,7 +263,7 @@ export function defaultRulesMessage(t: DiscordDict, facts: RulesFacts, origin: s
   return [
     ...mechanicsLines(t, facts.event, facts.rules, facts.pool, facts.fee, facts.missionCounts, facts.guestFee ?? null, facts.scoring),
     // Tile names stay hidden on an unrevealed board, but HOW tracking works is not a spoiler.
-    ...trackingLines(t, origin, facts.boardTiles),
+    ...trackingLines(t, origin ? `${origin}/events/${facts.event.id}` : null, facts.boardTiles),
   ].join('\n');
 }
 

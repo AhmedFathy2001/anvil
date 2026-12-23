@@ -345,9 +345,9 @@ test('member start: each step done in turn moves the open step along', () => {
   assert.equal(memberStartFlow({ ...newMember, inClan: true, hasCharacter: true }).current?.key, 'plugin');
 });
 
-test('member start: the proof step says where the proof form is, and links follow the clan', () => {
+test('member start: the proof step says where to upload, and links follow the clan', () => {
   const v = memberStartFlow({ ...newMember, inClan: true, pluginConnected: true, hasCharacter: true, inEvent: true });
-  assert.match(v.current!.sentence, /team page/);
+  assert.match(v.current!.sentence, /event’s board/);
   assert.deepEqual(v.current!.action, { kind: 'link', label: 'Open my team', href: '/team' });
   const away = memberStartFlow({ ...newMember, inClan: true, pluginConnected: true, hasCharacter: true, teamHref: '/c/oaks/team', eventsHref: '/c/oaks/events' });
   assert.deepEqual(away.current!.action, { kind: 'link', label: 'See events', href: '/c/oaks/events' });

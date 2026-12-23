@@ -193,10 +193,10 @@ function ProgressChart({ data }: { data: EventStatsData }) {
   const counterSeries = key === 'xp' || key === 'kc' || key === 'deaths' || key === 'loot';
   const empty = counterSeries && lines.every((l) => l.values.every((v) => v == null));
 
-  // Axis ticks: every 6h inside a day, every day across the event.
+  // Axis ticks: every 6h inside a day, every day across the event, further apart on a long one.
   const x0 = at[0] ?? 0;
   const x1 = Math.max(x0 + 1, at[at.length - 1] ?? x0 + 1);
-  const step = data.window.kind === 'day' ? 6 * HOUR : DAY;
+  const step = data.window.kind === 'day' ? 6 * HOUR : [DAY, 2 * DAY, 7 * DAY, 14 * DAY, 30 * DAY].find((s) => (x1 - x0) / s <= 12) ?? 60 * DAY;
   const dayStart = data.event.startMs + ((data.window.day ?? 1) - 1) * DAY;
   const ticks: { at: number; label: string }[] = [];
   for (let t = data.event.startMs + Math.ceil((x0 - data.event.startMs) / step) * step; t <= x1; t += step) {
@@ -269,7 +269,7 @@ function PointsOverTime({ data }: { data: EventStatsData }) {
   // Whole event, start to now: a tick every 6h, day, 2 days or week — whichever keeps it to ~10.
   const x0 = tl.at[0] ?? data.event.startMs;
   const x1 = Math.max(x0 + 1, tl.at[tl.at.length - 1] ?? x0 + 1);
-  const step = [6 * HOUR, DAY, 2 * DAY, 7 * DAY].find((s) => (x1 - x0) / s <= 10) ?? 7 * DAY;
+  const step = [6 * HOUR, DAY, 2 * DAY, 7 * DAY, 14 * DAY, 30 * DAY].find((s) => (x1 - x0) / s <= 10) ?? 60 * DAY;
   const ticks: { at: number; label: string }[] = [];
   for (let t = x0 + step; t <= x1; t += step) {
     ticks.push({ at: t, label: step < DAY ? `${Math.round((t - x0) / HOUR)}h` : `D${Math.round((t - x0) / DAY) + 1}` });

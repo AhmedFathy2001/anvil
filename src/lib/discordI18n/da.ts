@@ -64,6 +64,26 @@ const da: PartialDiscordDict = {
     scoringPoints:
       '• **Point** — hvert felt er sine egne point værd; et holds score er summen af det, de har klaret.',
     scoringTiles: '• **Point** — ét point pr. felt; et holds score er, hvor mange de har klaret.',
+    modeBattleship:
+      '• **Søslag** — hvert hold gemmer en flåde under brættet. Klarer dit hold et felt, det har valgt, skydes der på den rute på alle rivalers bræt.',
+    modeBattleshipEvery:
+      '• **Søslag** — hvert hold gemmer en flåde under brættet. Når et felt klares, skydes der på den rute på alle rivalers bræt.',
+    modeBattleshipPoints: '• **Træffere** — at ramme et skib giver {hit} point, og at synke det giver {sink} oveni.',
+    modeBattleshipEnd: '• **Tidlig slutning** — begivenheden slutter, så snart kun én flåde stadig flyder.',
+    modeTerritory:
+      '• **Territoriekrig** — hver region på kortet er en udfordring. Det bedste resultat holder regionen, og hver region I holder giver point hver time.',
+    modeTerritoryAdjacent: '• **Angreb** — I kan kun tage regioner ved siden af dem, I allerede holder.',
+    modeTerritoryArea: '• **Områder** — at holde alle regioner i et område giver {n} i timen.',
+    modeElimination:
+      '• **Udslidning** — hver runde varer {hours} timer og åbner sine egne felter. Kun det, I scorer i runden, tæller, og de laveste hold går ud, når den slutter.',
+    modeEliminationJoin:
+      '• **Slået ud** — I bliver ved med at spille: I slutter jer til et af de laveste hold, der stadig er med.',
+    modeEliminationDraft:
+      '• **Slået ud** — I bliver ved med at spille: de anførere, der stadig er med, vælger jer til deres hold.',
+    modeEliminationOut: '• **Slået ud** — dit hold sidder resten af spillet over, men beholder sin placering.',
+    modeSnakes:
+      '• **Genveje og kranier** — hvert trin på vejen er et felt. Klarer du feltet, du står på, slår terningen dig videre. Genveje springer dig frem, kranier slår dig tilbage.',
+    modeSnakesFinish: '• **Vinder** — det første hold over målstregen vinder.',
     tileRace:
       '• **Feltræs** — brættet er en fastlagt bane. I rykker frem ad den; jeres fjerneste felt er jeres placering.',
     raceEase:
@@ -124,8 +144,8 @@ const da: PartialDiscordDict = {
       '• **Drops, kills og felter på tid** kræver bevis — det gælder hvert eneste felt her. Pluginnet arkiverer det automatisk; uden det uploader du selv et screenshot {where}.',
     trackingProofSome:
       '• **Drops, kills og felter på tid** kræver bevis — {n} af disse. Pluginnet arkiverer det automatisk; uden det uploader du selv et screenshot {where}.',
-    trackingWhereUrl: 'på **My Team** på {url}/team',
-    trackingWhereNoUrl: 'på My Team-siden',
+    trackingWhereUrl: 'fra feltet på eventets bræt: {url}',
+    trackingWhereNoUrl: 'fra feltet på eventets bræt',
     trackingKeepShot:
       '-# Gem selv et screenshot af alt stort uanset hvad — det koster ingenting og afgør enhver diskussion.',
   },

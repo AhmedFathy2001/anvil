@@ -27,6 +27,7 @@ import { startProofState } from '@/lib/startProof';
 import StartProofCard from '@/components/StartProofCard';
 import ClanLink from '@/components/ClanLink';
 import { clanPathOf } from '@/lib/clanScopedPaths';
+import { teamPath } from '@/lib/teamPath';
 import { clanHref } from '@/lib/clanPath';
 
 export const dynamic = 'force-dynamic';
@@ -477,11 +478,11 @@ function TeamLink({
 }) {
   return (
     <ClanLink
-      // `/c|s/<slug>/…`, not `/team/<id>`. A bare team path resolves against whichever clan's page
+      // The team inside its event (lib/teamPath), at `/c|s/<slug>/…`. A bare event path resolves against whichever clan's page
       // this happens to be read from, so a team belonging to another clan got a link into the wrong
       // one — the routing half of what made this page confusing. `/c/` and `/s/` are platform roots, so
       // ClanLink passes it through untouched and the address is the team's own.
-      href={clanPathOf({ slug: i.clanSlug, kind: i.clanKind }, `/team/${i.teamId}`)}
+      href={clanPathOf({ slug: i.clanSlug, kind: i.clanKind }, teamPath(i.eventId, i.teamId))}
       className={`block p-4 border rounded-xl transition-all ${
         past ? 'border-card-border/60 bg-card-bg/50 hover:border-gold/30' : 'border-card-border bg-card-bg hover:border-gold/40 hover:bg-card-bg-hover'
       }`}

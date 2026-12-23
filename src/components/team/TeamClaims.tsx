@@ -106,6 +106,7 @@ export function TeamPlanPanel({
   claims,
   tiles,
   completedIds,
+  pointsMode,
   filter,
   onFilter,
   onOpenTile,
@@ -113,8 +114,11 @@ export function TeamPlanPanel({
   claims: Claims;
   tiles: Tile[];
   completedIds: Set<number>;
-  filter: ClaimFilter;
-  onFilter: (f: ClaimFilter) => void;
+  /** Say what a person's tiles are worth. */
+  pointsMode: boolean;
+  /** Left out where the board has no tile list to narrow. */
+  filter?: ClaimFilter;
+  onFilter?: (f: ClaimFilter) => void;
   onOpenTile: (tileId: number) => void;
 }) {
   // Shut by default: the board comes first, the plan is a click away.
@@ -149,7 +153,7 @@ export function TeamPlanPanel({
             {people.length === 0
               ? 'Nobody has called a tile yet'
               : `${people.length} ${people.length === 1 ? 'person' : 'people'} planning ${claimedTiles.size} tile${claimedTiles.size === 1 ? '' : 's'}`}
-            {openTiles.length > 0 && <> · <b className="text-foreground">{unclaimed}</b> open with nobody on it</>}
+            {openTiles.length > 0 && <>. <b className="text-foreground">{unclaimed}</b> open with nobody on it</>}
           </div>
         </div>
         <span className="hidden text-[11px] text-text-muted sm:inline">Only your team sees this</span>
@@ -188,7 +192,7 @@ export function TeamPlanPanel({
                         </div>
                         <div className="text-[11px] text-text-muted">
                           {p.claims.length} tile{p.claims.length === 1 ? '' : 's'}
-                          {pts > 0 && <> · {pts.toLocaleString()} pts</>}
+                          {pointsMode && pts > 0 && <>, {pts.toLocaleString()} pts</>}
                         </div>
                       </div>
                     </div>
@@ -236,8 +240,8 @@ export function TeamPlanPanel({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[11px] uppercase tracking-wide text-text-muted">Show</span>
+          {onFilter && <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[13px] text-text-muted">Show</span>
             {filters.map((f) => (
               <button
                 key={f.key}
@@ -251,7 +255,7 @@ export function TeamPlanPanel({
                 {f.count != null && <span className="ml-1 opacity-70">{f.count}</span>}
               </button>
             ))}
-          </div>
+          </div>}
         </div>
       )}
     </div>

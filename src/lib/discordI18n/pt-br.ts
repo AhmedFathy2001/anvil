@@ -64,6 +64,26 @@ const ptBr: PartialDiscordDict = {
     scoringPoints:
       '• **Pontuação** — cada casa vale os próprios pontos; a pontuação de um time é a soma do que ele fechou.',
     scoringTiles: '• **Pontuação** — um ponto por casa; a pontuação de um time é quantas ele fechou.',
+    modeBattleship:
+      '• **Batalha naval** — cada time esconde uma frota embaixo do tabuleiro. Ao concluir uma casa que o seu time escolheu, dispara-se nessa casa no tabuleiro de cada rival.',
+    modeBattleshipEvery:
+      '• **Batalha naval** — cada time esconde uma frota embaixo do tabuleiro. Concluir qualquer casa dispara nessa casa no tabuleiro de cada rival.',
+    modeBattleshipPoints: '• **Acertos** — acertar um navio soma {hit} à sua pontuação, e afundá-lo soma mais {sink}.',
+    modeBattleshipEnd: '• **Fim antecipado** — o evento termina assim que sobrar apenas uma frota à tona.',
+    modeTerritory:
+      '• **Guerra de territórios** — cada região do mapa é um desafio. O melhor resultado fica com a região, e cada região que vocês mantêm rende pontos a cada hora.',
+    modeTerritoryAdjacent: '• **Ataque** — só dá para conquistar regiões vizinhas às que você já tem.',
+    modeTerritoryArea: '• **Áreas** — manter todas as regiões de uma área soma {n} por hora.',
+    modeElimination:
+      '• **Eliminação** — cada rodada dura {hours} h e abre as próprias casas. Só conta o que o time faz nesta rodada, e os times mais baixos saem ao final dela.',
+    modeEliminationJoin:
+      '• **Eliminado** — você continua jogando: entra em um dos times mais baixos que ainda estão na disputa.',
+    modeEliminationDraft:
+      '• **Eliminado** — você continua jogando: os capitães que ainda estão na disputa escolhem você para os times deles.',
+    modeEliminationOut: '• **Eliminado** — seu time fica de fora do restante, mas mantém a colocação.',
+    modeSnakes:
+      '• **Atalhos e caveiras** — cada passo do caminho é uma casa. Conclua a casa em que está e o dado faz você avançar. Os atalhos adiantam você, as caveiras fazem você voltar.',
+    modeSnakesFinish: '• **Vitória** — o primeiro time a cruzar a chegada vence.',
     tileRace:
       '• **Corrida de casas** — o tabuleiro é um percurso ordenado. Vocês avançam por ele; a casa mais distante é a sua posição.',
     raceEase:
@@ -124,8 +144,8 @@ const ptBr: PartialDiscordDict = {
       '• **Drops, kills e tarefas cronometradas** precisam de prova — aqui, todas as casas. O plugin arquiva sozinho; sem ele, você mesmo envia uma captura {where}.',
     trackingProofSome:
       '• **Drops, kills e tarefas cronometradas** precisam de prova — {n} destas. O plugin arquiva sozinho; sem ele, você mesmo envia uma captura {where}.',
-    trackingWhereUrl: 'em **My Team**, no {url}/team',
-    trackingWhereNoUrl: 'na página My Team',
+    trackingWhereUrl: 'pela casa no tabuleiro do evento: {url}',
+    trackingWhereNoUrl: 'pela casa no tabuleiro do evento',
     trackingKeepShot:
       '-# Guarde sua própria captura de tudo o que for grande de qualquer jeito — não custa nada e resolve qualquer discussão.',
   },

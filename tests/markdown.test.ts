@@ -146,3 +146,9 @@ test('blank input renders nothing at all', () => {
 test('windows line endings split the same as unix ones', () => {
   assert.ok(types(renderMarkdown('- a\r\n- b')).filter((t) => t === 'li').length === 2);
 });
+
+test('Discord small print is its own line, without the marker', () => {
+  const tree = renderMarkdown('- a\n-# Keep a screenshot.');
+  assert.equal(types(tree).filter((t) => t === 'li').length, 1);
+  assert.deepEqual(text(tree), ['a', 'Keep a screenshot.']);
+});

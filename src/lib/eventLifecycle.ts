@@ -1,6 +1,7 @@
 import { eventReadsDone, liveAtEnd } from '@/lib/finalReadGate';
 import { awardMark, type AwardMark } from '@/lib/recapAward';
-import { gameModeEndOrder, modeBonusFor, processGameModes } from '@/lib/gameModes/engine';
+import { processGameModes } from '@/lib/gameModes/engine';
+import { gameModeEndOrder, modeBonusFor } from '@/lib/gameModes/scores';
 import { settleCompeteTiles } from '@/lib/competeSettle';
 import { parseStatKeyTimes } from '@/lib/liveStats';
 import { parsePluginStats } from '@/lib/pluginStats';
@@ -26,7 +27,7 @@ import { processRaceEasing } from '@/lib/raceEaseTick';
 import { boardRevealIsDue } from '@/lib/eventBoardReveal';
 import { settleLadderMonths } from '@/lib/monthlyChampion';
 import { parseEventRules, isTileRevealed, visibleTiles } from '@/lib/eventRules';
-import { scoreTeams, tileFullPoints } from '@/lib/boardScoring';
+import { inModeOrder, scoreTeams, tileFullPoints } from '@/lib/boardScoring';
 import { tierBandsForScoring } from '@/lib/scoringBands';
 import { raceGraph, rankRaceTeams } from '@/lib/raceRoutes';
 import { drawStartLocation } from '@/lib/startProof';
@@ -434,13 +435,7 @@ export async function processEventLifecycleNotifications(): Promise<void> {
       });
       // An elimination ranks by when each team went out, survivors first (lib/gameModes).
       const modeOrder = await gameModeEndOrder(event.id, rules);
-      if (modeOrder && modeOrder.length) {
-        scored = [...scored].sort((a, b) => {
-          const ia = modeOrder.indexOf(a.teamId);
-          const ib = modeOrder.indexOf(b.teamId);
-          return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
-        });
-      }
+      scored = modeOrder ? inModeOrder(scored, modeOrder) : [...scored].sort((a, b) => b.score - a.score);
       // A tile race ranks by the race's own order (lib/raceRoutes): first to finish an end tile, then
       // steps done, then who got there first — so the end post and the winner clip lead with it.
       if (event.format === 'tilerace') {
@@ -476,8 +471,10 @@ export async function processEventLifecycleNotifications(): Promise<void> {
       log.info('event-lifecycle.end', { eventId: event.id });
       // A streamed event's winner is clipped on the host's live channel (lib/highlights). Queued.
       const winner = scored[0] ? eventTeams.find((t) => t.id === scored[0].teamId) : null;
-      const tied = scored.length > 1 && scored[1].total === scored[0]?.total;
-      if (winner && !tied && (scored[0]?.total ?? 0) > 0) queueWinnerHighlight(event.id, winner.id, winner.name, event.name);
+      // A game mode or a race that places its own teams has a winner even when the points are level.
+      const placed = !!modeOrder || event.format === 'tilerace';
+      const tied = !placed && scored.length > 1 && scored[1].score === scored[0]?.score;
+      if (winner && !tied && (scored[0]?.score ?? 0) > 0) queueWinnerHighlight(event.id, winner.id, winner.name, event.name);
       await notifyEventEnd({
           clanId: event.clanId,
         eventId: event.id,

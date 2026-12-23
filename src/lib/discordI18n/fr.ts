@@ -64,6 +64,28 @@ const fr: PartialDiscordDict = {
     scoringPoints:
       '• **Score** — chaque case vaut ses propres points ; le score d’une équipe est la somme de ce qu’elle a fini.',
     scoringTiles: '• **Score** — un point par case ; le score d’une équipe est le nombre de cases finies.',
+    modeBattleship:
+      '• **Bataille navale** — chaque équipe cache une flotte sous le plateau. Quand votre équipe termine une case qu’elle a choisie, un tir part sur cette case dans le plateau de chaque rival.',
+    modeBattleshipEvery:
+      '• **Bataille navale** — chaque équipe cache une flotte sous le plateau. Toute case terminée déclenche un tir sur cette case dans le plateau de chaque rival.',
+    modeBattleshipPoints:
+      '• **Touchés** — toucher un navire ajoute {hit} à votre score, et le couler ajoute {sink} de plus.',
+    modeBattleshipEnd: '• **Fin anticipée** — l’événement se termine dès qu’il ne reste qu’une seule flotte à flot.',
+    modeTerritory:
+      '• **Guerre des territoires** — chaque région de la carte est un défi. Le meilleur résultat garde la région, et chaque région que vous tenez rapporte des points chaque heure.',
+    modeTerritoryAdjacent:
+      '• **Attaque** — vous ne pouvez prendre que les régions voisines de celles que vous tenez déjà.',
+    modeTerritoryArea: '• **Zones** — tenir toutes les régions d’une zone ajoute {n} par heure.',
+    modeElimination:
+      '• **Élimination** — chaque manche dure {hours} heures et ouvre ses propres cases. Seul ce que vous marquez pendant la manche compte, et les équipes les plus basses sont éliminées à la fin.',
+    modeEliminationJoin:
+      '• **Éliminés** — vous continuez de jouer : vous rejoignez l’une des équipes les plus basses encore en lice.',
+    modeEliminationDraft:
+      '• **Éliminés** — vous continuez de jouer : les capitaines encore en lice vous choisissent pour leurs équipes.',
+    modeEliminationOut: '• **Éliminés** — votre équipe ne joue plus la suite, mais garde son classement.',
+    modeSnakes:
+      '• **Raccourcis et têtes de mort** — chaque pas du chemin est une case. Terminez celle où vous êtes et le dé vous fait avancer. Les raccourcis vous font avancer, les têtes de mort vous font reculer.',
+    modeSnakesFinish: '• **Victoire** — la première équipe à franchir la ligne d’arrivée gagne.',
     tileRace:
       '• **Course aux cases** — le plateau est un parcours ordonné. Vous avancez dessus ; votre case la plus lointaine est votre position.',
     raceEase:
@@ -124,8 +146,8 @@ const fr: PartialDiscordDict = {
       '• **Drops, kills et défis chronométrés** exigent une preuve — ici, chaque case. Le plugin la dépose automatiquement ; sans lui, tu envoies toi-même une capture {where}.',
     trackingProofSome:
       '• **Drops, kills et défis chronométrés** exigent une preuve — {n} d’entre elles. Le plugin la dépose automatiquement ; sans lui, tu envoies toi-même une capture {where}.',
-    trackingWhereUrl: 'sur **My Team** à l’adresse {url}/team',
-    trackingWhereNoUrl: 'sur la page My Team',
+    trackingWhereUrl: 'depuis la case du plateau de l’événement : {url}',
+    trackingWhereNoUrl: 'depuis la case du plateau de l’événement',
     trackingKeepShot:
       '-# Garde de toute façon ta propre capture de tout ce qui est important — ça ne coûte rien et ça tranche n’importe quel litige.',
   },

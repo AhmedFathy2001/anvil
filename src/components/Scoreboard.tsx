@@ -2,8 +2,8 @@
 
 import type { TeamMvp } from '@/lib/memberBreakdown';
 import ClanLink from '@/components/ClanLink';
-import { competitionRanks } from '@/lib/standingsWindow';
 import { bonusSources, type TeamScore } from '@/lib/boardScoring';
+import { competitionRanks } from '@/lib/standingsWindow';
 
 interface Team {
   id: number;
@@ -38,20 +38,23 @@ export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam,
   const scoreOf = (teamId: number) => scores.get(teamId) ?? ZERO;
   // Rank on total earned, mission bonus included — it's points the team actually holds.
   const sortedTeams = [...teams].sort((a, b) => scoreOf(b.id).score - scoreOf(a.id).score);
-  // Level teams share a place, as the "Your team" bar and the long list word it.
-  const ranks = competitionRanks(sortedTeams, (t) => scoreOf(t.id).score);
+  // Level teams share a place, and its medal: "1, 2, 2, 4", as the ranked list and the plugin have it.
+  const placeOf = competitionRanks(sortedTeams, (t) => scoreOf(t.id).score);
+  // Before anyone has scored there is no order to number.
+  const numbered = !unranked && sortedTeams.length > 0 && scoreOf(sortedTeams[0].id).score > 0;
 
   return (
     <div className="space-y-2.5">
       {sortedTeams.map((team, index) => {
         const score = scoreOf(team.id);
         const completed = score.score;
+        const place = placeOf.get(team) ?? index + 1;
+        const shares = sortedTeams.some((t) => t.id !== team.id && placeOf.get(t) === place);
         const percentage = score.pct;
         // What's LEFT is board work, so it counts down the board half. A mission bonus is points in
         // hand, not board progress — subtracting it here would advertise a shorter board than exists.
         const tilesLeft = Math.max(0, score.total - score.boardScore);
-        const rank = ranks.get(team) ?? index + 1;
-        const isLeading = !unranked && rank === 1 && completed > 0;
+        const isLeading = !unranked && place === 1 && completed > 0;
         // The gap to the team above, as the race page words it ("3 behind", "leading"). Nothing before
         // anyone has scored — a gap between zeros is noise — and nothing when standings are hidden.
         const above = index > 0 ? sortedTeams[index - 1] : null;
@@ -59,12 +62,14 @@ export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam,
         const gapText =
           unranked || scoreOf(sortedTeams[0].id).score <= 0
             ? null
-            : above === null && sortedTeams[1] && scoreOf(sortedTeams[1].id).score === completed
-              ? `level with ${sortedTeams[1].name}`
-              : above === null
-              ? ended
-                ? 'finished first'
-                : 'leading'
+            : above === null
+              ? shares
+                ? ended
+                  ? 'finished level at the top'
+                  : 'level at the top'
+                : ended
+                  ? 'finished first'
+                  : 'leading'
               : gap > 0
                 ? `${gap}${pointsMode ? ' pts' : ''} behind ${above.name}`
                 : `level with ${above.name}`;
@@ -84,9 +89,9 @@ export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam,
           >
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-3 min-w-0">
-                {!unranked && <span className="text-lg w-7 text-center shrink-0">
-                  {rank <= 3 && completed > 0 ? MEDALS[rank - 1] : (
-                    <span className="text-text-muted text-sm font-mono">#{rank}</span>
+                {numbered && <span className="text-lg w-7 text-center shrink-0">
+                  {place <= 3 && completed > 0 ? MEDALS[place - 1] : (
+                    <span className="text-text-muted text-sm font-mono">#{place}</span>
                   )}
                 </span>}
                 <div

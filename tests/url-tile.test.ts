@@ -32,6 +32,6 @@ test('closing a tile we pushed steps back; closing a deep-linked one clears the 
 test('the hook never hands Next its own history state back (that silences useSearchParams)', () => {
   const src = readFileSync(new URL('../src/hooks/useUrlTile.ts', import.meta.url), 'utf8');
   const calls = src.match(/history\.(pushState|replaceState)\([^)]*\)/g) ?? [];
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   for (const call of calls) assert.match(call, /\(null,/);
 });

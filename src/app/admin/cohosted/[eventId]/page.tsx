@@ -97,7 +97,7 @@ export default async function CohostedEventPage({ params }: { params: Promise<{ 
           {ownTeam ? (
             <>
               <p className="mb-3 text-sm text-text-muted">Roster, subs, proof and your players’ fees for {ownTeam.name}.</p>
-              <ClanLink href={`/team/${ownTeam.id}`} className="text-sm font-semibold text-gold hover:underline">
+              <ClanLink href={`/events/${id}/teams/${ownTeam.id}`} className="text-sm font-semibold text-gold hover:underline">
                 Manage {ownTeam.name} →
               </ClanLink>
             </>

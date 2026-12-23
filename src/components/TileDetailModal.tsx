@@ -159,11 +159,10 @@ interface Props {
   extra?: ReactNode;
   /** A branching tile race (lib/raceRoutes): the tile's route banner, links and who is on it. */
   race?: RaceDetailContext | null;
-  /**
-   * The public board's hand-off to the proof form (which lives on the team page): a link for a player
-   * with a team, or the plain reason there is none. Omit where the form is already here.
-   */
-  submitProof?: { href: string } | { reason: string } | null;
+  /** Why there is no proof form here, for someone who has no team to file for. */
+  noProofReason?: string | null;
+  /** Whose proof the list below holds, as a switch (the shared board: your team's, or every team's). */
+  proofScope?: ReactNode;
   /**
    * Step to the board's previous / next tile (Left / Right, and the arrows in the header). Pass the
    * object to show the arrows; a missing side is the end of the board.
@@ -213,11 +212,12 @@ export default function TileDetailModal({
   extra,
   race,
   highlights,
-  submitProof,
+  noProofReason,
+  proofScope,
   nav,
 }: Props) {
   // Public board's Team Progress: which team's row is opened into its members.
-  const [expandedTeamId, setExpandedTeamId] = useState<number | null>(null);
+  const [expandedTeamId, setExpandedTeamId] = useState<number | null>(teamId ?? null);
   const [amount, setAmount] = useState('1');
   const [imageUrls, setImageUrls] = useState<string[]>(['']);
   // Extra screenshots/links on the proof being sent (lib/proofAttachments), and a nudge for the saved
@@ -319,7 +319,9 @@ export default function TileDetailModal({
     setNotice('');
   }, [tile.id, currentPlayerId]);
 
-  const isCompleted = completedBy.length > 0;
+  // With a team of one's own in hand, done means done by THAT team: on a board every team shares, a
+  // rival's finish must not shut the viewer's proof form or turn "Mark Complete" around.
+  const isCompleted = teamId != null ? completedBy.some((c) => c.teamId === teamId) : completedBy.length > 0;
   const statRows = [...(teamStatProgress ?? [])].sort((a, b) => b.gained - a.gained);
   const isDrop = tile.tileType === 'drop';
   const isKill = tile.tileType === 'kill';
@@ -687,8 +689,9 @@ export default function TileDetailModal({
 
   // Check if user can delete a specific submission
   function canDeleteSubmission(submission: Submission): boolean {
-    // If canManage is true (captain/admin), can delete any team submission
-    if (canManage) return true;
+    // If canManage is true (captain/admin), can delete any of the team's submissions. The list can hold
+    // every team's proof while the viewer manages just one of them.
+    if (canManage) return teamId == null || submission.teamId === teamId;
     // Otherwise, players can only delete their own submissions (where they uploaded it)
     if (currentPlayerId && submission.playerId === currentPlayerId) return true;
     return false;
@@ -987,22 +990,12 @@ export default function TileDetailModal({
               viewer's own problems on top ("you haven't synced your collection log yet"). */}
           {!ended && <TileBeforeYouStart tile={tile} eventId={eventId} />}
 
-          {/* The board is read-only: the proof form is on the team page, which opens on this tile. */}
           {/* A race tile the team has not reached takes no proof: say why instead of a form or a link to one. */}
-          {raceBlock && (canSubmit || (submitProof && 'href' in submitProof)) && (
+          {raceBlock && canSubmit && (
             <p className="rounded-lg border border-card-border bg-brown-dark/40 px-3 py-2 text-xs text-text-muted">{raceBlock}</p>
           )}
-          {submitProof && !canSubmit && raceBlock === null && (
-            'href' in submitProof ? (
-              <ClanLink
-                href={submitProof.href}
-                className="flex min-h-11 w-full items-center justify-center rounded-lg border border-gold/50 bg-gold/15 px-4 py-2 text-sm font-semibold text-gold hover:bg-gold/25"
-              >
-                Submit proof for this tile
-              </ClanLink>
-            ) : (
-              <p className="rounded-lg border border-card-border bg-brown-dark/40 px-3 py-2 text-xs text-text-muted">{submitProof.reason}</p>
-            )
+          {noProofReason && !canSubmit && (
+            <p className="rounded-lg border border-card-border bg-brown-dark/40 px-3 py-2 text-xs text-text-muted">{noProofReason}</p>
           )}
 
           {/* Completion status */}
@@ -1359,6 +1352,7 @@ export default function TileDetailModal({
           {isStatTile
             && (!statProgress || statProgress.length === 0)
             && (!teamStatProgress || teamStatProgress.length === 0)
+            && !dropProgress
             // The staff drawer's Teams list already says where each team is.
             && !teamProgress && (
             <div className="text-center py-4 text-text-muted text-sm">
@@ -1465,6 +1459,13 @@ export default function TileDetailModal({
                   );
                 })}
               </ul>
+            </div>
+          )}
+
+          {(isCount || isTimed || isValue || isComboTile(tile)) && proofScope && (
+            <div>
+              {proofScope}
+              {!submissionsLoading && submissions.length === 0 && <p className="mt-2 text-sm text-text-muted">No proof here yet.</p>}
             </div>
           )}
 
@@ -1672,7 +1673,7 @@ export default function TileDetailModal({
                               · {g.autoLogs} auto log{g.autoLogs !== 1 ? 's' : ''}
                             </span>
                           )}
-                          {canManage && onSetAmount && (
+                          {canManage && onSetAmount && (teamId == null || g.teamId === teamId) && (
                             <button
                               type="button"
                               onClick={() => setEditAmountsFor(editAmountsFor === g.key ? null : g.key)}

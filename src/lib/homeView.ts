@@ -55,6 +55,8 @@ export interface HomeWeekly {
   hunt?: boolean;
   /** A hunt scored in points (a points hunt or a Boss Rush), not in drops. */
   huntPoints?: boolean;
+  /** A Boss Rush: stored as a hunt, named as its own thing. */
+  rush?: boolean;
   metricLabel: string;
   iconUrl: string | null;
   status: 'active' | 'upcoming' | 'completed';
@@ -319,6 +321,7 @@ export async function buildHomeView(clanId: number, viewerMemberIds: number[] = 
       kind: KIND[c.type] ?? 'SOTW',
       type,
       hunt: c.type === 'hunt',
+      rush: c.type === 'hunt' && parseHunt(c.hunt)?.rule === 'rush',
       huntPoints: c.type === 'hunt' && ['points', 'rush'].includes(String(parseHunt(c.hunt)?.rule ?? '')),
       // "Uncut onyx from Zulrah · most by the end"
       metricLabel: c.type === 'hunt' ? huntLine(parseHunt(c.hunt), c.metric) : metricLabel(c.type, c.metric),

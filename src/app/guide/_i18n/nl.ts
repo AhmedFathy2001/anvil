@@ -1580,10 +1580,10 @@ const nl: PartialGuideDict = {
       body: [
         'Standaard kan alleen een organisator links maken, en een captain die het probeert krijgt dat te horen. Die standaard is juist voor een gewoon clanevent — een captain die plekken uitdeelt, vult een ploeg die niemand heeft goedgekeurd — en verkeerd voor een clan-tegen-clan, waar de bezoekende kant zijn eigen ploeg beter kent dan jij.',
         'De schakelaar zit in datzelfde **Invite links**-paneel: **Let captains make their own links**. Hij geldt voor _elk team in dit event_, niet alleen voor het team dat je bekijkt — precies wat je wil wanneer beide kanten bezoekende clans zijn.',
-        'Staat hij aan, dan kunnen de captain van het team en iedereen met een plek in de staf zelf links maken via **My Team → Invite links**. Ze krijgen hetzelfde paneel als jij, zonder de schakelaar.',
+        'Staat hij aan, dan kunnen de captain van het team en iedereen met een plek in de staf zelf links maken via **Your team → Invite links**. Ze krijgen hetzelfde paneel als jij, zonder de schakelaar.',
       ],
       figure: {
-        caption: 'My Team → het team → Invite links',
+        caption: 'Your team → Invite links',
         alt: 'Het Invite links-tabblad vanuit het perspectief van de captain in de teamhub, met de velden voor plekken en verloop en één actieve link',
         legend: [
           {
@@ -1960,7 +1960,7 @@ const nl: PartialGuideDict = {
       title: 'Wat je krijgt, en wanneer',
       body: [
         'Een organisator maakt je captain, en dat doet twee dingen: het zet je als speler in het team, en het opent de teamomgeving voor je. Waarschuwt de teampagina ooit dat je eigenlijk niet in de ploeg staat, neem dan de aangeboden correctie — een captain buiten zijn eigen team is een toestand die elk scherm verderop in de war schopt.',
-        'Daarna heb je twee plekken. **My Team** is de hub van je team, en daar breng je het event door. De **warroom** is het scherm van de draftdag, en die opent zodra de inschrijving opent — lang vóór de draftavond.',
+        'Daarna heb je twee plekken. **Your team** is de hub van je team, en daar breng je het event door. De **warroom** is het scherm van de draftdag, en die opent zodra de inschrijving opent — lang vóór de draftavond.',
       ],
       note: {
         tag: 'Ga er vroeg heen',
@@ -2020,7 +2020,7 @@ const nl: PartialGuideDict = {
     roster: {
       title: 'De hub van je team, het hele event',
       intro:
-        'Op **My Team** bevat de kaart **Manage this team** alles wat je voor jouw kant kunt doen. Hij komt ingeklapt; open hem één keer en hij blijft waar je hem liet.',
+        'Op **Your team** bevat de kaart **Manage this team** alles wat je voor jouw kant kunt doen. Hij komt ingeklapt; open hem één keer en hij blijft waar je hem liet.',
       rows: [
         {
           term: 'Roster',
