@@ -1,6 +1,7 @@
 // Relative and extension-qualified, not '@/': this file is run directly by the node test runner
 // (like eventRules and eventReadiness), which resolves neither the tsconfig path alias nor a bare
 // extensionless specifier. tsconfig has allowImportingTsExtensions, so the bundler is happy too.
+import { gameModeOf, type GameModeKey } from './gameModes/rules.ts';
 import { parseEventRules, type EventRules, type RevealPolicy } from './eventRules.ts';
 
 /**
@@ -54,6 +55,8 @@ export interface EventAxes {
   runLength: RunLength;
   /** Tasks open and close while you watch — anything but `'all'`. The live-board test. */
   live: boolean;
+  /** A game mode drawn over the board (battleship, territory…), or null. */
+  gameMode: GameModeKey | null;
 }
 
 export interface AxesInput {
@@ -85,6 +88,7 @@ export function eventAxes(event: AxesInput): EventAxes {
     competitors: event.format === 'ladder' ? 'individuals' : 'teams',
     runLength: event.endDate ? 'bounded' : 'rolling',
     live: rules.revealPolicy !== 'all',
+    gameMode: gameModeOf(rules),
   };
 }
 
@@ -97,9 +101,22 @@ export function eventAxes(event: AxesInput): EventAxes {
  * "enable mission drops" there is offering a thing it already is.
  *
  * So: team boards where every tile is visible from the start (classic bingo, leagues, tile race).
+ * Not a territory war or Shortcuts and skulls: one is scored by the regions held and the other by who
+ * crosses the line first, so a mission's points would show up in neither.
+ *
+ * This is about what a board can TAKE. A board has missions when it holds mission tiles; there is no
+ * switch, and one that already holds some keeps them whatever this says.
  */
 export function supportsMissions(axes: EventAxes): boolean {
-  return axes.competitors === 'teams' && !axes.live;
+  return axes.competitors === 'teams' && !axes.live && axes.gameMode !== 'snakes' && axes.gameMode !== 'territory';
+}
+
+/**
+ * Can a tile already on the board be turned into a mission (or back)? Only on a loose list: taking one
+ * out of a grid, a battleship sea or a territory map leaves a hole. Those add a mission beside the board.
+ */
+export function canTurnIntoMission(axes: EventAxes): boolean {
+  return supportsMissions(axes) && axes.shape !== 'grid' && axes.gameMode === null;
 }
 
 /**

@@ -182,21 +182,19 @@ export function mechanicsLines(
     const list = scoring.tierBonuses.map((b) => `${b.label} ${code(`+${b.bonus}`)}`).join(', ');
     out.push(fmt(t.rules.tierBonus, { list }));
   }
-  if (rules.mission) {
+  if (missionCounts.total > 0) {
+    const mode = rules.mission?.announceMode ?? 'manual';
     const when =
-      rules.mission.announceMode === 'interval'
+      rules.mission && mode === 'interval'
         ? fmt(t.rules.missionWhenInterval, { minutes: rules.mission.intervalMinutes })
-        : rules.mission.announceMode === 'scheduled'
+        : mode === 'scheduled' || mode === 'daily'
           ? t.rules.missionWhenScheduled
           : t.rules.missionWhenManual;
     out.push(fmt(t.rules.missions, { when }));
     // The scoring is the part that gets misread: a mission's points are ON TOP, so a team can end
     // above 100% of the board, and the board total never moves when one is announced.
-    const counted =
-      missionCounts.total > 0
-        ? ` ${fmt(t.rules.missionAnnouncedCount, { announced: missionCounts.announced, total: missionCounts.total })}`
-        : '';
-    out.push(`${t.rules.missionBonusNote}${counted}`.trimEnd());
+    const counted = ` ${fmt(t.rules.missionAnnouncedCount, { announced: missionCounts.announced, total: missionCounts.total })}`;
+    out.push(`${t.rules.missionBonusNote}${counted}`);
   }
 
   if (rules.startProof) {

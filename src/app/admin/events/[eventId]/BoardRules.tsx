@@ -48,7 +48,7 @@ export default async function BoardRules({ eventId }: { eventId: number }) {
         <BoardSection s={s} tiles={tiles} />
       </BoardRulesPart>
       <BoardRulesPart id="tab-rules" title={title('rules')} blurb={blurb('rules')}>
-        <RulesSection s={s} tiles={tiles} />
+        <RulesSection s={s} />
       </BoardRulesPart>
       {parts.has('staff') && (
         <BoardRulesPart id="tab-staff" title={title('staff')} blurb="Who organizes this board, and who helps: tile editors and treasurers.">

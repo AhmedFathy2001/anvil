@@ -23,8 +23,8 @@ import { getTierBands } from '@/lib/pluginConfig';
 import { verifyUser } from '@/lib/auth';
 import { boardJobsOn } from '@/lib/eventStaffTabs';
 import { eventEditLocked } from '@/lib/eventLock';
-import { parseEventRules, hasMissions } from '@/lib/eventRules';
-import { eventAxes, supportsMissions } from '@/lib/eventAxes';
+import { parseEventRules } from '@/lib/eventRules';
+import { canTurnIntoMission, eventAxes, supportsMissions } from '@/lib/eventAxes';
 import { atLeast, hasPlatformRole } from '@/lib/clanRoles';
 import { CAN_WRITE } from '@/lib/platformAccess';
 import { clanHasCoffer, getCofferBalance } from '@/lib/coffer';
@@ -97,24 +97,16 @@ export default async function EventTilesPage({
   // some team really holds more than one player.
   const teamPlay = axes.competitors === 'teams' || [...playersPerTeam.values()].some((n) => n > 1);
 
-  // TWO QUESTIONS, and collapsing them into one is what made this page go quiet. `supportsMissions`
-  // asks whether the board could ever carry a mission — a shape question, permanent. `hasMissions`
-  // asks whether the host has turned them on, which is a setting they can change in a second.
-  //
-  // Both were ANDed into one flag, and a false flag hid the mission control entirely. So a host who
-  // had not saved the Missions panel — or had, and was looking at a board that could carry them —
-  // got no toggle and no reason: "I can't add missions" with nothing on screen to argue with. The
-  // shape question decides whether the control exists; the setting decides whether it is usable,
-  // and says what to do about it.
+  // Whether this board can take missions is a question of its shape. There is nothing to switch on:
+  // adding the first mission is what turns them on.
   const missionsAllowed = supportsMissions(axes);
-  const missionsEnabled = missionsAllowed && hasMissions(parseEventRules(event.rules));
 
   // What the coffer can cover, so a mission prize can be authored against a real number instead of
   // a hope. Only read where missions are actually on offer — every other board pays no gp.
   // A competitive tile's coin prizes (lib/challengePrizes) are offered only to a clan that keeps a
   // coffer, and never on a practice board.
   const hasCoffer = !event.practice && (await clanHasCoffer(clan.id));
-  const coffer = missionsEnabled || hasCoffer ? await getCofferBalance(clan.id) : null;
+  const coffer = missionsAllowed || hasCoffer ? await getCofferBalance(clan.id) : null;
 
   const fixedGrid = (event.format ?? 'bingo') === 'bingo' && (event.scoringMode ?? 'tiles') === 'tiles';
 
@@ -209,8 +201,8 @@ export default async function EventTilesPage({
       editLocked={eventEditLocked(event)}
       teamPlay={teamPlay}
       missionsAllowed={missionsAllowed}
-      missionsEnabled={missionsEnabled}
-      cofferAvailable={missionsEnabled ? coffer?.available ?? null : null}
+      canTurnIntoMission={canTurnIntoMission(axes)}
+      cofferAvailable={missionsAllowed ? coffer?.available ?? null : null}
       prizeCoffer={hasCoffer ? coffer?.available ?? 0 : null}
       // Rendering only; the lab API reads the platform role live from the row.
       canLab={hasPlatformRole(user?.platformRole, CAN_WRITE)}

@@ -47,7 +47,7 @@ export default async function EventSettingsPage({
     event: <EventSection s={s} tiles={tiles} />,
     mode: <ModeSection s={s} tiles={tiles} />,
     board: <BoardSection s={s} tiles={tiles} />,
-    rules: <RulesSection s={s} tiles={tiles} />,
+    rules: <RulesSection s={s} />,
     access: <AccessSection s={s} />,
     // Prizes sit with the fee that pays for them; #tab-prizes (old links) still opens this section.
     signups: (

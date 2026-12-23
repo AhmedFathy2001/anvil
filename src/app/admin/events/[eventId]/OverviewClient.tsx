@@ -19,7 +19,6 @@ import StartProofAdminPanel from '@/components/StartProofAdminPanel';
 import CreditIntegrityPanel from '@/components/CreditIntegrityPanel';
 import { useEventStream, EventStreamData } from '@/hooks/useEventStream';
 import { isPointsMode, isTileRaceFormat } from '@/lib/utils';
-import { eventAxes, supportsMissions } from '@/lib/eventAxes';
 import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import type { EventStage, StageCounts } from '@/lib/eventStage';
 import { findBoardProblems } from '@/lib/boardMisconfig';
@@ -179,12 +178,10 @@ export default function OverviewClient({
   const gameMode = gameModeOf(parsedRules);
   // A solo event's teams are its players, one each.
   const noun = currentEvent.teamPlacement === 'solo' ? 'players' : 'teams';
-  const missionOn = parsedRules.mission != null;
   // The board members see, once it is on: the timetable, what is open now, or each challenge's placings.
   const clock = stage === 'build' || gameMode ? null : clockKind(currentEvent, parsedRules);
   const challenges = stage !== 'build' && parsedRules.challenge ? localTiles.filter((t) => !!t.compete) : [];
   const startProofOn = parsedRules.startProof != null;
-  const missionsAllowed = supportsMissions(eventAxes(currentEvent));
   const problems = useMemo(
     () => findBoardProblems(localTiles, { pointsMode }),
     [localTiles, pointsMode],
@@ -201,6 +198,9 @@ export default function OverviewClient({
     return new Map(graph.nodes.map((n) => [n.id, graph.branching ? `${stepLine(graph, n.id)}, road ${roadOf(graph, n.id)}` : stepLine(graph, n.id)]));
   }, [race, localTiles]);
   const hasStatTiles = useMemo(() => localTiles.some((t) => !!t.trackedStat), [localTiles]);
+
+  // Missions are not squares: the panel below the board lists them, each opening the same drawer.
+  const boardOnly = useMemo(() => boardTiles(localTiles), [localTiles]);
 
   // All-teams submission management from the board: click a tile to see/manage every team's proofs.
   const selectedTile = localTiles.find((t) => t.id === selectedTileId) ?? null;
@@ -381,7 +381,7 @@ export default function OverviewClient({
         ) : (
           <EventBoard
             format={currentEvent.format}
-            tiles={localTiles}
+            tiles={boardOnly}
             boardSize={currentEvent.boardSize}
             boardCols={currentEvent.boardCols}
             completions={liveCompletions}
@@ -414,10 +414,10 @@ export default function OverviewClient({
         />
       )}
 
-      {/* Missions and the starting shot are extras. Switched on, they're in use and stay on the page
-          (the starting shot becomes the review list once the event is live). Switched off, they are
-          settings: Board & rules turns them on, where a ladder's month end lives too. */}
-      {stage !== 'wrap' && missionOn && missionsAllowed && <MissionAdminPanel event={currentEvent} tiles={localTiles} allowed />}
+      {/* Extras, here only while in use. Missions show once the board has a mission tile (added on the
+          Board, in Edit). The starting shot is turned on in Board & rules and becomes the review list
+          once the event is live. */}
+      <MissionAdminPanel event={currentEvent} tiles={localTiles} onOpen={setSelectedTileId} over={stage === 'wrap'} />
       {stage !== 'wrap' && startProofOn && <StartProofAdminPanel event={currentEvent} />}
 
       {stage === 'run' && <div className="sm:hidden">{endButton}</div>}
@@ -510,8 +510,10 @@ function RunGlance({
     () => [...completions].sort((a, b) => (a.completedAt < b.completedAt ? 1 : -1)).slice(0, 8),
     [completions],
   );
-  const scored = tiles.filter((t) => !t.optional).length;
-  const cleared = new Set(completions.map((c) => c.tileId)).size;
+  // The board's own tiles: a mission or an optional tile done is not part of "x of y".
+  const onBoard = new Set(boardTiles(tiles).filter((t) => !t.optional).map((t) => t.id));
+  const scored = onBoard.size;
+  const cleared = new Set(completions.map((c) => c.tileId).filter((id) => onBoard.has(id))).size;
   const scoring = standings.filter((s) => s.score > 0).length;
   const [view, setView] = useState<'standings' | 'latest'>('standings');
 

@@ -302,7 +302,7 @@ export interface EventRules {
    * Expiring never auto-picks — it unlocks the admin's action and says so on both screens.
    */
   pickSeconds: number;
-  /** Mission announce policy (how/when hidden mission tiles drop). Null = no missions on this event. */
+  /** Mission announce policy (how/when hidden mission tiles drop). Null = nothing saved: staff drop them by hand. Whether an event HAS missions is its tiles' business (missionTiles). */
   mission: MissionConfig | null;
   /** Starting-shot policy. Null = not required (classic). Non-null = every player must upload one. */
   startProof: StartProofConfig | null;
@@ -1118,11 +1118,6 @@ export function mergeEventRulesPatch(storedRaw: string | null | undefined, patch
 /** True when the event reveals tiles per-tile (any policy other than classic 'all'). */
 export function hasRevealPolicy(rules: EventRules): boolean {
   return rules.revealPolicy !== 'all';
-}
-
-/** True when this event has a mission announce policy configured. */
-export function hasMissions(rules: EventRules): boolean {
-  return rules.mission != null;
 }
 
 /** True when players must upload a starting shot before their credits count (lib/startProof). */

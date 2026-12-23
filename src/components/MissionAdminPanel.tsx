@@ -13,15 +13,17 @@ import Input from '@/components/Input';
 import { useDirtyForm, UnsavedIndicator } from '@/components/UnsavedChanges';
 
 /**
- * Mid-event mission control on the event Overview tab. Only renders when the board has mission tiles.
- * Lets the host set HOW missions drop (manual / interval / scheduled, random or in order) and — for
- * manual/immediate drops — announce the next one on the spot. The interval/scheduled modes fire on the
- * per-minute cron; this panel just configures + gives the manual push.
+ * How an event's missions drop: by hand, on a timer, on a daily schedule or at set times, plus the
+ * button that announces the next one. Shown once the board has a mission tile, which is all it takes
+ * to have missions; nothing saved here means staff drop them by hand. On Overview, and beside the
+ * missions on the Board in Edit (`bare`, under that list's own heading).
  */
 export default function MissionAdminPanel({
   event,
   tiles,
-  allowed = true,
+  bare = false,
+  onOpen,
+  over = false,
 }: {
   event: {
     id: number;
@@ -32,14 +34,17 @@ export default function MissionAdminPanel({
     endDate?: string | null;
   };
   tiles: Tile[];
-  /** False where missions are a contradiction — a ladder's whole board is already announced pool. */
-  allowed?: boolean;
+  /** Without the title and counts: the list it sits under already says them. */
+  bare?: boolean;
+  /** Lists the missions too, each opening here (Overview, where they are not on the board). */
+  onOpen?: (tileId: number) => void;
+  /** The event is over: the missions can still be opened, there is nothing left to time. */
+  over?: boolean;
 }) {
   const router = useRouter();
   const rules = parseEventRules(event.rules);
   const missionTiles = tiles.filter(isMissionTile);
 
-  const [enabled, setEnabled] = useState(rules.mission != null);
   const [mode, setMode] = useState<MissionAnnounceMode>(rules.mission?.announceMode ?? 'manual');
   const [order, setOrder] = useState<'random' | 'sequential'>(rules.mission?.order ?? 'random');
   const [intervalMinutes, setIntervalMinutes] = useState(String(rules.mission?.intervalMinutes ?? 60));
@@ -48,17 +53,20 @@ export default function MissionAdminPanel({
   const [daily, setDaily] = useState<MissionDaily>(rules.mission?.daily ?? DEFAULT_DAILY());
   // The difficulty curve. Empty = one pool, which is what missions did before this existed.
   const [ramp, setRamp] = useState<RampPhase[]>(rules.mission?.tierRamp ?? []);
+  // Open from the start only for a host who already uses it.
+  const [rampSet] = useState(ramp.length > 0);
   const [saving, setSaving] = useState(false);
+  const [now] = useState(() => Date.now());
   const [announcing, setAnnouncing] = useState(false);
   const [msg, setMsg] = useState('');
   // Unsaved-changes guard: dirty against the settings as loaded or last saved.
-  const configValues = { enabled, mode, order, intervalMinutes, daily, ramp };
+  const configValues = { mode, order, intervalMinutes, daily, ramp };
   const { dirty: configDirty, markSaved: markConfigSaved } = useDirtyForm(configValues);
 
-  // Renders BEFORE any mission tile exists, because this is where missions get turned on and the
-  // tile editor only offers its Mission flag once they are — gating this panel on mission tiles
-  // existing made the two wait on each other forever.
-  if (!allowed) return null;
+  if (missionTiles.length === 0) return null;
+
+  // The same test the engine makes before it drops one (lib/revealEngine engineActive).
+  const running = !!event.tilesRevealed && !!event.startDate && Date.parse(event.startDate) <= now;
 
   const hidden = missionTiles.filter((t) => !t.revealedAt).length;
   const live = missionTiles.filter((t) => t.revealedAt && !t.closedAt).length;
@@ -68,17 +76,15 @@ export default function MissionAdminPanel({
     setSaving(true);
     setMsg('');
     try {
-      const mission = enabled
-        ? {
-            announceMode: mode,
-            order,
-            intervalMinutes: Math.max(5, parseInt(intervalMinutes, 10) || 60),
-            daily: mode === 'daily' ? daily : null,
-            // Phases with no tiers ticked are a restriction on nothing — drop them rather than
-            // storing a phase that silently means "anything".
-            tierRamp: ramp.filter((p) => p.tiers.length > 0),
-          }
-        : null;
+      const mission = {
+        announceMode: mode,
+        order,
+        intervalMinutes: Math.max(5, parseInt(intervalMinutes, 10) || 60),
+        daily: mode === 'daily' ? daily : null,
+        // Phases with no tiers ticked are a restriction on nothing — drop them rather than
+        // storing a phase that silently means "anything".
+        tierRamp: ramp.filter((p) => p.tiers.length > 0),
+      };
       const res = await clanFetch(`/api/events/${event.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
@@ -110,7 +116,7 @@ export default function MissionAdminPanel({
       });
       const d = await res.json().catch(() => ({}));
       if (res.ok) {
-        setMsg(`Mission announced — ${Math.max(0, hidden - 1)} still hidden.`);
+        setMsg(`Mission announced, ${Math.max(0, hidden - 1)} still hidden.`);
         router.refresh();
       } else {
         setMsg(d.error || 'Could not announce.');
@@ -120,43 +126,41 @@ export default function MissionAdminPanel({
     }
   }
 
+  const count = [`${hidden} hidden`, `${live} live`, ...(done > 0 ? [`${done} finished`] : [])].join(', ');
+
   return (
-    <div className="min-w-0 mb-6">
-      <h2 className="text-lg font-bold mb-1 flex items-center gap-2">
-        <span className="w-1 h-5 bg-gold rounded-full" />
-        Missions
-      </h2>
-      <p className="text-sm text-text-muted mb-3">
-        {missionTiles.length === 0 ? (
-          <>
-            Hidden objectives you drop mid-event, scored separately from the board.{' '}
-            {enabled
-              ? 'Now flag the tiles you want as missions on the Board, in Edit.'
-              : 'Turn them on here, then flag tiles as missions on the Board, in Edit.'}
-          </>
-        ) : (
-          <>
-            Hidden objectives you drop mid-event. {missionTiles.length} mission{missionTiles.length === 1 ? '' : 's'}:{' '}
-            <span className="text-gold">{hidden} hidden</span> · <span className="text-accent-green-light">{live} live</span>
-            {done > 0 && <> · {done} done</>}.
-          </>
-        )}
-      </p>
+    <div className={bare ? 'min-w-0 mt-4' : 'min-w-0 mb-6'}>
+      {!bare && (
+        <>
+          <h2 className="text-lg font-bold mb-1 flex items-center gap-2">
+            <span className="w-1 h-5 bg-gold rounded-full" />
+            Missions
+          </h2>
+          <p className="text-sm text-text-muted mb-3">
+            Bonus tiles that stay hidden until they drop: {count}.
+          </p>
+        </>
+      )}
 
+      {onOpen && (
+        <ul className="mb-3 max-h-72 divide-y divide-card-border overflow-y-auto rounded-xl border border-card-border bg-card-bg">
+          {missionTiles.map((t) => (
+            <li key={t.id}>
+              <button
+                type="button"
+                onClick={() => onOpen(t.id)}
+                className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left text-sm hover:bg-gold/10"
+              >
+                <span className="min-w-0 flex-1 truncate font-medium">{t.label}</span>
+                <span className="shrink-0 text-xs text-text-muted">{!t.revealedAt ? 'Hidden' : t.closedAt ? 'Finished' : 'Live'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!over && (
       <div className="border border-card-border rounded-xl bg-card-bg p-4 space-y-4">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setEnabled(!enabled)}
-            aria-pressed={enabled}
-            className={`relative w-10 h-5 rounded-full transition-colors flex-shrink-0 ${enabled ? 'bg-gold' : 'bg-card-border'}`}
-          >
-            <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${enabled ? 'translate-x-5' : ''}`} />
-          </button>
-          <span className="text-sm">Enable mission drops</span>
-        </div>
-
-        {enabled && (
           <div className="grid sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs text-text-muted mb-1">How they drop</label>
@@ -165,15 +169,16 @@ export default function MissionAdminPanel({
                 onChange={(v) => setMode(v as MissionAnnounceMode)}
                 ariaLabel="Announce mode"
                 options={[
-                  { value: 'manual', label: 'Manually (button below)' },
+                  { value: 'manual', label: 'When staff announce them' },
                   { value: 'interval', label: 'On a timer' },
                   { value: 'daily', label: 'On a daily schedule' },
                   { value: 'scheduled', label: 'At set times (per mission)' },
                 ]}
               />
             </div>
+            {mode !== 'scheduled' && (
             <div>
-              <label className="block text-xs text-text-muted mb-1">Pick order</label>
+              <label className="block text-xs text-text-muted mb-1">Which one is next</label>
               <Select
                 value={order}
                 onChange={(v) => setOrder(v as 'random' | 'sequential')}
@@ -184,6 +189,7 @@ export default function MissionAdminPanel({
                 ]}
               />
             </div>
+            )}
             {mode === 'interval' && (
               <div>
                 <label className="block text-xs text-text-muted mb-1">Every (minutes)</label>
@@ -204,17 +210,20 @@ export default function MissionAdminPanel({
             )}
             {mode === 'scheduled' && (
               <p className="sm:col-span-3 text-[11px] text-text-muted">
-                Set each mission&apos;s drop time on the <span className="text-foreground">Tiles</span> tab (its Reveal time). They go live at those times.
+                Open a mission on the Board, in Edit, and set its reveal time. It goes live then.
               </p>
             )}
           </div>
 
-        )}
-
         {/* The difficulty curve. Not offered in scheduled mode: per-tile times are the host
               saying exactly when each mission lands, and a curve would be second-guessing them. */}
-        {enabled && mode !== 'scheduled' && (
-            <div className="mt-4 border-t border-card-border pt-4">
+        {mode !== 'scheduled' && (
+          <details open={rampSet} className="group border-t border-card-border pt-3">
+            <summary className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 text-sm font-medium text-text-muted hover:text-foreground">
+              <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
+              More options
+            </summary>
+            <div className="pt-2">
               <div className="flex flex-wrap items-center gap-2 mb-1">
                 <p className="text-sm font-medium">Difficulty curve</p>
                 {ramp.length === 0 ? (
@@ -266,7 +275,7 @@ export default function MissionAdminPanel({
                             aria-label={`Phase ${i + 1} ends at percent`}
                           />
                           <span className="text-xs text-text-muted">
-                            % of the event{window && <> · {shortDate(window.from)} → {shortDate(window.to)}</>}
+                            % of the event{window && <>, {shortDate(window.from)} to {shortDate(window.to)}</>}
                           </span>
                           <button
                             type="button"
@@ -323,7 +332,8 @@ export default function MissionAdminPanel({
                 </div>
               )}
             </div>
-          )}
+          </details>
+        )}
 
         <div className="flex items-center gap-3 flex-wrap">
           <button
@@ -332,21 +342,25 @@ export default function MissionAdminPanel({
             disabled={saving}
             className="px-3 py-2 rounded-lg bg-gold/15 text-gold text-sm font-medium hover:bg-gold/25 disabled:opacity-50"
           >
-            {saving ? 'Saving…' : 'Save mission settings'}
+            {saving ? 'Saving…' : 'Save timing'}
           </button>
           <UnsavedIndicator dirty={configDirty} />
-          <button
-            type="button"
-            onClick={announceNext}
-            disabled={announcing || hidden === 0 || !event.tilesRevealed}
-            title={!event.tilesRevealed ? 'Arm the board first' : hidden === 0 ? 'No hidden missions left' : ''}
-            className="px-3 py-2 rounded-lg bg-accent-green/15 text-accent-green-light text-sm font-medium hover:bg-accent-green/25 disabled:opacity-50"
-          >
-            {announcing ? 'Announcing…' : 'Announce next mission ⚡'}
-          </button>
+          {hidden > 0 && (running ? (
+            <button
+              type="button"
+              onClick={announceNext}
+              disabled={announcing}
+              className="px-3 py-2 rounded-lg bg-accent-green/15 text-accent-green-light text-sm font-medium hover:bg-accent-green/25 disabled:opacity-50"
+            >
+              {announcing ? 'Announcing…' : 'Announce the next mission'}
+            </button>
+          ) : (
+            <span className="text-xs text-text-muted">You can announce them once the event is running.</span>
+          ))}
           {msg && <span className="text-xs text-text-muted">{msg}</span>}
         </div>
       </div>
+      )}
     </div>
   );
 }

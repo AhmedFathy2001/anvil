@@ -51,6 +51,7 @@ import { parseTrialRankTile, trialRankLevel } from '@/lib/barracudaTrials';
 import { TIMED_ACTIVITY_SUGGESTIONS } from '@/lib/timedActivities';
 import type { ComboPartConfig, TileConfig } from '@/lib/types';
 import { parseTileMissionRules } from '@/lib/eventRules';
+import Switch from '@/components/Switch';
 import MissionRewardEditor from '@/components/MissionRewardEditor';
 import TaskFinder from '@/components/TaskFinder';
 import { AuthoringApiContext } from '@/components/AuthoringApi';
@@ -124,16 +125,10 @@ interface Props {
    */
   teamPlay?: boolean;
   /**
-   * Can a tile on THIS board be a mission?
-   *
-   * False on a ladder, where the whole board is already a rotating pool of announced objectives —
-   * flagging one of them "mission" would be a mission inside a mission. Also false until the host
-   * turns missions on for the event, so the flag isn't offered on boards that have no announce
-   * policy to drop it with.
+   * This tile can be turned into a mission, or back into a board tile (lib/eventAxes
+   * canTurnIntoMission). A tile that already is one always shows its mission settings.
    */
   missionsAllowed?: boolean;
-  /** Whether missions are switched ON for this event, as opposed to merely possible on this shape. */
-  missionsEnabled?: boolean;
   /**
    * Gp the clan coffer can actually cover right now. Passed only so the prize editor can say when a
    * mission is promising more than the pot holds — the board still drops either way.
@@ -694,8 +689,7 @@ function TileTrackingEditor({
   tierBands,
   categorySuggestions,
   teamPlay = true,
-  missionsAllowed = true,
-  missionsEnabled = true,
+  missionsAllowed = false,
   cofferAvailable = null,
   prizeCoffer = null,
   asPart = false,
@@ -1551,6 +1545,9 @@ function TileTrackingEditor({
   const [timedUnder, setTimedUnder] = useState<'raids' | 'kills'>(() => (typeOfKind('timed', initial.timedActivity) === 'raids' ? 'raids' : 'kills'));
   const typeId: TileTypeId = kind === 'timed' ? timedUnder : typeOfKind(kind);
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  // As it was when the editor opened, so nothing jumps or folds while it is being edited.
+  const [openedAsMission] = useState(mission);
+  const [missionMoreSet] = useState(!!missionFirstBonus || missionDecayMode !== 'off' || missionShowLocked);
   // The tile as it stands, for "Players need" and the Coming soon checks.
   const liveTile = useMemo(() => {
     if (!payloadKey) return initial;
@@ -4051,15 +4048,133 @@ function TileTrackingEditor({
 
     </>
   );
+  // ---- MISSION: hidden until it drops mid-event, with its own scoring. A tile opened as a mission
+  // shows this in the open; elsewhere it is a switch under Advanced, and only on boards where a tile
+  // can leave the board without a hole. Points-only options stay off boards that score by tiles, and
+  // the ones hardly anybody uses are folded. Whatever is already set always shows.
+  const missionBonusShown = missionReward == null && (!!pointsMode || !!missionFirstBonus);
+  const missionValueShown = !!pointsMode || missionDecayMode !== 'off';
+  const missionBlock = (missionsAllowed || mission) && (
+    <div className="space-y-3">
+      {missionsAllowed && (
+        <Switch checked={mission} onChange={setMission}>
+          Mission: hidden until it drops in the middle of the event
+        </Switch>
+      )}
+      {mission && (
+        <div className="space-y-4">
+          <Switch checked={missionLockout} onChange={setMissionLockout}>
+            Only the first {teamPlay ? 'team' : 'player'} to finish it scores
+          </Switch>
+          <MissionRewardEditor
+            value={missionReward}
+            onChange={setMissionReward}
+            pointsMode={!!pointsMode}
+            teamPlay={!!teamPlay}
+            cofferAvailable={cofferAvailable ?? null}
+          />
+          <div>
+            <label className="block text-xs text-text-muted mb-1">Closes by itself</label>
+            <div className="flex items-center gap-2 text-xs text-text-muted">
+              <span>after</span>
+              <Input
+                type="number"
+                value={missionExpiryHours}
+                onChange={(e) => setMissionExpiryHours(e.target.value)}
+                min="1"
+                placeholder="never"
+                className="w-20"
+                aria-label="Hours until it closes"
+              />
+              <span>hours. Leave it empty to keep it open.</span>
+            </div>
+          </div>
+          <details open={missionMoreSet} className="group rounded-lg border border-card-border/60">
+            <summary className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 px-3 text-xs font-medium text-text-muted hover:text-foreground">
+              <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
+              More mission options
+            </summary>
+            <div className="space-y-4 px-3 pb-3">
+              {missionBonusShown && (
+                <div>
+                  <label className="block text-xs text-text-muted mb-1">
+                    Extra points for the first {teamPlay ? 'team' : 'player'}
+                  </label>
+                  <Input
+                    type="number"
+                    value={missionFirstBonus}
+                    onChange={(e) => setMissionFirstBonus(e.target.value)}
+                    min="0"
+                    placeholder="e.g. 500"
+                    className="w-32"
+                    aria-label="First-clear bonus"
+                  />
+                </div>
+              )}
+              {missionValueShown && (
+                <div>
+                  <label className="block text-xs text-text-muted mb-1">Its points over time</label>
+                  <div className="flex gap-1.5 mb-1.5">
+                    {(['off', 'decay', 'grow'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setMissionDecayMode(m)}
+                        aria-pressed={missionDecayMode === m}
+                        className={`px-2.5 py-1 rounded-md text-xs transition-colors ${missionDecayMode === m ? 'bg-gold text-brown-dark' : 'bg-card-border/40 text-text-muted'}`}
+                      >
+                        {m === 'off' ? 'Stay the same' : m === 'decay' ? 'Go down' : 'Go up'}
+                      </button>
+                    ))}
+                  </div>
+                  {missionDecayMode !== 'off' && (
+                    <div className="flex items-center gap-2 text-xs text-text-muted">
+                      <span>{missionDecayMode === 'grow' ? 'up to' : 'down to'}</span>
+                      <Input
+                        type="number"
+                        value={missionDecayTargetPct}
+                        onChange={(e) => setMissionDecayTargetPct(e.target.value)}
+                        min="0"
+                        placeholder={missionDecayMode === 'grow' ? '200' : '50'}
+                        className="w-20"
+                        aria-label="Value target percent"
+                      />
+                      <span>% over</span>
+                      <Input
+                        type="number"
+                        value={missionDecayHours}
+                        onChange={(e) => setMissionDecayHours(e.target.value)}
+                        min="1"
+                        placeholder="6"
+                        className="w-16"
+                        aria-label="Value ramp hours"
+                      />
+                      <span>hours</span>
+                    </div>
+                  )}
+                </div>
+              )}
+              <Checkbox
+                checked={missionShowLocked}
+                onChange={setMissionShowLocked}
+                label="Show its name as Locked before it drops"
+                description="Off: players see nothing until it drops. On: they see the name, and nothing else."
+              />
+            </div>
+          </details>
+        </div>
+      )}
+    </div>
+  );
   const moreBlock = (
     <>
       {!asPart && (
-      <details open={optional || lottery || mission || autoTrackDisabled} className="group rounded-lg border border-card-border/60">
+      <details open={optional || lottery || (mission && !openedAsMission) || autoTrackDisabled} className="group rounded-lg border border-card-border/60">
         <summary className="cursor-pointer select-none list-none px-3 py-2 flex items-center gap-2 text-xs font-medium text-text-muted hover:text-foreground">
           <span className="transition-transform group-open:rotate-90">▸</span>
           Advanced
           <span className="text-[10px] text-text-muted/70 font-normal">
-            optional tile, lottery, mission, manual completion
+            optional tile, lottery, {missionsAllowed && !openedAsMission ? 'mission, ' : ''}manual completion
           </span>
         </summary>
         <div className="px-3 pb-3 space-y-3">
@@ -4098,158 +4213,7 @@ function TileTrackingEditor({
         </span>
       </div>
 
-      {/* ---- MISSION — a hidden tile announced mid-event with its own scoring ----
-           Hidden entirely where a mission is meaningless (a ladder) or not enabled for the event.
-           An already-flagged tile keeps its panel so its config is never silently stranded. */}
-      {(missionsAllowed || mission) && (
-      <>
-      <div className="rounded-lg border border-gold/25 bg-gold/5 p-3 space-y-3">
-        {/* Switched off for the event, not unavailable to it. The control used to VANISH in this
-            case, which is indistinguishable from the board not supporting missions at all — and a
-            host who has not saved the Missions panel yet has no way to tell those apart, or to guess
-            that the answer is on another tab. */}
-        {!missionsEnabled && !mission && (
-          <p className="text-[11px] text-text-muted">
-            Missions are off for this event. Turn them on under <strong>Overview → Missions</strong>,
-            then a tile can be one.
-          </p>
-        )}
-        <div className="flex items-start gap-2">
-          <button
-            type="button"
-            disabled={!missionsEnabled && !mission}
-            onClick={() => setMission(!mission)}
-            aria-pressed={mission}
-            className={`relative mt-px w-10 h-5 rounded-full transition-colors flex-shrink-0 disabled:opacity-40 ${mission ? 'bg-gold' : 'bg-card-border'}`}
-          >
-            <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${mission ? 'translate-x-5' : ''}`} />
-          </button>
-          <span className="text-xs text-foreground font-medium">⚡ Mission (hidden until announced mid-event)</span>
-        </div>
-        {mission && (
-          <div className="space-y-3 border-l border-gold/25 pl-3 ml-[0.6rem]">
-            <p className="text-[10px] text-text-muted leading-relaxed">
-              This tile stays hidden until you announce it — manually, or on the cadence set in the event&apos;s
-              Mission settings — then drops live with the scoring below.
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setMissionLockout(!missionLockout)}
-                aria-pressed={missionLockout}
-                className={`relative w-10 h-5 rounded-full transition-colors flex-shrink-0 ${missionLockout ? 'bg-gold' : 'bg-card-border'}`}
-              >
-                <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${missionLockout ? 'translate-x-5' : ''}`} />
-              </button>
-              <span className="text-xs text-text-muted">
-                First {teamPlay ? 'team' : 'player'} to clear locks it (others can&apos;t score it)
-              </span>
-            </div>
-            {!pointsMode && (
-              <p className="text-[10px] text-amber-300/80">
-                Bonus &amp; decay only change points — switch the event to points scoring to use them. Lockout &amp; expiry still work.
-              </p>
-            )}
-            <MissionRewardEditor
-              value={missionReward}
-              onChange={setMissionReward}
-              pointsMode={!!pointsMode}
-              teamPlay={!!teamPlay}
-              cofferAvailable={cofferAvailable ?? null}
-            />
-            {missionReward == null && (
-              <div>
-                <label className="block text-xs text-text-muted mb-1">
-                  First-clear bonus{' '}
-                  <span className="text-text-muted/60">(extra points for the first {teamPlay ? 'team' : 'player'})</span>
-                </label>
-                <Input
-                  type="number"
-                  value={missionFirstBonus}
-                  onChange={(e) => setMissionFirstBonus(e.target.value)}
-                  min="0"
-                  placeholder="e.g. 500"
-                  disabled={!pointsMode}
-                  className="w-32"
-                  aria-label="First-clear bonus"
-                />
-              </div>
-            )}
-            <div>
-              <label className="block text-xs text-text-muted mb-1">Value over time</label>
-              <div className="flex gap-1.5 mb-1.5">
-                {(['off', 'decay', 'grow'] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setMissionDecayMode(m)}
-                    disabled={!pointsMode}
-                    className={`px-2.5 py-1 rounded-md text-xs transition-colors disabled:opacity-40 ${missionDecayMode === m ? 'bg-gold text-brown-dark' : 'bg-card-border/40 text-text-muted'}`}
-                  >
-                    {m === 'off' ? 'Flat' : m === 'decay' ? 'Decays' : 'Grows'}
-                  </button>
-                ))}
-              </div>
-              {missionDecayMode !== 'off' && (
-                <div className="flex items-center gap-2 text-xs text-text-muted">
-                  <span>{missionDecayMode === 'grow' ? 'up to' : 'down to'}</span>
-                  <Input
-                    type="number"
-                    value={missionDecayTargetPct}
-                    onChange={(e) => setMissionDecayTargetPct(e.target.value)}
-                    min="0"
-                    placeholder={missionDecayMode === 'grow' ? '200' : '50'}
-                    disabled={!pointsMode}
-                    className="w-20"
-                    aria-label="Value target percent"
-                  />
-                  <span>% over</span>
-                  <Input
-                    type="number"
-                    value={missionDecayHours}
-                    onChange={(e) => setMissionDecayHours(e.target.value)}
-                    min="1"
-                    placeholder="6"
-                    disabled={!pointsMode}
-                    className="w-16"
-                    aria-label="Value ramp hours"
-                  />
-                  <span>h</span>
-                </div>
-              )}
-            </div>
-            <div>
-              <label className="block text-xs text-text-muted mb-1">
-                Auto-expire <span className="text-text-muted/60">(closes if unclaimed; blank = stays open)</span>
-              </label>
-              <div className="flex items-center gap-2 text-xs text-text-muted">
-                <span>after</span>
-                <Input
-                  type="number"
-                  value={missionExpiryHours}
-                  onChange={(e) => setMissionExpiryHours(e.target.value)}
-                  min="1"
-                  placeholder="none"
-                  className="w-20"
-                  aria-label="Auto-expire hours"
-                />
-                <span>hours</span>
-              </div>
-            </div>
-            <div className="sm:col-span-2">
-              <Checkbox
-                checked={missionShowLocked}
-                onChange={setMissionShowLocked}
-                label="Show it as Locked before it drops"
-                description="Off: hidden until its drop — no tile, name, icon or rules anywhere. On: players see its name as a Locked mission, nothing else, until it drops."
-              />
-            </div>
-          </div>
-        )}
-      </div>
-
-      </>
-      )}
+      {!openedAsMission && missionBlock}
 
       {/* Auto-tracking kill-switch — only meaningful for kinds the site would otherwise
           auto-credit. 'standard' tiles are already manual, so hiding it there avoids noise. */}
@@ -4330,7 +4294,7 @@ function TileTrackingEditor({
     const typeOpt = tileType(typeId);
     const needs = needCount(tileNeeds(liveTile as unknown as Parameters<typeof tileNeeds>[0]));
     const advancedN =
-      [category.trim(), iconUrl, onSave && (effortSkillRating || effortExpectedHours || effortRaidMode || effortLockPoints), optional, lottery, mission, autoTrackDisabled].filter(Boolean).length +
+      [category.trim(), iconUrl, onSave && (effortSkillRating || effortExpectedHours || effortRaidMode || effortLockPoints), optional, lottery, mission && !openedAsMission, autoTrackDisabled].filter(Boolean).length +
       (fightKind ? fightAdvancedCount(compete, gearRules) : 0);
     const pickType = (t: TileTypeId) => {
       if (t === typeId) return;
@@ -4482,6 +4446,12 @@ function TileTrackingEditor({
               </EditorSection>
             )}
 
+            {!asPart && openedAsMission && (
+              <EditorSection title="Mission" hint="Hidden until it drops, then worth points on top of the board.">
+                {missionBlock}
+              </EditorSection>
+            )}
+
             {!asPart && fightKind && limitCardsShown(gearRules, pending) && (
               <EditorSection title="Limits" hint="Apply to the whole tile. Click one to open it.">
                 <LimitCards kind={fightKind} run={kind === 'run'} content={fightContent} gear={gearRules} onGear={setGearRules} comingSoon={pending} disabled={locked} />
@@ -4599,7 +4569,7 @@ function TileTrackingEditor({
             >
               All settings
             </button>
-            <span className="text-xs text-text-muted">What counts, how it’s won, limits, picture, mission and the rest.</span>
+            <span className="text-xs text-text-muted">What counts, how it’s won, limits, picture{mission ? ', mission' : ''} and the rest.</span>
           </div>
         </div>
         <div className="space-y-2 pt-4">{saveBlock}</div>

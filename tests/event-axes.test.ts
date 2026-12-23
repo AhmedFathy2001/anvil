@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   eventAxes,
+  canTurnIntoMission,
   supportsMissions,
   supportsRevealPolicy,
   taskNoun,
@@ -94,4 +95,20 @@ test('malformed or missing rules fall back to everything-visible', () => {
   assert.equal(eventAxes({ format: 'bingo', scoringMode: 'points', rules: 'not json' }).opening, 'all');
   assert.equal(eventAxes({}).opening, 'all');
   assert.equal(eventAxes({}).shape, 'grid');
+});
+
+test('missions in the game modes: beside the board where points decide, never on the road', () => {
+  const mode = (rules: object) => eventAxes({ ...PRESETS.leagues, rules: JSON.stringify(rules) });
+  assert.equal(mode({ battleship: {} }).gameMode, 'battleship');
+  assert.equal(supportsMissions(mode({ battleship: {} })), true);
+  // Scored by regions held, and by who crosses the line first: bonus points would show in neither.
+  assert.equal(supportsMissions(mode({ territory: {} })), false);
+  assert.equal(supportsMissions(mode({ snakes: {} })), false);
+});
+
+test('only a loose list lets a tile become a mission; anywhere else it would leave a hole', () => {
+  assert.equal(canTurnIntoMission(eventAxes(PRESETS.leagues)), true);
+  assert.equal(canTurnIntoMission(eventAxes(PRESETS.classic)), false);
+  assert.equal(canTurnIntoMission(eventAxes({ ...PRESETS.leagues, rules: JSON.stringify({ battleship: {} }) })), false);
+  assert.equal(canTurnIntoMission(eventAxes(PRESETS.ladder)), false);
 });

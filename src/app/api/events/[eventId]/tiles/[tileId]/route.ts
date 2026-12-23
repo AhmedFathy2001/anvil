@@ -57,7 +57,7 @@ export async function GET(
 
 // Remove a tile from a Leagues (bingo+points) or Tile-race board and close the position gap
 // so positions stay contiguous (0..n-1). Classic bingo grids are a fixed N×N shape and reject
-// deletes. Pre-start only. Completions/submissions for the tile cascade-delete via their FK.
+// deletes, except of a mission, which is no square of it. Pre-start only. Completions/submissions for the tile cascade-delete via their FK.
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ eventId: string; tileId: string }> },
@@ -101,7 +101,8 @@ export async function DELETE(
   }
 
   const isClassicGrid = (event.format ?? 'bingo') === 'bingo' && (event.scoringMode ?? 'tiles') === 'tiles';
-  if (isClassicGrid) {
+  const target = await db.query.tiles.findFirst({ where: and(eq(tiles.id, tId), eq(tiles.eventId, eId)), columns: { mission: true } });
+  if (isClassicGrid && !target?.mission) {
     return NextResponse.json(
       { error: 'A classic bingo grid has a fixed size, so tiles cannot be removed one at a time. Change its columns or rows in Settings instead.' },
       { status: 400 },
@@ -122,8 +123,9 @@ export async function DELETE(
   }
 
   // Board tiles only — parts aren't cells (and go with their combo via the FK cascade).
-  const allTiles = await db.select({ id: tiles.id }).from(tiles).where(and(eq(tiles.eventId, eId), isNull(tiles.parentTileId)));
-  if (allTiles.length <= 1) {
+  // Nor are missions: one going leaves the board, and its size, as they are.
+  const cells = await db.$count(tiles, and(eq(tiles.eventId, eId), isNull(tiles.parentTileId), eq(tiles.mission, 0)));
+  if (!tile.mission && cells <= 1) {
     return NextResponse.json({ error: 'An event must keep at least one tile.' }, { status: 400 });
   }
 
@@ -147,7 +149,7 @@ export async function DELETE(
       .where(and(eq(tiles.eventId, eId), gt(tiles.position, tile.position)));
     // (Parts sit at their combo's position, so they shift with it.)
     // Keep boardSize == tile count for Leagues/race display helpers.
-    await tx.update(events).set({ boardSize: allTiles.length - 1 }).where(eq(events.id, eId));
+    if (!tile.mission) await tx.update(events).set({ boardSize: cells - 1 }).where(eq(events.id, eId));
   });
 
   logTileAudit({
@@ -159,5 +161,5 @@ export async function DELETE(
     actorUserId: editor.userId,
   });
 
-  return NextResponse.json({ ok: true, boardSize: allTiles.length - 1 });
+  return NextResponse.json({ ok: true, boardSize: tile.mission ? event.boardSize : cells - 1 });
 }
