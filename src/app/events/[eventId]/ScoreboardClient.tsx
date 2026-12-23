@@ -1198,6 +1198,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
           line={curtain ? 'Places are hidden for now' : gameMode === 'elimination' ? null : standing.gap}
           // On a players board the entrant already is the character.
           playingAs={solo ? [] : playingAs[myTeam.id]}
+          ended={finished}
           captain={!!mySeat?.isCaptain && !solo}
           heading={yourHeading}
           tiles={yourTiles}
@@ -1396,7 +1397,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
                 <span className="w-1 h-4 bg-gold rounded-full" />
                 Missions
                 <span className="text-xs font-normal text-text-muted">
-                  bonus points — earned on top of the board total
+                  Bonus points, on top of the board total
                 </span>
               </h3>
               <div {...missionNav} className="rounded-xl border border-gold/25 bg-gold/5 divide-y divide-gold/15 overflow-hidden">

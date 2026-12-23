@@ -41,6 +41,7 @@ export default function EventFrame({
   score,
   line,
   playingAs = [],
+  ended = false,
   captain = false,
   heading = null,
   tiles = [],
@@ -62,6 +63,8 @@ export default function EventFrame({
   line: string | null;
   /** The viewer's characters on this team. */
   playingAs?: string[];
+  /** The event is over: "Played as", not "Playing as". */
+  ended?: boolean;
   captain?: boolean;
   heading?: string | null;
   tiles?: FrameTile[];
@@ -89,7 +92,7 @@ export default function EventFrame({
         <div className={body ? 'mt-auto pt-3' : 'sm:text-right'}>
         <p className="text-[15px] font-semibold tabular-nums">{score}</p>
         {line && <p className="text-sm">{line}</p>}
-        {!body && names && <p className="text-sm">Played as {names}</p>}
+        {!body && names && <p className="text-sm">{ended ? 'Played' : 'Playing'} as {names}</p>}
         </div>
       </div>
       {body && (

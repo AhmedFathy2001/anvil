@@ -434,7 +434,9 @@ export default async function EventScoreboardPage({
   const boardNeedsPlugin = allTileRows.some(
     (t) => !isManualTile(t) && !['standard', 'skill', 'boss', 'combo'].includes(tileKindKey(t)),
   );
-  if (boardNeedsPlugin && myPlayerIds.length > 0 && startedAt <= Date.now() && !isEventEnded(event)) {
+  // A held start hasn't begun, whatever its start date says.
+  const heldStart = event.startHoldNotified === 1 && !event.startNotified;
+  if (boardNeedsPlugin && !heldStart && myPlayerIds.length > 0 && startedAt <= Date.now() && !isEventEnded(event)) {
     const pushes = await db
       .select({ at: accounts.liveStatsAt })
       .from(eventParticipants)
@@ -831,7 +833,7 @@ export default async function EventScoreboardPage({
         forceEndedAt={event.forceEndedAt}
         placementPrizes={placementPrizes}
         startProof={!!parseEventRules(event.rules).startProof}
-        startHeld={event.startHoldNotified === 1 && !event.startNotified}
+        startHeld={heldStart}
         solo={soloBoard || (isLadder && !ladderHasTeams)}
         scene={heroScene}
       />
@@ -1077,10 +1079,9 @@ export default async function EventScoreboardPage({
             that stops being true the moment someone else claims one. */}
         {staffSeesCurtain && (
           <div className="mb-4 rounded-xl border border-gold/25 bg-gold/5 px-4 py-2.5 text-sm text-foreground/90">
-            <span aria-hidden className="mr-1.5">👁</span>
             Standings are hidden from players
             {staffCurtainAt ? <> until <LocalTime date={staffCurtainAt} /></> : ' until the event ends'}
-            <span className="text-text-muted"> — you see them because you&apos;re staff.</span>
+            <span className="text-text-muted">. You see them because you&apos;re staff.</span>
           </div>
         )}
         {/* A challenge event leads with every challenge's leaderboard (lib/eventModes 'challenge'). */}

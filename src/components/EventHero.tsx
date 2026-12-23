@@ -159,7 +159,8 @@ export default function EventHero({
   // One sentence under the name: what kind of board, how big, how many are in.
   const facts = [
     shapeBadge,
-    pointsOnBoard !== null ? `${pointsOnBoard.toLocaleString()} points on the board` : null,
+    // A territory war scores by the hour, so its board holds no points to count.
+    pointsOnBoard ? `${pointsOnBoard.toLocaleString()} points on the board` : null,
     solo
       ? `${teamsCount.toLocaleString()} player${teamsCount !== 1 ? 's' : ''}, each on their own`
       : `${teamsCount} team${teamsCount !== 1 ? 's' : ''}`,
@@ -188,7 +189,7 @@ export default function EventHero({
             <h1 className="display break-words text-[26px] font-semibold leading-tight text-foreground sm:text-[32px]">{name}</h1>
             <p className="mt-0.5 text-sm text-foreground/80">
               {/* The status comes from the client clock: until it is known nothing is claimed. */}
-              {now !== null && <span className={`font-semibold ${status.text}`}>{status.label}. </span>}
+              {now !== null && <span className={`font-semibold ${startHeld ? 'text-amber-300' : status.text}`}>{startHeld ? 'Waiting to start' : status.label}. </span>}
               {facts}
             </p>
             {by && <p className="text-sm text-text-muted">{by}</p>}
@@ -196,7 +197,7 @@ export default function EventHero({
         </div>
         <div className={`flex flex-wrap items-start gap-x-8 gap-y-2 max-sm:w-full max-sm:justify-between ${bannerUrl ? '' : 'sm:text-right'}`}>
           {hasPrize && (
-            <div className="min-w-0">
+            <div className="min-w-0 sm:max-w-[17rem]">
               <div className="display text-2xl font-semibold leading-none text-gold-light tabular-nums" title={`${prizePool.toLocaleString()} gp`}>{compactGp(prizePool)} gp</div>
               {/* What each place takes; the rest is on hover and in the payouts. */}
               <div className="mt-1.5 text-[13px] text-foreground/80" title={prizeBreakdown ?? undefined}>
@@ -207,7 +208,7 @@ export default function EventHero({
             </div>
           )}
           {startHeld ? (
-            <div className="max-w-xs">
+            <div className="sm:max-w-[13rem]">
               <div className="display text-2xl font-semibold leading-none text-amber-300">On hold</div>
               <p className="mt-1.5 text-[13px] text-foreground/80">
                 {teamsCount === 0 ? 'It starts as soon as the host sets up the teams.' : 'It starts as soon as the host finishes the draft.'}
