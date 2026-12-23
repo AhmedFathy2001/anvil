@@ -42,6 +42,8 @@ import { deriveTileIcon } from '@/lib/tileIcons';
 import EliminationSettingsPanel from '../EliminationSettingsPanel';
 import SnakesSettingsPanel from '../SnakesSettingsPanel';
 import RegionUnlocksPanel from '../RegionUnlocksPanel';
+import MonthEndPanel from '@/components/MonthEndPanel';
+import { isLadderFormat } from '@/lib/utils';
 import { modeKeyFor } from '@/lib/eventModes';
 import type { boardTiles, loadSettings } from './load';
 
@@ -105,11 +107,17 @@ export async function BoardSection({ s, tiles }: { s: Loaded; tiles: Tiles }) {
   // Point Hunt only (lib/regionUnlocks): a plain points task list, not a game mode or a drip-feed board.
   // Shown while on even if the board later changed type, so it can be switched off.
   const regions = modeKeyFor(event.format, event.scoringMode, event.rules) === 'leagues' || !!parseEventRules(event.rules).regionUnlocks;
-  if (!regions) return settings;
+  const ladder = isLadderFormat(event.format);
+  if (!regions && !ladder) return settings;
   return (
     <>
       {settings}
-      <RegionUnlocksPanel event={clientEvent(event)} />
+      {regions && <RegionUnlocksPanel event={clientEvent(event)} />}
+      {ladder && (
+        <div id="month-end" className="scroll-mt-28 rounded-xl">
+          <MonthEndPanel event={clientEvent(event)} />
+        </div>
+      )}
     </>
   );
 }

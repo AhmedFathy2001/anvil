@@ -71,6 +71,7 @@ export default function ClockBoard({
         onTileClick={onTileClick}
         noun={taskNoun(eventAxes({ ...event, rules }))}
         finished={finished}
+        hideClosed={staff}
       />
     );
   }
@@ -102,6 +103,7 @@ export default function ClockBoard({
         })),
       ]}
       pointsMode={pointsMode}
+      staff={staff}
       onTileClick={onTileClick}
     />
   );

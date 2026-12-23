@@ -126,7 +126,7 @@ export default function BranchingRaceBoard({ tiles, completions, teams, activeTe
   );
 
   return (
-    <div {...nav} className={cn('w-full mx-auto p-3 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border space-y-4 min-w-0', raceLayout === 'track' ? 'max-w-none' : expanded ? 'max-w-6xl' : 'max-w-4xl')}>
+    <div {...nav} className={cn('w-full mx-auto p-3 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border space-y-4 min-w-0', expanded && raceLayout !== 'track' ? 'max-w-6xl' : 'max-w-none')}>
       <FieldStrip variant={variant} standings={standings} steps={steps} teamById={teamById} viewer={viewer} />
 
       {full && route && !route.finished && (route.open.length > 0 || route.pickFrom.length > 0) && (

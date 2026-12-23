@@ -67,8 +67,7 @@ export default function MonthEndPanel({
         Month end
       </h2>
       <p className="text-sm text-text-muted mb-3">
-        The monthly board is a window, not a wipe — the all-time table keeps everything. This is what
-        happens the moment a month closes.
+        What happens when a month closes. The monthly board starts again and the all-time table keeps everything.
       </p>
 
       <div className="border border-card-border rounded-xl bg-card-bg p-4 space-y-3">

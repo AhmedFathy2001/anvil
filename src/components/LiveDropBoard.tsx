@@ -67,6 +67,7 @@ export default function LiveDropBoard({
   expiryByTile,
   claimsByTile,
   finished = false,
+  hideClosed = false,
 }: {
   /** Every tile on the board — this splits them into open / claimed / still to come itself. */
   tiles: OpenTile[];
@@ -84,6 +85,8 @@ export default function LiveDropBoard({
   claimsByTile?: Record<number, number>;
   /** The run is over: the board is a result to read, not a set of tasks to go and do. */
   finished?: boolean;
+  /** Manage lists every tile under this board, the closed ones too. */
+  hideClosed?: boolean;
 }) {
   const open = tiles.filter((t) => t.revealedAt && !t.closedAt);
   const closed = tiles.filter((t) => t.closedAt);
@@ -161,12 +164,9 @@ export default function LiveDropBoard({
           <span>stays until the pool rotates</span>
         ) : null}
         {v.claims > 0 && (
-          <>
-            <span aria-hidden>·</span>
-            <span>
-              {v.claims} claim{v.claims === 1 ? '' : 's'}
-            </span>
-          </>
+          <span>
+            {v.claims.toLocaleString()} claim{v.claims === 1 ? '' : 's'}
+          </span>
         )}
         {rules.firstBonus > 0 && v.claims === 0 && (
           <span className="rounded-full bg-gold/15 px-2 py-0.5 text-[10.5px] font-bold text-gold-light">
@@ -349,7 +349,7 @@ export default function LiveDropBoard({
       )}
 
       {/* Already gone. Kept visible but quiet: it's the record of what happened, not what to do. */}
-      {closed.length > 0 && (
+      {closed.length > 0 && !hideClosed && (
         <details className="group">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 text-xs text-text-muted hover:text-foreground">
             <span className="transition-transform group-open:rotate-90">▸</span>

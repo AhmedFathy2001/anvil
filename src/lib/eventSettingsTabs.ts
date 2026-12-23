@@ -161,7 +161,7 @@ export function tabHref(eventId: number, tab: SettingsTab, kind?: Pick<SettingsK
  */
 export const BOARD_RULES_ANCHORS: ReadonlySet<string> = new Set([
   'tab-mode', 'tab-board', 'tab-rules', 'tab-staff',
-  'race-rules', 'game-mode', 'reveal', 'opening', 'tier-bonus', 'standings', 'worlds',
+  'race-rules', 'month-end', 'game-mode', 'reveal', 'opening', 'tier-bonus', 'standings', 'worlds',
   'rulebook', 'missions', 'start-proof', 'staff', 'board-owner', 'territory-regions',
 ]);
 

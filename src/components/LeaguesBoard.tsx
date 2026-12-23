@@ -63,14 +63,22 @@ interface LeaguesBoardProps {
   tierBands?: TierBand[];
   /** One flat list, the tiles nearest done on top (completed last) — instead of grouping by band. */
   closestFirst?: boolean;
+  /** Manage: how many teams play. Each row then says how many have it, instead of a tick for any one team. */
+  staffTeams?: number;
+  staffNoun?: 'teams' | 'players';
+  /** Manage, a drawn board: whether each tile is open, closed or not drawn yet. */
+  tileState?: Map<number, 'open' | 'waiting' | 'closed'>;
 }
+
+const STATE_ORDER = { open: 0, waiting: 1, closed: 2 } as const;
+const STATE_WORDS = { open: 'Open now', waiting: 'Not drawn yet', closed: 'Closed' } as const;
 
 // Plugin parity: in-progress first, then not-started, then completed. Within a status group the
 // board's own position order (difficulty / shuffle) is preserved.
 const STATUS_ORDER: Record<TileStatus, number> = { in_progress: 0, not_started: 1, completed: 2 };
 
 /**
- * Leagues-style board: a vertical task list (icon · title · points · progress · completion),
+ * Leagues-style board: a vertical task list (icon, title, points, progress, completion),
  * mirroring the in-game collection-log accordion. No grid — works for any tile count.
  */
 export default function LeaguesBoard({
@@ -89,6 +97,9 @@ export default function LeaguesBoard({
   claimedBy,
   tierBands = DEFAULT_TIER_BANDS,
   closestFirst = false,
+  staffTeams,
+  staffNoun = 'teams',
+  tileState,
 }: LeaguesBoardProps) {
   const visibleTiles = [...tiles].filter((t) => (matchedTileIds ? matchedTileIds.has(t.id) : true));
 
@@ -111,6 +122,10 @@ export default function LeaguesBoard({
       const ta = bandIndex.get(tileTierKey(tierPointsOf(a), tierBands) ?? '') ?? 99;
       const tb = bandIndex.get(tileTierKey(tierPointsOf(b), tierBands) ?? '') ?? 99;
       if (ta !== tb) return ta - tb;
+    }
+    if (staffTeams != null && !closestFirst) {
+      const oa = STATE_ORDER[tileState?.get(a.id) ?? 'open'];
+      return oa - STATE_ORDER[tileState?.get(b.id) ?? 'open'] || a.position - b.position;
     }
     const sa = statusById ? STATUS_ORDER[statusById.get(a.id) ?? 'not_started'] : 0;
     const sb = statusById ? STATUS_ORDER[statusById.get(b.id) ?? 'not_started'] : 0;
@@ -155,7 +170,8 @@ export default function LeaguesBoard({
   // observer re-arms each time `remaining` changes and disconnects once the list is fully shown.
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (!paginated || remaining <= 0) return;
+    // Manage has more under the list, so there it grows by a button instead of running away.
+    if (!paginated || remaining <= 0 || staffTeams != null) return;
     const el = sentinelRef.current;
     if (!el) return;
     const io = new IntersectionObserver(
@@ -166,7 +182,7 @@ export default function LeaguesBoard({
     );
     io.observe(el);
     return () => io.disconnect();
-  }, [paginated, remaining, sorted.length]);
+  }, [paginated, remaining, sorted.length, staffTeams]);
 
   function toggle(id: number) {
     setExpanded((prev) => {
@@ -178,7 +194,7 @@ export default function LeaguesBoard({
   }
 
   return (
-    <div {...nav} className={`w-full ${wide ? 'max-w-5xl' : 'max-w-3xl'} mx-auto`}>
+    <div {...nav} className={`w-full ${wide ? 'mx-auto max-w-5xl' : ''}`}>
       <div className="bg-brown-dark/50 rounded-xl border border-card-border divide-y divide-card-border overflow-hidden">
       {visible.map((tile, visibleIndex) => {
         const bandKey = tileTierKey(tierPointsOf(tile), tierBands) ?? '';
@@ -192,7 +208,9 @@ export default function LeaguesBoard({
           .filter((c) => (activeTeamId ? c.teamId === activeTeamId : true))
           .map((c) => teamMap.get(c.teamId))
           .filter((t): t is Team => !!t);
-        const done = tileCompletions.length > 0;
+        const claims = tileCompletions.length;
+        const done = staffTeams == null && claims > 0;
+        const state = tileState?.get(tile.id);
 
         const prog = dropProgress?.get(tile.id);
         const stat = statProgress?.get(tile.id);
@@ -234,7 +252,7 @@ export default function LeaguesBoard({
                 {stats && (
                   <span className="ml-auto text-[11px] text-text-muted">
                     {stats.done}/{stats.total} done
-                    {stats.points > 0 && <> · {stats.points.toLocaleString()} pts left</>}
+                    {stats.points > 0 && <>, {stats.points.toLocaleString()} pts left</>}
                   </span>
                 )}
               </div>
@@ -273,7 +291,7 @@ export default function LeaguesBoard({
                       >
                         {claimedByMe
                           ? claimers.length > 1 ? `You + ${claimers.length - 1}` : 'You’re on it'
-                          : `Claimed · ${claimers[0].name}${claimers.length > 1 ? ` +${claimers.length - 1}` : ''}`}
+                          : `Claimed by ${claimers[0].name}${claimers.length > 1 ? ` +${claimers.length - 1}` : ''}`}
                       </span>
                     </>
                   )}
@@ -287,6 +305,12 @@ export default function LeaguesBoard({
                   )}
                   {isManualTile(tile) && <ManualOnlyBadge compact byStaff={!!tile.autoTrackDisabled} className="shrink-0" />}
                 </div>
+                {staffTeams != null && (
+                  <span className="mt-0.5 block text-xs text-text-muted">
+                    {state && <span className={state === 'open' ? 'text-accent-green-light' : ''}>{STATE_WORDS[state]}, </span>}
+                    {claims === 0 ? (state ? 'nobody has it' : 'Nobody has it yet') : `${claims.toLocaleString()} of ${staffTeams.toLocaleString()} ${staffNoun}`}
+                  </span>
+                )}
                 {combo && (
                   <div className="mt-1 flex items-center gap-2" title={comboPartLines(combo).map((p) => `${p.label}: ${p.text}`).join('\n')}>
                     <ComboPartsBar segments={comboSegments(combo)} className="h-1.5 flex-1 max-w-[180px] rounded-full overflow-hidden" label={`${comboCellLine(combo)}: ${comboPartLines(combo).map((p) => `${p.label} ${p.text}`).join('; ')}`} />
@@ -306,7 +330,7 @@ export default function LeaguesBoard({
               </button>
 
               {/* Completion team dots */}
-              {!activeTeamId && tileCompletions.length > 0 && (
+              {!activeTeamId && claims > 0 && (staffTeams == null || claims <= 5) && (
                 <div className="flex -space-x-1 shrink-0">
                   {tileCompletions.slice(0, 5).map((t) => (
                     <span
@@ -362,7 +386,16 @@ export default function LeaguesBoard({
         </div>
       )}
       </div>
-      {paginated && remaining > 0 && (
+      {paginated && remaining > 0 && staffTeams != null && (
+        <button
+          type="button"
+          onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+          className="mt-3 min-h-11 w-full rounded-lg border border-card-border text-sm text-text-muted transition-colors hover:border-gold/50 hover:text-gold"
+        >
+          Show {Math.min(PAGE_SIZE, remaining)} more, {remaining} left
+        </button>
+      )}
+      {paginated && remaining > 0 && staffTeams == null && (
         <div ref={sentinelRef} className="mt-3 py-3 text-center text-xs text-text-muted" aria-hidden>
           Loading more… <span className="text-text-muted/70">{remaining} left</span>
         </div>
