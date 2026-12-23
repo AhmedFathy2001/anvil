@@ -859,9 +859,10 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
         </div>
       </div>
 
-      {crowd && (
+      {/* A short field is the strip on top; a crowd gets a list. Staff always do: the hand moves are on its rows. */}
+      {(crowd || (v.staff && v.started)) && (
         <div className="rounded-[14px] border border-card-border bg-card-bg p-3.5">
-          <SectionTitle aside={`${v.teams.length.toLocaleString()} on the road`}>Standings</SectionTitle>
+          <SectionTitle aside={v.staff && v.started ? 'Move a team with −1 and +1. No shortcut or skull fires, and it is logged.' : `${v.teams.length.toLocaleString()} on the road`}>Standings</SectionTitle>
           <CrowdList
             rows={ordered}
             noun="entries"
@@ -870,34 +871,21 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
             render={(list) => (
               <ol className="mt-2 divide-y divide-card-border/60 text-sm">
                 {list.map((t) => (
-                  <li key={t.id} className="flex min-h-9 items-center gap-2.5">
+                  <li key={t.id} className="flex min-h-9 items-center gap-2.5 py-0.5">
                     <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: t.color ?? '#8f8170' }} aria-hidden />
                     <span className={`min-w-0 flex-1 truncate ${t.mine ? 'font-bold text-gold' : ''}`}>{t.name}</span>
                     <span className="shrink-0 tabular-nums text-text-muted">{t.place != null ? (t.place === 1 ? 'Finished first' : `Finished #${t.place}`) : t.step === 0 ? 'At the start' : `Step ${t.step} of ${v.steps}`}</span>
+                    {v.staff && v.started && (
+                      <span className="flex shrink-0 gap-1">
+                        <button type="button" disabled={busy != null || t.step <= 0} onClick={() => void act('place', t.id, { step: t.step - 1 })} className="min-h-11 min-w-11 rounded-md border border-card-border text-xs hover:border-gold/50 disabled:opacity-40 sm:min-h-8 sm:min-w-9" aria-label={`Move ${t.name} back one step`}>−1</button>
+                        <button type="button" disabled={busy != null || t.step >= v.steps} onClick={() => void act('place', t.id, { step: t.step + 1 })} className="min-h-11 min-w-11 rounded-md border border-card-border text-xs hover:border-gold/50 disabled:opacity-40 sm:min-h-8 sm:min-w-9" aria-label={`Move ${t.name} on one step`}>+1</button>
+                      </span>
+                    )}
                   </li>
                 ))}
               </ol>
             )}
           />
-        </div>
-      )}
-
-      {v.staff && v.started && (
-        <div className="rounded-[14px] border border-card-border bg-card-bg p-3.5">
-          <SectionTitle aside="No shortcut or skull fires on a hand move, and it is logged.">Move a team by hand</SectionTitle>
-          <CrowdList rows={ordered} noun="teams" namesOf={(t) => t.name} isMine={(t) => t.mine} render={(list) => (
-          <ol className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {list.map((t) => (
-              <li key={t.id} className="flex items-center gap-2 rounded-lg border border-card-border px-3 py-1.5">
-                <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: t.color ?? '#8f8170' }} aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-sm">{t.name}</span>
-                <span className="text-sm tabular-nums text-text-muted">{t.place != null ? 'Finished' : t.step === 0 ? 'Start' : `Step ${t.step}`}</span>
-                <button type="button" disabled={busy != null || t.step <= 0} onClick={() => void act('place', t.id, { step: t.step - 1 })} className="min-h-11 min-w-11 rounded-md border border-card-border text-xs hover:border-gold/50 disabled:opacity-40" aria-label={`Move ${t.name} back one step`}>−1</button>
-                <button type="button" disabled={busy != null || t.step >= v.steps} onClick={() => void act('place', t.id, { step: t.step + 1 })} className="min-h-11 min-w-11 rounded-md border border-card-border text-xs hover:border-gold/50 disabled:opacity-40" aria-label={`Move ${t.name} on one step`}>+1</button>
-              </li>
-            ))}
-          </ol>
-          )} />
         </div>
       )}
 

@@ -6,7 +6,12 @@ import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import EventBoard from '@/components/EventBoard';
 import ChallengeBoard from '@/components/board/ChallengeBoard';
-import ClockBoard, { clockKind } from '@/components/eventFrame/ClockBoard';
+import { clockKind } from '@/components/eventFrame/ClockBoard';
+import StaffTileList from '@/components/eventFrame/StaffTileList';
+import type { ModeFrame } from '@/components/eventFrame/modeFrame';
+import ViewSwitch from '@/components/ViewSwitch';
+import { raceGraph, roadOf, stepLine } from '@/lib/raceRoutes';
+import { deriveTileIcon } from '@/lib/tileIcons';
 import { unpackCompletions, type PackedCompletion } from '@/lib/completionWire';
 import StaffTileDrawer from './StaffTileDrawer';
 import MissionAdminPanel from '@/components/MissionAdminPanel';
@@ -40,6 +45,8 @@ interface Props {
   needsLook?: NeedsALookItem[];
   event: Event;
   tiles: Tile[];
+  /** Pictures read off the label, for tiles that track nothing (lib/tileLabelIcons). */
+  labelIcons?: Record<number, string>;
   teams: Team[];
   packedCompletions: PackedCompletion[];
   /** When the next tile opens, on a board that opens them on a clock. */
@@ -80,6 +87,7 @@ export default function OverviewClient({
   needsLook = [],
   event,
   tiles,
+  labelIcons,
   teams,
   packedCompletions,
   nextRevealAt = null,
@@ -105,7 +113,11 @@ export default function OverviewClient({
     setSeenEvent(event);
     setCurrentEvent(event);
   }
-  const [localTiles, setLocalTiles] = useState<Tile[]>(tiles);
+  const [rawTiles, setLocalTiles] = useState<Tile[]>(tiles);
+  const localTiles = useMemo(
+    () => (labelIcons ? rawTiles.map((t) => (labelIcons[t.id] && !deriveTileIcon(t) ? { ...t, icon: labelIcons[t.id] } : t)) : rawTiles),
+    [rawTiles, labelIcons],
+  );
   const [liveCompletions, setLiveCompletions] = useState<Completion[]>(() => unpackCompletions(packedCompletions) as Completion[]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
@@ -177,11 +189,17 @@ export default function OverviewClient({
     () => findBoardProblems(localTiles, { pointsMode }),
     [localTiles, pointsMode],
   );
-  // Where each tile of a drawn board is: the list under it holds all of them.
-  const tileState = useMemo(
-    () => new Map(localTiles.map((t) => [t.id, t.closedAt ? ('closed' as const) : t.revealedAt ? ('open' as const) : ('waiting' as const)])),
-    [localTiles],
-  );
+  // One view of the board at a time. A board that is a list (a clock's, a Point Hunt) is only the list.
+  const race = isTileRaceFormat(currentEvent.format);
+  const listOnly = stage !== 'build' && !gameMode && !race && challenges.length === 0 && (clock != null || pointsMode);
+  const [view, setView] = useState<'board' | 'tiles'>('board');
+  const showList = stage !== 'build' && (listOnly || view === 'tiles');
+  const listTiles = useMemo(() => boardTiles(localTiles), [localTiles]);
+  const raceNotes = useMemo(() => {
+    if (!race) return undefined;
+    const graph = raceGraph(localTiles);
+    return new Map(graph.nodes.map((n) => [n.id, graph.branching ? `${stepLine(graph, n.id)}, road ${roadOf(graph, n.id)}` : stepLine(graph, n.id)]));
+  }, [race, localTiles]);
   const hasStatTiles = useMemo(() => localTiles.some((t) => !!t.trackedStat), [localTiles]);
 
   // All-teams submission management from the board: click a tile to see/manage every team's proofs.
@@ -230,6 +248,14 @@ export default function OverviewClient({
     () => (stage !== 'build' || counts.tileCount === 0 ? [] : boardChecklistIssues(localTiles, event.id, pointsMode)),
     [stage, counts.tileCount, localTiles, event.id, pointsMode],
   );
+
+  // What a mode's board draws for the event: its one standings, with the mode's own line on each team.
+  const modeFrame: ModeFrame = {
+    eventId: event.id,
+    standings: (lines) => <StandingsPanel standings={standings} topScore={topScore} pointsMode={pointsMode} noun={noun} lines={lines} />,
+    eventPoints: (teamId) => standings.find((s) => s.team.id === teamId)?.score ?? null,
+    hiddenNotice: null,
+  };
 
   const endButton = (
     <EndEventButton
@@ -310,12 +336,17 @@ export default function OverviewClient({
           aside={
             localTiles.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2">
-                <ClanLink
-                  href={`/admin/events/${event.id}/tiles?view=list`}
-                  className="mr-2 inline-flex min-h-11 items-center text-sm text-gold hover:text-gold-light sm:min-h-9"
-                >
-                  Search every tile
-                </ClanLink>
+                {stage !== 'build' && !listOnly && (
+                  <ViewSwitch
+                    label="Board view"
+                    value={view}
+                    onChange={setView}
+                    options={[
+                      { key: 'board', label: race ? 'Map' : challenges.length > 0 ? 'Results' : 'Board' },
+                      { key: 'tiles', label: 'Tiles', count: listTiles.length },
+                    ]}
+                  />
+                )}
                 {stage === 'run' && <RecheckButton eventId={event.id} />}
                 {stage === 'run' && hasStatTiles && <StartingPointsLink eventId={event.id} />}
               </div>
@@ -324,31 +355,29 @@ export default function OverviewClient({
         >
           Board
         </SectionTitle>
-        {challenges.length > 0 && (
-          <ChallengeBoard eventId={currentEvent.id} ended={stage === 'wrap'} challenges={challenges.map((t) => ({ id: t.id, label: t.label, compete: t.compete ?? null }))} />
-        )}
-        {clock && (
-          <div className="mb-6">
-            <ClockBoard
-              kind={clock}
-              event={currentEvent}
-              rules={parsedRules}
-              tiles={boardTiles(localTiles)}
-              completions={liveCompletions}
-              hiddenCount={boardTiles(localTiles).filter((t) => !t.revealedAt).length}
-              nextRevealAt={nextRevealAt}
-              staff
-              pointsMode={pointsMode}
-              finished={stage === 'wrap'}
-              onTileClick={setSelectedTileId}
-            />
-          </div>
-        )}
-        {/* Staff can open any tile, drawn yet or not, so the whole list stays under what is open. A
-            timetable already names every tile, so it is the list. */}
-        {clock === 'drops' && <h3 className="mb-2 text-sm font-semibold">All {localTiles.length} tiles</h3>}
-        {clock === 'schedule' ? null : gameMode ? (
-          <GameModeBoard eventId={currentEvent.id} mode={gameMode} />
+        {showList ? (
+          <StaffTileList
+            tiles={listTiles}
+            completions={liveCompletions}
+            entrants={teams.length}
+            noun={noun}
+            pointsMode={pointsMode}
+            clock={clock}
+            rules={parsedRules}
+            nextRevealAt={nextRevealAt}
+            finished={stage === 'wrap'}
+            notes={raceNotes}
+            onTileClick={setSelectedTileId}
+          />
+        ) : challenges.length > 0 ? (
+          <ChallengeBoard
+            eventId={currentEvent.id}
+            ended={stage === 'wrap'}
+            challenges={challenges.map((t) => ({ id: t.id, label: t.label, compete: t.compete ?? null }))}
+            onOpen={setSelectedTileId}
+          />
+        ) : gameMode ? (
+          <GameModeBoard eventId={currentEvent.id} mode={gameMode} frame={stage === 'run' ? modeFrame : undefined} />
         ) : (
           <EventBoard
             format={currentEvent.format}
@@ -359,12 +388,10 @@ export default function OverviewClient({
             teams={teams}
             pointsMode={pointsMode}
             onTileClick={setSelectedTileId}
-            // A race previews as the members' race map (roads, even a single straight one), never
-            // the old numbered snake.
-            raceLayout="full"
-            staffTeams={stage === 'build' ? undefined : teams.length}
-            staffNoun={noun}
-            tileState={clock === 'drops' ? tileState : undefined}
+            // The Tiles view has the filters, and a race's list and standings have their own places.
+            showStatusFilter={stage === 'build'}
+            raceLayout={stage === 'build' ? 'full' : 'track'}
+            raceList={false}
           />
         )}
       </div>
@@ -373,15 +400,12 @@ export default function OverviewClient({
           when the board adds up. */}
       {stage !== 'build' && <CreditIntegrityPanel eventId={currentEvent.id} onCount={setCreditChecks} />}
 
-      {/* Then who's winning and what just came in. A race's board and Shortcuts & skulls draw the
-          standings themselves, so there the panel would repeat them. */}
-      {stage === 'run' && (
+      {/* Then who's winning or what just came in, one at a time. A game mode's board has both itself. */}
+      {stage === 'run' && !gameMode && (
         <RunGlance
           standings={standings}
           topScore={topScore}
           pointsMode={pointsMode}
-          boardHasStandings={isTileRaceFormat(currentEvent.format) || gameMode === 'snakes' || gameMode === 'territory'}
-          title={gameMode === 'battleship' ? 'Scoreboard, tiles and hits' : 'Standings'}
           noun={noun}
           streamConnected={streamConnected}
           completions={liveCompletions}
@@ -465,8 +489,6 @@ function RunGlance({
   standings,
   topScore,
   pointsMode,
-  boardHasStandings,
-  title,
   noun,
   streamConnected,
   completions,
@@ -476,8 +498,6 @@ function RunGlance({
   standings: { team: Team; score: number; bonus: number; tiles: number; outRound?: number }[];
   topScore: number;
   pointsMode: boolean;
-  boardHasStandings: boolean;
-  title: string;
   noun: 'teams' | 'players';
   streamConnected: boolean;
   completions: Completion[];
@@ -487,52 +507,63 @@ function RunGlance({
   const tileById = useMemo(() => new Map(tiles.map((t) => [t.id, t])), [tiles]);
   const teamById = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const recent = useMemo(
-    () => [...completions].sort((a, b) => (a.completedAt < b.completedAt ? 1 : -1)).slice(0, 6),
+    () => [...completions].sort((a, b) => (a.completedAt < b.completedAt ? 1 : -1)).slice(0, 8),
     [completions],
   );
   const scored = tiles.filter((t) => !t.optional).length;
   const cleared = new Set(completions.map((c) => c.tileId)).size;
   const scoring = standings.filter((s) => s.score > 0).length;
-  const showStandings = !boardHasStandings && standings.length > 0;
+  const [view, setView] = useState<'standings' | 'latest'>('standings');
 
   return (
-    <div className={`grid items-start gap-6 ${showStandings ? 'lg:grid-cols-2' : ''}`}>
-      {showStandings && <StandingsPanel standings={standings} topScore={topScore} pointsMode={pointsMode} title={title} noun={noun} />}
-      <section className="min-w-0 rounded-xl border border-card-border bg-card-bg p-5">
-        <div className="mb-3 flex items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-lg font-bold">
-            <span className="h-5 w-1 rounded-full bg-accent-green" />
-            Latest tiles
-          </h2>
-          {/* The page's own connection, not the event's state: said only when it drops. */}
-          {!streamConnected && <span className="text-xs text-text-muted">Reconnecting…</span>}
-        </div>
-        <p className="mb-2 text-sm text-text-muted">
+    <section className="rounded-xl border border-card-border bg-card-bg p-5">
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <ViewSwitch
+          label="Standings or latest tiles"
+          value={view}
+          onChange={setView}
+          options={[{ key: 'standings', label: 'Standings' }, { key: 'latest', label: 'Latest tiles' }]}
+        />
+        <p className="text-sm text-text-muted">
           {cleared.toLocaleString()} of {scored.toLocaleString()} tiles done by someone, {scoring.toLocaleString()} of{' '}
           {standings.length.toLocaleString()} {noun} have scored.
         </p>
-        {recent.length === 0 ? (
-          <p className="text-sm text-text-muted">Nothing completed yet. Drops credit themselves as the plugin sees them.</p>
+        {/* The page's own connection, not the event's state: said only when it drops. */}
+        {!streamConnected && <span className="text-xs text-text-muted sm:ml-auto">Reconnecting…</span>}
+      </div>
+      {view === 'standings' ? (
+        standings.length === 0 ? (
+          <p className="text-sm text-text-muted">No {noun} yet.</p>
         ) : (
-          <div className="divide-y divide-card-border">
-            {recent.map((c) => {
-              const team = teamById.get(c.teamId);
-              return (
-                <div key={c.id} className="flex items-center gap-3 py-2 text-sm">
-                  <span className="min-w-0 flex-1 truncate">
-                    <span className="font-medium">{tileById.get(c.tileId)?.label ?? 'A tile'}</span>
-                    {team && <span className="text-text-muted">, {team.name}</span>}
-                  </span>
-                  <span className="flex-shrink-0 text-xs tabular-nums text-text-muted" suppressHydrationWarning>
-                    {new Date(c.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-    </div>
+          <StandingsRows standings={standings} topScore={topScore} pointsMode={pointsMode} noun={noun} />
+        )
+      ) : recent.length === 0 ? (
+        <p className="text-sm text-text-muted">Nothing completed yet. Drops credit themselves as the plugin sees them.</p>
+      ) : (
+        <ul className="divide-y divide-card-border">
+          {recent.map((c) => {
+            const team = teamById.get(c.teamId);
+            const tile = tileById.get(c.tileId);
+            const icon = tile ? deriveTileIcon(tile) : null;
+            return (
+              <li key={c.id} className="flex items-center gap-3 py-2 text-sm">
+                <span className="grid h-7 w-7 shrink-0 place-items-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {icon && <img src={icon} alt="" className="max-h-7 max-w-7 object-contain" />}
+                </span>
+                <span className="min-w-0 flex-1 truncate">
+                  <span className="font-medium">{tile?.label ?? 'A tile'}</span>
+                  {team && <span className="text-text-muted">, {team.name}</span>}
+                </span>
+                <span className="flex-shrink-0 text-xs tabular-nums text-text-muted" suppressHydrationWarning>
+                  {new Date(c.completedAt).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -690,33 +721,37 @@ function FinalStandings({
 /* Shared bits                                                                                   */
 /* -------------------------------------------------------------------------------------------- */
 
-export function StandingsPanel({
-  standings,
-  topScore,
-  pointsMode,
-  title = 'Standings',
-  noun = 'teams',
-}: {
+interface StandingsProps {
   standings: { team: Team; score: number; bonus: number; tiles: number; outRound?: number }[];
   topScore: number;
   pointsMode: boolean;
-  title?: string;
   noun?: 'teams' | 'players';
-}) {
-  const ranked = useMemo(() => standings.map((row, i) => ({ row, i })), [standings]);
-  if (standings.length === 0) return null;
+  /** A game mode's own line under each team ("3 of 4 ships afloat, 2 hits"). */
+  lines?: Record<number, string>;
+}
+
+export function StandingsPanel(props: StandingsProps) {
+  if (props.standings.length === 0) return null;
   return (
     <section className="border border-card-border rounded-xl bg-card-bg p-5">
       <h2 className="text-lg font-bold flex items-center gap-2 mb-3">
         <span className="w-1 h-5 bg-gold rounded-full" />
-        {title}
+        Standings
       </h2>
+      <StandingsRows {...props} />
+    </section>
+  );
+}
+
+function StandingsRows({ standings, topScore, pointsMode, noun = 'teams', lines }: StandingsProps) {
+  const ranked = useMemo(() => standings.map((row, i) => ({ row, i })), [standings]);
+  return (
       <CrowdList rows={ranked} noun={noun} namesOf={(r) => r.row.team.name} render={(list) => (
       <div className="space-y-1">
         {list.map(({ row, i }) => (
           <div key={row.team.id} className="grid grid-cols-[minmax(14px,auto)_1fr_auto] gap-2.5 items-center text-sm py-0.5">
             <span className="text-xs text-text-muted/70 tabular-nums">{i + 1}</span>
-            <span className="flex items-center gap-2 min-w-0">
+            <span className={`flex items-center gap-x-2 min-w-0 ${lines ? 'flex-wrap' : ''}`}>
               <span className={`truncate ${row.outRound ? 'text-text-muted line-through decoration-text-dim' : ''}`}>{row.team.name}</span>
               {row.outRound && <span className="shrink-0 rounded-full bg-accent-red/15 px-1.5 text-[10.5px] text-accent-red">Out in round {row.outRound}</span>}
               <span className="flex-1 h-1 rounded-full bg-white/[0.06] overflow-hidden min-w-[24px]">
@@ -728,8 +763,9 @@ export function StandingsPanel({
                   }}
                 />
               </span>
+              {lines?.[row.team.id] && <span className="basis-full text-xs text-text-muted">{lines[row.team.id]}</span>}
             </span>
-            <span className={`tabular-nums text-xs ${i === 0 ? 'text-gold' : 'text-text-muted'}`}>
+            <span className={`tabular-nums text-xs ${lines ? 'self-start pt-0.5' : ''} ${i === 0 ? 'text-gold' : 'text-text-muted'}`}>
               {row.score.toLocaleString()} {pointsMode ? 'pts' : ''}
               {/* Mission points are inside that number but outside the board total, so say so. */}
               {row.bonus > 0 && <span className="text-purple-300/80"> (+{row.bonus})</span>}
@@ -738,7 +774,6 @@ export function StandingsPanel({
         ))}
       </div>
       )} />
-    </section>
   );
 }
 

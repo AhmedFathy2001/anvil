@@ -1313,7 +1313,7 @@ function fleetLines(teams: TeamRow[]): Record<number, string> {
   );
 }
 
-/** The battle's own table, where the event's standings are not on the page (Manage, Edit). */
+/** The battle's own table, where the event's standings are not on the page (Edit). */
 function StandingsCard({ data }: { data: State }) {
   const { rules } = data;
   const rows = [...data.teams].sort((a, b) => (b.bonus ?? -1) - (a.bonus ?? -1) || (b.hits ?? -1) - (a.hits ?? -1) || a.name.localeCompare(b.name));
