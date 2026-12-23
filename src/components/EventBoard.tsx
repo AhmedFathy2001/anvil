@@ -178,7 +178,7 @@ export default function EventBoard({
   );
 
   // Only worth showing once a board actually has some progress to sort by.
-  const showTabs = showStatusFilter && tiles.length > 0 && (counts.completed > 0 || counts.inProgress > 0);
+  const showTabs = (showStatusFilter || statusFilter !== 'all') && tiles.length > 0 && (counts.completed > 0 || counts.inProgress > 0);
   if (!showTabs && !legend) return board;
   return (
     <div>

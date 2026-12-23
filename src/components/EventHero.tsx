@@ -6,6 +6,7 @@ import { eventTimeState, formatExactTime, type EventPhase } from '@/lib/eventTim
 import ClanCrest from '@/components/ClanCrest';
 import { useRouter } from 'next/navigation';
 import { ordinal } from '@/lib/yourTeam';
+import type { Scene } from '@/lib/scenes';
 import FinalHourCountdown, { FINAL_HOUR_MS, FINAL_HOUR_GO_MS } from '@/components/FinalHourCountdown';
 
 interface Props {
@@ -41,6 +42,8 @@ interface Props {
    * reset forever and read as "going live" again and again. Held, the hero says so instead.
    */
   startHeld?: boolean;
+  /** Game art behind the header when there is no banner (lib/scenes): the board's own boss. */
+  scene?: Scene | null;
 }
 
 function countParts(ms: number) {
@@ -62,17 +65,16 @@ function compactGp(n: number): string {
 }
 
 
-const STATUS: Record<EventPhase, { label: string; dot: string; text: string }> = {
-  active: { label: 'Live', dot: 'bg-accent-green-light', text: 'text-accent-green-light' },
-  upcoming: { label: 'Upcoming', dot: 'bg-blue-400', text: 'text-blue-400' },
-  ended: { label: 'Ended', dot: 'bg-text-muted', text: 'text-text-muted' },
-  'force-ended': { label: 'Ended', dot: 'bg-red-400', text: 'text-red-400' },
-  none: { label: 'Draft', dot: 'bg-text-muted', text: 'text-text-muted' },
+const STATUS: Record<EventPhase, { label: string; text: string }> = {
+  active: { label: 'Live', text: 'text-accent-green-light' },
+  upcoming: { label: 'Upcoming', text: 'text-blue-400' },
+  ended: { label: 'Ended', text: 'text-text-muted' },
+  'force-ended': { label: 'Ended', text: 'text-red-400' },
+  none: { label: 'Draft', text: 'text-text-muted' },
 };
 
-// The event page's hero: one cohesive header that merges identity (title + status + shape), the prize
-// pool (the reward), a live countdown (the urgency), and the prize-per-placement breakdown. Forge-glow
-// styling ties it to the Anvil brand.
+// The event page's header, kept to one slim row so the board starts high: name and what it is on the
+// left, the prize and the clock on the right. A host's banner sits whole beside them.
 export default function EventHero({
   name,
   iconUrl = null,
@@ -93,6 +95,7 @@ export default function EventHero({
   startHeld = false,
   startProof = false,
   solo = false,
+  scene = null,
 }: Props) {
   // Client-only clock — null until mounted so SSR and first render agree (no hydration mismatch).
   const [now, setNow] = useState<number | null>(null);
@@ -153,154 +156,96 @@ export default function EventHero({
     );
   }
 
+  // One sentence under the name: what kind of board, how big, how many are in.
+  const facts = [
+    shapeBadge,
+    pointsOnBoard !== null ? `${pointsOnBoard.toLocaleString()} points on the board` : null,
+    solo
+      ? `${teamsCount.toLocaleString()} player${teamsCount !== 1 ? 's' : ''}, each on their own`
+      : `${teamsCount} team${teamsCount !== 1 ? 's' : ''}`,
+  ].filter(Boolean).join(', ');
+  const by = [hostedBy ? `Hosted by ${hostedBy}` : null, organizedBy ? `${hostedBy ? 'organized' : 'Organized'} by ${organizedBy}` : null].filter(Boolean).join(', ');
+
   return (
-    <div className="relative mb-6 max-sm:mb-3 overflow-hidden rounded-2xl border border-gold/25 bg-card-bg">
-      {/* Forge heat — a soft gold glow rising from the base, behind the content. */}
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(90%_70%_at_50%_115%,rgba(212,175,55,0.14),transparent_70%)]" />
-
-      {/* Wide screens: the banner sits beside the title at about half the width, so the whole 3:1
-          picture shows without taking the first screen. Narrow screens: full width above it. */}
-      <div className={bannerUrl ? 'lg:flex lg:items-center' : ''}>
-      {bannerUrl && (
-        // Always 3:1, never height-capped: a cap cropped a 3:1 upload and cut off what the admin's
-        // preview showed. Off-shape uploads crop around the admin's chosen focus.
-        <div className="relative aspect-[3/1] w-full shrink-0 overflow-hidden border-b border-gold/20 lg:my-5 lg:ml-5 lg:w-[46%] lg:max-w-[640px] lg:rounded-xl lg:border">
-          <MotionImg
-            src={bannerUrl}
-            className="h-full w-full object-cover"
-            style={{ objectPosition: `50% ${bannerPosition ?? 50}%` }}
-          />
+    <header className={`relative mb-3 overflow-hidden rounded-xl border border-card-border bg-card-bg ${bannerUrl ? 'lg:flex lg:items-stretch' : ''}`}>
+      {bannerUrl ? (
+        // The host's banner, whole: always 3:1 and never height-capped (a cap cut off what the admin's
+        // preview showed). Beside the title on wide screens, above it on narrow ones. Off-shape
+        // uploads crop around the admin's chosen focus.
+        <div className="relative aspect-[3/1] w-full shrink-0 self-center overflow-hidden lg:w-[52%]">
+          <MotionImg src={bannerUrl} className="h-full w-full object-cover" style={{ objectPosition: `50% ${bannerPosition ?? 50}%` }} />
         </div>
-      )}
+      ) : scene ? (
+        // The board's own boss, standing between the title and the clock; there only when there is room.
+        // eslint-disable-next-line @next/next/no-img-element -- cached game art (lib/assetUrls), decorative
+        <img src={scene.url} alt="" aria-hidden className="pointer-events-none absolute right-[26%] top-1/2 hidden h-[170%] w-auto -translate-y-[38%] object-contain opacity-45 xl:block" />
+      ) : null}
 
-      <div className="relative min-w-0 flex-1 p-4 sm:p-6">
-        <div className="flex items-center gap-3 sm:gap-4">
-          <ClanCrest
-            name={hostName || name}
-            logoUrl={iconUrl}
-            size={72}
-            rounded="rounded-[18px]"
-            className="shrink-0 text-2xl shadow-lg shadow-black/30 ring-[3px] ring-gold"
-          />
+      <div className={`relative flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3.5 sm:px-6 ${bannerUrl ? 'lg:content-center' : 'lg:min-h-[116px]'}`}>
+        <div className="flex min-w-0 flex-[1_1_18rem] items-center gap-3.5">
+          <ClanCrest name={hostName || name} logoUrl={iconUrl} size={56} rounded="rounded-xl" className="shrink-0 text-xl ring-2 ring-gold" />
           <div className="min-w-0">
-            {/* The status derives from the client clock, so keep its row height reserved and only
-                fill it once mounted — otherwise a live event would flash "Draft" on first paint. */}
-            <div className="mb-1 flex h-4 items-center text-[11px] font-semibold uppercase tracking-widest">
-              {now !== null && (
-                <span className={`flex items-center gap-1.5 ${status.text}`}>
-                  <span className={`h-1.5 w-1.5 rounded-full ${status.dot} ${phase === 'active' ? 'animate-pulse' : ''}`} />
-                  {status.label}
-                </span>
-              )}
-            </div>
-            <h1 className="break-words text-2xl font-bold leading-tight text-gold sm:text-[26px]">{name}</h1>
-            {(hostedBy || organizedBy) && (
-              <p className="mt-1 text-sm text-text-muted">
-                {hostedBy && <>Hosted by {hostedBy}</>}
-                {hostedBy && organizedBy && <>, organized by {organizedBy}</>}
-                {!hostedBy && organizedBy && <>Organized by {organizedBy}</>}
-              </p>
-            )}
+            <h1 className="display break-words text-[26px] font-semibold leading-tight text-foreground sm:text-[32px]">{name}</h1>
+            <p className="mt-0.5 text-sm text-foreground/80">
+              {/* The status comes from the client clock: until it is known nothing is claimed. */}
+              {now !== null && <span className={`font-semibold ${status.text}`}>{status.label}. </span>}
+              {facts}
+            </p>
+            {by && <p className="text-sm text-text-muted">{by}</p>}
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
-          <span className="rounded-md border border-gold/40 px-2 py-0.5 font-medium text-gold-light">{shapeBadge}</span>
-          {pointsOnBoard !== null && (
-            <span className="rounded-md border border-purple-400/40 px-2 py-0.5 font-medium text-purple-300">
-              {pointsOnBoard.toLocaleString()} pts on the board
-            </span>
-          )}
-          <span className="rounded-md border border-card-border px-2 py-0.5 text-foreground/80">
-            {solo ? `${teamsCount.toLocaleString()} player${teamsCount !== 1 ? 's' : ''}, each on their own` : `${teamsCount} team${teamsCount !== 1 ? 's' : ''}`}
-          </span>
-        </div>
-
-        {/* The two focal points — reward and urgency. */}
-        <div className={`mt-4 grid gap-4 sm:gap-6 ${hasPrize ? 'sm:grid-cols-2 sm:divide-x sm:divide-card-border' : ''}`}>
+        <div className={`flex flex-wrap items-start gap-x-8 gap-y-2 max-sm:w-full max-sm:justify-between ${bannerUrl ? '' : 'sm:text-right'}`}>
           {hasPrize && (
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-widest text-gold/60">Prize pool</div>
-              <div className="mt-1 font-mono text-2xl font-bold leading-none text-gold-light tabular-nums sm:text-[26px]">
-                {prizePool.toLocaleString()}
-                <span className="ml-1.5 text-base font-bold text-gold">gp</span>
+            <div className="min-w-0">
+              <div className="display text-2xl font-semibold leading-none text-gold-light tabular-nums" title={`${prizePool.toLocaleString()} gp`}>{compactGp(prizePool)} gp</div>
+              {/* What each place takes; the rest is on hover and in the payouts. */}
+              <div className="mt-1.5 text-[13px] text-foreground/80" title={prizeBreakdown ?? undefined}>
+                {prizes.length > 0
+                  ? prizes.slice(0, 3).map((amt, i) => `${ordinal(i + 1)} ${compactGp(amt)}`).join(', ') + (prizes.length > 3 ? ` and ${prizes.length - 3} more` : '')
+                  : prizeBreakdown ?? 'prize pool'}
               </div>
-              {/* The ladder in one line, where the separate "Prizes on the line" strip was. */}
-              {prizes.length > 0 ? (
-                <div className="mt-2 text-xs text-foreground/80" title={prizeBreakdown ?? undefined}>
-                  {prizes.map((amt, i) => `${ordinal(i + 1)} ${compactGp(amt)}`).join(' · ')}
-                </div>
-              ) : (
-                prizeBreakdown && <div className="mt-2 text-xs text-text-muted">{prizeBreakdown}</div>
-              )}
             </div>
           )}
-
-          <div className={hasPrize ? 'sm:pl-6' : ''}>
-            {startHeld ? (
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-widest text-amber-300/80">Start on hold</div>
-                <p className="mt-1 text-sm text-text-muted">
-                  {teamsCount === 0
-                    ? 'It starts as soon as the host sets up the teams.'
-                    : 'It starts as soon as the host finishes the draft.'}
-                </p>
-              </div>
-            ) : (
-              <CountdownBlock now={now} phase={phase} target={openEnded ? null : (state?.target ?? null)} openEnded={openEnded} startedAt={realStart} />
-            )}
-          </div>
+          {startHeld ? (
+            <div className="max-w-xs">
+              <div className="display text-2xl font-semibold leading-none text-amber-300">On hold</div>
+              <p className="mt-1.5 text-[13px] text-foreground/80">
+                {teamsCount === 0 ? 'It starts as soon as the host sets up the teams.' : 'It starts as soon as the host finishes the draft.'}
+              </p>
+            </div>
+          ) : (
+            <Clock now={now} phase={phase} target={openEnded ? null : (state?.target ?? null)} startedAt={openEnded ? realStart : null} />
+          )}
         </div>
-
       </div>
-      </div>
-
-    </div>
+    </header>
   );
 }
 
-function CountdownBlock({ now, phase, target, openEnded = false, startedAt = null }: { now: number | null; phase: EventPhase; target: number | null; openEnded?: boolean; startedAt?: number | null }) {
-  if (openEnded) {
-    return (
-      <div>
-        <div className="text-[11px] font-semibold uppercase tracking-widest text-gold/60">Running</div>
-        <div className="mt-1 text-2xl font-bold text-foreground sm:text-3xl">No end date</div>
-        {startedAt !== null && <div className="mt-2 text-xs text-text-muted">Started {formatExactTime(startedAt)}</div>}
-      </div>
-    );
+/** The clock at the right of the header: one large figure, and what it counts to under it. */
+function Clock({ now, phase, target, startedAt }: { now: number | null; phase: EventPhase; target: number | null; startedAt: number | null }) {
+  let big: string;
+  let small: string | null = null;
+  if (startedAt !== null) {
+    big = 'No end date';
+    small = `Started ${formatExactTime(startedAt)}`;
+  } else if (phase === 'ended' || phase === 'force-ended') {
+    big = 'Finished';
+    small = target !== null ? formatExactTime(target) : null;
+  } else if (now === null || target === null || target <= now) {
+    // Before mount, unscheduled, or a target that just passed (the next tick works out the phase).
+    big = target !== null ? formatExactTime(target) : now === null ? '\u00a0' : 'No date yet';
+  } else {
+    const { days, hours, mins, secs } = countParts(target - now);
+    const two = (n: number) => String(n).padStart(2, '0');
+    // Days down to minutes, and seconds only inside the last day.
+    big = days > 0 ? `${days}d ${two(hours)}h ${two(mins)}m` : `${two(hours)}h ${two(mins)}m ${two(secs)}s`;
+    small = `${phase === 'upcoming' ? 'until it starts' : 'left, ends'} ${formatExactTime(target)}`.replace('starts ', 'starts, ');
   }
-  // Ended states have no live countdown — just say so (with the finish time when we have it).
-  if (phase === 'ended' || phase === 'force-ended') {
-    return (
-      <div>
-        <div className="text-[11px] font-semibold uppercase tracking-widest text-text-muted">Finished</div>
-        <div className="mt-1 text-2xl font-bold text-foreground sm:text-3xl">Event ended</div>
-        {target !== null && <div className="mt-2 text-xs text-text-muted">{formatExactTime(target)}</div>}
-      </div>
-    );
-  }
-  if (now === null || target === null || target <= now) {
-    // Pre-mount, unscheduled, or a target that just elapsed (the next tick re-derives the phase).
-    return (
-      <div>
-        <div className="text-[11px] font-semibold uppercase tracking-widest text-text-muted">Schedule</div>
-        <div className="mt-1 text-2xl font-bold text-foreground sm:text-3xl">
-          {target !== null ? formatExactTime(target) : 'TBD'}
-        </div>
-      </div>
-    );
-  }
-
-  const { days, hours, mins, secs } = countParts(target - now);
-  const label = phase === 'upcoming' ? 'Starts in' : 'Ends in';
-  const two = (n: number) => String(n).padStart(2, '0');
-  // One line, as the design has it: days down to minutes, and seconds only inside the last day.
-  const clock = days > 0 ? `${days}d ${two(hours)}h ${two(mins)}m` : `${two(hours)}h ${two(mins)}m ${two(secs)}s`;
-
   return (
-    <div>
-      <div className="text-[11px] font-semibold uppercase tracking-widest text-gold/60">{label}</div>
-      <div className="mt-1 font-mono text-2xl font-bold leading-none text-foreground tabular-nums sm:text-[26px]">{clock}</div>
-      {target !== null && <div className="mt-2 text-xs text-text-muted">{formatExactTime(target)}</div>}
+    <div className="min-w-0">
+      <div className="display whitespace-nowrap text-2xl font-semibold leading-none tabular-nums text-foreground">{big}</div>
+      {small && <div className="mt-1.5 text-[13px] text-foreground/80">{small}</div>}
     </div>
   );
 }

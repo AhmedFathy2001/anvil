@@ -34,7 +34,11 @@ export function teamStanding(
   const place = `${level.length > 0 ? 'Joint ' : ''}${ordinal(ahead.length + 1)}`;
   let gap: string;
   if (ahead.length === 0) {
-    if (level.length === 0) gap = ended ? 'Finished first' : 'In the lead';
+    if (level.length === 0) {
+      // Alone in front: how far, and from whom.
+      const next = others.length > 0 ? others.reduce((a, b) => (scoreOf(b.id) > scoreOf(a.id) ? b : a)) : null;
+      gap = ended ? 'Finished first' : next ? `${(mine - scoreOf(next.id)).toLocaleString()}${pointsMode ? ' pts' : ''} ahead of ${next.name}` : 'In the lead';
+    }
     else gap = `${ended ? 'Finished level' : 'Level'} with ${level.length === 1 ? level[0].name : `${level.length} others`}`;
   } else {
     // The team directly above: the smallest score that still beats ours.
@@ -71,4 +75,44 @@ export function lineNotes(nearly: { line: { name: string }; missing: number[] }[
     }
   }
   return notes;
+}
+
+export interface Leader {
+  /** "Blue", "Blue and Red", or "3 teams" when more than two are level. */
+  name: string;
+  /** The leader's colour; null when several are level. */
+  color: string | null;
+  score: number;
+  line: string;
+}
+
+/** Who is in front, for a viewer with no team of their own. Null until somebody has scored. */
+export function leaderOf(
+  teams: { id: number; name: string; color: string }[],
+  scoreOf: (teamId: number) => number,
+  noun: 'teams' | 'players',
+  ended = false,
+): Leader | null {
+  if (teams.length < 2) return null;
+  const score = teams.reduce((top, t) => Math.max(top, scoreOf(t.id)), 0);
+  if (score <= 0) return null;
+  const top = teams.filter((t) => scoreOf(t.id) === score);
+  if (top.length === 1) return { name: top[0].name, color: top[0].color, score, line: ended ? 'Finished first' : 'In the lead' };
+  return {
+    name: top.length === 2 ? `${top[0].name} and ${top[1].name}` : `${top.length.toLocaleString()} ${noun}`,
+    color: null,
+    score,
+    line: ended ? 'Finished level at the top' : 'Level at the top',
+  };
+}
+
+/** The rival closest to taking a line: one tile short, the highest scorer first. */
+export function rivalOneAway<L>(
+  rivals: { name: string; score: number; nearly: { line: L; missing: number[] }[] }[],
+): { name: string; position: number; line: L } | null {
+  for (const r of [...rivals].sort((a, b) => b.score - a.score)) {
+    const near = r.nearly.find((n) => n.missing.length === 1);
+    if (near) return { name: r.name, position: near.missing[0], line: near.line };
+  }
+  return null;
 }

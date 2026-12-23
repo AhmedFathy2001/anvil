@@ -6,7 +6,7 @@ import { gapWatch, orderLinesBy, raceGapWords, raceLines, raceStatCards } from '
 import { isRaceHidden } from '@/lib/raceHideAhead';
 import { useRacePick } from '@/components/board/BranchingRaceBoard';
 import { RaceGapWatch, RaceSectionTitle, RaceStandings, RaceStatCardsRow, RaceUpNext } from '@/components/board/RaceEventSections';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { dropProgressFor, type DropProgress } from '@/hooks/useDropProgress';
@@ -31,8 +31,10 @@ import TeamLens from '@/components/board/TeamLens';
 import LineWatch, { completedLinePositions, needyPositions } from '@/components/board/LineWatch';
 import { lineProgress, nearlyLines } from '@/lib/bingoLines';
 import { gridDims } from '@/lib/gridDims';
-import { closestToDone, lineNotes, ordinal, teamStanding } from '@/lib/yourTeam';
-import YourTeamBar, { type YourTeamTile } from '@/components/board/YourTeamBar';
+import { closestToDone, leaderOf, lineNotes, ordinal, rivalOneAway, teamStanding } from '@/lib/yourTeam';
+import { howItCounts } from '@/lib/howItCounts';
+import EventFrame, { type FrameJob, type FrameTile } from '@/components/eventFrame/EventFrame';
+import HowItCounts from '@/components/eventFrame/HowItCounts';
 import BoardMinimap from '@/components/board/BoardMinimap';
 import RacePace, { type RaceTeam } from '@/components/board/RacePace';
 import ClockBoard, { clockKind } from '@/components/eventFrame/ClockBoard';
@@ -191,6 +193,14 @@ interface Props {
   /** What the viewer may do here: their seats on this event's teams (lib/teamSeats), captain first. */
   seats?: BoardSeat[];
   signedIn?: boolean;
+  /** The viewer's own characters by team id. */
+  playingAs?: Record<number, string[]>;
+  /** What is waiting on the viewer as event staff. */
+  staffJobs?: FrameJob[];
+  /** The event charges an entry fee: a captain gets the Fees button. */
+  hasFees?: boolean;
+  /** The page has a Rules panel to open. */
+  hasRules?: boolean;
   /** A game mode's points per team (lib/gameModes modeBonusFor): battleship hits, territory hours. */
   modeBonus?: ModeBonus | null;
   /** A game mode draws the board itself above (battleship's sea): no tile list here, standings only. */
@@ -216,6 +226,9 @@ interface Props {
  */
 const SOLO_XP_SHOWN = 10;
 
+const boardButton = (on: boolean) =>
+  `inline-flex min-h-10 items-center rounded-lg border px-3 text-sm transition-colors max-sm:min-h-11 ${on ? 'border-gold text-gold' : 'border-card-border text-foreground hover:border-gold/50'}`;
+
 function teamXpGained(
   statTiles: Array<{ id: number; trackedStat?: string | null; statType?: string | null; statBasis?: string | null }>,
   tileGains: Record<number, number>,
@@ -238,7 +251,7 @@ interface TeamGains {
   tileMembers: Record<number, { name: string; gained: number }[]>;
 }
 
-export default function ScoreboardClient({ event, tiles, teams: allTeams, packedCompletions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, seats = [], signedIn = false, manyTeams = false, teamMembers, modeBonus = null, hideTileList: hideTiles = false, gameMode = null }: Props) {
+export default function ScoreboardClient({ event, tiles, teams: allTeams, packedCompletions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, seats = [], signedIn = false, manyTeams = false, teamMembers, modeBonus = null, hideTileList: hideTiles = false, gameMode = null, playingAs = {}, staffJobs = [], hasFees = false, hasRules = false }: Props) {
   const hideTileList = hideTiles || gameMode != null;
   const completions: Completion[] = useMemo(() => unpackCompletions(packedCompletions), [packedCompletions]);
   // Solo-like and many-teams boards both draw the cut list and the compact lens.
@@ -255,8 +268,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   const searchParams = useSearchParams();
   const [selectedTileId, setSelectedTileId] = useUrlTile((id) => tiles.some((tile) => tile.id === id));
   const [fullscreen, setFullscreen] = useState(false);
-  // Phones only: search + filters start folded (see the toggle above the board).
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  // Search and filters start folded behind the Filter button, unless the link carries some.
+  const [filtersOpen, setFiltersOpen] = useState(() => ['cat', 'tier', 'type', 'q'].some((k) => !!searchParams.get(k)));
   const [teamGains, setTeamGains] = useState<TeamGains[]>([]);
   // Which team's board the viewer is looking at. Null = everyone's, the shared view.
   // A viewer with a team opens on it: "All teams" ticks a tile when ANY team has it, which read as
@@ -291,6 +304,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   }, [categoryFilter, tierFilter, typeFilter, searchQuery]);
 
   const router = useRouter();
+  const boardTop = useRef<HTMLDivElement>(null);
 
   const refetchSubmissions = useCallback(() => {
     clanFetch(`/api/events/${event.id}/submissions`)
@@ -1025,7 +1039,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   const myScore = myTeam ? scores.get(myTeam.id) : undefined;
   const standing = myTeam ? teamStanding(teams, (id) => scores.get(id)?.score ?? 0, myTeam.id, pointsMode, finished) : null;
   let yourHeading: string | null = null;
-  let yourTiles: YourTeamTile[] = [];
+  let yourTiles: FrameTile[] = [];
   if (myTeam && !finished) {
     const mine = new Set(completions.filter((c) => c.teamId === myTeam.id).map((c) => c.tileId));
     const open = board.filter((t) => !mine.has(t.id) && !t.closedAt && !staffOnlySet?.has(t.id));
@@ -1039,7 +1053,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
     ).dropProgress;
     const nearly = isGrid ? nearlyLines(lineProgress(gridShape, ownedByTeam.get(myTeam.id) ?? new Set<number>(), existingPositions), 2) : [];
     const notes = lineNotes(nearly);
-    const card = (t: (typeof board)[number]): YourTeamTile => ({
+    const card = (t: (typeof board)[number]): FrameTile => ({
       id: t.id,
       label: t.label,
       icon: t.icon ?? deriveTileIcon(t),
@@ -1080,11 +1094,44 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
       yourTiles = open.filter((t) => finishing.has(t.position)).slice(0, 3).map(card);
       if (yourTiles.length > 0) yourHeading = 'One tile from a line';
     }
+    // A rival a single tile from a line: worth knowing while there is still time to answer. Never
+    // behind the curtain, and not on a players board, where there is always somebody.
+    if (isGrid && !curtain && !windowed) {
+      const rival = rivalOneAway(
+        teams.filter((t) => t.id !== myTeam.id).map((t) => ({
+          name: t.name,
+          score: scores.get(t.id)?.score ?? 0,
+          nearly: nearlyLines(lineProgress(gridShape, ownedByTeam.get(t.id) ?? new Set<number>(), existingPositions)),
+        })),
+      );
+      const tile = rival ? board.find((t) => t.position === rival.position) : null;
+      if (rival && tile) {
+        yourTiles = [...yourTiles.slice(0, 2), { id: tile.id, label: tile.label, icon: tile.icon ?? deriveTileIcon(tile), warning: 'Watch out', note: `${rival.name} finish ${rival.line.name.toLowerCase()} with it` }];
+      }
+    }
   }
+  const mySeat = myTeam ? seats.find((x) => x.teamId === myTeam.id) : undefined;
+  const teamHref = myTeam ? `/events/${event.id}/teams/${myTeam.id}` : '';
+  const jobs: FrameJob[] = [
+    ...(mySeat?.canManage && !solo && !finished
+      ? [
+          { label: 'Team proof', href: `${teamHref}?manage=proof` },
+          { label: 'Roster', href: `${teamHref}?manage=roster` },
+          ...(hasFees ? [{ label: 'Fees', href: `${teamHref}?manage=fees` }] : []),
+        ]
+      : []),
+    ...staffJobs,
+  ];
+  const leader = !myTeam && !curtain ? leaderOf(teams, (id) => scores.get(id)?.score ?? 0, solo ? 'players' : 'teams', finished) : null;
+  const scoreWords = (score: number, total: number) => `${score.toLocaleString()} of ${total.toLocaleString()} ${pointsMode ? 'points' : 'tiles'}`;
 
   // One standings per page. Battleship places it among its own cards; elimination, territory and
   // snakes rank by their own rules, so theirs is the one shown.
   const standingsInBoard = gameMode != null;
+  const seeBoard = (teamId: number) => {
+    setLensTeamId(teamId);
+    boardTop.current?.scrollIntoView({ block: 'start' });
+  };
   const standingsPanel = (teamLines?: Record<number, string>) => (
       <EventStandings curtain={curtain} ownTeamNames={teams.map((t) => t.name)}>
       {windowed && !curtain ? (
@@ -1099,9 +1146,30 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
         unranked={!!curtain}
         ended={finished}
         teamLines={teamLines}
+        mine={ownTeamIds}
+        onSeeBoard={hideTileList || liveDropBoard ? undefined : seeBoard}
       />}
       </EventStandings>
   );
+  // What a classic board is really played for: beside it under the standings, or below it on its own.
+  const lineWatch = isGrid && teams.length > 0 ? (
+    <LineWatch
+              mine={ownTeamId != null ? [...new Set([ownTeamId, ...ownTeamIds])] : ownTeamIds}
+              size={gridShape}
+              teams={lineTeams}
+              existingPositions={existingPositions}
+              labelFor={(pos) => labelByPosition.get(pos) ?? `Tile ${pos + 1}`}
+              ownerNamesFor={(pos) =>
+                lineTeams
+                  .filter((t) => t.owned.has(pos) && t.id !== lensTeamId)
+                  .map((t) => t.name)
+                  .slice(0, 2)
+              }
+              lensTeamId={lensTeamId}
+              ended={finished}
+            />
+  ) : null;
+  const lensTeam = lensTeamId != null ? teams.find((t) => t.id === lensTeamId) : undefined;
   const modeFrame: ModeFrame = {
     eventId: event.id,
     standings: standingsPanel,
@@ -1117,66 +1185,67 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
 
   return (
     <div>
-      {!modeHasTeamBar && myTeam && myScore && standing && (
-        <YourTeamBar
+      {!modeHasTeamBar && myTeam && myScore && standing ? (
+        <EventFrame
           label={solo ? 'Your board' : 'Your team'}
-          teamName={myTeam.name}
-          place={standing.place}
-          hidden={!!curtain || gameMode === 'elimination'}
+          name={myTeam.name}
+          color={myTeam.color}
+          // An elimination round ranks by its own points; the whole event's are only the tie-break.
+          place={curtain || gameMode === 'elimination' ? null : standing.place}
           of={standing.of}
           noun={solo ? 'players' : 'teams'}
-          // An elimination round has its own points; these are the whole event's.
-          score={gameMode === 'elimination' ? `${myScore.score.toLocaleString()} event ${myScore.score === 1 ? 'point' : 'points'}` : `${myScore.score.toLocaleString()} of ${myScore.total.toLocaleString()} ${pointsMode ? 'points' : 'tiles'}`}
-          gap={standing.gap}
+          score={gameMode === 'elimination' ? `${myScore.score.toLocaleString()} event ${myScore.score === 1 ? 'point' : 'points'}` : scoreWords(myScore.score, myScore.total)}
+          line={curtain ? 'Places are hidden for now' : gameMode === 'elimination' ? null : standing.gap}
+          // On a players board the entrant already is the character.
+          playingAs={solo ? [] : playingAs[myTeam.id]}
+          captain={!!mySeat?.isCaptain && !solo}
           heading={yourHeading}
           tiles={yourTiles}
           onTileClick={setSelectedTileId}
+          jobs={jobs}
         />
-      )}
+      ) : !gameMode && leader ? (
+        <EventFrame
+          label={finished ? 'Winner' : 'In front'}
+          name={leader.name}
+          color={leader.color}
+          place={null}
+          of={teams.length}
+          noun={solo ? 'players' : 'teams'}
+          score={scoreWords(leader.score, scores.get(teams[0].id)?.total ?? 0)}
+          line={leader.line}
+          onTileClick={setSelectedTileId}
+          jobs={jobs}
+        />
+      ) : null}
+      {hasRules && !finished && <HowItCounts lines={howItCounts({ points: pointsMode, rules: eventRules, solo })} />}
       {planPanel}
       {gameMode && <GameModeBoard eventId={event.id} mode={gameMode} frame={modeFrame} />}
-      {/* Identity, prize and countdown now live in the EventHero above the board; this row keeps just
-          the board-level controls. */}
-      {/* Phones: this row only shows for a live draft link. Its standings toggle moves into the board's
-          own heading there, so the board is not pushed down by a row holding one button. */}
-      {(draftActive || !hideTileList) && <div className={`mb-6 flex flex-wrap items-center gap-3 ${draftActive ? '' : 'max-sm:hidden'}`}>
-        {draftLink}
-        {!hideTileList && <button
-          onClick={() => setFullscreen(!fullscreen)}
-          className={`text-xs px-3 py-1.5 max-sm:hidden rounded-lg border transition-colors ${
-            fullscreen
-              ? 'bg-gold/20 border-gold text-gold'
-              : 'border-card-border text-text-muted hover:border-gold/50 hover:text-gold'
-          }`}
-        >
-          {fullscreen ? 'Show Standings' : 'Fullscreen Board'}
-        </button>}
-      </div>}
+      {draftLink && <div className="mb-6">{draftLink}</div>}
 
       {/* The board keeps the room; the standings sit in a rail beside it (under it on a phone). */}
       <div className={`grid gap-8 items-start ${fullscreen || hideTileList ? '' : 'lg:grid-cols-[minmax(0,1fr)_360px]'}`}>
-        <div className={hideTileList ? 'hidden' : 'min-w-0'}>
-          <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div ref={boardTop} className={hideTileList ? 'hidden' : 'min-w-0 scroll-mt-20'}>
+          <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
             <FrameTitle>
-              {scheduled ? 'Tonight\u2019s schedule' : liveDropBoard ? 'Live board' : 'Board Overview'}
-              <span className="text-xs font-normal text-text-muted ml-2 max-sm:hidden">(click tiles for details)</span>
+              {scheduled ? 'Tonight\u2019s schedule' : liveDropBoard ? 'Live board' : lensTeam ? (ownTeamIds.includes(lensTeam.id) && solo ? 'Your board' : `${lensTeam.name} board`) : 'Everyone\u2019s board'}
             </FrameTitle>
-            {/* Phones: the standings toggle lives here (see the controls row above). */}
-            <button
-              type="button"
-              onClick={() => setFullscreen(!fullscreen)}
-              className={`ml-auto min-h-11 rounded-lg border px-3 text-xs transition-colors sm:hidden ${
-                fullscreen ? 'border-gold bg-gold/20 text-gold' : 'border-card-border text-text-muted'
-              }`}
-            >
-              {fullscreen ? 'Show standings' : 'Hide standings'}
-            </button>
             {/* Multi-claim boards read very differently as "everyone" vs "us" — so let the viewer choose. */}
             {hasTileView && viewSwitch}
-            {!liveDropBoard && (
-              <TeamLens teams={teams} value={lensTeamId} onChange={setLensTeamId} className="ml-auto" compact={windowed} mine={ownTeamIds} noun={solo ? 'player' : 'team'} />
-            )}
+            <div className="flex gap-2 sm:ml-auto">
+              {!clock && (
+                <button type="button" onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen} className={boardButton(filterActive || filtersOpen)}>
+                  {filterActive ? 'Filter on' : 'Filter'}
+                </button>
+              )}
+              <button type="button" onClick={() => setFullscreen(!fullscreen)} aria-pressed={fullscreen} className={boardButton(fullscreen)}>
+                {fullscreen ? 'Show standings' : 'Board only'}
+              </button>
+            </div>
           </div>
+          {!liveDropBoard && (
+            <TeamLens teams={teams} value={lensTeamId} onChange={setLensTeamId} className="mb-3" compact={windowed} mine={ownTeamIds} noun={solo ? 'player' : 'team'} />
+          )}
 
           {clock ? (
             <ClockBoard
@@ -1193,17 +1262,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
             />
           ) : (
           <>
-          {/* Phones: search and filters fold into one bar so the board is the first thing under the title. */}
-          <button
-            type="button"
-            onClick={() => setFiltersOpen((o) => !o)}
-            aria-expanded={filtersOpen}
-            className="mb-3 flex min-h-11 w-full items-center justify-between rounded-lg border border-card-border bg-card-bg px-3 text-sm text-text-muted sm:hidden"
-          >
-            <span>Search &amp; filter{filterActive ? <span className="ml-1.5 text-gold">· on</span> : null}</span>
-            <span aria-hidden>{filtersOpen ? '−' : '+'}</span>
-          </button>
-          <div className={filtersOpen ? undefined : 'max-sm:hidden'}>
+          <div hidden={!filtersOpen}>
           <div className="relative mb-3">
             <svg
               className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted pointer-events-none"
@@ -1271,6 +1330,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
                     setCategoryFilter('all');
                     setTierFilter('all');
                     setTypeFilter('all');
+                    setSearchQuery('');
                   }}
                   className="shrink-0 text-xs px-2.5 py-1.5 rounded-lg text-text-muted hover:text-foreground transition-colors"
                 >
@@ -1286,16 +1346,14 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
               know their view isn't the public one. */}
           {staffOnlySet && hiddenTileCount === 0 && (
             <div className="mb-3 rounded-xl border border-gold/25 bg-gold/5 px-4 py-2.5 text-sm text-foreground/90">
-              <span aria-hidden className="mr-1.5">👁</span>
-              <span className="font-semibold">{staffOnlySet.size}</span> tile{staffOnlySet.size === 1 ? '' : 's'} below
+                            <span className="font-semibold">{staffOnlySet.size}</span> tile{staffOnlySet.size === 1 ? '' : 's'} below
               {' '}<span className="text-text-muted">are marked staff-only — members don&apos;t see them yet.</span>
             </div>
           )}
           {hiddenTileCount > 0 && (
             <div className="mb-3 rounded-xl border border-gold/25 bg-gold/5 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
               <span className="text-sm text-foreground/90">
-                <span aria-hidden className="mr-1.5">🙈</span>
-                <span className="font-semibold">{hiddenTileCount}</span> tile{hiddenTileCount === 1 ? '' : 's'} still hidden
+                                <span className="font-semibold">{hiddenTileCount}</span> tile{hiddenTileCount === 1 ? '' : 's'} still hidden
                 {staffOnlySet && (
                   <span className="text-text-muted"> — marked below; you see them because you&apos;re staff</span>
                 )}
@@ -1344,8 +1402,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
               <div {...missionNav} className="rounded-xl border border-gold/25 bg-gold/5 divide-y divide-gold/15 overflow-hidden">
                 {lockedMissions.map((m) => (
                   <div key={`locked-${m.id}`} className="w-full px-3 py-2.5 flex items-center gap-3 opacity-70">
-                    <span aria-hidden className="text-base">⚡</span>
-                    <span className="flex-1 min-w-0 text-sm font-medium truncate text-text-muted">{m.label}</span>
+                                        <span className="flex-1 min-w-0 text-sm font-medium truncate text-text-muted">{m.label}</span>
                     <TileStateChip view={{ kind: 'locked', label: 'Locked', detail: 'Not announced yet' }} withDetail className="shrink-0" />
                   </div>
                 ))}
@@ -1367,8 +1424,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
                       onClick={() => setSelectedTileId(m.id)}
                       className={`w-full text-left px-3 py-2.5 flex items-center gap-3 hover:bg-gold/10 transition-colors ${faded ? 'opacity-60 grayscale' : ''}`}
                     >
-                      <span aria-hidden className="text-base">⚡</span>
-                      <span className={`flex-1 min-w-0 text-sm font-medium truncate ${view.kind === 'done' ? 'text-gold' : faded ? 'text-text-muted' : 'text-foreground'}`}>
+                                            <span className={`flex-1 min-w-0 text-sm font-medium truncate ${view.kind === 'done' ? 'text-gold' : faded ? 'text-text-muted' : 'text-foreground'}`}>
                         {m.label}
                       </span>
                       <TileStateChip view={view} withDetail className="shrink-0" />
@@ -1395,6 +1451,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
           {/* Phones: fullscreen lets the board bleed to the screen edges so tiles use every pixel. */}
           {hasTileView && boardView === 'tiles' ? tilesList() : <div className={fullscreen ? 'max-sm:-mx-4' : undefined}>
           <EventBoard
+            // On a grid the status filter lives behind Filter with the others; a list keeps it (and its sort) out.
+            showStatusFilter={filtersOpen || !isGrid}
             format={event.format}
             tiles={board}
             boardSize={event.boardSize}
@@ -1418,23 +1476,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
           </div>}
 
           {/* What a classic board is really played for, and what a race is really about. */}
-          {isGrid && teams.length > 0 && (
-            <LineWatch
-              mine={ownTeamId != null ? [...new Set([ownTeamId, ...ownTeamIds])] : ownTeamIds}
-              size={gridShape}
-              teams={lineTeams}
-              existingPositions={existingPositions}
-              labelFor={(pos) => labelByPosition.get(pos) ?? `Tile ${pos + 1}`}
-              ownerNamesFor={(pos) =>
-                lineTeams
-                  .filter((t) => t.owned.has(pos) && t.id !== lensTeamId)
-                  .map((t) => t.name)
-                  .slice(0, 2)
-              }
-              lensTeamId={lensTeamId}
-              ended={finished}
-            />
-          )}
+          {fullscreen && lineWatch}
           {axes.shape === 'track' && !finished && raceTeams.length > 0 && (
             <RacePace teams={raceTeams} totalTiles={board.length} nextTileLabelFor={nextTileLabelFor} />
           )}
@@ -1444,6 +1486,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
         {(!fullscreen || hideTileList) && (!standingsInBoard || (showXpGained && !modeHasTeamBar)) && (
           <div className="min-w-0">
             {!standingsInBoard && standingsPanel()}
+            {!hideTileList && lineWatch}
 
             {/* XP/Stat Gains */}
             {showXpGained && (

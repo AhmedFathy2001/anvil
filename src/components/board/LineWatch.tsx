@@ -119,15 +119,15 @@ export default function LineWatch({
             return (
               <div
                 key={`${c.team.id}-${c.line.key}`}
-                className="flex items-start gap-2.5 border-t border-card-border/60 py-2 text-[12.5px] first:border-t-0"
+                className="flex items-start gap-2.5 border-t border-card-border/60 py-2 text-[13px] first:border-t-0"
               >
                 <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: c.team.color }} />
                 <span className="min-w-0 text-text-muted">
-                  <b className="font-semibold text-foreground">{c.team.name}</b> need {c.line.name.toLowerCase()} — only{' '}
-                  <b className="font-semibold text-foreground">{labelFor(c.missing[0])}</b> left
+                  <b className="font-semibold text-foreground">{c.team.name}</b> need only{' '}
+                  <b className="font-semibold text-foreground">{labelFor(c.missing[0])}</b> for {c.line.name.toLowerCase()}.
                   {owners.length > 0 && (
                     <span className="text-text-muted/80">
-                      {' '}— {owners.join(' and ')} already {owners.length === 1 ? 'has' : 'have'} it, that doesn&apos;t stop them
+                      {' '}{owners.join(' and ')} already {owners.length === 1 ? 'has' : 'have'} it, but that doesn&apos;t stop them.
                     </span>
                   )}
                 </span>
@@ -137,12 +137,12 @@ export default function LineWatch({
         </div>
       )}
 
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-card-border/60 pt-2.5 text-[11.5px] text-text-muted">
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-card-border/60 pt-2.5 text-[13px] text-text-muted">
         {keyed.map((s) => (
           <span key={s.team.id} className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.team.color }} />
             <b className="font-semibold text-foreground">{s.team.name}</b>
-            {s.complete.length > 0 && <span className={pulse.has(s.team.id) ? 'animate-pulse font-bold text-gold' : undefined}> {s.complete.length}🏁</span>} {s.black.pct}% of the board
+            {s.complete.length > 0 && <span className={pulse.has(s.team.id) ? 'animate-pulse font-bold text-gold' : undefined}> {s.complete.length} line{s.complete.length === 1 ? '' : 's'},</span>} {s.black.pct}% of the board
           </span>
         ))}
         {keyed.length < state.length && <span>{(state.length - keyed.length).toLocaleString()} more in the standings</span>}
