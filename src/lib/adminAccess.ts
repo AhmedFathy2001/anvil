@@ -11,7 +11,7 @@
 // Pure functions, no imports: the point is that the routing table is one thing in one place that can
 // be read and tested, rather than ninety lines of nested conditionals nobody wants to touch.
 
-import { atLeast, rankOf } from '@/lib/clanRoles';
+import { atLeast, holdsModeratorTier, rankOf } from '@/lib/clanRoles';
 
 /** Authoring surfaces: a board's Tiles tab and the shared task library. */
 function isAuthoringPath(pathname: string): boolean {
@@ -33,6 +33,11 @@ function isTilesTab(sub: string): boolean {
 /** A board's money tabs — the two a board treasurer is given (EventTabNav `moneyOnly`). */
 function isMoneyTab(sub: string): boolean {
   return ['/signups', '/payouts'].some((t) => sub === t || sub.startsWith(`${t}/`));
+}
+
+/** A competition's own workspace: Overview, Participants, Baselines, Format, Settings. */
+function isCompetitionPath(pathname: string): boolean {
+  return /^\/admin\/events\/weekly(\/|$)/.test(pathname);
 }
 
 /** Treasurer of one or more boards only — not of the clan (clan_staff.treasurer_scope 'assigned'). */
@@ -62,6 +67,11 @@ export interface AdminAccess {
   canEditGuides?: boolean;
   /** 'assigned' = treasurer of the boards they were named on only, not of the clan. */
   treasurerScope?: string;
+  /**
+   * Holds the treasurer job on a named board, beside whatever else they are here. The money tabs
+   * open for it; the event layout and the pages check WHICH board (lib/auth verifyEventTreasurer).
+   */
+  boardMoney?: boolean;
 }
 
 /** Surfaces a moderator-tier grant reaches. Admins reach everything, so this is not consulted. */
@@ -134,6 +144,17 @@ export function redirectFor(pathname: string, access: AdminAccess | null): strin
 
   // Nothing at all: not staff, and no authoring capability either.
   if (rankOf(access.role) < rankOf('moderator') && !authoring) return guides ? '/admin/guides' : '/';
+
+  // A board's money goes with the grant, not the role: an editor or a moderator who also collects for
+  // a board reaches its Sign-ups and Prizes like a board treasurer does.
+  if (access.boardMoney) {
+    const page = eventSubPage(pathname);
+    if (page && isMoneyTab(page.sub)) return null;
+  }
+
+  // Competitions are moderator work from start to finish: every route behind this workspace asks for
+  // that tier, and /admin/weekly already lets them schedule one. Board-scoped staff hold none of it.
+  if (isCompetitionPath(pathname)) return holdsModeratorTier(access) ? null : '/admin/events';
 
   // A board-only treasurer: their boards' money tabs and the (filtered) events list, nothing else —
   // not the dashboard, the roster or the activity log. Every API behind those refuses them

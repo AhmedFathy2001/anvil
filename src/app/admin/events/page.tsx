@@ -43,7 +43,8 @@ export default async function AdminEventsPage() {
   // was let onto (lib/eventEditors.cohostBoardEventIds) — which holds no grant row to find.
   const assignedIds = scoped
     ? new Set([
-        ...(await assignedEventIdsForUser(session!.userId, isScopedEditor ? 'editor' : 'treasurer')),
+        // Either board job: someone may edit one board and collect for another.
+        ...(await assignedEventIdsForUser(session!.userId)),
         ...(isScopedEditor ? await cohostBoardEventIds(session!.userId, { hostClanId: clan.id }) : []),
       ])
     : null;

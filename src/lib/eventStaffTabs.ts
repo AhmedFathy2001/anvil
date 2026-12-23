@@ -87,13 +87,41 @@ export async function boardModesForSession(event: ScopedEvent): Promise<BoardMod
   if (event.practice) return null;
   const session = await verifyUser();
   if (!session) return null;
-  return boardModesFor(event, {
+  const access = await accessOnEvent(session, event.id);
+  return access ? boardModesFor(event, access) : null;
+}
+
+/**
+ * What this person holds on THIS board. The session says a scoped editor or treasurer has boards
+ * somewhere in the clan; the tabs must only offer the jobs they were given here. Null for scoped
+ * staff with neither job on it.
+ */
+async function accessOnEvent(session: UserPayload, eventId: number): Promise<Access | null> {
+  const access: Access = {
     role: session.role,
     canEditTiles: session.canEditTiles,
     editorScope: session.editorScope,
     canEditGuides: session.canEditGuides,
     treasurerScope: session.treasurerScope,
-  });
+  };
+  const { edits, money } = await boardJobsOn(session, eventId);
+  if (session.role === 'editor' && session.editorScope === 'assigned') {
+    if (edits) return { ...access, boardMoney: money };
+    return money ? { ...access, role: 'treasurer', treasurerScope: 'assigned', canEditTiles: false } : null;
+  }
+  if (session.role === 'treasurer' && session.treasurerScope === 'assigned') return money ? access : null;
+  return { ...access, boardMoney: money };
+}
+
+/** Which of the two board jobs this person does on this board. Unscoped staff keep their own reach. */
+export async function boardJobsOn(session: UserPayload, eventId: number): Promise<{ edits: boolean; money: boolean }> {
+  const scopedEditor = session.role === 'editor' && session.editorScope === 'assigned';
+  const boardTreasurer = session.role === 'treasurer' && session.treasurerScope === 'assigned';
+  const [edits, money] = await Promise.all([
+    scopedEditor ? isEventEditor(session.userId, eventId) : session.canEditTiles,
+    session.boardMoney || boardTreasurer ? isEventTreasurer(session.userId, eventId) : false,
+  ]);
+  return { edits, money };
 }
 
 export async function eventStaffTabs(event: ScopedEvent, session: UserPayload | null): Promise<EventStaffTabs | null> {
@@ -101,23 +129,16 @@ export async function eventStaffTabs(event: ScopedEvent, session: UserPayload | 
   const clan = await currentClan();
   if (!clan || clan.id !== event.clanId) return null;
 
-  const access = {
-    role: session.role,
-    canEditTiles: session.canEditTiles,
-    editorScope: session.editorScope,
-    canEditGuides: session.canEditGuides,
-    treasurerScope: session.treasurerScope,
-  };
+  const access = await accessOnEvent(session, event.id);
+  if (!access) return null;
   const base = `/admin/events/${event.id}`;
   if (redirectFor(base, access) !== null && redirectFor(`${base}/tiles`, access) !== null && redirectFor(`${base}/signups`, access) !== null) {
     return null;
   }
 
-  // The scoped grants: an editor of named boards, a treasurer of named boards.
-  const isEditor = session.role === 'editor';
-  if (isEditor && session.editorScope === 'assigned' && !(await isEventEditor(session.userId, event.id))) return null;
-  const isBoardTreasurer = session.role === 'treasurer' && session.treasurerScope === 'assigned';
-  if (isBoardTreasurer && !(await isEventTreasurer(session.userId, event.id))) return null;
+  // The scoped grants: an editor of named boards, a treasurer of named boards, or both on this one.
+  const isEditor = access.role === 'editor';
+  const isBoardTreasurer = (access.role === 'treasurer' && access.treasurerScope === 'assigned') || (isEditor && !!access.boardMoney);
 
   const [counts, features] = await Promise.all([getStageCounts(event.id), getClanFeatures(event.clanId)]);
   const started = !!event.forceEndedAt || (!!event.startDate && new Date(event.startDate) <= new Date());

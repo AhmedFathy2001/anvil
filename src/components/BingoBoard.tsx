@@ -95,17 +95,18 @@ export default function BingoBoard({
     <div
       {...nav}
       // The board fills its container (the page decides how wide that is), not a fixed cap inside it.
-      className="w-full overflow-x-auto overflow-y-hidden p-3 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border"
+      className="w-full overflow-x-auto overflow-y-hidden p-1.5 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border"
     >
       <div
-        className="grid gap-1.5 sm:gap-2"
+        className="grid gap-1 sm:gap-2"
         style={{
           gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           // Floor each cell at ~44px (incl. gap) so a large board stays tappable and legible on a
           // phone — it scrolls horizontally instead of shrinking cells into unreadable specks. On
           // wider screens the grid fills the container and cells expand evenly (1fr). A wide board
-          // (any column count, lib/gridDims) scrolls the same way.
-          minWidth: `${cols * 3.25}rem`,
+          // (any column count, lib/gridDims) scrolls the same way. Up to 7 across fits a phone whole:
+          // at the old floor a 7x7 lost most of its last column with nothing to say it was there.
+          minWidth: `${cols * (cols <= 7 ? 2.75 : 3.25)}rem`,
         }}
       >
       {sortedTiles.map((tile) => {

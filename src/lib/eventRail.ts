@@ -101,14 +101,12 @@ export function eventRailGroups(opts: {
     ],
   };
 
-  if (tilesOnly) {
-    return [{ label: 'This board', items: [tiles] }, elsewhere];
-  }
 
   // Someone granted this board's money runs two lists: who owes an entry fee, and who is owed a
   // prize. Everything else on the rail is a surface they can't act on anyway.
-  if (moneyOnly) {
-    return [{ label: 'This board', items: [signups, payouts] }, elsewhere];
+  // Both flags: one person given both board jobs, so both lists.
+  if (tilesOnly || moneyOnly) {
+    return [{ label: 'This board', items: [...(tilesOnly ? [tiles] : []), ...(moneyOnly ? [signups, payouts] : [])] }, elsewhere];
   }
 
   const withoutOff = (groups: SidebarGroup[]): SidebarGroup[] =>

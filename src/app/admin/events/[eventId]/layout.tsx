@@ -3,7 +3,6 @@ import { redirect } from 'next/navigation';
 import { getClanFeatures } from '@/lib/clanFeatures';
 import { isTileRaceFormat, isPointsMode, eventShapeBadge } from '@/lib/utils';
 import { verifyUser } from '@/lib/auth';
-import { isEventEditor, isEventTreasurer } from '@/lib/eventEditors';
 import EventTabNav from './EventTabNav';
 import EventTitle from './EventTitle';
 import EventLockBanner from './EventLockBanner';
@@ -14,7 +13,7 @@ import { eventRailGroups } from '@/lib/eventRail';
 import { authoringModel } from '@/lib/tileAuthoring';
 import RailHere from '@/components/shell/RailHere';
 import EventTabs from '@/components/events/EventTabs';
-import { eventStaffTabs } from '@/lib/eventStaffTabs';
+import { boardJobsOn, eventStaffTabs } from '@/lib/eventStaffTabs';
 import { eventTabsFor } from '@/lib/eventTabs';
 import { atLeast } from '@/lib/clanRoles';
 import ClanLink from '@/components/ClanLink';
@@ -62,18 +61,17 @@ export default async function EventLayout({
   if (event.practice) redirect(await clanHref(`/events/practice/${event.id}`));
 
   const session = await verifyUser();
-  const isEditor = session?.role === 'editor';
   // Board-scoped editors may only open events they hold a grant for. A non-granted event bounces
   // back to their (already-filtered) events list — the coarse middleware gate lets any editor reach
   // the tiles route, so this server-side check is what actually enforces per-board scoping.
-  if (session?.role === 'editor' && session.editorScope === 'assigned') {
-    if (!(await isEventEditor(session.userId, id))) redirect(await clanHref('/admin/events'));
-  }
-  // Same rule for a board treasurer: middleware only knows they're scoped, not to WHICH boards.
-  const isBoardTreasurer = session?.role === 'treasurer' && session.treasurerScope === 'assigned';
-  if (isBoardTreasurer) {
-    if (!(await isEventTreasurer(session!.userId, id))) redirect(await clanHref('/admin/events'));
-  }
+  // Same rule for a board treasurer, and for someone who is both: either job on this board opens it,
+  // and each page still asks for its own.
+  const jobs = session ? await boardJobsOn(session, id) : { edits: false, money: false };
+  const scopedEditor = session?.role === 'editor' && session.editorScope === 'assigned';
+  const scopedTreasurer = session?.role === 'treasurer' && session.treasurerScope === 'assigned';
+  if ((scopedEditor || scopedTreasurer) && !jobs.edits && !jobs.money) redirect(await clanHref('/admin/events'));
+  const isEditor = session?.role === 'editor' && jobs.edits;
+  const isBoardTreasurer = (scopedEditor || scopedTreasurer) && jobs.money;
 
   // A GOALS board (lib/goalBoards) has none of the event admin: no rail, hero, checklist or tabs.
   // Only its advanced tile editor and stream overlay open here, under the admin layout's back link.
@@ -214,8 +212,7 @@ export default async function EventLayout({
 
       {/* The next step ("Run an event") is the top of the event home's own checklist (OverviewClient),
           not a strip here: on the home page it stacked over a second card of checks. */}
-      {!staffTabs && isEditor && <EventTabNav eventId={id} tilesOnly taskNounPlural={NounPlural} />}
-      {!staffTabs && isBoardTreasurer && <EventTabNav eventId={id} moneyOnly taskNounPlural={NounPlural} />}
+      {!staffTabs && (isEditor || isBoardTreasurer) && <EventTabNav eventId={id} tilesOnly={isEditor} moneyOnly={isBoardTreasurer} taskNounPlural={NounPlural} />}
 
       {/* Finished events are read-only (lib/eventLock guards the APIs) — say so on every tab, and
           give admins the explicit unlock/re-lock control. */}

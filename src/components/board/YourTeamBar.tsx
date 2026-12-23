@@ -1,7 +1,6 @@
 'use client';
 
 import { formatNumber } from '@/lib/utils';
-import { ordinal } from '@/lib/yourTeam';
 
 /**
  * The gold bar that opens a board: the viewer's own team, where it stands, and the tiles worth going
@@ -22,7 +21,8 @@ export interface YourTeamTile {
 export default function YourTeamBar({
   label,
   teamName,
-  rank,
+  place,
+  hidden = false,
   of,
   noun,
   score,
@@ -34,13 +34,15 @@ export default function YourTeamBar({
   /** "Your team" or, on a players board, "Your board". */
   label: string;
   teamName: string;
-  /** Null when standings are hidden: the place and the gap stay out. */
-  rank: number | null;
+  /** "1st", "Joint 2nd"; null while nobody has scored (lib/yourTeam teamStanding). */
+  place: string | null;
+  /** Standings are hidden: the place and the gap stay out. */
+  hidden?: boolean;
   of: number;
   noun: string;
   /** "6 of 25 tiles", "22 of 58 points". */
   score: string;
-  gap: string | null;
+  gap: string;
   heading: string | null;
   tiles: YourTeamTile[];
   onTileClick: (tileId: number) => void;
@@ -52,14 +54,14 @@ export default function YourTeamBar({
     >
       <div className="min-w-0">
         <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">{label}: {teamName}</div>
-        {rank != null && (
+        {!hidden && place && (
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-3xl font-bold leading-none tabular-nums">{ordinal(rank)}</span>
+            <span className="text-3xl font-bold leading-none tabular-nums">{place}</span>
             <span className="text-sm text-text-muted">of {of.toLocaleString()} {noun}</span>
           </div>
         )}
         <div className="mt-2 text-sm text-foreground/90 tabular-nums">{score}</div>
-        {rank != null && gap && <div className="mt-0.5 text-xs text-text-muted">{gap}</div>}
+        {!hidden && <div className="mt-0.5 text-xs text-text-muted">{gap}</div>}
       </div>
       {tiles.length > 0 && (
         <div className="min-w-0">

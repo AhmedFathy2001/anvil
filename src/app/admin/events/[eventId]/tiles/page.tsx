@@ -21,6 +21,7 @@ import { COMPETE_LABEL, isCompeteMeasure } from '@/lib/competeRules';
 import TileSuggestionsPanel from './TileSuggestionsPanel';
 import { getTierBands } from '@/lib/pluginConfig';
 import { verifyUser } from '@/lib/auth';
+import { boardJobsOn } from '@/lib/eventStaffTabs';
 import { eventEditLocked } from '@/lib/eventLock';
 import { parseEventRules, hasMissions } from '@/lib/eventRules';
 import { eventAxes, supportsMissions } from '@/lib/eventAxes';
@@ -62,6 +63,11 @@ export default async function EventTilesPage({
   if (!event) notFound();
   // "Hide the tiles from other staff" (lib/boardOwner): their Edit is locked, so this goes to Manage.
   if (await tileWorkKeptOff(event.id)) redirect(await clanHref(`/admin/events/${event.id}?mode=manage`));
+
+  // Given this board's money but not its tiles, by someone who edits tiles on another board: the
+  // layout lets either job in, so the tiles ask for theirs.
+  const viewer = await verifyUser();
+  if (viewer?.role === 'editor' && !(await boardJobsOn(viewer, id)).edits) redirect(await clanHref(`/admin/events/${id}/signups`));
 
   // A lab board carries `lab`, so its tiles stay editable while it runs (lib/practiceRules tilesFrozenByStart).
   const editorEvent = await withLabFlag(clientEvent(event));

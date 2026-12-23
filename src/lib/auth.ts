@@ -153,6 +153,9 @@ export interface UserPayload {
   // editorScope, and like it this comes from the GRANT, not from the user row: a treasurer of one
   // clan must not hold the scope in another.
   treasurerScope: string;
+  // Treasurer of one or more named boards here, beside whatever `role` says. Someone can hold both
+  // board jobs, and one role string cannot say so. WHICH boards is verifyEventTreasurer's question.
+  boardMoney: boolean;
   // Tile authoring, independent of role. A capability, not a tier.
   canEditTiles: boolean;
   // Guide authoring in this clan (lib/guideAccess) — for the nav; the guide routes re-check live.
@@ -304,7 +307,7 @@ async function asOnThisBoard(user: UserPayload | null): Promise<UserPayload | nu
     columns: { id: true, clanId: true, ownerUserId: true, ownerOnly: true },
   });
   if (!event?.ownerOnly || !(await keptOffBoard(user, event))) return user;
-  return { ...user, role: 'member', canEditTiles: false, editorScope: 'all', treasurerScope: 'all', canEditGuides: false };
+  return { ...user, role: 'member', canEditTiles: false, editorScope: 'all', treasurerScope: 'all', boardMoney: false, canEditGuides: false };
 }
 
 async function verifyUserUncached(): Promise<UserPayload | null> {
@@ -413,14 +416,29 @@ async function verifyUserUncached(): Promise<UserPayload | null> {
         ? (await hasBoardGrantInClan(clan.id, dbUser.id)) && !(await isBannedFromClan(clan.id, playerId))
         : false;
 
+    // BOTH BOARD JOBS AT ONCE. A grant sets the role to whichever job came first (lib/eventEditors),
+    // so a person given a board's tiles AND its money was only ever let in for one of them. Read the
+    // grants themselves, and say it one way whatever the order: a board editor who also has the money.
+    // Asked only of staff below admin who are not already the clan's treasurer.
+    const boardTreasurer = grant?.role === 'treasurer' && grant.treasurerScope === 'assigned';
+    const staffBelowAdmin = grant != null && !holdsNothing && !atLeast(grant.role, 'admin');
+    const boardJobs =
+      clan && (boardGrant || boardTreasurer || (staffBelowAdmin && grant.role !== 'treasurer'))
+        ? await boardJobsInClan(clan.id, dbUser.id)
+        : null;
+    const boardMoney = boardJobs?.has('treasurer') ?? false;
+    const editsToo = boardTreasurer && !grant.canEditTiles && (boardJobs?.has('editor') ?? false);
+    const asBoardEditor = boardGrant || editsToo;
+
     return {
       userId: dbUser.id,
       playerId,
       username: typeof data.username === 'string' ? data.username : 'user',
-      role: boardGrant ? 'editor' : grant?.role ?? borrowed?.role ?? 'member',
-      editorScope: boardGrant ? 'assigned' : grant?.editorScope ?? 'all',
+      role: asBoardEditor ? 'editor' : grant?.role ?? borrowed?.role ?? 'member',
+      editorScope: asBoardEditor ? 'assigned' : grant?.editorScope ?? 'all',
       treasurerScope: grant?.treasurerScope ?? 'all',
-      canEditTiles: grant?.canEditTiles === true || borrowed != null || boardGrant,
+      boardMoney,
+      canEditTiles: grant?.canEditTiles === true || borrowed != null || asBoardEditor,
       canEditGuides: grant?.canEditGuides === true || (borrowed != null && atLeast(borrowed.role, 'admin')),
       // Never. The owner seat is the one thing a borrowed grant must not confer, or an operator can
       // transfer a clan away from the person who owns it.
@@ -461,6 +479,16 @@ async function hasBoardGrantInClan(clanId: number, userId: number): Promise<bool
     )
     .limit(1);
   return !!row;
+}
+
+/** The board jobs this person was given on any of this clan's boards: 'editor', 'treasurer', or both. */
+async function boardJobsInClan(clanId: number, userId: number): Promise<Set<string>> {
+  const rows = await db
+    .selectDistinct({ role: eventEditors.role })
+    .from(eventEditors)
+    .innerJoin(events, eq(events.id, eventEditors.eventId))
+    .where(and(eq(eventEditors.userId, userId), eq(events.clanId, clanId)));
+  return new Set(rows.map((r) => r.role));
 }
 
 export async function verifyAdmin(): Promise<boolean> {

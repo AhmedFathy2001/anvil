@@ -2,7 +2,7 @@
 
 import { unpackCompletions, type PackedCompletion } from '@/lib/completionWire';
 import { raceGraph, raceFieldSize, raceRouteOpts } from '@/lib/raceRoutes';
-import { gapWatch, orderLinesBy, raceLines, raceStatCards } from '@/lib/raceSummary';
+import { gapWatch, orderLinesBy, raceGapWords, raceLines, raceStatCards } from '@/lib/raceSummary';
 import { isRaceHidden } from '@/lib/raceHideAhead';
 import { useRacePick } from '@/components/board/BranchingRaceBoard';
 import { RaceGapWatch, RaceSectionTitle, RaceStandings, RaceStatCardsRow, RaceUpNext } from '@/components/board/RaceEventSections';
@@ -773,6 +773,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
     const variant = raceFieldSize(teams.length);
     // The gold bar is the viewer's own race; looking at another team through the lens shows that
     // team's next tiles as a plain section instead.
+    // Nobody has a place while every team stands on the start line.
+    const raceMoving = raceLineList.some((l) => l.stepsDone > 0);
     const ownRace = raceViewer != null && (raceViewer === proofTeamId || myTeamIds.includes(raceViewer));
     return (
       <div>
@@ -794,12 +796,12 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
             <div className="min-w-0">
               <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">{solo ? 'Your race' : 'Your team'}: {me.team.name}</div>
               <div className="mt-1.5 flex items-baseline gap-2">
-                {!curtain && <span className="text-3xl font-bold leading-none tabular-nums">{ordinal(me.rank)}</span>}
-                {!curtain && <span className="text-sm text-text-muted">of {raceLineList.length}</span>}
+                {!curtain && raceMoving && <span className="text-3xl font-bold leading-none tabular-nums">{ordinal(me.rank)}</span>}
+                {!curtain && raceMoving && <span className="text-sm text-text-muted">of {raceLineList.length}</span>}
               </div>
               <div className="mt-2 text-sm text-foreground/90 tabular-nums">{me.stepsDone} of {steps} steps done</div>
               {!curtain && !me.finished && (
-                <div className="mt-0.5 text-xs text-text-muted">{me.behind === 0 ? (me.rank === 1 ? 'In the lead' : 'Level with the leader') : `${me.behind} behind the leader`}</div>
+                <div className="mt-0.5 text-xs text-text-muted">{raceGapWords(me, raceLineList.length, finished)}</div>
               )}
             </div>
             <div className="min-w-0">
@@ -881,7 +883,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
                   ranked={raceLineList.map((l) => ({ id: l.team.id, rank: l.rank }))}
                 />
               ) : (
-                <RaceStandings lines={raceLineList} steps={steps} labelOf={labelOf} hiddenTile={(id) => isRaceHidden(tileById.get(id) ?? {})} stepProgress={raceStepProgress} teamMvps={teamMvps} eventId={event.id} viewerTeamId={raceViewer} compact={variant === 'medium'} />
+                <RaceStandings lines={raceLineList} steps={steps} labelOf={labelOf} hiddenTile={(id) => isRaceHidden(tileById.get(id) ?? {})} stepProgress={raceStepProgress} teamMvps={teamMvps} eventId={event.id} viewerTeamId={raceViewer} compact={variant === 'medium'} ended={finished} />
               )}
               </EventStandings>
           </div>
@@ -901,8 +903,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
               pickError={racePick.pickError}
             />
           )}
-          {!curtain && <RaceStatCardsRow stacked cards={raceStatCards(raceG, raceLineList, raceViewer)} />}
-          {!curtain && <RaceGapWatch sentences={gapWatch(raceLineList, raceG)} />}
+          {!curtain && <RaceStatCardsRow stacked cards={raceStatCards(raceG, raceLineList, raceViewer, finished)} />}
+          {!curtain && !finished && <RaceGapWatch sentences={gapWatch(raceLineList, raceG)} />}
           </aside>
         </div>
 
@@ -917,7 +919,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   // finish a line on a grid.
   const myTeam = [proofTeamId, ...myTeamIds].map((id) => teams.find((t) => t.id === id)).find((t) => t != null);
   const myScore = myTeam ? scores.get(myTeam.id) : undefined;
-  const standing = myTeam ? teamStanding(teams, (id) => scores.get(id)?.score ?? 0, myTeam.id, pointsMode) : null;
+  const standing = myTeam ? teamStanding(teams, (id) => scores.get(id)?.score ?? 0, myTeam.id, pointsMode, finished) : null;
   let yourHeading: string | null = null;
   let yourTiles: YourTeamTile[] = [];
   if (myTeam && !finished) {
@@ -991,6 +993,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
         pointsMode={pointsMode}
         teamMvps={teamMvps}
         unranked={!!curtain}
+        ended={finished}
         teamLines={teamLines}
       />}
       </EventStandings>
@@ -1011,7 +1014,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
         <YourTeamBar
           label={solo ? 'Your board' : 'Your team'}
           teamName={myTeam.name}
-          rank={curtain || gameMode === 'elimination' ? null : standing.rank}
+          place={standing.place}
+          hidden={!!curtain || gameMode === 'elimination'}
           of={standing.of}
           noun={solo ? 'players' : 'teams'}
           // An elimination round has its own points; these are the whole event's.
@@ -1326,9 +1330,10 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
                   .slice(0, 2)
               }
               lensTeamId={lensTeamId}
+              ended={finished}
             />
           )}
-          {axes.shape === 'track' && raceTeams.length > 0 && (
+          {axes.shape === 'track' && !finished && raceTeams.length > 0 && (
             <RacePace teams={raceTeams} totalTiles={board.length} nextTileLabelFor={nextTileLabelFor} />
           )}
           </>

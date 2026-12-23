@@ -139,3 +139,34 @@ test('guides sit beside board authoring rather than replacing it', () => {
   // Every staff tier may read the guides page; writing is checked by the page itself.
   assert.equal(redirectFor('/admin/guides', moderator), allowed);
 });
+
+// ── Both board jobs, and competitions ──────────────────────────────────────────────────────
+test('someone given a board to edit AND its money reaches both, and nothing more', () => {
+  const both = { ...boardEditor, boardMoney: true };
+  assert.equal(redirectFor('/admin/events/12/tiles', both), allowed);
+  assert.equal(redirectFor('/admin/events/12/signups', both), allowed);
+  assert.equal(redirectFor('/admin/events/12/payouts', both), allowed);
+  assert.equal(redirectFor('/admin/events/12/settings', both), '/admin/events/12/tiles');
+  assert.equal(redirectFor('/admin/coffer', both), '/admin/events');
+  // Editing alone still buys no money tab.
+  assert.equal(redirectFor('/admin/events/12/payouts', boardEditor), '/admin/events/12/tiles');
+});
+
+test('a moderator who is a board treasurer reaches that money, not the clan ledger', () => {
+  const mod = { ...moderator, boardMoney: true };
+  assert.equal(redirectFor('/admin/events/12/payouts', mod), allowed);
+  assert.equal(redirectFor('/admin/events/12/settings', mod), '/admin/dashboard');
+  assert.equal(redirectFor('/admin/fees', mod), '/admin/dashboard');
+  assert.equal(redirectFor('/admin/events/12/payouts', moderator), '/admin/dashboard');
+});
+
+test('whoever may schedule a competition may run it', () => {
+  for (const who of [moderator, treasurer, modWhoAuthors, admin]) {
+    assert.equal(redirectFor('/admin/events/weekly/4', who), allowed, who.role);
+    assert.equal(redirectFor('/admin/events/weekly/4/settings', who), allowed, who.role);
+  }
+  // Board-scoped staff hold no competition job, and every route behind it refuses them.
+  assert.equal(redirectFor('/admin/events/weekly/4', { ...boardEditor, boardMoney: true }), '/admin/events');
+  assert.equal(redirectFor('/admin/events/weekly/4', { ...treasurer, treasurerScope: 'assigned' }), '/admin/events');
+  assert.equal(redirectFor('/admin/events/weekly/4', plainMember), '/');
+});
