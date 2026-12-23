@@ -1113,8 +1113,9 @@ export default async function EventScoreboardPage({
           lines={latestLines}
           feedHref={eventTabs.live ? `/events/${event.id}/live` : null}
           statsHref={eventTabs.stats ? `/events/${event.id}/stats` : null}
+          mvpTitle={isEventEnded(event) ? 'How it ended' : mvpToday ? 'Today' : 'So far'}
           mvps={[
-            ...(mvpToday ? [{ label: 'MVP of the day', name: mvpToday.name, score: mvpScore(mvpToday) }] : []),
+            ...(mvpToday && !isEventEnded(event) ? [{ label: 'MVP of the day', name: mvpToday.name, score: mvpScore(mvpToday) }] : []),
             ...(mvp ? [{ label: 'Event MVP', name: mvp.name, score: mvpScore(mvp) }] : []),
           ]}
         >

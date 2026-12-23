@@ -10,11 +10,10 @@ export function ordinal(n: number): string {
 }
 
 export interface TeamStanding {
-  /** 1 + the teams strictly ahead, so level teams share a place. */
-  rank: number;
+  /** "1st", or "Joint 1st" for level teams. Null while nobody has scored: that is no place at all. */
+  place: string | null;
   of: number;
-  /** Null before anyone has scored: a gap between zeros is noise. */
-  gap: string | null;
+  gap: string;
 }
 
 export function teamStanding(
@@ -22,24 +21,28 @@ export function teamStanding(
   scoreOf: (teamId: number) => number,
   teamId: number,
   pointsMode: boolean,
+  /** The event is over: say how it finished, not how it is going. */
+  ended = false,
 ): TeamStanding | null {
   if (!teams.some((t) => t.id === teamId)) return null;
   const mine = scoreOf(teamId);
   const others = teams.filter((t) => t.id !== teamId);
   const ahead = others.filter((t) => scoreOf(t.id) > mine);
   const top = Math.max(mine, ...others.map((t) => scoreOf(t.id)));
-  let gap: string | null = null;
-  if (top > 0) {
-    if (ahead.length === 0) {
-      const level = others.find((t) => scoreOf(t.id) === mine);
-      gap = level ? `Level with ${level.name}` : 'In the lead';
-    } else {
-      // The team directly above: the smallest score that still beats ours.
-      const above = ahead.reduce((a, b) => (scoreOf(b.id) < scoreOf(a.id) ? b : a));
-      gap = `${scoreOf(above.id) - mine}${pointsMode ? ' pts' : ''} behind ${above.name}`;
-    }
+  if (top <= 0) return { place: null, of: teams.length, gap: ended ? 'Nobody scored' : 'Nobody has scored yet' };
+  const level = others.filter((t) => scoreOf(t.id) === mine);
+  const place = `${level.length > 0 ? 'Joint ' : ''}${ordinal(ahead.length + 1)}`;
+  let gap: string;
+  if (ahead.length === 0) {
+    if (level.length === 0) gap = ended ? 'Finished first' : 'In the lead';
+    else gap = `${ended ? 'Finished level' : 'Level'} with ${level.length === 1 ? level[0].name : `${level.length} others`}`;
+  } else {
+    // The team directly above: the smallest score that still beats ours.
+    const above = ahead.reduce((a, b) => (scoreOf(b.id) < scoreOf(a.id) ? b : a));
+    const by = `${scoreOf(above.id) - mine}${pointsMode ? ' pts' : ''} behind ${above.name}`;
+    gap = ended ? `Finished ${by}` : by;
   }
-  return { rank: ahead.length + 1, of: teams.length, gap };
+  return { place, of: teams.length, gap };
 }
 
 export interface TileProgress {

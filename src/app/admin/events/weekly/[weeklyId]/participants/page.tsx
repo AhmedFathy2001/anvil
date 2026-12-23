@@ -5,7 +5,7 @@ import { requireClan } from '@/lib/clanContext';
 import { getWeeklyRow, getWeeklyStandings } from '@/lib/weeklyWorkspace';
 import WeeklyRosterClient from '../WeeklyRosterClient';
 import WeeklyFeesPanel from '../WeeklyFeesPanel';
-import { verifyUser } from '@/lib/auth';
+import { verifyFeeCollector, verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
 import { weeklyStartingStatsFor } from '@/lib/startingStats';
 import { idParam } from '@/lib/routeIds';
@@ -24,10 +24,11 @@ export default async function WeeklyParticipantsPage({ params }: { params: Promi
   const standings = await getWeeklyStandings(id);
   const startingStats = weeklyStartingStatsFor(comp, standings.map((s) => ({ id: s.participantId, baselineValue: s.baselineValue, lastUpdated: s.lastUpdated })));
 
-  const session = await verifyUser();
+  // Rank alone does not say who handles money: a moderator ties with a treasurer (lib/auth verifyFeeCollector).
+  const [session, collector] = await Promise.all([verifyUser(), verifyFeeCollector()]);
   return (
     <>
-      <WeeklyFeesPanel competitionId={id} canCollect={atLeast(session?.role, 'treasurer')} canConfirm={atLeast(session?.role, 'admin')} />
+      <WeeklyFeesPanel competitionId={id} canCollect={!!collector} canConfirm={atLeast(session?.role, 'admin')} />
       <WeeklyRosterClient competitionId={id} type={competitionStat(comp)?.type ?? 'boss'} standings={standings} startingStats={startingStats} mode="participants" includeGuests={guestMode(comp.includeGuests)} selectedOnly={comp.hostEntrants === 'selected'} />
     </>
   );

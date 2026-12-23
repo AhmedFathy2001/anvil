@@ -13,7 +13,7 @@ import ClanLink from '@/components/ClanLink';
 import { surveyQuestions } from '@/db/schema';
 import { and } from 'drizzle-orm';
 import { toQuestionView } from '@/lib/survey';
-import { holdsModeratorTier } from '@/lib/clanRoles';
+import { atLeast, holdsModeratorTier } from '@/lib/clanRoles';
 import { pendingRequests } from '@/lib/guestAdmission';
 import JoinRequests from '../../../people/JoinRequests';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
@@ -32,6 +32,8 @@ export default async function EventSignupsPage({
   // Clan staff, or whoever runs THIS board's money — the fees they were granted live on this tab.
   const session = (await verifyAdminOrModerator()) ?? (await verifyEventTreasurer(id));
   if (!session) redirect(await clanHref('/admin'));
+  // The fee buttons go with this board's money, which a moderator or board editor may also hold.
+  const runsMoney = !atLeast(session.role, 'admin') && !!(await verifyEventTreasurer(id));
 
   // Settings are per clan, so the clan has to be resolved before anything reads one.
   const clan = await requireClan();
@@ -74,7 +76,7 @@ export default async function EventSignupsPage({
 
       <SignupsClient
         event={clientEvent(event)}
-        viewerRole={session.role}
+        viewerRole={runsMoney ? 'treasurer' : session.role}
         viewerId={session.userId}
         confirmationsRequired={confirmationsRequired}
         signupQuestions={signupQuestions}

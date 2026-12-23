@@ -32,6 +32,7 @@ export default function EventLatest({
   feedHref,
   statsHref,
   mvps,
+  mvpTitle,
   children,
 }: {
   lines: LatestLine[];
@@ -39,6 +40,8 @@ export default function EventLatest({
   feedHref: string | null;
   statsHref: string | null;
   mvps: LatestMvp[];
+  /** What the MVP card covers: "Today", "So far", or how it ended. */
+  mvpTitle: string;
   /** The full moments list, for viewers with no Feed & chat tab to open. */
   children?: ReactNode;
 }) {
@@ -69,13 +72,13 @@ export default function EventLatest({
         </section>
       )}
       {aside && (
-        <aside aria-label="Today" className="min-w-0 rounded-2xl border border-card-border bg-card-bg p-4 sm:p-5">
-          <h2 className="text-[15px] font-bold">Today</h2>
+        <aside aria-label={mvpTitle} className="min-w-0 rounded-2xl border border-card-border bg-card-bg p-4 sm:p-5">
+          <h2 className="text-[15px] font-bold">{mvpTitle}</h2>
           {mvps.map((m) => (
             <div key={m.label} className="mt-3 flex items-baseline justify-between gap-3 text-sm">
               <span className="text-text-muted">{m.label}</span>
               <span className="min-w-0 truncate text-right">
-                <b>{m.name}</b> <span className="text-text-muted">· {m.score}</span>
+                <b>{m.name}</b> <span className="ml-1 text-text-muted">{m.score}</span>
               </span>
             </div>
           ))}

@@ -196,7 +196,9 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
       {icon && (
         <div className={cn(
           'flex-shrink-0',
-          size <= 3 ? 'w-10 h-10 sm:w-14 sm:h-14' : size <= 5 ? 'w-5 h-5 sm:w-10 sm:h-10' : 'w-5 h-5 sm:w-7 sm:h-7',
+          size <= 3 ? 'w-10 h-10 sm:w-14 sm:h-14' : size <= 5 ? 'w-5 h-5 sm:w-10 sm:h-10' : 'w-6 h-6 sm:w-7 sm:h-7',
+          // The count sits along the bottom of the cell; on a phone lift the picture clear of it.
+          size >= 6 && !isCompleted && ((isDrop && progress) || (statProgress && statProgress.goal > 0)) && 'max-sm:-translate-y-1.5',
         )}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -204,7 +206,7 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
             alt=""
             className={cn(
               'w-full h-full object-contain drop-shadow-md',
-              isCompleted ? 'opacity-100' : 'opacity-60',
+              isCompleted ? 'opacity-100' : size >= 6 ? 'opacity-90 sm:opacity-60' : 'opacity-60',
             )}
             loading="lazy"
           />
@@ -218,6 +220,9 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
           // A word too long for the tile breaks with a hyphen ("Void-waker"), not bare mid-word.
           'leading-tight font-medium px-0.5 max-sm:line-clamp-2 max-sm:[overflow-wrap:anywhere] max-sm:[hyphens:auto]',
           icon ? 'mt-0.5' : '',
+          // Six or more across on a phone: the cell has room for the picture or a cut-off name, not both.
+          // The name is still read out, and on the tile's own card one tap away.
+          icon && size >= 6 ? 'max-sm:sr-only' : '',
           // Phones: the count under the name is 12px now; lift the name clear of it.
           !combo && !isCompleted && ((isDrop && progress) || (statProgress && statProgress.goal > 0)) ? 'max-sm:mb-3.5' : '',
           // A combo: two lines at most, lifted clear of its bar (and its parts line where shown).

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { raceGraph, teamRoute } from '../src/lib/raceRoutes.ts';
-import { gapWatch, panelSteps, raceFeed, raceFirsts, raceLines, raceStatCards, raceSummaryLine } from '../src/lib/raceSummary.ts';
+import { gapWatch, panelSteps, raceFeed, raceFirsts, raceGapWords, raceLines, raceStatCards, raceSummaryLine } from '../src/lib/raceSummary.ts';
 
 // start(10) -> junction 20 (from 10 and 11) -> 30 | 31 -> 40
 const tiles = [
@@ -57,11 +57,22 @@ test('panel steps: numbered, lanes only where a step has several, phases and cro
 test('stat cards: leader, your team, busiest road, pace', () => {
   const cards = raceStatCards(g, lines, 2);
   assert.equal(cards.leader!.name, 'Iron Lads');
-  assert.equal(cards.leader!.line, '3 of 4 · on road B');
-  assert.deepEqual(cards.you, { line: '2nd · 1 of 4', sub: '2 behind' });
+  assert.equal(cards.leader!.line, '3 of 4, on road B');
+  assert.deepEqual(cards.you, { line: '2nd, 1 of 4', sub: '2 behind the leader' });
   assert.ok(cards.busiest!.sub.endsWith('of 3 teams went this way'));
   assert.equal(cards.pace!.line, '1 tile / 2h');
   assert.equal(cards.pace!.sub, 'leader finishes in ~2h');
+});
+
+test('level on steps is only the lead for the team that got there first', () => {
+  const at = (rank: number, behind: number, stepsDone = 2) => ({ rank, behind, stepsDone, finished: false });
+  assert.equal(raceGapWords(at(1, 0), 4), 'In the lead');
+  assert.equal(raceGapWords(at(3, 0), 4), 'Level with the leader, who got there first');
+  assert.equal(raceGapWords(at(2, 1), 4), '1 behind the leader');
+  assert.equal(raceGapWords(at(1, 0, 0), 4), 'Nobody has moved yet');
+  assert.equal(raceGapWords(at(1, 0), 4, true), 'Finished first');
+  assert.equal(raceGapWords(at(2, 3), 4, true), '3 behind at the end');
+  assert.equal(raceGapWords({ ...at(1, 0), finished: true }, 4, true), 'Finished');
 });
 
 test('gap watch speaks plainly', () => {
@@ -141,4 +152,11 @@ test('one vocabulary: chart buckets match the columns, nodes show names not numb
   assert.equal(tileInitials('Twisted bow'), 'TB');
   assert.equal(tileInitials('Zulrah'), 'ZU');
   assert.equal(shortLabel('Abyssal whip from the Abyssal demon'), 'Abyssal whip from the…');
+});
+
+test('teams still on the start line share a place, and nobody leads', () => {
+  const cards = raceStatCards(g, raceLines(g, teams, []), 2);
+  assert.equal(cards.leader, null);
+  assert.deepEqual(cards.you, { line: '0 of 4', sub: 'Nobody has moved yet' });
+  assert.deepEqual(rankRaceTeams(g, teams, []).map((r) => r.rank), teams.map(() => 1));
 });

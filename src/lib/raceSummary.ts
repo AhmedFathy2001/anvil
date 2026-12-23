@@ -91,6 +91,19 @@ export function raceLines(
   });
 }
 
+/**
+ * How far a team is from the front, in words. Teams on the same step are ranked by who got there
+ * first, so "0 behind" is only the lead for the team ranked first; for the rest it is level.
+ */
+export function raceGapWords(me: { rank: number; behind: number; finished: boolean; stepsDone: number }, entrants: number, ended = false): string {
+  if (me.finished) return 'Finished';
+  if (entrants <= 1) return ended ? 'Race over' : 'On your own';
+  if (me.behind > 0) return `${me.behind} behind ${ended ? 'at the end' : 'the leader'}`;
+  if (me.stepsDone === 0) return ended ? 'Nobody moved' : 'Nobody has moved yet';
+  if (me.rank === 1) return ended ? 'Finished first' : 'In the lead';
+  return `${ended ? 'Finished level' : 'Level'} with the leader, who got there first`;
+}
+
 export interface RaceStatCards {
   leader: { name: string; color: string; line: string } | null;
   you: { line: string; sub: string } | null;
@@ -99,21 +112,23 @@ export interface RaceStatCards {
 }
 
 /** The four cards over the race track. */
-export function raceStatCards(graph: RaceGraph, lines: RaceTeamLine[], viewerTeamId: number | null): RaceStatCards {
+export function raceStatCards(graph: RaceGraph, lines: RaceTeamLine[], viewerTeamId: number | null, ended = false): RaceStatCards {
   const steps = graph.lastStep + 1;
   const lead = lines[0];
-  const leader = lead
+  // Nobody leads, and nobody has a place, while every team stands on the start line.
+  const moving = lines.some((l) => l.stepsDone > 0);
+  const leader = lead && moving
     ? {
         name: lead.team.name,
         color: lead.team.color,
-        line: lead.finished ? 'Finished' : `${lead.stepsDone} of ${steps}${lead.road ? ` · on road ${lead.road}` : ''}`,
+        line: lead.finished ? 'Finished' : `${lead.stepsDone} of ${steps}${lead.road ? `, on road ${lead.road}` : ''}`,
       }
     : null;
   const me = viewerTeamId != null ? lines.find((l) => l.team.id === viewerTeamId) : undefined;
   const you = me
     ? {
-        line: `${ordinal(me.rank)} · ${me.stepsDone} of ${steps}`,
-        sub: me.finished ? 'Finished' : me.behind === 0 ? (lines.length > 1 ? 'In the lead' : 'On your own') : `${me.behind} behind`,
+        line: `${moving ? `${ordinal(me.rank)}, ` : ''}${me.stepsDone} of ${steps}`,
+        sub: raceGapWords(me, lines.length, ended),
       }
     : null;
   // The link most teams travelled.

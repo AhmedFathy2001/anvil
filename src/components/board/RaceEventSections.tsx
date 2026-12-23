@@ -57,6 +57,7 @@ export function RaceStandings({
   eventId,
   viewerTeamId,
   compact = false,
+  ended = false,
 }: {
   lines: RaceTeamLine[];
   steps: number;
@@ -69,6 +70,8 @@ export function RaceStandings({
   eventId: number;
   viewerTeamId: number | null;
   compact?: boolean;
+  /** The race is over: the front team finished first, it is not "leading". */
+  ended?: boolean;
 }) {
   if (!lines.length) return <p className="text-sm text-text-muted">No teams yet.</p>;
   if (compact) {
@@ -108,7 +111,7 @@ export function RaceStandings({
               <div className="text-right shrink-0">
                 <span className="text-2xl font-bold text-gold tabular-nums">{l.finished ? '🏁' : l.stepsDone}</span>
                 <span className="text-text-muted text-sm">/{steps}</span>
-                <p className="text-xs text-text-muted">{l.finished ? 'finished' : l.behind === 0 ? (lines.length > 1 ? 'leading' : '') : `${l.behind} behind`}</p>
+                <p className="text-xs text-text-muted">{l.finished ? 'finished' : l.behind > 0 ? `${l.behind} behind` : lines.length < 2 || l.stepsDone === 0 ? '' : l.rank > 1 ? 'level, got there later' : ended ? 'finished first' : 'leading'}</p>
               </div>
             </div>
             <div className="w-full bg-brown-dark rounded-full h-2.5 overflow-hidden">

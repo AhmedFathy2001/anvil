@@ -13,6 +13,7 @@ import ClanLink from '@/components/ClanLink';
 import { CompetitionTabs } from '@/components/weekly/CompetitionFeed';
 import { weeklyStaffTabs } from '@/lib/weeklyStaffTabs';
 import { verifyUser } from '@/lib/auth';
+import { redirectFor } from '@/lib/adminAccess';
 import { creatorAway } from '@/lib/creatorGuard';
 import { idParam } from '@/lib/routeIds';
 
@@ -63,7 +64,10 @@ export default async function WeeklyLayout({
   const rail = weeklyRailGroups({ weeklyId: id, stage, counts, mode: comp.mode, hunt: hunt ? { hasStat: huntHasStat } : undefined });
   // ONE TAB BAR, as an event has: the players' Standings and Feed, then the staff's pages
   // (lib/weeklyStaffTabs). It replaces the workspace's own sidebar and its "Player view" link.
-  const staffTabs = await weeklyStaffTabs(id, await verifyUser());
+  const session = await verifyUser();
+  const staffTabs = await weeklyStaffTabs(id, session);
+  // The events list is not every moderator's to open; their way back is the schedule.
+  const canOpenEvents = redirectFor('/admin/events', session) === null;
 
   return (
     <div className="lg:flex lg:gap-6">
@@ -71,10 +75,10 @@ export default async function WeeklyLayout({
       {!staffTabs && <RailHere title={comp.title} note={stage === 'wrap' ? 'ended' : stage === 'run' ? 'live' : 'upcoming'} groups={rail} />}
       <div className="flex-1 min-w-0">
       <ClanLink
-        href="/admin/events"
+        href={canOpenEvents ? '/admin/events' : '/admin/schedule'}
         className="inline-flex items-center gap-1 text-text-muted text-sm hover:text-gold transition-colors mb-4"
       >
-        &larr; All events
+        &larr; {canOpenEvents ? 'All events' : 'Schedule'}
       </ClanLink>
 
       <div className="flex items-start justify-between gap-3 flex-wrap mb-2">

@@ -5,7 +5,7 @@ import { CARD_W, FAINT, GOLD, GREEN, LATER, PROGRESS, SOFT, clip, compactStandin
 export { compactStandings, STANDINGS_INLINE_MAX } from './sections';
 import { type Board, type BoardContext, type BoardState, type BoardTile, TILE_PROGRESS_VIEW, pinAction, raceModel, racePayload, trackingLines } from './boardUi';
 import { ROADS_OPEN_NOTE, frontOpen, roadOf, type RaceGraph, type TeamRoute } from '@/lib/raceRoutes';
-import { ordinal, raceLines } from '@/lib/raceSummary';
+import { ordinal, raceGapWords, raceLines } from '@/lib/raceSummary';
 
 // A tile race on the plugin's Clan tab, the way a player reads it at a glance: where am I (state,
 // rank, a bar of steps), the one thing to do next, the road ahead as a vertical track, and the
@@ -126,7 +126,7 @@ export function whereCard(x: Pick<Ctx, 'graph' | 'route' | 'race' | 'board'>): N
       : '';
     line = muted(`${r.steps} steps to the finish${lead}`, { wrap: CARD_W });
   } else {
-    const words = r.finished ? 'Finished the race' : behind === 0 ? (r.entrants > 1 ? 'In the lead' : 'On your own') : `${behind} behind the leader`;
+    const words = r.finished ? 'Finished the race' : raceGapWords({ rank: r.rank ?? 1, behind, finished: false, stepsDone: done }, r.entrants);
     line = row(cur != null && hasRoads(x.graph, cur) && !r.finished ? roadChip(roadOf(x.graph, cur)) : undefined, muted(words), undefined, { gap: 6 });
   }
   return section([

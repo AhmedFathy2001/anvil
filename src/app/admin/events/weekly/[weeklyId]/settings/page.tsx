@@ -11,7 +11,7 @@ import { notFound } from 'next/navigation';
 
 import { requireClan } from '@/lib/clanContext';
 import { getWeeklyRow } from '@/lib/weeklyWorkspace';
-import { verifyUser } from '@/lib/auth';
+import { verifyFeeCollector, verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
 import WeeklySettingsPanel, { WeeklyGamePanel } from '../WeeklySettingsPanel';
 import { WeeklyPingPanel } from '@/components/weekly/CompetitionPingFields';
@@ -44,7 +44,8 @@ export default async function WeeklySettingsPage({ params }: { params: Promise<{
 
   // An item hunt has two settings of its own: how it ends, and who confirms its drops.
   const hunt = comp.type === 'hunt' ? parseHunt(comp.hunt) : null;
-  const session = await verifyUser();
+  // Rank alone does not say who handles money: a moderator ties with a treasurer (lib/auth verifyFeeCollector).
+  const [session, collector] = await Promise.all([verifyUser(), verifyFeeCollector()]);
   const repeat = await getWeeklyRepeat(clan.id, comp.id);
   // "Paid in" is only offered where the clan keeps a Hardcore Worlds coffer; then both pots' balances.
   const hcwCoffer = (await getSetting(clan.id, HCW_COFFER_SETTING_KEY)) === '1';
@@ -62,7 +63,7 @@ export default async function WeeklySettingsPage({ params }: { params: Promise<{
     {competitionNotStarted(comp) && (
       <WeeklyTargetPanel competitionId={comp.id} type={comp.type} metric={comp.metric} hunt={hunt ? huntFormFromConfig(hunt) : null} />
     )}
-    <WeeklySignupPanel competitionId={comp.id} selfSignup={comp.selfSignup} entryFee={comp.entryFee} feesToPrizes={comp.feesToPrizes} feeGatesPrize={comp.feeGatesPrize} ended={comp.status === 'completed'} canSetFee={atLeast(session?.role, 'treasurer')} />
+    <WeeklySignupPanel competitionId={comp.id} selfSignup={comp.selfSignup} entryFee={comp.entryFee} feesToPrizes={comp.feesToPrizes} feeGatesPrize={comp.feeGatesPrize} ended={comp.status === 'completed'} canSetFee={!!collector} />
     {hunt && (
       <HuntSettingsPanel
         competitionId={comp.id}
@@ -91,7 +92,7 @@ export default async function WeeklySettingsPage({ params }: { params: Promise<{
       prizeCurrency={comp.prizeCurrency}
       beforeStart={beforeStart}
       pots={pots}
-      canSetCurrency={atLeast(session?.role, 'treasurer')}
+      canSetCurrency={!!collector}
       settled={Boolean(comp.prizesSettledAt)}
     />
     <WeeklyPingPanel competitionId={comp.id} initial={{ roleId: comp.pingRoleId ?? '', onStart: comp.pingOnStart, onEnd: comp.pingOnEnd }} />

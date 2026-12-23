@@ -33,11 +33,10 @@ export default function EventTabNav({ eventId, tilesOnly = false, moneyOnly = fa
   // pathname comparison never matches and no tab ever looks active.
   const pathname = useClanRelativePath();
   const base = `/admin/events/${eventId}`;
-  const visible = tilesOnly
-    ? TABS.filter((t) => t.slug === 'tiles')
-    : moneyOnly
-      ? TABS.filter((t) => t.slug === 'signups' || t.slug === 'payouts')
-      : TABS;
+  // Both: one person given the board's tiles and its money.
+  const visible = tilesOnly || moneyOnly
+    ? TABS.filter((t) => (tilesOnly && t.slug === 'tiles') || (moneyOnly && (t.slug === 'signups' || t.slug === 'payouts')))
+    : TABS;
   const tabs = visible.map((t) =>
     t.slug === 'tiles' ? { ...t, label: taskNounPlural } : t,
   );

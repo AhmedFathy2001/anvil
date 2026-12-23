@@ -57,6 +57,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     editorScope: session.editorScope,
     canEditGuides: session.canEditGuides,
     treasurerScope: session.treasurerScope,
+    boardMoney: session.boardMoney,
   };
   const target = adminGateTarget(proven, access);
   if (target) redirect(href(target));

@@ -100,7 +100,7 @@ export default function LineWatch({
   return (
     <div className="mt-5 rounded-xl border border-card-border bg-card-bg p-4">
       <h3 className="flex flex-wrap items-baseline gap-2 text-sm font-bold">
-        Line watch
+        {ended ? 'Lines' : 'Line watch'}
         <span className="text-xs font-normal text-text-muted">
           {totalLines === 0 ? (ended ? 'nobody finished a line' : 'no lines claimed yet') : `${totalLines} line${totalLines === 1 ? '' : 's'} claimed`}
         </span>

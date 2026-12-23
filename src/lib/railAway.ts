@@ -50,6 +50,8 @@ export async function railAwayFor(
     role: grant?.role ?? 'member',
     editorScope: grant?.editorScope ?? 'all',
     treasurerScope: grant?.treasurerScope ?? 'all',
+    // That clan's boards, not this one's; the rail lists no board tabs, so it is not looked up.
+    boardMoney: false,
     canEditTiles: grant?.canEditTiles === true,
     canEditGuides: grant?.canEditGuides === true,
     isOwner: grant?.isOwner === true,

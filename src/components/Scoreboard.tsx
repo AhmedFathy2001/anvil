@@ -24,6 +24,8 @@ interface ScoreboardProps {
   teamMvps?: Record<number, TeamMvp | null>;
   /** Hidden standings: the cards are the viewer's own team(s), not a ranking — no medals, no #n. */
   unranked?: boolean;
+  /** The event is over: the top team won, it is not "leading". */
+  ended?: boolean;
   /** A game mode's own line per team ("3 of 5 ships afloat, 4 hits"). */
   teamLines?: Record<number, string>;
 }
@@ -32,7 +34,7 @@ const ZERO: TeamScore = { teamId: 0, boardScore: 0, bonusScore: 0, score: 0, tot
 
 const MEDALS = ['🥇', '🥈', '🥉'];
 
-export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam, pointsMode, teamMvps, unranked = false, teamLines }: ScoreboardProps) {
+export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam, pointsMode, teamMvps, unranked = false, ended = false, teamLines }: ScoreboardProps) {
   const scoreOf = (teamId: number) => scores.get(teamId) ?? ZERO;
   // Rank on total earned, mission bonus included — it's points the team actually holds.
   const sortedTeams = [...teams].sort((a, b) => scoreOf(b.id).score - scoreOf(a.id).score);
@@ -62,8 +64,12 @@ export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam,
             ? null
             : above === null
               ? shares
-                ? 'level at the top'
-                : 'leading'
+                ? ended
+                  ? 'finished level at the top'
+                  : 'level at the top'
+                : ended
+                  ? 'finished first'
+                  : 'leading'
               : gap > 0
                 ? `${gap}${pointsMode ? ' pts' : ''} behind ${above.name}`
                 : `level with ${above.name}`;

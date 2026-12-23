@@ -93,7 +93,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     ];
     return {
       label,
-      role: isBoardTreasurer ? 'board treasurer' : isScopedEditor && isGuideWriter ? 'board & guide editor' : isScopedEditor ? 'board editor' : 'guide editor',
+      role: isBoardTreasurer ? 'board treasurer' : isScopedEditor && session.boardMoney ? 'board editor & treasurer' : isScopedEditor && isGuideWriter ? 'board & guide editor' : isScopedEditor ? 'board editor' : 'guide editor',
       items,
     };
   }
@@ -127,7 +127,12 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     isAdmin ? getSetupStatus(clan.id) : Promise.resolve(null),
     !isAdmin && !creator ? canPayForPlan(clan.id, session.userId) : Promise.resolve(false),
     isModerator && !creator ? waitingCount(clan.id) : Promise.resolve(0),
-    canManageEvents ? runningEvents(clan.id) : Promise.resolve([]),
+    // A moderator without authoring runs the competitions, so those are the ones listed for them.
+    canManageEvents
+      ? runningEvents(clan.id)
+      : isModerator
+        ? runningEvents(clan.id).then((rows) => rows.filter((r) => redirectFor(r.href, access) === null))
+        : Promise.resolve([]),
   ]);
 
   const flagged = flaggedBoards.reduce((n, x) => n + x.count, 0);

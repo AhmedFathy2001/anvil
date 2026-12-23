@@ -95,7 +95,8 @@ test('at the start fork: Not started, every road open, the road ahead unknown, y
   const main = page.panes!.main;
   const s = texts(main);
   assert.ok(s.includes('Not started'));
-  assert.ok(s.includes('189th of 201'));
+  // 110 teams have started; everyone still at the start shares the place after them.
+  assert.ok(s.includes('111th of 201'));
   assert.ok(s.some((x) => x.includes('Lab~Field146 already finished')));
   assert.ok(s.includes('Get any one of these. The first you finish picks your road.'));
   for (const name of ['Kill 5 bosses', 'One haul worth 1m+', 'Vorkath under 2:00']) assert.ok(s.includes(name), name);

@@ -394,7 +394,9 @@ export function rankRaceTeams(
   rows.sort((a, b) => cmp(a, b) || a.name.localeCompare(b.name) || a.teamId - b.teamId);
   const out: RaceStanding[] = [];
   rows.forEach((r, i) => {
-    const rank = i > 0 && cmp(rows[i - 1], r) === 0 ? out[i - 1].rank : i + 1;
+    // Not `=== 0`: two teams with no finish yet compare Infinity to Infinity, which is NaN, and were
+    // numbered 1st, 2nd, 3rd by name while all of them stood on the start line.
+    const rank = i > 0 && !cmp(rows[i - 1], r) ? out[i - 1].rank : i + 1;
     out.push({ teamId: r.teamId, stepsDone: r.stepsDone, finished: r.finished, reachedAt: r.reachedAt, rank });
   });
   return out;
