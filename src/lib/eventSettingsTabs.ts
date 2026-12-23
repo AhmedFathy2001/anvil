@@ -162,7 +162,7 @@ export function tabHref(eventId: number, tab: SettingsTab, kind?: Pick<SettingsK
 export const BOARD_RULES_ANCHORS: ReadonlySet<string> = new Set([
   'tab-mode', 'tab-board', 'tab-rules', 'tab-staff',
   'race-rules', 'month-end', 'game-mode', 'reveal', 'opening', 'tier-bonus', 'standings', 'worlds',
-  'rulebook', 'missions', 'start-proof', 'staff', 'board-owner', 'territory-regions',
+  'rulebook', 'start-proof', 'staff', 'board-owner', 'territory-regions',
 ]);
 
 /** One setting, by its anchor: `/admin/events/7/settings#look`, or in the Board & rules drawer. */

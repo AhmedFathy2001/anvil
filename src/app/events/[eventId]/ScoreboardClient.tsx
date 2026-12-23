@@ -1123,7 +1123,9 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
     ...staffJobs,
   ];
   const leader = !myTeam && !curtain ? leaderOf(teams, (id) => scores.get(id)?.score ?? 0, solo ? 'players' : 'teams', finished) : null;
-  const scoreWords = (score: number, total: number) => `${score.toLocaleString()} of ${total.toLocaleString()} ${pointsMode ? 'points' : 'tiles'}`;
+  // Bonus points can carry a team past the board's own total, and "50 of 49" reads as a mistake.
+  const scoreWords = (score: number, total: number) =>
+    `${score.toLocaleString()}${score > total ? '' : ` of ${total.toLocaleString()}`} ${pointsMode ? 'points' : 'tiles'}`;
 
   // One standings per page. Battleship places it among its own cards; elimination, territory and
   // snakes rank by their own rules, so theirs is the one shown.
@@ -1178,6 +1180,59 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   };
   const showXpGained = statTiles.some((t) => t.statType === 'skill' && t.statBasis !== 'milestone') && teamGains.length > 0;
   // Territory's gold bar and the snakes turn card already are the viewer's own team bar.
+  // Missions sit ABOVE the board and outside it: they're the thing that just dropped, and they expire.
+  // Their points are a BONUS, added to a team's score but never to the board total, so announcing one
+  // mid-event can't move the denominator under everyone at once (see lib/boardScoring). A game mode
+  // hides the tile list, so there they stand on their own above the map; otherwise nobody saw them.
+  const missionsBlock = (missions.length > 0 || lockedMissions.length > 0) && (
+    <div className="mb-4">
+      <h3 className="text-sm font-bold mb-2 flex items-center gap-2">
+        <span className="w-1 h-4 bg-gold rounded-full" />
+        Missions
+        <span className="text-xs font-normal text-text-muted">
+          Bonus points, on top of the board total
+        </span>
+      </h3>
+      <div {...missionNav} className="rounded-xl border border-gold/25 bg-gold/5 divide-y divide-gold/15 overflow-hidden">
+        {lockedMissions.map((m) => (
+          <div key={`locked-${m.id}`} className="w-full px-3 py-2.5 flex items-center gap-3 opacity-70">
+                                <span className="flex-1 min-w-0 text-sm font-medium truncate text-text-muted">{m.label}</span>
+            <TileStateChip view={{ kind: 'locked', label: 'Locked', detail: 'Not announced yet' }} withDetail className="shrink-0" />
+          </div>
+        ))}
+        {missions.map((m) => {
+          // The shared tile-state look (lib/tileState): Live (time left) / Done / Closed / Expired. Behind the
+          // curtain `teams` is the viewer's own, so another team's claim reads "Closed" with no name.
+          const doneRow = completions.find((c) => c.tileId === m.id && (lensTeamId == null || c.teamId === lensTeamId));
+          const anyRow = completions.find((c) => c.tileId === m.id);
+          const teamName = (id: number) => teams.find((t) => t.id === id)?.name ?? null;
+          const view = missionTileState(
+            { revealedAt: m.revealedAt, closedAt: m.closedAt, expiryHours: parseTileMissionRules(m.rules ?? null).expiryHours },
+            { done: !!doneRow, doneBy: doneRow ? teamName(doneRow.teamId) : null, claimedBy: !doneRow && anyRow ? teamName(anyRow.teamId) : null, claimed: !doneRow && !!anyRow },
+          );
+          const faded = view.kind === 'expired' || view.kind === 'closed';
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setSelectedTileId(m.id)}
+              className={`w-full text-left px-3 py-2.5 flex items-center gap-3 hover:bg-gold/10 transition-colors ${faded ? 'opacity-60 grayscale' : ''}`}
+            >
+                                    <span className={`flex-1 min-w-0 text-sm font-medium truncate ${view.kind === 'done' ? 'text-gold' : faded ? 'text-text-muted' : 'text-foreground'}`}>
+                {m.label}
+              </span>
+              <TileStateChip view={view} withDetail className="shrink-0" />
+              {pointsMode && m.points != null && (
+                <span className="text-xs shrink-0 rounded px-1.5 py-0.5 bg-purple-500/20 text-purple-200 border border-purple-400/30">
+                  {m.points} pts
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
   const modeHasTeamBar = gameMode === 'territory' || gameMode === 'snakes';
 
   // A points board is a list already, and a timed one has its own; a grid and a snakes track gain the view.
@@ -1221,6 +1276,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
       ) : null}
       {hasRules && !finished && <HowItCounts lines={howItCounts({ points: pointsMode, rules: eventRules, solo })} />}
       {planPanel}
+      {hideTileList && missionsBlock}
       {gameMode && <GameModeBoard eventId={event.id} mode={gameMode} frame={modeFrame} />}
       {draftLink && <div className="mb-6">{draftLink}</div>}
 
@@ -1387,59 +1443,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
               </ul>
             </div>
           )}
-          {/* Missions sit ABOVE the board and outside it: they're the thing that just dropped, and
-              they expire. Their points are a BONUS — added to a team's score but never to the board
-              total, so announcing one mid-event can't move the denominator under everyone at once
-              (see lib/boardScoring). Interleaving them with the ordinary tiles buried the urgency. */}
-          {(missions.length > 0 || lockedMissions.length > 0) && (
-            <div className="mb-4">
-              <h3 className="text-sm font-bold mb-2 flex items-center gap-2">
-                <span className="w-1 h-4 bg-gold rounded-full" />
-                Missions
-                <span className="text-xs font-normal text-text-muted">
-                  Bonus points, on top of the board total
-                </span>
-              </h3>
-              <div {...missionNav} className="rounded-xl border border-gold/25 bg-gold/5 divide-y divide-gold/15 overflow-hidden">
-                {lockedMissions.map((m) => (
-                  <div key={`locked-${m.id}`} className="w-full px-3 py-2.5 flex items-center gap-3 opacity-70">
-                                        <span className="flex-1 min-w-0 text-sm font-medium truncate text-text-muted">{m.label}</span>
-                    <TileStateChip view={{ kind: 'locked', label: 'Locked', detail: 'Not announced yet' }} withDetail className="shrink-0" />
-                  </div>
-                ))}
-                {missions.map((m) => {
-                  // The shared tile-state look (lib/tileState): Live (time left) / Done / Closed / Expired. Behind the
-                  // curtain `teams` is the viewer's own, so another team's claim reads "Closed" with no name.
-                  const doneRow = completions.find((c) => c.tileId === m.id && (lensTeamId == null || c.teamId === lensTeamId));
-                  const anyRow = completions.find((c) => c.tileId === m.id);
-                  const teamName = (id: number) => teams.find((t) => t.id === id)?.name ?? null;
-                  const view = missionTileState(
-                    { revealedAt: m.revealedAt, closedAt: m.closedAt, expiryHours: parseTileMissionRules(m.rules ?? null).expiryHours },
-                    { done: !!doneRow, doneBy: doneRow ? teamName(doneRow.teamId) : null, claimedBy: !doneRow && anyRow ? teamName(anyRow.teamId) : null, claimed: !doneRow && !!anyRow },
-                  );
-                  const faded = view.kind === 'expired' || view.kind === 'closed';
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setSelectedTileId(m.id)}
-                      className={`w-full text-left px-3 py-2.5 flex items-center gap-3 hover:bg-gold/10 transition-colors ${faded ? 'opacity-60 grayscale' : ''}`}
-                    >
-                                            <span className={`flex-1 min-w-0 text-sm font-medium truncate ${view.kind === 'done' ? 'text-gold' : faded ? 'text-text-muted' : 'text-foreground'}`}>
-                        {m.label}
-                      </span>
-                      <TileStateChip view={view} withDetail className="shrink-0" />
-                      {pointsMode && m.points != null && (
-                        <span className="text-xs shrink-0 rounded px-1.5 py-0.5 bg-purple-500/20 text-purple-200 border border-purple-400/30">
-                          {m.points} pts
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          {!hideTileList && missionsBlock}
 
           {axes.shape === 'list' && (
             <BoardMinimap

@@ -5,7 +5,6 @@ import { and, eq, inArray, isNull, isNotNull } from 'drizzle-orm';
 import {
   parseEventRules,
   hasRevealPolicy,
-  hasMissions,
   nextRevealAt,
   intervalDrawsDue,
   missionDrawsDue,
@@ -495,11 +494,17 @@ export async function processTileReveals(): Promise<void> {
   const now = new Date().toISOString();
   // clan-scope: global -- one engine pass covers every clan's live boards; each event is then
   // handled on its own clanId.
-  const allEvents = await db.select().from(events);
+  const [allEvents, missionRows] = await Promise.all([
+    db.select().from(events),
+    // Missions are on wherever a mission tile is: nothing to switch. No saved timing = dropped by hand.
+    // clan-scope: global -- which events hold a mission still hidden or live, across the same pass.
+    db.selectDistinct({ eventId: tiles.eventId }).from(tiles).where(and(eq(tiles.mission, 1), isNull(tiles.closedAt))),
+  ]);
+  const withMissions = new Set(missionRows.map((r) => r.eventId));
   for (const event of allEvents) {
     const rules = parseEventRules(event.rules);
     const revealMode = hasRevealPolicy(rules);
-    const missions = hasMissions(rules);
+    const missions = withMissions.has(event.id);
     if (!revealMode && !missions) continue;
     if (!engineActive(event, now)) continue;
     try {

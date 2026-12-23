@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {
   completionAward,
   missionClaimCap,
+  missionGpTerms,
   missionPlaceGp,
   missionPlacePoints,
   parseMissionReward,
   parseTileMissionRules,
   serializeTileMissionRules,
+  withoutMissionGp,
   type EventRules,
   type MissionReward,
 } from '../src/lib/eventRules.ts';
@@ -152,6 +154,28 @@ test('a mission tile authored before ladders existed reads as no ladder', () => 
   assert.equal(legacy.reward, null);
   assert.equal(legacy.lockout, true);
   assert.equal(missionClaimCap(legacy), 1);
+});
+
+// ---- Who may promise gp: every tile write compares these terms and asks for a treasurer ----------
+
+test('gp terms change with the prize, its size, and the mission flag, and with nothing else', () => {
+  const pays = (gp: number, more = {}) => serializeTileMissionRules({ reward: { ...FIRST_TAKES_THE_MONEY, places: [{ points: 5, gp, unfundedPoints: null }] }, ...more });
+  const terms = (rules: string | null, mission = 1) => missionGpTerms({ mission, rules });
+  assert.equal(terms(null), '');
+  assert.equal(terms(pays(0)), '', 'points only promises nothing');
+  assert.equal(terms(pays(50), 0), '', 'a board tile pays no mission prize');
+  assert.notEqual(terms(pays(50)), '', 'so turning it into a mission is a change');
+  assert.notEqual(terms(pays(50)), terms(pays(60)));
+  assert.notEqual(terms(pays(50)), terms(pays(50, { prizeMultiplier: 2 })), 'doubling the prize is a change');
+  assert.equal(terms(pays(50)), terms(pays(50, { expiryHours: 6 })), 'when it closes is any editor\'s');
+});
+
+test('a copied mission keeps its points and drops its gp', () => {
+  const copy = parseTileMissionRules(withoutMissionGp(serializeTileMissionRules({ expiryHours: 6, reward: { ...FIRST_TAKES_THE_MONEY, places: [{ points: 7, gp: 50, unfundedPoints: null }] } })));
+  assert.equal(copy.reward?.places[0].gp, 0);
+  assert.equal(copy.reward?.places[0].points, 7);
+  assert.equal(copy.expiryHours, 6);
+  assert.equal(withoutMissionGp(null), null);
 });
 
 // ---- The coffer ---------------------------------------------------------------------------------

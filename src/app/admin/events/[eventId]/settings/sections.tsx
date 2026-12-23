@@ -1,13 +1,12 @@
 import ClanLink from '@/components/ClanLink';
 import SaveAsPresetButton from '@/components/SaveAsPresetButton';
 import StreamOverlayCard from '@/app/admin/dashboard/StreamOverlayCard';
+import { eventAxes } from '@/lib/eventAxes';
 import { clientEvent } from '@/lib/clientRows';
 import { cohostsForEvent } from '@/lib/coHost';
 import { settlementForEvent } from '@/lib/coHostSettlement';
 import { eventHasStarted } from '@/lib/completionGate';
-import { eventAxes, supportsMissions } from '@/lib/eventAxes';
 import { parseEventRules } from '@/lib/eventRules';
-import MissionAdminPanel from '@/components/MissionAdminPanel';
 import StartProofAdminPanel from '@/components/StartProofAdminPanel';
 import { staffTab } from '@/lib/eventSettingsTabs';
 import { getBoard } from '@/lib/libraryBoards';
@@ -123,23 +122,17 @@ export async function BoardSection({ s, tiles }: { s: Loaded; tiles: Tiles }) {
 }
 
 /** The rules players read and the Discord announcement that carries them. */
-export function RulesSection({ s, tiles }: { s: Loaded; tiles: Tiles }) {
+export function RulesSection({ s }: { s: Loaded }) {
   const rules = parseEventRules(s.event.rules);
   const ev = clientEvent(s.event);
-  // Missions and the starting shot, while off. Once on they are run from Overview (missions are
-  // announced from there, and the starting shot becomes the review list), so they show there instead.
-  const missionsHere = rules.mission == null && supportsMissions(eventAxes(s.event));
+  // The starting shot, while off. Once on it is run from Overview (it becomes the review list).
+  // Missions are not here: adding one on the board is what turns them on, and their timing sits beside them.
   const startShotHere = rules.startProof == null && !eventHasStarted(s.event);
   return (
     <>
       <div id="rulebook" className="scroll-mt-28 rounded-xl">
         <RulebookPanel eventId={s.id} />
       </div>
-      {missionsHere && (
-        <div id="missions" className="scroll-mt-28 rounded-xl">
-          <MissionAdminPanel event={ev} tiles={tiles} allowed />
-        </div>
-      )}
       {startShotHere && (
         <div id="start-proof" className="scroll-mt-28 rounded-xl">
           <StartProofAdminPanel event={ev} />

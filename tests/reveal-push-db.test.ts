@@ -149,3 +149,19 @@ test('a dropped mission: one line with its end, to a player seated on other boar
   assert.deepEqual(got.get(ada.userId), ['Mission live: Kill Vorkath · Mission night — first team takes it']);
   assert.equal(got.has(cy.userId), false);
 });
+
+test('mission tiles are the only switch: nothing saved means staff drop them, and they still close on time', async () => {
+  const { ev } = await board('No timing saved', {});
+  const [timedOut, waiting] = await db
+    .insert(s.tiles)
+    .values([
+      { eventId: ev.id, position: 0, label: 'Out for two hours', points: 5, mission: 1, revealedAt: new Date(Date.now() - 7_200_000).toISOString(), rules: JSON.stringify({ expiryHours: 1 }) },
+      { eventId: ev.id, position: 1, label: 'Still hidden', points: 5, mission: 1 },
+    ])
+    .returning();
+  await E.processTileReveals();
+  const after = new Map((await db.select().from(s.tiles)).map((t) => [t.id, t]));
+  assert.notEqual(after.get(timedOut.id)?.closedAt, null);
+  assert.equal(after.get(waiting.id)?.revealedAt, null);
+  assert.deepEqual(await E.announceNextMission(ev.id), { announced: 1 });
+});

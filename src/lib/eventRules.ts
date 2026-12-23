@@ -302,7 +302,7 @@ export interface EventRules {
    * Expiring never auto-picks — it unlocks the admin's action and says so on both screens.
    */
   pickSeconds: number;
-  /** Mission announce policy (how/when hidden mission tiles drop). Null = no missions on this event. */
+  /** Mission announce policy (how/when hidden mission tiles drop). Null = nothing saved: staff drop them by hand. Whether an event HAS missions is its tiles' business (missionTiles). */
   mission: MissionConfig | null;
   /** Starting-shot policy. Null = not required (classic). Non-null = every player must upload one. */
   startProof: StartProofConfig | null;
@@ -1120,11 +1120,6 @@ export function hasRevealPolicy(rules: EventRules): boolean {
   return rules.revealPolicy !== 'all';
 }
 
-/** True when this event has a mission announce policy configured. */
-export function hasMissions(rules: EventRules): boolean {
-  return rules.mission != null;
-}
-
 /** True when players must upload a starting shot before their credits count (lib/startProof). */
 export function requiresStartProof(rules: EventRules): boolean {
   return rules.startProof != null;
@@ -1660,6 +1655,28 @@ export const MAX_MISSION_GP = 100_000_000_000;
 export function missionOffersGp(rules: Pick<MissionRules, 'reward'>): boolean {
   return (rules.reward?.places ?? []).some((p) => p.gp > 0);
 }
+
+/**
+ * What a tile promises out of the coffer as a mission, as one comparable value; '' = nothing. Coffer
+ * money is a treasurer's to promise, so every way of writing a tile compares this before and after and
+ * asks for one when it differs (as coin prizes by place do, lib/challengePrizes).
+ */
+export function missionGpTerms(tile: { mission?: number | boolean | null; rules?: string | null }): string {
+  if (!tile.mission) return '';
+  const rules = parseTileMissionRules(tile.rules ?? null);
+  if (!missionOffersGp(rules)) return '';
+  return JSON.stringify([rules.reward!.places.map((_, i) => missionPlaceGp(rules, i + 1)), missionClaimCap(rules)]);
+}
+
+/** A mission's rules with the coin prizes taken off: what a copy of the tile keeps. */
+export function withoutMissionGp(json: string | null): string | null {
+  const rules = parseTileMissionRules(json);
+  if (!rules.reward || !missionOffersGp(rules)) return json;
+  return serializeTileMissionRules({ ...rules, reward: { ...rules.reward, places: rules.reward.places.map((p) => ({ ...p, gp: 0 })) } });
+}
+
+/** Said to a tile editor who isn't a treasurer when a save would change what a mission pays. */
+export const MISSION_GP_TREASURER_ERROR = 'Coin prizes on a mission are set by an admin or treasurer.';
 
 /**
  * The gp a given finishing place is owed, 0 when that place wins no money.

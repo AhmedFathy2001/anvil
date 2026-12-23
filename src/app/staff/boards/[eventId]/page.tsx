@@ -7,9 +7,9 @@ import { clans, completions, eventParticipants, events, submissions, teams, tile
 import { hasPlatformRole } from '@/lib/clanRoles';
 import { nestParts } from '@/lib/combo';
 import { getCofferBalance } from '@/lib/coffer';
-import { eventAxes, supportsMissions } from '@/lib/eventAxes';
+import { canTurnIntoMission, eventAxes, supportsMissions } from '@/lib/eventAxes';
 import { eventEditLocked } from '@/lib/eventLock';
-import { hasMissions, parseEventRules } from '@/lib/eventRules';
+import { parseEventRules } from '@/lib/eventRules';
 import { isLabClan } from '@/lib/lab';
 import { requirePlatformPage } from '@/lib/platformAccess';
 import { getTierBands } from '@/lib/pluginConfig';
@@ -109,8 +109,7 @@ export default async function StaffBoardPage({ params }: { params: Promise<{ eve
   for (const p of people) if (p.teamId != null) perTeam.set(p.teamId, (perTeam.get(p.teamId) ?? 0) + 1);
   const teamPlay = axes.competitors === 'teams' || [...perTeam.values()].some((n) => n > 1);
   const missionsAllowed = supportsMissions(axes);
-  const missionsEnabled = missionsAllowed && hasMissions(rules);
-  const coffer = canEdit && missionsEnabled ? await getCofferBalance(clan.id) : null;
+  const coffer = canEdit && missionsAllowed ? await getCofferBalance(clan.id) : null;
 
   return (
     <div>
@@ -155,8 +154,7 @@ export default async function StaffBoardPage({ params }: { params: Promise<{ eve
           challenge: rules.challenge === true,
           tierBands,
           teamPlay,
-          missionsAllowed,
-          missionsEnabled,
+          missionsAllowed: canTurnIntoMission(axes),
           cofferAvailable: coffer?.available ?? null,
         }}
       />

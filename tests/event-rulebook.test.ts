@@ -135,3 +135,16 @@ test('mechanicsLines: a game mode explains itself, and says nothing that is not 
   assert.doesNotMatch(road, /Scoring|open from the start/);
   assert.doesNotMatch(lines({}), /Battleship|Territory|Elimination|skulls/);
 });
+
+test('missions are in the rules when the board has mission tiles, whatever was saved', () => {
+  const words = (rules: RulesFacts['rules'], missionCounts: RulesFacts['missionCounts']) => {
+    const f = facts({ rules, missionCounts });
+    return mechanicsLines(en, f.event, f.rules, f.pool, f.fee, f.missionCounts, null).join('\n');
+  };
+  const daily = parseEventRules(JSON.stringify({ mission: { announceMode: 'daily', daily: { times: ['20:00'], timezone: 'UTC' } } }));
+  // No timing saved: staff drop them.
+  assert.match(words(DEFAULT_EVENT_RULES, { total: 3, announced: 1 }), /when staff drop them[\s\S]*1 of 3 announced/);
+  assert.match(words(daily, { total: 3, announced: 1 }), /on a schedule/);
+  // Timing left over from before, and no missions: nothing to say.
+  assert.doesNotMatch(words(daily, { total: 0, announced: 0 }), /Mission/);
+});

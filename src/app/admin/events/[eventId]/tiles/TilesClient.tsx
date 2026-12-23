@@ -41,6 +41,7 @@ import Select from '@/components/Select';
 import Input from '@/components/Input';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { isPointsMode, isTileRaceFormat } from '@/lib/utils';
+import MissionAdminPanel from '@/components/MissionAdminPanel';
 import { parseEventRules, hasRevealPolicy, boardTiles, missionTiles, parseTileMissionRules } from '@/lib/eventRules';
 import EventBoard from '@/components/EventBoard';
 import GameModeBoard from '@/components/board/GameModeBoard';
@@ -148,10 +149,10 @@ interface Props {
   isAdmin?: boolean;
   /** Event has real multi-person teams — false on an individual ladder (see the tiles page). */
   teamPlay?: boolean;
-  /** Missions are enabled for this event and meaningful on this format (see the tiles page). */
+  /** This kind of board can take missions (lib/eventAxes supportsMissions). Adding one turns them on. */
   missionsAllowed?: boolean;
-  /** Whether the host has actually switched missions on for this event. */
-  missionsEnabled?: boolean;
+  /** A tile already on the board can become a mission (lib/eventAxes canTurnIntoMission). */
+  canTurnIntoMission?: boolean;
   /** Coffer gp available for mission prizes, or null where the board pays none. */
   cofferAvailable?: number | null;
   /** Coffer gp available for a competitive tile's coin prizes; null where the clan keeps no coffer (fields hidden). */
@@ -183,7 +184,7 @@ function useHasRoomForInspector(): boolean {
   return wide;
 }
 
-export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BANDS, isAdmin = false, editLocked = false, teamPlay = true, missionsAllowed = true, missionsEnabled = true, cofferAvailable = null, prizeCoffer = null, canLab = false, staffHideLocked = false, teams = [] }: Props) {
+export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BANDS, isAdmin = false, editLocked = false, teamPlay = true, missionsAllowed = true, canTurnIntoMission = false, cofferAvailable = null, prizeCoffer = null, canLab = false, staffHideLocked = false, teams = [] }: Props) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [localTiles, setLocalTiles] = useState<Tile[]>([...tiles].sort((a, b) => a.position - b.position));
@@ -569,6 +570,8 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   const shuffleTitle = model.ordering === 'draw-order' ? 'Randomize the order the pool is drawn in' : 'Randomize the board order';
   const dynamicBoard = isTileRaceFormat(event.format) || pointsMode;
   const canEditTileSet = dynamicBoard && !eventStarted;
+  // The tiles API takes no new tile once the event has started, missions included.
+  const canAddMission = missionsAllowed && !eventStarted;
   // The add-tiles tools fill blank "Tile N" placeholders before they grow anything (api tiles/import),
   // so a fixed grid can use them too while it has blanks left.
   const blankCount = useMemo(() => localTiles.filter(isPlaceholderTile).length, [localTiles]);
@@ -1224,13 +1227,13 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     lockHolder={lockHolder}
     categorySuggestions={categories}
     teamPlay={teamPlay}
-    missionsAllowed={missionsAllowed && editingTile.easeLevel == null}
-    missionsEnabled={missionsEnabled && editingTile.easeLevel == null}
+    missionsAllowed={canTurnIntoMission && editingTile.easeLevel == null}
     cofferAvailable={cofferAvailable}
     prizeCoffer={prizeCoffer}
-    canDelete={canEditTileSet && editingTile.easeLevel == null}
+    // A mission is no square of the grid, so it can go from any board until the start.
+    canDelete={(canEditTileSet || (!!editingTile.mission && !eventStarted)) && editingTile.easeLevel == null}
     deleteNote={
-      !canEditTileSet && !eventStarted && editingTile.easeLevel == null
+      !canEditTileSet && !eventStarted && !editingTile.mission && editingTile.easeLevel == null
         ? 'A bingo grid has a fixed number of squares, so a square cannot be removed. Rewrite it instead, or change the board size in Settings.'
         : undefined
     }
@@ -1299,7 +1302,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
           <h2 className="text-lg font-bold flex items-center gap-2">
             <span className="w-1 h-5 bg-gold rounded-full" />
             {model.NounPlural}
-            <span className="text-xs text-text-muted font-normal">({localTiles.length})</span>
+            <span className="text-xs text-text-muted font-normal">({boardOnly.length})</span>
           </h2>
           {/* What this format wants from you, said once, at the top. */}
           <p className="text-xs text-text-muted mt-1 max-w-2xl">{model.brief}</p>
@@ -1623,7 +1626,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             </p>
             <EventBoard
               format={event.format}
-              tiles={localTiles}
+              tiles={boardOnly}
               boardSize={event.boardSize}
               boardCols={event.boardCols}
               completions={[]}
@@ -2023,24 +2026,32 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             </button>
           </div>
         )}
+        </div>
 
-        {/* MISSIONS — their own lane, below the board and outside it. Deliberately not part of the
-            list above: a mission is announced mid-event, scores as a bonus on top of a board total
+        {editingTile && inspectorDocked && (
+          <div className="hidden xl:block">{renderInspector(true)}</div>
+        )}
+        </div>
+          </>
+        )}
+
+        {/* MISSIONS — their own lane, below the board in every view and outside it. Deliberately not part of the
+            board above: a mission is announced mid-event, scores as a bonus on top of a board total
             it never moves, and can expire unclaimed. It also ignores the board's filters, because
             with four of them the filters are furniture. */}
-        {(missionsEnabled || missionPool.length > 0) && (
+        {(canAddMission || missionPool.length > 0) && (
           <div className="mt-6 pt-5 border-t border-card-border">
             <div className="flex items-center gap-2.5 mb-3 flex-wrap">
               <h3 className="text-sm font-bold flex items-center gap-2">
                 <span className="w-1 h-4 bg-purple-400 rounded-full" />
-                <span aria-hidden>⚡</span>
                 Missions
               </h3>
               <span className="text-xs text-text-muted">
                 {missionPool.length === 0
-                  ? 'hidden bonus objectives, dropped mid-event'
+                  ? 'optional'
                   : `${missionPool.length}, ${announcedMissions} announced`}
               </span>
+              {canAddMission && (
               <button
                 onClick={handleAddMission}
                 disabled={adding || editLocked}
@@ -2048,12 +2059,13 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               >
                 + Add mission
               </button>
+              )}
             </div>
 
             {missionPool.length === 0 ? (
               <p className="text-xs text-text-muted">
-                A mission stays hidden until you announce it, then scores as a bonus on top of the
-                board total — so adding one never changes what the board is out of.
+                A bonus tile that stays hidden until it drops in the middle of the event. Its points come
+                on top of the board. Add one and you can choose when they drop.
               </p>
             ) : (
               <div className="grid gap-2.5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
@@ -2093,15 +2105,8 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
                 })}
               </div>
             )}
+            {!editLocked && <MissionAdminPanel event={event} tiles={missionPool} bare />}
           </div>
-        )}
-        </div>
-
-        {editingTile && inspectorDocked && (
-          <div className="hidden xl:block">{renderInspector(true)}</div>
-        )}
-        </div>
-          </>
         )}
       </div>
 
@@ -2403,9 +2408,8 @@ export interface DrawerProps {
   categorySuggestions?: string[];
   /** Event has real multi-person teams — false on an individual ladder. */
   teamPlay?: boolean;
-  /** Missions are enabled for this event and meaningful on this format. */
+  /** This tile can be turned into a mission, or back (lib/eventAxes canTurnIntoMission). */
   missionsAllowed?: boolean;
-  missionsEnabled?: boolean;
   /** Coffer gp available for mission prizes, or null where the board pays none. */
   cofferAvailable?: number | null;
   /** Coffer gp available for a competitive tile's coin prizes; null where the clan keeps no coffer (fields hidden). */
@@ -2434,7 +2438,7 @@ export interface DrawerProps {
 }
 
 /** Also opened by the platform staff board page (/staff/boards/<id>), which saves through the same tiles route (lib/staffBoardEdit). */
-export function TileConfigDrawer({ tile, loading = false, still = false, walk = null, onProgress, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, regions = false, onCreditsCleared, onLargeChange }: DrawerProps) {
+export function TileConfigDrawer({ tile, loading = false, still = false, walk = null, onProgress, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, regions = false, onCreditsCleared, onLargeChange }: DrawerProps) {
   const isEase = tile.easeLevel != null && tile.parentTileId != null;
   // A blank placeholder before the start is a NEW tile: it opens on the tile creator ("what should
   // players do?") instead of the full editor, which stays one tap away under "All settings".
@@ -2625,7 +2629,6 @@ export function TileConfigDrawer({ tile, loading = false, still = false, walk = 
                   categorySuggestions={categorySuggestions}
                   teamPlay={teamPlay}
                   missionsAllowed={missionsAllowed}
-                  missionsEnabled={missionsEnabled}
                   cofferAvailable={cofferAvailable}
                   prizeCoffer={prizeCoffer}
                   hideTaskFinder
@@ -2652,7 +2655,6 @@ export function TileConfigDrawer({ tile, loading = false, still = false, walk = 
             categorySuggestions={categorySuggestions}
             teamPlay={teamPlay}
             missionsAllowed={missionsAllowed}
-            missionsEnabled={missionsEnabled}
             cofferAvailable={cofferAvailable}
             extraPayload={extraPayload}
             prizeCoffer={prizeCoffer}
