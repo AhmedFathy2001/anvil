@@ -12,12 +12,12 @@ import { db } from '@/db';
 import { tiles, events } from '@/db/schema';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { MAX_EASE_OPTIONS } from '@/lib/raceEase';
-import { verifyTileEditorForEvent } from '@/lib/auth';
+import { verifyEventTreasurer, verifyTileEditorForEvent } from '@/lib/auth';
 import { logTileAudit } from '@/lib/tile-audit';
 import { getItemMapping, itemsByName, type MappingItem } from '@/lib/osrsItems';
 import { parseTileWorkbook } from '@/lib/tileSpreadsheet';
 import { assertEventEditable } from '@/lib/eventLock';
-import { serializeTileMissionRules, type MissionRules } from '@/lib/eventRules';
+import { MISSION_GP_TREASURER_ERROR, missionGpTerms, serializeTileMissionRules, type MissionRules } from '@/lib/eventRules';
 import { collectionDisplayTotal } from '@/lib/collectionSets';
 import { isRaidEffortMode, parseTileEffortConfig, type TileEffortConfig } from '@/lib/tileEffortConfig';
 import { track } from '@/lib/analytics';
@@ -878,6 +878,15 @@ export async function POST(
     if (kindErr) {
       return NextResponse.json({ error: kindErr }, { status: 400 });
     }
+  }
+
+  // What a mission pays out of the coffer is a treasurer's to set, in a sheet as in the editor.
+  for (let i = 0; i < processed; i++) {
+    const before = i < updates ? targets[i] : { mission: 0, rules: null };
+    const after = { ...before, ...tileFieldsFromRow(rows[i] as ImportRow, i < updates ? !eventStarted : true, derivedList[i]) };
+    if (missionGpTerms(before) === missionGpTerms(after)) continue;
+    if (!(await verifyEventTreasurer(eId))) return NextResponse.json({ error: `Row ${i + 1}: ${MISSION_GP_TREASURER_ERROR}` }, { status: 403 });
+    break;
   }
 
   // Each combo's parts: validated like a new board row, their items resolved the same way.

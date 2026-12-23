@@ -20,7 +20,7 @@ import { deriveTileIcon } from '@/lib/tileIcons';
 import { COMPETE_LABEL, isCompeteMeasure } from '@/lib/competeRules';
 import TileSuggestionsPanel from './TileSuggestionsPanel';
 import { getTierBands } from '@/lib/pluginConfig';
-import { verifyUser } from '@/lib/auth';
+import { verifyEventTreasurer, verifyUser } from '@/lib/auth';
 import { boardJobsOn } from '@/lib/eventStaffTabs';
 import { eventEditLocked } from '@/lib/eventLock';
 import { parseEventRules } from '@/lib/eventRules';
@@ -106,6 +106,7 @@ export default async function EventTilesPage({
   // A competitive tile's coin prizes (lib/challengePrizes) are offered only to a clan that keeps a
   // coffer, and never on a practice board.
   const hasCoffer = !event.practice && (await clanHasCoffer(clan.id));
+  const maySetGp = !!(await verifyEventTreasurer(event.id));
   const coffer = missionsAllowed || hasCoffer ? await getCofferBalance(clan.id) : null;
 
   const fixedGrid = (event.format ?? 'bingo') === 'bingo' && (event.scoringMode ?? 'tiles') === 'tiles';
@@ -202,7 +203,8 @@ export default async function EventTilesPage({
       teamPlay={teamPlay}
       missionsAllowed={missionsAllowed}
       canTurnIntoMission={canTurnIntoMission(axes)}
-      cofferAvailable={missionsAllowed ? coffer?.available ?? null : null}
+      // Null for anyone who may not promise coffer gp: a mission's coin prizes are locked for them.
+      cofferAvailable={maySetGp ? coffer?.available ?? 0 : null}
       prizeCoffer={hasCoffer ? coffer?.available ?? 0 : null}
       // Rendering only; the lab API reads the platform role live from the row.
       canLab={hasPlatformRole(user?.platformRole, CAN_WRITE)}

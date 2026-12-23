@@ -4072,6 +4072,7 @@ function TileTrackingEditor({
             pointsMode={!!pointsMode}
             teamPlay={!!teamPlay}
             cofferAvailable={cofferAvailable ?? null}
+            canSetGp={cofferAvailable != null}
           />
           <div>
             <label className="block text-xs text-text-muted mb-1">Closes by itself</label>

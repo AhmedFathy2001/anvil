@@ -16,7 +16,8 @@ import { encodePlaces, normalizePlacePrize, parsePlacePrize, prizeTotal, samePri
 import { setTilePool } from '@/lib/coffer';
 import { isEventEnded } from '@/lib/survey';
 import { logTileAudit, diffTiles, snapshotTile } from '@/lib/tile-audit';
-import { isMissionTile, serializeTileMissionRules, type MissionRules } from '@/lib/eventRules';
+import { MISSION_GP_TREASURER_ERROR, isMissionTile, missionGpTerms, serializeTileMissionRules, withoutMissionGp, type MissionRules } from '@/lib/eventRules';
+import { eventAxes, supportsMissions } from '@/lib/eventAxes';
 import { assertEventEditable } from '@/lib/eventLock';
 import { recordStaffBoardEdit, staffBoardEditor, staffLockGate, type StaffBoardEditor } from '@/lib/staffBoardEdit';
 import { describeStaffChange } from '@/lib/staffBoardEditRules';
@@ -212,6 +213,9 @@ type TileRow = typeof tiles.$inferSelect;
  * `points` IS taken: a combo set to "Score each piece" (lib/combo ComboRule.pieces) scores each part
  * its own points. On any other combo a part's points are stored and never read.
  */
+/** A kind of board whose standings would not show a mission's points (lib/eventAxes supportsMissions). */
+const NO_MISSIONS_ERROR = 'This kind of event has no missions: its standings would not show their points.';
+
 const PART_STRIPPED = ['firstOnly', 'tileId', 'revealAt', 'revealState', 'mission', 'missionRules', 'baseUpdatedAt', 'liveOverride', 'parts', 'optional', 'lottery'] as const;
 
 /** A blank part row under `parent` — what a new part is validated against before it exists. */
@@ -1059,9 +1063,15 @@ async function applyTileUpdate(
     updateSet.places = encodePlaces(placesNext !== undefined ? placesNext : parsePlaces(tile.places), prizeNext);
   }
 
+  // What a mission pays out of the coffer is a treasurer's call too, whichever field of the save changes it.
+  if (missionGpTerms(tile) !== missionGpTerms({ ...tile, ...updateSet }) && !(await verifyEventTreasurer(eId))) {
+    return NextResponse.json({ error: MISSION_GP_TREASURER_ERROR }, { status: 403 });
+  }
+
   if (opts.dryRun) return NextResponse.json({ ok: true });
 
   if (mission === true && !isMissionTile(tile)) {
+    if (event && !supportsMissions(eventAxes(event))) return NextResponse.json({ error: NO_MISSIONS_ERROR }, { status: 400 });
     const isClassicGrid = (event?.format ?? 'bingo') === 'bingo' && (event?.scoringMode ?? 'tiles') === 'tiles';
     if (isClassicGrid) {
       return NextResponse.json(
@@ -1153,6 +1163,7 @@ export async function POST(
     /* empty body is fine — a blank tile with a placeholder label */
   }
   const asMission = body.mission === true;
+  if (asMission && !supportsMissions(eventAxes(event))) return NextResponse.json({ error: NO_MISSIONS_ERROR }, { status: 400 });
 
   const isClassicGrid = (event.format ?? 'bingo') === 'bingo' && (event.scoringMode ?? 'tiles') === 'tiles';
   // A classic grid is a fixed N×N board, so its board tiles can't be added one at a time. A MISSION
@@ -1170,7 +1181,7 @@ export async function POST(
   }
 
   // Board tiles only: a combo's parts (lib/combo) are neither cells nor positions.
-  const existing = await db.select({ position: tiles.position }).from(tiles).where(and(eq(tiles.eventId, eId), isNull(tiles.parentTileId)));
+  const existing = await db.select({ position: tiles.position, mission: tiles.mission }).from(tiles).where(and(eq(tiles.eventId, eId), isNull(tiles.parentTileId)));
   const cap = event.practice ? PRACTICE_MAX_TILES : MAX_TILES;
   if (existing.length >= cap) {
     return NextResponse.json({ error: event.practice ? `A practice board holds up to ${cap} tiles.` : `Events are capped at ${cap} tiles.` }, { status: 400 });
@@ -1215,7 +1226,7 @@ export async function POST(
             ...config
           } = source;
           // A coin prize is the treasurer's to set (and hold) on the tile itself: a copy keeps the points only.
-          return { ...config, places: encodePlaces(parsePlaces(config.places), null), eventId: eId, position: nextPosition, label, mission: asMission ? 1 : config.mission };
+          return { ...config, rules: withoutMissionGp(config.rules), places: encodePlaces(parsePlaces(config.places), null), eventId: eId, position: nextPosition, label, mission: asMission ? 1 : config.mission };
         })()
       : { eventId: eId, position: nextPosition, label, mission: asMission ? 1 : 0 };
     const [tile] = await tx.insert(tiles).values(values).returning();
@@ -1231,8 +1242,8 @@ export async function POST(
     // Keep boardSize == BOARD tile count so the display helpers (eventTileCount / eventShapeBadge)
     // stay accurate. A mission is not a board tile, so it must not grow the board — on a 5×5 that
     // would turn the grid into a 26-tile board with a hole in it.
-    if (!asMission) {
-      await tx.update(events).set({ boardSize: existing.length + 1 }).where(eq(events.id, eId));
+    if (!tile.mission) {
+      await tx.update(events).set({ boardSize: existing.filter((t) => !t.mission).length + 1 }).where(eq(events.id, eId));
     }
     return tile;
   });

@@ -113,6 +113,12 @@ export default function OverviewClient({
     setCurrentEvent(event);
   }
   const [rawTiles, setLocalTiles] = useState<Tile[]>(tiles);
+  // The same for the tiles: a mission just announced still read "Hidden" in the list.
+  const [seenTiles, setSeenTiles] = useState(tiles);
+  if (tiles !== seenTiles) {
+    setSeenTiles(tiles);
+    setLocalTiles(tiles);
+  }
   const localTiles = useMemo(
     () => (labelIcons ? rawTiles.map((t) => (labelIcons[t.id] && !deriveTileIcon(t) ? { ...t, icon: labelIcons[t.id] } : t)) : rawTiles),
     [rawTiles, labelIcons],

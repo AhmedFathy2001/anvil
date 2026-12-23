@@ -28,6 +28,7 @@ export default function MissionRewardEditor({
   pointsMode,
   teamPlay,
   cofferAvailable,
+  canSetGp = true,
 }: {
   value: MissionReward | null;
   onChange: (next: MissionReward | null) => void;
@@ -36,6 +37,8 @@ export default function MissionRewardEditor({
   teamPlay: boolean;
   /** What the clan can actually cover right now, so an over-promise is visible while authoring. */
   cofferAvailable?: number | null;
+  /** Coin prizes are a treasurer's to set. Without it a prize already there shows, locked. */
+  canSetGp?: boolean;
 }) {
   const places = value?.places ?? [];
   const finisher = teamPlay ? 'team' : 'player';
@@ -67,8 +70,8 @@ export default function MissionRewardEditor({
         </label>
         {places.length === 0 && (
           <p className="text-[10px] text-text-muted leading-relaxed mb-2">
-            No places set — every {finisher} who finishes scores the tile&apos;s own points. Add a place to
-            pay the first finisher differently, in points, in gp from the coffer, or both.
+            No places set: every {finisher} who finishes scores the tile&apos;s own points. Add a place to
+            pay the first finisher differently{canSetGp ? ', in points, in gp from the coffer, or both' : ''}.
           </p>
         )}
       </div>
@@ -101,7 +104,7 @@ export default function MissionRewardEditor({
             <span className="text-text-muted/60">blank = the tile&apos;s own value · 0 = none</span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
+          {(canSetGp || place.gp > 0) && <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted">
             <span className="w-12">Prize</span>
             <Input
               type="text"
@@ -109,13 +112,15 @@ export default function MissionRewardEditor({
               value={place.gp ? String(place.gp) : ''}
               onChange={(e) => setPlace(i, { gp: parseGpInput(e.target.value) ?? 0 })}
               placeholder="e.g. 50m"
+              disabled={!canSetGp}
               className="w-24"
               aria-label={`Prize for place ${i + 1}`}
             />
             <span className="text-text-muted/60">
               {place.gp > 0 ? `${formatGp(place.gp)} gp from the coffer` : 'gp from the clan coffer'}
+              {!canSetGp && ', set by an admin or treasurer'}
             </span>
-          </div>
+          </div>}
 
           {place.gp > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-text-muted border-l border-gold/25 pl-2 ml-1">
