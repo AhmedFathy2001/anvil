@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 
 /**
  * What the event page hands a game mode's board, so the board can place the event's one standings
- * itself or add the event's numbers to its own. Manage and Edit pass none.
+ * itself or add the event's numbers to its own. Manage passes its own standings panel; Edit
+ * passes none.
  */
 export interface ModeFrame {
   eventId: number;

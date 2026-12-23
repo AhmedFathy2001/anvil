@@ -62,6 +62,8 @@ export interface TileRaceBoardProps {
   raceFit?: boolean;
   /** The race map's "Show progress for" lens: whose road it draws. Undefined = the viewer's; null = everyone (no road picked out). */
   raceLens?: number | null;
+  /** False: the track card without its fold-out tile list. */
+  raceList?: boolean;
 }
 
 // How many tiles per row before the track snakes back the other way.

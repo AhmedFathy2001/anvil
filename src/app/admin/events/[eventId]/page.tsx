@@ -1,3 +1,4 @@
+import { labelIcons } from '@/lib/tileLabelIcons';
 import { tilesForStaffPage } from '@/lib/tilesForViewer';
 import { clientEvent } from '@/lib/clientRows';
 import { db } from '@/db';
@@ -140,6 +141,7 @@ export default async function EventOverviewPage({
       <OverviewClient
         event={clientEvent(event)}
         tiles={withSearchText(nestParts(eventTiles))}
+        labelIcons={labelIcons(eventTiles)}
         teams={eventTeams.map(({ captainPassword: _, ...t }) => t)}
         packedCompletions={packCompletions(eventCompletions)}
         nextRevealAt={hasRevealPolicy(rules) ? nextRevealAt(event, rules, eventTiles) : null}

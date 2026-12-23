@@ -78,7 +78,7 @@ export function useRacePick(eventId: number | undefined, teamId: number | null, 
   return { pickInfo, pickError, picking, pick };
 }
 
-export default function BranchingRaceBoard({ tiles, completions, teams, activeTeamId, onTileClick, onTileIntent, dropProgress, statProgress, expanded, matchedTileIds, claimedBy, raceLayout = 'full', raceFit = false, raceLens }: TileRaceBoardProps) {
+export default function BranchingRaceBoard({ tiles, completions, teams, activeTeamId, onTileClick, onTileIntent, dropProgress, statProgress, expanded, matchedTileIds, claimedBy, raceLayout = 'full', raceFit = false, raceLens, raceList = true }: TileRaceBoardProps) {
   // 'track': the event page's Race track card — strip, map, legend, tiles. Up next and the standings
   // are page sections there (components/board/RaceEventSections). 'full': everything in one card.
   const full = raceLayout !== 'track';
@@ -183,7 +183,7 @@ export default function BranchingRaceBoard({ tiles, completions, teams, activeTe
 
       {full ? (
         <RaceTileList graph={graph} route={route} tileById={tileById} onTileClick={onTileClick} teamName={viewerTeam?.name} />
-      ) : (
+      ) : raceList && (
         <details className="group">
           <summary className="cursor-pointer list-none text-xs text-text-muted hover:text-foreground flex items-center gap-1.5">
             <span className="transition-transform group-open:rotate-90">▸</span> Every tile, step by step

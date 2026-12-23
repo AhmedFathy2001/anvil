@@ -20,7 +20,7 @@ export function clockKind(event: Parameters<typeof eventAxes>[0], rules: EventRu
 }
 
 /**
- * The board of an event whose tiles open on a clock, the same one for members and for staff on Manage:
+ * The members' board of an event whose tiles open on a clock (staff on Manage read eventFrame/StaffTileList):
  * a showdown reads as its schedule, a lucky draw, bounty or ladder as what is open now.
  */
 export default function ClockBoard({
@@ -34,7 +34,6 @@ export default function ClockBoard({
   nextRevealAt,
   pointsMode,
   finished,
-  staff = false,
   onTileClick,
 }: {
   kind: 'schedule' | 'drops';
@@ -48,8 +47,6 @@ export default function ClockBoard({
   nextRevealAt?: string | null;
   pointsMode: boolean;
   finished?: boolean;
-  /** Manage: nobody's own ticks, just how many teams have each tile. */
-  staff?: boolean;
   onTileClick: (tileId: number) => void;
 }) {
   const claims = useMemo(() => {
@@ -66,12 +63,10 @@ export default function ClockBoard({
         nextRevealAt={nextRevealAt}
         hiddenCount={hiddenCount}
         pointsMode={pointsMode}
-        completedTileIds={staff ? new Set() : new Set(claims.keys())}
-        claimsByTile={staff ? Object.fromEntries(claims) : undefined}
+        completedTileIds={new Set(claims.keys())}
         onTileClick={onTileClick}
         noun={taskNoun(eventAxes({ ...event, rules }))}
         finished={finished}
-        hideClosed={staff}
       />
     );
   }
@@ -103,7 +98,6 @@ export default function ClockBoard({
         })),
       ]}
       pointsMode={pointsMode}
-      staff={staff}
       onTileClick={onTileClick}
     />
   );

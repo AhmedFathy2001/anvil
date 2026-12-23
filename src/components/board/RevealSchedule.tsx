@@ -48,13 +48,10 @@ function untilLabel(target: number, now: number): string {
 export default function RevealSchedule({
   tiles,
   pointsMode,
-  staff = false,
   onTileClick,
 }: {
   tiles: ScheduleTile[];
   pointsMode: boolean;
-  /** Manage: names what members can't see yet, and opens it. */
-  staff?: boolean;
   onTileClick?: (tileId: number) => void;
 }) {
   const [now, setNow] = useState<number | null>(null);
@@ -75,7 +72,7 @@ export default function RevealSchedule({
   const hiddenPoints = hidden.reduce((s, t) => s + (t.points ?? 0), 0);
   const nextHidden = hidden.find((t) => t.revealAt);
   // The dialog's Left / Right follow the schedule, over the revealed tiles only (a hidden one has nothing to open).
-  const nav = useTileNavBoard(onTileClick ? ordered.filter((t) => (staff || t.revealedAt) && t.id > 0).map((t) => t.id) : []);
+  const nav = useTileNavBoard(onTileClick ? ordered.filter((t) => t.revealedAt && t.id > 0).map((t) => t.id) : []);
 
   return (
     <div {...nav} className="space-y-2">
@@ -83,8 +80,6 @@ export default function RevealSchedule({
         // A placeholder carries a time and a value and nothing else — there is no tile to open.
         const isHidden = !t.revealedAt;
         const isPlaceholder = t.id < 0;
-        // Staff read and open every tile; the line under it says members can't yet.
-        const masked = isHidden && !staff;
         const isNext = nextHidden?.id === t.id;
         const open = !!t.revealedAt && !t.closedAt;
         const when = t.revealedAt ?? t.revealAt;
@@ -92,7 +87,7 @@ export default function RevealSchedule({
           <button
             key={t.id}
             type="button"
-            onClick={onTileClick && !masked && !isPlaceholder ? () => onTileClick(t.id) : undefined}
+            onClick={onTileClick && !isHidden && !isPlaceholder ? () => onTileClick(t.id) : undefined}
             className={`grid w-full grid-cols-[74px_34px_minmax(0,1fr)_auto] sm:grid-cols-[116px_34px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border p-3 text-left transition-colors ${
               open
                 ? 'border-accent-green/40 bg-gradient-to-r from-accent-green/10 to-card-bg'
@@ -100,12 +95,12 @@ export default function RevealSchedule({
                   ? 'border-gold/45 bg-gradient-to-r from-gold/10 to-card-bg'
                   : 'border-card-border bg-card-bg'
             } ${t.closedAt ? 'opacity-55' : ''} ${
-              onTileClick && !masked && !isPlaceholder ? 'cursor-pointer hover:border-gold/50' : 'cursor-default'
+              onTileClick && !isHidden && !isPlaceholder ? 'cursor-pointer hover:border-gold/50' : 'cursor-default'
             }`}
           >
             <span className="font-mono text-sm font-bold">{when ? timeLabel(when) : 'unscheduled'}</span>
 
-            {masked || !t.icon ? (
+            {isHidden || !t.icon ? (
               <span className="grid h-8 w-8 place-items-center rounded-lg border border-dashed border-card-border text-sm text-text-muted">
                 ?
               </span>
@@ -115,16 +110,14 @@ export default function RevealSchedule({
             )}
 
             <span className="min-w-0">
-              <span className={`block truncate font-semibold ${masked ? 'italic text-text-muted' : ''}`}>
-                {masked ? `Hidden until ${when ? timeLabel(when) : 'the host drops it'}` : t.label}
+              <span className={`block truncate font-semibold ${isHidden ? 'italic text-text-muted' : ''}`}>
+                {isHidden ? `Hidden until ${when ? timeLabel(when) : 'the host drops it'}` : t.label}
               </span>
               <span className="mt-0.5 block text-[11.5px] text-text-muted">
                 {isHidden
                   ? isNext && when && now !== null
                     ? Date.parse(when) <= now ? 'drops any moment' : `drops in ${untilLabel(Date.parse(when), now)}`
-                    : staff
-                      ? 'members see only the time and the points'
-                      : 'value known, content hidden'
+                    : 'value known, content hidden'
                   : t.closedAt
                     ? `closed, ${t.claims} claim${t.claims === 1 ? '' : 's'}`
                     : t.claims > 0
