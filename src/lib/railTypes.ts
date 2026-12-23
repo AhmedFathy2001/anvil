@@ -43,6 +43,12 @@ export interface SidebarItem {
 export const CLAN_ROWS = ['home', 'todo', 'events', 'people', 'guides', 'team', 'money', 'settings'] as const;
 export type ClanRow = (typeof CLAN_ROWS)[number];
 
+/**
+ * Clan pages that belong to the Events row without living under /events: a competition's standings and
+ * a clan event. Without them the panel fell back to the top list on those pages.
+ */
+export const EVENTS_ALSO = ['/weekly', '/clan-events'];
+
 export interface SidebarChild {
   href: string;
   label: string;

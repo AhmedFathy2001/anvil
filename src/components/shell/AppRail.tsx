@@ -22,7 +22,7 @@ import { RailBadge, RailHeading, RailItems, childOn, isActive, rowClass, under }
 import { useRailSlotTarget } from './RailSlot';
 
 import Input from '@/components/Input';
-import { CLAN_ROWS, type ClanRow, type SidebarItem } from '@/lib/railTypes';
+import { CLAN_ROWS, EVENTS_ALSO, type ClanRow, type SidebarItem } from '@/lib/railTypes';
 import { findStaffPages, platformRows, staffPages } from '@/lib/platformNav';
 import { useLiveBadges } from './useLiveBadges';
 
@@ -75,6 +75,8 @@ interface Props {
    * first of theirs): `clan` is that clan and `prefix` its address, so its links still go there.
    */
   away?: { prefix: string } | null;
+  /** The Anvil fold as this device left it (its cookie), so the first paint already has it that way. */
+  foldOpen?: boolean;
 }
 
 /**
@@ -97,7 +99,7 @@ interface Props {
  * slides in from the left, under a slim top bar that keeps the clan, the bell and you in view; the
  * box is then the first thing in it.
  */
-export default function AppRail({ clan, places, user, clanPages, staff, platform, guideLibrary, profileHref, characters = [], friends, liveCount = 0, recording = true, away = null }: Props) {
+export default function AppRail({ clan, places, user, clanPages, staff, platform, guideLibrary, profileHref, characters = [], friends, liveCount = 0, recording = true, away = null, foldOpen = false }: Props) {
   const here = useClanRelativePath();
   const pathname = usePathname() ?? '/';
   const prefix = useClanPrefixValue();
@@ -145,10 +147,10 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
   const groups = groupClansAndSpaces(others, (c) => c.kind);
   const loginHref = loginHrefFor(prefix, pathname);
 
-  const link = (href: string, label: string, icon: React.ReactNode, opts: { exact?: boolean; badge?: { count: number; title: string } | null; hint?: string; match?: string; clanSide?: boolean; after?: React.ReactNode } = {}) => {
+  const link = (href: string, label: string, icon: React.ReactNode, opts: { exact?: boolean; badge?: { count: number; title: string } | null; hint?: string; match?: string; also?: string[]; clanSide?: boolean; after?: React.ReactNode } = {}) => {
     const at = opts.match ?? href;
     const h = opts.clanSide ? clanHere : here;
-    const active = opts.exact ? h === at : under(h, at);
+    const active = opts.exact ? h === at : under(h, at) || !!opts.also?.some((x) => under(h, x));
     return (
       <ClanLink key={href} href={href} title={opts.hint} aria-current={active ? 'page' : undefined} className={rowClass(active)}>
         <span className={`grid h-[18px] w-[18px] shrink-0 place-items-center ${active ? 'text-gold' : 'text-text-dim'}`}>{icon}</span>
@@ -163,22 +165,26 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
   // on that public page too (Events on /events), with its count.
   const staffRow = (item: SidebarItem, icon: React.ReactNode, publicPath?: string) => {
     const active = isActive(clanHere, item) || (!!publicPath && under(clanHere, publicPath)) || !!item.children?.some((k) => childOn(clanHere, k));
-    // A row holding several pages opens them as a menu in its place (see `menuItem` below).
+    // A row holding several pages goes to the first of them (the page members see) and opens the rest
+    // as a menu in its place, in the one click: the menu now, the page as soon as it arrives.
     if (item.children) {
       return (
-        <button
+        <ClanLink
           key={`${item.href}:${item.label}`}
-          type="button"
-          onClick={() => openMenu(menuKey(item))}
-          aria-label={`${item.label}: open its pages`}
+          prefetch={false}
+          href={item.children[0].href}
+          onClick={(e) => {
+            // Opened in another tab: this one stays as it is.
+            if (!(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) openMenu(menuKey(item));
+          }}
           data-testid={`rail-open-${item.row ?? item.href}`}
-          className={`${rowClass(active, item.quiet)} w-full text-left`}
+          className={rowClass(active, item.quiet)}
         >
           <span className={`grid h-[18px] w-[18px] shrink-0 place-items-center ${active ? 'text-gold' : 'text-text-dim'}`}>{icon}</span>
           <span className="truncate">{item.label}</span>
           <RailBadge value={item.badge} attn={item.attn} />
           <span aria-hidden className={`${item.badge ? 'ml-1' : 'ml-auto'} shrink-0 text-base leading-none text-text-dim`}>›</span>
-        </button>
+        </ClanLink>
       );
     }
     return (
@@ -212,7 +218,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
       case 'todo':
         return s ? [staffRow(s, <CheckIcon />)] : [];
       case 'events':
-        return [s ? staffRow(s, <CalendarIcon />, '/events') : link('/events', 'Events', <CalendarIcon />, { clanSide: true })];
+        return [s ? staffRow(s, <CalendarIcon />, '/events') : link('/events', 'Events', <CalendarIcon />, { clanSide: true, also: EVENTS_ALSO })];
       case 'people':
         return s ? [staffRow(s, <PeopleIcon />, '/members')] : kind === 'creator' ? [] : [link('/members', 'Members', <PeopleIcon />, { clanSide: true })];
       case 'guides':
@@ -505,7 +511,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
 
       {/* ANVIL, FOLDED. Last, so opening it moves nothing above. */}
       {(clan || inPlatform) && (
-        <AnvilFold live={recording ? liveCount : 0} here={here} inside={[...ANVIL_FOLD_PATHS, ...(staff?.guide ? [staff.guide.href] : [])].some((p) => under(here, p))}>
+        <AnvilFold initialOpen={foldOpen} live={recording ? liveCount : 0} here={here} inside={[...ANVIL_FOLD_PATHS, ...(staff?.guide ? [staff.guide.href] : [])].some((p) => under(here, p))}>
           {anvilRows}
         </AnvilFold>
       )}
@@ -697,10 +703,14 @@ function PlatformBox({ role, badges, here }: { role: string; badges: Record<stri
 /** Pages in the fold: on one of them it opens, with that page lit, whatever this device remembers. */
 const ANVIL_FOLD_PATHS = ['/clans', '/leaderboard', '/challenges', '/replays', '/live', '/guide', '/supporter'];
 
-function AnvilFold({ live, here, inside, children }: { live: number; here: string; inside: boolean; children: React.ReactNode }) {
-  // Shut on the server and until this device says otherwise (it is last, so opening moves nothing),
-  // except on its own pages: there it is open from the first paint, so the page you are on is lit.
-  const remembered = useSyncExternalStore(subscribeFold, () => readFold() === 'open', () => false);
+function AnvilFold({ initialOpen, live, here, inside, children }: { initialOpen: boolean; live: number; here: string; inside: boolean; children: React.ReactNode }) {
+  // As this device left it, from the first paint: the server reads the cookie, so a page load no longer
+  // draws it shut and then pops it open. On its own pages it is always open, with that page lit.
+  const remembered = useSyncExternalStore(subscribeFold, () => readFold() === 'open', () => initialOpen);
+  // A device that left it open before the cookie existed: write the cookie once.
+  useEffect(() => {
+    if (remembered !== initialOpen) foldCookie(remembered ? 'open' : 'shut');
+  }, [remembered, initialOpen]);
   // Shutting it on one of its own pages holds for that page only, like the drawer.
   const [shutOn, setShutOn] = useState<string | null>(null);
   const open = remembered || (inside && shutOn !== here);
@@ -737,7 +747,11 @@ function readFold(): string | null {
     return null;
   }
 }
+function foldCookie(v: 'open' | 'shut') {
+  document.cookie = `${FOLD_KEY}=${v}; path=/; max-age=31536000; samesite=lax`;
+}
 function writeFold(v: 'open' | 'shut') {
+  foldCookie(v);
   try {
     localStorage.setItem(FOLD_KEY, v);
   } catch {

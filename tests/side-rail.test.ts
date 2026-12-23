@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findStaffPages, inboxCount, platformRows, staffPages } from '../src/lib/platformNav.ts';
 import { childOn } from '../src/components/shell/RailGroups.tsx';
-import { CLAN_ROWS } from '../src/lib/railTypes.ts';
+import { CLAN_ROWS, EVENTS_ALSO } from '../src/lib/railTypes.ts';
 
 test('the platform box is six rows, Inbox counting every queue', () => {
   const badges = { '/staff': 1, '/staff/feedback': 2, '/staff/reports': 3, '/staff/live': 1, '/staff/ownership': 0, '/staff/errors': 4, '/staff/guides': 2, '/staff/prepared': 1 };
@@ -42,4 +42,11 @@ test('on an event, Events stays open with that event lit, else Manage events', (
 
 test('the clan rows keep one order', () => {
   assert.deepEqual([...CLAN_ROWS], ['home', 'todo', 'events', 'people', 'guides', 'team', 'money', 'settings']);
+});
+
+test('a competition’s standings and a clan event keep the Events menu', () => {
+  const events = { href: '/events', label: 'Events', alsoMatch: EVENTS_ALSO };
+  for (const path of ['/events', '/events/12/stats', '/weekly', '/weekly/14', '/clan-events/3']) assert.ok(childOn(path, events), path);
+  assert.ok(!childOn('/admin/clan-events', events));
+  assert.ok(!childOn('/members', events));
 });

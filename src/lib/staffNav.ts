@@ -3,6 +3,7 @@ import { clanRoster, cofferEntries, events as eventsTable, weeklyCompetitions } 
 import { and, asc, count, eq, gt, isNull, ne, or, sql } from 'drizzle-orm';
 import type { UserPayload } from '@/lib/auth';
 import type { ClanContext } from '@/lib/clanContext';
+import { EVENTS_ALSO } from '@/lib/railTypes';
 import type { SidebarChild, SidebarGroup, SidebarItem } from '@/lib/railTypes';
 import { redirectFor } from '@/lib/adminAccess';
 import { atLeast, holdsModeratorTier, isStaffRole } from '@/lib/clanRoles';
@@ -176,7 +177,8 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
                 row: 'events' as const,
                 children: menu([
                   // The page's tabs (Calendar, Task library) are on the page, not repeated here.
-                  { href: '/admin/events', label: 'All events', exact: true, alsoMatch: ['/admin/events', '/admin/schedule', '/admin/tile-library'], exclude: running.map((e) => e.href) },
+                  { href: '/events', label: 'Events', alsoMatch: EVENTS_ALSO },
+                  { href: '/admin/events', label: 'Manage events', exact: true, alsoMatch: ['/admin/events', '/admin/schedule', '/admin/tile-library'], exclude: running.map((e) => e.href) },
                   ...runningKids,
                 ]),
               },
@@ -238,7 +240,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     alsoMatch: ['/admin/schedule', '/admin/weekly', '/admin/clan-events', '/admin/polls', '/admin/tile-library', '/admin/cohosted'],
     row: 'events',
     children: menu([
-      { href: '/events', label: 'Events' },
+      { href: '/events', label: 'Events', alsoMatch: EVENTS_ALSO },
       manageEvents && {
         href: manageEvents,
         label: 'Manage events',
