@@ -634,3 +634,18 @@ main:has([data-full-bleed]) {
 .watch-scene[data-cat="bosses"] { background: radial-gradient(55% 60% at 45% 65%, #6b2b22 0, #34160f 50%, #120d0b 100%); }
 .watch-scene[data-cat="skilling"] { background: radial-gradient(70% 70% at 40% 70%, #2d5a34 0, #1a3220 50%, #0e130e 100%); }
 .watch-scene[data-cat="minigames"] { background: radial-gradient(60% 70% at 55% 65%, #2b3f5c 0, #18212f 50%, #0d1016 100%); }
+
+/* CHANGING CLAN (or going between a clan and Anvil's own pages) loads a new document. The browser holds
+   the old page until the new one can be drawn and swaps them: the rail in place, with no fade of its
+   own, and the page beside it in a short one. Browsers without it load the page as before. */
+@view-transition { navigation: auto; }
+@media (min-width: 1024px) {
+  #app-rail { view-transition-name: app-rail; }
+}
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 120ms; }
+::view-transition-group(app-rail), ::view-transition-new(app-rail) { animation: none; }
+::view-transition-old(app-rail) { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  ::view-transition-old(*) { display: none; }
+}

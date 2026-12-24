@@ -3,7 +3,7 @@ import type { Metadata, Viewport } from "next";
 import { supporterForUser } from '@/lib/supporter';
 import { provenClan, provenPath } from '@/lib/requestHeaderProof';
 import { profileMediaForUser } from '@/lib/profileMedia';
-import { headers } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { permanentRedirect, redirect } from 'next/navigation';
 import { GOALS_KIND, goalBoardPath } from '@/lib/goalBoardRules';
 import { clanPathOf } from '@/lib/clanScopedPaths';
@@ -317,9 +317,15 @@ export default async function RootLayout({
   // On Anvil's own pages the rail keeps a clan's rows where they always are (lib/railAway).
   const away = !clan && session ? await railAwayFor(session, navClans) : null;
   const railClan = clan ?? away?.clan ?? null;
+  const foldOpen = (await cookies()).get('anvil_rail_anvil')?.value === 'open';
 
   return (
     <html lang="en">
+      <head>
+        {/* Moving between clans loads a new document. Hold its first paint until the rail is there, so
+            the old page stays up instead of a frame with no menu (globals.css @view-transition). */}
+        <link rel="expect" href="#app-rail" blocking="render" />
+      </head>
       <body
         // Extensions write attributes onto <body> before React hydrates — ColorZilla's
         // `cz-shortcut-listen`, and password managers and grammar checkers do the same. React counts
@@ -372,6 +378,7 @@ export default async function RootLayout({
               friends={friendsRail}
               liveCount={railLive}
               recording={recording}
+              foldOpen={foldOpen}
             />
             {/* The CONTENT COLUMN: page and footer together, beside the rail. One width for every page,
                 clan or platform (the tile editor used to widen itself, which made it the odd one out
