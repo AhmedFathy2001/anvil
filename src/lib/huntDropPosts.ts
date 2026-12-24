@@ -17,7 +17,7 @@ import crypto from 'crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, huntDrops, proofUploads, rushDeathShots, rushKillShots, weeklyCompetitions, weeklyParticipants, type HuntDropRow } from '@/db/schema';
+import { clans, huntDrops, proofUploads, rushDeathShots, rushKillShots, rushLoot, weeklyCompetitions, weeklyParticipants, type HuntDropRow } from '@/db/schema';
 import { resolvePluginMember } from '@/lib/auth';
 import { parseStamp } from '@/lib/dbTime';
 import { deleteWeeklyHuntDrop, notifyWeeklyHuntDrop } from '@/lib/discord';
@@ -257,7 +257,7 @@ async function rushDeathShotUpload(request: Request, key: string, file: File | n
 async function rushKillShotUpload(request: Request, key: string, file: File | null): Promise<Response | null> {
   // clan-scope: global -- found by an unguessable key, then checked against the caller's own seat.
   const [row] = await db.select().from(rushKillShots).where(inArray(rushKillShots.proofKey, [key, attachedKeyMark(key)])).limit(1);
-  if (!row) return null;
+  if (!row) return rushLootShotUpload(request, key, file);
   const member = await resolvePluginMember(request);
   if (!member || member.clanMemberId !== row.clanMemberId) return Response.json({ error: 'Not found' }, { status: 404 });
   if (row.proofKey !== key) return Response.json({ ok: true, attached: 0 });
@@ -280,5 +280,38 @@ async function rushKillShotUpload(request: Request, key: string, file: File | nu
     .set({ screenshotUrl: stored.url, cleanScreenshotUrl: stored.cleanUrl, proofKey: attachedKeyMark(key) })
     .where(and(eq(rushKillShots.id, row.id), eq(rushKillShots.proofKey, key)))
     .returning({ id: rushKillShots.id });
+  return Response.json({ ok: true, attached: attached.length });
+}
+
+/**
+ * A big Boss Rush loot drop's screenshot (lib/itemHuntDb creditRushLoot), under the key the facts
+ * reply named. Evidence for staff deciding it (the rush's Loot panel).
+ */
+async function rushLootShotUpload(request: Request, key: string, file: File | null): Promise<Response | null> {
+  // clan-scope: global -- found by an unguessable key, then checked against the caller's own seat.
+  const [row] = await db.select().from(rushLoot).where(inArray(rushLoot.proofKey, [key, attachedKeyMark(key)])).limit(1);
+  if (!row) return null;
+  const member = await resolvePluginMember(request);
+  if (!member || member.clanMemberId !== row.clanMemberId) return Response.json({ error: 'Not found' }, { status: 404 });
+  if (row.proofKey !== key) return Response.json({ ok: true, attached: 0 });
+  if (!huntProofOpen({ status: 'counted', createdAtMs: parseStamp(row.createdAt) }, Date.now())) {
+    return Response.json({ error: 'Too late for this drop’s screenshot.' }, { status: 410 });
+  }
+  if (!file) return Response.json({ error: 'No file provided' }, { status: 400 });
+  const [comp] = await db.select({ clanId: weeklyCompetitions.clanId, title: weeklyCompetitions.title }).from(weeklyCompetitions).where(eq(weeklyCompetitions.id, row.competitionId)).limit(1);
+  if (!comp) return Response.json({ error: 'Not found' }, { status: 404 });
+  const [seat] = await db.select({ rsn: weeklyParticipants.rsn }).from(weeklyParticipants).where(eq(weeklyParticipants.id, row.participantId)).limit(1);
+  const stored = await storeHuntShot(comp.clanId, member.userId, file, (sha256) =>
+    huntStampModel({
+      kind: 'loot', competition: comp.title, rush: true, rsn: seat?.rsn ?? 'Unknown', item: `${Number(row.gp).toLocaleString('en-US')} gp of loot`, source: row.source,
+      recordedAt: parseStamp(row.createdAt) ?? Date.now(), stampedAt: Date.now(), id: row.id, sha256, split: null,
+    }),
+  );
+  if ('error' in stored) return Response.json({ error: stored.error }, { status: stored.status });
+  const attached = await db
+    .update(rushLoot)
+    .set({ screenshotUrl: stored.url, cleanScreenshotUrl: stored.cleanUrl, proofKey: attachedKeyMark(key) })
+    .where(and(eq(rushLoot.id, row.id), eq(rushLoot.proofKey, key)))
+    .returning({ id: rushLoot.id });
   return Response.json({ ok: true, attached: attached.length });
 }

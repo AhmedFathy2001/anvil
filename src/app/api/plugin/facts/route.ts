@@ -156,10 +156,12 @@ export async function POST(request: Request) {
       const rushOwner = owner ?? { userId: member.userId, accountId: member.accountId };
       const done = await creditRushLoot({ ...member, accountHash: request.headers.get('X-Account-Hash')?.trim() || null }, rushOwner, member.clanId, hauls.map((h) => h.fact), new Date(), worldModeOf(request)?.key ?? null).catch((err) => {
         console.warn('[plugin/facts] rush loot failed', err);
-        return { factIndexes: [] as number[], lines: [] as string[] };
+        return { factIndexes: [] as number[], lines: [] as string[], shots: [] as string[] };
       });
       for (const j of done.factIndexes) rushHit.add(hauls[j].i);
       rushLines.push(...done.lines);
+      // Big drops' screenshots, uploaded under these keys like the kill proofs.
+      rushShots = [...rushShots, ...done.shots];
     }
   }
   // Gear rules (lib/gearRules) are judged on prices and names: loaded only when a fact carries a fight.
