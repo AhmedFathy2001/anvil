@@ -2,7 +2,7 @@ import { jsonWithEtag } from '@/lib/httpEtag';
 import { withRequestScope } from '@/lib/requestScope';
 import { loadTrackedConfig } from '@/lib/pluginFacts/load';
 import { buildRuleTable, huntDropRules } from '@/lib/pluginFacts/rules';
-import { huntTargetsFor, rushKillRules } from '@/lib/itemHuntDb';
+import { huntTargetsFor, rushKillRules, rushValueRules } from '@/lib/itemHuntDb';
 import { pluginViewerRsn, verifyPluginTokenUser, resolvePluginClan, resolvePluginMember } from '@/lib/auth';
 import { rareTableFor } from '@/lib/notifyDropItems';
 import { pluginVersionHeader } from '@/lib/pluginSeen';
@@ -36,6 +36,10 @@ export const GET = withRequestScope(async function GET(request: Request) {
   // their kills come back as facts, board or no board (lib/itemHuntDb creditRushKills).
   const rush: Awaited<ReturnType<typeof rushKillRules>> = await rushRulesForCaller(request).catch(() => ({}));
   for (const [name, rules] of Object.entries(rush)) table.kills[name] = [...(table.kills[name] ?? []), ...rules];
+  // Rushes that score loot: a running total that never fills at their targets, so every priced drop
+  // there comes back as a value fact (lib/itemHuntDb creditRushLoot).
+  const loot = await rushValueRulesForCaller(request).catch(() => []);
+  if (loot.length) table.values = [...table.values, ...loot];
   // This character's running best-run head-to-heads (lib/h2h): a timed rule on each challenge's
   // virtual tile id (lib/h2hRules H2H_RUN_TILE_BASE + id, never a real tile), or a site-judged raid
   // rule, with the fight attached to every clear. Board or no board, clan or no clan.
@@ -55,6 +59,11 @@ async function h2hRunRulesForCaller(request: Request, raidFacts: boolean) {
 async function rushRulesForCaller(request: Request) {
   const member = await resolvePluginMember(request);
   return member ? rushKillRules(member.clanId, member.clanMemberId, Date.now(), request.headers.get('X-Account-Hash')?.trim() || null) : {};
+}
+
+async function rushValueRulesForCaller(request: Request) {
+  const member = await resolvePluginMember(request);
+  return member ? rushValueRules(member.clanId, member.clanMemberId, Date.now(), request.headers.get('X-Account-Hash')?.trim() || null) : [];
 }
 
 // A signed-in plugin with or without a live board (a hunt runs without one). The character is the

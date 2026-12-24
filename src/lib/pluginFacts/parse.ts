@@ -91,7 +91,14 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
       if (items.length) out.push({ k: 'loot', src: str(o.src), kind, items, party: int(o.party, 255), inf: str(o.inf, 48), ...(lvl != null ? { lvl } : {}), ...(deaths != null ? { deaths } : {}) });
     } else if (o.k === 'value' && kind && int(o.gp, Number.MAX_SAFE_INTEGER) != null) {
       // gp, and a bank's worth runs to trillions: any safe integer, not an int.
-      out.push({ k: 'value', src: str(o.src), kind, gp: o.gp as number });
+      // The items behind it ([id, qty]), from a plugin that sends them: a Boss Rush prices them itself.
+      const items = Array.isArray(o.items)
+        ? (o.items as unknown[])
+            .slice(0, MAX_ITEMS)
+            .filter((p): p is [number, number] => Array.isArray(p) && int(p[0], 1_000_000) != null && int(p[1]) != null)
+            .map(([id, q]) => [id, q] as [number, number])
+        : [];
+      out.push({ k: 'value', src: str(o.src), kind, gp: o.gp as number, ...(items.length ? { items } : {}) });
     } else if (o.k === 'kill' && o.n && typeof o.n === 'object') {
       const n: Record<string, number> = {};
       for (const [name, amount] of Object.entries(o.n as Record<string, unknown>).slice(0, 8)) {

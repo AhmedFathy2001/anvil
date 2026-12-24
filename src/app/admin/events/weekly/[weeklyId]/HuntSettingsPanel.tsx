@@ -10,7 +10,7 @@ import Select from '@/components/Select';
 import { RUSH_SCORE_MODES } from '@/components/weekly/HuntFields';
 import { MAX_RUSH_ADJUST } from '@/lib/bossRushRules';
 import ThingIcon from '@/components/ThingIcon';
-import { HuntEndingFields, RushFields } from '@/components/weekly/HuntFields';
+import { HuntEndingFields, RowGpInput, RushFields } from '@/components/weekly/HuntFields';
 import type { RushRules } from '@/lib/bossRushRules';
 import { clanFetch } from '@/lib/clanFetch';
 import { MAX_ITEM_POINTS, type HuntConfirm, type HuntEnding } from '@/lib/itemHunt';
@@ -20,7 +20,7 @@ import { itemIconUrl } from '@/lib/tileIcons';
 export interface RushSettings {
   rules: RushRules;
   repeat: 'every' | 'first';
-  items: { id: number; name: string; points: number; once?: boolean; first?: boolean }[];
+  items: { id: number; name: string; points: number; once?: boolean; first?: boolean; gp?: number | null }[];
   /** For "Adjust points". */
   entrants: { id: number; rsn: string }[];
 }
@@ -87,9 +87,11 @@ export default function HuntSettingsPanel({ competitionId, initial, finished, ro
   const [repeat, setRepeat] = useState<'every' | 'first'>(rush?.repeat ?? 'every');
   const modeOf = (it: { once?: boolean; first?: boolean }) => (it.first ? 'first' : it.once ? 'once' : 'every');
   const [mode, setMode] = useState<Record<number, string>>(() => Object.fromEntries((rush?.items ?? []).map((it) => [it.id, modeOf(it)])));
+  const [gps, setGps] = useState<Record<number, number | null>>(() => Object.fromEntries((rush?.items ?? []).map((it) => [it.id, it.gp ?? null])));
+  const uniques = !!rules?.loot.on && rules.loot.mode === 'uniques';
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const rushDirty = !!rush && (JSON.stringify(rules) !== JSON.stringify(rush.rules) || repeat !== rush.repeat || rush.items.some((it) => points[it.id] !== it.points || mode[it.id] !== modeOf(it)));
+  const rushDirty = !!rush && (JSON.stringify(rules) !== JSON.stringify(rush.rules) || repeat !== rush.repeat || rush.items.some((it) => points[it.id] !== it.points || mode[it.id] !== modeOf(it) || (gps[it.id] ?? null) !== (it.gp ?? null)));
   const dirty = JSON.stringify(ends) !== JSON.stringify(initial.ends) || confirm !== initial.confirm || rushDirty;
 
   async function save() {
@@ -99,7 +101,7 @@ export default function HuntSettingsPanel({ competitionId, initial, finished, ro
       const res = await clanFetch(`/api/admin/weekly/${competitionId}/hunt`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'settings', ends, confirm, ...(rush ? { rush: rules, points, once: Object.fromEntries(Object.entries(mode).map(([id, m]) => [id, m === 'once'])), first: Object.fromEntries(Object.entries(mode).map(([id, m]) => [id, m === 'first'])), repeat } : {}) }),
+        body: JSON.stringify({ action: 'settings', ends, confirm, ...(rush ? { rush: rules, points, once: Object.fromEntries(Object.entries(mode).map(([id, m]) => [id, m === 'once'])), first: Object.fromEntries(Object.entries(mode).map(([id, m]) => [id, m === 'first'])), gp: gps, repeat } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       setMessage(res.ok ? { ok: true, text: 'Saved.' } : { ok: false, text: data.error || 'Could not save.' });
@@ -145,6 +147,7 @@ export default function HuntSettingsPanel({ competitionId, initial, finished, ro
                         <ThingIcon src={itemIconUrl(it.id)} alt="" size={24} />
                         <span className="min-w-0 flex-1 truncate text-sm">{it.name}</span>
                         <NumberInput value={points[it.id] ?? 0} onChange={(v) => setPoints({ ...points, [it.id]: v })} min={0} max={MAX_ITEM_POINTS} fallback={0} className="w-20" aria-label={`Points for ${it.name}`} />
+                        {uniques && <RowGpInput gp={gps[it.id] ?? null} onChange={(gp) => setGps({ ...gps, [it.id]: gp })} label={`Loot gp for ${it.name}`} />}
                         <div className="w-40 shrink-0">
                           <Select value={mode[it.id] ?? 'every'} onChange={(v) => setMode({ ...mode, [it.id]: v })} ariaLabel={`Who scores ${it.name}`} options={RUSH_SCORE_MODES} />
                         </div>

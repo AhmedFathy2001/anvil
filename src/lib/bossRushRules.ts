@@ -14,6 +14,9 @@
 //   DROPS are the plugin's loot reports, or a manual proof staff approve, as in every item hunt.
 //   DEATHS are the plugin's death reports at a target, or inside a target raid. Can be switched off.
 //   CLAN SYNERGY: a kill at a group target landing together with other entrants' (rushSynergy).
+//   LOOT VALUE (optional, `loot`): the gp of what the targets dropped, one point per `gpPerPoint`.
+//   'all' every drop whole, 'floor' only the stacks worth at least `floorGp`, 'uniques' the listed
+//   drops (the rows) at their price. Priced at the market as it stood when the rush began.
 //
 // PURE and standalone (no imports): lib/itemHunt ranks with it, the form edits it, the tests read it.
 
@@ -23,6 +26,22 @@ export interface RushSynergy {
   mode: 'flat' | 'perMate';
   points: number;
   max: number;
+}
+
+/**
+ * How loot scores. 'all': every drop at its whole value. 'floor': each stack worth at least `floorGp`
+ * (a pile of runes is not loot). 'uniques': only the rows (the bosses' collection log drops), each at
+ * its price or the gp the host gave it (pets, untradeables).
+ */
+export type RushLootMode = 'all' | 'floor' | 'uniques';
+
+export interface RushLoot {
+  on: boolean;
+  mode: RushLootMode;
+  /** 'floor': a stack worth less than this scores nothing. */
+  floorGp: number;
+  /** Loot gp per point. */
+  gpPerPoint: number;
 }
 
 export interface RushRules {
@@ -37,6 +56,8 @@ export interface RushRules {
   /** A score never goes below 0. */
   floorZero: boolean;
   synergy: RushSynergy;
+  /** Loot value scoring; off unless the host turns it on. */
+  loot: RushLoot;
   /** What counts: the names the game reports kills by ("Tormented Demon", "Theatre of Blood: Entry Mode"). */
   targets: string[];
   /**
@@ -56,7 +77,20 @@ export const MAX_RUSH_TARGETS = 20;
 export const MAX_RUSH_ADJUST = 100_000;
 
 export const DEFAULT_SYNERGY: RushSynergy = { on: true, mode: 'flat', points: 1, max: 3 };
-export const DEFAULT_RUSH: RushRules = { kcPoints: 1, kcSource: 'plugin', deaths: true, deathPoints: 1, floorZero: true, synergy: DEFAULT_SYNERGY, targets: [] };
+export const DEFAULT_LOOT: RushLoot = { on: false, mode: 'all', floorGp: 50_000, gpPerPoint: 100_000 };
+export const DEFAULT_RUSH: RushRules = { kcPoints: 1, kcSource: 'plugin', deaths: true, deathPoints: 1, floorZero: true, synergy: DEFAULT_SYNERGY, loot: DEFAULT_LOOT, targets: [] };
+
+export const MAX_LOOT_FLOOR = 100_000_000;
+export const MAX_GP_PER_POINT = 100_000_000;
+/** One drop's gp is never taken above this: far past any real haul, well short of a lie that wins. */
+export const MAX_HAUL_GP = 5_000_000_000;
+
+/**
+ * The target that stands for every boss and raid (rushTargetList): not the skilling ones
+ * (Wintertodt, Tempoross) and not Entry Mode raids.
+ */
+export const ANY_BOSS = 'Any boss';
+export const isAnyBoss = (t: string) => t.trim().toLowerCase() === ANY_BOSS.toLowerCase();
 
 const int = (v: unknown, lo: number, hi: number, fallback: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : fallback;
@@ -89,6 +123,7 @@ export function rushFromInput(raw: unknown, opts: { stored?: boolean } = {}): Ru
     deathPoints: int(body.deathPoints, 0, MAX_RUSH_POINTS, DEFAULT_RUSH.deathPoints),
     floorZero: body.floorZero !== false,
     synergy: synergyFromInput(body.synergy),
+    loot: lootFromInput(body.loot),
     targets: targetsFromInput(body.targets),
     ...(opts.stored ? carryFromInput(body.carry, body.carriedAt) : {}),
   };
@@ -105,6 +140,17 @@ function carryFromInput(raw: unknown, at: unknown): Pick<RushRules, 'carry' | 'c
       .map(([k, v]) => [k.slice(0, 40), Math.min(1_000_000, Math.round(v))]),
   );
   return { carry, ...(typeof at === 'string' && at ? { carriedAt: at.slice(0, 40) } : {}) };
+}
+
+function lootFromInput(raw: unknown): RushLoot {
+  const l = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const d = DEFAULT_LOOT;
+  return {
+    on: l.on === true,
+    mode: l.mode === 'floor' || l.mode === 'uniques' ? l.mode : 'all',
+    floorGp: int(l.floorGp, 1, MAX_LOOT_FLOOR, d.floorGp),
+    gpPerPoint: int(l.gpPerPoint, 1, MAX_GP_PER_POINT, d.gpPerPoint),
+  };
 }
 
 function synergyFromInput(raw: unknown): RushSynergy {
@@ -140,6 +186,9 @@ export interface RushTally {
   floor: number;
   /** Plugin kills held back: more than the hiscores show yet (rushHiscoresCheck). */
   held?: number;
+  /** Loot value scoring: the gp counted and the points it made. */
+  lootGp?: number;
+  lootPts?: number;
 }
 
 /** A target where the plugin's kills run ahead of the hiscores: what each says. */
@@ -187,21 +236,84 @@ export function rushHiscoresCheck(
   return { scored, held, rows };
 }
 
-export function rushTotal(rules: RushRules, kc: number, deaths: number, bonus: number, synergy = 0, adjust = 0, events?: RushEvent[], drops = 0): RushTally {
+export function rushTotal(rules: RushRules, kc: number, deaths: number, bonus: number, synergy = 0, adjust = 0, events?: RushEvent[], drops = 0, lootGp = 0): RushTally {
   const counted = rules.deaths ? deaths : 0;
   const team = rules.synergy.on ? synergy : 0;
-  const raw = kc * rules.kcPoints + bonus + team + adjust - counted * rules.deathPoints;
+  const lootOn = rules.loot?.on === true;
+  const lootPts = lootOn ? lootPoints(rules.loot, lootGp) : 0;
+  const raw = kc * rules.kcPoints + bonus + team + lootPts + adjust - counted * rules.deathPoints;
   // "Never below 0" is played in order when the times are known: a death at 0 costs nothing, and the
   // next kill counts in full. Staff adjustments land last.
   const total = !rules.floorZero ? raw : events ? Math.max(0, rushInOrder(events.filter((e) => rules.deaths || e.kind !== 'death')) + adjust) : Math.max(0, raw);
-  return { kc, deaths: counted, bonus, synergy: team, adjust, total, kcPts: kc * rules.kcPoints, deathPts: counted * rules.deathPoints, drops, floor: Math.max(0, total - raw) };
+  const tally: RushTally = { kc, deaths: counted, bonus, synergy: team, adjust, total, kcPts: kc * rules.kcPoints, deathPts: counted * rules.deathPoints, drops, floor: Math.max(0, total - raw) };
+  return lootOn ? { ...tally, lootGp: Math.max(0, lootGp), lootPts } : tally;
+}
+
+// ── Loot value ────────────────────────────────────────────────────────────────────────────────
+
+/** Points for this much loot: whole points only, one per `gpPerPoint`. */
+export function lootPoints(loot: Pick<RushLoot, 'gpPerPoint'>, gp: number): number {
+  return gp > 0 ? Math.floor(gp / Math.max(1, loot.gpPerPoint)) : 0;
+}
+
+/** One drop as stored: what the client priced it at, and its items [id, quantity] when it sent them. */
+export interface RushHaul {
+  gp: number;
+  items?: [number, number][] | null;
+}
+
+/**
+ * What one drop is worth to the rush, in gp. With its items, each is priced here (`price`, the market
+ * when the rush began; an item with no price is worth nothing), so every entrant is judged on the same
+ * numbers; 'floor' keeps only the stacks worth at least `floorGp`. Without them (an older plugin) only
+ * 'all' can use the client's own total; 'floor' cannot see the stacks, so it counts nothing.
+ * 'uniques' scores the rows instead (rushRowGp), never a drop's whole loot.
+ */
+export function rushHaulGp(loot: RushLoot, haul: RushHaul, price: (id: number) => number | undefined): number {
+  if (!loot.on || loot.mode === 'uniques') return 0;
+  const items = haul.items ?? null;
+  let gp = 0;
+  if (items && items.length > 0) {
+    for (const [id, qty] of items) {
+      const each = price(id) ?? 0;
+      const stack = each > 0 && qty > 0 ? each * qty : 0;
+      if (loot.mode === 'floor' && stack < loot.floorGp) continue;
+      gp += stack;
+    }
+  } else if (loot.mode === 'all') {
+    gp = Number.isFinite(haul.gp) ? haul.gp : 0;
+  }
+  return Math.min(MAX_HAUL_GP, Math.max(0, Math.round(gp)));
+}
+
+/** 'uniques': one listed drop's gp: the host's own figure for the row, else its price times the quantity. */
+export function rushRowGp(rowGp: number | undefined, price: number | undefined, quantity: number): number {
+  if (rowGp != null) return Math.max(0, rowGp) * Math.max(1, quantity);
+  return price && price > 0 ? Math.min(MAX_HAUL_GP, price * Math.max(1, quantity)) : 0;
+}
+
+/**
+ * The loot as scoring moments: each drop adds the whole points its gp completes, counted on the running
+ * total, so 60k + 60k at 100k a point is one point on the second drop, never none.
+ */
+export function lootEvents(loot: Pick<RushLoot, 'gpPerPoint'>, hauls: readonly [number, number][]): RushEvent[] {
+  let sum = 0;
+  const out: RushEvent[] = [];
+  for (const [at, gp] of [...hauls].sort((a, b) => a[0] - b[0])) {
+    if (!(gp > 0)) continue;
+    const before = lootPoints(loot, sum);
+    sum += gp;
+    const pts = lootPoints(loot, sum) - before;
+    if (pts > 0) out.push({ at, pts, kind: 'loot' });
+  }
+  return out;
 }
 
 /** One scoring moment of a rush, signed: a kill, a drop, Clan Synergy, a death. */
 export interface RushEvent {
   at: number;
   pts: number;
-  kind: 'kill' | 'drop' | 'synergy' | 'death';
+  kind: 'kill' | 'drop' | 'synergy' | 'death' | 'loot';
 }
 
 /** The score played forward in time, never below 0 at any step; at one moment, gains before losses. */
@@ -321,7 +433,22 @@ export function rushRulesWords(rules: RushRules): string {
   parts.push(rules.deaths && rules.deathPoints > 0 ? `each death -${rules.deathPoints}` : 'deaths cost nothing');
   parts.push(rules.kcSource === 'plugin' ? 'plugin kills only' : 'every kill counts');
   if (synergyLive(rules.synergy)) parts.push(`Clan Synergy ${synergyWords(rules.synergy)}`);
+  if (rules.loot?.on) parts.push(lootRuleWords(rules.loot));
   return parts.join(', ');
+}
+
+/** A gp figure the short way: 950, 12.5k, 1.2m, 3.4b. */
+export function gpShort(gp: number): string {
+  const a = Math.abs(gp);
+  const f = (n: number, u: string) => `${Number(n.toFixed(n < 10 ? 2 : n < 100 ? 1 : 0))}${u}`;
+  return a >= 1e9 ? f(gp / 1e9, 'b') : a >= 1e6 ? f(gp / 1e6, 'm') : a >= 1e3 ? f(gp / 1e3, 'k') : String(Math.round(gp));
+}
+
+/** "1 pt per 100k loot (stacks of 50k or more)": the loot rule on one line. */
+export function lootRuleWords(loot: RushLoot): string {
+  const what = loot.mode === 'uniques' ? 'unique drops' : 'loot';
+  const head = `1 pt per ${gpShort(loot.gpPerPoint)} of ${what}`;
+  return loot.mode === 'floor' ? `${head} (stacks of ${gpShort(loot.floorGp)} or more)` : head;
 }
 
 // ── Raids, mode by mode ──────────────────────────────────────────────────────────────────────
@@ -444,6 +571,19 @@ export function rushRuleLines(rules: RushRules): RushRuleRow[] {
     });
   }
   rows.push({ k: 'Drops', v: 'listed below' });
+  if (rules.loot?.on) {
+    const l = rules.loot;
+    rows.push({
+      k: 'Loot',
+      v: `+1 per ${gpShort(l.gpPerPoint)}`,
+      note:
+        l.mode === 'uniques'
+          ? 'The listed drops at their price, as the rush began.'
+          : l.mode === 'floor'
+            ? `Stacks worth ${gpShort(l.floorGp)} or more, priced as the rush began. Plugin on.`
+            : 'Every drop at its price, as the rush began. Plugin on.',
+    });
+  }
   rows.push(rules.kcSource === 'plugin' ? { k: 'Kills', v: 'plugin only', note: rules.carriedAt ? 'Plugin off, or another client: they do not count. Kills before the switch to plugin only are kept.' : 'Plugin off, or another client: they do not count.' } : { k: 'Kills', v: 'all count', note: 'Hiscores too.' });
   if (rules.floorZero) rows.push({ k: 'Score', v: 'never below 0' });
   return rows;

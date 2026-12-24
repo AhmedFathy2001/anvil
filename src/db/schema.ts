@@ -2250,6 +2250,24 @@ export const rushKillShots = pgTable('rush_kill_shots', {
 ]);
 
 /**
+ * Boss Rush loot value (lib/bossRushRules loot): one row per drop the plugin priced at a rush target
+ * while the rush ran. `gp` is the client's own total; `items` ([id, qty]) come from a plugin that sends
+ * them, and are priced here at the market as the rush began. `removedAt`: staff took it out.
+ */
+export const rushLoot = pgTable('rush_loot', {
+  id: serial('id').primaryKey(),
+  competitionId: integer('competition_id').notNull().references(() => weeklyCompetitions.id, { onDelete: 'cascade' }),
+  participantId: integer('participant_id').notNull().references(() => weeklyParticipants.id, { onDelete: 'cascade' }),
+  clanMemberId: integer('clan_member_id').references(() => clanMemberships.id, { onDelete: 'set null' }),
+  source: text('source').notNull(),
+  gp: bigint('gp', { mode: 'number' }).notNull(),
+  items: jsonb('items').$type<[number, number][]>(),
+  occurredAt: text('occurred_at').notNull(),
+  removedAt: text('removed_at'),
+  createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
+}, (table) => [index('rush_loot_comp_idx').on(table.competitionId, table.participantId)]);
+
+/**
  * Boss Rush: a counted death's screenshot, for the player and staff to look back on (a dispute, a
  * laugh). One row per death the rush took points for; the plugin uploads the frame under proof_key
  * (POST /api/plugin/facts/proof). Pictures go 90 days after the rush ends, like a bingo's.

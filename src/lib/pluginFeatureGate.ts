@@ -25,6 +25,15 @@ export const RELEASED_PLUGIN = '1.18.0';
 /** The first plugin that sends fight encounters, ToA invocations and wave and delve runs. */
 export const NEXT_PLUGIN = '1.18.0';
 
+/** The first plugin that sends a drop's items with its value and keeps a Boss Rush's loot quiet. */
+export const LOOT_ITEMS_PLUGIN = '1.19.0';
+
+/** True while a Boss Rush's "stacks worth at least" loot rule cannot count yet (it needs the items). */
+export function lootItemsPending(released: string = RELEASED_PLUGIN): boolean {
+  const cmp = compareVersions(released, LOOT_ITEMS_PLUGIN);
+  return cmp == null || cmp < 0;
+}
+
 /** True while NEXT_PLUGIN's features are unreleased. */
 export function nextPluginPending(released: string = RELEASED_PLUGIN): boolean {
   const cmp = compareVersions(released, NEXT_PLUGIN);

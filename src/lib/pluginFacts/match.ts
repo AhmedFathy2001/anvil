@@ -197,6 +197,8 @@ export interface ValueFact {
   src: string | null;
   kind: SourceKind;
   gp: number;
+  /** The items priced, [id, qty], from a plugin that sends them (a Boss Rush loot rule asks). */
+  items?: [number, number][];
 }
 
 /**
