@@ -4,6 +4,7 @@ import { competitionNotStarted } from '@/lib/competitionTeamsDb';
 import { huntFormFromConfig } from '@/lib/huntForm';
 import RushDeathsPanel from '../RushDeathsPanel';
 import RushHeldPanel from '../RushHeldPanel';
+import RushLootPanel from '../RushLootPanel';
 import HuntSettingsPanel from '../HuntSettingsPanel';
 import { huntRows, isRush, parseHunt } from '@/lib/itemHunt';
 import { getEffectiveParticipants } from '@/lib/weekly';
@@ -75,7 +76,7 @@ export default async function WeeklySettingsPage({ params }: { params: Promise<{
             ? {
                 rules: hunt.rush,
                 repeat: hunt.repeat === 'first' ? 'first' : 'every',
-                items: hunt.items.map((it) => ({ id: it.id, name: it.name, points: it.points ?? 0, once: !!it.once, first: !!it.first })),
+                items: hunt.items.map((it) => ({ id: it.id, name: it.name, points: it.points ?? 0, once: !!it.once, first: !!it.first, gp: it.gp ?? null })),
                 entrants: (await getEffectiveParticipants(comp.id)).map((p) => ({ id: p.id, rsn: p.rsn })),
               }
             : null
@@ -83,6 +84,7 @@ export default async function WeeklySettingsPage({ params }: { params: Promise<{
       />
     )}
     {hunt && isRush(hunt) && <RushHeldPanel comp={comp} />}
+    {hunt && isRush(hunt) && hunt.rush.loot.on && hunt.rush.loot.mode !== 'uniques' && <RushLootPanel competitionId={comp.id} config={hunt} finished={comp.status === 'completed'} />}
     {hunt && isRush(hunt) && <RushDeathsPanel competitionId={comp.id} />}
     <WeeklyRepeatToggle competitionId={comp.id} initial={repeat} rotationLabels={rotationLabels} />
     <WeeklyGamePanel

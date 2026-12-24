@@ -165,6 +165,10 @@ export interface ValueRule {
   have: number;
   of: number;
   src?: string[];
+  /** Quiet: no chat line, no screenshot (a Boss Rush's loot; a plugin that does not know it says both). */
+  q?: true;
+  /** Send the drop's items [id, qty] with its value fact (a Boss Rush prices them itself). */
+  it?: true;
 }
 
 export interface StatRule {

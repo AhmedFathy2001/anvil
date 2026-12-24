@@ -2238,8 +2238,22 @@
     {
       "idx": 387,
       "version": "7",
-      "when": 1797190808000,
-      "tag": "0393_event_staff_invites",
+      "when": 1797190907000,
+      "tag": "0394_rush_loot",
+      "breakpoints": true
+    },
+    {
+      "idx": 388,
+      "version": "7",
+      "when": 1797191007000,
+      "tag": "0395_rush_loot_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 389,
+      "version": "7",
+      "when": 1797191107000,
+      "tag": "0396_event_staff_invites",
       "breakpoints": true
     }
   ]

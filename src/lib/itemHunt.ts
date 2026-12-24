@@ -18,9 +18,9 @@ import { BOSSES, RAIDS_ANY_MODE, SKILL_LABELS, bossMetricLabel, metricKeys } fro
 import { dropCounts } from '@/lib/h2hRules';
 import skillPets from '@/data/skillPets.json';
 import { PET_BOSS_KEYS, PET_GROUPS } from '@/lib/petGroups';
-import { sourceMatches } from '@/lib/pluginFacts/match';
+import { killTargetKeys, sourceMatches } from '@/lib/pluginFacts/match';
 import { itemIconUrl } from '@/lib/tileIcons';
-import { type RushEvent, type RushRules, type RushTally, rushFromInput, rushTargetsLine, rushTotal } from '@/lib/bossRushRules';
+import { ANY_BOSS, RUSH_RAID_TARGETS, raidOfTarget, type RushEvent, type RushRules, type RushTally, gpShort, isAnyBoss, lootEvents, rushFromInput, rushRowGp, rushTargetsLine, rushTotal } from '@/lib/bossRushRules';
 
 /** 'rush': Boss Rush, kills + rare-drop bonuses - deaths at the chosen bosses (lib/bossRushRules). */
 export type HuntRule = 'first' | 'most' | 'points' | 'rush';
@@ -75,6 +75,8 @@ export interface HuntItem {
   once?: true;
   /** Boss Rush: only the first player to get one scores it, once; everyone after gets nothing for it. */
   first?: true;
+  /** Boss Rush loot 'uniques': what one is worth in gp, set by the host (a pet, an untradeable); absent = its price. */
+  gp?: number;
   /**
    * v2: "Closest to it", the stat that shows progress toward this row (kills at its boss, XP in its
    * skill). null = nothing shown for it. Absent on every v1 config, which has the one stat below.
@@ -132,6 +134,8 @@ export interface HuntConfig {
 }
 
 export const MAX_HUNT_ITEMS = 12;
+/** The most gp a host can put on one rush row ('uniques'). */
+export const MAX_ROW_GP = 2_000_000_000;
 /** v2: rows in all. Items stay at MAX_HUNT_ITEMS (each one is an id the plugin is asked to report); pets ride free. */
 export const MAX_HUNT_ROWS = 80;
 export const MAX_HUNT_SOURCES = 12;
@@ -426,7 +430,11 @@ function rushFromBody(body: Record<string, unknown>, opts: { lenient?: boolean }
     rush.targets = legacy.flatMap((k) => (typeof k === 'string' ? BOSSES.filter((b) => b.key === k.trim()).map((b) => b.label) : []));
   }
   if (rush.targets.length === 0) return { ok: false, error: 'Pick at least one boss, raid or monster for the rush.' };
-  const keys = [...new Set(rush.targets.flatMap((t) => bossKeyForName(t) ?? []))];
+  // "Any boss" is the whole list on its own: nothing picked beside it means anything more.
+  if (rush.targets.some(isAnyBoss)) rush.targets = [ANY_BOSS];
+  const anyBoss = rush.targets[0] === ANY_BOSS;
+  if (anyBoss && rush.loot.on && rush.loot.mode === 'uniques') return { ok: false, error: 'Unique drops only needs the bosses picked: with Any boss, count all loot or the stacks above a value.' };
+  const keys = [...new Set((anyBoss ? anyBossTargets() : rush.targets).flatMap((t) => bossKeyForName(t) ?? []))];
   const items: HuntItem[] = [];
   const seen = new Set<number>();
   for (const r of (Array.isArray(body.items) ? body.items : []).slice(0, MAX_HUNT_ROWS)) {
@@ -441,7 +449,18 @@ function rushFromBody(body: Record<string, unknown>, opts: { lenient?: boolean }
       ? []
       : [...new Map((Array.isArray(it.sources) ? it.sources : []).filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => [norm(x), x.trim().slice(0, 80)])).values()].slice(0, MAX_HUNT_SOURCES);
     const pts = typeof it.points === 'number' && Number.isFinite(it.points) ? Math.round(it.points) : 1;
-    items.push({ id, name, sources, count: 'drops', points: Math.min(MAX_ITEM_POINTS, Math.max(0, pts)), ...(pet ? { pet: true as const } : {}), ...(it.first === true ? { first: true as const } : it.once === true ? { once: true as const } : {}), stat: null });
+    const gp = typeof it.gp === 'number' && Number.isFinite(it.gp) && it.gp >= 0 ? Math.min(MAX_ROW_GP, Math.round(it.gp)) : null;
+    items.push({
+      id,
+      name,
+      sources,
+      count: 'drops',
+      points: Math.min(MAX_ITEM_POINTS, Math.max(0, pts)),
+      ...(pet ? { pet: true as const } : {}),
+      ...(it.first === true ? { first: true as const } : it.once === true ? { once: true as const } : {}),
+      ...(gp != null ? { gp } : {}),
+      stat: null,
+    });
   }
   return {
     ok: true,
@@ -476,9 +495,56 @@ export function rushBossKeys(config: HuntConfig): string[] {
   return isRush(config) && config.killsOf ? config.killsOf.split(',').filter(Boolean) : [];
 }
 
-/** A rush's targets, by name. */
+/** A rush's targets, by name; "Any boss" stands for every one of them (anyBossTargets). */
 export function rushTargets(config: HuntConfig): string[] {
-  return isRush(config) ? config.rush.targets : [];
+  if (!isRush(config)) return [];
+  return config.rush.targets.some(isAnyBoss) ? anyBossTargets() : config.rush.targets;
+}
+
+/** Hiscores bosses that are skilling, not fighting: never part of "Any boss". */
+const NOT_A_FIGHT = new Set(['wintertodt', 'tempoross']);
+let anyBossList: string[] | null = null;
+
+/**
+ * Every boss "Any boss" stands for: the hiscores bosses (not the skilling ones) and every raid mode
+ * but Entry Mode, each by the name a kill fact carries.
+ */
+export function anyBossTargets(): string[] {
+  if (anyBossList) return anyBossList;
+  const raids = RUSH_RAID_TARGETS.filter((r) => !r.raid.endsWith('-entry')).map((r) => r.name);
+  const raidKeys = new Set(raids.map((r) => bossKeyForName(r)).filter((k): k is string => !!k));
+  const bosses = BOSSES.filter((b) => !NOT_A_FIGHT.has(b.key) && !raidKeys.has(b.key)).map((b) => b.label);
+  anyBossList = [...new Set([...raids, ...bosses])];
+  return anyBossList;
+}
+
+/**
+ * The rush target a drop came from, or null: a kill's name, or a raid's chest (its loot names the raid,
+ * never its mode, so any mode of it picked takes it; Entry Mode only when picked on its own).
+ */
+export function rushLootTarget(config: HuntConfig, source: string | null): string | null {
+  if (!source?.trim()) return null;
+  const targets = rushTargets(config);
+  const keys = new Set(killTargetKeys(source));
+  for (const t of targets) if (killTargetKeys(t).some((k) => keys.has(k))) return t;
+  const raid = raidOfTarget(source);
+  if (!raid) return null;
+  return targets.find((t) => raidOfTarget(t) === raid) ?? targets.find((t) => raidOfTarget(t)?.startsWith(raid) === true) ?? null;
+}
+
+/** A rush's loot as [at ms, gp], counted drops only: the priced ones, or under 'uniques' the scoring rows. */
+function rushLootHauls(config: HuntConfig & { rush: RushRules }, e: HuntEntrant, scoring: HuntDrop[]): [number, number][] {
+  const loot = config.rush.loot;
+  if (!loot.on) return [];
+  if (loot.mode !== 'uniques') return (e.rush?.loot ?? []).filter(([, gp]) => gp > 0);
+  const out: [number, number][] = [];
+  for (const d of scoring) {
+    if (d.itemId == null) continue;
+    const row = config.items.find((it) => it.id === d.itemId);
+    const gp = rushRowGp(row?.gp, e.rush?.prices?.get(d.itemId), d.quantity);
+    if (gp > 0) out.push([parseStamp(d.occurredAt) ?? 0, gp]);
+  }
+  return out;
 }
 
 /** A rush drop's points: what the host gave its row (0 until they do). */
@@ -871,7 +937,20 @@ export interface HuntDrop {
 export interface HuntEntrant {
   rsn: string;
   /** Boss Rush: the kills that count (lib/bossRushRules kcSource), and deaths at a rush boss. */
-  rush?: { kc: number; deaths: number; synergy?: number; adjust?: number; /** Kills, deaths and synergy with their times: scored in order (lib/bossRushRules rushInOrder). */ events?: RushEvent[]; /** Plugin kills held back for the hiscores. */ held?: number };
+  rush?: {
+    kc: number;
+    deaths: number;
+    synergy?: number;
+    adjust?: number;
+    /** Kills, deaths and synergy with their times: scored in order (lib/bossRushRules rushInOrder). */
+    events?: RushEvent[];
+    /** Plugin kills held back for the hiscores. */
+    held?: number;
+    /** Loot value ('all' / 'floor'): each counted drop [at ms, gp], already priced (lib/bossRushRules rushHaulGp). */
+    loot?: [number, number][];
+    /** Loot value 'uniques': each listed item's price as the rush began, gp. */
+    prices?: ReadonlyMap<number, number>;
+  };
   /** Stat gained since the hunt started (kills at the source, or XP), or null with nothing tracked. */
   statGain: number | null;
   /** v2: Due, as a fraction (1 = one drop expected by now; huntRowProgress). Null: no rate, or not read yet. */
@@ -1022,6 +1101,7 @@ export function rushTallyWords(t: RushTally): string {
   const deathPts = t.deathPts ?? t.deaths;
   const parts = [kcPts === t.kc ? `${n(t.kc)} kc` : `${n(t.kc)} kc (+${n(kcPts)})`];
   if (t.bonus || t.drops) parts.push(t.drops ? `${n(t.drops)} ${t.drops === 1 ? 'drop' : 'drops'} (+${n(t.bonus)})` : `+${n(t.bonus)} from drops`);
+  if (t.lootGp != null) parts.push(`${gpShort(t.lootGp)} loot${t.lootPts ? ` (+${n(t.lootPts)})` : ''}`);
   if (t.synergy) parts.push(`+${n(t.synergy)} synergy`);
   if (t.adjust) parts.push(`${t.adjust > 0 ? '+' : ''}${n(t.adjust)} by staff`);
   if (t.deaths) {
@@ -1302,9 +1382,16 @@ export function rankHunt(
     let count = 0;
     for (const d of scoring) count += dropScore(config, d);
     // A rush scores in time order when its entrant came with their times: each scoring drop joins them.
-    const events = isRush(config) && e.rush?.events ? [...e.rush.events, ...scoring.map((d): RushEvent => ({ at: parseStamp(d.occurredAt) ?? 0, pts: dropScore(config, d), kind: 'drop' }))] : undefined;
+    // Loot value: the priced drops ('all', 'floor'), or the listed drops at their gp ('uniques').
+    const hauls = isRush(config) ? rushLootHauls(config, e, scoring) : [];
+    const lootGp = hauls.reduce((n, [, gp]) => n + gp, 0);
+    const lootTimed = isRush(config) && config.rush.loot.on ? lootEvents(config.rush.loot, hauls) : [];
+    const events =
+      isRush(config) && e.rush?.events
+        ? [...e.rush.events, ...scoring.map((d): RushEvent => ({ at: parseStamp(d.occurredAt) ?? 0, pts: dropScore(config, d), kind: 'drop' })), ...lootTimed]
+        : undefined;
     const worth = isRush(config) ? scoring.filter((d) => dropScore(config, d) > 0).length : 0;
-    const tally = isRush(config) ? rushTotal(config.rush, e.rush?.kc ?? 0, e.rush?.deaths ?? 0, count, e.rush?.synergy ?? 0, e.rush?.adjust ?? 0, events, worth) : undefined;
+    const tally = isRush(config) ? rushTotal(config.rush, e.rush?.kc ?? 0, e.rush?.deaths ?? 0, count, e.rush?.synergy ?? 0, e.rush?.adjust ?? 0, events, worth, lootGp) : undefined;
     const rush = tally && e.rush?.held ? { ...tally, held: e.rush.held } : tally;
     if (rush) count = rush.total;
     return {

@@ -21,7 +21,7 @@ import { afterReply, sweepOverdueProofs } from '@/lib/proofFinish';
 import { rateLimit } from '@/lib/rate-limit';
 import { setProvenClan } from '@/lib/requestHeaderProof';
 import { resolvePluginMember } from '@/lib/auth';
-import { creditRushKills } from '@/lib/itemHuntDb';
+import { creditRushKills, creditRushLoot } from '@/lib/itemHuntDb';
 import { creditH2hRuns } from '@/lib/h2h';
 import { creditWeeklyRuns } from '@/lib/weeklyRunCredit';
 import { h2hRunChallengeId } from '@/lib/h2hRules';
@@ -146,6 +146,22 @@ export async function POST(request: Request) {
       for (const j of done.factIndexes) rushHit.add(kills[j].i);
       rushShots = done.shots;
       if ("pops" in done && done.pops) rushLines.push(...done.pops.map(([title, got, which]) => `${title}: ${got}${which ? `, ${which}` : ''}`));
+    }
+  }
+  // A Boss Rush that scores loot takes the priced drops at its targets (lib/itemHuntDb creditRushLoot).
+  const hauls = facts.flatMap((f, i) => (f.k === 'value' ? [{ i, fact: { id: f.id, src: f.src, kind: f.kind, gp: f.gp, ...(f.items ? { items: f.items } : {}) } }] : []));
+  if (hauls.length) {
+    const member = await resolvePluginMember(request).catch(() => null);
+    if (member) {
+      const rushOwner = owner ?? { userId: member.userId, accountId: member.accountId };
+      const done = await creditRushLoot({ ...member, accountHash: request.headers.get('X-Account-Hash')?.trim() || null }, rushOwner, member.clanId, hauls.map((h) => h.fact), new Date(), worldModeOf(request)?.key ?? null).catch((err) => {
+        console.warn('[plugin/facts] rush loot failed', err);
+        return { factIndexes: [] as number[], lines: [] as string[], shots: [] as string[] };
+      });
+      for (const j of done.factIndexes) rushHit.add(hauls[j].i);
+      rushLines.push(...done.lines);
+      // Big drops' screenshots, uploaded under these keys like the kill proofs.
+      rushShots = [...rushShots, ...done.shots];
     }
   }
   // Gear rules (lib/gearRules) are judged on prices and names: loaded only when a fact carries a fight.
