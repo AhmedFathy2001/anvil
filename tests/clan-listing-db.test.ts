@@ -55,9 +55,9 @@ test('the owner is not sent to the setup wizard', async () => {
 
 test('a request to join reaches the owner, and its notice opens the Joining page', async () => {
   const R = await import('../src/lib/recruit.ts');
-  const dms: { userId: number; path: string }[] = [];
-  R.recruitDeps.dm = async (userId, _msg, path) => {
-    dms.push({ userId, path });
+  const dms: { userId: number; path: string; clanId: number }[] = [];
+  R.recruitDeps.dm = async (userId, _msg, path, forClan) => {
+    dms.push({ userId, path, clanId: forClan });
     return true;
   };
   const [p] = await db.insert(s.players).values({ displayName: 'Hopeful' }).returning();
@@ -67,9 +67,21 @@ test('a request to join reaches the owner, and its notice opens the Joining page
   const rows = await db.select().from(s.userNotices).where(eq(s.userNotices.userId, owner));
   assert.equal(rows.length, 1);
   assert.match(rows[0].title, /^Hopeful.* asked to join Listed Clan$/);
-  assert.deepEqual(dms, [{ userId: owner, path: '/c/listed/admin/people/joining#recruits' }]);
+  assert.deepEqual(dms, [{ userId: owner, path: '/c/listed/admin/people/joining#recruits', clanId }]);
 
   const N = await import('../src/lib/notices.ts');
   const seen = (await N.inboxFor(owner)).notices.find((n) => n.title === rows[0].title);
   assert.equal(seen?.linkUrl, '/c/listed/admin/people/joining#recruits');
+
+  // Asking over and over while the owner hasn't looked: still one notice, still one DM.
+  for (let i = 0; i < 3; i++) await R.pingStaff(clanId, a.id);
+  const unread = () => db.select().from(s.userNotices).where(eq(s.userNotices.userId, owner));
+  assert.equal((await unread()).length, 1);
+  assert.equal(dms.length, 1);
+
+  // Once they have read it, the next request is news again.
+  await N.markRead(owner, 'all');
+  await R.pingStaff(clanId, a.id);
+  assert.equal((await unread()).length, 2);
+  assert.equal(dms.length, 2);
 });

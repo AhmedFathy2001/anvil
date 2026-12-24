@@ -236,9 +236,9 @@ export async function withdrawRequest(clanId: number, playerId: number): Promise
 
 /** Swappable so a test can see what would be DMed, without Discord. */
 export const recruitDeps = {
-  dm: async (userId: number, msg: { title: string; description: string }, path: string): Promise<boolean> => {
+  dm: async (userId: number, msg: { title: string; description: string }, path: string, clanId: number): Promise<boolean> => {
     const { discordDm } = await import('@/lib/ownershipClaims');
-    return discordDm(userId, msg, path);
+    return discordDm(userId, msg, path, clanId);
   },
 };
 
@@ -271,12 +271,24 @@ async function tellOwnersOfRequest(clanId: number, clan: { slug: string; name: s
     .from(clanStaff)
     .where(and(eq(clanStaff.clanId, clanId), inArray(clanStaff.role, ['owner', 'admin'])));
   if (!staff.length) return;
-  const title = `${rsn}${type ? ` (${type})` : ''} asked to join ${clan.name}`;
   const body = 'See how they fit and answer them in Members, Joining.';
-  const at = nowIso();
-  await db.insert(userNotices).values(staff.map((s) => ({ userId: s.userId, kind: RECRUIT_ASK_NOTICE_KIND, refId: clanId, title, body, createdAt: at })));
   const path = `${clanBasePath(clan)}${RECRUIT_ASK_PATH}`;
-  for (const s of staff) void recruitDeps.dm(s.userId, { title, description: body }, path).catch(() => false);
+  const at = nowIso();
+  // ONE UNREAD NOTICE PER CLAN, and a DM only with a new one. Asking, withdrawing and asking again
+  // would otherwise message the owner every time, and fill the bell's short list until a notice about
+  // their own account fell off it.
+  const waiting = await openRecruitCount(clanId);
+  const unread = await db
+    .update(userNotices)
+    .set({ title: waiting === 1 ? '1 player is waiting to join ' + clan.name : `${waiting} players are waiting to join ${clan.name}`, createdAt: at })
+    .where(and(inArray(userNotices.userId, staff.map((s) => s.userId)), eq(userNotices.kind, RECRUIT_ASK_NOTICE_KIND), eq(userNotices.refId, clanId), isNull(userNotices.readAt)))
+    .returning({ userId: userNotices.userId });
+  const told = new Set(unread.map((r) => r.userId));
+  const fresh = staff.filter((s) => !told.has(s.userId));
+  if (!fresh.length) return;
+  const title = `${rsn}${type ? ` (${type})` : ''} asked to join ${clan.name}`;
+  await db.insert(userNotices).values(fresh.map((s) => ({ userId: s.userId, kind: RECRUIT_ASK_NOTICE_KIND, refId: clanId, title, body, createdAt: at })));
+  for (const s of fresh) void recruitDeps.dm(s.userId, { title, description: body }, path, clanId).catch(() => false);
 }
 
 export async function openRecruitCount(clanId: number): Promise<number> {
