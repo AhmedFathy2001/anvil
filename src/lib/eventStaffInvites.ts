@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { eventStaffInvites, users } from '@/db/schema';
+import { eventStaffInvites, players, users } from '@/db/schema';
 import { liveActAs } from '@/lib/actAs';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { clanGrant } from '@/lib/clanGrants';
@@ -87,8 +87,10 @@ export async function staffInviteByToken(eventId: number, token: string) {
 async function makerStillMay(event: { id: number; clanId: number }, makerId: number | null, role: BoardRole): Promise<boolean> {
   if (makerId == null) return false;
   // clan-scope: global -- the account's own ban and platform role.
-  const maker = await db.query.users.findFirst({ where: eq(users.id, makerId), columns: { banned: true, platformRole: true } });
-  if (!maker || maker.banned || (await isBannedFromClan(event.clanId, await personOf(makerId)))) return false;
+  const maker = await db.query.users.findFirst({ where: eq(users.id, makerId), columns: { banned: true, platformRole: true, playerId: true } });
+  // Anvil's own ban can sit on the login or on the person behind it (lib/auth verifyUser reads both).
+  const person = maker?.playerId != null ? await db.query.players.findFirst({ where: eq(players.id, maker.playerId), columns: { banned: true } }) : null;
+  if (!maker || maker.banned || person?.banned || (await isBannedFromClan(event.clanId, await personOf(makerId)))) return false;
   const grant = await clanGrant(event.clanId, makerId);
   // The same two ways in as lib/auth: a grant here, or a platform operator's live one where there is none.
   const holds = grant?.role ?? (maker.platformRole && maker.platformRole !== 'none' ? (await liveActAs(event.clanId, makerId))?.role : null);

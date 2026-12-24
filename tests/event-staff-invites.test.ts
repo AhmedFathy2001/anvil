@@ -134,3 +134,15 @@ test('hiding a race from event staff stops tile links an admin made, not prize l
   assert.equal((await I.acceptStaffInvite(race, token('editor'), await person())).ok, false);
   assert.equal((await I.acceptStaffInvite(race, token('treasurer'), await person())).ok, true);
 });
+
+test('a link dies when Anvil bans its maker, by login or by person', async () => {
+  const user = await person();
+  const { token } = await link();
+  const [p] = await db.insert(s.players).values({ displayName: 'Banned maker', banned: true }).returning();
+  await db.update(s.users).set({ playerId: p.id }).where(eq(s.users.id, maker));
+  assert.equal((await I.acceptStaffInvite(event, token, user)).ok, false);
+  await db.update(s.users).set({ playerId: null, banned: true }).where(eq(s.users.id, maker));
+  assert.equal((await I.acceptStaffInvite(event, token, user)).ok, false);
+  await db.update(s.users).set({ banned: false }).where(eq(s.users.id, maker));
+  assert.equal((await I.acceptStaffInvite(event, token, user)).ok, true);
+});
