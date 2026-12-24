@@ -900,6 +900,7 @@ function TileTrackingEditor({
   // COMBO tiles (lib/combo): the rule and the parts, each an ordinary tile config.
   // The tile's own picture (an item's), when the host wants one other than what the tile works out.
   const [iconQuery, setIconQuery] = useState('');
+  const [iconOpen, setIconOpen] = useState(false);
   const [iconHits, setIconHits] = useState<{ id: number; name: string }[]>([]);
   useEffect(() => {
     const q = iconQuery.trim();
@@ -3871,8 +3872,8 @@ function TileTrackingEditor({
       >
           <summary className="cursor-pointer select-none list-none px-3 py-2 flex items-center gap-2 text-xs font-medium text-text-muted hover:text-foreground">
             <span className="transition-transform group-open:rotate-90">▸</span>
-            Effort calibration
-            <span className="text-[10px] text-text-muted/70 font-normal">balance audit only</span>
+            Balance estimate
+            <span className="text-[10px] text-text-muted/70 font-normal">how long this takes, for the Balance panel only</span>
           </summary>
           <div className="px-3 pb-3 space-y-3">
             <Checkbox
@@ -4000,36 +4001,39 @@ function TileTrackingEditor({
   );
   const iconBlock = (
     <>
-      {/* Everything below is per-tile fine print: it applies to a minority of tiles, and shown open
-          on every tile it triples the length of the form for no one's benefit. Opens by default when
-          any of it is actually in use, so an existing tile never hides its own configuration. */}
       {/* The tile's picture: automatic from what it tracks, or an item the host picks (a combo otherwise
           shows its first part's, and a tile with nothing to show gets its name's first letter). */}
       {!asPart && (
-        <div className="space-y-2 rounded-lg border border-card-border/60 p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-foreground">Tile picture</span>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-xs text-text-muted">Picture</span>
             {iconUrl ? (
               <>
                 {/* eslint-disable-next-line @next/next/no-img-element -- a 24px item sprite from our own asset cache */}
                 <img src={iconUrl} alt="" className="h-6 w-6 object-contain" />
-                <button type="button" onClick={() => setIconUrl(null)} className="text-[11px] text-gold hover:underline">
+                <button type="button" onClick={() => setIconUrl(null)} className={`${TAP} ${FOCUS} rounded text-xs text-gold hover:underline`}>
                   Use the automatic one
                 </button>
               </>
             ) : (
-              <span className="text-[11px] text-text-muted">Automatic, from what the tile tracks</span>
+              <span className="text-xs text-foreground/80">Automatic, from what the tile tracks</span>
+            )}
+            {!iconOpen && (
+              <button type="button" onClick={() => setIconOpen(true)} className={`${TAP} ${FOCUS} rounded text-xs text-gold hover:underline`}>
+                {iconUrl ? 'Change' : 'Pick one'}
+              </button>
             )}
           </div>
-          <Input
+          {iconOpen && <Input
             type="search"
             value={iconQuery}
             onChange={(e) => setIconQuery(e.target.value)}
             placeholder="Search an item to use its picture…"
             aria-label="Search an item for the tile picture"
+            autoFocus
             className="w-full px-3 py-2 bg-brown-dark border border-card-border rounded text-sm text-foreground"
-          />
-          {iconQuery.trim().length >= 2 && iconHits.length > 0 && (
+          />}
+          {iconOpen && iconQuery.trim().length >= 2 && iconHits.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {iconHits.map((hit) => (
                 <button
@@ -4037,6 +4041,7 @@ function TileTrackingEditor({
                   type="button"
                   onClick={() => {
                     setIconUrl(itemIconUrl(hit.id));
+                    setIconOpen(false);
                     setIconQuery('');
                     setIconHits([]);
                   }}
@@ -4173,84 +4178,33 @@ function TileTrackingEditor({
       )}
     </div>
   );
-  const moreBlock = (
-    <>
-      {!asPart && (
-      <details open={optional || lottery || (mission && !openedAsMission) || autoTrackDisabled} className="group rounded-lg border border-card-border/60">
-        <summary className="cursor-pointer select-none list-none px-3 py-2 flex items-center gap-2 text-xs font-medium text-text-muted hover:text-foreground">
-          <span className="transition-transform group-open:rotate-90">▸</span>
-          Advanced
-          <span className="text-[10px] text-text-muted/70 font-normal">
-            optional tile, lottery, {missionsAllowed && !openedAsMission ? 'mission, ' : ''}manual completion
-          </span>
-        </summary>
-        <div className="px-3 pb-3 space-y-3">
-
-      {/* Optional toggle */}
-      <div className="flex items-start gap-2">
-        <button
-          type="button"
-          onClick={() => setOptional(!optional)}
-          className={`relative mt-px w-10 h-5 shrink-0 rounded-full transition-colors ${optional ? 'bg-gold' : 'bg-card-border'}`}
-        >
-          <span
-            className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${optional ? 'translate-x-5' : ''}`}
-          />
-        </button>
-        <span className="text-xs text-text-muted">Optional tile (doesn&apos;t count towards total)</span>
-      </div>
-
-      {/* Lottery toggle — hand-marked jackpot tile for the recap's Lottery Winner award */}
-      <div className="flex items-start gap-2">
-        <button
-          type="button"
-          onClick={() => setLottery(!lottery)}
-          aria-pressed={lottery}
-          className={`relative mt-px w-10 h-5 shrink-0 rounded-full transition-colors ${lottery ? 'bg-gold' : 'bg-card-border'}`}
-        >
-          <span
-            className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${lottery ? 'translate-x-5' : ''}`}
-          />
-        </button>
-        <span className="text-xs text-text-muted">
-          🎰 Lottery tile
-          <span className="block text-[11px] text-text-muted/70">
-            Pure-luck jackpot — whoever lands it wins the Lottery Winner award in the recap. Doesn&apos;t change scoring.
-          </span>
-        </span>
-      </div>
-
+  // The rest of Advanced: the few switches a tile can still need. Whatever is already on shows here even
+  // where it is no longer offered (the lucky tile is picked in the event's Settings, under More).
+  const moreBlock = !asPart && (
+    <div className="space-y-4">
       {!openedAsMission && missionBlock}
-
-      {/* Auto-tracking kill-switch — only meaningful for kinds the site would otherwise
-          auto-credit. 'standard' tiles are already manual, so hiding it there avoids noise. */}
-      {kind !== 'standard' && (
-        <div className="rounded-lg border border-amber-500/25 bg-amber-500/5 p-3">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAutoTrackDisabled(!autoTrackDisabled)}
-              aria-pressed={autoTrackDisabled}
-              className={`relative w-10 h-5 rounded-full transition-colors flex-shrink-0 ${autoTrackDisabled ? 'bg-amber-500' : 'bg-card-border'}`}
-            >
-              <span
-                className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform ${autoTrackDisabled ? 'translate-x-5' : ''}`}
-              />
-            </button>
-            <span className="text-xs text-foreground">Disable auto-tracking (complete manually)</span>
-          </div>
-          <p className="text-[10px] text-text-muted mt-1.5 leading-relaxed">
+      <Switch checked={optional} onChange={setOptional}>
+        Optional tile: it doesn&apos;t count towards the total
+      </Switch>
+      {(lottery || !!initial.lottery) && (
+        <Switch checked={lottery} onChange={setLottery}>
+          Lucky tile: whoever lands it wins the Lottery Winner award in the recap
+        </Switch>
+      )}
+      {/* Only for kinds the site would otherwise credit by itself: a 'standard' tile is already checked by hand. */}
+      {(kind !== 'standard' || autoTrackDisabled) && (
+        <div>
+          <Switch checked={autoTrackDisabled} onChange={setAutoTrackDisabled}>
+            Staff mark this done by hand
+          </Switch>
+          <p className="mt-1 text-[11px] leading-relaxed text-text-muted">
             {autoTrackDisabled
-              ? 'Off the auto-credit path: hiscores polling and plugin submissions are ignored for completing this tile — a captain or admin marks it done manually. Submissions still arrive as evidence. Use when a tile’s tracking is broken.'
-              : 'Normally auto-credited. Turn this on if the tile’s tracking is broken so it can be completed manually instead. Editable any time, even after the event starts.'}
+              ? 'Nothing finishes this tile by itself. Proof still arrives as evidence, and a captain or staff member marks it done.'
+              : 'For a tile whose tracking is broken. You can switch it at any time, even during the event.'}
           </p>
         </div>
       )}
-        </div>
-      </details>
-      )}
-
-    </>
+    </div>
   );
   const saveBlock = (
     <>
@@ -4304,7 +4258,7 @@ function TileTrackingEditor({
     const typeOpt = tileType(typeId);
     const needs = needCount(tileNeeds(liveTile as unknown as Parameters<typeof tileNeeds>[0]));
     const advancedN =
-      [category.trim(), iconUrl, onSave && (effortSkillRating || effortExpectedHours || effortRaidMode || effortLockPoints), optional, lottery, mission && !openedAsMission, autoTrackDisabled].filter(Boolean).length +
+      [optional, lottery, mission && !openedAsMission, autoTrackDisabled].filter(Boolean).length +
       (fightKind ? fightAdvancedCount(compete, gearRules) : 0);
     const pickType = (t: TileTypeId) => {
       if (t === typeId) return;
@@ -4377,7 +4331,11 @@ function TileTrackingEditor({
               )}
             </EditorSection>
 
-            <EditorSection title="Name">{labelBlock}</EditorSection>
+            <EditorSection title="Name">
+              {labelBlock}
+              {categoryBlock}
+              {iconBlock}
+            </EditorSection>
 
             <EditorSection title="What counts" hint={typeOpt.what}>
               <div className="space-y-3">
@@ -4482,17 +4440,16 @@ function TileTrackingEditor({
                 Advanced{advancedN > 0 ? ` (${advancedN} set)` : ''}
               </summary>
               <div className="space-y-4 px-4 pb-4">
-                {categoryBlock}
                 {fightKind && (
                   <FightAdvanced noContest={noContest} kind={fightKind} compete={compete} onCompete={setCompete} scoring={scoring} onScoring={setScoring} content={fightContent} gear={gearRules} onGear={setGearRules} disabled={locked} />
                 )}
-                {iconBlock}
-                {/* Board tiles calibrate in the Balance panel (tiles/CalibrateTileDialog); a task library entry has none. */}
-                {onSave && effortBlock}
                 {moreBlock}
               </div>
             </details>
             )}
+
+            {/* Board tiles calibrate in the Balance panel (tiles/CalibrateTileDialog); a task library entry has none. */}
+            {onSave && effortBlock}
           </div>
 
           <aside aria-label="Summary" className="space-y-3 bg-brown-dark/30 p-4 sm:p-5 rounded-b-xl @3xl:rounded-bl-none">
@@ -4580,7 +4537,7 @@ function TileTrackingEditor({
             >
               All settings
             </button>
-            <span className="text-xs text-text-muted">What counts, how it’s won, limits, picture{mission ? ', mission' : ''} and the rest.</span>
+            <span className="text-xs text-text-muted">What counts, how it’s won, limits, categories, picture{mission ? ', mission' : ''} and the rest.</span>
           </div>
         </div>
         <div className="space-y-2 pt-4">{saveBlock}</div>

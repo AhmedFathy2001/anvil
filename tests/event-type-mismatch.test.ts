@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { eventAxes, openingSettings, supportsContests, supportsFirstOnly, tierBonusShows } from '../src/lib/eventAxes.ts';
+import { eventAxes, extraScoring, openingSettings, supportsContests, supportsFirstOnly, tierBonusShows } from '../src/lib/eventAxes.ts';
 import { parseEventRules } from '../src/lib/eventRules.ts';
 import { mapRuleTileIds } from '../src/lib/rulesTileIds.ts';
 
@@ -28,6 +28,22 @@ test('a setting already changed never goes out of reach', () => {
   assert.equal(tierBonusShows(parseEventRules('{"snakes":{}}')), false);
   assert.equal(tierBonusShows(parseEventRules('{"snakes":{},"tierBonus":{"easy":5}}')), true);
   assert.equal(tierBonusShows(parseEventRules(null)), true);
+});
+
+test('extra scoring says what is set, and a lock already on a tile-count board stays in reach', () => {
+  assert.deepEqual(extraScoring(board(null)), { firstBonus: true, decay: false, lockout: true, tierBonus: true, set: [] });
+  assert.deepEqual(extraScoring(board({ revealPolicy: 'interval', firstBonus: 5, lockout: true, decay: { targetPct: 50, hours: 24 }, tierBonus: { easy: 5 } })).set, [
+    '+5 for finishing first',
+    'points change over time',
+    'first finisher locks the tile',
+    'tier bonuses',
+  ]);
+  // One at a time: the first finisher always takes it, so the lock is neither offered nor called a setting.
+  assert.equal(extraScoring(board({ revealPolicy: 'bounty' })).lockout, false);
+  assert.deepEqual(extraScoring(board({ revealPolicy: 'bounty' })).set, []);
+  const grid = { scoringMode: 'tiles' };
+  assert.deepEqual(extraScoring(board(null, grid)), { firstBonus: false, decay: false, lockout: false, tierBonus: false, set: [] });
+  assert.equal(extraScoring(board({ lockout: true }, grid)).lockout, true);
 });
 
 test('contests only where nothing waits on them', () => {

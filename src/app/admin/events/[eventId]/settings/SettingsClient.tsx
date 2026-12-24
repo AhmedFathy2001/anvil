@@ -9,18 +9,20 @@ import DateRangeField from '@/components/DateRangeField';
 import DateTimePicker from '@/components/DateTimePicker';
 import NumberInput from '@/components/NumberInput';
 import RevealRulesPanel from '../RevealRulesPanel';
+import ExtraScoringPanel from '../ExtraScoringPanel';
 import TierBonusPanel from '../TierBonusPanel';
 import { parseEventRules } from '@/lib/eventRules';
-import { tierBonusShows } from '@/lib/eventAxes';
 import type { TierBand } from '@/lib/tileFilter';
 import StandingsVisibilityPanel from '../StandingsVisibilityPanel';
 import GameModeWorldsPanel from '../GameModeWorldsPanel';
 import { EVENT_MODES, gridSizeHelp, modeKeyFor, rulesForMode, rulesPatchForMode, rawRules, type EventMode } from '@/lib/eventModes';
 import { MAX_BOARD_TILES, MIN_GRID_SIDE, gridDims, gridLabel } from '@/lib/gridDims';
 import { eventModeLabel, isTileRaceFormat, isPointsMode } from '@/lib/utils';
-import { eventAxes } from '@/lib/eventAxes';
+import { eventAxes, extraScoring, openingSettings } from '@/lib/eventAxes';
+import { WORLD_MODES } from '@/lib/worldModes';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import { useDialog } from '@/components/Confirm';
+import OneLineSetting from './OneLineSetting';
 import SettingsCard from './SettingsCard';
 import { useSaveBar } from './SaveBar';
 
@@ -43,8 +45,21 @@ interface Props {
 export default function SettingsClient({ event, tiles, section, tierBands }: Props) {
   const router = useRouter();
   const [currentEvent, setCurrentEvent] = useState(event);
+  // A panel's save refreshes the page: take what the server now has, or the panels go on comparing
+  // against the old rules and stay "unsaved", and the one-line settings go on saying the old value.
+  const [fromServer, setFromServer] = useState(event);
+  if (event !== fromServer) {
+    setFromServer(event);
+    setCurrentEvent(event);
+  }
   // The tiles page view that sets how tiles open, when the board has one (lib/tileAuthoring).
-  const openingView = (['schedule', 'rotation'] as const).find((v) => authoringModel(currentEvent).views.includes(v)) ?? null;
+  const openingView = authoringModel(currentEvent).views.some((v) => v === 'schedule' || v === 'rotation');
+  // An elimination's rounds open its tiles (lib/gameModes), so it has nothing to set.
+  const opensHere = !parseEventRules(currentEvent.rules).elimination && openingSettings(currentEvent).policy;
+  const extra = extraScoring(currentEvent);
+  const tiersHere = extra.tierBonus && !!tierBands && tierBands.length > 0;
+  // As it was when the page opened, so saving never folds it under the reader.
+  const [extraOpen] = useState(extra.set.length > 0);
 
   const [startDate, setStartDate] = useState(() => event.startDate ?? '');
   const [endDate, setEndDate] = useState(() => event.endDate ?? '');
@@ -648,46 +663,41 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
         )}
       </SettingsCard>
 
-      {/* Hidden standings: every board, any time — mid-event included. */}
-      <div id="standings" className="scroll-mt-28 rounded-xl">
+      {/* Hardly any event changes these two, so each is one line saying what it is set to. */}
+      <OneLineSetting id="standings" title="Standings" value={standingsLine(currentEvent)}>
         <StandingsVisibilityPanel event={currentEvent} />
-      </div>
-
-      {/* Opt this board into Leagues / Deadman / … worlds (rules.worldModes). */}
-      <div id="worlds" className="scroll-mt-28 rounded-xl">
+      </OneLineSetting>
+      <OneLineSetting id="worlds" title="Game-mode worlds" value={worldsLine(currentEvent)}>
         <GameModeWorldsPanel event={currentEvent} />
-      </div>
+      </OneLineSetting>
 
       {/* A game mode's own rules have their own section of Settings now (sections.tsx ModeSection). */}
 
-      {/* Only renders on reveal-policy boards — a classic board has nothing to schedule. */}
-      <div id="opening" className="scroll-mt-28 rounded-xl">
-        {/* An elimination's rounds open its tiles (lib/gameModes), so there is no reveal schedule to set. */}
-        {/* On a board with a Schedule or Rotation view, that view on the tiles page sets how tiles
-            open, beside the plan it makes. Only a board with neither (a ladder showing everything)
-            sets it here. */}
-        {!parseEventRules(currentEvent.rules).elimination &&
-          (openingView ? (
-            <SettingsCard title="How tiles open" description="When each tile opens, and in what order, is set beside the plan it makes.">
-              <ClanLink
-                href={`/admin/events/${currentEvent.id}/tiles?view=${openingView}#opening`}
-                className="inline-flex min-h-10 items-center rounded-lg border border-card-border px-4 text-sm font-semibold text-foreground transition-colors hover:border-gold/60 hover:text-gold"
-              >
-                {openingView === 'schedule' ? 'Open the Schedule' : 'Open the Rotation'} on the Board &rarr;
-              </ClanLink>
-            </SettingsCard>
-          ) : (
-            <RevealRulesPanel event={currentEvent} tiles={tiles} />
-          ))}
-      </div>
-
-      {/* Points boards: a bonus per difficulty tier (rules.tierBonus). */}
-      {/* Elimination and Shortcuts and skulls place teams by the rounds and the road, not points: only a
-          board that already has bonuses still shows them there. */}
-      {currentEvent.scoringMode === 'points' && tierBands && tierBands.length > 0 && tierBonusShows(parseEventRules(currentEvent.rules)) && (
-        <div id="tier-bonus" className="scroll-mt-28 rounded-xl">
-          <TierBonusPanel event={currentEvent} tierBands={tierBands} />
+      {/* How tiles open is set beside the plan it makes, on the Board's Schedule or Rotation view. Only a
+          board with neither (a points board showing everything) sets it here. */}
+      {!openingView && opensHere && (
+        <div id="opening" className="scroll-mt-28 rounded-xl">
+          <RevealRulesPanel event={currentEvent} tiles={tiles} />
         </div>
+      )}
+
+      {/* Board-wide scoring almost no event uses, folded. Open when any of it is set. */}
+      {(extra.firstBonus || extra.decay || extra.lockout || tiersHere) && (
+        <details id="extra-scoring" open={extraOpen} className="group scroll-mt-28">
+          <summary className="flex min-h-11 cursor-pointer list-none select-none flex-wrap items-center gap-x-2 rounded-xl border border-card-border bg-card-bg px-4 py-2 [&::-webkit-details-marker]:hidden">
+            <span aria-hidden className="text-text-muted transition-transform group-open:rotate-90">▸</span>
+            <span className="text-[15px] font-semibold">Extra scoring</span>
+            <span className="text-[13px] text-text-muted">{extra.set.length > 0 ? sentence(extra.set) : 'None set'}</span>
+          </summary>
+          <div className="space-y-6 pt-5">
+            <ExtraScoringPanel event={currentEvent} />
+            {tiersHere && tierBands && (
+              <div id="tier-bonus" className="scroll-mt-28 rounded-xl">
+                <TierBonusPanel event={currentEvent} tierBands={tierBands} />
+              </div>
+            )}
+          </div>
+        </details>
       )}
 
       </>
@@ -728,6 +738,26 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
   );
 }
 
+/** What the standings are set to, in one line. */
+function standingsLine(event: Event): string {
+  const { visibility, revealAt } = parseEventRules(event.rules).standings;
+  if (visibility === 'at-end') return 'Hidden from players until the event ends';
+  if (visibility === 'at-date') return revealAt ? `Hidden from players until ${new Date(revealAt).toLocaleString()}` : 'Hidden from players until a date';
+  return 'Everyone sees them live';
+}
+
+/** Which worlds count, in one line. */
+function worldsLine(event: Event): string {
+  const { worldModes, mainGameOff } = parseEventRules(event.rules);
+  if (worldModes.length === 0) return 'Main game only';
+  const names = WORLD_MODES.filter((m) => worldModes.includes(m.key)).map((m) => m.label).join(', ');
+  return mainGameOff ? `${names} only` : `Main game and ${names}`;
+}
+
+function sentence(parts: string[]): string {
+  const s = parts.join(', ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (

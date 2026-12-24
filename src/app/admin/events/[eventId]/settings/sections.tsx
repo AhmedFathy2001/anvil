@@ -16,6 +16,9 @@ import RulebookPanel from '../RulebookPanel';
 import AccessPanel from '../teams/AccessPanel';
 import CoHostPanel from '../teams/CoHostPanel';
 import AccountsPanel from './AccountsPanel';
+import LuckyTilePanel from './LuckyTilePanel';
+import OneLineSetting from './OneLineSetting';
+import SharedAccountsPanel from './SharedAccountsPanel';
 import BoardLibraryPanel from './BoardLibraryPanel';
 import ChatSettingsPanel from './ChatSettingsPanel';
 import EntryGatePanel from './EntryGatePanel';
@@ -44,7 +47,7 @@ import RegionUnlocksPanel from '../RegionUnlocksPanel';
 import MonthEndPanel from '@/components/MonthEndPanel';
 import { isLadderFormat } from '@/lib/utils';
 import { modeKeyFor } from '@/lib/eventModes';
-import type { boardTiles, loadSettings } from './load';
+import { playsSolo, type boardTiles, type loadSettings } from './load';
 
 /**
  * The sections of an event's one Settings page (page.tsx), one per former tab. Each was its own page
@@ -133,6 +136,8 @@ export function RulesSection({ s }: { s: Loaded }) {
       <div id="rulebook" className="scroll-mt-28 rounded-xl">
         <RulebookPanel eventId={s.id} />
       </div>
+      {/* Beside who can join (SignupsSection) everywhere that has sign-ups. */}
+      {(s.kind.weekly || (s.kind.goals && rules.sharingChecks)) && <SharedAccountsPanel eventId={s.id} initial={rules.sharingChecks} />}
       {startShotHere && (
         <div id="start-proof" className="scroll-mt-28 rounded-xl">
           <StartProofAdminPanel event={ev} />
@@ -193,9 +198,11 @@ export async function SignupsSection({ s }: { s: Loaded }) {
     .sort((a, b) => a.position - b.position)
     .map(toQuestionView);
   const placement = placementOf(event);
-  const solo = placement === 'solo' || event.format === 'individual';
+  const solo = playsSolo(event);
   return (
     <>
+      {/* Links to the Teams section, which a solo board doesn't have, land here. */}
+      {solo && <span id="tab-joining" aria-hidden />}
       <JoinStepsCard
         eventId={id}
         event={{
@@ -217,6 +224,17 @@ export async function SignupsSection({ s }: { s: Loaded }) {
         placement={solo || eventAxes(event).competitors === 'individuals' ? 'individual' : 'draft_pool'}
         started={started}
       />
+      {/* Everyone plays alone, so there is no Teams section: how many characters each brings is set here,
+          and how to give the board teams after all is one line. */}
+      {solo && (
+        <>
+          <CharactersPerPerson event={event} />
+          <OneLineSetting id="placement" title="How teams are made" value="No teams: everyone plays solo">
+            <TeamsMade event={event} anchored />
+          </OneLineSetting>
+        </>
+      )}
+      <SharedAccountsPanel eventId={id} initial={parseEventRules(event.rules).sharingChecks} />
       {/* The panel carries #signup-dates; with sign-ups off, this note does, so the search still lands. */}
       {event.signupsEnabled !== false ? (
         <SignupDatesPanel
@@ -248,40 +266,48 @@ export async function SignupsSection({ s }: { s: Loaded }) {
   );
 }
 
-/** Teams: how players are put on teams, and how many characters each person brings. */
-export async function JoiningSection({ s }: { s: Loaded }) {
-  const { id, event } = s;
-  if (isWeekly(event)) {
-    return <p className="text-sm text-text-muted">Weekly competitions enter your roster as it stands, so there are no teams to set up.</p>;
-  }
-  const started = eventHasStarted(event) || !!event.forceEndedAt;
-  const placement = placementOf(event);
-  const solo = placement === 'solo' || event.format === 'individual';
+/** How players are put on teams. `anchored`: whatever draws it already carries #placement. */
+function TeamsMade({ event, anchored }: { event: Loaded['event']; anchored?: boolean }) {
+  return (
+    <TeamsMadePanel
+      eventId={event.id}
+      anchored={anchored}
+      initial={{ placement: placementOf(event), teamCount: event.teamCount, teamCap: event.teamCap, teamChoice: parseEventRules(event.rules).teamChoice }}
+      perClan={event.teamFormation === 'per_clan'}
+      lockedWhy={
+        eventHasStarted(event) || !!event.forceEndedAt
+          ? 'The board has started, so teams stay as they are. Move people one by one on Players & teams.'
+          : event.draftStatus !== 'none'
+            ? 'A draft is under way. Finish or reset it on Players & teams to change this.'
+            : null
+      }
+    />
+  );
+}
+
+/** How many of a person's characters may enter: under Teams, or under Sign-ups on a solo board. */
+function CharactersPerPerson({ event }: { event: Loaded['event'] }) {
+  return (
+    <div id="accounts" className="scroll-mt-28 rounded-xl">
+      <AccountsPanel
+        eventId={event.id}
+        initialMax={event.maxAccountsPerPerson}
+        initialSlot={event.accountSlotMode === 'per-account' ? 'per-account' : 'per-person'}
+        started={eventHasStarted(event) || !!event.forceEndedAt}
+        solo={playsSolo(event)}
+        initialFeeMode={event.feeMode === 'per-account' ? 'per-account' : 'per-person'}
+        hasFee={(event.signupFee ?? 0) > 0}
+      />
+    </div>
+  );
+}
+
+/** Teams: how players are put on teams, and how many characters each person brings. Not on a solo board. */
+export function JoiningSection({ s }: { s: Loaded }) {
   return (
     <>
-      <TeamsMadePanel
-        eventId={id}
-        initial={{ placement, teamCount: event.teamCount, teamCap: event.teamCap, teamChoice: parseEventRules(event.rules).teamChoice }}
-        perClan={event.teamFormation === 'per_clan'}
-        lockedWhy={
-          started
-            ? 'The board has started, so teams stay as they are. Move people one by one on Players & teams.'
-            : event.draftStatus !== 'none'
-              ? 'A draft is under way. Finish or reset it on Players & teams to change this.'
-              : null
-        }
-      />
-      <div id="accounts" className="scroll-mt-28 rounded-xl">
-        <AccountsPanel
-          eventId={id}
-          initialMax={event.maxAccountsPerPerson}
-          initialSlot={event.accountSlotMode === 'per-account' ? 'per-account' : 'per-person'}
-          started={started}
-          solo={solo}
-          initialFeeMode={event.feeMode === 'per-account' ? 'per-account' : 'per-person'}
-          hasFee={(event.signupFee ?? 0) > 0}
-        />
-      </div>
+      <TeamsMade event={s.event} />
+      <CharactersPerPerson event={s.event} />
     </>
   );
 }
@@ -400,7 +426,7 @@ export function StreamSection({ s }: { s: Loaded }) {
   );
 }
 
-/** Run it again (template, library), share it, repair it, and the danger zone. */
+/** Run it again (template, library), share it, the recap's lucky tile, and the danger zone. */
 export async function MoreSection({ s, tiles }: { s: Loaded; tiles: Tiles }) {
   const { event, isAdmin } = s;
   const sourceBoard = event.libraryBoardId ? await getBoard(event.libraryBoardId) : null;
@@ -421,6 +447,13 @@ export async function MoreSection({ s, tiles }: { s: Loaded; tiles: Tiles }) {
             source={sourceBoard ? { id: sourceBoard.id, title: sourceBoard.title, origin: sourceBoard.origin } : null}
           />
         </div>
+      )}
+      {isAdmin && tiles.length > 0 && (
+        <LuckyTilePanel
+          eventId={event.id}
+          // A tile this viewer only sees as a "?" (lib/raceHideAhead) is not theirs to change.
+          tiles={tiles.filter((t) => !('raceHidden' in t && t.raceHidden)).map((t) => ({ id: t.id, label: t.label, lottery: !!t.lottery }))}
+        />
       )}
       <SettingsClient event={clientEvent(event)} tiles={tiles} section="more" />
     </>

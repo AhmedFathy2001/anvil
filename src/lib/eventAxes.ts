@@ -177,7 +177,8 @@ export function openingSettings(event: AxesInput, policy?: RevealPolicy): Openin
     policy: rules.revealPolicy !== 'all' || (supportsRevealPolicy(axes) && axes.gameMode === null && !rules.challenge),
     firstBonus: points && (!atTheEnd || rules.firstBonus > 0),
     decay: points && ((policy ?? rules.revealPolicy) !== 'all' || rules.decay != null),
-    lockout: points && (!atTheEnd || rules.lockout),
+    // It works on a board that counts tiles too, so one already set there stays in reach.
+    lockout: (points && !atTheEnd) || rules.lockout,
   };
 }
 
@@ -187,6 +188,30 @@ export function openingSettings(event: AxesInput, policy?: RevealPolicy): Openin
  */
 export function tierBonusShows(rules: EventRules): boolean {
   return (!rules.elimination && !rules.snakes) || Object.keys(rules.tierBonus ?? {}).length > 0;
+}
+
+/**
+ * The Extra scoring fold: which of its parts this board shows, and what is set, in a few words each
+ * (what the closed fold says). On a one-at-a-time board the first finisher always takes the tile, so
+ * there is no lock to choose.
+ */
+export function extraScoring(event: AxesInput): { firstBonus: boolean; decay: boolean; lockout: boolean; tierBonus: boolean; set: string[] } {
+  const rules = typeof event.rules === 'string' || event.rules == null ? parseEventRules(event.rules ?? null) : event.rules;
+  const o = openingSettings(event);
+  const lockout = o.lockout && rules.revealPolicy !== 'bounty';
+  const tierBonus = event.scoringMode === 'points' && tierBonusShows(rules);
+  return {
+    firstBonus: o.firstBonus,
+    decay: o.decay,
+    lockout,
+    tierBonus,
+    set: [
+      ...(o.firstBonus && rules.firstBonus > 0 ? [`+${rules.firstBonus} for finishing first`] : []),
+      ...(o.decay && rules.decay ? ['points change over time'] : []),
+      ...(lockout && rules.lockout ? ['first finisher locks the tile'] : []),
+      ...(tierBonus && Object.keys(rules.tierBonus ?? {}).length > 0 ? ['tier bonuses'] : []),
+    ],
+  };
 }
 
 /** What to call one entry on this board, in a sentence. */

@@ -22,7 +22,7 @@ export default async function EventSettingsLayout({ children, params }: { childr
   const kind = settingsKindFor(clan, event);
   return (
     <div data-settings-root className="lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-10">
-      <SettingsTabsProvider first={tabsFor(kind)[0]?.key ?? 'event'}>
+      <SettingsTabsProvider tabs={tabsFor(kind).map((t) => t.key)}>
         <SettingsNav eventId={id} kind={kind} tabs={tabsFor(kind)} boardParts={boardRulesParts(kind, { race: event.format === 'tilerace', practice: !!event.practice })} />
         {/* One save bar for every section (SaveBar): panels register their unsaved edits with it. */}
         <SaveBarProvider>

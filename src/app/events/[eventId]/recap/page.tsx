@@ -49,6 +49,10 @@ export default async function EventRecapPage({
   // The board's organizer (lib/boardOwner), credited with the recap.
   const organizer = event.ownerUserId != null ? await organizerName(event.ownerUserId) : null;
 
+  const session = await verifyUser();
+  // Settings refuses a finished board until it is unlocked, so the link goes once the event has ended.
+  const canPickLucky = !apiPrefix && atLeast(session?.role, 'admin') && !isEventEnded(event);
+
   const header = (
     <div className="mb-6">
       <EventApiHost eventId={id} prefix={apiPrefix} />
@@ -58,7 +62,8 @@ export default async function EventRecapPage({
           <h1 className="text-2xl font-bold text-gold">Event recap</h1>
           {organizer && <p className="mt-0.5 text-sm text-text-muted">Organized by {organizer}</p>}
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {canPickLucky && <ClanLink href={`/admin/events/${id}/settings#lucky-tile`} className="text-sm text-text-muted hover:text-gold transition-colors">Pick the lucky tile</ClanLink>}
           <ClanLink href={`/events/${id}/wrapped`} className="text-sm text-text-muted hover:text-gold transition-colors">🎁 Wrapped cards →</ClanLink>
           <ClanLink href={`/events/${id}/stats`} className="text-sm text-text-muted hover:text-gold transition-colors">📊 Full stats →</ClanLink>
         </div>
@@ -67,7 +72,6 @@ export default async function EventRecapPage({
   );
 
   const ended = isEventEnded(event);
-  const session = await verifyUser();
   // The role is the ADDRESSED clan's — a co-host's staff are staff over there, not of this event.
   const isStaff =
     !apiPrefix && (atLeast(session?.role, 'admin') || session?.role === 'treasurer' || session?.role === 'moderator');

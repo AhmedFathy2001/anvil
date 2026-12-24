@@ -23,8 +23,31 @@ test('a space and a clan get their own tab sets', () => {
   assert.ok(tabsFor(streamingClan).some((t) => t.key === 'stream'), 'a streaming clan gets the Stream tab');
 });
 
+test('a solo board has no Teams section; what was in it is under Sign-ups', () => {
+  const solo = { ...clan, solo: true };
+  assert.ok(!tabsFor(solo).some((t) => t.key === 'joining'));
+  for (const id of ['accounts', 'placement', 'shared-accounts']) {
+    const label = SETTINGS_INDEX.find((e) => e.id === id)!.label;
+    const hit = searchSettings(label, 7, solo).find((h) => h.id === id);
+    assert.equal(hit?.where, 'Sign-ups and prizes', id);
+    assert.equal(hit?.href, `/admin/events/7/settings#${id}`);
+  }
+  assert.equal(searchSettings('alts', 7, clan)[0].where, 'Teams', 'a team board keeps it on Teams');
+});
+
+test('search leaves out what this board has nothing to set for', () => {
+  const ids = (q: string, k: object) => searchSettings(q, 7, { ...clan, ...k }).map((h) => h.id);
+  assert.ok(ids('how tiles open', {}).includes('opening'));
+  assert.ok(!ids('how tiles open', { opens: false }).includes('opening'));
+  assert.ok(!ids('first finisher', { extraScoring: false }).includes('extra-scoring'));
+  assert.ok(!ids('tier', { tierBonus: false }).includes('tier-bonus'));
+  assert.equal(settingHref(7, 'opening'), '/admin/events/7/tiles#opening', 'on the Board, beside its plan');
+  assert.equal(settingHref(7, 'extra-scoring'), '/admin/events/7/tiles?rules=1#extra-scoring');
+  assert.equal(searchSettings('lottery', 7, clan)[0].id, 'lucky-tile');
+});
+
 test('every tab says in one line what is in it', () => {
-  for (const kind of [space, clan, streamingClan]) {
+  for (const kind of [space, clan, streamingClan, { ...clan, solo: true }]) {
     for (const t of tabsFor(kind)) {
       assert.ok(t.blurb.length > 20 && t.blurb.length < 140, `${t.label}: ${t.blurb}`);
       assert.ok(t.blurb.endsWith('.'));

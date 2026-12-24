@@ -16,8 +16,11 @@ export function useSettingsTab() {
   return useContext(Ctx);
 }
 
-export function SettingsTabsProvider({ first, children }: { first: SettingsTab; children: React.ReactNode }) {
-  const [active, setActive] = useState<SettingsTab>(first);
+export function SettingsTabsProvider({ tabs, children }: { tabs: SettingsTab[]; children: React.ReactNode }) {
+  const [picked, setActive] = useState<SettingsTab>(tabs[0] ?? 'event');
+  // The section can go while it is showing: choosing Solo under Teams leaves the board with no Teams
+  // section, and what was in it is under Sign-ups.
+  const active = tabs.includes(picked) ? picked : picked === 'joining' && tabs.includes('signups') ? 'signups' : (tabs[0] ?? 'event');
 
   // Which section holds this id: the section itself (#tab-joining), or any setting inside one.
   const sectionFor = useCallback((id: string): SettingsTab | null => {

@@ -11,6 +11,8 @@ import { withoutParts } from '@/lib/combo';
 import { isCreatorSpace, streamsEvents } from '@/lib/creatorSpaces';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { requireEventForPage } from '@/lib/eventScope';
+import { extraScoring, openingSettings } from '@/lib/eventAxes';
+import { placementOf } from '@/lib/teamPlacement';
 import type { SettingsKind } from '@/lib/eventSettingsTabs';
 import { gameModeOf } from '@/lib/gameModes/rules';
 import { parseEventRules } from '@/lib/eventRules';
@@ -33,10 +35,27 @@ export async function loadSettings(rawId: string) {
  * Which shape of Settings this host and board get (lib/eventSettingsTabs). One function, so the page's
  * sections and the layout's jump strip can never disagree.
  */
-export function settingsKindFor(clan: Parameters<typeof isGoalsHost>[0] & Parameters<typeof isCreatorSpace>[0] & Parameters<typeof streamsEvents>[0], event: { rules: string | null; format?: string | null }): SettingsKind {
+export function settingsKindFor(clan: Parameters<typeof isGoalsHost>[0] & Parameters<typeof isCreatorSpace>[0] & Parameters<typeof streamsEvents>[0], event: { rules: string | null; format?: string | null; scoringMode?: string | null; teamPlacement?: string | null; teamFormation?: string | null }): SettingsKind {
   const goals = isGoalsHost(clan);
   const weekly = ['sotw', 'botw', 'eff'].includes(event.format ?? '');
-  return { creator: isCreatorSpace(clan), streams: streamsEvents(clan) || goals, goals, weekly, mode: goals ? null : gameModeOf(parseEventRules(event.rules)) };
+  const rules = parseEventRules(event.rules);
+  const extra = extraScoring(event);
+  return {
+    creator: isCreatorSpace(clan),
+    streams: streamsEvents(clan) || goals,
+    goals,
+    weekly,
+    solo: playsSolo(event),
+    mode: goals ? null : gameModeOf(rules),
+    opens: !rules.elimination && openingSettings(event).policy,
+    extraScoring: extra.firstBonus || extra.decay || extra.lockout || extra.tierBonus,
+    tierBonus: extra.tierBonus,
+  };
+}
+
+/** Everyone plays alone on this board, so there are no teams to make. */
+export function playsSolo(event: { format?: string | null; teamPlacement?: string | null; teamFormation?: string | null }): boolean {
+  return placementOf(event) === 'solo' || event.format === 'individual';
 }
 
 /** The board's own tiles (combo parts left out), for the tabs that read them. */
