@@ -78,7 +78,7 @@ export async function GET(
     }))
     .sort((a, b) => (a.displayName ?? '').localeCompare(b.displayName ?? ''));
 
-  return NextResponse.json({ editors: grants, candidates, invites: await openStaffInvites(eId) });
+  return NextResponse.json({ editors: grants, candidates, invites: await openStaffInvites(eId, session.userId) });
 }
 
 export async function POST(

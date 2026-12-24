@@ -22,7 +22,7 @@ async function gate(request: Request, params: Ctx['params']) {
   const practiceRefused = await refusePractice(params);
   if (practiceRefused) return { refused: practiceRefused };
   const session = await verifyUser();
-  if (!session || !atLeast(session.role, 'admin')) return { refused: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
+  if (!session || session.userId <= 0 || !atLeast(session.role, 'admin')) return { refused: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
   // Whose event is this? Ids are global and this one came from the URL.
   const event = await eventForRequest(request, parseInt((await params).eventId, 10));
   if (!event) return { refused: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
@@ -44,16 +44,16 @@ export async function POST(request: Request, { params }: Ctx) {
   if (body.role === 'editor' && (await editorGrantBlocked([event.id], session))) {
     return NextResponse.json({ error: STAFF_HIDE_GRANT_ERROR }, { status: 403 });
   }
-  await createStaffInvite(event.id, body.role, session.userId > 0 ? session.userId : null);
+  await createStaffInvite(event.id, body.role, session.userId);
   db.insert(clanAuditLog)
     .values({
       clanId: event.clanId,
       eventType: 'board_staff_link_made',
       newValue: JSON.stringify({ eventId: event.id, role: body.role }),
-      actorUserId: session.userId > 0 ? session.userId : null,
+      actorUserId: session.userId,
     })
     .catch(() => {});
-  return NextResponse.json({ invites: await openStaffInvites(event.id) }, { status: 201 });
+  return NextResponse.json({ invites: await openStaffInvites(event.id, session.userId) }, { status: 201 });
 }
 
 export async function DELETE(request: Request, { params }: Ctx) {
@@ -62,5 +62,5 @@ export async function DELETE(request: Request, { params }: Ctx) {
   const id = parseInt(new URL(request.url).searchParams.get('id') ?? '', 10);
   if (!Number.isInteger(id)) return NextResponse.json({ error: 'id query param is required' }, { status: 400 });
   await revokeStaffInvite(ctx.event.id, id);
-  return NextResponse.json({ invites: await openStaffInvites(ctx.event.id) });
+  return NextResponse.json({ invites: await openStaffInvites(ctx.event.id, ctx.session.userId) });
 }

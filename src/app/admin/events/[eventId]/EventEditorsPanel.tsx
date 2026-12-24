@@ -275,7 +275,7 @@ export default function EventEditorsPanel({ eventId }: { eventId: number }) {
                         Not used yet, good until {new Date(i.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
                       </span>
                     </span>
-                    <CopyLinkButton path={i.path} noClan />
+                    {i.path ? <CopyLinkButton path={i.path} noClan /> : <span className="text-xs text-text-muted">Made by another admin</span>}
                     <button
                       type="button"
                       onClick={() => void changeLinks({ method: 'DELETE', id: i.id })}
