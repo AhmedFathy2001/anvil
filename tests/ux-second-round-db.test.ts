@@ -99,3 +99,24 @@ test('run it again copies a finished competition, later and without repeating', 
   assert.equal(Date.parse(next.endDate) - Date.parse(next.startDate), Date.parse(old.endDate) - Date.parse(old.startDate));
   assert.equal(await getWeeklyRepeat(clanId, next.id), null);
 });
+
+test('inviting a clan to co-host tells its owner and admins, naming the event and the host', async () => {
+  const { inviteCoHost } = await import('../src/lib/coHost.ts');
+  const [guest] = await db.insert(s.clans).values({ slug: 'bravo', name: 'Bravo', status: 'active' }).returning();
+  const [owner, mod] = await db.insert(s.users).values([{ displayName: 'Boss', discordId: 'b-1' }, { displayName: 'Mod', discordId: 'b-2' }]).returning();
+  await db.insert(s.clanStaff).values([{ clanId: guest.id, userId: owner.id, role: 'owner' }, { clanId: guest.id, userId: mod.id, role: 'moderator' }]);
+  await inviteCoHost(made.event, guest.id, null);
+  const told = await db.select().from(s.userNotices);
+  assert.deepEqual(told.map((n) => [n.userId, n.title]), [[owner.id, 'Alpha invited you to co-host Board']]);
+  await inviteCoHost(made.event, guest.id, null);
+  assert.equal((await db.select().from(s.userNotices)).length, 1, 'asking again does not tell them twice');
+});
+
+test('a competition that was played keeps its standings even when its dates are moved back', async () => {
+  const { competitionHasProgress } = await import('../src/lib/weeklyProgress.ts');
+  const [comp] = await db.insert(s.weeklyCompetitions).values({ clanId, type: 'skill', metric: 'mining', title: 'Moved', startDate: day(3), endDate: day(9), status: 'upcoming' }).returning();
+  const [p] = await db.insert(s.weeklyParticipants).values({ competitionId: comp.id, rsn: 'Miner', rsnNormalized: 'miner', baselineValue: 100, currentValue: 100 }).returning();
+  assert.equal(await competitionHasProgress(comp), false, 'starting stats alone are not progress');
+  await db.update(s.weeklyParticipants).set({ currentValue: 250 }).where(eq(s.weeklyParticipants.id, p.id));
+  assert.equal(await competitionHasProgress(comp), true);
+});

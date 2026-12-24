@@ -27,7 +27,9 @@ export default function GettingReady({
 }) {
   const router = useRouter();
   const cur = view.complete ? null : view.current;
-  const ready = cur?.key === 'start' && !cur.blocked;
+  // Start now was pressed: the same words as the checklist below, not "Ready to start".
+  const starting = !!event.startLinesHeldFrom;
+  const ready = starting || (cur?.key === 'start' && !cur.blocked);
   const problem = issues.some((i) => i.tone === 'problem') || !!cur?.blocked;
   // Open from the start when something is wrong or it is ready to go: those are the moments it matters.
   const [open, setOpen] = useState(problem || ready);
@@ -44,7 +46,7 @@ export default function GettingReady({
           ready ? 'border-accent-green/40 text-accent-green-light' : problem ? 'border-amber-400/40 text-amber-200' : 'border-card-border text-foreground hover:border-gold/40'
         }`}
       >
-        <span className="font-semibold">{ready ? 'Ready to start' : 'Getting ready'}</span>
+        <span className="font-semibold">{starting ? 'Starting' : ready ? 'Ready to start' : 'Getting ready'}</span>
         {!ready && (
           <>
             <span aria-hidden className="h-1.5 w-14 overflow-hidden rounded-full bg-black/40">

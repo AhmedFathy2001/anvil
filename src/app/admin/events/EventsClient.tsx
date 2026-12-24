@@ -1091,7 +1091,7 @@ function PastEventRow({
             </button>
             <ClanLink
               href={`/admin/events/${event.id}/payouts`}
-              className="px-2 py-1 text-xs rounded-md border border-card-border hover:border-gold/50 transition-colors"
+              className="inline-flex items-center px-2 py-1 max-sm:min-h-11 text-xs rounded-md border border-card-border hover:border-gold/50 transition-colors"
             >
               Prizes
             </ClanLink>
@@ -1152,13 +1152,13 @@ function PastWeeklyRow({
             onClick={runAgain}
             disabled={copying}
             aria-label={`Run ${comp.title} again`}
-            className="px-2 py-1 text-xs rounded-md border border-gold/30 text-gold hover:bg-gold/10 transition-colors disabled:opacity-50"
+            className="px-2 py-1 max-sm:min-h-11 text-xs rounded-md border border-gold/30 text-gold hover:bg-gold/10 transition-colors disabled:opacity-50"
           >
             {copying ? 'Copying…' : 'Run it again'}
           </button>
           <ClanLink
             href={`/admin/events/weekly/${comp.id}#prizes`}
-            className="px-2 py-1 text-xs rounded-md border border-card-border hover:border-gold/50 transition-colors"
+            className="inline-flex items-center px-2 py-1 max-sm:min-h-11 text-xs rounded-md border border-card-border hover:border-gold/50 transition-colors"
           >
             Prizes
           </ClanLink>

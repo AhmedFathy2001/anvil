@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { and, asc, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanMemberships, clans, events, weeklyCompetitions } from '@/db/schema';
@@ -18,6 +18,7 @@ import { clanSeat } from '@/lib/seatScope';
 import { eventStage } from '@/lib/eventStage';
 import { eventShapeBadge } from '@/lib/utils';
 import { weeklyBadge, weeklyStage } from '@/lib/weeklyStage';
+import { getSetting } from '@/lib/settings';
 import { clansOfPerson } from '@/lib/myClans';
 import { searchMemberSettings } from '@/lib/memberSettingsIndex';
 import { recordingOn } from '@/lib/recordingSwitch';
@@ -80,6 +81,8 @@ export async function GET(request: Request) {
   // guests in, the same boards their home page would show them (lib/apexHome).
   const like = `%${q.replace(/[%_\\]/g, (m) => `\\${m}`)}%`;
   const clanIds = mine.map((c) => c.id);
+  // "Hide guests from the Members page" hides them here too: these rows are that page's.
+  const showsGuests = (await Promise.all(clanIds.map(async (id) => ((await getSetting(id, 'members_hide_guests')) === '1' ? [] : [id])))).flat();
   const guestOnly = new Set(mine.filter((c) => c.seat === 'guest' && !c.staff).map((c) => c.id));
   const [boards, weeklies, people, readable] = await Promise.all([
     clanIds.length
@@ -128,7 +131,7 @@ export async function GET(request: Request) {
           .select({ rsn: accounts.rsn, claimedAt: accounts.claimedAt, erasedAt: accounts.erasedAt, clanId: clanMemberships.clanId, rank: clanMemberships.rank, kind: clanMemberships.kind })
           .from(clanMemberships)
           .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-          .where(and(inArray(clanMemberships.clanId, clanIds), isNull(clanMemberships.leftAt), clanSeat(), ilike(accounts.rsn, like)))
+          .where(and(inArray(clanMemberships.clanId, clanIds), isNull(clanMemberships.leftAt), clanSeat(), ilike(accounts.rsn, like), or(eq(clanMemberships.kind, 'member'), inArray(clanMemberships.clanId, showsGuests))))
           // Names that start with what was typed first, so the cut below never drops the obvious one.
           .orderBy(asc(sql`case when ${accounts.rsn} ilike ${like.slice(1)} then 0 else 1 end`), asc(accounts.rsn))
           .limit(30)

@@ -13,6 +13,7 @@ import { enrollAllPlayers } from '@/lib/weekly';
 import { paysMoney } from '@/lib/weeklyPrizes';
 import { releaseWeeklyPool } from '@/lib/coffer';
 import { competitionForRequest } from '@/lib/eventScope';
+import { competitionHasProgress } from '@/lib/weeklyProgress';
 import { verifyAdmin, verifyAdminOrModerator, verifyFeeCollector } from '@/lib/auth';
 import { db } from '@/db';
 import { playerSnapshots, weeklyCompetitions, weeklyParticipants, huntDrops } from '@/db/schema';
@@ -269,8 +270,8 @@ export async function DELETE(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
   // Whoever runs competitions may call one off before it starts. After that, deleting throws away
-  // people's standings, which is an admin's call.
-  if (!competitionNotStarted(comp) && !(await verifyAdmin())) {
+  // people's standings, which is an admin's call; so is one whose dates were moved back after it ran.
+  if ((!competitionNotStarted(comp) || (await competitionHasProgress(comp))) && !(await verifyAdmin())) {
     return NextResponse.json({ error: 'It has started, so only an admin can delete it. You can end it now instead.' }, { status: 403 });
   }
 
