@@ -1686,6 +1686,8 @@ export async function decideRushLoot(
   note?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!isRush(parseHunt(comp.hunt))) return { ok: false, error: 'This is not a Boss Rush.' };
+  // Its results are posted: the loot behind them stays as it was.
+  if (comp.status === 'completed') return { ok: false, error: 'This rush has finished.' };
   // clan-scope: global -- one row of this competition, by id; the route resolved the clan.
   const [row] = await db.select().from(rushLoot).where(and(eq(rushLoot.id, lootId), eq(rushLoot.competitionId, comp.id))).limit(1);
   if (!row) return { ok: false, error: 'That drop is not on this rush.' };
@@ -1724,6 +1726,8 @@ export async function decideRushLootSeat(
   note?: string,
 ): Promise<{ ok: true; changed: number } | { ok: false; error: string }> {
   if (!isRush(parseHunt(comp.hunt))) return { ok: false, error: 'This is not a Boss Rush.' };
+  // Its results are posted: the loot behind them stays as it was.
+  if (comp.status === 'completed') return { ok: false, error: 'This rush has finished.' };
   const at = new Date().toISOString();
   // clan-scope: global -- one seat's rows in this competition; the route resolved the clan.
   const changed = await db
