@@ -205,7 +205,7 @@ async function rushPrices(competitionId: number): Promise<(id: number) => number
  * A rush's loot per seat, priced: each drop staff did not take out, as [at ms, gp]. Under 'uniques'
  * the drops are the rows (rankHunt prices them with `prices`), so only the prices come back.
  */
-async function rushLootBySeat(config: HuntConfig, competitionId: number): Promise<{ bySeat: Map<number, [number, number][]>; prices?: Map<number, number> }> {
+async function rushLootBySeat(config: HuntConfig, competitionId: number, fixes: Awaited<ReturnType<typeof correctionsBySeat>>): Promise<{ bySeat: Map<number, [number, number][]>; prices?: Map<number, number> }> {
   const bySeat = new Map<number, [number, number][]>();
   if (!isRush(config) || !config.rush.loot.on) return { bySeat };
   const price = await rushPrices(competitionId);
@@ -235,13 +235,14 @@ async function rushLootBySeat(config: HuntConfig, competitionId: number): Promis
   for (const x of seats) {
     const seen = x.seen ?? {};
     const held = config.rush.kcSource === 'plugin' ? rushHiscoresCheck(seen, bossKeyForName, x.base, x.cur).rows : [];
-    const raids = oneRaidEach(x.raids ?? []);
+    // Raid completions staff took out (lib/weeklyCorrections) leave with their chests.
+    const raids = oneRaidEach(keptRaids(x.raids ?? [], fixes.get(x.id)?.removedRaids ?? new Set<string>()));
     allowed.set(x.id, (source) => {
-      const raid = raidOfTarget(source);
-      if (raid) return 2 * raids.filter(([t]) => raidOfTarget(t) === raid).length;
-      const n = Object.hasOwn(seen, source) ? (seen[source] ?? 0) : 0;
+      // Loot is filed under the exact target (a raid: the mode completed, rushLootFrom).
+      const n = raidOfTarget(source) ? raids.filter(([t]) => t === source).length : Object.hasOwn(seen, source) ? (seen[source] ?? 0) : 0;
       const h = held.find((h) => h.target === source);
-      return h ? Math.min(n, h.hiscores) : n;
+      const kills = h ? Math.min(n, h.hiscores) : n;
+      return raidOfTarget(source) ? 2 * kills : kills;
     });
   }
   const used = new Map<string, number>();
@@ -286,7 +287,7 @@ async function rushCounts(config: HuntConfig, competitionId: number): Promise<Ru
   // Staff corrections (lib/weeklyCorrections): raid kills taken out leave the raid list itself, so their
   // time and their Clan Synergy go with them.
   const fixes = await correctionsBySeat(competitionId);
-  const loot = await rushLootBySeat(config, competitionId);
+  const loot = await rushLootBySeat(config, competitionId, fixes);
   const removedRaidCount = new Map<number, number>();
   for (const r of rows) {
     const c = fixes.get(r.id);
