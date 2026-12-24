@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { eventIconUrl } from '@/lib/eventImage';
 import { clans, completions, eventCohosts, events, teams, tiles } from '@/db/schema';
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { eventAxes } from '@/lib/eventAxes';
 import { modeKeyFor, type EventMode } from '@/lib/eventModes';
 import { hasRevealPolicy, parseEventRules } from '@/lib/eventRules';
@@ -151,6 +152,16 @@ export async function loadEventCards(
   /** Boards that hide tiles until a policy opens them — their completions can't be summed blind. */
   const policyIds = shown.filter((e) => hasRevealPolicy(rulesById.get(e.id)!)).map((e) => e.id);
 
+  // What counts is what the event page counts (lib/completionGate eventActivityIsValid): marked at or
+  // after the start of an event that has started. Older rows can sit before it, and summed here they
+  // put a different leader on the card. Both stored formats (lib/dbTime) are UTC, so their first 19
+  // characters compare once the separator matches.
+  const stamp = (col: AnyPgColumn) => sql`replace(left(${col}, 19), ' ', 'T')`;
+  const duringEvent = and(
+    sql`${stamp(events.startDate)} <= ${nowIso.slice(0, 19)}`,
+    sql`${stamp(completions.completedAt)} >= ${stamp(events.startDate)}`,
+  );
+
   const [teamCountRows, totalRows, missionRows, scoreRows] = await Promise.all([
     db
       .select({ eventId: teams.eventId, c: count() })
@@ -176,6 +187,7 @@ export async function loadEventCards(
     // Both scorings in one pass, because scoringMode is per event: `points` is what a points
     // board counts (awardedPoints when frozen, else the tile's weight), `tiles` is what a
     // tile-count board counts. `claims` includes optional tiles — that's the chip, not the score.
+    // clan-scope: this clan -- only the events in `ids`, all from the clan-scoped list above.
     db
       .select({
         eventId: tiles.eventId,
@@ -186,8 +198,9 @@ export async function loadEventCards(
       })
       .from(completions)
       .innerJoin(tiles, eq(completions.tileId, tiles.id))
+      .innerJoin(events, eq(events.id, tiles.eventId))
       // Board cells only: a combo part's completion (lib/combo) is progress, never a score.
-      .where(and(inArray(tiles.eventId, ids), isNull(tiles.parentTileId)))
+      .where(and(inArray(tiles.eventId, ids), isNull(tiles.parentTileId), duringEvent))
       .groupBy(tiles.eventId, completions.teamId),
   ]);
 
@@ -215,6 +228,7 @@ export async function loadEventCards(
   ].filter(Boolean);
 
   if (hiddenWhere.length) {
+    // clan-scope: this clan -- only the events in `ids`, all from the clan-scoped list above.
     const hiddenRows = await db
       .select({
         eventId: tiles.eventId,
@@ -224,7 +238,8 @@ export async function loadEventCards(
       })
       .from(completions)
       .innerJoin(tiles, eq(completions.tileId, tiles.id))
-      .where(and(or(...hiddenWhere), isNull(tiles.parentTileId)))
+      .innerJoin(events, eq(events.id, tiles.eventId))
+      .where(and(or(...hiddenWhere), isNull(tiles.parentTileId), duringEvent))
       .groupBy(tiles.eventId, completions.teamId);
 
     for (const row of hiddenRows) {

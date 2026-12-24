@@ -107,7 +107,7 @@ export default function VerificationsClient({ items }: { items: PendingMember[] 
         const methodLabel = isManualPending
           ? 'manual request'
           : isFirstUse
-            ? 'auto-linked · first plugin use'
+            ? 'auto-linked, first plugin use'
             : m.verificationMethod
               ? `via ${m.verificationMethod}`
               : 'unverified';
@@ -116,7 +116,7 @@ export default function VerificationsClient({ items }: { items: PendingMember[] 
             key={m.id}
             className="border border-card-border rounded-xl bg-card-bg p-4"
           >
-            <div className="flex items-start justify-between gap-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
               <div className="flex items-start gap-3 min-w-0 flex-1">
                 {m.user?.avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -145,7 +145,7 @@ export default function VerificationsClient({ items }: { items: PendingMember[] 
                   </div>
                   <div className="text-xs text-text-muted truncate">
                     {m.user
-                      ? `${m.user.displayName}${m.user.discordUsername ? ` · @${m.user.discordUsername}` : ''}`
+                      ? `${m.user.displayName}${m.user.discordUsername ? ` (@${m.user.discordUsername})` : ''}`
                       : 'No linked user'}
                   </div>
                   <div className="text-[11px] text-text-muted">
@@ -157,7 +157,7 @@ export default function VerificationsClient({ items }: { items: PendingMember[] 
                   </div>
                 </div>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                 {m.reported ? (
                   m.report ? (
                     <AnvilReportStatus report={m.report} />

@@ -1,6 +1,6 @@
 import { allows, parseBoardAccess, staffCanEditFrom, type TileAction } from '@/lib/cohostBoardAccess';
 import { db } from '@/db';
-import { clanStaff, eventCohosts, eventEditors, events, platformActAs } from '@/db/schema';
+import { accounts, clanMemberships, clanStaff, eventCohosts, eventEditors, eventStaffInvites, events, platformActAs, users } from '@/db/schema';
 import { and, eq, gt, inArray, isNull, or, type SQL } from 'drizzle-orm';
 
 // Board-scoped staff grants (event_editors). A grant lets someone do ONE job on ONE event without
@@ -232,6 +232,39 @@ export async function revokeEventEditor(
       .set({ role: nextRole, treasurerScope: 'all', ...(nextRole === 'editor' ? { editorScope: 'assigned' } : {}) })
       .where(and(eq(clanStaff.clanId, ev.clanId), eq(clanStaff.userId, userId)));
   }
+  await dropOutsiderRow(ev.clanId, userId);
+}
+
+/**
+ * Somebody who came in through an outside-helper link (lib/eventStaffInvites) and whose last board job
+ * is gone: their row here was only ever that job, and a leftover 'member' row would keep a private
+ * clan's pages open to them. Anyone the clan added itself, or who has a character here, keeps theirs.
+ */
+async function dropOutsiderRow(clanId: number, userId: number): Promise<void> {
+  const [viaLink] = await db
+    .select({ id: eventStaffInvites.id })
+    .from(eventStaffInvites)
+    .innerJoin(events, eq(events.id, eventStaffInvites.eventId))
+    .where(and(eq(eventStaffInvites.usedByUserId, userId), eq(events.clanId, clanId)))
+    .limit(1);
+  if (!viaLink) return;
+  const [seat] = await db
+    .select({ id: clanMemberships.id })
+    .from(users)
+    .innerJoin(accounts, eq(accounts.playerId, users.playerId))
+    .innerJoin(clanMemberships, and(eq(clanMemberships.accountId, accounts.id), eq(clanMemberships.clanId, clanId), isNull(clanMemberships.leftAt)))
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (seat) return;
+  await db
+    .delete(clanStaff)
+    .where(and(
+      eq(clanStaff.clanId, clanId),
+      eq(clanStaff.userId, userId),
+      eq(clanStaff.role, 'member'),
+      eq(clanStaff.canEditTiles, false),
+      eq(clanStaff.canEditGuides, false),
+    ));
 }
 
 // Replace the full set of boards a user may edit (per-user assignment path). Diffs against current

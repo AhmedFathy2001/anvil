@@ -118,6 +118,7 @@ export function Podium({
   type,
   unit,
   showShape,
+  over = false,
 }: {
   entries: CompetitionEntry[];
   days: string[];
@@ -127,6 +128,8 @@ export function Podium({
   /** Share of the week's gains the daily history can account for, 0–1. */
   /** Whether the week's history is complete enough to draw per-player shapes (see lib/competitionInsights). */
   showShape: boolean;
+  /** It has ended: first place won it, nobody is leading it. */
+  over?: boolean;
 }) {
   const top = entries.slice(0, 3).filter((e) => e.gained > 0);
   if (top.length === 0) return null;
@@ -157,7 +160,7 @@ export function Podium({
           >
             <span className="absolute right-3.5 top-3.5 text-xl leading-none" aria-hidden>{MEDALS[i]}</span>
             <div className={`font-mono text-xs font-bold tracking-widest ${first ? 'text-gold' : 'text-text-muted'}`}>
-              {first ? 'LEADER' : `#${i + 1}`}
+              {first ? (over ? 'WINNER' : 'LEADER') : `#${i + 1}`}
             </div>
             <div className={`mt-2 break-words font-extrabold leading-tight ${first ? 'text-xl text-gold-light sm:text-2xl' : 'text-lg'}`}>
               {e.rsn}

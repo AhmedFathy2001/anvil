@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import SideDrawer from '@/app/admin/events/[eventId]/tiles/SideDrawer';
 import ClanCrest from '@/components/ClanCrest';
 import ClanLink from '@/components/ClanLink';
+import NameCharacterInline from '@/components/NameCharacterInline';
+import { clanBasePath } from '@/lib/clanScopedPaths';
 import MotionImg from '@/components/MotionImg';
 import Textarea from '@/components/Textarea';
 import type { FitLine } from '@/lib/recruitRules';
@@ -67,6 +69,9 @@ function AskBody({
   const [answers, setAnswers] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
+  // Loaded again once they have named a character here, so the form follows without leaving the drawer.
+  const [round, setRound] = useState(0);
+  const reload = useCallback(() => setRound((n) => n + 1), []);
   useEffect(() => {
     let live = true;
     fetch(`/api/clans/${encodeURIComponent(clan.slug)}/recruit`)
@@ -75,13 +80,13 @@ function AskBody({
         if (!live) return;
         setData(d);
         setPick(d.characters?.find((c) => c.isMain)?.id ?? d.characters?.[0]?.id ?? null);
-        setAnswers(d.questions.map(() => ''));
+        setAnswers((had) => d.questions.map((_, i) => had[i] ?? ''));
       })
       .catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
     };
-  }, [clan.slug]);
+  }, [clan.slug, round]);
 
   async function send() {
     if (pick == null) return;
@@ -161,13 +166,21 @@ function AskBody({
         {data?.signedIn && !req && data.recruiting !== false && (
           <>
             {(data.characters ?? []).length === 0 ? (
-              <p className="text-[13px] text-text-muted">
-                Link and verify a character first, in{' '}
-                <ClanLink href="/settings/characters" className="text-gold underline underline-offset-2">
-                  Settings, Characters
-                </ClanLink>
-                .
-              </p>
+              <>
+                <p className="text-[13px] leading-relaxed text-text-muted">
+                  First, which character are you asking with? Name it here and the rest of the form follows.
+                </p>
+                <NameCharacterInline
+                  slug={clan.slug}
+                  clanName={clan.name}
+                  clanPath={clanBasePath({ slug: clan.slug })}
+                  mode="event"
+                  signedIn
+                  returnPath={`/clans?ask=${clan.slug}`}
+                  applyLabel="Continue"
+                  onLinked={reload}
+                />
+              </>
             ) : (
               <>
                 {(data.characters ?? []).length > 1 && (

@@ -8,9 +8,10 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { verifyAdmin, verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
 import { findOrCreateClanMember } from '@/lib/clan';
+import { placementOf } from '@/lib/teamPlacement';
 import { liveStatsForMembers } from '@/lib/liveStats';
 import { effectiveSnapshotJson } from '@/lib/statTracking';
-import { upsertPlayers, backfillApprovedSignups, accountCapError, type MemberInput } from '@/lib/enroll';
+import { placePoolAuto, placeUnassignedPlayers, upsertPlayers, backfillApprovedSignups, accountCapError, type MemberInput } from '@/lib/enroll';
 import { assertEventEditable } from '@/lib/eventLock';
 import { acceptedCohostClanIds } from '@/lib/coHost';
 import { swapTrackedAccount } from '@/lib/trackedAccount';
@@ -141,7 +142,7 @@ export async function POST(
     // from the plan's cap leaves nobody seated.
     const full = await signupsOrFull(id, members.map((m) => m.clanMemberId));
     if (full) return full;
-    const result = await upsertPlayers(id, members, assignTeamId);
+    const result = await seatByPlacement(event, await upsertPlayers(id, members, assignTeamId));
     return NextResponse.json(result.map(staffPlayer), { status: 201 });
   }
 
@@ -160,7 +161,7 @@ export async function POST(
   if (capErr) return NextResponse.json({ error: capErr }, { status: 409 });
   const full = await signupsOrFull(id, [clanMemberId]);
   if (full) return full;
-  const result = await upsertPlayers(id, members, assignTeamId);
+  const result = await seatByPlacement(event, await upsertPlayers(id, members, assignTeamId));
   return NextResponse.json(result[0] ? staffPlayer(result[0]) : result[0], { status: 201 });
 }
 
@@ -369,6 +370,26 @@ export async function PATCH(
  * plan's cap on players at once across the host's overlapping events applies (lib/creatorPlansDb
  * withEventRoom). The refusal as a response, or null when the sign-ups are in.
  */
+/**
+ * Players staff add land where a sign-up would: on a team of their own (a ladder, a solo board) or on
+ * the team with the fewest players. Left in the pool, a board that never drafts had nobody on a team
+ * and could not start, with no button to fix it. Only the people just added: anyone staff put back in
+ * the pool by hand stays there.
+ */
+async function seatByPlacement(
+  event: typeof events.$inferSelect | undefined,
+  added: (typeof eventParticipants.$inferSelect)[],
+): Promise<(typeof eventParticipants.$inferSelect)[]> {
+  const waiting = added.filter((p) => p.teamId == null).map((p) => p.id);
+  if (!event || waiting.length === 0 || event.draftStatus !== 'none') return added;
+  const placement = placementOf(event);
+  if (placement !== 'solo' && placement !== 'auto') return added;
+  const slotMode = event.accountSlotMode === 'per-account' ? 'per-account' : 'per-person';
+  if (placement === 'auto') await placePoolAuto(event.id, event.teamCount, slotMode, waiting);
+  else await placeUnassignedPlayers(event.id, 'individual', slotMode, waiting);
+  return db.select().from(eventParticipants).where(inArray(eventParticipants.id, added.map((p) => p.id)));
+}
+
 async function signupsOrFull(eventId: number, clanMemberIds: number[]): Promise<NextResponse | null> {
   try {
     await backfillApprovedSignups(eventId, clanMemberIds);

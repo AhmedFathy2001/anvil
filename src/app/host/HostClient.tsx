@@ -117,7 +117,7 @@ export default function HostClient({
         <div className="mt-2 text-[13px] text-text-muted">
           {editSlug ? (
             <div className="flex items-center gap-1.5">
-              <span className="shrink-0 text-text-dim">{apex}/c/</span>
+              <span className="shrink-0 text-text-dim">{apex}/s/</span>
               <Input
                 id="host-slug"
                 aria-label="Your link"
@@ -131,7 +131,7 @@ export default function HostClient({
             </div>
           ) : (
             <>
-              Your link: <span className="text-foreground">{apex}/c/{slug || '…'}</span>{' '}
+              Your link: <span className="text-foreground">{apex}/s/{slug || '…'}</span>{' '}
               <button type="button" onClick={() => setEditSlug(true)} className="text-gold hover:text-gold-light">
                 change link
               </button>

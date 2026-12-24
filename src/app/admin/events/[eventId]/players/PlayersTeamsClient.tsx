@@ -16,7 +16,8 @@ import PlayerDrawer, { type DrawerSignup } from './PlayerDrawer';
 import { useDialog } from '@/components/Confirm';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import { joinCounts, joinSteps, PAID } from '@/lib/joinFlow';
-import type { TeamPlacement } from '@/lib/teamPlacement';
+import { draftTurnOrder } from '@/lib/draft';
+import { nextTeamColour, type TeamPlacement } from '@/lib/teamPlacement';
 import CrowdList from '@/components/eventFrame/CrowdList';
 import { joinNames } from '@/lib/gameModes/elimination';
 import { STANDINGS_PAGE_SIZE } from '@/lib/standingsWindow';
@@ -62,6 +63,8 @@ export interface PTPlayer {
 
 /** One row of GET /api/admin/events/[id]/signups, the parts this page reads. */
 interface SignupRow extends DrawerSignup {
+  /** The character (`account.id` is its seat in the clan). What a player on the board is matched by. */
+  accountId: number | null;
   user: { id: number; displayName: string | null } | null;
   team: { id: number; name: string; color: string } | null;
 }
@@ -156,7 +159,7 @@ export default function PlayersTeamsClient({
     { filter: 'unpaid' as Filter, n: counts.notPaid, label: 'not paid' },
     { filter: 'noteam' as Filter, n: counts.noTeam, label: 'without a team' },
   ].filter((t) => t.n > 0);
-  const signupOf = (p: PTPlayer) => (signups ?? []).find((s) => s.account.id === p.accountId && (s.status === 'approved' || s.status === 'pending')) ?? null;
+  const signupOf = (p: PTPlayer) => (signups ?? []).find((s) => s.accountId != null && s.accountId === p.accountId && (s.status === 'approved' || s.status === 'pending')) ?? null;
 
   /* ---------- people ---------- */
   async function approve(s: SignupRow) {
@@ -177,11 +180,10 @@ export default function PlayersTeamsClient({
   }
   /* ---------- the draft, set up and started here ---------- */
   // The saved order, healed the way the draft start heals it: gone teams dropped, new ones appended.
-  const draftOrder = useMemo(() => {
-    const ids = new Set(teams.map((t) => t.id));
-    const kept = event.draftOrder.filter((id) => ids.has(id));
-    return [...kept, ...teams.map((t) => t.id).filter((id) => !kept.includes(id))];
-  }, [event.draftOrder, teams]);
+  const draftOrder = useMemo(
+    () => draftTurnOrder(JSON.stringify(event.draftOrder), teams.map((t) => t.id), event.draftStatus),
+    [event.draftOrder, event.draftStatus, teams],
+  );
   const moveInOrder = (i: number, by: -1 | 1) => {
     const next = [...draftOrder];
     const j = i + by;
@@ -257,7 +259,7 @@ export default function PlayersTeamsClient({
   async function addTeam() {
     const name = await ask({ title: 'Add a team', label: 'Team name', placeholder: `Team ${teams.length + 1}`, required: true, confirmLabel: 'Add team' });
     if (!name) return;
-    await run('add the team', `/api/events/${event.id}/teams`, { method: 'POST', body: { name: name.trim(), color: TEAM_COLOURS[teams.length % TEAM_COLOURS.length] } }, `${name.trim()} added`);
+    await run('add the team', `/api/events/${event.id}/teams`, { method: 'POST', body: { name: name.trim(), color: nextTeamColour(teams.map((t) => t.color)) } }, `${name.trim()} added`);
   }
 
   /* ---------- render ---------- */
@@ -774,7 +776,6 @@ export default function PlayersTeamsClient({
   );
 }
 
-const TEAM_COLOURS = ['#c0392b', '#2e86c1', '#27ae60', '#d4a24a', '#8e44ad', '#16a085', '#d35400', '#7f8c8d'];
 
 function PlayerChip({ p, onOpen, captainOf }: { p: PTPlayer; onOpen: () => void; captainOf: PTTeam | null }) {
   return (
@@ -903,14 +904,14 @@ function PeopleList({
   if (signups == null) return <p className="text-sm text-text-muted">Loading…</p>;
   const live = signups.filter((s) => s.status === 'pending' || s.status === 'approved');
   // Players added by staff have no sign-up; they still belong on the list.
-  const signedAccounts = new Set(live.map((s) => s.account.id));
+  const signedAccounts = new Set(live.map((s) => s.accountId));
   const added = players.filter((p) => p.accountId == null || !signedAccounts.has(p.accountId));
   const playerOfAccount = new Map(players.filter((p) => p.accountId != null).map((p) => [p.accountId!, p.id]));
   type Row = { key: string; open: { player: number | null; signup: number | null }; name: string; status: string; team: { name: string; color: string } | null; fee: string; waiting: boolean; unpaid: boolean; noTeam: boolean };
   const rows: Row[] = [
     ...live.map((s) => ({
       key: `s${s.id}`,
-      open: { player: playerOfAccount.get(s.account.id) ?? null, signup: s.id },
+      open: { player: (s.accountId != null ? playerOfAccount.get(s.accountId) : null) ?? null, signup: s.id },
       name: s.account.rsn,
       status: s.status === 'pending' ? 'Waiting for an OK' : 'In',
       team: s.team,

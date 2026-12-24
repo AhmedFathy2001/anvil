@@ -149,6 +149,8 @@ export async function GET(
         ? { id: r.user.id, displayName: r.user.displayName, discordUsername: handleFor(session?.role, r.user.discordUsername) }
         : null,
     account: r.account,
+    /** The character itself. `account.id` is its SEAT in the clan, a different number. */
+    accountId: r.accountId,
     /** How this character came in: plugin, xp (flagged for a check), manual (awaiting this clan's staff) or vouched (staff confirmed it). */
     path: pathOf(r),
     /** No member seat in a clan running the board (lib/entryFee). Null when guests pay the same. */

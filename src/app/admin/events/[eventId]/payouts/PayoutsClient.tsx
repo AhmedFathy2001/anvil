@@ -10,6 +10,7 @@ import { useUnsavedChanges, UnsavedIndicator } from '@/components/UnsavedChanges
 import { valuesEqual } from '@/lib/unsavedChanges';
 import { useDialog } from '@/components/Confirm';
 import { atLeast } from '@/lib/clanRoles';
+import { parseGpInput } from '@/lib/adminEventsFormat';
 import CofferPoolCard from './CofferPoolCard';
 import ShowMoreButton from '@/components/ShowMoreButton';
 
@@ -84,7 +85,11 @@ function splitPct(n: number): number[] {
   return weights.map((w) => Math.round((w / sum) * 100));
 }
 
-const cleanNum = (s: string) => Number(String(s).replace(/[, ]/g, ''));
+/** A percentage as typed ("50", "12.5"). Not for gp: see gpOf. */
+const cleanNum = (s: string) => Number(String(s).replace(/[, %]/g, '')) || 0;
+/** A gp amount the way people type it: "20m", "1.5b", "20,000,000". Empty is 0; null when it is not an amount. */
+const gpOf = (s: string): number | null => (s.trim() === '' ? 0 : parseGpInput(s));
+const notGp = (s: string) => `“${s.trim()}” is not an amount. Write it like 20m, 1.5b or 20,000,000.`;
 /** The same suggestion, as the percentages themselves — what the share editor opens with. */
 function defaultPercents(paidPlaces: number): string[] {
   return splitPct(paidPlaces).map(String);
@@ -207,31 +212,46 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
   // Change how many places pay out: resize (and re-split from the pool basis) the reward inputs.
   function changePaidPlaces(n: number) {
     setPaidPlaces(n);
-    setPlaceAmounts(suggestAmounts(n, cleanNum(poolBasis)));
+    setPlaceAmounts(suggestAmounts(n, gpOf(poolBasis) ?? 0));
     setPlacePercents(defaultPercents(n));
   }
 
   // Persist the prize-per-placement structure WITHOUT generating rows — advertises it on the event
   // page and lets payouts auto-generate when the event ends.
+  /** The fixed prizes as gp, or null (with the reason on screen) when one of them is not an amount. */
+  function typedAmounts(): number[] | null {
+    const typed = placeAmounts.slice(0, paidPlaces);
+    const bad = typed.find((a) => gpOf(a) == null);
+    if (bad === undefined) return typed.map((a) => gpOf(a) ?? 0);
+    setErr(notGp(bad));
+    return null;
+  }
+
+  async function postSplit(body: { placePercents: number[] } | { placeAmounts: number[] }): Promise<boolean> {
+    const res = await clanFetch(`/api/admin/events/${eventId}/payouts/prize-split`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      setErr(d.error || 'Could not save the prize split.');
+      return false;
+    }
+    setSplitSaved(splitValues);
+    return true;
+  }
+  const typedPercents = () => placePercents.slice(0, paidPlaces).map(cleanNum);
+
   async function saveSplit() {
-    setSavingSplit(true);
     setErr(null);
     setNotice(null);
+    const amounts = mode === 'fixed' ? typedAmounts() : [];
+    if (!amounts) return;
+    setSavingSplit(true);
     try {
-      const amounts = placeAmounts.slice(0, paidPlaces).map(cleanNum);
-      const percents = placePercents.slice(0, paidPlaces).map(cleanNum);
-      const res = await clanFetch(`/api/admin/events/${eventId}/payouts/prize-split`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        // Share mode stores percentages; the amounts are derived from the pool on every read.
-        body: JSON.stringify(mode === 'share' ? { placePercents: percents } : { placeAmounts: amounts }),
-      });
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({}));
-        setErr(d.error || 'Could not save the prize split.');
-        return;
-      }
-      setSplitSaved(splitValues);
+      // Share mode stores percentages; the amounts are derived from the pool on every read.
+      if (!(await postSplit(mode === 'share' ? { placePercents: typedPercents() } : { placeAmounts: amounts }))) return;
       await load();
       setNotice('Prize split saved — it now shows on the event page and payouts auto-generate when the event ends.');
     } finally {
@@ -240,6 +260,9 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
   }
 
   async function generate() {
+    setErr(null);
+    const amounts = mode === 'fixed' ? typedAmounts() : [];
+    if (!amounts) return;
     // Rebuilding over existing rows replaces every unpaid one — including amounts edited by hand.
     const unpaid = data?.payouts.filter((p) => p.status !== 'paid').length ?? 0;
     if (
@@ -257,11 +280,13 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
     setErr(null);
     setNotice(null);
     try {
-      const amounts = placeAmounts.slice(0, paidPlaces).map(cleanNum);
+      // Shares are saved as shares first and the server turns them into gp: sending gp here used the
+      // amounts the page opened with, and froze a share of the pool into a fixed prize.
+      if (mode === 'share' && !(await postSplit({ placePercents: typedPercents() }))) return;
       const res = await clanFetch(`/api/admin/events/${eventId}/payouts/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paidPlaces, placeAmounts: amounts, includeSubbed }),
+        body: JSON.stringify({ paidPlaces, includeSubbed, ...(mode === 'fixed' ? { placeAmounts: amounts } : {}) }),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
@@ -277,9 +302,9 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
 
   async function addManual() {
     const rsn = newRsn.trim();
-    const amount = Number(newAmount.replace(/[, ]/g, ''));
-    if (!rsn || !Number.isFinite(amount) || amount < 0) {
-      setErr('Enter a recipient name and a valid amount.');
+    const amount = parseGpInput(newAmount);
+    if (!rsn || amount == null) {
+      setErr(rsn && newAmount.trim() ? notGp(newAmount) : 'Enter a recipient name and an amount, like 20m.');
       return;
     }
     setAdding(true);
@@ -353,7 +378,7 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
       ? placePercents
           .slice(0, paidPlaces)
           .reduce((sum, p) => sum + Math.round((pool.total * cleanNum(p)) / 100), 0)
-      : placeAmounts.slice(0, paidPlaces).reduce((sum, a) => sum + cleanNum(a), 0);
+      : placeAmounts.slice(0, paidPlaces).reduce((sum, a) => sum + (gpOf(a) ?? 0), 0);
   const sharesTotal = placePercents.slice(0, paidPlaces).reduce((sum, p) => sum + cleanNum(p), 0);
 
   return (
@@ -436,7 +461,7 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
                   <Input
                     value={poolBasis}
                     onChange={(e) => setPoolBasis(e.target.value)}
-                    inputMode="numeric"
+                    inputMode="text"
                     className="mt-1 block w-40 rounded-lg px-2 py-1.5"
                   />
                 </label>
@@ -459,7 +484,7 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
                 onClick={() =>
                   mode === 'share'
                     ? setPlacePercents(defaultPercents(paidPlaces))
-                    : setPlaceAmounts(suggestAmounts(paidPlaces, cleanNum(poolBasis)))
+                    : setPlaceAmounts(suggestAmounts(paidPlaces, gpOf(poolBasis) ?? 0))
                 }
                 className="text-xs font-medium px-3 py-2 rounded-lg border border-card-border text-text-muted hover:text-gold hover:border-gold/40 transition-colors"
               >
@@ -479,12 +504,13 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
                   <span className="relative mt-1 block">
                     <Input
                       value={val}
-                      onChange={(e) =>
-                        mode === 'share'
-                          ? setPlacePercents((prev) => prev.map((v, idx) => (idx === i ? e.target.value : v)))
-                          : setPlaceAmounts((prev) => prev.map((v, idx) => (idx === i ? e.target.value : v)))
-                      }
-                      inputMode="numeric"
+                      onChange={(e) => {
+                        setErr(null);
+                        const set = mode === 'share' ? setPlacePercents : setPlaceAmounts;
+                        set((prev) => prev.map((v, idx) => (idx === i ? e.target.value : v)));
+                      }}
+                      // A digits-only phone keyboard cannot type "20m".
+                      inputMode={mode === 'share' ? 'decimal' : 'text'}
                       // Room on the right for the % sign drawn over the field, so the number stops short of it.
                       className={`block rounded-lg px-2 py-1.5 text-right ${mode === 'share' ? 'pr-7' : ''}`}
                     />
@@ -494,6 +520,11 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
                       </span>
                     )}
                   </span>
+                  {mode === 'fixed' && !/^[\d, ]*$/.test(val) && (
+                    <span className={`mt-0.5 block text-right text-[11px] ${gpOf(val) == null ? 'text-red-400' : 'text-gold'}`}>
+                      {gpOf(val) == null ? 'Not an amount' : `${gpOf(val)!.toLocaleString()} gp`}
+                    </span>
+                  )}
                   {mode === 'share' && (
                     <span className="mt-0.5 block text-right text-[11px] text-gold">
                       {Math.round((pool.total * cleanNum(val)) / 100).toLocaleString()} gp
@@ -550,7 +581,7 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
               <span className="text-foreground/80">Save prize split</span> to advertise the reward per placement on the
               event page — payouts then <span className="text-foreground/80">auto-generate when the event ends</span>.
               <span className="text-foreground/80"> Generate now</span> builds the per-player rows immediately. Rewards
-              are prefilled from the pool (default split — 1st 100% · 2nd 60/40 · 3rd 50/30/20), editable per placement,
+              are prefilled from the pool (one place 100%, two 60/40, three 50/30/20), editable per placement,
               and each place is split equally among the winning team&apos;s members. Paid rows are never overwritten.
             </p>
           </div>
@@ -665,7 +696,7 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
             <Input
               value={newAmount}
               onChange={(e) => setNewAmount(e.target.value)}
-              inputMode="numeric"
+              inputMode="text"
               placeholder="Amount (gp)"
               className="w-40 rounded-lg"
             />
@@ -751,13 +782,17 @@ function AmountCell({
 }) {
   const [value, setValue] = useState(String(payout.amount));
   const [saving, setSaving] = useState(false);
+  const [bad, setBad] = useState(false);
   const dirty = value.replace(/[, ]/g, '') !== String(payout.amount);
   const locked = payout.status === 'paid' || !canManage;
   useUnsavedChanges(!locked && dirty);
 
   async function save() {
-    const amount = Number(value.replace(/[, ]/g, ''));
-    if (!Number.isFinite(amount) || amount < 0) return;
+    const amount = parseGpInput(value);
+    setBad(amount == null);
+    if (amount == null) return;
+    // What was typed ("20m") becomes the number it was read as, so the cell is no longer unsaved.
+    setValue(String(amount));
     setSaving(true);
     try {
       await clanFetch(`/api/admin/events/${eventId}/payouts/${payout.id}`, {
@@ -780,8 +815,10 @@ function AmountCell({
       <Input
         value={value}
         onChange={(e) => setValue(e.target.value)}
-        inputMode="numeric"
-        className="w-28 rounded-lg px-2 py-1 text-right"
+        inputMode="text"
+        aria-invalid={bad}
+        title={bad ? notGp(value) : undefined}
+        className={`w-28 rounded-lg px-2 py-1 text-right ${bad ? 'border-red-500/60' : ''}`}
       />
       <span className="text-xs text-text-muted">gp</span>
       {dirty && (

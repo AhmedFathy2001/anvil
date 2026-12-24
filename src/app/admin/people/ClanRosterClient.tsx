@@ -35,6 +35,7 @@ import {
 } from '@/lib/rosterActivity';
 
 import AnvilReportStatus from './AnvilReportStatus';
+import MemberPanel from './MemberPanel';
 
 /**
  * A way to actually reach this person.
@@ -431,6 +432,8 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
   const { confirm, ask, notify } = useDialog();
   const [bulkNotice, setBulkNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  // The person whose panel is open, by seat id, so a refetch shows their fresh row.
+  const [openId, setOpenId] = useState<number | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const [addRsn, setAddRsn] = useState('');
   const [addDiscord, setAddDiscord] = useState('');
@@ -479,6 +482,7 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
 
   // Last played and last on plugin per row: the newest across the person's characters on this roster.
   const activity = useMemo(() => memberActivity(members), [members]);
+  const opened = openId != null ? members.find((m) => m.id === openId) ?? null : null;
   const activityOf = (m: ClanMember): MemberActivity => activity.get(m.id) ?? { lastPlayed: { at: null, rsn: null, source: null }, lastPlugin: { at: null, rsn: null, source: null } };
 
   // Everything but the last-played chips, so each chip can count what it would show.
@@ -1429,7 +1433,9 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
                   )}
                   <td className="px-4 py-3 font-medium">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span>{m.rsn}</span>
+                      <button type="button" onClick={() => setOpenId(m.id)} className="text-left hover:text-gold hover:underline underline-offset-2">
+                        {m.rsn}
+                      </button>
                       <DiscordLink id={m.effectiveDiscordId ?? m.discordId} rsn={m.rsn} />
                       <AccountBadge m={m} />
                       {!m.leftAt && <PathChip path={m.path} />}
@@ -1500,7 +1506,9 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
                         ariaLabel={`Select ${m.rsn}`}
                       />
                     )}
-                    <span className="break-all">{m.rsn}</span>
+                    <button type="button" onClick={() => setOpenId(m.id)} className="min-h-8 break-all text-left underline decoration-card-border underline-offset-4 hover:text-gold">
+                      {m.rsn}
+                    </button>
                     <DiscordLink id={m.effectiveDiscordId ?? m.discordId} rsn={m.rsn} />
                     <AccountBadge m={m} />
                     {!m.leftAt && <PathChip path={m.path} />}
@@ -1556,6 +1564,46 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
         </div>
         {showMore && <div className="sm:hidden mt-3">{showMore}</div>}
         </>
+      )}
+
+      {opened && (
+        <MemberPanel
+          open
+          onClose={() => setOpenId(null)}
+          rsn={opened.rsn}
+          badges={
+            <>
+              <StatusBadge m={opened} />
+              <AccountBadge m={opened} />
+              {!opened.leftAt && <PathChip path={opened.path} />}
+              <PendingRoleBadge m={opened} />
+              {opened.anvilReport && <AnvilReportStatus report={opened.anvilReport} showKind />}
+            </>
+          }
+          facts={[
+            { label: 'Rank in game', value: opened.rank || 'Not known' },
+            ...(opened.userRole && STAFF_ROLES.has(opened.userRole) ? [{ label: 'Site role', value: opened.userRole === 'editor' ? 'Board builder' : opened.userRole[0].toUpperCase() + opened.userRole.slice(1) }] : []),
+            { label: 'Last played', value: <SeenCell seen={activityOf(opened).lastPlayed} rsn={opened.rsn} now={nowMs} kind="played" /> },
+            { label: 'Last on plugin', value: <SeenCell seen={activityOf(opened).lastPlugin} rsn={opened.rsn} now={nowMs} kind="plugin" /> },
+            ...(joinedMs(opened.joinedAt, opened.ingameJoinedOn) != null
+              ? [{ label: 'Joined', value: new Date(joinedMs(opened.joinedAt, opened.ingameJoinedOn)!).toLocaleDateString() }]
+              : []),
+            ...(opened.leftAt ? [{ label: 'Left', value: new Date(opened.leftAt).toLocaleDateString() }] : []),
+            { label: 'How they got here', value: SOURCE_LABEL[opened.source] ?? opened.source },
+          ]}
+          notes={opened.notes}
+          others={
+            opened.playerId == null
+              ? []
+              : members
+                  .filter((o) => o.id !== opened.id && o.playerId === opened.playerId)
+                  .map((o) => ({ id: o.id, rsn: o.rsn, note: o.leftAt ? 'Left' : o.isGuest ? 'Guest' : 'Member' }))
+          }
+          onOpenOther={setOpenId}
+          profileHref={opened.leftAt ? null : `/members/${encodeURIComponent(opened.rsn)}`}
+          discordId={opened.effectiveDiscordId ?? opened.discordId}
+          actions={opened.leftAt ? [{ label: 'Bring back to the roster', onClick: () => rejoinMember(opened) }] : buildRowActions(opened)}
+        />
       )}
 
       {/* Role-assignment notice */}

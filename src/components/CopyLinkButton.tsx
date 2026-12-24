@@ -13,18 +13,21 @@ import { useClanHref } from '@/lib/useClanPath';
 export default function CopyLinkButton({
   path,
   label = 'Copy link',
+  noClan = false,
   className = 'px-2.5 py-1 text-xs rounded-lg border border-gold/40 text-gold hover:border-gold hover:bg-gold/10 transition-colors',
 }: {
   path: string;
   label?: string;
   className?: string;
+  /** Copy the address without the clan in it: for somebody a private clan would turn away at its door. */
+  noClan?: boolean;
 }) {
   const href = useClanHref();
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState<string | null>(null);
 
   async function copy() {
-    const full = `${window.location.origin}${href(path)}`;
+    const full = `${window.location.origin}${noClan ? path : href(path)}`;
     try {
       await navigator.clipboard.writeText(full);
       setCopied(true);

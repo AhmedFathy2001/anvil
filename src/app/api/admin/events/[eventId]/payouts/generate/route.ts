@@ -56,6 +56,9 @@ export async function POST(
   const pool = await getEventPrizePool(id);
   const explicit =
     Array.isArray(body?.placeAmounts) && body.placeAmounts.every((n) => typeof n === 'number' && Number.isFinite(n));
+  if (Array.isArray(body?.placeAmounts) && !explicit) {
+    return NextResponse.json({ error: 'Each prize has to be a number.' }, { status: 400 });
+  }
   let placeAmounts = explicit
     ? body!.placeAmounts!.map((n) => Math.min(MAX_PAYOUT_GP, Math.max(0, Math.round(n))))
     : placementAmounts(event, pool.total);

@@ -107,11 +107,11 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
     setRevealScheduleMsg('');
   });
 
-  async function saveDates(): Promise<boolean> {
+  async function saveDates(force = false): Promise<boolean> {
     // A start at or before now makes the event live the moment this saves, so say so first.
     const wasStarted = currentEvent.startDate ? new Date(currentEvent.startDate) <= new Date() : false;
     const startsNow = startDate ? new Date(startDate) <= new Date() : false;
-    if (startsNow && !wasStarted && !currentEvent.forceEndedAt) {
+    if (!force && startsNow && !wasStarted && !currentEvent.forceEndedAt) {
       const go = await confirm({
         title: 'Start the event now?',
         body: 'This start time is already here, so saving makes the event live right away: members can see the board, and the start is announced in Discord if it is connected.',
@@ -126,7 +126,7 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
       const res = await clanFetch(`/api/events/${event.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ startDate: startDate || null, endDate: endDate || null }),
+        body: JSON.stringify({ startDate: startDate || null, endDate: endDate || null, ...(force ? { force: true } : {}) }),
       });
       if (res.ok) {
         const updated = await res.json();
@@ -138,6 +138,10 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
         return true;
       } else {
         const data = await res.json().catch(() => ({}));
+        // Not ready, and this start would put it live: the same question Start now asks.
+        if (res.status === 409 && Array.isArray(data.blockers) && !force) {
+          if (await confirm({ title: 'Start it anyway?', body: data.error, confirmLabel: 'Save and start now', tone: 'gold' })) return await saveDates(true);
+        }
         setDateError(data.error || 'Could not save the dates.');
         return false;
       }
@@ -534,7 +538,7 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
             {dateError && <p className="text-xs text-red-400 mt-2">{dateError}</p>}
             <div className="flex gap-2 mt-3">
               {!inBar && (
-                <Button onClick={saveDates} disabled={savingDates} tone="gold">
+                <Button onClick={() => void saveDates()} disabled={savingDates} tone="gold">
                   {savingDates ? 'Saving…' : 'Save dates'}
                 </Button>
               )}

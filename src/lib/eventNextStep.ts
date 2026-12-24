@@ -139,7 +139,10 @@ export function nextStep(e: NextStepInput): NextStep {
         action: { kind: 'copy', label: 'Copy sign-up link', path: 'signup' },
       };
     }
-    if (!e.individual && (e.teamCount === 0 || e.assignedPlayers === 0)) {
+    // A ladder plays without teams on screen, but each player still scores through one of their own: people
+    // waiting without theirs are the one thing left to seat.
+    const seatIndividuals = e.individual && formsFromSignups && e.signupCount > 0;
+    if ((!e.individual || seatIndividuals) && (e.teamCount === 0 || e.assignedPlayers === 0)) {
       // Sign-ups normally land on a team by themselves here. These did not (they came in before the
       // placement was set, say), so the one job left is to seat them, and the button does it.
       if (formsFromSignups) {

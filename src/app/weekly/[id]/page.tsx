@@ -479,7 +479,7 @@ export default async function WeeklyLeaderboardPage({
             unit={view.unit}
           />
         )}
-        <Podium entries={view.entries} days={view.days} elapsed={view.elapsed} type={view.type} unit={view.unit} showShape={showDaily} />
+        <Podium entries={view.entries} days={view.days} elapsed={view.elapsed} type={view.type} unit={view.unit} showShape={showDaily} over />
         <RecapNumbers recap={recap} clanTotal={view.clanTotal} days={view.days} type={view.type} unit={view.unit} />
         <div className="grid items-start gap-7 lg:grid-cols-[1.15fr_0.85fr]">
           <div className="min-w-0">

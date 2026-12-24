@@ -127,7 +127,7 @@ export default function CofferPoolCard({
         <div className="flex flex-wrap items-center gap-2">
           <Input
             type="text"
-            inputMode="numeric"
+            inputMode="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="e.g. 500m"

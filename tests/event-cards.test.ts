@@ -1,5 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
 
@@ -135,6 +136,19 @@ test('points board: the leader is summed from the board, optional tiles excluded
   // 30, not 80: the optional 50-pointer is not part of the board.
   assert.equal(c.top?.total, 30);
   assert.equal(c.top?.unit, 'pts');
+});
+
+test('a tile done before the start does not score, as on the event page', async () => {
+  const [early] = await db.insert(s.completions).values({ teamId: 12, tileId: 101, completedAt: day(-25) }).returning();
+  try {
+    // Beta would tie Alpha on 20 if the early one counted.
+    const c = await card(1);
+    assert.equal(c.top?.name, 'Alpha');
+    assert.equal(c.top?.score, 20);
+    assert.ok(c.chips.length > 0);
+  } finally {
+    await db.delete(s.completions).where(eq(s.completions.id, early.id));
+  }
 });
 
 test('points board: the claimed chip counts optional tiles too', async () => {

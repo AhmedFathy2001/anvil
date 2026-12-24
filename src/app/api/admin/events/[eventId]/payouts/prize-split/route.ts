@@ -40,6 +40,11 @@ export async function POST(
 
   // Shares of the pool. Stored as percentages and resolved live, so the advertised prize follows
   // the pool as entries are approved instead of freezing at whatever it was worth today.
+  // Something that is not a number is refused, never saved as 0: a prize of nothing looks like a decision.
+  const sent = Array.isArray(body?.placePercents) ? body.placePercents : Array.isArray(body?.placeAmounts) ? body.placeAmounts : [];
+  if (sent.some((n) => typeof n !== 'number' || !Number.isFinite(n))) {
+    return NextResponse.json({ error: 'Each prize has to be a number.' }, { status: 400 });
+  }
   if (Array.isArray(body?.placePercents)) {
     const pcts = body.placePercents.map((n) => Number(n) || 0);
     const total = pcts.reduce((sum, n) => sum + n, 0);

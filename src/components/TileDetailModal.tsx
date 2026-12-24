@@ -180,6 +180,12 @@ const CONTRIBUTOR_PREVIEW = 8;
 // always one tap away however long the form is. Bleeds to the form's own edges (its p-3).
 const SUBMIT_BAR = 'sticky bottom-0 z-[5] -mx-3 -mb-3 rounded-b-lg border-t border-card-border bg-card-bg px-3 py-3';
 
+/** Why the proof was not sent, right above the button that was pressed: up in the form it was out of
+ *  sight, and Submit looked dead. */
+function SubmitError({ text }: { text: string }) {
+  return text ? <p role="alert" className="mb-2 text-sm text-red-400">{text}</p> : null;
+}
+
 export default function TileDetailModal({
   tile,
   submissions,
@@ -1993,12 +1999,10 @@ export default function TileDetailModal({
                 />
               </div>
 
-              {error && (
-                <p className="text-xs text-red-400">{error}</p>
-              )}
               {notice && !error && <p className="text-xs text-accent-green-light">{notice}</p>}
 
               <div className={SUBMIT_BAR}>
+                <SubmitError text={error} />
                 <button
                   type="submit"
                   disabled={submitting}
@@ -2069,10 +2073,10 @@ export default function TileDetailModal({
                 />
               </div>
 
-              {error && <p className="text-xs text-red-400">{error}</p>}
               {notice && !error && <p className="text-xs text-accent-green-light">{notice}</p>}
 
               <div className={SUBMIT_BAR}>
+                <SubmitError text={error} />
                 <button
                   type="submit"
                   disabled={submitting}
@@ -2148,10 +2152,10 @@ export default function TileDetailModal({
                 />
               </div>
 
-              {error && <p className="text-xs text-red-400">{error}</p>}
               {notice && !error && <p className="text-xs text-accent-green-light">{notice}</p>}
 
               <div className={SUBMIT_BAR}>
+                <SubmitError text={error} />
                 <button
                   type="submit"
                   disabled={submitting}

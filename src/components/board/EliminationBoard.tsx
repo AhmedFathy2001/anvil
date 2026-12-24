@@ -232,7 +232,7 @@ export default function EliminationBoard({ eventId, frame }: { eventId: number; 
           )}
           {setup && (
             <div className="w-full rounded-xl border border-gold/50 bg-brown-dark/80 px-4 py-3 sm:w-auto sm:min-w-[15rem]">
-              <div className="text-xs text-text-muted">Round 1 starts in</div>
+              <div className="text-xs text-text-muted">{v.startMs != null && !(toStart != null && toStart > 0) ? 'Round 1 starts' : v.startMs == null ? 'Round 1' : 'Round 1 starts in'}</div>
               {toStart != null && toStart > 0 ? (
                 <div className="font-mono text-3xl font-extrabold tabular-nums text-gold sm:text-4xl">{clock(toStart)}</div>
               ) : (

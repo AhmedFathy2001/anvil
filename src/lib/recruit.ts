@@ -10,7 +10,7 @@ import { db } from '@/db';
 import { accounts, clanMemberships, clanRecruitRequests, clans, userNotices, users } from '@/db/schema';
 import { accountTypeLabel } from '@/lib/accountType';
 import { directoryClans } from '@/lib/apexDirectory';
-import { mayJoinWith } from '@/lib/characterState';
+import { mayJoinWith, tierOf } from '@/lib/characterState';
 import { loadSheet, startTrial } from '@/lib/clanTrialsDb';
 import { discordRest, getBotCredentials } from '@/lib/discord-roles';
 import { notErasedStandIn } from '@/lib/erasedCharacters';
@@ -263,6 +263,8 @@ export interface StaffRecruitRow {
   id: number;
   rsn: string;
   typeLabel: string | null;
+  /** Nothing has proved the character is theirs yet: they asked staff to vouch for it. */
+  unproven: boolean;
   /** "asked 2h ago, no clan now". */
   askedAt: string;
   clansNow: number;
@@ -292,6 +294,9 @@ export async function openRecruitRequests(clanId: number): Promise<StaffRecruitR
       createdAt: clanRecruitRequests.createdAt,
       rsn: accounts.rsn,
       accountType: accounts.accountType,
+      verifiedAt: accounts.verifiedAt,
+      provisional: accounts.provisional,
+      verificationMethod: accounts.verificationMethod,
     })
     .from(clanRecruitRequests)
     .leftJoin(accounts, eq(accounts.id, clanRecruitRequests.accountId))
@@ -324,6 +329,7 @@ export async function openRecruitRequests(clanId: number): Promise<StaffRecruitR
       id: r.id,
       rsn: r.rsn ?? 'A character no longer on Anvil',
       typeLabel: typeLabelOf(r.accountType) ?? (r.accountType ? accountTypeLabel(r.accountType) : null),
+      unproven: r.accountId != null && tierOf(r) === 'manual',
       askedAt: r.createdAt,
       clansNow: clansBy.get(r.playerId) ?? 0,
       checks: fit.lines,

@@ -282,6 +282,8 @@
     "test:cohostdiscord": "npx tsx --test tests/cohost-discord.test.ts",
     "test:digest": "npx tsx --test tests/event-digest.test.ts tests/event-stats.test.ts",
     "test:nextstep": "npx tsx --test tests/event-next-step.test.ts",
+    "test:staffinvites": "npx tsx --test tests/event-staff-invites.test.ts",
+    "test:gpinput": "npx tsx --test tests/gp-input.test.ts",
     "test:guidedflows": "npx tsx --test tests/guided-flows.test.ts",
     "test:emissionrule": "npx tsx --test tests/emission-rule.test.ts",
     "test:race-admin-preview": "npx tsx --test tests/race-admin-preview.test.tsx",
