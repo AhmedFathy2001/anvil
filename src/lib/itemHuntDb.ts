@@ -15,7 +15,7 @@
 // decideHuntDrop, huntPrizeBoard).
 
 import { countsWorld } from '@/lib/competitionGame';
-import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clanAuditLog, clanRoster, huntDrops, rushDeathShots, rushKillShots, rushLoot, users, weeklyCompetitions, weeklyParticipants, type HuntDropRow } from '@/db/schema';
@@ -1630,6 +1630,7 @@ export async function rushKillProofsOf(competitionId: number): Promise<Map<strin
 /** One loot drop as staff see it on the rush's settings page. */
 export interface RushLootRow {
   id: number;
+  participantId: number;
   rsn: string;
   source: string;
   /** What it is worth at the rush's prices (the client's own total for an older plugin). */
@@ -1658,6 +1659,7 @@ export async function rushLootRowsOf(competitionId: number, config: HuntConfig):
     .limit(500);
   const out = rows.map(({ l, rsn }): RushLootRow => ({
     id: l.id,
+    participantId: l.participantId,
     rsn,
     source: l.source,
     worth: rushHaulGp({ ...config.rush.loot, on: true, mode: 'all' }, { gp: Number(l.gp), items: l.items }, price),
@@ -1684,6 +1686,8 @@ export async function decideRushLoot(
   note?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!isRush(parseHunt(comp.hunt))) return { ok: false, error: 'This is not a Boss Rush.' };
+  // Its results are posted: the loot behind them stays as it was.
+  if (comp.status === 'completed') return { ok: false, error: 'This rush has finished.' };
   // clan-scope: global -- one row of this competition, by id; the route resolved the clan.
   const [row] = await db.select().from(rushLoot).where(and(eq(rushLoot.id, lootId), eq(rushLoot.competitionId, comp.id))).limit(1);
   if (!row) return { ok: false, error: 'That drop is not on this rush.' };
@@ -1708,4 +1712,34 @@ export async function decideRushLoot(
     at: row.occurredAt,
   }, note?.trim() ? note.trim().slice(0, 300) : undefined);
   return { ok: true };
+}
+
+/**
+ * Staff take out every loot drop of one entrant in a rush at once (`remove`), or put back every one
+ * taken out (`restore`). One audit entry lists the drops it touched.
+ */
+export async function decideRushLootSeat(
+  comp: Competition,
+  participantId: number,
+  decision: 'remove' | 'restore',
+  by: { userId: number },
+  note?: string,
+): Promise<{ ok: true; changed: number } | { ok: false; error: string }> {
+  if (!isRush(parseHunt(comp.hunt))) return { ok: false, error: 'This is not a Boss Rush.' };
+  // Its results are posted: the loot behind them stays as it was.
+  if (comp.status === 'completed') return { ok: false, error: 'This rush has finished.' };
+  const at = new Date().toISOString();
+  // clan-scope: global -- one seat's rows in this competition; the route resolved the clan.
+  const changed = await db
+    .update(rushLoot)
+    .set({ removedAt: decision === 'remove' ? at : null, decidedBy: by.userId > 0 ? by.userId : null, decidedAt: at })
+    .where(and(eq(rushLoot.competitionId, comp.id), eq(rushLoot.participantId, participantId), decision === 'remove' ? isNull(rushLoot.removedAt) : isNotNull(rushLoot.removedAt)))
+    .returning({ id: rushLoot.id, clanMemberId: rushLoot.clanMemberId, gp: rushLoot.gp });
+  if (changed.length === 0) return { ok: false, error: decision === 'remove' ? 'Nothing of theirs left to take out.' : 'Nothing of theirs was taken out.' };
+  await audit(comp, changed[0].clanMemberId, decision === 'remove' ? 'rush_loot_removed_all' : 'rush_loot_restored_all', by.userId, {
+    participantId,
+    lootIds: changed.map((r) => r.id),
+    gp: changed.reduce((n, r) => n + Number(r.gp), 0),
+  }, note?.trim() ? note.trim().slice(0, 300) : undefined);
+  return { ok: true, changed: changed.length };
 }
