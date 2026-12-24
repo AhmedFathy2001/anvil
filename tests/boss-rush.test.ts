@@ -83,6 +83,7 @@ test('a rush is stored with its targets, its scoring and the points the host gav
   assert.deepEqual(c.rush, {
     kcPoints: 2, kcSource: 'any', deaths: false, deathPoints: 3, floorZero: false,
     synergy: { on: true, mode: 'flat', points: 1, max: 3 },
+    loot: { on: false, mode: 'all', floorGp: 50_000, gpPerPoint: 100_000 },
     targets: ['Vorkath', 'Zulrah', 'Tormented Demon', 'Theatre of Blood: Entry Mode'],
   });
   // It always runs to its date; a duplicate drop scores once when asked.
@@ -420,4 +421,134 @@ test('a once-only row, a first-only row and a plain row: what can still score, a
   assert.equal(itemStillScores(config, 'dead person', 2, counted), false, 'first-only item taken by someone');
   assert.equal(itemStillScores(config, 'dead person', 3, counted), true, 'a plain row always scores');
   assert.deepEqual(counted.map((d) => dropScored(config, d, counted)), [true, true, true, false, true]);
+});
+
+// ── Loot value ────────────────────────────────────────────────────────────────────────────────
+
+import { ANY_BOSS, DEFAULT_LOOT, lootEvents, lootPoints, lootRuleWords, rushHaulGp, rushRowGp, type RushLoot } from '@/lib/bossRushRules';
+import { anyBossTargets, rushLootTarget } from '@/lib/itemHunt';
+
+const PRICES = new Map<number, number>([
+  [554, 5], // fire rune
+  [22006, 4_000_000], // skeletal visage
+  [11286, 9_000_000], // draconic visage
+  [536, 2_000], // dragon bones
+]);
+const price = (id: number) => PRICES.get(id);
+const loot = (patch: Partial<RushLoot> = {}): RushLoot => ({ ...DEFAULT_LOOT, on: true, ...patch });
+
+test('loot is off unless the host turns it on, and its numbers are kept in bounds', () => {
+  assert.deepEqual(rushFromInput({}).loot, DEFAULT_LOOT);
+  assert.equal(DEFAULT_LOOT.on, false);
+  const l = rushFromInput({ loot: { on: true, mode: 'floor', floorGp: -5, gpPerPoint: 0 } }).loot;
+  assert.deepEqual(l, { on: true, mode: 'floor', floorGp: 1, gpPerPoint: 1 });
+  assert.equal(rushFromInput({ loot: { on: true, mode: 'nonsense' } }).loot.mode, 'all');
+});
+
+test('a drop is priced at the rush prices: all of it, only the big stacks, or the client total without items', () => {
+  const haul = { gp: 123, items: [[554, 1000], [22006, 1], [536, 2]] as [number, number][] };
+  // 5k runes + 4m visage + 4k bones
+  assert.equal(rushHaulGp(loot(), haul, price), 4_009_000);
+  // Stacks under 50k drop out: only the visage.
+  assert.equal(rushHaulGp(loot({ mode: 'floor', floorGp: 50_000 }), haul, price), 4_000_000);
+  // An older plugin sends only its total: 'all' takes it, 'floor' cannot see the stacks.
+  assert.equal(rushHaulGp(loot(), { gp: 777_000 }, price), 777_000);
+  assert.equal(rushHaulGp(loot({ mode: 'floor' }), { gp: 777_000 }, price), 0);
+  // An item with no price is worth nothing; uniques never score a whole drop; off scores nothing.
+  assert.equal(rushHaulGp(loot(), { gp: 1, items: [[99999, 1]] }, price), 0);
+  assert.equal(rushHaulGp(loot({ mode: 'uniques' }), haul, price), 0);
+  assert.equal(rushHaulGp({ ...DEFAULT_LOOT }, haul, price), 0);
+  // A lie is capped.
+  assert.equal(rushHaulGp(loot(), { gp: 1e15 }, price), 2_000_000_000);
+  assert.equal(rushRowGp(1_000_000_000, undefined, 1e9), 2_000_000_000, 'a host figure is capped too');
+});
+
+test('a unique row is its own gp when the host set one, else its price', () => {
+  assert.equal(rushRowGp(undefined, 4_000_000, 1), 4_000_000);
+  assert.equal(rushRowGp(25_000_000, undefined, 1), 25_000_000);
+  assert.equal(rushRowGp(0, 4_000_000, 1), 0);
+  assert.equal(rushRowGp(undefined, undefined, 1), 0);
+});
+
+test('loot points are whole points on the running total, so small drops add up', () => {
+  const l = { gpPerPoint: 100_000 };
+  assert.equal(lootPoints(l, 99_999), 0);
+  assert.equal(lootPoints(l, 250_000), 2);
+  const ev = lootEvents(l, [[T0 + 2, 60_000], [T0 + 1, 60_000], [T0 + 3, 90_000]]);
+  assert.deepEqual(ev, [{ at: T0 + 2, pts: 1, kind: 'loot' }, { at: T0 + 3, pts: 1, kind: 'loot' }]);
+  assert.equal(ev.reduce((n, e) => n + e.pts, 0), lootPoints(l, 210_000));
+});
+
+test('loot adds to the rush score beside kills and deaths, and says so', () => {
+  const rules = { ...DEFAULT_RUSH, loot: loot({ gpPerPoint: 1_000_000 }) };
+  const t = rushTotal(rules, 10, 2, 0, 0, 0, undefined, 0, 12_500_000);
+  assert.equal(t.lootPts, 12);
+  assert.equal(t.total, 10 + 12 - 2);
+  assert.equal(rushTallyWords(t), '10 kc, 12.5m loot (+12), 2 deaths');
+  assert.equal(rushTotal(DEFAULT_RUSH, 10, 0, 0, 0, 0, undefined, 0, 12_500_000).total, 10, 'off: loot is ignored');
+  assert.equal(lootRuleWords(loot({ mode: 'floor', floorGp: 50_000 })), '1 pt per 100k of loot (stacks of 50k or more)');
+  assert.ok(rushRulesWords(rules).includes('1 pt per 1m of loot'));
+  assert.ok(rushRuleLines(rules).some((r) => r.k === 'Loot'));
+});
+
+test('standings: a pure loot race ranks by gp, uniques at their price or the host figure', () => {
+  const c = rush({}, { kcPoints: 0, deathPoints: 0, loot: { on: true, mode: 'all', gpPerPoint: 1_000_000 } });
+  const rows = rankHunt(
+    c,
+    [
+      { rsn: 'Alice', statGain: null, rush: { kc: 50, deaths: 0, events: [], loot: [[T0 + 1, 30_000_000]] } },
+      { rsn: 'Bob', statGain: null, rush: { kc: 90, deaths: 0, events: [], loot: [[T0 + 1, 10_000_000], [T0 + 2, 25_000_000]] } },
+    ],
+    [],
+    window,
+  );
+  assert.deepEqual(rows.map((r) => [r.rsn, r.count]), [['Bob', 35], ['Alice', 30]]);
+
+  const u = rush({}, { kcPoints: 0, deathPoints: 0, loot: { on: true, mode: 'uniques', gpPerPoint: 1_000_000 } });
+  u.items = u.items.map((it) => (it.id === 21992 ? { ...it, gp: 50_000_000 } : it));
+  const prices = new Map([[22006, 4_000_000], [12922, 2_000_000]]);
+  const ranked = rankHunt(
+    u,
+    [
+      { rsn: 'Alice', statGain: null, rush: { kc: 0, deaths: 0, events: [], prices } },
+      { rsn: 'Bob', statGain: null, rush: { kc: 0, deaths: 0, events: [], prices } },
+    ],
+    [drop('Alice', 22006, T0 + 1), drop('Alice', 12922, T0 + 2), drop('Bob', 21992, T0 + 3)],
+    window,
+  );
+  // Bob's pet at the host's 50m beats Alice's visage + fang at 6m (plus the rows' own points: 10 + 5).
+  assert.deepEqual(ranked.map((r) => [r.rsn, r.count]), [['Bob', 50], ['Alice', 6 + 15]]);
+});
+
+test('"Any boss" stands alone, covers the fighting bosses and raids, and takes no unique-only loot', () => {
+  const r = huntFromInput({ v: 2, rule: 'rush', rush: { targets: ['Vorkath', ANY_BOSS], loot: { on: true, mode: 'all' } }, items: [] });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.config.rush?.targets, [ANY_BOSS]);
+  const all = rushTargets(r.config);
+  assert.ok(all.includes('Vorkath') && all.includes('Chambers of Xeric') && all.includes('Tombs of Amascut: Expert Mode'));
+  assert.ok(!all.includes('Wintertodt') && !all.includes('Tempoross') && !all.includes('Theatre of Blood: Entry Mode'));
+  assert.equal(all, anyBossTargets());
+  assert.ok(rushBossKeys(r.config).includes('vorkath'));
+  const bad = huntFromInput({ v: 2, rule: 'rush', rush: { targets: [ANY_BOSS], loot: { on: true, mode: 'uniques' } }, items: [] });
+  assert.equal(bad.ok, false);
+});
+
+test('a drop is matched to the target it came from; a raid chest to any picked mode of that raid', () => {
+  const c = rush();
+  assert.equal(rushLootTarget(c, 'Vorkath'), 'Vorkath');
+  assert.equal(rushLootTarget(c, 'vorkath'), 'Vorkath');
+  assert.equal(rushLootTarget(c, 'Goblin'), null);
+  assert.equal(rushLootTarget(c, null), null);
+  // Only Entry ToB picked: the chest (named after the raid) goes to it.
+  assert.equal(rushLootTarget(c, 'Theatre of Blood'), 'Theatre of Blood: Entry Mode');
+  const cm = rush({}, { targets: ['Chambers of Xeric Challenge Mode'] });
+  assert.equal(rushLootTarget(cm, 'Chambers of Xeric'), 'Chambers of Xeric Challenge Mode');
+  const any = huntFromInput({ v: 2, rule: 'rush', rush: { targets: [ANY_BOSS] }, items: [] });
+  assert.ok(any.ok);
+  if (any.ok) {
+    assert.equal(rushLootTarget(any.config, 'Zulrah'), 'Zulrah');
+    assert.equal(rushLootTarget(any.config, 'Tombs of Amascut'), 'Tombs of Amascut');
+    assert.equal(rushLootTarget(any.config, 'Wintertodt'), null);
+  }
 });

@@ -18,7 +18,7 @@ import { countsWorld } from '@/lib/competitionGame';
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanRoster, huntDrops, rushDeathShots, rushKillShots, users, weeklyCompetitions, weeklyParticipants, type HuntDropRow } from '@/db/schema';
+import { clanAuditLog, clanRoster, huntDrops, rushDeathShots, rushKillShots, rushLoot, users, weeklyCompetitions, weeklyParticipants, type HuntDropRow } from '@/db/schema';
 import { parseStamp } from '@/lib/dbTime';
 import { dropCounts } from '@/lib/h2hRules';
 import {
@@ -51,9 +51,11 @@ import {
   unconfirmedPrizeDrops,
   huntStat,
   MAX_ITEM_POINTS,
+  MAX_ROW_GP,
   isRush,
   rushBossKeys,
   rushTargets,
+  rushLootTarget,
   isSameDrop,
   manualSourceAllowed,
   matchHuntReport,
@@ -65,11 +67,14 @@ import {
   itemStillScores,
 } from '@/lib/itemHunt';
 import { huntRates } from '@/lib/huntRates';
-import { MAX_RUSH_ADJUST, RUSH_SAME_DEATH_MS, isGroupTarget, isRaidRepeat, oneRaidEach, raidOfTarget, rushFromInput, rushSynergy, rushTakesRaidMode, togetherRuns, rushHiscoresCheck, rushKillProofAt, type RushEvent, type RushHeldRow, type RushRules } from '@/lib/bossRushRules';
+import { MAX_RUSH_ADJUST, MAX_HAUL_GP, RUSH_SAME_DEATH_MS, gpShort, isAnyBoss, rushHaulGp, isGroupTarget, isRaidRepeat, oneRaidEach, raidOfTarget, rushFromInput, rushSynergy, rushTakesRaidMode, togetherRuns, rushHiscoresCheck, rushKillProofAt, type RushEvent, type RushHeldRow, type RushRules } from '@/lib/bossRushRules';
 import { bossKeyForName } from '@/lib/pluginStats';
 import { killTargetKeys } from '@/lib/pluginFacts/match';
 import { claimTileFacts, type FactOwner } from '@/lib/pluginFacts/factIdStore';
-import type { KillRule } from '@/lib/pluginFacts/rules';
+import type { KillRule, ValueRule } from '@/lib/pluginFacts/rules';
+import { pricesAsOf } from '@/lib/priceSnapshots';
+import { getItemPrices } from '@/lib/itemPrices';
+import { frozenPrices } from '@/lib/frozenPrices';
 import { log } from '@/lib/logger';
 import { deathCause } from '@/lib/deathSource';
 import { newProofKey } from '@/lib/proofAfter';
@@ -108,7 +113,7 @@ function huntEntrants(config: HuntConfig, participants: EntrantSource[], rates: 
       const synergyAt = (mine?.synergyAt ?? []).slice(0, kc);
       const synergy = synergyAt.reduce((n, [, pts]) => n + pts, 0);
       const counted = mine ? { ...mine, synergy, synergyAt } : mine;
-      return { rsn: p.rsn, statGain, ...(mine?.corrected ? { corrected: true } : {}), rush: { kc, deaths: mine?.deaths ?? 0, synergy, adjust: mine?.adjust ?? 0, held: mine?.held ?? 0, events: rushTimeline(config.rush, kc, counted) } };
+      return { rsn: p.rsn, statGain, ...(mine?.corrected ? { corrected: true } : {}), rush: { kc, deaths: mine?.deaths ?? 0, synergy, adjust: mine?.adjust ?? 0, held: mine?.held ?? 0, events: rushTimeline(config.rush, kc, counted), loot: mine?.loot ?? [], ...(mine?.prices ? { prices: mine.prices } : {}) } };
     }
     return { rsn: p.rsn, statGain, ...(config.v === 2 ? { due: huntRowProgress(config, p.huntBaseline, p.huntCurrent, rates).due } : {}) };
   });
@@ -180,8 +185,77 @@ type RushCounts = Map<
     removedRaidKills: number;
     kcAdjust: number;
     corrected: boolean;
+    /** Loot value: each counted drop [at ms, gp], priced (lib/bossRushRules rushHaulGp). */
+    loot: [number, number][];
+    /** Loot value 'uniques': the listed items' prices as the rush began. */
+    prices?: ReadonlyMap<number, number>;
   }
 >;
+
+/** The prices a rush's loot is judged on: the day's snapshot nearest before it began, else today's. */
+async function rushPrices(competitionId: number): Promise<(id: number) => number | undefined> {
+  // clan-scope: global -- one competition's start by its id; the caller settled the owning clan.
+  const [comp] = await db.select({ start: weeklyCompetitions.startDate }).from(weeklyCompetitions).where(eq(weeklyCompetitions.id, competitionId)).limit(1);
+  const startMs = parseStamp(comp?.start ?? null);
+  const [snapshot, current] = await Promise.all([startMs != null ? pricesAsOf(startMs).catch(() => null) : null, getItemPrices().catch(() => new Map<number, number>())]);
+  return frozenPrices(snapshot?.prices ?? null, current).price;
+}
+
+/**
+ * A rush's loot per seat, priced: each drop staff did not take out, as [at ms, gp]. Under 'uniques'
+ * the drops are the rows (rankHunt prices them with `prices`), so only the prices come back.
+ */
+async function rushLootBySeat(config: HuntConfig, competitionId: number, fixes: Awaited<ReturnType<typeof correctionsBySeat>>): Promise<{ bySeat: Map<number, [number, number][]>; prices?: Map<number, number> }> {
+  const bySeat = new Map<number, [number, number][]>();
+  if (!isRush(config) || !config.rush.loot.on) return { bySeat };
+  const price = await rushPrices(competitionId);
+  if (config.rush.loot.mode === 'uniques') {
+    const prices = new Map<number, number>();
+    for (const it of config.items) {
+      const p = price(it.id);
+      if (p != null && p > 0) prices.set(it.id, p);
+    }
+    return { bySeat, prices };
+  }
+  // clan-scope: global -- one competition's own loot rows by its id.
+  const rows = await db
+    .select({ participantId: rushLoot.participantId, source: rushLoot.source, gp: rushLoot.gp, items: rushLoot.items, at: rushLoot.occurredAt })
+    .from(rushLoot)
+    .where(and(eq(rushLoot.competitionId, competitionId), isNull(rushLoot.removedAt)))
+    .orderBy(asc(rushLoot.id));
+  // Never more drops at a boss than kills that score there ("plugin only": the ones the hiscores
+  // vouch for, rushHiscoresCheck), and at a raid two per counted completion (a chest claimed in
+  // parts is two drops). Oldest first; the rest wait like held kills.
+  // clan-scope: global -- the same competition's seats by its id.
+  const seats = await db
+    .select({ id: weeklyParticipants.id, seen: weeklyParticipants.rushSeen, raids: weeklyParticipants.rushRaids, base: weeklyParticipants.baselineParts, cur: weeklyParticipants.hiscoresParts })
+    .from(weeklyParticipants)
+    .where(eq(weeklyParticipants.competitionId, competitionId));
+  const allowed = new Map<number, (source: string) => number>();
+  for (const x of seats) {
+    const seen = x.seen ?? {};
+    const held = config.rush.kcSource === 'plugin' ? rushHiscoresCheck(seen, bossKeyForName, x.base, x.cur).rows : [];
+    // Raid completions staff took out (lib/weeklyCorrections) leave with their chests.
+    const raids = oneRaidEach(keptRaids(x.raids ?? [], fixes.get(x.id)?.removedRaids ?? new Set<string>()));
+    allowed.set(x.id, (source) => {
+      // Loot is filed under the exact target (a raid: the mode completed, rushLootFrom).
+      const n = raidOfTarget(source) ? raids.filter(([t]) => t === source).length : Object.hasOwn(seen, source) ? (seen[source] ?? 0) : 0;
+      const h = held.find((h) => h.target === source);
+      const kills = h ? Math.min(n, h.hiscores) : n;
+      return raidOfTarget(source) ? 2 * kills : kills;
+    });
+  }
+  const used = new Map<string, number>();
+  for (const r of rows) {
+    const key = `${r.participantId}|${r.source}`;
+    if ((used.get(key) ?? 0) >= (allowed.get(r.participantId)?.(r.source) ?? 0)) continue;
+    used.set(key, (used.get(key) ?? 0) + 1);
+    const gp = rushHaulGp(config.rush.loot, { gp: Number(r.gp), items: r.items }, price);
+    const at = parseStamp(r.at);
+    if (gp > 0 && at != null) bySeat.set(r.participantId, [...(bySeat.get(r.participantId) ?? []), [at, gp]]);
+  }
+  return { bySeat };
+}
 
 /**
  * Read off the seats themselves, whatever list a caller ranks over: the prize settle and the
@@ -213,6 +287,7 @@ async function rushCounts(config: HuntConfig, competitionId: number): Promise<Ru
   // Staff corrections (lib/weeklyCorrections): raid kills taken out leave the raid list itself, so their
   // time and their Clan Synergy go with them.
   const fixes = await correctionsBySeat(competitionId);
+  const loot = await rushLootBySeat(config, competitionId, fixes);
   const removedRaidCount = new Map<number, number>();
   for (const r of rows) {
     const c = fixes.get(r.id);
@@ -232,7 +307,7 @@ async function rushCounts(config: HuntConfig, competitionId: number): Promise<Ru
   // Grouped over every seat in it, whichever list the caller ranks: a clanmate left off a prize
   // list still raided with the winner.
   const synergy = rushSynergy(config.rush, new Map(rows.filter((r) => !r.optedOut).map((r) => [huntRsnKey(r.rsn), r.raids ?? []])));
-  const off = new Set(config.rush.targets.filter((t) => bossKeyForName(t) == null).map((t) => t.toLowerCase()));
+  const off = new Set(rushTargets(config).filter((t) => bossKeyForName(t) == null).map((t) => t.toLowerCase()));
   const offOf = (by: Record<string, number> | null) => Object.entries(by ?? {}).reduce((n, [t, v]) => n + (off.has(t.toLowerCase()) && typeof v === 'number' ? v : 0), 0);
   // "Plugin only": each target's kills checked against its hiscores gain (lib/bossRushRules rushHiscoresCheck).
   const checked = (r: (typeof rows)[number]) =>
@@ -254,6 +329,8 @@ async function rushCounts(config: HuntConfig, competitionId: number): Promise<Ru
         synergyAt: synergyAt.get(huntRsnKey(r.rsn)) ?? [],
         removedRaidKills: removedRaidCount.get(r.id) ?? 0,
         kcAdjust: fixes.get(r.id)?.kc ?? 0,
+        loot: loot.bySeat.get(r.id) ?? [],
+        ...(loot.prices ? { prices: loot.prices } : {}),
         corrected: (fixes.get(r.id)?.any ?? false) || (removedDeaths.get(r.id) ?? 0) > 0,
       },
     ]),
@@ -567,7 +644,7 @@ export async function recordHuntReports(
         continue;
       }
       // A rush over normal ToB does not take an Entry Mode chest's drops (lib/bossRushRules).
-      if (isRush(config) && !rushTakesRaidMode(config.rush.targets, report.place?.raid, report.place?.raidMode)) continue;
+      if (isRush(config) && !rushTakesRaidMode(rushTargets(config), report.place?.raid, report.place?.raidMode)) continue;
       // A log line or a pet line names the item only; the log's own id lets it meet the loot report.
       const withId = report.itemId == null && report.itemName ? { ...report, itemId: clogItemIdByName(report.itemName) } : report;
       const hit = matchHuntReport(config, withId);
@@ -695,7 +772,7 @@ async function recordRushDeath(
   const atTarget =
     (!!source && isTarget(source)) ||
     (report.near ?? []).some(isTarget) ||
-    (!!report.raid && config.rush.targets.some((t) => raidOfTarget(t) === report.raid));
+    (!!report.raid && rushTargets(config).some((t) => raidOfTarget(t) === report.raid));
   if (atMs == null || !dropCounts(atMs, window.startMs, window.endMs) || !atTarget) return null;
   const at = new Date(atMs).toISOString();
   const before = new Date(atMs - RUSH_SAME_DEATH_MS).toISOString();
@@ -845,6 +922,140 @@ export async function creditRushKills(
   return done;
 }
 
+/** One value fact as POST /api/plugin/facts parsed it: a priced drop, its items when the plugin sent them. */
+export interface RushLootFact {
+  id?: string;
+  src: string | null;
+  kind: string;
+  gp: number;
+  items?: [number, number][];
+}
+
+/** A raid chest counts this long after the seat's last counted completion of that raid (a claim from outside comes later). */
+const RAID_LOOT_MS = 3 * 60 * 60_000;
+
+/**
+ * The target a drop scores at for this seat, or null: a target it has a counted kill at, or for a
+ * raid chest the mode of that raid it last completed in the rush, within RAID_LOOT_MS. An Entry Mode
+ * chest in a rush without Entry Mode never counts: its completion credited nothing.
+ */
+function rushLootFrom(config: HuntConfig, source: string | null, seen: Record<string, number> | null, raids: [string, number][], nowMs: number): string | null {
+  const target = rushLootTarget(config, source);
+  if (!target) return null;
+  const raid = raidOfTarget(target);
+  if (raid) {
+    const family = raid.replace(/-entry$/, '');
+    const last = [...raids].reverse().find(([t, at]) => (raidOfTarget(t) ?? '').replace(/-entry$/, '') === family && nowMs - at <= RAID_LOOT_MS && rushTargets(config).includes(t));
+    return last?.[0] ?? null;
+  }
+  return seen && Object.hasOwn(seen, target) && (seen[target] ?? 0) > 0 ? target : null;
+}
+
+/** Drops one character may add to one rush: a kill a second for ten minutes, well below a loop. */
+const RUSH_LOOT_LIMIT = { limit: 600, windowMs: 10 * 60_000 };
+
+/**
+ * Loot the plugin priced, credited to the clan's running rushes this character is entered in that
+ * score whole drops ('all', 'floor'; 'uniques' scores the drop list instead). Only at a target (rushLootTarget), never a player kill or a bank. Stored as it came:
+ * the score prices it when read (rushLootBySeat), so a change of loot rule rescores everyone.
+ * Each fact counts once per rush, by its id, like the kills.
+ */
+export async function creditRushLoot(
+  member: { clanMemberId: number; accountHash?: string | null },
+  owner: FactOwner | null,
+  clanId: number,
+  facts: RushLootFact[],
+  now: Date = new Date(),
+  modeKey: string | null = null,
+): Promise<{ factIndexes: number[]; lines: string[] }> {
+  const done = { factIndexes: [] as number[], lines: [] as string[] };
+  if (owner == null || !facts.some((f) => f.id)) return done;
+  const rushes = (await activeHunts(clanId, now.getTime())).filter((h) => isRush(h.config) && h.config.rush.loot.on && h.config.rush.loot.mode !== 'uniques' && countsWorld(h.comp.countsOn, modeKey));
+  if (rushes.length === 0) return done;
+  // clan-scope: this clan -- the member's own seats in this clan's running rushes (any row on its account hash).
+  const ids = await sameCharacterMemberIds(member.clanMemberId, member.accountHash);
+  const seats = seatPerCompetition(
+    await db
+      .select({ id: weeklyParticipants.id, competitionId: weeklyParticipants.competitionId, clanMemberId: weeklyParticipants.clanMemberId })
+      .from(weeklyParticipants)
+      .where(and(inArray(weeklyParticipants.competitionId, rushes.map((h) => h.comp.id)), inArray(weeklyParticipants.clanMemberId, ids), eq(weeklyParticipants.optedOut, false), isNull(weeklyParticipants.stoppedAt))),
+    ids,
+  );
+  const hit = new Set<number>();
+  for (const { comp, config } of rushes) {
+    const seat = seats.find((s) => s.competitionId === comp.id);
+    if (!seat) continue;
+    // What this seat has counted so far: loot scores only where it has a kill, and a raid chest (whose
+    // loot names the raid, never its mode) only after a counted completion of that raid, filed under it.
+    // clan-scope: global -- the member's own seat, found through this clan's running rushes.
+    const [mine] = await db.select({ seen: weeklyParticipants.rushSeen, raids: weeklyParticipants.rushRaids }).from(weeklyParticipants).where(eq(weeklyParticipants.id, seat.id));
+    for (const [index, fact] of facts.entries()) {
+      if (!fact.id || fact.kind === 'pvp' || fact.kind === 'bank' || !(fact.gp > 0)) continue;
+      const target = rushLootFrom(config, fact.src, mine?.seen ?? null, mine?.raids ?? [], now.getTime());
+      if (!target) continue;
+      hit.add(index);
+      const cap = await rateLimitByKey('rush-loot', String(seat.id), RUSH_LOOT_LIMIT);
+      if (!cap.ok) {
+        log.warn('rush.loot-rate-limited', { competitionId: comp.id, seatId: seat.id });
+        break;
+      }
+      const factId = fact.id;
+      const stored = await db.transaction(async (tx) => {
+        if (!(await claimTileFacts(tx, owner, [factId], -comp.id))) return false;
+        await tx.insert(rushLoot).values({
+          competitionId: comp.id,
+          participantId: seat.id,
+          clanMemberId: member.clanMemberId,
+          source: target,
+          gp: Math.min(MAX_HAUL_GP, Math.round(fact.gp)),
+          items: fact.items?.length ? fact.items : null,
+          occurredAt: now.toISOString(),
+        });
+        return true;
+      });
+      if (stored) done.lines.push(`${comp.title?.trim() || 'Boss Rush'}: +${gpShort(fact.gp)} loot, ${target}`.slice(0, 120));
+    }
+  }
+  done.factIndexes = [...hit];
+  return done;
+}
+
+/**
+ * The loot rules a character's plugin is handed for the rushes they are in that score loot: one
+ * running total that never fills, at every name of every target, so each priced drop there comes
+ * back as a value fact, board or no board. `q`: no chat line, no screenshot (a plugin that knows it);
+ * `it`: send the drop's items with it.
+ */
+export async function rushValueRules(clanId: number, clanMemberId: number | null, nowMs: number = Date.now(), accountHash: string | null = null): Promise<ValueRule[]> {
+  if (clanMemberId == null) return [];
+  const rushes = (await activeHunts(clanId, nowMs)).filter((h) => isRush(h.config) && h.config.rush.loot.on && h.config.rush.loot.mode !== 'uniques');
+  if (rushes.length === 0) return [];
+  // clan-scope: this clan -- the member's own seats in this clan's running rushes.
+  const seats = await db
+    .select({ competitionId: weeklyParticipants.competitionId })
+    .from(weeklyParticipants)
+    .where(and(inArray(weeklyParticipants.competitionId, rushes.map((h) => h.comp.id)), inArray(weeklyParticipants.clanMemberId, await sameCharacterMemberIds(clanMemberId, accountHash)), eq(weeklyParticipants.optedOut, false)));
+  const entered = new Set(seats.map((s) => s.competitionId));
+  const out: ValueRule[] = [];
+  for (const { comp, config } of rushes) {
+    if (!entered.has(comp.id)) continue;
+    const src = new Set<string>();
+    for (const t of rushTargets(config)) {
+      for (const k of killTargetKeys(t)) src.add(k);
+      // A raid's chest names the raid, never its mode.
+      const raid = RUSH_RAID_BASE[raidOfTarget(t) ?? ''];
+      if (raid) src.add(raid);
+    }
+    out.push({ t: -comp.id, label: comp.title?.trim() || 'Boss Rush', min: 0, have: 0, of: RUSH_VALUE_NEVER_FULL, src: [...src], q: true, it: true });
+  }
+  return out;
+}
+
+/** A total no drop list reaches: the rule keeps every drop coming. */
+const RUSH_VALUE_NEVER_FULL = 1_000_000_000_000_000;
+/** The name a raid's chest loot comes under, by raid. */
+const RUSH_RAID_BASE: Record<string, string> = { cox: 'chambers of xeric', tob: 'theatre of blood', 'tob-entry': 'theatre of blood', toa: 'tombs of amascut', 'toa-entry': 'tombs of amascut' };
+
 /** The kill rules a character's plugin is handed for the rushes they are in (api/plugin/rules): every name of every target, counted quietly. */
 export async function rushKillRules(clanId: number, clanMemberId: number | null, nowMs: number = Date.now(), accountHash: string | null = null): Promise<Record<string, KillRule[]>> {
   const out: Record<string, KillRule[]> = {};
@@ -930,7 +1141,7 @@ async function rushCarry(config: HuntConfig, competitionId: number): Promise<Rec
     .from(weeklyParticipants)
     .where(eq(weeklyParticipants.competitionId, competitionId));
   const tracked = huntStat(config) != null;
-  const off = new Set(config.rush.targets.filter((t) => bossKeyForName(t) == null).map((t) => t.toLowerCase()));
+  const off = new Set(rushTargets(config).filter((t) => bossKeyForName(t) == null).map((t) => t.toLowerCase()));
   const out: [string, number][] = [];
   for (const r of rows) {
     const gain = tracked && r.base != null && r.cur != null ? Math.max(0, r.cur - r.base) : 0;
@@ -964,6 +1175,9 @@ export async function updateHuntSettings(
     // Its targets are set once it has started: the starting lines were read for them.
     if (input.rush !== undefined) {
       next.rush = { ...rushFromInput(input.rush), targets: config.rush.targets };
+      if (next.rush.loot.on && next.rush.loot.mode === 'uniques' && config.rush.targets.some(isAnyBoss)) {
+        return { ok: false, error: 'Unique drops only needs the bosses picked: with Any boss, count all loot or the stacks above a value.' };
+      }
       // Every kill -> plugin only while it runs: keep what has counted so far (rushCarry). Back to
       // every kill: the hiscores count it all again, so nothing is carried. Never taken from the post.
       if (next.rush.kcSource === 'plugin') {
@@ -980,6 +1194,18 @@ export async function updateHuntSettings(
       next.items = config.items.map((it) => {
         const v = pts[String(it.id)];
         return typeof v === 'number' && Number.isFinite(v) ? { ...it, points: Math.min(MAX_ITEM_POINTS, Math.max(0, Math.round(v))) } : it;
+      });
+    }
+    // Loot 'uniques': a row's own gp (a pet, an untradeable); null puts it back on its price.
+    const gps = input.gp && typeof input.gp === 'object' ? (input.gp as Record<string, unknown>) : null;
+    if (gps) {
+      next.items = next.items.map((it) => {
+        if (!Object.hasOwn(gps, String(it.id))) return it;
+        const v = gps[String(it.id)];
+        const row = { ...it };
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 0) row.gp = Math.min(MAX_ROW_GP, Math.round(v));
+        else delete row.gp;
+        return row;
       });
     }
     // Who scores each row: once per player (a kit claimed once), or only the first player at all.

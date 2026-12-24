@@ -30,7 +30,8 @@ import NumberInput from '@/components/NumberInput';
 import { PET_GROUPS } from '@/lib/petGroups';
 import { itemIconUrl } from '@/lib/tileIcons';
 import { MAX_WEEKLY_PLACES } from '@/lib/weeklyPrizes';
-import { MAX_RUSH_POINTS, MAX_RUSH_TARGETS, MAX_SYNERGY, RUSH_RAID_TARGETS, type RushRules, rarityWords } from '@/lib/bossRushRules';
+import { ANY_BOSS, MAX_RUSH_POINTS, MAX_RUSH_TARGETS, MAX_SYNERGY, RUSH_RAID_TARGETS, type RushRules, isAnyBoss, rarityWords } from '@/lib/bossRushRules';
+import { LOOT_ITEMS_PLUGIN, lootItemsPending } from '@/lib/pluginFeatureGate';
 
 /**
  * The item hunt half of the create form: one list of what is hunted (a pet is just another row),
@@ -265,6 +266,13 @@ export default function HuntFields({
 
   /** Targets picked for the rush: each one's notable drops join the list with no points yet. */
   async function addRushTargets(names: string[]) {
+    // "Any boss" stands alone: it is every boss, so the picks beside it go (their rows stay).
+    if (names.some(isAnyBoss)) {
+      const loot = value.rush.loot.mode === 'uniques' ? { ...value.rush.loot, mode: 'all' as const } : value.rush.loot;
+      onChange({ ...value, rush: { ...value.rush, targets: [ANY_BOSS], loot } });
+      setRushNote('');
+      return;
+    }
     const have = new Set(value.rush.targets.map((t) => t.toLowerCase()));
     const wanted = names.filter((n, i) => n && !have.has(n.toLowerCase()) && names.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i).slice(0, MAX_RUSH_TARGETS - value.rush.targets.length);
     if (wanted.length === 0) return;
@@ -590,6 +598,12 @@ export default function HuntFields({
                         />
                       </div>
                     )}
+                    {rush && value.rush.loot.on && value.rush.loot.mode === 'uniques' && (
+                      <label className="flex items-center gap-2">
+                        <span className="text-foreground/70">Loot</span>
+                        <RowGpInput gp={it.gp ?? null} onChange={(gp) => setItem(it.id, { gp })} label={`Loot gp for ${it.name}`} />
+                      </label>
+                    )}
                     {rush && it.rate != null && <span className="text-xs text-text-muted">{rarityWords(it.rate)}</span>}
                     {!it.pet && !rush && (
                       <div className="w-full max-w-xs sm:w-60">
@@ -713,6 +727,28 @@ function HuntPrizesField({ places, onChange }: { places: number[]; onChange: (ne
 }
 
 /** A gp amount typed the way people say it ("20m", "1.5b"): kept as typed until it reads as one. */
+/** A rush row's own loot gp: empty means "its price", so a pet or an untradeable can be given one. */
+export function RowGpInput({ gp, onChange, label }: { gp: number | null; onChange: (gp: number | null) => void; label: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <Input
+      type="text"
+      inputMode="numeric"
+      value={draft ?? (gp != null ? formatGp(gp) : '')}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        if (!e.target.value.trim()) return onChange(null);
+        const n = parseGpInput(e.target.value);
+        if (n != null && n >= 0) onChange(n);
+      }}
+      onBlur={() => setDraft(null)}
+      placeholder="its price"
+      className="min-h-11 w-28"
+      aria-label={label}
+    />
+  );
+}
+
 function GpInput({ gp, onChange, className, label }: { gp: number; onChange: (gp: number) => void; className: string; label: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
@@ -1047,6 +1083,9 @@ export function RushFields({
 }) {
   const s = rules.synergy;
   const setSynergy = (patch: Partial<RushRules['synergy']>) => onRules({ synergy: { ...s, ...patch } });
+  const anyBoss = targets.some(isAnyBoss);
+  const loot = rules.loot;
+  const setLoot = (patch: Partial<RushRules['loot']>) => onRules({ loot: { ...loot, ...patch } });
   return (
     <div className="space-y-4">
       <div>
@@ -1067,12 +1106,19 @@ export function RushFields({
         )}
         {!lockTargets && onAdd && onRemove && (
           <div className="flex flex-wrap items-start gap-2">
-            <div className="min-w-0 flex-1 basis-72">
-              <TargetPicker picked={targets} onAdd={onAdd} onRemove={onRemove} full={targets.length >= MAX_RUSH_TARGETS} />
-            </div>
-            {ALL_RAIDS.some((r) => !targets.some((t) => t.toLowerCase() === r.toLowerCase())) && (
+            {!anyBoss && (
+              <div className="min-w-0 flex-1 basis-72">
+                <TargetPicker picked={targets} onAdd={onAdd} onRemove={onRemove} full={targets.length >= MAX_RUSH_TARGETS} />
+              </div>
+            )}
+            {!anyBoss && ALL_RAIDS.some((r) => !targets.some((t) => t.toLowerCase() === r.toLowerCase())) && (
               <button type="button" onClick={() => onAdd(ALL_RAIDS)} className="min-h-11 rounded-lg border border-gold/40 px-3 text-sm font-semibold text-gold hover:bg-gold/10">
                 All raids
+              </button>
+            )}
+            {!anyBoss && (
+              <button type="button" onClick={() => onAdd([ANY_BOSS])} className="min-h-11 rounded-lg border border-gold/40 px-3 text-sm font-semibold text-gold hover:bg-gold/10">
+                Any boss
               </button>
             )}
           </div>
@@ -1081,7 +1127,9 @@ export function RushFields({
         <p className="mt-1.5 text-xs text-text-muted">
           {lockTargets
             ? 'What counts is set once it has started.'
-            : `Up to ${MAX_RUSH_TARGETS}: bosses, each raid mode (Entry Mode included, picked on its own) or any monster, hiscores or not. "All raids" adds every raid and its harder mode.`}
+            : anyBoss
+              ? 'Every boss and raid counts (not Wintertodt, Tempoross or Entry Mode raids). Remove it to pick bosses one by one.'
+              : `Up to ${MAX_RUSH_TARGETS}: bosses, each raid mode (Entry Mode included, picked on its own) or any monster, hiscores or not. "All raids" adds every raid and its harder mode. "Any boss" counts them all.`}
         </p>
       </div>
 
@@ -1163,6 +1211,60 @@ export function RushFields({
             <p className="text-xs text-text-muted">
               Counts at the raids (Entry Mode included) and group bosses (God Wars, Nex, the Nightmare, Corp, the Dagannoth Kings, the Royal Titans, the Hueycoatl, Yama and the like), never at a
               boss fought alone such as Phosani&rsquo;s Nightmare. Everyone in the group needs the plugin running: kills that land together are how it knows.
+            </p>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <Checkbox
+          checked={loot.on}
+          onChange={(v) => setLoot({ on: v })}
+          label="Loot value scores"
+          description="What the targets drop scores by its Grand Exchange value, priced as the rush began. Set kills and deaths to 0 for a pure loot race."
+          className="text-sm"
+        />
+        {loot.on && (
+          <div className="mt-2 space-y-2 pl-6 text-sm">
+            <div className="grid gap-2 sm:grid-cols-3">
+              {([
+                ['all', 'All loot', 'Every drop, common rolls included.', false],
+                ['floor', 'Leave out cheap items', 'Each stack must be worth at least the amount below. Runes and herbs drop out.', false],
+                ['uniques', 'Unique drops only', anyBoss ? 'Pick the bosses to use this: it scores the drop list below.' : 'Only the drop list below, each at its price or the gp you give it.', anyBoss],
+              ] as const).map(([key, title, blurb, off]) => (
+                <label
+                  key={key}
+                  className={`flex gap-2.5 rounded-lg border p-3 ${off ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${loot.mode === key ? 'border-gold/60 bg-gold/[0.06]' : 'border-card-border bg-brown-dark/30'}`}
+                >
+                  <Radio name="rush-loot-mode" checked={loot.mode === key} disabled={off} onChange={() => setLoot({ mode: key })} />
+                  <span>
+                    <span className="block text-sm font-medium">{title}</span>
+                    <span className="block text-xs text-text-muted">{blurb}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <span className="flex items-center gap-2">
+                <span className="text-foreground/70">1 pt per</span>
+                <GpInput gp={loot.gpPerPoint} onChange={(v) => setLoot({ gpPerPoint: v })} className="w-28" label="Loot gp per point" />
+                <span className="text-text-muted">of loot</span>
+              </span>
+              {loot.mode === 'floor' && (
+                <span className="flex items-center gap-2">
+                  <span className="text-foreground/70">stacks of</span>
+                  <GpInput gp={loot.floorGp} onChange={(v) => setLoot({ floorGp: v })} className="w-28" label="Smallest stack that counts" />
+                  <span className="text-text-muted">or more</span>
+                </span>
+              )}
+            </div>
+            {loot.mode === 'floor' && lootItemsPending() && (
+              <p className="text-xs text-amber-300">Coming soon: this needs Anvil plugin {LOOT_ITEMS_PLUGIN}. Until players have it, no drop counts under this rule.</p>
+            )}
+            <p className="text-xs text-text-muted">
+              {loot.mode === 'uniques'
+                ? 'Give a pet or an untradeable item its gp in the drop list, or it scores nothing.'
+                : 'Counts from when it is turned on, with the plugin running. A raid counts its chest; player kills and loot keys never count.'}
             </p>
           </div>
         )}
