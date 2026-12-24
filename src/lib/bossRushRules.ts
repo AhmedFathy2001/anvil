@@ -83,7 +83,9 @@ export const DEFAULT_RUSH: RushRules = { kcPoints: 1, kcSource: 'plugin', deaths
 export const MAX_LOOT_FLOOR = 100_000_000;
 export const MAX_GP_PER_POINT = 100_000_000;
 /** One drop's gp is never taken above this: far past any real haul, well short of a lie that wins. */
-export const MAX_HAUL_GP = 5_000_000_000;
+export const MAX_HAUL_GP = 2_000_000_000;
+/** One item's quantity in a drop is never taken above this (a stack of runes is far under). */
+export const MAX_HAUL_QTY = 100_000;
 
 /**
  * The target that stands for every boss and raid (rushTargetList): not the skilling ones
@@ -276,7 +278,7 @@ export function rushHaulGp(loot: RushLoot, haul: RushHaul, price: (id: number) =
   if (items && items.length > 0) {
     for (const [id, qty] of items) {
       const each = price(id) ?? 0;
-      const stack = each > 0 && qty > 0 ? each * qty : 0;
+      const stack = each > 0 && qty > 0 ? each * Math.min(qty, MAX_HAUL_QTY) : 0;
       if (loot.mode === 'floor' && stack < loot.floorGp) continue;
       gp += stack;
     }
@@ -288,8 +290,8 @@ export function rushHaulGp(loot: RushLoot, haul: RushHaul, price: (id: number) =
 
 /** 'uniques': one listed drop's gp: the host's own figure for the row, else its price times the quantity. */
 export function rushRowGp(rowGp: number | undefined, price: number | undefined, quantity: number): number {
-  if (rowGp != null) return Math.max(0, rowGp) * Math.max(1, quantity);
-  return price && price > 0 ? Math.min(MAX_HAUL_GP, price * Math.max(1, quantity)) : 0;
+  const each = rowGp != null ? Math.max(0, rowGp) : price && price > 0 ? price : 0;
+  return Math.min(MAX_HAUL_GP, each * Math.min(MAX_HAUL_QTY, Math.max(1, quantity)));
 }
 
 /**

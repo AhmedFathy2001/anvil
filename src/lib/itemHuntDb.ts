@@ -904,6 +904,26 @@ export interface RushLootFact {
   items?: [number, number][];
 }
 
+/** A raid chest counts this long after the seat's last counted completion of that raid (a claim from outside comes later). */
+const RAID_LOOT_MS = 3 * 60 * 60_000;
+
+/**
+ * The target a drop scores at for this seat, or null: a target it has a counted kill at, or for a
+ * raid chest the mode of that raid it last completed in the rush, within RAID_LOOT_MS. An Entry Mode
+ * chest in a rush without Entry Mode never counts: its completion credited nothing.
+ */
+function rushLootFrom(config: HuntConfig, source: string | null, seen: Record<string, number> | null, raids: [string, number][], nowMs: number): string | null {
+  const target = rushLootTarget(config, source);
+  if (!target) return null;
+  const raid = raidOfTarget(target);
+  if (raid) {
+    const family = raid.replace(/-entry$/, '');
+    const last = [...raids].reverse().find(([t, at]) => (raidOfTarget(t) ?? '').replace(/-entry$/, '') === family && nowMs - at <= RAID_LOOT_MS && rushTargets(config).includes(t));
+    return last?.[0] ?? null;
+  }
+  return seen && Object.hasOwn(seen, target) && (seen[target] ?? 0) > 0 ? target : null;
+}
+
 /** Drops one character may add to one rush: a kill a second for ten minutes, well below a loop. */
 const RUSH_LOOT_LIMIT = { limit: 600, windowMs: 10 * 60_000 };
 
@@ -938,9 +958,13 @@ export async function creditRushLoot(
   for (const { comp, config } of rushes) {
     const seat = seats.find((s) => s.competitionId === comp.id);
     if (!seat) continue;
+    // What this seat has counted so far: loot scores only where it has a kill, and a raid chest (whose
+    // loot names the raid, never its mode) only after a counted completion of that raid, filed under it.
+    // clan-scope: global -- the member's own seat, found through this clan's running rushes.
+    const [mine] = await db.select({ seen: weeklyParticipants.rushSeen, raids: weeklyParticipants.rushRaids }).from(weeklyParticipants).where(eq(weeklyParticipants.id, seat.id));
     for (const [index, fact] of facts.entries()) {
       if (!fact.id || fact.kind === 'pvp' || fact.kind === 'bank' || !(fact.gp > 0)) continue;
-      const target = rushLootTarget(config, fact.src);
+      const target = rushLootFrom(config, fact.src, mine?.seen ?? null, mine?.raids ?? [], now.getTime());
       if (!target) continue;
       hit.add(index);
       const cap = await rateLimitByKey('rush-loot', String(seat.id), RUSH_LOOT_LIMIT);

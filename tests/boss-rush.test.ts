@@ -459,7 +459,8 @@ test('a drop is priced at the rush prices: all of it, only the big stacks, or th
   assert.equal(rushHaulGp(loot({ mode: 'uniques' }), haul, price), 0);
   assert.equal(rushHaulGp({ ...DEFAULT_LOOT }, haul, price), 0);
   // A lie is capped.
-  assert.equal(rushHaulGp(loot(), { gp: 1e15 }, price), 5_000_000_000);
+  assert.equal(rushHaulGp(loot(), { gp: 1e15 }, price), 2_000_000_000);
+  assert.equal(rushRowGp(1_000_000_000, undefined, 1e9), 2_000_000_000, 'a host figure is capped too');
 });
 
 test('a unique row is its own gp when the host set one, else its price', () => {
