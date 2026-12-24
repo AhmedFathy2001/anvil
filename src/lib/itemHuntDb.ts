@@ -219,10 +219,23 @@ async function rushLootBySeat(config: HuntConfig, competitionId: number): Promis
   }
   // clan-scope: global -- one competition's own loot rows by its id.
   const rows = await db
-    .select({ participantId: rushLoot.participantId, gp: rushLoot.gp, items: rushLoot.items, at: rushLoot.occurredAt })
+    .select({ participantId: rushLoot.participantId, source: rushLoot.source, gp: rushLoot.gp, items: rushLoot.items, at: rushLoot.occurredAt })
     .from(rushLoot)
-    .where(and(eq(rushLoot.competitionId, competitionId), isNull(rushLoot.removedAt)));
+    .where(and(eq(rushLoot.competitionId, competitionId), isNull(rushLoot.removedAt)))
+    .orderBy(asc(rushLoot.id));
+  // Never more drops at a boss than kills counted there, oldest first. A raid chest is already tied to a
+  // counted completion when it lands (creditRushLoot), and a chest claimed in parts is two drops.
+  // clan-scope: global -- the same competition's seats by its id.
+  const seats = await db.select({ id: weeklyParticipants.id, seen: weeklyParticipants.rushSeen }).from(weeklyParticipants).where(eq(weeklyParticipants.competitionId, competitionId));
+  const killsAt = new Map(seats.map((x) => [x.id, x.seen ?? {}]));
+  const used = new Map<string, number>();
   for (const r of rows) {
+    if (!raidOfTarget(r.source)) {
+      const seen = killsAt.get(r.participantId) ?? {};
+      const key = `${r.participantId}|${r.source}`;
+      if ((used.get(key) ?? 0) >= (Object.hasOwn(seen, r.source) ? (seen[r.source] ?? 0) : 0)) continue;
+      used.set(key, (used.get(key) ?? 0) + 1);
+    }
     const gp = rushHaulGp(config.rush.loot, { gp: Number(r.gp), items: r.items }, price);
     const at = parseStamp(r.at);
     if (gp > 0 && at != null) bySeat.set(r.participantId, [...(bySeat.get(r.participantId) ?? []), [at, gp]]);
