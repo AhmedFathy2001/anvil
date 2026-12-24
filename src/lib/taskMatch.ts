@@ -296,6 +296,9 @@ export function expandShorthands(text: string): string {
   return text.replace(/[A-Za-z’']+/g, (w) => SHORTHANDS[w.toLowerCase().replace(/[’']/g, '')] ?? w);
 }
 
+/** Words whose number is part of the name ("floor 5", "top 3"), never an amount. */
+const NUMBERED_NAME = /(floor|top|tier|level|lvl|wave|raid level|invocation)$/i;
+
 export function parseTaskQuery(query: string): ParsedQuery {
   let text = expandShorthands(query.trim().replace(/\s+/g, ' '));
   let timeCapSeconds: number | null = null;
@@ -314,7 +317,7 @@ export function parseTaskQuery(query: string): ParsedQuery {
     text = text.slice(5).trim();
   }
   // "sub 30", "sub-25 min", "under 1:20:00", "in under 45 minutes"
-  const cap = /\b(?:sub|under|below|in under|faster than)\s*-?\s*(\d{1,2}:\d{2}(?::\d{2})?|\d+(?:\.\d+)?)\s*(m|min|mins|minutes|s|sec|secs|seconds|h|hr|hrs|hours)?\b/i.exec(text);
+  const cap = /\b(?:sub|under|below|in under|faster than)\s*-?\s*(\d{1,2}:\d{2}(?::\d{2})?|\d+(?:\.\d+)?)\s*(m|min|mins|minutes?|s|sec|secs|seconds?|h|hr|hrs|hours?)?\b/i.exec(text);
   if (cap) {
     const raw = cap[1];
     const unit = (cap[2] ?? 'm').toLowerCase();
@@ -329,11 +332,18 @@ export function parseTaskQuery(query: string): ParsedQuery {
     amount = readAmount(lead[1], lead[2]);
     text = text.slice(lead[0].length).trim();
   } else {
+    // The count in the middle, with its unit after it: "Zulrah 5 kills", "Vorkath 100 kc". Read before
+    // the trailing number, or the count was dropped and the tile asked for the usual 25.
+    const mid = /^(.*\S)\s+[x×]?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*([km])?\s+(kills?|kc|kill ?count|chests?|clears?|completions?|runs?|times|laps?|wins?|games?)$/i.exec(text);
+    if (mid && !NUMBERED_NAME.test(mid[1])) {
+      amount = readAmount(mid[2], mid[3]);
+      text = /^times$/i.test(mid[4]) ? mid[1] : `${mid[1]} ${mid[4]}`;
+    }
     // A trailing number is the amount too — unless it is part of a name ("floor 5", "top 3").
-    const trail = /(?:^|\s)[x×]?\s*(\d+(?:[.,]\d+)?)\s*([km])?\s*[x×]?$/i.exec(text);
+    const trail = amount != null ? null : /(?:^|\s)[x×]?\s*(\d+(?:[.,]\d+)?)\s*([km])?\s*[x×]?$/i.exec(text);
     if (trail) {
       const before = text.slice(0, trail.index).trim().toLowerCase();
-      if (!/(floor|top|tier|level|lvl|wave|raid level|invocation)$/.test(before) && before.length > 0) {
+      if (!NUMBERED_NAME.test(before) && before.length > 0) {
         amount = readAmount(trail[1], trail[2]);
         text = before.length ? text.slice(0, trail.index).trim() : text;
       }
@@ -806,26 +816,29 @@ function clockLabel(s: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`;
 }
 
+/** One timed activity as a tile: "Sub-0:52 Araxxor". */
+function timedDraft(a: string, cap: number | null): Draft & Named {
+  return {
+    key: `timed-${a}`,
+    source: 'timed',
+    badge: 'Speed',
+    names: [a],
+    aliases: ['speed', 'speedrun', 'time', 'timed', 'pb', 'sub', 'under', 'fast'],
+    titleTemplate: cap ? `Sub-${clockLabel(cap)} ${a}` : `Fast ${a}`,
+    verb: 'Finish',
+    noun: cap ? `${a} in under ${clockLabel(cap)}` : `${a} under a time cap`,
+    amountField: null,
+    defaultAmount: null,
+    config: { tileType: 'timed', timedActivity: a, timeThresholdSeconds: cap },
+    flow: 'confirm',
+    category: 'challenges',
+  };
+}
+
 function challengeDrafts(q: ParsedQuery | null): (Draft & Named)[] {
   const out: (Draft & Named)[] = [];
   const cap = q?.timeCapSeconds ?? null;
-  for (const a of TIMED_ACTIVITIES) {
-    out.push({
-      key: `timed-${a}`,
-      source: 'timed',
-      badge: 'Speed',
-      names: [a],
-      aliases: ['speed', 'speedrun', 'time', 'timed', 'pb', 'sub', 'under', 'fast'],
-      titleTemplate: cap ? `Sub-${clockLabel(cap)} ${a}` : `Fast ${a}`,
-      verb: 'Finish',
-      noun: cap ? `${a} in under ${clockLabel(cap)}` : `${a} under a time cap`,
-      amountField: null,
-      defaultAmount: null,
-      config: { tileType: 'timed', timedActivity: a, timeThresholdSeconds: cap },
-      flow: 'confirm',
-      category: 'challenges',
-    });
-  }
+  for (const a of TIMED_ACTIVITIES) out.push(timedDraft(a, cap));
   // Every raid the full editor offers for deathless, TFA included (its picker lists
   // RAID_MODE_VARIANTS whole). The short names ("tfa", "cox") let "deathless tfa" find its raid.
   for (const r of RAID_MODE_VARIANTS) {
@@ -1705,6 +1718,16 @@ export function libraryCandidate(t: NonNullable<MatchContext['library']>[number]
   };
 }
 
+/** A kill count offered for a line that named a time is a question, never the answer: it would drop the time. */
+function timeGuard(text: string, found: TaskCandidate[]): TaskCandidate[] {
+  if (parseTaskQuery(text).timeCapSeconds == null) return found;
+  return found
+    .map((c) => (c.confident && ['boss', 'monster', 'counter', 'activity', 'library'].includes(c.source) && !c.config.timeThresholdSeconds && !c.config.conditions
+      ? { ...c, confident: false, score: Math.min(c.score, 6) }
+      : c))
+    .sort((a, b) => b.score - a.score);
+}
+
 /**
  * Everything that matches what was typed, best first. The first entry is the "best match"; the
  * rest are "also matches". Empty when nothing covers the query — the caller offers a screenshot tile.
@@ -1715,7 +1738,7 @@ export function matchTasks(query: string, ctx: MatchContext = {}): TaskCandidate
   const { text, points } = parseBulkLine(query);
   // "fastest phosani no food", "dizana's quiver with <2m gear": a competitive tile or hard limits
   // (see competeMatch). "X or Y", "X and Y", "2 of: a, b, c": one COMBO tile when every part resolves.
-  const found = competeMatch(text, ctx) ?? comboMatch(text, ctx) ?? matchSingle(text, ctx);
+  const found = timeGuard(text, competeMatch(text, ctx) ?? comboMatch(text, ctx) ?? matchSingle(text, ctx));
   return points == null ? found : found.map((c) => ({ ...c, points }));
 }
 
@@ -2492,6 +2515,13 @@ function matchExact(query: string, ctx: MatchContext): TaskCandidate[] {
     if (d.source === 'deathless' && !['deathless', 'flawless', 'death', 'deaths', 'die'].some((w) => q.all.includes(w))) continue;
     const s = scoreNamed(q, d);
     if (!s.matched) continue;
+    // "Araxxor under 0:52" is a timed kill. As a kill count the time was simply gone, and marked ready.
+    const timedName = q.timeCapSeconds != null && d.source === 'boss' && !d.key.startsWith('family-') ? timedActivityForBoss(d.names[0]) : null;
+    if (timedName && !TIMED_ACTIVITIES.includes(timedName)) {
+      const timed = finish(timedDraft(timedName, q.timeCapSeconds), q, { ...s, score: s.score + 2 });
+      // Several kills each under a time is more than this tile asks for, so that one is a question.
+      out.push(q.amount != null && q.amount > 1 ? { ...timed, confident: false } : timed);
+    }
     // A variant pinned to a number the task never said ("Doom delve level 3", "Sepulchre Floor 5")
     // is narrower than what was asked — let the general target win the tie ("75 Doom delves").
     const strayNumber = tokens(d.noun).some((t) => /^\d+$/.test(t) && !q.all.includes(t));
@@ -2555,7 +2585,9 @@ export function classifyMatches(cands: TaskCandidate[]): { status: LineStatus; c
 export function screenshotCandidate(query: string): TaskCandidate {
   const q = parseTaskQuery(query);
   const text = q.text.replace(/\s+/g, ' ').trim();
-  const name = text ? text[0].toUpperCase() + text.slice(1) : 'New task';
+  // The time typed stays in the name, since staff judge it off the picture.
+  const timed = text && q.timeCapSeconds != null ? `${text} under ${clockLabel(q.timeCapSeconds)}` : text;
+  const name = timed ? timed[0].toUpperCase() + timed.slice(1) : 'New task';
   const titleTemplate = q.amount != null ? `{n} ${name}` : name;
   return {
     key: 'screenshot',

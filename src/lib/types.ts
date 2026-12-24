@@ -10,6 +10,8 @@ import type { TileEffortConfig } from '@/lib/tileEffortConfig';
 
 export interface Event {
   id: number;
+  /** Set while the start waits for everyone's starting stats (lib/startHoldRules). */
+  startLinesHeldFrom?: string | null;
   name: string;
   /** Classic grid: the row count. Other formats: the tile count. */
   boardSize: number;

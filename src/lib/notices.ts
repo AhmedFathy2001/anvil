@@ -11,7 +11,7 @@
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanStaff, platformNoticeReads, platformNotices, userNotices, users } from '@/db/schema';
+import { clanStaff, clans, eventCohosts, platformNoticeReads, platformNotices, userNotices, users } from '@/db/schema';
 import { apexDomain } from '@/lib/clanContext';
 import { sharedBotToken } from '@/lib/discord-roles';
 import { log } from '@/lib/logger';
@@ -39,6 +39,8 @@ import { LIVE_FOLLOW_HREF, LIVE_FOLLOW_NOTICE_KIND } from '@/lib/liveFollowRules
 
 /** user_notices kind of clip storage notices (lib/clipStorage), which link to the Clips settings. */
 const CLIP_STORAGE_NOTICE_KIND = 'clip-storage';
+import { clanPathOf } from '@/lib/clanScopedPaths';
+import { COHOST_INVITE_NOTICE_KIND } from '@/lib/coHost';
 import { mayReach } from '@/lib/welcomeDm';
 import { stopRow } from '@/lib/welcomeDmText';
 import { recordingOn } from '@/lib/recordingSwitch';
@@ -81,11 +83,22 @@ async function personalNoticesFor(userId: number): Promise<NoticeView[]> {
     .limit(10);
   // Go-live alerts are the recording module's (lib/recordingSwitch): not shown while it is off for them.
   const recording = await recordingOn(userId);
+  // A co-host invite is answered on the invited clan's Members page.
+  const inviteIds = rows.flatMap((r) => (r.kind === COHOST_INVITE_NOTICE_KIND && r.refId != null ? [r.refId] : []));
+  const invites = inviteIds.length
+    ? await db
+        .select({ id: eventCohosts.id, slug: clans.slug, kind: clans.kind })
+        .from(eventCohosts)
+        .innerJoin(clans, eq(clans.id, eventCohosts.clanId))
+        // clan-scope: global -- the invites this login was told about; only the clan's address is read.
+        .where(inArray(eventCohosts.id, inviteIds))
+    : [];
+  const inviteHref = new Map(invites.map((i) => [i.id, `${clanPathOf(i, '/admin/people')}#cohost-invites`]));
   return rows.filter((r) => recording || r.kind !== LIVE_FOLLOW_NOTICE_KIND).map((r) => ({
     id: PERSONAL_BASE - r.id,
     title: r.title,
     body: r.body,
-    linkUrl: r.kind === CLIP_STORAGE_NOTICE_KIND ? CLIP_STORAGE_HREF : r.kind === LIVE_FOLLOW_NOTICE_KIND ? LIVE_FOLLOW_HREF : '/settings/characters#claims',
+    linkUrl: r.kind === COHOST_INVITE_NOTICE_KIND ? (inviteHref.get(r.refId ?? -1) ?? null) : r.kind === CLIP_STORAGE_NOTICE_KIND ? CLIP_STORAGE_HREF : r.kind === LIVE_FOLLOW_NOTICE_KIND ? LIVE_FOLLOW_HREF : '/settings/characters#claims',
     linkLabel: 'Open',
     level: 'info' as const,
     createdAt: r.createdAt,

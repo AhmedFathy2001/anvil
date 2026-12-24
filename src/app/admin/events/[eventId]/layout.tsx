@@ -98,13 +98,15 @@ export default async function EventLayout({
   const pointsMode = isPointsMode(event.scoringMode);
 
   const status = isForceEnded
-    ? { label: 'Force-Ended', cls: 'bg-red-500/15 text-red-400 border-red-500/25' }
+    ? { label: 'Ended early', cls: 'bg-text-muted/15 text-text-muted border-text-muted/25' }
     : eventEnded
       ? { label: 'Ended', cls: 'bg-text-muted/15 text-text-muted border-text-muted/25' }
       : isDraft
         ? { label: 'Draft', cls: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/25' }
         : isActive
           ? { label: 'Active', cls: 'bg-accent-green/15 text-accent-green-light border-accent-green/25' }
+          : event.startLinesHeldFrom
+            ? { label: 'Starting', cls: 'bg-gold/15 text-gold border-gold/25' }
           : { label: 'Upcoming', cls: 'bg-blue-500/15 text-blue-400 border-blue-500/25' };
 
   // The rail lives HERE, not in the admin shell: this layout re-renders when the event id changes,

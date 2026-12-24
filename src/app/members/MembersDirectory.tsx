@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import type { MemberListRow, RosterMovement } from '@/lib/memberProfile';
 import ClanLink from '@/components/ClanLink';
 import { type MemberSortKey as SortKey, sortMembers } from '@/lib/memberSort';
@@ -9,6 +10,7 @@ import SupporterName from '@/components/SupporterName';
 import { BoosterMark } from '@/components/ClanBoost';
 import type { SupporterLook } from '@/lib/supporterStyle';
 import type { HiscoresRosterView } from '@/lib/hiscoresMembers';
+import { rememberList } from './BackToMembers';
 import RosterSources, { SourceDot } from './RosterSources';
 import NotOnAnvilPanel, { type PanelMember } from './NotOnAnvilPanel';
 
@@ -24,6 +26,11 @@ type Membership = 'all' | 'members' | 'guests' | 'notOnAnvil';
 
 /** The way each column sorts on first click: names A→Z, everything else highest (or most senior) first. */
 const FIRST_DESC: Record<SortKey, boolean> = { name: false, rank: true, week: true, streak: true, ehp: true, ehb: true, xp: true };
+
+const SORT_KEYS = Object.keys(FIRST_DESC) as SortKey[];
+const MEMBERSHIPS: readonly Membership[] = ['all', 'members', 'guests', 'notOnAnvil'];
+
+const PANEL_ENTRY = 'membersPanel';
 
 /** Rows drawn at a time. Search and sort still run over every member; "Show more" draws the next chunk. */
 const CHUNK = 40;
@@ -114,17 +121,64 @@ export default function MembersDirectory({
   supporterLooks?: Record<string, SupporterLook>;
   initialSort?: SortKey;
 }) {
-  const [query, setQuery] = useState('');
-  const [limit, setLimit] = useState(CHUNK);
-  const [membership, setMembership] = useState<Membership>('all');
-  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: initialSort, desc: FIRST_DESC[initialSort] });
+  // The list's search, filter, sort and length live in the address (?q, ?show, ?sort, ?dir, ?rows), so
+  // opening somebody and coming back finds it as it was left, and a filtered list can be sent to someone.
+  const params = useSearchParams();
+  const pageAt = useRef<string | null>(null);
+  const [query, setQuery] = useState(params.get('q') ?? '');
+  const [limit, setLimit] = useState(() => Math.max(CHUNK, Math.min(members.length, Number(params.get('rows')) || CHUNK)));
+  const [membership, setMembership] = useState<Membership>(() => MEMBERSHIPS.find((m) => m === params.get('show')) ?? 'all');
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>(() => {
+    const key = SORT_KEYS.find((k) => k === params.get('sort')) ?? initialSort;
+    const dir = params.get('dir');
+    return { key, desc: dir === 'asc' ? false : dir === 'desc' ? true : FIRST_DESC[key] };
+  });
+  useEffect(() => {
+    pageAt.current ??= window.location.pathname;
+    const t = setTimeout(() => {
+      // A click may have left the page before this ran: never write the list's state on another one.
+      if (window.location.pathname !== pageAt.current) return;
+      const url = new URL(window.location.href);
+      const put = (name: string, value: string | null) => (value ? url.searchParams.set(name, value) : url.searchParams.delete(name));
+      put('q', query.trim() || null);
+      put('show', membership === 'all' ? null : membership);
+      put('sort', sort.key === 'week' ? null : sort.key);
+      put('dir', sort.desc === FIRST_DESC[sort.key] ? null : sort.desc ? 'desc' : 'asc');
+      put('rows', limit > CHUNK ? String(limit) : null);
+      if (url.href !== window.location.href) window.history.replaceState(null, '', url);
+      rememberList(url);
+    }, 200);
+    return () => clearTimeout(t);
+  }, [query, membership, sort, limit]);
   // Click a column to sort by it; click it again to flip the direction.
   const pick = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: FIRST_DESC[key] }));
 
   const guestCount = useMemo(() => members.filter((m) => m.isGuest).length, [members]);
-  const [picked, setPicked] = useState<PanelMember | null>(null);
   const sourceOf = (seatId: number) => hiscores?.bySeat[seatId];
+  // Somebody not on Anvil opens in a side panel with its own address (?who=), so Back closes it.
+  const who = params.get('who');
+  const picked = useMemo((): PanelMember | null => {
+    const m = who && hiscores ? members.find((x) => x.rsn.toLowerCase() === who.toLowerCase()) : undefined;
+    const src = m && hiscores?.bySeat[m.id];
+    return m && src && src.source !== 'anvil' ? { seatId: m.id, accountId: m.accountId, rsn: m.rsn, rank: m.rank, isGuest: m.isGuest, source: src.source } : null;
+  }, [who, members, hiscores]);
+  const openPanel = (rsn: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('who', rsn);
+    if (picked) window.history.replaceState(null, '', url);
+    // Marked, so closing it steps back over the entry it added (and a panel opened from a link doesn't).
+    else window.history.pushState({ [PANEL_ENTRY]: true }, '', url);
+  };
+  const closePanel = () => {
+    if ((window.history.state as Record<string, unknown> | null)?.[PANEL_ENTRY]) {
+      window.history.back();
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.delete('who');
+    window.history.replaceState(null, '', url);
+  };
   const notOnAnvilCount = useMemo(
     () => (hiscores ? members.filter((m) => (hiscores.bySeat[m.id]?.source ?? 'anvil') !== 'anvil').length : 0),
     [members, hiscores],
@@ -248,7 +302,7 @@ export default function MembersDirectory({
                     key={m.id}
                     type="button"
                     className={rowClass}
-                    onClick={() => setPicked({ seatId: m.id, accountId: m.accountId, rsn: m.rsn, rank: m.rank, isGuest: m.isGuest, source: src!.source })}
+                    onClick={() => openPanel(m.rsn)}
                   >
                     {children}
                   </button>
@@ -313,7 +367,7 @@ export default function MembersDirectory({
         </button>
       )}
 
-      {picked && hiscores && <NotOnAnvilPanel key={picked.seatId} member={picked} view={hiscores} onClose={() => setPicked(null)} />}
+      {picked && hiscores && <NotOnAnvilPanel key={picked.seatId} member={picked} view={hiscores} onClose={closePanel} />}
 
       <p className="mt-3 text-xs text-text-muted">
         Showing {Math.min(limit, shown.length)} of {members.length}. Stats come from the latest OSRS Hiscores check — a dash

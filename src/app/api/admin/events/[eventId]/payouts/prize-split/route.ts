@@ -4,7 +4,8 @@ import { db } from '@/db';
 import { events } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { verifyEventTreasurer } from '@/lib/auth';
-import { MAX_PAYOUT_GP, savePlacementPrizes, savePlacementSplit } from '@/lib/payouts';
+import { autoGeneratePayoutsOnEnd, MAX_PAYOUT_GP, savePlacementPrizes, savePlacementSplit } from '@/lib/payouts';
+import { isEventEnded } from '@/lib/survey';
 import { refusePractice } from '@/lib/practiceGuard';
 
 // POST — save the prize-per-placement structure on the event WITHOUT generating payout rows. Lets an
@@ -33,6 +34,10 @@ export async function POST(
   const event = await db.query.events.findFirst({ where: eq(events.id, id) });
   if (!event) return NextResponse.json({ error: 'Event not found' }, { status: 404 });
 
+  // Prizes set once the event is over: nothing will end again to build the payouts, so build them now
+  // (never over rows that already exist).
+  const afterEnd = () => (isEventEnded(event) ? autoGeneratePayoutsOnEnd(id) : Promise.resolve(0));
+
   const body = (await request.json().catch(() => null)) as {
     placeAmounts?: unknown;
     placePercents?: unknown;
@@ -55,7 +60,7 @@ export async function POST(
       );
     }
     const saved = await savePlacementSplit(id, pcts);
-    return NextResponse.json({ placePercents: saved });
+    return NextResponse.json({ placePercents: saved, generated: await afterEnd() });
   }
 
   if (!Array.isArray(body?.placeAmounts)) {
@@ -67,5 +72,5 @@ export async function POST(
   const amounts = body.placeAmounts.map((n) => Math.min(MAX_PAYOUT_GP, Math.max(0, Math.round(Number(n) || 0))));
 
   const saved = await savePlacementPrizes(id, amounts);
-  return NextResponse.json({ placeAmounts: saved });
+  return NextResponse.json({ placeAmounts: saved, generated: await afterEnd() });
 }

@@ -20,7 +20,7 @@ import { startDueWeeklies } from '@/lib/weeklyStart';
 import { competitionMode } from '@/lib/competitionTeams';
 import { autoBalanceTeams, carryOverSelectedEntrants, carryOverTeamSetup } from '@/lib/competitionTeamsDb';
 import { parseWeeklyPrizes, totalPrizeGp } from '@/lib/weeklyPrizes';
-import { defaultWeeklyTitle, nextMetric, nextWindow, parseRepeat, successorClaim, successorMarkerState, type RepeatConfig } from '@/lib/weeklyRepeatPlan';
+import { againWindow, defaultWeeklyTitle, nextMetric, nextWindow, parseRepeat, successorClaim, successorMarkerState, type RepeatConfig } from '@/lib/weeklyRepeatPlan';
 import { log } from '@/lib/logger';
 
 const repeatKey = (id: number) => `weekly_repeat:${id}`;
@@ -32,6 +32,83 @@ export async function getWeeklyRepeat(clanId: number, competitionId: number): Pr
 
 export async function setWeeklyRepeat(clanId: number, competitionId: number, cfg: RepeatConfig | null): Promise<void> {
   await setSetting(clanId, repeatKey(competitionId), cfg ? JSON.stringify({ rotation: cfg.rotation }) : null);
+}
+
+type Comp = typeof weeklyCompetitions.$inferSelect;
+
+/** The row for another run of a competition: everything about it except its dates, metric and name. */
+function copyOf(prev: Comp, next: { metric: string; title: string; startDate: string; endDate: string; createdById?: number | null }): typeof weeklyCompetitions.$inferInsert {
+  // An item hunt that ended on its first drop is copied without the end it was cut short from.
+  const hunt = prev.type === 'hunt' ? parseHunt(prev.hunt) : null;
+  return {
+    clanId: prev.clanId,
+    type: prev.type,
+    metric: next.metric,
+    // A hunt keeps its name and its rules: there is no metric to rotate through.
+    title: next.title,
+    hunt: hunt ? serializeHunt({ ...hunt, plannedEnd: null }) : null,
+    // Counting waves carries over while the week is on the same boss; a rotation onto another boss counts kills.
+    runCount: next.metric === prev.metric ? prev.runCount : null,
+    startDate: next.startDate,
+    endDate: next.endDate,
+    createdById: next.createdById === undefined ? prev.createdById : next.createdById,
+    // Never born 'active': lib/weeklyStart reads everybody's starting stats and starts it.
+    status: 'upcoming',
+    includeGuests: prev.includeGuests,
+    prizes: prev.prizes,
+    mode: prev.mode,
+    teamLateJoin: prev.teamLateJoin,
+    // "Selected people" stays selected: without this the next week went back to sweeping
+    // the whole roster in, and the organiser's list lasted exactly one week.
+    hostEntrants: prev.hostEntrants,
+    // A sign-up competition stays one, at the same fee; each week is entered (and paid) afresh.
+    selfSignup: prev.selfSignup,
+    entryFee: prev.entryFee,
+    feesToPrizes: prev.feesToPrizes,
+    feeGatesPrize: prev.feeGatesPrize,
+    // Which game counts and what it pays in carry over: a Hardcore Worlds week stays one.
+    countsOn: prev.countsOn,
+    prizeCurrency: prev.prizeCurrency,
+    // The same role pinged each week.
+    pingRoleId: prev.pingRoleId,
+    pingOnStart: prev.pingOnStart,
+    pingOnEnd: prev.pingOnEnd,
+  };
+}
+
+/** What the old run hands to the new one besides its row: the prize money, the teams and the people. */
+async function carryInto(prev: Comp, comp: Comp, userId: number | null = null): Promise<void> {
+  // The same prize ladder, held again — or recorded as a promise when the coffer can't cover it,
+  // exactly as creating it by hand does.
+  const total = prev.prizes ? totalPrizeGp(parseWeeklyPrizes(prev.prizes)) : 0;
+  if (total > 0) {
+    const currency = parsePrizeCurrency(prev.prizeCurrency);
+    const held = await setWeeklyPool({ clanId: prev.clanId, competitionId: comp.id, amount: total, hold: true, userId, currency });
+    if (!held.ok) await setWeeklyPool({ clanId: prev.clanId, competitionId: comp.id, amount: total, hold: false, userId, currency });
+  }
+
+  // Same format as last week: teams carried over (then re-balanced), clans re-invited.
+  await carryOverTeamSetup(prev, comp);
+  // ...and with the same selected people, where the organiser picked them (a no-op otherwise).
+  await carryOverSelectedEntrants(prev, comp);
+  await enrollAllPlayers(comp.id);
+  if (competitionMode(comp.mode) === 'teams') await autoBalanceTeams(comp).catch(() => null);
+}
+
+/**
+ * "Run it again" on a finished competition: a copy with the same settings, prizes and people, starting
+ * at the same time of day at least twelve hours from now (lib/weeklyRepeatPlan againWindow), so there
+ * is time to change anything. It does not repeat by itself.
+ */
+export async function runWeeklyAgain(prev: Comp, opts: { userId: number | null; now?: number }): Promise<Comp> {
+  const hunt = prev.type === 'hunt' ? parseHunt(prev.hunt) : null;
+  const win = againWindow({ startDate: prev.startDate, endDate: hunt?.plannedEnd ?? prev.endDate }, opts.now ?? Date.now());
+  const [comp] = await db
+    .insert(weeklyCompetitions)
+    .values(copyOf(prev, { metric: prev.metric, title: prev.title, ...win, createdById: opts.userId }))
+    .returning();
+  await carryInto(prev, comp, opts.userId);
+  return comp;
 }
 
 /**
@@ -84,47 +161,13 @@ export async function rollWeeklySeries(now: number = Date.now()): Promise<number
       const hunt = prev.type === 'hunt' ? parseHunt(prev.hunt) : null;
       const win = nextWindow({ startDate: prev.startDate, endDate: hunt?.plannedEnd ?? prev.endDate }, now);
       const nowIso = new Date(now).toISOString();
-      // Never born 'active': lib/weeklyStart reads everybody's starting stats and starts it.
-      const status = 'upcoming';
       // The competition and the marker naming it land together or not at all, so a claim that is
       // still a claim always means "no successor yet" and is safe to take over.
       const comp = await db
         .transaction(async (tx) => {
           const [made] = await tx
             .insert(weeklyCompetitions)
-            .values({
-              clanId: prev.clanId,
-              type: prev.type,
-              metric,
-              // A hunt keeps its name and its rules: there is no metric to rotate through.
-              title: prev.type === 'hunt' ? prev.title : defaultWeeklyTitle(prev.type, metric),
-              hunt: hunt ? serializeHunt({ ...hunt, plannedEnd: null }) : null,
-              // Counting waves carries over while the week is on the same boss; a rotation onto another boss counts kills.
-              runCount: metric === prev.metric ? prev.runCount : null,
-              startDate: win.startDate,
-              endDate: win.endDate,
-              createdById: prev.createdById,
-              status,
-              includeGuests: prev.includeGuests,
-              prizes: prev.prizes,
-              mode: prev.mode,
-              teamLateJoin: prev.teamLateJoin,
-              // "Selected people" stays selected: without this the next week went back to sweeping
-              // the whole roster in, and the organiser's list lasted exactly one week.
-              hostEntrants: prev.hostEntrants,
-              // A sign-up competition stays one, at the same fee; each week is entered (and paid) afresh.
-              selfSignup: prev.selfSignup,
-              entryFee: prev.entryFee,
-              feesToPrizes: prev.feesToPrizes,
-              feeGatesPrize: prev.feeGatesPrize,
-              // Which game counts and what it pays in carry over: a Hardcore Worlds week stays one.
-              countsOn: prev.countsOn,
-              prizeCurrency: prev.prizeCurrency,
-              // The same role pinged each week.
-              pingRoleId: prev.pingRoleId,
-              pingOnStart: prev.pingOnStart,
-              pingOnEnd: prev.pingOnEnd,
-            })
+            .values(copyOf(prev, { metric, title: prev.type === 'hunt' ? prev.title : defaultWeeklyTitle(prev.type, metric), ...win }))
             .returning();
           const kept = await tx
             .update(settings)
@@ -142,21 +185,7 @@ export async function rollWeeklySeries(now: number = Date.now()): Promise<number
         .finally(() => invalidateSettings(prev.clanId));
       await setWeeklyRepeat(prev.clanId, comp.id, cfg);
 
-      // The same prize ladder, held again — or recorded as a promise when the coffer can't cover it,
-      // exactly as creating it by hand does.
-      const total = prev.prizes ? totalPrizeGp(parseWeeklyPrizes(prev.prizes)) : 0;
-      if (total > 0) {
-        const currency = parsePrizeCurrency(prev.prizeCurrency);
-        const held = await setWeeklyPool({ clanId: prev.clanId, competitionId: comp.id, amount: total, hold: true, userId: null, currency });
-        if (!held.ok) await setWeeklyPool({ clanId: prev.clanId, competitionId: comp.id, amount: total, hold: false, userId: null, currency });
-      }
-
-      // Same format as last week: teams carried over (then re-balanced), clans re-invited.
-      await carryOverTeamSetup(prev, comp);
-      // ...and with the same selected people, where the organiser picked them (a no-op otherwise).
-      await carryOverSelectedEntrants(prev, comp);
-      await enrollAllPlayers(comp.id);
-      if (competitionMode(comp.mode) === 'teams') await autoBalanceTeams(comp).catch(() => null);
+      await carryInto(prev, comp);
       if (win.startDate <= nowIso) await startDueWeeklies().catch(() => null);
       started += 1;
       log.info('weekly.repeat.started', { clanId: prev.clanId, from: prev.id, to: comp.id, metric });

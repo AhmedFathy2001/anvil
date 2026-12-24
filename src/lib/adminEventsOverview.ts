@@ -16,7 +16,7 @@
 import { huntStandings } from '@/lib/itemHuntDb';
 import { db } from '@/db';
 import { completions, eventSignups, events, payouts, playerEventFacts, eventParticipants, signupFees, submissions, teams, tiles, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { weeklyStatus } from '@/lib/weeklyStage';
 import { getTeamStandings } from '@/lib/statStandings';
 import { computeStartReadiness, startBlockerLabel } from '@/lib/eventReadiness';
@@ -83,6 +83,8 @@ export interface PastEventResult {
   eventId: number;
   winnerTeam: string | null;
   winnerScore: number | null;
+  /** How many teams finished on the winner's score (1 = won alone). */
+  winnersLevel: number;
   /** Null when the event finished before per-player results were recorded — the Rebuild button fixes it. */
   hasResults: boolean;
   players: number;
@@ -499,10 +501,11 @@ export async function getPastEventResults(eventIds: number[]): Promise<Map<numbe
         teamId: playerEventFacts.teamId,
         teamName: teams.name,
         teamPoints: playerEventFacts.teamPoints,
+        rank: playerEventFacts.teamRank,
       })
       .from(playerEventFacts)
       .leftJoin(teams, eq(playerEventFacts.teamId, teams.id))
-      .where(and(inArray(playerEventFacts.eventId, eventIds), eq(playerEventFacts.teamRank, 1))),
+      .where(and(inArray(playerEventFacts.eventId, eventIds), or(eq(playerEventFacts.teamRank, 1), eq(playerEventFacts.teamPoints, playerEventFacts.topTeamPoints)))),
     db
       .select({ eventId: playerEventFacts.eventId, n: sql<number>`count(distinct ${playerEventFacts.personKey})` })
       .from(playerEventFacts)
@@ -528,13 +531,14 @@ export async function getPastEventResults(eventIds: number[]): Promise<Map<numbe
     .groupBy(eventParticipants.eventId);
 
   for (const id of eventIds) {
-    const win = winners.find((w) => w.eventId === id);
+    const win = winners.find((w) => w.eventId === id && w.rank === 1);
     const factPlayers = playerCounts.find((p) => p.eventId === id)?.n ?? 0;
     const pay = payoutRows.find((p) => p.eventId === id);
     out.set(id, {
       eventId: id,
       winnerTeam: win?.teamName ?? null,
       winnerScore: win?.teamPoints ?? null,
+      winnersLevel: win ? new Set(winners.filter((w) => w.eventId === id && w.teamPoints === win.teamPoints).map((w) => w.teamId)).size : 0,
       hasResults: factPlayers > 0,
       players: factPlayers || (enrolled.find((p) => p.eventId === id)?.n ?? 0),
       payoutTotal: pay?.total ?? 0,

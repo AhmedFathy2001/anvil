@@ -9,6 +9,8 @@ import Select from '@/components/Select';
 import DateRangeField from '@/components/DateRangeField';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import { useDialog } from '@/components/Confirm';
+import { weeklyStatus } from '@/lib/weeklyStage';
+import { useEndCompetition } from './useEndCompetition';
 import { CountsOnChoice, PrizeCurrencyChoice } from '@/components/weekly/CompetitionGameFields';
 import { countsHardcore, countsOnLabel, parsePrizeCurrency, prizeCurrencyFor, type PrizeCurrency } from '@/lib/competitionGame';
 
@@ -33,6 +35,8 @@ export default function WeeklySettingsPanel({
 }) {
   const router = useRouter();
   const { confirm, notify } = useDialog();
+  const stop = useEndCompetition(comp);
+  const at = weeklyStatus(comp);
   const [title, setTitle] = useState(comp.title);
   const [startDate, setStartDate] = useState(comp.startDate);
   const [endDate, setEndDate] = useState(comp.endDate);
@@ -136,14 +140,15 @@ export default function WeeklySettingsPanel({
             options={[
               { value: 'upcoming', label: 'Upcoming' },
               { value: 'active', label: 'Active' },
-              { value: 'completed', label: 'Completed' },
+              // One that never started has no results to file: it is called off, below.
+              ...(at === 'upcoming' ? [] : [{ value: 'completed', label: 'Completed' }]),
             ]}
             className="w-56"
           />
           {/* The lifecycle cron writes this on its own; setting it by hand is the repair for a
               competition that got stuck, not the normal way one moves along. */}
           <p className="mt-1.5 text-xs text-text-muted">
-            The weekly cron moves this along on its own. Set it by hand only to unstick one.
+            This moves along by itself. Set it by hand only if it is stuck.
           </p>
         </div>
 
@@ -165,7 +170,25 @@ export default function WeeklySettingsPanel({
         </div>
       </div>
 
-      {canDelete && (
+      {at !== 'completed' && (
+        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-card-border pt-4">
+          <button
+            type="button"
+            onClick={at === 'upcoming' ? stop.callOff : stop.endNow}
+            disabled={stop.busy}
+            className="min-h-11 rounded-lg border border-accent-red/40 px-3 text-sm text-red-400 transition-colors hover:bg-accent-red/10 disabled:opacity-50"
+          >
+            {at === 'upcoming' ? 'Call it off' : 'End it now'}
+          </button>
+          <p className="min-w-0 flex-1 basis-60 text-xs text-text-muted">
+            {at === 'upcoming'
+              ? 'It hasn’t started: this removes it and gives any held prize gp back to the coffer.'
+              : 'Gains stop counting, the results are posted and any prizes are settled.'}
+          </p>
+        </div>
+      )}
+
+      {canDelete && at !== 'upcoming' && (
         <div className="mt-5 border-t border-card-border pt-4">
           <button
             type="button"

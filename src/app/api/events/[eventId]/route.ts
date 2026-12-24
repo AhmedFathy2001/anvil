@@ -206,10 +206,11 @@ export async function PATCH(
 
     // Auto-build payouts from the configured prize structure + final standings (no-op if no
     // structure or payouts already exist). Fire-and-forget — a payout hiccup mustn't fail the end.
-    autoGeneratePayoutsOnEnd(event.id).catch(() => {});
+    autoGeneratePayoutsOnEnd(event.id).catch((err) => log.warn('events.payouts-failed', { eventId: event.id }, err));
 
-    // Materialize player_event_facts (longitudinal profile evidence). Fire-and-forget like payouts.
-    writePlayerEventFacts(event.id).catch(() => {});
+    // Record the result (player_event_facts) before answering, so the page that opens next shows the
+    // recorded standings. A failure never undoes the end: "Rebuild results" can write them later.
+    await writePlayerEventFacts(event.id).catch((err) => log.warn('events.facts-failed', { eventId: event.id }, err));
 
     return NextResponse.json(updated);
   }
@@ -226,7 +227,7 @@ export async function PATCH(
     }
     const { announced } = await announceNextMission(id);
     if (announced === 0) {
-      return NextResponse.json({ error: 'No hidden missions left to announce.' }, { status: 400 });
+      return NextResponse.json({ error: 'No written missions left to announce. A mission needs a name or a task first.' }, { status: 400 });
     }
     return NextResponse.json({ announced });
   }

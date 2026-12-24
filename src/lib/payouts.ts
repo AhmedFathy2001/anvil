@@ -346,13 +346,14 @@ export async function generatePayouts(
 
 // Auto-generate payouts when an event ends — but only when a placement structure is configured and no
 // payouts exist yet. Idempotent, so it's safe to call from every end path (scheduled + force-end).
-export async function autoGeneratePayoutsOnEnd(eventId: number): Promise<void> {
+export async function autoGeneratePayoutsOnEnd(eventId: number): Promise<number> {
   // clan-scope: global -- takes an entity id whose caller has already settled the clan — the 'one hop, never a copy' rule in lib/eventScope. Every route and page that reaches this is verified scoped.
   const event = await db.query.events.findFirst({ where: eq(events.id, eventId) });
-  if (!event) return;
-  const placeAmounts = parsePlacementPrizes(event.placementPrizes);
-  if (placeAmounts.length === 0) return; // no structure set — nothing to auto-generate
+  if (!event) return 0;
+  // Shares of the pool turn into gp here, as they do on the event page (placementAmounts).
+  const placeAmounts = placementAmounts(event, (await getEventPrizePool(eventId)).total);
+  if (!placeAmounts.some((n) => n > 0)) return 0; // no structure set — nothing to auto-generate
   const existing = await db.select({ id: payouts.id }).from(payouts).where(eq(payouts.eventId, eventId));
-  if (existing.length > 0) return; // already has payouts (manual, or a prior auto-run)
-  await generatePayouts(eventId, { placeAmounts });
+  if (existing.length > 0) return 0; // already has payouts (manual, or a prior auto-run)
+  return (await generatePayouts(eventId, { placeAmounts })).length;
 }

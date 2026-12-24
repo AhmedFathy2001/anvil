@@ -10,7 +10,7 @@ import { profileLinkState } from '@/lib/profileLink';
 import { verifyUser } from '@/lib/auth';
 import { memberLinkDescription } from '@/lib/linkText';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
-import ClanLink from '@/components/ClanLink';
+import BackToMembers from '../BackToMembers';
 import CharacterProfile from '@/components/character/CharacterProfile';
 import LiveStreams from '@/components/live/LiveStreams';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
@@ -65,9 +65,7 @@ export default async function MemberProfilePage({
   // The one character profile (components/character), in its clan context — shared with /p/ and /profile.
   return (
     <main>
-      <ClanLink href="/members" className="text-sm text-text-muted hover:text-gold">
-        ← All members
-      </ClanLink>
+      <BackToMembers />
       <div className="mt-3">
         <LiveStreams where={{ accountIds: [profile.accountId] }} place={{ clanId: clan.id, insider: await viewerIsClanInsider(clan.id).catch(() => false) }} />
       </div>

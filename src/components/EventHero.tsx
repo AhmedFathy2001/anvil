@@ -69,7 +69,7 @@ const STATUS: Record<EventPhase, { label: string; text: string }> = {
   active: { label: 'Live', text: 'text-accent-green-light' },
   upcoming: { label: 'Upcoming', text: 'text-blue-400' },
   ended: { label: 'Ended', text: 'text-text-muted' },
-  'force-ended': { label: 'Ended', text: 'text-red-400' },
+  'force-ended': { label: 'Ended', text: 'text-text-muted' },
   none: { label: 'Draft', text: 'text-text-muted' },
 };
 

@@ -1,6 +1,6 @@
 import { db } from '@/db';
-import { events, teams, tiles, eventParticipants, completions, submissions, clanRoster, playerEventFacts, players } from '@/db/schema';
-import { eq, inArray } from 'drizzle-orm';
+import { events, teams, tiles, eventParticipants, completions, submissions, clanRoster, playerEventFacts, users } from '@/db/schema';
+import { asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { computeMemberBreakdown, type StatGainMap } from '@/lib/memberBreakdown';
 import { getStatStandings } from '@/lib/statStandings';
 import { parseContributionSnapshot, type StatContributionSnapshot } from '@/lib/statTracking';
@@ -17,7 +17,7 @@ import { tierBandsForScoring } from '@/lib/scoringBands';
 // over these rows; the draft advisory and balance modes read the fold.
 //
 // Person identity is DURABLE across events (unlike per-event player ids): linked user
-// ('u<userId>') > clan member ('m<clanMemberId>') > bare normalized RSN ('n<rsn>'). Legacy player
+// ('u<playerId>', the person, not the login) > clan member ('m<clanMemberId>') > bare normalized RSN ('n<rsn>'). Legacy player
 // rows with no clanMemberId (pre-backfill events) resolve through the clan_members RSN alias map
 // (current + previous RSNs) — the July backtest showed that without this, cross-event history
 // simply doesn't link.
@@ -37,11 +37,18 @@ async function buildIdentityResolver(): Promise<(clanMemberId: number | null, na
   const members = await db
     .select({
       id: clanRoster.id,
-      userId: clanRoster.playerId,
+      playerId: clanRoster.playerId,
       rsnNormalized: clanRoster.rsnNormalized,
       previousRsns: clanRoster.previousRsns,
     })
     .from(clanRoster);
+  // A PERSON (players.id) is not a LOGIN (users.id): separate sequences. The row's user_id is the login,
+  // the oldest one when a person has several; writing the person's id there failed the insert (no such
+  // login) or put the result on a stranger's career.
+  // clan-scope: global -- login lookup for people already resolved above.
+  const logins = await db.select({ id: users.id, playerId: users.playerId }).from(users).where(isNotNull(users.playerId)).orderBy(asc(users.id));
+  const loginOf = new Map<number, number>();
+  for (const l of logins) if (l.playerId != null && !loginOf.has(l.playerId)) loginOf.set(l.playerId, l.id);
   const byId = new Map(members.map((m) => [m.id, m]));
   const byAlias = new Map<string, (typeof members)[number]>();
   for (const m of members) {
@@ -58,9 +65,9 @@ async function buildIdentityResolver(): Promise<(clanMemberId: number | null, na
     const member = clanMemberId != null ? byId.get(clanMemberId) : byAlias.get(normalizeRsn(name));
     if (!member) return { key: `n${normalizeRsn(name)}`, clanMemberId: null, userId: null };
     return {
-      key: member.userId != null ? `u${member.userId}` : `m${member.id}`,
+      key: member.playerId != null ? `u${member.playerId}` : `m${member.id}`,
       clanMemberId: member.id,
-      userId: member.userId ?? null,
+      userId: member.playerId != null ? (loginOf.get(member.playerId) ?? null) : null,
     };
   };
 }
@@ -321,37 +328,40 @@ export async function writePlayerEventFacts(eventId: number, opts: { force?: boo
   if (!rows) return 0;
   const computedAt = new Date().toISOString();
 
-  await db.delete(playerEventFacts).where(eq(playerEventFacts.eventId, eventId));
-  if (rows.length) {
-    await db.insert(playerEventFacts).values(
-      rows.map((r) => ({
-        eventId: r.eventId,
-        personKey: r.personKey,
-        clanMemberId: r.clanMemberId,
-        userId: r.userId,
-        rsn: r.rsn,
-        accounts: r.accounts,
-        teamId: r.teamId,
-        points: r.points,
-        tilesContributed: r.tilesContributed,
-        tilesFinished: r.tilesFinished,
-        submissions: r.submissions,
-        xpGained: r.xpGained,
-        kcGained: r.kcGained,
-        deaths: r.deaths,
-        lootGpGained: r.lootGpGained,
-        pvpKills: r.pvpKills,
-        activeDays: r.activeDays,
-        lastActiveDay: r.lastActiveDay,
-        eventDays: r.eventDays,
-        subbedOut: r.subbedOut ? 1 : 0,
-        teamRank: r.teamRank,
-        teamsTotal: r.teamsTotal,
-        teamPoints: r.teamPoints,
-        topTeamPoints: r.topTeamPoints,
-        computedAt,
-      })),
-    );
-  }
+  // Together or not at all: a failed insert must not leave the event with its old results deleted.
+  await db.transaction(async (tx) => {
+    await tx.delete(playerEventFacts).where(eq(playerEventFacts.eventId, eventId));
+    if (rows.length) {
+      await tx.insert(playerEventFacts).values(
+        rows.map((r) => ({
+          eventId: r.eventId,
+          personKey: r.personKey,
+          clanMemberId: r.clanMemberId,
+          userId: r.userId,
+          rsn: r.rsn,
+          accounts: r.accounts,
+          teamId: r.teamId,
+          points: r.points,
+          tilesContributed: r.tilesContributed,
+          tilesFinished: r.tilesFinished,
+          submissions: r.submissions,
+          xpGained: r.xpGained,
+          kcGained: r.kcGained,
+          deaths: r.deaths,
+          lootGpGained: r.lootGpGained,
+          pvpKills: r.pvpKills,
+          activeDays: r.activeDays,
+          lastActiveDay: r.lastActiveDay,
+          eventDays: r.eventDays,
+          subbedOut: r.subbedOut ? 1 : 0,
+          teamRank: r.teamRank,
+          teamsTotal: r.teamsTotal,
+          teamPoints: r.teamPoints,
+          topTeamPoints: r.topTeamPoints,
+          computedAt,
+        })),
+      );
+    }
+  });
   return rows.length;
 }

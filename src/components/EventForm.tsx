@@ -336,9 +336,9 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   const prizeCurrency = prizeCurrencyFor(prizeCurrencyPick, countsOn, hcwCoffer);
   // Solo, teams or clan vs clan (lib/competitionTeams).
   const [weeklyMode, setWeeklyMode] = useState<WeeklyModeValue>(DEFAULT_WEEKLY_MODE);
-  // "Repeat every week" (lib/weeklyRepeat): on by default — a weekly that has to be re-made by hand
-  // every week is the chore this exists to remove. `rotation` is what comes AFTER the chosen metric.
-  const [repeatWeekly, setRepeatWeekly] = useState(true);
+  // "Repeat every week" (lib/weeklyRepeat): the host ticks it. On by default it quietly started a
+  // competition a week that nobody asked for. `rotation` is what comes AFTER the chosen metric.
+  const [repeatWeekly, setRepeatWeekly] = useState(false);
   const [rotation, setRotation] = useState<string[]>([]);
   // Where the board's tiles come from: nothing (fill them in later), a saved/built-in template, or
   // a random draw from the clan's task library.

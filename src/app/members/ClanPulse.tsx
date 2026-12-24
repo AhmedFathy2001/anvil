@@ -150,7 +150,7 @@ export default function ClanPulse({
           </div>
 
           <div className="flex flex-wrap gap-2.5">
-            <Chip value={(memberCount + guestCount).toLocaleString()} label="tracked" />
+            <Chip value={memberCount.toLocaleString()} label={guestCount > 0 ? `members, and ${guestCount.toLocaleString()} ${guestCount === 1 ? 'guest' : 'guests'}` : 'members'} />
             <Chip value={activeThisWeek.toLocaleString()} label="active 7d" />
             {heat && heat.on > 0 && <Chip value={`${heat.pct}%`} label="on a weekly streak" />}
             <Chip value={Math.round(totalEhp).toLocaleString()} label="clan hours played" />

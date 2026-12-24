@@ -2255,6 +2255,13 @@
       "when": 1797191107000,
       "tag": "0396_event_staff_invites",
       "breakpoints": true
+    },
+    {
+      "idx": 390,
+      "version": "7",
+      "when": 1797191207000,
+      "tag": "0397_event_result_logins",
+      "breakpoints": true
     }
   ]
 }

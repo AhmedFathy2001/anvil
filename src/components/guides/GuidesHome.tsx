@@ -124,7 +124,13 @@ export default function GuidesHome({
             <ClanLink href="/guides/writers" className="rounded-lg border border-card-border px-3 py-1.5 text-text-muted hover:text-gold">
               Writers
             </ClanLink>
-            <ClanLink href="/guides/propose" className="rounded-lg border border-gold/40 px-3 py-1.5 text-gold hover:bg-gold/10">
+            {canManage && (
+              <ClanLink href="/guides/propose" className="rounded-lg border border-card-border px-3 py-1.5 text-text-muted hover:text-gold">
+                Write for the library
+              </ClanLink>
+            )}
+            {/* Whoever runs the clan's guides writes one of the clan's own; anyone else proposes one to Anvil's library. */}
+            <ClanLink href={canManage ? '/admin/guides?new=1' : '/guides/propose'} className="rounded-lg border border-gold/40 px-3 py-1.5 text-gold hover:bg-gold/10">
               Write a guide
             </ClanLink>
           </div>

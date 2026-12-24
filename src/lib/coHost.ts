@@ -16,7 +16,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { db } from '@/db';
-import { clanStaff, clans, eventCohosts, eventParticipants, events, teams, teamStaff } from '@/db/schema';
+import { clanStaff, clans, eventCohosts, eventParticipants, events, teams, teamStaff, userNotices } from '@/db/schema';
 import { atLeast } from '@/lib/clanRoles';
 import { clanPathOf } from '@/lib/clanScopedPaths';
 import { cohostBoardEventIds, grantedCohostedEventIds } from '@/lib/eventEditors';
@@ -115,6 +115,36 @@ export async function coHostKindRefusal(eventId: number, clanId: number): Promis
   return clanKindOf(host?.kind) !== 'clan' || clanKindOf(guest?.kind) !== 'clan' ? CREATOR_NOT_AVAILABLE : null;
 }
 
+/** user_notices kind of a co-host invite; `refId` is the event_cohosts row (lib/notices links it). */
+export const COHOST_INVITE_NOTICE_KIND = 'cohost-invite';
+
+/** Tell the invited clan's owner and admins in their bell: they are the ones who can answer. */
+async function tellInvitedStaff(inviteId: number, eventId: number, clanId: number): Promise<void> {
+  const [ev] = await db
+    .select({ event: events.name, host: clans.name })
+    .from(events)
+    .innerJoin(clans, eq(clans.id, events.clanId))
+    // clan-scope: global -- names the event and its host for the clan being invited to it.
+    .where(eq(events.id, eventId));
+  const staff = await db
+    .selectDistinct({ userId: clanStaff.userId })
+    .from(clanStaff)
+    .where(and(eq(clanStaff.clanId, clanId), inArray(clanStaff.role, ['owner', 'admin'])));
+  const to = staff.flatMap((s) => (s.userId == null ? [] : [s.userId]));
+  if (!ev || to.length === 0) return;
+  const createdAt = new Date().toISOString();
+  await db.insert(userNotices).values(
+    to.map((userId) => ({
+      userId,
+      kind: COHOST_INVITE_NOTICE_KIND,
+      refId: inviteId,
+      title: `${ev.host} invited you to co-host ${ev.event}`,
+      body: 'Accepting gives your clan its own team on their board, run by your staff. You can look at the board first.',
+      createdAt,
+    })),
+  );
+}
+
 /** Invite a clan to co-host an event. Returns the (possibly pre-existing) co-host row's id. */
 export async function inviteCoHost(
   eventId: number,
@@ -158,6 +188,7 @@ export async function inviteCoHost(
         .update(eventCohosts)
         .set({ status: 'pending', decidedAt: null, invitedByUserId: byUserId, createdAt: reinvitedAt() })
         .where(eq(eventCohosts.id, existing.id));
+      await tellInvitedStaff(existing.id, eventId, clanId).catch(() => {});
       return { id: existing.id, created: true };
     }
     return { id: existing.id, created: false };
@@ -166,6 +197,7 @@ export async function inviteCoHost(
     .insert(eventCohosts)
     .values({ eventId, clanId, status: 'pending', invitedByUserId: byUserId })
     .returning({ id: eventCohosts.id });
+  await tellInvitedStaff(row.id, eventId, clanId).catch(() => {});
   return { id: row.id, created: true };
 }
 

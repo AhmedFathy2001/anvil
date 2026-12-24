@@ -10,6 +10,8 @@ import { STAGE_BLURB } from '@/lib/eventStage';
 import { weeklyGain, weeklyMetricLabel } from '@/lib/weeklyLabels';
 import { clanFetch } from '@/lib/clanFetch';
 import ClanLink from '@/components/ClanLink';
+import { useEndCompetition } from './useEndCompetition';
+import RunAgainButton from './RunAgainButton';
 import WeeklyPrizeEditor from './WeeklyPrizeEditor';
 import type { WeeklyWinner } from '@/lib/coffer';
 import { totalPrizeGp, type WeeklyPrizes } from '@/lib/weeklyPrizes';
@@ -106,26 +108,7 @@ export default function WeeklyHomeClient({
     }
   }
 
-  // Ending early used to mean finding the Status select under Settings ("set it by hand only to
-  // unstick one"). Pulling the end date to now hands it to the normal finish instead: the next
-  // lifecycle tick (every 15 minutes) closes it, posts the results and settles any prizes.
-  async function endNow() {
-    const ok = await confirm({
-      title: 'End this competition now?',
-      body: 'Gains stop counting now. The results post to Discord and any prizes are settled within 15 minutes.',
-      confirmLabel: 'End now',
-    });
-    if (!ok) return;
-    setMessage('');
-    const res = await clanFetch(`/api/admin/weekly/${comp.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ endDate: new Date().toISOString() }),
-    });
-    const data = await res.json().catch(() => ({}));
-    setMessage(res.ok ? 'Ending — results post within 15 minutes.' : data.error || 'Could not end it.');
-    if (res.ok) router.refresh();
-  }
+  const stop = useEndCompetition(comp);
 
   return (
     <div className="space-y-6">
@@ -346,10 +329,12 @@ export default function WeeklyHomeClient({
           >
             Player view ↗
           </ClanLink>
+          {stage === 'wrap' && <RunAgainButton comp={{ id: comp.id, title: comp.title }} />}
           {stage === 'run' && (
             <button
               type="button"
-              onClick={endNow}
+              onClick={stop.endNow}
+              disabled={stop.busy}
               className="ml-auto px-2.5 py-1 text-xs rounded-lg border border-red-500/30 text-red-400 bg-red-500/10 hover:bg-red-500/20 transition-colors"
             >
               End now

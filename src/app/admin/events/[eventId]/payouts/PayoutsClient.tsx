@@ -63,6 +63,8 @@ interface Payload {
 interface Props {
   eventId: number;
   viewerRole: string;
+  /** The event is over, so saving the prizes makes the payouts there and then. */
+  ended: boolean;
 }
 
 function medal(place: number | null): string {
@@ -103,7 +105,7 @@ type SplitValues = { mode: 'share' | 'fixed'; paidPlaces: number; placePercents:
 /** Payout rows drawn before "Show more"; past this many a name search appears. */
 const PAYOUT_CHUNK = 25;
 
-export default function PayoutsClient({ eventId, viewerRole }: Props) {
+export default function PayoutsClient({ eventId, viewerRole, ended }: Props) {
   const { confirm } = useDialog();
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -227,7 +229,7 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
     return null;
   }
 
-  async function postSplit(body: { placePercents: number[] } | { placeAmounts: number[] }): Promise<boolean> {
+  async function postSplit(body: { placePercents: number[] } | { placeAmounts: number[] }): Promise<{ generated: number } | null> {
     const res = await clanFetch(`/api/admin/events/${eventId}/payouts/prize-split`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -236,10 +238,11 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
     if (!res.ok) {
       const d = await res.json().catch(() => ({}));
       setErr(d.error || 'Could not save the prize split.');
-      return false;
+      return null;
     }
     setSplitSaved(splitValues);
-    return true;
+    const d = await res.json().catch(() => ({}));
+    return { generated: Number(d.generated) || 0 };
   }
   const typedPercents = () => placePercents.slice(0, paidPlaces).map(cleanNum);
 
@@ -251,9 +254,18 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
     setSavingSplit(true);
     try {
       // Share mode stores percentages; the amounts are derived from the pool on every read.
-      if (!(await postSplit(mode === 'share' ? { placePercents: typedPercents() } : { placeAmounts: amounts }))) return;
+      const saved = await postSplit(mode === 'share' ? { placePercents: typedPercents() } : { placeAmounts: amounts });
+      if (!saved) return;
       await load();
-      setNotice('Prize split saved — it now shows on the event page and payouts auto-generate when the event ends.');
+      setNotice(
+        saved.generated > 0
+          ? `Prizes saved. The event is over, so the ${saved.generated === 1 ? 'payout is' : `${saved.generated} payouts are`} listed below, ready to pay.`
+          : !ended
+            ? 'Prizes saved. They show on the event page now, and the payouts are made when the event ends.'
+            : payouts.length > 0
+              ? 'Prizes saved. The payouts below are unchanged: press Regenerate payouts now to rebuild the unpaid ones.'
+              : 'Prizes saved. There is nothing to pay out yet: the prizes come to 0 gp, or nobody is on a placed team.',
+      );
     } finally {
       setSavingSplit(false);
     }
@@ -390,7 +402,7 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
         </h2>
         <p className="text-sm text-text-muted mt-1">
           Set the prize per placement (shown on the event page), then mark each winner paid — with an optional
-          screenshot — and announce them to Discord. Payouts auto-generate from the split when the event ends.
+          screenshot — and announce them to Discord. {ended ? 'The event is over: saving the prizes makes the payouts.' : 'Payouts are made from the split when the event ends.'}
         </p>
       </div>
 
@@ -579,7 +591,7 @@ export default function PayoutsClient({ eventId, viewerRole }: Props) {
 
             <p className="text-[11px] text-text-muted">
               <span className="text-foreground/80">Save prize split</span> to advertise the reward per placement on the
-              event page — payouts then <span className="text-foreground/80">auto-generate when the event ends</span>.
+              event page. {ended ? 'The event is over, so saving also makes the payouts if there are none.' : 'The payouts are made when the event ends.'}
               <span className="text-foreground/80"> Generate now</span> builds the per-player rows immediately. Rewards
               are prefilled from the pool (one place 100%, two 60/40, three 50/30/20), editable per placement,
               and each place is split equally among the winning team&apos;s members. Paid rows are never overwritten.
