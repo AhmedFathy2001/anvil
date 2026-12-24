@@ -71,6 +71,8 @@ export default async function ClansPage() {
   const seatKey = (slug: string, kind: string | null | undefined) => `${namespaceOf(kind)}:${slug}`;
   const seatBySlug = new Map(mine.map((c) => [seatKey(c.slug, c.clanKind), c.seat]));
 
+  const runs = new Set(mine.filter((c) => c.role === 'owner' || c.role === 'admin').map((c) => c.id));
+
   // What each clan is running, in two queries rather than two per clan.
   const liveIds = rows.map((r) => r.id).filter((x): x is number => x != null);
   const doing = liveIds.length > 0 ? await liveByClanId(liveIds) : new Map<number, string>();
@@ -112,6 +114,7 @@ export default async function ClansPage() {
     members: r.members,
     doing: (r.id != null ? doing.get(r.id) : null) ?? null,
     seat: seatBySlug.get(seatKey(r.slug, r.kind)) ?? null,
+    runs: r.id != null && runs.has(r.id),
     verified: r.verified,
     guestPolicy: r.guestPolicy,
     kind: r.kind,

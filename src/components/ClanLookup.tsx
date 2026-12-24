@@ -55,6 +55,8 @@ export interface LookupClan {
   doing: string | null;
   /** The viewer's own standing here, so their clans do not offer them a way to apply. */
   seat: 'member' | 'guest' | null;
+  /** The viewer is its owner or an admin. A clan with no roster yet gives them no seat. */
+  runs?: boolean;
   /** In-game name proven, so this is the clan it says it is. */
   verified: boolean;
   /** How long it has paid for Anvil without a break (lib/clanTenure). */
@@ -238,6 +240,16 @@ export default function ClanLookup({ clans: everything, viewer = NO_VIEWER }: { 
             <span className="mt-1 block text-[13px] text-text-muted">Free, and live as soon as you submit.</span>
           </span>
           <span className="shrink-0 text-[13px] text-gold transition-transform group-hover:translate-x-0.5">Start →</span>
+        </ClanLink>
+        <ClanLink
+          href="/clans/list"
+          className="group flex items-center gap-4 rounded-xl border border-card-border bg-card-bg p-4 transition-colors hover:border-gold/50 hover:bg-gold/10 sm:col-span-2"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-[14.5px] font-semibold text-gold">Just want recruits? List your clan</span>
+            <span className="mt-1 block text-[13px] text-text-muted">One short form and players can ask to join. No plugin or member list needed.</span>
+          </span>
+          <span className="shrink-0 text-[13px] text-gold transition-transform group-hover:translate-x-0.5">List it →</span>
         </ClanLink>
       </div>
 
@@ -469,7 +481,7 @@ function RecruitCard({ clan, viewer, onAsk }: { clan: LookupClan; viewer: Lookup
   const level = clan.boostLevel ?? 0;
   const focus = clan.focus ?? [];
   const mix = clan.mix ?? null;
-  const meta = [clan.region, `${clan.members.toLocaleString()} member${clan.members === 1 ? '' : 's'}`, `${clan.activeThisWeek.toLocaleString()} played this week`]
+  const meta = [clan.region, ...(rosterIn(clan) ? [`${clan.members.toLocaleString()} member${clan.members === 1 ? '' : 's'}`, `${clan.activeThisWeek.toLocaleString()} played this week`] : [NO_ROSTER])]
     .filter(Boolean)
     .join(', ');
   const ask = clan.ask ?? null;
@@ -542,6 +554,10 @@ function RecruitCard({ clan, viewer, onAsk }: { clan: LookupClan; viewer: Lookup
               <button type="button" onClick={() => onAsk(clan)} className={`${btn} border border-[#86e0b4]/50 text-[#86e0b4]`}>
                 They said yes
               </button>
+            ) : clan.runs ? (
+              <ClanLink href={`${clanBasePath(clan)}/admin/clan#clan-recruiting`} className="text-[13px] text-gold hover:text-gold-light">
+                You run this clan, edit recruiting
+              </ClanLink>
             ) : clan.recruiting ? (
               viewer.signedIn ? (
                 <button type="button" onClick={() => onAsk(clan)} className={`${btn} bg-gold font-semibold text-brown-dark hover:bg-gold-light`} data-testid="ask-to-join">
@@ -767,6 +783,9 @@ function Card({ clan }: { clan: LookupClan }) {
             </div>
           ) : (
           <>
+          {!rosterIn(clan) ? (
+            <p className="text-[12.5px] text-text-dim">{NO_ROSTER}</p>
+          ) : (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px]">
             <span className="flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-accent-green-light" />
@@ -779,6 +798,7 @@ function Card({ clan }: { clan: LookupClan }) {
               <span className="text-text-dim">member{clan.members === 1 ? '' : 's'}</span>
             </span>
           </div>
+          )}
           {/* Nothing at 0%: a bare "0%" sat right above the Recruiting tag and read as "0% recruiting". */}
           {clan.members > 0 && played > 0 && (
             <div className="mt-2 flex items-center gap-2">
@@ -868,6 +888,10 @@ function nameHue(name: string): number {
 }
 
 const byActivity = (a: LookupClan, b: LookupClan) => b.activeThisWeek - a.activeThisWeek || a.name.localeCompare(b.name);
+
+/** Has a member list ever come in? A clan that was only listed has none, and "0 members" would read as dead. */
+const rosterIn = (c: LookupClan) => c.verified || c.members > 1;
+const NO_ROSTER = 'Member list not synced yet';
 
 const share = (c: LookupClan) => (c.members > 0 ? c.activeThisWeek / c.members : 0);
 

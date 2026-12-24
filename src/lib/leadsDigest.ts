@@ -70,12 +70,17 @@ export interface LeadRow {
   ownerName: string | null;
   ownerDiscordId: string | null;
   ownerEmail: string | null;
+  /** Made at /clans/list to be found by recruits (lib/clanListingStart). */
+  listingOnly?: boolean;
 }
 
 /** Why this clan is in the digest. The first true one wins — they are ordered by how stuck it is. */
 export type LeadReason = 'unverified' | 'no-members' | 'no-events';
 
 export function reasonFor(row: LeadRow): LeadReason | null {
+  // A clan that came for a listing has what it came for. Once it makes an event it needs a roster
+  // like any other, and is read like any other.
+  if (row.listingOnly && row.events === 0) return null;
   // UNVERIFIED FIRST, because it blocks the other two rather than sitting beside them: a clan that
   // cannot sync a roster cannot gain members, and a clan with no members has nobody to run an event
   // for. Reporting all three of a clan's problems would be reporting the same problem three times.

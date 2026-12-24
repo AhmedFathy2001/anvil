@@ -7,6 +7,7 @@ import { clanStaff, clans, users } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { isApexHost } from '@/lib/clanContext';
 import { checkDomain, checkInGameName, checkSlug, availabilityMessage, createClan } from '@/lib/clanCreate';
+import { parseClanListing } from '@/lib/clanListingStart';
 import { parseFoundVia } from '@/lib/noticeRules';
 import { notifyClanCreated } from '@/lib/opsEvents';
 import { rateLimitByKey } from '@/lib/rate-limit';
@@ -119,11 +120,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Bad body' }, { status: 400 });
   }
 
+  // "Just list my clan" (/clans/list): checked before anything is made, so a bad invite link is a
+  // message on the form and not a clan with half a profile.
+  const listing = body.listing != null ? parseClanListing(body.listing) : null;
+  if (listing && !listing.ok) return NextResponse.json({ error: listing.error }, { status: 400 });
+
   const result = await createClan({
     slug: String(body.slug ?? ''),
     name: String(body.name ?? ''),
     inGameName: body.inGameName ? String(body.inGameName) : null,
     ownerUserId: session.userId,
+    listing: listing?.listing ?? null,
   });
 
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });

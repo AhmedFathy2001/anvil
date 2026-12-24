@@ -197,9 +197,12 @@ export default function PublicClanHome({
           ) : null
         }
         stats={[
-          { n: view.memberCount.toLocaleString('en-US'), label: view.memberCount === 1 ? 'member' : 'members' },
+          // No roster has ever come in (a clan that was only listed): "0 members" would read as dead.
+          ...(view.verified || view.memberCount > 1
+            ? [{ n: view.memberCount.toLocaleString('en-US'), label: view.memberCount === 1 ? 'member' : 'members' }]
+            : []),
           ...(week && week.total > 0 ? [{ n: short(week.total), label: 'XP this week' }] : []),
-          { n: view.eventsRun.toLocaleString('en-US'), label: 'events run' },
+          ...(view.verified || view.memberCount > 1 || view.eventsRun > 0 ? [{ n: view.eventsRun.toLocaleString('en-US'), label: 'events run' }] : []),
         ]}
         foot={
           (taking?.mix && taking.mix.parts.length > 0) || taking?.asks || view.recruiting ? (

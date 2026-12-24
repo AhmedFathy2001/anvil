@@ -3,6 +3,8 @@
   "version": "1.30.43",
   "private": true,
   "scripts": {
+    "test:clanlisting": "npx tsx --test tests/clan-listing-start.test.ts",
+    "test:clanlistingdb": "npx tsx --test --test-concurrency=1 tests/clan-listing-db.test.ts",
     "test:clantrials": "npx tsx --test tests/clan-trials.test.ts",
     "test:trialgatecsrf": "npx tsx --test tests/trial-gate-activity-csrf.test.ts",
     "test:proofattachments": "npx tsx --test tests/proof-attachments.test.ts",

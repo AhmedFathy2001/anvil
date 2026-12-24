@@ -25,6 +25,7 @@ import { newCheckoutRef } from '@/lib/billing';
 import { setSetting } from '@/lib/settings';
 import { FEATURES, FEATURES_OFF_SETTING, defaultFeaturesOffForNewClan, serializeFeaturesOff, type FeatureKey } from '@/lib/features';
 import { PUBLIC_SHOWCASE_KEY } from '@/lib/clanListing';
+import { LISTING_START_SETTING, type ClanListing } from '@/lib/clanListingStart';
 import { MAX_CREATOR_SPACES, mayCreateCreatorSpace } from '@/lib/creatorSpaces';
 import type { AddressKind } from '@/lib/clanScopedPaths';
 import {
@@ -126,6 +127,8 @@ export interface CreateClanInput {
   /** The person creating it. They become its owner. */
   ownerUserId: number;
   contactEmail?: string | null;
+  /** Made at /clans/list: created already recruiting, with this profile (lib/clanListingStart). */
+  listing?: ClanListing | null;
 }
 
 export type CreateClanResult =
@@ -175,6 +178,7 @@ export async function createClan(input: CreateClanInput): Promise<CreateClanResu
     return { ok: false, error: 'Enter your in-game clan name — roster sync needs it to match your clan.' };
   }
   const name = input.name.trim() || inGameName;
+  const listing = input.listing ?? null;
 
   const avail = await checkSlug(slug);
   if (!avail.ok) return { ok: false, error: availabilityMessage('Address', avail) };
@@ -202,6 +206,16 @@ export async function createClan(input: CreateClanInput): Promise<CreateClanResu
           plan: 'free',
           memberCap: PLANS.free.memberCap,
           status: 'active',
+          ...(listing
+            ? {
+                recruiting: true,
+                tagline: listing.tagline,
+                description: listing.description,
+                focus: listing.focus,
+                welcomeTypes: listing.welcomeTypes,
+                requirements: listing.requirements,
+              }
+            : {}),
           // The stable token that ties this clan to any future Gumroad checkout (lib/billing).
           gumroadRef: newCheckoutRef(),
         })
@@ -233,6 +247,12 @@ export async function createClan(input: CreateClanInput): Promise<CreateClanResu
       // first-time admin meets a short menu. Clans from before the Features page keep everything.
       await setSetting(created.clanId, FEATURES_OFF_SETTING, defaultFeaturesOffForNewClan());
       await adoptEnvDiscordIfFirstClan(created.clanId);
+      if (listing) {
+        await setSetting(created.clanId, LISTING_START_SETTING, new Date().toISOString());
+        // They came to be listed: the first dashboard visit is not sent to the roster wizard.
+        await setSetting(created.clanId, 'setup_wizard_shown', new Date().toISOString());
+        if (listing.inviteUrl) await setSetting(created.clanId, 'discord_invite_url', listing.inviteUrl);
+      }
     }
     return created;
   } catch (e) {

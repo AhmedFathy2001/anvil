@@ -16,6 +16,8 @@ export async function loginReason(returnTo: string): Promise<string | null> {
     switch (target.kind) {
       case 'new-clan':
         return 'Sign in to create your clan.';
+      case 'list-clan':
+        return 'Sign in to list your clan.';
       case 'device':
         return 'Sign in to connect the Anvil plugin.';
       case 'clan': {

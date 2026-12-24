@@ -298,7 +298,7 @@ export const FEATURE_PAGES: FeaturePage[] = [
       },
       {
         heading: 'For clan leaders',
-        body: 'Start your clan on Anvil and it appears in the directory. Members install one RuneLite plugin, the roster stays in sync from the game, and your events show on your clan page for anyone looking for a clan like yours.',
+        body: 'Only want recruits? List your clan with one short form and it is in the directory straight away, with nothing to install. To run events too, members install one RuneLite plugin, the roster stays in sync from the game, and your events show on your clan page for anyone looking for a clan like yours.',
       },
     ],
     faq: [...CLANS_FAQ],

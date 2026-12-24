@@ -7,10 +7,12 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clanRecruitRequests, clans, userNotices, users } from '@/db/schema';
+import { accounts, clanMemberships, clanRecruitRequests, clanStaff, clans, userNotices, users } from '@/db/schema';
 import { accountTypeLabel } from '@/lib/accountType';
 import { directoryClans } from '@/lib/apexDirectory';
 import { mayJoinWith, tierOf } from '@/lib/characterState';
+import { RECRUIT_ASK_NOTICE_KIND, RECRUIT_ASK_PATH } from '@/lib/clanListingStart';
+import { clanBasePath } from '@/lib/clanScopedPaths';
 import { loadSheet, startTrial } from '@/lib/clanTrialsDb';
 import { discordRest, getBotCredentials } from '@/lib/discord-roles';
 import { notErasedStandIn } from '@/lib/erasedCharacters';
@@ -232,22 +234,49 @@ export async function withdrawRequest(clanId: number, playerId: number): Promise
   return done.length > 0;
 }
 
-/** The staff channel the clan already set for rank reviews or polls: where a new request is said. */
-async function pingStaff(clanId: number, accountId: number): Promise<void> {
-  const channel = (await getSetting(clanId, 'rank_staff_channel')) ?? (await getSetting(clanId, 'polls_staff_channel'));
-  if (!channel) return;
-  const creds = await getBotCredentials(clanId);
-  if (!creds) return;
-  const [c] = await db.select({ slug: clans.slug, kind: clans.kind }).from(clans).where(eq(clans.id, clanId)).limit(1);
+/** Swappable so a test can see what would be DMed, without Discord. */
+export const recruitDeps = {
+  dm: async (userId: number, msg: { title: string; description: string }, path: string): Promise<boolean> => {
+    const { discordDm } = await import('@/lib/ownershipClaims');
+    return discordDm(userId, msg, path);
+  },
+};
+
+/**
+ * Say a new request where staff will see it: the staff channel the clan already set for rank reviews
+ * or polls, else a notice (and a DM when the bot can reach them) to its owner and admins. A clan that
+ * only came to be listed has no channel and no bot, and a request nobody hears about is a recruit lost.
+ */
+export async function pingStaff(clanId: number, accountId: number): Promise<void> {
+  const [c] = await db.select({ slug: clans.slug, name: clans.name, kind: clans.kind }).from(clans).where(eq(clans.id, clanId)).limit(1);
   const [a] = await db.select({ rsn: accounts.rsn, accountType: accounts.accountType }).from(accounts).where(eq(accounts.id, accountId)).limit(1);
-  if (!a) return;
+  if (!a || !c) return;
   const type = typeLabelOf(a.accountType);
   const link = clanPageUrl(c, '/admin/people/joining#recruits');
   const text = `${a.rsn}${type ? ` (${type})` : ''} asked to join on Anvil.`;
-  await discordRest(creds.botToken, `/channels/${channel}/messages`, {
+
+  const channel = (await getSetting(clanId, 'rank_staff_channel')) ?? (await getSetting(clanId, 'polls_staff_channel'));
+  const creds = channel ? await getBotCredentials(clanId) : null;
+  if (!channel || !creds) return tellOwnersOfRequest(clanId, c, a.rsn, type);
+  const res = await discordRest(creds.botToken, `/channels/${channel}/messages`, {
     method: 'POST',
     body: JSON.stringify({ content: link ? `${text}\n${link}` : text, allowed_mentions: { parse: [] } }),
   }).catch(() => null);
+  if (!res?.ok) await tellOwnersOfRequest(clanId, c, a.rsn, type);
+}
+
+async function tellOwnersOfRequest(clanId: number, clan: { slug: string; name: string; kind: string | null }, rsn: string, type: string | null): Promise<void> {
+  const staff = await db
+    .select({ userId: clanStaff.userId })
+    .from(clanStaff)
+    .where(and(eq(clanStaff.clanId, clanId), inArray(clanStaff.role, ['owner', 'admin'])));
+  if (!staff.length) return;
+  const title = `${rsn}${type ? ` (${type})` : ''} asked to join ${clan.name}`;
+  const body = 'See how they fit and answer them in Members, Joining.';
+  const at = nowIso();
+  await db.insert(userNotices).values(staff.map((s) => ({ userId: s.userId, kind: RECRUIT_ASK_NOTICE_KIND, refId: clanId, title, body, createdAt: at })));
+  const path = `${clanBasePath(clan)}${RECRUIT_ASK_PATH}`;
+  for (const s of staff) void recruitDeps.dm(s.userId, { title, description: body }, path).catch(() => false);
 }
 
 export async function openRecruitCount(clanId: number): Promise<number> {

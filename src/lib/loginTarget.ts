@@ -8,6 +8,7 @@ export type LoginTarget =
   | { kind: 'event-signup'; eventId: number }
   | { kind: 'clan'; slug: string; creator: boolean }
   | { kind: 'new-clan' }
+  | { kind: 'list-clan' }
   | { kind: 'device' }
   | { kind: 'other' };
 
@@ -18,6 +19,7 @@ export function parseLoginTarget(returnTo: string | null | undefined): LoginTarg
   const signup = /^(?:\/[cs]\/[^/?#]+)?\/events\/(\d+)\/signup(?:[/?#]|$)/.exec(path);
   if (signup) return { kind: 'event-signup', eventId: Number(signup[1]) };
   if (/^\/clans\/new(?:[/?#]|$)/.test(path)) return { kind: 'new-clan' };
+  if (/^\/clans\/list(?:[/?#]|$)/.test(path)) return { kind: 'list-clan' };
   if (/^\/link-device(?:[/?#]|$)/.test(path)) return { kind: 'device' };
   const clan = /^\/([cs])\/([a-z0-9-]{2,32})\/?(?:[?#]|$)/.exec(path);
   if (clan) return { kind: 'clan', slug: clan[2], creator: clan[1] === 's' };

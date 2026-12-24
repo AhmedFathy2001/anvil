@@ -3,7 +3,7 @@ import { and, eq, isNull, notLike, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clanStaff, clans, events as eventsTable, users } from '@/db/schema';
+import { accounts, clanMemberships, clanStaff, clans, events as eventsTable, settings, users } from '@/db/schema';
 import { timingSafeStrEqual } from '@/lib/auth';
 import { dayKey } from '@/lib/dbTime';
 import { LAB_DUMMY_LOGIN } from '@/lib/labRules';
@@ -12,6 +12,7 @@ import { sendOpsWebhook } from '@/lib/opsWebhook';
 import { sendOnboardingNudges, type NudgeOutcome } from '@/lib/onboardingNudge';
 import { log } from '@/lib/logger';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
+import { LISTING_START_SETTING } from '@/lib/clanListingStart';
 
 // The clans that signed up and never got going.
 //
@@ -65,6 +66,7 @@ export async function GET(request: Request) {
         where m.clan_id = clans.id and m.left_at is null and m.kind = 'member'
       )`,
       events: sql<number>`(select count(*) from ${eventsTable} e where e.clan_id = clans.id and e.practice = false)`,
+      listingOnly: sql<boolean>`exists (select 1 from ${settings} st where st.clan_id = clans.id and st.key = ${LISTING_START_SETTING})`,
       ownerName: sql<string | null>`(
         select u.display_name from ${clanStaff} cs
         join ${users} u on u.id = cs.user_id
@@ -98,6 +100,7 @@ export async function GET(request: Request) {
     ownerName: r.ownerName,
     ownerDiscordId: r.ownerDiscordId,
     ownerEmail: r.ownerEmail,
+    listingOnly: r.listingOnly,
   }));
 
   // THE OWNER'S COPY OF THE SAME LIST. The digest tells the operator a clan stalled; this tells the

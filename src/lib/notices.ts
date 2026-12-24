@@ -13,6 +13,7 @@ import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { clanStaff, clans, eventCohosts, platformNoticeReads, platformNotices, userNotices, users } from '@/db/schema';
 import { apexDomain } from '@/lib/clanContext';
+import { RECRUIT_ASK_NOTICE_KIND, RECRUIT_ASK_PATH } from '@/lib/clanListingStart';
 import { sharedBotToken } from '@/lib/discord-roles';
 import { log } from '@/lib/logger';
 import {
@@ -94,11 +95,17 @@ async function personalNoticesFor(userId: number): Promise<NoticeView[]> {
         .where(inArray(eventCohosts.id, inviteIds))
     : [];
   const inviteHref = new Map(invites.map((i) => [i.id, `${clanPathOf(i, '/admin/people')}#cohost-invites`]));
+  // "X asked to join your clan" (lib/recruit) opens that clan's Joining page.
+  const askIds = rows.flatMap((r) => (r.kind === RECRUIT_ASK_NOTICE_KIND && r.refId != null ? [r.refId] : []));
+  const askClans = askIds.length
+    ? await db.select({ id: clans.id, slug: clans.slug, kind: clans.kind }).from(clans).where(inArray(clans.id, askIds))
+    : [];
+  const askHref = new Map(askClans.map((c) => [c.id, clanPathOf(c, RECRUIT_ASK_PATH)]));
   return rows.filter((r) => recording || r.kind !== LIVE_FOLLOW_NOTICE_KIND).map((r) => ({
     id: PERSONAL_BASE - r.id,
     title: r.title,
     body: r.body,
-    linkUrl: r.kind === COHOST_INVITE_NOTICE_KIND ? (inviteHref.get(r.refId ?? -1) ?? null) : r.kind === CLIP_STORAGE_NOTICE_KIND ? CLIP_STORAGE_HREF : r.kind === LIVE_FOLLOW_NOTICE_KIND ? LIVE_FOLLOW_HREF : '/settings/characters#claims',
+    linkUrl: r.kind === RECRUIT_ASK_NOTICE_KIND ? (askHref.get(r.refId ?? -1) ?? null) : r.kind === COHOST_INVITE_NOTICE_KIND ? (inviteHref.get(r.refId ?? -1) ?? null) : r.kind === CLIP_STORAGE_NOTICE_KIND ? CLIP_STORAGE_HREF : r.kind === LIVE_FOLLOW_NOTICE_KIND ? LIVE_FOLLOW_HREF : '/settings/characters#claims',
     linkLabel: 'Open',
     level: 'info' as const,
     createdAt: r.createdAt,
