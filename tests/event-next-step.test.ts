@@ -40,6 +40,11 @@ test('an individual board never asks for teams', () => {
   assert.equal(s.action.kind, 'start');
 });
 
+test('an individual board with people signed up and nobody seated offers to seat them', () => {
+  const s = nextStep({ ...base, individual: true, placement: 'solo', teamCount: 0, assignedPlayers: 0, signupCount: 4 });
+  assert.match(JSON.stringify(s), /Team everyone up/);
+});
+
 test('running: flagged proofs come first, otherwise nothing needs you', () => {
   assert.equal(nextStep({ ...base, stage: 'run', flaggedProofs: 2 }).title, 'Check 2 proofs');
   assert.equal(nextStep({ ...base, stage: 'run' }).title, 'It’s running');

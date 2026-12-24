@@ -30,7 +30,7 @@ import { mayChangeStaffHide } from '@/lib/raceHideAheadDb';
 import { tilesForViewer } from '@/lib/tilesForViewer';
 import { notifyBoardRevealed, notifyEventForceEnd, notifyEventStart } from '@/lib/discord';
 import { emptyTeamCount, getEventStartReadiness, eventBoardSummary, drawStartProof } from '@/lib/eventLifecycle';
-import { describeStartBlockers } from '@/lib/eventReadiness';
+import { describeStartBlockers, type StartBlockerCode } from '@/lib/eventReadiness';
 import { autoGeneratePayoutsOnEnd } from '@/lib/payouts';
 import { writePlayerEventFacts } from '@/lib/playerEventFacts';
 import { buildDraftBalance, bestBalancingSwap, projectedSpreadPct } from '@/lib/draftBalance';
@@ -321,24 +321,7 @@ export async function PATCH(
     // deliberately in this soft lane rather than the hard 400 it used to be — a ladder that cycles
     // monthly is meant to run until it's ended.
     if (body.force !== true) {
-      const [readiness, emptyTeams, [blank]] = await Promise.all([
-        getEventStartReadiness(event.id, event.draftStatus, placementOf(event)),
-        emptyTeamCount(event.id),
-        db
-          .select({ n: count() })
-          .from(tiles)
-          .where(and(eventBoardTiles(event.id), not(writtenTile))),
-      ]);
-      const blockers = [
-        ...readiness.blockers,
-        ...(event.endDate ? [] : ['no-end-date' as const]),
-        // A team nobody is on cannot score, and on a clan-v-clan it is usually the visiting clan's
-        // side left unfilled. Soft, like the missing end date: prompted once, overridable, and never
-        // allowed to hold a start that the clock reached on its own.
-        ...(emptyTeams > 0 ? ['empty-teams' as const] : []),
-        // Untouched "Tile N" placeholders (lib/writtenTiles). Soft for the same reasons.
-        ...(blank.n > 0 ? ['blank-tiles' as const] : []),
-      ];
+      const blockers = await startBlockersOf(event);
       if (blockers.length > 0) {
         return NextResponse.json(
           {
@@ -897,6 +880,19 @@ export async function PATCH(
   }
   const finalStart = 'startDate' in body ? (body.startDate as string | null) : existing.startDate;
   const finalEnd = 'endDate' in body ? (body.endDate as string | null) : existing.endDate;
+  // A start that is already here starts the event the moment it is saved, so it answers to the same
+  // check as Start now. Without it, a half-made draft or a board with no teams went live from Settings.
+  const nowMs = Date.now();
+  const startedAt = (iso: string | null | undefined) => (parseStamp(iso) ?? Infinity) <= nowMs;
+  if ('startDate' in body && startedAt(finalStart) && !startedAt(existing.startDate) && !existing.forceEndedAt && body.force !== true) {
+    const blockers = await startBlockersOf({ ...existing, startDate: finalStart, endDate: finalEnd });
+    if (blockers.length > 0) {
+      return NextResponse.json(
+        { error: `Check this before starting: ${describeStartBlockers(blockers)}.`, blockers },
+        { status: 409 },
+      );
+    }
+  }
   const finalTilesRevealAt = 'tilesRevealAt' in body
     ? (body.tilesRevealAt as string | null)
     : existing.tilesRevealAt;
@@ -1021,6 +1017,28 @@ export async function PATCH(
   }
 
   return NextResponse.json(updated);
+}
+
+/** What to look at before this event goes live: what stops it, and what is only worth a second look. */
+async function startBlockersOf(event: typeof events.$inferSelect): Promise<StartBlockerCode[]> {
+  const [readiness, emptyTeams, [blank]] = await Promise.all([
+    getEventStartReadiness(event.id, event.draftStatus, placementOf(event)),
+    emptyTeamCount(event.id),
+    db
+      .select({ n: count() })
+      .from(tiles)
+      .where(and(eventBoardTiles(event.id), not(writtenTile))),
+  ]);
+  return [
+    ...readiness.blockers,
+    ...(event.endDate ? [] : ['no-end-date' as const]),
+    // A team nobody is on cannot score, and on a clan-v-clan it is usually the visiting clan's
+    // side left unfilled. Soft, like the missing end date: prompted once, overridable, and never
+    // allowed to hold a start that the clock reached on its own.
+    ...(emptyTeams > 0 ? ['empty-teams' as const] : []),
+    // Untouched "Tile N" placeholders (lib/writtenTiles). Soft for the same reasons.
+    ...(blank.n > 0 ? ['blank-tiles' as const] : []),
+  ];
 }
 
 // DELETE /api/events/[eventId] — permanently removes an event and everything it owns

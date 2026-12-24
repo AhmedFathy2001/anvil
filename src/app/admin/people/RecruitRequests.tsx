@@ -80,6 +80,11 @@ export default function RecruitRequests({
                 <span className="text-[14.5px] font-semibold">{r.rsn}</span>
               )}
               {r.typeLabel && <span className="rounded-md bg-[#3d7fd633] px-2 py-px text-[11.5px] text-[#8fc0ff]">{r.typeLabel}</span>}
+              {r.unproven && (
+                <span className="rounded-md bg-yellow-500/15 px-2 py-px text-[11.5px] text-yellow-300" title="They typed the name and asked staff to vouch for it. The plugin or an XP check has not confirmed it.">
+                  Not confirmed as theirs yet
+                </span>
+              )}
               <span className="text-[12px] text-text-dim">
                 asked {ago(r.askedAt)}, {r.clansNow === 0 ? 'no clan now' : r.clansNow === 1 ? 'in 1 other clan' : `in ${r.clansNow} other clans`}
               </span>

@@ -6,6 +6,8 @@ import Input from '@/components/Input';
 import { clanFetch } from '@/lib/clanFetch';
 import { useDialog } from '@/components/Confirm';
 import { atLeast } from '@/lib/clanRoles';
+import CopyLinkButton from '@/components/CopyLinkButton';
+import type { OpenStaffInvite } from '@/lib/eventStaffInvites';
 
 // Admin-only panel (Overview tab) for granting board-scoped jobs on THIS event: authoring its
 // tiles, or running its money (sign-up fees + payouts). Adding a plain member auto-provisions the
@@ -44,6 +46,8 @@ const JOB = {
 export default function EventEditorsPanel({ eventId }: { eventId: number }) {
   const [editors, setEditors] = useState<EditorRow[]>([]);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [invites, setInvites] = useState<OpenStaffInvite[]>([]);
+  const [linkBusy, setLinkBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const { confirm } = useDialog();
@@ -59,6 +63,7 @@ export default function EventEditorsPanel({ eventId }: { eventId: number }) {
         const d = await res.json();
         setEditors(d.editors ?? []);
         setCandidates(d.candidates ?? []);
+        setInvites(d.invites ?? []);
       }
     } finally {
       setLoading(false);
@@ -105,6 +110,23 @@ export default function EventEditorsPanel({ eventId }: { eventId: number }) {
       }
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function changeLinks(init: { method: 'POST' | 'DELETE'; id?: number }) {
+    setLinkBusy(true);
+    setError('');
+    try {
+      const res = await clanFetch(`/api/events/${eventId}/editors/invites${init.id != null ? `?id=${init.id}` : ''}`, {
+        method: init.method,
+        headers: { 'Content-Type': 'application/json' },
+        body: init.method === 'POST' ? JSON.stringify({ role: job }) : undefined,
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) setInvites(d.invites ?? []);
+      else setError(d.error || 'Could not change that link.');
+    } finally {
+      setLinkBusy(false);
     }
   }
 
@@ -235,8 +257,46 @@ export default function EventEditorsPanel({ eventId }: { eventId: number }) {
             </ul>
           )}
           {query.trim() && matches.length === 0 && (
-            <p className="mt-2 text-xs text-text-muted">No matching people.</p>
+            <p className="mt-2 text-xs text-text-muted">Nobody in your clan by that name. For someone from outside it, make a link below.</p>
           )}
+
+          <div className="mt-5 border-t border-card-border/50 pt-4">
+            <p className="text-sm font-medium">Someone from outside your clan</p>
+            <p className="mt-0.5 text-xs text-text-muted">
+              Make a link and send it to them. Whoever opens it first gets the job, so send it to one person. It works once, for a week.
+            </p>
+            {invites.length > 0 && (
+              <ul className="mt-3 divide-y divide-card-border/50">
+                {invites.map((i) => (
+                  <li key={i.id} className="flex flex-wrap items-center gap-2 py-2">
+                    <span className="min-w-0 flex-1 text-sm">
+                      {JOB[i.role].label}
+                      <span className="block text-xs text-text-muted" suppressHydrationWarning>
+                        Not used yet, good until {new Date(i.expiresAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                      </span>
+                    </span>
+                    <CopyLinkButton path={i.path} noClan />
+                    <button
+                      type="button"
+                      onClick={() => void changeLinks({ method: 'DELETE', id: i.id })}
+                      disabled={linkBusy}
+                      className="min-h-9 rounded-lg border border-card-border px-3 text-xs text-text-muted hover:text-foreground disabled:opacity-50"
+                    >
+                      Turn off
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button
+              type="button"
+              onClick={() => void changeLinks({ method: 'POST' })}
+              disabled={linkBusy}
+              className="mt-3 min-h-9 rounded-lg border border-gold/30 bg-gold/10 px-3 text-xs font-semibold text-gold hover:bg-gold/20 disabled:opacity-50"
+            >
+              Make a {JOB[job].label.toLowerCase()} link
+            </button>
+          </div>
           {error && <p className="mt-2 text-xs text-red-400">{error}</p>}
         </>
       )}

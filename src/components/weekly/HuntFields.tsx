@@ -691,7 +691,7 @@ function HuntPrizesField({ places, onChange }: { places: number[]; onChange: (ne
               <span className="w-8 font-semibold text-gold">{ORDINALS[i] ?? `${i + 1}th`}</span>
               <Input
                 type="text"
-                inputMode="numeric"
+                inputMode="text"
                 value={gp ? String(gp) : ''}
                 onChange={(e) => onChange(places.map((p, j) => (j === i ? (parseGpInput(e.target.value) ?? 0) : p)))}
                 placeholder="e.g. 10m"

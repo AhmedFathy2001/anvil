@@ -12,6 +12,7 @@ import { personOf } from '@/lib/roster';
 import { getPeopleWithCharacters } from '@/lib/identity';
 import { grantEventEditor, revokeEventEditor, type BoardRole } from '@/lib/eventEditors';
 import { STAFF_HIDE_GRANT_ERROR, editorGrantBlocked } from '@/lib/raceHideAheadDb';
+import { openStaffInvites } from '@/lib/eventStaffInvites';
 import { refusePractice } from '@/lib/practiceGuard';
 
 // Board-scoped staff grants for one event. Admin-only — this hands out authoring or money access.
@@ -77,7 +78,7 @@ export async function GET(
     }))
     .sort((a, b) => (a.displayName ?? '').localeCompare(b.displayName ?? ''));
 
-  return NextResponse.json({ editors: grants, candidates });
+  return NextResponse.json({ editors: grants, candidates, invites: await openStaffInvites(eId) });
 }
 
 export async function POST(

@@ -1,4 +1,5 @@
 import { clanRunsFund, fundConfigured } from '@/lib/clanFund';
+import OpenAtTop from "@/components/OpenAtTop";
 import type { Metadata, Viewport } from "next";
 import { supporterForUser } from '@/lib/supporter';
 import { provenClan, provenPath } from '@/lib/requestHeaderProof';
@@ -320,7 +321,7 @@ export default async function RootLayout({
   const foldOpen = (await cookies()).get('anvil_rail_anvil')?.value === 'open';
 
   return (
-    <html lang="en">
+    <html lang="en" data-scroll-behavior="smooth">
       <head>
         {/* Moving between clans loads a new document. Hold its first paint until the rail is there, so
             the old page stays up instead of a frame with no menu (globals.css @view-transition). */}
@@ -413,6 +414,7 @@ export default async function RootLayout({
         </DialogProvider>
         </NavProgressProvider>
         </ClanPrefixProvider>
+        <OpenAtTop />
       </body>
     </html>
   );

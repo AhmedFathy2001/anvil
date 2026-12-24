@@ -469,11 +469,15 @@ export async function placeUnassignedPlayers(
   eventId: number,
   placement: 'one_team' | 'individual',
   slotMode: SlotMode = 'per-person',
+  /** Only these participants; the whole pool without it. */
+  onlyIds?: readonly number[],
 ): Promise<{ placed: number; teamsCreated: number }> {
-  const pool = await db
-    .select()
-    .from(eventParticipants)
-    .where(and(eq(eventParticipants.eventId, eventId), isNull(eventParticipants.teamId)));
+  const waiting = and(
+    eq(eventParticipants.eventId, eventId),
+    isNull(eventParticipants.teamId),
+    onlyIds ? inArray(eventParticipants.id, [...onlyIds]) : undefined,
+  );
+  const pool = await db.select().from(eventParticipants).where(waiting);
   if (pool.length === 0) return { placed: 0, teamsCreated: 0 };
 
   let teamsCreated = 0;
@@ -486,7 +490,7 @@ export async function placeUnassignedPlayers(
     await db
       .update(eventParticipants)
       .set({ teamId, pickedAt })
-      .where(and(eq(eventParticipants.eventId, eventId), isNull(eventParticipants.teamId)));
+      .where(waiting);
     captureStartingStatsSoon(eventId, pool.map((p) => p.id));
     return { placed: pool.length, teamsCreated };
   }
@@ -541,11 +545,17 @@ export async function placePoolAuto(
   eventId: number,
   teamCount: number | null,
   slotMode: SlotMode = 'per-person',
+  /** Only these participants; the whole pool without it. */
+  onlyIds?: readonly number[],
 ): Promise<{ placed: number; teamsCreated: number }> {
   const pool = await db
     .select()
     .from(eventParticipants)
-    .where(and(eq(eventParticipants.eventId, eventId), isNull(eventParticipants.teamId)))
+    .where(and(
+      eq(eventParticipants.eventId, eventId),
+      isNull(eventParticipants.teamId),
+      onlyIds ? inArray(eventParticipants.id, [...onlyIds]) : undefined,
+    ))
     .orderBy(eventParticipants.id);
   if (pool.length === 0) return { placed: 0, teamsCreated: 0 };
   const asAccount = (p: Participant) => ({ clanMemberId: p.clanMemberId, rsn: p.name, playerId: p.id });

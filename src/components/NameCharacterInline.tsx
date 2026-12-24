@@ -41,7 +41,10 @@ export default function NameCharacterInline({
   applyLabel,
   ways,
   inviteToken,
+  onLinked,
 }: {
+  /** The character became theirs (or staff were asked to vouch), for a screen that loads its own data. */
+  onLinked?: () => void;
   /** Which ways to confirm are offered, in order. Default: all three. */
   ways?: Via[];
   /** A team's invite in the address, sent with a vouch request so the clan it belongs to can be named. */
@@ -111,13 +114,14 @@ export default function NameCharacterInline({
           const mine = d.alreadyIn || (d.options ?? []).some((o) => o.rsn.toLowerCase() === done.rsn.toLowerCase());
           if (mine) {
             setSeated(true);
+            onLinked?.();
             router.refresh();
           }
         })
         .catch(() => {});
     }, 5000);
     return () => clearInterval(id);
-  }, [done, seated, slug, router]);
+  }, [done, seated, slug, router, onLinked]);
 
   async function go(chosen: Via = via) {
     setError(null);
@@ -149,6 +153,7 @@ export default function NameCharacterInline({
           if (back) rememberContinue(WAITING_ON_STAFF, back);
         }
         setDone({ via: 'staff', rsn: name, onRoster: false, requested });
+        onLinked?.();
         router.refresh();
         return;
       }

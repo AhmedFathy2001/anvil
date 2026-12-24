@@ -1,7 +1,7 @@
 import { db } from '@/db';
 import { events, eventParticipants, teams } from '@/db/schema';
 import { eq } from 'drizzle-orm';
-import { getTeamForPick } from '@/lib/draft';
+import { draftTurnOrder, getTeamForPick } from '@/lib/draft';
 import {
   bestBalancingSwap,
   buildDraftBalance,
@@ -95,12 +95,7 @@ export async function buildDraftControl(clanId: number, eventId: number): Promis
     buildDraftBalance(clanId, eventId),
   ]);
 
-  const existing = new Set(eventTeams.map((t) => t.id));
-  const savedOrder: number[] = (event.draftOrder ? JSON.parse(event.draftOrder) : []).filter((id: number) =>
-    existing.has(id),
-  );
-  const ordered = new Set(savedOrder);
-  const teamOrder = [...savedOrder, ...eventTeams.filter((t) => !ordered.has(t.id)).map((t) => t.id)];
+  const teamOrder = draftTurnOrder(event.draftOrder, eventTeams.map((t) => t.id), event.draftStatus);
 
   // Turns taken = distinct pick numbers (a multi-account person is one pick).
   const pickNumbers = new Set<number>();

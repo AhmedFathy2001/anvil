@@ -8,6 +8,28 @@
  *   ...
  */
 
+/**
+ * The teams in picking order, from the saved order and the teams the event has now.
+ *
+ * Before the draft, a team made after the order was saved goes on the end. WHILE IT RUNS the saved
+ * order is the order: a co-host's team can still arrive, and adding it moved every turn after it, so
+ * the page said one team was picking and the server would only take a pick from another. That team
+ * brings its own players, so it stays out of the draft.
+ */
+export function draftTurnOrder(savedOrder: string | null | undefined, teamIds: readonly number[], draftStatus: string): number[] {
+  let saved: unknown = [];
+  try {
+    saved = savedOrder ? JSON.parse(savedOrder) : [];
+  } catch {
+    saved = [];
+  }
+  const exists = new Set(teamIds);
+  const kept = (Array.isArray(saved) ? saved : []).filter((id): id is number => typeof id === 'number' && exists.has(id));
+  if (kept.length > 0 && (draftStatus === 'active' || draftStatus === 'paused')) return kept;
+  const placed = new Set(kept);
+  return [...kept, ...teamIds.filter((id) => !placed.has(id))];
+}
+
 /** Return the team ID whose turn it is for a given 0-based pick number. */
 export function getTeamForPick(teamOrder: number[], pickNumber: number): number {
   const numTeams = teamOrder.length;

@@ -101,7 +101,7 @@ export default function ClaimRequestsClient({
           const busy = busyId === r.id;
           return (
             <div key={r.id} className="rounded-xl border border-card-border bg-card-bg p-4">
-              <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
                 <div className="flex min-w-0 flex-1 items-start gap-3">
                   {r.requester.avatarUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -126,7 +126,7 @@ export default function ClaimRequestsClient({
                     </div>
                   </div>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                   <button
                     onClick={() => act(r.id, 'reject')}
                     disabled={busy}

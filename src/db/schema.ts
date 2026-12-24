@@ -1975,6 +1975,28 @@ export const eventEditors = pgTable('event_editors', {
   index('event_editors_user_idx').on(table.userId),
 ]);
 
+/**
+ * A link that hands ONE board job (event_editors) to whoever the admin sends it to, for a helper who is
+ * not in this clan. The people picker only offers the clan's own people, on purpose: an admin must not
+ * browse everyone on Anvil. Used once, good for a week, and can be turned off (lib/eventStaffInvites).
+ */
+export const eventStaffInvites = pgTable('event_staff_invites', {
+  id: serial('id').primaryKey(),
+  token: text('token').notNull(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  // The job, as event_editors.role: 'editor' | 'treasurer'.
+  role: text('role').notNull(),
+  expiresAt: text('expires_at').notNull(),
+  usedAt: text('used_at'),
+  usedByUserId: integer('used_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  revokedAt: text('revoked_at'),
+  createdByUserId: integer('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  uniqueIndex('event_staff_invites_token_unique').on(table.token),
+  index('event_staff_invites_event_idx').on(table.eventId),
+]);
+
 export const weeklyCompetitions = pgTable('weekly_competitions', {
   id: serial('id').primaryKey(),
   // The clan that owns this row. Added by the multi-clan conversion; every query on this table

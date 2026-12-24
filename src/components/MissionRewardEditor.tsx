@@ -108,7 +108,7 @@ export default function MissionRewardEditor({
             <span className="w-12">Prize</span>
             <Input
               type="text"
-              inputMode="numeric"
+              inputMode="text"
               value={place.gp ? String(place.gp) : ''}
               onChange={(e) => setPlace(i, { gp: parseGpInput(e.target.value) ?? 0 })}
               placeholder="e.g. 50m"

@@ -7,7 +7,7 @@ import { eq, and, inArray } from 'drizzle-orm';
 import { verifyAdmin, verifyAdminOrModerator, verifyCaptain, verifyUser } from '@/lib/auth';
 import { staffedTeamIds } from '@/lib/teamStaff';
 import { seatEventCaptains } from '@/lib/teamCaptain';
-import { getTeamForPick, getRoundForPick, getPickInRound, countPicksTaken } from '@/lib/draft';
+import { draftTurnOrder, getTeamForPick, getRoundForPick, getPickInRound, countPicksTaken } from '@/lib/draft';
 import { parseEventRules } from '@/lib/eventRules';
 import { parseStamp } from '@/lib/dbTime';
 import { buildDraftBalance, dynamicNextTeam, picksTakenByTeam } from '@/lib/draftBalance';
@@ -95,15 +95,8 @@ export async function GET(
   // with the team set: teams added or recreated after the order was last saved show up in the
   // preview and get a slot at draft start instead of silently vanishing. `set-order` still
   // persists an explicit arrangement when the admin saves one.
-  const existingTeamIds = new Set(eventTeams.map((t) => t.id));
-  const savedOrder: number[] = (event.draftOrder ? JSON.parse(event.draftOrder) : []).filter(
-    (tid: number) => existingTeamIds.has(tid),
-  );
-  const orderedSet = new Set(savedOrder);
-  const teamOrder: number[] = [
-    ...savedOrder,
-    ...eventTeams.filter((t) => !orderedSet.has(t.id)).map((t) => t.id),
-  ];
+  // Once the draft runs the saved order is final (lib/draft draftTurnOrder), as the pick route reads it.
+  const teamOrder = draftTurnOrder(event.draftOrder, eventTeams.map((t) => t.id), event.draftStatus);
   const pickedPlayers = eventPlayers.filter((p) => p.teamId !== null);
   // Turns taken (not player rows): a multi-account person is one pick sharing one pickNumber, so the
   // clock advances once per person. Equals pickedPlayers.length for single-account events.
@@ -253,14 +246,7 @@ export async function POST(
       // Reconcile the saved order against the current teams: drop any deleted teams and append any
       // that aren't placed yet (created/recreated after the order was last saved). Self-healing, so
       // a stale order never blocks the start — the reconciled order is what we persist and run.
-      const existingTeamIds = new Set(eventTeams.map((t) => t.id));
-      const savedOrder: number[] = event.draftOrder ? JSON.parse(event.draftOrder) : [];
-      const cleaned = savedOrder.filter((tid) => existingTeamIds.has(tid));
-      const placed = new Set(cleaned);
-      const draftTeamOrder: number[] = [
-        ...cleaned,
-        ...eventTeams.filter((t) => !placed.has(t.id)).map((t) => t.id),
-      ];
+      const draftTeamOrder = draftTurnOrder(event.draftOrder, eventTeams.map((t) => t.id), event.draftStatus);
 
       // Last chance to take the captains out of the pool: seating them happens when they're named,
       // but that can fail at the time (RSN not verified yet) and nothing retried it — so a captain

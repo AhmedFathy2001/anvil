@@ -1148,7 +1148,7 @@ function PaymentReportSection({
       </div>
 
       <div className="rounded-lg bg-blue-500/10 border border-blue-500/25 p-3 text-xs text-blue-300">
-        <strong className="font-semibold text-blue-200">How to pay:</strong> trade {fee.amount.toLocaleString()} gp in-game to
+        <strong className="font-semibold text-blue-200">How to pay:</strong> trade {fee.amount.toLocaleString()} gp in-game to{' '}
         {creator ? 'the host or one of their staff' : 'one of the clan staff'} below. Then pick who you paid here — it&apos;s your proof if anyone asks later.
       </div>
 

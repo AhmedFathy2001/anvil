@@ -135,7 +135,7 @@ export default function RecordDonationForm({ pot, roster, onDone }: { pot: Prize
               <span className="min-w-0 flex-1 truncate text-sm text-gold">{seat.rsn}</span>
               <Input
                 type="text"
-                inputMode="numeric"
+                inputMode="text"
                 value={shares[seat.id] ?? ''}
                 onChange={(e) => setShares((prev) => ({ ...prev, [seat.id]: e.target.value }))}
                 placeholder="50m"
@@ -160,7 +160,7 @@ export default function RecordDonationForm({ pot, roster, onDone }: { pot: Prize
           <span>Chipped in together?</span>
           <Input
             type="text"
-            inputMode="numeric"
+            inputMode="text"
             value={donationTotal}
             onChange={(e) => setDonationTotal(e.target.value)}
             placeholder="total, e.g. 100m"
