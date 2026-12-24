@@ -966,11 +966,13 @@ function rushLootFrom(config: HuntConfig, source: string | null, seen: Record<st
  * A drop checked before it is kept. With its items: anything the target cannot drop (lib/bossRush
  * rushTargetDropIds) is left out, and a drop left with nothing is not kept at all. Without them (an
  * older plugin), or at a target the data has no table for, it cannot be checked item by item: said so.
- * Worth `reviewGp` or more (priced here, never by the client when it sent items): a screenshot is
- * asked for, and with staff confirming drops it waits for them. An unchecked drop waits at a fifth of that.
+ * An item with no price makes it unchecked too. Worth `reviewGp` or more (our price or the client's
+ * total, whichever is more): a screenshot is asked for. With staff confirming drops, a big drop or an
+ * unchecked one waits for them.
  */
 function checkRushHaul(
-  config: HuntConfig & { rush: RushRules },
+  config: HuntConfig,
+  rules: RushRules,
   target: string,
   fact: RushLootFact,
   price: (id: number) => number | undefined,
@@ -982,12 +984,17 @@ function checkRushHaul(
   const reasons: string[] = [];
   const off = sent && items ? sent.length - items.length : 0;
   if (off > 0) reasons.push(`${off} ${off === 1 ? 'item' : 'items'} ${target} does not drop left out`);
-  const checked = !!items && !!table;
-  if (!checked) reasons.push(sent ? `no drop table for ${target}: items not checked` : 'older plugin: only its own total');
-  const worth = rushHaulGp({ ...config.rush.loot, on: true, mode: 'all' }, { gp: fact.gp, items }, price);
-  const review = config.rush.loot.reviewGp;
-  const big = worth >= review;
-  const hold = config.confirm === 'staff' && (big || (!checked && worth >= review / 5));
+  // Every kept item priced, or it cannot be judged on our numbers: unchecked, like a drop with no items.
+  const unpriced = (items ?? []).filter(([id]) => !((price(id) ?? 0) > 0)).length;
+  const checked = !!items && !!table && unpriced === 0;
+  if (!items) reasons.push('older plugin: only its own total');
+  else if (!table) reasons.push(`no drop table for ${target}: items not checked`);
+  else if (unpriced > 0) reasons.push(`${unpriced} ${unpriced === 1 ? 'item has' : 'items have'} no price`);
+  const worth = rushHaulGp({ ...rules.loot, on: true, mode: 'all' }, { gp: fact.gp, items }, price);
+  // Big on our price or on the client's own total, whichever is more.
+  const big = Math.max(worth, Math.min(MAX_HAUL_GP, fact.gp)) >= rules.loot.reviewGp;
+  // With staff confirming drops: a big one waits, and so does any drop we could not check.
+  const hold = config.confirm === 'staff' && (big || !checked);
   if (big) reasons.push(`worth ${gpShort(worth)}`);
   return { items, status: hold ? 'review' : 'counted', reason: hold || off > 0 || !checked ? reasons.join('; ') : null, proof: big || hold, worth };
 }
@@ -1037,7 +1044,8 @@ export async function creditRushLoot(
       if (!from) continue;
       const { target, raidAt } = from;
       hit.add(index);
-      const check = checkRushHaul(config, target, fact, price);
+      if (!isRush(config)) continue;
+      const check = checkRushHaul(config, config.rush, target, fact, price);
       if (!check) continue;
       const cap = await rateLimitByKey('rush-loot', String(seat.id), RUSH_LOOT_LIMIT);
       if (!cap.ok) {
@@ -1645,7 +1653,8 @@ export async function rushLootRowsOf(competitionId: number, config: HuntConfig):
     .from(rushLoot)
     .innerJoin(weeklyParticipants, eq(weeklyParticipants.id, rushLoot.participantId))
     .where(eq(rushLoot.competitionId, competitionId))
-    .orderBy(desc(rushLoot.id))
+    // What waits for staff first, so the cap never hides it; then what scores; what was taken out last.
+    .orderBy(sql`case when ${rushLoot.removedAt} is null and ${rushLoot.status} = 'review' then 0 when ${rushLoot.removedAt} is null then 1 else 2 end`, desc(rushLoot.id))
     .limit(500);
   const out = rows.map(({ l, rsn }): RushLootRow => ({
     id: l.id,
@@ -1660,8 +1669,7 @@ export async function rushLootRowsOf(competitionId: number, config: HuntConfig):
     screenshotUrl: l.screenshotUrl && l.screenshotUrl !== EXPIRED_PROOF_URL ? l.screenshotUrl : null,
     decided: l.decidedAt != null,
   }));
-  const rank = (r: RushLootRow) => (r.removedAt ? 2 : r.status === 'review' ? 0 : 1);
-  return out.sort((a, b) => rank(a) - rank(b));
+  return out;
 }
 
 /**
