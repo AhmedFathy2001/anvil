@@ -13,7 +13,7 @@ export function utcWords(ms: number): string {
 }
 
 export interface HuntStampInput {
-  kind: 'drop' | 'death' | 'kill';
+  kind: 'drop' | 'death' | 'kill' | 'loot';
   /** Kills: the target and which kill there this is (1, 25, 50…). */
   killNumber?: number;
   /** The competition's title. */
@@ -41,7 +41,10 @@ export function huntStampModel(i: HuntStampInput): StampModel {
   const heading = i.rush ? 'BOSS RUSH' : 'ITEM HUNT';
   const drop = i.kind === 'drop';
   const kill = i.kind === 'kill';
-  const detail = kill
+  const loot = i.kind === 'loot';
+  const detail = loot
+    ? `${i.item ?? 'Loot'}${i.source ? ` from ${i.source}` : ''}`
+    : kill
     ? `${i.source ?? 'Kill'} kill ${i.killNumber ?? ''}`.trim()
     : drop
       ? `${i.item ?? 'A drop'}${(i.quantity ?? 1) > 1 ? ` x${i.quantity}` : ''}`
@@ -52,12 +55,12 @@ export function huntStampModel(i: HuntStampInput): StampModel {
   meta.push(`Stamped: ${utcWords(i.stampedAt)} UTC`);
   const hash = i.sha256 ? `, sha256 ${i.sha256.slice(0, 12)}` : '';
   return {
-    title: `${heading} ${kill ? 'KILL' : drop ? 'DROP' : 'DEATH'}`,
+    title: `${heading} ${loot ? 'LOOT' : kill ? 'KILL' : drop ? 'DROP' : 'DEATH'}`,
     detail,
     meta,
     lines: [],
     anvil: [],
-    footer: `${kill ? 'Kill proof' : drop ? 'Drop' : 'Death'} #${i.id}${hash}, stamped by Anvil`,
+    footer: `${loot ? 'Loot' : kill ? 'Kill proof' : drop ? 'Drop' : 'Death'} #${i.id}${hash}, stamped by Anvil`,
     split: i.split,
   };
 }

@@ -1250,6 +1250,13 @@ export function RushFields({
                 <GpInput gp={loot.gpPerPoint} onChange={(v) => setLoot({ gpPerPoint: v })} className="w-28" label="Loot gp per point" />
                 <span className="text-text-muted">of loot</span>
               </span>
+              {loot.mode !== 'uniques' && (
+                <span className="flex items-center gap-2">
+                  <span className="text-foreground/70">Screenshot at</span>
+                  <GpInput gp={loot.reviewGp} onChange={(v) => setLoot({ reviewGp: v })} className="w-28" label="A drop worth this much asks for a screenshot" />
+                  <span className="text-text-muted">or more</span>
+                </span>
+              )}
               {loot.mode === 'floor' && (
                 <span className="flex items-center gap-2">
                   <span className="text-foreground/70">stacks of</span>
@@ -1264,7 +1271,7 @@ export function RushFields({
             <p className="text-xs text-text-muted">
               {loot.mode === 'uniques'
                 ? 'Give a pet or an untradeable item its gp in the drop list, or it scores nothing.'
-                : 'Counts from when it is turned on, with the plugin running. A raid counts its chest; player kills and loot keys never count.'}
+                : 'Counts from when it is turned on, with the plugin running, at a target with a counted kill: a raid counts its chest after a counted completion. Items a target cannot drop are left out. A drop at the screenshot amount comes with one, and waits for staff when staff confirm drops.'}
             </p>
           </div>
         )}

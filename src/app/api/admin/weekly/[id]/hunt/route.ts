@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { verifyAdminOrModerator } from '@/lib/auth';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 import { competitionForRequest } from '@/lib/eventScope';
-import { addManualDrop, adjustRushPoints, decideHuntDrop, endHuntNow, updateHuntSettings } from '@/lib/itemHuntDb';
+import { addManualDrop, adjustRushPoints, decideHuntDrop, decideRushLoot, endHuntNow, updateHuntSettings } from '@/lib/itemHuntDb';
 
 // Staff actions on an item hunt (lib/itemHuntDb). One route, one `action`:
 //   add       "Add a drop": credit a character by hand, with a screenshot and the kill count or XP.
@@ -12,6 +12,7 @@ import { addManualDrop, adjustRushPoints, decideHuntDrop, endHuntNow, updateHunt
 //   end       "End now and post results".
 //   settings  "How it ends" and "Who confirms drops" (a Boss Rush: its scoring too).
 //   adjust    Boss Rush: add points to an entrant, or take some off, with the reason.
+//   loot      Boss Rush: approve a held loot drop, take one out, or put one back (`decision`).
 // Every one is written to the clan's audit log by the function it calls.
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
@@ -61,6 +62,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       { participantId: num(body.participantId) ?? -1, points: typeof body.points === 'number' ? body.points : NaN, note: typeof body.note === 'string' ? body.note : null },
       by,
     );
+    return result.ok ? NextResponse.json(result) : NextResponse.json({ error: result.error }, { status: 400 });
+  }
+
+  if (body.action === 'loot') {
+    const decision = body.decision === 'approve' || body.decision === 'remove' || body.decision === 'restore' ? body.decision : null;
+    if (!decision) return NextResponse.json({ error: 'Unknown decision' }, { status: 400 });
+    const result = await decideRushLoot(comp, num(body.lootId) ?? -1, decision, by, typeof body.note === 'string' ? body.note : undefined);
     return result.ok ? NextResponse.json(result) : NextResponse.json({ error: result.error }, { status: 400 });
   }
 

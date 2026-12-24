@@ -42,6 +42,11 @@ export interface RushLoot {
   floorGp: number;
   /** Loot gp per point. */
   gpPerPoint: number;
+  /**
+   * A drop worth this much or more asks the plugin for a screenshot, and with staff confirming drops
+   * waits for staff before it scores.
+   */
+  reviewGp: number;
 }
 
 export interface RushRules {
@@ -77,7 +82,7 @@ export const MAX_RUSH_TARGETS = 20;
 export const MAX_RUSH_ADJUST = 100_000;
 
 export const DEFAULT_SYNERGY: RushSynergy = { on: true, mode: 'flat', points: 1, max: 3 };
-export const DEFAULT_LOOT: RushLoot = { on: false, mode: 'all', floorGp: 50_000, gpPerPoint: 100_000 };
+export const DEFAULT_LOOT: RushLoot = { on: false, mode: 'all', floorGp: 50_000, gpPerPoint: 100_000, reviewGp: 20_000_000 };
 export const DEFAULT_RUSH: RushRules = { kcPoints: 1, kcSource: 'plugin', deaths: true, deathPoints: 1, floorZero: true, synergy: DEFAULT_SYNERGY, loot: DEFAULT_LOOT, targets: [] };
 
 export const MAX_LOOT_FLOOR = 100_000_000;
@@ -152,6 +157,7 @@ function lootFromInput(raw: unknown): RushLoot {
     mode: l.mode === 'floor' || l.mode === 'uniques' ? l.mode : 'all',
     floorGp: int(l.floorGp, 1, MAX_LOOT_FLOOR, d.floorGp),
     gpPerPoint: int(l.gpPerPoint, 1, MAX_GP_PER_POINT, d.gpPerPoint),
+    reviewGp: int(l.reviewGp, 100_000, MAX_HAUL_GP, d.reviewGp),
   };
 }
 

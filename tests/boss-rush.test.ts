@@ -83,7 +83,7 @@ test('a rush is stored with its targets, its scoring and the points the host gav
   assert.deepEqual(c.rush, {
     kcPoints: 2, kcSource: 'any', deaths: false, deathPoints: 3, floorZero: false,
     synergy: { on: true, mode: 'flat', points: 1, max: 3 },
-    loot: { on: false, mode: 'all', floorGp: 50_000, gpPerPoint: 100_000 },
+    loot: { on: false, mode: 'all', floorGp: 50_000, gpPerPoint: 100_000, reviewGp: 20_000_000 },
     targets: ['Vorkath', 'Zulrah', 'Tormented Demon', 'Theatre of Blood: Entry Mode'],
   });
   // It always runs to its date; a duplicate drop scores once when asked.
@@ -441,7 +441,7 @@ test('loot is off unless the host turns it on, and its numbers are kept in bound
   assert.deepEqual(rushFromInput({}).loot, DEFAULT_LOOT);
   assert.equal(DEFAULT_LOOT.on, false);
   const l = rushFromInput({ loot: { on: true, mode: 'floor', floorGp: -5, gpPerPoint: 0 } }).loot;
-  assert.deepEqual(l, { on: true, mode: 'floor', floorGp: 1, gpPerPoint: 1 });
+  assert.deepEqual(l, { on: true, mode: 'floor', floorGp: 1, gpPerPoint: 1, reviewGp: 20_000_000 });
   assert.equal(rushFromInput({ loot: { on: true, mode: 'nonsense' } }).loot.mode, 'all');
 });
 

@@ -12,6 +12,7 @@
 // Server only: the datasets are too big to ship to a page.
 
 import npcDrops from '@/data/npcDrops.json';
+import raidRewards from '@/data/raidRewards.json';
 import { raidOfTarget } from '@/lib/bossRushRules';
 import { clogMinorIds, pageUniques } from '@/lib/clogMinor';
 import { killsPerDrop } from '@/lib/huntRates';
@@ -101,4 +102,39 @@ export async function rushDropList(targets: string[]): Promise<{ drops: RushDrop
   }
   const drops = [...byId.values()];
   return { drops: [...drops.filter((d) => !d.pet), ...drops.filter((d) => d.pet)] };
+}
+
+/** The raid each tag's chest tables are filed under (src/data/raidRewards: every mode of a raid). */
+const RAID_REWARD_KEYS: Record<string, string[]> = {
+  cox: ['chambersOfXeric', 'chambersOfXericChallengeMode'],
+  tob: ['theatreOfBlood', 'theatreOfBloodHardMode'],
+  'tob-entry': ['theatreOfBlood', 'theatreOfBloodHardMode'],
+  toa: ['tombsOfAmascut'],
+  'toa-entry': ['tombsOfAmascut'],
+};
+const REWARDS = raidRewards as unknown as Record<string, { items: { i: number }[] }>;
+const dropIdCache = new Map<string, ReadonlySet<number> | null>();
+
+/**
+ * Every item a rush target can drop, by the repo's data: a raid's chest tables (all its modes) and a
+ * boss's wiki drop table, each with its collection-log page. Null when the data has no whole table
+ * (a chest-only activity such as Barrows or the Lunar Chests): its loot cannot be checked item by item.
+ */
+export function rushTargetDropIds(target: string): ReadonlySet<number> | null {
+  const k = target.trim().toLowerCase();
+  if (dropIdCache.has(k)) return dropIdCache.get(k) ?? null;
+  const ids = new Set<number>();
+  const raid = raidOfTarget(target);
+  for (const key of raid ? (RAID_REWARD_KEYS[raid] ?? []) : []) for (const it of REWARDS[key]?.items ?? []) ids.add(it.i);
+  if (!raid) for (const r of monsterTable(target)) ids.add(r.i);
+  // Only a whole loot table can rule an item out: a log page alone (Barrows, the Lunar Chests) lists
+  // the uniques, never the runes and the rest that drop beside them.
+  const full = ids.size > 0;
+  const key = bossKeyForName(target) ?? (raid ? RAID_PAGE_KEY[raid] : null);
+  const page = key ? bossClogPage(key) : null;
+  if (page) for (const it of clogPageItems(page)) ids.add(it.id);
+  const out = full ? ids : null;
+  if (dropIdCache.size > 500) dropIdCache.clear();
+  dropIdCache.set(k, out);
+  return out;
 }
