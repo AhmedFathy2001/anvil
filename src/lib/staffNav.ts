@@ -1,5 +1,6 @@
+import { joiningWaiting } from '@/lib/joiningWaiting';
 import { db } from '@/db';
-import { clanRoster, cofferEntries, events as eventsTable, weeklyCompetitions } from '@/db/schema';
+import { cofferEntries, events as eventsTable, weeklyCompetitions } from '@/db/schema';
 import { and, asc, count, eq, gt, isNull, ne, or, sql } from 'drizzle-orm';
 import type { UserPayload } from '@/lib/auth';
 import type { ClanContext } from '@/lib/clanContext';
@@ -7,16 +8,12 @@ import { EVENTS_ALSO } from '@/lib/railTypes';
 import type { SidebarChild, SidebarGroup, SidebarItem } from '@/lib/railTypes';
 import { redirectFor } from '@/lib/adminAccess';
 import { atLeast, holdsModeratorTier, isStaffRole } from '@/lib/clanRoles';
-import { rosterClanSeat } from '@/lib/seatScope';
 import { getSetupStatus } from '@/lib/setupStatus';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
-import { waitingCount } from '@/lib/clanTrialsDb';
 import { notPractice } from '@/lib/practiceScope';
 import { weeklyStatus } from '@/lib/weeklyStage';
 import { isFriendsHost } from '@/lib/friendEventRules';
 import { isGoalsHost } from '@/lib/goalBoardRules';
-import { pendingClaimRequests } from '@/lib/claimRequests';
-import { leftInGameCount } from '@/lib/guestRulesDb';
 import { pendingUpdateCount } from '@/lib/guides';
 import { coHostedBoardLinks } from '@/lib/coHost';
 import { getClanFeatures } from '@/lib/clanFeatures';
@@ -106,16 +103,9 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
   const can = (href: string) => redirectFor(href, access) === null;
   const isModerator = holdsModeratorTier(session);
 
-  const [provisional, claims, flaggedBoards, cofferPending, guideUpdates, setup, payer, trialsWaiting, running] = await Promise.all([
-    creator
-      ? Promise.resolve(0)
-      : db
-          .select({ c: count() })
-          .from(clanRoster)
-          .where(and(eq(clanRoster.clanId, clan.id), eq(clanRoster.provisional, 1), isNull(clanRoster.leftAt), rosterClanSeat()))
-          .then((r) => r[0]?.c ?? 0),
-    // Ownership claims, and leavers waiting under "Left in game" (lib/guestRulesDb): both are answered on Needs review.
-    creator ? Promise.resolve(0) : Promise.all([pendingClaimRequests(clan.id), leftInGameCount(clan.id)]).then(([r, left]) => r.length + left),
+  const [joining, flaggedBoards, cofferPending, guideUpdates, setup, payer, running] = await Promise.all([
+    // Everyone waiting on Joining, the same number its tab shows.
+    creator ? Promise.resolve(0) : joiningWaiting(clan.id, isModerator),
     canCheckProofs ? flaggedProofBoards(clan.id) : Promise.resolve([] as { eventId: number; count: number }[]),
     canHandleMoney && features.on('coffer')
       ? db
@@ -127,7 +117,6 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     pendingUpdateCount(clan.id),
     isAdmin ? getSetupStatus(clan.id) : Promise.resolve(null),
     !isAdmin && !creator ? canPayForPlan(clan.id, session.userId) : Promise.resolve(false),
-    isModerator && !creator ? waitingCount(clan.id) : Promise.resolve(0),
     // A moderator without authoring runs the competitions, so those are the ones listed for them.
     canManageEvents
       ? runningEvents(clan.id)
@@ -258,8 +247,8 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     label: 'Members',
     icon: '🛡️',
     sprite: 'bandos',
-    badge: provisional + claims + trialsWaiting,
-    attn: provisional + claims + trialsWaiting > 0,
+    badge: joining,
+    attn: joining > 0,
     matchPrefix: true,
     row: 'people',
     // MEMBERS: the public leaderboard first, then the roster and its jobs (app/admin/people/layout's
@@ -270,8 +259,8 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
       {
         href: '/admin/people',
         label: 'Manage members',
-        badge: provisional + claims + trialsWaiting,
-        attn: provisional + claims + trialsWaiting > 0,
+        badge: joining,
+        attn: joining > 0,
       },
     ]),
   };

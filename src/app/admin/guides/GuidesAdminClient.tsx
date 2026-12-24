@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import ClanLink from '@/components/ClanLink';
@@ -80,6 +80,16 @@ export default function GuidesAdminClient({ clanName }: { clanName: string }) {
     if (!res.ok) return notify(j.error ?? 'Could not create', 'error');
     router.push(clanUrl(`/admin/guides/${j.guide.id}`));
   }
+
+  // "Write a guide" on the public Guides page lands here with ?new=1: straight to naming it.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!data || asked.current || new URLSearchParams(window.location.search).get('new') !== '1') return;
+    asked.current = true;
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+    void create();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page is ready
+  }, [data]);
 
   async function copy(sourceId: number) {
     setBusy(sourceId);

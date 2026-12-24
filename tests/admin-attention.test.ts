@@ -41,7 +41,7 @@ const QUIET: AttentionFacts = {
   feeEvents: [],
   pendingVerifications: 0,
   joinRequests: 0,
-  coHostInvites: 0,
+  coHostInvites: [],
   pendingSignups: { count: 0, events: [] },
   accountChangeRequests: 0,
   gap: null,
@@ -59,10 +59,10 @@ test('somebody knocking reaches the queue', () => {
   assert.match(join.title, /3 people asking to join/);
   assert.equal(join.severity, 'warn');
 
-  const invited = attentionQueue(facts({ coHostInvites: 1 }));
+  const invited = attentionQueue(facts({ coHostInvites: [{ clan: 'Iron Forge', event: 'Winter Bingo' }] }));
   const cohost = invited.find((i) => i.key === 'cohost-invites');
   assert.ok(cohost, 'a co-host invite is a decision, not a notification');
-  assert.match(cohost.title, /1 clan invited you to co-host/);
+  assert.match(cohost.title, /Iron Forge invited you to co-host Winter Bingo/);
 });
 
 test('a clan nobody is knocking on is not nagged about either', () => {
@@ -318,7 +318,7 @@ test('what a moderator CAN act on still reaches them', () => {
     facts({
       pendingVerifications: 2,
       joinRequests: 1,
-      coHostInvites: 1,
+      coHostInvites: [{ clan: 'Iron Forge', event: 'Winter Bingo' }],
       feesOwed: 3,
       canReach: moderatorReach,
     }),
@@ -421,7 +421,7 @@ test('an unprepared board CANNOT be snoozed, however the map is written', () => 
 test('somebody waiting on an answer is never snoozable', () => {
   // A person applied, or self-reported and cannot be scored until a mod looks. Silencing that
   // silences them, not the task.
-  const q = attentionQueue(facts({ pendingVerifications: 2, joinRequests: 1, coHostInvites: 1 }));
+  const q = attentionQueue(facts({ pendingVerifications: 2, joinRequests: 1, coHostInvites: [{ clan: 'Iron Forge', event: 'Winter Bingo' }] }));
   for (const key of ['verifications', 'join-requests', 'cohost-invites']) {
     assert.equal(q.find((i) => i.key === key)!.snoozable, false, key);
   }
@@ -455,7 +455,7 @@ test('every item states whether it can be put down', () => {
       feeEvents: [{ name: 'Live one', ended: false, count: 1, href: '/admin/events/1/signups' }],
       pendingVerifications: 1,
       joinRequests: 1,
-      coHostInvites: 1,
+      coHostInvites: [{ clan: 'Iron Forge', event: 'Winter Bingo' }],
       gap: { days: 9, startsInDays: 2, openEnded: false, startsOn: '1 September' },
     }),
   );

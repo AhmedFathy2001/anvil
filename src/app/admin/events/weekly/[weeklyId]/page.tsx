@@ -6,6 +6,7 @@ import { weeklyStage } from '@/lib/weeklyStage';
 import { verifyFeeCollector } from '@/lib/auth';
 import { getCofferBalance, clanHasCoffer, getWeeklyPool, weeklyWinners } from '@/lib/coffer';
 import { parseWeeklyPrizes } from '@/lib/weeklyPrizes';
+import RunAgainButton from './RunAgainButton';
 import WeeklyHomeClient from './WeeklyHomeClient';
 import HuntAdminClient, { type HuntAttention } from './HuntAdminClient';
 import HuntMediaNote from './HuntMediaNote';
@@ -103,6 +104,11 @@ export default async function WeeklyHomePage({ params }: { params: Promise<{ wee
     const renderedAt = new Date().getTime();
     return (
       <>
+      {weeklyStage(comp) === 'wrap' && (
+        <div className="mb-4 flex justify-end">
+          <RunAgainButton comp={{ id: comp.id, title: comp.title }} />
+        </div>
+      )}
       <HuntAdminClient
         competitionId={comp.id}
         title={comp.title}

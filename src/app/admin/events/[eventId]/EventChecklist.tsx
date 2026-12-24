@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
 import ClanLink from '@/components/ClanLink';
@@ -63,6 +63,14 @@ export default function EventChecklist({
   const pathname = usePathname();
   const { confirm } = useDialog();
   const starter = useStartNow(event.id, onEventChange);
+  // Start now was pressed (or the start time came) and the starting stats are still being read
+  // (lib/startHoldRules): say so, and look again until it is live.
+  const holding = stage === 'build' && !!event.startLinesHeldFrom;
+  useEffect(() => {
+    if (!holding) return;
+    const every = setInterval(() => router.refresh(), 5_000);
+    return () => clearInterval(every);
+  }, [holding, router]);
   const [teaming, setTeaming] = useState(false);
   const [error, setError] = useState('');
   // The reveal row stays after it is switched on here, so the switch doesn't vanish under the cursor.
@@ -171,6 +179,21 @@ export default function EventChecklist({
         ),
       ].filter(Boolean)
     : [];
+
+  if (holding) {
+    return (
+      <section aria-label="Next up" className="overflow-hidden rounded-xl border border-gold/30 bg-card-bg">
+        <ul>
+          <Row
+            tone="next"
+            title="Starting"
+            detail="Reading everyone’s starting stats. It goes live by itself, usually within a minute and five at most. You can leave this page."
+            action={<span role="status" className="text-sm text-gold">Reading stats…</span>}
+          />
+        </ul>
+      </section>
+    );
+  }
 
   const hasRows = (!!cur && !idle) || issues.length > 0 || showReveal;
   if (!hasRows && shortcuts.length === 0) {

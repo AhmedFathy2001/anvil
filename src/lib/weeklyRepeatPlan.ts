@@ -61,6 +61,16 @@ export function nextWindow(prev: { startDate: string; endDate: string }, now: nu
   return { startDate: new Date(s).toISOString(), endDate: new Date(s + length).toISOString() };
 }
 
+/** The dates of a copy made by hand: the same length and time of day, starting at least twelve hours from now. */
+export function againWindow(prev: { startDate: string; endDate: string }, now: number): { startDate: string; endDate: string } {
+  const start = Date.parse(prev.startDate);
+  const length = Math.max(3_600_000, Date.parse(prev.endDate) - start);
+  const DAY = 86_400_000;
+  const days = Math.max(0, Math.ceil((now + DAY / 2 - start) / DAY));
+  const s = start + days * DAY;
+  return { startDate: new Date(s).toISOString(), endDate: new Date(s + length).toISOString() };
+}
+
 // ── The successor marker ─────────────────────────────────────────────────────────────────────
 //
 // `weekly_repeat_next:<id>` holds the successor's id once it exists. While the roll is making it,

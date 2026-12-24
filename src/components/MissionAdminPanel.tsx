@@ -1,5 +1,6 @@
 'use client';
 
+import { isBlankMission } from '@/lib/blankMission';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Select from '@/components/Select';
@@ -68,9 +69,10 @@ export default function MissionAdminPanel({
   // The same test the engine makes before it drops one (lib/revealEngine engineActive).
   const running = !!event.tilesRevealed && !!event.startDate && Date.parse(event.startDate) <= now;
 
-  const hidden = missionTiles.filter((t) => !t.revealedAt).length;
+  const blank = missionTiles.filter((t) => !t.revealedAt && isBlankMission(t)).length;
+  const hidden = missionTiles.filter((t) => !t.revealedAt).length - blank;
   const live = missionTiles.filter((t) => t.revealedAt && !t.closedAt).length;
-  const done = missionTiles.length - hidden - live;
+  const done = missionTiles.length - hidden - blank - live;
 
   async function saveConfig() {
     setSaving(true);
@@ -126,7 +128,7 @@ export default function MissionAdminPanel({
     }
   }
 
-  const count = [`${hidden} hidden`, `${live} live`, ...(done > 0 ? [`${done} finished`] : [])].join(', ');
+  const count = [`${hidden} hidden`, `${live} live`, ...(done > 0 ? [`${done} finished`] : []), ...(blank > 0 ? [`${blank} with no task yet`] : [])].join(', ');
 
   return (
     <div className={bare ? 'min-w-0 mt-4' : 'min-w-0 mb-6'}>
@@ -152,7 +154,7 @@ export default function MissionAdminPanel({
                 className="flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left text-sm hover:bg-gold/10"
               >
                 <span className="min-w-0 flex-1 truncate font-medium">{t.label}</span>
-                <span className="shrink-0 text-xs text-text-muted">{!t.revealedAt ? 'Hidden' : t.closedAt ? 'Finished' : 'Live'}</span>
+                <span className="shrink-0 text-xs text-text-muted">{!t.revealedAt ? (isBlankMission(t) ? 'No task yet' : 'Hidden') : t.closedAt ? 'Finished' : 'Live'}</span>
               </button>
             </li>
           ))}
@@ -357,6 +359,7 @@ export default function MissionAdminPanel({
           ) : (
             <span className="text-xs text-text-muted">You can announce them once the event is running.</span>
           ))}
+          {blank > 0 && <span className="text-xs text-amber-300">{blank === 1 ? '1 mission has' : `${blank} missions have`} no task yet, so {blank === 1 ? 'it is' : 'they are'} never announced.</span>}
           {msg && <span className="text-xs text-text-muted">{msg}</span>}
         </div>
       </div>

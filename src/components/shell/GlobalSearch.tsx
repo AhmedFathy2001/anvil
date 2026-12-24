@@ -109,9 +109,11 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
       places: [{ clan: '', href: p.href }],
     }));
     return [
-      { title: 'Events', rows: data?.events ?? [] },
+      { title: 'Events and competitions', rows: data?.events ?? [] },
+      { title: 'Members', rows: data?.members ?? [] },
       { title: 'Settings in your clans', rows: data?.settings ?? [] },
       { title: 'Your settings', rows: data?.you ?? [] },
+      { title: 'Guides', rows: data?.guides ?? [] },
       { title: 'Anvil', rows: pages },
     ].filter((g) => g.rows.length);
   }, [query, data, clans]);
@@ -154,7 +156,7 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
           role="combobox"
           aria-expanded="true"
           aria-controls={listId}
-          placeholder="Search events, settings, your clans…"
+          placeholder="Search events, members, guides, settings…"
           className="w-full border-b border-card-border bg-transparent px-4 py-3.5 text-[15px] text-foreground outline-none placeholder:text-text-dim"
         />
         <div id={listId} role="listbox" aria-label="Results" className="max-h-[60vh] overflow-y-auto py-1.5">
@@ -195,10 +197,10 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
             </div>
           ))}
           {query.trim() && !loading && rows.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-text-muted">Nothing matches. Try an event&rsquo;s name, or a word like &ldquo;webhook&rdquo; or &ldquo;deaths&rdquo;.</p>
+            <p className="px-4 py-6 text-center text-sm text-text-muted">Nothing matches. Try an event, a member&rsquo;s name, a boss, or a word like &ldquo;webhook&rdquo; or &ldquo;deaths&rdquo;.</p>
           )}
           {!query.trim() && (
-            <p className="px-4 pb-3 pt-2 text-xs text-text-dim">Events, settings in every clan you help run, your own settings and Anvil&rsquo;s pages.</p>
+            <p className="px-4 pb-3 pt-2 text-xs text-text-dim">Events, competitions and members of your clans, guides, settings in every clan you help run, and your own.</p>
           )}
         </div>
       </div>

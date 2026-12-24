@@ -1,16 +1,9 @@
-import { db } from '@/db';
 import { requireClan } from '@/lib/clanContext';
-import { clanRoster } from '@/db/schema';
-import { rosterClanSeat } from '@/lib/seatScope';
-import { and, count, eq, isNull } from 'drizzle-orm';
 import { verifyUser } from '@/lib/auth';
 import SectionHeader from '@/components/SectionHeader';
 import { atLeast, holdsModeratorTier } from '@/lib/clanRoles';
-import { pendingClaimRequests } from '@/lib/claimRequests';
 import { isCreatorSpace, streamsEvents } from '@/lib/creatorSpaces';
-import { waitingCount } from '@/lib/clanTrialsDb';
-import { openRecruitCount } from '@/lib/recruit';
-import { leftInGameCount } from '@/lib/guestRulesDb';
+import { joiningWaiting } from '@/lib/joiningWaiting';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,30 +17,8 @@ export default async function PeopleLayout({ children }: { children: React.React
   const isModerator = holdsModeratorTier(session);
 
   const clan = await requireClan();
-  // BOTH KINDS OF WAITING, because the tab holds both and only one of them was counted.
-  //
-  // A provisional member is a row a mod must confirm. A CLAIM REQUEST is the other half: somebody
-  // whose character is already on this roster as an established member, who played with the plugin
-  // and was refused an automatic link — a public RSN cannot claim an established seat, or renaming
-  // your Discord would be a takeover. Their way in is a moderator saying "yes, that is them".
-  //
-  // Counted only as provisional rows, that queue was silent: a member sat unable to join a clan he
-  // was already on the roster of, and the tab that could let him in showed no badge at all.
-  const [provisionalRows, claimRequests] = await Promise.all([
-    db
-      .select({ c: count() })
-      .from(clanRoster)
-      // An event player's seat is not on the roster: never a claim for this clan to review.
-      .where(and(eq(clanRoster.clanId, clan.id), eq(clanRoster.provisional, 1), isNull(clanRoster.leftAt), rosterClanSeat()))
-      .then((r) => r[0]?.c ?? 0),
-    pendingClaimRequests(clan.id).then((r) => r.length),
-  ]);
-  // And leavers waiting under "Left in game" (lib/guestRulesDb), answered on the same tab.
-  const leavers = isCreatorSpace(clan) ? 0 : await leftInGameCount(clan.id);
-  const provisionalCount = provisionalRows + claimRequests + leavers;
-  const trialsWaiting = isModerator && !isCreatorSpace(clan) ? await waitingCount(clan.id) : 0;
-  // Players asking to join (lib/recruit), answered on Joining too.
-  const recruitsWaiting = isModerator && !isCreatorSpace(clan) ? await openRecruitCount(clan.id) : 0;
+  // Everyone waiting on Joining, of every kind the page lists (lib/joiningWaiting): the rail's number too.
+  const waiting = isCreatorSpace(clan) ? 0 : await joiningWaiting(clan.id, isModerator);
 
   // A creator space: its players (event guests) and its staff. No roster, nothing provisional to
   // review, and who may join is each event's own entry setting.
@@ -73,7 +44,7 @@ export default async function PeopleLayout({ children }: { children: React.React
           { href: '/admin/people', exact: true, title: 'Roster', blurb: 'Who is in the clan.' },
           // JOINING: everything about getting in (left in game, newcomers, claims, guest asks, trials,
           // and the Guests rules for admins). One badge: everything waiting there.
-          { href: '/admin/people/joining', title: 'Joining', blurb: 'Who is waiting to get in or decide on, and the rules for guests.', badge: provisionalCount + trialsWaiting + recruitsWaiting },
+          { href: '/admin/people/joining', title: 'Joining', blurb: 'Who is waiting to get in or decide on, and the rules for guests.', badge: waiting },
           // Clan points (lib/clanPoints) and rank-ups (lib/rankLadders): moderators see points, admins also ranks.
           { href: '/admin/people/ranks-points', title: isAdmin ? 'Ranks & points' : 'Points', blurb: isAdmin ? 'Give points, how they are earned, and what each rank needs.' : 'Give points, and how they are earned.', show: isModerator, beta: true },
           // Who can act for the clan. Admin-only: handing out authority is not roster work.

@@ -1,6 +1,6 @@
 import { notPractice } from '@/lib/practiceScope';
 import { weeklyStatus } from '@/lib/weeklyStage';
-import { and, asc, eq, gt, inArray, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import {
@@ -25,6 +25,8 @@ import { clansOfPerson, type MyClan } from '@/lib/myClans';
 export interface ClanCard extends MyClan {
   /** What is running there now — the only thing a person opening this page wants first. */
   live: { kind: 'event' | 'weekly'; id: number; name: string }[];
+  /** For a clan this person runs: what is being set up or is next to start. Null when nothing is. */
+  next: { name: string; href: string; startDate: string | null } | null;
 }
 
 /** An event across your clans that is taking entries and hasn't got yours. */
@@ -164,6 +166,7 @@ export async function apexHomeView(
       ])
     : [liveEventsRaw, liveWeekliesRaw, signupsRaw];
 
+  const nextByClan = await nextUpByClan(clans.filter((c) => c.role === 'owner' || c.role === 'admin').map((c) => c.id), nowIso);
   const byClan = new Map<number, ClanCard['live']>();
   for (const e of liveEvents) {
     const list = byClan.get(e.clanId) ?? [];
@@ -178,12 +181,42 @@ export async function apexHomeView(
 
   return {
     discover,
-    clans: clans.map((c) => ({ ...c, live: byClan.get(c.id) ?? [] })),
+    clans: clans.map((c) => ({ ...c, live: byClan.get(c.id) ?? [], next: nextByClan.get(c.id) ?? null })),
     openSignups: signups.map(({ eventId, name, format, clanSlug, clanKind, clanName, clanLogoUrl, deadline, startDate }) => ({
       eventId, name, format, clanSlug, clanKind, clanName, clanLogoUrl, deadline, startDate,
     })),
     characters: chars,
   };
+}
+
+/**
+ * What each of these clans has coming: the one starting soonest, else its newest draft. The caller
+ * passes only clans the person runs, since a draft is staff's business.
+ */
+async function nextUpByClan(clanIds: number[], nowIso: string): Promise<Map<number, NonNullable<ClanCard['next']>>> {
+  const out = new Map<number, NonNullable<ClanCard['next']>>();
+  if (clanIds.length === 0) return out;
+  const [boards, weeklies] = await Promise.all([
+    db
+      .select({ clanId: events.clanId, id: events.id, name: events.name, startDate: events.startDate })
+      .from(events)
+      .where(and(inArray(events.clanId, clanIds), notPractice(), isNull(events.forceEndedAt), or(isNull(events.startDate), gt(events.startDate, nowIso))))
+      .orderBy(desc(events.id)),
+    db
+      .select({ clanId: weeklyCompetitions.clanId, id: weeklyCompetitions.id, name: weeklyCompetitions.title, startDate: weeklyCompetitions.startDate })
+      .from(weeklyCompetitions)
+      .where(and(inArray(weeklyCompetitions.clanId, clanIds), ne(weeklyCompetitions.status, 'completed'), gt(weeklyCompetitions.startDate, nowIso))),
+  ]);
+  const all = [
+    ...boards.map((e) => ({ clanId: e.clanId, name: e.name, startDate: e.startDate, href: `/admin/events/${e.id}` })),
+    ...weeklies.map((w) => ({ clanId: w.clanId, name: w.name, startDate: w.startDate as string | null, href: `/admin/events/weekly/${w.id}` })),
+  ];
+  for (const { clanId, ...item } of all) {
+    const had = out.get(clanId);
+    // A dated one beats a draft; between two dated ones the sooner wins. Drafts arrive newest first.
+    if (!had || (item.startDate && (!had.startDate || item.startDate < had.startDate))) out.set(clanId, item);
+  }
+  return out;
 }
 
 /** Event ids this person has entered on any of their seats (withdrawn entries excluded). */
@@ -210,7 +243,7 @@ async function enteredEventIds(playerId: number, eventIds: number[]): Promise<Se
  * Drops, from clans where the person only guests, the events an outsider would not be shown. Events
  * in their own clans pass untouched. `allowEntered` keeps a live board they are playing in.
  */
-async function filterGuestEvents<T extends { id: number; clanId: number; visibility: string | null }>(
+export async function filterGuestEvents<T extends { id: number; clanId: number; visibility: string | null }>(
   playerId: number | null | undefined,
   rows: T[],
   guestOnly: Set<number>,
@@ -229,7 +262,7 @@ async function filterGuestEvents<T extends { id: number; clanId: number; visibil
 }
 
 /** A clan's weekly is its roster's; a guest sees one only when they are actually in it. */
-async function filterGuestWeeklies<T extends { id: number; clanId: number }>(
+export async function filterGuestWeeklies<T extends { id: number; clanId: number }>(
   playerId: number | null | undefined,
   rows: T[],
   guestOnly: Set<number>,

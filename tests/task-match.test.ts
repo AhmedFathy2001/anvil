@@ -868,3 +868,25 @@ test('the raid box words in the main search: a raid tile with conditions', () =>
   assert.equal(plain.config.tileType, 'standard');
   assert.equal(plain.config.conditions, undefined);
 });
+
+test('a count written in the middle of the line is kept', () => {
+  for (const [line, n] of [['Zulrah 5 kills', 5], ['Vorkath 100 kc', 100], ['Barrows 20 chests', 20], ['Vorkath 1,000 kills', 1000]] as const) {
+    const { status, choices } = classifyMatches(matchTasks(line));
+    assert.equal(status, 'ready', line);
+    assert.equal(choices[0].config.statGoal, n, line);
+  }
+  // A number that is part of a name stays there.
+  assert.equal(parseTaskQuery('Sepulchre floor 5 laps').amount, null);
+});
+
+test('a boss with a time is a timed tile, never a kill count that lost the time', () => {
+  for (const [line, s] of [['Araxxor under 0:52', 52], ['Zulrah under 1 minute', 60]] as const) {
+    const { status, choices } = classifyMatches(matchTasks(line));
+    assert.equal(status, 'ready', line);
+    assert.equal(choices[0].config.tileType, 'timed', line);
+    assert.equal(choices[0].config.timeThresholdSeconds, s, line);
+  }
+  // The game gives Zalcano no kill timer, so the line asks; the screenshot tile keeps the time in its name.
+  assert.notEqual(classifyMatches(matchTasks('Zalcano under 3:00')).status, 'ready');
+  assert.equal(screenshotCandidate('Zalcano under 3:00').title, 'Zalcano under 3:00');
+});

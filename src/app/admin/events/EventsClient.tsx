@@ -6,11 +6,13 @@ import ActionMenu from '@/components/ActionMenu';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import LocalTime from '@/components/LocalTime';
+import { parseEventRules } from '@/lib/eventRules';
 import { eventTileCount, eventShapeBadge } from '@/lib/utils';
 import { formatGp, formatWeeklyGain, SPARK_DAYS } from '@/lib/adminEventsFormat';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import type { CoHostedBoardLink } from '@/lib/coHost';
 import PostRulesButton from '@/components/PostRulesButton';
+import { useRunAgain } from './weekly/[weeklyId]/useRunAgain';
 import ClanLink from '@/components/ClanLink';
 import { eventPace } from '@/lib/eventPace';
 import { useDialog } from '@/components/Confirm';
@@ -1014,13 +1016,18 @@ function PastEventRow({
   onClone: () => void;
 }) {
   const href = canManage ? `/admin/events/${event.id}` : `/admin/events/${event.id}/tiles`;
+  // Scores decide the winner except where the mode places teams itself (lib/finalPlaces).
+  const rules = parseEventRules(event.rules);
+  const byScore = !rules.snakes && !rules.elimination;
+  const noWinner = byScore && !result?.winnerScore;
+  const level = byScore && (result?.winnersLevel ?? 0) > 1;
   return (
     <tr className="border-t border-card-border/70 group hover:bg-white/[0.02]">
       <td className="px-4 py-2.5">
         <ClanLink href={href} className="font-medium hover:text-gold transition-colors">
           {event.name}
         </ClanLink>
-        {event.forceEndedAt && <span className="ml-2 text-[10px] text-red-400">force-ended</span>}
+        {event.forceEndedAt && <span className="ml-2 text-xs text-text-muted">ended early</span>}
       </td>
       <td data-label="Format" className="stack-half px-3 py-2.5 hidden sm:table-cell">
         <span className="text-xs bg-gold/10 text-gold/80 px-2 py-0.5 rounded-full">
@@ -1037,11 +1044,15 @@ function PastEventRow({
         )}
       </td>
       <td data-label="Winner" className="px-3 py-2.5 text-xs">
-        {result?.winnerTeam ? (
+        {result?.winnerTeam && noWinner ? (
+          <span className="text-text-muted">nobody scored</span>
+        ) : result?.winnerTeam && level ? (
+          <span className="text-text-muted">{result.winnersLevel} level on {Math.round(result.winnerScore ?? 0).toLocaleString()}</span>
+        ) : result?.winnerTeam ? (
           <span className="text-gold">
-            🥇 {result.winnerTeam}
+            {result.winnerTeam}
             {result.winnerScore != null && (
-              <span className="text-text-muted"> · {Math.round(result.winnerScore).toLocaleString()}</span>
+              <span className="text-text-muted">, {Math.round(result.winnerScore).toLocaleString()}</span>
             )}
           </span>
         ) : (
@@ -1080,7 +1091,7 @@ function PastEventRow({
             </button>
             <ClanLink
               href={`/admin/events/${event.id}/payouts`}
-              className="px-2 py-1 text-xs rounded-md border border-card-border hover:border-gold/50 transition-colors"
+              className="inline-flex items-center px-2 py-1 max-sm:min-h-11 text-xs rounded-md border border-card-border hover:border-gold/50 transition-colors"
             >
               Prizes
             </ClanLink>
@@ -1103,6 +1114,8 @@ function PastWeeklyRow({
   result?: { winner: string | null; gained: number | null; players: number };
 }) {
   const badge = comp.badge ?? WEEKLY_BADGE[comp.type] ?? 'SOTW';
+  const { runAgain, copying } = useRunAgain(comp);
+
   return (
     <tr className="border-t border-card-border/70 group hover:bg-white/[0.02]">
       <td className="px-4 py-2.5">
@@ -1119,9 +1132,9 @@ function PastWeeklyRow({
       <td data-label="Winner" className="px-3 py-2.5 text-xs">
         {result?.winner ? (
           <span className="text-gold">
-            🥇 {result.winner}
+            {result.winner}
             {result.gained != null && (
-              <span className="text-text-muted"> · {formatWeeklyGain(comp.type, result.gained)}</span>
+              <span className="text-text-muted">, {formatWeeklyGain(comp.type, result.gained)}</span>
             )}
           </span>
         ) : (
@@ -1132,7 +1145,25 @@ function PastWeeklyRow({
         {result?.players ?? comp.participantCount}
       </td>
       <td className="px-3 py-2.5 text-xs text-right text-text-muted/50 hidden lg:table-cell max-sm:!hidden">—</td>
-      <td className="px-3 py-2.5" />
+      <td className="stack-actions px-3 py-2.5 text-right whitespace-nowrap">
+        <span className="inline-flex gap-1">
+          <button
+            type="button"
+            onClick={runAgain}
+            disabled={copying}
+            aria-label={`Run ${comp.title} again`}
+            className="px-2 py-1 max-sm:min-h-11 text-xs rounded-md border border-gold/30 text-gold hover:bg-gold/10 transition-colors disabled:opacity-50"
+          >
+            {copying ? 'Copying…' : 'Run it again'}
+          </button>
+          <ClanLink
+            href={`/admin/events/weekly/${comp.id}#prizes`}
+            className="inline-flex items-center px-2 py-1 max-sm:min-h-11 text-xs rounded-md border border-card-border hover:border-gold/50 transition-colors"
+          >
+            Prizes
+          </ClanLink>
+        </span>
+      </td>
     </tr>
   );
 }

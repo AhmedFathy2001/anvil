@@ -45,7 +45,7 @@ export default function PendingCoHostInvites({ initial }: { initial: CohostRow[]
   }
 
   return (
-    <section className="mb-6 rounded-2xl border border-gold/30 bg-gold/[0.05] p-4">
+    <section id="cohost-invites" className="scroll-mt-24 mb-6 rounded-2xl border border-gold/30 bg-gold/[0.05] p-4">
       <div className="mb-2.5 flex items-center gap-2">
         <span className="molten h-5 w-1 shrink-0 rounded-sm" />
         <h2 className="text-[15px] font-semibold text-gold">Co-host invites</h2>

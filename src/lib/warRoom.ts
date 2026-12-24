@@ -1,5 +1,5 @@
 import { db } from '@/db';
-import { draftShortlists, eventSignups, eventParticipants, teams, events } from '@/db/schema';
+import { draftShortlists, eventSignups, eventParticipants, teams, events, users } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { buildDraftBalance } from '@/lib/draftBalance';
 import { parseProfile, type SignupProfile } from '@/lib/signup';
@@ -92,10 +92,12 @@ export async function buildWarRoom(params: {
   const signups = await db
     .select({
       clanMemberId: eventSignups.clanMemberId,
-      userId: eventSignups.userId,
+      playerId: users.playerId,
       profileData: eventSignups.profileData,
     })
     .from(eventSignups)
+    // `u<id>` keys name the PERSON; a sign-up holds their login.
+    .leftJoin(users, eq(users.id, eventSignups.userId))
     .where(eq(eventSignups.eventId, eventId));
   //
   // BY SEAT AND BY PERSON. A sign-up is made on a seat and never moves; the pool row is what the
@@ -104,8 +106,8 @@ export async function buildWarRoom(params: {
   // skills, all blank — and a captain picked them blind in the middle of a live draft, with nothing
   // to say the answers existed.
   //
-  // `personKey` is this codebase's own person identity (lib/playerEventFacts): `u<userId>` where a
-  // seat has a linked login, `m<seatId>` where it has none. The first survives a swap, which is the
+  // `personKey` is this codebase's own person identity (lib/playerEventFacts): `u<playerId>` where a
+  // seat has a linked person, `m<seatId>` where it has none. The first survives a swap, which is the
   // whole point; the second is seat-shaped, so an unlinked sign-up matches only itself and cannot
   // be confused with anyone.
   const answersByMember = new Map<number, SignupProfile>();
@@ -113,7 +115,7 @@ export async function buildWarRoom(params: {
   for (const s of signups) {
     const answers = parseProfile(s.profileData);
     answersByMember.set(s.clanMemberId, answers);
-    answersByPerson.set(s.userId != null ? `u${s.userId}` : `m${s.clanMemberId}`, answers);
+    answersByPerson.set(s.playerId != null ? `u${s.playerId}` : `m${s.clanMemberId}`, answers);
   }
 
   // The captain's own list. Keyed on personKey so an alt row can't split it.

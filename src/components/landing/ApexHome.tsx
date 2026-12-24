@@ -4,6 +4,7 @@ import GuidedFlow from '@/components/GuidedFlow';
 import type { FlowView } from '@/lib/guidedFlow';
 import AnvilMark from '@/components/AnvilMark';
 import ClanCrest from '@/components/ClanCrest';
+import LocalTime from '@/components/LocalTime';
 import ClanLink from '@/components/ClanLink';
 import type { ApexHomeView, ClanCard } from '@/lib/apexHome';
 import type { ApexSignals } from '@/lib/apexHomeSignals';
@@ -257,17 +258,25 @@ export default function ApexHome({
                 {needsYou.map((c) => (
                   <ClanLink
                     key={c.id}
-                    href={clanPathOf({ slug: c.slug, kind: c.clanKind }, '/admin/dashboard')}
+                    href={clanPathOf({ slug: c.slug, kind: c.clanKind }, c.next?.href ?? '/admin/dashboard')}
                     className="flex items-center gap-3.5 rounded-xl border border-gold-dark bg-gold/[0.06] px-4 py-3.5 transition-colors hover:bg-gold/[0.1] sm:px-5"
                   >
                     <ClanCrest name={c.name} logoUrl={c.logoUrl} size={26} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15px] font-medium">{c.name}</span>
                       <span className="mt-0.5 block text-[12.5px] text-text-muted">
-                        No event or competition is running
+                        {!c.next ? (
+                          'No event or competition is running'
+                        ) : c.next.startDate ? (
+                          <>
+                            {c.next.name} starts <LocalTime date={c.next.startDate} format="date" />
+                          </>
+                        ) : (
+                          `${c.next.name} is a draft with no start date`
+                        )}
                       </span>
                     </span>
-                    <span className="shrink-0 text-[13px] text-gold">Plan one →</span>
+                    <span className="shrink-0 text-[13px] text-gold">{!c.next ? 'Plan one →' : c.next.startDate ? 'Open →' : 'Finish it →'}</span>
                   </ClanLink>
                 ))}
               </div>

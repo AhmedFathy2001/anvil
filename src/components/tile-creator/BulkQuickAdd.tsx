@@ -217,7 +217,7 @@ export default function BulkQuickAdd({
     screenshot: rows.filter((r) => r.status === 'screenshot').length,
   };
   const settled = rows.filter((r) => r.draft && !r.skipped);
-  const keptRows = rows.filter((r) => !r.skipped);
+  const unanswered = rows.filter((r) => !r.draft && !r.skipped).length;
   // Repeats: inside this paste and against what is already on the board.
   const dups = useMemo(() => findDuplicates(rows.map((r) => r.draft?.label ?? null), existingLabels), [rows, existingLabels]);
   const dupCount = rows.filter((r, i) => dups[i] && !r.skipped).length;
@@ -244,11 +244,9 @@ export default function BulkQuickAdd({
     );
   }
 
-  async function addRows(which: 'settled' | 'all') {
-    const list = rows
-      .filter((r) => !r.skipped)
-      .map((r) => r.draft ?? (which === 'all' ? draftOf(r.choices[0] ?? r.fallback, r.points, r.name) : null))
-      .filter((d): d is TileDraft => !!d);
+  // Only lines with an answer. "Add all" used to take the first guess for a line still asking which one.
+  async function addRows() {
+    const list = settled.map((r) => r.draft).filter((d): d is TileDraft => !!d);
     if (list.length === 0) return;
     setAdding(true);
     setError(null);
@@ -510,13 +508,13 @@ export default function BulkQuickAdd({
             </span>
             <div className="flex flex-wrap gap-2 ml-auto">
               {error && <span role="alert" className="text-sm text-red-300 self-center">{error}</span>}
-              {counts.pick > 0 && (
-                <SecondaryButton onClick={() => addRows('settled')} disabled={adding || settled.length === 0}>
-                  Add the {settled.length} settled
-                </SecondaryButton>
+              {unanswered > 0 && (
+                <span className="self-center text-xs text-gold">
+                  {unanswered} line{unanswered === 1 ? '' : 's'} still need{unanswered === 1 ? 's' : ''} a pick and will be left out.
+                </span>
               )}
-              <PrimaryButton onClick={() => addRows('all')} disabled={adding || keptRows.length === 0 || checking}>
-                {adding ? 'Adding…' : `Add all ${keptRows.length} tile${keptRows.length === 1 ? '' : 's'}`}
+              <PrimaryButton onClick={() => void addRows()} disabled={adding || settled.length === 0 || checking}>
+                {adding ? 'Adding…' : `Add ${settled.length} tile${settled.length === 1 ? '' : 's'}`}
               </PrimaryButton>
             </div>
           </div>

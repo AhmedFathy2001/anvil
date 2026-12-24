@@ -1,3 +1,4 @@
+import { isBlankMission } from '@/lib/blankMission';
 import { db } from '@/db';
 import { eventBoardTiles, primaryCredit, syncPartRevealState } from '@/lib/comboSql';
 import { events, tiles, completions, eventParticipants, submissions } from '@/db/schema';
@@ -210,7 +211,7 @@ async function announceMissionsForEvent(event: EventRow, rules: EventRules, now:
   const announceMode = cfg?.announceMode ?? 'manual';
   const order: RevealOrder = cfg?.order ?? 'random';
 
-  const hidden = missionTiles.filter((t) => t.revealedAt == null);
+  const hidden = missionTiles.filter((t) => t.revealedAt == null && !isBlankMission(t));
 
   let toReveal: TileRow[] = [];
   // 1x unless a daily schedule says today is worth more; every other announce mode is plain.
@@ -440,7 +441,7 @@ export async function announceNextMission(eventId: number): Promise<{ announced:
   const now = new Date().toISOString();
   if (!engineActive(event, now)) return { announced: 0 };
   const eventTiles = await db.select().from(tiles).where(eventBoardTiles(eventId));
-  const hidden = eventTiles.filter((t) => t.mission && t.revealedAt == null);
+  const hidden = eventTiles.filter((t) => t.mission && t.revealedAt == null && !isBlankMission(t));
   if (hidden.length === 0) return { announced: 0 };
   const order: RevealOrder = rules.mission?.order ?? 'random';
   // Manual drops follow the same curve: the host pressing "announce next" on day one should get an

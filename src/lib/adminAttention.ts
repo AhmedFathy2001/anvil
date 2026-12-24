@@ -81,7 +81,8 @@ export interface AttentionFacts {
    * end thinks they have asked.
    */
   joinRequests: number;
-  coHostInvites: number;
+  /** Clans asking this one to co-host, and the event each means. */
+  coHostInvites: { clan: string; event: string }[];
   /**
    * Sign-ups waiting on a yes or no, and which boards they are for.
    *
@@ -448,14 +449,18 @@ export function attentionQueue(facts: AttentionFacts): AttentionItem[] {
     });
   }
 
-  if (facts.coHostInvites > 0) {
+  if (facts.coHostInvites.length > 0) {
+    const [first] = facts.coHostInvites;
+    const one = facts.coHostInvites.length === 1;
     items.push({
       key: 'cohost-invites',
       snoozable: false,
       severity: 'warn',
-      title: `${plural(facts.coHostInvites, 'clan')} invited you to co-host`,
-      detail: 'Accepting gives you your own team on their board, run by your staff.',
-      href: '/admin/people',
+      title: one ? `${first.clan} invited you to co-host ${first.event}` : `${facts.coHostInvites.length} invites to co-host`,
+      detail: one
+        ? 'Accepting gives you your own team on their board, run by your staff.'
+        : `${facts.coHostInvites.map((i) => `${i.event} from ${i.clan}`).join(', ')}. Accepting gives you your own team, run by your staff.`,
+      href: '/admin/people#cohost-invites',
       action: 'Answer',
       at: 0,
     });

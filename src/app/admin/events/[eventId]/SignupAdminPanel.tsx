@@ -513,12 +513,14 @@ export default function SignupAdminPanel({
     return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [signups]);
 
-  // Live preview of the prize pool: added bonus + what each approved entry owes. Summed from the
-  // entries' own fee rows, so guest fees and hand-set amounts count at what they really are.
+  // The prize pool so far: added bonus + the fees actually collected (as lib/payouts getEventPrizePool
+  // counts it). What approved entries still owe is said beside it, never added in.
   const approvedEntries = signups.filter((s) => s.status === 'approved' && !s.excludeFromPrizePool);
   const approvedSignupCount = approvedEntries.length;
-  const approvedFeesGp = approvedEntries.reduce((sum, s) => sum + (s.fee?.amount ?? 0), 0);
-  const livePrizePool = (event.addedPrizePool ?? 0) + approvedFeesGp;
+  const feesGp = (statuses: string[]) => approvedEntries.reduce((sum, s) => sum + (s.fee && statuses.includes(s.fee.status) ? s.fee.amount : 0), 0);
+  const paidFeesGp = feesGp(['collected', 'confirmed']);
+  const owedFeesGp = feesGp(['pending', 'reported', 'disputed']);
+  const livePrizePool = (event.addedPrizePool ?? 0) + paidFeesGp;
 
   return (
     <div className="space-y-6">
@@ -532,8 +534,9 @@ export default function SignupAdminPanel({
           </div>
           <div className={`text-xs text-text-muted ${loading ? 'invisible' : ''}`}>
             {event.addedPrizePool ? `${event.addedPrizePool.toLocaleString()} gp you add, plus ` : ''}
+            {paidFeesGp > 0 ? `${paidFeesGp.toLocaleString()} gp in fees from ` : ''}
             {approvedSignupCount} approved {approvedSignupCount === 1 ? 'entry' : 'entries'}
-            {approvedFeesGp > 0 ? ` owing ${approvedFeesGp.toLocaleString()} gp` : ' (free)'}
+            {owedFeesGp > 0 ? `. ${owedFeesGp.toLocaleString()} gp of fees still to collect` : paidFeesGp > 0 ? '' : ' (free)'}
           </div>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">

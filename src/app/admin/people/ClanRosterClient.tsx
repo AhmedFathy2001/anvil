@@ -253,7 +253,7 @@ function Composition({
             href="/admin/people/joining"
             className="text-xs px-2.5 py-1 rounded-full bg-yellow-500/15 text-yellow-400 border border-yellow-500/30 hover:bg-yellow-500/25 transition-colors whitespace-nowrap"
           >
-            {counts.review} waiting on review
+            {counts.review} {counts.review === 1 ? 'newcomer' : 'newcomers'} to review
           </ClanLink>
         )}
         <span className="text-[11px] text-text-muted tabular-nums">

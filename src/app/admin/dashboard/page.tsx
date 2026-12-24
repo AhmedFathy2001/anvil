@@ -312,7 +312,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
       ),
     // Guest asks and players asking to join (lib/recruit): both answered on Joining.
     Promise.all([pendingRequestCount(clan.id), openRecruitCount(clan.id).catch(() => 0)]).then(([a, b]) => a + b),
-    pendingCoHostInvites(clan.id).then((r) => r.length),
+    pendingCoHostInvites(clan.id).then((r) => r.map((i) => ({ clan: i.hostClanName, event: i.eventName }))),
     openRequestCountForClan(clan.id),
     // Sign-ups nobody has answered yet, and the boards they are for. Same shape as the fee query
     // above and for the same reason: a bare count cannot be acted on without opening every event.
@@ -507,7 +507,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
           </h1>
           <p className="text-text-muted text-[15px] mt-2">
             {creator ? '' : `${activeMembers} on the roster, `}
-            {runningLabel(countRunning(running))}, {openCount(queue)} waiting on you
+            {runningLabel(countRunning(running))}, {openCount(queue)} {openCount(queue) === 1 ? 'thing' : 'things'} to do
           </p>
         </div>
         {/* Post to Discord was a page of its own; it is a button here now. */}
@@ -592,10 +592,10 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
             href={canManageEvents ? '/admin/events' : null}
           />
           <PulseTile
-            label="Waiting on staff"
+            label="Fees and newcomers"
             value={feeCounts.owed + feeCounts.toSign + provisionalCount}
             warn={feeCounts.toSign + provisionalCount > 0}
-            sub={`${feeCounts.toSign} to sign · ${feeCounts.owed} to collect · ${provisionalCount} to verify`}
+            sub={`${feeCounts.toSign} fees to sign off, ${feeCounts.owed} to collect, ${provisionalCount} newcomers to verify`}
             // Fees only when there are fees; otherwise "3 to verify" sent the reader to an empty Fees page.
             href={
               feeCounts.owed + feeCounts.toSign === 0 && provisionalCount > 0 && canReach('/admin/people/joining')

@@ -25,6 +25,8 @@ import { findBoardProblems } from '@/lib/boardMisconfig';
 import { boardChecklistIssues } from '@/lib/boardChecklistIssues';
 import { boardTiles, parseEventRules, tierBonusOnlyRules } from '@/lib/eventRules';
 import LiveFixPanel, { RecheckButton, StartingPointsLink } from './LiveFixPanel';
+import { ordinal } from '@/lib/utils';
+import { finalPlaces } from '@/lib/finalPlaces';
 import type { RecordedTeamResult } from '@/lib/adminEventsOverview';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import ClanLink from '@/components/ClanLink';
@@ -428,7 +430,7 @@ export default function OverviewClient({
 
       {stage === 'run' && <div className="sm:hidden">{endButton}</div>}
 
-      {stage === 'wrap' && <FinalStandings standings={standings} recorded={recorded} pointsMode={pointsMode} />}
+      {stage === 'wrap' && <FinalStandings standings={standings} recorded={recorded} pointsMode={pointsMode} modeDecides={!!parsedRules.snakes || !!parsedRules.elimination} />}
       {stage === 'wrap' && archive}
 
       {selectedTile && (
@@ -677,53 +679,59 @@ function FinalStandings({
   standings,
   recorded,
   pointsMode,
+  modeDecides,
 }: {
   standings: { team: Team; score: number; bonus: number; tiles: number; outRound?: number }[];
   recorded: RecordedTeamResult[];
   pointsMode: boolean;
+  /** Snakes and elimination place teams by their own rules, not by score. */
+  modeDecides: boolean;
 }) {
   const unit = pointsMode ? 'pts' : 'tiles';
   // Prefer what was banked when the event ended; fall back to the live computation for events that
   // finished before results were recorded (the ones "Rebuild results" on the events list repairs).
-  const podium = recorded.length
-    ? recorded.slice(0, 3).map((r) => ({ id: r.teamId, name: r.name, score: r.points }))
-    : standings.slice(0, 3).map((s) => ({ id: s.team.id, name: s.team.name, score: s.score }));
-  const fromRecord = recorded.length > 0;
-  if (podium.length === 0) return null;
+  const all = recorded.length
+    ? recorded.map((r) => ({ id: r.teamId, name: r.name, score: r.points }))
+    : standings.map((s) => ({ id: s.team.id, name: s.team.name, score: s.score }));
+  if (all.length === 0) return null;
+  const places = finalPlaces(all, { modeDecides });
+  const podium = places.filter((p) => p.place <= 3).slice(0, PODIUM_SHOWN);
+  const firsts = places.filter((p) => p.place === 1).length;
   return (
     <section className="border border-card-border rounded-xl bg-card-bg p-5">
       <h2 className="text-lg font-bold flex items-center gap-2 mb-4">
         <span className="w-1 h-5 bg-gold rounded-full" />
         Final standings
-        {!fromRecord && (
-          <span className="text-[10px] font-normal uppercase tracking-wider text-text-muted/70">
-            computed live, no recorded result
-          </span>
-        )}
       </h2>
-      <div className="grid grid-cols-3 gap-2 items-end">
-        {[podium[1], podium[0], podium[2]].map((row, i) =>
-          row ? (
-            <div
-              key={row.id}
-              className={`rounded-lg border p-3 text-center ${
-                i === 1 ? 'border-gold/40 bg-gradient-to-b from-gold/15 to-gold/[0.04] pb-5' : 'border-card-border bg-black/15'
-              }`}
-            >
-              <div className="text-lg">{i === 1 ? '🥇' : i === 0 ? '🥈' : '🥉'}</div>
-              <div className="text-sm font-semibold mt-1 truncate">{row.name}</div>
-              <div className={`text-xs tabular-nums ${i === 1 ? 'text-gold' : 'text-text-muted'}`}>
-                {Math.round(row.score).toLocaleString()} {unit}
-              </div>
-            </div>
-          ) : (
-            <div key={`empty-${i}`} />
-          ),
-        )}
-      </div>
+      {podium.length === 0 ? (
+        <p className="text-sm text-text-muted">It ended before anyone scored, so there is no winner.</p>
+      ) : (
+        <>
+          {firsts > 1 && <p className="mb-3 text-sm text-text-muted">{firsts} finished level in first place.</p>}
+          <ol className="grid gap-2 sm:grid-cols-3">
+            {podium.map(({ row, place }) => (
+              <li
+                key={row.id}
+                className={`flex items-center gap-3 rounded-lg border p-3 ${place === 1 ? 'border-gold/40 bg-gold/10' : 'border-card-border bg-black/15'}`}
+              >
+                <span className={`text-lg font-bold tabular-nums ${place === 1 ? 'text-gold' : 'text-text-muted'}`}>{ordinal(place)}</span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-semibold">{row.name}</span>
+                  <span className="block text-xs tabular-nums text-text-muted">
+                    {Math.round(row.score).toLocaleString()} {unit}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
     </section>
   );
 }
+
+/** Ties can put many in the first three places; past this the event's own standings have them all. */
+const PODIUM_SHOWN = 6;
 
 /* -------------------------------------------------------------------------------------------- */
 /* Shared bits                                                                                   */
