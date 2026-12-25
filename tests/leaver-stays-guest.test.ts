@@ -255,3 +255,35 @@ test('somebody staff removed stays removed, and their drops stop posting here', 
     await db.update(s.clans).set({ guestPolicy: 'approval' }).where(is(s.clans.id, clanId));
   }
 });
+
+test('linking a character staff removed says whose it is, and does not bring the seat back', async () => {
+  const G = await import('../src/lib/guestAdmission.ts');
+  const unlinked = async (rsn: string) => {
+    const [ghost] = await db.insert(s.players).values({ displayName: rsn }).returning();
+    const id = await character(ghost.id, rsn, { clan: clanId, kind: 'guest', source: 'application' });
+    await db.update(s.accounts).set({ claimedAt: null, verifiedAt: null }).where(eq(s.accounts.id, id));
+    return id;
+  };
+  const owner = await db.query.users.findFirst({ where: eq(s.users.discordId, 'disc-stranger') });
+  const claimed = async (id: number) => (await db.query.accounts.findFirst({ where: eq(s.accounts.id, id) }))?.claimedAt != null;
+
+  // By playing with the plugin, and by pressing Add on a detected character.
+  const link: [string, (rsn: string) => Promise<unknown>][] = [
+    ['played', (rsn) => A.resolvePluginMember(play('afk', rsn, 'token-stranger'))],
+    ['added', (rsn) => A.claimAccountForUser(clanId, owner!.id, rsn, rsn.toLowerCase(), null)],
+  ];
+  for (const [how, run] of link) {
+    const kept = `KEPT ${how}`;
+    const gone = `GONE ${how}`;
+    const keptId = await unlinked(kept);
+    const goneId = await unlinked(gone);
+    await db.update(s.clanMemberships).set({ leftAt: new Date().toISOString() }).where(eq(s.clanMemberships.accountId, keptId));
+    await G.removeSeatByStaff((await seatIn(clanId, gone)).id);
+    await run(kept);
+    await run(gone);
+    assert.deepEqual([await claimed(keptId), await claimed(goneId)], [true, true], `${how}: both are linked`);
+    assert.equal((await seatIn(clanId, kept)).leftAt, null, `${how}: a seat that only lapsed comes back`);
+    assert.notEqual((await seatIn(clanId, gone)).leftAt, null, `${how}: a removed one does not`);
+    assert.equal(await G.removedByStaff(clanId, goneId), true);
+  }
+});

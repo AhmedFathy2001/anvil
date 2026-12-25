@@ -30,7 +30,7 @@ import { noteNetwork } from '@/lib/integrityNetwork';
 import { notePluginVersion } from '@/lib/pluginSeen';
 import { lastSeenIsFresh } from '@/lib/rosterSync';
 import { labParticipantScope } from '@/lib/lab';
-import { admit } from '@/lib/guestAdmission';
+import { admit, seatEndedOnPurpose } from '@/lib/guestAdmission';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { getSetting } from '@/lib/settings';
 import { LEAVER_KEY, parseLeaverPolicy, revivesOnPlay } from '@/lib/guestRules';
@@ -1544,13 +1544,15 @@ async function autoLinkOrSuggestOnPlay(
         actorUserId: userId,
       });
       if (!claim.ok) return;
+      // Linking says whose character it is; a place staff ended (or a ban) is not undone by it.
+      const stayEnded = seatEndedOnPurpose(existing) || (existing.leftAt != null && (await isBannedFromClan(clanId, claimant)));
       await db
         .update(clanMemberships)
         .set({
           // A roster seat stays the roster's: claiming the account says who owns it, not how they
           // came to be in the clan.
-          source: existing.source === 'admin' || existing.source === 'roster' ? existing.source : 'application',
-          leftAt: existing.source === 'admin' ? existing.leftAt : null,
+          source: stayEnded || existing.source === 'admin' || existing.source === 'roster' ? existing.source : 'application',
+          leftAt: stayEnded ? existing.leftAt : null,
           lastSeenInClan: nowIso,
         })
         .where(eq(clanMemberships.id, existing.id));
@@ -1899,13 +1901,14 @@ export async function claimAccountForUser(
   if (eventSeatOnly != null) {
     clanMemberId = eventSeatOnly;
   } else if (seatHere) {
+    const stayEnded = seatEndedOnPurpose(seatHere) || (seatHere.leftAt != null && (await isBannedFromClan(clanId, claimant)));
     await db
       .update(clanMemberships)
       .set({
-        source: seatHere.source === 'admin' ? 'admin' : 'application',
-        // A previously-left ghost that's now linking is treated as returned; admin
-        // removals stay marked-left (a decision we don't override).
-        leftAt: seatHere.source === 'admin' ? seatHere.leftAt : null,
+        source: stayEnded || seatHere.source === 'admin' ? seatHere.source : 'application',
+        // A previously-left ghost that's now linking is treated as returned; a seat ended on
+        // purpose, or a ban, stays ended (a decision we don't override).
+        leftAt: stayEnded ? seatHere.leftAt : null,
         lastSeenInClan: nowIso,
       })
       .where(eq(clanMemberships.id, seatHere.id));

@@ -620,7 +620,7 @@ export async function removedByStaff(clanId: number, accountId: number): Promise
 }
 
 /** `manual` is the mark for it; a seat staff made by hand (`admin`) only ever ends by hand too. */
-function seatEndedOnPurpose(seat: { leftAt: string | null; source: string }): boolean {
+export function seatEndedOnPurpose(seat: { leftAt: string | null; source: string }): boolean {
   return seat.leftAt != null && (seat.source === 'manual' || seat.source === 'admin');
 }
 
