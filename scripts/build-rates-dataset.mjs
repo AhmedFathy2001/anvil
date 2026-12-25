@@ -470,6 +470,9 @@ async function main() {
   // a guide's relaxed trip (banking, travel, mid gear) credits more hours than anyone played. Where
   // src/data/efficientBossRates.json has an efficient pace it stands over the guide's number.
   const efficient = readJson(resolve(ROOT, 'src/data/efficientBossRates.json')) ?? {};
+  // Tile balance still needs the guide's own pace: it is what an ordinary player manages. A value kept
+  // from the last run already carries the efficient pace, so it says nothing about the guide's.
+  const guideKph = Object.fromEntries(Object.entries(bosses.main).filter(([, v]) => v.pace !== 'efficient').map(([boss, v]) => [boss, v.killsPerHour]));
   for (const kind of ['main', 'ironman']) {
     for (const [boss, rate] of Object.entries(efficient[kind] ?? {})) {
       // The source stays the wiki page the boss is read from (lib/clogRarity links it); only the pace changes.
@@ -571,11 +574,15 @@ async function main() {
   };
   writeDataset(HOUR_RATES_PATH, out, hourPrev);
 
-  // Balance-engine kill-time triplets. The guide rate is a realistic method, so it is the AVERAGE
-  // band; fast and slow sit SPREAD either side of it.
+  // Balance-engine kill-time triplets [fast, average, slow]. FAST is the efficient pace, AVERAGE the
+  // guide's own rate, SLOW a SPREAD behind that. The guide is held between GUIDE_MIN and GUIDE_MAX times
+  // the efficient time, because some guides rate a whole trip or a solo kill of a mass boss (Callisto at
+  // 25 an hour against 142). A boss with only one of the two rates takes the other from SPREAD.
   // Keyed the way the curated balanceRates.json keys its activities (lower-case display names,
   // sometimes with "the"), so the engine can lay these over the curated entries.
   const SPREAD = 1.5;
+  const GUIDE_MIN = 1.15;
+  const GUIDE_MAX = 2.5;
   const curatedKeys = new Set(Object.keys(JSON.parse(readFileSync(resolve(ROOT, 'src/data/balanceRates.json'), 'utf8')).activities ?? {}));
   const labels = bossLabels();
   const activities = {};
@@ -583,9 +590,13 @@ async function main() {
     const label = (labels[boss] ?? boss).toLowerCase();
     const key = [label, `the ${label}`, label.replace(/^the /, '')].find((k) => curatedKeys.has(k));
     if (!key) continue;
-    const avg = 3600 / v.killsPerHour;
+    const guide = guideKph[boss] ?? activityPrev?.activities?.[key]?.guideKillsPerHour ?? null;
+    const best = v.pace === 'efficient' ? 3600 / v.killsPerHour : null;
+    const relaxed = guide ? 3600 / guide : null;
+    const avg = best == null ? relaxed : relaxed == null ? best * SPREAD : Math.min(best * GUIDE_MAX, Math.max(best * GUIDE_MIN, relaxed));
     activities[key] = {
-      killSeconds: [round1(avg / SPREAD), round1(avg), round1(avg * SPREAD)],
+      killSeconds: [round1(best ?? avg / SPREAD), round1(avg), round1(avg * SPREAD)],
+      ...(guide ? { guideKillsPerHour: guide } : {}),
       source: v.source,
       estimated: v.estimated,
     };
@@ -593,7 +604,7 @@ async function main() {
   writeDataset(
     ACTIVITY_RATES_PATH,
     {
-      source: 'Derived from src/data/hourRates.json (OSRS Wiki money-making guides). Average = the guide rate; fast/slow = ×/÷ spread.',
+      source: 'Derived from src/data/hourRates.json (OSRS Wiki money-making guides). Fast = the efficient pace, average = the guide rate (kept within 1.15 to 2.5 times the efficient time), slow = average × spread.',
       spread: SPREAD,
       activityCount: Object.keys(activities).length,
       activities,

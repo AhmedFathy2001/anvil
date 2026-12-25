@@ -89,14 +89,14 @@ test('raid uniques join their conditional reward share to the clan unique-rate a
   // Tbow is 1/30 of the table and the default personal purple assumption is 1/30. A typical
   // three-player raid has three personal reward rolls; the team hit chance is 1-(899/900)^3 — and
   // each raid costs all three players' time, so the price is in PLAYER-hours (× 3).
-  closeTo(base.hours![1], (1 / (1 - Math.pow(899 / 900, 3))) * (50 / 60) * 3);
+  closeTo(base.hours![1], (1 / (1 - Math.pow(899 / 900, 3))) * (30 / 0.9 / 60) * 3);
   assert.match(base.note ?? '', /raid_luck_rates/);
 
   const tuned = analyzeEffort([raidDropTile()], {
     pointsMode: true,
     raidRatesOverride: { chambersOfXeric: 15 },
   }).perTile[0];
-  closeTo(tuned.hours![1], (1 / (1 - Math.pow(449 / 450, 3))) * (50 / 60) * 3);
+  closeTo(tuned.hours![1], (1 / (1 - Math.pow(449 / 450, 3))) * (30 / 0.9 / 60) * 3);
 });
 
 test('shared drops use the selected NPCs exact rates instead of a general item rate', () => {

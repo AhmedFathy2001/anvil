@@ -50,6 +50,28 @@ const RAID_MODES = {
   'challenge mode': { chambersOfXeric: 'chambersOfXericChallengeMode' },
   'expert mode': { tombsOfAmascut: 'tombsOfAmascutExpertMode' },
 };
+// Loot that comes out of a chest, casket or crate at the end of an activity rather than off a corpse:
+// Barrows, Moons, the Gauntlet, the Colosseum, clue caskets, Wintertodt, Tempoross, the Rift. The wiki
+// files it under the chest, so npcDrops.json (a kill table) leaves it out and the effort model had no
+// price for any of it. Kept apart in chestRewards.json, collection-log items only, with rates PER RUN of
+// `activity` (a key of balanceRates.json).
+//   anchors  which "#…" sections of the page count (absent = all of them)
+//   rolls    rewards an ordinary run earns, where the wiki rates one search/roll (our estimate)
+//   per      1-in-N runs that give the chest at all
+//   sum      each anchor is another roll of the same run (Colosseum waves)
+const ACTIVITY_CHESTS = [
+  { page: 'Chest (Barrows)', activity: 'barrows' },
+  { page: 'Lunar Chest', activity: 'lunar chest' },
+  { page: 'Reward Chest (The Gauntlet)', activity: 'gauntlet', anchors: /^regular$/i },
+  { page: 'Reward Chest (The Gauntlet)', activity: 'corrupted gauntlet', anchors: /^corrupted$/i },
+  { page: 'Rewards Chest (Fortis Colosseum)', activity: 'fortis colosseum', sum: true },
+  ...['Beginner', 'Easy', 'Medium', 'Hard', 'Elite', 'Master'].map((t) => ({ page: `Reward casket (${t.toLowerCase()})`, activity: `clues${t}`, anchors: /^(standard)?$/i })),
+  { page: 'Reward Cart', activity: 'wintertodt', rolls: 2.5 },
+  { page: 'Reward pool', activity: 'tempoross', rolls: 6 },
+  { page: 'Rewards Guardian', activity: 'riftsClosed', rolls: 4 },
+  { page: 'Unsired', activity: 'abyssal sire', per: 100 },
+];
+const CHEST_REWARDS_PATH = resolve(HERE, '../src/data/chestRewards.json');
 const CLOG_PATH = resolve(HERE, '../src/data/clog.json');
 
 // Anchors that name a separate, harder fight rather than the same monster somewhere else. Those
@@ -241,6 +263,12 @@ async function main() {
   const unresolved = new Map(); // item page name → times seen, for the report
   const dropTypeCounts = {};
   const raidRewards = {};
+  const chestRows = new Map(); // activity → item id → { page, chance per run }
+  const clogIds = new Set();
+  JSON.stringify(JSON.parse(readFileSync(CLOG_PATH, 'utf8')), (_k, v) => {
+    if (v && typeof v.id === 'number' && typeof v.name === 'string') clogIds.add(v.id);
+    return v;
+  });
   let rateless = 0;
   const separateFightRows = new Map(); // "Duke Sucellus#Awakened" → rows filed under their own source
   const mergedVariantRows = new Map(); // "Abyssal demon#Catacombs of Kourend" → rows merged into the base
@@ -282,6 +310,20 @@ async function main() {
           raidRewards[key] = list;
         }
       }
+    }
+    for (const def of ACTIVITY_CHESTS) {
+      if (def.page !== chestPage || !clogIds.has(itemId)) continue;
+      const anchor = (String(meta['Dropped from'] ?? '').split('#')[1] ?? '').trim();
+      if (def.anchors && !def.anchors.test(anchor)) continue;
+      const rate = parseRarity(meta.Rarity);
+      // "Always" lines (scroll cases) are handed out once at a milestone, not rolled. The quiver is real.
+      if (rate == null || (rate === 1 && !def.sum)) continue;
+      const rolls = (Number(meta.Rolls) || 1) * (def.rolls ?? 1);
+      const chance = (1 - Math.pow(1 - 1 / rate, rolls)) / (def.per ?? 1);
+      const items = chestRows.get(def.activity) ?? { chest: def.page, items: new Map() };
+      const held = items.items.get(itemId) ?? 0;
+      items.items.set(itemId, def.sum ? 1 - (1 - held) * (1 - chance) : Math.max(held, chance));
+      chestRows.set(def.activity, items);
     }
     if (dropType === 'combat') combatIds.add(itemId);
     else otherIds.add(itemId);
@@ -360,6 +402,15 @@ async function main() {
     names: [...droppableNames].sort(),
   };
 
+  const chests = {};
+  for (const [activity, { chest, items }] of [...chestRows].sort((a, b) => a[0].localeCompare(b[0]))) {
+    chests[activity] = {
+      chest,
+      items: [...items].map(([i, chance]) => ({ i, d: Math.round(100 / chance) / 100 })).sort((a, b) => a.i - b.i),
+    };
+  }
+  writeFileSync(CHEST_REWARDS_PATH, JSON.stringify({ source: SOURCE_NOTE, chests }) + '\n');
+  console.log(`chest rewards: ${Object.entries(chests).map(([k, v]) => `${k} ${v.items.length}`).join(', ')}`);
   writeFileSync(NPC_DROPS_PATH, JSON.stringify(npcDrops) + '\n');
   writeFileSync(DROPPABLE_PATH, JSON.stringify(droppable) + '\n');
   // Deduplicate: the wiki lists an item once per mode table, and a mode we did not map would
