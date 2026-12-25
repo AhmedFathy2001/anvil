@@ -1,11 +1,10 @@
 'use client';
 
 import ClanLink from '@/components/ClanLink';
-import { inkOn } from '@/lib/artPalette';
 import { formatNumber } from '@/lib/utils';
 
 /**
- * What opens an event's board. For someone on a team: a banner in the team's colour with its place
+ * What opens an event's board. For someone on a team: a banner in a dark shade of the team's colour with its place
  * and score, then the tiles worth going for, and the jobs they hold (a captain's, the staff's). For
  * anyone else: who is in front. Races, territory and the snakes road have their own (their next move
  * lives in it); every other format uses this one.
@@ -71,36 +70,45 @@ export default function EventFrame({
   onTileClick: (tileId: number) => void;
   jobs?: FrameJob[];
 }) {
-  // With nothing to do (a finished event), who you played goes in the banner and there is no second half.
+  // The team's colour is a dark flag with a bright edge, never a block of the full colour. With nothing to do (a finished event),
+  // the score sits beside it where the next steps were.
   const body = tiles.length > 0 || jobs.length > 0;
   const names = playingAs.length > 0 ? `${playingAs.slice(0, 3).join(', ')}${playingAs.length > 3 ? ` and ${playingAs.length - 3} more` : ''}` : null;
   return (
-    <section aria-label={label} className={`mb-3 grid overflow-hidden rounded-xl border border-card-border bg-card-bg ${body ? 'lg:grid-cols-[290px_minmax(0,1fr)]' : ''}`}>
+    <section aria-label={label} className={`mb-3 grid overflow-hidden rounded-xl border border-card-border bg-card-bg ${body ? 'lg:grid-cols-[290px_minmax(0,1fr)]' : 'grid-cols-[minmax(0,11rem)_minmax(0,1fr)] sm:grid-cols-[220px_minmax(0,1fr)]'}`}>
       <div
-        className={`flex min-w-0 px-5 py-4 ${color ? '' : 'bg-brown-dark'} ${body ? 'flex-col lg:pr-12 lg:[clip-path:polygon(0_0,100%_0,calc(100%-28px)_50%,100%_100%,0_100%)]' : 'flex-wrap items-center justify-between gap-x-8 gap-y-2'}`}
-        style={color ? { backgroundColor: color, color: inkOn(color) } : undefined}
+        className={`flex min-w-0 px-5 py-4 ${color ? '' : 'bg-brown-dark'} flex-col ${body ? 'lg:pr-12 lg:[clip-path:polygon(0_0,100%_0,calc(100%-28px)_50%,100%_100%,0_100%)]' : 'justify-center pr-9 [clip-path:polygon(0_0,100%_0,calc(100%-18px)_50%,100%_100%,0_100%)]'}`}
+        style={color ? { backgroundColor: `color-mix(in srgb, ${color} 28%, #1c1714)`, borderLeft: `6px solid ${color}` } : undefined}
       >
         <div className="min-w-0">
         <h2 className="display break-words text-xl font-semibold leading-tight">{name}</h2>
         {place && (
           <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
-            <span className={`display font-bold leading-none tracking-tight ${place.length > 5 ? 'text-4xl' : 'text-6xl'}`}>{place}</span>
+            <span className={`display font-bold leading-none tracking-tight ${place.length > 5 ? (body ? 'text-4xl' : 'text-3xl') : body ? 'text-6xl' : 'text-5xl'}`}>{place}</span>
             <span className="text-sm">of {of.toLocaleString()} {noun}</span>
           </p>
         )}
         </div>
-        <div className={body ? 'mt-auto pt-3' : 'sm:text-right'}>
-        <p className="text-[15px] font-semibold tabular-nums">{score}</p>
-        {line && <p className="text-sm">{line}</p>}
-        {!body && names && <p className="text-sm">{ended ? 'Played' : 'Playing'} as {names}</p>}
-        </div>
+        {body && (
+          <div className="mt-auto pt-3">
+            <p className="text-[15px] font-semibold tabular-nums">{score}</p>
+            {line && <p className="text-sm">{line}</p>}
+          </div>
+        )}
       </div>
+      {!body && (
+        <div className="flex min-w-0 flex-col justify-center px-3 py-4 sm:px-5">
+          <p className="text-lg font-semibold tabular-nums">{score}</p>
+          {line && <p className="text-sm text-text-muted">{line}</p>}
+          {names && <p className="text-sm text-text-muted">{ended ? 'Played' : 'Playing'} as <b className="font-semibold text-foreground">{names}</b></p>}
+        </div>
+      )}
       {body && (
         <div className="flex min-w-0 flex-col gap-2.5 p-3 sm:p-4">
           {(names || captain) && (
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted">
               {captain && <span className="rounded bg-foreground px-2 py-0.5 text-[13px] font-semibold text-background">Captain</span>}
-              {names && <span>Playing as <b className="font-semibold text-foreground">{names}</b></span>}
+              {names && <span>{ended ? 'Played' : 'Playing'} as <b className="font-semibold text-foreground">{names}</b></span>}
             </p>
           )}
           {tiles.length > 0 && (
@@ -118,7 +126,7 @@ export default function EventFrame({
                   key={j.href}
                   href={j.href}
                   prefetch={false}
-                  className={`inline-flex min-h-11 flex-1 basis-32 items-center justify-center whitespace-nowrap rounded-lg px-4 text-sm font-semibold transition-colors ${
+                  className={`inline-flex min-h-11 flex-1 basis-32 items-center sm:min-w-40 sm:flex-none justify-center whitespace-nowrap rounded-lg px-4 text-sm font-semibold transition-colors ${
                     j.waiting ? 'bg-gold text-brown-dark hover:bg-gold-light' : 'border border-card-border bg-brown-dark text-foreground hover:border-gold/50'
                   }`}
                 >

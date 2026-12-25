@@ -99,7 +99,8 @@ test('every name colour reads at 4.5:1 on the rail and on a card', () => {
 test('rank icons only for the game’s own titles', () => {
   assert.equal(rankIconFile('Deputy owner'), 'Clan_icon_-_Deputy_owner.png');
   assert.equal(rankIconFile(' captain '), 'Clan_icon_-_Captain.png');
-  assert.equal(rankIconFile('Emperor'), null, 'a renamed rank: the site doesn’t know its icon');
+  for (const r of ['Helper', 'Imp', 'Pawn', 'Novice', 'Deputy_Owner']) assert.ok(rankIconFile(r), `${r} is one of the game’s own titles`);
+  assert.equal(rankIconFile('Bank stander'), null, 'not a title the game has');
   assert.equal(rankIconFile(null), null);
   assert.deepEqual(chatLook(5, 'Recruit', 'patron'), { colour: nameColour(5), rankIcon: 'Clan_icon_-_Recruit.png', rankTitle: 'Recruit', tier: 'patron' });
 });

@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
-
 import { hubKind } from '@/lib/hubKinds';
+import { kindIconUrl } from '@/lib/kindIcons';
+import { itemIconUrl } from '@/lib/tileIcons';
 import type { HubKind } from '@/lib/eventsHub';
 import type { BoardViewer, WeeklyViewer } from '@/lib/competitionRows';
 import { boardStandingText, dayText, foldFinished, onNowCta, stampMs, weeklyStandingText, type FinishedInput } from '@/lib/clanHomeRules';
@@ -28,6 +28,12 @@ function weeklyValue(w: HomeWeekly, value: number): string {
 
 const kindOf = (w: HomeWeekly): HubKind => (w.rush ? 'rush' : w.hunt ? 'hunt' : ((WEEK_KIND[w.type] ?? 'sotw') as HubKind));
 
+const iconOfWeek = (w: HomeWeekly) => w.iconUrl ?? kindIconUrl(kindOf(w));
+const iconOfBoard = (e: HomeEvent) => e.iconUrl ?? kindIconUrl(e.mode);
+
+/** The tag, or the line itself, already says when it starts. */
+const saysStart = (foot: string) => /^starts /i.test(foot);
+
 const endsText = (iso: string | null) => {
   const t = stampMs(iso);
   return t ? `ends ${dayText(t)}` : 'no end date';
@@ -45,7 +51,9 @@ export function memberOnNow(
     if (w.status === 'completed') continue;
     const live = w.status === 'active';
     const lead = live && w.top ? ` ${w.top.rsn}${w.top.tied ? ' (tied)' : ''} leads with ${weeklyValue(w, w.top.value)}.` : '';
-    const you = weeklyStandingText(myWeeks.get(w.id), w.mine);
+    // Before the start there is nothing to have scored: they are simply in.
+    const standing = weeklyStandingText(myWeeks.get(w.id), w.mine);
+    const you = !live && standing?.startsWith('In,') ? 'You’re in' : standing;
     items.push({
       key: `w${w.id}`,
       href: `/weekly/${w.id}`,
@@ -53,7 +61,7 @@ export function memberOnNow(
       tag: live ? `Live, ${hubKind(kindOf(w)).label}` : `Starts ${dayText(stampMs(w.startDate) ?? 0)}`,
       name: w.title,
       sub: clean(`${w.metricLabel}. ${w.entrants} entered, ${live ? endsText(w.endDate) : `runs to ${dayText(stampMs(w.endDate) ?? 0)}`}.${lead}`),
-      iconUrl: w.iconUrl,
+      iconUrl: iconOfWeek(w),
       you,
       cta: { label: 'Open', href: `/weekly/${w.id}`, primary: true },
       order: live ? 0 : 2,
@@ -74,8 +82,8 @@ export function memberOnNow(
       tone: live ? 'live' : open ? 'open' : 'soon',
       tag: live ? `Live, ${hubKind(e.mode).label}` : open ? 'Sign-ups open' : e.startDate ? `Starts ${dayText(stampMs(e.startDate) ?? 0)}` : 'Not scheduled yet',
       name: e.name,
-      sub: clean(`${[e.shape, ...e.chips].join(', ')}.${live ? ` ${endsText(e.endDate).replace(/^e/, 'E')}.` : ''}${lead}${!live && e.foot ? ` ${e.foot}` : ''}`),
-      iconUrl: e.iconUrl,
+      sub: clean(`${[e.shape, ...e.chips].join(', ')}.${live ? ` ${endsText(e.endDate).replace(/^e/, 'E')}.` : ''}${lead}${!live && e.foot && !saysStart(e.foot) ? ` ${e.foot}.` : ''}`),
+      iconUrl: iconOfBoard(e),
       you: standing ?? (open ? 'Not signed up' : null),
       cta: { label: cta, href: cta === 'Sign up' ? `/events/${e.id}/signup` : `/events/${e.id}`, primary: true },
       order: live ? 0 : open ? 1 : 2,
@@ -84,7 +92,7 @@ export function memberOnNow(
   }
   // Within live: the viewer's own first.
   return items
-    .sort((a, b) => a.order - b.order || Number(!b.you) - Number(!a.you) || a.at - b.at)
+    .sort((a, b) => a.order - b.order || Number(!a.you || a.you === 'Not signed up') - Number(!b.you || b.you === 'Not signed up') || a.at - b.at)
     .map(({ order: _o, at: _a, ...i }) => i);
 }
 
@@ -102,6 +110,7 @@ export function memberFinished(view: HomeView, now: number) {
         winner: w.top ? { name: w.top.tied ? `${w.top.rsn} (tied)` : w.top.rsn, text: weeklyValue(w, w.top.value) } : null,
         entrants: w.entrants,
         endedAt: w.endDate,
+        icon: iconOfWeek(w),
       })),
     ...view.events
       .filter((e: HomeEvent) => e.status === 'past')
@@ -114,27 +123,15 @@ export function memberFinished(view: HomeView, now: number) {
         winner: e.top ? { name: e.top.name, text: `${e.top.score.toLocaleString('en-US')} ${e.top.unit}` } : null,
         entrants: null,
         endedAt: e.endDate,
+        icon: iconOfBoard(e),
       })),
   ];
-  const icons = new Map<string, ReactNode>();
-  for (const w of view.weeklies) {
-    if (w.status === 'completed' && w.iconUrl) {
-      // eslint-disable-next-line @next/next/no-img-element -- cached game art
-      icons.set(`w${w.id}`, <img src={w.iconUrl} alt="" className="h-7 w-7 shrink-0 object-contain" />);
-    }
-  }
-  for (const e of view.events) {
-    if (e.status === 'past' && e.iconUrl) {
-      // eslint-disable-next-line @next/next/no-img-element -- the event's own icon
-      icons.set(`e${e.id}`, <img src={e.iconUrl} alt="" className="h-7 w-7 shrink-0 rounded-md object-cover" />);
-    }
-  }
-  return { lines: foldFinished(rows, now, 6), icons };
+  return foldFinished(rows, now, 6);
 }
 
 /** The soonest thing still to start: a week or a board, with its sign-up state. */
 export function memberNextUp(view: HomeView, signupOpen: ReadonlySet<number>, myBoards: ReadonlyMap<number, BoardViewer>) {
-  const cands: { name: string; href: string; start: number | null; line: string; action: { label: string; href: string; quiet?: boolean } | null }[] = [];
+  const cands: { name: string; icon: string; href: string; start: number | null; line: string; action: { label: string; href: string; quiet?: boolean } | null }[] = [];
   for (const w of view.weeklies) {
     if (w.status !== 'upcoming') continue;
     const s = stampMs(w.startDate);
@@ -142,6 +139,7 @@ export function memberNextUp(view: HomeView, signupOpen: ReadonlySet<number>, my
     const days = s && e ? Math.max(1, Math.round((e - s) / 86_400_000)) : null;
     cands.push({
       name: w.title,
+      icon: iconOfWeek(w),
       href: `/weekly/${w.id}`,
       start: s,
       line: clean(`${s ? `Starts ${new Date(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}` : 'Not scheduled yet'}${days ? `, runs ${days} day${days === 1 ? '' : 's'}` : ''}. ${w.metricLabel}.`),
@@ -158,10 +156,11 @@ export function memberNextUp(view: HomeView, signupOpen: ReadonlySet<number>, my
     const inIt = !!mine && (mine.signedUp || mine.teamNames.length > 0);
     cands.push({
       name: e.name,
+      icon: iconOfBoard(e),
       href: `/events/${e.id}`,
       start: s,
       line: clean(
-        `${s ? `Starts ${new Date(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}` : 'Not scheduled yet'}${days ? `, runs ${days} day${days === 1 ? '' : 's'}` : ''}.${e.foot ? ` ${e.foot}` : ''}`,
+        `${s ? `Starts ${new Date(s).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })}` : 'Not scheduled yet'}${days ? `, runs ${days} day${days === 1 ? '' : 's'}` : ''}.${e.foot && !saysStart(e.foot) ? ` ${e.foot}.` : ''}`,
       ),
       action: inIt ? { label: 'You’re signed up', href: `/events/${e.id}`, quiet: true } : open ? { label: 'Sign up', href: `/events/${e.id}/signup` } : { label: 'Open', href: `/events/${e.id}`, quiet: true },
     });
@@ -193,8 +192,14 @@ export function MilestonesCard({ view }: { view: HomeView }) {
           </li>
         ))}
         {streaks.map((m) => (
-          <li key={`s-${m.rsn}`} className="text-[12.5px]">
-            <b className="font-semibold">{m.rsn}</b> <span className="text-text-muted">reached {m.name}, {m.weeks} weeks on a streak</span>
+          <li key={`s-${m.rsn}`} className="flex items-center gap-2 text-[12.5px]">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element -- cached item sprite: a tinderbox for a streak */}
+              <img src={itemIconUrl(590)} alt="" className="h-5 w-5 object-contain [image-rendering:pixelated]" />
+            </span>
+            <span className="min-w-0">
+              <b className="font-semibold">{m.rsn}</b> <span className="text-text-muted">reached {m.name}, {m.weeks} weeks on a streak</span>
+            </span>
           </li>
         ))}
       </ul>
@@ -202,12 +207,18 @@ export function MilestonesCard({ view }: { view: HomeView }) {
   );
 }
 
+/** Live and the viewer's own come first, so what is cut is the furthest off; Events has the rest. */
+const ON_NOW_SHOWN = 8;
+
 /** Everything live or coming, with the viewer's place, for the main column. */
 export function MemberOnNow({ items }: { items: OnNowItem[] }) {
   if (items.length === 0) return null;
   return (
-    <HomeCard title="On now and coming" more={{ href: '/events', label: 'All competitions' }}>
-      <OnNowList items={items} member />
+    <HomeCard
+      title={items.some((i) => i.tone === 'live') ? 'On now and coming' : 'Also coming'}
+      more={{ href: '/events', label: items.length > ON_NOW_SHOWN ? `${items.length - ON_NOW_SHOWN} more on Events` : 'All competitions' }}
+    >
+      <OnNowList items={items.slice(0, ON_NOW_SHOWN)} member />
     </HomeCard>
   );
 }

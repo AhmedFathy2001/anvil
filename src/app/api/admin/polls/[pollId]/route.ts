@@ -6,7 +6,17 @@ import { clanPolls } from '@/db/schema';
 import { verifyAdminOrModerator } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { parseOptions } from '@/lib/clanPolls';
-import { cancelPoll, closePoll, expireDiscordPoll, finishPicking, makeFromPoll } from '@/lib/clanPollsDb';
+import { cancelPoll, closePoll, expireDiscordPoll, finishPicking, makeFromPoll, pollVoters } from '@/lib/clanPollsDb';
+
+/** Who voted for what, for staff (lib/clanPollsDb pollVoters). */
+export async function GET(_request: Request, { params }: { params: Promise<{ pollId: string }> }) {
+  if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const clan = await requireClan();
+  const pollId = Number((await params).pollId);
+  const poll = Number.isInteger(pollId) ? await db.query.clanPolls.findFirst({ where: and(eq(clanPolls.id, pollId), eq(clanPolls.clanId, clan.id)) }) : null;
+  if (!poll) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  return NextResponse.json(await pollVoters(poll));
+}
 
 /**
  * Staff override on one poll.

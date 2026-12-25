@@ -18,6 +18,7 @@
 //     what the invoker's site role is — the board is already visible to every member on the web.
 //     Unrevealed boards are the one exception and stay hidden here too.
 
+import { handlePollButton } from '@/lib/clanPollsDb';
 import { handleRolePanelComponent } from '@/lib/rolePanelsDb';
 import { handlePointsCommand, handleSplitButton, SPLIT_WITH_OPTIONS } from '@/lib/discordPointsCommands';
 import { publicRaceLabels } from '@/lib/raceHideAheadDb';
@@ -1451,6 +1452,10 @@ export async function handleComponent(interaction: Interaction): Promise<Interac
     if (who) await rememberScreen(who, launch).catch(() => null);
     return { type: CALLBACK_TYPE.LAUNCH_ACTIVITY };
   }
+
+  // A vote on a clan poll (pv:…, lib/clanPolls). It names its own poll, and so its own clan.
+  const vote = await handlePollButton(interaction);
+  if (vote) return vote;
 
   // /events' menu and buttons: their own ids, their own language rules.
   const events = await handleEventsComponent(interaction);

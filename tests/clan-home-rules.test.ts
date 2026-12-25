@@ -164,11 +164,18 @@ test('raceRows: top four, then the viewer lower down; ties share a place', () =>
   assert.equal(raceNote(rows, entries, 'pts'), 'You’re 22 pts behind 5th.');
 });
 
-test('raceRows: nobody scored keeps only the viewer', () => {
-  const rows = raceRows([{ name: 'A', value: 0, mine: false }, { name: 'Me', value: 0, mine: true }]);
-  assert.deepEqual(rows.map((r) => r.name), ['Me']);
-  assert.equal(rows[0].leader, false);
-  assert.equal(raceNote(rows, [], 'pts'), null);
+test('raceRows: nobody scored puts nobody first, the viewer included', () => {
+  assert.deepEqual(raceRows([{ name: 'A', value: 0, mine: false }, { name: 'Me', value: 0, mine: true }]), []);
+  const rows = raceRows([{ name: 'A', value: 5, mine: false }, { name: 'Me', value: 0, mine: true }]);
+  assert.deepEqual(rows.map((r) => [r.rank, r.name]), [[1, 'A'], [2, 'Me']]);
+});
+
+test('two runs are not called daily, and a finished line carries the newest picture', () => {
+  const run = (d: number) => ({ key: `e${d}`, href: '/', name: `Clan Bingo #${d}`, kind: 'classic', sub: '', winner: null, entrants: null, endedAt: day(d), icon: `i${d}` });
+  const out = foldFinished([run(10), run(11)], NOW);
+  assert.equal(out[0].name.includes('daily'), false);
+  assert.equal(out[0].icon, 'i11');
+  assert.equal(foldFinished([run(10), run(11), run(12)], NOW)[0].name.endsWith(', daily'), true);
 });
 
 test('loot order and text', () => {
@@ -191,6 +198,7 @@ test('countdown and ends-in', () => {
   const ms = (6 * 1440 + 14 * 60 + 22) * 60_000 + 5_000;
   assert.deepEqual(countdownParts(ms), [{ v: 6, l: 'days' }, { v: 14, l: 'hours' }, { v: 22, l: 'min' }]);
   assert.deepEqual(countdownParts(61 * 60_000), [{ v: 1, l: 'hour' }, { v: 1, l: 'min' }]);
+  assert.deepEqual(countdownParts(48 * 60_000), [{ v: 48, l: 'min' }]);
   assert.equal(countdownParts(-1), null);
   assert.equal(endsInText((1440 + 4 * 60) * 60_000), 'ends in 1 day 4 hours');
   assert.equal(endsInText(35 * 60_000), 'ends in 35 min');

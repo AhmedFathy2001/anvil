@@ -1,5 +1,6 @@
 import { landingClans, recruitingClans } from '@/lib/landingClans';
 import ClanPolls from '@/components/home/ClanPolls';
+import { NO_POLLS, pollsForMember } from '@/lib/clanPollsDb';
 import MyRank from '@/components/home/MyRank';
 import MyPoints from '@/components/home/MyPoints';
 import { isGoalsHost } from '@/lib/goalBoardRules';
@@ -47,9 +48,8 @@ import { viewerWeeklyStandings } from '@/lib/viewerWeeklyStandings';
 import { viewerMemberIds } from '@/lib/competitionView';
 import { clanHallView, hallConfig } from '@/lib/clanHall';
 import ClanHall from '@/components/ClanHall';
-import { countLiveTeamInvolvements } from '@/lib/myTeamNav';
 import { ClanEvents } from '@/components/home/HomeSections';
-import { FinishedCard, HomeBanner, HomeLinks, InGameChips, LootGrid, NextUpCard, OnNowMini, PreviewBar, RacePanel, SeeAsVisitor, ThisWeekCard, TopPlayerCard, YouBlock } from '@/components/home/ClanHomeParts';
+import { FinishedCard, HomeBanner, InGameChips, LootGrid, NextUpCard, OnNowMini, PreviewBar, RacePanel, SeeAsVisitor, ThisWeekCard, TopPlayerCard, YouBlock } from '@/components/home/ClanHomeParts';
 import { MemberOnNow, MilestonesCard, memberFinished, memberNextUp, memberOnNow, shortNumber } from '@/components/home/MemberHome';
 import { clanWeekXp, inGameNow, liveRace, myPointsTotal, myRankStanding, seatRsns, signupOpenIds, takingMembers, topPlayerWeek, weekLoot, type LootItem } from '@/lib/clanHomeData';
 import { streakLine } from '@/lib/clanHomeRules';
@@ -436,13 +436,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   );
   const signupOpen = await signupOpenIds(view.events.filter((e) => e.status === 'upcoming').map((e) => e.id)).catch(() => new Set<number>());
   const race = await liveRace(view.weeklies, view.events, { memberIds: myMemberIds, rsns, boards: myBoards }, false).catch(() => null);
-  // Same rule as the nav: the shortcut only exists when there's something of theirs behind it.
-  const myTeams = session?.userId ? await countLiveTeamInvolvements(session.userId) : 0;
   // The "Getting started" guide strip, until a first proof of theirs has landed.
   const guide = session?.userId ? await memberStartGuide(session.userId, session.playerId ?? null, { insider: true }) : null;
 
+  const polls = await pollsForMember(clan.id, session?.playerId ?? null).catch(() => NO_POLLS);
   const onNow = memberOnNow(view, myBoards, myWeeks, signupOpen);
-  const finished = memberFinished(view, now).lines;
+  const finished = memberFinished(view, now);
   const next = memberNextUp(view, signupOpen, myBoards);
   const you = view.you;
   const returnTo = clanBasePath(clan);
@@ -487,29 +486,24 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           race ? (
             <RacePanel race={race} now={now} more={<ClanLink href={race.href} className="text-gold hover:text-gold-light">Standings</ClanLink>} />
           ) : (
-            <OnNowMini items={onNow.filter((i) => i.tone === 'live').map((i) => ({ key: i.key, href: i.href, name: i.name, line: i.you ?? i.sub }))} />
+            <OnNowMini items={onNow.filter((i) => i.tone === 'live').map((i) => ({ key: i.key, href: i.href, name: i.name, line: i.you ?? i.sub, icon: i.iconUrl }))} />
           )
         }
       />
+      {/* Votes on what comes next, and a winner's pick (lib/clanPolls): first, because they close. */}
+      <ClanPolls initial={polls} />
       {clanWrapped}
       {guide && <GuidedFlow view={guide} className="mb-4" />}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-4">
+          {next && <NextUpCard name={next.name} href={next.href} start={next.start} now={now} line={next.line} action={next.action} icon={next.icon} />}
+          {/* What the banner's race and "Next up" already show is not listed a second time. */}
+          <MemberOnNow items={onNow.filter((i) => i.href !== race?.href && i.href !== next?.href)} />
           <LootGrid items={loot.items} total={loot.total} />
-          {(finished.length > 0 || next) && (
-            <div className={`grid gap-4 ${finished.length > 0 && next ? 'md:grid-cols-2' : ''}`}>
-              <FinishedCard lines={finished.slice(0, 4)} />
-              {next && <NextUpCard name={next.name} href={next.href} start={next.start} now={now} line={next.line} action={next.action} />}
-            </div>
-          )}
-          <MemberOnNow items={onNow} />
+          <FinishedCard lines={finished} />
           {/* Streams and clips keep their own switches (the recording switch gates them inside). */}
           <div className="empty:hidden">
             <LiveStreams where={{ clanId: clan.id }} place={{ clanId: clan.id, insider: true }} />
-          </div>
-          {/* Votes on what comes next, and a winner's pick (lib/clanPolls). Renders nothing when there are none. */}
-          <div className="empty:hidden [&>section]:mb-0!">
-            <ClanPolls />
           </div>
           <ClanEvents view={view} />
           {/* The member's own rank progress (lib/rankLadders) and clan points (lib/clanPoints). Each renders nothing when the clan doesn't use it. */}
@@ -543,15 +537,6 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           viewer={boostViewer}
         />
       )}
-
-      <HomeLinks
-        links={[
-          { href: '/events', label: 'Competitions' },
-          ...(myTeams > 0 ? [{ href: '/team', label: myTeams > 1 ? 'My Teams' : 'My Team' }] : []),
-          { href: '/profile', label: 'Your profile', hint: 'Your characters, teams and settings' },
-          ...(view.discordInvite ? [{ href: view.discordInvite, label: 'Discord', external: true }] : []),
-        ]}
-      />
     </div>
   );
 }

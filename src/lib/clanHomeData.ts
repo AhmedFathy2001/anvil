@@ -9,6 +9,10 @@ import { clanRoster, clans, events, memberDailyStats, teams, weeklyCompetitions,
 import { IN_GAME_WINDOW_MS } from '@/lib/clanHallMerge';
 import { lootOrder, raceNote, raceRows, stampMs, type LootIn, type RaceEntry, type RaceRow } from '@/lib/clanHomeRules';
 import { rankBestDrops } from '@/lib/bestDrops';
+import { metricKeys } from '@/lib/constants';
+import { memberHauls } from '@/lib/lootHauls';
+import { parseHunt } from '@/lib/itemHunt';
+import { bossIconForStatKey, itemIconUrl } from '@/lib/tileIcons';
 import { momentsForClan } from '@/lib/momentsStore';
 import { huntStandings } from '@/lib/itemHuntDb';
 import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
@@ -19,6 +23,7 @@ import { isHiddenName } from '@/lib/rosterVisibility';
 import type { BoardViewer } from '@/lib/competitionRows';
 import type { HomeEvent, HomeWeekly } from '@/lib/homeView';
 import { hubKind } from '@/lib/hubKinds';
+import { kindIconUrl } from '@/lib/kindIcons';
 import { loadPointsConfig, seatPointTotals } from '@/lib/clanPointsDb';
 import { clanMixes, mainCheckedCharacter } from '@/lib/recruit';
 import { checkFit, cleanRequirements, cleanWelcomeTypes, requirementLine, type AccountMix, type Fit, type WelcomeType } from '@/lib/recruitRules';
@@ -159,8 +164,10 @@ export async function weekLoot(clanId: number, now = Date.now(), limit = 8, visi
   const since = new Date(now - 7 * 86_400_000).toISOString();
   const rows = (await momentsForClan(clanId, 200, ['pet', 'unique', 'loot'])).filter((r) => r.occurredAt >= since);
   const banned = await namesLeftOut(clanId, visitor);
-  const lines = rankBestDrops(rows).filter((d) => !isHiddenName(banned, d.rsn));
-  const all: LootItem[] = lines.map((d) => ({
+  const { hauls, rest } = memberHauls(rows);
+  const lines = rankBestDrops(rest).filter((d) => !isHiddenName(banned, d.rsn));
+  const all: LootItem[] = hauls.filter((h) => !isHiddenName(banned, h.rsn));
+  for (const d of lines) all.push({
     key: d.key,
     rsn: d.rsn,
     itemId: d.itemId,
@@ -170,7 +177,7 @@ export async function weekLoot(clanId: number, now = Date.now(), limit = 8, visi
     valueGp: d.valueGp,
     count: d.count,
     occurredAt: d.occurredAt,
-  }));
+  });
   return { items: lootOrder(all, limit), total: all.length };
 }
 
@@ -197,12 +204,16 @@ export async function topPlayerWeek(clanId: number, now = new Date(), visitor = 
 export interface LiveRace {
   href: string;
   name: string;
+  /** The skill, the boss, or the event's own picture. */
+  icon: string;
   /** "Skill of the week", "Bingo". */
   kind: string;
   endDate: string | null;
   entrants: number;
   unit: string;
   rows: RaceRow[];
+  /** What counts, as pictures: the bosses or items of a hunt. Empty where the one icon says it. */
+  pics: string[];
   /** The viewer's gap to the place above, or how many entered (visitors). */
   note: string;
 }
@@ -243,9 +254,13 @@ export async function liveRace(
   if (p.w) {
     const w = p.w;
     let entries: RaceEntry[];
+    let pics: string[] = [];
     if (w.hunt) {
       // clan-scope: this clan -- a competition from this clan's own rail (lib/homeView).
       const comp = await db.query.weeklyCompetitions.findFirst({ where: eq(weeklyCompetitions.id, w.id) });
+      const hunt = parseHunt(comp?.hunt);
+      const bosses = hunt?.killsOf ? metricKeys(hunt.killsOf).map((k) => bossIconForStatKey(k)) : [];
+      pics = [...new Set(hunt?.rule === 'rush' && bosses.length > 0 ? bosses.filter((b): b is string => !!b) : (hunt?.items ?? []).map((i) => itemIconUrl(i.id)))].slice(0, 10);
       const st = comp ? await huntStandings(comp).catch(() => null) : null;
       entries = (st?.rows ?? []).map((r) => ({ name: r.rsn, value: r.count, mine: !visitor && rsns.has(r.rsn.toLowerCase()) }));
     } else {
@@ -263,6 +278,7 @@ export async function liveRace(
     }
     entries = maskHiddenNames(entries, hidden);
     const unit = weekUnit(w);
+    const kind = w.rush ? 'rush' : w.hunt ? 'hunt' : WEEK_KIND[w.type] ?? 'sotw';
     // Ranked on what was stored, then turned into hours: rounding first tied everyone under 3 minutes
     // of gains with the leader, and called 22nd place 1st.
     const inUnit = (v: number) => (w.type === 'efficiency' && !w.hunt ? Math.round(v / 10) / 100 : v);
@@ -270,11 +286,13 @@ export async function liveRace(
     return {
       href: `/weekly/${w.id}`,
       name: w.title,
-      kind: hubKind(w.rush ? 'rush' : w.hunt ? 'hunt' : WEEK_KIND[w.type] ?? 'sotw').label,
+      icon: w.iconUrl ?? kindIconUrl(kind),
+      kind: hubKind(kind).label,
       endDate: w.endDate,
       entrants: w.entrants,
       unit,
       rows,
+      pics,
       note: (!visitor && raceNote(rows, entries.map((e) => ({ ...e, value: inUnit(e.value) })), unit)) || `${w.entrants.toLocaleString('en-US')} entered. ${w.metricLabel.replaceAll(' · ', ', ')}.`,
     };
   }
@@ -292,11 +310,13 @@ export async function liveRace(
   return {
     href: `/events/${e.id}`,
     name: e.name,
+    icon: e.iconUrl ?? kindIconUrl(e.mode),
     kind: hubKind(e.mode).label,
     endDate: e.endDate,
     entrants: ranking.teams,
     unit,
     rows,
+    pics: [],
     note: (!visitor && raceNote(rows, entries, unit)) || `${ranking.teams} ${ranking.teams === 1 ? 'team' : 'teams'} in it. ${e.shape.replaceAll(' · ', ', ')}.`,
   };
 }

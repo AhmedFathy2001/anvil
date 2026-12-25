@@ -7783,7 +7783,7 @@ export const replayProblemReports = pgTable(
   (t) => [index('replay_problem_reports_created_idx').on(t.createdAt), index('replay_problem_reports_reason_area_idx').on(t.reason, t.area)],
 );
 // Clan polls (lib/clanPolls, lib/clanPollsDb): members vote on the next competition on the site and
-// in a native Discord poll. `options` is JSON [{id, type, metric}]; `pickers`, on a winner's pick,
+// in Discord. `options` is JSON [{id, type, metric}]; `pickers`, on a winner's pick,
 // the players choosing the options; `result` what was decided and which competitions it made.
 export const clanPolls = pgTable('clan_polls', {
   id: serial('id').primaryKey(),
@@ -7796,6 +7796,8 @@ export const clanPolls = pgTable('clan_polls', {
   closesAt: text('closes_at'),
   channelId: text('channel_id'),
   messageId: text('message_id'),
+  // The Discord message is Anvil's own, with vote buttons; false: Discord's native poll.
+  discordButtons: boolean('discord_buttons').notNull().default(false),
   resultMode: text('result_mode').notNull().default('winner'), // 'winner' | 'series'
   topN: integer('top_n').notNull().default(1),
   make: text('make').notNull().default('auto'), // 'auto' | 'ask'

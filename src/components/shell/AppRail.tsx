@@ -325,8 +325,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
       })}
       {!clan && link('/guides', 'Guides', <BookIcon />)}
       {!clan && link('/host', 'Host an event', <PlusIcon />)}
-      {staff?.guide && link(staff.guide.href, staff.guide.label, <HelpIcon />)}
-      {link('/guide', 'Help', <HelpIcon />, { hint: 'Using Anvil: the plugin, events, proofs' })}
+      {link('/guide', 'Help', <HelpIcon />, { hint: 'Using Anvil: the plugin, events, proofs, running a clan' })}
       {/* Anvil is paid for by its supporters, so the way in is on every page. */}
       <ClanLink href="/supporter" className={`${rowClass(under(here, '/supporter'))} !text-gold`}>
         <span className="grid h-[18px] w-[18px] shrink-0 place-items-center"><StarIcon /></span>
@@ -511,7 +510,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
 
       {/* ANVIL, FOLDED. Last, so opening it moves nothing above. */}
       {(clan || inPlatform) && (
-        <AnvilFold initialOpen={foldOpen} live={recording ? liveCount : 0} here={here} inside={[...ANVIL_FOLD_PATHS, ...(staff?.guide ? [staff.guide.href] : [])].some((p) => under(here, p))}>
+        <AnvilFold initialOpen={foldOpen} live={recording ? liveCount : 0} here={here} inside={ANVIL_FOLD_PATHS.some((p) => under(here, p))}>
           {anvilRows}
         </AnvilFold>
       )}

@@ -177,14 +177,21 @@ export function RacePanel({ race, now, more }: { race: LiveRace; now: number; mo
   const end = stampMs(race.endDate);
   return (
     <div className="flex h-full flex-col gap-[7px] rounded-xl border border-card-border bg-[#141010f0] px-[18px] py-4">
-      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+        {race.icon && <GameIcon src={race.icon} size="sm" />}
         <span className="text-xs font-semibold text-accent-green-light">On now</span>
         <ClanLink href={race.href} className="min-w-0 truncate text-[16px] font-bold hover:text-gold-light">
           {race.name}
         </ClanLink>
         {end && <span className="ml-auto text-[13px] text-text-muted">{endsInText(end - now)}</span>}
       </div>
-      <ol className="flex flex-col gap-[7px]">
+      {race.rows.length === 0 && (
+        <div className="flex flex-col gap-0.5 py-1">
+          <span className="display text-[20px] font-bold leading-tight">Nobody has scored yet</span>
+          <span className="text-[13px] text-text-muted">The first to score takes the lead.</span>
+        </div>
+      )}
+      <ol className="flex flex-col gap-[7px] empty:hidden">
         {race.rows.map((r) => (
           <li
             key={`${r.rank}-${r.name}`}
@@ -201,6 +208,13 @@ export function RacePanel({ race, now, more }: { race: LiveRace; now: number; mo
           </li>
         ))}
       </ol>
+      {race.pics.length > 1 && race.rows.length < 4 && (
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {race.pics.map((p) => (
+            <GameIcon key={p} src={p} />
+          ))}
+        </div>
+      )}
       <div className="mt-auto flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-1">
         <span className="text-[12.5px] text-text-muted">{race.note}</span>
         {more && <span className="ml-auto text-[12.5px]">{more}</span>}
@@ -210,15 +224,18 @@ export function RacePanel({ race, now, more }: { race: LiveRace; now: number; mo
 }
 
 /** The right half of the banner when nothing live has a race: what's on as a short list, or nothing. */
-export function OnNowMini({ items }: { items: { key: string; href: string; name: string; line: string }[] }) {
+export function OnNowMini({ items }: { items: { key: string; href: string; name: string; line: string; icon?: string | null }[] }) {
   if (items.length === 0) return null;
   return (
     <div className="flex h-full flex-col gap-2 rounded-xl border border-card-border bg-[#141010f0] px-[18px] py-4">
       <span className="text-xs font-semibold text-accent-green-light">On now</span>
       {items.slice(0, 4).map((i) => (
-        <ClanLink key={i.key} href={i.href} className="group flex flex-col border-t border-[#2a221c] pt-2 first-of-type:border-t-0 first-of-type:pt-0">
-          <span className="truncate text-[14px] font-semibold group-hover:text-gold-light">{i.name}</span>
-          <span className="truncate text-xs text-text-muted">{i.line}</span>
+        <ClanLink key={i.key} href={i.href} className="group flex items-center gap-2.5 border-t border-[#2a221c] pt-2 first-of-type:border-t-0 first-of-type:pt-0">
+          {i.icon && <GameIcon src={i.icon} />}
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate text-[14px] font-semibold group-hover:text-gold-light">{i.name}</span>
+            <span className="truncate text-xs text-text-muted">{i.line}</span>
+          </span>
         </ClanLink>
       ))}
     </div>
@@ -310,7 +327,7 @@ export function LootGrid({ items, total }: { items: LootItem[]; total: number })
                 <ClanLink href={`/members/${encodeURIComponent(l.rsn)}`} className="block truncate text-xs text-text-muted hover:text-foreground">
                   {l.rsn}
                 </ClanLink>
-                {rate && <span className={`block text-[11.5px] ${lootTone(l) === 'rare' ? 'text-[#d98ac0]' : 'text-gold'}`}>{rate}</span>}
+                {rate && <span className={`block text-[11.5px] ${lootTone(l) === 'rare' ? 'text-[#d98ac0]' : 'text-gold'}`}>{l.haulItems != null ? `${rate}, ${l.haulItems} items` : rate}</span>}
               </span>
             </li>
           );
@@ -325,19 +342,33 @@ export function FinishedCard({ lines, more = { href: '/events', label: 'All resu
   if (lines.length === 0) return null;
   return (
     <HomeCard title="Recently finished" more={more}>
-      <ul className="flex flex-col">
+      <ul className="grid gap-x-6 md:grid-cols-2">
         {lines.map((f) => (
-          <li key={f.key} className="border-t border-[#2a221c] py-2 first:border-t-0 first:pt-0">
-            <ClanLink href={f.href} className="group grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 text-[13px]">
+          <li key={f.key} className="min-w-0 border-t border-[#2a221c] py-2.5">
+            <ClanLink href={f.href} className="group flex items-center gap-2.5 text-[13px]">
+              {f.icon && <GameIcon src={f.icon} />}
+              <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5">
               <b className="truncate font-semibold group-hover:text-gold-light">{f.name}</b>
               <span className="max-w-[180px] truncate text-right text-gold-light">{f.winner ?? <span className="text-text-dim">No winner</span>}</span>
               <span className="truncate text-xs text-text-muted">{f.sub}</span>
               <span className="text-right text-xs text-text-muted">{f.when}</span>
+              </span>
             </ClanLink>
           </li>
         ))}
       </ul>
     </HomeCard>
+  );
+}
+
+/** A skill, boss, item or the event's own picture on its dark square, beside the name it stands for. */
+export function GameIcon({ src, size = 'md' }: { src: string; size?: 'sm' | 'md' | 'lg' }) {
+  const [box, img] = { sm: ['h-7 w-7 rounded-md', 'h-5 w-5'], md: ['h-9 w-9 rounded-lg', 'h-7 w-7'], lg: ['h-16 w-16 rounded-xl', 'h-11 w-11'] }[size];
+  return (
+    <span className={`flex shrink-0 items-center justify-center bg-[#2a221c] ${box}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- cached game art or the event's own picture */}
+      <img src={src} alt="" className={`${img} rounded object-contain`} />
+    </span>
   );
 }
 
@@ -349,30 +380,31 @@ export function NextUpCard({
   now,
   line,
   action,
+  icon,
 }: {
   name: string;
   href: string;
+  icon?: string | null;
   start: number | null;
   now: number;
   line: string;
   action: { label: string; href: string; quiet?: boolean } | null;
 }) {
   return (
-    <section className="flex flex-col gap-1.5 rounded-[14px] border border-card-border bg-card-bg px-4 py-3.5">
-      <span className="text-xs font-semibold text-text-muted">Next up</span>
-      <ClanLink href={href} className="display text-[22px] font-bold leading-tight hover:text-gold-light">
-        {name}
-      </ClanLink>
-      {start != null && (
-        <div className="mt-1">
-          <HomeCountdown at={start} serverNow={now} />
-        </div>
-      )}
-      {line && <span className="text-[12.5px] text-text-muted">{line}</span>}
+    <section className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[14px] border border-card-border bg-card-bg px-4 py-3.5">
+      {icon && <GameIcon src={icon} size="lg" />}
+      <div className="flex min-w-0 flex-[1_1_200px] flex-col gap-0.5">
+        <span className="text-xs font-semibold text-text-muted">Next up</span>
+        <ClanLink href={href} className="display text-[22px] font-bold leading-tight hover:text-gold-light">
+          {name}
+        </ClanLink>
+        {line && <span className="text-[12.5px] text-text-muted">{line}</span>}
+      </div>
+      {start != null && <HomeCountdown at={start} serverNow={now} />}
       {action && (
         <ClanLink
           href={action.href}
-          className={`mt-auto self-start rounded-[9px] px-3.5 py-2 text-[13px] font-semibold transition-colors ${
+          className={`ml-auto whitespace-nowrap rounded-[9px] px-3.5 py-2 text-[13px] font-semibold transition-colors ${
             action.quiet ? 'border border-card-border text-foreground hover:border-gold/60' : 'bg-gold text-brown-dark hover:bg-gold-light'
           }`}
         >
@@ -386,13 +418,13 @@ export function NextUpCard({
 /** The week's top player over the scene: name, what they did, and their best drop as a sprite. */
 export function TopPlayerCard({ rsn, line, drop }: { rsn: string; line: string; drop: { itemId: number; text: string } | null }) {
   return (
-    <section className="relative h-[250px] overflow-hidden rounded-[14px] border border-card-border">
+    <section className="relative h-[190px] overflow-hidden rounded-[14px] border border-card-border">
       {/* eslint-disable-next-line @next/next/no-img-element -- cached game art (lib/assetUrls) */}
       <img src={HOME_SCENE} alt="" className="absolute inset-0 h-full w-full object-cover grayscale-[.3]" style={{ objectPosition: '50% 40%' }} />
-      <div aria-hidden className="absolute inset-0 bg-[linear-gradient(180deg,#14101055_0%,#141010_72%)]" />
+      <div aria-hidden className="absolute inset-0 bg-[linear-gradient(180deg,#14101000_0%,#141010e6_78%)]" />
       <div className="absolute inset-x-4 bottom-3.5 flex flex-col gap-1">
         <span className="text-xs font-semibold text-gold-light">Top player this week</span>
-        <ClanLink href={`/members/${encodeURIComponent(rsn)}`} className="display truncate text-[34px] font-bold leading-none hover:text-gold-light">
+        <ClanLink href={`/members/${encodeURIComponent(rsn)}`} className="display truncate pb-0.5 text-[34px] font-bold leading-[1.15] hover:text-gold-light">
           {rsn}
         </ClanLink>
         <span className="text-[13.5px]">{line}</span>
@@ -417,10 +449,13 @@ export function ThisWeekCard({ days, total, deltaPct, line }: { days: { day: str
   return (
     <HomeCard title="This week" note={<span className="text-xs">{note}</span>} size="sm">
       {total > 0 && (
-        <div className="flex h-16 items-end gap-1.5">
+        <div className="flex h-20 items-end gap-1.5">
           {days.map((d, i) => (
             <div key={d.day} className="flex h-full flex-1 flex-col items-center justify-end gap-[3px]" title={`${d.day}: ${d.xp ? `${short(d.xp)} XP` : 'nothing tracked'}`}>
-              <span className={`block w-full rounded-t-[3px] ${i === days.length - 1 ? 'bg-gold' : 'bg-[#5a4a3a]'}`} style={{ height: `${d.xp ? Math.max(4, Math.round((d.xp / max) * 100)) : 3}%` }} />
+              {/* The bar has its own box: a percentage of the whole column left no room for the day under it, and the tall days all came out level. */}
+              <span className="flex min-h-0 w-full flex-1 items-end">
+                <span className={`block w-full rounded-t-[3px] ${i === days.length - 1 ? 'bg-gold' : 'bg-[#5a4a3a]'}`} style={{ height: `${d.xp ? Math.max(4, Math.round((d.xp / max) * 100)) : 3}%` }} />
+              </span>
               <span className="text-[10.5px] text-text-dim">{weekday(d.day)}</span>
             </div>
           ))}
@@ -475,11 +510,11 @@ export function OnNowList({ items, member }: { items: OnNowItem[]; member: boole
       {items.map((e) => (
         <li
           key={e.key}
-          className={`grid grid-cols-1 items-center gap-x-3 gap-y-1.5 border-t border-[#2a221c] py-2.5 first:border-t-0 first:pt-0 ${
+          className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-t border-[#2a221c] py-2.5 first:border-t-0 first:pt-0 ${
             member ? 'sm:grid-cols-[minmax(0,1fr)_170px_auto]' : 'sm:grid-cols-[minmax(0,1fr)_auto]'
           }`}
         >
-          <ClanLink href={e.href} className="group flex min-w-0 items-center gap-3">
+          <ClanLink href={e.href} className={`group flex min-w-0 items-center gap-3 ${member ? 'max-sm:col-span-2' : ''}`}>
             {e.iconUrl && (
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#2a221c]">
                 {/* eslint-disable-next-line @next/next/no-img-element -- cached game art or the event's own picture */}
@@ -505,25 +540,5 @@ export function OnNowList({ items, member }: { items: OnNowItem[]; member: boole
         </li>
       ))}
     </ul>
-  );
-}
-
-/** Quiet links at the foot of the members' home. */
-export function HomeLinks({ links }: { links: { href: string; label: string; hint?: string; external?: boolean }[] }) {
-  const cls = 'rounded-[10px] border border-card-border bg-card-bg px-3.5 py-2.5 text-[13.5px] font-semibold transition-colors hover:border-gold/50';
-  return (
-    <nav aria-label="Clan pages" className="mt-6 grid gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
-      {links.map((l) =>
-        l.external ? (
-          <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer" title={l.hint} className={cls}>
-            {l.label}
-          </a>
-        ) : (
-          <ClanLink key={l.href} href={l.href} title={l.hint} className={cls}>
-            {l.label}
-          </ClanLink>
-        ),
-      )}
-    </nav>
   );
 }

@@ -6,6 +6,7 @@ import { clanTakes, dropRarity, enrichNotable, freshSiteKc, judgeDropFor, type C
 import { parsePluginStats } from '@/lib/pluginStats';
 import { jsonStatValue } from '@/lib/statTracking';
 import { characterClanDrops, dropHookFilters } from '@/lib/notifyDefaults';
+import { getDayAverages, steadyValue } from '@/lib/itemPrices';
 import { itemNameIndex } from '@/lib/notifyDropItems';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { clanPluginSettings } from '@/lib/pluginConfigEnrolled';
@@ -56,13 +57,16 @@ export async function judgeDropRequest(
 ): Promise<DropVerdict | null> {
   const candidate = parseCandidate(facts);
   if (!candidate) return null;
-  const [prefs, settings, mode, names, hooks] = await Promise.all([
+  const [prefs, settings, mode, names, hooks, days] = await Promise.all([
     getNotifyPrefs(userId),
     clanPluginSettings(clanId),
     pluginModeThresholds(request, { userId, addressedClanId: clanId, accountId: async () => accountId }),
     itemNameIndex(),
     dropHookFilters(userId),
+    getDayAverages(),
   ]);
+  // The client's prices follow the latest trade, however odd (lib/itemPrices steadyPrice).
+  for (const it of candidate.items) if (it.id != null) it.value = steadyValue(it.value, it.qty, days.get(it.id));
   const clan = await characterClanDrops(accountId, clanId, settings.dropRarityFloor);
   const ctx = {
     prefs,

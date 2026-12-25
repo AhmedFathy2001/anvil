@@ -987,7 +987,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
         </div>
 
         {/* Standings, with the race at a glance beside them. */}
-        <div className="mb-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="mb-8 grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="min-w-0">
               <EventStandings curtain={curtain} ownTeamNames={teams.map((t) => t.name)} titleClassName="mb-3">
               {variant === 'huge' && !curtain ? (
@@ -1124,8 +1124,10 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   ];
   const leader = !myTeam && !curtain ? leaderOf(teams, (id) => scores.get(id)?.score ?? 0, solo ? 'players' : 'teams', finished) : null;
   // Bonus points can carry a team past the board's own total, and "50 of 49" reads as a mistake.
+  // Nothing on the board and nothing waiting to be revealed: no grid, no lens and no "0 of 0" to read.
+  const noTiles = tiles.length === 0 && hiddenTileCount === 0 && lockedMissions.length === 0 && !gameMode && !hideTileList;
   const scoreWords = (score: number, total: number) =>
-    `${score.toLocaleString()}${score > total ? '' : ` of ${total.toLocaleString()}`} ${pointsMode ? 'points' : 'tiles'}`;
+    noTiles && score === 0 ? 'No tiles on the board' : `${score.toLocaleString()}${score > total ? '' : ` of ${total.toLocaleString()}`} ${pointsMode ? 'points' : 'tiles'}`;
 
   // One standings per page. Battleship places it among its own cards; elimination, territory and
   // snakes rank by their own rules, so theirs is the one shown.
@@ -1149,7 +1151,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
         ended={finished}
         teamLines={teamLines}
         mine={ownTeamIds}
-        onSeeBoard={hideTileList || liveDropBoard ? undefined : seeBoard}
+        onSeeBoard={hideTileList || liveDropBoard || noTiles ? undefined : seeBoard}
       />}
       </EventStandings>
   );
@@ -1288,8 +1290,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
               {scheduled ? 'Tonight\u2019s schedule' : liveDropBoard ? 'Live board' : lensTeam ? (ownTeamIds.includes(lensTeam.id) && solo ? 'Your board' : `${lensTeam.name} board`) : 'Everyone\u2019s board'}
             </FrameTitle>
             {/* Multi-claim boards read very differently as "everyone" vs "us" — so let the viewer choose. */}
-            {hasTileView && viewSwitch}
-            <div className="flex gap-2 sm:ml-auto">
+            {hasTileView && !noTiles && viewSwitch}
+            <div hidden={noTiles} className="flex gap-2 sm:ml-auto">
               {!clock && (
                 <button type="button" onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen} className={boardButton(filterActive || filtersOpen)}>
                   {filterActive ? 'Filter on' : 'Filter'}
@@ -1300,11 +1302,16 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
               </button>
             </div>
           </div>
-          {!liveDropBoard && (
+          {!liveDropBoard && !noTiles && (
             <TeamLens teams={teams} value={lensTeamId} onChange={setLensTeamId} className="mb-3" compact={windowed} mine={ownTeamIds} noun={solo ? 'player' : 'team'} />
           )}
 
-          {clock ? (
+          {noTiles ? (
+            <div className="rounded-xl border border-dashed border-card-border px-6 py-10 text-center">
+              <p className="font-semibold">{finished ? 'This event had no tiles' : 'No tiles on the board yet'}</p>
+              <p className="mt-1 text-sm text-text-muted">{finished ? 'It ended before any were added.' : 'They show here as soon as the host adds them.'}</p>
+            </div>
+          ) : clock ? (
             <ClockBoard
               kind={clock}
               event={event}
@@ -1491,7 +1498,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
         {(!fullscreen || hideTileList) && (!standingsInBoard || (showXpGained && !modeHasTeamBar)) && (
           <div className="min-w-0">
             {!standingsInBoard && standingsPanel()}
-            {!hideTileList && lineWatch}
+            {!hideTileList && !noTiles && lineWatch}
 
             {/* XP/Stat Gains */}
             {showXpGained && (

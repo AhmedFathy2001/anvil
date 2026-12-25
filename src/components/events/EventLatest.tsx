@@ -51,7 +51,7 @@ export default function EventLatest({
   if (lines.length === 0 && mvps.length === 0) return null;
   const aside = mvps.length > 0 || statsHref || loot;
   return (
-    <div className={`mt-8 grid items-start gap-6 ${aside ? 'lg:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
+    <div className={`mt-8 grid items-start gap-8 ${aside ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : ''}`}>
       {lines.length > 0 && (
         <section aria-label="Latest" className="min-w-0 rounded-2xl border border-card-border bg-card-bg p-4 sm:p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">

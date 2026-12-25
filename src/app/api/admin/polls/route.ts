@@ -16,7 +16,7 @@ import {
   parseWinnersPick,
   WINNERS_PICK_KEY,
 } from '@/lib/clanPolls';
-import { createPoll, parsePickers, pollView, POLLS_STAFF_CHANNEL_KEY } from '@/lib/clanPollsDb';
+import { createPoll, parsePickers, parseResult, pollView, POLLS_STAFF_CHANNEL_KEY } from '@/lib/clanPollsDb';
 import { listBotChannels } from '@/lib/discord-broadcast';
 import { getSetting } from '@/lib/settings';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
@@ -43,6 +43,13 @@ export async function GET() {
       .orderBy(desc(weeklyCompetitions.id))
       .limit(30),
   ]);
+  const madeIds = [...new Set(rows.flatMap((r) => parseResult(r.result).made ?? []))];
+  const made = madeIds.length
+    ? await db
+        .select({ id: weeklyCompetitions.id, title: weeklyCompetitions.title, startDate: weeklyCompetitions.startDate, endDate: weeklyCompetitions.endDate })
+        .from(weeklyCompetitions)
+        .where(and(eq(weeklyCompetitions.clanId, clan.id), inArray(weeklyCompetitions.id, madeIds)))
+    : [];
   const polls = await Promise.all(
     rows.map(async (r) => ({
       ...(await pollView(r, null)),
@@ -53,6 +60,7 @@ export async function GET() {
       lengthDays: r.lengthDays,
       pickers: parsePickers(r.pickers).length,
       channelId: r.channelId,
+      made: made.filter((c) => parseResult(r.result).made?.includes(c.id)),
     })),
   );
   return NextResponse.json({

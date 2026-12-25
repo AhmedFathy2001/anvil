@@ -53,3 +53,47 @@ export function groupLootHauls(moments: MomentRow[]): { hauls: LootHaul[]; rest:
   for (const h of hauls) h.items.sort((a, b) => b.valueGp - a.valueGp);
   return { hauls, rest };
 }
+
+/** A pile as one line of the clan home's loot grid (lib/clanHomeData LootItem). */
+export interface HaulLine {
+  key: string;
+  rsn: string;
+  itemId: number | null;
+  itemName: string;
+  pet: boolean;
+  rarity: number | null;
+  valueGp: number;
+  count: number;
+  haulItems: number;
+  occurredAt: string;
+}
+
+/**
+ * Loot keys and PK piles as one line each. The plugin sends a moment per item, so one key would
+ * otherwise fill the grid by itself. A pile of one stays an ordinary drop.
+ */
+export function memberHauls<T extends MomentRow>(rows: readonly T[]): { hauls: HaulLine[]; rest: T[] } {
+  const byMember = new Map<string, T[]>();
+  for (const r of rows) byMember.set(r.rsn, [...(byMember.get(r.rsn) ?? []), r]);
+  const hauls: HaulLine[] = [];
+  const bundled = new Set<number>();
+  for (const [rsn, mine] of byMember) {
+    for (const h of groupLootHauls(mine).hauls) {
+      if (h.items.length < 2) continue;
+      for (const i of h.items) bundled.add(i.momentId);
+      hauls.push({
+        key: h.key,
+        rsn,
+        itemId: h.items.find((i) => i.itemId != null)?.itemId ?? null,
+        itemName: h.lootKey ? 'Loot key' : 'PK loot',
+        pet: false,
+        rarity: null,
+        valueGp: h.totalGp,
+        count: 1,
+        haulItems: h.items.length,
+        occurredAt: h.at,
+      });
+    }
+  }
+  return { hauls, rest: rows.filter((r) => !bundled.has(r.id)) };
+}

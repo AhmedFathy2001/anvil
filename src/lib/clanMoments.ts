@@ -63,7 +63,7 @@ export async function clanMoments(clanId: number, now = new Date(), limit = 9): 
     ...milestones.map((m) => ({
       rsn: m.rsn ?? 'Someone',
       text: milestoneSentence(m.kind, m.metric, m.threshold),
-      iconUrl: m.metric ? competitionIconUrl(m.kind === 'kc' ? 'boss' : 'skill', m.metric) : null,
+      iconUrl: competitionIconUrl(m.kind === 'kc' ? 'boss' : 'skill', m.metric ?? 'overall'),
       scene: sceneForMetric(m.kind === 'kc' ? 'boss' : 'skill', m.metric),
       at: m.at,
       ...momentLabel({ kind: 'milestone', milestone: m.kind, threshold: m.threshold }),

@@ -25,6 +25,7 @@ import { FALLEN_MODE } from '@/lib/hardcoreFall';
 import { recordH2hDrops, type ReportedDrop } from '@/lib/h2h';
 import { recordHuntReports } from '@/lib/itemHuntDb';
 import { log } from '@/lib/logger';
+import { getDayAverages, steadyValue } from '@/lib/itemPrices';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { clipBoardsOf, lootKeyClips, observedClipCandidates, pkCandidates, type ClipMoment } from '@/lib/clipRules';
 import { clipsForPush, type ClipReply } from '@/lib/clipStore';
@@ -170,8 +171,15 @@ function nearNames(v: unknown[]): string[] {
   return [...out];
 }
 
+/** What the report says it was worth, with an odd latest trade taken out (lib/itemPrices steadyPrice). */
+function steadyGp(raw: Record<string, unknown>, days: ReadonlyMap<number, number>): number | null {
+  const value = int(raw?.valueGp, MAX_VALUE_GP);
+  const itemId = int(raw?.itemId, 100_000_000);
+  return value == null || itemId == null ? value : steadyValue(value, int(raw?.quantity, MAX_QUANTITY) ?? 1, days.get(itemId));
+}
+
 /** The push's reports a feed can store, validated, and each one's plugin key and time by its observation key. */
-function observationsOf(pushed: unknown[], now: number, fallen: boolean): { observations: Observation[]; sent: Map<string, { key: string; at: number }> } {
+function observationsOf(pushed: unknown[], now: number, fallen: boolean, days: ReadonlyMap<number, number>): { observations: Observation[]; sent: Map<string, { key: string; at: number }> } {
   const observations: Observation[] = [];
   // Observation key → the plugin's own key and time, so a stored moment can be clipped (lib/clipRules).
   const sent = new Map<string, { key: string; at: number }>();
@@ -197,7 +205,7 @@ function observationsOf(pushed: unknown[], now: number, fallen: boolean): { obse
       itemId: int(raw?.itemId, 100_000_000),
       itemName: str(raw?.itemName),
       quantity: int(raw?.quantity, MAX_QUANTITY) ?? 1,
-      valueGp: int(raw?.valueGp, MAX_VALUE_GP),
+      valueGp: steadyGp(raw, days),
       source: str(raw?.source),
       sourceKind: str(raw?.sourceKind, 16),
       // Set by settleDeathSource above, never by the client: the name it was read from is the client's.
@@ -354,8 +362,9 @@ export async function ingestMoments(request: Request, opts: IngestOpts): Promise
   }
   const now = Date.now();
   // `observations`: every report, for credit (Anvil only). `fan`: less the duplicates, for clips.
-  const { observations, sent } = observationsOf(read.pushed, now, fallen);
-  const fan = dupAt.size ? observationsOf(pushed, now, fallen) : { observations, sent };
+  const days = await getDayAverages();
+  const { observations, sent } = observationsOf(read.pushed, now, fallen, days);
+  const fan = dupAt.size ? observationsOf(pushed, now, fallen, days) : { observations, sent };
   // A death breaks the player's kills-in-a-row streaks on a running board (lib/deathlessStreak), seat
   // or no seat. Main game only. Never fails the push.
   if (!mode && credits && observations.some((o) => o.kind === 'death')) {

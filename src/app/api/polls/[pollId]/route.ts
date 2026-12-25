@@ -35,6 +35,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ pol
   if (poll.status !== 'open' || (poll.closesAt && Date.parse(poll.closesAt) <= Date.now())) {
     return NextResponse.json({ error: 'This poll has closed.' }, { status: 409 });
   }
-  await setSiteVote(poll, session.playerId, body.options);
+  if (!(await setSiteVote(poll, session.playerId, body.options))) return NextResponse.json({ error: 'This poll has closed.' }, { status: 409 });
   return NextResponse.json({ ok: true, poll: await pollView(poll, session.playerId) });
 }

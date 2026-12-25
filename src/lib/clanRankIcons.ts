@@ -11,10 +11,16 @@ const TITLES =
 const key = (rank: string | null | undefined) => (rank ?? '').trim().toLowerCase().replace(/[\s_-]+/g, ' ');
 const BY_KEY = new Map(TITLES.map((t) => [key(t), t]));
 
-/** The icon for a rank title as the roster holds it ("Deputy_Owner", "tzkal"), or null. */
-export function clanRankIcon(rank: string | null | undefined): string | null {
+/** The wiki file of a rank title's icon as the roster holds it ("Deputy_Owner", "tzkal"), or null. */
+export function clanRankIconFile(rank: string | null | undefined): string | null {
   const t = BY_KEY.get(key(rank));
-  return t ? `${WIKI_ASSET_PREFIX}Clan_icon_-_${t.replace(/ /g, '_')}.png` : null;
+  return t ? `Clan_icon_-_${t.replace(/ /g, '_')}.png` : null;
+}
+
+/** The same icon as an address the page can show. */
+export function clanRankIcon(rank: string | null | undefined): string | null {
+  const file = clanRankIconFile(rank);
+  return file ? `${WIKI_ASSET_PREFIX}${file}` : null;
 }
 
 /** The title as the game writes it, else the roster's own words with a capital. */
