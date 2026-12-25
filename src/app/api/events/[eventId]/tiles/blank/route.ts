@@ -5,6 +5,9 @@ import { db } from '@/db';
 import { tiles } from '@/db/schema';
 import { verifyTileEditorForEvent } from '@/lib/auth';
 import { blankTileColumns } from '@/lib/blankTile';
+import { KEPT_OFF_ERROR, tileWorkKeptOff } from '@/lib/boardOwner';
+import { parsePlacePrize, tileDeleteNeedsTreasurer } from '@/lib/challengePrizes';
+import { tileCofferMoney } from '@/lib/coffer';
 import { assertEventEditable } from '@/lib/eventLock';
 import { eventForRequest } from '@/lib/eventScope';
 import { withLabFlag } from '@/lib/lab';
@@ -17,13 +20,15 @@ import { logTileAudit, snapshotTile } from '@/lib/tile-audit';
 // region, reveal time and the points it had. Before the start only.
 //
 // Body: { tiles: Array<{ id, label, points }> }. `label` is what the add wrote: a tile renamed since then
-// is somebody's work and is left alone. `points` is what the blank was worth.
+// is somebody's work and is left alone, and so is one with prize money on it: coffer money moves only by
+// a treasurer's hand, through the tile's own delete. `points` is what the blank was worth.
 export async function POST(request: Request, { params }: { params: Promise<{ eventId: string }> }) {
   const eventId = parseInt((await params).eventId, 10);
   const event = await eventForRequest(request, eventId);
   if (!event) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const editor = await verifyTileEditorForEvent(eventId, 'delete');
   if (!editor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (await tileWorkKeptOff(eventId)) return NextResponse.json({ error: KEPT_OFF_ERROR }, { status: 403 });
   if (await staffHideBlocksEventId(eventId)) return NextResponse.json({ error: STAFF_HIDE_ERROR }, { status: 403 });
   const locked = await assertEventEditable(eventId);
   if (locked) return locked;
@@ -40,13 +45,23 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
   }
   if (!asked.size || asked.size > MAX_BOARD_TILES) return NextResponse.json({ error: 'Say which tiles to blank.' }, { status: 400 });
 
+  const withMoney = new Set<number>();
+  // clan-scope: ok, the event was proved above; these are only this event's tiles.
+  const own = await db.select({ id: tiles.id }).from(tiles).where(and(eq(tiles.eventId, eventId), inArray(tiles.id, [...asked.keys()])));
+  for (const { id } of own) if (tileDeleteNeedsTreasurer(await tileCofferMoney(id))) withMoney.add(id);
+
   const blanked = await db.transaction(async (tx) => {
     const rows = await tx
       .select()
       .from(tiles)
       .where(and(eq(tiles.eventId, eventId), inArray(tiles.id, [...asked.keys()]), isNull(tiles.parentTileId), eq(tiles.mission, 0)))
       .for('update');
-    const ours = rows.filter((t) => t.label === asked.get(t.id)!.label);
+    const ours: typeof rows = [];
+    for (const t of rows) {
+      if (t.label !== asked.get(t.id)!.label || parsePlacePrize(t.places)) continue;
+      if (withMoney.has(t.id)) continue;
+      ours.push(t);
+    }
     if (ours.length) await tx.delete(tiles).where(inArray(tiles.parentTileId, ours.map((t) => t.id)));
     for (const t of ours) {
       await tx

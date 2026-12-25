@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/db';
 import { events } from '@/db/schema';
 import { verifyTileEditorForEvent } from '@/lib/auth';
+import { KEPT_OFF_ERROR, tileWorkKeptOff } from '@/lib/boardOwner';
 import { generatorData } from '@/lib/boardGen/data';
 import { requireClan } from '@/lib/clanContext';
 import { eventForRequest } from '@/lib/eventScope';
@@ -18,6 +19,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
   if (!(await eventForRequest(request, eId))) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!(await verifyTileEditorForEvent(eId))) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   // The squares would show this person tiles the board hides from them.
+  if (await tileWorkKeptOff(eId)) return NextResponse.json({ error: KEPT_OFF_ERROR }, { status: 403 });
   if (await staffHideBlocksEventId(eId)) return NextResponse.json({ error: STAFF_HIDE_ERROR }, { status: 403 });
 
   const event = await db.query.events.findFirst({ where: eq(events.id, eId) });

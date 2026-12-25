@@ -1126,7 +1126,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
         ? { type: 'error', text: `Removed ${removed} of the tiles you added. ${failure}` }
         : {
             type: 'success',
-            text: `Removed the ${removed} ${removed === 1 ? 'tile' : 'tiles'} you just added.${kept > 0 ? ` ${kept} ${kept === 1 ? 'was' : 'were'} renamed since, so ${kept === 1 ? 'it stays' : 'they stay'}.` : ''}`,
+            text: `Removed the ${removed} ${removed === 1 ? 'tile' : 'tiles'} you just added.${kept > 0 ? ` ${kept} ${kept === 1 ? 'has' : 'have'} been renamed or given a prize since, so ${kept === 1 ? 'it stays' : 'they stay'}.` : ''}`,
           },
     );
   }
