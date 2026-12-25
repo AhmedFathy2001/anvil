@@ -429,7 +429,7 @@ const ko: PartialGuideDict = {
         },
         {
           term: '수동으로',
-          body: 'Admin → **Manage members** → **+ Add Manually**는 모바일이나 플러그인을 전혀 실행할 수 없는 공식 클라이언트를 쓰는 사람을 위해, 이름을 한 번에 하나씩 추가합니다.',
+          body: 'Admin → **Manage members** → **Add someone**는 모바일이나 플러그인을 전혀 실행할 수 없는 공식 클라이언트를 쓰는 사람을 위해, 이름을 한 번에 하나씩 추가합니다.',
         },
       ],
       note: {
@@ -1262,7 +1262,7 @@ const ko: PartialGuideDict = {
       body: [
         '클랜 소속의 출처는 단 하나입니다: 게임 내 멤버 명단 동기화. _관리자_ 계정에 [Anvil의 RuneLite 플러그인]({pluginGuide})을 설치하고, 게임 안에서 클랜 창을 열어 그 제목 표시줄의 **Anvil** 버튼을 누르세요. 그것만으로 실제 게임 내 클랜 목록이 사이트로 올라갑니다.',
         '로그인, 캐릭터 연결, 플러그인을 사용한 플레이는 누구도 명단에 올리지 않습니다. 명단에 아직 없는 사람이 게임 내 클랜에서 플레이하는 것을 플러그인이 보면, 가입 요청을 보냅니다. 다른 사람은 클랜 페이지의 **Apply**로 요청할 수 있습니다. 스태프는 **Manage members → Joining**에서 요청에 응답합니다. 그곳의 **Guests** 설정이 사람들이 승인을 기다릴지, 바로 게스트 자리를 받을지, 아니면 아예 요청할 수 없을지를 정합니다. 이것은 의도된 설계입니다. 클랜 이름을 입력한다고 아무나 가입할 수 있으면 안 되니까요. 전체 내용은 [Your people]({peopleGuide})에 있습니다.',
-        '**Manage members → + Add Manually**에서 사람을 직접 추가할 수도 있습니다. 또한 사이트에 접속할 수 없는 사람을 대신해, 이벤트의 **Sign-ups** 페이지에서 **Add member**로 이벤트에 등록할 수도 있습니다.',
+        '**Manage members → Add someone**에서 사람을 직접 추가할 수도 있습니다. 또한 사이트에 접속할 수 없는 사람을 대신해, 이벤트의 **Sign-ups** 페이지에서 **Add member**로 이벤트에 등록할 수도 있습니다.',
       ],
     },
 
@@ -3270,7 +3270,7 @@ const ko: PartialGuideDict = {
   people: {
     metaTitle: '우리 사람들: 명단, 게스트, 그리고 누가 들어올 수 있나 — Anvil',
     metaDescription:
-      'Anvil 클랜의 명단은 어디서 오는지, Members·Guests·Roster only·Departed·Quiet가 무슨 뜻인지, 가입 요청과 Needs review가 어떻게 돌아가는지, Who can join의 세 가지 설정, 그리고 누군가를 내보내거나 차단하는 법.',
+      'Anvil 클랜의 명단은 어디서 오는지, Members·Guests·No Anvil account·Left·Quiet가 무슨 뜻인지, 가입 요청과 Needs review가 어떻게 돌아가는지, Who can join의 세 가지 설정, 그리고 누군가를 내보내거나 차단하는 법.',
     eyebrow: 'Anvil · 클랜 스태프용',
     title: '우리 사람들: 명단, 게스트, 그리고 누가 들어올 수 있나',
     dek: 'Admin → **Manage members** 아래의 모든 사람은 네 가지 방법 중 하나로 들어왔습니다. 게임 내 클랜 명단이 그들을 지목했거나, 스태프가 승인했거나, 클랜이 누구나 들어오도록 허용했거나, 누군가 직접 추가했거나. 여기서는 각 방식이 어떻게 작동하는지, Roster 탭이 무엇을 알려 주는지, 누군가 잘못된 자리에 있을 때 무엇을 확인해야 하는지 설명합니다.',
@@ -3298,10 +3298,10 @@ const ko: PartialGuideDict = {
     filters: {
       title: 'Roster 탭 읽는 법',
       intro:
-        '위쪽 막대는 명단을 **Members**, **Guests**, **Departed**로 나눕니다. 구간을 클릭하면 그것으로 걸러집니다. 그 아래 칩으로 목록을 더 좁힐 수 있습니다:',
+        '위쪽 막대는 명단을 **Members**, **Guests**, **Left**로 나눕니다. 구간을 클릭하면 그것으로 걸러집니다. 그 아래 칩으로 목록을 더 좁힐 수 있습니다:',
       rows: [
         {
-          term: 'Active',
+          term: 'Members',
           body: '아직 명단에 있는 멤버. 게스트와 떠난 사람은 빠집니다.',
         },
         {
@@ -3313,11 +3313,11 @@ const ko: PartialGuideDict = {
           body: '현재 게스트 자리: 이벤트에는 참가하지만 게임 내 클랜에는 없는 사람.',
         },
         {
-          term: 'Roster only',
+          term: 'No Anvil account',
           body: '아직 사이트 계정이 연결되지 않은 현재 멤버와 게스트. Discord로 한 번도 로그인하지 않은 사람이라면 정상입니다. 명단에는 그대로 남고, 무언가에 신청하고 싶어지면 로그인해서 캐릭터를 연결하면 됩니다.',
         },
         {
-          term: 'Departed',
+          term: 'Left',
           body: '게임에서 나간 사람, 또는 스태프가 내보낸 사람. 성적과 기록은 남습니다.',
         },
         {
@@ -3326,7 +3326,7 @@ const ko: PartialGuideDict = {
         },
       ],
       outro:
-        '**Source** 열은 각 자리가 어떻게 시작됐는지 알려 줍니다: **Clan sync**, **Added manually**, **Applied or self-reported** 중 하나입니다. **Last played**는 명단 동기화가 아니라 플러그인에서 옵니다.',
+        '이름을 클릭하면 세부 정보가 열립니다. **How they got here** 항목은 각 자리가 어떻게 시작됐는지 알려 줍니다: **Clan sync**, **Added manually**, **Applied or self-reported** 중 하나입니다. **Last played**는 명단 동기화가 아니라 플러그인에서 옵니다.',
       note: {
         tag: '등급과 역할은 다릅니다',
         body: '칩 옆의 두 드롭다운은 게임 내 랭크와 사이트 역할로 필터링합니다. 랭크는 게임이 보고하는 값입니다. 사이트 역할은 관리자가 **Staff & roles**에서 설정하거나, **Ranks & points** → **Roles from in-game ranks**의 규칙으로 설정합니다. 규칙은 특정 게임 내 랭크에 있는 모든 사람에게 사이트 역할을 줄 수 있으며, 자동으로 주거나 관리자가 승인하는 제안으로 줄 수 있습니다. 자동으로 준 역할은 랭크가 떨어지거나 사람이 떠나면 회수됩니다. 직접 준 역할은 규칙으로 바뀌지 않으며, 어떤 규칙도 누군가를 소유자로 만들지 않습니다.',
@@ -3385,7 +3385,7 @@ const ko: PartialGuideDict = {
     manual: {
       title: '직접 추가하기',
       body: [
-        'Roster → **+ Add Manually**로 캐릭터 하나를 명단에 올립니다. **RSN**을 넣고, 필요하면 **Discord ID**와 **Rank**도 넣으세요. 게임 내 클랜에 없는 사람이라면 **Add as guest**를 체크합니다. 관리자와 admin 모두 할 수 있습니다.',
+        'Roster → **Add someone**로 캐릭터 하나를 명단에 올립니다. **RSN**을 넣고, 필요하면 **Discord ID**와 **Rank**도 넣으세요. 게임 내 클랜에 없는 사람이라면 **Add as guest**를 체크합니다. 관리자와 admin 모두 할 수 있습니다.',
         '동기화가 아직 보지 못하는 사람에게 쓰세요. 예를 들어 마지막 동기화 뒤에 들어온 신입입니다. 그 자리는 **Added manually**로 표시되고, 동기화는 그것을 여러분의 결정으로 존중합니다: 직접 추가한 자리를 나중에 빼면, 다음 동기화가 다시 넣지 않습니다.',
         '명단에 추가한다고 이벤트에 신청되는 것은 아닙니다. 그러려면 이벤트의 **Sign-ups** 탭을 열고 **Add member**를 쓰세요. 그건 admin 전용입니다.',
       ],
@@ -3424,7 +3424,7 @@ const ko: PartialGuideDict = {
       rows: [
         {
           term: '클랜에 있는 사람이 안 보여요',
-          body: '먼저 명단 동기화를 하세요: 목록은 admin이 보낼 때만 바뀝니다. 그다음 **Departed**를 보고 내보내진 건 아닌지, 차단된 건 아닌지 확인하세요. 동기화는 여기서 차단된 사람을 건너뛰고, 누구를 건너뛰었는지 알려 줍니다. 클랜이 요금제 한도를 넘었고 유예 기간도 끝났다면, 업그레이드하거나 명단을 줄일 때까지 동기화가 새 멤버를 추가하지 않습니다.',
+          body: '먼저 명단 동기화를 하세요: 목록은 admin이 보낼 때만 바뀝니다. 그다음 **Left**를 보고 내보내진 건 아닌지, 차단된 건 아닌지 확인하세요. 동기화는 여기서 차단된 사람을 건너뛰고, 누구를 건너뛰었는지 알려 줍니다. 클랜이 요금제 한도를 넘었고 유예 기간도 끝났다면, 업그레이드하거나 명단을 줄일 때까지 동기화가 새 멤버를 추가하지 않습니다.',
         },
         {
           term: '클랜에 있는데 게스트로 보여요',

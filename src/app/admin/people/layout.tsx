@@ -5,6 +5,8 @@ import { atLeast, holdsModeratorTier } from '@/lib/clanRoles';
 import { isCreatorSpace, streamsEvents } from '@/lib/creatorSpaces';
 import { joiningWaiting } from '@/lib/joiningWaiting';
 
+import AddSomeoneButton from './AddSomeoneButton';
+
 export const dynamic = 'force-dynamic';
 
 // Shell for People. The parent admin layout already gates access to admin/mod/editor; here we
@@ -41,7 +43,7 @@ export default async function PeopleLayout({ children }: { children: React.React
     <div>
       <SectionHeader
         pages={[
-          { href: '/admin/people', exact: true, title: 'Roster', blurb: 'Who is in the clan.' },
+          { href: '/admin/people', exact: true, title: 'Manage members', tab: 'Roster', blurb: 'Keep the clan list right. Only staff see this page.', action: isModerator ? <AddSomeoneButton /> : undefined },
           // JOINING: everything about getting in (left in game, newcomers, claims, guest asks, trials,
           // and the Guests rules for admins). One badge: everything waiting there.
           { href: '/admin/people/joining', title: 'Joining', blurb: 'Who is waiting to get in or decide on, and the rules for guests.', badge: waiting },

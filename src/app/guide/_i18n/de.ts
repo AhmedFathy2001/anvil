@@ -431,7 +431,7 @@ const de: PartialGuideDict = {
         },
         {
           term: 'Von Hand',
-          body: 'Admin → **Manage members** → **+ Add Manually** nimmt Namen einzeln entgegen, für Leute am Handy oder im offiziellen Client, die das Plugin gar nicht laufen lassen können.',
+          body: 'Admin → **Manage members** → **Add someone** nimmt Namen einzeln entgegen, für Leute am Handy oder im offiziellen Client, die das Plugin gar nicht laufen lassen können.',
         },
       ],
       note: {
@@ -1265,7 +1265,7 @@ const de: PartialGuideDict = {
       body: [
         'Clanmitgliedschaft kommt aus genau einer Quelle: einer Synchronisierung der Mitgliederliste aus dem Spiel. Installiere [Anvils RuneLite-Plugin]({pluginGuide}) auf dem Account eines _Admins_, öffne im Spiel dein Clan-Fenster und drück den **Anvil**-Button in seiner Titelleiste. Das schiebt eure tatsächliche Clanliste aus dem Spiel mit einem Klick auf die Seite.',
         'Anmelden, einen Charakter verknüpfen oder mit dem Plugin spielen setzt nie jemanden auf die Mitgliederliste. Sieht das Plugin jemanden in deinem Clan im Spiel, den die Liste noch nicht hat, legt es eine Beitrittsanfrage an; alle anderen können mit **Apply** auf deiner Clanseite fragen. Das Personal beantwortet Anfragen unter **Manage members → Joining**, und die **Guests**-Einstellungen dort entscheiden, ob Leute auf ein Ja warten, sofort einen Gastplatz bekommen oder gar nicht fragen dürfen. Das ist Absicht: Niemand tritt deinem Clan bei, indem er seinen Namen eintippt. Das ganze Bild steht in [Your people]({peopleGuide}).',
-        'Du kannst jemanden auch von Hand hinzufügen unter **Manage members → + Add Manually** und ihn in seinem Namen über **Add member** auf der Seite **Sign-ups** des Events anmelden, wenn er die Seite nicht erreichen kann.',
+        'Du kannst jemanden auch von Hand hinzufügen unter **Manage members → Add someone** und ihn in seinem Namen über **Add member** auf der Seite **Sign-ups** des Events anmelden, wenn er die Seite nicht erreichen kann.',
       ],
     },
 
@@ -3278,7 +3278,7 @@ const de: PartialGuideDict = {
   people: {
     metaTitle: 'Deine Leute: Mitgliederliste, Gäste und wer beitreten darf — Anvil',
     metaDescription:
-      'Woher die Mitgliederliste eines Anvil-Clans kommt, was Members, Guests, Roster only, Departed und Quiet bedeuten, wie Beitrittsanfragen und Needs review funktionieren, die drei Einstellungen unter Who can join, und jemanden entfernen oder sperren.',
+      'Woher die Mitgliederliste eines Anvil-Clans kommt, was Members, Guests, No Anvil account, Left und Quiet bedeuten, wie Beitrittsanfragen und Needs review funktionieren, die drei Einstellungen unter Who can join, und jemanden entfernen oder sperren.',
     eyebrow: 'Anvil · für das Clan-Team',
     title: 'Deine Leute: Mitgliederliste, Gäste und wer beitreten darf',
     dek: 'Alle unter Admin → **Manage members** sind auf eine von vier Arten dorthin gekommen: Die Clanliste im Spiel hat sie genannt, das Personal hat sie bestätigt, der Clan lässt jeden hinein, oder jemand hat sie von Hand hinzugefügt. Hier steht, wie jede Art funktioniert, was dir der Tab Roster sagt und was du prüfen solltest, wenn jemand am falschen Ort steht.',
@@ -3306,10 +3306,10 @@ const de: PartialGuideDict = {
     filters: {
       title: 'Den Roster-Reiter lesen',
       intro:
-        'Der Balken oben teilt die Mitgliederliste in **Members**, **Guests** und **Departed**. Klick auf einen Abschnitt, um danach zu filtern. Die Chips darunter grenzen die Liste weiter ein:',
+        'Der Balken oben teilt die Mitgliederliste in **Members**, **Guests** und **Left**. Klick auf einen Abschnitt, um danach zu filtern. Die Chips darunter grenzen die Liste weiter ein:',
       rows: [
         {
-          term: 'Active',
+          term: 'Members',
           body: 'Mitglieder, die noch auf der Mitgliederliste stehen. Gäste und Ausgetretene sind nicht dabei.',
         },
         {
@@ -3321,11 +3321,11 @@ const de: PartialGuideDict = {
           body: 'aktuelle Gast-Sitze: Leute, die bei euren Events mitspielen, aber nicht in eurem Clan im Spiel sind.',
         },
         {
-          term: 'Roster only',
+          term: 'No Anvil account',
           body: 'aktuelle Mitglieder und Gäste, hinter denen noch kein Account auf der Seite steht. Normal für jeden, der sich nie mit Discord angemeldet hat. Sie bleiben auf der Mitgliederliste; sie melden sich an und verknüpfen den Charakter, wenn sie sich für etwas anmelden wollen.',
         },
         {
-          term: 'Departed',
+          term: 'Left',
           body: 'Leute, die im Spiel ausgetreten sind oder die das Team entfernt hat. Ihre Ergebnisse und ihr Verlauf bleiben.',
         },
         {
@@ -3334,7 +3334,7 @@ const de: PartialGuideDict = {
         },
       ],
       outro:
-        'Die Spalte **Source** sagt, wie jeder Sitz entstanden ist: **Clan sync**, **Added manually** oder **Applied or self-reported**. **Last played** kommt vom Plugin, nicht von der Synchronisierung der Mitgliederliste.',
+        'Klick auf einen Namen, um die Details zu öffnen. **How they got here** sagt, wie jeder Sitz entstanden ist: **Clan sync**, **Added manually** oder **Applied or self-reported**. **Last played** kommt vom Plugin, nicht von der Synchronisierung der Mitgliederliste.',
       note: {
         tag: 'Rang und Rolle sind zwei verschiedene Dinge',
         body: 'Die beiden Auswahllisten neben den Chips filtern nach Rang im Spiel und nach Site-Rolle. Der Rang ist, was das Spiel meldet. Die Site-Rolle setzt ein Admin unter **Staff & roles**, oder eine Regel unter **Ranks & points** → **Roles from in-game ranks**. Eine Regel kann allen mit einem bestimmten Spielrang eine Site-Rolle geben, entweder automatisch oder als Vorschlag, den ein Admin bestätigt. Automatische werden wieder entzogen, wenn der Rang sinkt oder die Person den Clan verlässt. Von Hand vergebene Rollen ändert keine Regel, und keine Regel macht jemanden zum Owner.',
@@ -3393,7 +3393,7 @@ const de: PartialGuideDict = {
     manual: {
       title: 'Jemanden von Hand hinzufügen',
       body: [
-        'Roster → **+ Add Manually** setzt einen Charakter auf die Mitgliederliste. Füll **RSN** aus, und wenn du willst **Discord ID** und **Rank**. Hak **Add as guest** an für jemanden, der nicht in eurem Clan im Spiel ist. Moderatoren und Admins können das beide.',
+        'Roster → **Add someone** setzt einen Charakter auf die Mitgliederliste. Füll **RSN** aus, und wenn du willst **Discord ID** und **Rank**. Hak **Add as guest** an für jemanden, der nicht in eurem Clan im Spiel ist. Moderatoren und Admins können das beide.',
         'Nutz das für jemanden, den die Synchronisierung noch nicht sieht, etwa einen Neuzugang, der nach der letzten Synchronisierung beigetreten ist. Der Sitz wird als **Added manually** markiert, und die Synchronisierung behandelt ihn als deine Entscheidung: Entfernst du später einen von Hand hinzugefügten Sitz, holt ihn die nächste Synchronisierung nicht zurück.',
         'Jemanden auf die Mitgliederliste zu setzen, meldet ihn nicht für ein Event an. Dafür öffnest du den Reiter **Sign-ups** des Events und nimmst **Add member**. Das dürfen nur Admins.',
       ],
@@ -3432,7 +3432,7 @@ const de: PartialGuideDict = {
       rows: [
         {
           term: 'Jemand aus dem Clan fehlt',
-          body: 'Mach zuerst eine Synchronisierung der Mitgliederliste: Die Liste ändert sich nur, wenn ein Admin sie schickt. Schau dann unter **Departed**, falls er entfernt wurde, und ob er gesperrt ist; die Synchronisierung überspringt jeden, der hier gesperrt ist, und meldet, wen sie übersprungen hat. Ist der Clan über seinem Tarif und die Schonfrist vorbei, fügt eine Synchronisierung keine neuen Mitglieder mehr hinzu, bis du upgradest oder die Liste kürzt.',
+          body: 'Mach zuerst eine Synchronisierung der Mitgliederliste: Die Liste ändert sich nur, wenn ein Admin sie schickt. Schau dann unter **Left**, falls er entfernt wurde, und ob er gesperrt ist; die Synchronisierung überspringt jeden, der hier gesperrt ist, und meldet, wen sie übersprungen hat. Ist der Clan über seinem Tarif und die Schonfrist vorbei, fügt eine Synchronisierung keine neuen Mitglieder mehr hinzu, bis du upgradest oder die Liste kürzt.',
         },
         {
           term: 'Jemand ist im Clan, steht aber als Gast da',

@@ -427,7 +427,7 @@ const zhHans: PartialGuideDict = {
         },
         {
           term: '手动添加',
-          body: '管理 → **Manage members** → **+ Add Manually** 可以逐个添加名字，适用于用手机或官方客户端、根本无法运行插件的人。',
+          body: '管理 → **Manage members** → **Add someone** 可以逐个添加名字，适用于用手机或官方客户端、根本无法运行插件的人。',
         },
       ],
       note: {
@@ -1259,7 +1259,7 @@ const zhHans: PartialGuideDict = {
       body: [
         '氏族成员资格只有一个来源：从游戏内同步一次成员名单。在一位_管理员_的账号上安装 [Anvil 的 RuneLite 插件]({pluginGuide})，在游戏里打开氏族窗口，然后按标题栏上的 **Anvil** 按钮。这会一键把你们真实的游戏内氏族名单推送到网站。',
         '登录、绑定角色或使用插件游戏，都不会把任何人放进名单。如果插件在名单还没有某人之前就看到他在你游戏内的俱乐部里玩，它会提交一个加入请求；其他人可以在你的俱乐部页面用 **Apply** 申请。工作人员在 **Manage members → Joining** 里处理请求，那里的 **Guests** 设置决定人们是等待批准、立即获得访客席位，还是根本不能申请。这是刻意设计的：没有人可以通过输入俱乐部名称加入它。完整说明见 [Your people]({peopleGuide})。',
-        '你也可以从 **Manage members → + Add Manually** 手动添加某人，并在对方无法访问网站时，在活动的 **Sign-ups** 页面用 **Add member** 替他报名。',
+        '你也可以从 **Manage members → Add someone** 手动添加某人，并在对方无法访问网站时，在活动的 **Sign-ups** 页面用 **Add member** 替他报名。',
       ],
     },
 
@@ -3265,7 +3265,7 @@ const zhHans: PartialGuideDict = {
   people: {
     metaTitle: '你的成员：名单、访客与谁能加入 — Anvil',
     metaDescription:
-      'Anvil 氏族的成员名单从哪里来，Members、Guests、Roster only、Departed 和 Quiet 各是什么意思，加入申请与 Needs review 怎样运作，Who can join 的三个设置，以及移除或封禁某人。',
+      'Anvil 氏族的成员名单从哪里来，Members、Guests、No Anvil account、Left 和 Quiet 各是什么意思，加入申请与 Needs review 怎样运作，Who can join 的三个设置，以及移除或封禁某人。',
     eyebrow: 'Anvil · 面向氏族管理团队',
     title: '你的成员：名单、访客与谁能加入',
     dek: '管理 → **Manage members** 下的每个人都是通过四种方式之一进入的：游戏内俱乐部名单点名了他们，工作人员批准了他们，俱乐部允许任何人加入，或者有人手动添加了他们。这里说明每种方式如何运作，名单标签页告诉你什么，以及当有人出现在错误位置时要检查什么。',
@@ -3293,10 +3293,10 @@ const zhHans: PartialGuideDict = {
     filters: {
       title: '看懂 Roster 标签页',
       intro:
-        '顶部的条把名单分成 **Members**、**Guests** 和 **Departed**。点击其中一段即可按它筛选。下面的标签还能进一步缩小列表：',
+        '顶部的条把名单分成 **Members**、**Guests** 和 **Left**。点击其中一段即可按它筛选。下面的标签还能进一步缩小列表：',
       rows: [
         {
-          term: 'Active',
+          term: 'Members',
           body: '仍在名单上的成员。访客和已离开的人不在其中。',
         },
         {
@@ -3308,11 +3308,11 @@ const zhHans: PartialGuideDict = {
           body: '当前的访客席位：在你们的活动里参赛、但不在你们游戏内氏族里的人。',
         },
         {
-          term: 'Roster only',
+          term: 'No Anvil account',
           body: '背后还没有站点账号的当前成员和访客。从没用 Discord 登录过的人都是这样，这很正常。他们会留在名单上；等想报名什么时，再登录并关联角色即可。',
         },
         {
-          term: 'Departed',
+          term: 'Left',
           body: '在游戏里离开的人，或被管理团队移除的人。他们的成绩和历史记录都会保留。',
         },
         {
@@ -3321,7 +3321,7 @@ const zhHans: PartialGuideDict = {
         },
       ],
       outro:
-        '**Source** 列说明每个席位是怎么来的：**Clan sync**、**Added manually** 或 **Applied or self-reported**。**Last played** 来自插件，而不是名单同步。',
+        '点击名字可打开详情。**How they got here** 说明每个席位是怎么来的：**Clan sync**、**Added manually** 或 **Applied or self-reported**。**Last played** 来自插件，而不是名单同步。',
       note: {
         tag: '等级和角色是两回事',
         body: '芯片旁边的两个下拉框分别按游戏内段位和网站角色筛选。段位是游戏报告的内容。网站角色由管理员在 **Staff & roles** 下设置，或由 **Ranks & points** → **Roles from in-game ranks** 下的规则设置。规则可以把网站角色赋予所有达到某个游戏内段位的人，可以自动赋予，也可以作为管理员批准的建议。自动赋予的角色会在段位下降或人员离开时被收回。手动赋予的角色不会被规则改变，也没有任何规则能让人成为所有者。',
@@ -3380,7 +3380,7 @@ const zhHans: PartialGuideDict = {
     manual: {
       title: '手动添加某人',
       body: [
-        'Roster → **+ Add Manually** 会把一个角色放进名单。填写 **RSN**，可选填 **Discord ID** 和 **Rank**。不在你们游戏内氏族里的人，勾选 **Add as guest**。管理员和 admin 都能这样做。',
+        'Roster → **Add someone** 会把一个角色放进名单。填写 **RSN**，可选填 **Discord ID** 和 **Rank**。不在你们游戏内氏族里的人，勾选 **Add as guest**。管理员和 admin 都能这样做。',
         '它用于同步还看不到的人，比如上次同步之后才加入的新人。这个席位会标为 **Added manually**，同步会把它当作你们的决定：如果你之后移除了一个手动添加的席位，下一次同步不会把它加回来。',
         '把某人加进名单，并不会替他报名活动。要报名，打开活动的 **Sign-ups** 标签页并使用 **Add member**。那一项仅限 admin。',
       ],
@@ -3419,7 +3419,7 @@ const zhHans: PartialGuideDict = {
       rows: [
         {
           term: '氏族里有人不见了',
-          body: '先运行一次名单同步：名单只有在 admin 发送时才会变。然后查看 **Departed**，看他们是否被移除过，以及是否被封禁；同步会跳过在这里被封禁的人，并报告跳过了谁。如果氏族超出了套餐、且宽限期已过，同步会停止添加新成员，直到你们升级或精简名单。',
+          body: '先运行一次名单同步：名单只有在 admin 发送时才会变。然后查看 **Left**，看他们是否被移除过，以及是否被封禁；同步会跳过在这里被封禁的人，并报告跳过了谁。如果氏族超出了套餐、且宽限期已过，同步会停止添加新成员，直到你们升级或精简名单。',
         },
         {
           term: '某人显示为访客，但他在氏族里',

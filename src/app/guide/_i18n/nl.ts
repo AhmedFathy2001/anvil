@@ -431,7 +431,7 @@ const nl: PartialGuideDict = {
         },
         {
           term: 'Met de hand',
-          body: 'Admin → **Manage members** → **+ Add Manually** voegt namen één voor één toe, voor wie op mobiel zit of de officiële client gebruikt en de plugin helemaal niet kan draaien.',
+          body: 'Admin → **Manage members** → **Add someone** voegt namen één voor één toe, voor wie op mobiel zit of de officiële client gebruikt en de plugin helemaal niet kan draaien.',
         },
       ],
       note: {
@@ -1266,7 +1266,7 @@ const nl: PartialGuideDict = {
       body: [
         'Clanlidmaatschap komt uit precies één plek: een synchronisatie van de ledenlijst vanuit het spel. Installeer [Anvils RuneLite-plugin]({pluginGuide}) op het account van een _admin_, open je clanvenster in het spel, en druk op de **Anvil**-knop in de titelbalk. Dat duwt jullie werkelijke clanlijst met één klik vanuit het spel naar de site.',
         'Inloggen, een personage koppelen of met de plugin spelen zet nooit iemand op de ledenlijst. Als de plugin iemand in-game in je clan ziet spelen die nog niet op de lijst staat, maakt hij een aanvraag aan; iedereen kan vragen met **Apply** op je clanpagina. Staf beantwoordt aanvragen onder **Manage members → Joining**, en de **Guests**-instellingen daar bepalen of mensen op een ja wachten, meteen een gastplek krijgen of helemaal niet kunnen vragen. Dat is bewust: niemand komt in je clan door zijn naam in te typen. Het hele plaatje staat in [Your people]({peopleGuide}).',
-        'Je kunt iemand ook met de hand toevoegen via **Manage members → + Add Manually**, en hem namens hem inschrijven voor een event met **Add member** op de **Sign-ups**-pagina van het event, als hij de site niet kan bereiken.',
+        'Je kunt iemand ook met de hand toevoegen via **Manage members → Add someone**, en hem namens hem inschrijven voor een event met **Add member** op de **Sign-ups**-pagina van het event, als hij de site niet kan bereiken.',
       ],
     },
 
@@ -3279,7 +3279,7 @@ const nl: PartialGuideDict = {
   people: {
     metaTitle: 'Je mensen: ledenlijst, gasten en wie mag joinen — Anvil',
     metaDescription:
-      'Waar de ledenlijst van een Anvil-clan vandaan komt, wat Members, Guests, Roster only, Departed en Quiet betekenen, hoe joinverzoeken en Needs review werken, de drie instellingen onder Who can join, en iemand verwijderen of verbannen.',
+      'Waar de ledenlijst van een Anvil-clan vandaan komt, wat Members, Guests, No Anvil account, Left en Quiet betekenen, hoe joinverzoeken en Needs review werken, de drie instellingen onder Who can join, en iemand verwijderen of verbannen.',
     eyebrow: 'Anvil · voor clanstaf',
     title: 'Je mensen: ledenlijst, gasten en wie mag joinen',
     dek: 'Iedereen onder Admin → **Manage members** kwam op een van vier manieren binnen: de clanlijst in het spel noemde ze, staf keurde ze goed, de clan laat iedereen toe, of iemand voegde ze met de hand toe. Dit is hoe elk werkt, wat het tabblad Roster je vertelt en wat je moet controleren als iemand op de verkeerde plek staat.',
@@ -3307,10 +3307,10 @@ const nl: PartialGuideDict = {
     filters: {
       title: 'Het Roster-tabblad lezen',
       intro:
-        'De balk bovenaan verdeelt de ledenlijst in **Members**, **Guests** en **Departed**. Klik op een deel om erop te filteren. De chips eronder maken de lijst verder kleiner:',
+        'De balk bovenaan verdeelt de ledenlijst in **Members**, **Guests** en **Left**. Klik op een deel om erop te filteren. De chips eronder maken de lijst verder kleiner:',
       rows: [
         {
-          term: 'Active',
+          term: 'Members',
           body: 'leden die nog op de ledenlijst staan. Gasten en vertrokken mensen vallen erbuiten.',
         },
         {
@@ -3322,11 +3322,11 @@ const nl: PartialGuideDict = {
           body: 'huidige gastplekken: mensen die meedoen aan jullie events maar niet in jullie clan in het spel zitten.',
         },
         {
-          term: 'Roster only',
+          term: 'No Anvil account',
           body: 'huidige leden en gasten zonder siteaccount erachter. Normaal voor iedereen die nooit met Discord heeft ingelogd. Ze blijven op de ledenlijst; ze loggen in en koppelen het character zodra ze zich ergens voor willen inschrijven.',
         },
         {
-          term: 'Departed',
+          term: 'Left',
           body: 'mensen die in het spel zijn vertrokken, of die de staf heeft verwijderd. Hun resultaten en geschiedenis blijven.',
         },
         {
@@ -3335,7 +3335,7 @@ const nl: PartialGuideDict = {
         },
       ],
       outro:
-        'De kolom **Source** zegt hoe elke plek begon: **Clan sync**, **Added manually** of **Applied or self-reported**. **Last played** komt van de plugin, niet van de synchronisatie van de ledenlijst.',
+        'Klik op een naam om de details te openen. **How they got here** zegt hoe elke plek begon: **Clan sync**, **Added manually** of **Applied or self-reported**. **Last played** komt van de plugin, niet van de synchronisatie van de ledenlijst.',
       note: {
         tag: 'Rang en rol zijn twee verschillende dingen',
         body: 'De twee keuzelijsten naast de chips filteren op rang in het spel en op sitegebruikerrol. De rang is wat het spel doorgeeft. De sitegebruikerrol wordt door een admin ingesteld onder **Staff & roles**, of door een regel onder **Ranks & points** → **Roles from in-game ranks**. Een regel kan iedereen met een bepaalde rang in het spel een sitegebruikerrol geven, automatisch of als suggestie die een admin goedkeurt. Automatische rollen worden ingetrokken als de rang daalt of de persoon vertrekt. Met de hand gegeven rollen worden nooit door een regel gewijzigd, en geen enkele regel maakt iemand owner.',
@@ -3394,7 +3394,7 @@ const nl: PartialGuideDict = {
     manual: {
       title: 'Iemand met de hand toevoegen',
       body: [
-        'Roster → **+ Add Manually** zet één character op de ledenlijst. Vul de **RSN** in, en eventueel **Discord ID** en **Rank**. Vink **Add as guest** aan voor iemand die niet in jullie clan in het spel zit. Moderators en admins kunnen dit allebei.',
+        'Roster → **Add someone** zet één character op de ledenlijst. Vul de **RSN** in, en eventueel **Discord ID** en **Rank**. Vink **Add as guest** aan voor iemand die niet in jullie clan in het spel zit. Moderators en admins kunnen dit allebei.',
         'Gebruik het voor iemand die de synchronisatie nog niet ziet, zoals een nieuwe rekruut die na de laatste synchronisatie is gejoind. De plek wordt gemarkeerd als **Added manually**, en de synchronisatie behandelt hem als jouw beslissing: verwijder je later een plek die je met de hand hebt toegevoegd, dan haalt de volgende synchronisatie hem niet terug.',
         'Iemand op de ledenlijst zetten schrijft hem niet in voor een event. Open daarvoor het tabblad **Sign-ups** van het event en gebruik **Add member**. Dat kunnen alleen admins.',
       ],
@@ -3433,7 +3433,7 @@ const nl: PartialGuideDict = {
       rows: [
         {
           term: 'Iemand uit de clan ontbreekt',
-          body: 'Draai eerst een synchronisatie van de ledenlijst: de lijst verandert alleen als een admin hem stuurt. Kijk daarna bij **Departed**, voor het geval hij is verwijderd, en of hij verbannen is; de synchronisatie slaat iedereen over die hier verbannen is en meldt wie hij oversloeg. Zit de clan boven zijn abonnement en is de respijtperiode voorbij, dan voegt een synchronisatie geen nieuwe leden meer toe tot je upgradet of de ledenlijst inkort.',
+          body: 'Draai eerst een synchronisatie van de ledenlijst: de lijst verandert alleen als een admin hem stuurt. Kijk daarna bij **Left**, voor het geval hij is verwijderd, en of hij verbannen is; de synchronisatie slaat iedereen over die hier verbannen is en meldt wie hij oversloeg. Zit de clan boven zijn abonnement en is de respijtperiode voorbij, dan voegt een synchronisatie geen nieuwe leden meer toe tot je upgradet of de ledenlijst inkort.',
         },
         {
           term: 'Iemand staat als gast maar zit in de clan',

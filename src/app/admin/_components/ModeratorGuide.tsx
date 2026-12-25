@@ -12,6 +12,9 @@ import { moderatorFlow } from '@/lib/guidedFlows/moderator';
  */
 export default function ModeratorGuide({ flaggedProofs, peopleWaiting }: { flaggedProofs: number; peopleWaiting: number }) {
   const pathname = usePathname() ?? '';
+  // Not over the roster: proofs belong to events, and the roster's own waiting people are the number on
+  // its Joining tab. The queue stays one step away, under To do, which carries the same count.
+  if (/\/admin\/people\/?$/.test(pathname)) return null;
   const onQueue = /\/admin\/proofs(\/|$)/.test(pathname);
   return <GuidedFlow view={moderatorFlow({ flaggedProofs, peopleWaiting, onQueue })} />;
 }

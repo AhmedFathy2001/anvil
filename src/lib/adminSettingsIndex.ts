@@ -176,7 +176,7 @@ const PAGES: readonly SettingEntry[] = [
     id: 'people-roster',
     label: 'Roster',
     description: 'Who is in the clan and who is asking to join. Add, rename or remove members.',
-    keywords: ['members', 'people', 'join requests', 'clan list', 'add member'],
+    keywords: ['manage members', 'alts', 'guests', 'members', 'people', 'join requests', 'clan list', 'add member'],
     href: '/admin/people',
     section: 'People',
   },

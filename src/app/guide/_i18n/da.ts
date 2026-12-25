@@ -436,7 +436,7 @@ const da: PartialGuideDict = {
         },
         {
           term: 'I hånden',
-          body: 'Admin → **Manage members** → **+ Add Manually** tager navne ét ad gangen, til personen på mobil eller den officielle klient, som slet ikke kan køre pluginet.',
+          body: 'Admin → **Manage members** → **Add someone** tager navne ét ad gangen, til personen på mobil eller den officielle klient, som slet ikke kan køre pluginet.',
         },
       ],
       note: {
@@ -1271,7 +1271,7 @@ const da: PartialGuideDict = {
       body: [
         'Medlemskab af klanen kommer ét sted fra: en synkronisering af medlemslisten inde fra spillet. Installér [Anvils RuneLite-plugin]({pluginGuide}) på en _admins_ konto, åbn dit klanvindue i spillet, og tryk på **Anvil**-knappen i dets titellinje. Det skubber jeres faktiske klanliste fra spillet op på siden med ét klik.',
         'Login, tilknyttede karakterer eller at spille med pluginet lægger aldrig nogen på listen. Hvis pluginet ser nogen spille i din klan i spillet, før listen har personen, opretter det en tilmeldingsanmodning; alle andre kan bede om det med **Apply** på din klanside. Staff besvarer anmodninger under **Manage members → Joining**, og indstillingerne for **Guests** dér bestemmer, om folk venter på et ja, straks får en gæsteplads, eller slet ikke kan bede om optagelse. Det er bevidst: ingen melder sig ind i din klan ved at skrive dens navn. Det fulde billede findes i [Your people]({peopleGuide}).',
-        'Du kan også tilføje nogen manuelt under **Manage members → + Add Manually**, og tilmelde dem til et event på deres vegne med **Add member** på eventets **Sign-ups**-side, når de ikke kan nå siden.',
+        'Du kan også tilføje nogen manuelt under **Manage members → Add someone**, og tilmelde dem til et event på deres vegne med **Add member** på eventets **Sign-ups**-side, når de ikke kan nå siden.',
       ],
     },
 
@@ -3288,7 +3288,7 @@ const da: PartialGuideDict = {
   people: {
     metaTitle: 'Dine folk: medlemsliste, gæster og hvem der kan komme ind — Anvil',
     metaDescription:
-      'Hvor en Anvil-klans medlemsliste kommer fra, hvad Members, Guests, Roster only, Departed og Quiet betyder, hvordan anmodninger om at komme ind og Needs review fungerer, de tre indstillinger under Who can join, og hvordan du fjerner eller bandlyser nogen.',
+      'Hvor en Anvil-klans medlemsliste kommer fra, hvad Members, Guests, No Anvil account, Left og Quiet betyder, hvordan anmodninger om at komme ind og Needs review fungerer, de tre indstillinger under Who can join, og hvordan du fjerner eller bandlyser nogen.',
     eyebrow: 'Anvil · til klanens stab',
     title: 'Dine folk: medlemsliste, gæster og hvem der kan komme ind',
     dek: 'Alle under Admin → **Manage members** er kommet dertil på en af fire måder: klanlisten i spillet nævnte dem, staff godkendte dem, klanen lukker alle ind, eller nogen tilføjede dem manuelt. Her forklares, hvordan hver enkelt virker, hvad Roster-fanen fortæller dig, og hvad du skal tjekke, når nogen står det forkerte sted.',
@@ -3316,10 +3316,10 @@ const da: PartialGuideDict = {
     filters: {
       title: 'Sådan læser du Roster-fanen',
       intro:
-        'Bjælken øverst deler medlemslisten op i **Members**, **Guests** og **Departed**. Klik på et felt for at filtrere på det. Knapperne under den skærer listen yderligere ned:',
+        'Bjælken øverst deler medlemslisten op i **Members**, **Guests** og **Left**. Klik på et felt for at filtrere på det. Knapperne under den skærer listen yderligere ned:',
       rows: [
         {
-          term: 'Active',
+          term: 'Members',
           body: 'medlemmer, der stadig står på medlemslisten. Gæster og udmeldte er udeladt.',
         },
         {
@@ -3331,11 +3331,11 @@ const da: PartialGuideDict = {
           body: 'nuværende gæstepladser: folk, der spiller med i jeres events, men ikke er i klanen i spillet.',
         },
         {
-          term: 'Roster only',
+          term: 'No Anvil account',
           body: 'nuværende medlemmer og gæster, der endnu ikke har en konto på siden. Helt normalt for alle, der aldrig har logget ind med Discord. De bliver stående på medlemslisten og logger ind og linker karakteren, når de vil tilmelde sig noget.',
         },
         {
-          term: 'Departed',
+          term: 'Left',
           body: 'folk, der har forladt klanen i spillet, eller som staben har fjernet. Deres resultater og historik bliver liggende.',
         },
         {
@@ -3344,7 +3344,7 @@ const da: PartialGuideDict = {
         },
       ],
       outro:
-        'Kolonnen **Source** viser, hvordan hver plads startede: **Clan sync**, **Added manually** eller **Applied or self-reported**. **Last played** kommer fra pluginnet, ikke fra synkroniseringen af medlemslisten.',
+        'Klik på et navn for at åbne detaljerne. **How they got here** viser, hvordan hver plads startede: **Clan sync**, **Added manually** eller **Applied or self-reported**. **Last played** kommer fra pluginnet, ikke fra synkroniseringen af medlemslisten.',
       note: {
         tag: 'Rang og rolle er to forskellige ting',
         body: 'De to rullelister ved siden af chipsene filtrerer på rang i spillet og på sideroller. Rangen er det, spillet rapporterer. Siderollen sættes af en admin under **Staff & roles**, eller af en regel under **Ranks & points** → **Roles from in-game ranks**. En regel kan give en siderolle til alle med en bestemt rang i spillet, enten automatisk eller som et forslag, en admin godkender. Automatiske roller tages tilbage, når rangen falder, eller personen forlader klanen. Roller givet i hånden ændres aldrig af en regel, og ingen regel gør nogen til owner.',
@@ -3403,7 +3403,7 @@ const da: PartialGuideDict = {
     manual: {
       title: 'Tilføj nogen i hånden',
       body: [
-        'Roster → **+ Add Manually** sætter én karakter på medlemslisten. Udfyld **RSN** og eventuelt deres **Discord ID** og **Rank**. Sæt flueben i **Add as guest** for en, der ikke er i jeres klan i spillet. Både moderatorer og admins kan gøre det.',
+        'Roster → **Add someone** sætter én karakter på medlemslisten. Udfyld **RSN** og eventuelt deres **Discord ID** og **Rank**. Sæt flueben i **Add as guest** for en, der ikke er i jeres klan i spillet. Både moderatorer og admins kan gøre det.',
         'Brug det til en, synkroniseringen ikke kan se endnu, fx en rekrut, der kom ind efter sidste synkronisering. Pladsen bliver markeret **Added manually**, og synkroniseringen respekterer den som jeres beslutning: fjerner du senere en plads, du tilføjede i hånden, bringer næste synkronisering den ikke tilbage.',
         'At sætte nogen på medlemslisten tilmelder dem ikke et event. Det gør du på eventets fane **Sign-ups** med **Add member**. Den er kun for admins.',
       ],
@@ -3442,7 +3442,7 @@ const da: PartialGuideDict = {
       rows: [
         {
           term: 'En fra klanen mangler',
-          body: 'Kør først en synkronisering af medlemslisten: listen ændrer sig kun, når en admin sender den. Tjek så **Departed**, hvis de er blevet fjernet, og om de er bandlyst; synkroniseringen springer alle bandlyste her over og melder, hvem den sprang over. Er klanen over sit abonnement, og er henstandsperioden udløbet, holder synkroniseringen op med at tilføje nye medlemmer, indtil I opgraderer eller skærer ned på medlemslisten.',
+          body: 'Kør først en synkronisering af medlemslisten: listen ændrer sig kun, når en admin sender den. Tjek så **Left**, hvis de er blevet fjernet, og om de er bandlyst; synkroniseringen springer alle bandlyste her over og melder, hvem den sprang over. Er klanen over sit abonnement, og er henstandsperioden udløbet, holder synkroniseringen op med at tilføje nye medlemmer, indtil I opgraderer eller skærer ned på medlemslisten.',
         },
         {
           term: 'En står som gæst, men er i klanen',

@@ -1,5 +1,7 @@
 'use client';
 
+import type { ReactNode } from 'react';
+
 import ScrollStrip from '@/components/ScrollStrip';
 import ClanLink, { useClanRelativePath } from '@/components/ClanLink';
 import BetaTag from '@/components/BetaTag';
@@ -16,6 +18,8 @@ export interface SectionPage {
   show?: boolean;
   /** Still in beta: a Beta tag on its tab and beside its heading. */
   beta?: boolean;
+  /** The page's main button, beside its heading (under it, full width, on a phone). */
+  action?: ReactNode;
 }
 
 const HUB_BETA = 'In beta: it works, and it may still change as clans use it.';
@@ -42,12 +46,15 @@ export default function SectionHeader({ pages, bare = false }: { pages: SectionP
   return (
     <>
       {!bare && (
-      <header className="mb-6">
+      <header className={`mb-6 ${here.action ? 'flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between' : ''}`}>
+        <div className="min-w-0">
         <h1 className="display display-lg text-4xl sm:text-[44px] font-semibold leading-tight">
           {here.title}
           {here.beta && <BetaTag title={HUB_BETA} className="ml-3 align-middle" />}
         </h1>
         <p className="text-text-muted mt-2 text-[15px]">{here.blurb}</p>
+        </div>
+        {here.action && <div className="shrink-0">{here.action}</div>}
       </header>
       )}
       {visible.length > 1 && (

@@ -431,7 +431,7 @@ const ptBr: PartialGuideDict = {
         },
         {
           term: 'Na mão',
-          body: 'Admin → **Manage members** → **+ Add Manually** adiciona nomes um de cada vez, para quem está no celular ou no cliente oficial e não consegue rodar o plugin de jeito nenhum.',
+          body: 'Admin → **Manage members** → **Add someone** adiciona nomes um de cada vez, para quem está no celular ou no cliente oficial e não consegue rodar o plugin de jeito nenhum.',
         },
       ],
       note: {
@@ -1264,7 +1264,7 @@ const ptBr: PartialGuideDict = {
       body: [
         'A participação no clã vem de um único lugar: uma sincronização da lista do clã no jogo. Instale o [plugin Anvil para RuneLite]({pluginGuide}) na conta de um _admin_, abra a janela do clã no jogo e aperte o botão **Anvil** na barra de título. Isso manda sua lista real do clã para o site num clique.',
         'Entrar, vincular um personagem ou jogar com o plugin nunca coloca ninguém na lista. Se o plugin vir alguém jogando no seu clã no jogo antes de a lista ter essa pessoa, ele registra um pedido de entrada; qualquer outra pessoa pode pedir com **Apply** na página do seu clã. A equipe responde aos pedidos em **Manage members → Joining**, e as configurações de **Guests** ali decidem se as pessoas esperam por um sim, ganham uma vaga de convidado na hora ou não podem pedir. Isso é intencional: ninguém entra no seu clã digitando o nome dele. O quadro completo está em [Your people]({peopleGuide}).',
-        'Você também pode adicionar alguém manualmente em **Manage members → + Add Manually**, e inscrevê-lo em um evento em nome dele com **Add member** na página **Sign-ups** do evento quando ele não conseguir acessar o site.',
+        'Você também pode adicionar alguém manualmente em **Manage members → Add someone**, e inscrevê-lo em um evento em nome dele com **Add member** na página **Sign-ups** do evento quando ele não conseguir acessar o site.',
       ],
     },
 
@@ -3267,7 +3267,7 @@ const ptBr: PartialGuideDict = {
   people: {
     metaTitle: 'Sua gente: quadro de membros, convidados e quem pode entrar — Anvil',
     metaDescription:
-      'De onde vem o quadro de membros de um clã no Anvil, o que significam Members, Guests, Roster only, Departed e Quiet, como funcionam os pedidos para entrar e o Needs review, as três opções de Who can join, e como remover ou banir alguém.',
+      'De onde vem o quadro de membros de um clã no Anvil, o que significam Members, Guests, No Anvil account, Left e Quiet, como funcionam os pedidos para entrar e o Needs review, as três opções de Who can join, e como remover ou banir alguém.',
     eyebrow: 'Anvil · para a staff do clã',
     title: 'Sua gente: quadro de membros, convidados e quem pode entrar',
     dek: 'Todos em Admin → **Manage members** chegaram por uma de quatro formas: a lista de clã do jogo os nomeou, a equipe os aprovou, o clã deixa qualquer um entrar, ou alguém os adicionou manualmente. Aqui está como cada uma funciona, o que a aba Roster está mostrando e o que verificar quando alguém está no lugar errado.',
@@ -3295,10 +3295,10 @@ const ptBr: PartialGuideDict = {
     filters: {
       title: 'Lendo a aba Roster',
       intro:
-        'A barra no topo divide o quadro em **Members**, **Guests** e **Departed**. Clique num trecho para filtrar por ele. Os filtros logo abaixo cortam a lista ainda mais:',
+        'A barra no topo divide o quadro em **Members**, **Guests** e **Left**. Clique num trecho para filtrar por ele. Os filtros logo abaixo cortam a lista ainda mais:',
       rows: [
         {
-          term: 'Active',
+          term: 'Members',
           body: 'membros que ainda estão no quadro. Convidados e quem saiu ficam de fora.',
         },
         {
@@ -3310,11 +3310,11 @@ const ptBr: PartialGuideDict = {
           body: 'as vagas de convidado atuais: gente que joga nos seus eventos mas não está no seu clã no jogo.',
         },
         {
-          term: 'Roster only',
+          term: 'No Anvil account',
           body: 'membros e convidados atuais que ainda não têm uma conta no site. É normal para quem nunca entrou com o Discord. Continuam no quadro; entram e vinculam o personagem quando quiserem se inscrever em algo.',
         },
         {
-          term: 'Departed',
+          term: 'Left',
           body: 'quem saiu no jogo, ou quem a staff removeu. Os resultados e o histórico ficam.',
         },
         {
@@ -3323,7 +3323,7 @@ const ptBr: PartialGuideDict = {
         },
       ],
       outro:
-        'A coluna **Source** diz como cada vaga começou: **Clan sync**, **Added manually** ou **Applied or self-reported**. O **Last played** vem do plugin, não da sincronização do quadro.',
+        'Clique em um nome para abrir os detalhes. **How they got here** diz como cada vaga começou: **Clan sync**, **Added manually** ou **Applied or self-reported**. O **Last played** vem do plugin, não da sincronização do quadro.',
       note: {
         tag: 'Rank e papel são coisas diferentes',
         body: 'Os dois menus suspensos ao lado dos chips filtram por cargo no jogo e por cargo no site. O cargo no jogo é o que o jogo informa. O cargo no site é definido por um admin em **Staff & roles**, ou por uma regra em **Ranks & points** → **Roles from in-game ranks**. Uma regra pode dar um cargo no site a todos com um determinado cargo no jogo, seja automaticamente, seja como uma sugestão que um admin aprova. Os automáticos são retirados quando o cargo cai ou a pessoa sai. Cargos dados manualmente nunca são alterados por uma regra, e nenhuma regra torna alguém dono.',
@@ -3382,7 +3382,7 @@ const ptBr: PartialGuideDict = {
     manual: {
       title: 'Adicionando alguém na mão',
       body: [
-        'Roster → **+ Add Manually** coloca um personagem no quadro. Preencha o **RSN** e, se quiser, o **Discord ID** e o **Rank**. Marque **Add as guest** para quem não está no seu clã no jogo. Moderadores e admins podem fazer isso.',
+        'Roster → **Add someone** coloca um personagem no quadro. Preencha o **RSN** e, se quiser, o **Discord ID** e o **Rank**. Marque **Add as guest** para quem não está no seu clã no jogo. Moderadores e admins podem fazer isso.',
         'Use para alguém que a sincronização ainda não enxerga, como um recruta que entrou depois da última sincronização. A vaga fica marcada como **Added manually**, e a sincronização trata isso como decisão sua: se depois você remover uma vaga adicionada na mão, a próxima sincronização não a traz de volta.',
         'Adicionar alguém ao quadro não inscreve a pessoa num evento. Para isso, abra a aba **Sign-ups** do evento e use **Add member**. Essa é só de admin.',
       ],
@@ -3421,7 +3421,7 @@ const ptBr: PartialGuideDict = {
       rows: [
         {
           term: 'Falta alguém que está no clã',
-          body: 'Rode uma sincronização do quadro primeiro: a lista só muda quando um admin a envia. Depois confira **Departed**, caso a pessoa tenha sido removida, e se ela está banida; a sincronização pula quem está banido aqui e informa quem pulou. Se o clã passou do plano e o período de carência acabou, a sincronização para de adicionar membros novos até você fazer upgrade ou enxugar o quadro.',
+          body: 'Rode uma sincronização do quadro primeiro: a lista só muda quando um admin a envia. Depois confira **Left**, caso a pessoa tenha sido removida, e se ela está banida; a sincronização pula quem está banido aqui e informa quem pulou. Se o clã passou do plano e o período de carência acabou, a sincronização para de adicionar membros novos até você fazer upgrade ou enxugar o quadro.',
         },
         {
           term: 'Alguém aparece como convidado mas está no clã',
