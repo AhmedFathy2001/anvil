@@ -1,19 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import ClanPulse from './ClanPulse';
 import ClanActivities from './ClanActivities';
 import ClanLuck from './ClanLuck';
 import MembersDirectory from './MembersDirectory';
-import type {
-  ClanActivityAnalytics,
-  ClanAnalytics,
-  MemberListRow,
-  RosterEvent,
-  RosterMovement,
-} from '@/lib/memberProfile';
+import WeekStrip from './WeekStrip';
+import { rememberList } from './BackToMembers';
+import type { ClanActivityAnalytics, ClanAnalytics, RosterEvent } from '@/lib/memberProfile';
+import type { RankLooks } from './RankBadge';
+import type { RosterPlayer, RosterStats } from '@/lib/memberRoster';
 import type { SupporterLook } from '@/lib/supporterStyle';
-import type { MemberSortKey } from '@/lib/memberSort';
 import type { HiscoresRosterView } from '@/lib/hiscoresMembers';
 
 // The roster is what people come here for, so it stays the landing view and keeps the length it
@@ -35,35 +31,35 @@ const TABS: { key: Tab; label: string }[] = [
 ];
 
 export default function MembersTabs({
-  members,
-  analytics,
-  rosterLog,
-  activities,
-  movement,
+  players,
+  stats,
+  ranks,
   rankOrder,
+  week,
+  activities,
   luck,
   supporterLooks,
   boosters = {},
   lately,
   records,
-  initialSort = 'week',
-  streaks = {},
   initialTab,
   hiscores,
 }: {
+  players: RosterPlayer[];
+  stats: RosterStats;
+  /** Title and icon of each rank held here, by normalised rank. */
+  ranks: RankLooks;
+  /** The clan's ranks, most senior first (lib/rankRules effectiveRankOrder). */
+  rankOrder: string[];
+  /** The week strip: its line, and what it opens to. */
+  week: { line: { lead: string; rest: string }; analytics: ClanAnalytics; rosterLog: RosterEvent[]; tracked: number };
   /** Names not on Anvil, read from the hiscores (lib/hiscoresMembers). Clan insiders only. */
   hiscores?: HiscoresRosterView;
   /** ?tab= from the URL; anything unknown is the roster. */
   initialTab?: string;
   /** This clan's boosting characters by name, for the Booster mark (lib/clanBoosts boosterMarks). */
   boosters?: Record<string, number>;
-  members: MemberListRow[];
-  analytics: ClanAnalytics;
-  rosterLog: RosterEvent[];
   activities: ClanActivityAnalytics;
-  movement: Record<number, RosterMovement>;
-  /** The clan's ranks, most senior first (lib/rankRules effectiveRankOrder). */
-  rankOrder: string[];
   /** Dry streaks + spoons, from synced collection logs (lib/clogLuckBoard). */
   luck: React.ComponentProps<typeof ClanLuck>;
   /** Supporter look (tier and colours) by roster name, supporters only (lib/supporter supporterLooksByName). */
@@ -79,9 +75,6 @@ export default function MembersTabs({
   lately: React.ReactNode;
   /** Clan record holders (components/records). */
   records: React.ReactNode;
-  initialSort?: MemberSortKey;
-  /** Weekly activity streak (weeks) by roster name (lib/activityStreaks). */
-  streaks?: Record<string, number>;
 }) {
   const [tab, setTabState] = useState<Tab>(isTab(initialTab) ? initialTab : 'roster');
   // The URL follows the tab without a navigation, keeping ?sort and anything else already there.
@@ -91,21 +84,21 @@ export default function MembersTabs({
     if (t === 'roster') url.searchParams.delete('tab');
     else url.searchParams.set('tab', t);
     window.history.replaceState(window.history.state, '', url);
+    rememberList(url);
   };
 
   return (
     <>
-      <div className="flex flex-wrap gap-1 border-b border-card-border mb-6" role="tablist">
+      {/* One line on a phone too: the five share its width. */}
+      <div className="mb-4 flex justify-between border-b border-card-border max-sm:-mx-1 sm:justify-start sm:gap-7" role="tablist">
         {TABS.map((t) => (
           <button
             key={t.key}
             role="tab"
             aria-selected={tab === t.key}
             onClick={() => setTab(t.key)}
-            className={`px-4 py-2 text-sm whitespace-nowrap border-b-2 -mb-px transition-colors ${
-              tab === t.key
-                ? 'border-gold text-gold font-medium'
-                : 'border-transparent text-text-muted hover:text-foreground'
+            className={`-mb-px min-h-11 whitespace-nowrap border-b-2 text-[13px] font-medium transition-colors max-sm:px-1 sm:text-[15px] ${
+              tab === t.key ? 'border-gold text-gold-light' : 'border-transparent text-text-muted hover:text-foreground'
             }`}
           >
             {t.label}
@@ -115,11 +108,8 @@ export default function MembersTabs({
 
       {tab === 'roster' && (
         <>
-          {/* The week's overview leads the tab, then the list. */}
-          <div id="clan-week" className="mb-8 scroll-mt-24">
-            <ClanPulse analytics={analytics} members={members} rosterLog={rosterLog} supporterLooks={supporterLooks} heat={heatOf(members, streaks)} />
-          </div>
-          <MembersDirectory members={members} movement={movement} rankOrder={rankOrder} supporterLooks={supporterLooks} boosters={boosters} initialSort={initialSort} streaks={streaks} hiscores={hiscores} />
+          <WeekStrip {...week} supporterLooks={supporterLooks} heat={heatOf(players, stats.streaks)} hiscores={hiscores} />
+          <MembersDirectory players={players} stats={stats} ranks={ranks} rankOrder={rankOrder} supporterLooks={supporterLooks} boosters={boosters} hiscores={hiscores} />
         </>
       )}
 
@@ -133,10 +123,9 @@ export default function MembersTabs({
   );
 }
 
-/** Clan heat from the streaks the page already has: members (not guests) on a weekly streak. */
-function heatOf(members: MemberListRow[], streaks: Record<string, number>): { on: number; pct: number } | null {
-  const roster = members.filter((m) => !m.isGuest);
-  if (roster.length === 0) return null;
-  const on = roster.filter((m) => (streaks[m.rsn] ?? 0) > 0).length;
-  return { on, pct: Math.round((on / roster.length) * 100) };
+/** Clan heat from the streaks the page already has: the share of members (not guests) on a weekly streak. */
+function heatOf(players: RosterPlayer[], streaks: Record<string, number>): number {
+  const members = players.filter((p) => !p.isGuest && p.altOf == null);
+  const on = members.filter((p) => (streaks[p.rsn] ?? 0) > 0).length;
+  return members.length ? Math.round((on / members.length) * 100) : 0;
 }

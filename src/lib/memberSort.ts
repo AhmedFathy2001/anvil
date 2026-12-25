@@ -21,8 +21,8 @@ type Row = Pick<MemberListRow, 'id' | 'rsn' | 'rank' | 'isGuest' | 'ehp' | 'ehb'
 
 /**
  * Sorted copy. Unknowns — a member not swept yet, a guest or a rank the ladder doesn't hold when
- * sorting by rank — go last in BOTH directions: unknown is not "lowest", and flipping the order
- * shouldn't float them to the top. Ties go to the busier player (EHP), then by name.
+ * sorting by rank, a zero (the page prints nothing for one) — go last in BOTH directions: unknown is
+ * not "lowest", and flipping the order shouldn't float a screen of blanks to the top. Ties go to the busier player (EHP), then by name.
  */
 export function sortMembers<T extends Row>(rows: T[], s: MemberSort): T[] {
   const byName = (a: T, b: T) => a.rsn.localeCompare(b.rsn);
@@ -36,15 +36,15 @@ export function sortMembers<T extends Row>(rows: T[], s: MemberSort): T[] {
         return k ? seniority.get(k) ?? null : null;
       }
       case 'week':
-        return s.movement[m.id]?.week ?? 0;
+        return s.movement[m.id]?.week || null;
       case 'streak':
-        return s.streaks?.[m.rsn] ?? 0;
+        return s.streaks?.[m.rsn] || null;
       case 'ehp':
-        return m.ehp;
+        return m.ehp || null;
       case 'ehb':
-        return m.ehb;
+        return m.ehb || null;
       default:
-        return m.overallXp;
+        return m.overallXp || null;
     }
   };
   const dir = s.desc ? -1 : 1;

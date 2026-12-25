@@ -60,7 +60,7 @@ export interface NotOnAnvilDetail {
 export interface HiscoresRosterView {
   counts: SourceCounts;
   /** By SEAT id. */
-  bySeat: Record<number, { source: MemberSource; from: string }>;
+  bySeat: Record<number, { source: MemberSource }>;
   /** By ACCOUNT id, names not on Anvil only. */
   details: Record<number, NotOnAnvilDetail>;
   clanName: string;
