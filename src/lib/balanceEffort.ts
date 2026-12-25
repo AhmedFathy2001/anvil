@@ -15,6 +15,7 @@ import { BOSSES } from '@/lib/constants';
 import defaultRates from '@/data/balanceRates.json';
 import sourcedRates from '@/data/activityRates.json';
 import npcDrops from '@/data/npcDrops.json'; // regenerate with `npm run data:drops`
+import chestRewards from '@/data/chestRewards.json'; // same script: loot from chests, caskets and crates
 import type { BalanceCheck } from '@/lib/boardBalance';
 import { bundleSize, chancePerKill } from '@/lib/clogLuck';
 import { raidSourcesByItem, raidUniqueChances } from '@/lib/raidLuck';
@@ -28,6 +29,7 @@ import { clogTileGroups, clogTileItemIds, clogTileSpec } from '@/lib/clogTiles';
 import { clogItemNames } from '@/lib/clogDataset';
 import { boardActivityKeys } from '@/lib/draftCoverage';
 import { baseFightName, isSeparateFight } from '@/lib/separateFights';
+import { AWAKENED_BOSSES, BLOOD_TORVA_KIT_ID, SIGIL_CONTRACTS } from '@/lib/contentLevels';
 
 export type Triplet = [number, number, number]; // fast, average, slow
 export type Floor = 'anyone' | 'mid' | 'high' | 'elite';
@@ -195,8 +197,10 @@ export interface EffortReport {
 
 /**
  * Kill times, sourced. `npm run data:rates` derives these from the OSRS Wiki's money-making guides
- * (kills per hour for a documented method = the average band, with fast/slow a fixed spread either
- * side); see scripts/build-rates-dataset.mjs.
+ * (kills per hour for a documented method); see scripts/build-rates-dataset.mjs.
+ *
+ * Fast is the efficient pace and average the guide's own, so a boss and a raid are both priced for an
+ * ordinary player. (From 2026-11-18 to this fix the efficient pace stood in the average column.)
  *
  * They replace ONLY `killSeconds`, and only where the curated entry was that shape to begin with.
  * Accessibility floors stay curated because neither source has a notion of "can an average clan
@@ -240,8 +244,20 @@ const SOURCED_SKILLS: Record<string, SkillRate> = (() => {
   return out;
 })();
 
+/** Rate key for "every awakened boss once", what the blood torva kit costs. Added up, never curated. */
+const AWAKENED_SET = 'awakened set';
+
 /** Shallow-merge admin overrides (settings `balance_rates`) over the sourced + curated defaults. */
 export function mergeRates(overrides: unknown): BalanceRates {
+  const rates = mergedRates(overrides);
+  const four = AWAKENED_BOSSES.map((name) => activityFor(rates, name));
+  const killSeconds = [0, 1, 2].map((b) =>
+    four.reduce((sum, a) => sum + (a?.killSeconds?.[b] ?? ((a?.attemptMinutes?.[b] ?? 0) * 60) / (a?.successRate?.[b] || Infinity)), 0),
+  ) as Triplet;
+  return { ...rates, activities: { ...rates.activities, [AWAKENED_SET]: { killSeconds, floor: 'elite' } } };
+}
+
+function mergedRates(overrides: unknown): BalanceRates {
   const curatedBase = defaultRates as unknown as BalanceRates;
   const base: BalanceRates = {
     ...curatedBase,
@@ -308,7 +324,34 @@ type DropSource = {
   /** Raid unique tables choose one reward conditional on the purple roll. */
   exclusive?: boolean;
   assumed?: boolean;
+  /** Other names this source goes by: the rate key it is timed with, and what a tile may call it. */
+  aliases?: string[];
 };
+
+const CLUE_CASKET = /^clues(\w+)$/;
+/** What a chest's activity is called on tiles and in loot lines, beside its own rate key. */
+function chestAliases(activity: string, chest: string): string[] {
+  const tier = CLUE_CASKET.exec(activity)?.[1];
+  return tier ? [activity, `Clue scroll (${tier})`, chest] : [activity, chest];
+}
+
+/**
+ * Sources no kill table states: chest loot (rates per run), the capes handed over for a finished run,
+ * the blood torva kit (given once all four awakened bosses are beaten) and Yama's sigil contracts,
+ * each of which always gives its own piece.
+ */
+function* extraSources(): Generator<[itemId: number, source: DropSource]> {
+  for (const [activity, { chest, items }] of Object.entries(chestRewards.chests)) {
+    for (const { i, d } of items) yield [i, { source: chest, d, rolls: 1, bundle: 1, aliases: chestAliases(activity, chest) }];
+  }
+  yield [6570, { source: 'TzTok-Jad', d: 1, rolls: 1, bundle: 1, aliases: ['Fight Caves'] }];
+  yield [21295, { source: 'TzKal-Zuk', d: 1, rolls: 1, bundle: 1, aliases: ['Inferno'] }];
+  yield [28947, { source: 'Sol Heredit', d: 1, rolls: 1, bundle: 1, aliases: ['Fortis Colosseum'] }]; // Dizana's quiver (uncharged)
+  yield [BLOOD_TORVA_KIT_ID, { source: AWAKENED_SET, d: 1, rolls: 1, bundle: 1, aliases: [...AWAKENED_BOSSES, ...AWAKENED_BOSSES.map(baseFightName)] }];
+  for (const c of SIGIL_CONTRACTS) {
+    yield [c.itemId, { source: c.name, d: 1, rolls: 1, bundle: 1, aliases: ['Yama sigil contract', 'Yama'] }];
+  }
+}
 
 // itemId → NPC sources that drop it, cheapest (lowest 1-in-d) first. Built once per process.
 let npcDropIndex: Map<number, DropSource[]> | null = null;
@@ -316,7 +359,12 @@ function npcItemSources(itemId: number): DropSource[] {
   if (!npcDropIndex) {
     npcDropIndex = new Map();
     for (const [source, drops] of Object.entries(npcDrops as unknown as Record<string, DropEntry[]>)) {
+      // Yama's contracts hand their reward over outright, but only to whoever holds that contract. Read
+      // as a drop table they made an Oathplate helm a guaranteed drop. The sigil pieces are added below.
+      if (source === 'Yama#Contract') continue;
       for (const e of drops) {
+        // Filed on each DT2 boss as an ordinary drop; it really takes all four awakened (extraSources).
+        if (e?.i === BLOOD_TORVA_KIT_ID) continue;
         if (!e || typeof e.i !== 'number' || typeof e.d !== 'number' || e.d <= 0) continue;
         const list = npcDropIndex.get(e.i) ?? [];
         list.push({
@@ -327,6 +375,11 @@ function npcItemSources(itemId: number): DropSource[] {
         });
         npcDropIndex.set(e.i, list);
       }
+    }
+    for (const [itemId, source] of extraSources()) {
+      const list = npcDropIndex.get(itemId) ?? [];
+      list.push(source);
+      npcDropIndex.set(itemId, list);
     }
     for (const list of npcDropIndex.values()) list.sort((a, b) => a.d - b.d);
   }
@@ -377,7 +430,7 @@ function isSuperiorSource(source: string): boolean {
 
 function sourceNames(source: DropSource): string[] {
   const boss = source.bossKey ? BOSSES.find((b) => b.key === source.bossKey) : null;
-  return [source.source, source.bossKey, boss?.label, ...(boss?.aliases ?? [])].filter((s): s is string => !!s);
+  return [source.source, ...(source.aliases ?? []), source.bossKey, boss?.label, ...(boss?.aliases ?? [])].filter((s): s is string => !!s);
 }
 
 /** An awakened fight is timed as the boss it belongs to, not as an unknown mob. */
