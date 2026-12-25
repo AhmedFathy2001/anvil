@@ -169,9 +169,9 @@ test('multi-target kill tiles choose the fastest valid target instead of a liste
 
 test('ordinary monster drops use the mob fallback and wait for calibration before repricing', () => {
   const effort = analyzeEffort([raidDropTile({
-    label: 'Abyssal whip',
-    trackedItemIds: JSON.stringify([4151]),
-    sourceNpcs: JSON.stringify(['Abyssal demon']),
+    label: 'Dark bow',
+    trackedItemIds: JSON.stringify([11235]),
+    sourceNpcs: JSON.stringify(['Dark beast']),
   })], { pointsMode: true }).perTile[0];
 
   closeTo(effort.hours![1], (512 * 16) / 3600);

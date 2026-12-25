@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { tilesAddedSince, undoableAdd } from '../src/lib/quickAddUndo.ts';
+import { quickAddUndoLine, squaresFilledSince, tilesAddedSince, undoableAdd } from '../src/lib/quickAddUndo.ts';
 
 test('only tiles that were not on the board before are new, in board order', () => {
   const after = [
@@ -26,19 +26,33 @@ test('combo parts are not board tiles and are never swept up', () => {
   assert.deepEqual(tilesAddedSince([1], after), [5]);
 });
 
-test('the undo is offered only when the new tiles match what the import created', () => {
-  assert.equal(undoableAdd(3, [4, 5, 6]), true);
-  // Someone else added a tile at the same moment: do not guess which are ours.
-  assert.equal(undoableAdd(3, [4, 5, 6, 7]), false);
-  // Nothing created (it only filled blank squares): nothing to delete.
-  assert.equal(undoableAdd(0, []), false);
-  assert.equal(undoableAdd(2, []), false);
+const isBlank = (t: { label: string }) => /^Tile [0-9]+$/.test(t.label);
+
+test('a filled square is one that was blank and is not any more, with the points it had', () => {
+  const after = [
+    { id: 3, position: 2, label: '50 Zulrah kills' },
+    { id: 1, position: 0, label: 'Tile 1' },
+    { id: 2, position: 1, label: 'Dark bow' },
+    { id: 4, position: 3, label: 'Was here all along' },
+  ];
+  assert.deepEqual(squaresFilledSince([{ id: 1 }, { id: 2, points: 5 }, { id: 3 }], after, isBlank), [
+    { id: 2, label: 'Dark bow', points: 5 },
+    { id: 3, label: '50 Zulrah kills', points: 1 },
+  ]);
 });
 
-import { quickAddUndoLine } from '../src/lib/quickAddUndo.ts';
+test('the undo is offered only when the board changed exactly as the import says', () => {
+  const filled = [{ id: 1, label: 'Dark bow', points: 1 }];
+  assert.equal(undoableAdd({ created: 3, applied: 0 }, [4, 5, 6], []), true);
+  assert.equal(undoableAdd({ created: 0, applied: 1 }, [], filled), true);
+  assert.equal(undoableAdd({ created: 2, applied: 1 }, [4, 5], filled), true);
+  // Someone else added or filled a tile at the same moment: do not guess which are ours.
+  assert.equal(undoableAdd({ created: 3, applied: 0 }, [4, 5, 6, 7], []), false);
+  assert.equal(undoableAdd({ created: 0, applied: 2 }, [], filled), false);
+  assert.equal(undoableAdd({ created: 0, applied: 0 }, [], []), false);
+});
 
-test('the undo line says what Undo removes when some tiles filled blank squares', () => {
-  assert.equal(quickAddUndoLine(1, 4), 'Last Quick add: 5 tiles added. Undo removes the 1 new tile; the 4 filled blank squares stay.');
-  assert.equal(quickAddUndoLine(3, 0), 'Last Quick add: 3 tiles added.');
-  assert.equal(quickAddUndoLine(2, 1), 'Last Quick add: 3 tiles added. Undo removes the 2 new tiles; the 1 filled blank square stays.');
+test('the undo line counts new and filled tiles together', () => {
+  assert.equal(quickAddUndoLine(1, 4), 'You just added 5 tiles.');
+  assert.equal(quickAddUndoLine(0, 1), 'You just added 1 tile.');
 });

@@ -18,7 +18,7 @@ import ClearTileCredits from '@/components/ClearTileCredits';
 import ActionMenu, { type ActionItem } from '@/components/ActionMenu';
 import { PillGroup } from '@/components/tile-editor/parts';
 import BulkQuickAdd from '@/components/tile-creator/BulkQuickAdd';
-import { quickAddUndoLine, tilesAddedSince, undoableAdd } from '@/lib/quickAddUndo';
+import { quickAddUndoLine, tilesAddedSince, squaresFilledSince, undoableAdd, type FilledSquare } from '@/lib/quickAddUndo';
 import { draftToTileConfig } from '@/lib/tileCreatorConfig';
 import ClogGenerator from './ClogGenerator';
 import BoardBalancePanel from './BoardBalancePanel';
@@ -33,6 +33,7 @@ import RotationView from './RotationView';
 import RevealRulesPanel from '../RevealRulesPanel';
 import { useRevealTarget } from '@/components/HashReveal';
 import AddTilesPanel from './AddTilesPanel';
+import GenerateTiles from './generate/GenerateTiles';
 import BoardSetupStrip from './BoardSetupStrip';
 import EliminationRoundsPlan from './EliminationRoundsPlan';
 import ManualOnlyBadge from '@/components/ManualOnlyBadge';
@@ -227,14 +228,14 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   const [importing, setImporting] = useState(false);
   const [savingToLibrary, setSavingToLibrary] = useState(false);
   // Which generator dialog the Add tiles menu has open, if any.
-  const [generator, setGenerator] = useState<'clog' | 'skill' | 'boss' | 'library' | null>(null);
+  const [generator, setGenerator] = useState<'clog' | 'skill' | 'boss' | 'library' | 'board' | null>(null);
   const [importMsg, setImportMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const [adding, setAdding] = useState(false);
-  // The tiles the last Quick add created, so a wrong paste can be taken back without hunting them
-  // down one by one. Only tiles that were ADDED to the board: a blank square it filled in was already
-  // there, and the delete route cannot remove it. Kept for this visit; a later Quick add replaces it.
-  const [lastQuickAdd, setLastQuickAdd] = useState<{ ids: number[]; filled: number } | null>(null);
+  // What the last add made, so a wrong paste or a deal nobody likes can be taken back without hunting
+  // the tiles down one by one: new tiles are deleted, blank squares it filled go back to blank. Kept
+  // for this visit; a later add replaces it.
+  const [lastQuickAdd, setLastQuickAdd] = useState<{ ids: number[]; filled: FilledSquare[] } | null>(null);
   const [undoingQuickAdd, setUndoingQuickAdd] = useState(false);
   const { confirm, ask, notify } = useDialog();
   // A green "Added 12 tiles" line is about THAT action: let it go after a while rather than sit
@@ -1077,14 +1078,36 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     return fresh;
   }
 
-  /** Take back the tiles the last Quick add created, through the same delete route the editor uses. */
+  /** After an add that says how many tiles it made: show them, and offer to take them back. */
+  async function syncAndOfferUndo(summary: { created: number; applied: number }) {
+    const before = localTiles;
+    const fresh = await syncTilesFromServer();
+    const ids = fresh ? tilesAddedSince(before.map((t) => t.id), fresh) : [];
+    const filled = fresh ? squaresFilledSince(before.filter(isPlaceholderTile), fresh, isPlaceholderTile) : [];
+    setLastQuickAdd(undoableAdd(summary, ids, filled) ? { ids, filled } : null);
+  }
+
+  /** Take back what the last add did: blank the squares it filled, delete the tiles it made. */
   async function undoQuickAdd() {
     if (!lastQuickAdd || undoingQuickAdd) return;
     setUndoingQuickAdd(true);
     let removed = 0;
     let failure = '';
+    let kept = 0;
     try {
-      for (const id of [...lastQuickAdd.ids].reverse()) {
+      if (lastQuickAdd.filled.length) {
+        const res = await clanFetch(`/api/events/${event.id}/tiles/blank`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tiles: lastQuickAdd.filled }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok) {
+          removed += body.blanked ?? 0;
+          kept = body.kept ?? 0;
+        } else failure = body.error || 'Could not clear the squares.';
+      }
+      for (const id of failure ? [] : [...lastQuickAdd.ids].reverse()) {
         const res = await clanFetch(`/api/events/${event.id}/tiles/${id}`, { method: 'DELETE' });
         // Already gone (deleted by hand since): nothing to take back.
         if (!res.ok && res.status !== 404) {
@@ -1103,7 +1126,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
         ? { type: 'error', text: `Removed ${removed} of the tiles you added. ${failure}` }
         : {
             type: 'success',
-            text: `Removed the ${removed} ${removed === 1 ? 'tile' : 'tiles'} you just added.${lastQuickAdd.filled > 0 ? ` The ${lastQuickAdd.filled} blank ${lastQuickAdd.filled === 1 ? 'square' : 'squares'} it filled stay: open one to change it.` : ''}`,
+            text: `Removed the ${removed} ${removed === 1 ? 'tile' : 'tiles'} you just added.${kept > 0 ? ` ${kept} ${kept === 1 ? 'was' : 'were'} renamed since, so ${kept === 1 ? 'it stays' : 'they stay'}.` : ''}`,
           },
     );
   }
@@ -1458,6 +1481,19 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               onOpenChange={(v) => setGenerator(v ? 'library' : null)}
             />
 
+            {generator === 'board' && canAddTiles && (
+              <GenerateTiles
+                eventId={event.id}
+                noun={model.noun}
+                onClose={() => setGenerator(null)}
+                onCreated={async (summary) => {
+                  const n = summary.created + summary.applied;
+                  setImportMsg({ type: 'success', text: `Added ${n} ${model.noun}${n === 1 ? '' : 's'}: ${summary.label}${summary.ignored ? `, ${summary.ignored} skipped (no room left on the board)` : ''}.` });
+                  await syncAndOfferUndo(summary);
+                }}
+              />
+            )}
+
         <div className="mb-4 space-y-3">
           <BoardSetupStrip
             event={event}
@@ -1472,7 +1508,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             offReason={addOffReason}
             noun={model.noun}
             onList={(text) => leaveGuard(() => { setEditingTileId(null); setBulkInitial(text); setBulkOpen(true); })}
-            onGenerator={(g) => setGenerator(g)}
+            onGenerator={(g) => (g === 'board' ? leaveGuard(() => setGenerator(g)) : setGenerator(g))}
             files={[
               { label: importing ? 'Importing…' : 'Upload CSV or Excel', onClick: () => fileInputRef.current?.click(), disabled: importing },
               {
@@ -1508,7 +1544,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
         {lastQuickAdd && !editLocked && (
           <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
             <span>
-              {quickAddUndoLine(lastQuickAdd.ids.length, lastQuickAdd.filled)}
+              {quickAddUndoLine(lastQuickAdd.ids.length, lastQuickAdd.filled.length)}
             </span>
             <button
               type="button"
@@ -2142,10 +2178,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               type: 'success',
               text: `Added ${summary.created + summary.applied} tile${summary.created + summary.applied === 1 ? '' : 's'} from your list${summary.ignored ? `, ${summary.ignored} skipped (no room left on the board)` : ''}.`,
             });
-            const before = new Set(localTiles.map((t) => t.id));
-            const fresh = await syncTilesFromServer();
-            const added = fresh ? tilesAddedSince(before, fresh) : [];
-            setLastQuickAdd(undoableAdd(summary.created, added) ? { ids: added, filled: summary.applied } : null);
+            await syncAndOfferUndo(summary);
           }}
         />
       )}
