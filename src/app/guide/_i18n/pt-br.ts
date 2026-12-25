@@ -4541,7 +4541,7 @@ const ptBr: PartialGuideDict = {
         'Escolha o tipo: **Skill of the Week** (XP ganho), **Boss of the Week** (kills ganhos) ou **Efficiency race** (horas jogadas ou horas de chefes ganhos).',
         'Em **What is measured**, escolha a skill ou o boss. Para mudar toda semana, adicione mais em **Then rotate through**. Deixe vazio para repetir o mesmo.',
         'Escolha quando ela **Runs**: **This weekend**, **One week** ou suas próprias datas. Sempre precisa de um fim, porque pontua os ganhos entre início e fim.',
-        'Deixe **Repeat every week** ligado e a próxima começa no instante em que esta termina, com a mesma duração e prêmios. Marque **Guests race too** se os convidados do seu clã devem estar no ranking.',
+        'Marque **Start a new one when it ends** e a próxima começa no instante em que esta termina, com a mesma duração e prêmios. Marque **Guests race too** se os convidados do seu clã devem estar no ranking.',
       ],
       outro: 'Não há mais nada para configurar. Os números iniciais vêm dos hiscores quando ela começa.',
     },
@@ -4575,7 +4575,7 @@ const ptBr: PartialGuideDict = {
         },
         {
           term: 'Configurações',
-          body: 'nome, datas, **Repeat every week**, e **Status** (só para destravar uma; ela avança sozinha). Admins podem **Delete** a competição, junto com seus participantes e classificações.',
+          body: 'nome, datas, **Start a new one when it ends**, e **Status** (só para destravar uma; ela avança sozinha). Admins podem **Delete** a competição, junto com seus participantes e classificações.',
         },
       ],
     },

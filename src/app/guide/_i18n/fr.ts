@@ -4556,7 +4556,7 @@ const fr: PartialGuideDict = {
         'Choisis le type : **Skill of the Week** (XP gagnée), **Boss of the Week** (kills gagnés) ou **Efficiency race** (heures jouées ou heures de boss gagnés).',
         'Sous **What is measured**, choisis la compétence ou le boss. Pour le changer chaque semaine, ajoute-en d’autres sous **Then rotate through**. Laisse ce champ vide pour répéter la même.',
         'Choisis quand il **Runs** : **This weekend**, **One week**, ou tes propres dates. Il a toujours besoin d’une fin, car il compte les gains entre le début et la fin.',
-        'Laisse **Repeat every week** activé et le suivant commence dès que celui-ci se termine, avec la même durée et les mêmes prix. Coche **Guests race too** si les invités de ton clan doivent aussi figurer au classement.',
+        'Coche **Start a new one when it ends** et le suivant commence dès que celui-ci se termine, avec la même durée et les mêmes prix. Coche **Guests race too** si les invités de ton clan doivent aussi figurer au classement.',
       ],
       outro: 'Il n’y a rien d’autre à configurer. Les chiffres de départ viennent des hiscores au moment du lancement.',
     },
@@ -4590,7 +4590,7 @@ const fr: PartialGuideDict = {
         },
         {
           term: 'Réglages',
-          body: 'le nom, les dates, **Repeat every week**, et **Status** (seulement pour débloquer une compétition bloquée ; elle avance toute seule). Les admins peuvent **Delete** la compétition, avec ses participants et ses classements.',
+          body: 'le nom, les dates, **Start a new one when it ends**, et **Status** (seulement pour débloquer une compétition bloquée ; elle avance toute seule). Les admins peuvent **Delete** la compétition, avec ses participants et ses classements.',
         },
       ],
     },

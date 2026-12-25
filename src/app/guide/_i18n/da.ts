@@ -4561,7 +4561,7 @@ const da: PartialGuideDict = {
         'Vælg typen: **Skill of the Week** (XP optjent), **Boss of the Week** (drab optjent) eller **Efficiency race** (spilletimer eller bosstimer optjent).',
         'Under **What is measured** vælger du skillen eller bossen. For at skifte den hver uge tilføjer du flere under **Then rotate through**. Lad det stå tomt for at gentage den samme.',
         'Vælg hvornår den **Runs**: **This weekend**, **One week** eller dine egne datoer. Den skal altid have en slutning, fordi den scorer gevinsterne mellem start og slut.',
-        'Lad **Repeat every week** være til, og den næste starter i det øjeblik, denne slutter, med samme længde og præmier. Sæt kryds ved **Guests race too**, hvis din klans gæster skal være på brættet.',
+        'Sæt kryds ved **Start a new one when it ends**, og den næste starter i det øjeblik, denne slutter, med samme længde og præmier. Sæt kryds ved **Guests race too**, hvis din klans gæster skal være på brættet.',
       ],
       outro: 'Der er intet andet at sætte op. Startnumrene hentes fra hiscores, når den begynder.',
     },
@@ -4595,7 +4595,7 @@ const da: PartialGuideDict = {
         },
         {
           term: 'Settings',
-          body: 'navn, datoer, **Repeat every week**, og **Status** (kun til at løsne én, der sidder fast; den flytter sig selv). Admins kan **Delete** den, sammen med dens deltagere og placeringer.',
+          body: 'navn, datoer, **Start a new one when it ends**, og **Status** (kun til at løsne én, der sidder fast; den flytter sig selv). Admins kan **Delete** den, sammen med dens deltagere og placeringer.',
         },
       ],
     },

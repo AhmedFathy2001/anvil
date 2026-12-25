@@ -4538,7 +4538,7 @@ const ko: PartialGuideDict = {
         '종류를 고르세요: **Skill of the Week** (얻은 XP), **Boss of the Week** (얻은 처치 수) 또는 **Efficiency race** (얻은 플레이 시간 또는 보스 시간).',
         '**What is measured**에서 스킬이나 보스를 고르세요. 매주 바꾸고 싶다면 **Then rotate through**에 더 추가하세요. 비워 두면 같은 것을 반복합니다.',
         '**Runs**에서 언제 진행할지 고르세요: **This weekend**, **One week** 또는 직접 정한 날짜. 시작과 끝 사이의 증가를 점수로 매기므로 끝나는 시점이 항상 필요합니다.',
-        '**Repeat every week**를 켜 두면 이것이 끝나는 순간 같은 길이와 상품으로 다음 대회가 시작됩니다. 클랜 게스트도 순위에 올라야 한다면 **Guests race too**를 체크하세요.',
+        '**Start a new one when it ends**를 켜면 이것이 끝나는 순간 같은 길이와 상품으로 다음 대회가 시작됩니다. 클랜 게스트도 순위에 올라야 한다면 **Guests race too**를 체크하세요.',
       ],
       outro: '이 밖에 설정할 것은 없습니다. 시작 수치는 시작할 때 순위표에서 가져옵니다.',
     },
@@ -4572,7 +4572,7 @@ const ko: PartialGuideDict = {
         },
         {
           term: '설정',
-          body: '이름, 날짜, **Repeat every week**, 그리고 **Status**(멈춘 것을 풀 때만 사용하며, 스스로 진행됩니다). 관리자는 참가자와 순위와 함께 **Delete**할 수 있습니다.',
+          body: '이름, 날짜, **Start a new one when it ends**, 그리고 **Status**(멈춘 것을 풀 때만 사용하며, 스스로 진행됩니다). 관리자는 참가자와 순위와 함께 **Delete**할 수 있습니다.',
         },
       ],
     },
