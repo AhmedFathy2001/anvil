@@ -76,6 +76,17 @@ export async function claimWindow(scope: string, key: string, ms: number, now = 
   }
 }
 
+/** Is `key` within `scope` claimed right now? Reads only; false when the database errors (fails open). */
+export async function windowHeld(scope: string, key: string, now = Date.now()): Promise<boolean> {
+  try {
+    const res = await db.execute(sql`select 1 from rate_limits where key = ${`claim:${scope}:${key}`} and expires_at > ${new Date(now).toISOString()} limit 1`);
+    return res.rows.length > 0;
+  } catch (err) {
+    log.warn('cross-process.peek-failed', { scope }, err);
+    return false;
+  }
+}
+
 /** Give a claim back early (the thing it guarded didn't happen), so the next caller may take it. */
 export async function releaseWindow(scope: string, key: string): Promise<void> {
   await db.execute(sql`delete from rate_limits where key = ${`claim:${scope}:${key}`}`).catch((err) => log.warn('cross-process.release-failed', { scope }, err));
