@@ -3,8 +3,8 @@ import { recordPluginDrop } from '@/lib/clanSplitsDb';
 import { discordMessageLink } from '@/lib/splitDropCheck';
 import { clanGuildId } from '@/lib/discord-roles';
 import { clogSlotPostedRecently, clogUnlockSeenRecently } from '@/lib/notifySeen';
-import { duplicateClogSlot, duplicateNotableDrop, itemKey } from '@/lib/notifyDedupe';
-import { claimWindow } from '@/lib/crossProcess';
+import { RAID_CHEST_MS, duplicateClogSlot, duplicateNotableDrop, itemKey, raidChestStep } from '@/lib/notifyDedupe';
+import { claimWindow, windowHeld } from '@/lib/crossProcess';
 import { duplicatePetLookupName, settlePetDuplicate, withPetName } from '@/lib/petName';
 import { judgeDropRequest, withHeldBefore, withNotableFacts, withPetRarity } from '@/lib/notifyDropJudge';
 import { keepDropDestinations, type DropVerdict } from '@/lib/notifyDrops';
@@ -245,6 +245,10 @@ export async function POST(request: Request) {
     if (jf.notable && (await duplicateNotableDropAnywhere(clan.id, auth.userId, jf.items?.[0]?.name))) {
       return NextResponse.json({ ok: true, declined: 1 });
     }
+  }
+  // A raid chest claimed later, from outside, is the drop already posted inside (lib/notifyDedupe).
+  if (kind === 'drop' && facts && typeof facts === 'object' && !Array.isArray(facts) && (await raidChestRepeat(clan.id, auth.userId, facts as Record<string, unknown>))) {
+    return NextResponse.json({ ok: true, declined: 1 });
   }
   // A notable item says where it came from, its rate and the kill count whenever the site knows them.
   // `kcAbout`, `rateRolls` and `heldBefore` are the site's own marks (set by the step below): a request never sets them.
@@ -585,6 +589,17 @@ export async function POST(request: Request) {
  * (lib/crossProcess). Caddy keeps one player on one site process, but a deploy re-spreads players and
  * the item's two sightings can then land on different processes.
  */
+/**
+ * A raid's drop is remembered for the hour (lib/notifyDedupe raidChestStep), across processes; the same
+ * items with no kill count, from that raid or nowhere named, within it are its claim: true, not posted.
+ */
+async function raidChestRepeat(clanId: number, userId: number, facts: Record<string, unknown>): Promise<boolean> {
+  const step = raidChestStep(facts);
+  for (const k of step.remember) await claimWindow('raid-chest', `${clanId}:${userId}:${k}`, RAID_CHEST_MS);
+  for (const k of step.check) if (await windowHeld('raid-chest', `${clanId}:${userId}:${k}`)) return true;
+  return false;
+}
+
 async function duplicateNotableDropAnywhere(clanId: number, userId: number, item: unknown): Promise<boolean> {
   if (duplicateNotableDrop(clanId, userId, item)) return true;
   if (typeof item !== 'string' || !item.trim()) return false;
