@@ -37,6 +37,12 @@ export interface SettingsKind {
   goals?: boolean;
   /** A weekly competition (SOTW, BOTW, EHB): the roster as it stands, so no sign-ups, teams or prizes here. */
   weekly?: boolean;
+  /** Everyone plays alone, so there is no Teams section; characters per person is under Sign-ups. */
+  solo?: boolean;
+  /** Whether there is a "how tiles open" to set, any Extra scoring, and tier bonuses in it (lib/eventAxes). Not said = yes. */
+  opens?: boolean;
+  extraScoring?: boolean;
+  tierBonus?: boolean;
   /** The board is a game mode (lib/gameModes): its rules get a section of their own, after Event. */
   mode?: SettingsGameMode | null;
 }
@@ -60,15 +66,18 @@ const BLURB: Record<SettingsTab, (kind: SettingsKind) => string> = {
         : k.mode === 'snakes'
           ? 'The road, its shortcuts and skulls, who rolls, and how the finish works.'
           : 'The rounds, how many teams go out in each, and where knocked-out players go.',
-  board: () => 'When tiles are revealed, how they open, who sees the standings, and which game-mode worlds count.',
+  board: () => 'When players see the board and the standings, which game-mode worlds count, and extra scoring.',
   access: (k) => (k.creator ? 'Who can see this event and who can join it, by their channel or role.' : 'Who can see and enter this event, and any clans you co-host it with.'),
-  signups: () => 'When sign-ups open and close, the form, who gets in, the entry fee, and what each place wins.',
+  signups: (k) =>
+    k.solo
+      ? 'The form and its dates, who gets in and with how many characters, the entry fee, and the prizes.'
+      : 'When sign-ups open and close, the form, who gets in, the entry fee, and what each place wins.',
   joining: () => 'How teams are made, and how many characters each person brings.',
   rules: () => 'The rules your players follow, and posting them to Discord.',
   chat: () => 'The board’s chat in the plugin, who reads team chats, pausing it, and the drops feed in game chat.',
   staff: () => 'The people who help run this event: board editors and treasurers.',
   stream: (k) => (k.creator ? 'The stream overlay, channel panels, and the moderators for the stream.' : 'The stream overlay and channel panels.'),
-  more: () => 'Copy this event, save it as a template, share the board, or delete it.',
+  more: () => 'Copy this event, save it as a template, share the board, pick the lucky tile, or delete it.',
 };
 
 const SLUG: Record<SettingsTab, string> = { event: '', mode: 'mode', board: 'board', rules: 'rules', access: 'access', signups: 'signups', joining: 'joining', chat: 'chat', staff: 'staff', stream: 'stream', more: 'more' };
@@ -88,6 +97,9 @@ export function inBoardRules(kind: Pick<SettingsKind, 'goals'>, tab: SettingsTab
 
 /** The drawer, opened (on the Board's Edit mode), at one setting if given: `/admin/events/7/tiles?rules=1#reveal`. */
 export function boardRulesHref(eventId: number, anchor?: string): string {
+  // How tiles open is on the Board itself where it has a Schedule or Rotation view, and in the drawer
+  // where it has neither: whichever holds it opens for the anchor (TilesClient, BoardRulesDrawer).
+  if (anchor === 'opening') return `/admin/events/${eventId}/tiles#opening`;
   return `/admin/events/${eventId}/tiles?rules=1${anchor ? `#${anchor}` : ''}`;
 }
 
@@ -127,7 +139,7 @@ function allTabsFor(kind: SettingsKind): TabInfo[] {
   if (kind.goals) return [t('event', 'Board'), t('board', 'Play'), t('rules', 'Rules'), t('stream', 'Stream')];
   // A game mode is what the board IS, so its rules come straight after what the event is.
   const mode = kind.mode ? [t('mode', MODE_LABEL[kind.mode])] : [];
-  const joining = kind.weekly ? [] : [t('signups', 'Sign-ups and prizes'), t('joining', 'Teams')];
+  const joining = kind.weekly ? [] : [t('signups', 'Sign-ups and prizes'), ...(kind.solo ? [] : [t('joining', 'Teams')])];
   if (kind.creator) {
     return [t('event', 'Event'), ...mode, t('board', 'Board & play'), t('access', 'Viewers'), ...joining, t('rules', 'Rules'), t('chat', 'Chat'), t('stream', 'Stream'), t('more', 'More')];
   }
@@ -161,7 +173,7 @@ export function tabHref(eventId: number, tab: SettingsTab, kind?: Pick<SettingsK
  */
 export const BOARD_RULES_ANCHORS: ReadonlySet<string> = new Set([
   'tab-mode', 'tab-board', 'tab-rules', 'tab-staff',
-  'race-rules', 'month-end', 'game-mode', 'reveal', 'opening', 'tier-bonus', 'standings', 'worlds',
+  'race-rules', 'month-end', 'game-mode', 'reveal', 'opening', 'extra-scoring', 'tier-bonus', 'standings', 'worlds',
   'rulebook', 'start-proof', 'staff', 'board-owner', 'territory-regions',
 ]);
 
@@ -176,6 +188,11 @@ export function settingHref(eventId: number, anchor: string, kind?: Partial<Pick
 /** A space keeps its board staff on Stream (they are the stream's mods); a clan on Staff. */
 export function staffTab(kind: SettingsKind): SettingsTab {
   return kind.creator ? 'stream' : 'staff';
+}
+
+/** Teams, or Sign-ups on a solo board, which has no Teams section. */
+function teamsTab(kind: SettingsKind): SettingsTab {
+  return kind.solo ? 'signups' : 'joining';
 }
 
 // ── Search ───────────────────────────────────────────────────────────────────────────────────────
@@ -208,8 +225,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     only: (k) => !!k.mode,
   },
   { id: 'reveal', label: 'Reveal tiles', keywords: ['hide tiles', 'reveal', 'visible', 'early', 'hidden board', 'show board'], tab: 'board' },
-  { id: 'opening', label: 'How tiles open', keywords: ['progressive', 'rotating', 'draw', 'staggered', 'one at a time', 'reveal rules', 'timer'], tab: 'board' },
-  { id: 'tier-bonus', label: 'Tier bonuses', keywords: ['tier', 'bonus', 'difficulty', 'elite', 'grandmaster', 'clear a tier', 'points'], tab: 'board' },
+  { id: 'opening', label: 'How tiles open', keywords: ['progressive', 'rotating', 'draw', 'staggered', 'one at a time', 'reveal rules', 'timer'], tab: 'board', only: (k) => k.opens !== false },
+  { id: 'extra-scoring', label: 'Extra scoring', keywords: ['first finisher', 'first to finish', 'bonus points', 'lock', 'lockout', 'decay', 'grow', 'points over time'], tab: 'board', only: (k) => k.extraScoring !== false },
+  { id: 'tier-bonus', label: 'Tier bonuses', keywords: ['tier', 'bonus', 'difficulty', 'elite', 'grandmaster', 'clear a tier', 'points'], tab: 'board', only: (k) => k.tierBonus !== false },
   { id: 'standings', label: 'Hide standings', keywords: ['leaderboard', 'scores', 'hidden standings', 'curtain', 'ranking'], tab: 'board' },
   { id: 'worlds', label: 'Game-mode worlds', keywords: ['leagues', 'deadman', 'game mode', 'hardcore', 'fresh start', 'worlds'], tab: 'board' },
   { id: 'join-steps', label: 'How players join', keywords: ['join', 'joining', 'steps', 'journey', 'how to join', 'sign-ups', 'signups'], tab: 'signups' },
@@ -223,15 +241,16 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: 'signup-form', label: 'Sign-up questions', keywords: ['questions', 'form', 'ask', 'sign-up form', 'signup form', 'custom questions', 'fields'], tab: 'signups' },
   { id: 'straight-in', label: 'Staff OK each sign-up', keywords: ['approve', 'approval', 'straight in', 'auto approve', 'pending', 'let in', 'accept', 'sign-ups'], tab: 'signups' },
   { id: 'fee', label: 'Entry fee', keywords: ['fee', 'entry fee', 'gp', 'guest fee', 'pay', 'buy-in', 'buy in', 'payment deadline', 'added prize pool'], tab: 'signups' },
-  { id: 'placement', label: 'How teams are made', keywords: ['teams', 'draft', 'captains', 'auto-balance', 'balance', 'placement', 'solo', 'pick team', 'smallest team'], tab: 'joining' },
+  { id: 'placement', label: 'How teams are made', keywords: ['teams', 'draft', 'captains', 'auto-balance', 'balance', 'placement', 'solo', 'pick team', 'smallest team'], tab: teamsTab },
   {
     id: 'prizes',
     label: 'Prizes',
     keywords: ['prizes', 'prize', 'prize pool', 'pool', 'split', 'places', 'first place', 'winnings', 'rewards', 'coffer', 'gp'],
     tab: 'signups',
   },
-  { id: 'accounts', label: 'Characters per person', keywords: ['alts', 'accounts', 'characters', 'multiple accounts', 'per person'], tab: 'joining' },
-  { id: 'rulebook', label: 'Rules and Discord announcement', keywords: ['rules', 'rulebook', 'house rules', 'shared accounts', 'post rules', 'discord rules', 'announcement', 'cheating'], tab: 'rules' },
+  { id: 'accounts', label: 'Characters per person', keywords: ['alts', 'accounts', 'characters', 'multiple accounts', 'per person'], tab: teamsTab },
+  { id: 'shared-accounts', label: 'Check for shared accounts', keywords: ['shared account', 'account sharing', 'boosting', 'cheating', 'ip', 'same network', 'alts'], tab: (k) => (k.weekly ? 'rules' : 'signups'), only: (k) => !k.goals },
+  { id: 'rulebook', label: 'Rules and Discord announcement', keywords: ['rules', 'rulebook', 'house rules', 'post rules', 'discord rules', 'announcement'], tab: 'rules' },
   { id: 'access', label: 'Who can see and enter', keywords: ['visibility', 'who can see', 'invite', 'invited', 'advertise', 'public', 'private', 'entry', 'listed'], tab: 'access' },
   {
     id: 'gate',
@@ -260,6 +279,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     only: (k) => k.streams,
   },
   { id: 'clone', label: 'Run it again', keywords: ['copy', 'run again', 'duplicate', 'clone'], tab: 'more' },
+  { id: 'lucky-tile', label: 'Pick the lucky tile', keywords: ['lottery', 'jackpot', 'recap', 'award', 'lucky'], tab: 'more' },
   { id: 'template', label: 'Save as a template', keywords: ['preset', 'template', 'reuse'], tab: 'more' },
   { id: 'library', label: 'Board library', keywords: ['share', 'library', 'suggest', 'starter board', 'publish'], tab: 'more' },
   { id: 'delete', label: 'Delete event', keywords: ['remove', 'danger', 'delete', 'erase'], tab: 'more' },

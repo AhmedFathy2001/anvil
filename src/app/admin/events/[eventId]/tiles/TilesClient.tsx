@@ -31,6 +31,7 @@ import LibraryTileGenerator from './LibraryTileGenerator';
 import ScheduleView from './ScheduleView';
 import RotationView from './RotationView';
 import RevealRulesPanel from '../RevealRulesPanel';
+import { useRevealTarget } from '@/components/HashReveal';
 import AddTilesPanel from './AddTilesPanel';
 import BoardSetupStrip from './BoardSetupStrip';
 import EliminationRoundsPlan from './EliminationRoundsPlan';
@@ -259,6 +260,12 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   const [viewMode, setViewMode] = useState<AuthoringView>(() => {
     const asked = VIEW_PARAM[searchParams.get('view') ?? ''];
     return asked && model.views.includes(asked) ? asked : model.views[0];
+  });
+  // #opening (the settings search): how tiles open is set on the Schedule or Rotation view, so show it.
+  // A board with neither has it in the Board & rules drawer, which opens itself.
+  const openingView = parseEventRules(event.rules).elimination ? undefined : model.views.find((v) => v === 'schedule' || v === 'rotation');
+  useRevealTarget((id) => {
+    if (id === 'opening' && openingView && viewMode !== openingView) leaveGuard(() => setViewMode(openingView), true);
   });
   // "Quick add: paste your list" — the matcher-backed bulk add (components/tile-creator).
   const [bulkOpen, setBulkOpen] = useState(false);

@@ -11,7 +11,6 @@ import { eventAxes, openingSettings } from '@/lib/eventAxes';
 import { eventModeLabel } from '@/lib/utils';
 import type { Event, Tile } from '@/lib/types';
 import { clanFetch } from '@/lib/clanFetch';
-import Checkbox from '@/components/Checkbox';
 import { useDialog } from '@/components/Confirm';
 
 /**
@@ -41,14 +40,6 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
   const [batchSize, setBatchSize] = useState(stored.revealBatchSize);
   const [windowSize, setWindowSize] = useState(stored.revealWindowSize);
   const [order, setOrder] = useState<RevealOrder>(stored.revealOrder);
-  const [firstBonus, setFirstBonus] = useState(stored.firstBonus);
-  const [decayEnabled, setDecayEnabled] = useState(stored.decay != null);
-  const [decayMode, setDecayMode] = useState<'decay' | 'grow'>(
-    stored.decay && stored.decay.targetPct > 100 ? 'grow' : 'decay',
-  );
-  const [decayTargetPct, setDecayTargetPct] = useState(stored.decay?.targetPct ?? 50);
-  const [decayHours, setDecayHours] = useState(stored.decay?.hours ?? 24);
-  const [lockout, setLockout] = useState(stored.lockout);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [opening, setOpening] = useState(false);
@@ -57,25 +48,22 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
   // Unsaved = any field differs from the stored rules. Above the early return: hooks run every render.
   const snap = (v: unknown[]) => JSON.stringify(v);
   const dirty =
-    snap([policy, intervalMinutes, batchSize, windowSize, order, firstBonus, decayEnabled ? [decayTargetPct, decayHours] : null, lockout]) !==
+    snap([policy, intervalMinutes, batchSize, windowSize, order]) !==
     snap([
       stored.revealPolicy,
       stored.revealIntervalMinutes,
       stored.revealBatchSize,
       stored.revealWindowSize,
       stored.revealOrder,
-      stored.firstBonus,
-      stored.decay ? [stored.decay.targetPct, stored.decay.hours] : null,
-      stored.lockout,
     ]);
 
   // Who gets this panel. Anything already ON a reveal policy, plus any points-scored board that
   // COULD take one — a ladder whose rules are still NULL (cloned, templated, or made before the
   // rotation existed) has no other way to get an interval, which is the bug that motivated this.
   // Tiles-scored classic bingo is left out: reveal policies only ever shipped on points boards.
-  // Each setting shows only where it does something (lib/eventAxes openingSettings).
-  const shows = openingSettings(event, policy);
-  const canConfigure = shows.policy || shows.firstBonus || shows.decay || shows.lockout;
+  // Only where it does something (lib/eventAxes openingSettings). What a tile is worth to the first team,
+  // or over time, is Extra scoring (ExtraScoringPanel).
+  const canConfigure = openingSettings(event, policy).policy;
   const eventStarted = !!event.startDate && new Date(event.startDate) <= new Date();
 
   const live = tiles.filter((t) => t.revealedAt && !t.closedAt).length;
@@ -161,9 +149,6 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
             revealBatchSize: batchSize,
             revealWindowSize: windowSize,
             revealOrder: order,
-            firstBonus,
-            decay: decayEnabled ? { targetPct: decayTargetPct, hours: decayHours } : null,
-            lockout,
           },
         }),
       });
@@ -189,12 +174,6 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
     setBatchSize(stored.revealBatchSize);
     setWindowSize(stored.revealWindowSize);
     setOrder(stored.revealOrder);
-    setFirstBonus(stored.firstBonus);
-    setDecayEnabled(stored.decay != null);
-    setDecayMode(stored.decay && stored.decay.targetPct > 100 ? 'grow' : 'decay');
-    setDecayTargetPct(stored.decay?.targetPct ?? 50);
-    setDecayHours(stored.decay?.hours ?? 24);
-    setLockout(stored.lockout);
   });
   // After every hook (save bar included), so they run on every render.
   if (!canConfigure) return null;
@@ -209,12 +188,8 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
 
   return (
     <SettingsCard
-      title={shows.policy ? 'Reveal & rotation' : 'Extra scoring'}
-      description={
-        shows.policy
-          ? 'How and when tasks open on this board. Safe to change mid-event: nothing already live is taken away.'
-          : 'What being first to a tile is worth.'
-      }
+      title="Reveal & rotation"
+      description="How and when tasks open on this board. Safe to change mid-event: nothing already live is taken away."
     >
 
       {/* The named modes are presets over these axes, not separate systems — so the label is shown
@@ -256,7 +231,7 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
         </div>
         )}
 
-        {shows.policy && <div>
+        <div>
           <label className="block text-xs text-text-muted mb-1">
             {isLadder ? 'Task rotation' : 'How tiles open'}
           </label>
@@ -281,7 +256,7 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
               </>
             )}
           </p>
-        </div>}
+        </div>
 
         {policy === 'scheduled' && (
           <p className="text-xs text-text-muted leading-relaxed rounded-lg border border-card-border bg-brown-dark/30 px-3 py-2">
@@ -343,84 +318,6 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
                 { value: 'sequential', label: 'Board order — tasks open in position order' },
               ]}
             />
-          </div>
-        )}
-
-        {(shows.firstBonus || shows.decay || shows.lockout) && (
-          <div className={`space-y-4 ${shows.policy ? 'border-t border-card-border pt-4' : ''}`}>
-            {shows.firstBonus && <div>
-              <label className="block text-xs text-text-muted mb-1">First-finisher bonus points</label>
-              <div className="flex items-center gap-2 flex-wrap">
-                <NumberInput
-                  value={firstBonus}
-                  onChange={setFirstBonus}
-                  min={0}
-                  max={100000}
-                  fallback={0}
-                  className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-gold"
-                />
-                <span className="text-xs text-text-muted">
-                  {firstBonus > 0 ? `+${firstBonus} for finishing a task first.` : '0 = no bonus.'}
-                </span>
-              </div>
-            </div>}
-
-            {shows.decay && <div>
-              <Checkbox checked={decayEnabled} onChange={setDecayEnabled} label="Points change the longer a task has been open" className="text-sm" />
-              {decayEnabled && (
-                <div className="grid sm:grid-cols-3 gap-3 mt-3">
-                  <div>
-                    <label className="block text-xs text-text-muted mb-1">Direction</label>
-                    <Select
-                      value={decayMode}
-                      onChange={(v) => {
-                        const m = v as 'decay' | 'grow';
-                        setDecayMode(m);
-                        setDecayTargetPct(m === 'grow' ? Math.max(101, decayTargetPct) : Math.min(99, decayTargetPct));
-                      }}
-                      ariaLabel="Direction"
-                      options={[
-                        { value: 'decay', label: 'Decay — worth less over time' },
-                        { value: 'grow', label: 'Grow — worth more over time' },
-                      ]}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-text-muted mb-1">
-                      {decayMode === 'grow' ? 'Cap (% of points)' : 'Floor (% of points)'}
-                    </label>
-                    <NumberInput
-                      value={decayTargetPct}
-                      onChange={setDecayTargetPct}
-                      min={decayMode === 'grow' ? 101 : 0}
-                      max={decayMode === 'grow' ? 1000 : 100}
-                      fallback={decayMode === 'grow' ? 150 : 50}
-                      className="w-full bg-brown-light border border-card-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-gold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-text-muted mb-1">Over (hours)</label>
-                    <NumberInput
-                      value={decayHours}
-                      onChange={setDecayHours}
-                      min={1}
-                      max={720}
-                      fallback={24}
-                      className="w-full bg-brown-light border border-card-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-gold"
-                    />
-                  </div>
-                  <p className="sm:col-span-3 text-[11px] text-text-muted leading-relaxed">
-                    A task is worth full points when it opens and {decayTargetPct}% after {decayHours}h, then holds
-                    {decayMode === 'decay' && decayTargetPct === 0 ? ' at nothing' : ''}. Already-earned points never
-                    change — the value is frozen when someone completes it.
-                  </p>
-                </div>
-              )}
-            </div>}
-
-            {shows.lockout && policy !== 'bounty' && (
-              <Checkbox checked={lockout} onChange={setLockout} label="First finisher locks the task for everyone else" className="text-sm" />
-            )}
           </div>
         )}
 

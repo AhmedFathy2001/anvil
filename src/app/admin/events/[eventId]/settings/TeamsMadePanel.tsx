@@ -21,6 +21,7 @@ export default function TeamsMadePanel({
   initial,
   perClan,
   lockedWhy,
+  anchored = false,
 }: {
   eventId: number;
   initial: { placement: TeamPlacement; teamCount: number | null; teamCap: number | null; teamChoice: boolean };
@@ -28,6 +29,8 @@ export default function TeamsMadePanel({
   perClan: boolean;
   /** Why it can't change right now, or null when it can. */
   lockedWhy: string | null;
+  /** Whatever draws it already carries #placement (settings/OneLineSetting). */
+  anchored?: boolean;
 }) {
   const router = useRouter();
   const start = { placement: initial.placement, teamCount: initial.teamCount ?? DEFAULT_AUTO_TEAM_COUNT, teamCap: initial.teamCap ?? 0, teamChoice: initial.teamChoice };
@@ -78,7 +81,7 @@ export default function TeamsMadePanel({
 
   return (
     <SettingsCard
-      id="placement"
+      id={anchored ? undefined : 'placement'}
       title="How teams are made"
       description="Where each player lands once they are in. Captains, moving people and the draft itself are on Players & teams."
       aside={

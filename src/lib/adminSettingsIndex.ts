@@ -1316,9 +1316,8 @@ const DETAILS: readonly SettingEntry[] = [
     [
       ['list-on-anvil', 'List an event on Anvil', 'Advertise one event on anvilosrs.com/events while it is upcoming or live.', 'settings#access', ['list on anvil', 'advertise', 'public', 'events page', 'directory']],
       ['ask-first', 'Ask me about everyone', 'Every entry waits for your yes, even from people you invited.', 'settings#access', ['approval', 'approve players', 'ask to join', 'who can enter']],
-      ['shared-accounts', 'Check for shared accounts', 'Flag different players on one network, impossible travel and late additions from another country to staff during the event.', 'tiles?rules=1#rulebook', ['shared account', 'boosting', 'cheating', 'ip', 'alt', 'account sharing']],
-      ['point-decay', 'Points that change over time', 'Points decay (or grow) the longer a task has been open, with a floor or cap.', 'tiles?rules=1#opening', ['decay', 'grow', 'points over time', 'diminishing']],
-      ['first-finisher', 'First-finisher bonus and locks', 'Extra points for the first team to finish a task, or lock it for everyone else.', 'tiles?rules=1#opening', ['first finisher', 'bonus', 'lock', 'race', 'first to']],
+      ['point-decay', 'Points that change over time', 'Points decay (or grow) the longer a task has been open, with a floor or cap.', 'tiles?rules=1#extra-scoring', ['decay', 'grow', 'points over time', 'diminishing']],
+      ['first-finisher', 'First-finisher bonus and locks', 'Extra points for the first team to finish a task, or lock it for everyone else.', 'tiles?rules=1#extra-scoring', ['first finisher', 'bonus', 'lock', 'race', 'first to']],
       ['celebrate', 'Celebrate on stream', 'A pop-up on your overlay when a tile finishes or a team scores.', 'settings#overlay', ['celebrate', 'pop-up', 'alert', 'overlay', 'stream']],
     ] as const
   ).map(([slug, label, description, path, kw]): SettingEntry => ({
@@ -1474,7 +1473,8 @@ const EVENT_SETTING_HELP: Record<string, string> = {
   schedule: 'When it starts and ends, or open-ended.',
   'game-mode': 'A battleship, territory war, elimination or shortcuts and skulls board’s own rules: fleets and shots, regions and homes, rounds and cuts, or the road and its jumps.',
   reveal: 'Show or hide the board to members before the start, or reveal it early on a date.',
-  opening: 'How tasks open: all at once, progressive, rotating, one at a time or on a timer; point decay and first-finisher bonuses.',
+  opening: 'How tasks open: all at once, progressive, rotating, one at a time or on a timer.',
+  'extra-scoring': 'Extra points or a lock for the first to finish, points that change over time, and tier bonuses.',
   'tier-bonus': 'Points boards: extra points for a team that finishes every tile in a difficulty tier.',
   standings: 'Hide the leaderboard until the end or a date.',
   worlds: 'Count progress made on Leagues, Deadman, hardcore and other game-mode worlds for this board.',
@@ -1487,7 +1487,8 @@ const EVENT_SETTING_HELP: Record<string, string> = {
   prizes: 'What each place wins, as a share of the pool or fixed gp, and what the pool holds so far.',
   placement: 'How teams are made: captains draft, Anvil balances, players pick, or everyone solo.',
   accounts: 'How many of a person’s characters may enter, and whether alts share a team.',
-  rulebook: 'The rules post in Discord, an addendum, posting it at the start, and shared-account checks.',
+  rulebook: 'The rules post in Discord, an addendum, and posting it at the start.',
+  'shared-accounts': 'Flag different players on one network, impossible travel and late additions from another country to staff during the event.',
   access: 'Who can see the event, listing it on Anvil, invites, and whether entries need your yes.',
   gate: 'Which viewers may join: Twitch followers or subs, YouTube members, Kick, a Discord role or boosters.',
   cohosts: 'Invite another clan to run a team, what they may do with the tiles, and who holds the cash.',
@@ -1498,6 +1499,7 @@ const EVENT_SETTING_HELP: Record<string, string> = {
   staff: 'Give one person a job on this board only: editor or treasurer.',
   overlay: 'OBS overlay links, their look, celebrations on stream, and channel panels.',
   clone: 'Copy the settings and tiles into a new event.',
+  'lucky-tile': 'The pure-luck tile whose finder wins the Lottery Winner award in the recap.',
   template: 'Save the type, size and tiles as a preset for later events.',
   library: 'Share this board with every clan, or suggest your changes back to Anvil.',
   delete: 'Delete the event for good. Not while it runs.',
@@ -1521,7 +1523,7 @@ function eventSettingEntries(): SettingEntry[] {
         const info = tabsFor(kind, { withBoardRules: true }).find((t) => t.key === tab);
         if (!info) return null;
         // How the board plays, its rules and its staff are in the Board's Board & rules drawer.
-        if (inBoardRules(kind, tab)) return { only, tabLabel: 'Board & rules', path: `tiles?rules=1#${e.id}` };
+        if (inBoardRules(kind, tab)) return { only, tabLabel: 'Board & rules', path: e.id === 'opening' ? 'tiles#opening' : `tiles?rules=1#${e.id}` };
         return { only, tabLabel: tab === 'mode' ? 'Game mode' : info.label, path: `settings#${e.id}` };
       })
       .filter((v): v is { only: 'clan' | 'space'; tabLabel: string; path: string } => v !== null);

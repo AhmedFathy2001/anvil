@@ -28,7 +28,6 @@ export default function RulebookPanel({ eventId }: { eventId: number }) {
   const [originalRulebook, setOriginalRulebook] = useState('');
   const [clanRules, setClanRules] = useState('');
   const [atStart, setAtStart] = useState(true);
-  const [sharing, setSharing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -48,7 +47,6 @@ export default function RulebookPanel({ eventId }: { eventId: number }) {
         setOriginalRulebook(d.rulebook ?? '');
         setClanRules(d.clanRules ?? '');
         setAtStart(d.rulesAtStart !== false);
-        setSharing(d.sharingChecks === true);
       })
       .catch(() => setMessage({ ok: false, text: 'Could not load the rules.' }))
       .finally(() => setLoaded(true));
@@ -122,12 +120,7 @@ export default function RulebookPanel({ eventId }: { eventId: number }) {
     if (!(await patch({ rulesAtStart: on }))) setAtStart(!on);
   }
 
-  async function toggleSharing(on: boolean) {
-    setSharing(on);
-    if (!(await patch({ sharingChecks: on }))) setSharing(!on);
-  }
-
-  // The tab's save bar (settings/SaveBar) for the two texts; the switches below save as you flip them.
+  // The tab's save bar (settings/SaveBar) for the two texts; the switch below saves as you flip it.
   const inBar = useSaveBar('rules-message', 'Discord announcement', loaded && rulesMessage !== originalRulesMessage, () => saveRulesMessage(), () => setRulesMessage(originalRulesMessage));
   useSaveBar('rulebook', 'House rules', loaded && rulebook !== originalRulebook, () => saveRulebook(), () => setRulebook(originalRulebook));
 
@@ -233,13 +226,6 @@ export default function RulebookPanel({ eventId }: { eventId: number }) {
           disabled={busy}
           label="Post or refresh the Discord rules when the event starts"
           description="If you already posted them before the bingo, Anvil updates those same host and co-host messages. Otherwise it creates them under the start announcement."
-        />
-        <Checkbox
-          checked={sharing}
-          onChange={toggleSharing}
-          disabled={busy}
-          label="Check for shared accounts"
-          description="Staff see when accounts of different players connect from the same network, when one account connects from two countries within a few hours, and when an account added after the start connects from another country than its owner's other accounts or its team. One person's own accounts on one network are not flagged. Players are told on the rules and sign-up pages. Addresses are never stored: only a code that means something on this event, deleted 30 days after it ends."
         />
         <div className="rounded-lg border border-gold/20 bg-gold/5 px-3 py-2 text-xs text-text-muted">
           <strong className="text-gold">Before the bingo:</strong>{' '}
