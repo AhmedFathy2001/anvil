@@ -44,7 +44,7 @@ export default function EventLatest({
   /** What the MVP card covers: "Today", "So far", or how it ended. */
   mvpTitle: string;
   /** Loot hauled (lib/eventLoot), already in words: the event's total, and the viewer's team's. */
-  loot?: { total: string; team?: { name: string; gp: string } | null } | null;
+  loot?: { total: string | null; team?: { name: string; gp: string } | null } | null;
   /** The full moments list, for viewers with no Feed & chat tab to open. */
   children?: ReactNode;
 }) {
@@ -87,13 +87,15 @@ export default function EventLatest({
           ))}
           {loot && (
             <>
-              <div className="mt-3 flex items-baseline justify-between gap-3 text-sm">
-                <span className="text-text-muted">Loot hauled</span>
-                <b>{loot.total}</b>
-              </div>
+              {loot.total && (
+                <div className="mt-3 flex items-baseline justify-between gap-3 text-sm">
+                  <span className="text-text-muted">Loot hauled</span>
+                  <b>{loot.total}</b>
+                </div>
+              )}
               {loot.team && (
-                <div className="mt-1.5 flex items-baseline justify-between gap-3 text-sm">
-                  <span className="min-w-0 truncate text-text-muted">{loot.team.name}</span>
+                <div className={`${loot.total ? 'mt-1.5' : 'mt-3'} flex items-baseline justify-between gap-3 text-sm`}>
+                  <span className="min-w-0 truncate text-text-muted">{loot.total ? loot.team.name : `Loot hauled, ${loot.team.name}`}</span>
                   <b>{loot.team.gp}</b>
                 </div>
               )}

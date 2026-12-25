@@ -624,9 +624,10 @@ export async function POST(
     if ((bestHaul[0]?.best ?? 0) >= tile.requiredAmount) {
       return NextResponse.json({ error: 'Tile already complete' }, { status: 400 });
     }
-  } else if (tile.tileType === 'valuetotal' && tile.requiredAmount) {
+  } else if (tile.tileType === 'valuetotal' && tile.requiredAmount && !isCompeteMeasure(tile.compete)) {
     // Aggregate loot value: hauls sum toward the target, and the final haul may overshoot
     // (a 10m key can finish a "collect 20m" tile from 15m) — so no remainder cap here.
+    // (A Most loot contest has no goal to reach: every haul is a result all event, lib/competeRules.)
     const collected = await db
       .select({ total: sql<number>`COALESCE(SUM(${submissions.amount}), 0)` })
       .from(submissions)
