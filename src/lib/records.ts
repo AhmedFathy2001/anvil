@@ -20,6 +20,7 @@ import {
   movedMetrics,
   periodGains,
   recordKey,
+  snapshotOfValues,
   type Baseline,
   type MetricValues,
   type RecordCandidate,
@@ -41,6 +42,13 @@ const hoursOf = (s: HiscoresSnapshot | null) => {
   const h = computeEfficientHours(s);
   return { played: h.ehp, bossed: h.ehb };
 };
+
+/** A stored baseline with its hours worked out again from its own XP and kills, at today's rates. */
+export function onTodaysRates(values: MetricValues): MetricValues {
+  if (Object.keys(values).length === 0) return values;
+  const snapshot = snapshotOfValues(values);
+  return metricValues(snapshot, hoursOf(snapshot));
+}
 
 export interface RecordsUpdateInput {
   accountId: number;
@@ -73,7 +81,7 @@ async function updateRecordsInner(input: RecordsUpdateInput): Promise<{ rolled: 
   const existing: Baseline[] = rows.map((r) => ({
     period: r.period as RecordPeriod,
     periodStart: r.periodStart,
-    values: parseValues(r.values),
+    values: onTodaysRates(parseValues(r.values)),
   }));
 
   const rolled = baselinesToRoll(existing, previous, current, now);

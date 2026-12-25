@@ -212,43 +212,43 @@
     "ironman": {
       "abyssalSire": {
         "estimated": false,
-        "killsPerHour": 44,
+        "killsPerHour": 52,
         "pace": "efficient",
         "source": "Money making guide/Killing the Abyssal Sire"
       },
       "alchemicalHydra": {
         "estimated": false,
-        "killsPerHour": 29,
+        "killsPerHour": 35,
         "pace": "efficient",
         "source": "Money making guide/Killing the Alchemical Hydra"
       },
       "amoxliatl": {
         "estimated": false,
-        "killsPerHour": 71,
+        "killsPerHour": 65,
         "pace": "efficient",
         "source": "Money making guide/Killing Amoxliatl"
       },
       "araxxor": {
         "estimated": false,
-        "killsPerHour": 38,
+        "killsPerHour": 44,
         "pace": "efficient",
         "source": "Money making guide/Killing Araxxor"
       },
       "artio": {
         "estimated": false,
-        "killsPerHour": 50,
+        "killsPerHour": 93,
         "pace": "efficient",
         "source": "Money making guide/Killing Artio"
       },
       "barrows": {
         "estimated": false,
-        "killsPerHour": 22,
+        "killsPerHour": 20,
         "pace": "efficient",
         "source": "Money making guide/Barrows"
       },
       "brutus": {
         "estimated": true,
-        "killsPerHour": 250,
+        "killsPerHour": 212,
         "pace": "efficient",
         "source": null
       },
@@ -259,193 +259,193 @@
       },
       "callisto": {
         "estimated": false,
-        "killsPerHour": 142,
+        "killsPerHour": 78,
         "pace": "efficient",
         "source": "Money making guide/Killing Callisto"
       },
       "calvarion": {
         "estimated": false,
-        "killsPerHour": 45,
+        "killsPerHour": 66,
         "pace": "efficient",
         "source": "Money making guide/Killing Calvar'ion"
       },
       "cerberus": {
         "estimated": false,
-        "killsPerHour": 54,
+        "killsPerHour": 67,
         "pace": "efficient",
         "source": "Money making guide/Killing Cerberus"
       },
       "chambersOfXeric": {
         "estimated": false,
-        "killsPerHour": 3.5,
+        "killsPerHour": 2.4,
         "pace": "efficient",
         "source": "Money making guide/Chambers of Xeric (Normal Mode)"
       },
       "chambersOfXericChallengeMode": {
         "estimated": false,
-        "killsPerHour": 3,
+        "killsPerHour": 1.9,
         "pace": "efficient",
         "source": "Money making guide/Chambers of Xeric (Challenge Mode)"
       },
       "chaosElemental": {
-        "estimated": false,
-        "killsPerHour": 48,
+        "estimated": true,
+        "killsPerHour": 60,
         "pace": "efficient",
         "source": "Money making guide/Killing Chaos Elemental"
       },
       "chaosFanatic": {
         "estimated": false,
-        "killsPerHour": 80,
+        "killsPerHour": 63,
         "pace": "efficient",
         "source": "Money making guide/Killing the Chaos Fanatic"
       },
       "commanderZilyana": {
         "estimated": false,
-        "killsPerHour": 30,
+        "killsPerHour": 49,
         "pace": "efficient",
         "source": "Money making guide/Killing Commander Zilyana"
       },
       "corporealBeast": {
-        "estimated": false,
-        "killsPerHour": 10,
+        "estimated": true,
+        "killsPerHour": 25,
         "pace": "efficient",
         "source": "Money making guide/Killing the Corporeal Beast"
       },
       "corruptedGauntlet": {
         "estimated": false,
-        "killsPerHour": 7.2,
+        "killsPerHour": 6.8,
         "pace": "efficient",
         "source": "Money making guide/Completing The Corrupted Gauntlet"
       },
       "crazyArchaeologist": {
         "estimated": false,
-        "killsPerHour": 95,
+        "killsPerHour": 68,
         "pace": "efficient",
         "source": "Money making guide/Killing the Crazy archaeologist"
       },
       "dagannothPrime": {
-        "estimated": false,
-        "killsPerHour": 100,
+        "estimated": true,
+        "killsPerHour": 90,
         "pace": "efficient",
         "source": "Money making guide/Killing Dagannoth Kings (Solo tribrid)"
       },
       "dagannothRex": {
-        "estimated": false,
-        "killsPerHour": 100,
+        "estimated": true,
+        "killsPerHour": 90,
         "pace": "efficient",
         "source": "Money making guide/Killing Dagannoth Kings (Rex only)"
       },
       "dagannothSupreme": {
-        "estimated": false,
-        "killsPerHour": 100,
+        "estimated": true,
+        "killsPerHour": 90,
         "pace": "efficient",
         "source": "Money making guide/Killing Dagannoth Kings (Solo tribrid)"
       },
       "derangedArchaeologist": {
         "estimated": true,
-        "killsPerHour": 95,
+        "killsPerHour": 33,
         "pace": "efficient",
         "source": null
       },
       "doomOfMokhaiotl": {
-        "estimated": false,
-        "killsPerHour": 18,
+        "estimated": true,
+        "killsPerHour": 25,
         "pace": "efficient",
         "source": "Money making guide/Killing the Doom of Mokhaiotl (Delve 1-8)"
       },
       "dukeSucellus": {
         "estimated": false,
-        "killsPerHour": 37,
+        "killsPerHour": 62,
         "pace": "efficient",
         "source": "Money making guide/Killing Duke Sucellus"
       },
       "fracturedArchive": {
         "estimated": false,
-        "killsPerHour": 3.5,
+        "killsPerHour": 2.7,
         "pace": "efficient",
         "source": "Money making guide/The Fractured Archive (Trio)"
       },
       "gauntlet": {
         "estimated": false,
-        "killsPerHour": 10,
+        "killsPerHour": 7.8,
         "pace": "efficient",
         "source": "Money making guide/Completing The Gauntlet"
       },
       "generalGraardor": {
         "estimated": false,
-        "killsPerHour": 31,
+        "killsPerHour": 33,
         "pace": "efficient",
         "source": "Money making guide/Killing General Graardor"
       },
       "giantMole": {
         "estimated": false,
-        "killsPerHour": 97,
+        "killsPerHour": 68,
         "pace": "efficient",
         "source": "Money making guide/Killing the Giant Mole (Twisted bow)"
       },
       "grotesqueGuardians": {
         "estimated": false,
-        "killsPerHour": 34,
+        "killsPerHour": 35,
         "pace": "efficient",
         "source": "Money making guide/Killing the Grotesque Guardians"
       },
       "hespori": {
         "estimated": true,
-        "killsPerHour": 50,
+        "killsPerHour": 60,
         "pace": "efficient",
         "source": null
       },
       "hueycoatl": {
         "estimated": false,
-        "killsPerHour": 20,
+        "killsPerHour": 47,
         "pace": "efficient",
         "source": "Money making guide/Killing Hueycoatl (Solo)"
       },
       "kalphiteQueen": {
         "estimated": false,
-        "killsPerHour": 37,
+        "killsPerHour": 33,
         "pace": "efficient",
         "source": "Money making guide/Killing the Kalphite Queen"
       },
       "kingBlackDragon": {
         "estimated": false,
-        "killsPerHour": 75,
+        "killsPerHour": 80,
         "pace": "efficient",
         "source": "Money making guide/Killing the King Black Dragon"
       },
       "kraken": {
         "estimated": false,
-        "killsPerHour": 90,
+        "killsPerHour": 91,
         "pace": "efficient",
         "source": "Money making guide/Killing the Kraken"
       },
       "kreeArra": {
         "estimated": false,
-        "killsPerHour": 30,
+        "killsPerHour": 47,
         "pace": "efficient",
         "source": "Money making guide/Killing Kree'arra"
       },
       "krilTsutsaroth": {
         "estimated": false,
-        "killsPerHour": 32,
+        "killsPerHour": 35,
         "pace": "efficient",
         "source": "Money making guide/Killing K'ril Tsutsaroth"
       },
       "leviathan": {
         "estimated": false,
-        "killsPerHour": 27,
+        "killsPerHour": 39,
         "pace": "efficient",
         "source": "Money making guide/Killing The Leviathan"
       },
       "lunarChests": {
         "estimated": false,
-        "killsPerHour": 18,
+        "killsPerHour": 27,
         "pace": "efficient",
         "source": "Money making guide/Moons of Peril"
       },
       "madAngel": {
         "estimated": false,
-        "killsPerHour": 60,
+        "killsPerHour": 49,
         "pace": "efficient",
         "source": "Money making guide/Killing the Mad Angel"
       },
@@ -457,19 +457,19 @@
       },
       "mimic": {
         "estimated": true,
-        "killsPerHour": 50,
+        "killsPerHour": 107,
         "pace": "efficient",
         "source": null
       },
       "nex": {
-        "estimated": false,
-        "killsPerHour": 20,
+        "estimated": true,
+        "killsPerHour": 44,
         "pace": "efficient",
         "source": "Money making guide/Killing Nex (Team)"
       },
       "nightmare": {
         "estimated": false,
-        "killsPerHour": 11,
+        "killsPerHour": 15,
         "pace": "efficient",
         "source": "Money making guide/Killing The Nightmare"
       },
@@ -486,55 +486,55 @@
       },
       "phosanisNightmare": {
         "estimated": false,
-        "killsPerHour": 9.3,
+        "killsPerHour": 9.9,
         "pace": "efficient",
         "source": "Money making guide/Killing Phosani's Nightmare"
       },
       "royalTitans": {
         "estimated": true,
-        "killsPerHour": 55,
+        "killsPerHour": 42,
         "pace": "efficient",
         "source": null
       },
       "sarachnis": {
         "estimated": false,
-        "killsPerHour": 67,
+        "killsPerHour": 79,
         "pace": "efficient",
         "source": "Money making guide/Killing Sarachnis"
       },
       "scorpia": {
         "estimated": false,
-        "killsPerHour": 80,
+        "killsPerHour": 72,
         "pace": "efficient",
         "source": "Money making guide/Killing Scorpia"
       },
       "scurrius": {
         "estimated": false,
-        "killsPerHour": 60,
+        "killsPerHour": 56,
         "pace": "efficient",
         "source": "Money making guide/Killing Scurrius"
       },
       "shellbaneGryphon": {
         "estimated": true,
-        "killsPerHour": 95,
+        "killsPerHour": 84,
         "pace": "efficient",
         "source": null
       },
       "skotizo": {
         "estimated": true,
-        "killsPerHour": 38,
+        "killsPerHour": 46,
         "pace": "efficient",
         "source": null
       },
       "solHeredit": {
         "estimated": false,
-        "killsPerHour": 2.7,
+        "killsPerHour": 2.2,
         "pace": "efficient",
         "source": "Money making guide/Completing the Fortis Colosseum (Wave 12)"
       },
       "spindel": {
         "estimated": false,
-        "killsPerHour": 50,
+        "killsPerHour": 44,
         "pace": "efficient",
         "source": "Money making guide/Killing Spindel"
       },
@@ -551,61 +551,61 @@
       },
       "theatreOfBloodHardMode": {
         "estimated": true,
-        "killsPerHour": 3,
+        "killsPerHour": 3.2,
         "pace": "efficient",
         "source": null
       },
       "thermonuclearSmokeDevil": {
         "estimated": false,
-        "killsPerHour": 100,
+        "killsPerHour": 86,
         "pace": "efficient",
         "source": "Money making guide/Killing the Thermonuclear smoke devil"
       },
       "tombsOfAmascut": {
         "estimated": true,
-        "killsPerHour": 3.7,
+        "killsPerHour": 2.7,
         "pace": "efficient",
         "source": null
       },
       "tombsOfAmascutExpertMode": {
         "estimated": false,
-        "killsPerHour": 3,
+        "killsPerHour": 2.5,
         "pace": "efficient",
         "source": "Money making guide/Tombs of Amascut (Expert)"
       },
       "tzKalZuk": {
         "estimated": true,
-        "killsPerHour": 1,
+        "killsPerHour": 0.7,
         "pace": "efficient",
         "source": null
       },
       "tzTokJad": {
         "estimated": true,
-        "killsPerHour": 2.2,
+        "killsPerHour": 1.6,
         "pace": "efficient",
         "source": null
       },
       "vardorvis": {
         "estimated": false,
-        "killsPerHour": 37,
+        "killsPerHour": 50,
         "pace": "efficient",
         "source": "Money making guide/Killing Vardorvis"
       },
       "venenatis": {
         "estimated": false,
-        "killsPerHour": 80,
+        "killsPerHour": 31,
         "pace": "efficient",
         "source": "Money making guide/Killing Venenatis"
       },
       "vetion": {
         "estimated": false,
-        "killsPerHour": 39,
+        "killsPerHour": 63,
         "pace": "efficient",
         "source": "Money making guide/Killing Vet'ion"
       },
       "vorkath": {
         "estimated": false,
-        "killsPerHour": 34,
+        "killsPerHour": 40,
         "pace": "efficient",
         "source": "Money making guide/Killing Vorkath (Toxic blowpipe)"
       },
@@ -633,7 +633,7 @@
       },
       "zulrah": {
         "estimated": false,
-        "killsPerHour": 42,
+        "killsPerHour": 55,
         "pace": "efficient",
         "source": "Money making guide/Killing Zulrah"
       }
@@ -641,43 +641,43 @@
     "main": {
       "abyssalSire": {
         "estimated": false,
-        "killsPerHour": 50,
+        "killsPerHour": 52,
         "pace": "efficient",
         "source": "Money making guide/Killing the Abyssal Sire"
       },
       "alchemicalHydra": {
         "estimated": false,
-        "killsPerHour": 30,
+        "killsPerHour": 35,
         "pace": "efficient",
         "source": "Money making guide/Killing the Alchemical Hydra"
       },
       "amoxliatl": {
         "estimated": false,
-        "killsPerHour": 85,
+        "killsPerHour": 65,
         "pace": "efficient",
         "source": "Money making guide/Killing Amoxliatl"
       },
       "araxxor": {
         "estimated": false,
-        "killsPerHour": 40,
+        "killsPerHour": 44,
         "pace": "efficient",
         "source": "Money making guide/Killing Araxxor"
       },
       "artio": {
         "estimated": false,
-        "killsPerHour": 60,
+        "killsPerHour": 93,
         "pace": "efficient",
         "source": "Money making guide/Killing Artio"
       },
       "barrows": {
         "estimated": false,
-        "killsPerHour": 22,
+        "killsPerHour": 20,
         "pace": "efficient",
         "source": "Money making guide/Barrows"
       },
       "brutus": {
         "estimated": true,
-        "killsPerHour": 250,
+        "killsPerHour": 212,
         "pace": "efficient",
         "source": null
       },
@@ -688,133 +688,133 @@
       },
       "callisto": {
         "estimated": false,
-        "killsPerHour": 142,
+        "killsPerHour": 78,
         "pace": "efficient",
         "source": "Money making guide/Killing Callisto"
       },
       "calvarion": {
         "estimated": false,
-        "killsPerHour": 55,
+        "killsPerHour": 66,
         "pace": "efficient",
         "source": "Money making guide/Killing Calvar'ion"
       },
       "cerberus": {
         "estimated": false,
-        "killsPerHour": 65,
+        "killsPerHour": 67,
         "pace": "efficient",
         "source": "Money making guide/Killing Cerberus"
       },
       "chambersOfXeric": {
         "estimated": false,
-        "killsPerHour": 3.5,
+        "killsPerHour": 2.4,
         "pace": "efficient",
         "source": "Money making guide/Chambers of Xeric (Normal Mode)"
       },
       "chambersOfXericChallengeMode": {
         "estimated": false,
-        "killsPerHour": 3,
+        "killsPerHour": 1.9,
         "pace": "efficient",
         "source": "Money making guide/Chambers of Xeric (Challenge Mode)"
       },
       "chaosElemental": {
-        "estimated": false,
-        "killsPerHour": 120,
+        "estimated": true,
+        "killsPerHour": 60,
         "pace": "efficient",
         "source": "Money making guide/Killing Chaos Elemental"
       },
       "chaosFanatic": {
         "estimated": false,
-        "killsPerHour": 100,
+        "killsPerHour": 63,
         "pace": "efficient",
         "source": "Money making guide/Killing the Chaos Fanatic"
       },
       "commanderZilyana": {
         "estimated": false,
-        "killsPerHour": 60,
+        "killsPerHour": 49,
         "pace": "efficient",
         "source": "Money making guide/Killing Commander Zilyana"
       },
       "corporealBeast": {
-        "estimated": false,
-        "killsPerHour": 60,
+        "estimated": true,
+        "killsPerHour": 25,
         "pace": "efficient",
         "source": "Money making guide/Killing the Corporeal Beast"
       },
       "corruptedGauntlet": {
         "estimated": false,
-        "killsPerHour": 7.2,
+        "killsPerHour": 6.8,
         "pace": "efficient",
         "source": "Money making guide/Completing The Corrupted Gauntlet"
       },
       "crazyArchaeologist": {
         "estimated": false,
-        "killsPerHour": 75,
+        "killsPerHour": 68,
         "pace": "efficient",
         "source": "Money making guide/Killing the Crazy archaeologist"
       },
       "dagannothPrime": {
-        "estimated": false,
-        "killsPerHour": 105,
+        "estimated": true,
+        "killsPerHour": 90,
         "pace": "efficient",
         "source": "Money making guide/Killing Dagannoth Kings (Solo tribrid)"
       },
       "dagannothRex": {
-        "estimated": false,
-        "killsPerHour": 105,
+        "estimated": true,
+        "killsPerHour": 90,
         "pace": "efficient",
         "source": "Money making guide/Killing Dagannoth Kings (Rex only)"
       },
       "dagannothSupreme": {
-        "estimated": false,
-        "killsPerHour": 105,
+        "estimated": true,
+        "killsPerHour": 90,
         "pace": "efficient",
         "source": "Money making guide/Killing Dagannoth Kings (Solo tribrid)"
       },
       "derangedArchaeologist": {
         "estimated": true,
-        "killsPerHour": 80,
+        "killsPerHour": 33,
         "pace": "efficient",
         "source": null
       },
       "doomOfMokhaiotl": {
-        "estimated": false,
-        "killsPerHour": 20,
+        "estimated": true,
+        "killsPerHour": 25,
         "pace": "efficient",
         "source": "Money making guide/Killing the Doom of Mokhaiotl (Delve 1-8)"
       },
       "dukeSucellus": {
         "estimated": false,
-        "killsPerHour": 39,
+        "killsPerHour": 62,
         "pace": "efficient",
         "source": "Money making guide/Killing Duke Sucellus"
       },
       "fracturedArchive": {
         "estimated": false,
-        "killsPerHour": 3.5,
+        "killsPerHour": 2.7,
         "pace": "efficient",
         "source": "Money making guide/The Fractured Archive (Trio)"
       },
       "gauntlet": {
         "estimated": false,
-        "killsPerHour": 10,
+        "killsPerHour": 7.8,
         "pace": "efficient",
         "source": "Money making guide/Completing The Gauntlet"
       },
       "generalGraardor": {
         "estimated": false,
-        "killsPerHour": 58,
+        "killsPerHour": 33,
         "pace": "efficient",
         "source": "Money making guide/Killing General Graardor"
       },
       "giantMole": {
         "estimated": false,
-        "killsPerHour": 125,
+        "killsPerHour": 68,
         "pace": "efficient",
         "source": "Money making guide/Killing the Giant Mole (Twisted bow)"
       },
       "grotesqueGuardians": {
         "estimated": false,
-        "killsPerHour": 37,
+        "killsPerHour": 35,
         "pace": "efficient",
         "source": "Money making guide/Killing the Grotesque Guardians"
       },
@@ -826,55 +826,55 @@
       },
       "hueycoatl": {
         "estimated": false,
-        "killsPerHour": 20,
+        "killsPerHour": 47,
         "pace": "efficient",
         "source": "Money making guide/Killing Hueycoatl (Solo)"
       },
       "kalphiteQueen": {
         "estimated": false,
-        "killsPerHour": 55,
+        "killsPerHour": 33,
         "pace": "efficient",
         "source": "Money making guide/Killing the Kalphite Queen"
       },
       "kingBlackDragon": {
         "estimated": false,
-        "killsPerHour": 130,
+        "killsPerHour": 80,
         "pace": "efficient",
         "source": "Money making guide/Killing the King Black Dragon"
       },
       "kraken": {
         "estimated": false,
-        "killsPerHour": 100,
+        "killsPerHour": 91,
         "pace": "efficient",
         "source": "Money making guide/Killing the Kraken"
       },
       "kreeArra": {
         "estimated": false,
-        "killsPerHour": 40,
+        "killsPerHour": 47,
         "pace": "efficient",
         "source": "Money making guide/Killing Kree'arra"
       },
       "krilTsutsaroth": {
         "estimated": false,
-        "killsPerHour": 65,
+        "killsPerHour": 35,
         "pace": "efficient",
         "source": "Money making guide/Killing K'ril Tsutsaroth"
       },
       "leviathan": {
         "estimated": false,
-        "killsPerHour": 31,
+        "killsPerHour": 39,
         "pace": "efficient",
         "source": "Money making guide/Killing The Leviathan"
       },
       "lunarChests": {
         "estimated": false,
-        "killsPerHour": 18,
+        "killsPerHour": 27,
         "pace": "efficient",
         "source": "Money making guide/Moons of Peril"
       },
       "madAngel": {
         "estimated": false,
-        "killsPerHour": 60,
+        "killsPerHour": 49,
         "pace": "efficient",
         "source": "Money making guide/Killing the Mad Angel"
       },
@@ -886,19 +886,19 @@
       },
       "mimic": {
         "estimated": true,
-        "killsPerHour": 60,
+        "killsPerHour": 107,
         "pace": "efficient",
         "source": null
       },
       "nex": {
-        "estimated": false,
-        "killsPerHour": 23.5,
+        "estimated": true,
+        "killsPerHour": 44,
         "pace": "efficient",
         "source": "Money making guide/Killing Nex (Team)"
       },
       "nightmare": {
         "estimated": false,
-        "killsPerHour": 14,
+        "killsPerHour": 15,
         "pace": "efficient",
         "source": "Money making guide/Killing The Nightmare"
       },
@@ -909,61 +909,61 @@
       },
       "phantomMuspah": {
         "estimated": false,
-        "killsPerHour": 30,
+        "killsPerHour": 27,
         "pace": "efficient",
         "source": "Money making guide/Killing Phantom Muspah (Twisted bow)"
       },
       "phosanisNightmare": {
         "estimated": false,
-        "killsPerHour": 9.6,
+        "killsPerHour": 9.9,
         "pace": "efficient",
         "source": "Money making guide/Killing Phosani's Nightmare"
       },
       "royalTitans": {
         "estimated": true,
-        "killsPerHour": 55,
+        "killsPerHour": 42,
         "pace": "efficient",
         "source": null
       },
       "sarachnis": {
         "estimated": false,
-        "killsPerHour": 110,
+        "killsPerHour": 79,
         "pace": "efficient",
         "source": "Money making guide/Killing Sarachnis"
       },
       "scorpia": {
         "estimated": false,
-        "killsPerHour": 130,
+        "killsPerHour": 72,
         "pace": "efficient",
         "source": "Money making guide/Killing Scorpia"
       },
       "scurrius": {
         "estimated": false,
-        "killsPerHour": 70,
+        "killsPerHour": 56,
         "pace": "efficient",
         "source": "Money making guide/Killing Scurrius"
       },
       "shellbaneGryphon": {
         "estimated": true,
-        "killsPerHour": 95,
+        "killsPerHour": 84,
         "pace": "efficient",
         "source": null
       },
       "skotizo": {
         "estimated": true,
-        "killsPerHour": 45,
+        "killsPerHour": 46,
         "pace": "efficient",
         "source": null
       },
       "solHeredit": {
         "estimated": false,
-        "killsPerHour": 2.7,
+        "killsPerHour": 2.2,
         "pace": "efficient",
         "source": "Money making guide/Completing the Fortis Colosseum (Wave 12)"
       },
       "spindel": {
         "estimated": false,
-        "killsPerHour": 55,
+        "killsPerHour": 44,
         "pace": "efficient",
         "source": "Money making guide/Killing Spindel"
       },
@@ -980,67 +980,67 @@
       },
       "theatreOfBloodHardMode": {
         "estimated": true,
-        "killsPerHour": 3,
+        "killsPerHour": 3.2,
         "pace": "efficient",
         "source": null
       },
       "thermonuclearSmokeDevil": {
         "estimated": false,
-        "killsPerHour": 150,
+        "killsPerHour": 86,
         "pace": "efficient",
         "source": "Money making guide/Killing the Thermonuclear smoke devil"
       },
       "tombsOfAmascut": {
         "estimated": true,
-        "killsPerHour": 3.7,
+        "killsPerHour": 2.7,
         "pace": "efficient",
         "source": null
       },
       "tombsOfAmascutExpertMode": {
         "estimated": false,
-        "killsPerHour": 3,
+        "killsPerHour": 2.5,
         "pace": "efficient",
         "source": "Money making guide/Tombs of Amascut (Expert)"
       },
       "tzKalZuk": {
         "estimated": true,
-        "killsPerHour": 1,
+        "killsPerHour": 0.7,
         "pace": "efficient",
         "source": null
       },
       "tzTokJad": {
         "estimated": true,
-        "killsPerHour": 2.5,
+        "killsPerHour": 1.6,
         "pace": "efficient",
         "source": null
       },
       "vardorvis": {
         "estimated": false,
-        "killsPerHour": 39,
+        "killsPerHour": 50,
         "pace": "efficient",
         "source": "Money making guide/Killing Vardorvis"
       },
       "venenatis": {
         "estimated": false,
-        "killsPerHour": 80,
+        "killsPerHour": 31,
         "pace": "efficient",
         "source": "Money making guide/Killing Venenatis"
       },
       "vetion": {
         "estimated": false,
-        "killsPerHour": 50,
+        "killsPerHour": 63,
         "pace": "efficient",
         "source": "Money making guide/Killing Vet'ion"
       },
       "vorkath": {
         "estimated": false,
-        "killsPerHour": 34,
+        "killsPerHour": 40,
         "pace": "efficient",
         "source": "Money making guide/Killing Vorkath (Dragon hunter lance)"
       },
       "whisperer": {
         "estimated": false,
-        "killsPerHour": 22,
+        "killsPerHour": 21,
         "pace": "efficient",
         "source": "Money making guide/Killing The Whisperer"
       },
@@ -1062,7 +1062,7 @@
       },
       "zulrah": {
         "estimated": false,
-        "killsPerHour": 46,
+        "killsPerHour": 55,
         "pace": "efficient",
         "source": "Money making guide/Killing Zulrah"
       }
@@ -1072,11 +1072,11 @@
     "bosses": {
       "ironman": {
         "total": 72,
-        "wiki": 56
+        "wiki": 49
       },
       "main": {
         "total": 72,
-        "wiki": 56
+        "wiki": 49
       }
     },
     "skills": {
@@ -1121,7 +1121,7 @@
       "sailing"
     ]
   },
-  "generatedAt": "2026-12-10T23:04:14.652Z",
+  "generatedAt": "2026-12-25T16:41:40.060Z",
   "skills": {
     "ironman": {
       "agility": [

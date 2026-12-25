@@ -468,15 +468,15 @@ async function main() {
 
   // Hours are kills over the rate, so the rate has to be the pace a boss can actually be killed at:
   // a guide's relaxed trip (banking, travel, mid gear) credits more hours than anyone played. Where
-  // src/data/efficientBossRates.json has an efficient pace it stands over the guide's number.
-  const efficient = readJson(resolve(ROOT, 'src/data/efficientBossRates.json')) ?? {};
+  // src/data/ownBossRates.json has a rate (measured from Anvil's own players) it stands over the guide's.
+  const own = readJson(resolve(ROOT, 'src/data/ownBossRates.json'))?.bosses ?? {};
   // Tile balance still needs the guide's own pace: it is what an ordinary player manages. A value kept
-  // from the last run already carries the efficient pace, so it says nothing about the guide's.
+  // from the last run already carries our pace, so it says nothing about the guide's.
   const guideKph = Object.fromEntries(Object.entries(bosses.main).filter(([, v]) => v.pace !== 'efficient').map(([boss, v]) => [boss, v.killsPerHour]));
   for (const kind of ['main', 'ironman']) {
-    for (const [boss, rate] of Object.entries(efficient[kind] ?? {})) {
+    for (const [boss, { killsPerHour, from }] of Object.entries(own)) {
       // The source stays the wiki page the boss is read from (lib/clogRarity links it); only the pace changes.
-      if (bosses[kind][boss]) bosses[kind][boss] = { killsPerHour: rate, source: bosses[kind][boss].source, estimated: !bosses[kind][boss].source, pace: 'efficient' };
+      if (bosses[kind][boss]) bosses[kind][boss] = { killsPerHour, source: bosses[kind][boss].source, estimated: from === 'ours' || !bosses[kind][boss].source, pace: 'efficient' };
     }
   }
 
@@ -577,7 +577,7 @@ async function main() {
   // Balance-engine kill-time triplets [fast, average, slow]. FAST is the efficient pace, AVERAGE the
   // guide's own rate, SLOW a SPREAD behind that. The guide is held between GUIDE_MIN and GUIDE_MAX times
   // the efficient time, because some guides rate a whole trip or a solo kill of a mass boss (Callisto at
-  // 25 an hour against 142). A boss with only one of the two rates takes the other from SPREAD.
+  // 25 an hour against 78). A boss with only one of the two rates takes the other from SPREAD.
   // Keyed the way the curated balanceRates.json keys its activities (lower-case display names,
   // sometimes with "the"), so the engine can lay these over the curated entries.
   const SPREAD = 1.5;

@@ -67,6 +67,22 @@ export function metricValues(
   return out;
 }
 
+/**
+ * A stored value-set back as a snapshot, so its hours can be worked out again. Baselines are kept for
+ * up to a year, and hours written on older rates would make the next update look like a huge gain.
+ */
+export function snapshotOfValues(values: MetricValues): HiscoresSnapshot {
+  const bossKeys = new Set(BOSSES.map((b) => b.key));
+  const skills: HiscoresSnapshot['skills'] = {};
+  const bosses: HiscoresSnapshot['bosses'] = {};
+  for (const [k, v] of Object.entries(values)) {
+    if (k === HOURS_PLAYED || k === HOURS_BOSSED) continue;
+    if (bossKeys.has(k)) bosses[k] = { rank: 0, score: v };
+    else skills[k] = { rank: 0, level: 0, xp: v };
+  }
+  return { skills, bosses };
+}
+
 export interface Baseline {
   period: RecordPeriod;
   /** ISO start of the period this baseline belongs to. */
