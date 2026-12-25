@@ -620,7 +620,7 @@ export async function removedByStaff(clanId: number, accountId: number): Promise
 }
 
 /** `manual` is the mark for it; a seat staff made by hand (`admin`) only ever ends by hand too. */
-export function seatEndedOnPurpose(seat: { leftAt: string | null; source: string }): boolean {
+function seatEndedOnPurpose(seat: { leftAt: string | null; source: string }): boolean {
   return seat.leftAt != null && (seat.source === 'manual' || seat.source === 'admin');
 }
 
@@ -633,8 +633,22 @@ export function seatEndedOnPurpose(seat: { leftAt: string | null; source: string
 export async function removeSeatByStaff(seatId: number): Promise<void> {
   await db
     .update(clanMemberships)
-    .set({ leftAt: new Date().toISOString(), source: sql`case when ${clanMemberships.source} = 'admin' then 'admin' else 'manual' end` })
+    .set({ leftAt: new Date().toISOString(), pendingRole: null, source: sql`case when ${clanMemberships.source} = 'admin' then 'admin' else 'manual' end` })
     .where(eq(clanMemberships.id, seatId));
+}
+
+/**
+ * What linking a character does to the seat it already has: a lapsed seat comes back (null), one ended
+ * on purpose stays ended, and a person banned from the clan holds no live seat here whichever character
+ * they link.
+ */
+export async function leftAtOnClaim(
+  seat: { clanId: number; leftAt: string | null; source: string },
+  playerId: number,
+  nowIso: string,
+): Promise<string | null> {
+  if (await isBannedFromClan(seat.clanId, playerId)) return seat.leftAt ?? nowIso;
+  return seatEndedOnPurpose(seat) ? seat.leftAt : null;
 }
 
 /** Staff put them back: the removal mark goes, so the seat is an ordinary one again. */

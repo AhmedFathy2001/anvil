@@ -30,7 +30,7 @@ import { noteNetwork } from '@/lib/integrityNetwork';
 import { notePluginVersion } from '@/lib/pluginSeen';
 import { lastSeenIsFresh } from '@/lib/rosterSync';
 import { labParticipantScope } from '@/lib/lab';
-import { admit, seatEndedOnPurpose } from '@/lib/guestAdmission';
+import { admit, leftAtOnClaim } from '@/lib/guestAdmission';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { getSetting } from '@/lib/settings';
 import { LEAVER_KEY, parseLeaverPolicy, revivesOnPlay } from '@/lib/guestRules';
@@ -1545,14 +1545,14 @@ async function autoLinkOrSuggestOnPlay(
       });
       if (!claim.ok) return;
       // Linking says whose character it is; a place staff ended (or a ban) is not undone by it.
-      const stayEnded = seatEndedOnPurpose(existing) || (existing.leftAt != null && (await isBannedFromClan(clanId, claimant)));
+      const leftAt = await leftAtOnClaim(existing, claimant, nowIso);
       await db
         .update(clanMemberships)
         .set({
           // A roster seat stays the roster's: claiming the account says who owns it, not how they
           // came to be in the clan.
-          source: stayEnded || existing.source === 'admin' || existing.source === 'roster' ? existing.source : 'application',
-          leftAt: stayEnded ? existing.leftAt : null,
+          source: leftAt || existing.source === 'admin' || existing.source === 'roster' ? existing.source : 'application',
+          leftAt,
           lastSeenInClan: nowIso,
         })
         .where(eq(clanMemberships.id, existing.id));
@@ -1573,6 +1573,8 @@ async function autoLinkOrSuggestOnPlay(
         actorUserId: userId,
       });
       if (!claim.ok) return;
+      // The character is theirs; a clan they are banned from gives it no seat.
+      if (await isBannedFromClan(clanId, claimant)) return;
       // An event player playing their event: the claim stands, but no guest seat is minted from it.
       const eventSeat = await openEventSeat(clanId, claim.accountId);
       if (eventSeat != null) {
@@ -1901,18 +1903,21 @@ export async function claimAccountForUser(
   if (eventSeatOnly != null) {
     clanMemberId = eventSeatOnly;
   } else if (seatHere) {
-    const stayEnded = seatEndedOnPurpose(seatHere) || (seatHere.leftAt != null && (await isBannedFromClan(clanId, claimant)));
+    const leftAt = await leftAtOnClaim(seatHere, claimant, nowIso);
     await db
       .update(clanMemberships)
       .set({
-        source: stayEnded || seatHere.source === 'admin' ? seatHere.source : 'application',
+        source: leftAt || seatHere.source === 'admin' ? seatHere.source : 'application',
         // A previously-left ghost that's now linking is treated as returned; a seat ended on
         // purpose, or a ban, stays ended (a decision we don't override).
-        leftAt: stayEnded ? seatHere.leftAt : null,
+        leftAt,
         lastSeenInClan: nowIso,
       })
       .where(eq(clanMemberships.id, seatHere.id));
     clanMemberId = seatHere.id;
+  } else if (await isBannedFromClan(clanId, claimant)) {
+    // The character is theirs; the clan they are banned from gives it no seat.
+    return { ok: true, clanMemberId: null };
   } else {
     // Verification proves account ownership, not clan membership. Seated as a guest; only the
     // in-game roster sync promotes a seat to 'member'.

@@ -287,3 +287,36 @@ test('linking a character staff removed says whose it is, and does not bring the
     assert.equal(await G.removedByStaff(clanId, goneId), true);
   }
 });
+
+test('a banned person gets no seat by linking another character, and an ended seat hands out no role', async () => {
+  const B = await import('../src/lib/clanBans.ts');
+  const { applyPendingRole } = await import('../src/lib/pending-role.ts');
+  const [banned] = await db.insert(s.players).values({ displayName: 'banned one' }).returning();
+  const [login] = await db
+    .insert(s.users)
+    .values({ displayName: 'banned one', discordId: 'disc-barred', pluginTokenHash: tokenHash('token-barred'), playerId: banned.id })
+    .returning();
+  await character(banned.id, 'BANNED MAIN');
+  const owner = await db.query.users.findFirst({ where: eq(s.users.discordId, 'disc-stranger') });
+  assert.equal((await B.banFromClan({ clanId, playerId: banned.id, reason: 'test', byUserId: owner!.id })).ok, true);
+
+  // A name nobody has seen, both ways of linking it.
+  await A.resolvePluginMember(play('afk', 'NEW PLAYED', 'token-barred'));
+  assert.deepEqual(await A.claimAccountForUser(clanId, login.id, 'NEW ADDED', 'new added', null), { ok: true, clanMemberId: null });
+  // And a guest seat somebody unlinked was holding.
+  for (const [rsn, run] of [
+    ['LIVE PLAYED', () => A.resolvePluginMember(play('afk', 'LIVE PLAYED', 'token-barred'))],
+    ['LIVE ADDED', () => A.claimAccountForUser(clanId, login.id, 'LIVE ADDED', 'live added', null)],
+  ] as const) {
+    const [ghost] = await db.insert(s.players).values({ displayName: rsn }).returning();
+    const id = await character(ghost.id, rsn, { clan: clanId, kind: 'guest', source: 'application' });
+    await db.update(s.accounts).set({ claimedAt: null, verifiedAt: null }).where(eq(s.accounts.id, id));
+    await run();
+    assert.notEqual((await seatIn(clanId, rsn)).leftAt, null, rsn);
+  }
+  for (const rsn of ['NEW PLAYED', 'NEW ADDED']) assert.equal(await seatIn(clanId, rsn), undefined, rsn);
+
+  const ended = await seatIn(clanId, 'LIVE ADDED');
+  await db.update(s.clanMemberships).set({ pendingRole: 'admin' }).where(eq(s.clanMemberships.id, ended.id));
+  assert.equal(await applyPendingRole(ended.id, login.id, 'plugin'), false);
+});

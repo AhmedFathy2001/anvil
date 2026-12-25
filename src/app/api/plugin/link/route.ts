@@ -11,7 +11,7 @@ import { applyPendingRole } from '@/lib/pending-role';
 import { applyRenameToActiveWeeklyParticipants } from '@/lib/weekly';
 import { syncRolesForClanMemberFireAndForget } from '@/lib/discord-roles';
 import { atLeast } from '@/lib/clanRoles';
-import { admit } from '@/lib/guestAdmission';
+import { admit, leftAtOnClaim } from '@/lib/guestAdmission';
 import { autoClaimAllowed } from '@/lib/auth';
 import { claimAccountForPerson } from '@/lib/accountClaim';
 import { track } from '@/lib/analytics';
@@ -177,7 +177,7 @@ export async function POST(request: Request) {
         // returned. Admin removals stay marked-left, and so does a seat ended on purpose (`manual`:
         // staff said "not our member", or the person left): nothing automatic puts it back.
         // An event player's seat closes with its event; linking never reopens it.
-        leftAt: existing.source === 'admin' || existing.source === 'manual' || isEventSeat(existing) ? existing.leftAt : null,
+        leftAt: isEventSeat(existing) ? existing.leftAt : await leftAtOnClaim(existing, claimant, nowIso),
         lastSeenInClan: nowIso,
       })
       .where(eq(clanMemberships.id, existing.id));
