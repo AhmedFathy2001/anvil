@@ -1,0 +1,273 @@
+{
+  "note": "Kills an hour, measured from Anvil's own players (totals per boss, read 2026-12-25). The same rate for every account type, because the measurements are. from 'times': the fastest quarter of personal bests plus 10%, plus a 15 second reset (90 seconds for runs over 10 minutes). from 'days': the kill count only 2 in 100 player-days reach, over 2.8 hours, which is what that count works out to at the bosses with plenty of times. from 'ours': set by hand where neither can be trusted. The Dagannoth Kings die together, so each counts a third of a rotation; Nex, Corporeal Beast and Chaos Elemental are mostly group kills; Doom counts deep delves, not whole runs. Applied by scripts/build-rates-dataset.mjs.",
+  "bosses": {
+    "abyssalSire": {
+      "killsPerHour": 52,
+      "from": "days"
+    },
+    "alchemicalHydra": {
+      "killsPerHour": 35,
+      "from": "times"
+    },
+    "amoxliatl": {
+      "killsPerHour": 65,
+      "from": "times"
+    },
+    "araxxor": {
+      "killsPerHour": 44,
+      "from": "times"
+    },
+    "artio": {
+      "killsPerHour": 93,
+      "from": "days"
+    },
+    "barrows": {
+      "killsPerHour": 20,
+      "from": "days"
+    },
+    "brutus": {
+      "killsPerHour": 212,
+      "from": "times"
+    },
+    "callisto": {
+      "killsPerHour": 78,
+      "from": "days"
+    },
+    "calvarion": {
+      "killsPerHour": 66,
+      "from": "days"
+    },
+    "cerberus": {
+      "killsPerHour": 67,
+      "from": "days"
+    },
+    "chambersOfXeric": {
+      "killsPerHour": 2.4,
+      "from": "times"
+    },
+    "chambersOfXericChallengeMode": {
+      "killsPerHour": 1.9,
+      "from": "times"
+    },
+    "chaosElemental": {
+      "killsPerHour": 60,
+      "from": "ours"
+    },
+    "chaosFanatic": {
+      "killsPerHour": 63,
+      "from": "days"
+    },
+    "commanderZilyana": {
+      "killsPerHour": 49,
+      "from": "days"
+    },
+    "corporealBeast": {
+      "killsPerHour": 25,
+      "from": "ours"
+    },
+    "corruptedGauntlet": {
+      "killsPerHour": 6.8,
+      "from": "times"
+    },
+    "crazyArchaeologist": {
+      "killsPerHour": 68,
+      "from": "days"
+    },
+    "dagannothPrime": {
+      "killsPerHour": 90,
+      "from": "ours"
+    },
+    "dagannothRex": {
+      "killsPerHour": 90,
+      "from": "ours"
+    },
+    "dagannothSupreme": {
+      "killsPerHour": 90,
+      "from": "ours"
+    },
+    "derangedArchaeologist": {
+      "killsPerHour": 33,
+      "from": "days"
+    },
+    "doomOfMokhaiotl": {
+      "killsPerHour": 25,
+      "from": "ours"
+    },
+    "dukeSucellus": {
+      "killsPerHour": 62,
+      "from": "times"
+    },
+    "fracturedArchive": {
+      "killsPerHour": 2.7,
+      "from": "times"
+    },
+    "gauntlet": {
+      "killsPerHour": 7.8,
+      "from": "times"
+    },
+    "generalGraardor": {
+      "killsPerHour": 33,
+      "from": "days"
+    },
+    "giantMole": {
+      "killsPerHour": 68,
+      "from": "days"
+    },
+    "grotesqueGuardians": {
+      "killsPerHour": 35,
+      "from": "times"
+    },
+    "hespori": {
+      "killsPerHour": 60,
+      "from": "times"
+    },
+    "hueycoatl": {
+      "killsPerHour": 47,
+      "from": "times"
+    },
+    "kalphiteQueen": {
+      "killsPerHour": 33,
+      "from": "days"
+    },
+    "kingBlackDragon": {
+      "killsPerHour": 80,
+      "from": "days"
+    },
+    "kraken": {
+      "killsPerHour": 91,
+      "from": "days"
+    },
+    "kreeArra": {
+      "killsPerHour": 47,
+      "from": "days"
+    },
+    "krilTsutsaroth": {
+      "killsPerHour": 35,
+      "from": "days"
+    },
+    "leviathan": {
+      "killsPerHour": 39,
+      "from": "times"
+    },
+    "lunarChests": {
+      "killsPerHour": 27,
+      "from": "days"
+    },
+    "madAngel": {
+      "killsPerHour": 49,
+      "from": "times"
+    },
+    "maggotKing": {
+      "killsPerHour": 30,
+      "from": "times"
+    },
+    "mimic": {
+      "killsPerHour": 107,
+      "from": "times"
+    },
+    "nex": {
+      "killsPerHour": 44,
+      "from": "ours"
+    },
+    "nightmare": {
+      "killsPerHour": 15,
+      "from": "times"
+    },
+    "phantomMuspah": {
+      "killsPerHour": 27,
+      "from": "times"
+    },
+    "phosanisNightmare": {
+      "killsPerHour": 9.9,
+      "from": "times"
+    },
+    "royalTitans": {
+      "killsPerHour": 42,
+      "from": "times"
+    },
+    "sarachnis": {
+      "killsPerHour": 79,
+      "from": "days"
+    },
+    "scorpia": {
+      "killsPerHour": 72,
+      "from": "days"
+    },
+    "scurrius": {
+      "killsPerHour": 56,
+      "from": "days"
+    },
+    "shellbaneGryphon": {
+      "killsPerHour": 84,
+      "from": "times"
+    },
+    "skotizo": {
+      "killsPerHour": 46,
+      "from": "times"
+    },
+    "solHeredit": {
+      "killsPerHour": 2.2,
+      "from": "times"
+    },
+    "spindel": {
+      "killsPerHour": 44,
+      "from": "days"
+    },
+    "theatreOfBlood": {
+      "killsPerHour": 3.2,
+      "from": "times"
+    },
+    "theatreOfBloodHardMode": {
+      "killsPerHour": 3.2,
+      "from": "times"
+    },
+    "thermonuclearSmokeDevil": {
+      "killsPerHour": 86,
+      "from": "days"
+    },
+    "tombsOfAmascut": {
+      "killsPerHour": 2.7,
+      "from": "times"
+    },
+    "tombsOfAmascutExpertMode": {
+      "killsPerHour": 2.5,
+      "from": "times"
+    },
+    "tzKalZuk": {
+      "killsPerHour": 0.7,
+      "from": "times"
+    },
+    "tzTokJad": {
+      "killsPerHour": 1.6,
+      "from": "times"
+    },
+    "vardorvis": {
+      "killsPerHour": 50,
+      "from": "times"
+    },
+    "venenatis": {
+      "killsPerHour": 31,
+      "from": "days"
+    },
+    "vetion": {
+      "killsPerHour": 63,
+      "from": "days"
+    },
+    "vorkath": {
+      "killsPerHour": 40,
+      "from": "times"
+    },
+    "whisperer": {
+      "killsPerHour": 21,
+      "from": "times"
+    },
+    "yama": {
+      "killsPerHour": 18,
+      "from": "times"
+    },
+    "zulrah": {
+      "killsPerHour": 55,
+      "from": "times"
+    }
+  }
+}

@@ -28,6 +28,7 @@
 
 import rateData from '@/data/hourRates.json';
 import previousRateData from '@/data/hourRates.previous.json';
+import bossRatesBefore from '@/data/bossRates.before.json';
 import { SKILLS } from '@/lib/constants';
 import type { HiscoresSnapshot } from '@/lib/hiscores';
 
@@ -340,6 +341,18 @@ export function hoursForXp(skill: string, fromXp: number, xp: number, table: Rat
 
 const MILLI = 1000; // lib/constants EFFICIENCY_SCALE: stored hours are milli-hours
 
+/** Hours bossed at the boss rates used before our own measured ones: only to recognise a number they wrote. */
+export function ehbBeforeOwnRates(snapshot: HiscoresSnapshot): number {
+  let ehb = 0;
+  for (const [boss, kc] of killcountMap(snapshot)) {
+    if (SKILLING_BOSSES.has(boss)) continue;
+    // A boss the old table left out was counted at the rate it still has.
+    const rate = (bossRatesBefore.main as Record<string, number>)[boss] ?? bossKillsPerHour(boss);
+    if (rate && rate > 0) ehb += kc / rate;
+  }
+  return ehb;
+}
+
 /**
  * What a running efficiency competition's stored baseline (milli-hours) becomes under today's model:
  * null = leave it (not the old model's number, already moved, or unreadable). See lib/efficiencyRebase.
@@ -350,7 +363,7 @@ export function rebasedBaseline(stored: number | null, snapshot: HiscoresSnapsho
   const now = pick(computeEhpEhb(snapshot));
   if (now === stored) return null;
   // A millihour of rounding either way still counts as "an old model wrote this".
-  const wroteIt = [legacyEhpEhb(snapshot), previousEhpEhb(snapshot)].some((old) => Math.abs(stored - pick(old)) <= 1);
+  const wroteIt = [legacyEhpEhb(snapshot), previousEhpEhb(snapshot), { ehp: NaN, ehb: ehbBeforeOwnRates(snapshot) }].some((old) => Math.abs(stored - pick(old)) <= 1);
   return wroteIt ? now : null;
 }
 

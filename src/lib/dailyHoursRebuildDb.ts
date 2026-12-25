@@ -1,5 +1,6 @@
-// Runs lib/dailyHoursRebuild over the days recorded under the old hours model. Once per process,
-// from the lifecycle tick; safe to run again (the same inputs give the same numbers).
+// Runs lib/dailyHoursRebuild over the past weeks' days, so days recorded on older rates read on
+// today's. Once a day from the lifecycle tick (a day that saw the rates change is only finished the
+// day after); safe to run again, since the same inputs give the same numbers.
 
 import { and, desc, eq, gte, inArray } from 'drizzle-orm';
 
@@ -10,25 +11,26 @@ import type { HiscoresSnapshot } from '@/lib/hiscores';
 import { log } from '@/lib/logger';
 import type { StatDeltas } from '@/lib/statDeltas';
 
-/** The old model's days that still show anywhere (the 7d column, the week, the 14-day sparkline's edge). */
-export const REBUILD_FROM_DAY = '2026-11-03';
-/** The day the new model shipped: days after it were recorded right. */
-export const REBUILD_TO_DAY = '2026-11-17';
-/** After this the old days have aged out of every window, and the job is a no-op. */
-const STOP_AFTER_MS = Date.parse('2026-12-20T00:00:00Z');
+/** How far back a day's hours still show anywhere (the 7d column, the week, the month). */
+export const REBUILD_DAYS = 35;
+/** The boss rates changed around New Year 2027 (src/data/ownBossRates.json). After this it is a no-op. */
+const STOP_AFTER_MS = Date.parse('2027-03-01T00:00:00Z');
 
-let ranThisProcess = false;
+let ranOn: string | null = null;
 
 /** Rewrite the old days' hours. Returns rows changed. */
 export async function rebuildOldDailyHours(opts: { force?: boolean; nowMs?: number } = {}): Promise<number> {
-  if (ranThisProcess && !opts.force) return 0;
-  ranThisProcess = true;
-  if ((opts.nowMs ?? Date.now()) > STOP_AFTER_MS) return 0;
+  const nowMs = opts.nowMs ?? Date.now();
+  const today = new Date(nowMs).toISOString().slice(0, 10);
+  if (ranOn === today && !opts.force) return 0;
+  ranOn = today;
+  if (nowMs > STOP_AFTER_MS) return 0;
+  const fromDay = new Date(nowMs - REBUILD_DAYS * 86_400_000).toISOString().slice(0, 10);
   // clan-scope: global -- a one-off repair of every account's own daily rows; nothing here is a clan's.
   const rows = await db
     .select({ id: memberDailyStats.id, accountId: memberDailyStats.accountId, day: memberDailyStats.day, deltas: memberDailyStats.deltas, ehp: memberDailyStats.ehpMilliGained, ehb: memberDailyStats.ehbMilliGained })
     .from(memberDailyStats)
-    .where(gte(memberDailyStats.day, REBUILD_FROM_DAY))
+    .where(gte(memberDailyStats.day, fromDay))
     .orderBy(memberDailyStats.accountId, desc(memberDailyStats.day));
   if (!rows.length) return 0;
   const byAccount = new Map<number, typeof rows>();
@@ -63,7 +65,8 @@ export async function rebuildOldDailyHours(opts: { force?: boolean; nowMs?: numb
       }
       const rebuilt = rebuildDays(current, days);
       for (const r of mine) {
-        if (r.day > REBUILD_TO_DAY) continue;
+        // Today is still being added to by the sweep.
+        if (r.day >= today) continue;
         const next = rebuilt.get(r.day);
         if (!next || (next.ehpMilliGained === r.ehp && next.ehbMilliGained === r.ehb)) continue;
         await db.update(memberDailyStats).set(next).where(and(eq(memberDailyStats.id, r.id), eq(memberDailyStats.accountId, s.accountId)));

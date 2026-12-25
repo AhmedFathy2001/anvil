@@ -138,3 +138,25 @@ test('clan holders include backfilled history', async () => {
   const holders = await R.getClanRecordHolders(ids.clan, 'day');
   assert.equal(holders.find((h) => h.metric === 'vorkath')?.rsn, 'Dan');
 });
+
+test('hours stored on older boss rates: no false record, and past days redone while today is left alone', async () => {
+  const { bossKillsPerHour } = await import('../src/lib/efficiency.ts');
+  const { rebuildOldDailyHours } = await import('../src/lib/dailyHoursRebuildDb.ts');
+  const kph = bossKillsPerHour('zulrah')!;
+  const id = await character('Rates Tester');
+  const now = at('2026-12-28T12:00:00Z');
+  await R.updateRecords({ accountId: id, previous: snap(0, 1000), snapshot: snap(0, 1001), now });
+  // The same account's baselines as an older, faster rate table wrote them.
+  for (const b of await db.select().from(s.accountPeriodBaselines).where(eq(s.accountPeriodBaselines.accountId, id)))
+    await db.update(s.accountPeriodBaselines).set({ values: JSON.stringify({ ...JSON.parse(b.values), hours_bossed: 1 }) }).where(eq(s.accountPeriodBaselines.id, b.id));
+  await R.updateRecords({ accountId: id, previous: snap(0, 1001), snapshot: snap(0, 1002), now });
+  const got = await rec(id);
+  assert.ok(Math.abs(got['hours_bossed|year'] - 2 / kph) < 1e-6);
+
+  await db.insert(s.accountStatSnapshots).values({ accountId: id, snapshot: JSON.stringify(snap(0, 1002)) });
+  const row = (day: string, kills: number) => ({ accountId: id, day, overallXp: 1, ehbMilliGained: 99_000, deltas: JSON.stringify({ bosses: { zulrah: kills } }) });
+  await db.insert(s.memberDailyStats).values([row('2026-12-28', 2), row('2026-12-27', 100), row('2026-10-01', 50)]);
+  assert.equal(await rebuildOldDailyHours({ force: true, nowMs: now.getTime() }), 1);
+  const days = Object.fromEntries((await db.select().from(s.memberDailyStats).where(eq(s.memberDailyStats.accountId, id))).map((d) => [d.day, d.ehbMilliGained]));
+  assert.deepEqual(days, { '2026-12-28': 99_000, '2026-12-27': Math.round((100 / kph) * 1000), '2026-10-01': 99_000 });
+});
