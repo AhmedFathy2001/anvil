@@ -3,14 +3,9 @@
 import { useState } from 'react';
 import ClanActivities from './ClanActivities';
 import ClanLuck from './ClanLuck';
-import MembersDirectory from './MembersDirectory';
-import WeekStrip from './WeekStrip';
+import MembersDirectory, { type RosterData } from './MembersDirectory';
 import { rememberList } from './BackToMembers';
-import type { ClanActivityAnalytics, ClanAnalytics, RosterEvent } from '@/lib/memberProfile';
-import type { RankLooks } from './RankBadge';
-import type { RosterPlayer, RosterStats } from '@/lib/memberRoster';
-import type { SupporterLook } from '@/lib/supporterStyle';
-import type { HiscoresRosterView } from '@/lib/hiscoresMembers';
+import type { ClanActivityAnalytics } from '@/lib/memberProfile';
 
 // The roster is what people come here for, so it stays the landing view and keeps the length it
 // always had. The clue/minigame/collection-log analytics are a whole page of their own — parked on
@@ -31,39 +26,19 @@ const TABS: { key: Tab; label: string }[] = [
 ];
 
 export default function MembersTabs({
-  players,
-  stats,
-  ranks,
-  rankOrder,
-  week,
+  roster,
   activities,
   luck,
-  supporterLooks,
-  boosters = {},
   lately,
   records,
   initialTab,
-  hiscores,
 }: {
-  players: RosterPlayer[];
-  stats: RosterStats;
-  /** Title and icon of each rank held here, by normalised rank. */
-  ranks: RankLooks;
-  /** The clan's ranks, most senior first (lib/rankRules effectiveRankOrder). */
-  rankOrder: string[];
-  /** The week strip: its line, and what it opens to. */
-  week: { line: { lead: string; rest: string }; analytics: ClanAnalytics; rosterLog: RosterEvent[]; tracked: number };
-  /** Names not on Anvil, read from the hiscores (lib/hiscoresMembers). Clan insiders only. */
-  hiscores?: HiscoresRosterView;
+  roster: RosterData;
   /** ?tab= from the URL; anything unknown is the roster. */
   initialTab?: string;
-  /** This clan's boosting characters by name, for the Booster mark (lib/clanBoosts boosterMarks). */
-  boosters?: Record<string, number>;
   activities: ClanActivityAnalytics;
   /** Dry streaks + spoons, from synced collection logs (lib/clogLuckBoard). */
   luck: React.ComponentProps<typeof ClanLuck>;
-  /** Supporter look (tier and colours) by roster name, supporters only (lib/supporter supporterLooksByName). */
-  supporterLooks: Record<string, SupporterLook>;
   /**
    * The clan's moments feed, rendered on the server and handed over whole.
    *
@@ -83,6 +58,7 @@ export default function MembersTabs({
     const url = new URL(window.location.href);
     if (t === 'roster') url.searchParams.delete('tab');
     else url.searchParams.set('tab', t);
+    url.searchParams.delete('who');
     window.history.replaceState(window.history.state, '', url);
     rememberList(url);
   };
@@ -106,12 +82,7 @@ export default function MembersTabs({
         ))}
       </div>
 
-      {tab === 'roster' && (
-        <>
-          <WeekStrip {...week} supporterLooks={supporterLooks} heat={heatOf(players, stats.streaks)} hiscores={hiscores} />
-          <MembersDirectory players={players} stats={stats} ranks={ranks} rankOrder={rankOrder} supporterLooks={supporterLooks} boosters={boosters} hiscores={hiscores} />
-        </>
-      )}
+      {tab === 'roster' && <MembersDirectory {...roster} onTab={setTab} />}
 
       {tab === 'activities' && <ClanActivities activities={activities} />}
 
@@ -121,11 +92,4 @@ export default function MembersTabs({
       {tab === 'lately' && lately}
     </>
   );
-}
-
-/** Clan heat from the streaks the page already has: the share of members (not guests) on a weekly streak. */
-function heatOf(players: RosterPlayer[], streaks: Record<string, number>): number {
-  const members = players.filter((p) => !p.isGuest && p.altOf == null);
-  const on = members.filter((p) => (streaks[p.rsn] ?? 0) > 0).length;
-  return members.length ? Math.round((on / members.length) * 100) : 0;
 }

@@ -50,6 +50,8 @@ export interface MemberListRow {
   ehp: number | null;
   ehb: number | null;
   lastSeenAt: string | null;
+  /** Game mode the plugin reported (lib/accountType), null until it has. */
+  accountType: string | null;
   /** On Anvil: a signed-in person claimed this character. False for a roster name read only from the hiscores. */
   claimed?: boolean;
 }
@@ -87,11 +89,13 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
       status: clanRoster.status,
       lastSeenAt: clanRoster.lastSeenInClan,
       claimedAt: clanRoster.claimedAt,
+      accountType: accounts.accountType,
       overallXp: memberDailyStats.overallXp,
       ehpMilli: memberDailyStats.ehpMilli,
       ehbMilli: memberDailyStats.ehbMilli,
     })
     .from(clanRoster)
+    .innerJoin(accounts, eq(accounts.id, clanRoster.accountId))
     .leftJoin(latestDay, eq(latestDay.accountId, clanRoster.accountId))
     .leftJoin(
       memberDailyStats,
@@ -116,6 +120,7 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
       isGuest: r.kind === 'guest',
       status: r.status,
       lastSeenAt: r.lastSeenAt,
+      accountType: r.accountType,
       claimed: r.claimedAt != null,
       overallXp: r.overallXp ?? null,
       ehp: r.ehpMilli != null ? r.ehpMilli / EFFICIENCY_SCALE : null,

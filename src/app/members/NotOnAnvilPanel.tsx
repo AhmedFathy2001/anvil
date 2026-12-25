@@ -1,20 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { accountTypeLabel } from '@/lib/accountType';
+import { useState } from 'react';
 import { clanFetch } from '@/lib/clanFetch';
 import { agoWords, countedFrom, inviteText, monthOf, type HiscoresRosterView, type MemberSource } from '@/lib/hiscoresMembers';
 
-// The side panel for a roster name not on Anvil: who they are in the clan, the few figures the
-// hiscores can give, what only shows once they join, and an invite to send them. Clan insiders only;
+// The part of the side panel only a roster name not on Anvil has: where their numbers come from, the few
+// figures the hiscores can give, what shows once they join, and an invite to send them. Clan insiders only;
 // the page never sends these rows to anyone else (lib/clanInsider).
 
 export interface PanelMember {
   seatId: number;
   accountId: number;
   rsn: string;
-  rank: string | null;
-  isGuest: boolean;
   source: MemberSource;
 }
 
@@ -25,19 +22,7 @@ function compact(n: number): string {
   return n.toLocaleString('en-US');
 }
 
-function sentenceCase(s: string): string {
-  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
-}
-
-export default function NotOnAnvilPanel({
-  member,
-  view,
-  onClose,
-}: {
-  member: PanelMember;
-  view: HiscoresRosterView;
-  onClose: () => void;
-}) {
+export default function NotOnAnvilPanel({ member, view }: { member: PanelMember; view: HiscoresRosterView }) {
   const d = view.details[member.accountId];
   const [copied, setCopied] = useState(false);
   const [leftOut, setLeftOut] = useState(d?.optedOut ?? false);
@@ -46,20 +31,10 @@ export default function NotOnAnvilPanel({
   // Rendered on the client after a click: the clock is the reader's.
   const [now] = useState(() => Date.now());
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
-  const type = accountTypeLabel(d?.accountType);
   const since = monthOf(d?.inClanSince);
   const read = agoWords(d?.polledAt, now);
-  const who = [member.isGuest ? 'Guest' : member.rank ? sentenceCase(member.rank) : null, type && type !== 'Regular' ? type.toLowerCase() : null]
-    .filter(Boolean)
-    .join(', ');
   const lines = [
-    who ? `${who}.` : null,
+    'Not on Anvil yet.',
     since ? `In the clan since ${since}.` : null,
     leftOut
       ? 'Left out of hiscores reading at their request.'
@@ -112,27 +87,10 @@ export default function NotOnAnvilPanel({
   }
 
   return (
-    <>
-      <button type="button" aria-label="Close" onClick={onClose} className="fixed inset-0 z-40 cursor-default bg-black/50" />
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${member.rsn}, not on Anvil yet`}
-        className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[420px] flex-col overflow-y-auto border-l border-card-border bg-card-bg"
-      >
-        <div className="flex flex-col gap-1 border-b border-card-border p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-text-muted">Not on Anvil yet</span>
-            <button type="button" onClick={onClose} className="rounded-md px-3 py-1 text-sm text-text-muted hover:text-foreground max-sm:min-h-11">
-              Close
-            </button>
-          </div>
-          <span className="display text-3xl font-bold leading-tight">{member.rsn}</span>
-          {lines.length > 0 && <span className="text-[13px] text-[#c9bca6]">{lines.join(' ')}</span>}
-        </div>
-
+    <section className="mt-5 border-t border-card-border pt-4">
+      <p className="text-[13px] text-text-muted">{lines.join(' ')}</p>
         {figures.length > 0 && (
-          <div className="grid grid-cols-2 gap-3 border-b border-card-border p-4">
+          <div className="mt-3 grid grid-cols-2 gap-3">
             {figures.map((f) => (
               <div key={f.l}>
                 <div className="display text-2xl font-bold tabular-nums">{f.v}</div>
@@ -142,7 +100,7 @@ export default function NotOnAnvilPanel({
           </div>
         )}
 
-        <div className="flex flex-1 flex-col gap-2 p-4">
+        <div className="mt-4 flex flex-col gap-2">
           <span className="text-[13px] font-semibold">Shows up once they join</span>
           {view.locked.map((l) => (
             <div key={l.label} className="flex items-center gap-2.5 text-[13px] text-text-muted">
@@ -154,7 +112,7 @@ export default function NotOnAnvilPanel({
             </div>
           ))}
 
-          <div className="mt-auto flex flex-col gap-2 pt-4">
+          <div className="flex flex-col gap-2 pt-3">
             {error && <p className="text-xs text-red-300">{error}</p>}
             <button
               type="button"
@@ -176,7 +134,6 @@ export default function NotOnAnvilPanel({
             )}
           </div>
         </div>
-      </aside>
-    </>
+    </section>
   );
 }

@@ -5,6 +5,7 @@
 // set skip the GLOBAL cap (the per-IP cap still applies); everything else — unknown names, item ids —
 // counts against both. Missing a name here only means it shares the global budget; nothing breaks.
 
+import { ACCOUNT_BADGE_FILES } from '@/lib/accountType';
 import { datasetWikiFiles, normalizeWikiFile, type AssetRef } from '@/lib/assetUrls';
 import { SKILLS } from '@/lib/constants';
 import bossHiscoreIcons from '@/data/bossHiscoreIcons.json';
@@ -17,6 +18,7 @@ const STATIC_WIKI_FILES = [
   'Achievement_Diaries_icon.png',
   'Combat_Achievements_icon.png',
   'League_icon.png',
+  'Mount_Karuulm.png',
 ];
 
 /** The equipment-slot silhouettes (components/gear/EquipmentPanel SLOT_LABEL). */
@@ -31,7 +33,7 @@ const KNOWN: ReadonlySet<string> = (() => {
     set.add(`${skill.charAt(0).toUpperCase()}${skill.slice(1)}_icon.png`);
   }
   // The boss hiscores sprites (lib/tileIcons bossHiscoreIconUrl).
-  for (const f of [...STATIC_WIKI_FILES, ...SLOT_GLYPHS, ...Object.values(bossHiscoreIcons as Record<string, string>)]) {
+  for (const f of [...STATIC_WIKI_FILES, ...ACCOUNT_BADGE_FILES, ...SLOT_GLYPHS, ...Object.values(bossHiscoreIcons as Record<string, string>)]) {
     const n = normalizeWikiFile(f);
     if (n) set.add(n);
   }

@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  defaultSort, filterCounts, foldsFromParam, foldsToParam, linkAlts, pageButtons, pageOf, rankGroups, rosterUnits, sortUnits,
-  statColumns, statOf, viewerFirst, weekChanges, weekLine, type CharacterOwner, type RosterPlayer,
+  defaultSort, foldsFromParam, foldsToParam, headcounts, linkAlts, pageButtons, pageOf, rankGroups, rosterUnits, sortUnits,
+  statColumns, statOf, type CharacterOwner, type RosterPlayer,
 } from '../src/lib/memberRoster.ts';
 import { clanRankIcon, clanRankTitle } from '../src/lib/clanRankIcons.ts';
 
@@ -46,12 +46,12 @@ test('characters this viewer may not be told belong together stay apart', () => 
   assert.equal(linkAlts([owner(1, 'A', 7, { mayLink: false }), owner(2, 'B', 7)]).size, 0);
 });
 
-test('an alt is not another person in any count but its own', () => {
-  assert.deepEqual(filterCounts(roster), { all: 5, members: 4, guests: 1, notOnAnvil: 1, alts: 1 });
+test('an alt is not another person in any count', () => {
+  assert.deepEqual(headcounts(roster), { all: 5, members: 4, guests: 1 });
 });
 
 test('by rank: highest first, then no rank, then guests, alts beside their player', () => {
-  const groups = rankGroups(rosterUnits(roster, 'all', ''), order);
+  const groups = rankGroups(sortUnits(rosterUnits(roster, null, ''), { key: 'name', desc: false }, none, order), order);
   assert.deepEqual(groups.map((g) => [g.kind, g.key, names(g.units)]), [
     ['rank', 'deputy owner', ['Boss']],
     ['rank', 'captain', ['aaron', 'Main']],
@@ -61,31 +61,30 @@ test('by rank: highest first, then no rank, then guests, alts beside their playe
   assert.deepEqual(groups[1].units[1].alts.map((a) => a.rsn), ['Mainalt']);
 });
 
-test('the viewer goes first, except in a search or a filter they are not in', () => {
-  const all = viewerFirst(rosterUnits(roster, 'all', ''), '');
-  assert.equal(all.you?.player.rsn, 'Main');
-  assert.equal(all.rest.length, 4);
-  assert.equal(viewerFirst(rosterUnits(roster, 'all', 'main'), 'main').you, null);
-  assert.equal(viewerFirst(rosterUnits(roster, 'guests', ''), '').you, null);
+test('a search reaches alts, with their player or alone', () => {
+  const both = rosterUnits(roster, null, 'MAIN');
+  assert.deepEqual([names(both), both[0].alts.length], [['Main'], 1]);
+  const alone = rosterUnits(roster, null, 'mainalt');
+  assert.deepEqual([names(alone), alone[0].alts.length], [['Mainalt'], 0]);
 });
 
-test('a search reaches alts, with their player or alone', () => {
-  const both = rosterUnits(roster, 'all', 'MAIN');
-  assert.deepEqual([names(both), both[0].alts.length], [['Main'], 1]);
-  const alone = rosterUnits(roster, 'all', 'mainalt');
-  assert.deepEqual([names(alone), alone[0].alts.length], [['Mainalt'], 0]);
-  assert.deepEqual(names(rosterUnits(roster, 'alts', '')), ['Mainalt']);
-  assert.deepEqual(rosterUnits(roster, 'guests', 'main'), []);
+test('a filter keeps an alt only when the alt itself passes, with or without its player', () => {
+  const big = rosterUnits(roster, (p) => (p.overallXp ?? 0) >= 50, '');
+  assert.deepEqual([names(big), big[0].alts.length], [['Main'], 1]);
+  const small = rosterUnits(roster, (p) => p.overallXp === 50, '');
+  assert.deepEqual([names(small), small[0].alts.length], [['Main'], 0]);
+  assert.deepEqual(names(rosterUnits(roster, (p) => p.overallXp === 999, '')), ['Mainalt']);
+  assert.deepEqual(rosterUnits(roster, (p) => p.isGuest, 'main'), []);
 });
 
 test('sorting places a player by their own numbers, and a blank last both ways', () => {
-  const units = rosterUnits(roster, 'all', '');
+  const units = rosterUnits(roster, null, '');
   assert.deepEqual(names(sortUnits(units, { key: 'xp', desc: true }, none, order)).slice(0, 3), ['Main', 'aaron', 'Boss']);
   assert.deepEqual(names(sortUnits(units, { key: 'xp', desc: false }, none, order)), ['Boss', 'aaron', 'Main', 'Newbie', 'Visitor']);
 });
 
 test('no figure, zero, and what would print as 0.0 are all blank', () => {
-  const s = { movement: { 1: { week: 0, spark: [], delta: 0 }, 2: { week: 0.04, spark: [], delta: 0 }, 3: { week: 2, spark: [], delta: 0 } }, streaks: { a: 3 } };
+  const s = { movement: { 1: { week: 0, delta: 0 }, 2: { week: 0.04, delta: 0 }, 3: { week: 2, delta: 0 } }, streaks: { a: 3 } };
   assert.equal(statOf(p(1, 'x', { ehp: 0, overallXp: 0 }), 'week', s), null);
   assert.equal(statOf(p(1, 'x', { ehp: 0, overallXp: 0 }), 'ehp', s), null);
   assert.equal(statOf(p(1, 'x', { overallXp: 0 }), 'xp', s), null);
@@ -97,8 +96,9 @@ test('no figure, zero, and what would print as 0.0 are all blank', () => {
 test('only columns somebody has a figure for are drawn', () => {
   assert.deepEqual(statColumns(roster, none), ['xp']);
   assert.deepEqual(statColumns([p(1, 'a')], none), []);
-  assert.equal(defaultSort(roster), 'xp');
-  assert.equal(defaultSort([p(1, 'a', { overallXp: 0 })]), 'rank');
+  assert.equal(defaultSort(roster, none), 'xp');
+  assert.equal(defaultSort(roster, { movement: { 6: { week: 1, delta: 0 } }, streaks: {} }), 'week');
+  assert.equal(defaultSort([p(1, 'a', { overallXp: 0 })], none), 'rank');
 });
 
 test('pages of 30, and an address asking for one that is not there', () => {
@@ -118,24 +118,6 @@ test('folded ranks survive the address', () => {
   assert.deepEqual(foldsFromParam(foldsToParam(folds)), folds);
   assert.equal(foldsToParam({}), null);
   assert.deepEqual(foldsFromParam('nonsense,,x-a'), {});
-});
-
-test('the week in a line: quiet, busy, and a leader this viewer may not be told', () => {
-  const quiet = { leader: null, active: 0, joined: 0, left: 0, atLeast: false };
-  assert.equal(weekLine(quiet).rest, 'No hours gained, joins or leaves in the last 7 days.');
-  assert.equal(weekLine({ ...quiet, joined: 2, left: 1 }).rest, 'No hours gained in the last 7 days. 2 joined and 1 left.');
-  assert.deepEqual(weekLine({ ...quiet, leader: { rsn: 'Zed', hours: 12.34 }, active: 1 }), {
-    lead: 'Zed leads the week with 12.3 hours.',
-    rest: '1 player active in the last 7 days.',
-  });
-  assert.equal(weekLine({ ...quiet, active: 5 }).lead, '5 players active in the last 7 days.');
-});
-
-test('joins and leaves count the last seven days, in either of the database\'s time formats', () => {
-  const now = Date.parse('2026-12-25T12:00:00Z');
-  const log = [{ type: 'joined', at: '2026-12-24 10:00:00' }, { type: 'returned', at: '2026-12-20T00:00:00Z' }, { type: 'left', at: '2026-12-01 10:00:00' }];
-  assert.deepEqual(weekChanges(log, 20, now), { joined: 2, left: 0, atLeast: false });
-  assert.equal(weekChanges(log.slice(0, 2), 2, now).atLeast, true);
 });
 
 test('rank icons follow the title however the roster spells it', () => {
