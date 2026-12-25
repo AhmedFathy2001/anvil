@@ -16,6 +16,9 @@ import { db } from '@/db';
 import { rankOf } from '@/lib/clanRoles';
 import { clanAuditLog, clanBans, clanMemberships, clanRoster, clanStaff, eventEditors, events, users } from '@/db/schema';
 
+/** Said wherever staff try to put a banned person back on the roster one at a time. */
+export const BANNED_RESEAT = 'They are banned from this clan. An admin has to lift the ban first.';
+
 /** Is this person barred from this clan right now? */
 export async function isBannedFromClan(clanId: number, playerId: number | null | undefined): Promise<boolean> {
   if (playerId == null) return false;

@@ -5,7 +5,7 @@ import { db } from '@/db';
 import { accounts, clanMemberships } from '@/db/schema';
 import { findRosterSeat } from '@/lib/roster';
 import { eq } from 'drizzle-orm';
-import { isBannedFromClan } from '@/lib/clanBans';
+import { BANNED_RESEAT, isBannedFromClan } from '@/lib/clanBans';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 import { isEventSeat } from '@/lib/seatKinds';
 import { staffEnteredDiscordLink } from '@/lib/discordLink';
@@ -66,7 +66,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   // Same refusal as re-adding ticked rows (../bulk): a ban is an admin's to lift, not something a
   // moderator undoes by re-adding the seat.
   if (body.rejoin && (await isBannedFromClan(existing.clanId, existing.playerId))) {
-    return NextResponse.json({ error: 'They are banned from this clan. An admin has to lift the ban first.' }, { status: 409 });
+    return NextResponse.json({ error: BANNED_RESEAT }, { status: 409 });
   }
 
   // Split by where each field lives: the Discord id belongs to the account, everything else to
