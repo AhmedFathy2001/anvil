@@ -24,6 +24,7 @@ import { eventIconUrl } from '@/lib/eventImage';
 import { accounts, events, tiles, teams, completions, eventSignups, clanRoster, players, submissions, surveyQuestions, surveyResponses, eventStartProofs, eventParticipants, eventCohosts, signupFees } from '@/db/schema';
 import { joinSentence, myJourney, type JoinFlowEvent, type MyJoin } from '@/lib/joinFlow';
 import { formatGp } from '@/lib/adminEventsFormat';
+import { eventLootTotals } from '@/lib/eventLoot';
 import { nestParts } from '@/lib/combo';
 import { tileFullPoints } from '@/lib/boardScoring';
 import { and, eq, isNull, inArray, count } from 'drizzle-orm';
@@ -423,6 +424,12 @@ export default async function EventScoreboardPage({
   }));
   viewerTeamIds = [...new Set([...viewerTeamIds, ...seats.map((s) => s.teamId)])];
   const myTeamIds = soloBoard || manyTeamsBoard ? viewerTeamIds : [];
+  // Loot hauled (lib/eventLoot): the plugin's priced loot, the whole event's and the viewer's team's.
+  const loot = await eventLootTotals(id).catch(() => null);
+  const lootTeam = loot ? eventTeams.find((t) => viewerTeamIds.includes(t.id)) : undefined;
+  const lootWords = loot && loot.total > 0
+    ? { total: `${formatGp(loot.total)} gp`, team: lootTeam && (loot.byTeam.get(lootTeam.id) ?? 0) > 0 ? { name: lootTeam.name, gp: `${formatGp(loot.byTeam.get(lootTeam.id)!)} gp` } : null }
+    : null;
   // A team's plans ("Going for it: ...") are NOT in this page's data, even for the viewer's own team:
   // the board reads them from the team's own signed-in route (tests/tile-claims.test.ts).
 
@@ -1131,6 +1138,7 @@ export default async function EventScoreboardPage({
         />}
         {/* A ladder has its own feed beside its standings. */}
         {!ladderBoard && <EventLatest
+          loot={lootWords}
           lines={latestLines}
           feedHref={eventTabs.live ? `/events/${event.id}/live` : null}
           statsHref={eventTabs.stats ? `/events/${event.id}/stats` : null}

@@ -514,6 +514,8 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
     .filter((v) => !v.completed)
     .map((v) => {
       const total = (v.mode ?? '').toLowerCase() === 'total';
+      // A contest (Most loot) never fills: every haul at its sources is a result.
+      if (total && isCompeteMeasure(v.compete)) return { t: v.tileId, label: named(v), min: 0, have: 0, of: COMPETE_OPEN, ...(v.sources?.length ? { src: v.sources } : {}) };
       return {
         t: v.tileId,
         label: named(v),

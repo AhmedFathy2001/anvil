@@ -710,7 +710,11 @@ export function matchValue(fact: ValueFact, t: Tracked, out: MatchResult, skip?:
     if (!total && fact.gp < v.thresholdGp) continue;
     if (!valueSourceMatches(v.sources, fact.src, fact.kind)) continue;
     const amount = Math.min(fact.gp, 2_147_483_647);
-    if (total) {
+    if (total && competing(v)) {
+      // Most loot (lib/competeMore): every haul is a result, nothing fills or completes mid-event.
+      v.currentGp = (v.currentGp ?? 0) + fact.gp;
+      out.credits.push({ kind: 'value', tileId: v.tileId, label: v.label, amount, have: 0, of: 1_000_000_000, board: v.board, compete: true });
+    } else if (total) {
       v.currentGp = (v.currentGp ?? 0) + fact.gp;
       out.credits.push({ kind: 'value', tileId: v.tileId, label: v.label, amount, have: Math.min(v.currentGp, v.thresholdGp), of: v.thresholdGp, board: v.board });
     } else {

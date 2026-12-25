@@ -33,6 +33,7 @@ export default function EventLatest({
   statsHref,
   mvps,
   mvpTitle,
+  loot = null,
   children,
 }: {
   lines: LatestLine[];
@@ -42,11 +43,13 @@ export default function EventLatest({
   mvps: LatestMvp[];
   /** What the MVP card covers: "Today", "So far", or how it ended. */
   mvpTitle: string;
+  /** Loot hauled (lib/eventLoot), already in words: the event's total, and the viewer's team's. */
+  loot?: { total: string; team?: { name: string; gp: string } | null } | null;
   /** The full moments list, for viewers with no Feed & chat tab to open. */
   children?: ReactNode;
 }) {
   if (lines.length === 0 && mvps.length === 0) return null;
-  const aside = mvps.length > 0 || statsHref;
+  const aside = mvps.length > 0 || statsHref || loot;
   return (
     <div className={`mt-8 grid items-start gap-6 ${aside ? 'lg:grid-cols-[minmax(0,1fr)_340px]' : ''}`}>
       {lines.length > 0 && (
@@ -82,6 +85,20 @@ export default function EventLatest({
               </span>
             </div>
           ))}
+          {loot && (
+            <>
+              <div className="mt-3 flex items-baseline justify-between gap-3 text-sm">
+                <span className="text-text-muted">Loot hauled</span>
+                <b>{loot.total}</b>
+              </div>
+              {loot.team && (
+                <div className="mt-1.5 flex items-baseline justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate text-text-muted">{loot.team.name}</span>
+                  <b>{loot.team.gp}</b>
+                </div>
+              )}
+            </>
+          )}
           {statsHref && (
             <p className="mt-3 text-xs text-text-muted">
               Firsts, luck and the full numbers are on{' '}

@@ -18,9 +18,10 @@ export function isCompeteMeasure(v: unknown): v is CompeteMeasure {
 
 /** The tile kinds each measure works on: kills count, timed and raid clears have a time and a fight. */
 const KINDS: Record<CompeteMeasure, string[]> = {
-  // 'drop' (a drop pool or an item set), 'gain' (items gained) and 'stat' (XP or KC off the hiscores)
-  // rank on 'most' alone (lib/competeMore): they have no fight to time or price.
-  most: ['kill', 'timed', 'raid', 'drop', 'gain', 'stat'],
+  // 'drop' (a drop pool or an item set), 'gain' (items gained), 'stat' (XP or KC off the hiscores)
+  // and 'valuetotal' (loot value, summed) rank on 'most' alone (lib/competeMore): they have no fight
+  // to time or price.
+  most: ['kill', 'timed', 'raid', 'drop', 'gain', 'stat', 'valuetotal'],
   fastest: ['timed', 'raid'],
   cheapest: ['timed', 'raid', 'kill'],
   score: ['timed', 'raid'],
@@ -50,8 +51,9 @@ export function competeError(tileType: string | null | undefined, measure: Compe
   if (KINDS[measure].includes(tileType ?? '')) return null;
   if (measure === 'fastest' || measure === 'score') return 'This needs a timed or raid tile: those have a clear time.';
   if (measure === 'longest') return 'This needs a kill tile on a boss: the fight is timed from your first hit.';
-  if (tileType === 'drop' || tileType === 'gain' || tileType === 'stat') return 'Items, XP and hiscores kill counts can only be won by Most.';
-  return 'A competitive tile has to be a kill, timed, raid, item, XP or kill count tile.';
+  if (tileType === 'drop' || tileType === 'gain' || tileType === 'stat' || tileType === 'valuetotal') return 'Items, loot value, XP and hiscores kill counts can only be won by Most.';
+  if (tileType === 'value') return 'Loot value can be a contest when it adds up hauls (a total), not one haul.';
+  return 'A competitive tile has to be a kill, timed, raid, item, loot value (total), XP or kill count tile.';
 }
 
 /** Lower is better for time and gear; higher for counts and for how long a fight was survived. */
@@ -66,6 +68,7 @@ export function resultWords(m: CompeteMeasure, value: number, fmtGp: (n: number)
   if (m === 'cheapest') return `${fmtGp(value)} gear`;
   if (m === 'supplies') return `${value.toLocaleString('en-US')} ${value === 1 ? 'supply' : 'supplies'}`;
   if (m === 'food') return `${value.toLocaleString('en-US')} food`;
+  if (unit?.one === 'gp') return `${fmtGp(value)} gp`.replace(/ gp gp$/, ' gp');
   return `${value.toLocaleString('en-US')} ${value === 1 ? unit?.one ?? 'kill' : unit?.many ?? 'kills'}`;
 }
 

@@ -410,7 +410,7 @@ export interface Derived {
    * compete: the fights (raid, timed, kill) take every measure; items ('drop', 'gain') and XP or
    * hiscores KC ('stat') take Most alone.
    */
-  competeKind: 'raid' | 'timed' | 'kill' | 'drop' | 'gain' | 'stat' | null;
+  competeKind: 'raid' | 'timed' | 'kill' | 'drop' | 'gain' | 'stat' | 'valuetotal' | null;
   invosApply: boolean;
   collectionGroups: { key: string; name: string; size: number }[];
   /** Why a kills tile is on the plugin when its monsters are all on the hiscores. */
@@ -476,7 +476,9 @@ export function deriveFields(f: EditorFields, ctx: FieldsContext = {}): Derived 
           ? 'drop'
           : kind === 'gain'
             ? 'gain'
-            : null;
+            : kind === 'value' && f.valueMode === 'total'
+              ? 'valuetotal'
+              : null;
   return {
     competeKind,
     killChoice,
