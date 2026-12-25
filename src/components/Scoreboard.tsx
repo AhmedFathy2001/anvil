@@ -99,19 +99,24 @@ export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam,
                   <ClanLink href={href} className="min-w-0 truncate text-[15px] font-semibold hover:underline" title={team.name}>{team.name}</ClanLink>
                   <span className="ml-auto shrink-0 whitespace-nowrap">
                     <span className="display text-xl font-semibold tabular-nums">{completed.toLocaleString()}</span>
-                    <span className="text-[13px] text-text-muted"> of {score.total.toLocaleString()}{pointsMode ? ' pts' : ''}</span>
+                    <span className="text-[13px] text-text-muted">{score.total > 0 ? ` of ${score.total.toLocaleString()}` : ''}{pointsMode ? ' pts' : score.total > 0 ? '' : ' tiles'}</span>
                   </span>
                 </div>
+                {score.total > 0 && (
                 <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-brown-dark">
                   <div className="h-full rounded-full transition-all duration-700 ease-out" style={{ width: `${percentage}%`, backgroundColor: team.color }} />
                 </div>
+                )}
+                {/* No tiles on the board: nothing is left to do, so there is no count of it. */}
+                {(score.total > 0 || gapText) && (
                 <p className="mt-1.5 text-[13px] text-text-muted">
-                  {gapText ? `${gapText[0].toUpperCase()}${gapText.slice(1)}, ` : ''}
-                  {tilesLeft.toLocaleString()} {pointsMode ? 'pts ' : ''}remaining
+                  {gapText ? `${gapText[0].toUpperCase()}${gapText.slice(1)}${score.total > 0 ? ', ' : ''}` : ''}
+                  {score.total > 0 && `${tilesLeft.toLocaleString()} ${pointsMode ? 'pts ' : ''}remaining`}
                   {dropInfo && dropInfo.inProgress > 0 && (
                     <span className="text-yellow-400">, {dropInfo.inProgress} drop{dropInfo.inProgress !== 1 ? 's' : ''} in progress</span>
                   )}
                 </p>
+                )}
                 {/* Missions are bonus: they're in the big number but not in the total, which reads
                     as an error unless the extra is named. Shown only when there is one. */}
                 {score.bonusScore > 0 && (

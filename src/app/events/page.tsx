@@ -1,3 +1,5 @@
+import ClanPolls from '@/components/home/ClanPolls';
+import { NO_POLLS, pollsForMember } from '@/lib/clanPollsDb';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
@@ -124,6 +126,7 @@ export default async function EventsIndexPage({
   // Players have no Admin tab, so the empty state only points staff at one.
   const session = await verifyUser();
   const isStaff = isStaffRole(session?.role);
+  const polls = await pollsForMember(clan.id, session?.playerId ?? null).catch(() => NO_POLLS);
 
   const [view, calendar, clanEvents] = await Promise.all([
     loadHubView(clan.id, { pastLimit, viewer: session ? { playerId: session.playerId, userId: session.userId } : null }),
@@ -240,6 +243,7 @@ export default async function EventsIndexPage({
           and everything already finished.
         </p>
       </header>
+      <ClanPolls initial={polls} openOnly className="mb-6" />
 
       {!session && (liveCount > 0 || nextAny || liveClanEvent) && (
         <p className="mb-6 text-sm text-text-muted">

@@ -10,6 +10,7 @@ import { notPractice } from '@/lib/practiceScope';
 import { hiddenNamesForViewer } from '@/lib/clanInsider';
 import { withoutHiddenRows } from '@/lib/rosterVisibility';
 import { sceneFor } from '@/lib/scenes';
+import { kindIconUrl } from '@/lib/kindIcons';
 import { clanTenure, clanTenureLine } from '@/lib/clanTenure';
 import { clanStreaks } from '@/lib/activityStreaks';
 import type { TenureStepId } from '@/lib/supporterTiers';
@@ -144,6 +145,8 @@ export interface VisitorItem {
   scene?: { url: string; kind: 'emblem' | 'figure' } | null;
   /** What it was, as a picture (components/events/CompetitionBadge): a board's own picture or a
       week's skill or boss sprite, with the format to fall back to. Set on finished items. */
+  /** Its picture: the skill, the boss, or the event's own. */
+  icon?: string | null;
   badge?: { kind: HubKind; pictureUrl: string | null; iconUrl: string | null };
 }
 
@@ -194,6 +197,7 @@ export async function publicClanActivity(clanId: number, now = new Date()): Prom
     href: `/events/${b.id}`,
     name: b.name,
     kind: b.shape,
+    icon: b.iconUrl ?? kindIconUrl(b.mode),
     line: [b.chips[0], b.foot].filter(Boolean).join(' · '),
     top: b.top ? { name: b.top.name, text: `${b.top.score.toLocaleString('en-US')} ${b.top.unit}` } : null,
     when: b.startDate,
@@ -203,6 +207,7 @@ export async function publicClanActivity(clanId: number, now = new Date()): Prom
     href: `/weekly/${w.id}`,
     name: w.name,
     kind: WEEK_KIND[w.kind] ?? 'Competition',
+    icon: w.iconUrl ?? kindIconUrl(w.kind),
     line: `${w.entrants} entered`,
     top: w.top ? { name: w.top.rsn, text: weeklyValueText(w.unit, w.top.value) } : null,
     when: w.state === 'upcoming' ? w.startDate : w.endDate,
@@ -235,6 +240,7 @@ export async function publicClanActivity(clanId: number, now = new Date()): Prom
         line: `${i.entrants} ${i.entrantLabel}`,
         top: i.top ? { name: i.top.name, text: i.top.text } : null,
         when: i.endDate ?? i.startDate,
+        icon: i.iconUrl ?? kindIconUrl(i.kind),
         // The art the events list already draws for it, so a visitor is shown nothing new.
         badge: { kind: i.kind, pictureUrl: i.group === 'boards' ? i.iconUrl : null, iconUrl: i.group === 'weeks' ? i.iconUrl : null },
       })),

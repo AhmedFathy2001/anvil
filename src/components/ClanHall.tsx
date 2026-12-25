@@ -190,7 +190,13 @@ export default function ClanHall({
           <div className="flex flex-wrap gap-1.5">
             {chips.shown.length === 0 && <span className="text-xs text-text-dim">{filter === 'all' ? 'Nobody around right now.' : 'Nobody here right now.'}</span>}
             {chips.shown.map((p, i) => {
-              const label = `${p.rsn || p.name}${p.voiceChannel ? ', in voice' : p.inGame ? ', in game' : ''}`;
+              // In game is the green dot the count above already uses; "in game" on every chip was noise.
+              const label = (
+                <>
+                  {p.rsn || p.name}
+                  {p.voiceChannel ? ', in voice' : p.inGame && <i role="img" aria-label="in game" title="In game" className="h-[6px] w-[6px] rounded-full bg-accent-green-light" />}
+                </>
+              );
               const cls = `inline-flex items-center gap-1.5 rounded-full border bg-card-bg-hover py-0.5 pl-0.5 pr-2.5 text-xs ${p.inGame ? 'border-gold/40' : 'border-card-border'}`;
               return p.rsn ? (
                 <ClanLink key={`${p.name}-${i}`} href={`/members/${encodeURIComponent(p.rsn)}`} className={`${cls} hover:border-gold/60`}>

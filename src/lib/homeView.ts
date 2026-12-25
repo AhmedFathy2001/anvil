@@ -464,7 +464,8 @@ export async function buildHomeView(clanId: number, viewerMemberIds: number[] = 
     ...milestoneRows.map((m) => ({
       rsn: m.rsn ?? 'Someone',
       text: milestoneSentence(m.kind, m.metric, m.threshold),
-      iconUrl: m.metric ? competitionIconUrl(m.kind === 'kc' ? 'boss' : 'skill', m.metric) : null,
+      // No metric: total XP or total level, which wears the stats icon.
+      iconUrl: competitionIconUrl(m.kind === 'kc' ? 'boss' : 'skill', m.metric ?? 'overall'),
       at: m.noticedAt,
       day: m.noticedAt.slice(0, 10),
     })),

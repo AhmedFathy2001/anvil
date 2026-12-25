@@ -80,6 +80,8 @@ export interface FinishedInput {
   winner: { name: string; text: string } | null;
   entrants: number | null;
   endedAt: string | null;
+  /** Its picture: the skill, the boss, or the event's own. */
+  icon?: string | null;
 }
 
 export interface FinishedLine {
@@ -92,8 +94,10 @@ export interface FinishedLine {
   when: string;
   /** How many results the line stands for (1 = a single result). */
   runs: number;
-  /** The newest result's key, for its picture. */
+  /** The newest result's key. */
   lead: string;
+  /** The newest result's picture. */
+  icon?: string | null;
 }
 
 /** Daily runs of one thing with different names ("Boss Rush: CoX", "Boss Rush: ToB") sit this close. */
@@ -142,7 +146,8 @@ function foldLine(group: (FinishedInput & { t: number })[], name: string, now: n
   const oldest = group[group.length - 1];
   const n = group.length;
   const avgGap = n > 1 ? (newest.t - oldest.t) / (n - 1) : 0;
-  const cadence = avgGap <= 1.5 * DAY ? 'daily' : avgGap <= WEEKLY_GAP ? 'weekly' : null;
+  // Two runs are a pair, not a habit.
+  const cadence = n < 3 ? null : avgGap <= 1.5 * DAY ? 'daily' : avgGap <= WEEKLY_GAP ? 'weekly' : null;
   const inWeek = now - oldest.t <= 7 * DAY;
   const counts = group.map((r) => r.entrants).filter((e): e is number => e != null && e > 0);
   const lo = counts.length ? Math.min(...counts) : null;
@@ -157,6 +162,7 @@ function foldLine(group: (FinishedInput & { t: number })[], name: string, now: n
     when: spanDays(oldest.t, newest.t),
     runs: n,
     lead: newest.key,
+    ...(newest.icon ? { icon: newest.icon } : {}),
   };
 }
 
@@ -197,6 +203,7 @@ export function foldFinished(rows: FinishedInput[], now: number, limit = 6): Fin
       when: r.t ? dayText(r.t) : '',
       runs: 1,
       lead: r.key,
+      ...(r.icon ? { icon: r.icon } : {}),
       t: r.t,
     });
   }
@@ -298,6 +305,8 @@ export interface RaceRow {
  */
 export function raceRows(entries: readonly RaceEntry[], top = 4): RaceRow[] {
   const sorted = [...entries].sort((a, b) => (a.place ?? 0) - (b.place ?? 0) || b.value - a.value || a.name.localeCompare(b.name));
+  // Nobody has scored and nothing places them: everyone level on 0 is not a 1st place.
+  if (sorted.every((e) => e.value <= 0 && e.place == null)) return [];
   const max = Math.max(1, ...sorted.map((e) => e.value));
   const ranked = sorted.map((e) => ({
     rank: e.place ?? sorted.filter((o) => o.value > e.value).length + 1,
@@ -337,6 +346,8 @@ export interface LootIn {
   rarity: number | null;
   valueGp: number | null;
   count: number;
+  /** One loot key or one player's pile, drawn as a single line: how many items it held. */
+  haulItems?: number;
 }
 
 /** The loot grid's order: pets, then rarest, then dearest. */
@@ -375,7 +386,7 @@ export function countdownParts(ms: number): { v: number; l: string }[] | null {
   const m = mins % 60;
   const parts: { v: number; l: string }[] = [];
   if (d > 0) parts.push({ v: d, l: d === 1 ? 'day' : 'days' });
-  parts.push({ v: h, l: h === 1 ? 'hour' : 'hours' });
+  if (d > 0 || h > 0) parts.push({ v: h, l: h === 1 ? 'hour' : 'hours' });
   parts.push({ v: m, l: 'min' });
   return parts;
 }

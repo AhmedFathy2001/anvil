@@ -2,7 +2,7 @@
 // /guide/streaming-for-clans. Pinned here: each is a registered guide page (so the sitemap, the
 // language switcher and hreflang pick it up), sits in the index's Streamers group, is findable by the
 // words people search with, walks the same sections as its /setup outline in Discord, links only to
-// pages that exist, and is what a creator space's "Admin guide" link opens.
+// pages that exist, and is on the Help page.
 //
 // Pure: reads source as text where importing would pull in the database (page components, layout).
 //
@@ -126,11 +126,12 @@ test('their links go to pages that exist, and every {placeholder} is one the pag
   }
 });
 
-test('a creator space’s "Admin guide" opens the creators guide; /host and the empty dashboard link to it', () => {
-  // The guide link sits at the foot of the rail's staff group (lib/staffNav).
-  const nav = read('src/lib/staffNav.ts');
-  assert.match(nav, /guide: \{ href: '\/guide\/creators', label: 'Creator guide' \}/);
-  assert.match(nav, /guide: \{ href: '\/guide\/admin', label: 'Admin guide' \}/);
+test('the rail has one Help row, whose page lists the admin and creators guides; /host and the empty dashboard link to it', () => {
+  const rail = read('src/components/shell/AppRail.tsx');
+  assert.equal(rail.match(/<HelpIcon \/>/g)?.length, 1);
+  assert.match(rail, /link\('\/guide', 'Help'/);
+  const index = read('src/app/guide/_pages/GuideIndex.tsx');
+  for (const page of ['admin', 'creators']) assert.match(index, new RegExp(`pages: \\[[^\\]]*'${page}'`));
   assert.match(read('src/app/host/page.tsx'), /href="\/guide\/creators"/);
   assert.match(read('src/app/admin/dashboard/CreatorDashboard.tsx'), /href="\/guide\/creators"/);
   assert.match(read('src/app/admin/clan/StreamSettings.tsx'), /href="\/guide\/streaming-for-clans"/);

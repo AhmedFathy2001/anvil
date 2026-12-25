@@ -42,8 +42,6 @@ export interface StaffNav {
   items: SidebarItem[];
   /** The one "make something" action: + New event. */
   primary?: { href: string; label: string };
-  /** How running it works, at the foot of the group: the admin guide, or the creators one. */
-  guide?: { href: string; label: string };
 }
 
 export async function staffNavFor(session: UserPayload | null, clan: ClanContext | null): Promise<StaffNav | null> {
@@ -203,7 +201,6 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
           : []),
       ],
       primary: isAdmin ? { href: '/admin/events/new', label: '+ New event' } : undefined,
-      guide: { href: '/guide/creators', label: 'Creator guide' },
     };
   }
 
@@ -317,7 +314,6 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
       : features.on('weekly')
         ? { href: '/admin/weekly', label: '+ Competition' }
         : undefined,
-    guide: { href: '/guide/admin', label: 'Admin guide' },
   };
 }
 

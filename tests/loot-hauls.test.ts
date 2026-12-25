@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { groupLootHauls } from '../src/lib/lootHauls';
+import { groupLootHauls, memberHauls } from '../src/lib/lootHauls';
 import type { MomentRow } from '../src/lib/momentsStore';
 
 let id = 0;
@@ -30,4 +30,17 @@ test('loot keys are hauls; separate kills stay separate', () => {
     row({ source: 'Zezima', occurredAt: '2026-12-08T10:20:00Z' }),
   ]);
   assert.deepEqual(hauls.map((h) => [h.lootKey, h.items.length]), [[true, 2], [false, 1], [false, 1]]);
+});
+
+test('the clan week: one key is one line per member, a single item stays a drop', () => {
+  const key = { source: 'Loot key', sourceKind: 'event' };
+  const { hauls, rest } = memberHauls([
+    row({ ...key, itemId: 5, itemName: 'Voidwaker', valueGp: 31_000_000 }),
+    // Someone else's loot landing in the middle neither joins the pile nor splits it.
+    row({ rsn: 'Other', sourceKind: 'npc', source: 'Zulrah', kind: 'unique', itemName: 'Tanzanite fang' }),
+    row({ ...key, itemId: 6, itemName: 'Hydra leather', valueGp: 7_000_000 }),
+    row({ ...key, rsn: 'Third', itemName: 'Coins' }),
+  ]);
+  assert.deepEqual(hauls.map((h) => [h.rsn, h.itemName, h.itemId, h.valueGp, h.haulItems]), [['Me', 'Loot key', 5, 38_000_000, 2]]);
+  assert.deepEqual(rest.map((r) => r.itemName).sort(), ['Coins', 'Tanzanite fang']);
 });

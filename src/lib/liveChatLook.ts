@@ -1,5 +1,5 @@
-// How a name looks in a stream's chat (components/live/LiveRail): the pure rules. No database, no `@/`
-// imports, so tests read it bare.
+// How a name looks in a stream's chat (components/live/LiveRail): the pure rules. No database, so
+// tests read it bare.
 //
 // NAMES. Everyone keeps one colour, picked from a warm set by their login id, so a thread stays
 // readable and nobody's colour changes between visits. The set leaves out red (it means live and
@@ -8,6 +8,8 @@
 //
 // MARKS. At most two before a name: a role tag (Host, Mod) and the game's own icon for their rank in
 // the streamer's clan. One after it: the supporter tier.
+
+import { clanRankIconFile } from './clanRankIcons';
 
 /** The warm set. Each reads at 4.5:1 or better on the rail (#100d0c) and on the card (#1c1714); a test holds them to it. */
 export const NAME_COLOURS = ['#e3b38a', '#d7c3a0', '#a8d6a0', '#9fc6e8', '#c9a7e0', '#e8a3b4', '#8fd3c7', '#e6c27a', '#b8c98a', '#a9b8f0', '#f0b48c', '#d3b4d9'] as const;
@@ -20,43 +22,8 @@ export function nameColour(userId: number | null): string {
   return NAME_COLOURS[h % NAME_COLOURS.length];
 }
 
-/** The rank titles OSRS ships with, as the wiki names their icons ("Clan icon - Deputy owner.png"). */
-const RANK_ICONS = [
-  'Owner',
-  'Deputy owner',
-  'Administrator',
-  'General',
-  'Captain',
-  'Lieutenant',
-  'Sergeant',
-  'Corporal',
-  'Recruit',
-  'Guest',
-  'Coordinator',
-  'Organiser',
-  'Overseer',
-  'Commander',
-  'Colonel',
-  'Brigadier',
-  'Admiral',
-  'Marshal',
-  'Champion',
-  'Bronze star',
-  'Silver star',
-  'Gold star',
-  'Dragon',
-  'Gnome child',
-] as const;
-const RANK_BY_KEY = new Map<string, string>(RANK_ICONS.map((t) => [t.toLowerCase(), t]));
-
-/**
- * The icon for an in-game rank title (a wiki file under /img/wiki/), or null. A clan may rename its
- * ranks, and the site doesn't know which icon a renamed rank wears, so only the game's own titles get one.
- */
-export function rankIconFile(rank: string | null | undefined): string | null {
-  const t = RANK_BY_KEY.get((rank ?? '').trim().toLowerCase().replace(/[\s_-]+/g, ' '));
-  return t ? `Clan_icon_-_${t.replace(/ /g, '_')}.png` : null;
-}
+/** The icon for an in-game rank title (a wiki file under /img/wiki/), or null for a title the game doesn't have. */
+export const rankIconFile = clanRankIconFile;
 
 export type TierMark = 'supporter' | 'champion' | 'patron';
 

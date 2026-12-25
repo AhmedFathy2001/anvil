@@ -11,8 +11,11 @@ import {
   decide,
   discordPollBody,
   nextHour,
+  parsePollButton,
   pickPool,
   pickersFromStandings,
+  pollMessage,
+  pressVote,
   randomFrom,
   scheduleWindows,
   tally,
@@ -106,4 +109,30 @@ test('winner’s pick: who picks, from what, defaults', () => {
   const seq = [0.1, 0.9, 0.5, 0.3];
   const picked = randomFrom([1, 2, 3, 4, 5], 3, () => seq[i++ % seq.length]);
   assert.equal(new Set(picked).size, 3);
+});
+
+test('a button press: swaps the vote, takes it back, or adds to it', () => {
+  assert.deepEqual(pressVote([], '1', false), ['1']);
+  assert.deepEqual(pressVote(['1'], '2', false), ['2']);
+  assert.deepEqual(pressVote(['1'], '1', false), []);
+  assert.deepEqual(pressVote(['1'], '2', true), ['1', '2']);
+  assert.deepEqual(pressVote(['1', '2'], '1', true), ['2']);
+});
+
+test('vote buttons: only our own ids are read', () => {
+  assert.deepEqual(parsePollButton('pv:12:3'), { pollId: 12, optionId: '3' });
+  for (const id of ['pv:12', 'pv:a:1', 'xpv:1:1', 'pv:1:1:1', '']) assert.equal(parsePollButton(id), null);
+});
+
+test('the Discord message: buttons and counts while open, the winner and no buttons after', () => {
+  const at = { id: 7, question: 'Next?', options: opts, counts: new Map([['1', 0], ['2', 3], ['3', 1]]), voters: 4, multi: false, closesAt: '2026-12-26T18:00:00.000Z', link: 'https://x.test/#polls' };
+  const open = pollMessage({ ...at, status: 'open' });
+  assert.equal(open.components.length, 2);
+  assert.deepEqual((open.components[0].components as { custom_id: string }[]).map((b) => b.custom_id), ['pv:7:1', 'pv:7:2', 'pv:7:3']);
+  assert.match(open.embeds[0].description, /4 people have voted\. Closes <t:1798308000:R>\./);
+  assert.ok(open.embeds[0].description.includes('\n') && !open.embeds[0].description.includes('\\n'));
+  const done = pollMessage({ ...at, status: 'done', chosen: ['2'] });
+  assert.deepEqual(done.components, []);
+  assert.match(done.embeds[0].description, /Vorkath\*\* \(won\)[\s\S]*Vorkath won\.$/);
+  assert.match(pollMessage({ ...at, status: 'tied', tied: [], voters: 0 }).embeds[0].description, /Nobody voted, so staff are picking/);
 });

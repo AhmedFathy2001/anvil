@@ -144,6 +144,7 @@ export default function PublicClanHome({
     tone: 'live',
     tag: `Live, ${i.kind}`,
     name: i.name,
+    iconUrl: i.icon,
     sub: [i.top ? `${i.top.name} leads, ${i.top.text}` : null, i.line ? i.line.replaceAll(' · ', ', ') : null].filter(Boolean).join('. '),
     cta: { label: 'Standings', href: i.href, primary: false },
   }));
@@ -159,6 +160,7 @@ export default function PublicClanHome({
         winner: i.top ? { name: i.top.name, text: i.top.text } : null,
         entrants: null,
         endedAt: i.when,
+        icon: i.icon,
       }),
     ),
     now,
@@ -242,7 +244,7 @@ export default function PublicClanHome({
               }
             />
           ) : (
-            <OnNowMini items={live.map((i) => ({ key: i.key, href: i.href, name: i.name, line: i.top ? `${i.top.name} leads, ${i.top.text}` : i.kind }))} />
+            <OnNowMini items={live.map((i) => ({ key: i.key, href: i.href, name: i.name, line: i.top ? `${i.top.name} leads, ${i.top.text}` : i.kind, icon: i.icon }))} />
           )
         }
       />
@@ -258,18 +260,19 @@ export default function PublicClanHome({
         <div className="flex min-w-0 flex-col gap-4">
           {loot && <LootGrid items={loot.items} total={loot.total} />}
           {(finished.length > 0 || next) && (
-            <div className={`grid gap-4 ${finished.length > 0 && next ? 'md:grid-cols-2' : ''}`}>
-              <FinishedCard lines={finished} more={{ href: '/events', label: 'All their events' }} />
+            <div className="flex flex-col gap-4">
               {next && (
                 <NextUpCard
                   name={next.name}
                   href={next.href}
                   start={stampMs(next.when)}
                   now={now}
-                  line={[next.kind, next.when ? shortDate(next.when) : null, next.line ? next.line.replaceAll(' · ', ', ') : null].filter(Boolean).join(', ')}
+                  line={[next.kind, next.when ? shortDate(next.when) : null, next.line ? next.line.replaceAll(' · ', ', ').replace(/(^|, )starts .*$/i, '') : null].filter(Boolean).join(', ')}
                   action={{ label: 'See it', href: next.href, quiet: true }}
+                  icon={next.icon}
                 />
               )}
+              <FinishedCard lines={finished} more={{ href: '/events', label: 'All their events' }} />
             </div>
           )}
 

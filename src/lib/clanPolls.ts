@@ -1,4 +1,5 @@
-// Clan polls: members vote on the next competition, on the site and in a native Discord poll.
+// Clan polls: members vote on the next competition, on the site and in Discord: Anvil's own message with
+// vote buttons, or Discord's native poll where the clan runs its own bot (its clicks never reach Anvil).
 //
 // Pure. The tables, Discord calls and the cron step live in lib/clanPollsDb.
 //
@@ -140,6 +141,74 @@ export function discordPollBody(question: string, options: PollOption[], hours: 
     allow_multiselect: multi,
     layout_type: 1,
   };
+}
+
+// ── The Discord message with vote buttons ───────────────────────────────────────────────────────
+
+const GOLD = 0xe0aa1e;
+const BAR = 10;
+
+/** `pv:<poll>:<option>`: a vote button. */
+export function parsePollButton(customId: string): { pollId: number; optionId: string } | null {
+  const m = /^pv:(\d{1,9}):(\d{1,3})$/.exec(customId);
+  return m ? { pollId: Number(m[1]), optionId: m[2] } : null;
+}
+
+export interface PollMessageInput {
+  id: number;
+  status: PollStatus;
+  question: string;
+  options: PollOption[];
+  counts: Map<string, number>;
+  voters: number;
+  multi: boolean;
+  closesAt: string | null;
+  /** The winners, once there are any. */
+  chosen?: string[];
+  tied?: string[];
+  link: string | null;
+}
+
+/** The poll as the channel sees it now: votes so far and a button each while open, then the result. */
+export function pollMessage(p: PollMessageInput) {
+  const open = p.status === 'open';
+  const chosen = new Set(p.chosen ?? []);
+  const top = Math.max(1, ...p.options.map((o) => p.counts.get(o.id) ?? 0));
+  const lines = p.options.map((o) => {
+    const n = p.counts.get(o.id) ?? 0;
+    const full = n === 0 ? 0 : Math.max(1, Math.round((n / top) * BAR));
+    return `**${optionLabel(o)}**${chosen.has(o.id) ? ' (won)' : ''}\n${'▰'.repeat(full)}${'▱'.repeat(BAR - full)} ${n}`;
+  });
+  const names = (ids: string[] | undefined) => p.options.filter((o) => ids?.includes(o.id)).map(optionLabel).join(', ');
+  const voted = `${p.voters} ${p.voters === 1 ? 'person has' : 'people have'} voted.`;
+  // Discord draws <t:…:R> as "in 14 hours" and keeps it right on its own.
+  const closes = p.closesAt ? ` Closes <t:${Math.floor(Date.parse(p.closesAt) / 1000)}:R>.` : '';
+  const foot = open
+    ? `${voted}${closes}${p.multi ? ' Pick as many as you like.' : ''} Press your pick again to take it back.`
+    : p.status === 'cancelled'
+      ? 'This poll was cancelled.'
+      : p.status === 'tied'
+        ? p.voters === 0
+          ? 'The vote has closed. Nobody voted, so staff are picking.'
+          : `The vote has closed. Tied between ${names(p.tied)}, so staff are picking.`
+        : `The vote has closed. ${names(p.chosen)} won.`;
+  const rows: { type: number; components: unknown[] }[] = [];
+  if (open) {
+    const buttons = p.options.map((o) => ({ type: 2, style: 2, label: optionLabel(o), custom_id: `pv:${p.id}:${o.id}` }));
+    for (let i = 0; i < buttons.length; i += 5) rows.push({ type: 1, components: buttons.slice(i, i + 5) });
+    if (p.link) rows.push({ type: 1, components: [{ type: 2, style: 5, label: 'Vote on the site', url: p.link }] });
+  }
+  return {
+    embeds: [{ title: p.question.slice(0, 256), description: `${lines.join('\n')}\n\n${foot}`, color: GOLD }],
+    components: rows,
+    allowed_mentions: { parse: [] as never[] },
+  };
+}
+
+/** What a press leaves the person voting for: their pick swapped, or taken back when pressed again. */
+export function pressVote(mine: string[], optionId: string, multi: boolean): string[] {
+  if (mine.includes(optionId)) return multi ? mine.filter((id) => id !== optionId) : [];
+  return multi ? [...mine, optionId] : [optionId];
 }
 
 // ── Winner's pick ───────────────────────────────────────────────────────────────────────────────
