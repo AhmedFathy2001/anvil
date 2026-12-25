@@ -4,7 +4,7 @@
 import type { Fold, RosterPlayer, RosterUnit } from '@/lib/memberRoster';
 import { normalizeRank } from '@/lib/rankRules';
 import { statOf } from '@/lib/memberRoster';
-import { Face } from './RankBadge';
+import { Face, Picture } from './RankBadge';
 import { PlayerName, xpWords, type RowProps } from './RosterTable';
 
 /** One rank as the clan list in game shows it: its icon and title, then everyone who holds it. */
@@ -62,11 +62,7 @@ export default function RankSection({
         <button type="button" onClick={() => onFold(isOpen ? 'shut' : 'open')} aria-expanded={isOpen} className="flex min-h-[54px] w-full items-stretch text-left">
           <span className={`grid w-[60px] shrink-0 place-items-center sm:w-[76px] ${yours ? 'bg-gold/20' : 'bg-tile-bg'}`}>
             {yours ? (
-              units[0].player.face ? (
-                <img src={units[0].player.face} alt="" width={39} height={39} className="size-[39px] rounded-md object-cover" />
-              ) : (
-                <Initial name={units[0].player.rsn} />
-              )
+              <Picture src={units[0].player.face} size={39} className="size-[39px] rounded-md" fallback={<Initial name={units[0].player.rsn} />} />
             ) : icon ? (
               <img src={icon} alt="" width={34} height={34} className="size-[34px] object-contain [image-rendering:pixelated]" />
             ) : (
