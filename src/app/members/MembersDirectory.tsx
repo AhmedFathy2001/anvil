@@ -4,109 +4,143 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import ClanLink from '@/components/ClanLink';
 import Input from '@/components/Input';
+import Select from '@/components/Select';
 import ViewSwitch from '@/components/ViewSwitch';
-import { WIKI_ASSET_PREFIX, itemAssetUrl } from '@/lib/assetUrls';
+import { ACCOUNT_TYPES, accountTypeBadgeFile, accountTypeLabel, isAccountType, type AccountType } from '@/lib/accountType';
+import { itemAssetUrl, WIKI_ASSET_PREFIX, wikiImageUrl } from '@/lib/assetUrls';
 import type { HiscoresRosterView } from '@/lib/hiscoresMembers';
-import type { MemberSortKey as SortKey } from '@/lib/memberSort';
+import type { ClanAnalytics, RosterEvent } from '@/lib/memberProfile';
 import {
+  CUT_FROM,
   FILTER_LABEL,
-  LIST_FROM,
+  FIRST_ROWS,
   RANK_CHUNK,
-  ROSTER_FILTERS,
+  VIEWER_FILTERS,
   defaultSort,
-  filterCounts,
   foldsFromParam,
   foldsToParam,
-  inFilter,
+  headcounts,
   pageOf,
   rankGroups,
   rosterUnits,
   sortUnits,
   statColumns,
-  viewerFirst,
+  statOf,
   type Fold,
   type RosterFilter,
   type RosterPlayer,
   type RosterStats,
   type RosterUnit,
+  type Viewer,
 } from '@/lib/memberRoster';
+import { playsLike, rivals, titlesHeld, weekTitles, type Happening, type MemberWeek } from '@/lib/memberWeek';
 import { normalizeRank } from '@/lib/rankRules';
 import type { SupporterLook } from '@/lib/supporterStyle';
-import { useMediaQuery } from '@/lib/useMediaQuery';
 import { rememberList } from './BackToMembers';
-import NotOnAnvilPanel, { type PanelMember } from './NotOnAnvilPanel';
+import ClanPulse from './ClanPulse';
+import PlayerSheet from './PlayerSheet';
 import type { RankLooks } from './RankBadge';
-import RosterTable, { Pager } from './RosterTable';
-import RankSection from './RankSection';
-import WhoSheet from './WhoSheet';
+import RosterSources from './RosterSources';
+import RosterTable, { Pager, type RowProps, type SortKey, type TableGroup } from './RosterTable';
+import WeekRace, { MetricIcon } from './WeekRace';
+import WeekSide from './WeekSide';
 
-// Players looking each other up. Filtering, sorting and paging happen in the browser, on a list the
-// server already sent whole: a clan is hundreds of rows, so search is instant over everyone and costs
-// the database nothing per keystroke. The rules are in lib/memberRoster; this holds the state.
+// The roster tab: this week's titles, what just happened, and everyone. Filtering, sorting and paging
+// happen in the browser, on a list the server already sent whole: a clan is hundreds of rows, so search
+// is instant over everyone and costs the database nothing per keystroke. The rules are in
+// lib/memberRoster and lib/memberWeek; this holds the state.
 
-type View = 'rank' | 'list';
+type View = 'list' | 'rank';
 
-/** The way each column sorts on first click: names A→Z, everything else highest (or most senior) first. */
-const FIRST_DESC: Record<SortKey, boolean> = { name: false, rank: true, week: true, streak: true, ehp: true, ehb: true, xp: true };
+/** The way each column sorts on first click: names A to Z, everything else highest (or most senior) first. */
+const FIRST_DESC: Record<SortKey, boolean> = { name: false, rank: true, week: true, streak: true, ehp: true, ehb: true, xp: true, did: true };
 const SORT_KEYS = Object.keys(FIRST_DESC) as SortKey[];
 
 const PANEL_ENTRY = 'membersPanel';
 
-const FILTER_NOTE: Partial<Record<RosterFilter, string>> = {
-  guests: 'Guests join in without being in the clan.',
-  notOnAnvil: 'Nobody has claimed these names on Anvil yet. Pick one to invite them.',
-  alts: 'An alt is another character of a player already on the list.',
-};
+/** A clan that has only just arrived is all new faces: the filter says nothing past this share. */
+const NEW_AT_MOST = 0.5;
 
-export default function MembersDirectory({
-  players,
-  stats,
-  ranks,
-  rankOrder,
-  supporterLooks = {},
-  boosters = {},
-  hiscores,
-}: {
+export interface RosterData {
   players: RosterPlayer[];
   stats: RosterStats;
+  week: MemberWeek;
+  viewer: Viewer;
+  /** Guests compete for titles here. */
+  countGuests: boolean;
+  /** Roster names a stranger is not shown, counted. */
+  unlisted: number;
   ranks: RankLooks;
   /** Ranks most senior first; a rank not on it (or a guest) sorts after every known one. */
   rankOrder: string[];
+  happened: Happening[];
+  /** Names that left in the last month; null for anyone but a member. */
+  left: string[] | null;
+  analytics: ClanAnalytics;
+  rosterLog: RosterEvent[];
+  tracked: number;
   /** Supporter look (tier and colours) by roster name; only supporters appear. */
-  supporterLooks?: Record<string, SupporterLook>;
+  supporterLooks: Record<string, SupporterLook>;
   /** This clan's boosting characters by name (lib/clanBoosts boosterMarks). */
-  boosters?: Record<string, number>;
+  boosters: Record<string, number>;
   /** Names not on Anvil, read from the hiscores (lib/hiscoresMembers). Clan insiders only. */
   hiscores?: HiscoresRosterView;
-}) {
-  const counts = useMemo(() => filterCounts(players), [players]);
-  const firstView: View = counts.all > LIST_FROM ? 'list' : 'rank';
-  const firstSort = useMemo(() => defaultSort(players), [players]);
+  hallHref: string;
+  ask: { clanName: string; href: string } | null;
+}
 
-  // The search, filter, view, sort, page and folded ranks live in the address (?q, ?show, ?view, ?sort,
-  // ?dir, ?page, ?ranks), so opening somebody and coming back finds the list as it was left, and a
-  // filtered list can be sent to someone.
+export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: (tab: 'records' | 'lately') => void }) {
+  const { players, stats, week, viewer, ranks, rankOrder, hiscores } = d;
+  const byId = useMemo(() => new Map(players.map((p) => [p.id, p])), [players]);
+  const byName = useMemo(() => new Map(players.map((p) => [p.rsn, p])), [players]);
+  const mine = useMemo(() => new Set(players.filter((p) => p.mine).map((p) => p.id)), [players]);
+  const me = useMemo(() => players.find((p) => p.mine && p.altOf == null) ?? players.find((p) => p.mine) ?? null, [players]);
+  const titles = useMemo(() => weekTitles(players.filter((p) => d.countGuests || !p.isGuest), week), [players, week, d.countGuests]);
+  const held = useMemo(() => titlesHeld(titles), [titles]);
+  const heads = useMemo(() => headcounts(players), [players]);
+  const firstSort: SortKey = useMemo(() => defaultSort(players, stats), [players, stats]);
+
+  // Who each filter keeps. Null is everyone.
+  const keepers = useMemo((): Record<RosterFilter, ((p: RosterPlayer) => boolean) | null> => {
+    const alike = me ? playsLike(week, players, me.id) : new Set<number>();
+    const near = me ? rivals(titles, me.id) : new Set<number>();
+    return {
+      all: null,
+      online: (p) => !!p.online,
+      alike: (p) => alike.has(p.id) && !p.mine,
+      rivals: (p) => near.has(p.id) && !p.mine,
+      new: (p) => !!p.isNew,
+    };
+  }, [me, players, titles, week]);
+  const counts = useMemo(
+    () => Object.fromEntries(Object.entries(keepers).map(([k, f]) => [k, f ? players.filter(f).length : heads.all])) as Record<RosterFilter, number>,
+    [keepers, players, heads.all],
+  );
+
+  // The search, filters, view, sort, page, folded ranks and title live in the address, so opening
+  // somebody and coming back finds the list as it was left, and a filtered list can be sent to someone.
   const params = useSearchParams();
   const who = params.get('who');
   const pageAt = useRef<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(params.get('q') ?? '');
-  const [filter, setFilter] = useState<RosterFilter>(() => ROSTER_FILTERS.find((f) => f === params.get('show')) ?? 'all');
-  const [view, setView] = useState<View>(() => {
-    const v = params.get('view');
-    // A link that names a sort (the plugin's "Top accounts") means the table.
-    return v === 'rank' || v === 'list' ? v : SORT_KEYS.some((k) => k === params.get('sort')) ? 'list' : firstView;
-  });
+  const [filter, setFilter] = useState<RosterFilter>(() => VIEWER_FILTERS[viewer].find((f) => f === params.get('show')) ?? 'all');
+  const [type, setType] = useState<AccountType | null>(() => (isAccountType(params.get('type')) ? (params.get('type') as AccountType) : null));
+  const [did, setDid] = useState<string | null>(() => (week.metrics[params.get('did') ?? ''] ? params.get('did') : null));
+  const [title, setTitle] = useState<string | null>(params.get('title'));
+  const [view, setView] = useState<View>(params.get('view') === 'rank' ? 'rank' : 'list');
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>(() => {
-    const key = SORT_KEYS.find((k) => k === params.get('sort')) ?? firstSort;
+    const asked = SORT_KEYS.find((k) => k === params.get('sort'));
+    const key = asked && (asked !== 'did' || did) ? asked : did ? 'did' : firstSort;
     const dir = params.get('dir');
     return { key, desc: dir === 'asc' ? false : dir === 'desc' ? true : FIRST_DESC[key] };
   });
   const [page, setPage] = useState(() => Number(params.get('page')) || 1);
+  const [whole, setWhole] = useState(params.get('all') === '1' || Number(params.get('page')) > 1);
   const [folds, setFolds] = useState<Record<string, Fold>>(() => foldsFromParam(params.get('ranks')));
-  const [choosing, setChoosing] = useState(false);
-  const phone = useMediaQuery('(max-width: 639.98px)');
+  const [numbers, setNumbers] = useState(params.get('week') === '1');
 
+  const homeSort: SortKey = did ? 'did' : firstSort;
   useEffect(() => {
     pageAt.current ??= window.location.pathname;
     const t = setTimeout(() => {
@@ -116,30 +150,30 @@ export default function MembersDirectory({
       const put = (name: string, value: string | null) => (value ? url.searchParams.set(name, value) : url.searchParams.delete(name));
       put('q', query.trim() || null);
       put('show', filter === 'all' ? null : filter);
-      put('sort', sort.key === firstSort ? null : sort.key);
+      put('type', type);
+      put('did', did);
+      put('title', title);
+      put('sort', sort.key === homeSort ? null : sort.key);
       put('dir', sort.desc === FIRST_DESC[sort.key] ? null : sort.desc ? 'desc' : 'asc');
-      // Spelled out beside a sort, which would otherwise open the table.
-      put('view', view === firstView && !(view === 'rank' && sort.key !== firstSort) ? null : view);
-      put('page', view === 'list' && page > 1 ? String(page) : null);
-      put('ranks', foldsToParam(folds));
+      put('view', view === 'rank' ? 'rank' : null);
+      put('page', view === 'list' && whole && page > 1 ? String(page) : null);
+      put('all', view === 'list' && whole ? '1' : null);
+      put('ranks', view === 'rank' ? foldsToParam(folds) : null);
+      put('week', numbers ? '1' : null);
       url.searchParams.delete('rows');
       if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url);
       rememberList(url);
     }, 200);
     return () => clearTimeout(t);
     // `who` too: closing the panel steps back to an address that may be older than the list.
-  }, [query, filter, view, sort, page, folds, firstSort, firstView, who]);
+  }, [query, filter, type, did, title, view, sort, page, whole, folds, numbers, homeSort, who]);
 
-  // Somebody not on Anvil opens in a side panel with its own address (?who=), so Back closes it.
-  const picked = useMemo((): PanelMember | null => {
-    const m = who && hiscores ? players.find((x) => x.rsn.toLowerCase() === who.toLowerCase()) : undefined;
-    const src = m && hiscores?.bySeat[m.id];
-    return m && src && src.source !== 'anvil' ? { seatId: m.id, accountId: m.accountId, rsn: m.rsn, rank: m.rank, isGuest: m.isGuest, source: src.source } : null;
-  }, [who, players, hiscores]);
-  const openPanel = (rsn: string) => {
+  // Anybody opens in a side panel with its own address (?who=), so Back closes it.
+  const picked = useMemo(() => (who ? (players.find((x) => x.rsn.toLowerCase() === who.toLowerCase()) ?? null) : null), [who, players]);
+  const openPanel = (p: RosterPlayer) => {
     const url = new URL(window.location.href);
-    url.searchParams.set('who', rsn);
-    if (picked) window.history.replaceState(null, '', url);
+    url.searchParams.set('who', p.rsn);
+    if (picked) window.history.replaceState(window.history.state, '', url);
     // Marked, so closing it steps back over the entry it added (and a panel opened from a link doesn't).
     else window.history.pushState({ [PANEL_ENTRY]: true }, '', url);
   };
@@ -153,16 +187,39 @@ export default function MembersDirectory({
     window.history.replaceState(null, '', url);
   };
 
-  const { you, rest } = useMemo(() => viewerFirst(rosterUnits(players, filter, query), query), [players, filter, query]);
-  const sorted = useMemo(() => sortUnits(rest, sort, stats, rankOrder), [rest, sort, stats, rankOrder]);
-  // By filter and not by search, so a column does not come and go with each letter typed.
-  const columns = useMemo(() => statColumns(players.filter((p) => filter === 'all' || inFilter(p, filter)), stats), [players, filter, stats]);
-  const paged = pageOf(sorted, page);
-  const nobody = !you && rest.length === 0;
+  const keep = keepers[filter];
+  const amountOf = useMemo(() => new Map(did ? players.flatMap((p) => (week.acts[p.id] ?? []).filter(([k]) => k === did).map(([, v]) => [p.id, v] as const)) : []), [did, players, week]);
+  const units = useMemo(() => {
+    const strict = keep || type || did;
+    const found = rosterUnits(players, strict ? (p) => (!keep || keep(p)) && (!type || p.type === type) && (!did || amountOf.has(p.id)) : null, query);
+    if (sort.key !== 'did') return sortUnits(found, { key: sort.key, desc: sort.desc }, stats, rankOrder);
+    const v = (u: RosterUnit) => amountOf.get(u.player.id) ?? 0;
+    return [...found].sort((a, b) => (sort.desc ? v(b) - v(a) : v(a) - v(b)) || a.player.rsn.localeCompare(b.player.rsn));
+  }, [players, keep, type, did, amountOf, query, sort, stats, rankOrder]);
 
-  const pickFilter = (f: RosterFilter) => {
-    setFilter(f);
+  // By the whole roster and not by search, so a column does not come and go with each letter typed.
+  const allColumns = useMemo(() => statColumns(players, stats), [players, stats]);
+  const cut = view === 'list' && !whole && units.length > CUT_FROM;
+  // The short list is this week's news; the all-time hours join it once the whole list is open.
+  const columns = cut ? allColumns.filter((c) => c === sort.key || (c !== 'ehp' && c !== 'ehb')) : allColumns;
+  const paged = pageOf(units, page);
+
+  const restart = () => {
     setPage(1);
+    setWhole(false);
+  };
+  const pickDid = (metric: string | null) => {
+    setDid(metric);
+    setSort(metric ? { key: 'did', desc: true } : { key: firstSort, desc: FIRST_DESC[firstSort] });
+    restart();
+  };
+  const seeAll = (metric: string) => {
+    setFilter('all');
+    setType(null);
+    setQuery('');
+    setView('list');
+    pickDid(metric);
+    top.current?.scrollIntoView({ block: 'start' });
   };
   const pickSort = (key: SortKey) => {
     setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: FIRST_DESC[key] }));
@@ -174,187 +231,287 @@ export default function MembersDirectory({
   };
   const clear = () => {
     setQuery('');
-    pickFilter('all');
+    setFilter('all');
+    setType(null);
+    pickDid(null);
   };
 
-  // The one row link, whichever view draws it: a profile, or the side panel for a name not on Anvil.
-  const open = (p: RosterPlayer, className: string, children: React.ReactNode) =>
+  // A row is a link to the profile that opens the panel instead, so a new tab still works. A name not on
+  // Anvil has no profile worth opening: a button.
+  const open: RowProps['open'] = (p, className, children) =>
     p.notOnAnvil && !p.mine ? (
-      <button key={p.id} type="button" className={`${className} w-full text-left`} onClick={() => openPanel(p.rsn)}>
+      <button key={p.id} type="button" className={className} onClick={() => openPanel(p)}>
         {children}
       </button>
     ) : (
-      <ClanLink key={p.id} href={`/members/${encodeURIComponent(p.rsn)}`} className={className}>
+      <ClanLink
+        key={p.id}
+        href={`/members/${encodeURIComponent(p.rsn)}`}
+        prefetch={false}
+        className={className}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          openPanel(p);
+        }}
+      >
         {children}
       </ClanLink>
     );
-  // Marked only where it tells people apart: a list with names not on Anvil on it.
-  const row = { open, looks: supporterLooks, boosters, ranks, stats, markOnAnvil: counts.notOnAnvil > 0 };
+  const row: RowProps = { open, looks: d.supporterLooks, boosters: d.boosters, ranks, stats, week, held, did };
 
   // A filter with nobody behind it is not offered, unless an address already picked it.
-  const filters = ROSTER_FILTERS.filter((f) => f === 'all' || f === filter || (counts[f] > 0 && !(f === 'members' && counts.guests === 0)));
-  const options = filters.map((f) => ({ key: f, label: FILTER_LABEL[f], count: counts[f] }));
+  const filters = VIEWER_FILTERS[viewer].filter(
+    (f) => f === 'all' || f === filter || (counts[f] > 0 && !(f === 'new' && counts.new > heads.all * NEW_AT_MOST)),
+  );
+  const types = useMemo(() => {
+    const n = new Map<AccountType, number>();
+    for (const p of players) if (p.type && p.altOf == null) n.set(p.type, (n.get(p.type) ?? 0) + 1);
+    return ACCOUNT_TYPES.filter((t) => n.has(t)).map((t) => ({ t, n: n.get(t)! }));
+  }, [players]);
+  // Worth asking only where there is more than one kind to tell apart.
+  const askType = type != null || types.some((x) => x.t !== 'normal');
 
-  const sections: { key: string; title: string; icon: string | null; note?: string; count?: number; units: RosterUnit[]; yours?: boolean }[] =
+  const played = (u: RosterUnit[]) => u.filter((x) => statOf(x.player, 'week', stats) != null).length;
+  const strict = filter !== 'all' || !!type || !!did || !!query.trim();
+  const groups: TableGroup[] =
     view === 'rank'
-      ? [
-          ...(you
-            ? [{
-                key: 'you',
-                title: 'You',
-                icon: null,
-                note: you.alts.length > 0 ? `${NUMBER[you.alts.length + 1] ?? you.alts.length + 1} characters, one player` : rankWords(you.player, ranks),
-                units: [you],
-                yours: true,
-              }]
-            : []),
-          ...rankGroups(rest, rankOrder).map((g) => ({
-            key: g.kind === 'guests' ? 'guests*' : g.kind === 'none' ? 'none*' : g.key,
-            title: g.kind === 'guests' ? 'Guests' : g.kind === 'none' ? 'No rank yet' : (ranks[g.key]?.title ?? g.key),
-            icon: g.kind === 'guests' ? GUEST_ICON : g.kind === 'none' ? itemAssetUrl(HAMMER) : (ranks[g.key]?.icon ?? null),
-            note:
-              g.kind === 'guests' ? 'They join in without being in the clan' : g.kind === 'none' ? 'In the clan, but the game has not sent a rank' : undefined,
-            count: g.units.length,
-            units: g.units,
-          })),
-        ]
-      : [];
+      ? rankGroups(units, rankOrder).map((g) => {
+          const key = g.kind === 'guests' ? 'guests*' : g.kind === 'none' ? 'none*' : g.key;
+          const isOpen = folds[key] !== 'shut';
+          const n = played(g.units);
+          const shown = folds[key] === 'full' ? g.units : g.units.slice(0, RANK_CHUNK);
+          return {
+            key,
+            heading: {
+              title: g.kind === 'guests' ? 'Guests' : g.kind === 'none' ? 'No rank yet' : (ranks[g.key]?.title ?? g.key),
+              icon: g.kind === 'guests' ? GUEST_ICON : g.kind === 'none' ? itemAssetUrl(HAMMER) : (ranks[g.key]?.icon ?? null),
+              note: `${n ? n.toLocaleString('en-US') : 'none'} played ${week.over ? 'last week' : 'this week'}`,
+              count: g.units.length,
+              isOpen,
+              onFold: () => setFolds((was) => ({ ...was, [key]: isOpen ? 'shut' : 'open' })),
+            },
+            units: shown,
+            more: g.units.length > shown.length ? { label: `Show all ${g.units.length.toLocaleString('en-US')}`, onClick: () => setFolds((was) => ({ ...was, [key]: 'full' })) } : undefined,
+          };
+        })
+      : [
+          {
+            key: 'all',
+            // Cut short, the list still ends on the viewer, wherever they are.
+            units: cut ? withViewer(units, strict ? null : me) : paged.rows,
+            more: cut ? { label: `Show all ${units.length.toLocaleString('en-US')}`, onClick: () => setWhole(true) } : undefined,
+          },
+        ];
+
+  const didMetric = did ? week.metrics[did] : null;
+  const say = didMetric
+    ? `${units.length.toLocaleString('en-US')} did ${didMetric.label} ${week.over ? 'last week' : 'this week'}, most first.`
+    : filter === 'online'
+      ? 'Playing right now, as the Anvil plugin tells it.'
+      : filter === 'alike'
+        ? `${week.over ? 'Last week' : 'This week'} they did what you did. Good people to ask along.`
+        : filter === 'rivals'
+          ? `The players just above and below you on hours ${week.over ? 'last week' : 'this week'}.`
+          : filter === 'new'
+            ? 'Joined in the last 30 days. Say hello.'
+            : `${me ? 'Pick anyone to see how you compare.' : 'Pick anyone to see their week.'}${held.size ? ` Gold numbers lead ${d.unlisted > 0 ? 'those on Anvil' : 'the clan'}.` : ''}${
+                d.unlisted > 0 ? ` ${d.unlisted.toLocaleString('en-US')} ${d.unlisted === 1 ? 'is' : 'are'} shown only to the clan.` : ''
+              }`;
 
   return (
     <div className="@container">
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label="Who to show" className="flex flex-wrap gap-2 max-sm:hidden">
-          {options.length > 1 &&
-            options.map((o) => (
-              <button
-                key={o.key}
-                type="button"
-                aria-pressed={filter === o.key}
-                onClick={() => pickFilter(o.key)}
-                className={`h-10 whitespace-nowrap rounded-lg border px-3 text-sm transition-colors ${
-                  filter === o.key ? 'border-gold bg-gold/15 text-gold-light' : 'border-card-border hover:border-gold/50'
-                }`}
-              >
-                {o.label} <span className={`ml-0.5 tabular-nums ${filter === o.key ? '' : 'text-text-muted'}`}>{o.count.toLocaleString('en-US')}</span>
-              </button>
-            ))}
-        </div>
-        <div className="relative w-full sm:order-last sm:w-[260px]">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-muted">
-            <circle cx="7" cy="7" r="4.4" />
-            <path d="M10.4 10.4 14 14" />
-          </svg>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_318px]">
+        <WeekRace
+          titles={titles}
+          week={week}
+          players={byId}
+          viewer={viewer}
+          partial={d.unlisted > 0}
+          mine={mine}
+          picked={title}
+          onPick={setTitle}
+          onSee={seeAll}
+          onRecords={() => onTab('records')}
+          onOpen={openPanel}
+          hallHref={d.hallHref}
+          ask={d.ask}
+        />
+        <WeekSide
+          happened={d.happened}
+          left={d.left}
+          analytics={d.analytics}
+          byName={byName}
+          week={week}
+          onOpen={openPanel}
+          onLately={() => onTab('lately')}
+          more={numbers}
+          onMore={() => setNumbers((v) => !v)}
+        />
+      </div>
+      {numbers && (
+        <section id="clan-week" aria-label="The clan’s numbers" className="mt-4 rounded-[14px] border border-card-border bg-card-bg p-4 sm:p-[18px]">
+          <ClanPulse analytics={d.analytics} rosterLog={d.rosterLog} tracked={d.tracked} supporterLooks={d.supporterLooks} heat={heatOf(players, stats.streaks)}>
+            {hiscores && <RosterSources counts={hiscores.counts} />}
+          </ClanPulse>
+        </section>
+      )}
+
+      <div ref={top} className="mt-8 flex scroll-mt-20 flex-wrap items-center gap-x-3.5 gap-y-2.5">
+        <h2 className="display text-[26px] font-semibold">
+          {(heads.all + d.unlisted).toLocaleString('en-US')} {heads.guests > 0 ? 'players' : heads.all + d.unlisted === 1 ? 'member' : 'members'}
+        </h2>
+        <ViewSwitch
+          label="How to lay out the list"
+          value={view}
+          onChange={setView}
+          options={[
+            { key: 'list', label: 'List' },
+            { key: 'rank', label: 'By rank' },
+          ]}
+        />
+        {askType && (
+          <Select
+            value={type ?? ''}
+            onChange={(v) => {
+              setType(isAccountType(v) ? v : null);
+              restart();
+            }}
+            ariaLabel="Account type"
+            className="w-full sm:ml-auto sm:w-[270px] [&>button]:min-h-11"
+            options={[
+              { value: '', label: 'Any account type' },
+              ...types.map(({ t, n }) => {
+                const file = accountTypeBadgeFile(t);
+                return { value: t, label: `${accountTypeLabel(t)}, ${n.toLocaleString('en-US')}`, icon: file ? wikiImageUrl(file) : undefined };
+              }),
+            ]}
+          />
+        )}
+        <div className={`w-full sm:w-[240px] ${askType ? '' : 'sm:ml-auto'}`}>
           <Input
             type="search"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
-              setPage(1);
+              restart();
             }}
-            placeholder={filter === 'all' ? `Search all ${counts.all.toLocaleString('en-US')} players` : `Search ${FILTER_LABEL[filter].toLowerCase()}`}
+            placeholder="Find a player"
             aria-label="Search by name"
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
-            className="h-11 rounded-lg bg-card-bg pl-9 sm:h-10"
+            className="h-11 rounded-lg bg-card-bg"
           />
         </div>
-        {options.length > 1 && (
+      </div>
+
+      {(filters.length > 1 || didMetric) && (
+        <div role="group" aria-label="Who to show" className="mt-3 flex gap-2 overflow-x-auto p-0.5 [scrollbar-width:none]">
+          {filters.length > 1 &&
+            filters.map((f) => (
+              <button
+                key={f}
+                type="button"
+                aria-pressed={filter === f}
+                onClick={() => {
+                  setFilter(f);
+                  restart();
+                }}
+                className={`${chip} ${filter === f ? chipOn : chipOff}`}
+              >
+                {f === 'online' && <span aria-hidden className="size-[9px] rounded-full bg-accent-green-light" />}
+                {FILTER_LABEL[f]} <span className="tabular-nums text-text-muted">{counts[f].toLocaleString('en-US')}</span>
+              </button>
+            ))}
+          {didMetric && (
+            <button type="button" onClick={() => pickDid(null)} aria-label={`Stop showing only ${didMetric.label}`} className={`${chip} ${chipOn}`}>
+              <MetricIcon icon={didMetric.icon} className="size-5" />
+              {didMetric.label}
+              <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden className="size-2.5">
+                <path d="m2 2 8 8M10 2l-8 8" />
+              </svg>
+            </button>
+          )}
+        </div>
+      )}
+      <p className="mb-2.5 mt-3 text-[15px] text-text-muted">{say}</p>
+
+      {units.length === 0 ? (
+        <div className="rounded-[14px] border border-card-border px-5 py-9 text-center text-sm text-text-muted">
+          {players.length === 0 ? (
+            d.unlisted > 0 ? 'Nobody here is on Anvil yet, so only the clan sees who they are.' : 'No members yet. A clan admin loads the list from the Anvil plugin.'
+          ) : (
+            <>
+              No player matches.{' '}
+              <button type="button" onClick={clear} className="font-semibold text-gold-light hover:underline max-sm:min-h-11">
+                Clear search and filters
+              </button>
+            </>
+          )}
+        </div>
+      ) : (
+        <RosterTable groups={groups} columns={columns} sort={sort} onSort={pickSort} row={row} />
+      )}
+      {view === 'list' && !cut && units.length > CUT_FROM && (
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3 text-sm text-text-muted">
+          <span>
+            {paged.from} to {paged.to} of {paged.total.toLocaleString('en-US')}
+          </span>
+          <Pager page={paged.page} pages={paged.pages} onPage={(n) => turn(n, true)} />
           <button
             type="button"
-            onClick={() => setChoosing(true)}
-            aria-haspopup="dialog"
-            className="flex h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-card-border bg-card-bg px-3 text-sm sm:hidden"
+            onClick={() => {
+              restart();
+              top.current?.scrollIntoView({ block: 'start' });
+            }}
+            className="min-h-11 font-semibold text-gold-light hover:underline"
           >
-            <span className="truncate">
-              {FILTER_LABEL[filter]} {counts[filter].toLocaleString('en-US')}
-            </span>
-            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden className="size-3 shrink-0 text-text-muted">
-              <path d="m2.5 4.5 3.5 3.5 3.5-3.5" />
-            </svg>
+            Show fewer
           </button>
-        )}
-        <div className="sm:ml-auto [&_button]:max-sm:min-h-11">
-          <ViewSwitch
-            label="How to lay out the list"
-            value={view}
-            onChange={setView}
-            options={[
-              { key: 'rank', label: 'By rank' },
-              { key: 'list', label: 'List' },
-            ]}
-          />
         </div>
-      </div>
+      )}
+      {allColumns.length > 0 && (
+        <p className="mt-3 text-xs text-text-muted">
+          Weeks run Monday to Sunday, UTC. Numbers come from the latest hiscores check, and only players who have one show one. An arrow is places moved since last week.
+        </p>
+      )}
 
-      <div ref={top} className="scroll-mt-20">
-        {nobody ? (
-          <div className="mt-3.5 rounded-xl border border-card-border px-5 py-9 text-center text-sm text-text-muted">
-            {players.length === 0 ? (
-              'No members yet. A clan admin loads the list from the Anvil plugin.'
-            ) : (
-              <>
-                No player matches.{' '}
-                <button type="button" onClick={clear} className="font-semibold text-gold-light hover:underline max-sm:min-h-11">
-                  Clear search and filters
-                </button>
-              </>
-            )}
-          </div>
-        ) : view === 'rank' ? (
-          sections.map(({ key, ...s }, i) => {
-            // A phone opens on you and the first rank, or on whatever a search found.
-            const first = !phone || i < 2 || !!query.trim();
-            return (
-              <RankSection
-                key={key}
-                {...s}
-                row={row}
-                isOpen={folds[key] ? folds[key] !== 'shut' : first}
-                // Until the browser says how wide it is, the first paint folds by CSS alone.
-                foldOnPhone={!folds[key] && i >= 2 && !query.trim()}
-                limit={folds[key] === 'full' ? Infinity : RANK_CHUNK}
-                onFold={(f) => setFolds((was) => ({ ...was, [key]: f }))}
-              />
-            );
-          })
-        ) : (
-          <>
-            <div className="mb-2.5 mt-4 flex items-center justify-between gap-5 text-sm text-text-muted">
-              <p>
-                <b className="font-semibold text-foreground">
-                  {you ? 'You, then ' : ''}
-                  {paged.total > 0 ? `${paged.from} to ${paged.to} of ${paged.total.toLocaleString('en-US')}` : 'nobody else'}.
-                </b>{' '}
-                {FILTER_NOTE[filter]}
-              </p>
-              <Pager page={paged.page} pages={paged.pages} onPage={(n) => turn(n)} className="max-sm:hidden" />
-            </div>
-            <RosterTable you={you} units={paged.rows} columns={columns} sort={sort} onSort={pickSort} row={row} />
-            <Pager page={paged.page} pages={paged.pages} onPage={(n) => turn(n, true)} className="mt-4 justify-center" />
-            {columns.length > 0 && (
-              <p className="mt-3 text-xs text-text-muted">
-                Numbers come from the latest hiscores check, and only players who have one show one.
-                {columns.includes('week') && ' 7 days is efficient hours gained this week, and an arrow is places moved since last week.'}
-                {columns.includes('streak') && ' A streak is weeks in a row with 3 or more active days.'}
-              </p>
-            )}
-          </>
-        )}
-      </div>
-
-      {choosing && <WhoSheet options={options} value={filter} onPick={pickFilter} onClose={() => setChoosing(false)} />}
-      {picked && hiscores && <NotOnAnvilPanel key={picked.seatId} member={picked} view={hiscores} onClose={closePanel} />}
+      {picked && (
+        <PlayerSheet
+          key={picked.id}
+          player={picked}
+          me={viewer === 'outsider' ? null : me}
+          rankTitle={picked.isGuest ? null : (ranks[normalizeRank(picked.rank) ?? '']?.title ?? null)}
+          week={week}
+          stats={stats}
+          held={held.get(picked.id) ?? []}
+          among={d.unlisted > 0 ? 'of those on Anvil' : 'in the clan'}
+          hiscores={hiscores}
+          onClose={closePanel}
+        />
+      )}
     </div>
   );
 }
 
+const chip = 'inline-flex min-h-11 shrink-0 items-center gap-[7px] whitespace-nowrap rounded-lg border px-3 text-sm transition-colors sm:min-h-[42px]';
+const chipOn = 'border-gold bg-[#33280f] text-gold-light';
+const chipOff = 'border-card-border hover:border-gold/50';
+
 const HAMMER = 2347;
 const GUEST_ICON = `${WIKI_ASSET_PREFIX}Clan_icon_-_Guest.png`;
-const NUMBER: Record<number, string> = { 2: 'Two', 3: 'Three', 4: 'Four', 5: 'Five' };
 
-function rankWords(p: RosterPlayer, ranks: RankLooks): string {
-  if (p.isGuest) return 'Guest';
-  const look = ranks[normalizeRank(p.rank) ?? ''];
-  return look?.title ?? 'No clan rank yet';
+/** The first few, and the viewer's own entry after them when it is not already there. */
+function withViewer(units: RosterUnit[], me: RosterPlayer | null): RosterUnit[] {
+  const first = units.slice(0, FIRST_ROWS);
+  const own = me && units.find((u) => u.player.id === me.id);
+  return own && !first.includes(own) ? [...first, own] : first;
+}
+
+/** Clan heat from the streaks the page already has: the share of members (not guests) on a weekly streak. */
+function heatOf(players: RosterPlayer[], streaks: Record<string, number>): number {
+  const members = players.filter((p) => !p.isGuest && p.altOf == null);
+  const on = members.filter((p) => (streaks[p.rsn] ?? 0) > 0).length;
+  return members.length ? Math.round((on / members.length) * 100) : 0;
 }

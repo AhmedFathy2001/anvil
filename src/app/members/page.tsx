@@ -1,14 +1,23 @@
+import { eq } from 'drizzle-orm';
+import { db } from '@/db';
+import { clans } from '@/db/schema';
 import { getWeekLuck } from '@/lib/weekLuck';
 import type { Metadata } from 'next';
-import { hiddenNamesForViewer, viewerIsClanInsider } from '@/lib/clanInsider';
+import { clanViewer, hiddenNamesForViewer } from '@/lib/clanInsider';
 import { memberSource, sourceCounts, type HiscoresRosterView } from '@/lib/hiscoresMembers';
 import { hiscoresSwitches, notOnAnvilDetails } from '@/lib/hiscoresMembersDb';
 import { atLeast } from '@/lib/clanRoles';
 import { absoluteUrl, clanCanonicalPath } from '@/lib/seo';
 import { itemAssetUrl } from '@/lib/assetUrls';
-import type { MemberListRow } from '@/lib/memberProfile';
+import type { MemberListRow, RosterEvent } from '@/lib/memberProfile';
+import type { Moment } from '@/lib/clanMomentsRules';
 import { isHiddenName, withoutHiddenKeys, withoutHiddenNames, withoutHiddenRows } from '@/lib/rosterVisibility';
-import { filterCounts, weekChanges, weekLine, type RosterPlayer } from '@/lib/memberRoster';
+import { isAccountType } from '@/lib/accountType';
+import { clanMoments } from '@/lib/clanMoments';
+import { inGameNow } from '@/lib/clanHomeData';
+import { headcounts, type RosterPlayer } from '@/lib/memberRoster';
+import { HOURS, justHappened, type Happening, type TitleTaken, type WeekMetric } from '@/lib/memberWeek';
+import { clanHoursRecord, memberWeek, monthOfMoves } from '@/lib/memberWeekDb';
 import { rosterPeople } from '@/lib/memberRosterDb';
 import { clanRankIcon, clanRankTitle } from '@/lib/clanRankIcons';
 import { clanStreaks } from '@/lib/activityStreaks';
@@ -62,7 +71,7 @@ export async function generateMetadata(): Promise<Metadata> {
 // Roster and stats both move on the sweep, so there's nothing worth caching between requests.
 export const dynamic = 'force-dynamic';
 
-/** Roster events read for the week strip and its list. */
+/** Roster events read for the clan's numbers and "Just happened". */
 const ROSTER_LOG = 20;
 
 /** Rows the Lately tab shows per page, a collapsed run counting as one. */
@@ -85,13 +94,15 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   await creatorPublicAway('/members', clan);
   // A visitor from outside the clan is not shown the characters of a platform-banned owner
   // (lib/rosterVisibility). Counts and clan totals below still come from the whole roster.
-  const hidden = await hiddenNamesForViewer(clan.id);
+  const session = await verifyUser();
+  const viewer = await clanViewer(clan.id, session);
+  const insider = viewer !== 'outsider';
+  const hidden = await hiddenNamesForViewer(clan.id, insider);
   // "Hide guests from the Members page" (members_hide_guests): the clan lists its members only.
   // Dropped at the source, so the roster, its counts, the podium and the totals all agree, and no
   // guest row reaches the page's payload for anyone.
   const hideGuests = (await getSetting(clan.id, 'members_hide_guests')) === '1';
   const allMembers = (await listMembers(clan.id)).filter((m) => !hideGuests || !m.isGuest);
-  const [session, insider] = await Promise.all([verifyUser(), viewerIsClanInsider(clan.id)]);
   // One player's characters are one entry: which seats are somebody's second character, as far as this
   // viewer may know (lib/memberRosterDb), and the picture each wears.
   const people = await rosterPeople(allMembers, { insider, playerId: session?.playerId ?? null });
@@ -99,6 +110,12 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   // only the clan's own people get them, marked by where their numbers come from.
   const hiscores = insider ? await hiscoresRosterFor(clan, withoutHiddenRows(allMembers, hidden), new Set(people.alts.keys())) : null;
   const members = withoutHiddenRows(hiscores?.members ?? allMembers, hidden);
+  // Who is in game is the clan's to see, guests included; who came and went in the last month, its members'.
+  const [online, moves] = await Promise.all([
+    insider ? inGameNow(clan.id).then((n) => new Set(n)).catch(() => new Set<string>()) : new Set<string>(),
+    viewer === 'member' ? monthOfMoves(clan.id).catch(() => null) : null,
+  ]);
+  const joined = new Set(moves?.joined);
   // What the browser gets of each: what a player is shown. No status, no last seen, no person id.
   const players: RosterPlayer[] = members.map((m) => {
     const alt = people.alts.get(m.id);
@@ -116,11 +133,14 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       ...(alt ? { altOf: alt.of, altWords: alt.words } : {}),
       ...(people.mine.has(m.id) ? { mine: true as const } : {}),
       ...((hiscores?.view.bySeat[m.id]?.source ?? 'anvil') !== 'anvil' ? { notOnAnvil: true as const } : {}),
+      ...(isAccountType(m.accountType) ? { type: m.accountType } : {}),
+      ...(online.has(m.rsn) ? { online: true as const } : {}),
+      ...(joined.has(m.id) ? { isNew: true as const } : {}),
     };
   });
   // Head counts describe the whole roster (a number is not a name), so they can run past the list.
-  const counted = filterCounts(allMembers.map((m) => ({ isGuest: m.isGuest, altOf: people.alts.get(m.id)?.of })));
-  const unlisted = counted.all - filterCounts(players).all;
+  const counted = headcounts(allMembers.map((m) => ({ isGuest: m.isGuest, altOf: people.alts.get(m.id)?.of })));
+  const unlisted = counted.all - headcounts(players).all;
   // Guests are listed but not counted, unless this clan says otherwise — see getClanAnalytics.
   // Hidden guests are never counted: a total that includes people the page won't show can't be checked.
   const countGuests = !hideGuests && (await getSetting(clan.id, 'members_count_guests')) === '1';
@@ -142,21 +162,20 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       return k ? [[k, { title: clanRankTitle(m.rank!), icon: clanRankIcon(m.rank) }]] : [];
     }),
   );
+  // Whether a stranger can be asked in: the clan's own recruiting switch.
+  // clan-scope: this clan -- its own row, by id.
+  const recruiting = viewer === 'outsider' && !!(await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { recruiting: true } }))?.recruiting;
   // Analytics reuses the list rather than re-querying it, so the whole page is a handful of
   // statements. The activity read is its own query, but a narrow one — two columns off the roster,
   // where the alternative was every member's full hiscores snapshot.
-  const [analytics, rosterLog, activities, movement, luck, moments, supporterLooks, boosters, streaks] = await Promise.all([
+  const [analytics, rosterLog, activities, movement, luck, moments, supporterLooks, boosters, streaks, recordRows, hoursRecord, wall, clanName] = await Promise.all([
     getClanAnalytics(allMembers, { countGuests }).then((a) => ({
       ...withoutHiddenNames(a, hidden),
       // A single name rather than a row, so the walk above leaves it: held back here.
       allTimeLeader: isHiddenName(hidden, a.allTimeLeader?.rsn) ? null : a.allTimeLeader,
-      // Whoever is next is not the leader, so a hidden one leaves the line without a name.
-      leader: a.topWeek[0] && !isHiddenName(hidden, a.topWeek[0].rsn) ? a.topWeek[0] : null,
     })),
-    getRosterLog(clan.id, ROSTER_LOG).then((rows) => ({
-      rows: withoutHiddenRows(rows, hidden),
-      week: weekChanges(rows, ROSTER_LOG),
-    })),
+    // Leaving is the members' to know: a guest or a stranger is not shown who did.
+    getRosterLog(clan.id, ROSTER_LOG).then((rows) => withoutHiddenRows(rows, hidden).filter((e) => viewer === 'member' || e.type !== 'left')),
     getClanActivityAnalytics(clan.id, { countGuests }).then((a) => withoutHiddenNames(a, hidden)),
     getRosterMovement(members),
     // All time, and the last seven days (lib/weekLuck) under the same hidden-name rule.
@@ -181,13 +200,24 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
     clanStreaks(clan.id)
       .then((h) => withoutHiddenKeys(Object.fromEntries([...h.byRsn].filter(([, s]) => s.weeks > 0).map(([rsn, s]) => [rsn, s.weeks])), hidden))
       .catch(() => ({}) as Record<string, number>),
+    Promise.all(RECORD_PERIODS.map((p) => getClanRecordHolders(clan.id, p))).then((r) => withoutHiddenRows(r.flat(), hidden)),
+    // Held back whole when its holder is: the next best week is not the record.
+    clanHoursRecord(clan.id).then((r) => (r && !isHiddenName(hidden, r.rsn) ? r : null)).catch(() => null),
+    clanMoments(clan.id).then((m) => withoutHiddenRows(m, hidden)).catch(() => []),
+    getClanDisplayName(clan.id, clan.name),
   ]);
-  // Only those who moved: a quiet member's row is seven zeros nobody prints.
+  // This week's titles (lib/memberWeek), over the people this viewer is shown and nobody else.
+  const week = await memberWeek(members, { countGuests, records: recordRows.filter((r) => r.period === 'week'), hoursRecord });
+  // Only those who played or moved: a quiet member's row is zeros nobody prints.
   const moved = Object.fromEntries(
-    Object.entries(movement).flatMap(([id, m]) => (m.week > 0 || m.delta !== 0 ? [[id, { spark: m.spark, week: m.week, delta: m.delta }]] : [])),
+    members.flatMap((m) => {
+      const [hours, delta] = [week.hours[m.id] ?? 0, movement[m.id]?.delta ?? 0];
+      return hours > 0 || delta !== 0 ? [[m.id, { week: hours, delta }]] : [];
+    }),
   );
-  const recordHolders = withoutHiddenRows((await Promise.all(RECORD_PERIODS.map((p) => getClanRecordHolders(clan.id, p)))).flat(), hidden)
+  const recordHolders = recordRows
     .map((h) => ({ ...h, href: `/members/${encodeURIComponent(h.rsn)}` }));
+  const happened = justHappened([...wallItems(wall), ...rosterItems(rosterLog, rankOrder)], takenItem(week.taken, week.metrics));
   // GZ / Sad / Sit under each: counts for anyone, who gave them (and a press) for a clanmate.
   const latelyRows = moments.slice(0, LATELY_PAGE);
   const latelyLast = latelyRows[latelyRows.length - 1];
@@ -207,26 +237,34 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
 
   return (
     <main>
-      <header className="mb-4 sm:mb-5">
+      <header className="mb-3">
         <h1 className="display display-lg text-[32px] font-semibold leading-tight sm:text-[40px]">Members</h1>
-        <p className="mt-1 text-[15px] text-text-muted">
-          {headcount(counted.members, counted.guests)} Pick anyone to see their skills, bosses and collection log.
-          {unlisted > 0 && ` ${unlisted.toLocaleString('en-US')} ${unlisted === 1 ? 'is' : 'are'} shown only to the clan.`}
-        </p>
       </header>
 
       <MembersTabs
         initialTab={requestedTab}
-        players={players}
-        stats={{ movement: moved, streaks }}
-        ranks={ranks}
-        rankOrder={rankOrder}
-        week={{ line: weekLine({ leader: analytics.leader, active: analytics.activeThisWeek, ...rosterLog.week }), analytics, rosterLog: rosterLog.rows, tracked: counted.all }}
         activities={activities}
         luck={luck}
-        supporterLooks={supporterLooks}
-        boosters={boosters}
-        hiscores={hiscores?.view}
+        roster={{
+          players,
+          stats: { movement: moved, streaks },
+          week,
+          viewer,
+          countGuests,
+          unlisted,
+          ranks,
+          rankOrder,
+          happened,
+          left: moves?.left ?? null,
+          analytics,
+          rosterLog,
+          tracked: counted.all,
+          supporterLooks,
+          boosters,
+          hiscores: hiscores?.view,
+          hallHref: `/leaderboard?from=${encodeURIComponent(clan.slug)}`,
+          ask: viewer === 'outsider' && recruiting ? { clanName: clanName || clan.name, href: `/clans?ask=${encodeURIComponent(clan.slug)}` } : null,
+        }}
         records={
           <div className="border border-card-border rounded-xl bg-card-bg p-4">
             <p className="text-sm text-text-muted mb-3">Who holds the clan&apos;s biggest day, week, month and year for each skill and boss. Counted from when Anvil started tracking records.</p>
@@ -254,10 +292,40 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   );
 }
 
-/** "65 members and 10 guests." */
-function headcount(members: number, guests: number): string {
-  const say = (n: number, one: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
-  return `${say(members, 'member')}${guests > 0 ? ` and ${say(guests, 'guest')}` : ''}.`;
+const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** The wall's moments (lib/clanMoments) as "Just happened" says them. */
+function wallItems(wall: Moment[]): Happening[] {
+  return wall.map((m) => ({ rsn: m.rsn, text: m.tag === 'Pet' || m.tag === 'New log slot' ? `Got ${m.text}` : sentence(m.text), icon: m.iconUrl, at: m.at }));
+}
+
+/** Arrivals, those of one day as one line, and promotions. Leaving and demotions are not news here. */
+function rosterItems(log: RosterEvent[], rankOrder: string[]): Happening[] {
+  const arrivals = new Map<string, RosterEvent[]>();
+  const out: Happening[] = [];
+  const seniority = (rank: string) => {
+    const i = rankOrder.indexOf(normalizeRank(rank) ?? '');
+    return i === -1 ? Infinity : i;
+  };
+  for (const e of log) {
+    if (e.type === 'joined') arrivals.set(e.at.slice(0, 10), [...(arrivals.get(e.at.slice(0, 10)) ?? []), e]);
+    if (e.type === 'returned') out.push({ rsn: e.rsn, text: 'Came back to the clan', icon: null, at: e.at });
+    if (e.type === 'rank_changed') {
+      const [was, now] = (e.detail ?? '').split(' → ');
+      if (was && now && seniority(now) < seniority(was)) out.push({ rsn: e.rsn, text: `Promoted to ${clanRankTitle(now)}`, icon: clanRankIcon(now), at: e.at });
+    }
+  }
+  for (const [, day] of arrivals) {
+    const others = day.length - 1;
+    out.push({ rsn: day[0].rsn, text: others ? `Joined with ${others.toLocaleString('en-US')} ${others === 1 ? 'other' : 'others'}` : 'Joined the clan', icon: null, at: day[0].at });
+  }
+  return out;
+}
+
+function takenItem(t: TitleTaken | null, metrics: Record<string, WeekMetric>): Happening | null {
+  if (!t) return null;
+  const what = t.metric === HOURS ? 'most hours this week' : metrics[t.metric]?.label;
+  return what ? { rsn: t.by, text: `Took ${what} from ${t.from}`, icon: metrics[t.metric]?.icon ?? null, at: t.day } : null;
 }
 
 /**

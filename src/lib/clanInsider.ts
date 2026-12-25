@@ -9,6 +9,7 @@ import { verifyUser } from '@/lib/auth';
 import { ownerNotBanned } from '@/lib/bannedPeople';
 import { clanGrant } from '@/lib/clanGrants';
 import { viewerMemberIds } from '@/lib/competitionView';
+import type { Viewer } from '@/lib/memberRoster';
 import { hiddenNameSet } from '@/lib/rosterVisibility';
 import { isErasedStandIn } from '@/lib/erasedCharacters';
 import { outsiderMayName } from '@/lib/hiscoresMembers';
@@ -32,6 +33,25 @@ export async function isClanInsider(clanId: number, viewer: { playerId: number |
   // clan-scope: global -- a platform role is not a clan's.
   const row = await db.query.users.findFirst({ where: eq(users.id, viewer.userId), columns: { platformRole: true } });
   return !!row?.platformRole && row.platformRole !== 'none';
+}
+
+/**
+ * The same viewer, told apart: a member (or the clan's or the platform's staff), a guest, or anybody
+ * else. Everyone but an outsider is an insider by isClanInsider's rule.
+ */
+export async function clanViewer(clanId: number, viewer: { playerId: number | null; userId: number | null } | null): Promise<Viewer> {
+  if (!(await isClanInsider(clanId, viewer))) return 'outsider';
+  const kinds =
+    viewer!.playerId == null
+      ? []
+      : await db
+          .select({ kind: clanMemberships.kind })
+          .from(clanMemberships)
+          .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
+          .where(and(eq(clanMemberships.clanId, clanId), eq(accounts.playerId, viewer!.playerId), isNull(clanMemberships.leftAt), clanSeat()));
+  if (kinds.length === 0 || kinds.some((k) => k.kind === 'member')) return 'member';
+  // Only guest seats: still a member's view for someone who helps run the clan.
+  return (await isClanInsider(clanId, { playerId: null, userId: viewer!.userId })) ? 'member' : 'guest';
 }
 
 /** Every live-seated character of this clan whose owner is banned from the platform, as name keys. */

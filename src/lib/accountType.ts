@@ -53,3 +53,20 @@ export function accountTypeLabel(v: string | null | undefined): string | null {
 export function accountTypeBadge(v: string | null | undefined): string | null {
   return isAccountType(v) && SHORT[v] ? SHORT[v] : null;
 }
+
+/** The badge the game draws before the name in chat, as its wiki file. A regular account has none. */
+const BADGE_FILE: Record<AccountType, string | null> = {
+  normal: null,
+  ironman: 'Ironman_chat_badge.png',
+  ultimate: 'Ultimate_ironman_chat_badge.png',
+  hardcore: 'Hardcore_ironman_chat_badge.png',
+  group: 'Group_ironman_chat_badge.png',
+  hardcore_group: 'Hardcore_group_ironman_chat_badge.png',
+  unranked_group: 'Unranked_group_ironman_chat_badge.png',
+};
+
+export const ACCOUNT_BADGE_FILES = Object.values(BADGE_FILE).filter((f) => f != null);
+
+export function accountTypeBadgeFile(v: string | null | undefined): string | null {
+  return isAccountType(v) ? BADGE_FILE[v] : null;
+}

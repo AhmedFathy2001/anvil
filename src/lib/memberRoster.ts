@@ -2,6 +2,7 @@
 // the table sorts and pages. Pure, so it runs in the browser on the list the page already sent, and is
 // tested without one (tests/member-roster.test.ts).
 
+import type { AccountType } from '@/lib/accountType';
 import type { RosterMovement } from '@/lib/memberProfile';
 import { type MemberSortKey, sortMembers } from '@/lib/memberSort';
 import { normalizeRank } from '@/lib/rankRules';
@@ -27,9 +28,16 @@ export interface RosterPlayer {
   mine?: true;
   /** The clan's own people only: a roster name nobody has claimed yet (lib/hiscoresMembers). */
   notOnAnvil?: true;
+  /** Their game mode as the game itself reported it; missing when nothing has. */
+  type?: AccountType;
+  /** In game right now. The clan's own people only. */
+  online?: true;
+  /** Joined in the last 30 days. Members only. */
+  isNew?: true;
 }
 
-export type Movement = Pick<RosterMovement, 'spark' | 'week' | 'delta'>;
+/** Hours this week (Monday on, lib/memberWeek), and places moved since last week. */
+export type Movement = Pick<RosterMovement, 'week' | 'delta'>;
 
 export interface RosterStats {
   movement: Record<number, Movement>;
@@ -78,31 +86,32 @@ export function linkAlts(rows: CharacterOwner[]): Map<number, { of: number; word
 
 // ── Who to show ─────────────────────────────────────────────────────────────────────────────────
 
-export const ROSTER_FILTERS = ['all', 'members', 'guests', 'notOnAnvil', 'alts'] as const;
+export const ROSTER_FILTERS = ['all', 'online', 'alike', 'rivals', 'new'] as const;
 export type RosterFilter = (typeof ROSTER_FILTERS)[number];
 
 export const FILTER_LABEL: Record<RosterFilter, string> = {
   all: 'Everyone',
-  members: 'Members',
-  guests: 'Guests',
-  notOnAnvil: 'Not on Anvil',
-  alts: 'Alts',
+  online: 'In game now',
+  alike: 'Plays like you',
+  rivals: 'Your rivals',
+  new: 'New faces',
 };
 
-type Who = Pick<RosterPlayer, 'altOf' | 'isGuest' | 'notOnAnvil'>;
+/** Who is looking: a member, a guest of the clan, or anybody else. */
+export type Viewer = 'member' | 'guest' | 'outsider';
 
-export function inFilter(p: Who, filter: RosterFilter): boolean {
-  if (filter === 'alts') return p.altOf != null;
-  if (p.altOf != null) return false;
-  if (filter === 'members') return !p.isGuest;
-  if (filter === 'guests') return p.isGuest;
-  if (filter === 'notOnAnvil') return !!p.notOnAnvil;
-  return true;
-}
+/** The filters each viewer is offered. A stranger is not told who is online. */
+export const VIEWER_FILTERS: Record<Viewer, readonly RosterFilter[]> = {
+  member: ROSTER_FILTERS,
+  guest: ['all', 'online', 'alike'],
+  outsider: ['all'],
+};
 
-/** Players behind each filter. An alt is counted under Alts only. */
-export function filterCounts(rows: Who[]): Record<RosterFilter, number> {
-  return Object.fromEntries(ROSTER_FILTERS.map((f) => [f, rows.filter((r) => inFilter(r, f)).length])) as Record<RosterFilter, number>;
+/** Players on the roster, a player's characters counted once. */
+export function headcounts(rows: Pick<RosterPlayer, 'altOf' | 'isGuest'>[]): { all: number; members: number; guests: number } {
+  const heads = rows.filter((r) => r.altOf == null);
+  const guests = heads.filter((r) => r.isGuest).length;
+  return { all: heads.length, members: heads.length - guests, guests };
 }
 
 /** A player as the list draws them: one character, and their others under it. */
@@ -112,29 +121,23 @@ export interface RosterUnit {
 }
 
 /**
- * The players a filter and a search leave. Among Everyone the search reaches alts too: found together
- * with their player they stay under them, found alone they stand alone.
+ * The players a filter and a search leave. `keep` is the filter, null for everyone. A player who
+ * passes keeps the alts that pass too (all of them among everyone); an alt that passes when its player
+ * does not stands alone.
  */
-export function rosterUnits(rows: RosterPlayer[], filter: RosterFilter, query: string): RosterUnit[] {
+export function rosterUnits(rows: RosterPlayer[], keep: ((p: RosterPlayer) => boolean) | null, query: string): RosterUnit[] {
   const q = query.trim().toLowerCase();
-  const hit = (p: RosterPlayer) => !q || p.rsn.toLowerCase().includes(q);
-  if (filter === 'alts') return rows.filter((p) => inFilter(p, 'alts') && hit(p)).map((player) => ({ player, alts: [] }));
+  const hit = (p: RosterPlayer) => (!keep || keep(p)) && (!q || p.rsn.toLowerCase().includes(q));
   const altsOf = new Map<number, RosterPlayer[]>();
   for (const p of rows) if (p.altOf != null) altsOf.set(p.altOf, [...(altsOf.get(p.altOf) ?? []), p]);
   const out: RosterUnit[] = [];
   for (const p of rows) {
-    if (!inFilter(p, filter)) continue;
+    if (p.altOf != null) continue;
     const alts = (altsOf.get(p.id) ?? []).filter(hit);
     if (hit(p)) out.push({ player: p, alts });
     else for (const a of alts) out.push({ player: a, alts: [] });
   }
   return out;
-}
-
-/** The viewer's own entry, lifted out to go first. Not while searching: a search shows what it found. */
-export function viewerFirst(units: RosterUnit[], query: string): { you: RosterUnit | null; rest: RosterUnit[] } {
-  const you = query.trim() ? undefined : units.find((u) => u.player.mine);
-  return you ? { you, rest: units.filter((u) => u !== you) } : { you: null, rest: units };
 }
 
 // ── The table ───────────────────────────────────────────────────────────────────────────────────
@@ -156,8 +159,9 @@ export function statColumns(rows: RosterPlayer[], s: RosterStats): StatKey[] {
   return STAT_KEYS.filter((k) => rows.some((p) => statOf(p, k, s) != null));
 }
 
-/** Most XP first where the clan has readings, else by rank. */
-export function defaultSort(rows: RosterPlayer[]): MemberSortKey {
+/** This week's hours first where anybody has some, then XP where the clan has readings, else by rank. */
+export function defaultSort(rows: RosterPlayer[], s: RosterStats): MemberSortKey {
+  if (rows.some((p) => statOf(p, 'week', s) != null)) return 'week';
   return rows.some((p) => (p.overallXp ?? 0) > 0) ? 'xp' : 'rank';
 }
 
@@ -195,10 +199,11 @@ export function pageButtons(page: number, pages: number): (number | null)[] {
 // ── By rank ─────────────────────────────────────────────────────────────────────────────────────
 
 /** Players a rank shows before "Show all". */
-export const RANK_CHUNK = 12;
+export const RANK_CHUNK = 3;
 
-/** A clan past this many players opens as the list instead. */
-export const LIST_FROM = 150;
+/** Players the list opens with, and how many it takes before it is cut to that. */
+export const FIRST_ROWS = 8;
+export const CUT_FROM = 12;
 
 export interface RankGroup {
   /** The normalised rank, or '' for no rank and '*' for guests. */
@@ -207,7 +212,7 @@ export interface RankGroup {
   units: RosterUnit[];
 }
 
-/** Highest rank first, as the clan list in game; then members without a rank, then guests. Names A to Z. */
+/** Highest rank first, as the clan list in game; then members without a rank, then guests. Each keeps the order it was given. */
 export function rankGroups(units: RosterUnit[], rankOrder: string[]): RankGroup[] {
   const by = new Map<string, RosterUnit[]>();
   for (const u of units) {
@@ -225,7 +230,7 @@ export function rankGroups(units: RosterUnit[], rankOrder: string[]): RankGroup[
     .map(([key, list]) => ({
       key,
       kind: key === '*' ? ('guests' as const) : key === '' ? ('none' as const) : ('rank' as const),
-      units: list.sort((a, b) => a.player.rsn.localeCompare(b.player.rsn)),
+      units: list,
     }));
 }
 
@@ -246,43 +251,4 @@ export function foldsFromParam(raw: string | null): Record<string, Fold> {
     if (fold) out[part.slice(2)] = fold;
   }
   return out;
-}
-
-// ── The week, in a line ─────────────────────────────────────────────────────────────────────────
-
-export interface WeekFacts {
-  /** The week's leader, when this viewer may be told who it is. */
-  leader: { rsn: string; hours: number } | null;
-  active: number;
-  joined: number;
-  left: number;
-  /** The roster log was cut inside the week, so joined and left are at least this many. */
-  atLeast: boolean;
-}
-
-/** Joins and leaves in the seven days before `now`, off the newest roster events. */
-export function weekChanges(log: { type: string; at: string }[], cap: number, now = Date.now()): Pick<WeekFacts, 'joined' | 'left' | 'atLeast'> {
-  const time = (iso: string) => new Date(iso.includes('T') ? iso : `${iso.replace(' ', 'T')}Z`).getTime();
-  const recent = log.filter((e) => now - time(e.at) < 7 * 86_400_000);
-  return {
-    joined: recent.filter((e) => e.type === 'joined' || e.type === 'returned').length,
-    left: recent.filter((e) => e.type === 'left').length,
-    atLeast: log.length >= cap && recent.length === log.length,
-  };
-}
-
-const people = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'player' : 'players'}`;
-
-export function weekLine(w: WeekFacts): { lead: string; rest: string } {
-  const moves = [w.joined ? `${w.joined} joined` : null, w.left ? `${w.left} left` : null].filter(Boolean).join(' and ');
-  const changes = moves ? `${w.atLeast ? 'At least ' : ''}${moves}.` : null;
-  if (w.active === 0) {
-    return changes
-      ? { lead: 'Quiet week.', rest: `No hours gained in the last 7 days. ${changes}` }
-      : { lead: 'Quiet week.', rest: 'No hours gained, joins or leaves in the last 7 days.' };
-  }
-  const active = `${people(w.active)} active in the last 7 days.`;
-  return w.leader
-    ? { lead: `${w.leader.rsn} leads the week with ${w.leader.hours.toFixed(1)} hours.`, rest: [active, changes].filter(Boolean).join(' ') }
-    : { lead: active, rest: changes ?? '' };
 }
