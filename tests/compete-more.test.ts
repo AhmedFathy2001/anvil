@@ -69,3 +69,29 @@ test('a Most drop tile keeps counting past its goal; a pass or fail one stops', 
   assert.equal(Object.keys(buildRuleTable({ trackedDrops: [tile('most')] }).drops ?? {}).length, 1);
   assert.equal(Object.keys(buildRuleTable({ trackedDrops: [tile(null)] }).drops ?? {}).length, 0);
 });
+
+// Most loot: a loot value (total) tile as a contest. Every haul at its sources is a result.
+
+test('Most loot: only a loot value total tile takes it, and only by Most', () => {
+  assert.equal(competeError('valuetotal', 'most'), null);
+  assert.ok(competeError('valuetotal', 'fastest'));
+  assert.ok(competeError('value', 'most'), 'one haul is not a contest');
+  assert.deepEqual(competeUnit({ tileType: 'valuetotal' }), { one: 'gp', many: 'gp' });
+  assert.equal(resultWords('most', 12_500_000, (n) => `${(n / 1e6).toFixed(1)}m`, null, competeUnit({ tileType: 'valuetotal' })), '12.5m gp');
+});
+
+test('Most loot: the plugin rule never fills, and hauls keep crediting past the goal', () => {
+  const board = { eventId: 1, teamId: 2 } as FactBoard;
+  const tile = { tileId: 9, label: 'Most loot', thresholdGp: 1_000_000, mode: 'total', compete: 'most', board };
+  const rule = buildRuleTable({ trackedValues: [tile] } as Parameters<typeof buildRuleTable>[0]).values[0];
+  assert.equal(rule.have, 0);
+  assert.ok(rule.of >= 1_000_000_000);
+  const t: Tracked = { trackedValues: [{ ...tile }] };
+  const out = matchFacts([
+    { k: 'value', src: 'Vorkath', kind: 'npc', gp: 800_000 },
+    { k: 'value', src: 'Vorkath', kind: 'npc', gp: 900_000 },
+  ] as Parameters<typeof matchFacts>[0], t);
+  assert.equal(out.credits.length, 2);
+  assert.ok(out.credits.every((c) => c.compete && !c.completes && c.have < c.of));
+  assert.deepEqual(out.credits.map((c) => c.amount), [800_000, 900_000]);
+});

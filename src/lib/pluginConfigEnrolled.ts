@@ -1569,6 +1569,8 @@ export async function buildEnrolledConfig(args: {
           currentGp: submissionMap[t.id] ?? 0,
           sources,
           completed: completedTileIdSet.has(t.id),
+          // A contest (Most loot, lib/competeMore): keeps counting all event, never completes.
+          ...(t.compete ? { compete: t.compete } : {}),
         };
       }),
 

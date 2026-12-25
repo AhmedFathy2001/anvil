@@ -19,10 +19,14 @@ export interface CompeteUnit {
 
 export const KILLS_UNIT: CompeteUnit = { one: 'kill', many: 'kills' };
 
+/** Loot value (a 'valuetotal' tile): gp hauled, added up. */
+export const GP_UNIT: CompeteUnit = { one: 'gp', many: 'gp' };
+
 /** What a 'most' count is of, for the words ("12 items", "4,200,000 XP"). */
 export function competeUnit(tile: { tileType?: string | null; statType?: string | null; trackedStat?: string | null }): CompeteUnit {
   if (tile.trackedStat && tile.statType === 'skill') return isLevelStat(tile.trackedStat) ? { one: 'level', many: 'levels' } : { one: 'XP', many: 'XP' };
   if (tile.tileType === 'drop' || tile.tileType === 'gain') return { one: 'item', many: 'items' };
+  if (tile.tileType === 'valuetotal') return GP_UNIT;
   return KILLS_UNIT;
 }
 
