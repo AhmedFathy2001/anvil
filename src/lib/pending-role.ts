@@ -29,7 +29,8 @@ export async function applyPendingRole(
   // clan-scope: global -- keyed by a SEAT, and a seat belongs to exactly one clan, so the clan rides along with the id.
   // A clan seat only: an event player's seat never carries a staff role into the clan.
   const member = await findRosterSeat(and(eq(clanRoster.id, clanMemberId), rosterClanSeat()));
-  if (!member?.pendingRole) return false;
+  // Nor does a seat that has ended: somebody removed or banned is not handed authority by linking.
+  if (!member?.pendingRole || member.leftAt) return false;
   const pending = member.pendingRole;
 
   // 'editor' is offered on the roster ("Board builder") but is a capability, not a rank: it was

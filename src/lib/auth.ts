@@ -30,7 +30,7 @@ import { noteNetwork } from '@/lib/integrityNetwork';
 import { notePluginVersion } from '@/lib/pluginSeen';
 import { lastSeenIsFresh } from '@/lib/rosterSync';
 import { labParticipantScope } from '@/lib/lab';
-import { admit } from '@/lib/guestAdmission';
+import { admit, leftAtOnClaim } from '@/lib/guestAdmission';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { getSetting } from '@/lib/settings';
 import { LEAVER_KEY, parseLeaverPolicy, revivesOnPlay } from '@/lib/guestRules';
@@ -1532,6 +1532,9 @@ async function autoLinkOrSuggestOnPlay(
       // ghost (which includes a character somebody just let go of). Either way it lands provisional
       // and reviewable; only a matched hash claims outright.
       const weak = firstUse || !byHash;
+      // On a name alone, somebody this clan banned claims nothing off its roster: ending the seat they
+      // claimed would let them push out a player who has not linked yet.
+      if (weak && (await isBannedFromClan(clanId, claimant))) return;
       const claim = await claimAccountForPerson({
         playerId: claimant,
         rsn,
@@ -1544,13 +1547,15 @@ async function autoLinkOrSuggestOnPlay(
         actorUserId: userId,
       });
       if (!claim.ok) return;
+      // Linking says whose character it is; a place staff ended (or a ban) is not undone by it.
+      const leftAt = await leftAtOnClaim(existing, claimant, nowIso);
       await db
         .update(clanMemberships)
         .set({
           // A roster seat stays the roster's: claiming the account says who owns it, not how they
           // came to be in the clan.
-          source: existing.source === 'admin' || existing.source === 'roster' ? existing.source : 'application',
-          leftAt: existing.source === 'admin' ? existing.leftAt : null,
+          source: leftAt || existing.source === 'admin' || existing.source === 'roster' ? existing.source : 'application',
+          leftAt,
           lastSeenInClan: nowIso,
         })
         .where(eq(clanMemberships.id, existing.id));
@@ -1571,6 +1576,8 @@ async function autoLinkOrSuggestOnPlay(
         actorUserId: userId,
       });
       if (!claim.ok) return;
+      // The character is theirs; a clan they are banned from gives it no seat.
+      if (await isBannedFromClan(clanId, claimant)) return;
       // An event player playing their event: the claim stands, but no guest seat is minted from it.
       const eventSeat = await openEventSeat(clanId, claim.accountId);
       if (eventSeat != null) {
@@ -1862,6 +1869,10 @@ export async function claimAccountForUser(
   if (existing && !alreadyOurs && !autoClaimAllowed(existing, !!byHash)) {
     return { ok: false, reason: 'needs-verification' };
   }
+  // Nor may somebody this clan banned take one of its characters on a name alone.
+  if (existing && !alreadyOurs && !byHash && clanId != null && (await isBannedFromClan(clanId, claimant))) {
+    return { ok: false, reason: 'needs-verification' };
+  }
 
   // Every proven ownership change goes through the same transaction. Besides setting the account,
   // it folds the placeholder person a roster import minted before this Discord login existed.
@@ -1899,17 +1910,21 @@ export async function claimAccountForUser(
   if (eventSeatOnly != null) {
     clanMemberId = eventSeatOnly;
   } else if (seatHere) {
+    const leftAt = await leftAtOnClaim(seatHere, claimant, nowIso);
     await db
       .update(clanMemberships)
       .set({
-        source: seatHere.source === 'admin' ? 'admin' : 'application',
-        // A previously-left ghost that's now linking is treated as returned; admin
-        // removals stay marked-left (a decision we don't override).
-        leftAt: seatHere.source === 'admin' ? seatHere.leftAt : null,
+        source: leftAt || seatHere.source === 'admin' ? seatHere.source : 'application',
+        // A previously-left ghost that's now linking is treated as returned; a seat ended on
+        // purpose, or a ban, stays ended (a decision we don't override).
+        leftAt,
         lastSeenInClan: nowIso,
       })
       .where(eq(clanMemberships.id, seatHere.id));
     clanMemberId = seatHere.id;
+  } else if (await isBannedFromClan(clanId, claimant)) {
+    // The character is theirs; the clan they are banned from gives it no seat.
+    return { ok: true, clanMemberId: null };
   } else {
     // Verification proves account ownership, not clan membership. Seated as a guest; only the
     // in-game roster sync promotes a seat to 'member'.

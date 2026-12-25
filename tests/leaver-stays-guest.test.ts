@@ -222,3 +222,101 @@ test('a clan that asks about each leaver keeps the seat gone until staff decide'
     await settings.setSetting(clanId, 'leaver_policy', 'guest');
   }
 });
+
+test('somebody staff removed stays removed, and their drops stop posting here', async () => {
+  // The clan at its most welcoming: it keeps its leavers as guests and is open to anybody.
+  const settings = await import('../src/lib/settings.ts');
+  const G = await import('../src/lib/guestAdmission.ts');
+  const { socialEmissionClans } = await import('../src/lib/emissionRouting.ts');
+  const { eq: is } = await import('drizzle-orm');
+  await db.update(s.clans).set({ guestPolicy: 'open' }).where(is(s.clans.id, clanId));
+  const [guest] = await db.insert(s.players).values({ displayName: 'former guest' }).returning();
+  await db.insert(s.users).values({ displayName: 'former guest', discordId: 'disc-former', pluginTokenHash: tokenHash('token-former'), playerId: guest.id });
+  const posts = async (id: number) => (await socialEmissionClans(id)).some((c) => c.clanId === clanId);
+  try {
+    for (const source of ['application', 'roster', 'admin']) {
+      const rsn = `FORMER ${source}`.slice(0, 12);
+      const id = await character(guest.id, rsn, { clan: clanId, kind: 'guest', source });
+      assert.equal(await posts(id), true, `${source}: a guest posts`);
+
+      await G.removeSeatByStaff((await seatIn(clanId, rsn)).id);
+      await A.resolvePluginMember(play('afk', rsn, 'token-former'));
+      assert.equal((await G.admit({ clanId, accountId: id, source: 'plugin' })).outcome, 'refused', source);
+      assert.notEqual((await seatIn(clanId, rsn)).leftAt, null, `${source}: still removed after playing`);
+      assert.equal(await posts(id), false, `${source}: posts nothing here`);
+      assert.equal(await G.removedByStaff(clanId, id), true);
+
+      await G.restoreSeatByStaff((await seatIn(clanId, rsn)).id);
+      assert.equal(await posts(id), true, `${source}: staff can put them back`);
+      assert.equal(await G.removedByStaff(clanId, id), false);
+    }
+  } finally {
+    await settings.setSetting(clanId, 'leaver_policy', 'guest');
+    await db.update(s.clans).set({ guestPolicy: 'approval' }).where(is(s.clans.id, clanId));
+  }
+});
+
+test('linking a character staff removed says whose it is, and does not bring the seat back', async () => {
+  const G = await import('../src/lib/guestAdmission.ts');
+  const unlinked = async (rsn: string) => {
+    const [ghost] = await db.insert(s.players).values({ displayName: rsn }).returning();
+    const id = await character(ghost.id, rsn, { clan: clanId, kind: 'guest', source: 'application' });
+    await db.update(s.accounts).set({ claimedAt: null, verifiedAt: null }).where(eq(s.accounts.id, id));
+    return id;
+  };
+  const owner = await db.query.users.findFirst({ where: eq(s.users.discordId, 'disc-stranger') });
+  const claimed = async (id: number) => (await db.query.accounts.findFirst({ where: eq(s.accounts.id, id) }))?.claimedAt != null;
+
+  // By playing with the plugin, and by pressing Add on a detected character.
+  const link: [string, (rsn: string) => Promise<unknown>][] = [
+    ['played', (rsn) => A.resolvePluginMember(play('afk', rsn, 'token-stranger'))],
+    ['added', (rsn) => A.claimAccountForUser(clanId, owner!.id, rsn, rsn.toLowerCase(), null)],
+  ];
+  for (const [how, run] of link) {
+    const kept = `KEPT ${how}`;
+    const gone = `GONE ${how}`;
+    const keptId = await unlinked(kept);
+    const goneId = await unlinked(gone);
+    await db.update(s.clanMemberships).set({ leftAt: new Date().toISOString() }).where(eq(s.clanMemberships.accountId, keptId));
+    await G.removeSeatByStaff((await seatIn(clanId, gone)).id);
+    await run(kept);
+    await run(gone);
+    assert.deepEqual([await claimed(keptId), await claimed(goneId)], [true, true], `${how}: both are linked`);
+    assert.equal((await seatIn(clanId, kept)).leftAt, null, `${how}: a seat that only lapsed comes back`);
+    assert.notEqual((await seatIn(clanId, gone)).leftAt, null, `${how}: a removed one does not`);
+    assert.equal(await G.removedByStaff(clanId, goneId), true);
+  }
+});
+
+test('a banned person gets no seat by linking another character, and an ended seat hands out no role', async () => {
+  const B = await import('../src/lib/clanBans.ts');
+  const { applyPendingRole } = await import('../src/lib/pending-role.ts');
+  const [banned] = await db.insert(s.players).values({ displayName: 'banned one' }).returning();
+  const [login] = await db
+    .insert(s.users)
+    .values({ displayName: 'banned one', discordId: 'disc-barred', pluginTokenHash: tokenHash('token-barred'), playerId: banned.id })
+    .returning();
+  await character(banned.id, 'BANNED MAIN');
+  const owner = await db.query.users.findFirst({ where: eq(s.users.discordId, 'disc-stranger') });
+  assert.equal((await B.banFromClan({ clanId, playerId: banned.id, reason: 'test', byUserId: owner!.id })).ok, true);
+
+  // A name nobody has seen, both ways of linking it.
+  await A.resolvePluginMember(play('afk', 'NEW PLAYED', 'token-barred'));
+  assert.deepEqual(await A.claimAccountForUser(clanId, login.id, 'NEW ADDED', 'new added', null), { ok: true, clanMemberId: null });
+  // Somebody else's unlinked guest: a name alone neither takes the character nor ends its seat.
+  // With the character's own hash it is theirs, and the ban ends the seat.
+  for (const [rsn, hash] of [['LIVE BYNAME', null], ['LIVE BYHASH', '777888999']] as const) {
+    const [ghost] = await db.insert(s.players).values({ displayName: rsn }).returning();
+    const id = await character(ghost.id, rsn, { clan: clanId, kind: 'guest', source: 'application' });
+    await db.update(s.accounts).set({ claimedAt: null, verifiedAt: null, accountHash: hash }).where(eq(s.accounts.id, id));
+    if (!hash) await A.resolvePluginMember(play('afk', rsn, 'token-barred'));
+    const r = await A.claimAccountForUser(clanId, login.id, rsn, rsn.toLowerCase(), hash);
+    const claimedAt = (await db.query.accounts.findFirst({ where: eq(s.accounts.id, id) }))?.claimedAt;
+    assert.deepEqual([r.ok, claimedAt != null, (await seatIn(clanId, rsn)).leftAt != null], hash ? [true, true, true] : [false, false, false], rsn);
+  }
+  for (const rsn of ['NEW PLAYED', 'NEW ADDED']) assert.equal(await seatIn(clanId, rsn), undefined, rsn);
+
+  const ended = await seatIn(clanId, 'LIVE BYHASH');
+  await db.update(s.clanMemberships).set({ pendingRole: 'admin' }).where(eq(s.clanMemberships.id, ended.id));
+  assert.equal(await applyPendingRole(ended.id, login.id, 'plugin'), false);
+});

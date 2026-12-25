@@ -1,3 +1,4 @@
+import { removeSeatByStaff, restoreSeatByStaff } from '@/lib/guestAdmission';
 import { NextResponse } from 'next/server';
 import { loginOf } from '@/lib/roster';
 import { requireClanFromRequest } from '@/lib/clanContext';
@@ -135,7 +136,6 @@ export async function POST(request: Request) {
     .then((r) => r[0] ?? null);
   const ownerPersonId = ownerGrant?.playerId ?? null;
 
-  const nowIso = new Date().toISOString();
   const skipped: { id: number; rsn: string; reason: string }[] = [];
   let applied = 0;
   // Roles applied straight away (already-verified members) vs queued until they claim their RSN —
@@ -197,7 +197,7 @@ export async function POST(request: Request) {
           skipped.push({ id: m.id, rsn: m.rsn, reason: 'already left' });
           break;
         }
-        await db.update(clanMemberships).set({ leftAt: nowIso }).where(eq(clanMemberships.id, m.id));
+        await removeSeatByStaff(m.id);
         applied++;
         break;
       }
@@ -212,7 +212,7 @@ export async function POST(request: Request) {
           skipped.push({ id: m.id, rsn: m.rsn, reason: 'banned from this clan — lift the ban first' });
           break;
         }
-        await db.update(clanMemberships).set({ leftAt: null }).where(eq(clanMemberships.id, m.id));
+        await restoreSeatByStaff(m.id);
         applied++;
         break;
       }

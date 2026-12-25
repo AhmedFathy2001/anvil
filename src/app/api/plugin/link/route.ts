@@ -11,7 +11,8 @@ import { applyPendingRole } from '@/lib/pending-role';
 import { applyRenameToActiveWeeklyParticipants } from '@/lib/weekly';
 import { syncRolesForClanMemberFireAndForget } from '@/lib/discord-roles';
 import { atLeast } from '@/lib/clanRoles';
-import { admit } from '@/lib/guestAdmission';
+import { isBannedFromClan } from '@/lib/clanBans';
+import { admit, leftAtOnClaim } from '@/lib/guestAdmission';
 import { autoClaimAllowed } from '@/lib/auth';
 import { claimAccountForPerson } from '@/lib/accountClaim';
 import { track } from '@/lib/analytics';
@@ -148,6 +149,10 @@ export async function POST(request: Request) {
     }
 
     const claimant = await personOfOrCreate(issuingUser.id);
+    // Somebody this clan banned claims none of its characters on a name alone (lib/auth, the same rule).
+    if (claimingGhost && !matchedByHash && (await isBannedFromClan(existing.clanId, claimant))) {
+      return NextResponse.json({ error: 'A name alone is not enough to link this character. Verify it by XP on your profile.' }, { status: 409 });
+    }
     const claim = await claimAccountForPerson({
       playerId: claimant,
       rsn,
@@ -177,7 +182,7 @@ export async function POST(request: Request) {
         // returned. Admin removals stay marked-left, and so does a seat ended on purpose (`manual`:
         // staff said "not our member", or the person left): nothing automatic puts it back.
         // An event player's seat closes with its event; linking never reopens it.
-        leftAt: existing.source === 'admin' || existing.source === 'manual' || isEventSeat(existing) ? existing.leftAt : null,
+        leftAt: isEventSeat(existing) ? existing.leftAt : await leftAtOnClaim(existing, claimant, nowIso),
         lastSeenInClan: nowIso,
       })
       .where(eq(clanMemberships.id, existing.id));

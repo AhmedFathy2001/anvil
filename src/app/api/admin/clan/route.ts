@@ -1,3 +1,4 @@
+import { restoreSeatByStaff } from '@/lib/guestAdmission';
 import { NextResponse } from 'next/server';
 import { pathOf } from '@/lib/characterState';
 import { verifyAdminOrModerator } from '@/lib/auth';
@@ -188,10 +189,10 @@ export async function POST(request: Request) {
         .set({ rsn, ...link })
         .where(eq(accounts.id, existing.accountId));
     }
+    await restoreSeatByStaff(existing.id);
     await db
       .update(clanMemberships)
       .set({
-        leftAt: null,
         rank: body.rank ?? existing.rank,
         kind: body.isGuest ? 'guest' : 'member',
         notes: body.notes ?? existing.notes,
