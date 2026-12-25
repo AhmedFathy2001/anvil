@@ -770,7 +770,16 @@ export async function unreadNoticeCount(userId: number): Promise<number> {
  * Discord DM to a login, through Anvil's own bot or else the bot of a clan they sit in (a bot can
  * only DM someone it shares a server with). Best effort; the in-site notice is the record.
  */
-export async function discordDm(userId: number, msg: { title: string; description: string }, path = '/settings/characters#claims'): Promise<boolean> {
+export async function discordDm(
+  userId: number,
+  msg: { title: string; description: string },
+  path = '/settings/characters#claims',
+  /**
+   * The message is one clan's business: only Anvil's bot or that clan's own may carry it. Whoever holds
+   * a clan's own bot can read what it sends, so another clan's bot must not.
+   */
+  onlyClanId?: number,
+): Promise<boolean> {
   const user = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { discordId: true, playerId: true } });
   const { isRealDiscordId } = await import('@/lib/anvilDiscordRoles');
   if (!isRealDiscordId(user?.discordId)) return false;
@@ -781,7 +790,10 @@ export async function discordDm(userId: number, msg: { title: string; descriptio
   const tokens = new Set<string>();
   const shared = sharedBotToken();
   if (shared) tokens.add(shared);
-  if (user!.playerId != null) {
+  if (onlyClanId != null) {
+    const bot = await getBotTokenOnly(onlyClanId).catch(() => null);
+    if (bot) tokens.add(bot.token);
+  } else if (user!.playerId != null) {
     // clan-scope: global -- the person's own seats, to find a bot that shares a server with them.
     const seats = await findRosterSeats(and(eq(clanRoster.playerId, user!.playerId), isNull(clanRoster.leftAt)));
     for (const clanId of [...new Set(seats.map((s) => s.clanId))].slice(0, 3)) {

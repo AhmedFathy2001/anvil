@@ -1,3 +1,4 @@
+import { agentListingGuide } from '@/lib/agentListingGuide';
 import { ANVIL_DEFINITION, CLANS_FAQ, FEATURE_PAGES, GENERAL_FAQ, WEEKLY_FAQ } from '@/lib/answers';
 import { recordingOn } from '@/lib/recordingSwitch';
 import { absoluteUrl } from '@/lib/seo';
@@ -36,10 +37,12 @@ export async function GET(): Promise<Response> {
     `- [Team competitions](${absoluteUrl('/guide/team-competitions')}): skill and boss competitions as teams or clan vs clan`,
     `- [Discord](${absoluteUrl('/guide/discord')}): the bot, channels and slash commands`,
     '',
+    ...agentListingGuide(absoluteUrl),
     '## FAQ',
     ...[...GENERAL_FAQ, ...WEEKLY_FAQ, ...CLANS_FAQ].flatMap((f) => [`### ${f.q}`, f.a, '']),
     '## Optional',
     `- [Pricing](${absoluteUrl('/pricing')})`,
+    `- [List my clan](${absoluteUrl('/clans/list')})`,
     `- [Clan directory](${absoluteUrl('/clans')})`,
     `- [Clan leaderboard](${absoluteUrl('/leaderboard')})`,
   ];

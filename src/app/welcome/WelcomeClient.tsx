@@ -287,6 +287,12 @@ export default function WelcomeClient({
                       >
                         Check it isn&rsquo;t already here
                       </ClanLink>
+                      <ClanLink
+                        href="/clans/list"
+                        className="rounded-lg border border-card-border px-4 py-2.5 text-sm transition-colors hover:border-gold/45"
+                      >
+                        Just list it for recruits
+                      </ClanLink>
                     </>
                   ) : (
                     <>
