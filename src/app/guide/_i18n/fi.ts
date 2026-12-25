@@ -430,7 +430,7 @@ const fi: PartialGuideDict = {
         },
         {
           term: 'Käsin',
-          body: 'Admin → **Manage members** → **+ Add Manually** lisää nimiä yksi kerrallaan, esimerkiksi henkilölle, joka on mobiilissa tai virallisella asiakkaalla, joka ei voi ajaa lisäosaa lainkaan.',
+          body: 'Admin → **Manage members** → **Add someone** lisää nimiä yksi kerrallaan, esimerkiksi henkilölle, joka on mobiilissa tai virallisella asiakkaalla, joka ei voi ajaa lisäosaa lainkaan.',
         },
       ],
       note: {
@@ -1264,7 +1264,7 @@ const fi: PartialGuideDict = {
       body: [
         'Klaanijäsenyys tulee yhdestä paikasta: pelinsisäisestä jäsenlistan synkronoinnista. Asenna [Anvilin RuneLite-plugin]({pluginGuide}) _ylläpitäjän_ tilille, avaa pelin klaani-ikkunasi, ja paina sen otsikkopalkin **Anvil**-painiketta. Se työntää todellisen klaanilistanne pelistä sivustolle yhdellä klikkauksella.',
         'Kirjautuminen, hahmon linkittäminen tai lisäosalla pelaaminen ei koskaan lisää ketään rosteriin. Jos lisäosa näkee jonkun pelaavan klaanisi pelin sisäisessä klaanissa ennen kuin rosterissa on hänet, se jättää liittymispyynnön. Muut voivat pyytää paikkaa **Apply**-napilla klaanisi sivulla. Henkilökunta vastaa pyyntöihin kohdassa **Manage members → Joining**. Siellä olevat **Guests**-asetukset päättävät, odottaako ihminen hyväksyntää, saako hän vieraspaikan heti vai eikö hän voi pyytää lainkaan. Tämä on tarkoituksellista: kukaan ei liity klaaniin kirjoittamalla sen nimen. Kokonaiskuva löytyy kohdasta [Your people]({peopleGuide}).',
-        'Voit lisätä jonkun käsin kohdasta **Manage members → + Add Manually**. Voit myös ilmoittaa hänet tapahtumaan hänen puolestaan **Add member** -napilla tapahtuman **Sign-ups**-sivulla, jos hän ei pääse sivustolle.',
+        'Voit lisätä jonkun käsin kohdasta **Manage members → Add someone**. Voit myös ilmoittaa hänet tapahtumaan hänen puolestaan **Add member** -napilla tapahtuman **Sign-ups**-sivulla, jos hän ei pääse sivustolle.',
       ],
     },
 
@@ -3278,7 +3278,7 @@ const fi: PartialGuideDict = {
   people: {
     metaTitle: 'Väkesi: jäsenlista, vieraat ja kuka saa liittyä — Anvil',
     metaDescription:
-      'Mistä Anvil-klaanin jäsenlista tulee, mitä Members, Guests, Roster only, Departed ja Quiet tarkoittavat, miten liittymispyynnöt ja Needs review toimivat, Who can join -kohdan kolme asetusta sekä jonkun poistaminen tai porttikielto.',
+      'Mistä Anvil-klaanin jäsenlista tulee, mitä Members, Guests, No Anvil account, Left ja Quiet tarkoittavat, miten liittymispyynnöt ja Needs review toimivat, Who can join -kohdan kolme asetusta sekä jonkun poistaminen tai porttikielto.',
     eyebrow: 'Anvil · klaanin henkilökunnalle',
     title: 'Väkesi: jäsenlista, vieraat ja kuka saa liittyä',
     dek: 'Kaikki kohdassa Admin → **Manage members** ovat päässeet sinne yhdellä neljästä tavasta: pelin klaanilista nimesi heidät, henkilökunta hyväksyi heidät, klaani päästää kenet tahansa sisään tai joku lisäsi heidät käsin. Tässä kerrotaan, miten kukin toimii, mitä Roster-välilehti kertoo sinulle ja mitä tarkistaa, kun joku on väärässä paikassa.',
@@ -3306,10 +3306,10 @@ const fi: PartialGuideDict = {
     filters: {
       title: 'Roster-välilehden lukeminen',
       intro:
-        'Yläreunan palkki jakaa jäsenlistan osiin **Members**, **Guests** ja **Departed**. Napsauta osaa suodattaaksesi sen mukaan. Sen alla olevat sirut rajaavat listaa lisää:',
+        'Yläreunan palkki jakaa jäsenlistan osiin **Members**, **Guests** ja **Left**. Napsauta osaa suodattaaksesi sen mukaan. Sen alla olevat sirut rajaavat listaa lisää:',
       rows: [
         {
-          term: 'Active',
+          term: 'Members',
           body: 'jäsenet, jotka ovat yhä jäsenlistalla. Vieraat ja lähteneet jäävät pois.',
         },
         {
@@ -3321,11 +3321,11 @@ const fi: PartialGuideDict = {
           body: 'nykyiset vieraspaikat: ihmiset, jotka pelaavat tapahtumissanne mutta eivät ole pelin klaanissanne.',
         },
         {
-          term: 'Roster only',
+          term: 'No Anvil account',
           body: 'nykyiset jäsenet ja vieraat, joiden takana ei vielä ole sivustotiliä. Tavallista kaikille, jotka eivät ole koskaan kirjautuneet Discordilla. He pysyvät jäsenlistalla; he kirjautuvat ja yhdistävät hahmon, kun haluavat ilmoittautua johonkin.',
         },
         {
-          term: 'Departed',
+          term: 'Left',
           body: 'ihmiset, jotka lähtivät pelissä tai jotka henkilökunta poisti. Heidän tuloksensa ja historiansa säilyvät.',
         },
         {
@@ -3334,7 +3334,7 @@ const fi: PartialGuideDict = {
         },
       ],
       outro:
-        'Sarake **Source** kertoo, miten kukin paikka sai alkunsa: **Clan sync**, **Added manually** tai **Applied or self-reported**. **Last played** tulee pluginilta, ei jäsenlistan synkronoinnista.',
+        'Avaa tiedot napsauttamalla nimeä. **How they got here** kertoo, miten kukin paikka sai alkunsa: **Clan sync**, **Added manually** tai **Applied or self-reported**. **Last played** tulee pluginilta, ei jäsenlistan synkronoinnista.',
       note: {
         tag: 'Arvonimi ja rooli ovat eri asioita',
         body: 'Kaksi pudotusvalikkoa sirujen vieressä suodattavat pelin sisäisen arvon ja sivuston roolin mukaan. Arvo on sitä, mitä peli raportoi. Sivuston roolin asettaa ylläpitäjä kohdassa **Staff & roles**, tai se tulee säännöstä kohdassa **Ranks & points** → **Roles from in-game ranks**. Sääntö voi antaa sivuston roolin kaikille tietyssä pelin arvossa, joko automaattisesti tai ehdotuksena, jonka ylläpitäjä hyväksyy. Automaattiset roolit peruutetaan, kun arvo laskee tai henkilö lähtee. Käsin annettuja rooleja sääntö ei koskaan muuta, eikä mikään sääntö tee kenestäkään omistajaa.',
@@ -3393,7 +3393,7 @@ const fi: PartialGuideDict = {
     manual: {
       title: 'Jonkun lisääminen käsin',
       body: [
-        'Roster → **+ Add Manually** lisää yhden hahmon jäsenlistalle. Täytä **RSN**, ja halutessasi **Discord ID** ja **Rank**. Valitse **Add as guest** jollekulle, joka ei ole pelin klaanissanne. Sekä moderaattorit että ylläpitäjät voivat tehdä tämän.',
+        'Roster → **Add someone** lisää yhden hahmon jäsenlistalle. Täytä **RSN**, ja halutessasi **Discord ID** ja **Rank**. Valitse **Add as guest** jollekulle, joka ei ole pelin klaanissanne. Sekä moderaattorit että ylläpitäjät voivat tehdä tämän.',
         'Käytä sitä jollekulle, jota synkronointi ei vielä näe, kuten tulokkaalle, joka liittyi viimeisimmän synkronoinnin jälkeen. Paikka merkitään **Added manually**, ja synkronointi pitää sitä sinun päätöksenäsi: jos myöhemmin poistat käsin lisäämäsi paikan, seuraava synkronointi ei tuo sitä takaisin.',
         'Jäsenlistalle lisääminen ei ilmoita ketään tapahtumaan. Sitä varten avaa tapahtuman **Sign-ups**-välilehti ja käytä painiketta **Add member**. Se on vain ylläpitäjille.',
       ],
@@ -3432,7 +3432,7 @@ const fi: PartialGuideDict = {
       rows: [
         {
           term: 'Joku klaanista puuttuu',
-          body: 'Aja ensin jäsenlistan synkronointi: lista muuttuu vain, kun ylläpitäjä lähettää sen. Tarkista sitten **Departed** siltä varalta, että hänet on poistettu, ja onko hänellä porttikielto; synkronointi ohittaa kaikki, joilla on täällä porttikielto, ja kertoo, kenet se ohitti. Jos klaani on yli tilauksensa ja armonaika on päättynyt, synkronointi lakkaa lisäämästä uusia jäseniä, kunnes päivität tilauksen tai karsit jäsenlistaa.',
+          body: 'Aja ensin jäsenlistan synkronointi: lista muuttuu vain, kun ylläpitäjä lähettää sen. Tarkista sitten **Left** siltä varalta, että hänet on poistettu, ja onko hänellä porttikielto; synkronointi ohittaa kaikki, joilla on täällä porttikielto, ja kertoo, kenet se ohitti. Jos klaani on yli tilauksensa ja armonaika on päättynyt, synkronointi lakkaa lisäämästä uusia jäseniä, kunnes päivität tilauksen tai karsit jäsenlistaa.',
         },
         {
           term: 'Joku näkyy vieraana, vaikka on klaanissa',

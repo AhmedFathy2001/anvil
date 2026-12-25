@@ -8,6 +8,7 @@ import { findOrCreateAccount, findOrCreateSeat, findRosterSeat } from '@/lib/ros
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { normalizeRsn } from '@/lib/auth';
 import { latestClanReportByAccount } from '@/lib/characterReports';
+import { BANNED_RESEAT, isBannedFromClan } from '@/lib/clanBans';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 import { rosterClanSeat } from '@/lib/seatScope';
 import { staffEnteredDiscordLink } from '@/lib/discordLink';
@@ -172,6 +173,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Already in roster', id: existing.id }, { status: 409 });
   }
   if (existing && existing.leftAt) {
+    // Adding by name is another way to re-add a seat: a ban refuses it here too (./[id], ./bulk).
+    if (await isBannedFromClan(clan.id, existing.playerId)) return NextResponse.json({ error: BANNED_RESEAT }, { status: 409 });
     // The character itself is only this clan's to touch while nobody has claimed it.
     if (existing.claimedAt == null) {
       // A Discord id typed here is stored with its source (lib/discordLink); none typed leaves
@@ -198,6 +201,8 @@ export async function POST(request: Request) {
   }
 
   const account = await findOrCreateAccount({ rsn, rsnNormalized });
+  // The ban is on the person, so it covers a character of theirs this clan has never seated.
+  if (await isBannedFromClan(clan.id, account.playerId)) return NextResponse.json({ error: BANNED_RESEAT }, { status: 409 });
   if (discordWrite.write && body.discordId && !account.claimedAt) {
     const link = await staffEnteredDiscordLink({ clanId: clan.id, seatId: null, claimed: false, discordId: body.discordId, actor: user });
     await db.update(accounts).set(link).where(eq(accounts.id, account.id));

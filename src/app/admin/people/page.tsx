@@ -12,9 +12,29 @@ import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { creatorPlayers } from '@/lib/creatorHome';
 import CreatorPlayers from './CreatorPlayers';
 import DeletedAccountBans from './DeletedAccountBans';
+import { and, count, eq, isNull } from 'drizzle-orm';
+import { db } from '@/db';
+import { clanRoster } from '@/db/schema';
+import { getSetting } from '@/lib/settings';
+import { RANK_NUMBERS_KEY, RANK_ORDER_KEY, effectiveRankOrder, parseRankNumbers, parseRankOrder, rankOrderWithNumbers } from '@/lib/rankRules';
 import { deletedAccountClanBans } from '@/lib/deletedAccountBans';
 
 export const dynamic = 'force-dynamic';
+
+/** This clan's ranks, most senior first, as the members list orders them: the Rank column sorts by it. */
+async function rankOrderOf(clanId: number): Promise<string[]> {
+  const [numbers, order, rows] = await Promise.all([
+    getSetting(clanId, RANK_NUMBERS_KEY),
+    getSetting(clanId, RANK_ORDER_KEY),
+    db
+      .select({ rank: clanRoster.rank, count: count() })
+      .from(clanRoster)
+      .where(and(eq(clanRoster.clanId, clanId), eq(clanRoster.kind, 'member'), isNull(clanRoster.leftAt)))
+      .groupBy(clanRoster.rank),
+  ]);
+  const ranks = rows.flatMap((r) => (r.rank ? [{ rank: r.rank, count: Number(r.count) }] : []));
+  return rankOrderWithNumbers(parseRankNumbers(numbers), effectiveRankOrder(parseRankOrder(order), ranks));
+}
 
 export default async function AdminClanPage() {
   const session = await verifyUser();
@@ -45,13 +65,14 @@ export default async function AdminClanPage() {
       </>
     );
   }
+  const rankOrder = await rankOrderOf(clan.id);
   // Join requests live on Joining for a clan (app/admin/people/joining); a creator space keeps them above.
   return (
     <>
       {pending.length > 0 && <PendingCoHostInvites initial={pending} />}
       {compInvites.length > 0 && <CompetitionInvites initial={compInvites} />}
       {/* Only the owner can hand out Admin (Staff & roles' rule), so only they are offered it. */}
-      <ClanRosterClient isAdmin={isAdmin} canGrantAdmin={canGrantRole(session?.role, 'admin')} />
+      <ClanRosterClient isAdmin={isAdmin} canGrantAdmin={canGrantRole(session?.role, 'admin')} rankOrder={rankOrder} />
       <DeletedAccountBans initial={deletedBans} />
     </>
   );

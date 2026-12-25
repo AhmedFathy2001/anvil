@@ -432,7 +432,7 @@ const fr: PartialGuideDict = {
         },
         {
           term: 'À la main',
-          body: 'Admin → **Manage members** → **+ Add Manually** ajoute les noms un par un, pour la personne sur mobile ou sur le client officiel qui ne peut pas du tout faire tourner le plugin.',
+          body: 'Admin → **Manage members** → **Add someone** ajoute les noms un par un, pour la personne sur mobile ou sur le client officiel qui ne peut pas du tout faire tourner le plugin.',
         },
       ],
       note: {
@@ -1267,7 +1267,7 @@ const fr: PartialGuideDict = {
       body: [
         'L’appartenance au clan vient d’un seul endroit : une synchronisation de la liste depuis le jeu. Installez [le plugin RuneLite d’Anvil]({pluginGuide}) sur le compte d’un _admin_, ouvrez la fenêtre de clan en jeu et appuyez sur le bouton **Anvil** de sa barre de titre. Cela pousse votre véritable liste de clan depuis le jeu vers le site en un clic.',
         'Se connecter, lier un personnage ou jouer avec le plugin ne met jamais personne sur la liste de membres. Si le plugin voit quelqu’un jouer dans ton clan en jeu alors que la liste ne le contient pas encore, il crée une demande d’adhésion ; tout autre joueur peut demander avec **Apply** sur la page de ton clan. Le staff répond aux demandes sur **Manage members → Joining**, et les réglages **Guests** là-bas décident si les gens attendent un oui, reçoivent tout de suite une place d’invité ou ne peuvent pas demander. C’est voulu : personne ne rejoint ton clan en tapant son nom. Le tableau complet est dans [Your people]({peopleGuide}).',
-        'Tu peux aussi ajouter quelqu’un à la main depuis **Manage members → + Add Manually**, et l’inscrire à un événement à sa place avec **Add member** sur la page **Sign-ups** de l’événement, quand il ne peut pas accéder au site.',
+        'Tu peux aussi ajouter quelqu’un à la main depuis **Manage members → Add someone**, et l’inscrire à un événement à sa place avec **Add member** sur la page **Sign-ups** de l’événement, quand il ne peut pas accéder au site.',
       ],
     },
 
@@ -3281,7 +3281,7 @@ const fr: PartialGuideDict = {
   people: {
     metaTitle: 'Vos membres : liste, invités et qui peut rejoindre — Anvil',
     metaDescription:
-      'D’où vient la liste des membres d’un clan Anvil, ce que veulent dire Members, Guests, Roster only, Departed et Quiet, comment fonctionnent les demandes d’adhésion et Needs review, les trois réglages de Who can join, et retirer ou bannir quelqu’un.',
+      'D’où vient la liste des membres d’un clan Anvil, ce que veulent dire Members, Guests, No Anvil account, Left et Quiet, comment fonctionnent les demandes d’adhésion et Needs review, les trois réglages de Who can join, et retirer ou bannir quelqu’un.',
     eyebrow: 'Anvil · pour l’équipe du clan',
     title: 'Vos membres : liste, invités et qui peut rejoindre',
     dek: 'Toutes les personnes sous Admin → **Manage members** y sont arrivées de l’une de quatre façons : la liste du clan en jeu les a nommées, le staff les a approuvées, le clan accepte n’importe qui, ou quelqu’un les a ajoutées à la main. Voici comment fonctionne chacune, ce que te dit l’onglet Roster et quoi vérifier quand quelqu’un est au mauvais endroit.',
@@ -3309,10 +3309,10 @@ const fr: PartialGuideDict = {
     filters: {
       title: 'Lire l’onglet Roster',
       intro:
-        'La barre du haut découpe la liste en **Members**, **Guests** et **Departed**. Cliquez sur un segment pour filtrer. Les puces en dessous affinent encore la liste :',
+        'La barre du haut découpe la liste en **Members**, **Guests** et **Left**. Cliquez sur un segment pour filtrer. Les puces en dessous affinent encore la liste :',
       rows: [
         {
-          term: 'Active',
+          term: 'Members',
           body: 'les membres toujours sur la liste. Les invités et les partis en sont exclus.',
         },
         {
@@ -3324,11 +3324,11 @@ const fr: PartialGuideDict = {
           body: 'les places d’invité actuelles : des gens qui jouent vos événements sans être dans votre clan en jeu.',
         },
         {
-          term: 'Roster only',
+          term: 'No Anvil account',
           body: 'les membres et invités actuels qui n’ont pas encore de compte sur le site. C’est normal pour quiconque ne s’est jamais connecté avec Discord. Ils restent sur la liste ; ils se connectent et relient leur personnage le jour où ils veulent s’inscrire à quelque chose.',
         },
         {
-          term: 'Departed',
+          term: 'Left',
           body: 'les gens partis en jeu, ou retirés par le staff. Leurs résultats et leur historique restent.',
         },
         {
@@ -3337,7 +3337,7 @@ const fr: PartialGuideDict = {
         },
       ],
       outro:
-        'La colonne **Source** indique comment chaque place a commencé : **Clan sync**, **Added manually** ou **Applied or self-reported**. **Last played** vient du plugin, pas de la synchronisation de la liste.',
+        'Cliquez sur un nom pour ouvrir ses détails. **How they got here** indique comment chaque place a commencé : **Clan sync**, **Added manually** ou **Applied or self-reported**. **Last played** vient du plugin, pas de la synchronisation de la liste.',
       note: {
         tag: 'Le rang et le rôle sont deux choses différentes',
         body: 'Les deux listes déroulantes à côté des puces filtrent par rang en jeu et par rôle sur le site. Le rang est ce que rapporte le jeu. Le rôle sur le site est défini par un admin sous **Staff & roles**, ou par une règle sous **Ranks & points** → **Roles from in-game ranks**. Une règle peut donner un rôle sur le site à tous ceux d’un rang en jeu, soit automatiquement, soit sous forme de suggestion qu’un admin approuve. Les rôles automatiques sont retirés quand le rang baisse ou quand la personne quitte le clan. Les rôles donnés à la main ne sont jamais modifiés par une règle, et aucune règle ne fait de quiconque le propriétaire.',
@@ -3396,7 +3396,7 @@ const fr: PartialGuideDict = {
     manual: {
       title: 'Ajouter quelqu’un à la main',
       body: [
-        'Roster → **+ Add Manually** met un personnage sur la liste. Remplissez le **RSN**, et si vous voulez son **Discord ID** et son **Rank**. Cochez **Add as guest** pour quelqu’un qui n’est pas dans votre clan en jeu. Les modérateurs comme les admins peuvent le faire.',
+        'Roster → **Add someone** met un personnage sur la liste. Remplissez le **RSN**, et si vous voulez son **Discord ID** et son **Rank**. Cochez **Add as guest** pour quelqu’un qui n’est pas dans votre clan en jeu. Les modérateurs comme les admins peuvent le faire.',
         'Servez-vous-en pour quelqu’un que la synchronisation ne voit pas encore, comme une recrue arrivée après la dernière. La place est marquée **Added manually**, et la synchronisation la traite comme votre décision : si vous retirez plus tard une place ajoutée à la main, la synchronisation suivante ne la remet pas.',
         'Ajouter quelqu’un à la liste ne l’inscrit à aucun événement. Pour cela, ouvrez l’onglet **Sign-ups** de l’événement et utilisez **Add member**. Celui-là est réservé aux admins.',
       ],
@@ -3435,7 +3435,7 @@ const fr: PartialGuideDict = {
       rows: [
         {
           term: 'Quelqu’un du clan manque',
-          body: 'Lancez d’abord une synchronisation : la liste ne change que quand un admin l’envoie. Puis regardez **Departed**, au cas où la personne aurait été retirée, et si elle est bannie ; la synchronisation saute toute personne bannie ici et dit qui elle a sautée. Si le clan dépasse sa formule et que le délai de grâce est fini, une synchronisation n’ajoute plus de nouveaux membres tant que vous ne passez pas à la formule supérieure ou n’allégez pas la liste.',
+          body: 'Lancez d’abord une synchronisation : la liste ne change que quand un admin l’envoie. Puis regardez **Left**, au cas où la personne aurait été retirée, et si elle est bannie ; la synchronisation saute toute personne bannie ici et dit qui elle a sautée. Si le clan dépasse sa formule et que le délai de grâce est fini, une synchronisation n’ajoute plus de nouveaux membres tant que vous ne passez pas à la formule supérieure ou n’allégez pas la liste.',
         },
         {
           term: 'Quelqu’un apparaît comme invité alors qu’il est dans le clan',

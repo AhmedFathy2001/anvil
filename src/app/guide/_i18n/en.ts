@@ -440,7 +440,7 @@ export const en = {
         },
         {
           term: 'By hand',
-          body: 'Admin → **Manage members** → **+ Add Manually** takes names one at a time, for the person on mobile or the official client who cannot run the plugin at all.',
+          body: 'Admin → **Manage members** → **Add someone** takes names one at a time, for the person on mobile or the official client who cannot run the plugin at all.',
         },
       ],
       note: {
@@ -1248,7 +1248,7 @@ export const en = {
       body: [
         'Clan membership comes from one place: an in-game roster sync. Install the [Anvil RuneLite plugin]({pluginGuide}) on an _admin’s_ account, open your in-game clan window, and press the **Anvil** button in its title bar. That pushes your actual in-game clan list to the site in one click.',
         'Signing in, linking a character or playing with the plugin never puts anyone on the roster. If the plugin sees someone playing in your in-game clan before the roster has them, it files a join request; anyone else can ask with **Apply** on your clan page. Staff answer requests on **Manage members → Joining**, and the **Guests** settings there decide whether people wait for a yes, get a guest seat straight away, or cannot ask at all. That’s deliberate: nobody joins your clan by typing its name. The whole picture is in [Your people]({peopleGuide}).',
-        'You can also add someone by hand from **Manage members → + Add Manually**, and sign them up to an event on their behalf with **Add member** on the event’s **Sign-ups** page when they can’t reach the site.',
+        'You can also add someone by hand from **Manage members → Add someone**, and sign them up to an event on their behalf with **Add member** on the event’s **Sign-ups** page when they can’t reach the site.',
       ],
     },
 
@@ -3276,7 +3276,7 @@ export const en = {
   people: {
     metaTitle: 'Your people: roster, guests and who can join — Anvil',
     metaDescription:
-      'Where an Anvil clan’s roster comes from, what Members, Guests, Roster only, Departed and Quiet mean, how join requests and the Joining tab work, the Guests settings, and removing or banning someone.',
+      'Where an Anvil clan’s roster comes from, what Members, Guests, No Anvil account, Left and Quiet mean, how join requests and the Joining tab work, the Guests settings, and removing or banning someone.',
     eyebrow: 'Anvil · for clan staff',
     title: 'Your people: roster, guests and who can join',
     dek: 'Everyone under Admin → **Manage members** got there one of four ways: the in-game clan list named them, staff approved them, the clan lets anyone in, or somebody added them by hand. This is how each one works, what the Roster tab is telling you, and what to check when someone is in the wrong place.',
@@ -3304,10 +3304,10 @@ export const en = {
     filters: {
       title: 'Reading the Roster tab',
       intro:
-        'The bar at the top splits the roster into **Members**, **Guests** and **Departed**. Click a segment to filter by it. The chips under it cut the list further:',
+        'The bar at the top splits the roster into **Members**, **Guests** and **Left**. Click a segment to filter by it. The chips under it cut the list further:',
       rows: [
         {
-          term: 'Active',
+          term: 'Members',
           body: 'members still on the roster. Guests and departed people are left out.',
         },
         {
@@ -3319,11 +3319,11 @@ export const en = {
           body: 'current guest seats: people who play in your events but are not in your in-game clan.',
         },
         {
-          term: 'Roster only',
+          term: 'No Anvil account',
           body: 'current members and guests with no site account behind them yet. Normal for anyone who has never signed in with Discord. They stay on the roster; they sign in and link the character when they want to sign up for something.',
         },
         {
-          term: 'Departed',
+          term: 'Left',
           body: 'people who left in game, or whom staff removed. Their results and history stay.',
         },
         {
@@ -3332,7 +3332,7 @@ export const en = {
         },
       ],
       outro:
-        'The **Source** column says how each seat started: **Clan sync**, **Added manually**, or **Applied or self-reported**. **Last played** comes from the plugin, not from the roster sync.',
+        'Click a name to open their details. **How they got here** says how each seat started: **Clan sync**, **Added manually**, or **Applied or self-reported**. **Last played** comes from the plugin, not from the roster sync.',
       note: {
         tag: 'Rank and role are different things',
         body: 'The two dropdowns beside the chips filter by in-game rank and by site role. The rank is whatever the game reports. The site role is set by an admin under **Staff & roles**, or by a rule under **Ranks & points** → **Roles from in-game ranks**. A rule can give a site role to everyone at an in-game rank, either automatically or as a suggestion an admin approves. Automatic ones are taken back when the rank drops or the person leaves. Roles given by hand are never changed by a rule, and no rule makes anyone owner.',
@@ -3391,7 +3391,7 @@ export const en = {
     manual: {
       title: 'Adding someone by hand',
       body: [
-        'Roster → **+ Add Manually** puts one character on the roster. Fill in the **RSN**, and optionally their **Discord ID** and **Rank**. Tick **Add as guest** for someone who is not in your in-game clan. Moderators and admins can both do this.',
+        'Roster → **Add someone** puts one character on the roster. Fill in the **RSN**, and optionally their **Discord ID** and **Rank**. Tick **Add as guest** for someone who is not in your in-game clan. Moderators and admins can both do this.',
         'Use it for someone the sync cannot see yet, such as a recruit who joined after the last sync. The seat is marked **Added manually**, and the sync treats it as your decision: if you later remove a seat you added by hand, the next sync does not bring it back.',
         'Adding someone to the roster does not sign them up for an event. For that, open the event’s **Sign-ups** tab and use **Add member**. That one is admin-only.',
       ],
@@ -3430,7 +3430,7 @@ export const en = {
       rows: [
         {
           term: 'Someone in the clan is missing',
-          body: 'Run a roster sync first: the list only changes when an admin sends it. Then check **Departed**, in case they were removed, and whether they are banned; the sync skips anyone banned here and reports who it skipped. If the clan is over its plan and the grace period has ended, a sync stops adding new members until you upgrade or trim the roster.',
+          body: 'Run a roster sync first: the list only changes when an admin sends it. Then check **Left**, in case they were removed, and whether they are banned; the sync skips anyone banned here and reports who it skipped. If the clan is over its plan and the grace period has ended, a sync stops adding new members until you upgrade or trim the roster.',
         },
         {
           term: 'Someone shows as a guest but is in the clan',

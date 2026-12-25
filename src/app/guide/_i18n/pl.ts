@@ -430,7 +430,7 @@ const pl: PartialGuideDict = {
         },
         {
           term: 'Ręcznie',
-          body: 'Admin → **Manage members** → **+ Add Manually** dodaje nazwy pojedynczo, dla osoby na telefonie albo w oficjalnym kliencie, która w ogóle nie może uruchomić wtyczki.',
+          body: 'Admin → **Manage members** → **Add someone** dodaje nazwy pojedynczo, dla osoby na telefonie albo w oficjalnym kliencie, która w ogóle nie może uruchomić wtyczki.',
         },
       ],
       note: {
@@ -1262,7 +1262,7 @@ const pl: PartialGuideDict = {
       body: [
         'Członkostwo w klanie bierze się z jednego miejsca: z synchronizacji składu z gry. Zainstaluj [plugin Anvil do RuneLite]({pluginGuide}) na koncie _admina_, otwórz w grze okno klanu i naciśnij przycisk **Anvil** na jego pasku tytułu. To wysyła na stronę twoją prawdziwą listę klanu jednym kliknięciem.',
         'Logowanie, łączenie postaci ani granie z wtyczką nigdy nie dodaje nikogo do listy. Jeśli wtyczka zobaczy, że ktoś gra w Twoim klanie w grze, zanim lista go ma, zakłada prośbę o dołączenie; każdy inny może poprosić przyciskiem **Apply** na stronie klanu. Personel odpowiada na prośby w **Manage members → Joining**, a ustawienia **Guests** tam decydują, czy ludzie czekają na tak, dostają od razu miejsce gościa, czy nie mogą prosić wcale. To świadoma decyzja: nikt nie dołącza do klanu przez wpisanie jego nazwy. Pełny obraz jest w [Your people]({peopleGuide}).',
-        'Kogoś możesz też dodać ręcznie w **Manage members → + Add Manually** i zapisać na wydarzenie w jego imieniu przyciskiem **Add member** na stronie **Sign-ups** wydarzenia, gdy nie może wejść na stronę.',
+        'Kogoś możesz też dodać ręcznie w **Manage members → Add someone** i zapisać na wydarzenie w jego imieniu przyciskiem **Add member** na stronie **Sign-ups** wydarzenia, gdy nie może wejść na stronę.',
       ],
     },
 
@@ -3265,7 +3265,7 @@ const pl: PartialGuideDict = {
   people: {
     metaTitle: 'Twoi ludzie: skład, goście i kto może dołączyć — Anvil',
     metaDescription:
-      'Skąd bierze się skład klanu w Anvil, co znaczą Members, Guests, Roster only, Departed i Quiet, jak działają prośby o dołączenie i Needs review, trzy ustawienia Who can join oraz usuwanie i banowanie.',
+      'Skąd bierze się skład klanu w Anvil, co znaczą Members, Guests, No Anvil account, Left i Quiet, jak działają prośby o dołączenie i Needs review, trzy ustawienia Who can join oraz usuwanie i banowanie.',
     eyebrow: 'Anvil · dla sztabu klanu',
     title: 'Twoi ludzie: skład, goście i kto może dołączyć',
     dek: 'Każdy z Admin → **Manage members** trafił tam jednym z czterech sposobów: lista klanu w grze go wymieniła, personel go zatwierdził, klan wpuszcza każdego albo ktoś dodał go ręcznie. Tu opisano, jak działa każdy z nich, co mówi zakładka Roster i na co uważać, gdy ktoś jest w złym miejscu.',
@@ -3293,10 +3293,10 @@ const pl: PartialGuideDict = {
     filters: {
       title: 'Jak czytać zakładkę Roster',
       intro:
-        'Pasek na górze dzieli skład na **Members**, **Guests** i **Departed**. Kliknij fragment, żeby po nim filtrować. Etykiety pod spodem zawężają listę dalej:',
+        'Pasek na górze dzieli skład na **Members**, **Guests** i **Left**. Kliknij fragment, żeby po nim filtrować. Etykiety pod spodem zawężają listę dalej:',
       rows: [
         {
-          term: 'Active',
+          term: 'Members',
           body: 'członkowie wciąż w składzie. Goście i ci, którzy odeszli, są pominięci.',
         },
         {
@@ -3308,11 +3308,11 @@ const pl: PartialGuideDict = {
           body: 'obecne miejsca gości: ludzie, którzy grają w twoich wydarzeniach, ale nie są w twoim klanie w grze.',
         },
         {
-          term: 'Roster only',
+          term: 'No Anvil account',
           body: 'obecni członkowie i goście, za którymi nie stoi jeszcze konto na stronie. To normalne u każdego, kto nigdy nie zalogował się przez Discorda. Zostają w składzie; logują się i podłączają postać, gdy chcą się na coś zapisać.',
         },
         {
-          term: 'Departed',
+          term: 'Left',
           body: 'ludzie, którzy odeszli w grze albo których usunął sztab. Ich wyniki i historia zostają.',
         },
         {
@@ -3321,7 +3321,7 @@ const pl: PartialGuideDict = {
         },
       ],
       outro:
-        'Kolumna **Source** mówi, jak zaczęło się każde miejsce: **Clan sync**, **Added manually** albo **Applied or self-reported**. **Last played** pochodzi z pluginu, nie z synchronizacji składu.',
+        'Kliknij imię postaci, żeby otworzyć szczegóły. **How they got here** mówi, jak zaczęło się każde miejsce: **Clan sync**, **Added manually** albo **Applied or self-reported**. **Last played** pochodzi z pluginu, nie z synchronizacji składu.',
       note: {
         tag: 'Ranga i rola to dwie różne rzeczy',
         body: 'Dwa menu obok znaczników filtrują według rangi w grze i roli na stronie. Ranga to to, co zgłasza gra. Rolę na stronie ustawia admin w **Staff & roles** albo reguła w **Ranks & points** → **Roles from in-game ranks**. Reguła może nadać rolę na stronie każdemu o danej randze w grze, automatycznie albo jako sugestię, którą admin zatwierdza. Automatyczne role są odbierane, gdy ranga spadnie albo osoba odejdzie. Role nadane ręcznie nigdy nie są zmieniane przez regułę, a żadna reguła nie czyni nikogo ownerem.',
@@ -3380,7 +3380,7 @@ const pl: PartialGuideDict = {
     manual: {
       title: 'Ręczne dodawanie',
       body: [
-        'Roster → **+ Add Manually** dopisuje do składu jedną postać. Wpisz **RSN**, a opcjonalnie **Discord ID** i **Rank**. Zaznacz **Add as guest** dla kogoś spoza twojego klanu w grze. Mogą to zrobić zarówno moderatorzy, jak i admini.',
+        'Roster → **Add someone** dopisuje do składu jedną postać. Wpisz **RSN**, a opcjonalnie **Discord ID** i **Rank**. Zaznacz **Add as guest** dla kogoś spoza twojego klanu w grze. Mogą to zrobić zarówno moderatorzy, jak i admini.',
         'Używaj tego dla kogoś, kogo synchronizacja jeszcze nie widzi, na przykład rekruta, który dołączył po ostatniej synchronizacji. Miejsce dostaje oznaczenie **Added manually**, a synchronizacja traktuje je jako twoją decyzję: jeśli później usuniesz miejsce dodane ręcznie, następna synchronizacja go nie przywróci.',
         'Dodanie kogoś do składu nie zapisuje go na wydarzenie. Do tego otwórz zakładkę **Sign-ups** wydarzenia i użyj **Add member**. To może zrobić tylko admin.',
       ],
@@ -3419,7 +3419,7 @@ const pl: PartialGuideDict = {
       rows: [
         {
           term: 'Brakuje kogoś z klanu',
-          body: 'Najpierw puść synchronizację składu: lista zmienia się tylko wtedy, gdy admin ją wyśle. Potem sprawdź **Departed**, na wypadek gdyby został usunięty, i czy nie ma bana; synchronizacja pomija każdego, kto ma tu bana, i podaje, kogo pominęła. Jeśli klan przekroczył plan, a okres karencji minął, synchronizacja przestaje dodawać nowych członków, dopóki nie podniesiesz planu albo nie odchudzisz składu.',
+          body: 'Najpierw puść synchronizację składu: lista zmienia się tylko wtedy, gdy admin ją wyśle. Potem sprawdź **Left**, na wypadek gdyby został usunięty, i czy nie ma bana; synchronizacja pomija każdego, kto ma tu bana, i podaje, kogo pominęła. Jeśli klan przekroczył plan, a okres karencji minął, synchronizacja przestaje dodawać nowych członków, dopóki nie podniesiesz planu albo nie odchudzisz składu.',
         },
         {
           term: 'Ktoś jest w klanie, a widać go jako gościa',
