@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 
 import { isApexHost } from '@/lib/clanContext';
-import { ANVIL_DEFINITION, FEATURE_PAGES, GENERAL_FAQ } from '@/lib/answers';
+import { ANVIL_DEFINITION, BINGO_GENERATOR, FEATURE_PAGES, GENERAL_FAQ } from '@/lib/answers';
 import { JsonLd, faqLd } from '@/lib/jsonLd';
 import { socialMetadata } from '@/lib/seo';
 import ClanLink from '@/components/ClanLink';
@@ -32,6 +32,10 @@ export default async function FeaturesIndex() {
       </header>
 
       <div className="grid gap-3 sm:grid-cols-2">
+        <ClanLink href={BINGO_GENERATOR.path} className="rounded-xl border border-gold/40 bg-card-bg p-5 transition-colors hover:border-gold">
+          <h2 className="text-[15.5px] font-semibold">{BINGO_GENERATOR.h1}</h2>
+          <p className="mt-1.5 text-[13.5px] leading-relaxed text-text-muted">{BINGO_GENERATOR.summary}</p>
+        </ClanLink>
         {FEATURE_PAGES.map((p) => (
           <ClanLink
             key={p.slug}

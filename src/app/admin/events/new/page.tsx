@@ -1,3 +1,6 @@
+import { cookies } from 'next/headers';
+import { BOARD_COOKIE, decodeBoard } from '@/lib/boardGen/code';
+import { presetOfBoard, publicPool } from '@/lib/boardGen/publicPool';
 import { notPractice } from '@/lib/practiceScope';
 import GuidedFlow from '@/components/GuidedFlow';
 import { newEventFlow } from '@/lib/guidedFlows/runEvent';
@@ -34,7 +37,7 @@ export const dynamic = 'force-dynamic';
  * and what it suits. Picking one opens the form already on that format (?format=…), so the format is
  * chosen once and the form only asks what that format needs.
  */
-export default async function NewEventPage({ searchParams }: { searchParams: Promise<{ format?: string; start?: string; end?: string }> }) {
+export default async function NewEventPage({ searchParams }: { searchParams: Promise<{ format?: string; start?: string; end?: string; board?: string }> }) {
   const clan = await requireClan();
   const sp = await searchParams;
   // From the schedule's "Fill the gap": the empty stretch, carried through the format pick into the form.
@@ -113,7 +116,13 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
       csv,
     };
   });
-  const presets = [...customPresets, ...BUILTIN_PRESETS];
+  // A board made on the public generator (/osrs-bingo-generator): in the link, or kept in a cookie while
+  // its maker signed in or set up this clan.
+  const generated = chosen.choice.mode === 'classic' && !chosen.choice.placement
+    ? decodeBoard(typeof sp.board === 'string' ? sp.board : (await cookies()).get(BOARD_COOKIE)?.value, publicPool())
+    : null;
+  const startPreset = generated ? presetOfBoard(generated) : null;
+  const presets = [...(startPreset ? [startPreset] : []), ...customPresets, ...BUILTIN_PRESETS];
   // "Create and post to Discord" on the form, when the clan has an event channel. Never for a weekly.
   const discordReady = chosen.choice.weekly ? false : await bingoChannelReady(clan.id).catch(() => false);
 
@@ -142,6 +151,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
             elsewhere for. */}
         <EventForm
           presets={presets.filter((p) => !chosen.choice.mode || p.mode === chosen.choice.mode)}
+          startPreset={startPreset}
           suggestedName={suggestedName}
           choice={chosen.choice}
           creator={creator}

@@ -111,6 +111,8 @@ export const PLATFORM_ROOTS = [
   '/about',
   '/features',
   '/pricing',
+  // The public bingo board generator: anybody's, no clan involved.
+  '/osrs-bingo-generator',
   '/supporter',
   // Head-to-head challenges (lib/h2h): one person against another, whatever clans they are in.
   '/challenges',
