@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { tiles } from '@/db/schema';
@@ -47,8 +47,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
 
   const withMoney = new Set<number>();
   // clan-scope: ok, the event was proved above; these are only this event's tiles.
-  const own = await db.select({ id: tiles.id }).from(tiles).where(and(eq(tiles.eventId, eventId), inArray(tiles.id, [...asked.keys()])));
-  for (const { id } of own) if (tileDeleteNeedsTreasurer(await tileCofferMoney(id))) withMoney.add(id);
+  const own = await db
+    .select({ id: tiles.id, parentTileId: tiles.parentTileId, places: tiles.places })
+    .from(tiles)
+    .where(and(eq(tiles.eventId, eventId), or(inArray(tiles.id, [...asked.keys()]), inArray(tiles.parentTileId, [...asked.keys()]))));
+  // A combo's parts go with it, so money on a part holds the whole tile.
+  for (const t of own) if (parsePlacePrize(t.places) || tileDeleteNeedsTreasurer(await tileCofferMoney(t.id))) withMoney.add(t.parentTileId ?? t.id);
 
   const blanked = await db.transaction(async (tx) => {
     const rows = await tx

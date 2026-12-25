@@ -1,3 +1,4 @@
+import { tileWorkEventId } from '@/lib/tileWorkPath';
 import { cookies, headers } from 'next/headers';
 import { keptOffBoard } from '@/lib/boardOwner';
 import { forgetRequestScope, scopedCache } from '@/lib/requestScope';
@@ -275,14 +276,6 @@ export async function sessionIssuedAt(): Promise<{ userId: number; issuedAtMs: n
 export const verifyUser = cache(async (): Promise<UserPayload | null> => asOnThisBoard(await verifyUserUncached()));
 
 /**
- * A board's TILE WORK addresses: its tiles and their tools, the tile generator, the race map, tile suggestions, the
- * reveal test, saving it as a preset, copying it and exporting its archive (each carries every
- * tile), and the draft tile's effort check. A clan prefix may
- * come first; `/api/admin/events/7/…` counts too.
- */
-const TILE_WORK_PATH = /\/api\/(?:admin\/)?events\/(\d+)\/(?:tiles|generator|race-route|tile-suggestions|test-board-reveal|save-preset|clone|archive|balance\/draft)(?:\/|$)/;
-
-/**
  * "HIDE THE TILES FROM OTHER STAFF" (lib/boardOwner). On that board's tile-work addresses, staff the
  * switch keeps off are members: every staff check behind them (verifyAdmin, the editor gates, a
  * route's own `atLeast(session.role, …)`) refuses them, and a read gives them what a member reads.
@@ -299,11 +292,11 @@ async function asOnThisBoard(user: UserPayload | null): Promise<UserPayload | nu
   } catch {
     return user; // no request (a script, a test)
   }
-  const match = path ? TILE_WORK_PATH.exec(path.pathname) : null;
-  if (!match) return user;
+  const eventId = path ? tileWorkEventId(path.pathname) : null;
+  if (eventId == null) return user;
   // clan-scope: global -- only the switch is read; the route still scopes the id to its clan.
   const event = await db.query.events.findFirst({
-    where: eq(events.id, Number(match[1])),
+    where: eq(events.id, eventId),
     columns: { id: true, clanId: true, ownerUserId: true, ownerOnly: true },
   });
   if (!event?.ownerOnly || !(await keptOffBoard(user, event))) return user;
