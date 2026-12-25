@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { accountTypeLabel } from '@/lib/accountType';
 import { clanFetch } from '@/lib/clanFetch';
-import { agoWords, inviteText, monthOf, type HiscoresRosterView, type MemberSource } from '@/lib/hiscoresMembers';
+import { agoWords, countedFrom, inviteText, monthOf, type HiscoresRosterView, type MemberSource } from '@/lib/hiscoresMembers';
 
 // The side panel for a roster name not on Anvil: who they are in the clan, the few figures the
 // hiscores can give, what only shows once they join, and an invite to send them. Clan insiders only;
@@ -70,6 +70,7 @@ export default function NotOnAnvilPanel({
           : read
             ? `Read from the hiscores ${read}.`
             : null,
+    !leftOut && member.source === 'hiscores' && d?.firstReadDay ? `${countedFrom('hiscores', d.firstReadDay)}.` : null,
   ].filter(Boolean);
 
   const figures: { v: string; l: string }[] = [];
@@ -122,7 +123,7 @@ export default function NotOnAnvilPanel({
         <div className="flex flex-col gap-1 border-b border-card-border p-4">
           <div className="flex items-center justify-between">
             <span className="text-xs text-text-muted">Not on Anvil yet</span>
-            <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-sm text-text-muted hover:text-foreground">
+            <button type="button" onClick={onClose} className="rounded-md px-3 py-1 text-sm text-text-muted hover:text-foreground max-sm:min-h-11">
               Close
             </button>
           </div>
@@ -158,7 +159,7 @@ export default function NotOnAnvilPanel({
             <button
               type="button"
               onClick={copyInvite}
-              className="rounded-[9px] bg-gold px-3.5 py-2.5 text-sm font-semibold text-[#100d0c] transition-colors hover:bg-gold-light"
+              className="rounded-[9px] bg-gold px-3.5 py-2.5 text-sm font-semibold text-[#100d0c] max-sm:min-h-11 transition-colors hover:bg-gold-light"
             >
               {copied ? 'Invite copied' : `Copy an invite for ${member.rsn}`}
             </button>
@@ -167,7 +168,7 @@ export default function NotOnAnvilPanel({
                 type="button"
                 onClick={toggleLeaveOut}
                 disabled={busy}
-                className="rounded-[9px] border border-card-border px-3.5 py-2 text-[13px] text-text-muted transition-colors hover:border-gold/50 hover:text-foreground disabled:opacity-60"
+                className="rounded-[9px] border border-card-border px-3.5 py-2 text-[13px] text-text-muted transition-colors max-sm:min-h-11 hover:border-gold/50 hover:text-foreground disabled:opacity-60"
                 title={leftOut ? 'Start reading their hiscores again, from today.' : 'They asked not to be read. Their readings are deleted now.'}
               >
                 {busy ? 'Saving…' : leftOut ? 'Read their hiscores again' : 'Leave them out, they asked'}

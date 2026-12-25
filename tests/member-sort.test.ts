@@ -32,8 +32,9 @@ test('numbers sort both ways with the unswept always last', () => {
   assert.deepEqual(names('xp', false), ['alpha', 'delta', 'bravo', 'charlie']);
 });
 
-test('the week counts a quiet member as zero, not unknown', () => {
-  assert.deepEqual(names('week', true).slice(0, 2), ['bravo', 'alpha']);
+test('a quiet week is a blank on the page, so it goes last both ways', () => {
+  assert.deepEqual(names('week', true), ['bravo', 'alpha', 'charlie', 'delta']);
+  assert.deepEqual(names('week', false), ['alpha', 'bravo', 'charlie', 'delta']);
 });
 
 test('names go A→Z first, then Z→A', () => {
