@@ -4538,7 +4538,7 @@ export const en = {
         'Pick the kind: **Skill of the Week** (XP gained), **Boss of the Week** (kills gained) or **Efficiency race** (hours played or hours bossed gained).',
         'Under **What is measured**, pick the skill or boss. To change it every week, add more under **Then rotate through**. Leave that empty to repeat the same one.',
         'Choose when it **Runs**: **This weekend**, **One week**, or your own dates. It always needs an end, because it scores the gains between start and end.',
-        'Leave **Repeat every week** on and the next one starts the moment this one ends, with the same length and prizes. Tick **Guests race too** if your clan’s guests should be on the board.',
+        'Tick **Start a new one when it ends** and the next one starts the moment this one ends, with the same length and prizes. Tick **Guests race too** if your clan’s guests should be on the board.',
       ],
       outro:
         'There is nothing else to set up. Starting numbers come from the hiscores when it begins.',
@@ -4575,7 +4575,7 @@ export const en = {
         },
         {
           term: 'Settings',
-          body: 'name, dates, **Repeat every week**, and **Status** (only to unstick one; it moves along on its own). Admins can **Delete** it, along with its participants and standings.',
+          body: 'name, dates, **Start a new one when it ends**, and **Status** (only to unstick one; it moves along on its own). Admins can **Delete** it, along with its participants and standings.',
         },
       ],
     },

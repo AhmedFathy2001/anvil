@@ -4553,7 +4553,7 @@ const de: PartialGuideDict = {
         'Wähle die Art: **Skill of the Week** (gewonnene XP), **Boss of the Week** (gewonnene Kills) oder **Efficiency race** (gewonnene Spielstunden oder Bossstunden).',
         'Unter **What is measured** wählst du den Skill oder Boss. Um ihn jede Woche zu wechseln, füge unter **Then rotate through** weitere hinzu. Lass das leer, um denselben zu wiederholen.',
         'Wähle, wann er **Runs**: **This weekend**, **One week** oder eigene Termine. Er braucht immer ein Ende, weil er die Gewinne zwischen Start und Ende wertet.',
-        'Lass **Repeat every week** an, dann beginnt der nächste genau in dem Moment, in dem dieser endet, mit gleicher Dauer und gleichen Preisen. Hake **Guests race too** an, wenn die Gäste deines Clans auf dem Board stehen sollen.',
+        'Hake **Start a new one when it ends** an, dann beginnt der nächste genau in dem Moment, in dem dieser endet, mit gleicher Dauer und gleichen Preisen. Hake **Guests race too** an, wenn die Gäste deines Clans auf dem Board stehen sollen.',
       ],
       outro: 'Mehr musst du nicht einrichten. Die Startwerte kommen beim Beginn aus den Hiscores.',
     },
@@ -4587,7 +4587,7 @@ const de: PartialGuideDict = {
         },
         {
           term: 'Einstellungen',
-          body: 'Name, Termine, **Repeat every week** und **Status** (nur um einen festhängenden zu lösen; er läuft von selbst weiter). Admins können ihn **Delete**n, zusammen mit seinen Teilnehmern und Wertungen.',
+          body: 'Name, Termine, **Start a new one when it ends** und **Status** (nur um einen festhängenden zu lösen; er läuft von selbst weiter). Admins können ihn **Delete**n, zusammen mit seinen Teilnehmern und Wertungen.',
         },
       ],
     },

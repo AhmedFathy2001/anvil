@@ -4553,7 +4553,7 @@ const nl: PartialGuideDict = {
         'Kies de soort: **Skill of the Week** (XP gewonnen), **Boss of the Week** (kills gewonnen) of **Efficiency race** (gespeelde uren of bossuren gewonnen).',
         'Kies onder **What is measured** de skill of boss. Wil je hem elke week veranderen, voeg dan meer toe onder **Then rotate through**. Laat dat leeg om steeds dezelfde te herhalen.',
         'Kies wanneer het **Runs**: **This weekend**, **One week**, of je eigen data. Er moet altijd een einde zijn, want het telt de winst tussen start en einde.',
-        'Laat **Repeat every week** aan en de volgende begint op het moment dat deze eindigt, met dezelfde lengte en prijzen. Vink **Guests race too** aan als de gasten van je clan op het bord moeten staan.',
+        'Vink **Start a new one when it ends** aan en de volgende begint op het moment dat deze eindigt, met dezelfde lengte en prijzen. Vink **Guests race too** aan als de gasten van je clan op het bord moeten staan.',
       ],
       outro: 'Er valt verder niets in te stellen. De startgetallen komen uit de hiscores zodra het begint.',
     },
@@ -4587,7 +4587,7 @@ const nl: PartialGuideDict = {
         },
         {
           term: 'Instellingen',
-          body: 'naam, data, **Repeat every week**, en **Status** (alleen om er één weer in beweging te krijgen; hij schuift vanzelf door). Admins kunnen hem **Delete**, samen met de deelnemers en standen.',
+          body: 'naam, data, **Start a new one when it ends**, en **Status** (alleen om er één weer in beweging te krijgen; hij schuift vanzelf door). Admins kunnen hem **Delete**, samen met de deelnemers en standen.',
         },
       ],
     },

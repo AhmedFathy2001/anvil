@@ -21,7 +21,7 @@ import { getCofferBalance } from '@/lib/coffer';
 import { HCW_COFFER_SETTING_KEY } from '@/lib/competitionGame';
 import { parseStamp } from '@/lib/dbTime';
 import WeeklyRepeatToggle from '../WeeklyRepeatToggle';
-import { getWeeklyRepeat } from '@/lib/weeklyRepeat';
+import { getWeeklyRepeat, repeatState } from '@/lib/weeklyRepeat';
 import { defaultWeeklyTitle } from '@/lib/weeklyRepeatPlan';
 import { idParam } from '@/lib/routeIds';
 
@@ -47,7 +47,7 @@ export default async function WeeklySettingsPage({ params }: { params: Promise<{
   const hunt = comp.type === 'hunt' ? parseHunt(comp.hunt) : null;
   // Rank alone does not say who handles money: a moderator ties with a treasurer (lib/auth verifyFeeCollector).
   const [session, collector] = await Promise.all([verifyUser(), verifyFeeCollector()]);
-  const repeat = await getWeeklyRepeat(clan.id, comp.id);
+  const [repeat, series] = await Promise.all([getWeeklyRepeat(clan.id, comp.id), repeatState(comp)]);
   // "Paid in" is only offered where the clan keeps a Hardcore Worlds coffer; then both pots' balances.
   const hcwCoffer = (await getSetting(clan.id, HCW_COFFER_SETTING_KEY)) === '1';
   const pots = hcwCoffer
@@ -86,7 +86,7 @@ export default async function WeeklySettingsPage({ params }: { params: Promise<{
     {hunt && isRush(hunt) && <RushHeldPanel comp={comp} />}
     {hunt && isRush(hunt) && hunt.rush.loot.on && hunt.rush.loot.mode !== 'uniques' && <RushLootPanel competitionId={comp.id} config={hunt} finished={comp.status === 'completed'} />}
     {hunt && isRush(hunt) && <RushDeathsPanel competitionId={comp.id} />}
-    <WeeklyRepeatToggle competitionId={comp.id} initial={repeat} rotationLabels={rotationLabels} />
+    <WeeklyRepeatToggle key={String(!!repeat)} competitionId={comp.id} initial={repeat} every={series.every} followed={series.latestId === comp.id ? null : series.latestId} rotationLabels={rotationLabels} />
     <WeeklyGamePanel
       competitionId={comp.id}
       type={comp.type}

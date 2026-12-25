@@ -61,6 +61,21 @@ export function nextWindow(prev: { startDate: string; endDate: string }, now: nu
   return { startDate: new Date(s).toISOString(), endDate: new Date(s + length).toISOString() };
 }
 
+/** "every day", "every week", "every 3 days", "every 12 hours": how often a repeating run of this length comes round. */
+export function repeatEvery(startDate: string, endDate: string): string {
+  const hours = Math.max(1, Math.round((Date.parse(endDate) - Date.parse(startDate)) / 3_600_000));
+  if (!Number.isFinite(hours)) return 'each time';
+  const of = (n: number, word: string) => (n === 1 ? `every ${word}` : `every ${n} ${word}s`);
+  // A clock change makes a week 167 or 169 hours.
+  const days = Math.round(hours / 24);
+  if (days >= 1 && Math.abs(hours - days * 24) <= 1) return days % 7 === 0 ? of(days / 7, 'week') : of(days, 'day');
+  return of(hours, 'hour');
+}
+
+/** Runs in a row with nobody on the board before a repeating competition stops itself. */
+export const QUIET_RUNS = 3;
+export const REPEAT_STOPPED_NOTICE_KIND = 'weekly-repeat-stopped';
+
 /** The dates of a copy made by hand: the same length and time of day, starting at least twelve hours from now. */
 export function againWindow(prev: { startDate: string; endDate: string }, now: number): { startDate: string; endDate: string } {
   const start = Date.parse(prev.startDate);

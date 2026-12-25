@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { defaultWeeklyTitle, nextMetric, nextWindow, parseRepeat } from '../src/lib/weeklyRepeatPlan.ts';
+import { defaultWeeklyTitle, nextMetric, nextWindow, parseRepeat, repeatEvery } from '../src/lib/weeklyRepeatPlan.ts';
 
 const DAY = 86_400_000;
 
@@ -40,4 +40,9 @@ test('stored config parses defensively, and titles read like the form', () => {
   assert.deepEqual(parseRepeat('{"rotation":[]}'), { rotation: null });
   assert.deepEqual(parseRepeat('{"rotation":["a",3,"b"]}'), { rotation: ['a', 'b'] });
   assert.equal(defaultWeeklyTitle('boss', 'zulrah'), 'BOTW: Zulrah');
+});
+
+test('how often it repeats comes from its length, not from the word weekly', () => {
+  const every = (hours: number) => repeatEvery('2026-12-01T00:00:00.000Z', new Date(Date.parse('2026-12-01T00:00:00.000Z') + hours * 3_600_000).toISOString());
+  assert.deepEqual([24, 168, 167, 336, 72, 12, 1].map(every), ['every day', 'every week', 'every week', 'every 2 weeks', 'every 3 days', 'every 12 hours', 'every hour']);
 });

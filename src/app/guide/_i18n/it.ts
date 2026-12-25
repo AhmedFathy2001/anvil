@@ -4541,7 +4541,7 @@ const it: PartialGuideDict = {
         'Scegli il tipo: **Skill of the Week** (XP guadagnati), **Boss of the Week** (uccisioni guadagnate) o **Efficiency race** (ore giocate o ore boss guadagnati).',
         'Sotto **What is measured**, scegli la skill o il boss. Per cambiarlo ogni settimana, aggiungine altri sotto **Then rotate through**. Lascialo vuoto per ripetere sempre lo stesso.',
         'Scegli quando **Runs**: **This weekend**, **One week**, oppure le tue date. Serve sempre una fine, perché calcola i guadagni tra inizio e fine.',
-        'Lascia attivo **Repeat every week** e la successiva inizia nel momento in cui questa finisce, con la stessa durata e gli stessi premi. Spunta **Guests race too** se gli ospiti del clan devono essere in classifica.',
+        'Spunta **Start a new one when it ends** e la successiva inizia nel momento in cui questa finisce, con la stessa durata e gli stessi premi. Spunta **Guests race too** se gli ospiti del clan devono essere in classifica.',
       ],
       outro: 'Non c’è altro da impostare. Le statistiche di partenza arrivano dalle classifiche quando inizia.',
     },
@@ -4575,7 +4575,7 @@ const it: PartialGuideDict = {
         },
         {
           term: 'Settings',
-          body: 'nome, date, **Repeat every week**, e **Status** (solo per sbloccarne una; si muove da sola). Gli admin possono **Delete** la competizione, insieme ai partecipanti e alle classifiche.',
+          body: 'nome, date, **Start a new one when it ends**, e **Status** (solo per sbloccarne una; si muove da sola). Gli admin possono **Delete** la competizione, insieme ai partecipanti e alle classifiche.',
         },
       ],
     },

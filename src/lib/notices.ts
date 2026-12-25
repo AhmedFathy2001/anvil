@@ -11,8 +11,9 @@
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanStaff, clans, eventCohosts, platformNoticeReads, platformNotices, userNotices, users } from '@/db/schema';
+import { clanStaff, clans, eventCohosts, platformNoticeReads, platformNotices, userNotices, users, weeklyCompetitions } from '@/db/schema';
 import { apexDomain } from '@/lib/clanContext';
+import { REPEAT_STOPPED_NOTICE_KIND } from '@/lib/weeklyRepeatPlan';
 import { RECRUIT_ASK_NOTICE_KIND, RECRUIT_ASK_PATH } from '@/lib/clanListingStart';
 import { sharedBotToken } from '@/lib/discord-roles';
 import { log } from '@/lib/logger';
@@ -101,11 +102,22 @@ async function personalNoticesFor(userId: number): Promise<NoticeView[]> {
     ? await db.select({ id: clans.id, slug: clans.slug, kind: clans.kind }).from(clans).where(inArray(clans.id, askIds))
     : [];
   const askHref = new Map(askClans.map((c) => [c.id, clanPathOf(c, RECRUIT_ASK_PATH)]));
+  // "X stopped repeating" (lib/weeklyRepeatNotice) opens that competition.
+  const repeatIds = rows.flatMap((r) => (r.kind === REPEAT_STOPPED_NOTICE_KIND && r.refId != null ? [r.refId] : []));
+  const repeats = repeatIds.length
+    ? await db
+        .select({ id: weeklyCompetitions.id, slug: clans.slug, kind: clans.kind })
+        .from(weeklyCompetitions)
+        .innerJoin(clans, eq(clans.id, weeklyCompetitions.clanId))
+        // clan-scope: global -- the competitions this login was told about; only the clan's address is read.
+        .where(inArray(weeklyCompetitions.id, repeatIds))
+    : [];
+  const repeatHref = new Map(repeats.map((c) => [c.id, clanPathOf(c, `/weekly/${c.id}`)]));
   return rows.filter((r) => recording || r.kind !== LIVE_FOLLOW_NOTICE_KIND).map((r) => ({
     id: PERSONAL_BASE - r.id,
     title: r.title,
     body: r.body,
-    linkUrl: r.kind === RECRUIT_ASK_NOTICE_KIND ? (askHref.get(r.refId ?? -1) ?? null) : r.kind === COHOST_INVITE_NOTICE_KIND ? (inviteHref.get(r.refId ?? -1) ?? null) : r.kind === CLIP_STORAGE_NOTICE_KIND ? CLIP_STORAGE_HREF : r.kind === LIVE_FOLLOW_NOTICE_KIND ? LIVE_FOLLOW_HREF : '/settings/characters#claims',
+    linkUrl: r.kind === RECRUIT_ASK_NOTICE_KIND ? (askHref.get(r.refId ?? -1) ?? null) : r.kind === COHOST_INVITE_NOTICE_KIND ? (inviteHref.get(r.refId ?? -1) ?? null) : r.kind === REPEAT_STOPPED_NOTICE_KIND ? (repeatHref.get(r.refId ?? -1) ?? null) : r.kind === CLIP_STORAGE_NOTICE_KIND ? CLIP_STORAGE_HREF : r.kind === LIVE_FOLLOW_NOTICE_KIND ? LIVE_FOLLOW_HREF : '/settings/characters#claims',
     linkLabel: 'Open',
     level: 'info' as const,
     createdAt: r.createdAt,

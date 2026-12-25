@@ -4552,7 +4552,7 @@ const fi: PartialGuideDict = {
         'Valitse laji: **Skill of the Week** (saadut XP), **Boss of the Week** (saadut tapot) tai **Efficiency race** (saatu pelatut tunnit tai bossitunnit).',
         'Kohdassa **What is measured** valitse taito tai boss. Jos haluat vaihtaa sen joka viikko, lisää niitä kohtaan **Then rotate through**. Jätä se tyhjäksi toistaaksesi saman.',
         'Valitse, milloin se **Runs**: **This weekend**, **One week** tai omat päivämäärät. Siinä on aina oltava loppu, koska se pisteyttää alun ja lopun välisen kasvun.',
-        'Pidä **Repeat every week** päällä, jolloin seuraava alkaa heti kun tämä päättyy, samalla pituudella ja palkinnoilla. Rastita **Guests race too**, jos klaanisi vieraiden pitäisi olla taulussa.',
+        'Rastita **Start a new one when it ends**, jolloin seuraava alkaa heti kun tämä päättyy, samalla pituudella ja palkinnoilla. Rastita **Guests race too**, jos klaanisi vieraiden pitäisi olla taulussa.',
       ],
       outro: 'Muuta ei tarvitse asettaa. Aloitusluvut tulevat hiscoreista, kun se alkaa.',
     },
@@ -4586,7 +4586,7 @@ const fi: PartialGuideDict = {
         },
         {
           term: 'Asetukset',
-          body: 'nimi, päivämäärät, **Repeat every week** ja **Status** (vain jumiutuneen korjaamiseen; se etenee itsestään). Ylläpitäjät voivat **Delete** sen osallistujineen ja tuloksineen.',
+          body: 'nimi, päivämäärät, **Start a new one when it ends** ja **Status** (vain jumiutuneen korjaamiseen; se etenee itsestään). Ylläpitäjät voivat **Delete** sen osallistujineen ja tuloksineen.',
         },
       ],
     },

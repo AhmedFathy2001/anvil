@@ -225,7 +225,7 @@ export async function POST(request: Request) {
 
   const comp = result[0];
 
-  // "Repeat every week": the cron starts the next one when this one ends (lib/weeklyRepeat).
+  // "Start a new one when it ends": the cron starts the next one when this one ends (lib/weeklyRepeat).
   if (repeat && typeof repeat === 'object') {
     await setWeeklyRepeat(clan.id, comp.id, { rotation: rotation && rotation.length > 0 ? rotation : null });
   }

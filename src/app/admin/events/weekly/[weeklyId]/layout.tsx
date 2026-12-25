@@ -12,6 +12,8 @@ import { weeklyMetricLabel } from '@/lib/weeklyLabels';
 import ClanLink from '@/components/ClanLink';
 import { CompetitionTabs } from '@/components/weekly/CompetitionFeed';
 import { weeklyStaffTabs } from '@/lib/weeklyStaffTabs';
+import RepeatBar from '@/components/weekly/RepeatBar';
+import { repeatState } from '@/lib/weeklyRepeat';
 import { verifyUser } from '@/lib/auth';
 import { redirectFor } from '@/lib/adminAccess';
 import { creatorAway } from '@/lib/creatorGuard';
@@ -66,6 +68,7 @@ export default async function WeeklyLayout({
   // (lib/weeklyStaffTabs). It replaces the workspace's own sidebar and its "Player view" link.
   const session = await verifyUser();
   const staffTabs = await weeklyStaffTabs(id, session);
+  const repeat = await repeatState(comp);
   // The events list is not every moderator's to open; their way back is the schedule.
   const canOpenEvents = redirectFor('/admin/events', session) === null;
 
@@ -98,6 +101,8 @@ export default async function WeeklyLayout({
       </div>
 
       {staffTabs && <CompetitionTabs competitionId={id} active="staff" recap={stage === 'wrap'} staff={staffTabs} />}
+
+      <RepeatBar key={repeat.latestId} competitionId={id} state={repeat} />
 
       <EventLifecycleBar
         steps={steps}

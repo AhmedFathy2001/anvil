@@ -4,11 +4,13 @@
 //   weekly_repeat:<id>       {"rotation":[…]|null}   this competition repeats
 //   weekly_repeat_next:<id>  "<successor id>"         its successor exists (makes the roll idempotent);
 //                            "claim:<ms>" while a roll is making it (lib/weeklyRepeatPlan)
+//   weekly_repeat_quiet:<id> {"at","rotation"}: the series stopped itself here, after QUIET_RUNS runs nobody
+//                            scored in. Turned back on by hand, the count starts over from here.
 // Turning repeat off on the current competition stops the series: the successor is made from the
 // latest one, and only when it still says repeat.
 
 import { parsePrizeCurrency } from '@/lib/competitionGame';
-import { parseHunt, serializeHunt } from '@/lib/itemHunt';
+import { huntStat, parseHunt, serializeHunt } from '@/lib/itemHunt';
 import { and, eq, isNull, like } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -20,11 +22,16 @@ import { startDueWeeklies } from '@/lib/weeklyStart';
 import { competitionMode } from '@/lib/competitionTeams';
 import { autoBalanceTeams, carryOverSelectedEntrants, carryOverTeamSetup } from '@/lib/competitionTeamsDb';
 import { parseWeeklyPrizes, totalPrizeGp } from '@/lib/weeklyPrizes';
-import { againWindow, defaultWeeklyTitle, nextMetric, nextWindow, parseRepeat, successorClaim, successorMarkerState, type RepeatConfig } from '@/lib/weeklyRepeatPlan';
+import { finalStandings } from '@/lib/weeklyFinish';
+import { huntStandings } from '@/lib/itemHuntDb';
+import { tellRepeatStopped } from '@/lib/weeklyRepeatNotice';
+import { QUIET_RUNS, againWindow, defaultWeeklyTitle, nextMetric, nextWindow, parseRepeat, repeatEvery, successorClaim, successorMarkerState, type RepeatConfig } from '@/lib/weeklyRepeatPlan';
 import { log } from '@/lib/logger';
 
 const repeatKey = (id: number) => `weekly_repeat:${id}`;
-const nextKey = (id: number) => `weekly_repeat_next:${id}`;
+const NEXT = 'weekly_repeat_next:';
+const nextKey = (id: number) => `${NEXT}${id}`;
+const quietKey = (id: number) => `weekly_repeat_quiet:${id}`;
 
 export async function getWeeklyRepeat(clanId: number, competitionId: number): Promise<RepeatConfig | null> {
   return parseRepeat(await getSetting(clanId, repeatKey(competitionId)));
@@ -35,6 +42,89 @@ export async function setWeeklyRepeat(clanId: number, competitionId: number, cfg
 }
 
 type Comp = typeof weeklyCompetitions.$inferSelect;
+
+export interface RepeatState {
+  /** The newest run of the series. Only its switch counts: the next run is made from it. */
+  latestId: number;
+  on: boolean;
+  /** "every day" */
+  every: string;
+  /** It stopped itself: nobody scored in the last few runs. */
+  quiet: boolean;
+  /** What it rotates through, or did when it stopped itself: for turning it back on. */
+  rotation: string[] | null;
+}
+
+/** Every "this run was followed by that one" of a clan, finished claims only. */
+async function successors(clanId: number): Promise<Map<number, number>> {
+  const rows = await db
+    .select({ key: settings.key, value: settings.value })
+    .from(settings)
+    .where(and(eq(settings.clanId, clanId), like(settings.key, `${NEXT}%`)));
+  const out = new Map<number, number>();
+  for (const r of rows) {
+    const from = Number(r.key.slice(NEXT.length));
+    const to = Number(r.value);
+    if (Number.isInteger(from) && Number.isInteger(to) && to > 0) out.set(from, to);
+  }
+  return out;
+}
+
+/** What a run's page says about repeating, whichever run of the series it is. */
+export async function repeatState(comp: Pick<Comp, 'id' | 'clanId' | 'startDate' | 'endDate' | 'hunt' | 'type'>): Promise<RepeatState> {
+  const next = await successors(comp.clanId);
+  let latestId = comp.id;
+  const seen = new Set<number>();
+  while (next.has(latestId) && !seen.has(latestId)) {
+    seen.add(latestId);
+    latestId = next.get(latestId)!;
+  }
+  const [cfg, quiet] = await Promise.all([getWeeklyRepeat(comp.clanId, latestId), getSetting(comp.clanId, quietKey(latestId))]);
+  const hunt = comp.type === 'hunt' ? parseHunt(comp.hunt) : null;
+  return { latestId, on: !!cfg, every: repeatEvery(comp.startDate, hunt?.plannedEnd ?? comp.endDate), quiet: !cfg && !!quiet, rotation: (cfg ?? parseRepeat(quiet))?.rotation ?? null };
+}
+
+/** Did anyone get anywhere? True when it cannot be known, so a series is never stopped on a guess. */
+async function anyoneScored(comp: Comp): Promise<boolean> {
+  if (comp.type !== 'hunt') return (await finalStandings(comp)).some((r) => r.gained > 0);
+  const hunt = await huntStandings(comp);
+  if (!hunt) return true;
+  // "Any pet", with no kills or XP beside it: weeks without a drop are normal, and nothing shows whether people played.
+  if (hunt.config.rule !== 'rush' && !huntStat(hunt.config)) return true;
+  return hunt.rows.some((r) => r.count > 0 || r.drops.length > 0 || (r.statGain ?? 0) > 0 || (r.events?.length ?? 0) > 0);
+}
+
+/** This run and the ones before it, QUIET_RUNS in a row, all without a score. */
+async function wentQuiet(last: Comp): Promise<boolean> {
+  let comp: Comp | undefined = last;
+  let before: Map<number, number> | null = null;
+  for (let n = 1; comp; n++) {
+    // Staff turned it back on here after it stopped: only what came after counts.
+    if (await getSetting(last.clanId, quietKey(comp.id))) return false;
+    if (await anyoneScored(comp)) return false;
+    if (n >= QUIET_RUNS) return true;
+    before ??= new Map([...(await successors(last.clanId))].map(([from, to]) => [to, from]));
+    const prevId = before.get(comp.id);
+    comp = prevId
+      ? await db.query.weeklyCompetitions.findFirst({ where: and(eq(weeklyCompetitions.id, prevId), eq(weeklyCompetitions.clanId, last.clanId)) })
+      : undefined;
+  }
+  return false;
+}
+
+/** Turn a series off because nobody scores in it, and tell staff. One caller per run does it. */
+async function stopQuiet(comp: Comp, cfg: RepeatConfig): Promise<void> {
+  const [mine] = await db
+    .insert(settings)
+    .values({ clanId: comp.clanId, key: quietKey(comp.id), value: JSON.stringify({ at: new Date().toISOString(), rotation: cfg.rotation }) })
+    .onConflictDoNothing()
+    .returning({ key: settings.key });
+  invalidateSettings(comp.clanId);
+  if (!mine) return;
+  await setWeeklyRepeat(comp.clanId, comp.id, null);
+  log.info('weekly.repeat.quiet', { clanId: comp.clanId, competitionId: comp.id });
+  await tellRepeatStopped(comp).catch((err) => log.warn('weekly.repeat.quiet-notice-fail', { competitionId: comp.id }, err));
+}
 
 /** The row for another run of a competition: everything about it except its dates, metric and name. */
 function copyOf(prev: Comp, next: { metric: string; title: string; startDate: string; endDate: string; createdById?: number | null }): typeof weeklyCompetitions.$inferInsert {
@@ -136,6 +226,13 @@ export async function rollWeeklySeries(now: number = Date.now()): Promise<number
     });
     // Its results first: a successor never opens while the old week is still waiting on final reads.
     if (!prev || prev.status !== 'completed' || !prev.resultsPostedAt) continue;
+
+    // Nobody has scored for a few runs: stop here instead of filling the clan's results with empty ones.
+    // A failure to tell never stops a series.
+    if (await wentQuiet(prev).catch(() => false)) {
+      await stopQuiet(prev, cfg);
+      continue;
+    }
 
     // CLAIM THE SUCCESSOR SLOT FIRST, in the database, so two overlapping cron ticks cannot both
     // make one (and hold the prize pool twice). The marker used to be written after the insert,

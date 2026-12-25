@@ -4530,7 +4530,7 @@ const zhHans: PartialGuideDict = {
         '选择类型：**Skill of the Week**（获得的经验）、**Boss of the Week**（获得的击杀）或 **Efficiency race**（获得的 游戏时长 或 首领时长）。',
         '在 **What is measured** 下选择技能或首领。若要每周更换，请在 **Then rotate through** 下添加更多项。留空则重复同一项。',
         '选择 **Runs** 的时间：**This weekend**、**One week**，或你自己的日期。它总是需要一个结束时间，因为它要计算开始与结束之间的增长。',
-        '保持 **Repeat every week** 开启，下一场会在这一场结束的那一刻开始，长度和奖品相同。如果你的氏族访客也应该参赛，请勾选 **Guests race too**。',
+        '勾选 **Start a new one when it ends**，下一场会在这一场结束的那一刻开始，长度和奖品相同。如果你的氏族访客也应该参赛，请勾选 **Guests race too**。',
       ],
       outro: '没有其他需要设置的内容。起始数字在开始时从 hiscores 获取。',
     },
@@ -4564,7 +4564,7 @@ const zhHans: PartialGuideDict = {
         },
         {
           term: '设置',
-          body: '名称、日期、**Repeat every week**，以及 **Status**（仅用于解除卡住的状态；它会自行推进）。管理员可以 **Delete** 它，连同其参与者和成绩一起删除。',
+          body: '名称、日期、**Start a new one when it ends**，以及 **Status**（仅用于解除卡住的状态；它会自行推进）。管理员可以 **Delete** 它，连同其参与者和成绩一起删除。',
         },
       ],
     },

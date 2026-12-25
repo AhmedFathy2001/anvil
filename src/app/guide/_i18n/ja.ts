@@ -4537,7 +4537,7 @@ const ja: PartialGuideDict = {
         '種類を選びます：**Skill of the Week**（獲得 XP）、**Boss of the Week**（獲得キル数）、または **Efficiency race**（獲得 プレイ時間 または ボス時間）。',
         '**What is measured** で、スキルまたはボスを選びます。毎週変えたい場合は、**Then rotate through** に追加してください。空のままにすると、同じものを繰り返します。',
         '**Runs** のタイミングを選びます：**This weekend**、**One week**、または任意の日付。開始と終了の間の増加を集計するため、必ず終了日時が必要です。',
-        '**Repeat every week** をオンのままにすると、今回が終わった瞬間に次回が、同じ期間と賞品で始まります。クランのゲストもボードに参加させたい場合は **Guests race too** にチェックを入れてください。',
+        '**Start a new one when it ends** をオンにすると、今回が終わった瞬間に次回が、同じ期間と賞品で始まります。クランのゲストもボードに参加させたい場合は **Guests race too** にチェックを入れてください。',
       ],
       outro: 'ほかに設定するものはありません。開始値は、開始時にハイスコアから取得されます。',
     },
@@ -4571,7 +4571,7 @@ const ja: PartialGuideDict = {
         },
         {
           term: '設定',
-          body: '名前、日付、**Repeat every week**、そして **Status**（詰まったものを動かす場合のみ。通常は自動で進みます）。管理者は、参加者と順位も含めて **Delete** できます。',
+          body: '名前、日付、**Start a new one when it ends**、そして **Status**（詰まったものを動かす場合のみ。通常は自動で進みます）。管理者は、参加者と順位も含めて **Delete** できます。',
         },
       ],
     },

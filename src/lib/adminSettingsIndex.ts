@@ -1563,7 +1563,7 @@ const WEEKLY: readonly SettingEntry[] = [
   },
   {
     id: 'weekly-repeat',
-    label: 'Repeat every week',
+    label: 'Start a new one when it ends',
     description: 'Open a Skill or Boss of the Week, then Settings: start the next one by itself when this one ends.',
     keywords: ['sotw', 'botw', 'weekly', 'repeat', 'recurring', 'every week', 'automatic'],
     href: '/admin/events',

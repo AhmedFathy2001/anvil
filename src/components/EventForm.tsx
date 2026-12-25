@@ -1,5 +1,6 @@
 'use client';
 
+import { QUIET_RUNS, repeatEvery } from '@/lib/weeklyRepeatPlan';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { keepBoard } from '@/lib/boardGen/code';
@@ -341,7 +342,7 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
   const prizeCurrency = prizeCurrencyFor(prizeCurrencyPick, countsOn, hcwCoffer);
   // Solo, teams or clan vs clan (lib/competitionTeams).
   const [weeklyMode, setWeeklyMode] = useState<WeeklyModeValue>(DEFAULT_WEEKLY_MODE);
-  // "Repeat every week" (lib/weeklyRepeat): the host ticks it. On by default it quietly started a
+  // "Start a new one when it ends" (lib/weeklyRepeat): the host ticks it. On by default it quietly started a
   // competition a week that nobody asked for. `rotation` is what comes AFTER the chosen metric.
   const [repeatWeekly, setRepeatWeekly] = useState(false);
   const [rotation, setRotation] = useState<string[]>([]);
@@ -1211,8 +1212,8 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
                 <Checkbox
                   checked={repeatWeekly}
                   onChange={setRepeatWeekly}
-                  label="Repeat every week"
-                  description="A new one starts the moment this one ends, with the same length and prizes. Turn it off any time from the competition's Settings."
+                  label="Start a new one when it ends"
+                  description={`${startDate && endDate ? `A new one ${repeatEvery(startDate, endDate)}` : 'Again and again'}, with the same length and prizes, until you stop it. It also stops by itself after ${QUIET_RUNS} runs nobody scores in.`}
                   className="text-sm"
                 />
                 {repeatWeekly && !isHunt && (

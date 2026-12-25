@@ -30,6 +30,8 @@ import { ANONYMOUS_VIEWER, buildGroupStandings, competitionForClan, competitionR
 import OptOutToggle from '@/components/weekly/OptOutToggle';
 import GroupStandings from '@/components/weekly/GroupStandings';
 import { weeklyStaffTabs } from '@/lib/weeklyStaffTabs';
+import RepeatBar from '@/components/weekly/RepeatBar';
+import { repeatState } from '@/lib/weeklyRepeat';
 import BestDrops from '@/components/weekly/BestDrops';
 import CompetitionPrizes from '@/components/weekly/CompetitionPrizes';
 import { MixedGameNote } from '@/components/weekly/GameTags';
@@ -150,6 +152,8 @@ export default async function WeeklyLeaderboardPage({
   const mode = competitionMode(competition.mode);
   // Staff get their tabs after the players' (lib/weeklyStaffTabs): one page for both.
   const staffTabs = await weeklyStaffTabs(compId, session);
+  const repeat = staffTabs ? await repeatState(competition) : null;
+  const repeatBar = repeat ? <RepeatBar key={repeat.latestId} competitionId={compId} state={repeat} /> : null;
   // A clan-vs-clan board lists every racing clan's players, so it shows only when EVERY racing clan's
   // privacy lets this viewer in — the host's included when a partner's page is the one asking.
   if (!(await competitionReadableBy(competition, { playerId: session?.playerId ?? null, userId: session?.userId ?? null }))) {
@@ -214,6 +218,7 @@ export default async function WeeklyLeaderboardPage({
     const huntHero = (
       <div className="contents" style={accentStyle(clan.accentColor)}>
         <HuntHero title={competition.title} view={hunt} startDate={competition.startDate} endDate={competition.endDate} countsOn={competition.countsOn} />
+        {repeatBar}
       </div>
     );
     if (feedTab) {
@@ -423,6 +428,7 @@ export default async function WeeklyLeaderboardPage({
         held={competition.startHeldFrom != null}
       />
       <BroadcastEntry href={`/weekly/${compId}/broadcast`} streams={broadcastStreams} className="mb-4" />
+      {repeatBar}
       </div>
   );
 
