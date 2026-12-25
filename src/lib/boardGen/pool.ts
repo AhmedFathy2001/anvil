@@ -1,0 +1,352 @@
+// The task pool: everything the generator can put on a board, each with its real average hours
+// (lib/balanceEffort), its content level (lib/contentLevels) and the tile row that tracks it.
+//
+// Server only in practice: it reads the drop tables. Pure all the same, so tests price it directly.
+
+import bossCategories from '@/data/bossCategories.json';
+import { analyzeEffort, quickestSourceFinder, type Floor } from '@/lib/balanceEffort';
+import { clogItemLabels } from '@/lib/clogDataset';
+import { BOSSES, SKILLS } from '@/lib/constants';
+import { AWAKENED_BOSSES, BLOOD_TORVA_KIT_ID, contentId, contentLevel, JAD_CHALLENGES, SIGIL_CONTRACTS, type ContentLevel } from '@/lib/contentLevels';
+import type { TileCsvRow } from '@/lib/csvTiles';
+import { autoRegion, tileRegionName } from '@/lib/regionUnlocks';
+import { deriveTileIcon } from '@/lib/tileIcons';
+import type { Tile } from '@/lib/types';
+import type { Mix, PoolTask } from './types';
+
+const BARROWS = [
+  ...['hood', 'robetop', 'robeskirt', 'staff'].map((p) => `Ahrim's ${p}`), ...['helm', 'platebody', 'platelegs', 'greataxe'].map((p) => `Dharok's ${p}`),
+  ...['helm', 'platebody', 'chainskirt', 'warspear'].map((p) => `Guthan's ${p}`), ...['coif', 'leathertop', 'leatherskirt', 'crossbow'].map((p) => `Karil's ${p}`),
+  ...['helm', 'platebody', 'platelegs', 'hammers'].map((p) => `Torag's ${p}`), ...['helm', 'brassard', 'plateskirt', 'flail'].map((p) => `Verac's ${p}`),
+];
+const MOONS = [
+  ...['Blood', 'Blue', 'Eclipse'].flatMap((m) => ['helm', 'chestplate', 'tassets'].map((p) => `${m} moon ${p}`)), 'Dual macuahuitl', 'Blue moon spear', 'Eclipse atlatl',
+];
+
+/** Good squares for a bingo: [mix, title, items]. One of the items finishes the tile. */
+const STAR_DROPS: [Mix, string, string[]][] = [
+  ['bosses', 'Bandos hilt', ['Bandos hilt']],
+  ['bosses', 'Bandos chestplate', ['Bandos chestplate']],
+  ['bosses', 'Bandos tassets', ['Bandos tassets']],
+  ['bosses', 'Bandos boots', ['Bandos boots']],
+  ['bosses', 'Armadyl hilt', ['Armadyl hilt']],
+  ['bosses', 'Any Armadyl armour piece', ['Armadyl helmet', 'Armadyl chestplate', 'Armadyl chainskirt']],
+  ['bosses', 'Saradomin hilt', ['Saradomin hilt']],
+  ['bosses', 'Armadyl crossbow', ['Armadyl crossbow']],
+  ['bosses', 'Zamorakian spear', ['Zamorakian spear']],
+  ['bosses', 'Staff of the dead', ['Staff of the dead']],
+  ['bosses', 'Tanzanite fang', ['Tanzanite fang']],
+  ['bosses', 'Magic fang', ['Magic fang']],
+  ['bosses', 'Serpentine visage', ['Serpentine visage']],
+  ['bosses', 'Skeletal visage', ['Skeletal visage']],
+  ['slayer', 'Primordial crystal', ['Primordial crystal']],
+  ['slayer', 'Pegasian crystal', ['Pegasian crystal']],
+  ['slayer', 'Eternal crystal', ['Eternal crystal']],
+  ['slayer', "Hydra's claw", ["Hydra's claw"]],
+  ['slayer', 'Hydra leather', ['Hydra leather']],
+  ['slayer', 'Any noxious halberd piece', ['Noxious point', 'Noxious blade', 'Noxious pommel']],
+  ['slayer', 'Araxyte fang', ['Araxyte fang']],
+  ['bosses', 'Ultor vestige', ['Ultor vestige']],
+  ['bosses', 'Ancient icon', ['Ancient icon']],
+  ['bosses', 'Berserker ring', ['Berserker ring']],
+  ['bosses', 'Archers ring', ['Archers ring']],
+  ['bosses', 'Dragon axe', ['Dragon axe']],
+  ['bosses', 'Enhanced crystal weapon seed', ['Enhanced crystal weapon seed']],
+  ['bosses', 'Crystal armour seed', ['Crystal armour seed']],
+  ['slayer', 'Any guardians granite piece', ['Granite gloves', 'Granite ring', 'Granite hammer']],
+  ['slayer', 'Abyssal whip', ['Abyssal whip']],
+  ['slayer', 'Zenyte shard', ['Zenyte shard']],
+  ['slayer', 'Occult necklace', ['Occult necklace']],
+  ['slayer', 'Kraken tentacle', ['Kraken tentacle']],
+  ['slayer', 'Black mask', ['Black mask (10)']],
+  ['slayer', 'Dragon boots', ['Dragon boots']],
+  ['slayer', 'Granite maul', ['Granite maul']],
+  ['slayer', 'Dragon warhammer', ['Dragon warhammer']],
+  ['slayer', 'Imbued heart or eternal gem', ['Imbued heart', 'Eternal gem']],
+  ['slayer', 'Basilisk jaw', ['Basilisk jaw']],
+  ['raids', 'Twisted bow', ['Twisted bow']],
+  ['raids', 'Dexterous or arcane prayer scroll', ['Dexterous prayer scroll', 'Arcane prayer scroll']],
+  ['raids', 'Dragon claws', ['Dragon claws']],
+  ['raids', 'Twisted buckler or dragon hunter crossbow', ['Twisted buckler', 'Dragon hunter crossbow']],
+  ['raids', 'Any Ancestral piece', ['Ancestral hat', 'Ancestral robe top', 'Ancestral robe bottom']],
+  ['raids', 'Scythe of vitur', ['Scythe of vitur (uncharged)']],
+  ['raids', 'Avernic defender hilt', ['Avernic defender hilt']],
+  ['raids', 'Any Justiciar piece', ['Justiciar faceguard', 'Justiciar chestguard', 'Justiciar legguards']],
+  ['raids', "Tumeken's shadow", ["Tumeken's shadow (uncharged)"]],
+  ['raids', "Osmumten's fang", ["Osmumten's fang"]],
+  ['raids', 'Lightbearer', ['Lightbearer']],
+  ['raids', 'Any Masori piece', ['Masori mask', 'Masori body', 'Masori chaps']],
+  ['bosses', 'Any Barrows piece', BARROWS],
+  ['bosses', 'Any Moons of Peril piece', MOONS],
+];
+
+/** Named so a test can fail when an item is renamed. */
+export const STAR_DROP_ITEMS = STAR_DROPS.flatMap(([, , names]) => names);
+
+const CLUES: [key: string, tier: string][] = [
+  ['cluesBeginner', 'beginner'], ['cluesEasy', 'easy'], ['cluesMedium', 'medium'], ['cluesHard', 'hard'], ['cluesElite', 'elite'], ['cluesMaster', 'master'],
+];
+
+/** Done once, not farmed: a second one is not a new square. */
+const ONCE: Record<string, string> = {
+  tzTokJad: 'Fire cape: beat TzTok-Jad',
+  tzKalZuk: 'Infernal cape: beat TzKal-Zuk',
+  solHeredit: "Dizana's quiver: beat Sol Heredit",
+};
+
+const RUNS = new Set(['chambersOfXeric', 'chambersOfXericChallengeMode', 'theatreOfBlood', 'theatreOfBloodHardMode', 'tombsOfAmascut', 'tombsOfAmascutExpertMode', 'gauntlet', 'corruptedGauntlet', 'wintertodt', 'tempoross', 'doomOfMokhaiotl', 'fracturedArchive']);
+const CHESTS: Record<string, string> = { barrows: 'Barrows', lunarChests: 'Moons of Peril' };
+/** Hiscores labels short enough to need spelling out on a tile. */
+const LONG_NAMES: Record<string, string> = {
+  chambersOfXericChallengeMode: 'Chambers of Xeric: Challenge Mode',
+  theatreOfBloodHardMode: 'Theatre of Blood: Hard Mode',
+  tombsOfAmascutExpertMode: 'Tombs of Amascut: Expert Mode',
+  thermonuclearSmokeDevil: 'Thermonuclear Smoke Devil',
+};
+
+/**
+ * Bosses you can't simply go and kill again: a day's growth, a master clue, a rare key or totem each.
+ * Anvil times the fight and not the wait, so the generator would call twenty of them an evening.
+ */
+export const GATED_BOSSES = new Set(['hespori', 'mimic', 'skotizo', 'obor', 'bryophyta']);
+
+/** Reward chests as the drop tables name them, to the content they belong to. */
+const CHEST_OF: [RegExp, string][] = [
+  [/^chest \(barrows\)/i, 'barrows'], [/^lunar chest/i, 'lunarChests'], [/^reward chest \(the gauntlet\)/i, 'corruptedGauntlet'],
+  [/^rewards chest \(fortis colosseum\)/i, 'solHeredit'], [/^reward cart/i, 'wintertodt'], [/^reward pool/i, 'tempoross'], [/^unsired/i, 'abyssalSire'],
+];
+/** Log slots nobody would call an achievement. */
+const DULL = /teleport|page$|shards$|splinters|^dossier$|^catalytic talisman$/i;
+
+const CATEGORY = new Map(bossCategories.categories.flatMap((c) => c.bosses.map((b): [string, string] => [b, c.key])));
+const SLAYER_BOSSES = new Set(['araxxor', 'shellbaneGryphon']);
+const FLOOR_LEVEL: Record<Floor, ContentLevel> = { anyone: 1, mid: 2, high: 3, elite: 4 };
+
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+function bossMix(key: string): Mix {
+  const c = CATEGORY.get(key);
+  if (c === 'raids' || key === 'fracturedArchive') return 'raids';
+  if (c === 'skilling') return 'skilling';
+  return c === 'slayer' || SLAYER_BOSSES.has(key) ? 'slayer' : 'bosses';
+}
+
+/** A tile row as the estimator, the icon and the region reader see a stored tile. */
+export function rowAsTile(row: TileCsvRow, id: number, resolve: (name: string) => number | undefined = () => undefined): Tile {
+  const items = (row.items ?? []).map((it) => ({ id: it.id ?? resolve(it.name), count: it.count })).filter((it): it is { id: number; count: number } => it.id != null);
+  const pool = row.requiredAmount != null;
+  return {
+    id,
+    points: 1,
+    position: id,
+    label: row.label ?? '',
+    tileType: row.tileType ?? 'standard',
+    trackedStat: row.trackedStat ?? null,
+    statType: row.statType ?? null,
+    statGoal: row.statGoal ?? null,
+    statBasis: row.statBasis ?? null,
+    requiredAmount: row.requiredAmount ?? null,
+    trackedItemIds: items.length && pool ? JSON.stringify(items.map((i) => i.id)) : null,
+    itemRequirements: items.length && !pool ? JSON.stringify(items.map((i) => ({ itemId: i.id, requiredAmount: i.count }))) : null,
+    targetNpcs: row.targetNpcs?.length ? JSON.stringify(row.targetNpcs) : null,
+    timedActivity: row.timedActivity ?? null,
+    timeThresholdSeconds: row.timeThresholdSeconds ?? null,
+    conditions: row.conditions ? JSON.stringify(row.conditions) : null,
+    effortConfig: row.effortConfig ? JSON.stringify(row.effortConfig) : null,
+    optional: false,
+    mission: false,
+  } as unknown as Tile;
+}
+
+/** The name as it reads after a number: "25 Hueycoatl kills", not "25 The Hueycoatl kills". */
+function bossName(key: string): string {
+  return CHESTS[key] ?? LONG_NAMES[key] ?? (BOSSES.find((b) => b.key === key)?.label ?? key).replace(/^The /, '');
+}
+
+type Draft = Omit<PoolTask, 'hours' | 'icon' | 'region' | 'level' | 'star'> & { per: number; level: ContentLevel | null; star?: boolean; /** Leave it out unless its source has a real kill time. */ timedOnly?: boolean };
+
+function drafts(sourceOf: ReturnType<typeof quickestSourceFinder>): Draft[] {
+  const out: Draft[] = [];
+
+  for (const b of BOSSES) {
+    if (GATED_BOSSES.has(b.key)) continue;
+    const mix = bossMix(b.key);
+    const group = contentId(b.key);
+    const name = bossName(b.key);
+    const stat = { tileType: 'standard', trackedStat: b.key, statType: 'boss' };
+    const base = { group, groupName: name, family: group, mix, level: contentLevel(b.key), track: 'hiscores' as const, per: 1 };
+    const tags = `${mix === 'raids' ? 'Raids' : mix === 'skilling' ? 'Skilling' : 'Bossing'}, ${name}`;
+    if (ONCE[b.key]) {
+      out.push({ ...base, id: `kc:${b.key}`, kind: 'feat', label: ONCE[b.key], row: { ...stat, statGoal: 1, category: tags } });
+      continue;
+    }
+    const noun = CHESTS[b.key] ? 'chest' : RUNS.has(b.key) ? 'clear' : 'kill';
+    out.push({ ...base, id: `kc:${b.key}`, kind: 'count', label: `${name} ${noun}s`, labelOne: `${name} ${noun}`, row: { ...stat, category: tags } });
+  }
+
+  for (const s of SKILLS) {
+    if (s === 'overall') continue;
+    out.push({
+      id: `xp:${s}`, kind: 'xp', mix: s === 'slayer' ? 'slayer' : 'skilling', group: `skill:${s}`, groupName: cap(s), family: `skill:${s}`,
+      level: 1, label: cap(s), track: 'hiscores', per: 1000, row: { tileType: 'standard', trackedStat: s, statType: 'skill', category: `Skilling, ${cap(s)}` },
+    });
+  }
+
+  for (const [key, tier] of CLUES) {
+    out.push({
+      id: `kc:${key}`, kind: 'count', mix: 'clues', group: contentId(key), groupName: `${cap(tier)} clues`, family: contentId(key), level: contentLevel(key),
+      label: `${tier} clues`, labelOne: `${tier} clue`, track: 'hiscores', per: 1, row: { tileType: 'standard', trackedStat: key, statType: 'boss', category: 'Clues' },
+    });
+  }
+
+  const once = (name: string, label: string, family: string): Draft => ({
+    id: `feat:${contentId(name)}`, kind: 'feat', mix: 'bosses', group: contentId(name), groupName: name, family, level: contentLevel(name), label, track: 'plugin', per: 1,
+    row: { tileType: 'kill', targetNpcs: [name], requiredAmount: 1, category: 'Bossing, Challenges' },
+  });
+  for (const name of JAD_CHALLENGES) out.push(once(name, name, 'jad challenge'));
+  for (const name of AWAKENED_BOSSES) out.push(once(name, `Awakened ${name.replace(' (awakened)', '')}`, 'awakened'));
+
+  // The blood torva kit. A replacement kit drops from the first awakened kill of any one boss, so the
+  // item alone proves nothing: ask for one kill of each.
+  out.push({
+    id: 'feat:awakened-set', kind: 'feat', mix: 'bosses', group: 'awakened-set', groupName: 'Awakened bosses', family: 'awakened', level: 5,
+    label: 'All four awakened bosses (blood torva)', track: 'plugin', per: 1,
+    row: {
+      tileType: 'combo', category: 'Bossing, Challenges', comboRule: { mode: 'all', list: 'kills' },
+      parts: AWAKENED_BOSSES.map((name) => ({ label: `1 ${name}`, tileType: 'kill', targetNpcs: [name], requiredAmount: 1 })),
+    },
+  });
+
+  const sigils = SIGIL_CONTRACTS.map((c) => ({ name: c.piece, id: c.itemId, count: 1 }));
+  const sigil = { kind: 'feat' as const, mix: 'bosses' as const, family: 'sigil', group: 'sigil', groupName: 'Oathplate contracts', level: 5 as const, track: 'plugin' as const, per: 1 };
+  out.push({ ...sigil, id: 'feat:sigil', label: 'Finish one oathplate contract', row: { tileType: 'drop', items: sigils, requiredAmount: 1, category: 'Bossing, Yama' } });
+  out.push({ ...sigil, id: 'feat:sigil-set', group: 'sigil-set', groupName: 'Radiant oathplate', label: 'All five oathplate contracts (radiant set)', row: { tileType: 'drop', items: sigils, category: 'Bossing, Yama' } });
+
+  // Drops: the picked ones, then every other collection log item with a real source and time.
+  const labels = clogItemLabels();
+  const idOf = new Map([...labels].map(([id, name]): [string, number] => [name.toLowerCase(), id]));
+  const taken = new Set<number>([BLOOD_TORVA_KIT_ID, 6570, 21295, 28947, ...sigils.map((s) => s.id)]);
+  const drop = (mix: Mix | null, label: string, ids: number[], star: boolean) => {
+    const src = sourceOf(ids[0]);
+    if (!src) return;
+    // Clue uniques run to a hundred hours of caskets each. The clue tiles cover them.
+    if (/^reward casket/i.test(src.name)) return;
+    const key = src.bossKey ?? CHEST_OF.find(([re]) => re.test(src.name))?.[1] ?? contentId(src.name);
+    if (GATED_BOSSES.has(key)) return;
+    const boss = BOSSES.some((b) => b.key === key);
+    const rifts = /^rewards guardian/i.test(src.name);
+    const from = boss ? bossName(key) : rifts ? 'Guardians of the Rift' : src.name.replace(/#.*$/, '');
+    const group = boss ? key : `from:${from.toLowerCase()}`;
+    out.push({
+      id: `drop:${ids.join('-')}`, kind: 'drop', mix: mix ?? (boss ? bossMix(key) : rifts ? 'skilling' : 'slayer'),
+      group, groupName: from, family: group, level: contentLevel(rifts ? 'riftsClosed' : key),
+      label, track: 'plugin', per: 1, star, timedOnly: !star,
+      row: { tileType: 'drop', items: ids.map((id) => ({ name: labels.get(id) ?? '', id, count: 1 })), requiredAmount: 1, category: `Drops, ${from}` },
+    });
+  };
+  for (const [mix, label, names] of STAR_DROPS) {
+    const ids = names.map((n) => idOf.get(n.toLowerCase())).filter((id): id is number => id != null);
+    if (!ids.length) continue;
+    ids.forEach((id) => taken.add(id));
+    drop(mix, label, ids, true);
+  }
+  for (const [id, name] of labels) {
+    if (taken.has(id) || DULL.test(name) || !sourceOf(id)?.curated) continue;
+    drop(null, name, [id], false);
+  }
+  return out;
+}
+
+const GENERIC = /generic/;
+
+/** The shortest and longest drop worth being a tile, in average hours. A picked one may be a megarare. */
+const DROP_HOURS = { min: 0.4, max: 150, starMax: 1500 };
+
+export function buildPool(opts: { ratesOverride?: unknown; raidRatesOverride?: unknown } = {}): PoolTask[] {
+  const list = drafts(quickestSourceFinder(opts.ratesOverride, opts.raidRatesOverride));
+  // Priced at a round amount and divided back down, one estimator call for the lot.
+  const at = (d: Draft) => (d.kind === 'count' ? 100 : d.kind === 'xp' ? 1000 : 1);
+  const tiles = list.map((d, i) => {
+    const row = d.id === 'feat:awakened-set' ? { tileType: 'drop', items: [{ name: '', id: BLOOD_TORVA_KIT_ID, count: 1 }], requiredAmount: 1 } : d.row;
+    return rowAsTile({ ...row, label: d.label, ...(d.kind === 'count' || d.kind === 'xp' ? { statGoal: at(d) * d.per } : {}) }, i + 1);
+  });
+  const priced = analyzeEffort(tiles, { pointsMode: true, ratesOverride: opts.ratesOverride, raidRatesOverride: opts.raidRatesOverride });
+  const byId = new Map(priced.perTile.map((t) => [t.tileId, t]));
+
+  const out: PoolTask[] = [];
+  list.forEach((d, i) => {
+    const e = byId.get(i + 1);
+    // Where the average player can't finish it at all, the strong player's time is the only real one.
+    const whole = e?.hours && (Number.isFinite(e.hours[1]) ? e.hours[1] : e.hours[0]);
+    if (!e || !whole || !Number.isFinite(whole)) return;
+    if (GENERIC.test(e.note ?? '') && (d.kind !== 'drop' || d.timedOnly)) return;
+    if (d.kind === 'drop' && (whole < DROP_HOURS.min || whole > (d.star ? DROP_HOURS.starMax : DROP_HOURS.max))) return;
+    const { per, timedOnly, star, ...task } = d;
+    void per;
+    void timedOnly;
+    const tile = tiles[i];
+    const hours = whole / at(d);
+    out.push({
+      ...task,
+      star: star ?? true,
+      level: d.level ?? FLOOR_LEVEL[e.floor],
+      hours,
+      icon: deriveTileIcon(tile),
+      region: tileRegionName(autoRegion({ ...tile, label: `${d.label} ${d.groupName}` }).region),
+      row: d.id === 'feat:awakened-set' ? { ...d.row, effortConfig: { expectedHours: Math.round(hours * 10) / 10 } } : d.row,
+    });
+  });
+  return out;
+}
+
+/** The pool families a tile already on the board covers, so the generator never asks for it twice. */
+export function familiesOf(tile: Pick<Tile, 'trackedStat' | 'targetNpcs' | 'timedActivity' | 'trackedItemIds' | 'itemRequirements'>, pool: readonly PoolTask[]): string[] {
+  const list = (raw: string | null | undefined): unknown[] => {
+    try {
+      const v = JSON.parse(raw || '[]');
+      return Array.isArray(v) ? v : [];
+    } catch {
+      return [];
+    }
+  };
+  const ids = new Set<number>([...list(tile.trackedItemIds).map(Number), ...list(tile.itemRequirements).map((r) => Number((r as { itemId?: number })?.itemId))]);
+  const names = new Set<string>([
+    ...(tile.trackedStat ?? '').split(',').filter(Boolean),
+    ...list(tile.targetNpcs).map(String),
+    ...(tile.timedActivity ? [tile.timedActivity] : []),
+  ].map((n) => contentId(n.trim())));
+  const out = new Set<string>();
+  for (const t of pool) {
+    if (names.has(t.group) || names.has(t.group.replace(/^skill:/, '')) || (t.row.items ?? []).some((i) => i.id != null && ids.has(i.id))) out.add(t.family);
+  }
+  return [...out];
+}
+
+/** A clan's library tasks as pool tasks. Those Anvil can't time are counted, not dealt. */
+export function ownTasks(
+  tasks: readonly { id: number; label: string; points: number; category: string | null; config: TileCsvRow }[],
+  pool: readonly PoolTask[],
+  opts: { ratesOverride?: unknown; raidRatesOverride?: unknown } = {},
+): { tasks: PoolTask[]; withoutTime: number } {
+  const ids = new Map([...clogItemLabels()].map(([id, name]): [string, number] => [name.toLowerCase(), id]));
+  const rows = tasks.map((t): TileCsvRow => ({ ...t.config, label: t.label, points: t.points, category: t.category }));
+  const tiles = rows.map((r, i) => rowAsTile(r, i + 1, (name) => ids.get(name.trim().toLowerCase())));
+  const report = analyzeEffort(tiles, { pointsMode: true, ratesOverride: opts.ratesOverride, raidRatesOverride: opts.raidRatesOverride });
+  const byId = new Map(report.perTile.map((t) => [t.tileId, t]));
+  const out: PoolTask[] = [];
+  tasks.forEach((t, i) => {
+    const e = byId.get(i + 1);
+    const hours = e?.hours?.[1];
+    if (!e || !hours || !Number.isFinite(hours) || GENERIC.test(e.note ?? '')) return;
+    const covers = familiesOf(tiles[i], pool);
+    const kin = pool.find((p) => p.family === covers[0]);
+    // A task about one thing joins that thing's family. "Any boss pet" covers dozens and is its own.
+    const family = covers.length === 1 ? covers[0] : `own:${t.id}`;
+    out.push({
+      id: `own:${t.id}`, kind: 'own', mix: kin?.mix ?? 'bosses', group: family, groupName: t.label, family, level: (covers.length === 1 && kin?.level) || FLOOR_LEVEL[e.floor],
+      hours, icon: deriveTileIcon(tiles[i]), region: tileRegionName(autoRegion(tiles[i]).region), label: t.label,
+      track: tiles[i].trackedStat ? 'hiscores' : tiles[i].tileType === 'standard' ? 'screenshot' : 'plugin', star: true, row: rows[i],
+    });
+  });
+  return { tasks: out, withoutTime: tasks.length - out.length };
+}

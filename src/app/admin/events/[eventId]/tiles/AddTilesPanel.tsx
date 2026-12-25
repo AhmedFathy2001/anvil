@@ -6,7 +6,7 @@
 
 import { useRef, useState } from 'react';
 
-type Generator = 'library' | 'clog' | 'skill' | 'boss';
+type Generator = 'board' | 'library' | 'clog' | 'skill' | 'boss';
 
 const SOURCES: { key: Generator; name: string; what: string; tint: string; path: string }[] = [
   { key: 'library', name: 'Task library', what: 'Draw tiles other hosts made', tint: 'text-gold bg-gold/15', path: 'M4 5h6v14H4zM14 5h6v14h-6z' },
@@ -76,6 +76,18 @@ export default function AddTilesPanel({
 
       {!canAdd && offReason && (
         <p className="rounded-lg border border-gold/30 bg-gold/5 px-3 py-2.5 text-sm">{offReason}</p>
+      )}
+
+      {canAdd && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/40 bg-gold/[0.06] p-3 sm:p-4">
+          <p className="min-w-0 text-sm">
+            <b className="block text-base">Generate them for me</b>
+            <span className="text-text-muted">Bosses, raids, skills and drops, weighed by how long they really take. Reroll until you like it.</span>
+          </p>
+          <button type="button" onClick={() => onGenerator('board')} className="min-h-11 rounded-lg bg-gold px-4 text-sm font-bold text-brown-dark hover:bg-gold-light">
+            Generate {noun}s
+          </button>
+        </div>
       )}
 
       {canAdd && (

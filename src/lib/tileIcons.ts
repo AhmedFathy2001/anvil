@@ -335,7 +335,9 @@ export function deriveTileIcon(tile: IconableTile): string | null {
     // The boss itself — its hiscores sprite, as RuneLite shows it (picture/drop when it has none).
     try {
       const npcs = tile.targetNpcs ? (JSON.parse(tile.targetNpcs) as string[]) : [];
-      return bossIconUrl(Array.isArray(npcs) ? npcs[0] : null);
+      // An awakened boss and a Jad challenge have no sprite of their own: they wear the boss's.
+      const name = Array.isArray(npcs) ? npcs[0]?.replace(/ \(awakened\)$/, '').replace(/^TzHaar-Ket-Rak's .* Challenge$/, 'TzTok-Jad') : null;
+      return bossIconUrl(name);
     } catch { return null; }
   }
   // Agility laps: the skill icon. Course-specific art would need a per-course sprite table for a

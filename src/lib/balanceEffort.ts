@@ -464,6 +464,30 @@ function sourcesForItem(
   );
 }
 
+export interface QuickestSource {
+  name: string;
+  bossKey: string | null;
+  /** False when nobody has timed the source and a generic kill time stands in. */
+  curated: boolean;
+}
+
+/** Looks up where an item is quickest to get: the source the estimate uses when a tile names none. */
+export function quickestSourceFinder(ratesOverride?: unknown, raidRatesOverride?: unknown): (itemId: number) => QuickestSource | null {
+  const rates = mergeRates(ratesOverride);
+  const resolveDrops = dropResolver(raidRatesOverride);
+  return (itemId) => {
+    let best: (QuickestSource & { hours: number }) | null = null;
+    for (const source of sourcesForItem(itemId, null, resolveDrops)) {
+      const kt = killTripletForDropSource(rates, source);
+      const hours = kt.sec[1] / chancePerKill(source.d, source.rolls);
+      if (Number.isFinite(hours) && (!best || hours < best.hours)) {
+        best = { hours, name: source.source, bossKey: source.bossKey ?? null, curated: !kt.defaulted };
+      }
+    }
+    return best && { name: best.name, bossKey: best.bossKey, curated: best.curated };
+  };
+}
+
 /**
  * Who a raid drop costs, and whose chance it uses.
  *
