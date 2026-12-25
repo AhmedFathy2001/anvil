@@ -297,9 +297,11 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false, rankO
   const rejoinMember = (m: RosterMember) => send(`/api/admin/clan/${m.id}`, { method: 'PATCH', body: { rejoin: true } }, `Could not re-add ${m.rsn}. Try again.`);
   async function removeMember(m: RosterMember) {
     const ok = await confirm({
-      title: `Mark ${m.rsn} as left the clan?`,
-      body: 'They come off the active roster. Their history and results stay, and the next roster sync can add them back.',
-      confirmLabel: 'Mark as left',
+      title: m.isGuest ? `Remove ${m.rsn} as a guest?` : `Mark ${m.rsn} as left the clan?`,
+      body: m.isGuest
+        ? 'Their drops stop posting in your Discord, and playing with the plugin does not bring them back. Their history and results stay. This is one character: remove their others too if they have any here.'
+        : 'They come off the active roster. Their history and results stay, and the next roster sync can add them back if they are still in the clan in game.',
+      confirmLabel: m.isGuest ? 'Remove guest' : 'Mark as left',
     });
     if (ok) await send(`/api/admin/clan/${m.id}`, { method: 'DELETE' }, `Could not remove ${m.rsn}. Try again.`);
   }

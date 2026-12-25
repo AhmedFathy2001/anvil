@@ -222,3 +222,36 @@ test('a clan that asks about each leaver keeps the seat gone until staff decide'
     await settings.setSetting(clanId, 'leaver_policy', 'guest');
   }
 });
+
+test('somebody staff removed stays removed, and their drops stop posting here', async () => {
+  // The clan at its most welcoming: it keeps its leavers as guests and is open to anybody.
+  const settings = await import('../src/lib/settings.ts');
+  const G = await import('../src/lib/guestAdmission.ts');
+  const { socialEmissionClans } = await import('../src/lib/emissionRouting.ts');
+  const { eq: is } = await import('drizzle-orm');
+  await db.update(s.clans).set({ guestPolicy: 'open' }).where(is(s.clans.id, clanId));
+  const [guest] = await db.insert(s.players).values({ displayName: 'former guest' }).returning();
+  await db.insert(s.users).values({ displayName: 'former guest', discordId: 'disc-former', pluginTokenHash: tokenHash('token-former'), playerId: guest.id });
+  const posts = async (id: number) => (await socialEmissionClans(id)).some((c) => c.clanId === clanId);
+  try {
+    for (const source of ['application', 'roster', 'admin']) {
+      const rsn = `FORMER ${source}`.slice(0, 12);
+      const id = await character(guest.id, rsn, { clan: clanId, kind: 'guest', source });
+      assert.equal(await posts(id), true, `${source}: a guest posts`);
+
+      await G.removeSeatByStaff((await seatIn(clanId, rsn)).id);
+      await A.resolvePluginMember(play('afk', rsn, 'token-former'));
+      assert.equal((await G.admit({ clanId, accountId: id, source: 'plugin' })).outcome, 'refused', source);
+      assert.notEqual((await seatIn(clanId, rsn)).leftAt, null, `${source}: still removed after playing`);
+      assert.equal(await posts(id), false, `${source}: posts nothing here`);
+      assert.equal(await G.removedByStaff(clanId, id), true);
+
+      await G.restoreSeatByStaff((await seatIn(clanId, rsn)).id);
+      assert.equal(await posts(id), true, `${source}: staff can put them back`);
+      assert.equal(await G.removedByStaff(clanId, id), false);
+    }
+  } finally {
+    await settings.setSetting(clanId, 'leaver_policy', 'guest');
+    await db.update(s.clans).set({ guestPolicy: 'approval' }).where(is(s.clans.id, clanId));
+  }
+});

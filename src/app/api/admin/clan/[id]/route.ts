@@ -7,6 +7,7 @@ import { findRosterSeat } from '@/lib/roster';
 import { eq } from 'drizzle-orm';
 import { BANNED_RESEAT, isBannedFromClan } from '@/lib/clanBans';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
+import { removeSeatByStaff, restoreSeatByStaff } from '@/lib/guestAdmission';
 import { isEventSeat } from '@/lib/seatKinds';
 import { staffEnteredDiscordLink } from '@/lib/discordLink';
 import { DISCORD_ID_ADMIN_ONLY, rosterDiscordIdWrite } from '@/lib/discordRoleSafety';
@@ -75,7 +76,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (body.rank !== undefined) seatPatch.rank = body.rank;
   if (body.isGuest !== undefined) seatPatch.kind = body.isGuest ? 'guest' : 'member';
   if (body.notes !== undefined) seatPatch.notes = body.notes;
-  if (body.rejoin) seatPatch.leftAt = null;
 
   // The Discord id is a name-match CACHE on an unclaimed roster entry. Once a person has claimed the
   // character their own Discord login is the answer, and a clan overwriting it would be one clan
@@ -101,12 +101,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     );
   }
 
-  if (Object.keys(seatPatch).length === 0 && Object.keys(accountPatch).length === 0) {
+  if (!body.rejoin && Object.keys(seatPatch).length === 0 && Object.keys(accountPatch).length === 0) {
     // The Discord id was the only thing sent, and it was not theirs to change: say that.
     if (discordWrite.ignored) return NextResponse.json({ error: DISCORD_ID_ADMIN_ONLY }, { status: 403 });
     return NextResponse.json({ error: 'No fields to update' }, { status: 400 });
   }
 
+  if (body.rejoin) await restoreSeatByStaff(memberId);
   if (Object.keys(seatPatch).length > 0) {
     await db.update(clanMemberships).set(seatPatch).where(eq(clanMemberships.id, memberId));
   }
@@ -142,10 +143,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   }
   if (isEventSeat(seat)) return NextResponse.json(EVENT_SEAT_REFUSAL, { status: 409 });
 
-  await db
-    .update(clanMemberships)
-    .set({ leftAt: new Date().toISOString() })
-    .where(eq(clanMemberships.id, memberId));
+  await removeSeatByStaff(memberId);
 
   return NextResponse.json({ ok: true });
 }

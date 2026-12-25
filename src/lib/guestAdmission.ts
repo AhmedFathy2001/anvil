@@ -10,7 +10,7 @@
 
 import { getSetting } from '@/lib/settings';
 import { OUTSIDERS_KEY, outsidersGetEventSeats, parseOutsiders } from '@/lib/guestRules';
-import { and, count, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanAuditLog, clanJoinRequests, clanMemberships, clanRoster, clanStaff, clans, eventInvites, events, userNotices, users } from '@/db/schema';
@@ -106,10 +106,10 @@ export async function admit(opts: {
     where: and(eq(clanMemberships.clanId, clanId), eq(clanMemberships.accountId, accountId), ne(clanMemberships.kind, 'event')),
   });
   if (existing && !existing.leftAt) return { outcome: 'seated', seatId: existing.id };
-  // A seat ended ON PURPOSE (`manual`: the person left, or staff said "not our member") stays ended
+  // A seat ended ON PURPOSE (seatEndedOnPurpose: the person left, or staff removed them) stays ended
   // for everything automatic — a plugin login, a link, a verification. Only the person explicitly
   // asking again on the site (`source: 'web'`: apply, enter an event) reopens the question.
-  if (existing?.leftAt && existing.source === 'manual' && opts.source !== 'web') {
+  if (existing && seatEndedOnPurpose(existing) && opts.source !== 'web') {
     return { outcome: 'refused', reason: 'removed' };
   }
 
@@ -616,5 +616,31 @@ export async function removedByStaff(clanId: number, accountId: number): Promise
     where: and(eq(clanMemberships.clanId, clanId), eq(clanMemberships.accountId, accountId), ne(clanMemberships.kind, 'event')),
     columns: { leftAt: true, source: true },
   });
-  return !!seat?.leftAt && seat.source === 'manual';
+  return !!seat && seatEndedOnPurpose(seat);
+}
+
+/** `manual` is the mark for it; a seat staff made by hand (`admin`) only ever ends by hand too. */
+function seatEndedOnPurpose(seat: { leftAt: string | null; source: string }): boolean {
+  return seat.leftAt != null && (seat.source === 'manual' || seat.source === 'admin');
+}
+
+/**
+ * Staff remove somebody from the roster. Not just an end date: without the mark the seat reads as one
+ * that lapsed, and the person's next plugin check-in put them back as a guest, posting in the clan's
+ * Discord again. A hand-made seat keeps `admin`, which the in-game roster sync also leaves ended;
+ * any other comes back if the in-game clan list still has them.
+ */
+export async function removeSeatByStaff(seatId: number): Promise<void> {
+  await db
+    .update(clanMemberships)
+    .set({ leftAt: new Date().toISOString(), source: sql`case when ${clanMemberships.source} = 'admin' then 'admin' else 'manual' end` })
+    .where(eq(clanMemberships.id, seatId));
+}
+
+/** Staff put them back: the removal mark goes, so the seat is an ordinary one again. */
+export async function restoreSeatByStaff(seatId: number): Promise<void> {
+  await db
+    .update(clanMemberships)
+    .set({ leftAt: null, source: sql`case when ${clanMemberships.source} = 'manual' then 'application' else ${clanMemberships.source} end` })
+    .where(eq(clanMemberships.id, seatId));
 }
