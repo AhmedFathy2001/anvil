@@ -3,7 +3,7 @@
 
 import ClanLink from '@/components/ClanLink';
 import DialogFrame from '@/components/DialogFrame';
-import { accountTypeLabel } from '@/lib/accountType';
+import { rosterTypeLabel } from '@/lib/accountType';
 import type { HiscoresRosterView } from '@/lib/hiscoresMembers';
 import { statOf, type RosterPlayer, type RosterStats } from '@/lib/memberRoster';
 import { shortAmount, xpShort, type MemberWeek, type WeekMetric } from '@/lib/memberWeek';
@@ -43,7 +43,7 @@ export default function PlayerSheet({
   const acts = (week.acts[p.id] ?? []).flatMap(([k, v]) => (week.metrics[k] ? [{ m: week.metrics[k], v }] : []));
   const art = acts.find((a) => a.m.art?.kind === 'figure')?.m.art;
   const when = week.over ? 'last week' : 'this week';
-  const type = p.type && p.type !== 'normal' ? accountTypeLabel(p.type) : null;
+  const type = p.type && p.type !== 'normal' ? rosterTypeLabel(p.type) : null;
   const facts = [type, p.altWords ?? null, p.isGuest ? 'Guest' : (rankTitle ?? 'No clan rank yet')].filter(Boolean).map((f, i) => (i && f!.startsWith('No ') ? f!.toLowerCase() : f)).join(', ');
   const src = hiscores?.bySeat[p.id];
   const invite = src && src.source !== 'anvil' && !p.mine ? { seatId: p.id, accountId: p.accountId, rsn: p.rsn, source: src.source } : null;
@@ -111,6 +111,11 @@ export default function PlayerSheet({
               </section>
             )}
             <h3 className="display mb-2 text-[17px] font-semibold">{acts.length ? `What they did ${when}` : `Nothing counted ${when}`}</h3>
+            {p.type === 'hardcore_worlds' && (
+              <p className="mb-2 text-sm text-text-muted">
+                On Hardcore Worlds now. Hours and kills there are on their own hiscores, so they are not counted here.
+              </p>
+            )}
             {acts.length > 0 && (
               <p className="flex flex-wrap gap-x-3.5 gap-y-1.5 text-sm">
                 {acts.slice(0, 12).map(({ m, v }) => (

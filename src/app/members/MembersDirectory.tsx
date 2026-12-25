@@ -6,7 +6,7 @@ import ClanLink from '@/components/ClanLink';
 import Input from '@/components/Input';
 import Select from '@/components/Select';
 import ViewSwitch from '@/components/ViewSwitch';
-import { ACCOUNT_TYPES, accountTypeBadgeFile, accountTypeLabel, isAccountType, type AccountType } from '@/lib/accountType';
+import { isRosterType, ROSTER_TYPES, rosterTypeBadgeFile, rosterTypeLabel, type RosterType } from '@/lib/accountType';
 import { itemAssetUrl, WIKI_ASSET_PREFIX, wikiImageUrl } from '@/lib/assetUrls';
 import type { HiscoresRosterView } from '@/lib/hiscoresMembers';
 import type { ClanAnalytics, RosterEvent } from '@/lib/memberProfile';
@@ -125,7 +125,7 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
   const top = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(params.get('q') ?? '');
   const [filter, setFilter] = useState<RosterFilter>(() => VIEWER_FILTERS[viewer].find((f) => f === params.get('show')) ?? 'all');
-  const [type, setType] = useState<AccountType | null>(() => (isAccountType(params.get('type')) ? (params.get('type') as AccountType) : null));
+  const [type, setType] = useState<RosterType | null>(() => (isRosterType(params.get('type')) ? (params.get('type') as RosterType) : null));
   const [did, setDid] = useState<string | null>(() => (week.metrics[params.get('did') ?? ''] ? params.get('did') : null));
   const [title, setTitle] = useState<string | null>(params.get('title'));
   const [view, setView] = useState<View>(params.get('view') === 'rank' ? 'rank' : 'list');
@@ -265,9 +265,9 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
     (f) => f === 'all' || f === filter || (counts[f] > 0 && !(f === 'new' && counts.new > heads.all * NEW_AT_MOST)),
   );
   const types = useMemo(() => {
-    const n = new Map<AccountType, number>();
+    const n = new Map<RosterType, number>();
     for (const p of players) if (p.type && p.altOf == null) n.set(p.type, (n.get(p.type) ?? 0) + 1);
-    return ACCOUNT_TYPES.filter((t) => n.has(t)).map((t) => ({ t, n: n.get(t)! }));
+    return ROSTER_TYPES.filter((t) => n.has(t)).map((t) => ({ t, n: n.get(t)! }));
   }, [players]);
   // Worth asking only where there is more than one kind to tell apart.
   const askType = type != null || types.some((x) => x.t !== 'normal');
@@ -374,7 +374,7 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
           <Select
             value={type ?? ''}
             onChange={(v) => {
-              setType(isAccountType(v) ? v : null);
+              setType(isRosterType(v) ? v : null);
               restart();
             }}
             ariaLabel="Account type"
@@ -382,8 +382,8 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
             options={[
               { value: '', label: 'Any account type' },
               ...types.map(({ t, n }) => {
-                const file = accountTypeBadgeFile(t);
-                return { value: t, label: `${accountTypeLabel(t)}, ${n.toLocaleString('en-US')}`, icon: file ? wikiImageUrl(file) : undefined };
+                const file = rosterTypeBadgeFile(t);
+                return { value: t, label: `${rosterTypeLabel(t)}, ${n.toLocaleString('en-US')}`, icon: file ? wikiImageUrl(file) : undefined };
               }),
             ]}
           />

@@ -439,6 +439,12 @@ export const accounts = pgTable('accounts', {
    * when the walk settles on "regular or group — can't tell", which leaves accountType null.
    */
   accountTypeProbedAt: text('account_type_probed_at'),
+  /**
+   * When the plugin first reported this character from a Hardcore World; null while it plays the main
+   * game (lib/hardcoreHome). Beside accountType and not a value of it: these are regular accounts, and
+   * hours, roles and recruiting all read accountType as an ironman mode.
+   */
+  hardcoreWorldsAt: text('hardcore_worlds_at'),
 
   // ── Hiscores state ───────────────────────────────────────────────────────────────────────
   // Here rather than on the roster seat because Jagex tracks accounts, not memberships. One row per
