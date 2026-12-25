@@ -1249,6 +1249,31 @@ export function autoClaimAllowed(
 }
 
 /**
+ * May somebody who knows only this character's NAME link it? Asked about every clan it has a live seat
+ * in, not just the one the request names: pointing the plugin at another clan, or at none, must not
+ * turn an established member into a "new" character. And nobody takes a character from a clan that
+ * banned them. `firstUseAt` is the clan whose own first-use rule already said yes.
+ */
+export async function nameOnlyClaimRefused(
+  account: { id: number; verifiedAt: string | null },
+  playerId: number,
+  clanId: number | null,
+  firstUseAt: number | null = null,
+): Promise<boolean> {
+  if (clanId != null && (await isBannedFromClan(clanId, playerId))) return true;
+  // clan-scope: global -- one character, every clan it is seated in.
+  const seats = await db
+    .select({ clanId: clanMemberships.clanId, kind: clanMemberships.kind, pendingRole: clanMemberships.pendingRole })
+    .from(clanMemberships)
+    .where(and(eq(clanMemberships.accountId, account.id), isNull(clanMemberships.leftAt), clanSeat()));
+  for (const seat of seats) {
+    if (seat.clanId !== firstUseAt && !autoClaimAllowed({ ...seat, verifiedAt: account.verifiedAt }, false)) return true;
+    if (await isBannedFromClan(seat.clanId, playerId)) return true;
+  }
+  return false;
+}
+
+/**
  * The owner of this character is playing, pointed at this clan. Make sure the clan can see that —
  * without this becoming a side door onto the roster.
  *
@@ -1493,7 +1518,12 @@ async function autoLinkOrSuggestOnPlay(
       existing.verifiedAt == null &&
       !existing.pendingRole &&
       (await provisionalFirstUseClaims(userId)) < MAX_PROVISIONAL_FIRST_USE;
-    if (existing && !firstUse && !autoClaimAllowed(existing, !!byHash)) {
+    // `ownedAccount` is the hash match, wherever the character is seated: that is proof. Without it, the
+    // same question goes to every other clan it is in.
+    const byName = ownedAccount ? null : ownedByRsn;
+    const refusedElsewhere =
+      !!byName && (await nameOnlyClaimRefused(byName, await personOfOrCreate(userId), clanId, firstUse ? clanId : null));
+    if (refusedElsewhere || (existing && !firstUse && !autoClaimAllowed(existing, !!byHash))) {
       const suggestion = await db.query.detectedAccounts.findFirst({
         where: and(eq(detectedAccounts.userId, userId), eq(detectedAccounts.rsnNormalized, normalizedRsn)),
       });
@@ -1532,9 +1562,6 @@ async function autoLinkOrSuggestOnPlay(
       // ghost (which includes a character somebody just let go of). Either way it lands provisional
       // and reviewable; only a matched hash claims outright.
       const weak = firstUse || !byHash;
-      // On a name alone, somebody this clan banned claims nothing off its roster: ending the seat they
-      // claimed would let them push out a player who has not linked yet.
-      if (weak && (await isBannedFromClan(clanId, claimant))) return;
       const claim = await claimAccountForPerson({
         playerId: claimant,
         rsn,
@@ -1869,8 +1896,8 @@ export async function claimAccountForUser(
   if (existing && !alreadyOurs && !autoClaimAllowed(existing, !!byHash)) {
     return { ok: false, reason: 'needs-verification' };
   }
-  // Nor may somebody this clan banned take one of its characters on a name alone.
-  if (existing && !alreadyOurs && !byHash && clanId != null && (await isBannedFromClan(clanId, claimant))) {
+  // The row above is one of its seats; a name alone has to pass in every clan it is in.
+  if (existing && !alreadyOurs && !byHash && (await nameOnlyClaimRefused({ id: existing.accountId, verifiedAt: existing.verifiedAt }, claimant, clanId))) {
     return { ok: false, reason: 'needs-verification' };
   }
 
