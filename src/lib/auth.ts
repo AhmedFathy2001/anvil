@@ -294,13 +294,15 @@ async function asOnThisBoard(user: UserPayload | null): Promise<UserPayload | nu
   }
   const eventId = path ? tileWorkEventId(path.pathname) : null;
   if (eventId == null) return user;
+  const asMember: UserPayload = { ...user, role: 'member', canEditTiles: false, editorScope: 'all', treasurerScope: 'all', boardMoney: false, canEditGuides: false };
+  if (eventId === 'unclear') return asMember;
   // clan-scope: global -- only the switch is read; the route still scopes the id to its clan.
   const event = await db.query.events.findFirst({
     where: eq(events.id, eventId),
     columns: { id: true, clanId: true, ownerUserId: true, ownerOnly: true },
   });
   if (!event?.ownerOnly || !(await keptOffBoard(user, event))) return user;
-  return { ...user, role: 'member', canEditTiles: false, editorScope: 'all', treasurerScope: 'all', boardMoney: false, canEditGuides: false };
+  return asMember;
 }
 
 async function verifyUserUncached(): Promise<UserPayload | null> {

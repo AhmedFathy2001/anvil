@@ -7,10 +7,11 @@
 const TILE_WORK_PATH = /\/api\/(?:admin\/)?events\/([^/]+)\/(?:tiles|generator|race-route|tile-suggestions|test-board-reveal|save-preset|clone|archive|balance\/draft)(?:\/|$)/;
 
 /**
- * Which event a tile-work address is about, or null for any other address. The id is read the way the
- * routes read theirs (decoded, then parseInt), so "7abc" is event 7 here as it is there.
+ * Which event a tile-work address is about: null for any other address, 'unclear' when the id is not a
+ * plain number. Routes read ids their own way (parseInt takes "7abc", Number takes "0x7"), so an odd
+ * spelling is never guessed at here: the caller treats it as a board they are kept off.
  */
-export function tileWorkEventId(pathname: string): number | null {
+export function tileWorkEventId(pathname: string): number | 'unclear' | null {
   // The fixed words can be spelled with escapes too, and the router decodes them.
   const path = pathname.split('/').map((part) => {
     try {
@@ -20,6 +21,6 @@ export function tileWorkEventId(pathname: string): number | null {
     }
   }).join('/');
   const match = TILE_WORK_PATH.exec(path);
-  const id = match ? parseInt(match[1], 10) : NaN;
-  return Number.isInteger(id) && id > 0 && id <= 2_147_483_647 ? id : null;
+  if (!match) return null;
+  return /^[0-9]{1,10}$/.test(match[1]) && Number(match[1]) <= 2_147_483_647 ? Number(match[1]) : 'unclear';
 }
