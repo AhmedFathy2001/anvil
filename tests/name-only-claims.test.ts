@@ -64,6 +64,28 @@ test('a seat that has ended there is no obstacle, and the character’s own hash
   assert.equal(await linked(mine), true);
 });
 
+test('a staff role waiting on an ended seat, or a verified character, needs proof too', async () => {
+  const role = await unlinked('Bravo Role', { kind: 'guest', left: true });
+  await db.update(s.clanMemberships).set({ pendingRole: 'admin' }).where(eq(s.clanMemberships.accountId, role));
+  const verified = await unlinked('Bravo Proven', { kind: 'guest', left: true });
+  await db.update(s.accounts).set({ verifiedAt: '2025-01-01T00:00:00.000Z' }).where(eq(s.accounts.id, verified));
+  for (const rsn of ['Bravo Role', 'Bravo Proven']) {
+    await play(rsn, `9${rsn.length}`);
+    for (const from of [alpha, bravo, null]) assert.equal((await A.claimAccountForUser(from, me.id, rsn, rsn.toLowerCase(), null)).ok, false, `${rsn} ${from}`);
+  }
+  assert.deepEqual([await linked(role), await linked(verified)], [false, false]);
+});
+
+test('one character’s hash proves nothing about another the name points to', async () => {
+  await unlinked('Bravo Mine', { kind: 'guest', left: true, hash: '5555' });
+  const [p] = await db.insert(s.players).values({ displayName: 'theirs' }).returning();
+  const [a] = await db.insert(s.accounts).values({ playerId: p.id, rsn: 'Alpha Pal', rsnNormalized: 'alpha pal' }).returning();
+  await db.insert(s.clanMemberships).values({ clanId: alpha, accountId: a.id, kind: 'guest', source: 'application', leftAt: '2025-06-01T00:00:00.000Z' });
+  await play('Alpha Pal', '5555');
+  assert.equal(await linked(a.id), false);
+  assert.notEqual((await db.query.clanMemberships.findFirst({ where: eq(s.clanMemberships.accountId, a.id) }))?.leftAt, null);
+});
+
 test('a ban holds from every address: another clan, or none', async () => {
   const played = await unlinked('Bravo Guest', { kind: 'guest' });
   const added = await unlinked('Bravo Pal', { kind: 'guest' });

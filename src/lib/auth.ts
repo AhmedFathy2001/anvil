@@ -1260,14 +1260,18 @@ export async function nameOnlyClaimRefused(
   clanId: number | null,
   firstUseAt: number | null = null,
 ): Promise<boolean> {
+  if (account.verifiedAt != null) return true;
   if (clanId != null && (await isBannedFromClan(clanId, playerId))) return true;
   // clan-scope: global -- one character, every clan it is seated in.
   const seats = await db
-    .select({ clanId: clanMemberships.clanId, kind: clanMemberships.kind, pendingRole: clanMemberships.pendingRole })
+    .select({ clanId: clanMemberships.clanId, kind: clanMemberships.kind, pendingRole: clanMemberships.pendingRole, leftAt: clanMemberships.leftAt })
     .from(clanMemberships)
-    .where(and(eq(clanMemberships.accountId, account.id), isNull(clanMemberships.leftAt), clanSeat()));
+    .where(and(eq(clanMemberships.accountId, account.id), clanSeat()));
   for (const seat of seats) {
-    if (seat.clanId !== firstUseAt && !autoClaimAllowed({ ...seat, verifiedAt: account.verifiedAt }, false)) return true;
+    // A staff role waiting on a seat needs proof even after the seat ended: linking can reopen it.
+    if (seat.pendingRole) return true;
+    if (seat.leftAt) continue;
+    if (seat.clanId !== firstUseAt && seat.kind === 'member') return true;
     if (await isBannedFromClan(seat.clanId, playerId)) return true;
   }
   return false;
@@ -1520,6 +1524,8 @@ async function autoLinkOrSuggestOnPlay(
       (await provisionalFirstUseClaims(userId)) < MAX_PROVISIONAL_FIRST_USE;
     // `ownedAccount` is the hash match, wherever the character is seated: that is proof. Without it, the
     // same question goes to every other clan it is in.
+    // A hash that belongs to a different character than the seat the name found proves nothing about it.
+    if (ownedAccount && existing && existing.accountId !== ownedAccount.id) return;
     const byName = ownedAccount ? null : ownedByRsn;
     const refusedElsewhere =
       !!byName && (await nameOnlyClaimRefused(byName, await personOfOrCreate(userId), clanId, firstUse ? clanId : null));
