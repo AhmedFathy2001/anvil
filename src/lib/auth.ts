@@ -1532,6 +1532,9 @@ async function autoLinkOrSuggestOnPlay(
       // ghost (which includes a character somebody just let go of). Either way it lands provisional
       // and reviewable; only a matched hash claims outright.
       const weak = firstUse || !byHash;
+      // On a name alone, somebody this clan banned claims nothing off its roster: ending the seat they
+      // claimed would let them push out a player who has not linked yet.
+      if (weak && (await isBannedFromClan(clanId, claimant))) return;
       const claim = await claimAccountForPerson({
         playerId: claimant,
         rsn,
@@ -1864,6 +1867,10 @@ export async function claimAccountForUser(
   // ANCHORED hash (`byHash`), never the mere presence of one. A hash-anchored match still one-clicks;
   // everything established-but-unproven goes to the XP-delta / link-code check.
   if (existing && !alreadyOurs && !autoClaimAllowed(existing, !!byHash)) {
+    return { ok: false, reason: 'needs-verification' };
+  }
+  // Nor may somebody this clan banned take one of its characters on a name alone.
+  if (existing && !alreadyOurs && !byHash && clanId != null && (await isBannedFromClan(clanId, claimant))) {
     return { ok: false, reason: 'needs-verification' };
   }
 

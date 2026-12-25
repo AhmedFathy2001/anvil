@@ -303,20 +303,20 @@ test('a banned person gets no seat by linking another character, and an ended se
   // A name nobody has seen, both ways of linking it.
   await A.resolvePluginMember(play('afk', 'NEW PLAYED', 'token-barred'));
   assert.deepEqual(await A.claimAccountForUser(clanId, login.id, 'NEW ADDED', 'new added', null), { ok: true, clanMemberId: null });
-  // And a guest seat somebody unlinked was holding.
-  for (const [rsn, run] of [
-    ['LIVE PLAYED', () => A.resolvePluginMember(play('afk', 'LIVE PLAYED', 'token-barred'))],
-    ['LIVE ADDED', () => A.claimAccountForUser(clanId, login.id, 'LIVE ADDED', 'live added', null)],
-  ] as const) {
+  // Somebody else's unlinked guest: a name alone neither takes the character nor ends its seat.
+  // With the character's own hash it is theirs, and the ban ends the seat.
+  for (const [rsn, hash] of [['LIVE BYNAME', null], ['LIVE BYHASH', '777888999']] as const) {
     const [ghost] = await db.insert(s.players).values({ displayName: rsn }).returning();
     const id = await character(ghost.id, rsn, { clan: clanId, kind: 'guest', source: 'application' });
-    await db.update(s.accounts).set({ claimedAt: null, verifiedAt: null }).where(eq(s.accounts.id, id));
-    await run();
-    assert.notEqual((await seatIn(clanId, rsn)).leftAt, null, rsn);
+    await db.update(s.accounts).set({ claimedAt: null, verifiedAt: null, accountHash: hash }).where(eq(s.accounts.id, id));
+    if (!hash) await A.resolvePluginMember(play('afk', rsn, 'token-barred'));
+    const r = await A.claimAccountForUser(clanId, login.id, rsn, rsn.toLowerCase(), hash);
+    const claimedAt = (await db.query.accounts.findFirst({ where: eq(s.accounts.id, id) }))?.claimedAt;
+    assert.deepEqual([r.ok, claimedAt != null, (await seatIn(clanId, rsn)).leftAt != null], hash ? [true, true, true] : [false, false, false], rsn);
   }
   for (const rsn of ['NEW PLAYED', 'NEW ADDED']) assert.equal(await seatIn(clanId, rsn), undefined, rsn);
 
-  const ended = await seatIn(clanId, 'LIVE ADDED');
+  const ended = await seatIn(clanId, 'LIVE BYHASH');
   await db.update(s.clanMemberships).set({ pendingRole: 'admin' }).where(eq(s.clanMemberships.id, ended.id));
   assert.equal(await applyPendingRole(ended.id, login.id, 'plugin'), false);
 });
