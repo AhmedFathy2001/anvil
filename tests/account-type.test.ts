@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { accountTypeBadge, accountTypeFromVarbit, accountTypeLabel } from '../src/lib/accountType.ts';
+import { accountTypeBadge, accountTypeFromVarbit, accountTypeLabel, isRosterType, rosterTypeBadgeFile, rosterTypeLabel, rosterTypeOf } from '../src/lib/accountType.ts';
 
 test('the varbit maps onto the seven modes, and nothing else', () => {
   assert.equal(accountTypeFromVarbit(0), 'normal');
@@ -24,4 +24,17 @@ test('labels and badges', () => {
   assert.equal(accountTypeBadge('normal'), null, 'a regular account gets no badge');
   assert.equal(accountTypeBadge('nonsense'), null);
   assert.equal(accountTypeLabel(null), null);
+});
+
+test('the roster tells Hardcore Worlds apart from a Hardcore Ironman', () => {
+  assert.equal(rosterTypeOf('normal', true), 'hardcore_worlds');
+  assert.equal(rosterTypeOf(null, true), 'hardcore_worlds');
+  assert.equal(rosterTypeOf('hardcore', false), 'hardcore');
+  assert.equal(rosterTypeOf(null, false), null);
+  assert.equal(rosterTypeOf('nonsense', false), null);
+  assert.deepEqual([rosterTypeLabel('hardcore_worlds'), rosterTypeLabel('hardcore')], ['Hardcore Worlds', 'Hardcore Ironman']);
+  assert.notEqual(rosterTypeBadgeFile('hardcore_worlds'), rosterTypeBadgeFile('hardcore'));
+  assert.equal(rosterTypeBadgeFile('normal'), null);
+  assert.equal(isRosterType('hardcore_worlds'), true);
+  assert.equal(accountTypeLabel('hardcore_worlds'), null, 'not an account type anywhere else');
 });

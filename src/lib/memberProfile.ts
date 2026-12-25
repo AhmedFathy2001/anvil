@@ -52,6 +52,8 @@ export interface MemberListRow {
   lastSeenAt: string | null;
   /** Game mode the plugin reported (lib/accountType), null until it has. */
   accountType: string | null;
+  /** Living on Hardcore Worlds, by the world their plugin last reported from (lib/hardcoreHome). */
+  onHardcoreWorlds: boolean;
   /** On Anvil: a signed-in person claimed this character. False for a roster name read only from the hiscores. */
   claimed?: boolean;
 }
@@ -90,6 +92,7 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
       lastSeenAt: clanRoster.lastSeenInClan,
       claimedAt: clanRoster.claimedAt,
       accountType: accounts.accountType,
+      hardcoreWorldsAt: accounts.hardcoreWorldsAt,
       overallXp: memberDailyStats.overallXp,
       ehpMilli: memberDailyStats.ehpMilli,
       ehbMilli: memberDailyStats.ehbMilli,
@@ -121,6 +124,7 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
       status: r.status,
       lastSeenAt: r.lastSeenAt,
       accountType: r.accountType,
+      onHardcoreWorlds: r.hardcoreWorldsAt != null,
       claimed: r.claimedAt != null,
       overallXp: r.overallXp ?? null,
       ehp: r.ehpMilli != null ? r.ehpMilli / EFFICIENCY_SCALE : null,

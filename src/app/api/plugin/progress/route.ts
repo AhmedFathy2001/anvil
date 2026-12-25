@@ -12,6 +12,7 @@ import { cleanRuns, WAVE_SINCE_KEY, waveKey, waveRunKey, type WaveRun } from '@/
 import { cleanItems, countDone, isItemCategory, serializeItems } from '@/lib/memberProgressItems';
 import { decodeCombatTasks } from '@/lib/combatTasks';
 import { labQuarantine } from '@/lib/lab';
+import { noteHardcoreHome } from '@/lib/hardcoreHome';
 import { worldModeIgnored, worldModeOf } from '@/lib/worldModeRequest';
 import { modeProgressKey } from '@/lib/caTierTiles';
 import { creditCaTierTiles } from '@/lib/caTierCredit';
@@ -35,10 +36,11 @@ export const POST = withRequestScope(async function POST(request: Request) {
   // save's progress, never this one's (lib/worldModeRequest).
   const otherSave = worldModeIgnored(request);
   if (otherSave) {
-    // ONE thing is kept from another save: its Combat Achievement tier, under that mode's own key, so
-    // a board counting the mode can credit "reach Elite" (lib/caTierTiles). Same 202 either way.
+    // TWO things are kept from another save: that the character lives on Hardcore Worlds (lib/hardcoreHome),
+    // and its Combat Achievement tier, under that mode's own key, so a board counting the mode can credit
+    // "reach Elite" (lib/caTierTiles). Same 202 either way.
     const mode = worldModeOf(request);
-    if (mode?.known) await modeCaTier(request, mode.key);
+    if (mode?.known) await fromOtherSave(request, mode.key);
     return otherSave;
   }
   const rl = await rateLimit(request, 'plugin-progress', { limit: 30, windowMs: 60_000 });
@@ -64,6 +66,7 @@ export const POST = withRequestScope(async function POST(request: Request) {
   // A tile-lab session logs this push (lib/lab). A replayed scenario stops there; real play goes on as usual.
   const quarantined = await labQuarantine(request, member.accountId, 'progress', body);
   if (quarantined) return quarantined;
+  await noteHardcoreHome(request, member.accountId);
 
   // GAME MODE, from the IRONMAN varbit (lib/accountType). NOT max-merged like the progress keys: a
   // mode really does go down — de-ironing, a hardcore death — so the latest report is the truth. The
@@ -242,15 +245,16 @@ function decodeReport(decode: ReturnType<typeof decodeCombatTasks>) {
 }
 
 /**
- * A game-mode world's push: store only its CA tier, under the mode's key ("hardcore:caTier"), and
+ * A game-mode world's push: note a Hardcore Worlds character, store its CA tier under the mode's key ("hardcore:caTier"), and
  * credit tier tiles on boards that count the mode. Best effort: anything odd and it stores nothing.
  */
-async function modeCaTier(request: Request, mode: string): Promise<void> {
+async function fromOtherSave(request: Request, mode: string): Promise<void> {
   try {
     const rl = await rateLimit(request, 'plugin-progress', { limit: 30, windowMs: 60_000 });
     if (!rl.ok) return;
     const member = await resolvePluginMember(request);
     if (!member) return;
+    await noteHardcoreHome(request, member.accountId);
     const body = (await request.json().catch(() => null)) as { progress?: unknown } | null;
     const tier = cleanProgress(Array.isArray(body?.progress) ? body.progress : []).get('caTier');
     if (tier == null) return;

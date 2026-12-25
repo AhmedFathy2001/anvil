@@ -70,3 +70,29 @@ export const ACCOUNT_BADGE_FILES = Object.values(BADGE_FILE).filter((f) => f != 
 export function accountTypeBadgeFile(v: string | null | undefined): string | null {
   return isAccountType(v) ? BADGE_FILE[v] : null;
 }
+
+// What the roster tells apart: the account types, and characters living on Hardcore Worlds. Those are
+// regular accounts on their own worlds, with their own hiscores, so it is not an account type
+// (accounts.hardcore_worlds_at, lib/hardcoreHome).
+export const ROSTER_TYPES = [...ACCOUNT_TYPES, 'hardcore_worlds'] as const;
+export type RosterType = (typeof ROSTER_TYPES)[number];
+
+export function isRosterType(v: unknown): v is RosterType {
+  return typeof v === 'string' && (ROSTER_TYPES as readonly string[]).includes(v);
+}
+
+/** Where they live wins over what the account was last reported as. Null when nothing has said. */
+export function rosterTypeOf(accountType: string | null | undefined, onHardcoreWorlds: boolean): RosterType | null {
+  if (onHardcoreWorlds) return 'hardcore_worlds';
+  return isAccountType(accountType) ? accountType : null;
+}
+
+export function rosterTypeLabel(v: string | null | undefined): string | null {
+  return v === 'hardcore_worlds' ? 'Hardcore Worlds' : accountTypeLabel(v);
+}
+
+export const HARDCORE_WORLDS_BADGE = 'Hardcore_Worlds_icon.png';
+
+export function rosterTypeBadgeFile(v: string | null | undefined): string | null {
+  return v === 'hardcore_worlds' ? HARDCORE_WORLDS_BADGE : accountTypeBadgeFile(v);
+}

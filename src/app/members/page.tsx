@@ -12,7 +12,7 @@ import { itemAssetUrl } from '@/lib/assetUrls';
 import type { MemberListRow, RosterEvent } from '@/lib/memberProfile';
 import type { Moment } from '@/lib/clanMomentsRules';
 import { isHiddenName, withoutHiddenKeys, withoutHiddenNames, withoutHiddenRows } from '@/lib/rosterVisibility';
-import { isAccountType } from '@/lib/accountType';
+import { rosterTypeOf } from '@/lib/accountType';
 import { clanMoments } from '@/lib/clanMoments';
 import { inGameNow } from '@/lib/clanHomeData';
 import { headcounts, type RosterPlayer } from '@/lib/memberRoster';
@@ -118,6 +118,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const joined = new Set(moves?.joined);
   // What the browser gets of each: what a player is shown. No status, no last seen, no person id.
   const players: RosterPlayer[] = members.map((m) => {
+    const type = rosterTypeOf(m.accountType, m.onHardcoreWorlds);
     const alt = people.alts.get(m.id);
     const face = people.faces.get(m.id);
     return {
@@ -133,7 +134,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       ...(alt ? { altOf: alt.of, altWords: alt.words } : {}),
       ...(people.mine.has(m.id) ? { mine: true as const } : {}),
       ...((hiscores?.view.bySeat[m.id]?.source ?? 'anvil') !== 'anvil' ? { notOnAnvil: true as const } : {}),
-      ...(isAccountType(m.accountType) ? { type: m.accountType } : {}),
+      ...(type ? { type } : {}),
       ...(online.has(m.rsn) ? { online: true as const } : {}),
       ...(joined.has(m.id) ? { isNew: true as const } : {}),
     };

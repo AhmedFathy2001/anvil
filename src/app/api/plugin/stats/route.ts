@@ -25,6 +25,7 @@ import { ttlMemo } from '@/lib/ttlMemo';
 import { labDivert } from '@/lib/lab';
 import { applyLabStatsPush } from '@/lib/labStats';
 import { notifyTeamTiles } from '@/lib/pushNotify';
+import { noteHardcoreHome } from '@/lib/hardcoreHome';
 import { worldModeIgnored, worldModeOf } from '@/lib/worldModeRequest';
 import { parseEventRules } from '@/lib/eventRules';
 import { mergeModePush } from '@/lib/modeStats';
@@ -115,6 +116,7 @@ export const POST = withRequestScope(async function POST(request: Request) {
   const memberRow = await findRosterSeat(eq(clanRoster.id, member.clanMemberId));
   const accountId = memberRow?.accountId ?? member.accountId;
   const { live } = await applyAccountPush(accountId, pushed, nowIso);
+  await noteHardcoreHome(request, accountId);
 
   const updatedKeys = new Set(Object.keys(pushed));
   const completed: string[] = [];
@@ -294,6 +296,7 @@ async function modePush(
   const lab = await labDivert(request, member.accountId, 'stats', body, labStatsOnSession(body));
   if (lab.response) return lab.response;
   const pushed = readPushed(body);
+  await noteHardcoreHome(request, member.accountId);
 
   const nowIso = new Date().toISOString();
   // Competitions that count this mode move live, like the main game's (lib/weeklyModeScores).
@@ -387,5 +390,6 @@ async function accountOnlyPush(request: Request): Promise<NextResponse | null> {
   const pushed = readPushed(body);
   if (Object.keys(pushed).length === 0) return NextResponse.json({ ok: true, updated: 0 });
   await applyAccountPush(account.id, pushed, new Date().toISOString());
+  await noteHardcoreHome(request, account.id);
   return NextResponse.json({ ok: true, updated: Object.keys(pushed).length, completed: labCompleted(lab.applied) });
 }

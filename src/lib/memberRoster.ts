@@ -2,7 +2,7 @@
 // the table sorts and pages. Pure, so it runs in the browser on the list the page already sent, and is
 // tested without one (tests/member-roster.test.ts).
 
-import type { AccountType } from '@/lib/accountType';
+import type { RosterType } from '@/lib/accountType';
 import type { RosterMovement } from '@/lib/memberProfile';
 import { type MemberSortKey, sortMembers } from '@/lib/memberSort';
 import { normalizeRank } from '@/lib/rankRules';
@@ -28,8 +28,8 @@ export interface RosterPlayer {
   mine?: true;
   /** The clan's own people only: a roster name nobody has claimed yet (lib/hiscoresMembers). */
   notOnAnvil?: true;
-  /** Their game mode as the game itself reported it; missing when nothing has. */
-  type?: AccountType;
+  /** Their kind of account, or Hardcore Worlds, as the game itself reported it; missing when nothing has. */
+  type?: RosterType;
   /** In game right now. The clan's own people only. */
   online?: true;
   /** Joined in the last 30 days. Members only. */
