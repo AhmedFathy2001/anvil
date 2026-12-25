@@ -7,7 +7,7 @@ import OptOutToggle from '@/components/weekly/OptOutToggle';
 import { competitionInvitesForClan, entryStatus } from '@/lib/competitionTeamsDb';
 import { atLeast } from '@/lib/clanRoles';
 import ClanLink from '@/components/ClanLink';
-import { listClanEvents } from '@/lib/clanEvents';
+import { listClanEvents, type ClanEventView } from '@/lib/clanEvents';
 import { takesNames } from '@/lib/clanEventModules';
 import { getClanDisplayName } from '@/lib/pluginConfig';
 import { clanSectionMetadata } from '@/lib/seoPages';
@@ -23,6 +23,10 @@ import EventsDirectory from './EventsDirectory';
 import { verifyUser } from '@/lib/auth';
 import { isStaffRole } from '@/lib/clanRoles';
 import CompetitionRow, { CompetitionRowList } from '@/components/events/CompetitionRow';
+import { RowJoinLine, RowTags, RowTodos } from '@/components/events/RowNeeds';
+import { byNeed, type RowJoin } from '@/lib/eventJoin';
+import { viewerJoins } from '@/lib/viewerJoin';
+import { clanHref } from '@/lib/clanPath';
 import { boardRow, countRows, rowWhen, sectionRows, weeklyRow } from '@/lib/competitionRows';
 import { runningParts } from '@/lib/runningCount';
 import { parseStamp } from '@/lib/dbTime';
@@ -77,7 +81,8 @@ export async function generateMetadata(): Promise<Metadata> {
  * events by every definition this site uses — a start, an end, entrants, a leaderboard, a winner —
  * so this is the page for both, and `/weekly` redirects here.
  *
- * In order: what the viewer is in, what else is running, what's next, and what has finished. Boards
+ * In order: what is waiting on the viewer, what they are in, what else is running, what's next, and
+ * what has finished. Boards
  * and weeks are peers throughout and drawn as the same row (components/events/CompetitionRow), so
  * several of each can be live at once without the page reading as two lists.
  */
@@ -123,7 +128,7 @@ export default async function EventsIndexPage({
   const [view, calendar, clanEvents] = await Promise.all([
     loadHubView(clan.id, { pastLimit, viewer: session ? { playerId: session.playerId, userId: session.userId } : null }),
     loadCalendar(clan.id),
-    listClanEvents(clan.id, { withinDays: 30 }),
+    listClanEvents(clan.id, { withinDays: 30, userId: session?.userId ?? null }),
   ]);
   const liveCount = view.live.boards.length + view.live.weeks.length;
   // Clan vs clan invites waiting on this clan — an owner/admin answers them right here.
@@ -169,6 +174,30 @@ export default async function EventsIndexPage({
   );
   const nextUp = sections.upNext;
 
+  // Whether they can join each row, their Captain / Guest tag, and what is waiting on them
+  // (lib/viewerJoin). A row with something waiting moves up to "Needs you", whole, and is not
+  // repeated below. Boards, weeks and clan events alike.
+  const parts = await viewerJoins({
+    clanId: clan.id,
+    viewer: session ? { userId: session.userId, playerId: session.playerId ?? null } : null,
+    boards: listedBoards.map((b) => ({ id: b.id, live: b.status === 'live', mine: myBoards.has(b.id) })),
+    weekIds: [...view.live.weeks, ...view.upcoming.weeks].map((w) => w.id),
+    clanEvents,
+    now,
+  });
+  const waiting = (key: string) => (parts.get(key)?.todos.length ?? 0) > 0;
+  const needs = [
+    ...[...sections.mine, ...sections.running, ...nextUp].filter((r) => waiting(r.key)).map((row) => ({ key: row.key, row, ce: null, todos: parts.get(row.key)!.todos, startDate: row.startDate })),
+    ...clanEvents.filter((ce) => waiting(`c${ce.id}`)).map((ce) => ({ key: `c${ce.id}`, row: null, ce, todos: parts.get(`c${ce.id}`)!.todos, startDate: ce.occurrence.start as string | null })),
+  ].sort(byNeed);
+  const mineBelow = sections.mine.filter((r) => !waiting(r.key));
+  const runningBelow = sections.running.filter((r) => !waiting(r.key));
+  const nextBelow = nextUp.filter((r) => !waiting(r.key));
+  const clanEventsBelow = clanEvents.filter((ce) => !waiting(`c${ce.id}`));
+  const mineKeys = new Set(sections.mine.map((r) => r.key));
+  const optOut = (key: string) =>
+    optedOutByKey.has(key) ? <OptOutToggle competitionId={Number(key.slice(1))} initialOptedOut={optedOutByKey.get(key) ?? false} compact /> : undefined;
+
   const more = view.record.pastTotal - view.record.items.length;
 
   // Clan events (a mass, a hangout) aren't competitions, but "nothing is on" is wrong while one is —
@@ -212,27 +241,57 @@ export default async function EventsIndexPage({
         </p>
       </header>
 
-      {compInvites.length > 0 && <CompetitionInvites initial={compInvites} />}
+      {!session && (liveCount > 0 || nextAny || liveClanEvent) && (
+        <p className="mb-6 text-sm text-text-muted">
+          <ClanLink href={`/login?return=${encodeURIComponent(await clanHref('/events'))}`} className="font-semibold text-gold hover:underline">
+            Sign in
+          </ClanLink>{' '}
+          to see which events you can join.
+        </p>
+      )}
+
+      {/* ---- needs you ---------------------------------------------------------------
+          Everything waiting on this viewer, each with one button: an open sign-up, an entry they
+          still owe, a starting shot, a draft they captain, and for owners and admins a clan's
+          invite to race. */}
+      {(needs.length > 0 || compInvites.length > 0) && (
+        <>
+          <SectionHead title="Needs you" />
+          {compInvites.length > 0 && <CompetitionInvites initial={compInvites} />}
+          {needs.length > 0 && (
+            <CompetitionRowList count={needs.length}>
+              {needs.map((n) => (
+                <li key={n.key}>
+                  {n.row ? (
+                    <CompetitionRow row={n.row} when={rowWhen(n.row, now)} mine={mineKeys.has(n.key)} aside={optOut(n.key)} part={parts.get(n.key)} />
+                  ) : (
+                    <div className="h-full overflow-hidden rounded-xl border border-card-border bg-card-bg">
+                      <ClanEventRow ce={n.ce} part={parts.get(n.key)} />
+                    </div>
+                  )}
+                </li>
+              ))}
+            </CompetitionRowList>
+          )}
+        </>
+      )}
 
       {/* ---- yours first -------------------------------------------------------------
           What the viewer is in, running or scheduled: the board events they have a team in (or
           are signed up to) and the weekly competitions they are entered in, each of those with
           its "You're in · Opt out". */}
-      {sections.mine.length > 0 && (
+      {mineBelow.length > 0 && (
         <>
-          <SectionHead title="You’re in" note={runningParts(countRows(sections.mine))} />
-          <CompetitionRowList count={sections.mine.length}>
-            {sections.mine.map((r) => (
+          <SectionHead title="You’re in" note={runningParts(countRows(mineBelow))} />
+          <CompetitionRowList count={mineBelow.length}>
+            {mineBelow.map((r) => (
               <li key={r.key}>
                 <CompetitionRow
                   row={r}
                   when={rowWhen(r, now)}
                   mine
-                  aside={
-                    optedOutByKey.has(r.key) ? (
-                      <OptOutToggle competitionId={Number(r.key.slice(1))} initialOptedOut={optedOutByKey.get(r.key) ?? false} compact />
-                    ) : undefined
-                  }
+                  aside={optOut(r.key)}
+                  part={parts.get(r.key)}
                 />
               </li>
             ))}
@@ -241,10 +300,10 @@ export default async function EventsIndexPage({
       )}
 
       {/* ---- running now -------------------------------------------------------------- */}
-      {(liveCount === 0 || sections.running.length > 0) && (
+      {(liveCount === 0 || runningBelow.length > 0) && (
         <SectionHead
           title="Running now"
-          note={liveCount === 0 ? 'nothing running' : runningParts(countRows(sections.running))}
+          note={liveCount === 0 ? 'nothing running' : runningParts(countRows(runningBelow))}
         />
       )}
 
@@ -252,7 +311,7 @@ export default async function EventsIndexPage({
         <div className="rounded-xl border border-dashed border-card-border p-6 text-sm text-text-muted">
           {liveClanEvent ? (
             <>
-              No competition is running, but <b className="text-foreground">{liveClanEvent.title}</b> is on now — see Clan events below.
+              No competition is running, but <b className="text-foreground">{liveClanEvent.title}</b> is on now, {waiting(`c${liveClanEvent.id}`) ? 'at the top of this page' : 'under Clan events below'}.
             </>
           ) : nextAny ? (
             <>
@@ -278,11 +337,11 @@ export default async function EventsIndexPage({
           )}
         </div>
       ) : (
-        sections.running.length > 0 && (
-          <CompetitionRowList count={sections.running.length}>
-            {sections.running.map((r) => (
+        runningBelow.length > 0 && (
+          <CompetitionRowList count={runningBelow.length}>
+            {runningBelow.map((r) => (
               <li key={r.key}>
-                <CompetitionRow row={r} when={rowWhen(r, now)} />
+                <CompetitionRow row={r} when={rowWhen(r, now)} part={parts.get(r.key)} />
               </li>
             ))}
           </CompetitionRowList>
@@ -290,13 +349,13 @@ export default async function EventsIndexPage({
       )}
 
       {/* ---- up next ----------------------------------------------------------------- */}
-      {nextUp.length > 0 && (
+      {nextBelow.length > 0 && (
         <>
-          <SectionHead title="Up next" note={`${nextUp.length} scheduled`} />
-          <CompetitionRowList count={nextUp.length}>
-            {nextUp.map((r) => (
+          <SectionHead title="Up next" note={`${nextBelow.length} scheduled`} />
+          <CompetitionRowList count={nextBelow.length}>
+            {nextBelow.map((r) => (
               <li key={r.key}>
-                <CompetitionRow row={r} when={rowWhen(r, now)} />
+                <CompetitionRow row={r} when={rowWhen(r, now)} part={parts.get(r.key)} />
               </li>
             ))}
           </CompetitionRowList>
@@ -304,29 +363,13 @@ export default async function EventsIndexPage({
       )}
 
       {/* ---- clan events: masses, hangouts — scheduled, not tracked (lib/clanEvents) ---- */}
-      {clanEvents.length > 0 && (
+      {clanEventsBelow.length > 0 && (
         <>
-          <SectionHead title="Clan events" note={`${clanEvents.length} in the next month`} />
+          <SectionHead title="Clan events" note={`${clanEventsBelow.length} in the next month`} />
           <ul className="mb-2 divide-y divide-card-border overflow-hidden rounded-xl border border-card-border bg-card-bg">
-            {clanEvents.slice(0, 8).map((ce) => (
+            {clanEventsBelow.slice(0, 8).map((ce) => (
               <li key={ce.id}>
-                <ClanLink href={`/clan-events/${ce.id}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-brown-light/40">
-                  {ce.imageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={displayImageUrl(ce.imageUrl)} alt="" className="h-7 w-7 shrink-0 rounded border border-card-border object-cover" />
-                  ) : (
-                    <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-accent-green" />
-                  )}
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-semibold">{ce.title}</span>
-                    <span className="block truncate text-xs text-text-muted">
-                      {[ce.repeat === 'weekly' ? 'Weekly' : 'Clan event', ce.location, ce.world ? `W${ce.world}` : null, takesNames(ce.modules) ? `${ce.going} going` : null].filter(Boolean).join(' · ')}
-                    </span>
-                  </span>
-                  <span className="ml-auto shrink-0 text-xs">
-                    <EventTimer startDate={ce.occurrence.start} endDate={ce.occurrence.end} className="text-xs text-text-muted" />
-                  </span>
-                </ClanLink>
+                <ClanEventRow ce={ce} part={parts.get(`c${ce.id}`)} />
               </li>
             ))}
           </ul>
@@ -373,6 +416,36 @@ function SectionHead({ title, note }: { title: string; note?: string }) {
         {title}
       </h2>
       {note && <span className="text-xs text-text-muted">{note}</span>}
+    </div>
+  );
+}
+
+/** A mass, a hangout: a line of its own, since nothing about it is scored. */
+function ClanEventRow({ ce, part }: { ce: ClanEventView; part: RowJoin | undefined }) {
+  const facts = [ce.repeat === 'weekly' ? 'Weekly' : 'Clan event', ce.location, ce.world ? `W${ce.world}` : null, takesNames(ce.modules) ? `${ce.going} going` : null];
+  return (
+    <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-3 transition-colors hover:bg-brown-light/40 has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-inset has-[a:focus-visible]:ring-gold">
+      {ce.imageUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={displayImageUrl(ce.imageUrl)} alt="" className="h-7 w-7 shrink-0 rounded border border-card-border object-cover" />
+      ) : (
+        <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-accent-green" />
+      )}
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-2">
+          <ClanLink href={`/clan-events/${ce.id}`} className="break-words text-sm font-semibold outline-none after:absolute after:inset-0 after:content-['']">
+            {ce.title}
+          </ClanLink>
+          <RowTags tags={part?.tags} />
+        </div>
+        <p className="text-xs text-text-muted">{facts.filter(Boolean).join(', ')}</p>
+      </div>
+      <div className="shrink-0 text-right text-xs">
+        <EventTimer startDate={ce.occurrence.start} endDate={ce.occurrence.end} className="text-xs text-text-muted" />
+        {ce.mine && <p className="mt-0.5 font-semibold text-accent-green-light">{ce.signup ? 'You’re signed up' : 'You’re going'}</p>}
+        {!part?.todos.some((t) => t.kind === 'signup') && <RowJoinLine join={part?.join} className="mt-0.5" />}
+      </div>
+      <RowTodos todos={part?.todos ?? []} name={ce.title} />
     </div>
   );
 }

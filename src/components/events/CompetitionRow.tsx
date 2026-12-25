@@ -1,9 +1,11 @@
 import ClanLink from '@/components/ClanLink';
 import LocalTime from '@/components/LocalTime';
 import CompetitionBadge from '@/components/events/CompetitionBadge';
+import { RowJoinLine, RowTags, RowTodos } from '@/components/events/RowNeeds';
 import { hubKind } from '@/lib/hubKinds';
 import type { HubKind } from '@/lib/eventsHub';
 import type { CompetitionRowSummary, RowWhen } from '@/lib/competitionRows';
+import type { RowJoin } from '@/lib/eventJoin';
 
 /**
  * One competition as one row: board or week, running, scheduled or finished.
@@ -29,6 +31,7 @@ export default function CompetitionRow({
   dates,
   mine,
   aside,
+  part,
 }: {
   row: CompetitionRowSummary;
   /** When it ends or starts (lib/competitionRows rowWhen). */
@@ -39,6 +42,8 @@ export default function CompetitionRow({
   mine?: boolean;
   /** A control that belongs to the row but is not the row's link. */
   aside?: React.ReactNode;
+  /** Whether this viewer can join, their Captain / Guest tag, and what waits on them (lib/viewerJoin). */
+  part?: RowJoin | null;
 }) {
   const meta = hubKind(row.kind as HubKind);
   const chip = row.state === 'past' ? null : STATE[row.state];
@@ -65,6 +70,7 @@ export default function CompetitionRow({
               {chip.label}
             </span>
           )}
+          <RowTags tags={part?.tags} />
         </div>
         <h3 className="mt-0.5 text-[15px] font-bold leading-snug">
           <ClanLink href={row.href} className="line-clamp-2 break-words outline-none after:absolute after:inset-0 after:content-['']">
@@ -106,7 +112,10 @@ export default function CompetitionRow({
         ) : (
           !row.yours && !row.standing && mine && <p className="mt-0.5 font-semibold text-accent-green-light">You’re in</p>
         )}
+        {/* Under "Needs you" the button already says it. */}
+        {!part?.todos.some((t) => t.kind === 'signup') && <RowJoinLine join={part?.join} className="mt-0.5" />}
       </div>
+      <RowTodos todos={part?.todos ?? []} name={row.title} />
     </div>
   );
 }
