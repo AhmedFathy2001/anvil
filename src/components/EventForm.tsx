@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { keepBoard } from '@/lib/boardGen/code';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { EVENT_MODES as MODES, GAME_MODES, gridSizeHelp, type EventMode as Mode } from '@/lib/eventModes';
 import { MAX_BOARD_TILES, MIN_GRID_SIDE } from '@/lib/gridDims';
@@ -51,6 +52,8 @@ interface EventFormProps {
    */
   guardLeave?: boolean;
   presets?: EventPreset[];
+  /** Open with this one already applied: a board brought over from the public generator. */
+  startPreset?: EventPreset | null;
   suggestedName?: string;
   /**
    * Only the whole-clan competitions — no board formats, no templates, no task pool.
@@ -214,7 +217,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export default function EventForm({ presets = [], suggestedName = '', weeklyOnly = false, creator = false, choice, gapPrefill = null, onDirtyChange, guardLeave = false, prizePots, discordReady = false }: EventFormProps) {
+export default function EventForm({ presets = [], startPreset = null, suggestedName = '', weeklyOnly = false, creator = false, choice, gapPrefill = null, onDirtyChange, guardLeave = false, prizePots, discordReady = false }: EventFormProps) {
   const router = useRouter();
   const chosenWeekly = choice?.weekly ? WEEKLY_KINDS.find((w) => w.type === choice.weekly) ?? null : null;
   const [name, setName] = useState(
@@ -224,9 +227,9 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   // Week on a form that opened as "The AFK Spot Bingo #7" creates a competition CALLED that.
   const [nameTouched, setNameTouched] = useState(false);
   const [mode, setMode] = useState<Mode>(choice?.mode ?? 'classic');
-  const [size, setSize] = useState(() => MODES.find((m) => m.key === (choice?.mode ?? 'classic'))?.default ?? 5);
+  const [size, setSize] = useState(() => startPreset?.size ?? MODES.find((m) => m.key === (choice?.mode ?? 'classic'))?.default ?? 5);
   // A classic grid's columns when the host sets them apart from the rows (lib/gridDims). Null = square.
-  const [colsPick, setColsPick] = useState<number | null>(null);
+  const [colsPick, setColsPick] = useState<number | null>(startPreset?.cols ?? null);
   // Reveal-policy config (showdown / lucky draw / bounty modes — see lib/eventRules). Only sent
   // when the chosen mode carries a revealPolicy; the values mirror EventRules' clamps.
   const [intervalMinutes, setIntervalMinutes] = useState(60);
@@ -262,14 +265,16 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   const [coHostSlugs, setCoHostSlugs] = useState<string[]>([]);
   const [coHostChecking, setCoHostChecking] = useState(false);
   const [coHostInput, setCoHostInput] = useState('');
-  const [activePreset, setActivePreset] = useState<string | null>(null);
+  const [activePreset, setActivePreset] = useState<string | null>(startPreset?.key ?? null);
   // Starter tile labels carried by a chosen preset (blank until picked). Merged into the
   // create payload so the board arrives pre-seeded.
   const [presetLabels, setPresetLabels] = useState<string[] | null>(null);
   // Full tile config carried by a *saved* preset (parsed CSV rows). Only set when a custom
   // preset is applied — there's no manual CSV upload on create anymore; rich tile authoring
   // happens on the Tiles tab (which has the friendlier spreadsheet + paste tools).
-  const [presetCsv, setPresetCsv] = useState<{ rows: TileCsvRow[]; labels: string[]; source: string } | null>(null);
+  const [presetCsv, setPresetCsv] = useState<{ rows: TileCsvRow[]; labels: string[]; source: string } | null>(
+    startPreset?.csv ? { ...startPreset.csv, source: startPreset.label } : null,
+  );
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   // "Create and post to Discord" (boards only, not weekly competitions): on by default.
@@ -342,7 +347,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   const [rotation, setRotation] = useState<string[]>([]);
   // Where the board's tiles come from: nothing (fill them in later), a saved/built-in template, or
   // a random draw from the clan's task library.
-  const [startFrom, setStartFrom] = useState<'blank' | 'library' | 'template' | 'generate'>('blank');
+  const [startFrom, setStartFrom] = useState<'blank' | 'library' | 'template' | 'generate'>(startPreset ? 'template' : 'blank');
   // The board library entry being started from (components/BoardLibraryPicker), remembered on the
   // event once it exists so its use is counted and the host can suggest changes back.
   const [libraryBoardId, setLibraryBoardId] = useState<number | null>(null);
@@ -845,6 +850,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
       if (discordReady && postToDiscord) {
         await clanFetch(`/api/events/${data.id}/announce`, { method: 'POST' }).catch(() => null);
       }
+      if (activePreset === 'generated') keepBoard(null);
       const failedQs = failed.length > 0 ? `?uninvited=${encodeURIComponent(failed.join(','))}` : '';
       router.push(clanUrl(`/admin/events/${data.id}${useMultiClan ? `/settings${failedQs}#tab-access` : ''}`));
       router.refresh();
@@ -880,6 +886,24 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
               to come from anywhere, so the row goes away rather than offering three no-ops. A territory
               war comes with its own 11 regions, so it has nothing to pick either. */}
           {gameMode && <GameModeDefaults mode={mode} />}
+          {activePreset === 'generated' && presetCsv && (
+            <p className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-gold/40 bg-gold/[0.08] px-4 py-3 text-sm">
+              <span>
+                <b>Your generated board is in.</b> {presetCsv.labels[0]}, {presetCsv.labels[1]} and {presetCsv.labels.length - 2} more. You can edit every tile after this.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setStartFrom('blank');
+                  setActivePreset(null);
+                  setPresetCsv(null);
+                }}
+                className="min-h-9 text-gold hover:text-gold-light"
+              >
+                Start blank instead
+              </button>
+            </p>
+          )}
           <div>
             <label className="block text-sm font-medium text-foreground/70 mb-1.5">
               {weeklyType ? 'Competition name' : 'Event name'}

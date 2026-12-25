@@ -223,6 +223,23 @@ export function faqLd(faqs: { q: string; a: string }[]): object {
   };
 }
 
+/** A free tool that runs on one page, no install. */
+export function webToolLd(opts: { name: string; description: string; path: string }): object {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'WebApplication',
+    name: opts.name,
+    description: opts.description,
+    url: absoluteUrl(opts.path),
+    applicationCategory: 'GameApplication',
+    operatingSystem: 'Any',
+    browserRequirements: 'Requires JavaScript',
+    isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    publisher: { '@id': absoluteUrl('/#organization') },
+  };
+}
+
 /**
  * The product, as software — which is what someone asking for "a plugin" is looking for, and what
  * an answer engine needs to call it one. The offer is the free tier, stated as free, because that is

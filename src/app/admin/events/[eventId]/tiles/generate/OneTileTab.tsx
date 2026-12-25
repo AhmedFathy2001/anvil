@@ -8,7 +8,7 @@ import { BANDS, candidates } from '@/lib/boardGen/board';
 import { hoursText, nextSeed, pointsOf, rowOf, seeded, shuffled, titleOf, TRACK_TEXT } from '@/lib/boardGen/deal';
 import { MIX_NAMES, MIXES, type DealtTile, type GeneratorData, type Mix } from '@/lib/boardGen/types';
 import type { TileCsvRow } from '@/lib/csvTiles';
-import { btn, btnGold, Field, LevelTag, Pic, Seg } from './parts';
+import { btn, btnGold, Field, LevelTag, Pic, Seg } from '@/components/boardGen/parts';
 
 const TIMES = ['Under 2 h', '2 to 6 h', '6 to 16 h', 'Over 16 h'];
 const keyOf = (t: DealtTile) => `${t.task.id}:${t.n}`;

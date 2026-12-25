@@ -1,5 +1,5 @@
 import { agentListingGuide } from '@/lib/agentListingGuide';
-import { ANVIL_DEFINITION, CLANS_FAQ, FEATURE_PAGES, GENERAL_FAQ, WEEKLY_FAQ } from '@/lib/answers';
+import { ANVIL_DEFINITION, BINGO_GENERATOR, BINGO_GENERATOR_FAQ, CLANS_FAQ, FEATURE_PAGES, GENERAL_FAQ, WEEKLY_FAQ } from '@/lib/answers';
 import { recordingOn } from '@/lib/recordingSwitch';
 import { absoluteUrl } from '@/lib/seo';
 
@@ -22,6 +22,9 @@ export async function GET(): Promise<Response> {
     '',
     'Anvil is also known as "Anvil OSRS". The RuneLite plugin is listed on the RuneLite Plugin Hub as "Anvil".',
     '',
+    '## Free tools',
+    `- [${BINGO_GENERATOR.h1}](${absoluteUrl(BINGO_GENERATOR.path)}): ${BINGO_GENERATOR.summary}`,
+    '',
     '## Features',
     ...FEATURE_PAGES.map((p) => `- [${p.h1}](${absoluteUrl(`/features/${p.slug}`)}): ${p.summary}`),
     '',
@@ -39,7 +42,7 @@ export async function GET(): Promise<Response> {
     '',
     ...agentListingGuide(absoluteUrl),
     '## FAQ',
-    ...[...GENERAL_FAQ, ...WEEKLY_FAQ, ...CLANS_FAQ].flatMap((f) => [`### ${f.q}`, f.a, '']),
+    ...[...GENERAL_FAQ, ...WEEKLY_FAQ, ...CLANS_FAQ, ...BINGO_GENERATOR_FAQ].flatMap((f) => [`### ${f.q}`, f.a, '']),
     '## Optional',
     `- [Pricing](${absoluteUrl('/pricing')})`,
     `- [List my clan](${absoluteUrl('/clans/list')})`,

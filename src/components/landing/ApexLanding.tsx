@@ -8,7 +8,7 @@ import LandingSearch from '@/components/landing/LandingSearch';
 import PluginFeatures from '@/components/landing/PluginFeatures';
 import Faq from '@/components/landing/Faq';
 import ClanCrest from '@/components/ClanCrest';
-import { FEATURE_PAGES, LANDING_FAQ } from '@/lib/answers';
+import { BINGO_GENERATOR, FEATURE_PAGES, LANDING_FAQ } from '@/lib/answers';
 import type { EventMode } from '@/lib/eventModes';
 import { PLANS } from '@/lib/plans';
 import { heroCounts, type ShowcaseClan } from '@/lib/landingClansRules';
@@ -328,6 +328,11 @@ export default function ApexLanding({
         >
           <Faq items={LANDING_FAQ} open={false} />
           <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-[13.5px]">
+            <li>
+              <ClanLink href={BINGO_GENERATOR.path} className="text-gold hover:text-gold-light">
+                {BINGO_GENERATOR.h1}
+              </ClanLink>
+            </li>
             {FEATURE_PAGES.map((p) => (
               <li key={p.slug}>
                 <ClanLink href={`/features/${p.slug}`} className="text-gold hover:text-gold-light">

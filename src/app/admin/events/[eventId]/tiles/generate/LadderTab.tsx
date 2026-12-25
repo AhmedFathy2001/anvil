@@ -12,7 +12,7 @@ import { LEVELS, type ContentLevel } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { cn } from '@/lib/utils';
 import { DEFAULT_DAYS } from './BoardTab';
-import { btn, btnGold, Facts, Field, LeftOut, LevelGuide, LevelTag, link, Pic, Seg, useUndo } from './parts';
+import { btn, btnGold, Facts, Field, LeftOut, LevelGuide, LevelTag, link, Pic, Seg, useUndo } from '@/components/boardGen/parts';
 
 interface State {
   groups: LadderGroup[];

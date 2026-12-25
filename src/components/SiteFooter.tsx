@@ -35,6 +35,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
       { href: '/about', label: 'About', apexOnly: true },
       { href: '/features', label: 'Features', apexOnly: true },
       { href: '/events', label: 'Events', apexOnly: true },
+      { href: '/osrs-bingo-generator', label: 'Bingo generator', apexOnly: true },
       { href: '/pricing', label: 'Pricing', apexOnly: true },
       { href: '/whats-new', label: 'What’s new' },
     ],

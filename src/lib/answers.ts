@@ -123,6 +123,56 @@ export const CLANS_FAQ: Faq[] = [
   },
 ];
 
+/** The public board generator (/osrs-bingo-generator): its search copy, its text and its questions. */
+export const BINGO_GENERATOR = {
+  path: '/osrs-bingo-generator',
+  title: 'OSRS Bingo Generator: Free, Balanced Bingo Boards — Anvil',
+  h1: 'OSRS bingo board generator',
+  summary:
+    'Make a balanced Old School RuneScape bingo board in one click: boss kills, raids, Slayer, skilling, clues and drops, with every row and column about the same amount of work. Free, no account needed.',
+  sections: [
+    {
+      heading: 'How it keeps a board fair',
+      body: 'Every task has an average time, worked out from kill times and drop rates. The generator places tiles so each row and each column adds up to about the same number of hours, never puts the same boss or skill on a board twice when it can help it, and leaves out anything too long for the days you picked. Drops are averages: somebody will get theirs on the first kill.',
+    },
+    {
+      heading: 'What can be on it',
+      body: 'Boss kills, raid clears, Slayer drops, XP in any skill, clue caskets and one-off feats like a fire cape. Turn each kind up, down or off. Relaxed boards stay with things most players can do. Hard boards bring in Hard Mode Theatre of Blood, awakened bosses and the Inferno.',
+    },
+    {
+      heading: 'Change anything',
+      body: 'Tap a tile to make it shorter or longer, lock it, leave that boss out, or swap it for something that takes about as long. Then reroll the rest. Copy a link that opens the same board for everyone, or save it as a picture.',
+    },
+    {
+      heading: 'What size to pick',
+      body: 'A 5x5 board over one or two weeks suits most clans. Pick 3x3 or 4x4 for a weekend or a small group, and 6x6 or 7x7 for a month or many teams. The page shows how many hours the whole board takes and what that means per player each day.',
+    },
+  ],
+} as const;
+
+export const BINGO_GENERATOR_FAQ: Faq[] = [
+  {
+    q: 'What is an OSRS bingo?',
+    a: 'A clan event in Old School RuneScape. Teams share a board of tasks, such as boss kills, drops and XP goals, and tick off squares as members finish them. The team with the most tiles wins, or the first to finish a line or the whole board. It is run by clans, not by the game.',
+  },
+  {
+    q: 'Is the bingo generator free?',
+    a: 'Yes. Making, changing, sharing and saving a board is free and needs no account.',
+  },
+  {
+    q: 'How do you track an OSRS bingo?',
+    a: 'By hand, players post screenshots and somebody checks them and updates the board. On Anvil, the RuneLite plugin sees drops and ticks the tile, and boss kills and XP are read from the hiscores.',
+  },
+  {
+    q: 'Can I use the board outside Anvil?',
+    a: 'Yes. Save the picture and post it anywhere. If you do run it on Anvil, the same board opens in a new event with every tile set up.',
+  },
+  {
+    q: 'Can ironmen and mobile players join in?',
+    a: 'Yes. Nothing the generator deals has to be bought or traded. Mobile players count too: boss kills and XP come from the hiscores, and drops can be sent as screenshots.',
+  },
+];
+
 /** A page that answers one search, end to end. Rendered at /features/<slug>. */
 export interface FeaturePage {
   slug: string;

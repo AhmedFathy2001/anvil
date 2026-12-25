@@ -12,7 +12,7 @@ import type { TileCsvRow } from '@/lib/csvTiles';
 import BoardTab from './BoardTab';
 import LadderTab from './LadderTab';
 import OneTileTab from './OneTileTab';
-import { btn, Seg } from './parts';
+import { btn, Seg } from '@/components/boardGen/parts';
 
 export interface GeneratedSummary {
   created: number;

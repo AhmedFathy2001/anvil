@@ -1,0 +1,71 @@
+// The public generator's links, example play, and the board it hands to New event.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { buildPool } from '../src/lib/boardGen/pool';
+import { decodeBoard, encodeBoard, taskCode, type SharedBoard } from '../src/lib/boardGen/code';
+import { browserPool, presetOfBoard, publicPool } from '../src/lib/boardGen/publicPool';
+import { dealBoard, DEFAULT_MIX, type Slot } from '../src/lib/boardGen/board';
+import { titleOf } from '../src/lib/boardGen/deal';
+import { demoFeed, demoPlay, demoStandings } from '../src/lib/boardGen/demo';
+import { validateComboRule } from '../src/lib/combo';
+
+const make = (side: number, difficulty: 'easy' | 'mid' | 'hard', seed: number): SharedBoard => {
+  const grid = { rows: side, cols: side };
+  const slots = dealBoard({ slots: Array.from({ length: side * side }, (): Slot => ({ kind: 'empty' })), pool: publicPool(), settings: { days: 7, difficulty, mix: DEFAULT_MIX, own: false, out: [] }, shape: 'grid', grid, seed });
+  return { grid, days: 7, difficulty, slots };
+};
+const titles = (b: SharedBoard) => b.slots.map((s) => (s.kind === 'dealt' ? titleOf(s.tile) : null));
+
+test('no two tasks share a code', () => {
+  const pool = buildPool();
+  assert.equal(new Set(pool.map((t) => taskCode(t.id))).size, pool.length);
+});
+
+test('a link opens the very same board, in the browser and on the server', () => {
+  for (const side of [3, 4, 5, 6, 7]) {
+    for (const d of ['easy', 'mid', 'hard'] as const) {
+      const board = make(side, d, side * 31 + 7);
+      const code = encodeBoard(board);
+      assert.ok(code.length < 620, `${side}: ${code.length}`);
+      for (const pool of [publicPool(), browserPool()]) {
+        const back = decodeBoard(code, pool);
+        assert.ok(back);
+        assert.deepEqual(titles(back), titles(board));
+        assert.deepEqual([back.grid, back.days, back.difficulty], [board.grid, 7, d]);
+      }
+    }
+  }
+});
+
+test('a broken link is no board, and a missing task is a blank square', () => {
+  const pool = publicPool();
+  for (const bad of [null, '', '5x5', '9x9.7m.0', '5x5.7m.', '5x5.7m.0-0-0', '5x5.7m.<b>', `5x5.7m.${'a'.repeat(700)}`]) assert.equal(decodeBoard(bad, pool), null, String(bad));
+  const code = encodeBoard(make(3, 'mid', 4));
+  const [head, tiles] = [code.slice(0, code.lastIndexOf('.') + 1), code.slice(code.lastIndexOf('.') + 1).split('-')];
+  const back = decodeBoard(head + ['zzzz1', `${tiles[1].slice(0, 4)}zz`, ...tiles.slice(2)].join('-'), pool)!;
+  assert.deepEqual(back.slots.slice(0, 3).map((s) => s.kind), ['empty', 'empty', 'dealt']);
+});
+
+test('New event gets every tile set up, one row per square', () => {
+  const board = make(5, 'hard', 12);
+  const preset = presetOfBoard(board);
+  assert.equal(preset.size, 5);
+  assert.equal(preset.csv!.rows.length, 25);
+  board.slots.forEach((s, i) => {
+    const row = preset.csv!.rows[i];
+    if (s.kind !== 'dealt') return assert.equal(row.label, `Tile ${i + 1}`);
+    assert.equal(row.label, titleOf(s.tile));
+    assert.ok(row.tileType || row.statType || row.trackedStat, row.label ?? '');
+    if (row.comboRule) assert.ok(validateComboRule(row.comboRule));
+  });
+});
+
+test('the example play is steady, ranked, and never shows a square twice', () => {
+  const { slots } = make(5, 'mid', 99);
+  const s = demoStandings(slots, 5);
+  assert.deepEqual(s, demoStandings(slots, 5));
+  assert.ok(s.every((x, i) => i === 0 || s[i - 1].tiles >= x.tiles));
+  assert.equal(demoPlay(slots, s[0].team, 5).filter((x) => x.done).length, s[0].tiles);
+  const feed = demoFeed(slots, 5);
+  assert.equal(new Set(feed.map((f) => f.square)).size, feed.length);
+});
