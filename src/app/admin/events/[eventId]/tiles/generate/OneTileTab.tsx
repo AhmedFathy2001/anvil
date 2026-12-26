@@ -25,7 +25,7 @@ export default function OneTileTab({ data, noun, seed: first, busy, onAdd }: { d
   const q = query.trim().toLowerCase();
   const rand = seeded(seed);
   const bandOf = (h: number) => BANDS.findIndex((b, i) => h < b[1] || i === BANDS.length - 1);
-  const matches = candidates(data.pool).filter((c) =>
+  const matches = candidates(data.pool, data.habits?.pace).filter((c) =>
     q
       ? `${titleOf(c)} ${c.task.groupName}`.toLowerCase().includes(q) && (c.task.kind === 'drop' || c.task.kind === 'feat' || c.hours <= 75)
       : c.task.star && (kind === 'any' || c.task.mix === kind) && c.hours >= BANDS[time][0] && (c.hours < BANDS[time][1]) && !taken.has(c.task.family),

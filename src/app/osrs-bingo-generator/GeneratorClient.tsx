@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import ClanLink from '@/components/ClanLink';
 import { BoardFacts, BoardGrid, BoardList, Demands, demandText, MixFold, MustHave, Themes, TilePanel } from '@/components/boardGen/Board';
 import { btn, btnGold, Field, LeftOut, link, Pic, Seg, useUndo } from '@/components/boardGen/parts';
-import { DEFAULT_MIX, dealBoard, withPick, type BoardSettings, type Slot } from '@/lib/boardGen/board';
+import { DEFAULT_MIX, dealBoard, LENGTHS, withPick, type BoardSettings, type Slot } from '@/lib/boardGen/board';
 import { encodeBoard, MAX_SIDE, MIN_SIDE, type SharedBoard } from '@/lib/boardGen/code';
 import { BOARD_KINDS, drawnGrid, KINDS, type BoardKind } from '@/lib/boardGen/kinds';
 import { nextSeed, titleOf, TRACK_TEXT } from '@/lib/boardGen/deal';
@@ -30,14 +30,14 @@ export default function GeneratorClient({ pool, board, seed, freeMembers }: { po
     kind: board.kind,
     grid: board.grid,
     slots: board.slots,
-    settings: { days: board.days, difficulty: board.difficulty, much: board.much, team: board.team, mix: DEFAULT_MIX, own: false, out: [] },
+    settings: { days: board.days, difficulty: board.difficulty, much: board.much, pace: board.pace, team: board.team, mix: DEFAULT_MIX, own: false, out: [] },
     seed,
   }));
   const [sel, setSel] = useState<number | null>(null);
   const [view, setView] = useState<'mine' | 'live'>('mine');
   const [took, setTook] = useState('');
   const { kind, grid, slots, settings } = state;
-  const code = encodeBoard({ kind, grid, slots, days: settings.days, difficulty: settings.difficulty, much: settings.much, team: settings.team });
+  const code = encodeBoard({ kind, grid, slots, days: settings.days, difficulty: settings.difficulty, much: settings.much, pace: settings.pace, team: settings.team });
 
   // A refresh keeps the board they were working on.
   useEffect(() => {
@@ -104,7 +104,7 @@ export default function GeneratorClient({ pool, board, seed, freeMembers }: { po
           </Field>
         )}
         <Field label="How long it runs">
-          <Seg label="How long it runs" value={settings.days} options={[[2, 'Weekend'], [7, 'A week'], [14, '2 weeks'], [30, 'A month']]} onChange={(days) => change({ days })} />
+          <Seg label="How long it runs" value={settings.days} options={LENGTHS} onChange={(days) => change({ days })} />
         </Field>
         <Demands settings={settings} onChange={change} />
       </div>

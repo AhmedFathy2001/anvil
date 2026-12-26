@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeEffort } from '../src/lib/balanceEffort';
 import { buildPool, familiesOf, GATED_BOSSES, ownTasks, rowAsTile, STAR_DROP_ITEMS } from '../src/lib/boardGen/pool';
-import { budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, lineHours, MUCHES, searchTasks, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
-import { dealLadders, groupPoints, groupSize, levelSplit, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
+import { activePlayers, budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, lineHours, MUCHES, searchTasks, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
+import { dealLadders, groupPoints, groupSize, levelSplit, pacedPool, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
 import { deal, pointsOf, rowOf, titleOf } from '../src/lib/boardGen/deal';
 import { clogItemLabels } from '../src/lib/clogDataset';
 import { applyTheme, themeOf, THEMES } from '../src/lib/boardGen/themes';
@@ -163,14 +163,14 @@ test('an amount lands where its tile counts it', () => {
   assert.equal(rowOf(deal(find('xp:agility'), 5000), null).statGoal, 5_000_000);
 });
 
-test('Hard means hard: experienced content and up, timed for a strong player', () => {
+test('Hard means hard: experienced content and up', () => {
   for (const much of MUCHES) for (const seed of seeds.slice(0, 10)) {
     const out = dealBoard({ slots: blanks(25), pool, settings: settings({ difficulty: 'hard', much }), shape: 'grid', grid: five, seed });
     for (const s of out) {
       assert.ok(s.kind === 'dealt');
       const { task, n, hours } = s.tile;
       assert.ok(task.level >= 3 || (task.kind === 'xp' && hours >= 12), titleOf(s.tile));
-      assert.ok(Math.abs(hours - task.strong * n) < 1e-9);
+      assert.ok(Math.abs(hours - task.hours * n) < 1e-9, 'Hard is about the content, not the pace');
     }
   }
 });
@@ -238,7 +238,7 @@ test('a swap is as hard, as long, and new to the board', () => {
 });
 
 const hunt = (o: Partial<LadderSettings> = {}, count = 250): LadderSettings => ({
-  days: 14, steps: 3, perLevel: levelSplit('mid', count), kinds: { count: true, xp: true, feat: true, drop: true }, out: [], taken: [], ...o,
+  days: 14, team: 10, steps: 3, perLevel: levelSplit('mid', count), kinds: { count: true, xp: true, feat: true, drop: true }, out: [], taken: [], ...o,
 });
 
 test('a Point Hunt reaches its size, and no boss holds too much of it', () => {
@@ -330,4 +330,86 @@ test('the middle of an odd grid is a big one, and an even grid has none', () => 
   }
   const four = { rows: 4, cols: 4 };
   assert.equal(bigOne(dealBoard({ slots: blanks(16), pool, settings: settings(), shape: 'grid', grid: four, seed: 1 }), four), null);
+});
+
+test('times are what clan members manage, not the best there is', async () => {
+  const rates = (await import('../src/lib/balanceEffort')).mergeRates(null);
+  const best = (await import('../src/data/hourRates.json')).default.bosses.main as Record<string, { killsPerHour: number; pace?: string; source: string | null }>;
+  for (const [key, h] of Object.entries(rates.activities)) if (h.killSeconds) assert.ok(h.killSeconds[1] >= h.killSeconds[0] * 1.15 && h.killSeconds[2] > h.killSeconds[1], key);
+  // Our own efficient pace, for the bosses it was measured at from best times.
+  const own = (await import('../src/data/ownBossRates.json')).default.bosses as Record<string, { killsPerHour: number; from: string }>;
+  for (const [key, r] of Object.entries(own)) {
+    const t = pool.find((x) => x.id === `kc:${key}`);
+    if (!t || t.kind !== 'count' || r.from !== 'times' || t.mix === 'raids') continue;
+    assert.ok(1 / t.strong <= best[key].killsPerHour, `${t.label}: ${(1 / t.strong).toFixed(1)} an hour against a best of ${best[key].killsPerHour}`);
+  }
+  // Hours a host would recognise. Each was wrong once.
+  const near = (id: string, n: number, low: number, high: number) => { const h = find(id).hours * n; assert.ok(h >= low && h <= high, `${n} of ${id}: ${h.toFixed(1)} h`); };
+  near('xp:woodcutting', 1000, 10, 14);
+  near('xp:mining', 1000, 14, 20);
+  near('xp:slayer', 1000, 20, 30);
+  near('kc:dukeSucellus', 100, 3.5, 5);
+  near('kc:nex', 50, 4, 6);
+  near('kc:wintertodt', 50, 4, 6);
+  near('kc:tempoross', 50, 5, 7);
+  near('drop:19529', 1, 5, 8);
+  near('idea:boss-pet', 1, 45, 80);
+  near('kc:tombsOfAmascut', 2, 0.8, 1.5);
+});
+
+test('"any of these" costs what the middle one does, not the quickest', () => {
+  const vestige = find('idea:vestige').hours;
+  assert.ok(vestige > Math.min(...['Ultor vestige', 'Magus vestige', 'Venator vestige', 'Bellator vestige'].map((n) => pool.find((t) => t.label === n)!.hours)));
+  assert.ok(find('idea:vestige').row.effortConfig!.expectedHours, 'the balance check is told the same time');
+  assert.ok(find('idea:wild-pet').hours > 20);
+});
+
+test('a casual clan is slower and a sweaty one faster, at everything', () => {
+  for (const t of pool) assert.ok(t.strong > 0 && t.strong <= t.hours && t.hours <= t.casual && Number.isFinite(t.casual), t.id);
+  const amounts = (pace: BoardSettings['pace']) => deal(find('kc:zulrah'), 100, pace).hours;
+  assert.ok(amounts('sweaty') < amounts('regular') && amounts('regular') < amounts('casual'));
+  const s = settings({ pace: 'sweaty' });
+  const locked: Slot = { kind: 'dealt', tile: deal(find('kc:zulrah'), 50), lock: true };
+  const slots = blanks(25);
+  slots[3] = locked;
+  const out = dealBoard({ slots, pool, settings: s, shape: 'grid', grid: five, seed: 9 })[3];
+  assert.ok(out.kind === 'dealt' && out.lock && out.tile.n === 50 && out.tile.hours === find('kc:zulrah').strong * 50, 'a locked tile is timed again');
+});
+
+test('any clan, any length, any team gets a full board that fits its time', () => {
+  for (const pace of ['casual', 'regular', 'sweaty'] as const) for (const days of [7, 14, 30, 60]) for (const team of [3, 5, 10, 40]) for (const difficulty of ['easy', 'mid', 'hard'] as const) for (const seed of seeds.slice(0, 2)) {
+    const s = settings({ pace, days, team, difficulty });
+    const what = `${pace} ${difficulty}, ${team} players, ${days} days`;
+    const tiles = dealBoard({ slots: blanks(25), pool, settings: s, shape: 'grid', grid: five, seed }).map((x) => (assert.equal(x.kind, 'dealt', what), x.kind === 'dealt' ? x.tile : null!));
+    assert.ok(tiles.every((t) => t.hours <= capHours(s)), what);
+    const share = tiles.reduce((a, t) => a + t.hours, 0) / budgetHours(s);
+    assert.ok(share > 0.5 && share < 2, `${what}: ${share.toFixed(2)} of the time there is`);
+  }
+});
+
+test('a big team and a long event count on fewer of their players', () => {
+  assert.equal(activePlayers({ team: 5, days: 7 }), 5);
+  assert.equal(activePlayers({ team: 40, days: 7 }), 24);
+  assert.ok(activePlayers({ team: 40, days: 60 }) < 24);
+  assert.equal(activePlayers({ team: 1, days: 90 }), 1);
+});
+
+test('a tile for five at once is not dealt to a team of five', () => {
+  const nex = deal(find('idea:nex-team'), 1);
+  assert.ok(!fits(nex, settings({ team: 5 })));
+  assert.ok(fits(nex, settings({ team: 20 })));
+  const { groups } = dealLadders({ pool, settings: hunt({ team: 4 }), seed: 2 });
+  assert.ok(groups.every((g) => !g.task?.crew));
+});
+
+test('a Point Hunt climbs higher for a sweaty clan, a big team and a long event', () => {
+  assert.ok(topHours(14, 40) > topHours(14, 10) && topHours(14, 3) < topHours(14, 10) && topHours(60) > topHours(30));
+  const most = (pace: BoardSettings['pace']) => {
+    const g = dealLadders({ pool: pacedPool(pool, pace), settings: hunt(), seed: 8 }).groups.filter((x) => x.task?.kind === 'xp');
+    return g.reduce((a, x) => a + Math.max(...x.steps), 0) / g.length;
+  };
+  assert.ok(most('sweaty') > most('casual'));
+  // What the tile stores stays the ordinary time, whatever pace it was dealt at.
+  const each = pacedPool(pool, 'sweaty').find((t) => t.id === 'idea:each-raid')!;
+  assert.equal(rowOf(deal(each, 10), null).effortConfig!.expectedHours, rowOf(deal(find('idea:each-raid'), 10), null).effortConfig!.expectedHours);
 });

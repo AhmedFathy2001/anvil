@@ -1,7 +1,7 @@
 // Dealing a board: a bingo grid, a race track or a plain list. Fills the blank squares and leaves
 // everything else alone.
 //
-// It works from a budget: players on a team x days x how much of it they want to play. The interesting
+// It works from a budget: players who turn up x days x how much of it they want to play. The interesting
 // one-off tiles (sets, clean runs, speed, drops) come first at whatever they take, then the tiles that
 // can ask for any amount share out the hours that are left. How hard and how much are separate: a Hard
 // board can be light, and a Relaxed one can be a month of work.
@@ -10,9 +10,9 @@
 // than the team has time for, and on a grid every row and column is about the same amount of work.
 
 import type { ContentLevel } from '@/lib/contentLevels';
-import { amountsOf, deal, seeded, shuffled, type Difficulty } from './deal';
+import { amountsOf, deal, seeded, shuffled, timeOf, type Difficulty } from './deal';
 import { middleOf } from './kinds';
-import { MIXES, type BoardSquare, type DealtTile, type Mix, type PoolTask } from './types';
+import { MIXES, type BoardSquare, type DealtTile, type Mix, type Pace, type PoolTask } from './types';
 
 /** Lengths a host can pick from, short to long. */
 export const BANDS: readonly [number, number][] = [[0.4, 2], [2, 6], [6, 16], [16, 75]];
@@ -35,23 +35,44 @@ export type Much = keyof typeof MUCH;
 export const MUCHES = Object.keys(MUCH) as Much[];
 export const DEFAULT_TEAM = 10;
 export const MAX_TEAM = 200;
+export const MAX_DAYS = 90;
+/** Lengths a host can pick, for an event with no dates yet. */
+export const LENGTHS: readonly (readonly [number, string])[] = [[2, 'Weekend'], [7, 'A week'], [14, '2 weeks'], [30, 'A month'], [60, '2 months']];
+
+/** Read a line through these points at x, flat past both ends. */
+function along(points: readonly (readonly [number, number])[], x: number): number {
+  if (x <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [x0, y0] = points[i - 1];
+    const [x1, y1] = points[i];
+    if (x <= x1) return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+  }
+  return points[points.length - 1][1];
+}
 
 /** Longest tile worth asking for, by the event's length. */
 export function maxHours(days: number): number {
-  const points = [[1, 4], [2, 7], [7, 18], [14, 40], [30, 75]];
-  if (days <= points[0][0]) return points[0][1];
-  for (let i = 1; i < points.length; i++) {
-    const [d0, h0] = points[i - 1];
-    const [d1, h1] = points[i];
-    if (days <= d1) return h0 + ((days - d0) / (d1 - d0)) * (h1 - h0);
-  }
-  return 75;
+  return along([[1, 4], [2, 7], [7, 18], [14, 40], [30, 75], [60, 120], [90, 150]], days);
+}
+
+/** The longest a set, drop or feat is fun at. A two-month event has room for a real hunt. */
+const oneOffHours = (days: number) => along([[14, 9], [30, 14], [60, 24]], days);
+
+/**
+ * How many of a team keep playing, on average over the event. Everybody turns up in a team of five; in
+ * one of forty a third barely log in, and any event loses people after the first two weeks. Our estimate.
+ */
+export function activePlayers(s: Pick<BoardSettings, 'days' | 'team'>): number {
+  const share = along([[5, 1], [10, 0.9], [20, 0.75], [40, 0.6], [100, 0.5]], s.team) * along([[14, 1], [30, 0.85], [60, 0.7]], s.days);
+  return Math.max(1, Math.round(s.team * share));
 }
 
 export interface BoardSettings {
   days: number;
   difficulty: Difficulty;
   much: Much;
+  /** How sweaty the clan is. */
+  pace: Pace;
   /** Players on a team. */
   team: number;
   /** 0 none, 1 some, 2 lots. */
@@ -63,10 +84,10 @@ export interface BoardSettings {
 }
 
 export const DEFAULT_MIX: BoardSettings['mix'] = { bosses: 2, slayer: 1, raids: 1, skilling: 1, clues: 1, wild: 1, other: 1 };
-export const DEFAULT_SETTINGS: BoardSettings = { days: 7, difficulty: 'mid', much: 'steady', team: DEFAULT_TEAM, mix: DEFAULT_MIX, own: false, out: [] };
+export const DEFAULT_SETTINGS: BoardSettings = { days: 7, difficulty: 'mid', much: 'steady', pace: 'regular', team: DEFAULT_TEAM, mix: DEFAULT_MIX, own: false, out: [] };
 
 /** Hours the whole team has for the board. */
-export const budgetHours = (s: Pick<BoardSettings, 'days' | 'much' | 'team'>) => s.team * MUCH[s.much].hoursADay * s.days;
+export const budgetHours = (s: Pick<BoardSettings, 'days' | 'much' | 'team'>) => activePlayers(s) * MUCH[s.much].hoursADay * s.days;
 
 /** The longest tile this team should be dealt. A host can still ask for more by name. */
 export function capHours(s: Pick<BoardSettings, 'days' | 'much' | 'team'>): number {
@@ -86,7 +107,8 @@ export const slotFamilies = (s: Slot): string[] => (s.kind === 'dealt' ? [s.tile
 /** Whether a tile suits the settings, whatever else is on the board. `loose` drops the lowest level, for a board that would have holes. */
 export function fits(t: DealtTile, s: BoardSettings, loose = false): boolean {
   const { task } = t;
-  if (s.out.includes(task.family) || t.hours > capHours(s)) return false;
+  // A tile for five at once needs a team that can spare five.
+  if (s.out.includes(task.family) || t.hours > capHours(s) || (task.crew ?? 0) * 1.6 > activePlayers(s)) return false;
   const [low, high] = LEVEL_RANGE[s.difficulty];
   if (task.level > high) return false;
   if (!loose && s.difficulty === 'hard') {
@@ -96,13 +118,12 @@ export function fits(t: DealtTile, s: BoardSettings, loose = false): boolean {
   return task.star && s.mix[task.mix] > (task.pvp ? 1 : 0);
 }
 
-const isStrong = (s: Pick<BoardSettings, 'difficulty'>) => s.difficulty === 'hard';
-/** A task at an amount, timed for the player this board is for. */
-export const dealFor = (task: PoolTask, n: number, s: Pick<BoardSettings, 'difficulty'>) => deal(task, n, isStrong(s));
+/** A task at an amount, timed for the clan this board is for. */
+export const dealFor = (task: PoolTask, n: number, s: Pick<BoardSettings, 'pace'>) => deal(task, n, s.pace);
 
 /** Every task at every amount. */
-export function candidates(pool: readonly PoolTask[], strong = false): DealtTile[] {
-  return pool.flatMap((task) => amountsOf(task).map((n) => deal(task, n, strong)));
+export function candidates(pool: readonly PoolTask[], pace: Pace = 'regular'): DealtTile[] {
+  return pool.flatMap((task) => amountsOf(task).map((n) => deal(task, n, pace)));
 }
 
 /** The round amount of a task closest to this many hours. */
@@ -172,13 +193,19 @@ export function dealBoard(input: {
 }): Slot[] {
   const { pool, settings, shape, grid } = input;
   const rand = seeded(input.seed);
-  const slots: Slot[] = input.slots.map((s) => (s.kind === 'kept' || (s.kind === 'dealt' && s.lock) ? s : { kind: 'empty' }));
+  // A locked tile stays, at this clan's pace.
+  const slots: Slot[] = input.slots.map((s) => {
+    if (s.kind === 'kept') return s;
+    if (s.kind !== 'dealt' || !s.lock) return { kind: 'empty' };
+    const tile = dealFor(s.tile.task, s.tile.n, settings);
+    return tile.hours === s.tile.hours ? s : { ...s, tile };
+  });
   const used = new Map<string, number>();
   for (const s of slots) for (const f of slotFamilies(s)) used.set(f, (used.get(f) ?? 0) + 1);
 
   let free = slots.flatMap((s, i) => (s.kind === 'empty' ? [i] : []));
   const cap = capHours(settings);
-  const everything = candidates(pool, isStrong(settings));
+  const everything = candidates(pool, settings.pace);
   const cands = everything.filter((c) => fits(c, settings));
   const amounts = cands.filter((c) => isAmount(c.task));
   const oneOffs = cands.filter((c) => !isAmount(c.task));
@@ -231,7 +258,7 @@ export function dealBoard(input: {
   const many = Math.round(free.length * MUCH[settings.much].share);
   const few = free.length - many;
   // One-offs stay the length they are fun at, however big the event is.
-  for (let i = few - 1; i >= 0; i--) take(Math.min(cap, Math.min(mean, 9) * stretch(i, few, 0.35, 2.4)), oneOffs, amounts);
+  for (let i = few - 1; i >= 0; i--) take(Math.min(cap, Math.min(mean, oneOffHours(settings.days)) * stretch(i, few, 0.35, 2.4)), oneOffs, amounts);
   for (let i = many - 1; i >= 0; i--) take(Math.min(cap, Math.max(mean * 0.5, left / (i + 1)) * stretch(i, many, 0.7, 1.4)), amounts, oneOffs);
 
   if (shape === 'track') dealt.sort((a, b) => (a.kind === 'empty' ? 1 : b.kind === 'empty' ? -1 : slotHours(a) - slotHours(b)));
@@ -289,12 +316,12 @@ export function searchTasks(pool: readonly PoolTask[], query: string, limit = 8)
 }
 
 /**
- * Up to `limit` tiles to swap this one for, best match first: as hard, as long for a strong player and for
- * an average one, and the same kind of thing where there is one. `page` moves on to the next few.
+ * Up to `limit` tiles to swap this one for, best match first: as hard, as long at this
+ * clan's pace and at the other end of the scale, and the same kind of thing where there is one. `page` moves on to the next few.
  */
 export function swapsFor(tile: DealtTile, slots: readonly Slot[], pool: readonly PoolTask[], settings: BoardSettings, page = 0, limit = 4): DealtTile[] {
   const taken = new Set(slots.flatMap(slotFamilies));
-  const time = (t: DealtTile) => t.task.hours * t.n;
+  const time = (t: DealtTile) => timeOf(t.task, settings.pace === 'sweaty' ? 'regular' : settings.pace) * t.n;
   const fast = (t: DealtTile) => t.task.strong * t.n;
   const off = (a: number, b: number) => Math.abs(Math.log(a / b));
   const best = new Map<string, { t: DealtTile; score: number }>();

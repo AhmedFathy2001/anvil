@@ -6,11 +6,11 @@
 import { useEffect, useState } from 'react';
 import Checkbox from '@/components/Checkbox';
 import { hoursText, nextSeed, pointsOf, rowOf, titleOf } from '@/lib/boardGen/deal';
-import { DEFAULT_SETTINGS, dealBoard, MAX_TEAM, withPick, type BoardSettings, type Slot } from '@/lib/boardGen/board';
+import { DEFAULT_SETTINGS, dealBoard, LENGTHS, MAX_TEAM, withPick, type BoardSettings, type Slot } from '@/lib/boardGen/board';
 import type { DealtTile, GeneratorData, PoolTask } from '@/lib/boardGen/types';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { cn } from '@/lib/utils';
-import { BoardFacts, BoardGrid, Demands, demandText, MixFold, MustHave, Themes, TilePanel } from '@/components/boardGen/Board';
+import { BoardFacts, BoardGrid, Demands, demandText, habitText, MixFold, MustHave, Themes, TilePanel } from '@/components/boardGen/Board';
 import { btn, btnGold, Field, LeftOut, Pic, Seg, useUndo } from '@/components/boardGen/parts';
 
 interface State {
@@ -47,7 +47,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
     return { settings: s.settings, seed: next, slots: dealBoard({ slots: s.slots, pool, settings: s.settings, shape, grid: data.grid, seed: next }) };
   };
   const { state, set, undo, steps } = useUndo<State>(() =>
-    redeal({ slots: startSlots(data, Math.min(data.room, blanks || 20)), settings: { ...DEFAULT_SETTINGS, days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? DEFAULT_SETTINGS.team))) } }, seed),
+    redeal({ slots: startSlots(data, Math.min(data.room, blanks || 20)), settings: { ...DEFAULT_SETTINGS, ...(data.habits ? { pace: data.habits.pace, much: data.habits.much } : {}), days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? DEFAULT_SETTINGS.team))) } }, seed),
   );
   const [sel, setSel] = useState<number | null>(null);
   useEffect(() => onDirty(steps > 0), [steps, onDirty]);
@@ -120,13 +120,13 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
         )}
         {data.days == null && (
           <Field label="How long it runs">
-            <Seg label="How long it runs" value={settings.days} options={[[2, 'Weekend'], [7, 'A week'], [14, '2 weeks'], [30, 'A month']]} onChange={(days) => change({ days })} />
+            <Seg label="How long it runs" value={settings.days} options={LENGTHS} onChange={(days) => change({ days })} />
           </Field>
         )}
         <Demands settings={settings} onChange={change} team={data.teamSize == null} />
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-        <span className="text-text-muted">{demandText(settings)}</span>
+        <span className="text-text-muted">{demandText(settings)} {data.habits && habitText(data.habits, settings)}</span>
         {hasOwn && (
           <Checkbox
             checked={settings.own}

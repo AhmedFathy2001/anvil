@@ -15,7 +15,7 @@ import { validateComboRule } from '../src/lib/combo';
 const make = (side: number, difficulty: 'easy' | 'mid' | 'hard', seed: number): SharedBoard => {
   const grid = { rows: side, cols: side };
   const slots = dealBoard({ slots: Array.from({ length: side * side }, (): Slot => ({ kind: 'empty' })), pool: publicPool(), settings: { ...DEFAULT_SETTINGS, difficulty }, shape: 'grid', grid, seed });
-  return { kind: 'classic', grid, days: 7, difficulty, much: 'steady', team: 10, slots };
+  return { kind: 'classic', grid, days: 7, difficulty, much: 'steady', pace: 'regular', team: 10, slots };
 };
 const titles = (b: SharedBoard) => b.slots.map((s) => (s.kind === 'dealt' ? titleOf(s.tile) : null));
 
@@ -51,7 +51,7 @@ test('a broken link is no board, and a missing task is a blank square', () => {
 
 test('how much and the team travel in the link, an amount somebody typed too, and older links still open', () => {
   const pool = publicPool();
-  const board: SharedBoard = { ...make(3, 'hard', 4), much: 'massive', team: 25 };
+  const board: SharedBoard = { ...make(3, 'hard', 4), much: 'massive', pace: 'sweaty', team: 25 };
   const each = pool.find((t) => t.id === 'idea:each-raid')!;
   board.slots[0] = { kind: 'dealt', tile: { task: each, n: 137, hours: each.strong * 137 }, lock: false };
   const code = encodeBoard(board);
@@ -87,7 +87,7 @@ test('the example play is steady, ranked, and never shows a square twice', () =>
 });
 
 const list = (kind: 'leagues' | 'race' | 'luckydraw', count: number, seed = 3): SharedBoard => ({
-  kind, grid: null, days: 7, difficulty: 'mid', much: 'steady', team: 10,
+  kind, grid: null, days: 7, difficulty: 'mid', much: 'steady', pace: 'regular', team: 10,
   slots: dealBoard({ slots: Array.from({ length: count }, (): Slot => ({ kind: 'empty' })), pool: publicPool(), settings: DEFAULT_SETTINGS, shape: KINDS[kind].shape, grid: null, seed }),
 });
 
@@ -127,4 +127,15 @@ test('example play follows the kind: a race in order, a draw with tiles still sh
   assert.ok(draw.some((p) => p.hidden) && draw.every((p) => !p.hidden || (!p.done && !p.part)));
   const s = demoStandings(list('leagues', 20).slots, 5, 'leagues');
   assert.ok(s.every((x, i) => i === 0 || s[i - 1].score >= x.score) && s[0].score > s[0].tiles);
+});
+
+test('the pace and a two-month event travel in the link, and an old Hard link keeps its times', () => {
+  const pool = publicPool();
+  for (const pace of ['casual', 'regular', 'sweaty'] as const) for (const difficulty of ['mid', 'hard'] as const) {
+    const back = decodeBoard(encodeBoard({ ...make(3, difficulty, 6), pace, days: 60, team: 40 }), pool)!;
+    assert.deepEqual([back.pace, back.difficulty, back.days, back.team], [pace, difficulty, 60, 40]);
+  }
+  const tile = `${taskCode('kc:zulrah')}${(50).toString(36)}-0-0-0-0-0-0-0-0`;
+  assert.equal(decodeBoard(`3x3.7h.${tile}`, pool)!.pace, 'sweaty');
+  assert.equal(decodeBoard(`3x3.7m.${tile}`, pool)!.pace, 'regular');
 });

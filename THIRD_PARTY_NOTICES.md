@@ -7,8 +7,8 @@ collected here, in one place, so the rest of the codebase can stay about Anvil.
 
 ## Game data (drop tables, kill rates, XP rates)
 
-Drop-rate tables (`src/data/npcDrops.json`), the rate tables in `src/data/hourRates.json` and
-`src/data/activityRates.json`, and related game datasets are derived from the Old School RuneScape
+Drop-rate tables (`src/data/npcDrops.json`), the rate table in
+`src/data/hourRates.json`, and related game datasets are derived from the Old School RuneScape
 Wiki (via its Bucket API, money-making guides and skill training guides). Each rate in
 `hourRates.json` names the wiki page it came from.
 

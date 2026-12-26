@@ -37,8 +37,14 @@ export interface PoolTask {
   level: ContentLevel;
   /** Average player-hours for one (count), for 1,000 XP (xp), or for the whole thing. */
   hours: number;
-  /** The same for a strong player in good gear. What a Hard board goes by. */
+  /** The same in a sweaty clan: good gear, few deaths, no dawdling. */
   strong: number;
+  /** And in a casual one. */
+  casual: number;
+  /** Average hours, on a copy whose `hours` were set to another pace. */
+  ordinary?: number;
+  /** Players it takes at once, for a tile a small team can't do. */
+  crew?: number;
   /** Fighting other players: only dealt when the host asks for lots of the Wilderness. */
   pvp?: boolean;
   icon: string | null;
@@ -60,7 +66,7 @@ export interface DealtTile {
   task: PoolTask;
   /** Amount for count (n) and xp (thousands); 1 for the rest. */
   n: number;
-  /** For the player the board is made for: average, or strong on a Hard one. */
+  /** At the pace of the clan the board is for. */
   hours: number;
 }
 
@@ -75,6 +81,16 @@ export interface BoardSquare {
   points: number;
   /** Pool families this square already covers. */
   families: string[];
+}
+
+/** How sweaty a clan is. Sets how long everything takes. */
+export type Pace = 'casual' | 'regular' | 'sweaty';
+
+export interface ClanHabits {
+  pace: Pace;
+  much: 'light' | 'steady' | 'grindy' | 'massive';
+  /** Members it was read from. */
+  players: number;
 }
 
 export interface GeneratorData {
@@ -94,6 +110,8 @@ export interface GeneratorData {
   days: number | null;
   /** Players per team, once teams have players. */
   teamSize: number | null;
+  /** How the clan has been playing lately; null when too few members are tracked to tell. */
+  habits: ClanHabits | null;
   /** The clan's library tasks Anvil has no time for, so it can't deal them. */
   ownWithoutTime: number;
 }
