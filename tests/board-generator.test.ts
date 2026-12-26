@@ -6,6 +6,8 @@ import { budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFo
 import { dealLadders, groupPoints, groupSize, levelSplit, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
 import { deal, pointsOf, rowOf, titleOf } from '../src/lib/boardGen/deal';
 import { clogItemLabels } from '../src/lib/clogDataset';
+import { applyTheme, themeOf, THEMES } from '../src/lib/boardGen/themes';
+import { bigOne } from '../src/lib/boardGen/kinds';
 import { validateComboRule } from '../src/lib/combo';
 import { IDEAS } from '../src/lib/boardGen/ideas';
 import { conditionsKindError, validateConditions } from '../src/lib/tileConditionsCheck';
@@ -296,4 +298,36 @@ test("the clan's own tasks are priced, join what they cover, and drop out when t
   const row = rowOf(deal(tasks[0]), pointsOf(deal(tasks[0])));
   assert.equal(row.label, 'Snake night');
   assert.equal(row.points, 7);
+});
+
+test('a theme fills the board, stays itself, and is read back from the settings', () => {
+  for (const t of THEMES) {
+    const s = settings(applyTheme(t, settings()));
+    assert.equal(themeOf(s)?.key, t.key);
+    const lots = Object.values(t.mix).filter((v) => v === 2).length;
+    let main = 0;
+    for (const seed of seeds.slice(0, 10)) {
+      const out = dealBoard({ slots: blanks(25), pool, settings: s, shape: 'grid', grid: five, seed });
+      const tiles = out.flatMap((x) => (x.kind === 'dealt' ? [x.tile] : []));
+      assert.equal(tiles.length, 25, t.name);
+      assert.equal(new Set(tiles.map(titleOf)).size, 25, `${t.name}: the same tile twice`);
+      assert.ok(tiles.every((x) => t.mix[x.task.mix] > 0), t.name);
+      main += tiles.filter((x) => t.mix[x.task.mix] === 2).length / 10;
+    }
+    if (lots) assert.ok(main >= 7, `${t.name}: ${main} of 25`);
+  }
+  const byKey = (k: string) => THEMES.find((t) => t.key === k)!;
+  const fresh = settings(applyTheme(byKey('new'), settings({ difficulty: 'hard' })));
+  assert.equal(fresh.difficulty, 'easy');
+  assert.equal(applyTheme(byKey('raids'), fresh).difficulty, 'mid');
+  assert.equal(applyTheme(byKey('wild'), settings({ difficulty: 'hard' })).difficulty, 'hard');
+});
+
+test('the middle of an odd grid is a big one, and an even grid has none', () => {
+  for (const seed of seeds.slice(0, 10)) {
+    const out = dealBoard({ slots: blanks(25), pool, settings: settings(), shape: 'grid', grid: five, seed });
+    assert.equal(bigOne(out, five), 12);
+  }
+  const four = { rows: 4, cols: 4 };
+  assert.equal(bigOne(dealBoard({ slots: blanks(16), pool, settings: settings(), shape: 'grid', grid: four, seed: 1 }), four), null);
 });

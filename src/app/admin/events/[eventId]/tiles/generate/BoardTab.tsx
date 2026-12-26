@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS, dealBoard, MAX_TEAM, withPick, type BoardSettings, ty
 import type { DealtTile, GeneratorData, PoolTask } from '@/lib/boardGen/types';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { cn } from '@/lib/utils';
-import { BoardFacts, BoardGrid, Demands, demandText, MixPicker, MustHave, TilePanel } from '@/components/boardGen/Board';
+import { BoardFacts, BoardGrid, Demands, demandText, MixFold, MustHave, Themes, TilePanel } from '@/components/boardGen/Board';
 import { btn, btnGold, Field, LeftOut, Pic, Seg, useUndo } from '@/components/boardGen/parts';
 
 interface State {
@@ -111,6 +111,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
         {grid ? `${data.grid!.cols} by ${data.grid!.rows}` : `${count} ${noun}s`}, for {settings.days} days{data.days == null ? ' (the event has no dates yet)' : ''}.{' '}
         {kept ? `Your ${kept} ${kept === 1 ? `${noun} stays` : `${noun}s stay`}${grid ? ', in green' : ''}. Only new ones are dealt.` : ''}
       </p>
+      <Themes settings={settings} onChange={change} />
       <div className="flex flex-wrap gap-x-6 gap-y-4">
         {!grid && counts.length > 1 && (
           <Field label={`How many ${noun}s`}>
@@ -123,9 +124,6 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
           </Field>
         )}
         <Demands settings={settings} onChange={change} team={data.teamSize == null} />
-        <Field label="What's on it. Tap for more, or none">
-          <MixPicker mix={settings.mix} onChange={(mix) => change({ mix })} />
-        </Field>
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
         <span className="text-text-muted">{demandText(settings)}</span>
@@ -138,6 +136,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
           />
         )}
       </div>
+      <MixFold mix={settings.mix} onChange={(mix) => change({ mix })} />
       <MustHave slots={slots} pool={pool} settings={settings} onAdd={mustHave} onReplace={replace} onRemove={(at) => change({}, slots.map((s, i) => (i === at ? { kind: 'empty' } : s)))} />
       <LeftOut items={settings.out.map((f) => ({ key: f, name: data.pool.find((t) => t.family === f)?.groupName ?? f }))} onBack={(f) => change({ out: settings.out.filter((x) => x !== f) })} />
 

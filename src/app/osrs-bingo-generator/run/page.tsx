@@ -5,6 +5,7 @@ import { notFound, redirect } from 'next/navigation';
 import ClanLink from '@/components/ClanLink';
 import { verifyUser } from '@/lib/auth';
 import { decodeBoard, encodeBoard } from '@/lib/boardGen/code';
+import { boardName, KINDS } from '@/lib/boardGen/kinds';
 import { publicPool } from '@/lib/boardGen/publicPool';
 import { atLeast } from '@/lib/clanRoles';
 import { isApexHost } from '@/lib/clanContext';
@@ -36,7 +37,8 @@ export default async function RunBoardPage({ searchParams }: { searchParams: Pro
   const mine = await clansOfPerson(session.playerId, session.userId);
   const canRun = mine.filter((c) => c.staff && atLeast(c.role, 'admin'));
   const others = mine.filter((c) => !canRun.includes(c) && c.clanKind === 'clan' && (c.staff || c.seat === 'member'));
-  const newEvent = (c: { slug: string; clanKind: string }) => clanPathOf({ slug: c.slug, kind: c.clanKind }, `/admin/events/new?format=classic&board=${code}`);
+  const newEvent = (c: { slug: string; clanKind: string }) => clanPathOf({ slug: c.slug, kind: c.clanKind }, `/admin/events/new?format=${board.kind}&board=${code}`);
+  const kindName = board.kind === 'classic' ? 'Classic bingo' : KINDS[board.kind].name;
   const tiles = board.slots.filter((s) => s.kind === 'dealt').length;
 
   return (
@@ -44,7 +46,7 @@ export default async function RunBoardPage({ searchParams }: { searchParams: Pro
       <KeepBoard code={code} />
       <ClanLink href={`/osrs-bingo-generator?b=${code}`} className="text-sm text-gold hover:text-gold-light">Back to the board</ClanLink>
       <h1 className="display mt-3 text-3xl font-semibold">Where are you playing it?</h1>
-      <p className="mt-2 text-text-muted">Your {board.grid.cols}x{board.grid.rows} board is kept, with {tiles === board.slots.length ? `all ${tiles}` : tiles} tiles. Nobody sees it until you say so.</p>
+      <p className="mt-2 text-text-muted">Your {boardName(board)} is kept{board.grid && `, with ${tiles === board.slots.length ? `all ${tiles}` : tiles} tiles`}. Nobody sees it until you say so.</p>
       <div className="mt-6 grid gap-2.5">
         {canRun.map((c) => (
           <ClanLink key={c.id} href={newEvent(c)} className={ROW}>
@@ -59,12 +61,12 @@ export default async function RunBoardPage({ searchParams }: { searchParams: Pro
           </div>
         ))}
         <ClanLink href="/clans/new" className={ROW}>
-          <span><b className="block">A clan that is not here yet</b><span className="text-sm text-text-muted">Set it up first, free for up to {PLANS.free.memberCap ?? 50} members. New event then opens with this board.</span></span>
+          <span><b className="block">A clan that is not here yet</b><span className="text-sm text-text-muted">Set it up first, free for up to {PLANS.free.memberCap ?? 50} members. Then pick {kindName} in New event and this board is filled in.</span></span>
           <span className="text-gold">Set up</span>
         </ClanLink>
         {!canRun.some((c) => c.clanKind === 'creator') && (
           <ClanLink href="/host" className={ROW}>
-            <span><b className="block">My stream or community</b><span className="text-sm text-text-muted">No in-game clan needed. New event then opens with this board.</span></span>
+            <span><b className="block">My stream or community</b><span className="text-sm text-text-muted">No in-game clan needed. Then pick {kindName} in New event and this board is filled in.</span></span>
             <span className="text-gold">Set up</span>
           </ClanLink>
         )}

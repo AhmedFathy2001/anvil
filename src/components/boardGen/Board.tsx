@@ -3,11 +3,13 @@
 // The board a generator deals, as both of them show it: the event tool (admin, Edit board) and the
 // public page. The grid, one tile's panel, the mix switches and the facts beside it.
 
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import Input from '@/components/Input';
 import NumberInput from '@/components/NumberInput';
 import { amountsOf, DIFFICULTIES, hoursText, maxAmount, pointsOf, titleOf, TRACK_TEXT, type Difficulty } from '@/lib/boardGen/deal';
 import { budgetHours, capHours, dealFor, gridLines, lineHours, MAX_TEAM, MUCH, MUCHES, searchTasks, swapsFor, type BoardSettings, type Much, type Slot } from '@/lib/boardGen/board';
+import { bigOne, KINDS, listGroups, type BoardKind } from '@/lib/boardGen/kinds';
+import { applyTheme, themeOf, THEMES } from '@/lib/boardGen/themes';
 import { MIX_NAMES, MIXES, STYLE_NAMES, type DealtTile, type Mix, type PoolTask } from '@/lib/boardGen/types';
 import { cn } from '@/lib/utils';
 import { btn, Facts, Field, LevelTag, link, Pic, Seg } from './parts';
@@ -228,9 +230,37 @@ export function MixPicker({ mix, onChange }: { mix: BoardSettings['mix']; onChan
   );
 }
 
+/** One tile on a board: its picture, its title and a line under it. */
+function TileButton({ slot, note, on, big = false, corner, onClick }: { slot: Exclude<Slot, { kind: 'empty' }>; note: string; on: boolean; big?: boolean; corner?: string; onClick: () => void }) {
+  const kept = slot.kind === 'kept';
+  const lock = slot.kind === 'dealt' && slot.lock;
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={cn(
+        'relative flex h-full min-h-24 w-full min-w-0 flex-col items-center justify-between gap-1 rounded-lg border px-0.5 py-1.5 text-center transition-colors sm:min-h-32 sm:p-2',
+        kept ? 'border-accent-green/60 bg-tile-completed' : big ? 'border-gold/60 bg-gold/[0.12] hover:border-gold' : 'border-tile-border bg-tile-bg hover:border-gold/50',
+        lock && 'border-gold/70',
+        on && 'border-gold ring-2 ring-inset ring-gold',
+      )}
+    >
+      {corner && <span className="absolute left-1.5 top-1 text-[11px] tabular-nums text-text-muted">{corner}</span>}
+      <Pic src={kept ? slot.square.icon : slot.tile.task.icon} size={big ? 38 : 30} />
+      <span className="line-clamp-4 w-full hyphens-auto break-words text-[11px] leading-tight tracking-tight sm:text-[13px] sm:tracking-normal">{kept ? slot.square.label : titleOf(slot.tile)}</span>
+      <span className={cn('text-[11px]', big ? 'text-gold' : 'text-text-muted')}>{note}</span>
+      {lock && <LockMark />}
+    </button>
+  );
+}
+
+const Blank = () => <span className="grid h-full min-h-24 place-items-center rounded-lg border border-dashed border-card-border text-xs text-text-dim">Blank</span>;
+
 export function BoardGrid({ grid, slots, sel, onSel }: { grid: { rows: number; cols: number }; slots: Slot[]; sel: number | null; onSel: (i: number) => void }) {
   const { rows, cols } = grid;
   const lines = gridLines(grid);
+  const big = bigOne(slots, grid);
   const total = (l: number[]) => <span className="self-center text-center text-[11px] text-text-muted">{hoursText(lineHours(slots, l))}</span>;
   return (
     // The padding gives the first and last tiles room for their outline: a scroller clips at its edge.
@@ -240,29 +270,10 @@ export function BoardGrid({ grid, slots, sel, onSel }: { grid: { rows: number; c
         {Array.from({ length: rows }, (_, r) => [
           ...lines.rows[r].map((i) => {
             const s = slots[i];
-            if (!s || s.kind === 'empty') return <span key={i} className="grid min-h-24 place-items-center rounded-lg border border-dashed border-card-border text-xs text-text-dim">Blank</span>;
-            const title = s.kind === 'dealt' ? titleOf(s.tile) : s.square.label;
+            if (!s || s.kind === 'empty') return <Blank key={i} />;
             const hours = s.kind === 'dealt' ? s.tile.hours : s.square.hours;
-            const lock = s.kind === 'dealt' && s.lock;
-            return (
-              <button
-                key={i}
-                type="button"
-                aria-pressed={sel === i}
-                onClick={() => onSel(i)}
-                className={cn(
-                  'relative flex min-h-24 min-w-0 flex-col items-center justify-between gap-1 rounded-lg border px-0.5 py-1.5 text-center transition-colors sm:min-h-32 sm:p-2',
-                  s.kind === 'kept' ? 'border-accent-green/60 bg-tile-completed' : 'border-tile-border bg-tile-bg hover:border-gold/50',
-                  lock && 'border-gold/70',
-                  sel === i && 'border-gold ring-2 ring-inset ring-gold',
-                )}
-              >
-                <Pic src={s.kind === 'dealt' ? s.tile.task.icon : s.square.icon} size={30} />
-                <span className="line-clamp-4 w-full hyphens-auto break-words text-[11px] leading-tight tracking-tight sm:text-[13px] sm:tracking-normal">{title}</span>
-                <span className="text-[11px] text-text-muted">{hours != null ? hoursText(hours) : 'No time'}</span>
-                {lock && <LockMark />}
-              </button>
-            );
+            const time = hours != null ? hoursText(hours) : 'No time';
+            return <TileButton key={i} slot={s} big={i === big} note={i === big ? `The big one, ${time}` : time} on={sel === i} onClick={() => onSel(i)} />;
           }),
           <span key={`r${r}`} className="hidden sm:grid">{total(lines.rows[r])}</span>,
         ])}
@@ -272,6 +283,71 @@ export function BoardGrid({ grid, slots, sel, onSel }: { grid: { rows: number; c
   );
 }
 
+const LIST_GRID = 'grid grid-flow-row-dense grid-cols-3 gap-1 sm:grid-cols-[repeat(auto-fill,minmax(128px,1fr))] sm:gap-1.5';
+
+/** A board that is not a grid: a Point Hunt by kind of content, a race by number, a draw as it falls. */
+export function BoardList({ kind, slots, sel, onSel, panel }: { kind: BoardKind; slots: Slot[]; sel: number | null; onSel: (i: number) => void; /** The open tile's panel, put under it on a phone. */ panel?: ReactNode }) {
+  const tile = (i: number) => {
+    const s = slots[i];
+    if (s.kind === 'empty') return <li key={i}><Blank /></li>;
+    const last = kind === 'race' && i === slots.length - 1;
+    const time = s.kind === 'dealt' ? hoursText(s.tile.hours) : '';
+    const note = s.kind === 'dealt' && KINDS[kind].points ? `${pointsOf(s.tile)} points` : last ? `Finish, ${time}` : time;
+    return (
+      <Fragment key={i}>
+        <li><TileButton slot={s} big={last} corner={kind === 'race' ? String(i + 1) : undefined} note={note} on={sel === i} onClick={() => onSel(i)} /></li>
+        {sel === i && panel && <li className="col-span-full my-1 rounded-xl border border-gold/40 bg-brown-dark p-4 lg:hidden">{panel}</li>}
+      </Fragment>
+    );
+  };
+  const all = slots.map((_, i) => i);
+  if (kind !== 'leagues') return <ol className={LIST_GRID}>{all.map(tile)}</ol>;
+  const blank = all.filter((i) => slots[i].kind === 'empty');
+  return (
+    <div className="space-y-5">
+      {listGroups(slots).map((g) => (
+        <section key={g.mix}>
+          <h3 className="mb-2 font-bold">{MIX_NAMES[g.mix]}</h3>
+          <ul className={LIST_GRID}>{g.at.map(tile)}</ul>
+        </section>
+      ))}
+      {blank.length > 0 && <ul className={LIST_GRID}>{blank.map(tile)}</ul>}
+    </div>
+  );
+}
+
+/** Where to start: a theme sets what goes on the board, and all of it can be changed after. */
+export function Themes({ settings, onChange }: { settings: BoardSettings; onChange: (patch: Partial<BoardSettings>) => void }) {
+  const on = themeOf(settings)?.key;
+  return (
+    <div role="group" aria-label="Theme" className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+      {THEMES.map((t) => (
+        <button
+          key={t.key}
+          type="button"
+          aria-pressed={on === t.key}
+          onClick={() => onChange(applyTheme(t, settings))}
+          className={cn('flex min-w-0 flex-col items-start gap-1 rounded-xl border p-3 text-left transition-colors', on === t.key ? 'border-gold bg-gold/[0.12]' : 'border-card-border bg-card-bg hover:border-gold/50')}
+        >
+          <Pic src={t.icon} size={32} />
+          <b className="text-sm leading-tight">{t.name}</b>
+          <span className="text-xs leading-snug text-text-muted">{t.what}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The mix switches, folded away: the theme has already set them. */
+export function MixFold({ mix, onChange }: { mix: BoardSettings['mix']; onChange: (mix: BoardSettings['mix']) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={link}>{open ? 'Hide the mix' : 'Change the mix'}</button>
+      {open && <div className="mt-2"><Field label="What's on it. Tap for more, or none"><MixPicker mix={mix} onChange={onChange} /></Field></div>}
+    </div>
+  );
+}
 
 function LockMark() {
   return (

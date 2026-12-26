@@ -324,6 +324,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
         ),
       })}
       {!clan && link('/guides', 'Guides', <BookIcon />)}
+      {link('/osrs-bingo-generator', 'Board generator', <GridIcon />, { hint: 'Make a bingo, Point Hunt, Tile race or Lucky draw board' })}
       {!clan && link('/host', 'Host an event', <PlusIcon />)}
       {link('/guide', 'Help', <HelpIcon />, { hint: 'Using Anvil: the plugin, events, proofs, running a clan' })}
       {/* Anvil is paid for by its supporters, so the way in is on every page. */}
@@ -700,7 +701,7 @@ function PlatformBox({ role, badges, here }: { role: string; badges: Record<stri
  * device. A stream going on shows on the row while it is shut.
  */
 /** Pages in the fold: on one of them it opens, with that page lit, whatever this device remembers. */
-const ANVIL_FOLD_PATHS = ['/clans', '/leaderboard', '/challenges', '/replays', '/live', '/guide', '/supporter'];
+const ANVIL_FOLD_PATHS = ['/clans', '/leaderboard', '/challenges', '/replays', '/live', '/guide', '/osrs-bingo-generator', '/supporter'];
 
 function AnvilFold({ initialOpen, live, here, inside, children }: { initialOpen: boolean; live: number; here: string; inside: boolean; children: React.ReactNode }) {
   // As this device left it, from the first paint: the server reads the cookie, so a page load no longer
@@ -929,6 +930,7 @@ const s = { width: 15, height: 15, viewBox: '0 0 16 16', fill: 'none', stroke: '
 const HomeIcon = () => <svg {...s}><path d="M2 7l6-4.5L14 7v6.5a1 1 0 01-1 1H3a1 1 0 01-1-1V7z" /></svg>;
 const CalendarIcon = () => <svg {...s}><rect x="2.5" y="3.5" width="11" height="10" rx="1.2" /><path d="M2.5 6.8h11M5.5 2v3M10.5 2v3" /></svg>;
 const PeopleIcon = () => <svg {...s}><circle cx="6" cy="5.5" r="2.3" /><path d="M1.8 13c.5-2.3 2.2-3.5 4.2-3.5s3.7 1.2 4.2 3.5M10.5 3.4a2.2 2.2 0 010 4.3M12 9.7c1.2.4 2 1.6 2.3 3.3" /></svg>;
+const GridIcon = () => <svg {...s}><rect x="2.5" y="2.5" width="11" height="11" rx="1.2" /><path d="M6.2 2.5v11M9.8 2.5v11M2.5 6.2h11M2.5 9.8h11" /></svg>;
 const BookIcon = () => <svg {...s}><path d="M3 2.8h7a2 2 0 012 2v8.4H5a2 2 0 01-2-2V2.8z" /><path d="M6 6h5M6 8.6h5" /></svg>;
 const FlagIcon = () => <svg {...s}><path d="M3.5 14V2.5M3.5 3h8l-1.6 2.7L11.5 8.5h-8" /></svg>;
 const CoinIcon = () => <svg {...s}><circle cx="8" cy="8" r="5.5" /><path d="M8 5v6M6.3 6.4c.4-.6 1-.9 1.7-.9 1 0 1.7.5 1.7 1.2 0 1.6-3.4.9-3.4 2.6 0 .7.7 1.2 1.7 1.2.8 0 1.4-.3 1.8-.9" /></svg>;
