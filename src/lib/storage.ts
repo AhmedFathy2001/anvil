@@ -185,6 +185,10 @@ async function s3Del(urls: string[]): Promise<void> {
     urls.map(async (url) => {
       const key = s3KeyFromUrl(cfg, url);
       if (!key) return; // foreign URL (e.g. a manually pasted image) — leave it alone
+      // S3_DELETE_OWN_PREFIX_ONLY=1 is for a test site running on a copy of another site's data in the
+      // same bucket: it holds that site's URLs and must never delete the originals. Off elsewhere, since a
+      // live site also owns files from before its current prefix.
+      if (process.env.S3_DELETE_OWN_PREFIX_ONLY === '1' && !(cfg.keyPrefix && key.startsWith(`${cfg.keyPrefix}/`))) return;
       const target = `${cfg.endpoint}/${cfg.bucket}/${key}`;
       await cfg.client.fetch(target, { method: 'DELETE' }).catch(() => {});
     }),
