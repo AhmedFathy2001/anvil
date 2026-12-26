@@ -12,7 +12,8 @@ type Check = { ok: boolean; message: string } | null;
 interface Trial {
   granted: boolean;
   tierName?: string;
-  endsAt?: number;
+  /** Days it will get at its first roster sync; absent when no trial is waiting. */
+  days?: number;
 }
 
 const slugFrom = (s: string) =>
@@ -130,9 +131,9 @@ export default function ListClanClient({ apex }: { apex: string }) {
           <ClanLink href={`${home}/admin/setup?step=game`} className="mt-3 inline-block text-[13px] text-gold hover:text-gold-light">
             Show me the steps
           </ClanLink>
-          {done.trial?.granted && done.trial.endsAt != null && (
+          {done.trial?.days != null && (
             <p className="mt-3 text-[12.5px] text-text-dim">
-              The clan has {done.trial.tierName} free until {new Date(done.trial.endsAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, no card needed. The listing stays up after that.
+              Your first sync starts {done.trial.days} days of {done.trial.tierName} free, no card needed. Until then the clan is on the free plan, and the listing stays up either way.
             </p>
           )}
         </div>

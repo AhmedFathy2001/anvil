@@ -7,7 +7,9 @@
 // nothing is deleted when it does: a roster over the Free cap is handled exactly like one over a
 // lapsed plan's cap (lib/member-cap's grace clock).
 //
-// EVERY new clan or space starts one automatically (lib/clanCreate), the top tier. One per row. The
+// EVERY new clan or space starts one automatically (lib/clanCreate), the top tier. A clan made only to
+// be listed (/clans/list) starts it at its first roster sync instead (startTrialAtFirstSync), so the
+// days are not spent before it can use them. One per row. The
 // one abuse guard: a clan whose VERIFIED in-game name used a trial and was then deleted does not get
 // another by being created again. A deleted clan takes its rows with it, so deleting one that had a
 // trial leaves a line in the platform audit log with no clan (event 'plan_trial_used', notes
@@ -17,11 +19,13 @@
 // trialed clan and making another does not restart it (a person's second clan still gets its trial).
 
 import { cache } from 'react';
-import { scopedCache } from '@/lib/requestScope';
+import { forgetRequestScope, scopedCache } from '@/lib/requestScope';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clanAuditLog, clanStaff, clans, ownerTrials } from '@/db/schema';
+import { LISTING_START_SETTING } from '@/lib/clanListingStart';
+import { getSetting } from '@/lib/settings';
 import {
   autoTrialDays,
   autoTrialDecision,
@@ -185,14 +189,7 @@ export async function startAutoTrial(
   now = Date.now(),
 ): Promise<{ granted: true; tier: string; endsAt: Date } | { granted: false; reason: AutoTrialRefusal }> {
   const days = autoTrialDays();
-  const nameKey = clan.kind === 'creator' ? null : inGameNameKey(clan.inGameName);
-  const decision = autoTrialDecision({
-    days,
-    clanHadTrial: days > 0 && (await hadPlanTrial(clan.id, tx)),
-    hadMembership: days > 0 && (await hadMembership(clan.id, tx)),
-    nameHadTrial: days > 0 && !!nameKey && (await nameUsedTrial(nameKey, tx)),
-    ownerDeletedTrialed: days > 0 && ownerUserId != null && (await ownerDeletedTrialedClan(ownerUserId, tx)),
-  });
+  const decision = await decideAutoTrial(tx, clan, ownerUserId, days);
   if (!decision.grant) return { granted: false, reason: decision.reason };
 
   const tier = topTrialTier(clan.kind);
@@ -209,6 +206,49 @@ export async function startAutoTrial(
     notes: 'automatic',
   });
   return { granted: true, tier, endsAt };
+}
+
+async function decideAutoTrial(reader: Reader, clan: { id: number; kind: string | null; inGameName: string | null }, ownerUserId: number | null, days: number) {
+  const nameKey = clan.kind === 'creator' ? null : inGameNameKey(clan.inGameName);
+  return autoTrialDecision({
+    days,
+    clanHadTrial: days > 0 && (await hadPlanTrial(clan.id, reader)),
+    hadMembership: days > 0 && (await hadMembership(clan.id, reader)),
+    nameHadTrial: days > 0 && !!nameKey && (await nameUsedTrial(nameKey, reader)),
+    ownerDeletedTrialed: days > 0 && ownerUserId != null && (await ownerDeletedTrialedClan(ownerUserId, reader)),
+  });
+}
+
+/** The owner the one-trial rule asks about: one who deleted a trialed clan if there is any, else the first. */
+async function ownerToAsk(clanId: number, reader: Reader): Promise<number | null> {
+  const owners = await reader.select({ userId: clanStaff.userId }).from(clanStaff).where(and(eq(clanStaff.clanId, clanId), eq(clanStaff.role, 'owner'))).orderBy(clanStaff.userId);
+  for (const o of owners) if (await ownerDeletedTrialedClan(o.userId, reader)) return o.userId;
+  return owners[0]?.userId ?? null;
+}
+
+/**
+ * A clan made only to be listed starts its automatic trial here, at its first accepted roster sync.
+ * Called on every sync, and does nothing for any other clan or once the trial (or a membership) is on
+ * record. The clan row is locked, so two syncs at once start one trial. True when it started now.
+ */
+export async function startTrialAtFirstSync(clanId: number, now = Date.now()): Promise<boolean> {
+  if (!(await getSetting(clanId, LISTING_START_SETTING)) || (await hadPlanTrial(clanId))) return false;
+  const started = await db.transaction(async (tx) => {
+    const [clan] = await tx.select({ id: clans.id, kind: clans.kind, inGameName: clans.inGameName }).from(clans).where(eq(clans.id, clanId)).for('update');
+    return !!clan && (await startAutoTrial(tx, clan, await ownerToAsk(clanId, tx), now)).granted;
+  });
+  // The sync that started it is measured against the trial's member cap, not an answer read before it.
+  if (started) forgetRequestScope();
+  return started;
+}
+
+/** Days of trial a listed clan will get at its first roster sync, or null when none is waiting. */
+export async function trialWaitingForSync(clanId: number): Promise<number | null> {
+  if (!(await getSetting(clanId, LISTING_START_SETTING))) return null;
+  const [clan] = await db.select({ id: clans.id, kind: clans.kind, inGameName: clans.inGameName }).from(clans).where(eq(clans.id, clanId)).limit(1);
+  if (!clan) return null;
+  const days = autoTrialDays();
+  return (await decideAutoTrial(db, clan, await ownerToAsk(clanId, db), days)).grant ? days : null;
 }
 
 /** Did a since-deleted clan with this verified in-game name use a trial? */

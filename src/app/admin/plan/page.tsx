@@ -21,7 +21,7 @@ import { clans } from '@/db/schema';
 import { buyWording, chargeText, clanBuy, soonReason } from '@/lib/buyOffer';
 import { openExtrasForClans } from '@/lib/extraMemberships';
 import { manageUrl } from '@/lib/gumroadLinks';
-import { clanTrialUsed } from '@/lib/planTrials';
+import { clanTrialUsed, trialWaitingForSync } from '@/lib/planTrials';
 import { SECOND_MEMBERSHIP_WARNING, extraMembershipNotice } from '@/lib/supporterDuplicates';
 import BuyButtons from '@/components/BuyButtons';
 import CancelOnGumroad from '@/components/CancelOnGumroad';
@@ -96,6 +96,8 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
     openExtrasForClans([clan.id]),
   ]);
   const trialUsed = billingRow ? await clanTrialUsed(billingRow) : true;
+  // A clan made only to be listed starts its trial at its first roster sync.
+  const trialAtSync = trialUsed ? null : await trialWaitingForSync(clan.id);
   // Who pays (lib/planPayers): shown to everyone on this page; the owner manages who may.
   const payerView = billingRow ? await planPayerView(billingRow) : { payer: null, payerStopped: false };
   const [candidates, payRequests] = isOwner ? await Promise.all([payerCandidates(clan.id), openPayRequests(clan.id)]) : [[], []];
@@ -230,6 +232,12 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
           {payerView.payer.name} can no longer pay for the plan. Their membership still pays for it
           {Number.isFinite(renewsMs) ? ` until ${dayMonth(renewsMs)}` : ''}, and we&rsquo;ve told them how to cancel. Choose who pays next before then.
         </div>
+      )}
+
+      {trialAtSync != null && (
+        <p className="mt-5 rounded-xl border border-card-border bg-card-bg px-4 py-3 text-[13.5px] leading-relaxed text-text-muted">
+          Your first roster sync starts {trialAtSync} days of {PLANS.gold.name} free, no card needed.
+        </p>
       )}
 
       <div className="mt-5">

@@ -18,7 +18,7 @@ import { startAutoTrial } from '@/lib/planTrials';
 import { and, count, eq, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanStaff, clans, retiredClanSlugs } from '@/db/schema';
+import { clanAuditLog, clanStaff, clans, retiredClanSlugs, settings } from '@/db/schema';
 import { PLANS } from '@/lib/plans';
 import { CREATOR_PLANS } from '@/lib/creatorCatalog';
 import { newCheckoutRef } from '@/lib/billing';
@@ -236,8 +236,10 @@ export async function createClan(input: CreateClanInput): Promise<CreateClanResu
       });
 
       // Every new clan starts Anvil's own trial of the top tier, no card (lib/planTrials). The clan
-      // row itself stays on free: the trial is a separate, dated entitlement.
-      await startAutoTrial(tx, clan, input.ownerUserId);
+      // row itself stays on free: the trial is a separate, dated entitlement. One made only to be listed
+      // starts it at its first roster sync (startTrialAtFirstSync), which this marker is read for.
+      if (listing) await tx.insert(settings).values({ clanId: clan.id, key: LISTING_START_SETTING, value: new Date().toISOString() });
+      else await startAutoTrial(tx, clan, input.ownerUserId);
 
       return { ok: true as const, clanId: clan.id, slug };
     });
@@ -248,7 +250,6 @@ export async function createClan(input: CreateClanInput): Promise<CreateClanResu
       await setSetting(created.clanId, FEATURES_OFF_SETTING, defaultFeaturesOffForNewClan());
       await adoptEnvDiscordIfFirstClan(created.clanId);
       if (listing) {
-        await setSetting(created.clanId, LISTING_START_SETTING, new Date().toISOString());
         // They came to be listed: the first dashboard visit is not sent to the roster wizard.
         await setSetting(created.clanId, 'setup_wizard_shown', new Date().toISOString());
         if (listing.inviteUrl) await setSetting(created.clanId, 'discord_invite_url', listing.inviteUrl);

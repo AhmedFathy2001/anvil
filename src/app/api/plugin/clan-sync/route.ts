@@ -20,6 +20,7 @@ import { applyRenameToActiveWeeklyParticipants } from '@/lib/weekly';
 import { syncRolesForClanMemberFireAndForget } from '@/lib/discord-roles';
 import { capMessage, newMemberAllowance, syncCapGrace } from '@/lib/member-cap';
 import { getInGameClanName } from '@/lib/pluginConfig';
+import { startTrialAtFirstSync } from '@/lib/planTrials';
 import { log } from '@/lib/logger';
 import { recordJoinDates } from '@/lib/rosterJoinDates';
 import { RANK_NUMBERS_KEY, parseRankNumbers, rankNumbersFrom } from '@/lib/rankRules';
@@ -256,6 +257,10 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
+
+  // A clan made only to be listed starts its free trial now, before the member cap below is read. A
+  // failure never costs the sync: the next one tries again.
+  await startTrialAtFirstSync(clan.id).catch((e) => log.warn('clan-sync.trial-start-failed', { clanId: clan.id, error: String(e) }));
 
   const now = new Date().toISOString();
   const changes: ChangeRecord[] = [];
