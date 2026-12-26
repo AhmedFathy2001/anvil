@@ -5,17 +5,30 @@ import type { ContentLevel } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
 
 /** The switches a host turns up or down. */
-export const MIXES = ['bosses', 'slayer', 'raids', 'skilling', 'clues'] as const;
+export const MIXES = ['bosses', 'slayer', 'raids', 'skilling', 'clues', 'wild', 'other'] as const;
 export type Mix = (typeof MIXES)[number];
-export const MIX_NAMES: Record<Mix, string> = { bosses: 'Bosses', slayer: 'Slayer', raids: 'Raids', skilling: 'Skilling', clues: 'Clues' };
+export const MIX_NAMES: Record<Mix, string> = { bosses: 'Bosses', slayer: 'Slayer', raids: 'Raids', skilling: 'Skilling', clues: 'Clues', wild: 'Wilderness', other: 'Tasks and log' };
 
 /** count: any amount of it (kills, clues). xp: any amount, in thousands. feat: done once. drop: an item. own: a clan's library task. */
 export type TaskKind = 'count' | 'xp' | 'feat' | 'drop' | 'own';
+
+/** What kind of tile it feels like, so a board isn't twenty-five kill counts. */
+export type TaskStyle = 'kills' | 'xp' | 'clues' | 'drop' | 'set' | 'pet' | 'each' | 'clean' | 'speed' | 'together' | 'laps' | 'tasks' | 'log' | 'loot' | 'pvp' | 'fun' | 'feat';
+export const STYLE_NAMES: Record<TaskStyle, string> = {
+  kills: 'Kills', xp: 'XP', clues: 'Clues', drop: 'Drops', set: 'Sets', pet: 'Pets', each: 'Every one of them', clean: 'Clean runs', speed: 'Speed', together: 'Together', laps: 'Laps',
+  tasks: 'Tasks and diaries', log: 'Collection log', loot: 'Loot', pvp: 'Against players', fun: 'Something different', feat: 'Challenges',
+};
+
+/** Where a count's amount goes in the row: a hiscores goal, the plugin's count, every part's own goal, or millions of gp. */
+export type AmountIn = 'stat' | 'required' | 'parts' | 'gp';
 
 export interface PoolTask {
   id: string;
   kind: TaskKind;
   mix: Mix;
+  style: TaskStyle;
+  /** count only; a hiscores goal when absent. */
+  amountIn?: AmountIn;
   /** Where it comes from. A Point Hunt groups by it. */
   group: string;
   groupName: string;
@@ -24,6 +37,10 @@ export interface PoolTask {
   level: ContentLevel;
   /** Average player-hours for one (count), for 1,000 XP (xp), or for the whole thing. */
   hours: number;
+  /** The same for a strong player in good gear. What a Hard board goes by. */
+  strong: number;
+  /** Fighting other players: only dealt when the host asks for lots of the Wilderness. */
+  pvp?: boolean;
   icon: string | null;
   /** Region name as shown ("Kandarin", "Anywhere"). */
   region: string;
@@ -43,6 +60,7 @@ export interface DealtTile {
   task: PoolTask;
   /** Amount for count (n) and xp (thousands); 1 for the rest. */
   n: number;
+  /** For the player the board is made for: average, or strong on a Hard one. */
   hours: number;
 }
 

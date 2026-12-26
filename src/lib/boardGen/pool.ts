@@ -10,9 +10,13 @@ import { BOSSES, SKILLS } from '@/lib/constants';
 import { AWAKENED_BOSSES, BLOOD_TORVA_KIT_ID, contentId, contentLevel, JAD_CHALLENGES, SIGIL_CONTRACTS, type ContentLevel } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { autoRegion, tileRegionName } from '@/lib/regionUnlocks';
-import { deriveTileIcon } from '@/lib/tileIcons';
+import { deriveTileIcon, itemIconUrl } from '@/lib/tileIcons';
 import type { Tile } from '@/lib/types';
-import type { Mix, PoolTask } from './types';
+import { PET_GROUPS } from '@/lib/petGroups';
+import { RAID_KEY_MODES } from '@/lib/tileConditionsCheck';
+import { parseConditions } from '@/lib/tileConditions';
+import { IDEAS, type Idea } from './ideas';
+import type { Mix, PoolTask, TaskStyle } from './types';
 
 const BARROWS = [
   ...['hood', 'robetop', 'robeskirt', 'staff'].map((p) => `Ahrim's ${p}`), ...['helm', 'platebody', 'platelegs', 'greataxe'].map((p) => `Dharok's ${p}`),
@@ -128,12 +132,13 @@ function bossMix(key: string): Mix {
   const c = CATEGORY.get(key);
   if (c === 'raids' || key === 'fracturedArchive') return 'raids';
   if (c === 'skilling') return 'skilling';
+  if (c === 'wilderness') return 'wild';
   return c === 'slayer' || SLAYER_BOSSES.has(key) ? 'slayer' : 'bosses';
 }
 
 /** A tile row as the estimator, the icon and the region reader see a stored tile. */
 export function rowAsTile(row: TileCsvRow, id: number, resolve: (name: string) => number | undefined = () => undefined): Tile {
-  const items = (row.items ?? []).map((it) => ({ id: it.id ?? resolve(it.name), count: it.count })).filter((it): it is { id: number; count: number } => it.id != null);
+  const items = (row.items ?? []).map((it) => ({ ...it, id: it.id ?? resolve(it.name) })).filter((it): it is typeof it & { id: number } => it.id != null);
   const pool = row.requiredAmount != null;
   return {
     id,
@@ -147,7 +152,9 @@ export function rowAsTile(row: TileCsvRow, id: number, resolve: (name: string) =
     statBasis: row.statBasis ?? null,
     requiredAmount: row.requiredAmount ?? null,
     trackedItemIds: items.length && pool ? JSON.stringify(items.map((i) => i.id)) : null,
-    itemRequirements: items.length && !pool ? JSON.stringify(items.map((i) => ({ itemId: i.id, requiredAmount: i.count }))) : null,
+    itemRequirements: items.length && !pool ? JSON.stringify(items.map((i) => ({ itemId: i.id, requiredAmount: i.count, group: i.group ?? null, groupRequire: i.groupRequire ?? null }))) : null,
+    groupMode: row.groupMode === 'all' ? 'all' : null,
+    countMode: row.countMode ?? null,
     targetNpcs: row.targetNpcs?.length ? JSON.stringify(row.targetNpcs) : null,
     timedActivity: row.timedActivity ?? null,
     timeThresholdSeconds: row.timeThresholdSeconds ?? null,
@@ -163,7 +170,7 @@ function bossName(key: string): string {
   return CHESTS[key] ?? LONG_NAMES[key] ?? (BOSSES.find((b) => b.key === key)?.label ?? key).replace(/^The /, '');
 }
 
-type Draft = Omit<PoolTask, 'hours' | 'icon' | 'region' | 'level' | 'star'> & { per: number; level: ContentLevel | null; star?: boolean; /** Leave it out unless its source has a real kill time. */ timedOnly?: boolean };
+type Draft = Omit<PoolTask, 'hours' | 'strong' | 'style' | 'icon' | 'region' | 'level' | 'star'> & { per: number; level: ContentLevel | null; star?: boolean; /** Leave it out unless its source has a real kill time. */ timedOnly?: boolean };
 
 function drafts(sourceOf: ReturnType<typeof quickestSourceFinder>): Draft[] {
   const out: Draft[] = [];
@@ -258,6 +265,53 @@ function drafts(sourceOf: ReturnType<typeof quickestSourceFinder>): Draft[] {
 }
 
 const GENERIC = /generic/;
+const PET_IDS = new Set(PET_GROUPS.flatMap((g) => g.items.map((i) => i.id)));
+
+function styleOf(d: Pick<PoolTask, 'kind' | 'mix' | 'row'>): TaskStyle {
+  if (d.kind === 'xp') return 'xp';
+  if (d.kind === 'count') return d.mix === 'clues' ? 'clues' : 'kills';
+  if (d.kind === 'drop') return (d.row.items ?? []).every((i) => i.id != null && PET_IDS.has(i.id)) ? 'pet' : 'drop';
+  return 'feat';
+}
+
+const ITEM_IDS = new Map([...clogItemLabels()].map(([id, name]): [string, number] => [name.toLowerCase(), id]));
+const itemId = (name: string) => ITEM_IDS.get(name.trim().toLowerCase());
+
+/** The ideas (./ideas) as pool tasks, priced like the rest. `base` is what they can be "like". */
+function ideaTasks(base: readonly PoolTask[], opts: { ratesOverride?: unknown; raidRatesOverride?: unknown }): PoolTask[] {
+  const byId = new Map(base.map((t) => [t.id, t]));
+  // Items go into the row by id: a name the importer has to look up can fail, an id can't.
+  const rowOfIdea = (d: Idea): TileCsvRow => (d.row.items ? { ...d.row, items: d.row.items.map((i) => ({ ...i, id: i.id ?? itemId(i.name) })) } : d.row);
+  const rows = IDEAS.map(rowOfIdea);
+  const at = (d: Idea) => (d.amountIn ? 100 : 1);
+  const tiles = IDEAS.map((d, i) => rowAsTile({ ...rows[i], label: d.label, ...(d.amountIn === 'stat' ? { statGoal: 100 } : d.amountIn === 'required' ? { requiredAmount: 100 } : {}) }, i + 1));
+  // Only the ones without a time of their own: the big sets take the estimator half a minute.
+  const priced = new Map(analyzeEffort(tiles.filter((_, i) => !IDEAS[i].hours && !IDEAS[i].like), { pointsMode: true, ...opts }).perTile.map((t) => [t.tileId, t]));
+  const out: PoolTask[] = [];
+  IDEAS.forEach((d, i) => {
+    let hours: [number, number] | null = null;
+    if (d.hours) hours = [...d.hours];
+    else if (d.like) {
+      const kin = d.like.ids.map((id) => byId.get(id));
+      if (kin.every((t) => t != null)) hours = [kin.reduce((a, t) => a + t.strong, 0) * d.like.strong, kin.reduce((a, t) => a + t.hours, 0) * d.like.average];
+    } else {
+      const e = priced.get(i + 1)?.hours;
+      if (e && Number.isFinite(e[0])) hours = [e[0] / at(d), (Number.isFinite(e[1]) ? e[1] : e[0]) / at(d)];
+    }
+    if (!hours || !(hours[0] > 0) || rows[i].items?.some((it) => it.id == null)) return;
+    const [strong, average] = hours;
+    const told = !!(d.hours || d.like);
+    const picture = d.row.parts ? rowAsTile(d.row.parts[0], i + 1) : tiles[i];
+    out.push({
+      id: `idea:${d.id}`, kind: d.amountIn ? 'count' : d.row.items ? 'drop' : 'feat', mix: d.mix, style: d.style, group: d.family.startsWith('from:') ? d.family : `idea:${d.id}`, groupName: d.name, family: d.family,
+      level: d.level, hours: average, strong, icon: d.iconItem ? itemIconUrl(d.iconItem) : deriveTileIcon(picture), region: tileRegionName(autoRegion({ ...picture, label: `${d.label} ${d.name}` }).region),
+      label: d.label, track: d.amountIn === 'stat' || d.amountIn === 'parts' ? 'hiscores' : 'plugin', star: !d.hidden,
+      ...(d.labelOne ? { labelOne: d.labelOne } : {}), ...(d.amountIn ? { amountIn: d.amountIn } : {}), ...(d.pvp ? { pvp: true } : {}),
+      row: { ...rows[i], category: d.name, ...(told ? { effortConfig: { expectedHours: Math.max(0.1, Math.round(average * 10) / 10) } } : {}) },
+    });
+  });
+  return out;
+}
 
 /** The shortest and longest drop worth being a tile, in average hours. A picked one may be a megarare. */
 const DROP_HOURS = { min: 0.4, max: 150, starMax: 1500 };
@@ -286,8 +340,11 @@ export function buildPool(opts: { ratesOverride?: unknown; raidRatesOverride?: u
     void timedOnly;
     const tile = tiles[i];
     const hours = whole / at(d);
+    const fast = e.hours![0];
     out.push({
       ...task,
+      style: styleOf(d),
+      strong: Number.isFinite(fast) && fast > 0 ? Math.min(hours, fast / at(d)) : hours,
       star: star ?? true,
       level: d.level ?? FLOOR_LEVEL[e.floor],
       hours,
@@ -296,11 +353,16 @@ export function buildPool(opts: { ratesOverride?: unknown; raidRatesOverride?: u
       row: d.id === 'feat:awakened-set' ? { ...d.row, effortConfig: { expectedHours: Math.round(hours * 10) / 10 } } : d.row,
     });
   });
-  return out;
+  return [...out, ...ideaTasks(out, opts)];
 }
 
+/** What a tile tracks beyond items and hiscores: the raids it names, or "any elite diary". */
+const signature = (t: { tileType?: string | null; targets: string[] }) => `${t.tileType}|${[...t.targets].map((x) => x.toLowerCase()).sort().join('|')}`;
+/** Kinds where the target names a whole tile, not a boss. */
+const SIGNED = new Set(['diary', 'ca', 'pvp', 'clog', 'lms', 'lap', 'value', 'valuetotal']);
+
 /** The pool families a tile already on the board covers, so the generator never asks for it twice. */
-export function familiesOf(tile: Pick<Tile, 'trackedStat' | 'targetNpcs' | 'timedActivity' | 'trackedItemIds' | 'itemRequirements'>, pool: readonly PoolTask[]): string[] {
+export function familiesOf(tile: Pick<Tile, 'trackedStat' | 'targetNpcs' | 'timedActivity' | 'trackedItemIds' | 'itemRequirements'> & Partial<Pick<Tile, 'tileType' | 'conditions'>>, pool: readonly PoolTask[]): string[] {
   const list = (raw: string | null | undefined): unknown[] => {
     try {
       const v = JSON.parse(raw || '[]');
@@ -315,8 +377,13 @@ export function familiesOf(tile: Pick<Tile, 'trackedStat' | 'targetNpcs' | 'time
     ...list(tile.targetNpcs).map(String),
     ...(tile.timedActivity ? [tile.timedActivity] : []),
   ].map((n) => contentId(n.trim())));
+  const raids = parseConditions(tile.conditions)?.raids ?? [];
+  for (const [name, r] of RAID_KEY_MODES) if (raids.some((p) => p.raid === r.raid && (p.modes ? p.modes.includes(r.mode) : r.mode === 'normal' || (p.toa?.min ?? 0) >= 300 && r.mode === 'expert'))) names.add(contentId(name));
+  const type = tile.tileType ?? '';
+  const signed = SIGNED.has(type) ? signature({ tileType: type, targets: list(tile.targetNpcs).map(String) }) : null;
   const out = new Set<string>();
   for (const t of pool) {
+    if (signed && t.row.tileType === type && signature({ tileType: type, targets: t.row.targetNpcs ?? [] }) === signed) out.add(t.family);
     if (names.has(t.group) || names.has(t.group.replace(/^skill:/, '')) || (t.row.items ?? []).some((i) => i.id != null && ids.has(i.id))) out.add(t.family);
   }
   return [...out];
@@ -343,7 +410,7 @@ export function ownTasks(
     // A task about one thing joins that thing's family. "Any boss pet" covers dozens and is its own.
     const family = covers.length === 1 ? covers[0] : `own:${t.id}`;
     out.push({
-      id: `own:${t.id}`, kind: 'own', mix: kin?.mix ?? 'bosses', group: family, groupName: t.label, family, level: (covers.length === 1 && kin?.level) || FLOOR_LEVEL[e.floor],
+      id: `own:${t.id}`, kind: 'own', style: 'feat', strong: Number.isFinite(e.hours![0]) ? Math.min(hours, e.hours![0]) : hours, mix: kin?.mix ?? 'bosses', group: family, groupName: t.label, family, level: (covers.length === 1 && kin?.level) || FLOOR_LEVEL[e.floor],
       hours, icon: deriveTileIcon(tiles[i]), region: tileRegionName(autoRegion(tiles[i]).region), label: t.label,
       track: tiles[i].trackedStat ? 'hiscores' : tiles[i].tileType === 'standard' ? 'screenshot' : 'plugin', star: true, row: rows[i],
     });

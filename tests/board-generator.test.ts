@@ -2,11 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeEffort } from '../src/lib/balanceEffort';
 import { buildPool, familiesOf, GATED_BOSSES, ownTasks, rowAsTile, STAR_DROP_ITEMS } from '../src/lib/boardGen/pool';
-import { DEFAULT_MIX, dealBoard, fits, gridLines, lineHours, maxHours, slotFamilies, swapsFor, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
+import { budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, lineHours, MUCHES, searchTasks, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
 import { dealLadders, groupPoints, groupSize, levelSplit, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
 import { deal, pointsOf, rowOf, titleOf } from '../src/lib/boardGen/deal';
 import { clogItemLabels } from '../src/lib/clogDataset';
 import { validateComboRule } from '../src/lib/combo';
+import { IDEAS } from '../src/lib/boardGen/ideas';
+import { conditionsKindError, validateConditions } from '../src/lib/tileConditionsCheck';
+import { TIMED_ACTIVITY_SUGGESTIONS } from '../src/lib/timedActivities';
+import { AGILITY_COURSES, SEPULCHRE_TARGETS } from '../src/lib/constants';
 
 const pool = buildPool();
 const find = (id: string) => {
@@ -14,7 +18,7 @@ const find = (id: string) => {
   assert.ok(t, `${id} is in the pool`);
   return t;
 };
-const settings = (o: Partial<BoardSettings> = {}): BoardSettings => ({ days: 7, difficulty: 'mid', mix: { ...DEFAULT_MIX }, own: false, out: [], ...o });
+const settings = (o: Partial<BoardSettings> = {}): BoardSettings => ({ ...DEFAULT_SETTINGS, mix: { ...DEFAULT_MIX }, ...o });
 const blanks = (n: number): Slot[] => Array.from({ length: n }, () => ({ kind: 'empty' }));
 const five = { rows: 5, cols: 5 };
 const seeds = Array.from({ length: 30 }, (_, i) => i * 977 + 3);
@@ -77,7 +81,7 @@ test('a board is full, repeats nothing and stays inside the event', () => {
         const slots = dealBoard({ slots: blanks(25), pool, settings: s, shape: 'grid', grid: five, seed });
         const tiles = slots.map((x) => (assert.equal(x.kind, 'dealt'), x.kind === 'dealt' ? x.tile : null!));
         assert.equal(new Set(tiles.map((t) => t.task.family)).size, 25, `repeat on ${difficulty}, ${days} days, seed ${seed}`);
-        assert.ok(tiles.every((t) => fits(t, s) && t.hours <= maxHours(days)));
+        assert.ok(tiles.every((t) => fits(t, s) && t.hours <= capHours(s)));
       }
     }
   }
@@ -121,15 +125,114 @@ test('a race runs easy to hard', () => {
   assert.deepEqual(h, [...h].sort((a, b) => a - b));
 });
 
-test('swaps are about as long and new to the board', () => {
-  const slots = dealBoard({ slots: blanks(25), pool, settings: settings(), shape: 'grid', grid: five, seed: 9 });
-  const first = slots[0];
-  assert.ok(first.kind === 'dealt');
-  const on = new Set(slots.flatMap(slotFamilies));
-  for (const t of swapsFor(first.tile, slots, pool, settings(), 1)) {
-    assert.ok(!on.has(t.task.family));
-    assert.ok(t.hours > first.tile.hours * 0.7 && t.hours < first.tile.hours * 1.4);
+test('every idea makes it into the pool with a time, and as a tile the importer takes', () => {
+  assert.deepEqual(IDEAS.filter((d) => !pool.some((t) => t.id === `idea:${d.id}`)).map((d) => d.id), []);
+  const laps = new Set([...AGILITY_COURSES, ...SEPULCHRE_TARGETS].map((c) => c.name));
+  for (const d of IDEAS) {
+    const t = find(`idea:${d.id}`);
+    assert.ok(t.strong > 0 && t.strong <= t.hours, `${d.id}: a strong player is no slower`);
+    const row = rowOf(deal(t, t.kind === 'count' ? 7 : 1), null);
+    assert.ok((row.label ?? '').length <= 90, d.id);
+    for (const r of row.parts ?? [row]) {
+      const stat = !!r.trackedStat;
+      // A hiscores tile has a goal and nothing else; everything the plugin counts has an amount or a set.
+      if (stat) assert.ok(r.statGoal! >= 1 && r.requiredAmount == null, d.id);
+      else if (r.tileType !== 'timed' && !(r.items && r.requiredAmount == null)) assert.ok(Number.isInteger(r.requiredAmount) && r.requiredAmount! >= 1, d.id);
+      const checked = validateConditions(r.conditions ?? null);
+      assert.ok(checked.ok, `${d.id}: ${checked.ok ? '' : checked.error}`);
+      if (r.conditions) assert.equal(conditionsKindError(r.tileType, checked.ok ? checked.value : null, stat), null, d.id);
+      if (r.tileType === 'timed') assert.ok(TIMED_ACTIVITY_SUGGESTIONS.includes(r.timedActivity!), `${d.id}: ${r.timedActivity}`);
+      if (r.tileType === 'lap') assert.ok(r.targetNpcs!.every((n) => laps.has(n)), d.id);
+      if (r.items?.some((i) => i.group)) assert.equal(r.requiredAmount, undefined, d.id);
+      assert.ok((r.items ?? []).every((i) => i.id != null), d.id);
+    }
+    if (row.comboRule) assert.ok(validateComboRule(row.comboRule, row.parts!.length).ok, d.id);
   }
+});
+
+test('an amount lands where its tile counts it', () => {
+  const each = rowOf(deal(find('idea:each-raid'), 100), null);
+  assert.equal(each.label, '100 clears of every raid (Chambers, Theatre, Tombs)');
+  assert.deepEqual(each.parts!.map((p) => [p.label, p.statGoal]), [['100 Chambers of Xeric', 100], ['100 Theatre of Blood', 100], ['100 Tombs of Amascut', 100]]);
+  assert.ok(Math.abs(each.effortConfig!.expectedHours! - find('idea:each-raid').hours * 100) < 0.1);
+  assert.equal(rowOf(deal(find('idea:loot'), 25), null).requiredAmount, 25_000_000);
+  assert.equal(titleOf(deal(find('idea:loot'), 25)), '25M of loot');
+  assert.equal(rowOf(deal(find('idea:raid-clean'), 3), null).requiredAmount, 3);
+  assert.equal(rowOf(deal(find('xp:agility'), 5000), null).statGoal, 5_000_000);
+});
+
+test('Hard means hard: experienced content and up, timed for a strong player', () => {
+  for (const much of MUCHES) for (const seed of seeds.slice(0, 10)) {
+    const out = dealBoard({ slots: blanks(25), pool, settings: settings({ difficulty: 'hard', much }), shape: 'grid', grid: five, seed });
+    for (const s of out) {
+      assert.ok(s.kind === 'dealt');
+      const { task, n, hours } = s.tile;
+      assert.ok(task.level >= 3 || (task.kind === 'xp' && hours >= 12), titleOf(s.tile));
+      assert.ok(Math.abs(hours - task.strong * n) < 1e-9);
+    }
+  }
+});
+
+test('how much is its own choice, and a board adds up to the time the team has', () => {
+  const total = (o: Partial<BoardSettings>, seed: number) => dealBoard({ slots: blanks(25), pool, settings: settings(o), shape: 'grid', grid: five, seed }).reduce((a, s) => a + (s.kind === 'dealt' ? s.tile.hours : 0), 0);
+  for (const difficulty of ['easy', 'mid', 'hard'] as const) for (const much of MUCHES) for (const team of [10, 40]) for (const seed of seeds.slice(0, 5)) {
+    const o = { difficulty, much, team };
+    const got = total(o, seed) / budgetHours(settings(o));
+    assert.ok(got > 0.6 && got < 1.5, `${difficulty} ${much} for ${team}: ${got.toFixed(2)} of the time there is`);
+  }
+});
+
+test('what the host asked for stays on, at their amount, and the rest is dealt around it', () => {
+  const s = settings({ difficulty: 'easy' });
+  const first = dealBoard({ slots: blanks(25), pool, settings: s, shape: 'grid', grid: five, seed: 5 });
+  const picked = withPick(first, find('idea:each-raid'), s, 5)!;
+  const at = picked.findIndex((x) => x.kind === 'dealt' && x.pick);
+  const mine: Slot = { kind: 'dealt', tile: dealFor(find('idea:each-raid'), 100, s), lock: true, pick: true };
+  const again = dealBoard({ slots: picked.map((x, i) => (i === at ? mine : x)), pool, settings: s, shape: 'grid', grid: five, seed: 6 });
+  assert.equal(again[at], mine);
+  assert.ok(again.every((x) => x.kind === 'dealt'));
+  const locked = first.map((x): Slot => (x.kind === 'dealt' ? { ...x, lock: true } : x));
+  assert.equal(withPick(locked, find('kc:zulrah'), s, 5), null);
+});
+
+test('the search knows what clans call things', () => {
+  const has = (q: string, id: string) => assert.ok(searchTasks(pool, q).some((t) => t.id === id), `${q} finds ${id}`);
+  assert.equal(searchTasks(pool, 'each raid')[0].id, 'idea:each-raid');
+  has('100 of each raid', 'idea:each-raid');
+  has('cox', 'kc:chambersOfXeric');
+  has('cg', 'kc:corruptedGauntlet');
+  has('agility xp', 'xp:agility');
+  has('lms', 'idea:lms');
+  has('bcp', 'drop:11832');
+  has('jad challenge', "feat:tzhaar-ket-rak's sixth challenge");
+  has('vetion', 'kc:vetion');
+  assert.deepEqual(searchTasks(pool, '  '), []);
+});
+
+test('kills on players are only dealt when the host asks for lots of the Wilderness', () => {
+  const pk = deal(find('idea:pk'), 5);
+  assert.ok(!fits(pk, settings()));
+  assert.ok(fits(pk, settings({ mix: { ...DEFAULT_MIX, wild: 2 } })));
+});
+
+test('a swap is as hard, as long, and new to the board', () => {
+  for (const difficulty of ['mid', 'hard'] as const) for (const seed of seeds.slice(0, 8)) {
+    const s = settings({ difficulty });
+    const slots = dealBoard({ slots: blanks(25), pool, settings: s, shape: 'grid', grid: five, seed });
+    const on = new Set(slots.flatMap(slotFamilies));
+    for (const slot of slots) {
+      assert.ok(slot.kind === 'dealt');
+      const { task, n } = slot.tile;
+      for (const t of swapsFor(slot.tile, slots, pool, s)) {
+        assert.ok(!on.has(t.task.family));
+        assert.ok(Math.abs(t.task.level - task.level) <= 1);
+        for (const r of [(t.task.hours * t.n) / (task.hours * n), (t.task.strong * t.n) / (task.strong * n)]) assert.ok(r > 0.62 && r < 1.61, `${titleOf(slot.tile)} for ${titleOf(t)}: ${r}`);
+      }
+    }
+  }
+  // Raids are offered other raids first.
+  const toa = dealFor(find('kc:tombsOfAmascut'), 5, settings());
+  assert.ok(swapsFor(toa, [{ kind: 'dealt', tile: toa, lock: false }], pool, settings()).slice(0, 3).every((t) => t.task.mix === 'raids'));
 });
 
 const hunt = (o: Partial<LadderSettings> = {}, count = 250): LadderSettings => ({
@@ -174,6 +277,8 @@ test('a tile already on the board is recognised however it is tracked', () => {
   assert.deepEqual(fam({ tileType: 'kill', targetNpcs: ['Zulrah'], requiredAmount: 10 }), ['zulrah']);
   assert.deepEqual(fam({ tileType: 'drop', items: [{ name: 'Bandos chestplate', id: 11832, count: 1 }], requiredAmount: 1 }), ['generalGraardor']);
   assert.deepEqual(fam({ tileType: 'standard', trackedStat: 'fishing', statType: 'skill', statGoal: 1 }), ['skill:fishing']);
+  assert.deepEqual(fam({ tileType: 'diary', targetNpcs: ['Any Elite'], requiredAmount: 1 }), ['diary']);
+  assert.deepEqual(fam({ tileType: 'raid', requiredAmount: 1, conditions: { v: 1, raids: [{ raid: 'tob', modes: ['hard'] }] } }), ['theatreOfBloodHardMode']);
 });
 
 test("the clan's own tasks are priced, join what they cover, and drop out when there is no time for them", () => {

@@ -1,12 +1,13 @@
 // A generated bingo board as a short text: the whole board travels in its link, so sharing one needs no
 // account and nothing stored. "5x5.7m.k3f01e-…": the grid, the days and difficulty it was dealt for, then
 // one piece per square (four characters for the task, the rest for the amount; "0" is a blank).
+// "7mg20" adds how much of it and the players on a team; a link without them is steady, for ten.
 //
 // Tasks are named by a hash of their id, so adding tasks never changes what an old link says. One that has
 // left the pool reads as a blank.
 
-import { amountsOf, deal, type Difficulty } from './deal';
-import type { Slot } from './board';
+import { deal, maxAmount, type Difficulty } from './deal';
+import { DEFAULT_TEAM, MAX_TEAM, MUCH, MUCHES, type Much, type Slot } from './board';
 import type { PoolTask } from './types';
 
 export const MIN_SIDE = 3;
@@ -31,28 +32,33 @@ export interface SharedBoard {
   grid: { rows: number; cols: number };
   days: number;
   difficulty: Difficulty;
+  much: Much;
+  team: number;
   slots: Slot[];
 }
 
-export function encodeBoard({ grid, days, difficulty, slots }: SharedBoard): string {
+export function encodeBoard({ grid, days, difficulty, much, team, slots }: SharedBoard): string {
+  const size = much === 'steady' && team === DEFAULT_TEAM ? '' : `${MUCH[much].code}${team}`;
   const tiles = slots.map((s) => (s.kind === 'dealt' ? taskCode(s.tile.task.id) + s.tile.n.toString(36) : '0'));
-  return `${grid.cols}x${grid.rows}.${days}${LETTER[difficulty]}.${tiles.join('-')}`;
+  return `${grid.cols}x${grid.rows}.${days}${LETTER[difficulty]}${size}.${tiles.join('-')}`;
 }
 
 /** Null when it is not a board at all. */
 export function decodeBoard(code: string | null | undefined, pool: readonly PoolTask[]): SharedBoard | null {
-  const m = /^([3-7])x([3-7])\.(\d{1,2})([emh])\.([0-9a-z-]{1,600})$/.exec(code ?? '');
+  const m = /^([3-7])x([3-7])\.(\d{1,2})([emh])(?:([lsgx])(\d{1,3}))?\.([0-9a-z-]{1,600})$/.exec(code ?? '');
   if (!m) return null;
   const grid = { cols: Number(m[1]), rows: Number(m[2]) };
   const days = Math.min(30, Math.max(1, Number(m[3])));
+  const difficulty = (Object.keys(LETTER) as Difficulty[]).find((d) => LETTER[d] === m[4])!;
+  const much = MUCHES.find((k) => MUCH[k].code === m[5]) ?? 'steady';
+  const team = m[6] ? Math.min(MAX_TEAM, Math.max(1, Number(m[6]))) : DEFAULT_TEAM;
   const byCode = new Map(pool.map((t) => [taskCode(t.id), t]));
-  const parts = m[5].split('-').slice(0, grid.cols * grid.rows);
+  const parts = m[7].split('-').slice(0, grid.cols * grid.rows);
   const slots = Array.from({ length: grid.cols * grid.rows }, (_, i): Slot => {
     const task = byCode.get((parts[i] ?? '').slice(0, 4));
     const n = parseInt((parts[i] ?? '').slice(4), 36);
-    // Only the round amounts the generator itself deals.
-    return task && amountsOf(task).includes(n) ? { kind: 'dealt', tile: deal(task, n), lock: false } : { kind: 'empty' };
+    return task && n >= 1 && n <= maxAmount(task) ? { kind: 'dealt', tile: deal(task, n, difficulty === 'hard'), lock: false } : { kind: 'empty' };
   });
   if (!slots.some((s) => s.kind === 'dealt')) return null;
-  return { grid, days, difficulty: (Object.keys(LETTER) as Difficulty[]).find((d) => LETTER[d] === m[4])!, slots };
+  return { grid, days, difficulty, much, team, slots };
 }

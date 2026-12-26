@@ -8,9 +8,9 @@ import type { PoolTask } from './types';
 import type { EventPreset } from '@/lib/eventPresets';
 
 let full: PoolTask[] | null = null;
-/** The tasks a bingo square can hold. */
+/** Everything with a time. Only the starred ones get dealt; the rest are there to be searched for. */
 export function publicPool(): PoolTask[] {
-  return (full ??= buildPool().filter((t) => t.star));
+  return (full ??= buildPool());
 }
 
 let light: PoolTask[] | null = null;

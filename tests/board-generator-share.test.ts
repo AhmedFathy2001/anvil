@@ -4,15 +4,15 @@ import assert from 'node:assert/strict';
 import { buildPool } from '../src/lib/boardGen/pool';
 import { decodeBoard, encodeBoard, taskCode, type SharedBoard } from '../src/lib/boardGen/code';
 import { browserPool, presetOfBoard, publicPool } from '../src/lib/boardGen/publicPool';
-import { dealBoard, DEFAULT_MIX, type Slot } from '../src/lib/boardGen/board';
+import { dealBoard, DEFAULT_SETTINGS, type Slot } from '../src/lib/boardGen/board';
 import { titleOf } from '../src/lib/boardGen/deal';
 import { demoFeed, demoPlay, demoStandings } from '../src/lib/boardGen/demo';
 import { validateComboRule } from '../src/lib/combo';
 
 const make = (side: number, difficulty: 'easy' | 'mid' | 'hard', seed: number): SharedBoard => {
   const grid = { rows: side, cols: side };
-  const slots = dealBoard({ slots: Array.from({ length: side * side }, (): Slot => ({ kind: 'empty' })), pool: publicPool(), settings: { days: 7, difficulty, mix: DEFAULT_MIX, own: false, out: [] }, shape: 'grid', grid, seed });
-  return { grid, days: 7, difficulty, slots };
+  const slots = dealBoard({ slots: Array.from({ length: side * side }, (): Slot => ({ kind: 'empty' })), pool: publicPool(), settings: { ...DEFAULT_SETTINGS, difficulty }, shape: 'grid', grid, seed });
+  return { grid, days: 7, difficulty, much: 'steady', team: 10, slots };
 };
 const titles = (b: SharedBoard) => b.slots.map((s) => (s.kind === 'dealt' ? titleOf(s.tile) : null));
 
@@ -42,8 +42,21 @@ test('a broken link is no board, and a missing task is a blank square', () => {
   for (const bad of [null, '', '5x5', '9x9.7m.0', '5x5.7m.', '5x5.7m.0-0-0', '5x5.7m.<b>', `5x5.7m.${'a'.repeat(700)}`]) assert.equal(decodeBoard(bad, pool), null, String(bad));
   const code = encodeBoard(make(3, 'mid', 4));
   const [head, tiles] = [code.slice(0, code.lastIndexOf('.') + 1), code.slice(code.lastIndexOf('.') + 1).split('-')];
-  const back = decodeBoard(head + ['zzzz1', `${tiles[1].slice(0, 4)}zz`, ...tiles.slice(2)].join('-'), pool)!;
+  const back = decodeBoard(head + ['zzzz1', `${tiles[1].slice(0, 4)}zzzzzzz`, ...tiles.slice(2)].join('-'), pool)!;
   assert.deepEqual(back.slots.slice(0, 3).map((s) => s.kind), ['empty', 'empty', 'dealt']);
+});
+
+test('how much and the team travel in the link, an amount somebody typed too, and older links still open', () => {
+  const pool = publicPool();
+  const board: SharedBoard = { ...make(3, 'hard', 4), much: 'massive', team: 25 };
+  const each = pool.find((t) => t.id === 'idea:each-raid')!;
+  board.slots[0] = { kind: 'dealt', tile: { task: each, n: 137, hours: each.strong * 137 }, lock: false };
+  const code = encodeBoard(board);
+  assert.match(code, /^3x3\.7hx25\./);
+  const back = decodeBoard(code, pool)!;
+  assert.deepEqual([back.much, back.team, titles(back)[0]], ['massive', 25, '137 clears of every raid (Chambers, Theatre, Tombs)']);
+  const old = decodeBoard(`3x3.7m.${taskCode('kc:zulrah')}${(50).toString(36)}-0-0-0-0-0-0-0-0`, pool)!;
+  assert.deepEqual([old.much, old.team, titles(old)[0]], ['steady', 10, '50 Zulrah kills']);
 });
 
 test('New event gets every tile set up, one row per square', () => {

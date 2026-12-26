@@ -5,8 +5,7 @@ import { notFound } from 'next/navigation';
 import ClanLink from '@/components/ClanLink';
 import Faq from '@/components/landing/Faq';
 import { BINGO_GENERATOR, BINGO_GENERATOR_FAQ } from '@/lib/answers';
-import { dealBoard } from '@/lib/boardGen/board';
-import { DEFAULT_MIX } from '@/lib/boardGen/board';
+import { dealBoard, DEFAULT_SETTINGS } from '@/lib/boardGen/board';
 import { decodeBoard, encodeBoard } from '@/lib/boardGen/code';
 import { browserPool, publicPool } from '@/lib/boardGen/publicPool';
 import { isApexHost } from '@/lib/clanContext';
@@ -47,12 +46,14 @@ export default async function BingoGeneratorPage({ searchParams }: { searchParam
   const grid = { rows: 5, cols: 5 };
   const board = shared ?? {
     grid,
-    days: 7,
-    difficulty: 'mid' as const,
+    days: DEFAULT_SETTINGS.days,
+    difficulty: DEFAULT_SETTINGS.difficulty,
+    much: DEFAULT_SETTINGS.much,
+    team: DEFAULT_SETTINGS.team,
     slots: dealBoard({
       slots: Array.from({ length: 25 }, () => ({ kind: 'empty' as const })),
       pool,
-      settings: { days: 7, difficulty: 'mid', mix: DEFAULT_MIX, own: false, out: [] },
+      settings: DEFAULT_SETTINGS,
       shape: 'grid',
       grid,
       seed,
