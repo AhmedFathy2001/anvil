@@ -24,6 +24,8 @@ import { handlePointsCommand, handleSplitButton, SPLIT_WITH_OPTIONS } from '@/li
 import { publicRaceLabels } from '@/lib/raceHideAheadDb';
 import { activityOn, isLaunchButton, launchRow, parseScreen, rememberScreen } from '@/lib/discordActivity';
 import { getSetting } from '@/lib/settings';
+import { after } from 'next/server';
+import { anvilContext, ownCharacters, searchPublicPlayers } from '@/lib/discordPublicStats';
 import { COMMANDS_OFF_KEY, parseCommandsOff } from '@/lib/discordCommandToggles';
 import { db } from '@/db';
 import { events, teams, tiles, completions, clanRoster, eventSignups, eventParticipants } from '@/db/schema';
@@ -101,6 +103,8 @@ import { weeklyBadge } from '@/lib/weeklyStage';
 import { parseStamp } from '@/lib/dbTime';
 import { weeklyCompetitions } from '@/db/schema';
 import {
+  answerInTime,
+  isBotDm,
   embedReply,
   textReply,
   invokerId,
@@ -1223,6 +1227,32 @@ async function resolveClan(
   return { ok: true, clan, t: t2, locale: effectiveLocale };
 }
 
+/** /stats' clan leaderboards: the only two of its answers that need a clan. */
+const STATS_CLAN_SUBS = new Set(['collectors', 'luckboard']);
+
+/**
+ * WHO ANSWERS /stats. In a clan's server that clan, as for any command. Anywhere else (a DM, a server
+ * Anvil isn't in) Anvil itself, because a character's stats are public; the clan leaderboards then
+ * fall back to the asker's own public clan.
+ */
+async function resolveStatsClan(
+  interaction: Interaction,
+  locale: string,
+  sub: string | null,
+): Promise<{ ok: true; clan: ClanContext; t: DiscordDict; locale: string }> {
+  if (interaction.guild_id) {
+    const base = await resolveClan(interaction, locale);
+    if (base.ok) return base;
+  }
+  const clan = sub && STATS_CLAN_SUBS.has(sub) ? await resolveForeignClan(null, invokerId(interaction)) : null;
+  return { ok: true, clan: clan ?? anvilContext(), t: await getDiscordDict(locale), locale };
+}
+
+/** Run /stats inside Discord's 3 seconds: a name off the hiscores can take longer than that. */
+function answerStats(interaction: Interaction, answer: Promise<InteractionResponse>, ephemeral: boolean, t: DiscordDict) {
+  return answerInTime(interaction, answer, { ephemeral, failed: t.errors.failed, later: (task) => after(task) });
+}
+
 /**
  * The board context /bingo needs on top of the clan: the primary board, every live board, who else
  * is in it, and who is asking. The clan-wide commands (/sotw, /coffer, …) don't need any of this.
@@ -1353,7 +1383,7 @@ export async function applyLanguage(
 async function replyClanCommand(
   handler: ClanCommand,
   ctx: ClanCommandCtx,
-  opts: { name: string; ephemeral: boolean; sharedBy?: string },
+  opts: { name: string; ephemeral: boolean; sharedBy?: string; botDm?: boolean },
 ): Promise<InteractionResponse> {
   const isWrite = CLAN_WRITE_SUBS[opts.name]?.has(ctx.sub ?? '') ?? false;
   // Outside the clan's own server the bot only reads: money moves from home, where its staff are.
@@ -1361,7 +1391,7 @@ async function replyClanCommand(
     return textReply(fmt(ctx.t.errors.writeAtHome, { clan: ctx.clan.name }), { ephemeral: true });
   }
   const result = await handler(ctx);
-  if ('text' in result) return textReply(result.text, { ephemeral: true });
+  if ('text' in result) return textReply(result.text, { ephemeral: !opts.botDm });
   const shareCustomId =
     (opts.ephemeral && result.shareable && !isWrite ? encodeClanShare(opts.name, ctx.sub, ctx.options) : null) ?? undefined;
   const response = embedReply(result.embeds, {
@@ -1383,13 +1413,15 @@ export async function handleCommand(interaction: Interaction): Promise<Interacti
   const locale = resolveLocale(interaction.locale);
   const name = interaction.data?.name ?? '';
 
-  const base = await resolveClan(interaction, locale);
+  const base = name === 'stats'
+    ? await resolveStatsClan(interaction, locale, readSubcommand(interaction).sub)
+    : await resolveClan(interaction, locale);
   if (!base.ok) return base.response;
   const { clan, t, locale: dictLocale } = base;
 
   // The clan switched this command off on its Discord page. Commands are registered once for every
   // server, so it still shows in the list; it just says so.
-  if (parseCommandsOff(await getSetting(clan.clanId, COMMANDS_OFF_KEY).catch(() => null)).has(name)) {
+  if (interaction.guild_id && !clan.anvil && parseCommandsOff(await getSetting(clan.clanId, COMMANDS_OFF_KEY).catch(() => null)).has(name)) {
     return textReply(fmt(t.errors.commandOff, { clan: clan.name, command: code(`/${name}`) }));
   }
 
@@ -1420,13 +1452,16 @@ export async function handleCommand(interaction: Interaction): Promise<Interacti
   if (clanHandler) {
     const { sub, options } = readSubcommand(interaction);
     const discordId = invokerId(interaction);
-    const identity = discordId ? await resolveInvoker(discordId, clan.clanId) : null;
+    const identity = discordId && !clan.anvil ? await resolveInvoker(discordId, clan.clanId) : null;
     const lang = await applyLanguage(options, { t, locale: dictLocale });
-    const answer = await replyClanCommand(
+    // Alone with the bot there is nobody to hide an answer from, and a private one vanishes on reload.
+    const botDm = isBotDm(interaction);
+    const pending = replyClanCommand(
       clanHandler,
-      { t: lang.t, clan, identity, sub, options, who: invokerName(interaction), locale: lang.locale },
-      { name, ephemeral: true },
+      { t: lang.t, clan, identity, discordId, sub, options, who: invokerName(interaction), locale: lang.locale },
+      { name, ephemeral: !botDm, botDm },
     );
+    const answer = await (name === 'stats' ? answerStats(interaction, pending, !botDm, lang.t) : pending);
     return name === 'sotw' || name === 'botw' ? withEventsTip(answer, lang.t) : answer;
   }
 
@@ -1463,11 +1498,13 @@ export async function handleComponent(interaction: Interaction): Promise<Interac
 
   const locale = resolveLocale(interaction.guild_locale ?? interaction.locale);
 
-  const base = await resolveClan(interaction, locale);
+  const customId = interaction.data?.custom_id ?? '';
+  const clanShare = decodeClanShare(customId);
+  const base = clanShare?.n === 'stats'
+    ? await resolveStatsClan(interaction, locale, clanShare.s)
+    : await resolveClan(interaction, locale);
   if (!base.ok) return base.response;
   const { clan, t, locale: dictLocale } = base;
-
-  const customId = interaction.data?.custom_id ?? '';
 
   // A role panel's button or dropdown (rp:…, lib/rolePanels).
   const panel = await handleRolePanelComponent(interaction, clan.clanId);
@@ -1479,19 +1516,19 @@ export async function handleComponent(interaction: Interaction): Promise<Interac
 
   // A clan-command share (cx:…). Reads only — a write sub is dropped to its read view so a button
   // can never move the coffer, however the custom_id was formed.
-  const clanShare = decodeClanShare(customId);
   if (clanShare) {
     const clanHandler = CLAN_COMMANDS[clanShare.n];
     if (!clanHandler) return textReply(t.errors.shareExpired);
     const sub = CLAN_WRITE_SUBS[clanShare.n]?.has(clanShare.s ?? '') ? null : clanShare.s;
     const discordId = invokerId(interaction);
-    const identity = discordId ? await resolveInvoker(discordId, clan.clanId) : null;
+    const identity = discordId && !clan.anvil ? await resolveInvoker(discordId, clan.clanId) : null;
     const lang = await applyLanguage(clanShare.o, { t, locale: dictLocale });
-    return replyClanCommand(
+    const pending = replyClanCommand(
       clanHandler,
-      { t: lang.t, clan, identity, sub, options: clanShare.o, who: invokerName(interaction), locale: lang.locale, shared: true },
+      { t: lang.t, clan, identity, discordId, sub, options: clanShare.o, who: invokerName(interaction), locale: lang.locale, shared: true },
       { name: clanShare.n, ephemeral: false, sharedBy: invokerName(interaction) },
     );
+    return clanShare.n === 'stats' ? answerStats(interaction, pending, false, lang.t) : pending;
   }
 
   // A /bingo share — hand-packed id, rebuilt against the board.
@@ -1512,7 +1549,7 @@ export async function handleComponent(interaction: Interaction): Promise<Interac
  *
  *   page    → collection-log pages matching what's typed (there are ~125, too many for static choices)
  *   topic   → /setup's guides whose name or key matches what's typed
- *   player  → RSNs matching what's typed: the invoker's own accounts first, then the clan roster
+ *   player  → RSNs matching what's typed: the invoker's own accounts, the clan roster, then anyone on Anvil
  *   account → (retired from /stats; kept answering until Discord drops the old registration)
  */
 /** /setup topics matching `q` (name or key, case-insensitive); everything, in menu order, when empty. */
@@ -1560,24 +1597,28 @@ export async function handleAutocomplete(interaction: Interaction): Promise<Inte
     const clan =
       (await getClanContext(interaction.guild_id ?? null)) ??
       (interaction.guild_id ? await resolveForeignClan(interaction.guild_id, invokerId(interaction)) : null);
-    if (!clan) return autocompleteReply([]);
     if (focused.name === 'player') {
-      // Your own accounts first — the common case is "my alt" — then anyone on the roster.
+      // Your own accounts first (the common case is "my alt"), then this clan's roster, then anyone
+      // on Anvil. Any other name can still be typed in full.
       const q = focused.value.trim().toLowerCase();
       const me = invokerId(interaction);
-      const [mine, roster] = await Promise.all([
-        me ? resolveInvoker(me, clan.clanId) : Promise.resolve(null),
-        searchRosterPlayers(focused.value, clan.clanId),
+      const [seated, mine, roster, anyone] = await Promise.all([
+        me && clan ? resolveInvoker(me, clan.clanId) : null,
+        me ? ownCharacters(me) : [],
+        clan ? searchRosterPlayers(focused.value, clan.clanId) : [],
+        searchPublicPlayers(focused.value),
       ]);
-      const own = (mine?.accounts ?? []).filter((a) => !q || a.rsn.toLowerCase().includes(q));
-      const ownKeys = new Set(own.map((a) => a.rsn.toLowerCase()));
+      const seen = new Set<string>();
+      const fresh = (p: { rsn: string }) => !seen.has(p.rsn.toLowerCase()) && !!seen.add(p.rsn.toLowerCase());
+      const own = [...(seated?.accounts ?? []), ...mine].filter((a) => (!q || a.rsn.toLowerCase().includes(q)) && fresh(a));
       return autocompleteReply(
         [
           ...own.map((a) => ({ name: `${a.rsn} (you)`, value: a.rsn })),
-          ...roster.filter((p) => !ownKeys.has(p.rsn.toLowerCase())).map((p) => ({ name: p.rsn, value: p.rsn })),
+          ...[...roster, ...anyone].filter(fresh).map((p) => ({ name: p.rsn, value: p.rsn })),
         ].slice(0, 25),
       );
     }
+    if (!clan) return autocompleteReply([]);
     // Whose accounts: the `player` sibling, else the `member` sibling, else the invoker.
     const playerOpt = typeof focused.siblings.player === 'string' ? focused.siblings.player.trim() : '';
     const memberOpt = typeof focused.siblings.member === 'string' ? focused.siblings.member : '';

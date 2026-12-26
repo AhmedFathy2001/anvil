@@ -36,6 +36,8 @@ export interface ClanContext {
    * the clan's money is only ever moved from its own server.
    */
   visiting?: boolean;
+  /** No clan at all: Anvil itself is answering about a public character (lib/discordPublicStats). */
+  anvil?: boolean;
 }
 
 /**

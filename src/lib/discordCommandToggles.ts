@@ -8,7 +8,7 @@ export const COMMANDS_OFF_KEY = 'discord_commands_off';
 export const TOGGLEABLE_COMMANDS = [
   { name: 'events', label: '/events', help: 'Everything running: boards, weeklies, hunts' },
   { name: 'bingo', label: '/bingo', help: 'The running board, standings, rules, your team' },
-  { name: 'stats', label: '/stats', help: 'Profiles, levels, collection log, PBs, luck' },
+  { name: 'stats', label: '/stats', help: 'Any player’s levels, collection log, PBs and luck' },
   { name: 'sotw', label: '/sotw', help: 'Skill of the week standings' },
   { name: 'botw', label: '/botw', help: 'Boss of the week standings' },
   { name: 'eff', label: '/eff', help: 'The efficiency leaderboard' },

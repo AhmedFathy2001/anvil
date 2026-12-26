@@ -23,7 +23,7 @@
  * see the invite link builder in /api/admin/discord/bot, which now requests both.
  */
 
-import { buildLocalizedCommands } from '../src/lib/discordCommandDefs.ts';
+import { buildLocalizedCommands, fitCommandContexts } from '../src/lib/discordCommandDefs.ts';
 
 const API = 'https://discord.com/api/v10';
 
@@ -53,10 +53,12 @@ if (!meRes.ok) {
   console.error(`Could not identify the application (${meRes.status}). Is the bot token valid?`);
   process.exit(1);
 }
-const app = (await meRes.json()) as { id: string; name: string };
+const app = (await meRes.json()) as { id: string; name: string; integration_types_config?: Record<string, unknown> };
 
 const path = guildId ? `/applications/${app.id}/guilds/${guildId}/commands` : `/applications/${app.id}/commands`;
-const body = clear ? [] : await buildLocalizedCommands();
+const body = clear
+  ? []
+  : fitCommandContexts(await buildLocalizedCommands(), { guild: !!guildId, userInstall: !!app.integration_types_config?.['1'] });
 
 const res = await rest(path, { method: 'PUT', body: JSON.stringify(body) });
 if (!res.ok) {
