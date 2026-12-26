@@ -28,6 +28,7 @@ import {
 } from '@/lib/discordEmbeds';
 import { fmt, type DiscordDict } from '@/lib/discordI18n';
 import { rosterClanSeat } from '@/lib/seatScope';
+import { anvilContext, levelGrid, ownCharacters, resolvePublicPlayer, untrackedStats, type PublicPlayer } from '@/lib/discordPublicStats';
 import { resolveInvoker, resolveRosterPlayer, type ClanContext, type InvokerIdentity } from '@/lib/discordContext';
 import { clanMarkUrl } from '@/lib/clanMarkUrl';
 
@@ -75,6 +76,8 @@ export interface ClanCommandCtx {
   clan: ClanContext;
   /** The invoker's identity in THIS clan. Null when Discord didn't give us a user (should not happen). */
   identity: InvokerIdentity | null;
+  /** The asker's Discord id, for the commands that answer without a clan (/stats). */
+  discordId?: string | null;
   /** The chosen subcommand, for the commands that have them (/coffer). Null otherwise. */
   sub: string | null;
   options: Record<string, string | number | boolean>;
@@ -105,6 +108,7 @@ export type ClanCommand = (ctx: ClanCommandCtx) => Promise<ClanResult>;
  *  Discord will not display an SVG or a data: URI here, so it needs a real image URL. Absent when the
  *  clan has no public origin to serve it from. */
 function crestUrl(clan: ClanContext): string | undefined {
+  if (clan.anvil) return clan.origin ? `${clan.origin}/icon-192.png` : undefined;
   return clan.origin ? clanMarkUrl(clan.origin, clan.slug, clan.logoUrl) : undefined;
 }
 
@@ -558,9 +562,41 @@ function profileUrl(clan: ClanContext, rsn: string | null, tab?: string): string
 
 const titleCase = (s: string): string => s.replace(/\b\w/g, (c) => c.toUpperCase());
 
+/** The same question, answered by Anvil about one public character: no clan's crest, rank or alts. */
+function asPublic(ctx: ClanCommandCtx, who: PublicPlayer): { ctx: ClanCommandCtx; target: Target } {
+  return {
+    ctx: { ...ctx, clan: ctx.clan.anvil ? ctx.clan : anvilContext(), identity: null },
+    // One account only. Naming the others would say two characters are one person.
+    target: { accounts: [who], primaryAccountId: who.accountId, rsn: who.rsn, who: who.rsn },
+  };
+}
+
+/**
+ * Who /stats is about. This clan's roster first, so its people keep their clan rank; then anyone with
+ * a public page; then, for a name Anvil doesn't show, whatever the official hiscores have.
+ */
+async function whoseStats(ctx: ClanCommandCtx): Promise<{ ctx: ClanCommandCtx; target: Target } | ClanResult> {
+  const { t, clan } = ctx;
+  if (!clan.anvil) {
+    const target = await resolveTarget(ctx);
+    if (target.accounts.length) return { ctx, target };
+  }
+  const player = typeof ctx.options.player === 'string' ? ctx.options.player.trim() : '';
+  if (player) {
+    const found = await resolvePublicPlayer(player);
+    return found ? asPublic(ctx, found) : untrackedStats({ t, sub: ctx.sub, name: player, discordId: ctx.discordId ?? null });
+  }
+  // The retired `member` option on an old Share button: someone else, so never the asker's own stats.
+  if (ctx.options.member) return { ctx, target: await resolveTarget(ctx) };
+  const [own] = ctx.discordId ? await ownCharacters(ctx.discordId) : [];
+  if (own) return asPublic(ctx, own);
+  return { text: clan.origin ? fmt(t.stats.signIn, { url: clan.origin }) : t.stats.signInNoUrl };
+}
+
 async function statsResult(ctx: ClanCommandCtx): Promise<ClanResult> {
   const sub = ctx.sub;
   // Clan leaderboards — no person involved.
+  if ((sub === 'collectors' || sub === 'luckboard') && ctx.clan.anvil) return { text: ctx.t.stats.needsClan };
   if (sub === 'collectors') return clanCollectorsResult(ctx);
   if (sub === 'luckboard') return clanLuckResult(ctx);
   // Asking about themselves, with a Discord id stored for them here that nothing proves
@@ -571,13 +607,16 @@ async function statsResult(ctx: ClanCommandCtx): Promise<ClanResult> {
     const { t, clan } = ctx;
     return { text: clan.origin ? fmt(t.apply.noAccountUrl, { url: clan.origin }) : t.apply.noAccountNoUrl };
   }
-  if (sub === 'luck') return memberLuckResult(ctx); // resolves its own target + account
-
-  const target = await resolveTarget(ctx);
+  const who = await whoseStats(ctx);
+  if (!('target' in who)) return who;
+  const { target } = who;
+  ctx = who.ctx;
   const picked = chooseAccount(target, ctx.options.account);
   switch (sub) {
     case 'levels':
       return statLevelsResult(ctx, picked);
+    case 'luck':
+      return memberLuckResult(ctx, picked);
     case 'efficiency':
       return statEfficiencyResult(ctx, picked);
     case 'clog': {
@@ -592,17 +631,24 @@ async function statsResult(ctx: ClanCommandCtx): Promise<ClanResult> {
   }
 }
 
+/** On Anvil but not read yet: the hiscores can already answer, so a new member isn't told less than a stranger. */
+async function notReadYet(ctx: ClanCommandCtx, rsn: string): Promise<ClanResult> {
+  const live = await untrackedStats({ t: ctx.t, sub: ctx.sub, name: rsn, discordId: ctx.discordId ?? null });
+  return 'embeds' in live ? live : { text: fmt(ctx.t.stats.noStats, { who: rsn }) };
+}
+
 /** The one account's headline card: combat/total level, EHP/EHB, collection-log count, PB count. */
 async function statProfileResult(ctx: ClanCommandCtx, picked: { accountId: number | null; rsn: string }): Promise<ClanResult> {
   const { t, clan } = ctx;
   if (picked.accountId == null) return { text: fmt(t.stats.noAccount, { who: picked.rsn }) };
   const profile = await getAccountProfile(picked.accountId);
-  if (!profile || profile.statsAt == null) return { text: fmt(t.stats.noStats, { who: picked.rsn }) };
+  // Stats, not `statsAt`: that is null for someone read off the hiscores who never used the plugin.
+  if (!profile?.skills.length) return notReadYet(ctx, picked.rsn);
 
   const [clogHeader, pbRows, board] = await Promise.all([
     db.query.memberClog.findFirst({ where: eq(memberClog.accountId, picked.accountId) }),
     db.select({ id: memberPersonalBests.id }).from(memberPersonalBests).where(eq(memberPersonalBests.accountId, picked.accountId)),
-    topCollectors(clan.clanId),
+    clan.anvil ? [] : topCollectors(clan.clanId),
   ]);
   const totalXp = profile.skills.find((s) => s.key === 'overall')?.xp ?? profile.skills.reduce((n, s) => n + s.xp, 0);
 
@@ -643,18 +689,14 @@ async function statLevelsResult(ctx: ClanCommandCtx, picked: { accountId: number
   const { t, clan } = ctx;
   if (picked.accountId == null) return { text: fmt(t.stats.noAccount, { who: picked.rsn }) };
   const profile = await getAccountProfile(picked.accountId);
-  if (!profile || profile.statsAt == null) return { text: fmt(t.stats.noStats, { who: picked.rsn }) };
+  if (!profile?.skills.length) return notReadYet(ctx, picked.rsn);
 
   const skills = profile.skills.filter((s) => s.key !== 'overall');
   const url = profileUrl(clan, profile.rsn, 'skills');
   // An aligned grid in a code block instead of a 23-skill run-on line: Discord renders monospace, so
   // the columns line up and the skill you want is where your eye expects it. (Title still links to
   // the skills tab, so no separate "full profile" line.)
-  const nameW = Math.max(...skills.map((s) => titleCase(s.key).length));
-  const cells = skills.map((s) => `${titleCase(s.key).padEnd(nameW)} ${String(s.level).padStart(2)}`);
-  const grid: string[] = [];
-  for (let i = 0; i < cells.length; i += 3) grid.push(cells.slice(i, i + 3).join('   '));
-  const body = ['```', ...grid, '```', '', clanLine(clan, syncedFrag(t, profile.statsAt))];
+  const body = ['```', ...levelGrid(skills), '```', '', clanLine(clan, syncedFrag(t, profile.statsAt))];
   return {
     embeds: [
       {
@@ -676,7 +718,7 @@ async function statEfficiencyResult(ctx: ClanCommandCtx, picked: { accountId: nu
   const { t, clan } = ctx;
   if (picked.accountId == null) return { text: fmt(t.stats.noAccount, { who: picked.rsn }) };
   const profile = await getAccountProfile(picked.accountId);
-  if (!profile?.efficiency) return { text: fmt(t.stats.noStats, { who: picked.rsn }) };
+  if (!profile?.efficiency) return notReadYet(ctx, picked.rsn);
 
   const top = (rec: Record<string, number>) =>
     Object.entries(rec)
@@ -839,6 +881,32 @@ async function clanCollectorsResult(ctx: ClanCommandCtx): Promise<ClanResult> {
   };
 }
 
+/** Where a log answer links: the person's own page when no clan is behind it, else the clan's members. */
+function logUrl(clan: ClanContext, rsn: string): string | undefined {
+  return clan.anvil ? (profileUrl(clan, rsn, 'collection') ?? undefined) : pathUrl(clan, '/members');
+}
+
+/** The whole-log summary with no clan to rank it in: just the count. */
+async function publicClogResult(ctx: ClanCommandCtx, picked: { accountId: number | null; rsn: string }): Promise<ClanResult> {
+  const { t, clan } = ctx;
+  const log = picked.accountId != null ? await db.query.memberClog.findFirst({ where: eq(memberClog.accountId, picked.accountId) }) : undefined;
+  if (!log) return { text: fmt(t.clog.notSynced, { who: picked.rsn }) };
+  return {
+    embeds: [
+      {
+        title: clamp(fmt(t.clog.title, { who: picked.rsn }), LIMIT.title),
+        url: logUrl(clan, picked.rsn),
+        description: clanLine(clan, syncedFrag(t, log.syncedAt)),
+        color: EMBED_COLOR.gold,
+        author: authorOf(clan),
+        ...thumb(itemIconUrl(CLOG_ITEM_ID)),
+        fields: [statField(t.clog.slots, `${log.obtained}/${log.total}`)],
+      },
+    ],
+    shareable: true,
+  };
+}
+
 /** The whole-log summary: the chosen account's count + rank, and the clan's top collectors. */
 async function clogOverviewResult(
   ctx: ClanCommandCtx,
@@ -846,6 +914,7 @@ async function clogOverviewResult(
   picked: { accountId: number | null; rsn: string },
 ): Promise<ClanResult> {
   const { t, clan } = ctx;
+  if (clan.anvil) return publicClogResult(ctx, picked);
   const board = await topCollectors(clan.clanId);
   const header = picked.accountId != null ? board.find((b) => b.accountId === picked.accountId) : undefined;
 
@@ -961,7 +1030,7 @@ async function clogPageResult(
     embeds: [
       {
         title: clamp(fmt(t.clog.pageTitle, { who: picked.rsn, page }), LIMIT.title),
-        url: pathUrl(clan, '/members'),
+        url: logUrl(clan, picked.rsn),
         description: clamp(body.join('\n'), LIMIT.description),
         color: EMBED_COLOR.gold,
         author: authorOf(clan),
@@ -986,13 +1055,11 @@ function luckItemLine(itemName: string, obtained: number, expected: number, tail
   return `• **${clamp(itemName, 40)}** — ${count}${odds ? ` (${odds})` : ''}`;
 }
 
-async function memberLuckResult(ctx: ClanCommandCtx): Promise<ClanResult> {
+async function memberLuckResult(ctx: ClanCommandCtx, picked: { accountId: number | null; rsn: string }): Promise<ClanResult> {
   const { t, clan } = ctx;
-  const target = await resolveTarget(ctx);
-  const picked = chooseAccount(target, ctx.options.account);
   if (picked.accountId == null) return { text: fmt(t.luck.notSynced, { who: picked.rsn }) };
 
-  const luck = await getMemberLuck(picked.accountId, clan.clanId, 5);
+  const luck = await getMemberLuck(picked.accountId, clan.anvil ? null : clan.clanId, 5);
   if (!luck) return { text: fmt(t.luck.notSynced, { who: picked.rsn }) };
   // Luck is read off the same collection-log sync, so its freshness is that sync's timestamp.
   const clogRow = await db.query.memberClog.findFirst({ where: eq(memberClog.accountId, picked.accountId) });
@@ -1021,7 +1088,7 @@ async function memberLuckResult(ctx: ClanCommandCtx): Promise<ClanResult> {
     embeds: [
       {
         title: clamp(fmt(t.luck.memberTitle, { who: picked.rsn }), LIMIT.title),
-        url: pathUrl(clan, '/members'),
+        url: logUrl(clan, picked.rsn),
         description: clamp(body.join('\n'), LIMIT.description),
         color: luck.total.net < 0 ? EMBED_COLOR.blue : EMBED_COLOR.green,
         author: authorOf(clan),

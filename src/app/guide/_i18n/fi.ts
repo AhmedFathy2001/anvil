@@ -2639,6 +2639,7 @@ const fi: PartialGuideDict = {
       body: [
         'Kuka tahansa palvelimella voi ajaa jokaisen vain luku -komennon. Näet saman kuin jäsen näkisi: taulu, jonka ruutuja ei ole vielä paljastettu, pysyy piilossa myös Discordissa, jopa henkilökunnalta.',
         '**Sinusta** vastaavien komentojen (`/bingo me`, `/stats` ilman member-valintaa) täytyy tietää, mikä Anvil-tili on sinun. Ne löytävät sen sen Discord-kirjautumisen kautta, jota käytit sivustolla, joten kirjaudu Anviliin Discordilla kerran, niin ne toimivat siitä lähtien.',
+        '`/stats` toimii **kenelle tahansa pelaajalle** ja **missä tahansa**: klaanisi palvelimella, yksityisviestissä botin kanssa tai muulla palvelimella ja muissa yksityisviesteissä, kun lisäät Anvilin omaan Discord-tiliisi. Pelaajista, joita Anvil ei seuraa, näytetään tasot ja pomotapot virallisista hiscoreseista. Kaikki muut komennot tarvitsevat klaanisi palvelimen.',
       ],
       rows: [
         { term: 'Kaikki', body: 'jokainen komento paitsi `/coffer add` ja `/coffer remove`.' },
@@ -2667,7 +2668,7 @@ const fi: PartialGuideDict = {
         },
         {
           term: 'Jäsenen statsit tulevat tyhjinä',
-          body: 'hän ei ole vielä kirjautunut Anviliin Discordilla, tai hänen tilinsä hiscoreseja ei ole vielä luettu. Yritä uudelleen `account`-valinnalla, tai pyydä häntä kirjautumaan kerran.',
+          body: 'collection log, omat ennätykset ja tuuri tulevat Anvil-pluginista, joten ne ovat tyhjiä, kunnes pelaaja käyttää sitä. Tasot ja pomotapot tulevat virallisista hiscoreseista ja toimivat kaikille, jotka löytyvät sieltä.',
         },
         {
           term: '`/coffer add` sanoo, ettet voi',
