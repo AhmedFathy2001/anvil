@@ -2641,6 +2641,7 @@ const nl: PartialGuideDict = {
       body: [
         'Iedereen in de server kan elk alleen-lezen-commando gebruiken. Wat je ziet is wat een lid zou zien: een bord waarvan de vakjes nog niet onthuld zijn, blijft ook in Discord verborgen, zelfs voor de staf.',
         'Commando’s die over **jou** antwoorden (`/bingo me`, `/stats` zonder member) moeten weten welk Anvil-account van jou is. Ze vinden het via de Discord-login die je op de site gebruikte, dus log één keer met Discord in bij Anvil en vanaf dan werken ze.',
+        '`/stats` werkt voor **elke speler** en **overal**: in de server van je clan, in een DM met de bot, of in een andere server of DM zodra je Anvil aan je eigen Discord-account toevoegt. Van spelers die Anvil niet volgt zie je levels en boss-kills uit de officiële hiscores. Alle andere commando’s hebben de server van je clan nodig.',
       ],
       rows: [
         { term: 'Iedereen', body: 'elk commando behalve `/coffer add` en `/coffer remove`.' },
@@ -2669,7 +2670,7 @@ const nl: PartialGuideDict = {
         },
         {
           term: 'De stats van een lid komen leeg terug',
-          body: 'die persoon is nog niet met Discord bij Anvil ingelogd, of de hiscores van het account zijn nog niet gelezen. Probeer het opnieuw met de optie `account`, of vraag diegene één keer in te loggen.',
+          body: 'collection log, persoonlijke records en geluk komen uit de Anvil-plugin en blijven dus leeg tot die speler hem gebruikt. Levels en boss-kills komen uit de officiële hiscores en werken voor iedereen die daar een rang heeft.',
         },
         {
           term: '`/coffer add` zegt dat het niet mag',

@@ -2493,6 +2493,7 @@ const pl: PartialGuideDict = {
       body: [
         'Każdy na serwerze może uruchomić każdą komendę tylko do odczytu. Widzisz to, co widziałby członek: plansza, której pola nie zostały jeszcze odsłonięte, pozostaje ukryta także w Discordzie, nawet dla obsługi.',
         'Komendy, które odpowiadają o **tobie** (`/bingo me`, `/stats` bez member), muszą wiedzieć, które konto Anvil jest twoje. Znajdują je po loginie Discorda, którego użyłeś na stronie, więc zaloguj się raz do Anvila przez Discorda i od tej pory działają.',
+        '`/stats` działa dla **każdego gracza** i **wszędzie**: na serwerze twojego klanu, w wiadomości prywatnej z botem albo na innym serwerze lub w innej rozmowie, gdy dodasz Anvil do własnego konta Discord. Dla graczy, których Anvil nie śledzi, pokazuje poziomy i zabójstwa bossów z oficjalnych hiscores. Wszystkie inne komendy wymagają serwera twojego klanu.',
       ],
       rows: [
         { term: 'Wszyscy', body: 'każda komenda poza `/coffer add` i `/coffer remove`.' },
@@ -2521,7 +2522,7 @@ const pl: PartialGuideDict = {
         },
         {
           term: 'Statystyki członka wracają puste',
-          body: 'ta osoba nie zalogowała się jeszcze do Anvila przez Discorda albo hiscores jej konta nie zostały jeszcze odczytane. Spróbuj ponownie z opcją `account` albo poproś ją, żeby zalogowała się raz.',
+          body: 'collection log, rekordy życiowe i szczęście pochodzą z wtyczki Anvil, więc są puste, dopóki ten gracz jej nie używa. Poziomy i zabójstwa bossów pochodzą z oficjalnych hiscores i działają dla każdego, kto jest tam w rankingu.',
         },
         {
           term: '`/coffer add` mówi, że nie możesz',
