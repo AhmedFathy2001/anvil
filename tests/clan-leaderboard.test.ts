@@ -213,6 +213,40 @@ test('a roster name not on Anvil counts in its clan total but is not named on th
   assert.equal(names.includes('Hiscores Only'), false);
 });
 
+test('the Hall of Records ranks roster names not on Anvil, but only where they may be named', async () => {
+  const { db, schema: s } = await loadDb();
+  const stamp = new Date().toISOString();
+  const clan = async (slug: string, over: Partial<typeof s.clans.$inferInsert> = {}, setting?: [string, string]) => {
+    const [c] = await db.insert(s.clans).values({ slug, name: slug, inGameName: `${slug} CC`, ingameNameVerifiedAt: stamp, ...over }).returning();
+    if (setting) await db.insert(s.settings).values({ clanId: c.id, key: setting[0], value: setting[1] });
+    return c.id;
+  };
+  const open = await clan('hall-open');
+  await gainer(open, 'Hall Roster', 700_000, { claimed: false });
+  await gainer(open, 'Hall Idle', 0, { claimed: false });
+  await gainer(open, 'Hall Guest', 700_000, { claimed: false, kind: 'guest' });
+  await gainer(null, 'Hall Clanless', 700_000, { claimed: false });
+  const asked = await gainer(open, 'Hall Asked Out', 700_000, { claimed: false });
+  await db.update(s.accounts).set({ hiscoresOptOutAt: stamp }).where(eq(s.accounts.id, asked));
+  const gone = await gainer(open, 'Hall Left', 700_000, { claimed: false });
+  await db.update(s.clanMemberships).set({ leftAt: stamp }).where(eq(s.clanMemberships.accountId, gone));
+  await gainer(await clan('hall-off', {}, ['hiscores_members', 'false']), 'Hall Switched Off', 700_000, { claimed: false });
+  await gainer(await clan('hall-unlisted', {}, ['public_showcase', 'off']), 'Hall Unlisted', 700_000, { claimed: false });
+  await gainer(await clan('hall-private', { visibility: 'members' }), 'Hall Private', 700_000, { claimed: false });
+  await gainer(await clan('hall-hidden', { platformHidden: true }), 'Hall Hidden', 700_000, { claimed: false });
+  await gainer(await clan('hall-unproven', { ingameNameVerifiedAt: null }), 'Hall Unproven', 700_000, { claimed: false });
+
+  const hall = await L.topPlayers('7d', 100, null, 0, 'all', true);
+  assert.deepEqual(hall.filter((p) => p.rsn.startsWith('Hall ')).map((p) => [p.rsn, p.onAnvil, p.clanSlug]), [['Hall Roster', false, 'hall-open']]);
+  assert.ok(hall.find((p) => p.rsn === 'Alpha One')?.onAnvil);
+
+  // "You are #N" counts exactly the people on the list.
+  const [me] = await db.select({ id: s.accounts.id }).from(s.accounts).where(eq(s.accounts.rsnNormalized, 'bravo one'));
+  const standing = await L.standingFor([me.id], '7d');
+  assert.equal(standing!.field, hall.length);
+  assert.equal(standing!.rank, hall.findIndex((p) => p.rsn === 'Bravo One') + 1);
+});
+
 test('a clan total counts every member', async () => {
   const alpha = (await L.clanStandings('7d')).find((r) => r.slug === 'alpha')!;
   assert.equal(alpha.xpGained, 1_500_000);

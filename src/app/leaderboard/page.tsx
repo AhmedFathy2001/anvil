@@ -144,7 +144,7 @@ export default async function LeaderboardPage({
   // ever be used to decide whether to draw an arrow.
   const [clanRows, playerRows, since] = await Promise.all([
     clanStandings(window, CLANS_SHOWN),
-    topPlayers(window, PER_PAGE + 1, null, offset, mode),
+    topPlayers(window, PER_PAGE + 1, null, offset, mode, true),
     window === 'all' ? trackingSince() : Promise.resolve(null),
   ]);
 
@@ -157,6 +157,7 @@ export default async function LeaderboardPage({
   const viewer = await verifyUser().catch(() => null);
   const myAccountIds = viewer ? await accountIdsOf(viewer.playerId).catch(() => [] as number[]) : [];
   const mine = new Set(myAccountIds);
+  const hasCharacter = myAccountIds.length > 0;
   const myStanding = myAccountIds.length > 0 && mode === 'all' ? await standingFor(myAccountIds, window).catch(() => null) : null;
 
   const [looks, streaks, heats] = await Promise.all([
@@ -200,8 +201,8 @@ export default async function LeaderboardPage({
           Hall of Records{fromClan ? ' — all clans' : ''}
         </h1>
         <p className="relative mt-2 max-w-[62ch] text-[14.5px] text-text-muted">
-          Everybody on Anvil who has shared a character, in one order. Anvil does not need a clan to
-          be a member of — the clans are here too, further down, measured against each other.
+          Every player in a clan synced with Anvil, and everyone who has added a character, in one
+          order. The clans are further down, measured against each other.
         </p>
       </header>
 
@@ -237,8 +238,8 @@ export default async function LeaderboardPage({
               : since
                 ? `since Anvil began tracking (${formatDay(since)})`
                 : 'since Anvil began tracking'}
-          . Only accounts their owner has shared. Everyone else still counts towards their clan&rsquo;s
-          total — a cross-clan table isn&rsquo;t a way around a privacy setting.
+          . Names marked &ldquo;From the hiscores&rdquo; haven&rsquo;t joined Anvil yet: they are on
+          their clan&rsquo;s roster, and their XP comes from the official hiscores.
         </p>
 
         {/* Changing the mode starts the ranking again, for the same reason the window does. */}
@@ -272,8 +273,8 @@ export default async function LeaderboardPage({
             {page > 1
               ? 'Nothing on this page — the table ends before here.'
               : mode !== 'all'
-                ? 'Nobody in this mode has shared an account yet.'
-              : 'Nobody has shared an account yet.'}
+                ? `Nobody in this mode has gained XP ${windowWord === 'of all time' ? 'yet' : windowWord}.`
+              : `Nobody has gained XP ${windowWord === 'of all time' ? 'yet' : windowWord}.`}
           </p>
         ) : (
           <ul className="divide-y divide-card-border overflow-hidden rounded-xl border border-card-border bg-card-bg">
@@ -297,12 +298,17 @@ export default async function LeaderboardPage({
                 >
                   {offset + i + 1}
                 </span>
-                <ClanLink
-                  href={`/p/${encodeURIComponent(p.rsn)}`}
-                  className="relative min-w-0 truncate text-[14px] hover:text-gold"
-                >
-                  <SupporterName name={p.rsn} tier={looks[p.rsn]?.tier} style={looks[p.rsn]?.style} tenure={looks[p.rsn]?.tenure} plain />
-                </ClanLink>
+                {p.onAnvil ? (
+                  <ClanLink
+                    href={`/p/${encodeURIComponent(p.rsn)}`}
+                    className="relative min-w-0 truncate text-[14px] hover:text-gold"
+                  >
+                    <SupporterName name={p.rsn} tier={looks[p.rsn]?.tier} style={looks[p.rsn]?.style} tenure={looks[p.rsn]?.tenure} plain />
+                  </ClanLink>
+                ) : (
+                  // No page until somebody claims it, so the name is not a link.
+                  <span className="relative min-w-0 truncate text-[14px]">{p.rsn}</span>
+                )}
                 {accountTypeBadge(p.accountType) && (
                   <span
                     title={accountTypeLabel(p.accountType) ?? undefined}
@@ -319,12 +325,27 @@ export default async function LeaderboardPage({
                     {p.clanName}
                   </ClanLink>
                 )}
-                {streaks.get(p.accountId) && (
+                {!p.onAnvil && (
+                  <span className="relative ml-auto flex shrink-0 items-center gap-3 text-[12px] text-text-dim">
+                    <span className={hasCharacter ? '' : 'hidden md:inline'}>From the hiscores</span>
+                    {/* Only for somebody who might be on the list and doesn't know it yet. */}
+                    {!hasCharacter && (
+                      <ClanLink
+                        href={claimHref(p.rsn, !!viewer)}
+                        aria-label={`Is ${p.rsn} you? Add this character`}
+                        className="-my-2.5 py-2.5 text-text-muted hover:text-gold"
+                      >
+                        Is this you?
+                      </ClanLink>
+                    )}
+                  </span>
+                )}
+                {p.onAnvil && streaks.get(p.accountId) && (
                   <span className="relative ml-auto shrink-0 font-mono text-[11.5px] font-semibold text-[#ff8a3d] tabular-nums" title="Weekly activity streak">
                     {streaks.get(p.accountId)}wk
                   </span>
                 )}
-                <span className={`relative ${streaks.get(p.accountId) ? '' : 'ml-auto '}shrink-0 font-mono text-[13px] tabular-nums`}>
+                <span className={`relative ${!p.onAnvil || streaks.get(p.accountId) ? '' : 'ml-auto '}shrink-0 font-mono text-[13px] tabular-nums`}>
                   {compact(p.xpGained)}
                 </span>
               </li>
@@ -392,6 +413,12 @@ export default async function LeaderboardPage({
       </section>
     </div>
   );
+}
+
+/** Where "Is this you?" goes: the add-a-character form with the name filled in, through sign-in when needed. */
+function claimHref(rsn: string, signedIn: boolean): string {
+  const form = `/settings/characters?connect=${encodeURIComponent(rsn)}`;
+  return signedIn ? `${form}#link-account` : `/login?return=${encodeURIComponent(form)}`;
 }
 
 function Switch({

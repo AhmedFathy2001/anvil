@@ -292,13 +292,13 @@ export const WEBHOOK_SECTIONS = [
     group: 'filters',
     title: 'Members not on Anvil yet',
     blurb:
-      'Names from your roster read that nobody has claimed. Anvil reads their XP and kills from the official Jagex hiscores, from the day it first sees them. Only your clan sees them: no page, search result or link preview until they join.',
+      'Names from your roster read that nobody has claimed. Anvil reads their XP and kills from the official Jagex hiscores, from the day it first sees them. Your clan sees all of it. If your clan is publicly listed, the Hall of Records also ranks them by XP gained. They get no page, search result or link preview until they join.',
     fields: [
       {
         kind: 'toggle',
         key: 'hiscores_members',
         label: 'Read the hiscores for members not on Anvil',
-        help: "On by default. Your Members page then shows the whole clan, with their total level, XP and kills from the hiscores. Active names are read first and quiet ones once a week at most. Turn this off and we stop reading them; their readings are deleted 30 days after the last one. Staff can also leave one person out from their panel on the Members page.",
+        help: "On by default. Your Members page then shows the whole clan, with their total level, XP and kills from the hiscores. Active names are read first and quiet ones once a week at most. Turn this off and we stop reading them and they come off the Hall of Records; their readings are deleted 30 days after the last one. Staff can also leave one person out from their panel on the Members page.",
         defaultOn: true,
       },
       {
