@@ -137,6 +137,15 @@ test('a live competition comes back ranked, with the field size', async () => {
   assert.equal(you!.rsn, 'Drenvox mdps');
 });
 
+test('a race nobody has started does not push out one they are placed in', async () => {
+  const { db, schema: s } = await loadDb();
+  const [fresh] = await db.insert(s.weeklyCompetitions).values({ clanId: alpha, title: 'Untouched Week', type: 'skill', metric: 'mining', status: 'active', startDate: iso(-1), endDate: iso(5) }).returning();
+  await db.insert(s.weeklyParticipants).values({ competitionId: fresh.id, clanMemberId: seatAlphaMain, rsn: 'Drenvox mdps', rsnNormalized: 'drenvox mdps', baselineValue: 50, currentValue: 50 });
+  assert.equal((await S.arenaFor([mainAcc, altAcc]))?.title, 'Woodcutting Week');
+  await db.delete(s.weeklyParticipants).where(eq(s.weeklyParticipants.competitionId, fresh.id));
+  await db.delete(s.weeklyCompetitions).where(eq(s.weeklyCompetitions.id, fresh.id));
+});
+
 test('the gain is measured from the frozen baseline, not the raw value', async () => {
   // The bug this guards: reading current_value alone would rank people by total XP rather than by
   // what they did this week, and the leaderboard would be a list of the oldest accounts.

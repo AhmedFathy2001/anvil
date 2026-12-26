@@ -299,7 +299,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
   // anywhere else they fold to one row at the end.
   const anvilRows = (
     <>
-      {!clan && link('/', 'Home', <HomeIcon />, { exact: true })}
+      {!clan && !inPlatform && link('/', signedIn ? 'Your home' : 'Home', <HomeIcon />, { exact: true })}
       {!clan && profileHref && link(profileHref, profileHref.startsWith('/p/') ? 'My public profile' : 'Your profile', <PersonIcon />)}
       {!clan && link('/events', 'Events', <CalendarIcon />)}
       {link('/clans', 'Clan Hall', <SearchIcon />, { exact: true })}
@@ -399,7 +399,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
               ))}
               <div className="flex flex-col border-t border-card-border py-1">
                 <ClanLink prefetch={false} href="/" className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-brown-light hover:text-foreground max-lg:min-h-11">
-                  <span className="w-[18px] text-center text-text-dim">⌂</span> Anvil home
+                  <span className="w-[18px] text-center text-text-dim">⌂</span> Your home
                 </ClanLink>
                 <ClanLink prefetch={false} href="/clans" className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-text-muted hover:bg-brown-light hover:text-foreground max-lg:min-h-11">
                   <span className="w-[18px] text-center text-gold">＋</span> {signedIn ? 'Join or start a clan' : 'Find a clan'}
@@ -511,7 +511,11 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
 
       {/* ANVIL, FOLDED. Last, so opening it moves nothing above. */}
       {(clan || inPlatform) && (
-        <AnvilFold initialOpen={foldOpen} live={recording ? liveCount : 0} here={here} inside={ANVIL_FOLD_PATHS.some((p) => under(here, p))}>
+        <AnvilFold
+          // Always in sight, over the fold: everything of yours, whichever clan the panel is showing.
+          // On a clan's own home "/" is that clan's, so the row only lights on Anvil's.
+          lead={signedIn && link('/', 'Your home', <HomeIcon />, { exact: true, match: clan && !away ? '\u0000' : '/', hint: 'What is on and waiting for you, in every clan' })}
+          initialOpen={foldOpen} live={recording ? liveCount : 0} here={here} inside={ANVIL_FOLD_PATHS.some((p) => under(here, p))}>
           {anvilRows}
         </AnvilFold>
       )}
@@ -703,7 +707,7 @@ function PlatformBox({ role, badges, here }: { role: string; badges: Record<stri
 /** Pages in the fold: on one of them it opens, with that page lit, whatever this device remembers. */
 const ANVIL_FOLD_PATHS = ['/clans', '/leaderboard', '/challenges', '/replays', '/live', '/guide', '/osrs-bingo-generator', '/supporter'];
 
-function AnvilFold({ initialOpen, live, here, inside, children }: { initialOpen: boolean; live: number; here: string; inside: boolean; children: React.ReactNode }) {
+function AnvilFold({ lead, initialOpen, live, here, inside, children }: { lead?: React.ReactNode; initialOpen: boolean; live: number; here: string; inside: boolean; children: React.ReactNode }) {
   // As this device left it, from the first paint: the server reads the cookie, so a page load no longer
   // draws it shut and then pops it open. On its own pages it is always open, with that page lit.
   const remembered = useSyncExternalStore(subscribeFold, () => readFold() === 'open', () => initialOpen);
@@ -725,6 +729,7 @@ function AnvilFold({ initialOpen, live, here, inside, children }: { initialOpen:
   };
   return (
     <div className="flex flex-col gap-px border-t border-card-border-soft pt-2">
+      {lead}
       <button type="button" onClick={toggle} aria-expanded={open} data-testid="rail-anvil-fold" className={`${rowClass(false)} w-full text-left`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/icon-48.png" alt="" width={18} height={18} className="shrink-0 rounded" />

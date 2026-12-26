@@ -130,7 +130,8 @@ export async function arenaFor(accountIds: number[]): Promise<Arena | null> {
     }),
   );
 
-  const best = ranked.sort((a, b) => a.position - b.position || b.gained - a.gained)[0];
+  // Somewhere they have scored beats a race nobody has started, where everyone is "1st" on nothing.
+  const best = ranked.sort((a, b) => Number(b.gained > 0) - Number(a.gained > 0) || a.position - b.position || b.gained - a.gained)[0];
 
   // The visible ladder: the top of the board, plus the caller when they are not already in it.
   const top = await db

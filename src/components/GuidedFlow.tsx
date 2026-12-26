@@ -105,6 +105,8 @@ export default function GuidedFlow({
   return (
     <section
       aria-label={`Guide: ${view.name}`}
+      // The home's main button stands back while this one is showing (components/home/HomeHero).
+      data-guide-open={folded ? undefined : ''}
       className={`${className} overflow-hidden rounded-xl border border-gold/30 bg-card-bg`}
     >
       <div className="flex items-center gap-2.5 px-4 py-2.5">
