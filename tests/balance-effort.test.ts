@@ -451,7 +451,7 @@ test('group-boss drops are split across the group', () => {
 });
 
 test('a team-tracked XP goal fits a window the whole team feeds', () => {
-  const t = statTile({ label: '15M Slayer XP', trackedStat: 'slayer', statType: 'skill', statGoal: 15_000_000 });
+  const t = statTile({ label: '10M Slayer XP', trackedStat: 'slayer', statType: 'skill', statGoal: 10_000_000 });
   const two = analyzeEffort([t], { pointsMode: true, eventDays: 10 }).perTile[0];
   const eight = analyzeEffort([t], { pointsMode: true, eventDays: 10, teamSize: 8 }).perTile[0];
   assert.equal(two.pClass, 'unreachable', 'two campers can’t make it');
@@ -555,12 +555,11 @@ test('locked and Troll-category tiles keep their points and stay out of the redi
   assert.equal(parseTileEffortConfig({ lockPoints: 'yes' }), null);
 });
 
-test('skill tiles price XP at our wiki band rate for the likely level', async () => {
+test('skill tiles price XP at what a clan member manages, below the efficient pace', async () => {
   const { xpPerHourAt } = await import('../src/lib/efficiency.ts');
   const tile: Tile = { id: 9, eventId: 1, position: 0, label: '1m Woodcutting XP', tileType: 'standard', trackedStat: 'woodcutting', statType: 'skill', statGoal: 1_000_000, points: 10 } as Tile;
   const t = analyzeEffort([tile], { pointsMode: true }).perTile[0];
-  closeTo(t.hours![1], 1_000_000 / xpPerHourAt('woodcutting', 75)!);
-  closeTo(t.hours![0], 1_000_000 / xpPerHourAt('woodcutting', 90)!);
+  assert.ok(t.hours![0] > 1_000_000 / xpPerHourAt('woodcutting', 90)!);
   assert.ok(t.hours![2] >= t.hours![1] && t.hours![1] >= t.hours![0]);
 });
 

@@ -1,11 +1,11 @@
-// Builds Anvil's own rate tables from the OSRS Wiki, and nothing else:
+// Builds Anvil's own rate table from the OSRS Wiki, and nothing else:
 //
 //   src/data/hourRates.json      XP per hour per skill by level band, and kills per hour per boss,
 //                                for main and ironman accounts. Feeds efficient hours played /
-//                                bossed (lib/efficiency), clog hours (lib/clogRarity) and tile
-//                                balance (lib/balanceEffort).
-//   src/data/activityRates.json  Kill-time triplets [fast, average, slow] in seconds for the balance
-//                                engine, derived from the same boss kill rates.
+//                                bossed (lib/efficiency) and clog hours (lib/clogRarity).
+//
+// Tile times are not built here: they are how long ordinary clan members take, set by hand in
+// src/data/balanceRates.json.
 //
 // Sources (every rate records the wiki page it came from in `source`):
 //   - Kills per hour: the wiki's money-making guides, read through the Bucket API
@@ -41,7 +41,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const CACHE_DIR = resolve(ROOT, '.cache/wiki-rates');
 const HOUR_RATES_PATH = resolve(ROOT, 'src/data/hourRates.json');
-const ACTIVITY_RATES_PATH = resolve(ROOT, 'src/data/activityRates.json');
 const API = 'https://oldschool.runescape.wiki/api.php';
 const USER_AGENT = 'AnvilBot/1.0 (+https://anvilosrs.com)';
 const PAUSE_MS = 1200;
@@ -422,7 +421,6 @@ const derivedIronman = (main) => ({ killsPerHour: round2(main.killsPerHour * IRO
 async function main() {
   // Previous outputs first: anything the wiki fails to return this run keeps its last good value.
   const hourPrev = readJson(HOUR_RATES_PATH);
-  const activityPrev = readJson(ACTIVITY_RATES_PATH);
   const prevBosses = { main: hourPrev?.bosses?.main ?? {}, ironman: hourPrev?.bosses?.ironman ?? {} };
   const prevSkills = { main: hourPrev?.skills?.main ?? {}, ironman: hourPrev?.skills?.ironman ?? {} };
 
@@ -470,9 +468,6 @@ async function main() {
   // a guide's relaxed trip (banking, travel, mid gear) credits more hours than anyone played. Where
   // src/data/ownBossRates.json has a rate (measured from Anvil's own players) it stands over the guide's.
   const own = readJson(resolve(ROOT, 'src/data/ownBossRates.json'))?.bosses ?? {};
-  // Tile balance still needs the guide's own pace: it is what an ordinary player manages. A value kept
-  // from the last run already carries our pace, so it says nothing about the guide's.
-  const guideKph = Object.fromEntries(Object.entries(bosses.main).filter(([, v]) => v.pace !== 'efficient').map(([boss, v]) => [boss, v.killsPerHour]));
   for (const kind of ['main', 'ironman']) {
     for (const [boss, { killsPerHour, from }] of Object.entries(own)) {
       // The source stays the wiki page the boss is read from (lib/clogRarity links it); only the pace changes.
@@ -524,7 +519,7 @@ async function main() {
   }
 
   if (wikiOk === 0) {
-    console.warn('OSRS Wiki unreachable: no request succeeded. Leaving src/data/hourRates.json and src/data/activityRates.json untouched.');
+    console.warn('OSRS Wiki unreachable: no request succeeded. Leaving src/data/hourRates.json untouched.');
     return;
   }
 
@@ -563,58 +558,12 @@ async function main() {
   };
   writeDataset(HOUR_RATES_PATH, out, hourPrev);
 
-  // Balance-engine kill-time triplets [fast, average, slow]. FAST is the efficient pace, AVERAGE the
-  // guide's own rate, SLOW a SPREAD behind that. The guide is held between GUIDE_MIN and GUIDE_MAX times
-  // the efficient time, because some guides rate a whole trip or a solo kill of a mass boss (Callisto at
-  // 25 an hour against 78). A boss with only one of the two rates takes the other from SPREAD.
-  // Keyed the way the curated balanceRates.json keys its activities (lower-case display names,
-  // sometimes with "the"), so the engine can lay these over the curated entries.
-  const SPREAD = 1.5;
-  const GUIDE_MIN = 1.15;
-  const GUIDE_MAX = 2.5;
-  const curatedKeys = new Set(Object.keys(JSON.parse(readFileSync(resolve(ROOT, 'src/data/balanceRates.json'), 'utf8')).activities ?? {}));
-  const labels = bossLabels();
-  const activities = {};
-  for (const [boss, v] of Object.entries(bosses.main)) {
-    const label = (labels[boss] ?? boss).toLowerCase();
-    const key = [label, `the ${label}`, label.replace(/^the /, '')].find((k) => curatedKeys.has(k));
-    if (!key) continue;
-    const guide = guideKph[boss] ?? activityPrev?.activities?.[key]?.guideKillsPerHour ?? null;
-    const best = v.pace === 'efficient' ? 3600 / v.killsPerHour : null;
-    const relaxed = guide ? 3600 / guide : null;
-    const avg = best == null ? relaxed : relaxed == null ? best * SPREAD : Math.min(best * GUIDE_MAX, Math.max(best * GUIDE_MIN, relaxed));
-    activities[key] = {
-      killSeconds: [round1(best ?? avg / SPREAD), round1(avg), round1(avg * SPREAD)],
-      ...(guide ? { guideKillsPerHour: guide } : {}),
-      source: v.source,
-      estimated: v.estimated,
-    };
-  }
-  writeDataset(
-    ACTIVITY_RATES_PATH,
-    {
-      source: 'Derived from src/data/hourRates.json (OSRS Wiki money-making guides). Fast = the efficient pace, average = the guide rate (kept within 1.15 to 2.5 times the efficient time), slow = average × spread.',
-      spread: SPREAD,
-      activityCount: Object.keys(activities).length,
-      activities,
-    },
-    activityPrev,
-  );
-
   console.log(JSON.stringify(coverage));
   console.log('skill gaps (main):', gaps.main.join(', ') || 'none');
   console.log('skill gaps (ironman):', gaps.ironman.join(', ') || 'none');
   console.log('bosses on estimates:', Object.entries(bosses.main).filter(([, v]) => v.estimated).map(([k]) => k).join(', '));
 }
 
-/** Hiscores boss key → display label, read from lib/constants so the two never drift. */
-function bossLabels() {
-  const src = readFileSync(resolve(ROOT, 'src/lib/constants.ts'), 'utf8');
-  const block = src.match(/export const BOSSES[^=]*=\s*\[([\s\S]*?)\];/)?.[1] ?? '';
-  return Object.fromEntries([...block.matchAll(/key:\s*"(\w+)",\s*label:\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]));
-}
-
-const round1 = (n) => Math.round(n * 10) / 10;
 const round2 = (n) => Math.round(n * 100) / 100;
 
 main().catch((err) => {

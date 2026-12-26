@@ -51,6 +51,7 @@ export default async function BingoGeneratorPage({ searchParams }: { searchParam
     days: DEFAULT_SETTINGS.days,
     difficulty: DEFAULT_SETTINGS.difficulty,
     much: DEFAULT_SETTINGS.much,
+    pace: DEFAULT_SETTINGS.pace,
     team: DEFAULT_SETTINGS.team,
     slots: dealBoard({
       slots: Array.from({ length: 25 }, () => ({ kind: 'empty' as const })),

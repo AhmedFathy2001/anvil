@@ -6,14 +6,14 @@
 // route runs this and the Tiles-tab panel fetches the result.
 //
 // Every number here is an estimate built from curated defaults (src/data/balanceRates.json,
-// overridable via the balance_rates setting) and wiki drop rates. Rough by design: the goal
+// overridable via the balance_rates setting) and wiki drop rates. Those defaults are how long things
+// take real clan members; the efficient pace behind rankings and records is lib/efficiency's own. Rough by design: the goal
 // is catching a 50-point Scythe tile next to an 800-point cow tile, not decimal precision.
 
 import type { Tile } from '@/lib/types';
 import { tileWeight } from '@/lib/utils';
 import { BOSSES } from '@/lib/constants';
 import defaultRates from '@/data/balanceRates.json';
-import sourcedRates from '@/data/activityRates.json';
 import npcDrops from '@/data/npcDrops.json'; // regenerate with `npm run data:drops`
 import chestRewards from '@/data/chestRewards.json'; // same script: loot from chests, caskets and crates
 import type { BalanceCheck } from '@/lib/boardBalance';
@@ -23,7 +23,6 @@ import { expectedCollectionHours, type DropEffortAction, type DropEffortRequirem
 import { parseTileEffortConfig, type TileRaidEffortConfig } from '@/lib/tileEffortConfig';
 import { isMissionTile } from '@/lib/eventRules';
 import { trialRankLevel } from '@/lib/barracudaTrials';
-import { xpPerHourAt } from '@/lib/efficiency';
 import { expectedKillsForAll, itemChance } from '@/lib/dropOdds';
 import { clogTileGroups, clogTileItemIds, clogTileSpec } from '@/lib/clogTiles';
 import { clogItemNames } from '@/lib/clogDataset';
@@ -195,59 +194,10 @@ export interface EffortReport {
 
 // ---- Rates access -------------------------------------------------------------------
 
-/**
- * Kill times, sourced. `npm run data:rates` derives these from the OSRS Wiki's money-making guides
- * (kills per hour for a documented method); see scripts/build-rates-dataset.mjs.
- *
- * Fast is the efficient pace and average the guide's own, so a boss and a raid are both priced for an
- * ordinary player. (From 2026-11-18 to this fix the efficient pace stood in the average column.)
- *
- * They replace ONLY `killSeconds`, and only where the curated entry was that shape to begin with.
- * Accessibility floors stay curated because neither source has a notion of "can an average clan
- * member get here", and Gauntlet/raid entries keep their attempt-and-success-rate model, which
- * carries more than a kills-per-hour figure can.
- *
- * The precedence is: curated defaults ← sourced rates ← admin `balance_rates` override. An operator
- * who has tuned a rate for their own clan still wins, which is the whole point of the override.
- */
-const SOURCED_ACTIVITIES: Record<string, ActivityRate> = (() => {
-  const curated = (defaultRates as unknown as BalanceRates).activities;
-  const sourced = (sourcedRates as { activities: Record<string, { killSeconds: number[] }> }).activities;
-  const out: Record<string, ActivityRate> = {};
-  for (const [key, entry] of Object.entries(sourced)) {
-    const base = curated[key];
-    if (!base || !Array.isArray(base.killSeconds) || entry.killSeconds?.length !== 3) continue;
-    // Sorted: fast ≤ average ≤ slow is an invariant everything downstream relies on, and a sourced
-    // row can arrive out of order (Spindel's fast band was slower than its slow one).
-    out[key] = { ...base, killSeconds: [...entry.killSeconds].sort((a, b) => a - b) as Triplet };
-  }
-  return out;
-})();
-
-/**
- * XP rates, sourced: each skill's [fast, average, slow] XP/hour is our wiki-built band rate
- * (src/data/hourRates.json) at the level a fast / average / slow player is likely training at.
- * A skill tile asks for an amount of XP, not a level, so the band stands in for "where on the curve
- * the team is". Floors stay curated; the admin override still wins over both.
- */
-const LIKELY_LEVELS: Triplet = [90, 75, 60];
-const SOURCED_SKILLS: Record<string, SkillRate> = (() => {
-  const curated = (defaultRates as unknown as BalanceRates).skills;
-  const out: Record<string, SkillRate> = {};
-  for (const [skill, base] of Object.entries(curated)) {
-    const key = skill === 'runecrafting' ? 'runecraft' : skill;
-    const triplet = LIKELY_LEVELS.map((lvl) => xpPerHourAt(key, lvl)) as (number | null)[];
-    if (triplet.some((r) => r == null || !(r > 0))) continue;
-    // Sorted descending: fast ≥ average ≥ slow, whatever the bands do.
-    out[skill] = { ...base, xpPerHour: (triplet as number[]).slice().sort((a, b) => b - a) as Triplet };
-  }
-  return out;
-})();
-
 /** Rate key for "every awakened boss once", what the blood torva kit costs. Added up, never curated. */
 const AWAKENED_SET = 'awakened set';
 
-/** Shallow-merge admin overrides (settings `balance_rates`) over the sourced + curated defaults. */
+/** Shallow-merge admin overrides (settings `balance_rates`) over the curated defaults. */
 export function mergeRates(overrides: unknown): BalanceRates {
   const rates = mergedRates(overrides);
   const four = AWAKENED_BOSSES.map((name) => activityFor(rates, name));
@@ -258,12 +208,7 @@ export function mergeRates(overrides: unknown): BalanceRates {
 }
 
 function mergedRates(overrides: unknown): BalanceRates {
-  const curatedBase = defaultRates as unknown as BalanceRates;
-  const base: BalanceRates = {
-    ...curatedBase,
-    skills: { ...curatedBase.skills, ...SOURCED_SKILLS },
-    activities: { ...curatedBase.activities, ...SOURCED_ACTIVITIES },
-  };
+  const base = defaultRates as unknown as BalanceRates;
   if (!overrides || typeof overrides !== 'object') return base;
   const o = overrides as Partial<Record<keyof BalanceRates, Record<string, unknown>>>;
   return {

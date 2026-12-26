@@ -3,14 +3,22 @@
 
 import { levelPoints } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
-import type { DealtTile, PoolTask } from './types';
+import type { DealtTile, Pace, PoolTask } from './types';
 
 export type Difficulty = 'easy' | 'mid' | 'hard';
 export const DIFFICULTIES: { key: Difficulty; name: string; text: string }[] = [
   { key: 'easy', name: 'Relaxed', text: 'Things most players can do.' },
   { key: 'mid', name: 'Mixed', text: 'Something for everybody, with a few for your best players.' },
-  { key: 'hard', name: 'Hard', text: 'Raids, the toughest bosses and clean, fast runs. Times are for a strong player in good gear.' },
+  { key: 'hard', name: 'Hard', text: 'Raids, the toughest bosses and clean, fast runs.' },
 ];
+
+export const PACES: { key: Pace; name: string; text: string }[] = [
+  { key: 'casual', name: 'Casual', text: 'Mid-level gear, plenty of breaks.' },
+  { key: 'regular', name: 'Regular', text: 'A normal clan: decent gear, average trips.' },
+  { key: 'sweaty', name: 'Sweaty', text: 'Max gear, tight trips, few deaths.' },
+];
+/** Hours for one of a task in a clan like this. */
+export const timeOf = (task: Pick<PoolTask, 'hours' | 'strong' | 'casual'>, pace: Pace) => (pace === 'sweaty' ? task.strong : pace === 'casual' ? task.casual : task.hours);
 
 /** The same seed deals the same board. */
 export function seeded(seed: number): () => number {
@@ -43,8 +51,8 @@ export function amountsOf(task: PoolTask): readonly number[] {
 /** The most a host can ask for by typing it: 100,000 of something, or 2B XP. */
 export const maxAmount = (task: PoolTask) => (task.kind === 'xp' ? 2_000_000 : task.kind === 'count' ? 100_000 : 1);
 
-export function deal(task: PoolTask, n = 1, strong = false): DealtTile {
-  return { task, n, hours: (strong ? task.strong : task.hours) * n };
+export function deal(task: PoolTask, n = 1, pace: Pace = 'regular'): DealtTile {
+  return { task, n, hours: timeOf(task, pace) * n };
 }
 
 const xpText = (k: number) => (k >= 1000 ? `${(k / 1000).toLocaleString('en')}M` : `${k}k`);
@@ -74,7 +82,7 @@ export function rowOf(t: DealtTile, points: number | null): TileCsvRow {
     if (amountIn === 'gp') goal.requiredAmount = t.n * 1_000_000;
     if (amountIn === 'parts') goal.parts = row.parts?.map((p) => ({ ...p, label: `${t.n.toLocaleString('en')} ${p.label}`, statGoal: t.n }));
     // A time Anvil can't work out travels with the tile, so the balance check agrees with the generator.
-    if (row.effortConfig?.expectedHours) goal.effortConfig = { ...row.effortConfig, expectedHours: Math.max(0.1, Math.round(t.task.hours * t.n * 10) / 10) };
+    if (row.effortConfig?.expectedHours) goal.effortConfig = { ...row.effortConfig, expectedHours: Math.max(0.1, Math.round((t.task.ordinary ?? t.task.hours) * t.n * 10) / 10) };
   }
   return { ...row, ...goal, label: titleOf(t), ...(points != null ? { points } : {}) };
 }

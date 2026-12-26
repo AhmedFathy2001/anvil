@@ -2,7 +2,7 @@
 // laps, combat tasks, diaries, loot. Each is a row the tile engine already tracks by itself.
 //
 // Where the drop tables or kill times can price one, they do. The rest say their own time here, as
-// [strong player, average player] hours, either outright or as "like that boss, but longer".
+// [sweaty clan, ordinary clan] hours, either outright or as "like that boss, but longer".
 
 import { AGILITY_COURSES, SEPULCHRE_TARGETS } from '@/lib/constants';
 import type { ContentLevel } from '@/lib/contentLevels';
@@ -26,7 +26,7 @@ export interface Idea {
   /** Set on tiles that take any amount: where the amount goes in the row. */
   amountIn?: AmountIn;
   row: TileCsvRow;
-  /** Hours for one, [strong, average]. Absent: priced from the drop and kill tables. */
+  /** Hours for one, [sweaty, ordinary]. Absent: priced from the drop and kill tables. */
   hours?: readonly [number, number];
   /** Or as long as these pool tasks together, times a factor for each kind of player. */
   like?: { ids: string[]; strong: number; average: number };
@@ -36,6 +36,8 @@ export interface Idea {
   hidden?: boolean;
   /** Fighting other players: dealt only when the host asks for lots of the Wilderness. */
   pvp?: boolean;
+  /** Players it takes at once. */
+  crew?: number;
 }
 
 const pool = (names: string[], n = 1): TileCsvRow => ({ tileType: 'drop', items: names.map((name) => ({ name, count: 1 })), requiredAmount: n });
@@ -96,7 +98,7 @@ const RAIDS: Idea[] = [
   { id: 'each-hard-raid', mix: 'raids', style: 'each', name: 'Every hard raid', label: 'clears of every hard mode raid', labelOne: 'clear of every hard mode raid', family: 'any raid', level: 5, amountIn: 'parts', row: each(HARD3, HARD_NAMES), like: { ids: kc(...HARD3), strong: 1, average: 1 } },
   { id: 'any-raid', mix: 'raids', style: 'kills', name: 'Any raid', label: 'raids of any kind', labelOne: 'raid of any kind', family: 'any raid', level: 3, amountIn: 'stat', row: stat([...RAIDS3, ...HARD3]), like: { ids: kc('chambersOfXeric'), strong: 1, average: 1 } },
   { id: 'raid-clean', mix: 'raids', style: 'clean', name: 'Deathless raids', label: 'raids where nobody dies', labelOne: 'raid where nobody dies', family: 'any raid', level: 3, amountIn: 'required', row: raid(ANY_RAID, { noDeaths: true }), like: { ids: kc('tombsOfAmascut'), strong: 1.15, average: 1.6 } },
-  { id: 'raid-mates', mix: 'raids', style: 'together', name: 'Raids together', label: 'raids with three of your team inside', labelOne: 'raid with three of your team inside', family: 'any raid', level: 3, amountIn: 'required', row: raid(ANY_RAID, { mates: { min: 3 }, shared: 'together' }), like: { ids: kc('tombsOfAmascut'), strong: 3, average: 3 } },
+  { id: 'raid-mates', mix: 'raids', style: 'together', name: 'Raids together', label: 'raids with three of your team inside', labelOne: 'raid with three of your team inside', family: 'any raid', level: 3, amountIn: 'required', row: raid(ANY_RAID, { mates: { min: 3 }, shared: 'together' }), crew: 3, like: { ids: kc('tombsOfAmascut'), strong: 3, average: 3 } },
   { id: 'purple', mix: 'raids', style: 'drop', name: 'Any purple', label: 'Any raid purple', family: 'purple', level: 3, row: pool(Object.values(PURPLES).flat()) },
   { id: 'purple-each', mix: 'raids', style: 'set', name: 'Purple from every raid', label: 'A purple from every raid', family: 'purple', level: 3, row: sets(PURPLES, 'all', 1), hours: [40, 68] },
   { id: 'cox-solo-clean', mix: 'raids', style: 'clean', name: 'Solo Chambers', label: 'solo Chambers of Xeric clears without dying', labelOne: 'solo Chambers of Xeric clear without dying', family: 'chambersOfXeric', level: 4, amountIn: 'required', row: raid([{ ...COX, party: { op: 'eq', n: 1 } }], { noDeaths: true }), hours: [0.6, 1.5] },
@@ -126,7 +128,7 @@ const BOSSES: Idea[] = [
   { id: 'dk-rings', mix: 'bosses', style: 'set', name: 'Dagannoth rings', label: 'All four Dagannoth King rings', family: 'dagannoth kings', level: 2, row: set(['Berserker ring', 'Archers ring', 'Seers ring', 'Warrior ring']) },
   { id: 'barrows-set', mix: 'bosses', style: 'set', name: 'Full Barrows set', label: 'A full Barrows set, any brother', family: 'barrows', level: 1, row: sets(BROTHERS, 'any'), like: { ids: kc('barrows'), strong: BARROWS_SET_CHESTS, average: BARROWS_SET_CHESTS } },
   { id: 'moons-set', mix: 'bosses', style: 'set', name: 'Full Moons set', label: 'A full Moons of Peril armour set', family: 'lunarChests', level: 1, row: sets(MOON_SETS, 'any') },
-  { id: 'boss-pet', mix: 'bosses', style: 'pet', name: 'Any boss pet', label: 'Any boss pet', family: 'boss pet', level: 2, row: pets('boss'), /* Not Skotos: it needs a dark totem first. */ hours: [4.7, 5.4] },
+  { id: 'boss-pet', mix: 'bosses', style: 'pet', name: 'Any boss pet', label: 'Any boss pet', family: 'boss pet', level: 2, row: pets('boss'), /* Somebody after any pet goes for a common one, though not all for the same one. */ hours: [35, 60] },
   { id: 'zulrah-fast', mix: 'bosses', style: 'speed', name: 'Fast Zulrah', label: 'Zulrah in under a minute', family: 'zulrah', level: 3, row: timed('Zulrah', 1), hours: [0.4, 2] },
   { id: 'zulrah-streak', mix: 'bosses', style: 'clean', name: 'Zulrah streak', label: '25 Zulrah kills in a row without dying', family: 'zulrah', level: 2, row: kill('zulrah', 25, { conditions: { v: 1, streak: {} } }), hours: [0.6, 1.8] },
   { id: 'vorkath-fast', mix: 'bosses', style: 'speed', name: 'Fast Vorkath', label: 'Vorkath in under 1:10', family: 'vorkath', level: 3, row: timed('Vorkath', 70 / 60), hours: [0.4, 2] },
@@ -138,8 +140,8 @@ const BOSSES: Idea[] = [
   { id: 'colo-fast', mix: 'bosses', style: 'speed', name: 'Fast Colosseum', label: 'Fortis Colosseum in under 25 minutes', family: 'solHeredit', level: 5, row: timed('Fortis Colosseum', 25), hours: [1.2, 6] },
   { id: 'doom-8', mix: 'bosses', style: 'clean', name: 'Delve 8 runs', label: 'Doom of Mokhaiotl runs to delve 8', labelOne: 'Doom of Mokhaiotl run to delve 8', family: 'doomOfMokhaiotl', level: 4, amountIn: 'required', row: raid([{ raid: 'doom', modes: ['normal'], depth: 8 }]), hours: [0.5, 1.5] },
   { id: 'doom-12', mix: 'bosses', style: 'clean', name: 'Delve 12', label: 'Reach delve 12 at Doom of Mokhaiotl', family: 'doomOfMokhaiotl', level: 5, row: raid([{ raid: 'doom', modes: ['normal'], depth: 12 }]), hours: [1.5, 7] },
-  { id: 'corp-team', mix: 'bosses', style: 'together', name: 'Corp as a team', label: 'Corporeal Beast kills with three of your team', labelOne: 'Corporeal Beast kill with three of your team', family: 'corporealBeast', level: 3, amountIn: 'required', row: kill('corporealBeast', 1, { coopCredit: 'per-kill', coopMinMembers: 3 }), like: { ids: kc('corporealBeast'), strong: 3, average: 3 } },
-  { id: 'nex-team', mix: 'bosses', style: 'together', name: 'Nex as a team', label: 'Nex kills with five of your team', labelOne: 'Nex kill with five of your team', family: 'nex', level: 3, amountIn: 'required', row: kill('nex', 1, { coopCredit: 'per-kill', coopMinMembers: 5 }), like: { ids: kc('nex'), strong: 5, average: 5 } },
+  { id: 'corp-team', mix: 'bosses', style: 'together', name: 'Corp as a team', label: 'Corporeal Beast kills with three of your team', labelOne: 'Corporeal Beast kill with three of your team', family: 'corporealBeast', level: 3, amountIn: 'required', row: kill('corporealBeast', 1, { coopCredit: 'per-kill', coopMinMembers: 3 }), crew: 3, like: { ids: kc('corporealBeast'), strong: 3, average: 3 } },
+  { id: 'nex-team', mix: 'bosses', style: 'together', name: 'Nex as a team', label: 'Nex kills with five of your team', labelOne: 'Nex kill with five of your team', family: 'nex', level: 3, amountIn: 'required', row: kill('nex', 1, { coopCredit: 'per-kill', coopMinMembers: 5 }), crew: 5, like: { ids: kc('nex'), strong: 5, average: 5 } },
 ];
 
 const mob = (name: string, plural: string, level: ContentLevel, iconItem: number, hidden = false): Idea => ({

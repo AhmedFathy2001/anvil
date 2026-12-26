@@ -170,7 +170,7 @@ function bossName(key: string): string {
   return CHESTS[key] ?? LONG_NAMES[key] ?? (BOSSES.find((b) => b.key === key)?.label ?? key).replace(/^The /, '');
 }
 
-type Draft = Omit<PoolTask, 'hours' | 'strong' | 'style' | 'icon' | 'region' | 'level' | 'star'> & { per: number; level: ContentLevel | null; star?: boolean; /** Leave it out unless its source has a real kill time. */ timedOnly?: boolean };
+type Draft = Omit<PoolTask, 'hours' | 'strong' | 'casual' | 'style' | 'icon' | 'region' | 'level' | 'star'> & { per: number; level: ContentLevel | null; star?: boolean; /** Leave it out unless its source has a real kill time. */ timedOnly?: boolean };
 
 function drafts(sourceOf: ReturnType<typeof quickestSourceFinder>): Draft[] {
   const out: Draft[] = [];
@@ -277,8 +277,18 @@ function styleOf(d: Pick<PoolTask, 'kind' | 'mix' | 'row'>): TaskStyle {
 const ITEM_IDS = new Map([...clogItemLabels()].map(([id, name]): [string, number] => [name.toLowerCase(), id]));
 const itemId = (name: string) => ITEM_IDS.get(name.trim().toLowerCase());
 
+/**
+ * Hours in a casual clan. The slow player's own time, but never less than the average one's, and at most
+ * four times it: past that the estimate is saying they can't, and the length already keeps it off a board.
+ */
+const casualTime = (average: number, slow: number | undefined) => Math.max(average, Math.min(average * 4, slow != null && slow > 0 ? slow : Infinity));
+/** The same for a tile that tells its own time: a feat costs them more tries than a plain grind does. */
+const CASUAL_FACTOR = { feat: 2, grind: 1.6 };
+
+const middle = (list: number[]) => [...list].sort((a, b) => a - b)[(list.length - 1) >> 1];
+
 /** The ideas (./ideas) as pool tasks, priced like the rest. `base` is what they can be "like". */
-function ideaTasks(base: readonly PoolTask[], opts: { ratesOverride?: unknown; raidRatesOverride?: unknown }): PoolTask[] {
+function ideaTasks(base: readonly PoolTask[], sourceOf: ReturnType<typeof quickestSourceFinder>, opts: { ratesOverride?: unknown; raidRatesOverride?: unknown }): PoolTask[] {
   const byId = new Map(base.map((t) => [t.id, t]));
   // Items go into the row by id: a name the importer has to look up can fail, an id can't.
   const rowOfIdea = (d: Idea): TileCsvRow => (d.row.items ? { ...d.row, items: d.row.items.map((i) => ({ ...i, id: i.id ?? itemId(i.name) })) } : d.row);
@@ -286,27 +296,51 @@ function ideaTasks(base: readonly PoolTask[], opts: { ratesOverride?: unknown; r
   const at = (d: Idea) => (d.amountIn ? 100 : 1);
   const tiles = IDEAS.map((d, i) => rowAsTile({ ...rows[i], label: d.label, ...(d.amountIn === 'stat' ? { statGoal: 100 } : d.amountIn === 'required' ? { requiredAmount: 100 } : {}) }, i + 1));
   // Only the ones without a time of their own: the big sets take the estimator half a minute.
-  const priced = new Map(analyzeEffort(tiles.filter((_, i) => !IDEAS[i].hours && !IDEAS[i].like), { pointsMode: true, ...opts }).perTile.map((t) => [t.tileId, t]));
+  const price = (list: Tile[]) => new Map(analyzeEffort(list, { pointsMode: true, ...opts }).perTile.map((t) => [t.tileId, t.hours]));
+  const priced = price(tiles.filter((_, i) => !IDEAS[i].hours && !IDEAS[i].like));
+  // "Any vestige", "any boss pet": the estimator goes to the quickest source there is, as if a whole team
+  // would camp Chaos Elemental. People hunt their own favourite, so these cost what the middle one does.
+  const bySource = new Map<number, Tile[]>();
+  IDEAS.forEach((d, i) => {
+    const items = rows[i].items ?? [];
+    if (d.hours || d.like || rows[i].requiredAmount == null || items.length < 2) return;
+    const groups = new Map<string, typeof items>();
+    for (const it of items) {
+      const src = it.id == null ? null : sourceOf(it.id);
+      if (src && !GATED_BOSSES.has(src.bossKey ?? contentId(src.name))) groups.set(src.name, [...(groups.get(src.name) ?? []), it]);
+    }
+    if (groups.size > 1) bySource.set(i, [...groups.values()].map((list, g) => rowAsTile({ ...rows[i], label: d.label, items: list }, (i + 1) * 1000 + g)));
+  });
+  const parts = price([...bySource.values()].flat());
   const out: PoolTask[] = [];
   IDEAS.forEach((d, i) => {
     let hours: [number, number] | null = null;
+    let slow: number | undefined;
+    const sources = (bySource.get(i) ?? []).flatMap((t) => { const h = parts.get(t.id); return h && h.every(Number.isFinite) ? [h] : []; });
     if (d.hours) hours = [...d.hours];
+    else if (sources.length) {
+      hours = [middle(sources.map((h) => h[0])), middle(sources.map((h) => h[1]))];
+      slow = middle(sources.map((h) => h[2]));
+    }
     else if (d.like) {
       const kin = d.like.ids.map((id) => byId.get(id));
       if (kin.every((t) => t != null)) hours = [kin.reduce((a, t) => a + t.strong, 0) * d.like.strong, kin.reduce((a, t) => a + t.hours, 0) * d.like.average];
+      if (kin.every((t) => t != null) && d.like.strong === d.like.average) slow = kin.reduce((a, t) => a + t.casual, 0) * d.like.average;
     } else {
-      const e = priced.get(i + 1)?.hours;
+      const e = priced.get(i + 1);
       if (e && Number.isFinite(e[0])) hours = [e[0] / at(d), (Number.isFinite(e[1]) ? e[1] : e[0]) / at(d)];
+      if (e) slow = e[2] / at(d);
     }
     if (!hours || !(hours[0] > 0) || rows[i].items?.some((it) => it.id == null)) return;
     const [strong, average] = hours;
-    const told = !!(d.hours || d.like);
+    const told = !!(d.hours || d.like || sources.length);
+    const factor = CASUAL_FACTOR[['clean', 'speed', 'feat'].includes(d.style) ? 'feat' : 'grind'];
     const picture = d.row.parts ? rowAsTile(d.row.parts[0], i + 1) : tiles[i];
     out.push({
       id: `idea:${d.id}`, kind: d.amountIn ? 'count' : d.row.items ? 'drop' : 'feat', mix: d.mix, style: d.style, group: d.family.startsWith('from:') ? d.family : `idea:${d.id}`, groupName: d.name, family: d.family,
-      level: d.level, hours: average, strong, icon: d.iconItem ? itemIconUrl(d.iconItem) : deriveTileIcon(picture), region: tileRegionName(autoRegion({ ...picture, label: `${d.label} ${d.name}` }).region),
+      level: d.level, hours: average, strong: Math.min(strong, average), casual: casualTime(average, slow ?? average * factor), icon: d.iconItem ? itemIconUrl(d.iconItem) : deriveTileIcon(picture), region: tileRegionName(autoRegion({ ...picture, label: `${d.label} ${d.name}` }).region),
       label: d.label, track: d.amountIn === 'stat' || d.amountIn === 'parts' ? 'hiscores' : 'plugin', star: !d.hidden,
-      ...(d.labelOne ? { labelOne: d.labelOne } : {}), ...(d.amountIn ? { amountIn: d.amountIn } : {}), ...(d.pvp ? { pvp: true } : {}),
+      ...(d.labelOne ? { labelOne: d.labelOne } : {}), ...(d.amountIn ? { amountIn: d.amountIn } : {}), ...(d.pvp ? { pvp: true } : {}), ...(d.crew ? { crew: d.crew } : {}),
       row: { ...rows[i], category: d.name, ...(told ? { effortConfig: { expectedHours: Math.max(0.1, Math.round(average * 10) / 10) } } : {}) },
     });
   });
@@ -317,7 +351,8 @@ function ideaTasks(base: readonly PoolTask[], opts: { ratesOverride?: unknown; r
 const DROP_HOURS = { min: 0.4, max: 150, starMax: 1500 };
 
 export function buildPool(opts: { ratesOverride?: unknown; raidRatesOverride?: unknown } = {}): PoolTask[] {
-  const list = drafts(quickestSourceFinder(opts.ratesOverride, opts.raidRatesOverride));
+  const sourceOf = quickestSourceFinder(opts.ratesOverride, opts.raidRatesOverride);
+  const list = drafts(sourceOf);
   // Priced at a round amount and divided back down, one estimator call for the lot.
   const at = (d: Draft) => (d.kind === 'count' ? 100 : d.kind === 'xp' ? 1000 : 1);
   const tiles = list.map((d, i) => {
@@ -346,6 +381,7 @@ export function buildPool(opts: { ratesOverride?: unknown; raidRatesOverride?: u
       style: styleOf(d),
       strong: Number.isFinite(fast) && fast > 0 ? Math.min(hours, fast / at(d)) : hours,
       star: star ?? true,
+      casual: casualTime(hours, e.hours![2] / at(d)),
       level: d.level ?? FLOOR_LEVEL[e.floor],
       hours,
       icon: deriveTileIcon(tile),
@@ -353,7 +389,7 @@ export function buildPool(opts: { ratesOverride?: unknown; raidRatesOverride?: u
       row: d.id === 'feat:awakened-set' ? { ...d.row, effortConfig: { expectedHours: Math.round(hours * 10) / 10 } } : d.row,
     });
   });
-  return [...out, ...ideaTasks(out, opts)];
+  return [...out, ...ideaTasks(out, sourceOf, opts)];
 }
 
 /** What a tile tracks beyond items and hiscores: the raids it names, or "any elite diary". */
@@ -410,7 +446,7 @@ export function ownTasks(
     // A task about one thing joins that thing's family. "Any boss pet" covers dozens and is its own.
     const family = covers.length === 1 ? covers[0] : `own:${t.id}`;
     out.push({
-      id: `own:${t.id}`, kind: 'own', style: 'feat', strong: Number.isFinite(e.hours![0]) ? Math.min(hours, e.hours![0]) : hours, mix: kin?.mix ?? 'bosses', group: family, groupName: t.label, family, level: (covers.length === 1 && kin?.level) || FLOOR_LEVEL[e.floor],
+      id: `own:${t.id}`, kind: 'own', style: 'feat', strong: Number.isFinite(e.hours![0]) ? Math.min(hours, e.hours![0]) : hours, casual: casualTime(hours, e.hours![2]), mix: kin?.mix ?? 'bosses', group: family, groupName: t.label, family, level: (covers.length === 1 && kin?.level) || FLOOR_LEVEL[e.floor],
       hours, icon: deriveTileIcon(tiles[i]), region: tileRegionName(autoRegion(tiles[i]).region), label: t.label,
       track: tiles[i].trackedStat ? 'hiscores' : tiles[i].tileType === 'standard' ? 'screenshot' : 'plugin', star: true, row: rows[i],
     });

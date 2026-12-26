@@ -14,6 +14,7 @@ import { isPlaceholderTile } from '@/lib/placeholderTile';
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import { listLibrary } from '@/lib/tileLibrary';
+import { clanHabits } from './habits';
 import { buildPool, familiesOf, ownTasks } from './pool';
 import type { GeneratorData } from './types';
 
@@ -29,7 +30,9 @@ export async function generatorData(event: EventRow, clanId: number): Promise<Ge
   const { opts } = await effortOptionsFor(event, clanId, board);
   const rates = { ratesOverride: opts.ratesOverride, raidRatesOverride: opts.raidRatesOverride };
   const pool = buildPool(rates);
-  const own = ownTasks(await listLibrary(clanId), pool, rates);
+  // A preset, never worth failing the generator over.
+  const [library, habits] = await Promise.all([listLibrary(clanId), clanHabits(clanId).catch(() => null)]);
+  const own = ownTasks(library, pool, rates);
 
   const hours = new Map(analyzeEffort(board, opts).perTile.map((t) => [t.tileId, t.hours?.[1] ?? null]));
   const families = (t: (typeof rows)[number]) => [...new Set([t, ...rows.filter((p) => p.parentTileId === t.id)].flatMap((x) => familiesOf(x, pool)))];
@@ -62,6 +65,7 @@ export async function generatorData(event: EventRow, clanId: number): Promise<Ge
     room: blanks + (grows ? Math.max(0, limit - rows.length) : 0),
     days: opts.eventDays ?? null,
     teamSize: opts.teamSize ?? null,
+    habits,
     ownWithoutTime: own.withoutTime,
   };
 }

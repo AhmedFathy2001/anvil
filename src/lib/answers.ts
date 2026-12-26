@@ -133,7 +133,7 @@ export const BINGO_GENERATOR = {
   sections: [
     {
       heading: 'How it keeps a board fair',
-      body: 'Every task has a time, worked out from kill times and drop rates, for an average player or, on a Hard board, a strong one. The generator fills the board to the hours your team has, so each row and each column is about the same amount of play, and it avoids putting the same boss or skill on twice. Drops are averages: somebody will get theirs on the first kill.',
+      body: 'Every task has a time, worked out from kill times and drop rates, at the pace of a casual, regular or sweaty clan, banking and breaks included. The generator fills the board to the hours your team has, so each row and each column is about the same amount of play, and it avoids putting the same boss or skill on twice. Drops are averages: somebody will get theirs on the first kill.',
     },
     {
       heading: 'What can be on it',

@@ -6,11 +6,11 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import Input from '@/components/Input';
 import NumberInput from '@/components/NumberInput';
-import { amountsOf, DIFFICULTIES, hoursText, maxAmount, pointsOf, titleOf, TRACK_TEXT, type Difficulty } from '@/lib/boardGen/deal';
-import { budgetHours, capHours, dealFor, gridLines, lineHours, MAX_TEAM, MUCH, MUCHES, searchTasks, swapsFor, type BoardSettings, type Much, type Slot } from '@/lib/boardGen/board';
+import { amountsOf, DIFFICULTIES, hoursText, maxAmount, PACES, pointsOf, titleOf, TRACK_TEXT, type Difficulty } from '@/lib/boardGen/deal';
+import { activePlayers, budgetHours, capHours, dealFor, gridLines, lineHours, MAX_TEAM, MUCH, MUCHES, searchTasks, swapsFor, type BoardSettings, type Much, type Slot } from '@/lib/boardGen/board';
 import { bigOne, KINDS, listGroups, type BoardKind } from '@/lib/boardGen/kinds';
 import { applyTheme, themeOf, THEMES } from '@/lib/boardGen/themes';
-import { MIX_NAMES, MIXES, STYLE_NAMES, type DealtTile, type Mix, type PoolTask } from '@/lib/boardGen/types';
+import { MIX_NAMES, MIXES, STYLE_NAMES, type ClanHabits, type DealtTile, type Mix, type Pace, type PoolTask } from '@/lib/boardGen/types';
 import { cn } from '@/lib/utils';
 import { btn, Facts, Field, LevelTag, link, Pic, Seg } from './parts';
 
@@ -66,7 +66,7 @@ export function TilePanel({ index, slots, pool, settings, pointsMode = false, on
       <Heading
         icon={tile.task.icon}
         title={titleOf(tile)}
-        sub={`${pointsMode ? `${pointsOf(tile)} points, about` : 'About'} ${hoursText(tile.hours)} for ${settings.difficulty === 'hard' ? 'a strong player' : 'an average player'}. ${TRACK_TEXT[tile.task.track]}.`}
+        sub={`${pointsMode ? `${pointsOf(tile)} points, about` : 'About'} ${hoursText(tile.hours)} at ${PACE_WORDS[settings.pace]} pace. ${TRACK_TEXT[tile.task.track]}.`}
         tag={<LevelTag level={tile.task.level} />}
       />
       <div className="flex flex-wrap gap-2">
@@ -113,9 +113,10 @@ function AmountBox({ tile, onAmount }: { tile: DealtTile; onAmount: (n: number) 
   );
 }
 
-const TEAMS = [5, 10, 20, 40];
+const PACE_WORDS: Record<Pace, string> = { casual: 'a casual', regular: 'a regular', sweaty: 'a sweaty' };
+const TEAMS = [3, 5, 10, 20, 40];
 
-/** Two separate questions, how hard and how much, and the team they are for. */
+/** Who it is for (the team's size, how sweaty the clan is), then how hard and how much. */
 export function Demands({ settings, onChange, team = true }: { settings: BoardSettings; onChange: (patch: Partial<BoardSettings>) => void; /** Ask for the team's size. Off once the event knows it. */ team?: boolean }) {
   return (
     <>
@@ -124,6 +125,9 @@ export function Demands({ settings, onChange, team = true }: { settings: BoardSe
           <Seg label="Players on a team" value={settings.team} options={[...new Set([...TEAMS, settings.team])].filter((n) => n <= MAX_TEAM).sort((a, b) => a - b).map((n) => [n, String(n)] as const)} onChange={(n) => onChange({ team: n })} />
         </Field>
       )}
+      <Field label="How sweaty your clan is">
+        <Seg<Pace> label="How sweaty your clan is" value={settings.pace} options={PACES.map((p) => [p.key, p.name] as const)} onChange={(pace) => onChange({ pace })} />
+      </Field>
       <Field label="How hard the content is">
         <Seg<Difficulty> label="How hard the content is" value={settings.difficulty} options={DIFFICULTIES.map((d) => [d.key, d.name] as const)} onChange={(difficulty) => onChange({ difficulty })} />
       </Field>
@@ -136,8 +140,15 @@ export function Demands({ settings, onChange, team = true }: { settings: BoardSe
 
 const A_DAY: Record<Much, string> = { light: 'half an hour', steady: 'an hour', grindy: '2 hours', massive: '4 hours' };
 /** What the two choices add up to, in words. */
-export const demandText = (s: BoardSettings) =>
-  `${DIFFICULTIES.find((d) => d.key === s.difficulty)!.text} ${MUCH[s.much].name} is about ${A_DAY[s.much]} a day each, so ${Math.round(budgetHours(s)).toLocaleString('en')} hours for a team of ${s.team} over ${s.days} days.`;
+export function demandText(s: BoardSettings): string {
+  const playing = activePlayers(s);
+  const who = playing < s.team ? `counting on about ${playing} of ${s.team} to keep playing` : `for a team of ${s.team}`;
+  return `${PACES.find((p) => p.key === s.pace)!.text} ${DIFFICULTIES.find((d) => d.key === s.difficulty)!.text} ${MUCH[s.much].name} is about ${A_DAY[s.much]} a day each, so ${Math.round(budgetHours(s)).toLocaleString('en')} hours over ${s.days} days, ${who}.`;
+}
+
+/** Where a clan's own event starts from, and why. */
+export const habitText = (h: ClanHabits, s: Pick<BoardSettings, 'pace' | 'much'>) =>
+  h.pace === s.pace && h.much === s.much ? `Set to ${PACES.find((p) => p.key === h.pace)!.name} and ${MUCH[h.much].name} from how ${h.players} of your members have played these four weeks.` : null;
 
 /** What the host insists on: anything in the pool, at any amount. The rest is dealt around it. */
 export function MustHave({ slots, pool, settings, onAdd, onReplace, onRemove }: {
@@ -365,6 +376,7 @@ export function BoardFacts({ grid, pointsMode = false, slots, settings, noun }: 
   if (!known.length) return null;
   const total = known.reduce((a, t) => a + t.hours, 0);
   const { days, team } = settings;
+  const playing = activePlayers(settings);
   const longest = known.reduce((a, t) => (t.hours > a.hours ? t : a));
   const dealt = slots.flatMap((s) => (s.kind === 'dealt' ? [s.tile] : []));
   const styles = new Map<string, number>();
@@ -377,7 +389,7 @@ export function BoardFacts({ grid, pointsMode = false, slots, settings, noun }: 
         title={grid ? 'This board' : 'This list'}
         rows={[
           ['All of it', `${Math.round(total).toLocaleString('en')} hours of play`],
-          [`A team of ${team}`, `${hoursText(total / team / days)} a day each`],
+          [playing < team ? `${playing} of ${team} playing` : `A team of ${team}`, `${hoursText(total / playing / days)} a day each`],
           ...(sums.length ? [['Shortest and longest line', `${hoursText(Math.min(...sums))} and ${hoursText(Math.max(...sums))}`] as [string, string]] : []),
           [`Longest ${noun}`, `${longest.title}, ${hoursText(longest.hours)}`],
           ...(pointsMode ? [['Points', dealt.reduce((a, t) => a + pointsOf(t), 0).toLocaleString('en')] as [string, string]] : []),

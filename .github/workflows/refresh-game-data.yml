@@ -20,7 +20,7 @@ name: Refresh game data
 # few years), not a wiki fetch. Quests aren't here either — there is no quest catalogue yet; that
 # needs building before it can be refreshed.
 #
-# Efficiency/rate tables (src/data/hourRates.json, activityRates.json) are wiki-sourced too: kills per
+# Efficiency rates (src/data/hourRates.json) are wiki-sourced too: kills per
 # hour from the money-making guides, XP per hour from the skill training guides. They are rebuilt daily
 # by `data:rates` and fail-soft: a wiki outage or an empty table keeps the previous values for that
 # boss/skill rather than failing the job or shipping a blank table.
