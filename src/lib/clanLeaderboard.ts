@@ -25,9 +25,10 @@ import { db } from '@/db';
 import { accounts, clanMemberships, clans, memberDailyStats, settings } from '@/db/schema';
 import { ownerNotBanned } from '@/lib/bannedPeople';
 import { notErasedStandIn } from '@/lib/erasedCharacters';
-import { isClanListed, listedClanWhere, showcaseJoinOn } from '@/lib/clanListing';
+import { isClanListed, listedClanWhere, PUBLIC_SHOWCASE_KEY, showcaseJoinOn } from '@/lib/clanListing';
 import { slugIn } from '@/lib/clanSlugLookup';
 import { apexDomain } from '@/lib/clanContext';
+import { HISCORES_MEMBERS_KEY } from '@/lib/hiscoresMembers';
 
 export type LeaderboardWindow = '7d' | '30d' | 'all';
 
@@ -180,6 +181,32 @@ function modeWhere(mode: PlayerMode) {
   }
 }
 
+/**
+ * Who the Hall of Records ranks: everyone on Anvil, plus roster names nobody has claimed, whose XP we
+ * read from the official hiscores. An unclaimed name is ranked only through a live member seat in a
+ * verified clan that is publicly listed and reads those names, and never once they asked to be left
+ * out. The one public place that names them (lib/hiscoresMembers "Mostly not public").
+ *
+ * Written against the plain `accounts` table, in SQL, so the list and "You are #N" count the same people.
+ */
+const rankedInHall = sql`("accounts"."claimed_at" is not null or ("accounts"."hiscores_opt_out_at" is null and exists (
+  select 1
+    from clan_memberships hall_seat
+    join clans hall_clan on hall_clan.id = hall_seat.clan_id
+    left join settings hall_show on hall_show.clan_id = hall_clan.id and hall_show.key = ${PUBLIC_SHOWCASE_KEY}
+    left join settings hall_read on hall_read.clan_id = hall_clan.id and hall_read.key = ${HISCORES_MEMBERS_KEY}
+   where hall_seat.account_id = "accounts"."id"
+     and hall_seat.kind = 'member'
+     and hall_seat.left_at is null
+     and hall_clan.kind = 'clan'
+     and hall_clan.status = 'active'
+     and not hall_clan.platform_hidden
+     and hall_clan.visibility = 'public'
+     and hall_clan.ingame_name_verified_at is not null
+     and hall_show.value is distinct from 'off'
+     and coalesce(nullif(hall_read.value, ''), 'true') in ('true', '1')
+)))`;
+
 export interface LeaderboardPlayer {
   accountId: number;
   rsn: string;
@@ -188,16 +215,16 @@ export interface LeaderboardPlayer {
   clanName: string | null;
   clanSlug: string | null;
   xpGained: number;
+  /** Somebody claimed it. False = a roster name read from the hiscores: no page to link to. */
+  onAnvil: boolean;
 }
 
 /**
  * The players behind the clans.
  *
- * Only SHARED accounts appear by name. The apex holds no seats, so lib/accountVisibility's rule
- * reduces to sharing here, and a cross-clan table is not a way around a privacy setting: someone who
- * has published nothing contributes to their clan's total without being listed themselves.
- */
-/**
+ * `everyone` is the Hall of Records: roster names not on Anvil too (rankedInHall), and only those who
+ * gained something. Without it, characters on Anvil only: the plugin's Look up opens a card per row.
+ *
  * The cross-clan player table, optionally narrowed to one clan.
  *
  * `clanSlug` narrows rather than re-scopes — kept for callers that want one clan's slice, though the
@@ -213,6 +240,7 @@ export async function topPlayers(
   clanSlug?: string | null,
   offset = 0,
   mode: PlayerMode = 'all',
+  everyone = false,
 ): Promise<LeaderboardPlayer[]> {
   const since = sinceFor(window);
 
@@ -222,6 +250,7 @@ export async function topPlayers(
       accountId: accounts.id,
       rsn: accounts.rsn,
       accountType: accounts.accountType,
+      claimedAt: accounts.claimedAt,
       clanName: clans.name,
       clanSlug: clans.slug,
       // Read alongside the name so the row can be stripped below. Every character is on this table,
@@ -249,15 +278,15 @@ export async function topPlayers(
         ownerNotBanned,
         // An erased person's leftover character has no page to link to (lib/erasedCharacters).
         notErasedStandIn,
-        // On Anvil only: a roster name read from the hiscores is its clan's to see (lib/hiscoresMembers).
-        isNotNull(accounts.claimedAt),
+        everyone ? rankedInHall : isNotNull(accounts.claimedAt),
         since ? gte(memberDailyStats.day, since) : sql`true`,
         // Only a clan has members to rank; a same-slug space must not pull its namesake's rows in.
         clanSlug ? slugIn(clanSlug, 'clan') : sql`true`,
         modeWhere(mode),
       ),
     )
-    .groupBy(accounts.id, accounts.rsn, accounts.accountType, clans.name, clans.slug, clans.status, clans.visibility, clans.platformHidden, settings.value)
+    .groupBy(accounts.id, accounts.rsn, accounts.accountType, accounts.claimedAt, clans.name, clans.slug, clans.status, clans.visibility, clans.platformHidden, settings.value)
+    .having(everyone ? sql`coalesce(sum(${memberDailyStats.xpGained}), 0) > 0` : undefined)
     // A STABLE SECOND KEY, because paging without one is how a row appears on two pages and another
     // on neither. Equal totals are common at the quiet end of a long table — every account with no
     // gains in the window sums to the same zero — and Postgres is free to order those differently
@@ -280,6 +309,7 @@ export async function topPlayers(
       clanName: listed ? r.clanName : null,
       clanSlug: listed ? r.clanSlug : null,
       xpGained: Number(r.xpGained ?? 0),
+      onAnvil: r.claimedAt != null,
     };
   });
 }
@@ -319,7 +349,7 @@ export interface PlayerStanding {
  * would place a person somewhere no row exists. Somebody who wants their alt counted separately
  * already has it counted separately.
  *
- * A platform-banned owner's characters do not rank, the same filter `topPlayers` applies.
+ * Counted among the people the Hall of Records lists: the same filters as `topPlayers` with `everyone`.
  */
 export async function standingFor(
   accountIds: number[],
@@ -360,9 +390,8 @@ export async function standingFor(
     with totals as (
       select d.account_id, coalesce(sum(d.xp_gained), 0) as gained
         from member_daily_stats d
-        -- On Anvil only, as the table itself (topPlayers): a name nobody claimed does not rank here.
-        join accounts a on a.id = d.account_id and a.claimed_at is not null
-       where true ${sinceClause}
+        join accounts on accounts.id = d.account_id
+       where ${ownerNotBanned} and ${notErasedStandIn} and ${rankedInHall} ${sinceClause}
        group by d.account_id
     )
     select

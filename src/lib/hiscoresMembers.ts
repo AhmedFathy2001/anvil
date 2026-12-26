@@ -11,8 +11,10 @@
 //   How often   Active names and busier clans first; a quiet name is read once a week at most.
 //               Spread over the sweep's shared budget, behind every competition read.
 //   Keep        The latest reading plus one point a week (`thinToWeekly`).
-//   Not public  Seen inside their own clan only: no page, search result, leaderboard row or card
-//               until they join (lib/clanInsider, lib/apexProfiles, /api/players/search).
+//   Mostly not public  Seen inside their own clan only: no page, search result or card until they
+//               join (lib/clanInsider, lib/apexProfiles, /api/players/search). One exception: the
+//               Hall of Records ranks them by XP gained when their clan is verified and publicly
+//               listed (lib/clanLeaderboard rankedInHall).
 //   Off switch  A clan can turn it off (HISCORES_MEMBERS_KEY). A person can ask to be left out
 //               (accounts.hiscores_opt_out_at) and their readings are dropped.
 //   Leaving     Off the roster read means the readings stop, and they are deleted 30 days after the

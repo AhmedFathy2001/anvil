@@ -54,8 +54,8 @@ const RULES: [string, string][] = [
   ['Who', 'Only names Anvil already knows: your roster from the plugin’s roster read, event entrants and names people looked up. Nobody is crawled.'],
   ['How often', 'Active names and busier clans first. A quiet name is read once a week at most.'],
   ['What we keep', 'The latest reading plus one point a week, so their history starts on the first reading.'],
-  ['Not public', 'Only your clan sees them. No page, search result or link preview until they join.'],
-  ['Off switch', 'Your clan can turn this off in Admin under Integrations. Staff can leave a person out on request, and their readings are dropped.'],
+  ['Who sees them', 'Your clan sees all of it. If your clan is publicly listed, the Hall of Records also ranks them by XP gained, with their account type and clan. They get no page, search result or link preview until they join.'],
+  ['Off switch', 'Your clan can turn this off in Admin under Integrations. Staff can leave a person out on request: their readings are dropped and they come off the Hall of Records.'],
   ['Leaving the clan', 'Once the roster read no longer lists them, the readings stop and are deleted after 30 days.'],
   ['Competitions', 'Their readings count in Skill and Boss of the Week while your clan allows it, marked as hiscores. Bingo tiles still need the plugin.'],
 ];
