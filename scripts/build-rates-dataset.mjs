@@ -541,26 +541,16 @@ async function main() {
     },
   };
 
-  // Skills at an efficient pace too (src/data/efficientSkillRates.json): rates by XP reached, standing
-  // over the training guides' bands, with the skills that take no time of their own and the XP one
-  // skill hands another. The source stays the wiki page the guide bands named.
-  const efficientSkills = readJson(resolve(ROOT, 'src/data/efficientSkillRates.json')) ?? {};
-  const xpForLevel = (level) => {
-    let points = 0;
-    for (let n = 1; n < level; n++) points += Math.floor(n + 300 * Math.pow(2, n / 7));
-    return Math.floor(points / 4);
-  };
-  const levelAt = (xp) => {
-    let level = 1;
-    for (let l = 2; l <= 99; l++) if (xp >= xpForLevel(l)) level = l;
-    return level;
-  };
+  // Skills on our own pace too (src/data/ownSkillRates.json), standing over the training guides' bands.
+  // The source stays the wiki page the guide bands named.
+  const ownSkills = readJson(resolve(ROOT, 'src/data/ownSkillRates.json')) ?? {};
   for (const kind of ['main', 'ironman']) {
-    for (const [skill, methods] of Object.entries(efficientSkills.methods?.[kind] ?? {})) {
+    for (const [skill, { bands }] of Object.entries(ownSkills.skills?.[kind] ?? {})) {
       const source = (skills[kind][skill] ?? skills.main[skill] ?? []).find((b) => b.source)?.source ?? null;
-      skills[kind][skill] = methods.map(([fromXp, xpPerHour]) => ({ fromLevel: levelAt(fromXp), fromXp, xpPerHour, source, estimated: !source, pace: 'efficient' }));
+      skills[kind][skill] = bands.map(([fromLevel, xpPerHour]) => ({ fromLevel, xpPerHour, source, estimated: !source, pace: 'efficient' }));
     }
   }
+  const zeroTime = ownSkills.zeroTime ?? [];
 
   const out = {
     version: SCHEMA_VERSION,
@@ -569,8 +559,7 @@ async function main() {
     gaps,
     skills,
     bosses,
-    zeroTime: efficientSkills.zeroTime ?? {},
-    bonuses: efficientSkills.bonuses ?? {},
+    zeroTime: { main: zeroTime, ironman: zeroTime },
   };
   writeDataset(HOUR_RATES_PATH, out, hourPrev);
 
