@@ -25,8 +25,13 @@ test('S3_DELETE_OWN_PREFIX_ONLY keeps deletes inside the site’s own folder', a
   assert.deepEqual(gone, ['DELETE /b/beta/c/x/b.webp']);
 
   gone.length = 0;
+  await del(['https://media.example/beta/.\t./live/a.webp', 'https://media.example/beta/%2e%2e/live/a.webp', 'https://media.example/beta/.%09./live/a.webp']);
+  assert.deepEqual(gone, [], 'no climbing out, tabs and encoding included');
+
   delete process.env.S3_DELETE_OWN_PREFIX_ONLY;
   await del(urls);
   assert.equal(gone.length, 3, 'without the switch every file of ours can go');
+  await del(['https://media.example/.\t./other-bucket/a.webp']);
+  assert.equal(gone.length, 3, 'never another bucket');
   server.close();
 });

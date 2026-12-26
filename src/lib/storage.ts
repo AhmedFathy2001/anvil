@@ -175,6 +175,8 @@ function s3KeyFromUrl(cfg: S3Config, url: string): string | null {
   } catch {
     return null;
   }
+  // eslint-disable-next-line no-control-regex -- URL parsing drops tabs and newlines, so `.<tab>.` climbs too
+  if (/[\x00-\x1f\x7f]/.test(key + decoded)) return null;
   if (decoded.split(/[\\/]/).some((seg) => seg === '..' || seg === '.') || decoded.startsWith('/')) return null;
   return key;
 }
@@ -188,9 +190,13 @@ async function s3Del(urls: string[]): Promise<void> {
       // S3_DELETE_OWN_PREFIX_ONLY=1 is for a test site running on a copy of another site's data in the
       // same bucket: it holds that site's URLs and must never delete the originals. Off elsewhere, since a
       // live site also owns files from before its current prefix.
-      if (process.env.S3_DELETE_OWN_PREFIX_ONLY === '1' && !(cfg.keyPrefix && key.startsWith(`${cfg.keyPrefix}/`))) return;
-      const target = `${cfg.endpoint}/${cfg.bucket}/${key}`;
-      await cfg.client.fetch(target, { method: 'DELETE' }).catch(() => {});
+      const ownOnly = process.env.S3_DELETE_OWN_PREFIX_ONLY === '1';
+      if (ownOnly && !cfg.keyPrefix) return;
+      const folder = `${cfg.endpoint}/${cfg.bucket}/${ownOnly ? `${cfg.keyPrefix}/` : ''}`;
+      // Judged on the parsed address, the one the request goes to: parsing resolves dots and drops tabs.
+      const target = new URL(`${cfg.endpoint}/${cfg.bucket}/${key}`);
+      if (!target.href.startsWith(new URL(folder).href)) return;
+      await cfg.client.fetch(target.href, { method: 'DELETE' }).catch(() => {});
     }),
   );
 }
