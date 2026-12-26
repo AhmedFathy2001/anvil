@@ -7,9 +7,9 @@ import type { DealtTile, PoolTask } from './types';
 
 export type Difficulty = 'easy' | 'mid' | 'hard';
 export const DIFFICULTIES: { key: Difficulty; name: string; text: string }[] = [
-  { key: 'easy', name: 'Relaxed', text: 'Shorter goals that most players can do.' },
-  { key: 'mid', name: 'Mixed', text: 'Mostly steady goals, a few long ones for the grinders.' },
-  { key: 'hard', name: 'Hard', text: 'Long grinds, rare drops and the hardest fights, for experienced clans.' },
+  { key: 'easy', name: 'Relaxed', text: 'Things most players can do.' },
+  { key: 'mid', name: 'Mixed', text: 'Something for everybody, with a few for your best players.' },
+  { key: 'hard', name: 'Hard', text: 'Raids, the toughest bosses and clean, fast runs. Times are for a strong player in good gear.' },
 ];
 
 /** The same seed deals the same board. */
@@ -28,9 +28,9 @@ export function shuffled<T>(list: readonly T[], rand: () => number): T[] {
   return list.map((x): [number, T] => [rand(), x]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
 }
 
-const COUNTS = [1, 2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000];
+const COUNTS = [1, 2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000];
 /** In thousands of XP. */
-const XP = [50, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 5000, 7500, 10000, 15000, 20000];
+const XP = [50, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 5000, 7500, 10000, 15000, 20000, 30000, 50000, 75000, 100000, 200000];
 
 /** The round amounts a task can ask for, smallest first. One entry for things done once. */
 export function amountsOf(task: PoolTask): readonly number[] {
@@ -40,11 +40,14 @@ export function amountsOf(task: PoolTask): readonly number[] {
   return task.hours >= 0.15 ? COUNTS : COUNTS.filter((n) => n >= 5);
 }
 
-export function deal(task: PoolTask, n = 1): DealtTile {
-  return { task, n, hours: task.hours * n };
+/** The most a host can ask for by typing it: 100,000 of something, or 2B XP. */
+export const maxAmount = (task: PoolTask) => (task.kind === 'xp' ? 2_000_000 : task.kind === 'count' ? 100_000 : 1);
+
+export function deal(task: PoolTask, n = 1, strong = false): DealtTile {
+  return { task, n, hours: (strong ? task.strong : task.hours) * n };
 }
 
-const xpText = (k: number) => (k >= 1000 ? `${k / 1000}M` : `${k}k`);
+const xpText = (k: number) => (k >= 1000 ? `${(k / 1000).toLocaleString('en')}M` : `${k}k`);
 
 export function amountText(task: PoolTask, n: number): string {
   return task.kind === 'xp' ? `${xpText(n)} XP` : n.toLocaleString('en');
@@ -52,17 +55,28 @@ export function amountText(task: PoolTask, n: number): string {
 
 export function titleOf({ task, n }: Pick<DealtTile, 'task' | 'n'>): string {
   if (task.kind === 'xp') return `${xpText(n)} ${task.label} XP`;
+  if (task.amountIn === 'gp') return `${n.toLocaleString('en')}M of ${task.label}`;
   if (task.kind === 'count') return `${n.toLocaleString('en')} ${n === 1 ? (task.labelOne ?? task.label) : task.label}`;
   return task.label;
 }
 
 /** A clan's own task keeps the points the clan gave it. */
-export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || levelPoints(t.hours, t.task.level);
+export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || levelPoints(t.task.hours * t.n, t.task.level);
 
 /** The row the tile importer stores. `points` only on a board that scores them. */
 export function rowOf(t: DealtTile, points: number | null): TileCsvRow {
-  const goal = t.task.kind === 'count' ? { statGoal: t.n } : t.task.kind === 'xp' ? { statGoal: t.n * 1000 } : {};
-  return { ...t.task.row, ...goal, label: titleOf(t), ...(points != null ? { points } : {}) };
+  const { row, kind, amountIn = 'stat' } = t.task;
+  const goal: TileCsvRow = {};
+  if (kind === 'xp') goal.statGoal = t.n * 1000;
+  if (kind === 'count') {
+    if (amountIn === 'stat') goal.statGoal = t.n;
+    if (amountIn === 'required') goal.requiredAmount = t.n;
+    if (amountIn === 'gp') goal.requiredAmount = t.n * 1_000_000;
+    if (amountIn === 'parts') goal.parts = row.parts?.map((p) => ({ ...p, label: `${t.n.toLocaleString('en')} ${p.label}`, statGoal: t.n }));
+    // A time Anvil can't work out travels with the tile, so the balance check agrees with the generator.
+    if (row.effortConfig?.expectedHours) goal.effortConfig = { ...row.effortConfig, expectedHours: Math.max(0.1, Math.round(t.task.hours * t.n * 10) / 10) };
+  }
+  return { ...row, ...goal, label: titleOf(t), ...(points != null ? { points } : {}) };
 }
 
 export function hoursText(h: number): string {

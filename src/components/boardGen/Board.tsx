@@ -4,11 +4,20 @@
 // public page. The grid, one tile's panel, the mix switches and the facts beside it.
 
 import { useState, type ReactNode } from 'react';
-import { amountsOf, deal, hoursText, pointsOf, titleOf, TRACK_TEXT } from '@/lib/boardGen/deal';
-import { gridLines, lineHours, maxHours, swapsFor, type BoardSettings, type Slot } from '@/lib/boardGen/board';
-import { MIX_NAMES, MIXES, type DealtTile, type Mix, type PoolTask } from '@/lib/boardGen/types';
+import Input from '@/components/Input';
+import NumberInput from '@/components/NumberInput';
+import { amountsOf, DIFFICULTIES, hoursText, maxAmount, pointsOf, titleOf, TRACK_TEXT, type Difficulty } from '@/lib/boardGen/deal';
+import { budgetHours, capHours, dealFor, gridLines, lineHours, MAX_TEAM, MUCH, MUCHES, searchTasks, swapsFor, type BoardSettings, type Much, type Slot } from '@/lib/boardGen/board';
+import { MIX_NAMES, MIXES, STYLE_NAMES, type DealtTile, type Mix, type PoolTask } from '@/lib/boardGen/types';
 import { cn } from '@/lib/utils';
-import { btn, Facts, LevelTag, link, Pic } from './parts';
+import { btn, Facts, Field, LevelTag, link, Pic, Seg } from './parts';
+
+/** The next round amount up or down from any amount, or null at the end. */
+function stepped(tile: DealtTile, by: 1 | -1): number | null {
+  const all = amountsOf(tile.task);
+  return (by > 0 ? all.find((n) => n > tile.n) : [...all].reverse().find((n) => n < tile.n)) ?? null;
+}
+const hasAmount = (task: PoolTask) => task.kind === 'count' || task.kind === 'xp';
 
 function Heading({ icon, title, sub, tag }: { icon: string | null; title: string; sub: string; tag?: ReactNode }) {
   return (
@@ -23,13 +32,12 @@ function Heading({ icon, title, sub, tag }: { icon: string | null; title: string
   );
 }
 
-/** One square's panel: shorter or longer, lock, leave out, or swap it for something about as long. */
-export function TilePanel({ index, slots, pool, settings, seed, pointsMode = false, onReplace, onLeaveOut, onClose }: {
+/** One square's panel: less, more or an amount of your own, lock, leave out, or swap it for something just as hard. */
+export function TilePanel({ index, slots, pool, settings, pointsMode = false, onReplace, onLeaveOut, onClose }: {
   index: number;
   slots: Slot[];
   pool: readonly PoolTask[];
   settings: BoardSettings;
-  seed: number;
   pointsMode?: boolean;
   onReplace: (slot: Slot) => void;
   onLeaveOut: (tile: DealtTile) => void;
@@ -48,39 +56,142 @@ export function TilePanel({ index, slots, pool, settings, seed, pointsMode = fal
     );
   }
   const { tile, lock } = slot;
-  const sizes = amountsOf(tile.task).map((n) => deal(tile.task, n)).filter((t) => t.hours <= maxHours(settings.days));
-  const at = sizes.findIndex((t) => t.n === tile.n);
-  const swaps = swapsFor(tile, slots, pool, settings, seed + index * 97 + more);
+  const [less, up] = [stepped(tile, -1), stepped(tile, 1)];
+  const toAmount = (n: number) => onReplace({ ...slot, tile: dealFor(tile.task, n, settings) });
+  const swaps = swapsFor(tile, slots, pool, settings, more);
   return (
     <div>
       <Heading
         icon={tile.task.icon}
         title={titleOf(tile)}
-        sub={`${pointsMode ? `${pointsOf(tile)} points, about` : 'About'} ${hoursText(tile.hours)}. ${TRACK_TEXT[tile.task.track]}.`}
+        sub={`${pointsMode ? `${pointsOf(tile)} points, about` : 'About'} ${hoursText(tile.hours)} for ${settings.difficulty === 'hard' ? 'a strong player' : 'an average player'}. ${TRACK_TEXT[tile.task.track]}.`}
         tag={<LevelTag level={tile.task.level} />}
       />
       <div className="flex flex-wrap gap-2">
-        {sizes.length > 1 && (
+        {hasAmount(tile.task) && (
           <>
-            <button type="button" disabled={at <= 0} onClick={() => onReplace({ ...slot, tile: sizes[at - 1] })} className={btn}>Less</button>
-            <button type="button" disabled={at < 0 || at >= sizes.length - 1} onClick={() => onReplace({ ...slot, tile: sizes[at + 1] })} className={btn}>More</button>
+            <button type="button" disabled={less == null} onClick={() => less != null && toAmount(less)} className={btn}>Less</button>
+            <button type="button" disabled={up == null} onClick={() => up != null && toAmount(up)} className={btn}>More</button>
           </>
         )}
-        <button type="button" onClick={() => onReplace({ ...slot, lock: !lock })} className={btn}>{lock ? 'Unlock' : 'Lock it in'}</button>
+        <button type="button" onClick={() => onReplace({ ...slot, lock: !lock, pick: false })} className={btn}>{lock ? 'Unlock' : 'Lock it in'}</button>
         <button type="button" onClick={() => onLeaveOut(tile)} className={btn}>Leave it out</button>
       </div>
-      <p className="mb-1 mt-4 text-xs text-text-muted">Swap for something about as long</p>
+      {hasAmount(tile.task) && <AmountBox key={tile.n} tile={tile} onAmount={toAmount} />}
+      <p className="mb-1 mt-4 text-xs text-text-muted">Swap for something just as hard</p>
       {swaps.map((t) => (
         <button key={t.task.id} type="button" onClick={() => onReplace({ kind: 'dealt', tile: t, lock })} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2 text-left text-sm hover:bg-card-bg-hover">
           <Pic src={t.task.icon} size={28} />
           <span className="min-w-0 flex-1">{titleOf(t)}</span>
-          <span className="text-xs text-text-muted">{hoursText(t.hours)}</span>
+          <span className="whitespace-nowrap text-xs text-text-muted">{hoursText(t.hours)}</span>
         </button>
       ))}
-      {!swaps.length && <p className="text-sm text-text-muted">Nothing else fits. Turn on more of the mix.</p>}
+      {!swaps.length && <p className="text-sm text-text-muted">Nothing else is as hard and as long. Turn on more kinds, or change the amount.</p>}
       <div className="mt-2 flex gap-4">
-        {swaps.length > 0 && <button type="button" onClick={() => setMore(more + 1)} className={link}>Show others</button>}
+        {swaps.length > 3 && <button type="button" onClick={() => setMore(more + 1)} className={link}>Show others</button>}
         <button type="button" onClick={onClose} className={link}>Close</button>
+      </div>
+    </div>
+  );
+}
+
+/** Any amount at all, typed. Takes effect on Set, so half a number never lands on the board. */
+function AmountBox({ tile, onAmount }: { tile: DealtTile; onAmount: (n: number) => void }) {
+  const [n, setN] = useState(tile.n);
+  const most = maxAmount(tile.task);
+  const whole = Math.min(most, Math.max(1, Math.round(n)));
+  const unit = tile.task.kind === 'xp' ? 'thousand XP' : tile.task.amountIn === 'gp' ? 'million gp' : '';
+  return (
+    <form className="mt-3 flex items-center gap-2 text-sm" onSubmit={(e) => { e.preventDefault(); onAmount(whole); }}>
+      <span className="text-text-muted">Or exactly</span>
+      <NumberInput value={n} onChange={setN} min={1} max={most} fallback={tile.n} aria-label="Exact amount" className="min-h-11 w-24" />
+      {unit && <span className="text-text-muted">{unit}</span>}
+      <button type="submit" disabled={whole === tile.n} className={btn}>Set</button>
+    </form>
+  );
+}
+
+const TEAMS = [5, 10, 20, 40];
+
+/** Two separate questions, how hard and how much, and the team they are for. */
+export function Demands({ settings, onChange, team = true }: { settings: BoardSettings; onChange: (patch: Partial<BoardSettings>) => void; /** Ask for the team's size. Off once the event knows it. */ team?: boolean }) {
+  return (
+    <>
+      {team && (
+        <Field label="Players on a team">
+          <Seg label="Players on a team" value={settings.team} options={[...new Set([...TEAMS, settings.team])].filter((n) => n <= MAX_TEAM).sort((a, b) => a - b).map((n) => [n, String(n)] as const)} onChange={(n) => onChange({ team: n })} />
+        </Field>
+      )}
+      <Field label="How hard the content is">
+        <Seg<Difficulty> label="How hard the content is" value={settings.difficulty} options={DIFFICULTIES.map((d) => [d.key, d.name] as const)} onChange={(difficulty) => onChange({ difficulty })} />
+      </Field>
+      <Field label="How much of it">
+        <Seg<Much> label="How much of it" value={settings.much} options={MUCHES.map((m) => [m, MUCH[m].name] as const)} onChange={(much) => onChange({ much })} />
+      </Field>
+    </>
+  );
+}
+
+const A_DAY: Record<Much, string> = { light: 'half an hour', steady: 'an hour', grindy: '2 hours', massive: '4 hours' };
+/** What the two choices add up to, in words. */
+export const demandText = (s: BoardSettings) =>
+  `${DIFFICULTIES.find((d) => d.key === s.difficulty)!.text} ${MUCH[s.much].name} is about ${A_DAY[s.much]} a day each, so ${Math.round(budgetHours(s)).toLocaleString('en')} hours for a team of ${s.team} over ${s.days} days.`;
+
+/** What the host insists on: anything in the pool, at any amount. The rest is dealt around it. */
+export function MustHave({ slots, pool, settings, onAdd, onReplace, onRemove }: {
+  slots: Slot[];
+  pool: readonly PoolTask[];
+  settings: BoardSettings;
+  /** False when every square is already spoken for. */
+  onAdd: (task: PoolTask) => boolean;
+  onReplace: (index: number, slot: Slot) => void;
+  onRemove: (index: number) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [full, setFull] = useState(false);
+  const picks = slots.flatMap((s, i) => (s.kind === 'dealt' && s.pick ? [{ s, i }] : []));
+  const on = new Set(picks.map((p) => p.s.tile.task.id));
+  const hits = query.trim() ? searchTasks(pool.filter((t) => !on.has(t.id)), query) : [];
+  const add = (task: PoolTask) => {
+    const ok = onAdd(task);
+    setFull(!ok);
+    if (ok) setQuery('');
+  };
+  const mini = 'grid h-9 w-9 shrink-0 place-items-center rounded-md text-lg leading-none text-gold hover:bg-gold/15 disabled:opacity-35';
+  return (
+    <div>
+      <p className="mb-1.5 text-xs text-text-muted">Must be on it</p>
+      <div className="flex flex-wrap items-start gap-2">
+        {picks.map(({ s, i }) => {
+          const [less, up] = [stepped(s.tile, -1), stepped(s.tile, 1)];
+          const to = (n: number) => onReplace(i, { ...s, tile: dealFor(s.tile.task, n, settings) });
+          const title = titleOf(s.tile);
+          return (
+            <span key={s.tile.task.id} className="flex min-h-11 max-w-full items-center gap-1 rounded-lg border border-gold/50 bg-gold/10 pl-2 text-sm">
+              <Pic src={s.tile.task.icon} size={24} />
+              {hasAmount(s.tile.task) && <button type="button" disabled={less == null} onClick={() => less != null && to(less)} aria-label={`Fewer: ${title}`} className={mini}>−</button>}
+              <span className="min-w-0 px-1">{title}</span>
+              {hasAmount(s.tile.task) && <button type="button" disabled={up == null} onClick={() => up != null && to(up)} aria-label={`More: ${title}`} className={mini}>+</button>}
+              <button type="button" onClick={() => onRemove(i)} aria-label={`Remove ${title}`} className={mini}>×</button>
+            </span>
+          );
+        })}
+        <form className="relative w-full sm:w-80" onSubmit={(e) => { e.preventDefault(); if (hits[0]) add(hits[0]); }} onKeyDown={(e) => { if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); } }}>
+          <Input type="search" value={query} onChange={(e) => { setQuery(e.target.value); setFull(false); }} autoComplete="off" placeholder="A raid, a skill, a drop, a pet" aria-label="Add something that must be on it" className="min-h-11 rounded-lg" />
+          {query.trim() !== '' && (
+            <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-80 overflow-y-auto rounded-lg border border-card-border bg-card-bg p-1 shadow-xl">
+              {full && <p role="status" className="p-2 text-sm text-amber-300">Every square is locked. Unlock one first.</p>}
+              {hits.map((t) => (
+                <button key={t.id} type="button" onClick={() => add(t)} className="flex min-h-11 w-full items-center gap-3 rounded-md px-2 text-left text-sm hover:bg-card-bg-hover">
+                  <Pic src={t.icon} size={24} />
+                  <span className="min-w-0 flex-1">{t.kind === 'xp' ? `${t.label} XP` : t.label[0].toUpperCase() + t.label.slice(1)}</span>
+                  {hasAmount(t) && <span className="text-xs text-text-muted">any amount</span>}
+                </button>
+              ))}
+              {!hits.length && <p className="p-2 text-sm text-text-muted">Nothing by that name with a time Anvil knows.</p>}
+            </div>
+          )}
+        </form>
       </div>
     </div>
   );
@@ -122,7 +233,8 @@ export function BoardGrid({ grid, slots, sel, onSel }: { grid: { rows: number; c
   const lines = gridLines(grid);
   const total = (l: number[]) => <span className="self-center text-center text-[11px] text-text-muted">{hoursText(lineHours(slots, l))}</span>;
   return (
-    <div className="overflow-x-auto">
+    // The padding gives the first and last tiles room for their outline: a scroller clips at its edge.
+    <div className="-m-1 overflow-x-auto p-1">
       {/* Big grids scroll sideways on a phone; up to 5 across they fit. */}
       <div className="grid grid-cols-[repeat(var(--cols),minmax(0,1fr))] gap-1 sm:grid-cols-[repeat(var(--cols),minmax(0,1fr))_40px] sm:gap-1.5" style={{ ['--cols' as string]: cols, minWidth: cols > 5 ? cols * 74 : undefined }}>
         {Array.from({ length: rows }, (_, r) => [
@@ -142,7 +254,7 @@ export function BoardGrid({ grid, slots, sel, onSel }: { grid: { rows: number; c
                   'relative flex min-h-24 min-w-0 flex-col items-center justify-between gap-1 rounded-lg border px-0.5 py-1.5 text-center transition-colors sm:min-h-32 sm:p-2',
                   s.kind === 'kept' ? 'border-accent-green/60 bg-tile-completed' : 'border-tile-border bg-tile-bg hover:border-gold/50',
                   lock && 'border-gold/70',
-                  sel === i && 'border-gold ring-1 ring-gold',
+                  sel === i && 'border-gold ring-2 ring-inset ring-gold',
                 )}
               >
                 <Pic src={s.kind === 'dealt' ? s.tile.task.icon : s.square.icon} size={30} />
@@ -170,15 +282,17 @@ function LockMark() {
   );
 }
 
-export function BoardFacts({ grid, pointsMode = false, teamSize = null, slots, days, noun }: { grid: { rows: number; cols: number } | null; pointsMode?: boolean; teamSize?: number | null; slots: Slot[]; days: number; noun: string }) {
+export function BoardFacts({ grid, pointsMode = false, slots, settings, noun }: { grid: { rows: number; cols: number } | null; pointsMode?: boolean; slots: Slot[]; settings: BoardSettings; noun: string }) {
   const known = slots.flatMap((s): { title: string; hours: number; kept: boolean }[] =>
     s.kind === 'dealt' ? [{ title: titleOf(s.tile), hours: s.tile.hours, kept: false }] : s.kind === 'kept' && s.square.hours != null ? [{ title: s.square.label, hours: s.square.hours, kept: true }] : [],
   );
   if (!known.length) return null;
   const total = known.reduce((a, t) => a + t.hours, 0);
-  const team = Math.max(1, Math.round(teamSize ?? 10));
+  const { days, team } = settings;
   const longest = known.reduce((a, t) => (t.hours > a.hours ? t : a));
   const dealt = slots.flatMap((s) => (s.kind === 'dealt' ? [s.tile] : []));
+  const styles = new Map<string, number>();
+  for (const t of dealt) styles.set(STYLE_NAMES[t.task.style], (styles.get(STYLE_NAMES[t.task.style]) ?? 0) + 1);
   const auto = dealt.filter((t) => t.task.track !== 'screenshot').length;
   const sums = grid ? [...gridLines(grid).rows, ...gridLines(grid).cols].map((l) => lineHours(slots, l)) : [];
   return (
@@ -194,7 +308,8 @@ export function BoardFacts({ grid, pointsMode = false, teamSize = null, slots, d
           ['Tracks by itself', `${auto} of ${dealt.length}${dealt.length < slots.length ? ' new' : ''}`],
         ]}
       />
-      {longest.kept && grid && longest.hours > maxHours(days) && (
+      <Facts title="What's on it" rows={[...styles].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, n]) => [name, n])} />
+      {longest.kept && grid && longest.hours > capHours(settings) && (
         <p className="rounded-lg border border-amber-400/40 bg-amber-400/[0.08] p-3 text-sm">{longest.title} was already here and takes about {hoursText(longest.hours)}, so its row and column run long.</p>
       )}
     </>

@@ -133,15 +133,15 @@ export const BINGO_GENERATOR = {
   sections: [
     {
       heading: 'How it keeps a board fair',
-      body: 'Every task has an average time, worked out from kill times and drop rates. The generator places tiles so each row and each column adds up to about the same number of hours, never puts the same boss or skill on a board twice when it can help it, and leaves out anything too long for the days you picked. Drops are averages: somebody will get theirs on the first kill.',
+      body: 'Every task has a time, worked out from kill times and drop rates, for an average player or, on a Hard board, a strong one. The generator fills the board to the hours your team has, so each row and each column is about the same amount of play, and it avoids putting the same boss or skill on twice. Drops are averages: somebody will get theirs on the first kill.',
     },
     {
       heading: 'What can be on it',
-      body: 'Boss kills, raid clears, Slayer drops, XP in any skill, clue caskets and one-off feats like a fire cape. Turn each kind up, down or off. Relaxed boards stay with things most players can do. Hard boards bring in Hard Mode Theatre of Blood, awakened bosses and the Inferno.',
+      body: 'Boss kills, raids with nobody dying or inside a time, full armour sets, drops, XP in any skill, laps, clues, Wilderness bosses, combat tasks and one-off feats like a fire cape. Turn each kind up, down or off. How hard and how much are separate, so a Hard board can still be a light week. Search for anything that must be on it, such as 100 of each raid, and the rest is built around it.',
     },
     {
       heading: 'Change anything',
-      body: 'Tap a tile to make it shorter or longer, lock it, leave that boss out, or swap it for something that takes about as long. Then reroll the rest. Copy a link that opens the same board for everyone, or save it as a picture.',
+      body: 'Tap a tile to ask for less, more or an exact amount, lock it, leave that boss out, or swap it for something as hard that takes about as long. Then reroll the rest. Copy a link that opens the same board for everyone, or save it as a picture.',
     },
     {
       heading: 'What size to pick',

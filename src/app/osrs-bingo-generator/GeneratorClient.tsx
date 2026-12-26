@@ -5,11 +5,11 @@
 
 import { useEffect, useState } from 'react';
 import ClanLink from '@/components/ClanLink';
-import { BoardFacts, BoardGrid, MixPicker, TilePanel } from '@/components/boardGen/Board';
+import { BoardFacts, BoardGrid, Demands, demandText, MixPicker, MustHave, TilePanel } from '@/components/boardGen/Board';
 import { btn, btnGold, Field, LeftOut, link, Pic, Seg, useUndo } from '@/components/boardGen/parts';
-import { DEFAULT_MIX, dealBoard, type BoardSettings, type Slot } from '@/lib/boardGen/board';
+import { DEFAULT_MIX, dealBoard, withPick, type BoardSettings, type Slot } from '@/lib/boardGen/board';
 import { encodeBoard, MAX_SIDE, MIN_SIDE, type SharedBoard } from '@/lib/boardGen/code';
-import { DIFFICULTIES, nextSeed, titleOf, TRACK_TEXT, type Difficulty } from '@/lib/boardGen/deal';
+import { nextSeed, titleOf, TRACK_TEXT } from '@/lib/boardGen/deal';
 import { DEMO_TEAMS, demoFeed, demoPlay, demoStandings } from '@/lib/boardGen/demo';
 import type { DealtTile, PoolTask } from '@/lib/boardGen/types';
 import { cn } from '@/lib/utils';
@@ -27,14 +27,14 @@ export default function GeneratorClient({ pool, board, seed, freeMembers }: { po
   const { state, set, undo, steps } = useUndo<State>(() => ({
     grid: board.grid,
     slots: board.slots,
-    settings: { days: board.days, difficulty: board.difficulty, mix: DEFAULT_MIX, own: false, out: [] },
+    settings: { days: board.days, difficulty: board.difficulty, much: board.much, team: board.team, mix: DEFAULT_MIX, own: false, out: [] },
     seed,
   }));
   const [sel, setSel] = useState<number | null>(null);
   const [view, setView] = useState<'mine' | 'live'>('mine');
   const [took, setTook] = useState('');
   const { grid, slots, settings } = state;
-  const code = encodeBoard({ grid, slots, days: settings.days, difficulty: settings.difficulty });
+  const code = encodeBoard({ grid, slots, days: settings.days, difficulty: settings.difficulty, much: settings.much, team: settings.team });
 
   // A refresh keeps the board they were working on.
   useEffect(() => {
@@ -52,6 +52,12 @@ export default function GeneratorClient({ pool, board, seed, freeMembers }: { po
     // Locked tiles come along, as many as fit.
     const kept = slots.filter((s) => s.kind === 'dealt' && s.lock).slice(0, side * side);
     redeal({ settings, grid: { rows: side, cols: side }, slots: [...kept, ...blanks(side * side - kept.length)] });
+  };
+  const replace = (at: number, slot: Slot) => set({ ...state, slots: slots.map((s, i) => (i === at ? slot : s)) });
+  const mustHave = (task: PoolTask) => {
+    const next = withPick(slots, task, settings, state.seed);
+    if (next) change({ out: settings.out.filter((f) => f !== task.family) }, next);
+    return !!next;
   };
   const leaveOut = (t: DealtTile) => change({ out: [...settings.out, t.task.family] }, slots.map((s) => (s.kind === 'dealt' && s.tile.task.family === t.task.family ? { kind: 'empty' } : s)));
 
@@ -72,7 +78,7 @@ export default function GeneratorClient({ pool, board, seed, freeMembers }: { po
   };
 
   const panel = sel != null && slots[sel]?.kind === 'dealt' && (
-    <TilePanel key={sel} index={sel} slots={slots} pool={pool} settings={settings} seed={state.seed} onReplace={(slot) => set({ ...state, slots: slots.map((s, i) => (i === sel ? slot : s)) })} onLeaveOut={leaveOut} onClose={() => setSel(null)} />
+    <TilePanel key={sel} index={sel} slots={slots} pool={pool} settings={settings} onReplace={(slot) => replace(sel, slot)} onLeaveOut={leaveOut} onClose={() => setSel(null)} />
   );
 
   return (
@@ -84,14 +90,13 @@ export default function GeneratorClient({ pool, board, seed, freeMembers }: { po
         <Field label="How long it runs">
           <Seg label="How long it runs" value={settings.days} options={[[2, 'Weekend'], [7, 'A week'], [14, '2 weeks'], [30, 'A month']]} onChange={(days) => change({ days })} />
         </Field>
-        <Field label="How hard">
-          <Seg<Difficulty> label="How hard" value={settings.difficulty} options={DIFFICULTIES.map((d) => [d.key, d.name] as const)} onChange={(difficulty) => change({ difficulty })} />
-        </Field>
+        <Demands settings={settings} onChange={change} />
         <Field label="What's on it. Tap for more, or none">
           <MixPicker mix={settings.mix} onChange={(mix) => change({ mix })} />
         </Field>
       </div>
-      <p className="text-sm text-text-muted">{DIFFICULTIES.find((d) => d.key === settings.difficulty)!.text}</p>
+      <p className="text-sm text-text-muted">{demandText(settings)}</p>
+      <MustHave slots={slots} pool={pool} settings={settings} onAdd={mustHave} onReplace={replace} onRemove={(at) => change({}, slots.map((s, i) => (i === at ? { kind: 'empty' } : s)))} />
       <LeftOut items={settings.out.map((f) => ({ key: f, name: pool.find((t) => t.family === f)?.groupName ?? f }))} onBack={(f) => change({ out: settings.out.filter((x) => x !== f) })} />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -106,7 +111,7 @@ export default function GeneratorClient({ pool, board, seed, freeMembers }: { po
           <div className="min-w-0">
             <BoardGrid grid={grid} slots={slots} sel={sel} onSel={(i) => setSel(i === sel ? null : i)} />
             {panel && <div className="mt-3 rounded-xl border border-gold/40 bg-brown-dark p-4 lg:hidden">{panel}</div>}
-            {dealt.length < slots.length && <p className="mt-3 text-sm text-amber-300">Nothing fits the blank squares. Turn on more of the mix, or make it harder.</p>}
+            {dealt.length < slots.length && <p className="mt-3 text-sm text-amber-300">Nothing fits the blank squares. Turn on more kinds, or give the team more time.</p>}
             <div className="sticky bottom-0 z-10 mt-4 border-t border-card-border bg-background py-3">
             {took && (
               <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-xl border border-gold/40 bg-brown-dark p-4">
@@ -120,7 +125,7 @@ export default function GeneratorClient({ pool, board, seed, freeMembers }: { po
                 </div>
               </div>
             )}
-            <div className="flex gap-1.5 max-sm:[&>*]:whitespace-nowrap max-sm:[&>*]:px-2 max-sm:[&>*]:text-[13px] sm:gap-2">
+            <div className="flex flex-wrap gap-1.5 max-sm:[&>*]:whitespace-nowrap max-sm:[&>*]:px-2 max-sm:[&>*]:text-[13px] sm:gap-2">
               <button type="button" disabled={locked >= slots.length} onClick={() => change({})} className={btnGold}>{locked ? `Reroll the other ${slots.length - locked}` : 'New board'}</button>
               <button type="button" disabled={!steps} onClick={() => { setSel(null); undo(); }} className={btn}>Undo</button>
               <span className="flex-1 max-sm:hidden" />
@@ -133,7 +138,7 @@ export default function GeneratorClient({ pool, board, seed, freeMembers }: { po
           <aside className="space-y-6">
             {panel && <section className="hidden rounded-xl border border-gold/40 bg-brown-dark p-4 lg:block">{panel}</section>}
             <Pitch run={run} freeMembers={freeMembers} onSee={() => setView('live')} />
-            <BoardFacts grid={grid} slots={slots} days={settings.days} noun="tile" />
+            <BoardFacts grid={grid} slots={slots} settings={settings} noun="tile" />
           </aside>
         </div>
       )}

@@ -5,12 +5,12 @@
 
 import { useEffect, useState } from 'react';
 import Checkbox from '@/components/Checkbox';
-import { DIFFICULTIES, hoursText, nextSeed, pointsOf, rowOf, titleOf, type Difficulty } from '@/lib/boardGen/deal';
-import { DEFAULT_MIX, dealBoard, type BoardSettings, type Slot } from '@/lib/boardGen/board';
-import type { DealtTile, GeneratorData } from '@/lib/boardGen/types';
+import { hoursText, nextSeed, pointsOf, rowOf, titleOf } from '@/lib/boardGen/deal';
+import { DEFAULT_SETTINGS, dealBoard, MAX_TEAM, withPick, type BoardSettings, type Slot } from '@/lib/boardGen/board';
+import type { DealtTile, GeneratorData, PoolTask } from '@/lib/boardGen/types';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { cn } from '@/lib/utils';
-import { BoardFacts, BoardGrid, MixPicker, TilePanel } from '@/components/boardGen/Board';
+import { BoardFacts, BoardGrid, Demands, demandText, MixPicker, MustHave, TilePanel } from '@/components/boardGen/Board';
 import { btn, btnGold, Field, LeftOut, Pic, Seg, useUndo } from '@/components/boardGen/parts';
 
 interface State {
@@ -47,7 +47,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
     return { settings: s.settings, seed: next, slots: dealBoard({ slots: s.slots, pool, settings: s.settings, shape, grid: data.grid, seed: next }) };
   };
   const { state, set, undo, steps } = useUndo<State>(() =>
-    redeal({ slots: startSlots(data, Math.min(data.room, blanks || 20)), settings: { days: data.days ?? DEFAULT_DAYS, difficulty: 'mid', mix: DEFAULT_MIX, own: false, out: [] } }, seed),
+    redeal({ slots: startSlots(data, Math.min(data.room, blanks || 20)), settings: { ...DEFAULT_SETTINGS, days: data.days ?? DEFAULT_DAYS, team: Math.min(MAX_TEAM, Math.max(1, Math.round(data.teamSize ?? DEFAULT_SETTINGS.team))) } }, seed),
   );
   const [sel, setSel] = useState<number | null>(null);
   useEffect(() => onDirty(steps > 0), [steps, onDirty]);
@@ -74,6 +74,11 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
     const openCount = Math.max(0, want - keep.filter((s) => s.kind === 'dealt').length);
     change({}, [...keep, ...Array.from({ length: openCount }, (): Slot => ({ kind: 'empty' }))]);
   };
+  const mustHave = (task: PoolTask) => {
+    const next = withPick(slots, task, settings, state.seed);
+    if (next) change({ out: settings.out.filter((f) => f !== task.family) }, next);
+    return !!next;
+  };
   const leaveOut = (t: DealtTile) => change({ out: [...settings.out, t.task.family] }, slots.map((s) => (s.kind === 'dealt' && s.tile.task.family === t.task.family ? { kind: 'empty' } : s)));
 
   const add = () => {
@@ -93,7 +98,6 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
       slots={slots}
       pool={pool}
       settings={settings}
-      seed={state.seed}
       pointsMode={data.pointsMode}
       onReplace={(slot) => replace(sel, slot)}
       onLeaveOut={leaveOut}
@@ -118,15 +122,13 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
             <Seg label="How long it runs" value={settings.days} options={[[2, 'Weekend'], [7, 'A week'], [14, '2 weeks'], [30, 'A month']]} onChange={(days) => change({ days })} />
           </Field>
         )}
-        <Field label="How hard">
-          <Seg<Difficulty> label="How hard" value={settings.difficulty} options={DIFFICULTIES.map((d) => [d.key, d.name] as const)} onChange={(difficulty) => change({ difficulty })} />
-        </Field>
+        <Demands settings={settings} onChange={change} team={data.teamSize == null} />
         <Field label="What's on it. Tap for more, or none">
           <MixPicker mix={settings.mix} onChange={(mix) => change({ mix })} />
         </Field>
       </div>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-        <span className="text-text-muted">{DIFFICULTIES.find((d) => d.key === settings.difficulty)!.text}</span>
+        <span className="text-text-muted">{demandText(settings)}</span>
         {hasOwn && (
           <Checkbox
             checked={settings.own}
@@ -136,6 +138,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
           />
         )}
       </div>
+      <MustHave slots={slots} pool={pool} settings={settings} onAdd={mustHave} onReplace={replace} onRemove={(at) => change({}, slots.map((s, i) => (i === at ? { kind: 'empty' } : s)))} />
       <LeftOut items={settings.out.map((f) => ({ key: f, name: data.pool.find((t) => t.family === f)?.groupName ?? f }))} onBack={(f) => change({ out: settings.out.filter((x) => x !== f) })} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
@@ -156,7 +159,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
             </ol>
           )}
           {grid && panel && <div className="mt-3 rounded-xl border border-gold/40 bg-brown-dark p-4 lg:hidden">{panel}</div>}
-          {empty > 0 && <p className="mt-3 text-sm text-amber-300">{empty} {empty === 1 ? 'square has' : 'squares have'} nothing that fits. Turn on more of the mix, or make it harder.</p>}
+          {empty > 0 && <p className="mt-3 text-sm text-amber-300">{empty} {empty === 1 ? 'square has' : 'squares have'} nothing that fits. Turn on more kinds, or give the team more time.</p>}
           <div className="sticky bottom-0 z-10 mt-4 sm:-bottom-4 flex flex-wrap gap-2 border-t border-card-border bg-card-bg py-3">
             <button type="button" disabled={locked >= count} onClick={() => change({})} className={btn}>{locked ? `Reroll the other ${count - locked}` : 'Reroll'}</button>
             <button type="button" disabled={!steps} onClick={() => { setSel(null); undo(); }} className={btn}>Undo</button>
@@ -166,7 +169,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
         </div>
         <aside className="space-y-6">
           {panel && <section className="hidden rounded-xl border border-gold/40 bg-brown-dark p-4 lg:block">{panel}</section>}
-          <BoardFacts grid={data.grid} pointsMode={data.pointsMode} teamSize={data.teamSize} slots={slots} days={settings.days} noun={noun} />
+          <BoardFacts grid={data.grid} pointsMode={data.pointsMode} slots={slots} settings={settings} noun={noun} />
         </aside>
       </div>
     </div>
