@@ -8,12 +8,10 @@
 // The model, kept deliberately simple so anyone can check a number by hand:
 //
 //   Hours played   For each skill, walk its bands from 0 XP to the account's XP and add
-//                  (XP in band ÷ band rate). The rates are an EFFICIENT pace, set by XP reached: a
-//                  relaxed guide pace credits more hours than were played. A skill trained as a
-//                  by-product of others (rates.zeroTime) takes no hours of its own, and XP another
-//                  skill hands over while it is trained (rates.bonuses) is not counted twice. Where
-//                  a table has no such list (the previous rates), Hitpoints is the
-//                  exception: combat training already hands out a third of its XP as Hitpoints XP,
+//                  (XP in band ÷ band rate). The rates are measured from Anvil's own players
+//                  (src/data/ownSkillRates.json). Hitpoints comes with combat, so it takes no hours
+//                  of its own (rates.zeroTime). Where a table has no such list (the previous rates),
+//                  Hitpoints is the exception: combat training already hands out a third of its XP as Hitpoints XP,
 //                  so only Hitpoints XP beyond that passive share counts, at a third of the melee
 //                  rate. Slayer is the other exception: a Slayer task trains combat while it trains
 //                  Slayer, about 4 combat XP for every Slayer XP (Slayer XP is the monster's
@@ -29,6 +27,7 @@
 import rateData from '@/data/hourRates.json';
 import previousRateData from '@/data/hourRates.previous.json';
 import bossRatesBefore from '@/data/bossRates.before.json';
+import skillRatesBefore from '@/data/skillRates.before.json';
 import { SKILLS } from '@/lib/constants';
 import type { HiscoresSnapshot } from '@/lib/hiscores';
 
@@ -68,12 +67,29 @@ interface HourRates {
   bosses: Record<RateTable, Record<string, BossRate>>;
   /** Skills trained as a by-product of others: they take no hours of their own. */
   zeroTime?: Partial<Record<RateTable, string[]>>;
+  /** Only the tables from before our own skill rates had these. */
   bonuses?: Partial<Record<RateTable, SkillBonus[]>>;
 }
 
 const RATES = rateData as unknown as HourRates;
 /** The tables as they stood before the efficient pace: only to recognise a number they wrote (rebasedBaseline). */
 const PREVIOUS_RATES = previousRateData as unknown as HourRates;
+/** The skill tables as they stood before our own measured ones: only to recognise a number they wrote. */
+const SKILLS_BEFORE_OWN: HourRates = {
+  version: 0,
+  skills: {
+    main: Object.fromEntries(
+      Object.entries(skillRatesBefore.methods).map(([skill, methods]) => [
+        skill,
+        methods.map(([fromXp, xpPerHour]) => ({ fromLevel: 1, fromXp, xpPerHour, source: null, estimated: true })),
+      ]),
+    ),
+    ironman: {},
+  },
+  bosses: { main: {}, ironman: {} },
+  zeroTime: { main: skillRatesBefore.zeroTime },
+  bonuses: { main: skillRatesBefore.bonuses },
+};
 export const RATES_VERSION = RATES.version;
 
 /** Map an account type ('regular', 'ironman', 'hardcore', 'ultimate', 'group'…) onto a rate table. */
@@ -95,7 +111,7 @@ interface XpBand {
 
 const bandCache = new Map<string, XpBand[]>();
 function xpBands(table: RateTable, skill: string, rates: HourRates = RATES): XpBand[] {
-  const key = `${rates === RATES ? 'now' : 'previous'}:${table}:${skill}`;
+  const key = `${rates === RATES ? 'now' : rates === PREVIOUS_RATES ? 'previous' : 'before-own'}:${table}:${skill}`;
   const hit = bandCache.get(key);
   if (hit) return hit;
   const bands = (rates.skills[table]?.[skill] ?? rates.skills.main[skill] ?? [])
@@ -353,6 +369,11 @@ export function ehbBeforeOwnRates(snapshot: HiscoresSnapshot): number {
   return ehb;
 }
 
+/** Hours played at the skill rates used before our own measured ones: only to recognise a number they wrote. */
+export function ehpBeforeOwnRates(snapshot: HiscoresSnapshot): number {
+  return sum(playedHours('main', experienceMap(snapshot), SKILLS_BEFORE_OWN));
+}
+
 /**
  * What a running efficiency competition's stored baseline (milli-hours) becomes under today's model:
  * null = leave it (not the old model's number, already moved, or unreadable). See lib/efficiencyRebase.
@@ -363,7 +384,7 @@ export function rebasedBaseline(stored: number | null, snapshot: HiscoresSnapsho
   const now = pick(computeEhpEhb(snapshot));
   if (now === stored) return null;
   // A millihour of rounding either way still counts as "an old model wrote this".
-  const wroteIt = [legacyEhpEhb(snapshot), previousEhpEhb(snapshot), { ehp: NaN, ehb: ehbBeforeOwnRates(snapshot) }].some((old) => Math.abs(stored - pick(old)) <= 1);
+  const wroteIt = [legacyEhpEhb(snapshot), previousEhpEhb(snapshot), { ehp: ehpBeforeOwnRates(snapshot), ehb: ehbBeforeOwnRates(snapshot) }].some((old) => Math.abs(stored - pick(old)) <= 1);
   return wroteIt ? now : null;
 }
 

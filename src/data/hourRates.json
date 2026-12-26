@@ -1,213 +1,4 @@
 {
-  "bonuses": {
-    "ironman": [
-      {
-        "endXp": 200000000,
-        "from": "fishing",
-        "ratio": 0.0885,
-        "startXp": 737627,
-        "to": "strength"
-      },
-      {
-        "endXp": 200000000,
-        "from": "fishing",
-        "ratio": 0.1192,
-        "startXp": 737627,
-        "to": "cooking"
-      },
-      {
-        "endXp": 13034431,
-        "from": "fishing",
-        "ratio": 0.0885,
-        "startXp": 737627,
-        "to": "agility"
-      },
-      {
-        "endXp": 200000000,
-        "from": "fishing",
-        "ratio": 0.0885,
-        "startXp": 13034431,
-        "to": "agility"
-      },
-      {
-        "endXp": 200000000,
-        "from": "slayer",
-        "ratio": 1,
-        "startXp": 0,
-        "to": "defence"
-      },
-      {
-        "endXp": 200000000,
-        "from": "slayer",
-        "ratio": 1,
-        "startXp": 0,
-        "to": "attack"
-      },
-      {
-        "endXp": 200000000,
-        "from": "slayer",
-        "ratio": 0.9115,
-        "startXp": 0,
-        "to": "strength"
-      },
-      {
-        "endXp": 200000000,
-        "from": "slayer",
-        "ratio": 0.055,
-        "startXp": 13034431,
-        "to": "ranged"
-      }
-    ],
-    "main": [
-      {
-        "endXp": 200000000,
-        "from": "defence",
-        "ratio": 1.25,
-        "startXp": 0,
-        "to": "ranged"
-      },
-      {
-        "endXp": 200000000,
-        "from": "defence",
-        "ratio": 0.154,
-        "startXp": 0,
-        "to": "prayer"
-      },
-      {
-        "endXp": 200000000,
-        "from": "firemaking",
-        "ratio": 0.8443,
-        "startXp": 13034431,
-        "to": "thieving"
-      },
-      {
-        "endXp": 200000000,
-        "from": "mining",
-        "ratio": 0.08,
-        "startXp": 1210421,
-        "to": "smithing"
-      },
-      {
-        "endXp": 200000000,
-        "from": "agility",
-        "ratio": 0.6485,
-        "startXp": 6517253,
-        "to": "herblore"
-      },
-      {
-        "endXp": 200000000,
-        "from": "slayer",
-        "ratio": 1,
-        "startXp": 0,
-        "to": "attack"
-      },
-      {
-        "endXp": 200000000,
-        "from": "slayer",
-        "ratio": 1,
-        "startXp": 0,
-        "to": "strength"
-      },
-      {
-        "endXp": 200000000,
-        "from": "slayer",
-        "ratio": 0.493,
-        "startXp": 0,
-        "to": "defence"
-      },
-      {
-        "endXp": 1986068,
-        "from": "slayer",
-        "ratio": 0.3299,
-        "startXp": 0,
-        "to": "ranged"
-      },
-      {
-        "endXp": 3258594,
-        "from": "slayer",
-        "ratio": 0.2494,
-        "startXp": 1986068,
-        "to": "ranged"
-      },
-      {
-        "endXp": 5346332,
-        "from": "slayer",
-        "ratio": 0.1896,
-        "startXp": 3258594,
-        "to": "ranged"
-      },
-      {
-        "endXp": 7195629,
-        "from": "slayer",
-        "ratio": 0.174,
-        "startXp": 5346332,
-        "to": "ranged"
-      },
-      {
-        "endXp": 13034431,
-        "from": "slayer",
-        "ratio": 0.1521,
-        "startXp": 7195629,
-        "to": "ranged"
-      },
-      {
-        "endXp": 200000000,
-        "from": "slayer",
-        "ratio": 0.11,
-        "startXp": 13034431,
-        "to": "ranged"
-      },
-      {
-        "endXp": 1986068,
-        "from": "slayer",
-        "ratio": 0.0673,
-        "startXp": 0,
-        "to": "prayer"
-      },
-      {
-        "endXp": 3258594,
-        "from": "slayer",
-        "ratio": 0.0824,
-        "startXp": 1986068,
-        "to": "prayer"
-      },
-      {
-        "endXp": 5346332,
-        "from": "slayer",
-        "ratio": 0.11917,
-        "startXp": 3258594,
-        "to": "prayer"
-      },
-      {
-        "endXp": 7195629,
-        "from": "slayer",
-        "ratio": 0.21689,
-        "startXp": 5346332,
-        "to": "prayer"
-      },
-      {
-        "endXp": 13034431,
-        "from": "slayer",
-        "ratio": 0.18914,
-        "startXp": 7195629,
-        "to": "prayer"
-      },
-      {
-        "endXp": 200000000,
-        "from": "slayer",
-        "ratio": 0.21605,
-        "startXp": 13034431,
-        "to": "prayer"
-      },
-      {
-        "endXp": 200000000,
-        "from": "hunter",
-        "ratio": 0.75862069443,
-        "startXp": 933979,
-        "to": "fishing"
-      }
-    ]
-  },
   "bosses": {
     "ironman": {
       "abyssalSire": {
@@ -1121,38 +912,55 @@
       "sailing"
     ]
   },
-  "generatedAt": "2026-12-25T16:41:40.060Z",
+  "generatedAt": "2026-12-26T02:30:12.088Z",
   "skills": {
     "ironman": {
       "agility": [
         {
           "estimated": false,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": "Ironman Guide/Agility",
-          "xpPerHour": 10000
+          "xpPerHour": 9000
         },
         {
           "estimated": false,
-          "fromLevel": 45,
-          "fromXp": 61512,
+          "fromLevel": 20,
           "pace": "efficient",
           "source": "Ironman Guide/Agility",
-          "xpPerHour": 45000
+          "xpPerHour": 11000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": "Ironman Guide/Agility",
+          "xpPerHour": 14000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 50,
+          "pace": "efficient",
+          "source": "Ironman Guide/Agility",
+          "xpPerHour": 29000
         },
         {
           "estimated": false,
           "fromLevel": 52,
-          "fromXp": 123660,
           "pace": "efficient",
           "source": "Ironman Guide/Agility",
           "xpPerHour": 45000
         },
         {
           "estimated": false,
+          "fromLevel": 60,
+          "pace": "efficient",
+          "source": "Ironman Guide/Agility",
+          "xpPerHour": 50000
+        },
+        {
+          "estimated": false,
           "fromLevel": 62,
-          "fromXp": 333804,
           "pace": "efficient",
           "source": "Ironman Guide/Agility",
           "xpPerHour": 56300
@@ -1160,271 +968,349 @@
         {
           "estimated": false,
           "fromLevel": 72,
-          "fromXp": 899257,
           "pace": "efficient",
           "source": "Ironman Guide/Agility",
-          "xpPerHour": 66700
+          "xpPerHour": 68900
         },
         {
           "estimated": false,
-          "fromLevel": 74,
-          "fromXp": 1152279,
+          "fromLevel": 77,
           "pace": "efficient",
           "source": "Ironman Guide/Agility",
-          "xpPerHour": 69700
+          "xpPerHour": 79700
         },
         {
           "estimated": false,
-          "fromLevel": 82,
-          "fromXp": 2421087,
+          "fromLevel": 87,
           "pace": "efficient",
           "source": "Ironman Guide/Agility",
-          "xpPerHour": 76600
-        },
-        {
-          "estimated": false,
-          "fromLevel": 92,
-          "fromXp": 6517253,
-          "pace": "efficient",
-          "source": "Ironman Guide/Agility",
-          "xpPerHour": 93300
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Ironman Guide/Agility",
-          "xpPerHour": 97600
+          "xpPerHour": 98500
         }
       ],
       "attack": [
         {
           "estimated": true,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 186400
+          "xpPerHour": 41700
+        },
+        {
+          "estimated": true,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 125200
+        },
+        {
+          "estimated": true,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 222500
+        },
+        {
+          "estimated": true,
+          "fromLevel": 90,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 278100
         }
       ],
       "construction": [
         {
-          "estimated": true,
+          "estimated": false,
           "fromLevel": 1,
+          "pace": "efficient",
           "source": "Construction training",
-          "xpPerHour": 58000
+          "xpPerHour": 38900
         },
         {
-          "estimated": true,
+          "estimated": false,
           "fromLevel": 8,
+          "pace": "efficient",
           "source": "Construction training",
-          "xpPerHour": 120000
+          "xpPerHour": 80500
         },
         {
-          "estimated": true,
+          "estimated": false,
           "fromLevel": 23,
+          "pace": "efficient",
           "source": "Construction training",
-          "xpPerHour": 180000
+          "xpPerHour": 120800
         },
         {
-          "estimated": true,
+          "estimated": false,
           "fromLevel": 41,
+          "pace": "efficient",
           "source": "Construction training",
-          "xpPerHour": 280000
+          "xpPerHour": 187900
         },
         {
-          "estimated": true,
+          "estimated": false,
           "fromLevel": 53,
+          "pace": "efficient",
           "source": "Construction training",
-          "xpPerHour": 320000
+          "xpPerHour": 214800
         },
         {
-          "estimated": true,
+          "estimated": false,
           "fromLevel": 75,
+          "pace": "efficient",
           "source": "Construction training",
-          "xpPerHour": 350000
+          "xpPerHour": 234900
         },
         {
-          "estimated": true,
+          "estimated": false,
           "fromLevel": 84,
+          "pace": "efficient",
           "source": "Construction training",
-          "xpPerHour": 380000
+          "xpPerHour": 255000
         }
       ],
       "cooking": [
         {
           "estimated": false,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": "Pay-to-play Cooking training",
-          "xpPerHour": 74300
+          "xpPerHour": 8400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 10,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 41100
+        },
+        {
+          "estimated": false,
+          "fromLevel": 20,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 57900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 29,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 67400
         },
         {
           "estimated": false,
           "fromLevel": 30,
-          "fromXp": 13363,
           "pace": "efficient",
           "source": "Pay-to-play Cooking training",
-          "xpPerHour": 232200
+          "xpPerHour": 129700
         },
         {
           "estimated": false,
           "fromLevel": 40,
-          "fromXp": 37224,
           "pace": "efficient",
           "source": "Pay-to-play Cooking training",
-          "xpPerHour": 264800
+          "xpPerHour": 149300
         },
         {
           "estimated": false,
           "fromLevel": 50,
-          "fromXp": 101333,
           "pace": "efficient",
           "source": "Pay-to-play Cooking training",
-          "xpPerHour": 297400
+          "xpPerHour": 169200
         },
         {
           "estimated": false,
           "fromLevel": 60,
-          "fromXp": 273742,
           "pace": "efficient",
           "source": "Pay-to-play Cooking training",
-          "xpPerHour": 330000
+          "xpPerHour": 187900
         },
         {
           "estimated": false,
           "fromLevel": 70,
-          "fromXp": 737627,
           "pace": "efficient",
           "source": "Pay-to-play Cooking training",
-          "xpPerHour": 362600
+          "xpPerHour": 207500
         },
         {
           "estimated": false,
           "fromLevel": 80,
-          "fromXp": 1986068,
           "pace": "efficient",
           "source": "Pay-to-play Cooking training",
-          "xpPerHour": 395200
+          "xpPerHour": 227300
         },
         {
           "estimated": false,
           "fromLevel": 90,
-          "fromXp": 5346332,
           "pace": "efficient",
           "source": "Pay-to-play Cooking training",
-          "xpPerHour": 425600
+          "xpPerHour": 246900
         },
         {
           "estimated": false,
           "fromLevel": 99,
-          "fromXp": 13034431,
           "pace": "efficient",
           "source": "Pay-to-play Cooking training",
-          "xpPerHour": 440000
+          "xpPerHour": 265600
         }
       ],
       "crafting": [
         {
           "estimated": false,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": "Pay-to-play Crafting training",
-          "xpPerHour": 50000
+          "xpPerHour": 18900
         },
         {
           "estimated": false,
-          "fromLevel": 62,
-          "fromXp": 333804,
+          "fromLevel": 4,
           "pace": "efficient",
           "source": "Pay-to-play Crafting training",
-          "xpPerHour": 347700
+          "xpPerHour": 20500
         },
         {
           "estimated": false,
-          "fromLevel": 85,
-          "fromXp": 3539592,
+          "fromLevel": 12,
           "pace": "efficient",
           "source": "Pay-to-play Crafting training",
-          "xpPerHour": 260100
+          "xpPerHour": 27000
         },
         {
           "estimated": false,
-          "fromLevel": 87,
-          "fromXp": 3972294,
+          "fromLevel": 33,
           "pace": "efficient",
           "source": "Pay-to-play Crafting training",
-          "xpPerHour": 331100
+          "xpPerHour": 37800
         },
         {
           "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
+          "fromLevel": 42,
           "pace": "efficient",
           "source": "Pay-to-play Crafting training",
-          "xpPerHour": 207200
+          "xpPerHour": 46000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 46,
+          "pace": "efficient",
+          "source": "Pay-to-play Crafting training",
+          "xpPerHour": 56800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 49,
+          "pace": "efficient",
+          "source": "Pay-to-play Crafting training",
+          "xpPerHour": 59500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 83,
+          "pace": "efficient",
+          "source": "Pay-to-play Crafting training",
+          "xpPerHour": 101900
         }
       ],
       "defence": [
         {
           "estimated": true,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 768000
+          "xpPerHour": 33300
+        },
+        {
+          "estimated": true,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 99900
+        },
+        {
+          "estimated": true,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 177600
+        },
+        {
+          "estimated": true,
+          "fromLevel": 90,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 222000
         }
       ],
       "farming": [
         {
           "estimated": true,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 500000
+          "xpPerHour": 41200
         },
         {
           "estimated": true,
-          "fromLevel": 54,
-          "fromXp": 150872,
+          "fromLevel": 35,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 66000
+          "xpPerHour": 165000
         },
         {
           "estimated": true,
-          "fromLevel": 64,
-          "fromXp": 407015,
+          "fromLevel": 70,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 2000000
+          "xpPerHour": 412500
         },
         {
           "estimated": true,
-          "fromLevel": 99,
-          "fromXp": 13034431,
+          "fromLevel": 85,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 3445600
+          "xpPerHour": 550000
         }
       ],
       "firemaking": [
         {
           "estimated": false,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 45000
+          "xpPerHour": 74200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 30,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 107000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 35,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 138000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 42,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 185600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 45,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 200500
         },
         {
           "estimated": false,
           "fromLevel": 50,
-          "fromXp": 101333,
           "pace": "efficient",
           "source": "Pay-to-play Firemaking training",
           "xpPerHour": 233900
@@ -1432,1587 +1318,494 @@
         {
           "estimated": false,
           "fromLevel": 60,
-          "fromXp": 273742,
           "pace": "efficient",
           "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 274800
+          "xpPerHour": 300700
         },
         {
           "estimated": false,
-          "fromLevel": 70,
-          "fromXp": 737627,
+          "fromLevel": 75,
           "pace": "efficient",
           "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 317100
-        },
-        {
-          "estimated": false,
-          "fromLevel": 80,
-          "fromXp": 1986068,
-          "pace": "efficient",
-          "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 359300
+          "xpPerHour": 451100
         },
         {
           "estimated": false,
           "fromLevel": 90,
-          "fromXp": 5346332,
           "pace": "efficient",
           "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 398800
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 462400
+          "xpPerHour": 519800
         }
       ],
       "fishing": [
         {
           "estimated": false,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": "Ironman Guide/Fishing",
-          "xpPerHour": 15000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 35,
-          "fromXp": 22406,
-          "pace": "efficient",
-          "source": "Ironman Guide/Fishing",
-          "xpPerHour": 32000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 61,
-          "fromXp": 302288,
-          "pace": "efficient",
-          "source": "Ironman Guide/Fishing",
-          "xpPerHour": 67200
-        },
-        {
-          "estimated": false,
-          "fromLevel": 70,
-          "fromXp": 737627,
-          "pace": "efficient",
-          "source": "Ironman Guide/Fishing",
-          "xpPerHour": 115500
-        },
-        {
-          "estimated": false,
-          "fromLevel": 84,
-          "fromXp": 2951373,
-          "pace": "efficient",
-          "source": "Ironman Guide/Fishing",
-          "xpPerHour": 126400
-        },
-        {
-          "estimated": false,
-          "fromLevel": 91,
-          "fromXp": 5902831,
-          "pace": "efficient",
-          "source": "Ironman Guide/Fishing",
-          "xpPerHour": 133800
-        },
-        {
-          "estimated": false,
-          "fromLevel": 97,
-          "fromXp": 10692629,
-          "pace": "efficient",
-          "source": "Ironman Guide/Fishing",
-          "xpPerHour": 138300
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Ironman Guide/Fishing",
-          "xpPerHour": 141800
-        }
-      ],
-      "fletching": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Ironman Guide/Fletching",
-          "xpPerHour": 1524300
-        }
-      ],
-      "herblore": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 70000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 76000
-        }
-      ],
-      "hunter": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 136800
-        },
-        {
-          "estimated": false,
-          "fromLevel": 49,
-          "fromXp": 91721,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 192000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 69,
-          "fromXp": 668051,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 84400
-        },
-        {
-          "estimated": false,
-          "fromLevel": 75,
-          "fromXp": 1210421,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 192000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 80,
-          "fromXp": 1986068,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 156900
-        },
-        {
-          "estimated": false,
-          "fromLevel": 82,
-          "fromXp": 2421087,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 207900
-        },
-        {
-          "estimated": false,
-          "fromLevel": 90,
-          "fromXp": 5346332,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 241000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 255000
-        }
-      ],
-      "magic": [
-        {
-          "estimated": true,
-          "fromLevel": 1,
-          "source": null,
-          "xpPerHour": 16000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 7,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 22000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 20,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 24000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 27,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 47000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 40,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 48000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 49,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 76000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 57,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 89000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 68,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 100000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 78,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 106000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 80,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 120000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 86,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 133000
-        }
-      ],
-      "mining": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 25000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 37,
-          "fromXp": 27473,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 70600
-        },
-        {
-          "estimated": false,
-          "fromLevel": 54,
-          "fromXp": 150872,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 72600
-        },
-        {
-          "estimated": false,
-          "fromLevel": 60,
-          "fromXp": 273742,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 17000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 75,
-          "fromXp": 1283073,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 99600
-        },
-        {
-          "estimated": false,
-          "fromLevel": 85,
-          "fromXp": 3258594,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 45200
-        },
-        {
-          "estimated": false,
-          "fromLevel": 88,
-          "fromXp": 4385776,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 108700
-        },
-        {
-          "estimated": false,
-          "fromLevel": 97,
-          "fromXp": 11441686,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 90200
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 125000
-        }
-      ],
-      "prayer": [
-        {
-          "estimated": true,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 175900
-        }
-      ],
-      "ranged": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Pay-to-play Ranged training",
-          "xpPerHour": 17000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 57,
-          "fromXp": 203254,
-          "pace": "efficient",
-          "source": "Pay-to-play Ranged training",
-          "xpPerHour": 565900
-        },
-        {
-          "estimated": false,
-          "fromLevel": 65,
-          "fromXp": 449428,
-          "pace": "efficient",
-          "source": "Pay-to-play Ranged training",
-          "xpPerHour": 842800
-        },
-        {
-          "estimated": false,
-          "fromLevel": 70,
-          "fromXp": 737627,
-          "pace": "efficient",
-          "source": "Pay-to-play Ranged training",
-          "xpPerHour": 1123600
-        },
-        {
-          "estimated": false,
-          "fromLevel": 80,
-          "fromXp": 1986068,
-          "pace": "efficient",
-          "source": "Pay-to-play Ranged training",
-          "xpPerHour": 1310100
-        },
-        {
-          "estimated": false,
-          "fromLevel": 90,
-          "fromXp": 5346332,
-          "pace": "efficient",
-          "source": "Pay-to-play Ranged training",
-          "xpPerHour": 1489400
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Pay-to-play Ranged training",
-          "xpPerHour": 1560900
-        }
-      ],
-      "runecraft": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Ironman Guide/Runecraft",
-          "xpPerHour": 16000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 39,
-          "fromXp": 33648,
-          "pace": "efficient",
-          "source": "Ironman Guide/Runecraft",
-          "xpPerHour": 84600
-        },
-        {
-          "estimated": false,
-          "fromLevel": 50,
-          "fromXp": 101333,
-          "pace": "efficient",
-          "source": "Ironman Guide/Runecraft",
-          "xpPerHour": 99600
-        },
-        {
-          "estimated": false,
-          "fromLevel": 75,
-          "fromXp": 1210421,
-          "pace": "efficient",
-          "source": "Ironman Guide/Runecraft",
-          "xpPerHour": 70000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 85,
-          "fromXp": 3258594,
-          "pace": "efficient",
-          "source": "Ironman Guide/Runecraft",
-          "xpPerHour": 115000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 90,
-          "fromXp": 5346332,
-          "pace": "efficient",
-          "source": "Ironman Guide/Runecraft",
-          "xpPerHour": 119100
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Ironman Guide/Runecraft",
-          "xpPerHour": 80100
-        }
-      ],
-      "sailing": [
-        {
-          "estimated": false,
-          "fromLevel": 72,
-          "fromXp": 899257,
-          "pace": "efficient",
-          "source": "Sailing training",
-          "xpPerHour": 205000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 90,
-          "fromXp": 5346332,
-          "pace": "efficient",
-          "source": "Sailing training",
-          "xpPerHour": 240000
-        }
-      ],
-      "slayer": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 5156
-        },
-        {
-          "estimated": false,
-          "fromLevel": 50,
-          "fromXp": 101333,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 16000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 60,
-          "fromXp": 273742,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 21000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 65,
-          "fromXp": 449428,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 23500
-        },
-        {
-          "estimated": false,
-          "fromLevel": 75,
-          "fromXp": 1210421,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 24200
-        },
-        {
-          "estimated": false,
-          "fromLevel": 80,
-          "fromXp": 1986068,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 27000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 85,
-          "fromXp": 3258594,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 33800
-        },
-        {
-          "estimated": false,
-          "fromLevel": 93,
-          "fromXp": 7195629,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 34500
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 81500
-        }
-      ],
-      "smithing": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Pay-to-play Smithing training",
-          "xpPerHour": 72800
-        },
-        {
-          "estimated": false,
-          "fromLevel": 60,
-          "fromXp": 273742,
-          "pace": "efficient",
-          "source": "Pay-to-play Smithing training",
-          "xpPerHour": 350000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Pay-to-play Smithing training",
-          "xpPerHour": 375000
-        }
-      ],
-      "strength": [
-        {
-          "estimated": true,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 300000
-        }
-      ],
-      "thieving": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Thieving training",
-          "xpPerHour": 26000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 45,
-          "fromXp": 61512,
-          "pace": "efficient",
-          "source": "Thieving training",
-          "xpPerHour": 80000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 49,
-          "fromXp": 91721,
-          "pace": "efficient",
-          "source": "Thieving training",
-          "xpPerHour": 193200
-        },
-        {
-          "estimated": false,
-          "fromLevel": 59,
-          "fromXp": 247886,
-          "pace": "efficient",
-          "source": "Thieving training",
-          "xpPerHour": 219700
-        },
-        {
-          "estimated": false,
-          "fromLevel": 69,
-          "fromXp": 668051,
-          "pace": "efficient",
-          "source": "Thieving training",
-          "xpPerHour": 246200
-        },
-        {
-          "estimated": false,
-          "fromLevel": 79,
-          "fromXp": 1798808,
-          "pace": "efficient",
-          "source": "Thieving training",
-          "xpPerHour": 272700
-        },
-        {
-          "estimated": false,
-          "fromLevel": 89,
-          "fromXp": 4842295,
-          "pace": "efficient",
-          "source": "Thieving training",
-          "xpPerHour": 299200
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Thieving training",
-          "xpPerHour": 381200
-        }
-      ],
-      "woodcutting": [
-        {
-          "estimated": true,
-          "fromLevel": 1,
-          "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 14000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 15,
-          "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 32000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 30,
-          "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 59000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 35,
-          "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 74000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 41,
-          "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 92000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 50,
-          "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 101000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 61,
-          "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 138000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 71,
-          "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 155000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 80,
-          "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 166000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 90,
-          "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 178000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 99,
-          "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 188000
-        }
-      ]
-    },
-    "main": {
-      "agility": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Agility training",
-          "xpPerHour": 15100
-        },
-        {
-          "estimated": false,
-          "fromLevel": 47,
-          "fromXp": 75127,
-          "pace": "efficient",
-          "source": "Agility training",
-          "xpPerHour": 35000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 52,
-          "fromXp": 123660,
-          "pace": "efficient",
-          "source": "Agility training",
-          "xpPerHour": 45000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 62,
-          "fromXp": 333804,
-          "pace": "efficient",
-          "source": "Agility training",
-          "xpPerHour": 56300
-        },
-        {
-          "estimated": false,
-          "fromLevel": 72,
-          "fromXp": 899257,
-          "pace": "efficient",
-          "source": "Agility training",
-          "xpPerHour": 68900
-        },
-        {
-          "estimated": false,
-          "fromLevel": 82,
-          "fromXp": 2421087,
-          "pace": "efficient",
-          "source": "Agility training",
-          "xpPerHour": 79700
-        },
-        {
-          "estimated": false,
-          "fromLevel": 92,
-          "fromXp": 6517253,
-          "pace": "efficient",
-          "source": "Agility training",
-          "xpPerHour": 102000
-        }
-      ],
-      "attack": [
-        {
-          "estimated": true,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 15000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 40,
-          "fromXp": 37224,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 38000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 49,
-          "fromXp": 100000,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 55000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 73,
-          "fromXp": 1000000,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 65000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 75,
-          "fromXp": 1210421,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 315000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 505000
-        }
-      ],
-      "construction": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Construction training",
-          "xpPerHour": 54700
-        },
-        {
-          "estimated": false,
-          "fromLevel": 33,
-          "fromXp": 18247,
-          "pace": "efficient",
-          "source": "Construction training",
-          "xpPerHour": 450000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 52,
-          "fromXp": 123660,
-          "pace": "efficient",
-          "source": "Construction training",
-          "xpPerHour": 950000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 77,
-          "fromXp": 1475581,
-          "pace": "efficient",
-          "source": "Construction training",
-          "xpPerHour": 1070000
-        }
-      ],
-      "cooking": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Pay-to-play Cooking training",
-          "xpPerHour": 172800
-        },
-        {
-          "estimated": false,
-          "fromLevel": 30,
-          "fromXp": 13363,
-          "pace": "efficient",
-          "source": "Pay-to-play Cooking training",
-          "xpPerHour": 519100
-        },
-        {
-          "estimated": false,
-          "fromLevel": 40,
-          "fromXp": 37224,
-          "pace": "efficient",
-          "source": "Pay-to-play Cooking training",
-          "xpPerHour": 591600
-        },
-        {
-          "estimated": false,
-          "fromLevel": 50,
-          "fromXp": 101333,
-          "pace": "efficient",
-          "source": "Pay-to-play Cooking training",
-          "xpPerHour": 663600
-        },
-        {
-          "estimated": false,
-          "fromLevel": 60,
-          "fromXp": 273742,
-          "pace": "efficient",
-          "source": "Pay-to-play Cooking training",
-          "xpPerHour": 735700
-        },
-        {
-          "estimated": false,
-          "fromLevel": 70,
-          "fromXp": 737627,
-          "pace": "efficient",
-          "source": "Pay-to-play Cooking training",
-          "xpPerHour": 808000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 80,
-          "fromXp": 1986068,
-          "pace": "efficient",
-          "source": "Pay-to-play Cooking training",
-          "xpPerHour": 880400
-        },
-        {
-          "estimated": false,
-          "fromLevel": 90,
-          "fromXp": 5346332,
-          "pace": "efficient",
-          "source": "Pay-to-play Cooking training",
-          "xpPerHour": 948100
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Pay-to-play Cooking training",
-          "xpPerHour": 980000
-        }
-      ],
-      "crafting": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Pay-to-play Crafting training",
-          "xpPerHour": 37000
+          "xpPerHour": 13800
         },
         {
           "estimated": false,
           "fromLevel": 20,
-          "fromXp": 4470,
           "pace": "efficient",
-          "source": "Pay-to-play Crafting training",
-          "xpPerHour": 139000
+          "source": "Ironman Guide/Fishing",
+          "xpPerHour": 18000
         },
         {
           "estimated": false,
-          "fromLevel": 27,
-          "fromXp": 9730,
+          "fromLevel": 30,
           "pace": "efficient",
-          "source": "Pay-to-play Crafting training",
-          "xpPerHour": 187650
+          "source": "Ironman Guide/Fishing",
+          "xpPerHour": 34600
         },
         {
           "estimated": false,
-          "fromLevel": 34,
-          "fromXp": 20224,
+          "fromLevel": 35,
           "pace": "efficient",
-          "source": "Pay-to-play Crafting training",
-          "xpPerHour": 236300
+          "source": "Ironman Guide/Fishing",
+          "xpPerHour": 41500
         },
         {
           "estimated": false,
-          "fromLevel": 43,
-          "fromXp": 50339,
+          "fromLevel": 50,
           "pace": "efficient",
-          "source": "Pay-to-play Crafting training",
-          "xpPerHour": 298850
+          "source": "Ironman Guide/Fishing",
+          "xpPerHour": 84000
         },
         {
           "estimated": false,
-          "fromLevel": 63,
-          "fromXp": 368599,
+          "fromLevel": 61,
           "pace": "efficient",
-          "source": "Pay-to-play Crafting training",
-          "xpPerHour": 335230
+          "source": "Ironman Guide/Fishing",
+          "xpPerHour": 96300
         },
         {
           "estimated": false,
           "fromLevel": 71,
-          "fromXp": 814445,
           "pace": "efficient",
-          "source": "Pay-to-play Crafting training",
-          "xpPerHour": 378490
-        },
-        {
-          "estimated": false,
-          "fromLevel": 77,
-          "fromXp": 1475581,
-          "pace": "efficient",
-          "source": "Pay-to-play Crafting training",
-          "xpPerHour": 421740
-        },
-        {
-          "estimated": false,
-          "fromLevel": 84,
-          "fromXp": 2951373,
-          "pace": "efficient",
-          "source": "Pay-to-play Crafting training",
-          "xpPerHour": 465000
-        }
-      ],
-      "defence": [
-        {
-          "estimated": true,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 420000
-        }
-      ],
-      "farming": [
-        {
-          "estimated": true,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 16000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 38,
-          "fromXp": 32500,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 304000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 45,
-          "fromXp": 61512,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 506000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 55,
-          "fromXp": 166636,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 719000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 60,
-          "fromXp": 273742,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 1083000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 68,
-          "fromXp": 605032,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 1362000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 75,
-          "fromXp": 1210421,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 1896000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 81,
-          "fromXp": 2192818,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 2314000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 85,
-          "fromXp": 3258594,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 2475000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 90,
-          "fromXp": 5346332,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 2500000
-        }
-      ],
-      "firemaking": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 73700
-        },
-        {
-          "estimated": false,
-          "fromLevel": 35,
-          "fromXp": 22406,
-          "pace": "efficient",
-          "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 138900
-        },
-        {
-          "estimated": false,
-          "fromLevel": 42,
-          "fromXp": 45529,
-          "pace": "efficient",
-          "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 184250
-        },
-        {
-          "estimated": false,
-          "fromLevel": 45,
-          "fromXp": 61512,
-          "pace": "efficient",
-          "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 198990
-        },
-        {
-          "estimated": false,
-          "fromLevel": 50,
-          "fromXp": 101333,
-          "pace": "efficient",
-          "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 403745
-        },
-        {
-          "estimated": false,
-          "fromLevel": 60,
-          "fromXp": 273742,
-          "pace": "efficient",
-          "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 551169
-        },
-        {
-          "estimated": false,
-          "fromLevel": 75,
-          "fromXp": 1210421,
-          "pace": "efficient",
-          "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 775388
-        },
-        {
-          "estimated": false,
-          "fromLevel": 90,
-          "fromXp": 5346332,
-          "pace": "efficient",
-          "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 872198
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Pay-to-play Firemaking training",
-          "xpPerHour": 789944
-        }
-      ],
-      "fishing": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Pay-to-play Fishing training",
-          "xpPerHour": 29200
-        },
-        {
-          "estimated": false,
-          "fromLevel": 30,
-          "fromXp": 14612,
-          "pace": "efficient",
-          "source": "Pay-to-play Fishing training",
-          "xpPerHour": 46592
-        },
-        {
-          "estimated": false,
-          "fromLevel": 47,
-          "fromXp": 75127,
-          "pace": "efficient",
-          "source": "Pay-to-play Fishing training",
-          "xpPerHour": 84686
-        },
-        {
-          "estimated": false,
-          "fromLevel": 50,
-          "fromXp": 106046,
-          "pace": "efficient",
-          "source": "Pay-to-play Fishing training",
-          "xpPerHour": 97867
-        },
-        {
-          "estimated": false,
-          "fromLevel": 58,
-          "fromXp": 229685,
-          "pace": "efficient",
-          "source": "Pay-to-play Fishing training",
-          "xpPerHour": 112877
-        },
-        {
-          "estimated": false,
-          "fromLevel": 61,
-          "fromXp": 302288,
-          "pace": "efficient",
-          "source": "Pay-to-play Fishing training",
-          "xpPerHour": 128082
-        },
-        {
-          "estimated": false,
-          "fromLevel": 67,
-          "fromXp": 593234,
-          "pace": "efficient",
-          "source": "Pay-to-play Fishing training",
-          "xpPerHour": 139313
-        },
-        {
-          "estimated": false,
-          "fromLevel": 70,
-          "fromXp": 737627,
-          "pace": "efficient",
-          "source": "Pay-to-play Fishing training",
-          "xpPerHour": 132800
-        }
-      ],
-      "fletching": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "source": "Fletching training",
-          "xpPerHour": 10000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 40,
-          "source": "Fletching training",
-          "xpPerHour": 110000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 86,
-          "source": "Fletching training",
-          "xpPerHour": 365000
-        }
-      ],
-      "herblore": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 11100
-        },
-        {
-          "estimated": false,
-          "fromLevel": 25,
-          "fromXp": 8025,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 218750
-        },
-        {
-          "estimated": false,
-          "fromLevel": 52,
-          "fromXp": 123660,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 293750
-        },
-        {
-          "estimated": false,
-          "fromLevel": 55,
-          "fromXp": 166636,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 312500
-        },
-        {
-          "estimated": false,
-          "fromLevel": 63,
-          "fromXp": 368599,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 356250
-        },
-        {
-          "estimated": false,
-          "fromLevel": 66,
-          "fromXp": 496254,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 375000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 69,
-          "fromXp": 668051,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 393750
-        },
-        {
-          "estimated": false,
-          "fromLevel": 72,
-          "fromXp": 899257,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 406250
-        },
-        {
-          "estimated": false,
-          "fromLevel": 76,
-          "fromXp": 1336443,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 431250
-        },
-        {
-          "estimated": false,
-          "fromLevel": 77,
-          "fromXp": 1475581,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 535500
-        },
-        {
-          "estimated": false,
-          "fromLevel": 84,
-          "fromXp": 2951373,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 577500
-        },
-        {
-          "estimated": false,
-          "fromLevel": 87,
-          "fromXp": 3972294,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 630000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 98,
-          "fromXp": 11805606,
-          "pace": "efficient",
-          "source": "Herblore training",
-          "xpPerHour": 840000
-        }
-      ],
-      "hunter": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 30000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 14,
-          "fromXp": 2107,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 83000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 24,
-          "fromXp": 7028,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 110000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 34,
-          "fromXp": 20224,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 138000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 44,
-          "fromXp": 55649,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 215112
-        },
-        {
-          "estimated": false,
-          "fromLevel": 49,
-          "fromXp": 91721,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 268770
-        },
-        {
-          "estimated": false,
-          "fromLevel": 36,
-          "fromXp": 24886,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 293310
-        },
-        {
-          "estimated": false,
-          "fromLevel": 62,
-          "fromXp": 343551,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 322424
-        },
-        {
-          "estimated": false,
-          "fromLevel": 70,
-          "fromXp": 737627,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 350697
-        },
-        {
-          "estimated": false,
-          "fromLevel": 72,
-          "fromXp": 933979,
-          "pace": "efficient",
-          "source": "Hunter training",
-          "xpPerHour": 265000
-        }
-      ],
-      "magic": [
-        {
-          "estimated": true,
-          "fromLevel": 1,
-          "source": null,
-          "xpPerHour": 20000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 7,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 28000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 20,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 30000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 27,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 59200
-        },
-        {
-          "estimated": false,
-          "fromLevel": 40,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 60000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 49,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 94400
-        },
-        {
-          "estimated": false,
-          "fromLevel": 57,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 111300
-        },
-        {
-          "estimated": false,
-          "fromLevel": 68,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 124800
+          "source": "Ironman Guide/Fishing",
+          "xpPerHour": 108500
         },
         {
           "estimated": false,
           "fromLevel": 78,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 132000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 80,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 150000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 86,
-          "source": "Pay-to-play Magic training",
-          "xpPerHour": 166000
-        }
-      ],
-      "mining": [
-        {
-          "estimated": false,
-          "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 20000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 39,
-          "fromXp": 35025,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 50600
-        },
-        {
-          "estimated": false,
-          "fromLevel": 63,
-          "fromXp": 393485,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 106540
-        },
-        {
-          "estimated": false,
-          "fromLevel": 75,
-          "fromXp": 1210421,
-          "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 112166
+          "source": "Ironman Guide/Fishing",
+          "xpPerHour": 150800
         },
         {
           "estimated": false,
           "fromLevel": 85,
-          "fromXp": 3258594,
           "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 116760
+          "source": "Ironman Guide/Fishing",
+          "xpPerHour": 160500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 90,
+          "pace": "efficient",
+          "source": "Ironman Guide/Fishing",
+          "xpPerHour": 168800
         },
         {
           "estimated": false,
           "fromLevel": 95,
-          "fromXp": 8771558,
           "pace": "efficient",
-          "source": "Pay-to-play Mining training",
-          "xpPerHour": 119438
+          "source": "Ironman Guide/Fishing",
+          "xpPerHour": 175700
         },
         {
           "estimated": false,
           "fromLevel": 99,
-          "fromXp": 13034431,
+          "pace": "efficient",
+          "source": "Ironman Guide/Fishing",
+          "xpPerHour": 179900
+        }
+      ],
+      "fletching": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Ironman Guide/Fletching",
+          "xpPerHour": 5000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": "Ironman Guide/Fletching",
+          "xpPerHour": 55000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 86,
+          "pace": "efficient",
+          "source": "Ironman Guide/Fletching",
+          "xpPerHour": 182400
+        }
+      ],
+      "herblore": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 4600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 3,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 9500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 5,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 14200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 12,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 19000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 22,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 23700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 26,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 25600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 30,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 28500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 34,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 30400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 36,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 31900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 38,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 33200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 45,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 38000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 48,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 40400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 50,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 42700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 52,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 44600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 53,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 45600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 54,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 50200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 62,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 53400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 63,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 54100
+        },
+        {
+          "estimated": false,
+          "fromLevel": 66,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 57000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 67,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 58500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 69,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 59800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 72,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 61700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 76,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 65500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 78,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 66500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 81,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 70300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 85,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 79400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 89,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 85700
+        }
+      ],
+      "hunter": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 11300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 45300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 60,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 57700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 65,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 66700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 74700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 72,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 181000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 91,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 220600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 99,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 282800
+        }
+      ],
+      "magic": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 21900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 7,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 30700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 27,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 64900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 49,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 103500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 57,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 122000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 68,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 136800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 78,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 144700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 80,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 164400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 86,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 182000
+        }
+      ],
+      "mining": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 10000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 10,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 24000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 15,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 45000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 30,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 62000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 89000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 45,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 120000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 99,
           "pace": "efficient",
           "source": "Pay-to-play Mining training",
           "xpPerHour": 126000
@@ -3022,410 +1815,1844 @@
         {
           "estimated": true,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 1670000
+          "xpPerHour": 20400
+        },
+        {
+          "estimated": true,
+          "fromLevel": 43,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 81400
         },
         {
           "estimated": true,
           "fromLevel": 70,
-          "fromXp": 737627,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 2000000
+          "xpPerHour": 162900
         }
       ],
       "ranged": [
         {
           "estimated": false,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": "Pay-to-play Ranged training",
-          "xpPerHour": 250000
+          "xpPerHour": 8800
         },
         {
           "estimated": false,
-          "fromLevel": 92,
-          "fromXp": 6517253,
+          "fromLevel": 40,
           "pace": "efficient",
           "source": "Pay-to-play Ranged training",
-          "xpPerHour": 330000
+          "xpPerHour": 26400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 45,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 127400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 55,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 158100
+        },
+        {
+          "estimated": false,
+          "fromLevel": 65,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 206400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 75,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 250300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 85,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 281100
+        },
+        {
+          "estimated": false,
+          "fromLevel": 95,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 311800
         },
         {
           "estimated": false,
           "fromLevel": 99,
-          "fromXp": 13034431,
           "pace": "efficient",
           "source": "Pay-to-play Ranged training",
-          "xpPerHour": 1190000
+          "xpPerHour": 325000
         }
       ],
       "runecraft": [
         {
           "estimated": false,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
-          "source": "Pay-to-play Runecraft training",
-          "xpPerHour": 13600
+          "source": "Ironman Guide/Runecraft",
+          "xpPerHour": 8000
         },
         {
           "estimated": false,
-          "fromLevel": 38,
-          "fromXp": 33210,
+          "fromLevel": 6,
           "pace": "efficient",
-          "source": "Pay-to-play Runecraft training",
-          "xpPerHour": 45000
+          "source": "Ironman Guide/Runecraft",
+          "xpPerHour": 38300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 13,
+          "pace": "efficient",
+          "source": "Ironman Guide/Runecraft",
+          "xpPerHour": 41900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 23,
+          "pace": "efficient",
+          "source": "Ironman Guide/Runecraft",
+          "xpPerHour": 43200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 25,
+          "pace": "efficient",
+          "source": "Ironman Guide/Runecraft",
+          "xpPerHour": 51400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 50,
+          "pace": "efficient",
+          "source": "Ironman Guide/Runecraft",
+          "xpPerHour": 61300
         },
         {
           "estimated": false,
           "fromLevel": 75,
-          "fromXp": 1210421,
           "pace": "efficient",
-          "source": "Pay-to-play Runecraft training",
-          "xpPerHour": 75400
+          "source": "Ironman Guide/Runecraft",
+          "xpPerHour": 77600
         },
         {
           "estimated": false,
           "fromLevel": 85,
-          "fromXp": 3258594,
           "pace": "efficient",
-          "source": "Pay-to-play Runecraft training",
-          "xpPerHour": 106100
+          "source": "Ironman Guide/Runecraft",
+          "xpPerHour": 100800
         },
         {
           "estimated": false,
           "fromLevel": 99,
-          "fromXp": 13034431,
           "pace": "efficient",
-          "source": "Pay-to-play Runecraft training",
-          "xpPerHour": 162000
+          "source": "Ironman Guide/Runecraft",
+          "xpPerHour": 102100
         }
       ],
       "sailing": [
         {
           "estimated": false,
-          "fromLevel": 72,
-          "fromXp": 899257,
+          "fromLevel": 1,
           "pace": "efficient",
           "source": "Sailing training",
-          "xpPerHour": 205000
+          "xpPerHour": 15000
         },
         {
           "estimated": false,
-          "fromLevel": 90,
-          "fromXp": 5346332,
+          "fromLevel": 30,
           "pace": "efficient",
           "source": "Sailing training",
-          "xpPerHour": 240000
+          "xpPerHour": 36800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 55,
+          "pace": "efficient",
+          "source": "Sailing training",
+          "xpPerHour": 133400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 72,
+          "pace": "efficient",
+          "source": "Sailing training",
+          "xpPerHour": 276600
         }
       ],
       "slayer": [
         {
           "estimated": false,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": "Ironman Guide/Slayer",
-          "xpPerHour": 5000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 40,
-          "fromXp": 37224,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 12000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 50,
-          "fromXp": 101333,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 40000
+          "xpPerHour": 68800
         },
         {
           "estimated": false,
           "fromLevel": 65,
-          "fromXp": 449428,
           "pace": "efficient",
           "source": "Ironman Guide/Slayer",
-          "xpPerHour": 74250
-        },
-        {
-          "estimated": false,
-          "fromLevel": 80,
-          "fromXp": 1986068,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 79000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 85,
-          "fromXp": 3258594,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 86500
-        },
-        {
-          "estimated": false,
-          "fromLevel": 90,
-          "fromXp": 5346332,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 87000
+          "xpPerHour": 93600
         },
         {
           "estimated": false,
           "fromLevel": 93,
-          "fromXp": 7195629,
           "pace": "efficient",
           "source": "Ironman Guide/Slayer",
-          "xpPerHour": 93000
-        },
-        {
-          "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": "Ironman Guide/Slayer",
-          "xpPerHour": 105800
+          "xpPerHour": 96300
         }
       ],
       "smithing": [
         {
           "estimated": false,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": "Pay-to-play Smithing training",
-          "xpPerHour": 46500
+          "xpPerHour": 6600
         },
         {
           "estimated": false,
-          "fromLevel": 40,
-          "fromXp": 37224,
+          "fromLevel": 5,
           "pace": "efficient",
           "source": "Pay-to-play Smithing training",
-          "xpPerHour": 475000
+          "xpPerHour": 12300
         },
         {
           "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
+          "fromLevel": 9,
           "pace": "efficient",
           "source": "Pay-to-play Smithing training",
-          "xpPerHour": 505000
+          "xpPerHour": 17300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 18,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 24900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 24,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 34500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 33,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 49700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 39,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 51800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 48,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 68700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 68,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 95400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 88,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 114500
         }
       ],
       "strength": [
         {
           "estimated": true,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 15000
+          "xpPerHour": 45200
         },
         {
           "estimated": true,
           "fromLevel": 40,
-          "fromXp": 37224,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 38000
+          "xpPerHour": 135700
         },
         {
           "estimated": true,
-          "fromLevel": 45,
-          "fromXp": 61512,
+          "fromLevel": 70,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 145000
+          "xpPerHour": 241300
         },
         {
           "estimated": true,
-          "fromLevel": 65,
-          "fromXp": 449428,
+          "fromLevel": 90,
           "pace": "efficient",
           "source": null,
-          "xpPerHour": 245000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 80,
-          "fromXp": 1986068,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 300000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 92,
-          "fromXp": 6517253,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 335000
-        },
-        {
-          "estimated": true,
-          "fromLevel": 99,
-          "fromXp": 13034431,
-          "pace": "efficient",
-          "source": null,
-          "xpPerHour": 415000
+          "xpPerHour": 301600
         }
       ],
       "thieving": [
         {
           "estimated": false,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": "Thieving training",
-          "xpPerHour": 15000
+          "xpPerHour": 22500
         },
         {
           "estimated": false,
           "fromLevel": 45,
-          "fromXp": 61512,
           "pace": "efficient",
           "source": "Thieving training",
-          "xpPerHour": 80000
+          "xpPerHour": 148500
         },
         {
           "estimated": false,
           "fromLevel": 49,
-          "fromXp": 91721,
           "pace": "efficient",
           "source": "Thieving training",
-          "xpPerHour": 241906
+          "xpPerHour": 225000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 55,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 244500
         },
         {
           "estimated": false,
           "fromLevel": 60,
-          "fromXp": 295315,
           "pace": "efficient",
           "source": "Thieving training",
-          "xpPerHour": 279597
+          "xpPerHour": 261000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 65,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 345000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 354000
         },
         {
           "estimated": false,
           "fromLevel": 75,
-          "fromXp": 1319012,
           "pace": "efficient",
           "source": "Thieving training",
-          "xpPerHour": 333283
+          "xpPerHour": 363000
         },
         {
           "estimated": false,
-          "fromLevel": 88,
-          "fromXp": 4799743,
+          "fromLevel": 80,
           "pace": "efficient",
           "source": "Thieving training",
-          "xpPerHour": 370532
+          "xpPerHour": 370500
         },
         {
           "estimated": false,
-          "fromLevel": 97,
-          "fromXp": 10966391,
+          "fromLevel": 85,
           "pace": "efficient",
           "source": "Thieving training",
-          "xpPerHour": 363882
+          "xpPerHour": 378000
         },
         {
           "estimated": false,
-          "fromLevel": 99,
-          "fromXp": 13034431,
+          "fromLevel": 90,
           "pace": "efficient",
           "source": "Thieving training",
-          "xpPerHour": 370169
+          "xpPerHour": 385500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 91,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 405000
         }
       ],
       "woodcutting": [
         {
           "estimated": false,
           "fromLevel": 1,
-          "fromXp": 0,
           "pace": "efficient",
           "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 29000
+          "xpPerHour": 17900
         },
         {
           "estimated": false,
           "fromLevel": 15,
-          "fromXp": 2411,
           "pace": "efficient",
           "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 56000
+          "xpPerHour": 42000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 30,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 77800
         },
         {
           "estimated": false,
           "fromLevel": 35,
-          "fromXp": 22406,
           "pace": "efficient",
           "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 93174
+          "xpPerHour": 97800
         },
         {
           "estimated": false,
           "fromLevel": 41,
-          "fromXp": 41171,
           "pace": "efficient",
           "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 114728
+          "xpPerHour": 120900
         },
         {
           "estimated": false,
-          "fromLevel": 51,
-          "fromXp": 111945,
+          "fromLevel": 50,
           "pace": "efficient",
           "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 127339
+          "xpPerHour": 132400
         },
         {
           "estimated": false,
           "fromLevel": 61,
-          "fromXp": 302288,
           "pace": "efficient",
           "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 172507
+          "xpPerHour": 181800
         },
         {
           "estimated": false,
           "fromLevel": 71,
-          "fromXp": 814445,
           "pace": "efficient",
           "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 194022
+          "xpPerHour": 203900
         },
         {
           "estimated": false,
           "fromLevel": 80,
-          "fromXp": 1986068,
           "pace": "efficient",
           "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 207636
+          "xpPerHour": 218600
         },
         {
           "estimated": false,
           "fromLevel": 90,
-          "fromXp": 5346332,
           "pace": "efficient",
           "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 221977
+          "xpPerHour": 233400
         },
         {
           "estimated": false,
           "fromLevel": 99,
-          "fromXp": 13034431,
           "pace": "efficient",
           "source": "Pay-to-play Woodcutting training",
-          "xpPerHour": 235000
+          "xpPerHour": 247000
+        }
+      ]
+    },
+    "main": {
+      "agility": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Agility training",
+          "xpPerHour": 9000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 20,
+          "pace": "efficient",
+          "source": "Agility training",
+          "xpPerHour": 11000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": "Agility training",
+          "xpPerHour": 14000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 50,
+          "pace": "efficient",
+          "source": "Agility training",
+          "xpPerHour": 29000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 52,
+          "pace": "efficient",
+          "source": "Agility training",
+          "xpPerHour": 45000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 60,
+          "pace": "efficient",
+          "source": "Agility training",
+          "xpPerHour": 50000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 62,
+          "pace": "efficient",
+          "source": "Agility training",
+          "xpPerHour": 56300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 72,
+          "pace": "efficient",
+          "source": "Agility training",
+          "xpPerHour": 68900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 77,
+          "pace": "efficient",
+          "source": "Agility training",
+          "xpPerHour": 79700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 87,
+          "pace": "efficient",
+          "source": "Agility training",
+          "xpPerHour": 98500
+        }
+      ],
+      "attack": [
+        {
+          "estimated": true,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 41700
+        },
+        {
+          "estimated": true,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 125200
+        },
+        {
+          "estimated": true,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 222500
+        },
+        {
+          "estimated": true,
+          "fromLevel": 90,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 278100
+        }
+      ],
+      "construction": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Construction training",
+          "xpPerHour": 72500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 8,
+          "pace": "efficient",
+          "source": "Construction training",
+          "xpPerHour": 150000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 23,
+          "pace": "efficient",
+          "source": "Construction training",
+          "xpPerHour": 225000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 41,
+          "pace": "efficient",
+          "source": "Construction training",
+          "xpPerHour": 350000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 53,
+          "pace": "efficient",
+          "source": "Construction training",
+          "xpPerHour": 400000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 75,
+          "pace": "efficient",
+          "source": "Construction training",
+          "xpPerHour": 437500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 84,
+          "pace": "efficient",
+          "source": "Construction training",
+          "xpPerHour": 475000
+        }
+      ],
+      "cooking": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 30000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 10,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 147000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 20,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 207000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 29,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 241000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 30,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 464000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 534000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 50,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 605000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 60,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 672000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 742000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 80,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 813000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 90,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 883000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 99,
+          "pace": "efficient",
+          "source": "Pay-to-play Cooking training",
+          "xpPerHour": 950000
+        }
+      ],
+      "crafting": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Crafting training",
+          "xpPerHour": 45900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 4,
+          "pace": "efficient",
+          "source": "Pay-to-play Crafting training",
+          "xpPerHour": 49900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 12,
+          "pace": "efficient",
+          "source": "Pay-to-play Crafting training",
+          "xpPerHour": 65600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 33,
+          "pace": "efficient",
+          "source": "Pay-to-play Crafting training",
+          "xpPerHour": 91900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 42,
+          "pace": "efficient",
+          "source": "Pay-to-play Crafting training",
+          "xpPerHour": 111600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 46,
+          "pace": "efficient",
+          "source": "Pay-to-play Crafting training",
+          "xpPerHour": 137800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 49,
+          "pace": "efficient",
+          "source": "Pay-to-play Crafting training",
+          "xpPerHour": 144400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 83,
+          "pace": "efficient",
+          "source": "Pay-to-play Crafting training",
+          "xpPerHour": 247500
+        }
+      ],
+      "defence": [
+        {
+          "estimated": true,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 33300
+        },
+        {
+          "estimated": true,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 99900
+        },
+        {
+          "estimated": true,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 177600
+        },
+        {
+          "estimated": true,
+          "fromLevel": 90,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 222000
+        }
+      ],
+      "farming": [
+        {
+          "estimated": true,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 41200
+        },
+        {
+          "estimated": true,
+          "fromLevel": 35,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 165000
+        },
+        {
+          "estimated": true,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 412500
+        },
+        {
+          "estimated": true,
+          "fromLevel": 85,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 550000
+        }
+      ],
+      "firemaking": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 74200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 30,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 107000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 35,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 138000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 42,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 185600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 45,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 200500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 50,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 233900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 60,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 300700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 75,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 451100
+        },
+        {
+          "estimated": false,
+          "fromLevel": 90,
+          "pace": "efficient",
+          "source": "Pay-to-play Firemaking training",
+          "xpPerHour": 519800
+        }
+      ],
+      "fishing": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 13800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 20,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 18000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 30,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 34600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 35,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 41500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 50,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 84000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 61,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 96300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 71,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 108500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 78,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 150800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 85,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 160500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 90,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 168800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 95,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 175700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 99,
+          "pace": "efficient",
+          "source": "Pay-to-play Fishing training",
+          "xpPerHour": 179900
+        }
+      ],
+      "fletching": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Fletching training",
+          "xpPerHour": 11800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": "Fletching training",
+          "xpPerHour": 129900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 86,
+          "pace": "efficient",
+          "source": "Fletching training",
+          "xpPerHour": 430900
+        }
+      ],
+      "herblore": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 30000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 3,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 62500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 5,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 93800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 12,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 125000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 22,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 156200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 26,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 168800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 30,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 187500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 34,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 200000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 36,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 210000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 38,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 218800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 45,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 250000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 48,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 265800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 50,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 281200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 52,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 293800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 53,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 300000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 54,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 330000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 62,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 351200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 63,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 356000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 66,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 375000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 67,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 385000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 69,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 393800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 72,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 406200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 76,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 431200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 78,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 437500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 81,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 462500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 85,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 522500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 89,
+          "pace": "efficient",
+          "source": "Herblore training",
+          "xpPerHour": 563800
+        }
+      ],
+      "hunter": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 11300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 45300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 60,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 57700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 65,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 66700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 74700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 72,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 181000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 91,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 220600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 99,
+          "pace": "efficient",
+          "source": "Hunter training",
+          "xpPerHour": 282800
+        }
+      ],
+      "magic": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 21900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 7,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 30700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 27,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 64900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 49,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 103500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 57,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 122000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 68,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 136800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 78,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 144700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 80,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 164400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 86,
+          "pace": "efficient",
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 182000
+        }
+      ],
+      "mining": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 10000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 10,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 24000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 15,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 45000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 30,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 62000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 89000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 45,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 120000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 99,
+          "pace": "efficient",
+          "source": "Pay-to-play Mining training",
+          "xpPerHour": 126000
+        }
+      ],
+      "prayer": [
+        {
+          "estimated": true,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 50000
+        },
+        {
+          "estimated": true,
+          "fromLevel": 43,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 200000
+        },
+        {
+          "estimated": true,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 400000
+        }
+      ],
+      "ranged": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 8800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 26400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 45,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 127400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 55,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 158100
+        },
+        {
+          "estimated": false,
+          "fromLevel": 65,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 206400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 75,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 250300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 85,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 281100
+        },
+        {
+          "estimated": false,
+          "fromLevel": 95,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 311800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 99,
+          "pace": "efficient",
+          "source": "Pay-to-play Ranged training",
+          "xpPerHour": 325000
+        }
+      ],
+      "runecraft": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Runecraft training",
+          "xpPerHour": 8000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 6,
+          "pace": "efficient",
+          "source": "Pay-to-play Runecraft training",
+          "xpPerHour": 38300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 13,
+          "pace": "efficient",
+          "source": "Pay-to-play Runecraft training",
+          "xpPerHour": 41900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 23,
+          "pace": "efficient",
+          "source": "Pay-to-play Runecraft training",
+          "xpPerHour": 43200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 25,
+          "pace": "efficient",
+          "source": "Pay-to-play Runecraft training",
+          "xpPerHour": 51400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 50,
+          "pace": "efficient",
+          "source": "Pay-to-play Runecraft training",
+          "xpPerHour": 61300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 75,
+          "pace": "efficient",
+          "source": "Pay-to-play Runecraft training",
+          "xpPerHour": 77600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 85,
+          "pace": "efficient",
+          "source": "Pay-to-play Runecraft training",
+          "xpPerHour": 100800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 99,
+          "pace": "efficient",
+          "source": "Pay-to-play Runecraft training",
+          "xpPerHour": 102100
+        }
+      ],
+      "sailing": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Sailing training",
+          "xpPerHour": 15000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 30,
+          "pace": "efficient",
+          "source": "Sailing training",
+          "xpPerHour": 36800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 55,
+          "pace": "efficient",
+          "source": "Sailing training",
+          "xpPerHour": 133400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 72,
+          "pace": "efficient",
+          "source": "Sailing training",
+          "xpPerHour": 276600
+        }
+      ],
+      "slayer": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Ironman Guide/Slayer",
+          "xpPerHour": 68800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 65,
+          "pace": "efficient",
+          "source": "Ironman Guide/Slayer",
+          "xpPerHour": 93600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 93,
+          "pace": "efficient",
+          "source": "Ironman Guide/Slayer",
+          "xpPerHour": 96300
+        }
+      ],
+      "smithing": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 16600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 5,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 30700
+        },
+        {
+          "estimated": false,
+          "fromLevel": 9,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 43200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 18,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 62200
+        },
+        {
+          "estimated": false,
+          "fromLevel": 24,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 86300
+        },
+        {
+          "estimated": false,
+          "fromLevel": 33,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 124400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 39,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 129600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 48,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 171900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 68,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 238800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 88,
+          "pace": "efficient",
+          "source": "Pay-to-play Smithing training",
+          "xpPerHour": 286600
+        }
+      ],
+      "strength": [
+        {
+          "estimated": true,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 45200
+        },
+        {
+          "estimated": true,
+          "fromLevel": 40,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 135700
+        },
+        {
+          "estimated": true,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 241300
+        },
+        {
+          "estimated": true,
+          "fromLevel": 90,
+          "pace": "efficient",
+          "source": null,
+          "xpPerHour": 301600
+        }
+      ],
+      "thieving": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 22500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 45,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 148500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 49,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 225000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 55,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 244500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 60,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 261000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 65,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 345000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 70,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 354000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 75,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 363000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 80,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 370500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 85,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 378000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 90,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 385500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 91,
+          "pace": "efficient",
+          "source": "Thieving training",
+          "xpPerHour": 405000
+        }
+      ],
+      "woodcutting": [
+        {
+          "estimated": false,
+          "fromLevel": 1,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 17900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 15,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 42000
+        },
+        {
+          "estimated": false,
+          "fromLevel": 30,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 77800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 35,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 97800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 41,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 120900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 50,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 132400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 61,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 181800
+        },
+        {
+          "estimated": false,
+          "fromLevel": 71,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 203900
+        },
+        {
+          "estimated": false,
+          "fromLevel": 80,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 218600
+        },
+        {
+          "estimated": false,
+          "fromLevel": 90,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 233400
+        },
+        {
+          "estimated": false,
+          "fromLevel": 99,
+          "pace": "efficient",
+          "source": "Pay-to-play Woodcutting training",
+          "xpPerHour": 247000
         }
       ]
     }
@@ -3434,15 +3661,10 @@
   "version": 3,
   "zeroTime": {
     "ironman": [
-      "construction",
-      "hitpoints",
-      "magic",
-      "woodcutting"
+      "hitpoints"
     ],
     "main": [
-      "fletching",
-      "hitpoints",
-      "magic"
+      "hitpoints"
     ]
   }
 }

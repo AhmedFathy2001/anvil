@@ -46,26 +46,18 @@ test('skill hours are piecewise over bands and monotonic', () => {
   assert.ok(Math.abs(whole - split) < 1e-9);
 });
 
-test('skills trained as a by-product take no hours of their own', () => {
-  // Hitpoints comes with combat, Magic and Fletching with other training: none is trained for itself.
-  const r = computeEfficiency(snap({ attack: 3_000_000, hitpoints: 5_000_000, magic: 13_034_431, fletching: 13_034_431 }));
-  assert.equal(r.ehpBySkill.hitpoints, 0);
-  assert.equal(r.ehpBySkill.magic, 0);
-  assert.equal(r.ehpBySkill.fletching, 0);
-  assert.ok(r.ehpBySkill.attack > 0);
+test('Hitpoints comes with combat and takes no hours; every other skill does', () => {
+  const all = Object.fromEntries(Object.keys(rates.skills.main).map((k) => [k, 13_034_431]));
+  for (const table of ['main', 'ironman'] as const) {
+    const r = computeEfficiency(snap({ ...all, slayer: 0, hitpoints: 20_000_000 }), table);
+    assert.equal(r.ehpBySkill.hitpoints, 0);
+    for (const skill of Object.keys(all)) if (skill !== 'slayer' && skill !== 'hitpoints') assert.ok(r.ehpBySkill[skill] > 0, `${table} ${skill}`);
+  }
 });
 
-test('XP another skill hands over is not counted twice', () => {
-  // Mining gives Smithing XP on the side (rates.bonuses): that share of Smithing is already paid for.
+test('one skill’s XP does not discount another, Slayer aside', () => {
   const alone = computeEfficiency(snap({ smithing: 1_000_000 })).ehpBySkill.smithing;
-  const withMining = computeEfficiency(snap({ smithing: 1_000_000, mining: 5_000_000 })).ehpBySkill.smithing;
-  assert.ok(withMining < alone);
-  assert.ok(withMining > 0);
-});
-
-test('a skill sits at an efficient pace: 99 Prayer is hours, not days', () => {
-  const hours = computeEfficiency(snap({ prayer: 13_034_431 })).ehpBySkill.prayer;
-  assert.ok(hours > 3 && hours < 15, String(hours));
+  assert.equal(computeEfficiency(snap({ smithing: 1_000_000, mining: 5_000_000 })).ehpBySkill.smithing, alone);
 });
 
 test('ironman tables are never faster than main for estimated scaling', () => {
