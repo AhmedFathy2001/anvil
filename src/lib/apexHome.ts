@@ -20,11 +20,25 @@ import {
 import { listedClanWhere, showcaseJoinOn } from '@/lib/clanListing';
 import { inAcceptedCohostClan, invitedToEvent } from '@/lib/eventAccess';
 import { visibilityOf } from '@/lib/eventVisibility';
+import { huntIconFor } from '@/lib/itemHunt';
+import { competitionIconUrl } from '@/lib/tileIcons';
 import { clansOfPerson, type MyClan } from '@/lib/myClans';
+
+/** Something running in one of your clans. */
+export interface LiveItem {
+  kind: 'event' | 'weekly';
+  id: number;
+  name: string;
+  endDate: string | null;
+  /** An event's own icon, or the skill, boss or item a competition is on. */
+  icon: string | null;
+  /** They signed up for this event. */
+  playing?: boolean;
+}
 
 export interface ClanCard extends MyClan {
   /** What is running there now — the only thing a person opening this page wants first. */
-  live: { kind: 'event' | 'weekly'; id: number; name: string }[];
+  live: LiveItem[];
   /** For a clan this person runs: what is being set up or is next to start. Null when nothing is. */
   next: { name: string; href: string; startDate: string | null } | null;
 }
@@ -120,7 +134,7 @@ export async function apexHomeView(
 
   const [liveEventsRaw, liveWeekliesRaw, signupsRaw, chars] = await Promise.all([
     db
-      .select({ clanId: events.clanId, id: events.id, name: events.name, visibility: events.visibility })
+      .select({ clanId: events.clanId, id: events.id, name: events.name, visibility: events.visibility, endDate: events.endDate, iconUrl: events.iconUrl })
       .from(events)
       .where(
         and(
@@ -139,6 +153,9 @@ export async function apexHomeView(
         startDate: weeklyCompetitions.startDate,
         endDate: weeklyCompetitions.endDate,
         status: weeklyCompetitions.status,
+        type: weeklyCompetitions.type,
+        metric: weeklyCompetitions.metric,
+        hunt: weeklyCompetitions.hunt,
       })
       .from(weeklyCompetitions)
       .where(
@@ -166,16 +183,19 @@ export async function apexHomeView(
       ])
     : [liveEventsRaw, liveWeekliesRaw, signupsRaw];
 
-  const nextByClan = await nextUpByClan(clans.filter((c) => c.role === 'owner' || c.role === 'admin').map((c) => c.id), nowIso);
+  const [nextByClan, entered] = await Promise.all([
+    nextUpByClan(clans.filter((c) => c.role === 'owner' || c.role === 'admin').map((c) => c.id), nowIso),
+    playerId ? enteredEventIds(playerId, liveEvents.map((e) => e.id)) : new Set<number>(),
+  ]);
   const byClan = new Map<number, ClanCard['live']>();
   for (const e of liveEvents) {
     const list = byClan.get(e.clanId) ?? [];
-    list.push({ kind: 'event', id: e.id, name: e.name });
+    list.push({ kind: 'event', id: e.id, name: e.name, endDate: e.endDate, icon: e.iconUrl, playing: entered.has(e.id) });
     byClan.set(e.clanId, list);
   }
   for (const w of liveWeeklies) {
     const list = byClan.get(w.clanId) ?? [];
-    list.push({ kind: 'weekly', id: w.id, name: w.name });
+    list.push({ kind: 'weekly', id: w.id, name: w.name, endDate: w.endDate, icon: huntIconFor(w.hunt) ?? competitionIconUrl(w.type, w.metric) });
     byClan.set(w.clanId, list);
   }
 

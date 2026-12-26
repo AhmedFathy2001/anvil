@@ -215,7 +215,7 @@ async function ApexRoot() {
   }
   return (
     <>
-    {wrapped && <WrappedBanner year={wrapped.year} href={wrapped.href} className="mx-auto mb-6 w-full max-w-5xl" />}
+    {wrapped && <WrappedBanner year={wrapped.year} href={wrapped.href} className="mx-auto mb-6 w-full max-w-6xl" />}
     <ApexHome
       recruiting={recruiting}
       guide={guide}

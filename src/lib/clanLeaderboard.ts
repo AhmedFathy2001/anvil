@@ -337,6 +337,8 @@ export interface PlayerStanding {
   xpGained: number;
   /** XP to the place above, or null at the top. The number that makes a rank a target. */
   gapAhead: number | null;
+  /** The place above, them, and the place below, in order: whoever of those there is. */
+  near: { position: number; rsn: string; gained: number; you: boolean }[];
 }
 
 /**
@@ -386,26 +388,36 @@ export async function standingFor(
   // ranked at all, and where the next one up sits. Done in SQL because doing it in JS would mean
   // reading every ranked character to answer a question about one.
   const sinceClause = since ? sql`and d.day >= ${since}` : sql``;
-  const rows = await db.execute<{ ahead: number; field: number; next_up: number | null }>(sql`
+  type Near = { rsn: string; gained: number } | null;
+  const rows = await db.execute<{ ahead: number; field: number; next_up: Near; next_down: Near }>(sql`
     with totals as (
-      select d.account_id, coalesce(sum(d.xp_gained), 0) as gained
+      select d.account_id, accounts.rsn, coalesce(sum(d.xp_gained), 0) as gained
         from member_daily_stats d
         join accounts on accounts.id = d.account_id
        where ${ownerNotBanned} and ${notErasedStandIn} and ${rankedInHall} ${sinceClause}
-       group by d.account_id
+       group by d.account_id, accounts.rsn
     )
     select
       (select count(*) from totals where gained > ${gained})::int as ahead,
       (select count(*) from totals where gained > 0)::int          as field,
-      (select min(gained) from totals where gained > ${gained})    as next_up
+      (select json_build_object('rsn', rsn, 'gained', gained) from totals where gained > ${gained} order by gained, account_id limit 1) as next_up,
+      (select json_build_object('rsn', rsn, 'gained', gained) from totals where gained < ${gained} and gained > 0 order by gained desc, account_id limit 1) as next_down
   `);
 
   const row = (rows as unknown as { rows?: Record<string, unknown>[] }).rows?.[0] ?? (rows as unknown as Record<string, unknown>[])[0];
   const ahead = Number(row?.ahead ?? 0);
   const field = Number(row?.field ?? 1);
-  const nextUp = row?.next_up == null ? null : Number(row.next_up);
+  const up = (row?.next_up ?? null) as Near;
+  const down = (row?.next_down ?? null) as Near;
+  const nextUp = up && Number(up.gained);
+  const near = [
+    ...(up ? [{ position: ahead, rsn: up.rsn, gained: Number(up.gained), you: false }] : []),
+    { position: ahead + 1, rsn: mine.rsn, gained, you: true },
+    ...(down ? [{ position: ahead + 2, rsn: down.rsn, gained: Number(down.gained), you: false }] : []),
+  ];
 
   return {
+    near,
     rank: ahead + 1,
     field,
     rsn: mine.rsn,

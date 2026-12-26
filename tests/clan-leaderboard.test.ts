@@ -245,6 +245,9 @@ test('the Hall of Records ranks roster names not on Anvil, but only where they m
   const standing = await L.standingFor([me.id], '7d');
   assert.equal(standing!.field, hall.length);
   assert.equal(standing!.rank, hall.findIndex((p) => p.rsn === 'Bravo One') + 1);
+  // The people beside them are off that same list, never somebody it leaves out.
+  assert.equal(standing!.near.find((n) => n.you)?.rsn, 'Bravo One');
+  for (const n of standing!.near) assert.equal(hall.find((p) => p.rsn === n.rsn)?.xpGained, n.gained, n.rsn);
 });
 
 test('a clan total counts every member', async () => {
