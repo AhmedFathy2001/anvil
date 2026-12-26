@@ -11,6 +11,7 @@
 
 import type { ContentLevel } from '@/lib/contentLevels';
 import { amountsOf, deal, seeded, shuffled, type Difficulty } from './deal';
+import { middleOf } from './kinds';
 import { MIXES, type BoardSquare, type DealtTile, type Mix, type PoolTask } from './types';
 
 /** Lengths a host can pick from, short to long. */
@@ -119,9 +120,9 @@ const CLOSE = [1.5, 2.5] as const;
 const FAR = [5, Infinity] as const;
 
 /** One tile about `want` hours long, from the closest lengths that have anything. */
-function pick(cands: readonly DealtTile[], want: number, used: Map<string, number>, most: number, reaches: readonly number[], s: BoardSettings, rand: () => number): DealtTile | null {
+function pick(cands: readonly DealtTile[], want: number, used: Map<string, number>, most: number, reaches: readonly number[], s: BoardSettings, rand: () => number, deep?: ReadonlyMap<Mix, number>): DealtTile | null {
   // A second tile about the same boss is still a different tile, until nothing else is left.
-  const free = cands.filter((c) => (used.get(c.task.family) ?? 0) < most && (most > 2 || !used.has(c.task.id)));
+  const free = cands.filter((c) => (used.get(c.task.family) ?? 0) < Math.max(most, deep?.get(c.task.mix) ?? 0) && (most > 2 || !used.has(c.task.id)));
   for (const reach of reaches) {
     const near = free.filter((c) => c.hours >= want / reach && c.hours <= want * reach);
     if (!near.length) continue;
@@ -175,23 +176,33 @@ export function dealBoard(input: {
   const used = new Map<string, number>();
   for (const s of slots) for (const f of slotFamilies(s)) used.set(f, (used.get(f) ?? 0) + 1);
 
-  const free = slots.flatMap((s, i) => (s.kind === 'empty' ? [i] : []));
+  let free = slots.flatMap((s, i) => (s.kind === 'empty' ? [i] : []));
   const cap = capHours(settings);
   const everything = candidates(pool, isStrong(settings));
   const cands = everything.filter((c) => fits(c, settings));
   const amounts = cands.filter((c) => isAmount(c.task));
   const oneOffs = cands.filter((c) => !isAmount(c.task));
+  // A board that is mostly raids wants more of them than there are raids: those may come up again, as
+  // another tile.
+  const deep = new Map<Mix, number>();
+  const weight = (m: Mix) => (settings.mix[m] === 2 ? 3 : settings.mix[m]);
+  const weights = MIXES.reduce((a, m) => a + weight(m), 0);
+  for (const m of MIXES) {
+    const families = new Set(cands.filter((c) => c.task.mix === m && c.task.kind !== 'xp').map((c) => c.task.family)).size;
+    const share = (weight(m) / Math.max(1, weights)) * slots.length;
+    if (settings.mix[m] === 2 && families && share > families) deep.set(m, Math.min(3, Math.ceil(share / families)));
+  }
   // Only worked out when a square would stay blank.
   let loose: DealtTile[] | null = null;
 
   const budget = budgetHours(settings);
   let left = budget - slots.reduce((a, s) => a + slotHours(s), 0);
   const mean = Math.max(0.5, left / Math.max(1, free.length), (budget / slots.length) * 0.35);
-  const dealt: Slot[] = [];
+  let dealt: Slot[] = [];
   const take = (want: number, first: readonly DealtTile[], second: readonly DealtTile[]) => {
     let tile: DealtTile | null = null;
     // The right length from the other kind, or a second tile about the same boss, beats the wrong length.
-    for (const [most, reaches] of [[1, CLOSE], [2, CLOSE], [1, FAR], [2, FAR], [3, FAR]] as const) for (const from of [first, second]) tile ??= pick(from, want, used, most, reaches, settings, rand);
+    for (const [most, reaches] of [[1, CLOSE], [2, CLOSE], [1, FAR], [2, FAR], [3, FAR]] as const) for (const from of [first, second]) tile ??= pick(from, want, used, most, reaches, settings, rand, deep);
     if (!tile) {
       loose ??= everything.filter((c) => fits(c, settings, true));
       tile = pick(loose, want, used, 3, FAR, settings, rand);
@@ -204,6 +215,19 @@ export function dealBoard(input: {
   };
   /** Short to long around the middle, so a board has quick wins and big ones. */
   const stretch = (i: number, n: number, low: number, high: number) => low * (high / low) ** (n < 2 ? 0.5 : i / (n - 1));
+  // The middle of an odd grid is the one people talk about: a set, a rare drop or a feat, and a long one.
+  // The rest is balanced around it, so its row and column hold shorter tiles.
+  const middle = shape === 'grid' && free.length > 4 ? middleOf(grid) : null;
+  if (middle != null && free.includes(middle)) {
+    const grand = oneOffs.filter((c) => c.hours <= mean * 4 && ['set', 'drop', 'feat', 'pet', 'each', 'clean'].includes(c.task.style));
+    const top = Math.min(4, Math.max(...grand.map((c) => c.task.level), 1));
+    const lots = grand.filter((c) => settings.mix[c.task.mix] === 2);
+    const hard = lots.filter((c) => c.task.level >= top - 1);
+    take(Math.min(cap, mean * 2.4), hard.length ? hard : lots, grand);
+    slots[middle] = dealt[0];
+    dealt = [];
+    free = free.filter((i) => i !== middle);
+  }
   const many = Math.round(free.length * MUCH[settings.much].share);
   const few = free.length - many;
   // One-offs stay the length they are fun at, however big the event is.

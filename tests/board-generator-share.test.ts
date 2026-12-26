@@ -5,14 +5,17 @@ import { buildPool } from '../src/lib/boardGen/pool';
 import { decodeBoard, encodeBoard, taskCode, type SharedBoard } from '../src/lib/boardGen/code';
 import { browserPool, presetOfBoard, publicPool } from '../src/lib/boardGen/publicPool';
 import { dealBoard, DEFAULT_SETTINGS, type Slot } from '../src/lib/boardGen/board';
-import { titleOf } from '../src/lib/boardGen/deal';
+import { pointsOf, titleOf } from '../src/lib/boardGen/deal';
+import { BOARD_KINDS, drawnGrid, KINDS, listGroups, MAX_LIST } from '../src/lib/boardGen/kinds';
+import { EVENT_MODES } from '../src/lib/eventModes';
+import { FORMAT_CARDS } from '../src/lib/formatCatalog';
 import { demoFeed, demoPlay, demoStandings } from '../src/lib/boardGen/demo';
 import { validateComboRule } from '../src/lib/combo';
 
 const make = (side: number, difficulty: 'easy' | 'mid' | 'hard', seed: number): SharedBoard => {
   const grid = { rows: side, cols: side };
   const slots = dealBoard({ slots: Array.from({ length: side * side }, (): Slot => ({ kind: 'empty' })), pool: publicPool(), settings: { ...DEFAULT_SETTINGS, difficulty }, shape: 'grid', grid, seed });
-  return { grid, days: 7, difficulty, much: 'steady', team: 10, slots };
+  return { kind: 'classic', grid, days: 7, difficulty, much: 'steady', team: 10, slots };
 };
 const titles = (b: SharedBoard) => b.slots.map((s) => (s.kind === 'dealt' ? titleOf(s.tile) : null));
 
@@ -81,4 +84,47 @@ test('the example play is steady, ranked, and never shows a square twice', () =>
   assert.equal(demoPlay(slots, s[0].team, 5).filter((x) => x.done).length, s[0].tiles);
   const feed = demoFeed(slots, 5);
   assert.equal(new Set(feed.map((f) => f.square)).size, feed.length);
+});
+
+const list = (kind: 'leagues' | 'race' | 'luckydraw', count: number, seed = 3): SharedBoard => ({
+  kind, grid: null, days: 7, difficulty: 'mid', much: 'steady', team: 10,
+  slots: dealBoard({ slots: Array.from({ length: count }, (): Slot => ({ kind: 'empty' })), pool: publicPool(), settings: DEFAULT_SETTINGS, shape: KINDS[kind].shape, grid: null, seed }),
+});
+
+test('a Point Hunt, a race and a draw travel in the link and open as the event they are', () => {
+  for (const kind of ['leagues', 'race', 'luckydraw'] as const) {
+    for (const count of KINDS[kind].counts) {
+      const board = list(kind, count);
+      const code = encodeBoard(board);
+      assert.ok(code.startsWith(`${KINDS[kind].letter}${count}.`) && code.length <= 640, code);
+      const back = decodeBoard(code, publicPool())!;
+      assert.deepEqual([back.kind, back.grid, titles(back)], [kind, null, titles(board)]);
+      const g = drawnGrid(back);
+      assert.ok(g.rows * g.cols >= count && g.rows * g.cols - count < g.cols);
+      const preset = presetOfBoard(back);
+      const mode = EVENT_MODES.find((m) => m.key === preset.mode)!;
+      assert.ok(preset.size === count && count >= mode.min && count <= mode.max, kind);
+      back.slots.forEach((s, i) => { if (s.kind === 'dealt') assert.equal(preset.csv!.rows[i].points ?? null, KINDS[kind].points ? pointsOf(s.tile) : null); });
+    }
+  }
+  for (const bad of ['h2.7m.0-0', `h${MAX_LIST + 1}.7m.0`, 'x20.7m.0', 'h.7m.0']) assert.equal(decodeBoard(bad, publicPool()), null, bad);
+  // New event opens on ?format=<kind>, so each must be a format there.
+  for (const kind of BOARD_KINDS) assert.equal(FORMAT_CARDS.find((f) => f.key === kind)?.choice.mode, kind);
+});
+
+test('a race runs short to long, and a Point Hunt shows every tile once', () => {
+  const race = list('race', 15).slots.map((s) => (s.kind === 'dealt' ? s.tile.hours : 0));
+  assert.deepEqual(race, [...race].sort((a, b) => a - b));
+  const at = listGroups(list('leagues', 40).slots).flatMap((g) => g.at);
+  assert.deepEqual([...at].sort((a, b) => a - b), Array.from({ length: 40 }, (_, i) => i));
+});
+
+test('example play follows the kind: a race in order, a draw with tiles still shut, points where they pay', () => {
+  const race = list('race', 15).slots;
+  const done = demoPlay(race, 0, 5, 'race').map((p) => p.done);
+  assert.deepEqual(done, [...done].sort((a, b) => Number(b) - Number(a)));
+  const draw = demoPlay(list('luckydraw', 12).slots, 0, 5, 'luckydraw');
+  assert.ok(draw.some((p) => p.hidden) && draw.every((p) => !p.hidden || (!p.done && !p.part)));
+  const s = demoStandings(list('leagues', 20).slots, 5, 'leagues');
+  assert.ok(s.every((x, i) => i === 0 || s[i - 1].score >= x.score) && s[0].score > s[0].tiles);
 });

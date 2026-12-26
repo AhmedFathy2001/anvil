@@ -33,7 +33,7 @@ import RotationView from './RotationView';
 import RevealRulesPanel from '../RevealRulesPanel';
 import { useRevealTarget } from '@/components/HashReveal';
 import AddTilesPanel from './AddTilesPanel';
-import GenerateTiles from './generate/GenerateTiles';
+import GenerateTiles, { type GeneratedSummary } from './generate/GenerateTiles';
 import BoardSetupStrip from './BoardSetupStrip';
 import EliminationRoundsPlan from './EliminationRoundsPlan';
 import ManualOnlyBadge from '@/components/ManualOnlyBadge';
@@ -143,6 +143,8 @@ function parseScoring(raw: string | null | undefined): unknown {
     return null;
   }
 }
+
+const PLAIN_LINK = 'min-h-11 text-gold underline-offset-2 hover:underline disabled:opacity-50';
 
 interface Props {
   event: Event;
@@ -585,6 +587,9 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   // so a fixed grid can use them too while it has blanks left.
   const blankCount = useMemo(() => localTiles.filter(isPlaceholderTile).length, [localTiles]);
   const canAddTiles = !eventStarted && (dynamicBoard || blankCount > 0);
+  // Nothing written yet: the generator opens on the page itself, with the other ways in a line under it.
+  const emptyBoard = canAddTiles && !editLocked && boardTiles(localTiles).length === blankCount;
+  const [moreWays, setMoreWays] = useState(false);
   // Titles already on the board (blank "Tile N" placeholders do not count), for Quick add's repeat check.
   // Why the add tools are off, said once and shown on every disabled item (and beside the menu).
   const addOffReason = canAddTiles
@@ -594,6 +599,11 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
       : eventStarted
         ? 'Tiles are locked once the event has started.'
         : 'Every square has a tile. Make the board bigger above, or click a square to replace its tile.';
+  async function handleGenerated(summary: GeneratedSummary) {
+    const n = summary.created + summary.applied;
+    setImportMsg({ type: 'success', text: `Added ${n} ${model.noun}${n === 1 ? '' : 's'}: ${summary.label}${summary.ignored ? `, ${summary.ignored} skipped (no room left on the board)` : ''}.` });
+    await syncAndOfferUndo(summary);
+  }
   /** One tile, explicitly: a new tile on a list board, the next blank square on a grid. */
   function addOneTile() {
     if (dynamicBoard) {
@@ -1481,16 +1491,12 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               onOpenChange={(v) => setGenerator(v ? 'library' : null)}
             />
 
-            {generator === 'board' && canAddTiles && (
+            {generator === 'board' && canAddTiles && !emptyBoard && (
               <GenerateTiles
                 eventId={event.id}
                 noun={model.noun}
                 onClose={() => setGenerator(null)}
-                onCreated={async (summary) => {
-                  const n = summary.created + summary.applied;
-                  setImportMsg({ type: 'success', text: `Added ${n} ${model.noun}${n === 1 ? '' : 's'}: ${summary.label}${summary.ignored ? `, ${summary.ignored} skipped (no room left on the board)` : ''}.` });
-                  await syncAndOfferUndo(summary);
-                }}
+                onCreated={handleGenerated}
               />
             )}
 
@@ -1503,7 +1509,21 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             noun={model.noun}
             poolLine={poolLine}
           />
-          <AddTilesPanel
+          {emptyBoard && (
+            <>
+              <p className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm text-text-muted">
+                Generate a board below, or do it yourself:
+                <button type="button" className={PLAIN_LINK} onClick={() => leaveGuard(() => { setEditingTileId(null); setBulkOpen(true); })}>Paste a list</button>
+                <button type="button" className={PLAIN_LINK} onClick={() => setGenerator('library')}>Pick from the library</button>
+                <button type="button" className={PLAIN_LINK} disabled={importing} onClick={() => fileInputRef.current?.click()}>Upload a file</button>
+                <button type="button" className={PLAIN_LINK} disabled={adding} onClick={addOneTile}>Add one {model.noun}</button>
+                <button type="button" className={PLAIN_LINK} aria-expanded={moreWays} onClick={() => setMoreWays(!moreWays)}>{moreWays ? 'Fewer ways' : 'More ways'}</button>
+              </p>
+              <GenerateTiles eventId={event.id} noun={model.noun} inline onClose={() => {}} onCreated={handleGenerated} />
+            </>
+          )}
+          {(!emptyBoard || moreWays) && <AddTilesPanel
+            generate={!emptyBoard}
             canAdd={canAddTiles}
             offReason={addOffReason}
             noun={model.noun}
@@ -1532,7 +1552,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
                 },
               },
             ]}
-          />
+          />}
         </div>
 
         {importMsg && (

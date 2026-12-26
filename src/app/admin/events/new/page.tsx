@@ -118,9 +118,11 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
   });
   // A board made on the public generator (/osrs-bingo-generator): in the link, or kept in a cookie while
   // its maker signed in or set up this clan.
-  const generated = chosen.choice.mode === 'classic' && !chosen.choice.placement
+  const waiting = !chosen.choice.placement
     ? decodeBoard(typeof sp.board === 'string' ? sp.board : (await cookies()).get(BOARD_COOKIE)?.value, publicPool())
     : null;
+  // Only on the kind of event it was made for.
+  const generated = waiting && waiting.kind === chosen.choice.mode ? waiting : null;
   const startPreset = generated ? presetOfBoard(generated) : null;
   const presets = [...(startPreset ? [startPreset] : []), ...customPresets, ...BUILTIN_PRESETS];
   // "Create and post to Discord" on the form, when the clan has an event channel. Never for a weekly.

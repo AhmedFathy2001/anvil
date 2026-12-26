@@ -2,7 +2,8 @@
 // built once. Server side.
 
 import { buildPool } from './pool';
-import { rowOf, titleOf } from './deal';
+import { pointsOf, rowOf, titleOf } from './deal';
+import { KINDS } from './kinds';
 import type { SharedBoard } from './code';
 import type { PoolTask } from './types';
 import type { EventPreset } from '@/lib/eventPresets';
@@ -21,15 +22,15 @@ export function browserPool(): PoolTask[] {
 
 /** A generated board as something the New event form can start from. */
 export function presetOfBoard(board: SharedBoard): EventPreset {
-  const rows = board.slots.map((s, i) => (s.kind === 'dealt' ? rowOf(s.tile, null) : { label: `Tile ${i + 1}` }));
+  const rows = board.slots.map((s, i) => (s.kind === 'dealt' ? rowOf(s.tile, KINDS[board.kind].points ? pointsOf(s.tile) : null) : { label: `Tile ${i + 1}` }));
   return {
     key: 'generated',
     label: 'The board you generated',
     blurb: board.slots.flatMap((s) => (s.kind === 'dealt' ? [titleOf(s.tile)] : [])).slice(0, 3).join(', ') + ' and more',
     emoji: '▦',
-    mode: 'classic',
-    size: board.grid.rows,
-    cols: board.grid.cols,
+    mode: board.kind,
+    size: board.grid ? board.grid.rows : board.slots.length,
+    cols: board.grid?.cols ?? null,
     csv: { rows, labels: rows.map((r) => r.label ?? '') },
   };
 }

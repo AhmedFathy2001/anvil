@@ -6,7 +6,8 @@ import ClanLink from '@/components/ClanLink';
 import Faq from '@/components/landing/Faq';
 import { BINGO_GENERATOR, BINGO_GENERATOR_FAQ } from '@/lib/answers';
 import { dealBoard, DEFAULT_SETTINGS } from '@/lib/boardGen/board';
-import { decodeBoard, encodeBoard } from '@/lib/boardGen/code';
+import { decodeBoard, encodeBoard, type SharedBoard } from '@/lib/boardGen/code';
+import { boardName } from '@/lib/boardGen/kinds';
 import { browserPool, publicPool } from '@/lib/boardGen/publicPool';
 import { isApexHost } from '@/lib/clanContext';
 import { breadcrumbLd, faqLd, JsonLd, webToolLd } from '@/lib/jsonLd';
@@ -24,7 +25,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Search 
   const shared = decodeBoard(codeOf((await searchParams).b), publicPool());
   if (!shared) return socialMetadata({ title: BINGO_GENERATOR.title, description: BINGO_GENERATOR.summary, canonical: BINGO_GENERATOR.path });
   return socialMetadata({
-    title: `OSRS bingo board, ${shared.grid.cols}x${shared.grid.rows} — Anvil`,
+    title: `OSRS ${boardName(shared)} — Anvil`,
     description: `${shared.slots.filter((s) => s.kind === 'dealt').length} tiles for Old School RuneScape. Open it to change it, save it, or play it with your clan.`,
     canonical: BINGO_GENERATOR.path,
     image: `/api/og/bingo-board/${encodeBoard(shared)}/card`,
@@ -44,7 +45,8 @@ export default async function BingoGeneratorPage({ searchParams }: { searchParam
   // eslint-disable-next-line react-hooks/purity -- a new board per visit is the point; the client is handed the same seed
   const seed = 1 + Math.floor(Math.random() * 2_000_000_000);
   const grid = { rows: 5, cols: 5 };
-  const board = shared ?? {
+  const board: SharedBoard = shared ?? {
+    kind: 'classic',
     grid,
     days: DEFAULT_SETTINGS.days,
     difficulty: DEFAULT_SETTINGS.difficulty,
@@ -69,7 +71,7 @@ export default async function BingoGeneratorPage({ searchParams }: { searchParam
       <header className="mb-7">
         <h1 className="display display-lg text-[clamp(1.9rem,4.5vw,2.75rem)] font-semibold [text-wrap:balance]">{BINGO_GENERATOR.h1}</h1>
         <p className="mt-2 max-w-[62ch] text-[16px] text-text-muted">
-          {shared ? 'Somebody shared this board with you. Change it, save it, or play it.' : 'A fair Old School RuneScape bingo board, ready to play. No account needed.'}
+          {shared ? 'Somebody shared this board with you. Change it, save it, or play it.' : 'Pick a theme and get a fair Old School RuneScape board, ready to play. Tap a tile to change it. No account needed.'}
         </p>
       </header>
 

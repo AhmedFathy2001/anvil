@@ -129,7 +129,7 @@ export const BINGO_GENERATOR = {
   title: 'OSRS Bingo Generator: Free, Balanced Bingo Boards — Anvil',
   h1: 'OSRS bingo board generator',
   summary:
-    'Make a balanced Old School RuneScape bingo board in one click: boss kills, raids, Slayer, skilling, clues and drops, with every row and column about the same amount of work. Free, no account needed.',
+    'Make a balanced Old School RuneScape bingo board in one click: boss kills, raids, Slayer, skilling, clues and drops, with every row and column about the same amount of work. Point Hunts, Tile races and Lucky draws too. Free, no account needed.',
   sections: [
     {
       heading: 'How it keeps a board fair',
@@ -142,6 +142,10 @@ export const BINGO_GENERATOR = {
     {
       heading: 'Change anything',
       body: 'Tap a tile to ask for less, more or an exact amount, lock it, leave that boss out, or swap it for something as hard that takes about as long. Then reroll the rest. Copy a link that opens the same board for everyone, or save it as a picture.',
+    },
+    {
+      heading: 'Not only bingo',
+      body: 'The same generator makes a Point Hunt, where harder tiles pay more points, a Tile race that runs from short tiles to long ones, and a Lucky draw, where a tile opens every few hours. Start any of them from a theme: Raid week, Boss hunters, Wilderness, Skillers or New players.',
     },
     {
       heading: 'What size to pick',

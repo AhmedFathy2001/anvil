@@ -1,7 +1,8 @@
 'use client';
 
-// The tile generator, over the whole screen: a full board (or a Point Hunt's ladders), or one tile at a
-// time. It deals in the browser and saves nothing until the host adds the tiles, through the same import
+// The tile generator: a full board (or a Point Hunt's ladders), or one tile at a time. Over the whole
+// screen, or straight on the page (`inline`) while the board is still empty.
+// It deals in the browser and saves nothing until the host adds the tiles, through the same import
 // every other add tool uses.
 
 import { useCallback, useEffect, useState } from 'react';
@@ -23,7 +24,7 @@ export interface GeneratedSummary {
 
 type Tab = 'all' | 'one';
 
-export default function GenerateTiles({ eventId, noun, onClose, onCreated }: { eventId: number; noun: string; onClose: () => void; onCreated: (s: GeneratedSummary) => void | Promise<void> }) {
+export default function GenerateTiles({ eventId, noun, inline = false, onClose, onCreated }: { eventId: number; noun: string; inline?: boolean; onClose: () => void; onCreated: (s: GeneratedSummary) => void | Promise<void> }) {
   const [data, setData] = useState<GeneratorData | null>(null);
   const [error, setError] = useState('');
   const [tries, setTries] = useState(0);
@@ -85,6 +86,36 @@ export default function GenerateTiles({ eventId, noun, onClose, onCreated }: { e
   };
 
   const whole = data?.shape === 'grid' ? 'Whole board' : 'Whole list';
+  const tabs = data && data.room > 0 && (
+    <Seg<Tab> label="What to generate" value={tab} options={[['all', whole], ['one', `One ${noun}`]]} onChange={(t) => { setTab(t); setDirty(false); }} />
+  );
+  const body = (
+    <>
+      {error && (
+        <p role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-red-400/40 bg-red-400/[0.08] p-3 text-sm">
+          {error}
+          {!data && <button type="button" onClick={() => { setError(''); setTries(tries + 1); }} className={btn}>Try again</button>}
+        </p>
+      )}
+      {!data && !error && <p className="py-16 text-center text-sm text-text-muted">Pricing a few hundred tasks...</p>}
+      {data && data.room === 0 && tab === 'all' && <p className="py-10 text-sm">Every square has a tile. Make the board bigger, or open a {noun} to replace it.</p>}
+      {data && data.room > 0 && tab === 'all' && (data.shape === 'ladders'
+        ? <LadderTab data={data} seed={seed} busy={busy} onAdd={addAll} onDirty={setDirty} />
+        : <BoardTab data={data} noun={noun} seed={seed} busy={busy} onAdd={addAll} onDirty={setDirty} />)}
+      {data && tab === 'one' && <OneTileTab data={data} noun={noun} seed={seed} busy={busy} onAdd={addOne} />}
+    </>
+  );
+  if (inline) {
+    return (
+      <section aria-labelledby="generate-title" className="rounded-xl border border-gold/40 bg-card-bg p-4 sm:p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h3 id="generate-title" className="text-lg font-bold">{data?.shape === 'ladders' ? 'This list is empty. Here is one to start from' : 'This board is empty. Start from a theme'}</h3>
+          {tabs}
+        </div>
+        {body}
+      </section>
+    );
+  }
   return (
     <DialogFrame
       dirty={dirty && tab === 'all' && !busy}
@@ -97,27 +128,10 @@ export default function GenerateTiles({ eventId, noun, onClose, onCreated }: { e
         <>
           <header className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-card-border px-4 py-3 sm:px-6">
             <h2 className="mr-auto text-lg font-bold sm:mr-0">Generate tiles</h2>
-            {data && data.room > 0 && (
-              <div className="order-last w-full sm:order-none sm:w-auto">
-                <Seg<Tab> label="What to generate" value={tab} options={[['all', whole], ['one', `One ${noun}`]]} onChange={(t) => { setTab(t); setDirty(false); }} />
-              </div>
-            )}
+            {tabs && <div className="order-last w-full sm:order-none sm:w-auto">{tabs}</div>}
             <button type="button" onClick={requestClose} className={`${btn} sm:ml-auto`}>Close</button>
           </header>
-          <div className="p-4 sm:p-6">
-            {error && (
-              <p role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-red-400/40 bg-red-400/[0.08] p-3 text-sm">
-                {error}
-                {!data && <button type="button" onClick={() => { setError(''); setTries(tries + 1); }} className={btn}>Try again</button>}
-              </p>
-            )}
-            {!data && !error && <p className="py-16 text-center text-sm text-text-muted">Pricing a few hundred tasks...</p>}
-            {data && data.room === 0 && tab === 'all' && <p className="py-10 text-sm">Every square has a tile. Make the board bigger, or open a {noun} to replace it.</p>}
-            {data && data.room > 0 && tab === 'all' && (data.shape === 'ladders'
-              ? <LadderTab data={data} seed={seed} busy={busy} onAdd={addAll} onDirty={setDirty} />
-              : <BoardTab data={data} noun={noun} seed={seed} busy={busy} onAdd={addAll} onDirty={setDirty} />)}
-            {data && tab === 'one' && <OneTileTab data={data} noun={noun} seed={seed} busy={busy} onAdd={addOne} />}
-          </div>
+          <div className="p-4 sm:p-6">{body}</div>
         </>
       )}
     </DialogFrame>
