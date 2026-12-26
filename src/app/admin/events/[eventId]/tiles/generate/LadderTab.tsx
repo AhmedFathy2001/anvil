@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import Input from '@/components/Input';
 import { amountText, DIFFICULTIES, hoursText, PACES, nextSeed, rowOf, titleOf, deal, type Difficulty } from '@/lib/boardGen/deal';
 import { dealLadders, extraPoints, groupLevel, groupPoints, groupSize, isLongShot, LADDER_KINDS, levelSplit, nextStep, pacedPool, rungsOf, shiftSteps, type LadderGroup, type LadderSettings } from '@/lib/boardGen/ladders';
-import { DEFAULT_TEAM, LENGTHS, MAX_TEAM } from '@/lib/boardGen/board';
+import { activePlayers, DEFAULT_TEAM, LENGTHS, MAX_TEAM } from '@/lib/boardGen/board';
 import type { GeneratorData, Pace } from '@/lib/boardGen/types';
 import { LEVELS, type ContentLevel } from '@/lib/contentLevels';
 import type { TileCsvRow } from '@/lib/csvTiles';
@@ -261,7 +261,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
         </div>
         <aside className="space-y-6">
           {panel && <section className="hidden rounded-xl border border-gold/40 bg-brown-dark p-4 lg:block">{panel}</section>}
-          <HuntFacts groups={groups} total={total} points={points} days={settings.days} teamSize={data.teamSize} />
+          <HuntFacts groups={groups} total={total} points={points} days={settings.days} team={settings.team} />
         </aside>
       </div>
     </div>
@@ -284,11 +284,11 @@ function PanelRow({ title, sub, points, onRemove }: { title: string; sub: string
 
 const BANDS: [string, number, number][] = [['Under 1 h', 0, 1], ['1 to 3 h', 1, 3], ['3 to 8 h', 3, 8], ['Over 8 h', 8, Infinity]];
 
-function HuntFacts({ groups, total, points, days, teamSize }: { groups: LadderGroup[]; total: number; points: number; days: number; teamSize: number | null }) {
+function HuntFacts({ groups, total, points, days, team }: { groups: LadderGroup[]; total: number; points: number; days: number; team: number }) {
   if (!groups.length) return null;
   const hours = groups.flatMap((g) => [...rungsOf(g).map((r) => r.extra), ...g.extras.map((t) => t.hours)]);
   const all = sum(hours);
-  const team = Math.max(1, Math.round(teamSize ?? 10));
+  const playing = activePlayers({ team, days });
   const top = groups.reduce((a, g) => (groupPoints(g) > groupPoints(a) ? g : a));
   const bands = BANDS.map(([name, from, to]) => ({ name, n: hours.filter((h) => h >= from && h < to).length }));
   const most = Math.max(...bands.map((b) => b.n), 1);
@@ -300,7 +300,7 @@ function HuntFacts({ groups, total, points, days, teamSize }: { groups: LadderGr
           ['Tiles', total],
           ['Points', points.toLocaleString('en')],
           ['All of it', `${Math.round(all).toLocaleString('en')} hours`],
-          [`${team} players, 2 h a day`, `about ${Math.min(100, Math.round(((team * 2 * days) / all) * 100))}% of it`],
+          [playing < team ? `${playing} of ${team} playing, 2 h a day` : `${team} players, 2 h a day`, `about ${Math.min(100, Math.round(((playing * 2 * days) / all) * 100))}% of it`],
           ['Most points in one place', `${top.name}, ${((groupPoints(top) / points) * 100).toFixed(1)}%`],
           ['Long shots, in red', sum(groups.map((g) => g.extras.filter((t) => isLongShot(t, days)).length))],
         ]}

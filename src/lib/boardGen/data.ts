@@ -14,7 +14,7 @@ import { isPlaceholderTile } from '@/lib/placeholderTile';
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import { listLibrary } from '@/lib/tileLibrary';
-import { clanHabits } from './habits';
+import { clanHabits } from './habitsDb';
 import { buildPool, familiesOf, ownTasks } from './pool';
 import type { GeneratorData } from './types';
 
