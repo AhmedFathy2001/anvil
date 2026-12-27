@@ -9,7 +9,7 @@ import { clanBasePath } from '@/lib/clanScopedPaths';
 import ApplyToClan from '@/components/ApplyToClan';
 import NameCharacterInline from '@/components/NameCharacterInline';
 import ReportButton from '@/components/ReportButton';
-import { accentStyle } from '@/lib/accentStyle';
+import { clanTint } from '@/lib/accentStyle';
 import {
   BannerChip,
   FinishedCard,
@@ -172,7 +172,7 @@ export default function PublicClanHome({
   const askHref = `/clans?ask=${encodeURIComponent(view.slug)}`;
 
   return (
-    <div style={accentStyle(view.accent)}>
+    <div {...clanTint(view.accent)}>
       <HomeBanner
         name={view.name}
         slug={view.slug}

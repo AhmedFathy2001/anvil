@@ -38,6 +38,7 @@ import { supporterForUser } from '@/lib/supporter';
 import { db } from '@/db';
 import { users, clanStaff, clanRoster } from '@/db/schema';
 import { and, eq, inArray } from 'drizzle-orm';
+import { clanTint } from '@/lib/accentStyle';
 import PublicClanHome from '@/components/PublicClanHome';
 import { publicClanActivity, publicClanHomeView } from '@/lib/clanHome';
 import { getDiscordInviteUrl } from '@/lib/pluginConfig';
@@ -465,7 +466,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   ) : null;
 
   return (
-    <div>
+    <div {...clanTint(clan.accentColor)}>
       <HomeBanner
         name={view.clanName}
         slug={clan.slug}

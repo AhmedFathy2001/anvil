@@ -649,3 +649,14 @@ main:has([data-full-bleed]) {
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   ::view-transition-old(*) { display: none; }
 }
+
+/* A clan's page in its own colour (lib/accentStyle, clanTint): the gold variables are swapped inline,
+   and solid buttons wear the colour as picked. The thin edge keeps a very dark pick findable. */
+.clan-tint .bg-gold.text-brown-dark {
+  background-color: var(--sa);
+  color: var(--sa-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gold) 45%, transparent);
+}
+.clan-tint .bg-gold.text-brown-dark:hover {
+  background-color: color-mix(in srgb, var(--sa) 88%, #fff);
+}

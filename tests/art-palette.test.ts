@@ -6,6 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { clanTint } from '@/lib/accentStyle';
+
 import {
   PAGE_BG,
   MIN_TEXT_CONTRAST,
@@ -101,4 +103,14 @@ test('a stored palette is checked on the way out, and its source tracks both ima
   assert.deepEqual(readStoredPalette({ from: 'a|b', colors: ['#a78bfa', 'javascript:x', '#FFF', 4] }), { from: 'a|b', colors: ['#a78bfa'] });
   assert.equal(readStoredPalette(null), null);
   assert.equal(readStoredPalette({ colors: [] }), null);
+});
+
+test('a clan page swaps gold for the clan colour, readable even when the pick is nearly black', () => {
+  assert.deepEqual(clanTint(null), {}, 'a clan that never picked one keeps Anvil gold');
+  const { className, style } = clanTint('#161b64');
+  const v = style as Record<string, string>;
+  assert.equal(className, 'clan-tint');
+  assert.equal(v['--sa'], '#161b64', 'buttons keep the colour as picked');
+  assert.ok(contrast(v['--gold'], PAGE_BG) >= MIN_TEXT_CONTRAST);
+  assert.ok(contrast(v['--gold-light'], PAGE_BG) >= MIN_TEXT_CONTRAST);
 });
