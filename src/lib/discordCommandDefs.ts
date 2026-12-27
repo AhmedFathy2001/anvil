@@ -26,7 +26,7 @@ export const COMMAND_NAME = 'bingo';
 const BINGO_DEFINITION = {
   name: COMMAND_NAME,
   description: 'Anvil — check the clan board',
-  // Guild-only: every answer needs a clan context, and a DM has none.
+  // Guild-only: a board needs a clan, and a DM has none. /stats is the one that works anywhere.
   contexts: [0],
   options: [
     { name: 'board', description: 'The board that is running right now', type: OPTION_TYPE.SUB_COMMAND },
@@ -71,13 +71,13 @@ const BINGO_DEFINITION = {
 
 
 /**
- * Whose stats: one RSN, picked from a type-ahead over the clan roster (your own accounts listed
- * first). Blank = you. One option rather than member + account: people think in RSNs, and Discord's
+ * Whose stats: any RSN, with a type-ahead (your own accounts first, then the clan roster, then anyone
+ * on Anvil). Blank = you. One option rather than member + account: people think in RSNs, and Discord's
  * own user picker was slow in a big server and named a person rather than the account they meant.
  */
 const PLAYER_OPTION = {
   name: 'player',
-  description: 'Whose stats — type an RSN (leave blank for your own)',
+  description: 'Whose stats — any RSN (leave blank for your own)',
   type: OPTION_TYPE.STRING,
   required: false,
   autocomplete: true,
@@ -248,7 +248,10 @@ const CLAN_DEFINITIONS = [
     // in lib/discordClanCommands statsResult.
     name: 'stats',
     description: "A player's stats — levels, efficiency, collection log, PBs, luck",
-    contexts: [0],
+    // Anywhere: a server, a DM with the bot, any other DM. A character's stats are public, so no clan
+    // is needed (lib/discordPublicStats). lib/discordCommandSync trims these for an app that can't.
+    contexts: [0, 1, 2],
+    integration_types: [0, 1],
     options: [
       { name: 'profile', description: 'Overview — levels, hours played/bossed, collection log, PBs', type: OPTION_TYPE.SUB_COMMAND, options: [PLAYER_OPTION, LANGUAGE_OPTION] },
       { name: 'levels', description: 'Skill levels and XP', type: OPTION_TYPE.SUB_COMMAND, options: [PLAYER_OPTION, LANGUAGE_OPTION] },
@@ -427,4 +430,18 @@ export async function buildLocalizedCommands(): Promise<unknown[]> {
   }));
 
   return [bingo, ...clan];
+}
+
+/**
+ * Where a command may be used, held to what this application can do. Installing an app to your own
+ * account is a switch on the app (`integration_types_config` '1'); without it only servers and the
+ * bot's own DMs exist. A guild registration is one server's, so it carries neither.
+ */
+export function fitCommandContexts(commands: unknown[], app: { guild: boolean; userInstall: boolean }): unknown[] {
+  return commands.map((c) => {
+    const cmd = c as { contexts?: readonly number[]; integration_types?: readonly number[] };
+    if (!cmd.integration_types || (app.userInstall && !app.guild)) return c;
+    const { integration_types: _types, ...rest } = cmd;
+    return { ...rest, contexts: app.guild ? [0] : (cmd.contexts ?? [0]).filter((x) => x !== 2) };
+  });
 }

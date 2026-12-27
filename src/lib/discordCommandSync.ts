@@ -13,7 +13,7 @@ import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { settings } from '@/db/schema';
-import { buildLocalizedCommands } from '@/lib/discordCommandDefs';
+import { buildLocalizedCommands, fitCommandContexts } from '@/lib/discordCommandDefs';
 import { clanGuildId, getBotTokenOnly, sharedBotToken } from '@/lib/discord-roles';
 import { getSetting, setSetting } from '@/lib/settings';
 import { log } from '@/lib/logger';
@@ -78,13 +78,16 @@ export async function reconcileDiscordCommands(
   const scope: 'guild' | 'global' = options.guildId ? 'guild' : 'global';
   const appRes = await request(fetcher, token, '/applications/@me');
   if (!appRes?.ok) return failure(scope, 'app-lookup', appRes);
-  const app = (await appRes.json().catch(() => null)) as { id?: string } | null;
+  const app = (await appRes.json().catch(() => null)) as { id?: string; integration_types_config?: Record<string, unknown> } | null;
   if (!app?.id) return { ok: false, scope, reason: 'app-lookup-malformed' };
 
   const path = options.guildId
     ? `/applications/${app.id}/guilds/${options.guildId}/commands`
     : `/applications/${app.id}/commands`;
-  const commands: unknown[] = await buildLocalizedCommands();
+  const commands = fitCommandContexts(await buildLocalizedCommands(), {
+    guild: !!options.guildId,
+    userInstall: !!app.integration_types_config?.['1'],
+  });
   // The Activity's "Launch" command (type 4, PRIMARY_ENTRY_POINT) is Discord's own once Activities are
   // on, and a full-set PUT that leaves it out is refused (50240), which would fail every deploy. So the
   // global set carries whatever entry point Discord already has, unchanged (lib/discordActivity).

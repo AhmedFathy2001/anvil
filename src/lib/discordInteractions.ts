@@ -106,6 +106,8 @@ export interface Interaction {
   token: string;
   guild_id?: string;
   channel_id?: string;
+  /** Where it was run: 0 a server, 1 a DM with the bot, 2 any other DM or group DM. */
+  context?: number;
   /** `roles`: the member's role ids, as Discord sent them with this interaction. */
   member?: { user: InteractionUser; nick?: string | null; roles?: string[] };
   user?: InteractionUser;
@@ -190,6 +192,11 @@ export function readFocusedOption(interaction: Interaction): {
     value: focused.value === undefined ? '' : String(focused.value),
     siblings,
   };
+}
+
+/** True in a DM with the bot itself: only they and the bot are there, so nothing needs hiding or sharing. */
+export function isBotDm(interaction: Interaction): boolean {
+  return !interaction.guild_id && interaction.context !== 2;
 }
 
 /** Up to 25 type-ahead suggestions for the focused option. Names and values are capped at 100. */
@@ -379,7 +386,7 @@ export function deferred(opts: { ephemeral?: boolean } = {}): InteractionRespons
 export async function editDeferred(
   applicationId: string,
   interactionToken: string,
-  body: { content?: string; embeds?: unknown[] },
+  body: Omit<NonNullable<InteractionResponse['data']>, 'flags' | 'choices'>,
 ): Promise<boolean> {
   const res = await fetch(
     `https://discord.com/api/v10/webhooks/${applicationId}/${interactionToken}/messages/@original`,
@@ -391,4 +398,30 @@ export async function editDeferred(
     },
   ).catch(() => null);
   return !!res?.ok;
+}
+
+/** Discord drops an interaction unanswered after 3 seconds; this leaves room for the network. */
+const ANSWER_WITHIN_MS = 1_800;
+
+/**
+ * Answer now when the answer is ready in time, else "thinking…" and the real answer edited in after.
+ * `later` is Next's `after` in the app, so the work outlives the response.
+ */
+export async function answerInTime(
+  interaction: Interaction,
+  answer: Promise<InteractionResponse>,
+  opts: { ephemeral: boolean; failed: string; later: (task: () => Promise<void>) => void; withinMs?: number },
+): Promise<InteractionResponse> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const slow = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), opts.withinMs ?? ANSWER_WITHIN_MS);
+  });
+  const quick = await Promise.race([answer, slow]).finally(() => clearTimeout(timer));
+  if (quick) return quick;
+  opts.later(async () => {
+    const res = await answer.catch((): InteractionResponse => textReply(opts.failed));
+    const { flags: _flags, choices: _choices, ...body } = res.data ?? {};
+    await editDeferred(interaction.application_id, interaction.token, body);
+  });
+  return deferred({ ephemeral: opts.ephemeral });
 }

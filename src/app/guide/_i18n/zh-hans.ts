@@ -2627,6 +2627,7 @@ const zhHans: PartialGuideDict = {
       body: [
         '服务器里的任何人都能运行所有只读命令。你看到的就是成员会看到的：格子尚未揭晓的棋盘，在 Discord 里也照样隐藏，管理层也不例外。',
         '回答关于**你**的命令（`/bingo me`、不带 member 的 `/stats`）需要知道哪个 Anvil 账号是你的。它们通过你在网站上使用的 Discord 登录来找，所以用 Discord 登录一次 Anvil，之后就都能用了。',
+        '`/stats` 可以查询**任何玩家**，在**任何地方**都能用：你的氏族服务器、与机器人的私信，或者把 Anvil 添加到你自己的 Discord 账号后，在其他服务器或私信里使用。对于 Anvil 没有追踪的玩家，会显示官方排行榜上的等级和首领击杀数。其他命令都需要在你的氏族服务器里使用。',
       ],
       rows: [
         { term: '所有人', body: '除 `/coffer add` 和 `/coffer remove` 之外的所有命令。' },
@@ -2655,7 +2656,7 @@ const zhHans: PartialGuideDict = {
         },
         {
           term: '某位成员的数据是空的',
-          body: '对方还没用 Discord 登录过 Anvil，或者其账号的排行榜数据还没读取。加上 `account` 选项再试一次，或请对方登录一次。',
+          body: '收藏日志、个人最佳和运气数据来自 Anvil 插件，在该玩家使用插件之前都是空的。等级和首领击杀数来自官方排行榜，只要在榜上就能查到。',
         },
         {
           term: '`/coffer add` 说你没权限',

@@ -2507,6 +2507,7 @@ const sv: PartialGuideDict = {
       body: [
         'Alla på servern kan köra alla kommandon som bara läser. Det du ser är det en medlem skulle se: ett bräde vars rutor inte avslöjats än förblir dolt i Discord också, även för staben.',
         'Kommandon som svarar om **dig** (`/bingo me`, `/stats` utan member) behöver veta vilket Anvil-konto som är ditt. De hittar det via Discord-inloggningen du använde på sajten, så logga in på Anvil med Discord en gång så fungerar de från och med då.',
+        '`/stats` fungerar för **vilken spelare som helst** och **överallt**: i klanens server, i ett DM med boten, eller i en annan server eller ett annat DM när du har lagt till Anvil på ditt eget Discord-konto. För spelare som Anvil inte följer visas nivåer och boss-kills från de officiella hiscores. Alla andra kommandon kräver klanens server.',
       ],
       rows: [
         { term: 'Alla', body: 'alla kommandon utom `/coffer add` och `/coffer remove`.' },
@@ -2535,7 +2536,7 @@ const sv: PartialGuideDict = {
         },
         {
           term: 'En medlems stats kommer tillbaka tomma',
-          body: 'de har inte loggat in på Anvil med Discord än, eller så har deras kontos hiscores inte lästs in än. Försök igen med alternativet `account`, eller be dem logga in en gång.',
+          body: 'collection log, personliga rekord och tur kommer från Anvil-pluginet, så de är tomma tills spelaren använder det. Nivåer och boss-kills kommer från de officiella hiscores och fungerar för alla som är rankade där.',
         },
         {
           term: '`/coffer add` säger att du inte får',

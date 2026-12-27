@@ -2495,6 +2495,7 @@ const ptBr: PartialGuideDict = {
       body: [
         'Qualquer pessoa do servidor pode rodar todos os comandos de só leitura. O que você vê é o que um membro veria: um tabuleiro cujas casas ainda não foram reveladas continua escondido no Discord também, até para a equipe.',
         'Comandos que respondem sobre **você** (`/bingo me`, `/stats` sem member) precisam saber qual conta Anvil é a sua. Eles a encontram pelo login do Discord que você usou no site, então entre no Anvil com o Discord uma vez e daí em diante eles funcionam.',
+        '`/stats` funciona com **qualquer jogador** e em **qualquer lugar**: no servidor do seu clã, em uma DM com o bot, ou em outro servidor ou DM depois que você adiciona o Anvil à sua própria conta do Discord. Para jogadores que o Anvil não acompanha, ele mostra níveis e kills de chefes dos hiscores oficiais. Todos os outros comandos precisam do servidor do seu clã.',
       ],
       rows: [
         { term: 'Todo mundo', body: 'todos os comandos, exceto `/coffer add` e `/coffer remove`.' },
@@ -2523,7 +2524,7 @@ const ptBr: PartialGuideDict = {
         },
         {
           term: 'As estatísticas de um membro voltam vazias',
-          body: 'a pessoa ainda não entrou no Anvil com o Discord, ou os hiscores da conta dela ainda não foram lidos. Tente de novo com a opção `account`, ou peça que ela entre uma vez.',
+          body: 'collection log, recordes pessoais e sorte vêm do plugin do Anvil, então ficam vazios até esse jogador usá-lo. Níveis e kills de chefes vêm dos hiscores oficiais e funcionam para qualquer pessoa ranqueada lá.',
         },
         {
           term: '`/coffer add` diz que você não pode',

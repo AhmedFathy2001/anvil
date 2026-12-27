@@ -2627,7 +2627,8 @@ export const en = {
       title: 'Who can use what',
       body: [
         'Anyone in the server can run every read-only command. What you see is what a member would see: a board whose tiles aren’t revealed yet stays hidden in Discord too, even for staff.',
-        'Commands that answer about **you** (`/bingo me`, `/stats` with no member) need to know which Anvil account is yours. They find it through the Discord login you used on the site, so sign in to Anvil with Discord once and they work from then on.',
+        'Commands that answer about **you** (`/bingo me`, `/stats` with no player) need to know which Anvil account is yours. They find it through the Discord login you used on the site, so sign in to Anvil with Discord once and they work from then on.',
+        '`/stats` works on **any player** and **anywhere**: your clan’s server, a DM with the bot, or another server or DM once you add Anvil to your own Discord account. Players Anvil doesn’t track show levels and boss kills from the official hiscores. Every other command needs your clan’s server.',
       ],
       rows: [
         { term: 'Everyone', body: 'every command except `/coffer add` and `/coffer remove`.' },
@@ -2656,7 +2657,7 @@ export const en = {
         },
         {
           term: 'A member’s stats come back empty',
-          body: 'they haven’t signed in to Anvil with Discord yet, or their account’s hiscores haven’t been read yet. Try again with the `account` option, or ask them to sign in once.',
+          body: 'collection logs, personal bests and luck come from the Anvil plugin, so they stay empty until that player uses it. Levels and boss kills come from the official hiscores and work for anyone ranked there.',
         },
         {
           term: '`/coffer add` says you can’t',

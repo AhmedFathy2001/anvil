@@ -95,9 +95,9 @@ export async function getClanContext(guildId: string | null): Promise<ClanContex
  * are already readable by anybody on the site, so answering for it elsewhere reveals nothing new,
  * while a members-only clan stays inside its own server. When the server is a co-hosted event's,
  * the clans running that event come first; otherwise their full member seat beats a guest seat.
- * Null when they have no public clan — the caller then refuses as before.
+ * Null when they have no public clan — the caller then refuses as before. `guildId` is null in a DM.
  */
-export async function resolveForeignClan(guildId: string, discordId: string | null): Promise<ClanContext | null> {
+export async function resolveForeignClan(guildId: string | null, discordId: string | null): Promise<ClanContext | null> {
   if (!discordId) return null;
   const user = await db.query.users.findFirst({ where: eq(users.discordId, discordId), columns: { playerId: true } });
   if (user?.playerId == null) return null;
@@ -114,12 +114,14 @@ export async function resolveForeignClan(guildId: string, discordId: string | nu
 
   // A co-hosted event whose server this is: its host and accepted co-hosts.
   // clan-scope: global -- events are matched by the server they set up, then narrowed to their clans.
-  const eventHere = await db
-    .select({ id: events.id, clanId: events.clanId })
-    .from(events)
-    .where(and(eq(events.eventGuildId, guildId), ne(events.discordLayout, 'own')))
-    .orderBy(desc(events.id))
-    .limit(1);
+  const eventHere = guildId
+    ? await db
+        .select({ id: events.id, clanId: events.clanId })
+        .from(events)
+        .where(and(eq(events.eventGuildId, guildId), ne(events.discordLayout, 'own')))
+        .orderBy(desc(events.id))
+        .limit(1)
+    : [];
   const running = new Set<number>();
   if (eventHere[0]) {
     running.add(eventHere[0].clanId);
@@ -134,7 +136,7 @@ export async function resolveForeignClan(guildId: string, discordId: string | nu
   const best = [...publicSeats].sort((a, b) => score(b) - score(a))[0];
   const ctx = await clanContextById(best.clanId);
   // This server, so checkGuild passes; `visiting` keeps it read-only.
-  return { ...ctx, guildId, visiting: true };
+  return { ...ctx, guildId: guildId ?? '', visiting: true };
 }
 
 /**

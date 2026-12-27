@@ -2495,6 +2495,7 @@ const it: PartialGuideDict = {
       body: [
         'Chiunque nel server può usare tutti i comandi in sola lettura. Quello che vedi è quello che vedrebbe un membro: una board le cui caselle non sono ancora state rivelate resta nascosta anche in Discord, persino per lo staff.',
         'I comandi che rispondono su di **te** (`/bingo me`, `/stats` senza membro) devono sapere quale account Anvil è il tuo. Lo trovano tramite l’accesso Discord che hai usato sul sito, quindi accedi ad Anvil con Discord una volta e da lì in poi funzionano.',
+        '`/stats` funziona con **qualsiasi giocatore** e **ovunque**: nel server del tuo clan, in un DM con il bot, o in un altro server o DM dopo aver aggiunto Anvil al tuo account Discord. Per i giocatori che Anvil non segue mostra livelli e uccisioni dei boss dagli hiscores ufficiali. Tutti gli altri comandi richiedono il server del tuo clan.',
       ],
       rows: [
         { term: 'Tutti', body: 'ogni comando tranne `/coffer add` e `/coffer remove`.' },
@@ -2523,7 +2524,7 @@ const it: PartialGuideDict = {
         },
         {
           term: 'Le statistiche di un membro tornano vuote',
-          body: 'non ha ancora fatto l’accesso ad Anvil con Discord, oppure gli hiscores del suo account non sono ancora stati letti. Riprova con l’opzione `account`, o chiedigli di accedere una volta.',
+          body: 'collection log, record personali e fortuna arrivano dal plugin di Anvil, quindi restano vuoti finché quel giocatore non lo usa. Livelli e uccisioni dei boss arrivano dagli hiscores ufficiali e funzionano per chiunque sia in classifica lì.',
         },
         {
           term: '`/coffer add` dice che non puoi',

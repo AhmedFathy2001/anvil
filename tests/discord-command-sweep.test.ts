@@ -88,6 +88,9 @@ before(async () => {
     .returning();
   const [seat] = await db.insert(s.clanMemberships).values({ clanId: clan.id, accountId: acct.id, kind: 'member', source: 'roster', rank: 'general' }).returning();
 
+  // Not read yet, so /stats asks the hiscores: answered from the cache, never from Jagex.
+  await db.insert(s.publicHiscoresCache).values({ rsnKey: 'drenvox mdps', rsn: 'Drenvox mdps', outcome: 'unranked', body: null, fetchedAt: new Date().toISOString() });
+
   // The PB set from the screenshot that broke Share: one raid, every scale and both spellings of a mode.
   const pbs: [string, number][] = [
     ['tombs of amascut', 107000], ['tombs of amascut solo', 132600], ['tombs of amascut 2 players', 107000],

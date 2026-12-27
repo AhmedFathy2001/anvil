@@ -2640,6 +2640,7 @@ const de: PartialGuideDict = {
       body: [
         'Jeder im Server kann jeden nur lesenden Befehl ausführen. Was du siehst, ist das, was ein Mitglied sehen würde: ein Board, dessen Felder noch nicht aufgedeckt sind, bleibt auch in Discord verborgen, selbst für das Team.',
         'Befehle, die über **dich** antworten (`/bingo me`, `/stats` ohne member), müssen wissen, welcher Anvil-Account deiner ist. Sie finden ihn über den Discord-Login, den du auf der Seite benutzt hast — melde dich also einmal mit Discord bei Anvil an, und ab dann funktionieren sie.',
+        '`/stats` funktioniert für **jeden Spieler** und **überall**: auf dem Server deines Clans, in einer DM mit dem Bot oder in einem anderen Server oder einer anderen DM, sobald du Anvil zu deinem eigenen Discord-Konto hinzugefügt hast. Bei Spielern, die Anvil nicht verfolgt, siehst du Level und Boss-Kills aus den offiziellen Hiscores. Alle anderen Befehle brauchen den Server deines Clans.',
       ],
       rows: [
         { term: 'Alle', body: 'jeder Befehl außer `/coffer add` und `/coffer remove`.' },
@@ -2668,7 +2669,7 @@ const de: PartialGuideDict = {
         },
         {
           term: 'Die Stats eines Mitglieds kommen leer zurück',
-          body: 'die Person hat sich noch nicht mit Discord bei Anvil angemeldet, oder die Hiscores ihres Accounts wurden noch nicht gelesen. Versuch es noch einmal mit der Option `account`, oder bitte sie, sich einmal anzumelden.',
+          body: 'Collection Log, Bestzeiten und Glück kommen aus dem Anvil-Plugin und bleiben leer, bis die Person es benutzt. Level und Boss-Kills kommen aus den offiziellen Hiscores und funktionieren für alle, die dort gelistet sind.',
         },
         {
           term: '`/coffer add` sagt, du darfst nicht',

@@ -444,6 +444,17 @@ export const en = {
     noPbs: '{who} has no personal bests recorded yet.',
     noPbActivity: 'No personal best matches "{q}".',
     noCollectors: 'No synced collection logs yet.',
+    // Anyone, anywhere (lib/discordPublicStats): no clan, or a name Anvil doesn't track. The same
+    // words cover a hidden character, so none of these may claim to know why there's nothing.
+    signIn: 'Anvil doesn’t know your character yet. Sign in with Discord at {url} and add it, or name someone with the `player` option.',
+    signInNoUrl: 'Anvil doesn’t know your character yet. Sign in to Anvil with Discord and add it, or name someone with the `player` option.',
+    needsClan: 'That one is a clan leaderboard. Run it in your clan’s Discord server, or join a public clan on Anvil first.',
+    badName: 'That isn’t a RuneScape name. Names are up to 12 letters, numbers, spaces and hyphens.',
+    notOnHiscores: '**{who}** isn’t on the official hiscores.',
+    lookupBusy: 'The hiscores are busy right now. Try again in a few seconds.',
+    pluginOnly: 'Nothing to show for **{who}** here. Collection logs, personal bests and luck come from the Anvil plugin. `/stats profile` still shows levels and boss kills.',
+    fromHiscores: 'From the official hiscores.',
+    bossesHeading: '**Most killed**',
   },
 };
 
