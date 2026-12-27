@@ -1,12 +1,13 @@
 'use client';
 
+import { teamXpGained } from '@/lib/teamXpGained';
 import { unpackCompletions, type PackedCompletion } from '@/lib/completionWire';
 import { raceGraph, raceFieldSize, raceRouteOpts } from '@/lib/raceRoutes';
 import { gapWatch, orderLinesBy, raceGapWords, raceLines, raceStatCards } from '@/lib/raceSummary';
 import { isRaceHidden } from '@/lib/raceHideAhead';
 import { useRacePick } from '@/components/board/BranchingRaceBoard';
 import { RaceGapWatch, RaceSectionTitle, RaceStandings, RaceStatCardsRow, RaceUpNext } from '@/components/board/RaceEventSections';
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { dropProgressFor, type DropProgress } from '@/hooks/useDropProgress';
@@ -25,7 +26,7 @@ import { boardTiles, missionTiles, parseEventRules, parseTileMissionRules } from
 import { missionTileState } from '@/lib/tileState';
 import { TileStateChip } from '@/components/board/TileState';
 import { type ModeBonus, scoreTeams, tierBonusStatus, tierBonusText, tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
-import { statKeys, tileKindFilterKey, tileKindOptions } from '@/lib/tileKinds';
+import { tileKindFilterKey, tileKindOptions } from '@/lib/tileKinds';
 import { eventAxes, taskNoun } from '@/lib/eventAxes';
 import TeamLens from '@/components/board/TeamLens';
 import LineWatch, { completedLinePositions, needyPositions } from '@/components/board/LineWatch';
@@ -218,30 +219,10 @@ interface Props {
   tileHighlights?: Record<number, ShownHighlight[]>;
 }
 
-/**
- * The team's XP gained, for the "XP gained" panel. Summing every stat tile counted the same XP once
- * per tile that tracks it (a 5M and a 2M Herblore tile = Herblore twice, plus the total-XP tile on
- * top) and added boss kill counts to it as "XP". A total-XP tile already IS the answer; without one,
- * each tracked skill counts once and kill counts stay out.
- */
 const SOLO_XP_SHOWN = 10;
 
 const boardButton = (on: boolean) =>
   `inline-flex min-h-10 items-center rounded-lg border px-3 text-sm transition-colors max-sm:min-h-11 ${on ? 'border-gold text-gold' : 'border-card-border text-foreground hover:border-gold/50'}`;
-
-function teamXpGained(
-  statTiles: Array<{ id: number; trackedStat?: string | null; statType?: string | null; statBasis?: string | null }>,
-  tileGains: Record<number, number>,
-): number {
-  const xpTiles = statTiles.filter((t) => t.statType === 'skill' && t.statBasis !== 'milestone');
-  const overall = xpTiles.find((t) => statKeys(t.trackedStat).includes('overall'));
-  if (overall) return tileGains[overall.id] ?? 0;
-  const byStat = new Map<string, number>();
-  for (const t of xpTiles) byStat.set(t.trackedStat!, tileGains[t.id] ?? 0);
-  let total = 0;
-  for (const v of byStat.values()) total += v;
-  return total;
-}
 
 interface TeamGains {
   teamId: number;
@@ -304,7 +285,6 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   }, [categoryFilter, tierFilter, typeFilter, searchQuery]);
 
   const router = useRouter();
-  const boardTop = useRef<HTMLDivElement>(null);
 
   const refetchSubmissions = useCallback(() => {
     clanFetch(`/api/events/${event.id}/submissions`)
@@ -362,7 +342,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
           tileGains[tile.id] = tileTotal;
           tileMembers[tile.id] = members.sort((a, b) => b.gained - a.gained);
         }
-        return [{ teamId: team.id, totalGained: teamXpGained(statTiles, tileGains), tileGains, tileMembers }];
+        return [{ teamId: team.id, totalGained: teamXpGained(statTiles, data), tileGains, tileMembers }];
         }));
       })
       .catch(() => {});
@@ -1021,7 +1001,12 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
               pickError={racePick.pickError}
             />
           )}
-          {!curtain && <RaceStatCardsRow stacked cards={raceStatCards(raceG, raceLineList, raceViewer, finished)} />}
+          {!curtain && <RaceStatCardsRow
+            stacked
+            // Several accounts in: say which one this is.
+            you={!solo ? 'Your team' : ownTeamIds.length > 1 ? (teams.find((t) => t.id === raceViewer)?.name ?? 'You') : 'You'}
+            cards={raceStatCards(raceG, raceLineList, raceViewer, finished, solo ? 'player' : 'team')}
+          />}
           {!curtain && !finished && <RaceGapWatch sentences={gapWatch(raceLineList, raceG)} />}
           </aside>
         </div>
@@ -1132,10 +1117,6 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   // One standings per page. Battleship places it among its own cards; elimination, territory and
   // snakes rank by their own rules, so theirs is the one shown.
   const standingsInBoard = gameMode != null;
-  const seeBoard = (teamId: number) => {
-    setLensTeamId(teamId);
-    boardTop.current?.scrollIntoView({ block: 'start' });
-  };
   const standingsPanel = (teamLines?: Record<number, string>) => (
       <EventStandings curtain={curtain} ownTeamNames={teams.map((t) => t.name)}>
       {windowed && !curtain ? (
@@ -1151,7 +1132,6 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
         ended={finished}
         teamLines={teamLines}
         mine={ownTeamIds}
-        onSeeBoard={hideTileList || liveDropBoard || noTiles ? undefined : seeBoard}
       />}
       </EventStandings>
   );
@@ -1284,7 +1264,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
 
       {/* The board keeps the room; the standings sit in a rail beside it (under it on a phone). */}
       <div className={`grid gap-8 items-start ${fullscreen || hideTileList ? '' : 'lg:grid-cols-[minmax(0,1fr)_360px]'}`}>
-        <div ref={boardTop} className={hideTileList ? 'hidden' : 'min-w-0 scroll-mt-20'}>
+        <div className={hideTileList ? 'hidden' : 'min-w-0'}>
           <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
             <FrameTitle>
               {scheduled ? 'Tonight\u2019s schedule' : liveDropBoard ? 'Live board' : lensTeam ? (ownTeamIds.includes(lensTeam.id) && solo ? 'Your board' : `${lensTeam.name} board`) : 'Everyone\u2019s board'}

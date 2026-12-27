@@ -51,6 +51,7 @@ import GoalBoardsShelf from '@/components/character/arcade/GoalBoardsShelf';
 import H2hCard from '@/components/H2hCard';
 import DisplayCase from '@/components/DisplayCase';
 import ConnectedAccounts from '@/components/ConnectedAccounts';
+import { Picture } from '@/app/members/RankBadge';
 import ClanCrest from '@/components/ClanCrest';
 import { ProfileAvatar } from '@/components/ProfileMedia';
 import { db } from '@/db';
@@ -416,11 +417,16 @@ export default async function CharacterProfile({
   );
   // The person behind this character and their other characters (components/character/arcade/
   // CharacterBand): the owner's own list on /p/, the clan's view of them (getPersona) on a member page.
-  const ownerAvatar = (url: string | null) =>
-    url ? (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={url} alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-full border border-gold/45" />
-    ) : null;
+  const initialOf = (name: string) => (name.trim()[0] ?? '?').toUpperCase();
+  // Discord drops a picture's address once its owner changes it, so it falls back to their letter.
+  const ownerAvatar = (url: string | null, name: string) => (
+    <Picture
+      src={url}
+      size={28}
+      className="h-7 w-7 shrink-0 rounded-full border border-gold/45"
+      fallback={<span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full border border-gold/45 bg-brown-dark text-[13px] font-bold text-gold">{initialOf(name)}</span>}
+    />
+  );
   const switcher =
     myCharacters.length > 1 ? (
       <CharacterBand
@@ -441,7 +447,7 @@ export default async function CharacterProfile({
       />
     ) : persona && persona.accounts.length > 1 ? (
       <CharacterBand
-        owner={{ label: 'Played by', name: persona.discordUsername ?? 'The same player', avatar: ownerAvatar(persona.avatarUrl), href: null }}
+        owner={{ label: 'Played by', name: persona.discordUsername ?? 'The same player', avatar: ownerAvatar(persona.avatarUrl, persona.discordUsername ?? profile.rsn), href: null }}
         characters={persona.accounts.map((c) => ({
           key: c.accountId,
           rsn: c.rsn,
@@ -461,6 +467,7 @@ export default async function CharacterProfile({
           banner={media.banner}
           supporter={supporter}
           avatar={media.avatar ? <ProfileAvatar avatar={media.avatar} size={92} eager className="rounded-none" /> : null}
+          initial={initialOf(profile.rsn)}
           combatLevel={profile.combatLevel}
           name={
             <Name className="text-2xl font-black tracking-tight text-gold break-words sm:text-4xl">{nameNode}</Name>

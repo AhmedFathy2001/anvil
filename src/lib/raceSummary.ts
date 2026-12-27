@@ -112,7 +112,7 @@ export interface RaceStatCards {
 }
 
 /** The four cards over the race track. */
-export function raceStatCards(graph: RaceGraph, lines: RaceTeamLine[], viewerTeamId: number | null, ended = false): RaceStatCards {
+export function raceStatCards(graph: RaceGraph, lines: RaceTeamLine[], viewerTeamId: number | null, ended = false, noun: 'team' | 'player' = 'team'): RaceStatCards {
   const steps = graph.lastStep + 1;
   const lead = lines[0];
   // Nobody leads, and nobody has a place, while every team stands on the start line.
@@ -143,7 +143,7 @@ export function raceStatCards(graph: RaceGraph, lines: RaceTeamLine[], viewerTea
   if (traffic.size && graph.branching) {
     const [key, n] = [...traffic].sort((a, b) => b[1] - a[1])[0];
     const to = Number(key.split('-')[1]);
-    busiest = { line: `Road ${roadOf(graph, to)} at step ${graph.byId.get(to)!.step + 1}`, sub: `${n} of ${lines.length} ${lines.length === 1 ? 'team' : 'teams'} went this way` };
+    busiest = { line: `Road ${roadOf(graph, to)} at step ${graph.byId.get(to)!.step + 1}`, sub: `${n} of ${lines.length} ${lines.length === 1 ? noun : `${noun}s`} went this way` };
   }
   let pace: RaceStatCards['pace'] = null;
   if (lead?.perStep) {

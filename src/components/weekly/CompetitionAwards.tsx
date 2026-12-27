@@ -10,7 +10,7 @@ import type { CompetitionAward } from '@/lib/competitionAwards';
  * Every award is decided by the shape of the days rather than by when a number arrived (see
  * lib/competitionAwards), so a member whose hiscores only got swept this morning can still win one.
  */
-export default function CompetitionAwards({ awards }: { awards: CompetitionAward[] }) {
+export default function CompetitionAwards({ awards, over = false }: { awards: CompetitionAward[]; over?: boolean }) {
   if (awards.length === 0) return null;
 
   return (
@@ -20,9 +20,7 @@ export default function CompetitionAwards({ awards }: { awards: CompetitionAward
           <span aria-hidden className="h-5 w-1 rounded-full bg-gold" />
           Awards
         </h2>
-        <span className="text-xs text-text-muted">
-          the shape of the week — updates as new stats come in
-        </span>
+        {!over && <span className="text-xs text-text-muted">Updates as new stats come in</span>}
       </div>
 
       <div className="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(232px,1fr))]">

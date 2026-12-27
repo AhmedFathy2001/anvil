@@ -1,3 +1,4 @@
+import { parseItemRequirements, parseNumberArray } from '@/lib/tileItemIds';
 import { db } from '@/db';
 import { isTileRevealed, parseEventRules } from '@/lib/eventRules';
 import { ttlMemo } from '@/lib/ttlMemo';
@@ -275,29 +276,6 @@ function parseStringArray(raw: string | null): string[] {
   try {
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string' && v.length > 0) : [];
-  } catch {
-    return [];
-  }
-}
-
-function parseNumberArray(raw: string | null): number[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((v): v is number => typeof v === 'number') : [];
-  } catch {
-    return [];
-  }
-}
-
-function parseItemRequirements(raw: string | null): number[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map((r) => (r && typeof r === 'object' ? (r as { itemId?: unknown }).itemId : null))
-      .filter((v): v is number => typeof v === 'number');
   } catch {
     return [];
   }

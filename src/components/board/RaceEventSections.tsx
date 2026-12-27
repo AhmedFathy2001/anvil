@@ -33,10 +33,10 @@ function StatCard({ label, children, sub, accent }: { label: string; children: R
 }
 
 /** Leader · Your team · Busiest road · Race pace. Cards with nothing to say yet are left out. */
-export function RaceStatCardsRow({ cards, stacked = false }: { cards: RaceStatCards; stacked?: boolean }) {
+export function RaceStatCardsRow({ cards, you = 'Your team', stacked = false }: { cards: RaceStatCards; you?: string; stacked?: boolean }) {
   const items: ReactNode[] = [];
   if (cards.leader) items.push(<StatCard key="l" label="Leader" accent={cards.leader.color} sub={cards.leader.line}>{cards.leader.name}</StatCard>);
-  if (cards.you) items.push(<StatCard key="y" label="Your team" sub={cards.you.sub}>{cards.you.line}</StatCard>);
+  if (cards.you) items.push(<StatCard key="y" label={you} sub={cards.you.sub}>{cards.you.line}</StatCard>);
   if (cards.busiest) items.push(<StatCard key="b" label="Busiest road" sub={cards.busiest.sub}>{cards.busiest.line}</StatCard>);
   if (cards.pace) items.push(<StatCard key="p" label="Race pace" sub={cards.pace.sub}>{cards.pace.line}</StatCard>);
   if (!items.length) return null;

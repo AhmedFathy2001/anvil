@@ -33,6 +33,7 @@ import RotationView from './RotationView';
 import RevealRulesPanel from '../RevealRulesPanel';
 import { useRevealTarget } from '@/components/HashReveal';
 import AddTilesPanel from './AddTilesPanel';
+import { useHidden } from '@/lib/useHidden';
 import GenerateTiles, { type GeneratedSummary } from './generate/GenerateTiles';
 import BoardSetupStrip from './BoardSetupStrip';
 import EliminationRoundsPlan from './EliminationRoundsPlan';
@@ -590,6 +591,9 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   // Nothing written yet: the generator opens on the page itself, with the other ways in a line under it.
   const emptyBoard = canAddTiles && !editLocked && boardTiles(localTiles).length === blankCount;
   const [moreWays, setMoreWays] = useState(false);
+  // Put away, it stays mounted, so a board they were still picking is there when they open it again.
+  const [generatorHidden, setGeneratorHidden] = useHidden(`anvil:generator-hidden:${event.id}`);
+  const [generatorKept, setGeneratorKept] = useState(false);
   // Titles already on the board (blank "Tile N" placeholders do not count), for Quick add's repeat check.
   // Why the add tools are off, said once and shown on every disabled item (and beside the menu).
   const addOffReason = canAddTiles
@@ -1512,14 +1516,31 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
           {emptyBoard && (
             <>
               <p className="flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm text-text-muted">
-                Generate a board below, or do it yourself:
+                {generatorHidden
+                  ? <><button type="button" id="show-generator" className={PLAIN_LINK} onClick={() => setGeneratorHidden(false)}>Generate a board</button>or do it yourself:</>
+                  : 'Generate a board below, or do it yourself:'}
                 <button type="button" className={PLAIN_LINK} onClick={() => leaveGuard(() => { setEditingTileId(null); setBulkOpen(true); })}>Paste a list</button>
                 <button type="button" className={PLAIN_LINK} onClick={() => setGenerator('library')}>Pick from the library</button>
                 <button type="button" className={PLAIN_LINK} disabled={importing} onClick={() => fileInputRef.current?.click()}>Upload a file</button>
                 <button type="button" className={PLAIN_LINK} disabled={adding} onClick={addOneTile}>Add one {model.noun}</button>
                 <button type="button" className={PLAIN_LINK} aria-expanded={moreWays} onClick={() => setMoreWays(!moreWays)}>{moreWays ? 'Fewer ways' : 'More ways'}</button>
               </p>
-              <GenerateTiles eventId={event.id} noun={model.noun} inline onClose={() => {}} onCreated={handleGenerated} />
+              {(!generatorHidden || generatorKept) && (
+                <div hidden={generatorHidden}>
+                  <GenerateTiles
+                    eventId={event.id}
+                    noun={model.noun}
+                    inline
+                    onClose={() => {
+                      setGeneratorKept(true);
+                      setGeneratorHidden(true);
+                      // The button they pressed is gone: leave the keyboard on the one that brings it back.
+                      requestAnimationFrame(() => document.getElementById('show-generator')?.focus());
+                    }}
+                    onCreated={handleGenerated}
+                  />
+                </div>
+              )}
             </>
           )}
           {(!emptyBoard || moreWays) && <AddTilesPanel

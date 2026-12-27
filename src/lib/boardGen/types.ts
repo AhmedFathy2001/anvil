@@ -26,6 +26,8 @@ export interface PoolTask {
   id: string;
   kind: TaskKind;
   mix: Mix;
+  /** Belongs there as well: a Slayer boss is a boss too, so either switch deals it. */
+  also?: Mix;
   style: TaskStyle;
   /** count only; a hiscores goal when absent. */
   amountIn?: AmountIn;

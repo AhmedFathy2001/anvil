@@ -43,7 +43,7 @@ export function teamStanding(
   } else {
     // The team directly above: the smallest score that still beats ours.
     const above = ahead.reduce((a, b) => (scoreOf(b.id) < scoreOf(a.id) ? b : a));
-    const by = `${scoreOf(above.id) - mine}${pointsMode ? ' pts' : ''} behind ${above.name}`;
+    const by = `${(scoreOf(above.id) - mine).toLocaleString()}${pointsMode ? ' pts' : ''} behind ${above.name}`;
     gap = ended ? `Finished ${by}` : by;
   }
   return { place, of: teams.length, gap };

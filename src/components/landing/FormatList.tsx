@@ -1,6 +1,7 @@
 import ClanCrest from '@/components/ClanCrest';
 import ClanLink from '@/components/ClanLink';
-import ShowcaseBoardView from '@/components/landing/ShowcaseBoardView';
+import FitBox from '@/components/landing/FitBox';
+import FormatGlimpse, { drawsBoard } from '@/components/landing/FormatGlimpse';
 import { EVENT_MODES, type EventMode } from '@/lib/eventModes';
 import { QUICK_FORMATS } from '@/lib/quickCreate';
 import { sampleBoard } from '@/lib/landingSamples';
@@ -12,9 +13,10 @@ import type { ShowcaseSet } from '@/lib/landingShowcaseTypes';
  * back to its own blurb's first sentence. Types held back at /staff/rollouts are left out. "New"
  * follows the flag New event already shows (lib/quickCreate), not a date kept here.
  *
- * THE PICTURE IS THE REAL BOARD: a public event of that format on Anvil when there is one (named, with
- * a link to it), otherwise a sample fed to the same component and labelled "Sample board". Its corner,
- * not the whole thing: a card is a glimpse, and nothing inside it can be pressed (`inert`).
+ * THE PICTURE (components/landing/FormatGlimpse) is laid out for the card and shows what sets the format
+ * apart. Where it draws a board, that is a public event on Anvil when there is one (named and linked),
+ * otherwise a sample, labelled so. Where it is an illustration, a public event is linked as "See one".
+ * Nothing inside it can be pressed (`inert`).
  */
 const LINES: Partial<Record<EventMode, string>> = {
   classic: 'A grid of tiles. Finish lines and tiles.',
@@ -42,10 +44,8 @@ export default function FormatList({ modes, showcase }: { modes: readonly EventM
           const board = showcase.boards[m.key] ?? sampleBoard(m.key);
           return (
             <li key={m.key} className="flex flex-col overflow-hidden rounded-xl border border-card-border bg-card-bg">
-              {/* The board's corner, faded out at the foot so a cropped board reads as cropped. */}
-              <div inert aria-hidden className="relative h-[232px] overflow-hidden border-b border-card-border bg-background/60 p-2.5">
-                <ShowcaseBoardView board={board} size="card" />
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-b from-transparent to-card-bg" />
+              <div inert aria-hidden className="border-b border-card-border bg-background/60 p-2.5">
+                <FitBox><FormatGlimpse mode={m.key} board={board} /></FitBox>
               </div>
               <div className="flex flex-1 flex-col gap-1 px-4 pb-3.5 pt-3">
                 <div className="flex items-center gap-2">
@@ -60,10 +60,10 @@ export default function FormatList({ modes, showcase }: { modes: readonly EventM
                     <ClanLink href={board.href} className="flex min-w-0 items-center gap-2 text-gold/90 hover:text-gold-light">
                       {/* The clan's own logo, as on its home; the crest when it has none. */}
                       {board.clanSlug ? <ClanCrest slug={board.clanSlug} name={board.clanName} logoUrl={board.clanLogoUrl} size={18} rounded="rounded" className="shrink-0 text-[9px]" /> : null}
-                      <span className="truncate">{board.name}, {board.clanName}</span>
+                      <span className="truncate">{drawsBoard(m.key) ? '' : 'See one: '}{board.name}, {board.clanName}</span>
                     </ClanLink>
                   ) : (
-                    'Sample board'
+                    drawsBoard(m.key) ? 'Sample board' : 'Example'
                   )}
                 </span>
               </div>

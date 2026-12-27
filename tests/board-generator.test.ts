@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeEffort } from '../src/lib/balanceEffort';
 import { buildPool, familiesOf, GATED_BOSSES, ownTasks, rowAsTile, STAR_DROP_ITEMS } from '../src/lib/boardGen/pool';
-import { activePlayers, budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, lineHours, MUCHES, searchTasks, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
+import { activePlayers, budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, leastOf, lineHours, MUCHES, searchTasks, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
 import { dealLadders, groupPoints, groupSize, levelSplit, pacedPool, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
 import { deal, pointsOf, rowOf, titleOf } from '../src/lib/boardGen/deal';
 import { clogItemLabels } from '../src/lib/clogDataset';
 import { applyTheme, themeOf, THEMES } from '../src/lib/boardGen/themes';
+import { MIXES } from '../src/lib/boardGen/types';
 import { bigOne } from '../src/lib/boardGen/kinds';
 import { validateComboRule } from '../src/lib/combo';
 import { IDEAS } from '../src/lib/boardGen/ideas';
@@ -311,8 +312,8 @@ test('a theme fills the board, stays itself, and is read back from the settings'
       const tiles = out.flatMap((x) => (x.kind === 'dealt' ? [x.tile] : []));
       assert.equal(tiles.length, 25, t.name);
       assert.equal(new Set(tiles.map(titleOf)).size, 25, `${t.name}: the same tile twice`);
-      assert.ok(tiles.every((x) => t.mix[x.task.mix] > 0), t.name);
-      main += tiles.filter((x) => t.mix[x.task.mix] === 2).length / 10;
+      assert.ok(tiles.every((x) => t.mix[x.task.mix] > 0 || (x.task.also && t.mix[x.task.also] > 0)), t.name);
+      main += tiles.filter((x) => t.mix[x.task.mix] === 2 || (x.task.also && t.mix[x.task.also] === 2)).length / 10;
     }
     if (lots) assert.ok(main >= 7, `${t.name}: ${main} of 25`);
   }
@@ -321,6 +322,34 @@ test('a theme fills the board, stays itself, and is read back from the settings'
   assert.equal(fresh.difficulty, 'easy');
   assert.equal(applyTheme(byKey('raids'), fresh).difficulty, 'mid');
   assert.equal(applyTheme(byKey('wild'), settings({ difficulty: 'hard' })).difficulty, 'hard');
+});
+
+test('one kind on its own fills any board, with nothing else on it and no tile twice', () => {
+  for (const kind of MIXES) for (const side of [5, 7]) for (const difficulty of ['easy', 'mid', 'hard'] as const) for (const seed of seeds.slice(0, 2)) {
+    const mix = { ...Object.fromEntries(MIXES.map((m) => [m, 0])), [kind]: 2 } as BoardSettings['mix'];
+    const what = `${kind} ${side}x${side} ${difficulty}`;
+    const tiles = dealBoard({ slots: blanks(side * side), pool, settings: settings({ mix, difficulty }), shape: 'grid', grid: { rows: side, cols: side }, seed }).map((x) => (assert.equal(x.kind, 'dealt', what), x.kind === 'dealt' ? x.tile : null!));
+    assert.ok(tiles.every((t) => t.task.mix === kind || t.task.also === kind), what);
+    assert.equal(new Set(tiles.map(titleOf)).size, tiles.length, `${what}: the same tile twice`);
+  }
+});
+
+test('points follow the work: Zuk, a fast Inferno, a week of Maggot King and the radiant set', () => {
+  const pts = (id: string, n = 1) => pointsOf(deal(find(id), n));
+  const zuk = pts('kc:tzKalZuk');
+  assert.ok(zuk < pts('idea:inferno-fast'), 'a fast Inferno beats an Inferno');
+  assert.ok(zuk < 3 * pts('kc:maggotKing', 75), 'twelve hours beat one cape');
+  assert.ok(pts('idea:inferno-fast') < pts('feat:sigil-set') && pts('feat:sigil-set') > 1.5 * zuk, 'five contracts are the hardest of them');
+  assert.ok(pts('feat:awakened-set') > pts('feat:' + pool.find((t) => t.label === 'Awakened Vardorvis')!.id.slice(5)), 'four awakened bosses beat one');
+});
+
+test('a raid tile asks for a few, and a Challenge Mode in time is about a Challenge Mode', () => {
+  const s = settings(applyTheme(THEMES.find((t) => t.key === 'raids')!, settings()));
+  for (const seed of seeds.slice(0, 10)) for (const x of dealBoard({ slots: blanks(25), pool, settings: s, shape: 'grid', grid: five, seed })) {
+    if (x.kind === 'dealt' && x.tile.task.kind === 'count') assert.ok(x.tile.n >= leastOf(x.tile.task), titleOf(x.tile));
+  }
+  const cm = find('kc:chambersOfXericChallengeMode').hours;
+  assert.ok(cm < 1 && find('idea:cm-time').hours < cm * 1.2);
 });
 
 test('the middle of an odd grid is a big one, and an even grid has none', () => {
@@ -395,7 +424,7 @@ test('a big team and a long event count on fewer of their players', () => {
 });
 
 test('a tile for five at once is not dealt to a team of five', () => {
-  const nex = deal(find('idea:nex-team'), 1);
+  const nex = deal(find('idea:nex-team'), 2);
   assert.ok(!fits(nex, settings({ team: 5 })));
   assert.ok(fits(nex, settings({ team: 20 })));
   const { groups } = dealLadders({ pool, settings: hunt({ team: 4 }), seed: 2 });

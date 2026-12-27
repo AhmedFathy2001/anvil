@@ -77,9 +77,13 @@ const STAR_DROPS: [Mix, string, string[]][] = [
   ['raids', 'Avernic defender hilt', ['Avernic defender hilt']],
   ['raids', 'Any Justiciar piece', ['Justiciar faceguard', 'Justiciar chestguard', 'Justiciar legguards']],
   ['raids', "Tumeken's shadow", ["Tumeken's shadow (uncharged)"]],
+  ['raids', 'Thread of Elidinis', ['Thread of elidinis']],
   ['raids', "Osmumten's fang", ["Osmumten's fang"]],
   ['raids', 'Lightbearer', ['Lightbearer']],
   ['raids', 'Any Masori piece', ['Masori mask', 'Masori body', 'Masori chaps']],
+  ['wild', 'Fedora', ['Fedora']],
+  ['wild', 'Dragon 2h sword', ['Dragon 2h sword']],
+  ['wild', 'KBD heads', ['Kbd heads']],
   ['bosses', 'Any Barrows piece', BARROWS],
   ['bosses', 'Any Moons of Peril piece', MOONS],
 ];
@@ -126,6 +130,8 @@ const CATEGORY = new Map(bossCategories.categories.flatMap((c) => c.bosses.map((
 const SLAYER_BOSSES = new Set(['araxxor', 'shellbaneGryphon']);
 const FLOOR_LEVEL: Record<Floor, ContentLevel> = { anyone: 1, mid: 2, high: 3, elite: 4 };
 
+/** Trained by fighting, so not what a skilling board is about. */
+const COMBAT = new Set<string>(['slayer', 'attack', 'strength', 'defence', 'hitpoints', 'ranged', 'magic']);
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 function bossMix(key: string): Mix {
@@ -194,7 +200,7 @@ function drafts(sourceOf: ReturnType<typeof quickestSourceFinder>): Draft[] {
   for (const s of SKILLS) {
     if (s === 'overall') continue;
     out.push({
-      id: `xp:${s}`, kind: 'xp', mix: s === 'slayer' ? 'slayer' : 'skilling', group: `skill:${s}`, groupName: cap(s), family: `skill:${s}`,
+      id: `xp:${s}`, kind: 'xp', mix: COMBAT.has(s) ? 'slayer' : 'skilling', group: `skill:${s}`, groupName: cap(s), family: `skill:${s}`,
       level: 1, label: cap(s), track: 'hiscores', per: 1000, row: { tileType: 'standard', trackedStat: s, statType: 'skill', category: `Skilling, ${cap(s)}` },
     });
   }
@@ -264,6 +270,7 @@ function drafts(sourceOf: ReturnType<typeof quickestSourceFinder>): Draft[] {
   return out;
 }
 
+const BOSS_KEYS = new Set<string>(BOSSES.map((b) => b.key));
 const GENERIC = /generic/;
 const PET_IDS = new Set(PET_GROUPS.flatMap((g) => g.items.map((i) => i.id)));
 
@@ -337,8 +344,8 @@ function ideaTasks(base: readonly PoolTask[], sourceOf: ReturnType<typeof quicke
     const factor = CASUAL_FACTOR[['clean', 'speed', 'feat'].includes(d.style) ? 'feat' : 'grind'];
     const picture = d.row.parts ? rowAsTile(d.row.parts[0], i + 1) : tiles[i];
     out.push({
-      id: `idea:${d.id}`, kind: d.amountIn ? 'count' : d.row.items ? 'drop' : 'feat', mix: d.mix, style: d.style, group: d.family.startsWith('from:') ? d.family : `idea:${d.id}`, groupName: d.name, family: d.family,
-      level: d.level, hours: average, strong: Math.min(strong, average), casual: casualTime(average, slow ?? average * factor), icon: d.iconItem ? itemIconUrl(d.iconItem) : deriveTileIcon(picture), region: tileRegionName(autoRegion({ ...picture, label: `${d.label} ${d.name}` }).region),
+      id: `idea:${d.id}`, kind: d.amountIn ? 'count' : d.row.items ? 'drop' : 'feat', mix: d.mix, ...(d.also ? { also: d.also } : {}), style: d.style, group: d.family.startsWith('from:') ? d.family : `idea:${d.id}`, groupName: d.name, family: d.family,
+      level: d.level, hours: average, strong: Math.min(strong, average), casual: casualTime(average, slow ?? average * factor), icon: d.iconItem ? itemIconUrl(d.iconItem) : (deriveTileIcon(picture) ?? byId.get(d.like?.ids[0] ?? '')?.icon ?? null), region: tileRegionName(autoRegion({ ...picture, label: `${d.label} ${d.name}` }).region),
       label: d.label, track: d.amountIn === 'stat' || d.amountIn === 'parts' ? 'hiscores' : 'plugin', star: !d.hidden,
       ...(d.labelOne ? { labelOne: d.labelOne } : {}), ...(d.amountIn ? { amountIn: d.amountIn } : {}), ...(d.pvp ? { pvp: true } : {}), ...(d.crew ? { crew: d.crew } : {}),
       row: { ...rows[i], category: d.name, ...(told ? { effortConfig: { expectedHours: Math.max(0.1, Math.round(average * 10) / 10) } } : {}) },
@@ -378,6 +385,7 @@ export function buildPool(opts: { ratesOverride?: unknown; raidRatesOverride?: u
     const fast = e.hours![0];
     out.push({
       ...task,
+      ...(d.mix === 'slayer' && BOSS_KEYS.has(d.group) ? { also: 'bosses' as const } : {}),
       style: styleOf(d),
       strong: Number.isFinite(fast) && fast > 0 ? Math.min(hours, fast / at(d)) : hours,
       star: star ?? true,

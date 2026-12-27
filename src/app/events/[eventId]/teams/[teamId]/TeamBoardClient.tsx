@@ -300,7 +300,7 @@ export default function TeamBoardClient({ event, team, tiles, completions, playe
                 }}
               />
             </div>
-            <p className="text-xs text-text-muted mt-1">{tilesLeft} {pointsMode ? 'pts ' : ''}remaining</p>
+            {!finished && <p className="text-xs text-text-muted mt-1">{tilesLeft.toLocaleString()} {pointsMode ? 'pts ' : ''}remaining</p>}
           </div>
 
           {/* Member breakdown — collapsible: points (points mode) / tasks each member contributed */}

@@ -19,10 +19,10 @@ export interface Theme {
 const none: BoardSettings['mix'] = { bosses: 0, slayer: 0, raids: 0, skilling: 0, clues: 0, wild: 0, other: 0 };
 export const THEMES: readonly Theme[] = [
   { key: 'all', name: 'A bit of everything', what: 'Raids, bosses, skills and a laugh', icon: itemIconUrl(6570), mix: DEFAULT_MIX },
-  { key: 'raids', name: 'Raid week', what: 'Purples, clean runs and times', icon: itemIconUrl(20997), mix: { ...none, raids: 2, bosses: 1 }, difficulty: ['mid', 'hard'] },
-  { key: 'bosses', name: 'Boss hunters', what: 'Uniques, pets and speed', icon: itemIconUrl(12921), mix: { ...none, bosses: 2, slayer: 1 } },
-  { key: 'wild', name: 'Wilderness', what: 'Bosses, loot and player kills', icon: itemIconUrl(27690), mix: { ...none, wild: 2, slayer: 1, other: 1 } },
-  { key: 'skill', name: 'Skillers', what: 'Laps, outfits and long grinds', icon: itemIconUrl(11850), mix: { ...none, skilling: 2, clues: 1 } },
+  { key: 'raids', name: 'Raid week', what: 'Clears, clean runs and times', icon: itemIconUrl(20997), mix: { ...none, raids: 2 }, difficulty: ['mid', 'hard'] },
+  { key: 'bosses', name: 'Boss hunters', what: 'Uniques, pets and speed', icon: itemIconUrl(12921), mix: { ...none, bosses: 2 } },
+  { key: 'wild', name: 'Wilderness', what: 'Bosses, loot and player kills', icon: itemIconUrl(27690), mix: { ...none, wild: 2 } },
+  { key: 'skill', name: 'Skillers', what: 'Laps, outfits and long grinds', icon: itemIconUrl(11850), mix: { ...none, skilling: 2 } },
   { key: 'new', name: 'New players', what: 'No raids, nothing brutal', icon: itemIconUrl(314), mix: { ...none, bosses: 1, skilling: 2, clues: 1, other: 1 }, difficulty: ['easy'] },
 ];
 

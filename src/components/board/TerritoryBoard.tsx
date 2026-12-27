@@ -541,6 +541,21 @@ export default function TerritoryBoard({ eventId, initial, preview = false }: { 
           const [x, y] = r.at;
           const bx = x - BADGE.w / 2;
           const by = y - BADGE.h / 2;
+          // The landing's card draws the map a third this size, where a badge's words are specks: the
+          // challenge's picture in the holder's colour instead, and the key under the map names the teams.
+          if (preview) {
+            return (
+              <g key={r.key}>
+                <circle cx={x} cy={y} r={42} fill="#1c1714" stroke={holder == null ? UNCLAIMED : c} strokeWidth={8} strokeDasharray={holder == null ? '14 10' : undefined} />
+                {badgeIcon ? (
+                  // eslint-disable-next-line clan-scope/clan-prefix -- an svg picture from our image cache, not a link
+                  <image href={badgeIcon} x={x - 28} y={y - 28} width={56} height={56} preserveAspectRatio="xMidYMid meet" style={{ imageRendering: 'pixelated' }} />
+                ) : (
+                  <text x={x} y={y + 13} textAnchor="middle" fontSize={36} fontWeight={700} fill="#b3a48c">{r.name[0]}</text>
+                )}
+              </g>
+            );
+          }
           return (
             <g
               key={r.key}
@@ -615,7 +630,7 @@ export default function TerritoryBoard({ eventId, initial, preview = false }: { 
           </button>
         )}
       </div>}
-      <Legend view={view} opens={tom && rot?.onRotate === 'open'} className="pointer-events-none absolute bottom-2 right-2 hidden sm:flex" />
+      {!preview && <Legend view={view} opens={tom && rot?.onRotate === 'open'} className="pointer-events-none absolute bottom-2 right-2 hidden sm:flex" />}
     </div>
   );
   // The landing's card: the map alone, fitted to the board's regions, nothing to press.
@@ -624,6 +639,8 @@ export default function TerritoryBoard({ eventId, initial, preview = false }: { 
       <section inert aria-label="Territory war map" className="pointer-events-none">
         {styleEl}
         {mapEl}
+        {/* Under the map, not over it: at this size the key would cover a third of the regions. */}
+        <Legend view={view} className="mt-2 flex justify-center" />
       </section>
     );
   }

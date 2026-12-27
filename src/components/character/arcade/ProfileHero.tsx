@@ -1,16 +1,15 @@
 import type { ReactNode } from 'react';
 
+import OrInitial from '@/components/OrInitial';
 import { MotionImage } from '@/components/ProfileMedia';
 import type { ShownProfileMedia } from '@/lib/profileMediaRules';
 import { METAL_LOOK, PILLARS, type Metal, type PillarRead } from '@/lib/accountTiers';
-import { fmtCompact } from './fmtCompact';
+import { CA_TIERS, fmtCompact } from './fmtCompact';
 import { CountUp, Flame, MetalShield, TierBar, type NumberFormat } from './parts';
 
 // The top of a character's profile: who they are, what metal the account is, and the five sides
 // that make it that metal — each with how far it is to the next rung. Everything a visitor opens
 // the page to judge sits here; the tabs below are for digging.
-
-const CA_NAMES = ['None', 'Easy', 'Medium', 'Hard', 'Elite', 'Master', 'Grandmaster'];
 
 function pillarValue(p: PillarRead, logTotal: number, caPoints: number | null): { big: number; format: NumberFormat; sub: string | null } {
   switch (p.key) {
@@ -39,7 +38,7 @@ function toNext(p: PillarRead): string {
     case 'collection':
       return `${Math.ceil(gap).toLocaleString()} slots to ${metal}`;
     case 'feats':
-      return `${CA_NAMES[p.nextAt] ?? 'Next tier'} for ${metal}`;
+      return `${CA_TIERS[p.nextAt] ?? 'Next tier'} for ${metal}`;
     case 'wealth':
       return `${fmtCompact(gap)} to ${metal}`;
   }
@@ -60,6 +59,8 @@ export interface ProfileHeroProps {
   banner: ShownProfileMedia['banner'];
   supporter: HeroSupporter | null;
   avatar: ReactNode;
+  /** The first letter of their name, for a character with no picture. */
+  initial: string;
   combatLevel: number | null;
   name: ReactNode;
   /** Verified, account type, clan rank and the like. */
@@ -81,6 +82,7 @@ export interface ProfileHeroProps {
 }
 
 export default function ProfileHero(p: ProfileHeroProps) {
+  const initial = <span aria-hidden className="text-[42px] font-black leading-none text-gold sm:text-[56px]">{p.initial}</span>;
   const look = METAL_LOOK[p.metal];
   const sup = p.supporter;
   const supGrad = sup ? `linear-gradient(90deg, ${(sup.moving ? [...sup.colors, sup.colors[0]] : sup.colors).join(', ')})` : '';
@@ -132,7 +134,7 @@ export default function ProfileHero(p: ProfileHeroProps) {
               style={{ background: sup ? supGrad : `linear-gradient(160deg, ${look.light}, ${look.color} 45%, ${look.dark})`, backgroundSize: sup?.moving ? '200% 100%' : undefined }}
             >
               <div className="flex h-[76px] w-[76px] items-center justify-center overflow-hidden rounded-[15px] bg-brown-dark sm:h-[100px] sm:w-[100px] sm:rounded-[17px]">
-                {p.avatar ?? <span className="text-4xl font-black text-gold/70">{'?'}</span>}
+                {p.avatar ? <OrInitial fallback={initial}>{p.avatar}</OrInitial> : initial}
               </div>
             </div>
             {p.combatLevel != null && (

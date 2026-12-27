@@ -1,7 +1,7 @@
-import { and, count, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, eventParticipants, teams, teamStaff, users } from '@/db/schema';
+import { clanRoster, completions, eventParticipants, events, teams, teamStaff, tiles, users } from '@/db/schema';
 import { rosterSeatOpensEventSql } from '@/lib/seatScope';
 
 /**
@@ -36,7 +36,11 @@ export interface EventSeat {
   members: number;
 }
 
-/** Every seat this person holds on the event: captain first, then player, then team staff. */
+/**
+ * Every seat this person holds on the event: captain first, then player, then team staff. Playing on
+ * several teams (their accounts on a players board), the one doing best comes first: it is the one
+ * every "your team" on the page opens on.
+ */
 export async function eventSeatsFor(
   eventId: number,
   viewer: { userId: number; playerId: number | null } | null,
@@ -70,7 +74,7 @@ export async function eventSeatsFor(
   const staffOf = new Set(staffed.map((t) => t.id));
   const playerOn = new Map<number, number>();
   for (const p of played) if (p.teamId != null && !playerOn.has(p.teamId)) playerOn.set(p.teamId, p.id);
-  const ids = [...new Set([...captainOf, ...playerOn.keys(), ...staffOf])];
+  const ids = [...new Set([...captainOf, ...(await bestFirst([...playerOn.keys()])), ...staffOf])];
   if (ids.length === 0) return [];
 
   const [rows, sizes] = await Promise.all([
@@ -106,4 +110,27 @@ export async function seatsForLogin(eventId: number, userId: number | null): Pro
   // clan-scope: global -- the viewer's own login.
   const row = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { playerId: true } });
   return eventSeatsFor(eventId, { userId, playerId: row?.playerId ?? null });
+}
+
+/** Teams by points on a points board, else tiles finished; level teams by who got there first, then as given. */
+async function bestFirst(teamIds: number[]): Promise<number[]> {
+  if (teamIds.length < 2) return teamIds;
+  // clan-scope: global -- by the viewer's own team ids.
+  const rows = await db
+    .select({
+      teamId: completions.teamId,
+      score: sql<number>`sum(case when ${events.scoringMode} = 'points' then coalesce(${completions.awardedPoints}, ${tiles.points}, 0) else 1 end)::int`,
+      last: sql<string>`max(replace(${completions.completedAt}, 'T', ' '))`,
+    })
+    .from(completions)
+    .innerJoin(tiles, eq(tiles.id, completions.tileId))
+    .innerJoin(events, eq(events.id, tiles.eventId))
+    // A combo's part is not a tile of its own.
+    .where(and(inArray(completions.teamId, teamIds), isNull(tiles.parentTileId)))
+    .groupBy(completions.teamId);
+  const by = new Map(rows.map((r) => [r.teamId, r]));
+  return [...teamIds].sort((a, b) => {
+    const [x, y] = [by.get(a), by.get(b)];
+    return (y?.score ?? 0) - (x?.score ?? 0) || (x?.last ?? '').localeCompare(y?.last ?? '');
+  });
 }

@@ -9,3 +9,6 @@ export function fmtCompact(n: number): string {
   if (abs >= 10_000) return `${Math.round(n / 1000)}k`;
   return Math.round(n).toLocaleString();
 }
+
+/** Combat achievement tiers by index (lib/accountTiers caTierIndex): 0 is none. */
+export const CA_TIERS = ['None', 'Easy', 'Medium', 'Hard', 'Elite', 'Master', 'Grandmaster'];
