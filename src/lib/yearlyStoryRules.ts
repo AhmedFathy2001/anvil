@@ -642,7 +642,7 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
   }
 
   const title = pickTitle(titleInputOf(s));
-  const drop = rare && rare.itemId != null && rare.denominator ? { name: rare.itemName, detail: oneIn(rare.denominator), icon: icons.item(rare.itemId) } : null;
+  const drop = best && best.itemId != null ? { name: best.itemName, detail: dropValue(best), icon: icons.item(best.itemId) } : rare && rare.itemId != null && rare.denominator ? { name: rare.itemName, detail: oneIn(rare.denominator), icon: icons.item(rare.itemId) } : null;
   out.push({
     id: 'title',
     accent: SLIDE_ACCENT.title,

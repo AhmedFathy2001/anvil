@@ -183,4 +183,5 @@ test('the drop slide leads with a big drop and its kill count, over a rarer log 
   assert.deepEqual([s.kicker, s.big, s.line, s.sub, s.popup], ['You got the megarare', '1.4B gp', 'Twisted bow, from Chambers of Xeric at 89 KC', '1 new log slot this year in all.', undefined]);
   assert.equal(slide({ newSlots: 1, slots: [slot] }).big, '1 in 12,928', 'no big drop: the rarest slot, as before');
   assert.equal(slide({ bestDrop: bow }).big, '1.4B gp', 'a drop needs no new slot');
+  assert.match(JSON.stringify(buildStory(input({ y: yearly({ newSlots: 1, slots: [slot], bestDrop: bow }) }), icons).at(-1)), /"name":"Twisted bow","detail":"1.4B gp"/);
 });
