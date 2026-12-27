@@ -378,3 +378,36 @@ test('rebuild around my picks: the piece I chose stays, the rest is worked out a
   assert.match(kept, /Dragon scimitar/);
   assert.match(kept, /"keep":"1"/, 'the next click keeps it rebuilt');
 });
+
+test('version, place and cannon: picked on the card, remembered, and the cannon can be turned back on', async () => {
+  const items = await import('../src/lib/playerItems.ts');
+  const { tripView, tripAct } = await import('../src/lib/pluginUi/tripView.ts');
+  const { fightPickFor } = await import('../src/lib/tripRaidLevel.ts');
+  const { createHash } = await import('node:crypto');
+  const me = await user('SpotMe');
+  await pool.query(`UPDATE users SET plugin_token_hash = $1 WHERE id = $2`, [createHash('sha256').update('spot-me').digest('hex'), me.userId]);
+  const at = () => new Date().toISOString();
+  const cannon = [6, 8, 10, 12].map((id) => ({ id }));
+  await items.saveSnapshot(me.accountId, { bank: { items: [{ id: 4587 }, { id: 385, q: 500 }, { id: 2434, q: 50 }, { id: 2, q: 5000 }, ...cannon], readAt: at() }, equipment: { items: [{ id: 4151 }], readAt: at() }, inventory: { items: [], readAt: at() } });
+  const req = () => new Request('https://example.test/api/plugin/ui', { headers: { Authorization: 'Bearer spot-me', 'X-RSN': 'SpotMe' } });
+  const content = 'm:Hellhound';
+  const first = JSON.stringify(await tripView(req(), { why: 'manual', content }));
+  assert.match(first, /"vr":"Hellhound#Level 136"/, 'its levels, as buttons');
+  assert.match(first, /"name":"sp"/, 'its places');
+  assert.match(first, /\(multi-combat\)/);
+  assert.match(first, /Bring the cannon/);
+  const off = JSON.stringify(await tripAct(req(), 'trip-fight', { content, cn: '0' }));
+  assert.equal((await fightPickFor(me.accountId, content)).cannon, false);
+  assert.match(off, /Bring the cannon/, 'still there to turn back on');
+  assert.match(off, /"cn":"1"/);
+  // Both dropdowns come along with either: the place is kept while the version is the same, dropped with another.
+  const version = (await fightPickFor(me.accountId, content)).variant;
+  assert.equal(version, null);
+  const sel = 'Hellhound#Level 122';
+  await tripAct(req(), 'trip-fight', { content }, { vr: sel, sp: 'Stronghold Slayer Cave' });
+  assert.equal((await fightPickFor(me.accountId, content)).spot, 'Stronghold Slayer Cave');
+  await tripAct(req(), 'trip-fight', { content }, { vr: 'Hellhound#Level 136', sp: 'Stronghold Slayer Cave' });
+  assert.deepEqual(await fightPickFor(me.accountId, content), { onTask: null, variant: 'Hellhound#Level 136', spot: null, cannon: false });
+  await tripAct(req(), 'trip-fight', { content }, { sp: 'Nowhere' });
+  assert.equal((await fightPickFor(me.accountId, content)).spot, null, 'a place it isn’t found is ignored');
+});

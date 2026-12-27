@@ -29,20 +29,17 @@ export const PROFILES: Record<string, BossProfile> = {
 /** "m:<monster key>" → the monster's name, lowercased. */
 const monsterName = (key: string) => key.slice(2).split('#')[0].trim().toLowerCase();
 
-/** The versions of a fight the card offers: the ones with the same monsters (Yama's contracts). A raid's modes come with its Combat Achievements. */
-export const fightVariants = (key: string): { key: string; label: string }[] => {
-  const vs = profileFor(key)?.variants ?? [];
-  return vs.some((v) => Object.keys(v.monsters).length) ? [] : vs.map(({ key: k, label }) => ({ key: k, label }));
-};
+/** The versions of a fight the card offers: a boss's contracts, a raid's modes, the quest or Awakened one, a mob's levels. */
+export const fightVariants = (key: string, idx?: GearIndex): { key: string; label: string }[] => (profileFor(key, idx)?.variants ?? []).map(({ key: k, label }) => ({ key: k, label }));
 
 /** The reviewed profile for a trip, else (with the gear data) one worked out for any monster picked by hand. */
-export const profileFor = (key: string, idx?: Pick<GearIndex, 'monster'>): BossProfile | null => {
+export const profileFor = (key: string, idx?: Pick<GearIndex, 'monster' | 'monsters'>): BossProfile | null => {
   if (PROFILES[key]) return PROFILES[key];
   if (!key.startsWith('m:')) return null;
   const name = monsterName(key);
   const reviewed = PROFILES[name] ?? Object.values(PROFILES).find((p) => (p.monsters ?? []).some((m) => m.toLowerCase() === name));
   if (reviewed) return reviewed;
   const m = idx?.monster(key.slice(2));
-  return m ? autoProfile(m, key.slice(2)) : null;
+  return m ? autoProfile(m, key.slice(2), idx) : null;
 };
 export { ARAXXOR, COX, DOOM, DUKE, LEVIATHAN, NEX, TOA, TOB, VORKATH, WHISPERER, YAMA, ZULRAH };

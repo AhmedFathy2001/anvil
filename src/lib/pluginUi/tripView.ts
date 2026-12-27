@@ -14,12 +14,9 @@
 import { tripEnabled } from '@/lib/serverInfo';
 import { createHash } from 'node:crypto';
 
-import { BOSSES } from '@/lib/constants';
-import slayerMonsters from '@/data/slayerMonsters.json';
 import { effectiveGearIndex } from '@/lib/dps/store';
 import type { Monster } from '@/lib/dps/engine';
 import type { GearIndex } from '@/lib/dps/summary';
-import { monsterKey } from '@/lib/dps/summary';
 import { publicGuideBySlug } from '@/lib/guides';
 import { loadGuideView, type SetupView } from '@/lib/guideView';
 import { setupTargets, TIERS, type GearSetup, type InvItem } from '@/lib/guideTiers';
@@ -36,10 +33,12 @@ import { ownStats, setupResult, withSlot } from '@/lib/gearNow';
 import { calcSourceLine, contentForRegion, contentFromKey, TRIP_CONTENT, type TripContent } from '@/lib/tripContent';
 import { tripRegions } from '@/lib/guideAreas';
 import { clanSharedSetups, createTripSetup, forgetOwnTripSetup, listOwnSetups, saveOwnTripSetup, type ClanSetup, type SavedSetup } from '@/lib/tripSetups';
-import { avoidDefXpFor, clanPickId, cleanRaidLevel, fightPickFor, saveFightPick, type FightPick, isClanPick, RAID_LEVELS, raidLevelFor, saveAvoidDefXp, saveRaidLevel, saveTripCa, saveTripPlan, saveTripSetupPick, tripCaFor, tripPlanFor, tripSetupPickFor, type SetupPick } from '@/lib/tripRaidLevel';
+import { avoidDefXpFor, clanPickId, cleanRaidLevel, fightPickFor, saveFightPick, type FightPick, NO_FIGHT_PICK, isClanPick, RAID_LEVELS, raidLevelFor, saveAvoidDefXp, saveRaidLevel, saveTripCa, saveTripPlan, saveTripSetupPick, tripCaFor, tripPlanFor, tripSetupPickFor, type SetupPick } from '@/lib/tripRaidLevel';
 import { casFor, type CaOption } from '@/lib/loadout/caRules';
-import { cleanPlan, hasProfile, loadoutFor, PLAN_PRESETS, withPlan, type TripPlan } from '@/lib/tripLoadout';
+import { cleanPlan, hasProfile, loadoutFor, PLAN_PRESETS, withPlan, type FightChoice, type TripPlan } from '@/lib/tripLoadout';
 import { fightVariants } from '@/lib/loadout/profiles';
+import { spotsOf } from '@/lib/loadout/groups';
+import { pickableMonster } from '@/lib/loadout/versions';
 import type { Preset } from '@/lib/loadout/types';
 import { canonicalKey, ownAlias, targetWhy, type Target } from '@/lib/tripTarget';
 import { clearTarget, currentTarget, lockTarget, ownTripKeys, pickTarget, unlockTarget } from '@/lib/tripTargetStore';
@@ -105,17 +104,12 @@ async function itemNames(): Promise<Names> {
   return names ?? { byId: new Map(), pouches: new Set() };
 }
 
-/** The monsters a player can pick by hand: the bosses and each slayer task's first monster we have stats for. */
+/** The monsters a player can pick by hand: every one there is, once a name (its levels and harder versions are picked on the card). */
 let pickable: { key: string; name: string }[] | null = null;
 function monsterOptions(idx: GearIndex): { key: string; name: string }[] {
   if (pickable) return pickable;
   const out = new Map<string, string>();
-  const add = (n: string) => {
-    const m = idx.monster(n);
-    if (m && !m.hid && !out.has(monsterKey(m))) out.set(monsterKey(m), m.n);
-  };
-  for (const b of BOSSES) add(b.label);
-  for (const c of (slayerMonsters as { categories: { label: string; monsters: { name: string }[] }[] }).categories) for (const m of c.monsters.slice(0, 2)) add(m.name);
+  for (const m of idx.monsters) if (pickableMonster(m) && !out.has(m.n)) out.set(m.n, m.n);
   pickable = [...out.entries()].map(([key, name]) => ({ key, name })).sort((a, b) => a.name.localeCompare(b.name));
   return pickable;
 }
@@ -273,6 +267,9 @@ interface Resolved {
   names?: Record<number, string>;
   /** Whether it was built for a Slayer task; null when it can't be one. */
   task?: { on: boolean } | null;
+  versions?: FightChoice | null;
+  places?: FightChoice | null;
+  cannon?: { on: boolean } | null;
   /** The monsters it was checked against (for an adjusted setup's DPS). */
   monsters?: Monster[];
   /** The loadout engine's plan (a trip with a boss profile, no own or guide setup). */
@@ -489,12 +486,13 @@ async function resolveCheck(c: {
   }
   if (source === 'calc') sourceLine = calcSourceLine(content);
   t.mark('setup');
-  const monsters = targets.map((x) => idx.monster(x)).filter((m): m is Monster => !!m).map((m) => raidScaled(m, c.raidLevel));
+  let monsters = targets.map((x) => idx.monster(x)).filter((m): m is Monster => !!m).map((m) => raidScaled(m, c.raidLevel));
   // A trip with a boss profile: the loadout engine's setup for the plan picked, checked like a
   // guide's (the doll its worn loadout, the inventory its switches and supplies).
   let plan: TripPlan | undefined;
   let caLine: string | null = null;
   let task: { on: boolean } | null = null;
+  let picks: Pick<Resolved, 'versions' | 'places' | 'cannon'> = {};
   if (source === 'calc' && hasProfile(content.key)) {
     const holds = equivalentsFor([...c.worn, ...c.inventory, ...c.bank, ...(c.lootingBag ?? [])].map((i) => i.id), 'holds');
     const nameOf = (id: number) => c.nm.byId.get(id) ?? idx.item(id)?.n ?? baseItem(id)?.name ?? `Item ${id}`;
@@ -504,6 +502,10 @@ async function resolveCheck(c: {
       plan = got.plan;
       caLine = got.caLine;
       task = got.task;
+      picks = { versions: got.versions, places: got.places, cannon: got.cannon };
+      // The version fought is the one the numbers are for.
+      const version = content.key.startsWith('m:') && got.versions ? idx.monster(got.versions.sel) : null;
+      if (version) monsters = [version];
       sourceLine = got.sourceLine;
       t.mark('loadout');
     }
@@ -511,7 +513,7 @@ async function resolveCheck(c: {
   if (!monsters.length && source === 'calc' && !setup) return { source, sourceLine, guide, setup, check: null, monsters };
   const out = runCheck(c, setup, source, monsters, plan);
   t.mark('check');
-  return { source, sourceLine, guide, setup, monsters, plan, caLine, task, ...out };
+  return { source, sourceLine, guide, setup, monsters, plan, caLine, task, ...picks, ...out };
 }
 
 /** The card's short source line: "Your Solo shadow setup", "Anvil's Experienced loadout from your bank". */
@@ -608,7 +610,7 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     hasProfile(content.key) ? tripCaFor(viewer.accountId, content.key) : Promise.resolve(null),
     // "Avoid Defence XP", per character (default on at Defence 1): only Anvil's loadout reads it.
     hasProfile(content.key) ? avoidDefXpFor(viewer.accountId, viewer.levels?.defence) : Promise.resolve(false),
-    hasProfile(content.key) ? fightPickFor(viewer.accountId, content.key) : Promise.resolve({ onTask: null, variant: null }),
+    hasProfile(content.key) ? fightPickFor(viewer.accountId, content.key) : Promise.resolve(NO_FIGHT_PICK),
   ]);
   const preset = hasProfile(content.key) ? cleanPlan(planPref) : null;
   const clanRow: ClanSetup | null = isClanPick(setupPick) ? (clanRows.find((r) => r.id === clanPickId(setupPick)) ?? null) : null;
@@ -689,7 +691,9 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     plan: got.plan ? { preset: got.plan.preset, presets: got.plan.presets, blurb: got.plan.blurb } : null,
     defXp: got.plan ? { on: avoidDefXp } : null,
     task: got.plan ? (got.task ?? null) : null,
-    versions: got.plan && fightVariants(content.key).length ? { options: fightVariants(content.key), sel: fight.variant ?? fightVariants(content.key)[0].key } : null,
+    versions: got.plan ? (got.versions ?? null) : null,
+    places: got.plan ? (got.places ?? null) : null,
+    cannon: got.plan ? (got.cannon ?? null) : null,
     ca: got.plan && caEvery.length ? { options: caOptions.map((o) => ({ id: o.id, name: o.name, does: o.does, ...(caDone(o) ? { done: true } : {}) })), sel: ca, line: got.caLine ?? null, all: caAll } : null,
     ...withContent,
     ...setupList,
@@ -819,10 +823,16 @@ export async function tripAct(request: Request, act: string, args: Args, fields:
     return tripView(request, again);
   }
   if (act === 'trip-fight') {
-    // "On a Slayer task" ('1' on, '0' off) or the fight's version, remembered per character and trip.
+    // "On a Slayer task" and "Bring the cannon" ('1' on, '0' off), the fight's version and the place, remembered per character and trip.
     if (args.tk === '1' || args.tk === '0') await saveFightPick(viewer.accountId, content.key, { onTask: args.tk === '1' });
+    if (args.cn === '1' || args.cn === '0') await saveFightPick(viewer.accountId, content.key, { cannon: args.cn === '1' });
+    const versions = fightVariants(content.key, await effectiveGearIndex());
     const vr = fields.vr ?? args.vr;
-    if (fightVariants(content.key).some((v) => v.key === vr)) await saveFightPick(viewer.accountId, content.key, { variant: vr });
+    const now = (await fightPickFor(viewer.accountId, content.key)).variant ?? versions[0]?.key;
+    const sp = fields.sp ?? args.sp;
+    // The panel sends every dropdown at once. Another version lives elsewhere: the place goes back to its best.
+    if (vr && vr !== now && versions.some((v) => v.key === vr)) await saveFightPick(viewer.accountId, content.key, { variant: vr, spot: null });
+    else if (sp && content.key.startsWith('m:') && spotsOf(content.key.slice(2).split('#')[0]).some((s) => s.key === sp)) await saveFightPick(viewer.accountId, content.key, { spot: sp });
     return tripView(request, again);
   }
   // "Not done yet" / "All tasks" on the CA picker: a view filter, not saved (each check starts on undone).

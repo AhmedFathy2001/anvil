@@ -115,15 +115,18 @@ export async function saveAvoidDefXp(accountId: number, on: boolean): Promise<vo
   await savePrefs(accountId, { avoidDefXp: on });
 }
 
-/** What the card's own switches say about one fight: on a Slayer task or not, and its version (a Yama contract). Null: not picked. */
+/** What the card's own switches say about one fight: on a Slayer task or not, its version (a Yama contract, the Awakened one), where, and with a cannon or not. Null: not picked. */
 export interface FightPick {
   onTask: boolean | null;
   variant: string | null;
+  spot: string | null;
+  cannon: boolean | null;
 }
+export const NO_FIGHT_PICK: FightPick = { onTask: null, variant: null, spot: null, cannon: null };
 
 export async function fightPickFor(accountId: number, contentKey: string): Promise<FightPick> {
   const v = (await prefsOf(accountId))[`fight:${contentKey.slice(0, 80)}`] as Partial<FightPick> | undefined;
-  return { onTask: typeof v?.onTask === 'boolean' ? v.onTask : null, variant: typeof v?.variant === 'string' ? v.variant : null };
+  return { onTask: typeof v?.onTask === 'boolean' ? v.onTask : null, variant: typeof v?.variant === 'string' ? v.variant : null, spot: typeof v?.spot === 'string' ? v.spot : null, cannon: typeof v?.cannon === 'boolean' ? v.cannon : null };
 }
 
 export async function saveFightPick(accountId: number, contentKey: string, patch: Partial<FightPick>): Promise<void> {

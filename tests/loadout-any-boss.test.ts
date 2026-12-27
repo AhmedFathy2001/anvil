@@ -32,8 +32,8 @@ test('the style worn is the fastest of all three, not a favourite with a margin'
   for (const key of ['Cerberus', 'General Graardor', 'Sarachnis', 'Giant Mole'])
     for (const player of [maxPlayer(), midPlayer()]) {
       const got = build(key, player);
-      const each = (['melee', 'ranged', 'magic'] as Style[]).map((s) => build(key, player, { main: [s] }).expectedTime);
-      assert.ok(got.expectedTime <= Math.min(...each) + 1e-6, `${key}: ${got.expectedTime} against ${each}`);
+      const each = (['melee', 'ranged', 'magic'] as Style[]).map((s) => build(key, player, { main: [s] }).perKill ?? Infinity);
+      assert.ok(got.perKill! <= Math.min(...each) + 1e-6, `${key}: ${got.perKill} against ${each}`);
     }
 });
 

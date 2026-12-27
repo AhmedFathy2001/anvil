@@ -16,6 +16,7 @@
 
 import type { AttackType, Slot } from '../dps/tables';
 import type { TargetMods } from '../dps/targets';
+import type { Spot } from './groups';
 
 export type Style = 'melee' | 'ranged' | 'magic';
 export type Preset = 'learner' | 'experienced' | 'max';
@@ -47,6 +48,8 @@ export interface PhaseProfile {
   minStyles?: number;
   /** A spell the phase must be done with (Vorkath's spawn: Crumble Undead), from a staff that autocasts it. */
   cast?: string;
+  /** Monsters in reach of an area hit here, on average (lib/loadout/groups). Unset: one. */
+  pile?: number;
   /** Extra monster attributes the item effects read (dragon, demon, undead, kalphite…). */
   tags?: string[];
   /** A per-hit damage cap (Zulrah: 50). */
@@ -228,6 +231,8 @@ export interface BossProfile {
   /** The trip content key (lib/tripContent). */
   key: string;
   name: string;
+  /** Where it is fought (lib/loadout/groups): multi-combat makes area damage count, a cannon adds its own. */
+  spots?: Spot[];
   /** Worked out from the monster's data alone (profiles/auto): the fastest main style is worn, no margin. */
   auto?: boolean;
   /** The wiki pages the facts came from. */
@@ -322,7 +327,9 @@ export interface PlayerInput {
   /** The player's own picks, never changed: worn pieces by slot, and items that keep an inventory slot. */
   keep?: { worn?: Partial<Record<Slot, number>>; packed?: number[] };
   /** The fight's settings (ToA raid level). */
-  mode?: { raidLevel?: number; variant?: string };
+  mode?: { raidLevel?: number; variant?: string; spot?: string };
+  /** Leave the cannon in the bank. */
+  noCannon?: boolean;
   /**
    * Never train Defence: controlled and defensive melee, longrange and defensive autocast are left out
    * of every stance (default on at Defence 1, off otherwise, in lib/tripLoadout).
@@ -360,6 +367,8 @@ export interface LoadoutPhase {
   dps: number;
   seconds: number;
   timeShare: number;
+  /** Monsters each attack hits here, when more than one. */
+  pile?: number;
 }
 
 /** A job as filled for this player. */
@@ -399,6 +408,9 @@ export interface Loadout {
   /** The spells the carried staves autocast ("Fire Surge"). */
   spells: string[];
   spellbook: 'standard' | 'ancient' | 'arceuus' | 'lunar';
+  /** The place it is set up for, and whether a cannon comes along (null: none owned, or none allowed there). */
+  spot?: Spot | null;
+  cannon?: boolean | null;
   /** A second ammo held in a worn Dizana's quiver. */
   quiverAmmo: number | null;
   phases: LoadoutPhase[];
@@ -406,6 +418,8 @@ export interface Loadout {
   expectedTime: number;
   /** From the inventory's healing and the profile's rough incoming damage. */
   killsPerTrip: number | null;
+  /** Seconds a kill costs with specials, spells and banking counted: what setups are compared by. Null for a raid. */
+  perKill?: number | null;
   why: Why[];
   /** The reference jobs as filled (the worn kit first). */
   jobs?: LoadoutJob[];

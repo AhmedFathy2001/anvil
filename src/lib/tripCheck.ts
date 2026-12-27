@@ -180,6 +180,8 @@ export const SPELL_RUNES: Record<string, Partial<Record<Rune, number>>> = {
   'blood blitz': { death: 2, blood: 4 },
   'ice burst': { death: 2, chaos: 4, water: 4 },
   'blood burst': { death: 2, chaos: 4, blood: 2 },
+  'shadow burst': { death: 2, chaos: 4, air: 1, soul: 2 },
+  'smoke burst': { death: 2, chaos: 4, fire: 2, air: 2 },
   'ice rush': { death: 2, chaos: 2, water: 2 },
   'blood rush': { death: 2, chaos: 2, blood: 1 },
   'smoke barrage': { fire: 4, air: 4, blood: 2, death: 4 },
@@ -199,6 +201,13 @@ export const SPELL_RUNES: Record<string, Partial<Record<Rune, number>>> = {
   'fire surge': { fire: 10, air: 7, wrath: 1 },
   'fire wave': { fire: 7, air: 5, blood: 1 },
   charge: { fire: 3, blood: 3, air: 3 },
+  'magic dart': { mind: 4, death: 1 },
+  'saradomin strike': { fire: 2, blood: 2, air: 4 },
+  'claws of guthix': { fire: 1, blood: 2, air: 4 },
+  'flames of zamorak': { fire: 4, blood: 2, air: 1 },
+  'saradomin strike (charged)': { fire: 2, blood: 2, air: 4 },
+  'claws of guthix (charged)': { fire: 1, blood: 2, air: 4 },
+  'flames of zamorak (charged)': { fire: 4, blood: 2, air: 1 },
   'death charge': { death: 1, blood: 1, soul: 1 },
   'resurrect greater ghost': { fire: 10, blood: 5, cosmic: 1 },
   'resurrect greater skeleton': { fire: 10, blood: 5, cosmic: 1 },
@@ -399,7 +408,7 @@ function weaponKind(w: GearItem | null): Kind {
 }
 
 const kindOfType = (t: string): 'melee' | 'ranged' | 'magic' => (t === 'ranged' ? 'ranged' : t === 'magic' ? 'magic' : 'melee');
-const AMMOLESS = /crystal bow|bow of faerdhinen|craw's bow|webweaver|blowpipe/i;
+const AMMOLESS = /crystal bow|bow of faerdhinen|craw's bow|webweaver|blowpipe|eclipse atlatl/i;
 /** The bows that fire dragon arrows; the crossbows that fire dragon bolts. */
 const DRAGON_BOWS = /twisted bow|dark bow|scorching bow|venator bow|3rd age bow|zaryte bow/i;
 const DRAGON_XBOWS = /dragon crossbow|dragon hunter crossbow|armadyl crossbow|zaryte crossbow/i;

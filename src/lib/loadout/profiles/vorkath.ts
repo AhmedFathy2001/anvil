@@ -16,6 +16,10 @@ export const VORKATH: BossProfile = {
   key: 'vorkath',
   name: 'Vorkath',
   sources: ['https://oldschool.runescape.wiki/w/Vorkath/Strategies'],
+  variants: [
+    { key: 'post', label: 'Post-quest', monsters: {} },
+    { key: 'quest', label: 'Dragon Slayer II', monsters: { main: 'Vorkath#Dragon Slayer II', spawn: 'Zombified Spawn#Dragon Slayer II' } },
+  ],
   phases: [
     { key: 'main', name: 'Vorkath', monster: 'Vorkath#Post-quest', share: 1, allowed: ['ranged', 'melee', 'magic'], tags: ['dragon', 'undead'], downtime: 30, use: ['main'] },
     {

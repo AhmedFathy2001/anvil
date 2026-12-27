@@ -5,6 +5,9 @@
 // target, a phase that wants another style) needs a reviewed profile beside this file.
 
 import type { Monster } from '../../dps/engine';
+import type { GearIndex } from '../../dps/summary';
+import { pileAt, spotsOf } from '../groups';
+import { isLater, versionsOf } from '../versions';
 import type { BossProfile, Style, SupplyLine } from '../types';
 
 /** What melee can't stand next to. Immunities are lib/dps/targets', flying is the engine's. */
@@ -47,7 +50,7 @@ export function hitPastPrayer(m: Monster): number {
 
 export const monsterKey = (m: Pick<Monster, 'n' | 'v'>) => (m.v ? `${m.n}#${m.v}` : m.n);
 
-export function autoProfile(m: Monster, key = monsterKey(m)): BossProfile {
+export function autoProfile(m: Monster, key = monsterKey(m), idx?: Pick<GearIndex, 'monsters'>): BossProfile {
   const allowed: Style[] = OUT_OF_REACH.test(m.n) ? ['ranged', 'magic'] : ['melee', 'ranged', 'magic'];
   const fire = !!m.atk && (m.atk.st.includes('dragonfire') || m.atk.mh.some(([, l]) => l.startsWith('dragonfire')));
   // Boosts, prayer, food, the spec weapon and the spellbook are lib/loadout/upkeep's.
@@ -55,12 +58,24 @@ export function autoProfile(m: Monster, key = monsterKey(m)): BossProfile {
     ...(fire ? [{ kind: 'antifire' as const, count: 1 }] : []),
     ...(m.psn === 'venom' ? [{ kind: 'antivenom' as const, count: 1 }] : m.psn === 'poison' ? [{ kind: 'antipoison' as const, count: 1 }] : []),
   ];
+  const versions = idx ? versionsOf(idx, m.n) : [];
+  // The version asked for first ("Vardorvis#Awakened"): the first is the default.
+  const same = versions.find((v) => v.level === m.cb);
+  // Nothing asked for: the level that stands about in the biggest pile, else the gear data's first.
+  const pile = (v: (typeof versions)[number]) => Math.max(1, ...spotsOf(m.n, v.level).filter((s) => !s.wild).map(pileAt));
+  const plain = versions.filter((v) => !isLater(v));
+  const most = Math.max(1, ...plain.map(pile));
+  const first = key.includes('#') ? same : most > 1 && !(same && pile(same) === most) ? plain.find((v) => pile(v) === most) : same && !isLater(same) ? same : undefined;
+  const ordered = first ? [first, ...versions.filter((v) => v !== first)] : versions;
+  const main = ordered[0]?.key ?? key;
   return {
     key: `m:${key}`,
     name: m.n,
     sources: [`https://oldschool.runescape.wiki/w/${encodeURIComponent(m.n.replace(/ /g, '_'))}`],
     auto: true,
-    phases: [{ key: 'main', name: m.n, monster: key, share: 1, allowed, use: ['main'] }],
+    phases: [{ key: 'main', name: m.n, monster: main, share: 1, allowed, use: ['main'] }],
+    ...(ordered.length > 1 ? { variants: ordered.map((v) => ({ key: v.key, label: v.label, monsters: { main: v.key } })) } : {}),
+    spots: spotsOf(m.n),
     main: allowed,
     jobs: [{ key: 'main', label: 'Main', style: 'main' }],
     rules: [

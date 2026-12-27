@@ -127,6 +127,8 @@ export interface UpkeepPlan {
   counts: { boost: number; energy: number; restore: number; brew: number; food: number };
   kills: number;
   kph: number;
+  /** Seconds a kill gains from specials and spells, less its share of the banking. */
+  gain: number;
   /** Card lines: how you heal and keep running. */
   notes: string[];
 }
@@ -253,7 +255,7 @@ export function planUpkeep(inp: UpkeepInput): UpkeepPlan {
     // The setup's own spells brought their pouch already: `slots` counts it.
     const own = Object.keys(inp.runes).length > 0;
     const slots = inp.slots - items.length - loose.length - (pouch.length && !own ? 1 : 0);
-    const time = Math.max(10, cycle - saved);
+    const time = Math.max(Math.min(10, cycle), cycle - saved);
     const { counts, kills } = shareSlots(
       Math.max(0, slots),
       [
@@ -267,7 +269,7 @@ export function planUpkeep(inp: UpkeepInput): UpkeepPlan {
     );
     const real = Math.max(0.25, Math.min(kills, TRIP_SECONDS / time));
     const book: Book = locked ?? (main === 'blood' ? 'ancient' : main === 'veng' ? 'lunar' : main === 'thrall' || dc || energy === 'vigour' ? 'arceuus' : 'standard');
-    return { book, thrall: main === 'thrall' ? thrall!.spell : null, items, pouch, loose, casts, counts, kills: real, kph: slots < 0 ? 0 : 3600 / (time + BANK_SECONDS / real), notes };
+    return { book, thrall: main === 'thrall' ? thrall!.spell : null, items, pouch, loose, casts, counts, kills: real, kph: slots < 0 ? 0 : 3600 / (time + BANK_SECONDS / real), gain: Math.min(saved, cycle - time) - BANK_SECONDS / real, notes };
   };
 
   const mains = ['none', ...(thrall ? ['thrall'] : []), ...(blood ? ['blood'] : []), ...(veng ? ['veng'] : [])] as ('none' | 'thrall' | 'blood' | 'veng')[];

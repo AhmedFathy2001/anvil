@@ -19,16 +19,17 @@
 //      spells carried; then the hard rules (gates, immunities, the profile's rules), never dropped.
 //
 // Helpers copied from lib/tripCheck (not exported there): slotOf, shortlist/kindScore and SETS.
-// Imported from it: ammoFits, isSpecWeapon, usableHeld, raidScaled, calcSpell, SPELL_RUNES, staffRunes.
+// Imported from it: ammoFits, usableHeld, raidScaled, calcSpell, SPELL_RUNES, staffRunes.
 
 import { calculate, type DpsResult, type GearItem, type Monster, type Stats } from '../dps/engine';
 import { canEquip as canWear, missingLine } from '../dps/requirements';
 import { POWERED_MAX, SLOTS, givesDefenceXp, spellByName, stylesFor, type AttackType, type Slot } from '../dps/tables';
-import { mergeMods } from '../dps/targets';
+import { mergeMods, toughness } from '../dps/targets';
 import type { GearIndex } from '../dps/summary';
-import { SPELL_RUNES, ammoFits, calcSpell, isSpecWeapon, raidScaled, staffRunes, usableHeld } from '../tripCheck';
+import { SPELL_RUNES, ammoFits, calcSpell, raidScaled, staffRunes, usableHeld } from '../tripCheck';
 import { applyDrain, specDrain, specHit } from '../dps/specs';
 import { factsOf } from './fights';
+import { CANNONBALLS, CANNONBALLS_FROM, CANNON_PARTS, areaHits, areaMost, areaSpell, cannonDps, damageToKill, isArea, isCalm, isWild, pileAt, spotFor, spotsOf } from './groups';
 import { hitPastPrayer } from './profiles/auto';
 import { USE, supplyUseOf } from './supplyUse';
 import { VIGOUR, planUpkeep, runeStacks, type SpecOption, type UpkeepPlan } from './upkeep';
@@ -69,6 +70,8 @@ interface Target {
   m: Monster;
   /** Hitpoints dealt in this phase. */
   damage: number;
+  /** Killed one after another: the last hit's leftover counts (small monsters, big hits). */
+  leftover?: boolean;
 }
 
 interface Ctx {
@@ -107,6 +110,13 @@ const kindScore = (b: number[], kind: Style) => (kind === 'melee' ? Math.max(b[0
  * style (a ranged body in a melee kit) is left out. Copied from lib/tripCheck, plus zero-bonus
  * utility pieces kept for the empty-slot fill.
  */
+/** Pieces whose bonus isn't in their listed stats (lib/dps/engine): always tried, however low they rank. */
+const HIDDEN_BONUS: Record<Style, RegExp> = {
+  melee: /^(salve amulet|amulet of avarice|efaritay's aid|berserker necklace|obsidian )/i,
+  ranged: /^(salve amulet|amulet of avarice|efaritay's aid|crystal (helm|body|legs)|eclipse moon)/i,
+  magic: /^(salve amulet|amulet of avarice|elemental amulet|amulet of (air|water|earth|fire)$|chaos gauntlets|tome of|brimstone ring|confliction gauntlets|virtus )/i,
+};
+
 function shortlist(pool: GearItem[], kind: Style): Map<Slot, GearItem[]> {
   const others = (['melee', 'ranged', 'magic'] as const).filter((k) => k !== kind);
   const by = new Map<Slot, GearItem[]>();
@@ -117,7 +127,10 @@ function shortlist(pool: GearItem[], kind: Style): Map<Slot, GearItem[]> {
     if (others.some((k) => kindScore(it.b, k) > 3 * own + 3)) continue;
     by.set(s, [...(by.get(s) ?? []), it]);
   }
-  for (const [s, list] of by) by.set(s, list.sort((a, b) => kindScore(b.b, kind) - kindScore(a.b, kind) || (b.df ?? 0) - (a.df ?? 0)).slice(0, 6));
+  for (const [s, list] of by) {
+    const ranked = list.sort((a, b) => kindScore(b.b, kind) - kindScore(a.b, kind) || (b.df ?? 0) - (a.df ?? 0));
+    by.set(s, ranked.filter((x, i) => i < 6 || HIDDEN_BONUS[kind].test(x.n)));
+  }
   return by;
 }
 
@@ -135,18 +148,29 @@ const SETS: { name: string; kind: Style; pieces: [Slot, RegExp][] }[] = [
     pieces: [['head', voidHelm(kind)], ['body', /^void knight top/i], ['legs', /^void knight robe/i], ['hands', /^void knight gloves/i]] as [Slot, RegExp][],
   })),
   { name: "Inquisitor's", kind: 'melee', pieces: [['head', /^inquisitor's great helm/i], ['body', /^inquisitor's hauberk/i], ['legs', /^inquisitor's plateskirt/i]] },
+  { name: 'Blood Moon', kind: 'melee', pieces: [['head', /^blood moon helm/i], ['body', /^blood moon chestplate/i], ['legs', /^blood moon tassets/i]] },
+  { name: 'Eclipse Moon', kind: 'ranged', pieces: [['head', /^eclipse moon helm/i], ['body', /^eclipse moon chestplate/i], ['legs', /^eclipse moon tassets/i]] },
+  { name: 'Obsidian', kind: 'melee', pieces: [['head', /^obsidian helmet/i], ['body', /^obsidian platebody/i], ['legs', /^obsidian platelegs/i]] },
   { name: 'Crystal', kind: 'ranged', pieces: [['head', /^crystal helm/i], ['body', /^crystal body/i], ['legs', /^crystal legs/i]] },
 ];
 
-const AMMOLESS = /crystal bow|bow of faerdhinen|craw's bow|webweaver|blowpipe/i;
+const AMMOLESS = /crystal bow|bow of faerdhinen|craw's bow|webweaver|blowpipe|eclipse atlatl/i;
 const needsAmmo = (w: GearItem) => (w.c === 'Bow' && !AMMOLESS.test(w.n)) || w.c === 'Crossbow';
 const isPowered = (w: GearItem) => POWERED_MAX.some((p) => p.match.test(w.n));
-const canAutocast = (w: GearItem) => (w.c === 'Staff' || w.c === 'Bladed Staff') && !isPowered(w);
+/** The Ivandis and Blisterwood flails swing like a staff, and cast nothing. */
+const canAutocast = (w: GearItem) => (w.c === 'Staff' || w.c === 'Bladed Staff') && !isPowered(w) && !/ flail$/i.test(w.n);
 /** Staves that autocast Arceuus spells (each one's wiki page): most can't. */
 const ARCEUUS_STAVES = /^(purging staff|kodai wand|ahrim's staff|master wand|slayer's staff|(toxic )?staff of the dead|blue moon spear|skull sceptre)/i;
 const castsBook = (w: GearItem, spell: string) => spellByName(spell)?.book !== 'arceuus' || ARCEUUS_STAVES.test(w.n);
 /** Slayer helms of every colour, and the black mask. */
 export const SLAYER_HELM = /slayer helmet|^black mask/i;
+/** Staves that cast Magic Dart; the Mage Arena II bosses' spells and theirs (each spell's wiki page). */
+const DART_STAVES = /^(slayer's staff|(toxic )?staff of the dead|staff of (light|balance))/i;
+const GOD_SPELLS = [
+  { name: /^justiciar zachariah$/i, spell: 'Saradomin Strike', staves: /^(saradomin staff|staff of light)/i },
+  { name: /^derwen$/i, spell: 'Claws of Guthix', staves: /^(guthix staff|staff of balance|void knight mace)/i },
+  { name: /^porazdir$/i, spell: 'Flames of Zamorak', staves: /^(zamorak staff|(toxic )?staff of the dead|accursed sceptre)/i },
+];
 const LIGHTBEARER = /^lightbearer$/i;
 const QUIVER = /^(blessed )?dizana's quiver/i;
 /** Off-hands that block dragonfire (the Twisted buckler does too). */
@@ -193,6 +217,7 @@ function dpsOnUncached(gear: Gear, kit: KitLike, t: Target, ctx: Ctx): { dps: nu
   const weapon = ctx.idx.item(gear.weapon);
   if (!weapon) return null;
   let best: { dps: number; r: DpsResult } | null = null;
+  const pile = t.p.pile ?? 1;
   // The phase's own target effects (a style's share, demonbane vulnerability…) over the monster's.
   const m = t.p.mods ? { ...t.m, mods: mergeMods(t.m.mods, t.p.mods) } : t.m;
   // Flying monsters: of the melee weapons only halberds reach.
@@ -213,10 +238,20 @@ function dpsOnUncached(gear: Gear, kit: KitLike, t: Target, ctx: Ctx): { dps: nu
     if (t.p.alwaysMaxHit) dps = r.maxHit / (r.speed * TICK);
     else if (t.p.alwaysHits && r.accuracy > 0) dps = r.dps / r.accuracy;
     else if (t.p.maxHitCap && r.maxHit > t.p.maxHitCap && r.maxHit > 0) dps *= cappedMean(r.maxHit, t.p.maxHitCap) / (r.maxHit / 2);
+    // An area hit deals its damage to each of the pile.
+    const hits = areaHits(weapon, kit.spell, kit.style, t.m.sz ?? 1, pile);
+    if (hits > 1 && isArea(weapon, kit.spell) && /^salve amulet/i.test(ctx.idx.item(gear.neck)?.n ?? '')) {
+      // The Salve amulet only works on the one targeted.
+      const rest = calculate({ gear: { ...gear, neck: undefined }, style: i, spell: kit.spell, dart: kit.dart, stats: ctx.stats, prayer: ctx.prayers, boost: ctx.boosts[kit.style] ?? null, onTask: ctx.onTask }, m, ctx.idx.item, ctx.idx.rules);
+      dps += (hits - 1) * (rest?.dps ?? 0);
+    } else dps *= hits;
     if (!best || dps > best.dps) best = { dps, r };
   });
   return best;
 }
+
+/** Seconds of the phase at this damage. */
+const secondsOf = (t: Target, d: { dps: number; r: DpsResult }) => (t.leftover ? damageToKill(t.damage, d.r.maxHit) : t.damage) / d.dps;
 
 const usable = (kit: Pick<Kit, 'style' | 'cast'>, p: PhaseProfile) =>
   kit.cast ? p.cast === kit.cast : !p.cast && p.allowed.includes(kit.style) && !(p.immune ?? []).includes(kit.style);
@@ -231,7 +266,7 @@ function phaseCost(gear: Gear, kit: KitLike, targets: Target[], ctx: Ctx, limit 
   for (const t of targets) {
     const d = dpsOn(gear, kit, t, ctx, gk);
     if (!d || d.dps <= 0) return Infinity;
-    total += t.damage / d.dps;
+    total += secondsOf(t, d);
     if (total > limit) return Infinity;
   }
   return total;
@@ -241,6 +276,8 @@ function phaseCost(gear: Gear, kit: KitLike, targets: Target[], ctx: Ctx, limit 
 
 /** Another job (or main style) takes over only when it is at least this much faster. */
 export const SWITCH_MARGIN = 1.15;
+/** What going without the dragonfire shield costs a dragon fight, as a share of the kill: more hits, more food. */
+const NO_SHIELD = 1.03;
 /** Slots left for a teleport out and the first drops. */
 const KEEP_FREE = 2;
 /** Staves that autocast Ancient Magicks, the ones with a healing bonus or a useful special first. */
@@ -248,6 +285,8 @@ const ANCIENT_STAVES = [/^blood ancient sceptre/i, /^eldritch nightmare staff/i,
 const GUTHANS: [Slot, RegExp][] = [['head', /^guthan's helm/i], ['body', /^guthan's platebody/i], ['legs', /^guthan's chainskirt/i], ['weapon', /^guthan's warspear/i]];
 /** A way out, in the order players carry them. */
 const TELEPORTS = ['^teleport to house$', '^ring of dueling', '^amulet of glory\\(', '^varrock teleport$', '^falador teleport$', '^lumbridge teleport$', '^camelot teleport$'];
+/** Five slots for a cannon have to take this much off the kill. */
+const CANNON_FROM = 1.1;
 /** What one spec of a reviewed fight is worth, in seconds: enough to say Death Charge pays. */
 const OWN_SPEC_SAVES = 3;
 /** A drain spec has to take this share off the kill to earn its slot over a piece of food. */
@@ -310,7 +349,33 @@ interface Build {
   over: number;
 }
 
+/** A reviewed fight leaves its guides' style only for a setup this much faster. */
+const OTHER_STYLE_FROM = 1.03;
+
+/**
+ * The setup that kills the most an hour from what the player owns: built around each style the fight
+ * allows, specials, thralls, food and banking counted, and the fastest kept. No weapon wins for what it
+ * is: a Twisted bow beats a demonbane bow wherever it deals more.
+ */
 export function buildLoadout(input: EngineInput): Loadout {
+  let best = buildFor(input);
+  if (best.perKill == null) return best;
+  const variant = input.profile.variants?.find((v) => v.key === input.player.mode?.variant) ?? input.profile.variants?.[0];
+  const allowed = variant?.patch?.main ?? input.profile.main ?? [];
+  const guides = best.wornStyle;
+  for (const style of allowed) {
+    if (style === guides) continue;
+    const other = buildFor(input, style);
+    if (other.perKill == null || other.wornStyle !== style || other.requirementsUnmet.length > best.requirementsUnmet.length) continue;
+    const from = input.profile.auto || best.wornStyle !== guides ? 1 : OTHER_STYLE_FROM;
+    if (other.perKill * from >= best.perKill!) continue;
+    if (!input.profile.auto) other.notes = [`Your ${style} setup is faster here than ${guides} (${Math.round((best.perKill! / other.perKill - 1) * 100)}%)`, ...(other.notes ?? [])];
+    best = other;
+  }
+  return best;
+}
+
+function buildFor(input: EngineInput, only?: Style): Loadout {
   const { preset, player, idx } = input;
   const variant = input.profile.variants?.find((v) => v.key === player.mode?.variant) ?? input.profile.variants?.[0] ?? null;
   const profile: BossProfile = variant?.patch ? { ...input.profile, ...variant.patch } : input.profile;
@@ -344,6 +409,17 @@ export function buildLoadout(input: EngineInput): Loadout {
 
   // The fight's targets, scaled to the mode (a ToA raid level).
   const raidLevel = profile.modes?.some((m) => m.key === 'raidLevel') ? (player.mode?.raidLevel ?? profile.modes.find((m) => m.key === 'raidLevel')!.default) : null;
+  const facts = factsOf(input.profile.phases[0]?.monster.split(/[#@]/)[0] ?? '', variant?.key);
+  // Where it is fought: how many an area hit reaches, and whether a cannon can stand there.
+  const heldNames = player.supplies ?? [];
+  const balls = heldNames.filter((x) => CANNONBALLS.test(x.name) && x.q >= CANNONBALLS_FROM).sort((a, b) => Number(/^granite/i.test(b.name)) - Number(/^granite/i.test(a.name)))[0];
+  const cannon = balls && !facts.noCannon ? CANNON_PARTS.map((re) => heldNames.find((x) => re.test(x.name))).filter((x): x is NonNullable<typeof x> => !!x) : [];
+  const hasCannon = cannon.length === CANNON_PARTS.length;
+  const level = variant ? idx.monster(variant.monsters.main ?? '')?.cb : undefined;
+  const spots = profile.spots?.length ? (level ? spotsOf(profile.name, level) : profile.spots) : [];
+  const spot = spotFor(spots, player.mode?.spot, hasCannon && !player.noCannon);
+  const pile = Math.min(pileAt(spot), facts.pile ?? Infinity);
+  const wilderness = !!spot?.wild || isWild(input.profile.phases[0]?.monster.split(/[#@]/)[0] ?? '');
   const targets: Target[] = [];
   const phaseStyles = player.constraints?.phaseStyles ?? {};
   for (const raw of profile.phases) {
@@ -351,16 +427,19 @@ export function buildLoadout(input: EngineInput): Loadout {
     const only = phaseStyles[raw.key];
     const p: PhaseProfile = only?.length
       ? { ...raw, allowed: [...only], required: (raw.required ?? []).filter((s) => only.includes(s)), immune: STYLES.filter((s) => !only.includes(s)), prefer: undefined }
-      : raw;
+      : { ...raw };
     const base = idx.monster(variant?.monsters[p.key] ?? p.monster);
     if (!base) {
       unmet.push({ code: 'nothing', message: `${p.name}: the gear data has no ${p.monster}` });
       continue;
     }
     let m: Monster = { ...base, ...(p.asName ? { n: p.asName } : {}), ...(p.size ? { sz: p.size } : {}), ...(p.stats ?? {}) };
+    if (pile > 1) p.pile = pile;
+    if (variant?.label === 'Awakened') m = { ...m, mods: { ...m.mods, awakened: true } };
+    if (wilderness) m = { ...m, mods: { ...m.mods, wilderness: true } };
     if (p.tags?.length) m = { ...m, a: [...new Set([...(m.a ?? []), ...p.tags])] };
     if (raidLevel) m = raidScaled(m, raidLevel);
-    targets.push({ p, m, damage: m.hp * p.share });
+    targets.push({ p, m, damage: m.hp * p.share, ...(profile.auto ? { leftover: true } : {}) });
   }
   const targetOf = new Map(targets.map((t) => [t.p.key, t]));
 
@@ -384,7 +463,8 @@ export function buildLoadout(input: EngineInput): Loadout {
     if (r) blockedWhy.set(it.id, r);
   }
   const pool = held.filter((x) => !blockedWhy.has(x.id));
-  const weapons = pool.filter((x) => slotOf(x) === 'weapon');
+  // Chinchompas are thrown away by the thousand: only where the guides use them, or picked by hand.
+  const weapons = pool.filter((x) => slotOf(x) === 'weapon' && (x.c !== 'Chinchompas' || !profile.auto || facts.chins || player.keep?.worn?.weapon === x.id) && (!/^eclipse atlatl/i.test(x.n) || heldNames.some((h) => /^atlatl dart/i.test(h.name))));
   const ammoPool = pool.filter((x) => x.s === 'ammo');
   const darts = pool.filter((x) => /dart$/i.test(x.n) && x.c === 'Thrown').sort((a, b) => b.b[6] - a.b[6]);
   const lists = { melee: shortlist(pool, 'melee'), ranged: shortlist(pool, 'ranged'), magic: shortlist(pool, 'magic') };
@@ -407,6 +487,15 @@ export function buildLoadout(input: EngineInput): Loadout {
       return null;
     }
     const heaviest = [...ts].sort((a, b) => b.damage - a.damage)[0];
+    // The one spell that hurts it, from the staves that cast it.
+    const god = GOD_SPELLS.find((g) => g.name.test(heaviest?.m.n ?? ''));
+    if (god) return lv.magic >= 60 && god.staves.test(w.n) ? `${god.spell}${lv.magic >= 80 && needed.cape != null ? ' (charged)' : ''}` : null;
+    if ((heaviest?.m.a ?? []).includes('leafy')) return lv.magic >= 50 && DART_STAVES.test(w.n) ? 'Magic Dart' : null;
+    // A pile, and a staff that casts Ancient Magicks: a burst or barrage.
+    if ((heaviest?.p.pile ?? 1) > 1 && ANCIENT_STAVES.some((re) => re.test(w.n))) {
+      const area = areaSpell(lv.magic, facts.area ? new RegExp(facts.area, 'i') : null);
+      if (area) return area;
+    }
     return calcSpell(0, lv.magic, heaviest?.m.ew);
   };
 
@@ -437,28 +526,55 @@ export function buildLoadout(input: EngineInput): Loadout {
 
   /** The best kit of one style over these targets: weapon candidates, then armour by ascent. */
   /** The worn pieces the player fixed (the worn kit only: a switch may still swap them for its phase). */
-  const fixedWorn = player.keep?.worn ?? {};
+  const needed: Gear = {};
+  const lacking: string[] = [];
+  for (const w of facts.wear ?? []) {
+    if (player.keep?.worn?.[w.slot] != null) continue;
+    const it = w.items.map((p) => pool.find((x) => slotOf(x) === w.slot && new RegExp(p, 'i').test(x.n))).find((x) => !!x);
+    if (it) needed[w.slot] = it.id;
+    else lacking.push(w.missing);
+  }
+  const fixedWorn: Gear = { ...needed, ...(player.keep?.worn ?? {}) };
 
   function kitFor(style: Style, ts: Target[], filter: (w: GearItem) => boolean = () => true, job?: Job, lock: Gear = {}): Kit | null {
     if (!ts.length) return null;
-    const cands0 = weapons.filter((w) => ofStyle(w, style) && filter(w) && (lock.weapon == null || w.id === lock.weapon) && typesOk(w, job?.types));
-    // Spec weapons are carried for their spec, not to fight with, unless nothing else does it.
-    const plain = cands0.filter((w) => !isSpecWeapon(w.n));
+    const cands0 = weapons.filter((w) => ofStyle(w, style) && filter(w) && (lock.weapon == null || w.id === lock.weapon) && !(w.h2 && lock === fixedWorn && needed.shield != null) && typesOk(w, job?.types));
     const cands: { kit: Kit; cost: number }[] = [];
-    for (const w of plain.length ? plain : cands0) {
+    for (const w of cands0) {
       const k = kitOf(w, style, ts, job);
       if (!k) continue;
       for (const s of SLOTS) if (s !== 'weapon' && lock[s] != null && !(s === 'shield' && w.h2)) k.gear[s] = lock[s];
       const cost = phaseCost(k.gear, k, ts, ctx);
       if (Number.isFinite(cost)) cands.push({ kit: k, cost });
     }
-    let best: { kit: Kit; cost: number } | null = null;
-    for (const c of cands.sort((a, b) => a.cost - b.cost).slice(0, 3)) {
-      const k = ascend(c.kit, ts, lock);
-      const cost = phaseCost(k.gear, k, ts, ctx);
-      if (!best || cost < best.cost) best = { kit: k, cost };
+    if (!cands.length) return null;
+    // A two-hander gives up the dragonfire shield its guides wear.
+    const shieldless = !profile.auto && profile.rules.some((r) => r.kind === 'antifire' && r.shield) ? NO_SHIELD : 1;
+    const dress = (c: { kit: Kit }) => {
+      const kit = ascend(c.kit, ts, lock);
+      return { kit, cost: phaseCost(kit.gear, kit, ts, ctx) * (kit.weapon.h2 ? shieldless : 1) };
+    };
+    // The best bare weapon is dressed first; the rest are ranked in its armour, where what a set or a
+    // strength bonus does to each shows, and the closest few are dressed too. Recolours count once.
+    cands.sort((a, b) => a.cost - b.cost);
+    let best = dress(cands[0]);
+    const armour = best.kit.gear;
+    const seen = new Set([fam(cands[0].kit.weapon.id)]);
+    const rest = cands
+      .filter((c) => !seen.has(fam(c.kit.weapon.id)) && !!seen.add(fam(c.kit.weapon.id)))
+      .map((c) => {
+        const g: Gear = { ...armour, ...c.kit.gear };
+        if (c.kit.weapon.h2) delete g.shield;
+        if (c.kit.gear.ammo == null) delete g.ammo;
+        return { kit: c.kit, cost: Math.min(phaseCost(g, c.kit, ts, ctx), c.cost) };
+      })
+      .sort((a, b) => a.cost - b.cost)
+      .slice(0, 4);
+    for (const c of rest) {
+      const d = dress(c);
+      if (d.cost < best.cost) best = d;
     }
-    return best?.kit ?? null;
+    return best.kit;
   }
 
   function ascend(kit: Kit, all: Target[], lock: Gear = {}): Kit {
@@ -520,7 +636,7 @@ export function buildLoadout(input: EngineInput): Loadout {
 
   // ── The reference's jobs, for one main style ──
   const mainStyles = (): Style[] => {
-    const list = profile.main ?? (profile.worn ? [profile.worn] : STYLES.filter((s) => targets.some((t) => usable({ style: s }, t.p))));
+    const list = only ? [only] : profile.main ?? (profile.worn ? [profile.worn] : STYLES.filter((s) => targets.some((t) => usable({ style: s }, t.p))));
     // A CA's ruled-out style can't be worn; another allowed one can.
     const ok = list.filter((s) => !bannedStyles.has(s));
     return ok.length ? ok : STYLES.filter((s) => !bannedStyles.has(s) && targets.some((t) => usable({ style: s }, t.p)));
@@ -670,7 +786,7 @@ export function buildLoadout(input: EngineInput): Loadout {
     if (m === t.m) return 0;
     const after = dpsOnUncached(kit.gear, kit, { ...t, m }, ctx);
     if (!after) return 0;
-    return (cur - t.damage / after.dps - (w.sp ?? 4) * TICK) / cur;
+    return (cur - secondsOf(t, after) - (w.sp ?? 4) * TICK) / cur;
   }
 
   /** The worn gear brought up to a prayer bonus, by whatever costs the least damage for each point. */
@@ -837,7 +953,7 @@ export function buildLoadout(input: EngineInput): Loadout {
         if (!d || d.dps <= 0) return null;
         const items = f.byWorn ? 0 : packed.filter((p) => p.kit === f.kit!.key).length + 1;
         const swap = f.byWorn ? 0 : TICK * Math.ceil(items / 3) * (t.p.entries ?? 1);
-        return { f, s: t.damage / d.dps + swap, dps: d.dps, r: d.r };
+        return { f, s: secondsOf(t, d) + swap, dps: d.dps, r: d.r };
       };
       for (const f of listed) {
         const o = score(f);
@@ -878,6 +994,7 @@ export function buildLoadout(input: EngineInput): Loadout {
         dps: pick?.dps ?? 0,
         seconds: s,
         timeShare: 0,
+        ...(pick && w && (t.p.pile ?? 1) > 1 && areaHits(w, pick.f.kit!.spell, pick.f.kit!.style, t.m.sz ?? 1, t.p.pile!) > 1 ? { pile: isArea(w, pick.f.kit!.spell) ? Math.min(t.p.pile!, areaMost(t.m.sz ?? 1)) : Math.min(3, t.p.pile!) } : {}),
       });
     }
     for (const ph of phases) ph.timeShare = Number.isFinite(time) && time > 0 ? ph.seconds / time : 0;
@@ -905,7 +1022,8 @@ export function buildLoadout(input: EngineInput): Loadout {
   if (chosen && chosen.over) warnings.push(`The switches go ${chosen.over} slot${chosen.over > 1 ? 's' : ''} over the ${preset} budget of ${budget}`);
 
   if (!chosen) {
-    unmet.push({ code: 'nothing', message: `Nothing you own can fight ${profile.name}` });
+    const hurtBy = targets.map((t) => toughness(t.m.n, new Set((t.m.a ?? []).map((x) => x.toLowerCase())), { kind: 'melee', weapon: '', ammo: null, spell: null, ring: '' })?.label).find((x) => !!x);
+    unmet.push({ code: 'nothing', message: `Nothing you own can fight ${profile.name}${hurtBy ? `. ${hurtBy}` : ''}` });
     return {
       profile: profile.key,
       preset,
@@ -933,7 +1051,7 @@ export function buildLoadout(input: EngineInput): Loadout {
   for (const f of chosen.filled) if (!f.kit && !f.piece && f.job.required) unmetJobs.add(f.job.key);
   const { wornKit, worn, packed } = chosen;
   const specs = chosen.specs.map((s) => s.it);
-  const notes = [...(mainWhy ? [mainWhy] : []), ...chosen.notes];
+  const notes = [...(mainWhy ? [mainWhy] : []), ...chosen.notes, ...(wilderness ? ['Wilderness: a death keeps 3 items, 4 with Protect Item, so swap out what you can’t lose'] : [])];
 
   // A worn Dizana's quiver holds a switch's ammo: one slot back.
   let quiverAmmo: number | null = null;
@@ -1001,16 +1119,32 @@ export function buildLoadout(input: EngineInput): Loadout {
   if (mark) for (const [r, n] of Object.entries(SPELL_RUNES['mark of darkness'])) if (n) runes.set(r, Math.max(runes.get(r) ?? 0, n));
   const heldSup = player.supplies ?? null;
   // The spell the fight is done with, minions, running, a contract's rules: lib/loadout/fights.
-  const facts = factsOf(targets[0]?.m.n ?? '', variant?.key);
   const cons = { ...(player.constraints ?? {}), ...(facts.noConsumables ? { noFood: true, noPrayerPots: true } : {}) };
   const supNamed = (re: RegExp) => heldSup?.find((x) => re.test(x.name)) ?? null;
   const gearNamed = (re: RegExp) => pool.find((x) => re.test(x.n)) ?? null;
   const pouchKinds = supNamed(/^divine rune pouch/i) || !heldSup ? 4 : 3;
   const combos = ['aether', 'smoke', 'lava', 'steam', 'dust', 'mist', 'mud'].filter((c) => supNamed(new RegExp(`^${c} rune$`, 'i')));
 
+  // A cannon where one can stand and it is worth carrying: what it adds, off the kill's time.
+  const killPile = chosen.phases[0]?.pile ?? 1;
+  let withCannon = false;
+  if (profile.auto && spot?.cannon && hasCannon && !player.noCannon && targets[0] && Number.isFinite(chosen.time)) {
+    const t = targets[0];
+    // It rolls with your own accuracy (melee's or ranged's) against the heavy ranged defence; a staff's is poor.
+    const heavy: Target = { p: { ...t.p, key: 'cannon' }, m: { ...t.m, d: t.m.d.map((x, i) => (i === 3 ? x : t.m.d[6])) }, damage: t.damage };
+    const accuracy = wornKit.style === 'magic' ? 0.4 : (dpsOnUncached(worn, wornKit, heavy, ctx)?.r.accuracy ?? 0);
+    const faster = 1 / (1 / chosen.time + cannonDps(spot, accuracy, /^granite/i.test(balls!.name)) / t.damage);
+    if (faster * CANNON_FROM <= chosen.time) {
+      withCannon = true;
+      chosen.phases[0].seconds *= faster / chosen.time;
+      chosen.time = faster;
+    }
+  }
+  const crowded = (spot?.spawns ?? 0) >= 3;
+
   // One kind of kill with a known cost: how you heal, which spells and spec come along and how the
   // slots are shared are picked together (lib/loadout/upkeep). A raid's plan stays its profile's.
-  const use = !targets[0] || cons.noSupplies || !Number.isFinite(chosen.time) ? null : profile.auto ? supplyUseOf(targets[0].m, chosen.time, lv.prayer) : (facts.use ?? USE[targets[0].m.n.toLowerCase()] ?? null);
+  const use = !targets[0] || cons.noSupplies || !Number.isFinite(chosen.time) ? null : profile.auto ? supplyUseOf(targets[0].m, chosen.time, lv.prayer, crowded, killPile) : (facts.use ?? USE[targets[0].m.n.toLowerCase()] ?? null);
   const BOOST_KIND = { melee: 'combat', ranged: 'ranging', magic: 'magic-boost' } as const;
   /** What the shared slots replace in a reviewed plan. */
   const SHARED = new Set<SupplyLine['kind']>(['food', 'karambwan', 'brew', 'restore', 'prayer', 'boost', BOOST_KIND[wornKit.style]]);
@@ -1037,6 +1171,12 @@ export function buildLoadout(input: EngineInput): Loadout {
         brings.push({ id: it.id, name: 'n' in it ? it.n : it.name, why: b.why, ...(b.spent ? { spent: true as const } : {}), ...(b.count ? { count: Math.min(b.count, 'q' in it ? it.q : 1) } : {}) });
         break;
       }
+    }
+    if (withCannon) for (const [i, part] of [...cannon, balls!].entries()) brings.push({ id: part.id, name: part.name, why: i ? 'part of the cannon' : `a cannon works at ${spot!.key}, and adds its own damage` });
+    if (killPile > 1 && isCalm(targets[0].m.n)) {
+      const lure = supNamed(/^goading potion/i) ?? gearNamed(/^dinh's (blazing )?bulwark/i);
+      if (lure) brings.push({ id: lure.id, name: 'n' in lure ? lure.n : lure.name, why: 'they never attack first: this pulls them into a pile' });
+      else notes.push("They never attack first: throw a dart or a knife at each to pull them into a pile");
     }
     const tele = TELEPORTS.map((t) => supNamed(new RegExp(t, 'i')) ?? gearNamed(new RegExp(t, 'i'))).find((x) => !!x && !Object.values(worn).includes(x.id));
     if (tele && !fixed.some((l) => l.kind === 'teleport-zulrah')) brings.push({ id: tele.id, name: 'n' in tele ? tele.n : tele.name, why: 'a way out', spent: true });
@@ -1113,7 +1253,7 @@ export function buildLoadout(input: EngineInput): Loadout {
       if (!inventory.some((x) => x?.id === it.id) && !Object.values(worn).includes(it.id)) inventory.push({ id: it.id, name: it.name, kind: it.kind });
     }
     notes.push(...upkeep.notes);
-    notes.push(...(facts.notes ?? []));
+    notes.push(...(facts.notes ?? []), ...lacking);
     if (facts.noConsumables) notes.push('Food and prayer potions do nothing on this contract: the free slots stay empty');
     if (profile.minPrayerBonus) {
       const got = Object.values(worn).reduce((n, id) => n + (idx.item(id)?.b[8] ?? 0), 0);
@@ -1263,9 +1403,13 @@ export function buildLoadout(input: EngineInput): Loadout {
     spells: [...new Set(spells.map((s) => s.spell))],
     spellbook,
     quiverAmmo,
+    spot,
+    // Left at home, the spot may be one without a cannon: the choice stays on offer.
+    cannon: hasCannon && (spot?.cannon || (player.noCannon && spots.some((s) => s.cannon && !s.wild))) ? withCannon : null,
     phases: chosen.phases,
     expectedTime: chosen.time,
     killsPerTrip,
+    perKill: upkeep && Number.isFinite(chosen.time) ? Math.max(1, chosen.time - upkeep.gain) : null,
     why,
     jobs: jobsOut,
     notes,

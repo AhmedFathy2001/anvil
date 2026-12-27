@@ -1,0 +1,165 @@
+// Piles, places, versions and what each weapon does to each monster (lib/loadout/groups, versions,
+// lib/dps/targets): the rates come out near the wiki's own, and a weapon wins on damage alone.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculate, type Monster } from '../src/lib/dps/engine.ts';
+import { stylesFor } from '../src/lib/dps/tables.ts';
+import { buildLoadout } from '../src/lib/loadout/engine.ts';
+import { factsOf } from '../src/lib/loadout/fights.ts';
+import { areaMost, damageToKill, isWild, spotFor, spotsOf } from '../src/lib/loadout/groups.ts';
+import { profileFor } from '../src/lib/loadout/profiles/index.ts';
+import { versionsOf } from '../src/lib/loadout/versions.ts';
+import type { PlayerInput } from '../src/lib/loadout/types.ts';
+import { idx, maxPlayer } from './fixtures/loadoutBanks.ts';
+
+const id = (n: string) => {
+  const it = idx.items.find((i) => i.n === n);
+  assert.ok(it, `no ${n} in the gear data`);
+  return it!.id;
+};
+const name = (i: number | undefined) => idx.item(i ?? null)?.n ?? '';
+const cannonParts = [[6, 'Cannon base', 1], [8, 'Cannon stand', 1], [10, 'Cannon barrels', 1], [12, 'Cannon furnace', 1], [2, 'Steel cannonball', 5000]] as const;
+const withCannon = cannonParts.map(([i, n, q]) => ({ id: i, name: n, q }));
+
+function build(key: string, extra: string[] = [], over: Partial<PlayerInput> = {}) {
+  const p = maxPlayer(over);
+  return buildLoadout({ profile: profileFor(key, idx)!, preset: 'experienced', player: { ...p, owned: [...p.owned, ...extra.map(id)] }, idx });
+}
+
+/** The best style's result of one weapon and a few worn pieces. */
+function hit(weapon: string, monster: string | Monster, worn: Record<string, string> = {}, o: { spell?: string; onTask?: boolean } = {}) {
+  const w = idx.item(id(weapon))!;
+  const m = typeof monster === 'string' ? idx.monster(monster)! : monster;
+  assert.ok(m, `no ${monster}`);
+  const gear = { weapon: w.id, ...Object.fromEntries(Object.entries(worn).map(([s, n]) => [s, id(n)])) };
+  const all = stylesFor(w.c).map((_, style) => calculate({ gear, style, spell: o.spell ?? null, stats: { attack: 99, strength: 99, ranged: 99, magic: 99, hitpoints: 99 }, prayer: [], boost: null, onTask: !!o.onTask } as Parameters<typeof calculate>[0], m, idx.item));
+  return all.filter((r) => !!r && (!o.spell || r.kind === 'magic')).sort((a, b) => b!.dps - a!.dps)[0]!;
+}
+
+test('leafy monsters: leaf-bladed weapons, broad ammunition and Magic Dart, nothing else', () => {
+  for (const w of ['Scythe of Vitur', "Osmumten's fang"]) assert.equal(hit(w, 'Kurask#Normal').maxHit, 0);
+  assert.ok(hit('Leaf-bladed battleaxe', 'Kurask#Normal').dps > 0);
+  assert.equal(hit('Rune crossbow', 'Turoth#Baby', { ammo: 'Runite bolts' }).maxHit, 0);
+  assert.ok(hit('Rune crossbow', 'Turoth#Baby', { ammo: 'Broad bolts' }).maxHit > 0);
+  assert.ok(hit("Slayer's staff", 'Turoth#Baby', {}, { spell: 'Magic Dart' }).maxHit > 0);
+  assert.equal(name(build('m:Kurask', ['Leaf-bladed battleaxe']).worn.weapon), 'Leaf-bladed battleaxe');
+});
+
+test('vampyres: nothing ordinary hurts a vyre, silver hurts a juvinate, and the card says what is missing', () => {
+  assert.equal(hit('Scythe of Vitur', 'Vyrewatch Sentinel').maxHit, 0);
+  assert.equal(hit('Silverlight', 'Vyrewatch Sentinel').maxHit, 0);
+  assert.ok(hit('Silverlight', 'Vampyre Juvinate').maxHit > 0);
+  assert.ok(hit('Blisterwood flail', 'Vyrewatch Sentinel').dps > hit('Ivandis flail', 'Vyrewatch Sentinel').dps);
+  // Efaritay's aid: half damage from the rest, on the second tier only.
+  assert.ok(hit('Scythe of Vitur', 'Vampyre Juvinate', { ring: "Efaritay's aid" }).maxHit > 0);
+  assert.equal(hit('Scythe of Vitur', 'Vyrewatch Sentinel', { ring: "Efaritay's aid" }).maxHit, 0);
+  assert.equal(name(build('m:Vyrewatch Sentinel', ['Blisterwood flail']).worn.weapon), 'Blisterwood flail');
+  assert.match(build('m:Vyrewatch Sentinel').requirementsUnmet[0].message, /vampyrebane/i);
+});
+
+test('the Mage Arena bosses: one god spell, from its staff, in its cape', () => {
+  const l = build('m:Derwen', ['Guthix staff', 'Imbued Guthix cape']);
+  assert.equal(name(l.worn.weapon), 'Guthix staff');
+  assert.equal(name(l.worn.cape), 'Imbued Guthix cape');
+  assert.match(build('m:Derwen').requirementsUnmet[0].message, /Claws of Guthix/);
+});
+
+test('a weapon made for the monster wins only where it deals more', () => {
+  const demons = ['Twisted bow', 'Scorching bow', 'Emberlight', 'Scythe of Vitur'];
+  // Doom is a demon, and the Twisted bow still beats the Scorching bow there.
+  assert.equal(name(build('doom', demons).worn.weapon), 'Twisted bow');
+  // Duke resists demonbane; Skotizo doesn't, and Emberlight is a main weapon there, not only a special.
+  assert.equal(name(build('duke', demons).worn.weapon), 'Scythe of Vitur');
+  assert.equal(name(build('m:Skotizo', demons).worn.weapon), 'Emberlight');
+});
+
+test('rat bone, golem, shade and kalphite weapons: their own kind only', () => {
+  assert.equal(hit('Bone mace', 'Goblin').maxHit, 0);
+  assert.ok(hit('Bone mace', 'Scurrius#Solo').maxHit > 10);
+  const plainGolem = { ...idx.monster('Rock Golem (monster)')!, a: [] };
+  assert.ok(hit('Granite hammer', 'Rock Golem (monster)').maxHit > hit('Granite hammer', plainGolem).maxHit);
+  const kq = idx.monsters.find((m) => m.a?.includes('kalphite'))!;
+  assert.ok(hit('Keris partisan of breaching', kq).accuracy > hit('Keris partisan', kq).accuracy);
+  assert.ok(hit('Keris partisan', kq).dps > hit('Keris partisan', { ...kq, a: [] }).dps * 1.3);
+});
+
+test('the revenant weapons: half again as hard in the Wilderness alone', () => {
+  const m = idx.monster('Callisto')!;
+  const wild = { ...m, mods: { wilderness: true } };
+  for (const w of ['Webweaver bow', "Craw's bow", 'Ursine chainmace', 'Accursed sceptre']) assert.ok(hit(w, wild).maxHit >= Math.floor(hit(w, m).maxHit * 1.5), w);
+  assert.ok(isWild('Callisto') && isWild('Spindel') && !isWild('Cerberus'));
+  const l = build('m:Callisto', ['Webweaver bow', 'Ursine chainmace']);
+  assert.match(name(l.worn.weapon), /webweaver|ursine/i);
+  assert.ok(l.notes!.some((n) => /^Wilderness/.test(n)));
+});
+
+test('the elemental amulet on elemental spells, the occult on powered staves and Ancients', () => {
+  const m = 'Cerberus';
+  const neck = (n: string) => ({ neck: n });
+  const surge = (n: string) => hit('Twinflame staff', m, neck(n), { spell: 'Fire Surge' }).maxHit;
+  assert.ok(surge('Elemental amulet') > surge('Occult necklace'));
+  assert.ok(surge('Amulet of fire') === surge('Elemental amulet') && surge('Amulet of water') < surge('Elemental amulet'));
+  const staff = (n: string) => hit('Trident of the Swamp', m, neck(n)).dps;
+  assert.ok(staff('Occult necklace') > staff('Elemental amulet'));
+  const ice = (n: string) => hit('Kodai wand', m, neck(n), { spell: 'Ice Barrage' }).dps;
+  assert.ok(ice('Occult necklace') > ice('Elemental amulet'));
+  // And the setup picks the neck by its spell.
+  const owned = ['Twinflame staff', 'Elemental amulet', 'Occult necklace', 'Imbued Saradomin cape', 'Ancestral hat', 'Ancestral robe top', 'Ancestral robe bottom'].map(id);
+  const l = buildLoadout({ profile: profileFor('m:Blue dragon', idx)!, preset: 'experienced', player: maxPlayer({ owned }), idx });
+  assert.equal(name(l.worn.neck), 'Elemental amulet');
+});
+
+test('piles: a barrage or the Venator bow on abyssal demons and dust devils, near the wiki’s rates', () => {
+  const xp = (key: string, extra: string[]) => {
+    const l = build(key, extra, { onTask: true });
+    // The version it picked: the first of its choices, when it has any.
+    const m = idx.monster(profileFor(key, idx)!.variants?.[0]?.key ?? key.slice(2))!;
+    return { l, rate: (3600 / l.expectedTime) * m.hp };
+  };
+  const magic = ['Kodai wand', 'Virtus mask', 'Virtus robe top', 'Virtus robe bottom', 'Slayer helmet (i)'];
+  const abby = xp('m:Abyssal demon', magic);
+  assert.equal(name(abby.l.worn.weapon), 'Kodai wand');
+  assert.ok(abby.l.phases[0].pile! > 1);
+  assert.equal(abby.l.spot?.key, 'Catacombs of Kourend');
+  // Wiki: about 80k an hour bursting abyssal demons, 100k to 110k on dust devils. Ours is an estimate.
+  assert.ok(abby.rate > 56_000 && abby.rate < 104_000, `${abby.rate}`);
+  const dust = xp('m:Dust devil', magic);
+  assert.ok(dust.rate > 80_000 && dust.rate < 140_000, `${dust.rate}`);
+  // Single-way: one at a time.
+  const tower = build('m:Abyssal demon', magic, { onTask: true, mode: { spot: 'Slayer Tower' } });
+  assert.equal(tower.spot?.key, 'Slayer Tower');
+  assert.ok(!tower.phases[0].pile);
+});
+
+test('an area hit reaches fewer big monsters, and overkill is lost', () => {
+  assert.ok(areaMost(1) > areaMost(2) && areaMost(3) === 1);
+  assert.ok(damageToKill(10, 60) > 10);
+  assert.ok(Math.abs(damageToKill(2000, 50) / 2000 - 1) < 0.05);
+});
+
+test('the Wilderness is never picked by itself, and a cannon only where one can stand', () => {
+  const spots = spotsOf('Abyssal demon');
+  assert.ok(spots.some((s) => s.wild));
+  assert.equal(spotFor(spots, undefined, false)?.wild, false);
+  const fire = build('m:Mutated Bloodveld', [], { onTask: true, supplies: [...(maxPlayer().supplies ?? []), ...withCannon] });
+  assert.equal(fire.cannon, true);
+  const left = build('m:Mutated Bloodveld', [], { onTask: true, noCannon: true, supplies: [...(maxPlayer().supplies ?? []), ...withCannon] });
+  assert.equal(left.cannon, false);
+  assert.ok(!spotsOf('Kurask').some((s) => s.cannon));
+});
+
+test('versions: Awakened, quest and levels are separate fights', () => {
+  const labels = (n: string) => versionsOf(idx, n).map((v) => v.label);
+  assert.deepEqual(labels('Vardorvis').sort(), ['Awakened', 'Post-quest', 'Quest']);
+  assert.ok(labels('Goblin').length > 1);
+  const time = (key: string, variant?: string) => build(key, [], { mode: { variant } }).expectedTime;
+  for (const [key, awake, quest] of [['duke', 'awakened', 'quest'], ['leviathan', 'awakened', 'quest'], ['whisperer', 'awakened', 'quest']]) assert.ok(time(key, awake) > time(key) && time(key) > time(key, quest), key);
+  // The Slayer helmet does nothing to an Awakened boss.
+  assert.doesNotMatch(name(build('duke', [], { onTask: true, mode: { variant: 'awakened' } }).worn.head), /slayer helmet/i);
+});
+
+test('Slayer equipment is worn whatever the damage, and thralls stay home where they do nothing', () => {
+  const l = build('m:Basilisk Knight', ['Mirror shield'], { onTask: true });
+  assert.equal(name(l.worn.shield), 'Mirror shield');
+  assert.ok(factsOf('Vorkath').noThralls && factsOf('Kurask').noThralls && !factsOf('Cerberus').noThralls);
+});

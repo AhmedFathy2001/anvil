@@ -30,6 +30,7 @@ import { CARD_W, CORAL, FAINT, GOLD, GREEN, LINE, SOFT, boxChip, chip, section, 
 const AMBER = '#ffb54d' as const;
 import { editsArg, parseEdits, putAt, swapSlots } from '@/lib/tripEdits';
 import type { BankLayout, TripCheck, TripRow, TripSource } from '@/lib/tripCheck';
+import type { FightChoice } from '@/lib/tripLoadout';
 import type { Have, LayoutItem, TripLayout } from '@/lib/tripLayout';
 import { SLOT_NAME } from '@/lib/slotNames';
 import { tileName, type TripRules } from '@/lib/tripGearRules';
@@ -70,8 +71,11 @@ export interface TripPanelData {
   defXp?: { on: boolean } | null;
   /** "On a Slayer task", for a monster that can be one and a player with the helm. */
   task?: { on: boolean } | null;
-  /** The fight's versions (Yama's contracts), and the one picked. */
-  versions?: { options: { key: string; label: string }[]; sel: string } | null;
+  /** The fight's versions (Yama's contracts, a raid's modes, a mob's levels) and the places it is found. */
+  versions?: FightChoice | null;
+  places?: FightChoice | null;
+  /** "Bring the cannon", where one can stand and the player owns it. */
+  cannon?: { on: boolean } | null;
   /** The loadout engine's plan (lib/tripLoadout), for a trip with a boss profile: the chooser. */
   plan?: { preset: string; presets: readonly { key: string; label: string }[]; blurb: string } | null;
   /** The setup laid out as the game does (lib/tripLayout): drawn instead of a row per item. */
@@ -599,8 +603,12 @@ function fightLines(d: TripPanelData): Node[] {
   const post = (args: Record<string, string>) => ({ a: 'post' as const, act: 'trip-fight', args: regionArgs(d, { content: d.content!.key, ...args }) });
   const out: Node[] = [];
   // The game's combo box past four, like the CA picker.
-  if (d.versions && d.versions.options.length > 4) out.push(row(small('Contract', FAINT), undefined, undefined, {}), { t: 'input', name: 'vr', kind: 'select', options: d.versions.options.map((v) => ({ v: v.key, label: v.label })), value: d.versions.sel, on: post({}), tip: 'The contract you are fighting with: the setup changes with it' });
+  const pick = (c: FightChoice, name: string, tip: string) => out.push(row(small(c.label, FAINT), undefined, undefined, {}), { t: 'input', name, kind: 'select', options: c.options.map((v) => ({ v: v.key, label: v.label })), value: c.sel, on: post({}), tip });
+  const chips = d.versions && d.versions.options.length <= 3 && d.versions.options.every((v) => v.label.length <= 14);
+  if (d.versions && !chips) pick(d.versions, 'vr', `The ${d.versions.label.toLowerCase()} you are fighting: the setup changes with it`);
   else if (d.versions) out.push({ t: 'grid', cols: d.versions.options.length, gap: 4, c: d.versions.options.map((v) => boxChip(v.label, v.key === d.versions!.sel, post({ vr: v.key }), v.label)) });
+  if (d.places) pick(d.places, 'sp', 'Where you fight it: in multi-combat the setup hits several at once');
+  if (d.cannon) out.push(row(small('Bring the cannon', FAINT), undefined, small(d.cannon.on ? 'On' : 'Off', d.cannon.on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ cn: d.cannon.on ? '0' : '1' }), tip: d.cannon.on ? 'On: a cannon works here and speeds it up. Click to leave it in the bank' : 'Off: click to bring it when it speeds up the kills' }));
   if (d.task) {
     const on = d.task.on;
     out.push(row(small('On a Slayer task', FAINT), undefined, small(on ? 'On' : 'Off', on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ tk: on ? '0' : '1' }), tip: on ? 'On: your Slayer helm’s boost counts. Click if you are not on a task' : 'Off: the Slayer helm gives no boost. Click if it is your task' }));

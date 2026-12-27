@@ -120,6 +120,7 @@ export const POWERED_MAX: { match: RegExp; max: (magic: number) => number }[] = 
   { match: /^eye of ayak/i, max: (m) => Math.floor(m / 3) - 6 },
   { match: /^thammaron's sceptre/i, max: (m) => Math.floor(m / 3) - 8 },
   { match: /^warped sceptre/i, max: (m) => Math.floor((8 * m + 96) / 37) },
+  { match: /^bone staff/i, max: (m) => Math.floor(m / 3) + 5 },
   { match: /^starter staff/i, max: () => 8 },
 ];
 

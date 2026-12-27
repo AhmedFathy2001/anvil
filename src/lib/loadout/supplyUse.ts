@@ -85,16 +85,21 @@ const DRAIN = 36 / (60 + 2 * 20) / 0.6;
 /** Points a 4-dose potion gives back: 4 x (7 + a quarter of the level). */
 export const potionPoints = (prayer: number) => 4 * (7 + Math.floor(prayer / 4));
 
-export function estimateUse(m: Monster, seconds: number, prayerLevel: number): SupplyUse {
+/** Seconds between kills: a boss comes back, the next of a room of monsters is a few steps away. */
+const NEXT_BOSS = 15;
+const NEXT_MOB = 2;
+
+/** `room`: others stand about it; `pile`: how many attack at once while each `seconds` kill goes on. */
+export function estimateUse(m: Monster, seconds: number, prayerLevel: number, room = false, pile = 1): SupplyUse {
   const t = Number.isFinite(seconds) ? seconds : 60;
   return {
-    food: ((incomingPerSecond(m) ?? 1) * t * DODGED) / FOOD_HEALS,
+    food: ((incomingPerSecond(m) ?? 1) * t * pile * DODGED) / FOOD_HEALS,
     prayer: (t * DRAIN * BETWEEN_KILLS) / potionPoints(prayerLevel),
-    kph: 3600 / (t + 15),
+    kph: 3600 / (t + (room ? NEXT_MOB / pile : NEXT_BOSS)),
   };
 }
 
-export const supplyUseOf = (m: Monster, seconds: number, prayerLevel: number): SupplyUse => USE[m.n.toLowerCase()] ?? estimateUse(m, seconds, prayerLevel);
+export const supplyUseOf = (m: Monster, seconds: number, prayerLevel: number, room = false, pile = 1): SupplyUse => (pile > 1 ? undefined : USE[m.n.toLowerCase()]) ?? estimateUse(m, seconds, prayerLevel, room, pile);
 
 export interface ShareLine<K extends string> {
   kind: K;
@@ -108,7 +113,8 @@ export interface ShareLine<K extends string> {
 
 /**
  * `slots` shared so the lines run out together: each slot goes to whatever would run out first. What
- * no kill uses gets its `min` only, and nothing is brought past `maxKills`: those slots stay free. Returns the counts and the kills they last.
+ * no kill uses gets its `min` only, and nothing is brought past `maxKills`: those slots stay free. Returns the counts and the kills they last
+ * (a line the player has none of says nothing about that).
  */
 export function shareSlots<K extends string>(slots: number, lines: ShareLine<K>[], maxKills = Infinity): { counts: Record<K, number>; kills: number } {
   const counts = Object.fromEntries(lines.map((l) => [l.kind, 0])) as Record<K, number>;
@@ -124,5 +130,5 @@ export function shareSlots<K extends string>(slots: number, lines: ShareLine<K>[
     counts[next.kind]++;
     left--;
   }
-  return { counts, kills: Math.min(...lines.map(lasts)) };
+  return { counts, kills: Math.min(...lines.filter((l) => l.max > 0).map(lasts)) };
 }

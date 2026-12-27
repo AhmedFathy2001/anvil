@@ -14,7 +14,8 @@ import type { GearIndex } from './dps/summary';
 import type { GearSetup, InvItem } from './guideTiers';
 import { caChangeLine, caName, caRule } from './loadout/caRules';
 import { SLAYER_HELM, buildLoadout } from './loadout/engine';
-import { fightVariants, profileFor } from './loadout/profiles';
+import { spotsOf } from './loadout/groups';
+import { profileFor } from './loadout/profiles';
 import slayerMonsters from '@/data/slayerMonsters.json';
 import type { Loadout, OwnedSupply, Preset } from './loadout/types';
 import { RUNE, type TripCheck, type TripRow } from './tripCheck';
@@ -27,6 +28,13 @@ export const PLAN_PRESETS: readonly { key: Preset; label: string; blurb: string 
 ];
 export const DEFAULT_PLAN: Preset = 'experienced';
 export const cleanPlan = (v: unknown): Preset | null => (PLAN_PRESETS.some((p) => p.key === v) ? (v as Preset) : null);
+
+/** A chooser on the card: what it is called, its options and the one in use. */
+export interface FightChoice {
+  label: string;
+  options: { key: string; label: string }[];
+  sel: string;
+}
 
 /** What the card shows about the plan: the chooser and a few static lines. */
 export interface TripPlan {
@@ -64,6 +72,10 @@ export interface TripLoadoutInput {
   onTask?: boolean | null;
   /** The fight's version picked on the card (a Yama contract). */
   variant?: string | null;
+  /** Where it is fought, by the place's name; unset, the best one. */
+  spot?: string | null;
+  /** The card's "Bring the cannon". Unset: when it pays. */
+  cannon?: boolean | null;
   /** "Rebuild around my picks": what the player fixed, by worn slot and packed item. */
   keep?: { worn: Record<string, number>; packed: number[] } | null;
 }
@@ -84,7 +96,7 @@ export const hasProfile = (contentKey: string): boolean => contentKey.startsWith
 const ATTACK_TYPE: Record<string, string> = { stab: 'stab', slash: 'slash', crush: 'crush' };
 
 /** The engine's loadout for the player's bank, as a setup the check reads; null without a profile. */
-export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: TripPlan; loadout: Loadout; sourceLine: string; caLine: string | null; task: { on: boolean } | null } | null {
+export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: TripPlan; loadout: Loadout; sourceLine: string; caLine: string | null; task: { on: boolean } | null; versions: FightChoice | null; places: FightChoice | null; cannon: { on: boolean } | null } | null {
   const profile = profileFor(inp.contentKey, inp.idx);
   if (!profile) return null;
   const preset = inp.preset ?? DEFAULT_PLAN;
@@ -109,7 +121,8 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
   // On a task unless told otherwise, for those with the helm: most of these are only worth it on one.
   const names = [profile.name, ...(profile.monsters ?? [])].map((n) => n.toLowerCase());
   const task = names.some((n) => ASSIGNED.has(n)) && owned.some((id) => SLAYER_HELM.test(inp.idx.item(id)?.n ?? '')) ? { on: inp.onTask ?? true } : null;
-  const picked = fightVariants(profile.key).find((v) => v.key === inp.variant)?.key;
+  const variants = profile.variants ?? [];
+  const picked = variants.find((v) => v.key === inp.variant)?.key;
   const avoidDefenceXp = inp.avoidDefenceXp ?? levels.defence <= 1;
   const run = (withCa: boolean) =>
     buildLoadout({
@@ -120,13 +133,14 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
         levels,
         avoidDefenceXp,
         onTask: !!task?.on,
+        noCannon: inp.cannon === false,
         // The plugin reads Rigour and Augury; Piety is a quest's, so the level decides it.
         ...(inp.state?.pray ? { prayers: [...inp.state.pray, 'piety'] } : {}),
         owned,
         supplies: [...supplies.values()],
         ...(inp.keep ? { keep: { worn: Object.fromEntries(Object.entries(inp.keep.worn).map(([s, id]) => [s, known(id) ?? id])), packed: inp.keep.packed.map((id) => known(id) ?? id) } } : {}),
         ...(withCa && rule?.constraints ? { constraints: rule.constraints } : {}),
-        mode: { ...(inp.raidLevel != null ? { raidLevel: inp.raidLevel } : {}), ...(withCa && rule?.variant ? { variant: rule.variant } : picked ? { variant: picked } : {}) },
+        mode: { ...(inp.raidLevel != null ? { raidLevel: inp.raidLevel } : {}), ...(withCa && rule?.variant ? { variant: rule.variant } : picked ? { variant: picked } : {}), ...(inp.spot ? { spot: inp.spot } : {}) },
       },
     });
   // With a CA picked, the loadout without it too: the card says in one line what the CA changed.
@@ -158,7 +172,13 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
     ...(task?.on ? { onTask: true } : {}),
     ...(loadout.quiverAmmo != null ? { quiver: loadout.quiverAmmo } : {}),
   };
-  return { setup, plan: planOf(loadout, preset, inp.nameOf), loadout, caLine, task, sourceLine: `Worked out from your bank for ${profile.name}: the ${PLAN_PRESETS.find((p) => p.key === loadout.preset)!.label} plan${rule ? ` with ${caName(rule.id)}` : ''}` };
+  const sel = (rule?.variant ?? picked) || variants[0]?.key;
+  const versions = variants.length > 1 ? { label: profile.key === 'yama' ? 'Contract' : ['tob', 'cox'].includes(profile.key) ? 'Mode' : 'Version', options: variants.map((v) => ({ key: v.key, label: v.label })), sel } : null;
+  // Only where the place changes the setup: somewhere multi-combat, or with room for a cannon.
+  const level = inp.idx.monster(variants.find((v) => v.key === sel)?.monsters.main ?? '')?.cb;
+  const places = profile.spots?.length ? spotsOf(profile.name, level) : [];
+  const spots = loadout.spot && places.length > 1 && places.some((s) => s.multi || s.cannon) ? { label: 'Where', options: places.map((s) => ({ key: s.key, label: s.multi ? `${s.key} (multi-combat)` : s.key })), sel: loadout.spot.key } : null;
+  return { setup, plan: planOf(loadout, preset, inp.nameOf), loadout, caLine, task, versions, places: spots, cannon: loadout.cannon == null ? null : { on: loadout.cannon }, sourceLine: `Worked out from your bank for ${profile.name}: the ${PLAN_PRESETS.find((p) => p.key === loadout.preset)!.label} plan${rule ? ` with ${caName(rule.id)}` : ''}` };
 }
 
 /**
@@ -181,6 +201,7 @@ export function planOf(l: Loadout, preset: Preset, nameOf: (id: number) => strin
       how = ATTACK_TYPE[p.stance.type] ? `${w} on ${p.stance.type} (${p.stance.name})` : `${w} (${p.stance.name})`;
     } else how = p.kit.startsWith('cast:') ? p.kit.slice(5) : (KIT_LABEL[p.kit] ?? p.kit);
     if (p.kit.startsWith('cast:')) how = `${how}, ${p.kit.slice(5)}`;
+    if (p.pile) how = `${how}, hitting about ${Math.round(p.pile)} at once`;
     byStance.set(how, [...(byStance.get(how) ?? []), p.name]);
     if (p.why) phaseWhy.push(`${p.name}: ${p.why}`);
   }
@@ -211,6 +232,7 @@ export function planOf(l: Loadout, preset: Preset, nameOf: (id: number) => strin
     blurb: PLAN_PRESETS.find((p) => p.key === preset)!.blurb,
     unmet: l.requirementsUnmet.map((u) => u.message),
     info: [
+      ...(l.spot && (l.cannon || l.phases.some((p) => p.pile)) ? [`Where: ${l.spot.key}${l.cannon ? ', with your cannon' : ''}`] : []),
       ...stances,
       ...phaseWhy,
       ...jobs,

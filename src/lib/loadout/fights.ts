@@ -2,7 +2,9 @@
 // running, and the things you can't go without. DATA only, by the monster's name, from the OSRS Wiki's
 // strategy pages in our own words. lib/loadout/upkeep decides with it.
 
+import { isThrallproof } from './groups';
 import type { SupplyUse } from './supplyUse';
+import type { Slot } from '../dps/tables';
 import type { SupplyLine } from './types';
 
 /** Something brought whatever it does for the kill, when the player owns it. */
@@ -20,7 +22,25 @@ export interface Bring {
   missing?: string;
 }
 
+/** Worn whatever it costs in damage: the monster can't be fought, or hits far harder, without it. */
+export interface Wear {
+  slot: Slot;
+  /** Name patterns, best first. */
+  items: string[];
+  /** Said on the card when the player has none. */
+  missing: string;
+}
+
 export interface FightFacts {
+  wear?: Wear[];
+  /** The most an area hit reaches, where they don't stay in a pile. */
+  pile?: number;
+  /** The area spells that suit it (a name pattern). */
+  area?: string;
+  /** Killed with chinchompas in its guides: elsewhere they cost far more than they are worth. */
+  chins?: true;
+  /** A cannon can't hurt it. */
+  noCannon?: true;
   /** Killed with the boss each time, and healed off (blood spells, Guthan's). */
   minions?: string[];
   /** Bones left a kill, for bones to peaches (8 hitpoints each). */
@@ -74,14 +94,57 @@ const FACTS: Record<string, FightFacts> = {
   spindel: { run: 0.35 },
   "calvar'ion": { run: 0.35 },
   'lizardman shaman': { run: 0.35 },
-  vorkath: { noThralls: 'thralls do no damage to Vorkath' },
-  kurask: { noThralls: 'thralls do no damage to it' },
   'king kurask': { noThralls: 'thralls do no damage to it' },
-  turoth: { noThralls: 'thralls do no damage to it' },
   'basilisk knight': { noThralls: "thralls can't be summoned in the Jormungand's Prison" },
   basilisk: { noThralls: "thralls can't be summoned in the Jormungand's Prison" },
   'doom of mokhaiotl': { noThralls: 'every hit sprays acid from delve 3 on, and a thrall hits a lot for little damage' },
 };
+
+// Slayer monsters' own equipment (each one's wiki page). A Slayer helmet stands in for the masks.
+const HELM = '^(?!black).*slayer helmet';
+const wear = (slot: Slot, items: string[], missing: string): FightFacts => ({ wear: [{ slot, items, missing }] });
+const EYES = wear('shield', ["^v's shield$", '^mirror shield$'], 'Bring a mirror shield: its gaze drains your stats and hits hard without one');
+const DUST = wear('head', [HELM, '^facemask$'], 'Wear a facemask or a Slayer helmet: its dust hits hard and drains you without one');
+const SMELL = wear('head', [HELM, '^nose peg$'], 'Wear a nose peg or a Slayer helmet: its stench drains your stats without one');
+const SCREAM = wear('head', [HELM, '^earmuffs$'], 'Wear earmuffs or a Slayer helmet: its scream drains your stats without them');
+const HEAT = wear('feet', ['^boots of brimstone$', '^granite boots$', '^boots of stone$'], 'The Karuulm floor burns without boots of stone, brimstone or granite (the elite Kourend & Kebos Diary lifts it)');
+const HORROR = wear('neck', ['^witchwood icon$'], 'No witchwood icon: pray Protect from Melee against its howl');
+const ICY = wear('shield', ['^dragonfire (ward|shield)', '^ancient wyvern shield', '^(mind|elemental) shield$'], 'Bring a dragonfire, elemental or mind shield: its icy breath hits hard without one');
+const finish = (items: string[], why: string, missing: string, count?: number): FightFacts => ({ bring: [{ items, why, missing, ...(count ? { count } : {}) }] });
+const HAMMER = finish(['^rock (thrown)?hammer$'], 'finishes it off (not needed with the Slayer unlock)', 'It dies to a rock hammer unless you unlocked Gargoyle Smasher');
+const SPRAY = finish(['^fungicide spray'], 'finishes it off', 'It only dies to a fungicide spray');
+const COOL = finish(['^ice cooler$'], 'finishes it off, one each', 'It only dies to an ice cooler', 8);
+const CHIME = finish(['^crystal chime$'], "it can't be hurt without it", "It can't be hurt without a crystal chime in your inventory");
+const SLAYER: [string[], FightFacts][] = [
+  [['basilisk', 'basilisk knight', 'basilisk youngling', 'basilisk sentinel', 'monstrous basilisk', 'cockatrice', 'cockathrice', 'moonlight cockatrice', 'the jormungand'], EYES],
+  [['dust devil', 'choke devil', 'smoke devil', 'nuclear smoke devil', 'thermonuclear smoke devil'], DUST],
+  [['aberrant spectre', 'abhorrent spectre', 'deviant spectre', 'repugnant spectre'], SMELL],
+  [['banshee', 'twisted banshee', 'screaming banshee', 'screaming twisted banshee', 'venator'], SCREAM],
+  [['wyrm', 'shadow wyrm', 'drake', 'guardian drake', 'hydra', 'colossal hydra', 'alchemical hydra'], HEAT],
+  [['cave horror', 'cave abomination'], HORROR],
+  [['skeletal wyvern', 'ancient wyvern', 'long-tailed wyvern', 'spitting wyvern', 'taloned wyvern', 'wyvern'], ICY],
+  [['rune dragon', 'killerwatt'], wear('feet', ['^insulated boots$'], 'Wear insulated boots: its lightning hits much harder without them')],
+  [['fever spider'], wear('hands', ['^slayer gloves$'], 'Wear Slayer gloves: its bite makes you ill without them')],
+  [['wall beast'], wear('head', [HELM, '^spiny helmet$'], 'Wear a spiny or Slayer helmet: it grabs you without one')],
+  [['sourhog'], wear('head', [HELM, '^reinforced goggles$'], 'Wear reinforced goggles or a Slayer helmet: its spit blinds you without them')],
+  [['harpie bug swarm'], wear('shield', ['^lit bug lantern$'], "It can't be hurt without a lit bug lantern in your hand")],
+  [['gargoyle', 'marble gargoyle', 'dusk', 'dawn'], HAMMER],
+  [['zygomite', 'ancient zygomite'], SPRAY],
+  [['desert lizard', 'lizard', 'small lizard', 'grimy lizard', 'sulphur lizard'], COOL],
+  [['rockslug', 'giant rockslug'], finish(['^bag of salt$'], 'finishes it off, one each', 'It only dies to a bag of salt', 8)],
+  [['warped tortoise'], CHIME],
+  [['warped terrorbird'], { ...CHIME, ...SCREAM }],
+];
+for (const [names, f] of SLAYER) for (const n of names) FACTS[n] = { ...FACTS[n], ...f, ...(FACTS[n]?.bring ? { bring: [...FACTS[n].bring!, ...(f.bring ?? [])] } : {}) };
+// It teleports out of the pile, and one frozen there stays there: smoke, never ice.
+FACTS['abyssal demon'] = { ...FACTS['abyssal demon'], pile: 3, area: 'smoke' };
+for (const n of ['skeleton (ape atoll)', 'maniacal monkey', 'monkey guard', 'juvenile custodian stalker', 'mature custodian stalker', 'elder custodian stalker']) FACTS[n] = { ...FACTS[n], chins: true };
+// Only blood spells pay for the hits a crowd of them lands.
+FACTS['tzhaar-ket'] = { ...FACTS['tzhaar-ket'], area: 'blood' };
+
+// The Mage Arena II bosses: one god spell each (lib/dps/targets), at its best with Charge and the god's cape.
+for (const [n, god] of [['justiciar zachariah', 'saradomin'], ['derwen', 'guthix'], ['porazdir', 'zamorak']])
+  FACTS[n] = wear('cape', [`^imbued ${god} (max )?cape$`, `^${god} (max )?cape$`], `Wear a ${god[0].toUpperCase()}${god.slice(1)} cape: with Charge its spell hits half again as hard`);
 
 // Yama's contracts (Yama/Strategies#Contracts and each contract's page). A contract is one attempt, so
 // what a kill costs is about the bag its setups there fill: food, 4-dose restores, brews.
@@ -118,4 +181,7 @@ for (const [n, f] of Object.entries(YAMA)) FACTS[`yama (${n})`] = { ...contract(
 
 for (const n of RECOIL_IMMUNE) FACTS[n] = { ...FACTS[n], noVengeance: true };
 
-export const factsOf = (name: string, variant?: string | null): FightFacts => FACTS[variant ? `${name.toLowerCase()} (${variant})` : name.toLowerCase()] ?? FACTS[name.toLowerCase()] ?? {};
+export function factsOf(name: string, variant?: string | null): FightFacts {
+  const f = FACTS[variant ? `${name.toLowerCase()} (${variant})` : name.toLowerCase()] ?? FACTS[name.toLowerCase()] ?? {};
+  return !f.noThralls && isThrallproof(name) ? { ...f, noThralls: 'thralls do no damage to it' } : f;
+}
