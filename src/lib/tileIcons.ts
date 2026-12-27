@@ -223,6 +223,7 @@ export function skillIconUrl(skill: string | null | undefined, scale = 1): strin
   if (!skill) return null;
   const key = skill.trim().toLowerCase();
   if (key === 'overall') return wikiImageUrl('Stats_icon.png', scale);
+  if (key === 'combat') return wikiImageUrl('Combat_icon.png', scale);
   if (!(SKILLS as readonly string[]).includes(key)) return null;
   const file = key.charAt(0).toUpperCase() + key.slice(1);
   return wikiImageUrl(`${file}_icon.png`, scale);

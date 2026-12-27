@@ -5,6 +5,7 @@
 // Everything here belongs to the ACCOUNT, not a clan seat, so a player with no clan gets the same card.
 // Months are UTC calendar months, like every other month on the site (lib/monthWindow).
 
+import { isCombat } from '@/lib/combatLevel';
 import { dropKc, dropValue, isMegarare, isPvpLoot, yearLoot, type WrappedDropRow } from '@/lib/wrappedLoot';
 import { BOSSES } from '@/lib/constants';
 import { bossImageUrl, itemIconUrl } from '@/lib/tileIcons';
@@ -186,6 +187,8 @@ function parseDeltas(json: string | null): { skills?: Record<string, number>; bo
 
 function milestoneLine(m: MonthMilestoneRow): string | null {
   switch (m.kind) {
+    case 'level':
+      return `${m.threshold} combat`;
     case 'kc':
       return m.metric ? `${m.threshold.toLocaleString('en-US')} ${bossName(m.metric)} KC` : null;
     case 'xp':
@@ -204,8 +207,8 @@ function milestoneLine(m: MonthMilestoneRow): string | null {
 /** Biggest first; on 'totalxp' only the highest step crossed is worth a line. */
 function milestoneLines(rows: MonthMilestoneRow[]): string[] {
   const topTotal = Math.max(0, ...rows.filter((r) => r.kind === 'totalxp').map((r) => r.threshold));
-  const keep = rows.filter((r) => r.kind !== 'level' && (r.kind !== 'totalxp' || r.threshold === topTotal));
-  const weight = (r: MonthMilestoneRow) => (r.kind === 'totalxp' ? 4 : r.kind === 'kc' ? 3 : r.kind === 'xp' ? 2 : 1);
+  const keep = rows.filter((r) => (r.kind !== 'level' || isCombat(r.metric)) && (r.kind !== 'totalxp' || r.threshold === topTotal));
+  const weight = (r: MonthMilestoneRow) => (r.kind === 'level' ? 5 : r.kind === 'totalxp' ? 4 : r.kind === 'kc' ? 3 : r.kind === 'xp' ? 2 : 1);
   return keep
     .sort((a, b) => weight(b) - weight(a) || b.threshold - a.threshold)
     .map(milestoneLine)
@@ -285,7 +288,7 @@ export function shapeMonthlyWrapped(input: {
     daysActive,
     topSkills: [...skills].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([key, xp]) => ({ key, name: skillName(key), xp })),
     topBosses: [...bosses].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([key, kc]) => ({ key, name: bossName(key), kc })),
-    maxed: input.milestones.filter((m) => m.kind === 'level' && m.threshold >= 99 && m.metric).map((m) => skillName(m.metric!)),
+    maxed: input.milestones.filter((m) => m.kind === 'level' && m.threshold >= 99 && m.metric && !isCombat(m.metric)).map((m) => skillName(m.metric!)),
     milestones: milestoneLines(input.milestones),
     newSlots: input.clog.length,
     slots,

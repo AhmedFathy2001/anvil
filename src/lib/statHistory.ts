@@ -12,6 +12,7 @@
 //
 // The history side adds ZERO requests: it's computed from the snapshot the sweep already holds.
 
+import { COMBAT_METRIC, MAX_COMBAT_LEVEL, reachedMaxCombat } from '@/lib/combatLevel';
 import { db } from '@/db';
 import { computeDeltas, mergeDeltas, type StatDeltas } from '@/lib/statDeltas';
 import { accounts, memberDailyStats, memberMilestones } from '@/db/schema';
@@ -210,6 +211,7 @@ export function detectMilestones(
     const nowLevel = after.skills?.[skill]?.level ?? 0;
     if (wasLevel < 99 && nowLevel >= 99) found.push({ kind: 'level', metric: skill, threshold: 99 });
   }
+  if (reachedMaxCombat(before, after)) found.push({ kind: 'level', metric: COMBAT_METRIC, threshold: MAX_COMBAT_LEVEL });
 
   for (const boss of Object.keys(deltas.bosses ?? {})) {
     const wasKc = Math.max(0, before.bosses?.[boss]?.score ?? 0);

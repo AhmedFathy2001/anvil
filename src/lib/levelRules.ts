@@ -18,6 +18,8 @@
 //   personal   a full rule set for the person's OWN webhooks (users.level_rules), edited freely and
 //              allowed to be looser than any clan's. Unset = the defaults.
 
+import { isCombat, MAX_COMBAT_LEVEL } from '@/lib/combatLevel';
+
 /** The level half — the part shared with the plugin (the `levelRules` contract). */
 export interface LevelRules {
   /** Post a skill reaching 99. */
@@ -244,6 +246,8 @@ export function highestMatchingLevel(from: number, to: number, ...ruleSets: (Lev
 /** What a level-ish plugin post is about — enough to re-check it against a destination's rules. */
 export type LevelPost =
   | { type: 'skill'; level: number }
+  /** Combat level, which the game announces like a skill (lib/combatLevel). */
+  | { type: 'combat'; level: number }
   | { type: 'total'; milestone: number; maxed: boolean };
 
 /**
@@ -251,12 +255,14 @@ export type LevelPost =
  * Facts are already validated by lib/pluginEmbeds by the time the route asks.
  *
  *   level       { level }                       the new kind (capability 'level-rules')
+ *   either, with skill "Combat": combat level, never a skill's
  *   level99     always 99                       released plugins
  *   totalLevel  { milestone ?? total, maxed }   `milestone` is new; older plugins' `total` IS it
  */
 export function levelPostOf(kind: unknown, facts: unknown): LevelPost | null {
   const f = typeof facts === 'object' && facts !== null ? (facts as Record<string, unknown>) : {};
   const int = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) ? v : null);
+  if (isCombat(f.skill) && (kind === 'level' || kind === 'level99')) return { type: 'combat', level: kind === 'level99' ? 99 : (int(f.level) ?? 0) };
   if (kind === 'level99') return { type: 'skill', level: MAX_SKILL_LEVEL };
   if (kind === 'level') {
     const level = int(f.level);
@@ -274,6 +280,8 @@ export function levelPostOf(kind: unknown, facts: unknown): LevelPost | null {
 export function levelPostMatches(post: LevelPost, rules: LevelRules | null | undefined): boolean {
   if (!rules) return false;
   if (post.type === 'skill') return skillLevelMatches(rules, post.level);
+  // 126 is combat's 99, so it follows the 99s switch; every other combat level is no news.
+  if (post.type === 'combat') return rules.ninetyNines && post.level === MAX_COMBAT_LEVEL;
   if (post.maxed) return rules.maxTotal;
   return totalLevelMatches(rules, post.milestone);
 }
