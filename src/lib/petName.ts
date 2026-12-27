@@ -14,11 +14,24 @@ import { isGenericPetName } from '@/lib/genericPetName';
 
 export { isGenericPetName } from '@/lib/genericPetName';
 
+/**
+ * The source as the pet list knows it. A boss fought in forms is named by the one that was hit last
+ * ("Doom of Mokhaiotl (Burrowed)"), so a trailing bracket is dropped when only the name before it
+ * drops a pet. Anything else comes back as it was.
+ */
+export function petSourceName(source: string): string {
+  const name = source.split('#')[0].trim();
+  if (petsBySource().has(name.toLowerCase())) return name;
+  // Sliced, not a regex: this is a client's text, read before its length is checked.
+  const open = name.endsWith(')') ? name.lastIndexOf('(') : -1;
+  const plain = open > 0 ? name.slice(0, open).trimEnd() : name;
+  return petsBySource().has(plain.toLowerCase()) ? plain : source.trim();
+}
+
 /** The one pet a source drops, or null when it drops none or several (nothing honest to pick). */
 export function petForSource(source: string | null | undefined): { id: number; name: string } | null {
-  const key = (source ?? '').split('#')[0].trim().toLowerCase();
-  if (!key) return null;
-  const pets = petsBySource().get(key);
+  if (!source?.trim()) return null;
+  const pets = petsBySource().get(petSourceName(source).toLowerCase());
   return pets && pets.length === 1 ? pets[0] : null;
 }
 
@@ -71,7 +84,7 @@ export const PET_LOOT_BEFORE_MS = 10_000;
 export function fillForPet(pet: PetSighting, around: readonly PetSighting[]): PetFill | null {
   if (pet.kind !== 'pet' || !isGenericPetName(pet.itemName)) return null;
   const own = petForSource(pet.source);
-  if (own) return { itemName: own.name, itemId: own.id, source: pet.source!.trim(), sourceKind: pet.sourceKind ?? null, kc: pet.kc ?? null };
+  if (own) return { itemName: own.name, itemId: own.id, source: petSourceName(pet.source!), sourceKind: pet.sourceKind ?? null, kc: pet.kc ?? null };
   // No source, or one that drops no single pet (a minion, a chest): the kill's loot decides.
   let best: { s: PetSighting; pet: { id: number; name: string }; score: number } | null = null;
   for (const s of around) {
@@ -88,7 +101,7 @@ export function fillForPet(pet: PetSighting, around: readonly PetSighting[]): Pe
   return {
     itemName: best.pet.name,
     itemId: best.pet.id,
-    source: best.s.source!.trim(),
+    source: petSourceName(best.s.source!),
     sourceKind: best.s.sourceKind ?? null,
     kc: pet.kc ?? best.s.kc ?? null,
   };
@@ -117,8 +130,9 @@ export function withPetName(facts: unknown): unknown {
   if (!facts || typeof facts !== 'object') return facts;
   const o = facts as Record<string, unknown>;
   if (!isGenericPetName(typeof o.name === 'string' ? o.name : null)) return facts;
-  const pet = petForSource(typeof o.source === 'string' ? o.source : null);
-  return pet ? { ...o, name: pet.name, itemId: pet.id } : facts;
+  const source = typeof o.source === 'string' ? o.source : '';
+  const pet = petForSource(source);
+  return pet ? { ...o, name: pet.name, itemId: pet.id, source: petSourceName(source) } : facts;
 }
 
 /**

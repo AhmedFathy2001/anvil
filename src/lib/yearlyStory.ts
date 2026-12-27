@@ -8,7 +8,7 @@ import { accounts, memberDailyStats, memberMilestones } from '@/db/schema';
 import { wikiImageUrl } from '@/lib/assetUrls';
 import { periodHours, rateTableFor } from '@/lib/efficiency';
 import { getAccountProfile } from '@/lib/memberProfile';
-import { bossIconForStatKey, bossImageForStatKey, itemIconUrl, skillIconUrl } from '@/lib/tileIcons';
+import { bossHeroForStatKey, bossIconForStatKey, bossImageForStatKey, itemIconUrl, skillIconUrl } from '@/lib/tileIcons';
 import {
   buildStory,
   shapeYearDays,
@@ -26,6 +26,7 @@ export const STORY_ICONS: StoryIcons = {
   boss: (key) => bossIconForStatKey(key),
   item: itemIconUrl,
   bossRender: (key) => bossImageForStatKey(key),
+  bossHero: bossHeroForStatKey,
 };
 
 export interface YearStory {

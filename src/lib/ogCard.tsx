@@ -13,6 +13,7 @@
 // These are pure renderers: plain data in, an ImageResponse out. Fetching, gating and the fallback
 // to the site card when something is private all live in the routes.
 
+import { YEAR_CARD, YearCard, type YearCardProps } from '@/components/wrapped/YearCard';
 import type { ReactNode } from 'react';
 
 import {
@@ -20,6 +21,7 @@ import {
   Brand,
   C,
   ClanFace,
+  BODY,
   DISPLAY,
   Eyebrow,
   Frame,
@@ -963,8 +965,6 @@ export interface SlideSquareData {
   kicker: string;
   big: string;
   bigTail?: string;
-  /** The title slide draws its title in the title's own colour. */
-  bigColor?: string | null;
   line: string;
   sub?: string | null;
   scene: Pic;
@@ -1009,7 +1009,7 @@ export async function slideSquare(d: SlideSquareData): Promise<Response> {
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', marginTop: 'auto' }}>
             <div style={{ display: 'flex', fontSize: 40, fontWeight: 700, color: accent }}>{clip(d.kicker, 40)}</div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', fontFamily: DISPLAY, fontWeight: 700, fontSize: bigSize, lineHeight: 0.95, letterSpacing: -3, marginTop: 8, color: d.bigColor && /^#[0-9a-f]{6}$/i.test(d.bigColor) ? d.bigColor : C.text }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', fontFamily: DISPLAY, fontWeight: 700, fontSize: bigSize, lineHeight: 0.95, letterSpacing: -3, marginTop: 8, color: C.text }}>
               {clip(d.big, 40)}
               {d.bigTail ? <span style={{ fontSize: Math.round(bigSize * 0.36), color: accent, marginLeft: 8 }}>{clip(d.bigTail.trim(), 22)}</span> : null}
             </div>
@@ -1037,6 +1037,40 @@ export async function slideSquare(d: SlideSquareData): Promise<Response> {
       </div>
     ),
     { size: { width: SQUARE, height: SQUARE } },
+  );
+}
+
+/** The closing Wrapped card as a picture: the very drawing the last slide shows (components/wrapped/YearCard). */
+export async function yearTitleCard({ d, scene, cast }: { d: YearCardProps; scene: Pic; cast: Pic[] }): Promise<Response> {
+  return renderCard(
+    ['wrapped-title', d, scene, cast],
+    () => (
+      <div style={{ display: 'flex', width: '100%', height: '100%' }}>
+        <YearCard
+          d={d}
+          u={(px) => px}
+          serif={DISPLAY}
+          sans={BODY}
+          scene={
+            scene ? (
+              <div style={{ display: 'flex', position: 'relative', width: '100%', height: '100%' }}>
+                {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
+                <img src={scene} width={YEAR_CARD.width} height={YEAR_CARD.height} />
+                <div style={{ display: 'flex', position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', background: 'rgba(0,0,0,0.25)' }} />
+              </div>
+            ) : null
+          }
+          cast={cast.map((c, i) =>
+            c ? (
+              // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text
+              <img key={i} src={c} width={i ? 330 : 700} height={i ? 330 : 700} />
+            ) : null,
+          )}
+          brand={<div style={{ display: 'flex', fontFamily: DISPLAY, fontWeight: 700, fontSize: 34.56, color: '#d9a93e' }}>Anvil</div>}
+        />
+      </div>
+    ),
+    { size: YEAR_CARD },
   );
 }
 

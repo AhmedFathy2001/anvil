@@ -392,6 +392,12 @@ export interface StoryInput {
   clanName: string | null;
 }
 
+/** A big picture (our cached path) and the small one to use when the wiki has no big one. */
+export interface Pictured {
+  src: string;
+  fallback?: string;
+}
+
 /**
  * One slide: the words (shared by the page and the saved square) plus what only the page draws.
  * Text is final here so the picture and the slide can never disagree.
@@ -419,7 +425,15 @@ export interface Slide {
   drops?: string[];
   badge?: { title: string; line: string; art: string } | null;
   popup?: string | null;
-  card?: { title: TitleDef; stats: { value: string; label: string }[]; drop: { name: string; detail: string; icon: string } | null };
+  card?: {
+    title: TitleDef;
+    stats: { value: string; label: string }[];
+    drop: { name: string; detail: string; icon: string } | null;
+    /** What earned the title, in the player's own numbers. */
+    proof: string;
+    /** Up to three pictures for the card: the one in the middle first (the top boss when it has a picture). */
+    cast: Pictured[];
+  };
 }
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -433,6 +447,8 @@ export interface StoryIcons {
   boss: (key: string) => string | null;
   item: (id: number) => string;
   bossRender: (key: string) => string | null;
+  /** The boss itself, full size, for the closing card: never a logo or a drop. */
+  bossHero: (key: string) => string | null;
 }
 
 export function titleInputOf(s: StoryInput): TitleInput {
@@ -453,12 +469,58 @@ export function titleInputOf(s: StoryInput): TitleInput {
 export function storyCardStats(s: StoryInput): { value: string; label: string }[] {
   const out: { value: string; label: string }[] = [];
   if (s.y.xpGained > 0) out.push({ value: shortNumber(s.y.xpGained), label: 'XP gained' });
-  if (s.y.kcGained > 0) out.push({ value: shortNumber(s.y.kcGained), label: 'boss kills' });
-  if (s.y.newSlots > 0) out.push({ value: shortNumber(s.y.newSlots), label: 'new log slots' });
-  if (s.days.activeDays.length > 0) out.push({ value: String(s.days.activeDays.length), label: 'days played' });
-  if (out.length < 4 && s.y.pbs.length > 0) out.push({ value: String(s.y.pbs.length), label: 'PBs' });
-  if (out.length < 4 && s.y.events.length > 0) out.push({ value: String(s.y.events.length), label: 'events' });
+  if (s.y.kcGained > 0) out.push({ value: shortNumber(s.y.kcGained), label: s.y.kcGained === 1 ? 'boss kill' : 'boss kills' });
+  if (s.y.newSlots > 0) out.push({ value: shortNumber(s.y.newSlots), label: s.y.newSlots === 1 ? 'new log slot' : 'new log slots' });
+  if (s.days.activeDays.length > 0) out.push({ value: String(s.days.activeDays.length), label: s.days.activeDays.length === 1 ? 'day played' : 'days played' });
+  if (out.length < 4 && s.y.pbs.length > 0) out.push({ value: String(s.y.pbs.length), label: s.y.pbs.length === 1 ? 'PB' : 'PBs' });
+  if (out.length < 4 && s.y.events.length > 0) out.push({ value: String(s.y.events.length), label: s.y.events.length === 1 ? 'event' : 'events' });
   return out.slice(0, 4);
+}
+
+/** Why they got this title, in their own numbers. */
+export function titleProof(id: string, s: StoryInput): string {
+  const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
+  const pct = (n: number, of: number) => `${Math.round((n / Math.max(1, of)) * 100)}%`;
+  const { skillGains, bossGains } = s.days;
+  const kills = sum(bossGains);
+  switch (id) {
+    case 'lucky': {
+      const rare = s.y.slots[0];
+      return rare?.denominator ? `${rare.itemName}, a ${oneIn(rare.denominator)} drop` : 'Luck was on your side';
+    }
+    case 'slayer':
+      return `${shortNumber(skillGains.slayer ?? 0)} Slayer XP, ${pct(skillGains.slayer ?? 0, s.y.xpGained)} of all you gained`;
+    case 'log': {
+      const pet = s.y.pets[0];
+      return `${s.y.newSlots.toLocaleString('en-US')} new log slots${pet ? `, and ${pet.itemName} came along` : ''}`;
+    }
+    case 'raider': {
+      const raids = Object.entries(bossGains).reduce((a, [k, v]) => (RAIDS.has(k) ? a + v : a), 0);
+      return raids === kills ? `${raids.toLocaleString('en-US')} raids, and not one other boss` : `${raids.toLocaleString('en-US')} raids of ${kills.toLocaleString('en-US')} boss kills`;
+    }
+    case 'present':
+      return `Active in ${s.days.weeks.filter(Boolean).length} of ${s.days.weeks.length} weeks`;
+    case 'clan':
+      return `${s.y.events.length} clan events played`;
+    case 'boss': {
+      const top = s.y.topBosses[0];
+      return top ? `${top.kc.toLocaleString('en-US')} ${top.name} kills led the way` : `${kills.toLocaleString('en-US')} boss kills`;
+    }
+    default: {
+      const top = s.y.topSkills[0];
+      return top ? `${top.name} led with ${shortNumber(top.xp)} XP` : 'The year is still young';
+    }
+  }
+}
+
+/** Who stands on the closing card: the top boss, the best drop, and a pet (else the rarest new slot). */
+export function yearCast(s: StoryInput, icons: StoryIcons): Pictured[] {
+  const boss = s.y.topBosses[0] ? icons.bossHero(s.y.topBosses[0].key) : null;
+  const item = (i: { itemName: string; itemId?: number | null } | null | undefined): Pictured | null =>
+    i && i.itemId != null ? { src: itemDetail(i.itemName.replace(/’/g, "'")), fallback: icons.item(i.itemId) } : null;
+  const all = [boss ? { src: boss } : null, item(s.y.bestDrop), item(s.y.pets[0]), item(s.y.slots[0]), item(s.y.slots[1])];
+  const seen = new Set<string>();
+  return all.filter((p): p is Pictured => !!p && !seen.has(p.src) && !!seen.add(p.src)).slice(0, 3);
 }
 
 /** The slides this year has, in story order. A slide with nothing behind it is skipped. */
@@ -651,7 +713,7 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
     line: title.rule,
     scene: bossScene(topBoss?.key),
     art: topBoss && icons.bossRender(topBoss.key) ? { src: icons.bossRender(topBoss.key)! } : null,
-    card: { title, stats: storyCardStats(s), drop },
+    card: { title, stats: storyCardStats(s), drop, proof: titleProof(title.id, s), cast: yearCast(s, icons) },
   });
 
   return out;

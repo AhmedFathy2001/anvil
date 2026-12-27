@@ -74,7 +74,7 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   const slide = story ? slideParam((await searchParams).s) : null;
   const shown = slide && story?.slides.some((x) => x.id === slide) ? slide : null;
   const image = shown
-    ? { url: `/api/og/year/${encodeURIComponent(character.rsn)}/${w.monthKey}/${shown}`, width: 1080, height: 1080 }
+    ? { url: `/api/og/year/${encodeURIComponent(character.rsn)}/${w.monthKey}/${shown}`, width: 1080, height: shown === 'title' ? 1350 : 1080 }
     : { url: `/api/og/monthly/${encodeURIComponent(character.rsn)}/${w.monthKey}`, width: 1200, height: 630 };
   return {
     title,
