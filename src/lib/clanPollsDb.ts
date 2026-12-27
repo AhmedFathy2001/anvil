@@ -317,11 +317,23 @@ function iconOf(c: Comp): string | null {
   return huntIconFor(c.hunt) ?? (bosses ? competitionIconUrl('boss', bosses) : competitionIconUrl(c.type, c.metric));
 }
 
-/** Options as asked for, checked against this clan: an earlier competition gets its own name and picture, and one that isn't the clan's is dropped. */
-export async function resolveOptions(clanId: number, raw: unknown, max?: number): Promise<PollOption[]> {
-  const options = cleanOptions(raw, max);
+/** The types a plain option may set up here (rollout and the clan's Features), 'run' aside: canRunAgain asks per competition. */
+export async function openPollTypes(clanId: number): Promise<Set<string>> {
+  const types = ['skill', 'boss', 'efficiency'];
+  const refused = await Promise.all(types.map((t) => eventTypeRefusal(formatKeyForWeekly(t), clanId)));
+  return new Set(types.filter((_, i) => !refused[i]));
+}
+
+/**
+ * Options as asked for, checked against this clan: a type it can't create is dropped, an earlier
+ * competition gets its own name and picture, and one that isn't the clan's is dropped.
+ * `money`: which earlier competitions a treasurer or admin approved with their prizes and fee.
+ */
+export async function resolveOptions(clanId: number, raw: unknown, max?: number, money: (o: PollOption) => boolean = () => false): Promise<PollOption[]> {
+  const open = await openPollTypes(clanId);
+  const options = cleanOptions(raw, max).filter((o) => o.type === 'run' || open.has(o.type));
   const ids = options.filter((o) => o.type === 'run').map((o) => Number(o.metric));
-  if (ids.length === 0) return options;
+  if (ids.length === 0) return cleanOptions(options, max);
   const rows = await db.select().from(weeklyCompetitions).where(and(eq(weeklyCompetitions.clanId, clanId), inArray(weeklyCompetitions.id, ids)));
   const known = new Map<string, Comp>();
   for (const c of rows) if (await canRunAgain(c)) known.set(String(c.id), c);
@@ -332,7 +344,7 @@ export async function resolveOptions(clanId: number, raw: unknown, max?: number)
       return c ? [{ ...o, label: c.title, icon: iconOf(c) }] : [];
     }),
     max,
-  );
+  ).map((o) => (o.type === 'run' && money(o) ? { ...o, money: true } : o));
 }
 
 // ── Making the competitions ─────────────────────────────────────────────────────────────────────
@@ -368,14 +380,17 @@ export async function makeFromPoll(pollId: number, clanId: number, chosen: strin
     const startAt = poll.startAt ? Date.parse(poll.startAt) : NaN;
     const base = Number.isFinite(startAt) && startAt > now ? startAt : nextHour(now + poll.startDelayHours * 3_600_000);
     const windows = scheduleWindows(base, poll.lengthDays, picks.length);
+    const open = await openPollTypes(poll.clanId);
     for (const [i, opt] of picks.entries()) {
       if (opt.type === 'run') {
         const prev = await db.query.weeklyCompetitions.findFirst({ where: and(eq(weeklyCompetitions.id, Number(opt.metric)), eq(weeklyCompetitions.clanId, poll.clanId)) });
         if (!prev) throw new Error(`competition ${opt.metric} is gone`);
-        // Named on the poll itself, so its prizes were approved with it.
-        await runWeeklyAgain(prev, { userId: poll.createdById, window: windows[i], money: poll.copyMoney, onMade: (id) => made.push(id) });
+        if (!(await canRunAgain(prev))) throw new Error(`competition ${opt.metric} can't run again here`);
+        // Its prizes only when this very competition was approved with them, not just the poll.
+        await runWeeklyAgain(prev, { userId: poll.createdById, window: windows[i], money: poll.copyMoney && opt.money === true, onMade: (id) => made.push(id) });
         continue;
       }
+      if (!open.has(opt.type)) throw new Error(`${opt.type} competitions are off for this clan`);
       const t = await templateFor(poll, opt.type);
       // Money only from the competition the poll named when it was approved, never the fallback
       // "latest of that kind", which may be a later one with a bigger pot.
@@ -690,18 +705,21 @@ export async function finishPicking(pollId: number, clanId: number, now = Date.n
     return { type, metric };
   });
   let by: PollResult['by'] = 'pick';
+  const cfg = parseWinnersPick(await getSetting(clanId, WINNERS_PICK_KEY));
   if (staffPicks) {
     raw = staffPicks;
     by = 'staff';
   } else if (raw.length === 0) {
-    const cfg = parseWinnersPick(await getSetting(clanId, WINNERS_PICK_KEY));
     const source = poll.sourceCompetitionId
       ? await db.query.weeklyCompetitions.findFirst({ where: and(eq(weeklyCompetitions.id, poll.sourceCompetitionId), eq(weeklyCompetitions.clanId, clanId)) })
       : null;
     raw = randomFrom(pickPool(cfg, source?.type ?? 'skill'), poll.maxPicks);
     by = 'pool';
   }
-  let options = await resolveOptions(clanId, raw);
+  // Prizes follow only a competition on the list a treasurer or admin saved last, whoever picked it: a
+  // moderator's own pick, or their later edit of the list, never inherits an earlier approval.
+  const approved = new Set(poll.copyMoney && cfg.copyMoney ? cfg.pool.map(optionKey) : []);
+  let options = await resolveOptions(clanId, raw, undefined, (o) => approved.has(optionKey(o)));
   if (options.length === 0) {
     if (staffPicks) return;
     // Everything picked has been deleted since: any boss or skill, rather than a round that never ends.

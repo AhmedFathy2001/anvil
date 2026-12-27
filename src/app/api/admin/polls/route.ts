@@ -15,7 +15,7 @@ import {
   parseWinnersPick,
   WINNERS_PICK_KEY,
 } from '@/lib/clanPolls';
-import { createPoll, parsePickers, parseResult, pollView, POLLS_STAFF_CHANNEL_KEY, resolveOptions, runChoices } from '@/lib/clanPollsDb';
+import { createPoll, parsePickers, parseResult, pollView, POLLS_STAFF_CHANNEL_KEY, openPollTypes, resolveOptions, runChoices } from '@/lib/clanPollsDb';
 import { listBotChannels } from '@/lib/discord-broadcast';
 import { getSetting } from '@/lib/settings';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
@@ -31,7 +31,7 @@ import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 export async function GET() {
   if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const clan = await requireClan();
-  const [rows, channels, cfgRaw, staffChannel, comps, runs] = await Promise.all([
+  const [rows, channels, cfgRaw, staffChannel, comps, runs, types] = await Promise.all([
     db.select().from(clanPolls).where(eq(clanPolls.clanId, clan.id)).orderBy(desc(clanPolls.id)).limit(25),
     listBotChannels(clan.id).catch(() => ({ enabled: false, channels: [] })),
     getSetting(clan.id, WINNERS_PICK_KEY),
@@ -43,6 +43,7 @@ export async function GET() {
       .orderBy(desc(weeklyCompetitions.id))
       .limit(30),
     runChoices(clan.id),
+    openPollTypes(clan.id),
   ]);
   const madeIds = [...new Set(rows.flatMap((r) => parseResult(r.result).made ?? []))];
   const made = madeIds.length
@@ -77,7 +78,7 @@ export async function GET() {
       ...RAIDS_ANY_MODE.map((r) => ({ type: 'boss', metric: r.key, label: r.label })),
       ...BOSSES.map((b) => ({ type: 'boss', metric: b.key, label: bossMetricLabel(b.key) })),
       ...EFFICIENCY_METRICS.map((m) => ({ type: 'efficiency', metric: m.key, label: m.label })),
-    ],
+    ].filter((m) => types.has(m.type)),
   });
 }
 
@@ -95,7 +96,9 @@ export async function POST(request: Request) {
 
   const question = typeof b.question === 'string' ? b.question.trim().slice(0, MAX_QUESTION) : '';
   if (!question) return NextResponse.json({ error: 'Ask a question.' }, { status: 400 });
-  const options = await resolveOptions(clan.id, b.options);
+  // Prizes and fees spend the coffer: only a treasurer's or admin's poll carries them.
+  const copyMoney = !!(await verifyFeeCollector());
+  const options = await resolveOptions(clan.id, b.options, undefined, () => copyMoney);
   if (options.length < 2) return NextResponse.json({ error: 'Give it at least two options.' }, { status: 400 });
   const hours = Number(b.hours);
   if (!Number.isFinite(hours) || hours < 1 || hours > MAX_POLL_HOURS) return NextResponse.json({ error: `A poll runs 1 to ${MAX_POLL_HOURS} hours.` }, { status: 400 });
@@ -131,7 +134,7 @@ export async function POST(request: Request) {
     lengthDays,
     templateCompetitionId,
     rosterOnly: b.rosterOnly !== false,
-    copyMoney: !!(await verifyFeeCollector()),
+    copyMoney,
     createdById: user.userId,
   });
   return NextResponse.json({ ok: true, id: poll.id, posted: !!(await db.query.clanPolls.findFirst({ where: and(eq(clanPolls.id, poll.id), eq(clanPolls.clanId, clan.id)) }))?.messageId });

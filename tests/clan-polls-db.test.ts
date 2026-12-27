@@ -164,11 +164,12 @@ test('a Boss Rush voted for runs again with its rules; its prizes only when a tr
   assert.deepEqual((await runChoices(clanId)).map((r) => r.title), ['Raid rush']);
 
   const asked = [mine, theirs, versus].map((c) => ({ type: 'run', metric: String(c.id), label: 'Made up' }));
-  const options = await resolveOptions(clanId, [...asked, { type: 'efficiency', metric: 'ehb' }, { type: 'boss', metric: 'vorkath,zulrah' }]);
+  const plain = [{ type: 'efficiency', metric: 'ehb', label: '' }, { type: 'boss', metric: 'vorkath,zulrah', label: '' }];
+  const options = await resolveOptions(clanId, [...asked, ...plain]);
   assert.deepEqual(options.map((o) => o.label ?? o.metric), ['Raid rush', 'ehb', 'vorkath,zulrah']);
 
   for (const copyMoney of [false, true]) {
-    const poll = await start({ options, copyMoney, channelId: null, lengthDays: 5 });
+    const poll = await start({ options: await resolveOptions(clanId, asked.concat(plain), undefined, () => copyMoney), copyMoney, channelId: null, lengthDays: 5 });
     const made = await lib.makeFromPoll(poll.id, clanId, ['1', '2', '3'], 'staff');
     const rows = await Promise.all(made!.map((id) => db.query.weeklyCompetitions.findFirst({ where: eq(s.weeklyCompetitions.id, id) })));
     assert.deepEqual(rows.map((r) => [r!.type, r!.title, r!.status]), [
@@ -183,6 +184,27 @@ test('a Boss Rush voted for runs again with its rules; its prizes only when a tr
     assert.equal(item.points, 25);
     assert.deepEqual([item.bounty, rush!.entryFee], copyMoney ? [[5_000_000], 1_000_000] : [undefined, null]);
   }
+});
+
+test('staff picking for a winner get prizes only from the list a treasurer saved', async () => {
+  const { WINNERS_PICK_KEY } = await import('../src/lib/clanPolls.ts');
+  const row = { clanId, type: 'hunt', metric: 'x', startDate: '2026-01-01T00:00:00Z', endDate: '2026-01-08T00:00:00Z', status: 'completed', entryFee: 2_000_000 };
+  const { serializeHunt } = await import('../src/lib/itemHunt.ts');
+  const hunt = serializeHunt({ v: 2, target: 'items', items: [{ id: 22477, name: 'Avernic defender hilt', sources: [], count: 'drops', points: 5 }], petGroup: null, rule: 'points', ends: { on: 'date' }, confirm: 'staff', killsOf: null, xpSkill: null } as never);
+  const [listed] = await db.insert(s.weeklyCompetitions).values({ ...row, hunt, title: 'On the list' }).returning();
+  const [swapped] = await db.insert(s.weeklyCompetitions).values({ ...row, hunt, title: 'Swapped in' }).returning();
+  const feeOf = async (pick: number, cfgMoney: boolean) => {
+    await settings.setSetting(clanId, WINNERS_PICK_KEY, JSON.stringify({ on: true, copyMoney: cfgMoney, pool: [{ type: 'run', metric: String(listed.id), label: 'On the list' }] }));
+    const poll = await start({ copyMoney: true, channelId: null });
+    await db.update(s.clanPolls).set({ status: 'picking', kind: 'winners_pick', make: 'auto' }).where(eq(s.clanPolls.id, poll.id));
+    await lib.finishPicking(poll.id, clanId, Date.now(), [{ type: 'run', metric: String(pick), money: true } as never]);
+    const done = (await db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, poll.id) }))!;
+    const [id] = JSON.parse(done.result!).made as number[];
+    return (await db.query.weeklyCompetitions.findFirst({ where: eq(s.weeklyCompetitions.id, id) }))!.entryFee;
+  };
+  assert.equal(await feeOf(listed.id, true), 2_000_000);
+  assert.equal(await feeOf(swapped.id, true), null, 'not on the approved list');
+  assert.equal(await feeOf(listed.id, false), null, 'a moderator saved the list since');
 });
 
 test('an option whose competition was deleted goes back to staff', async () => {

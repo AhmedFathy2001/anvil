@@ -35,6 +35,8 @@ export interface PollOption {
   /** 'run' only, written by the server (lib/clanPollsDb resolveOptions): the competition's name and picture. */
   label?: string;
   icon?: string | null;
+  /** 'run' only, set by the server: a treasurer or admin approved running it again with its prizes and fee. */
+  money?: boolean;
 }
 
 export function isMetric(type: unknown, metric: unknown): type is OptionType {
@@ -63,7 +65,8 @@ export const optionKey = (o: Pick<PollOption, 'type' | 'metric'>) => `${o.type}:
 const sameKey = (o: Pick<PollOption, 'type' | 'metric'>) => `${o.type}:${o.metric.split(',').sort().join(',')}`;
 
 /** Clean a list of {type, metric}: known metrics only, no repeats, at most MAX_OPTIONS. Ids are 1..n in order. */
-export function cleanOptions(raw: unknown, max: number = MAX_OPTIONS): PollOption[] {
+/** `stored`: read back from our own row, so `money` is kept. From a request it is always dropped. */
+export function cleanOptions(raw: unknown, max: number = MAX_OPTIONS, stored = false): PollOption[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const out: PollOption[] = [];
@@ -84,6 +87,7 @@ export function cleanOptions(raw: unknown, max: number = MAX_OPTIONS): PollOptio
       type,
       metric: metric as string,
       ...(type === 'run' && typeof label === 'string' ? { label: label.slice(0, MAX_ANSWER), icon: typeof icon === 'string' ? icon : null } : {}),
+      ...(stored && type === 'run' && (r as { money?: unknown }).money === true ? { money: true } : {}),
     });
     if (out.length >= max) break;
   }
@@ -92,7 +96,7 @@ export function cleanOptions(raw: unknown, max: number = MAX_OPTIONS): PollOptio
 
 export function parseOptions(raw: string | null | undefined): PollOption[] {
   try {
-    return cleanOptions(JSON.parse(raw ?? '[]'));
+    return cleanOptions(JSON.parse(raw ?? '[]'), MAX_OPTIONS, true);
   } catch {
     return [];
   }
