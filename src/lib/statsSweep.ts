@@ -663,8 +663,18 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
   let historyWrites = 0;
   let milestonesRecorded = 0;
 
+  /** It had numbers and doesn't answer to its name any more (lib/offHiscores). The first miss is the one kept. */
+  async function markOffHiscores(entry: MemberWork): Promise<void> {
+    if (entry.accountId == null) return;
+    await db
+      .update(accounts)
+      .set({ offHiscoresAt: new Date().toISOString() })
+      .where(and(eq(accounts.id, entry.accountId), isNull(accounts.offHiscoresAt), gt(accounts.statsOverallXp, 0)));
+  }
+
   /** A character in no clan has no seat to park, so a name that answers wrong is simply asked again tomorrow. */
   async function waitADay(entry: MemberWork): Promise<void> {
+    await markOffHiscores(entry);
     if (entry.clanMemberId != null || entry.accountId == null) return;
     await updateAccount(entry.accountId, { statsPolledAt: new Date().toISOString(), statsNextDueAt: new Date(Date.now() + 86_400_000).toISOString() });
   }
@@ -764,6 +774,7 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
       const racing = entry.weekly.length > 0 || entry.bingo.length > 0;
       await updateAccount(entry.accountId, {
               statsOverallXp: overallXp,
+              offHiscoresAt: null,
               statsMissStreak: missStreak,
               statsNextDueAt: nextDueAt(missStreak, new Date(), racing),
               statsPolledAt: new Date().toISOString(),

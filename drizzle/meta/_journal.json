@@ -2290,6 +2290,13 @@
       "when": 1797191211000,
       "tag": "0401_tracked_at",
       "breakpoints": true
+    },
+    {
+      "idx": 395,
+      "version": "7",
+      "when": 1797191212000,
+      "tag": "0402_off_hiscores_at",
+      "breakpoints": true
     }
   ]
 }

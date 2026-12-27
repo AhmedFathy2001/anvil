@@ -1,6 +1,7 @@
 import { recordingOn } from '@/lib/recordingSwitch';
 import type { ReactNode } from 'react';
 import { formatJoinDate } from '@/lib/clanJoinDate';
+import { offHiscoresSince } from '@/lib/offHiscores';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
 import RecordsCard from '@/components/records/RecordsCard';
 import { getAccountRecords } from '@/lib/records';
@@ -157,7 +158,7 @@ export default async function CharacterProfile({
   // clan-scope: global -- an OSRS account is one account however many clans roster it.
   const acct = await db.query.accounts.findFirst({
     where: eq(accounts.id, accountId),
-    columns: { playerId: true, verifiedAt: true, previousRsns: true },
+    columns: { playerId: true, verifiedAt: true, previousRsns: true, offHiscoresAt: true, liveStatsAt: true },
   });
   const personId = acct?.playerId ?? null;
   // clan-scope: global -- the person's own switches, not a clan's.
@@ -299,6 +300,7 @@ export default async function CharacterProfile({
   const nameNode = (
     <SupporterName name={rsn} tier={supporterLooks[rsn]?.tier} style={supporterLooks[rsn]?.style} tenure={supporterLooks[rsn]?.tenure} />
   );
+  const gone = acct ? offHiscoresSince(acct, new Date().getTime()) : null;
   const tags = (
     <>
         {acct?.verifiedAt && (
@@ -309,6 +311,11 @@ export default async function CharacterProfile({
         {show.clanSections && accountTypeLabel(profile.accountType) && profile.accountType !== 'normal' && (
           <span className="text-[11px] px-2 py-0.5 rounded-full bg-brown-light text-foreground/80">
             {accountTypeLabel(profile.accountType)}
+          </span>
+        )}
+        {gone && (
+          <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-500/15 text-red-300" title="Not found under this name any more, after a ban by Jagex or a name change. Their numbers stopped then.">
+            Off the hiscores since {formatJoinDate(gone.slice(0, 10), true)}
           </span>
         )}
         {seat?.isGuest && (

@@ -151,7 +151,7 @@ export async function GET(request: Request) {
     const probe = await probeRsnForAccount(m.rsn, m.lastXp ?? null);
     const nowIso = new Date().toISOString();
     if (probe === 'reachable') {
-      await updateAccountOfSeat(m.id, { status: 'active', statusLastChecked: nowIso });
+      await updateAccountOfSeat(m.id, { status: 'active', statusLastChecked: nowIso, offHiscoresAt: null });
       revived++;
     } else if (probe === 'unranked' || probe === 'different') {
       // Still gone — just bump statusLastChecked so we don't keep retrying this same

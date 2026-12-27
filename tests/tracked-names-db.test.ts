@@ -154,3 +154,31 @@ test('a looked-up name’s own year shows hiscores readings from after the looku
     assert.equal(await ownYear('Had Owner', '2026', false), null);
   }
 });
+
+test('gone from the hiscores: dated from the first miss, out of the rankings, and undone when they answer again', async () => {
+  const { offHiscoresSince } = await import('../src/lib/offHiscores.ts');
+  const { topPlayers } = await import('../src/lib/clanLeaderboard.ts');
+  await db.update(s.accounts).set({ offHiscoresAt: null, statsPolledAt: null, statsNextDueAt: null }).where(eq(s.accounts.rsnNormalized, 'loner'));
+  const ranked = async () => (await topPlayers('all', 25, null, 0, 'all', true)).some((p) => p.rsn === 'Loner');
+  assert.equal(await ranked(), true);
+
+  await read('loner', 'unranked', null);
+  const first = (await accountOf('loner')).offHiscoresAt;
+  assert.ok(first);
+  assert.equal(await ranked(), true, 'one bad answer changes nothing yet');
+  const a = { offHiscoresAt: first, liveStatsAt: null };
+  assert.equal(offHiscoresSince(a, Date.parse(first) + 3_600_000), null);
+  assert.ok(offHiscoresSince(a, Date.parse(first) + 20 * 3_600_000));
+  assert.equal(offHiscoresSince({ ...a, liveStatsAt: new Date(Date.parse(first) + 3_600_000).toISOString() }, Date.parse(first) + 20 * 3_600_000), null, 'still playing with the plugin: a rename');
+
+  const old = new Date(Date.now() - 30 * 3_600_000).toISOString();
+  await db.update(s.accounts).set({ offHiscoresAt: old, statsPolledAt: null, statsNextDueAt: null }).where(eq(s.accounts.rsnNormalized, 'loner'));
+  assert.equal(await ranked(), false);
+  await read('loner', 'unranked', null);
+  assert.equal((await accountOf('loner')).offHiscoresAt, old, 'the first miss is the date');
+
+  await nextDay('loner');
+  await read('loner', 'ok', body(5_300_000, 131));
+  assert.equal((await accountOf('loner')).offHiscoresAt, null);
+  assert.equal(await ranked(), true);
+});

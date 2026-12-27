@@ -25,6 +25,7 @@ import { db } from '@/db';
 import { accounts, clanMemberships, clans, memberDailyStats, settings } from '@/db/schema';
 import { ownerNotBanned } from '@/lib/bannedPeople';
 import { notErasedStandIn } from '@/lib/erasedCharacters';
+import { onHiscores } from '@/lib/offHiscores';
 import { isClanListed, listedClanWhere, PUBLIC_SHOWCASE_KEY, showcaseJoinOn } from '@/lib/clanListing';
 import { slugIn } from '@/lib/clanSlugLookup';
 import { apexDomain } from '@/lib/clanContext';
@@ -276,6 +277,8 @@ export async function topPlayers(
     .where(
       and(
         ownerNotBanned,
+        // Gone from the hiscores (a Jagex ban, usually): their numbers stopped, so they aren't ranked.
+        onHiscores,
         // An erased person's leftover character has no page to link to (lib/erasedCharacters).
         notErasedStandIn,
         everyone ? rankedInHall : isNotNull(accounts.claimedAt),
@@ -394,7 +397,7 @@ export async function standingFor(
       select d.account_id, accounts.rsn, coalesce(sum(d.xp_gained), 0) as gained
         from member_daily_stats d
         join accounts on accounts.id = d.account_id
-       where ${ownerNotBanned} and ${notErasedStandIn} and ${rankedInHall} ${sinceClause}
+       where ${ownerNotBanned} and ${onHiscores} and ${notErasedStandIn} and ${rankedInHall} ${sinceClause}
        group by d.account_id, accounts.rsn
     )
     select

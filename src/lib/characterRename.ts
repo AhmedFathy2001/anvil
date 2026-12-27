@@ -291,6 +291,7 @@ export async function renameCharacter(
       previousRsns: previous.length ? JSON.stringify(previous) : null,
       // The old name's hiscores 404 was this rename, not a ban — poll the new name again.
       status: now.status === 'unranked' ? 'active' : now.status,
+      offHiscoresAt: null,
     })
     .where(eq(accounts.id, accountId));
 

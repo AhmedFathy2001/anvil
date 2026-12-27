@@ -137,6 +137,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       ...(type ? { type } : {}),
       ...(online.has(m.rsn) ? { online: true as const } : {}),
       ...(joined.has(m.id) ? { isNew: true as const } : {}),
+      ...(m.offHiscores ? { offHiscores: true as const } : {}),
     };
   });
   // Head counts describe the whole roster (a number is not a name), so they can run past the list.

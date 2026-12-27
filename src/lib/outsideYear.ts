@@ -166,13 +166,14 @@ async function fetchYear(rsn: string, year: string, hold: Hold): Promise<Outside
   const span = `startDate=${year}-01-01T00:00:00Z&endDate=${Number(year) + 1}-01-01T00:00:00Z`;
   try {
     const player = await read<OutsidePlayer>(name, hold);
-    const [gains, readings, achievements] = await Promise.all([
-      read<OutsideGains>(`${name}/gained?${span}`, hold),
+    // First, and quick: no year means no wait for the history, which takes several seconds.
+    const gains = await read<OutsideGains>(`${name}/gained?${span}`, hold);
+    if (!gains.startsAt || gains.startsAt === gains.endsAt) return nothing(player.displayName, year);
+    const [readings, achievements] = await Promise.all([
       // The story stands without these two: no day slides, no 99s.
       read<OutsideReading[]>(`${name}/snapshots/timeline?metric=overall&${span}`, hold).catch(() => []),
       read<OutsideAchievement[]>(`${name}/achievements`, hold).catch(() => []),
     ]);
-    if (!gains.startsAt || gains.startsAt === gains.endsAt) return nothing(player.displayName, year);
     // From here on we read them ourselves too.
     void trackName(player.displayName);
     const input = outsideStoryInput({ year, now: new Date(), player, gains, readings, achievements });

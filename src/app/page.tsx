@@ -218,6 +218,7 @@ async function ApexRoot() {
   return (
     <>
     {wrapped && <WrappedBanner year={wrapped.year} href={wrapped.href} className="mx-auto mb-6 w-full max-w-6xl" />}
+    {season && <WrappedFinder year={season} className="mx-auto mb-6 w-full max-w-6xl" />}
     <ApexHome
       recruiting={recruiting}
       guide={guide}
@@ -227,7 +228,6 @@ async function ApexRoot() {
       found={found}
       flair={supporter ? { tier: supporter.tier.id, style: supporter.style } : null}
     />
-    {season && <WrappedFinder year={season} className="mx-auto mt-6 w-full max-w-6xl" />}
     </>
   );
 }
