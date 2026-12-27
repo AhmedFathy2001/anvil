@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 
 import ClanLink from '@/components/ClanLink';
 import { clanPathOf } from '@/lib/clanScopedPaths';
@@ -9,6 +9,8 @@ import { SupporterStar } from '@/components/SupporterName';
 import CopyLink from '@/app/events/[eventId]/wrapped/CopyLink';
 import { CardImage } from '@/app/events/[eventId]/wrapped/parts';
 import { apexCharacter } from '@/lib/apexProfiles';
+import { OutsideEmpty, OutsideJoin } from '@/components/wrapped/OutsideWrapped';
+import WrappedFinder from '@/components/wrapped/WrappedFinder';
 import { verifyUser } from '@/lib/auth';
 import { isApexHost } from '@/lib/clanContext';
 import { formatHours, ordinal, shortNumber } from '@/lib/eventWrappedRules';
@@ -23,6 +25,8 @@ import {
   wrappedOpensAt,
   type MonthItem,
 } from '@/lib/monthlyWrappedRules';
+import { outsideYear } from '@/lib/outsideYear';
+import { OUTSIDE_WHAT_COUNTS, sameName } from '@/lib/outsideYearRules';
 import { yearWithStory, type YearStory } from '@/lib/yearlyStory';
 import { SLIDE_ORDER, TITLES, WHAT_COUNTS, earnedTitles, titleInputOf, type SlideId } from '@/lib/yearlyStoryRules';
 import type { YearlyWrapped } from '@/lib/yearlyWrappedRules';
@@ -33,6 +37,24 @@ import { itemIconUrl } from '@/lib/tileIcons';
 export const dynamic = 'force-dynamic';
 
 type Params = { rsn: string; month: string };
+
+/** The same page's data for a player who isn't on Anvil (lib/outsideYear): no months, no preview, no owner. */
+async function loadOutside(p: Params) {
+  const h = await headers();
+  if (!isApexHost(h.get('host'))) return null;
+  let name: string;
+  try {
+    name = decodeURIComponent(p.rsn);
+  } catch {
+    return null;
+  }
+  const found = await outsideYear(name, p.month, h);
+  if (!found) return null;
+  // Typed another way ("Some-Name"), it can still be somebody on Anvil: their own Wrapped says more.
+  if (sameName(found.rsn) !== name.trim().toLowerCase() && (await apexCharacter(found.rsn, null))) redirect(`/p/${encodeURIComponent(found.rsn)}/wrapped/${p.month}`); // clan-prefix: platform -- the apex character page
+  const base = { character: { rsn: found.rsn, viewerOwns: false }, months: [] as string[], key: p.month, preview: false, outside: true as const };
+  return found.kind === 'year' ? { ...base, w: found.y, year: found.y, story: found.story, busy: false, tracking: false } : { ...base, w: null, year: null, story: null, busy: found.kind === 'busy', tracking: found.kind === 'unknown' && found.tracking };
+}
 
 async function load(p: Params) {
   if (!isApexHost((await headers()).get('host'))) return null;
@@ -64,7 +86,8 @@ function slideParam(raw: string | string[] | undefined): SlideId | null {
 }
 
 export async function generateMetadata({ params, searchParams }: { params: Promise<Params>; searchParams: Search }): Promise<Metadata> {
-  const data = await load(await params);
+  const p = await params;
+  const data = (await load(p)) ?? (await loadOutside(p));
   if (!data?.w || data.preview) return {};
   const { character, w, story } = data;
   const path = `/p/${encodeURIComponent(character.rsn)}/wrapped/${w.monthKey}`;
@@ -79,6 +102,8 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   return {
     title,
     description,
+    // Shareable, but not a page a search engine should walk: any name makes one.
+    ...('outside' in data ? { robots: { index: false, follow: false } } : {}),
     alternates: { canonical: `${configuredOrigin()}${path}` },
     openGraph: { type: 'profile', title, description, url: `${configuredOrigin()}${path}`, images: [image] },
     twitter: { card: 'summary_large_image', title, description, images: [image.url] },
@@ -137,8 +162,11 @@ function itemRight(i: MonthItem): string {
  * so it works the same for a player in no clan.
  */
 export default async function MonthlyWrappedPage({ params, searchParams }: { params: Promise<Params>; searchParams: Search }) {
-  const data = await load(await params);
+  const p = await params;
+  const data = (await load(p)) ?? (await loadOutside(p));
   if (!data) notFound();
+  const outside = 'outside' in data;
+  if (outside && !data.w) return <OutsideEmpty rsn={data.character.rsn} year={data.key} busy={data.busy} tracking={data.tracking} />;
   const { character, w, year, story, months, key, preview } = data;
   const startSlide = slideParam((await searchParams).s);
   const base = `/p/${encodeURIComponent(character.rsn)}`;
@@ -150,7 +178,8 @@ export default async function MonthlyWrappedPage({ params, searchParams }: { par
 
   const header = (
     <div>
-      <ClanLink href={base} className="text-sm text-text-muted hover:text-gold transition-colors">← {character.rsn}</ClanLink>
+      {/* Somebody not on Anvil has no profile to go back to. */}
+      {outside ? <span className="text-sm text-text-muted">{character.rsn}</span> : <ClanLink href={base} className="text-sm text-text-muted hover:text-gold transition-colors">← {character.rsn}</ClanLink>}
       <div className="flex flex-wrap items-end justify-between gap-3 mt-1">
         <h1 className="text-2xl font-bold text-gold">
           {monthLabel(key)} Wrapped
@@ -210,6 +239,7 @@ export default async function MonthlyWrappedPage({ params, searchParams }: { par
                 slides={story.slides}
                 saveBase={`/api/og/year/${encodeURIComponent(character.rsn)}/${key}`}
                 startAt={Math.max(0, story.slides.findIndex((x) => x.id === startSlide))}
+                playLabel={outside ? `Play ${character.rsn}’s ${key}` : undefined}
                 dismissKey={character.viewerOwns ? `anvil-wrapped-${key}-seen` : null}
               />
             </div>
@@ -225,6 +255,13 @@ export default async function MonthlyWrappedPage({ params, searchParams }: { par
               </div>
             )}
           </div>
+
+          {outside && (
+            <div className="max-w-3xl space-y-3">
+              <OutsideJoin year={key} />
+              <WrappedFinder year={key} title="See somebody else’s" line="Any player, on Anvil or not." />
+            </div>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {w.xpGained > 0 && <Stat label="XP gained" value={shortNumber(w.xpGained)} />}
@@ -388,7 +425,7 @@ export default async function MonthlyWrappedPage({ params, searchParams }: { par
           </div>
 
           {story && <YearTitles story={story} />}
-          {story && <WhatCounts />}
+          {story && <WhatCounts outside={outside} />}
         </>
       )}
     </div>
@@ -420,14 +457,16 @@ function YearTitles({ story }: { story: YearStory }) {
 const COUNT_TONE: Record<string, string> = { Counts: 'text-[#8fc49a]', Estimated: 'text-gold-light', 'Says so': 'text-[#a9c3de]', 'Left out': 'text-[#d48f80]' };
 
 /** The honesty rules, so nobody has to guess what a number means. */
-function WhatCounts() {
+function WhatCounts({ outside }: { outside: boolean }) {
   return (
     <Section title="What counts">
       <p className="mb-3 max-w-3xl text-sm text-text-muted">
-        Only what happened this year, as far as Anvil can tell. A first sync brings years of log and PBs at once, so those never count as this year&rsquo;s.
+        {outside
+          ? 'This player isn’t on Anvil, so their year comes from public hiscores readings.'
+          : 'Only what happened this year, as far as Anvil can tell. A first sync brings years of log and PBs at once, so those never count as this year’s.'}
       </p>
       <Rows>
-        {WHAT_COUNTS.map((c) => (
+        {(outside ? OUTSIDE_WHAT_COUNTS : WHAT_COUNTS).map((c) => (
           <div key={c.text} className="flex items-baseline gap-3 px-4 py-2.5 text-sm">
             <span className={`w-20 shrink-0 text-xs font-bold ${COUNT_TONE[c.kind]}`}>{c.kind}</span>
             <span>{c.text}</span>

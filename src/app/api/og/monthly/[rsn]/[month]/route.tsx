@@ -14,7 +14,8 @@ import {
   monthlyStory,
 } from '@/lib/monthlyWrappedRules';
 import { siteCard, wrappedCard, yearCard } from '@/lib/ogCard';
-import { cachedCard, cardParam, remoteScene, remoteSprite } from '@/lib/ogKit';
+import { cachedCard, cardParam, overflowResponse, remoteScene, remoteSprite } from '@/lib/ogKit';
+import { outsideYear } from '@/lib/outsideYear';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +27,7 @@ type Params = { rsn: string; month: string };
  * Always the stranger's view (apexCharacter with no viewer): an unknown or banned character draws
  * the plain Anvil card, the same as its profile card.
  */
-async function load(_request: Request, { params }: { params: Promise<Params> }): Promise<Response> {
+async function load(request: Request, { params }: { params: Promise<Params> }): Promise<Response> {
   const p = await params;
   const month = p.month;
   // Nothing until the period is over (a year: 1 December). The owner's preview is a page, not a card.
@@ -34,16 +35,19 @@ async function load(_request: Request, { params }: { params: Promise<Params> }):
   const rsn = cardParam(p.rsn, 12);
   if (!rsn) return siteCard();
   const character = await apexCharacter(rsn, null);
-  if (!character) return siteCard();
 
   if (isYearKey(month)) {
     // A year draws its own card: the player on the place their top boss lives, with their title.
-    const { y, story } = await yearWithStory(character.accountId, character.rsn, month, character.clan?.name ?? null);
+    const outside = character ? null : await outsideYear(rsn, month, request.headers);
+    // Never kept as this card's picture: the next ask may get the real one.
+    if (outside?.kind === 'busy') return overflowResponse();
+    if (!character && outside?.kind !== 'year') return siteCard();
+    const { y, story } = character ? await yearWithStory(character.accountId, character.rsn, month, character.clan?.name ?? null) : (outside as Extract<typeof outside, { kind: 'year' }>);
     if (!monthHasAnything(y)) return siteCard();
     const title = story.slides.at(-1)!;
     const card = title.card!;
     return yearCard({
-      name: character.rsn,
+      name: story.input.rsn,
       year: month,
       title: { name: card.title.name, color: card.title.color },
       scene: await remoteScene(title.scene, 1200, 630),
@@ -53,6 +57,7 @@ async function load(_request: Request, { params }: { params: Promise<Params> }):
     });
   }
 
+  if (!character) return siteCard();
   const w = await getMonthlyWrapped(character.accountId, character.rsn, month);
   if (!monthHasAnything(w)) return siteCard();
 

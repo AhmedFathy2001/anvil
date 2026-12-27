@@ -426,6 +426,9 @@ export const accounts = pgTable('accounts', {
   // skips the account while it is unclaimed and its readings were dropped when this was set. A clan's
   // staff or Anvil staff set it on the person's behalf, since they have no login to do it with.
   hiscoresOptOutAt: text('hiscores_opt_out_at'),
+  // When somebody first looked this name up while it was not on Anvil (lib/trackedNames): the sweep
+  // reads it from then on, with or without a clan.
+  trackedAt: text('tracked_at'),
 
   // ── Game mode ────────────────────────────────────────────────────────────────────────────
   // 'normal' | 'ironman' | 'hardcore' | 'ultimate' | 'group' | 'hardcore_group' | 'unranked_group'.

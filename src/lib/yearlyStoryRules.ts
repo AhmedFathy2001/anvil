@@ -584,7 +584,7 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
       big: shortNumber(y.xpGained),
       line: top ? `XP. ${top.name} took ${shortNumber(top.xp)} of it.` : 'XP.',
       scene: sceneUrl(SLIDE_SCENES.xp),
-      drops: y.topSkills.map((t) => `+${Math.round(t.xp / Math.max(1, nDays)).toLocaleString('en-US')}`),
+      drops: y.topSkills.map((t) => `+${Math.round(t.xp / (nDays || 365)).toLocaleString('en-US')}`),
       art: { src: icons.skill(ninety?.skill ?? top?.key ?? 'overall'), pixel: true },
       badge: ninety
         ? {

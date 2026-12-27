@@ -6,8 +6,10 @@ import FeatureGroups from '@/components/landing/FeatureGroups';
 import FormatList from '@/components/landing/FormatList';
 import LandingSearch from '@/components/landing/LandingSearch';
 import PluginFeatures from '@/components/landing/PluginFeatures';
+import WrappedFinder from '@/components/wrapped/WrappedFinder';
 import Faq from '@/components/landing/Faq';
 import ClanCrest from '@/components/ClanCrest';
+import { wrappedSeason } from '@/lib/yearlyStoryRules';
 import { BINGO_GENERATOR, FEATURE_PAGES, LANDING_FAQ } from '@/lib/answers';
 import type { EventMode } from '@/lib/eventModes';
 import { PLANS } from '@/lib/plans';
@@ -64,6 +66,7 @@ export default function ApexLanding({
   openModes: EventMode[];
 }) {
   const counts = heroCounts(stats);
+  const season = wrappedSeason(new Date(nowMs));
   return (
     // The landing bleeds out of the shell's padding on purpose: it is the one page whose bands and
     // hero should touch the rail rather than sit in a column. `data-full-bleed` also lifts the
@@ -147,6 +150,14 @@ export default function ApexLanding({
 
       {/* The molten rule: the boundary between the pitch and the platform under it. */}
       <div className="h-0.5 bg-gradient-to-r from-transparent via-gold to-transparent" />
+
+      {season && (
+        <div className="border-b border-card-border">
+          <div className="mx-auto max-w-[1180px] px-5 py-6 sm:px-8">
+            <WrappedFinder year={season} />
+          </div>
+        </div>
+      )}
 
       {clans.length > 0 && (
         <div className="border-b border-card-border">

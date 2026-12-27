@@ -63,8 +63,9 @@ export function YearCard({
         <div style={{ display: 'flex', width: '100%', height: u(2), background: 'rgba(255,255,255,0.2)', marginTop: u(32), marginBottom: u(28) }} />
         <div style={{ display: 'flex' }}>
           {d.stats.slice(0, 4).map((st) => (
-            <div key={st.label} style={{ display: 'flex', flexDirection: 'column', width: u(240) }}>
-              <div style={{ ...display, fontSize: u(62), lineHeight: 1 }}>{st.value}</div>
+            <div key={st.label} style={{ display: 'flex', flexDirection: 'column', width: u(d.stats.length > 3 ? 240 : 310) }}>
+              {/* "45,092" fills its column at full size and would run into the next number. */}
+              <div style={{ ...display, fontSize: u(d.stats.length > 3 && st.value.length > 5 ? 54 : 62), lineHeight: 1 }}>{st.value}</div>
               <div style={{ display: 'flex', fontSize: u(27), lineHeight: 1.2, marginTop: u(8), color: '#d3c6b0' }}>{st.label}</div>
             </div>
           ))}

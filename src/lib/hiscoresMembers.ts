@@ -238,6 +238,19 @@ export function hiscoresOnlyDue(
   return now - polled >= QUIET_RECHECK_MS;
 }
 
+/** A looked-up name is read at most this often: a little under a day, so the hour can drift. */
+export const TRACKED_RECHECK_MS = 20 * 3_600_000;
+
+/** Is a looked-up name (lib/trackedNames) due? Once a day while it plays, once a week while quiet. */
+export function trackedDue(
+  e: { ladderDue: boolean; polledAt: string | null | undefined; changedAt: string | null | undefined },
+  now: number,
+): boolean {
+  const polled = parseTime(e.polledAt);
+  if (polled != null && now - polled < TRACKED_RECHECK_MS) return false;
+  return hiscoresOnlyDue(e, now);
+}
+
 /**
  * How busy each clan is: the share of its read seats whose hiscores moved in the last week. Used to
  * put busier clans' names first in the roster queue.

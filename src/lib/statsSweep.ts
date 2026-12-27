@@ -4,8 +4,8 @@ import { afterRaceCompletion, ensureRaceBaselines, branchingRaceWin } from '@/li
 import { saveStatSnapshot, updateAccount } from '@/lib/roster';
 import { emitCompletionRow } from '@/lib/panelRows';
 import { db } from '@/db';
-import { accounts, clanMemberships, clanRoster, completions, eventParticipants, events, teams, tiles, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
-import { eq, and, or, inArray, isNull, isNotNull, notExists, sql, asc } from 'drizzle-orm';
+import { accounts, accountStatSnapshots, clanMemberships, clanRoster, completions, eventParticipants, events, teams, tiles, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
+import { eq, and, or, gt, lte, inArray, isNull, isNotNull, notExists, sql, asc } from 'drizzle-orm';
 import { fetchSnapshotWithRetry, type HiscoresSnapshot, type SnapshotFetch } from '@/lib/hiscores';
 import { drainForgeFetches, type ForgeDrainStats } from '@/lib/forgeFetchQueue';
 import { notifyTileCompletion, notifyTeamWin } from '@/lib/discord';
@@ -23,7 +23,7 @@ import { computeGain, reconcileLive, pruneStaleOverlay, isIndividualMode, isMile
 import { eligibleSinceReveal, gainSinceReveal, parseRevealStats } from '@/lib/revealStats';
 import { parseStatKeyTimes } from '@/lib/liveStats';
 import { readAllActivities } from '@/lib/hiscoresActivities';
-import { HISCORES_MEMBERS_KEY, clanBusyness, fillerOrder, hiscoresOnlyDue, isActiveName, rosterSeatReadable } from '@/lib/hiscoresMembers';
+import { ACTIVE_WITHIN_MS, HISCORES_MEMBERS_KEY, QUIET_RECHECK_MS, TRACKED_RECHECK_MS, clanBusyness, fillerOrder, hiscoresOnlyDue, isActiveName, rosterSeatReadable, trackedDue } from '@/lib/hiscoresMembers';
 import { clansWithSwitchOff } from '@/lib/hiscoresMembersDb';
 
 // A live-overlay entry not refreshed within this window is stale: OSRS force-logs-out at ~6h, so
@@ -70,6 +70,9 @@ const TIME_BUDGET_MS = 240_000;
 // fills in and stays warm, small enough that the sweep cannot become the thing that gets the box
 // rate-limited. Anything over the cap simply waits for the next tick.
 const ROSTER_FILLER_PER_TICK = 120;
+/** Names somebody looked up (lib/trackedNames), on top of the roster's: a day of ticks reads 9,600.
+ *  This is the only real limit on how many can be kept: past it, each is read less often. */
+const TRACKED_PER_TICK = 100;
 
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -138,6 +141,8 @@ interface MemberWork {
    * how busy its clan is. Only ever set on roster filler.
    */
   hiscoresOnly?: boolean;
+  /** Read only because somebody looked the name up (lib/trackedNames): once a day at most. */
+  tracked?: boolean;
   /** The clan whose roster put them in the queue (roster filler only). */
   rosterClanId?: number;
   /** When their hiscores last moved (accounts.stats_changed_at). */
@@ -434,6 +439,73 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
     );
   for (const acc of clanlessAccounts) ensureEntry(null, acc.rsn, acc.id);
 
+  // NAMES SOMEBODY LOOKED UP (lib/trackedNames): unclaimed, in no clan that reads them, wanted all the
+  // same. There can be very many, so the database picks the due ones (the rule is lib/hiscoresMembers
+  // trackedDue) and only the longest-waiting are loaded. Twice a tick's worth, so a name queued for
+  // Forge last tick is still in the list when its answer comes back.
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  // clan-scope: global -- these belong to no clan.
+  const lookedUp = await db
+    .select({ id: accounts.id, rsn: accounts.rsn })
+    .from(accounts)
+    .where(
+      and(
+        isNotNull(accounts.trackedAt),
+        isNull(accounts.claimedAt),
+        isNull(accounts.erasedAt),
+        isNull(accounts.hiscoresOptOutAt),
+        eq(accounts.status, 'active'),
+        or(isNull(accounts.statsNextDueAt), lte(accounts.statsNextDueAt, new Date().toISOString())),
+        or(
+          isNull(accounts.statsPolledAt),
+          and(lte(accounts.statsPolledAt, ago(TRACKED_RECHECK_MS)), gt(accounts.statsChangedAt, ago(ACTIVE_WITHIN_MS))),
+          lte(accounts.statsPolledAt, ago(QUIET_RECHECK_MS)),
+        ),
+        notExists(
+          // clan-scope: global -- identity is global; which rosters name this account is the question.
+          db
+            .select({ n: sql`1` })
+            .from(clanMemberships)
+            .where(and(eq(clanMemberships.accountId, accounts.id), eq(clanMemberships.kind, 'member'), isNull(clanMemberships.leftAt))),
+        ),
+      ),
+    )
+    .orderBy(asc(sql`coalesce(${accounts.statsPolledAt}, ${accounts.trackedAt})`), asc(accounts.id))
+    .limit(2 * TRACKED_PER_TICK);
+  for (const acc of lookedUp) ensureEntry(null, acc.rsn, acc.id).tracked = true;
+
+  // Their last reading and place on the ladder, which the member query below only loads for seats.
+  // Without it every read looked like the first: due again next tick, and no gain ever recorded.
+  const seatless = [...work.values()].filter((e) => e.clanMemberId == null && e.accountId != null);
+  for (let i = 0; i < seatless.length; i += 1000) {
+    const chunk = seatless.slice(i, i + 1000);
+    // clan-scope: global -- account rows the work list already holds; a cron tick IS every clan.
+    const rows = await db
+      .select({
+        id: accounts.id,
+        liveStats: accounts.liveStats,
+        liveStatKeyTimes: accounts.liveStatKeyTimes,
+        missStreak: accounts.statsMissStreak,
+        nextDueAt: accounts.statsNextDueAt,
+        activities: accounts.statsActivities,
+        snapshot: accountStatSnapshots.snapshot,
+      })
+      .from(accounts)
+      .leftJoin(accountStatSnapshots, eq(accountStatSnapshots.accountId, accounts.id))
+      .where(inArray(accounts.id, chunk.map((e) => e.accountId!)));
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    for (const entry of chunk) {
+      const r = byId.get(entry.accountId!);
+      if (!r) continue;
+      entry.liveMap = parsePluginStats(r.liveStats);
+      entry.liveKeyTimes = parseStatKeyTimes(r.liveStatKeyTimes);
+      entry.missStreak = r.missStreak;
+      entry.nextDueAt = r.nextDueAt;
+      entry.lastSnapshot = r.snapshot;
+      entry.hasActivities = r.activities != null;
+    }
+  }
+
   // Resolve the canonical fetch RSN + live overlay per linked member. Fetching by clan_members.rsn
   // (rename-synced) instead of eventParticipants.name (a per-event display override) is what stops a mid-event
   // rename from 404-parking tracking.
@@ -536,6 +608,9 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
       nowDate,
     );
     if (!isDueNow && isDue(entry.nextDueAt, nowDate)) pluginSkipped++;
+    if (entry.rosterOnly && entry.tracked) {
+      return trackedDue({ ladderDue: isDueNow, polledAt: entry.polledAt, changedAt: entry.changedAt }, nowDate.getTime());
+    }
     // A name not on Anvil, read only because it is on a roster: a quiet one waits out the week.
     if (entry.rosterOnly && entry.hiscoresOnly) {
       return hiscoresOnlyDue({ ladderDue: isDueNow, polledAt: entry.polledAt, changedAt: entry.changedAt }, nowDate.getTime());
@@ -572,7 +647,12 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
     .map((e) => ({ e, k: orderKey(e) }))
     .sort((a, b) => fillerOrder(a.k, b.k))
     .map((x) => x.e);
-  const filler = fillerDue.slice(0, ROSTER_FILLER_PER_TICK);
+  // Looked-up names after the roster's, on their own small allowance: neither can crowd the other out.
+  const filler = [
+    ...fillerDue.filter((e) => !e.tracked).slice(0, ROSTER_FILLER_PER_TICK),
+    // Longest-waiting first, the order they were loaded in.
+    ...due.filter((e) => e.rosterOnly && e.tracked).slice(0, TRACKED_PER_TICK),
+  ];
   const deferred = allWork.length - due.length;
   const fetchedBingo: FetchedBingo[] = [];
   const unrankedMemberIds = new Set<number>();
@@ -583,6 +663,12 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
   let historyWrites = 0;
   let milestonesRecorded = 0;
 
+  /** A character in no clan has no seat to park, so a name that answers wrong is simply asked again tomorrow. */
+  async function waitADay(entry: MemberWork): Promise<void> {
+    if (entry.clanMemberId != null || entry.accountId == null) return;
+    await updateAccount(entry.accountId, { statsPolledAt: new Date().toISOString(), statsNextDueAt: new Date(Date.now() + 86_400_000).toISOString() });
+  }
+
   // Everything one hiscores read means for one work entry: overlay reconcile, the account's
   // bookkeeping and history, bingo baselines and caches, weekly values. Shared by both sources —
   // the whole point of the Forge split is that this function exists once.
@@ -591,6 +677,7 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
       fetchErrors++;
       // Terminal 404 → quarantine the member so the weekly cron's re-probe lifts them back later.
       if (result.kind === 'unranked' && entry.clanMemberId != null) unrankedMemberIds.add(entry.clanMemberId);
+      if (result.kind === 'unranked') await waitADay(entry);
       // Advance weekly rows out of the queue head; leave their values untouched.
       for (const w of entry.weekly) {
         await db.update(weeklyParticipants).set({ lastUpdated: ts }).where(eq(weeklyParticipants.id, w.participant.id));
@@ -615,6 +702,7 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
       if (lastXp > 0 && nowXp > 0 && nowXp < lastXp) {
         fetchErrors++;
         if (entry.clanMemberId != null) unrankedMemberIds.add(entry.clanMemberId);
+        await waitADay(entry);
         log.warn('stats-cron.name-taken', { accountId: entry.accountId, rsn: entry.fetchRsn, lastXp, nowXp });
         for (const w of entry.weekly) {
           await db.update(weeklyParticipants).set({ lastUpdated: ts }).where(eq(weeklyParticipants.id, w.participant.id));
