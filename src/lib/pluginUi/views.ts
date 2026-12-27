@@ -28,7 +28,7 @@ import { FEED_KINDS, loadClanCard } from '@/lib/clanCard';
 import { listedClanWhere, showcaseJoinOn } from '@/lib/clanListing';
 import { clogPageItems, clogPageNames } from '@/lib/clogDataset';
 import { caLookup, combatTasks } from '@/lib/combatTasks';
-import { deleteGoal, goalsWithProgress, saveGoal } from '@/lib/goals';
+import { deleteGoal, goalsAndClosest, saveGoal } from '@/lib/goals';
 import { getMemberItems } from '@/lib/memberProgressRead';
 import { buildActivity } from '@/lib/pluginActivity';
 import { canSeeClan } from '@/lib/clanAccess';
@@ -124,10 +124,10 @@ const NOT_YOURS = 'Log in to a character that is yours on Anvil to keep goals.';
 async function goalsView(request: Request, error: string | null = null): Promise<View> {
   const owner = await ownedAccount(request);
   if (!owner) return { ui: goalsUi([], NOT_YOURS) };
-  const mine = await goalsWithProgress(owner.accountId, owner.rsn);
+  const { goals: mine, closest } = await goalsAndClosest(owner.accountId, owner.rsn);
   // The quick goals ARE tiles on the "My goals" board (lib/goals): listed once, above, not again under the board.
   const [boards, home] = await Promise.all([goalBoardBriefs(owner.accountId, new Set(mine.map((g) => g.id))).catch(() => []), defaultGoalBoard(owner.accountId, false).catch(() => null)]);
-  return { ui: goalsUi(mine, error, boards, home) };
+  return { ui: goalsUi(mine, error, boards, home, closest) };
 }
 
 /** The character's running goals boards for the You tab (lib/goalBoards): each one's goals and how far along. */
@@ -1421,12 +1421,13 @@ async function actFor(request: Request, act: string, args: Args, fields: Args): 
     if (Number.isInteger(id) && id > 0) await deleteGoal(owner.accountId, id);
     return goalsView(request);
   }
-  const target = Number(fields.target);
+  // The form's fields, or a "Closest to you" row, which carries the whole goal itself.
+  const target = Number(args.target ?? fields.target);
   const refused = await saveGoal(owner.accountId, {
     kind: args.kind,
-    metric: fields.metric,
+    metric: args.metric ?? fields.metric,
     target: args.kind === 'clog' ? 0 : target,
-    dueOn: dueOnFrom(fields.due ?? ''),
+    dueOn: args.metric ? null : dueOnFrom(fields.due ?? ''),
   });
   return goalsView(request, refused);
 }
