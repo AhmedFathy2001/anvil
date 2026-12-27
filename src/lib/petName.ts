@@ -22,7 +22,9 @@ export { isGenericPetName } from '@/lib/genericPetName';
 export function petSourceName(source: string): string {
   const name = source.split('#')[0].trim();
   if (petsBySource().has(name.toLowerCase())) return name;
-  const plain = name.replace(/\s*\([^()]*\)$/, '');
+  // Sliced, not a regex: this is a client's text, read before its length is checked.
+  const open = name.endsWith(')') ? name.lastIndexOf('(') : -1;
+  const plain = open > 0 ? name.slice(0, open).trimEnd() : name;
   return petsBySource().has(plain.toLowerCase()) ? plain : source.trim();
 }
 
