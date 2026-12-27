@@ -22,10 +22,10 @@ import {
   memberYear,
   pbHighlights,
   tallyNames,
-  yearLoot,
   type ClanEventResult,
   type ClanStoryInput,
 } from '../src/lib/clanYearRules';
+import { lootLines, yearLoot } from '../src/lib/wrappedLoot';
 import { pbsSetInPeriod } from '../src/lib/monthlyWrappedRules';
 import type { StoryDayRow, StoryIcons } from '../src/lib/yearlyStoryRules';
 
@@ -87,18 +87,32 @@ test('streaks, joins', () => {
   assert.equal(joinedInYear([{ ingameJoinedOn: '2026-02-01' }, { ingameJoinedOn: '2025-12-31' }, { ingameJoinedOn: null }], '2026'), 1);
 });
 
-test('loot: rarest first, a drop sent twice counts once, megarares counted', () => {
+test('loot: megarares first, then by worth; a cheap rare never outranks a big drop', () => {
+  const at = '2026-08-01T10:00:00.000Z';
   const l = yearLoot([
-    { rsn: 'A', kind: 'unique', itemId: 1, itemName: 'Hydra’s claw', denominator: 1001, occurredAt: '2026-08-01 10:00:00' },
-    { rsn: 'A', kind: 'unique', itemId: 1, itemName: 'Hydra’s claw', denominator: 1001, occurredAt: '2026-08-01 10:00:02' },
-    { rsn: 'B', kind: 'unique', itemId: 2, itemName: 'Twisted bow', denominator: 34_500, occurredAt: '2026-03-01 10:00:00' },
-    { rsn: 'C', kind: 'pet', itemId: 3, itemName: 'Ikkle hydra', denominator: 3000, occurredAt: '2026-04-01 10:00:00' },
-    { rsn: 'D', kind: 'unique', itemId: 4, itemName: 'Common thing', denominator: 50, occurredAt: '2026-04-01 10:00:00' },
-    { rsn: 'D', kind: 'loot', itemId: 5, itemName: 'A haul', denominator: 9000, occurredAt: '2026-04-01 10:00:00' },
+    { rsn: 'A', kind: 'unique', itemId: 1, itemName: 'Dragon med helm', denominator: 12_928, valueGp: 116_510, occurredAt: at },
+    { rsn: 'B', kind: 'loot', itemId: 2, itemName: 'Ascension crossbows', denominator: null, valueGp: 1_900_000_000, occurredAt: at },
+    { rsn: 'B', kind: 'loot', itemId: 3, itemName: 'Twisted bow', denominator: null, valueGp: 1_396_625_499, occurredAt: at },
+    // The chest read twice: once without the kill count, once with it.
+    { rsn: 'C', kind: 'loot', itemId: 4, itemName: "Tumeken's shadow (uncharged)", denominator: null, valueGp: 767_527_984, occurredAt: at },
+    { rsn: 'C', kind: 'loot', itemId: 4, itemName: "Tumeken's shadow (uncharged)", denominator: null, valueGp: 767_527_984, kc: 431, occurredAt: at },
+    // Genuinely rare with no price keeps a place among the big ones.
+    { rsn: 'D', kind: 'unique', itemId: 5, itemName: 'Tanzanite mutagen', denominator: 13_107, valueGp: null, occurredAt: at },
+    { rsn: 'D', kind: 'loot', itemId: 6, itemName: 'Elder maul', denominator: null, valueGp: 79_856_876, occurredAt: at },
+    { rsn: 'E', kind: 'pet', itemId: 7, itemName: 'Ikkle hydra', denominator: 300, occurredAt: at },
+    // Somebody else's bow.
+    { rsn: 'E', kind: 'loot', itemId: 3, itemName: 'Twisted bow', denominator: null, valueGp: 1_396_625_499, sourceKind: 'pvp', source: 'Loot Chest', occurredAt: at },
   ]);
-  assert.deepEqual(l.rare.map((d) => d.itemName), ['Twisted bow', 'Ikkle hydra', 'Hydra’s claw']);
-  assert.equal(l.mega, 3);
+  assert.deepEqual(l.best.map((d) => d.itemName), ['Twisted bow', 'Tumeken’s shadow', 'Ascension crossbows', 'Tanzanite mutagen', 'Elder maul']);
+  assert.equal(l.best[1].kc, 431);
+  assert.equal(l.mega, 2);
   assert.equal(l.pets, 1);
+});
+
+test('loot lines: every megarare, one of each other item', () => {
+  const d = (rsn: string, itemName: string, valueGp: number) => ({ rsn, kind: 'loot', itemId: 1, itemName, denominator: null, valueGp, occurredAt: '2026-08-01T10:00:00.000Z' });
+  const { best } = yearLoot([d('A', 'Twisted bow', 1e9), d('B', 'Twisted bow', 1e9), d('A', 'Masori body', 5e7), d('B', 'Masori body', 5e7), d('A', 'Elder maul', 4e7)]);
+  assert.deepEqual(lootLines(best).map((x) => x.itemName), ['Twisted bow', 'Twisted bow', 'Masori body', 'Elder maul']);
 });
 
 const ev = (id: number, over: Partial<ClanEventResult> = {}): ClanEventResult => ({
@@ -203,7 +217,7 @@ test('slides only appear with something behind them, in story order', () => {
 test('the full story, with a member’s own slide and their way to their own Wrapped', () => {
   const s = buildClanStory(
     input({
-      loot: yearLoot([{ rsn: 'Drenvox', kind: 'unique', itemId: 22966, itemName: 'Hydra’s claw', denominator: 1001, occurredAt: '2026-08-12 10:00:00' }]),
+      loot: yearLoot([{ rsn: 'Drenvox', kind: 'unique', itemId: 22966, itemName: 'Hydra’s claw', denominator: 1001, valueGp: 37_502_000, kc: 412, occurredAt: '2026-08-12 10:00:00' }]),
       events: [ev(1, { teams: [{ name: 'Red Wolves', rank: 1, score: 10, unit: 'tiles', mvp: 'Drenvox' }, { name: 'Blue', rank: 2, score: 9, unit: 'tiles', mvp: null }], accountIds: [1], tilesFinished: 19 }), ev(2, { teams: [{ name: 'red wolves', rank: 1, score: 5, unit: 'tiles', mvp: null }, { name: 'X', rank: 2, score: 1, unit: 'tiles', mvp: null }] })],
       weeklies: [{ id: 1, type: 'skill', title: 'Slayer week', winner: 'Taurak', accountIds: [2] }],
       pbCount: 3,
@@ -216,8 +230,8 @@ test('the full story, with a member’s own slide and their way to their own Wra
   );
   assert.deepEqual(s.map((x) => x.id), ['opening', 'together', 'activities', 'loot', 'events', 'winners', 'pbs', 'people', 'you', 'close']);
   const loot = s.find((x) => x.id === 'loot')!;
-  assert.equal(loot.big, '1 megarare');
-  assert.deepEqual(loot.rows[0], { label: 'Hydra’s claw', detail: 'Drenvox, in August', value: '1 in 1,001', icon: '/i/22966', gold: true });
+  assert.equal(loot.big, '1 big drop');
+  assert.deepEqual(loot.rows[0], { label: 'Hydra’s claw', detail: 'Drenvox, 412 KC, in August', value: '37.5M gp', icon: '/i/22966', gold: false });
   const events = s.find((x) => x.id === 'events')!;
   assert.equal(events.big, '3 events');
   assert.equal(events.line, '2 bingos and 1 skill week. 19 tiles finished.');
@@ -232,7 +246,7 @@ test('the full story, with a member’s own slide and their way to their own Wra
   assert.equal(you.rows.find((r) => r.label === 'Your Wrapped')!.href, '/p/Drenvox/wrapped/2026');
   const close = s.at(-1)!;
   assert.equal(close.line, 'See you in 2027.');
-  assert.equal(close.big, '5M XP, 1 megarare, 3 events');
+  assert.equal(close.big, '5M XP, 3 events, 40 boss kills');
 });
 
 test('nobody outside the clan gets the member slide', () => {

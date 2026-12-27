@@ -367,19 +367,22 @@ function SlideView({ slide: s, rsn, year, saveHref, onCopy }: { slide: Slide; rs
     case 'rarest':
       return (
         <div className="absolute inset-0 overflow-hidden">
-          <Scene src={s.scene} dim={0.18} />
+          <Scene src={s.scene} dim={0.38} />
           {s.popup && (
             <div className="wr-popin absolute left-4 right-4 top-14 z-[1] rounded border-2 border-[#1c1812] bg-[#3e3529] px-3 py-2 text-center" style={{ boxShadow: 'inset 0 0 0 1px #6a5a44' }}>
               <div className="text-[13px] font-semibold text-[#ff981f]">Collection log</div>
               <div className="text-xs text-white">{s.popup}</div>
             </div>
           )}
-          <div className="wr-beam absolute bottom-0 left-1/2 h-[55%] w-[3px] -translate-x-1/2 opacity-70" style={{ background: `linear-gradient(to top,${s.accent},transparent)` }} />
+          <div className="absolute inset-0" style={{ background: 'linear-gradient(to top,#0d0a09 22%,#0d0a0900 62%)' }} />
+          {/* The loot beam stands between the item and the words, never through them. */}
+          <div className="wr-beam absolute bottom-[40%] left-1/2 h-[18%] w-[3px] -translate-x-1/2 opacity-70" style={{ background: `linear-gradient(to top,${s.accent},transparent)` }} />
           {s.art && (
             <Img src={s.art.src} fallback={s.art.fallback} className="wr-px wr-hover absolute left-1/2 top-[24%] -ml-[72px] h-36 w-36 object-contain" />
           )}
           <div className="absolute bottom-16 left-0 right-0 flex flex-col gap-1.5 px-7 text-center">
-            <div className="display wr-slam text-[clamp(3.2rem,16vw,4.8rem)] font-bold leading-[0.9]">{s.big}</div>
+            {kicker}
+            <div className="display wr-slam pb-1.5 text-[clamp(3.2rem,16vw,4.8rem)] font-bold leading-none">{s.big}</div>
             {line}
             {sub}
           </div>
