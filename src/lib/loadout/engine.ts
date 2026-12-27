@@ -376,9 +376,9 @@ export function buildLoadout(input: EngineInput): Loadout {
     if (style === guides) continue;
     const other = buildFor(input, style);
     if (other.perKill == null || other.wornStyle !== style || other.requirementsUnmet.length > best.requirementsUnmet.length) continue;
-    const from = input.profile.auto || best.wornStyle !== guides ? 1 : OTHER_STYLE_FROM;
+    const from = input.profile.auto || input.profile.fastest || best.wornStyle !== guides ? 1 : OTHER_STYLE_FROM;
     if (other.perKill * from >= best.perKill!) continue;
-    if (!input.profile.auto) other.notes = [`Your ${style} setup is faster here than ${guides} (${Math.round((best.perKill! / other.perKill - 1) * 100)}%)`, ...(other.notes ?? [])];
+    if (!input.profile.auto && !input.profile.fastest) other.notes = [`Your ${style} setup is faster here than ${guides} (${Math.round((best.perKill! / other.perKill - 1) * 100)}%)`, ...(other.notes ?? [])];
     best = other;
   }
   return best;
@@ -418,7 +418,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
 
   // The fight's targets, scaled to the mode (a ToA raid level).
   const raidLevel = profile.modes?.some((m) => m.key === 'raidLevel') ? (player.mode?.raidLevel ?? profile.modes.find((m) => m.key === 'raidLevel')!.default) : null;
-  const facts = factsOf(input.profile.phases[0]?.monster.split(/[#@]/)[0] ?? '', variant?.key);
+  const facts = factsOf(input.profile.fastest ? input.profile.key : (input.profile.phases[0]?.monster.split(/[#@]/)[0] ?? ''), variant?.key);
   // Where it is fought: how many an area hit reaches, and whether a cannon can stand there.
   const heldNames = player.supplies ?? [];
   const balls = heldNames.filter((x) => CANNONBALLS.test(x.name) && x.q >= CANNONBALLS_FROM).sort((a, b) => Number(/^granite/i.test(b.name)) - Number(/^granite/i.test(a.name)))[0];
@@ -635,7 +635,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     // An empty slot takes the sturdiest owned piece of the style that costs nothing.
     for (const slot of slots) {
       if (gear[slot] != null) continue;
-      const opts = [...(list.get(slot) ?? [])].filter((c) => !LIGHTBEARER.test(c.n)).sort((a, b) => (b.df ?? 0) - (a.df ?? 0));
+      const opts = [...(list.get(slot) ?? [])].filter((c) => !LIGHTBEARER.test(c.n) && !/^(mirror shield|lit bug lantern)$/i.test(c.n)).sort((a, b) => (b.df ?? 0) - (a.df ?? 0));
       for (const c of opts) {
         const trial = { ...gear, [slot]: c.id };
         if (phaseCost(trial, kit, ts, ctx, cost + EPS) <= cost + EPS) {
@@ -655,7 +655,8 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     return ok.length ? ok : STYLES.filter((s) => !bannedStyles.has(s) && targets.some((t) => usable({ style: s }, t.p)));
   };
   const usesOf = (p: PhaseProfile): string[] => p.use ?? ['main'];
-  const styles = mainStyles();
+  // Every allowed style is built and compared by the wrapper: here the first one stands.
+  const styles = profile.fastest ? mainStyles().slice(0, 1) : mainStyles();
 
   function jobsFor(main: Style): Job[] {
     const raw = profile.jobs ?? [];
@@ -989,7 +990,8 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
       const locked = !!pick && !!pick.f.job.ref && !pick.f.stepDown;
       if (pick && !locked) {
         const best = [...opts].sort((a, b) => a.s - b.s)[0];
-        if (best !== pick && best.s * SWITCH_MARGIN <= pick.s) {
+        if (profile.fastest) pick = best;
+        else if (best !== pick && best.s * SWITCH_MARGIN <= pick.s) {
           const lacks = pick.f.stepDown ? `no ${pick.f.stepDown}, so ` : '';
           reason = `${lacks}your ${best.f.kit!.style} setup is faster here${lacks ? '' : ` (${Math.round((pick.s / best.s - 1) * 100)}%)`}`;
           pick = best;

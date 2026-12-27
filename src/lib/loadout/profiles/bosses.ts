@@ -212,16 +212,24 @@ export const NEX: BossProfile = {
   name: 'Nex',
   sources: ['https://oldschool.runescape.wiki/w/Nex', 'https://oldschool.runescape.wiki/w/Nex/Strategies'],
   monsters: ['Nex'],
-  phases: [{ key: 'main', name: 'Nex', monster: 'Nex', share: 1, allowed: ['ranged', 'melee'], use: ['main'] }],
+  phases: [
+    { key: 'main', name: 'Nex', monster: 'Nex', share: 1, allowed: ['ranged', 'melee'], use: ['main'] },
+    // One mage ends each of her first four phases, and the blood phase calls reavers.
+    ...['Fumus', 'Umbra', 'Cruor', 'Glacies'].map((n): PhaseProfile => ({ key: n.toLowerCase(), name: n, monster: n, share: 1, allowed: ['ranged', 'melee'], use: ['small', 'main'] })),
+    { key: 'reavers', name: 'Blood Reavers', monster: "Blood Reaver#Nex's chamber", share: 3, allowed: ['ranged', 'melee'], use: ['small', 'main'] },
+  ],
   main: ['ranged'],
-  jobs: [{ key: 'main', label: 'Ranged', style: 'main', ref: 'Twisted bow' }],
+  jobs: [
+    { key: 'main', label: 'Ranged', style: 'main', ref: 'Twisted bow', phases: ['main'] },
+    { key: 'small', label: 'For the mages and reavers', style: 'ranged', phases: ['fumus', 'umbra', 'cruor', 'glacies', 'reavers'], optional: true, pieces: { learner: 0, experienced: 0, max: 0 } },
+  ],
   rules: [],
   specs: [{ weapons: ['^zaryte crossbow'], why: 'spec: big bolt hits' }],
   boosts: { ranged: 'ranging' },
   presets: {
-    learner: plan(1, 0, [{ kind: 'ranging', count: 1 }, { kind: 'restore', count: 7 }, { kind: 'brew', count: 6 }, food]),
-    experienced: plan(1, 1, [{ kind: 'ranging', count: 1 }, { kind: 'restore', count: 6 }, { kind: 'brew', count: 5 }, food]),
-    max: plan(1, 1, [{ kind: 'ranging', count: 1 }, { kind: 'restore', count: 6 }, { kind: 'brew', count: 4 }, food]),
+    learner: { ...plan(2, 0, [{ kind: 'ranging', count: 1 }, { kind: 'restore', count: 7 }, { kind: 'brew', count: 6 }, food]), slotWorth: 15 },
+    experienced: { ...plan(3, 1, [{ kind: 'ranging', count: 1 }, { kind: 'restore', count: 6 }, { kind: 'brew', count: 5 }, food]), slotWorth: 10 },
+    max: { ...plan(3, 1, [{ kind: 'ranging', count: 1 }, { kind: 'restore', count: 6 }, { kind: 'brew', count: 4 }, food]), slotWorth: 5 },
   },
-  notes: ['Her phases (smoke, shadow, blood, ice, Zaros) and their mechanics are not modelled.'],
+  notes: ['Her attacks in each phase are not modelled.'],
 };

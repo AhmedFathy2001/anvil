@@ -94,6 +94,24 @@ const FACTS: Record<string, FightFacts> = {
   spindel: { run: 0.35 },
   "calvar'ion": { run: 0.35 },
   'lizardman shaman': { run: 0.35 },
+  // The six brothers and the chest (the money making guide's hour); its food is monkfish.
+  barrows: {
+    use: { kph: 12, food: 1.6, prayer: 0.5 },
+    bring: [
+      { items: ['^spade$'], why: 'digs into the mounds', missing: 'No spade: the mounds are dug into' },
+      { items: ['^barrows teleport'], why: 'lands you at the mounds', spent: true },
+      { items: ['^strange old lockpick'], why: 'opens the tunnel doors' },
+    ],
+  },
+  // A cycle is all three, 90 seconds apart: food and prayer are our estimate from the bags its guides fill.
+  dks: {
+    use: { kph: 36, food: 0.5, prayer: 0.4 },
+    bring: [
+      { items: ['^pet rock$'], why: 'holds the first door open' },
+      { items: ['^rune thrownaxe$'], why: 'opens the second door' },
+    ],
+    extra: [{ kind: 'antipoison', count: 1 }],
+  },
   'king kurask': { noThralls: 'thralls do no damage to it' },
   'basilisk knight': { noThralls: "thralls can't be summoned in the Jormungand's Prison" },
   basilisk: { noThralls: "thralls can't be summoned in the Jormungand's Prison" },

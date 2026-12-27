@@ -108,6 +108,7 @@ export const TRIP_CONTENT: TripContent[] = [
   },
   // The Barrows 3565,3288 and the crypts 3551,9695.
   { key: 'barrows', name: 'Barrows', short: 'Barrows', guide: 'barrows-beginners', targets: ['Ahrim the Blighted', 'Dharok the Wretched', 'Karil the Tainted', 'Verac the Defiled'], fightRegions: [14131, 14231] },
+  { key: 'dks', name: 'Dagannoth Kings', short: 'DKs', targets: ['Dagannoth Supreme', 'Dagannoth Rex', 'Dagannoth Prime'] },
   { key: 'nex', name: 'Nex', short: 'Nex', spec: true, targets: ['Nex'] },
   // Every delve has the same stats but its hitpoints; delve 8 stands for the deep delves too.
   // The waystone teleports to the ruins from anywhere: carrying one means a Doom trip, banked wherever.

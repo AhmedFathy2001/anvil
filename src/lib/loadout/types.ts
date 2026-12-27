@@ -241,6 +241,8 @@ export interface BossProfile {
   spots?: Spot[];
   /** Worked out from the monster's data alone (profiles/auto): the fastest main style is worn, no margin. */
   auto?: boolean;
+  /** Several bosses each weak to something else: whatever is faster fights each, with no reviewed style to beat. */
+  fastest?: boolean;
   /** The wiki pages the facts came from. */
   sources: string[];
   modes?: ProfileMode[];

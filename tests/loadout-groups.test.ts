@@ -206,3 +206,35 @@ test('the Wardens: accuracy sets the damage on the shield, and the core is a rea
   const bare = raid('toa', 'max', [], { owned: maxPlayer().owned.filter((i) => !/^(ancestral|occult|confliction|magus)/i.test(name(i))) });
   assert.ok(bare.phases.find((p) => p.key === 'p2-elidinis')!.dps < at('p2-elidinis').dps);
 });
+
+// ── Several bosses at once ───────────────────────────────────────────────────────────────────
+
+test('the Dagannoth Kings: each with the style it is weak to', () => {
+  const l = raid('dks', 'experienced');
+  const style = (k: string) => l.phases.find((p) => p.key === k)?.stance?.type;
+  assert.ok(['stab', 'slash', 'crush'].includes(style('supreme')!), style('supreme'));
+  assert.equal(style('rex'), 'magic');
+  assert.equal(style('prime'), 'ranged');
+  assert.ok(l.killsPerTrip! >= 1 && l.inventory.length === 28);
+  // One style owned: it does all three, with no broken rule.
+  const only = raid('dks', 'experienced', [], { owned: ['Abyssal whip', 'Dragon defender', 'Barrows gloves'].map(id) });
+  assert.deepEqual(only.requirementsUnmet, []);
+  assert.equal(only.wornStyle, 'melee');
+});
+
+test('Barrows: a spade, all six brothers, and no switch that saves less than its slot', () => {
+  const spade = { id: 952, name: 'Spade', q: 1 };
+  const l = raid('barrows', 'max', [], { supplies: [...(maxPlayer().supplies ?? []), spade] });
+  assert.equal(l.phases.length, 6);
+  assert.ok(l.phases.every((p) => p.kit));
+  assert.ok(l.inventory.some((s) => s?.name === 'Spade'));
+  assert.ok(raid('barrows', 'max').notes!.some((n) => /spade/i.test(n)));
+});
+
+test('Nex: her mages and reavers are part of the kill, and a fast weapon comes along when it pays', () => {
+  const crossbow = maxPlayer().owned.filter((i) => !/^twisted bow|^bow of faerdhinen/i.test(name(i)));
+  const l = raid('nex', 'experienced', [], { owned: crossbow });
+  assert.ok(['fumus', 'umbra', 'cruor', 'glacies', 'reavers'].every((k) => l.phases.find((p) => p.key === k)?.kit === 'ranged'));
+  assert.notEqual(name(l.worn.weapon), 'Toxic blowpipe', 'the crossbow for Nex herself');
+  assert.equal(l.phases.find((p) => p.key === 'fumus')?.stance?.weapon, 'Toxic blowpipe');
+});
