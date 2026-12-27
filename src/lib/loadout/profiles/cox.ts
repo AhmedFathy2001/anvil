@@ -18,6 +18,7 @@
 //   demonbane): the Emberlight or Arclight, else fire spells, else the bow after the specs.
 // - the Olm's head: ranged (a third from melee and magic, and out of melee reach).
 // Potions (overloads, brews, revitalisations) and food are made inside: the inventory keeps room.
+// One stamina potion for running the Olm solo, or Vile Vigour from the pouch when there is none.
 // Room weights are our estimate of an average raid; the Olm's hands are fought three times.
 
 import type { BossProfile } from '../types';
@@ -102,6 +103,7 @@ export const COX: BossProfile = {
       kitPieces: { melee: 1, magic: 0, ranged: 0 },
       supplies: [
         { kind: 'restore', count: 2 },
+        { kind: 'energy', count: 1 },
         { kind: 'raid-supplies', count: 12, reserve: true },
         { kind: 'food', count: 6, fill: true },
       ],
@@ -113,6 +115,7 @@ export const COX: BossProfile = {
       kitPieces: { melee: 4, magic: 2, ranged: 0 },
       supplies: [
         { kind: 'restore', count: 1 },
+        { kind: 'energy', count: 1 },
         { kind: 'raid-supplies', count: 12, reserve: true },
         { kind: 'food', count: 3, fill: true },
       ],
@@ -123,6 +126,7 @@ export const COX: BossProfile = {
       lightbearer: true,
       kitPieces: { melee: 5, magic: 3, ranged: 0 },
       supplies: [
+        { kind: 'energy', count: 1 },
         { kind: 'raid-supplies', count: 12, reserve: true },
         { kind: 'food', count: 2, fill: true },
       ],

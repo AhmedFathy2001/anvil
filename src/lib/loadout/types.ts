@@ -35,6 +35,8 @@ export interface PhaseProfile {
    * engine turns it into each phase's real share of the time (`LoadoutPhase.timeShare`).
    */
   share: number;
+  /** The monster's numbers here when the dataset's aren't it (a Yama contract): hitpoints, [Defence, Magic], defence bonuses. */
+  stats?: { hp?: number; lv?: [number, number]; d?: number[] };
   /** Styles that can damage it here. */
   allowed: Style[];
   /** Styles the phase cannot be done without: each gets at least a weapon switch. */
@@ -161,6 +163,8 @@ export type SupplyKind =
   | 'magic-boost'
   | 'combat'
   | 'teleport-zulrah'
+  /** Run energy: staminas first. A raid's one falls back to Vile Vigour (lib/loadout/engine). */
+  | 'energy'
   | 'raid-supplies'
   /** The worn style's own boost (a combat, ranging or magic one), known once the style is picked. */
   | 'boost';
@@ -216,6 +220,8 @@ export interface ProfileVariant {
   label: string;
   /** Phase key → the DPS dataset monster key for this variant (phases not named keep theirs). */
   monsters: Record<string, string>;
+  /** What this version changes in the profile itself: other phases, a different main style, its own specs and plans. */
+  patch?: Partial<Pick<BossProfile, 'phases' | 'main' | 'jobs' | 'specs' | 'presets' | 'notes'>> & { minPrayerBonus?: number };
 }
 
 export interface BossProfile {
@@ -240,6 +246,8 @@ export interface BossProfile {
    * instead only when its stepped-down loadout is at least 15% faster. Unset: [`worn`] or every style.
    */
   main?: Style[];
+  /** Worn prayer bonus to reach, whatever it costs in damage by our count (Glyphic Attenuation). */
+  minPrayerBonus?: number;
   /** The reference switches. */
   jobs?: JobProfile[];
   /** Spec weapon slots in the order they are used; the plan's `specs` says how many come along. */
@@ -266,6 +274,8 @@ export interface PlayerLevels {
   magic: number;
   prayer: number;
   hitpoints: number;
+  /** Run energy lasts longer with it; unset: 70. */
+  agility?: number;
 }
 
 export interface OwnedSupply {
@@ -318,6 +328,8 @@ export interface PlayerInput {
    * of every stance (default on at Defence 1, off otherwise, in lib/tripLoadout).
    */
   avoidDefenceXp?: boolean;
+  /** Fighting it on a Slayer task: a Slayer helm's boost counts. */
+  onTask?: boolean;
 }
 
 // ── The answer ───────────────────────────────────────────────────────────────────────────────
@@ -382,6 +394,8 @@ export interface Loadout {
   specs: { id: number; name: string; stepDown?: string }[];
   inventory: (InvSlot | null)[];
   runePouch: { rune: string; perCast: number }[] | null;
+  /** Spells cast beside the fighting ones (a thrall, Vengeance, Blood Barrage). */
+  casts?: string[];
   /** The spells the carried staves autocast ("Fire Surge"). */
   spells: string[];
   spellbook: 'standard' | 'ancient' | 'arceuus' | 'lunar';

@@ -31,6 +31,8 @@ export const WEAPON_STYLES: Record<string, AttackStyle[]> = {
   Bludgeon: [s('Pound', 'crush', 'aggressive'), s('Pummel', 'crush', 'aggressive'), s('Smash', 'crush', 'aggressive')],
   Bulwark: [s('Pummel', 'crush', 'accurate'), s('Block', 'crush', 'defensive')],
   Claw: [s('Chop', 'slash', 'accurate'), s('Slash', 'slash', 'aggressive'), s('Lunge', 'stab', 'controlled'), s('Block', 'slash', 'defensive')],
+  // The thrust (5 ticks) reaches three targets or hits a big one harder; the smash is 3 ticks (lib/dps/engine).
+  'Extending Chain Mace': [s('Thrust', 'crush', 'accurate'), s('Thrust', 'crush', 'aggressive'), s('Smash', 'crush', 'aggressive')],
   Flail: [s('Pound', 'crush', 'accurate'), s('Pummel', 'crush', 'aggressive'), s('Block', 'crush', 'defensive')],
   Partisan: [s('Stab', 'stab', 'accurate'), s('Lunge', 'stab', 'aggressive'), s('Pound', 'crush', 'aggressive'), s('Block', 'stab', 'defensive')],
   Pickaxe: [s('Spike', 'stab', 'accurate'), s('Impale', 'stab', 'aggressive'), s('Smash', 'crush', 'aggressive'), s('Block', 'stab', 'defensive')],

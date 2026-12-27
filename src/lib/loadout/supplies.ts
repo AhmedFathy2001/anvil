@@ -28,6 +28,7 @@ export const SUPPLY_FORMS: Record<SupplyKind, SupplyForm[]> = {
   'magic-boost': [f(/^saturated heart$/i, 'Saturated heart'), f(/^imbued heart$/i, 'Imbued heart'), f(/^divine magic potion/i, 'Divine magic potion(4)'), f(/^forgotten brew/i, 'Forgotten brew(4)'), f(/^magic potion/i, 'Magic potion(4)')],
   combat: [f(/^divine super combat/i, 'Divine super combat potion(4)'), f(/^super combat/i, 'Super combat potion(4)')],
   'teleport-zulrah': [f(/^zul-andra teleport$/i, 'Zul-andra teleport')],
+  energy: [f(/^extended stamina potion/i, 'Extended stamina potion(4)'), f(/^stamina potion/i, 'Stamina potion(4)'), f(/^extreme energy potion/i, 'Extreme energy potion(4)'), f(/^super energy/i, 'Super energy(4)')],
   'raid-supplies': [],
   // Turned into the worn style's kind before anything is packed (lib/loadout/engine).
   boost: [],
@@ -47,6 +48,7 @@ export const SUPPLY_LABEL: Record<SupplyKind, string> = {
   'magic-boost': 'magic boost',
   combat: 'combat boost',
   'teleport-zulrah': 'teleport back',
+  energy: 'run energy',
   'raid-supplies': 'room for raid supplies',
   boost: 'boost',
 };

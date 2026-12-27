@@ -68,6 +68,10 @@ export interface TripPanelData {
   raid?: { level: number; levels: readonly number[] } | null;
   /** "Avoid Defence XP" (lib/tripRaidLevel), shown with Anvil's loadout: the engine skips styles that train Defence. */
   defXp?: { on: boolean } | null;
+  /** "On a Slayer task", for a monster that can be one and a player with the helm. */
+  task?: { on: boolean } | null;
+  /** The fight's versions (Yama's contracts), and the one picked. */
+  versions?: { options: { key: string; label: string }[]; sel: string } | null;
   /** The loadout engine's plan (lib/tripLoadout), for a trip with a boss profile: the chooser. */
   plan?: { preset: string; presets: readonly { key: string; label: string }[]; blurb: string } | null;
   /** The setup laid out as the game does (lib/tripLayout): drawn instead of a row per item. */
@@ -589,6 +593,21 @@ function defXpLine(d: TripPanelData): Node | null {
   });
 }
 
+/** "On a Slayer task   On" and the fight's versions as chips ('trip-fight', remembered per character and trip). */
+function fightLines(d: TripPanelData): Node[] {
+  if (!d.content || (d.setupSel != null && d.setupSel !== 'anvil')) return [];
+  const post = (args: Record<string, string>) => ({ a: 'post' as const, act: 'trip-fight', args: regionArgs(d, { content: d.content!.key, ...args }) });
+  const out: Node[] = [];
+  // The game's combo box past four, like the CA picker.
+  if (d.versions && d.versions.options.length > 4) out.push(row(small('Contract', FAINT), undefined, undefined, {}), { t: 'input', name: 'vr', kind: 'select', options: d.versions.options.map((v) => ({ v: v.key, label: v.label })), value: d.versions.sel, on: post({}), tip: 'The contract you are fighting with: the setup changes with it' });
+  else if (d.versions) out.push({ t: 'grid', cols: d.versions.options.length, gap: 4, c: d.versions.options.map((v) => boxChip(v.label, v.key === d.versions!.sel, post({ vr: v.key }), v.label)) });
+  if (d.task) {
+    const on = d.task.on;
+    out.push(row(small('On a Slayer task', FAINT), undefined, small(on ? 'On' : 'Off', on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ tk: on ? '0' : '1' }), tip: on ? 'On: your Slayer helm’s boost counts. Click if you are not on a task' : 'Off: the Slayer helm gives no boost. Click if it is your task' }));
+  }
+  return out;
+}
+
 /**
  * "Going for a CA?": None and the player's undone Combat Achievements for this boss that change the
  * loadout (lib/loadout/caRules). Chips for a few, the game's combo box past four. A pick re-runs the
@@ -657,6 +676,7 @@ export function tripPanelUi(d: TripPanelData): Node {
   if (plan) parts.push(plan);
   const defXp = d.status === 'ready' ? defXpLine(d) : null;
   if (defXp) parts.push(defXp);
+  if (d.status === 'ready') parts.push(...fightLines(d));
   const ca = d.status === 'ready' ? caLine(d) : null;
   if (ca) parts.push(ca);
   if (d.note) parts.push(chip(d.note, 'green', { wrap: W }));

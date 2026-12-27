@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { bestStyle, calculate, twistedBow, type GearItem, type Loadout, type Monster } from '../src/lib/dps/engine.ts';
+import { bestOfRolls, bestStyle, calculate, twistedBow, type GearItem, type Loadout, type Monster } from '../src/lib/dps/engine.ts';
 import { applyDrain, afterSpecs, drainRoom, rankDrainSpecs, specDrain, voidwakerSpec } from '../src/lib/dps/specs.ts';
 import { givesDefenceXp, stylesFor } from '../src/lib/dps/tables.ts';
 import { styleShare, targetMods } from '../src/lib/dps/targets.ts';
@@ -317,4 +317,15 @@ test('Avoid Defence XP: controlled, defensive, longrange and defensive autocast 
   assert.equal(bestStyle({ ...melee('Zamorakian spear'), avoidDefenceXp: true }, t, lookup), null);
   const powered = bestStyle({ gear: { weapon: id('Sanguinesti staff') }, style: 0, stats: MAXED, avoidDefenceXp: true }, t, lookup)!;
   assert.equal(powered.result.style.stance, 'accurate');
+});
+
+test('Obligator: the thrust keeps its best roll and hits big targets harder; the smash is 3 ticks', () => {
+  assert.equal(bestOfRolls(1, 2), 0.75);
+  const l = melee('Obligator');
+  const at = (style: number, m: ReturnType<typeof mon>) => calculate({ ...l, style }, m, lookup)!;
+  const graardor = mon('General Graardor');
+  const thrust = at(1, graardor);
+  assert.equal(thrust.speed, 5);
+  assert.ok(thrust.effects.some((e) => /best of 2 damage rolls, \+40%/.test(e)), thrust.effects.join());
+  assert.equal(at(2, graardor).speed, 3);
 });

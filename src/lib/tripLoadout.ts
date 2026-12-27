@@ -13,8 +13,9 @@
 import type { GearIndex } from './dps/summary';
 import type { GearSetup, InvItem } from './guideTiers';
 import { caChangeLine, caName, caRule } from './loadout/caRules';
-import { buildLoadout } from './loadout/engine';
-import { profileFor } from './loadout/profiles';
+import { SLAYER_HELM, buildLoadout } from './loadout/engine';
+import { fightVariants, profileFor } from './loadout/profiles';
+import slayerMonsters from '@/data/slayerMonsters.json';
 import type { Loadout, OwnedSupply, Preset } from './loadout/types';
 import { RUNE, type TripCheck, type TripRow } from './tripCheck';
 import type { TripState } from './tripState';
@@ -59,9 +60,18 @@ export interface TripLoadoutInput {
   ca?: number | null;
   /** The card's "Avoid Defence XP" (lib/tripRaidLevel): no style that trains Defence. Unset: on at Defence 1. */
   avoidDefenceXp?: boolean | null;
+  /** The card's "On a Slayer task". Unset: on when the player owns a Slayer helm and it can be a task. */
+  onTask?: boolean | null;
+  /** The fight's version picked on the card (a Yama contract). */
+  variant?: string | null;
   /** "Rebuild around my picks": what the player fixed, by worn slot and packed item. */
   keep?: { worn: Record<string, number>; packed: number[] } | null;
 }
+
+/** Every monster a Slayer task can ask for. */
+const ASSIGNED = new Set((slayerMonsters as { categories: { monsters: { name: string }[] }[] }).categories.flatMap((c) => c.monsters.map((m) => m.name.toLowerCase())));
+/** Combination runes as the pouch holds them. */
+const COMBO_RUNE: Record<string, number> = { mist: 4695, dust: 4696, smoke: 4697, mud: 4698, lava: 4699, steam: 4694, aether: 30843 };
 
 const BOOKS = { standard: 0, ancient: 1, lunar: 2, arceuus: 3 } as const;
 const KIT_LABEL: Record<string, string> = { melee: 'Melee', ranged: 'Ranged', magic: 'Magic' };
@@ -74,7 +84,7 @@ export const hasProfile = (contentKey: string): boolean => contentKey.startsWith
 const ATTACK_TYPE: Record<string, string> = { stab: 'stab', slash: 'slash', crush: 'crush' };
 
 /** The engine's loadout for the player's bank, as a setup the check reads; null without a profile. */
-export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: TripPlan; loadout: Loadout; sourceLine: string; caLine: string | null } | null {
+export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: TripPlan; loadout: Loadout; sourceLine: string; caLine: string | null; task: { on: boolean } | null } | null {
   const profile = profileFor(inp.contentKey, inp.idx);
   if (!profile) return null;
   const preset = inp.preset ?? DEFAULT_PLAN;
@@ -95,7 +105,11 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
   }
   const lv = (k: string, d = 80) => (typeof inp.levels?.[k] === 'number' ? inp.levels[k] : d);
   const rule = caRule(profile.key, inp.ca);
-  const levels = { attack: lv('attack'), strength: lv('strength'), defence: lv('defence'), ranged: lv('ranged'), magic: lv('magic'), prayer: lv('prayer'), hitpoints: lv('hitpoints', 99) };
+  const levels = { attack: lv('attack'), strength: lv('strength'), defence: lv('defence'), ranged: lv('ranged'), magic: lv('magic'), prayer: lv('prayer'), hitpoints: lv('hitpoints', 99), agility: lv('agility', 70) };
+  // On a task unless told otherwise, for those with the helm: most of these are only worth it on one.
+  const names = [profile.name, ...(profile.monsters ?? [])].map((n) => n.toLowerCase());
+  const task = names.some((n) => ASSIGNED.has(n)) && owned.some((id) => SLAYER_HELM.test(inp.idx.item(id)?.n ?? '')) ? { on: inp.onTask ?? true } : null;
+  const picked = fightVariants(profile.key).find((v) => v.key === inp.variant)?.key;
   const avoidDefenceXp = inp.avoidDefenceXp ?? levels.defence <= 1;
   const run = (withCa: boolean) =>
     buildLoadout({
@@ -105,13 +119,14 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
       player: {
         levels,
         avoidDefenceXp,
+        onTask: !!task?.on,
         // The plugin reads Rigour and Augury; Piety is a quest's, so the level decides it.
         ...(inp.state?.pray ? { prayers: [...inp.state.pray, 'piety'] } : {}),
         owned,
         supplies: [...supplies.values()],
         ...(inp.keep ? { keep: { worn: Object.fromEntries(Object.entries(inp.keep.worn).map(([s, id]) => [s, known(id) ?? id])), packed: inp.keep.packed.map((id) => known(id) ?? id) } } : {}),
         ...(withCa && rule?.constraints ? { constraints: rule.constraints } : {}),
-        ...(inp.raidLevel != null || (withCa && rule?.variant) ? { mode: { ...(inp.raidLevel != null ? { raidLevel: inp.raidLevel } : {}), ...(withCa && rule?.variant ? { variant: rule.variant } : {}) } } : {}),
+        mode: { ...(inp.raidLevel != null ? { raidLevel: inp.raidLevel } : {}), ...(withCa && rule?.variant ? { variant: rule.variant } : picked ? { variant: picked } : {}) },
       },
     });
   // With a CA picked, the loadout without it too: the card says in one line what the CA changed.
@@ -129,7 +144,8 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
   const inventory: (InvItem | null)[] = Array.from({ length: 28 }, (_, i) => packed[i] ?? null);
   const gear: Record<string, number> = {};
   for (const [slot, id] of Object.entries(loadout.worn)) if (typeof id === 'number') gear[slot] = id;
-  const runePouch: InvItem[] = (loadout.runePouch ?? []).map((r): number | undefined => (RUNE as Record<string, number>)[r.rune.toLowerCase()]).filter((x): x is number => x != null).map((id) => ({ id }));
+  const runePouch: InvItem[] = (loadout.runePouch ?? []).map((r): number | undefined => ({ ...COMBO_RUNE, ...RUNE } as Record<string, number>)[r.rune.toLowerCase()]).filter((x): x is number => x != null).map((id) => ({ id }));
+  const casts = [...new Set([...loadout.spells, ...(loadout.casts ?? [])])];
   const setup: GearSetup = {
     tier: 'advanced',
     name: `${PLAN_PRESETS.find((p) => p.key === preset)!.label} ${profile.name}`,
@@ -138,10 +154,11 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
     gear,
     inventory,
     ...(runePouch.length ? { runePouch } : {}),
-    ...(loadout.spells.length ? { spells: loadout.spells, spellbook: BOOKS[loadout.spellbook] } : {}),
+    ...(casts.length ? { spells: casts, spellbook: BOOKS[loadout.spellbook] } : {}),
+    ...(task?.on ? { onTask: true } : {}),
     ...(loadout.quiverAmmo != null ? { quiver: loadout.quiverAmmo } : {}),
   };
-  return { setup, plan: planOf(loadout, preset, inp.nameOf), loadout, caLine, sourceLine: `Worked out from your bank for ${profile.name}: the ${PLAN_PRESETS.find((p) => p.key === loadout.preset)!.label} plan${rule ? ` with ${caName(rule.id)}` : ''}` };
+  return { setup, plan: planOf(loadout, preset, inp.nameOf), loadout, caLine, task, sourceLine: `Worked out from your bank for ${profile.name}: the ${PLAN_PRESETS.find((p) => p.key === loadout.preset)!.label} plan${rule ? ` with ${caName(rule.id)}` : ''}` };
 }
 
 /**
@@ -200,7 +217,7 @@ export function planOf(l: Loadout, preset: Preset, nameOf: (id: number) => strin
       ...specs,
       ...blocked,
       // Past a trip's worth of kills the food isn't what ends it, and the number says nothing.
-      ...(l.killsPerTrip && l.killsPerTrip <= 20 ? [`Estimate: food for about ${l.killsPerTrip} kill${l.killsPerTrip === 1 ? '' : 's'}`] : []),
+      ...(l.killsPerTrip && l.killsPerTrip <= 20 ? [`Estimate: supplies for about ${l.killsPerTrip} kill${l.killsPerTrip === 1 ? '' : 's'}`] : []),
       // A missing gate is a failing row already.
       ...(l.notes ?? []).filter((n) => !l.requirementsUnmet.some((u) => u.message === n)),
       `${switches} switch slot${switches === 1 ? '' : 's'}, ${supplies} for supplies${reserved ? `, ${reserved} free for the raid's supplies` : ''}`,

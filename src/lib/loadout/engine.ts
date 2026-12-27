@@ -27,8 +27,11 @@ import { POWERED_MAX, SLOTS, givesDefenceXp, spellByName, stylesFor, type Attack
 import { mergeMods } from '../dps/targets';
 import type { GearIndex } from '../dps/summary';
 import { SPELL_RUNES, ammoFits, calcSpell, isSpecWeapon, raidScaled, staffRunes, usableHeld } from '../tripCheck';
-import { applyDrain, specDrain } from '../dps/specs';
-import { shareSlots, supplyUseOf } from './supplyUse';
+import { applyDrain, specDrain, specHit } from '../dps/specs';
+import { factsOf } from './fights';
+import { hitPastPrayer } from './profiles/auto';
+import { USE, supplyUseOf } from './supplyUse';
+import { VIGOUR, planUpkeep, runeStacks, type SpecOption, type UpkeepPlan } from './upkeep';
 import { SUPPLY_FORMS, SUPPLY_LABEL, pickSupplies } from './supplies';
 import { STYLES, type BossProfile, type InvSlot, type JobProfile, type Loadout, type LoadoutJob, type LoadoutPhase, type PhaseProfile, type PlayerInput, type Preset, type SpecSlot, type Style, type SupplyLine, type Unmet, type Why } from './types';
 
@@ -75,9 +78,13 @@ interface Ctx {
   boosts: Partial<Record<Style, string>>;
   /** Controlled, defensive and longrange stances (and defensive autocast) left out. */
   avoidDefence: boolean;
+  /** On a Slayer task: a Slayer helm's boost counts. */
+  onTask: boolean;
   /** dpsOn's answers for this run, by phase, style, spell, darts and gear. */
   memo: Map<string, { dps: number; r: DpsResult } | null>;
 }
+
+type Book = UpkeepPlan['book'];
 
 const TICK = 0.6;
 const INV = 28;
@@ -135,6 +142,11 @@ const AMMOLESS = /crystal bow|bow of faerdhinen|craw's bow|webweaver|blowpipe/i;
 const needsAmmo = (w: GearItem) => (w.c === 'Bow' && !AMMOLESS.test(w.n)) || w.c === 'Crossbow';
 const isPowered = (w: GearItem) => POWERED_MAX.some((p) => p.match.test(w.n));
 const canAutocast = (w: GearItem) => (w.c === 'Staff' || w.c === 'Bladed Staff') && !isPowered(w);
+/** Staves that autocast Arceuus spells (each one's wiki page): most can't. */
+const ARCEUUS_STAVES = /^(purging staff|kodai wand|ahrim's staff|master wand|slayer's staff|(toxic )?staff of the dead|blue moon spear|skull sceptre)/i;
+const castsBook = (w: GearItem, spell: string) => spellByName(spell)?.book !== 'arceuus' || ARCEUUS_STAVES.test(w.n);
+/** Slayer helms of every colour, and the black mask. */
+export const SLAYER_HELM = /slayer helmet|^black mask/i;
 const LIGHTBEARER = /^lightbearer$/i;
 const QUIVER = /^(blessed )?dizana's quiver/i;
 /** Off-hands that block dragonfire (the Twisted buckler does too). */
@@ -190,7 +202,7 @@ function dpsOnUncached(gear: Gear, kit: KitLike, t: Target, ctx: Ctx): { dps: nu
     if (kit.types && !kit.types.includes(s.type)) return;
     if (ctx.avoidDefence && givesDefenceXp(s)) return;
     const r = calculate(
-      { gear, style: i, spell: kit.spell, dart: kit.dart, stats: ctx.stats, prayer: ctx.prayers, boost: ctx.boosts[kit.style] ?? null, onTask: false },
+      { gear, style: i, spell: kit.spell, dart: kit.dart, stats: ctx.stats, prayer: ctx.prayers, boost: ctx.boosts[kit.style] ?? null, onTask: ctx.onTask },
       m,
       ctx.idx.item,
       ctx.idx.rules,
@@ -229,25 +241,15 @@ function phaseCost(gear: Gear, kit: KitLike, targets: Target[], ctx: Ctx, limit 
 
 /** Another job (or main style) takes over only when it is at least this much faster. */
 export const SWITCH_MARGIN = 1.15;
-/** One boost potion: 4 doses of 5 minutes. */
-const BOOST_SECONDS = 1200;
-const MORE_BOOSTS = 3;
-/** Supplies for a trip this long at most: past it a player banks the drops anyway. */
-const TRIP_SECONDS = 2700;
 /** Slots left for a teleport out and the first drops. */
 const KEEP_FREE = 2;
-/** A brew's four doses heal about this many pieces of food. */
-const BREW_AS_FOOD = 3;
-/** Shorter kills than this (seconds) and the thrall walks more than it hits. */
-const THRALL_WORTH = 20;
-/** Thralls do no damage to these (https://oldschool.runescape.wiki/w/Thrall, /w/Vorkath/Strategies). */
-const NO_THRALLS = /^(vorkath|kurask|king kurask|turoth)$/i;
-/** Best first, runes for one cast (the wiki's Resurrect Greater, Superior and Lesser Ghost). */
-const THRALLS: { level: number; spell: string; runes: Record<string, number> }[] = [
-  { level: 76, spell: 'Resurrect Greater Ghost', runes: { fire: 10, blood: 5, cosmic: 1 } },
-  { level: 57, spell: 'Resurrect Superior Ghost', runes: { earth: 10, death: 5, cosmic: 1 } },
-  { level: 38, spell: 'Resurrect Lesser Ghost', runes: { air: 10, mind: 5, cosmic: 1 } },
-];
+/** Staves that autocast Ancient Magicks, the ones with a healing bonus or a useful special first. */
+const ANCIENT_STAVES = [/^blood ancient sceptre/i, /^eldritch nightmare staff/i, /^(smoke |shadow |ice )?ancient sceptre/i, /^kodai wand/i, /^(volatile )?nightmare staff/i, /^master wand/i, /^ahrim's staff/i, /^ancient staff/i];
+const GUTHANS: [Slot, RegExp][] = [['head', /^guthan's helm/i], ['body', /^guthan's platebody/i], ['legs', /^guthan's chainskirt/i], ['weapon', /^guthan's warspear/i]];
+/** A way out, in the order players carry them. */
+const TELEPORTS = ['^teleport to house$', '^ring of dueling', '^amulet of glory\\(', '^varrock teleport$', '^falador teleport$', '^lumbridge teleport$', '^camelot teleport$'];
+/** What one spec of a reviewed fight is worth, in seconds: enough to say Death Charge pays. */
+const OWN_SPEC_SAVES = 3;
 /** A drain spec has to take this share off the kill to earn its slot over a piece of food. */
 const SPEC_WORTH = 0.03;
 
@@ -309,7 +311,9 @@ interface Build {
 }
 
 export function buildLoadout(input: EngineInput): Loadout {
-  const { profile, preset, player, idx } = input;
+  const { preset, player, idx } = input;
+  const variant = input.profile.variants?.find((v) => v.key === player.mode?.variant) ?? input.profile.variants?.[0] ?? null;
+  const profile: BossProfile = variant?.patch ? { ...input.profile, ...variant.patch } : input.profile;
   const plan = profile.presets[preset];
   const lv = player.levels;
   const unmet: Unmet[] = [];
@@ -334,12 +338,12 @@ export function buildLoadout(input: EngineInput): Loadout {
     prayers,
     boosts: profile.boosts ?? {},
     avoidDefence: !!player.avoidDefenceXp,
+    onTask: !!player.onTask,
     memo: new Map(),
   };
 
   // The fight's targets, scaled to the mode (a ToA raid level).
   const raidLevel = profile.modes?.some((m) => m.key === 'raidLevel') ? (player.mode?.raidLevel ?? profile.modes.find((m) => m.key === 'raidLevel')!.default) : null;
-  const variant = profile.variants?.find((v) => v.key === player.mode?.variant) ?? profile.variants?.[0] ?? null;
   const targets: Target[] = [];
   const phaseStyles = player.constraints?.phaseStyles ?? {};
   for (const raw of profile.phases) {
@@ -353,7 +357,7 @@ export function buildLoadout(input: EngineInput): Loadout {
       unmet.push({ code: 'nothing', message: `${p.name}: the gear data has no ${p.monster}` });
       continue;
     }
-    let m: Monster = { ...base, ...(p.asName ? { n: p.asName } : {}), ...(p.size ? { sz: p.size } : {}) };
+    let m: Monster = { ...base, ...(p.asName ? { n: p.asName } : {}), ...(p.size ? { sz: p.size } : {}), ...(p.stats ?? {}) };
     if (p.tags?.length) m = { ...m, a: [...new Set([...(m.a ?? []), ...p.tags])] };
     if (raidLevel) m = raidScaled(m, raidLevel);
     targets.push({ p, m, damage: m.hp * p.share });
@@ -384,6 +388,11 @@ export function buildLoadout(input: EngineInput): Loadout {
   const ammoPool = pool.filter((x) => x.s === 'ammo');
   const darts = pool.filter((x) => /dart$/i.test(x.n) && x.c === 'Thrown').sort((a, b) => b.b[6] - a.b[6]);
   const lists = { melee: shortlist(pool, 'melee'), ranged: shortlist(pool, 'ranged'), magic: shortlist(pool, 'magic') };
+  // On a task the Slayer helm's own bonuses say nothing of what it does: always tried (imbued first).
+  if (player.onTask) {
+    const helms = pool.filter((x) => SLAYER_HELM.test(x.n)).sort((a, b) => Number(/\(i\)/.test(b.n)) - Number(/\(i\)/.test(a.n)) || (b.df ?? 0) - (a.df ?? 0)).slice(0, 2);
+    for (const l of Object.values(lists)) l.set('head', [...new Set([...(l.get('head') ?? []), ...helms])]);
+  }
   /** The player holds the reference item (any form), wearable or not: a lesser pick is no step-down then. */
   const ownsRef = (ref: string) => held.some((it) => defaultFamily(it.n).startsWith(ref.toLowerCase()));
 
@@ -409,7 +418,7 @@ export function buildLoadout(input: EngineInput): Loadout {
     if (style === 'magic' && !isPowered(w)) {
       if (!canAutocast(w) && w.c !== 'Salamander') return null;
       spell = job?.cast ?? jobSpell(job, w, ts);
-      if (!spell) return null;
+      if (!spell || !castsBook(w, spell)) return null;
     }
     const base = { key: job?.cast ? `cast:${job.cast}` : style, style, weapon: w, spell, dart, ...(job?.cast ? { cast: job.cast } : {}), ...(job?.types ? { types: job.types } : {}) };
     let gear: Gear = { weapon: w.id };
@@ -655,13 +664,36 @@ export function buildLoadout(input: EngineInput): Loadout {
     if (!Number.isFinite(cur) || cur <= 0) return 0;
     const gear: Gear = { ...kit.gear, weapon: w.id };
     if (w.h2) delete gear.shield;
-    const d = specDrain({ gear, style: 0, spell: null, dart: null, stats: ctx.stats, prayer: ctx.prayers, boost: ctx.boosts.melee ?? null, onTask: false, avoidDefenceXp: ctx.avoidDefence }, t.m, idx.item, idx.rules);
+    const d = specDrain({ gear, style: 0, spell: null, dart: null, stats: ctx.stats, prayer: ctx.prayers, boost: ctx.boosts.melee ?? null, onTask: ctx.onTask, avoidDefenceXp: ctx.avoidDefence }, t.m, idx.item, idx.rules);
     if (!d) return 0;
     const m = applyDrain(t.m, d.expected);
     if (m === t.m) return 0;
     const after = dpsOnUncached(kit.gear, kit, { ...t, m }, ctx);
     if (!after) return 0;
     return (cur - t.damage / after.dps - (w.sp ?? 4) * TICK) / cur;
+  }
+
+  /** The worn gear brought up to a prayer bonus, by whatever costs the least damage for each point. */
+  function raisePrayer(kit: Kit, ts: Target[], goal: number): Gear {
+    let gear: Gear = { ...kit.gear };
+    const bonus = (g: Gear) => Object.values(g).reduce((n, id) => n + (idx.item(id)?.b[8] ?? 0), 0);
+    while (bonus(gear) < goal) {
+      const now = phaseCost(gear, kit, ts, ctx);
+      let best: { gear: Gear; per: number } | null = null;
+      for (const it of pool) {
+        const slot = slotOf(it);
+        if (!slot || slot === 'weapon' || (slot === 'ammo' && (needsAmmo(kit.weapon) || !it.b[8])) || fixedWorn[slot] != null || (slot === 'shield' && kit.weapon.h2)) continue;
+        const trial = { ...gear, [slot]: it.id };
+        const more = bonus(trial) - bonus(gear);
+        const cost = phaseCost(trial, kit, ts, ctx);
+        if (more <= 0 || !Number.isFinite(cost)) continue;
+        const per = (cost - now) / more;
+        if (!best || per < best.per) best = { gear: trial, per };
+      }
+      if (!best) break;
+      gear = best.gear;
+    }
+    return gear;
   }
 
   function buildOnce(main: Style, idle: Set<string>): Build | null {
@@ -673,7 +705,7 @@ export function buildLoadout(input: EngineInput): Loadout {
     const mainAllow = pats(mainJob.weapons);
     const wornKit = kitFor(main, mainTs.length ? mainTs : targets.filter((t) => usable({ style: main }, t.p)), (w) => !mainAllow.length || mainAllow.some((re) => re.test(w.n)), mainJob, fixedWorn);
     if (!wornKit) return null;
-    const worn: Gear = { ...wornKit.gear };
+    const worn: Gear = profile.minPrayerBonus ? raisePrayer(wornKit, mainTs, profile.minPrayerBonus) : { ...wornKit.gear };
     const notes: string[] = [];
     const extra: Build['extra'] = [];
 
@@ -683,7 +715,7 @@ export function buildLoadout(input: EngineInput): Loadout {
       const res = pats(slot.weapons);
       // A spec saved for a phase a CA limits: only a weapon of the styles left there.
       const only = slot.phase ? phaseStyles[slot.phase] : undefined;
-      const fits = (w: GearItem) => (!only?.length || only.some((s) => ofStyle(w, s))) && (!profile.auto || drainSaves(w, wornKit, targets[0]) >= SPEC_WORTH);
+      const fits = (w: GearItem) => (!only?.length || only.some((s) => ofStyle(w, s)));
       let it: GearItem | undefined;
       for (const re of res) {
         it = weapons.find((w) => re.test(w.n) && fits(w) && fam(w.id) !== fam(wornKit.weapon.id) && !specs.some((s) => fam(s.it.id) === fam(w.id)));
@@ -694,6 +726,12 @@ export function buildLoadout(input: EngineInput): Loadout {
         notes.push(slot.missing ?? `No ${pretty(slot.weapons[0])} for the spec`);
         if (slot.instead) extra.push(slot.instead);
       }
+    }
+    // An ammo slot the weapon doesn't use: arrows for a bow brought for its special, else a blessing.
+    if (worn.ammo == null && !needsAmmo(wornKit.weapon)) {
+      const bow = specs.find((s) => needsAmmo(s.it))?.it;
+      const ammo = bow ? ammoPool.filter((a) => ammoFits(bow, a)).sort((a, b) => b.b[6] - a.b[6])[0] : ammoPool.filter((a) => a.b[8] > 0).sort((a, b) => b.b[8] - a.b[8])[0];
+      if (ammo) worn.ammo = ammo.id;
     }
     if (plan.lightbearer && specs.length && fixedWorn.ring == null) {
       const lb = pool.find((x) => LIGHTBEARER.test(x.n));
@@ -926,7 +964,7 @@ export function buildLoadout(input: EngineInput): Loadout {
     delete off[slot];
     const without = phaseCost(off, wornKit, wornTargets, ctx);
     const pct = Number.isFinite(without) && wornCost > 0 ? (without / wornCost - 1) * 100 : 0;
-    if (slot === 'ammo') why.push({ pick: n, why: `ammo the ${wornKit.weapon.n} fires best here` });
+    if (slot === 'ammo') why.push({ pick: n, why: needsAmmo(wornKit.weapon) ? `ammo the ${wornKit.weapon.n} fires best here` : (idx.item(id)?.b[8] ?? 0) > 0 ? 'the slot is free: prayer bonus' : 'ammo for the spec weapon' });
     else if (slot === 'shield' && DRAGONFIRE_SHIELD.test(n)) why.push({ pick: n, why: `dragonfire protection, and ${pct > 0.05 ? `${pct.toFixed(1)}% faster than an empty hand` : 'free in the off-hand'}` });
     else why.push({ pick: n, why: pct > 0.05 ? `${slot}: ${pct.toFixed(1)}% slower without it` : `${slot}: no damage to gain here, the sturdiest piece you own` });
   }
@@ -950,7 +988,7 @@ export function buildLoadout(input: EngineInput): Loadout {
   const usedJobs = new Set(chosen.phases.map((p) => p.job));
   const spells = carriedKits.filter((k) => k.spell).map((k) => ({ spell: k.spell!, staff: k.weapon.n }));
   const ruleSpell = profile.rules.find((r) => r.kind === 'spell');
-  const books = new Set(spells.map((s) => spellByName(s.spell)?.book ?? 'standard'));
+  const books = new Set<Book>(spells.map((s) => spellByName(s.spell)?.book ?? 'standard'));
   const runes = new Map<string, number>();
   for (const s of spells) {
     const cost = SPELL_RUNES[s.spell.toLowerCase()];
@@ -958,20 +996,148 @@ export function buildLoadout(input: EngineInput): Loadout {
     const free = new Set(staffRunes(s.staff));
     for (const [r, n] of Object.entries(cost)) if (!free.has(r as never) && n) runes.set(r, Math.max(runes.get(r) ?? 0, n));
   }
-  // A thrall: free damage beside your own for two slots, when no spell you cast needs another book.
-  const thrall = profile.auto && !spells.length && !NO_THRALLS.test(targets[0]?.m.n ?? '') && chosen.time >= THRALL_WORTH ? THRALLS.find((x) => lv.magic >= x.level) : undefined;
-  const deadBook = thrall ? held.find((it) => /^book of the dead$/i.test(it.n)) : undefined;
-  if (thrall && deadBook) {
-    for (const [r, n] of Object.entries(thrall.runes)) runes.set(r, n);
-    books.clear();
-    books.add('arceuus');
-    if (!Object.values(worn).includes(deadBook.id)) inventory.push({ id: deadBook.id, name: deadBook.n, kind: 'switch' });
-    why.push({ pick: deadBook.n, why: `for ${thrall.spell}: a thrall that always hits, beside your own damage` });
+  // Demonbane is cast under Mark of Darkness: its runes come too.
+  const mark = spells.some((s) => /demonbane$/i.test(s.spell)) && lv.magic >= 59;
+  if (mark) for (const [r, n] of Object.entries(SPELL_RUNES['mark of darkness'])) if (n) runes.set(r, Math.max(runes.get(r) ?? 0, n));
+  const heldSup = player.supplies ?? null;
+  // The spell the fight is done with, minions, running, a contract's rules: lib/loadout/fights.
+  const facts = factsOf(targets[0]?.m.n ?? '', variant?.key);
+  const cons = { ...(player.constraints ?? {}), ...(facts.noConsumables ? { noFood: true, noPrayerPots: true } : {}) };
+  const supNamed = (re: RegExp) => heldSup?.find((x) => re.test(x.name)) ?? null;
+  const gearNamed = (re: RegExp) => pool.find((x) => re.test(x.n)) ?? null;
+  const pouchKinds = supNamed(/^divine rune pouch/i) || !heldSup ? 4 : 3;
+  const combos = ['aether', 'smoke', 'lava', 'steam', 'dust', 'mist', 'mud'].filter((c) => supNamed(new RegExp(`^${c} rune$`, 'i')));
+
+  // One kind of kill with a known cost: how you heal, which spells and spec come along and how the
+  // slots are shared are picked together (lib/loadout/upkeep). A raid's plan stays its profile's.
+  const use = !targets[0] || cons.noSupplies || !Number.isFinite(chosen.time) ? null : profile.auto ? supplyUseOf(targets[0].m, chosen.time, lv.prayer) : (facts.use ?? USE[targets[0].m.n.toLowerCase()] ?? null);
+  const BOOST_KIND = { melee: 'combat', ranged: 'ranging', magic: 'magic-boost' } as const;
+  /** What the shared slots replace in a reviewed plan. */
+  const SHARED = new Set<SupplyLine['kind']>(['food', 'karambwan', 'brew', 'restore', 'prayer', 'boost', BOOST_KIND[wornKit.style]]);
+  const fixed: SupplyLine[] = use ? [...plan.supplies.filter((l) => !SHARED.has(l.kind) && !l.reserve), ...(cons.noFood ? [] : (facts.extra ?? [])), ...(cons.moreSupplies ?? [])] : [];
+  let upkeep: UpkeepPlan | null = null;
+  // The spell the fight is done with, cast by hand beside the worn weapon.
+  const byHand = !spells.length ? facts.cast?.spells.find((x) => lv.magic >= x.level) : undefined;
+  if (byHand && facts.cast) {
+    for (const [r, n] of Object.entries(byHand.runes)) runes.set(r, n);
+    books.add(facts.cast.book);
+    notes.push(`${byHand.spell}: ${facts.cast.why}`);
   }
-  const runePouch = runes.size ? [...runes].map(([rune, perCast]) => ({ rune: rune[0].toUpperCase() + rune.slice(1), perCast })) : null;
+  if (use) {
+    // What the fight can't go without, when owned.
+    const brings: { id: number; name: string; why: string; spent?: true; count?: number }[] = [];
+    for (const b of facts.bring ?? []) {
+      const have = [...Object.values(worn), ...packed.map((p) => p.id), ...(player.keep?.packed ?? [])].map(nameOf).concat(brings.map((x) => x.name));
+      if (b.unless && have.some((n) => new RegExp(b.unless!, 'i').test(n))) continue;
+      if (b.missing && heldSup && !b.items.some((p) => supNamed(new RegExp(p, 'i')) ?? gearNamed(new RegExp(p, 'i')))) notes.push(b.missing);
+      for (const pat of b.items) {
+        const re = new RegExp(pat, 'i');
+        const it = gearNamed(re) ?? supNamed(re);
+        if (!it) continue;
+        brings.push({ id: it.id, name: 'n' in it ? it.n : it.name, why: b.why, ...(b.spent ? { spent: true as const } : {}), ...(b.count ? { count: Math.min(b.count, 'q' in it ? it.q : 1) } : {}) });
+        break;
+      }
+    }
+    const tele = TELEPORTS.map((t) => supNamed(new RegExp(t, 'i')) ?? gearNamed(new RegExp(t, 'i'))).find((x) => !!x && !Object.values(worn).includes(x.id));
+    if (tele && !fixed.some((l) => l.kind === 'teleport-zulrah')) brings.push({ id: tele.id, name: 'n' in tele ? tele.n : tele.name, why: 'a way out', spent: true });
+    for (const b of brings) {
+      if (inventory.some((x) => x?.id === b.id)) continue;
+      for (let i = 0; i < Math.min(b.count ?? 1, INV - inventory.length); i++) inventory.push({ id: b.id, name: b.name, kind: idx.item(b.id) ? 'switch' : 'supply' });
+      why.push({ pick: b.name, why: b.why });
+    }
+
+    const learner = preset === 'learner';
+    const has = (kind: SupplyLine['kind']) => pickSupplies(kind, INV, heldSup, new Map()).length;
+    const damage = targets.reduce((n, t) => n + t.damage, 0);
+    // The spec bar goes to one weapon: a drain, a hard hit or a heal. A reviewed fight has its own.
+    const options: SpecOption[] = [];
+    if (profile.auto && !learner && !cons.noSpec) {
+      const t = targets[0];
+      const dps = damage / chosen.time;
+      for (const w of weapons) {
+        const carried = w.id === worn.weapon || packed.some((p) => p.id === w.id);
+        const drain = carried ? 0 : drainSaves(w, wornKit, t);
+        if (drain >= SPEC_WORTH) options.push({ id: w.id, name: w.n, why: 'spec: a Defence drain first', cost: 50, saves: drain * chosen.time, heals: 0, prayer: 0, once: true });
+        if ((t.m.a ?? []).includes('flying') && !/blowpipe/i.test(w.n)) continue;
+        const gear: Gear = { ...worn, weapon: w.id };
+        if (w.h2) delete gear.shield;
+        const style = ofStyle(w, 'ranged') ? 'ranged' : 'melee';
+        const hit = specHit({ gear, style: 0, spell: null, dart: darts[0]?.id ?? null, stats: ctx.stats, prayer: ctx.prayers, boost: style === wornKit.style ? (ctx.boosts[style] ?? null) : null, onTask: ctx.onTask, avoidDefenceXp: ctx.avoidDefence }, t.m, idx.item, idx.rules);
+        if (!hit || (style === 'ranged' && !darts.length)) continue;
+        options.push({ id: w.id, name: w.n, why: hit.heals ? 'spec: heals you as it hits' : 'spec: a big hit whenever the bar allows', cost: hit.cost, saves: hit.damage / dps - (w.sp ?? 4) * TICK, heals: hit.heals, prayer: hit.prayer, carried });
+      }
+    }
+    const minions = (facts.minions ?? []).map((n) => idx.monster(n)).filter((m): m is Monster => !!m);
+    const guthans = learner || minions.some((m) => (m.a ?? []).includes('flying')) ? [] : GUTHANS.map(([slot, re]) => pool.find((x) => slotOf(x) === slot && re.test(x.n))).filter((x): x is GearItem => !!x);
+    const staff = ANCIENT_STAVES.map((re) => weapons.find((w) => re.test(w.n) && canAutocast(w))).find((w) => !!w);
+    const book = held.find((it) => /^book of the dead$/i.test(it.n));
+    const peaches = supNamed(/^bones to peaches/i);
+    const named = (it: GearItem) => ({ id: it.id, name: it.n });
+    const energyForm = SUPPLY_FORMS.energy.findIndex((f) => (heldSup ? heldSup.some((x) => f.match.test(x.name)) : true));
+    const ownRunes = Object.fromEntries(runes);
+    const fixedSlots = fixed.reduce((n, l) => n + l.count, 0);
+    const freed = brings.filter((b) => b.spent).length;
+    upkeep = planUpkeep({
+      seconds: chosen.time,
+      hp: damage,
+      use,
+      facts,
+      minionHp: minions.reduce((n, m) => n + m.hp, 0),
+      hitTaken: hitPastPrayer(targets[0].m),
+      ownSpecSaves: !profile.auto && specs.length ? OWN_SPEC_SAVES : 0,
+      levels: { magic: lv.magic, prayer: lv.prayer, agility: lv.agility ?? 70 },
+      locked: ((): Book | null => {
+        const rule = profile.rules.find((r) => r.kind === 'spellbook' || r.kind === 'spell');
+        return rule && 'book' in rule ? rule.book : ([...books][0] ?? null);
+      })(),
+      runes: ownRunes,
+      bag: {
+        book: book ? named(book) : null,
+        ancientStaff: staff ? named(staff) : null,
+        guthans: guthans.length === GUTHANS.length ? guthans.map(named) : null,
+        peaches: peaches ? { id: peaches.id, name: peaches.name } : null,
+        specs: options,
+        pouch: pouchKinds,
+        combos,
+        energy: energyForm < 0 ? null : { slots: has('energy'), ...([{ dose: 40, stamina: 240 }, { dose: 20, stamina: 120 }, { dose: 40, stamina: 0 }, { dose: 20, stamina: 0 }][energyForm]) },
+        max: { boost: has(BOOST_KIND[wornKit.style]), restore: cons.noPrayerPots ? 0 : has('restore'), brew: cons.noFood ? 0 : has('brew'), food: cons.noFood ? 0 : has('food') },
+        endlessBoost: wornKit.style === 'magic' && !!supNamed(/^(saturated|imbued) heart$/i),
+      },
+      slots: INV - inventory.length - fixedSlots - (runes.size ? 1 : 0) - Math.max(0, KEEP_FREE - freed),
+      minFood: learner ? 4 : 2,
+      foodFactor: learner ? 1.5 : 1,
+    });
+    for (const it of upkeep.items) {
+      why.push({ pick: it.name, why: it.why });
+      if (it.kind === 'spec') chosen.specs.push({ it: idx.item(it.id)!, why: it.why });
+      if (!inventory.some((x) => x?.id === it.id) && !Object.values(worn).includes(it.id)) inventory.push({ id: it.id, name: it.name, kind: it.kind });
+    }
+    notes.push(...upkeep.notes);
+    notes.push(...(facts.notes ?? []));
+    if (facts.noConsumables) notes.push('Food and prayer potions do nothing on this contract: the free slots stay empty');
+    if (profile.minPrayerBonus) {
+      const got = Object.values(worn).reduce((n, id) => n + (idx.item(id)?.b[8] ?? 0), 0);
+      if (got < profile.minPrayerBonus) notes.push(`Prayer bonus ${got}: your damage grows with it up to ${profile.minPrayerBonus} here`);
+    }
+    if (facts.noThralls && book) notes.push(`No thrall: ${facts.noThralls}`);
+    if ((facts.run || facts.energyDrain) && !upkeep.counts.energy && !upkeep.casts.includes('Vile Vigour')) notes.push('A lot of running: a stamina potion or Vile Vigour helps, and you have neither');
+    if (upkeep.book !== 'standard' && !books.size) books.add(upkeep.book);
+  }
+  // A raid's run energy: a potion, or Vile Vigour out of the pouch when there is none.
+  const casts = [...(mark ? ['Mark of Darkness'] : []), ...(byHand ? [byHand.spell] : []), ...(upkeep?.casts ?? [])];
+  if (!use && plan.supplies.some((l) => l.kind === 'energy') && !cons.noSupplies && heldSup && !pickSupplies('energy', 1, heldSup, new Map()).length && lv.magic >= VIGOUR.level && [...books].every((b) => b === 'arceuus')) {
+    casts.push('Vile Vigour');
+    for (const [r, n] of Object.entries(VIGOUR.runes)) runes.set(r, Math.max(runes.get(r) ?? 0, n));
+    books.add('arceuus');
+    notes.push('Run energy: no stamina potion in your bank, so Vile Vigour turns prayer points into it');
+  }
+  const stacks = upkeep ? [...upkeep.pouch, ...upkeep.loose.map((rune) => ({ rune, perCast: 1 }))] : runeStacks(Object.fromEntries(runes), []);
+  const capital = (r: string) => r[0].toUpperCase() + r.slice(1);
+  const runePouch = stacks.length ? stacks.slice(0, upkeep ? pouchKinds : undefined).map(({ rune, perCast }) => ({ rune: capital(rune), perCast })) : null;
   if (runePouch) {
     inventory.push({ id: null, name: 'Rune pouch', kind: 'pouch' });
-    why.push({ pick: 'Rune pouch', why: `${runePouch.map((r) => r.rune).join(', ')} runes for ${[...new Set([...spells.map((s) => s.spell), ...(thrall && deadBook ? [thrall.spell] : [])])].join(', ')}` });
+    why.push({ pick: 'Rune pouch', why: `${runePouch.map((r) => r.rune).join(', ')} runes for ${[...new Set([...spells.map((x) => x.spell), ...casts])].join(', ')}` });
+    for (const rune of upkeep?.loose ?? []) inventory.push({ id: supNamed(new RegExp(`^${rune} rune$`, 'i'))?.id ?? null, name: `${capital(rune)} rune`, kind: 'supply' });
   }
   const bookRule = profile.rules.find((r) => r.kind === 'spellbook');
   const spellbook = (bookRule?.kind === 'spellbook' ? bookRule.book : ruleSpell?.kind === 'spell' ? ruleSpell.book : [...books][0]) ?? 'standard';
@@ -982,13 +1148,11 @@ export function buildLoadout(input: EngineInput): Loadout {
   const venomRule = profile.rules.find((r) => r.kind === 'antivenom');
   const venomCovered = venomRule?.kind === 'antivenom' && wearsAny(venomRule.coveredBy);
   if (venomCovered) why.push({ pick: 'No anti-venom', why: 'the helm you wear blocks venom' });
-  const heldSup = player.supplies ?? null;
   if (!heldSup) warnings.push('Supplies not known: the best form of each is assumed');
   const used = new Map<number, number>();
   let healing = 0;
   const picked = new Map<string, number>();
   const room = () => INV - inventory.length;
-  const BOOST_KIND = { melee: 'combat', ranged: 'ranging', magic: 'magic-boost' } as const;
   const addLine = (want: SupplyLine['kind'], count: number) => {
     const kind = want === 'boost' ? BOOST_KIND[wornKit.style] : want;
     const n = Math.min(count, room());
@@ -1004,16 +1168,15 @@ export function buildLoadout(input: EngineInput): Loadout {
     return got.length;
   };
   // A CA's limits on the plan: lines dropped, room for raid supplies dropped, extra lines added.
-  const cons = player.constraints ?? {};
   const FOODS = new Set(['food', 'karambwan', 'brew']);
   const PRAYERS = new Set(['prayer', 'restore']);
   // Bringing your own instead of the raid's: the kept room becomes a third restores, the rest food.
   const kept = cons.ownSupplies ? plan.supplies.filter((l) => l.reserve).reduce((n, l) => n + l.count, 0) : 0;
   const lines: SupplyLine[] = [
-    ...plan.supplies.filter((l) => !l.fill),
+    ...(use ? fixed.filter((l) => !(cons.moreSupplies ?? []).includes(l)) : plan.supplies.filter((l) => !l.fill && !(l.kind === 'energy' && casts.includes('Vile Vigour')))),
     ...(kept ? [{ kind: 'restore' as const, count: Math.floor(kept / 3) }] : []),
     ...(cons.moreSupplies ?? []).map((m): SupplyLine => ({ kind: m.kind, count: m.count })),
-    ...chosen.extra.map((m): SupplyLine => ({ kind: m.kind, count: m.count })),
+    ...(use ? [] : chosen.extra).map((m): SupplyLine => ({ kind: m.kind, count: m.count })),
     ...plan.supplies.filter((l) => l.fill).map((l) => (kept ? { ...l, count: l.count + kept - Math.floor(kept / 3) } : l)),
   ].filter((l) => (l.reserve ? !cons.ownSupplies : !cons.noSupplies && !(cons.noFood && FOODS.has(l.kind)) && !(cons.noPrayerPots && PRAYERS.has(l.kind))));
   for (const line of lines.filter((l) => !l.fill && !l.reserve)) {
@@ -1027,24 +1190,9 @@ export function buildLoadout(input: EngineInput): Loadout {
     if (n) why.push({ pick: `${n} free slots`, why: `${SUPPLY_LABEL[line.kind]} picked up inside` });
   }
   let tripKills: number | null = null;
-  if (profile.auto && targets[0] && !cons.noSupplies) {
-    // Any monster without a reviewed plan: the room left is shared so food, prayer and boost run out together.
-    const use = supplyUseOf(targets[0].m, chosen.time, lv.prayer);
-    const has = (kind: SupplyLine['kind']) => (heldSup ? pickSupplies(kind === 'boost' ? BOOST_KIND[wornKit.style] : kind, INV, heldSup, new Map(used)).length : INV);
-    const boost = BOOST_KIND[wornKit.style];
-    const heart = heldSup?.some((s) => /^(saturated|imbued) heart$/i.test(s.name)) ?? false;
-    const brews = use.brew && !cons.noFood ? has('brew') : 0;
-    const learner = preset === 'learner';
-    // No brews owned: the same healing in food.
-    const food = (use.food + (use.brew && !brews ? use.brew * BREW_AS_FOOD : 0)) * (learner ? 1.5 : 1);
-    const { counts, kills } = shareSlots(Math.max(0, room() - KEEP_FREE), [
-      { kind: 'boost', perKill: heart && boost === 'magic-boost' ? 0 : 3600 / use.kph / BOOST_SECONDS, min: 1, max: Math.min(MORE_BOOSTS, has('boost')) },
-      { kind: 'restore', perKill: use.prayer, min: use.prayer > 0 ? 1 : 0, max: cons.noPrayerPots ? 0 : has('restore') },
-      { kind: 'brew', perKill: use.brew ?? 0, min: 0, max: brews },
-      { kind: 'food', perKill: food, min: learner ? 4 : 2, max: cons.noFood ? 0 : has('food') },
-    ], (use.kph * TRIP_SECONDS) / 3600);
-    for (const kind of ['boost', 'restore', 'brew', 'food'] as const) if (counts[kind]) addLine(kind, counts[kind]);
-    tripKills = Number.isFinite(kills) ? Math.max(1, Math.floor(kills)) : null;
+  if (upkeep) {
+    for (const kind of ['boost', 'energy', 'restore', 'brew', 'food'] as const) if (upkeep.counts[kind]) addLine(kind, upkeep.counts[kind]);
+    tripKills = !facts.noConsumables && Number.isFinite(upkeep.kills) ? Math.max(1, Math.floor(upkeep.kills)) : null;
   } else for (const line of lines.filter((l) => l.fill)) addLine(line.kind, line.count);
   while (inventory.length < INV) inventory.push(null);
   if (inventory.length > INV) unmet.push({ code: 'budget', message: `The inventory needs ${inventory.length} slots` });
@@ -1111,6 +1259,7 @@ export function buildLoadout(input: EngineInput): Loadout {
     specs: chosen.specs.map((s) => ({ id: s.it.id, name: s.it.n, ...(s.stepDown ? { stepDown: s.stepDown } : {}) })),
     inventory: inventory.slice(0, INV),
     runePouch,
+    casts,
     spells: [...new Set(spells.map((s) => s.spell))],
     spellbook,
     quiverAmmo,

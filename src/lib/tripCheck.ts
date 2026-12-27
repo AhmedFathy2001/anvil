@@ -170,7 +170,7 @@ export const specRank = (name: string): number => {
 export const RUNE = { air: 556, water: 555, earth: 557, fire: 554, mind: 558, body: 559, death: 560, nature: 561, chaos: 562, law: 563, cosmic: 564, blood: 565, soul: 566, astral: 9075, wrath: 21880 } as const;
 type Rune = keyof typeof RUNE;
 /** Combination runes (and Sunfire) count as each rune they stand for. */
-const COMBO: Record<number, Rune[]> = { 4694: ['water', 'fire'], 4695: ['air', 'water'], 4696: ['air', 'earth'], 4697: ['air', 'fire'], 4698: ['water', 'earth'], 4699: ['earth', 'fire'], 28929: ['fire'] };
+const COMBO: Record<number, Rune[]> = { 4694: ['water', 'fire'], 4695: ['air', 'water'], 4696: ['air', 'earth'], 4697: ['air', 'fire'], 4698: ['water', 'earth'], 4699: ['earth', 'fire'], 28929: ['fire'], 30843: ['cosmic', 'soul'] };
 const RUNE_NAME: Record<Rune, string> = Object.fromEntries(Object.keys(RUNE).map((k) => [k, `${k[0].toUpperCase()}${k.slice(1)}`])) as Record<Rune, string>;
 
 /** What each spell a setup casts takes (the OSRS Wiki's rune costs). Spells not here aren't rune-checked. */
@@ -203,6 +203,10 @@ export const SPELL_RUNES: Record<string, Partial<Record<Rune, number>>> = {
   'resurrect greater ghost': { fire: 10, blood: 5, cosmic: 1 },
   'resurrect greater skeleton': { fire: 10, blood: 5, cosmic: 1 },
   'resurrect greater zombie': { fire: 10, blood: 5, cosmic: 1 },
+  'resurrect superior ghost': { earth: 10, death: 5, cosmic: 1 },
+  'resurrect lesser ghost': { air: 10, mind: 5, cosmic: 1 },
+  'vile vigour': { air: 3, soul: 1 },
+  'shadow rush': { air: 1, chaos: 2, death: 2, soul: 1 },
   'mark of darkness': { cosmic: 1, soul: 1 },
   'demonic offering': { soul: 1, wrath: 1 },
   'sinister offering': { blood: 1, wrath: 1 },

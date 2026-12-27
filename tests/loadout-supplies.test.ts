@@ -6,7 +6,8 @@ import { profileFor } from '../src/lib/loadout/profiles/index.ts';
 import { shareSlots } from '../src/lib/loadout/supplyUse.ts';
 import { idOf, idx, maxPlayer, midPlayer } from './fixtures/loadoutBanks.ts';
 
-const withBook = () => ({ ...maxPlayer(), owned: [...maxPlayer().owned, idOf('Book of the dead')] });
+// Staminas too: without them Vile Vigour turns restores into run energy, and the guides' counts assume potions.
+const withBook = () => ({ ...maxPlayer(), owned: [...maxPlayer().owned, idOf('Book of the dead')], supplies: [...maxPlayer().supplies!, { id: 12625, name: 'Stamina potion(4)', q: 50 }] });
 const pack = (name: string, player = withBook(), preset: 'learner' | 'experienced' = 'experienced') => {
   const m = idx.monsters.find((x) => x.n === name)!;
   const l = buildLoadout({ profile: profileFor(`m:${m.v ? `${m.n}#${m.v}` : m.n}`, idx)!, preset, player, idx });

@@ -39,12 +39,18 @@ export function incomingPerSecond(m: Monster): number | null {
   return mean / (m.atk.sp * 0.6);
 }
 
+/** The mean of a hit that gets past the prayer up (its second hardest style); 0 when prayer blocks all it does. */
+export function hitPastPrayer(m: Monster): number {
+  const hits = [...everyday(m).values()].sort((a, b) => b - a);
+  return (hits[1] ?? 0) / 2;
+}
+
 export const monsterKey = (m: Pick<Monster, 'n' | 'v'>) => (m.v ? `${m.n}#${m.v}` : m.n);
 
 export function autoProfile(m: Monster, key = monsterKey(m)): BossProfile {
   const allowed: Style[] = OUT_OF_REACH.test(m.n) ? ['ranged', 'magic'] : ['melee', 'ranged', 'magic'];
   const fire = !!m.atk && (m.atk.st.includes('dragonfire') || m.atk.mh.some(([, l]) => l.startsWith('dragonfire')));
-  // Boosts, prayer and food are shared out by what a kill costs (lib/loadout/supplyUse).
+  // Boosts, prayer, food, the spec weapon and the spellbook are lib/loadout/upkeep's.
   const supplies: SupplyLine[] = [
     ...(fire ? [{ kind: 'antifire' as const, count: 1 }] : []),
     ...(m.psn === 'venom' ? [{ kind: 'antivenom' as const, count: 1 }] : m.psn === 'poison' ? [{ kind: 'antipoison' as const, count: 1 }] : []),
@@ -61,12 +67,11 @@ export function autoProfile(m: Monster, key = monsterKey(m)): BossProfile {
       ...(fire ? [{ kind: 'antifire' as const, level: 'any' as const, shield: 'optional' as const }] : []),
       ...(m.psn === 'venom' ? [{ kind: 'antivenom' as const, coveredBy: ['^serpentine helm', '^tanzanite helm', '^magma helm'] }] : []),
     ],
-    specs: [{ weapons: ['^elder maul', '^dragon warhammer', '^bandos godsword', '^emberlight', '^arclight', '^darklight'], why: 'spec: a Defence drain first', quiet: true }],
     boosts: { melee: 'super_combat', ranged: 'ranging', magic: 'magic' },
     presets: {
       learner: { switchBudget: 1, specs: 0, supplies },
-      experienced: { switchBudget: 2, specs: 1, supplies },
-      max: { switchBudget: 2, specs: 1, supplies },
+      experienced: { switchBudget: 2, specs: 0, supplies },
+      max: { switchBudget: 2, specs: 0, supplies },
     },
   };
 }

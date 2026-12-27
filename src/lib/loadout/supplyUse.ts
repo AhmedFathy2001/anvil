@@ -23,6 +23,7 @@ export const USE: Record<string, SupplyUse> = {
   'adamant dragon': u(60, 1.67, 0.25),
   'alchemical hydra': u(25, 2.08, 0.83),
   amoxliatl: u(40, 0.5, 0.3),
+  araxxor: u(43, 1.08, 0.5),
   artio: u(52, 1.38, 0.23),
   'basilisk knight': u(85, 0.59, 0.16),
   callisto: u(25, 8.4, 0.24),
@@ -34,7 +35,10 @@ export const USE: Record<string, SupplyUse> = {
   'corporeal beast': u(10, 5, 0),
   'crazy archaeologist': u(27, 3.7, 0.15),
   'demonic gorilla': u(70, 0.01, 0.23),
+  // Delves 1 to 8 are one kill here.
+  'doom of mokhaiotl': u(6, 4, 4, 4),
   drake: u(90, 0, 0.16),
+  'duke sucellus': u(34, 1.5, 0.4),
   'frost dragon': u(143, 0, 0.11),
   'general graardor': u(27, 2.78, 0.56, 0.56),
   'giant mole': u(85, 0, 0.24),
@@ -42,11 +46,14 @@ export const USE: Record<string, SupplyUse> = {
   "k'ril tsutsaroth": u(26, 0.96, 0.46),
   'king black dragon': u(30, 3, 0.5),
   kraken: u(60, 0.57, 0),
-  "kree'arra": u(27, 2, 0.53, 0.47),
+  // Its guide heals off the bodyguards (about 53 hitpoints): put back as food, lib/loadout/upkeep takes it off.
+  "kree'arra": u(27, 3.2, 0.53, 0.47),
   'lizardman shaman': u(160, 0.02, 0.07),
   'mad angel': u(40, 1, 0.5),
   'maggot king': u(25, 2, 0.5),
   'mithril dragon': u(45, 2.22, 0.33),
+  // In a team of about four.
+  nex: u(10, 0.25, 2.6, 3),
   'phantom muspah': u(25, 3, 1),
   'rune dragon': u(50, 2, 0.3),
   sarachnis: u(30, 3, 0.5),
@@ -54,14 +61,19 @@ export const USE: Record<string, SupplyUse> = {
   scurrius: u(40, 0.25, 0.25),
   spindel: u(60, 1.33, 0.35),
   'the hueycoatl': u(7, 2, 3.75),
+  'the leviathan': u(24, 4.17, 0.67),
+  'the whisperer': u(20, 1, 1.4),
   'thermonuclear smoke devil': u(80, 0, 0.24),
   'tormented demon': u(55, 0, 0.29),
   vardorvis: u(32, 4.69, 0.5),
   venenatis: u(26, 2.69, 0.58),
+  vorkath: u(30, 3.33, 0.5),
   wyrm: u(150, 0, 0.09),
+  yama: u(10, 5, 2.75),
+  zulrah: u(20, 3, 0.5),
 };
 
-const FOOD_HEALS = 20;
+export const FOOD_HEALS = 20;
 /**
  * The rough hits a second (profiles/auto) come out about twice what the listed fights cost, whose
  * players dodge and heal; the prayer drain about half, theirs being on before and between kills.
@@ -71,7 +83,7 @@ const BETWEEN_KILLS = 2;
 /** Prayer points a second: a protection prayer (12) and a top damage prayer (24) over 60 + 2 x a bonus of 20. */
 const DRAIN = 36 / (60 + 2 * 20) / 0.6;
 /** Points a 4-dose potion gives back: 4 x (7 + a quarter of the level). */
-const potionPoints = (prayer: number) => 4 * (7 + Math.floor(prayer / 4));
+export const potionPoints = (prayer: number) => 4 * (7 + Math.floor(prayer / 4));
 
 export function estimateUse(m: Monster, seconds: number, prayerLevel: number): SupplyUse {
   const t = Number.isFinite(seconds) ? seconds : 60;

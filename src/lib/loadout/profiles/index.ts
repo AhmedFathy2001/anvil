@@ -29,6 +29,12 @@ export const PROFILES: Record<string, BossProfile> = {
 /** "m:<monster key>" → the monster's name, lowercased. */
 const monsterName = (key: string) => key.slice(2).split('#')[0].trim().toLowerCase();
 
+/** The versions of a fight the card offers: the ones with the same monsters (Yama's contracts). A raid's modes come with its Combat Achievements. */
+export const fightVariants = (key: string): { key: string; label: string }[] => {
+  const vs = profileFor(key)?.variants ?? [];
+  return vs.some((v) => Object.keys(v.monsters).length) ? [] : vs.map(({ key: k, label }) => ({ key: k, label }));
+};
+
 /** The reviewed profile for a trip, else (with the gear data) one worked out for any monster picked by hand. */
 export const profileFor = (key: string, idx?: Pick<GearIndex, 'monster'>): BossProfile | null => {
   if (PROFILES[key]) return PROFILES[key];

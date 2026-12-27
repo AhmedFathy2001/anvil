@@ -5,7 +5,7 @@
 //
 // PURE and import-free (types aside). Facts from the OSRS Wiki's monster pages, in our own words;
 // what the wiki leaves unclear is left out rather than guessed (the Tormented Demon's shield, Doom's
-// shield, Yama's magic defence by the player's style).
+// shield).
 
 import type { AttackType } from './tables';
 

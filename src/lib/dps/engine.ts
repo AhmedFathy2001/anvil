@@ -191,6 +191,13 @@ export function hitChance(attackRoll: number, defenceRoll: number): number {
  * Average damage of one ACCURATE hit with max hit `m`: the roll is uniform 0..m, and an accurate
  * roll of 0 deals 1 instead, so the mean is m/2 + 1/(m+1) (the wiki's "Damage per second" pages).
  */
+/** The mean of the highest of `n` damage rolls, each 0 to `m`. */
+export function bestOfRolls(m: number, n: number): number {
+  let below = 0;
+  for (let k = 1; k <= m; k++) below += (k / (m + 1)) ** n;
+  return m - below;
+}
+
 export function avgAccurateHit(m: number): number {
   return m > 0 ? m / 2 + 1 / (m + 1) : 0;
 }
@@ -292,6 +299,8 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
   let defenceRoll = 0;
   let hits = [1]; // damage fractions per attack (scythe: several)
   let fang: { stab: boolean; toa: boolean } | null = null;
+  /** Damage rolls an attack keeps the best of (the Obligator's thrust). */
+  let rolls = 1;
 
   // Custom effect rules (lib/dps/effects), applied after each style's built-in effects.
   const applyRules = () => {
@@ -378,6 +387,16 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
       const size = monster.sz ?? 1;
       hits = size >= 3 ? [1, 0.5, 0.25] : size === 2 ? [1, 0.5] : [1];
       if (hits.length > 1) effects.push(`Scythe of vitur: ${hits.length} hits on a size-${size} target`);
+    }
+    if (/^obligator/i.test(wn)) {
+      if (style.name === 'Smash') speed = 3;
+      else {
+        // Charged thrust: the best of two rolls, one more for each of stab and slash defended better than crush.
+        rolls = 2 + Number(monster.d[0] > monster.d[2]) + Number(monster.d[1] > monster.d[2]);
+        const tiles = Math.min(3, monster.sz ?? 1);
+        hits = [1 + 0.2 * (tiles - 1)];
+        effects.push(`Obligator thrust: the best of ${rolls} damage rolls${tiles > 1 ? `, +${20 * (tiles - 1)}% on a size-${monster.sz} target` : ''}`);
+      }
     }
     if (/^osmumten's fang/i.test(wn)) {
       fang = { stab: style.type === 'stab', toa: inToa };
@@ -595,6 +614,7 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     return finish(p * ((lo + (maxHit - lo)) / 2), p);
   }
   const p = hitChance(attackRoll, defenceRoll);
+  if (rolls > 1) return finish(p * hits[0] * bestOfRolls(maxHit, rolls));
   return finish(hits.reduce((acc, frac) => acc + p * avgAccurateHit(floor(maxHit * frac)), 0));
 
   function finish(avgPerAttack: number, accuracy?: number): DpsResult {

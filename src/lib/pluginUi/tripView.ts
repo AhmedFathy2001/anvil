@@ -36,9 +36,10 @@ import { ownStats, setupResult, withSlot } from '@/lib/gearNow';
 import { calcSourceLine, contentForRegion, contentFromKey, TRIP_CONTENT, type TripContent } from '@/lib/tripContent';
 import { tripRegions } from '@/lib/guideAreas';
 import { clanSharedSetups, createTripSetup, forgetOwnTripSetup, listOwnSetups, saveOwnTripSetup, type ClanSetup, type SavedSetup } from '@/lib/tripSetups';
-import { avoidDefXpFor, clanPickId, cleanRaidLevel, isClanPick, RAID_LEVELS, raidLevelFor, saveAvoidDefXp, saveRaidLevel, saveTripCa, saveTripPlan, saveTripSetupPick, tripCaFor, tripPlanFor, tripSetupPickFor, type SetupPick } from '@/lib/tripRaidLevel';
+import { avoidDefXpFor, clanPickId, cleanRaidLevel, fightPickFor, saveFightPick, type FightPick, isClanPick, RAID_LEVELS, raidLevelFor, saveAvoidDefXp, saveRaidLevel, saveTripCa, saveTripPlan, saveTripSetupPick, tripCaFor, tripPlanFor, tripSetupPickFor, type SetupPick } from '@/lib/tripRaidLevel';
 import { casFor, type CaOption } from '@/lib/loadout/caRules';
 import { cleanPlan, hasProfile, loadoutFor, PLAN_PRESETS, withPlan, type TripPlan } from '@/lib/tripLoadout';
+import { fightVariants } from '@/lib/loadout/profiles';
 import type { Preset } from '@/lib/loadout/types';
 import { canonicalKey, ownAlias, targetWhy, type Target } from '@/lib/tripTarget';
 import { clearTarget, currentTarget, lockTarget, ownTripKeys, pickTarget, unlockTarget } from '@/lib/tripTargetStore';
@@ -270,6 +271,8 @@ interface Resolved {
   /** The setup as the game lays it out (lib/tripLayout), and the names its tips use. */
   layout?: TripLayout | null;
   names?: Record<number, string>;
+  /** Whether it was built for a Slayer task; null when it can't be one. */
+  task?: { on: boolean } | null;
   /** The monsters it was checked against (for an adjusted setup's DPS). */
   monsters?: Monster[];
   /** The loadout engine's plan (a trip with a boss profile, no own or guide setup). */
@@ -456,6 +459,8 @@ async function resolveCheck(c: {
   ca: number | null;
   /** "Avoid Defence XP" on the card: the engine never picks a style that trains Defence. */
   avoidDefXp: boolean;
+  /** "On a Slayer task" and the fight's version, as picked on the card. */
+  fight: FightPick;
   /** The player's picks to build around ("Rebuild around my picks"). */
   keep?: { worn: Record<string, number>; packed: number[] } | null;
   t: ReturnType<typeof phases>;
@@ -489,14 +494,16 @@ async function resolveCheck(c: {
   // guide's (the doll its worn loadout, the inventory its switches and supplies).
   let plan: TripPlan | undefined;
   let caLine: string | null = null;
+  let task: { on: boolean } | null = null;
   if (source === 'calc' && hasProfile(content.key)) {
     const holds = equivalentsFor([...c.worn, ...c.inventory, ...c.bank, ...(c.lootingBag ?? [])].map((i) => i.id), 'holds');
     const nameOf = (id: number) => c.nm.byId.get(id) ?? idx.item(id)?.n ?? baseItem(id)?.name ?? `Item ${id}`;
-    const got = loadoutFor({ keep: c.keep ?? null, contentKey: content.key, preset: c.preset, idx, worn: c.worn, inventory: c.inventory, bank: c.bank, lootingBag: c.lootingBag, state: c.state, levels: viewer.levels, raidLevel: c.raidLevel, nameOf, holds, isRunePouch: (id) => c.nm.pouches.has(id), idOfName: (n) => c.nm.byName?.get(n.toLowerCase()) ?? null, ca: c.ca, avoidDefenceXp: c.avoidDefXp });
+    const got = loadoutFor({ keep: c.keep ?? null, contentKey: content.key, preset: c.preset, idx, worn: c.worn, inventory: c.inventory, bank: c.bank, lootingBag: c.lootingBag, state: c.state, levels: viewer.levels, raidLevel: c.raidLevel, nameOf, holds, isRunePouch: (id) => c.nm.pouches.has(id), idOfName: (n) => c.nm.byName?.get(n.toLowerCase()) ?? null, ca: c.ca, avoidDefenceXp: c.avoidDefXp, ...c.fight });
     if (got) {
       setup = got.setup;
       plan = got.plan;
       caLine = got.caLine;
+      task = got.task;
       sourceLine = got.sourceLine;
       t.mark('loadout');
     }
@@ -504,7 +511,7 @@ async function resolveCheck(c: {
   if (!monsters.length && source === 'calc' && !setup) return { source, sourceLine, guide, setup, check: null, monsters };
   const out = runCheck(c, setup, source, monsters, plan);
   t.mark('check');
-  return { source, sourceLine, guide, setup, monsters, plan, caLine, ...out };
+  return { source, sourceLine, guide, setup, monsters, plan, caLine, task, ...out };
 }
 
 /** The card's short source line: "Your Solo shadow setup", "Anvil's Experienced loadout from your bank". */
@@ -587,7 +594,7 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     return null;
   });
 
-  const [state, ownRows, setupPick, nm, raidLevel, planPref, clanRows, caPref, avoidDefXp] = await Promise.all([
+  const [state, ownRows, setupPick, nm, raidLevel, planPref, clanRows, caPref, avoidDefXp, fight] = await Promise.all([
     tripStateForViewer(viewer.userId, viewer.accountId),
     ownSetupsFor(viewer.userId, viewer.accountId, content.key, tgt?.ownKeys ?? []),
     tripSetupPickFor(viewer.accountId, content.key),
@@ -601,6 +608,7 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     hasProfile(content.key) ? tripCaFor(viewer.accountId, content.key) : Promise.resolve(null),
     // "Avoid Defence XP", per character (default on at Defence 1): only Anvil's loadout reads it.
     hasProfile(content.key) ? avoidDefXpFor(viewer.accountId, viewer.levels?.defence) : Promise.resolve(false),
+    hasProfile(content.key) ? fightPickFor(viewer.accountId, content.key) : Promise.resolve({ onTask: null, variant: null }),
   ]);
   const preset = hasProfile(content.key) ? cleanPlan(planPref) : null;
   const clanRow: ClanSetup | null = isClanPick(setupPick) ? (clanRows.find((r) => r.id === clanPickId(setupPick)) ?? null) : null;
@@ -628,11 +636,11 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
   // answer, so a bank-close ask after a warm (warmTrip, on the items push) or a repeat is instant.
   // Each container's readAt too: a reload after any push is worked out from that push (its items are
   // the key already; the stamps make it so even when a push resent the same items).
-  const key = checkKey([viewer.userId, viewer.accountId, content.key, clanId, own, worn, inventory, snap.bank?.items ?? [], snap.lootingBag?.items ?? null, state, viewer.levels, viewer.prefs ? [...viewer.prefs.skipped.keys()].sort() : null, gearStamp(idx), raidLevel, preset, ca, avoidDefXp, [snap.equipment?.readAt, snap.inventory?.readAt, snap.bank?.readAt, snap.lootingBag?.readAt]]);
+  const key = checkKey([viewer.userId, viewer.accountId, content.key, clanId, own, worn, inventory, snap.bank?.items ?? [], snap.lootingBag?.items ?? null, state, viewer.levels, viewer.prefs ? [...viewer.prefs.skipped.keys()].sort() : null, gearStamp(idx), raidLevel, preset, ca, avoidDefXp, fight, [snap.equipment?.readAt, snap.inventory?.readAt, snap.bank?.readAt, snap.lootingBag?.readAt]]);
   const hit = CHECKS.get(key);
   const fresh = hit && Date.now() - hit.at < CHECK_TTL ? hit : null;
   if (!fresh) {
-    const p = resolveCheck({ request, content, own, clanId, viewer, idx, state, nm, worn, inventory, bank: snap.bank?.items ?? [], lootingBag: snap.lootingBag?.items, raidLevel, preset, ca, avoidDefXp, t });
+    const p = resolveCheck({ request, content, own, clanId, viewer, idx, state, nm, worn, inventory, bank: snap.bank?.items ?? [], lootingBag: snap.lootingBag?.items, raidLevel, preset, ca, avoidDefXp, fight, t });
     remember(key, p);
     p.catch(() => CHECKS.delete(key));
   }
@@ -657,7 +665,7 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
   const canKeep = hasPicks && !own && !!got.plan;
   let keeping = false;
   if (canKeep && args.keep === '1') {
-    const again = await resolveCheck({ request, content, own, clanId, viewer, idx, state, nm, worn, inventory, bank: ctx.bank, lootingBag: ctx.lootingBag, raidLevel, preset, ca, avoidDefXp, keep: { worn: edits.gear, packed: Object.values(edits.inv).filter((id) => id > 0) }, t });
+    const again = await resolveCheck({ request, content, own, clanId, viewer, idx, state, nm, worn, inventory, bank: ctx.bank, lootingBag: ctx.lootingBag, raidLevel, preset, ca, avoidDefXp, fight, keep: { worn: edits.gear, packed: Object.values(edits.inv).filter((id) => id > 0) }, t });
     if (again.setup && again.layout && again.setup.gear.weapon != null) {
       keeping = true;
       setup = { ...again.setup, inventory: keepPlaces(cellsOf(again.layout), edits.inv) };
@@ -680,6 +688,8 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     raid: raidLevel != null ? { level: raidLevel, levels: RAID_LEVELS } : null,
     plan: got.plan ? { preset: got.plan.preset, presets: got.plan.presets, blurb: got.plan.blurb } : null,
     defXp: got.plan ? { on: avoidDefXp } : null,
+    task: got.plan ? (got.task ?? null) : null,
+    versions: got.plan && fightVariants(content.key).length ? { options: fightVariants(content.key), sel: fight.variant ?? fightVariants(content.key)[0].key } : null,
     ca: got.plan && caEvery.length ? { options: caOptions.map((o) => ({ id: o.id, name: o.name, does: o.does, ...(caDone(o) ? { done: true } : {}) })), sel: ca, line: got.caLine ?? null, all: caAll } : null,
     ...withContent,
     ...setupList,
@@ -777,7 +787,7 @@ async function heldSetup(viewer: GuideViewer & { userId: number; accountId: numb
  * loadout becomes a new setup), 'trip-forget', 'trip-raid' and 'trip-plan'.
  */
 export async function tripAct(request: Request, act: string, args: Args, fields: Args = {}): Promise<View | null> {
-  if (act !== 'trip-save' && act !== 'trip-setup' && act !== 'trip-forget' && act !== 'trip-raid' && act !== 'trip-plan' && act !== 'trip-ca' && act !== 'trip-caall' && act !== 'trip-defxp') return null;
+  if (act !== 'trip-save' && act !== 'trip-setup' && act !== 'trip-forget' && act !== 'trip-raid' && act !== 'trip-plan' && act !== 'trip-ca' && act !== 'trip-caall' && act !== 'trip-defxp' && act !== 'trip-fight') return null;
   if (!tripEnabled()) return message('The pre-trip check is coming soon.');
   const viewer = await tripViewer(request);
   if (viewer === 'not-yours' || !viewer.userId || !viewer.accountId) return message('Sign in with the plugin, on your own character, to save a setup.');
@@ -806,6 +816,13 @@ export async function tripAct(request: Request, act: string, args: Args, fields:
   if (act === 'trip-defxp') {
     // "Avoid Defence XP", remembered per character for every trip: '1' on, '0' off.
     if (args.dx === '1' || args.dx === '0') await saveAvoidDefXp(viewer.accountId, args.dx === '1');
+    return tripView(request, again);
+  }
+  if (act === 'trip-fight') {
+    // "On a Slayer task" ('1' on, '0' off) or the fight's version, remembered per character and trip.
+    if (args.tk === '1' || args.tk === '0') await saveFightPick(viewer.accountId, content.key, { onTask: args.tk === '1' });
+    const vr = fields.vr ?? args.vr;
+    if (fightVariants(content.key).some((v) => v.key === vr)) await saveFightPick(viewer.accountId, content.key, { variant: vr });
     return tripView(request, again);
   }
   // "Not done yet" / "All tasks" on the CA picker: a view filter, not saved (each check starts on undone).
