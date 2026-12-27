@@ -34,6 +34,7 @@ const icons: StoryIcons = {
   boss: (k) => `/b/${k}`,
   item: (id) => `/i/${id}`,
   bossRender: (k) => `/r/${k}`,
+  bossHero: (k: string) => `/h/${k}`,
 };
 const noHours = () => ({ skills: {}, bosses: {} });
 const row = (day: string, xp: number, bosses: Record<string, number> = {}, skills: Record<string, number> = { slayer: xp }): StoryDayRow => ({

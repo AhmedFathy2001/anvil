@@ -26,6 +26,7 @@ const icons: StoryIcons = {
   boss: (k) => `/b/${k}`,
   item: (id) => `/i/${id}`,
   bossRender: (k) => `/r/${k}`,
+  bossHero: (k) => (k === 'none' ? null : `/h/${k}`),
 };
 
 test('wrappedSeason: December and January show the year just played', () => {
@@ -184,4 +185,17 @@ test('the drop slide leads with a big drop and its kill count, over a rarer log 
   assert.equal(slide({ newSlots: 1, slots: [slot] }).big, '1 in 12,928', 'no big drop: the rarest slot, as before');
   assert.equal(slide({ bestDrop: bow }).big, '1.4B gp', 'a drop needs no new slot');
   assert.match(JSON.stringify(buildStory(input({ y: yearly({ newSlots: 1, slots: [slot], bestDrop: bow }) }), icons).at(-1)), /"name":"Twisted bow","detail":"1.4B gp"/);
+});
+
+test('the closing card: who stands on it, and the title in their own numbers', () => {
+  const pet = { itemId: 5, itemName: 'Moxi', denominator: 3000, source: 'Amoxliatl', valueGp: null };
+  const robe = { rsn: 'Drenvox', kind: 'loot', itemId: 21021, itemName: 'Ancestral robe top', denominator: null, valueGp: 93_500_000, kc: 107, source: null, occurredAt: '2026-11-28T08:07:47.796Z' };
+  const card = (y: Partial<YearlyWrapped>) => buildStory(input({ y: yearly(y) }), icons).at(-1)!.card!;
+  const boss = (key: string) => [{ key, name: "Calvar'ion", kc: 234 }];
+  const full = card({ newSlots: 67, slots: [pet], pets: [pet], bestDrop: robe, topBosses: boss('calvarion') });
+  assert.equal(full.title.name, 'Log Hunter');
+  assert.equal(full.proof, '67 new log slots, and Moxi came along');
+  assert.deepEqual(full.cast.map((c) => c.fallback ?? c.src), ['/h/calvarion', '/i/21021', '/i/5'], 'the pet that is also the rarest slot stands there once');
+  assert.deepEqual(card({ topBosses: boss('none'), bestDrop: robe }).cast.map((c) => c.fallback), ['/i/21021'], 'no boss picture: the drop takes the middle');
+  assert.deepEqual(card({}).cast, []);
 });

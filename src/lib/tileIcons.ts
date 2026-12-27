@@ -117,6 +117,9 @@ export function bossItemFor(name: string | null | undefined): number | null {
  */
 export function bossImageUrl(name: string | null | undefined): string | null {
   if (!name) return null;
+  // Its own picture first: Calvar'ion shares a log page with Vet'ion, not a face.
+  const own = BOSS_IMAGES[name.trim().toLowerCase()];
+  if (own != null) return own;
   const key = bossKey(name);
   if (BOSS_IMAGES[key] != null) return BOSS_IMAGES[key];
   const base = key.split(':')[0].trim();
@@ -124,6 +127,24 @@ export function bossImageUrl(name: string | null | undefined): string | null {
   if (BOSS_IMAGES[aliasedBase] != null) return BOSS_IMAGES[aliasedBase];
   const item = bossItemFor(name);
   return item != null ? itemIconUrl(item) : null;
+}
+
+/** A raid's picture is its logo; the boss at the end of it is who stands there. */
+const RAID_HEROES: Record<string, string> = {
+  chambersOfXeric: 'Great_Olm.png',
+  chambersOfXericChallengeMode: 'Great_Olm.png',
+  theatreOfBlood: 'Verzik_Vitur_(final_form).png',
+  theatreOfBloodHardMode: 'Verzik_Vitur_(final_form).png',
+  tombsOfAmascut: "Tumeken's_Warden.png",
+  tombsOfAmascutExpertMode: "Tumeken's_Warden.png",
+};
+
+/** The boss itself at full size, for a big picture. Null when all there is is a screenshot or a drop. */
+export function bossHeroForStatKey(key: string): string | null {
+  if (RAID_HEROES[key]) return wikiImageUrl(RAID_HEROES[key]);
+  if (key === 'wintertodt') return null;
+  const thumb = /^\/img\/wiki\/thumb\/([^/]+)\//.exec(bossImageForStatKey(key) ?? '');
+  return thumb ? `/img/wiki/${thumb[1]}` : null;
 }
 
 /** As {@link bossImageUrl}, but from a hiscores boss KEY ("zulrah", "kreeArra"). */
