@@ -22,6 +22,7 @@ import {
   sourceCounts,
   sourceSummary,
   thinToWeekly,
+  trackedDue,
   weekOf,
 } from '../src/lib/hiscoresMembers.ts';
 
@@ -203,4 +204,14 @@ test('invite text names them, the clan and what is waiting', () => {
   assert.match(t, /https:\/\/anvilosrs\.com\/c\/afk/);
   assert.match(t, /since 9 September/);
   assert.doesNotMatch(t, / · /);
+});
+
+test('a looked-up name is read once a day while it plays, once a week while quiet', () => {
+  const at = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
+  assert.equal(trackedDue({ ladderDue: true, polledAt: null, changedAt: null }, NOW), true);
+  assert.equal(trackedDue({ ladderDue: true, polledAt: at(3), changedAt: at(3) }, NOW), false);
+  assert.equal(trackedDue({ ladderDue: true, polledAt: at(21), changedAt: at(30) }, NOW), true);
+  assert.equal(trackedDue({ ladderDue: true, polledAt: at(21), changedAt: daysAgo(20) }, NOW), false);
+  assert.equal(trackedDue({ ladderDue: true, polledAt: daysAgo(8), changedAt: daysAgo(20) }, NOW), true);
+  assert.equal(trackedDue({ ladderDue: false, polledAt: at(21), changedAt: at(30) }, NOW), false);
 });

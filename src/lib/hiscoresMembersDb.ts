@@ -238,7 +238,7 @@ export async function runHiscoresRetention(opts: { dryRun?: boolean; now?: Date 
 
   // clan-scope: global -- retention is platform-wide, like the sweep that wrote these readings.
   const unclaimed = await db
-    .select({ id: accounts.id, polledAt: accounts.statsPolledAt, optOut: accounts.hiscoresOptOutAt })
+    .select({ id: accounts.id, polledAt: accounts.statsPolledAt, optOut: accounts.hiscoresOptOutAt, trackedAt: accounts.trackedAt, erasedAt: accounts.erasedAt })
     .from(accounts)
     .where(and(isNull(accounts.claimedAt), or(isNotNull(accounts.statsPolledAt), isNotNull(accounts.statsOverallXp))));
   if (unclaimed.length === 0) return result;
@@ -267,6 +267,9 @@ export async function runHiscoresRetention(opts: { dryRun?: boolean; now?: Date 
   const nowMs = now.getTime();
   const today = now.toISOString().slice(0, 10);
   for (const a of unclaimed) {
+    // Somebody looked the name up: it is read for as long as it isn't left out, and its days are kept
+    // whole, since they are what next year's Wrapped is made of (lib/trackedNames).
+    if (a.trackedAt != null && a.optOut == null && a.erasedAt == null) continue;
     const read = readNow.has(a.id) && a.optOut == null;
     if (readingsExpired({ claimed: false, readNow: read, polledAt: a.polledAt }, nowMs)) {
       result.expired++;

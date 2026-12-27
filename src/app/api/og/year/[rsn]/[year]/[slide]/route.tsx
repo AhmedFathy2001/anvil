@@ -2,7 +2,8 @@ import { apexCharacter } from '@/lib/apexProfiles';
 import { isYearKey, monthHasAnything, wrappedIsOpen } from '@/lib/monthlyWrappedRules';
 import { YEAR_CARD } from '@/components/wrapped/YearCard';
 import { siteCard, slideSquare, yearTitleCard } from '@/lib/ogCard';
-import { cachedCard, cardParam, remoteScene, remoteSprite } from '@/lib/ogKit';
+import { cachedCard, cardParam, overflowResponse, remoteScene, remoteSprite } from '@/lib/ogKit';
+import { outsideYear } from '@/lib/outsideYear';
 import { yearWithStory } from '@/lib/yearlyStory';
 import { SLIDE_ORDER, type SlideId } from '@/lib/yearlyStoryRules';
 
@@ -17,17 +18,20 @@ type Params = { rsn: string; year: string; slide: string };
  * The stranger's view (apexCharacter with no viewer), like every card: a private character, a year
  * not out yet or a slide this year doesn't have draws the plain Anvil card.
  */
-async function load(_request: Request, { params }: { params: Promise<Params> }): Promise<Response> {
+async function load(request: Request, { params }: { params: Promise<Params> }): Promise<Response> {
   const p = await params;
   if (!isYearKey(p.year) || !wrappedIsOpen(p.year)) return siteCard();
   const id = (p.slide.replace(/\.(jpe?g|png)$/i, '') as SlideId);
   if (!SLIDE_ORDER.includes(id)) return siteCard();
   const rsn = cardParam(p.rsn, 12);
   if (!rsn) return siteCard();
-  const character = await apexCharacter(rsn, null);
-  if (!character) return siteCard();
-
-  const { y, story } = await yearWithStory(character.accountId, character.rsn, p.year, character.clan?.name ?? null);
+  const found = await apexCharacter(rsn, null);
+  const outside = found ? null : await outsideYear(rsn, p.year, request.headers);
+  // Never kept as this card's picture: the next ask may get the real one.
+  if (outside?.kind === 'busy') return overflowResponse();
+  if (!found && outside?.kind !== 'year') return siteCard();
+  const character = found ?? { rsn: outside!.rsn };
+  const { y, story } = found ? await yearWithStory(found.accountId, found.rsn, p.year, found.clan?.name ?? null) : (outside as Extract<typeof outside, { kind: 'year' }>);
   if (!monthHasAnything(y)) return siteCard();
   const s = story.slides.find((x) => x.id === id);
   if (!s) return siteCard();

@@ -27,6 +27,7 @@ import ApexLanding from '@/components/landing/ApexLanding';
 import { landingShowcase } from '@/lib/landingShowcase';
 import { openEventModes } from '@/lib/eventTypeRollout';
 import ApexHome from '@/components/landing/ApexHome';
+import WrappedFinder from '@/components/wrapped/WrappedFinder';
 import WrappedBanner from '@/components/wrapped/WrappedBanner';
 import { hasYearData } from '@/lib/yearlyStory';
 import { wrappedSeason } from '@/lib/yearlyStoryRules';
@@ -226,6 +227,7 @@ async function ApexRoot() {
       found={found}
       flair={supporter ? { tier: supporter.tier.id, style: supporter.style } : null}
     />
+    {season && <WrappedFinder year={season} className="mx-auto mt-6 w-full max-w-6xl" />}
     </>
   );
 }

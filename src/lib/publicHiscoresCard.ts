@@ -10,10 +10,12 @@
 // nothing else), and the cache means a popular name costs one request per half hour however many
 // people look it up.
 //
+// A name found is also read daily from then on (lib/trackedNames), whatever the viewer is told.
+//
 // PRIVACY: a hidden Anvil account (a platform-banned owner's) must stay indistinguishable from a
 // name Anvil has never seen. So this does NOT ask whether an account holds the name: every name the
 // viewer can't see — hidden or missing — gets the same hiscores card, built only from what Jagex
-// publishes to anyone. Nothing here reads an account, so there is nothing of one to leak.
+// publishes to anyone. The answer never reads an account, so there is nothing of one to leak.
 
 import { eq } from 'drizzle-orm';
 
@@ -25,6 +27,7 @@ import { profileFromSnapshot } from '@/lib/memberProfile';
 import { shapePlayerCard, type PlayerCard } from '@/lib/playerCardShape';
 import { isPublicHiscoresFresh, type PublicHiscoresOutcome } from '@/lib/publicHiscoresPolicy';
 import { rateLimitByKey } from '@/lib/rate-limit';
+import { trackName } from '@/lib/trackedNames';
 
 export type PublicHiscoresCardResult =
   | { kind: 'card'; card: PlayerCard }
@@ -44,6 +47,8 @@ export interface PublicHiscoresDeps {
    * answer is cached beside the main one under its own key, with the same budget and the same TTLs.
    */
   table?: string;
+  /** Keep reading the name from now on (lib/trackedNames). Main-table lookups only. */
+  track?: (rsn: string) => Promise<unknown>;
 }
 
 /** Two lookups a second across the whole app — well under what the sweep itself spends. */
@@ -66,7 +71,14 @@ export async function publicHiscoresCard(rsn: string, deps: PublicHiscoresDeps =
   const cacheKey = deps.table ? `${deps.table}:${key}` : key;
   const pending = inflight.get(cacheKey);
   if (pending) return pending;
-  const run = lookup(clean, cacheKey, deps).finally(() => inflight.delete(cacheKey));
+  const run = lookup(clean, cacheKey, deps)
+    .then(async (r) => {
+      // Somebody wanted this player: read them daily from now on. Tests pass their own `fetch` and are left alone.
+      const track = deps.track ?? (deps.fetch ? null : trackName);
+      if (r.kind === 'card' && !deps.table && track) await track(clean);
+      return r;
+    })
+    .finally(() => inflight.delete(cacheKey));
   inflight.set(cacheKey, run);
   return run;
 }

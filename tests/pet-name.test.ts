@@ -82,3 +82,13 @@ test('chat feed: a generic name reads as an unnamed pet', () => {
   assert.ok(item);
   assert.equal(item!.text.includes(': pet'), false);
 });
+
+test('a boss named by its form still names its pet, and reads as the boss', () => {
+  const facts = { rsn: 'a', duplicate: true, name: null, source: 'Doom of Mokhaiotl (Burrowed)' };
+  assert.deepEqual(withPetName(facts), { ...facts, name: 'Dom', itemId: 31130, source: 'Doom of Mokhaiotl' });
+  const fill = fillForPet({ kind: 'pet', itemName: null, source: 'Doom of Mokhaiotl (Shielded)', at: 0 }, []);
+  assert.deepEqual([fill?.itemName, fill?.source], ['Dom', 'Doom of Mokhaiotl']);
+  // A bracket on something that drops no pet stays nameless.
+  assert.equal(petForSource('Clue Scroll (Hard)'), null);
+  assert.equal(petForSource('Black demon (hard)'), null);
+});

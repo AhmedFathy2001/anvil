@@ -138,6 +138,8 @@ export async function releaseCharacter(input: {
       playerId: placeholder.id,
       isPrimary: 0,
       claimedAt: null,
+      // Looked up before they claimed it: that ends with the owner (lib/trackedNames).
+      trackedAt: null,
       provisional: 0,
       verifiedAt: null,
       verificationMethod: null,
