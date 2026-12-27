@@ -38,7 +38,7 @@ const toa = (preset: Plan) => trip('toa', preset, MAGIC_WORN, 300);
 test('only trips with a boss profile use the engine; the plan is learner / experienced / max', () => {
   assert.ok(hasProfile('toa') && hasProfile('vorkath') && hasProfile('zulrah') && hasProfile('tob') && hasProfile('cox') && hasProfile('doom') && hasProfile('nex'));
   assert.ok(hasProfile('m:Yama#Normal') && hasProfile('m:Araxxor#In combat'), 'a boss picked by hand');
-  assert.ok(!hasProfile('barrows') && !hasProfile('m:Scurrius'));
+  assert.ok(hasProfile('m:Scurrius'), 'any single monster has one, worked out from the wiki');
   assert.equal(loadoutFor({ contentKey: 'barrows', preset: null, idx, worn: [], inventory: [], bank: [], state: null, levels: null, raidLevel: null, nameOf, holds: () => [], isRunePouch: () => false }), null);
   assert.equal(cleanPlan('max'), 'max');
   assert.equal(cleanPlan('junk'), null);

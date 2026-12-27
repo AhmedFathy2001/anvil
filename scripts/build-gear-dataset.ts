@@ -4,12 +4,13 @@
 //
 // Run:  npm run data:gear
 //       npm run data:gear -- --reqs-only   (only refresh the wear/wield requirements on the bundled items)
+//       npm run data:gear -- --attacks-only   (only refresh how the bundled monsters attack)
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { attachRequirements, fetchGearDataset } from '../src/lib/dps/wikiDataset';
+import { attachAttacks, attachRequirements, fetchGearDataset, withMovingDefence } from '../src/lib/dps/wikiDataset';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -22,6 +23,15 @@ async function main() {
     process.stdout.write('\n');
     writeFileSync(path, JSON.stringify(data) + '\n');
     console.log(`Requirements on ${n} of ${data.items.length} items.`);
+    return;
+  }
+  if (process.argv.includes('--attacks-only')) {
+    const path = resolve(HERE, '../src/data/gearMonsters.json');
+    const data = JSON.parse(readFileSync(path, 'utf8'));
+    data.monsters = withMovingDefence(data.monsters);
+    const n = await attachAttacks(data.monsters, (msg) => process.stdout.write(`  ${msg}\r`));
+    writeFileSync(path, JSON.stringify(data) + '\n');
+    console.log(`\nAttacks on ${n} of ${data.monsters.length} monsters.`);
     return;
   }
   console.log('Fetching equipment and monsters via the Bucket API…');

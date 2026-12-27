@@ -77,6 +77,12 @@ export interface Monster {
   drained?: number;
   hid?: 1;
   ovr?: 1;
+  /** How it attacks (the wiki's infobox): ticks between attacks, max hits [damage, what kind], styles. */
+  atk?: { sp: number; mh: [number, string][]; st: string[] };
+  /** Its attacks poison or envenom. */
+  psn?: 'poison' | 'venom';
+  /** Thralls can't hurt it. */
+  nth?: 1;
 }
 
 /** The Tombs of Amascut's bosses and what fights beside them: Tumeken's shadow is ×4 against them. */

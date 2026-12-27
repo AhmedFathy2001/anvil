@@ -29,6 +29,8 @@ export const SUPPLY_FORMS: Record<SupplyKind, SupplyForm[]> = {
   combat: [f(/^divine super combat/i, 'Divine super combat potion(4)'), f(/^super combat/i, 'Super combat potion(4)')],
   'teleport-zulrah': [f(/^zul-andra teleport$/i, 'Zul-andra teleport')],
   'raid-supplies': [],
+  // Turned into the worn style's kind before anything is packed (lib/loadout/engine).
+  boost: [],
 };
 
 export const SUPPLY_LABEL: Record<SupplyKind, string> = {
@@ -46,6 +48,7 @@ export const SUPPLY_LABEL: Record<SupplyKind, string> = {
   combat: 'combat boost',
   'teleport-zulrah': 'teleport back',
   'raid-supplies': 'room for raid supplies',
+  boost: 'boost',
 };
 
 const plain = (n: string) => n.replace(/\s*\(\d\)\s*$/, '').trim();

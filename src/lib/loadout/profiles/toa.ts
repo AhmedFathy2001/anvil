@@ -44,7 +44,7 @@ export const TOA: BossProfile = {
   rules: [],
   specs: [
     { weapons: ['^elder maul', '^dragon warhammer', '^bandos godsword'], why: 'spec: a drain on the obelisk, the rest saved for P3', missing: 'No Elder maul, Dragon warhammer or Bandos godsword: no drain on the obelisk' },
-    { weapons: ['^zaryte crossbow', '^(burning|dragon) claws', '^voidwaker'], why: 'spec: big hits, saved for Wardens P3', missing: 'No damage spec for Wardens P3' },
+    { weapons: ['^zaryte crossbow', '^(burning|dragon) claws', '^voidwaker'], phase: 'p3', why: 'spec: big hits, saved for Wardens P3', missing: 'No damage spec for Wardens P3' },
   ],
   boosts: { melee: 'salts_melee', ranged: 'salts_ranged', magic: 'salts_magic' },
   presets: {

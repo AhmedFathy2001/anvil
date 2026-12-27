@@ -141,6 +141,10 @@ export interface SpecSlot {
   missing?: string;
   /** Supplies that take its slot when nothing is owned. */
   instead?: { kind: SupplyKind; count: number };
+  /** The phase it is saved for: a CA that limits that phase's styles limits this spec too. */
+  phase?: string;
+  /** Brought only when it helps: owning none says nothing. */
+  quiet?: boolean;
 }
 
 export type SupplyKind =
@@ -157,7 +161,9 @@ export type SupplyKind =
   | 'magic-boost'
   | 'combat'
   | 'teleport-zulrah'
-  | 'raid-supplies';
+  | 'raid-supplies'
+  /** The worn style's own boost (a combat, ranging or magic one), known once the style is picked. */
+  | 'boost';
 
 export interface SupplyLine {
   kind: SupplyKind;
@@ -216,6 +222,8 @@ export interface BossProfile {
   /** The trip content key (lib/tripContent). */
   key: string;
   name: string;
+  /** Worked out from the monster's data alone (profiles/auto): the fastest main style is worn, no margin. */
+  auto?: boolean;
   /** The wiki pages the facts came from. */
   sources: string[];
   modes?: ProfileMode[];
@@ -301,6 +309,8 @@ export interface PlayerInput {
   /** An id's family key: two ids with one key are the same piece (cosmetic kits, (f)/(i) upgrades). */
   familyOf?: (id: number) => number | string;
   constraints?: LoadoutConstraints;
+  /** The player's own picks, never changed: worn pieces by slot, and items that keep an inventory slot. */
+  keep?: { worn?: Partial<Record<Slot, number>>; packed?: number[] };
   /** The fight's settings (ToA raid level). */
   mode?: { raidLevel?: number; variant?: string };
   /**

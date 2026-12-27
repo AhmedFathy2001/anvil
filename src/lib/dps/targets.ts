@@ -69,6 +69,8 @@ export const TARGET_DEFAULTS: Default[] = [
   { name: /^glowing crystal$/i, mods: { styleDamage: { ranged: 0, magic: 1 / 3 } } },
   // The Corporeal Beast: half damage from everything but magic and corpbane weapons on stab.
   { name: /^corporeal beast$/i, mods: { styleDamage: { melee: 0.5, ranged: 0.5 }, exempt: ['corpbane'] } },
+  // Krakens sit under water: melee never works (halberds neither), ranged deals a seventh.
+  { name: /^(cave )?kraken$/i, mods: { styleDamage: { melee: 0, ranged: 1 / 7 } } },
   // Demonbane vulnerability other than 100% (the wiki's list).
   { name: /^duke sucellus$/i, mods: { demonbane: 0.7 } },
   { name: /^yama$/i, mods: { demonbane: 1.2, drainFloor: 145 } },

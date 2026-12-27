@@ -30,6 +30,7 @@ import { tripStateForViewer } from '@/lib/playerItems';
 import type { TripState } from '@/lib/tripState';
 import { rateLimit } from '@/lib/rate-limit';
 import { checkTrip, heldQuiverAmmo, isSpecWeapon, raidScaled, setupFromHeld, supplyKind, tripWarn, usableHeld, type TripCheck, type TripSource } from '@/lib/tripCheck';
+import { applyInv, editsArg, hasEdits, INV_SLOTS, keepPlaces, parseEdits, type Cell, type TripEdits } from '@/lib/tripEdits';
 import { layoutBanks, tripLayout, type TripLayout } from '@/lib/tripLayout';
 import { ownStats, setupResult, withSlot } from '@/lib/gearNow';
 import { calcSourceLine, contentForRegion, contentFromKey, TRIP_CONTENT, type TripContent } from '@/lib/tripContent';
@@ -329,17 +330,6 @@ function runCheck(c: CheckCtx, setup: GearSetup | null, source: TripSource, mons
   return { check, layout, names: Object.fromEntries([...ids].map((id) => [id, nameOf(id)])) };
 }
 
-/** "head:26382,weapon:26219" → {head: 26382, weapon: 26219}: the player's own picks over the setup. */
-export function parseSwaps(s: string | undefined): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const part of (s ?? '').split(',').slice(0, 14)) {
-    const [slot, id] = part.split(':');
-    if (/^[a-z]{3,7}$/.test(slot ?? '') && /^\d{1,6}$/.test(id ?? '')) out[slot] = Number(id);
-  }
-  return out;
-}
-export const swapsArg = (s: Record<string, number>) => Object.entries(s).map(([k, v]) => `${k}:${v}`).join(',');
-
 /** The setup the check used, as one the player can adjust and save: the calc's from its layout. */
 function baseSetup(r: Resolved, content: TripContent, levels: Record<string, number> | null): GearSetup {
   if (r.setup) return r.setup;
@@ -355,11 +345,26 @@ function baseSetup(r: Resolved, content: TripContent, levels: Record<string, num
   };
 }
 
+/** The 28 slots as the card draws them (twenty sharks are twenty slots), for the player to change. */
+const cellsOf = (l: TripLayout | null | undefined): Cell[] => Array.from({ length: INV_SLOTS }, (_, i) => {
+  const x = l?.inventory[i];
+  return x ? { id: x.id, ...(x.q ? { q: x.q } : {}) } : null;
+});
+
 /** The setup with the player's picks in place (a two-hander takes the shield slot with it). */
-function adjusted(base: GearSetup, swaps: Record<string, number>, idx: GearIndex): GearSetup {
+function adjusted(base: GearSetup, edits: TripEdits, cells: readonly Cell[], idx: GearIndex): GearSetup {
   let s: GearSetup = { ...base, gear: { ...base.gear } };
-  for (const [slot, id] of Object.entries(swaps)) s = withSlot(s, slot, id, idx);
-  return s;
+  for (const [slot, id] of Object.entries(edits.gear)) s = withSlot(s, slot, id, idx);
+  return Object.keys(edits.inv).length ? { ...s, inventory: applyInv(cells, edits.inv) } : s;
+}
+
+/** Everything the player holds that could go in an inventory slot, by name: the search under a clicked slot. */
+function packable(c: CheckCtx): { id: number; name: string }[] {
+  const ids = new Set([...c.inventory, ...c.worn, ...c.bank, ...(c.lootingBag ?? [])].filter((x) => x && x.id > 0).map((x) => x.id));
+  return [...ids]
+    .map((id) => ({ id, name: c.nm.byId.get(id) ?? c.idx.item(id)?.n ?? '' }))
+    .filter((x) => x.name)
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Mean DPS of a setup over the trip's monsters, with the player's own levels. */
@@ -451,6 +456,8 @@ async function resolveCheck(c: {
   ca: number | null;
   /** "Avoid Defence XP" on the card: the engine never picks a style that trains Defence. */
   avoidDefXp: boolean;
+  /** The player's picks to build around ("Rebuild around my picks"). */
+  keep?: { worn: Record<string, number>; packed: number[] } | null;
   t: ReturnType<typeof phases>;
 }): Promise<Resolved> {
   const { content, own, viewer, idx, t } = c;
@@ -485,7 +492,7 @@ async function resolveCheck(c: {
   if (source === 'calc' && hasProfile(content.key)) {
     const holds = equivalentsFor([...c.worn, ...c.inventory, ...c.bank, ...(c.lootingBag ?? [])].map((i) => i.id), 'holds');
     const nameOf = (id: number) => c.nm.byId.get(id) ?? idx.item(id)?.n ?? baseItem(id)?.name ?? `Item ${id}`;
-    const got = loadoutFor({ contentKey: content.key, preset: c.preset, idx, worn: c.worn, inventory: c.inventory, bank: c.bank, lootingBag: c.lootingBag, state: c.state, levels: viewer.levels, raidLevel: c.raidLevel, nameOf, holds, isRunePouch: (id) => c.nm.pouches.has(id), idOfName: (n) => c.nm.byName?.get(n.toLowerCase()) ?? null, ca: c.ca, avoidDefenceXp: c.avoidDefXp });
+    const got = loadoutFor({ keep: c.keep ?? null, contentKey: content.key, preset: c.preset, idx, worn: c.worn, inventory: c.inventory, bank: c.bank, lootingBag: c.lootingBag, state: c.state, levels: viewer.levels, raidLevel: c.raidLevel, nameOf, holds, isRunePouch: (id) => c.nm.pouches.has(id), idOfName: (n) => c.nm.byName?.get(n.toLowerCase()) ?? null, ca: c.ca, avoidDefenceXp: c.avoidDefXp });
     if (got) {
       setup = got.setup;
       plan = got.plan;
@@ -507,6 +514,9 @@ function shortSource(source: TripSource, setupName: string | null, preset: strin
   if (plan) return `Anvil’s ${plan} loadout from your bank`;
   return line;
 }
+
+/** The player's picks and whether the setup is rebuilt around them, carried through an action. */
+const picksOf = (args: Args): Args => (args.swap ? { swap: args.swap, ...(args.keep === '1' ? { keep: '1' } : {}) } : {});
 
 async function build(request: Request, args: Args, viewer: GuideViewer, note: string | null, t = phases()): Promise<Built> {
   const region = regionOf(args);
@@ -626,7 +636,7 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     remember(key, p);
     p.catch(() => CHECKS.delete(key));
   }
-  const got = await (fresh ?? CHECKS.get(key)!).p;
+  let got = await (fresh ?? CHECKS.get(key)!).p;
   if (fresh) t.mark('cached');
   const { source, guide } = got;
   let { sourceLine, check, layout, names } = got;
@@ -639,16 +649,33 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
   }
   // The player's own picks (a slot clicked, an alternative taken): the same check of the setup with them.
   const ctx: CheckCtx = { content, viewer, idx, state, nm, worn, inventory, bank: snap.bank?.items ?? [], lootingBag: snap.lootingBag?.items, raidLevel };
-  const swaps = parseSwaps(args.swap);
-  const hasPicks = Object.keys(swaps).length > 0;
+  const edits = parseEdits(args.swap);
+  const hasPicks = hasEdits(edits);
   const from = baseSetup(got, content, viewer.levels);
-  const setup = hasPicks ? adjusted(from, swaps, idx) : from;
+  let setup = hasPicks ? adjusted(from, edits, cellsOf(layout), idx) : from;
+  // "Rebuild around my picks": the engine again with them fixed, then each one back in its own slot.
+  const canKeep = hasPicks && !own && !!got.plan;
+  let keeping = false;
+  if (canKeep && args.keep === '1') {
+    const again = await resolveCheck({ request, content, own, clanId, viewer, idx, state, nm, worn, inventory, bank: ctx.bank, lootingBag: ctx.lootingBag, raidLevel, preset, ca, avoidDefXp, keep: { worn: edits.gear, packed: Object.values(edits.inv).filter((id) => id > 0) }, t });
+    if (again.setup && again.layout && again.setup.gear.weapon != null) {
+      keeping = true;
+      setup = { ...again.setup, inventory: keepPlaces(cellsOf(again.layout), edits.inv) };
+      got = again;
+    }
+  }
   if (hasPicks) {
     ({ check, layout, names } = runCheck(ctx, setup, source === 'own' ? 'own' : 'guide', got.monsters ?? [], got.plan));
-    sourceLine = `Your picks over ${source === 'own' ? 'your saved setup' : source === 'guide' ? "the guide's setup" : got.plan ? 'the plan worked out from your bank' : 'the setup worked out from your bank'}`;
+    sourceLine = keeping ? 'Rebuilt from your bank around your picks' : `Your picks over ${source === 'own' ? 'your saved setup' : source === 'guide' ? "the guide's setup" : got.plan ? 'the plan worked out from your bank' : 'the setup worked out from your bank'}`;
+    // What the worn picks cost or gain. One monster only: over a raid's bosses the worn kit isn't the fight.
+    if (Object.keys(edits.gear).length && got.monsters?.length === 1) {
+      const [now, was] = [setup, from].map((s) => meanDps(s, got.monsters!, idx, viewer.levels).toFixed(1));
+      if (now !== was) sourceLine += `: ${now} DPS, was ${was}`;
+    }
     t.mark('adjusted');
   }
   const alts = args.alt && /^[a-z]{3,7}$/.test(args.alt) ? alternatives(args.alt, setup, got.monsters ?? [], ctx) : null;
+  const sel = /^\d{1,2}$/.test(args.sel ?? '') && Number(args.sel) < INV_SLOTS ? Number(args.sel) : null;
   const data: TripPanelData = {
     raid: raidLevel != null ? { level: raidLevel, levels: RAID_LEVELS } : null,
     plan: got.plan ? { preset: got.plan.preset, presets: got.plan.presets, blurb: got.plan.blurb } : null,
@@ -664,8 +691,11 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     check: check!,
     layout,
     names,
-    swap: swapsArg(swaps),
+    swap: editsArg(edits),
+    keep: keeping,
+    canKeep,
     alts,
+    sel: sel != null ? { slot: sel, items: packable(ctx) } : null,
     status: 'ready',
     checkedAt: readAt ? readAt.slice(11, 16) : null,
     hasOwn: !!own,
@@ -677,7 +707,7 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
   else if (behind) data.sourceLine = data.sourceShort = data.sourceNote = `${data.sourceShort}. Your newest items haven't arrived: this is from what Anvil last saw`;
   else if (hasPicks) data.sourceShort = data.sourceNote = sourceLine;
   // Adjusting in the panel is not a bank-close answer: the overlay is left out of it.
-  const quiet = behind || !!refused || hasPicks || !!alts;
+  const quiet = behind || !!refused || hasPicks || !!alts || sel != null;
   return { data, warn: quiet ? null : withRuleWarn({ ...tripWarn(content.short, check!), ...fightOf(content) }, rules, content.short), armed, setup };
 }
 
@@ -764,7 +794,7 @@ export async function tripAct(request: Request, act: string, args: Args, fields:
     const level = cleanRaidLevel(args.rl);
     if (level != null) await saveRaidLevel(viewer.accountId, level);
     // The player's picks over the setup stay.
-    return tripView(request, { ...again, ...(args.swap ? { swap: args.swap } : {}) });
+    return tripView(request, { ...again, ...picksOf(args) });
   }
   if (act === 'trip-plan') {
     // The loadout plan (Learner / Experienced / Max DPS), remembered per character and trip. Picks
@@ -837,7 +867,7 @@ export async function tripAct(request: Request, act: string, args: Args, fields:
   const into = Number.isInteger(sid) && sid > 0 ? mine.find((r) => r.id === sid) ?? null : null;
   if (!into || args.swap) {
     // The card's setup (with the player's picks): Anvil's loadout becomes a new setup, picks go into the selected one.
-    const built = await build(request, { ...again, ...(args.swap ? { swap: args.swap } : {}) }, viewer, null);
+    const built = await build(request, { ...again, ...picksOf(args) }, viewer, null);
     if (built.setup) {
       const setup: GearSetup = { ...built.setup, tier: 'advanced' };
       if (!into) return asNew(setup, args.swap ? 'Saved this setup with your picks' : isClanPick(await tripSetupPickFor(me.accountId, content.key)) ? 'Copied the clan setup' : 'Saved Anvil’s loadout');

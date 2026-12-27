@@ -13,6 +13,7 @@ import { count, desc, max } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { gearDatasets, gearOverrides } from '@/db/schema';
+import { MOVING_DEFENCE, withMovingDefence } from './wikiDataset';
 import { GEAR_DATA } from './data';
 import { indexGear, type GearData, type GearIndex } from './summary';
 import type { GearItem, Monster } from './engine';
@@ -55,7 +56,14 @@ async function build(currentStamp: string): Promise<Cached> {
   const overrides = await db.select().from(gearOverrides);
 
   const baseItems = (latest ? (latest.items as GearItem[]) : GEAR_DATA.items).map((i) => ({ ...i }));
-  const baseMonsters = (latest ? (latest.monsters as Monster[]) : GEAR_DATA.monsters).map((m) => ({ ...m }));
+  // A refresh stored before a field existed (how a monster attacks) takes it from the bundled data.
+  const bundled = new Map(GEAR_DATA.monsters.map((m) => [monsterKeyOf(m), m]));
+  const stored = latest ? withMovingDefence(latest.monsters as Monster[]) : GEAR_DATA.monsters;
+  const hasAttacks = stored.some((m) => m.atk && !MOVING_DEFENCE.some((x) => x.n === m.n));
+  const baseMonsters = stored.map((m) => {
+    const b = hasAttacks ? undefined : bundled.get(monsterKeyOf(m));
+    return { ...m, ...(b?.atk ? { atk: b.atk } : {}), ...(b?.psn ? { psn: b.psn } : {}), ...(b?.nth ? { nth: b.nth } : {}) };
+  });
   const itemById = new Map(baseItems.map((i) => [i.id, i]));
   const monsterByKey = new Map(baseMonsters.map((m) => [monsterKeyOf(m), m]));
   const rules: EffectRule[] = [];

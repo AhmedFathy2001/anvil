@@ -28,6 +28,7 @@ import { CARD_W, CORAL, FAINT, GOLD, GREEN, LINE, SOFT, boxChip, chip, section, 
 
 /** Take it from the bank: the card's amber. */
 const AMBER = '#ffb54d' as const;
+import { editsArg, parseEdits, putAt, swapSlots } from '@/lib/tripEdits';
 import type { BankLayout, TripCheck, TripRow, TripSource } from '@/lib/tripCheck';
 import type { Have, LayoutItem, TripLayout } from '@/lib/tripLayout';
 import { SLOT_NAME } from '@/lib/slotNames';
@@ -77,6 +78,11 @@ export interface TripPanelData {
   swap?: string;
   /** A slot's owned alternatives, best first (the slot clicked). */
   alts?: { slot: string; rows: { id: number; name: string; here: boolean; current: boolean; delta: string; ammo?: number; ammoName?: string }[]; more: number } | null;
+  /** The inventory slot clicked (0 to 27), and what the player owns to put there. */
+  sel?: { slot: number; items: { id: number; name: string }[] } | null;
+  /** Built around the picks (`keep`), and whether that can be done here (Anvil's loadout only). */
+  keep?: boolean;
+  canKeep?: boolean;
   /** The player's saved setups for this trip (lib/tripSetups), by name: the Setup dropdown. */
   setups?: { id: number; name: string }[];
   /** Clanmates' setups shared with the clan ("From your clan"), read-only: the name and the sharer's RSN. */
@@ -110,11 +116,14 @@ const regionArgs = (d: TripPanelData, extra: Record<string, string> = {}): Recor
 const view = (d: TripPanelData, extra: Record<string, string> = {}, swap = d.swap ?? ''): Action => ({
   a: 'load',
   v: 'trip',
-  args: regionArgs(d, { why: 'manual', ...(d.content && !d.fromRegion && !d.fromTarget ? { content: d.content.key } : {}), ...(swap ? { swap } : {}), ...extra }),
+  args: regionArgs(d, { why: 'manual', ...(d.content && !d.fromRegion && !d.fromTarget ? { content: d.content.key } : {}), ...(swap ? { swap } : {}), ...(swap && d.keep ? { keep: '1' } : {}), ...extra }),
 });
 const again = (d: TripPanelData): Action => view(d);
 /** The picks with `slot` set to `id`. */
-const withPick = (swap: string | undefined, slot: string, id: number): string => [...(swap ?? '').split(',').filter((p) => p && !p.startsWith(`${slot}:`)), `${slot}:${id}`].join(',');
+const withPick = (swap: string | undefined, slot: string, id: number): string => {
+  const e = parseEdits(swap);
+  return editsArg({ ...e, gear: { ...e.gear, [slot]: id } });
+};
 /** Make it the next-trip target: checked at whichever bank the player gears up at. */
 const aim = (d: TripPanelData, key: string): Action => ({ a: 'load', v: 'trip', args: regionArgs(d, { why: 'manual', target: key }) });
 const clearAim = (d: TripPanelData): Action => ({ a: 'load', v: 'trip', args: regionArgs(d, { why: 'manual', target: 'clear' }) });
@@ -284,6 +293,8 @@ const SLOT_ROWS: (string | null)[][] = [
 const SLOT_SPRITE: Record<string, number> = { head: 156, cape: 157, neck: 158, weapon: 159, ring: 160, body: 161, shield: 162, legs: 163, hands: 164, feet: 165, ammo: 166 };
 const STONE = '#3e3529';
 const EMPTY = '#2b241b';
+/** The slot picked up, waiting for where it goes. */
+const PICKED = '#8a6a1c';
 /** A slot's ground: green worn or packed, amber in the bank (take it), red not owned. */
 const GROUND: Record<Have, `#${string}`> = { here: '#24401f', bank: '#5a3d0e', none: '#561f1a' };
 const HAVE_WORDS: Record<Have, string> = { here: 'you have it', bank: 'in your bank: take it', none: 'not owned' };
@@ -324,9 +335,43 @@ function wornGrid(d: TripPanelData, l: TripLayout): Node {
   return centred(col([{ t: 'grid', cols: 3, gap: DOLL_GAP, vgap: PAD, c: cells }], { bg: STONE, edge: '#14100b', inset: PAD }), FRAME_IN + 2 * PAD + 2);
 }
 
+/** The 28 slots. A click picks one up; with one picked up, a click on another swaps the two. */
 function invGrid(d: TripPanelData, l: TripLayout): Node {
-  const cells = l.inventory.map((it) => (it ? well(d, it, INV_PX, '') : text('', 'muted', { w: INV_PX })));
+  const sel = d.sel?.slot ?? null;
+  const cells = l.inventory.map((it, i) => {
+    const on = sel === i ? view(d) : sel != null ? view(d, {}, swapSlots(d.swap, l.inventory, sel, i)) : view(d, { sel: String(i) });
+    const does = sel === i ? 'Click to put it down' : sel != null ? 'Click to swap them' : 'Click to move or change it';
+    const chip = sel === i ? { chip: PICKED } : {};
+    if (!it) return text('', 'muted', { chip: EMPTY, w: INV_PX, on, tip: sel === i ? does : sel != null ? 'Click to move it here' : 'Empty. Click to put something here', ...chip });
+    return { ...well(d, it, INV_PX, ''), on, tip: `${nameIn(d, it.id)}, ${HAVE_WORDS[it.have]}. ${does}`, ...chip } as Node;
+  });
   return centred(col([{ t: 'grid', cols: 4, gap: 3, vgap: 3, c: cells }], { bg: STONE, edge: '#14100b', inset: PAD }), FRAME_IN + 2 * PAD + 2);
+}
+
+/** Under the inventory while a slot is picked up: what to do with it, and a search over what the player owns. */
+function slotTools(d: TripPanelData, l: TripLayout): Node | null {
+  if (!d.sel) return null;
+  const { slot, items } = d.sel;
+  const it = l.inventory[slot];
+  return col(
+    [
+      row(small(it ? nameIn(d, it.id) : 'Empty slot', SOFT, { font: 'bold', wrap: W - 40 }), undefined, small('close', GOLD, { on: view(d), tip: 'Put it down' }), { gap: 6 }),
+      small(it ? 'Click another slot to swap them.' : 'Click an item to move it here.', FAINT, { wrap: W }),
+      it ? row(undefined, small('Remove it', GOLD, { align: 'c' }), undefined, { bg: 'card', edge: LINE, pad: 3, on: view(d, {}, putAt(d.swap, slot, 0)), tip: 'Leave this slot empty' }) : null,
+      {
+        t: 'filter',
+        hint: it ? 'Swap it for…' : 'Put here…',
+        box: true,
+        max: 10,
+        more: 'Keep typing to narrow it.',
+        c: [],
+        x: items.map((x) => [x.name, x.id]),
+        // The item goes in as an edit of this one slot: "{1}" is the row's item id.
+        xt: row(undefined, text('{0}', 'white', { font: 'small', wrap: W - 20 }), icon({ glyph: 'chevron-right', w: 9, h: 9, color: FAINT }), { bg: 'raised', pad: 3, inset: 6, on: view(d, {}, `${[putAt(d.swap, slot, 0).split(',').filter((p) => p !== `i${slot}:0`).join(','), `i${slot}:{1}`].filter(Boolean).join(',')}`), tip: 'Put {0} in this slot' }),
+      } as Node,
+    ].filter((x): x is Node => !!x),
+    { gap: 4 },
+  );
 }
 
 /** "Rune pouch" with its runes. */
@@ -413,8 +458,14 @@ function layoutCard(d: TripPanelData, c: TripCheck, l: TripLayout): Node {
       caLine,
       wornGrid(d, l),
       altsList(d),
-      d.swap ? row(undefined, small('Reset to the setup', GOLD, { align: 'c' }), undefined, { on: view(d, {}, ''), tip: 'Drop your picks' }) : null,
-      l.inventory.some(Boolean) ? invGrid(d, l) : null,
+      l.inventory.some(Boolean) || d.sel ? invGrid(d, l) : null,
+      slotTools(d, l),
+      d.swap && d.canKeep
+        ? d.keep
+          ? row(undefined, small('Only change what I picked', GOLD, { align: 'c' }), undefined, { on: view(d, { keep: '0' }), tip: 'The first setup back, with your picks over it' })
+          : row(undefined, small('Rebuild around my picks', GOLD, { align: 'c' }), undefined, { on: view(d, { keep: '1' }), tip: 'Keeps what you picked and works the rest out again' })
+        : null,
+      d.swap ? row(undefined, small('Reset to the setup', GOLD, { align: 'c' }), undefined, { on: view({ ...d, keep: false }, {}, ''), tip: 'Drop your picks' }) : null,
       pouchStrip(d, l),
       footLine(d, l),
       ...otherLines,
@@ -443,7 +494,7 @@ function actionRow(d: TripPanelData, c: TripCheck | null, hasLayout: boolean): N
     d.canSave && (d.status === 'ready' || d.status === 'no-targets')
       ? boxed(
           'Save',
-          { a: 'post', act: 'trip-save', args: regionArgs(d, { content: d.content.key, ...(sid ? { sid: String(sid) } : {}), ...(d.swap ? { swap: d.swap } : {}) }) },
+          { a: 'post', act: 'trip-save', args: regionArgs(d, { content: d.content.key, ...(sid ? { sid: String(sid) } : {}), ...(d.swap ? { swap: d.swap, ...(d.keep ? { keep: '1' } : {}) } : {}) }) },
           sid ? `Save into ${d.setupName ?? 'this setup'}: ${d.swap ? 'this setup with your picks' : 'what you wear and carry now'}. Only you see it.` : d.swap ? 'Save this setup with your picks as a new setup. Only you see it.' : 'Save Anvil’s loadout as a new setup of yours. Only you see it.',
         )
       : null;
@@ -493,7 +544,7 @@ function raidLine(d: TripPanelData): Node | null {
     cols: 4,
     gap: 4,
     vgap: 4,
-    c: d.raid.levels.map((l) => boxChip(String(l), l === d.raid!.level, { a: 'post', act: 'trip-raid', args: regionArgs(d, { content, rl: String(l), ...(d.swap ? { swap: d.swap } : {}) }) }, `Check for raid level ${l}`)),
+    c: d.raid.levels.map((l) => boxChip(String(l), l === d.raid!.level, { a: 'post', act: 'trip-raid', args: regionArgs(d, { content, rl: String(l), ...(d.swap ? { swap: d.swap, ...(d.keep ? { keep: '1' } : {}) } : {}) }) }, `Check for raid level ${l}`)),
   };
   return { t: 'toggle', key: RAID_KEY, off: shut, lit: col([text('', SOFT, { font: 'small', runs: [{ s: 'Raid level ', color: FAINT }, { s: String(d.raid.level), color: 'white' }, { s: ' ▴', color: GOLD }], on: { a: 'flip', key: RAID_KEY }, tip: 'Close' }), chips], { gap: 4 }) };
 }

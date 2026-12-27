@@ -45,7 +45,7 @@ export const CA_RULES: readonly CaRule[] = [
   { id: 425, name: 'Helpful spirit who?', tier: 'Elite', boss: 'toa', does: 'nothing from the Helpful Spirit: bring your own supplies', constraints: { ownSupplies: true } },
   { id: 424, name: 'You are not prepared', tier: 'Master', boss: 'toa', does: 'only the tomb’s own supplies', constraints: { noSupplies: true } },
   { id: 428, name: 'Chompington', tier: 'Master', boss: 'toa', does: 'Zebak with melee only', constraints: { phaseStyles: { zebak: ['melee'] } } },
-  { id: 429, name: 'Fancy feet', tier: 'Master', boss: 'toa', does: 'Wardens P3 with melee only', constraints: { phaseStyles: { p3: ['melee'] } } },
+  { id: 429, name: 'Fancy feet', tier: 'Master', boss: 'toa', does: 'Wardens P3 with melee only, in a group with Insanity on', constraints: { phaseStyles: { p3: ['melee'] } } },
   { id: 421, name: 'Tombs Speed Runner', tier: 'Master', boss: 'toa', ...SPEED },
   { id: 422, name: 'Tombs Speed Runner II', tier: 'Grandmaster', boss: 'toa', ...SPEED },
   { id: 423, name: 'Tombs Speed Runner III', tier: 'Grandmaster', boss: 'toa', ...SPEED },

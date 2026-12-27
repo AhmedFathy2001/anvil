@@ -89,6 +89,62 @@ export async function attachRequirements(items: GearItem[], progress?: (msg: str
   return found.size;
 }
 
+/**
+ * Monsters whose Defence moves during the fight, so the wiki's data has no number and the fetch would
+ * drop them: at the middle of the range its page gives.
+ * https://oldschool.runescape.wiki/w/Vardorvis (Defence 215 to 145 post-quest, 268 to 181 awakened, 180 to 130 quest)
+ */
+export const MOVING_DEFENCE: Monster[] = [
+  { n: 'Vardorvis', v: 'Awakened', hp: 1400, cb: 1136, lv: [225, 215], mab: 0, d: [215, 65, 85, 580, 580, 580, 580], sz: 2, atk: { sp: 5, mh: [[61, 'melee'], [96, 'axes']], st: ['slash'] } },
+  { n: 'Vardorvis', v: 'Post-quest', hp: 700, cb: 784, lv: [180, 215], mab: 0, d: [215, 65, 85, 580, 580, 580, 580], sz: 2, atk: { sp: 5, mh: [[43, 'melee'], [35, 'axes']], st: ['slash'] } },
+  { n: 'Vardorvis', v: 'Quest', hp: 500, cb: 572, lv: [155, 180], mab: 0, d: [150, 25, 50, 560, 560, 560, 560], sz: 2, atk: { sp: 5, mh: [[37, 'melee']], st: ['slash'] } },
+];
+
+/** The list with the moving-Defence monsters it lacks added, sorted as the dataset is. */
+export function withMovingDefence(monsters: Monster[]): Monster[] {
+  const add = MOVING_DEFENCE.filter((x) => !monsters.some((m) => m.n === x.n && (m.v ?? '') === (x.v ?? '')));
+  return add.length ? [...monsters, ...add].sort((a, b) => a.n.localeCompare(b.n) || (a.v ?? '').localeCompare(b.v ?? '')) : monsters;
+}
+
+const ATTACK_FIELDS = ['max_hit', 'attack_style', 'attack_speed', 'poisonous', 'thrall_immune'];
+
+/** How a monster attacks, off its infobox row: "30 (Magic)" → [30, 'magic']. What it doesn't say is left out. */
+export function attackFacts(r: Row): Pick<Monster, 'atk' | 'psn' | 'nth'> {
+  const list = (v: unknown) => (Array.isArray(v) ? v : v ? [v] : []).map(String);
+  const mh = list(r.max_hit)
+    .map((x): [number, string] | null => {
+      const m = /^\s*(\d+)\s*(?:\(([^)]*)\))?/.exec(x);
+      return m ? [Number(m[1]), (m[2] ?? '').trim().toLowerCase()] : null;
+    })
+    .filter((x): x is [number, string] => !!x);
+  const sp = num(r.attack_speed);
+  const poison = String(r.poisonous ?? '');
+  return {
+    ...(sp > 0 && mh.length ? { atk: { sp, mh, st: list(r.attack_style).map((x) => x.toLowerCase()) } } : {}),
+    ...(/venom/i.test(poison) ? { psn: 'venom' as const } : /^yes/i.test(poison) ? { psn: 'poison' as const } : {}),
+    ...(/^yes/i.test(String(r.thrall_immune ?? '')) ? { nth: 1 as const } : {}),
+  };
+}
+
+/** Puts the attack facts on monsters already held (matched by page and version, in order), in place. */
+export async function attachAttacks(monsters: Monster[], progress?: (msg: string) => void): Promise<number> {
+  const rows = await fetchAll('infobox_monster', ['page_name', 'version_anchor', 'hitpoints', 'combat_level', ...ATTACK_FIELDS], 'infobox_monster', progress);
+  const key = (n: unknown, v: unknown, hp: number, cb: number) => `${n}#${v ?? ''}#${hp}#${cb}`;
+  const by = new Map<string, Row>();
+  for (const r of rows) by.set(key(r.page_name, r.version_anchor || '', num(r.hitpoints), num(r.combat_level)), r);
+  let n = 0;
+  for (const m of monsters) {
+    const r = by.get(key(m.n, m.v ?? '', m.hp, m.cb ?? 0));
+    if (!r || MOVING_DEFENCE.some((x) => x.n === m.n)) continue;
+    delete m.atk;
+    delete m.psn;
+    delete m.nth;
+    Object.assign(m, attackFacts(r));
+    if (m.atk) n++;
+  }
+  return n;
+}
+
 export async function fetchGearDataset(progress?: (msg: string) => void): Promise<{ items: GearItem[]; monsters: Monster[] }> {
   const bonusRows = await fetchAll(
     'infobox_bonuses',
@@ -109,6 +165,7 @@ export async function fetchGearDataset(progress?: (msg: string) => void): Promis
       'magic_attack_bonus', 'stab_defence_bonus', 'slash_defence_bonus', 'crush_defence_bonus', 'magic_defence_bonus',
       'light_range_defence_bonus', 'standard_range_defence_bonus', 'heavy_range_defence_bonus', 'range_defence_bonus',
       'attribute', 'size', 'flat_armour', 'elemental_weakness', 'elemental_weakness_percent', 'slayer_category',
+      ...ATTACK_FIELDS,
     ],
     'infobox_monster',
     progress,
@@ -208,9 +265,10 @@ export async function fetchGearDataset(progress?: (msg: string) => void): Promis
       sz: num(r.size) || 1,
       ...(num(r.flat_armour) ? { fa: num(r.flat_armour) } : {}),
       ...(r.elemental_weakness ? { ew: String(r.elemental_weakness).toLowerCase(), ewp: num(r.elemental_weakness_percent) } : {}),
+      ...attackFacts(r),
     });
   }
   monsters.sort((a, b) => a.n.localeCompare(b.n) || (a.v ?? '').localeCompare(b.v ?? ''));
 
-  return { items, monsters };
+  return { items, monsters: withMovingDefence(monsters) };
 }

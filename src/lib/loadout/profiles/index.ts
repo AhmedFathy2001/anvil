@@ -1,6 +1,8 @@
 // The seeded boss profiles, by trip content key (lib/tripContent). A boss picked by hand on the
 // trip card ("m:<monster key>") finds its profile by the monster's name (`monsters`).
+import type { GearIndex } from '../../dps/summary';
 import type { BossProfile } from '../types';
+import { autoProfile } from './auto';
 import { ARAXXOR, DUKE, LEVIATHAN, NEX, WHISPERER, YAMA } from './bosses';
 import { COX } from './cox';
 import { DOOM } from './doom';
@@ -27,10 +29,14 @@ export const PROFILES: Record<string, BossProfile> = {
 /** "m:<monster key>" → the monster's name, lowercased. */
 const monsterName = (key: string) => key.slice(2).split('#')[0].trim().toLowerCase();
 
-export const profileFor = (key: string): BossProfile | null => {
+/** The reviewed profile for a trip, else (with the gear data) one worked out for any monster picked by hand. */
+export const profileFor = (key: string, idx?: Pick<GearIndex, 'monster'>): BossProfile | null => {
   if (PROFILES[key]) return PROFILES[key];
   if (!key.startsWith('m:')) return null;
   const name = monsterName(key);
-  return Object.values(PROFILES).find((p) => (p.monsters ?? []).some((m) => m.toLowerCase() === name)) ?? null;
+  const reviewed = PROFILES[name] ?? Object.values(PROFILES).find((p) => (p.monsters ?? []).some((m) => m.toLowerCase() === name));
+  if (reviewed) return reviewed;
+  const m = idx?.monster(key.slice(2));
+  return m ? autoProfile(m, key.slice(2)) : null;
 };
 export { ARAXXOR, COX, DOOM, DUKE, LEVIATHAN, NEX, TOA, TOB, VORKATH, WHISPERER, YAMA, ZULRAH };

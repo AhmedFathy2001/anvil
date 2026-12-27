@@ -27,6 +27,8 @@ import { POWERED_MAX, SLOTS, givesDefenceXp, spellByName, stylesFor, type Attack
 import { mergeMods } from '../dps/targets';
 import type { GearIndex } from '../dps/summary';
 import { SPELL_RUNES, ammoFits, calcSpell, isSpecWeapon, raidScaled, staffRunes, usableHeld } from '../tripCheck';
+import { applyDrain, specDrain } from '../dps/specs';
+import { incomingPerSecond } from './profiles/auto';
 import { SUPPLY_FORMS, SUPPLY_LABEL, pickSupplies } from './supplies';
 import { STYLES, type BossProfile, type InvSlot, type JobProfile, type Loadout, type LoadoutJob, type LoadoutPhase, type PhaseProfile, type PlayerInput, type Preset, type SpecSlot, type Style, type SupplyLine, type Unmet, type Why } from './types';
 
@@ -181,6 +183,8 @@ function dpsOnUncached(gear: Gear, kit: KitLike, t: Target, ctx: Ctx): { dps: nu
   let best: { dps: number; r: DpsResult } | null = null;
   // The phase's own target effects (a style's share, demonbane vulnerability…) over the monster's.
   const m = t.p.mods ? { ...t.m, mods: mergeMods(t.m.mods, t.p.mods) } : t.m;
+  // Flying monsters: of the melee weapons only halberds reach.
+  if (kit.style === 'melee' && weapon.c !== 'Polearm' && (m.a ?? []).includes('flying')) return null;
   stylesFor(weapon.c).forEach((s, i) => {
     if (kindOfType(s.type) !== kit.style) return;
     if (kit.types && !kit.types.includes(s.type)) return;
@@ -225,6 +229,8 @@ function phaseCost(gear: Gear, kit: KitLike, targets: Target[], ctx: Ctx, limit 
 
 /** Another job (or main style) takes over only when it is at least this much faster. */
 export const SWITCH_MARGIN = 1.15;
+/** A drain spec has to take this share off the kill to earn its slot over a piece of food. */
+const SPEC_WORTH = 0.03;
 
 /** Magic levels for the spells a job may ask for by name. */
 const SPELL_LEVEL: Record<string, number> = { 'dark demonbane': 82, 'superior demonbane': 62, 'inferior demonbane': 44, 'crumble undead': 39, 'ice barrage': 94, 'fire surge': 95, 'earth surge': 90 };
@@ -402,35 +408,39 @@ export function buildLoadout(input: EngineInput): Loadout {
   }
 
   /** The best kit of one style over these targets: weapon candidates, then armour by ascent. */
-  function kitFor(style: Style, ts: Target[], filter: (w: GearItem) => boolean = () => true, job?: Job): Kit | null {
+  /** The worn pieces the player fixed (the worn kit only: a switch may still swap them for its phase). */
+  const fixedWorn = player.keep?.worn ?? {};
+
+  function kitFor(style: Style, ts: Target[], filter: (w: GearItem) => boolean = () => true, job?: Job, lock: Gear = {}): Kit | null {
     if (!ts.length) return null;
-    const cands0 = weapons.filter((w) => ofStyle(w, style) && filter(w) && typesOk(w, job?.types));
+    const cands0 = weapons.filter((w) => ofStyle(w, style) && filter(w) && (lock.weapon == null || w.id === lock.weapon) && typesOk(w, job?.types));
     // Spec weapons are carried for their spec, not to fight with, unless nothing else does it.
     const plain = cands0.filter((w) => !isSpecWeapon(w.n));
     const cands: { kit: Kit; cost: number }[] = [];
     for (const w of plain.length ? plain : cands0) {
       const k = kitOf(w, style, ts, job);
       if (!k) continue;
+      for (const s of SLOTS) if (s !== 'weapon' && lock[s] != null && !(s === 'shield' && w.h2)) k.gear[s] = lock[s];
       const cost = phaseCost(k.gear, k, ts, ctx);
       if (Number.isFinite(cost)) cands.push({ kit: k, cost });
     }
     let best: { kit: Kit; cost: number } | null = null;
     for (const c of cands.sort((a, b) => a.cost - b.cost).slice(0, 3)) {
-      const k = ascend(c.kit, ts);
+      const k = ascend(c.kit, ts, lock);
       const cost = phaseCost(k.gear, k, ts, ctx);
       if (!best || cost < best.cost) best = { kit: k, cost };
     }
     return best?.kit ?? null;
   }
 
-  function ascend(kit: Kit, all: Target[]): Kit {
+  function ascend(kit: Kit, all: Target[], lock: Gear = {}): Kit {
     // The heaviest phases first, so a losing trial passes the limit soonest.
     const ts = [...all].sort((a, b) => b.damage - a.damage);
     const gear: Gear = { ...kit.gear };
     const w = kit.weapon;
     let cost = phaseCost(gear, kit, ts, ctx);
     const list = lists[kit.style];
-    const slots = SLOTS.filter((s) => s !== 'weapon' && s !== 'ammo' && !(s === 'shield' && w.h2));
+    const slots = SLOTS.filter((s) => s !== 'weapon' && s !== 'ammo' && lock[s] == null && !(s === 'shield' && w.h2));
     const tryGear = (trial: Gear) => {
       const c = phaseCost(trial, kit, ts, ctx, cost - EPS);
       if (c < cost - EPS) {
@@ -453,8 +463,8 @@ export function buildLoadout(input: EngineInput): Loadout {
         }
       }
       // Ammo for a ranged weapon that fires it: re-paired once the armour is on.
-      if (kit.style === 'ranged' && needsAmmo(w)) for (const a of ammoPool.filter((x) => ammoFits(w, x))) if (gear.ammo !== a.id && tryGear({ ...gear, ammo: a.id })) changed = true;
-      for (const s of SETS.filter((x) => x.kind === kit.style)) {
+      if (kit.style === 'ranged' && lock.ammo == null && needsAmmo(w)) for (const a of ammoPool.filter((x) => ammoFits(w, x))) if (gear.ammo !== a.id && tryGear({ ...gear, ammo: a.id })) changed = true;
+      for (const s of SETS.filter((x) => x.kind === kit.style && !x.pieces.some(([slot]) => lock[slot] != null))) {
         const pieces = s.pieces.map(([slot, re]) => [slot, pool.find((it) => slotOf(it) === slot && re.test(it.n))] as const);
         if (pieces.some(([, it]) => !it)) continue;
         if (tryGear({ ...gear, ...Object.fromEntries(pieces.map(([slot, it]) => [slot, it!.id])) })) {
@@ -616,6 +626,25 @@ export function buildLoadout(input: EngineInput): Loadout {
     return idle.size ? (buildOnce(main, idle) ?? first) : first;
   }
 
+  /**
+   * The share of the kill one drain spec takes off: the rest fought at the drained Defence, less the
+   * swing it costs. A short or soft fight gets nothing from it, and the slot goes to food.
+   */
+  function drainSaves(w: GearItem, kit: Kit, t: Target | undefined): number {
+    if (!t) return 0;
+    const cur = phaseCost(kit.gear, kit, [t], ctx);
+    if (!Number.isFinite(cur) || cur <= 0) return 0;
+    const gear: Gear = { ...kit.gear, weapon: w.id };
+    if (w.h2) delete gear.shield;
+    const d = specDrain({ gear, style: 0, spell: null, dart: null, stats: ctx.stats, prayer: ctx.prayers, boost: ctx.boosts.melee ?? null, onTask: false, avoidDefenceXp: ctx.avoidDefence }, t.m, idx.item, idx.rules);
+    if (!d) return 0;
+    const m = applyDrain(t.m, d.expected);
+    if (m === t.m) return 0;
+    const after = dpsOnUncached(kit.gear, kit, { ...t, m }, ctx);
+    if (!after) return 0;
+    return (cur - t.damage / after.dps - (w.sp ?? 4) * TICK) / cur;
+  }
+
   function buildOnce(main: Style, idle: Set<string>): Build | null {
     const jobs = jobsFor(main).filter((j) => !idle.has(j.key));
     const mainJob0 = jobs.find((j) => j.key === 'main')!;
@@ -623,7 +652,7 @@ export function buildLoadout(input: EngineInput): Loadout {
     const mainJob = main === styles[0] ? mainJob0 : { ...mainJob0, ref: undefined };
     const mainTs = jobTargets(mainJob, jobs);
     const mainAllow = pats(mainJob.weapons);
-    const wornKit = kitFor(main, mainTs.length ? mainTs : targets.filter((t) => usable({ style: main }, t.p)), (w) => !mainAllow.length || mainAllow.some((re) => re.test(w.n)), mainJob);
+    const wornKit = kitFor(main, mainTs.length ? mainTs : targets.filter((t) => usable({ style: main }, t.p)), (w) => !mainAllow.length || mainAllow.some((re) => re.test(w.n)), mainJob, fixedWorn);
     if (!wornKit) return null;
     const worn: Gear = { ...wornKit.gear };
     const notes: string[] = [];
@@ -633,18 +662,21 @@ export function buildLoadout(input: EngineInput): Loadout {
     const specs: { it: GearItem; why: string; stepDown?: string }[] = [];
     for (const slot of specSlots.slice(0, specCount)) {
       const res = pats(slot.weapons);
+      // A spec saved for a phase a CA limits: only a weapon of the styles left there.
+      const only = slot.phase ? phaseStyles[slot.phase] : undefined;
+      const fits = (w: GearItem) => (!only?.length || only.some((s) => ofStyle(w, s))) && (!profile.auto || drainSaves(w, wornKit, targets[0]) >= SPEC_WORTH);
       let it: GearItem | undefined;
       for (const re of res) {
-        it = weapons.find((w) => re.test(w.n) && fam(w.id) !== fam(wornKit.weapon.id) && !specs.some((s) => fam(s.it.id) === fam(w.id)));
+        it = weapons.find((w) => re.test(w.n) && fits(w) && fam(w.id) !== fam(wornKit.weapon.id) && !specs.some((s) => fam(s.it.id) === fam(w.id)));
         if (it) break;
       }
       if (it) specs.push({ it, why: slot.why, ...(slot.ref && !defaultFamily(it.n).startsWith(slot.ref.toLowerCase()) && !ownsRef(slot.ref) ? { stepDown: slot.ref } : {}) });
-      else {
+      else if (!slot.quiet) {
         notes.push(slot.missing ?? `No ${pretty(slot.weapons[0])} for the spec`);
         if (slot.instead) extra.push(slot.instead);
       }
     }
-    if (plan.lightbearer && specs.length) {
+    if (plan.lightbearer && specs.length && fixedWorn.ring == null) {
       const lb = pool.find((x) => LIGHTBEARER.test(x.n));
       if (lb) worn.ring = lb.id;
     }
@@ -804,8 +836,9 @@ export function buildLoadout(input: EngineInput): Loadout {
   if (refB) {
     const alt = builds.map((x) => x.b).filter((b): b is Build => !!b && b !== refB && Number.isFinite(b.time)).sort((a, b) => a.time - b.time)[0];
     const refLocked = !!refB.filled[0].job.ref && !refB.filled[0].stepDown && Number.isFinite(refB.time);
-    if (alt && !refLocked && alt.time * SWITCH_MARGIN <= refB.time) chosen = alt;
-    if (chosen !== refB) {
+    if (alt && !refLocked && alt.time * (profile.auto ? 1 : SWITCH_MARGIN) <= refB.time) chosen = alt;
+    if (profile.auto) mainWhy = null; // no reference style to explain a change from
+    else if (chosen !== refB) {
       const lack = refB.filled[0].stepDown;
       mainWhy = `${lack ? `No ${lack}: your` : 'Your'} ${chosen!.main} setup is faster here than ${refB.main} (${Math.round((refB.time / chosen!.time - 1) * 100)}%)`;
     } else if (styles[0] !== refB.main) {
@@ -885,6 +918,13 @@ export function buildLoadout(input: EngineInput): Loadout {
   const inventory: (InvSlot | null)[] = [];
   for (const s of specs) inventory.push({ id: s.id, name: s.n, kind: 'spec' });
   for (const p of packed) inventory.push({ id: p.id, name: nameOf(p.id), kind: 'switch' });
+  // The player's own picks keep a slot each, ahead of any supply (one already packed is that one).
+  const already = inventory.map((s) => s?.id);
+  for (const id of player.keep?.packed ?? []) {
+    const at = already.indexOf(id);
+    if (at >= 0) already.splice(at, 1);
+    else if (inventory.length < INV) inventory.push({ id, name: idx.item(id)?.n ?? player.supplies?.find((s) => s.id === id)?.name ?? `Item ${id}`, kind: idx.item(id) ? 'switch' : 'supply' });
+  }
 
   // Spells carried → rune pouch and spellbook.
   const carriedKits = chosen.filled.filter((f) => f.kit && (f.byWorn || packed.some((p) => p.id === f.kit!.weapon.id) || f.kit === wornKit)).map((f) => f.kit!);
@@ -919,7 +959,9 @@ export function buildLoadout(input: EngineInput): Loadout {
   let healing = 0;
   const picked = new Map<string, number>();
   const room = () => INV - inventory.length;
-  const addLine = (kind: (typeof plan.supplies)[number]['kind'], count: number) => {
+  const BOOST_KIND = { melee: 'combat', ranged: 'ranging', magic: 'magic-boost' } as const;
+  const addLine = (want: SupplyLine['kind'], count: number) => {
+    const kind = want === 'boost' ? BOOST_KIND[wornKit.style] : want;
     const n = Math.min(count, room());
     if (n <= 0) return 0;
     const got = pickSupplies(kind, n, heldSup, used);
@@ -1009,7 +1051,10 @@ export function buildLoadout(input: EngineInput): Loadout {
     ...(f.blocked ? { blocked: f.blocked } : {}),
   }));
 
-  const killsPerTrip = profile.incomingPerKill && healing > 0 ? Math.max(1, Math.floor(healing / profile.incomingPerKill)) : null;
+  // A reviewed fight says what a kill costs; any other is estimated from how the monster attacks.
+  const perSecond = profile.auto && targets[0] ? incomingPerSecond(targets[0].m) : null;
+  const perKill = profile.incomingPerKill ?? (perSecond != null && Number.isFinite(chosen.time) ? perSecond * chosen.time : null);
+  const killsPerTrip = perKill && healing > 0 ? Math.max(1, Math.floor(healing / perKill)) : null;
   return {
     profile: profile.key,
     preset,

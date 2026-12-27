@@ -325,3 +325,48 @@ test('start from Anvil’s loadout: only on your own character, only with a bank
   assert.equal(r.ok, false);
   assert.match((r as { error: string }).error, /hasn’t seen this character’s bank/);
 });
+
+test('adjust: inventory slots move, empty and take items from the bank; saving keeps the order', async () => {
+  const items = await import('../src/lib/playerItems.ts');
+  const { tripView, tripAct } = await import('../src/lib/pluginUi/tripView.ts');
+  const { ownTripSetup, saveOwnTripSetup } = await import('../src/lib/tripSetups.ts');
+  const { createHash } = await import('node:crypto');
+  const me = await user('MoveMe');
+  await pool.query(`UPDATE users SET plugin_token_hash = $1 WHERE id = $2`, [createHash('sha256').update('move-me').digest('hex'), me.userId]);
+  const at = () => new Date().toISOString();
+  await items.saveSnapshot(me.accountId, { bank: { items: [{ id: 22324 }, { id: 4587 }], readAt: at() }, equipment: { items: [{ id: 4151 }], readAt: at() }, inventory: { items: [{ id: 385 }, { id: 2434 }], readAt: at() } });
+  const req = () => new Request('https://example.test/api/plugin/ui', { headers: { Authorization: 'Bearer move-me', 'X-RSN': 'MoveMe' } });
+  const sid = await saveOwnTripSetup(me.userId, me.accountId, 'vorkath', { tier: 'advanced', name: 'Mine', style: 0, stats: { attack: 90, strength: 90, ranged: 90, magic: 90 }, gear: { weapon: 4151 }, inventory: [{ id: 385 }, null, { id: 2434 }] });
+  const args = { why: 'manual', content: 'vorkath' };
+  const picked = JSON.stringify(await tripView(req(), { ...args, sel: '0' }));
+  assert.match(picked, /Click another slot to swap them/);
+  assert.match(picked, /"swap":"i0:2434,i2:385"/, 'a click on the third slot swaps the two');
+  assert.match(picked, /"swap":"i0:\{1\}"/, 'the search puts its row in the slot');
+  assert.match(picked, /Ghrazi rapier/, 'and lists the bank');
+  const again = JSON.stringify(await tripView(req(), { ...args, swap: 'i0:2434,i2:385', sel: '5' }));
+  assert.match(again, /"swap":"i0:2434,i2:385,i5:\{1\}"/, 'the picks so far stay');
+  // A swap, an emptied slot and one from the bank, saved: every slot where it was put.
+  await tripAct(req(), 'trip-save', { content: 'vorkath', sid: String(sid), swap: 'i0:2434,i2:0,i6:4587' });
+  const inv = (await ownTripSetup(me.userId, me.accountId, 'vorkath'))?.inventory ?? [];
+  assert.deepEqual(Array.from({ length: 7 }, (_, i) => inv[i]?.id ?? null), [2434, null, null, null, null, null, 4587]);
+});
+
+test('rebuild around my picks: the piece I chose stays, the rest is worked out again', async () => {
+  const items = await import('../src/lib/playerItems.ts');
+  const { tripView } = await import('../src/lib/pluginUi/tripView.ts');
+  const { createHash } = await import('node:crypto');
+  const me = await user('KeepMe');
+  await pool.query(`UPDATE users SET plugin_token_hash = $1 WHERE id = $2`, [createHash('sha256').update('keep-me').digest('hex'), me.userId]);
+  const at = () => new Date().toISOString();
+  await items.saveSnapshot(me.accountId, { bank: { items: [{ id: 22324 }, { id: 4587 }, { id: 385, q: 500 }, { id: 2434, q: 50 }], readAt: at() }, equipment: { items: [{ id: 4151 }], readAt: at() }, inventory: { items: [], readAt: at() } });
+  const req = () => new Request('https://example.test/api/plugin/ui', { headers: { Authorization: 'Bearer keep-me', 'X-RSN': 'KeepMe' } });
+  const args = { why: 'manual', content: 'm:Cerberus' };
+  const over = JSON.stringify(await tripView(req(), { ...args, swap: 'weapon:4587' }));
+  assert.match(over, /Rebuild around my picks/);
+  assert.match(over, /\d+\.\d DPS, was \d+\.\d/, 'what the pick costs');
+  const kept = JSON.stringify(await tripView(req(), { ...args, swap: 'weapon:4587', keep: '1' }));
+  assert.match(kept, /Rebuilt from your bank around your picks/);
+  assert.match(kept, /Only change what I picked/);
+  assert.match(kept, /Dragon scimitar/);
+  assert.match(kept, /"keep":"1"/, 'the next click keeps it rebuilt');
+});

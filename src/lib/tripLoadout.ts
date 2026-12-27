@@ -59,6 +59,8 @@ export interface TripLoadoutInput {
   ca?: number | null;
   /** The card's "Avoid Defence XP" (lib/tripRaidLevel): no style that trains Defence. Unset: on at Defence 1. */
   avoidDefenceXp?: boolean | null;
+  /** "Rebuild around my picks": what the player fixed, by worn slot and packed item. */
+  keep?: { worn: Record<string, number>; packed: number[] } | null;
 }
 
 const BOOKS = { standard: 0, ancient: 1, lunar: 2, arceuus: 3 } as const;
@@ -66,14 +68,14 @@ const KIT_LABEL: Record<string, string> = { melee: 'Melee', ranged: 'Ranged', ma
 /** A plain rune pouch, drawn when none is owned. */
 const RUNE_POUCH = 12791;
 
-/** Whether the trip has an engine profile (else the calc works it out). */
-export const hasProfile = (contentKey: string): boolean => !!profileFor(contentKey);
+/** Whether the engine works the trip out: a reviewed profile, or any monster picked by hand (one the gear data lacks falls back to the calc). */
+export const hasProfile = (contentKey: string): boolean => contentKey.startsWith('m:') || !!profileFor(contentKey);
 
 const ATTACK_TYPE: Record<string, string> = { stab: 'stab', slash: 'slash', crush: 'crush' };
 
 /** The engine's loadout for the player's bank, as a setup the check reads; null without a profile. */
 export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: TripPlan; loadout: Loadout; sourceLine: string; caLine: string | null } | null {
-  const profile = profileFor(inp.contentKey);
+  const profile = profileFor(inp.contentKey, inp.idx);
   if (!profile) return null;
   const preset = inp.preset ?? DEFAULT_PLAN;
   const held = [...inp.worn, ...inp.inventory, ...inp.bank, ...(inp.lootingBag ?? [])];
@@ -107,6 +109,7 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
         ...(inp.state?.pray ? { prayers: [...inp.state.pray, 'piety'] } : {}),
         owned,
         supplies: [...supplies.values()],
+        ...(inp.keep ? { keep: { worn: Object.fromEntries(Object.entries(inp.keep.worn).map(([s, id]) => [s, known(id) ?? id])), packed: inp.keep.packed.map((id) => known(id) ?? id) } } : {}),
         ...(withCa && rule?.constraints ? { constraints: rule.constraints } : {}),
         ...(inp.raidLevel != null || (withCa && rule?.variant) ? { mode: { ...(inp.raidLevel != null ? { raidLevel: inp.raidLevel } : {}), ...(withCa && rule?.variant ? { variant: rule.variant } : {}) } } : {}),
       },
@@ -196,6 +199,8 @@ export function planOf(l: Loadout, preset: Preset, nameOf: (id: number) => strin
       ...jobs,
       ...specs,
       ...blocked,
+      // Past a trip's worth of kills the food isn't what ends it, and the number says nothing.
+      ...(l.killsPerTrip && l.killsPerTrip <= 20 ? [`Estimate: food for about ${l.killsPerTrip} kill${l.killsPerTrip === 1 ? '' : 's'}`] : []),
       // A missing gate is a failing row already.
       ...(l.notes ?? []).filter((n) => !l.requirementsUnmet.some((u) => u.message === n)),
       `${switches} switch slot${switches === 1 ? '' : 's'}, ${supplies} for supplies${reserved ? `, ${reserved} free for the raid's supplies` : ''}`,
