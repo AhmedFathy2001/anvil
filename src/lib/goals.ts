@@ -4,6 +4,8 @@ import { db } from '@/db';
 import { playerGoals, tiles } from '@/db/schema';
 import { defaultGoalBoard } from '@/lib/goalBoards';
 import { simpleGoalTile, tileAsSimpleGoal, type SimpleGoal } from '@/lib/simpleGoalTiles';
+import { closestGoals, type ClosestGoal } from '@/lib/closestGoals';
+import { rateTableFor } from '@/lib/efficiency';
 import { checkGoal, MAX_GOALS, type GoalInput } from '@/lib/goalRules';
 import { goalProgress, type GoalRates, type GoalRow, type GoalView } from '@/lib/goalProgress';
 import { BOSSES, SKILLS } from '@/lib/constants';
@@ -109,9 +111,22 @@ export async function deleteGoal(accountId: number, id: number): Promise<void> {
  * the plugin only draws it. Still carries the bare goal fields older plugins read.
  */
 export async function goalsWithProgress(accountId: number, rsn: string): Promise<GoalView[]> {
+  return (await goalsAndClosest(accountId, rsn)).goals;
+}
+
+/** The same, with what the character is nearest to and hasn't made a goal of (lib/closestGoals). */
+export async function goalsAndClosest(accountId: number, rsn: string): Promise<{ goals: GoalView[]; closest: ClosestGoal[] }> {
   const [rows, profile, log] = await Promise.all([listGoals(accountId), getAccountProfile(accountId), getCollectionLog(accountId, rsn)]);
   const stats = { skills: profile?.skills ?? [], bosses: profile?.bosses ?? [], pages: log.synced ? log.pages : null };
-  return rows.map((g) => goalProgress(g, stats));
+  const pages = stats.pages && log.pages.map((p) => {
+    const owned = new Set(p.ownedIds);
+    const odds = (log.catalogue[p.name] ?? []).filter((i) => !owned.has(i.id)).map((i) => log.rarityById[i.id] ?? null);
+    return { ...p, rarest: odds.length && odds.every((o) => o != null) ? Math.max(...(odds as number[])) : null };
+  });
+  return {
+    goals: rows.map((g) => goalProgress(g, stats)),
+    closest: closestGoals({ ...stats, pages }, rows, rateTableFor(profile?.accountType)),
+  };
 }
 
 /** What a profile page's GoalsCard needs: the goals with progress, and what may be picked. */

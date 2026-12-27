@@ -1,5 +1,6 @@
 import type { CaLookup } from '@/lib/combatTasks';
 import { BOSSES, SKILLS } from '@/lib/constants';
+import type { ClosestGoal } from '@/lib/closestGoals';
 import type { GoalView } from '@/lib/goalProgress';
 import type { PlayerCard } from '@/lib/playerCardShape';
 import type { LuckLine, PageBestRow } from '@/lib/logPageFacts';
@@ -343,13 +344,42 @@ function goalBoardBlock(b: GoalBoardBrief, named: boolean): Node[] {
   return out;
 }
 
+/** The collection log's own item, for a log page's row. */
+const COLLECTION_LOG = 22711;
+const hoursTip = (h: number | null) => (h == null ? '' : h < 1 ? ' Under an hour of play.' : ` About ${Math.round(h)} ${Math.round(h) === 1 ? 'hour' : 'hours'} of play.`);
+
+/**
+ * "Closest to you": what the character is nearest to, one line each, a tap makes it a goal. With goals
+ * already set it is one folded line, so the tab stays theirs and stays short.
+ */
+function closestBlock(closest: ClosestGoal[], open: boolean): Node[] {
+  if (!closest.length) return [];
+  const lines = closest.map((g) =>
+    row(
+      g.kind === 'skill' ? icon({ skill: g.metric, w: 16, h: 16 }) : g.kind === 'boss' ? icon({ boss: g.metric, w: 16, h: 16 }) : icon({ item: COLLECTION_LOG, w: 16, h: 16 }),
+      text(clip(g.label, 18), 'white'),
+      small(`${g.left}  +`, GOLD),
+      { gap: 6, on: { a: 'post', act: 'goal-add', args: { kind: g.kind, metric: g.metric, target: String(g.target) }, into: 'goals' }, tip: `${g.label}, ${g.left} to go.${hoursTip(g.hours)} Click to make it a goal.` },
+    ),
+  );
+  if (open) return [small('Closest to you', SOFT), ...lines];
+  const key = 'goals-closest';
+  const flip: Action = { a: 'flip', key };
+  return [{
+    t: 'toggle',
+    key,
+    off: row(small('Closest to you', SOFT), undefined, small('Show', GOLD), { on: flip, tip: 'What you are nearest to finishing' }),
+    lit: col([row(small('Closest to you', SOFT), undefined, small('Hide', GOLD), { on: flip }), ...lines], { gap: 6 }),
+  }];
+}
+
 /** The You tab's goals: "99 Slayer", "500 Vorkath", "Barrows log complete", then the character's goals boards. Lives in slot `goals`. */
-export function goalsUi(goals: GoalView[], error: string | null, boards: GoalBoardBrief[] = [], homeBoard: number | null = null): Node {
+export function goalsUi(goals: GoalView[], error: string | null, boards: GoalBoardBrief[] = [], homeBoard: number | null = null, closest: ClosestGoal[] = []): Node {
   // Each goal a progress row: the target, how far (coral when behind or overdue), a bar; a goal
   // reached is a green "Done" chip. Remove is on the row's right-click menu.
   const parts: Node[] = [title('Goals')];
   if (error) parts.push(text(error, 'error', { wrap: true }));
-  if (!goals.length && !boards.length) parts.push(muted('Nothing set yet — 99 a skill, a KC to hit, a log page to finish.', { wrap: true }));
+  if (!goals.length && !boards.length && !closest.length) parts.push(muted('Nothing set yet — 99 a skill, a KC to hit, a log page to finish.', { wrap: true }));
   for (const g of goals) {
     const remove = { label: 'Remove this goal', on: { a: 'post' as const, act: 'goal-remove', args: { id: String(g.id) }, into: 'goals' } };
     // The name on its own wrapped line; under it "2 / 11" and "due 12 Nov 2027" muted, the days left
@@ -394,6 +424,7 @@ export function goalsUi(goals: GoalView[], error: string | null, boards: GoalBoa
       row(undefined, undefined, text('Open your board', 'brand', { font: 'small', on: { a: 'site', path: goalBoardPath(homeBoard) }, tip: 'Your goals board on the Anvil website' })),
     );
   }
+  parts.push(...closestBlock(closest, !goals.length && !boards.length));
   parts.push(button('+ New goal', { a: 'load', v: 'goal-new', into: 'goals' }, 'A skill level, a boss kill count, or a whole log page'));
   return { t: 'slot', id: 'goals', c: section(parts) };
 }
