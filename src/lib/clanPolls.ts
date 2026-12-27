@@ -3,12 +3,14 @@
 //
 // Pure. The tables, Discord calls and the cron step live in lib/clanPollsDb.
 //
-// A poll's options are competitions (a skill or a boss). When it closes, the top option (or the
+// A poll's options are competitions: a skill or a boss (or several counted together), an efficiency race,
+// or one the clan has run before (a Boss Rush, an item hunt), which runs again as it was. When it closes, the top option (or the
 // top N, run one after another) becomes the next competition, set up from an earlier one. A poll
 // can also be the "winner's pick": the last competition's winner chooses the options, and the
 // result sets up the next one, round after round until staff pause it.
 
-import { BOSSES, SKILLS, weeklyMetricLabel } from './constants.ts';
+import { BOSSES, EFFICIENCY_METRICS, SKILLS, weeklyMetricLabel, weeklyMetricParts } from './constants.ts';
+import { checkWeeklyMetric } from './weeklyMetricInput.ts';
 
 export const MAX_OPTIONS = 10; // Discord's limit for a native poll
 export const MAX_QUESTION = 300; // Discord's limit
@@ -22,40 +24,71 @@ export type PollStatus = 'picking' | 'open' | 'closed' | 'tied' | 'done' | 'canc
 export type PollKind = 'staff' | 'winners_pick';
 export type ResultMode = 'winner' | 'series';
 export type MakeMode = 'auto' | 'ask';
-export type OptionType = 'skill' | 'boss';
+/** 'run': one of the clan's own competitions, run again; its metric is that competition's id. */
+export type OptionType = 'skill' | 'boss' | 'efficiency' | 'run';
 
 export interface PollOption {
   id: string;
   type: OptionType;
+  /** One key, or several comma-separated that count together (lib/constants metricKeys). */
   metric: string;
+  /** 'run' only, written by the server (lib/clanPollsDb resolveOptions): the competition's name and picture. */
+  label?: string;
+  icon?: string | null;
+  /** 'run' only, set by the server: a treasurer or admin approved running it again with its prizes and fee. */
+  money?: boolean;
 }
 
 export function isMetric(type: unknown, metric: unknown): type is OptionType {
   if (typeof metric !== 'string') return false;
-  if (type === 'skill') return (SKILLS as readonly string[]).includes(metric);
-  if (type === 'boss') return BOSSES.some((b) => b.key === metric);
-  return false;
+  if (type === 'skill' || type === 'boss') return checkWeeklyMetric(type, metric).ok;
+  if (type === 'efficiency') return EFFICIENCY_METRICS.some((m) => m.key === metric);
+  return type === 'run' && /^[1-9]\d{0,8}$/.test(metric);
 }
 
-export function optionLabel(o: Pick<PollOption, 'type' | 'metric'>): string {
-  return weeklyMetricLabel(o.type, o.metric).slice(0, MAX_ANSWER);
+/** What an option is called. Several together name as many as fit, then count the rest: "Vorkath + Zulrah + 3 more". */
+export function optionLabel(o: Pick<PollOption, 'type' | 'metric' | 'label'>): string {
+  if (o.type === 'run') return (o.label ?? 'An earlier competition').slice(0, MAX_ANSWER);
+  const full = weeklyMetricLabel(o.type, o.metric);
+  if (full.length <= MAX_ANSWER) return full;
+  const parts = weeklyMetricParts(o.type, o.metric);
+  for (let n = parts.length - 1; n > 0; n--) {
+    const short = `${parts.slice(0, n).join(' + ')} + ${parts.length - n} more`;
+    if (short.length <= MAX_ANSWER) return short;
+  }
+  return full.slice(0, MAX_ANSWER);
 }
 
 export const optionKey = (o: Pick<PollOption, 'type' | 'metric'>) => `${o.type}:${o.metric}`;
 
+/** The same several stats in another order are the same option. */
+const sameKey = (o: Pick<PollOption, 'type' | 'metric'>) => `${o.type}:${o.metric.split(',').sort().join(',')}`;
+
 /** Clean a list of {type, metric}: known metrics only, no repeats, at most MAX_OPTIONS. Ids are 1..n in order. */
-export function cleanOptions(raw: unknown, max: number = MAX_OPTIONS): PollOption[] {
+/** `stored`: read back from our own row, so `money` is kept. From a request it is always dropped. */
+export function cleanOptions(raw: unknown, max: number = MAX_OPTIONS, stored = false): PollOption[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const out: PollOption[] = [];
   for (const r of raw) {
     const type = (r as { type?: unknown })?.type;
-    const metric = (r as { metric?: unknown })?.metric;
+    let metric = (r as { metric?: unknown })?.metric;
     if (!isMetric(type, metric)) continue;
-    const key = optionKey({ type, metric: metric as string });
+    if (type === 'skill' || type === 'boss') {
+      const checked = checkWeeklyMetric(type, metric);
+      if (checked.ok) metric = checked.metric;
+    }
+    const key = sameKey({ type, metric: metric as string });
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ id: String(out.length + 1), type, metric: metric as string });
+    const { label, icon } = r as { label?: unknown; icon?: unknown };
+    out.push({
+      id: String(out.length + 1),
+      type,
+      metric: metric as string,
+      ...(type === 'run' && typeof label === 'string' ? { label: label.slice(0, MAX_ANSWER), icon: typeof icon === 'string' ? icon : null } : {}),
+      ...(stored && type === 'run' && (r as { money?: unknown }).money === true ? { money: true } : {}),
+    });
     if (out.length >= max) break;
   }
   return out;
@@ -63,7 +96,7 @@ export function cleanOptions(raw: unknown, max: number = MAX_OPTIONS): PollOptio
 
 export function parseOptions(raw: string | null | undefined): PollOption[] {
   try {
-    return cleanOptions(JSON.parse(raw ?? '[]'));
+    return cleanOptions(JSON.parse(raw ?? '[]'), MAX_OPTIONS, true);
   } catch {
     return [];
   }
@@ -215,6 +248,8 @@ export function pressVote(mine: string[], optionId: string, multi: boolean): str
 
 export const WINNERS_PICK_KEY = 'winners_pick';
 
+export type PoolEntry = Omit<PollOption, 'id'>;
+
 export interface WinnersPickConfig {
   on: boolean;
   paused: boolean;
@@ -222,8 +257,8 @@ export interface WinnersPickConfig {
   pickers: number;
   /** How many options each of them may pick. */
   maxPicks: number;
-  /** What they may pick from. Empty means any skill (after a SOTW) or any boss (after a BOTW). */
-  pool: { type: OptionType; metric: string }[];
+  /** What they may pick from. Empty means any boss after a competition on bosses or drops, else any skill. */
+  pool: PoolEntry[];
   /** Hours they have to pick before the pool picks for them. */
   pickHours: number;
   /** Hours the vote stays open, when there is more than one option. */
@@ -276,7 +311,7 @@ export function cleanWinnersPick(raw: unknown): WinnersPickConfig {
     paused: r.paused === true,
     pickers: clampInt(r.pickers, 1, 5, d.pickers),
     maxPicks: clampInt(r.maxPicks, 1, 5, d.maxPicks),
-    pool: cleanOptions(r.pool, MAX_POOL).map(({ type, metric }) => ({ type, metric })),
+    pool: cleanOptions(r.pool, MAX_POOL).map(({ id: _id, ...rest }) => rest),
     pickHours: clampInt(r.pickHours, 1, 168, d.pickHours),
     pollHours: clampInt(r.pollHours, 1, MAX_POLL_HOURS, d.pollHours),
     multi: r.multi === true,
@@ -311,9 +346,9 @@ export function pickersFromStandings(standings: { rsn: string; gained: number }[
 }
 
 /** What the pickers may choose from: the clan's pool, else every metric of the finished competition's kind. */
-export function pickPool(cfg: Pick<WinnersPickConfig, 'pool'>, finishedType: string): { type: OptionType; metric: string }[] {
+export function pickPool(cfg: Pick<WinnersPickConfig, 'pool'>, finishedType: string): PoolEntry[] {
   if (cfg.pool.length > 0) return cfg.pool;
-  if (finishedType === 'boss') return BOSSES.map((b) => ({ type: 'boss' as const, metric: b.key }));
+  if (finishedType === 'boss' || finishedType === 'hunt') return BOSSES.map((b) => ({ type: 'boss' as const, metric: b.key }));
   return SKILLS.filter((s) => s !== 'overall').map((s) => ({ type: 'skill' as const, metric: s }));
 }
 

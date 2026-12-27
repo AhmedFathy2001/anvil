@@ -57,7 +57,8 @@ export async function getYearStory(
         and(
           eq(memberMilestones.accountId, accountId),
           eq(memberMilestones.kind, 'level'),
-          gte(memberMilestones.threshold, 99),
+          // A skill's 99, not combat level 126 (lib/combatLevel).
+          eq(memberMilestones.threshold, 99),
           like(memberMilestones.noticedAt, `${year}%`),
         ),
       ),

@@ -1,4 +1,5 @@
 import npcDrops from '@/data/npcDrops.json';
+import { isCombat } from '@/lib/combatLevel';
 import { clogPageForBoss } from '@/lib/clogKillcounts';
 import skillPets from '@/data/skillPets.json';
 import combatAchievements from '@/data/combatAchievements.json';
@@ -827,16 +828,16 @@ export function eventFeedFloor(players: number): number {
  * what kind of number in `sourceKind`: 'skill' (a level in `itemName`'s skill), 'total' (a round
  * total level) or 'max'.
  */
-export function levelPostOfMoment(m: { sourceKind?: string | null; quantity?: number | null }): LevelPost | null {
+export function levelPostOfMoment(m: { itemName?: string | null; sourceKind?: string | null; quantity?: number | null }): LevelPost | null {
   const n = m.quantity ?? 0;
   if (m.sourceKind === 'max') return { type: 'total', milestone: n, maxed: true };
   if (m.sourceKind === 'total') return { type: 'total', milestone: n, maxed: false };
-  if (m.sourceKind === 'skill') return { type: 'skill', level: n };
+  if (m.sourceKind === 'skill') return { type: isCombat(m.itemName) ? 'combat' : 'skill', level: n };
   return null;
 }
 
 /** Would the clan's levels channel announce this level-up? */
-export function clanWantsLevel(m: { sourceKind?: string | null; quantity?: number | null }, clan: ClanScope): boolean {
+export function clanWantsLevel(m: { itemName?: string | null; sourceKind?: string | null; quantity?: number | null }, clan: ClanScope): boolean {
   const post = levelPostOfMoment(m);
   return !!post && levelPostMatches(post, clan.levelRules ?? DEFAULT_LEVEL_RULES);
 }

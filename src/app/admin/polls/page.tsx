@@ -24,7 +24,7 @@ export default async function PollsPage() {
       <header className="mb-6">
         <h1 className="mb-1 text-2xl font-bold text-gold sm:text-3xl">Polls</h1>
         <p className="text-sm text-text-muted">
-          Let the clan vote on the next skill or boss of the week, or let the last winner pick it.
+          Let the clan vote on the next competition, or let the last winner pick it.
         </p>
       </header>
       {on ? (

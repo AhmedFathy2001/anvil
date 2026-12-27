@@ -4,6 +4,7 @@
 // rows, the milestone log. Opening a profile never triggers a hiscores fetch, which is what keeps a
 // page anyone can link to from becoming a way to hammer Jagex on our behalf.
 
+import { combatLevelOf } from '@/lib/combatLevel';
 import { notPractice } from '@/lib/practiceScope';
 import { historyEventShown, historyRowIsThisSeats } from '@/lib/clanScopeRules';
 import { visibilityOf } from '@/lib/eventVisibility';
@@ -237,20 +238,6 @@ async function lastSnapshotFor(member: {
   }
 }
 
-/** Combat level from the snapshot, or null when the skills needed aren't present. */
-function combatLevelFrom(snapshot: HiscoresSnapshot): number | null {
-  const lvl = (k: string) => snapshot.skills?.[k]?.level ?? 0;
-  const [attack, strength, defence, hitpoints, ranged, prayer, magic] = [
-    'attack', 'strength', 'defence', 'hitpoints', 'ranged', 'prayer', 'magic',
-  ].map(lvl);
-  if (!hitpoints) return null;
-  const base = 0.25 * (defence + hitpoints + Math.floor(prayer / 2));
-  const melee = 0.325 * (attack + strength);
-  const range = 0.325 * (Math.floor(ranged / 2) + ranged);
-  const mage = 0.325 * (Math.floor(magic / 2) + magic);
-  return Math.floor(base + Math.max(melee, range, mage));
-}
-
 /**
  * One character's profile, straight from the account — no clan, no seat.
  *
@@ -384,7 +371,7 @@ export function profileFromSnapshot(snapshot: HiscoresSnapshot): Pick<
     bosses,
     activities,
     totalLevel: snapshot.skills?.overall?.level ?? 0,
-    combatLevel: combatLevelFrom(snapshot),
+    combatLevel: combatLevelOf(snapshot),
   };
 }
 

@@ -2,6 +2,7 @@
 // page — a pet, a new collection-log slot, a 99, a max. The rules, pure: which label a moment wears
 // and which one leads the wall. Tested in tests/clan-moments.
 
+import { MAX_COMBAT_LEVEL } from '@/lib/combatLevel';
 import { SKILLS } from '@/lib/constants';
 
 export interface Moment {
@@ -36,6 +37,7 @@ export function momentLabel(src: MomentSource): { tag: string; weight: number } 
     case 'total':
       return src.threshold >= MAX_TOTAL ? { tag: 'Maxed', weight: 90 } : { tag: 'Total level', weight: 30 };
     case 'level':
+      if (src.threshold >= MAX_COMBAT_LEVEL) return { tag: 'Max combat', weight: 75 };
       return { tag: src.threshold >= 99 ? 'Level 99' : 'Level', weight: src.threshold >= 99 ? 70 : 20 };
     case 'kc':
       return { tag: 'Kill count', weight: 40 };

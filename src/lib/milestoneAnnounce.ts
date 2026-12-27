@@ -3,15 +3,16 @@
 // The plugin announces what it sees happen in the client (level-ups, total-level steps, maxing). XP
 // steps are announced from HERE instead, off lib/statHistory's detection, so they fire for every
 // tracked member — the sweep sees mobile play and members without the plugin too — and need no
-// plugin release. Only total-XP ('totalxp') and per-skill XP ('xp') rows post, and only where the
+// plugin release. So is combat level 126, which the plugin can't tell from a skill. Otherwise only total-XP ('totalxp') and per-skill XP ('xp') rows post, and only where the
 // destination's rules ask for them (lib/levelRules): the clan's `totalXpStepM` / `skillXpM` after
 // the member's own choice, and the member's personal rules for their own webhooks. Every other
 // milestone stays a site-only record.
 
+import { COMBAT_METRIC, isCombat, MAX_COMBAT_LEVEL } from '@/lib/combatLevel';
 import { forwardPluginNotification } from '@/lib/discord';
 import { EMBED_COLOR, type DiscordEmbed } from '@/lib/discordEmbeds';
 import { clanTagsGuestEmissions, markGuestPost, personalWebhookTargets, socialEmissionClans } from '@/lib/emissionRouting';
-import { effectiveClanRules, xpPostsFor, type XpMilestoneRow, type XpRules } from '@/lib/levelRules';
+import { effectiveClanRules, xpPostsFor, type XpMilestoneRow, type MilestoneRules } from '@/lib/levelRules';
 import { getClanMilestoneRules, levelPrefsForAccount } from '@/lib/levelRulesStore';
 import { getNotificationWebhooks } from '@/lib/pluginConfig';
 import { skillIconUrl } from '@/lib/tileIcons';
@@ -44,9 +45,25 @@ export function skillXpEmbed(rsn: string, skill: string, xp: number): DiscordEmb
   return e;
 }
 
-function embedsFor(rsn: string, rules: XpRules | null, rows: XpMilestoneRow[]): DiscordEmbed[] {
+/** The embed for reaching combat level 126. Exported for tests. */
+export function maxCombatEmbed(rsn: string): DiscordEmbed {
+  const e: DiscordEmbed = {
+    title: '⚔️ Max combat',
+    description: `**${rsn}** has reached **combat level ${MAX_COMBAT_LEVEL}**, the highest there is!`,
+    color: EMBED_COLOR.green,
+    author: { name: rsn },
+  };
+  const icon = skillIconUrl(COMBAT_METRIC);
+  if (icon) e.thumbnail = { url: discordAssetUrl(icon) };
+  return e;
+}
+
+const isMaxCombat = (m: XpMilestoneRow) => m.kind === 'level' && isCombat(m.metric);
+
+/** One destination's posts. Max combat follows its 99s switch. Exported for tests. */
+export function embedsFor(rsn: string, rules: MilestoneRules | null, rows: XpMilestoneRow[]): DiscordEmbed[] {
   const { totalXpM, skills } = xpPostsFor(rules, rows);
-  const out: DiscordEmbed[] = [];
+  const out: DiscordEmbed[] = rules?.ninetyNines && rows.some(isMaxCombat) ? [maxCombatEmbed(rsn)] : [];
   if (totalXpM != null) out.push(totalXpEmbed(rsn, totalXpM));
   for (const s of skills) out.push(skillXpEmbed(rsn, s.skill, s.xp));
   return out;
@@ -59,7 +76,7 @@ function embedsFor(rsn: string, rules: XpRules | null, rows: XpMilestoneRow[]): 
  * the rest are still recorded on the profile, but a channel doesn't need four posts about one login.
  */
 export async function announceMilestones(accountId: number, milestones: XpMilestoneRow[]): Promise<void> {
-  const rows = milestones.filter((m) => m.kind === 'totalxp' || m.kind === 'xp');
+  const rows = milestones.filter((m) => m.kind === 'totalxp' || m.kind === 'xp' || isMaxCombat(m));
   if (rows.length === 0) return;
 
   const { userId, rsn, prefs } = await levelPrefsForAccount(accountId);

@@ -185,18 +185,44 @@ async function carryInto(prev: Comp, comp: Comp, userId: number | null = null): 
   if (competitionMode(comp.mode) === 'teams') await autoBalanceTeams(comp).catch(() => null);
 }
 
+/** The competition as if it had been played for nothing. */
+function withoutMoney(comp: Comp): Comp {
+  const hunt = comp.type === 'hunt' ? parseHunt(comp.hunt) : null;
+  return {
+    ...comp,
+    prizes: null,
+    entryFee: null,
+    feesToPrizes: false,
+    hunt: hunt ? serializeHunt({ ...hunt, items: hunt.items.map(({ bounty: _bounty, ...item }) => item) }) : comp.hunt,
+  };
+}
+
 /**
  * "Run it again" on a finished competition: a copy with the same settings, prizes and people, starting
  * at the same time of day at least twelve hours from now (lib/weeklyRepeatPlan againWindow), so there
  * is time to change anything. It does not repeat by itself.
  */
-export async function runWeeklyAgain(prev: Comp, opts: { userId: number | null; now?: number }): Promise<Comp> {
+export async function runWeeklyAgain(
+  prev: Comp,
+  opts: {
+    userId: number | null;
+    now?: number;
+    /** These dates instead (a poll's result). */
+    window?: { startDate: string; endDate: string };
+    /** False: without its prizes, bounties and entry fee, which only a treasurer or admin may promise again. */
+    money?: boolean;
+    /** Called as soon as the competition exists, before its people and prizes are carried over. */
+    onMade?: (id: number) => void;
+  },
+): Promise<Comp> {
+  if (opts.money === false) prev = withoutMoney(prev);
   const hunt = prev.type === 'hunt' ? parseHunt(prev.hunt) : null;
-  const win = againWindow({ startDate: prev.startDate, endDate: hunt?.plannedEnd ?? prev.endDate }, opts.now ?? Date.now());
+  const win = opts.window ?? againWindow({ startDate: prev.startDate, endDate: hunt?.plannedEnd ?? prev.endDate }, opts.now ?? Date.now());
   const [comp] = await db
     .insert(weeklyCompetitions)
     .values(copyOf(prev, { metric: prev.metric, title: prev.title, ...win, createdById: opts.userId }))
     .returning();
+  opts.onMade?.(comp.id);
   await carryInto(prev, comp, opts.userId);
   return comp;
 }

@@ -6,9 +6,8 @@ import { db } from '@/db';
 import { clanPolls, weeklyCompetitions } from '@/db/schema';
 import { verifyAdminOrModerator, verifyFeeCollector } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
-import { BOSSES, SKILLS, bossMetricLabel, skillMetricLabel } from '@/lib/constants';
+import { BOSSES, EFFICIENCY_METRICS, RAIDS_ANY_MODE, SKILLS, bossMetricLabel, skillMetricLabel } from '@/lib/constants';
 import {
-  cleanOptions,
   MAX_LENGTH_DAYS,
   MAX_POLL_HOURS,
   MAX_QUESTION,
@@ -16,7 +15,7 @@ import {
   parseWinnersPick,
   WINNERS_PICK_KEY,
 } from '@/lib/clanPolls';
-import { createPoll, parsePickers, parseResult, pollView, POLLS_STAFF_CHANNEL_KEY } from '@/lib/clanPollsDb';
+import { createPoll, parsePickers, parseResult, pollView, POLLS_STAFF_CHANNEL_KEY, openPollTypes, resolveOptions, runChoices } from '@/lib/clanPollsDb';
 import { listBotChannels } from '@/lib/discord-broadcast';
 import { getSetting } from '@/lib/settings';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
@@ -24,14 +23,15 @@ import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 /**
  * Clan polls, for staff (lib/clanPollsDb).
  *   GET          the polls, the winner's-pick settings, channels the bot can post in, the
- *                competitions a result can copy its settings from, and every skill and boss
+ *                competitions a result can copy its settings from, the ones it can run again, and every
+ *                skill, boss and efficiency race
  *   POST {poll}  start a poll
  * Moderators and admins, like scheduling a competition.
  */
 export async function GET() {
   if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const clan = await requireClan();
-  const [rows, channels, cfgRaw, staffChannel, comps] = await Promise.all([
+  const [rows, channels, cfgRaw, staffChannel, comps, runs, types] = await Promise.all([
     db.select().from(clanPolls).where(eq(clanPolls.clanId, clan.id)).orderBy(desc(clanPolls.id)).limit(25),
     listBotChannels(clan.id).catch(() => ({ enabled: false, channels: [] })),
     getSetting(clan.id, WINNERS_PICK_KEY),
@@ -42,6 +42,8 @@ export async function GET() {
       .where(and(eq(weeklyCompetitions.clanId, clan.id), inArray(weeklyCompetitions.type, ['skill', 'boss'])))
       .orderBy(desc(weeklyCompetitions.id))
       .limit(30),
+    runChoices(clan.id),
+    openPollTypes(clan.id),
   ]);
   const madeIds = [...new Set(rows.flatMap((r) => parseResult(r.result).made ?? []))];
   const made = madeIds.length
@@ -70,10 +72,13 @@ export async function GET() {
     botReady: channels.enabled,
     channels: channels.channels,
     competitions: comps,
+    runs,
     metrics: [
       ...SKILLS.filter((s) => s !== 'overall').map((s) => ({ type: 'skill', metric: s, label: skillMetricLabel(s) })),
+      ...RAIDS_ANY_MODE.map((r) => ({ type: 'boss', metric: r.key, label: r.label })),
       ...BOSSES.map((b) => ({ type: 'boss', metric: b.key, label: bossMetricLabel(b.key) })),
-    ],
+      ...EFFICIENCY_METRICS.map((m) => ({ type: 'efficiency', metric: m.key, label: m.label })),
+    ].filter((m) => types.has(m.type)),
   });
 }
 
@@ -91,7 +96,9 @@ export async function POST(request: Request) {
 
   const question = typeof b.question === 'string' ? b.question.trim().slice(0, MAX_QUESTION) : '';
   if (!question) return NextResponse.json({ error: 'Ask a question.' }, { status: 400 });
-  const options = cleanOptions(b.options);
+  // Prizes and fees spend the coffer: only a treasurer's or admin's poll carries them.
+  const copyMoney = !!(await verifyFeeCollector());
+  const options = await resolveOptions(clan.id, b.options, undefined, () => copyMoney);
   if (options.length < 2) return NextResponse.json({ error: 'Give it at least two options.' }, { status: 400 });
   const hours = Number(b.hours);
   if (!Number.isFinite(hours) || hours < 1 || hours > MAX_POLL_HOURS) return NextResponse.json({ error: `A poll runs 1 to ${MAX_POLL_HOURS} hours.` }, { status: 400 });
@@ -127,7 +134,7 @@ export async function POST(request: Request) {
     lengthDays,
     templateCompetitionId,
     rosterOnly: b.rosterOnly !== false,
-    copyMoney: !!(await verifyFeeCollector()),
+    copyMoney,
     createdById: user.userId,
   });
   return NextResponse.json({ ok: true, id: poll.id, posted: !!(await db.query.clanPolls.findFirst({ where: and(eq(clanPolls.id, poll.id), eq(clanPolls.clanId, clan.id)) }))?.messageId });

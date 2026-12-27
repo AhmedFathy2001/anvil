@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 
 import { verifyAdminOrModerator, verifyFeeCollector } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
-import { cleanWinnersPick, parseWinnersPick, WINNERS_PICK_KEY } from '@/lib/clanPolls';
-import { POLLS_STAFF_CHANNEL_KEY } from '@/lib/clanPollsDb';
+import { cleanWinnersPick, MAX_POOL, parseWinnersPick, WINNERS_PICK_KEY } from '@/lib/clanPolls';
+import { POLLS_STAFF_CHANNEL_KEY, resolveOptions } from '@/lib/clanPollsDb';
 import { listBotChannels } from '@/lib/discord-broadcast';
 import { getSetting, setSetting } from '@/lib/settings';
 
@@ -27,6 +27,8 @@ export async function PUT(request: Request) {
 
   const saved = {
     ...next,
+    // Earlier competitions on the list are this clan's own, under their own names.
+    pool: (await resolveOptions(clan.id, next.pool, MAX_POOL)).map(({ id: _id, ...rest }) => rest),
     // Prizes and fees carry over only while a treasurer or admin was the last to save this.
     copyMoney: !!(await verifyFeeCollector()),
     tip: next.on && prev.on ? prev.tip : null,
