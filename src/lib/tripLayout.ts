@@ -8,7 +8,7 @@
 // laid out switches first, then the spec, potions, food, anything else, teleports last.
 
 import type { GearSetup, InvItem } from './guideTiers';
-import { bankLayout, heldOne, supplyKind, type BankLayout, type TripRow } from './tripCheck';
+import { DOLL, heldOne, supplyKind, type BankLayout, type TripRow } from './tripCheck';
 import type { TripState } from './tripState';
 
 export type Have = 'here' | 'bank' | 'none';
@@ -207,17 +207,25 @@ export interface LayoutBankInput {
   needs: (id: number) => number[];
   nameOf: (id: number) => string;
   isRunePouch: (id: number) => boolean;
-  isSpec: (id: number) => boolean;
   slotOf: (id: number) => string | null;
   /** Dizana's quiver (or the max cape holding one). */
   isQuiver: (id: number) => boolean;
 }
 
+/** The bank grid is 8 a row: the doll in columns 1 to 3, the inventory's own 4 x 7 in columns 5 to 8. */
+const BANK_ROW = 8;
+const INV_COL = 4;
+const invPos = (i: number) => Math.floor(i / 4) * BANK_ROW + INV_COL + (i % 4);
+/** The pouch's runes under the doll (row 7), the supplies no slot shows a row below everything. */
+const POUCH_POS = 6 * BANK_ROW;
+const EXTRA_POS = 7 * BANK_ROW + INV_COL;
+
 /**
- * The card's two bank filters off the SAME layout the card draws and counts, so "Show the N in my
- * bank" shows those N: `missing` what the layout marks to take, `setup` the whole layout. Each item
- * is one bank slot: a piece of gear its held form, a supply ONE stack of its kind (the setup's own
- * item when the bank holds it, else the kind's highest dose), never every dose or every food.
+ * The card's two bank filters, drawn as the card is, slot for slot: the doll, then all 28 inventory
+ * slots where the card has them, repeats and empty slots included (six restores are six slots; the
+ * client draws an id at every position the layout names it, each withdrawing from the one stack).
+ * `setup` is the whole card, `missing` only what is still to take, in the same places. A piece of gear
+ * is its held form, a supply the setup's own item when the bank holds it, else the kind's highest dose.
  */
 export function layoutBanks(l: TripLayout, o: LayoutBankInput): { missing: BankLayout; setup: BankLayout; bank: number[] } {
   const bankIds = [...new Set(o.bank.map((it) => it.id))];
@@ -228,35 +236,40 @@ export function layoutBanks(l: TripLayout, o: LayoutBankInput): { missing: BankL
     const k = supplyKind(o.nameOf(id));
     return bankIds.filter((b) => supplyKind(o.nameOf(b)) === k).sort((a, b) => dose(o.nameOf(b)) - dose(o.nameOf(a)))[0] ?? null;
   };
-  const isGear = (id: number) => !!o.slotOf(id) && !isStackable(o.nameOf(id));
-  type Entry = { row: TripRow; have: Have };
-  const entries: Entry[] = [];
-  const add = (it: LayoutItem, group: TripRow['group'], slot?: string) => {
-    const b = group === 'supplies' ? supplyBank(it.id) : isGear(it.id) || slot ? gearBank(it.id) : bankIds.includes(it.id) ? it.id : null;
-    entries.push({ have: it.have, row: { group, ok: it.have === 'here', line: '', item: b ?? it.id, bank: [b ?? it.id], ...(slot ? { slot } : {}) } });
+  /** The bank's own id for a laid-out item; the item itself when the bank has none (a faded slot). */
+  const memo = new Map<number, number>();
+  const bankId = (id: number, worn = false): number => {
+    const known = memo.get(id);
+    if (known != null) return known;
+    const n = o.nameOf(id);
+    const gear = worn || (!!o.slotOf(id) && !isStackable(n));
+    const b = (gear ? gearBank(id) : isStackable(n) || o.isRunePouch(id) ? null : supplyBank(id)) ?? id;
+    memo.set(id, b);
+    return b;
   };
-  for (const [slot, it] of Object.entries(l.worn)) add(it, 'gear', slot);
+
+  const cells: { pos: number; id: number; have: Have }[] = [];
+  const put = (pos: number | undefined, it: LayoutItem | null | undefined, worn = false) => {
+    if (pos != null && it) cells.push({ pos, id: bankId(it.id, worn), have: it.have });
+  };
+  for (const [slot, it] of Object.entries(l.worn)) put(DOLL[slot], it, true);
   if (l.quiver) {
-    if (!l.quiverRides) add(l.quiver, 'gear', 'quiver');
-    else if (l.quiver.have === 'bank' && !Object.values(l.worn).some((w) => o.isQuiver(w.id))) {
+    if (!l.quiverRides) put(DOLL.quiver, l.quiver, true);
+    else if (l.quiver.have === 'bank' && ![...Object.values(l.worn), ...l.inventory].some((w) => w && o.isQuiver(w.id))) {
       // The arrows ride in a banked quiver: the quiver is what to take.
       const q = bankIds.find(o.isQuiver);
-      if (q != null) entries.push({ have: 'bank', row: { group: 'gear', ok: false, line: '', item: q, bank: [q] } });
+      if (q != null) cells.push({ pos: DOLL.quiver, id: q, have: 'bank' });
     }
   }
-  // One bank slot per distinct item, and per supply kind (its packed and banked slots are one stack):
-  // to take when any of its slots is in the bank.
-  const rank: Record<Have, number> = { here: 0, none: 1, bank: 2 };
-  const byKey = new Map<string, { it: LayoutItem; group: TripRow['group'] }>();
-  for (const it of [...l.inventory.filter((x): x is LayoutItem => !!x), ...l.pouch, ...(l.extra ?? [])]) {
-    const n = o.nameOf(it.id);
-    const group: TripRow['group'] = isGear(it.id) ? (o.isSpec(it.id) ? 'spec' : 'gear') : isStackable(n) || o.isRunePouch(it.id) ? 'pouch' : 'supplies';
-    const key = group === 'supplies' ? `kind:${supplyKind(n)}` : `id:${it.id}`;
-    const prev = byKey.get(key);
-    if (!prev) byKey.set(key, { it, group });
-    else if (rank[it.have] > rank[prev.it.have]) prev.it = { ...prev.it, have: it.have };
-  }
-  for (const { it, group } of byKey.values()) add(it, group);
-  const missing = entries.filter((e) => e.have === 'bank').map((e) => e.row);
-  return { missing: bankLayout(missing, o.nameOf), setup: bankLayout(entries.map((e) => e.row), o.nameOf), bank: [...new Set(missing.map((r) => r.item!))] };
+  l.inventory.forEach((it, i) => put(invPos(i), it));
+  l.pouch.forEach((it, i) => put(POUCH_POS + i, it));
+  (l.extra ?? []).forEach((it, i) => put(EXTRA_POS + i, it));
+
+  const draw = (list: typeof cells): BankLayout => {
+    const layout = Array<number>(Math.max(-1, ...list.map((c) => c.pos)) + 1).fill(-1);
+    for (const c of list) layout[c.pos] = c.id;
+    return { ids: [...new Set(list.map((c) => c.id))], layout };
+  };
+  const missing = draw(cells.filter((c) => c.have === 'bank'));
+  return { missing, setup: draw(cells), bank: missing.ids };
 }

@@ -73,7 +73,7 @@ export interface BankLayout {
 }
 
 /** The paper doll in the bank's first three columns (8 per row); the spec weapon left of the legs. */
-const DOLL: Record<string, number> = { head: 1, quiver: 2, cape: 8, neck: 9, ammo: 10, weapon: 16, body: 17, shield: 18, spec: 24, legs: 25, hands: 32, feet: 33, ring: 34 };
+export const DOLL: Record<string, number> = { head: 1, quiver: 2, cape: 8, neck: 9, ammo: 10, weapon: 16, body: 17, shield: 18, spec: 24, legs: 25, hands: 32, feet: 33, ring: 34 };
 const dose = (n: string) => Number(/\((\d)\)\s*$/.exec(n)?.[1] ?? 0);
 
 /**

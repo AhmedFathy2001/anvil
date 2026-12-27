@@ -322,7 +322,7 @@ function runCheck(c: CheckCtx, setup: GearSetup | null, source: TripSource, mons
   const isQuiver = (id: number) => [nameOf(id), ...holds(id).map((x) => idx.item(x)?.n ?? '')].some((n) => /dizana's quiver/i.test(n));
   const layout = tripLayout({ setup, rows: check.rows, worn, inventory, bank, lootingBag, state, carries, owns, slotOf: slotOfId, nameOf, isRunePouch, isSpec, quiverAmmo });
   // The bank filters off the same layout the card draws, so "Show the N" shows those N.
-  const banks = layoutBanks(layout, { bank, holds, needs, nameOf, isRunePouch, isSpec, slotOf: slotOfId, isQuiver });
+  const banks = layoutBanks(layout, { bank, holds, needs, nameOf, isRunePouch, slotOf: slotOfId, isQuiver });
   check.layouts = { missing: banks.missing, setup: banks.setup };
   check.bank = banks.bank;
   const ids = new Set<number>([...Object.values(layout.worn).map((x) => x.id), ...layout.inventory.filter((x): x is NonNullable<typeof x> => !!x).map((x) => x.id), ...layout.pouch.map((x) => x.id), ...(layout.quiver ? [layout.quiver.id] : [])]);
