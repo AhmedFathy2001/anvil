@@ -26,10 +26,10 @@ const HARD_XP_HOURS = 12;
 
 /** How much of it: hours a day for each player, and how many of the tiles ask for an amount. */
 export const MUCH = {
-  light: { name: 'Light', hoursADay: 0.5, share: 0.16, code: 'l' },
-  steady: { name: 'Steady', hoursADay: 1, share: 0.32, code: 's' },
-  grindy: { name: 'Grindy', hoursADay: 2, share: 0.5, code: 'g' },
-  massive: { name: 'Massive', hoursADay: 4, share: 0.68, code: 'x' },
+  light: { name: 'Light', hoursADay: 0.75, share: 0.16, code: 'l' },
+  steady: { name: 'Steady', hoursADay: 1.5, share: 0.32, code: 's' },
+  grindy: { name: 'Grindy', hoursADay: 3, share: 0.5, code: 'g' },
+  massive: { name: 'Massive', hoursADay: 5, share: 0.68, code: 'x' },
 } as const;
 export type Much = keyof typeof MUCH;
 export const MUCHES = Object.keys(MUCH) as Much[];
@@ -104,18 +104,30 @@ export type Slot =
 const slotHours = (s: Slot) => (s.kind === 'dealt' ? s.tile.hours : s.kind === 'kept' ? (s.square.hours ?? 0) : 0);
 export const slotFamilies = (s: Slot): string[] => (s.kind === 'dealt' ? [s.tile.task.family] : s.kind === 'kept' ? s.square.families : []);
 
-/** Whether a tile suits the settings, whatever else is on the board. `loose` drops the lowest level, for a board that would have holes. */
-export function fits(t: DealtTile, s: BoardSettings, loose = false): boolean {
+/** The switch that lets a task on: its own, or the other one it belongs to. */
+const kindOn = (task: PoolTask, mix: BoardSettings['mix']): Mix => (!mix[task.mix] && task.also && mix[task.also] ? task.also : task.mix);
+
+/** The fewest worth a square. One raid clear is a warm-up, not a tile. */
+export function leastOf(task: PoolTask): number {
+  if (task.kind !== 'count') return 1;
+  if (task.mix === 'raids') return task.level >= 5 || task.hours >= 1.5 ? 2 : task.level === 4 || task.style !== 'kills' ? 3 : 5;
+  return task.hours >= 0.15 && task.hours < 2 ? 2 : 1;
+}
+
+/** Whether a tile suits the settings, whatever else is on the board. `loose` drops the lowest level and the smallest
+ * amount, for a board that would have holes; `above` lets in content that many levels harder. */
+export function fits(t: DealtTile, s: BoardSettings, loose = false, above = 0): boolean {
   const { task } = t;
   // A tile for five at once needs a team that can spare five.
   if (s.out.includes(task.family) || t.hours > capHours(s) || (task.crew ?? 0) * 1.6 > activePlayers(s)) return false;
   const [low, high] = LEVEL_RANGE[s.difficulty];
-  if (task.level > high) return false;
+  if (task.level > high + above) return false;
+  if (!loose && t.n < leastOf(task)) return false;
   if (!loose && s.difficulty === 'hard') {
     if (task.kind === 'xp' ? t.hours < HARD_XP_HOURS : task.level < (LOWER_TOP.includes(task.mix) && s.mix[task.mix] === 2 ? low - 1 : low)) return false;
   }
   if (task.kind === 'own') return s.own;
-  return task.star && s.mix[task.mix] > (task.pvp ? 1 : 0);
+  return task.star && s.mix[kindOn(task, s.mix)] > (task.pvp ? 1 : 0);
 }
 
 /** A task at an amount, timed for the clan this board is for. */
@@ -143,13 +155,14 @@ const FAR = [5, Infinity] as const;
 /** One tile about `want` hours long, from the closest lengths that have anything. */
 function pick(cands: readonly DealtTile[], want: number, used: Map<string, number>, most: number, reaches: readonly number[], s: BoardSettings, rand: () => number, deep?: ReadonlyMap<Mix, number>): DealtTile | null {
   // A second tile about the same boss is still a different tile, until nothing else is left.
-  const free = cands.filter((c) => (used.get(c.task.family) ?? 0) < Math.max(most, deep?.get(c.task.mix) ?? 0) && (most > 2 || !used.has(c.task.id)));
+  // The very same tile never comes up twice, however full the board is of one kind.
+  const free = cands.filter((c) => !used.has(`${c.task.id}@${c.n}`) && (used.get(c.task.family) ?? 0) < Math.max(most, deep?.get(kindOn(c.task, s.mix)) ?? 0) && (most > 2 || !used.has(c.task.id)));
   for (const reach of reaches) {
     const near = free.filter((c) => c.hours >= want / reach && c.hours <= want * reach);
     if (!near.length) continue;
     // Kind of content first, then the kind of tile, then the boss or skill: otherwise whatever has the
     // most entries in the pool would own the board.
-    const kindOf = (c: DealtTile) => (c.task.kind === 'own' ? 'own' : c.task.mix);
+    const kindOf = (c: DealtTile) => (c.task.kind === 'own' ? 'own' : kindOn(c.task, s.mix));
     const kinds = [...new Set(near.map(kindOf))];
     const weights = kinds.map((m) => (m === 'own' ? 2 : s.mix[m] === 2 ? 3 : 1));
     let r = rand() * weights.reduce((a, x) => a + x, 0);
@@ -215,12 +228,12 @@ export function dealBoard(input: {
   const weight = (m: Mix) => (settings.mix[m] === 2 ? 3 : settings.mix[m]);
   const weights = MIXES.reduce((a, m) => a + weight(m), 0);
   for (const m of MIXES) {
-    const families = new Set(cands.filter((c) => c.task.mix === m && c.task.kind !== 'xp').map((c) => c.task.family)).size;
+    const families = new Set(cands.filter((c) => kindOn(c.task, settings.mix) === m && c.task.kind !== 'xp').map((c) => c.task.family)).size;
     const share = (weight(m) / Math.max(1, weights)) * slots.length;
-    if (settings.mix[m] === 2 && families && share > families) deep.set(m, Math.min(3, Math.ceil(share / families)));
+    if (settings.mix[m] === 2 && families && share > families) deep.set(m, Math.min(5, Math.ceil(share / families)));
   }
   // Only worked out when a square would stay blank.
-  let loose: DealtTile[] | null = null;
+  let loose: DealtTile[][] | null = null;
 
   const budget = budgetHours(settings);
   let left = budget - slots.reduce((a, s) => a + slotHours(s), 0);
@@ -231,13 +244,16 @@ export function dealBoard(input: {
     // The right length from the other kind, or a second tile about the same boss, beats the wrong length.
     for (const [most, reaches] of [[1, CLOSE], [2, CLOSE], [1, FAR], [2, FAR], [3, FAR]] as const) for (const from of [first, second]) tile ??= pick(from, want, used, most, reaches, settings, rand, deep);
     if (!tile) {
-      loose ??= everything.filter((c) => fits(c, settings, true));
-      tile = pick(loose, want, used, 3, FAR, settings, rand);
+      // One kind on its own can run short: smaller amounts, then other amounts of what is already on,
+      // then harder content than asked for. A blank square is the worst of them.
+      loose ??= [0, 1, 2, 3].map((above) => everything.filter((c) => fits(c, settings, true, above)));
+      for (const from of loose) for (const most of [3, Infinity]) tile ??= pick(from, want, used, most, FAR, settings, rand);
     }
     if (!tile) return void dealt.push({ kind: 'empty' });
     left -= tile.hours;
     used.set(tile.task.family, (used.get(tile.task.family) ?? 0) + 1);
     used.set(tile.task.id, 1);
+    used.set(`${tile.task.id}@${tile.n}`, 1);
     dealt.push({ kind: 'dealt', tile, lock: false });
   };
   /** Short to long around the middle, so a board has quick wins and big ones. */
@@ -248,7 +264,7 @@ export function dealBoard(input: {
   if (middle != null && free.includes(middle)) {
     const grand = oneOffs.filter((c) => c.hours <= mean * 4 && ['set', 'drop', 'feat', 'pet', 'each', 'clean'].includes(c.task.style));
     const top = Math.min(4, Math.max(...grand.map((c) => c.task.level), 1));
-    const lots = grand.filter((c) => settings.mix[c.task.mix] === 2);
+    const lots = grand.filter((c) => settings.mix[kindOn(c.task, settings.mix)] === 2);
     const hard = lots.filter((c) => c.task.level >= top - 1);
     take(Math.min(cap, mean * 2.4), hard.length ? hard : lots, grand);
     slots[middle] = dealt[0];

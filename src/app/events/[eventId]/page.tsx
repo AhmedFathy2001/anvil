@@ -54,7 +54,7 @@ import { bossScene, sceneForMetric, type Scene } from '@/lib/scenes';
 import StartProofCard from '@/components/StartProofCard';
 import { startProofState } from '@/lib/startProof';
 import EventLatest from '@/components/events/EventLatest';
-import { buildEventLatest } from '@/lib/eventLatest';
+import { boardDrops, buildEventLatest } from '@/lib/eventLatest';
 import { raceFeed } from '@/lib/raceSummary';
 import MomentsFeed from '@/components/MomentsFeed';
 import HighlightsStrip from '@/components/HighlightsStrip';
@@ -422,13 +422,14 @@ export default async function EventScoreboardPage({
     ...s,
     roster: eventPlayers.filter((p) => p.teamId === s.teamId).map((p) => ({ id: p.id, name: p.name })),
   }));
-  viewerTeamIds = [...new Set([...viewerTeamIds, ...seats.map((s) => s.teamId)])];
+  // Seats first: with several accounts on a players board they come best placed first (lib/teamSeats).
+  viewerTeamIds = [...new Set([...seats.map((s) => s.teamId), ...viewerTeamIds])];
   const myTeamIds = soloBoard || manyTeamsBoard ? viewerTeamIds : [];
   // Loot hauled (lib/eventLoot): the plugin's priced loot, the whole event's and the viewer's team's.
   // Behind the standings curtain (lib/standingsVisibility) the event's total is everyone's progress:
   // only the viewer's own team's figure shows, and only for a team the viewer may see.
   const loot = await eventLootTotals(id).catch(() => null);
-  const lootTeam = loot ? eventTeams.find((t) => viewerTeamIds.includes(t.id) && canSeeTeamProgress(standingsScope, t.id)) : undefined;
+  const lootTeam = loot ? viewerTeamIds.map((id) => eventTeams.find((t) => t.id === id)).find((t) => t && canSeeTeamProgress(standingsScope, t.id)) : undefined;
   const lootTeamGp = lootTeam ? (loot?.byTeam.get(lootTeam.id) ?? 0) : 0;
   const lootWords = loot && loot.total > 0 && (!curtain || lootTeamGp > 0)
     ? { total: curtain ? null : `${formatGp(loot.total)} gp`, team: lootTeam && lootTeamGp > 0 ? { name: lootTeam.name, gp: `${formatGp(lootTeamGp)} gp` } : null }
@@ -490,11 +491,12 @@ export default async function EventScoreboardPage({
   // (lib/moments isEventFeedWorthy) — never any part of the scoring.
   // Back-to-back repeats (someone's run of deaths) collapse to one line with a count (lib/feedRuns)
   // in what this viewer sees, before the cut to twelve.
-  const eventMoments = collapseMomentRuns((await eventFeed(event.id, curtain ? 60 : 36))
+  const seenMoments = (await eventFeed(event.id, 600))
     .filter((moment) => eventActivityIsValid(event, moment.occurredAt))
     // Behind the curtain: only the viewer's own team's moments (a teamless moment names no side
     // and can't be placed, so it waits too).
-    .filter((moment) => canSeeTeamProgress(standingsScope, moment.teamId))).slice(0, 12);
+    .filter((moment) => canSeeTeamProgress(standingsScope, moment.teamId));
+  const eventMoments = collapseMomentRuns(seenMoments.slice(0, 60)).slice(0, 12);
   // Their Supporter looks: colours and the tenure badge before the name. Decoration: a failed read is plain names.
   const momentLooks = eventMoments.length ? await supporterLooksByName([...new Set(eventMoments.map((m) => m.rsn))]).catch(() => ({})) : {};
   // Stream highlights (lib/highlights): a streamed board's clips and stream timestamps, under the same
@@ -635,7 +637,9 @@ export default async function EventScoreboardPage({
           .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))
           .slice(0, 5)
           .map((c) => ({ id: c.id, who: latestTeam.get(c.teamId)!, label: latestLabelOf(c.tileId), where: null, at: c.completedAt })),
-    moments: eventMoments,
+    // The board's own news only: drops its tiles ask for. Deaths, quests and the rest of what players
+    // got up to stay on Feed & chat. Read off the tiles THIS viewer sees, so no hidden tile is given away.
+    moments: collapseMomentRuns(boardDrops(seenMoments, boardTiles)),
   });
   // Missions are excluded: they're a bonus dropped mid-event from their own pool, so counting them
   // here would move the advertised board total the moment one is announced (see lib/eventRules).
@@ -989,7 +993,7 @@ export default async function EventScoreboardPage({
                 ? 'approved'
                 : null,
           feeStatus: myFeeStatus,
-          teamName: eventTeams.find((t) => viewerTeamIds.includes(t.id))?.name ?? null,
+          teamName: eventTeams.find((t) => t.id === viewerTeamIds[0])?.name ?? null,
           drafting: event.draftStatus === 'active' || event.draftStatus === 'paused',
         }}
       />

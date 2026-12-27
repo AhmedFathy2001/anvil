@@ -53,7 +53,7 @@ import { parseWeeklyPrizes } from '@/lib/weeklyPrizes';
 import { dateLabel, withUnit } from '@/components/weekly/format';
 import { ordinal } from '@/lib/yourTeam';
 import { buildCompetitionRecap, buildHuntRecap, huntLuck } from '@/lib/competitionRecap';
-import { LuckFacts, RecapDeaths, RecapLuck, RecapNumbers, RecapTogether, RecapYourWeek, type RecapWords } from '@/components/weekly/CompetitionRecap';
+import { LuckFacts, RecapDeaths, RecapLuck, RecapNumbers, recapFacts, RecapTogether, RecapYourWeek, type RecapWords } from '@/components/weekly/CompetitionRecap';
 
 export const dynamic = 'force-dynamic';
 
@@ -279,7 +279,7 @@ export default async function WeeklyLeaderboardPage({
               deaths={rush}
             />
           )}
-          <RecapNumbers recap={recap} clanTotal={0} days={huntPage.recap.days} type="boss" unit="" words={words} extra={extra} />
+          <RecapNumbers period={words.period} facts={[...recapFacts({ recap, days: huntPage.recap.days, type: 'boss', unit: '', words }), ...extra]} />
           <div className="grid items-start gap-7 lg:grid-cols-[1.15fr_0.85fr]">
             <div className="min-w-0">
               {recap.deathBoard && <RecapDeaths board={recap.deathBoard} metricLabel={hunt.statLabel ?? ''} words={words} />}
@@ -403,6 +403,10 @@ export default async function WeeklyLeaderboardPage({
           .catch(() => 0)
       : 0;
   // The header's art takes the clan's own colour (lib/accentStyle). The same header on both tabs.
+  const recap =
+    ended && !feedTab && viewParam !== 'standings'
+      ? buildCompetitionRecap({ type: view.type, days: view.days, daily: showDaily, entries: view.entries, moments: compMoments })
+      : null;
   const hero = (
       <div className="contents" style={accentStyle(clan.accentColor)}>
       <CompetitionHero
@@ -425,6 +429,7 @@ export default async function WeeklyLeaderboardPage({
         elapsed={view.elapsed}
         totalDays={view.days.length}
         countsOn={competition.countsOn}
+        facts={recap ? recapFacts({ recap, days: view.days, type: view.type, unit: view.unit, bestDayShown: view.awards.some((a) => a.key === 'big-day') }) : undefined}
         held={competition.startHeldFrom != null}
       />
       <BroadcastEntry href={`/weekly/${compId}/broadcast`} streams={broadcastStreams} className="mb-4" />
@@ -441,9 +446,7 @@ export default async function WeeklyLeaderboardPage({
         </ClanLink>
         {hero}
         <CompetitionTabs staff={staffTabs} competitionId={compId} active="feed" recap={ended} />
-        {view.mine.map((m) => (
-          <YouStrip key={m.entry.rsn} me={m} type={view.type} unit={view.unit} elapsed={view.elapsed} showDaily={showDaily} started={started} />
-        ))}
+        <YouStrip mine={view.mine} type={view.type} unit={view.unit} elapsed={view.elapsed} showDaily={showDaily} started={started} over={ended} />
         <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_340px]">
           <div className="min-w-0">
             <CompetitionFeed
@@ -463,8 +466,7 @@ export default async function WeeklyLeaderboardPage({
   }
 
   // Once it has ended the page opens on the recap; the standings as they were are one tab over.
-  if (ended && viewParam !== 'standings') {
-    const recap = buildCompetitionRecap({ type: view.type, days: view.days, daily: showDaily, entries: view.entries, moments: compMoments });
+  if (recap) {
     return (
       <div>
         <ClanLink href="/events" className="mb-3 inline-block text-sm text-text-muted transition-colors hover:text-gold max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
@@ -480,13 +482,13 @@ export default async function WeeklyLeaderboardPage({
             of={view.entries.length}
             gained={view.me.entry.gained}
             mine={recap.mine}
+            others={view.mine.slice(1).map((m) => ({ rsn: m.entry.rsn, rank: m.rank, gained: m.entry.gained }))}
             days={view.days}
             type={view.type}
             unit={view.unit}
           />
         )}
         <Podium entries={view.entries} days={view.days} elapsed={view.elapsed} type={view.type} unit={view.unit} showShape={showDaily} over />
-        <RecapNumbers recap={recap} clanTotal={view.clanTotal} days={view.days} type={view.type} unit={view.unit} />
         <div className="grid items-start gap-7 lg:grid-cols-[1.15fr_0.85fr]">
           <div className="min-w-0">
             {recap.deathBoard && <RecapDeaths board={recap.deathBoard} metricLabel={view.metricLabel} />}
@@ -502,10 +504,10 @@ export default async function WeeklyLeaderboardPage({
                 }
               />
             )}
-            <CompetitionAwards awards={view.awards} />
+            <CompetitionAwards awards={view.awards} over />
           </div>
           <div className="min-w-0">
-            <Board entries={view.entries} elapsed={view.elapsed} type={view.type} unit={view.unit} showDaily={showDaily} />
+            <Board entries={view.entries} elapsed={view.elapsed} type={view.type} unit={view.unit} showDaily={showDaily} over />
             <SidePanels milestones={view.milestones} highlights={[]} />
           </div>
         </div>
@@ -526,10 +528,8 @@ export default async function WeeklyLeaderboardPage({
       <CompetitionPrizes prizes={competition.prizes} currency={competition.prizeCurrency} feePot={feePot} />
       {selfEntry}
 
-      {/* One strip per character of yours on the board: an alt racing too is yours to see. */}
-      {view.mine.map((m) => (
-        <YouStrip key={m.entry.rsn} me={m} type={view.type} unit={view.unit} elapsed={view.elapsed} showDaily={showDaily} started={started} />
-      ))}
+      {/* Every character of yours on the board: an alt racing too is yours to see. */}
+      <YouStrip mine={view.mine} type={view.type} unit={view.unit} elapsed={view.elapsed} showDaily={showDaily} started={started} over={ended} />
 
       {entry?.entered && <OptOutToggle competitionId={compId} initialOptedOut={entry.optedOut} seats={entry.seats} />}
 
@@ -542,9 +542,10 @@ export default async function WeeklyLeaderboardPage({
         type={view.type}
         unit={view.unit}
         showShape={showDaily}
+        over={ended}
       />
 
-      <CompetitionAwards awards={view.awards} />
+      <CompetitionAwards awards={view.awards} over={ended} />
 
       <div className="grid items-start gap-7 lg:grid-cols-[1.15fr_0.85fr]">
         <div className="min-w-0">
@@ -590,6 +591,7 @@ export default async function WeeklyLeaderboardPage({
             type={view.type}
             unit={view.unit}
             showDaily={showDaily}
+            over={ended}
           />
           {mixedGame && <MixedGameNote />}
           <BestDrops drops={view.bestDrops} />

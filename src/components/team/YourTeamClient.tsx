@@ -247,6 +247,8 @@ export default function YourTeamClient({
   const total = score.total;
   const percentage = score.pct;
 
+  /** "Your proofs" opens every tile's proofs: alone on a team, the list is already on screen. */
+  const [proofsOpened, setProofsOpened] = useState(0);
   const selectedMember = teamPlayers.find((p) => p.id === selectedMemberId) ?? null;
   const selectedMemberSubmissions = selectedMemberId
     ? submissions.filter((s) => s.creditPlayerId === selectedMemberId)
@@ -385,7 +387,7 @@ export default function YourTeamClient({
         {!boardHidden && myPlayerId != null && (
           <>
             {' '}
-            <button type="button" onClick={() => { setSelectedMemberId(myPlayerId); requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} className="text-gold hover:underline">
+            <button type="button" onClick={() => { setSelectedMemberId(myPlayerId); setProofsOpened((n) => n + 1); requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} className="text-gold hover:underline">
               Your proofs
             </button>
           </>
@@ -460,6 +462,8 @@ export default function YourTeamClient({
                   )}
                 </div>
                 <PlayerContributions
+                  key={`${selectedMemberId}-${proofsOpened}`}
+                  open={proofsOpened > 0 && selectedMemberId === myPlayerId}
                   submissions={selectedMemberSubmissions}
                   tiles={tiles}
                   playerName={selectedMemberId === myPlayerId ? (myPlayerName || 'You') : selectedMember.name}

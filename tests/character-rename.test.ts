@@ -195,3 +195,30 @@ test('a smaller account on the old name is not this character', async () => {
   assert.equal(D.xpVerdict(50_000_000, 1_000_000)?.ok, false, 'XP never goes down');
   assert.equal(D.xpVerdict(50_000_000, 50_100_000)?.ok, true);
 });
+
+test('on a board where everyone plays for themselves, the team is renamed with its player', async () => {
+  const solo = (await db.insert(s.events).values({ clanId, name: 'Race', boardSize: 8, teamPlacement: 'solo' }).returning())[0].id;
+  const entry = async (event: number, rsn: string, teamName: string) => {
+    const owner = (await db.insert(s.players).values({ displayName: rsn }).returning())[0].id;
+    const [a] = await db.insert(s.accounts).values({ playerId: owner, rsn, rsnNormalized: rsn.toLowerCase() }).onConflictDoNothing().returning();
+    const [t] = await db.insert(s.teams).values({ eventId: event, name: teamName, color: '#fff' }).returning();
+    await db.insert(s.eventParticipants).values({ eventId: event, accountId: a.id, name: rsn, teamId: t.id });
+    return { a, t };
+  };
+  const nameOf = async (id: number) => (await db.query.teams.findFirst({ where: eq(s.teams.id, id) }))?.name;
+  const lee = await entry(solo, 'Lee', 'Lee');
+  const own = await entry(solo, 'Mia', 'The Mias');
+  const side = await entry(eventId, 'Nat', 'Nat');
+  for (const [x, to] of [[lee, 'Leeroy'], [own, 'Miah'], [side, 'Nate']] as const) await R.renameCharacter(x.a.id, to, { actorUserId: null, via: 'staff', absorb: 'staff' });
+  assert.equal(await nameOf(lee.t.id), 'Leeroy');
+  assert.equal(await nameOf(own.t.id), 'The Mias', 'a name they chose stays');
+  assert.equal(await nameOf(side.t.id), 'Nat', 'a real team keeps its name');
+
+  // Teams left behind before this: migration 0400.
+  await db.update(s.teams).set({ name: 'lee' }).where(eq(s.teams.id, lee.t.id));
+  const { readFileSync } = await import('node:fs');
+  await pool.query(readFileSync(new URL('../drizzle/0400_solo_team_names.sql', import.meta.url), 'utf8'));
+  assert.equal(await nameOf(lee.t.id), 'Leeroy');
+  assert.equal(await nameOf(own.t.id), 'The Mias');
+  assert.equal(await nameOf(side.t.id), 'Nat');
+});

@@ -30,6 +30,9 @@ interface Tile {
   label: string;
   icon?: string | null;
   tileType?: string | null;
+  /** A combo's parts and a race tile's easier options: proof is filed on those. */
+  parts?: Tile[];
+  easier?: Tile[];
 }
 
 // Skill/boss tiles are tracked from the hiscores, not submissions — so they never appear in the
@@ -52,6 +55,8 @@ interface Props {
   // Points mode: open tiles' estimated points for this member (lib/memberBreakdown estPoints),
   // tileId → points. Absent/empty on a non-points board.
   estByTile?: Map<number, number>;
+  /** Start with every tile's proofs open. */
+  open?: boolean;
 }
 
 const EST_TITLE = "Estimated: the tile's points × how much of its goal this member has done. Scores when the tile completes.";
@@ -65,10 +70,10 @@ function EstChip({ points }: { points: number | undefined }) {
   );
 }
 
-export default function PlayerContributions({ submissions, tiles, playerName, statContributions = [], estByTile }: Props) {
+export default function PlayerContributions({ submissions, tiles, playerName, statContributions = [], estByTile, open = false }: Props) {
   // Each tile's individual submission rows start collapsed — the header (label + Total) is enough
   // at a glance; click a tile to expand its per-submission breakdown.
-  const [expanded, setExpanded] = useState<Set<number>>(new Set());
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set(open ? submissions.map((s) => s.tileId) : []));
   const toggle = (id: number) =>
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -76,7 +81,7 @@ export default function PlayerContributions({ submissions, tiles, playerName, st
       else next.add(id);
       return next;
     });
-  const tileMap = new Map(tiles.map((t) => [t.id, t]));
+  const tileMap = new Map(tiles.flatMap((t) => [t, ...(t.parts ?? []), ...(t.easier ?? [])]).map((t) => [t.id, t]));
 
   // Group by tile
   const grouped = new Map<number, Submission[]>();
@@ -227,9 +232,11 @@ export default function PlayerContributions({ submissions, tiles, playerName, st
                         href={s.imageUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-gold hover:text-gold-light"
+                        aria-label="Open the screenshot"
+                        className="block shrink-0 overflow-hidden rounded border border-card-border hover:border-gold"
                       >
-                        img
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={s.imageUrl} alt="" loading="lazy" className="h-12 w-20 bg-brown-dark object-cover" />
                       </a>
                     )}
                   </div>

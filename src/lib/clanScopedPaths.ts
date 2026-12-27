@@ -66,6 +66,7 @@ export const CLAN_SCOPED_API_ROOTS = [
   // so on a /c/<slug> page the call went out bare, reached the apex with no clan, and the card came
   // back empty. tests/clan-paths.test.ts now checks every clanFetch call against its route.
   '/api/ranks',
+  '/api/members',
   '/api/polls',
   '/api/points',
   '/api/library',

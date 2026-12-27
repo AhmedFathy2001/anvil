@@ -51,7 +51,7 @@ export function TilePanel({ index, slots, pool, settings, pointsMode = false, on
   if (slot.kind === 'kept') {
     return (
       <div>
-        <Heading icon={slot.square.icon} title={slot.square.label} sub={slot.square.hours != null ? `About ${hoursText(slot.square.hours)}` : 'Anvil has no time for this one'} />
+        <Heading icon={slot.square.icon} title={slot.square.label} sub={slot.square.hours != null ? `About ${hoursText(slot.square.hours)}` : "Anvil doesn't know how long this one takes"} />
         <p className="text-sm text-text-muted">This tile was already on your board, so the generator leaves it alone.</p>
         <button type="button" onClick={onClose} className={cn(link, 'mt-2')}>Close</button>
       </div>
@@ -138,7 +138,7 @@ export function Demands({ settings, onChange, team = true }: { settings: BoardSe
   );
 }
 
-const A_DAY: Record<Much, string> = { light: 'half an hour', steady: 'an hour', grindy: '2 hours', massive: '4 hours' };
+const A_DAY: Record<Much, string> = { light: '45 minutes', steady: 'an hour and a half', grindy: '3 hours', massive: '5 hours' };
 /** What the two choices add up to, in words. */
 export function demandText(s: BoardSettings): string {
   const playing = activePlayers(s);

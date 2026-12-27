@@ -57,6 +57,8 @@ interface Props {
   previous: { title: string; total: number; deltaPct: number } | null;
   elapsed: number;
   totalDays: number;
+  /** The recap: the week's other numbers, in place of the winner, who has the podium right below. */
+  facts?: { label: string; value: string; note?: string | null }[];
   /** Which game counts (lib/competitionGame); absent or 'main' shows nothing. */
   countsOn?: string | null;
 }
@@ -70,7 +72,7 @@ const TYPE_WORD: Record<CompetitionType, string> = { skill: 'Skill', boss: 'Boss
 
 export default function CompetitionHero({
   title, type, metricLabel, unit, status, startDate, endDate, iconUrl, scene,
-  clanTotal, todayTotal, scoring, entered, leader, projected, previous, elapsed, totalDays, countsOn, held,
+  clanTotal, todayTotal, scoring, entered, leader, projected, previous, elapsed, totalDays, countsOn, held, facts,
 }: Props) {
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -111,9 +113,12 @@ export default function CompetitionHero({
             </div>
             <h1 className="mt-1 break-words text-2xl font-extrabold leading-tight text-gold sm:text-3xl">{title}</h1>
             <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded-full bg-gold/15 px-2.5 py-0.5 font-medium text-gold">
-                {TYPE_WORD[type]}: {metricLabel}
-              </span>
+              {/* "SOTW: Mining" says it already. */}
+              {!title.includes(metricLabel) && (
+                <span className="rounded-full bg-gold/15 px-2.5 py-0.5 font-medium text-gold">
+                  {TYPE_WORD[type]}: {metricLabel}
+                </span>
+              )}
               <span className="rounded-full border border-card-border bg-brown-dark/60 px-2.5 py-0.5 text-text-muted">{range}</span>
               <CountsOnChip countsOn={countsOn} />
               <span className="rounded-full border border-card-border bg-brown-dark/60 px-2.5 py-0.5 text-text-muted">
@@ -131,12 +136,21 @@ export default function CompetitionHero({
             </div>
             <div className="mt-1.5 text-[11.5px] text-text-muted">
               {unit} gained{!ended && todayTotal != null && todayTotal > 0 && <> · {shortValue(todayTotal, type)} today</>}
+              {ended && previous && <>, {Math.abs(previous.deltaPct)}% {previous.deltaPct >= 0 ? 'more' : 'less'} than {previous.title}</>}
             </div>
           </div>
 
           <span className="hidden self-stretch border-l border-card-border sm:block" />
 
-          {leader && (
+          {facts?.map((f) => (
+            <div key={f.label}>
+              <div className="text-[10px] font-semibold uppercase tracking-widest text-text-muted">{f.label}</div>
+              <div className="mt-1.5 font-mono text-lg font-bold leading-none tabular-nums">{f.value}</div>
+              {f.note && <div className="mt-1.5 text-[11.5px] text-text-muted">{f.note}</div>}
+            </div>
+          ))}
+
+          {leader && !facts && (
             <div>
               <div className="text-[10px] font-semibold uppercase tracking-widest text-text-muted">{ended ? 'Winner' : 'Leader'}</div>
               <div className="mt-1.5 truncate font-mono text-lg font-bold leading-none">{leader.rsn}</div>
@@ -147,10 +161,11 @@ export default function CompetitionHero({
             </div>
           )}
 
-          {projected !== null && (
+          {/* Once it is over the pace is the total, which stands first in the row. */}
+          {projected !== null && !ended && (
             <div>
               <div className="text-[10px] font-semibold uppercase tracking-widest text-text-muted">
-                {ended ? 'Final total' : 'On pace for'}
+                On pace for
               </div>
               <div className={`mt-1.5 font-mono text-lg font-bold leading-none ${previous && previous.deltaPct >= 0 ? 'text-accent-green-light' : ''}`}>
                 {shortValue(projected, type)}
@@ -189,10 +204,10 @@ export default function CompetitionHero({
           )}
         </div>
 
-        <div className="mt-5 max-w-lg">
+        {!ended && <div className="mt-5 max-w-lg">
           <div className="mb-1.5 flex justify-between text-[10px] uppercase tracking-wider text-text-muted">
             <span>{new Date(startDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
-            <span>{ended ? 'complete' : upcoming ? `${totalDays} days, not started` : `day ${elapsed} of ${totalDays}`}</span>
+            <span>{upcoming ? `${totalDays} days, not started` : `day ${elapsed} of ${totalDays}`}</span>
             <span>{new Date(endDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full border border-card-border bg-brown-dark">
@@ -201,7 +216,7 @@ export default function CompetitionHero({
               style={{ width: upcoming ? '0%' : `${Math.round((elapsed / Math.max(1, totalDays)) * 100)}%` }}
             />
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

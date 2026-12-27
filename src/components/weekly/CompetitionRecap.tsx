@@ -51,6 +51,7 @@ export function RecapYourWeek({
   words,
   best,
   deaths = type === 'boss',
+  others = [],
 }: {
   rsn: string;
   rank: number;
@@ -66,6 +67,8 @@ export function RecapYourWeek({
   best?: RecapDrop | null;
   /** Show their deaths (a boss week, a rush). */
   deaths?: boolean;
+  /** Their other characters in it, best first. */
+  others?: { rsn: string; rank: number; gained: number }[];
 }) {
   const score = (n: number) => (words ? words.score(n) : `+${withUnit(n, type, unit)}`);
   const day = (d: string) => (words ? words.day(d) : weekdayLabel(d));
@@ -88,40 +91,67 @@ export function RecapYourWeek({
         {deaths && <Stat label="Deaths" value={mine.deaths.toLocaleString()} />}
         {mine.killsPerDeath != null && <Stat label="Kills per death" value={mine.killsPerDeath.toLocaleString()} />}
       </div>
+      {others.length > 0 && (
+        <ul aria-label="Your other characters" className="flex flex-wrap gap-x-6 gap-y-1.5 border-t border-gold/20 pt-3 text-sm lg:col-span-2">
+          {others.map((o) => (
+            <li key={o.rsn} className="flex items-baseline gap-2">
+              <span className="font-semibold">{o.rsn}</span>
+              <span className="tabular-nums text-text-muted">{o.gained > 0 ? `${ordinal(o.rank)}, ${score(o.gained)}` : 'nothing gained'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
 
-export function RecapNumbers({
+export interface RecapFact {
+  label: string;
+  value: string;
+  note?: string | null;
+}
+
+/**
+ * The week in numbers. A week with an award for its biggest day (lib/competitionAwards) leaves that one
+ * out, so nothing on the page is said twice.
+ */
+export function recapFacts({
   recap,
-  clanTotal,
   days,
   type,
   unit,
   words,
-  extra = [],
+  bestDayShown = false,
 }: {
   recap: CompetitionRecap;
-  clanTotal: number;
   days: string[];
   type: CompetitionType;
   unit: string;
-  /** An item hunt or a rush: no clan total, its own words for the score and the days. */
+  /** An item hunt or a rush: its own words for the score and the days. */
   words?: RecapWords;
-  /** More numbers after the week's own (a rush's deaths and points lost). */
-  extra?: { label: string; value: string; note?: string | null }[];
-}) {
+  bestDayShown?: boolean;
+}): RecapFact[] {
   const score = (n: number) => (words ? words.score(n) : `+${withUnit(n, type, unit)}`);
   const day = (d: string) => (words ? words.day(d) : weekdayLabel(d));
-  const lead =
-    !recap.leader
-      ? null
-      : recap.leadChanges == null
-        ? words ? { value: recap.leader.rsn, note: `in 1st from ${day(days[recap.leader.sinceDay])}`, label: 'Winner' } : null
-        : recap.leadChanges === 0
-          ? { value: 'Never', note: `${recap.leader.rsn} led all the way`, label: '1st changed hands' }
-          : { value: recap.leadChanges === 1 ? 'Once' : `${recap.leadChanges} times`, note: `${recap.leader.rsn} led from ${day(days[recap.leader.sinceDay])}`, label: '1st changed hands' };
-  const title = `The ${words?.period ?? 'week'} in numbers`;
+  const out: RecapFact[] = [];
+  if (recap.biggestDay && !bestDayShown) out.push({ label: 'Biggest day', value: score(recap.biggestDay.value), note: `${recap.biggestDay.rsn}, ${day(days[recap.biggestDay.day])}` });
+  if (recap.leader) {
+    const since = day(days[recap.leader.sinceDay]);
+    if (recap.leadChanges == null) {
+      if (words) out.push({ label: 'Winner', value: recap.leader.rsn, note: `in 1st from ${since}` });
+    } else if (recap.leadChanges === 0) out.push({ label: '1st changed hands', value: 'Never', note: `${recap.leader.rsn} led all the way` });
+    else out.push({ label: '1st changed hands', value: recap.leadChanges === 1 ? 'Once' : `${recap.leadChanges} times`, note: `${recap.leader.rsn} led from ${since}` });
+  }
+  if (type !== 'efficiency' && recap.drops > 0) {
+    out.push({ label: type === 'skill' ? 'Pets' : 'Drops', value: recap.drops.toLocaleString(), note: type === 'boss' && recap.pets > 0 ? `${recap.pets} ${recap.pets === 1 ? 'pet' : 'pets'}` : null });
+  }
+  if (recap.deaths > 0) out.push({ label: 'Deaths', value: recap.deaths.toLocaleString(), note: recap.killsPerDeath != null ? `one every ${recap.killsPerDeath.toLocaleString()} kills` : null });
+  return out;
+}
+
+/** An item hunt's or a rush's numbers, in a card of their own: its header has no totals to stand beside. */
+export function RecapNumbers({ facts, period }: { facts: RecapFact[]; period: string }) {
+  const title = `The ${period} in numbers`;
   return (
     <section aria-label={title} className={`${card} mb-6`}>
       <h2 className={heading}>
@@ -129,14 +159,7 @@ export function RecapNumbers({
         {title}
       </h2>
       <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 lg:grid-cols-5">
-        {!words && <Stat label={type === 'boss' ? 'Clan kills' : type === 'skill' ? 'Clan XP' : 'Clan hours'} value={withUnit(clanTotal, type, unit)} />}
-        {recap.biggestDay && <Stat label="Biggest day" value={score(recap.biggestDay.value)} note={`${recap.biggestDay.rsn}, ${day(days[recap.biggestDay.day])}`} />}
-        {lead && <Stat label={lead.label} value={lead.value} note={lead.note} />}
-        {type !== 'efficiency' && recap.drops > 0 && (
-          <Stat label={type === 'skill' ? 'Pets' : 'Drops'} value={recap.drops.toLocaleString()} note={type === 'boss' && recap.pets > 0 ? `${recap.pets} ${recap.pets === 1 ? 'pet' : 'pets'}` : null} />
-        )}
-        {recap.deaths > 0 && <Stat label="Deaths" value={recap.deaths.toLocaleString()} note={recap.killsPerDeath != null ? `one every ${recap.killsPerDeath.toLocaleString()} kills` : null} />}
-        {extra.map((x) => (
+        {facts.map((x) => (
           <Stat key={x.label} label={x.label} value={x.value} note={x.note} />
         ))}
       </div>

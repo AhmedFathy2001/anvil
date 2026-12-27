@@ -76,7 +76,8 @@ export default function GenerateTiles({ eventId, noun, inline = false, onClose, 
   }, [eventId, onCreated]);
 
   const addAll = async (rows: TileCsvRow[], label: string) => {
-    if (await send(rows, label)) onClose();
+    // On the page itself it goes when the board has tiles; closing it there would remember it as hidden.
+    if ((await send(rows, label)) && !inline) onClose();
   };
   const addOne = async (rows: TileCsvRow[], label: string) => {
     const ok = await send(rows, label);
@@ -110,7 +111,10 @@ export default function GenerateTiles({ eventId, noun, inline = false, onClose, 
       <section aria-labelledby="generate-title" className="rounded-xl border border-gold/40 bg-card-bg p-4 sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h3 id="generate-title" className="text-lg font-bold">{data?.shape === 'ladders' ? 'This list is empty. Here is one to start from' : 'This board is empty. Start from a theme'}</h3>
-          {tabs}
+          <div className="flex flex-wrap items-center gap-2">
+            {tabs}
+            <button type="button" onClick={onClose} className={btn}>Hide</button>
+          </div>
         </div>
         {body}
       </section>

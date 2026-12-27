@@ -57,7 +57,7 @@ export function spanStyle(ship: Ship, n: number): CSSProperties {
  * The sea with its chart edges: column letters along the top, row numbers down the side, so "E5" in a
  * message or a call can be found at a glance. The squares grid itself is untouched (drag maths reads it).
  */
-export function Charted({ n, gapClass, children }: { n: number; gapClass: string; children: ReactNode }) {
+export function Charted({ n, rows = n, gapClass, children }: { n: number; /** Fewer rows than columns: the landing's card. */ rows?: number; gapClass: string; children: ReactNode }) {
   const letters = Array.from({ length: n }, (_, i) => String.fromCharCode(65 + i));
   return (
     <div className={`grid grid-cols-[12px_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] sm:grid-cols-[16px_minmax(0,1fr)] ${gapClass}`}>
@@ -65,8 +65,8 @@ export function Charted({ n, gapClass, children }: { n: number; gapClass: string
       <div aria-hidden className={`grid ${gapClass}`} style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
         {letters.map((l) => <span key={l} className="text-center text-[10px] font-bold leading-none text-[rgba(240,231,214,.6)] sm:text-[11px]">{l}</span>)}
       </div>
-      <div aria-hidden className={`grid ${gapClass}`} style={{ gridTemplateRows: `repeat(${n}, minmax(0, 1fr))` }}>
-        {letters.map((l, i) => <span key={l} className="flex items-center justify-center text-[10px] font-bold leading-none text-[rgba(240,231,214,.6)] sm:text-[11px]">{i + 1}</span>)}
+      <div aria-hidden className={`grid ${gapClass}`} style={{ gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}>
+        {Array.from({ length: rows }, (_, i) => <span key={i} className="flex items-center justify-center text-[10px] font-bold leading-none text-[rgba(240,231,214,.6)] sm:text-[11px]">{i + 1}</span>)}
       </div>
       {children}
     </div>
@@ -90,7 +90,7 @@ export function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onCl
   tint?: string;
   children?: ReactNode;
   label: string;
-  /** A small read-only sea (the landing's card): no fingertip floor on the square. */
+  /** A small read-only sea (the landing's card): no fingertip floor, and no name, which never fits. */
   compact?: boolean;
 }) {
   const l: CellLook = look ?? 'open';
@@ -111,7 +111,7 @@ export function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onCl
         outlineOffset: 1,
       }}
     >
-      <span className="relative z-20 mt-[8%] flex h-[54%] w-full items-center justify-center">
+      <span className={`relative z-20 ${compact ? 'my-auto h-[66%]' : 'mt-[8%] h-[54%]'} flex w-full items-center justify-center`}>
         <span
           className="flex aspect-square h-full max-h-12 items-center justify-center rounded-full"
           style={{ background: 'radial-gradient(circle, rgba(28,23,20,.8) 55%, rgba(28,23,20,0) 72%)', opacity: l === 'miss' ? 0.45 : 1 }}
@@ -128,10 +128,10 @@ export function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onCl
           </span>
         )}
       </span>
-      <span className="relative z-20 mt-[4%] hidden max-w-[calc(100%-8px)] overflow-hidden break-words rounded bg-[rgba(20,16,16,.78)] px-1 text-center text-[10px] font-semibold leading-tight text-foreground [-webkit-box-orient:vertical] [-webkit-line-clamp:2] sm:[display:-webkit-box]">
+      {!compact && <span className="relative z-20 mt-[4%] hidden max-w-[calc(100%-8px)] overflow-hidden break-words rounded bg-[rgba(20,16,16,.78)] px-1 text-center text-[10px] font-semibold leading-tight text-foreground [-webkit-box-orient:vertical] [-webkit-line-clamp:2] sm:[display:-webkit-box]">
         {sq.label}
-      </span>
-      <span className="pointer-events-none absolute right-1 top-0.5 z-20 hidden text-[9px] sm:block font-bold text-[rgba(240,231,214,.7)]">{sq.name}</span>
+      </span>}
+      {!compact && <span className="pointer-events-none absolute right-1 top-0.5 z-20 hidden text-[9px] sm:block font-bold text-[rgba(240,231,214,.7)]">{sq.name}</span>}
       {(sq.effort || sq.points != null) && (
         <span className="pointer-events-none absolute left-1 top-0.5 z-20 hidden items-center gap-1 sm:flex">
           {sq.effort && (
@@ -200,8 +200,9 @@ export function Marker({ look }: { look: CellLook | 'none' }) {
  * One rival's waters as a spectator sees them: every public shot on it and its sunk ships, nothing
  * still afloat. The landing draws this from a real board's public state (or a labelled sample).
  */
-export function BattleshipSeaPreview({ n, squares, shots, wrecks, targetTeamId, flag }: {
+export function BattleshipSeaPreview({ n, rows = n, squares, shots, wrecks, targetTeamId, flag }: {
   n: number;
+  rows?: number;
   squares: Square[];
   shots: ShotView[];
   wrecks: { teamId: number; ship: Ship }[];
@@ -220,7 +221,7 @@ export function BattleshipSeaPreview({ n, squares, shots, wrecks, targetTeamId, 
   return (
     <div className="bs-sea rounded-xl border border-[#5a4526] p-2 shadow-[inset_0_0_60px_rgba(0,0,0,.45),0_0_0_3px_#231c15]">
       <style>{SEA_CSS}</style>
-      <Charted n={n} gapClass="gap-1">
+      <Charted n={n} rows={rows} gapClass="gap-1">
         <div className="relative grid gap-1" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
           {squares.map((sq) => {
             const look = lookOn(sq.cell);

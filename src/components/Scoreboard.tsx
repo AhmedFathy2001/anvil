@@ -28,15 +28,13 @@ interface ScoreboardProps {
   ended?: boolean;
   /** A game mode's own line per team ("3 of 5 ships afloat, 4 hits"). */
   teamLines?: Record<number, string>;
-  /** Draw this team's board beside the standings (the page's team lens). Absent: no such board here. */
-  onSeeBoard?: (teamId: number) => void;
   /** The viewer's own teams, tinted. */
   mine?: number[];
 }
 
 const ZERO: TeamScore = { teamId: 0, boardScore: 0, bonusScore: 0, score: 0, total: 0, unit: 'tiles', pct: 0 };
 
-export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam, pointsMode, teamMvps, unranked = false, ended = false, teamLines, onSeeBoard, mine = [] }: ScoreboardProps) {
+export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam, pointsMode, teamMvps, unranked = false, ended = false, teamLines, mine = [] }: ScoreboardProps) {
   const scoreOf = (teamId: number) => scores.get(teamId) ?? ZERO;
   // Rank on total earned, mission bonus included — it's points the team actually holds.
   const sortedTeams = [...teams].sort((a, b) => scoreOf(b.id).score - scoreOf(a.id).score);
@@ -73,7 +71,7 @@ export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam,
                   ? 'finished first'
                   : 'leading'
               : gap > 0
-                ? `${gap}${pointsMode ? ' pts' : ''} behind ${above.name}`
+                ? `${gap.toLocaleString()}${pointsMode ? ' pts' : ''} behind ${above.name}`
                 : `level with ${above.name}`;
         const dropInfo = dropProgressByTeam?.get(team.id);
         const mvp = teamMvps?.[team.id] ?? null;
@@ -108,11 +106,12 @@ export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam,
                 </div>
                 )}
                 {/* No tiles on the board: nothing is left to do, so there is no count of it. */}
-                {(score.total > 0 || gapText) && (
+                {/* Once it is over nothing is remaining or in progress: only where they finished. */}
+                {((score.total > 0 && !ended) || gapText) && (
                 <p className="mt-1.5 text-[13px] text-text-muted">
-                  {gapText ? `${gapText[0].toUpperCase()}${gapText.slice(1)}${score.total > 0 ? ', ' : ''}` : ''}
-                  {score.total > 0 && `${tilesLeft.toLocaleString()} ${pointsMode ? 'pts ' : ''}remaining`}
-                  {dropInfo && dropInfo.inProgress > 0 && (
+                  {gapText ? `${gapText[0].toUpperCase()}${gapText.slice(1)}` : ''}
+                  {!ended && score.total > 0 && `${gapText ? ', ' : ''}${tilesLeft.toLocaleString()} ${pointsMode ? 'pts ' : ''}remaining`}
+                  {!ended && dropInfo && dropInfo.inProgress > 0 && (
                     <span className="text-yellow-400">, {dropInfo.inProgress} drop{dropInfo.inProgress !== 1 ? 's' : ''} in progress</span>
                   )}
                 </p>
@@ -129,11 +128,6 @@ export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam,
                   </p>
                 )}
                 <div className="-mb-2 flex flex-wrap gap-x-5">
-                  {onSeeBoard && (
-                    <button type="button" onClick={() => onSeeBoard(team.id)} className="inline-flex min-h-10 items-center text-sm text-gold hover:underline" aria-label={`See ${team.name}'s board`}>
-                      See board
-                    </button>
-                  )}
                   <ClanLink href={href} className="inline-flex min-h-10 items-center text-sm text-gold hover:underline" aria-label={`${team.name}'s team page`}>
                     Team page
                   </ClanLink>

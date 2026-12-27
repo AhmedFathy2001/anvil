@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import type { WeeklyStanding } from '@/lib/weeklyWorkspace';
 import { weeklyGain, weeklyStatValue } from '@/lib/weeklyLabels';
 import Input from '@/components/Input';
+import { useHidden } from '@/lib/useHidden';
 import { useDialog } from '@/components/Confirm';
 import { doubleEntries, surplusSeats, type EntrantSeat } from '@/lib/weeklyEntrants';
 import StartingStatsLine, { StartingStatsSummary, postStartingStatsRetry, unreadIds, useStartingStatsPoll } from '@/components/StartingStatsLine';
@@ -58,6 +59,8 @@ export default function WeeklyRosterClient({
     router.refresh();
     startingStatsPoll.restart();
   }
+  // Letting alts race is a fair choice: whoever made it can put the note away.
+  const [doublesHidden, setDoublesHidden] = useHidden(`anvil:double-entries-hidden:${competitionId}`);
   const [busy, setBusy] = useState(false);
   const { confirm } = useDialog();
   const [message, setMessage] = useState('');
@@ -380,15 +383,23 @@ export default function WeeklyRosterClient({
       {/* THE THING THE FANOUT CANNOT SEE. Enrollment walks seats, so one person with two characters
           is two entrants. Stated here rather than fixed silently: whether an alt should race is a
           decision about what this competition MEANS, and it belongs to whoever runs the clan. */}
-      {mode === 'participants' && doubles.length > 0 && (
+      {mode === 'participants' && doubles.length > 0 && doublesHidden && (
+        <p className="text-xs text-text-muted">
+          {doubles.length} {doubles.length === 1 ? 'person is' : 'people are'} entered more than once.{' '}
+          <button type="button" onClick={() => setDoublesHidden(false)} className="font-semibold text-gold hover:text-gold-light">
+            Show them
+          </button>
+        </p>
+      )}
+      {mode === 'participants' && doubles.length > 0 && !doublesHidden && (
         <section className="rounded-xl border border-amber-400/40 bg-amber-400/[0.08] p-5">
           <h2 className="mb-1 flex items-center gap-2 text-lg font-bold">
             <span className="h-5 w-1 rounded-full bg-amber-400" />
             {doubles.length} {doubles.length === 1 ? 'person is' : 'people are'} entered more than once
           </h2>
           <p className="mb-3 text-sm text-amber-100/90">
-            Entry is per character, so somebody whose main is on the roster and whose alt turned up as
-            a guest is racing themselves. They can take two places — and two prizes.
+            Every character counts by itself, so these people can take two places, and two prizes. Fine if
+            your clan lets alts race.
           </p>
           <ul className="mb-3 space-y-1.5">
             {doubles.slice(0, 6).map((d) => (
@@ -415,6 +426,13 @@ export default function WeeklyRosterClient({
             className="rounded-lg border border-amber-400/50 px-3 py-1.5 text-xs font-semibold text-amber-100 transition-colors hover:bg-amber-400/15 disabled:opacity-50"
           >
             Leave one entry each
+          </button>
+          <button
+            type="button"
+            onClick={() => setDoublesHidden(true)}
+            className="ml-2 rounded-lg px-3 py-1.5 text-xs font-semibold text-amber-100/80 transition-colors hover:text-amber-100"
+          >
+            Alts are fine, hide this
           </button>
         </section>
       )}
