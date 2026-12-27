@@ -1,4 +1,4 @@
-import { accentStyle } from '@/lib/accentStyle';
+import { accentStyle, clanTint } from '@/lib/accentStyle';
 import { sceneForMetric } from '@/lib/scenes';
 import type { Metadata } from 'next';
 
@@ -216,7 +216,7 @@ export default async function WeeklyLeaderboardPage({
       : [];
     const huntFeed = buildHuntFeed(hunt.rows, competition.startDate, rushExtra);
     const huntHero = (
-      <div className="contents" style={accentStyle(clan.accentColor)}>
+      <div className={`contents ${clanTint(clan.accentColor).className ?? ''}`} style={clanTint(clan.accentColor).style ?? accentStyle(null)}>
         <HuntHero title={competition.title} view={hunt} startDate={competition.startDate} endDate={competition.endDate} countsOn={competition.countsOn} />
         {repeatBar}
       </div>
@@ -408,7 +408,7 @@ export default async function WeeklyLeaderboardPage({
       ? buildCompetitionRecap({ type: view.type, days: view.days, daily: showDaily, entries: view.entries, moments: compMoments })
       : null;
   const hero = (
-      <div className="contents" style={accentStyle(clan.accentColor)}>
+      <div className={`contents ${clanTint(clan.accentColor).className ?? ''}`} style={clanTint(clan.accentColor).style ?? accentStyle(null)}>
       <CompetitionHero
         title={competition.title}
         type={view.type}
