@@ -341,7 +341,7 @@ function invGrid(d: TripPanelData, l: TripLayout): Node {
   const cells = l.inventory.map((it, i) => {
     const on = sel === i ? view(d) : sel != null ? view(d, {}, swapSlots(d.swap, l.inventory, sel, i)) : view(d, { sel: String(i) });
     const does = sel === i ? 'Click to put it down' : sel != null ? 'Click to swap them' : 'Click to move or change it';
-    const chip = sel === i ? { chip: PICKED } : {};
+    const chip = sel === i ? { chip: PICKED } as const : {};
     if (!it) return text('', 'muted', { chip: EMPTY, w: INV_PX, on, tip: sel === i ? does : sel != null ? 'Click to move it here' : 'Empty. Click to put something here', ...chip });
     return { ...well(d, it, INV_PX, ''), on, tip: `${nameIn(d, it.id)}, ${HAVE_WORDS[it.have]}. ${does}`, ...chip } as Node;
   });
