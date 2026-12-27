@@ -402,6 +402,8 @@ export const accounts = pgTable('accounts', {
   // barred from a clan is a property of that clan's membership, and lives there.
   status: text('status').notNull().default('active'),
   statusLastChecked: text('status_last_checked'),
+  // When a character that had hiscores numbers stopped being found there (lib/offHiscores).
+  offHiscoresAt: text('off_hiscores_at'),
   // JSON array of historical RSNs, appended whenever a rename is detected.
   previousRsns: text('previous_rsns'),
   // The person's "main" among their accounts.

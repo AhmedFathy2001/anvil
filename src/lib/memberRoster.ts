@@ -34,6 +34,8 @@ export interface RosterPlayer {
   online?: true;
   /** Joined in the last 30 days. Members only. */
   isNew?: true;
+  /** No longer on the hiscores: banned by Jagex or renamed (lib/offHiscores). */
+  offHiscores?: true;
 }
 
 /** Hours this week (Monday on, lib/memberWeek), and places moved since last week. */

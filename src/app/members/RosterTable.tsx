@@ -101,7 +101,7 @@ export default function RosterTable({
     const tops = new Set(held.map((m) => m.key));
     const did = (row.week.acts[p.id] ?? []).flatMap(([k, v]) => (row.week.metrics[k] ? [{ m: row.week.metrics[k], v }] : []));
     if (row.did) did.sort((a, b) => Number(b.m.key === row.did) - Number(a.m.key === row.did));
-    const sub = p.altWords ? `${p.altWords}${p.isGuest ? ', guest' : ''}` : held.length ? topsWords(held) : p.isGuest ? 'Guest' : (rank?.title ?? 'No rank yet');
+    const sub = p.offHiscores ? 'No longer on the hiscores' : p.altWords ? `${p.altWords}${p.isGuest ? ', guest' : ''}` : held.length ? topsWords(held) : p.isGuest ? 'Guest' : (rank?.title ?? 'No rank yet');
     // A phone has room for one figure: the one the list is sorted by.
     const one: StatKey = sort.key === 'name' || sort.key === 'rank' || sort.key === 'did' ? 'week' : sort.key;
     const oneValue = statOf(p, one, row.stats);

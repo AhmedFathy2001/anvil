@@ -1,9 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import ClanLink from '@/components/ClanLink';
 import ClanCrest from '@/components/ClanCrest';
+import HiscoresResult from '@/components/HiscoresResult';
 import Input from '@/components/Input';
+import { sameTypedName, useHiscoresLookup } from '@/components/useHiscoresLookup';
 
 interface PlayerHit {
   rsn: string;
@@ -23,13 +26,15 @@ interface ClanHit {
  * leaderboard's PlayerSearch, same rules: no banned owners, no erased stand-ins) and /api/clans/lookup
  * (the plugin's Lookup tab: listed clans only). Results come back grouped, players first.
  *
- * It finds what is ON Anvil. Saying "anyone on the hiscores" would promise pages that do not exist.
+ * A name nobody on Anvil has is asked of the hiscores next (useHiscoresLookup), and opens a page of its
+ * own (components/character/OutsideProfile). Only a name on neither gets "no result".
  */
 export default function LandingSearch() {
   const [q, setQ] = useState('');
   // The answer, with the term it answers: a stale answer (or none) reads as "still looking".
   const [found, setFound] = useState<{ term: string; players: PlayerHit[]; clans: ClanHit[] } | null>(null);
   const seq = useRef(0);
+  const router = useRouter();
   const term = q.trim();
   const asking = term.length >= 2;
 
@@ -62,6 +67,10 @@ export default function LandingSearch() {
   const open = players !== null && clans !== null;
   const none = open && players.length === 0 && clans.length === 0;
   const loading = asking && !open;
+  const onAnvil = open && (players.some((p) => sameTypedName(p.rsn, term)) || clans.some((c) => sameTypedName(c.name, term)));
+  const outside = useHiscoresLookup(open && !onAnvil && term.length <= 12 ? term : null);
+  const first = players?.[0] ? `/p/${encodeURIComponent(players[0].rsn)}` : clans?.[0] ? `/c/${clans[0].slug}` : null;
+  const enter = outside.hit ? `/p/${encodeURIComponent(outside.hit.rsn)}` : outside.looking ? null : first;
 
   return (
     <div className="relative max-w-[470px]">
@@ -69,16 +78,18 @@ export default function LandingSearch() {
         type="search"
         value={q}
         onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          // eslint-disable-next-line clan-scope/clan-prefix -- apex pages
+          if (e.key === 'Enter' && enter) router.push(enter);
+        }}
         placeholder="Search a player or clan"
-        aria-label="Search players and clans on Anvil"
+        aria-label="Search players and clans"
         className="bg-card-bg px-3.5 py-2.5 text-[15px] rounded-lg"
       />
       {(open || loading) && (
         <div className="absolute z-20 mt-1.5 w-full overflow-hidden rounded-xl border border-card-border bg-card-bg shadow-lg">
-          {!open || none ? (
-            <p className="px-3.5 py-2.5 text-[12.5px] text-text-muted">
-              {!open ? 'Looking…' : 'No player or clan by that name is on Anvil.'}
-            </p>
+          {!open ? (
+            <p className="px-3.5 py-2.5 text-[12.5px] text-text-muted">Looking…</p>
           ) : (
             <>
               {players!.length > 0 && <Group label="Players" />}
@@ -105,6 +116,8 @@ export default function LandingSearch() {
                   <span className="min-w-0 flex-1 truncate text-[13.5px]">{c.name}</span>
                 </ClanLink>
               ))}
+              {!none && (outside.hit || outside.looking) && <Group label="Hiscores" border />}
+              <HiscoresResult {...outside} none={none ? 'No player or clan by that name on Anvil or the hiscores.' : null} />
             </>
           )}
         </div>

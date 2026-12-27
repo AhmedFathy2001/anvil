@@ -73,6 +73,14 @@ export default function ApexLanding({
     // shell's 1280px cap on <main> (globals.css); without it the bands stopped short of the rail
     // on wide screens and the glow ended in a hard edge. Every section keeps its own 1180px column.
     <div data-full-bleed className="-mx-4 -my-6 sm:-mx-6 lg:-mx-8 lg:-my-8">
+      {/* While a year is out, what most people come for goes first. */}
+      {season && (
+        <div className="border-b border-card-border">
+          <div className="mx-auto max-w-[1180px] px-5 py-4 sm:px-8">
+            <WrappedFinder year={season} />
+          </div>
+        </div>
+      )}
       {/* The band bleeds; its CONTENTS sit in the same column as every section below. Letting the
           hero span an ultrawide monitor put a third of a metre of empty ground between the headline
           and the board, and the two stopped reading as one thought. */}
@@ -151,13 +159,6 @@ export default function ApexLanding({
       {/* The molten rule: the boundary between the pitch and the platform under it. */}
       <div className="h-0.5 bg-gradient-to-r from-transparent via-gold to-transparent" />
 
-      {season && (
-        <div className="border-b border-card-border">
-          <div className="mx-auto max-w-[1180px] px-5 py-6 sm:px-8">
-            <WrappedFinder year={season} />
-          </div>
-        </div>
-      )}
 
       {clans.length > 0 && (
         <div className="border-b border-card-border">

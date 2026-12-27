@@ -14,6 +14,7 @@ import type { StatDeltas } from '@/lib/statDeltas';
 import { db } from '@/db';
 import { notFriendsEvent } from '@/lib/friendEventsSql';
 import { clanAuditLog, clanRoster, events, eventParticipants, users, memberDailyStats, memberMilestones, playerEventFacts, playerSnapshots, weeklyCompetitions, weeklyParticipants, accounts, players, clanMemberships, accountGameClans, clans, gameClans } from '@/db/schema';
+import { offHiscoresSince } from '@/lib/offHiscores';
 import { findRosterSeat, statSnapshotOf } from '@/lib/roster';
 import { rosterClanSeat } from '@/lib/seatScope';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
@@ -57,6 +58,8 @@ export interface MemberListRow {
   onHardcoreWorlds: boolean;
   /** On Anvil: a signed-in person claimed this character. False for a roster name read only from the hiscores. */
   claimed?: boolean;
+  /** When they stopped being on the hiscores (lib/offHiscores), or null. */
+  offHiscores: string | null;
 }
 
 /**
@@ -94,6 +97,8 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
       claimedAt: clanRoster.claimedAt,
       accountType: accounts.accountType,
       hardcoreWorldsAt: accounts.hardcoreWorldsAt,
+      offHiscoresAt: accounts.offHiscoresAt,
+      liveStatsAt: accounts.liveStatsAt,
       overallXp: memberDailyStats.overallXp,
       ehpMilli: memberDailyStats.ehpMilli,
       ehbMilli: memberDailyStats.ehbMilli,
@@ -111,6 +116,7 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
     .where(and(eq(clanRoster.clanId, clanId), isNull(clanRoster.leftAt), rosterClanSeat()))
     .orderBy(clanRoster.rsn);
 
+  const now = Date.now();
   return rows
     // Placeholder rows RuneLite handed us before the sync learned to reject them ("#Player1404"):
     // never on the hiscores, never a stat, pure noise in a roster view. Filtered on read rather than
@@ -127,6 +133,7 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
       accountType: r.accountType,
       onHardcoreWorlds: r.hardcoreWorldsAt != null,
       claimed: r.claimedAt != null,
+      offHiscores: offHiscoresSince(r, now),
       overallXp: r.overallXp ?? null,
       ehp: r.ehpMilli != null ? r.ehpMilli / EFFICIENCY_SCALE : null,
       ehb: r.ehbMilli != null ? r.ehbMilli / EFFICIENCY_SCALE : null,
