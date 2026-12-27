@@ -101,8 +101,9 @@ function Art({ jump, className, style }: { jump: Pick<SnakesJumpView, 'art' | 'p
 /**
  * `initial` + `preview`: the road alone, read-only and never fetched or polled, from a view the
  * caller already has (the landing's format card, which reads a public board or draws a sample).
+ * `openEnded`: only the road's first stretch was handed in, its last step on the last slot: no finish.
  */
-export default function SnakesBoard({ eventId, initial, preview = false }: { eventId: number; initial?: SnakesView; preview?: boolean }) {
+export default function SnakesBoard({ eventId, initial, preview = false, openEnded = false }: { eventId: number; initial?: SnakesView; preview?: boolean; openEnded?: boolean }) {
   const [view, setView] = useState<SnakesView | null>(initial ?? null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -530,11 +531,11 @@ export default function SnakesBoard({ eventId, initial, preview = false }: { eve
           return (
             <>
               <div className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#8f8170] bg-[#1d1814] text-center font-bold text-[#d8cbb4]" style={{ left: s(sx), top: s(sy), width: z(48), height: z(48), fontSize: Math.max(9, z(12)), lineHeight: `${z(44)}px` }}>Start</div>
-              <div className="pointer-events-none absolute" style={{ left: s(fx), top: s(fy) - z(64) }}>
+              {!openEnded && <div className="pointer-events-none absolute" style={{ left: s(fx), top: s(fy) - z(64) }}>
                 <div style={{ width: 3, height: z(56), background: 'linear-gradient(#f2e6cf,#8f8170)' }} />
                 <div className="snk-wave absolute left-[3px] top-0" style={{ width: z(40), height: z(26), background: 'repeating-conic-gradient(#141010 0 25%,#f2e6cf 0 50%) 0 0/' + z(13.4) + 'px ' + z(13) + 'px', boxShadow: '0 2px 6px rgba(0,0,0,.6)' }} />
                 <div className="absolute font-bold" style={{ left: -z(16), top: -z(22), color: GOLD, fontSize: Math.max(10, z(15)), textShadow: '0 2px 4px #000', fontFamily: 'var(--font-display, Georgia), serif' }}>Finish</div>
-              </div>
+              </div>}
             </>
           );
         })()}

@@ -20,13 +20,16 @@ function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: 
 }
 
 export default function EliminationPool({ v, compact = false }: { v: Pick<EliminationView, 'pool' | 'phase' | 'roundTotal'>; compact?: boolean }) {
-  const shown = v.pool.filter((t) => t.state !== 'spare');
+  const all = v.pool.filter((t) => t.state !== 'spare');
+  // The landing's card: whole rows of a size you can read, five across, or six when there are more.
+  const across = all.length <= 15 ? 5 : 6;
+  const shown = compact ? all.slice(0, across === 5 ? 15 : 24) : all;
   const gone = shown.filter((t) => t.state === 'gone').length;
   const sealed = shown.filter((t) => t.state === 'hidden').length;
   return (
     <div className={compact ? '' : 'rounded-xl border border-card-border bg-card-bg p-4 space-y-3'}>
       {!compact && <SectionTitle aside={v.phase === 'setup' ? `${sealed} tiles over ${v.roundTotal} ${v.roundTotal === 1 ? 'round' : 'rounds'}` : `${gone} gone, ${sealed} sealed`}>The board shrinks</SectionTitle>}
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-1.5">
+      <div className={`grid gap-1.5 ${compact ? '' : 'grid-cols-[repeat(auto-fill,minmax(44px,1fr))]'}`} style={compact ? { gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))` } : undefined}>
         {shown.map((t, i) => (
           <div
             key={i}
@@ -42,7 +45,7 @@ export default function EliminationPool({ v, compact = false }: { v: Pick<Elimin
               </span>
             ) : (
               <>
-                <ThingIcon src={t.icon} alt={t.label ?? ''} size={30} />
+                <ThingIcon src={t.icon} alt={compact ? '' : t.label ?? ''} size={compact ? 38 : 30} />
                 {t.state === 'gone' && <span aria-hidden className="absolute left-1 right-1 top-1/2 h-0.5 -rotate-[20deg] bg-[#b7442c]" />}
               </>
             )}

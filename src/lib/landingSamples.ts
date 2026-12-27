@@ -136,7 +136,8 @@ function territorySample(): ShowcaseBoard['game'] {
 
 function snakesSample(): ShowcaseBoard['game'] {
   const steps = 24;
-  const jumps = placeJumps(steps, 7);
+  // This seed puts a shortcut and a skull in the first nine steps, all the card has room for.
+  const jumps = placeJumps(steps, 23);
   const rings = placeRingSteps(steps, jumps);
   const at = new Map(jumps.map((j) => [j.from, j]));
   const road = Array.from({ length: steps }, (_, i) => {
@@ -168,7 +169,8 @@ export function sampleBoard(mode: EventMode): ShowcaseBoard {
     case 'classic':
       return base(mode, 'Sample bingo', {
         tiles: ITEMS.map((_, i) => tile(i)),
-        completions: done([[1, 1], [2, 3], [1, 5], [3, 7], [1, 11], [2, 13], [1, 17], [3, 19], [2, 20], [1, 24]]),
+        // One full row, the thing a bingo is played for.
+        completions: done([[1, 1], [2, 3], [1, 5], [1, 6], [3, 7], [1, 7], [1, 8], [1, 9], [1, 10], [2, 13], [1, 14], [1, 17], [3, 19], [2, 20], [1, 24]]),
       });
     case 'leagues':
     case 'ladder':

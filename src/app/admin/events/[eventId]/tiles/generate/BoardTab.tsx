@@ -132,7 +132,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
             checked={settings.own}
             onChange={(own) => change({ own })}
             label="Use our clan's library tasks too"
-            description={settings.own && data.ownWithoutTime > 0 ? `${data.ownWithoutTime} left out: Anvil has no time for them` : undefined}
+            description={settings.own && data.ownWithoutTime > 0 ? `${data.ownWithoutTime} can't be dealt, because Anvil doesn't know how long ${data.ownWithoutTime === 1 ? 'it takes' : 'they take'}. Add ${data.ownWithoutTime === 1 ? 'it' : 'them'} with Pick from the library.` : undefined}
           />
         )}
       </div>

@@ -1,8 +1,9 @@
 import { momentSentence } from '@/lib/moments';
+import { parseItemRequirements, parseNumberArray } from '@/lib/tileItemIds';
 
 /**
- * The Board tab's one short "Latest" strip: finished tiles and the board's moments (drops, deaths,
- * milestones) in one list, newest first. The long lists live on Feed & chat; this is the glance.
+ * The Board tab's one short "Latest" strip: finished tiles and the drops the tiles ask for
+ * (boardDrops) in one list, newest first. The long lists live on Feed & chat; this is the glance.
  *
  * Pure: the page hands it rows it has already filtered for this viewer (the curtain, hidden race
  * tiles), so nothing here decides what somebody may see.
@@ -43,6 +44,27 @@ export interface LatestMoment {
   rarityDenominator: number | null;
   occurredAt: string;
   run?: { n: number; mixed?: boolean } | null;
+}
+
+interface TileItems {
+  trackedItemIds?: string | null;
+  itemRequirements?: string | null;
+  parts?: TileItems[];
+  easier?: TileItems[];
+}
+
+/** The drops and pets one of these tiles (or a combo's part, or an easier option) wants. */
+export function boardDrops<T extends { kind: string; itemId: number | null }>(moments: T[], tiles: TileItems[]): T[] {
+  const wanted = new Set<number>();
+  const read = (t: TileItems) => {
+    for (const id of parseNumberArray(t.trackedItemIds)) wanted.add(id);
+    for (const id of parseItemRequirements(t.itemRequirements)) wanted.add(id);
+    t.parts?.forEach(read);
+    t.easier?.forEach(read);
+  };
+  tiles.forEach(read);
+  // Not 'clog': the same drop, told twice.
+  return moments.filter((m) => (m.kind === 'unique' || m.kind === 'loot' || m.kind === 'pet') && m.itemId != null && wanted.has(m.itemId));
 }
 
 const MOMENT_TAG: Record<string, LatestTag> = { pet: 'pet', unique: 'drop', loot: 'drop', death: 'death', clog: 'log' };

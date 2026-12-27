@@ -6,7 +6,7 @@ import { createPortal } from 'react-dom';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { METAL_LOOK, metalRank, type Metal } from '@/lib/accountTiers';
 
-import { fmtCompact } from './fmtCompact';
+import { CA_TIERS, fmtCompact } from './fmtCompact';
 
 export { fmtCompact };
 // The small pieces every profile tab draws with: the metal shield, a tier bar, a number that
@@ -128,8 +128,6 @@ export function TierBar({ progress, metal, height = 6, className = '', delay = 0
   );
 }
 
-const CA_NAMES = ['None', 'Easy', 'Medium', 'Hard', 'Elite', 'Master', 'Grandmaster'];
-
 /** How a counted number is written — a name, not a function, so a server component can pass it. */
 export type NumberFormat = 'int' | 'hours' | 'compact' | 'ca';
 
@@ -137,7 +135,7 @@ const FORMATS: Record<NumberFormat, (n: number) => string> = {
   int: (n) => Math.round(n).toLocaleString(),
   hours: (n) => `${Math.round(n).toLocaleString()}h`,
   compact: fmtCompact,
-  ca: (n) => CA_NAMES[Math.round(n)] ?? 'None',
+  ca: (n) => CA_TIERS[Math.round(n)] ?? 'None',
 };
 
 /** A number that counts up from zero the first time it is on screen. */

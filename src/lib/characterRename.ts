@@ -15,10 +15,11 @@
 // tracking carries on against the original baseline. A duplicate that is somebody ELSE's character
 // is refused — that is a dispute, not a rename.
 
-import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanAuditLog, clanMemberships, eventParticipants } from '@/db/schema';
+import { accounts, clanAuditLog, clanMemberships, eventParticipants, events, teams } from '@/db/schema';
+import { soloTeamName } from '@/lib/teamPlacement';
 import { normalizeRsn, sanitizeRsn } from '@/lib/auth';
 import { mergeSeats } from '@/lib/mergeSeats';
 import { carryAccountStats } from '@/lib/accountStatsMerge';
@@ -308,6 +309,7 @@ export async function renameCharacter(
   if (allSeatIds.length) {
     await db.update(eventParticipants).set({ name: newRsn }).where(inArray(eventParticipants.clanMemberId, allSeatIds));
   }
+  await renameSoloTeams(accountId, newRsn, previous);
   if (normalizeRsn(oldRsn) !== newNorm) {
     const { applyRenameToActiveWeeklyParticipants } = await import('@/lib/weekly');
     for (const seat of seats) {
@@ -332,6 +334,28 @@ export async function renameCharacter(
       .catch(() => {});
   }
   return { ok: true, changed, absorbed };
+}
+
+/**
+ * On a board where everyone plays for themselves the team IS the player, named after them when they
+ * signed up (lib/teamPlacement soloTeamName), so it follows the rename. A name they chose themselves stays.
+ */
+async function renameSoloTeams(accountId: number, newRsn: string, oldNames: string[]): Promise<void> {
+  const old = new Set(oldNames.map(normalizeRsn));
+  // clan-scope: global -- one character's own entries; a rename is a fact about the character.
+  const mine = await db
+    .select({ id: teams.id, name: teams.name, eventId: teams.eventId })
+    .from(eventParticipants)
+    .innerJoin(teams, eq(teams.id, eventParticipants.teamId))
+    .innerJoin(events, eq(events.id, teams.eventId))
+    .leftJoin(clanMemberships, eq(clanMemberships.id, eventParticipants.clanMemberId))
+    .where(and(eq(events.teamPlacement, 'solo'), or(eq(eventParticipants.accountId, accountId), eq(clanMemberships.accountId, accountId))));
+  for (const team of mine) {
+    // "Name (2)" is what a second player of that name was given.
+    if (!old.has(normalizeRsn(team.name)) && !old.has(normalizeRsn(team.name.replace(/ \(\d+\)$/, '')))) continue;
+    const others = await db.select({ name: teams.name }).from(teams).where(and(eq(teams.eventId, team.eventId), ne(teams.id, team.id)));
+    await db.update(teams).set({ name: soloTeamName(newRsn, others.map((t) => t.name)) }).where(eq(teams.id, team.id));
+  }
 }
 
 /**

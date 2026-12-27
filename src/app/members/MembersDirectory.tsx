@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useSearchParams } from 'next/navigation';
 import ClanLink from '@/components/ClanLink';
 import Input from '@/components/Input';
@@ -57,6 +57,23 @@ const FIRST_DESC: Record<SortKey, boolean> = { name: false, rank: true, week: tr
 const SORT_KEYS = Object.keys(FIRST_DESC) as SortKey[];
 
 const PANEL_ENTRY = 'membersPanel';
+
+/**
+ * Whose panel the address names, read from the address itself. useSearchParams follows it only once the
+ * router is free: with anything still loading (the page refreshing behind you) the address changed on a
+ * click and the panel never came until a reload. This one answers the click.
+ */
+const panelListeners = new Set<() => void>();
+const panelMoved = () => panelListeners.forEach((f) => f());
+function followPanel(onChange: () => void) {
+  panelListeners.add(onChange);
+  window.addEventListener('popstate', onChange);
+  return () => {
+    panelListeners.delete(onChange);
+    window.removeEventListener('popstate', onChange);
+  };
+}
+const panelInAddress = () => new URLSearchParams(window.location.search).get('who');
 
 /** A clan that has only just arrived is all new faces: the filter says nothing past this share. */
 const NEW_AT_MOST = 0.5;
@@ -120,7 +137,7 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
   // The search, filters, view, sort, page, folded ranks and title live in the address, so opening
   // somebody and coming back finds the list as it was left, and a filtered list can be sent to someone.
   const params = useSearchParams();
-  const who = params.get('who');
+  const who = useSyncExternalStore(followPanel, panelInAddress, () => params.get('who'));
   const pageAt = useRef<string | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(params.get('q') ?? '');
@@ -176,6 +193,7 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
     if (picked) window.history.replaceState(window.history.state, '', url);
     // Marked, so closing it steps back over the entry it added (and a panel opened from a link doesn't).
     else window.history.pushState({ [PANEL_ENTRY]: true }, '', url);
+    panelMoved();
   };
   const closePanel = () => {
     if ((window.history.state as Record<string, unknown> | null)?.[PANEL_ENTRY]) {
@@ -185,6 +203,7 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
     const url = new URL(window.location.href);
     url.searchParams.delete('who');
     window.history.replaceState(null, '', url);
+    panelMoved();
   };
 
   const keep = keepers[filter];
@@ -488,6 +507,7 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
           held={held.get(picked.id) ?? []}
           among={d.unlisted > 0 ? 'of those on Anvil' : 'in the clan'}
           hiscores={hiscores}
+          look={d.supporterLooks[picked.rsn]}
           onClose={closePanel}
         />
       )}

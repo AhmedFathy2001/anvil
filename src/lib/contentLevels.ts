@@ -1,7 +1,8 @@
 // Content levels: how few people can do something, 1 (open to all) to 5 (best of the best).
 //
 // Hours say how long a tile takes; the level says who can take it on. The board generator pays for
-// both: points = hours × 10 × the level's multiplier, never under the level's floor. A harder version of
+// both: points = hours × 10 × the level's multiplier, never under the level's floor. The hours already
+// count failed tries, so the multiplier stays small: one Zuk must not outpay a week of Maggot King. A harder version of
 // a fight is its own entry (Hard Mode is not the Theatre, an awakened boss is not the boss).
 //
 // The levels are Anvil's judgement, not a dataset. Pure: no database, no drop tables.
@@ -21,10 +22,10 @@ export interface LevelInfo {
 
 export const LEVELS: readonly LevelInfo[] = [
   { level: 1, name: 'Open to all', multiplier: 1, minPoints: 5 },
-  { level: 2, name: 'Mid level', multiplier: 1.15, minPoints: 15 },
-  { level: 3, name: 'Experienced', multiplier: 1.4, minPoints: 30 },
-  { level: 4, name: 'Hard modes', multiplier: 2, minPoints: 75 },
-  { level: 5, name: 'Best of the best', multiplier: 3, minPoints: 150 },
+  { level: 2, name: 'Mid level', multiplier: 1.1, minPoints: 10 },
+  { level: 3, name: 'Experienced', multiplier: 1.25, minPoints: 15 },
+  { level: 4, name: 'Hard modes', multiplier: 1.5, minPoints: 25 },
+  { level: 5, name: 'Best of the best', multiplier: 2, minPoints: 40 },
 ];
 
 /** Named as the game's kill-count line and the kill tile's targets name them (constants COUNTER_TARGETS). */

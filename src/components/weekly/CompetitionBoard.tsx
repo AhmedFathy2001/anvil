@@ -22,15 +22,23 @@ const MEDALS = ['🥇', '🥈', '🥉'];
 const VISIBLE_ROWS = 12;
 const ROW_PX = 38;
 
+type Mine = { rank: number; entry: CompetitionEntry; behind: { rsn: string; amount: number } | null };
+
+/**
+ * The viewer's own place, on one card however many of their characters are in it: the best one in full,
+ * the others a line each. One card per character pushed the competition itself off the screen.
+ */
 export function YouStrip({
-  me,
+  mine,
   type,
   unit,
   elapsed,
   showDaily,
   started,
+  over = false,
 }: {
-  me: { rank: number; entry: CompetitionEntry; behind: { rsn: string; amount: number } | null };
+  /** Their characters, best placed first. */
+  mine: readonly Mine[];
   type: CompetitionType;
   unit: string;
   elapsed: number;
@@ -38,7 +46,11 @@ export function YouStrip({
   showDaily: boolean;
   /** Whether the competition has begun — an unstarted one has no standings to narrate. */
   started: boolean;
+  /** It has ended: no today, and nothing left to catch up on. */
+  over?: boolean;
 }) {
+  const [me, ...others] = mine;
+  if (!me) return null;
   const { entry, behind, rank } = me;
   const max = Math.max(...entry.days.slice(0, elapsed), 1);
   const activeDays = entry.days.slice(0, elapsed).filter((d) => d > 0).length;
@@ -48,66 +60,93 @@ export function YouStrip({
   const share = !scored ? 0 : behind ? entry.gained / Math.max(1, entry.gained + behind.amount) : 1;
 
   return (
-    <div className="z-10 mb-6 sm:sticky sm:top-[var(--nav-height)] grid grid-cols-2 items-center gap-5 rounded-xl border border-accent-green/25 bg-gradient-to-r from-accent-green/15 via-card-bg/95 to-card-bg/95 p-3.5 backdrop-blur sm:grid-cols-[auto_auto_minmax(180px,1fr)_auto] sm:gap-6">
-      <div className="font-mono text-3xl font-bold leading-none tabular-nums">
-        <span className="text-base text-text-muted">#</span>
-        {rank}
-      </div>
+    <section
+      aria-label="Your place"
+      className={`z-10 mb-6 overflow-hidden rounded-xl border border-accent-green/25 bg-gradient-to-r from-accent-green/15 via-card-bg/95 to-card-bg/95 backdrop-blur ${others.length ? '' : 'sm:sticky sm:top-[var(--nav-height)]'}`}
+    >
+      <div className="grid grid-cols-2 items-center gap-5 p-3.5 sm:grid-cols-[auto_auto_minmax(180px,1fr)_auto] sm:gap-6">
+        <div className="font-mono text-3xl font-bold leading-none tabular-nums">
+          <span className="text-base text-text-muted">#</span>
+          {rank}
+        </div>
 
-      <div className="min-w-0">
-        <div className="flex items-center gap-2 font-semibold">
-          <span className="truncate">{entry.rsn}</span>
-          <EntrantTags hcw={entry.hcw} stopped={entry.stopped} adjusted={entry.adjusted} hiscores={entry.hiscores} />
-          {showDaily &&
-            (entry.today > 0 ? (
-              <span className="font-mono text-[11px] font-bold text-accent-green-light">▲ {shortValue(entry.today, type)} today</span>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 font-semibold">
+            <span className="truncate">{entry.rsn}</span>
+            <EntrantTags hcw={entry.hcw} stopped={entry.stopped} adjusted={entry.adjusted} hiscores={entry.hiscores} />
+            {showDaily && !over &&
+              (entry.today > 0 ? (
+                <span className="font-mono text-[11px] font-bold text-accent-green-light">▲ {shortValue(entry.today, type)} today</span>
+              ) : (
+                <span className="font-mono text-[11px] font-bold text-text-muted">quiet today</span>
+              ))}
+          </div>
+          <div className="text-xs text-text-muted">
+            {shortValue(entry.gained, type)} {unit}
+            {showDaily && (
+              <>
+                , {activeDays} of {elapsed} days
+                {entry.streak >= 3 && entry.streak === elapsed && <>, every day</>}
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="col-span-2 sm:col-span-1">
+          <div className="mb-1.5 text-xs text-text-muted">
+            {!scored ? (
+              <span>{over ? 'Nothing gained this time.' : started ? 'Nothing scored yet.' : 'Not started yet. You are entered.'}</span>
+            ) : behind ? (
+              <>
+                <span className="font-semibold text-foreground">{shortValue(behind.amount, type)} {unit}</span> behind {behind.rsn}
+              </>
             ) : (
-              <span className="font-mono text-[11px] font-bold text-text-muted">quiet today</span>
+              <span className="font-semibold text-gold">{over ? 'You won this one.' : 'You are winning this one.'}</span>
+            )}
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full border border-card-border bg-brown-dark">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-accent-green to-accent-green-light"
+              style={{ width: `${scored ? Math.max(4, Math.min(behind ? 99 : 100, share * 100)) : 0}%` }}
+            />
+          </div>
+        </div>
+
+        {showDaily && (
+          <div className="col-span-2 flex h-9 items-end gap-[3px] sm:col-span-1" title="your day by day">
+            {entry.days.slice(0, elapsed).map((v, i) => (
+              <i
+                key={i}
+                className={`block w-[7px] rounded-sm ${i === elapsed - 1 && !over ? 'bg-gold-light' : 'bg-accent-green/60'}`}
+                style={{ height: `${v > 0 ? Math.max(1, (v / max) * 34) : 1}px` }}
+              />
             ))}
-        </div>
-        <div className="text-xs text-text-muted">
-          {shortValue(entry.gained, type)} {unit}
-          {showDaily && (
-            <>
-              {' '}· {activeDays} of {elapsed} days
-              {entry.streak >= 3 && entry.streak === elapsed && <> · 🔥 every day</>}
-            </>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
-      <div className="col-span-2 sm:col-span-1">
-        <div className="mb-1.5 text-xs text-text-muted">
-          {!scored ? (
-            <span>{started ? 'Nothing scored yet — first one on the board leads.' : 'Not started yet. You are entered.'}</span>
-          ) : behind ? (
-            <>
-              <span className="font-semibold text-foreground">{shortValue(behind.amount, type)} {unit}</span> behind {behind.rsn}
-            </>
-          ) : (
-            <span className="font-semibold text-gold">You are winning this one.</span>
-          )}
-        </div>
-        <div className="h-1.5 overflow-hidden rounded-full border border-card-border bg-brown-dark">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-accent-green to-accent-green-light"
-            style={{ width: `${Math.max(4, Math.min(99, share * 100))}%` }}
-          />
-        </div>
-      </div>
-
-      {showDaily && (
-      <div className="col-span-2 flex h-9 items-end gap-[3px] sm:col-span-1" title="your day by day">
-        {entry.days.slice(0, elapsed).map((v, i) => (
-          <i
-            key={i}
-            className={`block w-[7px] rounded-sm ${i === elapsed - 1 ? 'bg-gold-light' : 'bg-accent-green/60'}`}
-            style={{ height: `${v > 0 ? Math.max(1, (v / max) * 34) : 1}px` }}
-          />
-        ))}
-      </div>
+      {others.length > 0 && (
+        <ul aria-label="Your other characters" className="border-t border-card-border/60">
+          {others.map((o) => (
+            <li key={o.entry.rsn} className="flex items-center gap-3 border-b border-card-border/40 px-3.5 py-2 text-sm last:border-b-0">
+              <span className="w-10 shrink-0 font-mono text-xs font-bold tabular-nums text-text-muted">#{o.rank}</span>
+              <span className="min-w-0 truncate font-medium">{o.entry.rsn}</span>
+              <EntrantTags hcw={o.entry.hcw} stopped={o.entry.stopped} adjusted={o.entry.adjusted} hiscores={o.entry.hiscores} />
+              <span className="ml-auto shrink-0 text-xs text-text-muted">
+                {o.entry.gained > 0 ? (
+                  <>
+                    {showDaily && !over && o.entry.today > 0 && <span className="mr-2 text-accent-green-light">▲ {shortValue(o.entry.today, type)} today</span>}
+                    <b className="font-mono text-foreground">{shortValue(o.entry.gained, type)}</b> {unit}
+                  </>
+                ) : (
+                  over ? 'Nothing gained' : 'Nothing yet'
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -207,12 +246,15 @@ export function Board({
   type,
   unit,
   showDaily,
+  over = false,
 }: {
   entries: CompetitionEntry[];
   elapsed: number;
   type: CompetitionType;
   unit: string;
   showDaily: boolean;
+  /** It has ended: there is no today to show. */
+  over?: boolean;
 }) {
   const max = Math.max(...entries.flatMap((e) => e.days.slice(0, elapsed)), 1);
 
@@ -222,7 +264,7 @@ export function Board({
         <span className="h-5 w-1 rounded-full bg-gold" />
         Leaderboard
         <span className="text-xs font-normal text-text-muted">
-          {entries.length} entered{showDaily && " · today's gain beside each"}
+          {entries.length} entered{showDaily && !over && ", today's gain beside each"}
         </span>
       </h2>
 
@@ -246,7 +288,7 @@ export function Board({
               }`}
               style={{
                 gridTemplateColumns: showDaily
-                  ? '34px minmax(0,1fr) auto auto 34px'
+                  ? over ? '34px minmax(0,1fr) auto 34px' : '34px minmax(0,1fr) auto auto 34px'
                   : '34px minmax(0,1fr) auto',
               }}
             >
@@ -267,7 +309,7 @@ export function Board({
                   </span>
                 )}
               </span>
-              {showDaily && (
+              {showDaily && !over && (
                 <span className={`text-right font-mono text-[11.5px] ${e.today > 0 ? 'text-accent-green-light' : 'text-text-muted'}`}>
                   {e.today > 0 ? `+${shortValue(e.today, type)}` : '—'}
                 </span>
