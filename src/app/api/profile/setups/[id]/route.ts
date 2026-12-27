@@ -9,6 +9,7 @@ import { deleteSetupOfUser, setupOfUser, shareTokenOfUser, stopShareOfUser, upda
  * The My setups page's actions on one saved trip setup (lib/tripSetups). Signed-in session; only a
  * setup on one of the person's own characters (setupOfUser checks it on every call):
  *   PATCH  {name?, tag?, isDefault?: true, shareClan?: boolean}   rename, tag, make default, clan share
+ *   PATCH  {move: [a, b]} or {remove: a}                         exchange two inventory slots, or empty one
  *   POST   {share: 'link' | 'stop'}                              make (or read) the share link, or stop it
  *   DELETE                                                       delete it
  */
@@ -34,7 +35,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (g instanceof NextResponse) return g;
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
-  const refused = await updateSetupOfUser(g.userId, g.id, { name: body.name, tag: body.tag, isDefault: body.isDefault === true ? true : undefined, shareClan: body.shareClan });
+  const refused = await updateSetupOfUser(g.userId, g.id, { name: body.name, tag: body.tag, isDefault: body.isDefault === true ? true : undefined, shareClan: body.shareClan, move: body.move, remove: body.remove });
   if (refused) return NextResponse.json({ error: refused }, { status: 400 });
   return NextResponse.json({ ok: true });
 }

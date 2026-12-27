@@ -8,6 +8,7 @@
 // the setup itself (gear, inventory, pouch), never the bank or anything else of the player's. Deleted
 // with the person (lib/personData); turning item sharing off leaves them, since they were saved on purpose.
 
+import { INV_SLOTS } from './tripEdits';
 import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 
@@ -157,6 +158,9 @@ export async function setupsOfUser(userId: number): Promise<SavedSetup[]> {
 }
 
 export interface SetupPatch {
+  /** Two inventory slots (0 to 27) to exchange, or one to empty. */
+  move?: unknown;
+  remove?: unknown;
   name?: unknown;
   tag?: unknown;
   isDefault?: unknown;
@@ -178,6 +182,20 @@ export async function updateSetupOfUser(userId: number, id: number, patch: Setup
     const tag = cleanTag(row.content, patch.tag);
     if (tag === undefined) return 'That tag isn’t one of this trip’s.';
     set.tag = tag;
+  }
+  if (patch.move !== undefined || patch.remove !== undefined) {
+    const slot = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < INV_SLOTS;
+    const inventory = Array.from({ length: INV_SLOTS }, (_, i) => row.setup.inventory?.[i] ?? null);
+    if (patch.move !== undefined) {
+      const [a, b] = Array.isArray(patch.move) && patch.move.length === 2 ? (patch.move as unknown[]) : [];
+      if (!slot(a) || !slot(b)) return 'That isn’t an inventory slot.';
+      [inventory[a], inventory[b]] = [inventory[b], inventory[a]];
+    }
+    if (patch.remove !== undefined) {
+      if (!slot(patch.remove)) return 'That isn’t an inventory slot.';
+      inventory[patch.remove] = null;
+    }
+    set.setup = { ...(set.setup ?? row.setup), inventory } as unknown as Record<string, unknown>;
   }
   if (patch.shareClan !== undefined) {
     if (typeof patch.shareClan !== 'boolean') return 'Share with clan is on or off.';

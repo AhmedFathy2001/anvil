@@ -349,6 +349,14 @@ test('adjust: inventory slots move, empty and take items from the bank; saving k
   await tripAct(req(), 'trip-save', { content: 'vorkath', sid: String(sid), swap: 'i0:2434,i2:0,i6:4587' });
   const inv = (await ownTripSetup(me.userId, me.accountId, 'vorkath'))?.inventory ?? [];
   assert.deepEqual(Array.from({ length: 7 }, (_, i) => inv[i]?.id ?? null), [2434, null, null, null, null, null, 4587]);
+  // The site's page: two slots change places, one is emptied, by slot number only.
+  const site = await import('../src/lib/tripSetups.ts');
+  assert.equal(await site.updateSetupOfUser(me.userId, sid!, { move: [6, 0] }), null);
+  assert.equal(await site.updateSetupOfUser(me.userId, sid!, { move: [0, 27] }), null);
+  assert.equal(await site.updateSetupOfUser(me.userId, sid!, { remove: 6 }), null);
+  const moved = (await ownTripSetup(me.userId, me.accountId, 'vorkath'))?.inventory ?? [];
+  assert.deepEqual(moved.map((x, i) => (x ? [i, x.id] : null)).filter(Boolean), [[27, 4587]]);
+  for (const bad of [{ move: [0, 28] }, { move: [0] }, { move: 'x' }, { move: [-1, 2] }, { remove: 1.5 }]) assert.match((await site.updateSetupOfUser(me.userId, sid!, bad)) ?? '', /inventory slot/);
 });
 
 test('rebuild around my picks: the piece I chose stays, the rest is worked out again', async () => {
