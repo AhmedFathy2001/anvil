@@ -12,7 +12,7 @@
 // its own bot keeps Discord's native poll, whose clicks and counts only Discord can change.
 // Every status change is a conditional update, so two overlapping ticks never do the same thing twice.
 
-import { and, desc, eq, inArray, isNull, lte } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clanPolls, clanPollVotes, clanRoster, clans, settings, players, users, weeklyCompetitions } from '@/db/schema';
@@ -42,16 +42,21 @@ import {
   type WinnersPickConfig,
 } from '@/lib/clanPolls';
 import { parsePrizeCurrency } from '@/lib/competitionGame';
+import { parseCompetitionMode } from '@/lib/competitionTeams';
 import { setWeeklyPool } from '@/lib/coffer';
 import { discordRest, getBotCredentials, getBotTokenSource } from '@/lib/discord-roles';
 import { invokerId, textReply, type Interaction, type InteractionResponse } from '@/lib/discordInteractions';
 import { clanPageUrl } from '@/lib/eventLinks';
+import { eventTypeRefusal } from '@/lib/eventTypeRollout';
+import { formatKeyForWeekly } from '@/lib/eventTypeRolloutRules';
+import { huntIconFor, parseHunt } from '@/lib/itemHunt';
 import { log } from '@/lib/logger';
 import { getSetting, setSetting } from '@/lib/settings';
 import { competitionIconUrl } from '@/lib/tileIcons';
 import { enrollAllPlayers } from '@/lib/weekly';
 import { finalStandings } from '@/lib/weeklyFinish';
 import { parseWeeklyPrizes, totalPrizeGp } from '@/lib/weeklyPrizes';
+import { runWeeklyAgain } from '@/lib/weeklyRepeat';
 import { defaultWeeklyTitle } from '@/lib/weeklyRepeatPlan';
 
 export type PollRow = typeof clanPolls.$inferSelect;
@@ -268,6 +273,68 @@ async function tellStaff(clanId: number, text: string): Promise<void> {
   await botPost(clanId, channel, { content: link ? `${text}\n${link}` : text, allowed_mentions: { parse: [] } }).catch(() => null);
 }
 
+// ── What can be voted on ────────────────────────────────────────────────────────────────────────
+
+type Comp = typeof weeklyCompetitions.$inferSelect;
+
+/** May a poll's result run this competition again? Not a race against other clans: that invites them afresh, which is an admin's call. */
+async function canRunAgain(comp: Comp): Promise<boolean> {
+  if (parseCompetitionMode(comp.mode) === 'clans') return false;
+  return !(await eventTypeRefusal(formatKeyForWeekly(comp.type, parseHunt(comp.hunt)?.rule), comp.clanId));
+}
+
+export interface RunChoice {
+  id: number;
+  title: string;
+  kind: string;
+}
+
+/**
+ * The clan's competitions that a skill or a boss alone can't describe, newest first and one per name: Boss
+ * Rushes, item hunts and boss weeks counted in waves. Voted for, each runs again with its own settings.
+ */
+export async function runChoices(clanId: number): Promise<RunChoice[]> {
+  const rows = await db
+    .select()
+    .from(weeklyCompetitions)
+    .where(and(eq(weeklyCompetitions.clanId, clanId), or(eq(weeklyCompetitions.type, 'hunt'), isNotNull(weeklyCompetitions.runCount))))
+    .orderBy(desc(weeklyCompetitions.id))
+    .limit(60);
+  const out: RunChoice[] = [];
+  const named = new Set<string>();
+  for (const c of rows) {
+    const name = c.title.trim().toLowerCase();
+    if (named.has(name) || !(await canRunAgain(c))) continue;
+    named.add(name);
+    out.push({ id: c.id, title: c.title, kind: c.type !== 'hunt' ? 'boss, by waves' : parseHunt(c.hunt)?.rule === 'rush' ? 'Boss Rush' : 'item hunt' });
+  }
+  return out;
+}
+
+/** A hunt's item or pet, else the first boss it counts. */
+function iconOf(c: Comp): string | null {
+  const bosses = c.type === 'hunt' ? parseHunt(c.hunt)?.killsOf : null;
+  return huntIconFor(c.hunt) ?? (bosses ? competitionIconUrl('boss', bosses) : competitionIconUrl(c.type, c.metric));
+}
+
+/** Options as asked for, checked against this clan: an earlier competition gets its own name and picture, and one that isn't the clan's is dropped. */
+export async function resolveOptions(clanId: number, raw: unknown, max?: number): Promise<PollOption[]> {
+  const options = cleanOptions(raw, max);
+  const ids = options.filter((o) => o.type === 'run').map((o) => Number(o.metric));
+  if (ids.length === 0) return options;
+  const rows = await db.select().from(weeklyCompetitions).where(and(eq(weeklyCompetitions.clanId, clanId), inArray(weeklyCompetitions.id, ids)));
+  const known = new Map<string, Comp>();
+  for (const c of rows) if (await canRunAgain(c)) known.set(String(c.id), c);
+  return cleanOptions(
+    options.flatMap((o) => {
+      if (o.type !== 'run') return [o];
+      const c = known.get(o.metric);
+      return c ? [{ ...o, label: c.title, icon: iconOf(c) }] : [];
+    }),
+    max,
+  );
+}
+
 // ── Making the competitions ─────────────────────────────────────────────────────────────────────
 
 /** The competition whose settings a result copies: the poll's own pick, else the clan's latest of that kind. */
@@ -302,6 +369,13 @@ export async function makeFromPoll(pollId: number, clanId: number, chosen: strin
     const base = Number.isFinite(startAt) && startAt > now ? startAt : nextHour(now + poll.startDelayHours * 3_600_000);
     const windows = scheduleWindows(base, poll.lengthDays, picks.length);
     for (const [i, opt] of picks.entries()) {
+      if (opt.type === 'run') {
+        const prev = await db.query.weeklyCompetitions.findFirst({ where: and(eq(weeklyCompetitions.id, Number(opt.metric)), eq(weeklyCompetitions.clanId, poll.clanId)) });
+        if (!prev) throw new Error(`competition ${opt.metric} is gone`);
+        // Named on the poll itself, so its prizes were approved with it.
+        await runWeeklyAgain(prev, { userId: poll.createdById, window: windows[i], money: poll.copyMoney, onMade: (id) => made.push(id) });
+        continue;
+      }
       const t = await templateFor(poll, opt.type);
       // Money only from the competition the poll named when it was approved, never the fallback
       // "latest of that kind", which may be a later one with a bigger pot.
@@ -324,6 +398,8 @@ export async function makeFromPoll(pollId: number, clanId: number, chosen: strin
           countsOn: t?.countsOn,
           prizeCurrency: t?.prizeCurrency,
           selfSignup: t?.selfSignup,
+          // People enter a sign-up competition themselves, so nobody is swept in.
+          hostEntrants: t?.selfSignup ? 'selected' : undefined,
           entryFee: money ? t?.entryFee : undefined,
           feesToPrizes: money ? t?.feesToPrizes : undefined,
           feeGatesPrize: money ? t?.feeGatesPrize : undefined,
@@ -625,8 +701,13 @@ export async function finishPicking(pollId: number, clanId: number, now = Date.n
     raw = randomFrom(pickPool(cfg, source?.type ?? 'skill'), poll.maxPicks);
     by = 'pool';
   }
-  const options = cleanOptions(raw);
-  if (options.length === 0) return;
+  let options = await resolveOptions(clanId, raw);
+  if (options.length === 0) {
+    if (staffPicks) return;
+    // Everything picked has been deleted since: any boss or skill, rather than a round that never ends.
+    options = cleanOptions(randomFrom(pickPool({ pool: [] }, 'skill'), poll.maxPicks));
+    by = 'pool';
+  }
   const types = new Set(options.map((o) => o.type));
   const question = winnersPickQuestion(types.size === 1 ? options[0].type : null);
   if (options.length === 1) {
@@ -669,12 +750,12 @@ async function chainTrigger(clanId: number, cfg: WinnersPickConfig) {
     const tip = await db.query.weeklyCompetitions.findFirst({ where: and(eq(weeklyCompetitions.id, cfg.tip), eq(weeklyCompetitions.clanId, clanId)) });
     return tip && tip.status === 'completed' && tip.resultsPostedAt ? tip : null;
   }
-  // Not started yet: the first SOTW or BOTW to finish after it was turned on, that isn't on repeat.
+  // Not started yet: the first competition to finish after it was turned on, that isn't on repeat.
   const since = cfg.since ?? '';
   const done = await db
     .select()
     .from(weeklyCompetitions)
-    .where(and(eq(weeklyCompetitions.clanId, clanId), eq(weeklyCompetitions.status, 'completed'), inArray(weeklyCompetitions.type, ['skill', 'boss'])))
+    .where(and(eq(weeklyCompetitions.clanId, clanId), eq(weeklyCompetitions.status, 'completed')))
     .orderBy(desc(weeklyCompetitions.endDate))
     .limit(5);
   for (const c of done) {
@@ -704,7 +785,7 @@ async function startPickRounds(now: number): Promise<void> {
           clanId: row.clanId,
           kind: 'winners_pick',
           status: 'picking',
-          question: winnersPickQuestion(comp.type === 'boss' ? 'boss' : 'skill'),
+          question: winnersPickQuestion(comp.type === 'boss' || comp.type === 'skill' ? comp.type : null),
           options: '[]',
           multi: cfg.multi,
           channelId: cfg.channelId,
@@ -796,7 +877,7 @@ export async function pollView(poll: PollRow, playerId: number | null): Promise<
     kind: poll.kind,
     status: poll.status,
     question: poll.question,
-    options: options.map((o) => ({ ...o, label: optionLabel(o), icon: competitionIconUrl(o.type, o.metric), votes: counts.get(o.id) ?? 0 })),
+    options: options.map((o) => ({ ...o, label: optionLabel(o), icon: o.type === 'run' ? (o.icon ?? null) : competitionIconUrl(o.type, o.metric), votes: counts.get(o.id) ?? 0 })),
     multi: poll.multi,
     closesAt: poll.closesAt,
     pickBy: poll.pickBy,

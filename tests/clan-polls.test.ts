@@ -11,6 +11,7 @@ import {
   decide,
   discordPollBody,
   nextHour,
+  optionLabel,
   parsePollButton,
   pickPool,
   pickersFromStandings,
@@ -135,4 +136,21 @@ test('the Discord message: buttons and counts while open, the winner and no butt
   assert.deepEqual(done.components, []);
   assert.match(done.embeds[0].description, /Vorkath\*\* \(won\)[\s\S]*Vorkath won\.$/);
   assert.match(pollMessage({ ...at, status: 'tied', tied: [], voters: 0 }).embeds[0].description, /Nobody voted, so staff are picking/);
+});
+
+test('options: several counted together, efficiency races and earlier competitions', () => {
+  const o = cleanOptions([
+    { type: 'boss', metric: ' vorkath, zulrah,vorkath ' },
+    { type: 'boss', metric: 'zulrah,vorkath' }, // the same set again
+    { type: 'boss', metric: 'vorkath,agility' }, // not all bosses
+    { type: 'skill', metric: 'overall,mining' }, // counts mining twice
+    { type: 'efficiency', metric: 'ehb' },
+    { type: 'efficiency', metric: 'nope' },
+    { type: 'run', metric: '12', label: 'Raid rush', icon: '/x.png' },
+    { type: 'run', metric: '1 or 1=1' },
+  ]);
+  assert.deepEqual(o.map((x) => `${x.id} ${x.type}:${x.metric}`), ['1 boss:vorkath,zulrah', '2 efficiency:ehb', '3 run:12']);
+  assert.deepEqual(o.map(optionLabel), ['Vorkath + Zulrah', 'Hours bossed', 'Raid rush']);
+  const many = optionLabel({ type: 'boss', metric: 'dukeSucellus,leviathan,whisperer,vardorvis,vorkath,zulrah' });
+  assert.ok(many.length <= 55 && / \+ \d more$/.test(many), many);
 });

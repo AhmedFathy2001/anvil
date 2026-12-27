@@ -151,3 +151,44 @@ test('a press from another server does nothing; a clan on its own bot keeps the 
   assert.equal(row?.discordButtons, false);
   assert.ok(calls.find((c) => c.method === 'POST')?.body?.poll);
 });
+
+test('a Boss Rush voted for runs again with its rules; its prizes only when a treasurer started the poll', async () => {
+  const { serializeHunt, parseHunt } = await import('../src/lib/itemHunt.ts');
+  const { runChoices, resolveOptions } = lib;
+  const hunt = serializeHunt({ v: 2, target: 'items', items: [{ id: 22477, name: 'Avernic defender hilt', sources: [], count: 'drops', points: 25, bounty: [5_000_000] }], petGroup: null, rule: 'points', ends: { on: 'date' }, confirm: 'staff', killsOf: 'theatreOfBlood', xpSkill: null } as never);
+  const row = { type: 'hunt', metric: 'Avernic defender hilt', startDate: '2026-01-01T00:00:00Z', endDate: '2026-01-08T00:00:00Z', status: 'completed', hunt, entryFee: 1_000_000 };
+  const [other] = await db.insert(s.clans).values({ slug: 'othclan', name: 'Other', kind: 'clan', plan: 'free' }).returning();
+  const [mine] = await db.insert(s.weeklyCompetitions).values({ ...row, clanId, title: 'Raid rush' }).returning();
+  const [theirs] = await db.insert(s.weeklyCompetitions).values({ ...row, clanId: other.id, title: 'Not yours' }).returning();
+  const [versus] = await db.insert(s.weeklyCompetitions).values({ ...row, clanId, title: 'Against others', mode: 'clans' }).returning();
+  assert.deepEqual((await runChoices(clanId)).map((r) => r.title), ['Raid rush']);
+
+  const asked = [mine, theirs, versus].map((c) => ({ type: 'run', metric: String(c.id), label: 'Made up' }));
+  const options = await resolveOptions(clanId, [...asked, { type: 'efficiency', metric: 'ehb' }, { type: 'boss', metric: 'vorkath,zulrah' }]);
+  assert.deepEqual(options.map((o) => o.label ?? o.metric), ['Raid rush', 'ehb', 'vorkath,zulrah']);
+
+  for (const copyMoney of [false, true]) {
+    const poll = await start({ options, copyMoney, channelId: null, lengthDays: 5 });
+    const made = await lib.makeFromPoll(poll.id, clanId, ['1', '2', '3'], 'staff');
+    const rows = await Promise.all(made!.map((id) => db.query.weeklyCompetitions.findFirst({ where: eq(s.weeklyCompetitions.id, id) })));
+    assert.deepEqual(rows.map((r) => [r!.type, r!.title, r!.status]), [
+      ['hunt', 'Raid rush', 'upcoming'],
+      ['efficiency', 'Efficiency: Hours bossed', 'upcoming'],
+      ['boss', 'BOTW: Vorkath + Zulrah', 'upcoming'],
+    ]);
+    const [rush, ehb] = rows;
+    assert.equal(Date.parse(rush!.endDate) - Date.parse(rush!.startDate), 5 * 86_400_000);
+    assert.equal(rush!.endDate, ehb!.startDate);
+    const item = parseHunt(rush!.hunt)!.items[0];
+    assert.equal(item.points, 25);
+    assert.deepEqual([item.bounty, rush!.entryFee], copyMoney ? [[5_000_000], 1_000_000] : [undefined, null]);
+  }
+});
+
+test('an option whose competition was deleted goes back to staff', async () => {
+  const [c] = await db.insert(s.weeklyCompetitions).values({ clanId, type: 'hunt', metric: 'x', title: 'Gone soon', startDate: '2026-01-01T00:00:00Z', endDate: '2026-01-08T00:00:00Z', status: 'completed' }).returning();
+  const poll = await start({ options: await lib.resolveOptions(clanId, [{ type: 'run', metric: String(c.id) }, { type: 'skill', metric: 'mining' }]), channelId: null });
+  await db.delete(s.weeklyCompetitions).where(eq(s.weeklyCompetitions.id, c.id));
+  assert.equal(await lib.makeFromPoll(poll.id, clanId, ['1'], 'vote'), null);
+  assert.equal((await db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, poll.id) }))!.status, 'closed');
+});
