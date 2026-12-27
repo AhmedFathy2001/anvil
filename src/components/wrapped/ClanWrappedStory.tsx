@@ -128,21 +128,19 @@ function ClanSlideView({
 }) {
   const [posted, setPosted] = useState<string | null>(null);
   // The opening and the closing card sit on the clan's own banner when it has one.
-  const onBanner = !!s.scene && s.scene === look.bannerUrl;
+  const onBanner = s.scene === look.bannerUrl;
   const scene = (className: string, filter: string) =>
-    !s.scene ? null : onBanner ? (
+    onBanner ? (
       <MotionImg src={s.scene} className={className} style={{ filter, objectPosition: `50% ${look.bannerPosition ?? 50}%` }} still={!look.animatedBanner} />
     ) : (
       <img src={s.scene} alt="" className={className} style={{ filter }} />
     );
   const backdrop = (
     <>
-      {s.scene ? (
-        scene('wr-scene absolute inset-0 h-full w-full object-cover', 'brightness(0.75) saturate(1.1)')
-      ) : (
-        <div className="absolute inset-0 bg-[#1c1714]" />
-      )}
-      <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg,#141010cc 0%,#141010ee 45%,#141010 100%)' }} />
+      <div className="absolute inset-0 bg-[#1c1714]" />
+      {scene('wr-scene absolute inset-0 h-full w-full object-cover', 'brightness(0.65) saturate(1.1)')}
+      {/* Dark behind the words at the top and the rows at the bottom, open between them so the place shows. */}
+      <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg,#141010d9 0%,#141010b8 32%,#14101059 52%,#141010b3 74%,#141010 100%)' }} />
     </>
   );
 

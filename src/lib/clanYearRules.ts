@@ -22,8 +22,6 @@ import {
   TIER_COLOR,
   activitiesHeadline,
   bossScene,
-  oneIn,
-  rarityTier,
   sceneUrl,
   shapeYearDays,
   topActivities,
@@ -32,6 +30,7 @@ import {
   type StoryIcons,
   type YearDays,
 } from '@/lib/yearlyStoryRules';
+import { dropKc, dropValue, isMegarare, lootLines, yearLoot } from '@/lib/wrappedLoot';
 
 // ── Members ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -152,38 +151,6 @@ export function bigWords(n: number): string {
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
-
-// ── Loot ────────────────────────────────────────────────────────────────────────────────────────
-
-export interface ClanDrop {
-  rsn: string;
-  kind: string;
-  itemId: number | null;
-  itemName: string;
-  /** 1-in-N, priced by the site from the drop dataset (moments.rarity_denominator). */
-  denominator: number | null;
-  occurredAt: string;
-}
-
-/**
- * The year's drops worth a slide: uniques and pets the plugin sent in, 1 in 100 or rarer, rarest
- * first. The same drop sent twice (a pet line and its loot line) counts once.
- */
-export function yearLoot(drops: ClanDrop[]): { rare: ClanDrop[]; mega: number; pets: number } {
-  const seen = new Set<string>();
-  const rare: ClanDrop[] = [];
-  let pets = 0;
-  for (const d of drops) {
-    if (d.kind !== 'unique' && d.kind !== 'pet') continue;
-    const key = `${d.rsn.toLowerCase()}|${d.itemName.toLowerCase()}|${d.occurredAt.slice(0, 10)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    if (d.kind === 'pet') pets += 1;
-    if ((d.denominator ?? 0) >= 100) rare.push(d);
-  }
-  rare.sort((a, b) => (b.denominator ?? 0) - (a.denominator ?? 0) || a.occurredAt.localeCompare(b.occurredAt));
-  return { rare, mega: rare.filter((d) => rarityTier(d.denominator) === 'mega').length, pets };
-}
 
 // ── Events ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -377,8 +344,8 @@ export interface ClanSlide {
   line: string;
   /** Small print at the bottom of the slide. */
   foot?: string;
-  /** The place behind it (our cached wiki picture, or the clan's banner); null for the plain dark. */
-  scene: string | null;
+  /** The place behind it: our cached wiki picture, or the clan's banner. */
+  scene: string;
   rows: ClanRow[];
   /** The closing card's numbers. */
   stats?: { value: string; label: string }[];
@@ -427,6 +394,9 @@ const ACCENT = {
 /** The opening's place when the clan has no banner: Mount Karuulm, as in the approved story. */
 export const CLAN_OPENING_SCENE = 'Mount_Karuulm.png';
 
+/** The slides about the clan itself: an army on the march, the arena, and the game's own clan hall. */
+const CLAN_SCENES = { together: 'Burthorpe.png', winners: "Emir's_Arena.png", people: 'Clan_Hall.png' } as const;
+
 /** Up to four figures for the closing card and the link card, biggest story first. */
 export function clanCardStats(s: ClanStoryInput): { value: string; label: string }[] {
   const out: { value: string; label: string }[] = [];
@@ -459,7 +429,7 @@ export function youSlide(s: ClanStoryInput, viewer: ClanViewer, icons: StoryIcon
   const events = s.events.filter((e) => played(e.accountIds)).length + s.weeklies.filter((w) => played(w.accountIds)).length;
   const allEvents = s.events.length + s.weeklies.length;
   const names = new Set(mine.map((m) => m.rsn.toLowerCase()));
-  const myDrop = s.loot.rare.find((d) => names.has(d.rsn.toLowerCase())) ?? null;
+  const myDrop = s.loot.best.find((d) => names.has(d.rsn.toLowerCase())) ?? null;
   if (xp <= 0 && events === 0 && !myDrop) return null;
 
   const share = s.totals.xp > 0 ? (xp / s.totals.xp) * 100 : 0;
@@ -485,7 +455,7 @@ export function youSlide(s: ClanStoryInput, viewer: ClanViewer, icons: StoryIcon
     line,
     foot: 'Only you see this slide',
     scene: topBoss ? bossScene(topBoss) : sceneUrl(SLIDE_SCENES.clan),
-    rows: myDrop?.itemId != null ? [{ label: myDrop.itemName, detail: longDay(myDrop.occurredAt.slice(0, 10)), value: myDrop.denominator ? oneIn(myDrop.denominator) : '', icon: icons.item(myDrop.itemId), gold: rarityTier(myDrop.denominator) === 'mega' }, ...rows] : rows,
+    rows: myDrop?.itemId != null ? [{ label: myDrop.itemName, detail: [longDay(myDrop.occurredAt.slice(0, 10)), dropKc(myDrop)].filter(Boolean).join(', '), value: dropValue(myDrop), icon: icons.item(myDrop.itemId), gold: isMegarare(myDrop.itemName) }, ...rows] : rows,
   };
 }
 
@@ -526,7 +496,7 @@ export function buildClanStory(s: ClanStoryInput, icons: StoryIcons, viewer: Cla
             ? `Enough to max ${plural(maxed, 'account')} from level 3.`
             : `Between ${plural(counted, 'member')}.`,
       foot: 'From the plugin and hiscores readings, members only',
-      scene: null,
+      scene: sceneUrl(CLAN_SCENES.together),
       rows,
     });
   }
@@ -550,23 +520,23 @@ export function buildClanStory(s: ClanStoryInput, icons: StoryIcons, viewer: Cla
   }
 
   const { loot } = s;
-  if (loot.rare.length > 0) {
-    const top = loot.rare.slice(0, 4);
-    const pets = loot.pets > 0 ? ` And ${plural(loot.pets, 'pet')}.` : '';
+  if (loot.best.length > 0) {
+    const others = loot.best.filter((d) => d.kind !== 'pet' && !isMegarare(d.itemName)).length;
+    const bits = [others > 0 ? `${plural(others, loot.mega > 0 ? 'other big drop' : 'big drop')}` : null, loot.pets > 0 ? plural(loot.pets, 'pet') : null].filter(Boolean);
     out.push({
       id: 'loot',
       accent: ACCENT.loot,
       kicker: 'The loot',
-      big: loot.mega > 0 ? plural(loot.mega, 'megarare') : plural(loot.rare.length, 'rare drop'),
-      line: `${loot.mega > 0 ? 'The rarest drops anyone in the clan got this year.' : 'Drops of 1 in 100 or rarer, rarest first.'}${pets}`,
-      foot: 'Drops sent in by the plugin',
+      big: loot.mega > 0 ? plural(loot.mega, 'megarare') : plural(loot.best.length, 'big drop'),
+      line: loot.mega > 0 ? (bits.length ? `And ${bits.join(' and ')}.` : 'The best drops anyone in the clan got this year.') : `The best drops anyone in the clan got this year.${loot.pets > 0 ? ` And ${plural(loot.pets, 'pet')}.` : ''}`,
+      foot: 'Drops sent in by the plugin, at their price that day',
       scene: sceneUrl(SLIDE_SCENES.activities),
-      rows: top.map((d) => ({
+      rows: lootLines(loot.best).map((d) => ({
         label: d.itemName,
-        detail: `${d.rsn}, in ${MONTHS[Number(d.occurredAt.slice(5, 7)) - 1]}`,
-        value: d.denominator ? oneIn(d.denominator) : '',
+        detail: [d.rsn, dropKc(d), `in ${MONTHS[Number(d.occurredAt.slice(5, 7)) - 1]}`].filter(Boolean).join(', '),
+        value: dropValue(d),
         icon: d.itemId != null ? icons.item(d.itemId) : null,
-        gold: rarityTier(d.denominator) === 'mega',
+        gold: isMegarare(d.itemName),
       })),
     });
   }
@@ -616,7 +586,7 @@ export function buildClanStory(s: ClanStoryInput, icons: StoryIcons, viewer: Cla
       kicker: 'The winners',
       big,
       line: team && (team.count >= 2 || big.endsWith('winning teams')) ? 'Most event wins by a team, and the players who won the most.' : 'The players who won the most.',
-      scene: null,
+      scene: sceneUrl(CLAN_SCENES.winners),
       rows: winnerRows.slice(0, 4),
     });
   }
@@ -655,7 +625,7 @@ export function buildClanStory(s: ClanStoryInput, icons: StoryIcons, viewer: Cla
       kicker: 'The people',
       big: s.joined > 0 ? `${s.joined.toLocaleString('en-US')} joined` : 'The regulars',
       line: bits.join(' '),
-      scene: null,
+      scene: sceneUrl(CLAN_SCENES.people),
       rows: peopleRows,
     });
   }
@@ -684,7 +654,7 @@ export const CLAN_WHAT_COUNTS: { kind: 'Counts' | 'Estimated' | 'Left out'; text
   { kind: 'Counts', text: 'XP, kills, drops and PBs of current members who are on Anvil: signed in, or running the plugin. Names only read off the hiscores never appear.' },
   { kind: 'Counts', text: 'Each member from the day they joined in game, when that was this year. Before that their year was someone else’s.' },
   { kind: 'Counts', text: 'XP and kills: the difference between readings. A first reading is the starting line, never a gain.' },
-  { kind: 'Counts', text: 'Drops and pets the plugin sent in to this clan, priced 1 in N from the drop table.' },
+  { kind: 'Counts', text: 'Drops and pets the plugin sent in to this clan, at the price the day they dropped, or 1 in N when they cannot be sold. Loot from other players is left out.' },
   { kind: 'Counts', text: 'PBs set after a member’s first PB push. That first push, all their old bests, is left out.' },
   { kind: 'Counts', text: 'Events and weekly competitions that started this year and have finished, the ones anybody can open.' },
   { kind: 'Estimated', text: 'Hours per activity, worked out from the kills and XP at usual rates. Close, not exact.' },

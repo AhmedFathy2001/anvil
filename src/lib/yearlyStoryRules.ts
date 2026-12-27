@@ -11,6 +11,7 @@ import { wikiImageUrl } from '@/lib/assetUrls';
 import { ACTIVE_DAYS_NEEDED, isActiveDay, weekOf } from '@/lib/activityStreak';
 import { BOSSES } from '@/lib/constants';
 import { ordinal, shortNumber } from '@/lib/eventWrappedRules';
+import { dropValue, isMegarare } from '@/lib/wrappedLoot';
 import type { YearlyWrapped } from '@/lib/yearlyWrappedRules';
 
 // ── The season ──────────────────────────────────────────────────────────────────────────────────
@@ -370,7 +371,7 @@ export const SLIDE_WHEN: Record<SlideId, string> = {
   activities: 'If 3 or more activities took an hour',
   xp: 'If XP was gained',
   bosses: 'If bosses were killed',
-  rarest: 'If a new log slot arrived',
+  rarest: 'If a big drop or a new log slot arrived',
   month: 'If 2 or more months were played',
   clan: 'If clan events were played',
   streak: 'If any week counted',
@@ -553,7 +554,24 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
   }
 
   const rare = y.slots[0];
-  if (rare && y.newSlots > 0) {
+  const slotsLine = `${y.newSlots.toLocaleString('en-US')} new log slot${y.newSlots === 1 ? '' : 's'} this year in all.`;
+  const best = y.bestDrop;
+  if (best) {
+    const from = [best.source ? `from ${best.source}` : null, best.kc ? `at ${best.kc.toLocaleString('en-US')} KC` : null].filter(Boolean).join(' ');
+    const plain = best.itemName.replace(/’/g, "'");
+    out.push({
+      id: 'rarest',
+      accent: TIER_COLOR.mega,
+      kicker: isMegarare(best.itemName) ? 'You got the megarare' : 'Your best drop',
+      big: dropValue(best),
+      line: `${best.itemName}${from ? `, ${from}` : ''}`,
+      ...(y.newSlots > 0 ? { sub: slotsLine } : {}),
+      scene: bossScene(topBoss?.key),
+      art: best.itemId != null ? { src: itemDetail(plain), fallback: icons.item(best.itemId), pixel: true } : null,
+      // The log's own popup, only when it really was a new slot.
+      ...(y.slots.some((s) => s.itemId === best.itemId) ? { popup: `New item: ${plain}` } : {}),
+    });
+  } else if (rare && y.newSlots > 0) {
     const tier = rarityTier(rare.denominator);
     out.push({
       id: 'rarest',
@@ -561,7 +579,7 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
       kicker: rare.denominator ? 'Your rarest new log slot' : 'A new log slot',
       big: rare.denominator ? oneIn(rare.denominator) : rare.itemName,
       line: rare.denominator ? `${rare.itemName}${rare.source ? `, from ${rare.source}` : ''}` : rare.source ? `From ${rare.source}` : 'In your collection log',
-      sub: `${y.newSlots.toLocaleString('en-US')} new log slot${y.newSlots === 1 ? '' : 's'} this year in all.`,
+      sub: slotsLine,
       scene: bossScene(topBoss?.key),
       art: rare.itemId != null ? { src: itemDetail(rare.itemName), fallback: icons.item(rare.itemId), pixel: true } : null,
       popup: `New item: ${rare.itemName}`,

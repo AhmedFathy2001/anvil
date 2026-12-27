@@ -31,6 +31,7 @@ import { pbsSetInPeriod } from '@/lib/monthlyWrappedRules';
 import { notPractice } from '@/lib/practiceScope';
 import { isEventEnded } from '@/lib/survey';
 import { computeLeaderboard, getEffectiveParticipants } from '@/lib/weekly';
+import { yearLoot } from '@/lib/wrappedLoot';
 import { STORY_ICONS } from '@/lib/yearlyStory';
 import {
   buildClanStory,
@@ -39,7 +40,6 @@ import {
   joinedInYear,
   memberYear,
   pbHighlights,
-  yearLoot,
   type ClanEventResult,
   type ClanPb,
   type ClanSlide,
@@ -115,10 +115,14 @@ async function loadStoryInput(clan: ClanYearClan, year: string): Promise<ClanSto
             itemId: moments.itemId,
             itemName: moments.itemName,
             denominator: moments.rarityDenominator,
+            valueGp: moments.valueGp,
+            kc: moments.kc,
+            source: moments.source,
+            sourceKind: moments.sourceKind,
             occurredAt: moments.occurredAt,
           })
           .from(moments)
-          .where(and(inArray(moments.clanMemberId, seatIds), inArray(moments.kind, ['unique', 'pet']), like(moments.occurredAt, inYear), isNull(moments.worldMode)))
+          .where(and(inArray(moments.clanMemberId, seatIds), inArray(moments.kind, ['unique', 'pet', 'loot']), like(moments.occurredAt, inYear), isNull(moments.worldMode)))
       : Promise.resolve([]),
     accountIds.length
       ? db

@@ -3,7 +3,7 @@
 //
 // Callers settle visibility first (apexCharacter: shared, or the viewer's own).
 
-import { and, desc, eq, gte, inArray, isNotNull, like, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lt, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clanMemberships, clans, memberClogItems, memberDailyStats, memberMilestones, memberPersonalBests, moments } from '@/db/schema';
@@ -82,13 +82,15 @@ async function computeMonthlyWrapped(accountId: number, rsn: string, monthKey: s
       .where(eq(memberPersonalBests.accountId, accountId)),
     seats.length
       ? db
-          .select({ kind: moments.kind, itemId: moments.itemId, itemName: moments.itemName, valueGp: moments.valueGp, source: moments.source })
+          .select({ kind: moments.kind, itemId: moments.itemId, itemName: moments.itemName, valueGp: moments.valueGp, source: moments.source, sourceKind: moments.sourceKind, kc: moments.kc, denominator: moments.rarityDenominator, occurredAt: moments.occurredAt })
           .from(moments)
           .where(
             and(
               inArray(moments.clanMemberId, seats.map((s) => s.id)),
               inArray(moments.kind, ['pet', 'unique', 'loot']),
               like(moments.occurredAt, inMonth),
+              // The main game only: a Leagues bow is not this character's bow.
+              isNull(moments.worldMode),
             ),
           )
       : Promise.resolve([]),

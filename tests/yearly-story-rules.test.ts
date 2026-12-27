@@ -174,3 +174,13 @@ test('slides follow the story order and skip what has nothing behind it', () => 
   // No middle-dot joins anywhere in slide text.
   for (const s of slides) for (const t of [s.kicker, s.big, s.line, s.sub ?? '']) assert.ok(!t.includes(' · '), t);
 });
+
+test('the drop slide leads with a big drop and its kill count, over a rarer log slot', () => {
+  const slot = { itemId: 1, itemName: 'Dragon med helm', denominator: 12_928, source: 'Alchemical Hydra', valueGp: null };
+  const bow = { rsn: 'Drenvox', kind: 'loot', itemId: 20997, itemName: 'Twisted bow', denominator: null, valueGp: 1_396_625_499, kc: 89, source: 'Chambers of Xeric', occurredAt: '2026-11-28T08:07:47.796Z' };
+  const slide = (y: Partial<YearlyWrapped>) => buildStory(input({ y: yearly(y) }), icons).find((s) => s.id === 'rarest')!;
+  const s = slide({ newSlots: 1, slots: [slot], bestDrop: bow });
+  assert.deepEqual([s.kicker, s.big, s.line, s.sub, s.popup], ['You got the megarare', '1.4B gp', 'Twisted bow, from Chambers of Xeric at 89 KC', '1 new log slot this year in all.', undefined]);
+  assert.equal(slide({ newSlots: 1, slots: [slot] }).big, '1 in 12,928', 'no big drop: the rarest slot, as before');
+  assert.equal(slide({ bestDrop: bow }).big, '1.4B gp', 'a drop needs no new slot');
+});
