@@ -16,7 +16,7 @@ export type Book = 'standard' | 'ancient' | 'arceuus' | 'lunar';
 type Runes = Record<string, number>;
 
 /** Best first, a hit every 4 ticks that never misses: 0 to `max`. */
-const THRALLS: { level: number; spell: string; max: number; runes: Runes }[] = [
+export const THRALLS: { level: number; spell: string; max: number; runes: Runes }[] = [
   { level: 76, spell: 'Resurrect Greater Ghost', max: 3, runes: { fire: 10, blood: 5, cosmic: 1 } },
   { level: 57, spell: 'Resurrect Superior Ghost', max: 2, runes: { earth: 10, death: 5, cosmic: 1 } },
   { level: 38, spell: 'Resurrect Lesser Ghost', max: 1, runes: { air: 10, mind: 5, cosmic: 1 } },
@@ -25,7 +25,7 @@ const BLOOD: { level: number; spell: string; runes: Runes }[] = [
   { level: 92, spell: 'Blood Barrage', runes: { blood: 4, death: 4, soul: 1 } },
   { level: 68, spell: 'Blood Burst', runes: { blood: 2, death: 2, chaos: 4 } },
 ];
-const DEATH_CHARGE: { level: number; runes: Runes } = { level: 80, runes: { death: 1, blood: 1, soul: 1 } };
+export const DEATH_CHARGE: { level: number; runes: Runes } = { level: 80, runes: { death: 1, blood: 1, soul: 1 } };
 export const VIGOUR: { level: number; runes: Runes } = { level: 66, runes: { air: 3, soul: 1 } };
 const VENGEANCE: { level: number; runes: Runes } = { level: 94, runes: { astral: 4, earth: 10, death: 2 } };
 

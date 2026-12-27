@@ -80,7 +80,9 @@ test('the Olm: a stamina, or Vile Vigour from the pouch', () => {
   const cox = (player: PlayerInput) => buildLoadout({ profile: profileFor('cox')!, preset: 'experienced', player, idx });
   assert.ok(cox(all()).inventory.some((s) => /stamina/i.test(s?.name ?? '')));
   const dry = cox(without(/stamina/i));
-  assert.deepEqual([dry.spellbook, dry.casts], ['arceuus', ['Vile Vigour']]);
+  assert.equal(dry.spellbook, 'arceuus');
+  assert.ok(dry.casts!.includes('Vile Vigour'));
+  assert.ok(dry.runePouch!.length <= 4, 'the rest of the runes are carried beside the pouch');
 });
 
 test('on a task the Slayer helm is worn, off it never', () => {

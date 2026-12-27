@@ -10,8 +10,8 @@
 //   melee and ranged; its energy siphons are melee-only).
 // - Akkha: magic (his magic defence is +10), and a second style since he prays against the one he
 //   uses. The obelisk: magic or ranged (it resists melee).
-// - Specs: a drain on the obelisk (maul or hammer before the godsword), the damage specs saved for P3.
-// - Supplies come from the raid's own chests: the inventory keeps room for them.
+// - Specs: a drain, a Dragon dagger for the core (both hits land at the max), the damage specs saved for P3.
+// - The raid's own supplies come in one stackable bag: a potion finished on the way makes its room.
 // - Raid level: every 5 levels add 2% to the bosses' hitpoints and defence (lib/tripCheck raidScaled).
 
 import type { BossProfile } from '../types';
@@ -26,60 +26,84 @@ export const TOA: BossProfile = {
   modes: [{ key: 'raidLevel', label: 'Raid level', default: 300, values: TOA_RAID_LEVELS }],
   phases: [
     { key: 'baba', name: 'Ba-Ba', monster: 'Ba-Ba', share: 1, allowed: ['melee', 'ranged', 'magic'], use: ['melee'] },
-    { key: 'kephri', name: 'Kephri', monster: 'Kephri#Shielded', share: 1, allowed: ['melee', 'ranged', 'magic'], tags: ['kalphite'], use: ['melee'] },
+    // Her shield goes down twice before her own hitpoints show; each time the swarms put it back.
+    { key: 'kephri', name: 'Kephri', monster: 'Kephri#Shielded', share: 2, allowed: ['melee', 'ranged', 'magic'], tags: ['kalphite'], use: ['melee'] },
+    { key: 'kephri-end', name: 'Kephri (no shield)', monster: 'Kephri#Aggressive', share: 1, allowed: ['melee', 'ranged', 'magic'], tags: ['kalphite'], use: ['melee'] },
+    // Any hit kills one, so only the weapon's speed counts. About 40 of the 52 are worth a shot.
+    { key: 'swarms', name: 'Kephri’s swarms', monster: 'Scarab Swarm (Tombs of Amascut)', share: 40, allowed: ['ranged', 'magic'], alwaysMaxHit: true, maxHitCap: 10, entries: 2, use: ['swarms', 'ranged', 'main'] },
     { key: 'zebak', name: 'Zebak', monster: 'Zebak#Normal', share: 1, allowed: ['ranged', 'magic'], use: ['ranged', 'main'] },
     { key: 'akkha', name: 'Akkha', monster: 'Akkha', share: 1, allowed: ['melee', 'ranged', 'magic'], minStyles: 2, entries: 4, use: ['main', 'ranged', 'melee'] },
+    { key: 'akkha-shadows', name: 'Akkha’s shadows', monster: "Akkha's Shadow", share: 4, allowed: ['melee', 'ranged', 'magic'], use: ['main', 'ranged'] },
+    // A fifth of his hitpoints come back, and he prays against magic and ranged at once.
+    { key: 'akkha-end', name: 'Akkha’s final stand', monster: 'Akkha', share: 0.2, allowed: ['melee'], immune: ['ranged', 'magic'], use: ['melee'] },
     { key: 'p1', name: 'Wardens P1 (obelisk)', monster: 'Obelisk (Tombs of Amascut)', asName: 'Obelisk', share: 1, allowed: ['ranged', 'magic'], use: ['main', 'ranged'] },
-    { key: 'p2-tumeken', name: "Wardens P2 (Tumeken's)", monster: "Tumeken's Warden#Active", share: 1.5, allowed: ['ranged'], immune: ['melee', 'magic'], required: ['ranged'], entries: 3, use: ['ranged'] },
-    { key: 'p2-elidinis', name: "Wardens P2 (Elidinis')", monster: "Elidinis' Warden#Active", share: 1.5, allowed: ['magic'], immune: ['melee', 'ranged'], required: ['magic'], entries: 3, use: ['main'] },
-    { key: 'p2-core', name: 'Wardens P2 (core)', monster: "Tumeken's Warden#Active", share: 0.5, allowed: ['melee'], required: ['melee'], alwaysMaxHit: true, size: 1, entries: 3, use: ['melee'] },
-    { key: 'p3', name: 'Wardens P3', monster: "Tumeken's Warden#Damaged", share: 1, allowed: ['melee', 'ranged', 'magic'], use: ['melee', 'ranged', 'main'] },
+    // Two or three times: the shield down, then the core out. Players steer for Elidinis' Warden, the easier one.
+    { key: 'p2-tumeken', name: "Wardens P2 (Tumeken's)", monster: "Tumeken's Warden#Active", share: 0.5, allowed: ['ranged'], immune: ['melee', 'magic'], required: ['ranged'], accuracyDamage: true, use: ['ranged'] },
+    { key: 'p2-elidinis', name: "Wardens P2 (Elidinis')", monster: "Elidinis' Warden#Active", share: 2, allowed: ['magic'], immune: ['melee', 'ranged'], required: ['magic'], accuracyDamage: true, entries: 2, use: ['main'] },
+    // The core passes five times its damage on to the Warden's 4,500.
+    { key: 'p2-core', name: 'Wardens P2 (core)', monster: "Tumeken's Warden#Active", stats: { hp: 900 }, raidHp: 0.25, share: 1, allowed: ['melee'], required: ['melee'], alwaysMaxHit: true, size: 1, entries: 3, use: ['core', 'melee'] },
+    { key: 'p3', name: 'Wardens P3', monster: "Tumeken's Warden#Damaged", share: 0.95, allowed: ['melee', 'ranged', 'magic'], use: ['melee', 'ranged', 'main'] },
+    { key: 'p3-enrage', name: 'Wardens P3 (enraged)', monster: "Tumeken's Warden#Enraged", share: 0.25, allowed: ['melee', 'ranged', 'magic'], use: ['melee', 'ranged', 'main'] },
   ],
   main: ['magic'],
   jobs: [
     { key: 'main', label: 'Magic', style: 'main', ref: "Tumeken's shadow" },
     { key: 'ranged', label: 'Ranged', style: 'ranged', phases: ['p2-tumeken', 'zebak'], ref: 'Twisted bow', required: true, missing: "No ranged weapon: Tumeken's Warden in P2 takes nothing else" },
-    { key: 'melee', label: 'Melee', style: 'melee', phases: ['p2-core', 'kephri', 'baba', 'p3'], ref: "Osmumten's fang", required: true, missing: 'No melee weapon: the Wardens’ core takes nothing else' },
+    { key: 'melee', label: 'Melee', style: 'melee', phases: ['p2-core', 'kephri', 'kephri-end', 'baba', 'akkha-end', 'p3', 'p3-enrage'], ref: "Osmumten's fang", required: true, missing: 'No melee weapon: the Wardens’ core takes nothing else' },
+    // (The Soulreaper axe is still building its stacks when the core goes back in.)
+    { key: 'swarms', label: 'Fast shots for Kephri’s swarms', style: 'ranged', phases: ['swarms'], optional: true, pieces: { learner: 0, experienced: 0, max: 0 } },
+    { key: 'core', label: 'Fast hits on the core', style: 'melee', weapons: ['^(?!soulreaper)'], phases: ['p2-core'], optional: true, pieces: { learner: 0, experienced: 0, max: 0 } },
   ],
   rules: [],
+  thralls: true,
   specs: [
-    { weapons: ['^elder maul', '^dragon warhammer', '^bandos godsword'], why: 'spec: a drain on the obelisk, the rest saved for P3', missing: 'No Elder maul, Dragon warhammer or Bandos godsword: no drain on the obelisk' },
-    { weapons: ['^zaryte crossbow', '^(burning|dragon) claws', '^voidwaker'], phase: 'p3', why: 'spec: big hits, saved for Wardens P3', missing: 'No damage spec for Wardens P3' },
+    { weapons: ['^bandos godsword', '^elder maul', '^dragon warhammer', '^bone dagger'], why: 'spec: a drain on Ba-Ba, Zebak and the obelisk', missing: 'No Bandos godsword, Elder maul, Dragon warhammer or Bone dagger: no drain on the obelisk' },
+    { weapons: ['^dragon dagger', '^abyssal dagger'], phase: 'p2-core', why: 'spec on the Wardens’ core: two hits, both your max', missing: 'No Dragon dagger for the core' },
+    { weapons: ['^voidwaker', '^(burning|dragon) claws', '^zaryte crossbow'], phase: 'p3', why: 'spec: big hits, saved for Wardens P3', missing: 'No damage spec for Wardens P3' },
   ],
   boosts: { melee: 'salts_melee', ranged: 'salts_ranged', magic: 'salts_magic' },
+  // The guides' bags: 11 to 20 slots of gear, the rest brews, restores, one combat boost and a cure.
   presets: {
     learner: {
-      switchBudget: 4,
-      specs: 1,
-      kitPieces: { ranged: 0, melee: 0, magic: 0 },
-      supplies: [
-        { kind: 'antipoison', count: 1 },
-        { kind: 'restore', count: 2 },
-        { kind: 'raid-supplies', count: 10, reserve: true },
-        { kind: 'food', count: 6, fill: true },
-      ],
-    },
-    experienced: {
       switchBudget: 11,
-      specs: 1,
-      lightbearer: true,
-      kitPieces: { ranged: 4, melee: 4, magic: 0 },
-      supplies: [
-        { kind: 'restore', count: 1 },
-        { kind: 'raid-supplies', count: 10, reserve: true },
-        { kind: 'food', count: 4, fill: true },
-      ],
-    },
-    max: {
-      switchBudget: 16,
       specs: 2,
-      lightbearer: true,
-      kitPieces: { ranged: 5, melee: 6, magic: 0 },
+      slotWorth: 10,
+      kitPieces: { ranged: 2, melee: 3, magic: 0 },
       supplies: [
-        { kind: 'raid-supplies', count: 10, reserve: true },
+        { kind: 'combat', count: 1 },
+        { kind: 'antipoison', count: 1 },
+        { kind: 'brew', count: 8, fill: true },
+        { kind: 'restore', count: 7, fill: true },
         { kind: 'food', count: 2, fill: true },
       ],
     },
+    experienced: {
+      switchBudget: 16,
+      specs: 3,
+      slotWorth: 5,
+      lightbearer: true,
+      kitPieces: { ranged: 5, melee: 6, magic: 0 },
+      supplies: [
+        { kind: 'combat', count: 1 },
+        { kind: 'antipoison', count: 1 },
+        { kind: 'brew', count: 5, fill: true },
+        { kind: 'restore', count: 5, fill: true },
+        { kind: 'food', count: 1, fill: true },
+      ],
+    },
+    max: {
+      switchBudget: 18,
+      specs: 3,
+      slotWorth: 3,
+      lightbearer: true,
+      kitPieces: { ranged: 6, melee: 7, magic: 0 },
+      supplies: [
+        { kind: 'combat', count: 1 },
+        { kind: 'antipoison', count: 1 },
+        { kind: 'brew', count: 4, fill: true },
+        { kind: 'restore', count: 5, fill: true },
+      ],
+    },
   },
-  notes: ['Path puzzles, Akkha’s shadows, Kephri’s swarms and the P3 energy siphons are not modelled; only the bosses are.'],
+  notes: ['The path puzzles, Kephri’s larger scarabs and the P3 energy siphons are not modelled; a solo raid is assumed.'],
 };

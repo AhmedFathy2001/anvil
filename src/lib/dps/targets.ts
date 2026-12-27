@@ -89,6 +89,8 @@ export const TARGET_DEFAULTS: Default[] = [
   { name: /^(kephri|zebak|ba-ba)$/i, mods: { drainLevels: 20 } },
   { name: /^akkha$/i, mods: { drainLevels: 10 } },
   { name: /^obelisk/i, mods: { drainLevels: 40 } },
+  { name: /^(tumeken's|elidinis') warden$/i, version: /^damaged/i, mods: { drainLevels: 30 } },
+  { name: /^(tumeken's|elidinis') warden$/i, version: /^enraged/i, mods: { drainLevels: 60 } },
   { name: /^nex$/i, mods: { drainLevels: 10 } },
   { name: /^phantom muspah$/i, mods: { drainFloor: 125 } },
   { name: /^doom of mokhaiotl$/i, mods: { drainFloor: 60 } },

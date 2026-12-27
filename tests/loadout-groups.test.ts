@@ -163,3 +163,46 @@ test('Slayer equipment is worn whatever the damage, and thralls stay home where 
   assert.equal(name(l.worn.shield), 'Mirror shield');
   assert.ok(factsOf('Vorkath').noThralls && factsOf('Kurask').noThralls && !factsOf('Cerberus').noThralls);
 });
+
+// ── Raids: the bag ───────────────────────────────────────────────────────────────────────────
+
+const raid = (key: string, preset: 'learner' | 'experienced' | 'max', extra: string[] = [], over: Partial<PlayerInput> = {}) => {
+  const p = maxPlayer(over);
+  return buildLoadout({ profile: profileFor(key, idx)!, preset, player: { ...p, owned: [...p.owned, ...extra.map(id)] }, idx });
+};
+const kinds = (l: ReturnType<typeof raid>, re: RegExp) => l.inventory.filter((s) => s && re.test(s.name)).length;
+
+test('raids: gear as the guides carry, brews and restores in the rest, no slots kept empty', () => {
+  for (const key of ['toa', 'cox', 'tob'])
+    for (const preset of ['learner', 'experienced', 'max'] as const) {
+      const l = raid(key, preset);
+      const gear = l.switches.length + l.specs.length;
+      assert.ok(!l.inventory.some((s) => s?.kind === 'reserved'), `${key} ${preset}`);
+      assert.ok(l.inventory.filter((s) => s == null).length <= 3, `${key} ${preset}: a full bag`);
+      assert.ok(gear >= 8 && gear <= profileFor(key, idx)!.presets[preset].switchBudget, `${key} ${preset}: ${gear} gear slots`);
+      assert.ok(kinds(l, /saradomin brew/i) >= 2 && kinds(l, /super restore|sanfew/i) >= 2, `${key} ${preset}`);
+    }
+  const count = (p: 'learner' | 'max') => raid('toa', p).inventory.filter((s) => s?.kind === 'supply').length;
+  assert.ok(count('learner') > count('max'), 'a learner brings more supplies');
+});
+
+test('raids: a switch is packed only for the time it saves', () => {
+  const l = raid('toa', 'experienced', ['Dragon dagger', 'Book of the Dead']);
+  const armour = l.why.map((w) => /saves ([\d.]+)s/.exec(w.why)?.[1]).filter(Boolean).map(Number);
+  assert.ok(armour.length > 3 && armour.every((s) => s >= 5), armour.join(', '));
+  // The blowpipe shoots the swarms two and a half times as fast as the bow.
+  assert.equal(l.phases.find((p) => p.key === 'swarms')?.stance?.weapon, 'Toxic blowpipe');
+  assert.ok(l.specs.some((s) => s.name === 'Dragon dagger'), 'for the core');
+  assert.ok(!/soulreaper/i.test(l.phases.find((p) => p.key === 'p2-core')?.stance?.weapon ?? ''));
+  assert.ok(l.casts!.includes('Resurrect Greater Ghost') && kinds(l, /^book of the dead$/i) === 1 && kinds(l, /^rune pouch$/i) === 1);
+  assert.equal(l.spellbook, 'arceuus');
+  assert.ok(!raid('toa', 'experienced').casts!.some((c) => /ghost/i.test(c)), 'no book, no thrall');
+});
+
+test('the Wardens: accuracy sets the damage on the shield, and the core is a real part of the fight', () => {
+  const l = raid('toa', 'max');
+  const at = (k: string) => l.phases.find((p) => p.key === k)!;
+  assert.ok(at('p2-core').seconds > 20 && at('p2-core').seconds < 90, `${at('p2-core').seconds}`);
+  const bare = raid('toa', 'max', [], { owned: maxPlayer().owned.filter((i) => !/^(ancestral|occult|confliction|magus)/i.test(name(i))) });
+  assert.ok(bare.phases.find((p) => p.key === 'p2-elidinis')!.dps < at('p2-elidinis').dps);
+});

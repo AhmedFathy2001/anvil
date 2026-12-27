@@ -17,7 +17,7 @@
 // - a demonbane weapon for the Ice Demon (it takes a third from everything but fire spells and
 //   demonbane): the Emberlight or Arclight, else fire spells, else the bow after the specs.
 // - the Olm's head: ranged (a third from melee and magic, and out of melee reach).
-// Potions (overloads, brews, revitalisations) and food are made inside: the inventory keeps room.
+// Overloads and more are made inside as the bag empties: nothing is left out for them.
 // One stamina potion for running the Olm solo, or Vile Vigour from the pouch when there is none.
 // Room weights are our estimate of an average raid; the Olm's hands are fought three times.
 
@@ -96,39 +96,51 @@ export const COX: BossProfile = {
     { weapons: ['^bandos godsword'], why: 'spec after the hammer: drains even when it misses', missing: 'No Bandos godsword: the hammer or maul drains alone' },
   ],
   boosts: { melee: 'overload', ranged: 'overload_ranged', magic: 'overload_magic' },
+  thralls: true,
+  // The guides' bags: 14 to 18 slots of gear, the rest brews, restores and a boost of each.
   presets: {
     learner: {
-      switchBudget: 6,
+      switchBudget: 12,
       specs: 1,
-      kitPieces: { melee: 1, magic: 0, ranged: 0 },
+      slotWorth: 10,
+      kitPieces: { melee: 2, magic: 3, ranged: 0 },
       supplies: [
-        { kind: 'restore', count: 2 },
+        { kind: 'combat', count: 1 },
+        { kind: 'ranging', count: 1 },
         { kind: 'energy', count: 1 },
-        { kind: 'raid-supplies', count: 12, reserve: true },
-        { kind: 'food', count: 6, fill: true },
+        { kind: 'brew', count: 8, fill: true },
+        { kind: 'restore', count: 5, fill: true },
+        { kind: 'food', count: 4, fill: true },
       ],
     },
     experienced: {
-      switchBudget: 11,
-      specs: 1,
+      switchBudget: 16,
+      specs: 2,
+      slotWorth: 5,
       lightbearer: true,
-      kitPieces: { melee: 4, magic: 2, ranged: 0 },
+      kitPieces: { melee: 5, magic: 5, ranged: 0 },
       supplies: [
-        { kind: 'restore', count: 1 },
+        { kind: 'combat', count: 1 },
+        { kind: 'ranging', count: 1 },
         { kind: 'energy', count: 1 },
-        { kind: 'raid-supplies', count: 12, reserve: true },
-        { kind: 'food', count: 3, fill: true },
+        { kind: 'brew', count: 4, fill: true },
+        { kind: 'restore', count: 3, fill: true },
+        { kind: 'food', count: 1, fill: true },
       ],
     },
     max: {
-      switchBudget: 14,
+      switchBudget: 18,
       specs: 2,
+      slotWorth: 3,
       lightbearer: true,
-      kitPieces: { melee: 5, magic: 3, ranged: 0 },
+      kitPieces: { melee: 6, magic: 6, ranged: 0 },
       supplies: [
+        { kind: 'combat', count: 1 },
+        { kind: 'ranging', count: 1 },
         { kind: 'energy', count: 1 },
-        { kind: 'raid-supplies', count: 12, reserve: true },
-        { kind: 'food', count: 2, fill: true },
+        { kind: 'brew', count: 3, fill: true },
+        { kind: 'restore', count: 3, fill: true },
+        { kind: 'food', count: 1, fill: true },
       ],
     },
   },

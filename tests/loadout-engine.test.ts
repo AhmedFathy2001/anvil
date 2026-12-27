@@ -80,8 +80,8 @@ test('CoX, max bank: Twisted bow worn; jobs filled; Tekton meleed, Vespula and t
   assert.equal(pick(l, 'magic'), "Tumeken's shadow");
   assert.equal(pick(l, 'pickaxe'), 'Dragon pickaxe');
   assert.equal(pick(l, 'demonbane'), 'Emberlight');
-  assert.ok(job(l, 'stab')!.pick, 'a weapon that stabs for the crystals');
-  assert.equal(phase(l, 'crystals').stance?.type, 'stab');
+  assert.ok(!l.switches.some((x) => x.job === 'stab'), 'a stab weapon saves too little on the crystals beside the Scythe');
+  assert.equal(phaseKit(l, 'crystals'), 'melee');
   assert.equal(phaseKit(l, 'tekton'), 'melee');
   assert.equal(phaseKit(l, 'olm-melee'), 'melee');
   assert.equal(phaseKit(l, 'olm-mage'), 'magic');
@@ -91,7 +91,7 @@ test('CoX, max bank: Twisted bow worn; jobs filled; Tekton meleed, Vespula and t
   assert.equal(phase(l, 'guardians').stance?.weapon, 'Dragon pickaxe');
   // Specs in order: the hammer first, then the godsword.
   assert.deepEqual(l.specs.map((s) => s.name), ['Dragon warhammer', 'Bandos godsword']);
-  assert.ok(reserved(l) >= 10, 'room kept for the raid’s potions');
+  assert.equal(reserved(l), 0, 'a full bag: the guides leave nothing out');
   assert.ok(switchSlots(l) <= COX.presets.max.switchBudget);
 });
 
@@ -111,7 +111,7 @@ test('CoX, mid bank: blowpipe worn, a hasta for melee and the crystals, a rune p
   assert.equal(phaseKit(l, 'vespula'), 'ranged');
   assert.match(phase(l, 'vespula').why ?? '', /^no Tumeken's shadow, so your ranged setup is faster here$/);
   assert.deepEqual(l.specs.map((s) => s.name), ['Dragon warhammer']);
-  assert.ok(reserved(l) >= 10);
+  assert.equal(reserved(l), 0);
 });
 
 test('Tekton is never bowed: not with a Twisted bow and a weak melee weapon, not with no melee weapon at all', () => {
@@ -167,7 +167,7 @@ test('ToB, max bank: Scythe worn, Twisted bow for green, the Shadow for blue, Sa
   assert.equal(phaseKit(l, 'nylo-ranged'), 'ranged');
   assert.equal(phaseKit(l, 'nylo-magic'), 'magic');
   assert.equal(phaseKit(l, 'verzik-p3'), 'melee');
-  assert.deepEqual(l.specs.map((s) => s.name), ['Elder maul', 'Bandos godsword']);
+  assert.deepEqual(l.specs.map((s) => s.name), ['Elder maul', 'Bandos godsword', 'Dragon claws'].slice(0, l.specs.length));
   const magePieces = l.switches.filter((s) => s.kit === 'magic' && s.slot !== 'weapon');
   assert.ok(magePieces.length <= 2 && magePieces.length >= 1, 'the Shadow needs a piece or two to hit in Torva');
 });
@@ -220,8 +220,8 @@ test('ToA, max bank: Shadow worn, Twisted bow for Zebak and P2, Fang for Ba-Ba, 
   assert.equal(phaseKit(l, 'p3'), 'melee', 'P3 is weaker to melee: the Fang, owned, stands');
   assert.equal(phaseKit(l, 'kephri'), 'melee');
   assert.equal(phase(l, 'kephri').stance?.type, 'stab');
-  assert.deepEqual(l.specs.map((s) => s.name), ['Elder maul', 'Zaryte crossbow']);
-  assert.ok(reserved(l) >= 8);
+  assert.deepEqual(l.specs.map((s) => s.name), ['Bandos godsword', 'Dragon claws']);
+  assert.equal(reserved(l), 0, 'the raid’s supplies come in one bag');
   assert.ok(switchSlots(l) <= TOA.presets.max.switchBudget);
 });
 

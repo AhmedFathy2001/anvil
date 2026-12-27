@@ -83,51 +83,54 @@ export const TOB: BossProfile = {
   specs: [
     { weapons: ['^elder maul', '^dragon warhammer'], why: 'spec first on the Maiden and Xarpus: a defence drain', missing: 'No Elder maul or Dragon warhammer: no hammer drain on the Maiden and Xarpus' },
     { weapons: ['^bandos godsword'], why: 'spec after the hammer: drains even when it misses', missing: 'No Bandos godsword: the hammer drains alone' },
+    { weapons: ['^dragon claws', '^burning claws', '^voidwaker'], why: 'spec: big hits once a boss is drained', quiet: true },
   ],
   boosts: { melee: 'super_combat', ranged: 'ranging', magic: 'magic' },
+  // The guides' bags: 13 to 18 slots of gear; the chests between rooms sell more supplies.
   presets: {
     learner: {
-      switchBudget: 6,
+      switchBudget: 10,
       specs: 1,
-      // A magic weapon in full melee armour barely lands a hit: one robe piece goes with it.
-      kitPieces: { ranged: 1, magic: 1, melee: 0 },
+      slotWorth: 10,
+      kitPieces: { ranged: 3, magic: 2, melee: 0 },
       supplies: [
         { kind: 'combat', count: 1 },
         { kind: 'ranging', count: 1 },
-        { kind: 'brew', count: 6 },
-        { kind: 'restore', count: 6 },
-        { kind: 'food', count: 8, fill: true },
-      ],
-    },
-    experienced: {
-      switchBudget: 8,
-      specs: 1,
-      kitPieces: { ranged: 4, magic: 1, melee: 2 },
-      supplies: [
-        { kind: 'combat', count: 1 },
-        { kind: 'ranging', count: 1 },
-        { kind: 'brew', count: 5 },
-        { kind: 'restore', count: 5 },
+        { kind: 'brew', count: 6, fill: true },
+        { kind: 'restore', count: 4, fill: true },
         { kind: 'food', count: 6, fill: true },
       ],
     },
-    max: {
-      switchBudget: 11,
+    experienced: {
+      switchBudget: 15,
       specs: 2,
-      kitPieces: { ranged: 5, magic: 2, melee: 2 },
+      slotWorth: 5,
+      kitPieces: { ranged: 6, magic: 2, melee: 2 },
       supplies: [
         { kind: 'combat', count: 1 },
         { kind: 'ranging', count: 1 },
-        { kind: 'brew', count: 4 },
-        { kind: 'restore', count: 4 },
-        { kind: 'food', count: 4, fill: true },
+        { kind: 'brew', count: 4, fill: true },
+        { kind: 'restore', count: 4, fill: true },
+        { kind: 'food', count: 3, fill: true },
+      ],
+    },
+    max: {
+      switchBudget: 18,
+      specs: 3,
+      slotWorth: 3,
+      kitPieces: { ranged: 7, magic: 2, melee: 2 },
+      supplies: [
+        { kind: 'combat', count: 2 },
+        { kind: 'ranging', count: 1 },
+        { kind: 'brew', count: 3, fill: true },
+        { kind: 'restore', count: 3, fill: true },
+        { kind: 'food', count: 3, fill: true },
       ],
     },
   },
   notes: [
     'Xarpus is no longer melee-immune: he has no melee defence, so the Scythe leads there.',
     'Verzik P1 is fought with the Dawnbringer from the room: not modelled.',
-    'Xarpus is no longer melee-immune: he has no melee defence, so the Scythe leads there.',
     'Ice Barrage on the Maiden’s and Nylocas’ crowds is not modelled; each nylocas is hit on its own.',
   ],
 };

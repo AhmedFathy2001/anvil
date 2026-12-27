@@ -61,6 +61,10 @@ export interface PhaseProfile {
   mods?: TargetMods;
   /** Every hit that lands is a max hit (the Wardens' core): accuracy and the roll don't matter. */
   alwaysMaxHit?: boolean;
+  /** Every hit lands and accuracy sets how hard it hits (the Wardens' shield in P2). */
+  accuracyDamage?: boolean;
+  /** How much of a ToA raid level's extra hitpoints it gets (the core: a quarter). Default 1. */
+  raidHp?: number;
   /** Every hit lands (demonbane on Doom's shield): accuracy doesn't matter, the roll does. */
   alwaysHits?: boolean;
   /** The target's size for multi-hit weapons, when the phase's target isn't the dataset monster's. */
@@ -176,7 +180,7 @@ export interface SupplyLine {
   kind: SupplyKind;
   /** Inventory slots for it. */
   count: number;
-  /** Takes whatever room is left, up to `count` (food, last). */
+  /** Takes whatever room is left, up to `count` (food, last). Several share the room by their counts. */
   fill?: true;
   /** Slots kept empty for something picked up inside (ToA's supply chests). */
   reserve?: true;
@@ -194,6 +198,8 @@ export interface PresetPlan {
    * is its weapon and a piece or two, never a full robe set. Unset: no cap beyond the budget.
    */
   kitPieces?: Partial<Record<Style, number>>;
+  /** Seconds a run a switch has to save to be packed over a supply. Unset: any gain, up to the budget. */
+  slotWorth?: number;
   supplies: SupplyLine[];
 }
 
@@ -259,6 +265,8 @@ export interface BossProfile {
   specs?: SpecSlot[];
   /** Spec weapons in the order the fight wants them (case-insensitive name patterns). Older form of `specs`. */
   spec?: { prefer: string[]; why: string };
+  /** A raid whose guides bring a thrall: the Book of the Dead and its runes, when owned. */
+  thralls?: boolean;
   /** Other names the fight is picked by on the trip card (monster keys of a boss picked by hand). */
   monsters?: string[];
   /** The potion each style's numbers assume (lib/dps/tables BOOSTS keys). */
