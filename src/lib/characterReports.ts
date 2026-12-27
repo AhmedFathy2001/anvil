@@ -345,6 +345,7 @@ export async function detachCharacter(accountId: number, actorUserId: number, no
       verificationMethod: null,
       verifiedByUserId: null,
       claimedAt: null,
+      trackedAt: null,
       ...(account.verificationMethod === 'plugin_first_use' ? { accountHash: null } : {}),
     })
     .where(eq(accounts.id, accountId));

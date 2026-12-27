@@ -125,3 +125,32 @@ test('more names than one tick reads: the longest-waiting go first, the rest wai
   // 'new stranger' was last read in January (the test above), so it takes one of the hundred.
   assert.deepEqual(first, Array.from({ length: 99 }, (_, i) => i));
 });
+
+test('a looked-up name’s own year shows hiscores readings from after the lookup, and nothing of a former owner', async () => {
+  const { ownYear } = await import('../src/lib/outsideYear.ts');
+  const { releaseCharacter } = await import('../src/lib/accountRelease.ts');
+  const [p] = await db.insert(s.players).values({ displayName: 'Had Owner' }).returning();
+  const [a] = await db.insert(s.accounts).values({ playerId: p.id, rsn: 'Had Owner', rsnNormalized: 'had owner', trackedAt: '2026-02-01T10:00:00Z', claimedAt: '2026-03-01T00:00:00Z' }).returning();
+  const day = (d: string, xpGained: number) => db.insert(s.memberDailyStats).values({ accountId: a.id, day: d, overallXp: 9_000_000, xpGained, deltas: JSON.stringify({ skills: { attack: xpGained }, bosses: {} }) });
+  await day('2026-05-01', 700_000);
+  assert.equal(await ownYear('Had Owner', '2026', false), null, 'claimed: they have their own Wrapped');
+
+  await releaseCharacter({ userId: null, playerId: p.id, accountId: a.id, via: 'profile' });
+  assert.equal((await accountOf('had owner')).trackedAt, null, 'unlinking ends the tracking');
+  assert.equal(await ownYear('Had Owner', '2026', false), null);
+
+  // Looked up again later: only days after that count.
+  await db.update(s.accounts).set({ trackedAt: '2026-08-01T10:00:00Z' }).where(eq(s.accounts.id, a.id));
+  assert.equal(await ownYear('Had Owner', '2026', false), null, 'the owner’s days stay out');
+  await day('2026-09-01', 50_000);
+  const found = await ownYear('Had Owner', '2026', false);
+  assert.ok(found?.kind === 'year');
+  assert.equal(found.story.input.days.skillGains.attack, 50_000);
+  assert.equal(found.y.trackedSince, '2026-08-01');
+  assert.deepEqual(found.y.events, []);
+
+  for (const mark of [{ erasedAt: '2026-10-01T00:00:00Z' }, { erasedAt: null, hiscoresOptOutAt: '2026-10-01T00:00:00Z' }]) {
+    await db.update(s.accounts).set(mark).where(eq(s.accounts.id, a.id));
+    assert.equal(await ownYear('Had Owner', '2026', false), null);
+  }
+});

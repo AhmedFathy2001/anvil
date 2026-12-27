@@ -459,6 +459,7 @@ async function erasePersonWith(tx: Tx, userId: number, storedImages: string[], c
           ...storedDiscordLink(null, null),
           supporterStyle: null,
           erasedAt: new Date().toISOString(),
+          trackedAt: null,
           liveStats: null,
           liveStatsAt: null,
           liveStatKeyTimes: null,

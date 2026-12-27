@@ -251,6 +251,60 @@ export function outsideStoryInput(input: {
   };
 }
 
+/**
+ * The same, from our own daily hiscores readings of a looked-up name (lib/trackedNames). Only what the
+ * hiscores say: events, drops and the rest are never handed in, so they can't be shown.
+ */
+export function ownStoryInput(input: {
+  rsn: string;
+  year: string;
+  now: Date;
+  /** The first day counted. */
+  since: string;
+  rows: (StoryDayRow & { ehpMilliGained: number })[];
+  milestones: (MonthMilestoneRow & { noticedAt: string })[];
+  xpNow: Map<string, number>;
+}): StoryInput {
+  const { rsn, year, now, since, rows, xpNow } = input;
+  const days = shapeYearDays(year, rows, now.toISOString().slice(0, 10));
+  const month = shapeMonthlyWrapped({
+    rsn,
+    monthKey: year,
+    now,
+    days: rows,
+    milestones: input.milestones,
+    clog: [],
+    pbs: [],
+    moments: [],
+    rarity: new Map(),
+    petIds: new Set(),
+  });
+  const busiest = days.months.reduce((best, m, i) => (m.xp > days.months[best].xp ? i : best), 0);
+  const y: YearlyWrapped = {
+    ...month,
+    trackedSince: since > `${year}-01-01` ? since : null,
+    busiestMonth: days.months[busiest].xp > 0 ? { key: `${year}-${String(busiest + 1).padStart(2, '0')}`, xp: days.months[busiest].xp } : null,
+    events: [],
+    streak: null,
+  };
+  const hours = periodHours(xpNow, days.skillGains, days.bossGains, rateTableFor(null));
+  const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
+  return {
+    rsn,
+    year,
+    y,
+    days,
+    activities: topActivities(hours),
+    bossHours: sum(hours.bosses),
+    skillHours: sum(hours.skills),
+    ninetyNines: input.milestones
+      .filter((m) => m.kind === 'level' && m.threshold === 99 && m.metric)
+      .map((m) => ({ skill: m.metric!, day: m.noticedAt.slice(0, 10) }))
+      .sort((a, b) => a.day.localeCompare(b.day)),
+    clanName: null,
+  };
+}
+
 /** The honesty rules for a year that came from outside, in place of WHAT_COUNTS. */
 export const OUTSIDE_WHAT_COUNTS: { kind: 'Counts' | 'Says so' | 'Left out' | 'Estimated'; text: string }[] = [
   { kind: 'Counts', text: 'XP, kills and new log slots: the difference between the first and last hiscores reading of the year.' },
