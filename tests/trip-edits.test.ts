@@ -46,7 +46,7 @@ test('the engine builds the rest around what is kept', () => {
   assert.ok(kept.worn.shield != null, 'a one-hander gets an off-hand');
   assert.equal(kept.inventory.filter((s) => s?.id === claws).length, 1);
   assert.equal(kept.inventory.length, 28);
-  const food = (l: typeof free) => l.inventory.filter((s) => s?.name === 'Anglerfish').length;
-  assert.equal(food(kept), food(free) - 1, 'it took one food');
+  const supplies = (l: typeof free) => l.inventory.filter((s) => s?.kind === 'supply').length;
+  assert.equal(supplies(kept), supplies(free) - 1, 'it took one supply');
   assert.ok(kept.expectedTime >= free.expectedTime);
 });

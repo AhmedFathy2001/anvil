@@ -44,12 +44,10 @@ export const monsterKey = (m: Pick<Monster, 'n' | 'v'>) => (m.v ? `${m.n}#${m.v}
 export function autoProfile(m: Monster, key = monsterKey(m)): BossProfile {
   const allowed: Style[] = OUT_OF_REACH.test(m.n) ? ['ranged', 'magic'] : ['melee', 'ranged', 'magic'];
   const fire = !!m.atk && (m.atk.st.includes('dragonfire') || m.atk.mh.some(([, l]) => l.startsWith('dragonfire')));
-  const supplies = (restores: number): SupplyLine[] => [
-    { kind: 'boost', count: 1 },
+  // Boosts, prayer and food are shared out by what a kill costs (lib/loadout/supplyUse).
+  const supplies: SupplyLine[] = [
     ...(fire ? [{ kind: 'antifire' as const, count: 1 }] : []),
     ...(m.psn === 'venom' ? [{ kind: 'antivenom' as const, count: 1 }] : m.psn === 'poison' ? [{ kind: 'antipoison' as const, count: 1 }] : []),
-    { kind: 'restore', count: restores },
-    { kind: 'food', count: 28, fill: true },
   ];
   return {
     key: `m:${key}`,
@@ -66,9 +64,9 @@ export function autoProfile(m: Monster, key = monsterKey(m)): BossProfile {
     specs: [{ weapons: ['^elder maul', '^dragon warhammer', '^bandos godsword', '^emberlight', '^arclight', '^darklight'], why: 'spec: a Defence drain first', quiet: true }],
     boosts: { melee: 'super_combat', ranged: 'ranging', magic: 'magic' },
     presets: {
-      learner: { switchBudget: 1, specs: 0, supplies: supplies(4) },
-      experienced: { switchBudget: 2, specs: 1, supplies: supplies(3) },
-      max: { switchBudget: 2, specs: 1, supplies: supplies(2) },
+      learner: { switchBudget: 1, specs: 0, supplies },
+      experienced: { switchBudget: 2, specs: 1, supplies },
+      max: { switchBudget: 2, specs: 1, supplies },
     },
   };
 }

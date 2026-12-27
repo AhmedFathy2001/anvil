@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { buildLoadout } from '../src/lib/loadout/engine.ts';
+import { profileFor } from '../src/lib/loadout/profiles/index.ts';
+import { shareSlots } from '../src/lib/loadout/supplyUse.ts';
+import { idOf, idx, maxPlayer, midPlayer } from './fixtures/loadoutBanks.ts';
+
+const withBook = () => ({ ...maxPlayer(), owned: [...maxPlayer().owned, idOf('Book of the dead')] });
+const pack = (name: string, player = withBook(), preset: 'learner' | 'experienced' = 'experienced') => {
+  const m = idx.monsters.find((x) => x.n === name)!;
+  const l = buildLoadout({ profile: profileFor(`m:${m.v ? `${m.n}#${m.v}` : m.n}`, idx)!, preset, player, idx });
+  const n = (re: RegExp) => l.inventory.filter((s) => s && re.test(s.name)).length;
+  return { l, food: n(/anglerfish|shark|manta/i), prayer: n(/restore|prayer potion/i), brew: n(/brew/i), boost: n(/combat|ranging|magic potion/i), book: n(/book of the dead/i), pouch: n(/rune pouch/i) };
+};
+
+test('slots go to whatever would run out first', () => {
+  const { counts, kills } = shareSlots(20, [{ kind: 'food', perKill: 2, min: 2, max: 99 }, { kind: 'prayer', perKill: 0.5, min: 1, max: 99 }]);
+  assert.deepEqual(counts, { food: 16, prayer: 4 });
+  assert.equal(kills, 8);
+  assert.equal(shareSlots(20, [{ kind: 'food', perKill: 0, min: 2, max: 99 }, { kind: 'prayer', perKill: 1, min: 1, max: 5 }]).counts.prayer, 5, 'never more than owned');
+});
+
+// Within the spread of what the strategy guides pack (their example inventories): [food, prayer].
+const GUIDES: [string, [number, number], [number, number]][] = [
+  ['Cerberus', [11, 17], [6, 10]],
+  ['Giant Mole', [0, 3], [10, 20]],
+  ['Alchemical Hydra', [8, 17], [6, 12]],
+  ["K'ril Tsutsaroth", [2, 16], [6, 12]],
+  ['Sarachnis', [12, 20], [2, 9]],
+  ['Vardorvis', [13, 22], [2, 4]],
+  ['Thermonuclear smoke devil', [0, 3], [4, 20]],
+];
+for (const [name, food, prayer] of GUIDES) {
+  test(`${name}: food and prayer as its guides pack them`, () => {
+    const p = pack(name);
+    assert.ok(p.food >= food[0] && p.food <= food[1], `food ${p.food}, guides ${food}`);
+    assert.ok(p.prayer >= prayer[0] && p.prayer <= prayer[1], `prayer ${p.prayer}, guides ${prayer}`);
+  });
+}
+
+test('brews come where players bring them, and only when owned', () => {
+  assert.ok(pack('General Graardor').brew >= 2);
+  const none = pack('General Graardor', midPlayer() as never);
+  assert.equal(none.brew, 0);
+  assert.ok(none.food > 5);
+});
+
+test('a thrall comes when the book is owned; not without it, and not on a monster dead in seconds', () => {
+  const p = pack('Cerberus');
+  assert.equal(p.book, 1);
+  assert.equal(p.pouch, 1);
+  assert.equal(p.l.spellbook, 'arceuus');
+  assert.equal(pack('Cerberus', maxPlayer() as never).book, 0);
+  assert.equal(pack('Abyssal demon').book, 0);
+});
+
+test('a learner takes more food', () => {
+  assert.ok(pack('Cerberus', withBook(), 'learner').food > pack('Cerberus').food);
+});

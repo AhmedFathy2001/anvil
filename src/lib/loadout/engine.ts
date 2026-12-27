@@ -28,7 +28,7 @@ import { mergeMods } from '../dps/targets';
 import type { GearIndex } from '../dps/summary';
 import { SPELL_RUNES, ammoFits, calcSpell, isSpecWeapon, raidScaled, staffRunes, usableHeld } from '../tripCheck';
 import { applyDrain, specDrain } from '../dps/specs';
-import { incomingPerSecond } from './profiles/auto';
+import { shareSlots, supplyUseOf } from './supplyUse';
 import { SUPPLY_FORMS, SUPPLY_LABEL, pickSupplies } from './supplies';
 import { STYLES, type BossProfile, type InvSlot, type JobProfile, type Loadout, type LoadoutJob, type LoadoutPhase, type PhaseProfile, type PlayerInput, type Preset, type SpecSlot, type Style, type SupplyLine, type Unmet, type Why } from './types';
 
@@ -229,6 +229,25 @@ function phaseCost(gear: Gear, kit: KitLike, targets: Target[], ctx: Ctx, limit 
 
 /** Another job (or main style) takes over only when it is at least this much faster. */
 export const SWITCH_MARGIN = 1.15;
+/** One boost potion: 4 doses of 5 minutes. */
+const BOOST_SECONDS = 1200;
+const MORE_BOOSTS = 3;
+/** Supplies for a trip this long at most: past it a player banks the drops anyway. */
+const TRIP_SECONDS = 2700;
+/** Slots left for a teleport out and the first drops. */
+const KEEP_FREE = 2;
+/** A brew's four doses heal about this many pieces of food. */
+const BREW_AS_FOOD = 3;
+/** Shorter kills than this (seconds) and the thrall walks more than it hits. */
+const THRALL_WORTH = 20;
+/** Thralls do no damage to these (https://oldschool.runescape.wiki/w/Thrall, /w/Vorkath/Strategies). */
+const NO_THRALLS = /^(vorkath|kurask|king kurask|turoth)$/i;
+/** Best first, runes for one cast (the wiki's Resurrect Greater, Superior and Lesser Ghost). */
+const THRALLS: { level: number; spell: string; runes: Record<string, number> }[] = [
+  { level: 76, spell: 'Resurrect Greater Ghost', runes: { fire: 10, blood: 5, cosmic: 1 } },
+  { level: 57, spell: 'Resurrect Superior Ghost', runes: { earth: 10, death: 5, cosmic: 1 } },
+  { level: 38, spell: 'Resurrect Lesser Ghost', runes: { air: 10, mind: 5, cosmic: 1 } },
+];
 /** A drain spec has to take this share off the kill to earn its slot over a piece of food. */
 const SPEC_WORTH = 0.03;
 
@@ -939,10 +958,20 @@ export function buildLoadout(input: EngineInput): Loadout {
     const free = new Set(staffRunes(s.staff));
     for (const [r, n] of Object.entries(cost)) if (!free.has(r as never) && n) runes.set(r, Math.max(runes.get(r) ?? 0, n));
   }
+  // A thrall: free damage beside your own for two slots, when no spell you cast needs another book.
+  const thrall = profile.auto && !spells.length && !NO_THRALLS.test(targets[0]?.m.n ?? '') && chosen.time >= THRALL_WORTH ? THRALLS.find((x) => lv.magic >= x.level) : undefined;
+  const deadBook = thrall ? held.find((it) => /^book of the dead$/i.test(it.n)) : undefined;
+  if (thrall && deadBook) {
+    for (const [r, n] of Object.entries(thrall.runes)) runes.set(r, n);
+    books.clear();
+    books.add('arceuus');
+    if (!Object.values(worn).includes(deadBook.id)) inventory.push({ id: deadBook.id, name: deadBook.n, kind: 'switch' });
+    why.push({ pick: deadBook.n, why: `for ${thrall.spell}: a thrall that always hits, beside your own damage` });
+  }
   const runePouch = runes.size ? [...runes].map(([rune, perCast]) => ({ rune: rune[0].toUpperCase() + rune.slice(1), perCast })) : null;
   if (runePouch) {
     inventory.push({ id: null, name: 'Rune pouch', kind: 'pouch' });
-    why.push({ pick: 'Rune pouch', why: `${runePouch.map((r) => r.rune).join(', ')} runes for ${[...new Set(spells.map((s) => s.spell))].join(', ')}` });
+    why.push({ pick: 'Rune pouch', why: `${runePouch.map((r) => r.rune).join(', ')} runes for ${[...new Set([...spells.map((s) => s.spell), ...(thrall && deadBook ? [thrall.spell] : [])])].join(', ')}` });
   }
   const bookRule = profile.rules.find((r) => r.kind === 'spellbook');
   const spellbook = (bookRule?.kind === 'spellbook' ? bookRule.book : ruleSpell?.kind === 'spell' ? ruleSpell.book : [...books][0]) ?? 'standard';
@@ -997,7 +1026,26 @@ export function buildLoadout(input: EngineInput): Loadout {
     for (let i = 0; i < n; i++) inventory.push({ id: null, name: 'Free slot (raid supplies)', kind: 'reserved' });
     if (n) why.push({ pick: `${n} free slots`, why: `${SUPPLY_LABEL[line.kind]} picked up inside` });
   }
-  for (const line of lines.filter((l) => l.fill)) addLine(line.kind, line.count);
+  let tripKills: number | null = null;
+  if (profile.auto && targets[0] && !cons.noSupplies) {
+    // Any monster without a reviewed plan: the room left is shared so food, prayer and boost run out together.
+    const use = supplyUseOf(targets[0].m, chosen.time, lv.prayer);
+    const has = (kind: SupplyLine['kind']) => (heldSup ? pickSupplies(kind === 'boost' ? BOOST_KIND[wornKit.style] : kind, INV, heldSup, new Map(used)).length : INV);
+    const boost = BOOST_KIND[wornKit.style];
+    const heart = heldSup?.some((s) => /^(saturated|imbued) heart$/i.test(s.name)) ?? false;
+    const brews = use.brew && !cons.noFood ? has('brew') : 0;
+    const learner = preset === 'learner';
+    // No brews owned: the same healing in food.
+    const food = (use.food + (use.brew && !brews ? use.brew * BREW_AS_FOOD : 0)) * (learner ? 1.5 : 1);
+    const { counts, kills } = shareSlots(Math.max(0, room() - KEEP_FREE), [
+      { kind: 'boost', perKill: heart && boost === 'magic-boost' ? 0 : 3600 / use.kph / BOOST_SECONDS, min: 1, max: Math.min(MORE_BOOSTS, has('boost')) },
+      { kind: 'restore', perKill: use.prayer, min: use.prayer > 0 ? 1 : 0, max: cons.noPrayerPots ? 0 : has('restore') },
+      { kind: 'brew', perKill: use.brew ?? 0, min: 0, max: brews },
+      { kind: 'food', perKill: food, min: learner ? 4 : 2, max: cons.noFood ? 0 : has('food') },
+    ], (use.kph * TRIP_SECONDS) / 3600);
+    for (const kind of ['boost', 'restore', 'brew', 'food'] as const) if (counts[kind]) addLine(kind, counts[kind]);
+    tripKills = Number.isFinite(kills) ? Math.max(1, Math.floor(kills)) : null;
+  } else for (const line of lines.filter((l) => l.fill)) addLine(line.kind, line.count);
   while (inventory.length < INV) inventory.push(null);
   if (inventory.length > INV) unmet.push({ code: 'budget', message: `The inventory needs ${inventory.length} slots` });
 
@@ -1052,9 +1100,8 @@ export function buildLoadout(input: EngineInput): Loadout {
   }));
 
   // A reviewed fight says what a kill costs; any other is estimated from how the monster attacks.
-  const perSecond = profile.auto && targets[0] ? incomingPerSecond(targets[0].m) : null;
-  const perKill = profile.incomingPerKill ?? (perSecond != null && Number.isFinite(chosen.time) ? perSecond * chosen.time : null);
-  const killsPerTrip = perKill && healing > 0 ? Math.max(1, Math.floor(healing / perKill)) : null;
+  const perKill = profile.incomingPerKill ?? null;
+  const killsPerTrip = tripKills ?? (perKill && healing > 0 ? Math.max(1, Math.floor(healing / perKill)) : null);
   return {
     profile: profile.key,
     preset,
