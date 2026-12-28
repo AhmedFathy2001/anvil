@@ -58,7 +58,7 @@ export function isCreatorSpace(clan: { kind?: string | null } | null | undefined
 //
 // The streamer features — Twitch / Kick / YouTube channel, "Who can join?" gates, the OBS overlay's
 // mark, `!join` — belong to any space that STREAMS: a creator space always, and an ordinary clan once
-// an admin turns on Streaming (clans.streaming). A clan's event is only streamed when its "Who can
+// an admin turns on Streaming (hosts.streaming). A clan's event is only streamed when its "Who can
 // join?" lets viewers in (events.openToViewers); "Members only" is the default and today's behaviour.
 // Whoever joins a streamed event as an outsider gets an EVENT seat (lib/eventPlayers), never a guest one.
 

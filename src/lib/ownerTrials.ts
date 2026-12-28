@@ -8,7 +8,7 @@
 //    is in the future and drop it after, at read time, so it expires on its own with no sweep.
 //  - Boost: the clan's platform gift on clan_boost_state (giftLevel + giftExpiresAt). giftTargetLevel
 //    already returns 0 once the expiry passes.
-//  - Plan: the owner_trials row IS the entitlement (lib/planTrials planInForce reads it; clans.plan is
+//  - Plan: the owner_trials row IS the entitlement (lib/planTrials planInForce reads it; hosts.plan is
 //    never written), so it expires at read time too, and revoking it is just the revoked stamp.
 // owner_trials records who/what/until and whether they later bought. "Converted" is derived from
 // the billing rows themselves and stamped the first time it is seen.
@@ -199,7 +199,7 @@ export async function listTrials(now = Date.now()) {
   });
   if (stamp.length) await db.update(ownerTrials).set({ convertedAt: new Date(now) }).where(and(inArray(ownerTrials.id, stamp), isNull(ownerTrials.convertedAt)));
 
-  // Gumroad free trials on hosted plans (clans.trial_ends_at): read-only, valued at the plan price.
+  // Gumroad free trials on hosted plans (hosts.trial_ends_at): read-only, valued at the plan price.
   // A first charge clears trial_ends_at, so "converted" cannot be seen here, only running or lapsed.
   for (const c of await loadClanRows()) {
     const end = parseStamp(c.trialEndsAt);

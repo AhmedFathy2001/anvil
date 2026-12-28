@@ -13,7 +13,7 @@ import { LEAVER_KEY, OUTSIDERS_KEY, isLeaverPolicy, isOutsidersMode, parseLeaver
 
 /**
  * How somebody gets into this clan as a guest, what happens to leavers, and whether it is listed in
- * the Clan Hall. Every clan is readable by anyone: `clans.visibility` has no switch any more.
+ * the Clan Hall. Every clan is readable by anyone: `hosts.visibility` has no switch any more.
  *
  * `guest_policy` is a column on `clans` and the rest are settings rows; the route hides the split.
  *

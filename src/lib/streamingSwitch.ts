@@ -1,4 +1,4 @@
-// A clan's "Streaming" switch (clans.streaming, lib/creatorSpaces streamsEvents) — the one rule about
+// A clan's "Streaming" switch (hosts.streaming, lib/creatorSpaces streamsEvents) — the one rule about
 // turning it on, and its mirror on the clan's visibility.
 //
 // PRIVATE CLANS CAN'T STREAM. A viewer joins from a stream link, so they have to be able to open the

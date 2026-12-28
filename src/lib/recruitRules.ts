@@ -41,7 +41,7 @@ export interface SkillRequirement {
   min: number;
 }
 
-/** clans.requirements. Everything optional; blank means nothing is asked. */
+/** clan_details.requirements. Everything optional; blank means nothing is asked. */
 export interface ClanRequirements {
   minTotal?: number;
   minEhp?: number;

@@ -1,6 +1,6 @@
 // App-side billing helpers — the checkout half of the Gumroad loop.
 //
-// The webhook (api/webhooks/gumroad) receives payments and moves clans.plan; this is the send side. A
+// The webhook (api/webhooks/gumroad) receives payments and moves hosts.plan; this is the send side. A
 // clan's `gumroadRef` is a stable random token appended to its checkout URL, so when Gumroad pings us
 // back the payment names the clan that STARTED it — the strong key, ahead of matching by email. New
 // clans get one at creation (lib/clanCreate); this backfills any that predate that, on first checkout.
@@ -11,7 +11,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { hosts } from '@/db/schema';
 
-/** A URL-safe token for `clans.gumroadRef`. */
+/** A URL-safe token for `hosts.gumroadRef`. */
 export function newCheckoutRef(): string {
   return randomBytes(12).toString('base64url');
 }

@@ -38,11 +38,11 @@ export interface ClanContext {
   name: string;
   inGameName: string | null;
   status: string;
-  /** Hidden by Anvil's staff, over the clan's own choices (clans.platform_hidden). */
+  /** Hidden by Anvil's staff, over the clan's own choices (hosts.platform_hidden). */
   platformHidden: boolean;
   /**
    * The plan IN FORCE: what the clan pays for, or its running Anvil trial's tier when that is higher
-   * (lib/planTrials). Every capability and limit check reads this. `paidPlan` is `clans.plan` itself,
+   * (lib/planTrials). Every capability and limit check reads this. `paidPlan` is `hosts.plan` itself,
    * for the pages that say what is being paid for.
    */
   plan: string;

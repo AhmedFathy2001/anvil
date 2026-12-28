@@ -11,7 +11,7 @@
 // operator log records staff actions without the reporter.
 //
 // STAFF ACT WITH POWERS THE PLATFORM ALREADY HAS: hiding a creator panel or a page's promotions
-// (lib/spacePage), the platform hide of a clan from every directory (clans.platform_hidden, the same
+// (lib/spacePage), the platform hide of a clan from every directory (hosts.platform_hidden, the same
 // switch as /staff/clans), and hiding a stream highlight. Nothing here suspends, bans or deletes.
 
 import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -457,7 +457,7 @@ export async function listHiddenHighlights() {
   return rows.map((r) => ({ ...r, at: r.at?.toISOString() ?? null }));
 }
 
-/** The platform hide of a clan (clans.platform_hidden), the same switch as /staff/clans. */
+/** The platform hide of a clan (hosts.platform_hidden), the same switch as /staff/clans. */
 async function setClanPlatformHidden(clanId: number, hidden: boolean): Promise<boolean> {
   // clan-scope: global -- platform staff act on any clan by its id.
   const res = await db.update(hosts).set({ platformHidden: hidden }).where(eq(hosts.id, clanId)).returning({ id: hosts.id });

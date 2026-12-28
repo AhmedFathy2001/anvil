@@ -106,7 +106,7 @@ function wrongCatalog(ev: ReturnType<typeof parseWebhook>, kind: string): string
  * would have marked Silver as cancelling. A notification about a membership the clan no longer points
  * at finds no clan and changes nothing.
  *
- * NOT the email any more. `clans.contact_email` is free text a clan owner types and nobody verifies,
+ * NOT the email any more. `hosts.contact_email` is free text a clan owner types and nobody verifies,
  * so matching on it let one clan set its email to a customer's and catch their upgrade — or catch
  * their refund and get suspended into someone else's dispute. A sale neither key matches is logged
  * and left for staff, which is the honest answer for a purchase that never came through our checkout.

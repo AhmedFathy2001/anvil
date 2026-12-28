@@ -53,9 +53,10 @@ const CLANS = [
 
 for (const spec of CLANS) {
   const { rows: [clan] } = await c.query(
-    `INSERT INTO hosts (slug, name, in_game_name, plan) VALUES ($1,$2,$3,'free') RETURNING id`,
-    [spec.slug, spec.name, spec.inGame],
+    `INSERT INTO hosts (slug, name, plan) VALUES ($1,$2,'free') RETURNING id`,
+    [spec.slug, spec.name],
   );
+  await c.query('UPDATE clan_details SET in_game_name = $2 WHERE host_id = $1', [clan.id, spec.inGame]);
 
   // Per-clan config — the thing that used to leak between clans.
   for (const [k, v] of [

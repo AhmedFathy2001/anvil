@@ -238,7 +238,7 @@ export function signupWindowState(event: {
   signupDeadline: string | null;
   startDate: string | null;
   /**
-   * The host's `clans.kind`, when the caller has it. A FRIENDS host's undated event (lib/
+   * The host's `hosts.kind`, when the caller has it. A FRIENDS host's undated event (lib/
    * friendEventRules) is open to its invite link's people — it is invite-only anyway, and "starts
    * when the host starts it" is how a group of friends plays. Every other undated event is a draft.
    */

@@ -11,7 +11,7 @@ import { buildFlow, type FlowStepCopy, type FlowStepDef, type FlowView } from '.
 export const CLAN_SETUP_NAME = 'Set up your clan';
 
 export interface ClanSetupFacts {
-  /** The clan's display name (clans.name). */
+  /** The clan's display name (hosts.name). */
   clanName: string;
   /** The exact in-game clan name. The plugin's roster push is matched against it. */
   inGameClanName: string;

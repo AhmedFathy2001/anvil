@@ -44,7 +44,7 @@ test('a clan host is a clan; no other host is', async () => {
 
 test('only a clan can have what only a clan has', async () => {
   const [host] = await db.insert(s.hosts).values({ slug: 'no-coffer', name: 'Goals', kind: 'goals' }).returning();
-  await assert.rejects(pool.query(`insert into guide_categories (clan_id, name) values ($1, 'x')`, [host.id]), /clan_details/);
+  await assert.rejects(pool.query(`insert into guide_categories (clan_id, key, label, created_at, updated_at) values ($1, 'x', 'x', 'now', 'now')`, [host.id]), /clan_details/);
   await db.insert(s.events).values({ clanId: host.id, name: 'Goals', boardSize: 25 });
 });
 

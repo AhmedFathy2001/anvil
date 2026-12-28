@@ -874,7 +874,7 @@ export const CLAN_INGAME_NAME_SETTING_KEY = 'clan_ingame_name';
 // home hero, guides, Discord posts.
 //
 // READS THE COLUMN FIRST, for the same reason getInGameClanName below does, and it was the same
-// bug: `createClan` writes clans.name and no setting at all, so every clan made through /clans/new
+// bug: `createClan` writes hosts.name and no setting at all, so every clan made through /clans/new
 // resolved to the `fallback` — its own home page said "Anvil" nine times, in its title, its hero and
 // its nav. Nothing errored, because a fallback firing looks exactly like a fallback not firing.
 //
@@ -893,7 +893,7 @@ export async function getClanDisplayName(clanId: number, fallback = 'Anvil'): Pr
 // The exact in-game clan name the plugin's roster-sync payload must report.
 //
 // READS THE COLUMN, not the setting. It lived in both, and this read only the setting — so a clan
-// created through the newer flow, which writes clans.in_game_name, had no gate at all and would
+// created through the newer flow, which writes clan_details.in_game_name, had no gate at all and would
 // accept any roster pushed at it. Migration 0018 folded the setting into the column and this
 // follows; the setting is still written by the admin UI and is now a mirror, not the source.
 //

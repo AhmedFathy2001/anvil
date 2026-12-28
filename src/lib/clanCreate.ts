@@ -93,11 +93,11 @@ export async function checkInGameName(name: string, exceptClanId?: number): Prom
   if (!wanted) return { ok: false, reason: 'invalid' };
 
   const clash = await db
-    .select({ id: hosts.id })
-    .from(hosts)
+    .select({ id: clans.id })
+    .from(clans)
     .where(
       exceptClanId
-        ? and(sql`lower(trim(${clans.inGameName})) = ${wanted}`, ne(hosts.id, exceptClanId))
+        ? and(sql`lower(trim(${clans.inGameName})) = ${wanted}`, ne(clans.id, exceptClanId))
         : sql`lower(trim(${clans.inGameName})) = ${wanted}`,
     )
     .limit(1);

@@ -401,7 +401,7 @@ async function firstEventFlow(days: number): Promise<FunnelRow[]> {
     tracked: string[] | null;
   }>(sql`
     select
-      (c.ingame_name_verified_at is not null) as verified,
+      (d.ingame_name_verified_at is not null) as verified,
       exists (
         select 1 from clan_staff cs
           join users u on u.id = cs.user_id
@@ -419,8 +419,8 @@ async function firstEventFlow(days: number): Promise<FunnelRow[]> {
       (select array_agg(distinct ae.name) from analytics_events ae
         where ae.kind = 'action' and ae.clan_id = c.id
           and ae.name in (${sql.join(Object.values(FIRST_EVENT_TRACKED).map((k) => sql`${k}`), sql`, `)})) as tracked
-    from hosts c
-    where c.created_at >= ${dayOf(days)} and c.kind not in ('creator', 'goals', 'friends')
+    from hosts c join clan_details d on d.host_id = c.id
+    where c.created_at >= ${dayOf(days)}
   `);
   const now = Date.now();
   return computeFunnel(

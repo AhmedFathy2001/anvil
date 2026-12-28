@@ -22,7 +22,7 @@ import { usd, withBilling, yearlyPriceUsd, type BillingInterval, yearlyPerMonthU
  *
  * The checkout is the CREATOR catalogue's (lib/creatorCatalog creatorCheckoutUrlWithRef + the space's
  * `ref`): its own Gumroad products, never a clan tier. The webhook finds the space by that ref and
- * moves `clans.plan` within the creator catalogue. No checkout URL configured → no button.
+ * moves `hosts.plan` within the creator catalogue. No checkout URL configured → no button.
  */
 export default async function CreatorPlanCard({
   clanId,
@@ -34,7 +34,7 @@ export default async function CreatorPlanCard({
   clanId: number;
   /** The plan in force (a running trial from Anvil counts): what the meters and limits read. */
   clanPlan: string;
-  /** clans.plan: what the space pays for. Defaults to the plan in force. */
+  /** hosts.plan: what the space pays for. Defaults to the plan in force. */
   paidPlan?: string;
   canBuy: boolean;
   /** Which price leads (?billing= from /pricing). Both are offered when the yearly checkout exists. */

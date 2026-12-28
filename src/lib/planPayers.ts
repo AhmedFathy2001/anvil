@@ -3,7 +3,7 @@
 //   - The owner lets an admin, treasurer or moderator pay (clan_staff.can_pay_plan). They see the buy
 //     buttons on /admin/plan, and their checkout carries their own ref (users.supporter_ref, the same
 //     per-person token the Supporter checkout uses) as `payer`, so the sale records who started the
-//     membership (clans.plan_paid_by_user_id). Never the email.
+//     membership (hosts.plan_paid_by_user_id). Never the email.
 //   - Taking it away, or the payer leaving or dropping below moderator, never touches the membership:
 //     it runs on their Gumroad account until it ends. The payer gets a notice (and a DM where a bot can
 //     reach them) that it keeps charging until they cancel; the owner's plan page says to choose who

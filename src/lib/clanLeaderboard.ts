@@ -194,16 +194,16 @@ const rankedInHall = sql`("accounts"."claimed_at" is not null or (exists (
   select 1
     from clan_memberships hall_seat
     join hosts hall_clan on hall_clan.id = hall_seat.clan_id
+    join clan_details hall_ingame on hall_ingame.host_id = hall_clan.id
     left join settings hall_show on hall_show.clan_id = hall_clan.id and hall_show.key = ${PUBLIC_SHOWCASE_KEY}
     left join settings hall_read on hall_read.clan_id = hall_clan.id and hall_read.key = ${HISCORES_MEMBERS_KEY}
    where hall_seat.account_id = "accounts"."id"
      and hall_seat.kind = 'member'
      and hall_seat.left_at is null
-     and hall_clan.kind = 'clan'
      and hall_clan.status = 'active'
      and not hall_clan.platform_hidden
      and hall_clan.visibility = 'public'
-     and hall_clan.ingame_name_verified_at is not null
+     and hall_ingame.ingame_name_verified_at is not null
      and hall_show.value is distinct from 'off'
      and coalesce(nullif(hall_read.value, ''), 'true') in ('true', '1')
 )))`;

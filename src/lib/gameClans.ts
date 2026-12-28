@@ -8,7 +8,7 @@
 // WHAT IT IS NOT. Membership. Nothing here creates a seat, a staff grant or any access in an Anvil
 // clan — those come from a roster sync or an admin, and a client-reported clan name is exactly the
 // kind of claim that must not move them. When the in-game clan IS on Anvil (a verified
-// `clans.in_game_name`), it is matched by name key at read time and the Anvil clan's own page
+// `clan_details.in_game_name`), it is matched by name key at read time and the Anvil clan's own page
 // takes over.
 
 import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';

@@ -540,7 +540,7 @@ export const accountStatSnapshots = pgTable('account_stat_snapshots', {
  *
  * NOT MEMBERSHIP. Seats, staff and access come from clan_roster / clan_staff and nothing here moves
  * them (see roster-membership rules in lib/homeClan). A ghost clan that matches a verified
- * `clans.in_game_name` is that Anvil clan — resolved at read time on the name key rather than stored,
+ * `clan_details.in_game_name` is that Anvil clan — resolved at read time on the name key rather than stored,
  * so a verification, a release or a rename can never leave a stale link behind.
  */
 export const gameClans = pgTable('game_clans', {
@@ -657,7 +657,7 @@ export const events = pgTable('events', {
   // Creator spaces only (lib/entryGates): who may join, as JSON `{"anyOf":[…]}` — the host's Twitch
   // followers/subscribers, a role in their Discord server, its boosters. Null = anyone.
   entryGates: text('entry_gates'),
-  // A STREAMING clan's event (clans.streaming): may viewers join it, as event players past
+  // A STREAMING clan's event (hosts.streaming): may viewers join it, as event players past
   // `entryGates`? False = members only (the default, and every clan event before 0205). Ignored on a
   // clan without Streaming, and on a creator space (whose events are always for viewers).
   openToViewers: boolean('open_to_viewers').notNull().default(false),
@@ -1943,7 +1943,7 @@ export const users = pgTable('users', {
   // uploads its old RuneLite settings once, then it's edited on /settings).
   notifyPrefs: text('notify_prefs'),
   // Anvil Supporter checkout ref: the `?ref=` token on this person's Supporter checkout link. Gumroad
-  // echoes it back on the sale, which is how a purchase finds its buyer. Same job as clans.gumroadRef,
+  // echoes it back on the sale, which is how a purchase finds its buyer. Same job as hosts.gumroadRef,
   // for the personal subscription. Created on first checkout (lib/supporter).
   supporterRef: text('supporter_ref'),
   /** Public invite code for /r/<code> (lib/referrals). Not the checkout ref, which stays private. */

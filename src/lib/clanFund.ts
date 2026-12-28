@@ -1,9 +1,9 @@
 // The clan fund: the database half (rules in lib/clanFundRules).
 //
-// The owner starts a fund for ONE plan (clans.fund_plan). Members chip in through the clan fund
+// The owner starts a fund for ONE plan (clan_details.fund_plan). Members chip in through the clan fund
 // Gumroad product, a yearly membership from $6 that renews until they cancel; each is a
 // clan_fund_pledges row. The clan's payer covers the rest with the same product (`cover=1`). Once the
-// counting chip-ins reach the plan's yearly price the clan gets the plan (clans.plan, fund_funded) and
+// counting chip-ins reach the plan's yearly price the clan gets the plan (hosts.plan, fund_funded) and
 // collection closes; if they fall short it keeps the plan for a 7-day grace, then goes to free.
 //
 // Gumroad notifications about the fund product come here from the webhook (api/webhooks/gumroad),

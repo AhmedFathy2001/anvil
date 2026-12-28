@@ -65,7 +65,7 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
     .from(clanMemberships)
     .where(and(eq(clanMemberships.clanId, clan.id), eq(clanMemberships.kind, 'member'), isNull(clanMemberships.leftAt)));
   const members = row?.n ?? 0;
-  // What the clan PAYS for (clans.plan). A running trial from Anvil is said by its own card below;
+  // What the clan PAYS for (hosts.plan). A running trial from Anvil is said by its own card below;
   // the cap bar reads the plan in force, which is the trial's tier while it runs.
   const plan = planOf(clan.paidPlan);
   const inForce = planOf(clan.plan);

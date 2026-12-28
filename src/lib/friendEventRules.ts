@@ -40,7 +40,7 @@ import { cleanText, wordingError } from '@/lib/spacePage/rules';
 import type { FeatureKey } from '@/lib/features';
 import type { SupporterTierId } from '@/lib/supporterTiers';
 
-/** The `clans.kind` of a friends host. */
+/** The `hosts.kind` of a friends host. */
 export const FRIENDS_KIND = 'friends';
 
 export function isFriendsHost(clan: { kind?: string | null } | null | undefined): boolean {

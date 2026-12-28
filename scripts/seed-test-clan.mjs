@@ -87,10 +87,15 @@ try {
     console.log(`[seed] clan '${SLUG}' already exists (id ${clan.id}) — adding to it`);
   } else {
     clan = await one(
-      `INSERT INTO hosts (slug, name, in_game_name, ingame_name_verified_at, status)
-       VALUES ($1, $2, $3, $4, 'active') RETURNING id, name`,
-      [SLUG, NAME, INGAME, INGAME ? new Date().toISOString() : null],
+      `INSERT INTO hosts (slug, name, status) VALUES ($1, $2, 'active') RETURNING id, name`,
+      [SLUG, NAME],
     );
+    // The clan half is made with the host (drizzle/0406); this names it.
+    await one('UPDATE clan_details SET in_game_name = $2, ingame_name_verified_at = $3 WHERE host_id = $1 RETURNING host_id', [
+      clan.id,
+      INGAME,
+      INGAME ? new Date().toISOString() : null,
+    ]);
     console.log(
       `[seed] created clan '${SLUG}' (id ${clan.id})` +
         (INGAME ? ` — in-game "${INGAME}", verified` : ' — no in-game name: accepts a roster from any clan'),

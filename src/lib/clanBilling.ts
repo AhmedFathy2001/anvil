@@ -46,7 +46,7 @@ export interface BillingFacts {
 }
 
 /**
- * Is this stored plan a free tier? Two catalogues share `clans.plan`: the clan ladder's 'free' and a
+ * Is this stored plan a free tier? Two catalogues share `hosts.plan`: the clan ladder's 'free' and a
  * creator space's 'creator_free' (lib/creatorCatalog). Inlined rather than imported so this module
  * stays dependency-free; lib/billingCatalog isFreePlanId says the same and a test holds them together.
  */

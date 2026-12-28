@@ -18,7 +18,7 @@ import { creatorCan, creatorMinPlanNameFor } from '@/lib/creatorCatalog';
  * Plan checks read the clan's tier as the creator tier of the same rank (lib/creatorPlans
  * streamPlanId); the clan row keeps its clan plan id.
  *
- * A clan's "Streaming" switch (clans.streaming, lib/creatorSpaces streamsEvents) and the two streamer
+ * A clan's "Streaming" switch (hosts.streaming, lib/creatorSpaces streamsEvents) and the two streamer
  * switches that go with it: `!join` in Twitch chat and hiding the Anvil mark on the OBS overlay.
  *
  * Any admin of the clan. A creator space always streams and keeps these on its own settings page

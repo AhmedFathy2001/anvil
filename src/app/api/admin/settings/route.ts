@@ -233,7 +233,7 @@ export async function PUT(request: Request) {
   // The showcase switch also gates /compare/clans and its cards — see admin/clan/policy.
   if (body.public_showcase !== undefined) forgetLinkCards();
 
-  // Keep the row in step with the mirror. Everything reads clans.name now, so a rename that only
+  // Keep the row in step with the mirror. Everything reads hosts.name now, so a rename that only
   // touched the setting would appear to save and change nothing — which is how the two came to
   // disagree in the first place. Ignored when blank: a clan may not rename itself to nothing.
   if (typeof body.clan_name === 'string' && body.clan_name.trim()) {

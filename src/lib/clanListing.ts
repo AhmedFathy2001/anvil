@@ -3,7 +3,7 @@
 // A different question from "may a stranger read this clan's pages" (lib/clanAccess), and it was
 // being answered by three different queries that each got it slightly wrong. `/clans`, the platform
 // leaderboard and the public player profiles each filtered on their own idea of who belongs, and
-// `clans.visibility` appeared in none of them — so a clan set to `members`, which is a clan saying
+// `hosts.visibility` appeared in none of them — so a clan set to `members`, which is a clan saying
 // somebody with no seat may not read it AT ALL, was still listed by name, member count, weekly
 // activity and recruiting status on the apex's most public page.
 //
