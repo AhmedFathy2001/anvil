@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts } from '@/db/schema';
+import { laterOf } from '@/lib/catchUp';
 import type { HiscoresSnapshot } from '@/lib/hiscores';
 import { isActivityKey } from '@/lib/hiscoresActivities';
 import { overlaySnapshot } from '@/lib/liveHistory';
@@ -95,7 +96,7 @@ export async function applyAccountPush(
   // clan-scope: global -- an OSRS account is one account however many clans roster it.
   const row = await db.query.accounts.findFirst({
     where: eq(accounts.id, accountId),
-    columns: { liveStats: true, liveStatKeyTimes: true, statsPolledAt: true },
+    columns: { liveStats: true, liveStatKeyTimes: true, liveStatsAt: true, statsPolledAt: true },
   });
   const before = parsePluginStats(row?.liveStats);
   const live = { ...before };
@@ -133,7 +134,7 @@ export async function applyAccountPush(
     liveStatKeyTimes: JSON.stringify(keyTimes),
   });
 
-  await recordPushHistory(accountId, before, live, row?.statsPolledAt ?? null, nowIso);
+  await recordPushHistory(accountId, before, live, row?.statsPolledAt ?? null, row?.liveStatsAt ?? null, nowIso);
   return { live, changed };
 }
 
@@ -149,6 +150,7 @@ async function recordPushHistory(
   before: Record<string, number>,
   after: Record<string, number>,
   polledAt: string | null,
+  pushedAt: string | null,
   nowIso: string,
 ) {
   try {
@@ -157,7 +159,7 @@ async function recordPushHistory(
     const snapshot = JSON.parse(raw) as HiscoresSnapshot;
     const prevEff = overlaySnapshot(snapshot, before);
     const curEff = overlaySnapshot(snapshot, after);
-    await recordDailyStats({ accountId, snapshot: curEff, previous: prevEff });
+    await recordDailyStats({ accountId, snapshot: curEff, previous: prevEff, previousAt: laterOf(polledAt, pushedAt) });
     const found = detectMilestones(prevEff, curEff, computeDeltas(prevEff, curEff));
     // The base snapshot is as old as the last hiscores poll; announced only when that is recent
     // (lib/milestoneGate), so a push onto a weeks-old reading cannot post old steps.

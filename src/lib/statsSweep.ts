@@ -7,6 +7,7 @@ import { db } from '@/db';
 import { accounts, accountStatSnapshots, clanMemberships, clanRoster, completions, eventParticipants, events, teams, tiles, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { eq, and, or, gt, lte, inArray, isNull, isNotNull, notExists, sql, asc } from 'drizzle-orm';
 import { fetchSnapshotWithRetry, type HiscoresSnapshot, type SnapshotFetch } from '@/lib/hiscores';
+import { laterOf } from '@/lib/catchUp';
 import { drainForgeFetches, type ForgeDrainStats } from '@/lib/forgeFetchQueue';
 import { notifyTileCompletion, notifyTeamWin } from '@/lib/discord';
 import { processEventLifecycleNotifications } from '@/lib/eventLifecycle';
@@ -794,7 +795,7 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
           // only what it never saw — mobile play, a client that was off — is new (lib/liveHistory).
           const prevEff = previous ? overlaySnapshot(previous, entry.liveMap) : null;
           const curEff = overlaySnapshot(snapshot, entry.liveMap);
-          await recordDailyStats({ accountId, snapshot: curEff, previous: prevEff });
+          await recordDailyStats({ accountId, snapshot: curEff, previous: prevEff, previousAt: laterOf(entry.polledAt, entry.liveStatsAt) });
           const unseen = computeDeltas(prevEff, curEff);
           // Gains past what the plugin already pushed: played away from it (mobile, another client).
           if (prevEff && Object.keys(unseen).length > 0) await updateAccount(accountId, { unseenPlayAt: new Date(ts).toISOString() });
