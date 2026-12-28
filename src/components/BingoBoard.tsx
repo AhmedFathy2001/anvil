@@ -51,6 +51,8 @@ interface BingoBoardProps {
   dropProgress?: Map<number, { current: number; required: number }>;
   statProgress?: Map<number, { current: number; goal: number; statType?: string }>;
   expanded?: boolean;
+  /** Drawn in a small slot on a wide screen (the landing): see TileCell. */
+  compact?: boolean;
   pointsMode?: boolean;
   matchedTileIds?: Set<number> | null;
   /** Tiles only THIS viewer (staff) can see — members get a board without them. */
@@ -77,6 +79,7 @@ export default function BingoBoard({
   dropProgress,
   statProgress,
   expanded,
+  compact,
   pointsMode,
   matchedTileIds,
   staffOnlyTileIds,
@@ -95,10 +98,10 @@ export default function BingoBoard({
     <div
       {...nav}
       // The board fills its container (the page decides how wide that is), not a fixed cap inside it.
-      className="w-full overflow-x-auto overflow-y-hidden p-1.5 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border"
+      className={`w-full overflow-x-auto overflow-y-hidden p-1.5 ${compact ? 'sm:p-2' : 'sm:p-4'} bg-brown-dark/50 rounded-xl border border-card-border`}
     >
       <div
-        className="grid gap-1 sm:gap-2"
+        className={`grid gap-1 ${compact ? 'sm:gap-1.5' : 'sm:gap-2'}`}
         style={{
           gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           // Floor each cell at ~44px (incl. gap) so a large board stays tappable and legible on a
@@ -139,6 +142,7 @@ export default function BingoBoard({
             progress={progress}
             statProgress={tileStat}
             expanded={expanded}
+            compact={compact}
             points={pointsMode && !tile.optional ? (tile.points ?? 1) : undefined}
             dimmed={matchedTileIds ? !matchedTileIds.has(tile.id) : false}
             manualOnly={isManualTile(tile)}

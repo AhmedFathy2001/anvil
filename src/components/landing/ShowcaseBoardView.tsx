@@ -84,6 +84,7 @@ export default function ShowcaseBoardView({ board, size }: { board: ShowcaseBoar
       tiles={tiles}
       boardSize={rows}
       boardCols={shownCols}
+      compact
       completions={done}
       teams={board.teams}
     />

@@ -24,6 +24,8 @@ interface TileCellProps {
   progress?: { current: number; required: number; text?: string; note?: string; combo?: ComboView };
   statProgress?: { current: number; goal: number; statType?: string };
   expanded?: boolean;
+  /** Wide screen, small slot (the landing's board, about 85px a tile): a smaller picture, so a three-line name fits. */
+  compact?: boolean;
   points?: number;
   /** Outside the active board filter — render faded + desaturated to recede. */
   dimmed?: boolean;
@@ -51,7 +53,7 @@ interface TileCellProps {
   win?: string | null;
 }
 
-export default function TileCell({ label, icon, completedBy, interactive, onClick, size, tileType, progress, statProgress, expanded, points, dimmed, manualOnly, staffOnly, markersOnly, inLine, needed, claimedBy, onIntent, comingSoon, win }: TileCellProps) {
+export default function TileCell({ label, icon, completedBy, interactive, onClick, size, tileType, progress, statProgress, expanded, compact, points, dimmed, manualOnly, staffOnly, markersOnly, inLine, needed, claimedBy, onIntent, comingSoon, win }: TileCellProps) {
   const anyCompleted = completedBy.length > 0;
   // In markers-only mode the tile never takes a team's "completed" fill — the dots carry that info.
   const isCompleted = anyCompleted && !markersOnly;
@@ -188,7 +190,7 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
       {/* Completed checkmark */}
       {isCompleted && (
         <div
-          className="absolute top-1 right-1 w-4 h-4 sm:w-5 sm:h-5 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-bold"
+          className={cn('absolute rounded-full flex items-center justify-center font-bold w-4 h-4 text-[10px]', compact ? 'top-1 right-1 sm:top-0.5 sm:right-0.5' : 'top-1 right-1 sm:w-5 sm:h-5 sm:text-xs')}
           style={{ backgroundColor: teamColor, color: '#fff' }}
         >
           ✓
@@ -199,7 +201,7 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
       {icon && (
         <div className={cn(
           'flex-shrink-0',
-          size <= 3 ? 'w-10 h-10 sm:w-16 sm:h-16' : size <= 5 ? 'w-5 h-5 sm:w-12 sm:h-12' : size <= 7 ? 'w-7 h-7 sm:w-10 sm:h-10' : 'w-6 h-6 sm:w-8 sm:h-8',
+          size <= 3 ? 'w-10 h-10 sm:w-16 sm:h-16' : size <= 5 ? (compact ? 'w-5 h-5 sm:w-6 sm:h-6 xl:w-7 xl:h-7' : 'w-5 h-5 sm:w-12 sm:h-12') : size <= 7 ? 'w-7 h-7 sm:w-10 sm:h-10' : 'w-6 h-6 sm:w-8 sm:h-8',
           // The count sits along the bottom of the cell; on a phone lift the picture clear of it.
           size >= 6 && !isCompleted && hasCount && 'max-sm:-translate-y-1.5',
         )}>
@@ -242,7 +244,7 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
             : size <= 3
               ? 'text-[11px] sm:text-sm'
               : size <= 5
-                ? 'text-xs sm:text-xs'
+                ? (compact ? 'text-xs leading-tight sm:text-[11px] sm:leading-tight max-sm:line-clamp-3 sm:line-clamp-3 sm:px-0 sm:[overflow-wrap:break-word]' : 'text-xs sm:text-xs')
                 : 'text-[11px] sm:text-[10px]',
           isCompleted ? 'text-foreground' : 'text-text-muted',
         )}
