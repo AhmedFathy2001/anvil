@@ -120,9 +120,9 @@ test('a full Free event: still seats while generous, says "full" once enforced',
   assert.equal(seat, undefined, 'nobody seated');
 
   // On Bronze there is room again.
-  await db.update(s.clans).set({ plan: 'creator_bronze' }).where(eq(s.clans.id, spaceId));
+  await db.update(s.hosts).set({ plan: 'creator_bronze' }).where(eq(s.hosts.id, spaceId));
   assert.equal((await enter()).outcome, 'seated');
-  await db.update(s.clans).set({ plan: 'creator_free' }).where(eq(s.clans.id, spaceId));
+  await db.update(s.hosts).set({ plan: 'creator_free' }).where(eq(s.hosts.id, spaceId));
 
   delete process.env.FREEMIUM_ENFORCED;
   const other = await person('Generous Viewer');
@@ -144,9 +144,9 @@ test('!join: the bot skips a space whose plan lacks it, only once enforced', asy
   assert.deepEqual((await Bot.chatBotChannels()).map((c) => c.clanId), [spaceId]);
   process.env.FREEMIUM_ENFORCED = 'true';
   assert.deepEqual(await Bot.chatBotChannels(), [], 'Free has no !join once enforced');
-  await db.update(s.clans).set({ plan: 'creator_silver' }).where(eq(s.clans.id, spaceId));
+  await db.update(s.hosts).set({ plan: 'creator_silver' }).where(eq(s.hosts.id, spaceId));
   assert.deepEqual((await Bot.chatBotChannels()).map((c) => c.clanId), [spaceId]);
-  await db.update(s.clans).set({ plan: 'creator_free' }).where(eq(s.clans.id, spaceId));
+  await db.update(s.hosts).set({ plan: 'creator_free' }).where(eq(s.hosts.id, spaceId));
 });
 
 test('overlay mark: on for a creator space by default, hideable per plan; never on a clan', async () => {
@@ -155,12 +155,12 @@ test('overlay mark: on for a creator space by default, hideable per plan; never 
   assert.equal(await O.readOverlayMark(spaceId), false, 'generous: anyone may hide it');
   process.env.FREEMIUM_ENFORCED = 'true';
   assert.equal(await O.readOverlayMark(spaceId), true, 'Free cannot hide it once enforced');
-  await db.update(s.clans).set({ plan: 'creator_gold' }).where(eq(s.clans.id, spaceId));
+  await db.update(s.hosts).set({ plan: 'creator_gold' }).where(eq(s.hosts.id, spaceId));
   assert.equal(await O.readOverlayMark(spaceId), false, 'Gold can');
-  await db.update(s.clans).set({ plan: 'creator_free' }).where(eq(s.clans.id, spaceId));
+  await db.update(s.hosts).set({ plan: 'creator_free' }).where(eq(s.hosts.id, spaceId));
 
   // An ordinary clan's overlay never carries it.
-  const [clan] = await db.insert(s.clans).values({ slug: 'plain-clan', name: 'Plain Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'plain-clan', name: 'Plain Clan' }).returning();
   assert.equal(await O.readOverlayMark(clan.id), false);
 });
 
@@ -273,7 +273,7 @@ async function space(tag: string, plan: string): Promise<number> {
   const r = await C.createCreatorSpace({ slug: `${tag}-host`, name: `${tag} Host`, ownerUserId: p.userId });
   assert.equal(r.ok, true, JSON.stringify(r));
   if (!r.ok) throw new Error('no space');
-  await db.update(s.clans).set({ plan }).where(eq(s.clans.id, r.clanId));
+  await db.update(s.hosts).set({ plan }).where(eq(s.hosts.id, r.clanId));
   return r.clanId;
 }
 
@@ -387,7 +387,7 @@ test('a date change that overlaps another event past the cap is refused; shorten
 });
 
 test('a Streaming clan: its viewer events share the cap at its clan tier; members-only events never count', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'stream-cap', name: 'Stream Cap', plan: 'free', streaming: true }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'stream-cap', name: 'Stream Cap', plan: 'free', streaming: true }).returning();
   const [{ id: v1 }] = await db.insert(s.events).values({ clanId: clan.id, name: 'V1', boardSize: 5, openToViewers: true, startDate: day(7), endDate: day(10) }).returning();
   const [{ id: v2 }] = await db.insert(s.events).values({ clanId: clan.id, name: 'V2', boardSize: 5, openToViewers: true, startDate: day(8), endDate: day(11) }).returning();
   const [{ id: members }] = await db.insert(s.events).values({ clanId: clan.id, name: 'Members', boardSize: 5, startDate: day(7), endDate: day(11) }).returning();
@@ -421,7 +421,7 @@ test('captain seating: refused past the cap across overlapping events, with nobo
   assert.equal(rows.length, 0, 'no player row made');
 
   // Room on Bronze: seated, sign-up approved.
-  await db.update(s.clans).set({ plan: 'creator_bronze' }).where(eq(s.clans.id, sp));
+  await db.update(s.hosts).set({ plan: 'creator_bronze' }).where(eq(s.hosts.id, sp));
   const seated = await TC.placeCaptainOnTeam(b, team.id, cap.userId);
   assert.equal(seated.reason, null);
   assert.equal(await P.eventPlayerCount(b), 21);

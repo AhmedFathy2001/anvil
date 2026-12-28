@@ -4,7 +4,7 @@
 import { eq, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { FRIENDS_KIND } from '@/lib/friendEventRules';
 import { GOALS_KIND } from '@/lib/goalBoardRules';
 import { isLabClan } from '@/lib/lab';
@@ -12,7 +12,7 @@ import { isLabClan } from '@/lib/lab';
 /** WHERE fragment: this events.clan_id (or any clan id column) is NOT a friends host. The lab twin is lib/lab notLabClan. */
 export function notFriendsEvent(clanIdColumn: SQLWrapper): SQL {
   // Goals hosts (lib/goalBoards) too: a character's own boards are not clan events either.
-  return sql`${clanIdColumn} not in (select "id" from "clans" where "kind" in (${FRIENDS_KIND}, ${GOALS_KIND}))`;
+  return sql`${clanIdColumn} not in (select "id" from "hosts" where "kind" in (${FRIENDS_KIND}, ${GOALS_KIND}))`;
 }
 
 /**
@@ -21,7 +21,7 @@ export function notFriendsEvent(clanIdColumn: SQLWrapper): SQL {
  * person plays on: it never belongs in "My team". Friends events keep theirs (they are real teams).
  */
 export function notGoalsEvent(clanIdColumn: SQLWrapper): SQL {
-  return sql`${clanIdColumn} not in (select "id" from "clans" where "kind" = ${GOALS_KIND})`;
+  return sql`${clanIdColumn} not in (select "id" from "hosts" where "kind" = ${GOALS_KIND})`;
 }
 
 /**
@@ -33,6 +33,6 @@ export async function isHiddenHost(clanId: number | null | undefined): Promise<b
   if (clanId == null) return false;
   if (await isLabClan(clanId)) return true;
   // clan-scope: this clan -- the one host being asked about, for its kind.
-  const [row] = await db.select({ kind: clans.kind }).from(clans).where(eq(clans.id, clanId)).limit(1);
+  const [row] = await db.select({ kind: hosts.kind }).from(hosts).where(eq(hosts.id, clanId)).limit(1);
   return row?.kind === FRIENDS_KIND || row?.kind === GOALS_KIND;
 }

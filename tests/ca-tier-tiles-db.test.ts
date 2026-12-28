@@ -42,7 +42,7 @@ const done = async (tileId: number) =>
 before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
-  const [clan] = await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha' }).returning();
   const [person] = await db.insert(s.players).values({ displayName: 'Tierguy' }).returning();
   await db.insert(s.users).values({ displayName: 'Tierguy', discordId: 'd-ca', pluginTokenHash: tokenHash('tok-ca'), playerId: person.id });
   const now = new Date().toISOString();

@@ -6,7 +6,7 @@ import {
   clanRoster,
   completions,
   eventParticipants,
-  clans,
+  hosts,
   eventSignups,
   events,
   memberDailyStats,
@@ -1018,11 +1018,11 @@ async function openSignupsFor(
     .from(eventSignups)
     .where(and(eq(eventSignups.userId, userId), inArray(eventSignups.eventId, open.map((e) => e.id))));
   const statusByEvent = new Map(mine.map((s) => [s.eventId, s.status]));
-  const hosts = await db
-    .select({ id: clans.id, name: clans.name, slug: clans.slug })
-    .from(clans)
-    .where(inArray(clans.id, [...new Set(open.map((e) => e.clanId))]));
-  const hostById = new Map(hosts.map((c) => [c.id, c]));
+  const hostRows = await db
+    .select({ id: hosts.id, name: hosts.name, slug: hosts.slug })
+    .from(hosts)
+    .where(inArray(hosts.id, [...new Set(open.map((e) => e.clanId))]));
+  const hostById = new Map(hostRows.map((c) => [c.id, c]));
 
   return open
     .map((e) => ({

@@ -8,7 +8,7 @@ import crypto from 'crypto';
 import { and, eq, inArray, isNull, lt, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanKickChannels, clans, kickChannelFacts, kickLinkCodes, kickWebhookSeen, userKickLinks } from '@/db/schema';
+import { clanKickChannels, hosts, kickChannelFacts, kickLinkCodes, kickWebhookSeen, userKickLinks } from '@/db/schema';
 import { chatJoinAllowed, streamPlanId } from '@/lib/creatorPlans';
 import { streamsEvents } from '@/lib/creatorSpaces';
 import type { GateContext, KickGateOptions } from '@/lib/entryGates';
@@ -478,7 +478,7 @@ export async function applyKickEvent(ev: KickEvent, opts: { code: string | null;
     // One channel answers for one space: a channel two spaces both claim is answered by neither.
     if (channels.length !== 1 || !channels[0].chatJoin) return { kind: 'ignored' };
     // clan-scope: this clan -- the one space that connected this channel.
-    const clan = await withPlanInForce(channels[0].clanId, await db.query.clans.findFirst({ where: eq(clans.id, channels[0].clanId), columns: { kind: true, status: true, plan: true, streaming: true } }));
+    const clan = await withPlanInForce(channels[0].clanId, await db.query.hosts.findFirst({ where: eq(hosts.id, channels[0].clanId), columns: { kind: true, status: true, plan: true, streaming: true } }));
     // A creator space, or a clan with Streaming on (lib/creatorSpaces streamsEvents).
     if (!clan || !streamsEvents(clan) || clan.status !== 'active') return { kind: 'ignored' };
     // The plan (lib/creatorPlans): `!join` is Silver+ once FREEMIUM_ENFORCED is on — the same rule

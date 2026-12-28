@@ -12,7 +12,7 @@
 import { and, eq, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanBlocks, clanStaff, clans, eventCohosts, events, weeklyCompetitionClans, weeklyCompetitions } from '@/db/schema';
+import { clanBlocks, clanStaff, hosts, eventCohosts, events, weeklyCompetitionClans, weeklyCompetitions } from '@/db/schema';
 import { atLeast } from '@/lib/clanRoles';
 
 /** Open (pending) invites one clan may have out to the same clan at once, both invite types together. */
@@ -125,11 +125,11 @@ export async function unblockClan(clanId: number, blockedClanId: number, userId:
 
 export async function listBlockedClans(clanId: number): Promise<{ clanId: number; name: string; slug: string; createdAt: string }[]> {
   return db
-    .select({ clanId: clans.id, name: clans.name, slug: clans.slug, createdAt: clanBlocks.createdAt })
+    .select({ clanId: hosts.id, name: hosts.name, slug: hosts.slug, createdAt: clanBlocks.createdAt })
     .from(clanBlocks)
-    .innerJoin(clans, eq(clans.id, clanBlocks.blockedClanId))
+    .innerJoin(hosts, eq(hosts.id, clanBlocks.blockedClanId))
     .where(eq(clanBlocks.clanId, clanId))
-    .orderBy(clans.name);
+    .orderBy(hosts.name);
 }
 
 /** The Blocked clans list, for an owner/admin of `clanId` only; null for anyone else. */

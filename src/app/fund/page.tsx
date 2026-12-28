@@ -10,9 +10,10 @@ import { hasClanPresence } from '@/lib/clanGrants';
 import { fundCheckoutUrl } from '@/lib/clanFundRules';
 import { creatorPublicAway } from '@/lib/creatorGuard';
 import { db } from '@/db';
-import { clanFundPledges, clans } from '@/db/schema';
+import { clanFundPledges, hosts } from '@/db/schema';
 import { and, eq } from 'drizzle-orm';
 import { ensureSupporterRef } from '@/lib/supporter';
+import { findHost } from '@/lib/hostRow';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Clan fund' };
@@ -25,7 +26,7 @@ export const metadata: Metadata = { title: 'Clan fund' };
 export default async function FundPage() {
   const clan = await requireClan();
   await creatorPublicAway('/fund', clan);
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { id: true, name: true, plan: true, fundPlan: true, fundFunded: true, fundShortSince: true, fundClosingAt: true } });
+  const row = await findHost(eq(hosts.id, clan.id));
   const view = row ? await fundView(row) : null;
   const session = await verifyUser();
   const configured = fundConfigured();

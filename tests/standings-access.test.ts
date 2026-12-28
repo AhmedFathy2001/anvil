@@ -29,7 +29,7 @@ before(async () => {
   A = await import('../src/lib/standingsAccess.ts');
   V = await import('../src/lib/standingsVisibility.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'host', name: 'Host' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'host', name: 'Host' }).returning();
   const endDate = new Date(Date.now() + 7 * 86_400_000).toISOString();
   const rules = JSON.stringify({ standings: { visibility: 'at-end', revealAt: null } });
   const [ev] = await db.insert(s.events).values({ clanId: clan.id, name: 'Hidden', boardSize: 25, rules, endDate }).returning();

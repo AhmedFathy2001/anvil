@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { hostRow } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('plan-payers');
 
@@ -39,7 +40,7 @@ before(async () => {
     dms.push(userId);
     return true;
   };
-  clanId = (await db.insert(s.clans).values({ slug: 'payclan', name: 'Pay Clan', gumroadRef: 'clanref' }).returning())[0].id;
+  clanId = (await db.insert(s.hosts).values({ slug: 'payclan', name: 'Pay Clan', gumroadRef: 'clanref' }).returning())[0].id;
   ids.owner = await person('Owner', 'owner');
   ids.admin = await person('Kaiser', 'admin');
   ids.mod = await person('Mod', 'moderator');
@@ -65,12 +66,12 @@ test('only admins, treasurers and mods can be let pay; the owner always can', as
 test('a sale records who paid, only when they may', async () => {
   assert.equal(await payers.payerForSale(clanId, 'ref-Member'), null);
   assert.equal(await payers.payerForSale(clanId, 'nope'), null);
-  const [clan] = await db.select().from(s.clans).where(eq(s.clans.id, clanId));
+  const clan = await hostRow(clanId);
   const ev = gumroad.parseWebhook(
     new URLSearchParams({ sale_id: 's1', subscription_id: 'sub1', price: '999', recurrence: 'monthly', 'url_params[ref]': 'clanref', 'url_params[payer]': 'ref-Kaiser' }).toString(),
   );
   await sale.applyClanSale(clan, ev);
-  const [after] = await db.select().from(s.clans).where(eq(s.clans.id, clanId));
+  const [after] = await db.select().from(s.hosts).where(eq(s.hosts.id, clanId));
   assert.notEqual(after.plan, 'free');
   assert.equal(after.planPaidByUserId, ids.admin);
   const view = await payers.planPayerView(after);
@@ -83,7 +84,7 @@ test('taking it from the payer tells them once, and the plan stays', async () =>
   assert.equal(notes.length, 1);
   assert.match(notes[0].title, /no longer pay for Pay Clan's plan/);
   assert.deepEqual(dms, [ids.admin]);
-  const [clan] = await db.select().from(s.clans).where(eq(s.clans.id, clanId));
+  const [clan] = await db.select().from(s.hosts).where(eq(s.hosts.id, clanId));
   assert.notEqual(clan.plan, 'free');
   assert.equal((await payers.planPayerView(clan)).payerStopped, true);
   // The daily check finds the same membership already told.
@@ -92,7 +93,7 @@ test('taking it from the payer tells them once, and the plan stays', async () =>
 
 test('a payer who lost their role is told by the daily check', async () => {
   await payers.setPlanPayer(clanId, ids.owner, ids.mod, true);
-  await db.update(s.clans).set({ planPaidByUserId: ids.mod, gumroadSubscriptionId: 'sub2' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ planPaidByUserId: ids.mod, gumroadSubscriptionId: 'sub2' }).where(eq(s.hosts.id, clanId));
   await db.update(s.clanStaff).set({ role: 'member' }).where(and(eq(s.clanStaff.clanId, clanId), eq(s.clanStaff.userId, ids.mod)));
   assert.deepEqual(await payers.sweepPlanPayers(), { told: 1 });
   assert.deepEqual(await payers.sweepPlanPayers(), { told: 0 });

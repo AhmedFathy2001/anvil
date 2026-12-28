@@ -139,6 +139,7 @@
     "test:verification": "npx tsx --test tests/clan-verification.test.ts",
     "test:goalshostsync": "npx tsx --test tests/goals-host-roster-sync.test.ts",
     "test:staffgoalboards": "npx tsx --test tests/staff-goal-boards.test.ts",
+    "test:hosts": "npx tsx --test tests/hosts.test.ts",
     "test:characterreports": "npx tsx --test tests/character-reports.test.ts",
     "test:homeclan": "npx tsx --test tests/home-clan.test.ts",
     "test:charrename": "npx tsx --test tests/character-rename.test.ts",

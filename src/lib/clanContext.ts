@@ -4,12 +4,13 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { and, eq, ne, or } from 'drizzle-orm';
 import { db } from '@/db';
-import { clans, retiredClanSlugs } from '@/db/schema';
+import { hosts, retiredClanSlugs } from '@/db/schema';
 import { apexDomain, normalizeHost, slugFromHost } from '@/lib/apexHost';
 import { clanBasePath, type AddressKind } from '@/lib/clanScopedPaths';
 import { provenClan } from '@/lib/requestHeaderProof';
 import { runningPlanTrial } from '@/lib/planTrials';
 import { effectiveMemberCap, effectivePlanId } from '@/lib/planTrialRules';
+import { type HostRow, findHost } from '@/lib/hostRow';
 
 // Which clan is this request for?
 //
@@ -37,11 +38,11 @@ export interface ClanContext {
   name: string;
   inGameName: string | null;
   status: string;
-  /** Hidden by Anvil's staff, over the clan's own choices (clans.platform_hidden). */
+  /** Hidden by Anvil's staff, over the clan's own choices (hosts.platform_hidden). */
   platformHidden: boolean;
   /**
    * The plan IN FORCE: what the clan pays for, or its running Anvil trial's tier when that is higher
-   * (lib/planTrials). Every capability and limit check reads this. `paidPlan` is `clans.plan` itself,
+   * (lib/planTrials). Every capability and limit check reads this. `paidPlan` is `hosts.plan` itself,
    * for the pages that say what is being paid for.
    */
   plan: string;
@@ -79,7 +80,7 @@ export {
 } from '@/lib/apexHost';
 
 /** One place that turns a clans row into the context, so the two lookups cannot drift. */
-async function toContext(row: typeof clans.$inferSelect): Promise<ClanContext> {
+async function toContext(row: HostRow): Promise<ClanContext> {
   const kind = row.kind ?? 'clan';
   // Anvil's own plan trial is laid over the stored plan here, at read time, and nowhere written.
   const trial = await runningPlanTrial(row.id);
@@ -117,13 +118,9 @@ export const resolveClanByHost = scopedCache('resolveClanByHost', async (rawHost
   if (!host) return null;
   const slug = slugFromHost(host);
 
-  const row = await db.query.clans.findFirst({
-    // The subdomain form only ever named a clan — spaces were born path-addressed, and a space may
-    // share its slug with a clan, which is the one the subdomain has always meant.
-    where: slug
-      ? or(eq(clans.customDomain, host), and(eq(clans.slug, slug), eq(clans.kind, 'clan')))
-      : eq(clans.customDomain, host),
-  });
+  const row = await findHost(slug
+      ? or(eq(hosts.customDomain, host), and(eq(hosts.slug, slug), eq(hosts.kind, 'clan')))
+      : eq(hosts.customDomain, host));
   if (row) return toContext(row);
   return slug ? resolveRetiredSlug(slug, 'clan') : null;
 });
@@ -148,16 +145,13 @@ async function resolveRetiredSlug(slug: string, kind: AddressKind): Promise<Clan
  */
 export const resolveClanById = scopedCache('resolveClanById', async (id: number | null | undefined): Promise<ClanContext | null> => {
   if (id == null) return null;
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, id) });
+  const row = await findHost(eq(hosts.id, id));
   return row ? toContext(row) : null;
 });
 
 /** The row holding a slug in one namespace — clans and creator spaces each have their own. */
 async function exactBySlug(slug: string, kind: AddressKind): Promise<ClanContext | null> {
-  const row = await db.query.clans.findFirst({
-    // 'friends' hosts are addressed as clans (/c/), so "not a creator space" rather than "= clan".
-    where: and(eq(clans.slug, slug), kind === 'creator' ? eq(clans.kind, 'creator') : ne(clans.kind, 'creator')),
-  });
+  const row = await findHost(and(eq(hosts.slug, slug), kind === 'creator' ? eq(hosts.kind, 'creator') : ne(hosts.kind, 'creator')));
   return row ? toContext(row) : resolveRetiredSlug(slug, kind);
 }
 

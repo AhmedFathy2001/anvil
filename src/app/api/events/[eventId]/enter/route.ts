@@ -4,7 +4,7 @@ import { mayJoinWith } from '@/lib/characterState';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanJoinRequests, clanMemberships, clans, events } from '@/db/schema';
+import { accounts, clanJoinRequests, clanMemberships, hosts, events } from '@/db/schema';
 import { seatsEventPlayers } from '@/lib/creatorSpaces';
 import { friendsJoinCheck } from '@/lib/friendEvents';
 import { seatOpensEventSql } from '@/lib/seatScope';
@@ -125,7 +125,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
       // a character already seated there (a creator space's older guest seat) is still one they can ask with.
       // A friends event (lib/friendEventRules) seats per event the same way.
       const streamed = seatsEventPlayers(
-        await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { kind: true, streaming: true } }),
+        await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { kind: true, streaming: true } }),
         event,
       );
       options = mine
@@ -157,7 +157,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
       }
       hasCharacter = mine.length > 0;
       pendingSince = asked?.requestedAt ?? null;
-      if (pendingSince) hostName = (await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { name: true } }))?.name ?? null;
+      if (pendingSince) hostName = (await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { name: true } }))?.name ?? null;
     }
   }
 

@@ -46,7 +46,7 @@ before(async () => {
   ({ canSeeClan } = await import('../src/lib/clanAccess.ts'));
 
   const cs = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'open', name: 'Open Clan' },                            // default visibility
       { slug: 'shut', name: 'Shut Clan', visibility: 'members' },

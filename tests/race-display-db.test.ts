@@ -23,7 +23,7 @@ const tile: Record<string, number> = {};
 before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
-  const [clan] = await db.insert(s.clans).values({ slug: 'rd', name: 'Race display' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'rd', name: 'Race display' }).returning();
   clanId = clan.id;
   const [ev] = await db
     .insert(s.events)

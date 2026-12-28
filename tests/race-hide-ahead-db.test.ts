@@ -34,7 +34,7 @@ before(async () => {
   hide = await import('../src/lib/raceHideAhead.ts');
   feed = await import('../src/lib/pluginUi/feedLists.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'hide', name: 'Hide Test' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'hide', name: 'Hide Test' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Race', boardSize: 4, format: 'tilerace', tilesRevealed: 1, startDate: new Date(Date.now() - 86_400_000).toISOString() })

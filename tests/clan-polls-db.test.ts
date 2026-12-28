@@ -53,7 +53,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   lib = await import('../src/lib/clanPollsDb.ts');
   settings = await import('../src/lib/settings.ts');
-  const [c] = await db.insert(s.clans).values({ slug: 'pollclan', name: 'Poll Clan', kind: 'clan', plan: 'free' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'pollclan', name: 'Poll Clan', kind: 'clan', plan: 'free' }).returning();
   clanId = c.id;
   await settings.setSetting(clanId, 'discord_guild_id', GUILD);
   await settings.setSetting(clanId, 'discord_guild_verified_id', GUILD);
@@ -158,7 +158,7 @@ test('a Boss Rush voted for runs again with its rules; its prizes only when a tr
   const { runChoices, resolveOptions } = lib;
   const hunt = serializeHunt({ v: 2, target: 'items', items: [{ id: 22477, name: 'Avernic defender hilt', sources: [], count: 'drops', points: 25, bounty: [5_000_000] }], petGroup: null, rule: 'points', ends: { on: 'date' }, confirm: 'staff', killsOf: 'theatreOfBlood', xpSkill: null } as never);
   const row = { type: 'hunt', metric: 'Avernic defender hilt', startDate: '2026-01-01T00:00:00Z', endDate: '2026-01-08T00:00:00Z', status: 'completed', hunt, entryFee: 1_000_000 };
-  const [other] = await db.insert(s.clans).values({ slug: 'othclan', name: 'Other', kind: 'clan', plan: 'free' }).returning();
+  const [other] = await db.insert(s.hosts).values({ slug: 'othclan', name: 'Other', kind: 'clan', plan: 'free' }).returning();
   const [mine] = await db.insert(s.weeklyCompetitions).values({ ...row, clanId, title: 'Raid rush' }).returning();
   const [theirs] = await db.insert(s.weeklyCompetitions).values({ ...row, clanId: other.id, title: 'Not yours' }).returning();
   const [versus] = await db.insert(s.weeklyCompetitions).values({ ...row, clanId, title: 'Against others', mode: 'clans' }).returning();

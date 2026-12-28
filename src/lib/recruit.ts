@@ -7,7 +7,7 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clanRecruitRequests, clanStaff, clans, userNotices, users } from '@/db/schema';
+import { accounts, clanMemberships, clanRecruitRequests, clanStaff, hosts, userNotices, users, clans } from '@/db/schema';
 import { accountTypeLabel } from '@/lib/accountType';
 import { directoryClans } from '@/lib/apexDirectory';
 import { mayJoinWith, tierOf } from '@/lib/characterState';
@@ -248,7 +248,7 @@ export const recruitDeps = {
  * only came to be listed has no channel and no bot, and a request nobody hears about is a recruit lost.
  */
 export async function pingStaff(clanId: number, accountId: number): Promise<void> {
-  const [c] = await db.select({ slug: clans.slug, name: clans.name, kind: clans.kind }).from(clans).where(eq(clans.id, clanId)).limit(1);
+  const [c] = await db.select({ slug: hosts.slug, name: hosts.name, kind: hosts.kind }).from(hosts).where(eq(hosts.id, clanId)).limit(1);
   const [a] = await db.select({ rsn: accounts.rsn, accountType: accounts.accountType }).from(accounts).where(eq(accounts.id, accountId)).limit(1);
   if (!a || !c) return;
   const type = typeLabelOf(a.accountType);
@@ -476,8 +476,8 @@ export async function isClanless(playerId: number): Promise<boolean> {
     .select({ id: clanMemberships.id })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
-    .where(and(eq(accounts.playerId, playerId), isNull(clanMemberships.leftAt), eq(clanMemberships.kind, 'member'), sql`${clans.kind} <> 'creator'`))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
+    .where(and(eq(accounts.playerId, playerId), isNull(clanMemberships.leftAt), eq(clanMemberships.kind, 'member'), sql`${hosts.kind} <> 'creator'`))
     .limit(1);
   return !seat;
 }

@@ -31,7 +31,7 @@ before(async () => {
   P = await import('../src/lib/notifyPrefs.ts');
   S = await import('../src/lib/momentsStore.ts');
   F = await import('../src/lib/pluginUi/feedLists.ts');
-  const [a] = await db.insert(s.clans).values({ slug: 'kinds', name: 'Kinds', status: 'active' }).returning();
+  const [a] = await db.insert(s.hosts).values({ slug: 'kinds', name: 'Kinds', status: 'active' }).returning();
   clanA = a.id;
   // Written raw, as if around the API: kc on, and a forged GE / trade / storage switch.
   await db.insert(s.settings).values({

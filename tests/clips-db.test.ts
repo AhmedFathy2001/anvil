@@ -120,7 +120,7 @@ test('a kept clip is public on its player\'s profile and via publicClipFor, unle
   const feed = await import('../src/lib/clipFeed.ts');
   const owner = await person();
   const other = await person();
-  const [clan] = await db.insert(s.clans).values({ slug: 'kept-pub', name: 'Kept Pub', visibility: 'members' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'kept-pub', name: 'Kept Pub', visibility: 'members' }).returning();
   const base = { userId: owner.userId, accountId: owner.accountId, moments: [], status: 'kept' };
   const [noClan] = await db.insert(s.clips).values({ ...base, clanId: null, saveAt: new Date() }).returning();
   // A kept clip that has a clan id, in a members-only clan the viewer is outside of: still the player's.
@@ -161,7 +161,7 @@ test('a kept clip never appears in a clan feed, and clan staff cannot act on it'
   const feed = await import('../src/lib/clipFeed.ts');
   const rules = await import('../src/lib/clipFeedRules.ts');
   const owner = await person();
-  const [clan] = await db.insert(s.clans).values({ slug: 'kept-feed', name: 'Kept Feed', visibility: 'public' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'kept-feed', name: 'Kept Feed', visibility: 'public' }).returning();
   const [kept] = await db.insert(s.clips).values({ userId: owner.userId, accountId: owner.accountId, clanId: clan.id, moments: [], status: 'kept', saveAt: new Date() }).returning();
   const feedClips = await feed.clanFeedClips(clan.id, null, { before: null, from: null, hidden: { names: new Set(), ids: new Set() } as never });
   assert.deepEqual(feedClips.filter((c) => c.id === kept.id), []);
@@ -178,7 +178,7 @@ test('a kept clip with a moment on a practice board is hidden from others, shown
   const feed = await import('../src/lib/clipFeed.ts');
   const owner = await person();
   const other = await person();
-  const [clan] = await db.insert(s.clans).values({ slug: 'kept-board', name: 'Kept Board' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'kept-board', name: 'Kept Board' }).returning();
   const [ev] = await db.insert(s.events).values({ clanId: clan.id, name: 'Secret Board', boardSize: 25, practice: true }).returning();
   const moments = [{ key: 'b1', kind: 'pet', text: 'got b1', at: Date.now(), eventId: ev.id }];
   const [kept] = await db.insert(s.clips).values({ userId: owner.userId, accountId: owner.accountId, clanId: null, moments, status: 'kept', saveAt: new Date() }).returning();

@@ -23,7 +23,7 @@ before(async () => {
   const l = await loadDb();
   pool = l.pool;
   const { db, schema: s } = l;
-  await db.insert(s.clans).values({ slug: 'home', name: 'Home' });
+  await db.insert(s.hosts).values({ slug: 'home', name: 'Home' });
   const [p] = await db.insert(s.players).values({ displayName: 'Realme' }).returning({ id: s.players.id });
   await db.insert(s.accounts).values({ playerId: p.id, rsn: 'Realme', rsnNormalized: 'realme' });
   const [u] = await db

@@ -40,7 +40,7 @@ function stubDiscord() {
 before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
-  const [clan] = await db.insert(s.clans).values({ slug: 'posts', name: 'Posts' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'posts', name: 'Posts' }).returning();
   clanId = clan.id;
   await db.insert(s.settings).values({ clanId, key: 'discord_webhook_bingo', value: HOOK });
   const [ev] = await db.insert(s.events).values({ clanId, name: 'Bingo', boardSize: 5, startDate: new Date(Date.now() - 864e5).toISOString() }).returning();

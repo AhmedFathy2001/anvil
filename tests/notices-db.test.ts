@@ -35,7 +35,7 @@ before(async () => {
   ids.owner = await person('owner');
   ids.member = await person('member');
   ids.patron = await person('patron');
-  const [clan] = await db.insert(s.clans).values({ slug: 'afk', name: 'Afk' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'afk', name: 'Afk' }).returning();
   ids.clan = clan.id;
   await db.insert(s.clanStaff).values({ clanId: clan.id, userId: ids.owner, role: 'owner' });
   await db.insert(s.supporterSubscriptions).values({

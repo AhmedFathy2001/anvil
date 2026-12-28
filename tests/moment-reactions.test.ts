@@ -26,8 +26,8 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   V = await import('../src/lib/pluginUi/views.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'gz-clan', name: 'GZ Clan' }).returning();
-  const [elsewhere] = await db.insert(s.clans).values({ slug: 'other-clan', name: 'Other' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'gz-clan', name: 'GZ Clan' }).returning();
+  const [elsewhere] = await db.insert(s.hosts).values({ slug: 'other-clan', name: 'Other' }).returning();
 
   // The lucky one, and a fan in the same clan.
   const [lucky] = await db.insert(s.players).values({ displayName: 'Lucky' }).returning();
@@ -151,7 +151,7 @@ test('no GZ on a death, and no Sad or Sit on a drop', async () => {
 });
 
 test('a board’s rows take reactions from its players: Sad / Sit on a death, GZ on the rest; outsiders get nothing', async () => {
-  const [clan] = await db.select().from(s.clans).where(eq(s.clans.slug, 'gz-clan'));
+  const [clan] = await db.select().from(s.hosts).where(eq(s.hosts.slug, 'gz-clan'));
   const [ev] = await db.insert(s.events).values({ clanId: clan.id, name: 'Death Board', boardSize: 2, startDate: '2026-10-01T00:00:00.000Z' }).returning();
   const [team] = await db.insert(s.teams).values({ eventId: ev.id, name: 'Reds', color: '#cc0000' }).returning();
   const [fanAcc] = (await db.select().from(s.accounts)).filter((a) => a.rsn === 'Big Fan');

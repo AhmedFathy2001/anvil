@@ -13,7 +13,7 @@
 import { and, eq, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clanStaff, clans, eventCohosts, eventInvites, eventParticipants, events, teams, teamStaff, users } from '@/db/schema';
+import { accounts, clanMemberships, clanStaff, hosts, eventCohosts, eventInvites, eventParticipants, events, teams, teamStaff, users } from '@/db/schema';
 import { atLeast } from '@/lib/clanRoles';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
@@ -94,8 +94,8 @@ async function runsTeamOn(eventId: number, playerId: number): Promise<boolean> {
 /** Does this clan let strangers read it? `public` unless an admin has said otherwise. */
 /** Exported so the plugin schedule asks the same question rather than keeping a second answer. */
 export async function clanIsPublic(clanId: number): Promise<boolean> {
-  const row = await db.query.clans.findFirst({
-    where: eq(clans.id, clanId),
+  const row = await db.query.hosts.findFirst({
+    where: eq(hosts.id, clanId),
     columns: { visibility: true },
   });
   // Unknown values read as PRIVATE, the closed answer — the same rule the event vocabulary uses.
@@ -109,7 +109,7 @@ export async function clanIsPublic(clanId: number): Promise<boolean> {
  */
 export async function needsOwnEventYes(event: { id: number; clanId: number; entry: string | null }, playerId: number): Promise<boolean> {
   if (entryOf(event.entry) !== 'approval') return false;
-  const host = await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { kind: true } });
+  const host = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { kind: true } });
   if (clanKindOf(host?.kind) !== 'creator') return false;
   if (await hasGrantIn(event.clanId, playerId)) return false;
   return !(await invitedToEvent(event.id, playerId));
@@ -332,7 +332,7 @@ export async function canEnterEvent(opts: {
   // The rule itself is lib/creatorSpaces outsiderNeedsApproval, shared with its tests.
   // A STREAMING clan's event that lets viewers in (lib/creatorSpaces streamedEvent) is the same case:
   // the people joining it get an event seat, never a row on the clan's roster or guest list.
-  const host = await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { kind: true, streaming: true } });
+  const host = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { kind: true, streaming: true } });
   return {
     outcome: 'outsider',
     needsApproval: outsiderNeedsApproval({

@@ -37,7 +37,7 @@ import { sql } from 'drizzle-orm';
  * because it is a sprawl of ~40 optional keys that would make this a wide table of mostly nulls.
  * What lives here is only what identifies and gates a clan.
  */
-export const clans = pgTable('clans', {
+export const hosts = pgTable('hosts', {
   id: serial('id').primaryKey(),
   // Subdomain label: <slug>.anvilosrs.com. Lowercase, url-safe; the clan's stable address.
   slug: text('slug').notNull(),
@@ -54,25 +54,6 @@ export const clans = pgTable('clans', {
   // 'goals' — one RS character's HIDDEN host for its goals boards (lib/goalBoards), hidden like a
   // friends host; its boards are shown on their own /goals pages.
   kind: text('kind').notNull().default('clan'),
-  // A friends host's one owner (kind = 'friends'): the Supporter whose tier caps its events. Null on
-  // every other kind. Unique, so a person has at most one and two tabs cannot make two.
-  friendsOwnerUserId: integer('friends_owner_user_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
-  // A goals host's character (kind = 'goals', lib/goalBoards): one hidden host per RS character,
-  // owned by whoever has that character verified. Null on every other kind.
-  goalsAccountId: integer('goals_account_id').references((): AnyPgColumn => accounts.id, { onDelete: 'cascade' }),
-  /** A goals host's quick-add board (lib/goals); unset until the first simple goal. */
-  goalsDefaultEventId: integer('goals_default_event_id'),
-  // The exact OSRS clan name — the only thing tying this site to a real clan in the game.
-  //
-  // THE one place it lives. It used to be here AND in a `clan_ingame_name` setting, with the
-  // roster-sync gate reading only the setting, so a clan created through the newer flow (which
-  // writes this column) had no gate at all and would accept any roster pushed at it.
-  inGameName: text('in_game_name'),
-  // When somebody proved this clan is that clan, by pushing its roster from an account holding an
-  // owner-tier rank in it. NULL is the normal state for a new clan and is not a fault: an unverified
-  // clan runs boards, guests and events perfectly well. What it cannot do is sync a roster or enter
-  // a cross-clan leaderboard, because both are claims about a real clan that nobody has checked.
-  ingameNameVerifiedAt: text('ingame_name_verified_at'),
   // The clan's own image, shown wherever a crest is (components/ClanCrest). Null means the generated
   // crest, which every clan has from the moment it exists — so this is an upgrade, never a hole.
   //
@@ -92,10 +73,6 @@ export const clans = pgTable('clans', {
   // pulled from the logo and banner, and the two urls they came from, so a new upload re-picks them.
   accentColor: text('accent_color'),
   artPalette: jsonb('art_palette'),
-  // The account that proved it, so a dispute has something to point at besides a timestamp.
-  ingameNameClaimedByAccountId: integer('ingame_name_claimed_by_account_id').references(() => accounts.id, {
-    onDelete: 'set null',
-  }),
   // active = serving. suspended = resolves but refuses writes (non-payment, abuse review).
   // archived = read-only history, kept so links and profiles don't rot.
   status: text('status').notNull().default('active'),
@@ -142,17 +119,6 @@ export const clans = pgTable('clans', {
   // What the clan is about — a JSON array of tags from {pvm, skilling, pvp, social, ironman}. An
   // array, not one enum, because a clan is usually two of these (the profile shows both).
   focus: jsonb('focus').notNull().default([]),
-  // The two discovery switches: taking members / open to being challenged.
-  recruiting: boolean('recruiting').notNull().default(false),
-  openToChallenges: boolean('open_to_challenges').notNull().default(false),
-  // What a recruit needs, as JSON (lib/recruitRules ClanRequirements): { minTotal?, minEhp?, region?,
-  // timezone?, plays?: ('mornings'|'evenings'|'weekends')[], kc?: [{boss, min}], skills?: [{skill, min}] }.
-  requirements: jsonb('requirements').notNull().default({}),
-  // Recruiting (lib/recruitRules): which account types the clan takes, from
-  // {mains, ironman, hardcore, ultimate, group}. Empty = every type is welcome.
-  welcomeTypes: jsonb('welcome_types').notNull().default([]),
-  // Up to five questions a player answers when they ask to join (clan_recruit_requests.answers).
-  joinQuestions: jsonb('join_questions').notNull().default([]),
   // HIDDEN BY THE PLATFORM, overriding the clan's own choices: off every public listing (lib/clanListing)
   // and no Discord card for outsiders (lib/clanHall), whatever `visibility` and `public_showcase` say.
   // Set from /staff/clans and logged in the clan's own audit log. The tile-lab clan is born with it.
@@ -182,19 +148,6 @@ export const clans = pgTable('clans', {
   // owner let pay (clan_staff.can_pay_plan). Display and notices only: what the clan is entitled to is
   // still `plan`. Null = not known (a purchase from before this, or a checkout without the payer ref).
   planPaidByUserId: integer('plan_paid_by_user_id').references(() => users.id, { onDelete: 'set null' }),
-  // The clan fund (lib/clanFund): the plan the owner started a fund for ('bronze' | 'silver' | 'gold',
-  // null = no fund). Its goal is that plan's yearly price; members chip in with yearly memberships
-  // (clan_fund_pledges). `fundFunded` = the plan in `plan` is the fund's doing (so a lapse of an old
-  // membership never takes it away); `fundShortSince` starts the 7-day grace when the fund falls short.
-  fundPlan: text('fund_plan'),
-  fundFunded: boolean('fund_funded').notNull().default(false),
-  fundShortSince: text('fund_short_since'),
-  // A fund the owner turned off while it paid for the plan (lib/clanFundRules turnOffPlan): when the
-  // last paid chip-in runs out. Collection is closed; the plan stays until then, then goes to free.
-  fundClosingAt: text('fund_closing_at'),
-  // The fund's own checkout token (lib/clanFund), never the plan's `gumroadRef`: the fund page is shown
-  // to members, and the plan webhook refuses a sale carrying it.
-  fundRef: text('fund_ref'),
   // Where the owner said they found Anvil, asked once on /clans/new (lib/foundVia FOUND_VIA). NULL =
   // skipped or created before the question. `foundViaNote` is their free text for 'other'.
   foundVia: text('found_via'),
@@ -221,10 +174,67 @@ export const clans = pgTable('clans', {
   ),
   uniqueIndex('clans_custom_domain_unique').on(table.customDomain),
   index('clans_status_idx').on(table.status),
+  // One subscription is one clan. Two clans claiming the same paid subscription is a billing bug
+  // that should be impossible rather than merely unlikely.
+  uniqueIndex('clans_gumroad_subscription_unique').on(table.gumroadSubscriptionId),
+  uniqueIndex('clans_gumroad_ref_unique').on(table.gumroadRef),
+  // A creator space is billed from the creator catalogue (lib/creatorCatalog, ids 'creator_…') and a
+  // clan from the clan ladder (lib/plans), never the other way round (migration 0203).
+  check('clans_plan_matches_kind', sql`(${table.kind} = 'creator') = (left(${table.plan}, 8) = 'creator_')`),
+]);
+
+/**
+ * What only a real in-game clan has, one row per host of kind 'clan' (made with it by a trigger,
+ * drizzle/0406). A read that means CLANS joins this table; one that means "whoever runs this board"
+ * reads `hosts` alone. The database table is `clan_details` while the old `clans` name is a view kept
+ * for the previous release.
+ */
+export const clans = pgTable('clan_details', {
+  id: integer('host_id').primaryKey().references((): AnyPgColumn => hosts.id, { onDelete: 'cascade' }),
+  // The exact OSRS clan name — the only thing tying this site to a real clan in the game.
+  //
+  // THE one place it lives. It used to be here AND in a `clan_ingame_name` setting, with the
+  // roster-sync gate reading only the setting, so a clan created through the newer flow (which
+  // writes this column) had no gate at all and would accept any roster pushed at it.
+  inGameName: text('in_game_name'),
+  // When somebody proved this clan is that clan, by pushing its roster from an account holding an
+  // owner-tier rank in it. NULL is the normal state for a new clan and is not a fault: an unverified
+  // clan runs boards, guests and events perfectly well. What it cannot do is sync a roster or enter
+  // a cross-clan leaderboard, because both are claims about a real clan that nobody has checked.
+  ingameNameVerifiedAt: text('ingame_name_verified_at'),
+  // The account that proved it, so a dispute has something to point at besides a timestamp.
+  ingameNameClaimedByAccountId: integer('ingame_name_claimed_by_account_id').references(() => accounts.id, {
+    onDelete: 'set null',
+  }),
+  // The two discovery switches: taking members / open to being challenged.
+  recruiting: boolean('recruiting').notNull().default(false),
+  openToChallenges: boolean('open_to_challenges').notNull().default(false),
+  // What a recruit needs, as JSON (lib/recruitRules ClanRequirements): { minTotal?, minEhp?, region?,
+  // timezone?, plays?: ('mornings'|'evenings'|'weekends')[], kc?: [{boss, min}], skills?: [{skill, min}] }.
+  requirements: jsonb('requirements').notNull().default({}),
+  // Recruiting (lib/recruitRules): which account types the clan takes, from
+  // {mains, ironman, hardcore, ultimate, group}. Empty = every type is welcome.
+  welcomeTypes: jsonb('welcome_types').notNull().default([]),
+  // Up to five questions a player answers when they ask to join (clan_recruit_requests.answers).
+  joinQuestions: jsonb('join_questions').notNull().default([]),
+  // The clan fund (lib/clanFund): the plan the owner started a fund for ('bronze' | 'silver' | 'gold',
+  // null = no fund). Its goal is that plan's yearly price; members chip in with yearly memberships
+  // (clan_fund_pledges). `fundFunded` = the plan in `plan` is the fund's doing (so a lapse of an old
+  // membership never takes it away); `fundShortSince` starts the 7-day grace when the fund falls short.
+  fundPlan: text('fund_plan'),
+  fundFunded: boolean('fund_funded').notNull().default(false),
+  fundShortSince: text('fund_short_since'),
+  // A fund the owner turned off while it paid for the plan (lib/clanFundRules turnOffPlan): when the
+  // last paid chip-in runs out. Collection is closed; the plan stays until then, then goes to free.
+  fundClosingAt: text('fund_closing_at'),
+  // The fund's own checkout token (lib/clanFund), never the plan's `gumroadRef`: the fund page is shown
+  // to members, and the plan webhook refuses a sale carrying it.
+  fundRef: text('fund_ref'),
+}, (table) => [
   // One VERIFIED clan per in-game name, case-insensitively. First claim wins; a second is refused
   // and sent to a human. Partial, so unverified clans may hold any placeholder — they have proved
   // nothing, so they reserve nothing.
-  uniqueIndex('clans_verified_ingame_name_unique')
+  uniqueIndex('clan_details_verified_ingame_name_unique')
     .on(sql`lower(${table.inGameName})`)
     .where(sql`ingame_name_verified_at is not null`),
   // One clan per in-game name FULL STOP, verified or not — trimmed as well as lowercased, since
@@ -234,20 +244,26 @@ export const clans = pgTable('clans', {
   // and nothing told either of them until one tried to verify. That is not a naming race, it is two
   // sites claiming to be the same real clan — and roster sync gates on this value, so a member list
   // reported by that clan matches both. It happened: "the afk spot" was held twice on production.
-  uniqueIndex('clans_ingame_name_unique')
+  uniqueIndex('clan_details_ingame_name_unique')
     .on(sql`lower(trim(${table.inGameName}))`)
     .where(sql`in_game_name is not null and trim(in_game_name) <> ''`),
-  // One subscription is one clan. Two clans claiming the same paid subscription is a billing bug
-  // that should be impossible rather than merely unlikely.
-  uniqueIndex('clans_gumroad_subscription_unique').on(table.gumroadSubscriptionId),
-  uniqueIndex('clans_gumroad_ref_unique').on(table.gumroadRef),
-  uniqueIndex('clans_fund_ref_unique').on(table.fundRef),
-  uniqueIndex('clans_friends_owner_unique').on(table.friendsOwnerUserId).where(sql`friends_owner_user_id is not null`),
-  uniqueIndex('clans_goals_account_unique').on(table.goalsAccountId).where(sql`goals_account_id is not null`),
-  // A creator space is billed from the creator catalogue (lib/creatorCatalog, ids 'creator_…') and a
-  // clan from the clan ladder (lib/plans), never the other way round (migration 0203).
-  check('clans_plan_matches_kind', sql`(${table.kind} = 'creator') = (left(${table.plan}, 8) = 'creator_')`),
+  uniqueIndex('clan_details_fund_ref_unique').on(table.fundRef),
 ]);
+
+/** A Supporter's host for private events with friends (lib/friendEvents): whose it is. */
+export const friendsHosts = pgTable('friends_hosts', {
+  hostId: integer('host_id').primaryKey().references((): AnyPgColumn => hosts.id, { onDelete: 'cascade' }),
+  // The Supporter whose tier caps its events. Null once they erased their account: it stays for the friends.
+  ownerUserId: integer('owner_user_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+}, (table) => [uniqueIndex('friends_hosts_owner_unique').on(table.ownerUserId)]);
+
+/** One character's goals boards (lib/goalBoards). Deleting the character removes the host (a trigger). */
+export const goalsHosts = pgTable('goals_hosts', {
+  hostId: integer('host_id').primaryKey().references((): AnyPgColumn => hosts.id, { onDelete: 'cascade' }),
+  accountId: integer('account_id').notNull().references((): AnyPgColumn => accounts.id, { onDelete: 'cascade' }),
+  /** Its quick-add board (lib/goals); unset until the first simple goal. */
+  defaultEventId: integer('default_event_id'),
+}, (table) => [uniqueIndex('goals_hosts_account_unique').on(table.accountId)]);
 
 /**
  * Who holds authority in a clan, and how much.
@@ -276,13 +292,13 @@ export const retiredClanSlugs = pgTable('retired_clan_slugs', {
   // The namespace it was retired from: 'clan' (/c/) or 'creator' (/s/). A clan giving up /c/x says
   // nothing about the space at /s/x.
   kind: text('kind').notNull().default('clan'),
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'set null' }),
   retiredAt: text('retired_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
 }, (t) => [primaryKey({ columns: [t.kind, t.slug] })]);
 
 export const clanStaff = pgTable('clan_staff', {
   id: serial('id').primaryKey(),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   // 'owner' | 'admin' | 'treasurer' | 'moderator' | 'member'
   role: text('role').notNull().default('member'),
@@ -396,7 +412,7 @@ export const accounts = pgTable('accounts', {
   discordIdLinkedAt: text('discord_id_linked_at'),
   // A character is one row for every clan that seats it, so a hand link names the clan that made it
   // and is trusted there only: one clan's admin must not decide who earns roles in another's server.
-  discordIdLinkedClanId: integer('discord_id_linked_clan_id').references((): AnyPgColumn => clans.id, { onDelete: 'set null' }),
+  discordIdLinkedClanId: integer('discord_id_linked_clan_id').references((): AnyPgColumn => hosts.id, { onDelete: 'set null' }),
   // 'active' | 'unranked' | 'banned' | 'archived' — drives whether the hiscores sweep polls it.
   // Jagex-side health, not a clan's opinion: 'banned' here means Jagex banned the account. Being
   // barred from a clan is a property of that clan's membership, and lives there.
@@ -524,7 +540,7 @@ export const accountStatSnapshots = pgTable('account_stat_snapshots', {
  *
  * NOT MEMBERSHIP. Seats, staff and access come from clan_roster / clan_staff and nothing here moves
  * them (see roster-membership rules in lib/homeClan). A ghost clan that matches a verified
- * `clans.in_game_name` is that Anvil clan — resolved at read time on the name key rather than stored,
+ * `clan_details.in_game_name` is that Anvil clan — resolved at read time on the name key rather than stored,
  * so a verification, a release or a rename can never leave a stale link behind.
  */
 export const gameClans = pgTable('game_clans', {
@@ -582,7 +598,7 @@ export const accountGameClans = pgTable('account_game_clans', {
  */
 export const clanMemberships = pgTable('clan_memberships', {
   id: serial('id').primaryKey(),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
   // 'member' | 'guest' | 'event' — see above. Never inferred from activity.
   kind: text('kind').notNull().default('guest'),
@@ -626,7 +642,7 @@ export const events = pgTable('events', {
   id: serial('id').primaryKey(),
   // The clan that owns this row. Added by the multi-clan conversion; every query on this table
   // must be scoped by it.
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   // Who may SEE this event, and who may ENTER it. Two questions because they are two questions: a
   // public board with approval entry is the ordinary cross-clan case — anyone can look, the host
@@ -641,7 +657,7 @@ export const events = pgTable('events', {
   // Creator spaces only (lib/entryGates): who may join, as JSON `{"anyOf":[…]}` — the host's Twitch
   // followers/subscribers, a role in their Discord server, its boosters. Null = anyone.
   entryGates: text('entry_gates'),
-  // A STREAMING clan's event (clans.streaming): may viewers join it, as event players past
+  // A STREAMING clan's event (hosts.streaming): may viewers join it, as event players past
   // `entryGates`? False = members only (the default, and every clan event before 0205). Ignored on a
   // clan without Streaming, and on a creator space (whose events are always for viewers).
   openToViewers: boolean('open_to_viewers').notNull().default(false),
@@ -777,7 +793,7 @@ export const events = pgTable('events', {
   // The event server for joint/single, and the clan whose bot drives it (its admin proved Manage
   // Server there). Shared category + channels are recorded here; per-team ones in teamDiscordResources.
   eventGuildId: text('event_guild_id'),
-  eventGuildClanId: integer('event_guild_clan_id').references(() => clans.id, { onDelete: 'set null' }),
+  eventGuildClanId: integer('event_guild_clan_id').references(() => hosts.id, { onDelete: 'set null' }),
   eventGuildCategoryId: text('event_guild_category_id'),
   eventGuildTextChannelId: text('event_guild_text_channel_id'),
   eventGuildVoiceChannelId: text('event_guild_voice_channel_id'),
@@ -912,7 +928,7 @@ export const events = pgTable('events', {
 export const practiceBoards = pgTable('practice_boards', {
   eventId: integer('event_id').primaryKey().references(() => events.id, { onDelete: 'cascade' }),
   // The clan it runs in — always the event's own clan; kept so every read can be clan-scoped.
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   createdByUserId: integer('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   // The board its tiles were copied from, when they were. Shown, never followed.
   sourceEventId: integer('source_event_id').references((): AnyPgColumn => events.id, { onDelete: 'set null' }),
@@ -1217,7 +1233,7 @@ export const teams = pgTable('teams', {
   // WHICH CLAN THIS TEAM IS, on a per_clan event. Null on every drafted team — a drafted team is
   // deliberately nobody's clan, even when it happens to be drawn from one. Unique per event, so a
   // clan cannot end up as two teams on one board through a double-accept.
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'set null' }),
   // Discord team-channel provisioning (bot-driven, see lib/discord-teams.ts). The
   // dedicated role gating this team's locked channels, plus the channels themselves.
   // All null until provisioned; cleared on teardown. The role is what contestants on
@@ -1708,7 +1724,7 @@ export const submissionAttachments = pgTable('submission_attachments', {
 // forces clanId through lib/settings, every settings-backed getter in pluginConfig, and the whole
 // Discord notify layer — which is why it landed on its own rather than alongside the clan entity.
 export const settings = pgTable('settings', {
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   key: text('key').notNull(),
   value: text('value'),
 }, (table) => [
@@ -1927,7 +1943,7 @@ export const users = pgTable('users', {
   // uploads its old RuneLite settings once, then it's edited on /settings).
   notifyPrefs: text('notify_prefs'),
   // Anvil Supporter checkout ref: the `?ref=` token on this person's Supporter checkout link. Gumroad
-  // echoes it back on the sale, which is how a purchase finds its buyer. Same job as clans.gumroadRef,
+  // echoes it back on the sale, which is how a purchase finds its buyer. Same job as hosts.gumroadRef,
   // for the personal subscription. Created on first checkout (lib/supporter).
   supporterRef: text('supporter_ref'),
   /** Public invite code for /r/<code> (lib/referrals). Not the checkout ref, which stays private. */
@@ -2523,7 +2539,7 @@ export const clanRoster = pgView('clan_roster', {
  */
 export const platformActAs = pgTable('platform_act_as', {
   id: serial('id').primaryKey(),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   // The operator. A login, not a person: this is a capability exercised through one.
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   // Capped at admin by the route that writes it. Stored so a narrower grant stays possible.
@@ -2554,7 +2570,7 @@ export const characterReports = pgTable('character_reports', {
   id: serial('id').primaryKey(),
   accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
   // The clan that raised it — context for staff, never authority over the outcome.
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'set null' }),
   reportedByUserId: integer('reported_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   // For a claim request: the person asking to be given the character.
   claimantPlayerId: integer('claimant_player_id').references(() => players.id, { onDelete: 'set null' }),
@@ -2656,7 +2672,7 @@ export const bannedDiscordIds = pgTable('banned_discord_ids', {
  */
 export const clanJoinRequests = pgTable('clan_join_requests', {
   id: serial('id').primaryKey(),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
   playerId: integer('player_id').references(() => players.id, { onDelete: 'set null' }),
   // pending | approved | rejected | withdrawn
@@ -2693,7 +2709,7 @@ export const clanJoinRequests = pgTable('clan_join_requests', {
 export const eventInvites = pgTable('event_invites', {
   id: serial('id').primaryKey(),
   eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'cascade' }),
   playerId: integer('player_id').references(() => players.id, { onDelete: 'cascade' }),
   invitedByUserId: integer('invited_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   invitedAt: text('invited_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
@@ -2714,7 +2730,7 @@ export const eventInvites = pgTable('event_invites', {
 export const eventCohosts = pgTable('event_cohosts', {
   id: serial('id').primaryKey(),
   eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   // 'pending' — invited, not yet answered · 'accepted' — in, team provisioned · 'declined'
   status: text('status').notNull().default('pending'),
   // The team provisioned for this co-host on accept (null while pending / declined).
@@ -2787,7 +2803,7 @@ export const clanAuditLog = pgTable('clan_audit_log', {
   // The clan whose log this entry belongs in. Nullable only so the column could be added to existing
   // rows; every writer sets it. Not derivable from clanMemberId, because the entries that matter
   // most here — a role granted, an owner transferred — concern the clan rather than any one seat.
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'cascade' }),
   clanMemberId: integer('clan_member_id').references(() => clanMemberships.id, { onDelete: 'set null' }),
   eventType: text('event_type').notNull(),
   // Snapshots of relevant fields before/after the event, JSON-encoded. Examples:
@@ -3031,7 +3047,7 @@ export const userNotices = pgTable('user_notices', {
  */
 export const clanOwnershipTransfers = pgTable('clan_ownership_transfers', {
   id: serial('id').primaryKey(),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   fromUserId: integer('from_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   toUserId: integer('to_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   status: text('status').notNull().default('pending'),
@@ -3065,7 +3081,7 @@ export const clanOwnershipTransfers = pgTable('clan_ownership_transfers', {
  */
 export const spaceHandovers = pgTable('space_handovers', {
   id: serial('id').primaryKey(),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   preparedByUserId: integer('prepared_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   /** 'twitch' | 'kick' | 'youtube', or null: no channel to prove, staff approve every claim. */
   platform: text('platform'),
@@ -3105,7 +3121,7 @@ export const staffAccessLog = pgTable('staff_access_log', {
   actorUserId: integer('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
   /** lib/staffAccessRules STAFF_ACCESS_KINDS */
   kind: text('kind').notNull(),
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'cascade' }),
   playerId: integer('player_id').references(() => players.id, { onDelete: 'cascade' }),
   /** The search typed, for an RSN search. */
   term: text('term'),
@@ -3451,7 +3467,7 @@ export const eventPresets = pgTable('event_presets', {
   id: serial('id').primaryKey(),
   // The clan that owns this row. Added by the multi-clan conversion; every query on this table
   // must be scoped by it.
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   format: text('format').notNull(),
   scoringMode: text('scoring_mode').notNull(),
@@ -3492,7 +3508,7 @@ export const tileLibrary = pgTable('tile_library', {
   id: serial('id').primaryKey(),
   // The clan that owns this row. Added by the multi-clan conversion; every query on this table
   // must be scoped by it.
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   label: text('label').notNull(),
   description: text('description'),
   tileType: text('tile_type').default('standard').notNull(),
@@ -3623,7 +3639,7 @@ export const feedback = pgTable('feedback', {
   // must be scoped by it.
   // Null when it was sent from the apex, or by someone with no clan: the forms are open to anyone
   // (drizzle/0323), and a report about Anvil does not need a clan to be worth reading.
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'cascade' }),
   kind: text('kind').notNull().default('bug'), // 'bug' | 'feedback' | 'feature' (lib/feedbackForms)
   subject: text('subject').notNull(),
   body: text('body').notNull(),
@@ -4424,7 +4440,7 @@ export type Moment = typeof moments.$inferSelect;
 export const accountClanEmission = pgTable('account_clan_emission', {
   id: serial('id').primaryKey(),
   accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   // The override. false silences this clan; true is an explicit opt-in (lib/emissionRouting).
   enabled: boolean('enabled').notNull(),
   updatedAt: text('updated_at')
@@ -4463,7 +4479,7 @@ export const userWebhooks = pgTable('user_webhooks', {
  */
 export const discordBroadcasts = pgTable('discord_broadcasts', {
   id: serial('id').primaryKey(),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   channelId: text('channel_id').notNull(),
   messageIds: jsonb('message_ids').$type<string[]>().notNull().default([]),
   title: text('title'),
@@ -4487,7 +4503,7 @@ export const discordBroadcasts = pgTable('discord_broadcasts', {
 export const tileSuggestions = pgTable('tile_suggestions', {
   id: serial('id').primaryKey(),
   eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
   title: text('title').notNull(),
   details: text('details'),
@@ -4646,7 +4662,7 @@ export type CofferStatus =
   | 'unfunded';
 export const cofferEntries = pgTable('coffer_entries', {
   id: serial('id').primaryKey(),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   // See CofferKind. Text, not an enum, so a new movement kind is a code change not a migration.
   kind: text('kind').notNull(),
   // Signed gp. Donations/refunds positive, custody transfers/awards negative, adjustments either way.
@@ -4789,7 +4805,7 @@ export const errorEvents = pgTable('error_events', {
   fingerprint: text('fingerprint').notNull(),
   // Which clan the request was for. Null for the apex and for anything that failed before a clan
   // could be resolved — both legitimate, and worth telling apart from "every clan".
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'set null' }),
   name: text('name').notNull(),
   message: text('message').notNull(),
   /** Top frames only, truncated. Enough to find the code; not a place to accumulate megabytes. */
@@ -5422,7 +5438,7 @@ export const tripSetups = pgTable('trip_setups', {
 export const teamDiscordResources = pgTable('team_discord_resources', {
   id: serial('id').primaryKey(),
   teamId: integer('team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   guildId: text('guild_id').notNull(),
   purpose: text('purpose').notNull(),
   categoryId: text('category_id'),
@@ -5502,7 +5518,7 @@ export const eventTwitchClaims = pgTable('event_twitch_claims', {
  * under TWITCH_TOKEN_KEY and never leave the server.
  */
 export const clanTwitchChannels = pgTable('clan_twitch_channels', {
-  clanId: integer('clan_id').primaryKey().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').primaryKey().references(() => hosts.id, { onDelete: 'cascade' }),
   twitchUserId: text('twitch_user_id').notNull(),
   twitchLogin: text('twitch_login').notNull(),
   accessToken: text('access_token').notNull(),
@@ -5523,7 +5539,7 @@ export const clanTwitchChannels = pgTable('clan_twitch_channels', {
  * with lib/secretBox under YOUTUBE_TOKEN_KEY and never leave the server.
  */
 export const clanYoutubeChannels = pgTable('clan_youtube_channels', {
-  clanId: integer('clan_id').primaryKey().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').primaryKey().references(() => hosts.id, { onDelete: 'cascade' }),
   youtubeChannelId: text('youtube_channel_id').notNull(),
   title: text('title').notNull(),
   handle: text('handle'),
@@ -5764,7 +5780,7 @@ export const analyticsEvents = pgTable('analytics_events', {
   /** The route pattern for a page; the dotted action name (`event.created`) otherwise. */
   name: text('name').notNull(),
   // Which clan it happened in. Null on the apex. Kept so a clan-scoped view is a WHERE away.
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'set null' }),
   userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
   /** Random per browser tab; ties a visit's page views together without a cookie. Null server-side. */
   sessionId: text('session_id'),
@@ -5952,14 +5968,14 @@ export const unmatchedPurchases = pgTable('unmatched_purchases', {
   urlParams: jsonb('url_params').$type<Record<string, string>>(),
   freeTrialEndsAt: text('free_trial_ends_at'),
   saleTimestamp: text('sale_timestamp'),
-  refClanId: integer('ref_clan_id').references(() => clans.id, { onDelete: 'set null' }),
+  refClanId: integer('ref_clan_id').references(() => hosts.id, { onDelete: 'set null' }),
   gumroadState: text('gumroad_state').notNull().default('sold'), // lib/unmatchedPurchaseRules GumroadState
   lastEventAt: timestamp('last_event_at', { withTimezone: true }),
   status: text('status').notNull().default('open'), // 'open' | 'attached' | 'dismissed'
   resolvedAt: timestamp('resolved_at', { withTimezone: true }),
   resolvedByUserId: integer('resolved_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   resolutionNote: text('resolution_note'),
-  attachedClanId: integer('attached_clan_id').references(() => clans.id, { onDelete: 'set null' }),
+  attachedClanId: integer('attached_clan_id').references(() => hosts.id, { onDelete: 'set null' }),
   attachedUserId: integer('attached_user_id').references(() => users.id, { onDelete: 'set null' }),
 }, (table) => [
   uniqueIndex('unmatched_purchases_sale_unique').on(table.gumroadSaleId),
@@ -6153,7 +6169,7 @@ export const modeLineSamples = pgTable('mode_line_samples', {
 export const guestPresence = pgTable('guest_presence', {
   accountId: integer('account_id').primaryKey().references(() => accounts.id, { onDelete: 'cascade' }),
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('guest_presence_clan_idx').on(t.clanId, t.seenAt)]);
 
@@ -6208,7 +6224,7 @@ export const platformSettings = pgTable('platform_settings', {
  * cannot answer "does X follow/sub to Y", so this row is what webhook facts are recorded against.
  */
 export const clanKickChannels = pgTable('clan_kick_channels', {
-  clanId: integer('clan_id').primaryKey().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').primaryKey().references(() => hosts.id, { onDelete: 'cascade' }),
   kickUserId: text('kick_user_id').notNull(),
   kickSlug: text('kick_slug').notNull(),
   accessToken: text('access_token').notNull(),
@@ -6471,7 +6487,7 @@ export const h2hPrefs = pgTable('h2h_prefs', {
 export const streamHighlights = pgTable('stream_highlights', {
   id: serial('id').primaryKey(),
   eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   /** 'moment' | 'tile' | 'board' | 'start' | 'won' | 'h2h'. */
   beat: text('beat').notNull(),
   /** Dedupe key within the event: 'moment:12', 'tile:4:7', 'board', 'start', 'won', 'h2h:9'. */
@@ -6530,7 +6546,7 @@ export const twitchBotTokens = pgTable('twitch_bot_tokens', {
 
 /** One row per space that has filled in its page: bio, schedule zone, featured pick, staff hide. */
 export const spaceProfiles = pgTable('space_profiles', {
-  clanId: integer('clan_id').primaryKey().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').primaryKey().references(() => hosts.id, { onDelete: 'cascade' }),
   /** Plain text, at most 500 characters. Rendered as text, never HTML. */
   bio: text('bio'),
   /** IANA zone the schedule is written in (the host's). */
@@ -6549,7 +6565,7 @@ export const spaceProfiles = pgTable('space_profiles', {
 /** An "About" panel, like Twitch's: title, plain-text body, optional still image and https link. */
 export const spacePanels = pgTable('space_panels', {
   id: serial('id').primaryKey(),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   position: integer('position').notNull().default(0),
   title: text('title').notNull(),
   body: text('body').notNull().default(''),
@@ -6569,7 +6585,7 @@ export type SpacePanel = typeof spacePanels.$inferSelect;
 /** A weekly stream slot in the host's own zone (space_profiles.schedule_tz). */
 export const spaceScheduleSlots = pgTable('space_schedule_slots', {
   id: serial('id').primaryKey(),
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').notNull().references(() => hosts.id, { onDelete: 'cascade' }),
   /** 0 = Sunday … 6 = Saturday, in the host's zone. */
   weekday: smallint('weekday').notNull(),
   /** Minutes past local midnight in the host's zone. */
@@ -6602,7 +6618,7 @@ export const promoBlockedDomains = pgTable('promo_blocked_domains', {
 export const promoReports = pgTable('promo_reports', {
   id: serial('id').primaryKey(),
   /** The clan the reported thing lives under, when it has one (a player profile has none). */
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'cascade' }),
   /** 'space' | 'creator_panel' | 'clan' | 'event' | 'character' | 'person' | 'highlight' (0213). */
   targetType: text('target_type').notNull().default('space'),
   /** The reported thing's id in its own table (lib/platformReportRules REPORT_TARGETS). */
@@ -6734,7 +6750,7 @@ export const ownerTrials = pgTable('owner_trials', {
   /** 'supporter' | 'boost' | 'plan' (a clan or creator-space plan tier, lib/planTrials) */
   kind: text('kind').notNull(),
   userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }),
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'cascade' }),
   /** supporter tier id, boost level 1-3 as text, or a plan id of the row's own catalogue. */
   tier: text('tier').notNull(),
   days: integer('days').notNull(),
@@ -6838,7 +6854,7 @@ export const clips = pgTable('clips', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
   accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
-  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'set null' }),
   /** sha256 of the upload token; null for a 'local' clip, which has none. */
   tokenHash: text('token_hash').unique(),
   /** The moments the clip shows, anchor first: [{ key, kind, text, at, eventId }]. */
@@ -7062,7 +7078,7 @@ export const replaySessions = pgTable(
      */
     visibility: text('visibility'),
     shareCode: text('share_code'),
-    clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+    clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'set null' }),
     /** drizzle/0384. A Reel recording that joined a kept live stream's recording (lib/liveKeep): its plugin start time. */
     reelKey: bigint('reel_key', { mode: 'number' }),
     /**
@@ -7176,7 +7192,7 @@ export const replayStreams = pgTable(
     userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
     /** The clan the plugin was in when it went live (clan-only streams are that clan's). */
-    clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+    clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'set null' }),
     /** The plugin's own name for it: when it went live (epoch ms). Unique per person. */
     clientKey: bigint('client_key', { mode: 'number' }).notNull(),
     /** 'public' | 'clan' | 'link' (lib/liveStreamRules). */

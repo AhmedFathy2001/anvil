@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, clips, clipReplays, players, replayStreams, users } from '@/db/schema';
+import { accounts, clanMemberships, hosts, clips, clipReplays, players, replayStreams, users } from '@/db/schema';
 import { followState, followedStreamerIds, type FollowState } from '@/lib/liveFollow';
 import { replayFor } from '@/lib/liveReplay';
 import { mayWatch, type StreamRow } from '@/lib/liveStream';
@@ -44,9 +44,9 @@ export async function liveWho(s: Pick<StreamRow, 'userId' | 'accountId' | 'clanI
       : Promise.resolve(null),
     s.clanId != null
       ? db
-          .select({ id: clans.id, name: clans.name, slug: clans.slug, kind: clans.kind, visibility: clans.visibility, hidden: clans.platformHidden })
-          .from(clans)
-          .where(eq(clans.id, s.clanId))
+          .select({ id: hosts.id, name: hosts.name, slug: hosts.slug, kind: hosts.kind, visibility: hosts.visibility, hidden: hosts.platformHidden })
+          .from(hosts)
+          .where(eq(hosts.id, s.clanId))
           .limit(1)
           .then((r) => r[0] ?? null)
       : Promise.resolve(null),

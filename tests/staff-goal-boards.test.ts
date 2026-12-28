@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('staff-goal-boards');
 let db: Awaited<ReturnType<typeof loadDb>>['db'];
@@ -37,7 +38,7 @@ before(async () => {
   };
   claimed = await make(mine.id, 'My goals');
   prepared = await make(theirs.id, 'Creator goals');
-  const [clan] = await db.insert(s.clans).values({ slug: 'real', name: 'Real' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'real', name: 'Real' }).returning();
   const [e] = await db.insert(s.events).values({ clanId: clan.id, name: 'Clan bingo', boardSize: 25 }).returning();
   clanEvent = e.id;
 });
@@ -73,8 +74,8 @@ test('a prepared board moves to Goal boards once its character is claimed', asyn
 
 test('a disputed name moves to the other clan, and only from the clan that holds it', async () => {
   const { giveDisputedName } = await import('../src/lib/clanVerification.ts');
-  const [a] = await db.insert(s.clans).values({ slug: 'holder', name: 'Holder', inGameName: 'Iron Vale', ingameNameVerifiedAt: now() }).returning();
-  const [b] = await db.insert(s.clans).values({ slug: 'asker', name: 'Asker' }).returning();
+  const [a] = await addHosts({ slug: 'holder', name: 'Holder', inGameName: 'Iron Vale', ingameNameVerifiedAt: now() });
+  const [b] = await db.insert(s.hosts).values({ slug: 'asker', name: 'Asker' }).returning();
   assert.equal((await giveDisputedName(b.id, a.id, 'Iron Vale', userId)).ok, false);
   assert.equal((await giveDisputedName(a.id, claimed.host.id, 'Iron Vale', userId)).ok, false, 'a goals host can never hold one');
   assert.deepEqual(await giveDisputedName(a.id, b.id, 'Iron Vale', userId), { ok: true });

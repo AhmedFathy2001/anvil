@@ -90,7 +90,7 @@ test('each batch kept is announced once, with its seq, ticks, key flag and the s
 });
 
 test('the push server is handed exactly what the feed hands: sanitized once for the stream’s own audience', async () => {
-  const [clan] = await db.insert(s.clans).values({ name: 'Push Clan', slug: 'push-clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ name: 'Push Clan', slug: 'push-clan' }).returning();
   const pub = await person({ liveVis: 'public', liveDelay: 0 });
   const inClan = await person({ liveVis: 'clan', liveDelay: 0 });
   const withPms = await person({ liveVis: 'link', liveDelay: 0, liveChat: { private: true } });
@@ -123,7 +123,7 @@ test('a banned streamer’s batches say so; a batch not held is nothing', async 
 });
 
 test('someone leaving, removed from or banned out of a clan tells the push server that clan (migration 0375)', async () => {
-  const [clan] = await db.insert(s.clans).values({ name: 'Leave Clan', slug: 'leave-clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ name: 'Leave Clan', slug: 'leave-clan' }).returning();
   const a = await person();
   const b = await person();
   const [seatA] = await db.insert(s.clanMemberships).values({ clanId: clan.id, accountId: a.accountId }).returning();

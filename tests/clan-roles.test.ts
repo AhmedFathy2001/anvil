@@ -35,8 +35,8 @@ before(async () => {
   // The comparators and the lookups live in two files now — one pure, one with a database.
   roles = { ...(await import('../src/lib/clanRoles.ts')), ...(await import('../src/lib/clanGrants.ts')) };
 
-  const [a] = await db.insert(s.clans).values({ slug: 'a', name: 'Clan A' }).returning({ id: s.clans.id });
-  const [b] = await db.insert(s.clans).values({ slug: 'b', name: 'Clan B' }).returning({ id: s.clans.id });
+  const [a] = await db.insert(s.hosts).values({ slug: 'a', name: 'Clan A' }).returning({ id: s.hosts.id });
+  const [b] = await db.insert(s.hosts).values({ slug: 'b', name: 'Clan B' }).returning({ id: s.hosts.id });
   clanA = a!.id;
   clanB = b!.id;
 

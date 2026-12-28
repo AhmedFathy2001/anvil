@@ -15,7 +15,7 @@ import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, eventCohosts, eventParticipants, eventSignups, events, signupFees, users, weeklyCompetitions } from '@/db/schema';
+import { accounts, clanMemberships, hosts, eventCohosts, eventParticipants, eventSignups, events, signupFees, users, weeklyCompetitions } from '@/db/schema';
 import { currentClan, requireClan, resolveClanFromRequest } from '@/lib/clanContext';
 import { canSeeEvent } from '@/lib/eventAccess';
 import { resolvePluginClan, verifyPlayer, verifyPluginTokenUser, verifyUser } from '@/lib/auth';
@@ -243,10 +243,10 @@ export async function requireEventForParticipantPage(
   let apiPrefix: string | null = null;
   if (!event && Number.isInteger(eventId)) {
     const [row] = await db
-      .select({ event: events, hostSlug: clans.slug, hostKind: clans.kind })
+      .select({ event: events, hostSlug: hosts.slug, hostKind: hosts.kind })
       .from(eventCohosts)
       .innerJoin(events, eq(events.id, eventCohosts.eventId))
-      .innerJoin(clans, eq(clans.id, events.clanId))
+      .innerJoin(hosts, eq(hosts.id, events.clanId))
       .where(
         and(eq(eventCohosts.eventId, eventId), eq(eventCohosts.clanId, clan.id), eq(eventCohosts.status, 'accepted')),
       )
@@ -286,9 +286,9 @@ async function redirectToEventAddress(eventId: number): Promise<never> {
   if (!Number.isInteger(eventId)) notFound();
   // clan-scope: global -- the address names no clan; the event's own row says which one it is.
   const [row] = await db
-    .select({ id: events.id, hostSlug: clans.slug, hostKind: clans.kind })
+    .select({ id: events.id, hostSlug: hosts.slug, hostKind: hosts.kind })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .where(eq(events.id, eventId))
     .limit(1);
   if (!row) notFound();
@@ -299,9 +299,9 @@ async function redirectToEventAddress(eventId: number): Promise<never> {
   if (session?.playerId != null) {
     // clan-scope: global -- the viewer's own accepted co-host clans for this one event.
     const [mine] = await db
-      .select({ slug: clans.slug, kind: clans.kind })
+      .select({ slug: hosts.slug, kind: hosts.kind })
       .from(eventCohosts)
-      .innerJoin(clans, eq(clans.id, eventCohosts.clanId))
+      .innerJoin(hosts, eq(hosts.id, eventCohosts.clanId))
       .innerJoin(clanMemberships, eq(clanMemberships.clanId, eventCohosts.clanId))
       .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
       .where(

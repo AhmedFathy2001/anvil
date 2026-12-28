@@ -1,7 +1,7 @@
 // Anvil's own plan trial: the database half (rules in lib/planTrialRules).
 //
 // A plan trial is an owner_trials row of kind 'plan' on a clan or creator space: a paid tier lent
-// until a date, with no card. `clans.plan` and `clans.member_cap` are never written for it; every
+// until a date, with no card. `hosts.plan` and `hosts.member_cap` are never written for it; every
 // reader that decides what a row may DO asks here (planInForce / capInForce, and lib/clanContext
 // overlays it on the request's clan), so the trial ends by itself at read time with no sweep, and
 // nothing is deleted when it does: a roster over the Free cap is handled exactly like one over a
@@ -21,7 +21,7 @@ import { scopedCache } from '@/lib/requestScope';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanStaff, clans, ownerTrials } from '@/db/schema';
+import { clanAuditLog, clanStaff, hosts, ownerTrials } from '@/db/schema';
 import {
   autoTrialDays,
   autoTrialDecision,
@@ -104,7 +104,7 @@ export async function runningPlanTrials(clanIds: number[], now = Date.now()): Pr
 /**
  * The plan a clan or space has IN FORCE: what it pays for, or its running trial's tier when higher.
  * Pass the row's own `kind` and stored `plan`. This is what a capability or limit check reads; what
- * a billing page shows as "you pay for" is still `clans.plan`.
+ * a billing page shows as "you pay for" is still `hosts.plan`.
  */
 export async function planInForce(clan: { id: number; kind: string | null; plan: string }, now = Date.now()): Promise<string> {
   return effectivePlanId(clan.kind, clan.plan, await runningPlanTrial(clan.id, now), now);
@@ -296,7 +296,7 @@ export async function repeatNameClans(rows: { id: number; kind: string | null; i
  */
 export async function membershipHeld(clanId: number, now = Date.now()): Promise<boolean> {
   // clan-scope: explicit -- the caller's own clan id.
-  const [r] = await db.select({ sub: clans.gumroadSubscriptionId, trialEndsAt: clans.trialEndsAt }).from(clans).where(eq(clans.id, clanId)).limit(1);
+  const [r] = await db.select({ sub: hosts.gumroadSubscriptionId, trialEndsAt: hosts.trialEndsAt }).from(hosts).where(eq(hosts.id, clanId)).limit(1);
   const ends = r?.trialEndsAt ? Date.parse(r.trialEndsAt) : NaN;
   return !!r?.sub && ends > now;
 }

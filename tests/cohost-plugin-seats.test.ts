@@ -37,9 +37,9 @@ before(async () => {
   ({ pluginParticipantScope } = await import('../src/lib/auth.ts'));
   ({ activeScopesFor } = await import('../src/lib/momentsStore.ts'));
 
-  const [host] = await db.insert(s.clans).values({ slug: 'host', name: 'Host' }).returning();
-  const [cohost] = await db.insert(s.clans).values({ slug: 'cohost', name: 'Cohost' }).returning();
-  const [other] = await db.insert(s.clans).values({ slug: 'other', name: 'Other' }).returning();
+  const [host] = await db.insert(s.hosts).values({ slug: 'host', name: 'Host' }).returning();
+  const [cohost] = await db.insert(s.hosts).values({ slug: 'cohost', name: 'Cohost' }).returning();
+  const [other] = await db.insert(s.hosts).values({ slug: 'other', name: 'Other' }).returning();
   hostClanId = host.id;
   cohostClanId = cohost.id;
   otherClanId = other.id;

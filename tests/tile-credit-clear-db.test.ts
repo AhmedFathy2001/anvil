@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { callRoute } from './helpers/routeCall.ts';
 
 const DB = useTestDatabase('tile-credit-clear');
@@ -51,7 +52,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   route = await import('../src/app/api/events/[eventId]/tiles/[tileId]/credits/route.ts');
 
-  ids.clan = (await db.insert(s.clans).values({ slug: 'ember', name: 'Emberfall', inGameName: 'Ember' }).returning())[0].id;
+  ids.clan = (await addHosts({ slug: 'ember', name: 'Emberfall', inGameName: 'Ember' }))[0].id;
   ids.admin = await person('Admin', 1);
   ids.mod = await person('Mod', 2);
   await db.insert(s.clanStaff).values({ clanId: ids.clan, userId: ids.admin, role: 'admin', canEditTiles: true });

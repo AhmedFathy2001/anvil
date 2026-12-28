@@ -1,6 +1,6 @@
 import { db } from '@/db';
 import { runCountOf, runCountUnit, runCountWords } from '@/lib/runCount';
-import { clanRoster, clans, memberDailyStats, weeklyCompetitionClans, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
+import { clanRoster, hosts, memberDailyStats, weeklyCompetitionClans, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { and, count, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
 import { EFFICIENCY_LABELS, bossMetricLabel, skillMetricLabel } from '@/lib/constants';
 import { competitionIconUrl } from '@/lib/tileIcons';
@@ -267,9 +267,9 @@ export async function loadWeeklyCards(
 
   // Hosts of the clan-vs-clan competitions this clan races in but doesn't own, for "hosted by".
   const foreign = [...new Set(shown.filter((c) => c.clanId !== clanId).map((c) => c.clanId))];
-  const hosts = new Map(
+  const hostRows = new Map(
     foreign.length
-      ? (await db.select({ id: clans.id, name: clans.name, slug: clans.slug }).from(clans).where(inArray(clans.id, foreign))).map((h) => [h.id, h])
+      ? (await db.select({ id: hosts.id, name: hosts.name, slug: hosts.slug }).from(hosts).where(inArray(hosts.id, foreign))).map((h) => [h.id, h])
       : [],
   );
 
@@ -321,8 +321,8 @@ export async function loadWeeklyCards(
       unit: hunt && (hunt.rule === 'points' || hunt.rule === 'rush') ? 'pts' : runUnit(c) ?? unitFor(c.type),
       top: !unreadable.has(c.id) && leader && leader.gained > 0 ? maskHiddenNames({ rsn: leader.rsn, value: leader.gained, tied: leader.tied }, hiddenFor.get(c.id) ?? new Set()) : null,
       days: unreadable.has(c.id) ? [] : shapeFor.get(c.id) ?? [],
-      hostName: hosts.get(c.clanId)?.name ?? null,
-      hostSlug: hosts.get(c.clanId)?.slug ?? null,
+      hostName: hostRows.get(c.clanId)?.name ?? null,
+      hostSlug: hostRows.get(c.clanId)?.slug ?? null,
       mode: c.mode,
       readable: !unreadable.has(c.id),
     };

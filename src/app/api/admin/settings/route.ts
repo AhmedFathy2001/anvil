@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans } from '@/db/schema';
+import { clanAuditLog, hosts } from '@/db/schema';
 import { requireClan } from '@/lib/clanContext';
 import { verificationOf } from '@/lib/clanVerification';
 import { setSetting, getSettingMap } from '@/lib/settings';
@@ -134,7 +134,7 @@ export async function GET() {
   // Same for the DISPLAY name: the row is the source, the setting is the mirror. Serving the mirror
   // here showed a clan created through /clans/new an empty "Clan name" box over a site that was
   // already using the name it had typed — and saving that empty box would have been believed.
-  const clanRow = await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { name: true } });
+  const clanRow = await db.query.hosts.findFirst({ where: eq(hosts.id, clan.id), columns: { name: true } });
   return NextResponse.json({
     ...out,
     clan_name: clanRow?.name?.trim() || out.clan_name,
@@ -233,11 +233,11 @@ export async function PUT(request: Request) {
   // The showcase switch also gates /compare/clans and its cards — see admin/clan/policy.
   if (body.public_showcase !== undefined) forgetLinkCards();
 
-  // Keep the row in step with the mirror. Everything reads clans.name now, so a rename that only
+  // Keep the row in step with the mirror. Everything reads hosts.name now, so a rename that only
   // touched the setting would appear to save and change nothing — which is how the two came to
   // disagree in the first place. Ignored when blank: a clan may not rename itself to nothing.
   if (typeof body.clan_name === 'string' && body.clan_name.trim()) {
-    await db.update(clans).set({ name: body.clan_name.trim() }).where(eq(clans.id, clan.id));
+    await db.update(hosts).set({ name: body.clan_name.trim() }).where(eq(hosts.id, clan.id));
   }
 
   return NextResponse.json({ success: true });

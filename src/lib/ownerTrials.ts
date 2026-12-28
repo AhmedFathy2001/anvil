@@ -8,7 +8,7 @@
 //    is in the future and drop it after, at read time, so it expires on its own with no sweep.
 //  - Boost: the clan's platform gift on clan_boost_state (giftLevel + giftExpiresAt). giftTargetLevel
 //    already returns 0 once the expiry passes.
-//  - Plan: the owner_trials row IS the entitlement (lib/planTrials planInForce reads it; clans.plan is
+//  - Plan: the owner_trials row IS the entitlement (lib/planTrials planInForce reads it; hosts.plan is
 //    never written), so it expires at read time too, and revoking it is just the revoked stamp.
 // owner_trials records who/what/until and whether they later bought. "Converted" is derived from
 // the billing rows themselves and stamped the first time it is seen.
@@ -16,7 +16,7 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanBoostState, clans, ownerTrials, supporterSubscriptions, users } from '@/db/schema';
+import { clanAuditLog, clanBoostState, hosts, ownerTrials, supporterSubscriptions, users, clans } from '@/db/schema';
 import { syncAnvilSupporterRoles } from '@/lib/anvilDiscord';
 import { giftTargetLevel } from '@/lib/clanBoostRules';
 import { loadClanRows } from '@/lib/money';
@@ -70,7 +70,7 @@ export async function grantTrial(i: GrantInput, now = Date.now()) {
 
   if (i.kind === 'plan') {
     if (!i.clanId) throw new TrialError('Pick a clan or creator space.');
-    const clan = await db.query.clans.findFirst({ where: eq(clans.id, i.clanId), columns: { id: true, kind: true, plan: true, name: true } });
+    const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, i.clanId), columns: { id: true, kind: true, plan: true, name: true } });
     if (!clan) throw new TrialError('No such clan.', 404);
     if (!isTrialTier(clan.kind, i.tier)) throw new TrialError(clan.kind === 'creator' ? 'Pick a creator plan tier for a creator space.' : 'Pick Bronze, Silver or Gold for a clan.');
     // One plan trial at a time; every past one stays on record.
@@ -87,7 +87,7 @@ export async function grantTrial(i: GrantInput, now = Date.now()) {
 
   const level = Number(i.tier);
   if (!i.clanId || !Number.isInteger(level) || level < 1 || level > 3) throw new TrialError('Pick a clan and a boost level from 1 to 3.');
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, i.clanId), columns: { id: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, i.clanId), columns: { id: true } });
   if (!clan) throw new TrialError('No such clan.', 404);
   const existing = await db.query.clanBoostState.findFirst({ where: eq(clanBoostState.clanId, i.clanId), columns: { giftLevel: true, giftExpiresAt: true } });
   // Never overwrite a staff gift that is still running: one clan, one platform gift at a time.
@@ -156,7 +156,7 @@ export async function listTrials(now = Date.now()) {
   const clanIds = [...new Set(rows.map((r) => r.clanId).filter((x): x is number => x != null))];
   const [userRows, clanNames, paid, boostState] = await Promise.all([
     userIds.length ? db.select({ id: users.id, name: users.displayName }).from(users).where(inArray(users.id, userIds)) : [],
-    clanIds.length ? db.select({ id: clans.id, name: clans.name, kind: clans.kind, plan: clans.plan, inGameName: clans.inGameName, gumroadSubscriptionId: clans.gumroadSubscriptionId }).from(clans).where(inArray(clans.id, clanIds)) : [],
+    clanIds.length ? db.select({ id: hosts.id, name: hosts.name, kind: hosts.kind, plan: hosts.plan, inGameName: clans.inGameName, gumroadSubscriptionId: hosts.gumroadSubscriptionId }).from(hosts).leftJoin(clans, eq(clans.id, hosts.id)).where(inArray(hosts.id, clanIds)) : [],
     userIds.length
       ? db.select({ userId: supporterSubscriptions.userId, startedAt: supporterSubscriptions.startedAt, status: supporterSubscriptions.status, recurrence: supporterSubscriptions.recurrence, gumroadSubscriptionId: supporterSubscriptions.gumroadSubscriptionId }).from(supporterSubscriptions).where(inArray(supporterSubscriptions.userId, userIds))
       : [],
@@ -199,7 +199,7 @@ export async function listTrials(now = Date.now()) {
   });
   if (stamp.length) await db.update(ownerTrials).set({ convertedAt: new Date(now) }).where(and(inArray(ownerTrials.id, stamp), isNull(ownerTrials.convertedAt)));
 
-  // Gumroad free trials on hosted plans (clans.trial_ends_at): read-only, valued at the plan price.
+  // Gumroad free trials on hosted plans (hosts.trial_ends_at): read-only, valued at the plan price.
   // A first charge clears trial_ends_at, so "converted" cannot be seen here, only running or lapsed.
   for (const c of await loadClanRows()) {
     const end = parseStamp(c.trialEndsAt);
@@ -233,6 +233,6 @@ export async function searchTargets(kind: TrialKind, q: string) {
     const rows = await db.select({ id: users.id, name: users.displayName }).from(users).where(sql`${users.displayName} ilike ${term}`).limit(12);
     return rows.map((r) => ({ value: String(r.id), label: r.name ?? `login ${r.id}` }));
   }
-  const rows = await db.select({ id: clans.id, name: clans.name, kind: clans.kind }).from(clans).where(sql`${clans.name} ilike ${term}`).limit(12);
+  const rows = await db.select({ id: hosts.id, name: hosts.name, kind: hosts.kind }).from(hosts).where(sql`${hosts.name} ilike ${term}`).limit(12);
   return rows.map((r) => ({ value: String(r.id), label: kind === 'plan' && r.kind === 'creator' ? `${r.name} (creator space)` : r.name, kind: r.kind }));
 }

@@ -14,7 +14,7 @@ import { slugIn } from '@/lib/clanSlugLookup';
 import crypto from 'crypto';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, moments, supporterSubscriptions, users } from '@/db/schema';
+import { accounts, clanMemberships, hosts, moments, supporterSubscriptions, users } from '@/db/schema';
 import { LAB_TENURE_SUBSCRIPTION } from '@/lib/clanTenure';
 import { ensureLabClan, labClanId } from '@/lib/lab';
 import { ensureTestUser } from '@/lib/labCast';
@@ -178,14 +178,14 @@ export const LAB_TIERS = SUPPORTER_TIER_ORDER;
  * never overwritten.
  */
 export async function setLabClanTenure(months: number | null): Promise<boolean> {
-  const clan = await db.query.clans.findFirst({ where: slugIn(LAB_CLAN_SLUG, 'clan'), columns: { id: true, gumroadSubscriptionId: true } });
+  const clan = await db.query.hosts.findFirst({ where: slugIn(LAB_CLAN_SLUG, 'clan'), columns: { id: true, gumroadSubscriptionId: true } });
   if (!clan) return false;
   if (clan.gumroadSubscriptionId && clan.gumroadSubscriptionId !== LAB_TENURE_SUBSCRIPTION) return false;
   const since = new Date();
   since.setUTCMonth(since.getUTCMonth() - Math.max(0, Math.min(48, Math.round(months ?? 0))));
   await db
-    .update(clans)
+    .update(hosts)
     .set(months == null ? { gumroadSubscriptionId: null, paidSince: null, paidEndedAt: null } : { gumroadSubscriptionId: LAB_TENURE_SUBSCRIPTION, paidSince: since.toISOString(), paidEndedAt: null })
-    .where(eq(clans.id, clan.id));
+    .where(eq(hosts.id, clan.id));
   return true;
 }

@@ -8,7 +8,7 @@ import { PLANS, TRIAL_DAYS, checkoutUrl } from '@/lib/plans';
 import { freemiumEnforced } from '@/lib/entitlements';
 import { parseBillingInterval, type BillingInterval } from '@/lib/billingInterval';
 import { db } from '@/db';
-import { clanStaff, clans } from '@/db/schema';
+import { clanStaff, hosts } from '@/db/schema';
 import { operatorDiscordId } from '@/lib/welcomeDm';
 import { and, eq } from 'drizzle-orm';
 import NewClanClient from './NewClanClient';
@@ -59,9 +59,9 @@ export default async function NewClanPage({ searchParams }: { searchParams: Prom
   if (session && createdParam) {
     // clan-scope: global -- the apex create flow; the caller's own owner seat on the clan they just made.
     const [own] = await db
-      .select({ slug: clans.slug })
-      .from(clans)
-      .innerJoin(clanStaff, and(eq(clanStaff.clanId, clans.id), eq(clanStaff.userId, session.userId), eq(clanStaff.role, 'owner')))
+      .select({ slug: hosts.slug })
+      .from(hosts)
+      .innerJoin(clanStaff, and(eq(clanStaff.clanId, hosts.id), eq(clanStaff.userId, session.userId), eq(clanStaff.role, 'owner')))
       .where(slugIn(createdParam, 'clan')) // this page only makes clans
       .limit(1);
     created = own?.slug ?? null;

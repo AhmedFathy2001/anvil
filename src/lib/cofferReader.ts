@@ -1,7 +1,7 @@
 import { and, eq, gte } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accountGameClans, clanMemberships, clans, gameClans } from '@/db/schema';
+import { accountGameClans, clanMemberships, gameClans, clans } from '@/db/schema';
 import { GAME_CLAN_STALE_DAYS, gameClanKey } from '@/lib/gameClanReport';
 
 // WHOSE COFFER DID THIS PLUGIN JUST READ?

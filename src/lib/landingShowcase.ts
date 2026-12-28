@@ -8,7 +8,7 @@
 import { and, desc, eq, gt, inArray, isNull, isNotNull, lte, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clans, completions, eventParticipants, events, players, settings, teams, tiles } from '@/db/schema';
+import { accounts, hosts, completions, eventParticipants, events, players, settings, teams, tiles } from '@/db/schema';
 import { listedClanWhere, showcaseJoinOn } from '@/lib/clanListing';
 import { notPractice } from '@/lib/practiceScope';
 import { parseEventRules, visibleTiles } from '@/lib/eventRules';
@@ -59,9 +59,9 @@ async function loadShowcase(nowMs: number): Promise<ShowcaseSet> {
   // clan-scope: global -- the platform landing reads public boards of LISTED clans only; every consent
   // (listed clan, readable board, not practice, no private link) is in the WHERE or in showcaseEligible.
   const rows = await db
-    .select({ event: events, clanSlug: clans.slug, clanKind: clans.kind, clanName: clans.name, clanLogoUrl: clans.logoUrl })
+    .select({ event: events, clanSlug: hosts.slug, clanKind: hosts.kind, clanName: hosts.name, clanLogoUrl: hosts.logoUrl })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .leftJoin(settings, showcaseJoinOn())
     .where(
       and(
@@ -69,7 +69,7 @@ async function loadShowcase(nowMs: number): Promise<ShowcaseSet> {
         notPractice(),
         inArray(events.visibility, ['public', 'clan']),
         isNull(events.inviteToken),
-        inArray(clans.kind, ['clan', 'creator']),
+        inArray(hosts.kind, ['clan', 'creator']),
         isNotNull(events.startDate),
         lte(events.startDate, nowIso),
         or(isNull(events.endDate), gt(events.endDate, since)),

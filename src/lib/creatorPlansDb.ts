@@ -4,7 +4,7 @@ import { notPractice } from '@/lib/practiceScope';
 import { and, count, eq, inArray, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, eventSignups, events } from '@/db/schema';
+import { hosts, eventSignups, events } from '@/db/schema';
 import {
   ON_BOARD_STATUSES,
   datesRoomVerdict,
@@ -77,7 +77,7 @@ export async function eventPlayerCount(eventId: number, tx: Executor = db): Prom
  */
 export async function creatorPlanOfClan(clanId: number): Promise<string | null> {
   // clan-scope: this clan -- the host's own kind and plan.
-  const row = await withPlanInForce(clanId, await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true, plan: true } }));
+  const row = await withPlanInForce(clanId, await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true, plan: true } }));
   return row && isCreatorSpace(row) ? row.plan : null;
 }
 
@@ -93,7 +93,7 @@ export async function streamPlanOfEvent(eventId: number): Promise<string | null>
   const ev = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { clanId: true, openToViewers: true } });
   if (!ev) return null;
   // clan-scope: this clan -- the event's own host.
-  const host = await withPlanInForce(ev.clanId, await db.query.clans.findFirst({ where: eq(clans.id, ev.clanId), columns: { kind: true, plan: true, streaming: true } }));
+  const host = await withPlanInForce(ev.clanId, await db.query.hosts.findFirst({ where: eq(hosts.id, ev.clanId), columns: { kind: true, plan: true, streaming: true } }));
   // A Streaming clan's clan tier, read as the creator tier it equals (lib/creatorPlans streamPlanId).
   return host && streamedEvent(host, ev) ? streamPlanId(host) : null;
 }
@@ -106,7 +106,7 @@ export async function streamPlanOfEvent(eventId: number): Promise<string | null>
  */
 export async function hostEventSeats(clanId: number, tx: Executor = db): Promise<HostEventSeats[]> {
   // clan-scope: this clan -- the host's own kind, to know which of its events are capped.
-  const [host] = await tx.select({ kind: clans.kind, streaming: clans.streaming }).from(clans).where(eq(clans.id, clanId));
+  const [host] = await tx.select({ kind: hosts.kind, streaming: hosts.streaming }).from(hosts).where(eq(hosts.id, clanId));
   if (!host) return [];
   // clan-scope: this clan -- the host's own events, with how many are on each board.
   const rows = await tx

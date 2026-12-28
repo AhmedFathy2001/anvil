@@ -3,12 +3,13 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { clanGrant } from '@/lib/clanGrants';
 import { requireClanFromRequest } from '@/lib/clanContext';
 import { rateLimitByKey } from '@/lib/rate-limit';
 import { OWNER_RENEWING_MESSAGE, renewingClanPlan } from '@/lib/clanPlanRenewal';
+import { findHost } from '@/lib/hostRow';
 
 /**
  * Delete a clan, and everything that belongs to it.
@@ -62,7 +63,7 @@ export async function POST(request: Request) {
   }
 
   // A plan still renewing would keep charging the owner after the clan is gone: they cancel first.
-  const billing = await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { plan: true, gumroadSubscriptionId: true, cancelAtPeriodEnd: true } });
+  const billing = await db.query.hosts.findFirst({ where: eq(hosts.id, clan.id), columns: { plan: true, gumroadSubscriptionId: true, cancelAtPeriodEnd: true } });
   if (billing && renewingClanPlan(billing)) {
     return NextResponse.json({ error: OWNER_RENEWING_MESSAGE, renewing: true }, { status: 409 });
   }
@@ -74,9 +75,9 @@ export async function POST(request: Request) {
   );
 
   // Its trial rows go with it; the platform log keeps that this in-game name used one (lib/planTrials).
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { id: true, kind: true, inGameName: true, ingameNameVerifiedAt: true } });
+  const row = await findHost(eq(hosts.id, clan.id));
   if (row) await rememberTrialBeforeDelete(db, row);
-  await db.delete(clans).where(eq(clans.id, clan.id));
+  await db.delete(hosts).where(eq(hosts.id, clan.id));
 
   // The caller is standing on a host that no longer resolves, so it has to be told where to go.
   return NextResponse.json({ ok: true, redirect: '/' });

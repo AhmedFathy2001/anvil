@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { eventPageMetadata } from '@/lib/eventPageMetadata';
 import { redirect } from 'next/navigation';
 import { db } from '@/db';
-import { clans, events, teamInvites, teams } from '@/db/schema';
+import { hosts, events, teamInvites, teams } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { verifyUser } from '@/lib/auth';
 import { signupWindowState } from '@/lib/signup';
@@ -64,7 +64,7 @@ export default async function JoinPage({
       : event?.clanId;
   const host = homeClanId != null
     // clan-scope: global -- the event was already resolved by the token above; this only names the clan whose address it is played from.
-    ? await db.query.clans.findFirst({ where: eq(clans.id, homeClanId), columns: { slug: true } })
+    ? await db.query.hosts.findFirst({ where: eq(hosts.id, homeClanId), columns: { slug: true } })
     : null;
   const href = (path: string) => clanHrefFor(host?.slug, path);
 

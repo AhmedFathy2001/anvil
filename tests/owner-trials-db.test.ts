@@ -17,7 +17,7 @@ async function seed() {
   const { db, schema: s } = await loadDb();
   const [owner] = await db.insert(s.users).values({ displayName: 'Owner', discordId: 'o', isOwner: true, platformRole: 'root' } as never).returning();
   const [u] = await db.insert(s.users).values({ displayName: 'Buyer Bob', discordId: 'bob' }).returning();
-  const [clan] = await db.insert(s.clans).values({ slug: 'c1', name: 'Trial Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'c1', name: 'Trial Clan' }).returning();
   return { db, s, owner, u, clan };
 }
 
@@ -107,7 +107,7 @@ test('boost trial: lifts the clan while running, falls away at expiry, never ove
 async function seed3() {
   const { db, schema: s } = await loadDb();
   const [owner] = await db.insert(s.users).values({ displayName: 'Owner3', discordId: 'o3', platformRole: 'root' } as never).returning();
-  const [clan] = await db.insert(s.clans).values({ slug: 'c3', name: 'Boost Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'c3', name: 'Boost Clan' }).returning();
   return { db, s, owner, clan };
 }
 

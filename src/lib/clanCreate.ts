@@ -18,7 +18,7 @@ import { startAutoTrial } from '@/lib/planTrials';
 import { and, count, eq, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanStaff, clans, retiredClanSlugs } from '@/db/schema';
+import { clanAuditLog, clanStaff, hosts, retiredClanSlugs, clans } from '@/db/schema';
 import { PLANS } from '@/lib/plans';
 import { CREATOR_PLANS } from '@/lib/creatorCatalog';
 import { newCheckoutRef } from '@/lib/billing';
@@ -35,6 +35,7 @@ import {
   slugRuleFailure,
   type AvailabilityResult,
 } from '@/lib/clanNames';
+import { findHost } from '@/lib/hostRow';
 
 export { availabilityMessage } from '@/lib/clanNames';
 export type { AvailabilityResult } from '@/lib/clanNames';
@@ -54,12 +55,10 @@ export async function checkSlug(
   const ruleFailure = slugRuleFailure(s);
   if (ruleFailure) return ruleFailure;
 
-  const inNamespace = kind === 'creator' ? eq(clans.kind, 'creator') : ne(clans.kind, 'creator');
-  const existing = await db.query.clans.findFirst({
-    where: exceptClanId
-      ? and(eq(clans.slug, s), inNamespace, ne(clans.id, exceptClanId))
-      : and(eq(clans.slug, s), inNamespace),
-  });
+  const inNamespace = kind === 'creator' ? eq(hosts.kind, 'creator') : ne(hosts.kind, 'creator');
+  const existing = await findHost(exceptClanId
+      ? and(eq(hosts.slug, s), inNamespace, ne(hosts.id, exceptClanId))
+      : and(eq(hosts.slug, s), inNamespace));
   // No "reclaimable reservation" case any more: there are no unpaid placeholder rows to reclaim,
   // because a clan is never created pending a payment. A slug that exists is taken.
   if (existing) return { ok: false, reason: 'taken' };
@@ -112,11 +111,9 @@ export async function checkDomain(domain: string, exceptClanId?: number): Promis
   const ruleFailure = domainRuleFailure(d);
   if (ruleFailure) return ruleFailure;
 
-  const existing = await db.query.clans.findFirst({
-    where: exceptClanId
-      ? and(eq(clans.customDomain, d), ne(clans.id, exceptClanId))
-      : eq(clans.customDomain, d),
-  });
+  const existing = await findHost(exceptClanId
+      ? and(eq(hosts.customDomain, d), ne(hosts.id, exceptClanId))
+      : eq(hosts.customDomain, d));
   return existing ? { ok: false, reason: 'taken' } : { ok: true };
 }
 
@@ -162,7 +159,7 @@ async function adoptEnvDiscordIfFirstClan(clanId: number): Promise<void> {
   const invite = process.env.DISCORD_INVITE_URL?.trim();
   if (!guild && !invite) return;
 
-  const total = await db.select({ n: count() }).from(clans).then((r) => r[0]?.n ?? 0);
+  const total = await db.select({ n: count() }).from(hosts).then((r) => r[0]?.n ?? 0);
   if (total !== 1) return;
 
   if (guild) await setSetting(clanId, 'discord_guild_id', guild);
@@ -196,11 +193,10 @@ export async function createClan(input: CreateClanInput): Promise<CreateClanResu
   try {
     const created = await db.transaction(async (tx) => {
       const [clan] = await tx
-        .insert(clans)
+        .insert(hosts)
         .values({
           slug,
           name,
-          inGameName,
           contactEmail: input.contactEmail?.trim().toLowerCase() || null,
           // Free and active from the first moment. Nothing to pay for, nothing to wait for.
           plan: 'free',
@@ -208,18 +204,20 @@ export async function createClan(input: CreateClanInput): Promise<CreateClanResu
           status: 'active',
           ...(listing
             ? {
-                recruiting: true,
                 tagline: listing.tagline,
                 description: listing.description,
                 focus: listing.focus,
-                welcomeTypes: listing.welcomeTypes,
-                requirements: listing.requirements,
               }
             : {}),
           // The stable token that ties this clan to any future Gumroad checkout (lib/billing).
           gumroadRef: newCheckoutRef(),
         })
         .returning();
+      // Its clan half was made with it (drizzle/0406); this fills it in.
+      await tx
+        .update(clans)
+        .set({ inGameName, ...(listing ? { recruiting: true, welcomeTypes: listing.welcomeTypes, requirements: listing.requirements } : {}) })
+        .where(eq(clans.id, clan.id));
 
       await tx.insert(clanStaff).values({
         clanId: clan.id,
@@ -237,7 +235,7 @@ export async function createClan(input: CreateClanInput): Promise<CreateClanResu
 
       // Every new clan starts Anvil's own trial of the top tier, no card (lib/planTrials). The clan
       // row itself stays on free: the trial is a separate, dated entitlement.
-      await startAutoTrial(tx, clan, input.ownerUserId);
+      await startAutoTrial(tx, { ...clan, inGameName }, input.ownerUserId);
 
       return { ok: true as const, clanId: clan.id, slug };
     });
@@ -276,18 +274,18 @@ export async function ownedCreatorSpaceCount(userId: number): Promise<number> {
   const [row] = await db
     .select({ n: count() })
     .from(clanStaff)
-    .innerJoin(clans, eq(clans.id, clanStaff.clanId))
-    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), eq(clans.kind, 'creator')));
+    .innerJoin(hosts, eq(hosts.id, clanStaff.clanId))
+    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), eq(hosts.kind, 'creator')));
   return row?.n ?? 0;
 }
 
 /** The creator space this person owns, if any — for "you already have one, here it is". */
 export async function ownedCreatorSpace(userId: number): Promise<{ id: number; slug: string; name: string } | null> {
   const [row] = await db
-    .select({ id: clans.id, slug: clans.slug, name: clans.name })
+    .select({ id: hosts.id, slug: hosts.slug, name: hosts.name })
     .from(clanStaff)
-    .innerJoin(clans, eq(clans.id, clanStaff.clanId))
-    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), eq(clans.kind, 'creator')))
+    .innerJoin(hosts, eq(hosts.id, clanStaff.clanId))
+    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), eq(hosts.kind, 'creator')))
     .limit(1);
   return row ?? null;
 }
@@ -342,17 +340,16 @@ export async function createCreatorSpace(input: CreateCreatorSpaceInput): Promis
       const [owned] = await tx
         .select({ n: count() })
         .from(clanStaff)
-        .innerJoin(clans, eq(clans.id, clanStaff.clanId))
-        .where(and(eq(clanStaff.userId, input.ownerUserId), eq(clanStaff.role, 'owner'), eq(clans.kind, 'creator')));
+        .innerJoin(hosts, eq(hosts.id, clanStaff.clanId))
+        .where(and(eq(clanStaff.userId, input.ownerUserId), eq(clanStaff.role, 'owner'), eq(hosts.kind, 'creator')));
       if (!input.prepared && (owned?.n ?? 0) >= MAX_CREATOR_SPACES) return { ok: false as const, error: 'You already have a creator space.' };
 
       const [clan] = await tx
-        .insert(clans)
+        .insert(hosts)
         .values({
           slug,
           name,
           kind: 'creator',
-          inGameName: null,
           // The creator catalogue's own free tier (lib/creatorCatalog), never the clan one.
           plan: CREATOR_PLANS.creator_free.id,
           memberCap: CREATOR_PLANS.creator_free.memberCap,
@@ -373,7 +370,7 @@ export async function createCreatorSpace(input: CreateCreatorSpaceInput): Promis
       });
 
       // The space's own automatic trial of the top creator tier (lib/planTrials).
-      await startAutoTrial(tx, clan, input.ownerUserId);
+      await startAutoTrial(tx, { ...clan, inGameName: null }, input.ownerUserId);
 
       return { ok: true as const, clanId: clan.id, slug };
     });

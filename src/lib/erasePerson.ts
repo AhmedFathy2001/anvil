@@ -36,36 +36,7 @@
 import { and, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL, notInArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import {
-  accountMedia,
-  accounts,
-  bannedDiscordIds,
-  billingLedger,
-  clanAuditLog,
-  clanBans,
-  clanMemberships,
-  clanStaff,
-  clans,
-  eventDiscordMembers,
-  clanPollVotes,
-  eventParticipants,
-  eventSignups,
-  h2hPrefs,
-  players,
-  profileMedia,
-  proofUploads,
-  huntDrops,
-  streamHighlights,
-  supporterSubscriptions,
-  unmatchedPurchases,
-  users,
-  clips,
-  clipRenders,
-  clipReplays,
-  replayProblemReports,
-  replaySessionChunks,
-  replaySessions,
-} from '@/db/schema';
+import { accountMedia, accounts, bannedDiscordIds, billingLedger, clanAuditLog, clanBans, clanMemberships, clanStaff, hosts, eventDiscordMembers, clanPollVotes, eventParticipants, eventSignups, h2hPrefs, players, profileMedia, proofUploads, huntDrops, streamHighlights, supporterSubscriptions, unmatchedPurchases, users, clips, clipRenders, clipReplays, replayProblemReports, replaySessionChunks, replaySessions, friendsHosts } from '@/db/schema';
 import { storedDiscordLink } from '@/lib/discordRoleSafety';
 import { log } from '@/lib/logger';
 import {
@@ -121,10 +92,10 @@ export async function eraseFactsFor(userId: number, reader: Reader = db): Promis
   // clan-scope: global -- the subject is one PERSON's owner seats, in every clan and space. The
   // hidden friends host is not a clan anybody else belongs to and goes ownerless instead.
   const owned = await reader
-    .select({ id: clans.id, slug: clans.slug, name: clans.name, kind: clans.kind })
+    .select({ id: hosts.id, slug: hosts.slug, name: hosts.name, kind: hosts.kind })
     .from(clanStaff)
-    .innerJoin(clans, eq(clans.id, clanStaff.clanId))
-    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), notInArray(clans.kind, ['friends', 'goals'])));
+    .innerJoin(hosts, eq(hosts.id, clanStaff.clanId))
+    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), notInArray(hosts.kind, ['friends', 'goals'])));
   const supporterRows = await reader
     .select({ status: supporterSubscriptions.status, gumroadSubscriptionId: supporterSubscriptions.gumroadSubscriptionId })
     .from(supporterSubscriptions)
@@ -279,10 +250,8 @@ async function erasePersonWith(tx: Tx, userId: number, storedImages: string[], c
 
   // ── Their private friends host: nobody's now, and no longer named after them ──────────────────
   // clan-scope: this clan -- the person's own hidden host, by its owner column.
-  await tx
-    .update(clans)
-    .set({ friendsOwnerUserId: null, name: OWNERLESS_FRIENDS_HOST_NAME })
-    .where(and(eq(clans.friendsOwnerUserId, userId), eq(clans.kind, 'friends')));
+  const ownerless = await tx.update(friendsHosts).set({ ownerUserId: null }).where(eq(friendsHosts.ownerUserId, userId)).returning({ id: friendsHosts.hostId });
+  for (const h of ownerless) await tx.update(hosts).set({ name: OWNERLESS_FRIENDS_HOST_NAME }).where(eq(hosts.id, h.id));
 
   // ── Named steps that must run before the generic ones or the final delete ─────────────────────
   // Proof uploads. One a clan's event uses stays, without the uploader. One nothing uses is deleted.

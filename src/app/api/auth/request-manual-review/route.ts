@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@/db';
 import { currentClan } from '@/lib/clanContext';
 import { claimAccountForPerson, claimBlockedBy } from '@/lib/accountClaim';
-import { accounts, clanAuditLog, clanMemberships, clanRoster, clans } from '@/db/schema';
+import { accounts, clanAuditLog, clanMemberships, clanRoster, hosts } from '@/db/schema';
 import { findRosterSeat } from '@/lib/roster';
 import { and, eq, isNull } from 'drizzle-orm';
 import { normalizeRsn, verifyUser } from '@/lib/auth';
@@ -13,6 +13,7 @@ import { mayAddressClan } from '@/lib/clanAddress';
 import { staffOfClan } from '@/lib/eventAccess';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { rosterClanSeat } from '@/lib/seatScope';
+import { findHost } from '@/lib/hostRow';
 
 const MAX_NOTE_LEN = 500;
 /** Open (unvouched) manual requests one person may hold at once: one. */
@@ -70,9 +71,7 @@ export async function POST(request: Request) {
   if (!clan && typeof body.clan === 'string') {
     const m = /^\/([cs])\/([a-z0-9-]{2,32})$/.exec(body.clan);
     if (m) {
-      clan = (await db.query.clans.findFirst({
-        where: and(eq(clans.slug, m[2]), eq(clans.kind, m[1] === 's' ? 'creator' : 'clan')),
-      })) ?? null;
+      clan = (await findHost(and(eq(hosts.slug, m[2]), eq(hosts.kind, m[1] === 's' ? 'creator' : 'clan')))) ?? null;
     }
   }
   // The clan must be one this person may address, however the request named it (the body, or the

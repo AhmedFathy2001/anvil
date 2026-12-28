@@ -34,12 +34,12 @@ before(async () => {
   ({ buildSchedule } = await import('../src/lib/pluginConfig.ts'));
 
   const [open, shy] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'open', name: 'Open Clan', visibility: 'public' },
       { slug: 'shy', name: 'Shy Clan', visibility: 'private' },
     ])
-    .returning({ id: s.clans.id });
+    .returning({ id: s.hosts.id });
   openClan = open!.id;
   shyClan = shy!.id;
 

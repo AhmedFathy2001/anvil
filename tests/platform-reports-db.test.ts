@@ -61,7 +61,7 @@ before(async () => {
   streamerPerson = await person('Streamer Person', { linkAccountsPublicly: true });
 
   const [c] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({
       slug: 'shady',
       name: 'Shady Clan',
@@ -73,7 +73,7 @@ before(async () => {
     })
     .returning();
   clanId = c.id;
-  const [sp] = await db.insert(s.clans).values({ slug: 'streamer', name: 'Streamer', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
+  const [sp] = await db.insert(s.hosts).values({ slug: 'streamer', name: 'Streamer', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
   spaceId = sp.id;
   const panel = await P.createPanel({ id: sp.id, slug: sp.slug }, { title: 'Discord', body: 'Come say hi', linkUrl: null, imageUrl: null });
   assert.ok(panel.ok);
@@ -159,7 +159,7 @@ test('the snapshot is sanitized: no markup, no invisible characters, only http(s
   assert.ok(!row.snapshot.includes('javascript:'));
   assert.match(row.snapshot, /Banner: https:\/\/media\.test\/c\/shady\/banner\.webp/);
   // A later edit cannot erase what was reported.
-  await db.update(s.clans).set({ name: 'Innocent Clan' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ name: 'Innocent Clan' }).where(eq(s.hosts.id, clanId));
   assert.match((await R.listReports({ status: 'open', type: 'clan' }))[0].snapshot, /Shady Clan/);
 });
 
@@ -227,21 +227,21 @@ test('staff: hide a clan from directories — the existing platform hide — clo
     assert.equal(r.value.clanHiddenChanged, true);
     assert.equal(r.value.what, 'clan_unlisted');
   }
-  const c = await db.query.clans.findFirst({ where: eq(s.clans.id, clanId) });
+  const c = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clanId) });
   assert.equal(c?.platformHidden, true);
   assert.equal((await R.listReports({ status: 'open', type: 'clan' })).length, 0);
   // Nothing else about the clan changed: still active, still public.
   assert.equal(c?.status, 'active');
   assert.equal(c?.visibility, 'public');
-  await db.update(s.clans).set({ platformHidden: false }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ platformHidden: false }).where(eq(s.hosts.id, clanId));
 });
 
 test('staff: an event report unlists its host clan', async () => {
   const [ev] = await R.listReports({ status: 'open', type: 'event' });
   const r = await R.actOnReport(ev.id, { op: 'act', action: 'unlist' }, staffer.userId);
   assert.ok(r.ok && r.value.clanId === clanId);
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, clanId) }))?.platformHidden, true);
-  await db.update(s.clans).set({ platformHidden: false }).where(eq(s.clans.id, clanId));
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, clanId) }))?.platformHidden, true);
+  await db.update(s.hosts).set({ platformHidden: false }).where(eq(s.hosts.id, clanId));
 });
 
 test('staff: hide a highlight — it never renders again, cannot be reported again, and can be shown again', async () => {
@@ -275,12 +275,12 @@ test('staff: a creator panel and a creator page through the same queue', async (
   await file(viewer2, 'space', spaceId);
   const [sr2] = await R.listReports({ status: 'open', type: 'space' });
   assert.equal((await R.actOnReport(sr2.id, { op: 'act', action: 'unlist' }, staffer.userId)).ok, true);
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, spaceId) }))?.platformHidden, true);
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, spaceId) }))?.platformHidden, true);
   // The creator page's own queue view still sees its reports, and none of the others.
   const promo = await P.listPromoReports('all');
   assert.ok(promo.length >= 3);
   assert.ok(promo.every((r) => r.space.id === spaceId));
-  await db.update(s.clans).set({ platformHidden: false }).where(eq(s.clans.id, spaceId));
+  await db.update(s.hosts).set({ platformHidden: false }).where(eq(s.hosts.id, spaceId));
 });
 
 test('a report on another kind never closes a creator page report on the same clan id', async () => {
@@ -302,14 +302,14 @@ test('no existence oracle: what the reporter may not see answers exactly like a 
   for (const t of ['space', 'creator_panel', 'event', 'character', 'person', 'highlight']) await sameAsMissing(t, 987_654);
 
   // A members-only clan.
-  const [priv] = await db.insert(s.clans).values({ slug: 'secret', name: 'Secret Clan', visibility: 'members' }).returning();
+  const [priv] = await db.insert(s.hosts).values({ slug: 'secret', name: 'Secret Clan', visibility: 'members' }).returning();
   await sameAsMissing('clan', priv.id);
   // A public clan the platform hid.
-  const [hid] = await db.insert(s.clans).values({ slug: 'unlisted', name: 'Unlisted', visibility: 'public', platformHidden: true }).returning();
+  const [hid] = await db.insert(s.hosts).values({ slug: 'unlisted', name: 'Unlisted', visibility: 'public', platformHidden: true }).returning();
   await sameAsMissing('clan', hid.id);
   // A creator space the platform hid: its page and its panel.
   const [sp] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'hiddenspace', name: 'Hidden Space', kind: 'creator', plan: 'creator_free', visibility: 'public', platformHidden: true })
     .returning();
   const pnl = await P.createPanel({ id: sp.id, slug: sp.slug }, { title: 'Hi', body: 'x', linkUrl: null, imageUrl: null });

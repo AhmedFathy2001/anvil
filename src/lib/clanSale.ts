@@ -12,7 +12,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { track } from '@/lib/analytics';
-import { clanAuditLog, clans } from '@/db/schema';
+import { clanAuditLog, hosts } from '@/db/schema';
 import { nextChargeDue, trialEndWithGumroad, TRIAL_DAYS, type GumroadEvent } from '@/lib/gumroad';
 import { logBilling } from '@/lib/billingLapse';
 import { runOnPaid } from '@/lib/clanTenure';
@@ -22,8 +22,9 @@ import { hadMembership, hadPlanTrial } from '@/lib/planTrials';
 import { payerForSale } from '@/lib/planPayers';
 import { MEMBERSHIP_OWNS_PLAN } from '@/lib/clanFundRules';
 import { tierRankOf, usedTrialHold } from '@/lib/planTrialRules';
+import { type HostRow, updateHost } from '@/lib/hostRow';
 
-type Clan = typeof clans.$inferSelect;
+type Clan = HostRow;
 
 /**
  * Was this clan's suspension billing's doing? The latest status-bearing entry in its log decides: a
@@ -189,9 +190,9 @@ export async function applyClanSale(
       return { received: true, note: ev.subscriptionId ? 'waits for first charge' : 'duplicate membership' };
     }
     await db
-      .update(clans)
+      .update(hosts)
       .set({ ...ids, trialEndsAt: hold.until, currentPeriodEnd: hold.until, cancelAtPeriodEnd: false })
-      .where(eq(clans.id, clan.id));
+      .where(eq(hosts.id, clan.id));
     // `plan` here is the TIER BOUGHT: the first charge reads it back (heldTierFor) rather than
     // working the tier out again from the charge notification.
     await logBilling(clan.id, 'billing_subscribed', { plan: plan.id, subscription: ev.subscriptionId, held: 'trial already used', had: why, trialKnown: hold.known }, notes);
@@ -208,9 +209,7 @@ export async function applyClanSale(
     await noteToCancel(clan.id, clan.gumroadSubscriptionId, clan.plan, { reason: 'superseded', cancelled: clan.cancelAtPeriodEnd, periodEndsAt: clan.currentPeriodEnd });
   }
   await resolveExtraBySubscription(ev.subscriptionId, 'applied');
-  await db
-    .update(clans)
-    .set({
+  await updateHost(clan.id, {
       plan: plan.id,
       memberCap: plan.memberCap,
       ...ids,
@@ -226,8 +225,7 @@ export async function applyClanSale(
       // Paying again lifts a suspension only when BILLING put it there (a refund or dispute).
       // A suspension staff applied is a judgement about the clan, and money does not overturn it.
       status: clan.status === 'suspended' && (await suspendedByBilling(clan.id)) ? 'active' : clan.status,
-    })
-    .where(eq(clans.id, clan.id));
+    });
   await logBilling(clan.id, 'billing_subscribed', { plan: plan.id, subscription: ev.subscriptionId }, notes);
   // Subscribed before its Anvil trial ran out: the unused days come back as a partial refund of this
   // sale (lib/trialRefund; off unless ANVIL_TRIAL_REFUND=on, when it only records what it would give).

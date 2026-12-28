@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { GOALS_KIND } from '@/lib/goalBoardRules';
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, eventParticipants, events, teams, users } from '@/db/schema';
+import { accounts, clanMemberships, hosts, eventParticipants, events, teams, users } from '@/db/schema';
 import { completionAt } from '@/lib/panelRows';
 import { normalizeRsn, pluginRsnHintOnly, pluginViewerRsn, resolvePluginClan, verifyPluginToken, verifyPluginTokenUser } from '@/lib/auth';
 import { boardChatSlow, boardChatTag, chatBlockOf, myChatNames, chatAccess, chatHistory, chatUnread, deleteChat, markChannelRead, mayRead, muteChat, pauseChat, sendChat, setOwnTeamChat, type ChatAccess, type ChatSeatPick, type ChatTarget, type SendResult } from '@/lib/eventChat';
@@ -76,9 +76,9 @@ async function addEverythingElse(request: Request, out: Scope[], userId: number)
   if (!accountIds.length) return;
   // clan-scope: global -- the clans this viewer's own characters are members of.
   const clanRowsMine = await db
-    .selectDistinct({ id: clans.id, slug: clans.slug, name: clans.name, bannerUrl: clans.bannerUrl, logoUrl: clans.logoUrl })
+    .selectDistinct({ id: hosts.id, slug: hosts.slug, name: hosts.name, bannerUrl: hosts.bannerUrl, logoUrl: hosts.logoUrl })
     .from(clanMemberships)
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .where(and(inArray(clanMemberships.accountId, accountIds), eq(clanMemberships.kind, 'member'), isNull(clanMemberships.leftAt)));
   const seen = new Map<string, boolean>();
   const visible = async (slug: string) => {
@@ -96,15 +96,15 @@ async function addEverythingElse(request: Request, out: Scope[], userId: number)
       startDate: events.startDate,
       endDate: events.endDate,
       forceEndedAt: events.forceEndedAt,
-      clanSlug: clans.slug,
-      clanStatus: clans.status,
-      clanKind: clans.kind,
+      clanSlug: hosts.slug,
+      clanStatus: hosts.status,
+      clanKind: hosts.kind,
       seatKind: clanMemberships.kind,
       seatEventId: clanMemberships.eventId,
     })
     .from(eventParticipants)
     .innerJoin(events, eq(events.id, eventParticipants.eventId))
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .leftJoin(clanMemberships, eq(clanMemberships.id, eventParticipants.clanMemberId))
     .where(inArray(eventParticipants.accountId, accountIds));
   const now = Date.now();
@@ -267,13 +267,13 @@ export function chatCharacter(request: Request): ChatSeatPick {
 /** A board's Feed & chat page on the website, at its host clan's address. */
 async function boardWebPath(eventId: number): Promise<string | null> {
   // clan-scope: global -- by the board id the viewer's chatAccess just admitted them to; only its host's slug.
-  const [row] = await db.select({ slug: clans.slug, kind: clans.kind }).from(events).innerJoin(clans, eq(clans.id, events.clanId)).where(eq(events.id, eventId)).limit(1);
+  const [row] = await db.select({ slug: hosts.slug, kind: hosts.kind }).from(events).innerJoin(hosts, eq(hosts.id, events.clanId)).where(eq(events.id, eventId)).limit(1);
   return row ? clanPathOf({ slug: encodeURIComponent(row.slug), kind: row.kind }, `/events/${eventId}/live`) : null;
 }
 
 async function clanFeedWebPath(clanId: number): Promise<string | null> {
   // clan-scope: this clan -- the scope the viewer is already looking at; only its slug and kind.
-  const [row] = await db.select({ slug: clans.slug, kind: clans.kind }).from(clans).where(eq(clans.id, clanId)).limit(1);
+  const [row] = await db.select({ slug: hosts.slug, kind: hosts.kind }).from(hosts).where(eq(hosts.id, clanId)).limit(1);
   return row && clanKindOf(row.kind) === 'clan' ? clanPathOf({ slug: encodeURIComponent(row.slug), kind: row.kind }, '/members?tab=lately') : null;
 }
 

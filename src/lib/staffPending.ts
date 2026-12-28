@@ -1,7 +1,7 @@
 import { count, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, errorEvents, feedback } from '@/db/schema';
+import { hosts, errorEvents, feedback } from '@/db/schema';
 import { billingStatus, subscriptionFacts } from '@/lib/clanBilling';
 import { openCharacterReportCount } from '@/lib/characterReports';
 import { pendingCount as pendingGuideProposals } from '@/lib/guideProposals';
@@ -42,14 +42,14 @@ async function billingNeedingALook(now: number): Promise<number> {
   // clan-scope: global -- the platform's own view of every clan's billing.
   const rows = await db
     .select({
-      plan: clans.plan,
-      trialEndsAt: clans.trialEndsAt,
-      currentPeriodEnd: clans.currentPeriodEnd,
-      cancelAtPeriodEnd: clans.cancelAtPeriodEnd,
-      gumroadSubscriptionId: clans.gumroadSubscriptionId,
+      plan: hosts.plan,
+      trialEndsAt: hosts.trialEndsAt,
+      currentPeriodEnd: hosts.currentPeriodEnd,
+      cancelAtPeriodEnd: hosts.cancelAtPeriodEnd,
+      gumroadSubscriptionId: hosts.gumroadSubscriptionId,
     })
-    .from(clans)
-    .where(eq(clans.status, 'active'));
+    .from(hosts)
+    .where(eq(hosts.status, 'active'));
   return rows.filter((r) => {
     const b = billingStatus({ ...r, ...subscriptionFacts(r.gumroadSubscriptionId, r.plan) }, now);
     return b.state === 'lapsed' || b.state === 'cancelling' || (b.state === 'trialing' && b.attention);

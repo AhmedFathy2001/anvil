@@ -17,6 +17,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts, hostRow } from './helpers/hosts.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
 import { clanHeaders } from './helpers/clanHeader.ts';
 
@@ -64,7 +65,7 @@ before(async () => {
   S = await import('../src/lib/labStats.ts');
   E = await import('../src/lib/eventScope.ts');
 
-  const [alpha] = await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha', inGameName: 'Alpha CC' }).returning();
+  const [alpha] = await addHosts({ slug: 'alpha', name: 'Alpha', inGameName: 'Alpha CC' });
 
   const [person] = await db.insert(s.players).values({ displayName: RSN }).returning();
   [{ id: userId }] = await db
@@ -171,9 +172,8 @@ test('a plugin submission credits the lab tile; a replay aimed at the real board
 });
 
 test('the lab clan is hidden and owned by the staffer who opened it', async () => {
-  const { db, schema: s } = await loadDb();
   const labId = await L.labClanId();
-  const [clan] = await db.select().from(s.clans).where((await import('drizzle-orm')).eq(s.clans.id, labId!));
+  const clan = await hostRow(labId!);
   assert.equal(clan.slug, L.LAB_CLAN_SLUG);
   assert.equal(clan.visibility, 'members', 'closed, which keeps it off every listing');
   assert.equal(clan.inGameName, null, 'no roster sync can ever land in it');
@@ -231,7 +231,7 @@ test('a real moment during a session lands on the real board and clan, and in th
   const stored = await db.select().from(s.moments);
   assert.equal(stored.length, 1, 'stored as a real moment');
   assert.equal(stored[0].eventId, realEvent, 'filed on the real board, not the lab board that wins the plugin pick');
-  const [alpha] = await db.select().from(s.clans).where(eq(s.clans.slug, 'alpha'));
+  const [alpha] = await db.select().from(s.hosts).where(eq(s.hosts.slug, 'alpha'));
   const [seat] = await db.select().from(s.clanMemberships).where(eq(s.clanMemberships.id, stored[0].clanMemberId));
   assert.equal(seat.clanId, alpha.id, "on the character's real clan seat");
   assert.equal((await db.select().from(s.moments).where(eq(s.moments.eventId, labEventId))).length, 0, 'nothing stamped with the lab board');
@@ -332,15 +332,15 @@ test('the lab clan is hidden by the platform, and a hidden clan drops off every 
   const { and, eq } = await import('drizzle-orm');
   const { listedClanWhere, showcaseJoinOn } = await import('../src/lib/clanListing.ts');
   const labId = (await L.labClanId())!;
-  const [lab] = await db.select().from(s.clans).where(eq(s.clans.id, labId));
+  const [lab] = await db.select().from(s.hosts).where(eq(s.hosts.id, labId));
   assert.equal(lab.platformHidden, true);
 
   const listed = async () =>
-    (await db.select({ slug: s.clans.slug }).from(s.clans).leftJoin(s.settings, showcaseJoinOn()).where(listedClanWhere())).map((r) => r.slug);
+    (await db.select({ slug: s.hosts.slug }).from(s.hosts).leftJoin(s.settings, showcaseJoinOn()).where(listedClanWhere())).map((r) => r.slug);
   assert.deepEqual(await listed(), ['alpha'], 'a public clan is listed, the lab is not');
-  await db.update(s.clans).set({ platformHidden: true }).where(eq(s.clans.slug, 'alpha'));
+  await db.update(s.hosts).set({ platformHidden: true }).where(eq(s.hosts.slug, 'alpha'));
   assert.deepEqual(await listed(), [], 'hidden by the platform outranks the clan being public');
-  await db.update(s.clans).set({ platformHidden: false }).where(and(eq(s.clans.slug, 'alpha')));
+  await db.update(s.hosts).set({ platformHidden: false }).where(and(eq(s.hosts.slug, 'alpha')));
 });
 
 test('"Test in lab" copies a real tile whole onto a one-tile session on the main character', async () => {

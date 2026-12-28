@@ -69,7 +69,7 @@ before(async () => {
     if (p.k === 'feed' && p.m?.kind === 'reveal') heard.push(p);
   });
   await listener.query('LISTEN anvil_push');
-  const [clan] = await db.insert(s.clans).values({ slug: 'lab', name: 'Lab' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'lab', name: 'Lab' }).returning();
   clanId = clan.id;
   ada = await person('Ada');
   bo = await person('Bo');

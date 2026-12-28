@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans, events, users } from '@/db/schema';
+import { clanAuditLog, hosts, events, users } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { clanPathOf } from '@/lib/clanScopedPaths';
 import { acceptStaffInvite } from '@/lib/eventStaffInvites';
@@ -43,7 +43,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
     })
     .catch(() => {});
   // clan-scope: global -- the event above names its own clan; this is only that clan's address.
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { slug: true, kind: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { slug: true, kind: true } });
   const page = `/admin/events/${event.id}/${out.role === 'treasurer' ? 'payouts' : 'tiles'}`;
   return NextResponse.json({ ok: true, href: clan ? clanPathOf(clan, page) : '/' });
 }

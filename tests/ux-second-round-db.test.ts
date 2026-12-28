@@ -24,7 +24,7 @@ const made = {} as { event: number; team: number; login: number; person: number;
 before(async () => {
   await resetDatabase(DB);
   ({ db, schema: s, pool } = await loadDb());
-  clanId = (await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning())[0].id;
+  clanId = (await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning())[0].id;
   // Logins with nobody behind them, so a person's id and their login's id drift apart as they do live.
   made.strangers = (await db.insert(s.users).values([1, 2, 3, 4, 5].map((n) => ({ displayName: `Stranger ${n}`, discordId: `x-${n}` }))).returning()).map((u) => u.id);
   const [event] = await db.insert(s.events).values({ clanId, name: 'Board', boardSize: 3, startDate: day(-5), endDate: day(-1), tilesRevealed: 1 }).returning();
@@ -102,7 +102,7 @@ test('run it again copies a finished competition, later and without repeating', 
 
 test('inviting a clan to co-host tells its owner and admins, naming the event and the host', async () => {
   const { inviteCoHost } = await import('../src/lib/coHost.ts');
-  const [guest] = await db.insert(s.clans).values({ slug: 'bravo', name: 'Bravo', status: 'active' }).returning();
+  const [guest] = await db.insert(s.hosts).values({ slug: 'bravo', name: 'Bravo', status: 'active' }).returning();
   const [owner, mod] = await db.insert(s.users).values([{ displayName: 'Boss', discordId: 'b-1' }, { displayName: 'Mod', discordId: 'b-2' }]).returning();
   await db.insert(s.clanStaff).values([{ clanId: guest.id, userId: owner.id, role: 'owner' }, { clanId: guest.id, userId: mod.id, role: 'moderator' }]);
   await inviteCoHost(made.event, guest.id, null);

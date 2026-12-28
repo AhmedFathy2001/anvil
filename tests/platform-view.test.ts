@@ -16,9 +16,9 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { setHost } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('platform-view');
 
@@ -37,7 +37,7 @@ before(async () => {
   // `having count(distinct clan_id) > 1` means a single-clan fixture would return [] and pass on
   // SQL that never ran a row.
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'one', name: 'Clan One' },
       { slug: 'two', name: 'Clan Two' },
@@ -132,7 +132,7 @@ test('personDetail runs', async () => {
 
 test('a person is listed once per CLAN, not once per seat', async () => {
   const { db, schema: sc } = await loadDb();
-  const clanIds = await db.select({ id: sc.clans.id }).from(sc.clans).orderBy(sc.clans.id);
+  const clanIds = await db.select({ id: sc.hosts.id }).from(sc.hosts).orderBy(sc.hosts.id);
 
   // A THIRD character, seated in the same clan as the first. This is the shape that broke the page:
   // a seat is (account × clan), so three characters in one clan is three seats — and they rendered
@@ -161,7 +161,7 @@ test('a person is listed once per CLAN, not once per seat', async () => {
 test('a clan they run WITHOUT a seat still appears', async () => {
   const { db, schema: sc } = await loadDb();
   const [elsewhere] = await db
-    .insert(sc.clans)
+    .insert(sc.hosts)
     .values({ slug: 'granted', name: 'Granted Clan' })
     .returning();
   const [login] = await db.select({ id: sc.users.id }).from(sc.users).limit(1);
@@ -181,7 +181,7 @@ test('personDetail on a missing id is null, not a crash', async () => {
 test('platformActions runs, and finds the entries no clan page can show', async () => {
   const { db, schema: sc } = await loadDb();
 
-  const [clan] = await db.select({ id: sc.clans.id }).from(sc.clans).limit(1);
+  const [clan] = await db.select({ id: sc.hosts.id }).from(sc.hosts).limit(1);
 
   await db.insert(sc.clanAuditLog).values([
     // Belongs to NO clan — invisible on every clan's own history, so this page is its only home.
@@ -219,24 +219,21 @@ test('platformActions runs, and finds the entries no clan page can show', async 
 
 test('no collision when every clan claims a different name', async () => {
   const { db, schema: sc } = await loadDb();
-  const all = await db.select({ id: sc.clans.id }).from(sc.clans).orderBy(sc.clans.id);
-  await db.update(sc.clans).set({ inGameName: 'Alone A' }).where(eq(sc.clans.id, all[0].id));
-  await db.update(sc.clans).set({ inGameName: 'Alone B' }).where(eq(sc.clans.id, all[1].id));
+  const all = await db.select({ id: sc.hosts.id }).from(sc.hosts).orderBy(sc.hosts.id);
+  await setHost(all[0].id, { inGameName: 'Alone A' });
+  await setHost(all[1].id, { inGameName: 'Alone B' });
 
   assert.deepEqual(await V.nameCollisions(), []);
 });
 
 test('two clans on one name is a dispute, matched case-insensitively', async () => {
   const { db, schema: sc } = await loadDb();
-  const all = await db.select({ id: sc.clans.id }).from(sc.clans).orderBy(sc.clans.id);
+  const all = await db.select({ id: sc.hosts.id }).from(sc.hosts).orderBy(sc.hosts.id);
 
   // The holder, and an impersonator differing only in case — which is exactly the case a
   // case-sensitive grouping would show as two tidy unrelated rows.
-  await db
-    .update(sc.clans)
-    .set({ inGameName: 'The AFK Spot', ingameNameVerifiedAt: new Date().toISOString() })
-    .where(eq(sc.clans.id, all[0].id));
-  await db.update(sc.clans).set({ inGameName: 'the afk spot' }).where(eq(sc.clans.id, all[1].id));
+  await setHost(all[0].id, { inGameName: 'The AFK Spot', ingameNameVerifiedAt: new Date().toISOString() });
+  await setHost(all[1].id, { inGameName: 'the afk spot' });
 
   const collisions = await V.nameCollisions();
   assert.equal(collisions.length, 1);
@@ -248,7 +245,7 @@ test('two clans on one name is a dispute, matched case-insensitively', async () 
 
 test('refused claims are counted against the clan that made them', async () => {
   const { db, schema: sc } = await loadDb();
-  const all = await db.select({ id: sc.clans.id }).from(sc.clans).orderBy(sc.clans.id);
+  const all = await db.select({ id: sc.hosts.id }).from(sc.hosts).orderBy(sc.hosts.id);
 
   await db.insert(sc.clanAuditLog).values([
     { clanId: all[1].id, eventType: 'ingame_name_claim_refused', newValue: '{}' },
@@ -277,14 +274,11 @@ test('a squat is visible even though the victim holds no name', async () => {
   // Which is precisely the shape a squatter produces: claim first, let the real clan be refused, and
   // the only trace is an audit row that until now nothing read.
   const { db, schema: sc } = await loadDb();
-  const all = await db.select({ id: sc.clans.id, slug: sc.clans.slug }).from(sc.clans).orderBy(sc.clans.id);
+  const all = await db.select({ id: sc.hosts.id, slug: sc.hosts.slug }).from(sc.hosts).orderBy(sc.hosts.id);
   const squatter = all[0];
   const victim = all[1];
 
-  await db
-    .update(sc.clans)
-    .set({ inGameName: 'The AFK Spot', ingameNameVerifiedAt: new Date().toISOString() })
-    .where(eq(sc.clans.id, squatter.id));
+  await setHost(squatter.id, { inGameName: 'The AFK Spot', ingameNameVerifiedAt: new Date().toISOString() });
   // The victim's claim was refused, so their column stays null — only the audit row exists.
   await db.insert(sc.clanAuditLog).values({
     clanId: victim.id,

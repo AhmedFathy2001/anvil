@@ -50,7 +50,7 @@ async function main() {
   const ownerless = (
     await pool.query(
       `SELECT c.id, c.slug, c.name
-         FROM clans c
+         FROM hosts c
         WHERE NOT EXISTS (
                 SELECT 1 FROM clan_staff s
                  WHERE s.clan_id = c.id AND s.role = 'owner'

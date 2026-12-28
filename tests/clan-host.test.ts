@@ -15,6 +15,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 process.env.ANVIL_APEX_DOMAIN = 'anvilosrs.com';
 
@@ -30,7 +31,7 @@ before(async () => {
   pool = p;
   ({ slugFromHost, resolveClanByHost } = await import('../src/lib/clanContext.ts'));
 
-  await db.insert(s.clans).values([
+  await addHosts([
     { slug: 'theafkspot', name: 'The AFK Spot', inGameName: 'AFK Spot' },
     { slug: 'secondclan', name: 'Second Clan', customDomain: 'myclan.com' },
   ]);
@@ -120,10 +121,10 @@ test('settings are isolated per clan', async () => {
     await import('../src/lib/settings.ts');
   const { db, schema } = await loadDb();
 
-  const [a] = await db.insert(schema.clans).values({ slug: 'settings-a', name: 'A' })
-    .returning({ id: schema.clans.id });
-  const [b] = await db.insert(schema.clans).values({ slug: 'settings-b', name: 'B' })
-    .returning({ id: schema.clans.id });
+  const [a] = await db.insert(schema.hosts).values({ slug: 'settings-a', name: 'A' })
+    .returning({ id: schema.hosts.id });
+  const [b] = await db.insert(schema.hosts).values({ slug: 'settings-b', name: 'B' })
+    .returning({ id: schema.hosts.id });
 
   // The SAME key, different values. This is the shape the bug made impossible to tell apart.
   await setSetting(a!.id, 'clan_name', 'Clan A');
@@ -160,10 +161,10 @@ test('the same RSN is a separate member row in each clan', async () => {
   const { db, schema } = await loadDb();
   const { eq, and } = await import('drizzle-orm');
 
-  const [a] = await db.insert(schema.clans).values({ slug: 'roster-a', name: 'Roster A' })
-    .returning({ id: schema.clans.id });
-  const [b] = await db.insert(schema.clans).values({ slug: 'roster-b', name: 'Roster B' })
-    .returning({ id: schema.clans.id });
+  const [a] = await db.insert(schema.hosts).values({ slug: 'roster-a', name: 'Roster A' })
+    .returning({ id: schema.hosts.id });
+  const [b] = await db.insert(schema.hosts).values({ slug: 'roster-b', name: 'Roster B' })
+    .returning({ id: schema.hosts.id });
 
   const inA = await findOrCreateClanMember(a!.id, 'Zezima');
   const inB = await findOrCreateClanMember(b!.id, 'Zezima');
@@ -259,7 +260,7 @@ test('a second clan does not start a second history for the same account', async
     .values({ playerId: person.id, rsn: 'Nomad', rsnNormalized: 'nomad' })
     .returning();
 
-  const clans = await db.select().from(s.clans);
+  const clans = await db.select().from(s.hosts);
   const [a, b] = clans;
   assert.ok(a && b, 'two clans are already seeded above');
 

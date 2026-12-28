@@ -10,7 +10,7 @@
 
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
-import { clans, libraryBoards, libraryProposals, libraryTasks, users } from '@/db/schema';
+import { hosts, libraryBoards, libraryProposals, libraryTasks, users } from '@/db/schema';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { getAnvilTask, saveAnvilTask, type AnvilTaskInput } from '@/lib/libraryTasks';
 import { cleanMeta, getBoard, replaceBoardTiles, sanitizeRow, sanitizeRows, updateBoardMeta, type BoardMeta } from '@/lib/libraryBoards';
@@ -129,7 +129,7 @@ async function hydrate(rows: (typeof libraryProposals.$inferSelect)[]): Promise<
   const boardIds = [...new Set(rows.map((r) => r.targetBoardId).filter((x): x is number => x != null))];
   const [us, cs, ts, bs] = await Promise.all([
     db.select({ id: users.id, name: users.displayName }).from(users).where(inArray(users.id, userIds)),
-    clanIds.length ? db.select({ id: clans.id, name: clans.name }).from(clans).where(inArray(clans.id, clanIds)) : [],
+    clanIds.length ? db.select({ id: hosts.id, name: hosts.name }).from(hosts).where(inArray(hosts.id, clanIds)) : [],
     taskIds.length
       ? db.select({ id: libraryTasks.id, label: libraryTasks.label, version: libraryTasks.version }).from(libraryTasks).where(inArray(libraryTasks.id, taskIds))
       : [],

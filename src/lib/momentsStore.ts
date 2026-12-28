@@ -6,7 +6,7 @@ import { countedLuckCandidates } from '@/lib/clogLuckBoard';
 import { getSetting, getSettingMap } from '@/lib/settings';
 // Setting names only; pluginConfig is a heavy module, but momentsStore is server-side already.
 import { DROP_RARITY_FLOOR_SETTING_KEY } from '@/lib/pluginConfig';
-import { clanMemberships, clans, events, moments, eventParticipants, tiles, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
+import { clanMemberships, hosts, events, moments, eventParticipants, tiles, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { standingsHidden } from '@/lib/standingsVisibility';
 import { notPracticeEventId } from '@/lib/practiceScope';
 import { type SQL, and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, like, lt, ne, notInArray, or, sql } from 'drizzle-orm';
@@ -853,7 +853,7 @@ export async function dropsForAccount(accountId: number, limit = 40): Promise<Mo
     .select(MOMENT_COLUMNS)
     .from(moments)
     .innerJoin(clanMemberships, eq(clanMemberships.id, moments.clanMemberId))
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .where(
       and(
         eq(clanMemberships.accountId, accountId),
@@ -864,9 +864,9 @@ export async function dropsForAccount(accountId: number, limit = 40): Promise<Mo
         isNull(moments.eventId),
         isNull(moments.weeklyCompetitionId),
         // Only from clans that show themselves: a private or platform-hidden clan's members stay its own.
-        eq(clans.visibility, 'public'),
-        eq(clans.platformHidden, false),
-        eq(clans.kind, 'clan'),
+        eq(hosts.visibility, 'public'),
+        eq(hosts.platformHidden, false),
+        eq(hosts.kind, 'clan'),
       ),
     )
     .orderBy(desc(moments.occurredAt))

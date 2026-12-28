@@ -3,12 +3,13 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans } from '@/db/schema';
+import { clanAuditLog, hosts } from '@/db/schema';
 import { requireClan } from '@/lib/clanContext';
 import { verifyAdmin, verifyUser } from '@/lib/auth';
 import { CLAN_FOCUS, cleanQuestions, cleanRequirements, cleanWelcomeTypes, type ClanFocus } from '@/lib/recruitRules';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 import { clanBoostLevel } from '@/lib/clanBoosts';
+import { findHost, updateHost } from '@/lib/hostRow';
 
 /**
  * The clan's public profile — the face a stranger sees at /c/<slug> (lib/clanHome, PublicClanHome).
@@ -39,13 +40,7 @@ export async function GET() {
   const clan = await requireClan();
   if (!(await verifyAdmin())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const row = await db.query.clans.findFirst({
-    where: eq(clans.id, clan.id),
-    columns: {
-      tagline: true, description: true, focus: true, recruiting: true, openToChallenges: true,
-      requirements: true, welcomeTypes: true, joinQuestions: true, logoUrl: true, bannerUrl: true, bannerPosition: true,
-    },
-  });
+  const row = await findHost(eq(hosts.id, clan.id));
 
   return NextResponse.json({
     tagline: row?.tagline ?? '',
@@ -122,7 +117,7 @@ export async function PATCH(request: Request) {
 
   if (Object.keys(patch).length === 0) return NextResponse.json({ error: 'Nothing to change' }, { status: 400 });
 
-  await db.update(clans).set(patch).where(eq(clans.id, clan.id));
+  await updateHost(clan.id, patch);
   // A new logo is the bot's new avatar, when the clan dresses the bot as itself. Fire-and-forget:
   // Discord being slow must not fail a profile save.
   if ('logoUrl' in patch) void refreshBotIdentityIfClan(clan.id);

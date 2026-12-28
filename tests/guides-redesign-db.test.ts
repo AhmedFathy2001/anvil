@@ -131,7 +131,7 @@ test('a post selection survives a resync: stored, read back, and new setups stay
   const { parseGearBlock, splitSegments } = await import('../src/lib/guideTiers.ts');
   const { rows } = await pool.query(`SELECT id, body FROM guides WHERE clan_id IS NULL AND slug = 'vorkath-guide'`);
   const block = parseGearBlock(splitSegments(rows[0].body).find((s) => s.kind === 'gear')!.text)!;
-  const clan = await pool.query(`INSERT INTO clans (slug, name, created_at) VALUES ('selclan', 'Sel', $1) RETURNING id`, [now()]);
+  const clan = await pool.query(`INSERT INTO hosts (slug, name, created_at) VALUES ('selclan', 'Sel', $1) RETURNING id`, [now()]);
   const sel = { ...selectAll(block), setups: ['intermediate-dhcb'] };
   await pool.query(
     `INSERT INTO guide_posts (clan_id, guide_id, channel_id, message_ids, selection, created_at, updated_at) VALUES ($1, $2, 'c1', '["m1"]', $3, $4, $4)`,
@@ -152,7 +152,7 @@ test('a post selection survives a resync: stored, read back, and new setups stay
 // ── Scoping: global/curator rights never reach a clan's rows ───────────────────────────────────
 
 async function clanWithGuide(slug: string) {
-  const clan = await pool.query(`INSERT INTO clans (slug, name, created_at) VALUES ($1, $1, $2) RETURNING id`, [slug, now()]);
+  const clan = await pool.query(`INSERT INTO hosts (slug, name, created_at) VALUES ($1, $1, $2) RETURNING id`, [slug, now()]);
   const clanId = clan.rows[0].id as number;
   const g = await pool.query(
     `INSERT INTO guides (clan_id, slug, title, body, status, created_at, updated_at) VALUES ($1, 'own', 'Own guide', 'Body', 'published', $2, $2) RETURNING id`,

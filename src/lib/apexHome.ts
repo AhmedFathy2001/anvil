@@ -6,7 +6,7 @@ import { db } from '@/db';
 import {
   accounts,
   clanMemberships,
-  clans,
+  hosts,
   eventCohosts,
   eventInvites,
   eventSignups,
@@ -381,17 +381,17 @@ export async function openSignups(
       eventId: events.id,
       name: events.name,
       format: events.format,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
-      clanName: clans.name,
-      clanLogoUrl: clans.logoUrl,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
+      clanName: hosts.name,
+      clanLogoUrl: hosts.logoUrl,
       deadline: events.signupDeadline,
       startDate: events.startDate,
       clanId: events.clanId,
       visibility: events.visibility,
     })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .where(
       and(
         notPractice(),
@@ -453,9 +453,9 @@ export async function characterList(playerId: number | null | undefined): Promis
       .where(and(inArray(memberDailyStats.accountId, ids), sql`${memberDailyStats.day} >= ${weekAgo}`))
       .groupBy(memberDailyStats.accountId),
     db
-      .select({ accountId: clanMemberships.accountId, name: clans.name })
+      .select({ accountId: clanMemberships.accountId, name: hosts.name })
       .from(clanMemberships)
-      .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+      .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
       .where(
         and(
           inArray(clanMemberships.accountId, ids),
@@ -556,10 +556,10 @@ export async function discoverEvents(
     .select({
       eventId: events.id,
       name: events.name,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
-      clanName: clans.name,
-      clanLogoUrl: clans.logoUrl,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
+      clanName: hosts.name,
+      clanLogoUrl: hosts.logoUrl,
       eventIconUrl: events.iconUrl,
       startDate: events.startDate,
       endDate: events.endDate,
@@ -567,7 +567,7 @@ export async function discoverEvents(
       signupOpensAt: events.signupOpensAt,
     })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .leftJoin(settings, showcaseJoinOn())
     .where(
       and(

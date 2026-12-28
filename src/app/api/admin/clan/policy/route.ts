@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans } from '@/db/schema';
+import { clanAuditLog, hosts } from '@/db/schema';
 import { requireClan } from '@/lib/clanContext';
 import { verifyAdmin, verifyUser } from '@/lib/auth';
 import { isGuestPolicy } from '@/lib/guestAdmission';
@@ -13,7 +13,7 @@ import { LEAVER_KEY, OUTSIDERS_KEY, isLeaverPolicy, isOutsidersMode, parseLeaver
 
 /**
  * How somebody gets into this clan as a guest, what happens to leavers, and whether it is listed in
- * the Clan Hall. Every clan is readable by anyone: `clans.visibility` has no switch any more.
+ * the Clan Hall. Every clan is readable by anyone: `hosts.visibility` has no switch any more.
  *
  * `guest_policy` is a column on `clans` and the rest are settings rows; the route hides the split.
  *
@@ -27,8 +27,8 @@ export async function GET() {
   const clan = await requireClan();
   if (!(await verifyAdmin())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const row = await db.query.clans.findFirst({
-    where: eq(clans.id, clan.id),
+  const row = await db.query.hosts.findFirst({
+    where: eq(hosts.id, clan.id),
     columns: { guestPolicy: true },
   });
   const settings = await getSettingMap(clan.id, [SHOWCASE, OUTSIDERS_KEY, LEAVER_KEY]);
@@ -67,7 +67,7 @@ export async function PATCH(request: Request) {
   }
 
   if (Object.keys(patch).length > 0) {
-    await db.update(clans).set(patch).where(eq(clans.id, clan.id));
+    await db.update(hosts).set(patch).where(eq(hosts.id, clan.id));
   }
 
   if ('outsiders' in body) {

@@ -2,7 +2,7 @@ import { and, count, eq, isNull } from 'drizzle-orm';
 
 import ClanLink from '@/components/ClanLink';
 import { db } from '@/db';
-import { clanMemberships, clans } from '@/db/schema';
+import { clanMemberships, hosts } from '@/db/schema';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { guestPolicyOf } from '@/lib/guestAdmission';
 
@@ -13,7 +13,7 @@ import { guestPolicyOf } from '@/lib/guestAdmission';
  * here: this only names them.
  */
 export default async function EmptyRosterNotice({ clanId, eventId, entry }: { clanId: number; eventId: number; entry: string }) {
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true } });
   if (isCreatorSpace(clan)) return null;
   const [mc] = await db
     .select({ c: count() })

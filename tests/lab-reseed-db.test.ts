@@ -72,7 +72,7 @@ test('reseeding a placeholder lab race gives real tiles on a route and wipes pro
 });
 
 test('a non-lab event is refused', async () => {
-  const [clan] = await db.insert(s.clans).values({ name: 'Real clan', slug: 'real-clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ name: 'Real clan', slug: 'real-clan' }).returning();
   const [ev] = await db.insert(s.events).values({ clanId: clan.id, name: 'Real race', boardSize: 3, format: 'tilerace' }).returning();
   await db.insert(s.tiles).values({ eventId: ev.id, position: 0, label: 'Step 1', points: 1 });
   assert.equal(await L.reseedLabTiles(ev.id), false);

@@ -39,7 +39,7 @@ before(async () => {
   ({ seatsOwnedBy, seatsOwnedByAnywhere, findRosterSeats } = await import('../src/lib/roster.ts'));
 
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'alpha', name: 'Alpha' },
       { slug: 'bravo', name: 'Bravo' },

@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans } from '@/db/schema';
+import { clanAuditLog, hosts } from '@/db/schema';
 import { checkSaleWithGumroad, checkSubscriptionWithGumroad, nextChargeDue, parseWebhook, verifySeller, verifyWebhookSecret } from '@/lib/gumroad';
 import { endMembership, logBilling } from '@/lib/billingLapse';
 import { runOnPaid, runOnRefund } from '@/lib/clanTenure';
@@ -18,6 +18,7 @@ import { MEMBERSHIP_OWNS_PLAN } from '@/lib/clanFundRules';
 import { noteToCancel } from '@/lib/extraMemberships';
 import { planKindOf } from '@/lib/unmatchedPurchaseRules';
 import { recordUnmatchedPurchase } from '@/lib/unmatchedPurchases';
+import { findHost, updateHost } from '@/lib/hostRow';
 
 // Form-encoded body, and crypto — Node runtime.
 export const runtime = 'nodejs';
@@ -105,7 +106,7 @@ function wrongCatalog(ev: ReturnType<typeof parseWebhook>, kind: string): string
  * would have marked Silver as cancelling. A notification about a membership the clan no longer points
  * at finds no clan and changes nothing.
  *
- * NOT the email any more. `clans.contact_email` is free text a clan owner types and nobody verifies,
+ * NOT the email any more. `hosts.contact_email` is free text a clan owner types and nobody verifies,
  * so matching on it let one clan set its email to a customer's and catch their upgrade — or catch
  * their refund and get suspended into someone else's dispute. A sale neither key matches is logged
  * and left for staff, which is the honest answer for a purchase that never came through our checkout.
@@ -117,13 +118,11 @@ async function clanForEvent(ev: ReturnType<typeof parseWebhook>) {
       log.warn('gumroad.fund-ref-on-plan', { sale: ev.saleId, product: ev.productId });
       return null;
     }
-    const byRef = await db.query.clans.findFirst({ where: eq(clans.gumroadRef, ev.urlParams.ref) });
+    const byRef = await findHost(eq(hosts.gumroadRef, ev.urlParams.ref));
     if (byRef) return byRef;
   }
   if (ev.subscriptionId) {
-    const bySub = await db.query.clans.findFirst({
-      where: eq(clans.gumroadSubscriptionId, ev.subscriptionId),
-    });
+    const bySub = await findHost(eq(hosts.gumroadSubscriptionId, ev.subscriptionId));
     if (bySub) return bySub;
   }
   return null;
@@ -241,9 +240,7 @@ export async function POST(req: NextRequest) {
       const plan = held ?? purchasedPlan(ev, clan.kind, current.free ? ((await planBeforeEnd(clan.id, clan.kind)) ?? entryTierFor(clan.kind)) : current);
       // If this membership was recorded as waiting, it is the clan's own now.
       await resolveExtraBySubscription(ev.subscriptionId, 'applied');
-      await db
-        .update(clans)
-        .set({
+      await updateHost(clan.id, {
           plan: plan.id,
           memberCap: plan.memberCap,
           gumroadSaleId: ev.saleId ?? clan.gumroadSaleId, // each charge has its own id — the replay latch
@@ -257,8 +254,7 @@ export async function POST(req: NextRequest) {
           trialEndsAt: null, // a charge means the trial converted
           ...MEMBERSHIP_OWNS_PLAN,
           ...runOnPaid(clan),
-        })
-        .where(eq(clans.id, clan.id));
+        });
       await logBilling(clan.id, 'billing_renewed', { plan: plan.id });
       return Response.json({ received: true });
     }
@@ -267,7 +263,7 @@ export async function POST(req: NextRequest) {
     case 'cancellation': {
       // Deliberately keeps the plan. They paid for this term and Gumroad is still serving it;
       // downgrading now would take back time already bought.
-      await db.update(clans).set({ cancelAtPeriodEnd: true }).where(eq(clans.id, clan.id));
+      await db.update(hosts).set({ cancelAtPeriodEnd: true }).where(eq(hosts.id, clan.id));
       await logBilling(clan.id, 'billing_cancelled', { plan: clan.plan, effective: 'period end' });
       return Response.json({ received: true });
     }
@@ -300,7 +296,7 @@ export async function POST(req: NextRequest) {
       }
       // Cancelled but still inside the term: only the cancel flag was ever set, so only it clears.
       if (!current.free) {
-        await db.update(clans).set({ cancelAtPeriodEnd: false }).where(eq(clans.id, clan.id));
+        await db.update(hosts).set({ cancelAtPeriodEnd: false }).where(eq(hosts.id, clan.id));
         await logBilling(clan.id, 'billing_restarted', { plan: clan.plan, was: 'cancelling' });
         return Response.json({ received: true, plan: clan.plan });
       }
@@ -312,17 +308,14 @@ export async function POST(req: NextRequest) {
         return Response.json({ received: true, note: 'nothing to restore' });
       }
       const plan = purchasedPlan(ev, clan.kind, before);
-      await db
-        .update(clans)
-        .set({
+      await updateHost(clan.id, {
           plan: plan.id,
           memberCap: plan.memberCap,
           currentPeriodEnd: nextChargeDue(ev.recurrence, Date.now()),
           cancelAtPeriodEnd: false,
           ...MEMBERSHIP_OWNS_PLAN,
           ...runOnPaid(clan),
-        })
-        .where(eq(clans.id, clan.id));
+        });
       await logBilling(clan.id, 'billing_restarted', { plan: plan.id, was: 'ended' });
       return Response.json({ received: true, plan: plan.id });
     }
@@ -340,9 +333,7 @@ export async function POST(req: NextRequest) {
           return Response.json({ received: true, plan: back.id, note: 'fell back to the older membership' });
         }
       }
-      await db
-        .update(clans)
-        .set({
+      await updateHost(clan.id, {
           plan: freeTierFor(clan.kind).id,
           memberCap: freeTierFor(clan.kind).memberCap,
           // These DO suspend, unlike a lapse: money was taken back, so the clan stops serving until
@@ -353,8 +344,7 @@ export async function POST(req: NextRequest) {
           ...MEMBERSHIP_OWNS_PLAN,
           // Money taken back is not tenure.
           ...runOnRefund(),
-        })
-        .where(eq(clans.id, clan.id));
+        });
       await logBilling(clan.id, `billing_${ev.kind}`, { from: clan.plan, sale: ev.saleId });
       return Response.json({ received: true });
     }

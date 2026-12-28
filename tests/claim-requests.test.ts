@@ -40,8 +40,8 @@ before(async () => {
   pool = p;
   R = await import('../src/lib/claimRequests.ts');
 
-  const [a] = await db.insert(s.clans).values({ slug: 'a', name: 'A', status: 'active' }).returning();
-  const [b] = await db.insert(s.clans).values({ slug: 'b', name: 'B', status: 'active' }).returning();
+  const [a] = await db.insert(s.hosts).values({ slug: 'a', name: 'A', status: 'active' }).returning();
+  const [b] = await db.insert(s.hosts).values({ slug: 'b', name: 'B', status: 'active' }).returning();
   clanA = a.id;
   clanB = b.id;
 

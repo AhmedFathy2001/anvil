@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('discord-stats-anywhere');
 const GUILD = 'guild-home';
@@ -49,7 +50,7 @@ before(async () => {
   ({ en } = await import('../src/lib/discordI18n/en.ts'));
 
   const now = new Date().toISOString();
-  const [clan] = await db.insert(s.clans).values({ slug: 'home', name: 'Home Clan', inGameName: 'Home' }).returning();
+  const [clan] = await addHosts({ slug: 'home', name: 'Home Clan', inGameName: 'Home' });
   await db.insert(s.settings).values([
     { clanId: clan.id, key: 'discord_guild_id', value: GUILD },
     { clanId: clan.id, key: 'discord_guild_verified_id', value: GUILD },

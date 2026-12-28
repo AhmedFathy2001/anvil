@@ -1,7 +1,7 @@
 import { inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { clanStandings } from '@/lib/clanLeaderboard';
 import { ourImageAsDataUrl } from '@/lib/crestImage';
 import { compact } from '@/lib/linkText';
@@ -29,7 +29,7 @@ async function load(): Promise<Response> {
 
   // clan-scope: global -- the three clans the public table just ranked, for their logos only.
   const logoRows = top.length
-    ? await db.select({ id: clans.id, logoUrl: clans.logoUrl }).from(clans).where(inArray(clans.id, top.map((c) => c.clanId)))
+    ? await db.select({ id: hosts.id, logoUrl: hosts.logoUrl }).from(hosts).where(inArray(hosts.id, top.map((c) => c.clanId)))
     : [];
   const logoUrl = new Map(logoRows.map((r) => [r.id, r.logoUrl]));
   const logos = await Promise.all(top.map((c) => ourImageAsDataUrl(logoUrl.get(c.clanId), { width: 208, height: 208 }, 'png')));

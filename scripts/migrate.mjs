@@ -105,7 +105,7 @@ async function envClanId() {
   const slug = process.env.CLAN_SLUG?.trim();
   if (!slug) return null;
   try {
-    const r = await pool.query('SELECT id FROM clans WHERE slug = $1', [slug]);
+    const r = await pool.query('SELECT id FROM hosts WHERE slug = $1', [slug]);
     return r.rows[0]?.id ?? null;
   } catch {
     return null;

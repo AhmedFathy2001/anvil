@@ -9,7 +9,7 @@
 import { and, desc, eq, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanAuditLog, clans, clanStaff, eventChatMessages, eventChatMutes, eventChatReads, eventParticipants, events, teams, users } from '@/db/schema';
+import { accounts, clanAuditLog, hosts, clanStaff, eventChatMessages, eventChatMutes, eventChatReads, eventParticipants, events, teams, users } from '@/db/schema';
 import { normalizeRsn } from '@/lib/auth';
 import { clanGrant, platformRoleOf } from '@/lib/clanGrants';
 import { atLeast, hasPlatformRole, rankOf } from '@/lib/clanRoles';
@@ -684,9 +684,9 @@ export async function boardChatTag(eventId: number, now = Date.now()): Promise<s
   if (hit && now - hit.at < 60_000) return hit.tag;
   // clan-scope: global -- one board by id: its name, its rules and its host's name, for its own lines
   const [ev] = await db
-    .select({ name: events.name, rules: events.rules, clanName: clans.name })
+    .select({ name: events.name, rules: events.rules, clanName: hosts.name })
     .from(events)
-    .leftJoin(clans, eq(clans.id, events.clanId))
+    .leftJoin(hosts, eq(hosts.id, events.clanId))
     .where(eq(events.id, eventId))
     .limit(1);
   const tag = ev ? chatTagOf(parseEventRules(ev.rules).chatTag, ev.name, ev.clanName) : 'Event';

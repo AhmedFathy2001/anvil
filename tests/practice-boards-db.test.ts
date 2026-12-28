@@ -65,8 +65,8 @@ before(async () => {
     return new Response(JSON.stringify({ id: '9', channel_id: '9' }), { status: 200, headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
 
-  alpha = (await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha' }).returning())[0].id;
-  bravo = (await db.insert(s.clans).values({ slug: 'bravo', name: 'Bravo' }).returning())[0].id;
+  alpha = (await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha' }).returning())[0].id;
+  bravo = (await db.insert(s.hosts).values({ slug: 'bravo', name: 'Bravo' }).returning())[0].id;
   people.admin = await personWithSeat('Boss', alpha);
   people.helper = await personWithSeat('Helper', alpha);
   people.outsider = await personWithSeat('Outsider', alpha);

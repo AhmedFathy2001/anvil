@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanAuditLog, clanStaff, clans, eventParticipants, events, teams, users } from '@/db/schema';
+import { accounts, clanAuditLog, clanStaff, hosts, eventParticipants, events, teams, users, goalsHosts } from '@/db/schema';
 import { FEATURES_OFF_SETTING, serializeFeaturesOff } from '@/lib/features';
 import { setSetting } from '@/lib/settings';
 import { seatEventPlayer } from '@/lib/eventPlayers';
@@ -40,10 +40,12 @@ export interface GoalsHost {
 /** The character's goals host, if it has one. */
 export async function goalsHostOf(accountId: number): Promise<GoalsHost | null> {
   // clan-scope: this clan -- the character's own hidden host, by its account column.
-  const row = await db.query.clans.findFirst({
-    where: and(eq(clans.goalsAccountId, accountId), eq(clans.kind, GOALS_KIND)),
-    columns: { id: true, slug: true },
-  });
+  const [row] = await db
+    .select({ id: hosts.id, slug: hosts.slug })
+    .from(goalsHosts)
+    .innerJoin(hosts, eq(hosts.id, goalsHosts.hostId))
+    .where(eq(goalsHosts.accountId, accountId))
+    .limit(1);
   return row ? { id: row.id, slug: row.slug, accountId } : null;
 }
 
@@ -56,14 +58,11 @@ export async function ensureGoalsHost(accountId: number, byUserId: number | null
   if (!account) throw new Error('goals host: no such character');
   const made = await db.transaction(async (tx) => {
     const [row] = await tx
-      .insert(clans)
+      .insert(hosts)
       .values({
         slug: goalsHostSlug(crypto.randomBytes(6).toString('hex')),
         name: goalsHostName(account.rsn),
         kind: GOALS_KIND,
-        goalsAccountId: accountId,
-        // Never a roster: roster sync matches on this.
-        inGameName: null,
         // A clan-ladder id, as `clans_plan_matches_kind` asks of anything that is not a creator space. Never read.
         plan: 'free',
         status: 'active',
@@ -72,10 +71,14 @@ export async function ensureGoalsHost(accountId: number, byUserId: number | null
         platformHidden: true,
         highlightsAutoClip: false,
       })
-      // The partial unique index on the character: two tabs make one host.
-      .onConflictDoNothing()
-      .returning({ id: clans.id, slug: clans.slug });
-    if (!row) return null;
+      .returning({ id: hosts.id, slug: hosts.slug });
+    // One per character (goals_hosts_account_unique): the second of two tabs waits here for the first,
+    // then takes its own host back.
+    const [mine] = await tx.insert(goalsHosts).values({ hostId: row.id, accountId }).onConflictDoNothing().returning({ id: goalsHosts.hostId });
+    if (!mine) {
+      await tx.delete(hosts).where(eq(hosts.id, row.id));
+      return null;
+    }
     await tx.insert(clanAuditLog).values({
       clanId: row.id,
       eventType: 'clan_created',
@@ -223,10 +226,10 @@ export async function defaultGoalBoard(accountId: number, create: boolean): Prom
   const host = create ? await ensureGoalsHost(accountId, null) : await goalsHostOf(accountId);
   if (!host) return null;
   // clan-scope: this clan -- the character's own goals host.
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, host.id), columns: { goalsDefaultEventId: true } });
-  if (row?.goalsDefaultEventId) {
+  const row = await db.query.goalsHosts.findFirst({ where: eq(goalsHosts.hostId, host.id), columns: { defaultEventId: true } });
+  if (row?.defaultEventId) {
     // clan-scope: this clan -- still one of the host's boards?
-    const ev = await db.query.events.findFirst({ where: and(eq(events.id, row.goalsDefaultEventId), eq(events.clanId, host.id)), columns: { id: true } });
+    const ev = await db.query.events.findFirst({ where: and(eq(events.id, row.defaultEventId), eq(events.clanId, host.id)), columns: { id: true } });
     if (ev) return ev.id;
   }
   if (!create) return null;
@@ -234,16 +237,16 @@ export async function defaultGoalBoard(accountId: number, create: boolean): Prom
   if (!made.ok) return null;
   // Two quick-adds at once each make a board: the first to claim the slot keeps its, the other's goes.
   const won = await db
-    .update(clans)
-    .set({ goalsDefaultEventId: made.eventId })
+    .update(goalsHosts)
+    .set({ defaultEventId: made.eventId })
     .where(
       and(
-        eq(clans.id, host.id),
+        eq(goalsHosts.hostId, host.id),
         // Empty, or still naming the board that was deleted when we looked.
-        row?.goalsDefaultEventId ? eq(clans.goalsDefaultEventId, row.goalsDefaultEventId) : isNull(clans.goalsDefaultEventId),
+        row?.defaultEventId ? eq(goalsHosts.defaultEventId, row.defaultEventId) : isNull(goalsHosts.defaultEventId),
       ),
     )
-    .returning({ id: clans.id });
+    .returning({ id: goalsHosts.hostId });
   if (won.length > 0) return made.eventId;
   await db.delete(events).where(eq(events.id, made.eventId));
   return defaultGoalBoard(accountId, false);
@@ -253,9 +256,10 @@ export async function defaultGoalBoard(accountId: number, create: boolean): Prom
 export async function goalBoard(eventId: number): Promise<{ event: typeof events.$inferSelect; accountId: number; hostSlug: string } | null> {
   // clan-scope: global -- a goals page is addressed by its event id on the apex; the host is checked below.
   const [row] = await db
-    .select({ event: events, accountId: clans.goalsAccountId, kind: clans.kind, slug: clans.slug })
+    .select({ event: events, accountId: goalsHosts.accountId, kind: hosts.kind, slug: hosts.slug })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
+    .innerJoin(goalsHosts, eq(goalsHosts.hostId, hosts.id))
     .where(eq(events.id, eventId))
     .limit(1);
   if (!row || row.kind !== GOALS_KIND || row.accountId == null) return null;
@@ -276,6 +280,6 @@ export async function verifiedCharactersOf(playerId: number): Promise<{ id: numb
 export async function goalsHostIds(ids: number[]): Promise<Set<number>> {
   if (ids.length === 0) return new Set();
   // clan-scope: global -- a kind lookup over ids the caller already holds.
-  const rows = await db.select({ id: clans.id }).from(clans).where(and(inArray(clans.id, ids), eq(clans.kind, GOALS_KIND)));
+  const rows = await db.select({ id: hosts.id }).from(hosts).where(and(inArray(hosts.id, ids), eq(hosts.kind, GOALS_KIND)));
   return new Set(rows.map((r) => r.id));
 }

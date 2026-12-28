@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
 import { clanHeaders } from './helpers/clanHeader.ts';
 import { callRoute } from './helpers/routeCall.ts';
@@ -56,7 +57,7 @@ before(async () => {
   signupRoute = await import('../src/app/api/events/[eventId]/signup/route.ts');
   // Guests let in freely: asking staff to vouch seats the person here (held), which is the state these
   // tests upgrade from. Where guests need approval there is no seat to upgrade (tests/admission-tiers).
-  const [clan] = await db.insert(s.clans).values({ slug: 'forge', name: 'Iron Forge', inGameName: 'Iron Forge', guestPolicy: 'open' }).returning();
+  const [clan] = await addHosts({ slug: 'forge', name: 'Iron Forge', inGameName: 'Iron Forge', guestPolicy: 'open' });
   clanId = clan.id;
 });
 

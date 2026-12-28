@@ -1,7 +1,7 @@
 import { and, eq, isNull, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, users } from '@/db/schema';
+import { accounts, clanMemberships, hosts, users } from '@/db/schema';
 import { clanSeat } from '@/lib/seatScope';
 
 // "We think we found you."
@@ -46,14 +46,14 @@ export async function seatsWaitingFor(userId: number): Promise<FoundSeat[]> {
 
   const rows = await db
     .select({
-      clanSlug: clans.slug,
-      clanName: clans.name,
+      clanSlug: hosts.slug,
+      clanName: hosts.name,
       rsn: accounts.rsn,
       kind: clanMemberships.kind,
     })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .where(
       and(
         eq(accounts.discordId, discordId),
@@ -62,7 +62,7 @@ export async function seatsWaitingFor(userId: number): Promise<FoundSeat[]> {
         // Roster and guest seats: an event player's seat is no clan waiting for anybody.
         clanSeat(),
         // A clan that is not taking part is not somewhere to send anybody.
-        ne(clans.status, 'suspended'),
+        ne(hosts.status, 'suspended'),
       ),
     )
     .limit(10);

@@ -35,7 +35,7 @@ before(async () => {
   R = await import('../src/lib/eventsDirectory.ts');
 
   const c = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'alpha', name: 'Alpha Clan' },
       { slug: 'paid', name: 'Paid Clan', plan: 'bronze' },

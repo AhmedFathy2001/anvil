@@ -29,8 +29,8 @@ before(async () => {
   P = await import('../src/lib/notifyPrefs.ts');
   J = await import('../src/lib/notifyDrops.ts');
 
-  const [a] = await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning();
-  const [b] = await db.insert(s.clans).values({ slug: 'bravo', name: 'Bravo', status: 'active' }).returning();
+  const [a] = await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning();
+  const [b] = await db.insert(s.hosts).values({ slug: 'bravo', name: 'Bravo', status: 'active' }).returning();
   clanA = a.id;
   clanB = b.id;
   await db.insert(s.settings).values([

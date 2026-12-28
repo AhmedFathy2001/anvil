@@ -25,8 +25,8 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   L = await import('../src/lib/tileLibrary.ts');
-  [{ id: mine }] = await db.insert(s.clans).values({ slug: 'mine', name: 'Mine' }).returning();
-  [{ id: theirs }] = await db.insert(s.clans).values({ slug: 'theirs', name: 'Theirs' }).returning();
+  [{ id: mine }] = await db.insert(s.hosts).values({ slug: 'mine', name: 'Mine' }).returning();
+  [{ id: theirs }] = await db.insert(s.hosts).values({ slug: 'theirs', name: 'Theirs' }).returning();
   [{ id: myTask }] = await db
     .insert(s.tileLibrary)
     .values({ clanId: mine, label: 'Mine', points: 1, config: '{}' })

@@ -49,7 +49,7 @@ before(async () => {
   T = await import('../src/lib/perClanTeams.ts');
 
   const cs = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'host', name: 'Host Clan' },
       { slug: 'rival', name: 'Rival Clan' },

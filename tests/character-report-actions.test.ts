@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('charreportactions');
 
@@ -41,13 +42,10 @@ before(async () => {
 
   // Clan A has proven its in-game name; B and the throwaway T have not.
   clanA = (
-    await db
-      .insert(s.clans)
-      .values({ slug: 'a', name: 'A', status: 'active', inGameName: 'Clan A', ingameNameVerifiedAt: new Date().toISOString() })
-      .returning()
+    await addHosts({ slug: 'a', name: 'A', status: 'active', inGameName: 'Clan A', ingameNameVerifiedAt: new Date().toISOString() })
   )[0].id;
-  clanB = (await db.insert(s.clans).values({ slug: 'b', name: 'B', status: 'active' }).returning())[0].id;
-  clanT = (await db.insert(s.clans).values({ slug: 't', name: 'T', status: 'active' }).returning())[0].id;
+  clanB = (await db.insert(s.hosts).values({ slug: 'b', name: 'B', status: 'active' }).returning())[0].id;
+  clanT = (await db.insert(s.hosts).values({ slug: 't', name: 'T', status: 'active' }).returning())[0].id;
   // Push the person/login id spaces apart.
   await db.insert(s.players).values([{ displayName: 'd1' }, { displayName: 'd2' }, { displayName: 'd3' }]);
   ownerPerson = (await db.insert(s.players).values({ displayName: 'Owner' }).returning())[0].id;
@@ -149,7 +147,7 @@ test('B: an unverified clan’s admin cannot link directly, even a single-clan c
 
 test('B: a clan verified by Anvil staff (no sync) counts as verified — its admin links directly', async () => {
   const { verifyManually } = await import('../src/lib/clanVerification.ts');
-  const [clanM] = await db.insert(s.clans).values({ slug: 'm', name: 'M', status: 'active' }).returning();
+  const [clanM] = await db.insert(s.hosts).values({ slug: 'm', name: 'M', status: 'active' }).returning();
   assert.deepEqual(await verifyManually(clanM.id, 'Clan M', staffUser), { ok: true });
   const x = await claimSetup({ clan: clanM.id });
   const res = await C.vouchForClaim(clanM.id, x.requestId, { userId: adminUser, role: 'admin' });

@@ -35,7 +35,7 @@ function req(path: string, body: object) {
 before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
-  const [clan] = await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha' }).returning();
   const [person] = await db.insert(s.players).values({ displayName: 'Batcher' }).returning();
   await db.insert(s.users).values({ displayName: 'Batcher', discordId: 'd-batch', pluginTokenHash: tokenHash('tok-batch'), playerId: person.id });
   const now = new Date().toISOString();

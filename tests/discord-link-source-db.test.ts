@@ -47,8 +47,8 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   roles = await import('../src/lib/discord-roles.ts');
   ({ staffEnteredDiscordLink } = await import('../src/lib/discordLink.ts'));
-  alpha = (await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha' }).returning())[0].id;
-  bravo = (await db.insert(s.clans).values({ slug: 'bravo', name: 'Bravo' }).returning())[0].id;
+  alpha = (await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha' }).returning())[0].id;
+  bravo = (await db.insert(s.hosts).values({ slug: 'bravo', name: 'Bravo' }).returning())[0].id;
   admin = await login(await person('Admin'), 'Admin', '900000000000000001');
 });
 
@@ -97,7 +97,7 @@ test('the owner signing in with a different Discord account beats a hand link', 
 });
 
 test('the admin page counts: not linked, and stored links of unknown source', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'counts', name: 'Counts' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'counts', name: 'Counts' }).returning();
   const signedIn = await seat(clan.id, 'CountSigned');
   const owner = await person('CountOwner');
   await login(owner, 'CountOwner', '900000000000000040');
@@ -114,7 +114,7 @@ test('the admin page counts: not linked, and stored links of unknown source', as
 });
 
 test('a Discord account proven to be a different member of the clan cannot be linked to another seat', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'guard', name: 'Guard' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'guard', name: 'Guard' }).returning();
   const target = await seat(clan.id, 'GuardGeneral');
 
   // By sign-in: they own another live seat here.
@@ -149,7 +149,7 @@ test('a Discord account proven to be a different member of the clan cannot be li
 });
 
 test('a Discord id typed by staff is a hand link only from an admin, for a real id, on an unclaimed character', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'typed', name: 'Typed' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'typed', name: 'Typed' }).returning();
   const target = await seat(clan.id, 'TypedTarget');
   const base = { clanId: clan.id, seatId: target.seatId, claimed: false, discordId: '900000000000000060' };
 
@@ -185,7 +185,7 @@ test('a Discord id typed by staff is a hand link only from an admin, for a real 
 
 test('findOrCreateClanMember drops a Discord id from a moderator, or from nobody, and keeps an admin’s', async () => {
   const { findOrCreateClanMember } = await import('../src/lib/clan.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'modrule', name: 'ModRule' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'modrule', name: 'ModRule' }).returning();
   const stored = async (seatId: number) => {
     const [row] = await db
       .select({ discordId: s.accounts.discordId, source: s.accounts.discordIdSource })
@@ -216,8 +216,8 @@ test('findOrCreateClanMember drops a Discord id from a moderator, or from nobody
 
 test('resolveInvoker: an unproven stored id is "not linked"; proof, this clan’s hand link, or matching on resolve', async () => {
   const { resolveInvoker } = await import('../src/lib/discordContext.ts');
-  const [off] = await db.insert(s.clans).values({ slug: 'cmdoff', name: 'CmdOff' }).returning();
-  const [on] = await db.insert(s.clans).values({ slug: 'cmdon', name: 'CmdOn' }).returning();
+  const [off] = await db.insert(s.hosts).values({ slug: 'cmdoff', name: 'CmdOff' }).returning();
+  const [on] = await db.insert(s.hosts).values({ slug: 'cmdon', name: 'CmdOn' }).returning();
   await db.insert(s.settings).values({ clanId: on.id, key: 'discord_role_match_by_nickname', value: 'true' });
 
   // source 'name', matching off: not resolved, and flagged so the command can say how to link.
@@ -343,7 +343,7 @@ async function unlinkClan(opts: { connected?: boolean } = {}) {
   const n = ++unlinkSeq;
   const guild = `9100000000000000${String(n).padStart(2, '0')}`;
   const discordId = `9200000000000000${String(n).padStart(2, '0')}`;
-  const [clan] = await db.insert(s.clans).values({ slug: `unlink${n}`, name: `Unlink ${n}` }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: `unlink${n}`, name: `Unlink ${n}` }).returning();
   await db.insert(s.settings).values([
     { clanId: clan.id, key: 'discord_guild_id', value: guild },
     ...(opts.connected === false ? [] : [{ clanId: clan.id, key: 'discord_guild_verified_id', value: guild }]),

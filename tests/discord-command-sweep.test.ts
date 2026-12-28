@@ -13,6 +13,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('discord-command-sweep');
 const GUILD = 'guild-sweep';
@@ -76,7 +77,7 @@ before(async () => {
   C = await import('../src/lib/discordCommands.ts');
   DEFS = await import('../src/lib/discordCommandDefs.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'sweep', name: 'The Sweep Spot', inGameName: 'Sweep' }).returning();
+  const [clan] = await addHosts({ slug: 'sweep', name: 'The Sweep Spot', inGameName: 'Sweep' });
   await db.insert(s.settings).values({ clanId: clan.id, key: 'discord_guild_id', value: GUILD });
   await db.insert(s.settings).values({ clanId: clan.id, key: 'discord_guild_verified_id', value: GUILD });
 

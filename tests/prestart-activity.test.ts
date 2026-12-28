@@ -32,7 +32,7 @@ before(async () => {
   ({ activeScopesFor } = await import('../src/lib/momentsStore.ts'));
   ({ clearPreStartEventActivity } = await import('../src/lib/preStartActivity.ts'));
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'preview', name: 'Preview Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'preview', name: 'Preview Clan' }).returning();
   clanId = clan.id;
   const [person] = await db.insert(s.players).values({ displayName: 'Player' }).returning();
   const [account] = await db

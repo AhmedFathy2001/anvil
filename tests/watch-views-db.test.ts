@@ -84,7 +84,7 @@ before(async () => {
   cv = await import('../src/lib/contentViews.ts');
   wb = await import('../src/lib/watchBrowse.ts');
   auth = await import('../src/lib/auth.ts');
-  const [c] = await db.insert(s.clans).values({ slug: 'watchclan', name: 'Watch Clan', kind: 'clan', plan: 'free' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'watchclan', name: 'Watch Clan', kind: 'clan', plan: 'free' }).returning();
   clanId = c.id;
 });
 

@@ -6,7 +6,7 @@ import { withoutHiddenKeys, withoutHiddenRows } from '@/lib/rosterVisibility';
 import { eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, memberClog } from '@/db/schema';
+import { hosts, memberClog } from '@/db/schema';
 import { bossMetricLabel, skillMetricLabel } from '@/lib/constants';
 import { getClanAnalytics, listMembers } from '@/lib/memberProfile';
 import { momentsForClan } from '@/lib/momentsStore';
@@ -84,9 +84,9 @@ function clanAccent(clan: { accentColor?: string | null; artPalette?: unknown })
 /** The clan's tenure badge, or null. Decoration: a failed read is no badge. */
 async function loadClanTenure(clanId: number): Promise<ClanCard['tenure']> {
   const row = await db
-    .select({ plan: clans.plan, paidSince: clans.paidSince, paidEndedAt: clans.paidEndedAt, gumroadSubscriptionId: clans.gumroadSubscriptionId })
-    .from(clans)
-    .where(eq(clans.id, clanId))
+    .select({ plan: hosts.plan, paidSince: hosts.paidSince, paidEndedAt: hosts.paidEndedAt, gumroadSubscriptionId: hosts.gumroadSubscriptionId })
+    .from(hosts)
+    .where(eq(hosts.id, clanId))
     .then((r) => r[0])
     .catch(() => undefined);
   const t = row ? clanTenure(row) : null;
@@ -222,9 +222,9 @@ export async function clanTenureBadges(ids: number[]): Promise<Map<number, { id:
   const want = [...new Set(ids)].filter((n) => Number.isInteger(n) && n > 0);
   if (want.length === 0) return out;
   const rows = await db
-    .select({ cid: clans.id, plan: clans.plan, paidSince: clans.paidSince, paidEndedAt: clans.paidEndedAt, gumroadSubscriptionId: clans.gumroadSubscriptionId })
-    .from(clans)
-    .where(inArray(clans.id, want));
+    .select({ cid: hosts.id, plan: hosts.plan, paidSince: hosts.paidSince, paidEndedAt: hosts.paidEndedAt, gumroadSubscriptionId: hosts.gumroadSubscriptionId })
+    .from(hosts)
+    .where(inArray(hosts.id, want));
   for (const r of rows) {
     const t = clanTenure(r);
     if (t && t.months >= 1) out.set(r.cid, { id: t.step.id, months: t.months, line: clanTenureLine(t) });

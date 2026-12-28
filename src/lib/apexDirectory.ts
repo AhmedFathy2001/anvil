@@ -7,7 +7,7 @@
 import { and, count, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, events as eventsTable, memberDailyStats, settings } from '@/db/schema';
+import { accounts, clanMemberships, hosts, events as eventsTable, memberDailyStats, settings, clans } from '@/db/schema';
 import { listedClanWhere, showcaseJoinOn } from '@/lib/clanListing';
 import { clanBasePath } from '@/lib/clanScopedPaths';
 import { apexDomain } from '@/lib/clanContext';
@@ -26,29 +26,31 @@ export async function directoryClans(): Promise<DirectoryClan[]> {
   // clan-scope: global -- the directory IS the list of every clan.
   const rows = await db
     .select({
-      id: clans.id,
-      slug: clans.slug,
-      name: clans.name,
-      logoUrl: clans.logoUrl,
-      bannerUrl: clans.bannerUrl,
-      bannerPosition: clans.bannerPosition,
-      tagline: clans.tagline,
-      focus: clans.focus,
+      id: hosts.id,
+      slug: hosts.slug,
+      name: hosts.name,
+      logoUrl: hosts.logoUrl,
+      bannerUrl: hosts.bannerUrl,
+      bannerPosition: hosts.bannerPosition,
+      tagline: hosts.tagline,
+      focus: hosts.focus,
       recruiting: clans.recruiting,
       openToChallenges: clans.openToChallenges,
-      createdAt: clans.createdAt,
-      customDomain: clans.customDomain,
+      createdAt: hosts.createdAt,
+      customDomain: hosts.customDomain,
       verified: clans.ingameNameVerifiedAt,
-      guestPolicy: clans.guestPolicy,
-      kind: clans.kind,
-      plan: clans.plan,
+      guestPolicy: hosts.guestPolicy,
+      kind: hosts.kind,
+      plan: hosts.plan,
       members: count(clanMemberships.id),
     })
-    .from(clans)
+    .from(hosts)
+    // A LEFT join: creator spaces are listed here too, and have no clan half.
+    .leftJoin(clans, eq(clans.id, hosts.id))
     .leftJoin(
       clanMemberships,
       and(
-        eq(clanMemberships.clanId, clans.id),
+        eq(clanMemberships.clanId, hosts.id),
         isNull(clanMemberships.leftAt),
         eq(clanMemberships.kind, 'member'),
       ),
@@ -61,24 +63,24 @@ export async function directoryClans(): Promise<DirectoryClan[]> {
     .leftJoin(settings, showcaseJoinOn())
     .where(listedClanWhere())
     .groupBy(
-      clans.id,
-      clans.slug,
-      clans.name,
-      clans.logoUrl,
-      clans.bannerUrl,
-      clans.bannerPosition,
-      clans.tagline,
-      clans.focus,
+      hosts.id,
+      hosts.slug,
+      hosts.name,
+      hosts.logoUrl,
+      hosts.bannerUrl,
+      hosts.bannerPosition,
+      hosts.tagline,
+      hosts.focus,
       clans.recruiting,
       clans.openToChallenges,
-      clans.createdAt,
-      clans.customDomain,
+      hosts.createdAt,
+      hosts.customDomain,
       clans.ingameNameVerifiedAt,
-      clans.guestPolicy,
-      clans.kind,
-      clans.plan,
+      hosts.guestPolicy,
+      hosts.kind,
+      hosts.plan,
     )
-    .orderBy(clans.name);
+    .orderBy(hosts.name);
 
   const eventCounts = await db
     .select({ clanId: eventsTable.clanId, n: count() })
@@ -122,8 +124,8 @@ export async function directoryClans(): Promise<DirectoryClan[]> {
     bannerPosition: r.bannerPosition ?? null,
     tagline: r.tagline?.trim() || null,
     focus: asFocus(r.focus),
-    recruiting: r.recruiting,
-    openToChallenges: r.openToChallenges,
+    recruiting: r.recruiting ?? false,
+    openToChallenges: r.openToChallenges ?? false,
     createdAt: r.createdAt,
     // The path form, not the retired subdomain — `<slug>.<apex>` only 301s now.
     host: r.customDomain || `${apexDomain()}${clanBasePath(r)}`,

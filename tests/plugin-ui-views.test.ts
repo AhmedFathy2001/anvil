@@ -119,7 +119,7 @@ test('unknown views and actions are refused, so the plugin can only ask for what
 });
 
 test('the board page: an enrolled player claims a tile from it, and the Teams page lists the team', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'uiboard', name: 'UI Board' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'uiboard', name: 'UI Board' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Live Bingo', boardSize: 5, tilesRevealed: 1, startDate: new Date(Date.now() - 864e5).toISOString() })
@@ -184,7 +184,7 @@ test('the board page: an enrolled player claims a tile from it, and the Teams pa
 });
 
 test('a race tile’s progress slot: the view answers the block its pane carries', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'uirace', name: 'UI Race' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'uirace', name: 'UI Race' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Live Race', format: 'tilerace', boardSize: 5, tilesRevealed: 1, startDate: new Date(Date.now() - 864e5).toISOString() })
@@ -221,7 +221,7 @@ test('a race tile’s progress slot: the view answers the block its pane carries
 
 test('a tile’s proofs: the team’s list under the tile, images only for a plugin that draws them, and delete', async () => {
   process.env.S3_PUBLIC_BASE_URL = 'https://media.example';
-  const [clan] = await db.insert(s.clans).values({ slug: 'uiproofs', name: 'UI Proofs' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'uiproofs', name: 'UI Proofs' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Proof Bingo', boardSize: 5, tilesRevealed: 1, startDate: new Date(Date.now() - 864e5).toISOString() })

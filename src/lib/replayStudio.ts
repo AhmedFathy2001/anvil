@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clans, clipRenders, clipReplays, clips, replaySequences } from '@/db/schema';
+import { accounts, hosts, clipRenders, clipReplays, clips, replaySequences } from '@/db/schema';
 import { mayEditSessionClip } from '@/lib/recordingAccess';
 import { publicClipFor } from '@/lib/clipFeed';
 import { parseClipMoments } from '@/lib/clipRules';
@@ -63,7 +63,7 @@ export async function replayShareInfo(id: number, viewer: { userId: number; play
   // The owner's mod opening a clip of their recording in the studio (lib/recordingAccess).
   const asMod = !mine && !asViewer && !asStranger && viewer ? await mayEditSessionClip(id, viewer.userId) : false;
   if (!mine && !asViewer && !asStranger && !asMod) return none;
-  const [clan] = row.clanId != null ? await db.select({ name: clans.name }).from(clans).where(eq(clans.id, row.clanId)).limit(1) : [];
+  const [clan] = row.clanId != null ? await db.select({ name: hosts.name }).from(hosts).where(eq(hosts.id, row.clanId)).limit(1) : [];
   return { mine, anyone: !!asStranger, clanName: clan?.name ?? null, title: clipName(row.title, row.moments, row.createdAt), rsn: row.rsn ?? null, edit: hasScene && (mine || asMod), hasScene };
 }
 
@@ -72,11 +72,11 @@ export async function publicReplayCard(id: number): Promise<{ title: string; rsn
   const clip = await publicClipFor(id, null);
   if (!clip) return null;
   const [row] = await db
-    .select({ ticks: clipReplays.ticks, uploadedAt: clipReplays.uploadedAt, rsn: accounts.rsn, clanName: clans.name })
+    .select({ ticks: clipReplays.ticks, uploadedAt: clipReplays.uploadedAt, rsn: accounts.rsn, clanName: hosts.name })
     .from(clips)
     .leftJoin(clipReplays, eq(clips.id, clipReplays.clipId))
     .innerJoin(accounts, eq(accounts.id, clips.accountId))
-    .leftJoin(clans, eq(clans.id, clips.clanId))
+    .leftJoin(hosts, eq(hosts.id, clips.clanId))
     .where(eq(clips.id, id))
     .limit(1);
   const hasScene = !!row?.uploadedAt;

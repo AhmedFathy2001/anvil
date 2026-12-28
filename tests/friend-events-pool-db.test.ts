@@ -42,7 +42,7 @@ test('a pool of 2, twelve guarded sign-ups at once: no stall, and exactly the ca
   const r = await F.ensureFriendsHost(u.id);
   assert.ok(r.ok);
   if (!r.ok) return;
-  const host = (await db.query.clans.findFirst({ where: eq(s.clans.id, r.host.id) }))!;
+  const host = (await db.query.hosts.findFirst({ where: eq(s.hosts.id, r.host.id) }))!;
   const ev = await F.withHostEventSlot(host, { clanId: host.id, clanPlan: null }, async (tx) => {
     const [row] = await tx
       .insert(s.events)

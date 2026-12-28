@@ -2,7 +2,7 @@ import { eventEndedAtMs } from '@/lib/eventEnd';
 import { loadRaceVeil, raceHideOn } from '@/lib/raceHideAheadDb';
 import { raceTileHidden } from '@/lib/raceHideAhead';
 import { db } from '@/db';
-import { clans, completions, eventHourSnapshots, eventParticipants, events, moments, submissions, teams, tiles } from '@/db/schema';
+import { hosts, completions, eventHourSnapshots, eventParticipants, events, moments, submissions, teams, tiles } from '@/db/schema';
 import { tierBandsForScoring } from '@/lib/scoringBands';
 import { eq, inArray } from 'drizzle-orm';
 import { inModeOrder, scoreTeams } from '@/lib/boardScoring';
@@ -226,7 +226,7 @@ export async function getEventStats(
 
   const clanIds = [...new Set(eventTeams.map((t) => t.clanId).filter((id): id is number => id != null))];
   // clan-scope: global -- names of the clans already on this event's teams.
-  const clanRows = clanIds.length ? await db.select({ id: clans.id, name: clans.name }).from(clans).where(inArray(clans.id, clanIds)) : [];
+  const clanRows = clanIds.length ? await db.select({ id: hosts.id, name: hosts.name }).from(hosts).where(inArray(hosts.id, clanIds)) : [];
   const clanName = new Map(clanRows.map((c) => [c.id, c.name]));
   // Clan against clan: each team IS a clan. On a co-hosted board the teams are mixed or have names of
   // their own, and naming the clan there hid which team was meant.

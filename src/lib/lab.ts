@@ -48,7 +48,7 @@ import { labMomentRows } from '@/lib/labFeed';
 import type { MomentRow } from '@/lib/momentsStore';
 import {
   accounts,
-  clans,
+  hosts,
   clanStaff,
   completions,
   eventDaySnapshots,
@@ -91,7 +91,7 @@ let labClanIdMemo: number | null = null;
 export async function labClanId(): Promise<number | null> {
   if (labClanIdMemo != null) return labClanIdMemo;
   // clan-scope: global -- resolving the lab clan itself, by its reserved slug.
-  const [row] = await db.select({ id: clans.id }).from(clans).where(slugIn(LAB_CLAN_SLUG, 'clan')).limit(1);
+  const [row] = await db.select({ id: hosts.id }).from(hosts).where(slugIn(LAB_CLAN_SLUG, 'clan')).limit(1);
   if (row) labClanIdMemo = row.id;
   return row?.id ?? null;
 }
@@ -128,12 +128,11 @@ export async function ensureLabClan(actorUserId: number): Promise<number> {
   let id = await labClanId();
   if (id == null) {
     const [created] = await db
-      .insert(clans)
+      .insert(hosts)
       .values({
         slug: LAB_CLAN_SLUG,
         name: 'Anvil Tile Lab',
-        // No in-game name: roster sync matches on it, and nothing may ever sync into the lab.
-        inGameName: null,
+        // Its clan half has no in-game name: roster sync matches on it, and nothing may ever sync into the lab.
         plan: 'free',
         status: 'active',
         // Closed to strangers, which is also what keeps it off every listing (lib/clanListing).
@@ -143,7 +142,7 @@ export async function ensureLabClan(actorUserId: number): Promise<number> {
         tagline: 'Platform test bench. Not a real clan.',
       })
       .onConflictDoNothing()
-      .returning({ id: clans.id });
+      .returning({ id: hosts.id });
     id = created?.id ?? (await labClanId());
     if (id == null) throw new Error('lab clan could not be created');
     labClanIdMemo = id;
@@ -175,7 +174,7 @@ export async function withLabFlag<T extends { clanId: number | null }>(event: T)
  * on the account rather than a clan (yearly Wrapped), which would otherwise count lab boards.
  */
 export function notLabClan(clanIdColumn: SQLWrapper): SQL {
-  return sql`${clanIdColumn} is distinct from (select "id" from "clans" where "slug" = ${LAB_CLAN_SLUG} and "kind" <> 'creator')`;
+  return sql`${clanIdColumn} is distinct from (select "id" from "hosts" where "slug" = ${LAB_CLAN_SLUG} and "kind" <> 'creator')`;
 }
 
 /** The live-event condition, as SQL. Mirrors lib/pluginEventPick. */

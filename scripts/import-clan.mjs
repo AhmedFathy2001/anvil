@@ -730,7 +730,7 @@ let failed = false;
 try {
   await client.query('BEGIN');
 
-  const { rows: existing } = await client.query('SELECT id, name FROM clans WHERE slug = $1', [SLUG]);
+  const { rows: existing } = await client.query('SELECT id, name FROM hosts WHERE slug = $1', [SLUG]);
   let clanId;
   if (existing.length) {
     clanId = existing[0].id;
@@ -747,11 +747,16 @@ try {
       : null;
     const inGameName = (ingameRow?.value ?? '').trim() || null;
     const { rows } = await client.query(
-      `INSERT INTO clans (slug, name, in_game_name, ingame_name_verified_at)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      [SLUG, NAME || SLUG, inGameName, inGameName ? new Date().toISOString() : null],
+      `INSERT INTO hosts (slug, name) VALUES ($1, $2) RETURNING id`,
+      [SLUG, NAME || SLUG],
     );
     clanId = rows[0].id;
+    // The clan half is made with the host (drizzle/0406); this names it.
+    await client.query('UPDATE clan_details SET in_game_name = $2, ingame_name_verified_at = $3 WHERE host_id = $1', [
+      clanId,
+      inGameName,
+      inGameName ? new Date().toISOString() : null,
+    ]);
     console.log(
       `[import] created clan '${SLUG}' (id ${clanId})` +
         (inGameName ? ` — in-game "${inGameName}", marked verified` : ' — no in-game name found'),

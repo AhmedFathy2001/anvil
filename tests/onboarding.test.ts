@@ -51,14 +51,14 @@ before(async () => {
   P = await import('../src/lib/pluginConfig.ts');
 
   const [busy] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'busy', name: 'The Busy Clan', status: 'active' })
     .returning();
   busyClan = busy.id;
 
   // Created the way /clans/new creates one: a name on the ROW and no settings at all.
   const [fresh] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'fresh', name: 'Fresh Start', status: 'active' })
     .returning();
   freshClan = fresh.id;
@@ -103,7 +103,7 @@ test('and the fallback is not what a real clan gets', async () => {
 
 test('a clan with no name anywhere still gets the caller’s fallback', async () => {
   const { db, schema: s } = await loadDb();
-  const [blank] = await db.insert(s.clans).values({ slug: 'blank', name: '', status: 'active' }).returning();
+  const [blank] = await db.insert(s.hosts).values({ slug: 'blank', name: '', status: 'active' }).returning();
   assert.equal(await P.getClanDisplayName(blank.id, 'your clan'), 'your clan');
 });
 
@@ -137,7 +137,7 @@ test('a board of untouched "Tile N" placeholders is not tiles added', async () =
   // Creating an event seeds its whole board with "Tile 1".."Tile N" (api/events), so counting rows
   // ticked this step the moment the event existed. lib/writtenTiles leaves untouched ones out.
   const { db, schema: s } = await loadDb();
-  const [c] = await db.insert(s.clans).values({ slug: 'placeholders', name: 'Placeholders', status: 'active' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'placeholders', name: 'Placeholders', status: 'active' }).returning();
   const [ev] = await db.insert(s.events).values({ clanId: c.id, name: 'Blank Bingo', boardSize: 2 }).returning();
   await db.insert(s.tiles).values([0, 1, 2, 3].map((i) => ({ eventId: ev.id, position: i, label: `Tile ${i + 1}` })));
   const step = async () => (await S.getSetupStatus(c.id)).steps.find((x) => x.key === 'tiles')!;
@@ -152,7 +152,7 @@ test('the members step waits for a real roster, not just the owner', async () =>
   // The owner alone is a roster of one, which is what every clan has the minute it is made — and
   // nobody else can sign up for anything until the list is loaded.
   const { db, schema: s } = await loadDb();
-  const [c] = await db.insert(s.clans).values({ slug: 'roster-step', name: 'Roster Step', status: 'active' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'roster-step', name: 'Roster Step', status: 'active' }).returning();
   const step = async () => (await S.getSetupStatus(c.id)).steps.find((x) => x.key === 'members')!;
   const seat = async (rsn: string, kind: 'member' | 'guest' = 'member') => {
     const [p] = await db.insert(s.players).values({ displayName: rsn }).returning();
@@ -235,7 +235,7 @@ test('a creator space is not a clan: playing a streamer’s event leaves the cla
   const { db, schema: s } = await loadDb();
   const [acct] = await db.select().from(s.accounts).where(eq(s.accounts.rsnNormalized, 'newbie guy'));
   const [space] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'some-streamer', name: 'Some Streamer', kind: 'creator', plan: 'creator_free', status: 'active' })
     .returning();
   // A seat in the space (an older guest seat) and a staff grant there: still no clan.

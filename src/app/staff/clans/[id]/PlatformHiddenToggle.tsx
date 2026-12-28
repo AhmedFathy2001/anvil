@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 /**
- * The platform's "hide this clan" switch (clans.platform_hidden). It overrides the clan's own
+ * The platform's "hide this clan" switch (hosts.platform_hidden). It overrides the clan's own
  * visibility and listing choices on every public surface, and is logged in the clan's audit log.
  */
 export default function PlatformHiddenToggle({ clanId, hidden }: { clanId: number; hidden: boolean }) {

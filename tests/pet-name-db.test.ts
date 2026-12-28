@@ -26,7 +26,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   M = await import('../src/lib/momentsStore.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'pets', name: 'Pets' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'pets', name: 'Pets' }).returning();
   clanId = clan.id;
   const [pl] = await db.insert(s.players).values({ displayName: 'phantomx22x' }).returning();
   const [a] = await db.insert(s.accounts).values({ playerId: pl.id, rsn: 'phantomx22x', rsnNormalized: 'phantomx22x' }).returning();

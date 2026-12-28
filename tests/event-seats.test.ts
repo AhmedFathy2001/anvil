@@ -97,7 +97,7 @@ before(async () => {
   clanId = made.clanId;
   // The owner is a real member of their clan.
   await db.insert(s.clanMemberships).values({ clanId, accountId: owner.accountId, kind: 'member', source: 'roster' });
-  await db.update(s.clans).set({ streaming: true }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ streaming: true }).where(eq(s.hosts.id, clanId));
   [{ id: streamEvent }, { id: streamEvent2 }, { id: membersEvent }] = await db
     .insert(s.events)
     .values([
@@ -162,14 +162,14 @@ test('viewers are on no roster, guest list or member count, and never see a priv
   assert.ok(roster.every((r) => r.accountId !== viewer.accountId), 'not on the roster or guest list');
   assert.equal(await Cap.activeMemberCount(clanId), 1, 'only the owner counts');
 
-  await db.update(s.clans).set({ visibility: 'members' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ visibility: 'members' }).where(eq(s.hosts.id, clanId));
   assert.equal(
     await Access.canSeeClan({ clanId, visibility: 'members', playerId: viewer.playerId, userId: viewer.userId }),
     false,
     'an event seat does not open a private clan',
   );
   assert.equal(await Access.canSeeClan({ clanId, visibility: 'members', playerId: owner.playerId, userId: null }), true, 'a member seat still does');
-  await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, clanId));
 });
 
 test('an ordinary clan (Streaming off) that keeps its event players as guests is unchanged, even with the viewer flag set', async () => {
@@ -325,7 +325,7 @@ test('a creator-space viewer gets an event seat; one event never opens the other
 });
 
 test('one stream channel, one place: an admin of both may move it; anybody else may not', async () => {
-  const [other] = await db.insert(s.clans).values({ slug: 'other-space', name: 'Other Space', kind: 'creator', plan: 'creator_free' }).returning();
+  const [other] = await db.insert(s.hosts).values({ slug: 'other-space', name: 'Other Space', kind: 'creator', plan: 'creator_free' }).returning();
   await db.insert(s.clanStaff).values({ clanId: other.id, userId: owner.userId, role: 'owner' });
   await db.insert(s.clanTwitchChannels).values({
     clanId: other.id,
@@ -355,10 +355,10 @@ test('one stream channel, one place: an admin of both may move it; anybody else 
   assert.deepEqual(rows.map((x) => x.clanId), [clanId]);
 
   // Never into a clan without Streaming.
-  await db.update(s.clans).set({ streaming: false }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ streaming: false }).where(eq(s.hosts.id, clanId));
   assert.equal(await SC.moveOffer('twitch', clanId, other.id, owner.userId) != null, true, 'into the creator space is fine');
   assert.equal(await SC.moveOffer('twitch', other.id, clanId, owner.userId), null, 'into a clan with Streaming off is not');
-  await db.update(s.clans).set({ streaming: true }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ streaming: true }).where(eq(s.hosts.id, clanId));
 });
 
 test('the plugin’s boards for an event seat are its own event only', async () => {
@@ -384,10 +384,10 @@ test('only a public clan can stream', async () => {
   const made = await C.createClan({ slug: 'quiet-clan', name: 'Quiet Clan', inGameName: 'Quiet Clan', ownerUserId: founder.userId });
   assert.equal(made.ok, true);
   if (!made.ok) return;
-  await db.update(s.clans).set({ visibility: 'members' }).where(eq(s.clans.id, made.clanId));
+  await db.update(s.hosts).set({ visibility: 'members' }).where(eq(s.hosts.id, made.clanId));
   assert.deepEqual(await SW.setClanStreaming(made.clanId, true), { ok: false, error: SW.STREAMING_NEEDS_PUBLIC });
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, made.clanId) }))?.streaming, false);
-  await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, made.clanId));
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, made.clanId) }))?.streaming, false);
+  await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, made.clanId));
   assert.deepEqual(await SW.setClanStreaming(made.clanId, true), { ok: true });
   assert.deepEqual(await SW.setClanStreaming(made.clanId, false), { ok: true });
 });
@@ -400,14 +400,14 @@ test('a Streaming clan keeps its clan plan; its viewer events are metered as the
   assert.equal(CP.streamPlanId({ kind: 'clan', plan: 'custom' }), 'creator_partner');
   assert.equal(CP.streamPlanId({ kind: 'creator', plan: 'creator_gold' }), 'creator_gold');
 
-  await db.update(s.clans).set({ plan: 'silver' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ plan: 'silver' }).where(eq(s.hosts.id, clanId));
   assert.equal(await PD.streamPlanOfEvent(streamEvent), 'creator_silver', 'the viewer event, read as creator Silver');
   assert.equal(await PD.streamPlanOfEvent(membersEvent), null, 'members-only: metered by the roster, as before');
-  const row = await db.query.clans.findFirst({ where: eq(s.clans.id, clanId), columns: { plan: true } });
+  const row = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clanId), columns: { plan: true } });
   assert.equal(row?.plan, 'silver', 'the clan row keeps its clan plan id');
   // A creator plan id can never be written onto a clan row.
-  await assert.rejects(db.update(s.clans).set({ plan: 'creator_silver' }).where(eq(s.clans.id, clanId)));
-  await db.update(s.clans).set({ plan: 'free' }).where(eq(s.clans.id, clanId));
+  await assert.rejects(db.update(s.hosts).set({ plan: 'creator_silver' }).where(eq(s.hosts.id, clanId)));
+  await db.update(s.hosts).set({ plan: 'free' }).where(eq(s.hosts.id, clanId));
 });
 
 test('an event seat never earns member Discord roles, a member nickname tier, or a role sync', async () => {

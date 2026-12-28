@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, eventInvites, events, players } from '@/db/schema';
+import { hosts, eventInvites, events, players } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
 import { parseTypedSlug, slugIn } from '@/lib/clanSlugLookup';
@@ -13,6 +13,7 @@ import { mayAdvertiseEvents } from '@/lib/eventsDirectory';
 import { forgetDirectory } from '@/lib/eventsDirectoryDb';
 import { isFriendsHost } from '@/lib/friendEventRules';
 import { refusePractice } from '@/lib/practiceGuard';
+import { findHost } from '@/lib/hostRow';
 
 /**
  * Inviting another clan — or one person — to an event, and setting who may see it.
@@ -42,19 +43,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
       playerId: eventInvites.playerId,
       note: eventInvites.note,
       invitedAt: eventInvites.invitedAt,
-      clanName: clans.name,
-      clanSlug: clans.slug,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
       playerName: players.displayName,
     })
     .from(eventInvites)
-    .leftJoin(clans, eq(clans.id, eventInvites.clanId))
+    .leftJoin(hosts, eq(hosts.id, eventInvites.clanId))
     .leftJoin(players, eq(players.id, eventInvites.playerId))
     .where(eq(eventInvites.eventId, eventId));
 
   // The clan's own guest policy rides along: it overrides event entry in lib/guestAdmission and
   // always has, so a panel that did not know it could promise entry the roster then refused.
-  const hostClan = await db.query.clans.findFirst({
-    where: eq(clans.id, event.clanId),
+  const hostClan = await db.query.hosts.findFirst({
+    where: eq(hosts.id, event.clanId),
     columns: { guestPolicy: true, visibility: true },
   });
 
@@ -92,7 +93,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
     // A friends event (lib/friendEventRules) is invite-only and never advertised, by what it is: its
     // host has no switch for either, and a typed-in request does not get one.
     // clan-scope: this clan -- the event's own host, already matched to the request by eventForRequest.
-    const host = await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { kind: true } });
+    const host = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { kind: true } });
     if (isFriendsHost(host)) {
       return NextResponse.json({ error: 'A friends event stays private: only people with its invite link can join.' }, { status: 400 });
     }
@@ -132,7 +133,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
   if (clanSlug) {
     // Typed by a person: an explicit /c/ or /s/ wins, a bare slug means the clan and then the space.
     const typed = parseTypedSlug(clanSlug);
-    const find = (kind: 'clan' | 'creator') => db.query.clans.findFirst({ where: slugIn(typed!.slug, kind) });
+    const find = (kind: 'clan' | 'creator') => findHost(slugIn(typed!.slug, kind));
     const target = typed ? await (typed.kind ? find(typed.kind) : find('clan').then((c) => c ?? find('creator'))) : undefined;
     if (!target) return NextResponse.json({ error: 'No clan with that address' }, { status: 404 });
     if (target.id === event.clanId) {
@@ -141,7 +142,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
     // A friends event is for the friends its link reaches, never a whole clan (and a friends host is
     // nobody's to invite: it has no members).
     // clan-scope: this clan -- the event's own host, already matched to the request by eventForRequest.
-    const host = await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { kind: true } });
+    const host = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { kind: true } });
     if (isFriendsHost(host) || isFriendsHost(target)) {
       return NextResponse.json({ error: 'A friends event is shared by its invite link, not with whole clans.' }, { status: 400 });
     }

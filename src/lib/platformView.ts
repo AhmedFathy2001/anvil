@@ -15,9 +15,10 @@
 
 import { and, asc, count, countDistinct, desc, eq, ne, inArray, isNull, like, not, notInArray, or, sql } from 'drizzle-orm';
 
+import { findHost } from '@/lib/hostRow';
 import { notFriendsEvent, notGoalsEvent } from '@/lib/friendEventsSql';
 import { db } from '@/db';
-import { accounts, clanAuditLog, clanMemberships, clanStaff, clans, errorEvents, events as eventsTable, players, supporterSubscriptions, users, weeklyCompetitions } from '@/db/schema';
+import { accounts, clanAuditLog, clanMemberships, clanStaff, hosts, errorEvents, events as eventsTable, players, supporterSubscriptions, users, weeklyCompetitions, clans } from '@/db/schema';
 import { apexDomain } from '@/lib/clanContext';
 import { subscriptionFacts } from '@/lib/clanBilling';
 import { LAB_CLAN_SLUG, LAB_DUMMY_LOGIN } from '@/lib/labRules';
@@ -27,12 +28,12 @@ import { slugIn } from '@/lib/clanSlugLookup';
 
 // THE LAB IS NOT A CLAN. Staff test boards in a hidden clan (lib/lab) with dummy logins; counting
 // either here put "Anvil Tile Lab" under "No owner" and "Unverified" and inflated every total.
-const notLab = (clanIdCol: unknown) => sql`${clanIdCol} is distinct from (select id from clans where slug = ${LAB_CLAN_SLUG} and kind <> 'creator')`;
+const notLab = (clanIdCol: unknown) => sql`${clanIdCol} is distinct from (select id from hosts where slug = ${LAB_CLAN_SLUG} and kind <> 'creator')`;
 // The lab is a clan; a creator space may legitimately hold the same slug.
 // Not a clan at all: the tile lab, and the hidden hosts behind friends events and goals boards
 // (lib/friendEvents, lib/goalBoards). Every staff count and list here is about real clans, so a
 // character's goals host turned up as an "unverified clan" with nobody to verify it.
-const notLabRow = and(not(slugIn(LAB_CLAN_SLUG, 'clan')), notInArray(clans.kind, ['friends', 'goals']))!;
+const notLabRow = and(not(slugIn(LAB_CLAN_SLUG, 'clan')), notInArray(hosts.kind, ['friends', 'goals']))!;
 const labDummyPlayers = sql`(select u.player_id from users u where u.discord_id like ${LAB_DUMMY_LOGIN + '%'} and u.player_id is not null)`;
 
 export interface PlatformTotals {
@@ -68,10 +69,10 @@ export async function platformTotals(): Promise<PlatformTotals> {
     [bannedRow],
     [staffRow],
   ] = await Promise.all([
-    db.select({ n: count() }).from(clans).where(notLabRow),
-    db.select({ n: count() }).from(clans).where(and(eq(clans.status, 'active'), notLabRow)),
-    db.select({ n: count() }).from(clans).where(and(eq(clans.status, 'suspended'), notLabRow)),
-    db.select({ n: count() }).from(clans).where(and(eq(clans.status, 'archived'), notLabRow)),
+    db.select({ n: count() }).from(hosts).where(notLabRow),
+    db.select({ n: count() }).from(hosts).where(and(eq(hosts.status, 'active'), notLabRow)),
+    db.select({ n: count() }).from(hosts).where(and(eq(hosts.status, 'suspended'), notLabRow)),
+    db.select({ n: count() }).from(hosts).where(and(eq(hosts.status, 'archived'), notLabRow)),
     db.select({ n: count() }).from(players).where(sql`${players.id} not in ${labDummyPlayers}`),
     db.select({ n: count() }).from(accounts).where(sql`${accounts.playerId} not in ${labDummyPlayers}`),
     // Roster seats: an event player's seat is not on a roster.
@@ -169,34 +170,34 @@ export async function allClans(): Promise<ClanRow[]> {
   // clan-scope: global -- the clan directory IS the list of every clan.
   const rows = await db
     .select({
-      id: clans.id,
-      slug: clans.slug,
-      name: clans.name,
-      customDomain: clans.customDomain,
-      status: clans.status,
-      plan: clans.plan,
-      kind: clans.kind,
-      memberCap: clans.memberCap,
-      createdAt: clans.createdAt,
+      id: hosts.id,
+      slug: hosts.slug,
+      name: hosts.name,
+      customDomain: hosts.customDomain,
+      status: hosts.status,
+      plan: hosts.plan,
+      kind: hosts.kind,
+      memberCap: hosts.memberCap,
+      createdAt: hosts.createdAt,
       inGameName: clans.inGameName,
       verifiedAt: clans.ingameNameVerifiedAt,
-      // `clans.id` is written out rather than interpolated: drizzle renders an interpolated column
+      // `hosts.id` is written out rather than interpolated: drizzle renders an interpolated column
       // unqualified inside a raw fragment, and every one of these subqueries has an `id` of its own,
       // so it comes back as "column reference id is ambiguous" — at run time, from Postgres, since
       // nothing about the fragment is typed.
       members: sql<number>`(
         select count(*) from ${clanMemberships} m
-        where m.clan_id = clans.id and m.left_at is null and m.kind = 'member'
+        where m.clan_id = hosts.id and m.left_at is null and m.kind = 'member'
       )`,
       guests: sql<number>`(
         select count(*) from ${clanMemberships} m
-        where m.clan_id = clans.id and m.left_at is null and m.kind = 'guest'
+        where m.clan_id = hosts.id and m.left_at is null and m.kind = 'guest'
       )`,
-      events: sql<number>`(select count(*) from ${eventsTable} e where e.clan_id = clans.id)`,
+      events: sql<number>`(select count(*) from ${eventsTable} e where e.clan_id = hosts.id)`,
       owner: sql<string | null>`(
         select u.display_name from ${clanStaff} cs
         join ${users} u on u.id = cs.user_id
-        where cs.clan_id = clans.id and cs.role = 'owner' limit 1
+        where cs.clan_id = hosts.id and cs.role = 'owner' limit 1
       )`,
       // HOW TO REACH THEM, which this surface could not say. The operator's first move on a new clan
       // — a hello, a nudge to verify, an answer to whatever stopped them — needed a Discord handle or
@@ -208,37 +209,38 @@ export async function allClans(): Promise<ClanRow[]> {
       ownerDiscordId: sql<string | null>`(
         select u.discord_id from ${clanStaff} cs
         join ${users} u on u.id = cs.user_id
-        where cs.clan_id = clans.id and cs.role = 'owner' limit 1
+        where cs.clan_id = hosts.id and cs.role = 'owner' limit 1
       )`,
       ownerDiscordUsername: sql<string | null>`(
         select u.discord_username from ${clanStaff} cs
         join ${users} u on u.id = cs.user_id
-        where cs.clan_id = clans.id and cs.role = 'owner' limit 1
+        where cs.clan_id = hosts.id and cs.role = 'owner' limit 1
       )`,
       ownerEmail: sql<string | null>`(
         select u.email from ${clanStaff} cs
         join ${users} u on u.id = cs.user_id
-        where cs.clan_id = clans.id and cs.role = 'owner' limit 1
+        where cs.clan_id = hosts.id and cs.role = 'owner' limit 1
       )`,
-      contactEmail: clans.contactEmail,
-      trialEndsAt: clans.trialEndsAt,
-      currentPeriodEnd: clans.currentPeriodEnd,
-      cancelAtPeriodEnd: clans.cancelAtPeriodEnd,
-      gumroadSubscriptionId: clans.gumroadSubscriptionId,
+      contactEmail: hosts.contactEmail,
+      trialEndsAt: hosts.trialEndsAt,
+      currentPeriodEnd: hosts.currentPeriodEnd,
+      cancelAtPeriodEnd: hosts.cancelAtPeriodEnd,
+      gumroadSubscriptionId: hosts.gumroadSubscriptionId,
       // The later of the two things a clan "runs". Written out rather than interpolated for the
       // same reason as the counts above — an interpolated column renders unqualified inside a raw
       // fragment and collides with the subquery's own columns.
       lastEventAt: sql<string | null>`greatest(
-        (select max(e.start_date) from ${eventsTable} e where e.clan_id = clans.id),
-        (select max(w.start_date) from ${weeklyCompetitions} w where w.clan_id = clans.id)
+        (select max(e.start_date) from ${eventsTable} e where e.clan_id = hosts.id),
+        (select max(w.start_date) from ${weeklyCompetitions} w where w.clan_id = hosts.id)
       )`,
       lastRosterSyncAt: sql<string | null>`(
-        select max(m.last_seen_in_clan) from ${clanMemberships} m where m.clan_id = clans.id
+        select max(m.last_seen_in_clan) from ${clanMemberships} m where m.clan_id = hosts.id
       )`,
     })
-    .from(clans)
+    .from(hosts)
+    .leftJoin(clans, eq(clans.id, hosts.id))
     .where(notLabRow)
-    .orderBy(clans.name);
+    .orderBy(hosts.name);
 
   return rows.map((r) => ({
     id: r.id,
@@ -417,7 +419,7 @@ export async function personDetail(playerId: number): Promise<PersonHit | null> 
     db
       .select({
         clanId: clanMemberships.clanId,
-        clanName: clans.name,
+        clanName: hosts.name,
         // THE CHARACTER. The join was already here; the column was not, so every seat row was
         // anonymous and three seats in one clan rendered as three identical lines.
         rsn: accounts.rsn,
@@ -427,17 +429,17 @@ export async function personDetail(playerId: number): Promise<PersonHit | null> 
       })
       .from(clanMemberships)
       .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-      .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+      .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
       // A goals board's hidden host is not a clan they are in.
       .where(and(eq(accounts.playerId, playerId), notGoalsEvent(clanMemberships.clanId)))
-      .orderBy(clans.name),
+      .orderBy(hosts.name),
     db
-      .select({ clanId: clanStaff.clanId, clanName: clans.name, role: clanStaff.role })
+      .select({ clanId: clanStaff.clanId, clanName: hosts.name, role: clanStaff.role })
       .from(clanStaff)
       .innerJoin(users, eq(users.id, clanStaff.userId))
-      .innerJoin(clans, eq(clans.id, clanStaff.clanId))
+      .innerJoin(hosts, eq(hosts.id, clanStaff.clanId))
       .where(and(eq(users.playerId, playerId), notGoalsEvent(clanStaff.clanId)))
-      .orderBy(clans.name),
+      .orderBy(hosts.name),
     db.query.users.findFirst({ where: eq(users.playerId, playerId) }),
   ]);
   // clan-scope: global -- a membership belongs to a person's login, not to a clan
@@ -618,17 +620,17 @@ export async function platformActions(
       // The ID as well as the name, because a null NAME has two meanings and only one of them is a
       // deleted account. No actor at all means a person did not do this — a roster sync did.
       actorUserId: clanAuditLog.actorUserId,
-      clanId: clans.id,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
-      clanName: clans.name,
+      clanId: hosts.id,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
+      clanName: hosts.name,
       before: clanAuditLog.oldValue,
       after: clanAuditLog.newValue,
       notes: clanAuditLog.notes,
     })
     .from(clanAuditLog)
     .leftJoin(users, eq(users.id, clanAuditLog.actorUserId))
-    .leftJoin(clans, eq(clans.id, clanAuditLog.clanId))
+    .leftJoin(hosts, eq(hosts.id, clanAuditLog.clanId))
     .where(
       and(
         // WHAT COUNTS AS AN OPERATOR ACTION. Anything prefixed `platform_`, plus the handful of
@@ -697,7 +699,7 @@ export interface NameCollision {
  * Unverified clans are included on purpose. A name held by nobody but claimed by three is not a
  * dispute the 409 has fired on yet, and it is the moment an operator would rather hear about it.
  *
- * AND THE REFUSALS, which is the case this missed entirely. `clans.in_game_name` is written by a
+ * AND THE REFUSALS, which is the case this missed entirely. `clan_details.in_game_name` is written by a
  * SUCCESSFUL claim and by nothing else — the settings form writes the setting, not the column — so a
  * clan turned away from a name it really owns never gets the column set, the group has one member,
  * and the squat that caused the refusal is invisible here. Which is the exact shape a squatter
@@ -709,13 +711,14 @@ export async function nameCollisions(): Promise<NameCollision[]> {
   // clan-scope: global -- a collision is by definition between clans; there is no clan to scope to.
   const rows = await db
     .select({
-      id: clans.id,
-      slug: clans.slug,
-      name: clans.name,
+      id: hosts.id,
+      slug: hosts.slug,
+      name: hosts.name,
       inGameName: clans.inGameName,
       verifiedAt: clans.ingameNameVerifiedAt,
     })
-    .from(clans)
+    .from(hosts)
+    .leftJoin(clans, eq(clans.id, hosts.id))
     .where(and(sql`${clans.inGameName} is not null and ${clans.inGameName} <> ''`, notLabRow));
 
   const byName = new Map<string, typeof rows>();
@@ -767,14 +770,15 @@ export async function nameCollisions(): Promise<NameCollision[]> {
       } else {
         const [row] = await db
           .select({
-            id: clans.id,
-            slug: clans.slug,
-            name: clans.name,
+            id: hosts.id,
+            slug: hosts.slug,
+            name: hosts.name,
             inGameName: clans.inGameName,
             verifiedAt: clans.ingameNameVerifiedAt,
           })
-          .from(clans)
-          .where(eq(clans.id, r.clanId))
+          .from(hosts)
+    .leftJoin(clans, eq(clans.id, hosts.id))
+          .where(eq(hosts.id, r.clanId))
           .limit(1);
         if (row) {
           byId.set(row.id, row);
@@ -1103,7 +1107,7 @@ export interface ClanDetail {
 
 export async function clanDetail(clanId: number): Promise<ClanDetail | null> {
   // clan-scope: global -- an operator page about a named clan, reached only from /staff.
-  const [row] = await db.select().from(clans).where(eq(clans.id, clanId)).limit(1);
+  const row = await findHost(eq(hosts.id, clanId));
   if (!row) return null;
 
   const [counts, staff, boards, comps, errs] = await Promise.all([

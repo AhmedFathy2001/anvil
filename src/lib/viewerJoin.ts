@@ -4,7 +4,7 @@ import { db } from '@/db';
 import {
   accounts,
   clanRoster,
-  clans,
+  hosts,
   eventParticipants,
   events,
   eventSignups,
@@ -79,7 +79,7 @@ export async function viewerJoins(opts: {
   const [eventRows, plays, captained, signups, weekRows, weekSides, weekEntries] = await Promise.all([
     boardIds.length
       ? // clan-scope: global -- ids are the page's own listed boards (lib/eventCards), hosted or co-hosted.
-        db.select({ event: events, hostKind: clans.kind, hostStreaming: clans.streaming }).from(events).innerJoin(clans, eq(clans.id, events.clanId)).where(inArray(events.id, boardIds))
+        db.select({ event: events, hostKind: hosts.kind, hostStreaming: hosts.streaming }).from(events).innerJoin(hosts, eq(hosts.id, events.clanId)).where(inArray(events.id, boardIds))
       : [],
     boardIds.length && playsAs
       ? // clan-scope: global -- the viewer's own entries, in the listed boards only.

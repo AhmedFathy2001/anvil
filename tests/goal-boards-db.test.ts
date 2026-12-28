@@ -45,9 +45,10 @@ test('staff prepare a board for an unclaimed character and may edit it', async (
   ids.event = made.eventId;
   ids.host = made.host.id;
 
-  const [host] = await db.select().from(s.clans).where(eq(s.clans.id, ids.host));
+  const [host] = await db.select().from(s.hosts).where(eq(s.hosts.id, ids.host));
   assert.equal(host.kind, 'goals');
-  assert.equal(host.goalsAccountId, ids.account);
+  assert.equal(await db.query.clans.findFirst({ where: eq(s.clans.id, ids.host) }), undefined, 'a goals host is not a clan');
+  assert.equal((await db.query.goalsHosts.findFirst({ where: eq(s.goalsHosts.hostId, ids.host) }))?.accountId, ids.account);
   assert.equal(host.platformHidden, true);
   const staffRows = await db.select().from(s.clanStaff).where(eq(s.clanStaff.clanId, ids.host));
   assert.deepEqual(staffRows.map((r) => r.userId), [ids.staff], 'the preparer edits it while nobody owns the character');

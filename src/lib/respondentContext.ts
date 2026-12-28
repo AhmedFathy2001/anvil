@@ -7,7 +7,7 @@
 import { and, countDistinct, eq, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accountPluginSeen, accounts, clanMemberships, clanStaff, clans, eventParticipants, pluginLinks, users } from '@/db/schema';
+import { accountPluginSeen, accounts, clanMemberships, clanStaff, hosts, eventParticipants, pluginLinks, users } from '@/db/schema';
 import { parseStamp } from '@/lib/dbTime';
 import { topRoleOf, type RespondentContext } from '@/lib/platformSurvey';
 import { supporterForUser } from '@/lib/supporter';
@@ -26,15 +26,15 @@ export async function respondentContext(userId: number): Promise<RespondentConte
   // clan-scope: global -- one person's standing across every clan, for the platform's own surveys.
   const [staffRows, seatRows, events, pluginSeen, links, supporter] = await Promise.all([
     db
-      .select({ id: clans.id, name: clans.name, role: clanStaff.role })
+      .select({ id: hosts.id, name: hosts.name, role: clanStaff.role })
       .from(clanStaff)
-      .innerJoin(clans, eq(clans.id, clanStaff.clanId))
+      .innerJoin(hosts, eq(hosts.id, clanStaff.clanId))
       .where(eq(clanStaff.userId, userId)),
     accountIds.length
       ? db
-          .selectDistinct({ id: clans.id, name: clans.name })
+          .selectDistinct({ id: hosts.id, name: hosts.name })
           .from(clanMemberships)
-          .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+          .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
           .where(and(inArray(clanMemberships.accountId, accountIds), eq(clanMemberships.kind, 'member'), isNull(clanMemberships.leftAt)))
       : Promise.resolve([] as { id: number; name: string }[]),
     accountIds.length

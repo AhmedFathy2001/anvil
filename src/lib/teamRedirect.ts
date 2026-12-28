@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 
 import { db } from '@/db';
-import { clans, events, teams } from '@/db/schema';
+import { hosts, events, teams } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { currentClan } from '@/lib/clanContext';
 import { clanHref } from '@/lib/clanPath';
@@ -44,7 +44,7 @@ export async function redirectToTeam(rawTeamId: string, opts: { tile?: string; w
   // one of the two, otherwise go to the team's clan.
   const here = await currentClan();
   if (here && (here.id === row.hostClanId || here.id === row.teamClanId)) redirect(await clanHref(path));
-  const home = await db.query.clans.findFirst({ where: eq(clans.id, row.teamClanId ?? row.hostClanId), columns: { slug: true, kind: true } });
+  const home = await db.query.hosts.findFirst({ where: eq(hosts.id, row.teamClanId ?? row.hostClanId), columns: { slug: true, kind: true } });
   if (!home) notFound();
   redirect(clanPathOf(home, path));
 }

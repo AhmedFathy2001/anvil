@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('roster-join-dates');
 
@@ -22,7 +23,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   ({ recordJoinDates: record } = await import('../src/lib/rosterJoinDates.ts'));
-  [{ id: clanId }] = await db.insert(s.clans).values({ slug: 'jd', name: 'JD' }).returning();
+  [{ id: clanId }] = await db.insert(s.hosts).values({ slug: 'jd', name: 'JD' }).returning();
   const seat = async (rsn: string) => {
     const [pl] = await db.insert(s.players).values({ displayName: rsn }).returning();
     const [a] = await db.insert(s.accounts).values({ playerId: pl.id, rsn, rsnNormalized: rsn.toLowerCase() }).returning();
@@ -55,11 +56,8 @@ test('a sync stores each member’s join date; a one-day wobble writes nothing; 
 test('without a synced date, the character’s own report stands in — only for the clan’s verified in-game name', async () => {
   const { ingameJoinDates } = await import('../src/lib/memberProfile.ts');
   const now = '2026-10-29T10:00:00Z';
-  const [{ id: verified }] = await db
-    .insert(s.clans)
-    .values({ slug: 'fe', name: 'Iron Foundry site', inGameName: 'Iron  Foundry', ingameNameVerifiedAt: now })
-    .returning();
-  const [{ id: unverified }] = await db.insert(s.clans).values({ slug: 'uv', name: 'UV', inGameName: 'Other Clan' }).returning();
+  const [{ id: verified }] = await addHosts({ slug: 'fe', name: 'Iron Foundry site', inGameName: 'Iron  Foundry', ingameNameVerifiedAt: now });
+  const [{ id: unverified }] = await addHosts({ slug: 'uv', name: 'UV', inGameName: 'Other Clan' });
   const [{ id: foundry }] = await db.insert(s.gameClans).values({ nameKey: 'iron foundry', name: 'Iron Foundry', firstSeenAt: now, lastSeenAt: now }).returning();
   const [{ id: other }] = await db.insert(s.gameClans).values({ nameKey: 'other clan', name: 'Other Clan', firstSeenAt: now, lastSeenAt: now }).returning();
 

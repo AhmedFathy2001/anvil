@@ -33,7 +33,7 @@ async function user(name: string, extra: { platformRole?: string; editor?: boole
   return { userId: u.rows[0].id, playerId };
 }
 async function clan(slug: string): Promise<number> {
-  return (await pool.query(`INSERT INTO clans (slug, name, created_at) VALUES ($1, $1, $2) RETURNING id`, [slug, now()])).rows[0].id;
+  return (await pool.query(`INSERT INTO hosts (slug, name, created_at) VALUES ($1, $1, $2) RETURNING id`, [slug, now()])).rows[0].id;
 }
 async function seat(clanId: number, userId: number, role: string, canEditGuides = false) {
   await pool.query(`INSERT INTO clan_staff (clan_id, user_id, role, can_edit_guides) VALUES ($1, $2, $3, $4)`, [clanId, userId, role, canEditGuides]);

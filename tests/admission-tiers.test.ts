@@ -65,8 +65,8 @@ async function newcomer(tier: Tier, rsn = `Rsn${++n}`) {
   return { playerId: p.id, userId: u.id, accountId, rsn };
 }
 
-async function clan(slug: string, extra: Partial<typeof s.clans.$inferInsert> = {}) {
-  const [c] = await db.insert(s.clans).values({ slug, name: slug, ...extra }).returning();
+async function clan(slug: string, extra: Partial<typeof s.hosts.$inferInsert> = {}) {
+  const [c] = await db.insert(s.hosts).values({ slug, name: slug, ...extra }).returning();
   // This file is about the GUEST door, so its clans keep outsiders as guests (lib/guestRules); the
   // default, one event's seat, is held down in tests/event-seats.
   await (await import('../src/lib/settings.ts')).setSetting(c.id, 'outsiders_in_events', 'guest');
@@ -192,7 +192,7 @@ test('manual tier, a clan that lets guests in freely: asking staff to vouch give
 for (const tier of ['plugin', 'xp', 'manual'] as const) {
   test(`${tier} tier: a closed clan grants nothing and queues nothing`, async () => {
     const who = await newcomer(tier);
-    const shut = (await db.select().from(s.clans).where(eq(s.clans.slug, 'shut')))[0].id;
+    const shut = (await db.select().from(s.hosts).where(eq(s.hosts.slug, 'shut')))[0].id;
     const r = await apply('shut', who);
     assert.equal(r.status, 403);
     assert.equal(await seatOf(shut, who.accountId), undefined);
@@ -238,7 +238,7 @@ test('a closed clan refuses a request for staff to vouch', async () => {
   const who = await newcomer('none');
   const r = await askStaff(who, 'Shut Out', 'shut');
   assert.equal(r.status, 403);
-  const shut = (await db.select().from(s.clans).where(eq(s.clans.slug, 'shut')))[0].id;
+  const shut = (await db.select().from(s.hosts).where(eq(s.hosts.slug, 'shut')))[0].id;
   assert.equal((await db.select().from(s.clanMemberships).where(eq(s.clanMemberships.clanId, shut))).length, 0);
   assert.match(String(r.json.error), /not taking guests/);
   assert.equal((await db.select().from(s.clanJoinRequests).where(eq(s.clanJoinRequests.clanId, shut))).length, 0);
@@ -1011,7 +1011,7 @@ for (const tier of ['plugin', 'xp'] as const) {
   });
 
   test(`${tier} tier: entering a closed clan's event grants nothing, a ban refuses, and a seat staff removed is asked for again`, async () => {
-    const shut = (await db.select().from(s.clans).where(eq(s.clans.slug, 'shut')))[0].id;
+    const shut = (await db.select().from(s.hosts).where(eq(s.hosts.slug, 'shut')))[0].id;
     const who = await newcomer(tier);
     const shutEvent = await event(shut, `Shut ${tier}`);
     assert.equal((await enter(shutEvent.id, who)).outcome, 'refused');

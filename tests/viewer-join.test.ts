@@ -26,7 +26,7 @@ before(async () => {
   pool = p;
   J = await import('../src/lib/viewerJoin.ts');
   C = await import('../src/lib/clanEvents.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'forge', name: 'Forge' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'forge', name: 'Forge' }).returning();
   clanId = clan.id;
 
   const person = async (name: string, kind: 'member' | 'guest' | null) => {

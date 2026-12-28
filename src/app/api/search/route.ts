@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, events, weeklyCompetitions } from '@/db/schema';
+import { accounts, clanMemberships, hosts, events, weeklyCompetitions } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { searchSettings, visibleSettings, GUIDE_ENTRIES } from '@/lib/adminSettingsIndex';
 import { settingsViewer } from '@/lib/adminSettingsViewer';
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
 
   const mine = await clansOfPerson(session.playerId, session.userId);
   const here = await currentClan();
-  const rows = mine.length ? await db.select().from(clans).where(inArray(clans.id, mine.map((c) => c.id))) : [];
+  const rows = mine.length ? await db.select().from(hosts).where(inArray(hosts.id, mine.map((c) => c.id))) : [];
   const rowById = new Map(rows.map((r) => [r.id, r]));
   const base = (id: number) => {
     const r = rowById.get(id);

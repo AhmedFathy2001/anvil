@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { db } from '@/db';
-import { clans, eventSignups, eventStartProofs, events, payouts, signupFees, submissionAttachments, submissions, tiles } from '@/db/schema';
+import { hosts, eventSignups, eventStartProofs, events, payouts, signupFees, submissionAttachments, submissions, tiles } from '@/db/schema';
 import { del, isClanMediaUrl, isManagedMediaUrl, type MediaTenant } from '@/lib/storage';
 import { uploadOwnership } from '@/lib/uploadClaims';
 import { log } from '@/lib/logger';
@@ -90,9 +90,9 @@ export interface PurgeResult {
 export async function purgeEventMedia(eventId: number, opts: { dryRun?: boolean } = {}): Promise<PurgeResult | null> {
   // clan-scope: global -- the retention job walks every clan's ended events; that is what it is for.
   const [event] = await db
-    .select({ id: events.id, name: events.name, clanSlug: clans.slug, clanKind: clans.kind })
+    .select({ id: events.id, name: events.name, clanSlug: hosts.slug, clanKind: hosts.kind })
     .from(events)
-    .leftJoin(clans, eq(clans.id, events.clanId))
+    .leftJoin(hosts, eq(hosts.id, events.clanId))
     .where(eq(events.id, eventId));
   if (!event) return null;
   const media = await eventMediaUrls(eventId);

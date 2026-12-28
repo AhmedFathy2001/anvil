@@ -49,7 +49,7 @@ before(async () => {
   E = await import('../src/lib/enroll.ts');
 
   const cs = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'host', name: 'Host Clan' },
       { slug: 'visitor', name: 'Visiting Clan' },

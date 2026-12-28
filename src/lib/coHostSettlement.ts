@@ -26,7 +26,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanMemberships, clans, eventParticipants, eventSignups, events, payouts, signupFees, teams } from '@/db/schema';
+import { clanMemberships, hosts, eventParticipants, eventSignups, events, payouts, signupFees, teams } from '@/db/schema';
 import { acceptedCohostClanIds } from '@/lib/coHost';
 
 export interface ClanSettlement {
@@ -68,7 +68,7 @@ export async function settlementForEvent(eventId: number): Promise<EventSettleme
   const cohostIds = await acceptedCohostClanIds(eventId);
   const clanIds = [...new Set([hostClanId, ...cohostIds])];
   const running = new Set(clanIds);
-  const clanRows = await db.select({ id: clans.id, name: clans.name }).from(clans).where(inArray(clans.id, clanIds));
+  const clanRows = await db.select({ id: hosts.id, name: hosts.name }).from(hosts).where(inArray(hosts.id, clanIds));
   const nameById = new Map(clanRows.map((c) => [c.id, c.name]));
 
   // The entries the pot counts, each with its fee and where it sits.

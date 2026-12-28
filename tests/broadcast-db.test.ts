@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { callRoute } from './helpers/routeCall.ts';
 import { CLIP_DEFAULTS } from '../src/lib/clipRules.ts';
 import { writeTape } from '../src/lib/tapeCodec.ts';
@@ -95,7 +96,7 @@ before(async () => {
   sw = await import('../src/lib/recordingSwitch.ts');
   ps = await import('../src/lib/platformSettings.ts');
 
-  ids.clan = (await db.insert(s.clans).values({ slug: 'casters', name: 'The Casters', inGameName: 'Casters' }).returning())[0].id;
+  ids.clan = (await addHosts({ slug: 'casters', name: 'The Casters', inGameName: 'Casters' }))[0].id;
   const running = { startDate: '2020-01-01 00:00:00', endDate: '2099-01-01 00:00:00', boardSize: 3, tilesRevealed: 1, startNotified: 1 };
   ids.event = (await db.insert(s.events).values({ clanId: ids.clan, name: 'Winter Bingo', visibility: 'public', ...running }).returning())[0].id;
   ids.ember = (await db.insert(s.teams).values({ eventId: ids.event, name: 'Ember', color: '#e3b38a' }).returning())[0].id;

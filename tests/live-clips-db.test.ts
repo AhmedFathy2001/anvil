@@ -77,7 +77,7 @@ before(async () => {
   mod = await person();
   stranger = await person();
   // The streamer's creator space, with a mod; the stranger is a plain member there.
-  const [space] = await db.insert(s.clans).values({ slug: 'tavi', name: 'Tavi', kind: 'creator', plan: 'creator_free' }).returning();
+  const [space] = await db.insert(s.hosts).values({ slug: 'tavi', name: 'Tavi', kind: 'creator', plan: 'creator_free' }).returning();
   await db.insert(s.clanStaff).values([
     { clanId: space.id, userId: streamer.userId, role: 'owner' },
     { clanId: space.id, userId: mod.userId, role: 'moderator' },
@@ -290,7 +290,7 @@ test('names are one namespace: a creator space named after a streamer never take
   for (const p of [victim, squatter]) await db.update(s.accounts).set({ verifiedAt: new Date().toISOString() }).where(eq(s.accounts.id, p.accountId));
   const [va] = await db.select({ rsn: s.accounts.rsn }).from(s.accounts).where(eq(s.accounts.id, victim.accountId));
   const name = va.rsn.toLowerCase();
-  const [space] = await db.insert(s.clans).values({ slug: name, name: 'Squat', kind: 'creator', plan: 'creator_free' }).returning();
+  const [space] = await db.insert(s.hosts).values({ slug: name, name: 'Squat', kind: 'creator', plan: 'creator_free' }).returning();
   await db.insert(s.clanStaff).values({ clanId: space.id, userId: squatter.userId, role: 'owner' });
   const keys: Record<string, string> = {};
   // The victim streams first, the squatter after: newest-wins across names would hand the squatter the link.

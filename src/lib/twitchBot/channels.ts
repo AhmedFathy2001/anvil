@@ -1,7 +1,7 @@
 import { and, eq, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanTwitchChannels, clans, settings } from '@/db/schema';
+import { clanTwitchChannels, hosts, settings } from '@/db/schema';
 import { joinEventFor, joinReplyForClan } from '@/lib/chatBot/join';
 import { chatJoinAllowed, streamPlanId } from '@/lib/creatorPlans';
 
@@ -56,16 +56,16 @@ export async function chatJoinEnabled(clanId: number): Promise<boolean> {
 export async function chatBotChannels(): Promise<{ clanId: number; broadcaster: TwitchBroadcaster }[]> {
   // clan-scope: global -- the bot serves every creator space that opted in; each row is its own clan's.
   const rows = await db
-    .select({ clanId: clans.id, plan: clans.plan, kind: clans.kind })
+    .select({ clanId: hosts.id, plan: hosts.plan, kind: hosts.kind })
     .from(settings)
-    .innerJoin(clans, eq(clans.id, settings.clanId))
+    .innerJoin(hosts, eq(hosts.id, settings.clanId))
     .where(
       and(
         eq(settings.key, CHAT_JOIN_SETTING),
         eq(settings.value, 'on'),
         // A creator space, or a clan with Streaming on (lib/creatorSpaces streamsEvents).
-        or(eq(clans.kind, 'creator'), eq(clans.streaming, true)),
-        eq(clans.status, 'active'),
+        or(eq(hosts.kind, 'creator'), eq(hosts.streaming, true)),
+        eq(hosts.status, 'active'),
       ),
     );
   const out: { clanId: number; broadcaster: TwitchBroadcaster }[] = [];

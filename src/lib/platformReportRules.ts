@@ -118,7 +118,7 @@ export function buildSnapshot(text: [label: string, value: unknown][], urls: [la
  * What platform staff can do about a report beyond dismissing it, by kind — only powers the platform
  * already has, applied from the queue:
  *   hide    — take the content down: a creator panel, a creator page's promotions, a highlight.
- *   unlist  — the existing platform hide of a clan or space (clans.platform_hidden): off every public
+ *   unlist  — the existing platform hide of a clan or space (hosts.platform_hidden): off every public
  *             directory and listing; for an event, its host clan.
  * A player profile has neither: staff open it (and /staff/people) and mark the report handled.
  */

@@ -3,7 +3,7 @@ import { asc, eq, inArray } from 'drizzle-orm';
 
 import ClanLink from '@/components/ClanLink';
 import { db } from '@/db';
-import { clans, completions, eventParticipants, events, submissions, teams, tiles } from '@/db/schema';
+import { hosts, completions, eventParticipants, events, submissions, teams, tiles } from '@/db/schema';
 import { hasPlatformRole } from '@/lib/clanRoles';
 import { nestParts } from '@/lib/combo';
 import { getCofferBalance } from '@/lib/coffer';
@@ -42,9 +42,9 @@ export default async function StaffBoardPage({ params }: { params: Promise<{ eve
   if (!Number.isInteger(id) || id <= 0) notFound();
   // clan-scope: global -- platform staff, reading any clan's board.
   const [row] = await db
-    .select({ event: events, clan: { id: clans.id, name: clans.name } })
+    .select({ event: events, clan: { id: hosts.id, name: hosts.name } })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .where(eq(events.id, id))
     .limit(1);
   if (!row || (await isLabClan(row.event.clanId))) notFound();

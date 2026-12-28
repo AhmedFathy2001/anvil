@@ -20,7 +20,7 @@ let R: typeof import('../src/lib/trialRefund.ts');
 let n = 0;
 /** A clan on an Anvil plan trial with `daysLeft` still to run. */
 async function clanOnTrial(daysLeft: number) {
-  const [clan] = await db.insert(s.clans).values({ slug: `refund-${n++}`, name: 'Refund Test' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: `refund-${n++}`, name: 'Refund Test' }).returning();
   const [trial] = await db
     .insert(s.ownerTrials)
     .values({ kind: 'plan', clanId: clan.id, tier: 'gold', days: 30, startsAt: new Date(Date.now() - (30 - daysLeft) * DAY), endsAt: new Date(Date.now() + daysLeft * DAY + 3_600_000) })
@@ -118,7 +118,7 @@ test('no refund for a renewal, a free sale, a clan with no running trial, or a t
     await R.refundUnusedTrial(a.clan.id, sale({ isRecurringCharge: true }), Date.now());
     await R.refundUnusedTrial(a.clan.id, sale({ priceCents: 0 }), Date.now());
     await R.refundUnusedTrial(a.clan.id, sale({ saleId: null }), Date.now());
-    const [none] = await db.insert(s.clans).values({ slug: `refund-none-${n++}`, name: 'No trial' }).returning();
+    const [none] = await db.insert(s.hosts).values({ slug: `refund-none-${n++}`, name: 'No trial' }).returning();
     await R.refundUnusedTrial(none.id, sale(), Date.now());
     const over = await clanOnTrial(-2);
     await R.refundUnusedTrial(over.clan.id, sale(), Date.now());

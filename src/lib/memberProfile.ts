@@ -13,7 +13,7 @@ import { personaCharacterVisible } from '@/lib/rosterVisibility';
 import type { StatDeltas } from '@/lib/statDeltas';
 import { db } from '@/db';
 import { notFriendsEvent } from '@/lib/friendEventsSql';
-import { clanAuditLog, clanRoster, events, eventParticipants, users, memberDailyStats, memberMilestones, playerEventFacts, playerSnapshots, weeklyCompetitions, weeklyParticipants, accounts, players, clanMemberships, accountGameClans, clans, gameClans } from '@/db/schema';
+import { clanAuditLog, clanRoster, events, eventParticipants, users, memberDailyStats, memberMilestones, playerEventFacts, playerSnapshots, weeklyCompetitions, weeklyParticipants, accounts, players, clanMemberships, accountGameClans, gameClans, clans } from '@/db/schema';
 import { offHiscoresSince } from '@/lib/offHiscores';
 import { findRosterSeat, statSnapshotOf } from '@/lib/roster';
 import { rosterClanSeat } from '@/lib/seatScope';

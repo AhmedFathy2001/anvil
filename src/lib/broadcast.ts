@@ -10,7 +10,7 @@ import { db } from '@/db';
 import {
   accounts,
   broadcastSamples,
-  clans,
+  hosts,
   completions,
   eventParticipants,
   events,
@@ -319,7 +319,7 @@ async function releasedCompletions(event: EventRow, scope: StandingsScope, holds
 /** The whole page's state for this viewer. */
 export async function eventBroadcast(event: EventRow, viewer: BroadcastViewer, scope: StandingsScope, now = Date.now()): Promise<EventBroadcastState> {
   const [clan, teamRows, held] = await Promise.all([
-    db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { name: true } }),
+    db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { name: true } }),
     db.select({ id: teams.id, name: teams.name, color: teams.color }).from(teams).where(eq(teams.eventId, event.id)),
     holdsFor(event, viewer, now),
   ]);
@@ -507,7 +507,7 @@ export async function weeklyBroadcast(
 ): Promise<WeeklyBroadcastState> {
   const accountOf = new Map(participants.filter((p) => p.accountId != null).map((p) => [p.rsn, p.accountId!]));
   const accountIds = [...new Set(accountOf.values())];
-  const [clan, streams] = await Promise.all([db.query.clans.findFirst({ where: eq(clans.id, comp.clanId), columns: { name: true, visibility: true } }), recentStreams(accountIds, now)]);
+  const [clan, streams] = await Promise.all([db.query.hosts.findFirst({ where: eq(hosts.id, comp.clanId), columns: { name: true, visibility: true } }), recentStreams(accountIds, now)]);
   // Each player is their own "team" here: held to their own stream's delay. A stream this viewer may
   // not see holds at the longest delay and shows nowhere (lib/broadcastRules viewerHolds).
   const eventPublic = clan?.visibility === 'public';
@@ -575,18 +575,18 @@ export async function liveBroadcasts(
   const nowIso = new Date(now).toISOString();
   const [evRows, wkRows] = await Promise.all([
     db
-      .select({ id: events.id, name: events.name, startDate: events.startDate, endDate: events.endDate, accountId: eventParticipants.accountId, clanName: clans.name, slug: clans.slug, kind: clans.kind })
+      .select({ id: events.id, name: events.name, startDate: events.startDate, endDate: events.endDate, accountId: eventParticipants.accountId, clanName: hosts.name, slug: hosts.slug, kind: hosts.kind })
       .from(eventParticipants)
       .innerJoin(events, eq(events.id, eventParticipants.eventId))
-      .innerJoin(clans, eq(clans.id, events.clanId))
+      .innerJoin(hosts, eq(hosts.id, events.clanId))
       // clan-scope: global -- events of characters streaming now; mayRead decides who sees each.
       .where(and(inArray(eventParticipants.accountId, accountIds), isNull(events.forceEndedAt), eq(events.practice, false), isNotNull(events.startDate), lte(events.startDate, nowIso), or(isNull(events.endDate), gte(events.endDate, nowIso)))),
     db
-      .select({ comp: weeklyCompetitions, accountId: clanMemberships.accountId, clanName: clans.name, slug: clans.slug, kind: clans.kind })
+      .select({ comp: weeklyCompetitions, accountId: clanMemberships.accountId, clanName: hosts.name, slug: hosts.slug, kind: hosts.kind })
       .from(weeklyParticipants)
       .innerJoin(clanMemberships, eq(clanMemberships.id, weeklyParticipants.clanMemberId))
       .innerJoin(weeklyCompetitions, eq(weeklyCompetitions.id, weeklyParticipants.competitionId))
-      .innerJoin(clans, eq(clans.id, weeklyCompetitions.clanId))
+      .innerJoin(hosts, eq(hosts.id, weeklyCompetitions.clanId))
       // clan-scope: global -- competitions of characters streaming now; mayRead decides who sees each.
       .where(and(inArray(clanMemberships.accountId, accountIds), eq(weeklyCompetitions.status, 'active'))),
   ]);

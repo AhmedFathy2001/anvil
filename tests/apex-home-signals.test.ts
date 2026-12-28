@@ -11,6 +11,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { and, eq } from 'drizzle-orm';
 
 const DB = useTestDatabase('apex-home-signals');
@@ -34,13 +35,10 @@ before(async () => {
   pool = p;
   S = await import('../src/lib/apexHomeSignals.ts');
 
-  const clanRows = await db
-    .insert(s.clans)
-    .values([
+  const clanRows = await addHosts([
       { slug: 'alpha', name: 'Alpha', inGameName: 'Alpha CC' },
       { slug: 'bravo', name: 'Bravo', inGameName: 'Bravo CC' },
-    ])
-    .returning();
+    ]);
   [alpha, bravo] = clanRows.map((c) => c.id);
 
   const [person] = await db.insert(s.players).values({ displayName: 'Ahmed' }).returning();

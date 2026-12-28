@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 
 import { db } from '@/db';
-import { clanAuditLog, clanBoostState, clans } from '@/db/schema';
+import { clanAuditLog, clanBoostState, hosts } from '@/db/schema';
 import { CAN_WRITE, requirePlatformApi } from '@/lib/platformAccess';
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -14,7 +14,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   if (!Number.isInteger(clanId) || clanId <= 0 || !Number.isInteger(level) || level < 0 || level > 3) {
     return NextResponse.json({ error: 'Choose a boost tier from 0 to 3.' }, { status: 400 });
   }
-  if (!(await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { id: true } }))) {
+  if (!(await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { id: true } }))) {
     return NextResponse.json({ error: 'Clan not found.' }, { status: 404 });
   }
   let expiresAt: string | null = null;

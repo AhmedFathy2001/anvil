@@ -40,7 +40,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   ({ remindUnpaidFees } = await import('../src/lib/feeReminders.ts'));
-  const [c] = await db.insert(s.clans).values({ slug: 'home', name: 'Home' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'home', name: 'Home' }).returning();
   clan = { id: c.id, name: c.name, slug: c.slug };
   const [ev] = await db.insert(s.events).values({ clanId: c.id, name: 'Bingo', boardSize: 25, signupFee: 1_000_000 }).returning();
   event = { id: ev.id, name: ev.name };

@@ -36,7 +36,7 @@ export interface OwnedBillingRow {
   extras?: { state: string; subscriptionId: string; plan: string; trialEndsAt: number | null; reason?: string | null; cancelledAt?: number | null; periodEndsAt?: number | null }[];
   /** The viewer holds its extra memberships, as Anvil knows it (lib/cancelList): they are its recorded payer, or there is none. */
   holdsExtras?: boolean;
-  /** Its recorded payer (clans.plan_paid_by_user_id). */
+  /** Its recorded payer (hosts.plan_paid_by_user_id). */
   paidBy?: number | null;
 }
 

@@ -117,8 +117,8 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   E = await import('../src/lib/eventDiscord.ts');
 
-  [{ id: hostClan }] = await db.insert(s.clans).values({ slug: 'afkspot', name: 'AFK Spot' }).returning();
-  [{ id: cohostClan }] = await db.insert(s.clans).values({ slug: 'lfl', name: 'LFL' }).returning();
+  [{ id: hostClan }] = await db.insert(s.hosts).values({ slug: 'afkspot', name: 'AFK Spot' }).returning();
+  [{ id: cohostClan }] = await db.insert(s.hosts).values({ slug: 'lfl', name: 'LFL' }).returning();
   // The co-host's own verified server, for planning.
   await db.insert(s.settings).values([
     { clanId: cohostClan, key: 'discord_guild_id', value: COHOST_GUILD },
@@ -171,7 +171,7 @@ test('binding needs someone who manages the server', async () => {
   const r = await E.configureEventServer({ eventId, actorClanId: cohostClan, actorUserId: cohostAdminUser, layout: 'joint', guildId: EVENT_GUILD });
   assert.equal(r.ok, false);
   assert.equal(r.status, 403);
-  const strangerClan = (await db.insert(s.clans).values({ slug: 'nope', name: 'Nope' }).returning())[0].id;
+  const strangerClan = (await db.insert(s.hosts).values({ slug: 'nope', name: 'Nope' }).returning())[0].id;
   const r2 = await E.configureEventServer({ eventId, actorClanId: strangerClan, actorUserId: hostAdminUser, layout: 'joint', guildId: EVENT_GUILD });
   assert.equal(r2.status, 403, 'a clan not running the event cannot touch it');
 });
@@ -437,9 +437,9 @@ test('roles Anvil creates grant nothing server-wide, so the pickers can always l
 
 test('commands in an unbound server answer for the invoker’s own clan, only when it’s public', async () => {
   const { resolveForeignClan } = await import('../src/lib/discordContext.ts');
-  await db.update(s.clans).set({ visibility: 'members' }).where(eq(s.clans.id, cohostClan));
+  await db.update(s.hosts).set({ visibility: 'members' }).where(eq(s.hosts.id, cohostClan));
   assert.equal(await resolveForeignClan(EVENT_GUILD, 'u-cohost-player'), null, 'a members-only clan stays home');
-  await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, cohostClan));
+  await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, cohostClan));
   const ctx = await resolveForeignClan(EVENT_GUILD, 'u-cohost-player');
   assert.equal(ctx?.clanId, cohostClan);
   assert.equal(ctx?.visiting, true);

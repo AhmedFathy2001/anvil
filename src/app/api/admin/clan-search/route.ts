@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { and, eq, ilike, ne, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, settings } from '@/db/schema';
+import { hosts, settings } from '@/db/schema';
 import { verifyAdminOrModerator } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { parseTypedSlug, slugIn } from '@/lib/clanSlugLookup';
@@ -29,11 +29,11 @@ export async function GET(request: Request) {
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   // clan-scope: global -- finding ANOTHER clan is the point; listedClanWhere is the public-naming rule.
   const listed = await db
-    .select({ id: clans.id, slug: clans.slug, name: clans.name, logoUrl: clans.logoUrl })
-    .from(clans)
+    .select({ id: hosts.id, slug: hosts.slug, name: hosts.name, logoUrl: hosts.logoUrl })
+    .from(hosts)
     .leftJoin(settings, showcaseJoinOn())
-    .where(and(listedClanWhere(), ne(clans.id, own.id), or(ilike(clans.name, like), ilike(clans.slug, like))))
-    .orderBy(clans.name)
+    .where(and(listedClanWhere(), ne(hosts.id, own.id), or(ilike(hosts.name, like), ilike(hosts.slug, like))))
+    .orderBy(hosts.name)
     .limit(8);
 
   const typed = parseTypedSlug(q);
@@ -42,8 +42,8 @@ export async function GET(request: Request) {
     // clan-scope: global -- exact address lookup, see the note above.
     // A slug is unique per namespace, so a bare one means the clan and only then the space.
     const findExact = (kind: 'clan' | 'creator') =>
-      db.query.clans.findFirst({
-        where: and(slugIn(slug, kind), ne(clans.id, own.id)),
+      db.query.hosts.findFirst({
+        where: and(slugIn(slug, kind), ne(hosts.id, own.id)),
         columns: { id: true, slug: true, name: true, logoUrl: true, status: true, visibility: true, platformHidden: true, kind: true },
       });
     const exact = typed.kind ? await findExact(typed.kind) : ((await findExact('clan')) ?? (await findExact('creator')));

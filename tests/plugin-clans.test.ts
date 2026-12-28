@@ -13,6 +13,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
 
 const DB = useTestDatabase('plugin-clans');
@@ -100,15 +101,12 @@ beforeEach(async () => {
   await db.delete(s.accounts);
   await db.delete(s.users);
   await db.delete(s.players);
-  await db.delete(s.clans);
+  await db.delete(s.hosts);
 
-  const made = await db
-    .insert(s.clans)
-    .values([
+  const made = await addHosts([
       { slug: 'alpha', name: 'Alpha', inGameName: 'Alpha CC' },
       { slug: 'bravo', name: 'Bravo', inGameName: 'Bravo CC' },
-    ])
-    .returning();
+    ]);
   [alpha, bravo] = made.map((c) => c.id);
 
   const [person] = await db.insert(s.players).values({ displayName: 'Probe' }).returning();
@@ -170,7 +168,7 @@ test('a suspended clan is not offered — picking it would 404 the member', asyn
   await seat(alpha, 'member');
   await seat(bravo, 'guest');
   const { eq } = await import('drizzle-orm');
-  await db.update(s.clans).set({ status: 'suspended' }).where(eq(s.clans.id, bravo));
+  await db.update(s.hosts).set({ status: 'suspended' }).where(eq(s.hosts.id, bravo));
 
   const rows = await pluginClansFor(userId);
   assert.deepEqual(rows.map((r) => r.slug), ['alpha']);

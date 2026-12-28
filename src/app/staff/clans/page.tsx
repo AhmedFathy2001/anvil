@@ -7,7 +7,7 @@ import { myLiveGrants } from '@/lib/actAs';
 import { requirePlatformPage } from '@/lib/platformAccess';
 import { hasPlatformRole } from '@/lib/clanRoles';
 import { db } from '@/db';
-import { clans as clansTable } from '@/db/schema';
+import { hosts as clansTable } from '@/db/schema';
 import { foundViaLabel } from '@/lib/noticeRules';
 import { count, desc, isNotNull } from 'drizzle-orm';
 import { runningPlanTrials } from '@/lib/planTrials';

@@ -11,7 +11,7 @@
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, moments, supporterSubscriptions, users } from '@/db/schema';
+import { accounts, clanMemberships, hosts, moments, supporterSubscriptions, users } from '@/db/schema';
 import { weekOf } from '@/lib/activityStreak';
 import { clanStreaks } from '@/lib/activityStreaks';
 import { isDiscordWebhookTarget } from '@/lib/discordWebhookUrl';
@@ -61,7 +61,7 @@ async function publicSeatsOf(playerIds: number[]): Promise<Map<number, { id: num
     .select({ playerId: accounts.playerId, seatId: clanMemberships.id, rsn: accounts.rsn, clanId: clanMemberships.clanId })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .where(and(inArray(accounts.playerId, playerIds), eq(clanMemberships.kind, 'member'), flairCharacterWhere(), notLabClan(clanMemberships.clanId)));
   for (const r of rows) {
     if (r.playerId == null) continue;
@@ -149,7 +149,7 @@ async function sweepTenure(): Promise<number> {
 
 /** Streak milestones landed this week, per clan (members only, the clan's own feed). */
 async function sweepStreaks(): Promise<number> {
-  const live = await db.select({ id: clans.id }).from(clans).where(and(eq(clans.kind, 'clan'), eq(clans.status, 'active'), notLabClan(clans.id)));
+  const live = await db.select({ id: hosts.id }).from(hosts).where(and(eq(hosts.kind, 'clan'), eq(hosts.status, 'active'), notLabClan(hosts.id)));
   const week = weekOf(new Date().toISOString().slice(0, 10));
   let posted = 0;
   for (const c of live) {

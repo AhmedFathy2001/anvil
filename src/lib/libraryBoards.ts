@@ -12,7 +12,7 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { isHiddenHost } from '@/lib/friendEventsSql';
-import { clans, events, libraryBoards, tiles } from '@/db/schema';
+import { hosts, events, libraryBoards, tiles } from '@/db/schema';
 import { tileToCsvRow, type TileCsvRow } from '@/lib/csvTiles';
 import { nestParts } from '@/lib/combo';
 import { modeKeyFor, type EventMode } from '@/lib/eventModes';
@@ -210,9 +210,9 @@ export async function listBoards(opts: { includeHidden?: boolean; clanId?: numbe
     opts.clanId != null ? eq(libraryBoards.clanId, opts.clanId) : undefined,
   );
   const rows = await db
-    .select({ b: libraryBoards, clanName: clans.name })
+    .select({ b: libraryBoards, clanName: hosts.name })
     .from(libraryBoards)
-    .leftJoin(clans, eq(libraryBoards.clanId, clans.id))
+    .leftJoin(hosts, eq(libraryBoards.clanId, hosts.id))
     .where(where)
     .orderBy(asc(libraryBoards.origin), desc(libraryBoards.useCount), desc(libraryBoards.updatedAt));
   return rows.map((r) => toBoard(r.b, r.clanName));
@@ -220,9 +220,9 @@ export async function listBoards(opts: { includeHidden?: boolean; clanId?: numbe
 
 export async function getBoard(id: number): Promise<LibraryBoard | null> {
   const [row] = await db
-    .select({ b: libraryBoards, clanName: clans.name })
+    .select({ b: libraryBoards, clanName: hosts.name })
     .from(libraryBoards)
-    .leftJoin(clans, eq(libraryBoards.clanId, clans.id))
+    .leftJoin(hosts, eq(libraryBoards.clanId, hosts.id))
     .where(eq(libraryBoards.id, id));
   return row ? toBoard(row.b, row.clanName) : null;
 }

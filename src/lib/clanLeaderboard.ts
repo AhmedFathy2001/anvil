@@ -22,7 +22,7 @@ import { cache } from 'react';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, memberDailyStats, settings } from '@/db/schema';
+import { accounts, clanMemberships, hosts, memberDailyStats, settings, clans } from '@/db/schema';
 import { ownerNotBanned } from '@/lib/bannedPeople';
 import { notErasedStandIn } from '@/lib/erasedCharacters';
 import { onHiscores } from '@/lib/offHiscores';
@@ -81,22 +81,23 @@ export async function clanStandings(
   // clan to scope this to.
   const rows = await db
     .select({
-      clanId: clans.id,
-      slug: clans.slug,
-      name: clans.name,
-      logoUrl: clans.logoUrl,
-      customDomain: clans.customDomain,
+      clanId: hosts.id,
+      slug: hosts.slug,
+      name: hosts.name,
+      logoUrl: hosts.logoUrl,
+      customDomain: hosts.customDomain,
       actives: sql<number>`count(distinct ${memberDailyStats.accountId})`,
       xpGained: sql<number>`coalesce(sum(${memberDailyStats.xpGained}), 0)`,
       ehpMilli: sql<number>`coalesce(sum(${memberDailyStats.ehpMilliGained}), 0)`,
       ehbMilli: sql<number>`coalesce(sum(${memberDailyStats.ehbMilliGained}), 0)`,
     })
-    .from(clans)
+    .from(hosts)
+    .innerJoin(clans, eq(clans.id, hosts.id))
     // MEMBER seats only, and live ones. A guest's gains are their own clan's.
     .innerJoin(
       clanMemberships,
       and(
-        eq(clanMemberships.clanId, clans.id),
+        eq(clanMemberships.clanId, hosts.id),
         eq(clanMemberships.kind, 'member'),
         isNull(clanMemberships.leftAt),
       ),
@@ -121,10 +122,10 @@ export async function clanStandings(
         sql`${clans.ingameNameVerifiedAt} is not null`,
       ),
     )
-    .groupBy(clans.id, clans.slug, clans.name, clans.logoUrl, clans.customDomain)
+    .groupBy(hosts.id, hosts.slug, hosts.name, hosts.logoUrl, hosts.customDomain)
     // Tie-broken on the clan id for the same reason the player table is: a page boundary that falls
     // inside a run of equal totals must land in the same place on both queries.
-    .orderBy(desc(sql`coalesce(sum(${memberDailyStats.xpGained}), 0)`), clans.id)
+    .orderBy(desc(sql`coalesce(sum(${memberDailyStats.xpGained}), 0)`), hosts.id)
     .limit(limit)
     .offset(offset);
 
@@ -192,17 +193,17 @@ function modeWhere(mode: PlayerMode) {
 const rankedInHall = sql`("accounts"."claimed_at" is not null or (exists (
   select 1
     from clan_memberships hall_seat
-    join clans hall_clan on hall_clan.id = hall_seat.clan_id
+    join hosts hall_clan on hall_clan.id = hall_seat.clan_id
+    join clan_details hall_ingame on hall_ingame.host_id = hall_clan.id
     left join settings hall_show on hall_show.clan_id = hall_clan.id and hall_show.key = ${PUBLIC_SHOWCASE_KEY}
     left join settings hall_read on hall_read.clan_id = hall_clan.id and hall_read.key = ${HISCORES_MEMBERS_KEY}
    where hall_seat.account_id = "accounts"."id"
      and hall_seat.kind = 'member'
      and hall_seat.left_at is null
-     and hall_clan.kind = 'clan'
      and hall_clan.status = 'active'
      and not hall_clan.platform_hidden
      and hall_clan.visibility = 'public'
-     and hall_clan.ingame_name_verified_at is not null
+     and hall_ingame.ingame_name_verified_at is not null
      and hall_show.value is distinct from 'off'
      and coalesce(nullif(hall_read.value, ''), 'true') in ('true', '1')
 )))`;
@@ -251,13 +252,13 @@ export async function topPlayers(
       rsn: accounts.rsn,
       accountType: accounts.accountType,
       claimedAt: accounts.claimedAt,
-      clanName: clans.name,
-      clanSlug: clans.slug,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
       // Read alongside the name so the row can be stripped below. Every character is on this table,
       // and that says nothing about whether their clan agreed to be named next to them.
-      clanStatus: clans.status,
-      clanVisibility: clans.visibility,
-      clanHidden: clans.platformHidden,
+      clanStatus: hosts.status,
+      clanVisibility: hosts.visibility,
+      clanHidden: hosts.platformHidden,
       clanShowcase: settings.value,
       xpGained: sql<number>`coalesce(sum(${memberDailyStats.xpGained}), 0)`,
     })
@@ -271,7 +272,7 @@ export async function topPlayers(
         isNull(clanMemberships.leftAt),
       ),
     )
-    .leftJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .leftJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .leftJoin(settings, showcaseJoinOn())
     .where(
       and(
@@ -287,7 +288,7 @@ export async function topPlayers(
         modeWhere(mode),
       ),
     )
-    .groupBy(accounts.id, accounts.rsn, accounts.accountType, accounts.claimedAt, clans.name, clans.slug, clans.status, clans.visibility, clans.platformHidden, settings.value)
+    .groupBy(accounts.id, accounts.rsn, accounts.accountType, accounts.claimedAt, hosts.name, hosts.slug, hosts.status, hosts.visibility, hosts.platformHidden, settings.value)
     .having(everyone ? sql`coalesce(sum(${memberDailyStats.xpGained}), 0) > 0` : undefined)
     // A STABLE SECOND KEY, because paging without one is how a row appears on two pages and another
     // on neither. Equal totals are common at the quiet end of a long table — every account with no

@@ -22,7 +22,7 @@ let clanId = 0;
 before(async () => {
   await resetDatabase(DB);
   loaded = await loadDb();
-  clanId = (await loaded.db.insert(loaded.schema.clans).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning())[0].id;
+  clanId = (await loaded.db.insert(loaded.schema.hosts).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning())[0].id;
 });
 
 after(async () => {

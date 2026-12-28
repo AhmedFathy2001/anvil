@@ -6,7 +6,7 @@
 import { and, desc, eq, gte, isNull, sql, type SQL } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, players, staffAccessLog, users } from '@/db/schema';
+import { hosts, players, staffAccessLog, users } from '@/db/schema';
 import { log } from '@/lib/logger';
 import { ACCESS_DEDUPE_MS, isStaffWriteKind, shouldLogAccess, storedTerm, type AccessTarget, type StaffAccessKind } from '@/lib/staffAccessRules';
 
@@ -84,15 +84,15 @@ export async function staffAccessRows(limit = 200, f: StaffAccessFilters = {}): 
       kind: staffAccessLog.kind,
       actorUserId: staffAccessLog.actorUserId,
       actor: users.displayName,
-      clanId: clans.id,
-      clanName: clans.name,
+      clanId: hosts.id,
+      clanName: hosts.name,
       playerId: players.id,
       playerName: players.displayName,
       term: staffAccessLog.term,
     })
     .from(staffAccessLog)
     .leftJoin(users, eq(users.id, staffAccessLog.actorUserId))
-    .leftJoin(clans, eq(clans.id, staffAccessLog.clanId))
+    .leftJoin(hosts, eq(hosts.id, staffAccessLog.clanId))
     .leftJoin(players, eq(players.id, staffAccessLog.playerId))
     .where(where.length ? and(...where) : sql`true`)
     .orderBy(desc(staffAccessLog.at), desc(staffAccessLog.id))

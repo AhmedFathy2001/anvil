@@ -33,7 +33,7 @@ before(async () => {
   ({ evaluateCompletionGate: gateFn } = await import('../src/lib/completionGate.ts'));
   raceDb = await import('../src/lib/raceRoutesDb.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'race', name: 'Race Test' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'race', name: 'Race Test' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Race', boardSize: 4, format: 'tilerace', startDate: new Date(Date.now() - 86_400_000).toISOString() })

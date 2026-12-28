@@ -4,7 +4,7 @@
 import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clans, clanStaff, events, tiles, users } from '@/db/schema';
+import { accounts, clanStaff, events, tiles, users, goalsHosts } from '@/db/schema';
 import { GOALS_KIND } from '@/lib/goalBoardRules';
 import { escapeLike } from '@/lib/staffAccessRules';
 import { boardStatus, type BoardStatus } from '@/lib/staffBoardsRules';
@@ -28,7 +28,7 @@ export interface StaffGoalBoardRow {
  * belong to the character's owner. A prepared board moves over by itself once it is claimed.
  */
 function whereFor(prepared: boolean, q?: string, clanId?: number | null): SQL {
-  const parts: (SQL | undefined)[] = [eq(clans.kind, GOALS_KIND), eq(events.practice, false), prepared ? isNull(accounts.claimedAt) : isNotNull(accounts.claimedAt)];
+  const parts: (SQL | undefined)[] = [eq(events.practice, false), prepared ? isNull(accounts.claimedAt) : isNotNull(accounts.claimedAt)];
   if (clanId) parts.push(eq(events.clanId, clanId));
   const text = (q ?? '').trim();
   if (text) {
@@ -41,14 +41,14 @@ function whereFor(prepared: boolean, q?: string, clanId?: number | null): SQL {
 export async function staffGoalBoards(filters: { prepared: boolean; q?: string; clanId?: number | null; page?: number }): Promise<{ rows: StaffGoalBoardRow[]; total: number; page: number; pages: number }> {
   const where = whereFor(filters.prepared, filters.q, filters.clanId);
   // clan-scope: global -- platform staff, listing every character's goals boards (read-only).
-  const [{ n }] = await db.select({ n: count() }).from(events).innerJoin(clans, eq(clans.id, events.clanId)).innerJoin(accounts, eq(accounts.id, clans.goalsAccountId)).where(where);
+  const [{ n }] = await db.select({ n: count() }).from(events).innerJoin(goalsHosts, eq(goalsHosts.hostId, events.clanId)).innerJoin(accounts, eq(accounts.id, goalsHosts.accountId)).where(where);
   const pages = Math.max(1, Math.ceil(n / STAFF_GOALS_PAGE));
   const page = Math.min(Math.max(1, filters.page ?? 1), pages);
   const rows = await db
     .select({ id: events.id, name: events.name, clanId: events.clanId, rsn: accounts.rsn, startDate: events.startDate, endDate: events.endDate, forceEndedAt: events.forceEndedAt })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
-    .innerJoin(accounts, eq(accounts.id, clans.goalsAccountId))
+    .innerJoin(goalsHosts, eq(goalsHosts.hostId, events.clanId))
+    .innerJoin(accounts, eq(accounts.id, goalsHosts.accountId))
     .where(where)
     .orderBy(desc(events.id))
     .limit(STAFF_GOALS_PAGE)
@@ -90,7 +90,7 @@ export async function staffGoalBoards(filters: { prepared: boolean; q?: string; 
 export async function staffGoalBoardCounts(): Promise<{ goals: number; prepared: number }> {
   const one = async (prepared: boolean) => {
     // clan-scope: global -- platform staff, counting every character's goals boards.
-    const [r] = await db.select({ n: count() }).from(events).innerJoin(clans, eq(clans.id, events.clanId)).innerJoin(accounts, eq(accounts.id, clans.goalsAccountId)).where(whereFor(prepared));
+    const [r] = await db.select({ n: count() }).from(events).innerJoin(goalsHosts, eq(goalsHosts.hostId, events.clanId)).innerJoin(accounts, eq(accounts.id, goalsHosts.accountId)).where(whereFor(prepared));
     return r.n;
   };
   const [goals, prepared] = await Promise.all([one(false), one(true)]);
@@ -103,6 +103,6 @@ export async function goalsHostHref(clan: { id: number; kind: string }): Promise
   // clan-scope: this clan -- the goals host's own boards.
   const boards = await db.select({ id: events.id }).from(events).where(and(eq(events.clanId, clan.id), eq(events.practice, false))).limit(2);
   if (boards.length === 1) return `/goals/${boards[0].id}`;
-  const [owner] = await db.select({ claimedAt: accounts.claimedAt }).from(clans).innerJoin(accounts, eq(accounts.id, clans.goalsAccountId)).where(eq(clans.id, clan.id)).limit(1);
+  const [owner] = await db.select({ claimedAt: accounts.claimedAt }).from(goalsHosts).innerJoin(accounts, eq(accounts.id, goalsHosts.accountId)).where(eq(goalsHosts.hostId, clan.id)).limit(1);
   return `/staff/boards?tab=${owner && !owner.claimedAt ? 'prepared' : 'goals'}&clan=${clan.id}`;
 }

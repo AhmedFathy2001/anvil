@@ -3,7 +3,7 @@
 // A creator space (lib/creatorSpaces) is a `clans` row, but it is NOT sold the clan ladder. It has
 // different rules (players at once across its events, not a roster) and its pricing is free to move on its own, so it
 // has its own catalogue here, its own Gumroad products (GUMROAD_PRODUCT_CREATOR_* / GUMROAD_URL_CREATOR_*)
-// and its own stored ids. The ids are prefixed (`creator_…`) so a value in `clans.plan` says which
+// and its own stored ids. The ids are prefixed (`creator_…`) so a value in `hosts.plan` says which
 // catalogue it belongs to on its own, and the database refuses a creator row holding a clan tier or the
 // other way round (migration 0203's `clans_plan_matches_kind`). Clan code reads lib/plans; creator code
 // reads this; lib/billingCatalog is the one place that picks between them by `kind`.
@@ -19,7 +19,7 @@ import { tierHasProduct, tierHasYearlyProduct, urlEnvFor, withRef, type BillingI
 export const CREATOR_PLAN_IDS = ['creator_free', 'creator_bronze', 'creator_silver', 'creator_gold', 'creator_partner'] as const;
 export type CreatorPlanId = (typeof CREATOR_PLAN_IDS)[number];
 
-/** What `clans.plan` holds for a creator space on the free tier (and what a lapse drops it back to). */
+/** What `hosts.plan` holds for a creator space on the free tier (and what a lapse drops it back to). */
 export const CREATOR_FREE_ID: CreatorPlanId = 'creator_free';
 
 export interface CreatorPlan {
@@ -36,7 +36,7 @@ export interface CreatorPlan {
    */
   playersPerEvent: number | null;
   /**
-   * Written to `clans.member_cap` beside the plan, as for a clan. Not a creator meter — a creator space
+   * Written to `hosts.member_cap` beside the plan, as for a clan. Not a creator meter — a creator space
    * has no roster to cap — but the column is shared, so it keeps the value it has always had.
    */
   memberCap: number | null;
@@ -252,7 +252,7 @@ export function creatorCheckoutUrl(plan: CreatorPlan, interval: BillingInterval 
   return env ? (process.env[env] || null) : null;
 }
 
-/** The checkout URL carrying the space's `ref` (clans.gumroad_ref) — the webhook's correlation key. */
+/** The checkout URL carrying the space's `ref` (hosts.gumroad_ref) — the webhook's correlation key. */
 export function creatorCheckoutUrlWithRef(
   plan: CreatorPlan,
   ref: string | null | undefined,

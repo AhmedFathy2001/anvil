@@ -7,7 +7,7 @@ import { buyWording, chargeText, creatorBuy } from '@/lib/buyOffer';
 import { clanTrialUsed } from '@/lib/planTrials';
 import { SECOND_MEMBERSHIP_WARNING } from '@/lib/supporterDuplicates';
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import BuyButtons from '@/components/BuyButtons';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
@@ -22,7 +22,7 @@ import { usd, withBilling, yearlyPriceUsd, type BillingInterval, yearlyPerMonthU
  *
  * The checkout is the CREATOR catalogue's (lib/creatorCatalog creatorCheckoutUrlWithRef + the space's
  * `ref`): its own Gumroad products, never a clan tier. The webhook finds the space by that ref and
- * moves `clans.plan` within the creator catalogue. No checkout URL configured → no button.
+ * moves `hosts.plan` within the creator catalogue. No checkout URL configured → no button.
  */
 export default async function CreatorPlanCard({
   clanId,
@@ -34,7 +34,7 @@ export default async function CreatorPlanCard({
   clanId: number;
   /** The plan in force (a running trial from Anvil counts): what the meters and limits read. */
   clanPlan: string;
-  /** clans.plan: what the space pays for. Defaults to the plan in force. */
+  /** hosts.plan: what the space pays for. Defaults to the plan in force. */
   paidPlan?: string;
   canBuy: boolean;
   /** Which price leads (?billing= from /pricing). Both are offered when the yearly checkout exists. */
@@ -51,7 +51,7 @@ export default async function CreatorPlanCard({
   const next = paidCard.next ? CREATOR_PLANS[paidCard.next.id] : null;
   const ref = canBuy && next && !paying ? await ensureClanCheckoutRef(clanId) : null;
   // ONE TRIAL (lib/buyOffer): a space that has had its trial only ever gets the pay-now checkout.
-  const row = ref ? await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { id: true, trialEndsAt: true, gumroadSubscriptionId: true } }) : null;
+  const row = ref ? await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { id: true, trialEndsAt: true, gumroadSubscriptionId: true } }) : null;
   const trialUsed = row ? await clanTrialUsed(row) : true;
   const yearly = next ? yearlyPriceUsd(next.priceUsd) : null;
   // Monthly, and yearly once its checkout is set (a year costs ten months). The interval asked for leads.

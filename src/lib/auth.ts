@@ -14,7 +14,7 @@ import { currentClan } from '@/lib/clanContext';
 import crypto from 'crypto';
 import { db } from '@/db';
 import { resolveBothBySlug, resolveClanById, resolveClanFromRequest, type ClanContext } from '@/lib/clanContext';
-import { accounts, clanAuditLog, clanMemberships, clanRoster, clanStaff, clans, detectedAccounts, eventCohosts, eventEditors, eventParticipants, events, players, pluginLinks, teams, users, weeklyCompetitions } from '@/db/schema';
+import { accounts, clanAuditLog, clanMemberships, clanRoster, clanStaff, detectedAccounts, eventCohosts, eventEditors, eventParticipants, events, players, pluginLinks, teams, users, weeklyCompetitions, clans } from '@/db/schema';
 import { sanitizeRsn, isPlausibleRsn } from '@/lib/rsnRules';
 import { findOrCreateSeat, findRosterSeat, findRosterSeats, personOf, personOfOrCreate, seatsOwnedBy, seatsOwnedByAnywhere, updateAccountOfSeat } from '@/lib/roster';
 import { type SQL, and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
@@ -820,7 +820,6 @@ const clanOfPerson = scopedCache('clanOfPerson', async (
         and(
           await seatsOwnedByAnywhere(userId),
           isNull(clanRoster.leftAt),
-          notFriendsEvent(clans.id),
           // An event player's seat is not membership of the in-game clan this push names.
           rosterClanSeat(),
           sql`lower(${clans.inGameName}) = lower(${inGameClanName.trim()})`,
@@ -851,7 +850,6 @@ const clanOfPerson = scopedCache('clanOfPerson', async (
       .where(
         and(
           eq(clanStaff.userId, userId),
-          notFriendsEvent(clans.id),
           sql`lower(${clans.inGameName}) = lower(${inGameClanName.trim()})`,
         ),
       )

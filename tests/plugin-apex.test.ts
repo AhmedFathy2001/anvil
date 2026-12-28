@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
 import { clanHeaders } from './helpers/clanHeader.ts';
 
@@ -69,13 +70,10 @@ before(async () => {
   pool = p;
   A = await import('../src/lib/auth.ts');
 
-  const clans = await db
-    .insert(s.clans)
-    .values([
+  const clans = await addHosts([
       { slug: 'alpha', name: 'Alpha', inGameName: 'Alpha CC' },
       { slug: 'bravo', name: 'Bravo', inGameName: 'Bravo CC' },
-    ])
-    .returning();
+    ]);
   [alpha, bravo] = clans.map((c) => c.id);
 
   const [person] = await db.insert(s.players).values({ displayName: RSN }).returning();

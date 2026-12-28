@@ -95,7 +95,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   lib = await import('../src/lib/startLine.ts');
   push = await import('../src/lib/accountPush.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'startline', name: 'Start Line' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'startline', name: 'Start Line' }).returning();
   clanId = clan.id;
 });
 

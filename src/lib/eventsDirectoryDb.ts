@@ -7,7 +7,7 @@
 import { and, count, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanTwitchChannels, clans, eventSignups, events, settings } from '@/db/schema';
+import { clanTwitchChannels, hosts, eventSignups, events, settings } from '@/db/schema';
 import { PUBLIC_SHOWCASE_KEY } from '@/lib/clanListing';
 import { ON_BOARD_STATUSES } from '@/lib/creatorPlans';
 import { defaultAdvertised, toDirectoryEvent, type DirectoryEvent, type DirectoryRow } from '@/lib/eventsDirectory';
@@ -48,34 +48,34 @@ export async function loadDirectoryEvents(now: number = Date.now()): Promise<Dir
       entryGates: events.entryGates,
       visibility: events.visibility,
       openToViewers: events.openToViewers,
-      hostSlug: clans.slug,
-      hostName: clans.name,
-      hostLogoUrl: clans.logoUrl,
-      hostKind: clans.kind,
-      hostPlan: clans.plan,
-      hostGuestPolicy: clans.guestPolicy,
-      hostStreaming: clans.streaming,
+      hostSlug: hosts.slug,
+      hostName: hosts.name,
+      hostLogoUrl: hosts.logoUrl,
+      hostKind: hosts.kind,
+      hostPlan: hosts.plan,
+      hostGuestPolicy: hosts.guestPolicy,
+      hostStreaming: hosts.streaming,
       twitchLogin: clanTwitchChannels.twitchLogin,
     })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
-    .leftJoin(clanTwitchChannels, eq(clanTwitchChannels.clanId, clans.id))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
+    .leftJoin(clanTwitchChannels, eq(clanTwitchChannels.clanId, hosts.id))
     .where(
       and(
         eq(events.advertised, true),
         // Exactly these two. 'invited' is the one that is not for strangers, and an unrecognised
         // string is nobody's decision — closed, as everywhere else (lib/eventVisibility).
         inArray(events.visibility, ['public', 'clan']),
-        eq(clans.status, 'active'),
-        eq(clans.platformHidden, false),
-        eq(clans.visibility, 'public'),
+        eq(hosts.status, 'active'),
+        eq(hosts.platformHidden, false),
+        eq(hosts.visibility, 'public'),
         isNull(events.forceEndedAt),
         // Dated — or a streamed event (a creator space's, or a Streaming clan's viewer event), whose
         // undated board is open to join rather than a draft. The exact rule: listsUndated.
         or(
           sql`${events.startDate} is not null`,
-          eq(clans.kind, 'creator'),
-          and(eq(clans.streaming, true), eq(events.openToViewers, true)),
+          eq(hosts.kind, 'creator'),
+          and(eq(hosts.streaming, true), eq(events.openToViewers, true)),
         ),
         or(isNull(events.endDate), sql`${events.endDate} > ${looseCut}`),
       ),

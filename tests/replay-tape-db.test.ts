@@ -238,7 +238,7 @@ test('the database refuses a chunk that holds its tape nowhere', async () => {
 
 test('merge: a merged-away character takes its sessions’ tape objects with it', async () => {
   const { mergeSeats } = await import('../src/lib/mergeSeats.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'tape', name: 'Tape Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'tape', name: 'Tape Clan' }).returning();
   const [p1] = await db.insert(s.players).values({ displayName: 'Old Tape' }).returning();
   const [u1] = await db.insert(s.users).values({ displayName: 'Old Tape', playerId: p1.id }).returning();
   const [oldAcct] = await db.insert(s.accounts).values({ playerId: p1.id, rsn: 'Old Tape', rsnNormalized: 'old tape', accountHash: 'hash-old-tape' }).returning();

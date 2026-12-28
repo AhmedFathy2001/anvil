@@ -90,7 +90,8 @@ test('everything else stays a guest', async () => {
 });
 
 test('running 0205 again changes nothing', async () => {
-  const sql = readFileSync('drizzle/0205_event_player_seats.sql', 'utf8');
+  // The table it alters has since been renamed (drizzle/0406); its column is what is re-checked here.
+  const sql = readFileSync('drizzle/0205_event_player_seats.sql', 'utf8').replace('ALTER TABLE "clans"', 'ALTER TABLE "hosts"');
   for (const stmt of sql.split('--> statement-breakpoint')) {
     if (stmt.trim()) await pool.query(stmt);
   }

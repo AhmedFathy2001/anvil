@@ -13,7 +13,7 @@
 import { and, eq, gt, like } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, rateLimits } from '@/db/schema';
+import { hosts, rateLimits } from '@/db/schema';
 import { clanPathOf } from '@/lib/clanScopedPaths';
 import { activeWeeklies } from '@/lib/discordClanCommands';
 import { getClanContext, listLiveEvents } from '@/lib/discordContext';
@@ -145,7 +145,7 @@ export async function activityHome(
   const ctx = await getClanContext(guildId).catch(() => null);
   let here: ActivityClan | null = null;
   if (ctx) {
-    const [row] = await db.select({ id: clans.id, slug: clans.slug, kind: clans.kind, name: clans.name, visibility: clans.visibility }).from(clans).where(eq(clans.id, ctx.clanId)).limit(1);
+    const [row] = await db.select({ id: hosts.id, slug: hosts.slug, kind: hosts.kind, name: hosts.name, visibility: hosts.visibility }).from(hosts).where(eq(hosts.id, ctx.clanId)).limit(1);
     // The guild id comes from the caller, so it proves nothing: a clan that isn't public (or a hidden
     // host, friends or goals) shows nothing of its own, not even its name, to someone outside it.
     const open = row && ((await insider(row.id).catch(() => false)) || (row.visibility === 'public' && (row.kind === 'clan' || row.kind === 'creator')));

@@ -208,8 +208,8 @@ export async function goalViewersTick(): Promise<number> {
     from completions c
     join tiles t on t.id = c.tile_id
     join events e on e.id = t.event_id
-    join clans k on k.id = e.clan_id and k.kind = 'goals'
-    join event_participants p on p.event_id = e.id and p.team_id = c.team_id and p.account_id = k.goals_account_id
+    join goals_hosts k on k.host_id = e.clan_id
+    join event_participants p on p.event_id = e.id and p.team_id = c.team_id and p.account_id = k.account_id
     left join goal_finish_seen s on s.tile_id = c.tile_id
     where s.tile_id is null
     group by c.tile_id, t.event_id, t.label

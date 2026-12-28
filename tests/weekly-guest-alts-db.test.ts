@@ -20,7 +20,7 @@ before(async () => {
   await resetDatabase(DB);
   const loaded = await loadDb();
   ({ db, pool, schema: s } = loaded);
-  const [clan] = await db.insert(s.clans).values({ slug: 'alts', name: 'Alts Clan' }).returning({ id: s.clans.id });
+  const [clan] = await db.insert(s.hosts).values({ slug: 'alts', name: 'Alts Clan' }).returning({ id: s.hosts.id });
   clanId = clan!.id;
   // Main (member) and Main Alt (guest) are one person; Stranger is a guest of their own.
   const [p1, p2] = await db.insert(s.players).values([{ displayName: 'Main' }, { displayName: 'Stranger' }]).returning({ id: s.players.id });

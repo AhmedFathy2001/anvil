@@ -2,7 +2,7 @@ import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { scrubErrorText } from '@/lib/errorFingerprint';
 import { db } from '@/db';
-import { clans, errorEvents, users } from '@/db/schema';
+import { hosts, errorEvents, users } from '@/db/schema';
 import { parseStamp } from '@/lib/dbTime';
 import ResolveButton from './ResolveButton';
 
@@ -46,12 +46,12 @@ export default async function StaffErrorsPage({
       firstSeenAt: errorEvents.firstSeenAt,
       lastSeenAt: errorEvents.lastSeenAt,
       resolvedAt: errorEvents.resolvedAt,
-      clanSlug: clans.slug,
-      clanName: clans.name,
+      clanSlug: hosts.slug,
+      clanName: hosts.name,
       resolvedBy: users.displayName,
     })
     .from(errorEvents)
-    .leftJoin(clans, eq(clans.id, errorEvents.clanId))
+    .leftJoin(hosts, eq(hosts.id, errorEvents.clanId))
     .leftJoin(users, eq(users.id, errorEvents.resolvedByUserId))
     .where(showResolved ? isNotNull(errorEvents.resolvedAt) : isNull(errorEvents.resolvedAt))
     .orderBy(desc(errorEvents.lastSeenAt))

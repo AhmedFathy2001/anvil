@@ -82,7 +82,7 @@ test('a new clan is free, active, and owned by its creator', async () => {
   assert.equal(r.ok, true);
   if (!r.ok) return;
 
-  const clan = await db.query.clans.findFirst({ where: eq(s.clans.id, r.clanId) });
+  const clan = await db.query.hosts.findFirst({ where: eq(s.hosts.id, r.clanId) });
   assert.equal(clan?.plan, 'free');
   assert.equal(clan?.status, 'active', 'live immediately — there is nothing to provision');
   assert.equal(clan?.memberCap, 50);
@@ -122,11 +122,11 @@ test('a blank IN-GAME name is refused before anything is written', async () => {
   // Which name is the required one flipped when roster sync became the point: the in-game name is
   // what a pushed roster is matched against, so a clan without one can never receive members.
   const { db, schema: s } = await loadDb();
-  const before = (await db.select().from(s.clans)).length;
+  const before = (await db.select().from(s.hosts)).length;
   const r = await createClan({ slug: 'nonameclan', name: 'Has A Display Name', inGameName: '  ', ownerUserId: owner });
   assert.equal(r.ok, false);
   if (!r.ok) assert.match(r.error, /in-game clan name/i);
-  assert.equal((await db.select().from(s.clans)).length, before, 'nothing half-created');
+  assert.equal((await db.select().from(s.hosts)).length, before, 'nothing half-created');
 });
 
 test('a blank display name falls back to the in-game one rather than being refused', async () => {
@@ -134,7 +134,7 @@ test('a blank display name falls back to the in-game one rather than being refus
   const r = await createClan({ slug: 'fallbackclan', name: '   ', inGameName: 'Fallback CC', ownerUserId: owner });
   assert.equal(r.ok, true, 'the display name is optional now');
   if (!r.ok) return;
-  const clan = await db.query.clans.findFirst({ where: eq(s.clans.id, r.clanId) });
+  const clan = await db.query.hosts.findFirst({ where: eq(s.hosts.id, r.clanId) });
   assert.equal(clan?.name, 'Fallback CC');
 });
 
@@ -142,7 +142,7 @@ test('no clan is ever created without an owner', async () => {
   // The invariant, checked over everything this suite made rather than over one case: a clan with
   // no owner cannot be repaired from inside, because the transfer flow needs an owner to call it.
   const { db, schema: s } = await loadDb();
-  const clans = await db.select().from(s.clans);
+  const clans = await db.select().from(s.hosts);
   assert.ok(clans.length > 0, 'the check is meaningless with no clans');
 
   for (const c of clans) {

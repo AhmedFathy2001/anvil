@@ -50,7 +50,7 @@ before(async () => {
   await resetDatabase(DB);
   L = await loadDb();
   const { db, schema: s } = L;
-  clanId = (await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha' }).returning())[0].id;
+  clanId = (await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha' }).returning())[0].id;
   const [person] = await db.insert(s.players).values({ displayName: 'Diehard' }).returning();
   await db.insert(s.users).values({ displayName: 'Diehard', discordId: 'd-hc', pluginTokenHash: tokenHash('tok-hc'), playerId: person.id });
   const now = new Date().toISOString();

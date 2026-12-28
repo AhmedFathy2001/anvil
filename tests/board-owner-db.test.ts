@@ -23,7 +23,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   O = await import('../src/lib/boardOwner.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'host', name: 'Host' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'host', name: 'Host' }).returning();
   for (const name of ['organizer', 'admin', 'editor', 'treasurer']) {
     const [u] = await db.insert(s.users).values({ displayName: name }).returning();
     ids[name] = u.id;
