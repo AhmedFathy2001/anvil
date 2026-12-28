@@ -180,4 +180,13 @@ test('trials off: a yes goes straight to the in-game invite', async () => {
   await accept(await ask(p));
   assert.match(lastDm(p.userId), /discord\.gg/);
   assert.equal(await step(p), 'pass');
+
+  // Banned after the yes: off the list, and staff are not told they are online. Lifted: back on it.
+  const posts = staffPosts.length;
+  const [ban] = await db.insert(s.clanBans).values({ clanId: clan.id, playerId: p.playerId }).returning();
+  assert.equal((await J.gettingIn(clan.id, [p.accountId])).length, 0);
+  assert.equal(await J.sayOnline(clan, [p.accountId]), false);
+  assert.equal(staffPosts.length, posts);
+  await db.update(s.clanBans).set({ liftedAt: '2026-12-28 12:00:00' }).where(eq(s.clanBans.id, ban.id));
+  assert.equal((await J.gettingIn(clan.id, [p.accountId])).length, 1);
 });

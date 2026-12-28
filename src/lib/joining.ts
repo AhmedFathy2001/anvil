@@ -5,10 +5,10 @@
 // say (who has them, invited, online now). Nobody is ever seated from here: the in-game member list is
 // what makes a member, and seeing them on it is what takes them off "Get them in".
 
-import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, notExists, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanJoining, clanMemberships, clanRecruitRequests, clanTrials, hosts, settings, users } from '@/db/schema';
+import { accounts, clanBans, clanJoining, clanMemberships, clanRecruitRequests, clanTrials, hosts, settings, users } from '@/db/schema';
 import { applicantDeps, tellApplicant } from '@/lib/applicantNotice';
 import { decideTrial } from '@/lib/clanTrialsDb';
 import { clanPageUrl } from '@/lib/eventLinks';
@@ -149,7 +149,8 @@ export async function gettingIn(clanId: number, onlyAccounts?: number[], now = D
     db
       .select({ id: accounts.id, rsn: accounts.rsn, liveStatsAt: accounts.liveStatsAt, statsChangedAt: accounts.statsChangedAt, unseenPlayAt: accounts.unseenPlayAt })
       .from(accounts)
-      .where(inArray(accounts.id, ids)),
+      // Banned since the yes: nobody to invite, and nobody staff should hear is online.
+      .where(and(inArray(accounts.id, ids), notExists(db.select({ one: sql`1` }).from(clanBans).where(and(eq(clanBans.clanId, clanId), eq(clanBans.playerId, accounts.playerId), isNull(clanBans.liftedAt)))))),
   ]);
   const closed = new Map(notes.map((n) => [n.accountId, n.closedAt?.getTime() ?? null]));
   const out: GettingIn[] = [];

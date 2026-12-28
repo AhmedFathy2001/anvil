@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
 import { resolveClanBySlug } from '@/lib/clanContext';
-import { trialCharacters } from '@/lib/clanTrialsDb';
+import { trialCharacters, trialGateFor } from '@/lib/clanTrialsDb';
 import { sayOnline } from '@/lib/joining';
 import { rateLimitByKey } from '@/lib/rate-limit';
 
@@ -15,6 +15,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   if (!clan || clan.platformHidden) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const limit = await rateLimitByKey('clan-join', String(session.userId), { limit: 20, windowMs: 60_000 });
   if (!limit.ok) return NextResponse.json({ error: 'Slow down a little.' }, { status: 429 });
+  // The same gate as the page and the trial route: a ban closes this door too.
+  const gate = await trialGateFor(clan, { playerId: session.playerId, userId: session.userId });
+  if (gate === 'hidden') return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (gate === 'closed') return NextResponse.json({ error: 'This clan isn’t taking you on right now.' }, { status: 403 });
   const own = (await trialCharacters(session.playerId)).map((a) => a.id);
   return (await sayOnline(clan, own)) ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'You are not waiting for an invite.' }, { status: 409 });
 }
