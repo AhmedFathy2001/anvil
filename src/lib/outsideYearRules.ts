@@ -251,6 +251,9 @@ export function outsideStoryInput(input: {
   };
 }
 
+/** Nothing went up all year. Not "has no hours": those move by themselves when the tracker changes its rates. */
+export const gainedNothing = (y: YearlyWrapped) => y.xpGained <= 0 && y.kcGained <= 0 && y.newSlots <= 0;
+
 /**
  * The same, from our own daily hiscores readings of a looked-up name (lib/trackedNames). Only what the
  * hiscores say: events, drops and the rest are never handed in, so they can't be shown.

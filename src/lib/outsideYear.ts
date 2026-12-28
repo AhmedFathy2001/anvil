@@ -3,22 +3,25 @@
 // of that name is on Anvil.
 //
 // GOING EASY ON IT. Four requests per player, the first one alone so an unknown name costs one. The
-// answer is kept for half a day, two people asking share one read, and a process-wide budget stays
-// under the limit (20 requests a minute, 100 with a key in WISE_OLD_MAN_API_KEY). Being told to slow
-// down stops all reads for as long as it says. It only reads theirs;
+// answer is kept for half a day (outside_years), everybody asking at once shares one read, and one budget
+// stays under the limit (20 requests a minute, 100 with a key in WISE_OLD_MAN_API_KEY). Being told to
+// slow down stops all reads for as long as it says. All of it is counted in Postgres, because
+// production runs several copies of the site (lib/crossProcess). It only reads theirs;
 // the name joins our own daily readings instead (lib/trackedNames), so next year needs them less.
 // Everything shown is what the public hiscores already say, so any name works.
 
 import { and, asc, eq, gt, gte, isNotNull, isNull, lt } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, accountStatSnapshots, memberDailyStats, memberMilestones } from '@/db/schema';
+import { accounts, accountStatSnapshots, memberDailyStats, memberMilestones, outsideYears } from '@/db/schema';
 import { normalizeRsn } from '@/lib/auth';
 import { getClientIp } from '@/lib/clientIp';
+import { claimWindow, sharedWork, takeBudget, windowHeld } from '@/lib/crossProcess';
 import type { HiscoresSnapshot } from '@/lib/hiscores';
 import { log } from '@/lib/logger';
 import { isYearKey, monthHasAnything, wrappedIsOpen } from '@/lib/monthlyWrappedRules';
 import {
+  gainedNothing,
   outsideName,
   outsideStoryInput,
   ownStoryInput,
@@ -41,6 +44,8 @@ const TIMEOUT_MS = 12_000;
 
 export type OutsideYear =
   | { kind: 'year'; rsn: string; y: YearlyWrapped; story: YearStory }
+  /** Read all year (or since a day in it), and nothing went up. */
+  | { kind: 'quiet'; rsn: string; since: string | null }
   /** Nobody has ever read this name, or not twice this year. */
   | { kind: 'unknown'; rsn: string; tracking: boolean }
   /** Too many lookups right now, or it didn't answer: worth trying again. */
@@ -48,38 +53,26 @@ export type OutsideYear =
 
 class Unknown extends Error {}
 
-interface Shared {
-  cache: Map<string, { until: number; value: Promise<OutsideYear> }>;
-  /** Told to slow down: nothing is read before this. */
-  quietUntil: number;
-  /** When each request of the last minute went out. */
-  sent: number[];
-  /** Requests promised to lookups under way and not sent yet. */
-  held: number;
-}
-// On globalThis: the page and the card routes are bundled apart and would each keep their own copy,
-// so one player's page and pictures would read the same year three times.
-const shared: Shared = ((globalThis as { __anvilOutsideYear?: Shared }).__anvilOutsideYear ??= { cache: new Map(), quietUntil: 0, sent: [], held: 0 });
+// On globalThis: the page and the card routes are bundled apart and would each keep their own copy.
+const inflight = ((globalThis as { __anvilOutsideYears?: Map<string, Promise<OutsideYear>> }).__anvilOutsideYears ??= new Map());
 
+const SCOPE = 'outside-year';
 const PER_PLAYER = 4;
-/** Room for one more player inside the last minute's allowance? Kept a little under the real one. */
-function hasRoom(now: number): boolean {
-  shared.sent = shared.sent.filter((t) => now - t < 60_000);
-  return shared.sent.length + shared.held + PER_PLAYER <= (process.env.WISE_OLD_MAN_API_KEY ? 92 : 20);
+/** Longer than one player's reads take, timeouts and all. */
+const WORK_MS = 60_000;
+/** Requests a minute, all copies of the site together. Kept a little under the real limit with a key. */
+const perMinute = () => (process.env.WISE_OLD_MAN_API_KEY ? 92 : 20);
+/** Told to slow down: nothing is read until this lapses. */
+const toldToWait = () => windowHeld(SCOPE, 'quiet');
+
+/** What one lookup has spent. */
+interface Spent {
+  requests: number;
 }
 
-/** One lookup's share of the allowance: taken whole before it starts, handed back as it is spent or not needed. */
-interface Hold {
-  left: number;
-}
-
-async function read<T>(path: string, hold: Hold): Promise<T> {
-  if (Date.now() < shared.quietUntil) throw new Error('outside year read: told to wait');
-  if (hold.left > 0) {
-    hold.left--;
-    shared.held--;
-  }
-  shared.sent.push(Date.now());
+async function read<T>(path: string, spent: Spent): Promise<T> {
+  if (await toldToWait()) throw new Error('outside year read: told to wait');
+  spent.requests++;
   const key = process.env.WISE_OLD_MAN_API_KEY;
   const res = await fetch(`${API}/${path}`, {
     cache: 'no-store',
@@ -91,7 +84,7 @@ async function read<T>(path: string, hold: Hold): Promise<T> {
   });
   // 400 is a name it won't look up.
   if (res.status === 404 || res.status === 400) throw new Unknown();
-  if (res.status === 429) shared.quietUntil = Date.now() + Math.min(3600, Math.max(30, Number(res.headers.get('retry-after')) || 60)) * 1000;
+  if (res.status === 429) await claimWindow(SCOPE, 'quiet', Math.min(3600, Math.max(30, Number(res.headers.get('retry-after')) || 60)) * 1000);
   if (!res.ok) throw new Error(`outside year read ${res.status}`);
   return (await res.json()) as T;
 }
@@ -158,21 +151,27 @@ async function nothing(rsn: string, year: string): Promise<OutsideYear> {
   return { kind: 'unknown', rsn, tracking: card.kind === 'card' && (await trackName(rsn)) };
 }
 
-async function fetchYear(rsn: string, year: string, hold: Hold): Promise<OutsideYear> {
+async function fetchYear(rsn: string, year: string, spent: Spent): Promise<OutsideYear> {
   // Our own readings first when they cover the year: no request, and they know every day.
   const own = await ownYear(rsn, year, true).catch(() => null);
   if (own) return own;
   const name = encodeURIComponent(rsn);
   const span = `startDate=${year}-01-01T00:00:00Z&endDate=${Number(year) + 1}-01-01T00:00:00Z`;
   try {
-    const player = await read<OutsidePlayer>(name, hold);
+    const player = await read<OutsidePlayer>(name, spent);
     // First, and quick: no year means no wait for the history, which takes several seconds.
-    const gains = await read<OutsideGains>(`${name}/gained?${span}`, hold);
+    const gains = await read<OutsideGains>(`${name}/gained?${span}`, spent);
     if (!gains.startsAt || gains.startsAt === gains.endsAt) return nothing(player.displayName, year);
+    // Read all year and nothing moved: the same, no history to wait for.
+    const { y } = outsideStoryInput({ year, now: new Date(), player, gains, readings: [], achievements: [] });
+    if (gainedNothing(y)) {
+      void trackName(player.displayName);
+      return (await ownYear(player.displayName, year, false)) ?? { kind: 'quiet', rsn: player.displayName, since: y.trackedSince };
+    }
     const [readings, achievements] = await Promise.all([
       // The story stands without these two: no day slides, no 99s.
-      read<OutsideReading[]>(`${name}/snapshots/timeline?metric=overall&${span}`, hold).catch(() => []),
-      read<OutsideAchievement[]>(`${name}/achievements`, hold).catch(() => []),
+      read<OutsideReading[]>(`${name}/snapshots/timeline?metric=overall&${span}`, spent).catch(() => []),
+      read<OutsideAchievement[]>(`${name}/achievements`, spent).catch(() => []),
     ]);
     // From here on we read them ourselves too.
     void trackName(player.displayName);
@@ -185,8 +184,41 @@ async function fetchYear(rsn: string, year: string, hold: Hold): Promise<Outside
   }
 }
 
-const KEEP_MS = { year: 12 * 3600_000, unknown: 3600_000, busy: 20_000 };
-const CAP = 500;
+const KEEP_MS = { year: 12 * 3600_000, quiet: 3 * 3600_000, unknown: 3600_000 };
+
+async function stored(key: string): Promise<OutsideYear | null> {
+  const row = await db.query.outsideYears.findFirst({ where: and(eq(outsideYears.key, key), gt(outsideYears.expiresAt, new Date().toISOString())) });
+  if (!row) return null;
+  try {
+    return JSON.parse(row.body) as OutsideYear;
+  } catch {
+    return null;
+  }
+}
+
+/** Only answers are kept: "busy" is for whoever asked just then. */
+async function store(key: string, value: OutsideYear): Promise<void> {
+  if (value.kind === 'busy') return;
+  const now = Date.now();
+  const row = { body: JSON.stringify(value), expiresAt: new Date(now + KEEP_MS[value.kind]).toISOString() };
+  await db.insert(outsideYears).values({ key, ...row }).onConflictDoUpdate({ target: outsideYears.key, set: row });
+  await db.delete(outsideYears).where(lt(outsideYears.expiresAt, new Date(now).toISOString()));
+}
+
+/** Reads the year within the shared allowance and stores it. */
+async function readAndStore(rsn: string, year: string, key: string): Promise<OutsideYear> {
+  if (await toldToWait()) return { kind: 'busy', rsn };
+  const budget = await takeBudget(SCOPE, PER_PLAYER, perMinute(), 60_000, WORK_MS);
+  if (!budget) return { kind: 'busy', rsn };
+  const spent: Spent = { requests: 0 };
+  try {
+    const value = await fetchYear(rsn, year, spent);
+    await store(key, value);
+    return value;
+  } finally {
+    await budget.settle(spent.requests);
+  }
+}
 
 /**
  * The year of somebody not on Anvil. Null when this name or year gets no page at all. `visitor` is
@@ -196,35 +228,22 @@ export async function outsideYear(raw: string, year: string, visitor: { get(name
   const rsn = outsideName(raw);
   if (!rsn || !isYearKey(year) || Number(year) < FIRST_YEAR || !wrappedIsOpen(year)) return null;
 
-  const { cache } = shared;
   const key = `${sameName(rsn)}:${year}`;
-  const hit = cache.get(key);
-  if (hit && Date.now() < hit.until) return hit.value;
-
-  if (Date.now() < shared.quietUntil || !hasRoom(Date.now())) return { kind: 'busy', rsn };
-  if (!(await rateLimitByKey('outside-year', getClientIp({ headers: visitor }), { limit: 5, windowMs: 60_000 })).ok) return { kind: 'busy', rsn };
-
-  // Again after the wait: somebody may have started this very read.
-  const started = cache.get(key);
-  if (started && Date.now() < started.until) return started.value;
-  // Checked again and taken in one go, nothing awaited between: many lookups at once can't all see the same room.
-  if (Date.now() < shared.quietUntil || !hasRoom(Date.now())) return { kind: 'busy', rsn };
-  const hold: Hold = { left: PER_PLAYER };
-  shared.held += PER_PLAYER;
-  const value = fetchYear(rsn, year, hold)
+  const kept = await stored(key);
+  if (kept) return kept;
+  const joined = inflight.get(key);
+  if (joined) return joined;
+  if (!(await rateLimitByKey(SCOPE, getClientIp({ headers: visitor }), { limit: 5, windowMs: 60_000 })).ok) return { kind: 'busy', rsn };
+  // Again after the wait: somebody may have started this very read. Nothing is awaited from here to the set.
+  const started = inflight.get(key);
+  if (started) return started;
+  const value = sharedWork(SCOPE, key, WORK_MS, () => stored(key), () => readAndStore(rsn, year, key))
+    .then((v): OutsideYear => v ?? { kind: 'busy', rsn })
     .catch((err): OutsideYear => {
       log.warn('outsideYear.fail', { year }, err);
       return { kind: 'busy', rsn };
     })
-    .finally(() => {
-      shared.held -= hold.left;
-      hold.left = 0;
-    });
-  const entry = { until: Date.now() + 60_000, value };
-  cache.set(key, entry);
-  void value.then((v) => {
-    entry.until = Date.now() + KEEP_MS[v.kind];
-  });
-  if (cache.size > CAP) cache.delete(cache.keys().next().value!);
+    .finally(() => inflight.delete(key));
+  inflight.set(key, value);
   return value;
 }

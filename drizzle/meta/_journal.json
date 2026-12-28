@@ -2297,6 +2297,13 @@
       "when": 1797191212000,
       "tag": "0402_off_hiscores_at",
       "breakpoints": true
+    },
+    {
+      "idx": 396,
+      "version": "7",
+      "when": 1797277612000,
+      "tag": "0403_outside_years",
+      "breakpoints": true
     }
   ]
 }

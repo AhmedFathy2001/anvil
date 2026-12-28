@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { BOSSES } from '../src/lib/constants';
-import { bossKeyOf, outsideName, outsideStoryInput, placeDays, sameName, skillKeyOf, yearAchievements, type OutsideReading } from '../src/lib/outsideYearRules';
+import { bossKeyOf, gainedNothing, outsideName, outsideStoryInput, placeDays, sameName, skillKeyOf, yearAchievements, type OutsideReading } from '../src/lib/outsideYearRules';
 import { buildStory, type StoryIcons } from '../src/lib/yearlyStoryRules';
 
 const icons: StoryIcons = { skill: (k) => `/s/${k}`, boss: (k) => `/b/${k}`, item: (id) => `/i/${id}`, bossRender: (k) => `/r/${k}`, bossHero: (k) => `/h/${k}` };
@@ -130,4 +130,26 @@ test('sparse readings drop the slides they cannot back up, and still close on a 
 test('at 200M Hitpoints kills move no XP, so days and months are left out', () => {
   const ids = buildStory(make(daily('2026-01-06', 100, 300_000), 400, 200e6), icons).map((x) => x.id);
   assert.deepEqual(ids, ['opening', 'activities', 'xp', 'bosses', 'title']);
+});
+
+test('a year with no XP, kills or log slots is a quiet one, even when the hours estimate moved', () => {
+  const year = (gained: number) =>
+    outsideStoryInput({
+      year: '2026',
+      now: new Date('2026-12-28T00:00:00Z'),
+      player: { displayName: 'Zezima' },
+      gains: {
+        startsAt: '2026-01-01T01:00:00Z',
+        endsAt: '2026-12-28T00:00:00Z',
+        data: {
+          skills: { overall: { experience: { gained, start: 27_957_906, end: 27_957_906 + gained } } },
+          bosses: {},
+          computed: { ehp: { value: { gained: 0.85, start: 111, end: 112 } } },
+        },
+      },
+      readings: [],
+      achievements: [],
+    }).y;
+  assert.equal(gainedNothing(year(0)), true);
+  assert.equal(gainedNothing(year(5_000)), false);
 });

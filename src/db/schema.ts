@@ -1771,6 +1771,13 @@ export const publicHiscoresCache = pgTable('public_hiscores_cache', {
   fetchedAt: text('fetched_at').notNull(),
 });
 
+// Years of players who aren't on Anvil (lib/outsideYear), shared by every copy of the site for a few hours.
+export const outsideYears = pgTable('outside_years', {
+  key: text('key').primaryKey(), // "<name>:<year>"
+  body: text('body').notNull(), // OutsideYear JSON
+  expiresAt: text('expires_at').notNull(),
+});
+
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   // The person this login belongs to. A person can hold several OSRS accounts and, eventually,
