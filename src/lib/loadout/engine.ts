@@ -31,7 +31,7 @@ import { applyDrain, specDrain, specHit } from '../dps/specs';
 import { factsOf, type Bring } from './fights';
 import { CANNONBALLS, CANNONBALLS_FROM, CANNON_PARTS, areaHits, areaMost, areaSpell, cannonDps, damageToKill, isArea, isCalm, isWild, pileAt, spotFor, spotsOf } from './groups';
 import { hitPastPrayer } from './profiles/auto';
-import { USE, supplyUseOf } from './supplyUse';
+import { atPace, supplyUseOf } from './supplyUse';
 import { DEATH_CHARGE, THRALLS, VIGOUR, planUpkeep, runeStacks, type SpecOption, type UpkeepPlan } from './upkeep';
 import { BLIGHTED, SUPPLY_FORMS, SUPPLY_LABEL, pickSupplies } from './supplies';
 import { CHEAP, gp, KEPT, lossOf } from './risk';
@@ -331,6 +331,8 @@ const CANNON_FROM = 1.1;
 const OWN_SPEC_SAVES = 3;
 /** Seconds to swap gear, stack the bodyguards and be back in place. Our estimate. */
 const GUARDS_SETUP = 10;
+/** Seconds a guide's player spends on them: about what good gear takes. Our estimate. */
+const GUIDE_GUARDS = 40;
 /** A drain spec has to take this share off the kill to earn its slot over a piece of food. */
 const SPEC_WORTH = 0.03;
 
@@ -1309,9 +1311,21 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
   }
   const crowded = (spot?.spawns ?? 0) >= 3;
 
+  // The boss's bodyguards, and the seconds the worn setup takes on them.
+  const minions = (facts.minions ?? []).map((n) => idx.monster(n)).filter((m): m is Monster => !!m);
+  const alone = facts.alone ? idx.monster(facts.alone) : null;
+  const on = (m: Monster, gear: Gear, kit: KitLike) => {
+    const d = dpsOnUncached(gear, kit, { p: { key: m.n, name: m.n, monster: m.n, share: 1, allowed: [kit.style] }, m, damage: m.hp }, ctx);
+    return d ? m.hp / d.dps : Infinity;
+  };
+  const sum = (l: number[]) => l.reduce((a, b) => a + b, 0);
+  const last = alone ? on(alone, worn, wornKit) : 0;
+  const mine = sum(minions.map((m) => on(m, worn, wornKit))) + last;
+  const guards = minions.length && Number.isFinite(mine) ? { own: mine, guide: GUIDE_GUARDS } : undefined;
+
   // One kind of kill with a known cost: how you heal, which spells and spec come along and how the
   // slots are shared are picked together (lib/loadout/upkeep). A raid's plan stays its profile's.
-  const listed = !targets[0] || cons.noSupplies || !Number.isFinite(chosen.time) ? null : profile.auto ? supplyUseOf(targets[0].m, chosen.time, lv.prayer, crowded, killPile) : (facts.use ?? USE[targets[0].m.n.toLowerCase()] ?? null);
+  const listed = !targets[0] || cons.noSupplies || !Number.isFinite(chosen.time) ? null : profile.auto ? supplyUseOf(targets[0].m, chosen.time, lv.prayer, crowded, killPile, guards) : (facts.use ?? atPace(targets[0].m.n, chosen.time));
   const costs = facts.styleUse?.[wornKit.style] ?? 1;
   // A boss with a known return: a kill is your own time and that wait, whatever its guide's kills an hour.
   const use = listed && { ...listed, food: listed.food * costs, ...(listed.brew ? { brew: listed.brew * costs } : {}), ...(facts.respawn ? { kph: 3600 / (chosen.time + facts.respawn) } : {}) };
@@ -1383,7 +1397,6 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
         options.push({ id: w.id, name: w.n, why: hit.heals ? 'spec: heals you as it hits' : 'spec: a big hit whenever the bar allows', cost: hit.cost, saves: hit.damage / dps - (w.sp ?? 4) * TICK, heals: hit.heals, prayer: hit.prayer, carried });
       }
     }
-    const minions = (facts.minions ?? []).map((n) => idx.monster(n)).filter((m): m is Monster => !!m);
     const guthans = learner || minions.some((m) => (m.a ?? []).includes('flying')) ? [] : GUTHANS.map(([slot, re]) => pool.find((x) => slotOf(x) === slot && re.test(x.n))).filter((x): x is GearItem => !!x);
     const staff = ANCIENT_STAVES.map((re) => weapons.find((w) => re.test(w.n) && canAutocast(w) && !(lowRisk && dear(w.id)))).find((w) => !!w);
     const book = held.find((it) => /^book of the dead$/i.test(it.n));
@@ -1392,23 +1405,14 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     const energyForm = SUPPLY_FORMS.energy.findIndex((f) => (heldSup ? heldSup.some((x) => f.match.test(x.name)) : true));
     // The bodyguards die while the boss is away: only the seconds past its return cost anything.
     const respawn = facts.respawn;
-    const alone = facts.alone ? idx.monster(facts.alone) : null;
     let clear: { own: number; blood: number; guthans: number } | undefined;
     if (respawn && minions.length) {
-      const on = (m: Monster, gear: Gear, kit: KitLike) => {
-        const d = dpsOnUncached(gear, kit, { p: { key: m.n, name: m.n, monster: m.n, share: 1, allowed: [kit.style] }, m, damage: m.hp }, ctx);
-        return d ? m.hp / d.dps : Infinity;
-      };
-      const own = (m: Monster) => on(m, worn, wornKit);
-      const sum = (l: number[]) => l.reduce((a, b) => a + b, 0);
-      const last = alone ? own(alone) : 0;
       const bloodGear: Gear = { ...worn, weapon: staff?.id };
       if (staff?.h2) delete bloodGear.shield;
       const barrage: KitLike = { style: 'magic', spell: lv.magic >= 92 ? 'Blood Barrage' : 'Blood Burst', dart: null };
       const guthanGear: Gear = { ...worn, ...Object.fromEntries(guthans.map((g) => [slotOf(g), g.id])) };
       delete guthanGear.shield;
       const late = (s: number) => (Number.isFinite(s) ? Math.max(0, s + GUARDS_SETUP - respawn) : respawn);
-      const mine = sum(minions.map(own)) + last;
       // Stacked, one cast hits both: the healthier one says how long.
       clear = {
         own: late(mine),

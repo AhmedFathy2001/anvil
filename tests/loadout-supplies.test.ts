@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { buildLoadout } from '../src/lib/loadout/engine.ts';
 import { profileFor } from '../src/lib/loadout/profiles/index.ts';
-import { shareSlots } from '../src/lib/loadout/supplyUse.ts';
+import { atPace, guideSeconds, shareSlots, USE } from '../src/lib/loadout/supplyUse.ts';
 import { idOf, idx, maxPlayer, midPlayer } from './fixtures/loadoutBanks.ts';
 
 // Staminas too: without them Vile Vigour turns restores into run energy, and the guides' counts assume potions.
@@ -58,4 +58,27 @@ test('a thrall comes when the book is owned; not without it, and not on a monste
 
 test('a learner takes more food', () => {
   assert.ok(pack('Cerberus', withBook(), 'learner').food > pack('Cerberus').food);
+});
+
+test('a slower kill costs more food and prayer; a faster one is left as its guide says', () => {
+  const ref = guideSeconds('Vardorvis')!;
+  assert.ok(ref > 60 && ref < 100, `${ref}`);
+  assert.deepEqual(atPace('Vardorvis', ref / 2), USE.vardorvis);
+  const twice = atPace('Vardorvis', ref * 2)!;
+  assert.ok(Math.abs(twice.food - USE.vardorvis.food * 2) < 1e-9 && Math.abs(twice.prayer - USE.vardorvis.prayer * 2) < 1e-9);
+  assert.ok(twice.kph < USE.vardorvis.kph);
+  assert.equal(atPace('Vardorvis', ref * 50)!.food, USE.vardorvis.food * 3, 'capped');
+  assert.deepEqual(atPace('Nex', 5000), USE.nex, 'a team’s kill says nothing about one player');
+  // Bodyguards hit too: time on them softens what a slow boss kill adds.
+  assert.ok(atPace("Kree'arra", 100, { own: 40, guide: 40 })!.food < atPace("Kree'arra", 100)!.food);
+});
+
+test('the weaker bank never lasts longer than the better one', () => {
+  for (const n of ['Cerberus', 'Phantom Muspah', 'Alchemical Hydra', 'General Graardor', 'Venenatis'])
+    assert.ok(pack(n, midPlayer() as never).l.killsPerTrip! < pack(n, maxPlayer() as never).l.killsPerTrip!, n);
+});
+
+test('an Awakened boss has more hitpoints, so a trip is fewer kills', () => {
+  const run = (key: string) => buildLoadout({ profile: profileFor(key, idx)!, preset: 'experienced', player: withBook(), idx }).killsPerTrip!;
+  assert.ok(run('m:Vardorvis#Awakened') < run('m:Vardorvis#Post-quest'));
 });

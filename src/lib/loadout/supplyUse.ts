@@ -2,7 +2,7 @@
 //
 // USE: food (one piece), prayer (a 4-dose prayer potion or restore) and brews per kill, with the kills
 // an hour they go with, from the wiki's money making guides (Money_making_guide/Killing_<boss>). They
-// are what a practised player uses. A monster not listed is worked out by `estimateUse`.
+// are what a practised player uses: `atPace` stretches them for a slower kill. A monster not listed is worked out by `estimateUse`.
 
 import type { Monster } from '../dps/engine';
 import { incomingPerSecond } from './profiles/auto';
@@ -74,6 +74,42 @@ export const USE: Record<string, SupplyUse> = {
 };
 
 export const FOOD_HEALS = 20;
+
+/** Ticks until a boss is back (its wiki infobox); the instanced ones without a figure are ours, about 15. */
+const BACK: Record<string, number> = {
+  'abyssal sire': 1, 'alchemical hydra': 43, amoxliatl: 29, araxxor: 15, artio: 11, callisto: 11, "calvar'ion": 14, cerberus: 15, 'chaos elemental': 14, 'chaos fanatic': 15,
+  'commander zilyana': 150, 'corporeal beast': 50, 'crazy archaeologist': 15, 'doom of mokhaiotl': 15, 'duke sucellus': 20, 'general graardor': 150, 'giant mole': 16,
+  "k'ril tsutsaroth": 150, 'king black dragon': 16, kraken: 12, "kree'arra": 150, 'mad angel': 26, 'maggot king': 9, 'phantom muspah': 50, sarachnis: 17, scorpia: 14,
+  scurrius: 30, spindel: 9, 'the leviathan': 15, 'the whisperer': 30, 'thermonuclear smoke devil': 15, vardorvis: 17, venenatis: 10, vorkath: 15, yama: 15, zulrah: 15,
+};
+/** Killed in a team in their guides: a kill's length says nothing about one player's food. */
+const IN_A_TEAM = new Set(['nex', 'the hueycoatl']);
+/** Banking in a guide's hour, shared over the kills a bag of its supplies lasts. Ours. */
+const GUIDE_BANK = 90;
+const GUIDE_BAG = 22;
+/** Past this the estimate says nothing more. */
+const SLOWEST = 3;
+
+/** Seconds of fighting in one of the guide's kills: its hour, less the boss's return and the banking. */
+export function guideSeconds(name: string): number | null {
+  const k = name.toLowerCase();
+  const g = USE[k];
+  if (!g || IN_A_TEAM.has(k)) return null;
+  return Math.max(10, 3600 / g.kph - (BACK[k] ?? 3) * 0.6 - (GUIDE_BANK * (g.food + g.prayer + (g.brew ?? 0))) / GUIDE_BAG);
+}
+
+/**
+ * The guide's supplies for this player's kill: one twice as long takes twice the hits and prayer. A faster
+ * one is left as listed, since part of a kill is waiting that no weapon shortens. `guards`: seconds
+ * spent on bodyguards, who hit as well, and what the guide's player spends.
+ */
+export function atPace(name: string, seconds: number, guards?: { own: number; guide: number }): SupplyUse | null {
+  const g = USE[name.toLowerCase()];
+  const ref = guideSeconds(name);
+  if (!g || !ref || !Number.isFinite(seconds) || seconds <= ref) return g ?? null;
+  const by = Math.min(SLOWEST, Math.max(1, (seconds + (guards?.own ?? 0)) / (ref + (guards?.guide ?? 0))));
+  return { food: g.food * by, prayer: g.prayer * by, ...(g.brew ? { brew: g.brew * by } : {}), kph: 3600 / (3600 / g.kph + seconds - ref) };
+}
 /**
  * The rough hits a second (profiles/auto) come out about twice what the listed fights cost, whose
  * players dodge and heal; the prayer drain about half, theirs being on before and between kills.
@@ -99,7 +135,7 @@ export function estimateUse(m: Monster, seconds: number, prayerLevel: number, ro
   };
 }
 
-export const supplyUseOf = (m: Monster, seconds: number, prayerLevel: number, room = false, pile = 1): SupplyUse => (pile > 1 ? undefined : USE[m.n.toLowerCase()]) ?? estimateUse(m, seconds, prayerLevel, room, pile);
+export const supplyUseOf = (m: Monster, seconds: number, prayerLevel: number, room = false, pile = 1, guards?: { own: number; guide: number }): SupplyUse => (pile > 1 ? null : atPace(m.n, seconds, guards)) ?? estimateUse(m, seconds, prayerLevel, room, pile);
 
 export interface ShareLine<K extends string> {
   kind: K;
