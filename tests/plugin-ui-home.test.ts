@@ -657,7 +657,7 @@ test('a road (Shortcuts and skulls): step of steps, the one tile that counts, th
 
 test('an open clan vote takes the place of "nothing live", and each option is a press', () => {
   const opt = (id: string, label: string, votes: number) => ({ id, type: 'boss', metric: 'vorkath', label, detail: null, icon: null, art: [], votes });
-  const poll = { id: 3, kind: 'vote', status: 'open', question: 'Next?', options: [opt('1', 'DT2 bosses', 4), opt('2', 'Vorkath', 1)], multi: false, closesAt: '2026-10-27T12:00:00Z', pickBy: null, maxPicks: 1, voters: 5, mine: ['2'], result: {}, onDiscord: true, oneVote: true, createdAt: '', lengthDays: 7 };
+  const poll = { id: 3, kind: 'vote', status: 'open', question: 'Next?', options: [opt('1', 'DT2 bosses', 4), opt('2', 'Vorkath', 1)], multi: false, closesAt: '2026-10-27T12:00:00Z', pickBy: null, maxPicks: 1, voters: 5, mine: ['2'], result: {}, onDiscord: true, oneVote: true, createdAt: '', runs: '7 days' };
   const idle: HomeConfig = { clanName: 'The AFK Spot', activeClan: { slug: 'afk' }, panel: { tiles: [], activeNow: [], scheduled: [], weeklies: [] } };
   assert.ok(texts(homeUi(base(idle, { live: false }))).includes('Nothing live right now'));
   const ui = homeUi(base(idle, { live: false, polls: { polls: [poll], canVote: true } }));

@@ -2,11 +2,20 @@
 
 import { useMemo, useState } from 'react';
 
+import Checkbox from '@/components/Checkbox';
 import Input from '@/components/Input';
-import { cleanOptionName, optionDetail, optionKey, optionLabel, type PollOption } from '@/lib/clanPolls';
-import { metricKeys } from '@/lib/constants';
+import PollHuntBuilder, { huntFormOf, huntKindOf } from '@/components/PollHuntBuilder';
+import { LengthField } from '@/components/PollSetupFields';
+import { DEFAULT_RUN_COUNT, RunCountFields, runCountPayload, type RunCountValue } from '@/components/weekly/RunCountFields';
+import { HuntPrizesField } from '@/components/weekly/HuntFields';
+import { huntPayload, type HuntFormValue } from '@/lib/huntForm';
+import type { HuntConfig } from '@/lib/itemHunt';
+import { nextPluginPending } from '@/lib/pluginFeatureGate';
+import { runOfMetric } from '@/lib/runCount';
+import { cleanOptionName, optionDetail, optionKey, optionLabel, type OptionSetup, type PollOption } from '@/lib/clanPolls';
+import { BOSSES, metricKeys } from '@/lib/constants';
 import { METRIC_GROUPS } from '@/lib/metricGroups';
-import { competitionIconUrl, competitionImageUrl } from '@/lib/tileIcons';
+import { competitionIconUrl, competitionImageUrl, itemIconUrl } from '@/lib/tileIcons';
 import { MAX_WEEKLY_METRIC_KEYS } from '@/lib/weeklyMetricInput';
 
 export interface Metric {
@@ -18,6 +27,7 @@ export interface Run {
   id: number;
   title: string;
   kind: string;
+  hunt?: HuntConfig;
 }
 /** An option as picked here. The label is only an earlier competition's name; the server writes its own. */
 export interface Pick {
@@ -25,22 +35,36 @@ export interface Pick {
   metric: string;
   label?: string;
   name?: string;
+  about?: string;
+  /** type 'hunt': its rules, as the event form posts them or as the server keeps them. */
+  hunt?: object;
+  /** The builder's own value, while the page is open. Never sent. */
+  form?: HuntFormValue;
+  setup?: OptionSetup;
 }
+
+/** Options as the server takes them: a hunt goes the way the event form sends one, wherever it came from. */
+export const picksToSend = (picks: Pick[]) => picks.map(({ form: _form, ...p }) => (p.type === 'hunt' ? { ...p, hunt: huntPayload(huntFormOf({ ...p, form: _form })) } : p));
 
 export const pickKey = (p: Pick) => optionKey(p as PollOption);
 const nameOf = (p: Pick) => optionLabel(p as PollOption);
 
-type Tab = 'boss' | 'skill' | 'run';
+type Tab = 'boss' | 'skill' | 'rush' | 'hunt' | 'run';
 
 function pictureOf(p: Pick): string | null {
   if (p.type === 'run') return null;
+  if (p.type === 'hunt') {
+    const form = huntFormOf(p);
+    const boss = form.rule === 'rush' ? form.rush.targets.map((t) => BOSSES.find((b) => b.label === t)?.key).find(Boolean) : null;
+    return boss ? competitionImageUrl('boss', boss) : form.items[0] ? itemIconUrl(form.items[0].id) : null;
+  }
   return p.type === 'boss' ? competitionImageUrl('boss', metricKeys(p.metric)[0]) : competitionIconUrl(p.type, p.metric);
 }
 
 function Picture({ p, className }: { p: Pick; className: string }) {
   const src = pictureOf(p);
   // Skill icons are drawn dark: a lighter tile behind them.
-  const tile = p.type === 'boss' ? '' : 'rounded-md bg-white/[0.14] p-1';
+  const tile = p.type === 'boss' || p.type === 'hunt' ? '' : 'rounded-md bg-white/[0.14] p-1';
   // eslint-disable-next-line @next/next/no-img-element -- cached game art
   return src ? <img src={src} alt="" loading="lazy" className={`object-contain ${tile} ${className}`} /> : <span aria-hidden className={className} />;
 }
@@ -48,23 +72,28 @@ function Picture({ p, className }: { p: Pick; className: string }) {
 /**
  * The things a competition can be, as pictures to press: bosses, skills and the clan's earlier
  * competitions. What is pressed goes in as one option each, or together as one named option;
- * ready-made sets ("DT2 bosses") go in with a press of their own.
+ * ready-made sets ("DT2 bosses") go in with a press of their own. A Boss Rush or an item hunt is set up
+ * right here, as in the event form.
  */
-export default function PollOptionPicker({ metrics, runs, value, onChange, max }: { metrics: Metric[]; runs: Run[]; value: Pick[]; onChange: (v: Pick[]) => void; max: number }) {
+export default function PollOptionPicker({ metrics, runs, types, money = false, value, onChange, max }: { metrics: Metric[]; runs: Run[]; /** What this clan may run, 'rush' and 'hunt' included. */ types: string[]; /** May set prizes. */ money?: boolean; value: Pick[]; onChange: (v: Pick[]) => void; max: number }) {
   const all = useMemo<(Pick & { name: string; tab: Tab })[]>(
     () => [
       ...metrics.map((m) => ({ type: m.type, metric: m.metric, name: m.label, tab: (m.type === 'boss' ? 'boss' : 'skill') as Tab })),
       ...runs.map((r) => ({ type: 'run', metric: String(r.id), label: r.title, name: r.title, tab: 'run' as Tab })),
-    ],
+    ].sort((a, b) => (a.tab === 'boss' && b.tab === 'boss' ? a.name.localeCompare(b.name) : 0)),
     [metrics, runs],
   );
-  const tabs = ([['boss', 'Bosses'], ['skill', 'Skills'], ['run', 'Run one again']] as [Tab, string][]).filter(([t]) => all.some((o) => o.tab === t));
+  const tabs = ([['boss', 'Bosses'], ['skill', 'Skills'], ['rush', 'Boss Rush'], ['hunt', 'Item hunt'], ['run', 'Run one again']] as [Tab, string][]).filter(([t]) => (t === 'rush' || t === 'hunt' ? types.includes(t) : all.some((o) => o.tab === t)));
   const [picked, setPicked] = useState<Tab | null>(null);
   const tab = picked ?? tabs[0]?.[0] ?? 'boss';
   const [query, setQuery] = useState('');
   const [sel, setSel] = useState<Pick[]>([]);
   const [bundle, setBundle] = useState('');
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  // Remade empty after each one goes in.
+  const [built, setBuilt] = useState(0);
+  const building = tab === 'rush' || tab === 'hunt';
 
   const taken = new Set(value.map(pickKey));
   const selKeys = new Set(sel.map(pickKey));
@@ -98,6 +127,8 @@ export default function PollOptionPicker({ metrics, runs, value, onChange, max }
     setRenaming(null);
   };
 
+  const change = (p: Pick, next: Pick) => onChange(value.map((x) => (pickKey(x) === pickKey(p) ? next : x)));
+
   const quiet = 'min-h-11 px-2 text-sm text-text-muted hover:text-gold disabled:opacity-30';
   return (
     <div className="space-y-3">
@@ -124,6 +155,9 @@ export default function PollOptionPicker({ metrics, runs, value, onChange, max }
                       <button type="button" onClick={() => move(i, 1)} disabled={i === value.length - 1} aria-label={`Move ${nameOf(p)} down`} className={quiet}>
                         ↓
                       </button>
+                      <button type="button" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)} aria-label={`Set up ${nameOf(p)}`} className={`${quiet} ${open === k ? 'text-gold' : ''}`}>
+                        {open === k ? 'Close' : 'Set up'}
+                      </button>
                       <button type="button" onClick={() => setRenaming(k)} aria-label={`Rename ${nameOf(p)}`} className={quiet}>
                         Rename
                       </button>
@@ -132,6 +166,25 @@ export default function PollOptionPicker({ metrics, runs, value, onChange, max }
                       </button>
                     </span>
                   </>
+                )}
+                {open === k && (
+                  <div className="mb-3 w-full border-t border-card-border pt-3">
+                    <OptionSetupFields p={p} money={money} onChange={(setup) => change(p, { ...p, setup })} />
+                    {p.type === 'hunt' && (
+                      <div className="mt-4 border-t border-card-border pt-4">
+                        <PollHuntBuilder
+                          kind={huntKindOf(p)}
+                          runs={runs}
+                          editing={p}
+                          onDone={(next) => {
+                            change(p, next);
+                            setOpen(null);
+                          }}
+                          onCancel={() => setOpen(null)}
+                        />
+                      </div>
+                    )}
+                  </div>
                 )}
               </li>
             );
@@ -142,15 +195,29 @@ export default function PollOptionPicker({ metrics, runs, value, onChange, max }
       {room > 0 && (
         <div className="rounded-xl border border-card-border p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label="What to pick from" className="flex gap-1 rounded-lg bg-brown-dark p-1">
+            <div role="group" aria-label="What to pick from" className="flex flex-wrap gap-1 rounded-lg bg-brown-dark p-1">
               {tabs.map(([t, label]) => (
                 <button key={t} type="button" aria-pressed={tab === t} onClick={() => setPicked(t)} className={`min-h-10 rounded-md px-3 text-sm ${tab === t ? 'bg-gold/15 font-semibold text-gold-light' : 'text-text-muted hover:text-gold'}`}>
                   {label}
                 </button>
               ))}
             </div>
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search what to pick" className="min-w-40 flex-1" />
+            {!building && <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search what to pick" className="min-w-40 flex-1" />}
           </div>
+
+          {building && (
+            <div className="mt-4">
+              <PollHuntBuilder
+                key={`${tab}${built}`}
+                kind={tab}
+                runs={runs}
+                onDone={(p) => {
+                  onChange([...value, p]);
+                  setBuilt(built + 1);
+                }}
+              />
+            </div>
+          )}
 
           {groups.length > 0 && (
             <div className="mt-3">
@@ -169,7 +236,7 @@ export default function PollOptionPicker({ metrics, runs, value, onChange, max }
             </div>
           )}
 
-          <ul className={`mt-3 grid max-h-80 gap-2 overflow-y-auto pr-1 ${tab === 'run' ? 'sm:grid-cols-2' : 'grid-cols-3 sm:grid-cols-4 lg:grid-cols-5'}`}>
+          {!building && <ul className={`mt-3 grid max-h-80 gap-2 overflow-y-auto pr-1 ${tab === 'run' ? 'sm:grid-cols-2' : 'grid-cols-3 sm:grid-cols-4 lg:grid-cols-5'}`}>
             {shown.map((o) => {
               const on = selKeys.has(pickKey(o));
               const used = taken.has(pickKey(o));
@@ -188,10 +255,10 @@ export default function PollOptionPicker({ metrics, runs, value, onChange, max }
                 </li>
               );
             })}
-          </ul>
-          {shown.length === 0 && groups.length === 0 && <p className="mt-3 text-sm text-text-muted">Nothing here is called that.</p>}
+          </ul>}
+          {!building && shown.length === 0 && groups.length === 0 && <p className="mt-3 text-sm text-text-muted">Nothing here is called that.</p>}
 
-          {sel.length > 0 && (
+          {!building && sel.length > 0 && (
             <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-card-border pt-3">
               <button type="button" onClick={() => add(sel)} className="min-h-11 rounded-lg bg-gold px-4 text-sm font-semibold text-brown-dark">
                 {sel.length === 1 ? 'Add 1 option' : `Add as ${Math.min(sel.length, room)} options`}
@@ -244,5 +311,33 @@ function RenameField({ initial, onDone }: { initial: string; onDone: (name: stri
         Use the usual name
       </button>
     </span>
+  );
+}
+
+/** What this option does differently from the rest of the poll. */
+function OptionSetupFields({ p, money, onChange }: { p: Pick; money: boolean; onChange: (s: OptionSetup | undefined) => void }) {
+  const s = p.setup ?? {};
+  const set = (patch: Partial<OptionSetup>) => {
+    const next = Object.fromEntries(Object.entries({ ...s, ...patch }).filter(([, v]) => v !== undefined)) as OptionSetup;
+    onChange(Object.keys(next).length ? next : undefined);
+  };
+  // Run reports come with the next plugin (lib/pluginFeatureGate): until it is out, kills only.
+  const run = nextPluginPending() ? null : runOfMetric(p.type, p.metric);
+  const counted: RunCountValue = s.runCount ? { by: s.runCount.by, from: s.runCount.from ?? 1, upTo: s.runCount.by === 'waves' ? (s.runCount.upTo ?? null) : null } : DEFAULT_RUN_COUNT;
+  return (
+    <div className="space-y-3">
+      {run && <RunCountFields run={run} value={counted} onChange={(v) => set({ runCount: runCountPayload(v) ?? undefined })} />}
+      <div className="flex flex-wrap items-center gap-3">
+        <Checkbox checked={!!s.hours} onChange={(on) => set({ hours: on ? 168 : undefined })} label="Its own length" />
+        {!!s.hours && <LengthField hours={s.hours} onChange={(hours) => set({ hours })} label={`How long ${nameOf(p)} runs`} />}
+      </div>
+      {p.type === 'run' && <p className="text-[13px] text-text-muted">It runs again with its own targets, points and settings. Its prizes and fee come along only when a treasurer or admin starts the poll.</p>}
+      {p.type !== 'run' && money && (
+        <>
+          <Checkbox checked={!!s.prizes} onChange={(on) => set({ prizes: on ? [0] : undefined })} label="Its own prizes" />
+          {s.prizes && <HuntPrizesField places={s.prizes} onChange={(prizes) => set({ prizes })} />}
+        </>
+      )}
+    </div>
   );
 }

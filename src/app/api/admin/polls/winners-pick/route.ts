@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { verifyAdminOrModerator, verifyFeeCollector } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { cleanWinnersPick, MAX_POOL, parseWinnersPick, WINNERS_PICK_KEY } from '@/lib/clanPolls';
-import { POLLS_STAFF_CHANNEL_KEY, resolveOptions } from '@/lib/clanPollsDb';
+import { checkHuntOptions, POLLS_STAFF_CHANNEL_KEY, resolveOptions } from '@/lib/clanPollsDb';
 import { listBotChannels } from '@/lib/discord-broadcast';
 import { getSetting, setSetting } from '@/lib/settings';
 
@@ -25,12 +25,16 @@ export async function PUT(request: Request) {
   const staffChannel = typeof b?.staffChannel === 'string' && b.staffChannel ? b.staffChannel : null;
   if (!ok(staffChannel)) return NextResponse.json({ error: 'Anvil’s bot can’t post in that staff channel.' }, { status: 400 });
 
+  const money = !!(await verifyFeeCollector());
+  // Checked as anyone's here: what a moderator may not promise is left out below, not refused.
+  const checked = checkHuntOptions(next.pool, true);
+  if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
   const saved = {
     ...next,
     // Earlier competitions on the list are this clan's own, under their own names.
-    pool: (await resolveOptions(clan.id, next.pool, MAX_POOL)).map(({ id: _id, ...rest }) => rest),
+    pool: (await resolveOptions(clan.id, checked.options, MAX_POOL, () => money)).map(({ id: _id, ...rest }) => rest),
     // Prizes and fees carry over only while a treasurer or admin was the last to save this.
-    copyMoney: !!(await verifyFeeCollector()),
+    copyMoney: money,
     tip: next.on && prev.on ? prev.tip : null,
     since: next.on ? (prev.on && prev.since ? prev.since : new Date().toISOString()) : null,
   };

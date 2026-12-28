@@ -3,10 +3,10 @@ import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clanPolls } from '@/db/schema';
-import { verifyAdminOrModerator } from '@/lib/auth';
+import { verifyAdminOrModerator, verifyFeeCollector } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { MAX_OPTIONS, parseOptions } from '@/lib/clanPolls';
-import { cancelPoll, closePoll, expireDiscordPoll, finishPicking, makeFromPoll, pollVoters } from '@/lib/clanPollsDb';
+import { cancelPoll, checkHuntOptions, closePoll, expireDiscordPoll, finishPicking, makeFromPoll, pollVoters } from '@/lib/clanPollsDb';
 
 /** Who voted for what, for staff (lib/clanPollsDb pollVoters). */
 export async function GET(_request: Request, { params }: { params: Promise<{ pollId: string }> }) {
@@ -52,7 +52,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ po
     case 'options': {
       if (poll.status !== 'picking') return NextResponse.json({ error: 'Picking has finished.' }, { status: 409 });
       if (!Array.isArray(b.picks) || b.picks.length === 0) return NextResponse.json({ error: 'Pick at least one.' }, { status: 400 });
-      await finishPicking(poll.id, clan.id, Date.now(), b.picks.slice(0, MAX_OPTIONS));
+      const money = !!(await verifyFeeCollector());
+      const checked = checkHuntOptions(b.picks.slice(0, MAX_OPTIONS), money);
+      if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
+      await finishPicking(poll.id, clan.id, Date.now(), checked.options as { type: string; metric: string }[], money);
       return NextResponse.json({ ok: true });
     }
     default:

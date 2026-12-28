@@ -20,16 +20,19 @@ import { clanPolls, clanPollVotes, clanRoster, hosts, settings, players, users, 
 import {
   castVote,
   cleanOptions,
+  cleanPollSetup,
   decide,
   discordPollBody,
   MAX_NATIVE_OPTIONS,
   MAX_OPTIONS,
+  MAX_POOL,
   menuOptions,
   nextHour,
   optionDetail,
   optionKey,
   optionLabel,
   parseOptions,
+  parsePollSetup,
   parseWinnersPick,
   pickPool,
   parsePollButton,
@@ -40,6 +43,8 @@ import {
   pollMessage,
   pollMessageEdit,
   randomFrom,
+  lengthWords,
+  MAX_ANSWER,
   scheduleWindows,
   tally,
   voterCount,
@@ -48,11 +53,12 @@ import {
   WINNERS_PICK_KEY,
   type PollMessageInput,
   type PollOption,
+  type PollSetup,
   type PollStatus,
   type Vote,
   type WinnersPickConfig,
 } from '@/lib/clanPolls';
-import { parsePrizeCurrency } from '@/lib/competitionGame';
+import { checkCountsOn, HCW_COFFER_SETTING_KEY, parsePrizeCurrency, prizeCurrencyFor } from '@/lib/competitionGame';
 import { parseCompetitionMode } from '@/lib/competitionTeams';
 import { setWeeklyPool } from '@/lib/coffer';
 import { discordRest, getBotCredentials, getBotTokenSource } from '@/lib/discord-roles';
@@ -60,15 +66,15 @@ import { CALLBACK_TYPE, invokerId, MESSAGE_FLAGS, type ActionRow, type Interacti
 import { clanPageUrl } from '@/lib/eventLinks';
 import { eventTypeRefusal } from '@/lib/eventTypeRollout';
 import { formatKeyForWeekly } from '@/lib/eventTypeRolloutRules';
-import { huntIconFor, parseHunt } from '@/lib/itemHunt';
+import { defaultHuntTitle, huntBountyTotal, huntFromInput, huntIconFor, huntLine, huntTargetsLabel, isRush, parseHunt, serializeHunt, type HuntConfig } from '@/lib/itemHunt';
 import { log } from '@/lib/logger';
 import { metricGroupOf } from '@/lib/metricGroups';
 import { getSetting, setSetting } from '@/lib/settings';
-import { bossMetricPicks } from '@/lib/constants';
+import { bossMetricPicks, weeklyMetricLabel } from '@/lib/constants';
 import { competitionIconUrl, competitionImageUrl } from '@/lib/tileIcons';
 import { enrollAllPlayers } from '@/lib/weekly';
 import { finalStandings } from '@/lib/weeklyFinish';
-import { parseWeeklyPrizes, totalPrizeGp } from '@/lib/weeklyPrizes';
+import { parseWeeklyPrizes, serializeWeeklyPrizes, totalPrizeGp } from '@/lib/weeklyPrizes';
 import { runWeeklyAgain } from '@/lib/weeklyRepeat';
 import { defaultWeeklyTitle } from '@/lib/weeklyRepeatPlan';
 
@@ -305,6 +311,8 @@ export interface RunChoice {
   id: number;
   title: string;
   kind: string;
+  /** A Boss Rush's or item hunt's rules, to start a new one from. */
+  hunt?: HuntConfig;
 }
 
 /**
@@ -324,7 +332,8 @@ export async function runChoices(clanId: number): Promise<RunChoice[]> {
     const name = c.title.trim().toLowerCase();
     if (named.has(name) || !(await canRunAgain(c))) continue;
     named.add(name);
-    out.push({ id: c.id, title: c.title, kind: c.type !== 'hunt' ? 'boss, by waves' : parseHunt(c.hunt)?.rule === 'rush' ? 'Boss Rush' : 'item hunt' });
+    const hunt = c.type === 'hunt' ? parseHunt(c.hunt) : null;
+    out.push({ id: c.id, title: c.title, kind: c.type !== 'hunt' ? 'boss, by waves' : isRush(hunt) ? 'Boss Rush' : 'item hunt', ...(hunt ? { hunt } : {}) });
   }
   return out;
 }
@@ -335,11 +344,48 @@ function iconOf(c: Comp): string | null {
   return huntIconFor(c.hunt) ?? (bosses ? competitionIconUrl('boss', bosses) : competitionIconUrl(c.type, c.metric));
 }
 
-/** The types a plain option may set up here (rollout and the clan's Features), 'run' aside: canRunAgain asks per competition. */
+/** The types an option may set up here (rollout and the clan's Features), 'run' aside: canRunAgain asks per competition. A Boss Rush is 'rush'. */
 export async function openPollTypes(clanId: number): Promise<Set<string>> {
-  const types = ['skill', 'boss', 'efficiency'];
-  const refused = await Promise.all(types.map((t) => eventTypeRefusal(formatKeyForWeekly(t), clanId)));
+  const types = ['skill', 'boss', 'efficiency', 'rush', 'hunt'];
+  const refused = await Promise.all(types.map((t) => eventTypeRefusal(t === 'rush' ? formatKeyForWeekly('hunt', 'rush') : formatKeyForWeekly(t), clanId)));
   return new Set(types.filter((_, i) => !refused[i]));
+}
+
+const huntOf = (o: PollOption) => (o.type === 'hunt' && o.hunt ? parseHunt(JSON.stringify(o.hunt)) : null);
+const typeKey = (o: PollOption) => (o.type === 'hunt' && isRush(huntOf(o)) ? 'rush' : o.type);
+
+/**
+ * What is wrong with the Boss Rushes and item hunts a form sent, in the words the event form uses; the
+ * good ones come back as they are stored. `money`: may this person promise prizes and bounties?
+ */
+export function checkHuntOptions(raw: unknown, money: boolean, max = MAX_POOL): { ok: true; options: unknown[] } | { ok: false; error: string } {
+  const options: unknown[] = [];
+  for (const o of cleanOptions(raw, max)) {
+    if (!money && o.setup?.prizes) return { ok: false, error: 'Only a treasurer or admin can set prizes. Take them off, or ask one of them to start the poll.' };
+    if (o.type !== 'hunt') {
+      options.push(o);
+      continue;
+    }
+    const checked = huntFromInput(o.hunt);
+    if (!checked.ok) return { ok: false, error: `${o.name ?? 'Boss Rush or item hunt'}: ${checked.error}` };
+    if (!money && huntBountyTotal(checked.config) > 0) return { ok: false, error: 'Only a treasurer or admin can set a bounty. Take it off, or ask one of them to start the poll.' };
+    options.push({ ...o, hunt: checked.config });
+  }
+  return { ok: true, options };
+}
+
+const withoutBounties = (h: HuntConfig): HuntConfig => ({ ...h, items: h.items.map(({ bounty: _bounty, ...item }) => item) });
+
+/** A hunt option as stored: its rules checked, its name, words and picture written here. Without `money`, no prizes or bounties. */
+function resolvePlain(o: PollOption, money: boolean): PollOption | null {
+  const { money: _money, setup, ...rest } = o;
+  const kept = setup && !money ? { ...setup, prizes: undefined } : setup;
+  const base = { ...rest, ...(kept ? { setup: kept } : {}), ...(money ? { money: true } : {}) };
+  if (o.type !== 'hunt') return base;
+  const read = huntOf(o);
+  if (!read) return null;
+  const hunt = money ? read : withoutBounties(read);
+  return { ...base, hunt, label: defaultHuntTitle(hunt).slice(0, MAX_ANSWER), about: huntLine(hunt, huntTargetsLabel(hunt)).slice(0, 200), icon: huntIconFor(serializeHunt(hunt)) };
 }
 
 /**
@@ -349,9 +395,11 @@ export async function openPollTypes(clanId: number): Promise<Set<string>> {
  */
 export async function resolveOptions(clanId: number, raw: unknown, max?: number, money: (o: PollOption) => boolean = () => false): Promise<PollOption[]> {
   const open = await openPollTypes(clanId);
-  const options = cleanOptions(raw, max).filter((o) => o.type === 'run' || open.has(o.type));
+  const options = cleanOptions(raw, max)
+    .filter((o) => o.type === 'run' || open.has(typeKey(o)))
+    .flatMap((o) => (o.type === 'run' ? [o] : (resolvePlain(o, money(o)) ?? [])));
   const ids = options.filter((o) => o.type === 'run').map((o) => Number(o.metric));
-  if (ids.length === 0) return cleanOptions(options, max);
+  if (ids.length === 0) return cleanOptions(options, max, true);
   const rows = await db.select().from(weeklyCompetitions).where(and(eq(weeklyCompetitions.clanId, clanId), inArray(weeklyCompetitions.id, ids)));
   const known = new Map<string, Comp>();
   for (const c of rows) if (await canRunAgain(c)) known.set(String(c.id), c);
@@ -359,10 +407,11 @@ export async function resolveOptions(clanId: number, raw: unknown, max?: number,
     options.flatMap((o) => {
       if (o.type !== 'run') return [o];
       const c = known.get(o.metric);
-      return c ? [{ ...o, label: c.title, icon: iconOf(c) }] : [];
+      return c ? [{ ...o, label: c.title, icon: iconOf(c), ...(money(o) ? { money: true } : {}) }] : [];
     }),
     max,
-  ).map((o) => (o.type === 'run' && money(o) ? { ...o, money: true } : o));
+    true,
+  );
 }
 
 // ── Making the competitions ─────────────────────────────────────────────────────────────────────
@@ -382,7 +431,38 @@ async function templateFor(poll: PollRow, type: string) {
 /** "BOTW: DT2 bosses": the name voted for, when it has one of its own. */
 function titleOf(o: PollOption): string {
   const plain = defaultWeeklyTitle(o.type, o.metric);
-  return optionDetail(o) && (o.name || metricGroupOf(o.type, o.metric)) ? `${plain.slice(0, plain.indexOf(':'))}: ${optionLabel(o)}` : plain;
+  if (o.type === 'hunt') return (o.name ?? o.label ?? 'Item hunt').slice(0, 100);
+  return (o.name || metricGroupOf(o.type, o.metric)) && optionLabel(o) !== weeklyMetricLabel(o.type, o.metric) ? `${plain.slice(0, plain.indexOf(':'))}: ${optionLabel(o)}` : plain;
+}
+
+/** What an option counts, as a competition holds it. */
+function whatOf(o: PollOption) {
+  const hunt = huntOf(o);
+  if (hunt) return { type: 'hunt', metric: huntTargetsLabel(hunt), hunt: serializeHunt(o.money ? hunt : withoutBounties(hunt)) };
+  return { type: o.type, metric: o.metric, runCount: o.setup?.runCount ? JSON.stringify(o.setup.runCount) : null };
+}
+
+const ladder = (places: number[]) => (places.length ? serializeWeeklyPrizes(parseWeeklyPrizes(JSON.stringify({ places: places.map((gp) => ({ gp })), payZeroGain: false }))) : null);
+
+/** The poll's own settings as a competition's columns. Its money was checked when the poll was started (api/admin/polls). */
+function settingsOf(s: PollSetup, o: PollOption, hcwCoffer: boolean) {
+  // A game with no hiscores can score a hunt but not a boss: that option then counts the main game.
+  const counts = checkCountsOn(s.countsOn, o.type);
+  const countsOn = counts.ok ? counts.value : 'main';
+  return {
+    includeGuests: s.includeGuests ? 1 : 0,
+    prizes: ladder(s.prizes),
+    countsOn,
+    prizeCurrency: prizeCurrencyFor(s.prizeCurrency, countsOn, hcwCoffer),
+    selfSignup: s.signup,
+    hostEntrants: s.signup ? 'selected' : 'all',
+    entryFee: s.entryFee,
+    feesToPrizes: !!s.entryFee && s.feesToPrizes,
+    feeGatesPrize: s.feeGatesPrize,
+    pingRoleId: s.pingRoleId,
+    pingOnStart: s.pingOnStart,
+    pingOnEnd: s.pingOnEnd,
+  };
 }
 
 /**
@@ -403,7 +483,9 @@ export async function makeFromPoll(pollId: number, clanId: number, chosen: strin
   try {
     const startAt = poll.startAt ? Date.parse(poll.startAt) : NaN;
     const base = Number.isFinite(startAt) && startAt > now ? startAt : nextHour(now + poll.startDelayHours * 3_600_000);
-    const windows = scheduleWindows(base, poll.lengthDays, picks.length);
+    const setup = parsePollSetup(poll.setup);
+    const windows = scheduleWindows(base, picks.map((o) => o.setup?.hours ?? setup?.hours ?? poll.lengthDays * 24));
+    const hcwCoffer = setup ? (await getSetting(poll.clanId, HCW_COFFER_SETTING_KEY)) === '1' : false;
     const open = await openPollTypes(poll.clanId);
     for (const [i, opt] of picks.entries()) {
       if (opt.type === 'run') {
@@ -414,8 +496,8 @@ export async function makeFromPoll(pollId: number, clanId: number, chosen: strin
         await runWeeklyAgain(prev, { userId: poll.createdById, window: windows[i], money: poll.copyMoney && opt.money === true, onMade: (id) => made.push(id) });
         continue;
       }
-      if (!open.has(opt.type)) throw new Error(`${opt.type} competitions are off for this clan`);
-      const t = await templateFor(poll, opt.type);
+      if (!open.has(typeKey(opt))) throw new Error(`${opt.type} competitions are off for this clan`);
+      const t = setup ? null : await templateFor(poll, opt.type);
       // Money only from the competition the poll named when it was approved, never the fallback
       // "latest of that kind", which may be a later one with a bigger pot.
       const money = poll.copyMoney && !!poll.templateCompetitionId && t?.id === poll.templateCompetitionId;
@@ -423,8 +505,7 @@ export async function makeFromPoll(pollId: number, clanId: number, chosen: strin
         .insert(weeklyCompetitions)
         .values({
           clanId: poll.clanId,
-          type: opt.type,
-          metric: opt.metric,
+          ...whatOf(opt),
           title: titleOf(opt),
           startDate: windows[i].startDate,
           endDate: windows[i].endDate,
@@ -445,6 +526,9 @@ export async function makeFromPoll(pollId: number, clanId: number, chosen: strin
           pingRoleId: t?.pingRoleId ?? null,
           pingOnStart: t?.pingOnStart,
           pingOnEnd: t?.pingOnEnd,
+          ...(setup ? settingsOf(setup, opt, hcwCoffer) : {}),
+          // An option's own prizes, approved as it was written.
+          ...(opt.money && opt.setup?.prizes ? { prizes: ladder(opt.setup.prizes) } : {}),
         })
         .returning();
       made.push(comp.id);
@@ -500,7 +584,28 @@ export interface NewPoll {
   templateCompetitionId: number | null;
   rosterOnly: boolean;
   copyMoney: boolean;
+  /** How what wins is set up. Without it, copied from an earlier competition. */
+  setup?: PollSetup | null;
   createdById: number | null;
+}
+
+/** An earlier competition's settings as a poll's own, to start from. */
+export function setupFrom(c: Comp): PollSetup {
+  const planned = c.type === 'hunt' ? parseHunt(c.hunt)?.plannedEnd : null;
+  return cleanPollSetup({
+    hours: Math.round((Date.parse(planned ?? c.endDate) - Date.parse(c.startDate)) / 3_600_000),
+    prizes: parseWeeklyPrizes(c.prizes).places.map((p) => p.gp),
+    includeGuests: !!c.includeGuests,
+    signup: c.selfSignup,
+    entryFee: c.entryFee,
+    feesToPrizes: c.entryFee ? c.feesToPrizes : true,
+    feeGatesPrize: c.feeGatesPrize,
+    countsOn: c.countsOn,
+    prizeCurrency: c.prizeCurrency,
+    pingRoleId: c.pingRoleId,
+    pingOnStart: c.pingOnStart,
+    pingOnEnd: c.pingOnEnd,
+  });
 }
 
 export async function createPoll(p: NewPoll, now = Date.now()): Promise<PollRow> {
@@ -524,6 +629,7 @@ export async function createPoll(p: NewPoll, now = Date.now()): Promise<PollRow>
       templateCompetitionId: p.templateCompetitionId,
       rosterOnly: p.rosterOnly,
       copyMoney: p.copyMoney,
+      setup: p.setup ? JSON.stringify(p.setup) : null,
       createdById: p.createdById,
     })
     .returning();
@@ -733,9 +839,10 @@ export async function picksOf(pollId: number, playerId: number): Promise<{ type:
 
 /**
  * Picking is over: everyone's picks become the options. One option is the next competition outright;
- * more open a vote. Nobody picked: the pool picks for them.
+ * more open a vote. Nobody picked: the pool picks for them. `staffMoney`: staff's own options may carry
+ * prizes and bounties, because a treasurer or admin wrote them.
  */
-export async function finishPicking(pollId: number, clanId: number, now = Date.now(), staffPicks?: { type: string; metric: string }[]): Promise<void> {
+export async function finishPicking(pollId: number, clanId: number, now = Date.now(), staffPicks?: { type: string; metric: string }[], staffMoney = false): Promise<void> {
   const poll = await db.query.clanPolls.findFirst({ where: and(eq(clanPolls.id, pollId), eq(clanPolls.clanId, clanId)) });
   if (!poll || poll.status !== 'picking') return;
   // clan-scope: global -- one poll's picks; the poll was loaded by its clan above.
@@ -763,10 +870,10 @@ export async function finishPicking(pollId: number, clanId: number, now = Date.n
   // Prizes follow only a competition on the list a treasurer or admin saved last, whoever picked it: a
   // moderator's own pick, or their later edit of the list, never inherits an earlier approval.
   const approved = new Set(poll.copyMoney && cfg.copyMoney ? cfg.pool.map(optionKey) : []);
-  // A name the list gives an option comes along: a pick is stored as what it counts.
-  const named = new Map(cfg.pool.map((o) => [optionKey(o), o.name]));
-  raw = raw.map((o) => ({ ...o, name: (o as { name?: string }).name ?? named.get(`${o.type}:${o.metric}`) }));
-  let options = await resolveOptions(clanId, raw, await maxOptionsFor(clanId, poll.channelId), (o) => approved.has(optionKey(o)));
+  // A pick is stored as what it counts: its name, and a Boss Rush's or hunt's rules, come from the list.
+  const listed = new Map<string, object>(cfg.pool.map((o) => [optionKey(o), o]));
+  raw = raw.map((o) => ({ ...listed.get(`${o.type}:${o.metric}`), ...o }));
+  let options = await resolveOptions(clanId, raw, await maxOptionsFor(clanId, poll.channelId), (o) => (by === 'staff' && staffMoney) || approved.has(optionKey(o)));
   if (options.length === 0) {
     if (staffPicks) return;
     // Everything picked has been deleted since: any boss or skill, rather than a round that never ends.
@@ -939,14 +1046,16 @@ export interface PollView {
   /** Votes made in Discord and here are one and the same: the latest counts. */
   oneVote: boolean;
   createdAt: string;
-  /** How long what wins runs, in days. */
-  lengthDays: number;
+  /** How long what wins runs: "7 days". */
+  runs: string;
 }
 
 /** The bosses an option counts, as pictures: one per boss or raid, four at most. */
 function artOf(o: PollOption): string[] {
-  if (o.type !== 'boss') return [];
-  const urls = bossMetricPicks(o.metric).map((k) => competitionImageUrl('boss', k));
+  // A rush or hunt shows the hiscores bosses it counts; one over items alone has its icon.
+  const metric = o.type === 'boss' ? o.metric : huntOf(o)?.killsOf;
+  if (!metric) return [];
+  const urls = bossMetricPicks(metric).map((k) => competitionImageUrl('boss', k));
   return [...new Set(urls.filter((u): u is string => !!u))].slice(0, 4);
 }
 
@@ -962,7 +1071,7 @@ export async function pollView(poll: PollRow, playerId: number | null): Promise<
     kind: poll.kind,
     status: poll.status,
     question: poll.question,
-    options: options.map((o) => ({ ...o, label: optionLabel(o), detail: optionDetail(o), art: artOf(o), icon: o.type === 'run' ? (o.icon ?? null) : competitionIconUrl(o.type, o.metric), votes: counts.get(o.id) ?? 0 })),
+    options: options.map((o) => ({ id: o.id, type: o.type, metric: o.metric, label: optionLabel(o), detail: optionDetail(o), art: artOf(o), icon: o.type === 'run' || o.type === 'hunt' ? (o.icon ?? null) : competitionIconUrl(o.type, o.metric), votes: counts.get(o.id) ?? 0 })),
     multi: poll.multi,
     closesAt: poll.closesAt,
     pickBy: poll.pickBy,
@@ -973,7 +1082,7 @@ export async function pollView(poll: PollRow, playerId: number | null): Promise<
     onDiscord: !!poll.messageId,
     oneVote: poll.discordButtons,
     createdAt: poll.createdAt,
-    lengthDays: poll.lengthDays,
+    runs: lengthWords(parsePollSetup(poll.setup)?.hours ?? poll.lengthDays * 24),
   };
 }
 

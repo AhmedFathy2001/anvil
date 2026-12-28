@@ -223,3 +223,51 @@ test('an option whose competition was deleted goes back to staff', async () => {
   assert.equal(await lib.makeFromPoll(poll.id, clanId, ['1'], 'vote'), null);
   assert.equal((await db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, poll.id) }))!.status, 'closed');
 });
+
+test('a Boss Rush and an item hunt set up in the poll become those events, with the poll\'s own settings', async () => {
+  const { DEFAULT_HUNT, huntPayload, huntFormRow } = await import('../src/lib/huntForm.ts');
+  const { DEFAULT_SETUP, cleanPollSetup, optionLabel, optionDetail } = await import('../src/lib/clanPolls.ts');
+  const { parseHunt } = await import('../src/lib/itemHunt.ts');
+  const { parseWeeklyPrizes } = await import('../src/lib/weeklyPrizes.ts');
+  const rush = huntPayload({ ...DEFAULT_HUNT, rule: 'rush', rush: { ...DEFAULT_HUNT.rush, targets: ['Theatre of Blood: Hard Mode', 'Tombs of Amascut: Expert Mode'], kcPoints: 3 } });
+  const row = { ...huntFormRow({ id: 22477, name: 'Avernic defender hilt', sources: ['Theatre of Blood'] }), bounty: [5_000_000] };
+  const hunt = huntPayload({ ...DEFAULT_HUNT, items: [row] });
+  const raw = [
+    { type: 'hunt', metric: 'hrush', name: 'Hard raids', hunt: rush, setup: { hours: 36, prizes: [9_000_000] } },
+    { type: 'hunt', metric: 'hhunt', hunt },
+    { type: 'boss', metric: 'vorkath' },
+  ];
+
+  // A moderator is told, not quietly cut short; a broken one is refused in the event form's words.
+  assert.match((lib.checkHuntOptions(raw, false) as { error: string }).error, /treasurer or admin can set prizes/);
+  assert.match((lib.checkHuntOptions([raw[1]], false) as { error: string }).error, /bounty/);
+  assert.equal(lib.checkHuntOptions([{ type: 'hunt', metric: 'hempty', hunt: huntPayload(DEFAULT_HUNT) }], true).ok, false);
+
+  const checked = lib.checkHuntOptions(raw, true);
+  assert.ok(checked.ok);
+  const options = await lib.resolveOptions(clanId, checked.options, undefined, () => true);
+  assert.deepEqual(options.map(optionLabel), ['Hard raids', 'Item hunt: Avernic defender hilt', 'Vorkath']);
+  assert.match(optionDetail(options[0])!, /Runs 36 hours$/);
+
+  const setup = cleanPollSetup({ ...DEFAULT_SETUP, hours: 60, prizes: [4_000_000, 1_000_000], signup: true, entryFee: 500_000, includeGuests: true });
+  const poll = await start({ options, setup, copyMoney: true, channelId: null });
+  const view = await lib.pollView((await db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, poll.id) }))!, null);
+  assert.equal(view.runs, '2 days and 12 hours');
+  assert.ok(!('hunt' in view.options[0]) && !('money' in view.options[0]), 'members get names and votes, not the rules object');
+
+  const made = (await lib.makeFromPoll(poll.id, clanId, ['1', '2', '3'], 'staff'))!;
+  const [a, b, c] = await Promise.all(made.map(async (id) => (await db.query.weeklyCompetitions.findFirst({ where: eq(s.weeklyCompetitions.id, id) }))!));
+  assert.deepEqual([a.type, a.title, b.title, c.type, c.metric], ['hunt', 'Hard raids', 'Item hunt: Avernic defender hilt', 'boss', 'vorkath']);
+  const rules = parseHunt(a.hunt)!;
+  assert.deepEqual([rules.rule, rules.rush!.kcPoints, rules.rush!.targets.length], ['rush', 3, 2]);
+  assert.deepEqual(parseHunt(b.hunt)!.items[0].bounty, [5_000_000]);
+  const hours = (x: typeof a) => (Date.parse(x.endDate) - Date.parse(x.startDate)) / 3_600_000;
+  assert.deepEqual([hours(a), hours(b), hours(c), a.endDate === b.startDate], [36, 60, 60, true]);
+  const gp = (x: typeof a) => parseWeeklyPrizes(x.prizes).places.map((p) => p.gp);
+  assert.deepEqual([gp(a), gp(b)], [[9_000_000], [4_000_000, 1_000_000]]);
+  assert.deepEqual([b.selfSignup, b.hostEntrants, b.entryFee, b.includeGuests], [true, 'selected', 500_000, 0]);
+
+  // Without the treasurer's approval the same options carry no gp at all.
+  const bare = await lib.resolveOptions(clanId, checked.options);
+  assert.ok(!JSON.stringify(bare).includes('5000000') && !JSON.stringify(bare).includes('9000000') && !JSON.stringify(bare).includes('"money"'));
+});

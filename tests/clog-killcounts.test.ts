@@ -67,7 +67,7 @@ test('without the plugin, the hiscores fill in every tier they track', () => {
     lines.map((l) => [l.label, l.count, l.exact]),
     [
       ['Chambers of Xeric', 1306, false],
-      ['CoX: CM', 42, false],
+      ['Chambers of Xeric Challenge Mode', 42, false],
     ],
   );
 });

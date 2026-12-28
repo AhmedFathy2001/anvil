@@ -583,7 +583,12 @@ export function huntKindWord(config: HuntConfig | null): string {
 }
 
 export function huntRuleWords(config: HuntConfig | null): string {
-  if (isRush(config)) return 'kills + drops - deaths';
+  if (isRush(config)) {
+    const r = config.rush;
+    const drops = r.loot.on || config.items.some((it) => (it.points ?? 0) > 0);
+    const adds = [r.kcPoints > 0 && 'kills', drops && 'drops'].filter(Boolean).join(' + ') || 'kills';
+    return r.deaths ? `${adds} - deaths` : adds === 'kills' ? 'most kills' : adds === 'drops' && r.loot.on ? 'most loot' : adds;
+  }
   return config?.rule === 'points' ? 'most points by the end' : config?.rule === 'most' ? 'most by the end' : 'first to get it';
 }
 

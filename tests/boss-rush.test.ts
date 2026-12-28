@@ -552,3 +552,17 @@ test('a drop is matched to the target it came from; a raid chest to any picked m
     assert.equal(rushLootTarget(any.config, 'Wintertodt'), null);
   }
 });
+
+test('a rush says only what it scores', async () => {
+  const { huntRuleWords, huntFromInput } = await import('../src/lib/itemHunt.ts');
+  const { DEFAULT_HUNT, huntPayload } = await import('../src/lib/huntForm.ts');
+  const { RUSH_KINDS, rushKindOf } = await import('../src/lib/bossRushRules.ts');
+  const said = RUSH_KINDS.map((k) => {
+    const rush = { ...DEFAULT_HUNT.rush, targets: ['Zulrah'], ...k.rules };
+    assert.equal(rushKindOf(rush), k.key);
+    const made = huntFromInput(huntPayload({ ...DEFAULT_HUNT, rule: 'rush', rush }));
+    assert.ok(made.ok, k.key);
+    return huntRuleWords(made.config);
+  });
+  assert.deepEqual(said, ['kills - deaths', 'most kills', 'most loot']);
+});

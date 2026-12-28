@@ -122,6 +122,18 @@ export function huntUnchosen(v: HuntFormValue): HuntFormItem | null {
   return v.items.find((it) => !it.pet && !it.anySource && it.sources.length === 0) ?? null;
 }
 
+/** What a hunt calls itself until someone names it: "Item hunt: Uncut onyx", "Pet hunt: Heron + Rocky". */
+export function huntFormName(hunt: HuntFormValue): string {
+  if (hunt.rule === 'rush') {
+    const names = hunt.rush.targets;
+    return names.length ? `Boss Rush: ${names.slice(0, 2).join(' + ')}${names.length > 2 ? ' + more' : ''}` : 'Boss Rush';
+  }
+  if (hunt.items.length === 0) return 'Item hunt';
+  // A list of nothing but pets is a pet hunt, the way lib/itemHunt huntKindWord names it.
+  const kind = hunt.items.every((i) => i.pet) ? 'Pet hunt' : 'Item hunt';
+  return `${kind}: ${hunt.items.slice(0, 2).map((i) => i.name).join(' + ')}${hunt.items.length > 2 ? ' + more' : ''}`;
+}
+
 export function huntFormFromConfig(config: HuntConfig): HuntFormValue {
   const items = huntRows(config).map((it) => {
     if (config.v !== 2) return { ...huntFormRow({ id: it.id, name: it.name, known: it.sources, sources: it.sources, pet: it.pet }), anySource: !it.pet && it.sources.length === 0, count: it.count, points: it.points ?? 1, bounty: it.bounty ?? [] };

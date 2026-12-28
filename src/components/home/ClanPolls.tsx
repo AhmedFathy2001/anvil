@@ -27,7 +27,7 @@ interface PollView {
   mine: string[];
   onDiscord: boolean;
   oneVote: boolean;
-  lengthDays: number;
+  runs: string;
   result: { chosen?: string[]; made?: number[]; tied?: string[] };
 }
 interface PickRound {
@@ -160,7 +160,7 @@ function PollCard({ poll, canVote, onVoted }: { poll: PollView; canVote: boolean
         <div className="min-w-0 flex-1 basis-72">
           <h2 className="display text-2xl font-semibold leading-tight sm:text-[30px]">{poll.question}</h2>
           <p className="mt-1 text-sm text-text-muted">
-            The winner runs for {poll.lengthDays} {poll.lengthDays === 1 ? 'day' : 'days'}. {how}
+            The winner runs for {poll.runs}. {how}
           </p>
         </div>
         <p className="text-sm sm:text-right">

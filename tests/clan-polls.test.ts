@@ -27,6 +27,7 @@ import {
   pollMessageEdit,
   pressVote,
   randomFrom,
+  lengthWords,
   scheduleWindows,
   tally,
   type Vote,
@@ -83,10 +84,14 @@ test('decide: winner, top N, ties across the cut, nobody voted', () => {
 
 test('a series runs one after another', () => {
   const start = Date.UTC(2026, 11, 14, 18);
-  const w = scheduleWindows(start, 7, 2);
+  const w = scheduleWindows(start, [168, 168]);
   assert.equal(w[0].startDate, '2026-12-14T18:00:00.000Z');
   assert.equal(w[0].endDate, w[1].startDate);
   assert.equal(w[1].endDate, '2026-12-28T18:00:00.000Z');
+  // Each as long as it says, hours included, with no gap between them.
+  const mixed = scheduleWindows(start, [36, 6]);
+  assert.deepEqual([mixed[0].endDate, mixed[1].startDate, mixed[1].endDate], ['2026-12-16T06:00:00.000Z', '2026-12-16T06:00:00.000Z', '2026-12-16T12:00:00.000Z']);
+  assert.deepEqual([6, 24, 36, 60, 168].map(lengthWords), ['6 hours', '1 day', '36 hours', '2 days and 12 hours', '7 days']);
   assert.equal(nextHour(Date.UTC(2026, 0, 1, 10, 30)), Date.UTC(2026, 0, 1, 11));
 });
 
