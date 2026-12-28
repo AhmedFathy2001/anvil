@@ -58,7 +58,7 @@ async function spreadOne(tx: Tx, accountId: number, c: CatchUp): Promise<void> {
       .where(and(eq(memberDailyStats.accountId, accountId), eq(memberDailyStats.day, day)));
     const totals = { overallXp: now.overallXp - xpLeft, ehpMilli: Math.max(0, now.ehpMilli - ehpLeft), ehbMilli: Math.max(0, now.ehbMilli - ehbLeft) };
     if (!have) {
-      await tx.insert(memberDailyStats).values({ accountId, day, ...totals, ...gained, deltas: deltas && JSON.stringify(deltas), updatedAt: c.at });
+      await tx.insert(memberDailyStats).values({ accountId, day, ...totals, ...gained, deltas: deltas && JSON.stringify(deltas), estimated: true, updatedAt: c.at });
       continue;
     }
     await tx

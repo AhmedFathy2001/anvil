@@ -51,6 +51,8 @@ test('a reading ten days late is spread, and sets no day or week record', async 
   assert.equal(days.reduce((n, d) => n + (JSON.parse(d.deltas!).bosses?.zulrah ?? 0), 0), 110);
   assert.equal(days[10].overallXp, 2_050_000);
   assert.ok(days.every((d, i) => i === 0 || d.overallXp > days[i - 1].overallXp));
+  // The first day was seen played and so was the reading's own; the nine between are shares.
+  assert.deepEqual(days.map((d) => d.estimated), [false, ...Array(9).fill(true), false]);
   const rec = await recordsOf(id);
   assert.equal(rec['zulrah|day'], 10);
   assert.equal(rec['zulrah|week'], 10);

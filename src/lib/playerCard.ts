@@ -100,7 +100,7 @@ export async function loadPlayerCard(c: ApexCharacter): Promise<PlayerCard> {
 }
 
 function cardStreak(s: Awaited<ReturnType<typeof streakForAccount>>): PlayerCardStreak {
-  const letter = { active: 'a', rest: 'r', missed: 'm' } as const;
+  const letter = { active: 'a', held: 'r', rest: 'r', missed: 'm' } as const;
   return {
     weeks: s.weeks,
     best: s.best,
