@@ -69,8 +69,8 @@ test('a looked-up name becomes one unclaimed account, however often it is asked 
   assert.equal((await accountOf('loner')).trackedAt, null);
 });
 
-test('somebody who deleted their account or asked to be left out is not read again', async () => {
-  for (const [name, mark] of [['Gone One', { erasedAt: '2026-10-01T00:00:00Z' }], ['Left Out', { hiscoresOptOutAt: '2026-10-01T00:00:00Z' }]] as const) {
+test('somebody who deleted their account is not read again', async () => {
+  for (const [name, mark] of [['Gone One', { erasedAt: '2026-10-01T00:00:00Z' }]] as const) {
     const [p] = await db.insert(s.players).values({ displayName: name }).returning();
     await db.insert(s.accounts).values({ playerId: p.id, rsn: name, rsnNormalized: name.toLowerCase(), ...mark });
     assert.equal(await trackName(name), false);
@@ -149,7 +149,7 @@ test('a looked-up name’s own year shows hiscores readings from after the looku
   assert.equal(found.y.trackedSince, '2026-08-01');
   assert.deepEqual(found.y.events, []);
 
-  for (const mark of [{ erasedAt: '2026-10-01T00:00:00Z' }, { erasedAt: null, hiscoresOptOutAt: '2026-10-01T00:00:00Z' }]) {
+  for (const mark of [{ erasedAt: '2026-10-01T00:00:00Z' }]) {
     await db.update(s.accounts).set(mark).where(eq(s.accounts.id, a.id));
     assert.equal(await ownYear('Had Owner', '2026', false), null);
   }

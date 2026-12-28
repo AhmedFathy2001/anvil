@@ -225,6 +225,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   e('lab_log', 'account_id', 'account', 'keep', 'none', 'the staff test lab’s request log'),
   e('member_clog', 'account_id', 'account', 'delete', 'sql', 'collection log their plugin synced'),
   e('member_clog_items', 'account_id', 'account', 'delete', 'sql', 'collection log their plugin synced'),
+  e('earlier_years', 'account_id', 'account', 'delete', 'sql', 'their year from before Anvil, off public hiscores readings'),
   e('member_clog_kc', 'account_id', 'account', 'delete', 'sql', 'collection log their plugin synced'),
   e('member_daily_stats', 'account_id', 'account', 'keep', 'none', 'daily hiscores gains; clan weeklies and leaderboards read them'),
   e('member_milestones', 'account_id', 'account', 'keep', 'none', 'which level milestones were already announced'),

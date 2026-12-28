@@ -15,8 +15,7 @@
 //               join (lib/clanInsider, lib/apexProfiles, /api/players/search). One exception: the
 //               Hall of Records ranks them by XP gained when their clan is verified and publicly
 //               listed (lib/clanLeaderboard rankedInHall).
-//   Off switch  A clan can turn it off (HISCORES_MEMBERS_KEY). A person can ask to be left out
-//               (accounts.hiscores_opt_out_at) and their readings are dropped.
+//   Off switch  A clan can turn it off (HISCORES_MEMBERS_KEY).
 //   Leaving     Off the roster read means the readings stop, and they are deleted 30 days after the
 //               last one (`readingsExpired`).
 //   Competitions  Their readings count in Skill and Boss of the Week while the clan allows it
@@ -53,7 +52,6 @@ export interface NotOnAnvilDetail {
   xpWeek: number | null;
   topBoss: { label: string; kc: number } | null;
   clues: number | null;
-  optedOut: boolean;
   /** We hold a reading: the sweep has a total XP for them. */
   hasReading: boolean;
 }
@@ -68,8 +66,6 @@ export interface HiscoresRosterView {
   clanName: string;
   /** Where an invite sends them: the clan's own page. */
   inviteUrl: string;
-  /** The viewer may leave a name out, or read it again (clan staff). */
-  canLeaveOut: boolean;
   /** "Shows up once they join": label and a game icon each. */
   locked: { label: string; icon: string }[];
   /** The clan reads names not on Anvil (HISCORES_MEMBERS_KEY). */
@@ -82,7 +78,7 @@ export interface HiscoresRosterView {
  *   anvil     on Anvil: everything counts (plugin drops, log, PBs, bingo)
  *   hiscores  not on Anvil, read from the hiscores: XP and kills only
  *   unranked  not on Anvil and not on the hiscores (yet)
- *   off       not on Anvil and not read: the clan turned reading off, or they asked to be left out
+ *   off       not on Anvil and not read: the clan turned reading off
  */
 export type MemberSource = 'anvil' | 'hiscores' | 'unranked' | 'off';
 
@@ -94,12 +90,11 @@ export interface MemberSourceInput {
   hasReading: boolean;
   /** The clan reads the hiscores for names not on Anvil (HISCORES_MEMBERS_KEY). */
   clanReads: boolean;
-  optedOut: boolean;
 }
 
 export function memberSource(m: MemberSourceInput): MemberSource {
   if (m.claimed) return 'anvil';
-  if (!m.clanReads || m.optedOut) return 'off';
+  if (!m.clanReads) return 'off';
   if (m.status === 'unranked' || !m.hasReading) return 'unranked';
   return 'hiscores';
 }
@@ -189,8 +184,8 @@ export function parseTime(iso: string | null | undefined): number | null {
 
 /**
  * May the sweep read this roster seat? Claimed accounts always (they are on Anvil). An unclaimed one
- * only on a live MEMBER seat (the roster read put them there), while their clan reads hiscores and
- * they have not asked to be left out. Guests and event seats come in through what they entered,
+ * only on a live MEMBER seat (the roster read put them there), while their clan reads
+ * hiscores. Guests and event seats come in through what they entered,
  * never as roster filler.
  */
 export function rosterSeatReadable(s: {
@@ -198,17 +193,16 @@ export function rosterSeatReadable(s: {
   kind: string;
   left: boolean;
   clanReads: boolean;
-  optedOut: boolean;
 }): boolean {
   if (s.left || s.kind !== 'member') return false;
   if (s.claimed) return true;
-  return s.clanReads && !s.optedOut;
+  return s.clanReads;
 }
 
 /** May a weekly competition enter this seat? Unclaimed names only while the clan allows it. */
-export function competitionMayEnter(s: { claimed: boolean; clanReads: boolean; clanCompetitions: boolean; optedOut: boolean }): boolean {
+export function competitionMayEnter(s: { claimed: boolean; clanReads: boolean; clanCompetitions: boolean }): boolean {
   if (s.claimed) return true;
-  return s.clanReads && s.clanCompetitions && !s.optedOut;
+  return s.clanReads && s.clanCompetitions;
 }
 
 // ── How often ──────────────────────────────────────────────────────────────────────────────────

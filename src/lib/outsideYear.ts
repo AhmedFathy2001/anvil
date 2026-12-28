@@ -51,7 +51,8 @@ export type OutsideYear =
   /** Too many lookups right now, or it didn't answer: worth trying again. */
   | { kind: 'busy'; rsn: string };
 
-class Unknown extends Error {}
+/** It has never heard of this name. */
+export class Unknown extends Error {}
 
 // On globalThis: the page and the card routes are bundled apart and would each keep their own copy.
 const inflight = ((globalThis as { __anvilOutsideYears?: Map<string, Promise<OutsideYear>> }).__anvilOutsideYears ??= new Map());
@@ -66,11 +67,11 @@ const perMinute = () => (process.env.WISE_OLD_MAN_API_KEY ? 92 : 20);
 const toldToWait = () => windowHeld(SCOPE, 'quiet');
 
 /** What one lookup has spent. */
-interface Spent {
+export interface Spent {
   requests: number;
 }
 
-async function read<T>(path: string, spent: Spent): Promise<T> {
+export async function read<T>(path: string, spent: Spent): Promise<T> {
   if (await toldToWait()) throw new Error('outside year read: told to wait');
   spent.requests++;
   const key = process.env.WISE_OLD_MAN_API_KEY;
@@ -102,7 +103,6 @@ export async function ownYear(rsn: string, year: string, fromTheStart: boolean):
       isNotNull(accounts.trackedAt),
       isNull(accounts.claimedAt),
       isNull(accounts.erasedAt),
-      isNull(accounts.hiscoresOptOutAt),
     ),
     columns: { id: true, rsn: true, trackedAt: true },
   });
@@ -205,19 +205,26 @@ async function store(key: string, value: OutsideYear): Promise<void> {
   await db.delete(outsideYears).where(lt(outsideYears.expiresAt, new Date(now).toISOString()));
 }
 
-/** Reads the year within the shared allowance and stores it. */
-async function readAndStore(rsn: string, year: string, key: string): Promise<OutsideYear> {
-  if (await toldToWait()) return { kind: 'busy', rsn };
-  const budget = await takeBudget(SCOPE, PER_PLAYER, perMinute(), 60_000, WORK_MS);
-  if (!budget) return { kind: 'busy', rsn };
+/** Do something that takes up to `n` requests, when the shared allowance has room for them; null when not now. */
+export async function withinAllowance<T>(n: number, work: (spent: Spent) => Promise<T>): Promise<T | null> {
+  if (await toldToWait()) return null;
+  const budget = await takeBudget(SCOPE, n, perMinute(), 60_000, WORK_MS);
+  if (!budget) return null;
   const spent: Spent = { requests: 0 };
   try {
-    const value = await fetchYear(rsn, year, spent);
-    await store(key, value);
-    return value;
+    return await work(spent);
   } finally {
     await budget.settle(spent.requests);
   }
+}
+
+async function readAndStore(rsn: string, year: string, key: string): Promise<OutsideYear> {
+  const value = await withinAllowance(PER_PLAYER, async (spent) => {
+    const v = await fetchYear(rsn, year, spent);
+    await store(key, v);
+    return v;
+  });
+  return value ?? { kind: 'busy', rsn };
 }
 
 /**

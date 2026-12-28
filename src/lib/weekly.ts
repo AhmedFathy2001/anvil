@@ -83,15 +83,15 @@ export async function enrollAllPlayers(competitionId: number) {
   // platform into one clan's competition. Repeating one condition is a cheap price for the check
   // being real.
   const seats = await db
-    .select({ id: clanRoster.id, rsn: clanRoster.rsn, claimedAt: clanRoster.claimedAt, optOut: accounts.hiscoresOptOutAt })
+    .select({ id: clanRoster.id, rsn: clanRoster.rsn, claimedAt: clanRoster.claimedAt })
     .from(clanRoster)
     .innerJoin(accounts, eq(accounts.id, clanRoster.accountId))
     .where(and(eq(clanRoster.clanId, comp.clanId), whereClause));
-  // Names not on Anvil count from their hiscores readings only while the clan allows it, and never
-  // once they asked to be left out (lib/hiscoresMembers).
+  // Names not on Anvil count from their hiscores readings only while the clan allows it
+  // (lib/hiscoresMembers).
   const switches = await hiscoresSwitches(comp.clanId);
   const activeMembers = seats.filter((m) =>
-    competitionMayEnter({ claimed: m.claimedAt != null, clanReads: switches.reads, clanCompetitions: switches.competitions, optedOut: m.optOut != null }),
+    competitionMayEnter({ claimed: m.claimedAt != null, clanReads: switches.reads, clanCompetitions: switches.competitions }),
   );
 
   // Count only rows actually inserted (not conflicts that hit the unique index) so

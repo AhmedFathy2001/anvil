@@ -20,6 +20,8 @@ export interface YearEvent {
 export interface YearlyWrapped extends MonthlyWrapped {
   /** The first tracked day this year, when it isn't 1 January: "since 12 Aug". */
   trackedSince: string | null;
+  /** Set when XP and kills reach back before Anvil did (lib/earlierYear): Anvil's own first day, and whether days played reach back too. */
+  earlier?: { anvilSince: string; daysKnown: boolean } | null;
   busiestMonth: { key: string; xp: number } | null;
   events: YearEvent[];
   /** Weekly activity streaks inside the year (lib/activityStreaks yearStreak). */

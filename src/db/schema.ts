@@ -424,9 +424,7 @@ export const accounts = pgTable('accounts', {
   // (lib/erasedCharacters). Its clans keep the name on their records.
   erasedAt: text('erased_at'),
   claimedAt: text('claimed_at'),
-  // Asked to be left out of hiscores reading while not on Anvil (lib/hiscoresMembers): the sweep
-  // skips the account while it is unclaimed and its readings were dropped when this was set. A clan's
-  // staff or Anvil staff set it on the person's behalf, since they have no login to do it with.
+  // Unused: hiscores are public, so nobody is left out of reading them. Drop it in a later migration.
   hiscoresOptOutAt: text('hiscores_opt_out_at'),
   // When somebody first looked this name up while it was not on Anvil (lib/trackedNames): the sweep
   // reads it from then on, with or without a clan.
@@ -3786,6 +3784,15 @@ export const surveyResponses = pgTable('survey_responses', {
  * Records (best day / week / month) are NOT stored: they're a query over these rows, which is at most
  * 365 tiny rows per member. Nothing to maintain incrementally, nothing to drift.
  */
+/** The part of a character's year from before our first reading (lib/earlierYear). */
+export const earlierYears = pgTable('earlier_years', {
+  accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  year: text('year').notNull(),
+  firstDay: text('first_day').notNull(), // our first day in the year when this was fetched: it covers up to then
+  body: text('body'), // EarlierYear JSON; null when nobody read them back then
+  fetchedAt: text('fetched_at').notNull(),
+}, (table) => [primaryKey({ name: 'earlier_years_pk', columns: [table.accountId, table.year] })]);
+
 export const memberDailyStats = pgTable('member_daily_stats', {
   id: serial('id').primaryKey(),
   // The ACCOUNT this describes, not the roster seat. Jagex tracks accounts, and a person in two

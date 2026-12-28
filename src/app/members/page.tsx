@@ -6,7 +6,6 @@ import type { Metadata } from 'next';
 import { clanViewer, hiddenNamesForViewer } from '@/lib/clanInsider';
 import { memberSource, sourceCounts, type HiscoresRosterView } from '@/lib/hiscoresMembers';
 import { hiscoresSwitches, notOnAnvilDetails } from '@/lib/hiscoresMembersDb';
-import { atLeast } from '@/lib/clanRoles';
 import { absoluteUrl, clanCanonicalPath } from '@/lib/seo';
 import { itemAssetUrl } from '@/lib/assetUrls';
 import type { MemberListRow, RosterEvent } from '@/lib/memberProfile';
@@ -340,7 +339,7 @@ async function hiscoresRosterFor(
   /** Second characters by seat: part of a player already counted. */
   alts: ReadonlySet<number>,
 ): Promise<{ view: HiscoresRosterView; members: MemberListRow[] }> {
-  const [switches, session, clanName] = await Promise.all([hiscoresSwitches(clan.id), verifyUser(), getClanDisplayName(clan.id, clan.name)]);
+  const [switches, clanName] = await Promise.all([hiscoresSwitches(clan.id), getClanDisplayName(clan.id, clan.name)]);
   const unclaimed = rows.filter((m) => !m.claimed);
   const details = await notOnAnvilDetails(clan.id, unclaimed.map((m) => m.accountId));
   const bySeat: HiscoresRosterView['bySeat'] = {};
@@ -351,7 +350,6 @@ async function hiscoresRosterFor(
       status: m.status,
       hasReading: m.overallXp != null || !!d?.hasReading,
       clanReads: switches.reads,
-      optedOut: d?.optedOut ?? false,
     });
     bySeat[m.id] = { source };
     return source === 'off' ? { ...m, overallXp: null, ehp: null, ehb: null } : m;
@@ -364,7 +362,6 @@ async function hiscoresRosterFor(
       details,
       clanName: clanName || clan.name,
       inviteUrl: absoluteUrl(clanCanonicalPath(clan)),
-      canLeaveOut: atLeast(session?.role, 'moderator'),
       // Vorki, the collection log, a stopwatch, a casket: what the plugin brings once they join.
       locked: [
         { label: 'Drops and pets', icon: itemAssetUrl(21992) },

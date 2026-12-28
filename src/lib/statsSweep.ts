@@ -370,8 +370,8 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
   //
   // clan-scope: global -- same reason as the events query above: a cron tick IS every clan.
   //
-  // NAMES NOT ON ANVIL (lib/hiscoresMembers): read only while their clan reads them and they have not
-  // asked to be left out — and, while quiet, once a week at most (see the due filter below).
+  // NAMES NOT ON ANVIL (lib/hiscoresMembers): read only while their clan reads them, and, while
+  // quiet, once a week at most (see the due filter below).
   const clansNotReading = await clansWithSwitchOff(HISCORES_MEMBERS_KEY);
   const rosterSeats = await db
     .select({
@@ -380,14 +380,13 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
       accountId: clanRoster.accountId,
       clanId: clanRoster.clanId,
       claimedAt: clanRoster.claimedAt,
-      optOut: accounts.hiscoresOptOutAt,
     })
     .from(clanRoster)
     .innerJoin(accounts, eq(accounts.id, clanRoster.accountId))
     .where(and(isNull(clanRoster.leftAt), eq(clanRoster.kind, 'member'), eq(clanRoster.status, 'active')));
   for (const seat of rosterSeats) {
     const claimed = seat.claimedAt != null;
-    const readable = rosterSeatReadable({ claimed, kind: 'member', left: false, clanReads: !clansNotReading.has(seat.clanId), optedOut: seat.optOut != null });
+    const readable = rosterSeatReadable({ claimed, kind: 'member', left: false, clanReads: !clansNotReading.has(seat.clanId) });
     if (!readable) continue;
     const entry = ensureEntry(seat.id, seat.rsn, seat.accountId);
     entry.rosterClanId = seat.clanId;
@@ -453,7 +452,6 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
         isNotNull(accounts.trackedAt),
         isNull(accounts.claimedAt),
         isNull(accounts.erasedAt),
-        isNull(accounts.hiscoresOptOutAt),
         eq(accounts.status, 'active'),
         or(isNull(accounts.statsNextDueAt), lte(accounts.statsNextDueAt, new Date().toISOString())),
         or(
