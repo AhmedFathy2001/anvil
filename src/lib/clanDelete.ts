@@ -80,7 +80,8 @@ export async function deleteClan(clanId: number, actorUserId: number | null, rea
       return { id: clan.id, slug: clan.slug, name: clan.name, counts };
     });
   } catch (e) {
-    if (pgCode(e) === '23503') throw new ClanDeleteBlocked(pgDetail(e));
+    // 23001: what Postgres 18 calls a RESTRICT refusal; 17 and before said 23503.
+    if (['23503', '23001'].includes(pgCode(e) ?? '')) throw new ClanDeleteBlocked(pgDetail(e));
     throw e;
   }
 }

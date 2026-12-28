@@ -2318,6 +2318,13 @@
       "when": 1797450412000,
       "tag": "0405_clans_public",
       "breakpoints": true
+    },
+    {
+      "idx": 399,
+      "version": "7",
+      "when": 1797450472000,
+      "tag": "0406_hosts",
+      "breakpoints": true
     }
   ]
 }

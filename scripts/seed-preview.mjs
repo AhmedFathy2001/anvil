@@ -25,7 +25,7 @@ await c.connect();
 const iso = (daysFromNow) => new Date(Date.now() + daysFromNow * 86_400_000).toISOString();
 
 console.log('[seed] clearing previous preview data');
-await c.query('TRUNCATE clans RESTART IDENTITY CASCADE');
+await c.query('TRUNCATE hosts, clans RESTART IDENTITY CASCADE');
 await c.query('TRUNCATE users RESTART IDENTITY CASCADE');
 // Accounts and people are global, so they are not reached by clearing the clans.
 await c.query('TRUNCATE players RESTART IDENTITY CASCADE');
