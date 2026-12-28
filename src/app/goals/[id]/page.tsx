@@ -139,7 +139,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
               </div>
             )}
           </div>
-          {versus ? <Scoreboard page={page} /> : <Shelf page={page} />}
+          {versus && <Scoreboard page={page} />}
           <AnvilNote rsn={page.rsn} />
           {canEdit && (
             <BoardTools
@@ -257,36 +257,6 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
           , the RuneLite plugin for goal boards, clan bingos and competitions.
         </span>
       </p>
-    </div>
-  );
-}
-
-/** One segment per goal, its icon beside how far along it is: the whole sheet at a glance. */
-function Shelf({ page }: { page: GoalBoardPage }) {
-  if (page.goals.length === 0) return null;
-  return (
-    <div
-      className="mt-6 grid gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr))]"
-      role="img"
-      aria-label={`${page.doneCount} of ${page.goals.length} goals done`}
-    >
-      {page.goals.map((g) => (
-        <div
-          key={g.tileId}
-          title={g.label}
-          className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 ${g.done ? 'border-gold/60 bg-gold/[0.12]' : 'border-white/[0.06] bg-black/30'}`}
-        >
-          {g.icon ? (
-            // eslint-disable-next-line @next/next/no-img-element -- wiki sprites and uploads through our cache
-            <img src={g.icon} alt="" className={`h-5 w-5 shrink-0 object-contain ${g.icon.startsWith('/img/') ? '[image-rendering:pixelated]' : 'rounded'} ${g.done ? '' : 'opacity-60 saturate-[0.5]'}`} />
-          ) : (
-            <span className={`display w-5 shrink-0 text-center text-[13px] font-bold ${g.done ? 'text-gold' : 'text-white/30'}`}>{g.label.trim().charAt(0).toUpperCase()}</span>
-          )}
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
-            <div className={`h-full rounded-full ${g.done ? 'bg-gold shadow-[0_0_8px_rgba(212,160,23,0.7)]' : 'bg-gold/55'}`} style={{ width: `${g.done ? 100 : g.percent}%` }} />
-          </div>
-        </div>
-      ))}
     </div>
   );
 }
