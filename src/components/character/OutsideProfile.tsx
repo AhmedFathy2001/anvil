@@ -15,7 +15,7 @@ export default function OutsideProfile({ card, season }: { card: PlayerCard; sea
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="display break-words text-3xl font-semibold text-gold-light">{card.rsn}</h1>
-            <p className="mt-1 text-sm text-text-muted">Not on Anvil yet. These numbers are from the OSRS hiscores.</p>
+            <p className="mt-1 text-sm text-text-muted">Not on Anvil yet. These numbers are from the {card.statsFrom ? `${card.statsFrom.label} hiscores` : 'OSRS hiscores'}.</p>
           </div>
           {season && (
             <ClanLink href={`/p/${encodeURIComponent(card.rsn)}/wrapped/${season}`} className="rounded-lg bg-gold px-4 py-2.5 text-sm font-semibold text-brown-dark hover:bg-gold-light">

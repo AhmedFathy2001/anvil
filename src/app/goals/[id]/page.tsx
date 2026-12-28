@@ -115,7 +115,9 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 {page.live[0] && <LivePill stream={page.live[0]} />}
                 <p className="text-[15px] font-semibold text-gold">
-                  {page.rsn}
+                  <ClanLink href={`/p/${encodeURIComponent(page.rsn)}`} title={`${page.rsn}’s profile`} className="underline decoration-gold/40 underline-offset-4 hover:text-gold-light hover:decoration-gold-light">
+                    {page.rsn}
+                  </ClanLink>
                   {page.modes.length > 0 && (
                     <span className="font-normal text-text-muted">
                       {' '}

@@ -23,6 +23,7 @@ import { db } from '@/db';
 import { publicHiscoresCache } from '@/db/schema';
 import { isPlausibleRsn, normalizeRsn, sanitizeRsn } from '@/lib/auth';
 import { sharedWork } from '@/lib/crossProcess';
+import { FALLBACK_TABLES, lacksMainStats, withModeStats } from '@/lib/modeStatsCard';
 import { fetchModeSnapshot, fetchSnapshotWithRetry, type HiscoresSnapshot, type SnapshotFetch } from '@/lib/hiscores';
 import { profileFromSnapshot } from '@/lib/memberProfile';
 import { shapePlayerCard, type PlayerCard } from '@/lib/playerCardShape';
@@ -82,6 +83,27 @@ export async function publicHiscoresCard(rsn: string, deps: PublicHiscoresDeps =
     .finally(() => inflight.delete(cacheKey));
   inflight.set(cacheKey, run);
   return run;
+}
+
+/** `card` with a game-mode table's numbers over it, when the name is on one; else `card` unchanged. */
+export async function modeStatsOver(card: PlayerCard, read: typeof publicHiscoresCard = publicHiscoresCard): Promise<PlayerCard> {
+  for (const from of FALLBACK_TABLES) {
+    const mode = await read(card.rsn, { table: from.table }).catch(() => null);
+    if (mode?.kind === 'card' && !lacksMainStats(mode.card)) return withModeStats(card, mode.card, from);
+  }
+  return card;
+}
+
+/** A name off the main table, else off a game-mode one (a Hardcore Worlds save has nothing on the main table). */
+export async function anyHiscoresCard(rsn: string, read: typeof publicHiscoresCard = publicHiscoresCard): Promise<PublicHiscoresCardResult> {
+  const main = await read(rsn);
+  if (main.kind === 'busy') return main;
+  if (main.kind === 'card') return { kind: 'card', card: lacksMainStats(main.card) ? await modeStatsOver(main.card, read) : main.card };
+  for (const from of FALLBACK_TABLES) {
+    const mode = await read(rsn, { table: from.table }).catch(() => null);
+    if (mode?.kind === 'card') return { kind: 'card', card: withModeStats(mode.card, mode.card, from) };
+  }
+  return main;
 }
 
 /** Longer than a read with its retries takes. */
