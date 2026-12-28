@@ -6,7 +6,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
 
@@ -331,6 +331,12 @@ test('the winner picks in Discord: mentioned, only them, and the vote is a new m
 
   assert.match((await tap(`wpo:${poll.id}`, '4002')).data.content, /Only the winner picks/);
   assert.match((await tap(`wpo:${poll.id}`, '4001', '900000000000000009')).data.content, /gone/);
+  // Gone from the clan since winning: the button and the site both say no, and coming back opens it again.
+  const seats = and(eq(s.clanMemberships.clanId, clanId), eq(s.clanMemberships.accountId, acct.id));
+  await db.update(s.clanMemberships).set({ leftAt: '2026-12-09T00:00:00.000Z' }).where(seats);
+  assert.match((await tap(`wpo:${poll.id}`, '4001')).data.content, /in the clan/);
+  assert.equal((await lib.setPicks(poll, winner.playerId, [{ type: 'boss', metric: 'zulrah' }])).ok, false);
+  await db.update(s.clanMemberships).set({ leftAt: null }).where(seats);
   const opened = await tap(`wpo:${poll.id}`, '4001');
   assert.equal(opened.data.flags, 64);
   const menuId = opened.data.components[0].components[0].custom_id;

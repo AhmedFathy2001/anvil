@@ -935,6 +935,7 @@ async function handlePickPress(interaction: Interaction): Promise<InteractionRes
   if (playerId == null || !parsePickers(poll.pickers).includes(playerId)) {
     return say(playerId == null ? 'Only the winner picks. If that’s you, sign in on Anvil with this Discord account first.' : 'Only the winner picks this one.');
   }
+  if (!(await isClanMemberPlayer(poll.clanId, playerId))) return say('Only people in the clan can pick.');
   const { pool } = await poolOf(poll);
   const emojis = await emojisFor(creds.botToken, pool, optionKey, 800);
   const reply = (draft: number[], note?: string) => {
@@ -972,6 +973,8 @@ export async function setPicks(poll: PollRow, playerId: number, picks: { type: s
 async function savePicks(poll: PollRow, playerId: number, picks: { type: string; metric: string }[]): Promise<{ ok: boolean; error?: string; last?: boolean }> {
   if (poll.status !== 'picking') return { ok: false, error: 'Picking has finished.' };
   if (!parsePickers(poll.pickers).includes(playerId)) return { ok: false, error: 'Only the winners pick.' };
+  // The site already asks this before its pick card shows; a Discord press comes straight here.
+  if (!(await isClanMemberPlayer(poll.clanId, playerId))) return { ok: false, error: 'Only people in the clan can pick.' };
   const pool = new Set((await poolOf(poll)).pool.map(optionKey));
   const clean = cleanOptions(picks).filter((o) => pool.has(optionKey(o))).slice(0, poll.maxPicks);
   if (clean.length === 0) return { ok: false, error: 'Pick at least one from the list.' };
@@ -1082,7 +1085,7 @@ async function playersForRsns(clanId: number, rsns: string[]): Promise<number[]>
   const rows = await db
     .selectDistinct({ playerId: clanRoster.playerId })
     .from(clanRoster)
-    .where(and(eq(clanRoster.clanId, clanId), inArray(clanRoster.rsnNormalized, norm)));
+    .where(and(eq(clanRoster.clanId, clanId), inArray(clanRoster.rsnNormalized, norm), isNull(clanRoster.leftAt)));
   return rows.map((r) => r.playerId).filter((p): p is number => p != null);
 }
 
