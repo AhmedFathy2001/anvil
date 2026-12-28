@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { calculate, type Monster } from '../src/lib/dps/engine.ts';
 import { stylesFor } from '../src/lib/dps/tables.ts';
-import { buildLoadout } from '../src/lib/loadout/engine.ts';
+import { buildLoadout, freezeBonus } from '../src/lib/loadout/engine.ts';
 import { factsOf } from '../src/lib/loadout/fights.ts';
 import { areaMost, damageToKill, isWild, spotFor, spotsOf } from '../src/lib/loadout/groups.ts';
 import { profileFor } from '../src/lib/loadout/profiles/index.ts';
@@ -12,7 +12,7 @@ import { rolesFor, teamScaled } from '../src/lib/loadout/team.ts';
 import { CHEAP, lossOf, partsPrice } from '../src/lib/loadout/risk.ts';
 import { versionsOf } from '../src/lib/loadout/versions.ts';
 import type { Loadout, PlayerInput } from '../src/lib/loadout/types.ts';
-import { idx, maxPlayer } from './fixtures/loadoutBanks.ts';
+import { idx, maxPlayer, midPlayer } from './fixtures/loadoutBanks.ts';
 
 const id = (n: string) => {
   const it = idx.items.find((i) => i.n === n);
@@ -257,6 +257,24 @@ test('each raid scales with its team as the game does', () => {
   hp([m(800, [150, 250], 'Great Olm'), 'cox', 3], 1600);
   assert.equal(teamScaled(m(300, [200, 100]), 'cox', 5).lv[0], 208);
   hp([m(3400), 'none', 5], 3400);
+});
+
+test('Freezing: the magic attack needed, as the wiki tables have it', () => {
+  // Nylocas Matomenos: none, Augury, void, void with Augury.
+  assert.deepEqual([[1, false], [1.25, false], [1, true], [1.25, true]].map(([p, v]) => freezeBonus(140, 99, p as number, v as boolean)), [140, 103, 81, 54]);
+  // Xarth's corpses: none, Augury, and the Ice ancient sceptre with each.
+  assert.deepEqual([freezeBonus(75, 99, 1, false), freezeBonus(75, 99, 1.25, false), freezeBonus(75, 99, 1, false, true), freezeBonus(75, 99, 1.25, false, true)], [75, 50, 63, 40]);
+});
+
+test('Void in the Theatre: one body, a helm a style', () => {
+  const p = midPlayer();
+  const worn = ['Void melee helm', 'Void ranger helm', 'Void mage helm', 'Elite void top', 'Elite void robe', 'Void knight gloves'];
+  const l = buildLoadout({ profile: profileFor('tob', idx)!, preset: 'learner', player: { ...p, owned: [...p.owned, ...worn.map(id)], mode: { team: 4 } }, idx });
+  const has = l.inventory.map((s) => s?.name);
+  assert.equal(idx.item(l.worn.body)?.n, 'Elite void top');
+  for (const h of ['Void ranger helm', 'Void mage helm']) assert.ok(has.includes(h), h);
+  for (const x of ["Ahrim's robetop", "Black d'hide body"]) assert.ok(!has.includes(x), x);
+  assert.ok(l.notes.some((n) => n.startsWith('Void all through')));
 });
 
 test('Theatre roles: their own nylocas and spellbook, every style still carried for Vasilias', () => {

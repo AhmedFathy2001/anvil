@@ -23,7 +23,7 @@ const FREEZE: ProfileRole['cast'] = {
     { level: 92, spell: 'Blood Barrage', runes: { blood: 4, death: 4, soul: 1 } },
   ],
 };
-const FREEZE_GOAL: ProfileRole['magicAttack'] = { goal: 140, augury: 104, why: 'towards the magic attack where Ice Barrage always freezes the Maiden’s crabs' };
+const FREEZE_GOAL: ProfileRole['magicAttack'] = { goal: 140, why: 'towards the magic attack where Ice Barrage always freezes the Maiden’s crabs' };
 
 export const TOB: BossProfile = {
   key: 'tob',

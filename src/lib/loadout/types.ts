@@ -249,7 +249,11 @@ export interface ProfileRole {
   cast?: HandCast;
   thralls?: boolean;
   /** Magic attack its spells want: armour is packed towards it. */
-  magicAttack?: { goal: number; /** Enough with Augury up. */ augury?: number; why: string };
+  /**
+   * What its spells need to always land: the roll +`goal` magic attack gives with no prayer or set, so
+   * Augury, void and the Ice ancient sceptre bring the bonus needed down. `bare`: the wiki only gives the plain bonus.
+   */
+  magicAttack?: { goal: number; bare?: boolean; why: string };
   kitPieces?: PresetPlan['kitPieces'];
   supplies?: SupplyLine[];
   notes?: string[];

@@ -23,7 +23,7 @@
 
 import { calculate, type DpsResult, type GearItem, type Monster, type Stats } from '../dps/engine';
 import { canEquip as canWear, missingLine } from '../dps/requirements';
-import { POWERED_MAX, SLOTS, givesDefenceXp, spellByName, stylesFor, type AttackType, type Slot } from '../dps/tables';
+import { POWERED_MAX, SLOTS, givesDefenceXp, spellByName, stylesFor, type AttackType, type Slot, prayerMultipliers } from '../dps/tables';
 import { mergeMods, toughness } from '../dps/targets';
 import type { GearIndex } from '../dps/summary';
 import { SPELL_RUNES, ammoFits, calcSpell, raidScaled, staffRunes, usableHeld } from '../tripCheck';
@@ -155,6 +155,15 @@ const SETS: { name: string; kind: Style; pieces: [Slot, RegExp][] }[] = [
   { name: 'Obsidian', kind: 'melee', pieces: [['head', /^obsidian helmet/i], ['body', /^obsidian platebody/i], ['legs', /^obsidian platelegs/i]] },
   { name: 'Crystal', kind: 'ranged', pieces: [['head', /^crystal helm/i], ['body', /^crystal body/i], ['legs', /^crystal legs/i]] },
 ];
+
+/**
+ * The magic attack a freeze needs to always land, where +`goal` does it with nothing else on: the same
+ * accuracy roll, reached with a prayer, full void or the Ice ancient sceptre (wiki: Nylocas Matomenos, Corpse (Xarth)).
+ */
+export function freezeBonus(goal: number, magic: number, prayerAcc: number, inVoid: boolean, sceptre = false): number {
+  const level = Math.floor(Math.floor(magic * prayerAcc) * (inVoid ? 1.45 : 1)) + 9;
+  return Math.ceil(((magic + 9) * (goal + 64)) / (level * (sceptre ? 1.1 : 1))) - 64;
+}
 
 const AMMOLESS = /crystal bow|bow of faerdhinen|craw's bow|webweaver|blowpipe|eclipse atlatl/i;
 const needsAmmo = (w: GearItem) => (w.c === 'Bow' && !AMMOLESS.test(w.n)) || w.c === 'Crossbow';
@@ -568,9 +577,17 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
   }
   const fixedWorn: Gear = { ...needed, ...(player.keep?.worn ?? {}) };
 
-  function kitFor(style: Style, ts: Target[], filter: (w: GearItem) => boolean = () => true, job?: Job, lock: Gear = {}): Kit | null {
+  // Void across the styles: the top, robe and gloves stay on, and a switch is its helm and weapon.
+  const owned = (slot: Slot, ...res: RegExp[]) => res.map((re) => pool.find((x) => slotOf(x) === slot && re.test(x.n))).find((x) => !!x)?.id;
+  const voidBody = { body: owned('body', /^elite void top/i, /^void knight top/i), legs: owned('legs', /^elite void robe/i, /^void knight robe/i), hands: owned('hands', /^void knight gloves/i) };
+  const voidHead = (style: Style) => owned('head', voidHelm(style));
+  let inVoid = false;
+  const shellOf = (style: Style): Gear => (inVoid ? { ...voidBody, ...(voidHead(style) != null ? { head: voidHead(style) } : {}) } : {});
+
+  function kitFor(style: Style, ts: Target[], filter: (w: GearItem) => boolean = () => true, job?: Job, fixed: Gear = {}): Kit | null {
     if (!ts.length) return null;
-    const cands0 = weapons.filter((w) => ofStyle(w, style) && filter(w) && (lock.weapon == null || w.id === lock.weapon) && !(w.h2 && lock === fixedWorn && needed.shield != null) && typesOk(w, job?.types));
+    const lock: Gear = { ...shellOf(style), ...fixed };
+    const cands0 = weapons.filter((w) => ofStyle(w, style) && filter(w) && (lock.weapon == null || w.id === lock.weapon) && !(w.h2 && fixed === fixedWorn && needed.shield != null) && typesOk(w, job?.types));
     const cands: { kit: Kit; cost: number }[] = [];
     for (const w of cands0) {
       const k = kitOf(w, style, ts, job);
@@ -987,14 +1004,21 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     const fits = order
       .map((f) => ({ f, kit: f.kit!, cap: f.job.pieces?.[preset] ?? plan.kitPieces?.[f.kit!.style] ?? 0, ts: jobTargets(f.job, jobs) }))
       .filter((o) => o.cap > 0 && o.ts.length > 0)
-      .map((o) => ({ ...o, full: o.f.job.rank === 'dps' || !o.f.job.rank ? o.kit : ascend(o.kit, o.ts) }));
-    const magicAttackOf = (g: Gear) => Object.values(g).reduce((n, id) => n + (idx.item(id)?.b[3] ?? 0), 0);
+      .map((o) => ({ ...o, full: o.f.job.rank === 'dps' || !o.f.job.rank ? o.kit : ascend({ ...o.kit, gear: { ...shellOf(o.kit.style), ...o.kit.gear } }, o.ts, shellOf(o.kit.style)) }));
+    /** Magic attack still missing for the role's spells to always land, in this gear. */
+    const freezeShort = (g: Gear): number => {
+      const { goal, bare } = profile.magicAttack!;
+      const has = Object.values(g).reduce((n, id) => n + (idx.item(id)?.b[3] ?? 0), 0);
+      if (bare) return Math.max(0, goal - has);
+      const setOn = [voidHelm('magic'), /^(elite void top|void knight top)/i, /^(elite void robe|void knight robe)/i, /^void knight gloves/i].every((re, i) => re.test(idx.item(g[(['head', 'body', 'legs', 'hands'] as const)[i]])?.n ?? ''));
+      return Math.max(0, freezeBonus(goal, lv.magic, prayerMultipliers(prayers, 'magic').acc, setOn, /^ice ancient sceptre/i.test(idx.item(g.weapon)?.n ?? '')) - has);
+    };
     // One piece at a time, whichever switch it does the most for.
     // Slots the plan's supplies leave over cost nothing: any real gain fills them.
     const spare = plan.slotWorth && !player.constraints?.ownSupplies ? INV - plan.supplies.reduce((n, l) => n + l.count, 0) - (profile.thralls || profile.cast ? 2 : 0) : 0;
     while (piecesLeft > 0) {
       const from = packed.length + specs.length < spare ? Math.min(FREE_SLOT_WORTH, plan.slotWorth!) : (plan.slotWorth ?? 0.05);
-      let best: { o: (typeof fits)[number]; id: number; slot: Slot; gain: number; cur: number; why?: string } | null = null;
+      let best: { o: (typeof fits)[number]; add: { slot: Slot; id: number }[]; gain: number; cur: number; why?: string } | null = null;
       for (const o of fits) {
         const mine = packed.filter((p) => p.kit === o.kit.key && p.slot !== 'weapon' && p.slot !== 'ammo');
         if (mine.length >= o.cap) continue;
@@ -1011,16 +1035,22 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
           // Still helpless: the piece that adds the most of what the style reads.
           const gain = Number.isFinite(cur) ? cur - c - (plan.slotWorth ? swapOne : 0) : Number.isFinite(c) ? 1e6 - c : 1e5 + kindScore(idx.item(id)!.b, o.kit.style) - kindScore(idx.item(base[slot])?.b ?? [0, 0, 0, 0, 0, 0, 0, 0, 0], o.kit.style);
           // A freezer's armour: worth its slot until the freezes always land.
-          const short = profile.magicAttack && o.kit.style === 'magic' ? ((prayers.includes('augury') ? profile.magicAttack.augury : undefined) ?? profile.magicAttack.goal) - magicAttackOf(base) : 0;
-          const toward = short > 0 ? Math.min(short, (idx.item(id)?.b[3] ?? 0) - (idx.item(base[slot])?.b[3] ?? 0)) : 0;
+          const toward = profile.magicAttack && o.kit.style === 'magic' ? freezeShort(base) - freezeShort({ ...base, [slot]: id }) : 0;
           const worth = toward >= FREEZE_FROM ? gain + (plan.slotWorth ?? 0) + toward : gain;
-          if (worth > from && (!best || worth > best.gain)) best = { o, id, slot, gain: worth, cur, ...(toward >= FREEZE_FROM ? { why: profile.magicAttack!.why } : {}) };
+          if (worth > from && (!best || worth > best.gain)) best = { o, add: [{ slot, id }], gain: worth, cur, ...(toward >= FREEZE_FROM ? { why: profile.magicAttack!.why } : {}) };
+        }
+        // A set does nothing until it is whole: its missing pieces are tried together, by what each brings.
+        const set = o.full.set && SETS.find((x) => x.name === o.full.set && x.kind === o.kit.style);
+        const add = set ? set.pieces.map(([slot]) => ({ slot, id: o.full.gear[slot]! })).filter((p) => base[p.slot] !== p.id) : [];
+        if (add.length > 1 && add.length <= Math.min(piecesLeft, o.cap - mine.length) && Number.isFinite(cur) && add.every((p) => p.id != null && isNew(p.id) && !famTaken(p.id) && !mine.some((m) => m.slot === p.slot))) {
+          const each = (cur - phaseCost({ ...base, ...Object.fromEntries(add.map((p) => [p.slot, p.id])) }, o.kit, o.ts, ctx)) / add.length - (plan.slotWorth ? swapOne : 0);
+          if (each > from && (!best || each > best.gain)) best = { o, add, gain: each, cur };
         }
       }
       if (!best) break;
       const { f, kit } = best.o;
-      packed.push({ id: best.id, slot: best.slot, kit: kit.key, job: f.job.key, why: best.why ? `${f.job.label}: ${best.why}` : Number.isFinite(best.cur) ? `${f.job.label}: saves ${best.gain.toFixed(1)}s a kill` : `${f.job.label}: the worn armour leaves it unable to hit` });
-      piecesLeft--;
+      for (const { id, slot } of best.add) packed.push({ id, slot, kit: kit.key, job: f.job.key, why: best.why ? `${f.job.label}: ${best.why}` : Number.isFinite(best.cur) ? `${f.job.label}: saves ${best.gain.toFixed(1)}s a kill` : `${f.job.label}: the worn armour leaves it unable to hit` });
+      piecesLeft -= best.add.length;
     }
 
     // Each phase: the reference job, another listed one only when clearly faster.
@@ -1091,10 +1121,26 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
   const unmetJobs = new Set<string>();
 
   // Every allowed main style, the reference first; another only when clearly faster.
-  const builds = styles.map((m) => ({ m, b: build(m) }));
+  // In a raid, also in void all through: it hits less than the best of each style, and saves the slots.
+  const slotted = (b: Build) => b.time + (plan.slotWorth ?? 0) * (b.packed.length + b.specs.length);
+  const voidToo = (m: Style) => !!plan.slotWorth && Object.values(voidBody).every((id) => id != null) && voidHead(m) != null && STYLES.some((s) => s !== m && voidHead(s) != null) && !(['head', 'body', 'legs', 'hands'] as const).some((s) => fixedWorn[s] != null);
+  const builds = styles.map((m) => {
+    const b = build(m);
+    if (!voidToo(m)) return { m, b };
+    inVoid = true;
+    const v = build(m);
+    inVoid = false;
+    if (!v || !Number.isFinite(v.time) || (b && slotted(b) <= slotted(v))) return { m, b };
+    return { m, b: v };
+  });
   const refB = builds.find((x) => x.b && Number.isFinite(x.b.time))?.b ?? builds.find((x) => x.b)?.b ?? null;
   let chosen = refB;
   let mainWhy: string | null = null;
+  const sayVoid = (b: Build) => {
+    if (!(['body', 'legs', 'hands'] as const).every((s) => b.worn[s] != null && b.worn[s] === voidBody[s])) return;
+    const helms = STYLES.filter((s) => s !== b.main && b.packed.some((p) => p.id === voidHead(s)));
+    if (helms.length) b.notes.push(`Void all through: the top, robe and gloves stay on, only the helm changes for ${helms.join(' and ')}`);
+  };
   if (refB) {
     const alt = builds.map((x) => x.b).filter((b): b is Build => !!b && b !== refB && Number.isFinite(b.time)).sort((a, b) => a.time - b.time)[0];
     const refLocked = !!refB.filled[0].job.ref && !refB.filled[0].stepDown && Number.isFinite(refB.time);
@@ -1107,6 +1153,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
       mainWhy = `Nothing you own fights it with ${styles[0]}: ${refB.main} instead`;
     }
   }
+  if (chosen) sayVoid(chosen);
   if (chosen && chosen.over) warnings.push(`The switches go ${chosen.over} slot${chosen.over > 1 ? 's' : ''} over the ${preset} budget of ${budget}`);
 
   if (!chosen) {

@@ -88,7 +88,7 @@ const CASTER: ProfileRole = {
       { level: 62, spell: 'Wind Wave', of: 'wind', runes: { air: 5, blood: 1 } },
     ],
   },
-  magicAttack: { goal: 75, why: ALWAYS },
+  magicAttack: { goal: 75, bare: true, why: ALWAYS },
   kitPieces: { magic: 3 },
   notes: ['The Dagon’hai: stop each channel with the element they call out'],
 };
@@ -106,7 +106,7 @@ const FREEZER: ProfileRole = {
       { level: 92, spell: 'Blood Barrage', runes: { blood: 4, death: 4, soul: 1 } },
     ],
   },
-  magicAttack: { goal: 75, augury: 51, why: ALWAYS },
+  magicAttack: { goal: 75, why: ALWAYS },
   kitPieces: { magic: 3 },
 };
 const DAMAGE: ProfileRole = { key: 'damage', label: 'Damage (thralls)', teams: TEAMS, split: {}, thralls: true };
