@@ -4,8 +4,7 @@ import { useState } from 'react';
 import { agoWords, countedFrom, inviteText, monthOf, type HiscoresRosterView, type MemberSource } from '@/lib/hiscoresMembers';
 
 // The part of the side panel only a roster name not on Anvil has: where their numbers come from, the few
-// figures the hiscores can give, what shows once they join, and an invite to send them. Clan insiders only;
-// the page never sends these rows to anyone else (lib/clanInsider).
+// figures the hiscores can give, what shows once they join, and, for the clan's own people, an invite to send.
 
 export interface PanelMember {
   seatId: number;
@@ -21,7 +20,7 @@ function compact(n: number): string {
   return n.toLocaleString('en-US');
 }
 
-export default function NotOnAnvilPanel({ member, view }: { member: PanelMember; view: HiscoresRosterView }) {
+export default function NotOnAnvilPanel({ member, view, mayInvite }: { member: PanelMember; view: HiscoresRosterView; mayInvite: boolean }) {
   const d = view.details[member.accountId];
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +33,7 @@ export default function NotOnAnvilPanel({ member, view }: { member: PanelMember;
     'Not on Anvil yet.',
     since ? `In the clan since ${since}.` : null,
     member.source === 'off'
-      ? 'Your clan has hiscores reading turned off.'
+      ? mayInvite ? 'Your clan has hiscores reading turned off.' : 'This clan has hiscores reading turned off.'
       : member.source === 'unranked'
         ? 'Not on the hiscores yet.'
         : read
@@ -88,7 +87,7 @@ export default function NotOnAnvilPanel({ member, view }: { member: PanelMember;
             </div>
           ))}
 
-          <div className="flex flex-col gap-2 pt-3">
+          {mayInvite && <div className="flex flex-col gap-2 pt-3">
             {error && <p className="text-xs text-red-300">{error}</p>}
             <button
               type="button"
@@ -97,7 +96,7 @@ export default function NotOnAnvilPanel({ member, view }: { member: PanelMember;
             >
               {copied ? 'Invite copied' : `Copy an invite for ${member.rsn}`}
             </button>
-          </div>
+          </div>}
         </div>
     </section>
   );

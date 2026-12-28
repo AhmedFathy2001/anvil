@@ -110,7 +110,7 @@ export default function WeekRace({
           ))}
         <p>
           {m.kind === 'hours' ? `Most hours ${when}` : `Top of ${m.label} ${when}`}
-          {partial && ', of those on Anvil'}{' '}
+          {partial && ', of those listed'}{' '}
           <span className="text-text-muted">{week.over ? 'A new week has started' : 'Resets Monday'}</span>
         </p>
         <button type="button" onClick={() => onOpen(top)} className="display block max-w-[66%] text-left text-[32px] font-semibold leading-[1.05] text-gold-light [overflow-wrap:anywhere] hover:underline sm:text-[46px]">

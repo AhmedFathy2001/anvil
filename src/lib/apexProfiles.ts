@@ -12,7 +12,6 @@
 // the platform. Tying characters together into one PERSON is still opt-in
 // (players.linkAccountsPublicly), and so is everything that names the human behind them.
 
-import { outsiderMayName } from '@/lib/hiscoresMembers';
 import { notPractice } from '@/lib/practiceScope';
 import { clanBeforeSpace, slugWhere } from '@/lib/clanSlugLookup';
 import type { AddressKind } from '@/lib/clanScopedPaths';
@@ -148,7 +147,7 @@ export interface ApexCharacter {
  * One character, by RSN.
  *
  * Null for an unknown RSN, one whose owner is banned from the platform, one left behind by an
- * account deletion, or one nobody has claimed yet (lib/hiscoresMembers: no page until they join).
+ * account deletion, or one nobody has claimed yet (the live hiscores answer for those).
  */
 export async function apexCharacter(rsn: string, viewerPlayerId?: number | null): Promise<ApexCharacter | null> {
   const normalized = rsn.trim().toLowerCase().replace(/[\s_]+/g, ' ');
@@ -159,9 +158,9 @@ export async function apexCharacter(rsn: string, viewerPlayerId?: number | null)
   if (!acct) return null;
   // Left behind by "Delete me": the person asked to be gone (lib/erasedCharacters).
   if (isErasedStandIn(acct)) return null;
-  // Not on Anvil yet: a roster name we only read from the hiscores has no page until they join
-  // (lib/hiscoresMembers). A lookup of it falls back to the public hiscores, like any unknown name.
-  if (!outsiderMayName({ claimed: acct.claimedAt != null })) return null;
+  // Not on Anvil yet: the caller falls back to the public hiscores, which are fresher than a roster
+  // reading (lib/hiscoresMembers) and work the same for any name.
+  if (acct.claimedAt == null) return null;
   const ownedByViewer = viewerPlayerId != null && acct.playerId === viewerPlayerId;
   // A person banned from the platform has no public page (lib/bannedPeople). They cannot sign in, so
   // there is no owner's view to keep.

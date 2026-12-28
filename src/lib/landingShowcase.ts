@@ -213,7 +213,7 @@ async function recentOn(board: ShowcaseBoard, doneRows: { id: number; tileId: nu
     .slice(0, 4);
   const creditIds = latest.map((d) => d.creditId).filter((x): x is number => x != null);
   // clan-scope: global -- the credited participants of the completions above, by id; names leave only
-  // through publicCreditName (claimed, not erased, owner not banned).
+  // through publicCreditName (not erased, owner not banned).
   const people = creditIds.length
     ? await db
         .select({ id: eventParticipants.id, rsn: accounts.rsn, claimedAt: accounts.claimedAt, erasedAt: accounts.erasedAt, banned: players.banned })
@@ -222,7 +222,7 @@ async function recentOn(board: ShowcaseBoard, doneRows: { id: number; tileId: nu
         .leftJoin(players, eq(players.id, accounts.playerId))
         .where(inArray(eventParticipants.id, creditIds))
     : [];
-  const nameOf = new Map(people.map((p) => [p.id, publicCreditName({ rsn: p.rsn, claimed: p.claimedAt != null, erased: p.erasedAt != null, banned: !!p.banned })]));
+  const nameOf = new Map(people.map((p) => [p.id, publicCreditName({ rsn: p.rsn, erased: p.erasedAt != null && p.claimedAt == null, banned: !!p.banned })]));
   const tileById = new Map(board.tiles.map((t) => [t.id, t]));
   const teamById = new Map(board.teams.map((t) => [t.id, t]));
   return latest.map((d) => {

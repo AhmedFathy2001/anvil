@@ -105,10 +105,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   // One player's characters are one entry: which seats are somebody's second character, as far as this
   // viewer may know (lib/memberRosterDb), and the picture each wears.
   const people = await rosterPeople(allMembers, { insider, playerId: session?.playerId ?? null });
-  // Roster names not on Anvil yet (lib/hiscoresMembers): an outsider's `hidden` already holds them, so
-  // only the clan's own people get them, marked by where their numbers come from.
-  const hiscores = insider ? await hiscoresRosterFor(clan, withoutHiddenRows(allMembers, hidden), new Set(people.alts.keys())) : null;
-  const members = withoutHiddenRows(hiscores?.members ?? allMembers, hidden);
+  // Roster names not on Anvil yet (lib/hiscoresMembers), marked by where their numbers come from.
+  const hiscores = await hiscoresRosterFor(clan, withoutHiddenRows(allMembers, hidden), new Set(people.alts.keys()));
+  const members = hiscores.members;
   // Who is in game is the clan's to see, guests included; who came and went in the last month, its members'.
   const [online, moves] = await Promise.all([
     insider ? inGameNow(clan.id).then((n) => new Set(n)).catch(() => new Set<string>()) : new Set<string>(),
@@ -132,7 +131,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       ...(face ? { face } : {}),
       ...(alt ? { altOf: alt.of, altWords: alt.words } : {}),
       ...(people.mine.has(m.id) ? { mine: true as const } : {}),
-      ...((hiscores?.view.bySeat[m.id]?.source ?? 'anvil') !== 'anvil' ? { notOnAnvil: true as const } : {}),
+      ...((hiscores.view.bySeat[m.id]?.source ?? 'anvil') !== 'anvil' ? { notOnAnvil: true as const } : {}),
       ...(type ? { type } : {}),
       ...(online.has(m.rsn) ? { online: true as const } : {}),
       ...(joined.has(m.id) ? { isNew: true as const } : {}),
@@ -262,7 +261,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           tracked: counted.all,
           supporterLooks,
           boosters,
-          hiscores: hiscores?.view,
+          hiscores: hiscores.view,
           hallHref: `/leaderboard?from=${encodeURIComponent(clan.slug)}`,
           ask: viewer === 'outsider' && recruiting ? { clanName: clanName || clan.name, href: `/clans?ask=${encodeURIComponent(clan.slug)}` } : null,
         }}
@@ -330,8 +329,8 @@ function takenItem(t: TitleTaken | null, metrics: Record<string, WeekMetric>): H
 }
 
 /**
- * The members list's view of names not on Anvil. The caller asks for a clan insider only: anyone else
- * never gets those rows. A name the clan does not read has its stale figures blanked here.
+ * The members list's view of names not on Anvil. What it says is on the public hiscores,
+ * so every viewer gets it. A name the clan does not read has its stale figures blanked here.
  */
 async function hiscoresRosterFor(
   clan: { id: number; name: string; slug: string; kind?: string | null },

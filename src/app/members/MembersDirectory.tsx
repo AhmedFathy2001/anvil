@@ -100,7 +100,7 @@ export interface RosterData {
   supporterLooks: Record<string, SupporterLook>;
   /** This clan's boosting characters by name (lib/clanBoosts boosterMarks). */
   boosters: Record<string, number>;
-  /** Names not on Anvil, read from the hiscores (lib/hiscoresMembers). Clan insiders only. */
+  /** Names not on Anvil, read from the hiscores (lib/hiscoresMembers). */
   hiscores?: HiscoresRosterView;
   hallHref: string;
   ask: { clanName: string; href: string } | null;
@@ -334,7 +334,7 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
           ? `The players just above and below you on hours ${week.over ? 'last week' : 'this week'}.`
           : filter === 'new'
             ? 'Joined in the last 30 days. Say hello.'
-            : `${me ? 'Pick anyone to see how you compare.' : 'Pick anyone to see their week.'}${held.size ? ` Gold numbers lead ${d.unlisted > 0 ? 'those on Anvil' : 'the clan'}.` : ''}${
+            : `${me ? 'Pick anyone to see how you compare.' : 'Pick anyone to see their week.'}${held.size ? ` Gold numbers lead ${d.unlisted > 0 ? 'those listed' : 'the clan'}.` : ''}${
                 d.unlisted > 0 ? ` ${d.unlisted.toLocaleString('en-US')} ${d.unlisted === 1 ? 'is' : 'are'} shown only to the clan.` : ''
               }`;
 
@@ -371,7 +371,7 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
       {numbers && (
         <section id="clan-week" aria-label="The clan’s numbers" className="mt-4 rounded-[14px] border border-card-border bg-card-bg p-4 sm:p-[18px]">
           <ClanPulse analytics={d.analytics} rosterLog={d.rosterLog} tracked={d.tracked} supporterLooks={d.supporterLooks} heat={heatOf(players, stats.streaks)}>
-            {hiscores && <RosterSources counts={hiscores.counts} />}
+            {hiscores && viewer !== 'outsider' && <RosterSources counts={hiscores.counts} />}
           </ClanPulse>
         </section>
       )}
@@ -459,7 +459,7 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
       {units.length === 0 ? (
         <div className="rounded-[14px] border border-card-border px-5 py-9 text-center text-sm text-text-muted">
           {players.length === 0 ? (
-            d.unlisted > 0 ? 'Nobody here is on Anvil yet, so only the clan sees who they are.' : 'No members yet. A clan admin loads the list from the Anvil plugin.'
+            'No members yet. A clan admin loads the list from the Anvil plugin.'
           ) : (
             <>
               No player matches.{' '}
@@ -505,8 +505,9 @@ export default function MembersDirectory({ onTab, ...d }: RosterData & { onTab: 
           week={week}
           stats={stats}
           held={held.get(picked.id) ?? []}
-          among={d.unlisted > 0 ? 'of those on Anvil' : 'in the clan'}
+          among={d.unlisted > 0 ? 'of those listed' : 'in the clan'}
           hiscores={hiscores}
+          mayInvite={viewer !== 'outsider'}
           look={d.supporterLooks[picked.rsn]}
           onClose={closePanel}
         />

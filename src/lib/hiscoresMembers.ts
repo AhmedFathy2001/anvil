@@ -11,10 +11,10 @@
 //   How often   Active names and busier clans first; a quiet name is read once a week at most.
 //               Spread over the sweep's shared budget, behind every competition read.
 //   Keep        The latest reading plus one point a week (`thinToWeekly`).
-//   Mostly not public  Seen inside their own clan only: no page, search result or card until they
-//               join (lib/clanInsider, lib/apexProfiles, /api/players/search). One exception: the
-//               Hall of Records ranks them by XP gained when their clan is verified and publicly
-//               listed (lib/clanLeaderboard rankedInHall).
+//   Named       By their real name to everyone, on their clan's pages and in competitions: the
+//               hiscores are public. /p/<rsn> and search answer from the live hiscores until they
+//               join (lib/apexProfiles, /api/players/search). The Hall of Records ranks them when
+//               their clan is verified and publicly listed (lib/clanLeaderboard rankedInHall).
 //   Off switch  A clan can turn it off (HISCORES_MEMBERS_KEY).
 //   Leaving     Off the roster read means the readings stop, and they are deleted 30 days after the
 //               last one (`readingsExpired`).
@@ -56,7 +56,7 @@ export interface NotOnAnvilDetail {
   hasReading: boolean;
 }
 
-/** What the members page hands the list for its names not on Anvil (insiders only). */
+/** What the members page hands the list for its names not on Anvil. */
 export interface HiscoresRosterView {
   counts: SourceCounts;
   /** By SEAT id. */
@@ -381,12 +381,9 @@ export function thinToWeekly(rows: DailyRow[], today: string, keepWeeks = DAILY_
   return plan;
 }
 
-// ── Not public ─────────────────────────────────────────────────────────────────────────────────
-
-/** May someone OUTSIDE the clan be shown this character's name or page? Only once they are on Anvil. */
-export function outsiderMayName(c: { claimed: boolean }): boolean {
-  return c.claimed;
-}
+// ── Hidden names ──────────────────────────────────────────────────────────────────────────────
+//
+// Only a platform-banned owner's characters and ones left by an account deletion (lib/clanInsider).
 
 /** One spelling per character name, as lib/rosterVisibility rsnKey. Repeated here to stay import-free. */
 function nameKey(rsn: string): string {

@@ -12,8 +12,7 @@ import { viewerMemberIds } from '@/lib/competitionView';
 import type { Viewer } from '@/lib/memberRoster';
 import { hiddenNameSet } from '@/lib/rosterVisibility';
 import { isErasedStandIn } from '@/lib/erasedCharacters';
-import { outsiderMayName } from '@/lib/hiscoresMembers';
-import { unclaimedRosterNames } from '@/lib/hiscoresMembersDb';
+import { erasedRosterNames } from '@/lib/hiscoresMembersDb';
 import { clanSeat } from '@/lib/seatScope';
 
 /**
@@ -65,25 +64,22 @@ export async function bannedRosterNames(clanId: number): Promise<Set<string>> {
 }
 
 /**
- * The names this viewer must not be shown on this clan's public pages: none for an insider, the
- * banned owners' characters for everyone else. `insider` may be passed when the caller already knows (an
+ * The names this viewer must not be shown on this clan's public pages: none for an insider; for
+ * everyone else, banned owners' characters and ones left behind by an account deletion. A roster name
+ * nobody has claimed is shown like any other: the hiscores are public. `insider` may be passed when the caller already knows (an
  * image or card rendered for nobody in particular is always an outsider's view).
  */
 export async function hiddenNamesForViewer(clanId: number, insider?: boolean): Promise<Set<string>> {
   if (insider ?? (await viewerIsClanInsider(clanId))) return new Set();
-  // Roster names not on Anvil yet are the clan's to see (lib/hiscoresMembers "Not public"): nobody
-  // outside it is shown them until they join.
-  const [banned, notOnAnvil] = await Promise.all([bannedRosterNames(clanId), unclaimedRosterNames(clanId)]);
-  for (const k of notOnAnvil) banned.add(k);
+  const [banned, erased] = await Promise.all([bannedRosterNames(clanId), erasedRosterNames(clanId)]);
+  for (const k of erased) banned.add(k);
   return banned;
 }
 
 /**
  * Is this one character's page in this clan closed to the viewer? True when its owner was banned
- * from the platform, it was left behind by an account deletion (lib/erasedCharacters), or nobody has
- * claimed it yet (a roster name read from the hiscores, lib/hiscoresMembers), and the viewer is
- * outside the clan. (Covers a departed seat too, which the
- * roster list above does not carry.)
+ * from the platform, or it was left behind by an account deletion (lib/erasedCharacters), and the
+ * viewer is outside the clan. (Covers a departed seat too, which the roster list above does not carry.)
  */
 export async function characterHiddenFromViewer(clanId: number, accountId: number, insider?: boolean): Promise<boolean> {
   // clan-scope: global -- one account's owner's platform ban, read by its id.
@@ -94,8 +90,7 @@ export async function characterHiddenFromViewer(clanId: number, accountId: numbe
     .where(eq(accounts.id, accountId))
     .limit(1);
   if (!row) return false;
-  // Not on Anvil yet: seen inside the clan only (lib/hiscoresMembers outsiderMayName).
-  const closed = row.banned || isErasedStandIn(row) || !outsiderMayName({ claimed: row.claimedAt != null });
+  const closed = row.banned || isErasedStandIn(row);
   if (!closed) return false;
   return !(insider ?? (await viewerIsClanInsider(clanId)));
 }
