@@ -9,6 +9,10 @@
 // that falls short spends it, and the streak carries on without growing. Free and the same for
 // everyone — protection is never sold, so a streak can sit on a leaderboard.
 //
+// Held weeks: a character read late has its gain shared over the days since (lib/catchUp), which says it
+// played but not when. A week that only gets to ACTIVE_DAYS_NEEDED with such days keeps the streak as it
+// is: it doesn't grow, doesn't end, and spends no rest week.
+//
 // Milestones at 4 / 12 / 26 / 52 weeks: Kindled, Steady, Forged, Eternal.
 
 export const ACTIVE_DAYS_NEEDED = 3;
@@ -46,7 +50,7 @@ export function weekEndsAt(day: string): string {
   return new Date(dayMs(weekOf(day)) + 7 * DAY_MS).toISOString();
 }
 
-export type WeekMark = 'active' | 'rest' | 'missed';
+export type WeekMark = 'active' | 'held' | 'rest' | 'missed';
 
 export interface Streak {
   /** Weeks in the streak, counting this week once it has its days. */
@@ -76,16 +80,22 @@ export function activeThisWeek(s: Pick<Streak, 'thisWeek'>): boolean {
 /**
  * A character's streak from the days it was active (UTC 'YYYY-MM-DD', any order, duplicates fine).
  * Replays HISTORY_WEEKS of weeks, so the answer only ever depends on the days given and `today`.
+ * `estimated`: days that are only a share of a late reading; they hold a week, never earn one.
  */
-export function streakFrom(activeDays: Iterable<string>, today: string): Streak {
-  const perWeek = new Map<string, Set<string>>();
-  for (const d of activeDays) {
-    if (d > today) continue;
-    const w = weekOf(d);
-    let set = perWeek.get(w);
-    if (!set) perWeek.set(w, (set = new Set()));
-    set.add(d);
-  }
+export function streakFrom(activeDays: Iterable<string>, today: string, estimated: Iterable<string> = []): Streak {
+  const byWeek = (days: Iterable<string>) => {
+    const out = new Map<string, Set<string>>();
+    for (const d of days) {
+      if (d > today) continue;
+      const w = weekOf(d);
+      let set = out.get(w);
+      if (!set) out.set(w, (set = new Set()));
+      set.add(d);
+    }
+    return out;
+  };
+  const perWeek = byWeek(activeDays);
+  const shares = byWeek(estimated);
   const current = weekOf(today);
   const curMs = dayMs(current);
   let run = 0;
@@ -105,6 +115,8 @@ export function streakFrom(activeDays: Iterable<string>, today: string): Streak 
     if (days >= ACTIVE_DAYS_NEEDED) {
       run++;
       mark = 'active';
+    } else if (run > 0 && new Set([...(perWeek.get(w) ?? []), ...(shares.get(w) ?? [])]).size >= ACTIVE_DAYS_NEEDED) {
+      mark = 'held';
     } else if (run > 0 && bank > 0) {
       bank--;
       mark = 'rest';

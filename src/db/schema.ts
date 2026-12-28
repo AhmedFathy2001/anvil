@@ -3830,6 +3830,9 @@ export const memberDailyStats = pgTable('member_daily_stats', {
 
   // JSON `{ skills: { slayer: 412000 }, bosses: { zulrah: 140 } }` — ONLY metrics that moved.
   deltas: text('deltas'),
+  // Its gains are only this day's share of a late reading (lib/catchUp): nobody saw play on this day.
+  // Such a day holds a streak but never grows one (lib/activityStreak).
+  estimated: boolean('estimated').notNull().default(false),
   updatedAt: text('updated_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
 }, (table) => [
   uniqueIndex('member_daily_stats_account_day_idx').on(table.accountId, table.day),

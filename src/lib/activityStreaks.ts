@@ -18,18 +18,29 @@ const fromDay = () => new Date(Date.now() - (HISTORY_WEEKS + 1) * 7 * 86_400_000
 /** Only the rows that count as played (lib/activityStreak isActiveDay), in SQL. */
 const activeWhere = () => or(gte(memberDailyStats.xpGained, ACTIVE_XP_FLOOR), sql`${memberDailyStats.ehbMilliGained} > 0`);
 
-async function activeDaysFor(accountIds: number[]): Promise<Map<number, string[]>> {
-  const out = new Map<number, string[]>();
+/** A character's days that count: seen as played, and only a share of a late reading. */
+interface PlayedDays {
+  seen: string[];
+  estimated: string[];
+}
+const splitDays = (rows: { day: string; estimated: boolean }[]): PlayedDays => ({
+  seen: rows.filter((r) => !r.estimated).map((r) => r.day),
+  estimated: rows.filter((r) => r.estimated).map((r) => r.day),
+});
+const streakOf = (d: PlayedDays | undefined, today: string): Streak => streakFrom(d?.seen ?? [], today, d?.estimated);
+
+async function activeDaysFor(accountIds: number[]): Promise<Map<number, PlayedDays>> {
+  const out = new Map<number, PlayedDays>();
   const ids = [...new Set(accountIds)].filter((n) => Number.isInteger(n) && n > 0);
   for (let i = 0; i < ids.length; i += 1_000) {
     const rows = await db
-      .select({ accountId: memberDailyStats.accountId, day: memberDailyStats.day })
+      .select({ accountId: memberDailyStats.accountId, day: memberDailyStats.day, estimated: memberDailyStats.estimated })
       .from(memberDailyStats)
       .where(and(inArray(memberDailyStats.accountId, ids.slice(i, i + 1_000)), gte(memberDailyStats.day, fromDay()), activeWhere()));
     for (const r of rows) {
-      const list = out.get(r.accountId);
-      if (list) list.push(r.day);
-      else out.set(r.accountId, [r.day]);
+      let days = out.get(r.accountId);
+      if (!days) out.set(r.accountId, (days = { seen: [], estimated: [] }));
+      (r.estimated ? days.estimated : days.seen).push(r.day);
     }
   }
   return out;
@@ -38,7 +49,7 @@ async function activeDaysFor(accountIds: number[]): Promise<Map<number, string[]
 /** One character's streak. */
 export async function streakForAccount(accountId: number): Promise<Streak> {
   const days = await activeDaysFor([accountId]);
-  return streakFrom(days.get(accountId) ?? [], todayUtc());
+  return streakOf(days.get(accountId), todayUtc());
 }
 
 /** One character's streak by name (the plugin's Lookup), or null when Anvil doesn't know the name. */
@@ -82,7 +93,7 @@ async function loadClanStreaks(clanId: number): Promise<ClanStreaks> {
   // Past weeks: on a streak at a week's end = that week counted (or was a rest week).
   const past = new Array<number>(HEAT_WEEKS - 1).fill(0);
   for (const m of members) {
-    const s = streakFrom(days.get(m.accountId) ?? [], today);
+    const s = streakOf(days.get(m.accountId), today);
     byRsn.set(m.rsn, s);
     const done = s.safe ? s.history.slice(0, -1) : s.history;
     for (let i = 0; i < past.length; i++) if ((done[done.length - past.length + i] ?? 'missed') !== 'missed') past[i]++;
@@ -119,16 +130,13 @@ export interface YearStreak {
 /** A character's streaks within one calendar year, for its yearly recap (lib/yearlyWrapped). */
 export async function yearStreak(accountId: number, year: string): Promise<YearStreak> {
   const rows = await db
-    .select({ day: memberDailyStats.day })
+    .select({ day: memberDailyStats.day, estimated: memberDailyStats.estimated })
     .from(memberDailyStats)
     .where(and(eq(memberDailyStats.accountId, accountId), gte(memberDailyStats.day, `${year}-01-01`), sql`${memberDailyStats.day} <= ${`${year}-12-31`}`, activeWhere()));
   const today = todayUtc();
   const end = today < `${year}-12-31` ? today : `${year}-12-31`;
   // Only this year's days, judged as at its last day: a streak from last December starts fresh.
-  const s = streakFrom(
-    rows.map((r) => r.day),
-    end,
-  );
+  const s = streakOf(splitDays(rows), end);
   const activeWeeks = s.history.filter((m) => m === 'active').length;
   const milestone = [...STREAK_MILESTONES].reverse().find((m) => s.best >= m.weeks)?.name ?? null;
   return { best: s.best, activeWeeks, milestone };
@@ -146,7 +154,7 @@ export async function streakStatusFor(accountIds: number[]): Promise<Map<number,
   const today = todayUtc();
   const out = new Map<number, StreakStatus>();
   for (const [id, list] of days) {
-    const s = streakFrom(list, today);
+    const s = streakOf(list, today);
     const active = activeThisWeek(s);
     if (s.weeks > 0 || active) out.set(id, { weeks: s.weeks, active });
   }

@@ -17,6 +17,7 @@ import { db } from '@/db';
 import { catchUpDays, spread, spreadDeltas, type DayShare } from '@/lib/catchUp';
 import { computeDeltas, mergeDeltas, type StatDeltas } from '@/lib/statDeltas';
 import { accounts, memberDailyStats, memberMilestones } from '@/db/schema';
+import { isActiveDay } from '@/lib/activityStreak';
 import { and, eq, sql } from 'drizzle-orm';
 import type { HiscoresSnapshot } from '@/lib/hiscores';
 import { computeEhpEhb } from '@/lib/efficiency';
@@ -169,6 +170,8 @@ export async function recordDailyStats(input: DailyRollupInput): Promise<DailyRo
         // Merging two delta objects in SQL isn't worth a JSON1 dependency; the latest window is the
         // one worth keeping detail for, and the day's totals are already exact in the columns above.
         deltas: deltaJson ?? sql`${memberDailyStats.deltas}`,
+        // Play seen on the day itself: no longer only an estimate.
+        ...(isActiveDay({ xpGained, ehbMilliGained }) ? { estimated: false } : {}),
         updatedAt: now.toISOString(),
       },
     });
@@ -202,7 +205,7 @@ async function writeCatchUp(
       const moved = parts[i].skills || parts[i].bosses || parts[i].levels;
       if (!moved && xp[i] === 0 && ehp[i] === 0 && ehb[i] === 0) continue;
       const [have] = await tx
-        .select({ deltas: memberDailyStats.deltas })
+        .select({ deltas: memberDailyStats.deltas, xpGained: memberDailyStats.xpGained, ehbMilliGained: memberDailyStats.ehbMilliGained, estimated: memberDailyStats.estimated })
         .from(memberDailyStats)
         .where(and(eq(memberDailyStats.accountId, accountId), eq(memberDailyStats.day, day)))
         .for('update');
@@ -211,6 +214,8 @@ async function writeCatchUp(
         ehpMilli: Math.max(0, g.ehpMilli - ehpLeft),
         ehbMilli: Math.max(0, g.ehbMilli - ehbLeft),
         deltas: moved ? JSON.stringify(mergeDeltas(parseStoredDeltas(have?.deltas), parts[i])) : (have?.deltas ?? null),
+        // They played at least once in the gap, so the day it was read counts as seen; the others are shares.
+        estimated: i < days.length - 1 && (!have || have.estimated || !isActiveDay(have)),
         updatedAt: g.now.toISOString(),
       };
       await tx
