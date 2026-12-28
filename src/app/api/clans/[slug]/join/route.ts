@@ -19,6 +19,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   const gate = await trialGateFor(clan, { playerId: session.playerId, userId: session.userId });
   if (gate === 'hidden') return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (gate === 'closed') return NextResponse.json({ error: 'This clan isn’t taking you on right now.' }, { status: 403 });
-  const own = (await trialCharacters(session.playerId)).map((a) => a.id);
+  const own = (await trialCharacters(session.playerId)).filter((a) => !a.unproven).map((a) => a.id);
   return (await sayOnline(clan, own)) ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'You are not waiting for an invite.' }, { status: 409 });
 }

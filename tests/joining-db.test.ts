@@ -119,6 +119,21 @@ test('a name only typed in can ask but not be accepted, and its trial can not st
   await act(p.accountId, 'stop');
 });
 
+test('typing in a member\'s name does not make you a member', async () => {
+  const p = await person('Moss Crown', { verifiedAt: null, verificationMethod: 'manual', provisional: 1 });
+  await db.insert(s.clanMemberships).values({ clanId: clan.id, accountId: p.accountId, kind: 'member', source: 'roster' } as never);
+  assert.equal(await step(p), 'ask');
+  // Nor does it hide the character they really play once that one is accepted.
+  const [real] = await db.insert(s.accounts).values({ playerId: p.playerId, rsn: 'Fern Hollow', rsnNormalized: 'fern hollow', verifiedAt: '2026-12-01T00:00:00.000Z', verificationMethod: 'plugin' } as never).returning();
+  assert.deepEqual(await accept(await ask({ ...p, accountId: real.id })), { ok: true });
+  assert.equal((await act(real.id, 'skip')).ok, true);
+  assert.deepEqual((await J.gettingIn(clan.id, [real.id])).map((g) => g.rsn), ['Fern Hollow']);
+  assert.equal(await step(p), 'pass');
+  // Linked for real: in.
+  await db.update(s.accounts).set({ verifiedAt: '2026-12-20T00:00:00.000Z', verificationMethod: 'plugin', provisional: 0 }).where(eq(s.accounts.id, p.accountId));
+  assert.equal(await step(p), 'in');
+});
+
 test('remind once a day, skip the trial, stop and ask again', async () => {
   const p = await person('Stone Wick');
   await accept(await ask(p));

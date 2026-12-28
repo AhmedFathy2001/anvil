@@ -10,6 +10,7 @@ import { and, desc, eq, gte, inArray, isNull, lt, notExists, or, sql } from 'dri
 import { db } from '@/db';
 import { accounts, clanBans, clanJoining, clanMemberships, clanRecruitRequests, clanTrials, hosts, settings, users } from '@/db/schema';
 import { applicantDeps, tellApplicant } from '@/lib/applicantNotice';
+import { mayJoinWith, tierOf } from '@/lib/characterState';
 import { decideTrial } from '@/lib/clanTrialsDb';
 import { clanPageUrl } from '@/lib/eventLinks';
 import {
@@ -76,13 +77,16 @@ async function note(clanId: number, accountId: number, set: Partial<typeof clanJ
     .onConflictDoUpdate({ target: [clanJoining.clanId, clanJoining.accountId], set });
 }
 
-/** People with a member seat here, among these characters' owners (any of their characters counts). */
+/** Really theirs: linked, not a name they typed in. Anyone can type a member's name. */
+const proven = (a: typeof accounts.$inferSelect) => mayJoinWith(a) && tierOf(a) !== 'manual';
+
+/** Characters with a member seat here, or whose owner has one on another character that is really theirs. */
 async function alreadyMembers(clanId: number, accountIds: number[]): Promise<Set<number>> {
   if (!accountIds.length) return new Set();
   const owners = await db.select({ id: accounts.id, playerId: accounts.playerId }).from(accounts).where(inArray(accounts.id, accountIds));
   const people = owners.map((o) => o.playerId).filter((p): p is number => p != null);
   const seated = await db
-    .select({ accountId: accounts.id, playerId: accounts.playerId })
+    .select({ account: accounts })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
     .where(
@@ -94,8 +98,8 @@ async function alreadyMembers(clanId: number, accountIds: number[]): Promise<Set
         or(inArray(accounts.id, accountIds), people.length ? inArray(accounts.playerId, people) : undefined),
       ),
     );
-  const ids = new Set(seated.map((s) => s.accountId));
-  const persons = new Set(seated.map((s) => s.playerId).filter((p) => p != null));
+  const ids = new Set(seated.map((s) => s.account.id));
+  const persons = new Set(seated.filter((s) => proven(s.account)).map((s) => s.account.playerId).filter((p) => p != null));
   return new Set(owners.filter((o) => ids.has(o.id) || (o.playerId != null && persons.has(o.playerId))).map((o) => o.id));
 }
 
@@ -319,21 +323,24 @@ export type JoinStep = 'ask' | 'wait' | 'trial' | 'no' | 'pass' | 'in';
 
 /** Where this person is with this clan: the furthest any of their characters has got. */
 export async function applicantStep(clanId: number, playerId: number): Promise<{ step: JoinStep; rsn: string | null; getIn: GettingIn | null; onlineAt: string | null; accepted: boolean }> {
-  const mine = await db.select({ id: accounts.id, rsn: accounts.rsn }).from(accounts).where(eq(accounts.playerId, playerId));
+  const mine = await db.select().from(accounts).where(eq(accounts.playerId, playerId));
   const ids = mine.map((m) => m.id);
+  // Being in, or let in, shows the clan's Discord invite: only a character that is really theirs gets there.
+  const own = mine.filter(proven).map((m) => m.id);
   const rsnOf = (id: number | null) => mine.find((m) => m.id === id)?.rsn ?? null;
   const at = (step: JoinStep, id: number | null = null, getIn: GettingIn | null = null, onlineAt: string | null = null, accepted = false) => ({ step, rsn: rsnOf(id), getIn, onlineAt, accepted });
   if (!ids.length) return at('ask');
-  const members = await alreadyMembers(clanId, ids);
-  if (members.size) {
-    const [seat] = await db
-      .select({ accountId: clanMemberships.accountId })
-      .from(clanMemberships)
-      .where(and(eq(clanMemberships.clanId, clanId), inArray(clanMemberships.accountId, ids), isNull(clanMemberships.leftAt), eq(clanMemberships.kind, 'member')))
-      .limit(1);
+  const [seat] = own.length
+    ? await db
+        .select({ accountId: clanMemberships.accountId })
+        .from(clanMemberships)
+        .where(and(eq(clanMemberships.clanId, clanId), inArray(clanMemberships.accountId, own), isNull(clanMemberships.leftAt), eq(clanMemberships.kind, 'member'), clanSeat()))
+        .limit(1)
+    : [];
+  if (seat) {
     // Already in: a live trial still shows (some clans run one for people they took in first).
     const [open] = await db.select({ accountId: clanTrials.accountId }).from(clanTrials).where(and(eq(clanTrials.clanId, clanId), inArray(clanTrials.accountId, ids), inArray(clanTrials.status, ['draft', 'submitted']))).limit(1);
-    return open ? at('trial', open.accountId) : at('in', seat?.accountId ?? null);
+    return open ? at('trial', open.accountId) : at('in', seat.accountId);
   }
   const trials = await db.select({ accountId: clanTrials.accountId, status: clanTrials.status, decidedAt: clanTrials.decidedAt }).from(clanTrials).where(and(eq(clanTrials.clanId, clanId), inArray(clanTrials.accountId, ids))).orderBy(desc(clanTrials.createdAt));
   const live = trials.find((t) => t.status === 'draft' || t.status === 'submitted');
@@ -342,7 +349,7 @@ export async function applicantStep(clanId: number, playerId: number): Promise<{
     const [yes] = await db.select({ id: clanRecruitRequests.id }).from(clanRecruitRequests).where(and(eq(clanRecruitRequests.clanId, clanId), eq(clanRecruitRequests.playerId, playerId), eq(clanRecruitRequests.status, 'accepted'))).limit(1);
     return at('trial', live.accountId, null, null, !!yes);
   }
-  const [getIn] = await gettingIn(clanId, ids);
+  const [getIn] = await gettingIn(clanId, own);
   if (getIn) return at('pass', getIn.accountId, getIn, (await joiningNotes(clanId, [getIn.accountId])).get(getIn.accountId)?.onlineAt ?? null);
   const [ask] = await db.select({ accountId: clanRecruitRequests.accountId }).from(clanRecruitRequests).where(and(eq(clanRecruitRequests.clanId, clanId), eq(clanRecruitRequests.playerId, playerId), eq(clanRecruitRequests.status, 'open'))).limit(1);
   if (ask) return at('wait', ask.accountId);

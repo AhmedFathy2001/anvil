@@ -205,14 +205,14 @@ export async function askToJoin(input: {
   }));
   if (answers.some((x) => !x.a)) return { ok: false, error: 'Answer every question first.', status: 400 };
 
-  // Already a member here with any character: nothing to ask.
+  // Already a member here with any character that is really theirs: nothing to ask. A name they only
+  // typed in does not count, or typing a member's name would lock them out.
   const seated = await db
-    .select({ id: clanMemberships.id })
+    .select({ verifiedAt: accounts.verifiedAt, provisional: accounts.provisional, verificationMethod: accounts.verificationMethod })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-    .where(and(eq(clanMemberships.clanId, input.clan.id), eq(accounts.playerId, input.playerId), isNull(clanMemberships.leftAt), eq(clanMemberships.kind, 'member'), clanSeat()))
-    .limit(1);
-  if (seated.length) return { ok: false, error: 'You are already in this clan.', status: 409 };
+    .where(and(eq(clanMemberships.clanId, input.clan.id), eq(accounts.playerId, input.playerId), isNull(clanMemberships.leftAt), eq(clanMemberships.kind, 'member'), clanSeat()));
+  if (seated.some((a) => tierOf(a) !== 'manual')) return { ok: false, error: 'You are already in this clan.', status: 409 };
 
   const at = nowIso();
   const [made] = await db
