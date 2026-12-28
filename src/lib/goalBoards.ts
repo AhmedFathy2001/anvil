@@ -1,6 +1,6 @@
 // Goals boards: the database half (rules: lib/goalBoardRules).
 //
-// THE HOST. One hidden `clans` row per RS CHARACTER, kind 'goals', clans.goals_account_id = the
+// THE HOST. One hidden `hosts` row per RS CHARACTER, kind 'goals', goals_hosts.account_id = the
 // character. Hidden exactly like a friends host (platform-hidden, members-only, guests closed, no
 // in-game name), so every listing, leaderboard and roster sync already misses it.
 //

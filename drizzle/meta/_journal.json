@@ -2353,6 +2353,13 @@
       "when": 1797450594000,
       "tag": "0410_joining_path",
       "breakpoints": true
+    },
+    {
+      "idx": 404,
+      "version": "7",
+      "when": 1797450654000,
+      "tag": "0411_drop_old_clans_view",
+      "breakpoints": true
     }
   ]
 }

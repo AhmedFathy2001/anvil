@@ -186,8 +186,7 @@ export const hosts = pgTable('hosts', {
 /**
  * What only a real in-game clan has, one row per host of kind 'clan' (made with it by a trigger,
  * drizzle/0406). A read that means CLANS joins this table; one that means "whoever runs this board"
- * reads `hosts` alone. The database table is `clan_details` while the old `clans` name is a view kept
- * for the previous release.
+ * reads `hosts` alone. The database table is `clan_details`.
  */
 export const clans = pgTable('clan_details', {
   id: integer('host_id').primaryKey().references((): AnyPgColumn => hosts.id, { onDelete: 'cascade' }),
