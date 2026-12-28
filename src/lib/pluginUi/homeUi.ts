@@ -1,6 +1,7 @@
 import { formatGp } from '@/lib/itemPrices';
 import type { ActivityEntry } from '@/lib/pluginActivity';
 import type { ClanEventView } from '@/lib/clanEvents';
+import type { PollView } from '@/lib/clanPollsDb';
 import { CHANNEL_SLOT_LABELS, channelList } from '@/lib/clanEventChannels';
 import { takesNames } from '@/lib/clanEventModules';
 import { SKILLS } from '@/lib/constants';
@@ -163,6 +164,8 @@ export interface HomeData {
   now: number;
   /** The clan's events (a mass, a hangout) in the next fortnight, soonest first (lib/clanEvents). */
   clanEvents?: ClanEventView[];
+  /** The clan's open polls (lib/clanPollsDb openPollsFor), and whether this member can vote in them. */
+  polls?: { polls: PollView[]; canVote: boolean };
   /** Every OTHER live board this character is on, any clan (lib/pluginBoards). Absent = not looked up. */
   myBoards?: BoardSummary[];
   /** A tile race's whole board, for its page (lib/pluginUi/raceUi); only gathered when it's opened. */
@@ -459,6 +462,44 @@ function clanEventRow(d: HomeData, ce: ClanEventView): Node {
   return openRow(text(clip(ce.title, 24), '#e6e6e6'), undefined, [when, ...(who ? [muted(clip(who, 34))] : []), ...(cta ? [cta] : [])], home(`clan-event:${ce.id}`), ce.title);
 }
 
+/** Options a poll shows before the rest fold away. */
+const POLL_ROWS = 6;
+
+/** An open clan poll: each option with its votes, pressed to vote for it. */
+function pollCard(d: HomeData, p: PollView, canVote: boolean): Node {
+  const top = Math.max(1, ...p.options.map((o) => o.votes));
+  const rowOf = (o: PollView['options'][number]): Node => {
+    const mine = p.mine.includes(o.id);
+    const first = o.metric.split(',')[0].trim();
+    const pic = o.type === 'skill' ? icon({ skill: first, w: 14, h: 14 }) : o.type === 'boss' ? icon({ boss: first, w: 16, h: 16 }) : undefined;
+    const press: Action | undefined = canVote ? { a: 'post', act: 'poll-vote', args: { poll: String(p.id), option: o.id, clan: d.cfg.activeClan?.slug ?? '' } } : undefined;
+    const tip = [o.detail, canVote ? (mine ? 'Your vote. Press to take it back' : 'Press to vote for this') : null].filter(Boolean).join('. ');
+    return col(
+      [
+        row(text(clip(o.label, 24), mine ? GOLD : '#e6e6e6', { icon: pic }), undefined, text(`${mine ? '\u2713 ' : ''}${count(o.votes)}`, mine ? GOLD : SOFT)),
+        { t: 'bar', pct: Math.round((o.votes / top) * 100), color: mine ? GOLD : '#8a6a1e', h: 3 },
+      ],
+      { gap: 3, bg: 'raised', inset: 6, ...(mine ? { edge: GOLD } : {}), ...(press ? { on: press } : {}), ...(tip ? { tip } : {}) },
+    );
+  };
+  // Cut to the most voted, and the caller's own; a short poll keeps the order it was written in.
+  const ranked = p.options.length > POLL_ROWS + 1 ? [...p.options].sort((a, b) => Number(p.mine.includes(b.id)) - Number(p.mine.includes(a.id)) || b.votes - a.votes) : p.options;
+  const shown = p.options.length > POLL_ROWS + 1 ? ranked.slice(0, POLL_ROWS) : ranked;
+  const rest = ranked.slice(shown.length);
+  const how = !canVote ? 'Clan members signed in to Anvil can vote.' : p.multi ? 'Press as many as you like.' : null;
+  return section(
+    [
+      row(text('Clan vote', GOLD, { font: 'bold' }), undefined, muted(p.voters > 0 ? `${count(p.voters)} voted` : 'No votes yet')),
+      text(clip(p.question, 120), 'white', { wrap: CARD_W }),
+      clock(p.closesAt, 'Closes in ', 'Closing now', d.now),
+      ...shown.map(rowOf),
+      ...(rest.length ? [{ t: 'fold', head: small(`${rest.length} more options`, GOLD), c: col(rest.map(rowOf), { gap: 6 }), chev: true } as Node] : []),
+      ...(how ? [muted(how, { wrap: CARD_W })] : []),
+    ],
+    { edge: GOLD },
+  );
+}
+
 /** The clan's events and your boards, under a "where am I" card; then your clan's card. */
 export function homeUi(d: HomeData): Node {
   const parts: Node[] = [];
@@ -493,13 +534,15 @@ export function homeUi(d: HomeData): Node {
   const playing = (b && d.live && !b.spectating ? 1 : 0) + mine.length;
   const clanName = clip(d.cfg.activeClan?.name || d.cfg.clanName || '', 16);
   const p = placeOf(d);
+  const votes = (d.polls?.polls ?? []).map((v) => pollCard(d, v, d.polls!.canVote));
   if (playing > 0 || b) {
     const sub = [p.team && b ? `You’re on ${clip(p.team, 14)} in ${clip(b.title, 18)}` : null, upcoming.length ? `${upcoming.length} more coming up` : null].filter(Boolean).join(', ');
     parts.push(section([
       row(undefined, big(playing > 0 ? `${playing} live board${playing === 1 ? '' : 's'}` : 'On the board'), clanName ? text(clanName, SOFT) : undefined),
       ...(sub ? [muted(sub, { wrap: CARD_W })] : []),
     ]));
-  } else {
+  } else if (!votes.length) {
+    // An open vote is what's on: it takes the place of "nothing live".
     const next = upcoming[0];
     const nextName = next ? firstText(next.node) : null;
     parts.push(section([
@@ -553,6 +596,8 @@ export function homeUi(d: HomeData): Node {
       lit: section([head(false)], { edge: GOLD }),
     });
   } else if (liveRows.length) parts.push(goldCard('Your live board', liveRows));
+
+  parts.push(...votes);
 
   const heading = (s: string) => title(s);
   if (running.length) parts.push(col([heading('Running'), ...running], { gap: 5 }));

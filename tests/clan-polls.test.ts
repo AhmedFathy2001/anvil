@@ -10,18 +10,27 @@ import {
   cleanWinnersPick,
   decide,
   discordPollBody,
+  MAX_OPTIONS,
+  MAX_VOTE_ROWS,
+  menuVote,
   nextHour,
+  optionDetail,
   optionLabel,
   parsePollButton,
+  parsePollMenu,
   pickPool,
   pickersFromStandings,
   pollMessage,
+  pollMessageEdit,
   pressVote,
   randomFrom,
   scheduleWindows,
   tally,
   type Vote,
 } from '../src/lib/clanPolls.ts';
+import { BOSSES } from '../src/lib/constants.ts';
+import { METRIC_GROUPS, metricGroupOf } from '../src/lib/metricGroups.ts';
+import { checkWeeklyMetric } from '../src/lib/weeklyMetricInput.ts';
 
 const opts = cleanOptions([
   { type: 'skill', metric: 'agility' },
@@ -125,17 +134,86 @@ test('vote buttons: only our own ids are read', () => {
   for (const id of ['pv:12', 'pv:a:1', 'xpv:1:1', 'pv:1:1:1', '']) assert.equal(parsePollButton(id), null);
 });
 
-test('the Discord message: buttons and counts while open, the winner and no buttons after', () => {
-  const at = { id: 7, question: 'Next?', options: opts, counts: new Map([['1', 0], ['2', 3], ['3', 1]]), voters: 4, multi: false, closesAt: '2026-12-26T18:00:00.000Z', link: 'https://x.test/#polls' };
+const flat = (m: ReturnType<typeof pollMessage>) => {
+  const out: Record<string, unknown>[] = [];
+  const walk = (n: unknown): void => {
+    if (Array.isArray(n)) return n.forEach(walk);
+    if (!n || typeof n !== 'object') return;
+    const o = n as Record<string, unknown>;
+    if (typeof o.type === 'number') out.push(o);
+    walk(o.components);
+    walk(o.accessory);
+  };
+  walk(m.components);
+  return out;
+};
+const said = (m: ReturnType<typeof pollMessage>) => flat(m).filter((c) => c.type === 10).map((c) => c.content as string).join('\n');
+const ids = (m: ReturnType<typeof pollMessage>) => flat(m).flatMap((c) => (typeof c.custom_id === 'string' ? [c.custom_id] : []));
+const at = { id: 7, question: 'Next?', options: opts, counts: new Map([['1', 0], ['2', 3], ['3', 1]]), voters: 4, multi: false, closesAt: '2026-12-26T18:00:00.000Z', link: 'https://x.test/#polls' };
+
+test('the Discord message: a row and a button each while open, the winner and no buttons after', () => {
   const open = pollMessage({ ...at, status: 'open' });
-  assert.equal(open.components.length, 2);
-  assert.deepEqual((open.components[0].components as { custom_id: string }[]).map((b) => b.custom_id), ['pv:7:1', 'pv:7:2', 'pv:7:3']);
-  assert.match(open.embeds[0].description, /4 people have voted\. Closes <t:1798308000:R>\./);
-  assert.ok(open.embeds[0].description.includes('\n') && !open.embeds[0].description.includes('\\n'));
+  assert.equal(open.flags, 32768);
+  assert.deepEqual(ids(open), ['pv:7:1', 'pv:7:2', 'pv:7:3']);
+  assert.match(said(open), /4 people have voted\. Closes <t:1798308000:R>\./);
+  assert.match(said(open), /Vorkath\*\* \(leading\)/);
   const done = pollMessage({ ...at, status: 'done', chosen: ['2'] });
-  assert.deepEqual(done.components, []);
-  assert.match(done.embeds[0].description, /Vorkath\*\* \(won\)[\s\S]*Vorkath won\.$/);
-  assert.match(pollMessage({ ...at, status: 'tied', tied: [], voters: 0 }).embeds[0].description, /Nobody voted, so staff are picking/);
+  assert.deepEqual(flat(done).filter((c) => c.type === 2 || c.type === 3), []);
+  assert.match(said(done), /Vorkath\*\* \(won\)[\s\S]*Vorkath won\.$/);
+  assert.match(said(pollMessage({ ...at, status: 'tied', tied: [], voters: 0 })), /Nobody voted, so staff are picking/);
+  // An embed posted before has to be cleared for the message to take the layout.
+  const edit = pollMessageEdit({ ...at, status: 'open' });
+  assert.deepEqual([edit.content, edit.embeds], [null, []]);
+});
+
+test('the Discord message stays inside Discord’s limits at any number of options', () => {
+  const bosses = BOSSES.map((b) => ({ type: 'boss', metric: b.key, name: `${b.label} `.padEnd(55, 'x') }));
+  for (const n of [2, MAX_VOTE_ROWS, MAX_VOTE_ROWS + 1, 25, 26, MAX_OPTIONS]) {
+    const options = cleanOptions(bosses.slice(0, n));
+    assert.equal(options.length, n);
+    for (const status of ['open', 'done'] as const) {
+      const m = pollMessage({ ...at, question: 'x'.repeat(300), options, status, multi: true, chosen: options.slice(0, 5).map((o) => o.id) });
+      const all = flat(m);
+      assert.ok(all.length <= 40, `${n} options: ${all.length} components`);
+      assert.ok(said(m).length <= 4000, `${n} options: ${said(m).length} characters`);
+      if (status !== 'open') continue;
+      const menus = all.filter((c) => c.type === 3) as { options: { value: string; label: string }[]; max_values: number }[];
+      if (n <= MAX_VOTE_ROWS) assert.equal(ids(m).length, n);
+      else assert.deepEqual(menus.flatMap((x) => x.options.map((o) => o.value)), options.map((o) => o.id), 'every option can be voted for');
+      assert.ok(menus.every((x) => x.options.length <= 25 && x.max_values === x.options.length && x.options.every((o) => o.label.length <= 100)));
+    }
+  }
+});
+
+test('a dropdown: replaces its own part of a several-vote, swaps a single one', () => {
+  assert.deepEqual(parsePollMenu('pvm:12:1'), { pollId: 12, menu: 1 });
+  assert.equal(parsePollMenu('pv:12:1'), null);
+  assert.deepEqual(menuVote(['1', '30'], ['1', '2', '3'], ['2', '3', '99'], true), ['30', '2', '3']);
+  assert.deepEqual(menuVote(['1', '30'], ['1', '2', '3'], [], true), ['30']);
+  assert.deepEqual(menuVote(['30'], ['1', '2'], ['2'], false), ['2']);
+  assert.deepEqual(menuVote(['2'], ['1', '2'], ['2'], false), []);
+});
+
+test('names: staff’s own, a ready-made set’s in any order, else what it counts', () => {
+  const dt2 = { type: 'boss' as const, metric: 'leviathan,vardorvis,dukeSucellus,whisperer' };
+  assert.equal(optionLabel(dt2), 'DT2 bosses');
+  assert.match(optionDetail(dt2)!, /Vardorvis/);
+  assert.equal(optionLabel({ ...dt2, name: 'Blorva week' }), 'Blorva week');
+  assert.equal(optionDetail({ type: 'boss', metric: 'vorkath' }), null);
+  assert.equal(optionDetail({ type: 'boss', metric: 'vorkath', name: 'Dragon week' }), 'Vorkath');
+  const [o] = cleanOptions([{ type: 'boss', metric: 'vorkath', name: '  Dragon\n  week  ' }]);
+  assert.equal(o.name, 'Dragon week');
+  assert.equal(cleanOptions([{ type: 'boss', metric: 'vorkath', name: 'x'.repeat(99) }])[0].name!.length, 55);
+  assert.equal('name' in cleanOptions([{ type: 'boss', metric: 'vorkath', name: ' ' }])[0], false);
+  const formatted = pollMessage({ ...at, options: cleanOptions([{ type: 'boss', metric: 'vorkath', name: '**x** [a](http://b)' }]), status: 'open' });
+  assert.ok(!said(formatted).includes('[a](http'), 'a name is not formatting');
+});
+
+test('ready-made sets are real, distinct, and fit one competition', () => {
+  for (const g of METRIC_GROUPS) assert.deepEqual(checkWeeklyMetric(g.type, g.metric), { ok: true, metric: g.metric }, g.label);
+  assert.equal(new Set(METRIC_GROUPS.map((g) => g.label)).size, METRIC_GROUPS.length);
+  assert.ok(METRIC_GROUPS.every((g) => metricGroupOf(g.type, g.metric) === g));
+  assert.equal(metricGroupOf('boss', 'vardorvis,leviathan'), null);
 });
 
 test('options: several counted together, efficiency races and earlier competitions', () => {

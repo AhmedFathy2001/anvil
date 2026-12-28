@@ -14,8 +14,9 @@ import {
   MAX_SERIES,
   parseWinnersPick,
   WINNERS_PICK_KEY,
+  MAX_OPTIONS,
 } from '@/lib/clanPolls';
-import { createPoll, parsePickers, parseResult, pollView, POLLS_STAFF_CHANNEL_KEY, openPollTypes, resolveOptions, runChoices } from '@/lib/clanPollsDb';
+import { createPoll, maxOptionsFor, parsePickers, parseResult, pollView, POLLS_STAFF_CHANNEL_KEY, openPollTypes, resolveOptions, runChoices } from '@/lib/clanPollsDb';
 import { listBotChannels } from '@/lib/discord-broadcast';
 import { getSetting } from '@/lib/settings';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
@@ -31,7 +32,7 @@ import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 export async function GET() {
   if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const clan = await requireClan();
-  const [rows, channels, cfgRaw, staffChannel, comps, runs, types] = await Promise.all([
+  const [rows, channels, cfgRaw, staffChannel, comps, runs, types, maxInDiscord] = await Promise.all([
     db.select().from(clanPolls).where(eq(clanPolls.clanId, clan.id)).orderBy(desc(clanPolls.id)).limit(25),
     listBotChannels(clan.id).catch(() => ({ enabled: false, channels: [] })),
     getSetting(clan.id, WINNERS_PICK_KEY),
@@ -44,6 +45,7 @@ export async function GET() {
       .limit(30),
     runChoices(clan.id),
     openPollTypes(clan.id),
+    maxOptionsFor(clan.id, 'any'),
   ]);
   const madeIds = [...new Set(rows.flatMap((r) => parseResult(r.result).made ?? []))];
   const made = madeIds.length
@@ -73,6 +75,8 @@ export async function GET() {
     channels: channels.channels,
     competitions: comps,
     runs,
+    maxOptions: MAX_OPTIONS,
+    maxInDiscord,
     metrics: [
       ...SKILLS.filter((s) => s !== 'overall').map((s) => ({ type: 'skill', metric: s, label: skillMetricLabel(s) })),
       ...RAIDS_ANY_MODE.map((r) => ({ type: 'boss', metric: r.key, label: r.label })),
@@ -108,6 +112,10 @@ export async function POST(request: Request) {
     const { channels } = await listBotChannels(clan.id).catch(() => ({ channels: [] as { id: string }[] }));
     if (!channels.some((c) => c.id === b.channelId)) return NextResponse.json({ error: 'Anvil’s bot can’t post in that channel.' }, { status: 400 });
     channelId = b.channelId;
+  }
+  const most = await maxOptionsFor(clan.id, channelId);
+  if (options.length > most) {
+    return NextResponse.json({ error: `Your clan’s own bot posts Discord’s built-in poll, which takes ${most} options at most. Remove some, or run this one on the site only.` }, { status: 400 });
   }
   let templateCompetitionId: number | null = null;
   if (Number.isInteger(b.templateCompetitionId)) {

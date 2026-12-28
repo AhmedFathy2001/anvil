@@ -123,8 +123,9 @@ test('closing edits the message: the winner shows and the buttons go; later pres
   await lib.closePoll(poll.id, clanId);
   const edit = calls.filter((c) => c.method === 'PATCH').at(-1)!;
   assert.equal(edit.path, '/channels/55/messages/777');
-  assert.deepEqual(edit.body!.components, []);
-  assert.match((edit.body!.embeds as { description: string }[])[0].description, /Mining won\./);
+  assert.deepEqual([edit.body!.flags, edit.body!.embeds, edit.body!.content], [32768, [], null], 'a message posted as an embed takes the new layout');
+  assert.ok(!JSON.stringify(edit.body).includes('custom_id'));
+  assert.match(JSON.stringify(edit.body), /Mining won\./);
   assert.match((await press(poll.id, '1', '1004')).content, /has closed/);
   assert.equal(await lib.setSiteVote(row, m.playerId, ['1']), false);
 });

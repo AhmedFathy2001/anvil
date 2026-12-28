@@ -17,7 +17,7 @@ import { buildBoard, pluginBoardScope } from '@/app/api/plugin/board/route';
 import { configFor as configRoute } from '@/app/api/plugin/config/route';
 import { GET as weeklyRoute } from '@/app/api/plugin/weekly-leaderboard/route';
 import { db } from '@/db';
-import { clans, eventParticipants, events, eventStartProofs, memberClogItems, memberClogKc, memberPersonalBests, settings, tiles, users } from '@/db/schema';
+import { clanPolls, clans, eventParticipants, events, eventStartProofs, memberClogItems, memberClogKc, memberPersonalBests, settings, tiles, users } from '@/db/schema';
 import { bossKillsFor, luckCandidates } from '@/lib/clogLuckBoard';
 import { formatPersonalBest, matchBestsToPages, titleCaseActivity } from '@/lib/clogProfile';
 import { itemLuck, pageBestRows } from '@/lib/logPageFacts';
@@ -33,6 +33,8 @@ import { getMemberItems } from '@/lib/memberProgressRead';
 import { buildActivity } from '@/lib/pluginActivity';
 import { canSeeClan } from '@/lib/clanAccess';
 import { type ClanEventView, listClanEvents, setGoing } from '@/lib/clanEvents';
+import { isClanMemberPlayer, openPollsFor, setSiteVote, voterKeysOf, votesOf } from '@/lib/clanPollsDb';
+import { pressVote } from '@/lib/clanPolls';
 import { ttlMemo } from '@/lib/ttlMemo';
 import { loadPlayerCard } from '@/lib/playerCard';
 import { accountForCharacter, accountStanding, playedCharacter } from '@/lib/pluginAccount';
@@ -1004,7 +1006,7 @@ async function homeView(request: Request, a: Args): Promise<View> {
 
   const auth = live ? (focus ? { eventId: focus.eventId, teamId: focus.teamId, playerId: focus.playerId, rsn: focus.rsn, userId: focus.userId } : await verifyPluginToken(request)) : null;
   const liveWeeklies = (cfg.panel?.weeklies ?? []).filter((w) => w.status === 'active');
-  const [feed, roster, boards, ownClan, clanEvents, myBoards, dayRanks] = await Promise.all([
+  const [feed, roster, boards, ownClan, clanEvents, polls, myBoards, dayRanks] = await Promise.all([
     auth
       ? buildActivity({ teamId: auth.teamId, eventId: auth.eventId, selfPlayerId: auth.playerId, selfRsn: auth.rsn, since: { sub: 0, comp: 0, rev: 0 } }).then((p) => p.activity)
       : Promise.resolve([]),
@@ -1021,6 +1023,8 @@ async function homeView(request: Request, a: Args): Promise<View> {
     !open && slug ? ownClanCard(request, slug) : Promise.resolve(null),
     // A creator space has no in-game clan events (lib/creatorSpaces).
     slug && cfg.activeClan?.kind !== 'creator' ? clanEventsFor(request, slug) : Promise.resolve([] as ClanEventView[]),
+    // Only the home page draws them, and never a reason it fails.
+    !open && slug && cfg.activeClan?.kind !== 'creator' ? pollsFor(request, slug).catch(() => undefined) : Promise.resolve(undefined),
     // Every live board this character is on rides the config (X-Anvil-Boards, lib/pluginBoards): the
     // tab lists them without asking again.
     Promise.resolve((cfg.boards ?? []).filter((b) => b.eventId !== (cfg.event?.id ?? cfg.homeBoard?.eventId))),
@@ -1092,6 +1096,7 @@ async function homeView(request: Request, a: Args): Promise<View> {
     clanPath,
     now,
     clanEvents,
+    polls,
     myBoards,
     raceBoard: (open === 'board' || focus) && live && cfg.event?.race ? await raceBoardFor(request, a, cfg.event ? `${clanPath}/events/${cfg.event.id}` : null, focus ? { eventId: focus.eventId, tiles: cfg.panel?.tiles ?? [] } : null) : null,
     notice,
@@ -1186,6 +1191,31 @@ async function clanEventGoingAct(request: Request, a: Args): Promise<View> {
   }
   const r = await setGoing(clan.id, Number(a.id), { userId: user.userId, playerId: playerId ?? null, displayName: null }, a.going === '1');
   return r.ok ? back() : message(r.error);
+}
+
+/** The clan's open polls, with the caller's own vote marked. */
+async function pollsFor(request: Request, slug: string): Promise<HomeData['polls']> {
+  const clan = await visibleClan(request, slug);
+  return clan ? openPollsFor(clan.id, (await viewerPlayerId(request)) ?? null) : undefined;
+}
+
+/** A vote pressed in the panel: the same vote as on the site or in Discord. Members of the poll's clan only. */
+async function pollVoteAct(request: Request, a: Args): Promise<View> {
+  const url = new URL(request.url);
+  url.search = new URLSearchParams({ clan: a.clan ?? '' }).toString();
+  const back = async (say?: string) => {
+    const v = await homeView(new Request(url, { headers: request.headers }), { clan: a.clan ?? '' });
+    return say ? { ui: col([text(say, 'error', { wrap: true }), gap(4), v.ui]) } : v;
+  };
+  const [clan, playerId] = await Promise.all([visibleClan(request, a.clan ?? ''), viewerPlayerId(request)]);
+  if (!clan || playerId == null) return message('Sign in to the plugin to vote.');
+  if (!(await isClanMemberPlayer(clan.id, playerId))) return message(`Only ${clan.name} members can vote.`);
+  if (!(await rateLimit(request, `plugin-poll-vote:${playerId}`, { limit: 30, windowMs: 60_000 })).ok) return back('Too many votes at once. Give it a minute.');
+  const id = Number(a.poll);
+  const poll = Number.isInteger(id) ? await db.query.clanPolls.findFirst({ where: and(eq(clanPolls.id, id), eq(clanPolls.clanId, clan.id)) }) : null;
+  if (!poll || poll.status !== 'open' || (poll.closesAt && Date.parse(poll.closesAt) <= Date.now())) return back('This poll has closed.');
+  const mine = await votesOf(poll, await voterKeysOf({ playerId }));
+  return (await setSiteVote(poll, playerId, pressVote(mine, a.option ?? '', poll.multi))) ? back() : back('This poll has closed.');
 }
 
 /** Your clan's card under its events; the same answer for a few minutes, the clan doesn't change by the second. */
@@ -1371,6 +1401,7 @@ async function actFor(request: Request, act: string, args: Args, fields: Args): 
   if (act === 'race-lifeline') return raceLifelineAct(request, args);
   if (act === 'proof-delete') return proofDeleteAct(request, args, fields.note);
   if (act === 'clan-event-going') return clanEventGoingAct(request, args);
+  if (act === 'poll-vote') return pollVoteAct(request, args);
   // Signing up from the panel (lib/pluginUi/signupPanel): the site's own writes, then the page again.
   if (act === 'event-signup') return bingoSignupAct(request, args, fields, homeView);
   if (act === 'event-withdraw') return bingoWithdrawAct(request, args, homeView);

@@ -9,25 +9,9 @@ import Input from '@/components/Input';
 import LocalTime from '@/components/LocalTime';
 import Select, { type SelectOption } from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
-import { optionLabel, type PollOption, type WinnersPickConfig } from '@/lib/clanPolls';
-import { MAX_WEEKLY_METRIC_KEYS } from '@/lib/weeklyMetricInput';
+import OptionPicker, { type Metric, type Pick, type Run } from '@/components/PollOptionPicker';
+import type { WinnersPickConfig } from '@/lib/clanPolls';
 
-interface Metric {
-  type: string;
-  metric: string;
-  label: string;
-}
-interface Run {
-  id: number;
-  title: string;
-  kind: string;
-}
-/** An option as picked here. The label is only an earlier competition's name; the server writes its own. */
-interface Pick {
-  type: string;
-  metric: string;
-  label?: string;
-}
 interface AdminPoll {
   id: number;
   kind: string;
@@ -59,105 +43,16 @@ interface View {
   competitions: { id: number; title: string; type: string }[];
   metrics: Metric[];
   runs: Run[];
+  maxOptions: number;
+  /** Fewer for a clan whose own bot posts Discord's built-in poll. */
+  maxInDiscord: number;
 }
 
 const API = '/api/admin/polls';
-const key = (m: { type: string; metric: string }) => `${m.type}:${m.metric}`;
-const nameOf = (p: Pick) => optionLabel(p as Omit<PollOption, 'id'>);
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 const HOURS: SelectOption[] = [12, 24, 48, 72, 120, 168].map((h) => ({ value: String(h), label: h < 48 ? `${h} hours` : `${h / 24} days` }));
 const DAYS: SelectOption[] = [3, 5, 7, 10, 14].map((d) => ({ value: String(d), label: `${d} days` }));
-
-const KIND: Record<string, string> = { skill: 'skill', boss: 'boss', efficiency: 'efficiency race' };
-
-/**
- * The things a competition can be: one skill or boss, several counted together as one option, an
- * efficiency race, or a competition the clan has run before.
- */
-function OptionPicker({ metrics, runs, value, onChange, max, placeholder }: { metrics: Metric[]; runs: Run[]; value: Pick[]; onChange: (v: Pick[]) => void; max: number; placeholder: string }) {
-  // The set being put together, while "Count several together" is open.
-  const [set, setSet] = useState<Pick[] | null>(null);
-  const has = (v: string) => value.some((x) => key(x) === v);
-  const all: (Pick & { name: string; keywords?: string[] })[] = [
-    ...runs.map((r) => ({ type: 'run', metric: String(r.id), label: r.title, name: `${r.title} (${r.kind}, run it again)`, keywords: ['run again', r.kind.toLowerCase()] })),
-    ...metrics.map((m) => ({ type: m.type, metric: m.metric, name: `${m.label} (${KIND[m.type]})` })),
-  ];
-  const choices = (list: typeof all) => list.map((o) => ({ value: key(o), label: o.name, keywords: o.keywords }));
-  const chips = (list: Pick[], remove: (p: Pick) => void) => (
-    <div className="flex flex-wrap gap-2">
-      {list.map((v) => (
-        <button key={key(v)} type="button" onClick={() => remove(v)} className="rounded-full border border-gold/50 bg-gold/10 px-3 py-1 text-left text-sm text-gold hover:bg-gold/20" aria-label={`Remove ${nameOf(v)}`}>
-          {nameOf(v)} ✕
-        </button>
-      ))}
-    </div>
-  );
-  const inSet = new Set(set?.flatMap((p) => p.metric.split(',')));
-  const together = set && set.length > 1 ? { type: set[0].type, metric: set.map((p) => p.metric).join(',') } : null;
-  return (
-    <div>
-      {chips(value, (v) => onChange(value.filter((x) => key(x) !== key(v))))}
-      {value.length < max && !set && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
-          <Select
-            className="w-full sm:w-80"
-            value=""
-            placeholder={placeholder}
-            ariaLabel={placeholder}
-            searchable
-            options={choices(all.filter((o) => !has(key(o))))}
-            onChange={(v) => {
-              const o = all.find((x) => key(x) === v);
-              if (o) onChange([...value, { type: o.type, metric: o.metric, label: o.label }]);
-            }}
-          />
-          <button type="button" onClick={() => setSet([])} className="min-h-11 text-sm text-gold hover:text-gold-light">
-            Count several together
-          </button>
-        </div>
-      )}
-      {set && (
-        <div className="mt-2 rounded-lg border border-card-border bg-brown-dark p-3">
-          <p className="mb-2 text-[13px] text-text-muted">Pick skills, or pick bosses. They become one option, and everything gained in them is added up.</p>
-          {chips(set, (v) => setSet(set.filter((x) => key(x) !== key(v))))}
-          {inSet.size < MAX_WEEKLY_METRIC_KEYS && (
-            <Select
-              className="mt-2 w-full sm:w-80"
-              value=""
-              placeholder={set.length === 0 ? 'Add a skill or boss…' : `Add another ${set[0].type}…`}
-              ariaLabel="Add to this option"
-              searchable
-              options={choices(
-                all.filter((o) => (set.length ? o.type === set[0].type : o.type === 'skill' || o.type === 'boss') && !o.metric.split(',').some((k) => inSet.has(k)) && inSet.size + o.metric.split(',').length <= MAX_WEEKLY_METRIC_KEYS),
-              )}
-              onChange={(v) => {
-                const o = all.find((x) => key(x) === v);
-                if (o) setSet([...set, { type: o.type, metric: o.metric }]);
-              }}
-            />
-          )}
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              disabled={!together}
-              onClick={() => {
-                if (together && !has(key(together))) onChange([...value, together]);
-                setSet(null);
-              }}
-              className="min-h-11 rounded-lg bg-gold px-4 text-sm font-semibold text-brown-dark disabled:opacity-50"
-            >
-              Add as one option
-            </button>
-            <button type="button" onClick={() => setSet(null)} className="min-h-11 text-sm text-text-muted hover:text-gold">
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 /** Which channel a poll is posted in; without one to offer, why, and where to fix it. */
 function ChannelField({ label, view, value, onChange, none = 'Site only' }: { label: string; view: View; value: string; onChange: (v: string) => void; none?: string }) {
@@ -269,7 +164,7 @@ export default function PollsAdmin() {
           </h2>
           <div className="space-y-2.5">
             {g.polls.map((p) => (
-              <PollRow key={`${p.id}:${p.status}`} poll={p} metrics={view.metrics} runs={view.runs} onChange={load} />
+              <PollRow key={`${p.id}:${p.status}`} poll={p} metrics={view.metrics} runs={view.runs} maxOptions={p.onDiscord ? view.maxInDiscord : view.maxOptions} onChange={load} />
             ))}
           </div>
         </div>
@@ -290,7 +185,7 @@ function outcome(poll: AdminPoll): string {
   return `${names} won`;
 }
 
-function PollRow({ poll, metrics, runs, onChange }: { poll: AdminPoll; metrics: Metric[]; runs: Run[]; onChange: () => void }) {
+function PollRow({ poll, metrics, runs, maxOptions, onChange }: { poll: AdminPoll; maxOptions: number; metrics: Metric[]; runs: Run[]; onChange: () => void }) {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string[]>(poll.status === 'closed' ? (poll.result.chosen ?? []) : []);
@@ -428,7 +323,7 @@ function PollRow({ poll, metrics, runs, onChange }: { poll: AdminPoll; metrics: 
       {poll.status === 'picking' && (
         <div className="mt-3">
           <p className="mb-1 text-[13px] text-text-muted">Choose the options for them. One is set up straight away; more open the vote.</p>
-          <OptionPicker metrics={metrics} runs={runs} value={staffPicks} onChange={setStaffPicks} max={10} placeholder="Add an option…" />
+          <OptionPicker metrics={metrics} runs={runs} value={staffPicks} onChange={setStaffPicks} max={maxOptions} />
           <button type="button" disabled={busy || staffPicks.length === 0} onClick={() => act({ action: 'options', picks: staffPicks })} className="mt-2 min-h-11 rounded-lg bg-gold px-4 text-sm font-semibold text-brown-dark disabled:opacity-50">
             Use these
           </button>
@@ -519,6 +414,8 @@ function NewPoll({ view, onMade }: { view: View; onMade: (said: string) => void 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
+  const most = channelId ? view.maxInDiscord : view.maxOptions;
+  const over = options.length - most;
   const [more, setMore] = useState(false);
   const summary = [
     resultMode === 'series' ? `The top ${topN} run one after another, ${lengthDays} days each` : `The winner runs for ${lengthDays} days`,
@@ -567,8 +464,8 @@ function NewPoll({ view, onMade }: { view: View; onMade: (said: string) => void 
           <Input value={question} maxLength={300} onChange={(e) => setQuestion(e.target.value)} disabled={busy} />
         </label>
         <div className="sm:col-span-2">
-          <span className="mb-1 block text-xs text-text-muted">Options (2 to 10)</span>
-          <OptionPicker metrics={view.metrics} runs={view.runs} value={options} onChange={setOptions} max={10} placeholder="Add an option…" />
+          <span className="mb-1 block text-xs text-text-muted">Options</span>
+          <OptionPicker metrics={view.metrics} runs={view.runs} value={options} onChange={setOptions} max={most} />
           <p className="mt-1.5 text-[13px] text-text-muted">
             {view.runs.length > 0
               ? 'Boss Rushes and item hunts you’ve run before are in the list too, and run again with the same targets and points. Their prizes and fees come along only when a treasurer or admin starts the poll.'
@@ -635,10 +532,11 @@ function NewPoll({ view, onMade }: { view: View; onMade: (said: string) => void 
         </label>
       </div>
       <div className="mt-4 flex items-center gap-3">
-        <button type="button" onClick={submit} disabled={busy || options.length < 2 || !question.trim()} className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-brown-dark disabled:opacity-50">
+        <button type="button" onClick={submit} disabled={busy || options.length < 2 || over > 0 || !question.trim()} className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-brown-dark disabled:opacity-50">
           {busy ? 'Starting…' : 'Start the poll'}
         </button>
         {options.length < 2 && !msg && <span className="text-[13px] text-text-muted">Add at least two options.</span>}
+        {over > 0 && <span className="text-[13px] text-red-400">Your clan’s own bot posts Discord’s built-in poll, which takes {most} options. Remove {over}, or run it on the site only.</span>}
         {msg && <span className="text-[13px] text-red-400">{msg}</span>}
       </div>
     </div>
@@ -689,7 +587,7 @@ function WinnersPick({ view, onSaved }: { view: View; onSaved: () => void }) {
           </label>
           <div className="sm:col-span-2">
             <span className="mb-1 block text-xs text-text-muted">They pick from (empty: any skill, or any boss after a competition on bosses or drops)</span>
-            <OptionPicker metrics={view.metrics} runs={view.runs} value={cfg.pool} onChange={(pool) => patch({ pool: pool as WinnersPickConfig['pool'] })} max={60} placeholder="Add to the list…" />
+            <OptionPicker metrics={view.metrics} runs={view.runs} value={cfg.pool} onChange={(pool) => patch({ pool: pool as WinnersPickConfig['pool'] })} max={60} />
           </div>
           <label className="block">
             <span className="mb-1 block text-xs text-text-muted">Time to pick (then the list picks at random)</span>

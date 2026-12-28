@@ -10,9 +10,12 @@
 // result sets up the next one, round after round until staff pause it.
 
 import { BOSSES, EFFICIENCY_METRICS, SKILLS, weeklyMetricLabel, weeklyMetricParts } from './constants.ts';
+import { metricGroupOf } from './metricGroups.ts';
 import { checkWeeklyMetric } from './weeklyMetricInput.ts';
 
-export const MAX_OPTIONS = 10; // Discord's limit for a native poll
+/** The most options a poll takes. Anvil's own message and the site show any number up to this. */
+export const MAX_OPTIONS = 50;
+export const MAX_NATIVE_OPTIONS = 10; // Discord's limit for a native poll
 export const MAX_QUESTION = 300; // Discord's limit
 export const MAX_ANSWER = 55; // Discord's limit
 export const MAX_POLL_HOURS = 24 * 14;
@@ -32,6 +35,8 @@ export interface PollOption {
   type: OptionType;
   /** One key, or several comma-separated that count together (lib/constants metricKeys). */
   metric: string;
+  /** What staff called it. Without one, the ready-made set's name or the metrics' own (optionLabel). */
+  name?: string;
   /** 'run' only, written by the server (lib/clanPollsDb resolveOptions): the competition's name and picture. */
   label?: string;
   icon?: string | null;
@@ -46,8 +51,21 @@ export function isMetric(type: unknown, metric: unknown): type is OptionType {
   return type === 'run' && /^[1-9]\d{0,8}$/.test(metric);
 }
 
-/** What an option is called. Several together name as many as fit, then count the rest: "Vorkath + Zulrah + 3 more". */
-export function optionLabel(o: Pick<PollOption, 'type' | 'metric' | 'label'>): string {
+/** A name as typed, on one line and within Discord's limit; null when nothing is left of it. */
+export function cleanOptionName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  // eslint-disable-next-line no-control-regex -- control characters are what this removes
+  return raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_ANSWER).trim() || null;
+}
+
+/**
+ * What an option is called: the name staff gave it, a ready-made set's ("DT2 bosses"), else what it counts.
+ * Several together name as many as fit, then count the rest: "Vorkath + Zulrah + 3 more".
+ */
+export function optionLabel(o: Pick<PollOption, 'type' | 'metric' | 'label' | 'name'>): string {
+  if (o.name) return o.name;
+  const group = metricGroupOf(o.type, o.metric);
+  if (group) return group.label;
   if (o.type === 'run') return (o.label ?? 'An earlier competition').slice(0, MAX_ANSWER);
   const full = weeklyMetricLabel(o.type, o.metric);
   if (full.length <= MAX_ANSWER) return full;
@@ -57,6 +75,14 @@ export function optionLabel(o: Pick<PollOption, 'type' | 'metric' | 'label'>): s
     if (short.length <= MAX_ANSWER) return short;
   }
   return full.slice(0, MAX_ANSWER);
+}
+
+/** What an option counts, when its name doesn't already say: "Vardorvis, The Whisperer, Duke Sucellus, The Leviathan". */
+export function optionDetail(o: Pick<PollOption, 'type' | 'metric' | 'label' | 'name'>): string | null {
+  if (o.type === 'run') return o.name && o.label && o.name !== o.label ? o.label : null;
+  if (o.type === 'efficiency') return o.name ? weeklyMetricLabel(o.type, o.metric) : null;
+  const parts = weeklyMetricParts(o.type, o.metric);
+  return optionLabel(o) === parts.join(' + ') ? null : parts.join(', ');
 }
 
 export const optionKey = (o: Pick<PollOption, 'type' | 'metric'>) => `${o.type}:${o.metric}`;
@@ -82,10 +108,12 @@ export function cleanOptions(raw: unknown, max: number = MAX_OPTIONS, stored = f
     if (seen.has(key)) continue;
     seen.add(key);
     const { label, icon } = r as { label?: unknown; icon?: unknown };
+    const name = cleanOptionName((r as { name?: unknown }).name);
     out.push({
       id: String(out.length + 1),
       type,
       metric: metric as string,
+      ...(name ? { name } : {}),
       ...(type === 'run' && typeof label === 'string' ? { label: label.slice(0, MAX_ANSWER), icon: typeof icon === 'string' ? icon : null } : {}),
       ...(stored && type === 'run' && (r as { money?: unknown }).money === true ? { money: true } : {}),
     });
@@ -169,7 +197,7 @@ export function nextHour(now: number): number {
 export function discordPollBody(question: string, options: PollOption[], hours: number, multi: boolean) {
   return {
     question: { text: question.slice(0, MAX_QUESTION) },
-    answers: options.map((o) => ({ poll_media: { text: optionLabel(o) } })),
+    answers: options.slice(0, MAX_NATIVE_OPTIONS).map((o) => ({ poll_media: { text: optionLabel(o) } })),
     duration: Math.max(1, Math.min(MAX_POLL_HOURS, Math.round(hours))),
     allow_multiselect: multi,
     layout_type: 1,
@@ -180,11 +208,36 @@ export function discordPollBody(question: string, options: PollOption[], hours: 
 
 const GOLD = 0xe0aa1e;
 const BAR = 10;
+/** Message flag: the message is laid out from components alone. Once set, a message keeps it. */
+const COMPONENTS_V2 = 1 << 15;
+/** A row with its own Vote button is 3 of the 40 components a message may hold; the rest of the message is 5. */
+export const MAX_VOTE_ROWS = 11;
+/** The most options one dropdown takes. */
+const MENU = 25;
+/** The most text a message may hold is 4,000 characters. */
+const MAX_TEXT = 3_900;
+const MAX_DETAIL = 100;
 
 /** `pv:<poll>:<option>`: a vote button. */
 export function parsePollButton(customId: string): { pollId: number; optionId: string } | null {
   const m = /^pv:(\d{1,9}):(\d{1,3})$/.exec(customId);
   return m ? { pollId: Number(m[1]), optionId: m[2] } : null;
+}
+
+/** `pvm:<poll>:<n>`: the nth dropdown of a poll with too many options for a button each. */
+export function parsePollMenu(customId: string): { pollId: number; menu: number } | null {
+  const m = /^pvm:(\d{1,9}):(\d)$/.exec(customId);
+  return m ? { pollId: Number(m[1]), menu: Number(m[2]) } : null;
+}
+
+/** The options one dropdown offers. */
+export const menuOptions = (options: PollOption[], menu: number) => options.slice(menu * MENU, (menu + 1) * MENU);
+
+/** What a dropdown leaves the person voting for: with several votes each, its own options are now exactly what was picked. */
+export function menuVote(mine: string[], offered: string[], picked: string[], multi: boolean): string[] {
+  const valid = picked.filter((id) => offered.includes(id));
+  if (!multi) return valid[0] ? pressVote(mine, valid[0], false) : mine;
+  return [...mine.filter((id) => !offered.includes(id)), ...valid];
 }
 
 export interface PollMessageInput {
@@ -202,22 +255,35 @@ export interface PollMessageInput {
   link: string | null;
 }
 
-/** The poll as the channel sees it now: votes so far and a button each while open, then the result. */
+/** Names are typed by staff: shown as typed, not as formatting. */
+const plain = (t: string) => t.replace(/[\\*_~`|>#[\]]/g, '\\$&');
+const clip = (t: string, n: number) => (t.length <= n ? t : `${t.slice(0, n - 1).trimEnd()}…`);
+
+/**
+ * The poll as the channel sees it now. While open, a row per option with its votes and its own Vote button;
+ * past MAX_VOTE_ROWS, the options as a list and dropdowns to vote with. After it, the result and no buttons.
+ */
 export function pollMessage(p: PollMessageInput) {
   const open = p.status === 'open';
+  const votes = (o: PollOption) => p.counts.get(o.id) ?? 0;
   const chosen = new Set(p.chosen ?? []);
-  const top = Math.max(1, ...p.options.map((o) => p.counts.get(o.id) ?? 0));
-  const lines = p.options.map((o) => {
-    const n = p.counts.get(o.id) ?? 0;
+  const top = Math.max(0, ...p.options.map(votes));
+  const text = (content: string) => ({ type: 10, content });
+  const rows = p.options.length <= MAX_VOTE_ROWS;
+  const line = (o: PollOption) => {
+    const n = votes(o);
     const full = n === 0 ? 0 : Math.max(1, Math.round((n / top) * BAR));
-    return `**${optionLabel(o)}**${chosen.has(o.id) ? ' (won)' : ''}\n${'▰'.repeat(full)}${'▱'.repeat(BAR - full)} ${n}`;
-  });
-  const names = (ids: string[] | undefined) => p.options.filter((o) => ids?.includes(o.id)).map(optionLabel).join(', ');
+    const mark = chosen.has(o.id) ? ' (won)' : open && n > 0 && n === top ? ' (leading)' : '';
+    const detail = rows ? optionDetail(o) : null;
+    return `**${plain(optionLabel(o))}**${mark}\n${detail ? `-# ${plain(clip(detail, MAX_DETAIL))}\n` : ''}${'▰'.repeat(full)}${'▱'.repeat(BAR - full)} ${n}`;
+  };
+  const names = (ids: string[] | undefined) => clip(p.options.filter((o) => ids?.includes(o.id)).map((o) => plain(optionLabel(o))).join(', '), 400);
   const voted = `${p.voters} ${p.voters === 1 ? 'person has' : 'people have'} voted.`;
   // Discord draws <t:…:R> as "in 14 hours" and keeps it right on its own.
   const closes = p.closesAt ? ` Closes <t:${Math.floor(Date.parse(p.closesAt) / 1000)}:R>.` : '';
+  const again = rows ? ' Press Vote again to take it back.' : p.multi ? '' : ' Pick yours again to take it back.';
   const foot = open
-    ? `${voted}${closes}${p.multi ? ' Pick as many as you like.' : ''} Press your pick again to take it back.`
+    ? `${voted}${closes}${p.multi ? ' Pick as many as you like.' : ''}${again}`
     : p.status === 'cancelled'
       ? 'This poll was cancelled.'
       : p.status === 'tied'
@@ -225,18 +291,61 @@ export function pollMessage(p: PollMessageInput) {
           ? 'The vote has closed. Nobody voted, so staff are picking.'
           : `The vote has closed. Tied between ${names(p.tied)}, so staff are picking.`
         : `The vote has closed. ${names(p.chosen)} won.`;
-  const rows: { type: number; components: unknown[] }[] = [];
-  if (open) {
-    const buttons = p.options.map((o) => ({ type: 2, style: 2, label: optionLabel(o), custom_id: `pv:${p.id}:${o.id}` }));
-    for (let i = 0; i < buttons.length; i += 5) rows.push({ type: 1, components: buttons.slice(i, i + 5) });
-    if (p.link) rows.push({ type: 1, components: [{ type: 2, style: 5, label: 'Vote on the site', url: p.link }] });
+  const title = `## ${plain(p.question)}`;
+
+  const body: unknown[] = [];
+  if (rows && open) {
+    for (const o of p.options) body.push({ type: 9, components: [text(line(o))], accessory: { type: 2, style: 2, label: 'Vote', custom_id: `pv:${p.id}:${o.id}` } });
+  } else {
+    // Too many for a row each: the most voted that fit, and how many more the dropdowns hold.
+    const ranked = rows ? p.options : [...p.options].sort((a, b) => votes(b) - votes(a));
+    const shown: string[] = [];
+    let room = MAX_TEXT - title.length - foot.length - 40;
+    for (const o of ranked) {
+      const l = line(o);
+      if (l.length + 1 > room) break;
+      shown.push(l);
+      room -= l.length + 1;
+    }
+    const left = ranked.length - shown.length;
+    if (shown.length) body.push(text(shown.join('\n') + (left > 0 ? `\nand ${left} more` : '')));
+    for (let m = 0; open && m * MENU < p.options.length; m++) {
+      const offered = menuOptions(p.options, m);
+      body.push({
+        type: 1,
+        components: [
+          {
+            type: 3,
+            custom_id: `pvm:${p.id}:${m}`,
+            placeholder: p.options.length > MENU ? `Vote: ${optionLabel(offered[0]).slice(0, 55)} and on` : 'Vote',
+            min_values: p.multi ? 0 : 1,
+            max_values: p.multi ? offered.length : 1,
+            options: offered.map((o) => ({ label: optionLabel(o), value: o.id, ...(optionDetail(o) ? { description: clip(optionDetail(o)!, MAX_DETAIL) } : {}) })),
+          },
+        ],
+      });
+    }
   }
   return {
-    embeds: [{ title: p.question.slice(0, 256), description: `${lines.join('\n')}\n\n${foot}`, color: GOLD }],
-    components: rows,
+    flags: COMPONENTS_V2,
+    components: [
+      {
+        type: 17,
+        accent_color: GOLD,
+        components: [
+          text(title),
+          ...body,
+          text(foot),
+          ...(open && p.link ? [{ type: 1, components: [{ type: 2, style: 5, label: 'Vote on the site', url: p.link }] }] : []),
+        ],
+      },
+    ],
     allowed_mentions: { parse: [] as never[] },
   };
 }
+
+/** The same message as an edit: one posted as an embed must have it cleared to take the new layout. */
+export const pollMessageEdit = (p: PollMessageInput) => ({ ...pollMessage(p), content: null, embeds: [] as never[] });
 
 /** What a press leaves the person voting for: their pick swapped, or taken back when pressed again. */
 export function pressVote(mine: string[], optionId: string, multi: boolean): string[] {
