@@ -317,6 +317,19 @@ test('Maggot King: shot from afar, melee for the slams, a bow for the larvae', (
   assert.ok(!names(safe).includes('Dwarven rock cake'));
 });
 
+test('Theatre chinchompas: the ranger carries them, nobody else, and the nylocas weapon stays', () => {
+  const go = (role: string, add: string[], preset: 'learner' | 'max' = 'max') => {
+    const p = maxPlayer();
+    const l = buildLoadout({ profile: profileFor('tob', idx)!, preset, player: { ...p, owned: [...p.owned, ...add.map(id)], mode: { team: 4, role } }, idx });
+    return { has: l.inventory.some((s) => /chinchompa/i.test(s?.name ?? '')), nylo: l.phases.find((x) => x.key === 'nylo-ranged')?.stance?.weapon };
+  };
+  const chins = ['Black chinchompa', 'Red chinchompa'];
+  assert.deepEqual(go('ranger', chins), { has: true, nylo: go('ranger', []).nylo });
+  assert.equal(go('ranger', []).has, false);
+  assert.equal(go('ranger', chins, 'learner').has, false);
+  for (const r of ['melee', 'north-freeze', 'south-freeze']) assert.equal(go(r, chins).has, false, r);
+});
+
 test('Theatre roles: their own nylocas and spellbook, every style still carried for Vasilias', () => {
   const role = (r: string | undefined, team = 4) => {
     const p = maxPlayer();

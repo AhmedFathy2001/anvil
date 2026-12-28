@@ -43,7 +43,6 @@ export const MAGGOT_KING: BossProfile = {
       style: 'ranged',
       rank: 'order',
       weapons: ['^webweaver bow', "^craw's bow", '^bow of faerdhinen', '^magic comp bow', '^scorching bow', '^crystal bow', '^venator bow', '^twisted bow', '^magic shortbow'],
-      required: true,
       missing: 'No bow: the larvae have to be shot out of the air',
     },
   ],

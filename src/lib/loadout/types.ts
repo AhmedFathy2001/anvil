@@ -122,6 +122,8 @@ export interface PhaseProfile {
  */
 export interface JobProfile {
   key: string;
+  /** Only this role brings it (the Theatre ranger's chinchompas). */
+  role?: string;
   /** The card's name for it: "Stab for the crystals", "Melee punish". */
   label: string;
   /** 'main': the worn style. */

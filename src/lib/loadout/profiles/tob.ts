@@ -138,6 +138,8 @@ export const TOB: BossProfile = {
     { key: 'ranged', label: 'Ranged', style: 'ranged', phases: ['nylo-ranged', 'vasilias-ranged', 'xarpus', 'maiden', 'sotetseg', 'verzik-p2'], ref: 'Toxic blowpipe', required: true, missing: 'No ranged weapon: the green nylocas take nothing else' },
     { key: 'magic', label: 'Magic', style: 'magic', phases: ['nylo-magic', 'vasilias-magic'], required: true, missing: 'No magic weapon: the blue nylocas take nothing else' },
     { key: 'nylocas', label: 'Fast hits on the nylocas', style: 'melee', phases: ['nylo-melee'], optional: true, pieces: { learner: 0, experienced: 0, max: 0 } },
+    // The blowpipe is still the nylocas weapon: these are for the ones that clump.
+    { key: 'chins', label: '15 to 25 for clumps of nylocas and the Maiden’s crabs', style: 'ranged', rank: 'order', role: 'ranger', weapons: ['^black chinchompa', '^red chinchompa'], presets: ['experienced', 'max'], optional: true },
     { key: 'salve', label: 'Salve for Bloat', style: 'main', piece: { slot: 'neck', items: ['^salve amulet ?\\(ei\\)', '^salve amulet ?\\(e\\)'] }, phases: ['bloat'], optional: true },
   ],
   rules: [],

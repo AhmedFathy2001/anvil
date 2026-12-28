@@ -429,7 +429,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
   const fight = forTeam(variant?.patch ? { ...input.profile, ...variant.patch } : input.profile, team, player.mode?.role, variant?.key);
   // A switch for bosses this route or role doesn't meet is no switch at all.
   const met = new Set(fight.phases.map((p) => p.key));
-  const profile: BossProfile = { ...fight, ...(fight.jobs ? { jobs: fight.jobs.filter((j) => !j.phases || j.phases.some((k) => met.has(k))) } : {}) };
+  const profile: BossProfile = { ...fight, ...(fight.jobs ? { jobs: fight.jobs.filter((j) => (!j.role || (j.role === player.mode?.role && !!team && rolesFor(input.profile, team, variant?.key).some((r) => r.key === j.role))) && (!j.phases || j.phases.some((k) => met.has(k)))) } : {}) };
   const plan = profile.presets[preset];
   const lv = player.levels;
   const unmet: Unmet[] = [];
@@ -875,9 +875,10 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     const idle = new Set(first.filled.filter((f) => f.kit && !f.byWorn && f.job.phases?.length && f.job.rank !== 'punish' && !used.has(f.job.key) && !first.filled.some((g) => g !== f && used.has(g.job.key) && g.kit?.weapon.id === f.kit!.weapon.id)).map((f) => f.job.key));
     let best = idle.size ? (buildOnce(main, idle) ?? first) : first;
     // A whole switch earns its slot by the time it saves over the run: without it, what is left does its part.
+    // One brought for a moment no phase stands for (a bow for larvae) has no time to save, and stays.
     const worth = plan.slotWorth;
     if (worth && Number.isFinite(best.time))
-      for (const f of best.filled.filter((x) => (x.kit || x.piece) && !x.byWorn && !x.job.required && x.job.rank !== 'punish')) {
+      for (const f of best.filled.filter((x) => (x.kit || x.piece) && !x.byWorn && !x.job.required && x.job.rank !== 'punish' && !(x.job.rank === 'order' && !x.job.phases))) {
         if (idle.has(f.job.key) || !best.packed.some((p) => p.job === f.job.key)) continue;
         const less = buildOnce(main, new Set([...idle, f.job.key]));
         if (!less || !Number.isFinite(less.time) || less.time > best.time + worth) continue;
