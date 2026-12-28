@@ -39,8 +39,8 @@ export async function trackName(raw: string): Promise<boolean> {
 
     // clan-scope: global -- a character belongs to a person, not to a clan.
     const acct = await db.query.accounts.findFirst({ where: eq(accounts.rsnNormalized, key) });
-    // "Delete me" and "leave them out" are about what we store, so they still hold here.
-    if (acct && (isErasedStandIn(acct) || (acct.claimedAt == null && acct.hiscoresOptOutAt))) return false;
+    // "Delete me" is about what we store, so it still holds here.
+    if (acct && isErasedStandIn(acct)) return false;
     if (!acct || (acct.claimedAt == null && acct.trackedAt == null)) {
       // clan-scope: global -- the platform's own ceiling.
       const [{ n }] = await db.select({ n: count() }).from(accounts).where(and(isNotNull(accounts.trackedAt), isNull(accounts.claimedAt)));

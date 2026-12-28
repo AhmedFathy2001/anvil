@@ -103,7 +103,6 @@ export async function ownYear(rsn: string, year: string, fromTheStart: boolean):
       isNotNull(accounts.trackedAt),
       isNull(accounts.claimedAt),
       isNull(accounts.erasedAt),
-      isNull(accounts.hiscoresOptOutAt),
     ),
     columns: { id: true, rsn: true, trackedAt: true },
   });

@@ -766,7 +766,7 @@ export async function enrollPartnerClans(competitionId: number): Promise<number>
   let enrolled = 0;
   for (const { clanId } of partners) {
     const rows = await db
-      .select({ id: clanRoster.id, rsn: clanRoster.rsn, claimedAt: clanRoster.claimedAt, optOut: accounts.hiscoresOptOutAt })
+      .select({ id: clanRoster.id, rsn: clanRoster.rsn, claimedAt: clanRoster.claimedAt })
       .from(clanRoster)
       .innerJoin(accounts, eq(accounts.id, clanRoster.accountId))
       .where(
@@ -781,7 +781,7 @@ export async function enrollPartnerClans(competitionId: number): Promise<number>
     // Each clan's own switches decide whether its names not on Anvil count (lib/hiscoresMembers).
     const switches = await hiscoresSwitches(clanId);
     const seats = rows.filter((m) =>
-      competitionMayEnter({ claimed: m.claimedAt != null, clanReads: switches.reads, clanCompetitions: switches.competitions, optedOut: m.optOut != null }),
+      competitionMayEnter({ claimed: m.claimedAt != null, clanReads: switches.reads, clanCompetitions: switches.competitions }),
     );
     for (const s of seats) {
       const ins = await db

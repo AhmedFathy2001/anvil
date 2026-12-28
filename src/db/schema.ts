@@ -424,9 +424,7 @@ export const accounts = pgTable('accounts', {
   // (lib/erasedCharacters). Its clans keep the name on their records.
   erasedAt: text('erased_at'),
   claimedAt: text('claimed_at'),
-  // Asked to be left out of hiscores reading while not on Anvil (lib/hiscoresMembers): the sweep
-  // skips the account while it is unclaimed and its readings were dropped when this was set. A clan's
-  // staff or Anvil staff set it on the person's behalf, since they have no login to do it with.
+  // Unused: hiscores are public, so nobody is left out of reading them. Drop it in a later migration.
   hiscoresOptOutAt: text('hiscores_opt_out_at'),
   // When somebody first looked this name up while it was not on Anvil (lib/trackedNames): the sweep
   // reads it from then on, with or without a clan.

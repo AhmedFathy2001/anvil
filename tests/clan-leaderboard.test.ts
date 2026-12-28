@@ -226,8 +226,6 @@ test('the Hall of Records ranks roster names not on Anvil, but only where they m
   await gainer(open, 'Hall Idle', 0, { claimed: false });
   await gainer(open, 'Hall Guest', 700_000, { claimed: false, kind: 'guest' });
   await gainer(null, 'Hall Clanless', 700_000, { claimed: false });
-  const asked = await gainer(open, 'Hall Asked Out', 700_000, { claimed: false });
-  await db.update(s.accounts).set({ hiscoresOptOutAt: stamp }).where(eq(s.accounts.id, asked));
   const gone = await gainer(open, 'Hall Left', 700_000, { claimed: false });
   await db.update(s.clanMemberships).set({ leftAt: stamp }).where(eq(s.clanMemberships.accountId, gone));
   await gainer(await clan('hall-off', {}, ['hiscores_members', 'false']), 'Hall Switched Off', 700_000, { claimed: false });
