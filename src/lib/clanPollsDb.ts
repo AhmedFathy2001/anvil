@@ -18,13 +18,13 @@ import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or } from 'drizzle-
 import { db } from '@/db';
 import { clanPolls, clanPollVotes, clanRoster, hosts, settings, players, users, weeklyCompetitions } from '@/db/schema';
 import {
+  castVote,
   cleanOptions,
   decide,
   discordPollBody,
   MAX_NATIVE_OPTIONS,
   MAX_OPTIONS,
   menuOptions,
-  menuVote,
   nextHour,
   optionDetail,
   optionKey,
@@ -33,15 +33,17 @@ import {
   parseWinnersPick,
   pickPool,
   parsePollButton,
+  parsePollCheck,
   parsePollMenu,
+  parsePollRemove,
   pickersFromStandings,
   pollMessage,
   pollMessageEdit,
-  pressVote,
   randomFrom,
   scheduleWindows,
   tally,
   voterCount,
+  voteReply,
   winnersPickQuestion,
   WINNERS_PICK_KEY,
   type PollMessageInput,
@@ -54,7 +56,7 @@ import { parsePrizeCurrency } from '@/lib/competitionGame';
 import { parseCompetitionMode } from '@/lib/competitionTeams';
 import { setWeeklyPool } from '@/lib/coffer';
 import { discordRest, getBotCredentials, getBotTokenSource } from '@/lib/discord-roles';
-import { invokerId, textReply, type Interaction, type InteractionResponse } from '@/lib/discordInteractions';
+import { CALLBACK_TYPE, invokerId, MESSAGE_FLAGS, type ActionRow, type Interaction, type InteractionResponse } from '@/lib/discordInteractions';
 import { clanPageUrl } from '@/lib/eventLinks';
 import { eventTypeRefusal } from '@/lib/eventTypeRollout';
 import { formatKeyForWeekly } from '@/lib/eventTypeRolloutRules';
@@ -649,14 +651,22 @@ export async function setSiteVote(poll: PollRow, playerId: number, optionIds: st
   return true;
 }
 
-/** A vote button pressed, or a vote dropdown used, in Discord. Null when the button isn't a poll's. Always answers privately. */
+/**
+ * A press on a poll in Discord: a vote, "Check my vote", or taking one back. Null when the button isn't a
+ * poll's. Always answers privately; taking back rewrites the private reply its button is on.
+ */
 export async function handlePollButton(interaction: Interaction): Promise<InteractionResponse | null> {
   const id = interaction.data?.custom_id ?? '';
   const press = parsePollButton(id);
-  const menu = press ? null : parsePollMenu(id);
-  const pollId = press?.pollId ?? menu?.pollId;
+  const menu = parsePollMenu(id);
+  const remove = parsePollRemove(id);
+  const check = parsePollCheck(id);
+  const pollId = press?.pollId ?? menu?.pollId ?? remove?.pollId ?? check;
   if (pollId == null) return null;
-  const say = (text: string) => textReply(text, { ephemeral: true });
+  const say = (content: string, components: ActionRow[] = []): InteractionResponse =>
+    remove
+      ? { type: CALLBACK_TYPE.UPDATE_MESSAGE, data: { content, components, allowed_mentions: { parse: [] } } }
+      : { type: CALLBACK_TYPE.CHANNEL_MESSAGE, data: { content, flags: MESSAGE_FLAGS.EPHEMERAL, components, allowed_mentions: { parse: [] } } };
   const discordId = invokerId(interaction);
   if (!discordId || !interaction.guild_id) return say('Vote from the server the poll is in.');
   // clan-scope: global -- a press carries only the poll's id; its clan's own server is checked next.
@@ -666,18 +676,23 @@ export async function handlePollButton(interaction: Interaction): Promise<Intera
 
   const keys = await voterKeysOf({ discordId });
   const options = parseOptions(poll.options);
-  const offered = menu ? menuOptions(options, menu.menu).map((o) => o.id) : [];
-  const now = await replaceVote(poll.id, keys, 'discord', (mine) =>
-    press ? pressVote(mine, press.optionId, poll.multi) : menuVote(mine, offered, interaction.data?.values ?? [], poll.multi),
-  );
-  if (!now) return say('This poll has closed.');
-  queuePollMessage(poll);
-  const names = options.filter((o) => now.includes(o.id)).map(optionLabel).join(', ');
-  const how = press ? ` Press another to ${poll.multi ? 'add it' : 'switch'}, or the same one to take it back.` : poll.multi ? '' : ' Pick another to switch, or the same one to take it back.';
-  const said = now.length ? `You’re voting for ${names.length > 1500 ? `${now.length} options` : names}.${how}` : 'Your vote is taken back.';
-  if (!now.length || !poll.rosterOnly || (await rosterKeys(poll.clanId, keys)).size > 0) return say(said);
+  let before: string[] | null = null;
+  let now: string[] | null;
+  if (check != null) now = await votesOf(poll, keys);
+  else {
+    now = await replaceVote(poll.id, keys, 'discord', (mine) => {
+      before = mine;
+      if (remove) return remove.optionId === 'all' ? [] : mine.filter((o) => o !== remove.optionId);
+      const offered = (menu ? menuOptions(options, menu.menu) : options).map((o) => o.id);
+      return castVote(mine, offered, press ? [press.optionId] : (interaction.data?.values ?? []), poll.multi);
+    });
+    if (!now) return say('This poll has closed.');
+    queuePollMessage(poll);
+  }
+  const { content, components } = voteReply({ pollId: poll.id, options, multi: poll.multi, before, now });
+  if (!now.length || !poll.rosterOnly || (await rosterKeys(poll.clanId, keys)).size > 0) return say(content, components);
   const link = await clanLink(poll.clanId, '/');
-  return say(`${said}\nOnly clan members count in this poll, and Anvil can’t match this Discord account to one yet. Sign in${link ? ` at ${link}` : ' on Anvil'} with it and link your character, and your vote counts.`);
+  return say(`${content}\nOnly clan members count in this poll, and Anvil can’t match this Discord account to one yet. Sign in${link ? ` at ${link}` : ' on Anvil'} with it and link your character, and your vote counts.`, components);
 }
 
 /**

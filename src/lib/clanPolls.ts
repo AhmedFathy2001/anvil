@@ -210,7 +210,7 @@ const GOLD = 0xe0aa1e;
 const BAR = 10;
 /** Message flag: the message is laid out from components alone. Once set, a message keeps it. */
 const COMPONENTS_V2 = 1 << 15;
-/** A row with its own Vote button is 3 of the 40 components a message may hold; the rest of the message is 5. */
+/** A row with its own Vote button is 3 of the 40 components a message may hold; the rest of the message is 6. */
 export const MAX_VOTE_ROWS = 11;
 /** The most options one dropdown takes. */
 const MENU = 25;
@@ -233,11 +233,56 @@ export function parsePollMenu(customId: string): { pollId: number; menu: number 
 /** The options one dropdown offers. */
 export const menuOptions = (options: PollOption[], menu: number) => options.slice(menu * MENU, (menu + 1) * MENU);
 
-/** What a dropdown leaves the person voting for: with several votes each, its own options are now exactly what was picked. */
-export function menuVote(mine: string[], offered: string[], picked: string[], multi: boolean): string[] {
+/**
+ * What a Vote button or dropdown on the channel's message leaves the person voting for. That message is
+ * the same for everybody, so it can't show whose vote is where: choosing what you already have keeps it.
+ * Taking a vote back is `pvx`, on the private reply that names it.
+ */
+export function castVote(mine: string[], offered: string[], picked: string[], multi: boolean): string[] {
   const valid = picked.filter((id) => offered.includes(id));
-  if (!multi) return valid[0] ? pressVote(mine, valid[0], false) : mine;
-  return [...mine.filter((id) => !offered.includes(id)), ...valid];
+  if (!valid.length) return mine;
+  return multi ? [...new Set([...mine, ...valid])] : [valid[0]];
+}
+
+/** `pvc:<poll>`: show me my vote. */
+export function parsePollCheck(customId: string): number | null {
+  const m = /^pvc:(\d{1,9})$/.exec(customId);
+  return m ? Number(m[1]) : null;
+}
+
+/** `pvx:<poll>:<option>`, or `all`: take a vote back. Only ever on a private reply. */
+export function parsePollRemove(customId: string): { pollId: number; optionId: string } | null {
+  const m = /^pvx:(\d{1,9}):(\d{1,3}|all)$/.exec(customId);
+  return m ? { pollId: Number(m[1]), optionId: m[2] } : null;
+}
+
+/** What the voter is told privately after a press, and the buttons to take a vote back. `before` is null when they only asked. */
+export function voteReply(p: { pollId: number; options: PollOption[]; multi: boolean; before: string[] | null; now: string[] }) {
+  const named = (ids: string[]) => {
+    const names = p.options.filter((o) => ids.includes(o.id)).map((o) => `**${plain(optionLabel(o))}**`);
+    const text = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '');
+    return text.length > 1200 ? `${names.length} options` : text;
+  };
+  const added = p.now.filter((id) => !p.before?.includes(id));
+  const gone = (p.before ?? []).filter((id) => !p.now.includes(id));
+  let content: string;
+  if (!p.now.length) content = gone.length ? 'Your vote is taken back. Press Vote on any option to vote again.' : 'You haven’t voted in this poll yet.';
+  else if (p.before === null) content = `You’re voting for ${named(p.now)}.`;
+  else if (!added.length && !gone.length) content = `You’re already voting for ${named(p.now)}. Nothing changed.`;
+  else if (gone.length && added.length) content = `Switched from ${named(gone)} to ${named(added)}.`;
+  else if (gone.length) content = `Took back ${named(gone)}. You’re still voting for ${named(p.now)}.`;
+  else if (p.before.length) content = `Added ${named(added)}. You’re voting for ${named(p.now)}.`;
+  else content = `Your vote is in: ${named(p.now)}.`;
+  if (p.now.length && added.length) content += p.multi ? ' Vote for as many as you like.' : ' Press Vote on another to switch.';
+
+  const button = (label: string, optionId: string) => ({ type: 2 as const, style: 2, label: clip(label, 80), custom_id: `pvx:${p.pollId}:${optionId}` });
+  const mine = p.options.filter((o) => p.now.includes(o.id));
+  // Five buttons a row and five rows: past what fits, only "all".
+  const buttons =
+    mine.length === 1 ? [button('Take it back', mine[0].id)] : mine.length > 1 ? [...(mine.length <= 24 ? mine.map((o) => button(`Take back ${optionLabel(o)}`, o.id)) : []), button('Take them all back', 'all')] : [];
+  const components = [];
+  for (let i = 0; i < buttons.length; i += 5) components.push({ type: 1 as const, components: buttons.slice(i, i + 5) });
+  return { content, components };
 }
 
 export interface PollMessageInput {
@@ -281,9 +326,8 @@ export function pollMessage(p: PollMessageInput) {
   const voted = `${p.voters} ${p.voters === 1 ? 'person has' : 'people have'} voted.`;
   // Discord draws <t:…:R> as "in 14 hours" and keeps it right on its own.
   const closes = p.closesAt ? ` Closes <t:${Math.floor(Date.parse(p.closesAt) / 1000)}:R>.` : '';
-  const again = rows ? ' Press Vote again to take it back.' : p.multi ? '' : ' Pick yours again to take it back.';
   const foot = open
-    ? `${voted}${closes}${p.multi ? ' Pick as many as you like.' : ''}${again}`
+    ? `${voted}${closes}${p.multi ? ' Vote for as many as you like.' : ' You can switch until then.'}`
     : p.status === 'cancelled'
       ? 'This poll was cancelled.'
       : p.status === 'tied'
@@ -318,7 +362,7 @@ export function pollMessage(p: PollMessageInput) {
             type: 3,
             custom_id: `pvm:${p.id}:${m}`,
             placeholder: p.options.length > MENU ? `Vote: ${optionLabel(offered[0]).slice(0, 55)} and on` : 'Vote',
-            min_values: p.multi ? 0 : 1,
+            min_values: 1,
             max_values: p.multi ? offered.length : 1,
             options: offered.map((o) => ({ label: optionLabel(o), value: o.id, ...(optionDetail(o) ? { description: clip(optionDetail(o)!, MAX_DETAIL) } : {}) })),
           },
@@ -336,7 +380,9 @@ export function pollMessage(p: PollMessageInput) {
           text(title),
           ...body,
           text(foot),
-          ...(open && p.link ? [{ type: 1, components: [{ type: 2, style: 5, label: 'Vote on the site', url: p.link }] }] : []),
+          ...(open
+            ? [{ type: 1, components: [{ type: 2, style: 2, label: 'Check my vote', custom_id: `pvc:${p.id}` }, ...(p.link ? [{ type: 2, style: 5, label: 'Vote on the site', url: p.link }] : [])] }]
+            : []),
         ],
       },
     ],

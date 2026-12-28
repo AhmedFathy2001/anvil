@@ -12,12 +12,15 @@ import {
   discordPollBody,
   MAX_OPTIONS,
   MAX_VOTE_ROWS,
-  menuVote,
   nextHour,
   optionDetail,
   optionLabel,
   parsePollButton,
+  castVote,
+  parsePollCheck,
   parsePollMenu,
+  parsePollRemove,
+  voteReply,
   pickPool,
   pickersFromStandings,
   pollMessage,
@@ -154,7 +157,7 @@ const at = { id: 7, question: 'Next?', options: opts, counts: new Map([['1', 0],
 test('the Discord message: a row and a button each while open, the winner and no buttons after', () => {
   const open = pollMessage({ ...at, status: 'open' });
   assert.equal(open.flags, 32768);
-  assert.deepEqual(ids(open), ['pv:7:1', 'pv:7:2', 'pv:7:3']);
+  assert.deepEqual(ids(open), ['pv:7:1', 'pv:7:2', 'pv:7:3', 'pvc:7']);
   assert.match(said(open), /4 people have voted\. Closes <t:1798308000:R>\./);
   assert.match(said(open), /Vorkath\*\* \(leading\)/);
   const done = pollMessage({ ...at, status: 'done', chosen: ['2'] });
@@ -178,20 +181,45 @@ test('the Discord message stays inside Discord’s limits at any number of optio
       assert.ok(said(m).length <= 4000, `${n} options: ${said(m).length} characters`);
       if (status !== 'open') continue;
       const menus = all.filter((c) => c.type === 3) as { options: { value: string; label: string }[]; max_values: number }[];
-      if (n <= MAX_VOTE_ROWS) assert.equal(ids(m).length, n);
+      if (n <= MAX_VOTE_ROWS) assert.equal(ids(m).length, n + 1);
       else assert.deepEqual(menus.flatMap((x) => x.options.map((o) => o.value)), options.map((o) => o.id), 'every option can be voted for');
       assert.ok(menus.every((x) => x.options.length <= 25 && x.max_values === x.options.length && x.options.every((o) => o.label.length <= 100)));
     }
   }
 });
 
-test('a dropdown: replaces its own part of a several-vote, swaps a single one', () => {
+test('voting from the channel never takes a vote away', () => {
   assert.deepEqual(parsePollMenu('pvm:12:1'), { pollId: 12, menu: 1 });
   assert.equal(parsePollMenu('pv:12:1'), null);
-  assert.deepEqual(menuVote(['1', '30'], ['1', '2', '3'], ['2', '3', '99'], true), ['30', '2', '3']);
-  assert.deepEqual(menuVote(['1', '30'], ['1', '2', '3'], [], true), ['30']);
-  assert.deepEqual(menuVote(['30'], ['1', '2'], ['2'], false), ['2']);
-  assert.deepEqual(menuVote(['2'], ['1', '2'], ['2'], false), []);
+  assert.deepEqual(castVote(['2'], ['1', '2'], ['2'], false), ['2'], 'the same one again keeps it');
+  assert.deepEqual(castVote(['30'], ['1', '2'], ['2'], false), ['2']);
+  assert.deepEqual(castVote(['1', '30'], ['1', '2', '3'], ['2', '3', '99'], true), ['1', '30', '2', '3']);
+  assert.deepEqual(castVote(['1'], ['1', '2'], [], true), ['1']);
+});
+
+test('the private reply says what happened, and holds the way to undo it', () => {
+  assert.equal(parsePollCheck('pvc:12'), 12);
+  assert.deepEqual(parsePollRemove('pvx:12:all'), { pollId: 12, optionId: 'all' });
+  assert.equal(parsePollRemove('pvx:12:x'), null);
+  const [a, b] = opts.map((o) => `\\*\\*${optionLabel(o)}\\*\\*`);
+  const tell = (before: string[] | null, now: string[], multi = false) => voteReply({ pollId: 7, options: opts, multi, before, now });
+  const undo = (r: ReturnType<typeof tell>) => r.components.flatMap((c) => c.components.map((x) => x.custom_id));
+  assert.match(tell([], ['1']).content, new RegExp(`^Your vote is in: ${a}\\.`));
+  assert.match(tell(['1'], ['2']).content, new RegExp(`^Switched from ${a} to ${b}\\.`));
+  assert.match(tell(['1'], ['1']).content, /already voting for .* Nothing changed\.$/);
+  assert.match(tell(['1'], ['1', '2'], true).content, new RegExp(`^Added ${b}\\. You’re voting for ${a} and ${b}\\.`));
+  assert.match(tell(['1', '2'], ['2'], true).content, new RegExp(`^Took back ${a}\\. You’re still voting for ${b}\\.`));
+  assert.match(tell(null, []).content, /haven’t voted/);
+  assert.match(tell(['1'], []).content, /^Your vote is taken back/);
+  assert.deepEqual(undo(tell([], ['1'])), ['pvx:7:1']);
+  assert.deepEqual(undo(tell(['1'], ['1', '2'], true)), ['pvx:7:1', 'pvx:7:2', 'pvx:7:all']);
+  assert.deepEqual(undo(tell(['1'], [])), []);
+  const many = cleanOptions(BOSSES.map((x) => ({ type: 'boss', metric: x.key })));
+  for (const n of [24, 25, many.length]) {
+    const r = voteReply({ pollId: 7, options: many, multi: true, before: [], now: many.slice(0, n).map((o) => o.id) });
+    assert.ok(r.components.length <= 5 && r.components.every((c) => c.components.length <= 5) && r.content.length <= 2000);
+    assert.equal(undo(r).at(-1), 'pvx:7:all');
+  }
 });
 
 test('names: staff’s own, a ready-made set’s in any order, else what it counts', () => {
