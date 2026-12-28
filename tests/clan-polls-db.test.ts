@@ -271,3 +271,29 @@ test('a Boss Rush and an item hunt set up in the poll become those events, with 
   const bare = await lib.resolveOptions(clanId, checked.options);
   assert.ok(!JSON.stringify(bare).includes('5000000') && !JSON.stringify(bare).includes('9000000') && !JSON.stringify(bare).includes('"money"'));
 });
+
+test('a moderator who rewrites an option on the approved list does not get its prizes', async () => {
+  const { WINNERS_PICK_KEY } = await import('../src/lib/clanPolls.ts');
+  const { DEFAULT_HUNT, huntPayload } = await import('../src/lib/huntForm.ts');
+  const { parseHunt } = await import('../src/lib/itemHunt.ts');
+  const { parseWeeklyPrizes } = await import('../src/lib/weeklyPrizes.ts');
+  const rushOn = (boss: string) => huntPayload({ ...DEFAULT_HUNT, rule: 'rush', rush: { ...DEFAULT_HUNT.rush, targets: [boss] } });
+  const listed = lib.checkHuntOptions([{ type: 'hunt', metric: 'hlisted', hunt: rushOn('Zulrah'), setup: { prizes: [9_000_000] } }], true);
+  assert.ok(listed.ok);
+  await settings.setSetting(clanId, WINNERS_PICK_KEY, JSON.stringify({ on: true, copyMoney: true, pool: await lib.resolveOptions(clanId, listed.options, undefined, () => true) }));
+  const madeFrom = async (pick: object, money: boolean) => {
+    const poll = await start({ copyMoney: true, channelId: null });
+    await db.update(s.clanPolls).set({ status: 'picking', kind: 'winners_pick', make: 'auto' }).where(eq(s.clanPolls.id, poll.id));
+    const checked = lib.checkHuntOptions([pick], money);
+    const picks = 'hunt' in pick ? (checked as { options: unknown[] }).options : [pick];
+    await lib.finishPicking(poll.id, clanId, Date.now(), picks as never, money);
+    const done = (await db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, poll.id) }))!;
+    const [id] = JSON.parse(done.result!).made as number[];
+    const c = (await db.query.weeklyCompetitions.findFirst({ where: eq(s.weeklyCompetitions.id, id) }))!;
+    return [parseHunt(c.hunt)!.rush!.targets[0], parseWeeklyPrizes(c.prizes).places.map((x) => x.gp)];
+  };
+  const key = { type: 'hunt', metric: 'hlisted' };
+  assert.deepEqual(await madeFrom(key, false), ['Zulrah', [9_000_000]], 'as the treasurer saved it');
+  assert.deepEqual(await madeFrom({ ...key, hunt: rushOn('Vorkath') }, false), ['Vorkath', []], 'their rules, no prizes');
+  assert.deepEqual(await madeFrom({ ...key, hunt: rushOn('Vorkath'), setup: { prizes: [1_000_000] } }, true), ['Vorkath', [1_000_000]], 'a treasurer writes their own');
+});

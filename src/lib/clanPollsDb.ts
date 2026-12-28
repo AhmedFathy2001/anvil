@@ -872,8 +872,11 @@ export async function finishPicking(pollId: number, clanId: number, now = Date.n
   const approved = new Set(poll.copyMoney && cfg.copyMoney ? cfg.pool.map(optionKey) : []);
   // A pick is stored as what it counts: its name, and a Boss Rush's or hunt's rules, come from the list.
   const listed = new Map<string, object>(cfg.pool.map((o) => [optionKey(o), o]));
-  raw = raw.map((o) => ({ ...listed.get(`${o.type}:${o.metric}`), ...o }));
-  let options = await resolveOptions(clanId, raw, await maxOptionsFor(clanId, poll.channelId), (o) => (by === 'staff' && staffMoney) || approved.has(optionKey(o)));
+  // Rules or settings staff wrote themselves are not the ones on the list, whatever id they came under:
+  // they stand as written and lose the list's approval.
+  const rewritten = new Set((staffPicks as { type: string; metric: string; hunt?: unknown; setup?: unknown }[] | undefined)?.filter((o) => o.hunt || o.setup).map((o) => `${o.type}:${o.metric}`));
+  raw = raw.map((o) => (rewritten.has(`${o.type}:${o.metric}`) ? o : { ...listed.get(`${o.type}:${o.metric}`), ...o }));
+  let options = await resolveOptions(clanId, raw, await maxOptionsFor(clanId, poll.channelId), (o) => (by === 'staff' && staffMoney) || (approved.has(optionKey(o)) && !rewritten.has(optionKey(o))));
   if (options.length === 0) {
     if (staffPicks) return;
     // Everything picked has been deleted since: any boss or skill, rather than a round that never ends.
