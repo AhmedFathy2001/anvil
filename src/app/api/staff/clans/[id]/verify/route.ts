@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { requirePlatformApi, CAN_WRITE } from '@/lib/platformAccess';
-import { unverify, verifyManually } from '@/lib/clanVerification';
+import { giveDisputedName, unverify, verifyManually } from '@/lib/clanVerification';
 
 /**
  * Verifying a clan by hand, and withdrawing a badge.
@@ -35,7 +35,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ ok: true, verified: false });
   }
 
-  const result = await verifyManually(clanId, String(body.inGameName ?? ''), actor.user.userId);
+  // `takeFrom`: the clan holding a disputed name, settled for this one (the staff Today page).
+  const takeFrom = Number(body.takeFrom);
+  const result =
+    Number.isInteger(takeFrom) && takeFrom > 0
+      ? await giveDisputedName(takeFrom, clanId, String(body.inGameName ?? ''), actor.user.userId)
+      : await verifyManually(clanId, String(body.inGameName ?? ''), actor.user.userId);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
   return NextResponse.json({ ok: true, verified: true });
 }

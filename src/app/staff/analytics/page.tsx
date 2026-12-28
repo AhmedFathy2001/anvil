@@ -1,4 +1,5 @@
 import ClanLink from '@/components/ClanLink';
+import PlatformTotalsTab from './PlatformTotalsTab';
 import { notFound } from 'next/navigation';
 
 import { requireOwnerPage } from '@/lib/ownerAccess';
@@ -16,13 +17,14 @@ import ScrollStrip from '@/components/ScrollStrip';
 
 export const dynamic = 'force-dynamic';
 
-type AnalyticsTab = 'adoption' | 'journeys' | 'growth' | 'plugin' | 'traffic';
+type AnalyticsTab = 'adoption' | 'journeys' | 'growth' | 'plugin' | 'traffic' | 'totals';
 const ANALYTICS_TABS: { key: AnalyticsTab; label: string }[] = [
   { key: 'adoption', label: 'Adoption' },
   { key: 'journeys', label: 'Journeys' },
   { key: 'growth', label: 'Growth' },
   { key: 'plugin', label: 'Plugin' },
   { key: 'traffic', label: 'Traffic & sources' },
+  { key: 'totals', label: 'Totals' },
 ];
 
 /**
@@ -94,6 +96,8 @@ export default async function StaffAnalyticsPage({
           </ClanLink>
         ))}
       </nav>
+
+      {tab === 'totals' && <PlatformTotalsTab />}
 
       {tab === 'adoption' && (
         <>
