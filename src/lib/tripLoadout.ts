@@ -191,7 +191,7 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
   };
   const n = teamOf(profile, rule?.team ?? inp.team);
   const sel = variantOf(profile, rule?.variant ?? picked, n)?.key;
-  const versions = variants.length > 1 ? { label: profile.key === 'yama' ? 'Contract' : profile.key === 'tfa' ? 'Route' : ['tob', 'cox'].includes(profile.key) ? 'Mode' : 'Version', options: variants.map((v) => ({ key: v.key, label: v.label })), sel } : null;
+  const versions = sel != null && variants.length > 1 ? { label: profile.key === 'yama' ? 'Contract' : profile.key === 'tfa' ? 'Route' : ['tob', 'cox'].includes(profile.key) ? 'Mode' : 'Version', options: variants.map((v) => ({ key: v.key, label: v.label })), sel } : null;
   // Only where the place changes the setup: somewhere multi-combat, or with room for a cannon.
   const level = inp.idx.monster(variants.find((v) => v.key === sel)?.monsters.main ?? '')?.cb;
   const places = profile.spots?.length ? spotsOf(profile.name, level) : [];
