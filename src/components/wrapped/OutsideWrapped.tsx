@@ -11,8 +11,10 @@ function reason(found: Exclude<OutsideYear, { kind: 'year' }>, year: string): { 
   if (found.kind === 'busy') return { title: 'A lot of people are asking right now', line: `Give it a minute, then load this page again for ${rsn}’s ${year}.` };
   if (found.kind === 'quiet') {
     return {
-      title: `A quiet ${year} for ${rsn}`,
-      line: found.since ? `No XP or boss kills gained since ${longDate(found.since)}, when their readings start.` : `No XP or boss kills gained all year.`,
+      title: `No progress in ${year}`,
+      line: found.since
+        ? `No XP or boss kills gained since ${longDate(found.since)}, when their readings start. This is where they stand on the hiscores.`
+        : 'No XP or boss kills gained all year. This is where they stand on the hiscores.',
     };
   }
   return {
@@ -28,21 +30,18 @@ export function OutsideEmpty({ found, year, card }: { found: Exclude<OutsideYear
   const { title, line } = reason(found, year);
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <h1 className="text-2xl font-bold text-gold">{found.rsn}, {year} Wrapped</h1>
-      <div className="rounded-xl border border-dashed border-card-border p-8 text-center">
-        <p className="mb-1 text-lg font-semibold">{title}</p>
-        <p className="mx-auto max-w-[52ch] text-balance text-sm text-text-muted">{line}</p>
-      </div>
-      {found.kind !== 'busy' && <WrappedFinder year={year} title="Try another name" line="Any player, on Anvil or not." />}
-      {card && (
-        <>
-          <div className="rounded-xl border border-card-border bg-card-bg p-5">
-            <h2 className="mb-4 font-semibold">{card.rsn} on the hiscores today</h2>
+      <div className="rounded-xl border border-card-border bg-card-bg p-5">
+        <h1 className="display break-words text-3xl font-semibold text-gold-light">{found.rsn}</h1>
+        <p className="mt-1 font-semibold">{title}</p>
+        <p className="mt-0.5 max-w-[70ch] text-sm text-text-muted">{line}</p>
+        {card && (
+          <div className="mt-5 empty:hidden">
             <HiscoresTotals card={card} />
           </div>
-          <HiscoresLists card={card} />
-        </>
-      )}
+        )}
+      </div>
+      {found.kind !== 'busy' && <WrappedFinder year={year} title="See another player’s year" line="Any player, on Anvil or not." />}
+      {card && <HiscoresLists card={card} />}
       <OutsideJoin year={year} />
     </div>
   );

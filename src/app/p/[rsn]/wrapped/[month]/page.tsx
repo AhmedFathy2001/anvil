@@ -27,7 +27,7 @@ import {
 } from '@/lib/monthlyWrappedRules';
 import { outsideYear } from '@/lib/outsideYear';
 import { OUTSIDE_WHAT_COUNTS, sameName } from '@/lib/outsideYearRules';
-import { publicHiscoresCard } from '@/lib/publicHiscoresCard';
+import { outsideCard } from '@/lib/outsideCard';
 import { yearWithStory, type YearStory } from '@/lib/yearlyStory';
 import { SLIDE_ORDER, TITLES, WHAT_COUNTS, earnedTitles, titleInputOf, type SlideId } from '@/lib/yearlyStoryRules';
 import type { YearlyWrapped } from '@/lib/yearlyWrappedRules';
@@ -168,7 +168,7 @@ export default async function MonthlyWrappedPage({ params, searchParams }: { par
   if (!data) notFound();
   const outside = 'outside' in data;
   if ('none' in data) {
-    const now = await publicHiscoresCard(data.none.rsn);
+    const now = await outsideCard(data.none.rsn, await headers());
     return <OutsideEmpty found={data.none} year={data.key} card={now.kind === 'card' ? now.card : null} />;
   }
   const { character, w, year, story, months, key, preview } = data;
