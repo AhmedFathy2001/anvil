@@ -232,15 +232,6 @@ const PAGES: readonly SettingEntry[] = [
     minRole: 'moderator',
   },
   {
-    id: 'access-visibility',
-    label: 'Who can see this clan',
-    description: 'Whether boards, roster and records are public or members-only.',
-    keywords: ['privacy', 'private', 'public', 'visibility', 'access', 'members only'],
-    href: '/admin/people/joining#access-visibility',
-    section: 'People → Joining',
-    minRole: 'admin',
-  },
-  {
     id: 'access-guests',
     label: 'Who can be a guest',
     description: 'Guests play with the clan without being in it in game: anyone, ask first, or nobody.',

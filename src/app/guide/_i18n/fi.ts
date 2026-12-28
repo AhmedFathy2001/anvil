@@ -3222,7 +3222,6 @@ const fi: PartialGuideDict = {
       title: 'Laita Streaming päälle',
       body: [
         'Mene kohtaan Admin → **Settings** → **Profile** ja kytke **Streaming** päälle.',
-        'Vain julkinen klaani voi striimata. Katsojien pitää voida avata tapahtumasivusi, ja yksityinen klaani piilottaa sen heiltä. Klaanista, jolla Streaming on päällä, ei voi tehdä yksityistä ennen kuin laitat sen pois.',
         'Kun se on päällä, yhdistä Twitch-, YouTube- tai Kick-kanavasi heti sen alla.',
       ],
     },
@@ -3384,7 +3383,7 @@ const fi: PartialGuideDict = {
         },
       ],
       outro:
-        '**Who can see this clan** on joko **Anyone** (taulun linkki toimii kenelle tahansa, jolle sen lähetät) tai **Members only** (muut näkevät klaanin kortin ja kutsun hakea). **List in the Clan Hall** lisää klaanin julkiseen klaanilistaan. Sen poistaminen käytöstä ei tee klaanista yksityistä.',
+        '**List in the Clan Hall** lisää klaanin julkiseen klaanilistaan. Sen poistaminen käytöstä ei tee klaanista yksityistä.',
       note: {
         tag: 'Mikään näistä ei koske jäseniänne',
         body: 'Jäsenlistan synkronointi antaa jäsenille paikan, sanoivat nämä mitä tahansa. Omaa henkilökuntaanne ei myöskään koskaan kohdella vieraina: henkilökunnan jäsenen hahmo saa jäsenpaikan ilman pyyntöä.',
@@ -4298,7 +4297,7 @@ const fi: PartialGuideDict = {
         },
         {
           term: 'Klaanin jäsensivu',
-          body: '`/c/<clan>/members/<name>`: sama hahmo, sellaisena kuin yksi klaani sen näkee, avattuna klaanin **Members**-listasta. Yksityinen klaani näyttää jäsenensä vain omilleen.',
+          body: '`/c/<clan>/members/<name>`: sama hahmo, sellaisena kuin yksi klaani sen näkee, avattuna klaanin **Members**-listasta.',
         },
       ],
     },
@@ -4602,7 +4601,7 @@ const fi: PartialGuideDict = {
       title: 'Pelaajille',
       body: [
         'Et ilmoittaudu. Jos olet klaanin rosterilla kun se alkaa, olet mukana. Löydät sen klaanisi **Events**-sivulta, lisäosan sivupaneelin **Clan**-välilehdeltä asemasi kanssa, ja Discordista kun se alkaa ja päättyy.',
-        'Jokaisella kilpailulla on oma sivu livetaulukolla ja siitä, miten kisa eteni päivittäin. Yksityinen klaani näyttää sen vain omille jäsenilleen.',
+        'Jokaisella kilpailulla on oma sivu livetaulukolla ja siitä, miten kisa eteni päivittäin.',
         'Lisäosalla pelaaminen pitää lukemasi ajantasaisena. Ilman sitä sinä lasketaan yhä, vain hiscoren vauhdilla.',
       ],
     },

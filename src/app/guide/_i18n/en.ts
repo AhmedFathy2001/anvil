@@ -3220,7 +3220,6 @@ export const en = {
       title: 'Turn on Streaming',
       body: [
         'Go to Admin → **Settings** → **Profile** and turn on **Streaming**.',
-        'Only a public clan can stream. Viewers have to open your event page, and a private clan hides it from them. A clan with Streaming on can’t go private until you turn it off.',
         'Once it is on, connect your Twitch, YouTube or Kick channel right below it.',
       ],
     },
@@ -3382,7 +3381,7 @@ export const en = {
         },
       ],
       outro:
-        '**Outsiders in your events** is **Just that event** (the default: someone from outside plays that event and is gone from the clan when it ends; they show under **Event players**, where **Make guest** keeps one) or **Keep them as guests**. **When someone leaves the clan in game** is **Ask us each time** (the default: they wait under **Left in game** on Joining, with Keep as guest or Remove, because the game cannot tell a kick from a leave), **Keep them as a guest**, or **Remove them**. **Who can see this clan** is **Anyone** (a board link works for whoever you send it to) or **Members only** (everyone else sees the clan’s card and an invitation to apply). **List in the Clan Hall** puts the clan on the public list of clans. Turning it off does not make the clan private.',
+        '**Outsiders in your events** is **Just that event** (the default: someone from outside plays that event and is gone from the clan when it ends; they show under **Event players**, where **Make guest** keeps one) or **Keep them as guests**. **When someone leaves the clan in game** is **Ask us each time** (the default: they wait under **Left in game** on Joining, with Keep as guest or Remove, because the game cannot tell a kick from a leave), **Keep them as a guest**, or **Remove them**. **List in the Clan Hall** puts the clan on the public list of clans. Turning it off does not make the clan private.',
       note: {
         tag: 'None of these touch your members',
         body: 'The roster sync seats members whatever these say. Your own staff are never treated as guests either: a staff member’s character gets a member seat without a request.',
@@ -4279,7 +4278,7 @@ export const en = {
         },
         {
           term: 'A clan’s member page',
-          body: '`/c/<clan>/members/<name>`: the same character as one clan sees it, reached from that clan’s **Members** list. A private clan shows its members only to its own people.',
+          body: '`/c/<clan>/members/<name>`: the same character as one clan sees it, reached from that clan’s **Members** list.',
         },
       ],
     },
@@ -4593,7 +4592,7 @@ export const en = {
       title: 'For players',
       body: [
         'You don’t sign up. If you are on the clan roster when it starts, you are in. Find it on your clan’s **Events** page, in the plugin side panel’s **Clan** tab with where you stand, and in Discord when it starts and ends.',
-        'Each competition has its own page with the live leaderboard and how the race went day by day. A private clan shows it only to its own members.',
+        'Each competition has its own page with the live leaderboard and how the race went day by day.',
         'Playing with the plugin keeps your number live. Without it you still count, just at the speed of the hiscores.',
       ],
     },

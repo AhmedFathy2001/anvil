@@ -125,8 +125,8 @@ export const clans = pgTable('clans', {
   // May somebody with no seat here READ this clan?
   //   public  — anyone can look at the boards and the roster (default, and what every clan has
   //             always done: the habit is to paste the board link into Discord)
-  //   members — only people who hold a seat or a grant; everyone else gets the clan's card and an
-  //             invitation to apply, never a 404
+  //   members — only people who hold a seat or a grant. No clan can choose this any more: it is for
+  //             the hidden hosts (goals boards, friends events, the tile lab)
   //
   // SEPARATE FROM `events.visibility`, which is a different question wearing a similar word. That
   // one asks which CLANS an event belongs to — ours, an invited one, or anybody's — and is about

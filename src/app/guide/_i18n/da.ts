@@ -3232,7 +3232,6 @@ const da: PartialGuideDict = {
       title: 'Slå Streaming til',
       body: [
         'Gå til Admin → **Settings** → **Profile** og slå **Streaming** til.',
-        'Kun en offentlig klan kan streame. Seerne skal kunne åbne din event-side, og en privat klan skjuler den for dem. En klan med Streaming slået til kan ikke blive privat, før du slår det fra.',
         'Når det er slået til, forbinder du din Twitch-, YouTube- eller Kick-kanal lige under.',
       ],
     },
@@ -3394,7 +3393,7 @@ const da: PartialGuideDict = {
         },
       ],
       outro:
-        '**Who can see this clan** er enten **Anyone** (et link til et bræt virker for den, du sender det til) eller **Members only** (alle andre ser klanens kort og en opfordring til at ansøge). **List in the Clan Hall** sætter klanen på den offentlige liste over klaner. At slå den fra gør ikke klanen privat.',
+        '**List in the Clan Hall** sætter klanen på den offentlige liste over klaner. At slå den fra gør ikke klanen privat.',
       note: {
         tag: 'Ingen af dem rører jeres medlemmer',
         body: 'Synkroniseringen af medlemslisten giver medlemmer en plads, uanset hvad der står her. Jeres egen stab bliver heller aldrig behandlet som gæster: en fra stabens karakter får en medlemsplads uden en anmodning.',
@@ -4307,7 +4306,7 @@ const da: PartialGuideDict = {
         },
         {
           term: 'En klans medlemsside',
-          body: '`/c/<clan>/members/<name>`: den samme karakter, som én klan ser den, nået fra den klans **Members**-liste. En privat klan viser kun sine medlemmer til sine egne.',
+          body: '`/c/<clan>/members/<name>`: den samme karakter, som én klan ser den, nået fra den klans **Members**-liste.',
         },
       ],
     },
@@ -4611,7 +4610,7 @@ const da: PartialGuideDict = {
       title: 'Til spillere',
       body: [
         'Du skal ikke tilmelde dig. Hvis du er på klanlisten, når den starter, er du med. Find den på din klans **Events**-side, i pluginets sidepanels fane **Clan** med hvor du står, og i Discord, når den starter og slutter.',
-        'Hver konkurrence har sin egen side med den live-rangliste og hvordan løbet gik dag for dag. En privat klan viser den kun til sine egne medlemmer.',
+        'Hver konkurrence har sin egen side med den live-rangliste og hvordan løbet gik dag for dag.',
         'At spille med pluginnet holder dit tal live. Uden det tæller du stadig, bare i hiscores’ tempo.',
       ],
     },

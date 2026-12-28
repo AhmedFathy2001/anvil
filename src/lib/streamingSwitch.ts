@@ -14,7 +14,6 @@ import { clanVisibilityOf } from '@/lib/clanVisibility';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 
 export const STREAMING_NEEDS_PUBLIC = 'Make your clan public first — viewers need to open its events.';
-export const PRIVATE_NEEDS_STREAMING_OFF = 'Turn off Streaming first — viewers need to open your events.';
 
 export type SwitchResult = { ok: true } | { ok: false; error: string };
 
@@ -27,14 +26,5 @@ export async function setClanStreaming(clanId: number, on: boolean): Promise<Swi
   if (on && clanVisibilityOf(row.visibility) !== 'public') return { ok: false, error: STREAMING_NEEDS_PUBLIC };
   // clan-scope: this clan -- its own switch.
   await db.update(clans).set({ streaming: on }).where(eq(clans.id, clanId));
-  return { ok: true };
-}
-
-/** May this clan take this visibility? A Streaming clan may not go private. */
-export async function visibilityChangeVerdict(clanId: number, visibility: string): Promise<SwitchResult> {
-  if (clanVisibilityOf(visibility) === 'public') return { ok: true };
-  // clan-scope: this clan -- its own switch.
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { streaming: true, kind: true } });
-  if (row?.streaming === true && !isCreatorSpace(row)) return { ok: false, error: PRIVATE_NEEDS_STREAMING_OFF };
   return { ok: true };
 }

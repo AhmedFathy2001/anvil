@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
-import { clanVisibilityOf, isClanVisibility } from '../src/lib/clanVisibility.ts';
+import { clanVisibilityOf } from '../src/lib/clanVisibility.ts';
 
 const DB = useTestDatabase('clan-policy');
 
@@ -62,14 +62,7 @@ test('listing defaults to on without a settings row', async () => {
 
 // ── Refused rather than coerced ───────────────────────────────────────────────────────────────
 
-test('a bad visibility is rejected, not quietly stored', () => {
-  assert.equal(isClanVisibility('public'), true);
-  assert.equal(isClanVisibility('members'), true);
-  assert.equal(isClanVisibility('everyone'), false);
-  assert.equal(isClanVisibility(''), false);
-
-  // WHY IT MATTERS: the reader treats anything unrecognised as PRIVATE, so accepting a typo would
-  // hide the clan from everybody and look like a bug in the page rather than in the request.
+test('an unrecognised visibility reads as closed', () => {
   assert.equal(clanVisibilityOf('everyone'), 'members');
 });
 

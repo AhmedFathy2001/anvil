@@ -3225,7 +3225,6 @@ const fr: PartialGuideDict = {
       title: 'Active Streaming',
       body: [
         'Va dans Admin → **Settings** → **Profile** et active **Streaming**.',
-        'Seul un clan public peut streamer. Les viewers doivent ouvrir la page de ton événement, et un clan privé la leur cache. Un clan avec Streaming activé ne peut pas passer en privé tant que tu ne le désactives pas.',
         'Une fois activé, connecte ta chaîne Twitch, YouTube ou Kick juste en dessous.',
       ],
     },
@@ -3387,7 +3386,7 @@ const fr: PartialGuideDict = {
         },
       ],
       outro:
-        '**Who can see this clan** vaut **Anyone** (un lien vers un plateau marche pour quiconque le reçoit) ou **Members only** (les autres voient la carte du clan et une invitation à postuler). **List in the Clan Hall** fait figurer le clan dans la liste publique des clans. Le désactiver ne rend pas le clan privé.',
+        '**List in the Clan Hall** fait figurer le clan dans la liste publique des clans. Le désactiver ne rend pas le clan privé.',
       note: {
         tag: 'Aucun de ces réglages ne touche vos membres',
         body: 'La synchronisation de la liste installe les membres quoi qu’ils disent. Votre propre staff n’est jamais traité en invité non plus : le personnage d’un membre du staff reçoit une place de membre sans demande.',
@@ -4302,7 +4301,7 @@ const fr: PartialGuideDict = {
         },
         {
           term: 'La page membre d’un clan',
-          body: '`/c/<clan>/members/<name>` : le même personnage tel qu’un clan le voit, accessible depuis la liste **Members** de ce clan. Un clan privé ne montre ses membres qu’à ses propres membres.',
+          body: '`/c/<clan>/members/<name>` : le même personnage tel qu’un clan le voit, accessible depuis la liste **Members** de ce clan.',
         },
       ],
     },
@@ -4606,7 +4605,7 @@ const fr: PartialGuideDict = {
       title: 'Pour les joueurs',
       body: [
         'Tu n’as pas à t’inscrire. Si tu es dans la liste du clan au départ, tu y es. Retrouve-la sur la page **Events** de ton clan, dans l’onglet **Clan** du panneau latéral du plugin avec ta position, et sur Discord au début et à la fin.',
-        'Chaque compétition a sa propre page avec le classement en direct et le déroulement de la course jour par jour. Un clan privé ne la montre qu’à ses propres membres.',
+        'Chaque compétition a sa propre page avec le classement en direct et le déroulement de la course jour par jour.',
         'Jouer avec le plugin garde ton chiffre en direct. Sans lui, tu comptes quand même, simplement au rythme des hiscores.',
       ],
     },
