@@ -51,6 +51,7 @@ import { pluginClanId, pluginViewer } from './guidesView';
 import { tripPanelUi, type TripPanelData } from './tripUi';
 import { loadTrackedConfig } from '@/lib/pluginFacts/load';
 import { formatGp, getItemPrices } from '@/lib/itemPrices';
+import { saveTripKit } from '@/lib/tripKits';
 import { withItemVariants } from '@/lib/itemVariants';
 import { pluginItemId } from '@/lib/bannedGear';
 import { ruledTiles, tilesForTrip, tripRules, withRuleWarn, type RuledTile, type TripRules } from '@/lib/tripGearRules';
@@ -617,6 +618,8 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     hasProfile(content.key) ? avoidDefXpFor(viewer.accountId, viewer.levels?.defence) : Promise.resolve(false),
     hasProfile(content.key) ? fightPickFor(viewer.accountId, content.key) : Promise.resolve(NO_FIGHT_PICK),
   ]);
+  // Leaving this trip's own bank: the kit counts towards what players bring (lib/tripKits), never shown as theirs.
+  if (args.why === 'bank-close' && fromRegion && !behind && hasProfile(content.key)) await saveTripKit(viewer.accountId, content.key, worn, inventory, fight).catch(() => false);
   const preset = hasProfile(content.key) ? cleanPlan(planPref) : null;
   const clanRow: ClanSetup | null = isClanPick(setupPick) ? (clanRows.find((r) => r.id === clanPickId(setupPick)) ?? null) : null;
   // A clan pick that is no longer shared falls back to the trip's default.

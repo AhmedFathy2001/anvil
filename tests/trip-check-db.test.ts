@@ -421,3 +421,31 @@ test('version, place and cannon: picked on the card, remembered, and the cannon 
   await tripAct(req(), 'trip-fight', { content: "m:Calvar'ion", lr: '0' });
   assert.equal((await fightPickFor(me.accountId, "m:Calvar'ion")).lowRisk, false);
 });
+
+test('kits: kept on leaving the trip’s own bank, only ever counted together, gone with sharing off', async () => {
+  const items = await import('../src/lib/playerItems.ts');
+  const { tripView } = await import('../src/lib/pluginUi/tripView.ts');
+  const { combinedKits, saveTripKit } = await import('../src/lib/tripKits.ts');
+  const { createHash } = await import('node:crypto');
+  const me = await user('KitMe');
+  await pool.query(`UPDATE users SET plugin_token_hash = $1 WHERE id = $2`, [createHash('sha256').update('kit-me').digest('hex'), me.userId]);
+  const req = () => new Request('https://example.test/api/plugin/ui', { headers: { Authorization: 'Bearer kit-me', 'X-RSN': 'KitMe' } });
+  const at = new Date().toISOString();
+  const worn = [4151, 1127, 1079, 3105, 7462].map((id) => ({ id }));
+  const bag = Array.from({ length: 20 }, () => ({ id: 385 }));
+  await items.saveSnapshot(me.accountId, { bank: { items: [{ id: 995, q: 5 }], readAt: at }, equipment: { items: worn, readAt: at }, inventory: { items: bag, readAt: at } });
+  const name = (id: number) => `i${id}`;
+  await tripView(req(), { why: 'manual', content: 'toa' });
+  assert.equal((await combinedKits('toa', name)).people, 0, 'looking at a trip from anywhere keeps nothing');
+  await tripView(req(), { region: '13454', why: 'bank-close' });
+  assert.deepEqual(await combinedKits('toa', name), { people: 1, items: null }, 'one person is never shown');
+  const others = [];
+  for (let i = 0; i < 9; i++) others.push(await user(`Kit${i}`));
+  for (const [i, o] of others.entries()) await saveTripKit(o.accountId, 'toa', worn, [...bag, ...(i === 0 ? [{ id: 11802 }] : [])], { team: 1, role: null, variant: null });
+  const all = await combinedKits('toa', name);
+  assert.equal(all.people, 10);
+  assert.deepEqual(all.items!.find((x) => x.name === 'i385'), { name: 'i385', share: 1, each: 20 });
+  assert.ok(!all.items!.some((x) => x.name === 'i11802'), 'what one person brings is left out');
+  await items.deleteSnapshotsForUser(me.userId);
+  assert.deepEqual(await combinedKits('toa', name), { people: 9, items: null });
+});
