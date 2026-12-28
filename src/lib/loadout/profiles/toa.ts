@@ -24,13 +24,14 @@ export const TOA: BossProfile = {
   name: 'Tombs of Amascut',
   sources: ['https://oldschool.runescape.wiki/w/Tombs_of_Amascut/Strategies'],
   modes: [{ key: 'raidLevel', label: 'Raid level', default: 300, values: TOA_RAID_LEVELS }],
+  team: { default: 1, sizes: [1, 2, 3, 4, 5, 6, 7, 8], scale: 'toa' },
   phases: [
     { key: 'baba', name: 'Ba-Ba', monster: 'Ba-Ba', share: 1, allowed: ['melee', 'ranged', 'magic'], use: ['melee'] },
     // Her shield goes down twice before her own hitpoints show; each time the swarms put it back.
     { key: 'kephri', name: 'Kephri', monster: 'Kephri#Shielded', share: 2, allowed: ['melee', 'ranged', 'magic'], tags: ['kalphite'], use: ['melee'] },
     { key: 'kephri-end', name: 'Kephri (no shield)', monster: 'Kephri#Aggressive', share: 1, allowed: ['melee', 'ranged', 'magic'], tags: ['kalphite'], use: ['melee'] },
     // Any hit kills one, so only the weapon's speed counts. About 40 of the 52 are worth a shot.
-    { key: 'swarms', name: 'Kephri’s swarms', monster: 'Scarab Swarm (Tombs of Amascut)', share: 40, allowed: ['ranged', 'magic'], alwaysMaxHit: true, maxHitCap: 10, entries: 2, use: ['swarms', 'ranged', 'main'] },
+    { key: 'swarms', name: 'Kephri’s swarms', monster: 'Scarab Swarm (Tombs of Amascut)', share: 40, allowed: ['ranged', 'magic'], alwaysMaxHit: true, maxHitCap: 10, fixedHp: true, raidHp: 0, entries: 2, use: ['swarms', 'ranged', 'main'] },
     { key: 'zebak', name: 'Zebak', monster: 'Zebak#Normal', share: 1, allowed: ['ranged', 'magic'], use: ['ranged', 'main'] },
     { key: 'akkha', name: 'Akkha', monster: 'Akkha', share: 1, allowed: ['melee', 'ranged', 'magic'], minStyles: 2, entries: 4, use: ['main', 'ranged', 'melee'] },
     { key: 'akkha-shadows', name: 'Akkha’s shadows', monster: "Akkha's Shadow", share: 4, allowed: ['melee', 'ranged', 'magic'], use: ['main', 'ranged'] },
@@ -105,5 +106,5 @@ export const TOA: BossProfile = {
       ],
     },
   },
-  notes: ['The path puzzles, Kephri’s larger scarabs and the P3 energy siphons are not modelled; a solo raid is assumed.'],
+  notes: ['The path puzzles, Kephri’s larger scarabs and the P3 energy siphons are not modelled.'],
 };

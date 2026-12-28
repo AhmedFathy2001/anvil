@@ -63,6 +63,10 @@ export interface PhaseProfile {
   alwaysMaxHit?: boolean;
   /** Every hit lands and accuracy sets how hard it hits (the Wardens' shield in P2). */
   accuracyDamage?: boolean;
+  /** Many small ones (`share` of them): what a hit has over each one's hitpoints is wasted. */
+  each?: boolean;
+  /** Its hitpoints are the same whatever the team. */
+  fixedHp?: boolean;
   /** How much of a ToA raid level's extra hitpoints it gets (the core: a quarter). Default 1. */
   raidHp?: number;
   /** Every hit lands (demonbane on Doom's shield): accuracy doesn't matter, the roll does. */
@@ -220,6 +224,32 @@ export interface ProfileMode {
   values: readonly number[];
 }
 
+/** How a raid's monsters grow with its team (lib/loadout/team); 'none': the same for any number. */
+export type TeamScale = 'toa' | 'cox' | 'tob' | 'none';
+
+/** Spells cast by hand beside the fighting, from one spellbook: the best the player's Magic allows of each list. */
+export interface HandCast {
+  book: 'standard' | 'ancient' | 'arceuus' | 'lunar';
+  spells: { level: number; spell: string; runes: Record<string, number> }[];
+}
+
+/** What one player of a raid team does (the Theatre's melee, ranger and freezers). */
+export interface ProfileRole {
+  key: string;
+  label: string;
+  /** The team sizes that have it. */
+  teams: number[];
+  /** Phase key → how many players share it, by team size (none: not this role's). Phases not named are everyone's. */
+  split: Record<string, Partial<Record<number, number>>>;
+  cast?: HandCast;
+  thralls?: boolean;
+  /** Magic attack its spells want: armour is packed towards it. */
+  magicAttack?: { goal: number; why: string };
+  kitPieces?: PresetPlan['kitPieces'];
+  supplies?: SupplyLine[];
+  notes?: string[];
+}
+
 /**
  * A version of the fight with other monsters (ToB's Entry and Hard Mode, CoX's Challenge Mode): each
  * phase's monster key swapped. The first variant is the default.
@@ -246,6 +276,12 @@ export interface BossProfile {
   /** The wiki pages the facts came from. */
   sources: string[];
   modes?: ProfileMode[];
+  /** Fought in a team: the sizes offered, and how it scales. */
+  team?: { default: number; sizes: readonly number[]; scale: TeamScale };
+  roles?: ProfileRole[];
+  /** From the role picked. */
+  cast?: HandCast;
+  magicAttack?: ProfileRole['magicAttack'];
   variants?: ProfileVariant[];
   phases: PhaseProfile[];
   /**
@@ -337,7 +373,11 @@ export interface PlayerInput {
   /** The player's own picks, never changed: worn pieces by slot, and items that keep an inventory slot. */
   keep?: { worn?: Partial<Record<Slot, number>>; packed?: number[] };
   /** The fight's settings (ToA raid level). */
-  mode?: { raidLevel?: number; variant?: string; spot?: string };
+  mode?: { raidLevel?: number; variant?: string; spot?: string; team?: number; role?: string };
+  /** An item's price in gp, null when it has none. Unset: prices unknown, so nothing is held back in the Wilderness. */
+  priceOf?: (id: number) => number | null;
+  /** In the Wilderness: bring the best whatever a death costs. */
+  anyRisk?: boolean;
   /** Leave the cannon in the bank. */
   noCannon?: boolean;
   /**
@@ -421,6 +461,8 @@ export interface Loadout {
   /** The place it is set up for, and whether a cannon comes along (null: none owned, or none allowed there). */
   spot?: Spot | null;
   cannon?: boolean | null;
+  /** Wilderness gear kept cheap past what a death leaves you; null: not in the Wilderness, or no prices. */
+  lowRisk?: boolean | null;
   /** A second ammo held in a worn Dizana's quiver. */
   quiverAmmo: number | null;
   phases: LoadoutPhase[];

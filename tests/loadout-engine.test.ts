@@ -154,13 +154,13 @@ test('stance is worked out from the gear: Tekton on slash in Torva, on crush wit
 
 // ── Theatre of Blood ─────────────────────────────────────────────────────────────────────────
 
-test('ToB, max bank: Scythe worn, Twisted bow for green, the Shadow for blue, Salve for Bloat, Xarpus meleed', () => {
+test('ToB, max bank: Scythe worn, the blowpipe for green, a staff for blue, Salve for Bloat, Xarpus meleed', () => {
   const l = run(TOB, maxPlayer());
   sane(l, MAX_BANK);
   assert.deepEqual(l.requirementsUnmet, []);
   assert.equal(l.wornStyle, 'melee');
   assert.equal(name(l.worn.weapon), 'Scythe of Vitur');
-  assert.equal(pick(l, 'ranged'), 'Twisted bow');
+  assert.equal(pick(l, 'ranged'), 'Toxic blowpipe', 'small nylocas: a slow bow wastes most of its hit');
   assert.equal(pick(l, 'magic'), "Tumeken's shadow");
   assert.equal(pick(l, 'salve'), 'Salve amulet(ei)');
   assert.equal(phaseKit(l, 'xarpus'), 'melee', 'no melee defence: the Scythe leads');
@@ -172,13 +172,13 @@ test('ToB, max bank: Scythe worn, Twisted bow for green, the Shadow for blue, Sa
   assert.ok(magePieces.length <= 2 && magePieces.length >= 1, 'the Shadow needs a piece or two to hit in Torva');
 });
 
-test('ToB, mid bank: whip worn, Armadyl crossbow and Trident switches, every nylocas colour covered', () => {
+test('ToB, mid bank: whip worn, blowpipe and Trident switches, every nylocas colour covered', () => {
   const l = run(TOB, midPlayer(), 'experienced');
   sane(l, MID_BANK);
   assert.deepEqual(l.requirementsUnmet, []);
   assert.equal(l.wornStyle, 'melee');
   assert.equal(name(l.worn.weapon), 'Abyssal whip');
-  assert.equal(pick(l, 'ranged'), 'Armadyl crossbow');
+  assert.equal(pick(l, 'ranged'), 'Toxic blowpipe');
   assert.equal(pick(l, 'magic'), 'Trident of the Swamp');
   for (const k of ['nylo-melee', 'nylo-ranged', 'nylo-magic', 'vasilias-melee', 'vasilias-ranged', 'vasilias-magic']) assert.ok(phaseKit(l, k), k);
   assert.ok(switchSlots(l) <= TOB.presets.experienced.switchBudget);

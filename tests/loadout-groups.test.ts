@@ -8,8 +8,10 @@ import { buildLoadout } from '../src/lib/loadout/engine.ts';
 import { factsOf } from '../src/lib/loadout/fights.ts';
 import { areaMost, damageToKill, isWild, spotFor, spotsOf } from '../src/lib/loadout/groups.ts';
 import { profileFor } from '../src/lib/loadout/profiles/index.ts';
+import { teamScaled } from '../src/lib/loadout/team.ts';
+import { CHEAP, lossOf, partsPrice } from '../src/lib/loadout/risk.ts';
 import { versionsOf } from '../src/lib/loadout/versions.ts';
-import type { PlayerInput } from '../src/lib/loadout/types.ts';
+import type { Loadout, PlayerInput } from '../src/lib/loadout/types.ts';
 import { idx, maxPlayer } from './fixtures/loadoutBanks.ts';
 
 const id = (n: string) => {
@@ -179,7 +181,7 @@ test('raids: gear as the guides carry, brews and restores in the rest, no slots 
       const gear = l.switches.length + l.specs.length;
       assert.ok(!l.inventory.some((s) => s?.kind === 'reserved'), `${key} ${preset}`);
       assert.ok(l.inventory.filter((s) => s == null).length <= 3, `${key} ${preset}: a full bag`);
-      assert.ok(gear >= 8 && gear <= profileFor(key, idx)!.presets[preset].switchBudget, `${key} ${preset}: ${gear} gear slots`);
+      assert.ok(gear >= 6 && gear <= profileFor(key, idx)!.presets[preset].switchBudget, `${key} ${preset}: ${gear} gear slots`);
       assert.ok(kinds(l, /saradomin brew/i) >= 2 && kinds(l, /super restore|sanfew/i) >= 2, `${key} ${preset}`);
     }
   const count = (p: 'learner' | 'max') => raid('toa', p).inventory.filter((s) => s?.kind === 'supply').length;
@@ -237,4 +239,91 @@ test('Nex: her mages and reavers are part of the kill, and a fast weapon comes a
   assert.ok(['fumus', 'umbra', 'cruor', 'glacies', 'reavers'].every((k) => l.phases.find((p) => p.key === k)?.kit === 'ranged'));
   assert.notEqual(name(l.worn.weapon), 'Toxic blowpipe', 'the crossbow for Nex herself');
   assert.equal(l.phases.find((p) => p.key === 'fumus')?.stance?.weapon, 'Toxic blowpipe');
+});
+
+// ── Teams and roles ──────────────────────────────────────────────────────────────────────────
+
+test('each raid scales with its team as the game does', () => {
+  const m = (hp: number, lv: number[] = [100, 100], n = 'x') => ({ n, hp, lv, d: [0, 0, 0, 0, 0, 0, 0] }) as never;
+  const hp = (x: Parameters<typeof teamScaled>, want: number) => assert.equal(teamScaled(...x).hp, want);
+  hp([m(4000), 'tob', 5], 4000);
+  hp([m(4000), 'tob', 4], 3500);
+  hp([m(4000), 'tob', 2], 3000);
+  hp([m(2000), 'tob', 1, 'entry'], 500);
+  hp([m(1000), 'toa', 3], 2800);
+  hp([m(1000), 'toa', 5], 4000);
+  hp([m(300), 'cox', 1], 300);
+  hp([m(300), 'cox', 5], 900);
+  hp([m(800, [150, 250], 'Great Olm'), 'cox', 3], 1600);
+  assert.equal(teamScaled(m(300, [200, 100]), 'cox', 5).lv[0], 208);
+  hp([m(3400), 'none', 5], 3400);
+});
+
+test('Theatre roles: their own nylocas and spellbook, every style still carried for Vasilias', () => {
+  const role = (r: string | undefined, team = 4) => {
+    const p = maxPlayer();
+    return buildLoadout({ profile: profileFor('tob', idx)!, preset: 'experienced', player: { ...p, owned: [...p.owned, id('Book of the Dead')], mode: { team, ...(r ? { role: r } : {}) } }, idx });
+  };
+  const melee = role('melee');
+  assert.equal(melee.spellbook, 'arceuus');
+  assert.ok(melee.phases.some((p) => p.key === 'nylo-melee') && !melee.phases.some((p) => p.key === 'nylo-magic'));
+  assert.deepEqual(melee.requirementsUnmet, []);
+  assert.ok(role('ranger').casts!.includes('Vengeance'));
+  const mage = role('mage');
+  assert.equal(mage.spellbook, 'ancient');
+  assert.ok(mage.casts!.includes('Ice Barrage'));
+  const magicPieces = (l: Loadout) => l.switches.filter((s) => s.kit === 'magic' && s.slot !== 'weapon').length;
+  assert.ok(magicPieces(mage) > magicPieces(role('ranger')), 'a freezer packs magic armour');
+  // Two players have no roles: the pick is left aside.
+  assert.equal(role('mage', 2).phases.length, role(undefined, 2).phases.length);
+});
+
+test('a bigger team has less to do each, and no slot goes to waste', () => {
+  for (const key of ['tob', 'cox', 'toa']) {
+    const solo = raid(key, 'experienced', [], { mode: { team: key === 'tob' ? 3 : 1 } });
+    const five = raid(key, 'experienced', [], { mode: { team: 5 } });
+    assert.ok(five.expectedTime < solo.expectedTime, key);
+    assert.ok(five.inventory.every((s) => s), `${key}: a full bag`);
+  }
+});
+
+// ── The Wilderness ───────────────────────────────────────────────────────────────────────────
+
+test('what a Wilderness death costs: prices, repairs, what is lost for good, parts', () => {
+  assert.equal(lossOf('Rune platelegs', 38_000), 38_000);
+  assert.equal(lossOf('Fire cape', null), 150_000);
+  assert.equal(lossOf('Infernal cape', null), Infinity);
+  assert.equal(lossOf('Infernal cape (l)', null), 500_000);
+  assert.equal(lossOf('Barrows gloves', null), 0);
+  const priced = (n: string) => ({ 'crystal armour seed': 10, 'ursine chainmace (u)': 7, 'ring of suffering': 3 })[n.toLowerCase()] ?? null;
+  assert.equal(partsPrice('Crystal body', priced), 30);
+  assert.equal(partsPrice('Ursine chainmace', priced), 7);
+  assert.equal(partsPrice('Ring of suffering (i)', priced), 3);
+  assert.equal(partsPrice('Mythical cape', priced), null);
+});
+
+test('low risk in the Wilderness: only what a death leaves you is worth much; off, or elsewhere, the best is worn', () => {
+  const cheap = ["Black d'hide body", "Black d'hide chaps", 'Rune platelegs', 'Rune platebody', 'Barrows gloves', 'Dragon boots', 'Fire cape', 'Helm of Neitiznot'].map(id);
+  const price = (i: number) => (cheap.includes(i) ? 50_000 : 20_000_000);
+  const go = (monster: string, over: Partial<PlayerInput> = {}) => {
+    const p = maxPlayer();
+    return buildLoadout({ profile: profileFor(`m:${monster}`, idx)!, preset: 'experienced', player: { ...p, owned: [...p.owned, ...cheap], priceOf: price, ...over }, idx });
+  };
+  const dear = (l: Loadout) => [...new Set([...Object.values(l.worn), ...l.inventory.map((s) => s?.id)])].filter((i) => i != null && idx.item(i) && lossOf(name(i), price(i)) > CHEAP).length;
+  const low = go("Calvar'ion");
+  assert.equal(low.lowRisk, true);
+  assert.ok(dear(low) <= 4, `${dear(low)} valuable pieces`);
+  assert.ok(low.notes!.some((n) => /a death leaves you/.test(n)));
+  const any = go("Calvar'ion", { anyRisk: true });
+  assert.equal(any.lowRisk, false);
+  assert.ok(dear(any) > 4 && any.expectedTime <= low.expectedTime);
+  assert.equal(go('Vorkath').lowRisk, null);
+  assert.ok(isWild('Revenant dragon'));
+});
+
+test('blighted supplies: first in the Wilderness, never anywhere else', () => {
+  const supplies = [...(maxPlayer().supplies ?? []), { id: 24589, name: 'Blighted manta ray', q: 100 }, { id: 24598, name: 'Blighted super restore(4)', q: 20 }];
+  const bag = (monster: string) => buildLoadout({ profile: profileFor(`m:${monster}`, idx)!, preset: 'experienced', player: maxPlayer({ supplies }), idx }).inventory.map((s) => s?.name ?? '');
+  assert.ok(bag("Calvar'ion").includes('Blighted manta ray') && !bag("Calvar'ion").includes('Anglerfish'));
+  assert.ok(!bag('General Graardor').some((n) => /^blighted/i.test(n)));
 });

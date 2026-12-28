@@ -53,6 +53,7 @@ export const COX: BossProfile = {
     { key: 'normal', label: 'Normal', monsters: {} },
     { key: 'cm', label: 'Challenge Mode', monsters: CM },
   ],
+  team: { default: 1, sizes: [1, 2, 3, 4, 5], scale: 'cox' },
   phases: [
     { key: 'tekton', name: 'Tekton', monster: 'Tekton#Normal', share: 0.5, allowed: ['melee'], immune: ['ranged'], required: ['melee'], use: ['melee'] },
     { key: 'vasa', name: 'Vasa Nistirio', monster: 'Vasa Nistirio#Normal', share: 0.5, allowed: ['ranged', 'melee'], use: ['main'] },

@@ -40,8 +40,11 @@ export const isThrallproof = (name: string) => THRALLPROOF.has(name.toLowerCase(
 const WILD = new Set(["calvar'ion", 'spindel', 'derwen', 'porazdir', 'justiciar zachariah']);
 export const isWild = (name: string) => {
   const rows = SPOTS.get(name.toLowerCase());
-  return WILD.has(name.toLowerCase()) || (!!rows?.length && rows.every((r) => r.w));
+  return WILD.has(name.toLowerCase()) || /^revenant /i.test(name) || (!!rows?.length && rows.every((r) => r.w));
 };
+
+/** It can be fought in the Wilderness: always, or at one of its places. */
+export const maybeWild = (name: string): boolean => isWild(name) || spotsOf(name).some((s) => s.wild);
 
 /** A monster's places, one row each; of a level, when its places say which live there. */
 export function spotsOf(name: string, level?: number): Spot[] {

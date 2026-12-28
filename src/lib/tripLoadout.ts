@@ -16,6 +16,8 @@ import { caChangeLine, caName, caRule } from './loadout/caRules';
 import { SLAYER_HELM, buildLoadout } from './loadout/engine';
 import { spotsOf } from './loadout/groups';
 import { profileFor } from './loadout/profiles';
+import { partsPrice } from './loadout/risk';
+import { rolesFor, teamOf } from './loadout/team';
 import slayerMonsters from '@/data/slayerMonsters.json';
 import type { Loadout, OwnedSupply, Preset } from './loadout/types';
 import { RUNE, type TripCheck, type TripRow } from './tripCheck';
@@ -72,8 +74,15 @@ export interface TripLoadoutInput {
   onTask?: boolean | null;
   /** The fight's version picked on the card (a Yama contract). */
   variant?: string | null;
+  /** A raid's team size and the player's role in it, as picked on the card. */
+  team?: number | null;
+  role?: string | null;
   /** Where it is fought, by the place's name; unset, the best one. */
   spot?: string | null;
+  /** An item's price in gp (lib/itemPrices); unset, a Wilderness trip can't tell what a death costs. */
+  priceOf?: (id: number) => number | null;
+  /** The card's "Low risk" in the Wilderness. Unset: on. */
+  lowRisk?: boolean | null;
   /** The card's "Bring the cannon". Unset: when it pays. */
   cannon?: boolean | null;
   /** "Rebuild around my picks": what the player fixed, by worn slot and packed item. */
@@ -96,7 +105,7 @@ export const hasProfile = (contentKey: string): boolean => contentKey.startsWith
 const ATTACK_TYPE: Record<string, string> = { stab: 'stab', slash: 'slash', crush: 'crush' };
 
 /** The engine's loadout for the player's bank, as a setup the check reads; null without a profile. */
-export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: TripPlan; loadout: Loadout; sourceLine: string; caLine: string | null; task: { on: boolean } | null; versions: FightChoice | null; places: FightChoice | null; cannon: { on: boolean } | null } | null {
+export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: TripPlan; loadout: Loadout; sourceLine: string; caLine: string | null; task: { on: boolean } | null; versions: FightChoice | null; places: FightChoice | null; teams: FightChoice | null; roles: FightChoice | null; cannon: { on: boolean } | null; risk: { on: boolean } | null } | null {
   const profile = profileFor(inp.contentKey, inp.idx);
   if (!profile) return null;
   const preset = inp.preset ?? DEFAULT_PLAN;
@@ -124,6 +133,12 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
   const variants = profile.variants ?? [];
   const picked = variants.find((v) => v.key === inp.variant)?.key;
   const avoidDefenceXp = inp.avoidDefenceXp ?? levels.defence <= 1;
+  // A form without a price of its own (charged, a recolour) is worth what it is made of.
+  const priceNamed = (name: string) => {
+    const id = inp.idOfName?.(name);
+    return id != null ? inp.priceOf!(id) : null;
+  };
+  const priceOf = (id: number): number | null => inp.priceOf!(id) ?? (Math.max(0, ...inp.holds(id).map((x) => inp.priceOf!(x) ?? 0)) || partsPrice(inp.idx.item(id)?.n ?? inp.nameOf(id), priceNamed));
   const run = (withCa: boolean) =>
     buildLoadout({
       profile,
@@ -134,13 +149,15 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
         avoidDefenceXp,
         onTask: !!task?.on,
         noCannon: inp.cannon === false,
+        ...(inp.priceOf ? { priceOf } : {}),
+        anyRisk: inp.lowRisk === false,
         // The plugin reads Rigour and Augury; Piety is a quest's, so the level decides it.
         ...(inp.state?.pray ? { prayers: [...inp.state.pray, 'piety'] } : {}),
         owned,
         supplies: [...supplies.values()],
         ...(inp.keep ? { keep: { worn: Object.fromEntries(Object.entries(inp.keep.worn).map(([s, id]) => [s, known(id) ?? id])), packed: inp.keep.packed.map((id) => known(id) ?? id) } } : {}),
         ...(withCa && rule?.constraints ? { constraints: rule.constraints } : {}),
-        mode: { ...(inp.raidLevel != null ? { raidLevel: inp.raidLevel } : {}), ...(withCa && rule?.variant ? { variant: rule.variant } : picked ? { variant: picked } : {}), ...(inp.spot ? { spot: inp.spot } : {}) },
+        mode: { ...(inp.raidLevel != null ? { raidLevel: inp.raidLevel } : {}), ...(withCa && rule?.variant ? { variant: rule.variant } : picked ? { variant: picked } : {}), ...(inp.spot ? { spot: inp.spot } : {}), ...(withCa && rule?.team ? { team: rule.team } : inp.team ? { team: inp.team } : {}), ...(inp.role ? { role: inp.role } : {}) },
       },
     });
   // With a CA picked, the loadout without it too: the card says in one line what the CA changed.
@@ -178,7 +195,11 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
   const level = inp.idx.monster(variants.find((v) => v.key === sel)?.monsters.main ?? '')?.cb;
   const places = profile.spots?.length ? spotsOf(profile.name, level) : [];
   const spots = loadout.spot && places.length > 1 && places.some((s) => s.multi || s.cannon) ? { label: 'Where', options: places.map((s) => ({ key: s.key, label: s.multi ? `${s.key} (multi-combat)` : s.key })), sel: loadout.spot.key } : null;
-  return { setup, plan: planOf(loadout, preset, inp.nameOf), loadout, caLine, task, versions, places: spots, cannon: loadout.cannon == null ? null : { on: loadout.cannon }, sourceLine: `Worked out from your bank for ${profile.name}: the ${PLAN_PRESETS.find((p) => p.key === loadout.preset)!.label} plan${rule ? ` with ${caName(rule.id)}` : ''}` };
+  const n = teamOf(profile, rule?.team ?? inp.team);
+  const teams = n != null ? { label: 'Team size', options: profile.team!.sizes.map((x) => ({ key: String(x), label: x === 1 ? 'Solo' : `${x} players` })), sel: String(n) } : null;
+  const offered = rolesFor(profile, n);
+  const roles = offered.length ? { label: 'Your role', options: [{ key: 'any', label: 'A bit of everything' }, ...offered.map((r) => ({ key: r.key, label: r.label }))], sel: offered.find((r) => r.key === inp.role)?.key ?? 'any' } : null;
+  return { setup, plan: planOf(loadout, preset, inp.nameOf), loadout, caLine, task, versions, places: spots, teams, roles, cannon: loadout.cannon == null ? null : { on: loadout.cannon }, risk: loadout.lowRisk == null ? null : { on: loadout.lowRisk }, sourceLine: `Worked out from your bank for ${profile.name}: the ${PLAN_PRESETS.find((p) => p.key === loadout.preset)!.label} plan${rule ? ` with ${caName(rule.id)}` : ''}` };
 }
 
 /**

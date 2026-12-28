@@ -74,8 +74,13 @@ export interface TripPanelData {
   /** The fight's versions (Yama's contracts, a raid's modes, a mob's levels) and the places it is found. */
   versions?: FightChoice | null;
   places?: FightChoice | null;
+  /** A raid's team sizes and the roles in one. */
+  teams?: FightChoice | null;
+  roles?: FightChoice | null;
   /** "Bring the cannon", where one can stand and the player owns it. */
   cannon?: { on: boolean } | null;
+  /** "Low risk", in the Wilderness: only what a death leaves you is worth much. */
+  risk?: { on: boolean } | null;
   /** The loadout engine's plan (lib/tripLoadout), for a trip with a boss profile: the chooser. */
   plan?: { preset: string; presets: readonly { key: string; label: string }[]; blurb: string } | null;
   /** The setup laid out as the game does (lib/tripLayout): drawn instead of a row per item. */
@@ -608,7 +613,10 @@ function fightLines(d: TripPanelData): Node[] {
   if (d.versions && !chips) pick(d.versions, 'vr', `The ${d.versions.label.toLowerCase()} you are fighting: the setup changes with it`);
   else if (d.versions) out.push({ t: 'grid', cols: d.versions.options.length, gap: 4, c: d.versions.options.map((v) => boxChip(v.label, v.key === d.versions!.sel, post({ vr: v.key }), v.label)) });
   if (d.places) pick(d.places, 'sp', 'Where you fight it: in multi-combat the setup hits several at once');
+  if (d.teams) pick(d.teams, 'tm', 'How many of you: the bosses’ hitpoints and your share of the work change with it');
+  if (d.roles) pick(d.roles, 'ro', 'What you do in the team: your spellbook, your nylocas and your switches follow it');
   if (d.cannon) out.push(row(small('Bring the cannon', FAINT), undefined, small(d.cannon.on ? 'On' : 'Off', d.cannon.on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ cn: d.cannon.on ? '0' : '1' }), tip: d.cannon.on ? 'On: a cannon works here and speeds it up. Click to leave it in the bank' : 'Off: click to bring it when it speeds up the kills' }));
+  if (d.risk) out.push(row(small('Low risk', FAINT), undefined, small(d.risk.on ? 'On' : 'Off', d.risk.on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ lr: d.risk.on ? '0' : '1' }), tip: d.risk.on ? 'On: only the items a death leaves you are valuable. Click for the fastest gear, whatever it risks' : 'Off: the fastest gear, whatever a death costs. Click to keep the rest cheap' }));
   if (d.task) {
     const on = d.task.on;
     out.push(row(small('On a Slayer task', FAINT), undefined, small(on ? 'On' : 'Off', on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ tk: on ? '0' : '1' }), tip: on ? 'On: your Slayer helm’s boost counts. Click if you are not on a task' : 'Off: the Slayer helm gives no boost. Click if it is your task' }));

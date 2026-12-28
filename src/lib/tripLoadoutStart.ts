@@ -13,7 +13,9 @@ import { getItemMapping } from '@/lib/osrsItems';
 import { ownsAccount, tripStateForViewer } from '@/lib/playerItems';
 import { contentFromKey } from '@/lib/tripContent';
 import { cleanPlan, hasProfile, loadoutFor } from '@/lib/tripLoadout';
-import { raidLevelFor } from '@/lib/tripRaidLevel';
+import { fightPickFor, raidLevelFor } from '@/lib/tripRaidLevel';
+import { getItemPrices } from '@/lib/itemPrices';
+import { maybeWild } from '@/lib/loadout/groups';
 import { createTripSetup } from '@/lib/tripSetups';
 
 export type StartResult = { ok: true; id: number; name: string } | { ok: false; error: string };
@@ -26,11 +28,12 @@ export async function startFromAnvil(user: { userId: number; playerId: number },
   const viewer = await guideViewer(user, { items: true, accountId });
   const snap = viewer.accountId === accountId ? viewer.snapshot : null;
   if (!snap?.bank?.items.length) return { ok: false, error: 'Anvil hasn’t seen this character’s bank yet. Open your bank in game with the plugin on, then try again.' };
-  const [idx, state, mapping, raidLevel] = await Promise.all([
+  const [idx, state, mapping, raidLevel, fight] = await Promise.all([
     effectiveGearIndex(),
     tripStateForViewer(user.userId, accountId),
     getItemMapping().catch(() => []),
     content.key === 'toa' ? raidLevelFor(accountId) : Promise.resolve(null),
+    fightPickFor(accountId, content.key),
   ]);
   const byId = new Map(mapping.map((m) => [m.id, m.gameName ?? m.name]));
   const byName = new Map([...mapping].reverse().map((m) => [(m.gameName ?? m.name).toLowerCase(), m.id]));
@@ -40,7 +43,9 @@ export async function startFromAnvil(user: { userId: number; playerId: number },
   const bank = snap.bank.items;
   const lootingBag = snap.lootingBag?.items;
   const holds = equivalentsFor([...worn, ...inventory, ...bank, ...(lootingBag ?? [])].map((i) => i.id), 'holds');
+  const prices = content.key.startsWith('m:') && maybeWild(content.key.slice(2).split('#')[0]) ? await getItemPrices().catch(() => null) : null;
   const got = loadoutFor({
+    ...(prices?.size ? { priceOf: (id: number) => prices.get(id) ?? null } : {}),
     contentKey: content.key,
     preset,
     idx,
@@ -51,6 +56,7 @@ export async function startFromAnvil(user: { userId: number; playerId: number },
     state,
     levels: viewer.levels,
     raidLevel,
+    ...fight,
     nameOf: (id) => byId.get(id) ?? idx.item(id)?.n ?? `Item ${id}`,
     holds,
     isRunePouch: (id) => pouches.has(id),

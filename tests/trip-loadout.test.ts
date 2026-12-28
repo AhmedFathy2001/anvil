@@ -125,7 +125,7 @@ test('panel: "Avoid Defence XP" is one plain row that flips the setting (trip-de
 const names = (ids: (number | null | undefined)[]) => ids.filter((x): x is number => x != null).map((x) => nameOf(x));
 const kitPieces = (l: Loadout, kit: string) => l.switches.filter((s) => s.kit === kit && s.slot !== 'weapon' && s.slot !== 'ammo');
 
-test('ToB, max bank: Scythe worn in melee armour, a Twisted bow switch, and the magic switch is a weapon and at most two pieces', () => {
+test('ToB, max bank: Scythe worn in melee armour, a blowpipe switch, and the magic switch is a weapon and at most two pieces', () => {
   for (const preset of ['learner', 'experienced', 'max'] as const) {
     const { got } = trip('tob', preset);
     const l = got!.loadout;
@@ -133,7 +133,7 @@ test('ToB, max bank: Scythe worn in melee armour, a Twisted bow switch, and the 
     assert.equal(l.wornStyle, 'melee', preset);
     assert.equal(nameOf(l.worn.weapon!), 'Scythe of Vitur', `${preset}: the Scythe is worn`);
     assert.match(nameOf(l.worn.body!), /torva|bandos|inquisitor/i, `${preset}: melee body worn`);
-    assert.ok(l.switches.some((s) => s.kit === 'ranged' && s.slot === 'weapon' && /^twisted bow$/i.test(s.name)), `${preset}: a Twisted bow switch`);
+    assert.ok(l.switches.some((s) => s.kit === 'ranged' && s.slot === 'weapon' && /^toxic blowpipe$/i.test(s.name)), `${preset}: a blowpipe switch`);
     assert.ok(l.switches.some((s) => s.kit === 'magic' && s.slot === 'weapon'), `${preset}: a magic weapon switch for the blue nylocas`);
     const mage = kitPieces(l, 'magic');
     assert.ok(mage.length <= 2, `${preset}: ${mage.length} magic pieces (${mage.map((s) => s.name).join(', ')})`);

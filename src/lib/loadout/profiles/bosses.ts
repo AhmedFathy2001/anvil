@@ -212,6 +212,7 @@ export const NEX: BossProfile = {
   name: 'Nex',
   sources: ['https://oldschool.runescape.wiki/w/Nex', 'https://oldschool.runescape.wiki/w/Nex/Strategies'],
   monsters: ['Nex'],
+  team: { default: 5, sizes: [1, 2, 3, 4, 5, 6, 7, 8], scale: 'none' },
   phases: [
     { key: 'main', name: 'Nex', monster: 'Nex', share: 1, allowed: ['ranged', 'melee'], use: ['main'] },
     // One mage ends each of her first four phases, and the blood phase calls reavers.

@@ -53,7 +53,9 @@ export const SUPPLY_LABEL: Record<SupplyKind, string> = {
   boost: 'boost',
 };
 
-const plain = (n: string) => n.replace(/\s*\(\d\)\s*$/, '').trim();
+/** Blighted food and restores work like the plain ones, in the Wilderness only (the engine leaves them out elsewhere). */
+export const BLIGHTED = /^blighted /i;
+const plain = (n: string) => n.replace(BLIGHTED, '').replace(/\s*\(\d\)\s*$/, '').replace(/^karambwan$/i, 'Cooked karambwan').trim();
 
 /**
  * Up to `count` slots of a kind from what the player holds, best form first; `null` supplies =
@@ -64,9 +66,11 @@ export function pickSupplies(kind: SupplyKind, count: number, held: OwnedSupply[
   if (!forms.length || count <= 0) return [];
   if (!held) return Array.from({ length: count }, () => ({ id: null, name: forms[0].name, heals: forms[0].heals ?? 0 }));
   const out: { id: number | null; name: string; heals: number }[] = [];
-  for (const form of forms) {
+  // Blighted ones are the cheapest to lose: used up before any other form.
+  const passes = held.some((s) => BLIGHTED.test(s.name)) ? [true, false] : [false];
+  for (const [blighted, form] of passes.flatMap((b) => forms.map((x) => [b, x] as const))) {
     // Highest dose first within a form.
-    const mine = held.filter((s) => form.match.test(plain(s.name))).sort((a, b) => b.name.localeCompare(a.name));
+    const mine = held.filter((s) => BLIGHTED.test(s.name) === blighted && form.match.test(plain(s.name))).sort((a, b) => b.name.localeCompare(a.name));
     for (const s of mine) {
       while (out.length < count && (used.get(s.id) ?? 0) < s.q) {
         used.set(s.id, (used.get(s.id) ?? 0) + 1);

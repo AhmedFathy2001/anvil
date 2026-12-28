@@ -36,8 +36,8 @@ import { clanSharedSetups, createTripSetup, forgetOwnTripSetup, listOwnSetups, s
 import { avoidDefXpFor, clanPickId, cleanRaidLevel, fightPickFor, saveFightPick, type FightPick, NO_FIGHT_PICK, isClanPick, RAID_LEVELS, raidLevelFor, saveAvoidDefXp, saveRaidLevel, saveTripCa, saveTripPlan, saveTripSetupPick, tripCaFor, tripPlanFor, tripSetupPickFor, type SetupPick } from '@/lib/tripRaidLevel';
 import { casFor, type CaOption } from '@/lib/loadout/caRules';
 import { cleanPlan, hasProfile, loadoutFor, PLAN_PRESETS, withPlan, type FightChoice, type TripPlan } from '@/lib/tripLoadout';
-import { fightVariants } from '@/lib/loadout/profiles';
-import { spotsOf } from '@/lib/loadout/groups';
+import { fightVariants, profileFor } from '@/lib/loadout/profiles';
+import { maybeWild, spotsOf } from '@/lib/loadout/groups';
 import { pickableMonster } from '@/lib/loadout/versions';
 import type { Preset } from '@/lib/loadout/types';
 import { canonicalKey, ownAlias, targetWhy, type Target } from '@/lib/tripTarget';
@@ -269,6 +269,9 @@ interface Resolved {
   task?: { on: boolean } | null;
   versions?: FightChoice | null;
   places?: FightChoice | null;
+  teams?: FightChoice | null;
+  roles?: FightChoice | null;
+  risk?: { on: boolean } | null;
   cannon?: { on: boolean } | null;
   /** The monsters it was checked against (for an adjusted setup's DPS). */
   monsters?: Monster[];
@@ -492,17 +495,19 @@ async function resolveCheck(c: {
   let plan: TripPlan | undefined;
   let caLine: string | null = null;
   let task: { on: boolean } | null = null;
-  let picks: Pick<Resolved, 'versions' | 'places' | 'cannon'> = {};
+  let picks: Pick<Resolved, 'versions' | 'places' | 'teams' | 'roles' | 'cannon' | 'risk'> = {};
   if (source === 'calc' && hasProfile(content.key)) {
     const holds = equivalentsFor([...c.worn, ...c.inventory, ...c.bank, ...(c.lootingBag ?? [])].map((i) => i.id), 'holds');
     const nameOf = (id: number) => c.nm.byId.get(id) ?? idx.item(id)?.n ?? baseItem(id)?.name ?? `Item ${id}`;
-    const got = loadoutFor({ keep: c.keep ?? null, contentKey: content.key, preset: c.preset, idx, worn: c.worn, inventory: c.inventory, bank: c.bank, lootingBag: c.lootingBag, state: c.state, levels: viewer.levels, raidLevel: c.raidLevel, nameOf, holds, isRunePouch: (id) => c.nm.pouches.has(id), idOfName: (n) => c.nm.byName?.get(n.toLowerCase()) ?? null, ca: c.ca, avoidDefenceXp: c.avoidDefXp, ...c.fight });
+    // What a Wilderness death costs is in gp: no prices, no low-risk setup.
+    const prices = content.key.startsWith('m:') && maybeWild(content.key.slice(2).split('#')[0]) ? await getItemPrices().catch(() => null) : null;
+    const got = loadoutFor({ ...(prices?.size ? { priceOf: (id: number) => prices.get(id) ?? null } : {}), keep: c.keep ?? null, contentKey: content.key, preset: c.preset, idx, worn: c.worn, inventory: c.inventory, bank: c.bank, lootingBag: c.lootingBag, state: c.state, levels: viewer.levels, raidLevel: c.raidLevel, nameOf, holds, isRunePouch: (id) => c.nm.pouches.has(id), idOfName: (n) => c.nm.byName?.get(n.toLowerCase()) ?? null, ca: c.ca, avoidDefenceXp: c.avoidDefXp, ...c.fight });
     if (got) {
       setup = got.setup;
       plan = got.plan;
       caLine = got.caLine;
       task = got.task;
-      picks = { versions: got.versions, places: got.places, cannon: got.cannon };
+      picks = { versions: got.versions, places: got.places, teams: got.teams, roles: got.roles, cannon: got.cannon, risk: got.risk };
       // The version fought is the one the numbers are for.
       const version = content.key.startsWith('m:') && got.versions ? idx.monster(got.versions.sel) : null;
       if (version) monsters = [version];
@@ -693,7 +698,10 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     task: got.plan ? (got.task ?? null) : null,
     versions: got.plan ? (got.versions ?? null) : null,
     places: got.plan ? (got.places ?? null) : null,
+    teams: got.plan ? (got.teams ?? null) : null,
+    roles: got.plan ? (got.roles ?? null) : null,
     cannon: got.plan ? (got.cannon ?? null) : null,
+    risk: got.plan ? (got.risk ?? null) : null,
     ca: got.plan && caEvery.length ? { options: caOptions.map((o) => ({ id: o.id, name: o.name, does: o.does, ...(caDone(o) ? { done: true } : {}) })), sel: ca, line: got.caLine ?? null, all: caAll } : null,
     ...withContent,
     ...setupList,
@@ -826,6 +834,12 @@ export async function tripAct(request: Request, act: string, args: Args, fields:
     // "On a Slayer task" and "Bring the cannon" ('1' on, '0' off), the fight's version and the place, remembered per character and trip.
     if (args.tk === '1' || args.tk === '0') await saveFightPick(viewer.accountId, content.key, { onTask: args.tk === '1' });
     if (args.cn === '1' || args.cn === '0') await saveFightPick(viewer.accountId, content.key, { cannon: args.cn === '1' });
+    if (args.lr === '1' || args.lr === '0') await saveFightPick(viewer.accountId, content.key, { lowRisk: args.lr === '1' });
+    const raid = profileFor(content.key);
+    const tm = Number(fields.tm ?? args.tm);
+    if (raid?.team?.sizes.includes(tm)) await saveFightPick(viewer.accountId, content.key, { team: tm });
+    const ro = fields.ro ?? args.ro;
+    if (ro === 'any' || raid?.roles?.some((r) => r.key === ro)) await saveFightPick(viewer.accountId, content.key, { role: ro === 'any' ? null : ro });
     const versions = fightVariants(content.key, await effectiveGearIndex());
     const vr = fields.vr ?? args.vr;
     const now = (await fightPickFor(viewer.accountId, content.key)).variant ?? versions[0]?.key;

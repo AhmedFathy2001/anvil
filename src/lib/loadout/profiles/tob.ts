@@ -14,7 +14,16 @@
 // - Specs: the hammer or maul drains first (the Maiden and Xarpus), then the godsword.
 // Verzik P1 is fought with the Dawnbringer handed out in the room: not modelled.
 
-import type { BossProfile } from '../types';
+import type { BossProfile, ProfileRole } from '../types';
+
+const FREEZE: ProfileRole['cast'] = {
+  book: 'ancient',
+  spells: [
+    { level: 94, spell: 'Ice Barrage', runes: { water: 6, blood: 2, death: 4 } },
+    { level: 92, spell: 'Blood Barrage', runes: { blood: 4, death: 4, soul: 1 } },
+  ],
+};
+const FREEZE_GOAL: ProfileRole['magicAttack'] = { goal: 140, why: 'towards +140 magic attack, where Ice Barrage always freezes the Maiden’s crabs' };
 
 export const TOB: BossProfile = {
   key: 'tob',
@@ -56,13 +65,51 @@ export const TOB: BossProfile = {
       },
     },
   ],
+  team: { default: 4, sizes: [1, 2, 3, 4, 5], scale: 'tob' },
+  // Three or more split up: one colour of nylocas each, and a spellbook each.
+  roles: [
+    {
+      key: 'melee',
+      label: 'Melee',
+      teams: [3, 4, 5],
+      split: { 'nylo-melee': { 3: 1, 4: 2, 5: 2 }, 'nylo-ranged': {}, 'nylo-magic': {} },
+      thralls: true,
+    },
+    {
+      key: 'ranger',
+      label: 'Ranger',
+      teams: [3, 4, 5],
+      split: { 'nylo-ranged': { 3: 1, 4: 1, 5: 1 }, 'nylo-melee': {}, 'nylo-magic': {} },
+      cast: { book: 'lunar', spells: [{ level: 94, spell: 'Vengeance', runes: { astral: 4, death: 2, earth: 10 } }] },
+      supplies: [{ kind: 'energy', count: 1 }],
+      notes: ['You share a stamina dose with Boost Potion Share before the nylocas'],
+    },
+    {
+      key: 'mage',
+      label: 'Freezer (mage)',
+      teams: [3, 4, 5],
+      split: { 'nylo-magic': { 3: 1, 4: 1, 5: 2 }, 'nylo-melee': {}, 'nylo-ranged': {} },
+      cast: FREEZE,
+      magicAttack: FREEZE_GOAL,
+      kitPieces: { magic: 5 },
+    },
+    {
+      key: 'melee-freeze',
+      label: 'Freezer (melee)',
+      teams: [4],
+      split: { 'nylo-melee': { 4: 2 }, 'nylo-ranged': {}, 'nylo-magic': {} },
+      cast: FREEZE,
+      magicAttack: FREEZE_GOAL,
+      kitPieces: { magic: 5 },
+    },
+  ],
   phases: [
     { key: 'maiden', name: 'The Maiden', monster: 'The Maiden of Sugadinti#Normal', share: 1, allowed: ['melee', 'ranged'], use: ['main', 'ranged'], tip: 'The Maiden: the mages freeze her crabs with Ice Barrage' },
     { key: 'bloat', name: 'Bloat', monster: 'Pestilent Bloat#Normal', share: 1, allowed: ['melee', 'ranged', 'magic'], use: ['main'] },
     // Each wave's nylocas: only their own colour's style hurts them.
-    { key: 'nylo-melee', name: 'Nylocas (grey)', monster: 'Nylocas Ischyros#Big', share: 30, allowed: ['melee'], immune: ['ranged', 'magic'], required: ['melee'], entries: 10, use: ['main'] },
-    { key: 'nylo-ranged', name: 'Nylocas (green)', monster: 'Nylocas Toxobolos#Big', share: 30, allowed: ['ranged'], immune: ['melee', 'magic'], required: ['ranged'], entries: 10, use: ['ranged'] },
-    { key: 'nylo-magic', name: 'Nylocas (blue)', monster: 'Nylocas Hagios#Big', share: 30, allowed: ['magic'], immune: ['melee', 'ranged'], required: ['magic'], entries: 10, use: ['magic'] },
+    { key: 'nylo-melee', name: 'Nylocas (grey)', monster: 'Nylocas Ischyros#Big', share: 30, each: true, allowed: ['melee'], immune: ['ranged', 'magic'], required: ['melee'], entries: 10, use: ['nylocas', 'main'] },
+    { key: 'nylo-ranged', name: 'Nylocas (green)', monster: 'Nylocas Toxobolos#Big', share: 30, each: true, allowed: ['ranged'], immune: ['melee', 'magic'], required: ['ranged'], entries: 10, use: ['ranged'] },
+    { key: 'nylo-magic', name: 'Nylocas (blue)', monster: 'Nylocas Hagios#Big', share: 30, each: true, allowed: ['magic'], immune: ['melee', 'ranged'], required: ['magic'], entries: 10, use: ['magic'] },
     // Nylocas Vasilias changes colour: a third of its hitpoints in each, two entries each.
     { key: 'vasilias-melee', name: 'Nylocas Vasilias (grey)', monster: 'Nylocas Vasilias#Normal', share: 1 / 3, allowed: ['melee'], immune: ['ranged', 'magic'], required: ['melee'], entries: 2, use: ['main'] },
     { key: 'vasilias-ranged', name: 'Nylocas Vasilias (green)', monster: 'Nylocas Vasilias#Normal', share: 1 / 3, allowed: ['ranged'], immune: ['melee', 'magic'], required: ['ranged'], entries: 2, use: ['ranged'] },
@@ -75,8 +122,9 @@ export const TOB: BossProfile = {
   main: ['melee'],
   jobs: [
     { key: 'main', label: 'Melee', style: 'main', ref: 'Scythe of vitur' },
-    { key: 'ranged', label: 'Ranged', style: 'ranged', phases: ['nylo-ranged', 'vasilias-ranged', 'xarpus', 'maiden', 'sotetseg', 'verzik-p2'], ref: 'Twisted bow', required: true, missing: 'No ranged weapon: the green nylocas take nothing else' },
+    { key: 'ranged', label: 'Ranged', style: 'ranged', phases: ['nylo-ranged', 'vasilias-ranged', 'xarpus', 'maiden', 'sotetseg', 'verzik-p2'], ref: 'Toxic blowpipe', required: true, missing: 'No ranged weapon: the green nylocas take nothing else' },
     { key: 'magic', label: 'Magic', style: 'magic', phases: ['nylo-magic', 'vasilias-magic'], required: true, missing: 'No magic weapon: the blue nylocas take nothing else' },
+    { key: 'nylocas', label: 'Fast hits on the nylocas', style: 'melee', phases: ['nylo-melee'], optional: true, pieces: { learner: 0, experienced: 0, max: 0 } },
     { key: 'salve', label: 'Salve for Bloat', style: 'main', piece: { slot: 'neck', items: ['^salve amulet ?\\(ei\\)', '^salve amulet ?\\(e\\)'] }, phases: ['bloat'], optional: true },
   ],
   rules: [],
