@@ -30,6 +30,7 @@ export interface LeftInGame {
   rsn: string;
   rank: string | null;
   leftAt: string;
+  joinedAt: string | null;
   playerId: number | null;
 }
 
@@ -38,7 +39,7 @@ export async function leftInGame(clanId: number): Promise<LeftInGame[]> {
   const since = new Date(Date.now() - LEFT_IN_GAME_DAYS * 86_400_000).toISOString();
   // clan-scope: this clan -- its own departed roster seats.
   const rows = await db
-    .select({ seatId: clanRoster.id, rsn: clanRoster.rsn, rank: clanRoster.rank, leftAt: clanRoster.leftAt, playerId: clanRoster.playerId })
+    .select({ seatId: clanRoster.id, rsn: clanRoster.rsn, rank: clanRoster.rank, leftAt: clanRoster.leftAt, joinedAt: clanRoster.joinedAt, playerId: clanRoster.playerId })
     .from(clanRoster)
     .where(
       and(
@@ -55,7 +56,7 @@ export async function leftInGame(clanId: number): Promise<LeftInGame[]> {
       ),
     )
     .orderBy(desc(clanRoster.leftAt));
-  return rows.map((r) => ({ seatId: r.seatId, rsn: r.rsn, rank: r.rank, leftAt: r.leftAt!, playerId: r.playerId ?? null }));
+  return rows.map((r) => ({ seatId: r.seatId, rsn: r.rsn, rank: r.rank, leftAt: r.leftAt!, joinedAt: r.joinedAt, playerId: r.playerId ?? null }));
 }
 
 export async function leftInGameCount(clanId: number): Promise<number> {

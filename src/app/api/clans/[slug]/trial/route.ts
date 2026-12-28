@@ -4,6 +4,7 @@ import { isBannedFromClan } from '@/lib/clanBans';
 import { resolveClanBySlug } from '@/lib/clanContext';
 import { mayAddressClan } from '@/lib/clanAddress';
 import { loadSheet, myTrials, saveDraft, startTrial, trialCharacters, trialGateFor, withdrawTrial } from '@/lib/clanTrialsDb';
+import { mayRetry } from '@/lib/joining';
 import { rateLimitByKey } from '@/lib/rate-limit';
 
 /**
@@ -24,7 +25,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   if (gate === 'closed') return NextResponse.json({ on: false });
   const sheet = await loadSheet(clan.id);
   if (!sheet.on) return NextResponse.json({ on: false });
-  const mine = session?.playerId != null ? await myTrials(clan.id, session.playerId) : [];
+  const mine = session?.playerId != null ? await Promise.all((await myTrials(clan.id, session.playerId)).map(async (m) => ({ ...m, retry: await mayRetry(clan.id, m.accountId) }))) : [];
   return NextResponse.json({ on: true, clanName: clan.name, sheet, signedIn: !!session?.playerId, mine });
 }
 
@@ -40,7 +41,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   const b = await request.json().catch(() => null);
   // The same bar as applying (api/clans/[slug]/apply): their own characters that came in by a real
   // path, at a clan they may address at all (members-only and hidden clans included).
-  const own = (await trialCharacters(session.playerId)).map((a) => a.id);
+  const chars = await trialCharacters(session.playerId);
+  const own = chars.map((a) => a.id);
   if (!(await mayAddressClan({ clanId: clan.id, playerId: session.playerId, userId: session.userId }))) {
     return NextResponse.json({ error: 'This clan isn’t taking a trial from you.' }, { status: 403 });
   }
@@ -49,6 +51,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     case 'start': {
       if (!(await loadSheet(clan.id)).on) return NextResponse.json({ error: 'This clan isn’t taking trials right now.' }, { status: 400 });
       if (!Number.isInteger(b.accountId) || !own.includes(b.accountId)) return NextResponse.json({ error: 'Pick one of your characters.' }, { status: 400 });
+      // A name only typed in proves nothing, and a trial is graded on what the character has done.
+      if (chars.find((a) => a.id === b.accountId)?.unproven) return NextResponse.json({ error: 'Link this character first, with the plugin or the XP check.' }, { status: 400 });
+      const retry = await mayRetry(clan.id, b.accountId);
+      if (!retry.ok) return NextResponse.json({ error: retry.until ? `You can try again from ${new Date(retry.until).toISOString().slice(0, 10)}.` : 'Staff open it for you when you can try again.' }, { status: 400 });
       return NextResponse.json({ ok: true, trialId: await startTrial(clan.id, b.accountId, session.userId) });
     }
     case 'save':

@@ -2984,6 +2984,8 @@ export const clanTrials = pgTable('clan_trials', {
   decidedByUserId: integer('decided_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   // Staff's words to the applicant with the result.
   decidedNote: text('decided_note'),
+  // The applicant's last change to their draft: a draft nobody touches closes by itself (lib/joining).
+  updatedAt: timestamp('updated_at', { withTimezone: true }),
 }, (table) => [
   uniqueIndex('clan_trials_live_unique').on(table.clanId, table.accountId).where(sql`status in ('draft', 'submitted')`),
   index('clan_trials_clan_status_idx').on(table.clanId, table.status),
@@ -3022,6 +3024,26 @@ export const clanRecruitRequests = pgTable('clan_recruit_requests', {
   index('clan_recruit_requests_clan_status_idx').on(table.clanId, table.status),
   index('clan_recruit_requests_player_idx').on(table.playerId),
 ]);
+
+/**
+ * Someone getting into a clan (lib/joining), one row per character per clan, kept through the whole
+ * path (asked, trial, get them in): who on staff has them and what has been done. The ask is
+ * `clan_recruit_requests` and the trial `clan_trials`; this only adds what neither can say.
+ */
+export const clanJoining = pgTable('clan_joining', {
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  takenByUserId: integer('taken_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  remindedAt: timestamp('reminded_at', { withTimezone: true }),
+  invitedAt: timestamp('invited_at', { withTimezone: true }),
+  invitedByUserId: integer('invited_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  // They pressed "I am online now", so staff can invite them in game.
+  onlineAt: timestamp('online_at', { withTimezone: true }),
+  // Staff stopped it after a yes or a pass: anything decided before this no longer counts.
+  closedAt: timestamp('closed_at', { withTimezone: true }),
+  // Staff let them try the trial again before the clan's own rule would.
+  retryOk: boolean('retry_ok').notNull().default(false),
+}, (table) => [primaryKey({ columns: [table.clanId, table.accountId] })]);
 
 export const userNotices = pgTable('user_notices', {
   id: serial('id').primaryKey(),

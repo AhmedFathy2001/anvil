@@ -313,7 +313,7 @@ export default function PublicClanHome({
                     </ClanLink>
                     {/* The clan's own trial (lib/clanTrials): read the checklist, raid with staff or send a recording. */}
                     {view.trials && (
-                      <ClanLink href={`/clans/trial/${view.slug}`} className="mt-1 inline-block text-[13px] font-semibold text-gold-light underline underline-offset-2">
+                      <ClanLink href={`/clans/join/${view.slug}`} className="mt-1 inline-block text-[13px] font-semibold text-gold-light underline underline-offset-2">
                         Take the trial: see what’s checked
                       </ClanLink>
                     )}

@@ -9,6 +9,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, clanMemberships, clanRecruitRequests, clanStaff, hosts, userNotices, users, clans } from '@/db/schema';
 import { accountTypeLabel } from '@/lib/accountType';
+import { tellApplicant } from '@/lib/applicantNotice';
 import { directoryClans } from '@/lib/apexDirectory';
 import { mayJoinWith, tierOf } from '@/lib/characterState';
 import { RECRUIT_ASK_NOTICE_KIND, RECRUIT_ASK_PATH } from '@/lib/clanListingStart';
@@ -16,10 +17,10 @@ import { clanBasePath } from '@/lib/clanScopedPaths';
 import { loadSheet, startTrial } from '@/lib/clanTrialsDb';
 import { discordRest, getBotCredentials } from '@/lib/discord-roles';
 import { notErasedStandIn } from '@/lib/erasedCharacters';
-import { clanPageUrl, siteBaseUrl } from '@/lib/eventLinks';
+import { clanPageUrl } from '@/lib/eventLinks';
+import { JOINING_RULES_KEY, parseJoiningRules } from '@/lib/joiningRules';
 import { log } from '@/lib/logger';
 import { getAccountProfile } from '@/lib/memberProfile';
-import { sendDm } from '@/lib/onboardingNudge';
 import { getDiscordInviteUrl } from '@/lib/pluginConfig';
 import {
   checkFit,
@@ -204,14 +205,14 @@ export async function askToJoin(input: {
   }));
   if (answers.some((x) => !x.a)) return { ok: false, error: 'Answer every question first.', status: 400 };
 
-  // Already a member here with any character: nothing to ask.
+  // Already a member here with any character that is really theirs: nothing to ask. A name they only
+  // typed in does not count, or typing a member's name would lock them out.
   const seated = await db
-    .select({ id: clanMemberships.id })
+    .select({ verifiedAt: accounts.verifiedAt, provisional: accounts.provisional, verificationMethod: accounts.verificationMethod })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-    .where(and(eq(clanMemberships.clanId, input.clan.id), eq(accounts.playerId, input.playerId), isNull(clanMemberships.leftAt), eq(clanMemberships.kind, 'member'), clanSeat()))
-    .limit(1);
-  if (seated.length) return { ok: false, error: 'You are already in this clan.', status: 409 };
+    .where(and(eq(clanMemberships.clanId, input.clan.id), eq(accounts.playerId, input.playerId), isNull(clanMemberships.leftAt), eq(clanMemberships.kind, 'member'), clanSeat()));
+  if (seated.some((a) => tierOf(a) !== 'manual')) return { ok: false, error: 'You are already in this clan.', status: 409 };
 
   const at = nowIso();
   const [made] = await db
@@ -302,6 +303,7 @@ export async function openRecruitCount(clanId: number): Promise<number> {
 /** One request as staff see it: the character, its checks, the answers. */
 export interface StaffRecruitRow {
   id: number;
+  accountId: number | null;
   rsn: string;
   typeLabel: string | null;
   /** Nothing has proved the character is theirs yet: they asked staff to vouch for it. */
@@ -368,6 +370,7 @@ export async function openRecruitRequests(clanId: number): Promise<StaffRecruitR
       : [];
     out.push({
       id: r.id,
+      accountId: r.accountId,
       rsn: r.rsn ?? 'A character no longer on Anvil',
       typeLabel: typeLabelOf(r.accountType) ?? (r.accountType ? accountTypeLabel(r.accountType) : null),
       unproven: r.accountId != null && tierOf(r) === 'manual',
@@ -400,6 +403,16 @@ export async function answerRequest(input: {
 }): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
   const words = input.text?.trim().slice(0, 1000) || null;
   if (input.action === 'reply' && !words) return { ok: false, error: 'Write a reply first.', status: 400 };
+  // Nobody gets in on a name they only typed: the checks staff read would be somebody else's.
+  if (input.action === 'accept') {
+    const [who] = await db
+      .select({ verifiedAt: accounts.verifiedAt, provisional: accounts.provisional, verificationMethod: accounts.verificationMethod })
+      .from(clanRecruitRequests)
+      .innerJoin(accounts, eq(accounts.id, clanRecruitRequests.accountId))
+      .where(and(eq(clanRecruitRequests.id, input.id), eq(clanRecruitRequests.clanId, input.clan.id)))
+      .limit(1);
+    if (!who || tierOf(who) === 'manual') return { ok: false, error: 'They have to link this character first. Ask them to.', status: 409 };
+  }
   const at = nowIso();
   const patch =
     input.action === 'reply'
@@ -423,39 +436,25 @@ export async function answerRequest(input: {
   let title: string;
   if (input.action === 'accept') {
     title = `${input.clan.name} said yes to your request`;
-    const invite = await getDiscordInviteUrl(input.clan.id).catch(() => null);
-    if (invite) lines.push(`Join their Discord: ${invite}`);
-    const sheet = await loadSheet(input.clan.id).catch(() => null);
-    if (sheet?.on && row.accountId && row.userId) {
-      await startTrial(input.clan.id, row.accountId, row.userId).catch(() => null);
-      const base = siteBaseUrl();
-      lines.push(`Your trial is open: ${base ?? ''}/clans/trial/${input.clan.slug}`);
-    }
-    lines.push('You count as a member once you are in the clan in game.');
+    const [invite, sheet, rules] = await Promise.all([
+      getDiscordInviteUrl(input.clan.id).catch(() => null),
+      loadSheet(input.clan.id).catch(() => null),
+      getSetting(input.clan.id, JOINING_RULES_KEY).then(parseJoiningRules),
+    ]);
+    const trial = !!sheet?.on && !!row.accountId && !!row.userId;
+    if (invite && (!trial || rules.invite === 'accept')) lines.push(`Join their Discord: ${invite}`);
+    if (trial) {
+      await startTrial(input.clan.id, row.accountId!, row.userId!).catch(() => null);
+      lines.push('Your trial is open.');
+    } else lines.push('Next, staff invite you in game. You count as a member once you are in the clan there.');
   } else if (input.action === 'decline') {
     title = `${input.clan.name} said no to your request`;
     if (!words) lines.push('You can ask again later.');
   } else {
     title = `${input.clan.name} replied to your request`;
   }
-  const body = lines.join('\n\n');
-
-  if (row.userId) {
-    await db
-      .insert(userNotices)
-      .values({ userId: row.userId, kind: 'clan-recruit', refId: input.id, title, body, createdAt: at })
-      .catch(() => null);
-    void dmApplicant(input.clan.id, row.userId, `**${title}**\n\n${body}`).catch(() => null);
-  }
+  await tellApplicant(input.clan, row.userId, title, lines.join('\n\n'));
   return { ok: true };
-}
-
-async function dmApplicant(clanId: number, userId: number, content: string): Promise<void> {
-  const [u] = await db.select({ discordId: users.discordId }).from(users).where(eq(users.id, userId)).limit(1);
-  if (!u?.discordId) return;
-  const creds = await getBotCredentials(clanId);
-  if (!creds) return;
-  await sendDm(creds.botToken, u.discordId, { content: content.slice(0, 1900), allowed_mentions: { parse: [] } });
 }
 
 /** The person's main character with its checks, or null (one stats read, not one per character). */
