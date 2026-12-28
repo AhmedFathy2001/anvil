@@ -110,17 +110,17 @@ export default function WeekSide({
       <section className={`${box} px-[18px] py-4 text-sm`}>
         <SinceChart days={activity} />
         <p className="mt-3">
-          <b className="display text-2xl font-semibold text-gold-light">{Math.round(analytics.totalEhp).toLocaleString('en-US')}</b> hours played as a clan
+          <b className="display text-2xl font-semibold text-gold-light">{Math.round(analytics.totalEhp).toLocaleString('en-US')}</b> hours on everyone&apos;s accounts, all time
           {analytics.totalEhb >= 1 && (
             <>
-              , and <b className="font-semibold">{Math.round(analytics.totalEhb).toLocaleString('en-US')}</b> more on bosses
+              , and <b className="font-semibold">{Math.round(analytics.totalEhb).toLocaleString('en-US')}</b> on bosses
             </>
           )}
           .
         </p>
         {leader && (
           <p className="mt-1">
-            Most of all time:{' '}
+            Most hours of anyone:{' '}
             {leaderRow ? (
               <button type="button" onClick={() => onOpen(leaderRow)} className={link}>
                 {leader.rsn}

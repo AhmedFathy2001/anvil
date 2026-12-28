@@ -37,3 +37,9 @@ test('an old stat link opens the tab that now holds it', () => {
   assert.equal(profileLinkState({ stat: 'clues' }).tab, 'skills');
   assert.equal(profileLinkState({ tab: 'overview', stat: 'bosses' }).tab, 'stats');
 });
+
+test('a link to one boss or skill opens its tab on it', () => {
+  assert.deepEqual(profileLinkState({ tab: 'bosses', boss: 'vorkath' }), { tab: 'bosses', stat: undefined, page: undefined, pick: 'vorkath' });
+  assert.equal(profileLinkState({ skill: 'slayer' }).tab, 'skills');
+  assert.equal(profileLinkState({ skill: 'slayer' }).pick, 'slayer');
+});

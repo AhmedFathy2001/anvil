@@ -30,13 +30,27 @@ test('the same item an hour later is another drop', () => {
 
 test('one chest opening is one row naming its items, led by the dearest', () => {
   const out = tidyProfileMoments([
-    row({ kind: 'unique', itemId: 27690, itemName: 'Voidwaker', valueGp: 60_000_000, source: 'Loot Chest', occurredAt: '2026-11-16T10:00:02Z' }),
-    row({ kind: 'unique', itemId: 6737, itemName: 'Berserker ring', valueGp: 3_000_000, source: 'Loot Chest', occurredAt: '2026-11-16T10:00:01Z' }),
-    row({ kind: 'unique', itemId: 22983, itemName: 'Hydra leather', valueGp: 6_000_000, source: 'Loot Chest', occurredAt: '2026-11-16T10:00:00Z' }),
+    row({ kind: 'unique', itemId: 27690, itemName: 'Voidwaker', valueGp: 60_000_000, source: 'Chest (Tombs of Amascut)', occurredAt: '2026-11-16T10:00:02Z' }),
+    row({ kind: 'unique', itemId: 6737, itemName: 'Berserker ring', valueGp: 3_000_000, source: 'Chest (Tombs of Amascut)', occurredAt: '2026-11-16T10:00:01Z' }),
+    row({ kind: 'unique', itemId: 22983, itemName: 'Hydra leather', valueGp: 6_000_000, source: 'Chest (Tombs of Amascut)', occurredAt: '2026-11-16T10:00:00Z' }),
   ]);
   assert.equal(out.length, 1);
   assert.equal(out[0].itemName, 'Voidwaker, Berserker ring and Hydra leather');
   assert.equal(out[0].itemId, 27690);
+});
+
+test('a loot key keeps its items apart, small ones too, and drops an exact copy', () => {
+  const out = tidyProfileMoments([
+    row({ kind: 'unique', itemId: 27690, itemName: 'Voidwaker', valueGp: 60_000_000, source: 'Loot Chest', occurredAt: '2026-11-16T10:00:02Z' }),
+    row({ kind: 'unique', itemId: 6737, itemName: 'Berserker ring', valueGp: 3_000_000, source: 'Loot Chest', occurredAt: '2026-11-16T10:00:01Z' }),
+    row({ kind: 'unique', itemId: 22983, itemName: 'Hydra leather', valueGp: 6_000_000, source: 'Loot Chest', occurredAt: '2026-11-16T10:00:00Z' }),
+    row({ kind: 'loot', itemId: 560, itemName: 'Death rune', quantity: 900, valueGp: 150_000, source: 'Loot Chest', occurredAt: '2026-11-16T10:00:00Z' }),
+    row({ kind: 'loot', itemId: 560, itemName: 'Death rune', quantity: 900, valueGp: 150_000, source: 'Loot Chest', occurredAt: '2026-11-16T10:00:00Z' }),
+  ]);
+  assert.equal(out.length, 4);
+  assert.deepEqual(out.map((r) => r.itemName), ['Voidwaker', 'Berserker ring', 'Hydra leather', 'Death rune']);
+  const poor = tidyProfileMoments([row({ kind: 'loot', itemId: 560, itemName: 'Death rune', valueGp: 150_000, source: 'Loot Chest' })]);
+  assert.equal(poor.length, 0, 'a key worth little is still a filler');
 });
 
 test('two openings minutes apart stay two rows; deaths and tasks pass through', () => {

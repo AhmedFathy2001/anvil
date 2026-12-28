@@ -183,6 +183,7 @@ export default function GoalGrid({
             <>
               <p className="mb-4 text-[16px] font-semibold">Add a goal</p>
               <AddGoal
+                withDate
                 options={options}
                 busy={busy === 'add'}
                 onCancel={close}
@@ -395,6 +396,11 @@ function GoalSlot({
         <p className="mt-0.5 flex items-baseline gap-2 text-[12px] tabular-nums text-text-muted">
           <span>{goal.done ? (goal.doneOn ? `Done ${goal.doneOn}` : 'Done') : goal.text || 'Not yet'}</span>
           {goal.dueText && <span className={goal.dueText.startsWith('Was') ? 'text-accent-red/80' : 'text-text-dim'}>{goal.dueText}</span>}
+          {onEdit && !goal.done && !goal.due && (
+            <button type="button" onClick={onEdit} aria-label={`Set a date for ${goal.label}`} className="text-text-dim hover:text-gold">
+              Set a date
+            </button>
+          )}
           {onToggle && (
             <button type="button" disabled={busy} onClick={onToggle} className="font-semibold text-gold hover:text-gold-light disabled:opacity-60">
               {goal.done ? 'Undo' : 'Mark done'}
@@ -495,7 +501,7 @@ function GoalPanel({
             >
               <span className="flex items-center justify-between gap-4">
                 <span className="text-[16px] font-bold">{called ? 'Your call' : 'Call it'}</span>
-                <span className="text-[12px] tabular-nums text-text-muted">{calls === 1 ? '1 viewer calling it' : `${calls} viewers calling it`}</span>
+                <span className="text-[12px] tabular-nums text-text-muted">{calls === 1 ? '1 person calling it' : `${calls} people calling it`}</span>
               </span>
               <span className="mt-1 block text-[13px] font-normal text-text-muted">
                 {called ? 'You’re calling this one. Tap again to take it back.' : 'Lock in the goal you think gets finished next. Get it right and you’re on the board.'}
@@ -527,7 +533,7 @@ function GoalPanel({
         <div className="mt-4 space-y-3">
           {right > 0 && (
             <p className="text-[13px] font-semibold text-gold">
-              {right === 1 ? '1 viewer called it.' : `${right} viewers called it.`}
+              {right === 1 ? '1 person called it.' : `${right} people called it.`}
             </p>
           )}
           {cheers.length > 0 && (
@@ -741,6 +747,7 @@ function AddGoal({
   initialLabel = '',
   submitLabel = 'Add goal',
   note,
+  withDate = false,
   nested = false,
 }: {
   options: GoalOptions;
@@ -751,6 +758,8 @@ function AddGoal({
   initialLabel?: string;
   submitLabel?: string;
   note?: string;
+  /** Ask for the goal's own finish-by date. Off where the form around this one already does. */
+  withDate?: boolean;
   /** Inside the edit form: its own box, to tell the two apart. */
   nested?: boolean;
 }) {
@@ -761,6 +770,7 @@ function AddGoal({
   const [depth, setDepth] = useState('');
   const [label, setLabel] = useState(initialLabel);
   const [items, setItems] = useState<{ id: number; name: string }[]>([]);
+  const [due, setDue] = useState('');
 
   const metricOptions = useMemo(() => {
     if (kind === 'level') return [{ value: 'overall', label: 'Total level' }, ...options.skills.filter((s) => s !== 'overall').map((s) => ({ value: s, label: cap(s) }))];
@@ -875,6 +885,14 @@ function AddGoal({
           <span className="text-[13px] font-medium">{kind === 'custom' ? 'The goal' : 'Name (optional)'}</span>
           <Input className="mt-1" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder={kind === 'custom' ? 'Grow the hair back' : 'Leave blank to name it for you'} />
         </label>
+        {withDate && (
+          <label className="block">
+            <span className="text-[13px] font-medium">Finish by (optional)</span>
+            <div className="mt-1">
+              <DateTimePicker dateOnly value={due} onChange={setDue} min={new Date().toISOString().slice(0, 10)} placeholder="No date" ariaLabel="Finish by" />
+            </div>
+          </label>
+        )}
       </div>
 
       {note && <p className="mt-4 text-[12.5px] text-text-muted">{note}</p>}
@@ -892,6 +910,7 @@ function AddGoal({
               itemNames: items.map((i) => i.name),
               match,
               label,
+              ...(withDate ? { due: due || null } : {}),
             })
           }
           className="rounded-xl bg-gold px-5 py-2.5 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50"

@@ -13,6 +13,7 @@ import { activityImageUrl, bossIconForStatKey, bossImageForStatKey, itemIconUrl 
 import type { CollectionLogProps } from '@/app/members/[rsn]/CollectionLog';
 import { CountUp, MetalShield, SectionHead, Segmented, Sprite, TierBar } from './parts';
 import { PanelStat } from './SkillsTab';
+import { setUrlParams } from '@/lib/urlState';
 
 // Every boss they have killed as a tile in its kill-tier metal, and one panel that pulls together
 // what used to sit on four tabs: kills, tier, hours, this week, best times and the log page.
@@ -29,6 +30,7 @@ export default function BossesTab({
   onOpenLogPage,
   killSteps,
   bossTasks,
+  initialPick,
 }: {
   profile: AccountProfile;
   trends: Trends;
@@ -39,6 +41,8 @@ export default function BossesTab({
   killSteps: Record<string, number[]>;
   /** Each killed boss's combat tasks, keyed by stat key. */
   bossTasks: Record<string, BossTask[]>;
+  /** The boss to open on, when one was asked for. */
+  initialPick?: string;
 }) {
   const tierOf = useCallback((b: { key: string; kc: number }) => killTier(b.kc, killSteps[b.key]), [killSteps]);
   const bosses = useMemo(() => profile.bosses.filter((b) => b.kc > 0), [profile.bosses]);
@@ -58,7 +62,12 @@ export default function BossesTab({
     }, null);
     return busiest?.key ?? bosses.slice().sort((a, b) => b.kc - a.kc)[0]?.key ?? null;
   }, [bosses, trends.bosses]);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPickedState] = useState<string | null>(initialPick ?? null);
+  // In the address, so a refresh or a shared link opens on the same boss.
+  const setPicked = (key: string) => {
+    setPickedState(key);
+    setUrlParams({ boss: key });
+  };
   // Warm every boss's art once, so switching bosses swaps the picture at once instead of waiting.
   useEffect(() => {
     for (const b of bosses) {

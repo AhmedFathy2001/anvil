@@ -1,3 +1,4 @@
+import { tileGameArt } from '../src/lib/tileIcons';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -760,6 +761,18 @@ test('You tab goals: a goals board’s goals sit with the rest, open ones as row
   const two = texts(goalsUi([], null, [{ eventId: 54, name: 'My goals', done: 0, goals: many }, { eventId: 55, name: 'Pets', done: 1, goals: [goal('Pet', true)] }]));
   assert.ok(two.includes('My goals') && two.includes('Pets') && two.includes('0 of 7 done') && two.includes('2 more on the website'));
   assert.ok(!two.includes('Goal 5') && two.includes('Goal 4'));
+});
+
+test('You tab goals: a goals board’s goal wears the same picture as on the site', () => {
+  assert.deepEqual(tileGameArt({ tileType: 'drop', trackedItemIds: '[27277]' }), { item: 27277 });
+  assert.deepEqual(tileGameArt({ tileType: 'standard', trackedStat: 'level:slayer', statType: 'skill' }), { skill: 'slayer' });
+  assert.deepEqual(tileGameArt({ tileType: 'standard', trackedStat: 'vorkath', statType: 'boss' }), { boss: 'vorkath' });
+  assert.equal(tileGameArt({ tileType: 'standard' }), null);
+  assert.equal(tileGameArt({ tileType: 'kill', targetNpcs: 'not json' }), null);
+  const goal = { label: 'Maybe one day', text: 'Not yet', percent: 0, done: false, dueText: 'By 20 Jan', art: { item: 27277 } };
+  const ui = goalsUi([], null, [{ eventId: 55, name: 'My goals', done: 0, goals: [goal, { ...goal, label: 'By hand', art: null }] }]);
+  assert.equal(walk(ui).filter((n) => n.t === 'icon' && (n as { item?: number }).item === 27277).length, 1);
+  assert.ok(texts(ui).includes('By hand'));
 });
 
 test('You tab goals: a couple of quick goals, or one done, point at the goals board they sit on', () => {

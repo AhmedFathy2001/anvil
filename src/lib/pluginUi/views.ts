@@ -143,7 +143,7 @@ async function goalBoardBriefs(accountId: number, quick: Set<number>): Promise<G
     const rest = p.goals.filter((g) => !quick.has(g.tileId));
     // A board that holds only quick goals is already listed in full above.
     if (!rest.length && p.goals.length) return [];
-    return [{ eventId: p.eventId, name: p.name, done: rest.filter((g) => g.done).length, goals: rest.map((g) => ({ label: g.label, text: g.text, percent: g.percent, done: g.done, dueText: g.dueText })) }];
+    return [{ eventId: p.eventId, name: p.name, done: rest.filter((g) => g.done).length, goals: rest.map((g) => ({ label: g.label, text: g.text, percent: g.percent, done: g.done, dueText: g.dueText, art: g.art })) }];
   });
 }
 
