@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { composeBrief } from '../src/lib/chatBrief';
+import { composeBrief, pollBriefLine } from '../src/lib/chatBrief';
 
 const o = (name: string, rank: number | null, of: number, done: number, total: number) => ({ name, rank, of, done, total, points: false });
 
@@ -20,4 +20,17 @@ test('the brief names every live board compactly, with no rank where hidden, and
   assert.ok(many[0].text.endsWith('+2 more'));
   // One board stays as it was.
   assert.equal(composeBrief(['bingo'], { ...f, others: [] })[0].text, 'Lab session #12 is live: your team is 185th of 201');
+});
+
+test('an open clan vote is named until they have voted, on one line', () => {
+  const now = Date.parse('2026-12-28T13:45:00Z');
+  const poll = (question: string, closesAt: string, mine: string[] = []) => ({ question, closesAt, mine });
+  const ends = '2026-12-31T09:38:00Z';
+  assert.equal(pollBriefLine([poll('What should the next competition be?', ends)], now)?.text, 'Clan vote: What should the next competition be? Closes in 2d 19h. Vote in the Anvil panel’s Clan tab.');
+  assert.equal(pollBriefLine([poll('Next?', ends, ['1'])], now), null, 'voted: nothing');
+  assert.equal(pollBriefLine([poll('Next?', '2026-12-28T13:00:00Z')], now), null, 'closed: nothing');
+  assert.equal(pollBriefLine([], now), null);
+  assert.match(pollBriefLine([poll('Pick a boss', '2026-12-28T14:15:00Z'), poll('Next?', ends)], now)!.text, /^Clan vote: Pick a boss\. \(and 1 more\) Closes in 30m\./);
+  const long = pollBriefLine([poll('x'.repeat(300), ends), poll('Next?', ends)], now)!.text;
+  assert.ok(long.length <= 150, String(long.length));
 });
