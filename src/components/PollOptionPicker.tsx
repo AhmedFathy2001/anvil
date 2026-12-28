@@ -12,7 +12,7 @@ import { huntPayload, type HuntFormValue } from '@/lib/huntForm';
 import type { HuntConfig } from '@/lib/itemHunt';
 import { nextPluginPending } from '@/lib/pluginFeatureGate';
 import { runOfMetric } from '@/lib/runCount';
-import { cleanOptionName, optionDetail, optionKey, optionLabel, type OptionSetup, type PollOption } from '@/lib/clanPolls';
+import { becomes, cleanOptionName, kindOf, type PollSetup, type WeeklyKind, optionDetail, optionKey, optionLabel, type OptionSetup, type PollOption } from '@/lib/clanPolls';
 import { BOSSES, metricKeys } from '@/lib/constants';
 import { METRIC_GROUPS } from '@/lib/metricGroups';
 import { competitionIconUrl, competitionImageUrl, itemIconUrl } from '@/lib/tileIcons';
@@ -24,6 +24,7 @@ export interface Metric {
   label: string;
 }
 export interface Run {
+  weekly: WeeklyKind | null;
   id: number;
   title: string;
   kind: string;
@@ -41,6 +42,8 @@ export interface Pick {
   /** The builder's own value, while the page is open. Never sent. */
   form?: HuntFormValue;
   setup?: OptionSetup;
+  /** 'run' only: which kind of weekly it was. */
+  kind?: WeeklyKind;
 }
 
 /** Options as the server takes them: a hunt goes the way the event form sends one, wherever it came from. */
@@ -48,6 +51,9 @@ export const picksToSend = (picks: Pick[]) => picks.map(({ form: _form, ...p }) 
 
 export const pickKey = (p: Pick) => optionKey(p as PollOption);
 const nameOf = (p: Pick) => optionLabel(p as PollOption);
+
+/** The boss whose waves this can count instead of kills. Run reports come with the next plugin (lib/pluginFeatureGate): until it is out, kills only. */
+const runFor = (p: Pick) => (nextPluginPending() ? null : runOfMetric(p.type, p.metric));
 
 type Tab = 'boss' | 'skill' | 'rush' | 'hunt' | 'run';
 
@@ -75,15 +81,17 @@ function Picture({ p, className }: { p: Pick; className: string }) {
  * ready-made sets ("DT2 bosses") go in with a press of their own. A Boss Rush or an item hunt is set up
  * right here, as in the event form.
  */
-export default function PollOptionPicker({ metrics, runs, types, money = false, value, onChange, max }: { metrics: Metric[]; runs: Run[]; /** What this clan may run, 'rush' and 'hunt' included. */ types: string[]; /** May set prizes. */ money?: boolean; value: Pick[]; onChange: (v: Pick[]) => void; max: number }) {
+export default function PollOptionPicker({ metrics, runs, types, money = false, value, onChange, max, only, setup, locked }: { /** Offer one kind of weekly alone. */ only?: WeeklyKind; /** The event the winner becomes: each option then says what it would be. */ setup?: PollSetup | null; /** People have voted: what's here stays, and only its name (where it can change) and its own settings do. */ locked?: { rename: boolean }; metrics: Metric[]; runs: Run[]; /** What this clan may run, 'rush' and 'hunt' included. */ types: string[]; /** May set prizes. */ money?: boolean; value: Pick[]; onChange: (v: Pick[]) => void; max: number }) {
   const all = useMemo<(Pick & { name: string; tab: Tab })[]>(
     () => [
       ...metrics.map((m) => ({ type: m.type, metric: m.metric, name: m.label, tab: (m.type === 'boss' ? 'boss' : 'skill') as Tab })),
-      ...runs.map((r) => ({ type: 'run', metric: String(r.id), label: r.title, name: r.title, tab: 'run' as Tab })),
-    ].sort((a, b) => (a.tab === 'boss' && b.tab === 'boss' ? a.name.localeCompare(b.name) : 0)),
-    [metrics, runs],
+      ...runs.map((r) => ({ type: 'run', metric: String(r.id), label: r.title, kind: r.weekly ?? undefined, name: r.title, tab: 'run' as Tab })),
+    ]
+      .filter((o) => !only || kindOf(o) === only)
+      .sort((a, b) => (a.tab === 'boss' && b.tab === 'boss' ? a.name.localeCompare(b.name) : 0)),
+    [metrics, runs, only],
   );
-  const tabs = ([['boss', 'Bosses'], ['skill', 'Skills'], ['rush', 'Boss Rush'], ['hunt', 'Item hunt'], ['run', 'Run one again']] as [Tab, string][]).filter(([t]) => (t === 'rush' || t === 'hunt' ? types.includes(t) : all.some((o) => o.tab === t)));
+  const tabs = ([['boss', 'Bosses'], ['skill', 'Skills'], ['rush', 'Boss Rush'], ['hunt', 'Item hunt'], ['run', 'Run one again']] as [Tab, string][]).filter(([t]) => (t === 'rush' || t === 'hunt' ? types.includes(t) && (!only || only === t) : all.some((o) => o.tab === t)));
   const [picked, setPicked] = useState<Tab | null>(null);
   const tab = picked ?? tabs[0]?.[0] ?? 'boss';
   const [query, setQuery] = useState('');
@@ -105,10 +113,13 @@ export default function PollOptionPicker({ metrics, runs, types, money = false, 
   const add = (list: Pick[]) => {
     const fresh = list.filter((p) => !taken.has(pickKey(p))).slice(0, room);
     if (fresh.length) onChange([...value, ...fresh]);
+    // Doom's kills or its waves: asked as it goes in, not found later.
+    const asks = fresh.find(runFor);
+    if (asks) setOpen(pickKey(asks));
     setSel([]);
     setBundle('');
   };
-  const press = (o: Pick) => setSel(selKeys.has(pickKey(o)) ? sel.filter((x) => pickKey(x) !== pickKey(o)) : [...sel, { type: o.type, metric: o.metric, ...(o.label ? { label: o.label } : {}) }]);
+  const press = (o: Pick) => setSel(selKeys.has(pickKey(o)) ? sel.filter((x) => pickKey(x) !== pickKey(o)) : [...sel, { type: o.type, metric: o.metric, ...(o.label ? { label: o.label } : {}), ...(o.kind ? { kind: o.kind } : {}) }]);
 
   // Together: one kind only, and no more than one competition can add up.
   const keys = [...new Set(sel.flatMap((p) => metricKeys(p.metric)))];
@@ -147,30 +158,38 @@ export default function PollOptionPicker({ metrics, runs, types, money = false, 
                     <span className="min-w-0 flex-1 basis-40 py-1">
                       <span className="block break-words text-[15px] font-semibold">{nameOf(p)}</span>
                       {detail && <span className="block text-[13px] text-text-muted">{detail}</span>}
+                      {runFor(p) && !p.setup?.runCount && <span className="block text-[13px] text-text-muted">Counts kills, not waves</span>}
+                      {setup && <span className="block text-[13px] text-text-muted">{becomes(p as PollOption, setup)}</span>}
                     </span>
                     <span className="flex items-center">
+                      {!locked && (
+                        <>
                       <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move ${nameOf(p)} up`} className={quiet}>
                         ↑
                       </button>
                       <button type="button" onClick={() => move(i, 1)} disabled={i === value.length - 1} aria-label={`Move ${nameOf(p)} down`} className={quiet}>
                         ↓
                       </button>
+                        </>
+                      )}
                       <button type="button" aria-expanded={open === k} onClick={() => setOpen(open === k ? null : k)} aria-label={`Set up ${nameOf(p)}`} className={`${quiet} ${open === k ? 'text-gold' : ''}`}>
                         {open === k ? 'Close' : 'Set up'}
                       </button>
-                      <button type="button" onClick={() => setRenaming(k)} aria-label={`Rename ${nameOf(p)}`} className={quiet}>
-                        Rename
-                      </button>
-                      <button type="button" onClick={() => onChange(value.filter((x) => pickKey(x) !== k))} aria-label={`Remove ${nameOf(p)}`} className={quiet}>
+                      {(!locked || locked.rename) && (
+                        <button type="button" onClick={() => setRenaming(k)} aria-label={`Rename ${nameOf(p)}`} className={quiet}>
+                          Rename
+                        </button>
+                      )}
+                      {!locked && <button type="button" onClick={() => onChange(value.filter((x) => pickKey(x) !== k))} aria-label={`Remove ${nameOf(p)}`} className={quiet}>
                         Remove
-                      </button>
+                      </button>}
                     </span>
                   </>
                 )}
                 {open === k && (
                   <div className="mb-3 w-full border-t border-card-border pt-3">
                     <OptionSetupFields p={p} money={money} onChange={(setup) => change(p, { ...p, setup })} />
-                    {p.type === 'hunt' && (
+                    {p.type === 'hunt' && !locked && (
                       <div className="mt-4 border-t border-card-border pt-4">
                         <PollHuntBuilder
                           kind={huntKindOf(p)}
@@ -192,16 +211,16 @@ export default function PollOptionPicker({ metrics, runs, types, money = false, 
         </ol>
       )}
 
-      {room > 0 && (
+      {!locked && room > 0 && (
         <div className="rounded-xl border border-card-border p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label="What to pick from" className="flex flex-wrap gap-1 rounded-lg bg-brown-dark p-1">
+            {tabs.length > 1 && <div role="group" aria-label="What to pick from" className="flex flex-wrap gap-1 rounded-lg bg-brown-dark p-1">
               {tabs.map(([t, label]) => (
                 <button key={t} type="button" aria-pressed={tab === t} onClick={() => setPicked(t)} className={`min-h-10 rounded-md px-3 text-sm ${tab === t ? 'bg-gold/15 font-semibold text-gold-light' : 'text-text-muted hover:text-gold'}`}>
                   {label}
                 </button>
               ))}
-            </div>
+            </div>}
             {!building && <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search what to pick" className="min-w-40 flex-1" />}
           </div>
 
@@ -280,7 +299,7 @@ export default function PollOptionPicker({ metrics, runs, types, money = false, 
           )}
         </div>
       )}
-      {room <= 0 && <p className="text-[13px] text-text-muted">That’s all {max}. Remove one to add another.</p>}
+      {!locked && room <= 0 && <p className="text-[13px] text-text-muted">That’s all {max}. Remove one to add another.</p>}
     </div>
   );
 }
@@ -321,9 +340,8 @@ function OptionSetupFields({ p, money, onChange }: { p: Pick; money: boolean; on
     const next = Object.fromEntries(Object.entries({ ...s, ...patch }).filter(([, v]) => v !== undefined)) as OptionSetup;
     onChange(Object.keys(next).length ? next : undefined);
   };
-  // Run reports come with the next plugin (lib/pluginFeatureGate): until it is out, kills only.
-  const run = nextPluginPending() ? null : runOfMetric(p.type, p.metric);
-  const counted: RunCountValue = s.runCount ? { by: s.runCount.by, from: s.runCount.from ?? 1, upTo: s.runCount.by === 'waves' ? (s.runCount.upTo ?? null) : null } : DEFAULT_RUN_COUNT;
+  const run = runFor(p);
+  const counted: RunCountValue = s.runCount ? { by: s.runCount.by, from: s.runCount.from ?? 1, upTo: s.runCount.by === 'waves' ? (s.runCount.upTo ?? null) : null, ...(s.runCount.by === 'waves' ? { min: s.runCount.min, bonus: s.runCount.bonus } : {}) } : DEFAULT_RUN_COUNT;
   return (
     <div className="space-y-3">
       {run && <RunCountFields run={run} value={counted} onChange={(v) => set({ runCount: runCountPayload(v) ?? undefined })} />}

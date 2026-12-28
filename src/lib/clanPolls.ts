@@ -37,6 +37,19 @@ export type MakeMode = 'auto' | 'ask';
  */
 export type OptionType = 'skill' | 'boss' | 'efficiency' | 'run' | 'hunt';
 
+/** The kinds of weekly a clan keeps apart: a Boss Rush and an item hunt are one type, but not one kind. */
+export const WEEKLY_KINDS = ['skill', 'boss', 'rush', 'hunt', 'efficiency'] as const;
+export type WeeklyKind = (typeof WEEKLY_KINDS)[number];
+export const KIND_LABEL: Record<WeeklyKind, string> = { skill: 'Skill of the week', boss: 'Boss of the week', rush: 'Boss Rush', hunt: 'Item hunt', efficiency: 'Efficiency race' };
+export const isWeeklyKind = (v: unknown): v is WeeklyKind => (WEEKLY_KINDS as readonly unknown[]).includes(v);
+
+/** Which kind an option is. Null: an earlier competition from before its kind was kept with it. */
+export function kindOf(o: { type: string; hunt?: object; kind?: WeeklyKind }): WeeklyKind | null {
+  if (o.type === 'run') return o.kind ?? null;
+  if (o.type === 'hunt') return (o.hunt as { rule?: unknown } | undefined)?.rule === 'rush' ? 'rush' : 'hunt';
+  return isWeeklyKind(o.type) ? o.type : null;
+}
+
 /** What one option does differently from the rest of the poll (PollSetup). */
 export interface OptionSetup {
   /** How long it runs, when not as long as the others. */
@@ -62,6 +75,8 @@ export interface PollOption {
   /** 'hunt' only: its rules (lib/itemHunt). As the form posts it on the way in; checked by the server before it is stored. */
   hunt?: object;
   setup?: OptionSetup;
+  /** 'run' only, written by the server: what kind of weekly the earlier one was. */
+  kind?: WeeklyKind;
   /** Set by the server: a treasurer or admin approved its own prizes, bounties and (run again) fee. */
   money?: boolean;
 }
@@ -170,7 +185,7 @@ export function cleanOptions(raw: unknown, max: number = MAX_OPTIONS, stored = f
     const key = sameKey({ type, metric: metric as string });
     if (seen.has(key)) continue;
     seen.add(key);
-    const { label, icon, about, hunt } = r as { label?: unknown; icon?: unknown; about?: unknown; hunt?: unknown };
+    const { label, icon, about, hunt, kind } = r as { label?: unknown; icon?: unknown; about?: unknown; hunt?: unknown; kind?: unknown };
     if (type === 'hunt' && (!hunt || typeof hunt !== 'object')) continue;
     const setup = cleanSetup((r as { setup?: unknown }).setup, type, metric as string);
     const name = cleanOptionName((r as { name?: unknown }).name);
@@ -182,6 +197,7 @@ export function cleanOptions(raw: unknown, max: number = MAX_OPTIONS, stored = f
       ...((type === 'run' || type === 'hunt') && typeof label === 'string' ? { label: label.slice(0, MAX_ANSWER), icon: typeof icon === 'string' ? icon : null } : {}),
       ...(type === 'hunt' ? { hunt: hunt as object, ...(typeof about === 'string' ? { about: about.slice(0, 200) } : {}) } : {}),
       ...(setup ? { setup } : {}),
+      ...(type === 'run' && isWeeklyKind(kind) ? { kind } : {}),
       ...(stored && (r as { money?: unknown }).money === true ? { money: true } : {}),
     });
     if (out.length >= max) break;
@@ -275,9 +291,25 @@ export interface PollSetup {
   pingRoleId: string | null;
   pingOnStart: boolean;
   pingOnEnd: boolean;
+  /** Team names; empty: everyone for themselves. An item hunt or Boss Rush is always that. */
+  teams: string[];
 }
 
-export const DEFAULT_SETUP: PollSetup = { hours: 168, prizes: [], includeGuests: false, signup: false, entryFee: null, feesToPrizes: true, feeGatesPrize: true, countsOn: 'main', prizeCurrency: 'gp', pingRoleId: null, pingOnStart: false, pingOnEnd: false };
+/** The same as lib/competitionTeamsDb MAX_TEAMS, not imported: this file goes to the clan home. */
+export const MAX_POLL_TEAMS = 16;
+
+/** Team names as typed: at least two, no repeats, or no teams. */
+export function cleanTeams(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const names: string[] = [];
+  for (const t of raw) {
+    const name = cleanOptionName(t)?.slice(0, 40).trim();
+    if (name && !names.some((n) => n.toLowerCase() === name.toLowerCase())) names.push(name);
+  }
+  return names.length >= 2 ? names.slice(0, MAX_POLL_TEAMS) : [];
+}
+
+export const DEFAULT_SETUP: PollSetup = { hours: 168, prizes: [], includeGuests: false, signup: false, entryFee: null, feesToPrizes: true, feeGatesPrize: true, countsOn: 'main', prizeCurrency: 'gp', pingRoleId: null, pingOnStart: false, pingOnEnd: false, teams: [] };
 
 export function cleanPollSetup(raw: unknown): PollSetup {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -297,16 +329,55 @@ export function cleanPollSetup(raw: unknown): PollSetup {
     pingRoleId: role,
     pingOnStart: !!role && r.pingOnStart === true,
     pingOnEnd: !!role && r.pingOnEnd === true,
+    teams: cleanTeams(r.teams),
   };
 }
 
-/** Null for a poll from before this, and the winner's pick: those copy an earlier competition. */
-export function parsePollSetup(raw: string | null | undefined): PollSetup | null {
+export type KindSetups = Partial<Record<WeeklyKind, PollSetup>>;
+
+export function cleanKindSetups(raw: unknown): KindSetups {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return Object.fromEntries(WEEKLY_KINDS.filter((k) => r[k] && typeof r[k] === 'object').map((k) => [k, cleanPollSetup(r[k])]));
+}
+
+/**
+ * How `option` is set up if it wins: the poll's one setup, or on a winner's pick the one for its kind.
+ * Null for a poll from before this, and a kind with none: those copy an earlier competition.
+ */
+export function parsePollSetup(raw: string | null | undefined, option?: Pick<PollOption, 'type' | 'hunt' | 'kind'>): PollSetup | null {
   try {
-    return raw ? cleanPollSetup(JSON.parse(raw)) : null;
+    const v = raw ? JSON.parse(raw) : null;
+    if (!v) return null;
+    if (!v.byKind) return cleanPollSetup(v);
+    const kind = option ? kindOf(option) : null;
+    return kind ? (cleanKindSetups(v.byKind)[kind] ?? null) : null;
   } catch {
     return null;
   }
+}
+
+/** The part of a setup that spends the clan's money: only a treasurer or admin may change it. */
+export const moneyOf = (s: PollSetup) => JSON.stringify([s.prizes, s.entryFee, ...(s.prizes.length || s.entryFee ? [s.prizeCurrency] : []), ...(s.entryFee ? [s.feesToPrizes, s.feeGatesPrize] : [])]);
+export const withoutMoney = (s: PollSetup): PollSetup => ({ ...s, prizes: [], entryFee: null });
+
+/** `s` with the money of `from`: what a moderator's save keeps, whatever it sent. */
+export const withMoneyOf = (s: PollSetup, from: PollSetup | null | undefined): PollSetup => {
+  const m = from ?? DEFAULT_SETUP;
+  return { ...s, prizes: m.prizes, entryFee: s.signup ? m.entryFee : null, prizeCurrency: m.prizeCurrency, feesToPrizes: m.feesToPrizes, feeGatesPrize: m.feeGatesPrize };
+};
+
+/** What an option becomes if it wins, in words: "7 days, 3 paid places, 2 teams". */
+export function becomes(o: Pick<PollOption, 'type' | 'hunt' | 'setup' | 'kind'>, s: PollSetup): string {
+  if (o.type === 'run') return `Runs again as it was, for ${lengthWords(o.setup?.hours ?? s.hours)}`;
+  const paid = (o.setup?.prizes ?? s.prizes).length;
+  return [
+    `${KIND_LABEL[kindOf(o) ?? 'boss']}, ${lengthWords(o.setup?.hours ?? s.hours)}`,
+    paid ? `${paid} paid ${paid === 1 ? 'place' : 'places'}` : 'no prizes',
+    s.signup ? (s.entryFee ? 'sign-up with a fee' : 'sign-up') : null,
+    s.teams.length && o.type !== 'hunt' ? `${s.teams.length} teams` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
 
 /** The next whole hour after `now`: where a result with no start time set begins. */
@@ -527,8 +598,12 @@ export function pressVote(mine: string[], optionId: string, multi: boolean): str
 // ── Winner's pick ───────────────────────────────────────────────────────────────────────────────
 
 export const WINNERS_PICK_KEY = 'winners_pick';
+export const MAX_CYCLE = 12;
+export const MAX_GAP_HOURS = 28 * 24;
 
 export type PoolEntry = Omit<PollOption, 'id'>;
+
+export type StartRule = 'soon' | 'gap' | 'day';
 
 export interface WinnersPickConfig {
   on: boolean;
@@ -537,8 +612,18 @@ export interface WinnersPickConfig {
   pickers: number;
   /** How many options each of them may pick. */
   maxPicks: number;
-  /** What they may pick from. Empty means any boss after a competition on bosses or drops, else any skill. */
+  /** What they may pick from. A boss or skill round with none of its kind here offers every one. */
   pool: PoolEntry[];
+  /** What kind comes next: the one that just ended again, whatever is on the list, or the clan's own order. */
+  order: 'same' | 'any' | 'cycle';
+  /** With 'cycle': the kinds in turn, over and over. */
+  cycle: WeeklyKind[];
+  /** With 'cycle': 'own', the last Skill of the Week's winner picks the next skill; 'last', whoever just won picks whatever is next. */
+  turn: 'own' | 'last';
+  /** Staff's settings for each kind, whoever picks it. A kind without any copies the last one. */
+  setups: KindSetups;
+  /** Where in `cycle` the next round is. Kept by the server. */
+  at: number | null;
   /** Hours they have to pick before the pool picks for them. */
   pickHours: number;
   /** Hours the vote stays open, when there is more than one option. */
@@ -546,8 +631,13 @@ export interface WinnersPickConfig {
   multi: boolean;
   make: MakeMode;
   lengthDays: number;
-  /** Hours after the vote closes that the next competition starts. */
+  /** When the next one starts: as the last one ends, after a break, or always at the same time of the week. Never before it is decided. */
+  start: StartRule;
+  /** With 'gap': hours between the last one's end and the next one's start. */
   startDelayHours: number;
+  /** With 'day': the weekday (0 is Sunday) and hour, in UTC, which is the game's own clock. */
+  startDay: number;
+  startHour: number;
   /** Where the vote is posted in Discord. Null: the site only. */
   channelId: string | null;
   rosterOnly: boolean;
@@ -565,12 +655,20 @@ export const DEFAULT_WINNERS_PICK: WinnersPickConfig = {
   pickers: 1,
   maxPicks: 3,
   pool: [],
+  order: 'same',
+  cycle: [],
+  turn: 'own',
+  setups: {},
+  at: null,
   pickHours: 24,
   pollHours: 48,
   multi: false,
   make: 'auto',
   lengthDays: 7,
+  start: 'soon',
   startDelayHours: 0,
+  startDay: 1,
+  startHour: 12,
   channelId: null,
   rosterOnly: true,
   copyMoney: false,
@@ -586,18 +684,30 @@ const clampInt = (v: unknown, lo: number, hi: number, dflt: number) => {
 export function cleanWinnersPick(raw: unknown): WinnersPickConfig {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const d = DEFAULT_WINNERS_PICK;
+  const pool = cleanOptions(r.pool, MAX_POOL).map(({ id: _id, ...rest }) => rest);
+  const cycle = Array.isArray(r.cycle) ? r.cycle.filter(isWeeklyKind).slice(0, MAX_CYCLE) : [];
   return {
     on: r.on === true,
     paused: r.paused === true,
     pickers: clampInt(r.pickers, 1, 5, d.pickers),
     maxPicks: clampInt(r.maxPicks, 1, 5, d.maxPicks),
-    pool: cleanOptions(r.pool, MAX_POOL).map(({ id: _id, ...rest }) => rest),
+    pool,
+    // Saved before there was an order: a list meant anything on it, no list meant the same kind again.
+    order: r.order === 'cycle' && cycle.length ? 'cycle' : r.order === 'same' || r.order === 'any' ? r.order : pool.length ? 'any' : 'same',
+    cycle,
+    turn: r.turn === 'last' ? 'last' : 'own',
+    setups: cleanKindSetups(r.setups),
+    at: typeof r.at === 'number' && Number.isInteger(r.at) && r.at >= 0 && r.at < cycle.length ? r.at : null,
     pickHours: clampInt(r.pickHours, 1, 168, d.pickHours),
     pollHours: clampInt(r.pollHours, 1, MAX_POLL_HOURS, d.pollHours),
     multi: r.multi === true,
     make: r.make === 'ask' ? 'ask' : 'auto',
     lengthDays: clampInt(r.lengthDays, 1, MAX_LENGTH_DAYS, d.lengthDays),
-    startDelayHours: clampInt(r.startDelayHours, 0, 168, d.startDelayHours),
+    // Saved before there was a rule: a delay was all there was.
+    start: r.start === 'day' || r.start === 'gap' || r.start === 'soon' ? r.start : typeof r.startDelayHours === 'number' && r.startDelayHours > 0 ? 'gap' : 'soon',
+    startDelayHours: clampInt(r.startDelayHours, 0, MAX_GAP_HOURS, d.startDelayHours),
+    startDay: clampInt(r.startDay, 0, 6, d.startDay),
+    startHour: clampInt(r.startHour, 0, 23, d.startHour),
     channelId: typeof r.channelId === 'string' && /^\d{5,25}$/.test(r.channelId) ? r.channelId : null,
     rosterOnly: r.rosterOnly !== false,
     copyMoney: r.copyMoney === true,
@@ -653,7 +763,7 @@ export function parsePickPress(customId: string): PickPress | null {
 const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? ''));
 
 /** The channel's message while the winner picks, and after. */
-export function pickMessage(p: { id: number; title: string; who: string; discordIds: string[]; maxPicks: number; pickBy: string | null; link: string | null; button: boolean; outcome?: string }) {
+export function pickMessage(p: { id: number; title: string; who: string; discordIds: string[]; maxPicks: number; pickBy: string | null; link: string | null; button: boolean; outcome?: string; kind?: WeeklyKind | null }) {
   const text = (content: string) => ({ type: 10, content });
   const many = p.discordIds.length > 1;
   const names = p.discordIds.length ? listed(p.discordIds.map((id) => `<@${id}>`)) : plain(p.who);
@@ -669,7 +779,7 @@ export function pickMessage(p: { id: number; title: string; who: string; discord
           ? [text(plain(p.outcome))]
           : [
               text(`## ${plain(p.title)}`),
-              text(`${names}, choose what comes next: ${p.maxPicks === 1 ? 'one' : `up to ${p.maxPicks}`}${many ? ' each' : ''}. ${p.maxPicks === 1 && !many ? '' : 'One pick is the next competition, more go to a clan vote.'}${by}`),
+              text(`${names}, choose ${nextOf(p.kind)}: ${p.maxPicks === 1 ? 'one' : `up to ${p.maxPicks}`}${many ? ' each' : ''}. ${p.maxPicks === 1 && !many ? '' : 'One pick is the next competition, more go to a clan vote.'}${by}`),
               ...(buttons.length ? [{ type: 1, components: buttons }] : []),
             ],
       },
@@ -716,11 +826,32 @@ export function pickReply(p: { pollId: number; pool: PoolEntry[]; maxPicks: numb
   return { content: `${p.note ? `${p.note} ` : ''}${have}${next}`, components };
 }
 
-/** What the pickers may choose from: the clan's pool, else every metric of the finished competition's kind. */
-export function pickPool(cfg: Pick<WinnersPickConfig, 'pool'>, finishedType: string): PoolEntry[] {
-  if (cfg.pool.length > 0) return cfg.pool;
-  if (finishedType === 'boss' || finishedType === 'hunt') return BOSSES.map((b) => ({ type: 'boss' as const, metric: b.key }));
-  return SKILLS.filter((s) => s !== 'overall').map((s) => ({ type: 'skill' as const, metric: s }));
+/** The place in the cycle after `last`, the kind that ran (or is set to run) most recently. `at` settles which one when a kind is in the cycle twice. */
+export function cyclePlace(cfg: Pick<WinnersPickConfig, 'cycle' | 'at'>, last: WeeklyKind | null): number {
+  const n = cfg.cycle.length;
+  if (!n) return 0;
+  if (cfg.at != null && (last === null || cfg.cycle[(cfg.at + n - 1) % n] === last)) return cfg.at;
+  return last ? (cfg.cycle.indexOf(last) + 1) % n : 0;
+}
+
+/** The kind a round is for, after a competition of kind `ended`. Null: anything on the list. */
+export function roundKind(cfg: Pick<WinnersPickConfig, 'order' | 'cycle' | 'at'>, ended: WeeklyKind | null): WeeklyKind | null {
+  if (cfg.order === 'cycle') return cfg.cycle[cyclePlace(cfg, ended)] ?? null;
+  return cfg.order === 'any' ? null : (ended ?? 'skill');
+}
+
+const everyBoss = () => BOSSES.map((b) => ({ type: 'boss' as const, metric: b.key }));
+const everySkill = () => SKILLS.filter((s) => s !== 'overall').map((s) => ({ type: 'skill' as const, metric: s }));
+
+/** What the pickers may choose from: the clan's list, only its `kind` when the round is for one, else every one of that kind. */
+export function pickPool(cfg: Pick<WinnersPickConfig, 'pool'>, kind: WeeklyKind | null): PoolEntry[] {
+  if (kind === null) return cfg.pool.length ? cfg.pool : [...everySkill(), ...everyBoss()];
+  const own = cfg.pool.filter((o) => (kindOf(o) ?? kind) === kind);
+  if (own.length) return own;
+  if (kind === 'skill') return everySkill();
+  if (kind === 'efficiency') return EFFICIENCY_METRICS.map((m) => ({ type: 'efficiency' as const, metric: m.key }));
+  // A Boss Rush or item hunt can't be made up: with none on the list, it is any boss.
+  return everyBoss();
 }
 
 /** `n` distinct entries of `pool`, at random: what the pool picks when nobody did. */
@@ -733,7 +864,56 @@ export function randomFrom<T>(pool: T[], n: number, rand: () => number = Math.ra
   return copy.slice(0, Math.max(0, n));
 }
 
+/** When the next competition starts, once it is decided at `now` and the one before it ends at `lastEnd`. */
+export function nextStart(cfg: Pick<WinnersPickConfig, 'start' | 'startDelayHours' | 'startDay' | 'startHour'>, now: number, lastEnd: number | null): number {
+  const soonest = Math.max(nextHour(now), (lastEnd ?? 0) + (cfg.start === 'gap' ? cfg.startDelayHours * 3_600_000 : 0));
+  if (cfg.start !== 'day') return soonest;
+  const d = new Date(soonest);
+  const at = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + ((cfg.startDay - d.getUTCDay() + 7) % 7), cfg.startHour);
+  return at < soonest ? at + 7 * 86_400_000 : at;
+}
+
+export interface PlannedRound {
+  kind: WeeklyKind | null;
+  /** When the winner starts picking, when it is decided at the latest, and when it runs. */
+  picking: number;
+  decided: number;
+  start: number;
+  end: number;
+  /** Hours with nothing running before it. */
+  gap: number;
+}
+
+/**
+ * The next rounds if everyone takes all the time they have: what the settings page shows, so a gap is
+ * seen before it happens. `last` is the competition running now, or the last one that ended.
+ */
+export function planRounds(cfg: WinnersPickConfig, last: { kind: WeeklyKind | null; start: number; end: number }, now: number, rounds = 3): PlannedRound[] {
+  const own = cfg.order === 'cycle' && cfg.turn === 'own';
+  const vote = cfg.maxPicks > 1 || cfg.pickers > 1 ? cfg.pollHours : 0;
+  const out: PlannedRound[] = [];
+  let at = cfg.at;
+  let before = last;
+  for (let i = 0; i < rounds; i++) {
+    const place = cyclePlace({ cycle: cfg.cycle, at }, before.kind);
+    const kind = roundKind({ ...cfg, at }, before.kind);
+    if (cfg.order === 'cycle') at = (place + 1) % cfg.cycle.length;
+    // Its winner is known once the last of that kind has ended: with one kind in the cycle, that is the one before it.
+    const early = own && new Set(cfg.cycle).size > 1 && before.kind !== kind;
+    const picking = Math.max(now, early ? before.start : before.end);
+    const decided = picking + (cfg.pickHours + vote) * 3_600_000;
+    const start = nextStart(cfg, decided, before.end);
+    const end = start + ((kind && cfg.setups[kind]?.hours) ?? cfg.lengthDays * 24) * 3_600_000;
+    out.push({ kind, picking, decided, start, end, gap: Math.round((start - before.end) / 3_600_000) });
+    before = { kind: kind ?? before.kind, start, end };
+  }
+  return out;
+}
+
+/** "the next Skill of the Week", for a round's own words. */
+export const nextOf = (kind: WeeklyKind | null | undefined) => (kind ? `the next ${kind === 'boss' ? 'Boss of the Week' : kind === 'skill' ? 'Skill of the Week' : KIND_LABEL[kind]}` : 'what comes next');
+
 /** The question a winner's-pick vote asks. */
-export function winnersPickQuestion(type: OptionType | null): string {
-  return type === 'boss' ? 'Next Boss of the Week: pick one' : type === 'skill' ? 'Next Skill of the Week: pick one' : 'What should the next competition be?';
+export function winnersPickQuestion(kind: WeeklyKind | null): string {
+  return kind ? `Next ${kind === 'boss' ? 'Boss of the Week' : kind === 'skill' ? 'Skill of the Week' : KIND_LABEL[kind]}: pick one` : 'What should the next competition be?';
 }

@@ -362,3 +362,78 @@ test('the winner picks in Discord: mentioned, only them, and the vote is a new m
   assert.match((await tap(`wpo:${poll.id}`, '4001')).data.content, /already/);
   assert.ok(other);
 });
+
+const weekly = async (over: Record<string, unknown>) => (await db.insert(s.weeklyCompetitions).values({ clanId, type: 'skill', metric: 'mining', title: 'SOTW: Mining', startDate: '2026-01-01T00:00:00Z', endDate: '2026-01-08T00:00:00Z', ...over } as never).returning())[0];
+const reread = (id: number) => db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, id) }).then((r) => r!);
+
+test('editing a running poll keeps every vote, changes kills to waves, and what wins follows', async () => {
+  const t = await weekly({ prizes: JSON.stringify({ places: [{ gp: 7_000_000 }], payZeroGain: false }) });
+  const m = await member('7101');
+  const poll = await start({ options: [{ id: '1', type: 'boss', metric: 'doomOfMokhaiotl' }, { id: '2', type: 'boss', metric: 'nex' }] as never, templateCompetitionId: t.id, copyMoney: true, lengthDays: 5 });
+  await lib.setSiteVote(await reread(poll.id), m.playerId, ['1']);
+  const setup = await lib.currentSetup(await reread(poll.id));
+  assert.equal(setup.hours, 120, 'its own length');
+  assert.deepEqual(setup.prizes, [7_000_000], 'and what it would have copied');
+
+  const waves = { id: '1', type: 'skill', metric: 'agility', setup: { runCount: { by: 'waves' }, hours: 48 } };
+  const refused = await lib.editPoll(await reread(poll.id), { setup: { ...setup, prizes: [900_000_000] } }, false);
+  assert.equal(refused.ok, false, 'a moderator can’t change prizes');
+  assert.equal((await lib.editPoll(await reread(poll.id), { options: [{ id: '1', setup: { prizes: [1] } }], setup }, false)).ok, false, 'an option’s own neither');
+  calls.length = 0;
+  assert.deepEqual(await lib.editPoll(await reread(poll.id), { options: [waves, { id: '9', type: 'boss', metric: 'zulrah' }], setup: { ...setup, teams: ['Red', 'Blue'] } }, false), { ok: true });
+  assert.ok(calls.some((c) => c.method === 'PATCH'), 'the Discord message follows');
+  assert.deepEqual(await counts(poll.id), [1, 0, 1], 'the vote is still there');
+  await lib.closePoll(poll.id, clanId);
+  await lib.makeFromPoll(poll.id, clanId, ['1'], 'staff');
+  const made = lib.parseResult((await reread(poll.id)).result).made!;
+  const comp = (await db.query.weeklyCompetitions.findFirst({ where: eq(s.weeklyCompetitions.id, made[0]) }))!;
+  assert.equal(comp.metric, 'doomOfMokhaiotl', 'what it counts can’t be swapped');
+  assert.match(comp.runCount ?? '', /waves/);
+  assert.equal(Date.parse(comp.endDate) - Date.parse(comp.startDate), 48 * 3_600_000);
+  assert.match(comp.prizes ?? '', /7000000/);
+  assert.equal(comp.mode, 'teams');
+  assert.equal((await db.select().from(s.weeklyCompetitionTeams).where(eq(s.weeklyCompetitionTeams.competitionId, comp.id))).length, 2);
+  assert.equal((await lib.editPoll(await reread(poll.id), { setup }, true)).ok, false, 'not once it is set up');
+});
+
+test('taking turns: the last skill’s winner picks the next skill while the boss week runs, and it starts when that ends', async () => {
+  const cp = await import('../src/lib/clanPolls.ts');
+  await db.delete(s.clanPolls);
+  await db.delete(s.weeklyCompetitions);
+  const H = 3_600_000;
+  const now = Date.now();
+  const iso = (t: number) => new Date(t).toISOString();
+  const [skillWinner, bossWinner] = [await member('7201'), await member('7202')];
+  const won = async (c: { id: number }, rsn: string) => db.insert(s.weeklyParticipants).values({ competitionId: c.id, clanId, rsn, rsnNormalized: rsn.toLowerCase(), baselineValue: 0, currentValue: 50 } as never);
+  const skill = await weekly({ status: 'completed', resultsPostedAt: iso(now - 50 * H), startDate: iso(now - 218 * H), endDate: iso(now - 50 * H) });
+  await won(skill, skillWinner.rsn);
+  const bossEnd = Math.ceil((now + 118 * H) / H) * H;
+  const boss = await weekly({ type: 'boss', metric: 'nex', title: 'BOTW: Nex', status: 'active', startDate: iso(now - 50 * H), endDate: iso(bossEnd) });
+  await won(boss, bossWinner.rsn);
+  await settings.setSetting(clanId, cp.WINNERS_PICK_KEY, JSON.stringify({ on: true, order: 'cycle', cycle: ['skill', 'boss'], maxPicks: 1, pool: [{ type: 'boss', metric: 'zulrah' }], setups: { skill: { hours: 72, prizes: [3_000_000] } } }));
+
+  await lib.pollTick(now);
+  const [round] = await db.select().from(s.clanPolls);
+  assert.equal(round.status, 'picking');
+  assert.deepEqual(lib.parsePickers(round.pickers), [skillWinner.playerId]);
+  assert.equal((await lib.setPicks(round, bossWinner.playerId, [{ type: 'skill', metric: 'agility' }])).ok, false, 'not the boss winner’s turn');
+  assert.equal((await lib.setPicks(round, skillWinner.playerId, [{ type: 'boss', metric: 'zulrah' }])).ok, false, 'a skill round takes no boss');
+  assert.equal((await lib.setPicks(round, skillWinner.playerId, [{ type: 'skill', metric: 'agility' }])).ok, true);
+  const next = (await db.query.weeklyCompetitions.findFirst({ where: and(eq(s.weeklyCompetitions.clanId, clanId), eq(s.weeklyCompetitions.metric, 'agility')) }))!;
+  assert.equal(Date.parse(next.startDate), bossEnd, 'as the boss week ends');
+  assert.equal(Date.parse(next.endDate) - Date.parse(next.startDate), 72 * H, 'staff’s length');
+  assert.match(next.prizes ?? '', /3000000/, 'and staff’s prizes');
+
+  await lib.pollTick(now + H);
+  assert.equal((await db.select().from(s.clanPolls)).length, 1, 'one ahead is enough');
+
+  await db.update(s.weeklyCompetitions).set({ status: 'completed', resultsPostedAt: iso(bossEnd) }).where(eq(s.weeklyCompetitions.id, boss.id));
+  await lib.pollTick(bossEnd + H);
+  const rounds = await db.select().from(s.clanPolls).orderBy(s.clanPolls.id);
+  assert.equal(rounds.length, 2);
+  assert.deepEqual(lib.parsePickers(rounds[1].pickers), [bossWinner.playerId], 'now the boss winner, for the next boss');
+  assert.equal(lib.parseResult(rounds[1].result).kind, 'boss');
+  await lib.cancelPoll(rounds[1].id, clanId);
+  await lib.pollTick(bossEnd + 2 * H);
+  assert.equal((await db.select().from(s.clanPolls)).length, 2, 'a round staff cancelled isn’t started again at once');
+});

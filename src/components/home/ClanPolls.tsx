@@ -34,6 +34,7 @@ interface PickRound {
   pollId: number;
   competition: string | null;
   pickBy: string | null;
+  choosing: string;
   maxPicks: number;
   pool: { type: string; metric: string; label: string; icon: string | null }[];
   mine: { type: string; metric: string }[];
@@ -117,15 +118,14 @@ function DecidedLine({ poll }: { poll: PollView }) {
   );
 }
 
-/** The bosses an option counts, side by side; its icon large when that is all there is. */
-function OptionArt({ option, lead, tagged }: { option: PollOptionView; lead: boolean; /** Something is written over the top corner. */ tagged: boolean }) {
-  const box = `${lead ? 'h-36 sm:h-44' : 'h-28 sm:h-32'} ${tagged ? 'pt-10' : 'pt-3'}`;
-  const pics = option.art.length ? option.art : option.icon ? [option.icon] : [];
+/** What an option counts, in a small square: one boss, or up to four of a bundle in a grid. */
+function OptionArt({ option }: { option: PollOptionView }) {
+  const pics = option.art.length ? option.art.slice(0, 4) : option.icon ? [option.icon] : [];
   return (
-    <span aria-hidden className={`flex items-end justify-center gap-1 px-3 ${box}`}>
+    <span aria-hidden className={`grid h-14 w-14 shrink-0 place-items-center gap-0.5 rounded-lg bg-white/[0.06] p-1 ${pics.length > 1 ? 'grid-cols-2' : ''}`}>
       {pics.map((src) => (
         // eslint-disable-next-line @next/next/no-img-element -- cached game art
-        <img key={src} src={src} alt="" loading="lazy" className={option.art.length ? 'h-full min-w-0 flex-1 object-contain' : 'mb-1 h-16 w-16 rounded-xl bg-white/[0.14] object-contain p-2'} style={option.art.length ? undefined : { imageRendering: 'pixelated' }} />
+        <img key={src} src={src} alt="" loading="lazy" className={`object-contain ${pics.length > 1 ? 'h-[22px] w-[22px]' : option.art.length ? 'h-12 w-12' : 'h-9 w-9'}`} style={option.art.length ? undefined : { imageRendering: 'pixelated' }} />
       ))}
     </span>
   );
@@ -135,7 +135,7 @@ function PollCard({ poll, canVote, onVoted }: { poll: PollView; canVote: boolean
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const top = Math.max(0, ...poll.options.map((o) => o.votes));
-  // One option alone in front gets the wide card. The order stays put, so nothing moves under a press.
+  // One option alone in front says so. The order stays put, so nothing moves under a press.
   const ahead = poll.options.filter((o) => o.votes === top);
   const lead = top > 0 && ahead.length === 1 ? ahead[0].id : null;
 
@@ -157,14 +157,14 @@ function PollCard({ poll, canVote, onVoted }: { poll: PollView; canVote: boolean
         poll.onDiscord ? (poll.oneVote ? ', here or in Discord. Your latest vote counts.' : '. If you vote in Discord too, your vote here is the one that counts.') : '. Press yours again to take it back.',
       ].join('');
   // More than this and the rest sit behind a press, so a long poll doesn't push the page away.
-  const FIRST = 12;
+  const FIRST = 8;
   const [all, setAll] = useState(false);
   const shown = all ? poll.options : poll.options.filter((o, i) => i < FIRST || o.id === lead || poll.mine.includes(o.id));
   return (
-    <div className="rounded-xl border border-gold/40 bg-card-bg p-4 sm:p-6">
+    <div className="rounded-xl border border-gold/40 bg-card-bg p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <div className="min-w-0 flex-1 basis-72">
-          <h2 className="display text-2xl font-semibold leading-tight sm:text-[30px]">{poll.question}</h2>
+          <h2 className="display text-xl font-semibold leading-tight sm:text-2xl">{poll.question}</h2>
           <p className="mt-1 text-sm text-text-muted">
             The winner runs for {poll.runs}. {how}
           </p>
@@ -176,36 +176,33 @@ function PollCard({ poll, canVote, onVoted }: { poll: PollView; canVote: boolean
           <span className="text-text-muted">{poll.voters > 0 ? `${poll.voters} voted` : 'No votes yet'}</span>
         </p>
       </div>
-      <ul className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 xl:grid-cols-4">
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {shown.map((o) => {
           const mine = poll.mine.includes(o.id);
           const isLead = o.id === lead;
+          const tag = mine ? (isLead ? 'Your vote, in the lead' : 'Your vote') : isLead ? 'In the lead' : null;
           return (
-            <li key={o.id} className={isLead ? 'col-span-2' : ''}>
+            <li key={o.id}>
               <button
                 type="button"
                 onClick={() => vote(o.id)}
                 disabled={!canVote || busy}
                 aria-pressed={mine}
-                className={`relative flex h-full w-full flex-col overflow-hidden rounded-xl border bg-brown-dark text-left transition-colors ${mine ? 'border-gold' : isLead ? 'border-gold/50' : 'border-card-border'} ${canVote ? 'hover:border-gold/70' : 'cursor-default'}`}
+                title={o.detail ? `${o.label}: ${o.detail}` : undefined}
+                className={`flex h-full w-full items-center gap-3 rounded-lg border p-2 pr-3 text-left transition-colors ${mine ? 'border-gold bg-gold/10' : 'border-card-border bg-brown-dark'} ${canVote ? 'hover:border-gold/70' : 'cursor-default'}`}
               >
-                <OptionArt option={o} lead={isLead} tagged={isLead || mine} />
-                {(isLead || mine) && (
-                  <span className="absolute left-2 top-2 flex flex-wrap gap-1.5 text-[13px] font-semibold">
-                    {mine && <span className="rounded-md bg-gold px-2 py-0.5 text-brown-dark">Your vote ✓</span>}
-                    {isLead && <span className="rounded-md border border-gold/50 bg-brown-dark px-2 py-0.5 text-gold-light">In the lead</span>}
-                  </span>
-                )}
-                <span className="flex flex-1 flex-col justify-end p-3 pt-2">
+                <OptionArt option={o} />
+                <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">
-                    <span className={`min-w-0 break-words font-semibold leading-snug ${isLead ? 'text-lg' : 'text-[15px]'}`}>{o.label}</span>
-                    <span className={`shrink-0 font-semibold tabular-nums ${isLead ? 'text-lg text-gold-light' : 'text-[15px] text-text-muted'}`}>
+                    <span className="min-w-0 break-words text-[15px] font-semibold leading-snug">{o.label}</span>
+                    <span className={`shrink-0 text-[15px] font-semibold tabular-nums ${isLead ? 'text-gold-light' : 'text-text-muted'}`}>
                       {o.votes}
                       <span className="sr-only"> {o.votes === 1 ? 'vote' : 'votes'}</span>
                     </span>
                   </span>
-                  {o.detail && <span className={`mt-0.5 text-[13px] leading-snug text-text-muted ${isLead ? '' : 'line-clamp-2'}`}>{o.detail}</span>}
-                  <span aria-hidden className="mt-2 block h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
+                  {tag && <span className="block text-[13px] font-semibold leading-snug text-gold-light">{tag}</span>}
+                  {o.detail && <span className="line-clamp-3 text-[13px] leading-snug text-text-muted">{o.detail}</span>}
+                  <span aria-hidden className="mt-1.5 block h-1 overflow-hidden rounded-full bg-white/[0.08]">
                     <span className={`block h-full rounded-full ${isLead || mine ? 'bg-gold' : 'bg-gold/45'}`} style={{ width: `${top > 0 ? Math.round((o.votes / top) * 100) : 0}%` }} />
                   </span>
                 </span>
@@ -261,7 +258,7 @@ function PickCard({ round, onDone }: { round: PickRound; onDone: () => void }) {
       <p className="text-sm font-semibold text-gold">Winner’s pick</p>
       <h3 className="mt-0.5 text-lg font-extrabold">You won{round.competition ? ` ${round.competition}` : ''}. Pick what’s next.</h3>
       <p className="mt-0.5 text-[13px] text-text-muted">
-        Choose {round.maxPicks === 1 ? 'one' : `up to ${round.maxPicks}. One pick becomes the next competition; more go to a clan vote`}.
+        Choose {round.choosing}: {round.maxPicks === 1 ? 'one' : `up to ${round.maxPicks}. One pick becomes the next competition; more go to a clan vote`}.
         {round.pickBy && ` ${timeLeft(round.pickBy).replace('closes', 'Picking ends')}.`}
       </p>
       {round.pool.length > 12 && <Input className="mt-3" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find one" aria-label="Find something to pick" />}

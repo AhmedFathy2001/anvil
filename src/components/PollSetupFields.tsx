@@ -3,6 +3,7 @@
 import { useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
+import ChipsInput from '@/components/ChipsInput';
 import Input from '@/components/Input';
 import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
@@ -10,7 +11,7 @@ import { CountsOnChoice, PrizeCurrencyChoice } from '@/components/weekly/Competi
 import { CompetitionPingFields } from '@/components/weekly/CompetitionPingFields';
 import { HuntPrizesField } from '@/components/weekly/HuntFields';
 import { formatGp, parseGpInput } from '@/lib/adminEventsFormat';
-import { MAX_LENGTH_DAYS, MAX_LENGTH_HOURS, type PollSetup } from '@/lib/clanPolls';
+import { cleanTeams, MAX_LENGTH_DAYS, MAX_LENGTH_HOURS, MAX_POLL_TEAMS, type PollSetup } from '@/lib/clanPolls';
 import { countsHardcore } from '@/lib/competitionGame';
 
 /** How long something runs: a number of days or of hours. */
@@ -49,10 +50,12 @@ export function LengthField({ hours, onChange, label, most = MAX_LENGTH_HOURS }:
 }
 
 /** The event the winner becomes: what the event form asks about any competition, asked once for all the options. */
-export default function PollSetupFields({ value, onChange, money, pots }: { value: PollSetup; onChange: (v: PollSetup) => void; money: boolean; pots: { hcwCoffer: boolean; mainAvailable: number; hcwAvailable: number } }) {
+export default function PollSetupFields({ value, onChange, money, pots, teams = true }: { /** False where only Boss Rushes or item hunts can win: those are always solo. */ teams?: boolean; value: PollSetup; onChange: (v: PollSetup) => void; money: boolean; pots: { hcwCoffer: boolean; mainAvailable: number; hcwAvailable: number } }) {
   const set = (p: Partial<PollSetup>) => onChange({ ...value, ...p });
   const [more, setMore] = useState(false);
   const [fee, setFee] = useState<string | null>(null);
+  // Kept while names are being typed: the poll holds no teams until there are two.
+  const [names, setNames] = useState<string[] | null>(value.teams.length ? value.teams : null);
   return (
     <div className="space-y-4">
       {money ? (
@@ -98,6 +101,35 @@ export default function PollSetupFields({ value, onChange, money, pots }: { valu
         </div>
       )}
       {!value.signup && <Checkbox checked={value.includeGuests} onChange={(includeGuests) => set({ includeGuests })} label="Guests take part too" />}
+      {teams && (
+        <div className="space-y-2">
+          <Checkbox
+            checked={!!names}
+            onChange={(on) => {
+              const next = on ? ['Team 1', 'Team 2'] : null;
+              setNames(next);
+              set({ teams: next ?? [] });
+            }}
+            label="Play in teams"
+            description="Everyone is split evenly by level or kill count, and team totals win. Boss Rushes and item hunts stay solo."
+          />
+          {names && (
+            <>
+              <ChipsInput
+                value={names}
+                onChange={(typed) => {
+                  const next = typed.slice(0, MAX_POLL_TEAMS);
+                  setNames(next);
+                  set({ teams: cleanTeams(next) });
+                }}
+                placeholder="Add a team name and press Enter"
+                ariaLabel="Team names"
+              />
+              {value.teams.length < 2 && <p className="text-[13px] text-amber-300">Name at least two teams, or everyone plays for themselves.</p>}
+            </>
+          )}
+        </div>
+      )}
       <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="min-h-11 text-sm text-gold hover:text-gold-light">
         {more ? 'Hide game and Discord ping' : 'Which game counts, and a Discord ping'}
       </button>
