@@ -34,6 +34,7 @@ interface PickRound {
   pollId: number;
   competition: string | null;
   pickBy: string | null;
+  choosing: string;
   maxPicks: number;
   pool: { type: string; metric: string; label: string; icon: string | null }[];
   mine: { type: string; metric: string }[];
@@ -261,7 +262,7 @@ function PickCard({ round, onDone }: { round: PickRound; onDone: () => void }) {
       <p className="text-sm font-semibold text-gold">Winner’s pick</p>
       <h3 className="mt-0.5 text-lg font-extrabold">You won{round.competition ? ` ${round.competition}` : ''}. Pick what’s next.</h3>
       <p className="mt-0.5 text-[13px] text-text-muted">
-        Choose {round.maxPicks === 1 ? 'one' : `up to ${round.maxPicks}. One pick becomes the next competition; more go to a clan vote`}.
+        Choose {round.choosing}: {round.maxPicks === 1 ? 'one' : `up to ${round.maxPicks}. One pick becomes the next competition; more go to a clan vote`}.
         {round.pickBy && ` ${timeLeft(round.pickBy).replace('closes', 'Picking ends')}.`}
       </p>
       {round.pool.length > 12 && <Input className="mt-3" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find one" aria-label="Find something to pick" />}

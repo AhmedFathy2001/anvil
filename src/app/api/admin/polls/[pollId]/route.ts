@@ -6,7 +6,7 @@ import { clanPolls } from '@/db/schema';
 import { verifyAdminOrModerator, verifyFeeCollector } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { MAX_OPTIONS, parseOptions } from '@/lib/clanPolls';
-import { cancelPoll, checkHuntOptions, closePoll, expireDiscordPoll, finishPicking, makeFromPoll, pollVoters } from '@/lib/clanPollsDb';
+import { cancelPoll, checkHuntOptions, closePoll, editPoll, expireDiscordPoll, finishPicking, makeFromPoll, pollVoters } from '@/lib/clanPollsDb';
 
 /** Who voted for what, for staff (lib/clanPollsDb pollVoters). */
 export async function GET(_request: Request, { params }: { params: Promise<{ pollId: string }> }) {
@@ -25,6 +25,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pol
  *   { action: 'make', chosen: string[] }    set these options up now, whatever the vote says (a tie,
  *                                           "ask staff first", or overruling it)
  *   { action: 'options', picks: {type, metric}[] }  a winner's pick still picking: staff choose the options
+ *   { action: 'edit', options, setup, startAt, make }  how what wins is set up, votes kept (editPoll)
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ pollId: string }> }) {
   if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -57,6 +58,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ po
       if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
       await finishPicking(poll.id, clan.id, Date.now(), checked.options as { type: string; metric: string }[], money);
       return NextResponse.json({ ok: true });
+    }
+    case 'edit': {
+      const r = await editPoll(poll, b, !!(await verifyFeeCollector()));
+      return r.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: r.error }, { status: r.status });
     }
     default:
       return NextResponse.json({ error: 'Unknown action' }, { status: 400 });

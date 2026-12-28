@@ -743,7 +743,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
   const tileModal = selectedTile ? (
         <TileDetailModal
           tile={selectedTile as unknown as FullTile}
-          race={event.format === 'tilerace' ? { tiles: board, completions: completions, teams: teams, viewerTeamId: raceViewer ?? lensTeamId, proofTeamId: tools.acting?.teamId ?? null, onOpenTile: (id: number) => setSelectedTileId(id) } : null}
+          race={event.format === 'tilerace' ? { tiles: board, completions: completions, teams: teams, viewerTeamId: raceViewer ?? lensTeamId, proofTeamId: tools.acting?.teamId ?? null, ended: finished, onOpenTile: (id: number) => setSelectedTileId(id) } : null}
           partCompletedBy={partCompletedBy}
           dropProgress={lensCombo ? { current: lensCombo.done, required: lensCombo.needed, note: comboProgressLine(lensCombo), combo: lensCombo } : dialogCounts?.dropProgress.get(selectedTile.id)}
           perItemProgress={dialogCounts?.perItemProgressMap.get(selectedTile.id)}
@@ -880,13 +880,15 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
     const variant = raceFieldSize(teams.length);
     // The gold bar is the viewer's own race; looking at another team through the lens shows that
     // team's next tiles as a plain section instead.
+    // Over: nothing is next any more. Somebody who reached the finish still reads that they did.
+    const showNext = !finished || !!me?.finished;
     const ownRace = raceViewer != null && (raceViewer === proofTeamId || ownTeamIds.includes(raceViewer));
     return (
       <div>
         {draftLink && <div className="mb-6">{draftLink}</div>}
         {/* Your race: where your team stands and the tile to go for next, before anything else. */}
         {me && ownRace && (
-          <section aria-label={solo ? 'Your race' : 'Your team'} className="mb-6 grid items-start gap-5 rounded-2xl border border-gold/40 bg-gold/[0.06] p-4 sm:p-5 lg:grid-cols-[220px_minmax(0,1fr)]">
+          <section aria-label={solo ? 'Your race' : 'Your team'} className={`mb-6 grid items-start gap-5 rounded-2xl border border-gold/40 bg-gold/[0.06] p-4 sm:p-5${showNext ? ' lg:grid-cols-[220px_minmax(0,1fr)]' : ''}`}>
             <div className="min-w-0">
               <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">{solo ? 'Your race' : 'Your team'}: {me.team.name}</div>
               <div className="mt-1.5 flex items-baseline gap-2">
@@ -898,7 +900,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
                 <div className="mt-0.5 text-xs text-text-muted">{raceGapWords(me, raceLineList.length, finished)}</div>
               )}
             </div>
-            <div className="min-w-0">
+            {showNext && <div className="min-w-0">
               <RaceUpNext
                 graph={raceG}
                 route={me.route}
@@ -912,7 +914,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
                 onPick={racePick.pick}
                 pickError={racePick.pickError}
               />
-            </div>
+            </div>}
           </section>
         )}
 
@@ -962,6 +964,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
             showStatusFilter={false}
             raceLayout="track"
             raceLens={lensTeamId}
+            raceEnded={finished}
           />}
         </section>
         </div>
@@ -986,7 +989,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, packed
               </EventStandings>
           </div>
           <aside className="min-w-0 space-y-4">
-          {me && !ownRace && (
+          {me && !ownRace && showNext && (
             <RaceUpNext
               graph={raceG}
               route={me.route}

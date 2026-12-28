@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { MAX_OPTIONS, MAX_VOTE_ROWS, castVote, cleanOptions, cleanWinnersPick, decide, discordPollBody, lengthWords, nextHour, optionDetail, optionLabel, parsePickPress, parsePollButton, parsePollCheck, parsePollMenu, parsePollRemove, pickPool, pickReply, pickersFromStandings, pollMessage, pollMessageEdit, poolSignature, pressVote, randomFrom, scheduleWindows, tally, type Vote, voteReply } from '../src/lib/clanPolls.ts';
+import { MAX_OPTIONS, MAX_VOTE_ROWS, castVote, cleanOptions, cleanWinnersPick, decide, discordPollBody, lengthWords, nextHour, optionDetail, optionLabel, parsePickPress, parsePollButton, parsePollCheck, parsePollMenu, parsePollRemove, pickPool, pickReply, pickersFromStandings, pollMessage, pollMessageEdit, poolSignature, pressVote, randomFrom, scheduleWindows, tally, type Vote, voteReply, becomes, cleanPollSetup, nextStart, parsePollSetup, planRounds, roundKind, withMoneyOf } from '../src/lib/clanPolls.ts';
 import { BOSSES } from '../src/lib/constants.ts';
 import { METRIC_GROUPS, metricGroupOf } from '../src/lib/metricGroups.ts';
 import { checkWeeklyMetric } from '../src/lib/weeklyMetricInput.ts';
@@ -282,4 +282,63 @@ test('icons sit beside the names in the Discord message, only where there is one
   const text = said(pollMessage({ ...at, status: 'open', emojis }));
   assert.match(text, /<:vorkath:5> \*\*Vorkath\*\*/);
   assert.equal(text.match(/<:/g)!.length, 1);
+});
+
+const DAY = 86_400_000;
+
+test('taking turns: each round offers its own kind only, and the cycle keeps its place', () => {
+  const cfg = cleanWinnersPick({ on: true, order: 'cycle', cycle: ['skill', 'boss', 'skill', 'rush', 'nope'], pool: [{ type: 'boss', metric: 'nex' }, { type: 'hunt', metric: 'h1', name: 'Raids rush', hunt: { rule: 'rush' } }] });
+  assert.deepEqual(cfg.cycle, ['skill', 'boss', 'skill', 'rush']);
+  assert.equal(cfg.turn, 'own');
+  assert.equal(roundKind(cfg, 'skill'), 'boss');
+  assert.equal(roundKind({ ...cfg, at: 3 }, 'skill'), 'rush', 'the second skill of the cycle leads to the rush');
+  assert.equal(roundKind({ ...cfg, at: 3 }, 'boss'), 'skill', 'a place that no longer fits what ran is dropped');
+  assert.deepEqual(pickPool(cfg, 'boss').map((o) => o.metric), ['nex']);
+  assert.ok(pickPool(cfg, 'skill').every((o) => o.type === 'skill'));
+  assert.deepEqual(pickPool(cfg, 'rush').map((o) => o.metric), ['h1']);
+});
+
+test('settings saved before there was an order or a start rule mean what they did', () => {
+  assert.equal(cleanWinnersPick({ on: true }).order, 'same');
+  assert.equal(cleanWinnersPick({ on: true, pool: [{ type: 'boss', metric: 'nex' }] }).order, 'any');
+  assert.equal(cleanWinnersPick({ startDelayHours: 24 }).start, 'gap');
+  assert.equal(cleanWinnersPick({}).start, 'soon');
+});
+
+test('when the next one starts: right after, after a break, or on a set day, never before it is decided', () => {
+  const end = Date.parse('2026-12-28T12:00:00Z'); // a Monday
+  const base = { startDelayHours: 168, startDay: 1, startHour: 12 };
+  const early = end - 3 * DAY;
+  const late = end + 2 * DAY;
+  assert.equal(nextStart({ ...base, start: 'soon' }, early, end), end);
+  assert.equal(nextStart({ ...base, start: 'soon' }, late, end), late + 3_600_000);
+  assert.equal(nextStart({ ...base, start: 'gap' }, early, end), end + 7 * DAY);
+  assert.equal(nextStart({ ...base, start: 'gap' }, late, end), end + 7 * DAY);
+  assert.equal(nextStart({ ...base, start: 'day' }, early, end), end, 'the set day is the day it ends');
+  assert.equal(nextStart({ ...base, start: 'day' }, late, end), end + 7 * DAY);
+});
+
+test('the plan: taking turns leaves no gap, one winner after another does', () => {
+  const now = Date.parse('2026-12-28T12:00:00Z');
+  const last = { kind: 'boss' as const, start: now - DAY, end: now + 6 * DAY };
+  const cfg = cleanWinnersPick({ on: true, order: 'cycle', cycle: ['skill', 'boss'], pickHours: 24, pollHours: 48 });
+  const own = planRounds(cfg, last, now, 4);
+  assert.deepEqual(own.map((r) => r.kind), ['skill', 'boss', 'skill', 'boss']);
+  assert.deepEqual(own.map((r) => r.gap), [0, 0, 0, 0]);
+  assert.ok(planRounds({ ...cfg, turn: 'last' }, last, now).every((r) => r.gap >= 72));
+  assert.deepEqual(planRounds({ ...cfg, start: 'gap', startDelayHours: 168 }, last, now).map((r) => r.gap), [168, 168, 168]);
+});
+
+test('teams and settings for each kind: read back, and only the money is a treasurer’s', () => {
+  const s = cleanPollSetup({ hours: 72, prizes: [5_000_000], teams: ['Red', ' red ', 'Blue', ''] });
+  assert.deepEqual(s.teams, ['Red', 'Blue']);
+  assert.deepEqual(cleanPollSetup({ teams: ['Red'] }).teams, []);
+  const raw = JSON.stringify({ byKind: { boss: s } });
+  assert.equal(parsePollSetup(raw, { type: 'boss' })?.hours, 72);
+  assert.equal(parsePollSetup(raw, { type: 'skill' }), null);
+  const kept = withMoneyOf(cleanPollSetup({ hours: 48, prizes: [999_000_000] }), s);
+  assert.equal(kept.hours, 48);
+  assert.deepEqual(kept.prizes, s.prizes);
+  assert.deepEqual(withMoneyOf(s, null).prizes, []);
+  assert.equal(becomes({ type: 'boss' }, s), 'Boss of the week, 3 days, 1 paid place, 2 teams');
 });

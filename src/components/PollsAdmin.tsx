@@ -10,78 +10,10 @@ import LocalTime from '@/components/LocalTime';
 import Select, { type SelectOption } from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
 import PollSetupFields, { LengthField } from '@/components/PollSetupFields';
-import OptionPicker, { picksToSend, type Metric, type Pick, type Run } from '@/components/PollOptionPicker';
-import NumberInput from '@/components/NumberInput';
-import { DEFAULT_SETUP, lengthWords, MAX_LENGTH_DAYS, MAX_POLL_HOURS, type PollSetup, type WinnersPickConfig } from '@/lib/clanPolls';
-
-interface AdminPoll {
-  id: number;
-  kind: string;
-  status: string;
-  question: string;
-  options: { id: string; label: string; icon: string | null; votes: number }[];
-  closesAt: string | null;
-  pickBy: string | null;
-  voters: number;
-  result: { chosen?: string[]; tied?: string[]; made?: number[]; by?: string };
-  make: string;
-  resultMode: string;
-  topN: number;
-  pickers: number;
-  onDiscord: boolean;
-  createdAt: string;
-  made: { id: number; title: string; startDate: string; endDate: string }[];
-}
-interface Voters {
-  voters: { key: string; name: string; via: 'site' | 'discord'; at: string; counts: boolean; options: string[] }[];
-  members: number;
-}
-interface View {
-  polls: AdminPoll[];
-  winnersPick: WinnersPickConfig;
-  staffChannel: string | null;
-  botReady: boolean;
-  channels: { id: string; name: string; parentName: string | null }[];
-  competitions: { id: number; title: string; type: string; setup: PollSetup }[];
-  /** What an option may be, 'rush' and 'hunt' included. */
-  types: string[];
-  /** This person may promise prizes and fees. */
-  money: boolean;
-  pots: { hcwCoffer: boolean; mainAvailable: number; hcwAvailable: number };
-  metrics: Metric[];
-  runs: Run[];
-  maxOptions: number;
-  /** Fewer for a clan whose own bot posts Discord's built-in poll. */
-  maxInDiscord: number;
-}
-
-const API = '/api/admin/polls';
-const JSON_HEADERS = { 'Content-Type': 'application/json' };
-
-const HOURS: SelectOption[] = [12, 24, 48, 72, 120, 168].map((h) => ({ value: String(h), label: h < 48 ? `${h} hours` : `${h / 24} days` }));
-
-/** Which channel a poll is posted in; without one to offer, why, and where to fix it. */
-function ChannelField({ label, view, value, onChange, none = 'Site only' }: { label: string; view: View; value: string; onChange: (v: string) => void; none?: string }) {
-  if (view.botReady && view.channels.length > 0) {
-    return (
-      <label className="block">
-        <span className="mb-1 block text-xs text-text-muted">{label}</span>
-        <Select value={value} onChange={onChange} options={[{ value: '', label: none }, ...view.channels.map((c) => ({ value: c.id, label: `#${c.name}${c.parentName ? ` (${c.parentName})` : ''}` }))]} />
-      </label>
-    );
-  }
-  return (
-    <div>
-      <span className="mb-1 block text-xs text-text-muted">{label}</span>
-      <p className="text-sm">
-        {none}. <span className="text-text-muted">{view.botReady ? 'Anvil’s bot can’t post in any of your channels yet.' : 'Your Discord server isn’t connected to Anvil’s bot yet.'}</span>{' '}
-        <ClanLink href="/admin/discord" className="text-gold hover:text-gold-light">
-          {view.botReady ? 'Check the bot' : 'Connect it'}
-        </ClanLink>
-      </p>
-    </div>
-  );
-}
+import OptionPicker, { picksToSend, type Pick } from '@/components/PollOptionPicker';
+import { API, ChannelField, HOURS, JSON_HEADERS, Part, type AdminPoll, type View, type Voters } from '@/components/pollsAdminShared';
+import WinnersPickAdmin from '@/components/WinnersPickAdmin';
+import { DEFAULT_SETUP, lengthWords, type PollSetup } from '@/lib/clanPolls';
 
 type Screen = 'list' | 'new' | 'pick';
 
@@ -131,7 +63,7 @@ export default function PollsAdmin() {
             }}
           />
         ) : (
-          <WinnersPick view={view} onSaved={load} />
+          <WinnersPickAdmin view={view} onSaved={load} />
         )}
       </section>
     );
@@ -200,6 +132,7 @@ function PollRow({ poll, view, maxOptions, onChange }: { poll: AdminPoll; maxOpt
   const [more, setMore] = useState(!finished);
   const [overrule, setOverrule] = useState(false);
   const [showVoters, setShowVoters] = useState(false);
+  const [editing, setEditing] = useState(false);
   // While the vote runs, picking for the clan is a step of its own; after it, it is the job.
   const deciding = poll.options.length > 0 && (['closed', 'tied'].includes(poll.status) || (poll.status === 'open' && overrule));
   const top = Math.max(1, ...poll.options.map((o) => o.votes));
@@ -253,6 +186,11 @@ function PollRow({ poll, view, maxOptions, onChange }: { poll: AdminPoll; maxOpt
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
+          {poll.edit && (
+            <button type="button" aria-expanded={editing} onClick={() => setEditing(!editing)} className={quiet}>
+              {editing ? 'Stop editing' : 'Edit'}
+            </button>
+          )}
           {poll.status === 'open' && (
             <button type="button" disabled={busy} onClick={() => act({ action: 'close' })} className={quiet}>
               Close and count
@@ -271,7 +209,18 @@ function PollRow({ poll, view, maxOptions, onChange }: { poll: AdminPoll; maxOpt
         </div>
       </div>
 
-      {more && poll.options.length > 0 && (
+      {editing && poll.edit && (
+        <EditPoll
+          poll={poll}
+          edit={poll.edit}
+          view={view}
+          onDone={() => {
+            setEditing(false);
+            onChange();
+          }}
+        />
+      )}
+      {!editing && more && poll.options.length > 0 && (
         <ul className="mt-3 space-y-1.5">
           {poll.options.map((o) => {
             const on = deciding ? chosen.includes(o.id) : !!poll.result.chosen?.includes(o.id);
@@ -303,7 +252,7 @@ function PollRow({ poll, view, maxOptions, onChange }: { poll: AdminPoll; maxOpt
           })}
         </ul>
       )}
-      {deciding && (
+      {!editing && deciding && (
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button type="button" disabled={busy || chosen.length === 0} onClick={() => act({ action: 'make', chosen })} className="min-h-11 rounded-lg bg-gold px-4 text-sm font-semibold text-brown-dark disabled:opacity-50">
             {chosen.length > 1 ? `Set up these ${chosen.length}, one after another` : 'Set it up'}
@@ -329,7 +278,7 @@ function PollRow({ poll, view, maxOptions, onChange }: { poll: AdminPoll; maxOpt
       {poll.status === 'picking' && (
         <div className="mt-3">
           <p className="mb-1 text-[13px] text-text-muted">Choose the options for them. One is set up straight away; more open the vote.</p>
-          <OptionPicker metrics={view.metrics} runs={view.runs} types={view.types} money={view.money} value={staffPicks} onChange={setStaffPicks} max={maxOptions} />
+          <OptionPicker metrics={view.metrics} runs={view.runs} types={view.types} money={view.money} only={poll.roundKind ?? undefined} value={staffPicks} onChange={setStaffPicks} max={maxOptions} />
           <button type="button" disabled={busy || staffPicks.length === 0} onClick={() => act({ action: 'options', picks: picksToSend(staffPicks) })} className="mt-2 min-h-11 rounded-lg bg-gold px-4 text-sm font-semibold text-brown-dark disabled:opacity-50">
             Use these
           </button>
@@ -404,12 +353,75 @@ function WhoVoted({ poll }: { poll: AdminPoll }) {
   );
 }
 
-function Part({ title, children }: { title: string; children: React.ReactNode }) {
+/** Everything about a poll that can change without touching a vote: its options' own settings, and the event the winner becomes. */
+function EditPoll({ poll, edit, view, onDone }: { poll: AdminPoll; edit: NonNullable<AdminPoll['edit']>; view: View; onDone: () => void }) {
+  const [options, setOptions] = useState<Pick[]>(edit.options);
+  const [setup, setSetup] = useState<PollSetup | null>(edit.setup);
+  const [startAt, setStartAt] = useState(poll.startAt ?? '');
+  const [make, setMake] = useState(poll.make);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const unpaid = [setup?.prizes ?? [], ...options.map((o) => o.setup?.prizes ?? [])].some((list) => list.some((gp) => !(gp > 0)));
+
+  async function save() {
+    setBusy(true);
+    setMsg(null);
+    // The same options in the same places: only their names and settings are sent.
+    const sent = options.map((o, i) => ({ id: edit.options[i].id, name: o.name ?? null, setup: o.setup }));
+    const res = await clanFetch(`${API}/${poll.id}`, { method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify({ action: 'edit', options: sent, ...(setup ? { setup } : {}), startAt: startAt || null, make }) }).catch(() => null);
+    const out = (await res?.json().catch(() => null)) as { error?: string } | null;
+    setBusy(false);
+    if (res?.ok) onDone();
+    else setMsg(out?.error ?? 'That didn’t save. Try again.');
+  }
+
+  const label = 'mb-1 block text-xs text-text-muted';
   return (
-    <section className="rounded-xl border border-card-border bg-card-bg p-5">
-      <h3 className="mb-4 text-[15px] font-bold">{title}</h3>
-      {children}
-    </section>
+    <div className="mt-4 space-y-5 border-t border-card-border pt-4">
+      <div>
+        <h4 className="font-semibold">Options</h4>
+        <p className="mb-2 text-[13px] text-text-muted">Votes stay. What each option counts can’t change once people are voting{edit.rename ? '' : ', and Discord’s built-in poll can’t be renamed'}.</p>
+        <OptionPicker metrics={view.metrics} runs={view.runs} types={view.types} money={view.money} setup={setup} locked={{ rename: edit.rename }} value={options} onChange={setOptions} max={options.length} />
+      </div>
+      {setup ? (
+        <div>
+          <h4 className="mb-3 font-semibold">The event it becomes</h4>
+          <div className="mb-4 grid gap-4 sm:grid-cols-2">
+            <div>
+              <span className={label}>It runs for</span>
+              <LengthField hours={setup.hours} onChange={(hours) => setSetup({ ...setup, hours })} label="How long the event runs" />
+            </div>
+            {poll.kind !== 'winners_pick' && (
+              <div>
+                <span className={label}>Starts (empty: the hour after the vote ends)</span>
+                <DateTimePicker value={startAt} onChange={setStartAt} ariaLabel="Start time" />
+              </div>
+            )}
+            <label className="block">
+              <span className={label}>When the vote closes</span>
+              <Select
+                value={make}
+                onChange={(v) => setMake(v === 'ask' ? 'ask' : 'auto')}
+                options={[
+                  { value: 'auto', label: 'Set it up automatically' },
+                  { value: 'ask', label: 'Wait for staff to set it up' },
+                ]}
+              />
+            </label>
+          </div>
+          <PollSetupFields value={setup} onChange={setSetup} money={view.money} pots={view.pots} teams={options.some((o) => o.type !== 'hunt')} />
+        </div>
+      ) : (
+        <p className="text-[13px] text-text-muted">These are different kinds of competition, so each uses its own settings from Winner’s pick.</p>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" onClick={save} disabled={busy || unpaid} className="min-h-11 rounded-lg bg-gold px-5 text-sm font-semibold text-brown-dark disabled:opacity-50">
+          {busy ? 'Saving…' : 'Save changes'}
+        </button>
+        {unpaid && <p className="text-[13px] text-text-muted">Give every paid place an amount, or lower the number of places.</p>}
+        {msg && <p role="alert" className="text-[13px] text-red-400">{msg}</p>}
+      </div>
+    </div>
   );
 }
 
@@ -462,7 +474,7 @@ function NewPoll({ view, onMade }: { view: View; onMade: (said: string) => void 
         </label>
         <div className="mt-4">
           <span className={label}>Options</span>
-          <OptionPicker metrics={view.metrics} runs={view.runs} types={view.types} money={view.money} value={options} onChange={setOptions} max={most} />
+          <OptionPicker metrics={view.metrics} runs={view.runs} types={view.types} money={view.money} setup={setup} value={options} onChange={setOptions} max={most} />
         </div>
       </Part>
 
@@ -545,113 +557,6 @@ function NewPoll({ view, onMade }: { view: View; onMade: (said: string) => void 
         <p className="min-w-0 flex-1 basis-64 text-[13px] text-text-muted">{options.length < 2 ? 'Add at least two options.' : unpaid ? 'Give every paid place an amount, or lower the number of places.' : summary}</p>
         {over > 0 && <p className="w-full text-[13px] text-red-400">Your clan’s own bot posts Discord’s built-in poll, which takes {most} options. Remove {over}, or run it on the site only.</p>}
         {msg && <p role="alert" className="w-full text-[13px] text-red-400">{msg}</p>}
-      </div>
-    </div>
-  );
-}
-
-function WinnersPick({ view, onSaved }: { view: View; onSaved: () => void }) {
-  const [cfg, setCfg] = useState<WinnersPickConfig>(view.winnersPick);
-  const [staffChannel, setStaffChannel] = useState(view.staffChannel ?? '');
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const patch = (p: Partial<WinnersPickConfig>) => setCfg({ ...cfg, ...p });
-
-  async function save(next: WinnersPickConfig = cfg) {
-    setBusy(true);
-    setMsg(null);
-    const res = await clanFetch(`${API}/winners-pick`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ winnersPick: { ...next, pool: picksToSend(next.pool) }, staffChannel: staffChannel || null }) }).catch(() => null);
-    const out = (await res?.json().catch(() => null)) as { error?: string; winnersPick?: WinnersPickConfig } | null;
-    setBusy(false);
-    if (res?.ok && out?.winnersPick) {
-      setCfg(out.winnersPick);
-      setMsg('Saved.');
-      onSaved();
-    } else setMsg(out?.error ?? 'That didn’t save. Try again.');
-  }
-
-  const inline = 'inline-block align-middle';
-  const count = (from: number[], now: number) => (from.includes(now) ? from : [...from, now].sort((a, b) => a - b));
-  return (
-    <div className="rounded-xl border border-card-border bg-card-bg p-5">
-      <h2 className="text-lg font-bold">Winner’s pick</h2>
-      <p className="mt-1 text-sm text-text-muted">Whoever wins a competition chooses the next one, round after round, until you pause it.</p>
-      <div className="mt-4 space-y-2">
-        <Checkbox checked={cfg.on} onChange={(on) => patch({ on })} label="Let winners pick the next competition" />
-        {cfg.on && <Checkbox checked={cfg.paused} onChange={(paused) => patch({ paused })} label="Paused" description="No new rounds start. A round already running finishes." />}
-      </div>
-      {cfg.on && (
-        <>
-          <div className="mt-5 space-y-3 text-[15px] leading-10">
-            <p>
-              When a competition ends,{' '}
-              <span className={`${inline} w-36`}>
-                <Select ariaLabel="Who picks" value={String(cfg.pickers)} onChange={(v) => patch({ pickers: Number(v) })} options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: n === 1 ? 'the winner' : `the top ${n}` }))} />
-              </span>{' '}
-              can pick{' '}
-              <span className={`${inline} w-28`}>
-                <Select ariaLabel="Picks each" value={String(cfg.maxPicks)} onChange={(v) => patch({ maxPicks: Number(v) })} options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: n === 1 ? 'one' : `up to ${n}` }))} />
-              </span>{' '}
-              {cfg.pickers > 1 ? 'each, within ' : 'within '}
-              <span className={inline}>
-                <LengthField label="Time to pick" hours={cfg.pickHours} onChange={(pickHours) => patch({ pickHours })} most={168} />
-              </span>
-              . After that, Anvil picks from the list.
-            </p>
-            {(cfg.maxPicks > 1 || cfg.pickers > 1) && (
-              <p>
-                One pick is what comes next. With more, the clan votes for{' '}
-                <span className={inline}>
-                  <LengthField label="The vote stays open" hours={cfg.pollHours} onChange={(pollHours) => patch({ pollHours })} most={MAX_POLL_HOURS} />
-                </span>
-                .
-              </p>
-            )}
-            <p>
-              The next one starts{' '}
-              <span className={`${inline} w-44`}>
-                <Select
-                  ariaLabel="It starts"
-                  value={String(cfg.startDelayHours)}
-                  onChange={(v) => patch({ startDelayHours: Number(v) })}
-                  options={count([0, 12, 24, 48, 72, 168], cfg.startDelayHours).map((h) => ({ value: String(h), label: h === 0 ? 'the next hour' : `${lengthWords(h)} later` }))}
-                />
-              </span>{' '}
-              and runs for{' '}
-              <span className={`${inline} w-20`}>
-                <NumberInput aria-label="Days it runs" value={cfg.lengthDays} onChange={(lengthDays) => patch({ lengthDays })} min={1} max={MAX_LENGTH_DAYS} fallback={7} />
-              </span>{' '}
-              {cfg.lengthDays === 1 ? 'day' : 'days'}, set up like the last one.
-            </p>
-          </div>
-          <div className="mt-5">
-            <h3 className="font-semibold">What they can pick</h3>
-            <p className="mb-2 text-[13px] text-text-muted">{cfg.pool.length ? 'Only what’s on this list.' : 'Any skill after a skill competition, any boss after one on bosses or drops. Add some to offer only those.'}</p>
-            <OptionPicker metrics={view.metrics} runs={view.runs} types={view.types} money={view.money} value={cfg.pool} onChange={(pool) => patch({ pool: pool as WinnersPickConfig['pool'] })} max={60} />
-          </div>
-          <div className="mt-5 max-w-sm">
-            <ChannelField label="Discord channel" view={view} value={cfg.channelId ?? ''} onChange={(v) => patch({ channelId: v || null })} />
-            {cfg.channelId && <p className="mt-1 text-[13px] text-text-muted">The winner is mentioned there and can pick from Discord. The vote is posted there too.</p>}
-          </div>
-          <details className="mt-5 rounded-lg border border-card-border">
-            <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-semibold">More options</summary>
-            <div className="space-y-3 border-t border-card-border p-3">
-              <Checkbox checked={cfg.make === 'auto'} onChange={(auto) => patch({ make: auto ? 'auto' : 'ask' })} label="Set the next one up automatically" description="Off: staff are told what was decided and set it up themselves." />
-              <Checkbox checked={cfg.multi} onChange={(multi) => patch({ multi })} label="Let people vote for more than one" />
-              <Checkbox checked={cfg.rosterOnly} onChange={(rosterOnly) => patch({ rosterOnly })} label="Count clan members only" />
-              <p className="text-[13px] text-text-muted">Staff can step in on any round from the list of polls. Prizes and entry fees carry over only when a treasurer or admin was the last to save these settings.</p>
-            </div>
-          </details>
-        </>
-      )}
-      <div className="mt-4 max-w-sm">
-        <ChannelField label="Tell staff about ties in (any poll)" view={view} value={staffChannel} onChange={setStaffChannel} none="Nowhere, check here" />
-      </div>
-      <div className="mt-4 flex items-center gap-3">
-        <button type="button" onClick={() => save()} disabled={busy} className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-brown-dark disabled:opacity-50">
-          {busy ? 'Saving…' : 'Save'}
-        </button>
-        {msg && <span className="text-xs text-text-muted">{msg}</span>}
       </div>
     </div>
   );

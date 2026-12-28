@@ -614,16 +614,16 @@ function RouteStepList({
 }
 
 /** The map's key, under the map. */
-export function RouteMapLegend({ withTeam }: { withTeam: boolean }) {
+export function RouteMapLegend({ withTeam, ended = false }: { withTeam: boolean; ended?: boolean }) {
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-text-muted items-center">
       {withTeam && (
         <>
           <span className="flex items-center gap-1.5"><span className="inline-block w-6 h-1.5 rounded-full" style={{ backgroundColor: GOLD }} />Your road so far</span>
-          <span className="flex items-center gap-1.5"><span className="inline-block w-4 h-4 rounded-full border-2 border-dashed border-gold shadow-[0_0_8px_rgba(224,170,30,0.6)]" />Open next</span>
+          {!ended && <span className="flex items-center gap-1.5"><span className="inline-block w-4 h-4 rounded-full border-2 border-dashed border-gold shadow-[0_0_8px_rgba(224,170,30,0.6)]" />Open next</span>}
           <span className="flex items-center gap-1.5"><span className="inline-block w-4 h-4 rounded-full border-2 border-gold" />Done</span>
-          <span className="flex items-center gap-1.5"><span className="inline-block w-4 h-4 rounded-full border-2 border-[#332a22] opacity-50" />Dimmed — not open yet, or not on your road</span>
-          <span className="flex items-center gap-1.5"><span className="rounded-full bg-gold px-1.5 text-[9px] font-bold text-brown-dark">You</span>Where your team is</span>
+          <span className="flex items-center gap-1.5"><span className="inline-block w-4 h-4 rounded-full border-2 border-[#332a22] opacity-50" />{ended ? 'Dimmed: not done, or not on your road' : 'Dimmed: not open yet, or not on your road'}</span>
+          <span className="flex items-center gap-1.5"><span className="rounded-full bg-gold px-1.5 text-[9px] font-bold text-brown-dark">You</span>{ended ? 'Where your team ended' : 'Where your team is'}</span>
         </>
       )}
       <span className="flex items-center gap-1.5"><span className="inline-block w-7 h-2.5 rounded-full" style={{ backgroundColor: '#4a3d33', outline: '1px solid #6b5a4a' }} />A road between tiles. Where roads meet, you can switch to another one.</span>

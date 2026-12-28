@@ -15,8 +15,9 @@ import {
   parseWinnersPick,
   WINNERS_PICK_KEY,
   MAX_OPTIONS,
+  parseOptions,
 } from '@/lib/clanPolls';
-import { checkHuntOptions, createPoll, maxOptionsFor, parsePickers, parseResult, pollView, POLLS_STAFF_CHANNEL_KEY, openPollTypes, resolveOptions, runChoices, setupFrom } from '@/lib/clanPollsDb';
+import { checkHuntOptions, createPoll, currentSetup, EDITABLE, kindOfComp, mixedKinds, maxOptionsFor, parsePickers, parseResult, pollView, POLLS_STAFF_CHANNEL_KEY, openPollTypes, resolveOptions, runChoices, setupFrom } from '@/lib/clanPollsDb';
 import { listBotChannels } from '@/lib/discord-broadcast';
 import { HCW_COFFER_SETTING_KEY } from '@/lib/competitionGame';
 import { getCofferBalance } from '@/lib/coffer';
@@ -63,6 +64,9 @@ export async function GET() {
     rows.map(async (r) => ({
       ...(await pollView(r, null)),
       make: r.make,
+      /** What staff may still change on it: every option as kept, and the event the winner becomes. */
+      edit: EDITABLE.includes(r.status) ? { options: parseOptions(r.options), setup: mixedKinds(r) ? null : await currentSetup(r), rename: !r.messageId || r.discordButtons } : null,
+      roundKind: parseResult(r.result).kind ?? null,
       resultMode: r.resultMode,
       topN: r.topN,
       startAt: r.startAt,
@@ -77,7 +81,7 @@ export async function GET() {
     staffChannel,
     botReady: channels.enabled,
     channels: channels.channels,
-    competitions: comps.map((c) => ({ id: c.id, title: c.title, type: c.type, setup: setupFrom(c) })),
+    competitions: comps.map((c) => ({ id: c.id, title: c.title, type: c.type, kind: kindOfComp(c), startDate: c.startDate, endDate: c.endDate, setup: setupFrom(c) })),
     /** What an option may be here: 'rush' and 'hunt' too, set up in the poll. */
     types: [...types],
     money: !!(await verifyFeeCollector()),
