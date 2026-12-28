@@ -13,7 +13,7 @@
 // its own bot keeps Discord's native poll, whose clicks and counts only Discord can change.
 // Every status change is a conditional update, so two overlapping ticks never do the same thing twice.
 
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clanPolls, clanPollVotes, clanRoster, hosts, settings, players, users, weeklyCompetitions } from '@/db/schema';
@@ -227,6 +227,43 @@ export function queuePollMessage(poll: Pick<PollRow, 'id' | 'discordButtons' | '
     else editing.delete(poll.id);
   };
   setTimeout(run, EDIT_GAP_MS).unref?.();
+}
+
+/** Votes landing together reach open pages and panels as one: the first soon, then at most this often. */
+const MOVED_SOON_MS = 250;
+const MOVED_GAP_MS = 2_000;
+const moving = new Map<number, { again: boolean }>();
+
+/**
+ * A clan's poll changed (a vote from anywhere, opened, closed, cancelled): its members' open website tabs
+ * and plugin panels show it now (lib/push/hub tellPoll). A hint only: without it they catch up on their own.
+ */
+export function pollMoved(clanId: number): void {
+  const running = moving.get(clanId);
+  if (running) {
+    running.again = true;
+    return;
+  }
+  const state = { again: false };
+  moving.set(clanId, state);
+  const run = async () => {
+    state.again = false;
+    await tellPollMoved(clanId).catch((err) => log.warn('polls.moved-failed', { clanId }, err));
+    setTimeout(() => (state.again ? void run() : moving.delete(clanId)), MOVED_GAP_MS).unref?.();
+  };
+  setTimeout(run, MOVED_SOON_MS).unref?.();
+}
+
+export async function tellPollMoved(clanId: number): Promise<void> {
+  const rows = await db
+    .selectDistinct({ id: users.id })
+    .from(clanRoster)
+    .innerJoin(users, eq(users.playerId, clanRoster.playerId))
+    .where(and(eq(clanRoster.clanId, clanId), isNull(clanRoster.leftAt)));
+  // pg_notify carries at most ~8 KB: a big clan goes in slices.
+  for (let i = 0; i < rows.length; i += 500) {
+    await db.execute(sql`select pg_notify('anvil_push', ${JSON.stringify({ k: 'poll', p: rows.slice(i, i + 500).map((r) => r.id) })})`);
+  }
 }
 
 /** The most options a poll posted here can have: a clan on its own bot posts Discord's native poll, which takes fewer. */
@@ -634,6 +671,7 @@ export async function createPoll(p: NewPoll, now = Date.now()): Promise<PollRow>
     })
     .returning();
   await postDiscordPoll(poll, now).catch((err) => log.warn('polls.post-failed', { pollId: poll.id }, err));
+  pollMoved(poll.clanId);
   return poll;
 }
 
@@ -656,6 +694,7 @@ export async function closePoll(pollId: number, clanId: number, now = Date.now()
     .where(and(eq(clanPolls.id, pollId), eq(clanPolls.clanId, clanId), eq(clanPolls.status, 'open')))
     .returning();
   if (!closed) return null;
+  pollMoved(clanId);
   // Set up at once below, its message is brought up to date there.
   if (!(d.kind === 'chosen' && closed.make === 'auto')) await refreshPollMessage(closed.id);
   if (d.kind === 'chosen' && closed.make === 'auto') {
@@ -676,6 +715,7 @@ export async function cancelPoll(pollId: number, clanId: number): Promise<boolea
     .where(and(eq(clanPolls.id, pollId), eq(clanPolls.clanId, clanId), inArray(clanPolls.status, ['picking', 'open', 'closed', 'tied'])))
     .returning();
   if (p) {
+    pollMoved(clanId);
     await expireDiscordPoll(p);
     await refreshPollMessage(p.id);
   }
@@ -744,7 +784,10 @@ async function settleLinkedVotes(poll: PollRow): Promise<void> {
 export async function setSiteVote(poll: PollRow, playerId: number, optionIds: string[]): Promise<boolean> {
   if (poll.discordButtons) {
     const saved = await replaceVote(poll.id, await voterKeysOf({ playerId }), 'site', () => optionIds);
-    if (saved) queuePollMessage(poll);
+    if (saved) {
+      queuePollMessage(poll);
+      pollMoved(poll.clanId);
+    }
     return saved !== null;
   }
   const valid = new Set(parseOptions(poll.options).map((o) => o.id));
@@ -754,6 +797,7 @@ export async function setSiteVote(poll: PollRow, playerId: number, optionIds: st
     await tx.delete(clanPollVotes).where(and(eq(clanPollVotes.pollId, poll.id), eq(clanPollVotes.voterKey, voterKey), eq(clanPollVotes.source, 'site')));
     if (picked.length) await tx.insert(clanPollVotes).values(picked.map((optionId) => ({ pollId: poll.id, voterKey, optionId, source: 'site' }))).onConflictDoNothing();
   });
+  pollMoved(poll.clanId);
   return true;
 }
 
@@ -794,6 +838,7 @@ export async function handlePollButton(interaction: Interaction): Promise<Intera
     });
     if (!now) return say('This poll has closed.');
     queuePollMessage(poll);
+    pollMoved(poll.clanId);
   }
   const { content, components } = voteReply({ pollId: poll.id, options, multi: poll.multi, before, now });
   if (!now.length || !poll.rosterOnly || (await rosterKeys(poll.clanId, keys)).size > 0) return say(content, components);

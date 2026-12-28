@@ -126,6 +126,9 @@ function counts(o: Pick<PollOption, 'type' | 'metric' | 'label' | 'name' | 'abou
   return optionLabel(o) === parts.join(' + ') ? null : parts.join(', ');
 }
 
+/** The window event a page gets when a poll of the clan moved (components/NoticeBell hears the push). */
+export const POLL_MOVED_EVENT = 'anvil:poll-moved';
+
 export const optionKey = (o: Pick<PollOption, 'type' | 'metric'>) => `${o.type}:${o.metric}`;
 
 /** The same several stats in another order are the same option. */
@@ -459,17 +462,18 @@ export function pollMessage(p: PollMessageInput) {
   if (rows && open) {
     for (const o of p.options) body.push({ type: 9, components: [text(line(o))], accessory: { type: 2, style: 2, label: 'Vote', custom_id: `pv:${p.id}:${o.id}` } });
   } else {
-    // Too many for a row each: the most voted that fit, and how many more the dropdowns hold.
-    const ranked = rows ? p.options : [...p.options].sort((a, b) => votes(b) - votes(a));
-    const shown: string[] = [];
+    // Too many for a row each: one list, in the order it was written, so a vote moves nothing. Only when
+    // it doesn't fit are the least voted left to the dropdowns.
+    const fits = new Set<string>();
     let room = MAX_TEXT - title.length - foot.length - 40;
-    for (const o of ranked) {
-      const l = line(o);
-      if (l.length + 1 > room) break;
-      shown.push(l);
-      room -= l.length + 1;
+    for (const o of [...p.options].sort((a, b) => votes(b) - votes(a))) {
+      const need = line(o).length + 1;
+      if (need > room) break;
+      fits.add(o.id);
+      room -= need;
     }
-    const left = ranked.length - shown.length;
+    const shown = p.options.filter((o) => fits.has(o.id)).map(line);
+    const left = p.options.length - shown.length;
     if (shown.length) body.push(text(shown.join('\n') + (left > 0 ? `\nand ${left} more` : '')));
     for (let m = 0; open && m * MENU < p.options.length; m++) {
       const offered = menuOptions(p.options, m);

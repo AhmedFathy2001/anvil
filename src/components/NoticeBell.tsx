@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
 import type { NoticeView } from '@/lib/notices';
+import { POLL_MOVED_EVENT } from '@/lib/clanPolls';
 import { WHATS_NEW_SEEN_EVENT } from '@/lib/whatsNew';
 
 /**
@@ -149,7 +150,10 @@ async function connect() {
     retryMs = 2000;
   };
   sock.onmessage = (e) => {
-    if (typeof e.data === 'string' && e.data.startsWith('{"t":"notice"')) void pollOnce();
+    if (typeof e.data !== 'string') return;
+    if (e.data.startsWith('{"t":"notice"')) void pollOnce();
+    // The clan's poll moved: the poll card listens for this (components/home/ClanPolls).
+    else if (e.data.startsWith('{"t":"poll"')) window.dispatchEvent(new Event(POLL_MOVED_EVENT));
   };
   sock.onclose = () => {
     if (ws === sock) ws = null;
