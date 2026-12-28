@@ -341,7 +341,7 @@ function OptionSetupFields({ p, money, onChange }: { p: Pick; money: boolean; on
     onChange(Object.keys(next).length ? next : undefined);
   };
   const run = runFor(p);
-  const counted: RunCountValue = s.runCount ? { by: s.runCount.by, from: s.runCount.from ?? 1, upTo: s.runCount.by === 'waves' ? (s.runCount.upTo ?? null) : null, deeper: s.runCount.by === 'waves' && !!s.runCount.deeper } : DEFAULT_RUN_COUNT;
+  const counted: RunCountValue = s.runCount ? { by: s.runCount.by, from: s.runCount.from ?? 1, upTo: s.runCount.by === 'waves' ? (s.runCount.upTo ?? null) : null, bonus: s.runCount.by === 'waves' ? s.runCount.bonus : undefined } : DEFAULT_RUN_COUNT;
   return (
     <div className="space-y-3">
       {run && <RunCountFields run={run} value={counted} onChange={(v) => set({ runCount: runCountPayload(v) ?? undefined })} />}

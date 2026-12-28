@@ -91,7 +91,7 @@ export async function creditWeeklyRuns(
       let unit = '';
       for (const r of runs) {
         if (RUN_BOSS_KEYS[r.run] !== c.metric) continue;
-        const add = runCountCredit(rule, r.dl, r.run);
+        const add = runCountCredit(rule, r.dl);
         if (add <= 0) continue;
         if (r.id) {
           const claimed = await db

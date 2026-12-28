@@ -6,7 +6,7 @@
 import Checkbox from '@/components/Checkbox';
 import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
-import { DEEPER_TOP, runCountCredit, runCountWords, type RunCount } from '@/lib/runCount';
+import { MAX_BONUS, runCountCredit, runCountWords, type RunBonus, type RunCount } from '@/lib/runCount';
 import { RUN_DEPTH, type RunId } from '@/lib/tileConditions';
 
 export interface RunCountValue {
@@ -14,8 +14,8 @@ export interface RunCountValue {
   from: number;
   /** waves only; null = no end. */
   upTo: number | null;
-  /** waves only: a wave is worth its own number, not one. */
-  deeper?: boolean;
+  /** waves only: extra for every so many in one run. */
+  bonus?: RunBonus;
 }
 
 export const DEFAULT_RUN_COUNT: RunCountValue = { by: 'kc', from: 1, upTo: null };
@@ -23,7 +23,7 @@ export const DEFAULT_RUN_COUNT: RunCountValue = { by: 'kc', from: 1, upTo: null 
 /** What the server is sent, or null for kills. */
 export function runCountPayload(v: RunCountValue): RunCount | null {
   if (v.by === 'runs') return { by: 'runs', from: v.from };
-  if (v.by === 'waves') return { by: 'waves', ...(v.from > 1 ? { from: v.from } : {}), ...(v.upTo != null ? { upTo: v.upTo } : {}), ...(v.deeper ? { deeper: true } : {}) };
+  if (v.by === 'waves') return { by: 'waves', ...(v.from > 1 ? { from: v.from } : {}), ...(v.upTo != null ? { upTo: v.upTo } : {}), ...(v.bonus ? { bonus: v.bonus } : {}) };
   return null;
 }
 
@@ -35,7 +35,15 @@ export function runCountSummary(run: RunId, v: RunCountValue): string | null {
 
 export function RunCountFields({ run, value, onChange }: { run: RunId; value: RunCountValue; onChange: (v: RunCountValue) => void }) {
   const d = RUN_DEPTH[run];
-  const example = Math.min(8, d.max);
+  const rule = runCountPayload(value);
+  // The first runs that earn one and two bonuses, by the rule itself.
+  const examples = value.bonus && rule
+    ? [1, 2]
+        .map((n) => value.from - 1 + value.bonus!.every * n)
+        .filter((w) => w <= Math.min(d.max, value.upTo ?? d.max))
+        .map((w) => `A run to ${d.word} ${w} counts ${runCountCredit(rule, w)}.`)
+        .join(' ')
+    : '';
   const Unit = `${d.word[0].toUpperCase()}${d.word.slice(1)}`;
   return (
     <div>
@@ -74,11 +82,23 @@ export function RunCountFields({ run, value, onChange }: { run: RunId; value: Ru
       {value.by === 'waves' && (
         <div className="mt-3">
           <Checkbox
-            checked={!!value.deeper}
-            onChange={(deeper) => onChange({ ...value, deeper })}
-            label={`Deeper ${d.word}s are worth more`}
-            description={`${Unit} 1 is 1 point, ${d.word} 2 is 2${DEEPER_TOP[run] ? `, up to ${DEEPER_TOP[run]} from ${d.word} ${DEEPER_TOP[run]} on` : ' and so on'}. One run to ${d.word} ${example} is ${runCountCredit({ by: 'waves', deeper: true }, example, run)} points; ${example} runs that stop at ${d.word} 1 are ${example}.`}
+            checked={!!value.bonus}
+            onChange={(on) => onChange({ ...value, bonus: on ? { every: Math.min(8, d.max), add: 1 } : undefined })}
+            label="Bonus for going deep in one run"
+            description={`So one long run beats starting over at ${d.word} 1.`}
           />
+          {value.bonus && (
+            <div className="mt-2 space-y-1.5 text-sm">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span>Every</span>
+                <NumberInput value={value.bonus.every} onChange={(every) => onChange({ ...value, bonus: { ...value.bonus!, every } })} min={2} max={d.max} fallback={Math.min(8, d.max)} aria-label={`${Unit}s in one run for a bonus`} className="w-16" />
+                <span>{d.word}s in one run add</span>
+                <NumberInput value={value.bonus.add} onChange={(add) => onChange({ ...value, bonus: { ...value.bonus!, add } })} min={1} max={MAX_BONUS} fallback={1} aria-label={`Extra ${d.word}s a bonus adds`} className="w-16" />
+                <span>extra</span>
+              </div>
+              <p className="text-[13px] text-text-muted">{examples}</p>
+            </div>
+          )}
         </div>
       )}
       {value.by === 'runs' && (

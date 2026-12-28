@@ -23,17 +23,15 @@ test('a run adds its waves in range, or one when it reached the wave', () => {
   assert.equal(runCountCredit({ by: 'waves' }, null), 0);
 });
 
-test('deeper waves worth more: one good run beats starting over at the first', () => {
-  const rule = { by: 'waves', deeper: true } as const;
-  assert.equal(runCountCredit(rule, 1, 'doom'), 1);
-  assert.equal(runCountCredit(rule, 8, 'doom'), 36);
-  assert.equal(runCountCredit(rule, 10, 'doom'), 52, 'delves are all alike from 8 on');
-  assert.equal(runCountCredit(rule, 12, 'colo'), 78);
-  assert.equal(runCountCredit({ ...rule, from: 3, upTo: 5 }, 9, 'doom'), 12);
-  assert.equal(runCountCredit({ ...rule, from: 3 }, 2, 'doom'), 0);
-  assert.deepEqual(runCountFromInput('doom', { by: 'waves', deeper: true }), { ok: true, value: { by: 'waves', deeper: true } });
-  assert.deepEqual(runCountFromInput('doom', { by: 'waves', deeper: 'yes' }), { ok: true, value: { by: 'waves' } });
-  assert.equal(runCountWords('doom', rule), 'Points for delves cleared, deeper ones worth more');
+test('a bonus for every so many waves in one run, never across runs', () => {
+  const rule = { by: 'waves', bonus: { every: 8, add: 1 } } as const;
+  assert.deepEqual([1, 7, 8, 15, 16, 24].map((dl) => runCountCredit(rule, dl)), [1, 7, 9, 16, 18, 27]);
+  assert.equal(runCountCredit({ ...rule, from: 3 }, 9), 7, 'only waves that count earn it');
+  assert.equal(runCountCredit({ by: 'waves', upTo: 8, bonus: { every: 4, add: 3 } }, 20), 14);
+  assert.deepEqual(runCountFromInput('doom', rule), { ok: true, value: rule });
+  assert.equal(runCountFromInput('doom', { by: 'waves', bonus: { every: 1, add: 1 } }).ok, false);
+  assert.equal(runCountFromInput('doom', { by: 'waves', bonus: { every: 8, add: 999 } }).ok, false);
+  assert.equal(runCountWords('doom', rule), 'Delves cleared (+1 for every 8 in one run)');
 });
 
 test('only a run boss on its own can count waves, and the rule is checked', () => {
