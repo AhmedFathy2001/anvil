@@ -23,6 +23,19 @@ test('a run adds its waves in range, or one when it reached the wave', () => {
   assert.equal(runCountCredit({ by: 'waves' }, null), 0);
 });
 
+test('deeper waves worth more: one good run beats starting over at the first', () => {
+  const rule = { by: 'waves', deeper: true } as const;
+  assert.equal(runCountCredit(rule, 1, 'doom'), 1);
+  assert.equal(runCountCredit(rule, 8, 'doom'), 36);
+  assert.equal(runCountCredit(rule, 10, 'doom'), 52, 'delves are all alike from 8 on');
+  assert.equal(runCountCredit(rule, 12, 'colo'), 78);
+  assert.equal(runCountCredit({ ...rule, from: 3, upTo: 5 }, 9, 'doom'), 12);
+  assert.equal(runCountCredit({ ...rule, from: 3 }, 2, 'doom'), 0);
+  assert.deepEqual(runCountFromInput('doom', { by: 'waves', deeper: true }), { ok: true, value: { by: 'waves', deeper: true } });
+  assert.deepEqual(runCountFromInput('doom', { by: 'waves', deeper: 'yes' }), { ok: true, value: { by: 'waves' } });
+  assert.equal(runCountWords('doom', rule), 'Points for delves cleared, deeper ones worth more');
+});
+
 test('only a run boss on its own can count waves, and the rule is checked', () => {
   assert.equal(runOfMetric('boss', 'solHeredit'), 'colo');
   assert.equal(runOfMetric('boss', 'doomOfMokhaiotl'), 'doom');

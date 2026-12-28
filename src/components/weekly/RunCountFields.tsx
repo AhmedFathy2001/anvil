@@ -3,9 +3,10 @@
 // "Count": a boss of the week on a run boss (Doom, Sol Heredit, Zuk, Jad) can score its waves instead
 // of its kills (lib/runCount). Kills stay the default; the other two read the plugin's run reports.
 
+import Checkbox from '@/components/Checkbox';
 import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
-import { runCountWords, type RunCount } from '@/lib/runCount';
+import { DEEPER_TOP, runCountCredit, runCountWords, type RunCount } from '@/lib/runCount';
 import { RUN_DEPTH, type RunId } from '@/lib/tileConditions';
 
 export interface RunCountValue {
@@ -13,6 +14,8 @@ export interface RunCountValue {
   from: number;
   /** waves only; null = no end. */
   upTo: number | null;
+  /** waves only: a wave is worth its own number, not one. */
+  deeper?: boolean;
 }
 
 export const DEFAULT_RUN_COUNT: RunCountValue = { by: 'kc', from: 1, upTo: null };
@@ -20,7 +23,7 @@ export const DEFAULT_RUN_COUNT: RunCountValue = { by: 'kc', from: 1, upTo: null 
 /** What the server is sent, or null for kills. */
 export function runCountPayload(v: RunCountValue): RunCount | null {
   if (v.by === 'runs') return { by: 'runs', from: v.from };
-  if (v.by === 'waves') return { by: 'waves', ...(v.from > 1 ? { from: v.from } : {}), ...(v.upTo != null ? { upTo: v.upTo } : {}) };
+  if (v.by === 'waves') return { by: 'waves', ...(v.from > 1 ? { from: v.from } : {}), ...(v.upTo != null ? { upTo: v.upTo } : {}), ...(v.deeper ? { deeper: true } : {}) };
   return null;
 }
 
@@ -32,6 +35,7 @@ export function runCountSummary(run: RunId, v: RunCountValue): string | null {
 
 export function RunCountFields({ run, value, onChange }: { run: RunId; value: RunCountValue; onChange: (v: RunCountValue) => void }) {
   const d = RUN_DEPTH[run];
+  const example = Math.min(8, d.max);
   const Unit = `${d.word[0].toUpperCase()}${d.word.slice(1)}`;
   return (
     <div>
@@ -64,7 +68,17 @@ export function RunCountFields({ run, value, onChange }: { run: RunId; value: Ru
             aria-label={`Last ${d.word} that counts (0 for no end)`}
             className="w-16"
           />
-          <span className="text-text-muted">count, one each (0 = no end)</span>
+          <span className="text-text-muted">count (0 = no end)</span>
+        </div>
+      )}
+      {value.by === 'waves' && (
+        <div className="mt-3">
+          <Checkbox
+            checked={!!value.deeper}
+            onChange={(deeper) => onChange({ ...value, deeper })}
+            label={`Deeper ${d.word}s are worth more`}
+            description={`${Unit} 1 is 1 point, ${d.word} 2 is 2${DEEPER_TOP[run] ? `, up to ${DEEPER_TOP[run]} from ${d.word} ${DEEPER_TOP[run]} on` : ' and so on'}. One run to ${d.word} ${example} is ${runCountCredit({ by: 'waves', deeper: true }, example, run)} points; ${example} runs that stop at ${d.word} 1 are ${example}.`}
+          />
         </div>
       )}
       {value.by === 'runs' && (

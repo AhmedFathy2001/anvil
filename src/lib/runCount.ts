@@ -4,6 +4,8 @@
  *
  *   by 'waves'  every wave (delve) cleared in a run adds one, only those from `from` to `upTo`
  *               ("waves 1 to 8": a run to wave 11 adds 8; "delves 9 and deeper": a run to 12 adds 4).
+ *               With `deeper`, a wave is worth its own number instead of one: a run to delve 8 is 36,
+ *               eight runs that stop at delve 1 are 8, so starting over at the first wave doesn't pay.
  *   by 'runs'   a run that reached wave `from` or deeper adds one, however deep it went.
  *
  * A boss of the week on one of these bosses can be scored this way (weekly_competitions.run_count),
@@ -16,7 +18,7 @@ import { RUN_DEPTH, waveRangeWords, wavesInRange, type RunId, type WaveRange } f
 
 export { waveRangeWords, wavesInRange, type WaveRange };
 
-export type RunCount = ({ by: 'waves' } & WaveRange) | { by: 'runs'; from: number };
+export type RunCount = ({ by: 'waves'; deeper?: boolean } & WaveRange) | { by: 'runs'; from: number };
 
 /** The hiscores boss each run is: a boss of the week on it can count waves instead. */
 export const RUN_BOSS_KEYS: Record<RunId, string> = {
@@ -33,11 +35,22 @@ export function runOfMetric(type: string, metric: string): RunId | null {
   return hit ? hit[0] : null;
 }
 
+/** Past this a deeper wave is no harder, so it is worth no more: Doom's delves are all the same from 8 on. */
+export const DEEPER_TOP: Partial<Record<RunId, number>> = { doom: 8 };
+
+/** The waves `from` to `to`, each worth its own number, none more than `top`. */
+function deeperPoints(from: number, to: number, top = Infinity): number {
+  let sum = 0;
+  for (let w = from; w <= to; w++) sum += Math.min(w, top);
+  return sum;
+}
+
 /** What one run, deepest wave `dl`, adds to a score counted by `rule`. */
-export function runCountCredit(rule: RunCount, dl: number | null | undefined): number {
+export function runCountCredit(rule: RunCount, dl: number | null | undefined, run?: RunId): number {
   if (dl == null || !Number.isFinite(dl) || dl < 1) return 0;
   if (rule.by === 'runs') return dl >= rule.from ? 1 : 0;
-  return wavesInRange(Math.floor(dl), rule);
+  if (!rule.deeper) return wavesInRange(Math.floor(dl), rule);
+  return deeperPoints(rule.from ?? 1, Math.min(Math.floor(dl), rule.upTo ?? Infinity), run && DEEPER_TOP[run]);
 }
 
 const isWhole = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
@@ -73,7 +86,7 @@ export function runCountFromInput(run: RunId | null, input: unknown): { ok: true
   }
   if (o.by === 'waves') {
     const r = checkWaveRange(run, o);
-    return r.ok ? { ok: true, value: { by: 'waves', ...r.range } } : r;
+    return r.ok ? { ok: true, value: { by: 'waves', ...r.range, ...(o.deeper === true ? { deeper: true } : {}) } } : r;
   }
   return { ok: false, error: 'Count kills, waves or runs.' };
 }
@@ -90,12 +103,13 @@ export function runCountWords(run: RunId, rule: RunCount): string {
   const w = RUN_DEPTH[run].word;
   if (rule.by === 'runs') return `Runs reaching ${w} ${rule.from}`;
   const range = waveRangeWords(run, rule);
+  if (rule.deeper) return `Points for ${w}s cleared, deeper ones worth more${range === `every ${w}` ? '' : ` (${range} count)`}`;
   return range === `every ${w}` ? `${w[0].toUpperCase()}${w.slice(1)}s cleared` : `${w[0].toUpperCase()}${w.slice(1)}s cleared (${range} count)`;
 }
 
-/** The score's unit: "waves" / "delves" / "runs". */
+/** The score's unit: "waves" / "delves" / "runs", or "points" when deeper waves are worth more. */
 export function runCountUnit(run: RunId, rule: RunCount): string {
-  return rule.by === 'runs' ? 'runs' : `${RUN_DEPTH[run].word}s`;
+  return rule.by === 'runs' ? 'runs' : rule.deeper ? 'points' : `${RUN_DEPTH[run].word}s`;
 }
 
 /** A competition's wave rule with its run, or null when it counts kills. */

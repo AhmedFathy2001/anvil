@@ -117,7 +117,7 @@ export default function WinnersPickAdmin({ view, onSaved }: { view: View; onSave
               </div>
             )}
             <div className="mt-4 space-y-3 text-[15px] leading-10">
-              <p>
+              <div>
                 <span className={`${inline} w-36`}>
                   <Select ariaLabel="How many pick" value={String(cfg.pickers)} onChange={(v) => patch({ pickers: Number(v) })} options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: n === 1 ? 'The winner' : `The top ${n}` }))} />
                 </span>{' '}
@@ -130,15 +130,15 @@ export default function WinnersPickAdmin({ view, onSaved }: { view: View; onSave
                   <LengthField label="Time to pick" hours={cfg.pickHours} onChange={(pickHours) => patch({ pickHours })} most={168} />
                 </span>
                 . After that, Anvil picks for them.
-              </p>
+              </div>
               {(cfg.maxPicks > 1 || cfg.pickers > 1) && (
-                <p>
+                <div>
                   With more than one pick, the clan votes for{' '}
                   <span className={inline}>
                     <LengthField label="The vote stays open" hours={cfg.pollHours} onChange={(pollHours) => patch({ pollHours })} most={MAX_POLL_HOURS} />
                   </span>
                   .
-                </p>
+                </div>
               )}
             </div>
           </section>
@@ -285,10 +285,10 @@ function Plan({ cfg, view }: { cfg: WinnersPickConfig; view: View }) {
         </li>
         {rounds.map((r, i) => (
           <li key={i} className="py-2">
-            {r.gap > 0 && <span className="mb-1 block text-[13px] text-amber-300">{lengthWords(r.gap)} with nothing running</span>}
+            {r.gap > 0 && <span className={`mb-1 block text-[13px] ${r.gap > wanted ? 'text-amber-300' : 'text-text-muted'}`}>{r.gap > wanted ? `${lengthWords(r.gap)} with nothing running` : `A break of ${lengthWords(r.gap)}`}</span>}
             <b className="font-semibold">{r.kind ? KIND_LABEL[r.kind] : 'Whatever they pick'}</b>{' '}
             <span className="text-text-muted">
-              starts <LocalTime date={new Date(r.start).toISOString()} format="short" />, runs {lengthWords(Math.round((r.end - r.start) / 3_600_000))}. Picked from <LocalTime date={new Date(r.picking).toISOString()} format="short" />.
+              starts <LocalTime date={new Date(r.start).toISOString()} format="short" />, runs {lengthWords(Math.round((r.end - r.start) / 3_600_000))}. Picking opens <LocalTime date={new Date(r.picking).toISOString()} format="short" />.
             </span>
           </li>
         ))}
