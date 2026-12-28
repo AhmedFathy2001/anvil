@@ -99,6 +99,8 @@ export interface UpkeepInput {
   use: SupplyUse;
   facts: FightFacts;
   minionHp: number;
+  /** Seconds the bodyguards take past the boss's return: with your own gear, blood spells and Guthan's. */
+  over?: { own: number; blood: number; guthans: number };
   /** The mean of a hit that gets past prayer, for Vengeance. */
   hitTaken: number;
   /** Seconds one of the setup's own specs saves (a reviewed fight's), for Death Charge. */
@@ -168,12 +170,14 @@ export function planUpkeep(inp: UpkeepInput): UpkeepPlan {
   const extraDps = (d: number) => seconds - hp / (dps + d);
   const canCast = (b: Book) => !locked || locked === b;
 
+  const pair = (facts.minions ?? []).join(' and ');
+
   const thrall = canCast('arceuus') && !facts.noThralls && bag.book && seconds >= THRALL_WORTH ? THRALLS.find((t) => levels.magic >= t.level) : undefined;
   const blood = canCast('ancient') && bag.ancientStaff && inp.minionHp > 0 ? BLOOD.find((t) => levels.magic >= t.level) : undefined;
   // Only damage that gets through can be sent back, and a dodged hit sends nothing: the food says how much.
   const damageTaken = (use.food * FOOD_HEALS + (use.brew ?? 0) * BREW_HEALS);
   // With bodyguards about, the next hit is mostly theirs, and it goes back to them.
-  const rebound = (0.75 * Math.min((inp.hitTaken * cycle) / 30, damageTaken / 2)) / (1 + (facts.minions?.length ?? 0));
+  const rebound = (0.75 * Math.min((inp.hitTaken * cycle) / 30, damageTaken / 2)) / (1 + (facts.minions?.length ?? 0) + (facts.alone ? 1 : 0));
   const veng = canCast('lunar') && !facts.noVengeance && levels.magic >= VENGEANCE.level && inp.hitTaken > 0;
   const charge = canCast('arceuus') && levels.magic >= DEATH_CHARGE.level;
   const running = facts.run ? energyLoss(facts.run, levels.agility) : 0;
@@ -213,7 +217,7 @@ export function planUpkeep(inp: UpkeepInput): UpkeepPlan {
       items.push({ ...bag.ancientStaff!, kind: 'switch', why: `casts ${blood!.spell} on the bodyguards: heals a quarter of the damage` });
       cast(blood!.spell, blood!.runes);
       healed += inp.minionHp * LEECH * HEAL_USED * (/ancient sceptre/i.test(bag.ancientStaff!.name) ? 1.1 : 1);
-      notes.push(`Healing: ${blood!.spell} on the bodyguards once the boss is dead`);
+      notes.push(`Healing: ${blood!.spell} on ${pair}, stacked, once the boss is dead`);
     } else if (main === 'veng') {
       cast('Vengeance', VENGEANCE.runes);
       saved += rebound / dps;
@@ -221,7 +225,7 @@ export function planUpkeep(inp: UpkeepInput): UpkeepPlan {
     if (guthan) {
       for (const g of bag.guthans!) items.push({ ...g, kind: 'switch', why: "Guthan's set: heals off the bodyguards" });
       healed += inp.minionHp * LEECH * HEAL_USED;
-      notes.push("Healing: Guthan's set on the bodyguards once the boss is dead");
+      notes.push(`Healing: Guthan's set on ${pair} once the boss is dead`);
     }
     if (peach) {
       items.push({ ...bag.peaches!, kind: 'switch', why: `the bones of each kill become peaches: ${(facts.bones ?? 0) * 8} hitpoints` });
@@ -255,7 +259,8 @@ export function planUpkeep(inp: UpkeepInput): UpkeepPlan {
     // The setup's own spells brought their pouch already: `slots` counts it.
     const own = Object.keys(inp.runes).length > 0;
     const slots = inp.slots - items.length - loose.length - (pouch.length && !own ? 1 : 0);
-    const time = Math.max(Math.min(10, cycle), cycle - saved);
+    const late = !inp.over ? 0 : guthan ? inp.over.guthans : main === 'blood' ? inp.over.blood : inp.over.own;
+    const time = Math.max(Math.min(10, cycle), cycle - saved) + late;
     const { counts, kills } = shareSlots(
       Math.max(0, slots),
       [
@@ -269,7 +274,7 @@ export function planUpkeep(inp: UpkeepInput): UpkeepPlan {
     );
     const real = Math.max(0.25, Math.min(kills, TRIP_SECONDS / time));
     const book: Book = locked ?? (main === 'blood' ? 'ancient' : main === 'veng' ? 'lunar' : main === 'thrall' || dc || energy === 'vigour' ? 'arceuus' : 'standard');
-    return { book, thrall: main === 'thrall' ? thrall!.spell : null, items, pouch, loose, casts, counts, kills: real, kph: slots < 0 ? 0 : 3600 / (time + BANK_SECONDS / real), gain: Math.min(saved, cycle - time) - BANK_SECONDS / real, notes };
+    return { book, thrall: main === 'thrall' ? thrall!.spell : null, items, pouch, loose, casts, counts, kills: real, kph: slots < 0 ? 0 : 3600 / (time + BANK_SECONDS / real), gain: Math.min(saved, cycle - (time - late)) - late - BANK_SECONDS / real, notes };
   };
 
   const mains = ['none', ...(thrall ? ['thrall'] : []), ...(blood ? ['blood'] : []), ...(veng ? ['veng'] : [])] as ('none' | 'thrall' | 'blood' | 'veng')[];

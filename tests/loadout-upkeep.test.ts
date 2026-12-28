@@ -30,12 +30,13 @@ const pack = (name: string, player = all()) => {
 };
 
 test('God Wars: blood spells on the bodyguards replace the food, with what gets you in', () => {
-  const g = pack('General Graardor');
+  const g = pack("Kree'arra");
   assert.equal(g.l.spellbook, 'ancient');
   assert.ok(g.l.casts!.includes('Blood Barrage'));
   assert.equal(g.n(/ancient sceptre/i), 1);
   assert.ok(g.n(/anglerfish/i) <= 6, `food ${g.n(/anglerfish/i)}`);
-  assert.ok(g.n(/hammer|ecumenical key|teleport/i) === 3);
+  assert.ok(pack('General Graardor').n(/^hammer|ecumenical key|teleport/i) === 3);
+  assert.ok(!g.l.specs.some((s) => /maul|hammer/i.test(s.name)), 'it flies: no maul reaches');
   const k = pack("Kree'arra");
   assert.ok(k.n(/mith grapple/i) === 1 && k.n(/bronze crossbow/i) === 1);
   assert.equal(pack("Kree'arra", without(/mith grapple/i)).n(/mith grapple/i), 0, 'only what is owned');
@@ -152,4 +153,23 @@ test('demonbane only from a staff that autocasts it, with the runes for Mark of 
   const { l } = yama('divine severance', { ...p, owned: [...p.owned, idOf('Eldritch nightmare staff')] });
   assert.ok(!l.spells.some((s) => /demonbane/i.test(s)));
   assert.ok(yama('divine severance').l.casts!.includes('Mark of Darkness'));
+});
+
+test('God Wars: the bodyguards die while the boss is away, and only what runs over costs time', () => {
+  const l = pack('General Graardor').l;
+  assert.ok(l.notes!.some((n) => /bodyguards take your gear about \d+ seconds and the boss is back after 90: no switch/.test(n)), l.notes!.join(' / '));
+  assert.ok(pack("Kree'arra").l.notes!.some((n) => n.includes('Blood Barrage on Flight Kilisa and Flockleader Geerin')));
+  // Demons leave ashes, not bones.
+  assert.equal(pack("K'ril Tsutsaroth").n(/bones to peaches/i), 0);
+  // Weak gear: they are still alive when the boss is back, and the kill costs more for it.
+  const weak = { attack: 60, strength: 60, defence: 60, ranged: 40, magic: 40, prayer: 43, hitpoints: 60 };
+  const slow = buildLoadout({ profile: profileFor('m:General Graardor', idx)!, preset: 'experienced', player: { levels: weak, owned: ['Rune scimitar'].map(idOf), supplies: THINGS }, idx });
+  assert.ok(slow.notes!.some((n) => /may still be up when it returns/.test(n)), slow.notes!.join(' / '));
+});
+
+test('Commander Zilyana is kited: melee only for those who own nothing else', () => {
+  assert.notEqual(pack('Commander Zilyana').l.wornStyle, 'melee');
+  const run = (names: string[]) => buildLoadout({ profile: profileFor('m:Commander Zilyana', idx)!, preset: 'experienced', player: { ...maxPlayer(), owned: names.map(idOf) }, idx }).wornStyle;
+  assert.equal(run(['Abyssal whip', 'Magic shortbow', 'Rune arrow']), 'ranged');
+  assert.equal(run(['Abyssal whip']), 'melee');
 });

@@ -6,6 +6,7 @@
 
 import type { Monster } from '../../dps/engine';
 import type { GearIndex } from '../../dps/summary';
+import { factsOf } from '../fights';
 import { pileAt, spotsOf } from '../groups';
 import { isLater, versionsOf } from '../versions';
 import type { BossProfile, Style, SupplyLine } from '../types';
@@ -76,7 +77,8 @@ export function autoProfile(m: Monster, key = monsterKey(m), idx?: Pick<GearInde
     phases: [{ key: 'main', name: m.n, monster: main, share: 1, allowed, use: ['main'] }],
     ...(ordered.length > 1 ? { variants: ordered.map((v) => ({ key: v.key, label: v.label, monsters: { main: v.key } })) } : {}),
     spots: spotsOf(m.n),
-    main: allowed,
+    // Kited: melee comes last, for those with nothing else.
+    main: factsOf(m.n).kited ? ['ranged', 'magic', 'melee'] : allowed,
     jobs: [{ key: 'main', label: 'Main', style: 'main' }],
     rules: [
       ...(fire ? [{ kind: 'antifire' as const, level: 'any' as const, shield: 'optional' as const }] : []),
