@@ -654,3 +654,21 @@ test('a road (Shortcuts and skulls): step of steps, the one tile that counts, th
   const home = texts(homeUi(base(liveCfg({ event: { id: 5, name: 'The road', format: 'bingo', scoringMode: 'tiles', snakes: { steps: 60, step: 23, finished: false, place: null, roll: 'auto', tileId: 7 } }, panel: { tiles: [tile(7, 0, 1)] } }))));
   assert.ok(home.includes('22 / 60 steps'), home.join(' | '));
 });
+
+test('an open clan vote takes the place of "nothing live", and each option is a press', () => {
+  const opt = (id: string, label: string, votes: number) => ({ id, type: 'boss', metric: 'vorkath', label, detail: null, icon: null, art: [], votes });
+  const poll = { id: 3, kind: 'vote', status: 'open', question: 'Next?', options: [opt('1', 'DT2 bosses', 4), opt('2', 'Vorkath', 1)], multi: false, closesAt: '2026-10-27T12:00:00Z', pickBy: null, maxPicks: 1, voters: 5, mine: ['2'], result: {}, onDiscord: true, oneVote: true, createdAt: '', lengthDays: 7 };
+  const idle: HomeConfig = { clanName: 'The AFK Spot', activeClan: { slug: 'afk' }, panel: { tiles: [], activeNow: [], scheduled: [], weeklies: [] } };
+  assert.ok(texts(homeUi(base(idle, { live: false }))).includes('Nothing live right now'));
+  const ui = homeUi(base(idle, { live: false, polls: { polls: [poll], canVote: true } }));
+  assert.ok(!texts(ui).includes('Nothing live right now'));
+  assert.ok(texts(ui).includes('DT2 bosses') && texts(ui).includes('5 voted'));
+  const acts = walk(ui).flatMap((n) => { const on = n.on as { act?: string; args?: Record<string, string> } | undefined; return on?.act === 'poll-vote' ? [on.args] : []; });
+  assert.deepEqual(acts, [{ poll: '3', option: '1', clan: 'afk' }, { poll: '3', option: '2', clan: 'afk' }]);
+  const outsider = homeUi(base(idle, { live: false, polls: { polls: [poll], canVote: false } }));
+  assert.ok(!JSON.stringify(outsider).includes('poll-vote'));
+  // A long poll folds, and nothing on it is lost.
+  const long = homeUi(base(idle, { live: false, polls: { polls: [{ ...poll, options: Array.from({ length: 30 }, (_, i) => opt(String(i + 1), `Boss ${i + 1}`, i)) }], canVote: true } }));
+  assert.equal(JSON.stringify(long).split('"poll-vote"').length - 1, 30);
+  assert.ok(texts(long).includes('24 more options'));
+});

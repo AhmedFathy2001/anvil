@@ -5,7 +5,7 @@ import { db } from '@/db';
 import { clanPolls } from '@/db/schema';
 import { verifyAdminOrModerator } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
-import { parseOptions } from '@/lib/clanPolls';
+import { MAX_OPTIONS, parseOptions } from '@/lib/clanPolls';
 import { cancelPoll, closePoll, expireDiscordPoll, finishPicking, makeFromPoll, pollVoters } from '@/lib/clanPollsDb';
 
 /** Who voted for what, for staff (lib/clanPollsDb pollVoters). */
@@ -52,7 +52,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ po
     case 'options': {
       if (poll.status !== 'picking') return NextResponse.json({ error: 'Picking has finished.' }, { status: 409 });
       if (!Array.isArray(b.picks) || b.picks.length === 0) return NextResponse.json({ error: 'Pick at least one.' }, { status: 400 });
-      await finishPicking(poll.id, clan.id, Date.now(), b.picks.slice(0, 10));
+      await finishPicking(poll.id, clan.id, Date.now(), b.picks.slice(0, MAX_OPTIONS));
       return NextResponse.json({ ok: true });
     }
     default:
