@@ -6,9 +6,9 @@
 
 import type { Monster } from '../../dps/engine';
 import type { GearIndex } from '../../dps/summary';
-import { factsOf } from '../fights';
 import { pileAt, spotsOf } from '../groups';
 import { isLater, versionsOf } from '../versions';
+import { WAY_TEAMS, waysOf } from '../ways';
 import type { BossProfile, Style, SupplyLine } from '../types';
 
 /** What melee can't stand next to. Immunities are lib/dps/targets', flying is the engine's. */
@@ -69,6 +69,7 @@ export function autoProfile(m: Monster, key = monsterKey(m), idx?: Pick<GearInde
   const first = key.includes('#') ? same : most > 1 && !(same && pile(same) === most) ? plain.find((v) => pile(v) === most) : same && !isLater(same) ? same : undefined;
   const ordered = first ? [first, ...versions.filter((v) => v !== first)] : versions;
   const main = ordered[0]?.key ?? key;
+  const ways = waysOf(m.n);
   return {
     key: `m:${key}`,
     name: m.n,
@@ -77,8 +78,8 @@ export function autoProfile(m: Monster, key = monsterKey(m), idx?: Pick<GearInde
     phases: [{ key: 'main', name: m.n, monster: main, share: 1, allowed, use: ['main'] }],
     ...(ordered.length > 1 ? { variants: ordered.map((v) => ({ key: v.key, label: v.label, monsters: { main: v.key } })) } : {}),
     spots: spotsOf(m.n),
-    // Kited: melee comes last, for those with nothing else.
-    main: factsOf(m.n).kited ? ['ranged', 'magic', 'melee'] : allowed,
+    main: allowed,
+    ...(ways.length ? { ways, roles: ways, team: { default: 1, sizes: WAY_TEAMS, scale: 'none' as const } } : {}),
     jobs: [{ key: 'main', label: 'Main', style: 'main' }],
     rules: [
       ...(fire ? [{ kind: 'antifire' as const, level: 'any' as const, shield: 'optional' as const }] : []),

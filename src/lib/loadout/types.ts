@@ -17,6 +17,7 @@
 import type { AttackType, Slot } from '../dps/tables';
 import type { TargetMods } from '../dps/targets';
 import type { Spot } from './groups';
+import type { FightWay } from './ways';
 
 export type Style = 'melee' | 'ranged' | 'magic';
 export type Preset = 'learner' | 'experienced' | 'max';
@@ -302,6 +303,8 @@ export interface BossProfile {
   /** Fought in a team: the sizes offered, and how it scales. */
   team?: { default: number; sizes: readonly number[]; scale: TeamScale };
   roles?: ProfileRole[];
+  /** The ways it is fought (lib/loadout/ways): `roles` lists the same, for the card. */
+  ways?: FightWay[];
   /** From the role picked. */
   cast?: HandCast;
   magicAttack?: ProfileRole['magicAttack'];

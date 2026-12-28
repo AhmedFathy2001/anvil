@@ -76,7 +76,7 @@ export interface SpecOption {
 export interface Kitbag {
   book?: { id: number; name: string } | null;
   /** A staff that autocasts Ancient Magicks. */
-  ancientStaff?: { id: number; name: string } | null;
+  ancientStaff?: { id: number; name: string; carried?: boolean } | null;
   guthans?: { id: number; name: string }[] | null;
   peaches?: { id: number; name: string } | null;
   specs: SpecOption[];
@@ -214,7 +214,7 @@ export function planUpkeep(inp: UpkeepInput): UpkeepPlan {
       cast(thrall!.spell, thrall!.runes);
       saved += extraDps(thrall!.max / 2 / (4 * TICK));
     } else if (main === 'blood') {
-      items.push({ ...bag.ancientStaff!, kind: 'switch', why: `casts ${blood!.spell} on the bodyguards: heals a quarter of the damage` });
+      if (!bag.ancientStaff!.carried) items.push({ id: bag.ancientStaff!.id, name: bag.ancientStaff!.name, kind: 'switch', why: `casts ${blood!.spell} on the bodyguards: heals a quarter of the damage` });
       cast(blood!.spell, blood!.runes);
       healed += inp.minionHp * LEECH * HEAL_USED * (/ancient sceptre/i.test(bag.ancientStaff!.name) ? 1.1 : 1);
       notes.push(`Healing: ${blood!.spell} on ${pair}, stacked, once the boss is dead`);

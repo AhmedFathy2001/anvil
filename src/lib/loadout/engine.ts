@@ -28,14 +28,15 @@ import { mergeMods, toughness } from '../dps/targets';
 import type { GearIndex } from '../dps/summary';
 import { SPELL_RUNES, ammoFits, calcSpell, raidScaled, staffRunes, usableHeld } from '../tripCheck';
 import { applyDrain, specDrain, specHit } from '../dps/specs';
-import { factsOf, type Bring } from './fights';
+import { factsOf, type Bring, type FightFacts } from './fights';
 import { CANNONBALLS, CANNONBALLS_FROM, CANNON_PARTS, areaHits, areaMost, areaSpell, cannonDps, damageToKill, isArea, isCalm, isWild, pileAt, spotFor, spotsOf } from './groups';
 import { hitPastPrayer } from './profiles/auto';
-import { atPace, supplyUseOf } from './supplyUse';
+import { FOOD_HEALS, USE, atPace, potionPoints, supplyUseOf } from './supplyUse';
 import { DEATH_CHARGE, THRALLS, VIGOUR, planUpkeep, runeStacks, type SpecOption, type UpkeepPlan } from './upkeep';
 import { BLIGHTED, SUPPLY_FORMS, SUPPLY_LABEL, pickSupplies } from './supplies';
 import { CHEAP, gp, KEPT, lossOf } from './risk';
 import { forTeam, rolesFor, teamOf, teamScaled, variantOf } from './team';
+import { hornHits, iceSlows, wayCost, type FightWay } from './ways';
 import { STYLES, type BossProfile, type InvSlot, type JobProfile, type Loadout, type LoadoutJob, type LoadoutPhase, type PhaseProfile, type PlayerInput, type Preset, type SpecSlot, type Style, type SupplyLine, type Unmet, type Why } from './types';
 
 export interface EngineInput {
@@ -409,25 +410,52 @@ const OTHER_STYLE_FROM = 1.03;
  * is: a Twisted bow beats a demonbane bow wherever it deals more.
  */
 export function buildLoadout(input: EngineInput): Loadout {
+  if (input.profile.ways?.length) return bestWay(input, input.profile.ways);
   let best = buildFor(input);
   if (best.perKill == null) return best;
   const variant = variantOf(input.profile, input.player.mode?.variant, teamOf(input.profile, input.player.mode?.team));
   const allowed = variant?.patch?.main ?? input.profile.main ?? [];
   const guides = best.wornStyle;
-  const kited = input.profile.auto && factsOf(input.profile.name).kited;
   for (const style of allowed) {
-    if (style === guides || (style === 'melee' && kited)) continue;
+    if (style === guides) continue;
     const other = buildFor(input, style);
     if (other.perKill == null || other.wornStyle !== style || other.requirementsUnmet.length > best.requirementsUnmet.length) continue;
     const from = input.profile.auto || input.profile.fastest || best.wornStyle !== guides ? 1 : OTHER_STYLE_FROM;
-    if (other.perKill * from >= best.perKill! && !(kited && best.wornStyle === 'melee')) continue;
+    if (other.perKill * from >= best.perKill!) continue;
     if (!input.profile.auto && !input.profile.fastest) other.notes = [`Your ${style} setup is faster here than ${guides} (${Math.round((best.perKill! / other.perKill - 1) * 100)}%)`, ...(other.notes ?? [])];
     best = other;
   }
   return best;
 }
 
-function buildFor(input: EngineInput, only?: Style): Loadout {
+/** A boss fought in more than one way: each way with each style it takes, and the most kills an hour kept. */
+function bestWay(input: EngineInput, ways: FightWay[]): Loadout {
+  const { player, idx, preset } = input;
+  const team = teamOf(input.profile, player.mode?.team) ?? 1;
+  const open = ways.filter((w) => w.teams.includes(team));
+  const picked = open.find((w) => w.key === player.mode?.role);
+  const owns = (w: FightWay) => (w.needs ?? []).every((p) => player.owned.some((id) => new RegExp(p, 'i').test(idx.item(id)?.n ?? '')));
+  const fits = open.filter((w) => !w.asked && owns(w) && !(w.skilled && preset === 'learner'));
+  const run = (list: FightWay[]) => {
+    let best: Loadout | null = null;
+    for (const way of list)
+      for (const style of way.styles.filter((s) => input.profile.main?.includes(s) ?? true)) {
+        if (style === 'melee' && way.last && best?.perKill != null) continue;
+        const got = buildFor({ ...input, player: { ...player, mode: { ...player.mode, role: way.key } } }, style, way);
+        if (got.perKill == null || got.wornStyle !== style) best ??= got;
+        else if (best?.perKill == null || got.requirementsUnmet.length < best.requirementsUnmet.length || (got.requirementsUnmet.length === best.requirementsUnmet.length && got.perKill < best.perKill)) best = got;
+      }
+    return best;
+  };
+  const asked = picked ? run([picked]) : null;
+  if (asked?.perKill != null) return asked;
+  const first = run(fits.filter((w) => !w.last));
+  const best = first?.perKill != null ? first : (run(fits) ?? first ?? buildFor(input));
+  if (picked) best.notes = [`Nothing you own can do it as “${picked.label}”`, ...(best.notes ?? [])];
+  return best;
+}
+
+function buildFor(input: EngineInput, only?: Style, way?: FightWay): Loadout {
   const { preset, player, idx } = input;
   const team = teamOf(input.profile, player.mode?.team);
   const variant = variantOf(input.profile, player.mode?.variant, team);
@@ -465,7 +493,9 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
 
   // The fight's targets, scaled to the mode (a ToA raid level).
   const raidLevel = profile.modes?.some((m) => m.key === 'raidLevel') ? (player.mode?.raidLevel ?? profile.modes.find((m) => m.key === 'raidLevel')!.default) : null;
-  const facts = factsOf(input.profile.fastest ? input.profile.key : (input.profile.phases[0]?.monster.split(/[#@]/)[0] ?? ''), variant?.key);
+  const known = factsOf(input.profile.fastest ? input.profile.key : (input.profile.phases[0]?.monster.split(/[#@]/)[0] ?? ''), variant?.key);
+  const share = way ? (team ?? 1) : 1;
+  const facts: FightFacts = way ? { ...known, ...way.facts, bring: [...(way.facts?.bring ?? []), ...(known.bring ?? [])], ...(known.bones ? { bones: Math.floor(known.bones / share) } : {}) } : known;
   // Where it is fought: how many an area hit reaches, and whether a cannon can stand there.
   const heldNames = player.supplies ?? [];
   const balls = heldNames.filter((x) => CANNONBALLS.test(x.name) && x.q >= CANNONBALLS_FROM).sort((a, b) => Number(/^granite/i.test(b.name)) - Number(/^granite/i.test(a.name)))[0];
@@ -500,13 +530,15 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     if (team && !p.fixedHp) m = teamScaled(m, profile.team!.scale, team, variant?.key);
     if (wilderness) m = { ...m, mods: { ...m.mods, wilderness: true } };
     if (p.tags?.length) m = { ...m, a: [...new Set([...(m.a ?? []), ...p.tags])] };
+    // The horn makes the hit certain: no defence to get past.
+    if (way?.horn) m = { ...m, lv: [0, ...m.lv.slice(1)], d: m.d.map(() => -64) };
     if (raidLevel) {
       const hp = m.hp;
       m = raidScaled(m, raidLevel);
       if (p.raidHp != null) m = { ...m, hp: Math.round(hp + (m.hp - hp) * p.raidHp) };
     }
     const lowHp = (p.lowHp ?? facts.lowHp)?.[preset];
-    targets.push({ p, m, damage: m.hp * p.share, ...(profile.auto ? { leftover: true } : {}), ...(lowHp != null ? { lowHp } : {}) });
+    targets.push({ p, m, damage: way ? Math.ceil(m.hp * p.share) : m.hp * p.share, ...(profile.auto ? { leftover: true } : {}), ...(lowHp != null ? { lowHp } : {}) });
   }
   const targetOf = new Map(targets.map((t) => [t.p.key, t]));
 
@@ -553,6 +585,8 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
       for (const sp of job.spells) if (lv.magic >= (SPELL_LEVEL[sp.toLowerCase()] ?? 1)) return sp;
       return null;
     }
+    // Holding it with ice means Ancient Magicks.
+    if (way?.ice) return ANCIENT_STAVES.some((re) => re.test(w.n)) ? areaSpell(lv.magic, null) : null;
     const heaviest = [...ts].sort((a, b) => b.damage - a.damage)[0];
     // The one spell that hurts it, from the staves that cast it.
     const god = GOD_SPELLS.find((g) => g.name.test(heaviest?.m.n ?? ''));
@@ -599,7 +633,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     if (player.keep?.worn?.[w.slot] != null) continue;
     const it = w.items.map((p) => pool.find((x) => slotOf(x) === w.slot && new RegExp(p, 'i').test(x.n))).find((x) => !!x);
     if (it) needed[w.slot] = it.id;
-    else lacking.push(w.missing);
+    else if (w.missing) lacking.push(w.missing);
   }
   const fixedWorn: Gear = { ...needed, ...(player.keep?.worn ?? {}) };
 
@@ -610,10 +644,13 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
   let inVoid = false;
   const shellOf = (style: Style): Gear => (inVoid ? { ...voidBody, ...(voidHead(style) != null ? { head: voidHead(style) } : {}) } : {});
 
+  /** The way it is fought asks for this weapon, or for time between attacks to move. */
+  const suits = (w: GearItem, style: Style) => (!way?.weapon || new RegExp(way.weapon, 'i').test(w.n)) && (!way?.slowest || (w.sp ?? 4) - (style === 'ranged' ? 1 : 0) >= way.slowest);
+
   function kitFor(style: Style, ts: Target[], filter: (w: GearItem) => boolean = () => true, job?: Job, fixed: Gear = {}): Kit | null {
     if (!ts.length) return null;
     const lock: Gear = { ...shellOf(style), ...fixed };
-    const cands0 = weapons.filter((w) => ofStyle(w, style) && filter(w) && (lock.weapon == null || w.id === lock.weapon) && !(w.h2 && fixed === fixedWorn && needed.shield != null) && typesOk(w, job?.types));
+    const cands0 = weapons.filter((w) => ofStyle(w, style) && filter(w) && (lock.weapon == null || w.id === lock.weapon) && (lock.weapon != null || suits(w, style)) && !(w.h2 && fixed === fixedWorn && needed.shield != null) && typesOk(w, job?.types));
     const cands: { kit: Kit; cost: number }[] = [];
     for (const w of cands0) {
       const k = kitOf(w, style, ts, job);
@@ -1316,26 +1353,58 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
   const alone = facts.alone ? idx.monster(facts.alone) : null;
   const on = (m: Monster, gear: Gear, kit: KitLike) => {
     const d = dpsOnUncached(gear, kit, { p: { key: m.n, name: m.n, monster: m.n, share: 1, allowed: [kit.style] }, m, damage: m.hp }, ctx);
-    return d ? m.hp / d.dps : Infinity;
+    return d ? m.hp / d.dps / share : Infinity;
   };
   const sum = (l: number[]) => l.reduce((a, b) => a + b, 0);
   const last = alone ? on(alone, worn, wornKit) : 0;
   const mine = sum(minions.map((m) => on(m, worn, wornKit))) + last;
   const guards = minions.length && Number.isFinite(mine) ? { own: mine, guide: GUIDE_GUARDS } : undefined;
 
+  // What holding it still, or a horn's bar running dry, adds to the kill.
+  const caster = ANCIENT_STAVES.map((re) => weapons.find((w) => re.test(w.n) && canAutocast(w) && !(lowRisk && dear(w.id)))).find((w) => !!w);
+  const slower = (by: number) => {
+    chosen!.time *= by;
+    for (const p of chosen!.phases) p.seconds *= by;
+  };
+  if (way && targets[0] && Number.isFinite(chosen.time)) {
+    if (way.ice) {
+      const spell = way.facts?.cast?.spells.find((x) => lv.magic >= x.level);
+      const gear: Gear = { ...worn, weapon: caster?.id };
+      if (caster?.h2) delete gear.shield;
+      const hit = caster && spell ? dpsOnUncached(gear, { style: 'magic', spell: spell.spell, dart: null }, targets[0], ctx) : null;
+      if (!hit) unmet.push({ code: 'style', message: 'Freezing it takes 82 Magic, Ancient Magicks and a staff that casts them' });
+      else {
+        const lands = Math.min(1, hit.r.accuracy * (/^ice ancient sceptre/i.test(caster!.n) ? 1.1 : 1));
+        slower(iceSlows(lands, caster!.sp ?? 5, spell!.level >= 94));
+        notes.push(`${spell!.spell} lands about ${Math.round(lands * 100)}% of the time in this gear`);
+      }
+    }
+    if (way.horn) {
+      const real = idx.monster(input.profile.phases[0].monster);
+      const sure = dpsOnUncached(worn, wornKit, targets[0], ctx);
+      const open = real ? dpsOnUncached(worn, wornKit, { ...targets[0], m: real }, ctx) : null;
+      const hits = chosen.time / ((wornKit.weapon.sp ?? 5) * TICK);
+      const paid = hornHits(share, chosen.time + (facts.respawn ?? 0), pool.some((x) => LIGHTBEARER.test(x.n)));
+      if (sure && open && hits > paid) slower(paid / hits + (1 - paid / hits) * (sure.dps / Math.max(0.01, open.dps)));
+    }
+  }
+
   // One kind of kill with a known cost: how you heal, which spells and spec come along and how the
   // slots are shared are picked together (lib/loadout/upkeep). A raid's plan stays its profile's.
   const listed = !targets[0] || cons.noSupplies || !Number.isFinite(chosen.time) ? null : profile.auto ? supplyUseOf(targets[0].m, chosen.time, lv.prayer, crowded, killPile, guards) : (facts.use ?? atPace(targets[0].m.n, chosen.time));
-  const costs = facts.styleUse?.[wornKit.style] ?? 1;
   // A boss with a known return: a kill is your own time and that wait, whatever its guide's kills an hour.
-  const use = listed && { ...listed, food: listed.food * costs, ...(listed.brew ? { brew: listed.brew * costs } : {}), ...(facts.respawn ? { kph: 3600 / (chosen.time + facts.respawn) } : {}) };
+  const spent = way && listed && targets[0] ? wayCost(targets[0].m.n, way, { style: wornKit.style, team: share, boss: chosen.time, guards: Number.isFinite(mine) ? mine : 0, cycle: chosen.time + (facts.respawn ?? 0), prayerLevel: lv.prayer, prayerBonus: Object.values(worn).reduce((n, id) => n + (idx.item(id)?.b[8] ?? 0), 0), topPrayer: prayers.some((p) => p === { melee: 'piety', ranged: 'rigour', magic: 'augury' }[wornKit.style]) }) : null;
+  // A third of it in brews where the guides bring them.
+  const brewed = spent && USE[targets[0].m.n.toLowerCase()]?.brew ? 1 / 3 : 0;
+  const paced = spent && listed ? { ...listed, food: (spent.hp * (1 - brewed)) / FOOD_HEALS, prayer: spent.prayer / potionPoints(lv.prayer), brew: (spent.hp * brewed) / 64 } : listed;
+  const use = paced && { ...paced, ...(facts.respawn ? { kph: 3600 / (chosen.time + facts.respawn) } : {}) };
   const BOOST_KIND = { melee: 'combat', ranged: 'ranging', magic: 'magic-boost' } as const;
   /** What the shared slots replace in a reviewed plan. */
   const SHARED = new Set<SupplyLine['kind']>(['food', 'karambwan', 'brew', 'restore', 'prayer', 'boost', BOOST_KIND[wornKit.style]]);
   const fixed: SupplyLine[] = use ? [...plan.supplies.filter((l) => !SHARED.has(l.kind) && !l.reserve), ...(cons.noFood ? [] : (facts.extra ?? [])), ...(cons.moreSupplies ?? [])] : [];
   let upkeep: UpkeepPlan | null = null;
   // The spell the fight is done with, cast by hand beside the worn weapon.
-  const byHand = !spells.length ? facts.cast?.spells.find((x) => lv.magic >= x.level) : undefined;
+  const byHand = !spells.length || way?.ice ? facts.cast?.spells.find((x) => lv.magic >= x.level) : undefined;
   if (byHand && facts.cast) {
     for (const [r, n] of Object.entries(byHand.runes)) runes.set(r, n);
     books.add(facts.cast.book);
@@ -1365,6 +1434,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     }
     const tele = (wilderness ? [...WILD_TELEPORTS, ...TELEPORTS] : TELEPORTS).map((t) => supNamed(new RegExp(t, 'i')) ?? gearNamed(new RegExp(t, 'i'))).find((x) => !!x && !Object.values(worn).includes(x.id));
     if (tele && !fixed.some((l) => l.kind === 'teleport-zulrah')) brings.push({ id: tele.id, name: 'n' in tele ? tele.n : tele.name, why: 'a way out', spent: true });
+    if (way?.ice && caster && byHand && !Object.values(worn).includes(caster.id)) brings.push({ id: caster.id, name: caster.n, why: `casts ${byHand.spell}` });
     for (const b of brings) {
       if (inventory.some((x) => x?.id === b.id)) continue;
       for (let i = 0; i < Math.min(b.count ?? 1, INV - inventory.length); i++) inventory.push({ id: b.id, name: b.name, kind: idx.item(b.id) ? 'switch' : 'supply' });
@@ -1376,7 +1446,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     const damage = targets.reduce((n, t) => n + t.damage, 0);
     // The spec bar goes to one weapon: a drain, a hard hit or a heal. A reviewed fight has its own.
     const options: SpecOption[] = [];
-    if (profile.auto && !learner && !cons.noSpec) {
+    if (profile.auto && !learner && !cons.noSpec && !way?.bind && !way?.horn) {
       const t = targets[0];
       const dps = damage / chosen.time;
       const spare = !lowRisk || Object.values(worn).filter(dear).length < KEPT[preset];
@@ -1398,7 +1468,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
       }
     }
     const guthans = learner || minions.some((m) => (m.a ?? []).includes('flying')) ? [] : GUTHANS.map(([slot, re]) => pool.find((x) => slotOf(x) === slot && re.test(x.n))).filter((x): x is GearItem => !!x);
-    const staff = ANCIENT_STAVES.map((re) => weapons.find((w) => re.test(w.n) && canAutocast(w) && !(lowRisk && dear(w.id)))).find((w) => !!w);
+    const staff = caster;
     const book = held.find((it) => /^book of the dead$/i.test(it.n));
     const peaches = supNamed(/^bones to peaches/i);
     const named = (it: GearItem) => ({ id: it.id, name: it.n });
@@ -1429,7 +1499,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
       hp: damage,
       use,
       facts,
-      minionHp: minions.reduce((n, m) => n + m.hp, 0),
+      minionHp: minions.reduce((n, m) => n + m.hp, 0) / share,
       ...(clear ? { over: clear } : {}),
       hitTaken: hitPastPrayer(targets[0].m),
       ownSpecSaves: !profile.auto && specs.length ? OWN_SPEC_SAVES : 0,
@@ -1441,7 +1511,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
       runes: ownRunes,
       bag: {
         book: book ? named(book) : null,
-        ancientStaff: staff ? named(staff) : null,
+        ancientStaff: staff ? { ...named(staff), carried: Object.values(worn).includes(staff.id) || inventory.some((x) => x?.id === staff.id) } : null,
         guthans: guthans.length === GUTHANS.length ? guthans.map(named) : null,
         peaches: peaches ? { id: peaches.id, name: peaches.name } : null,
         specs: options,
@@ -1571,7 +1641,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
   let tripKills: number | null = null;
   if (upkeep) {
     for (const kind of ['boost', 'energy', 'restore', 'brew', 'food'] as const) if (upkeep.counts[kind]) addLine(kind, upkeep.counts[kind]);
-    tripKills = !facts.noConsumables && Number.isFinite(upkeep.kills) ? Math.max(1, Math.floor(upkeep.kills)) : null;
+    tripKills = !facts.noConsumables && Number.isFinite(upkeep.kills) ? Math.max(1, Math.round(upkeep.kills)) : null;
   } else {
     // The room left is shared by the lines' counts; what the bank has none of goes to food.
     const left = lines.filter((l) => l.fill).map((l) => ({ kind: l.kind, want: l.count, got: 0, have: pickSupplies(l.kind, INV, heldSup, new Map(used)).length }));

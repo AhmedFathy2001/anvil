@@ -41,8 +41,8 @@ for (const [name, food, prayer] of GUIDES) {
 }
 
 test('brews come where players bring them, and only when owned', () => {
-  assert.ok(pack('General Graardor').brew >= 2);
-  const none = pack('General Graardor', midPlayer() as never);
+  assert.ok(pack("Kree'arra").brew >= 2);
+  const none = pack("Kree'arra", midPlayer() as never);
   assert.equal(none.brew, 0);
   assert.ok(none.food > 5);
 });

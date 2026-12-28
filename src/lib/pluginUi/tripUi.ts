@@ -614,7 +614,7 @@ function fightLines(d: TripPanelData): Node[] {
   else if (d.versions) out.push({ t: 'grid', cols: d.versions.options.length, gap: 4, c: d.versions.options.map((v) => boxChip(v.label, v.key === d.versions!.sel, post({ vr: v.key }), v.label)) });
   if (d.places) pick(d.places, 'sp', 'Where you fight it: in multi-combat the setup hits several at once');
   if (d.teams) pick(d.teams, 'tm', 'How many of you: the bosses’ hitpoints and your share of the work change with it');
-  if (d.roles) pick(d.roles, 'ro', 'What you do in the team: your spellbook, your nylocas and your switches follow it');
+  if (d.roles) pick(d.roles, 'ro', d.roles.label === 'Your role' ? 'What you do in the team: your setup follows it' : 'Kite it, hold it still or stand and fight: the setup and the food change with it');
   if (d.cannon) out.push(row(small('Bring the cannon', FAINT), undefined, small(d.cannon.on ? 'On' : 'Off', d.cannon.on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ cn: d.cannon.on ? '0' : '1' }), tip: d.cannon.on ? 'On: a cannon works here and speeds it up. Click to leave it in the bank' : 'Off: click to bring it when it speeds up the kills' }));
   if (d.risk) out.push(row(small('Low risk', FAINT), undefined, small(d.risk.on ? 'On' : 'Off', d.risk.on ? GOLD : FAINT), { pad: 2, inset: 0, on: post({ lr: d.risk.on ? '0' : '1' }), tip: d.risk.on ? 'On: only the items a death leaves you are valuable. Click for the fastest gear, whatever it risks' : 'Off: the fastest gear, whatever a death costs. Click to keep the rest cheap' }));
   if (d.task) {

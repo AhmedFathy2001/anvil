@@ -280,7 +280,7 @@ test('Void in the Theatre: one body, a helm a style', () => {
 test('Barrows and Moon sets: worn whole where they win, left alone where they don’t', () => {
   const p = midPlayer();
   const best = (boss: string, add: string[]) => {
-    const l = buildLoadout({ profile: profileFor(boss, idx)!, preset: 'experienced', player: { ...p, owned: [...p.owned, ...add.map(id)] }, idx });
+    const l = buildLoadout({ profile: profileFor(boss, idx)!, preset: 'experienced', player: { ...p, mode: { role: 'face' }, owned: [...p.owned, ...add.map(id)] }, idx });
     return Object.values(l.worn).map((i) => idx.item(i)?.n ?? '');
   };
   const verac = ["Verac's helm", "Verac's brassard", "Verac's plateskirt", "Verac's flail"];

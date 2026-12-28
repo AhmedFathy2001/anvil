@@ -198,7 +198,11 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
   const spots = loadout.spot && places.length > 1 && places.some((s) => s.multi || s.cannon) ? { label: 'Where', options: places.map((s) => ({ key: s.key, label: s.multi ? `${s.key} (multi-combat)` : s.key })), sel: loadout.spot.key } : null;
   const teams = n != null ? { label: 'Team size', options: profile.team!.sizes.map((x) => ({ key: String(x), label: x === 1 ? 'Solo' : `${x} players` })), sel: String(n) } : null;
   const offered = rolesFor(profile, n, sel);
-  const roles = offered.length ? { label: 'Your role', options: [{ key: 'any', label: 'A bit of everything' }, ...offered.map((r) => ({ key: r.key, label: r.label }))], sel: offered.find((r) => r.key === inp.role)?.key ?? 'any' } : null;
+  // A boss's ways to fight it: worked out, or the player's own. A team's parts are nobody's to work out.
+  const ways = profile.ways?.length ? offered : null;
+  const parts = ways?.some((r) => r.key === 'tank');
+  const any = parts ? [] : [{ key: 'any', label: ways ? 'Fastest with your gear' : 'A bit of everything' }];
+  const roles = offered.length > (ways ? 1 : 0) ? { label: ways && !parts ? 'How you fight it' : 'Your role', options: [...any, ...offered.map((r) => ({ key: r.key, label: r.label }))], sel: offered.find((r) => r.key === inp.role)?.key ?? (parts ? offered[0].key : 'any') } : null;
   return { setup, plan: planOf(loadout, preset, inp.nameOf), loadout, caLine, task, versions, places: spots, teams, roles, cannon: loadout.cannon == null ? null : { on: loadout.cannon }, risk: loadout.lowRisk == null ? null : { on: loadout.lowRisk }, sourceLine: `Worked out from your bank for ${profile.name}: the ${PLAN_PRESETS.find((p) => p.key === loadout.preset)!.label} plan${rule ? ` with ${caName(rule.id)}` : ''}` };
 }
 

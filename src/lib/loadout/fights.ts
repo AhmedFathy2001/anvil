@@ -5,7 +5,7 @@
 import { isThrallproof } from './groups';
 import type { SupplyUse } from './supplyUse';
 import type { Slot } from '../dps/tables';
-import type { Preset, Style, SupplyLine } from './types';
+import type { Preset, SupplyLine } from './types';
 
 /** Something brought whatever it does for the kill, when the player owns it. */
 export interface Bring {
@@ -55,10 +55,6 @@ export interface FightFacts {
   noThralls?: string;
   /** Rebounded damage does nothing here (Category:Monsters immune to recoil). */
   noVengeance?: true;
-  /** Fought from afar on the move: melee is only for those who own nothing else. */
-  kited?: true;
-  /** What a style's food and brews are next to the listed ones (our estimate, from what its guides say). */
-  styleUse?: Partial<Record<Style, number>>;
   /** The share of the fight spent running (our estimate, checked against the potions its guides pack). */
   run?: number;
   /** Run energy lost a second whatever you do, stamina or not (a Yama contract). Reaching 0 is death. */
@@ -78,15 +74,14 @@ export interface FightFacts {
   notes?: string[];
 }
 
-// The generals come back after 150 ticks (their wiki infoboxes).
+// The generals come back after 150 ticks (their wiki infoboxes). How each is fought is lib/loadout/ways.
 const gwd = (f: FightFacts): FightFacts => ({ bones: 4, respawn: 90, ...f, bring: [...(f.bring ?? []), { items: ['^ecumenical key$'], why: 'skips the kill count', spent: true }] });
 const RECOIL_IMMUNE = ['artio', 'callisto', "calvar'ion", 'hespori', 'nex', 'the nightmare', "phosani's nightmare", 'skotizo', 'spindel', 'venenatis', "vet'ion", 'vorkath'];
 
 const LOW: Bring = { items: ['^dwarven rock cake$', '^locator orb$'], why: "takes you down to the Hitpoints Dharok's set wants", onlyWith: "^dharok's greataxe" };
 
 const FACTS: Record<string, FightFacts> = {
-  // His listed supplies are a melee trip's: with magic he is frozen or kited, and hits far less.
-  'general graardor': gwd({ minions: ['Sergeant Strongstack', 'Sergeant Grimspike'], alone: 'Sergeant Steelwill', run: 0.3, styleUse: { magic: 0.5 }, bring: [{ items: ['^hammer$'], why: 'opens the stronghold door', spent: true }] }),
+  'general graardor': gwd({ minions: ['Sergeant Strongstack', 'Sergeant Grimspike'], alone: 'Sergeant Steelwill', bring: [{ items: ['^hammer$'], why: 'opens the stronghold door', spent: true }] }),
   "kree'arra": gwd({
     minions: ['Flight Kilisa', 'Flockleader Geerin'],
     alone: 'Wingman Skree',
@@ -96,8 +91,8 @@ const FACTS: Record<string, FightFacts> = {
     ],
   }),
   // Demons leave ashes: no peaches.
-  "k'ril tsutsaroth": gwd({ minions: ['Tstanon Karlak', "Zakl'n Gritch"], alone: 'Balfrug Kreeyath', bones: 0, run: 0.3 }),
-  'commander zilyana': gwd({ minions: ['Starlight', 'Bree'], alone: 'Growler', run: 0.6, kited: true, notes: ['Keep moving: she hits every 1.2 seconds up close'] }),
+  "k'ril tsutsaroth": gwd({ minions: ['Tstanon Karlak', "Zakl'n Gritch"], alone: 'Balfrug Kreeyath', bones: 0 }),
+  'commander zilyana': gwd({ minions: ['Starlight', 'Bree'], alone: 'Growler' }),
   cerberus: { bring: [{ items: ['^spectral spirit shield$'], why: 'for the summoned souls: halves the prayer they drain', unless: 'spectral spirit shield' }] },
   // Protect from Melee blocks all she does: Dharok's at 1 Hitpoint is one of her usual setups.
   'giant mole': { run: 0.5, noThralls: 'a thrall can make her dig', lowHp: { experienced: 1, max: 1 }, bring: [LOW] },

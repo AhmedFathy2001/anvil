@@ -838,12 +838,13 @@ export async function tripAct(request: Request, act: string, args: Args, fields:
     if (args.tk === '1' || args.tk === '0') await saveFightPick(viewer.accountId, content.key, { onTask: args.tk === '1' });
     if (args.cn === '1' || args.cn === '0') await saveFightPick(viewer.accountId, content.key, { cannon: args.cn === '1' });
     if (args.lr === '1' || args.lr === '0') await saveFightPick(viewer.accountId, content.key, { lowRisk: args.lr === '1' });
-    const raid = profileFor(content.key);
+    const gearIdx = await effectiveGearIndex();
+    const raid = profileFor(content.key, gearIdx);
     const tm = Number(fields.tm ?? args.tm);
     if (raid?.team?.sizes.includes(tm)) await saveFightPick(viewer.accountId, content.key, { team: tm });
     const ro = fields.ro ?? args.ro;
     if (ro === 'any' || raid?.roles?.some((r) => r.key === ro)) await saveFightPick(viewer.accountId, content.key, { role: ro === 'any' ? null : ro });
-    const versions = fightVariants(content.key, await effectiveGearIndex());
+    const versions = fightVariants(content.key, gearIdx);
     const vr = fields.vr ?? args.vr;
     const now = (await fightPickFor(viewer.accountId, content.key)).variant ?? versions[0]?.key;
     const sp = fields.sp ?? args.sp;
