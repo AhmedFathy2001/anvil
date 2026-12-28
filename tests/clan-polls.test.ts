@@ -265,3 +265,15 @@ test('options: several counted together, efficiency races and earlier competitio
   const many = optionLabel({ type: 'boss', metric: 'dukeSucellus,leviathan,whisperer,vardorvis,vorkath,zulrah' });
   assert.ok(many.length <= 55 && / \+ \d more$/.test(many), many);
 });
+
+test('a long poll message keeps the order it was written in, whatever the votes', () => {
+  const options = Array.from({ length: 30 }, (_, i) => ({ id: String(i + 1), type: 'skill' as const, metric: 'agility', name: `Option ${i + 1}` }));
+  const order = (votes: Record<string, number>) => {
+    const m = JSON.stringify(pollMessage({ pollId: 1, question: 'Next?', status: 'open', options, counts: new Map(Object.entries(votes)), voters: 3, multi: false, closesAt: null } as never));
+    return [...m.matchAll(/\*\*Option (\d+)\*\*/g)].map((x) => Number(x[1]));
+  };
+  const before = order({ 4: 2, 9: 2, 20: 1 });
+  assert.deepEqual(before, [...before].sort((a, b) => a - b));
+  assert.equal(before.length, 30);
+  assert.deepEqual(order({ 4: 2, 9: 2, 20: 9 }), before);
+});

@@ -466,6 +466,20 @@ function clanEventRow(d: HomeData, ce: ClanEventView): Node {
 const POLL_ROWS = 6;
 const POLL_HEIGHT = 258;
 
+/**
+ * Who is ahead, when a leader sits below the rows a long poll shows before it's scrolled: one in sight
+ * already says it with its own bar. The rows themselves never move.
+ */
+function pollLead(p: PollView): string | null {
+  const top = Math.max(0, ...p.options.map((o) => o.votes));
+  if (top === 0 || !p.options.slice(POLL_ROWS).some((o) => o.votes === top)) return null;
+  const ahead = p.options.filter((o) => o.votes === top);
+  const votes = `${count(top)} ${top === 1 ? 'vote' : 'votes'}`;
+  if (ahead.length === 1) return `Leading: ${clip(ahead[0].label, 20)}, ${votes}`;
+  if (ahead.length === 2) return `Tied: ${clip(ahead[0].label, 13)}, ${clip(ahead[1].label, 13)}`;
+  return `${count(ahead.length)} tied on ${votes}`;
+}
+
 /** An open clan poll: each option with its votes, pressed to vote for it. */
 function pollCard(d: HomeData, p: PollView, canVote: boolean): Node {
   const top = Math.max(1, ...p.options.map((o) => o.votes));
@@ -485,15 +499,17 @@ function pollCard(d: HomeData, p: PollView, canVote: boolean): Node {
       { gap: 3, bg: 'raised', inset: 6, ...(mine ? { edge: GOLD } : {}), ...(press ? { on: press } : {}), ...(tip ? { tip } : {}) },
     );
   };
-  // Most voted first once it scrolls; a short poll keeps the order it was written in.
+  // Always the order it was written in, as on Discord and the site: a vote never moves a row.
   const long = p.options.length > POLL_ROWS;
-  const rows = (long ? [...p.options].sort((a, b) => b.votes - a.votes) : p.options).map(rowOf);
+  const lead = pollLead(p);
+  const rows = p.options.map(rowOf);
   const how = !canVote ? 'Clan members signed in to Anvil can vote.' : p.multi ? 'Press as many as you like.' : null;
   return section(
     [
       row(text('Clan vote', GOLD, { font: 'bold' }), undefined, muted(`${long ? `${p.options.length} options, ` : ''}${p.voters > 0 ? `${count(p.voters)} voted` : 'no votes yet'}`)),
       text(clip(p.question, 120), 'white', { wrap: CARD_W }),
       clock(p.closesAt, 'Closes in ', 'Closing now', d.now),
+      ...(lead ? [text(lead, GOLD, { font: 'small' })] : []),
       ...(long ? [{ t: 'filter', h: POLL_HEIGHT, c: [{ t: 'grid', cols: 1, vgap: 6, c: rows }] } as Node] : rows),
       ...(how ? [muted(how, { wrap: CARD_W })] : []),
     ],

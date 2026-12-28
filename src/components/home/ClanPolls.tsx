@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
 import Select from '@/components/Select';
 import { usePollWhileVisible } from '@/hooks/usePollWhileVisible';
 import { clanFetch } from '@/lib/clanFetch';
-import { pressVote } from '@/lib/clanPolls';
+import { POLL_MOVED_EVENT, pressVote } from '@/lib/clanPolls';
 
 interface PollOptionView {
   id: string;
@@ -67,7 +67,13 @@ export default function ClanPolls({ initial, openOnly = false, className = 'mb-4
     const res = await clanFetch('/api/polls').catch(() => null);
     if (res?.ok) setData((await res.json()) as Data);
   }, []);
-  // Votes pressed in Discord show here while the page is open.
+  // A vote made anywhere, or a poll opening or closing, shows at once over the bell's socket.
+  useEffect(() => {
+    const moved = () => void load();
+    window.addEventListener(POLL_MOVED_EVENT, moved);
+    return () => window.removeEventListener(POLL_MOVED_EVENT, moved);
+  }, [load]);
+  // Signed out, or with the socket down, votes still catch up while the page is open.
   usePollWhileVisible(load, data.polls.some((p) => p.status === 'open' && p.oneVote), 20_000);
 
   const open = data.polls.filter((p) => p.status === 'open');

@@ -297,3 +297,25 @@ test('a moderator who rewrites an option on the approved list does not get its p
   assert.deepEqual(await madeFrom({ ...key, hunt: rushOn('Vorkath') }, false), ['Vorkath', []], 'their rules, no prizes');
   assert.deepEqual(await madeFrom({ ...key, hunt: rushOn('Vorkath'), setup: { prizes: [1_000_000] } }, true), ['Vorkath', [1_000_000]], 'a treasurer writes their own');
 });
+
+test('a vote from Discord or the site tells the clan\'s members, once for a burst, and nobody else', async () => {
+  const pg = await pool.connect();
+  const heard: { k: string; p: number[] }[] = [];
+  pg.on('notification', (n) => { const m = JSON.parse(n.payload!); if (m.k === 'poll') heard.push(m); });
+  await pg.query('listen anvil_push');
+  try {
+    const { playerId } = await member('5001');
+    const outsider = await member('5002', false);
+    const idOf = async (p: number) => (await db.query.users.findFirst({ where: eq(s.users.playerId, p) }))!.id;
+    const poll = await start();
+    await press(poll.id, '1', '5001');
+    await lib.setSiteVote(poll, playerId, ['2']);
+    const until = Date.now() + 5_000;
+    while (!heard.length && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(heard.length >= 1 && heard.length <= 2, `${heard.length} messages for three changes`);
+    assert.ok(heard[0].p.includes(await idOf(playerId)));
+    assert.ok(!heard[0].p.includes(await idOf(outsider.playerId)));
+  } finally {
+    pg.release(true);
+  }
+});
