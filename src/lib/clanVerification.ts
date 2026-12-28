@@ -538,6 +538,29 @@ export async function verifyManually(
 }
 
 /**
+ * Settle a dispute for the clan that was turned away: the holder's claim is withdrawn (its synced
+ * members become guests, as `unverify` does) and the name goes to `toClanId`. Checked first, so a
+ * stale page cannot take a name from a clan that no longer holds it.
+ */
+export async function giveDisputedName(
+  fromClanId: number,
+  toClanId: number,
+  inGameName: string,
+  byUserId: number,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const name = inGameName.trim();
+  if (!name || fromClanId === toClanId) return { ok: false, error: 'Pick the clan the name should go to.' };
+  // clan-scope: global -- platform staff settling a name between two named clans.
+  const rows = await db.select({ id: clans.id, kind: clans.kind, inGameName: clans.inGameName }).from(clans).where(inArray(clans.id, [fromClanId, toClanId]));
+  const from = rows.find((r) => r.id === fromClanId);
+  const to = rows.find((r) => r.id === toClanId);
+  if (!to || to.kind !== 'clan') return { ok: false, error: 'Only an in-game clan can hold a name.' };
+  if (from?.inGameName?.trim().toLowerCase() !== name.toLowerCase()) return { ok: false, error: 'That clan no longer holds the name. Reload the page.' };
+  await unverify(fromClanId, byUserId, `name given to clan ${toClanId}`);
+  return verifyManually(toClanId, name, byUserId);
+}
+
+/**
  * Withdraw a badge — a dispute resolved the other way, or a claim that turned out to be false.
  *
  * Also RELEASES the memberships its roster syncs made (lib/homeClan). A sync never moves a membership

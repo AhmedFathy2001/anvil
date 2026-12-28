@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 
 import ClanLink from '@/components/ClanLink';
 import { requirePlatformPage } from '@/lib/platformAccess';
-import { platformTools } from '@/lib/platformNav';
+import { platformToolGroups } from '@/lib/platformNav';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +15,7 @@ const ABOUT: Record<string, string> = {
   '/staff/notices': 'Notices shown to everyone, or to some.',
   '/staff/discover': 'The tips the plugin panel shows on Discover.',
   '/staff/discord': "Anvil's own Discord server, and the plugin event chat switch.",
-  '/staff/boards': 'Any clan\'s board: look at it, or copy it into the tile lab.',
+  '/staff/boards': 'Clan boards, goal boards, and the ones prepared for creators.',
   '/staff/prepared': 'Creator spaces built by Anvil and handed over with a claim link.',
   '/staff/lab': 'Try any tile kind on your own account without a real bingo.',
   '/staff/chat-patterns': 'The chat lines every plugin reads, and the game-mode lines.',
@@ -29,19 +29,23 @@ const ABOUT: Record<string, string> = {
 export default async function StaffToolsPage() {
   const actor = await requirePlatformPage('support');
   if (!actor) notFound();
-  const tools = platformTools(actor.role === 'root');
   return (
     <div>
       <h1 className="text-2xl font-semibold">Tools</h1>
       <p className="mt-1.5 text-sm text-text-muted">Everything set up once and looked at now and then.</p>
-      <div className="mt-5 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-        {tools.map((t) => (
-          <ClanLink key={t.href} href={t.href} className="rounded-xl border border-card-border bg-card-bg px-4 py-3 transition-colors hover:border-gold/40">
-            <div className="text-[14px] font-semibold text-foreground">{t.label}</div>
-            <div className="mt-1 text-[12.5px] leading-snug text-text-muted">{ABOUT[t.href] ?? ''}</div>
-          </ClanLink>
-        ))}
-      </div>
+      {platformToolGroups(actor.role === 'root').map((g) => (
+        <section key={g.label} className="mt-6">
+          <h2 className="mb-2 text-[15px] font-semibold text-gold-light">{g.label}</h2>
+          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {g.tools.map((t) => (
+              <ClanLink key={t.href} href={t.href} className="rounded-xl border border-card-border bg-card-bg px-4 py-3 transition-colors hover:border-gold/40">
+                <div className="text-[14px] font-semibold text-foreground">{t.label}</div>
+                <div className="mt-1 text-[12.5px] leading-snug text-text-muted">{ABOUT[t.href] ?? ''}</div>
+              </ClanLink>
+            ))}
+          </div>
+        </section>
+      ))}
     </div>
   );
 }

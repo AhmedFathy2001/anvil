@@ -5,10 +5,11 @@
 // (lib/staffBoardEdit), staff and up, on the clan's audit trail. Lab sessions and practice boards are left out:
 // they are copies already.
 
-import { and, desc, eq, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clans, eventParticipants, events, teams, tiles } from '@/db/schema';
+import { notGoalsEvent } from '@/lib/friendEventsSql';
 import { modeKeyFor, EVENT_MODES } from '@/lib/eventModes';
 import { labClanId } from '@/lib/lab';
 import { escapeLike } from '@/lib/staffAccessRules';
@@ -37,7 +38,8 @@ export async function staffBoards(filters: {
   page?: number;
 }): Promise<{ rows: StaffBoardRow[]; total: number; page: number; pages: number; counts: Record<BoardStatus, number> }> {
   const labId = await labClanId();
-  const where: SQL[] = [eq(events.practice, false)];
+  // Goals boards are a character's, not a clan's: their own tab (lib/staffGoalBoards).
+  const where: SQL[] = [eq(events.practice, false), notGoalsEvent(events.clanId)];
   if (labId != null) where.push(ne(events.clanId, labId));
   if (filters.clanId) where.push(eq(events.clanId, filters.clanId));
   const q = (filters.q ?? '').trim();
@@ -129,6 +131,14 @@ export async function clansWithBoards(): Promise<{ id: number; name: string }[]>
     .selectDistinct({ id: clans.id, name: clans.name })
     .from(clans)
     .innerJoin(events, eq(events.clanId, clans.id))
-    .where(and(eq(events.practice, false), labId != null ? ne(clans.id, labId) : undefined))
+    .where(and(eq(events.practice, false), notGoalsEvent(clans.id), labId != null ? ne(clans.id, labId) : undefined))
     .orderBy(clans.name);
+}
+
+/** How many clan boards there are, whatever the filters: the tab's count. */
+export async function clanBoardCount(): Promise<number> {
+  const labId = await labClanId();
+  // clan-scope: global -- platform staff, counting every clan's boards.
+  const [r] = await db.select({ n: count() }).from(events).where(and(eq(events.practice, false), notGoalsEvent(events.clanId), labId != null ? ne(events.clanId, labId) : undefined));
+  return r.n;
 }

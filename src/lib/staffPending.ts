@@ -132,7 +132,6 @@ export function pendingSummary(p: StaffPending): string {
  */
 export function staffBadges(p: StaffPending): Record<string, number> {
   return {
-    '/staff': p.nameDisputes,
     '/staff/clans': p.billing,
     '/staff/feedback': p.feedback,
     '/staff/reports': p.reports + p.promoReports,

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { requirePlatformApi, CAN_WRITE } from '@/lib/platformAccess';
+import { DECISION_KEY } from '@/lib/staffDecisions';
 import { dismissDecision, restoreDecisions } from '@/lib/staffDismissed';
 
 /**
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
   }
   const key = typeof body?.key === 'string' ? body.key : '';
   const size = typeof body?.size === 'number' && Number.isFinite(body.size) && body.size >= 0 ? Math.floor(body.size) : -1;
-  if (!/^[a-z-]{1,40}$/.test(key) || size < 0) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+  if (!DECISION_KEY.test(key) || size < 0) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
   await dismissDecision(key, size);
   return NextResponse.json({ ok: true });
 }

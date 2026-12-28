@@ -1,13 +1,14 @@
 import { foundViaLabel } from '@/lib/noticeRules';
 import { scrubErrorText } from '@/lib/errorFingerprint';
 import { operatorEmail } from '@/lib/staffSight';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 
 import { clanDetail, platformActions } from '@/lib/platformView';
 import { billingStatus, liveness } from '@/lib/clanBilling';
 import { CAN_DELETE_CLAN, requirePlatformPage } from '@/lib/platformAccess';
 import { hasPlatformRole } from '@/lib/clanRoles';
 import ClanLink from '@/components/ClanLink';
+import { goalsHostHref } from '@/lib/staffGoalBoards';
 import ClanEditor from './ClanEditor';
 import { renewingClanPlan } from '@/lib/clanPlanRenewal';
 import PlatformHiddenToggle from './PlatformHiddenToggle';
@@ -45,6 +46,9 @@ export default async function StaffClanPage({ params }: { params: Promise<{ id: 
   if (!detail) notFound();
 
   const { clan, staff, recentEvents, openErrors } = detail;
+  // A goals board's hidden host is not a clan: no plan, members or owner to manage. Its board is the page.
+  const goalsHref = await goalsHostHref(clan);
+  if (goalsHref) redirect(goalsHref); // clan-prefix: platform -- goals boards and /staff live on the apex
   const now = Date.now();
   const billing = billingStatus(clan, now);
   const live = liveness(clan, now);

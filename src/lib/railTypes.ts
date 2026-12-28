@@ -5,11 +5,15 @@
  */
 
 import type { SpriteName } from '@/components/ItemSlot';
+export type LineIcon = 'today' | 'inbox' | 'clans' | 'people' | 'money' | 'tools';
+
 export interface SidebarItem {
   href: string;
   label: string;
   /** Emoji fallback. Ignored when `sprite` is set. */
   icon: string;
+  /** A line icon drawn like the clan rows' (components/shell/RailGroups LINE_ICONS), over `icon`. */
+  line?: LineIcon;
   /** An OSRS item sprite standing for the page (see components/ItemSlot). */
   sprite?: SpriteName;
   /** A number badge (hidden at 0) or a short word — 'read-only', '0 of 8', 'unpaid'. */

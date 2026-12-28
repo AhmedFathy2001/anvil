@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import ClanLink from '@/components/ClanLink';
 import { Sprite } from '@/components/ItemSlot';
-import type { SidebarChild, SidebarGroup, SidebarItem } from '@/lib/railTypes';
+import type { LineIcon, SidebarChild, SidebarGroup, SidebarItem } from '@/lib/railTypes';
 
 /**
  * `here` is `path` or a page under it — by whole path segments, so Clan settings (/admin/clan) is not
@@ -35,6 +35,15 @@ export function rowClass(active: boolean, quiet = false): string {
         : 'text-text-muted hover:bg-brown-light hover:text-foreground'
   }`;
 }
+
+const LINE_ICONS: Record<LineIcon, string> = {
+  today: 'M8 2.2a5.8 5.8 0 100 11.6A5.8 5.8 0 008 2.2zM8 4.8V8l2.2 1.4',
+  inbox: 'M2.5 9l1.7-5.5h7.6L13.5 9v3.5a1 1 0 01-1 1h-9a1 1 0 01-1-1V9zM2.5 9h3l1 1.8h3l1-1.8h3',
+  clans: 'M3 13.5V3h2v1.8h2V3h2v1.8h2V3h2v10.5H3zM6.5 13.5v-3a1.5 1.5 0 013 0v3',
+  people: 'M8 3.1a2.4 2.4 0 100 4.8 2.4 2.4 0 000-4.8zM2.8 13.2c.5-2.5 2.6-3.8 5.2-3.8s4.7 1.3 5.2 3.8',
+  money: 'M8 2.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM8 5v6M9.8 6.1C9.4 5.7 8.8 5.5 8 5.5c-1 0-1.7.5-1.7 1.2 0 1.6 3.4.9 3.4 2.6 0 .7-.7 1.2-1.7 1.2-.8 0-1.4-.3-1.8-.8',
+  tools: 'M9.6 6.4a3 3 0 013.7-3.9l-1.8 1.8.4 1.4 1.4.4 1.2-1.2a3 3 0 01-4.1 3.2L5.6 13a1.5 1.5 0 01-2.2-2.2l6.2-4.4z',
+};
 
 /** A group's heading: small caps, the same voice in every group so the rail reads as one list. */
 export function RailHeading({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
@@ -98,6 +107,10 @@ export function RailItems({
               <span className={`grid h-[18px] w-[18px] shrink-0 place-items-center ${active ? '' : 'opacity-75 saturate-[.7]'}`}>
                 {item.sprite ? (
                   <Sprite name={item.sprite} className="h-auto max-h-[18px] w-auto max-w-[18px]" />
+                ) : item.line ? (
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <path d={LINE_ICONS[item.line]} />
+                  </svg>
                 ) : (
                   <span className="text-[13px] leading-none">{item.icon}</span>
                 )}
@@ -125,6 +138,7 @@ export function RailItems({
                   const on = childOn(here, kid);
                   return (
                     <li key={kid.href}>
+                      {kid.section && <div className="px-2.5 pb-0.5 pt-1.5 text-[10.5px] text-text-dim">{kid.section}</div>}
                       <ClanLink
                         prefetch={false}
                         href={kid.href}
