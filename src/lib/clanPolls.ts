@@ -4,13 +4,14 @@
 // Pure. The tables, Discord calls and the cron step live in lib/clanPollsDb.
 //
 // A poll's options are competitions: a skill or a boss (or several counted together), an efficiency race,
-// or one the clan has run before (a Boss Rush, an item hunt), which runs again as it was. When it closes, the top option (or the
+// a Boss Rush or item hunt set up for the poll, or one the clan has run before, which runs again as it was. When it closes, the top option (or the
 // top N, run one after another) becomes the next competition, set up from an earlier one. A poll
 // can also be the "winner's pick": the last competition's winner chooses the options, and the
 // result sets up the next one, round after round until staff pause it.
 
 import { BOSSES, EFFICIENCY_METRICS, SKILLS, weeklyMetricLabel, weeklyMetricParts } from './constants.ts';
 import { metricGroupOf } from './metricGroups.ts';
+import { runCountFromInput, runCountWords, runOfMetric, type RunCount } from './runCount.ts';
 import { checkWeeklyMetric } from './weeklyMetricInput.ts';
 
 /** The most options a poll takes. Anvil's own message and the site show any number up to this. */
@@ -19,16 +20,32 @@ export const MAX_NATIVE_OPTIONS = 10; // Discord's limit for a native poll
 export const MAX_QUESTION = 300; // Discord's limit
 export const MAX_ANSWER = 55; // Discord's limit
 export const MAX_POLL_HOURS = 24 * 14;
-export const MAX_LENGTH_DAYS = 28;
+export const MAX_LENGTH_DAYS = 90;
+export const MAX_LENGTH_HOURS = MAX_LENGTH_DAYS * 24;
 export const MAX_SERIES = 5;
+/** The same as lib/weeklyPrizes MAX_WEEKLY_PLACES, not imported: this file goes to the clan home. */
+export const MAX_PLACES = 10;
 export const MAX_POOL = 60;
 
 export type PollStatus = 'picking' | 'open' | 'closed' | 'tied' | 'done' | 'cancelled';
 export type PollKind = 'staff' | 'winners_pick';
 export type ResultMode = 'winner' | 'series';
 export type MakeMode = 'auto' | 'ask';
-/** 'run': one of the clan's own competitions, run again; its metric is that competition's id. */
-export type OptionType = 'skill' | 'boss' | 'efficiency' | 'run';
+/**
+ * 'run': one of the clan's own competitions, run again; its metric is that competition's id.
+ * 'hunt': a Boss Rush or item hunt set up for this poll; its metric only tells it from the others ("h1a2b").
+ */
+export type OptionType = 'skill' | 'boss' | 'efficiency' | 'run' | 'hunt';
+
+/** What one option does differently from the rest of the poll (PollSetup). */
+export interface OptionSetup {
+  /** How long it runs, when not as long as the others. */
+  hours?: number;
+  /** gp for each paid place, first place first. */
+  prizes?: number[];
+  /** A run boss counted in waves instead of kills (lib/runCount). */
+  runCount?: RunCount;
+}
 
 export interface PollOption {
   id: string;
@@ -37,10 +54,15 @@ export interface PollOption {
   metric: string;
   /** What staff called it. Without one, the ready-made set's name or the metrics' own (optionLabel). */
   name?: string;
-  /** 'run' only, written by the server (lib/clanPollsDb resolveOptions): the competition's name and picture. */
+  /** 'run' and 'hunt' only, written by the server (lib/clanPollsDb resolveOptions): the competition's name and picture. */
   label?: string;
   icon?: string | null;
-  /** 'run' only, set by the server: a treasurer or admin approved running it again with its prizes and fee. */
+  /** 'hunt' only, written by the server: what it counts and how it is won, in words. */
+  about?: string;
+  /** 'hunt' only: its rules (lib/itemHunt). As the form posts it on the way in; checked by the server before it is stored. */
+  hunt?: object;
+  setup?: OptionSetup;
+  /** Set by the server: a treasurer or admin approved its own prizes, bounties and (run again) fee. */
   money?: boolean;
 }
 
@@ -48,6 +70,7 @@ export function isMetric(type: unknown, metric: unknown): type is OptionType {
   if (typeof metric !== 'string') return false;
   if (type === 'skill' || type === 'boss') return checkWeeklyMetric(type, metric).ok;
   if (type === 'efficiency') return EFFICIENCY_METRICS.some((m) => m.key === metric);
+  if (type === 'hunt') return /^h[a-z0-9]{1,16}$/.test(metric);
   return type === 'run' && /^[1-9]\d{0,8}$/.test(metric);
 }
 
@@ -66,7 +89,7 @@ export function optionLabel(o: Pick<PollOption, 'type' | 'metric' | 'label' | 'n
   if (o.name) return o.name;
   const group = metricGroupOf(o.type, o.metric);
   if (group) return group.label;
-  if (o.type === 'run') return (o.label ?? 'An earlier competition').slice(0, MAX_ANSWER);
+  if (o.type === 'run' || o.type === 'hunt') return (o.label ?? (o.type === 'run' ? 'An earlier competition' : 'Item hunt')).slice(0, MAX_ANSWER);
   const full = weeklyMetricLabel(o.type, o.metric);
   if (full.length <= MAX_ANSWER) return full;
   const parts = weeklyMetricParts(o.type, o.metric);
@@ -78,7 +101,25 @@ export function optionLabel(o: Pick<PollOption, 'type' | 'metric' | 'label' | 'n
 }
 
 /** What an option counts, when its name doesn't already say: "Vardorvis, The Whisperer, Duke Sucellus, The Leviathan". */
-export function optionDetail(o: Pick<PollOption, 'type' | 'metric' | 'label' | 'name'>): string | null {
+export function optionDetail(o: Pick<PollOption, 'type' | 'metric' | 'label' | 'name' | 'about' | 'setup'>): string | null {
+  const run = runOfMetric(o.type, o.metric);
+  const extra = [
+    run && o.setup?.runCount ? runCountWords(run, o.setup.runCount) : null,
+    o.setup?.hours ? `Runs ${lengthWords(o.setup.hours)}` : null,
+  ].filter(Boolean);
+  return [counts(o), ...extra].filter(Boolean).join('. ') || null;
+}
+
+/** "7 days", "36 hours", "2 days and 12 hours". */
+export function lengthWords(hours: number): string {
+  const h = Math.max(1, Math.round(hours));
+  const n = (v: number, unit: string) => `${v} ${unit}${v === 1 ? '' : 's'}`;
+  if (h < 48 && h % 24 !== 0) return n(h, 'hour');
+  return h % 24 === 0 ? n(h / 24, 'day') : `${n(Math.floor(h / 24), 'day')} and ${n(h % 24, 'hour')}`;
+}
+
+function counts(o: Pick<PollOption, 'type' | 'metric' | 'label' | 'name' | 'about'>): string | null {
+  if (o.type === 'hunt') return o.about ?? null;
   if (o.type === 'run') return o.name && o.label && o.name !== o.label ? o.label : null;
   if (o.type === 'efficiency') return o.name ? weeklyMetricLabel(o.type, o.metric) : null;
   const parts = weeklyMetricParts(o.type, o.metric);
@@ -89,6 +130,25 @@ export const optionKey = (o: Pick<PollOption, 'type' | 'metric'>) => `${o.type}:
 
 /** The same several stats in another order are the same option. */
 const sameKey = (o: Pick<PollOption, 'type' | 'metric'>) => `${o.type}:${o.metric.split(',').sort().join(',')}`;
+
+const whole = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= lo ? Math.min(hi, Math.round(v)) : null);
+
+/** gp per place as typed: every place an amount, or no prizes. */
+export function cleanPlaces(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const places = raw.slice(0, MAX_PLACES).map((gp) => whole(gp, 1, 100_000_000_000));
+  return places.every((gp): gp is number => gp !== null) ? places : [];
+}
+
+function cleanSetup(raw: unknown, type: OptionType, metric: string): OptionSetup | null {
+  // One run again keeps its own prizes and settings; the poll only says when and for how long.
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const hours = whole(r.hours, 1, MAX_LENGTH_HOURS);
+  const prizes = type === 'run' ? [] : cleanPlaces(r.prizes);
+  const counted = runCountFromInput(runOfMetric(type, metric), r.runCount);
+  const out: OptionSetup = { ...(hours ? { hours } : {}), ...(prizes.length ? { prizes } : {}), ...(counted.ok && counted.value ? { runCount: counted.value } : {}) };
+  return Object.keys(out).length ? out : null;
+}
 
 /** Clean a list of {type, metric}: known metrics only, no repeats, at most MAX_OPTIONS. Ids are 1..n in order. */
 /** `stored`: read back from our own row, so `money` is kept. From a request it is always dropped. */
@@ -107,15 +167,19 @@ export function cleanOptions(raw: unknown, max: number = MAX_OPTIONS, stored = f
     const key = sameKey({ type, metric: metric as string });
     if (seen.has(key)) continue;
     seen.add(key);
-    const { label, icon } = r as { label?: unknown; icon?: unknown };
+    const { label, icon, about, hunt } = r as { label?: unknown; icon?: unknown; about?: unknown; hunt?: unknown };
+    if (type === 'hunt' && (!hunt || typeof hunt !== 'object')) continue;
+    const setup = cleanSetup((r as { setup?: unknown }).setup, type, metric as string);
     const name = cleanOptionName((r as { name?: unknown }).name);
     out.push({
       id: String(out.length + 1),
       type,
       metric: metric as string,
       ...(name ? { name } : {}),
-      ...(type === 'run' && typeof label === 'string' ? { label: label.slice(0, MAX_ANSWER), icon: typeof icon === 'string' ? icon : null } : {}),
-      ...(stored && type === 'run' && (r as { money?: unknown }).money === true ? { money: true } : {}),
+      ...((type === 'run' || type === 'hunt') && typeof label === 'string' ? { label: label.slice(0, MAX_ANSWER), icon: typeof icon === 'string' ? icon : null } : {}),
+      ...(type === 'hunt' ? { hunt: hunt as object, ...(typeof about === 'string' ? { about: about.slice(0, 200) } : {}) } : {}),
+      ...(setup ? { setup } : {}),
+      ...(stored && (r as { money?: unknown }).money === true ? { money: true } : {}),
     });
     if (out.length >= max) break;
   }
@@ -179,13 +243,67 @@ export function decide(counts: Map<string, number>, options: PollOption[], take:
   return { kind: 'chosen', ids: [...above, ...level] };
 }
 
-/** Start and end of each competition a result makes: one after another, `lengthDays` each. */
-export function scheduleWindows(startMs: number, lengthDays: number, n: number): { startDate: string; endDate: string }[] {
-  const len = Math.max(1, Math.min(MAX_LENGTH_DAYS, Math.round(lengthDays))) * 86_400_000;
-  return Array.from({ length: n }, (_, i) => ({
-    startDate: new Date(startMs + i * len).toISOString(),
-    endDate: new Date(startMs + (i + 1) * len).toISOString(),
-  }));
+/** Start and end of each competition a result makes: one after another, each as many hours as its own number. */
+export function scheduleWindows(startMs: number, hours: number[]): { startDate: string; endDate: string }[] {
+  let at = startMs;
+  return hours.map((h) => {
+    const startDate = new Date(at).toISOString();
+    at += Math.max(1, Math.min(MAX_LENGTH_HOURS, Math.round(h))) * 3_600_000;
+    return { startDate, endDate: new Date(at).toISOString() };
+  });
+}
+
+// ── How what wins is set up ─────────────────────────────────────────────────────────────────────
+
+/** What the event form asks about any competition, asked once for whichever option wins. An option's own `setup` goes before it. */
+export interface PollSetup {
+  hours: number;
+  /** gp for each paid place, first place first. Empty: none. */
+  prizes: number[];
+  includeGuests: boolean;
+  /** Members enter themselves instead of the whole roster being entered. */
+  signup: boolean;
+  /** gp each, with `signup` only. */
+  entryFee: number | null;
+  feesToPrizes: boolean;
+  feeGatesPrize: boolean;
+  countsOn: string;
+  prizeCurrency: 'gp' | 'hcw';
+  pingRoleId: string | null;
+  pingOnStart: boolean;
+  pingOnEnd: boolean;
+}
+
+export const DEFAULT_SETUP: PollSetup = { hours: 168, prizes: [], includeGuests: false, signup: false, entryFee: null, feesToPrizes: true, feeGatesPrize: true, countsOn: 'main', prizeCurrency: 'gp', pingRoleId: null, pingOnStart: false, pingOnEnd: false };
+
+export function cleanPollSetup(raw: unknown): PollSetup {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const signup = r.signup === true;
+  const role = typeof r.pingRoleId === 'string' && /^\d{5,25}$/.test(r.pingRoleId) ? r.pingRoleId : null;
+  return {
+    hours: whole(r.hours, 1, MAX_LENGTH_HOURS) ?? DEFAULT_SETUP.hours,
+    prizes: cleanPlaces(r.prizes),
+    // Everyone who enters does it themselves, so there is nobody to sweep in.
+    includeGuests: !signup && r.includeGuests === true,
+    signup,
+    entryFee: signup ? whole(r.entryFee, 1, 100_000_000_000) : null,
+    feesToPrizes: r.feesToPrizes !== false,
+    feeGatesPrize: r.feeGatesPrize !== false,
+    countsOn: typeof r.countsOn === 'string' && r.countsOn ? r.countsOn : DEFAULT_SETUP.countsOn,
+    prizeCurrency: r.prizeCurrency === 'hcw' ? 'hcw' : 'gp',
+    pingRoleId: role,
+    pingOnStart: !!role && r.pingOnStart === true,
+    pingOnEnd: !!role && r.pingOnEnd === true,
+  };
+}
+
+/** Null for a poll from before this, and the winner's pick: those copy an earlier competition. */
+export function parsePollSetup(raw: string | null | undefined): PollSetup | null {
+  try {
+    return raw ? cleanPollSetup(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The next whole hour after `now`: where a result with no start time set begins. */

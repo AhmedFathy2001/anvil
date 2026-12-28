@@ -1,0 +1,121 @@
+'use client';
+
+import { useState } from 'react';
+
+import Checkbox from '@/components/Checkbox';
+import Input from '@/components/Input';
+import NumberInput from '@/components/NumberInput';
+import Select from '@/components/Select';
+import { CountsOnChoice, PrizeCurrencyChoice } from '@/components/weekly/CompetitionGameFields';
+import { CompetitionPingFields } from '@/components/weekly/CompetitionPingFields';
+import { HuntPrizesField } from '@/components/weekly/HuntFields';
+import { formatGp, parseGpInput } from '@/lib/adminEventsFormat';
+import { MAX_LENGTH_DAYS, MAX_LENGTH_HOURS, type PollSetup } from '@/lib/clanPolls';
+import { countsHardcore } from '@/lib/competitionGame';
+
+/** How long something runs: a number of days or of hours. */
+export function LengthField({ hours, onChange, label }: { hours: number; onChange: (hours: number) => void; label: string }) {
+  const [unit, setUnit] = useState<'days' | 'hours'>(hours % 24 === 0 ? 'days' : 'hours');
+  // Settings filled in from an earlier competition may not be whole days.
+  const shown = unit === 'days' && hours % 24 === 0 ? 'days' : 'hours';
+  return (
+    <div className="flex items-center gap-2">
+      <NumberInput
+        value={shown === 'days' ? hours / 24 : hours}
+        onChange={(n) => onChange(shown === 'days' ? n * 24 : n)}
+        min={1}
+        max={shown === 'days' ? MAX_LENGTH_DAYS : MAX_LENGTH_HOURS}
+        fallback={shown === 'days' ? 7 : 24}
+        className="w-20"
+        aria-label={label}
+      />
+      <div className="w-28">
+        <Select
+          value={shown}
+          onChange={(v) => {
+            const next = v === 'hours' ? 'hours' : 'days';
+            setUnit(next);
+            if (next === 'days') onChange(Math.min(MAX_LENGTH_DAYS, Math.max(1, Math.round(hours / 24))) * 24);
+          }}
+          ariaLabel={`${label}: days or hours`}
+          options={[
+            { value: 'days', label: 'days' },
+            { value: 'hours', label: 'hours' },
+          ]}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** The event the winner becomes: what the event form asks about any competition, asked once for all the options. */
+export default function PollSetupFields({ value, onChange, money, pots }: { value: PollSetup; onChange: (v: PollSetup) => void; money: boolean; pots: { hcwCoffer: boolean; mainAvailable: number; hcwAvailable: number } }) {
+  const set = (p: Partial<PollSetup>) => onChange({ ...value, ...p });
+  const [more, setMore] = useState(false);
+  const [fee, setFee] = useState<string | null>(null);
+  return (
+    <div className="space-y-4">
+      {money ? (
+        <HuntPrizesField places={value.prizes} onChange={(prizes) => set({ prizes })} />
+      ) : (
+        <p className="text-[13px] text-text-muted">Prizes and entry fees are for a treasurer or admin to set. They can add them to the event once it’s set up.</p>
+      )}
+      <div>
+        <span className="mb-1 block text-xs text-text-muted">Who takes part</span>
+        <Select
+          value={value.signup ? 'signup' : 'all'}
+          onChange={(v) => {
+            set(v === 'signup' ? { signup: true, includeGuests: false } : { signup: false, entryFee: null });
+            setFee(null);
+          }}
+          ariaLabel="Who takes part"
+          options={[
+            { value: 'all', label: 'All members, entered automatically' },
+            { value: 'signup', label: 'People sign up, with an optional entry fee' },
+          ]}
+        />
+      </div>
+      {value.signup && money && (
+        <div className="space-y-2">
+          <label className="block max-w-xs">
+            <span className="mb-1 block text-xs text-text-muted">Entry fee (empty: free)</span>
+            <Input
+              value={fee ?? (value.entryFee ? formatGp(value.entryFee) : '')}
+              onChange={(e) => {
+                setFee(e.target.value);
+                set({ entryFee: parseGpInput(e.target.value) || null });
+              }}
+              placeholder="500k, 2m"
+            />
+          </label>
+          {!!fee?.trim() && !value.entryFee && <p className="text-[13px] text-amber-300">Write an amount like 500k or 2m, or leave it empty.</p>}
+          {!!value.entryFee && (
+            <>
+              <Checkbox checked={value.feesToPrizes} onChange={(feesToPrizes) => set({ feesToPrizes })} label="Add the entry fees to the prizes" description="With no prizes set, first place takes the fees." />
+              <Checkbox checked={value.feeGatesPrize} onChange={(feeGatesPrize) => set({ feeGatesPrize })} label="Hold the prizes while a winner still owes their fee" />
+            </>
+          )}
+        </div>
+      )}
+      {!value.signup && <Checkbox checked={value.includeGuests} onChange={(includeGuests) => set({ includeGuests })} label="Guests take part too" />}
+      <button type="button" aria-expanded={more} onClick={() => setMore(!more)} className="min-h-11 text-sm text-gold hover:text-gold-light">
+        {more ? 'Hide game and Discord ping' : 'Which game counts, and a Discord ping'}
+      </button>
+      {more && (
+        <div className="space-y-4">
+          <div>
+            <span className="mb-1 block text-xs text-text-muted">Which game counts</span>
+            <CountsOnChoice value={value.countsOn} onChange={(countsOn) => set({ countsOn })} type="hunt" />
+          </div>
+          {pots.hcwCoffer && countsHardcore(value.countsOn) && (
+            <PrizeCurrencyChoice value={value.prizeCurrency} onChange={(prizeCurrency) => set({ prizeCurrency })} mainAvailable={pots.mainAvailable} hcwAvailable={pots.hcwAvailable} />
+          )}
+          <CompetitionPingFields
+            value={{ roleId: value.pingRoleId ?? '', onStart: value.pingOnStart, onEnd: value.pingOnEnd }}
+            onChange={(p) => set({ pingRoleId: p.roleId || null, pingOnStart: p.onStart, pingOnEnd: p.onEnd })}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

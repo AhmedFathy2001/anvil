@@ -7847,6 +7847,8 @@ export const clanPolls = pgTable('clan_polls', {
   lengthDays: integer('length_days').notNull().default(7),
   templateCompetitionId: integer('template_competition_id').references(() => weeklyCompetitions.id, { onDelete: 'set null' }),
   rosterOnly: boolean('roster_only').notNull().default(true),
+  // How what wins is set up (lib/clanPolls PollSetup, JSON). Null: copied from an earlier competition.
+  setup: text('setup'),
   // Whether the result may copy prizes and entry fees: only when a treasurer or admin set it up.
   copyMoney: boolean('copy_money').notNull().default(false),
   sourceCompetitionId: integer('source_competition_id').references(() => weeklyCompetitions.id, { onDelete: 'set null' }),

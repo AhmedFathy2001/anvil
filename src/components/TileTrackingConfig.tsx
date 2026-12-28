@@ -213,9 +213,9 @@ const trialSuggestionHint = (activity: string): string | null => {
 // Boss names come from the boss-KC picker's BOSSES constant (like the timed list), fixed up
 // where the hiscores label differs from the name loot is actually reported under.
 const SOURCE_LABEL_FIXES: Record<string, string | null> = {
-  'CoX: CM': null,          // the chest reports the plain raid name regardless of mode
-  'ToB: HM': null,
-  'ToA: Expert': null,
+  'Chambers of Xeric Challenge Mode': null,          // the chest reports the plain raid name regardless of mode
+  'Theatre of Blood: Hard Mode': null,
+  'Tombs of Amascut: Expert Mode': null,
   'The Fractured Archive': 'Fractured Archive', // RuneLite's chest event name, no article
   'Sol Heredit': null,      // colosseum loot is the chest → "Fortis Colosseum"
   'Lunar Chests': 'Lunar Chest',          // RuneLite's event name is singular
@@ -2862,7 +2862,7 @@ function TileTrackingEditor({
               A kill of <span className="text-foreground/70">any</span> listed monster counts. Add every variant you
               want — e.g. <span className="text-foreground/70">The Nightmare</span> +{' '}
               <span className="text-foreground/70">Phosani&rsquo;s Nightmare</span>, or{' '}
-              <span className="text-foreground/70">Chambers of Xeric</span> + <span className="text-foreground/70">CoX: CM</span>.
+              <span className="text-foreground/70">Chambers of Xeric</span> + <span className="text-foreground/70">Chambers of Xeric Challenge Mode</span>.
               Monsters off the hiscores (chickens, cows, slayer mobs) work too.
             </p>
 

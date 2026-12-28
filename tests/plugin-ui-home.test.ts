@@ -657,7 +657,7 @@ test('a road (Shortcuts and skulls): step of steps, the one tile that counts, th
 
 test('an open clan vote takes the place of "nothing live", and each option is a press', () => {
   const opt = (id: string, label: string, votes: number) => ({ id, type: 'boss', metric: 'vorkath', label, detail: null, icon: null, art: [], votes });
-  const poll = { id: 3, kind: 'vote', status: 'open', question: 'Next?', options: [opt('1', 'DT2 bosses', 4), opt('2', 'Vorkath', 1)], multi: false, closesAt: '2026-10-27T12:00:00Z', pickBy: null, maxPicks: 1, voters: 5, mine: ['2'], result: {}, onDiscord: true, oneVote: true, createdAt: '', lengthDays: 7 };
+  const poll = { id: 3, kind: 'vote', status: 'open', question: 'Next?', options: [opt('1', 'DT2 bosses', 4), opt('2', 'Vorkath', 1)], multi: false, closesAt: '2026-10-27T12:00:00Z', pickBy: null, maxPicks: 1, voters: 5, mine: ['2'], result: {}, onDiscord: true, oneVote: true, createdAt: '', runs: '7 days' };
   const idle: HomeConfig = { clanName: 'The AFK Spot', activeClan: { slug: 'afk' }, panel: { tiles: [], activeNow: [], scheduled: [], weeklies: [] } };
   assert.ok(texts(homeUi(base(idle, { live: false }))).includes('Nothing live right now'));
   const ui = homeUi(base(idle, { live: false, polls: { polls: [poll], canVote: true } }));
@@ -667,8 +667,14 @@ test('an open clan vote takes the place of "nothing live", and each option is a 
   assert.deepEqual(acts, [{ poll: '3', option: '1', clan: 'afk' }, { poll: '3', option: '2', clan: 'afk' }]);
   const outsider = homeUi(base(idle, { live: false, polls: { polls: [poll], canVote: false } }));
   assert.ok(!JSON.stringify(outsider).includes('poll-vote'));
-  // A long poll folds, and nothing on it is lost.
+  // A long poll scrolls inside its card, the most voted first, and nothing on it is lost.
   const long = homeUi(base(idle, { live: false, polls: { polls: [{ ...poll, options: Array.from({ length: 30 }, (_, i) => opt(String(i + 1), `Boss ${i + 1}`, i)) }], canVote: true } }));
   assert.equal(JSON.stringify(long).split('"poll-vote"').length - 1, 30);
-  assert.ok(texts(long).includes('24 more options'));
+  const list = walk(long).find((n) => n.t === 'filter') as { h?: number; box?: boolean } | undefined;
+  assert.ok(list?.h && !list.box, 'scrolls, with no search box');
+  assert.ok(texts(long).includes('30 options, 5 voted'));
+  assert.equal(texts(long).find((t) => /^Boss /.test(t)), 'Boss 30');
+  // A picture arriving late must not make its row taller than the card was measured for.
+  const pics = [...walk(ui), ...walk(long)].filter((n) => n.t === 'icon' && n.boss) as { w?: number; h?: number }[];
+  assert.ok(pics.length === 32 && pics.every((n) => n.w && n.h));
 });

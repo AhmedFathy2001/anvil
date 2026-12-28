@@ -105,3 +105,28 @@ export function composeBrief(items: BriefItem[], f: BriefFacts): BriefLine[] {
   if (b) out.push({ tone: 'info', text: b });
   return out;
 }
+
+/** "in 2d 19h", for something days away. */
+function until(ms: number): string {
+  const min = Math.max(1, Math.floor(ms / 60_000));
+  if (min < 60) return `${min}m`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h}h`;
+  return `${Math.floor(h / 24)}d${h % 24 ? ` ${h % 24}h` : ''}`;
+}
+
+/**
+ * The line about a clan vote the player can still make: the soonest to close they haven't voted in.
+ * Said at every login until they vote or it closes, so nobody who voted hears it again.
+ */
+export function pollBriefLine(polls: { question: string; closesAt: string | null; mine: string[] }[], now: number): BriefLine | null {
+  const open = polls.filter((p) => p.mine.length === 0 && p.closesAt && Date.parse(p.closesAt) > now);
+  const p = open[0];
+  if (!p) return null;
+  const more = open.length > 1 ? ` (and ${open.length - 1} more)` : '';
+  const tail = `${more} Closes in ${until(Date.parse(p.closesAt!) - now)}. Vote in the Anvil panel’s Clan tab.`;
+  const head = 'Clan vote: ';
+  const room = MAX_LINE - head.length - tail.length;
+  const q = p.question.trim().length > room ? `${p.question.trim().slice(0, room - 1).trimEnd()}…` : p.question.trim();
+  return { tone: 'warn', text: `${head}${q}${/[?!.…]$/.test(q) ? '' : '.'}${tail}` };
+}

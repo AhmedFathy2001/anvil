@@ -8,7 +8,7 @@ import { verifyAdminOrModerator, verifyFeeCollector } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { BOSSES, EFFICIENCY_METRICS, RAIDS_ANY_MODE, SKILLS, bossMetricLabel, skillMetricLabel } from '@/lib/constants';
 import {
-  MAX_LENGTH_DAYS,
+  cleanPollSetup,
   MAX_POLL_HOURS,
   MAX_QUESTION,
   MAX_SERIES,
@@ -16,8 +16,10 @@ import {
   WINNERS_PICK_KEY,
   MAX_OPTIONS,
 } from '@/lib/clanPolls';
-import { createPoll, maxOptionsFor, parsePickers, parseResult, pollView, POLLS_STAFF_CHANNEL_KEY, openPollTypes, resolveOptions, runChoices } from '@/lib/clanPollsDb';
+import { checkHuntOptions, createPoll, maxOptionsFor, parsePickers, parseResult, pollView, POLLS_STAFF_CHANNEL_KEY, openPollTypes, resolveOptions, runChoices, setupFrom } from '@/lib/clanPollsDb';
 import { listBotChannels } from '@/lib/discord-broadcast';
+import { HCW_COFFER_SETTING_KEY } from '@/lib/competitionGame';
+import { getCofferBalance } from '@/lib/coffer';
 import { getSetting } from '@/lib/settings';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 
@@ -32,20 +34,23 @@ import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 export async function GET() {
   if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const clan = await requireClan();
-  const [rows, channels, cfgRaw, staffChannel, comps, runs, types, maxInDiscord] = await Promise.all([
+  const [rows, channels, cfgRaw, staffChannel, comps, runs, types, maxInDiscord, hcw, mainPot, hcwPot] = await Promise.all([
     db.select().from(clanPolls).where(eq(clanPolls.clanId, clan.id)).orderBy(desc(clanPolls.id)).limit(25),
     listBotChannels(clan.id).catch(() => ({ enabled: false, channels: [] })),
     getSetting(clan.id, WINNERS_PICK_KEY),
     getSetting(clan.id, POLLS_STAFF_CHANNEL_KEY),
     db
-      .select({ id: weeklyCompetitions.id, title: weeklyCompetitions.title, type: weeklyCompetitions.type, startDate: weeklyCompetitions.startDate })
+      .select()
       .from(weeklyCompetitions)
-      .where(and(eq(weeklyCompetitions.clanId, clan.id), inArray(weeklyCompetitions.type, ['skill', 'boss'])))
+      .where(eq(weeklyCompetitions.clanId, clan.id))
       .orderBy(desc(weeklyCompetitions.id))
       .limit(30),
     runChoices(clan.id),
     openPollTypes(clan.id),
     maxOptionsFor(clan.id, 'any'),
+    getSetting(clan.id, HCW_COFFER_SETTING_KEY),
+    getCofferBalance(clan.id, 'gp'),
+    getCofferBalance(clan.id, 'hcw'),
   ]);
   const madeIds = [...new Set(rows.flatMap((r) => parseResult(r.result).made ?? []))];
   const made = madeIds.length
@@ -61,7 +66,6 @@ export async function GET() {
       resultMode: r.resultMode,
       topN: r.topN,
       startAt: r.startAt,
-      lengthDays: r.lengthDays,
       pickers: parsePickers(r.pickers).length,
       channelId: r.channelId,
       made: made.filter((c) => parseResult(r.result).made?.includes(c.id)),
@@ -73,7 +77,11 @@ export async function GET() {
     staffChannel,
     botReady: channels.enabled,
     channels: channels.channels,
-    competitions: comps,
+    competitions: comps.map((c) => ({ id: c.id, title: c.title, type: c.type, setup: setupFrom(c) })),
+    /** What an option may be here: 'rush' and 'hunt' too, set up in the poll. */
+    types: [...types],
+    money: !!(await verifyFeeCollector()),
+    pots: { hcwCoffer: hcw === '1', mainAvailable: mainPot.available, hcwAvailable: hcwPot.available },
     runs,
     maxOptions: MAX_OPTIONS,
     maxInDiscord,
@@ -102,7 +110,9 @@ export async function POST(request: Request) {
   if (!question) return NextResponse.json({ error: 'Ask a question.' }, { status: 400 });
   // Prizes and fees spend the coffer: only a treasurer's or admin's poll carries them.
   const copyMoney = !!(await verifyFeeCollector());
-  const options = await resolveOptions(clan.id, b.options, undefined, () => copyMoney);
+  const checked = checkHuntOptions(b.options, copyMoney);
+  if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
+  const options = await resolveOptions(clan.id, checked.options, undefined, () => copyMoney);
   if (options.length < 2) return NextResponse.json({ error: 'Give it at least two options.' }, { status: 400 });
   const hours = Number(b.hours);
   if (!Number.isFinite(hours) || hours < 1 || hours > MAX_POLL_HOURS) return NextResponse.json({ error: `A poll runs 1 to ${MAX_POLL_HOURS} hours.` }, { status: 400 });
@@ -117,16 +127,13 @@ export async function POST(request: Request) {
   if (options.length > most) {
     return NextResponse.json({ error: `Your clan’s own bot posts Discord’s built-in poll, which takes ${most} options at most. Remove some, or run this one on the site only.` }, { status: 400 });
   }
-  let templateCompetitionId: number | null = null;
-  if (Number.isInteger(b.templateCompetitionId)) {
-    const t = await db.query.weeklyCompetitions.findFirst({ where: and(eq(weeklyCompetitions.id, b.templateCompetitionId), eq(weeklyCompetitions.clanId, clan.id)) });
-    if (!t) return NextResponse.json({ error: 'That competition isn’t this clan’s.' }, { status: 400 });
-    templateCompetitionId = t.id;
-  }
   const resultMode = b.resultMode === 'series' ? 'series' : 'winner';
   const topN = Math.max(2, Math.min(MAX_SERIES, Math.round(Number(b.topN) || 2), options.length));
   const startAt = typeof b.startAt === 'string' && Number.isFinite(Date.parse(b.startAt)) ? new Date(b.startAt).toISOString() : null;
-  const lengthDays = Math.max(1, Math.min(MAX_LENGTH_DAYS, Math.round(Number(b.lengthDays) || 7)));
+  const setup = cleanPollSetup(b.setup);
+  if (!copyMoney && (setup.prizes.length > 0 || setup.entryFee)) {
+    return NextResponse.json({ error: 'Only a treasurer or admin can set prizes or an entry fee. Take them off, or ask one of them to start the poll.' }, { status: 403 });
+  }
 
   const poll = await createPoll({
     clanId: clan.id,
@@ -139,8 +146,9 @@ export async function POST(request: Request) {
     topN,
     make: b.make === 'ask' ? 'ask' : 'auto',
     startAt,
-    lengthDays,
-    templateCompetitionId,
+    setup,
+    lengthDays: Math.max(1, Math.ceil(setup.hours / 24)),
+    templateCompetitionId: null,
     rosterOnly: b.rosterOnly !== false,
     copyMoney,
     createdById: user.userId,

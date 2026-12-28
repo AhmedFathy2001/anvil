@@ -462,8 +462,9 @@ function clanEventRow(d: HomeData, ce: ClanEventView): Node {
   return openRow(text(clip(ce.title, 24), '#e6e6e6'), undefined, [when, ...(who ? [muted(clip(who, 34))] : []), ...(cta ? [cta] : [])], home(`clan-event:${ce.id}`), ce.title);
 }
 
-/** Options a poll shows before the rest fold away. */
+/** A poll with more options than this scrolls inside its card, cut mid-row so it shows there is more. */
 const POLL_ROWS = 6;
+const POLL_HEIGHT = 258;
 
 /** An open clan poll: each option with its votes, pressed to vote for it. */
 function pollCard(d: HomeData, p: PollView, canVote: boolean): Node {
@@ -471,29 +472,29 @@ function pollCard(d: HomeData, p: PollView, canVote: boolean): Node {
   const rowOf = (o: PollView['options'][number]): Node => {
     const mine = p.mine.includes(o.id);
     const first = o.metric.split(',')[0].trim();
-    const pic = o.type === 'skill' ? icon({ skill: first, w: 14, h: 14 }) : o.type === 'boss' ? icon({ boss: first, w: 16, h: 16 }) : undefined;
+    const pic = o.type === 'skill' ? icon({ skill: first, w: 18, h: 16 }) : o.type === 'boss' ? icon({ boss: first, w: 18, h: 16 }) : undefined;
     const press: Action | undefined = canVote ? { a: 'post', act: 'poll-vote', args: { poll: String(p.id), option: o.id, clan: d.cfg.activeClan?.slug ?? '' } } : undefined;
     const tip = [o.detail, canVote ? (mine ? 'Your vote. Press to take it back' : 'Press to vote for this') : null].filter(Boolean).join('. ');
     return col(
       [
-        row(text(clip(o.label, 24), mine ? GOLD : '#e6e6e6', { icon: pic }), undefined, text(`${mine ? '\u2713 ' : ''}${count(o.votes)}`, mine ? GOLD : SOFT)),
+        // The picture in a box of its own size: one arriving late inside the text made each row taller,
+        // and the card, already measured, cut its last options off.
+        row(pic, text(clip(o.label, 24), mine ? GOLD : '#e6e6e6'), text(`${mine ? '\u2713 ' : ''}${count(o.votes)}`, mine ? GOLD : SOFT)),
         { t: 'bar', pct: Math.round((o.votes / top) * 100), color: mine ? GOLD : '#8a6a1e', h: 3 },
       ],
       { gap: 3, bg: 'raised', inset: 6, ...(mine ? { edge: GOLD } : {}), ...(press ? { on: press } : {}), ...(tip ? { tip } : {}) },
     );
   };
-  // Cut to the most voted, and the caller's own; a short poll keeps the order it was written in.
-  const ranked = p.options.length > POLL_ROWS + 1 ? [...p.options].sort((a, b) => Number(p.mine.includes(b.id)) - Number(p.mine.includes(a.id)) || b.votes - a.votes) : p.options;
-  const shown = p.options.length > POLL_ROWS + 1 ? ranked.slice(0, POLL_ROWS) : ranked;
-  const rest = ranked.slice(shown.length);
+  // Most voted first once it scrolls; a short poll keeps the order it was written in.
+  const long = p.options.length > POLL_ROWS;
+  const rows = (long ? [...p.options].sort((a, b) => b.votes - a.votes) : p.options).map(rowOf);
   const how = !canVote ? 'Clan members signed in to Anvil can vote.' : p.multi ? 'Press as many as you like.' : null;
   return section(
     [
-      row(text('Clan vote', GOLD, { font: 'bold' }), undefined, muted(p.voters > 0 ? `${count(p.voters)} voted` : 'No votes yet')),
+      row(text('Clan vote', GOLD, { font: 'bold' }), undefined, muted(`${long ? `${p.options.length} options, ` : ''}${p.voters > 0 ? `${count(p.voters)} voted` : 'no votes yet'}`)),
       text(clip(p.question, 120), 'white', { wrap: CARD_W }),
       clock(p.closesAt, 'Closes in ', 'Closing now', d.now),
-      ...shown.map(rowOf),
-      ...(rest.length ? [{ t: 'fold', head: small(`${rest.length} more options`, GOLD), c: col(rest.map(rowOf), { gap: 6 }), chev: true } as Node] : []),
+      ...(long ? [{ t: 'filter', h: POLL_HEIGHT, c: [{ t: 'grid', cols: 1, vgap: 6, c: rows }] } as Node] : rows),
       ...(how ? [muted(how, { wrap: CARD_W })] : []),
     ],
     { edge: GOLD },

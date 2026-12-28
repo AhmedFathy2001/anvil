@@ -27,10 +27,11 @@ import {
   taperBounty,
 } from '@/lib/itemHunt';
 import NumberInput from '@/components/NumberInput';
+import { METRIC_GROUPS } from '@/lib/metricGroups';
 import { PET_GROUPS } from '@/lib/petGroups';
 import { itemIconUrl } from '@/lib/tileIcons';
 import { MAX_WEEKLY_PLACES } from '@/lib/weeklyPrizes';
-import { ANY_BOSS, MAX_RUSH_POINTS, MAX_RUSH_TARGETS, MAX_SYNERGY, RUSH_RAID_TARGETS, type RushRules, isAnyBoss, rarityWords } from '@/lib/bossRushRules';
+import { ANY_BOSS, MAX_RUSH_POINTS, MAX_RUSH_TARGETS, MAX_SYNERGY, RUSH_KINDS, RUSH_RAID_TARGETS, rushKindOf, type RushRules, isAnyBoss, rarityWords } from '@/lib/bossRushRules';
 import { LOOT_ITEMS_PLUGIN, lootItemsPending } from '@/lib/pluginFeatureGate';
 
 /**
@@ -328,6 +329,10 @@ export default function HuntFields({
 
   const shown = query.trim().length >= 2 ? results : null;
   const rowCount = value.items.length;
+  // A rush lists every unique of its bosses, dozens for raids: one line each, opened for its sources.
+  const [openRows, setOpenRows] = useState<number[]>([]);
+  const [showDrops, setShowDrops] = useState(false);
+  const dropsFolded = rush && !showDrops && rowCount > 0 && unpriced === rowCount && rushKindOf(value.rush) !== 'points';
 
   return (
     <div className="space-y-4">
@@ -520,20 +525,51 @@ export default function HuntFields({
             ? 'Each boss you pick fills this with its collection log uniques. Give each drop its points, remove what should not score, or search to add more. A drop left at 0 is listed and scores nothing.'
             : <>Items and pets go in one list. &ldquo;Add a pet group&rdquo; drops in every pet of a group as rows you can then trim. Up to {MAX_HUNT_ITEMS} items; pets do not count toward that.</>}
         </p>
-        {rush && unpriced > 0 && <p className="mt-1.5 text-xs text-amber-300">{unpriced} {unpriced === 1 ? 'drop has' : 'drops have'} no points yet.</p>}
+        {rush && !dropsFolded && unpriced > 0 && <p className="mt-1.5 text-xs text-amber-300">{unpriced} {unpriced === 1 ? 'drop has' : 'drops have'} no points yet.</p>}
 
-        {value.items.length > 0 && (
-          <ul className="mt-3 space-y-2.5">
+        {dropsFolded && (
+          <button type="button" onClick={() => setShowDrops(true)} className="mt-1 min-h-11 text-sm text-gold hover:text-gold-light">
+            Give drops points too ({rowCount} listed, none score)
+          </button>
+        )}
+        {value.items.length > 0 && !dropsFolded && (
+          <ul className={`mt-3 ${rush ? 'space-y-1.5' : 'space-y-2.5'}`}>
             {value.items.map((it) => {
               const extra = it.sources.filter((s) => !it.known.some((k) => k.toLowerCase() === s.toLowerCase()));
               const unchosen = !it.pet && !it.anySource && it.sources.length === 0;
               const rate = rateWords(it, rates[it.id]);
+              if (rush && !unchosen && !openRows.includes(it.id)) {
+                return (
+                  <li id={`hunt-row-${it.id}`} key={it.id} className="flex flex-wrap items-center gap-x-2.5 rounded-lg border border-card-border bg-brown-dark/30 px-3 py-1">
+                    <ThingIcon src={itemIconUrl(it.id)} alt="" size={24} />
+                    <span className="min-w-28 flex-1 text-sm font-medium">
+                      {it.name}
+                      {it.rate != null && <span className="ml-2 text-xs font-normal text-text-muted">{rarityWords(it.rate)}</span>}
+                    </span>
+                    <span className="flex items-center gap-2 text-sm">
+                      <NumberInput value={it.points} onChange={(v) => setItem(it.id, { points: v })} min={0} max={MAX_ITEM_POINTS} fallback={0} className="w-20" aria-label={`Points for ${it.name}`} />
+                      <span className="w-6 text-text-muted">{it.points === 1 ? 'pt' : 'pts'}</span>
+                    </span>
+                    <button type="button" onClick={() => setOpenRows([...openRows, it.id])} aria-label={`More for ${it.name}`} className="min-h-11 px-2 text-xs text-text-muted hover:text-gold">
+                      More
+                    </button>
+                    <button type="button" onClick={() => set({ items: value.items.filter((x) => x.id !== it.id) })} aria-label={`Remove ${it.name}`} className="min-h-11 px-2 text-xs text-text-muted hover:text-red-400">
+                      Remove
+                    </button>
+                  </li>
+                );
+              }
               return (
                 <li id={`hunt-row-${it.id}`} key={it.id} className={`rounded-lg border p-3 ${unchosen ? 'border-amber-400/60 bg-amber-400/[0.04]' : 'border-card-border bg-brown-dark/30'}`}>
                   <div className="flex items-center gap-2.5">
                     <ThingIcon src={itemIconUrl(it.id)} alt="" size={28} />
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">{it.name}</span>
                     <span className="rounded bg-card-border/60 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-text-muted">{it.pet ? 'Pet' : 'Item'}</span>
+                    {rush && !unchosen && (
+                      <button type="button" onClick={() => setOpenRows(openRows.filter((id) => id !== it.id))} aria-label={`Less for ${it.name}`} className="min-h-11 px-2 text-xs text-text-muted hover:text-gold">
+                        Less
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => set({ items: value.items.filter((x) => x.id !== it.id) })}
@@ -642,7 +678,7 @@ export default function HuntFields({
         )}
       </div>
 
-      {(value.rule === 'points' || rush) && (
+      {(value.rule === 'points' || rush) && !dropsFolded && (
         <div>
           <p className="mb-1.5 text-sm font-medium text-foreground/70">A second drop of the same item</p>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -680,7 +716,7 @@ export default function HuntFields({
  * "Top 3 win" and what each place gets: the competition's own prize ladder (lib/weeklyPrizes), set
  * while creating it. Only a treasurer or admin can set prizes, and the server says so if not.
  */
-function HuntPrizesField({ places, onChange }: { places: number[]; onChange: (next: number[]) => void }) {
+export function HuntPrizesField({ places, onChange }: { places: number[]; onChange: (next: number[]) => void }) {
   const count = places.length;
   return (
     <div className="rounded-lg border border-card-border bg-brown-dark/30 p-3">
@@ -966,6 +1002,12 @@ const LOCAL_TARGETS: { name: string; hint: string; keywords: string[] }[] = [
   ...BOSSES.filter((b) => !RAID_KEYS.has(b.key)).map((b) => ({ name: b.label, hint: 'Boss', keywords: b.aliases ?? [] })),
 ];
 
+/** Bosses clans run together, by the name the target list has for each. Raids have a button of their own. */
+const TARGET_SETS = METRIC_GROUPS.filter((g) => g.type === 'boss' && !metricKeys(g.metric).some((k) => RAID_KEYS.has(k))).map((g) => ({
+  label: g.label,
+  names: metricKeys(g.metric).flatMap((k) => BOSSES.find((b) => b.key === k)?.label ?? []),
+}));
+
 /**
  * Pick any number of targets without the list closing: bosses and raid modes straight away, any
  * other monster by name as you type (the wiki's list, api/admin/npc-search). A click ticks or unticks.
@@ -1086,8 +1128,24 @@ export function RushFields({
   const anyBoss = targets.some(isAnyBoss);
   const loot = rules.loot;
   const setLoot = (patch: Partial<RushRules['loot']>) => onRules({ loot: { ...loot, ...patch } });
+  const kind = rushKindOf(rules);
+  const picked = new Set(targets.map((t) => t.toLowerCase()));
   return (
     <div className="space-y-4">
+      {!lockTargets && (
+        <div>
+          <p className="mb-1.5 text-sm font-medium text-foreground/70">Kind of rush</p>
+          <div role="group" aria-label="Kind of rush" className="grid gap-2 sm:grid-cols-3">
+            {RUSH_KINDS.map((k) => (
+              <button key={k.key} type="button" aria-pressed={kind === k.key} onClick={() => onRules(k.rules)} className={`rounded-lg border p-3 text-left ${kind === k.key ? 'border-gold/60 bg-gold/[0.06]' : 'border-card-border bg-brown-dark/30 hover:border-gold/40'}`}>
+                <span className="block text-sm font-medium">{k.label}</span>
+                <span className="block text-xs text-text-muted">{k.blurb}</span>
+              </button>
+            ))}
+          </div>
+          {kind === null && <p className="mt-1.5 text-xs text-text-muted">Your own mix, set below.</p>}
+        </div>
+      )}
       <div>
         <p className="mb-1.5 text-sm font-medium text-foreground/70">What counts</p>
         {targets.length > 0 && (
@@ -1121,6 +1179,15 @@ export function RushFields({
                 Any boss
               </button>
             )}
+          </div>
+        )}
+        {!lockTargets && onAdd && !anyBoss && (
+          <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="Add a set of bosses">
+            {TARGET_SETS.filter((g) => g.names.some((n) => !picked.has(n.toLowerCase()))).map((g) => (
+              <button key={g.label} type="button" onClick={() => onAdd(g.names)} className="min-h-9 rounded-full border border-card-border px-3 text-xs hover:border-gold/60">
+                + {g.label}
+              </button>
+            ))}
           </div>
         )}
         {note && <p className="mt-1.5 text-xs text-amber-300">{note}</p>}

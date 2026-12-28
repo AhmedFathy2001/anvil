@@ -129,7 +129,7 @@ import { conditionsCell, readConditionsCell } from '@/lib/conditionsCell';
 import type { Tile } from '@/lib/types';
 import { missionClaimCap, parseTileMissionRules, type MissionRules } from '@/lib/eventRules';
 import { parseGpInput } from '@/lib/adminEventsFormat';
-import { SKILLS, SKILL_LABELS, BOSSES, canonicalAgilityCourse } from '@/lib/constants';
+import { SKILLS, SKILL_LABELS, BOSSES, OLD_BOSS_LABELS, canonicalAgilityCourse } from '@/lib/constants';
 import { HISCORES_ACTIVITIES } from '@/lib/hiscoresActivities';
 import { applyKillTypeAlias } from '@/lib/killSource';
 import {
@@ -384,6 +384,7 @@ function normalizeTrackedStat(raw: string): { key: string; type: 'skill' | 'boss
   for (const b of BOSSES) {
     if (b.key.toLowerCase() === s || b.label.toLowerCase() === s) return { key: b.key, type: 'boss' };
   }
+  for (const [name, key] of Object.entries(OLD_BOSS_LABELS)) if (name.toLowerCase() === s) return { key, type: 'boss' };
   // Non-boss hiscores counters (clue tiers, GOTR, Bounty Hunter, …) count as 'boss' type: they're
   // score counters, read the same way, and share the tile's KC semantics. Aliases are accepted here
   // because a spreadsheet row is hand-typed — "gotr" should work as well as "riftsClosed".

@@ -3,10 +3,11 @@ import { NextResponse } from 'next/server';
 
 import { configFor as configRoute } from '@/app/api/plugin/config/route';
 import { GET as weeklyRoute } from '@/app/api/plugin/weekly-leaderboard/route';
-import { type BriefFacts, composeBrief } from '@/lib/chatBrief';
+import { type BriefFacts, type BriefLine, composeBrief, pollBriefLine } from '@/lib/chatBrief';
 import { getChatFeedPrefs } from '@/lib/chatFeed';
 import { effectiveBrief, effectiveLook } from '@/lib/chatLook';
 import { listClanEvents } from '@/lib/clanEvents';
+import { openPollsFor } from '@/lib/clanPollsDb';
 import { goalsWithProgress } from '@/lib/goals';
 import { streakForAccount } from '@/lib/activityStreaks';
 import { streakBriefLine } from '@/lib/activityStreak';
@@ -16,6 +17,7 @@ import { briefNoticeLine } from '@/lib/notices';
 import { unseenReleaseLine } from '@/lib/releases';
 import type { BoardSummary } from '@/lib/pluginBoards';
 import type { HomeConfig } from '@/lib/pluginUi/homeUi';
+import { viewerPlayerId } from '@/lib/pluginUi/load';
 import { rateLimitByKey } from '@/lib/rate-limit';
 import { supporterForUser } from '@/lib/supporter';
 
@@ -27,6 +29,14 @@ export const dynamic = 'force-dynamic';
 
 const nearlyDone = (t: { complete: boolean; current: number; goal: number }) =>
   !t.complete && t.goal > 1 && t.current < t.goal && t.current / t.goal >= 0.75;
+
+/** A vote open in the clan this character is playing for, that they can make and haven't. */
+async function pollLine(request: Request, userId: number, now: number): Promise<BriefLine | null> {
+  const [clan, playerId] = await Promise.all([resolvePluginClan(request, userId), viewerPlayerId(request)]);
+  if (!clan || playerId == null) return null;
+  const { polls, canVote } = await openPollsFor(clan.id, playerId);
+  return canVote ? pollBriefLine(polls, now) : null;
+}
 
 export async function GET(request: Request) {
   const who = await resolvePluginCharacter(request);
@@ -134,9 +144,11 @@ export async function GET(request: Request) {
   const whatsNew = await unseenReleaseLine(who.userId).catch(() => null);
   // Then a notice from Anvil marked for the brief, once each (lib/notices). Text only, no link.
   const notice = await briefNoticeLine(who.userId).catch(() => null);
+  const vote = await pollLine(request, who.userId, now).catch(() => null);
   const lines = composeBrief(items, facts);
   const lead = [
     ...(notice ? [{ tone: 'warn' as const, text: notice }] : []),
+    ...(vote ? [vote] : []),
     ...(whatsNew ? [{ tone: 'info' as const, text: whatsNew }] : []),
   ];
   return NextResponse.json({ lines: [...lead, ...lines], look });
