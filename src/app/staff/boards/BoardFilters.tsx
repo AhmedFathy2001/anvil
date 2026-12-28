@@ -7,8 +7,8 @@ import Input from '@/components/Input';
 import Select from '@/components/Select';
 import { BOARD_STATUSES, BOARD_STATUS_LABEL, type BoardStatus } from '@/lib/staffBoardsRules';
 
-/** Search, clan and status for /staff/boards, kept in the URL so a filtered view is a link. */
-export default function BoardFilters({ clans, counts }: { clans: { id: number; name: string }[]; counts: Record<BoardStatus, number> }) {
+/** Search for /staff/boards, with clan and status on the clan boards tab, kept in the URL so a filtered view is a link. */
+export default function BoardFilters({ clans, counts }: { clans?: { id: number; name: string }[]; counts?: Record<BoardStatus, number> }) {
   const router = useRouter();
   const path = usePathname();
   const params = useSearchParams();
@@ -17,7 +17,7 @@ export default function BoardFilters({ clans, counts }: { clans: { id: number; n
 
   const go = (next: Record<string, string>) => {
     const p = new URLSearchParams();
-    for (const k of ['q', 'clan', 'status']) {
+    for (const k of ['tab', 'q', 'clan', 'status']) {
       const v = k in next ? next[k] : params.get(k);
       if (v) p.set(k, v);
     }
@@ -36,19 +36,20 @@ export default function BoardFilters({ clans, counts }: { clans: { id: number; n
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
-  const all = BOARD_STATUSES.reduce((s, k) => s + counts[k], 0);
+  const all = counts ? BOARD_STATUSES.reduce((s, k) => s + counts[k], 0) : 0;
+  const what = clans ? 'Search a board or clan' : 'Search a character or board';
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search a board or clan" className="min-w-[14rem] flex-1" aria-label="Search a board or clan" />
-      <Select
+      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={what} className="min-w-[14rem] flex-1" aria-label={what} />
+      {clans && <Select
         value={params.get('clan') ?? ''}
         onChange={(v) => go({ clan: v })}
         options={[{ value: '', label: 'Every clan' }, ...clans.map((c) => ({ value: String(c.id), label: c.name }))]}
         ariaLabel="Clan"
         searchable
         className="w-56"
-      />
-      <Select
+      />}
+      {counts && <Select
         value={params.get('status') ?? ''}
         onChange={(v) => go({ status: v })}
         options={[
@@ -57,7 +58,7 @@ export default function BoardFilters({ clans, counts }: { clans: { id: number; n
         ]}
         ariaLabel="Status"
         className="w-48"
-      />
+      />}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyDismissed, buildDecisions, parseDismissed, pruneDismissed, type DecisionClanInput } from '../src/lib/staffDecisions.ts';
+import { DECISION_KEY, applyDismissed, buildDecisions, disputeDecisions, isNote, parseDismissed, queueDecisions, sortDecisions, pruneDismissed, type DecisionClanInput } from '../src/lib/staffDecisions.ts';
 import { ownerMessageDraft } from '../src/lib/staffMessageText.ts';
 
 const clan = (over: Partial<DecisionClanInput>): DecisionClanInput => ({
@@ -72,4 +72,25 @@ test('a dismissed line stays away until it grows, and a new clan is growth', () 
   assert.deepEqual(parseDismissed('{"stuck":2,"BAD KEY":1,"x":"y"}'), { stuck: 2 });
   assert.deepEqual(parseDismissed('not json'), {});
   assert.deepEqual(pruneDismissed(two, { stuck: 2, gone: 4 }), { stuck: 2 });
+});
+
+test('queues: only those with something in them, and never a Dismiss', () => {
+  const d = queueDecisions({ feedback: 1, reports: 2, ownership: 0, library: 0, spaceClaims: 0 });
+  assert.deepEqual(d.map((x) => [x.title, x.href, x.queue]), [['2 reports to look at', '/staff/reports', true], ['1 message to answer', '/staff/feedback', true]]);
+});
+
+test('a disputed name is one line whose key can be dismissed, and comes back on another try', () => {
+  const at = (refused: number) => disputeDecisions([{ inGameName: 'Iron Vale', clans: [{ id: 12, name: 'B', verified: false, refusedAttempts: refused }, { id: 3, name: 'A', verified: true, refusedAttempts: 0 }] }]);
+  const [d] = at(4);
+  assert.equal(d.key, 'name-3-12');
+  assert.match(d.key, DECISION_KEY);
+  assert.deepEqual(parseDismissed(JSON.stringify({ [d.key]: d.size })), { [d.key]: d.size });
+  assert.equal(applyDismissed([d], { [d.key]: d.size }).open.length, 0);
+  assert.equal(applyDismissed(at(5), { [d.key]: d.size }).open.length, 1);
+});
+
+test('one list, worst first, with notes last', () => {
+  const list = sortDecisions([...build([clan({ id: 3, name: 'E', botMissing: true })], 2), ...queueDecisions({ feedback: 1, reports: 0, ownership: 0, library: 0, spaceClaims: 0 })]);
+  assert.deepEqual(list.map((x) => x.key), ['bot-missing', 'queue-feedback', 'errors']);
+  assert.deepEqual(list.map(isNote), [false, false, true]);
 });

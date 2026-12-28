@@ -15,6 +15,7 @@
 
 import { and, asc, count, countDistinct, desc, eq, ne, inArray, isNull, like, not, notInArray, or, sql } from 'drizzle-orm';
 
+import { notFriendsEvent, notGoalsEvent } from '@/lib/friendEventsSql';
 import { db } from '@/db';
 import { accounts, clanAuditLog, clanMemberships, clanStaff, clans, errorEvents, events as eventsTable, players, supporterSubscriptions, users, weeklyCompetitions } from '@/db/schema';
 import { apexDomain } from '@/lib/clanContext';
@@ -74,9 +75,9 @@ export async function platformTotals(): Promise<PlatformTotals> {
     db.select({ n: count() }).from(players).where(sql`${players.id} not in ${labDummyPlayers}`),
     db.select({ n: count() }).from(accounts).where(sql`${accounts.playerId} not in ${labDummyPlayers}`),
     // Roster seats: an event player's seat is not on a roster.
-    db.select({ n: count() }).from(clanMemberships).where(and(isNull(clanMemberships.leftAt), notLab(clanMemberships.clanId), clanSeat())),
+    db.select({ n: count() }).from(clanMemberships).where(and(isNull(clanMemberships.leftAt), notLab(clanMemberships.clanId), notGoalsEvent(clanMemberships.clanId), clanSeat())),
     db.select({ n: count() }).from(users).where(sql`coalesce(${users.discordId}, '') not like ${LAB_DUMMY_LOGIN + '%'}`),
-    db.select({ n: count() }).from(eventsTable).where(notLab(eventsTable.clanId)),
+    db.select({ n: count() }).from(eventsTable).where(and(notLab(eventsTable.clanId), notGoalsEvent(eventsTable.clanId))),
     db.select({ n: count() }).from(weeklyCompetitions).where(notLab(weeklyCompetitions.clanId)),
     db.select({ n: count() }).from(players).where(eq(players.banned, true)),
     db.select({ n: count() }).from(users).where(sql`${users.platformRole} <> 'none'`),
@@ -427,14 +428,15 @@ export async function personDetail(playerId: number): Promise<PersonHit | null> 
       .from(clanMemberships)
       .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
       .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
-      .where(eq(accounts.playerId, playerId))
+      // A goals board's hidden host is not a clan they are in.
+      .where(and(eq(accounts.playerId, playerId), notGoalsEvent(clanMemberships.clanId)))
       .orderBy(clans.name),
     db
       .select({ clanId: clanStaff.clanId, clanName: clans.name, role: clanStaff.role })
       .from(clanStaff)
       .innerJoin(users, eq(users.id, clanStaff.userId))
       .innerJoin(clans, eq(clans.id, clanStaff.clanId))
-      .where(eq(users.playerId, playerId))
+      .where(and(eq(users.playerId, playerId), notGoalsEvent(clanStaff.clanId)))
       .orderBy(clans.name),
     db.query.users.findFirst({ where: eq(users.playerId, playerId) }),
   ]);
@@ -483,7 +485,7 @@ export async function multiClanPeople(limit = 20): Promise<{ playerId: number; n
     .from(accounts)
     .innerJoin(players, eq(accounts.playerId, players.id))
     // Clans they belong to: an event player's seat is not one.
-    .innerJoin(clanMemberships, and(eq(clanMemberships.accountId, accounts.id), isNull(clanMemberships.leftAt), notLab(clanMemberships.clanId), clanSeat()))
+    .innerJoin(clanMemberships, and(eq(clanMemberships.accountId, accounts.id), isNull(clanMemberships.leftAt), notLab(clanMemberships.clanId), notGoalsEvent(clanMemberships.clanId), clanSeat()))
     .groupBy(players.id, players.displayName)
     .having(sql`count(distinct ${clanMemberships.clanId}) > 1`)
     .orderBy(desc(countDistinct(clanMemberships.clanId)))
@@ -731,7 +733,9 @@ export async function nameCollisions(): Promise<NameCollision[]> {
   const refusals = await db
     .select({ clanId: clanAuditLog.clanId, newValue: clanAuditLog.newValue })
     .from(clanAuditLog)
-    .where(eq(clanAuditLog.eventType, 'ingame_name_claim_refused'));
+    // A goals or friends host is not a clan: the refusals logged against them (before the sync stopped
+    // reaching them) were never two clans disagreeing.
+    .where(and(eq(clanAuditLog.eventType, 'ingame_name_claim_refused'), notFriendsEvent(clanAuditLog.clanId)));
 
   const attemptsBy = new Map<number, number>();
   const refusedNameFor = new Map<string, string>();

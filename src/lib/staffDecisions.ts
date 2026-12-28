@@ -3,7 +3,7 @@
 //
 // Pure: the page gathers the clans, their health and billing, and the counts.
 
-export type DecisionTone = 'broken' | 'money' | 'quiet' | 'stuck' | 'info';
+export type DecisionTone = 'broken' | 'ask' | 'money' | 'quiet' | 'stuck' | 'info';
 
 export interface DecisionClan {
   id: number;
@@ -29,6 +29,10 @@ export interface Decision {
   hrefLabel?: string;
   /** How big it is (clans named, errors open…): a dismissed line returns when this grows. */
   size: number;
+  /** A queue: it clears when it is answered, so it has no Dismiss. */
+  queue?: boolean;
+  /** Two clans, one in-game name: who holds it (if anyone) and who was turned away. */
+  dispute?: { inGameName: string; clans: { id: number; name: string; holds: boolean; refused: number }[] };
 }
 
 export interface DecisionClanInput {
@@ -60,12 +64,15 @@ export const NEW_CLAN_DAYS = 14;
  */
 export type Dismissed = Record<string, number>;
 
+/** A line's key: its kind, or `name-` and the clans in a disputed name. */
+export const DECISION_KEY = /^[a-z0-9-]{1,60}$/;
+
 export function parseDismissed(raw: string | null | undefined): Dismissed {
   try {
     const o = JSON.parse(raw ?? '{}') as unknown;
     if (!o || typeof o !== 'object' || Array.isArray(o)) return {};
     const out: Dismissed = {};
-    for (const [k, v] of Object.entries(o as Record<string, unknown>)) if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && /^[a-z-]{1,40}$/.test(k)) out[k] = v;
+    for (const [k, v] of Object.entries(o as Record<string, unknown>)) if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && DECISION_KEY.test(k)) out[k] = v;
     return out;
   } catch {
     return {};
@@ -84,7 +91,7 @@ export function pruneDismissed(decisions: Decision[], dismissed: Dismissed): Dis
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const TONE_ORDER: DecisionTone[] = ['broken', 'money', 'quiet', 'stuck', 'info'];
+const TONE_ORDER: DecisionTone[] = ['broken', 'ask', 'money', 'quiet', 'stuck', 'info'];
 
 export function buildDecisions(input: {
   clans: DecisionClanInput[];
@@ -173,4 +180,49 @@ export function buildDecisions(input: {
     out.push({ key: 'errors', tone: 'info', tag: 'Errors', title: `${plural(input.errors, 'error is', 'errors are')} unresolved`, detail: 'Grouped by cause on the Errors page.', clans: [], size: input.errors, href: '/staff/errors', hrefLabel: 'Open errors' });
   }
   return out.sort((a, b) => TONE_ORDER.indexOf(a.tone) - TONE_ORDER.indexOf(b.tone));
+}
+
+/** A note rather than a job: listed under "Good to know" and left out of the Today count. */
+export function isNote(d: Decision): boolean {
+  return d.tone === 'info';
+}
+
+export interface StaffQueues {
+  feedback: number;
+  reports: number;
+  ownership: number;
+  library: number;
+  spaceClaims: number;
+}
+
+/** The queues with something in them, one line each. An empty one is not mentioned. */
+export function queueDecisions(q: StaffQueues): Decision[] {
+  const line = (key: string, tag: string, n: number, title: string, href: string): Decision[] =>
+    n > 0 ? [{ key, tone: 'ask', tag, title, detail: '', clans: [], href, hrefLabel: 'Open', size: n, queue: true }] : [];
+  return [
+    ...line('queue-reports', 'Reports', q.reports, plural(q.reports, 'report to look at', 'reports to look at'), '/staff/reports'),
+    ...line('queue-feedback', 'Feedback', q.feedback, plural(q.feedback, 'message to answer', 'messages to answer'), '/staff/feedback'),
+    ...line('queue-ownership', 'Requests', q.ownership, plural(q.ownership, 'ownership transfer or shared webhook', 'ownership transfers and shared webhooks'), '/staff/ownership'),
+    ...line('queue-spaces', 'Requests', q.spaceClaims, plural(q.spaceClaims, 'creator space claim to approve', 'creator space claims to approve'), '/staff/prepared'),
+    ...line('queue-library', 'Library', q.library, plural(q.library, 'library proposal to review', 'library proposals to review'), '/staff/guides'),
+  ];
+}
+
+/** Two clans claiming one in-game name. Dismissing one leaves the name where it is until somebody new, or another try, turns up. */
+export function disputeDecisions(collisions: { inGameName: string; clans: { id: number; name: string; verified: boolean; refusedAttempts: number }[] }[]): Decision[] {
+  return collisions.map((c) => ({
+    key: `name-${c.clans.map((x) => x.id).sort((a, b) => a - b).join('-')}`.slice(0, 60),
+    tone: 'ask' as const,
+    tag: 'Name',
+    title: `${c.clans.length} clans claim ${c.inGameName}`,
+    detail: '',
+    clans: [],
+    size: c.clans.length + c.clans.reduce((n, x) => n + x.refusedAttempts, 0),
+    dispute: { inGameName: c.inGameName, clans: c.clans.map((x) => ({ id: x.id, name: x.name, holds: x.verified, refused: x.refusedAttempts })) },
+  }));
+}
+
+/** Several lists as one, worst first. */
+export function sortDecisions(list: Decision[]): Decision[] {
+  return [...list].sort((a, b) => TONE_ORDER.indexOf(a.tone) - TONE_ORDER.indexOf(b.tone));
 }

@@ -35,25 +35,56 @@ export function inboxCount(badges: Record<string, number>): number {
   return INBOX_TABS.reduce((n, t) => n + (badges[INBOX_BADGE_KEY[t.href]] ?? 0), 0);
 }
 
-/** The tools, in the order the Tools row lists them. Analytics is platform root's alone. */
-export function platformTools(isRoot: boolean): { href: string; label: string; alsoMatch?: string[] }[] {
+export interface PlatformTool {
+  href: string;
+  label: string;
+  alsoMatch?: string[];
+}
+
+/** The tools by what they are for: the Tools page's sections and the row's own headings. Analytics is platform root's alone. */
+export function platformToolGroups(isRoot: boolean): { label: string; tools: PlatformTool[] }[] {
   return [
-    { href: '/staff/health', label: 'Health' },
-    ...(isRoot ? [{ href: '/staff/analytics', label: 'Analytics' }] : []),
-    { href: '/staff/guides', label: 'Library', alsoMatch: ['/staff/library'] },
-    { href: '/staff/releases', label: 'Releases' },
-    { href: '/staff/notices', label: 'Notices' },
-    { href: '/staff/discover', label: 'Discover tips' },
-    { href: '/staff/discord', label: 'Discord & chat', alsoMatch: ['/staff/event-chat'] },
-    { href: '/staff/boards', label: 'Boards' },
-    { href: '/staff/prepared', label: 'Prepared spaces' },
-    { href: '/staff/lab', label: 'Tile lab' },
-    { href: '/staff/chat-patterns', label: 'Chat lines', alsoMatch: ['/staff/mode-lines'] },
-    { href: '/staff/recording', label: 'Recording and live' },
-    { href: '/staff/rollouts', label: 'Event type rollout' },
-    { href: '/staff/highlights', label: 'Stream highlights' },
-    { href: '/staff/audit', label: 'Operator log' },
+    {
+      label: 'Content',
+      tools: [
+        { href: '/staff/boards', label: 'Boards' },
+        { href: '/staff/prepared', label: 'Prepared spaces' },
+        { href: '/staff/guides', label: 'Library', alsoMatch: ['/staff/library'] },
+        { href: '/staff/discover', label: 'Discover tips' },
+        { href: '/staff/lab', label: 'Tile lab' },
+      ],
+    },
+    {
+      label: 'Messages',
+      tools: [
+        { href: '/staff/releases', label: 'Releases' },
+        { href: '/staff/notices', label: 'Notices' },
+        { href: '/staff/discord', label: 'Discord & chat', alsoMatch: ['/staff/event-chat'] },
+      ],
+    },
+    {
+      label: 'Switches',
+      tools: [
+        { href: '/staff/rollouts', label: 'Event type rollout' },
+        { href: '/staff/recording', label: 'Recording and live' },
+        { href: '/staff/highlights', label: 'Stream highlights' },
+        { href: '/staff/chat-patterns', label: 'Chat lines', alsoMatch: ['/staff/mode-lines'] },
+      ],
+    },
+    {
+      label: 'System',
+      tools: [
+        { href: '/staff/health', label: 'Health' },
+        ...(isRoot ? [{ href: '/staff/analytics', label: 'Analytics' }] : []),
+        { href: '/staff/audit', label: 'Operator log' },
+      ],
+    },
   ];
+}
+
+/** Every tool, in the order the Tools row lists them. */
+export function platformTools(isRoot: boolean): PlatformTool[] {
+  return platformToolGroups(isRoot).flatMap((g) => g.tools);
 }
 
 /** The six rows. */
@@ -61,30 +92,32 @@ export function platformRows(isRoot: boolean, badges: Record<string, number>): S
   const tools = platformTools(isRoot);
   const toolBadge = (badges['/staff/guides'] ?? 0) + (badges['/staff/prepared'] ?? 0);
   return [
-    { href: '/staff', label: 'Today', icon: '◎', badge: badges['/staff'], attn: true },
+    { href: '/staff', label: 'Today', icon: '', line: 'today', badge: badges['/staff'], attn: true },
     {
       href: '/staff/inbox',
       label: 'Inbox',
-      icon: '✉',
+      icon: '',
+      line: 'inbox',
       badge: inboxCount(badges),
       attn: true,
       matchPrefix: true,
       alsoMatch: INBOX_TABS.flatMap((t) => t.match),
     },
-    { href: '/staff/clans', label: 'Clans', icon: '🏰', badge: badges['/staff/clans'], attn: true, matchPrefix: true, alsoMatch: ['/staff/ghost-clans', '/staff/servers'] },
-    { href: '/staff/people', label: 'People', icon: '👤', matchPrefix: true },
+    { href: '/staff/clans', label: 'Clans', icon: '', line: 'clans', badge: badges['/staff/clans'], attn: true, matchPrefix: true, alsoMatch: ['/staff/ghost-clans', '/staff/servers'] },
+    { href: '/staff/people', label: 'People', icon: '', line: 'people', matchPrefix: true },
     // Money is platform root's alone (lib/ownerAccess); without root the subscriptions list stands by itself.
     isRoot
-      ? { href: '/staff/money', label: 'Money', icon: '$', matchPrefix: true, alsoMatch: ['/staff/subscriptions'] }
-      : { href: '/staff/subscriptions', label: 'Subscriptions', icon: '◈', matchPrefix: true },
+      ? { href: '/staff/money', label: 'Money', icon: '', line: 'money', matchPrefix: true, alsoMatch: ['/staff/subscriptions'] }
+      : { href: '/staff/subscriptions', label: 'Subscriptions', icon: '', line: 'money', matchPrefix: true },
     {
       href: '/staff/tools',
       label: 'Tools',
-      icon: '⚒',
+      icon: '',
+      line: 'tools',
       badge: toolBadge || undefined,
       matchPrefix: true,
       alsoMatch: tools.flatMap((t) => [t.href, ...(t.alsoMatch ?? [])]),
-      children: tools.map((t) => ({ href: t.href, label: t.label })),
+      children: platformToolGroups(isRoot).flatMap((g) => g.tools.map((t, i) => ({ href: t.href, label: t.label, section: i === 0 ? g.label : undefined }))),
     },
   ];
 }
@@ -105,6 +138,7 @@ export interface StaffPage {
 export function staffPages(isRoot: boolean): StaffPage[] {
   return [
     { href: '/staff', label: 'Today', where: 'Platform', words: 'home name disputes' },
+    { href: '/staff/boards?tab=prepared', label: 'Prepared goal boards', where: 'Tools', words: 'creator unclaimed oda' },
     { href: '/staff/feedback', label: 'Feedback and bugs', where: 'Inbox' },
     { href: '/staff/surveys', label: 'Surveys', where: 'Inbox' },
     { href: '/staff/reports', label: 'Character reports', where: 'Inbox' },
