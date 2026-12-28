@@ -1,13 +1,14 @@
 // Boards belong to a host, and only a real clan is a clan (drizzle/0406): what each kind of host has,
-// what goes when one goes, and the bridge that keeps the previous release working while a deploy rolls.
+// what goes when one goes, and that dropping the old clans columns lost nothing.
 //
 // Run: TEST_DATABASE_URL=... npx tsx --test tests/hosts.test.ts
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
+import pg from 'pg';
 
-import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { useTestDatabase, resetDatabase, migrateRest, dropDatabase, loadDb } from './helpers/testDb.ts';
 import { addHosts, hostRow, setHost } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('hosts');
@@ -81,43 +82,48 @@ test('updateHost writes each half to its own table, and refuses a column neither
   await assert.rejects(setHost(clan.id, { nonsense: 1 } as never), /no such column/);
 });
 
-// ── The previous release, which knows one table called clans ─────────────────────────────────────────
-
-test('the previous release: a clan it makes, edits and deletes', async () => {
-  const { id } = await one(`insert into clans (slug, name, in_game_name, recruiting) values ('old', 'Old', 'Old CC', true) on conflict do nothing returning id`);
-  let row = await hostRow(id);
-  assert.deepEqual([row.inGameName, row.recruiting], ['Old CC', true]);
-  assert.equal(await one(`insert into clans (slug, name) values ('old', 'Again') on conflict do nothing returning id`), undefined);
-  await pool.query(`update clans set plan = 'gold', fund_plan = 'gold', ingame_name_verified_at = 'now' where id = $1`, [id]);
-  row = await hostRow(id);
-  assert.deepEqual([row.plan, row.fundPlan, row.ingameNameVerifiedAt], ['gold', 'gold', 'now']);
-  // Either release sees what the other wrote.
-  await setHost(id, { inGameName: 'New CC', joinQuestions: ['Why?'] });
-  assert.deepEqual(await one(`select in_game_name, join_questions, fund_plan from clans where id = $1`, [id]), { in_game_name: 'New CC', join_questions: ['Why?'], fund_plan: 'gold' });
-  await pool.query(`delete from clans where id = $1`, [id]);
-  assert.equal(await db.query.clans.findFirst({ where: eq(s.clans.id, id) }), undefined);
-});
-
-test('the previous release: a goals host and a friends host it makes', async () => {
-  const account = await character();
-  const [user] = await db.insert(s.users).values({ displayName: 'F', discordId: '10000000000008881' }).returning();
-  const goals = await one(`insert into clans (slug, name, kind, goals_account_id) values ('og', 'G', 'goals', $1) returning id`, [account.id]);
-  const friends = await one(`insert into clans (slug, name, kind, friends_owner_user_id) values ('of', 'F', 'friends', $1) returning id`, [user.id]);
-  await pool.query(`update clans set goals_default_event_id = 7 where id = $1`, [goals.id]);
-  assert.deepEqual(await db.query.goalsHosts.findFirst({ where: eq(s.goalsHosts.hostId, goals.id) }), { hostId: goals.id, accountId: account.id, defaultEventId: 7 });
-  await db.update(s.goalsHosts).set({ defaultEventId: 8 }).where(eq(s.goalsHosts.hostId, goals.id));
-  assert.equal((await one(`select goals_default_event_id as e from clans where id = $1`, [goals.id])).e, 8);
-  await db.delete(s.users).where(eq(s.users.id, user.id));
-  assert.deepEqual(await one(`select friends_owner_user_id as o from clans where id = $1`, [friends.id]), { o: null });
-});
-
-test('a clan name left on a goals board does not stop the real clan claiming it; two clans still cannot share one', async () => {
-  const account = await character();
-  // How the old bug left it: the clan's name in the old column of a goals host.
-  await pool.query(`insert into clans (slug, name, kind, goals_account_id, in_game_name, ingame_name_verified_at) values ('left', 'G', 'goals', $1, 'Taken CC', 'now')`, [account.id]);
-  const [real] = await addHosts({ slug: 'real', name: 'Real', inGameName: 'Taken CC', ingameNameVerifiedAt: 'now' });
-  assert.equal((await hostRow(real.id)).inGameName, 'Taken CC');
+test('two clans cannot share an in-game name', async () => {
+  await addHosts({ slug: 'real', name: 'Real', inGameName: 'Taken CC', ingameNameVerifiedAt: 'now' });
   await assert.rejects(addHosts({ slug: 'copy', name: 'Copy', inGameName: 'taken cc' }));
-  // The previous release is refused too.
-  await assert.rejects(pool.query(`insert into clans (slug, name, in_game_name) values ('copy2', 'Copy', 'Taken CC')`), /clan_details_ingame_name_unique/);
+});
+
+test('dropping the old columns keeps every host, what each has, and what goes when one goes', async () => {
+  const UPGRADE = `${DB}_upgrade`;
+  await resetDatabase(UPGRADE, '0407_host_names_not_unique');
+  const url = new URL(process.env.DATABASE_URL!);
+  url.pathname = `/${UPGRADE}`;
+  const old = new pg.Client({ connectionString: url.toString() });
+  await old.connect();
+  try {
+    const get = async (q: string, params: unknown[] = []) => (await old.query(q, params)).rows;
+    const [{ id: player }] = await get(`insert into players (display_name) values ('P') returning id`);
+    const [{ id: account }] = await get(`insert into accounts (player_id, rsn, rsn_normalized) values ($1, 'P', 'p') returning id`, [player]);
+    const [{ id: user }] = await get(`insert into users (player_id, display_name) values ($1, 'P') returning id`, [player]);
+    await get(`insert into clans (slug, name, in_game_name, recruiting, fund_plan, join_questions) values ('c', 'C', 'C CC', true, 'gold', '["Why?"]')`);
+    // A goals host as the old bug left it: a clan's name in the old column.
+    await get(`insert into clans (slug, name, kind, goals_account_id, goals_default_event_id, in_game_name) values ('g', 'G', 'goals', $1, 7, 'C CC')`, [account]);
+    await get(`insert into clans (slug, name, kind, friends_owner_user_id) values ('f', 'F', 'friends', $1)`, [user]);
+    const state = async () => ({
+      hosts: await get(`select id, slug, name, kind, plan, status, created_at from hosts order by id`),
+      clans: await get(`select * from clan_details order by host_id`),
+      goals: await get(`select * from goals_hosts`),
+      friends: await get(`select * from friends_hosts`),
+    });
+    const was = await state();
+    assert.deepEqual([was.hosts.length, was.clans.length, was.goals.length, was.friends.length], [3, 1, 1, 1]);
+
+    migrateRest(UPGRADE);
+
+    assert.deepEqual(await state(), was);
+    assert.deepEqual(await get(`select to_regclass('clans') as v`), [{ v: null }]);
+    await get(`insert into hosts (slug, name) values ('new', 'New')`);
+    assert.equal((await get(`select 1 from clan_details d join hosts h on h.id = d.host_id where h.slug = 'new'`)).length, 1);
+    await get(`update clan_details set fund_plan = 'silver'`);
+    // The character took its host along through the old column too; now only through goals_hosts.
+    await get(`delete from accounts where id = $1`, [account]);
+    assert.deepEqual(await get(`select slug from hosts where kind = 'goals'`), []);
+  } finally {
+    await old.end();
+    await dropDatabase(UPGRADE);
+  }
 });
