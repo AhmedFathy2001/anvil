@@ -110,3 +110,14 @@ test('the previous release: a goals host and a friends host it makes', async () 
   await db.delete(s.users).where(eq(s.users.id, user.id));
   assert.deepEqual(await one(`select friends_owner_user_id as o from clans where id = $1`, [friends.id]), { o: null });
 });
+
+test('a clan name left on a goals board does not stop the real clan claiming it; two clans still cannot share one', async () => {
+  const account = await character();
+  // How the old bug left it: the clan's name in the old column of a goals host.
+  await pool.query(`insert into clans (slug, name, kind, goals_account_id, in_game_name, ingame_name_verified_at) values ('left', 'G', 'goals', $1, 'Taken CC', 'now')`, [account.id]);
+  const [real] = await addHosts({ slug: 'real', name: 'Real', inGameName: 'Taken CC', ingameNameVerifiedAt: 'now' });
+  assert.equal((await hostRow(real.id)).inGameName, 'Taken CC');
+  await assert.rejects(addHosts({ slug: 'copy', name: 'Copy', inGameName: 'taken cc' }));
+  // The previous release is refused too.
+  await assert.rejects(pool.query(`insert into clans (slug, name, in_game_name) values ('copy2', 'Copy', 'Taken CC')`), /clan_details_ingame_name_unique/);
+});
