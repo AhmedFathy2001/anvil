@@ -34,6 +34,22 @@ test('a bonus for every so many waves in one run, never across runs', () => {
   assert.equal(runCountWords('doom', rule), 'Delves cleared (+1 for every 8 in one run)');
 });
 
+test('starting at wave 3: only the waves from there on, or the whole run once it gets there', () => {
+  const runs = [2, 3, 5];
+  assert.deepEqual(runs.map((dl) => runCountCredit({ by: 'waves', from: 3 }, dl)), [0, 1, 3]);
+  assert.deepEqual(runs.map((dl) => runCountCredit({ by: 'waves', min: 3 }, dl)), [0, 3, 5]);
+  assert.equal(runCountFromInput('doom', { by: 'waves', min: 16, upTo: 8 }).ok, false);
+});
+
+test('a run must reach the minimum to count, and then counts in full', () => {
+  const rule = { by: 'waves', min: 16, bonus: { every: 8, add: 1 } } as const;
+  assert.deepEqual([1, 15, 16, 17].map((dl) => runCountCredit(rule, dl)), [0, 0, 18, 19]);
+  assert.deepEqual(runCountFromInput('doom', rule), { ok: true, value: rule });
+  assert.deepEqual(runCountFromInput('doom', { by: 'waves', min: 1 }), { ok: true, value: { by: 'waves' } });
+  assert.equal(runCountFromInput('colo', { by: 'waves', min: 13 }).ok, false);
+  assert.equal(runCountWords('doom', rule), 'Delves cleared (only runs reaching delve 16, +1 for every 8 in one run)');
+});
+
 test('only a run boss on its own can count waves, and the rule is checked', () => {
   assert.equal(runOfMetric('boss', 'solHeredit'), 'colo');
   assert.equal(runOfMetric('boss', 'doomOfMokhaiotl'), 'doom');
