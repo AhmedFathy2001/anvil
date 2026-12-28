@@ -113,6 +113,9 @@ export function baselinesToRoll(
   return out;
 }
 
+/** Whether the period containing `now` had begun by `at`, so a gain since then lies inside it whole. */
+export const startedBefore = (period: RecordPeriod, now: Date, at: string): boolean => Date.parse(periodStart(period, now)) <= Date.parse(at);
+
 /**
  * Gains in one period for the metrics that moved. A metric absent from the baseline (new boss on the
  * hiscores, or a value that was unranked at period start) gains nothing this period: we can't tell
