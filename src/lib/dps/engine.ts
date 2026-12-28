@@ -177,6 +177,13 @@ function wornSet(gear: GearItem[], pieces: RegExp[]): boolean {
   return pieces.every((re) => has(gear, re));
 }
 
+/** All four of a Barrows brother's pieces (a fully degraded one, "… 0", does nothing). */
+function barrowsSet(gear: GearItem[], brother: 'ahrim' | 'karil' | 'verac'): boolean {
+  const pieces = { ahrim: ['hood', 'robetop', 'robeskirt', 'staff'], karil: ['coif', 'leathertop', 'leatherskirt', 'crossbow'], verac: ['helm', 'brassard', 'plateskirt', 'flail'] }[brother];
+  return pieces.every((p) => gear.some((g) => lc(g.n).startsWith(`${brother}'s ${p}`) && !/ 0$/.test(g.n)));
+}
+const DAMNED = /^amulet of the damned/i;
+
 function slotName(loadout: Loadout, items: ItemLookup, slot: Slot): string {
   return lc(items(loadout.gear[slot])?.n);
 }
@@ -440,6 +447,12 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
         effects.push('Blood Moon set: a hit can bring the next attack a tick sooner');
       }
     }
+    // Verac's set: a quarter of attacks always land, for one more.
+    if (barrowsSet(gear, 'verac')) {
+      const p = hitChance(attackRoll, defenceRoll);
+      effects.push("Verac's set: a quarter of attacks always hit, for 1 more");
+      return finish(maxHit > 0 ? 0.25 * meanAbove(1, maxHit + 1, flat) + 0.75 * p * avgAccurateHit(maxHit, flat) : 0, 0.25 + 0.75 * p);
+    }
     if (/scythe of vitur/i.test(wn)) {
       const size = monster.sz ?? 1;
       hits = size >= 3 ? [1, 0.5, 0.25] : size === 2 ? [1, 0.5] : [1];
@@ -546,6 +559,13 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
       return finish(p * (avgAccurateHit(maxHit, flat) + 0.2 * 10));
     }
 
+    // Karil's set with the Amulet of the damned: one attack in four hits again for half as much.
+    if (barrowsSet(gear, 'karil') && has(gear, DAMNED)) {
+      const p = hitChance(attackRoll, defenceRoll);
+      effects.push("Karil's set with the Amulet of the damned: one attack in four hits again for half");
+      return finish(p * (avgAccurateHit(maxHit, flat) + 0.25 * avgAccurateHit(floor(maxHit / 2), flat)));
+    }
+
     // Enchanted bolt specials, as an expected value over the fight.
     const bolt = lc(ammo?.n);
     if (weapon?.c === 'Crossbow' && /\(e\)/.test(bolt)) {
@@ -612,7 +632,7 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     const magicAtt = sum[3] * shadowX;
     let dmgPct = Math.min(sum[7] * shadowX, 100);
     const v = voidSet(gear, 'magic');
-    if (v === 'elite') dmgPct += 2.5;
+    if (v === 'elite') dmgPct += 5;
     // Virtus robes: 3% more each on Ancient Magicks.
     const virtus = spell?.book === 'ancient' ? gear.filter((g) => /^virtus (mask|robe)/i.test(g.n)).length : 0;
     if (virtus) {
@@ -626,7 +646,7 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     attackRoll = effMag * (magicAtt + 64);
     if (v !== 'none') {
       attackRoll = floor(attackRoll * 1.45);
-      effects.push(`${v === 'elite' ? 'Elite void (+2.5% damage)' : 'Void'} magic: ×1.45 accuracy`);
+      effects.push(`${v === 'elite' ? 'Elite void (+5% damage)' : 'Void'} magic: ×1.45 accuracy`);
     }
     if (salveE && salveImbued) {
       attackRoll = floor(attackRoll * 1.2);
@@ -736,6 +756,11 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     return finish(p * (flat ? meanAbove(lo, maxHit - lo, flat) : maxHit / 2), p);
   }
   const p = lands ?? hitChance(attackRoll, defenceRoll);
+  // Ahrim's set with the Amulet of the damned: one spell in four deals 30% more.
+  if (kind === 'magic' && loadout.spell && barrowsSet(gear, 'ahrim') && has(gear, DAMNED)) {
+    effects.push("Ahrim's set with the Amulet of the damned: one spell in four deals 30% more");
+    return finish(p * (0.75 * avgAccurateHit(maxHit, flat) + 0.25 * avgAccurateHit(floor(maxHit * 1.3), flat)), lands ?? undefined);
+  }
   if (rolls > 1) return finish(p * hits[0] * bestOfRolls(maxHit, rolls, flat));
   return finish(hits.reduce((acc, frac) => acc + p * avgAccurateHit(floor(maxHit * frac), flat), 0), lands ?? undefined);
 

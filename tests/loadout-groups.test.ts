@@ -277,6 +277,19 @@ test('Void in the Theatre: one body, a helm a style', () => {
   assert.ok(l.notes?.some((n) => n.startsWith('Void all through')));
 });
 
+test('Barrows and Moon sets: worn whole where they win, left alone where they don’t', () => {
+  const p = midPlayer();
+  const best = (boss: string, add: string[]) => {
+    const l = buildLoadout({ profile: profileFor(boss, idx)!, preset: 'experienced', player: { ...p, owned: [...p.owned, ...add.map(id)] }, idx });
+    return Object.values(l.worn).map((i) => idx.item(i)?.n ?? '');
+  };
+  const verac = ["Verac's helm", "Verac's brassard", "Verac's plateskirt", "Verac's flail"];
+  for (const v of verac) assert.ok(best('m:General Graardor', verac).includes(v), v);
+  assert.ok(!best('m:General Graardor', verac.slice(1)).includes("Verac's flail"));
+  assert.ok(!best('m:Cerberus', verac).includes("Verac's flail"));
+  assert.ok(best('m:Cerberus', ['Blood Moon helm', 'Blood Moon chestplate', 'Blood Moon tassets', 'Dual macuahuitl']).includes('Dual macuahuitl'));
+});
+
 test('Theatre roles: their own nylocas and spellbook, every style still carried for Vasilias', () => {
   const role = (r: string | undefined, team = 4) => {
     const p = maxPlayer();

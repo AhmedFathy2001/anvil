@@ -136,9 +136,9 @@ function shortlist(pool: GearItem[], kind: Style): Map<Slot, GearItem[]> {
   return by;
 }
 
-/** Sets whose bonus no single swap shows: tried whole. Copied from lib/tripCheck (with names). */
+/** Sets whose bonus no single swap shows: tried whole, with the `weapon` they work with. Kept only when faster. */
 const voidHelm = (kind: Style) => (kind === 'melee' ? /^void melee helm/i : kind === 'ranged' ? /^void ranger helm/i : /^void mage helm/i);
-const SETS: { name: string; kind: Style; pieces: [Slot, RegExp][] }[] = [
+const SETS: { name: string; kind: Style; pieces: [Slot, RegExp][]; weapon?: RegExp }[] = [
   ...(['melee', 'ranged', 'magic'] as const).map((kind) => ({
     name: 'Elite Void',
     kind,
@@ -150,10 +150,14 @@ const SETS: { name: string; kind: Style; pieces: [Slot, RegExp][] }[] = [
     pieces: [['head', voidHelm(kind)], ['body', /^void knight top/i], ['legs', /^void knight robe/i], ['hands', /^void knight gloves/i]] as [Slot, RegExp][],
   })),
   { name: "Inquisitor's", kind: 'melee', pieces: [['head', /^inquisitor's great helm/i], ['body', /^inquisitor's hauberk/i], ['legs', /^inquisitor's plateskirt/i]] },
-  { name: 'Blood Moon', kind: 'melee', pieces: [['head', /^blood moon helm/i], ['body', /^blood moon chestplate/i], ['legs', /^blood moon tassets/i]] },
-  { name: 'Eclipse Moon', kind: 'ranged', pieces: [['head', /^eclipse moon helm/i], ['body', /^eclipse moon chestplate/i], ['legs', /^eclipse moon tassets/i]] },
-  { name: 'Obsidian', kind: 'melee', pieces: [['head', /^obsidian helmet/i], ['body', /^obsidian platebody/i], ['legs', /^obsidian platelegs/i]] },
-  { name: 'Crystal', kind: 'ranged', pieces: [['head', /^crystal helm/i], ['body', /^crystal body/i], ['legs', /^crystal legs/i]] },
+  { name: 'Blood Moon', kind: 'melee', pieces: [['head', /^blood moon helm/i], ['body', /^blood moon chestplate/i], ['legs', /^blood moon tassets/i]], weapon: /^dual macuahuitl/i },
+  { name: 'Eclipse Moon', kind: 'ranged', pieces: [['head', /^eclipse moon helm/i], ['body', /^eclipse moon chestplate/i], ['legs', /^eclipse moon tassets/i]], weapon: /^eclipse atlatl/i },
+  { name: 'Obsidian', kind: 'melee', pieces: [['head', /^obsidian helmet/i], ['body', /^obsidian platebody/i], ['legs', /^obsidian platelegs/i]], weapon: /^(tzhaar-|toktz-xil-ak|toktz-mej)/i },
+  { name: 'Crystal', kind: 'ranged', pieces: [['head', /^crystal helm/i], ['body', /^crystal body/i], ['legs', /^crystal legs/i]], weapon: /^(crystal bow|bow of faerdhinen)/i },
+  // Barrows: Dharok's needs low Hitpoints and the Blue Moon set needs binds cast in between, so neither is counted on.
+  { name: "Verac's", kind: 'melee', pieces: [['head', /^verac's helm/i], ['body', /^verac's brassard/i], ['legs', /^verac's plateskirt/i]], weapon: /^verac's flail/i },
+  { name: "Karil's", kind: 'ranged', pieces: [['head', /^karil's coif/i], ['body', /^karil's leathertop/i], ['legs', /^karil's leatherskirt/i], ['neck', /^amulet of the damned/i]], weapon: /^karil's crossbow/i },
+  { name: "Ahrim's", kind: 'magic', pieces: [['head', /^ahrim's hood/i], ['body', /^ahrim's robetop/i], ['legs', /^ahrim's robeskirt/i], ['neck', /^amulet of the damned/i]], weapon: /^ahrim's staff/i },
 ];
 
 /**
@@ -618,7 +622,8 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
         return { kit: c.kit, cost: Math.min(phaseCost(g, c.kit, ts, ctx), c.cost) };
       })
       .sort((a, b) => a.cost - b.cost)
-      .slice(0, 4);
+      // A weapon with its whole set in the bank is dressed too: alone it looks weaker than it is.
+      .filter((c, i) => i < 4 || SETS.some((s) => s.kind === style && s.weapon?.test(c.kit.weapon.n) && s.pieces.every(([slot, re]) => pool.some((it) => slotOf(it) === slot && re.test(it.n)))));
     for (const c of rest) {
       const d = dress(c);
       if (d.cost < best.cost) best = d;
@@ -680,7 +685,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
       }
       // Ammo for a ranged weapon that fires it: re-paired once the armour is on.
       if (kit.style === 'ranged' && lock.ammo == null && needsAmmo(w)) for (const a of ammoPool.filter((x) => ammoFits(w, x))) if (gear.ammo !== a.id && tryGear({ ...gear, ammo: a.id })) changed = true;
-      for (const s of SETS.filter((x) => x.kind === kit.style && !x.pieces.some(([slot]) => lock[slot] != null))) {
+      for (const s of SETS.filter((x) => x.kind === kit.style && (!x.weapon || x.weapon.test(w.n)) && !x.pieces.some(([slot]) => lock[slot] != null))) {
         const pieces = s.pieces.map(([slot, re]) => [slot, pool.find((it) => slotOf(it) === slot && re.test(it.n) && ok(it))] as const);
         if (pieces.some(([, it]) => !it)) continue;
         if (tryGear({ ...gear, ...Object.fromEntries(pieces.map(([slot, it]) => [slot, it!.id])) })) {
