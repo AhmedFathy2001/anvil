@@ -67,7 +67,7 @@ const FOURTH: [string, string, PhaseProfile[]][] = [['d', 'Dagon’hai', DAGONHA
 const ROUTES = SECOND.flatMap(([a, an, ap]) => THIRD.flatMap(([b, bn, bp]) => FOURTH.map(([c, cn, cp]) => ({ key: a + b + c, label: `${an}, ${bn}, ${cn}`, monsters: {}, patch: { phases: [...GUARDIAN, ...ap, ...bp, ...cp, ...OCELLUS] } }))));
 
 const TEAMS = [2, 3, 4, 5, 6, 7, 8];
-const ALWAYS = 'towards +75 magic attack, where your spells always land';
+const ALWAYS = 'towards the magic attack where your spells always land';
 const CASTER: ProfileRole = {
   key: 'caster',
   label: 'Caster (Standard spells)',
@@ -106,7 +106,7 @@ const FREEZER: ProfileRole = {
       { level: 92, spell: 'Blood Barrage', runes: { blood: 4, death: 4, soul: 1 } },
     ],
   },
-  magicAttack: { goal: 75, why: ALWAYS },
+  magicAttack: { goal: 75, augury: 51, why: ALWAYS },
   kitPieces: { magic: 3 },
 };
 const DAMAGE: ProfileRole = { key: 'damage', label: 'Damage (thralls)', teams: TEAMS, split: {}, thralls: true };

@@ -23,7 +23,7 @@ const FREEZE: ProfileRole['cast'] = {
     { level: 92, spell: 'Blood Barrage', runes: { blood: 4, death: 4, soul: 1 } },
   ],
 };
-const FREEZE_GOAL: ProfileRole['magicAttack'] = { goal: 140, why: 'towards +140 magic attack, where Ice Barrage always freezes the Maiden’s crabs' };
+const FREEZE_GOAL: ProfileRole['magicAttack'] = { goal: 140, augury: 104, why: 'towards the magic attack where Ice Barrage always freezes the Maiden’s crabs' };
 
 export const TOB: BossProfile = {
   key: 'tob',
@@ -66,18 +66,19 @@ export const TOB: BossProfile = {
     },
   ],
   team: { default: 4, sizes: [1, 2, 3, 4, 5], scale: 'tob' },
-  // Three or more split up: one colour of nylocas each, and a spellbook each.
+  // Three: a freeze, a melee and a range. Four: the freeze is split into north (who melees the nylocas)
+  // and south (who mages them). Five: a second melee.
   roles: [
     {
       key: 'melee',
-      label: 'Melee',
+      label: 'Melee DPS',
       teams: [3, 4, 5],
-      split: { 'nylo-melee': { 3: 1, 4: 2, 5: 2 }, 'nylo-ranged': {}, 'nylo-magic': {} },
+      split: { 'nylo-melee': { 3: 1, 4: 2, 5: 3 }, 'nylo-ranged': {}, 'nylo-magic': {} },
       thralls: true,
     },
     {
       key: 'ranger',
-      label: 'Ranger',
+      label: 'Range DPS',
       teams: [3, 4, 5],
       split: { 'nylo-ranged': { 3: 1, 4: 1, 5: 1 }, 'nylo-melee': {}, 'nylo-magic': {} },
       cast: { book: 'lunar', spells: [{ level: 94, spell: 'Vengeance', runes: { astral: 4, death: 2, earth: 10 } }] },
@@ -85,22 +86,34 @@ export const TOB: BossProfile = {
       notes: ['You share a stamina dose with Boost Potion Share before the nylocas'],
     },
     {
-      key: 'mage',
-      label: 'Freezer (mage)',
-      teams: [3, 4, 5],
-      split: { 'nylo-magic': { 3: 1, 4: 1, 5: 2 }, 'nylo-melee': {}, 'nylo-ranged': {} },
+      key: 'freeze',
+      label: 'Freeze',
+      teams: [3],
+      split: { 'nylo-magic': { 3: 1 }, 'nylo-melee': {}, 'nylo-ranged': {} },
       cast: FREEZE,
       magicAttack: FREEZE_GOAL,
       kitPieces: { magic: 5 },
+      notes: ['You freeze all of the Maiden’s crabs, then mage the blue nylocas'],
     },
     {
-      key: 'melee-freeze',
-      label: 'Freezer (melee)',
-      teams: [4],
-      split: { 'nylo-melee': { 4: 2 }, 'nylo-ranged': {}, 'nylo-magic': {} },
+      key: 'north-freeze',
+      label: 'North freeze',
+      teams: [4, 5],
+      split: { 'nylo-melee': { 4: 2, 5: 3 }, 'nylo-ranged': {}, 'nylo-magic': {} },
       cast: FREEZE,
       magicAttack: FREEZE_GOAL,
       kitPieces: { magic: 5 },
+      notes: ['You freeze north 1 and 2 and the 3s and 4s at the Maiden, then melee the nylocas on the east side'],
+    },
+    {
+      key: 'south-freeze',
+      label: 'South freeze',
+      teams: [4, 5],
+      split: { 'nylo-magic': { 4: 1, 5: 1 }, 'nylo-melee': {}, 'nylo-ranged': {} },
+      cast: FREEZE,
+      magicAttack: FREEZE_GOAL,
+      kitPieces: { magic: 5 },
+      notes: ['You freeze south 1 and 2 at the Maiden, then mage the blue nylocas'],
     },
   ],
   phases: [

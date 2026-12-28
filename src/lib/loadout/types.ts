@@ -249,7 +249,7 @@ export interface ProfileRole {
   cast?: HandCast;
   thralls?: boolean;
   /** Magic attack its spells want: armour is packed towards it. */
-  magicAttack?: { goal: number; why: string };
+  magicAttack?: { goal: number; /** Enough with Augury up. */ augury?: number; why: string };
   kitPieces?: PresetPlan['kitPieces'];
   supplies?: SupplyLine[];
   notes?: string[];

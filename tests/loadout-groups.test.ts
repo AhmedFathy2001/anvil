@@ -269,13 +269,24 @@ test('Theatre roles: their own nylocas and spellbook, every style still carried 
   assert.ok(melee.phases.some((p) => p.key === 'nylo-melee') && !melee.phases.some((p) => p.key === 'nylo-magic'));
   assert.deepEqual(melee.requirementsUnmet, []);
   assert.ok(role('ranger').casts!.includes('Vengeance'));
-  const mage = role('mage');
+  const names = (n: number) => rolesFor(profileFor('tob', idx)!, n).map((r) => r.label);
+  assert.deepEqual(names(2), []);
+  assert.deepEqual(names(3), ['Melee DPS', 'Range DPS', 'Freeze']);
+  for (const n of [4, 5]) assert.deepEqual(names(n), ['Melee DPS', 'Range DPS', 'North freeze', 'South freeze']);
+  const nylos = (r: string, n: number) => role(r, n).phases.filter((p) => p.key.startsWith('nylo-')).map((p) => p.key);
+  for (const n of [4, 5]) assert.deepEqual([nylos('north-freeze', n), nylos('south-freeze', n)], [['nylo-melee'], ['nylo-magic']]);
+  assert.deepEqual(nylos('freeze', 3), ['nylo-magic']);
+  for (const [r, n] of [['freeze', 3], ['north-freeze', 4], ['south-freeze', 5]] as const) assert.ok(role(r, n).casts!.includes('Ice Barrage'), r);
+  const mage = role('south-freeze');
   assert.equal(mage.spellbook, 'ancient');
   assert.ok(mage.casts!.includes('Ice Barrage'));
   const magicPieces = (l: Loadout) => l.switches.filter((s) => s.kit === 'magic' && s.slot !== 'weapon').length;
   assert.ok(magicPieces(mage) > magicPieces(role('ranger')), 'a freezer packs magic armour');
+  // Augury lands the freeze with less magic attack: fewer pieces than without it.
+  const noAugury = buildLoadout({ profile: profileFor('tob', idx)!, preset: 'experienced', player: { ...maxPlayer(), prayers: ['piety', 'rigour'], mode: { team: 4, role: 'south-freeze' } }, idx });
+  assert.ok(magicPieces(noAugury) >= magicPieces(mage));
   // Two players have no roles: the pick is left aside.
-  assert.equal(role('mage', 2).phases.length, role(undefined, 2).phases.length);
+  assert.equal(role('freeze', 2).phases.length, role(undefined, 2).phases.length);
 });
 
 test('a bigger team has less to do each, and no slot goes to waste', () => {

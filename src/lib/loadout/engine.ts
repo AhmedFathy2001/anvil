@@ -1011,7 +1011,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
           // Still helpless: the piece that adds the most of what the style reads.
           const gain = Number.isFinite(cur) ? cur - c - (plan.slotWorth ? swapOne : 0) : Number.isFinite(c) ? 1e6 - c : 1e5 + kindScore(idx.item(id)!.b, o.kit.style) - kindScore(idx.item(base[slot])?.b ?? [0, 0, 0, 0, 0, 0, 0, 0, 0], o.kit.style);
           // A freezer's armour: worth its slot until the freezes always land.
-          const short = profile.magicAttack && o.kit.style === 'magic' ? profile.magicAttack.goal - magicAttackOf(base) : 0;
+          const short = profile.magicAttack && o.kit.style === 'magic' ? ((prayers.includes('augury') ? profile.magicAttack.augury : undefined) ?? profile.magicAttack.goal) - magicAttackOf(base) : 0;
           const toward = short > 0 ? Math.min(short, (idx.item(id)?.b[3] ?? 0) - (idx.item(base[slot])?.b[3] ?? 0)) : 0;
           const worth = toward >= FREEZE_FROM ? gain + (plan.slotWorth ?? 0) + toward : gain;
           if (worth > from && (!best || worth > best.gain)) best = { o, id, slot, gain: worth, cur, ...(toward >= FREEZE_FROM ? { why: profile.magicAttack!.why } : {}) };
