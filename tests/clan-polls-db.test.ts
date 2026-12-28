@@ -38,10 +38,9 @@ const start = (over: Partial<Parameters<typeof lib.createPoll>[0]> = {}) =>
     clanId, question: 'Next?', options: [{ id: '1', type: 'skill', metric: 'agility' }, { id: '2', type: 'skill', metric: 'mining' }] as never, multi: false, hours: 24, channelId: '55',
     resultMode: 'winner', topN: 1, make: 'ask', startAt: null, lengthDays: 7, templateCompetitionId: null, rosterOnly: true, copyMoney: false, createdById: null, ...over,
   });
-const press = async (pollId: number, optionId: string, discordId: string, guild = GUILD) => {
-  const r = await lib.handlePollButton({ type: 3, guild_id: guild, member: { user: { id: discordId } }, data: { custom_id: `pv:${pollId}:${optionId}` } } as never);
-  return (r as { data: { content: string; flags: number } }).data;
-};
+const tap = async (id: string, discordId: string, guild = GUILD) =>
+  (await lib.handlePollButton({ type: 3, guild_id: guild, member: { user: { id: discordId } }, data: { custom_id: id } } as never)) as { type: number; data: { content: string; flags: number; components: { components: { custom_id: string }[] }[] } };
+const press = async (pollId: number, optionId: string, discordId: string, guild = GUILD) => (await tap(`pv:${pollId}:${optionId}`, discordId, guild)).data;
 const counts = async (id: number) => {
   const row = await db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, id) });
   const { counts: c, voters } = await lib.pollTally(row!);
@@ -83,13 +82,22 @@ test('the latest vote stands, wherever it was made, and counts once', async () =
   assert.deepEqual(await counts(poll.id), [1, 0, 1]);
   const said = await press(poll.id, '2', '1001');
   assert.equal(said.flags, 64, 'answered privately');
-  assert.match(said.content, /voting for Mining/);
+  assert.match(said.content, /Switched from \*\*Agility\*\* to \*\*Mining\*\*/);
   assert.deepEqual(await counts(poll.id), [0, 1, 1], 'Discord moved the site vote');
   assert.deepEqual((await lib.pollView(row, m.playerId)).mine, ['2'], 'and the site shows it');
   await lib.setSiteVote(row, m.playerId, ['1']);
   assert.deepEqual(await counts(poll.id), [1, 0, 1], 'and back');
-  await press(poll.id, '1', '1001');
-  assert.deepEqual(await counts(poll.id), [0, 0, 0], 'pressed again: taken back');
+  assert.match((await press(poll.id, '1', '1001')).content, /already voting for .*Nothing changed/);
+  assert.deepEqual(await counts(poll.id), [1, 0, 1], 'pressed again: kept');
+  const asked = await tap(`pvc:${poll.id}`, '1001');
+  assert.deepEqual([asked.type, asked.data.flags], [4, 64]);
+  assert.match(asked.data.content, /voting for \*\*Agility/);
+  assert.deepEqual(await counts(poll.id), [1, 0, 1], 'asking changes nothing');
+  const undone = await tap(asked.data.components[0].components[0].custom_id, '1001');
+  assert.equal(undone.type, 7, 'the private reply is rewritten');
+  assert.deepEqual(undone.data.components, []);
+  assert.deepEqual(await counts(poll.id), [0, 0, 0], 'taken back');
+  assert.match((await tap(`pvc:${poll.id}`, '1001')).data.content, /haven’t voted/);
 });
 
 test('two presses at once leave one vote', async () => {
