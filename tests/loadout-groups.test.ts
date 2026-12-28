@@ -274,7 +274,7 @@ test('Void in the Theatre: one body, a helm a style', () => {
   assert.equal(idx.item(l.worn.body)?.n, 'Elite void top');
   for (const h of ['Void ranger helm', 'Void mage helm']) assert.ok(has.includes(h), h);
   for (const x of ["Ahrim's robetop", "Black d'hide body"]) assert.ok(!has.includes(x), x);
-  assert.ok(l.notes.some((n) => n.startsWith('Void all through')));
+  assert.ok(l.notes?.some((n) => n.startsWith('Void all through')));
 });
 
 test('Theatre roles: their own nylocas and spellbook, every style still carried for Vasilias', () => {
