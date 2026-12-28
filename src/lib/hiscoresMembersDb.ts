@@ -12,6 +12,7 @@ import {
   accounts,
   clanMemberships,
   clanRoster,
+  earlierYears,
   memberDailyStats,
   memberMilestones,
   settings,
@@ -160,6 +161,7 @@ export async function notOnAnvilDetails(clanId: number, accountIds: number[]): P
 export async function dropReadings(accountId: number): Promise<void> {
   await db.transaction(async (tx) => {
     // clan-scope: global -- one account's own readings, by id.
+    await tx.delete(earlierYears).where(eq(earlierYears.accountId, accountId));
     await tx.delete(memberDailyStats).where(eq(memberDailyStats.accountId, accountId));
     await tx.delete(accountRecords).where(eq(accountRecords.accountId, accountId));
     await tx.delete(accountPeriodBaselines).where(eq(accountPeriodBaselines.accountId, accountId));

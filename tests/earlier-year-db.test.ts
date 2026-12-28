@@ -133,13 +133,10 @@ test('no answer now is not an answer: nothing is stored, and it is tried again a
   assert.ok((await earlierYear(a.id, a.rsn, '2026')).value);
 });
 
-test('nothing is asked for a member Anvil read all year, or one who asked to be left out', async () => {
+test('nothing is asked for a member Anvil read all year', async () => {
   answer();
   const full = await member('2026-01-03');
   assert.equal((await earlierYear(full.id, full.rsn, '2026')).value, null);
-  const out = await member();
-  await db.update(s.accounts).set({ hiscoresOptOutAt: new Date().toISOString() }).where(eq(s.accounts.id, out.id));
-  assert.equal((await earlierYear(out.id, out.rsn, '2026')).value, null);
   assert.equal(asked.length, 0);
 });
 
@@ -150,10 +147,19 @@ test('filling in ahead of time: only those still waiting, and it ends', async ()
   await member();
   await member();
   await member('2026-01-03');
-  const out = await member();
-  await db.update(s.accounts).set({ hiscoresOptOutAt: new Date().toISOString() }).where(eq(s.accounts.id, out.id));
+  const gone = await member();
+  await db.update(s.accounts).set({ erasedAt: new Date().toISOString(), claimedAt: null }).where(eq(s.accounts.id, gone.id));
   assert.deepEqual(await fillEarlierYears('2026', 1), { asked: 1, found: 1, later: 0, left: 1 });
   assert.deepEqual(await fillEarlierYears('2026', 4), { asked: 1, found: 1, later: 0, left: 0 });
   assert.deepEqual(await fillEarlierYears('2026', 4), { asked: 0, found: 0, later: 0, left: 0 });
   assert.equal(asked.length, 6);
+});
+
+test('when the readings of a name are cleared, this goes with them', async () => {
+  const { dropReadings } = await import('../src/lib/hiscoresMembersDb.ts');
+  answer();
+  const a = await member();
+  assert.ok((await earlierYear(a.id, a.rsn, '2026')).value);
+  await dropReadings(a.id);
+  assert.equal((await db.select().from(s.earlierYears).where(eq(s.earlierYears.accountId, a.id))).length, 0);
 });

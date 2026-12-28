@@ -8,6 +8,7 @@ import { db } from '@/db';
 import { accounts, accountStatSnapshots, earlierYears, memberDailyStats } from '@/db/schema';
 import { claimWindow, sharedWork, windowHeld } from '@/lib/crossProcess';
 import { shapeEarlier, type EarlierYear, type StartLine } from '@/lib/earlierYearRules';
+import { notErasedStandIn } from '@/lib/erasedCharacters';
 import type { HiscoresSnapshot } from '@/lib/hiscores';
 import { log } from '@/lib/logger';
 import { read, Unknown, withinAllowance } from '@/lib/outsideYear';
@@ -101,8 +102,6 @@ export async function earlierYear(accountId: number, rsn: string, year: string):
   const kept = await stored(accountId, year, firstDay);
   if (kept) return { value: kept.value, settled: true, firstDay };
 
-  const acct = await db.query.accounts.findFirst({ where: eq(accounts.id, accountId), columns: { hiscoresOptOutAt: true } });
-  if (!acct || acct.hiscoresOptOutAt) return { ...NONE, firstDay };
   const key = `${accountId}:${year}`;
   if (await windowHeld(`${SCOPE}-retry`, key)) return { value: null, settled: false, firstDay };
 
@@ -135,7 +134,7 @@ export async function fillEarlierYears(year: string, limit: number): Promise<{ a
     .from(accounts)
     .innerJoin(memberDailyStats, and(eq(memberDailyStats.accountId, accounts.id), gte(memberDailyStats.day, `${year}-01-01`), lt(memberDailyStats.day, `${Number(year) + 1}-01-01`)))
     .leftJoin(earlierYears, and(eq(earlierYears.accountId, accounts.id), eq(earlierYears.year, year)))
-    .where(and(isNull(accounts.hiscoresOptOutAt), isNull(earlierYears.accountId)))
+    .where(and(isNull(earlierYears.accountId), notErasedStandIn))
     .groupBy(accounts.id)
     .having(sql`min(${memberDailyStats.day}) > ${`${year}-01-07`}`)
     // In no order otherwise: one that keeps failing must not hold up the rest.
