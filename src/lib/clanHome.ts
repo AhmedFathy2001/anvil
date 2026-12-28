@@ -51,7 +51,7 @@ export interface PublicClanHome {
   /** Its picked colour (lib/artPalette), or null for Anvil gold. */
   accent: string | null;
   recruiting: boolean;
-  /** The clan takes trials on Anvil (lib/clanTrials): the recruiting box links to /clans/trial/<slug>. */
+  /** The clan takes trials on Anvil (lib/clanTrials): the recruiting box links to /clans/join/<slug>. */
   trials: boolean;
   openToChallenges: boolean;
   guestPolicy: string;

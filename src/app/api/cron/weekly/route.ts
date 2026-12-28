@@ -17,6 +17,7 @@ import { log } from '@/lib/logger';
 import { timingSafeStrEqual } from '@/lib/auth';
 import { rollWeeklySeries } from '@/lib/weeklyRepeat';
 import { pollTick } from '@/lib/clanPollsDb';
+import { closeQuietTrials } from '@/lib/joining';
 import { runDueReviews } from '@/lib/rankLaddersDb';
 import { sweepAllPoints } from '@/lib/clanPointsDb';
 import { pruneOpenDrops } from '@/lib/clanSplitsDb';
@@ -117,6 +118,8 @@ export async function GET(request: Request) {
   // Clan polls (lib/clanPollsDb): winner's-pick rounds, Discord votes read, due polls decided and
   // their competitions set up. After the settle pass, so a winner's pick sees the posted results.
   await pollTick().catch((err) => log.warn('weekly-cron.polls-failed', {}, err));
+  // Trials to join that nobody touched, where the clan has them close by themselves (lib/joining).
+  await closeQuietTrials().catch((err) => log.warn('weekly-cron.joining-failed', {}, err));
   // Rank-up reviews whose day has come (lib/rankLaddersDb): worked out once, frozen for staff.
   await runDueReviews().catch((err) => log.warn('weekly-cron.rank-reviews-failed', {}, err));
   // Clan points (lib/clanPointsDb): automatic awards, once each; and split drops nobody answered go.

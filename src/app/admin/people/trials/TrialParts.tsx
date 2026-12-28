@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
 import Input from '@/components/Input';
@@ -12,62 +12,6 @@ import type { Grade, TrialItem, TrialSheet } from '@/lib/clanTrials';
 import type { TrialView } from '@/lib/clanTrialsDb';
 
 const API = '/api/admin/trials';
-
-interface Data {
-  sheet: TrialSheet;
-  trials: TrialView[];
-  isAdmin: boolean;
-  slug: string;
-}
-
-/**
- * Trials to join the clan: the checklist (admins) and the trials waiting to be graded (moderators).
- * Nothing on the sheet is checked automatically: staff raid with the applicant or watch their
- * recording, then mark each item.
- */
-export default function TrialsAdmin() {
-  const [data, setData] = useState<Data | null>(null);
-  const [tab, setTab] = useState<'queue' | 'sheet'>('queue');
-  const load = () =>
-    clanFetch(API)
-      .then((r) => (r.ok ? (r.json() as Promise<Data>) : null))
-      .then((d) => {
-        if (d) setData(d);
-      })
-      .catch(() => null);
-  useEffect(() => {
-    load();
-  }, []);
-  if (!data) return <p className="text-sm text-text-muted">Loading…</p>;
-  const waiting = data.trials.filter((t) => t.status === 'submitted').length;
-  return (
-    <div className="space-y-4">
-      <div className="flex gap-2">
-        <TabBtn on={tab === 'queue'} onClick={() => setTab('queue')}>
-          Trials{waiting ? ` (${waiting} waiting)` : ''}
-        </TabBtn>
-        {data.isAdmin && (
-          <TabBtn on={tab === 'sheet'} onClick={() => setTab('sheet')}>
-            The checklist
-          </TabBtn>
-        )}
-      </div>
-      {tab === 'queue' ? <Queue data={data} reload={load} /> : <SheetEditor initial={data.sheet} slug={data.slug} onSaved={load} />}
-    </div>
-  );
-}
-
-function TabBtn({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`rounded-lg px-3 py-1.5 text-sm ${on ? 'bg-gold text-brown-dark font-semibold' : 'border border-card-border text-text-muted hover:text-gold'}`}
-    >
-      {children}
-    </button>
-  );
-}
 
 function Btn({ onClick, children, primary, disabled }: { onClick: () => void; children: React.ReactNode; primary?: boolean; disabled?: boolean }) {
   return (
@@ -91,49 +35,15 @@ function TagChip({ tag }: { tag: string | null }) {
   );
 }
 
-// ── The queue ───────────────────────────────────────────────────────────────────────────────────
-
-function Queue({ data, reload }: { data: Data; reload: () => void }) {
-  const [open, setOpen] = useState<number | null>(null);
-  if (!data.sheet.on && !data.trials.length)
-    return (
-      <p className="text-sm text-text-muted">
-        No trials yet. {data.isAdmin ? 'Set up the checklist, then turn it on: applicants find it on your clan page.' : 'An admin sets up the checklist first.'}
-      </p>
-    );
-  if (!data.trials.length) return <p className="text-sm text-text-muted">No trials sent in yet.</p>;
-  return (
-    <div className="space-y-2">
-      {data.trials.map((t) => (
-        <div key={t.id} className="rounded-xl border border-card-border bg-card-bg">
-          <button type="button" onClick={() => setOpen(open === t.id ? null : t.id)} className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left">
-            <span className="font-semibold">{t.rsn}</span>
-            <span className="text-xs text-text-muted">
-              {t.sheet.raids
-                .filter((r) => t.entries[r.id])
-                .map((r) => `${r.name} (${t.entries[r.id].way === 'recording' ? 'recording' : 'raid with staff'})`)
-                .join(', ')}
-            </span>
-            <span className="ml-auto text-xs">
-              {t.status === 'submitted' ? (
-                <span className="text-gold">
-                  Waiting, {t.tally.done}/{t.tally.of} done{t.tally.missed ? `, ${t.tally.missed} missed` : ''}
-                </span>
-              ) : (
-                <span className={t.status === 'passed' ? 'text-emerald-300' : 'text-red-300'}>{t.status === 'passed' ? 'Passed' : 'Not passed'}</span>
-              )}
-            </span>
-          </button>
-          {open === t.id && <Grading trial={t} reload={reload} />}
-        </div>
-      ))}
-    </div>
-  );
-}
+// ── Grading ─────────────────────────────────────────────────────────────────────────────────────
 
 const GRADE_LABEL: Record<Grade, string> = { done: 'Done', missed: 'Missed', na: 'Not their role' };
 
-function Grading({ trial, reload }: { trial: TrialView; reload: () => void }) {
+/**
+ * One trial, graded item by item and then decided. Nothing on the sheet is checked automatically: staff
+ * raid with the applicant or watch their recording, then mark each item. Read-only once decided.
+ */
+export function Grading({ trial, reload }: { trial: TrialView; reload: () => void }) {
   const [grades, setGrades] = useState(trial.grades);
   const [notes, setNotes] = useState(trial.notes);
   const [verdict, setVerdict] = useState('');
@@ -177,7 +87,7 @@ function Grading({ trial, reload }: { trial: TrialView; reload: () => void }) {
             type="button"
             disabled={!live}
             onClick={() => grade(it.id, g)}
-            className={`rounded-md px-2 py-0.5 text-xs ${
+            className={`min-h-8 rounded-md px-2.5 text-xs ${
               grades[it.id] === g
                 ? g === 'done'
                   ? 'bg-emerald-500/25 text-emerald-200'
@@ -196,7 +106,7 @@ function Grading({ trial, reload }: { trial: TrialView; reload: () => void }) {
     live ? (
       <Input
         className="mt-1 text-xs"
-        placeholder="Note for this room (they see it)"
+        placeholder={key === 'general' ? 'Note (they see it)' : 'Note for this room (they see it)'}
         value={notes[key] ?? ''}
         maxLength={500}
         onChange={(e) => setNotes({ ...notes, [key]: e.target.value })}
@@ -208,7 +118,7 @@ function Grading({ trial, reload }: { trial: TrialView; reload: () => void }) {
 
   const raids = trial.sheet.raids.filter((r) => trial.entries[r.id]);
   return (
-    <div className="space-y-4 border-t border-card-border px-4 py-3">
+    <div className="space-y-4">
       {trial.note && <p className="text-sm text-text-muted">From them: {trial.note}</p>}
       {trial.sheet.general.length > 0 && (
         <div>
@@ -280,7 +190,7 @@ const TAG_OPTIONS = [
   { value: 'role', label: 'Only on a role…' },
 ];
 
-function SheetEditor({ initial, slug, onSaved }: { initial: TrialSheet; slug: string; onSaved: () => void }) {
+export function SheetEditor({ initial, slug }: { initial: TrialSheet; slug: string }) {
   const [sheet, setSheet] = useState(initial);
   const [paste, setPaste] = useState('');
   const [showPaste, setShowPaste] = useState(!initial.raids.length);
@@ -306,7 +216,6 @@ function SheetEditor({ initial, slug, onSaved }: { initial: TrialSheet; slug: st
     if (r?.ok) {
       setSheet(((await r.json()) as { sheet: TrialSheet }).sheet);
       setMsg('Saved.');
-      onSaved();
     } else setMsg('That didn’t save.');
   }
 
@@ -342,7 +251,7 @@ function SheetEditor({ initial, slug, onSaved }: { initial: TrialSheet; slug: st
         </Switch>
         <Input className="w-56" value={sheet.title} maxLength={80} onChange={(e) => set({ title: e.target.value })} aria-label="Title" placeholder="Trial" />
         <span className="text-xs text-text-muted">
-          Applicants find it at /clans/trial/{slug}, and from the recruiting box on your clan page while it says you’re recruiting.
+          Applicants find it at /clans/join/{slug}, and from the recruiting box on your clan page while it says you’re recruiting.
         </span>
         <Textarea
           rows={3}

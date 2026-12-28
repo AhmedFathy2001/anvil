@@ -16,7 +16,7 @@ interface Data {
   clanName: string;
   sheet: TrialSheet;
   signedIn: boolean;
-  mine: { accountId: number; rsn: string; trial: TrialView | null }[];
+  mine: { accountId: number; rsn: string; unproven: boolean; trial: TrialView | null; retry: { ok: true } | { ok: false; until: number | null } }[];
 }
 
 const WAYS = [
@@ -28,7 +28,7 @@ const WAYS = [
  * The applicant's side of a trial: read the whole checklist, pick raids and how each is shown (raid
  * with staff, or a recording of their own), send it in, see how it went.
  */
-export default function TrialClient({ slug }: { slug: string }) {
+export default function TrialClient({ slug, onChange }: { slug: string; /** Sent, taken back: the page around it may be on another step now. */ onChange?: () => void }) {
   const api = `/api/clans/${slug}/trial`;
   const [data, setData] = useState<Data | null>(null);
   const [accountId, setAccountId] = useState<number | null>(null);
@@ -80,19 +80,22 @@ export default function TrialClient({ slug }: { slug: string }) {
     let trialId = trial && trial.status === 'draft' ? trial.id : null;
     if (!trialId) trialId = (await post({ action: 'start', accountId }))?.trialId ?? null;
     if (!trialId) return;
-    if (await post({ action: submit ? 'submit' : 'save', trialId, entries, note })) load();
+    if (await post({ action: submit ? 'submit' : 'save', trialId, entries, note })) {
+      load();
+      if (submit) onChange?.();
+    }
   }
 
   // A new attempt after a fail (or a withdrawal) starts a fresh trial; a pass is the end of it.
-  const editable = !trial || trial.status === 'draft' || trial.status === 'failed' || trial.status === 'withdrawn';
+  const blocked = mine && !mine.retry.ok ? mine.retry : null;
+  const editable = !blocked && !mine?.unproven && (!trial || trial.status === 'draft' || trial.status === 'failed' || trial.status === 'withdrawn');
   const decided = trial && (trial.status === 'passed' || trial.status === 'failed');
   const chosen = (id: string, required: boolean) => required || !!entries[id];
 
   return (
     <div className="space-y-5">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-gold">{data.clanName}</p>
-        <h1 className="text-2xl font-bold">{sheet.title}</h1>
+        <h2 className="text-xl font-bold">{sheet.title}</h2>
         {sheet.intro && <p className="mt-2 whitespace-pre-line text-sm text-text-muted">{sheet.intro}</p>}
         <p className="mt-2 text-xs text-text-muted">
           Items marked with a role only count if you’re on that role. Bonus items are nice to have, never needed. Staff mark each one after raiding with you or watching your recording.
@@ -100,7 +103,7 @@ export default function TrialClient({ slug }: { slug: string }) {
       </header>
 
       {!data.signedIn ? (
-        <ClanLink href={`/login?return=${encodeURIComponent(`/clans/trial/${slug}`)}`} className="inline-block rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-brown-dark">
+        <ClanLink href={`/login?return=${encodeURIComponent(`/clans/join/${slug}`)}`} className="inline-block rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-brown-dark">
           Sign in to take the trial
         </ClanLink>
       ) : data.mine.length === 0 ? (
@@ -123,17 +126,32 @@ export default function TrialClient({ slug }: { slug: string }) {
       {trial?.status === 'submitted' && (
         <Banner>
           Sent in {new Date(trial.submittedAt!).toLocaleDateString()}. Staff will be in touch to raid with you, or are watching your recording.{' '}
-          <button type="button" className="underline" disabled={busy} onClick={() => post({ action: 'withdraw', trialId: trial.id }).then((d) => d && load())}>
+          <button type="button" className="underline" disabled={busy} onClick={() => post({ action: 'withdraw', trialId: trial.id }).then((d) => {
+                if (!d) return;
+                load();
+                onChange?.();
+              })}>
             Take it back
           </button>
         </Banner>
       )}
       {decided && (
         <Banner tone={trial.status === 'passed' ? 'good' : 'bad'}>
-          {trial.status === 'passed' ? 'You passed. Staff will get you into the clan in game.' : 'Not this time. See how each room went below; you can try again.'}
+          {trial.status === 'passed' ? 'You passed. Staff will get you into the clan in game.' : 'Not this time. See how each room went below.'}
           {trial.decidedNote && <span className="mt-1 block">“{trial.decidedNote}”</span>}
         </Banner>
       )}
+
+      {mine?.unproven && (
+        <Banner>
+          Link {mine.rsn} first, with the RuneLite plugin or the short XP check.{' '}
+          {/* clan-prefix: platform -- a person's own characters are the apex's. */}
+          <ClanLink href="/settings/characters" className="font-semibold text-gold underline underline-offset-2">
+            Link it
+          </ClanLink>
+        </Banner>
+      )}
+      {blocked && <Banner>{blocked.until ? `You can try again from ${new Date(blocked.until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}.` : 'Staff open it for you when you can try again. You get a message.'}</Banner>}
 
       {sheet.general.length > 0 && (
         <Card title="General standards (every raid)">
@@ -197,6 +215,7 @@ export default function TrialClient({ slug }: { slug: string }) {
                 )}
               </div>
             )}
+            <Looked open={!!decided} label={`What they look for in ${r.name}`}>
             {r.sections.map((s) => (
               <div key={s.id} className="mt-2">
                 <p className="text-xs font-semibold text-text-muted">{s.name}</p>
@@ -204,6 +223,7 @@ export default function TrialClient({ slug }: { slug: string }) {
                 {decided && trial.notes[s.id] && <p className="mt-1 text-xs text-text-muted">Staff: {trial.notes[s.id]}</p>}
               </div>
             ))}
+            </Looked>
           </Card>
         );
       })}
@@ -241,6 +261,20 @@ function Card({ title, right, children }: { title: string; right?: React.ReactNo
       </div>
       {children}
     </section>
+  );
+}
+
+/** A raid's rooms: folded while choosing, since a sheet can run to a hundred lines; open once graded. */
+function Looked({ open, label, children }: { open: boolean; label: string; children: React.ReactNode }) {
+  const [shown, setShown] = useState<boolean | null>(null);
+  const on = shown ?? open;
+  return (
+    <>
+      <button type="button" aria-expanded={on} onClick={() => setShown(!on)} className="min-h-9 text-[13.5px] font-semibold text-gold hover:text-gold-light">
+        {on ? 'Hide what they look for' : label}
+      </button>
+      {on && children}
+    </>
   );
 }
 
