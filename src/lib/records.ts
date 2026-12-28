@@ -15,10 +15,12 @@ import {
   RECORD_PERIODS,
   backfillRecords,
   baselinesToRoll,
+  startedBefore,
   improvements,
   metricValues,
   movedMetrics,
   periodGains,
+  periodStart,
   recordKey,
   snapshotOfValues,
   type Baseline,
@@ -55,6 +57,9 @@ export interface RecordsUpdateInput {
   snapshot: HiscoresSnapshot;
   previous: HiscoresSnapshot | null;
   now?: Date;
+  /** When `previous` was read, for a gain covering more than a day (lib/catchUp). It says nothing about
+   *  a period that began after that: such a period starts counting from here. */
+  since?: string | null;
 }
 
 /** Fold one stat update into the account's baselines and records. Never throws. */
@@ -84,7 +89,12 @@ async function updateRecordsInner(input: RecordsUpdateInput): Promise<{ rolled: 
     values: onTodaysRates(parseValues(r.values)),
   }));
 
-  const rolled = baselinesToRoll(existing, previous, current, now);
+  const { since } = input;
+  const unknown = since ? RECORD_PERIODS.filter((p) => !startedBefore(p, now, since)) : [];
+  const rolled = [
+    ...baselinesToRoll(existing, previous, current, now).filter((b) => !unknown.includes(b.period)),
+    ...unknown.map((period) => ({ period, periodStart: periodStart(period, now), values: { ...current } })),
+  ];
   for (const b of rolled) {
     await db
       .insert(accountPeriodBaselines)

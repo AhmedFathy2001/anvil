@@ -14,6 +14,7 @@
 
 import { COMBAT_METRIC, MAX_COMBAT_LEVEL, reachedMaxCombat } from '@/lib/combatLevel';
 import { db } from '@/db';
+import { catchUpDays, spread, spreadDeltas, type DayShare } from '@/lib/catchUp';
 import { computeDeltas, mergeDeltas, type StatDeltas } from '@/lib/statDeltas';
 import { accounts, memberDailyStats, memberMilestones } from '@/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
@@ -25,7 +26,7 @@ import { announceMilestones } from '@/lib/milestoneAnnounce';
 import { keepTotalXpStep, TOTAL_XP_GRAIN_M, TOTAL_XP_RECORD_STEP_M } from '@/lib/levelRules';
 import { wantedTotalXpStepsM } from '@/lib/levelRulesStore';
 import { log } from '@/lib/logger';
-import { updateRecords } from '@/lib/records';
+import { ensureRecordsBackfilled, updateRecords } from '@/lib/records';
 import { gateMilestones } from '@/lib/milestoneGate';
 
 // ── Adaptive polling ─────────────────────────────────────────────────────────────────────────────
@@ -60,6 +61,8 @@ export interface DailyRollupInput {
   snapshot: HiscoresSnapshot;
   /** The previous snapshot, for the deltas. Null on a member's first-ever fetch (no gains recorded). */
   previous: HiscoresSnapshot | null;
+  /** When `previous` was read. More than a day ago, the gain is spread over the days since (lib/catchUp). */
+  previousAt?: string | null;
   now?: Date;
 }
 
@@ -106,6 +109,15 @@ export async function recordDailyStats(input: DailyRollupInput): Promise<DailyRo
 
   const nothingMoved = xpGained === 0 && ehbMilliGained === 0 && ehpMilliGained === 0;
   const hasDeltas = !!(deltas.skills || deltas.bosses || deltas.levels);
+
+  const missed = input.previous && !nothingMoved ? catchUpDays(input.previousAt, now) : null;
+  if (input.previous && missed) {
+    // Records are seeded from the daily rows, once: before the estimated days go in.
+    await ensureRecordsBackfilled(input.accountId);
+    await writeCatchUp(input.accountId, missed, { deltas, previousXp, xpGained, ehpMilli, ehbMilli, ehpMilliGained, ehbMilliGained, now });
+    await updateRecords({ accountId: input.accountId, snapshot: input.snapshot, previous: input.previous, now, since: input.previousAt });
+    return { wrote: true, day, xpGained, ehpMilliGained, ehbMilliGained };
+  }
 
   // The day's row is read when there's per-metric detail to merge into, and when nothing moved (to
   // decide whether a first row is still owed). An idle tick with no gains reads nothing.
@@ -168,6 +180,53 @@ export async function recordDailyStats(input: DailyRollupInput): Promise<DailyRo
   }
 
   return { wrote: true, day, xpGained, ehpMilliGained, ehbMilliGained };
+}
+
+/** One reading's gain over the days it covers, all or nothing. A day with a row already is added to. */
+async function writeCatchUp(
+  accountId: number,
+  days: DayShare[],
+  g: { deltas: StatDeltas; previousXp: number; xpGained: number; ehpMilli: number; ehbMilli: number; ehpMilliGained: number; ehbMilliGained: number; now: Date },
+): Promise<void> {
+  const xp = spread(g.xpGained, days);
+  const ehp = spread(g.ehpMilliGained, days);
+  const ehb = spread(g.ehbMilliGained, days);
+  const parts = spreadDeltas(g.deltas, days);
+  await db.transaction(async (tx) => {
+    let overallXp = g.previousXp;
+    let [ehpLeft, ehbLeft] = [g.ehpMilliGained, g.ehbMilliGained];
+    for (const [i, { day }] of days.entries()) {
+      overallXp += xp[i];
+      ehpLeft -= ehp[i];
+      ehbLeft -= ehb[i];
+      const moved = parts[i].skills || parts[i].bosses || parts[i].levels;
+      if (!moved && xp[i] === 0 && ehp[i] === 0 && ehb[i] === 0) continue;
+      const [have] = await tx
+        .select({ deltas: memberDailyStats.deltas })
+        .from(memberDailyStats)
+        .where(and(eq(memberDailyStats.accountId, accountId), eq(memberDailyStats.day, day)))
+        .for('update');
+      const row = {
+        overallXp,
+        ehpMilli: Math.max(0, g.ehpMilli - ehpLeft),
+        ehbMilli: Math.max(0, g.ehbMilli - ehbLeft),
+        deltas: moved ? JSON.stringify(mergeDeltas(parseStoredDeltas(have?.deltas), parts[i])) : (have?.deltas ?? null),
+        updatedAt: g.now.toISOString(),
+      };
+      await tx
+        .insert(memberDailyStats)
+        .values({ accountId, day, ...row, xpGained: xp[i], ehpMilliGained: ehp[i], ehbMilliGained: ehb[i] })
+        .onConflictDoUpdate({
+          target: [memberDailyStats.accountId, memberDailyStats.day],
+          set: {
+            ...row,
+            xpGained: sql`${memberDailyStats.xpGained} + ${xp[i]}`,
+            ehpMilliGained: sql`${memberDailyStats.ehpMilliGained} + ${ehp[i]}`,
+            ehbMilliGained: sql`${memberDailyStats.ehbMilliGained} + ${ehb[i]}`,
+          },
+        });
+    }
+  });
 }
 
 // ── Milestones ───────────────────────────────────────────────────────────────────────────────────
