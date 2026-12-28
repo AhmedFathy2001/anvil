@@ -319,3 +319,40 @@ test('a vote from Discord or the site tells the clan\'s members, once for a burs
     pg.release(true);
   }
 });
+
+test('the winner picks in Discord: mentioned, only them, and the vote is a new message', async () => {
+  await settings.setSetting(clanId, 'discord_bot_token', null); // an earlier test put the clan on its own bot
+  const [winner, other] = [await member('4001'), await member('4002')];
+  const [comp] = await db.insert(s.weeklyCompetitions).values({ clanId, type: 'boss', metric: 'zulrah', title: 'Boss week', status: 'completed', startDate: '2026-12-01T00:00:00.000Z', endDate: '2099-12-08T00:00:00.000Z', resultsPostedAt: '2026-12-08T00:10:00.000Z' }).returning();
+  const [acct] = await db.select().from(s.accounts).where(eq(s.accounts.rsn, winner.rsn));
+  await settings.setSetting(clanId, 'winners_pick', JSON.stringify({ on: true, pickers: 1, maxPicks: 2, channelId: '55', since: '2026-12-01T00:00:00.000Z', pool: [{ type: 'boss', metric: 'vorkath' }, { type: 'boss', metric: 'zulrah' }, { type: 'boss', metric: 'cerberus' }] }));
+  const [poll] = await db.insert(s.clanPolls).values({ clanId, kind: 'winners_pick', status: 'picking', question: 'Next?', options: '[]', channelId: '55', make: 'ask', resultMode: 'winner', topN: 1, sourceCompetitionId: comp.id, pickers: JSON.stringify([winner.playerId]), pickBy: new Date(Date.now() + 3_600_000).toISOString(), maxPicks: 2, pollHours: 24, messageId: '600', discordButtons: true } as never).returning();
+  assert.ok(acct);
+
+  assert.match((await tap(`wpo:${poll.id}`, '4002')).data.content, /Only the winner picks/);
+  assert.match((await tap(`wpo:${poll.id}`, '4001', '900000000000000009')).data.content, /gone/);
+  const opened = await tap(`wpo:${poll.id}`, '4001');
+  assert.equal(opened.data.flags, 64);
+  const menuId = opened.data.components[0].components[0].custom_id;
+  const chosen = (await lib.handlePollButton({ type: 3, guild_id: GUILD, member: { user: { id: '4001' } }, data: { custom_id: menuId, values: ['0', '2'] } } as never)) as typeof opened;
+  assert.equal(chosen.type, 7);
+  assert.match(chosen.data.content, /Vorkath\*\* and \*\*Cerberus/);
+  // Nothing is stored until it is settled, and a changed list starts over.
+  assert.equal((await lib.picksOf(poll.id, winner.playerId)).length, 0);
+  assert.match((await tap(`wpd:${poll.id}:zzz:0-2`, '4001')).data.content, /changed the list/);
+
+  calls.length = 0;
+  const settle = chosen.data.components.flatMap((c) => c.components).find((c) => c.custom_id.startsWith('wpd'))!.custom_id;
+  assert.match((await tap(settle, '4001')).data.content, /Done/);
+  let row = null as typeof poll | null;
+  for (let i = 0; i < 100 && row?.messageId !== '777'; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    row = (await db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, poll.id) })) ?? null;
+  }
+  assert.deepEqual([row!.status, row!.messageId, row!.discordButtons], ['open', '777', true]);
+  const old = calls.find((c) => c.method === 'PATCH' && c.path.endsWith('/messages/600'))!;
+  assert.match(JSON.stringify(old.body), /Picked: Vorkath, Cerberus\. The vote is open/);
+  assert.equal(calls.filter((c) => c.method === 'POST' && c.path === '/channels/55/messages').length, 1);
+  assert.match((await tap(`wpo:${poll.id}`, '4001')).data.content, /already/);
+  assert.ok(other);
+});

@@ -290,10 +290,12 @@ export interface ActionRow {
     style?: number;
     label?: string;
     custom_id: string;
-    emoji?: { name: string };
+    emoji?: { id?: string; name: string };
     /** STRING_SELECT only. */
     placeholder?: string;
-    options?: { label: string; value: string; description?: string; default?: boolean }[];
+    options?: { label: string; value: string; description?: string; default?: boolean; emoji?: { id?: string; name: string } }[];
+    min_values?: number;
+    max_values?: number;
   }[];
 }
 

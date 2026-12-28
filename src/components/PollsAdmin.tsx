@@ -11,7 +11,8 @@ import Select, { type SelectOption } from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
 import PollSetupFields, { LengthField } from '@/components/PollSetupFields';
 import OptionPicker, { picksToSend, type Metric, type Pick, type Run } from '@/components/PollOptionPicker';
-import { DEFAULT_SETUP, lengthWords, type PollSetup, type WinnersPickConfig } from '@/lib/clanPolls';
+import NumberInput from '@/components/NumberInput';
+import { DEFAULT_SETUP, lengthWords, MAX_LENGTH_DAYS, MAX_POLL_HOURS, type PollSetup, type WinnersPickConfig } from '@/lib/clanPolls';
 
 interface AdminPoll {
   id: number;
@@ -58,7 +59,6 @@ const API = '/api/admin/polls';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 const HOURS: SelectOption[] = [12, 24, 48, 72, 120, 168].map((h) => ({ value: String(h), label: h < 48 ? `${h} hours` : `${h / 24} days` }));
-const DAYS: SelectOption[] = [3, 5, 7, 10, 14].map((d) => ({ value: String(d), label: `${d} days` }));
 
 /** Which channel a poll is posted in; without one to offer, why, and where to fix it. */
 function ChannelField({ label, view, value, onChange, none = 'Site only' }: { label: string; view: View; value: string; onChange: (v: string) => void; none?: string }) {
@@ -570,69 +570,79 @@ function WinnersPick({ view, onSaved }: { view: View; onSaved: () => void }) {
     } else setMsg(out?.error ?? 'That didn’t save. Try again.');
   }
 
+  const inline = 'inline-block align-middle';
+  const count = (from: number[], now: number) => (from.includes(now) ? from : [...from, now].sort((a, b) => a - b));
   return (
     <div className="rounded-xl border border-card-border bg-card-bg p-5">
       <h2 className="text-lg font-bold">Winner’s pick</h2>
-      <p className="mt-1 text-sm text-text-muted">
-        When a competition ends, its winner picks what could come next on the site. One pick is set up straight away; more go to a clan vote. Then the next one is
-        set up from the last one’s settings, and it goes round again until you pause it. Staff can step in on any round from the list. Prizes and entry fees
-        carry over only when a treasurer or admin saved these settings or started the poll.
-      </p>
+      <p className="mt-1 text-sm text-text-muted">Whoever wins a competition chooses the next one, round after round, until you pause it.</p>
       <div className="mt-4 space-y-2">
         <Checkbox checked={cfg.on} onChange={(on) => patch({ on })} label="Let winners pick the next competition" />
         {cfg.on && <Checkbox checked={cfg.paused} onChange={(paused) => patch({ paused })} label="Paused" description="No new rounds start. A round already running finishes." />}
       </div>
       {cfg.on && (
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className="mb-1 block text-xs text-text-muted">Who picks</span>
-            <Select value={String(cfg.pickers)} onChange={(v) => patch({ pickers: Number(v) })} options={[1, 2, 3, 5].map((n) => ({ value: String(n), label: n === 1 ? 'The winner' : `The top ${n}` }))} />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs text-text-muted">Picks each</span>
-            <Select value={String(cfg.maxPicks)} onChange={(v) => patch({ maxPicks: Number(v) })} options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `Up to ${n}` }))} />
-          </label>
-          <div className="sm:col-span-2">
-            <span className="mb-1 block text-xs text-text-muted">They pick from (empty: any skill, or any boss after a competition on bosses or drops)</span>
+        <>
+          <div className="mt-5 space-y-3 text-[15px] leading-10">
+            <p>
+              When a competition ends,{' '}
+              <span className={`${inline} w-36`}>
+                <Select ariaLabel="Who picks" value={String(cfg.pickers)} onChange={(v) => patch({ pickers: Number(v) })} options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: n === 1 ? 'the winner' : `the top ${n}` }))} />
+              </span>{' '}
+              can pick{' '}
+              <span className={`${inline} w-28`}>
+                <Select ariaLabel="Picks each" value={String(cfg.maxPicks)} onChange={(v) => patch({ maxPicks: Number(v) })} options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: n === 1 ? 'one' : `up to ${n}` }))} />
+              </span>{' '}
+              {cfg.pickers > 1 ? 'each, within ' : 'within '}
+              <span className={inline}>
+                <LengthField label="Time to pick" hours={cfg.pickHours} onChange={(pickHours) => patch({ pickHours })} most={168} />
+              </span>
+              . After that, Anvil picks from the list.
+            </p>
+            {(cfg.maxPicks > 1 || cfg.pickers > 1) && (
+              <p>
+                One pick is what comes next. With more, the clan votes for{' '}
+                <span className={inline}>
+                  <LengthField label="The vote stays open" hours={cfg.pollHours} onChange={(pollHours) => patch({ pollHours })} most={MAX_POLL_HOURS} />
+                </span>
+                .
+              </p>
+            )}
+            <p>
+              The next one starts{' '}
+              <span className={`${inline} w-44`}>
+                <Select
+                  ariaLabel="It starts"
+                  value={String(cfg.startDelayHours)}
+                  onChange={(v) => patch({ startDelayHours: Number(v) })}
+                  options={count([0, 12, 24, 48, 72, 168], cfg.startDelayHours).map((h) => ({ value: String(h), label: h === 0 ? 'the next hour' : `${lengthWords(h)} later` }))}
+                />
+              </span>{' '}
+              and runs for{' '}
+              <span className={`${inline} w-20`}>
+                <NumberInput aria-label="Days it runs" value={cfg.lengthDays} onChange={(lengthDays) => patch({ lengthDays })} min={1} max={MAX_LENGTH_DAYS} fallback={7} />
+              </span>{' '}
+              {cfg.lengthDays === 1 ? 'day' : 'days'}, set up like the last one.
+            </p>
+          </div>
+          <div className="mt-5">
+            <h3 className="font-semibold">What they can pick</h3>
+            <p className="mb-2 text-[13px] text-text-muted">{cfg.pool.length ? 'Only what’s on this list.' : 'Any skill after a skill competition, any boss after one on bosses or drops. Add some to offer only those.'}</p>
             <OptionPicker metrics={view.metrics} runs={view.runs} types={view.types} money={view.money} value={cfg.pool} onChange={(pool) => patch({ pool: pool as WinnersPickConfig['pool'] })} max={60} />
           </div>
-          <label className="block">
-            <span className="mb-1 block text-xs text-text-muted">Time to pick (then the list picks at random)</span>
-            <Select value={String(cfg.pickHours)} onChange={(v) => patch({ pickHours: Number(v) })} options={[6, 12, 24, 48].map((h) => ({ value: String(h), label: `${h} hours` }))} />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs text-text-muted">The vote stays open</span>
-            <Select value={String(cfg.pollHours)} onChange={(v) => patch({ pollHours: Number(v) })} options={HOURS} />
-          </label>
-          <ChannelField label="Post the vote in" view={view} value={cfg.channelId ?? ''} onChange={(v) => patch({ channelId: v || null })} />
-          <label className="block">
-            <span className="mb-1 block text-xs text-text-muted">When it’s decided</span>
-            <Select
-              value={cfg.make}
-              onChange={(v) => patch({ make: v === 'ask' ? 'ask' : 'auto' })}
-              options={[
-                { value: 'auto', label: 'Set it up automatically' },
-                { value: 'ask', label: 'Wait for staff to set it up' },
-              ]}
-            />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs text-text-muted">It runs</span>
-            <Select value={String(cfg.lengthDays)} onChange={(v) => patch({ lengthDays: Number(v) })} options={DAYS} />
-          </label>
-          <label className="block">
-            <span className="mb-1 block text-xs text-text-muted">It starts</span>
-            <Select
-              value={String(cfg.startDelayHours)}
-              onChange={(v) => patch({ startDelayHours: Number(v) })}
-              options={[0, 12, 24, 48].map((h) => ({ value: String(h), label: h === 0 ? 'The hour after it’s decided' : `${h} hours after it’s decided` }))}
-            />
-          </label>
-          <div className="sm:col-span-2 space-y-2">
-            <Checkbox checked={cfg.multi} onChange={(multi) => patch({ multi })} label="Let people vote for more than one" />
-            <Checkbox checked={cfg.rosterOnly} onChange={(rosterOnly) => patch({ rosterOnly })} label="Count clan members only" />
+          <div className="mt-5 max-w-sm">
+            <ChannelField label="Discord channel" view={view} value={cfg.channelId ?? ''} onChange={(v) => patch({ channelId: v || null })} />
+            {cfg.channelId && <p className="mt-1 text-[13px] text-text-muted">The winner is mentioned there and can pick from Discord. The vote is posted there too.</p>}
           </div>
-        </div>
+          <details className="mt-5 rounded-lg border border-card-border">
+            <summary className="flex min-h-11 cursor-pointer items-center px-3 text-sm font-semibold">More options</summary>
+            <div className="space-y-3 border-t border-card-border p-3">
+              <Checkbox checked={cfg.make === 'auto'} onChange={(auto) => patch({ make: auto ? 'auto' : 'ask' })} label="Set the next one up automatically" description="Off: staff are told what was decided and set it up themselves." />
+              <Checkbox checked={cfg.multi} onChange={(multi) => patch({ multi })} label="Let people vote for more than one" />
+              <Checkbox checked={cfg.rosterOnly} onChange={(rosterOnly) => patch({ rosterOnly })} label="Count clan members only" />
+              <p className="text-[13px] text-text-muted">Staff can step in on any round from the list of polls. Prizes and entry fees carry over only when a treasurer or admin was the last to save these settings.</p>
+            </div>
+          </details>
+        </>
       )}
       <div className="mt-4 max-w-sm">
         <ChannelField label="Tell staff about ties in (any poll)" view={view} value={staffChannel} onChange={setStaffChannel} none="Nowhere, check here" />

@@ -5,33 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import {
-  cleanOptions,
-  cleanWinnersPick,
-  decide,
-  discordPollBody,
-  MAX_OPTIONS,
-  MAX_VOTE_ROWS,
-  nextHour,
-  optionDetail,
-  optionLabel,
-  parsePollButton,
-  castVote,
-  parsePollCheck,
-  parsePollMenu,
-  parsePollRemove,
-  voteReply,
-  pickPool,
-  pickersFromStandings,
-  pollMessage,
-  pollMessageEdit,
-  pressVote,
-  randomFrom,
-  lengthWords,
-  scheduleWindows,
-  tally,
-  type Vote,
-} from '../src/lib/clanPolls.ts';
+import { MAX_OPTIONS, MAX_VOTE_ROWS, castVote, cleanOptions, cleanWinnersPick, decide, discordPollBody, lengthWords, nextHour, optionDetail, optionLabel, parsePickPress, parsePollButton, parsePollCheck, parsePollMenu, parsePollRemove, pickPool, pickReply, pickersFromStandings, pollMessage, pollMessageEdit, poolSignature, pressVote, randomFrom, scheduleWindows, tally, type Vote, voteReply } from '../src/lib/clanPolls.ts';
 import { BOSSES } from '../src/lib/constants.ts';
 import { METRIC_GROUPS, metricGroupOf } from '../src/lib/metricGroups.ts';
 import { checkWeeklyMetric } from '../src/lib/weeklyMetricInput.ts';
@@ -276,4 +250,36 @@ test('a long poll message keeps the order it was written in, whatever the votes'
   assert.deepEqual(before, [...before].sort((a, b) => a - b));
   assert.equal(before.length, 30);
   assert.deepEqual(order({ 4: 2, 9: 2, 20: 9 }), before);
+});
+
+test('picking in Discord: presses read back, and the reply stays inside Discord’s limits', () => {
+  assert.deepEqual(parsePickPress('wpo:7'), { pollId: 7, act: 'open' });
+  assert.deepEqual(parsePickPress('wpm:7:abc:3-12:1'), { pollId: 7, act: 'menu', sig: 'abc', draft: [3, 12] });
+  assert.deepEqual(parsePickPress('wpx:7:abc:'), { pollId: 7, act: 'clear', sig: 'abc', draft: [] });
+  for (const bad of ['wpz:7', 'wpd:7', 'wpd:7:abc:1-2-3-4-5-6', 'wpo:7;1', 'pv:7:1']) assert.equal(parsePickPress(bad), null);
+
+  const pool = pickPool({ pool: [] }, 'boss');
+  for (const draft of [[], [0], [0, 30], [0, 30, 71]]) {
+    const r = pickReply({ pollId: 999_999_999, pool, maxPicks: 3, draft });
+    assert.ok(r.components.length <= 5);
+    const parts = r.components.flatMap((c) => c.components) as { custom_id: string; type: number; options?: { value: string }[]; max_values?: number; placeholder?: string }[];
+    assert.equal(new Set(parts.map((c) => c.custom_id)).size, parts.length);
+    for (const c of parts) {
+      assert.ok(c.custom_id.length <= 100);
+      assert.ok(parsePickPress(c.custom_id), c.custom_id);
+      if (c.type !== 3) continue;
+      assert.ok(c.options!.length >= 1 && c.options!.length <= 25 && c.max_values! <= 3 - draft.length && c.placeholder!.length <= 150);
+      assert.ok(c.options!.every((o) => !draft.includes(Number(o.value))));
+    }
+    assert.equal(parts.some((c) => c.type === 3), draft.length < 3);
+    assert.equal(parts.some((c) => c.custom_id.startsWith('wpd')), draft.length > 0);
+  }
+  assert.notEqual(poolSignature(pool), poolSignature(pool.slice(1)));
+});
+
+test('icons sit beside the names in the Discord message, only where there is one', () => {
+  const emojis = new Map([['2', { id: '5', name: 'vorkath' }]]);
+  const text = said(pollMessage({ ...at, status: 'open', emojis }));
+  assert.match(text, /<:vorkath:5> \*\*Vorkath\*\*/);
+  assert.equal(text.match(/<:/g)!.length, 1);
 });
