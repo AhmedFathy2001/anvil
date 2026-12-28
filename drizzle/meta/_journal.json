@@ -2325,6 +2325,13 @@
       "when": 1797450472000,
       "tag": "0406_hosts",
       "breakpoints": true
+    },
+    {
+      "idx": 400,
+      "version": "7",
+      "when": 1797450532000,
+      "tag": "0407_host_names_not_unique",
+      "breakpoints": true
     }
   ]
 }
