@@ -3786,6 +3786,15 @@ export const surveyResponses = pgTable('survey_responses', {
  * Records (best day / week / month) are NOT stored: they're a query over these rows, which is at most
  * 365 tiny rows per member. Nothing to maintain incrementally, nothing to drift.
  */
+/** The part of a character's year from before our first reading (lib/earlierYear). */
+export const earlierYears = pgTable('earlier_years', {
+  accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  year: text('year').notNull(),
+  firstDay: text('first_day').notNull(), // our first day in the year when this was fetched: it covers up to then
+  body: text('body'), // EarlierYear JSON; null when nobody read them back then
+  fetchedAt: text('fetched_at').notNull(),
+}, (table) => [primaryKey({ name: 'earlier_years_pk', columns: [table.accountId, table.year] })]);
+
 export const memberDailyStats = pgTable('member_daily_stats', {
   id: serial('id').primaryKey(),
   // The ACCOUNT this describes, not the roster seat. Jagex tracks accounts, and a person in two

@@ -29,7 +29,7 @@ import { outsideYear } from '@/lib/outsideYear';
 import { OUTSIDE_WHAT_COUNTS, sameName } from '@/lib/outsideYearRules';
 import { outsideCard } from '@/lib/outsideCard';
 import { yearWithStory, type YearStory } from '@/lib/yearlyStory';
-import { SLIDE_ORDER, TITLES, WHAT_COUNTS, earnedTitles, titleInputOf, type SlideId } from '@/lib/yearlyStoryRules';
+import { SLIDE_ORDER, TITLES, earnedTitles, titleInputOf, whatCounts, type SlideId } from '@/lib/yearlyStoryRules';
 import type { YearlyWrapped } from '@/lib/yearlyWrappedRules';
 import WrappedStory from '@/components/wrapped/WrappedStory';
 import { configuredOrigin } from '@/lib/request-origin';
@@ -407,7 +407,7 @@ export default async function MonthlyWrappedPage({ params, searchParams }: { par
                 </Section>
               )}
               {w.slots.length > 0 && (
-                <Section title={`New log slots (${w.newSlots})`}>
+                <Section title={`New log slots (${w.slots.length})`}>
                   <Rows>
                     {w.slots.slice(0, SLOT_LIMIT).map((s) => (
                       <Row key={s.itemName} icon={s.itemId} left={s.itemName} right={itemRight(s)} />
@@ -429,7 +429,7 @@ export default async function MonthlyWrappedPage({ params, searchParams }: { par
           </div>
 
           {story && <YearTitles story={story} />}
-          {story && <WhatCounts outside={outside} />}
+          {story && <WhatCounts outside={outside} earlier={year?.earlier} />}
         </>
       )}
     </div>
@@ -461,7 +461,7 @@ function YearTitles({ story }: { story: YearStory }) {
 const COUNT_TONE: Record<string, string> = { Counts: 'text-[#8fc49a]', Estimated: 'text-gold-light', 'Says so': 'text-[#a9c3de]', 'Left out': 'text-[#d48f80]' };
 
 /** The honesty rules, so nobody has to guess what a number means. */
-function WhatCounts({ outside }: { outside: boolean }) {
+function WhatCounts({ outside, earlier }: { outside: boolean; earlier: YearlyWrapped['earlier'] }) {
   return (
     <Section title="What counts">
       <p className="mb-3 max-w-3xl text-sm text-text-muted">
@@ -470,7 +470,7 @@ function WhatCounts({ outside }: { outside: boolean }) {
           : 'Only what happened this year, as far as Anvil can tell. A first sync brings years of log and PBs at once, so those never count as this year’s.'}
       </p>
       <Rows>
-        {(outside ? OUTSIDE_WHAT_COUNTS : WHAT_COUNTS).map((c) => (
+        {(outside ? OUTSIDE_WHAT_COUNTS : whatCounts(earlier)).map((c) => (
           <div key={c.text} className="flex items-baseline gap-3 px-4 py-2.5 text-sm">
             <span className={`w-20 shrink-0 text-xs font-bold ${COUNT_TONE[c.kind]}`}>{c.kind}</span>
             <span>{c.text}</span>

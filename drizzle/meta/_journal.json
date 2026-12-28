@@ -2304,6 +2304,13 @@
       "when": 1797277612000,
       "tag": "0403_outside_years",
       "breakpoints": true
+    },
+    {
+      "idx": 397,
+      "version": "7",
+      "when": 1797364012000,
+      "tag": "0404_earlier_years",
+      "breakpoints": true
     }
   ]
 }

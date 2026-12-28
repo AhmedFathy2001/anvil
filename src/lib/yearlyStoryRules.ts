@@ -528,7 +528,14 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
   const { y, days, year } = s;
   const out: Slide[] = [];
   const topBoss = y.topBosses[0] ?? null;
-  const since = y.trackedSince ? `Tracked since ${longDay(y.trackedSince)}. ` : '';
+  const anvilSince = y.earlier ? longDay(y.earlier.anvilSince) : null;
+  const since = anvilSince
+    ? `XP and kills since ${y.trackedSince ? longDay(y.trackedSince) : '1 January'}, drops and events since ${anvilSince}. `
+    : y.trackedSince
+      ? `Tracked since ${longDay(y.trackedSince)}. `
+      : '';
+  /** For what only Anvil counts, when the rest of the year reaches further back. */
+  const countedSince = anvilSince ? `Counted since ${anvilSince}.` : null;
 
   out.push({
     id: 'opening',
@@ -549,7 +556,7 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
       big: String(nDays),
       bigTail: nDays === 1 ? ' day' : ' days',
       line: `That’s ${nDays} of the year’s ${total}.`,
-      sub: days.longestRun > 1 ? `Your longest run: ${days.longestRun} days in a row.` : undefined,
+      sub: [days.longestRun > 1 ? `Your longest run: ${days.longestRun} days in a row.` : null, y.earlier && !y.earlier.daysKnown ? countedSince : null].filter(Boolean).join(' ') || undefined,
       scene: sceneUrl(SLIDE_SCENES.days),
       grid: { days: days.activeDays, year },
     });
@@ -698,6 +705,7 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
       bigTail: ` of ${days.weeks.length} weeks`,
       line: y.streak && y.streak.best > 1 ? `Best streak: ${y.streak.best} weeks${y.streak.milestone ? `, ${y.streak.milestone}` : ''}.` : `A week counts after ${ACTIVE_DAYS_NEEDED} days of play.`,
       scene: sceneUrl(SLIDE_SCENES.streak),
+      ...(countedSince ? { sub: countedSince } : {}),
       art: { src: wikiImageUrl('Fire.png') },
       weeks: days.weeks,
     });
@@ -732,3 +740,10 @@ export const WHAT_COUNTS: { kind: 'Counts' | 'Says so' | 'Left out' | 'Estimated
   { kind: 'Left out', text: 'Time logged in. A day counts as played from real XP or kills, never from being online.' },
   { kind: 'Left out', text: 'Any slide with nothing behind it.' },
 ];
+
+/** The same rules for a year whose first months came from public hiscores readings (lib/earlierYear). */
+export function whatCounts(earlier: { anvilSince: string } | null | undefined): typeof WHAT_COUNTS {
+  if (!earlier) return WHAT_COUNTS;
+  const text = `Before ${longDay(earlier.anvilSince)}, when Anvil started: XP, kills, 99s and log counts come from public hiscores readings. Drops, pets, personal bests, events and weeks start from that day.`;
+  return WHAT_COUNTS.map((c) => (c.text.startsWith('When tracking started mid-year') ? { ...c, text } : c));
+}

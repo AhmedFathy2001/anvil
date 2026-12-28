@@ -88,8 +88,8 @@ export interface MonthlyWrapped {
   pbs: { activity: string; teamSize: number; time: string }[];
 }
 
-const skillName = (key: string) => key.charAt(0).toUpperCase() + key.slice(1);
-const bossName = (key: string) => BOSSES.find((b) => b.key === key)?.label ?? key;
+export const skillName = (key: string) => key.charAt(0).toUpperCase() + key.slice(1);
+export const bossName = (key: string) => BOSSES.find((b) => b.key === key)?.label ?? key;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
