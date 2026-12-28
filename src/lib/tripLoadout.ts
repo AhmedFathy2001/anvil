@@ -17,7 +17,7 @@ import { SLAYER_HELM, buildLoadout } from './loadout/engine';
 import { spotsOf } from './loadout/groups';
 import { profileFor } from './loadout/profiles';
 import { partsPrice } from './loadout/risk';
-import { rolesFor, teamOf } from './loadout/team';
+import { rolesFor, teamOf, variantOf } from './loadout/team';
 import slayerMonsters from '@/data/slayerMonsters.json';
 import type { Loadout, OwnedSupply, Preset } from './loadout/types';
 import { RUNE, type TripCheck, type TripRow } from './tripCheck';
@@ -189,15 +189,15 @@ export function loadoutFor(inp: TripLoadoutInput): { setup: GearSetup; plan: Tri
     ...(task?.on ? { onTask: true } : {}),
     ...(loadout.quiverAmmo != null ? { quiver: loadout.quiverAmmo } : {}),
   };
-  const sel = (rule?.variant ?? picked) || variants[0]?.key;
-  const versions = variants.length > 1 ? { label: profile.key === 'yama' ? 'Contract' : ['tob', 'cox'].includes(profile.key) ? 'Mode' : 'Version', options: variants.map((v) => ({ key: v.key, label: v.label })), sel } : null;
+  const n = teamOf(profile, rule?.team ?? inp.team);
+  const sel = variantOf(profile, rule?.variant ?? picked, n)?.key;
+  const versions = variants.length > 1 ? { label: profile.key === 'yama' ? 'Contract' : profile.key === 'tfa' ? 'Route' : ['tob', 'cox'].includes(profile.key) ? 'Mode' : 'Version', options: variants.map((v) => ({ key: v.key, label: v.label })), sel } : null;
   // Only where the place changes the setup: somewhere multi-combat, or with room for a cannon.
   const level = inp.idx.monster(variants.find((v) => v.key === sel)?.monsters.main ?? '')?.cb;
   const places = profile.spots?.length ? spotsOf(profile.name, level) : [];
   const spots = loadout.spot && places.length > 1 && places.some((s) => s.multi || s.cannon) ? { label: 'Where', options: places.map((s) => ({ key: s.key, label: s.multi ? `${s.key} (multi-combat)` : s.key })), sel: loadout.spot.key } : null;
-  const n = teamOf(profile, rule?.team ?? inp.team);
   const teams = n != null ? { label: 'Team size', options: profile.team!.sizes.map((x) => ({ key: String(x), label: x === 1 ? 'Solo' : `${x} players` })), sel: String(n) } : null;
-  const offered = rolesFor(profile, n);
+  const offered = rolesFor(profile, n, sel);
   const roles = offered.length ? { label: 'Your role', options: [{ key: 'any', label: 'A bit of everything' }, ...offered.map((r) => ({ key: r.key, label: r.label }))], sel: offered.find((r) => r.key === inp.role)?.key ?? 'any' } : null;
   return { setup, plan: planOf(loadout, preset, inp.nameOf), loadout, caLine, task, versions, places: spots, teams, roles, cannon: loadout.cannon == null ? null : { on: loadout.cannon }, risk: loadout.lowRisk == null ? null : { on: loadout.lowRisk }, sourceLine: `Worked out from your bank for ${profile.name}: the ${PLAN_PRESETS.find((p) => p.key === loadout.preset)!.label} plan${rule ? ` with ${caName(rule.id)}` : ''}` };
 }

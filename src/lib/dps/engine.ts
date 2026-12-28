@@ -196,15 +196,25 @@ function rolledTwice(a: number, d: number): number {
  * Average damage of one ACCURATE hit with max hit `m`: the roll is uniform 0..m, and an accurate
  * roll of 0 deals 1 instead, so the mean is m/2 + 1/(m+1) (the wiki's "Damage per second" pages).
  */
-/** The mean of the highest of `n` damage rolls, each 0 to `m`. */
-export function bestOfRolls(m: number, n: number): number {
-  let below = 0;
-  for (let k = 1; k <= m; k++) below += (k / (m + 1)) ** n;
-  return m - below;
+/** The mean of the highest of `n` damage rolls, each 0 to `m`, less the target's flat armour. */
+export function bestOfRolls(m: number, n: number, flat = 0): number {
+  let sum = 0;
+  for (let k = 0; k <= m; k++) sum += (((k + 1) / (m + 1)) ** n - (k / (m + 1)) ** n) * Math.max(0, k - flat);
+  return sum;
 }
 
-export function avgAccurateHit(m: number): number {
-  return m > 0 ? m / 2 + 1 / (m + 1) : 0;
+export function avgAccurateHit(m: number, flat = 0): number {
+  if (!flat || m <= 0) return m > 0 ? m / 2 + 1 / (m + 1) : 0;
+  let sum = 0;
+  for (let k = 0; k <= m; k++) sum += Math.max(0, Math.max(1, k) - flat);
+  return sum / (m + 1);
+}
+
+/** The mean of a roll from `lo` to `hi` once flat armour is taken off (never under 0). */
+function meanAbove(lo: number, hi: number, flat: number): number {
+  let sum = 0;
+  for (let k = lo; k <= hi; k++) sum += Math.max(0, k - flat);
+  return sum / (hi - lo + 1);
 }
 
 function voidSet(gear: GearItem[], kind: 'melee' | 'ranged' | 'magic'): 'none' | 'void' | 'elite' {
@@ -305,6 +315,9 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
   let maxHit = 0;
   let attackRoll = 0;
   let defenceRoll = 0;
+  /** Taken off every melee and ranged hit that lands (added, when negative); magic ignores it. */
+  const flat = kind === 'magic' ? 0 : (monster.fa ?? 0);
+  if (flat) effects.push(`Flat armour: ${flat > 0 ? `${flat} less` : `${-flat} more`} from every hit`);
   let hits = [1]; // damage fractions per attack (scythe: several)
   let fang: { stab: boolean; toa: boolean } | null = null;
   /** Damage rolls an attack keeps the best of (the Obligator's thrust). */
@@ -530,24 +543,24 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     if (atlatl && wornSet(gear, [/^eclipse moon helm/i, /^eclipse moon chestplate/i, /^eclipse moon tassets/i])) {
       const p = hitChance(attackRoll, defenceRoll);
       effects.push('Eclipse Moon set: one hit in five burns for 10');
-      return finish(p * (avgAccurateHit(maxHit) + 0.2 * 10));
+      return finish(p * (avgAccurateHit(maxHit, flat) + 0.2 * 10));
     }
 
     // Enchanted bolt specials, as an expected value over the fight.
     const bolt = lc(ammo?.n);
     if (weapon?.c === 'Crossbow' && /\(e\)/.test(bolt)) {
       const p = hitChance(attackRoll, defenceRoll);
-      const normal = p * avgAccurateHit(maxHit);
+      const normal = p * avgAccurateHit(maxHit, flat);
       if (/ruby/.test(bolt)) {
         // 6% to hit for 20% of the target's CURRENT hitpoints (cap 100): averaged at half health.
         const proc = Math.min(100, floor(monster.hp * 0.5 * 0.2));
-        const perHit = 0.06 * proc + 0.94 * normal;
+        const perHit = 0.06 * Math.max(0, proc - flat) + 0.94 * normal;
         notes.push('Ruby bolts (e): averaged over the fight (target at half health on average).');
         return finish(perHit);
       }
       if (/diamond/.test(bolt)) {
         // 10% to hit for up to 115% of max, ignoring defence.
-        const perHit = 0.1 * avgAccurateHit(floor(maxHit * 1.15)) + 0.9 * normal;
+        const perHit = 0.1 * avgAccurateHit(floor(maxHit * 1.15), flat) + 0.9 * normal;
         return finish(perHit);
       }
     }
@@ -695,7 +708,7 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
       notes.push('Crumble Undead only works on undead.');
       maxHit = 0;
     }
-    defenceRoll = defScale((monster.lv[1] + 9) * (monster.d[3] + 64));
+    defenceRoll = defScale(((mods.magicByDefence ? monster.lv[0] : monster.lv[1]) + 9) * (monster.d[3] + 64));
     const plain = hitChance(attackRoll, defenceRoll);
     // Brimstone ring: a quarter of attacks roll against 10% less defence.
     if (has(gear, /^brimstone ring/i)) {
@@ -711,7 +724,6 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     }
   }
 
-  if (monster.fa) notes.push(`Flat armour (${monster.fa}) is not modelled.`);
   if (fang) {
     // Osmumten's fang: a hit lands for 15–85% of the max (no zeros), the mean half the max. With a
     // stab style it rolls accuracy twice: inside the Tombs both rolls are fresh (1 − (1 − p)²);
@@ -721,11 +733,11 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     const p0 = hitChance(A, D);
     const p = !fang.stab ? p0 : fang.toa ? 1 - (1 - p0) ** 2 : rolledTwice(A, D);
     const lo = floor(maxHit * 0.15);
-    return finish(p * ((lo + (maxHit - lo)) / 2), p);
+    return finish(p * (flat ? meanAbove(lo, maxHit - lo, flat) : maxHit / 2), p);
   }
   const p = lands ?? hitChance(attackRoll, defenceRoll);
-  if (rolls > 1) return finish(p * hits[0] * bestOfRolls(maxHit, rolls));
-  return finish(hits.reduce((acc, frac) => acc + p * avgAccurateHit(floor(maxHit * frac)), 0), lands ?? undefined);
+  if (rolls > 1) return finish(p * hits[0] * bestOfRolls(maxHit, rolls, flat));
+  return finish(hits.reduce((acc, frac) => acc + p * avgAccurateHit(floor(maxHit * frac), flat), 0), lands ?? undefined);
 
   function finish(avgPerAttack: number, accuracy?: number): DpsResult {
     const acc = accuracy ?? hitChance(attackRoll, defenceRoll);

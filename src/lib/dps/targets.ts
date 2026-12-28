@@ -42,6 +42,8 @@ export interface TargetMods {
   drainLevels?: number;
   /** The lowest drains can take its Defence. */
   drainFloor?: number;
+  /** Its magic defence comes from its Defence level, not its Magic (Xarth). */
+  magicByDefence?: boolean;
   /** The Twisted bow's magic cap: 250, or 350 inside the Chambers of Xeric. */
   tbowCap?: number;
 }
@@ -81,7 +83,8 @@ export const TARGET_DEFAULTS: Default[] = [
   { name: /^duke sucellus$/i, mods: { demonbane: 0.7 } },
   { name: /^yama$/i, mods: { demonbane: 1.2, drainFloor: 145 } },
   { name: /^void ?flare$/i, mods: { demonbane: 2 } },
-  { name: /^(ocellus|xarth)$/i, mods: { demonbane: 0.8 } },
+  { name: /^ocellus$/i, mods: { demonbane: 0.8 } },
+  { name: /^xarth$/i, mods: { demonbane: 0.8, drainFloor: 102, magicByDefence: true } },
   { name: /^dreadnoth the jellied$/i, mods: { demonbane: 0.25 } },
   // Awakened Desert Treasure II bosses (the dataset marks some by version).
   { name: /^(the leviathan|the whisperer|vardorvis|duke sucellus)$/i, version: /awakened/i, mods: { awakened: true } },
@@ -94,6 +97,13 @@ export const TARGET_DEFAULTS: Default[] = [
   { name: /^nex$/i, mods: { drainLevels: 10 } },
   { name: /^phantom muspah$/i, mods: { drainFloor: 125 } },
   { name: /^doom of mokhaiotl$/i, mods: { drainFloor: 60 } },
+  // The Fractured Archive: down to 60% of their Defence.
+  { name: /^archive guardian$/i, mods: { drainFloor: 156 } },
+  { name: /^ezekiel$/i, mods: { drainFloor: 120 } },
+  { name: /^bork$/i, mods: { drainFloor: 180 } },
+  { name: /^moia$/i, mods: { drainFloor: 117 } },
+  { name: /^ocellus$/i, version: /^phase 1/i, mods: { drainFloor: 129 } },
+  { name: /^ocellus$/i, version: /^phase 3/i, mods: { drainFloor: 150 } },
   { name: /^the nightmare$/i, mods: { drainFloor: 120 } },
   { name: /^verzik vitur$/i, version: /phase 1|p1/i, mods: { noDrain: true } },
 ];

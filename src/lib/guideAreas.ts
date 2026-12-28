@@ -26,7 +26,9 @@ async function read(): Promise<TripRegions> {
   ]);
   const regions = regionsFromAreas(rows);
   if (!Object.keys(regions).length) throw new Error('guide_areas is empty');
-  return regions;
+  // A trip added after the table was seeded has no row until staff give it one.
+  const known = new Set(Object.values(regions).map((r) => r.content));
+  return { ...Object.fromEntries(Object.entries(TRIP_REGIONS).filter(([id, r]) => !known.has(r.content) && !regions[Number(id)])), ...regions };
 }
 
 /** The pre-trip check's regions, region id → where and what. */

@@ -418,6 +418,11 @@ test('version, place and cannon: picked on the card, remembered, and the cannon 
   await tripAct(req(), 'trip-fight', { content: 'tob' }, { tm: '9', ro: 'any' });
   const after = await fightPickFor(me.accountId, 'tob');
   assert.deepEqual([after.team, after.role], [5, null], 'a size the raid doesn’t have is ignored');
+  // The Fractured Archive: its lobby's bank picks it (no guide_areas row), and its route is a version.
+  assert.match(JSON.stringify(await tripView(req(), { region: '16470', why: 'manual' })), /The Fractured Archive/);
+  await tripAct(req(), 'trip-fight', { content: 'tfa' }, { vr: 'bdx', tm: '5', ro: 'freezer' });
+  const archive = await fightPickFor(me.accountId, 'tfa');
+  assert.deepEqual([archive.variant, archive.team, archive.role], ['bdx', 5, 'freezer']);
   await tripAct(req(), 'trip-fight', { content: "m:Calvar'ion", lr: '0' });
   assert.equal((await fightPickFor(me.accountId, "m:Calvar'ion")).lowRisk, false);
 });

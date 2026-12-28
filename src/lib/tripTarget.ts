@@ -53,6 +53,7 @@ export const CONTENT_KC: Record<string, string[]> = {
   toa: ['tombsOfAmascut', 'tombsOfAmascutExpertMode'],
   tob: ['theatreOfBlood', 'theatreOfBloodHardMode'],
   cox: ['chambersOfXeric', 'chambersOfXericChallengeMode'],
+  tfa: ['fracturedArchive'],
   vorkath: ['vorkath'],
   zulrah: ['zulrah'],
   barrows: ['barrows'],

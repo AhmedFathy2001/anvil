@@ -402,11 +402,13 @@ test('a boss picked by hand finds its profile by the monster', () => {
 test('every profile: its jobs, specs and phases refer to each other, and the card text has no dot separators', () => {
   for (const p of Object.values(PROFILES)) {
     const keys = new Set(['main', ...(p.jobs ?? []).map((j) => j.key)]);
-    for (const ph of p.phases) for (const k of ph.use ?? ['main']) assert.ok(keys.has(k), `${p.key} ${ph.key}: job ${k}`);
-    const phases = new Set(p.phases.map((ph) => ph.key));
+    // A route or contract brings its own phases.
+    const all = [...p.phases, ...(p.variants ?? []).flatMap((v) => v.patch?.phases ?? [])];
+    for (const ph of all) for (const k of ph.use ?? ['main']) assert.ok(keys.has(k), `${p.key} ${ph.key}: job ${k}`);
+    const phases = new Set(all.map((ph) => ph.key));
     for (const j of p.jobs ?? []) for (const k of j.phases ?? []) assert.ok(phases.has(k), `${p.key} ${j.key}: phase ${k}`);
-    for (const s of [...(p.jobs ?? []).flatMap((j) => [j.label, j.missing ?? '']), ...(p.specs ?? []).flatMap((s) => [s.why, s.missing ?? '']), ...p.phases.flatMap((ph) => [ph.tip ?? '', ph.gate ?? ''])]) assert.ok(!s.includes(' · '), s);
-    for (const ph of p.phases) assert.ok(idx.monster(ph.monster), `${p.key}: the gear data has ${ph.monster}`);
+    for (const s of [...(p.jobs ?? []).flatMap((j) => [j.label, j.missing ?? '']), ...(p.specs ?? []).flatMap((s) => [s.why, s.missing ?? '']), ...all.flatMap((ph) => [ph.tip ?? '', ph.gate ?? ''])]) assert.ok(!s.includes(' · '), s);
+    for (const ph of all) assert.ok(idx.monster(ph.monster), `${p.key}: the gear data has ${ph.monster}`);
   }
 });
 

@@ -37,7 +37,9 @@ export interface PhaseProfile {
    */
   share: number;
   /** The monster's numbers here when the dataset's aren't it (a Yama contract): hitpoints, [Defence, Magic], defence bonuses. */
-  stats?: { hp?: number; lv?: [number, number]; d?: number[] };
+  stats?: { hp?: number; lv?: [number, number]; d?: number[]; fa?: number };
+  /** Only this role's work (the Dagon'hai's channels): left out for the others, and for a team with no role picked. */
+  role?: string;
   /** Styles that can damage it here. */
   allowed: Style[];
   /** Styles the phase cannot be done without: each gets at least a weapon switch. */
@@ -225,12 +227,13 @@ export interface ProfileMode {
 }
 
 /** How a raid's monsters grow with its team (lib/loadout/team); 'none': the same for any number. */
-export type TeamScale = 'toa' | 'cox' | 'tob' | 'none';
+export type TeamScale = 'toa' | 'cox' | 'tob' | 'tfa' | 'none';
 
 /** Spells cast by hand beside the fighting, from one spellbook: the best the player's Magic allows of each list. */
 export interface HandCast {
   book: 'standard' | 'ancient' | 'arceuus' | 'lunar';
-  spells: { level: number; spell: string; runes: Record<string, number> }[];
+  /** `of`: only the first castable one of each is brought (an element's surge, else its wave). */
+  spells: { level: number; spell: string; of?: string; runes: Record<string, number> }[];
 }
 
 /** What one player of a raid team does (the Theatre's melee, ranger and freezers). */
@@ -239,6 +242,8 @@ export interface ProfileRole {
   label: string;
   /** The team sizes that have it. */
   teams: number[];
+  /** The versions of the fight that have it (a route's bosses). Unset: every one. */
+  variants?: string[];
   /** Phase key → how many players share it, by team size (none: not this role's). Phases not named are everyone's. */
   split: Record<string, Partial<Record<number, number>>>;
   cast?: HandCast;
@@ -283,6 +288,8 @@ export interface BossProfile {
   cast?: HandCast;
   magicAttack?: ProfileRole['magicAttack'];
   variants?: ProfileVariant[];
+  /** The version a player on their own gets when none is picked. */
+  soloVariant?: string;
   phases: PhaseProfile[];
   /**
    * The style the strategy pages wear between switches (ToB: melee, the Scythe rooms; CoX: ranged,

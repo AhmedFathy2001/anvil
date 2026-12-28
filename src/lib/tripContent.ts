@@ -91,6 +91,15 @@ export const TRIP_CONTENT: TripContent[] = [
     switchSlots: 8,
     supplies: [{ kind: 'Restores', n: 2 }, { kind: 'Food', n: 2 }],
   },
+  // Five bosses of eight; which ones is the card's Route. A shop inside sells more supplies.
+  {
+    key: 'tfa', name: 'The Fractured Archive', short: 'TFA', spec: true, instance: true,
+    targets: ['Archive Guardian#Flying', 'Ezekiel', 'Moia', 'Ocellus#Phase 1', 'Ocellus#Phase 3'],
+    // Ocellus deflects melee, then ranged, in his last phase.
+    requires: [{ phase: 'Ocellus P4', styles: ['ranged', 'melee'] }],
+    switchSlots: 8,
+    supplies: [{ kind: 'Combat potions', n: 1, style: 'melee' }, { kind: 'Ranging potions', n: 1, style: 'ranged' }, { kind: 'Restores', n: 'fill' }, { kind: 'Brews', n: 5 }],
+  },
   // Ungael (2272,4064) and Vorkath's lair (its template, 2269,4062) are both region 9023.
   {
     key: 'vorkath', name: 'Vorkath', short: 'Vorkath', guide: 'vorkath-guide', targets: ['Vorkath#Post-quest'], fightRegions: [9023],
@@ -149,6 +158,8 @@ export const TRIP_REGIONS: Record<number, TripRegion> = {
   14131: { name: 'the Barrows', content: 'barrows', noBank: true },
   // Ashuelot Reis, the Ancient Prison's banker, 2904,5205.
   11601: { name: 'the Nex bank', content: 'nex' },
+  // The Archive's lobby, its banker at 4135,5555.
+  16470: { name: 'the Archive lobby', content: 'tfa' },
   // The Ruins of Mokhaiotl 1311,9520 (the waystone lands at 1311,9497), on the way to the Doom's
   // lobby. No bank down there.
   5268: { name: 'the Ruins of Mokhaiotl', content: 'doom', noBank: true },

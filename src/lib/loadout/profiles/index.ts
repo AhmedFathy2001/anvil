@@ -7,6 +7,7 @@ import { ARAXXOR, DUKE, LEVIATHAN, NEX, WHISPERER, YAMA } from './bosses';
 import { COX } from './cox';
 import { DOOM } from './doom';
 import { BARROWS, DKS } from './several';
+import { TFA } from './tfa';
 import { TOA } from './toa';
 import { TOB } from './tob';
 import { VORKATH } from './vorkath';
@@ -18,6 +19,7 @@ export const PROFILES: Record<string, BossProfile> = {
   toa: TOA,
   tob: TOB,
   cox: COX,
+  tfa: TFA,
   doom: DOOM,
   nex: NEX,
   barrows: BARROWS,
@@ -45,4 +47,4 @@ export const profileFor = (key: string, idx?: Pick<GearIndex, 'monster' | 'monst
   const m = idx?.monster(key.slice(2));
   return m ? autoProfile(m, key.slice(2), idx) : null;
 };
-export { ARAXXOR, BARROWS, COX, DKS, DOOM, DUKE, LEVIATHAN, NEX, TOA, TOB, VORKATH, WHISPERER, YAMA, ZULRAH };
+export { ARAXXOR, BARROWS, COX, DKS, DOOM, DUKE, LEVIATHAN, NEX, TFA, TOA, TOB, VORKATH, WHISPERER, YAMA, ZULRAH };

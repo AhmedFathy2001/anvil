@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { calculate, hitChance, twistedBow, bestStyle, avgAccurateHit, type GearItem, type Monster, type Loadout } from '../src/lib/dps/engine.ts';
+import { calculate, hitChance, twistedBow, bestStyle, avgAccurateHit, bestOfRolls, type GearItem, type Monster, type Loadout } from '../src/lib/dps/engine.ts';
 import itemsJson from '../src/data/gearItems.json' with { type: 'json' };
 import monstersJson from '../src/data/gearMonsters.json' with { type: 'json' };
 
@@ -216,4 +216,12 @@ test('an accurate hit that rolls 0 deals 1', () => {
   assert.equal(avgAccurateHit(0), 0);
   assert.equal(avgAccurateHit(1), 1); // rolls 0 or 1 → always 1
   assert.equal(avgAccurateHit(62), 31 + 1 / 63);
+});
+
+test('flat armour comes off every hit that lands, and is added when negative', () => {
+  assert.equal(avgAccurateHit(4, 2), 3 / 5); // 0, 0, 0, 1, 2
+  assert.equal(avgAccurateHit(4, -2), (3 + 3 + 4 + 5 + 6) / 5);
+  assert.equal(avgAccurateHit(4, 9), 0);
+  assert.ok(Math.abs(bestOfRolls(10, 2, 0) - bestOfRolls(10, 2)) < 1e-9);
+  assert.ok(bestOfRolls(10, 2, 3) < bestOfRolls(10, 2));
 });

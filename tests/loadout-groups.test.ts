@@ -8,7 +8,7 @@ import { buildLoadout } from '../src/lib/loadout/engine.ts';
 import { factsOf } from '../src/lib/loadout/fights.ts';
 import { areaMost, damageToKill, isWild, spotFor, spotsOf } from '../src/lib/loadout/groups.ts';
 import { profileFor } from '../src/lib/loadout/profiles/index.ts';
-import { teamScaled } from '../src/lib/loadout/team.ts';
+import { rolesFor, teamScaled } from '../src/lib/loadout/team.ts';
 import { CHEAP, lossOf, partsPrice } from '../src/lib/loadout/risk.ts';
 import { versionsOf } from '../src/lib/loadout/versions.ts';
 import type { Loadout, PlayerInput } from '../src/lib/loadout/types.ts';
@@ -326,4 +326,71 @@ test('blighted supplies: first in the Wilderness, never anywhere else', () => {
   const bag = (monster: string) => buildLoadout({ profile: profileFor(`m:${monster}`, idx)!, preset: 'experienced', player: maxPlayer({ supplies }), idx }).inventory.map((s) => s?.name ?? '');
   assert.ok(bag("Calvar'ion").includes('Blighted manta ray') && !bag("Calvar'ion").includes('Anglerfish'));
   assert.ok(!bag('General Graardor').some((n) => /^blighted/i.test(n)));
+});
+
+// ── The Fractured Archive ────────────────────────────────────────────────────────────────────
+
+const tfa = (over: Partial<PlayerInput> = {}, add: string[] = [], preset: 'experienced' | 'max' = 'max') => {
+  const p = maxPlayer();
+  return buildLoadout({ profile: profileFor('tfa', idx)!, preset, player: { ...p, owned: [...p.owned, ...add.map(id)], ...over }, idx });
+};
+const carried = (l: Loadout) => l.inventory.map((s) => s?.name ?? '');
+
+test('Fractured Archive: every route is built from bosses the gear data has, with nothing missing', () => {
+  const p = profileFor('tfa', idx)!;
+  assert.equal(p.variants!.length, 8);
+  for (const v of p.variants!)
+    for (const team of [1, 2, 3, 8]) {
+      const l = tfa({ mode: { variant: v.key, team } });
+      assert.deepEqual(l.requirementsUnmet, [], `${v.label} in ${team}`);
+      assert.ok(Number.isFinite(l.expectedTime), v.label);
+      const names = l.phases.map((x) => x.name).join();
+      for (const boss of v.label.split(', ')) assert.ok(names.includes(boss), `${boss} in ${v.label}`);
+    }
+});
+
+test('Fractured Archive: one and two players meet the same hitpoints, each one more adds 43.63%', () => {
+  const m = idx.monster('Ezekiel')!;
+  assert.equal(teamScaled(m, 'tfa', 1).hp, 3000);
+  assert.equal(teamScaled(m, 'tfa', 2).hp, 3000);
+  assert.equal(teamScaled(m, 'tfa', 3).hp, 4309);
+  assert.equal(teamScaled(m, 'tfa', 8).hp, Math.round(3000 * (1 + 6 * 0.4363)));
+});
+
+test('Fractured Archive: alone it is Ezekiel, Dreadnoth and Xarth unless another route is picked', () => {
+  const names = (mode: PlayerInput['mode']) => tfa({ mode }).phases.map((x) => x.name).join();
+  assert.match(names({ team: 1 }), /Ezekiel.*Dreadnoth.*Xarth/);
+  assert.match(names({ team: 1, variant: 'bmd' }), /Bork.*Moia.*Dagon/);
+  assert.match(names({}), /Ezekiel.*Moia.*Dagon/);
+});
+
+test('Fractured Archive: its roles follow the route', () => {
+  const p = profileFor('tfa', idx)!;
+  const roles = (route: string, n = 3) => rolesFor(p, n, route).map((r) => r.key);
+  assert.deepEqual(roles('emd'), ['damage', 'caster']);
+  assert.deepEqual(roles('bmx'), ['damage', 'freezer']);
+  assert.deepEqual(roles('edd'), ['damage', 'caster', 'freezer']);
+  assert.deepEqual(roles('emd', 1), []);
+  const staves = ["Tumeken's shadow", 'Harmonised Nightmare staff', 'Kodai wand', 'Book of the Dead'];
+  const caster = tfa({ mode: { variant: 'emd', team: 3, role: 'caster' } }, staves);
+  assert.equal(caster.spellbook, 'standard');
+  assert.deepEqual(caster.casts, ['Fire Surge', 'Earth Surge', 'Water Surge', 'Wind Surge']);
+  assert.ok(carried(caster).includes('Harmonised Nightmare staff') && !carried(caster).includes("Tumeken's shadow"), 'a Shadow can’t cast the elements');
+  assert.ok(!carried(caster).includes('Book of the Dead'));
+  const freezer = tfa({ mode: { variant: 'bdx', team: 5, role: 'freezer' } }, staves);
+  assert.equal(freezer.spellbook, 'ancient');
+  assert.ok(freezer.casts!.includes('Ice Barrage') && freezer.phases.some((x) => /barrage/.test(x.name)));
+  const damage = tfa({ mode: { variant: 'emd', team: 3, role: 'damage' } }, staves);
+  assert.ok(damage.spellbook === 'arceuus' && carried(damage).includes('Book of the Dead') && !damage.phases.some((x) => /channels/.test(x.name)));
+  const low = tfa({ mode: { variant: 'emd', team: 3, role: 'caster' }, levels: { ...maxPlayer().levels, magic: 80 } }, staves);
+  assert.deepEqual(low.casts, ['Fire Wave', 'Earth Wave', 'Water Wave', 'Wind Wave']);
+});
+
+test('Fractured Archive: its own crush weapon and crossbows beat the Scythe and the blowpipe', () => {
+  const l = tfa({ mode: { variant: 'emd', team: 3 } }, ['Obligator', 'Ascension crossbows', 'Diamond ascension bolts (e)']);
+  const at = (k: string) => l.phases.find((x) => x.key === k)!.stance!.weapon;
+  assert.equal(at('ezekiel'), 'Obligator');
+  assert.equal(at('ocellus-p3'), 'Obligator');
+  assert.equal(at('ocellus-p1'), 'Ascension crossbows');
+  assert.ok(l.expectedTime < tfa({ mode: { variant: 'emd', team: 3 } }).expectedTime);
 });

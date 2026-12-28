@@ -35,7 +35,7 @@ import { USE, supplyUseOf } from './supplyUse';
 import { DEATH_CHARGE, THRALLS, VIGOUR, planUpkeep, runeStacks, type SpecOption, type UpkeepPlan } from './upkeep';
 import { BLIGHTED, SUPPLY_FORMS, SUPPLY_LABEL, pickSupplies } from './supplies';
 import { CHEAP, gp, KEPT, lossOf } from './risk';
-import { forTeam, rolesFor, teamOf, teamScaled } from './team';
+import { forTeam, rolesFor, teamOf, teamScaled, variantOf } from './team';
 import { STYLES, type BossProfile, type InvSlot, type JobProfile, type Loadout, type LoadoutJob, type LoadoutPhase, type PhaseProfile, type PlayerInput, type Preset, type SpecSlot, type Style, type SupplyLine, type Unmet, type Why } from './types';
 
 export interface EngineInput {
@@ -311,7 +311,7 @@ const FREEZE_FROM = 10;
 const FREE_SLOT_WORTH = 0.5;
 
 /** Magic levels for the spells a job may ask for by name. */
-const SPELL_LEVEL: Record<string, number> = { 'dark demonbane': 82, 'superior demonbane': 62, 'inferior demonbane': 44, 'crumble undead': 39, 'ice barrage': 94, 'fire surge': 95, 'earth surge': 90 };
+const SPELL_LEVEL: Record<string, number> = { 'dark demonbane': 82, 'superior demonbane': 62, 'inferior demonbane': 44, 'crumble undead': 39, 'ice barrage': 94, 'ice burst': 70, 'fire surge': 95, 'earth surge': 90, 'fire wave': 75, 'earth wave': 70, 'water wave': 65, 'wind wave': 62 };
 
 /** Hitsplats one swing lands on a target of this size (Doom's punish counts each). */
 const hitsplats = (w: GearItem, size: number) => (/^scythe of vitur/i.test(w.n) ? Math.min(3, Math.max(1, size - 1)) : /^dual macuahuitl/i.test(w.n) || /^(dragon|burning) claws/i.test(w.n) ? 2 : 1);
@@ -378,7 +378,7 @@ const OTHER_STYLE_FROM = 1.03;
 export function buildLoadout(input: EngineInput): Loadout {
   let best = buildFor(input);
   if (best.perKill == null) return best;
-  const variant = input.profile.variants?.find((v) => v.key === input.player.mode?.variant) ?? input.profile.variants?.[0];
+  const variant = variantOf(input.profile, input.player.mode?.variant, teamOf(input.profile, input.player.mode?.team));
   const allowed = variant?.patch?.main ?? input.profile.main ?? [];
   const guides = best.wornStyle;
   for (const style of allowed) {
@@ -395,9 +395,12 @@ export function buildLoadout(input: EngineInput): Loadout {
 
 function buildFor(input: EngineInput, only?: Style): Loadout {
   const { preset, player, idx } = input;
-  const variant = input.profile.variants?.find((v) => v.key === player.mode?.variant) ?? input.profile.variants?.[0] ?? null;
   const team = teamOf(input.profile, player.mode?.team);
-  const profile: BossProfile = forTeam(variant?.patch ? { ...input.profile, ...variant.patch } : input.profile, team, player.mode?.role);
+  const variant = variantOf(input.profile, player.mode?.variant, team);
+  const fight = forTeam(variant?.patch ? { ...input.profile, ...variant.patch } : input.profile, team, player.mode?.role, variant?.key);
+  // A switch for bosses this route or role doesn't meet is no switch at all.
+  const met = new Set(fight.phases.map((p) => p.key));
+  const profile: BossProfile = { ...fight, ...(fight.jobs ? { jobs: fight.jobs.filter((j) => !j.phases || j.phases.some((k) => met.has(k))) } : {}) };
   const plan = profile.presets[preset];
   const lv = player.levels;
   const unmet: Unmet[] = [];
@@ -1136,7 +1139,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
   for (const f of chosen.filled) if (!f.kit && !f.piece && f.job.required) unmetJobs.add(f.job.key);
   const { wornKit, worn, packed } = chosen;
   const specs = chosen.specs.map((s) => s.it);
-  const notes = [...(mainWhy ? [mainWhy] : []), ...chosen.notes, ...(rolesFor(input.profile, team).find((r) => r.key === player.mode?.role)?.notes ?? []), ...(wilderness && !lowRisk ? ['Wilderness: a death keeps 3 items, 4 with Protect Item, so swap out what you can’t lose'] : [])];
+  const notes = [...(mainWhy ? [mainWhy] : []), ...chosen.notes, ...(rolesFor(input.profile, team, variant?.key).find((r) => r.key === player.mode?.role)?.notes ?? []), ...(wilderness && !lowRisk ? ['Wilderness: a death keeps 3 items, 4 with Protect Item, so swap out what you can’t lose'] : [])];
 
   // A worn Dizana's quiver holds a switch's ammo: one slot back.
   let quiverAmmo: number | null = null;
@@ -1355,7 +1358,8 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
   // What the role casts by hand, unless a staff carried already settles another spellbook.
   if (profile.cast && !use) {
     const { book, spells: list } = profile.cast;
-    const best = list.filter((x) => lv.magic >= x.level);
+    const can = list.filter((x) => lv.magic >= x.level);
+    const best = can.filter((x, i) => !x.of || can.findIndex((y) => y.of === x.of) === i);
     if (best.length && [...books].every((b) => b === book)) {
       casts.push(...best.map((x) => x.spell));
       for (const x of best) for (const [r, n] of Object.entries(x.runes)) runes.set(r, Math.max(runes.get(r) ?? 0, n));
@@ -1387,11 +1391,13 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     inventory.push({ id: theBook.id, name: theBook.n, kind: 'switch' });
     why.push({ pick: theBook.n, why: `for ${thrall.spell}: a thrall that always hits, beside your own damage` });
   }
-  const stacks = upkeep ? [...upkeep.pouch, ...upkeep.loose.map((rune) => ({ rune, perCast: 1 }))] : runeStacks(Object.fromEntries(runes), profile.thralls ? combos : []);
+  // Several elements or a thrall beside them: combination runes, and what is over goes loose.
+  const packRunes = profile.thralls || profile.cast?.book === 'standard';
+  const stacks = upkeep ? [...upkeep.pouch, ...upkeep.loose.map((rune) => ({ rune, perCast: 1 }))] : runeStacks(Object.fromEntries(runes), packRunes ? combos : []);
   // What the pouch has no room for is carried beside it.
-  const loose = upkeep?.loose ?? (profile.thralls ? stacks.slice(pouchKinds).map((s) => s.rune) : []);
+  const loose = upkeep?.loose ?? (packRunes ? stacks.slice(pouchKinds).map((s) => s.rune) : []);
   const capital = (r: string) => r[0].toUpperCase() + r.slice(1);
-  const runePouch = stacks.length ? stacks.slice(0, upkeep || profile.thralls ? pouchKinds : undefined).map(({ rune, perCast }) => ({ rune: capital(rune), perCast })) : null;
+  const runePouch = stacks.length ? stacks.slice(0, upkeep || packRunes ? pouchKinds : undefined).map(({ rune, perCast }) => ({ rune: capital(rune), perCast })) : null;
   if (runePouch) {
     inventory.push({ id: null, name: 'Rune pouch', kind: 'pouch' });
     why.push({ pick: 'Rune pouch', why: `${runePouch.map((r) => r.rune).join(', ')} runes for ${[...new Set([...spells.map((x) => x.spell), ...casts])].join(', ')}` });
