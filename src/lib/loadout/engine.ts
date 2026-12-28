@@ -21,7 +21,7 @@
 // Helpers copied from lib/tripCheck (not exported there): slotOf, shortlist/kindScore and SETS.
 // Imported from it: ammoFits, usableHeld, raidScaled, calcSpell, SPELL_RUNES, staffRunes.
 
-import { calculate, type DpsResult, type GearItem, type Monster, type Stats } from '../dps/engine';
+import { avgAccurateHit, calculate, hitChance, type DpsResult, type GearItem, type Monster, type Stats } from '../dps/engine';
 import { canEquip as canWear, missingLine } from '../dps/requirements';
 import { POWERED_MAX, SLOTS, givesDefenceXp, spellByName, stylesFor, type AttackType, type Slot, prayerMultipliers } from '../dps/tables';
 import { mergeMods, toughness } from '../dps/targets';
@@ -74,6 +74,8 @@ interface Target {
   damage: number;
   /** Killed one after another: the last hit's leftover counts (small monsters, big hits). */
   leftover?: boolean;
+  /** Hitpoints held here, for Dharok's set. */
+  lowHp?: number;
 }
 
 interface Ctx {
@@ -154,7 +156,9 @@ const SETS: { name: string; kind: Style; pieces: [Slot, RegExp][]; weapon?: RegE
   { name: 'Eclipse Moon', kind: 'ranged', pieces: [['head', /^eclipse moon helm/i], ['body', /^eclipse moon chestplate/i], ['legs', /^eclipse moon tassets/i]], weapon: /^eclipse atlatl/i },
   { name: 'Obsidian', kind: 'melee', pieces: [['head', /^obsidian helmet/i], ['body', /^obsidian platebody/i], ['legs', /^obsidian platelegs/i]], weapon: /^(tzhaar-|toktz-xil-ak|toktz-mej)/i },
   { name: 'Crystal', kind: 'ranged', pieces: [['head', /^crystal helm/i], ['body', /^crystal body/i], ['legs', /^crystal legs/i]], weapon: /^(crystal bow|bow of faerdhinen)/i },
-  // Barrows: Dharok's needs low Hitpoints and the Blue Moon set needs binds cast in between, so neither is counted on.
+  // The Blue Moon set needs binds cast in between: not counted on. Dharok's needs low Hitpoints, so it
+  // only does anything in the fights that say so (`lowHp`).
+  { name: "Dharok's", kind: 'melee', pieces: [['head', /^dharok's helm/i], ['body', /^dharok's platebody/i], ['legs', /^dharok's platelegs/i]], weapon: /^dharok's greataxe/i },
   { name: "Verac's", kind: 'melee', pieces: [['head', /^verac's helm/i], ['body', /^verac's brassard/i], ['legs', /^verac's plateskirt/i]], weapon: /^verac's flail/i },
   { name: "Karil's", kind: 'ranged', pieces: [['head', /^karil's coif/i], ['body', /^karil's leathertop/i], ['legs', /^karil's leatherskirt/i], ['neck', /^amulet of the damned/i]], weapon: /^karil's crossbow/i },
   { name: "Ahrim's", kind: 'magic', pieces: [['head', /^ahrim's hood/i], ['body', /^ahrim's robetop/i], ['legs', /^ahrim's robeskirt/i], ['neck', /^amulet of the damned/i]], weapon: /^ahrim's staff/i },
@@ -235,6 +239,10 @@ function dpsOnUncached(gear: Gear, kit: KitLike, t: Target, ctx: Ctx): { dps: nu
   const pile = t.p.pile ?? 1;
   // The phase's own target effects (a style's share, demonbane vulnerability…) over the monster's.
   const m = t.p.mods ? { ...t.m, mods: mergeMods(t.m.mods, t.p.mods) } : t.m;
+  const stats = t.lowHp != null ? { ...ctx.stats, currentHp: Math.min(t.lowHp, ctx.stats.hitpoints ?? 99) } : ctx.stats;
+  const onFire = !!t.p.fire && kit.style === 'magic' && /^fire /i.test(kit.spell ?? '');
+  const stacks = /^(harmonised nightmare|twinflame) staff/i.test(weapon.n) ? 5 : 3;
+  const foe = onFire ? { ...m, d: m.d.map((x, i) => (i === 3 ? x - stacks * t.p.fire!.off : x)) } : m;
   // Flying monsters: of the melee weapons only halberds reach.
   if (kit.style === 'melee' && weapon.c !== 'Polearm' && (m.a ?? []).includes('flying')) return null;
   stylesFor(weapon.c).forEach((s, i) => {
@@ -242,8 +250,8 @@ function dpsOnUncached(gear: Gear, kit: KitLike, t: Target, ctx: Ctx): { dps: nu
     if (kit.types && !kit.types.includes(s.type)) return;
     if (ctx.avoidDefence && givesDefenceXp(s)) return;
     const r = calculate(
-      { gear, style: i, spell: kit.spell, dart: kit.dart, stats: ctx.stats, prayer: ctx.prayers, boost: ctx.boosts[kit.style] ?? null, onTask: ctx.onTask },
-      m,
+      { gear, style: i, spell: kit.spell, dart: kit.dart, stats, prayer: ctx.prayers, boost: ctx.boosts[kit.style] ?? null, onTask: ctx.onTask },
+      foe,
       ctx.idx.item,
       ctx.idx.rules,
     );
@@ -259,6 +267,14 @@ function dpsOnUncached(gear: Gear, kit: KitLike, t: Target, ctx: Ctx): { dps: nu
     }
     else if (t.p.alwaysHits && r.accuracy > 0) dps = r.dps / r.accuracy;
     else if (t.p.maxHitCap && r.maxHit > t.p.maxHitCap && r.maxHit > 0) dps *= cappedMean(r.maxHit, t.p.maxHitCap) / (r.maxHit / 2);
+    if (onFire) dps += (r.accuracy * t.p.fire!.burn) / (r.speed * TICK);
+    // A free hit on every slam: one each 5 ticks dragging it along, 4 stepping back, and 7-tick weapons
+    // fit three to two of their own attacks.
+    if (t.p.slams && kit.style === 'melee') {
+      const every = r.speed <= 4 ? 4 : r.speed >= 7 ? 14 / 3 : 5;
+      const p = hitChance(r.attackRoll, r.style.type === 'crush' ? Math.floor(r.defenceRoll * 0.15) : r.defenceRoll);
+      dps += (p * avgAccurateHit(Math.floor(r.firstHit * 1.5))) / (every * TICK);
+    }
     // An area hit deals its damage to each of the pile.
     const hits = areaHits(weapon, kit.spell, kit.style, t.m.sz ?? 1, pile);
     if (hits > 1 && isArea(weapon, kit.spell) && /^salve amulet/i.test(ctx.idx.item(gear.neck)?.n ?? '')) {
@@ -484,7 +500,8 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
       m = raidScaled(m, raidLevel);
       if (p.raidHp != null) m = { ...m, hp: Math.round(hp + (m.hp - hp) * p.raidHp) };
     }
-    targets.push({ p, m, damage: m.hp * p.share, ...(profile.auto ? { leftover: true } : {}) });
+    const lowHp = (p.lowHp ?? facts.lowHp)?.[preset];
+    targets.push({ p, m, damage: m.hp * p.share, ...(profile.auto ? { leftover: true } : {}), ...(lowHp != null ? { lowHp } : {}) });
   }
   const targetOf = new Map(targets.map((t) => [t.p.key, t]));
 
@@ -1159,6 +1176,12 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     }
   }
   if (chosen) sayVoid(chosen);
+  const low = targets.find((t) => t.lowHp != null);
+  if (chosen && low) {
+    const on = [...Object.values(chosen.worn), ...chosen.packed.map((p) => p.id)].map(nameOf);
+    if (['greataxe', 'helm', 'platebody', 'platelegs'].every((x) => on.some((n) => n.toLowerCase().startsWith(`dharok's ${x}`))))
+      chosen.notes.push(`Dharok’s hits harder the lower you are: about ${low.lowHp} Hitpoints for ${low.p.name}, so one mistake kills you`);
+  }
   if (chosen && chosen.over) warnings.push(`The switches go ${chosen.over} slot${chosen.over > 1 ? 's' : ''} over the ${preset} budget of ${budget}`);
 
   if (!chosen) {
@@ -1302,6 +1325,7 @@ function buildFor(input: EngineInput, only?: Style): Loadout {
     const brings: { id: number; name: string; why: string; spent?: true; count?: number }[] = [];
     for (const b of [...(wilderness ? WILD_BRING : []), ...(facts.bring ?? [])]) {
       const have = [...Object.values(worn), ...packed.map((p) => p.id), ...(player.keep?.packed ?? [])].map(nameOf).concat(brings.map((x) => x.name));
+      if (b.onlyWith && !have.some((n) => new RegExp(b.onlyWith!, 'i').test(n))) continue;
       if (b.unless && have.some((n) => new RegExp(b.unless!, 'i').test(n))) continue;
       if (b.missing && heldSup && !b.items.some((p) => supNamed(new RegExp(p, 'i')) ?? gearNamed(new RegExp(p, 'i')))) notes.push(b.missing);
       for (const pat of b.items) {

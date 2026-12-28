@@ -95,6 +95,8 @@ export const TARGET_DEFAULTS: Default[] = [
   { name: /^(tumeken's|elidinis') warden$/i, version: /^damaged/i, mods: { drainLevels: 30 } },
   { name: /^(tumeken's|elidinis') warden$/i, version: /^enraged/i, mods: { drainLevels: 60 } },
   { name: /^nex$/i, mods: { drainLevels: 10 } },
+  // Its Defence comes back after every screech.
+  { name: /^maggot king$/i, mods: { drainLevels: 0 } },
   { name: /^phantom muspah$/i, mods: { drainFloor: 125 } },
   { name: /^doom of mokhaiotl$/i, mods: { drainFloor: 60 } },
   // The Fractured Archive: down to 60% of their Defence.

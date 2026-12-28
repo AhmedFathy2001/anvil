@@ -5,7 +5,7 @@
 import { isThrallproof } from './groups';
 import type { SupplyUse } from './supplyUse';
 import type { Slot } from '../dps/tables';
-import type { SupplyLine } from './types';
+import type { Preset, SupplyLine } from './types';
 
 /** Something brought whatever it does for the kill, when the player owns it. */
 export interface Bring {
@@ -14,6 +14,8 @@ export interface Bring {
   why: string;
   /** Not needed when something worn or already packed matches. */
   unless?: string;
+  /** Only packed beside something that matches. */
+  onlyWith?: string;
   /** Gone or dropped on the way in, so its slot is free for drops. */
   spent?: true;
   /** Slots of it (up to what is held). Unset: one. */
@@ -60,6 +62,8 @@ export interface FightFacts {
   use?: SupplyUse;
   /** Supplies with a fixed count on top. */
   extra?: SupplyLine[];
+  /** Hitpoints its guides hold in full Dharok's, by plan (PhaseProfile.lowHp). */
+  lowHp?: Partial<Record<Preset, number>>;
   /** Food and prayer potions do nothing. */
   noConsumables?: true;
   /** Card lines about how it is fought. */
@@ -68,6 +72,8 @@ export interface FightFacts {
 
 const gwd = (f: FightFacts): FightFacts => ({ bones: 4, ...f, bring: [...(f.bring ?? []), { items: ['^ecumenical key$'], why: 'skips the kill count', spent: true }] });
 const RECOIL_IMMUNE = ['artio', 'callisto', "calvar'ion", 'hespori', 'nex', 'the nightmare', "phosani's nightmare", 'skotizo', 'spindel', 'venenatis', "vet'ion", 'vorkath'];
+
+const LOW: Bring = { items: ['^dwarven rock cake$', '^locator orb$'], why: "takes you down to the Hitpoints Dharok's set wants", onlyWith: "^dharok's greataxe" };
 
 const FACTS: Record<string, FightFacts> = {
   'general graardor': gwd({ minions: ['Sergeant Strongstack', 'Sergeant Grimspike'], run: 0.3, bring: [{ items: ['^hammer$'], why: 'opens the stronghold door', spent: true }] }),
@@ -81,7 +87,9 @@ const FACTS: Record<string, FightFacts> = {
   "k'ril tsutsaroth": gwd({ minions: ['Tstanon Karlak', "Zakl'n Gritch"], run: 0.3 }),
   'commander zilyana': gwd({ minions: ['Starlight', 'Bree'], run: 0.6 }),
   cerberus: { bring: [{ items: ['^spectral spirit shield$'], why: 'for the summoned souls: halves the prayer they drain', unless: 'spectral spirit shield' }] },
-  'giant mole': { run: 0.5, noThralls: 'a thrall can make her dig' },
+  // Protect from Melee blocks all she does: Dharok's at 1 Hitpoint is one of her usual setups.
+  'giant mole': { run: 0.5, noThralls: 'a thrall can make her dig', lowHp: { experienced: 1, max: 1 }, bring: [LOW] },
+  'maggot king': { bring: [{ items: ["^drakan's medallion$"], why: 'the way to Vampyrium' }, LOW], extra: [{ kind: 'antipoison', count: 1 }] },
   'duke sucellus': { run: 0.55 },
   'phantom muspah': { run: 0.5 },
   'the leviathan': {

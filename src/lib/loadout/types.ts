@@ -73,6 +73,18 @@ export interface PhaseProfile {
   raidHp?: number;
   /** Every hit lands (demonbane on Doom's shield): accuracy doesn't matter, the roll does. */
   alwaysHits?: boolean;
+  /**
+   * It slams, and a melee attack timed with one is free: half as much damage again on its first hit,
+   * against 15% of its Defence on crush (the Maggot King).
+   */
+  slams?: boolean;
+  /**
+   * Fire spells burn it: each cast that lands adds `burn` damage and takes `off` its magic defence, up to
+   * five times. The staves that cast fast hold all five; the others about three (our estimate).
+   */
+  fire?: { off: number; burn: number };
+  /** The hitpoints its guides hold in full Dharok's, by plan. Unset: Dharok's set is worth nothing here. */
+  lowHp?: Partial<Record<Preset, number>>;
   /** The target's size for multi-hit weapons, when the phase's target isn't the dataset monster's. */
   size?: number;
   /** The name the DPS engine should see (its ToA rules match names: "Obelisk"). */

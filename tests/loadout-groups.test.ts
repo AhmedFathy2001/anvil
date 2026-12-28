@@ -290,6 +290,33 @@ test('Barrows and Moon sets: worn whole where they win, left alone where they do
   assert.ok(best('m:Cerberus', ['Blood Moon helm', 'Blood Moon chestplate', 'Blood Moon tassets', 'Dual macuahuitl']).includes('Dual macuahuitl'));
 });
 
+test('Maggot King: shot from afar, melee for the slams, a bow for the larvae', () => {
+  const dh = ["Dharok's helm", "Dharok's platebody", "Dharok's platelegs", "Dharok's greataxe"];
+  const cake = { id: 7510, name: 'Dwarven rock cake', q: 1 };
+  const go = (preset: 'experienced' | 'max', add: string[]) => {
+    const p = maxPlayer();
+    return buildLoadout({ profile: profileFor('m:Maggot King#Far', idx)!, preset, player: { ...p, supplies: [...(p.supplies ?? []), cake], owned: [...p.owned, ...add.map(id)] }, idx });
+  };
+  const at = (l: Loadout, key: string) => l.phases.find((x) => x.key === key)!;
+  const names = (l: Loadout) => l.inventory.map((s) => s?.name);
+  const plain = go('max', ['Webweaver bow']);
+  assert.notEqual(plain.wornStyle, 'melee');
+  assert.equal(idx.item(id(at(plain, 'near').stance!.weapon))?.s, 'weapon');
+  assert.equal(at(plain, 'near').stance!.type, 'crush');
+  assert.ok(names(plain).includes('Webweaver bow'));
+  // Fire spells burn it: the harmonised staff over the crossbow.
+  assert.equal(at(go('max', ['Webweaver bow', 'Harmonised Nightmare staff']), 'far').stance!.weapon, 'Harmonised Nightmare staff');
+  // Dharok's on low hitpoints for the slams: the max plan only, the whole set, and what gets you there.
+  const low = go('max', ['Webweaver bow', ...dh]);
+  assert.equal(at(low, 'near').stance!.weapon, "Dharok's greataxe");
+  for (const n of [...dh, 'Dwarven rock cake']) assert.ok(names(low).includes(n), n);
+  assert.ok(low.notes?.some((n) => n.startsWith('Dharok’s hits harder')));
+  assert.ok(low.expectedTime < plain.expectedTime);
+  const safe = go('experienced', ['Webweaver bow', ...dh]);
+  assert.notEqual(at(safe, 'near').stance!.weapon, "Dharok's greataxe");
+  assert.ok(!names(safe).includes('Dwarven rock cake'));
+});
+
 test('Theatre roles: their own nylocas and spellbook, every style still carried for Vasilias', () => {
   const role = (r: string | undefined, team = 4) => {
     const p = maxPlayer();

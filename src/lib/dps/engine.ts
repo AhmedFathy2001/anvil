@@ -125,6 +125,8 @@ export interface DpsResult {
   style: AttackStyle;
   kind: 'melee' | 'ranged' | 'magic';
   maxHit: number;
+  /** The most the first hit of an attack deals: half the max for two-hit weapons. */
+  firstHit: number;
   attackRoll: number;
   defenceRoll: number;
   accuracy: number;
@@ -776,6 +778,7 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
       style,
       kind,
       maxHit,
+      firstHit: floor(maxHit * (hits[0] ?? 1)),
       attackRoll,
       defenceRoll,
       accuracy: acc,
