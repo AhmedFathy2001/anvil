@@ -81,9 +81,9 @@ export default function NewGoalBoard({
       </label>
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block">
-          <span className="text-sm font-medium">Finish by</span>
+          <span className="text-sm font-medium">Whole board ends (optional)</span>
           <div className="mt-1">
-            <DateTimePicker dateOnly value={deadline} onChange={setDeadline} min={today} placeholder="No end date" ariaLabel="Finish by" />
+            <DateTimePicker dateOnly value={deadline} onChange={setDeadline} min={today} placeholder="No end date" ariaLabel="Whole board ends" />
           </div>
           {deadline && (
             <button type="button" onClick={() => setDeadline('')} className="mt-1 text-[13px] text-text-dim hover:text-gold">

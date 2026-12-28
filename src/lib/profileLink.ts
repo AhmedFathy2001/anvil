@@ -29,6 +29,8 @@ export interface ProfileLinkState {
   tab?: ProfileTab;
   stat?: ProfileStatKind;
   page?: string;
+  /** The boss or skill its tab opens on, by stat key. */
+  pick?: string;
 }
 
 export function profileLinkState(sp: Record<string, string | string[] | undefined>): ProfileLinkState {
@@ -38,12 +40,15 @@ export function profileLinkState(sp: Record<string, string | string[] | undefine
   const rawStat = one(sp.stat);
   const stat = rawStat === 'skills' || rawStat === 'bosses' || rawStat === 'clues' || rawStat === 'minigames' ? rawStat : undefined;
   const page = one(sp.page);
+  const boss = one(sp.boss);
+  const skill = one(sp.skill);
   // The old Overview listed skills, bosses, clues and minigames under ?stat=; each has a home now.
   const fromStat: ProfileTab | undefined = stat === 'bosses' ? 'bosses' : stat ? 'skills' : undefined;
   return {
     // A log page only lives on the Collection tab, so naming one opens it.
-    tab: named ?? (page ? 'collection' : fromStat),
+    tab: named ?? (page ? 'collection' : boss ? 'bosses' : skill ? 'skills' : fromStat),
     stat,
     page: page || undefined,
+    ...(boss || skill ? { pick: boss || skill } : {}),
   };
 }

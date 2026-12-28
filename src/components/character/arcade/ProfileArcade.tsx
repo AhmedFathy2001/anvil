@@ -121,9 +121,12 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
   const killSteps = useMemo(() => props.killSteps ?? {}, [props.killSteps]);
   const bossTasks = useMemo(() => props.bossTasks ?? {}, [props.bossTasks]);
   const [tab, setTabState] = useState<ProfileTab>(initial?.tab ?? 'stats');
-  const setTab = (next: ProfileTab) => {
+  const [pick, setPick] = useState<string | undefined>(initial?.pick);
+  const setTab: OpenTab = (next, key) => {
     setTabState(next);
-    setUrlParams({ tab: next === 'stats' ? null : TAB_SLUG[next], stat: null, ...(next === 'collection' ? {} : { page: null }) });
+    setPick(key);
+    if (key) window.scrollTo({ top: 0, behavior: 'smooth' });
+    setUrlParams({ tab: next === 'stats' ? null : TAB_SLUG[next], stat: null, boss: next === 'bosses' ? key ?? null : null, skill: next === 'skills' ? key ?? null : null, ...(next === 'collection' ? {} : { page: null }) });
   };
   // Back/forward: the router's cached copy carries the tab it first rendered with; the address wins.
   useEffect(() => {
@@ -136,7 +139,7 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
   const openLogPage = (page: string) => {
     setLogPage(page);
     setTabState('collection');
-    setUrlParams({ tab: 'collection', stat: null, page });
+    setUrlParams({ tab: 'collection', stat: null, boss: null, skill: null, page });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -191,8 +194,8 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
           onOpenLogPage={openLogPage}
         />
       )}
-      {tab === 'skills' && <SkillsTab profile={profile} trends={trends} levels={levels} />}
-      {tab === 'bosses' && <BossesTab profile={profile} trends={trends} bossPages={bossPages} collection={collection} onOpenLogPage={openLogPage} killSteps={killSteps} bossTasks={bossTasks} />}
+      {tab === 'skills' && <SkillsTab profile={profile} trends={trends} levels={levels} initialPick={pick} />}
+      {tab === 'bosses' && <BossesTab profile={profile} trends={trends} bossPages={bossPages} collection={collection} onOpenLogPage={openLogPage} killSteps={killSteps} bossTasks={bossTasks} initialPick={pick} />}
       {tab === 'collection' && (
         <div className="space-y-8">
           <CollectionHeader collection={collection} />
@@ -352,7 +355,7 @@ function Overview({
   feed: FeedEntry[];
   bossPages: Record<string, string>;
   killSteps: Record<string, number[]>;
-  onTab: (t: ProfileTab) => void;
+  onTab: OpenTab;
   onClips: () => void;
   onOpenLogPage: (page: string) => void;
 }) {
@@ -406,7 +409,7 @@ function Overview({
       )}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <NextUnlocks profile={profile} collection={collection} upcoming={upcoming} bossPages={bossPages} killSteps={killSteps} onOpenLogPage={onOpenLogPage} onTab={onTab} />
+        <NextUnlocks profile={profile} collection={collection} upcoming={upcoming} killSteps={killSteps} onOpenLogPage={onOpenLogPage} onTab={onTab} />
         <section>
           <SectionHead title="Latest">
             <button type="button" onClick={() => onTab('moments')} className="text-xs font-semibold text-gold hover:underline">
@@ -519,7 +522,7 @@ function TrophyShelf({
   collection: CollectionLogProps;
   trends: ReturnType<typeof statTrends>;
   killSteps: Record<string, number[]>;
-  onTab: (t: ProfileTab) => void;
+  onTab: OpenTab;
 }) {
   const rarest = collection.showcase[0] ?? null;
   const priciest = collection.valuable[0] ?? null;
@@ -572,7 +575,7 @@ function TrophyShelf({
         big={`${topBoss.kc.toLocaleString()} kills`}
         sub={`${METAL_LOOK[tier.metal].label} tier${trends.bosses[topBoss.key]?.week ? `, +${trends.bosses[topBoss.key].week} this week` : ''}`}
         metal={tier.metal}
-        onClick={() => onTab('bosses')}
+        onClick={() => onTab('bosses', topBoss.key)}
       />,
     );
   }
@@ -586,7 +589,7 @@ function TrophyShelf({
         glow="#6cc4e8"
         big={`${fmtCompact(topSkill.xp)} XP`}
         sub={topSkill.rank > 0 ? `Rank #${topSkill.rank.toLocaleString()} in the world` : `Level ${topSkill.level}`}
-        onClick={() => onTab('skills')}
+        onClick={() => onTab('skills', topSkill.key)}
       />,
     );
   }
@@ -626,6 +629,11 @@ function ShelfCard({ kicker, title, icon, glow, big, sub, metal, onClick }: { ki
   );
 }
 
+/** Open a tab, on one boss or skill when it is about one. */
+type OpenTab = (tab: ProfileTab, pick?: string) => void;
+
+const COLLECTION_LOG_ITEM = 22711;
+
 interface Quest {
   key: string;
   title: string;
@@ -641,7 +649,6 @@ function NextUnlocks({
   profile,
   collection,
   upcoming,
-  bossPages,
   killSteps,
   onOpenLogPage,
   onTab,
@@ -649,17 +656,16 @@ function NextUnlocks({
   profile: AccountProfile;
   collection: CollectionLogProps;
   upcoming: UpcomingMilestone[];
-  bossPages: Record<string, string>;
   killSteps: Record<string, number[]>;
   onOpenLogPage: (page: string) => void;
-  onTab: (t: ProfileTab) => void;
+  onTab: OpenTab;
 }) {
   const quests = useMemo(() => {
     const out: Quest[] = [];
     for (const s of profile.skills) {
       if (s.key === 'overall' || s.xp >= XP_99 || s.xp <= 0) continue;
       const p = progressToLevel(s.xp, 99);
-      out.push({ key: `99-${s.key}`, title: `99 ${SKILL_LABELS[s.key] ?? s.key}`, icon: skillIconUrl(s.key), progress: p.progress, left: `${fmtCompact(p.xpToNext)} XP`, reward: { text: 'Skillcape' }, go: () => onTab('skills') });
+      out.push({ key: `99-${s.key}`, title: `99 ${SKILL_LABELS[s.key] ?? s.key}`, icon: skillIconUrl(s.key), progress: p.progress, left: `${fmtCompact(p.xpToNext)} XP`, reward: { text: 'Skillcape' }, go: () => onTab('skills', s.key) });
     }
     for (const b of profile.bosses) {
       const t = killTier(b.kc, killSteps[b.key]);
@@ -671,19 +677,30 @@ function NextUnlocks({
         progress: b.kc / t.nextAt,
         left: `${(t.nextAt - b.kc).toLocaleString()} kills`,
         reward: { text: `${METAL_LOOK[t.next].label} tier`, metal: t.next },
-        go: bossPages[b.key] ? () => onTab('bosses') : undefined,
+        go: () => onTab('bosses', b.key),
       });
     }
     for (const p of collection.pages) {
       if (p.complete || p.total === 0 || p.obtained === 0 || p.total - p.obtained > 3) continue;
-      out.push({ key: `log-${p.name}`, title: `Finish ${p.name}`, icon: null, progress: p.obtained / p.total, left: `${p.total - p.obtained} ${p.total - p.obtained === 1 ? 'slot' : 'slots'}`, reward: { text: 'Page complete' }, go: () => onOpenLogPage(p.name) });
+      out.push({ key: `log-${p.name}`, title: `Finish ${p.name}`, icon: itemIconUrl(COLLECTION_LOG_ITEM), progress: p.obtained / p.total, left: `${p.total - p.obtained} ${p.total - p.obtained === 1 ? 'slot' : 'slots'}`, reward: { text: 'Page complete' }, go: () => onOpenLogPage(p.name) });
     }
     for (const u of upcoming) {
-      if (out.some((q) => q.title === u.label)) continue;
-      out.push({ key: `up-${u.label}`, title: u.label, icon: null, progress: u.progress, left: u.remaining, reward: { text: 'Milestone' } });
+      // A round number that is also the boss's next tier, or a 99, is already listed above.
+      const tier = u.kind === 'boss' ? killTier(profile.bosses.find((b) => b.key === u.key)?.kc ?? 0, killSteps[u.key]).nextAt : null;
+      if (tier === u.target || out.some((q) => q.title === u.label)) continue;
+      const tab: ProfileTab = u.kind === 'skill' ? 'skills' : 'bosses';
+      out.push({
+        key: `up-${u.label}`,
+        title: u.label,
+        icon: u.kind === 'skill' ? skillIconUrl(u.key) : bossIconForStatKey(u.key),
+        progress: u.progress,
+        left: u.remaining,
+        reward: { text: 'Milestone' },
+        go: () => onTab(tab, u.key),
+      });
     }
     return out.sort((a, b) => b.progress - a.progress).slice(0, 6);
-  }, [profile.skills, profile.bosses, collection.pages, upcoming, bossPages, killSteps, onOpenLogPage, onTab]);
+  }, [profile.skills, profile.bosses, collection.pages, upcoming, killSteps, onOpenLogPage, onTab]);
 
   if (quests.length === 0) return null;
   return (
@@ -724,6 +741,36 @@ function NextUnlocks({
   );
 }
 
+const CHEST_SLOTS = 8;
+/** The plugin sends this many items of one pile, the most valuable first. */
+const MOST_REPORTED = 3;
+
+/** The pile laid out as the loot chest shows it: a slot an item, the stack size in the corner. */
+function LootChest({ haul }: { haul: LootHaul }) {
+  const empty = Math.max(0, CHEST_SLOTS - haul.items.length);
+  return (
+    <div className="mt-4 rounded-lg border-2 border-[#5a4a33] bg-[#3e3529] p-2 shadow-[inset_0_0_0_1px_#1f1a13]">
+      <p className="mb-2 text-center text-[13px] font-bold text-[#ff981f]">{haul.lootKey ? 'Wilderness Loot Chest' : `Loot from ${haul.source}`}</p>
+      <ul className="grid grid-cols-4 gap-1 rounded bg-[#2b251c] p-1.5">
+        {haul.items.map((it) => (
+          <li key={it.momentId} title={`${it.name}, ${it.valueGp.toLocaleString()} gp`} className="relative flex aspect-square items-center justify-center rounded-sm bg-[#3a3226]">
+            <Sprite src={it.itemId != null ? itemIconUrl(it.itemId) : null} size={44} />
+            {it.quantity > 1 && (
+              <span className="absolute left-1 top-0.5 text-[12px] font-bold text-[#ffff00] [text-shadow:1px_1px_0_#000]">{it.quantity >= 100_000 ? fmtCompact(it.quantity) : it.quantity.toLocaleString()}</span>
+            )}
+          </li>
+        ))}
+        {Array.from({ length: empty }, (_, i) => (
+          <li key={`empty-${i}`} aria-hidden className="aspect-square rounded-sm bg-[#332c21]" />
+        ))}
+      </ul>
+      <p className="mt-2 text-center text-[13px] text-[#ff981f]">
+        Value: <span className="font-bold text-white">{haul.totalGp.toLocaleString()} gp</span>
+      </p>
+    </div>
+  );
+}
+
 function HaulRow({ e, haul, index, dated }: { e: FeedEntry; haul: LootHaul; index: number; dated: boolean }) {
   const [open, setOpen] = useState(false);
   const k = KIND.drop;
@@ -753,7 +800,7 @@ function HaulRow({ e, haul, index, dated }: { e: FeedEntry; haul: LootHaul; inde
         </span>
         <span className="shrink-0 text-right">
           <span className="block font-mono text-sm font-bold text-gold">{e.value}</span>
-          <span className="block text-[10.5px] text-text-muted">{haul.items.length} items</span>
+          <span className="block text-[10.5px] text-text-muted">{haul.items.length === 1 ? '1 item' : `${haul.items.length} items`}</span>
         </span>
       </button>
       {e.clip && <WatchClip clip={e.clip} />}
@@ -765,9 +812,10 @@ function HaulRow({ e, haul, index, dated }: { e: FeedEntry; haul: LootHaul; inde
             </div>
             <div className="mt-0.5 pr-8 text-xl font-black">{haul.lootKey ? 'Loot key opened' : `Off ${haul.source}`}</div>
             <div className="mt-1 text-sm text-text-muted">
-              <span className="font-mono font-bold text-gold">{haul.totalGp.toLocaleString()} gp</span> in {haul.items.length} items,{' '}
+              <span className="font-mono font-bold text-gold">{haul.totalGp.toLocaleString()} gp</span> in {haul.items.length === 1 ? '1 item' : `${haul.items.length} items`},{' '}
               <LocalTime date={haul.at} />
             </div>
+            <LootChest haul={haul} />
             <ul className="mt-4 space-y-1">
               {haul.items.map((it) => (
                 <li key={it.momentId} className="flex items-center gap-3 rounded-lg bg-black/25 px-2.5 py-1.5">
@@ -780,6 +828,7 @@ function HaulRow({ e, haul, index, dated }: { e: FeedEntry; haul: LootHaul; inde
                 </li>
               ))}
             </ul>
+            {haul.items.length === MOST_REPORTED && <p className="mt-3 text-[12px] text-text-dim">The plugin sends up to {MOST_REPORTED} items from each pile, the most valuable first.</p>}
           </div>
         </ArcadeModal>
       )}

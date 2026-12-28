@@ -9,6 +9,7 @@ import { type Action, type Color, type Node, backRow, button, card, col, count, 
 import { SKILL_GRID, backHeader, profilePath } from './playerCardUi';
 import { CORAL, FAINT, GOLD, SOFT, chip, clip, progressRow, section, small, title } from './sections';
 import { goalBoardPath } from '@/lib/goalBoardRules';
+import type { TileGameArt } from '@/lib/tileIcons';
 
 // The rest of the player side of the panel: a log page's items, combat achievements, two players
 // side by side, and goals (was PlayerCardView/PlayerCardCas/CompareView/GoalsView.java). Pure.
@@ -316,7 +317,7 @@ export interface GoalBoardBrief {
   eventId: number;
   name: string;
   done: number;
-  goals: { label: string; text: string; percent: number; done: boolean; dueText: string | null }[];
+  goals: { label: string; text: string; percent: number; done: boolean; dueText: string | null; art?: TileGameArt | null }[];
 }
 
 /** Open goals a board shows on the You tab before "N more on the website". */
@@ -331,9 +332,10 @@ function goalBoardBlock(b: GoalBoardBrief, named: boolean): Node[] {
   if (!b.goals.length) out.push(muted('No goals on this board yet.'));
   else if (!open.length) out.push(chip(`All ${count(b.goals.length)} done`, 'green'));
   for (const g of open.slice(0, BOARD_GOALS_SHOWN)) {
+    const pic = g.art ? icon({ ...g.art, w: 16, h: 16 }) : undefined;
     out.push(
       col([
-        text(g.label, 'white', { wrap: true }),
+        row(pic, text(g.label, 'white', { wrap: true }), undefined, { gap: 6 }),
         text([g.text, g.dueText].filter(Boolean).join(', '), g.dueText?.startsWith('Was') ? CORAL : FAINT, { font: 'small', wrap: true }),
         { t: 'bar', pct: g.percent, color: 'brand', h: 6, bg: 'panel' },
       ], { gap: 3 }),
@@ -420,7 +422,7 @@ export function goalsUi(goals: GoalView[], error: string | null, boards: GoalBoa
   if (homeBoard != null && (goals.length >= 2 || goals.some((g) => g.done))) {
     parts.push(
       gap(2),
-      text('These are on your goals board: a page to share, a stream overlay, and friends can cheer you on.', FAINT, { font: 'small', wrap: true }),
+      text('These are on your goals board: a page to share, where friends can cheer you on.', FAINT, { font: 'small', wrap: true }),
       row(undefined, undefined, text('Open your board', 'brand', { font: 'small', on: { a: 'site', path: goalBoardPath(homeBoard) }, tip: 'Your goals board on the Anvil website' })),
     );
   }

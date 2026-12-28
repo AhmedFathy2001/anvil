@@ -38,7 +38,7 @@ export function goalsLocked(board: EditableBoard): string | null {
   return board.sides > 1 ? 'The race has started: its goals are fixed.' : null;
 }
 
-export async function addGoal(eventId: number, tile: GoalTileFields): Promise<string | null> {
+export async function addGoal(eventId: number, tile: GoalTileFields, due: string | null = null): Promise<string | null> {
   // clan-scope: global -- one goals board's own cells.
   const cells = await db.select({ position: tiles.position }).from(tiles).where(and(eq(tiles.eventId, eventId), isNull(tiles.parentTileId)));
   if (cells.length >= MAX_GOALS_PER_BOARD) return `A board holds up to ${MAX_GOALS_PER_BOARD} goals.`;
@@ -46,7 +46,7 @@ export async function addGoal(eventId: number, tile: GoalTileFields): Promise<st
   // An item that needs levels to use (lib/goalLevelReqs) brings them along, shown under the goal.
   const { ids, match } = goalItemIds({ tileType: tile.tileType ?? null, trackedItemIds: tile.trackedItemIds ?? null, itemRequirements: tile.itemRequirements ?? null });
   const goalReqs = levelReqsJson(unlockReqsFor(ids, match));
-  await db.insert(tiles).values({ eventId, position, ...tile, statBasis: tile.statBasis ?? 'gain', goalReqs });
+  await db.insert(tiles).values({ eventId, position, ...tile, statBasis: tile.statBasis ?? 'gain', goalReqs, goalDue: due });
   return null;
 }
 

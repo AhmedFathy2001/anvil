@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { verifyUser } from '@/lib/auth';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { clogPageNames } from '@/lib/clogDataset';
-import { checkGoalAdd } from '@/lib/goalEditorRules';
+import { checkGoalAdd, checkGoalDue } from '@/lib/goalEditorRules';
 import { addGoal, editGoal, editableGoalBoard, goalsLocked, removeGoal, setManualGoalDone } from '@/lib/goalEditor';
 
 // A goals board's goals, from its own page (lib/goalEditor):
@@ -37,7 +37,9 @@ export async function POST(request: Request, { params }: Ctx) {
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const check = checkGoalAdd(body ?? {}, body?.kind === 'clog' ? clogPageNames() : undefined);
   if (!check.ok) return NextResponse.json({ error: check.error }, { status: 400 });
-  const refused = await addGoal(got.board.event.id, check.tile);
+  const due = checkGoalDue(body?.due);
+  if (!due.ok) return NextResponse.json({ error: due.error }, { status: 400 });
+  const refused = await addGoal(got.board.event.id, check.tile, due.value);
   if (refused) return NextResponse.json({ error: refused }, { status: 400 });
   return NextResponse.json({ ok: true });
 }

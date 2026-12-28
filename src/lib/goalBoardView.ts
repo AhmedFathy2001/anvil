@@ -13,7 +13,7 @@ import { statUnit } from '@/lib/tileKinds';
 import { tileProgressView } from '@/lib/tileTrackerView';
 import { connectedAccountsForPlayer, withLive } from '@/lib/connectedAccounts';
 import { goalBoard } from '@/lib/goalBoards';
-import { deriveTileIcon } from '@/lib/tileIcons';
+import { deriveTileIcon, tileGameArt, type TileGameArt } from '@/lib/tileIcons';
 import { isManualGoal, goalAmountOf } from '@/lib/goalEditorRules';
 import { goalDeadlineText, goalDoneOn, goalDueText, goalPercent, goalProgressText, goalTracksText } from '@/lib/goalBoardRules';
 import { itemNames } from '@/lib/gearCheck';
@@ -40,6 +40,8 @@ export interface GoalLine {
   label: string;
   description: string | null;
   icon: string | null;
+  /** The same picture as the game client has it, for the plugin panel. */
+  art: TileGameArt | null;
   percent: number;
   text: string;
   done: boolean;
@@ -97,6 +99,8 @@ export interface GoalBoardPage {
   feed: GoalFeedLine[];
   /** The owner's live channels right now (Twitch, Kick); empty when offline or unclaimed. */
   live: GoalStream[];
+  /** The owner has a streaming channel connected: the page offers its stream tools up front. */
+  streams: boolean;
   /** Head to head: both sides with how many goals each has finished. One entry on an ordinary board. */
   versus: { teamId: number; name: string; color: string | null; done: number }[];
   /** A head-to-head board still waiting for its opponent: not started, with an invite link. */
@@ -200,6 +204,7 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean; ite
       label: tile.label,
       description: tile.description,
       icon: deriveTileIcon(tile),
+      art: tileGameArt(tile),
       manual: isManualGoal(tile),
       amount: goalAmountOf(tile),
       customIcon: !!tile.icon,
@@ -253,8 +258,10 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean; ite
 
   // The owner's stream, when the character is claimed and they are live right now.
   let live: GoalStream[] = [];
+  let streams = false;
   if (account.claimedAt && opts.live !== false) {
     const links = await withLive(await connectedAccountsForPlayer(account.playerId)).catch(() => []);
+    streams = links.some((l) => l.platform === 'twitch' || l.platform === 'kick' || l.platform === 'youtube');
     live = links
       .filter((l) => l.live && l.showOnProfile && (l.platform === 'twitch' || l.platform === 'kick'))
       .map((l) => ({ platform: l.platform as 'twitch' | 'kick', channel: channelOf(l.url, l.handle), url: l.url }))
@@ -296,6 +303,7 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean; ite
     doneCount: goals.filter((g) => g.done).length,
     feed,
     live,
+    streams,
     versus: sideOrder.map((t) => ({ teamId: t.id, name: t.name, color: t.color, done: goals.filter((g) => g.sides.some((x) => x.teamId === t.id && x.done)).length })),
     waiting: event.startDate == null && !!event.inviteToken,
     inviteToken: event.startDate == null ? event.inviteToken : null,

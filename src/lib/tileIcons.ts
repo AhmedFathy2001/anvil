@@ -386,6 +386,40 @@ export function deriveTileIcon(tile: IconableTile): string | null {
   return null;
 }
 
+/** What a tile wears in the game client, which has every item, skill and boss picture itself. */
+export type TileGameArt = { item: number } | { skill: string } | { boss: string };
+
+/** As {@link deriveTileIcon}, for the plugin panel. Null where the client has nothing to match. */
+export function tileGameArt(tile: IconableTile): TileGameArt | null {
+  const item = firstItemId(tile.trackedItemIds, tile.itemRequirements);
+  if (item != null) return { item };
+  const type = (tile.tileType ?? 'standard').toLowerCase();
+  if (type === 'timed' || type === 'deathless') {
+    const notable = notableItemFor(tile.timedActivity);
+    return notable != null ? { item: notable } : null;
+  }
+  if (type === 'raid') {
+    const first = parseConditions(tile.conditions)?.raids?.[0]?.raid;
+    if (first === 'doom') return { boss: 'Doom of Mokhaiotl' };
+    const notable = notableItemFor(RAID_OPTIONS.find((r) => r.id === first)?.modes.find((m) => m.id === 'normal')?.name);
+    return notable != null ? { item: notable } : null;
+  }
+  if (type === 'value' || type === 'valuetotal') return { item: COINS_ITEM_ID };
+  if (type === 'kill') {
+    try {
+      const npcs: unknown = tile.targetNpcs ? JSON.parse(tile.targetNpcs) : null;
+      return Array.isArray(npcs) && typeof npcs[0] === 'string' ? { boss: npcs[0].replace(/ \(awakened\)$/, '') } : null;
+    } catch {
+      return null;
+    }
+  }
+  if (type === 'lap') return { skill: 'agility' };
+  if (type === 'clog') return { item: 22711 };
+  if (!tile.trackedStat) return null;
+  const key = tile.trackedStat.split(',')[0].trim().replace(/^level:/, '');
+  return (tile.statType ?? 'skill') === 'skill' ? { skill: key } : { boss: key };
+}
+
 /**
  * The ICON of a weekly competition: the skill's wiki icon, the boss's hiscores sprite (as RuneLite
  * shows it), or the stats icon for an efficiency week. Same art the boards already use, so a

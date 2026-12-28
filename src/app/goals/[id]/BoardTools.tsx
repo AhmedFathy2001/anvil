@@ -24,6 +24,7 @@ export default function BoardTools({
   invite,
   role,
   rsn,
+  streams,
 }: {
   boardId: number;
   name: string;
@@ -37,6 +38,8 @@ export default function BoardTools({
   /** A helper (lib/goalHelpers) runs the goals but not the board's switches, helpers or deletion. */
   role: 'owner' | 'helper';
   rsn: string;
+  /** The owner streams: the overlay sits up front. Everybody else finds it inside Edit board. */
+  streams: boolean;
 }) {
   const router = useRouter();
   const { confirm } = useDialog();
@@ -100,9 +103,11 @@ export default function BoardTools({
         <button type="button" onClick={() => setOpen(!open)} className={link} aria-expanded={open}>
           Edit board
         </button>
-        <button type="button" onClick={() => setPanel(panel === 'overlay' ? null : 'overlay')} className={link} aria-expanded={panel === 'overlay'}>
-          Stream overlay
-        </button>
+        {streams && (
+          <button type="button" onClick={() => setPanel(panel === 'overlay' ? null : 'overlay')} className={link} aria-expanded={panel === 'overlay'}>
+            Stream overlay
+          </button>
+        )}
         <button type="button" onClick={() => setPanel(panel === 'discord' ? null : 'discord')} className={link} aria-expanded={panel === 'discord'}>
           Discord
         </button>
@@ -113,7 +118,7 @@ export default function BoardTools({
         )}
         {owner && canChallenge && <ChallengeButton eventId={boardId} />}
         <a href={viewerHref} /* clan-prefix: platform -- the board's own page */ className={link}>
-          View as a viewer
+          {streams ? 'View as a viewer' : 'See it as others do'}
         </a>
       </div>
       {panel === 'overlay' && (
@@ -139,10 +144,11 @@ export default function BoardTools({
               <Input className="mt-1" value={draftName} maxLength={60} onChange={(e) => setDraftName(e.target.value)} />
             </label>
             <label className="block">
-              <span className="text-[13px] font-medium">Finish by</span>
+              <span className="text-[13px] font-medium">Whole board ends (optional)</span>
               <div className="mt-1">
-                <DateTimePicker dateOnly value={deadline} onChange={setDeadline} min={today} placeholder="No end date" ariaLabel="Finish by" />
+                <DateTimePicker dateOnly value={deadline} onChange={setDeadline} min={today} placeholder="No end date" ariaLabel="Whole board ends" />
               </div>
+              <span className="mt-1 block text-[12px] text-text-dim">Each goal can have a date of its own: set it on the goal.</span>
               {deadline && (
                 <button type="button" onClick={() => setDeadline('')} className="mt-1 text-[12px] text-text-dim hover:text-gold">
                   No end date
@@ -153,9 +159,17 @@ export default function BoardTools({
           {owner && (
           <div className="mt-4 border-t border-card-border pt-4">
             <Switch checked={inviteOn} onChange={toggleInvite} className="text-[13px]">
-              Show viewers a one-time &ldquo;make a board of your own&rdquo; line after their first call
+              Show {streams ? 'viewers' : 'visitors'} a one-time &ldquo;make a board of your own&rdquo; line after their first call
             </Switch>
           </div>
+          )}
+          {!streams && (
+            <p className="mt-4 text-[13px] text-text-muted">
+              Streaming?{' '}
+              <button type="button" onClick={() => setPanel('overlay')} className="font-semibold text-gold hover:text-gold-light">
+                Put the board on your stream
+              </button>
+            </p>
           )}
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button

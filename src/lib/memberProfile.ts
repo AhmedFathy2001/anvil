@@ -1514,6 +1514,11 @@ export async function getPersona(clanMemberId: number, viewer: { insider: boolea
 
 export interface UpcomingMilestone {
   label: string;
+  /** Which skill or boss it is about, so the list can show its picture. */
+  kind: 'skill' | 'boss';
+  key: string;
+  /** The level, XP or kill count it lands on. */
+  target: number;
   remaining: string;
   progress: number;
 }
@@ -1522,7 +1527,7 @@ export interface UpcomingMilestone {
  * What this member is closest to earning. The milestone log only ever looks backwards; the question
  * a player actually asks is "what am I near?".
  */
-export function getUpcomingMilestones(profile: AccountProfile, limit = 6): UpcomingMilestone[] {
+export function getUpcomingMilestones(profile: AccountProfile, limit = 12): UpcomingMilestone[] {
   const out: UpcomingMilestone[] = [];
   const XP_STEPS = [10_000_000, 25_000_000, 50_000_000, 100_000_000, 200_000_000];
   const KC_STEPS = [100, 500, 1_000, 2_500, 5_000, 10_000, 25_000];
@@ -1532,6 +1537,9 @@ export function getUpcomingMilestones(profile: AccountProfile, limit = 6): Upcom
     if (skill.level < 99) {
       const p = progressToLevel(skill.xp, 99);
       out.push({
+        kind: 'skill',
+        key: skill.key,
+        target: 99,
         label: `99 ${SKILL_LABELS[skill.key] ?? skill.key}`,
         remaining: `${fmtCompact(p.xpToNext)} XP`,
         progress: p.progress,
@@ -1540,6 +1548,9 @@ export function getUpcomingMilestones(profile: AccountProfile, limit = 6): Upcom
     const nextXp = XP_STEPS.find((t) => skill.xp < t);
     if (nextXp) {
       out.push({
+        kind: 'skill',
+        key: skill.key,
+        target: nextXp,
         label: `${fmtCompact(nextXp)} ${SKILL_LABELS[skill.key] ?? skill.key} XP`,
         remaining: `${fmtCompact(nextXp - skill.xp)} XP`,
         progress: skill.xp / nextXp,
@@ -1554,6 +1565,9 @@ export function getUpcomingMilestones(profile: AccountProfile, limit = 6): Upcom
     const nextKc = KC_STEPS.find((t) => boss.kc < t);
     if (!nextKc) continue;
     out.push({
+      kind: 'boss',
+      key: boss.key,
+      target: nextKc,
       label: `${nextKc.toLocaleString()} ${bossLabel.get(boss.key) ?? boss.key} kills`,
       remaining: `${(nextKc - boss.kc).toLocaleString()} kills`,
       progress: boss.kc / nextKc,

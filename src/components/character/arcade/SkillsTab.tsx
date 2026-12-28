@@ -6,6 +6,7 @@ import { SKILL_LABELS } from '@/lib/constants';
 import type { AccountProfile } from '@/lib/memberProfile';
 import type { LevelUp, Trends } from '@/lib/statTrends';
 import { activityIconUrl, skillIconUrl } from '@/lib/tileIcons';
+import { setUrlParams } from '@/lib/urlState';
 import { progressToLevel } from '@/lib/xp';
 import { CountUp, SectionHead, Segmented, Sprite, fmtCompact } from './parts';
 
@@ -17,7 +18,7 @@ const XP_GOALS = [25_000_000, 50_000_000, 100_000_000, 200_000_000];
 
 type Sort = 'game' | 'level' | 'close' | 'week';
 
-export default function SkillsTab({ profile, trends, levels }: { profile: AccountProfile; trends: Trends; levels: Record<string, LevelUp[]> }) {
+export default function SkillsTab({ profile, trends, levels, initialPick }: { profile: AccountProfile; trends: Trends; levels: Record<string, LevelUp[]>; /** The skill to open on, when one was asked for. */ initialPick?: string }) {
   const skills = useMemo(() => profile.skills.filter((s) => s.key !== 'overall'), [profile.skills]);
   const [sort, setSort] = useState<Sort>('game');
   const ordered = useMemo(() => {
@@ -38,7 +39,12 @@ export default function SkillsTab({ profile, trends, levels }: { profile: Accoun
     const near = skills.filter((s) => s.xp < XP_99).sort((a, b) => remainingTo99(a.xp) - remainingTo99(b.xp))[0];
     return near?.key ?? skills[0]?.key ?? null;
   }, [skills, trends.skills]);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPickedState] = useState<string | null>(initialPick ?? null);
+  // In the address, so a refresh or a shared link opens on the same skill.
+  const setPicked = (key: string) => {
+    setPickedState(key);
+    setUrlParams({ skill: key });
+  };
   const selected = skills.find((s) => s.key === (picked ?? defaultKey)) ?? null;
 
   const maxed = skills.filter((s) => s.xp >= XP_99).length;
