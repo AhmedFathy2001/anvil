@@ -9,10 +9,8 @@ import { profileLinkState } from '@/lib/profileLink';
 import { configuredOrigin } from '@/lib/request-origin';
 import { getAccountProfile } from '@/lib/memberProfile';
 import OutsideProfile, { OutsideBusy } from '@/components/character/OutsideProfile';
-import { getClientIp } from '@/lib/clientIp';
 import { outsideName } from '@/lib/outsideYearRules';
-import { publicHiscoresCard, type PublicHiscoresCardResult } from '@/lib/publicHiscoresCard';
-import { rateLimitByKey } from '@/lib/rate-limit';
+import { outsideCard } from '@/lib/outsideCard';
 import CharacterProfile from '@/components/character/CharacterProfile';
 import LiveStreams from '@/components/live/LiveStreams';
 import ReportButton from '@/components/ReportButton';
@@ -91,13 +89,6 @@ export async function generateMetadata({ params }: { params: Promise<{ rsn: stri
   };
 }
 
-/** Somebody not on Anvil, off the hiscores, within one visitor's fair share of lookups. */
-async function outsideCard(name: string): Promise<PublicHiscoresCardResult> {
-  const ip = getClientIp({ headers: await headers() });
-  if (!(await rateLimitByKey('outside-profile', ip, { limit: 30, windowMs: 60_000 })).ok) return { kind: 'busy', retryAfterSec: 60 };
-  return publicHiscoresCard(name);
-}
-
 export default async function CharacterPage({
   params,
   searchParams,
@@ -115,7 +106,7 @@ export default async function CharacterPage({
   const character = await apexCharacter(decodeURIComponent((await params).rsn), session?.playerId ?? null);
   if (!character) {
     const name = outsideName(decodeURIComponent((await params).rsn));
-    const found = name ? await outsideCard(name) : null;
+    const found = name ? await outsideCard(name, await headers()) : null;
     if (!name || !found || found.kind === 'unranked') notFound();
     return found.kind === 'card' ? <OutsideProfile card={found.card} season={wrappedSeason()} /> : <OutsideBusy rsn={name} />;
   }

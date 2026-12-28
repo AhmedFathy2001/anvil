@@ -9,13 +9,6 @@ const n = (v: number) => v.toLocaleString('en-US');
 
 /** A player who isn't on Anvil, off the public hiscores: levels, kills and clues, and a way into their year. */
 export default function OutsideProfile({ card, season }: { card: PlayerCard; season: string | null }) {
-  const stats = [
-    { label: 'Total level', value: card.totalLevel > 0 ? n(card.totalLevel) : null },
-    { label: 'Combat', value: card.combatLevel ? String(card.combatLevel) : null },
-    { label: 'Total XP', value: card.overallXp ? n(card.overallXp) : null },
-    { label: 'Hours played', value: card.ehp ? n(Math.round(card.ehp)) : null },
-    { label: 'Hours bossed', value: card.ehb ? n(Math.round(card.ehb)) : null },
-  ].filter((s) => s.value);
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
       <div className="rounded-xl border border-card-border bg-card-bg p-5">
@@ -30,18 +23,52 @@ export default function OutsideProfile({ card, season }: { card: PlayerCard; sea
             </ClanLink>
           )}
         </div>
-        {stats.length > 0 && (
-          <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
-            {stats.map((s) => (
-              <div key={s.label} className="min-w-0">
-                <dt className="text-xs text-text-muted">{s.label}</dt>
-                <dd className="truncate text-lg font-semibold tabular-nums">{s.value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
+        <div className="mt-5 empty:hidden">
+          <HiscoresTotals card={card} />
+        </div>
       </div>
 
+      <HiscoresLists card={card} />
+
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-card-border bg-card-bg px-5 py-4">
+        <div className="min-w-0 flex-1 basis-64">
+          <p className="font-semibold">Is this you?</p>
+          <p className="mt-0.5 text-sm text-text-muted">Sign in and play with the Anvil plugin to add your drops, collection log, personal bests and events.</p>
+        </div>
+        <ClanLink href="/welcome" className="rounded-lg border border-gold/60 px-4 py-2.5 text-sm font-semibold text-gold hover:bg-gold/10">
+          Get started free
+        </ClanLink>
+      </div>
+    </div>
+  );
+}
+
+/** The headline numbers off the hiscores. */
+export function HiscoresTotals({ card }: { card: PlayerCard }) {
+  const stats = [
+    { label: 'Total level', value: card.totalLevel > 0 ? n(card.totalLevel) : null },
+    { label: 'Combat', value: card.combatLevel ? String(card.combatLevel) : null },
+    { label: 'Total XP', value: card.overallXp ? n(card.overallXp) : null },
+    { label: 'Hours played', value: card.ehp ? n(Math.round(card.ehp)) : null },
+    { label: 'Hours bossed', value: card.ehb ? n(Math.round(card.ehb)) : null },
+  ].filter((s) => s.value);
+  if (stats.length === 0) return null;
+  return (
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-5">
+      {stats.map((s) => (
+        <div key={s.label} className="min-w-0">
+          <dt className="text-xs text-text-muted">{s.label}</dt>
+          <dd className="truncate text-lg font-semibold tabular-nums">{s.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Every skill, boss and clue the hiscores list for them. */
+export function HiscoresLists({ card }: { card: PlayerCard }) {
+  return (
+    <>
       {card.skills.length > 0 && (
         <Section title="Skills">
           <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
@@ -69,17 +96,7 @@ export default function OutsideProfile({ card, season }: { card: PlayerCard; sea
           </ul>
         </Section>
       )}
-
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-card-border bg-card-bg px-5 py-4">
-        <div className="min-w-0 flex-1 basis-64">
-          <p className="font-semibold">Is this you?</p>
-          <p className="mt-0.5 text-sm text-text-muted">Sign in and play with the Anvil plugin to add your drops, collection log, personal bests and events.</p>
-        </div>
-        <ClanLink href="/welcome" className="rounded-lg border border-gold/60 px-4 py-2.5 text-sm font-semibold text-gold hover:bg-gold/10">
-          Get started free
-        </ClanLink>
-      </div>
-    </div>
+    </>
   );
 }
 

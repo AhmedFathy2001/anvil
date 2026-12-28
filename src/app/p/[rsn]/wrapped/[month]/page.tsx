@@ -27,6 +27,7 @@ import {
 } from '@/lib/monthlyWrappedRules';
 import { outsideYear } from '@/lib/outsideYear';
 import { OUTSIDE_WHAT_COUNTS, sameName } from '@/lib/outsideYearRules';
+import { outsideCard } from '@/lib/outsideCard';
 import { yearWithStory, type YearStory } from '@/lib/yearlyStory';
 import { SLIDE_ORDER, TITLES, WHAT_COUNTS, earnedTitles, titleInputOf, type SlideId } from '@/lib/yearlyStoryRules';
 import type { YearlyWrapped } from '@/lib/yearlyWrappedRules';
@@ -53,7 +54,7 @@ async function loadOutside(p: Params) {
   // Typed another way ("Some-Name"), it can still be somebody on Anvil: their own Wrapped says more.
   if (sameName(found.rsn) !== name.trim().toLowerCase() && (await apexCharacter(found.rsn, null))) redirect(`/p/${encodeURIComponent(found.rsn)}/wrapped/${p.month}`); // clan-prefix: platform -- the apex character page
   const base = { character: { rsn: found.rsn, viewerOwns: false }, months: [] as string[], key: p.month, preview: false, outside: true as const };
-  return found.kind === 'year' ? { ...base, w: found.y, year: found.y, story: found.story, busy: false, tracking: false } : { ...base, w: null, year: null, story: null, busy: found.kind === 'busy', tracking: found.kind === 'unknown' && found.tracking };
+  return found.kind === 'year' ? { ...base, w: found.y, year: found.y, story: found.story } : { ...base, w: null, year: null, story: null, none: found };
 }
 
 async function load(p: Params) {
@@ -166,7 +167,10 @@ export default async function MonthlyWrappedPage({ params, searchParams }: { par
   const data = (await load(p)) ?? (await loadOutside(p));
   if (!data) notFound();
   const outside = 'outside' in data;
-  if (outside && !data.w) return <OutsideEmpty rsn={data.character.rsn} year={data.key} busy={data.busy} tracking={data.tracking} />;
+  if ('none' in data) {
+    const now = await outsideCard(data.none.rsn, await headers());
+    return <OutsideEmpty found={data.none} year={data.key} card={now.kind === 'card' ? now.card : null} />;
+  }
   const { character, w, year, story, months, key, preview } = data;
   const startSlide = slideParam((await searchParams).s);
   const base = `/p/${encodeURIComponent(character.rsn)}`;

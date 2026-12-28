@@ -1,22 +1,47 @@
 import ClanLink from '@/components/ClanLink';
+import { HiscoresLists, HiscoresTotals } from '@/components/character/OutsideProfile';
 import WrappedFinder from '@/components/wrapped/WrappedFinder';
+import type { OutsideYear } from '@/lib/outsideYear';
+import type { PlayerCard } from '@/lib/playerCardShape';
 
-/** No year to show for a player who isn't on Anvil: nobody read their hiscores, or we're turned away for a minute. */
-export function OutsideEmpty({ rsn, year, busy, tracking }: { rsn: string; year: string; busy: boolean; tracking: boolean }) {
+const longDate = (day: string) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+
+function reason(found: Exclude<OutsideYear, { kind: 'year' }>, year: string): { title: string; line: string } {
+  const { rsn } = found;
+  if (found.kind === 'busy') return { title: 'A lot of people are asking right now', line: `Give it a minute, then load this page again for ${rsn}’s ${year}.` };
+  if (found.kind === 'quiet') {
+    return {
+      title: `No progress in ${year}`,
+      line: found.since
+        ? `No XP or boss kills gained since ${longDate(found.since)}, when their readings start. This is where they stand on the hiscores.`
+        : 'No XP or boss kills gained all year. This is where they stand on the hiscores.',
+    };
+  }
+  return {
+    title: `No ${year} readings for ${rsn}`,
+    line: found.tracking
+      ? `Nobody kept track of ${rsn} through ${year}, so there is no start of the year to compare with. We’ve started today: come back for ${Number(year) + 1}.`
+      : `Nobody tracked this name through ${year}, so there is no start of the year to compare with. Check the spelling, or use the name it had this year.`,
+  };
+}
+
+/** No year to show for a player who isn't on Anvil: why, and what the hiscores say about them today. */
+export function OutsideEmpty({ found, year, card }: { found: Exclude<OutsideYear, { kind: 'year' }>; year: string; card: PlayerCard | null }) {
+  const { title, line } = reason(found, year);
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <h1 className="text-2xl font-bold text-gold">{rsn}, {year} Wrapped</h1>
-      <div className="rounded-xl border border-dashed border-card-border p-8 text-center">
-        <p className="mb-1 text-lg font-semibold">{busy ? 'A lot of people are asking right now' : `No ${year} readings for ${rsn}`}</p>
-        <p className="mx-auto max-w-[52ch] text-sm text-text-muted">
-          {busy
-            ? 'Give it a minute, then load this page again.'
-            : tracking
-              ? `Nobody kept track of ${rsn} through ${year}, so there is no start of the year to compare with. We’ve started today: come back for ${Number(year) + 1}.`
-              : `Nobody tracked this name through ${year}, so there is no start of the year to compare with. Check the spelling, or use the name it had this year.`}
-        </p>
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="rounded-xl border border-card-border bg-card-bg p-5">
+        <h1 className="display break-words text-3xl font-semibold text-gold-light">{found.rsn}</h1>
+        <p className="mt-1 font-semibold">{title}</p>
+        <p className="mt-0.5 max-w-[70ch] text-sm text-text-muted">{line}</p>
+        {card && (
+          <div className="mt-5 empty:hidden">
+            <HiscoresTotals card={card} />
+          </div>
+        )}
       </div>
-      {!busy && <WrappedFinder year={year} title="Try another name" line="Any player, on Anvil or not." />}
+      {found.kind !== 'busy' && <WrappedFinder year={year} title="See another player’s year" line="Any player, on Anvil or not." />}
+      {card && <HiscoresLists card={card} />}
       <OutsideJoin year={year} />
     </div>
   );

@@ -22,6 +22,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { publicHiscoresCache } from '@/db/schema';
 import { isPlausibleRsn, normalizeRsn, sanitizeRsn } from '@/lib/auth';
+import { sharedWork } from '@/lib/crossProcess';
 import { fetchModeSnapshot, fetchSnapshotWithRetry, type HiscoresSnapshot, type SnapshotFetch } from '@/lib/hiscores';
 import { profileFromSnapshot } from '@/lib/memberProfile';
 import { shapePlayerCard, type PlayerCard } from '@/lib/playerCardShape';
@@ -58,8 +59,8 @@ async function acquireGlobal(): Promise<boolean> {
   return (await rateLimitByKey('hiscores-ondemand', 'global', GLOBAL_BUDGET)).ok;
 }
 
-// Two people opening the same stranger at once should cost one fetch, not two. Per process only, which
-// is all it needs to be: the cache covers everything after the first answer lands.
+// Two people opening the same stranger at once cost one fetch, not two: this map inside one process,
+// sharedWork across all of them. The cache covers everything after the first answer lands.
 const inflight = new Map<string, Promise<PublicHiscoresCardResult>>();
 
 export async function publicHiscoresCard(rsn: string, deps: PublicHiscoresDeps = {}): Promise<PublicHiscoresCardResult> {
@@ -83,14 +84,25 @@ export async function publicHiscoresCard(rsn: string, deps: PublicHiscoresDeps =
   return run;
 }
 
+/** Longer than a read with its retries takes. */
+const FETCH_HOLD_MS = 45_000;
+
 async function lookup(rsn: string, key: string, deps: PublicHiscoresDeps): Promise<PublicHiscoresCardResult> {
   const now = (deps.now ?? Date.now)();
-  const cached = await db.query.publicHiscoresCache.findFirst({ where: eq(publicHiscoresCache.rsnKey, key) });
-  if (cached && isPublicHiscoresFresh(cached.outcome, cached.fetchedAt, now)) return fromCache(cached);
+  const read = () => db.query.publicHiscoresCache.findFirst({ where: eq(publicHiscoresCache.rsnKey, key) });
+  const fresh = (row: Awaited<ReturnType<typeof read>>) => (row && isPublicHiscoresFresh(row.outcome, row.fetchedAt, now) ? fromCache(row) : null);
+  const cached = await read();
+  const hit = fresh(cached);
+  if (hit) return hit;
 
   // Expired or missing. A stale row is still the better answer than "busy" when we cannot refresh it,
-  // so it is kept in hand for both failure paths below.
+  // so it is kept in hand for every failure path.
   const stale = cached ? fromCache(cached) : null;
+  const found = await sharedWork('hiscores-ondemand', key, FETCH_HOLD_MS, async () => fresh(await read()), () => refresh(rsn, key, now, stale, deps));
+  return found ?? stale ?? { kind: 'busy', retryAfterSec: 30 };
+}
+
+async function refresh(rsn: string, key: string, now: number, stale: PublicHiscoresCardResult | null, deps: PublicHiscoresDeps): Promise<PublicHiscoresCardResult> {
   if (!(await (deps.acquire ?? acquireGlobal)())) return stale ?? { kind: 'busy', retryAfterSec: 2 };
 
   const table = deps.table;
