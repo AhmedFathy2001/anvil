@@ -2311,6 +2311,13 @@
       "when": 1797364012000,
       "tag": "0404_earlier_years",
       "breakpoints": true
+    },
+    {
+      "idx": 398,
+      "version": "7",
+      "when": 1797450412000,
+      "tag": "0405_clans_public",
+      "breakpoints": true
     }
   ]
 }

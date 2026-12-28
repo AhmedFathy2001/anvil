@@ -3210,7 +3210,6 @@ const zhHans: PartialGuideDict = {
       title: '打开 Streaming',
       body: [
         '进入 管理 → **Settings** → **Profile**，打开 **Streaming**。',
-        '只有公开氏族可以直播。观众必须能打开你的活动页面，而私密氏族会把它对他们隐藏。打开了 Streaming 的氏族，在你关掉它之前不能设为私密。',
         '打开之后，就在它下面连接你的 Twitch、YouTube 或 Kick 频道。',
       ],
     },
@@ -3371,7 +3370,7 @@ const zhHans: PartialGuideDict = {
         },
       ],
       outro:
-        '**Who can see this clan** 可选 **Anyone**（棋盘链接发给谁，谁就能打开）或 **Members only**（其他人只能看到氏族卡片和申请邀请）。**List in the Clan Hall** 会把氏族放进公开的氏族列表。关掉它并不会让氏族变成私密。',
+        '**List in the Clan Hall** 会把氏族放进公开的氏族列表。关掉它并不会让氏族变成私密。',
       note: {
         tag: '这些都不影响你们的成员',
         body: '无论这些怎么设，名单同步都会给成员席位。你们自己的管理团队也从不会被当作访客：管理团队成员的角色无需申请就会得到成员席位。',
@@ -4276,7 +4275,7 @@ const zhHans: PartialGuideDict = {
         },
         {
           term: '氏族的成员页面',
-          body: '`/c/<clan>/members/<name>`：某个氏族所看到的同一个角色，从该氏族的 **Members** 列表进入。私人氏族只会向其自己的成员显示其成员。',
+          body: '`/c/<clan>/members/<name>`：某个氏族所看到的同一个角色，从该氏族的 **Members** 列表进入。',
         },
       ],
     },
@@ -4580,7 +4579,7 @@ const zhHans: PartialGuideDict = {
       title: '面向玩家',
       body: [
         '你无需报名。如果你在开赛时位于氏族名单上，你就已参加。可以在你氏族的 **Events** 页面、插件侧边面板的 **Clan** 标签（显示你的排名）中找到它，并在比赛开始和结束时在 Discord 中看到。',
-        '每场比赛都有自己的页面，展示实时排行榜以及每天的比赛进程。私人氏族只会向其自己的成员显示它。',
+        '每场比赛都有自己的页面，展示实时排行榜以及每天的比赛进程。',
         '使用插件游玩会让你的数字保持实时。不使用插件，你仍然会被计入，只是速度与 hiscores 同步。',
       ],
     },

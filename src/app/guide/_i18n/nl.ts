@@ -3223,7 +3223,6 @@ const nl: PartialGuideDict = {
       title: 'Zet Streaming aan',
       body: [
         'Ga naar Admin → **Settings** → **Profile** en zet **Streaming** aan.',
-        'Alleen een openbare clan kan streamen. Kijkers moeten je eventpagina kunnen openen, en een privéclan verbergt die. Een clan met Streaming aan kan niet privé worden totdat je het uitzet.',
         'Staat het aan, koppel dan direct eronder je Twitch-, YouTube- of Kick-kanaal.',
       ],
     },
@@ -3385,7 +3384,7 @@ const nl: PartialGuideDict = {
         },
       ],
       outro:
-        '**Who can see this clan** is **Anyone** (een bordlink werkt voor iedereen naar wie je hem stuurt) of **Members only** (de rest ziet de kaart van de clan en een uitnodiging om zich aan te melden). **List in the Clan Hall** zet de clan op de openbare lijst van clans. Uitzetten maakt de clan niet privé.',
+        '**List in the Clan Hall** zet de clan op de openbare lijst van clans. Uitzetten maakt de clan niet privé.',
       note: {
         tag: 'Niets hiervan raakt jullie leden',
         body: 'De synchronisatie van de ledenlijst geeft leden hun plek, wat hier ook staat. Jullie eigen staf wordt ook nooit als gast behandeld: het character van een staflid krijgt zonder verzoek een ledenplek.',
@@ -4299,7 +4298,7 @@ const nl: PartialGuideDict = {
         },
         {
           term: 'De ledenpagina van een clan',
-          body: '`/c/<clan>/members/<name>`: hetzelfde character zoals één clan het ziet, bereikt vanuit de lijst **Members** van die clan. Een privéclan toont zijn leden alleen aan de eigen mensen.',
+          body: '`/c/<clan>/members/<name>`: hetzelfde character zoals één clan het ziet, bereikt vanuit de lijst **Members** van die clan.',
         },
       ],
     },
@@ -4603,7 +4602,7 @@ const nl: PartialGuideDict = {
       title: 'Voor spelers',
       body: [
         'Je meldt je niet aan. Als je op de ledenlijst van de clan staat wanneer het begint, doe je mee. Vind het op de pagina **Events** van je clan, in het tabblad **Clan** van het zijpaneel van de plugin met waar je staat, en in Discord bij start en einde.',
-        'Elke wedstrijd heeft een eigen pagina met het live klassement en hoe de race dag voor dag verliep. Een privéclan toont hem alleen aan de eigen leden.',
+        'Elke wedstrijd heeft een eigen pagina met het live klassement en hoe de race dag voor dag verliep.',
         'Met de plugin spelen houdt je getal live. Zonder de plugin tel je ook mee, alleen in het tempo van de hiscores.',
       ],
     },

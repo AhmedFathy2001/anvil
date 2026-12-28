@@ -5,7 +5,7 @@ import { accounts, clanMemberships, clanStaff } from '@/db/schema';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
 import { clanSeat } from '@/lib/seatScope';
 
-export { clanVisibilityOf, isClanVisibility, type ClanVisibility } from '@/lib/clanVisibility';
+export { clanVisibilityOf, type ClanVisibility } from '@/lib/clanVisibility';
 
 /**
  * May this person read this clan at all?

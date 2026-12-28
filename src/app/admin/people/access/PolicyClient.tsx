@@ -8,7 +8,6 @@ import Radio from '@/components/Radio';
 import EventOnlyGuests from './EventOnlyGuests';
 
 interface Policy {
-  visibility: 'public' | 'members';
   guestPolicy: 'approval' | 'open' | 'closed';
   listed: boolean;
   outsiders: 'event' | 'guest';
@@ -18,7 +17,7 @@ interface Policy {
 /**
  * The Guests tab. Members come from the in-game clan list and nowhere else, so this is everyone
  * else: who may be a guest, what happens to people from outside who play one event, what happens to
- * people who leave in game, and who can see the clan (lib/guestRules).
+ * people who leave in game, and whether the clan is listed (lib/guestRules).
  *
  * It began as three decisions about who can reach this clan, in one place.
  *
@@ -26,8 +25,8 @@ interface Policy {
  * of them. A setting nobody can set is worse than one that does not exist: the behaviour is real,
  * somebody eventually notices it, and there is nowhere to go.
  *
- * Written as choices with their consequences spelled out, not as switches. "Members only" and
- * "Closed" are the two that make a clan quieter, and somebody picking them should know what stops
+ * Written as choices with their consequences spelled out, not as switches. "Nobody" is
+ * the one that makes a clan quieter, and somebody picking it should know what stops
  * working before they find out from a confused member.
  */
 export default function PolicyClient() {
@@ -148,30 +147,6 @@ export default function PolicyClient() {
       </Group>
 
       <Group
-        id="access-visibility"
-        title="Who can see this clan"
-        lede="Boards, roster and records. Most clans paste the board link into Discord, so this is public by default."
-      >
-        <Choice
-          name="visibility"
-          value={policy.visibility}
-          onChange={(v) => save({ visibility: v as Policy['visibility'] })}
-          options={[
-            {
-              value: 'public',
-              label: 'Anyone',
-              hint: 'A link to a board works for whoever you send it to, signed in or not.',
-            },
-            {
-              value: 'members',
-              label: 'Members only',
-              hint: 'Everyone else gets the clan’s card and an invitation to apply. Your own members and staff are unaffected.',
-            },
-          ]}
-        />
-      </Group>
-
-      <Group
         id="access-listing"
         title="Listing"
         lede="Whether this clan appears where people go looking for one."
@@ -184,8 +159,8 @@ export default function PolicyClient() {
           label="List in the Clan Hall"
           description={
             <span className="mt-0.5 block text-[13px] text-text-muted">
-              The public list of clans on Anvil. Leaving it off doesn&apos;t make your clan private — links you
-              share still work if the setting above allows it.
+              The public list of clans on Anvil. Leaving it off doesn&apos;t make your clan private: links you
+              share still work.
             </span>
           }
         />

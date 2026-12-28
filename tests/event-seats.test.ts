@@ -378,7 +378,7 @@ test('the plugin’s boards for an event seat are its own event only', async () 
   assert.deepEqual(boards.map((b) => b.eventId), [streamEvent]);
 });
 
-test('private clans can’t stream, and a Streaming clan can’t go private', async () => {
+test('only a public clan can stream', async () => {
   const SW = await import('../src/lib/streamingSwitch.ts');
   const founder = await person('Private Founder');
   const made = await C.createClan({ slug: 'quiet-clan', name: 'Quiet Clan', inGameName: 'Quiet Clan', ownerUserId: founder.userId });
@@ -387,13 +387,9 @@ test('private clans can’t stream, and a Streaming clan can’t go private', as
   await db.update(s.clans).set({ visibility: 'members' }).where(eq(s.clans.id, made.clanId));
   assert.deepEqual(await SW.setClanStreaming(made.clanId, true), { ok: false, error: SW.STREAMING_NEEDS_PUBLIC });
   assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, made.clanId) }))?.streaming, false);
-  // Public: on. Then going private is refused until Streaming is off.
   await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, made.clanId));
   assert.deepEqual(await SW.setClanStreaming(made.clanId, true), { ok: true });
-  assert.deepEqual(await SW.visibilityChangeVerdict(made.clanId, 'members'), { ok: false, error: SW.PRIVATE_NEEDS_STREAMING_OFF });
-  assert.deepEqual(await SW.visibilityChangeVerdict(made.clanId, 'public'), { ok: true });
   assert.deepEqual(await SW.setClanStreaming(made.clanId, false), { ok: true });
-  assert.deepEqual(await SW.visibilityChangeVerdict(made.clanId, 'members'), { ok: true });
 });
 
 test('a Streaming clan keeps its clan plan; its viewer events are metered as the same creator tier', async () => {
