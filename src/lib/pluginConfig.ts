@@ -3,7 +3,7 @@ import { parseWeeklyPrizes } from '@/lib/weeklyPrizes';
 import { FEEDS_OFF_KEY, parseFeedsOff } from '@/lib/discordFeeds';
 import { db } from '@/db';
 import { getSetting, getSettingText, getSettingMap } from '@/lib/settings';
-import { accounts, clanMemberships, clanStaff, clans, eventCohosts, eventParticipants, eventSignups, events, huntDrops, tiles, users, weeklyCompetitionClans, weeklyCompetitions } from '@/db/schema';
+import { accounts, clanMemberships, clanStaff, hosts, eventCohosts, eventParticipants, eventSignups, events, huntDrops, tiles, users, weeklyCompetitionClans, weeklyCompetitions } from '@/db/schema';
 import { weeklyStatus } from '@/lib/weeklyStage';
 import { competitionStat } from '@/lib/weeklyMetric';
 import { huntLine, huntPets, isRush, parseHunt } from '@/lib/itemHunt';
@@ -319,7 +319,7 @@ export async function buildSchedule(
   const hostOf = new Map<number, { kind: string; streaming: boolean }>();
   if (gatedHosts.length) {
     // clan-scope: global -- the hosts of events already filtered to this clan's own and co-hosted boards.
-    const rows = await db.select({ id: clans.id, kind: clans.kind, streaming: clans.streaming }).from(clans).where(inArray(clans.id, gatedHosts));
+    const rows = await db.select({ id: hosts.id, kind: hosts.kind, streaming: hosts.streaming }).from(hosts).where(inArray(hosts.id, gatedHosts));
     for (const r of rows) hostOf.set(r.id, r);
   }
   const gateOf = (e: (typeof bingoCandidates)[number]): string | null => {
@@ -352,7 +352,7 @@ export async function buildSchedule(
   const foreignHosts = [...new Set(allWeeklies.filter((w) => w.clanId !== clanId).map((w) => w.clanId))];
   const hostNames = new Map(
     foreignHosts.length
-      ? (await db.select({ id: clans.id, name: clans.name }).from(clans).where(inArray(clans.id, foreignHosts))).map((h) => [h.id, h.name])
+      ? (await db.select({ id: hosts.id, name: hosts.name }).from(hosts).where(inArray(hosts.id, foreignHosts))).map((h) => [h.id, h.name])
       : [],
   );
   const live = allWeeklies.filter((w) => weeklyStatus(w) !== 'completed');
@@ -882,7 +882,7 @@ export const CLAN_INGAME_NAME_SETTING_KEY = 'clan_ingame_name';
 // of truth. It stays readable so a clan whose column somehow lags is still named, and migration 0072
 // backfilled the column from it wherever the two had already drifted.
 export async function getClanDisplayName(clanId: number, fallback = 'Anvil'): Promise<string> {
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { name: true } });
+  const row = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { name: true } });
   if (row?.name?.trim()) return row.name.trim();
   const value = await getSettingText(clanId, CLAN_NAME_SETTING_KEY);
   // No env fallback: CLAN_NAME names the box's own clan, so on a multi-clan instance it would put
@@ -900,7 +900,7 @@ export async function getClanDisplayName(clanId: number, fallback = 'Anvil'): Pr
 // Deliberately does NOT fall back to the display name: once the two are free to drift, gating on
 // the display name would reject every sync after a rename.
 export async function getInGameClanName(clanId: number): Promise<string | null> {
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { inGameName: true } });
+  const row = await findHost(eq(hosts.id, clanId));
   if (row?.inGameName?.trim()) return row.inGameName.trim();
   // The settings row remains readable for a clan whose column has not been filled — belt and
   // braces while both exist.
@@ -996,11 +996,12 @@ export async function getDropFacts(clanId: number): Promise<DropFacts> {
 // not bind the name locally, and getPublicShowcase below uses it.
 import { PUBLIC_SHOWCASE_KEY } from '@/lib/clanListing';
 import { showcaseOn } from '@/lib/creatorSpaces';
+import { findHost } from '@/lib/hostRow';
 export { PUBLIC_SHOWCASE_KEY };
 
 export async function getPublicShowcase(clanId: number): Promise<boolean> {
   // Hidden by the platform (/staff/clans) outranks the clan's own switch.
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { platformHidden: true, kind: true } });
+  const row = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { platformHidden: true, kind: true } });
   if (row?.platformHidden) return false;
   // A clan: default (no row) = listed, explicit 'off' opts out. A creator space: only an explicit
   // 'on' ("Advertise on Anvil") lists it — see lib/creatorSpaces.

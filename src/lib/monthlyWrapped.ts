@@ -6,7 +6,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lt, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanMemberships, clans, memberClogItems, memberDailyStats, memberMilestones, memberPersonalBests, moments } from '@/db/schema';
+import { clanMemberships, hosts, memberClogItems, memberDailyStats, memberMilestones, memberPersonalBests, moments } from '@/db/schema';
 import { clogItemLabels, clogPageIndex } from '@/lib/clogDataset';
 import { clogItemRarity } from '@/lib/clogRarity';
 import { pbsSetInPeriod, periodDays, shapeMonthlyWrapped, wrappedIsOpen, type MonthlyWrapped } from '@/lib/monthlyWrappedRules';
@@ -41,9 +41,9 @@ async function computeMonthlyWrapped(accountId: number, rsn: string, monthKey: s
   const seats = await db
     .select({ id: clanMemberships.id })
     .from(clanMemberships)
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     // clan-scope: global -- the subject is one CHARACTER, whose seats span clans; filtered to public clans.
-    .where(and(eq(clanMemberships.accountId, accountId), eq(clans.visibility, 'public')));
+    .where(and(eq(clanMemberships.accountId, accountId), eq(hosts.visibility, 'public')));
 
   const [days, milestones, clog, pbs, momentRows] = await Promise.all([
     db

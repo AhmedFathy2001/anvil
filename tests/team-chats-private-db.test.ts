@@ -42,7 +42,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   C = await import('../src/lib/eventChat.ts');
   V = await import('../src/lib/pluginUi/feedView.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'forge', name: 'Forge' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'forge', name: 'Forge' }).returning();
   clanId = clan.id;
   const [ev] = await db
     .insert(s.events)

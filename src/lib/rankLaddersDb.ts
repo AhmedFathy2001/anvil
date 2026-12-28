@@ -8,7 +8,7 @@
 import { and, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, clans, events, memberClog, playerItemSnapshots, memberClogItems, memberDailyStats, memberPersonalBests, playerEventFacts, rankMarks, rankReviews, settings, users } from '@/db/schema';
+import { clanRoster, hosts, events, memberClog, playerItemSnapshots, memberClogItems, memberDailyStats, memberPersonalBests, playerEventFacts, rankMarks, rankReviews, settings, users } from '@/db/schema';
 import { streakWeeksFor } from '@/lib/activityStreaks';
 import { loadPointsConfig, seatPointTotals } from '@/lib/clanPointsDb';
 import { splitTotals } from '@/lib/clanSplitsDb';
@@ -301,7 +301,7 @@ export function reviewEntries(l: Ladder, data: Awaited<ReturnType<typeof clanFac
 }
 
 async function clanLink(clanId: number, path: string): Promise<string | null> {
-  const [c] = await db.select({ slug: clans.slug, kind: clans.kind }).from(clans).where(eq(clans.id, clanId)).limit(1);
+  const [c] = await db.select({ slug: hosts.slug, kind: hosts.kind }).from(hosts).where(eq(hosts.id, clanId)).limit(1);
   return clanPageUrl(c, path);
 }
 

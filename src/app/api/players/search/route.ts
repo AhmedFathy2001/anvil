@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server';
 import { and, asc, desc, eq, isNotNull, isNull, like, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans } from '@/db/schema';
+import { accounts, clanMemberships, hosts } from '@/db/schema';
 
 /**
  * Look a character up by name.
@@ -36,7 +36,7 @@ export async function GET(request: Request) {
     .select({
       rsn: accounts.rsn,
       overallXp: accounts.statsOverallXp,
-      clanName: clans.name,
+      clanName: hosts.name,
     })
     .from(accounts)
     .leftJoin(
@@ -51,13 +51,13 @@ export async function GET(request: Request) {
     // PUBLIC one: a members-only clan's name, and who is in it, is not a search result. Anything
     // but exactly 'public' is closed, as lib/clanVisibility reads it.
     .leftJoin(
-      clans,
+      hosts,
       and(
-        eq(clans.id, clanMemberships.clanId),
-        eq(clans.platformHidden, false),
-        ne(clans.kind, 'friends'),
-        eq(clans.status, 'active'),
-        eq(clans.visibility, 'public'),
+        eq(hosts.id, clanMemberships.clanId),
+        eq(hosts.platformHidden, false),
+        ne(hosts.kind, 'friends'),
+        eq(hosts.status, 'active'),
+        eq(hosts.visibility, 'public'),
       ),
     )
     // On Anvil only: a roster name nobody has claimed is its clan's to see, not a search result

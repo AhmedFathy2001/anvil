@@ -38,7 +38,7 @@ const all = async (sql, params = []) => (await c.query(sql, params)).rows;
 
 try {
   await c.query('BEGIN');
-  const clan = await one('SELECT id FROM clans WHERE slug = $1', [SLUG]);
+  const clan = await one('SELECT id FROM hosts WHERE slug = $1', [SLUG]);
   if (!clan) throw new Error(`no clan '${SLUG}' — run seed-test-clan.mjs first`);
   const seats = await all(
     `SELECT m.id AS seat, a.id AS account, a.rsn FROM clan_memberships m JOIN accounts a ON a.id = m.account_id

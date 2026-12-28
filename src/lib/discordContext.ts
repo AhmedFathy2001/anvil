@@ -23,7 +23,7 @@
 
 import { notPractice } from '@/lib/practiceScope';
 import { db } from '@/db';
-import { clanRoster, clans, eventCohosts, eventParticipants, events, settings, teams, users } from '@/db/schema';
+import { clanRoster, hosts, eventCohosts, eventParticipants, events, settings, teams, users } from '@/db/schema';
 import { eq, and, isNull, inArray, or, ne, desc, ilike, asc } from 'drizzle-orm';
 import { normalizeRsn } from '@/lib/auth';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
@@ -104,11 +104,11 @@ export async function resolveForeignClan(guildId: string | null, discordId: stri
 
   // clan-scope: global -- the invoker's own seats, across every clan they belong to; that is the question.
   const seats = await db
-    .select({ clanId: clanRoster.clanId, kind: clanRoster.kind, visibility: clans.visibility })
+    .select({ clanId: clanRoster.clanId, kind: clanRoster.kind, visibility: hosts.visibility })
     .from(clanRoster)
-    .innerJoin(clans, eq(clans.id, clanRoster.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanRoster.clanId))
     // Clans they belong to: an event player's seat is not one.
-    .where(and(eq(clanRoster.playerId, user.playerId), isNull(clanRoster.leftAt), eq(clans.status, 'active'), rosterClanSeat()));
+    .where(and(eq(clanRoster.playerId, user.playerId), isNull(clanRoster.leftAt), eq(hosts.status, 'active'), rosterClanSeat()));
   const publicSeats = seats.filter((s) => clanVisibilityOf(s.visibility) === 'public');
   if (publicSeats.length === 0) return null;
 
@@ -150,7 +150,7 @@ export async function clanContextById(clanId: number): Promise<ClanContext> {
       .select({ key: settings.key, value: settings.value })
       .from(settings)
       .where(and(eq(settings.clanId, clanId), inArray(settings.key, ['discord_language', 'discord_guild_id']))),
-    db.query.clans.findFirst({ columns: { slug: true, logoUrl: true }, where: eq(clans.id, clanId) }),
+    db.query.hosts.findFirst({ columns: { slug: true, logoUrl: true }, where: eq(hosts.id, clanId) }),
   ]);
   const map = new Map(settingRows.map((r) => [r.key, r.value?.trim() || null]));
   return {
@@ -329,9 +329,9 @@ export async function getCrossClanContext(eventId: number): Promise<CrossClanCon
   const visitingTeamNames = wholeVisitingTeamIds.length
     ? (
         await db
-          .select({ name: teams.name, clanName: clans.name })
+          .select({ name: teams.name, clanName: hosts.name })
           .from(teams)
-          .leftJoin(clans, eq(clans.id, teams.clanId))
+          .leftJoin(hosts, eq(hosts.id, teams.clanId))
           .where(inArray(teams.id, wholeVisitingTeamIds))
       ).map((t) => t.clanName ?? t.name)
     : [];

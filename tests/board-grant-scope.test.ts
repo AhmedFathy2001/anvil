@@ -31,7 +31,7 @@ before(async () => {
   lib = await import('../src/lib/eventEditors.ts');
 
   const [a, b] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'alpha', name: 'Alpha' },
       { slug: 'bravo', name: 'Bravo' },

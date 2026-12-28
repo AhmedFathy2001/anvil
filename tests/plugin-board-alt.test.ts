@@ -21,7 +21,7 @@ before(async () => {
   await resetDatabase(DB);
   const { db, pool: p, schema: s } = await loadDb();
   pool = p;
-  const [clan] = await db.insert(s.clans).values({ slug: 'alt', name: 'Alt clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'alt', name: 'Alt clan' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Live Bingo', boardSize: 5, tilesRevealed: 1, startDate: new Date(Date.now() - 864e5).toISOString() })

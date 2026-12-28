@@ -11,7 +11,7 @@ import {
   accounts,
   clanKickChannels,
   clanMemberships,
-  clans,
+  hosts,
   clanStaff,
   clanTwitchChannels,
   clanYoutubeChannels,
@@ -29,6 +29,7 @@ import {
 } from '@/lib/creatorSpaces';
 import { loadEventCards } from '@/lib/eventCards';
 import { EVENT_MODES, modeKeyFor } from '@/lib/eventModes';
+import { findHost } from '@/lib/hostRow';
 
 export interface CreatorPlayer {
   accountId: number;
@@ -82,12 +83,12 @@ export async function publicCreatorPlayers(clanId: number, limit = 200): Promise
     })
     .from(eventParticipants)
     .innerJoin(events, eq(events.id, eventParticipants.eventId))
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .innerJoin(accounts, eq(accounts.id, eventParticipants.accountId))
     .where(
       and(
         eq(events.clanId, clanId),
-        eq(clans.visibility, 'public'),
+        eq(hosts.visibility, 'public'),
         inArray(events.visibility, ['public', 'clan']),
       ),
     )
@@ -256,7 +257,7 @@ export async function creatorHomeView(
   opts: { viewerIsStaff?: boolean; now?: Date } = {},
 ): Promise<CreatorHomeView | null> {
   // clan-scope: global -- addressed by clan id (the page's own space); this reads that row.
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId) });
+  const clan = await findHost(eq(hosts.id, clanId));
   if (!clan) return null;
   const showcase = await getSettingMap(clanId, [PUBLIC_SHOWCASE_KEY]);
   const namesVisible = !!opts.viewerIsStaff || isClanListed(clan, showcase.get(PUBLIC_SHOWCASE_KEY) ?? null);

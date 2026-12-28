@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, events, teamInvites, teams } from '@/db/schema';
+import { hosts, events, teamInvites, teams } from '@/db/schema';
 import { parseLoginTarget } from '@/lib/loginTarget';
 
 /**
@@ -22,8 +22,8 @@ export async function loginReason(returnTo: string): Promise<string | null> {
         return 'Sign in to connect the Anvil plugin.';
       case 'clan': {
         // clan-scope: global -- reads one public clan row by its slug, for a sentence.
-        const clan = await db.query.clans.findFirst({
-          where: eq(clans.slug, target.slug),
+        const clan = await db.query.hosts.findFirst({
+          where: eq(hosts.slug, target.slug),
           columns: { name: true, visibility: true, platformHidden: true, kind: true },
         });
         if (!clan || clan.visibility !== 'public' || clan.platformHidden) return null;
@@ -37,7 +37,7 @@ export async function loginReason(returnTo: string): Promise<string | null> {
           columns: { name: true, visibility: true, clanId: true },
         });
         const clan = event
-          ? await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { visibility: true, platformHidden: true } })
+          ? await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { visibility: true, platformHidden: true } })
           : null;
         const nameable = !!event && event.visibility !== 'invited' && clan?.visibility === 'public' && !clan.platformHidden;
         if (target.kind === 'event-signup') return nameable ? `Sign in to sign up for ${event!.name}.` : 'Sign in to sign up for this event.';

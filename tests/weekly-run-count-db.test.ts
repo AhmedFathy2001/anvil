@@ -30,7 +30,7 @@ before(async () => {
   K = await import('../src/lib/weeklyRunCheck.ts');
   P = await import('../src/lib/pluginFacts/parse.ts');
   coloKey = (await import('../src/lib/runKinds.ts')).RUN_KINDS.find((k) => k.id === 'colo')!.key;
-  const [clan] = await db.insert(s.clans).values({ slug: 'waves', name: 'Wave Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'waves', name: 'Wave Clan' }).returning();
   clanId = clan.id;
   for (const rsn of ['Honest', 'Fibber', 'Offline']) {
     const [p] = await db.insert(s.players).values({ displayName: rsn }).returning();

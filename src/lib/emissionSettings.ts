@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accountClanEmission, accounts, clanMemberships, clans, userWebhooks, users } from '@/db/schema';
+import { accountClanEmission, accounts, clanMemberships, hosts, userWebhooks, users } from '@/db/schema';
 import { clanSeat } from '@/lib/seatScope';
 import { dropGates, isDropMode, NO_CLAN_DROPS, parseNotifyPrefs, tierGates, type NotifyPrefs } from '@/lib/notifyPrefs';
 import { getClanDropDefaults, getClanKindDefaults } from '@/lib/pluginConfig';
@@ -113,10 +113,10 @@ export async function emissionSettingsView(userId: number, playerId: number): Pr
           accountId: clanMemberships.accountId,
           clanId: clanMemberships.clanId,
           kind: clanMemberships.kind,
-          clanName: clans.name,
+          clanName: hosts.name,
         })
         .from(clanMemberships)
-        .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+        .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
         // Member and guest seats: an event player's seat is not somewhere the account announces.
         .where(and(inArray(clanMemberships.accountId, accountIds), isNull(clanMemberships.leftAt), clanSeat()))
     : [];
@@ -147,7 +147,7 @@ export async function emissionSettingsView(userId: number, playerId: number): Pr
     .filter((o) => !clanNameOf.has(o.clanId))
     .map((o) => o.clanId);
   if (missingClanIds.length) {
-    const rows = await db.select({ id: clans.id, name: clans.name }).from(clans).where(inArray(clans.id, missingClanIds));
+    const rows = await db.select({ id: hosts.id, name: hosts.name }).from(hosts).where(inArray(hosts.id, missingClanIds));
     for (const r of rows) clanNameOf.set(r.id, r.name);
   }
 

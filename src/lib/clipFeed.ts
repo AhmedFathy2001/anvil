@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clans, clipReplays, clips, events, type Clip } from '@/db/schema';
+import { accounts, hosts, clipReplays, clips, events, type Clip } from '@/db/schema';
 import { canSeeClan } from '@/lib/clanAccess';
 import { clanGrant } from '@/lib/clanGrants';
 import { atLeast } from '@/lib/clanRoles';
@@ -103,7 +103,7 @@ export interface ClipViewer {
 
 /** May this viewer see this clan's clips, and are they inside it (names every character, every line)? */
 export async function clanClipAccess(clanId: number, viewer: ClipViewer | null, opts: { web?: boolean } = {}): Promise<{ viewable: boolean; insider: boolean }> {
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { visibility: true, platformHidden: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { visibility: true, platformHidden: true } });
   if (!clan) return { viewable: false, insider: false };
   const facts = { visibility: clan.visibility, platformHidden: clan.platformHidden, hiddenHost: await isHiddenHost(clanId) };
   if (facts.hiddenHost) return { viewable: false, insider: false };
@@ -212,7 +212,7 @@ async function toFeedClips(
   const clanIds = [...new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null))];
   // clan-scope: global -- the names of the clans these clips were posted in, each already gated below.
   const clanNames = new Map(
-    clanIds.length ? (await db.select({ id: clans.id, name: clans.name }).from(clans).where(inArray(clans.id, clanIds))).map((c) => [c.id, c.name] as const) : [],
+    clanIds.length ? (await db.select({ id: hosts.id, name: hosts.name }).from(hosts).where(inArray(hosts.id, clanIds))).map((c) => [c.id, c.name] as const) : [],
   );
   const out: FeedClip[] = [];
   for (const { r, moments } of parsed) {

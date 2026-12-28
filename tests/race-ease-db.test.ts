@@ -55,7 +55,7 @@ before(async () => {
   combo = await import('../src/lib/comboCompletion.ts');
   tick = await import('../src/lib/raceEaseTick.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'ease', name: 'Ease Test' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'ease', name: 'Ease Test' }).returning();
   clanId = clan.id;
   // Started 30 hours ago: with a 24-hour interval the race is on easing tick 1.
   const [ev] = await db

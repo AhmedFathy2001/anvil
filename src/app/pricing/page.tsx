@@ -6,7 +6,7 @@ import { socialMetadata } from '@/lib/seo';
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, clanStaff } from '@/db/schema';
+import { hosts, clanStaff } from '@/db/schema';
 import { clanPathOf } from '@/lib/clanScopedPaths';
 import { isApexHost } from '@/lib/clanContext';
 import { verifyUser } from '@/lib/auth';
@@ -73,7 +73,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const session = await verifyUser();
   const owned = session ? await ownedCreatorSpace(session.userId) : null;
   const ownedRow = owned
-    ? await db.query.clans.findFirst({ where: eq(clans.id, owned.id), columns: { plan: true } })
+    ? await db.query.hosts.findFirst({ where: eq(hosts.id, owned.id), columns: { plan: true } })
     : null;
   const ownedPlan = owned ? creatorPlanOf(ownedRow?.plan) : null;
   // The same checkout the space's dashboard card offers: the creator tier's Gumroad link + the space's
@@ -89,11 +89,11 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   // clan-scope: global -- the apex pricing page; the caller's own owner/admin seats.
   const ownClans: OwnClan[] = session
     ? await db
-        .select({ slug: clans.slug, name: clans.name, kind: clans.kind, plan: clans.plan })
-        .from(clans)
-        .innerJoin(clanStaff, and(eq(clanStaff.clanId, clans.id), eq(clanStaff.userId, session.userId), inArray(clanStaff.role, ['owner', 'admin'])))
-        .where(eq(clans.kind, 'clan'))
-        .orderBy(desc(clanStaff.role), asc(clans.id)) // a clan they own before one they only administer
+        .select({ slug: hosts.slug, name: hosts.name, kind: hosts.kind, plan: hosts.plan })
+        .from(hosts)
+        .innerJoin(clanStaff, and(eq(clanStaff.clanId, hosts.id), eq(clanStaff.userId, session.userId), inArray(clanStaff.role, ['owner', 'admin'])))
+        .where(eq(hosts.kind, 'clan'))
+        .orderBy(desc(clanStaff.role), asc(hosts.id)) // a clan they own before one they only administer
         .limit(12)
     : [];
   // Someone running several picks which one the cards are for (?clan=<slug>); the first by default.
@@ -109,7 +109,7 @@ export default async function PricingPage({ searchParams }: { searchParams: Prom
   const trialOffer = trialDays > 0 ? await autoTrialOfferFor(session?.userId ?? null) : { days: 0 };
   // The creator table's direct checkout for a Free space's owner follows the one-trial rule (lib/buyOffer):
   // a space that has had its trial gets the pay-now product, or its plan card when that is not open yet.
-  const spaceRow = owned && ref ? await db.query.clans.findFirst({ where: eq(clans.id, owned.id), columns: { id: true, trialEndsAt: true, gumroadSubscriptionId: true } }) : null;
+  const spaceRow = owned && ref ? await db.query.hosts.findFirst({ where: eq(hosts.id, owned.id), columns: { id: true, trialEndsAt: true, gumroadSubscriptionId: true } }) : null;
   const spaceTrialUsed = spaceRow ? await clanTrialUsed(spaceRow) : true;
 
   return (

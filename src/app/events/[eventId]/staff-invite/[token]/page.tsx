@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, events } from '@/db/schema';
+import { hosts, events } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { discordStartHref } from '@/lib/discordStart';
 import { inviteState } from '@/lib/eventStaffInviteRules';
@@ -33,7 +33,7 @@ export default async function StaffInvitePage({ params }: { params: Promise<{ ev
   }
 
   // clan-scope: global -- the event above names its own clan; this is only its name.
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { name: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { name: true } });
   const user = await verifyUser();
   const money = invite.role === 'treasurer';
   return (

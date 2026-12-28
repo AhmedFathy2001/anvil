@@ -204,7 +204,7 @@ test('a live grant is found; an expired one is not', async () => {
   const { db, schema: s } = await loadDb();
   const { liveActAs } = await import('../src/lib/actAs.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'borrow', name: 'Borrow Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'borrow', name: 'Borrow Clan' }).returning();
   const [op] = await db
     .insert(s.users)
     .values({ displayName: 'Op', discordId: '950000000000000001', platformRole: 'staff' })
@@ -233,7 +233,7 @@ test('revoking ends it immediately, and only the holder may revoke their own', a
   const { db, schema: s } = await loadDb();
   const { liveActAs, revokeActAs } = await import('../src/lib/actAs.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'revoke', name: 'Revoke Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'revoke', name: 'Revoke Clan' }).returning();
   const people = await db
     .insert(s.users)
     .values([
@@ -264,7 +264,7 @@ test('a grant is capped at admin and never carries the owner seat', async () => 
   const { db, schema: s } = await loadDb();
   const { grantActAs } = await import('../src/lib/actAs.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'capped', name: 'Capped Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'capped', name: 'Capped Clan' }).returning();
   const [op] = await db
     .insert(s.users)
     .values({ displayName: 'Capped op', discordId: '950000000000000004', platformRole: 'staff' })
@@ -287,7 +287,7 @@ test('taking a grant writes it into the CLAN\'s audit log, not a private one', a
   const { db, schema: s } = await loadDb();
   const { grantActAs } = await import('../src/lib/actAs.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'logged', name: 'Logged Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'logged', name: 'Logged Clan' }).returning();
   const [op] = await db
     .insert(s.users)
     .values({ displayName: 'Logged op', discordId: '950000000000000005', platformRole: 'staff' })
@@ -321,7 +321,7 @@ test('taking a grant writes it into the CLAN\'s audit log, not a private one', a
 test('a clan can be given an owner only while it has none', async () => {
   const { db, schema: s } = await loadDb();
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'ownerless', name: 'Ownerless' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'ownerless', name: 'Ownerless' }).returning();
   const [person] = await db
     .insert(s.users)
     .values({ displayName: 'Deputy', discordId: '960000000000000001' })
@@ -350,7 +350,7 @@ test('one clan never ends up with two owners', async () => {
   // The invariant the "already has an owner" refusal protects: two undemotable seats and no way to
   // reconcile them.
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'oneowner', name: 'One Owner' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'oneowner', name: 'One Owner' }).returning();
   const people = await db
     .insert(s.users)
     .values([

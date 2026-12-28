@@ -13,7 +13,7 @@
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, characterReports, clanAuditLog, clanMemberships, clans } from '@/db/schema';
+import { accounts, characterReports, clanAuditLog, clanMemberships, hosts } from '@/db/schema';
 import { fileCharacterReport } from '@/lib/characterReports';
 import { verificationOf } from '@/lib/clanVerification';
 import { clanSeat } from '@/lib/seatScope';
@@ -28,9 +28,9 @@ interface LiveSeat {
 async function liveSeats(accountId: number): Promise<LiveSeat[]> {
   // clan-scope: global -- one character's seats in every clan; the question is which clan is home.
   return db
-    .select({ seatId: clanMemberships.id, clanId: clans.id, clanName: clans.name, kind: clanMemberships.kind })
+    .select({ seatId: clanMemberships.id, clanId: hosts.id, clanName: hosts.name, kind: clanMemberships.kind })
     .from(clanMemberships)
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     // Member and guest seats: an event player's seat is never a home clan, nor promoted into one.
     .where(and(eq(clanMemberships.accountId, accountId), isNull(clanMemberships.leftAt), clanSeat()));
 }
@@ -112,7 +112,7 @@ export interface WrongClanMoveView {
 }
 
 export async function wrongClanMoveView(accountId: number, targetClanId: number): Promise<WrongClanMoveView | null> {
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, targetClanId), columns: { id: true, name: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, targetClanId), columns: { id: true, name: true } });
   if (!clan) return null;
   const seats = await liveSeats(accountId);
   const target = seats.find((s) => s.clanId === targetClanId);

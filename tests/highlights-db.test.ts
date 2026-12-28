@@ -137,9 +137,9 @@ before(async () => {
 
   host = await person('Streamer');
   viewer = await person('Viewer');
-  const [c] = await db.insert(s.clans).values({ slug: 'streamer', name: 'Streamer', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'streamer', name: 'Streamer', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
   spaceId = c.id;
-  const [plain] = await db.insert(s.clans).values({ slug: 'plain', name: 'Plain Clan', visibility: 'public' }).returning();
+  const [plain] = await db.insert(s.hosts).values({ slug: 'plain', name: 'Plain Clan', visibility: 'public' }).returning();
   plainClanId = plain.id;
   // The host's connected channel. The highlights never use the host's token, so it's opaque here.
   await db.insert(s.clanTwitchChannels).values({

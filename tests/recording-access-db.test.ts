@@ -76,7 +76,7 @@ before(async () => {
   mod = await person();
   member = await person();
   stranger = await person();
-  const [space] = await db.insert(s.clans).values({ slug: 'tavi-rec', name: 'Tavi', kind: 'creator', plan: 'creator_free' }).returning();
+  const [space] = await db.insert(s.hosts).values({ slug: 'tavi-rec', name: 'Tavi', kind: 'creator', plan: 'creator_free' }).returning();
   await db.insert(s.clanStaff).values([
     { clanId: space.id, userId: owner.userId, role: 'owner' },
     { clanId: space.id, userId: mod.userId, role: 'moderator' },
@@ -142,7 +142,7 @@ test('only the owner sets who may watch; public opens to anyone; link only with 
   const again = await setVis(owner.userId, 'link');
   assert.notEqual(new URL(`https://x${again.body.path}`).searchParams.get('k'), code);
   // A clan share needs a clan the owner is in.
-  const [other] = await db.insert(s.clans).values({ slug: 'not-mine', name: 'Not mine', kind: 'clan' }).returning();
+  const [other] = await db.insert(s.hosts).values({ slug: 'not-mine', name: 'Not mine', kind: 'clan' }).returning();
   assert.equal((await setVis(owner.userId, 'clan', { clanId: other.id })).status, 400);
   await setVis(owner.userId, 'private');
 });

@@ -21,6 +21,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
 
 const DB = useTestDatabase('plugin-staff-authority');
@@ -81,14 +82,11 @@ beforeEach(async () => {
   await db.delete(s.pluginLinks);
   await db.delete(s.users);
   await db.delete(s.players);
-  await db.delete(s.clans);
-  const made = await db
-    .insert(s.clans)
-    .values([
+  await db.delete(s.hosts);
+  const made = await addHosts([
       { slug: 'alpha', name: 'Alpha', inGameName: 'Alpha CC' },
       { slug: 'bravo', name: 'Bravo', inGameName: 'Bravo CC' },
-    ])
-    .returning();
+    ]);
   [alpha, bravo] = made.map((c) => c.id);
 });
 

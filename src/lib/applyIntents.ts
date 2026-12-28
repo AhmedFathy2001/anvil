@@ -15,7 +15,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanJoinRequests, clanMemberships, clans, userNotices, users } from '@/db/schema';
+import { accounts, clanJoinRequests, clanMemberships, hosts, userNotices, users } from '@/db/schema';
 import { doorPolicy, tierOf } from '@/lib/characterState';
 import { mayAddressClan } from '@/lib/clanAddress';
 import { admit, removedByStaff } from '@/lib/guestAdmission';
@@ -101,7 +101,7 @@ export async function completeApplyIntents(playerId: number, accountId: number):
       .where(eq(clanJoinRequests.id, intent.id));
     if (admission.outcome !== 'seated') continue;
     // Tell them on the site (the bell, and Settings > Characters). The clan's name and theirs only.
-    const [clan] = await db.select({ name: clans.name }).from(clans).where(eq(clans.id, intent.clanId));
+    const [clan] = await db.select({ name: hosts.name }).from(hosts).where(eq(hosts.id, intent.clanId));
     const [acct] = await db.select({ rsn: accounts.rsn }).from(accounts).where(eq(accounts.id, accountId));
     if (clan && acct && logins.length > 0) {
       await db.insert(userNotices).values(

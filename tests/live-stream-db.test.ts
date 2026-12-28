@@ -116,7 +116,7 @@ test('viewers never get a tick newer than the delay', async () => {
 });
 
 test('Watch live lists public and clan streams where they belong, never link streams, banned streamers or departed seats', async () => {
-  const [clan] = await db.insert(s.clans).values({ name: 'Live Clan', slug: 'live-clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ name: 'Live Clan', slug: 'live-clan' }).returning();
   const seat = async (accountId: number, left = false) => {
     await db.insert(s.clanMemberships).values({ clanId: clan.id, accountId, ...(left ? { leftAt: new Date().toISOString() } : {}) });
   };

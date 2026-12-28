@@ -27,8 +27,8 @@ before(async () => {
   const loaded = await loadDb();
   pool = loaded.pool;
   const { db, schema: s } = loaded;
-  clanId = (await db.insert(s.clans).values({ slug: 'irons', name: 'Irons' }).returning())[0].id;
-  spaceId = (await db.insert(s.clans).values({ slug: 'ironstv', name: 'Irons TV', kind: 'creator', plan: 'creator_free' }).returning())[0].id;
+  clanId = (await db.insert(s.hosts).values({ slug: 'irons', name: 'Irons' }).returning())[0].id;
+  spaceId = (await db.insert(s.hosts).values({ slug: 'ironstv', name: 'Irons TV', kind: 'creator', plan: 'creator_free' }).returning())[0].id;
   const [ev] = await db
     .insert(s.events)
     .values({ clanId, name: 'Rumble', boardSize: 5, startDate: '2020-01-01T00:00:00.000Z', endDate: '2099-01-01T00:00:00.000Z' })

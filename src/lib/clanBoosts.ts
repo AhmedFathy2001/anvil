@@ -14,7 +14,7 @@
 import { and, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanAuditLog, clanBoosts, clanBoostState, clanMemberships, clans, supporterSubscriptions, users } from '@/db/schema';
+import { accounts, clanAuditLog, clanBoosts, clanBoostState, clanMemberships, hosts, supporterSubscriptions, users } from '@/db/schema';
 import { isDiscordWebhookTarget } from '@/lib/discordWebhookUrl';
 import { log } from '@/lib/logger';
 import { getPlatformSetting, isPreview, setPlatformSetting } from '@/lib/platformSettings';
@@ -96,16 +96,16 @@ async function liveBoosts(ex: Exec, where: SQL | undefined): Promise<LiveBoost[]
       accountPlayerId: accounts.playerId,
       userPlayerId: users.playerId,
       rsn: accounts.rsn,
-      clanName: clans.name,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
-      clanStatus: clans.status,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
+      clanStatus: hosts.status,
     })
     .from(clanBoosts)
     .innerJoin(clanMemberships, eq(clanMemberships.id, clanBoosts.clanMemberId))
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
     .innerJoin(users, eq(users.id, clanBoosts.userId))
-    .innerJoin(clans, eq(clans.id, clanBoosts.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanBoosts.clanId))
     .where(and(isNull(clanBoosts.endedAt), where));
   return rows.map((r) => ({
     id: r.id,
@@ -509,19 +509,19 @@ async function personSeats(playerId: number) {
       ingameJoinedOn: clanMemberships.ingameJoinedOn,
       rsn: accounts.rsn,
       isPrimary: accounts.isPrimary,
-      clanName: clans.name,
-      clanSlug: clans.slug,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
     })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .where(
       and(
         eq(accounts.playerId, playerId),
         isNull(clanMemberships.leftAt),
         inArray(clanMemberships.kind, ['member', 'guest']),
-        eq(clans.kind, 'clan'),
-        eq(clans.status, 'active'),
+        eq(hosts.kind, 'clan'),
+        eq(hosts.status, 'active'),
       ),
     );
 }
@@ -623,13 +623,13 @@ async function boostableSeat(tx: Tx, seatId: number, playerId: number, now: numb
       joinedAt: clanMemberships.joinedAt,
       ingameJoinedOn: clanMemberships.ingameJoinedOn,
       playerId: accounts.playerId,
-      clanName: clans.name,
-      clanKind: clans.kind,
-      clanStatus: clans.status,
+      clanName: hosts.name,
+      clanKind: hosts.kind,
+      clanStatus: hosts.status,
     })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .where(eq(clanMemberships.id, seatId))
     .limit(1);
   // Someone else's seat reads the same as no seat: nothing to learn by guessing ids.
@@ -813,8 +813,8 @@ export async function sendRecruitPost(clanId: number, raw: unknown, actorUserId:
     return { ok: false, status: 503, error: 'Anvil’s recruitment channel isn’t set up yet. Try again later.' };
   }
   // clan-scope: this clan's own row.
-  const clan = await db.query.clans.findFirst({
-    where: eq(clans.id, clanId),
+  const clan = await db.query.hosts.findFirst({
+    where: eq(hosts.id, clanId),
     columns: { name: true, slug: true, kind: true, logoUrl: true, accentColor: true },
   });
   if (!clan) return { ok: false, status: 404, error: 'No such clan.' };

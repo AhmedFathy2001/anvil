@@ -86,7 +86,7 @@ before(async () => {
   member = await person();
   stranger = await person();
   clanStreamer = await person({ liveVis: 'clan', liveDelay: 60 });
-  const [space] = await db.insert(s.clans).values({ slug: 'hosty', name: 'Hosty', kind: 'creator', plan: 'creator_free' }).returning();
+  const [space] = await db.insert(s.hosts).values({ slug: 'hosty', name: 'Hosty', kind: 'creator', plan: 'creator_free' }).returning();
   clanId = space.id;
   await db.insert(s.clanStaff).values([
     { clanId: space.id, userId: streamer.userId, role: 'owner' },

@@ -52,7 +52,7 @@ before(async () => {
   C = await import('../src/lib/accountClaim.ts');
 
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'somewhere', name: 'Somewhere', status: 'active' })
     .returning();
   clanId = clan.id;

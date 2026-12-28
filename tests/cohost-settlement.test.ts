@@ -28,8 +28,8 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   ({ settlementForEvent } = await import('../src/lib/coHostSettlement.ts'));
 
-  hostClan = (await db.insert(s.clans).values({ slug: 'host', name: 'Host Clan' }).returning())[0].id;
-  guestClan = (await db.insert(s.clans).values({ slug: 'guest', name: 'Guest Clan' }).returning())[0].id;
+  hostClan = (await db.insert(s.hosts).values({ slug: 'host', name: 'Host Clan' }).returning())[0].id;
+  guestClan = (await db.insert(s.hosts).values({ slug: 'guest', name: 'Guest Clan' }).returning())[0].id;
   eventId = (
     await db.insert(s.events).values({ clanId: hostClan, name: 'Rumble', boardSize: 25, signupFee: FEE, cashPolicy: 'each-settles' }).returning()
   )[0].id;

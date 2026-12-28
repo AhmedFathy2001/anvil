@@ -48,7 +48,7 @@ before(async () => {
   const { and, eq } = await import('drizzle-orm');
   const L = await import('../src/lib/lab.ts');
 
-  const [alpha] = await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha' }).returning();
+  const [alpha] = await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha' }).returning();
   const [person] = await db.insert(s.players).values({ displayName: RSN }).returning();
   [{ id: userId }] = await db
     .insert(s.users)

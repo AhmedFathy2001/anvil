@@ -11,7 +11,7 @@ import {
   accounts,
   clanAuditLog,
   clanMemberships,
-  clans,
+  hosts,
   completions,
   eventParticipants,
   events,
@@ -47,6 +47,7 @@ import {
   type ClanViewer,
   type ClanWeekly,
 } from '@/lib/clanYearRules';
+import { findHost } from '@/lib/hostRow';
 
 export interface ClanYearClan {
   id: number;
@@ -342,9 +343,6 @@ export async function clanHasYearData(clanId: number, year: string): Promise<boo
 export async function wrappedClan(id: number): Promise<
   (ClanYearClan & { slug: string; kind: string; visibility: string; status: string; recruiting: boolean; logoUrl: string | null; bannerPosition: number | null }) | null
 > {
-  const c = await db.query.clans.findFirst({
-    where: eq(clans.id, id),
-    columns: { id: true, name: true, bannerUrl: true, bannerPosition: true, logoUrl: true, slug: true, kind: true, visibility: true, status: true, recruiting: true },
-  });
+  const c = await findHost(eq(hosts.id, id));
   return c ? { ...c, bannerUrl: c.bannerUrl ?? null, logoUrl: c.logoUrl ?? null, bannerPosition: c.bannerPosition ?? null } : null;
 }

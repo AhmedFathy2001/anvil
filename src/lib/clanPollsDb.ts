@@ -16,7 +16,7 @@
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanPolls, clanPollVotes, clanRoster, clans, settings, players, users, weeklyCompetitions } from '@/db/schema';
+import { clanPolls, clanPollVotes, clanRoster, hosts, settings, players, users, weeklyCompetitions } from '@/db/schema';
 import {
   cleanOptions,
   decide,
@@ -149,7 +149,7 @@ export async function pollTally(poll: PollRow): Promise<{ counts: Map<string, nu
 // ── Discord ─────────────────────────────────────────────────────────────────────────────────────
 
 async function clanLink(clanId: number, path = '/#polls'): Promise<string | null> {
-  const [c] = await db.select({ slug: clans.slug, kind: clans.kind }).from(clans).where(eq(clans.id, clanId)).limit(1);
+  const [c] = await db.select({ slug: hosts.slug, kind: hosts.kind }).from(hosts).where(eq(hosts.id, clanId)).limit(1);
   return clanPageUrl(c, path);
 }
 

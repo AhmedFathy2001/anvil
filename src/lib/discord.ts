@@ -57,7 +57,7 @@ import { standingsHidden } from '@/lib/standingsVisibility';
 import { emitTileCompletion } from '@/lib/chatFeed';
 import { queueBoardHighlight, queueStartHighlight } from '@/lib/highlights/store';
 import { clipReadState } from '@/lib/clipFeedRules';
-import { clans, completions, events, teams, tiles } from '@/db/schema';
+import { hosts, completions, events, teams, tiles } from '@/db/schema';
 import {
   EMBED_COLOR,
   clamp,
@@ -1933,7 +1933,7 @@ export { siteBaseUrl };
 async function clanCrestIcon(clanId: number): Promise<string | null> {
   const base = siteBaseUrl();
   if (!base) return null;
-  const clan = await db.query.clans.findFirst({ columns: { slug: true, logoUrl: true }, where: eq(clans.id, clanId) });
+  const clan = await db.query.hosts.findFirst({ columns: { slug: true, logoUrl: true }, where: eq(hosts.id, clanId) });
   return clan?.slug ? clanMarkUrl(base, clan.slug, clan.logoUrl) : null;
 }
 
@@ -2498,7 +2498,7 @@ function weeklyGroupField(type: string, g: WeeklyGroupPost, label: string) {
  */
 async function competitionLink(clanId: number, competitionId: number | null | undefined): Promise<Pick<DiscordEmbed, 'url'>> {
   if (competitionId == null || !siteBaseUrl()) return {};
-  const clan = await db.query.clans.findFirst({ columns: { slug: true, kind: true }, where: eq(clans.id, clanId) });
+  const clan = await db.query.hosts.findFirst({ columns: { slug: true, kind: true }, where: eq(hosts.id, clanId) });
   if (!clan || (clan.kind && clan.kind !== 'clan')) return {};
   const url = clanPageUrl(clan, `/weekly/${competitionId}`);
   return url ? { url } : {};

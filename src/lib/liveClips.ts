@@ -5,7 +5,7 @@ import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { alias } from 'drizzle-orm/pg-core';
 
-import { accounts, clanStaff, clans, clipReplays, clips, players, replayStreamMods, replayStreams, users } from '@/db/schema';
+import { accounts, clanStaff, hosts, clipReplays, clips, players, replayStreamMods, replayStreams, users } from '@/db/schema';
 import { parseClipMoments } from '@/lib/clipRules';
 import { REPLAY_MAX_BYTES } from '@/lib/clipReplay';
 import { streamWindow, type StreamRow } from '@/lib/liveStream';
@@ -45,13 +45,13 @@ export async function modRoleFor(streamerId: number, actorId: number | null): Pr
   const rows = await db
     .select({ role: clanStaff.role })
     .from(clanStaff)
-    .innerJoin(clans, eq(clans.id, clanStaff.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanStaff.clanId))
     // clan-scope: global -- the streamer's own creator spaces, found by their owner row.
     .where(
       and(
         eq(clanStaff.userId, actorId),
-        eq(clans.kind, 'creator'),
-        sql`exists (select 1 from ${clanStaff} o where o.clan_id = ${clans.id} and o.user_id = ${streamerId} and o.role = 'owner')`,
+        eq(hosts.kind, 'creator'),
+        sql`exists (select 1 from ${clanStaff} o where o.clan_id = ${hosts.id} and o.user_id = ${streamerId} and o.role = 'owner')`,
       ),
     );
   // Mods the streamer named from a stream's Moderation tab (lib/liveMod) count as moderators too.

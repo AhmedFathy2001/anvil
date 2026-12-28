@@ -56,9 +56,9 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   ({ signUpOnBehalf } = await import('../src/lib/signupOnBehalf.ts'));
 
-  const [c] = await db.insert(s.clans).values({ slug: 'home', name: 'Home' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'home', name: 'Home' }).returning();
   clanId = c.id;
-  const [o] = await db.insert(s.clans).values({ slug: 'away', name: 'Away' }).returning();
+  const [o] = await db.insert(s.hosts).values({ slug: 'away', name: 'Away' }).returning();
   otherClanId = o.id;
 
   // The person first, then a decoy login that takes THE SAME NUMBER in the users sequence, then the

@@ -14,7 +14,7 @@ import {
   clanMemberships,
   clanStaff,
   clanTwitchChannels,
-  clans,
+  hosts,
   eventSignups,
   eventTwitchClaims,
   events,
@@ -325,7 +325,7 @@ export async function gatesForEvent(
     columns: { clanId: true, entryGates: true, openToViewers: true },
   });
   if (!ev) return null;
-  const host = await db.query.clans.findFirst({ where: eq(clans.id, ev.clanId), columns: { kind: true, name: true, streaming: true } });
+  const host = await db.query.hosts.findFirst({ where: eq(hosts.id, ev.clanId), columns: { kind: true, name: true, streaming: true } });
   const gates = parseGates(ev.entryGates);
   if (!gatesApply(host?.kind, gates, streamedEvent(host, ev))) return null;
   return { gates, clanId: ev.clanId, hostName: host?.name ?? 'the host', creator: isCreatorSpace(host) };
@@ -546,7 +546,7 @@ export async function gateOptions(clanId: number): Promise<GateOptions> {
     configured ? hostTwitchChannel(clanId) : null,
     getBotCredentials(clanId),
     youtubeGateOptions(clanId),
-    db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { plan: true, kind: true } }).then((row) => withPlanInForce(clanId, row)),
+    db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { plan: true, kind: true } }).then((row) => withPlanInForce(clanId, row)),
   ]);
   const roles = creds
     ? (await fetchGuildRoles(clanId))
@@ -571,7 +571,7 @@ export async function gateOptions(clanId: number): Promise<GateOptions> {
  * of THAT space, which must stream: a creator space, or a clan with Streaming on (lib/creatorSpaces).
  */
 export async function isAdminOfStreamingSpace(clanId: number, userId: number): Promise<boolean> {
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true, streaming: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true, streaming: true } });
   if (!streamsEvents(clan)) return false;
   return isAdminOfClan(clanId, userId);
 }

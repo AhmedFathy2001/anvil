@@ -18,8 +18,8 @@ before(async () => {
   await resetDatabase(DB);
   L = await loadDb();
   const { db, schema: s } = L;
-  clanId = (await db.insert(s.clans).values({ slug: 'here', name: 'Here' }).returning())[0].id;
-  const other = (await db.insert(s.clans).values({ slug: 'there', name: 'There' }).returning())[0].id;
+  clanId = (await db.insert(s.hosts).values({ slug: 'here', name: 'Here' }).returning())[0].id;
+  const other = (await db.insert(s.hosts).values({ slug: 'there', name: 'There' }).returning())[0].id;
   const add = async (rsn: string, o: { at?: number; banned?: boolean; claimed?: boolean; erased?: boolean } = {}) => {
     const playerId = (await db.insert(s.players).values({ displayName: rsn, banned: o.banned ?? false }).returning())[0].id;
     const accountId = (await db.insert(s.accounts).values({ playerId, rsn, rsnNormalized: rsn.toLowerCase(), claimedAt: o.claimed === false ? null : NOW, erasedAt: o.erased ? NOW : null }).returning())[0].id;

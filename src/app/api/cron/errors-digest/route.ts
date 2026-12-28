@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, errorEvents } from '@/db/schema';
+import { hosts, errorEvents } from '@/db/schema';
 import { timingSafeStrEqual } from '@/lib/auth';
 import { buildDigest, type DigestRow } from '@/lib/errorDigest';
 import { pruneErrorEvents } from '@/lib/errorEvents';
@@ -54,14 +54,14 @@ export async function GET(request: Request) {
       path: errorEvents.path,
       source: errorEvents.source,
       release: errorEvents.release,
-      clanSlug: clans.slug,
+      clanSlug: hosts.slug,
       count: errorEvents.count,
       notifiedCount: errorEvents.notifiedCount,
       firstSeenAt: errorEvents.firstSeenAt,
       lastSeenAt: errorEvents.lastSeenAt,
     })
     .from(errorEvents)
-    .leftJoin(clans, eq(clans.id, errorEvents.clanId))
+    .leftJoin(hosts, eq(hosts.id, errorEvents.clanId))
     .where(
       and(
         // Something happened since the last digest…

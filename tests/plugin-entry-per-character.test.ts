@@ -30,7 +30,7 @@ before(async () => {
   pool = loaded.pool;
   const { db, schema: s } = loaded;
   A = await import('../src/lib/auth.ts');
-  const clanId = (await db.insert(s.clans).values({ slug: 'twoacc', name: 'Two Accounts' }).returning())[0].id;
+  const clanId = (await db.insert(s.hosts).values({ slug: 'twoacc', name: 'Two Accounts' }).returning())[0].id;
   const person = (await db.insert(s.players).values({ displayName: 'Owner' }).returning())[0].id;
   await db.insert(s.users).values({ displayName: 'Owner', discordId: 'd-two', pluginTokenHash: tokenHash('tok-two'), playerId: person });
   const now = new Date().toISOString();

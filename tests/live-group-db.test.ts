@@ -202,7 +202,7 @@ async function groupOf(owner: { userId: number }, members: { userId: number }[])
 
 test('who sees whom: a clan-only member left out for outsiders, a link-only one for everyone but themself, a banned one for all; held to the longest delay', async () => {
   await stored('true');
-  const [clan] = await db.insert(s.clans).values({ slug: 'group-clan', name: 'Group Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'group-clan', name: 'Group Clan' }).returning();
   const a = await player('Saltmarsh');
   const b = await player('Kettle');
   const c = await player('Rune Pike');
@@ -226,7 +226,7 @@ test('who sees whom: a clan-only member left out for outsiders, a link-only one 
 
 test('the feed: only streams this viewer may watch, never past the longest delay, a left-out teammate taken out of the others’ tapes', async () => {
   await stored('true');
-  const [clan] = await db.insert(s.clans).values({ slug: 'feed-clan', name: 'Feed Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'feed-clan', name: 'Feed Clan' }).returning();
   const a = await player('Mossbeard');
   const b = await player('Hollow Fen');
   // b's client clock is 2.4 s ahead: the strip still finds b in a's tape by the game tick.
@@ -312,8 +312,8 @@ test('co-stream signals: a shared party nonce hash suggests "Join group with X" 
 test('co-stream signals are client claims: a guessed instance hash surfaces no stranger, a clan-only stream never shows by a match, hashes are capped', async () => {
   await stored('true');
   const live = await import('../src/lib/liveStream.ts');
-  const [clanA] = await db.insert(s.clans).values({ name: 'Sig Clan A', slug: `sig-a-${n}` }).returning();
-  const [clanB] = await db.insert(s.clans).values({ name: 'Sig Clan B', slug: `sig-b-${n}` }).returning();
+  const [clanA] = await db.insert(s.hosts).values({ name: 'Sig Clan A', slug: `sig-a-${n}` }).returning();
+  const [clanB] = await db.insert(s.hosts).values({ name: 'Sig Clan B', slug: `sig-b-${n}` }).returning();
   const me = await player('Cap Me');
   const mate = await player('Cap Mate');
   const stranger = await player('Cap Stranger');

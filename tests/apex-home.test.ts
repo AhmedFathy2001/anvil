@@ -54,7 +54,7 @@ before(async () => {
   H = await import('../src/lib/apexHome.ts');
 
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'home', name: 'Home Clan' },
       { slug: 'guest', name: 'Guest Clan' },
@@ -171,7 +171,7 @@ test('an invited host event is shown to a guest of the invited clan', async () =
   const [invited] = await db
     .insert(s.events)
     .values({
-      clanId: (await db.query.clans.findFirst({ where: eq(s.clans.slug, 'elsewhere') }))!.id,
+      clanId: (await db.query.hosts.findFirst({ where: eq(s.hosts.slug, 'elsewhere') }))!.id,
       name: 'AFK Spot hosts LFL',
       boardSize: 25,
       startDate: iso(7 * DAY),
@@ -270,7 +270,7 @@ test("a clan you only guest in doesn't surface its clan-only boards", async () =
 test('"Open to everyone" shows public boards from listed clans you are not in, and obeys your switch', async () => {
   const { db, schema: s } = await loadDb();
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'listed', name: 'Listed Clan', visibility: 'public' },
       { slug: 'unlisted', name: 'Unlisted Clan', visibility: 'public' },
@@ -315,7 +315,7 @@ test('the hidden tile-lab clan is never one of "your clans"', async () => {
   // counting it made the home page say "4 clans" to someone in three.
   const { db, schema: s } = await loadDb();
   const { clansOfPerson } = await import('../src/lib/myClans.ts');
-  const [lab] = await db.insert(s.clans).values({ slug: 'anvil-lab', name: 'Anvil Lab' }).returning();
+  const [lab] = await db.insert(s.hosts).values({ slug: 'anvil-lab', name: 'Anvil Lab' }).returning();
   const [acct] = await db.insert(s.accounts).values({ playerId: me, rsn: 'Lab Dummy', rsnNormalized: 'lab dummy' }).returning();
   await db.insert(s.clanMemberships).values({ clanId: lab.id, accountId: acct.id, kind: 'member', source: 'roster' });
   const mine = await clansOfPerson(me, null);

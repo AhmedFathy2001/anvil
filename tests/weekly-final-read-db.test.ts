@@ -26,7 +26,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   R = await import('../src/lib/weeklyFinalRead.ts');
   F = await import('../src/lib/weeklyFinish.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'rsu', name: 'Test Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'rsu', name: 'Test Clan' }).returning();
   clanId = clan.id;
   for (const rsn of ['Early', 'Late', 'Renamed', 'Fresh']) {
     const [p] = await db.insert(s.players).values({ displayName: rsn }).returning();

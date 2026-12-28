@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { requirePlatformApi, CAN_WRITE } from '@/lib/platformAccess';
 import { grantActAs, revokeActAs, myLiveGrants, MAX_HOURS, DEFAULT_HOURS } from '@/lib/actAs';
+import { findHost } from '@/lib/hostRow';
 
 /**
  * Taking and handing back a temporary grant inside a clan.
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
   if (!Number.isInteger(clanId) || clanId <= 0) {
     return NextResponse.json({ error: 'Bad clan id' }, { status: 400 });
   }
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId) });
+  const clan = await findHost(eq(hosts.id, clanId));
   if (!clan) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const reason = String(body.reason ?? '').trim();

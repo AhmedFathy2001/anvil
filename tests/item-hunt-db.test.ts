@@ -84,7 +84,7 @@ before(async () => {
   C = await import('../src/lib/coffer.ts');
   ({ settleWeeklyPrizes } = await import('../src/lib/weeklyPrizeSettle.ts'));
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'afk', name: 'The AFK Spot' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'afk', name: 'The AFK Spot' }).returning();
   clanId = clan.id;
   const [user] = await db.insert(s.users).values({ displayName: 'Olive Owner' }).returning();
   staffUserId = user.id;

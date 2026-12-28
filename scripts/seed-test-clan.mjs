@@ -82,12 +82,12 @@ try {
   await c.query('BEGIN');
 
   // ── The clan ────────────────────────────────────────────────────────────────────────────────
-  let clan = await one('SELECT id, name FROM clans WHERE slug = $1', [SLUG]);
+  let clan = await one('SELECT id, name FROM hosts WHERE slug = $1', [SLUG]);
   if (clan) {
     console.log(`[seed] clan '${SLUG}' already exists (id ${clan.id}) — adding to it`);
   } else {
     clan = await one(
-      `INSERT INTO clans (slug, name, in_game_name, ingame_name_verified_at, status)
+      `INSERT INTO hosts (slug, name, in_game_name, ingame_name_verified_at, status)
        VALUES ($1, $2, $3, $4, 'active') RETURNING id, name`,
       [SLUG, NAME, INGAME, INGAME ? new Date().toISOString() : null],
     );

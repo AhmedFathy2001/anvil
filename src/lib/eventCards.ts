@@ -2,7 +2,7 @@ import { notPractice } from '@/lib/practiceScope';
 import { entrantChip, playsAsIndividuals } from '@/lib/competitionRows';
 import { db } from '@/db';
 import { eventIconUrl } from '@/lib/eventImage';
-import { clans, completions, eventCohosts, events, teams, tiles } from '@/db/schema';
+import { hosts, completions, eventCohosts, events, teams, tiles } from '@/db/schema';
 import { and, count, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { eventAxes } from '@/lib/eventAxes';
@@ -103,15 +103,15 @@ export async function loadEventCards(
   // A co-hosted event is the visiting clan's too — it appears on their events pages, at their own
   // address. Everything below derives from `all` and inherits this scope.
   const cohosted = await db
-    .select({ eventId: eventCohosts.eventId, hostSlug: clans.slug, hostLogoUrl: clans.logoUrl })
+    .select({ eventId: eventCohosts.eventId, hostSlug: hosts.slug, hostLogoUrl: hosts.logoUrl })
     .from(eventCohosts)
     .innerJoin(events, eq(events.id, eventCohosts.eventId))
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .where(and(eq(eventCohosts.clanId, clanId), eq(eventCohosts.status, 'accepted')));
   const hostSlugByEvent = new Map(cohosted.map((c) => [c.eventId, c.hostSlug]));
   // The host's logo is an event card's fallback picture — this clan's own for events it hosts.
   const hostLogoByEvent = new Map(cohosted.map((c) => [c.eventId, c.hostLogoUrl]));
-  const [ownClan] = await db.select({ logoUrl: clans.logoUrl }).from(clans).where(eq(clans.id, clanId)).limit(1);
+  const [ownClan] = await db.select({ logoUrl: hosts.logoUrl }).from(hosts).where(eq(hosts.id, clanId)).limit(1);
   const cohostedIds = cohosted.map((c) => c.eventId);
   const all = await db
     .select()

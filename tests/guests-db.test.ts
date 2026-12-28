@@ -32,7 +32,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   G = await import('../src/lib/guestRulesDb.ts');
-  const [c] = await db.insert(s.clans).values({ slug: 'afk', name: 'The AFK Spot' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'afk', name: 'The AFK Spot' }).returning();
   clanId = c.id;
   const [u] = await db.insert(s.users).values({ displayName: 'staff', discordId: 'disc-staff' }).returning();
   staffUser = u.id;

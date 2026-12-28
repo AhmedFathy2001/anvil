@@ -2,8 +2,9 @@ import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanStaff, clans, users } from '@/db/schema';
+import { clanAuditLog, clanStaff, hosts, users } from '@/db/schema';
 import { requirePlatformApi, CAN_WRITE } from '@/lib/platformAccess';
+import { findHost } from '@/lib/hostRow';
 
 /**
  * Give a clan an owner, but ONLY when it has none.
@@ -31,7 +32,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!Number.isInteger(clanId) || clanId <= 0) {
     return NextResponse.json({ error: 'Bad clan id' }, { status: 400 });
   }
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId) });
+  const clan = await findHost(eq(hosts.id, clanId));
   if (!clan) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const existing = await db.query.clanStaff.findFirst({

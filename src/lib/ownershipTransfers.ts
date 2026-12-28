@@ -18,7 +18,7 @@
 import { and, asc, desc, eq, inArray, isNull, lte } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanOwnershipTransfers, clanStaff, clans, userNotices, users } from '@/db/schema';
+import { clanAuditLog, clanOwnershipTransfers, clanStaff, hosts, userNotices, users } from '@/db/schema';
 import { isRealDiscordId } from '@/lib/anvilDiscordRoles';
 import { clanGrant } from '@/lib/clanGrants';
 import { moveClanOwnership } from '@/lib/clanOwnership';
@@ -48,7 +48,7 @@ const NOTICE_KIND = 'ownership_transfer';
 const SETTLE_BATCH = 50;
 
 async function names(clanId: number, userIds: number[]) {
-  const [clan] = await db.select({ id: clans.id, name: clans.name, slug: clans.slug, kind: clans.kind }).from(clans).where(eq(clans.id, clanId));
+  const [clan] = await db.select({ id: hosts.id, name: hosts.name, slug: hosts.slug, kind: hosts.kind }).from(hosts).where(eq(hosts.id, clanId));
   const rows = userIds.length
     ? await db.select({ id: users.id, displayName: users.displayName }).from(users).where(inArray(users.id, userIds))
     : [];
@@ -449,7 +449,7 @@ export async function listOwnershipTransfers(opts: { status?: 'pending' | 'all';
     .limit(200);
   const views = await toViews(rows);
   const clanIds = [...new Set(rows.map((r) => r.clanId))];
-  const clanRows = clanIds.length ? await db.select({ id: clans.id, name: clans.name, slug: clans.slug }).from(clans).where(inArray(clans.id, clanIds)) : [];
+  const clanRows = clanIds.length ? await db.select({ id: hosts.id, name: hosts.name, slug: hosts.slug }).from(hosts).where(inArray(hosts.id, clanIds)) : [];
   const byClan = new Map(clanRows.map((c) => [c.id, c]));
   return views.map((v) => ({ ...v, clanName: byClan.get(v.clanId)?.name ?? 'Unknown clan', clanSlug: byClan.get(v.clanId)?.slug ?? '' }));
 }

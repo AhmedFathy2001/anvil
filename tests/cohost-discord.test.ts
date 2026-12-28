@@ -29,7 +29,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
 
   const mk = async (slug: string, name: string) =>
-    (await db.insert(s.clans).values({ slug, name }).returning())[0].id;
+    (await db.insert(s.hosts).values({ slug, name }).returning())[0].id;
   hostClan = await mk('host', 'Host Clan');
   guestClan = await mk('guest', 'Guest Clan');
   pendingClan = await mk('pending', 'Pending Clan');

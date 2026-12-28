@@ -60,7 +60,7 @@ try {
 
   // Resolve each pair's clan, and check the team is on this event and not already another clan's.
   for (const p of PAIRS) {
-    const clan = (await client.query('SELECT id, name FROM clans WHERE slug = $1', [p.slug])).rows[0];
+    const clan = (await client.query('SELECT id, name FROM hosts WHERE slug = $1', [p.slug])).rows[0];
     if (!clan) throw new Error(`No clan '${p.slug}'`);
     p.clanId = clan.id;
     p.clanName = clan.name;
@@ -137,7 +137,7 @@ try {
   const board = (
     await client.query(
       `SELECT t.id, t.name, t.clan_id, c.slug, (SELECT count(*) FROM event_participants p WHERE p.team_id = t.id) AS players
-       FROM teams t LEFT JOIN clans c ON c.id = t.clan_id WHERE t.event_id = $1 ORDER BY t.id`,
+       FROM teams t LEFT JOIN hosts c ON c.id = t.clan_id WHERE t.event_id = $1 ORDER BY t.id`,
       [EVENT],
     )
   ).rows;

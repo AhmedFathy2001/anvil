@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { getWeekLuck } from '@/lib/weekLuck';
 import type { Metadata } from 'next';
 import { clanViewer, hiddenNamesForViewer } from '@/lib/clanInsider';
@@ -51,6 +51,7 @@ import { siteReactions } from '@/lib/siteReactions';
 import { boosterMarks } from '@/lib/clanBoosts';
 import { hallConfig } from '@/lib/clanHall';
 import { viewerMemberIds } from '@/lib/competitionView';
+import { findHost } from '@/lib/hostRow';
 
 /**
  * A static export named the product instead of the clan — "Members — Anvil" on every clan's roster,
@@ -164,7 +165,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   );
   // Whether a stranger can be asked in: the clan's own recruiting switch.
   // clan-scope: this clan -- its own row, by id.
-  const recruiting = viewer === 'outsider' && !!(await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { recruiting: true } }))?.recruiting;
+  const recruiting = viewer === 'outsider' && !!(await findHost(eq(hosts.id, clan.id)))?.recruiting;
   // Analytics reuses the list rather than re-querying it, so the whole page is a handful of
   // statements. The activity read is its own query, but a narrow one — two columns off the roster,
   // where the alternative was every member's full hiscores snapshot.

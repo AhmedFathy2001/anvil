@@ -54,10 +54,10 @@ before(async () => {
   pool = p;
   R = await import('../src/lib/emissionRouting.ts');
 
-  const [m] = await db.insert(s.clans).values({ slug: 'home', name: 'Home', status: 'active' }).returning();
-  const [ga] = await db.insert(s.clans).values({ slug: 'visita', name: 'Visit A', status: 'active' }).returning();
-  const [gb] = await db.insert(s.clans).values({ slug: 'visitb', name: 'Visit B', status: 'active' }).returning();
-  const [st] = await db.insert(s.clans).values({ slug: 'stranger', name: 'Stranger', status: 'active' }).returning();
+  const [m] = await db.insert(s.hosts).values({ slug: 'home', name: 'Home', status: 'active' }).returning();
+  const [ga] = await db.insert(s.hosts).values({ slug: 'visita', name: 'Visit A', status: 'active' }).returning();
+  const [gb] = await db.insert(s.hosts).values({ slug: 'visitb', name: 'Visit B', status: 'active' }).returning();
+  const [st] = await db.insert(s.hosts).values({ slug: 'stranger', name: 'Stranger', status: 'active' }).returning();
   clanMember = m.id;
   clanGuestA = ga.id;
   clanGuestB = gb.id;

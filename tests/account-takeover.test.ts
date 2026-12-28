@@ -44,7 +44,7 @@ before(async () => {
   pool = p;
   A = await import('../src/lib/auth.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'clan', name: 'Clan', status: 'active' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'clan', name: 'Clan', status: 'active' }).returning();
   clanId = clan.id;
 
   // Decoys so players.id and users.id cannot coincide — without this the id-space half of the bug

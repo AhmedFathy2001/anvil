@@ -12,11 +12,12 @@
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanStaff, clans, userNotices, users } from '@/db/schema';
+import { clanAuditLog, clanStaff, hosts, userNotices, users } from '@/db/schema';
 import { clanGrant } from '@/lib/clanGrants';
 import { isFreePlanId } from '@/lib/billingCatalog';
 import { log } from '@/lib/logger';
 import { PAYER_ROLES, mayPayForPlan, payerStoppedText } from '@/lib/planPayerRules';
+import { type HostRow, findHost, findHosts } from '@/lib/hostRow';
 
 const NOTICE_KIND = 'plan_payer_stopped';
 
@@ -93,7 +94,7 @@ function fmtDay(stamp: string | null | undefined): string | null {
  * membership still runs. Deduped on (kind, clan, subscription) through the notice's ref and title,
  * so the owner's removal and the daily check never tell them twice.
  */
-async function tellPayerStopped(clan: typeof clans.$inferSelect, payerUserId: number): Promise<boolean> {
+async function tellPayerStopped(clan: HostRow, payerUserId: number): Promise<boolean> {
   const already = await db
     .select({ id: userNotices.id, body: userNotices.body })
     .from(userNotices)
@@ -117,7 +118,7 @@ async function tellPayerStopped(clan: typeof clans.$inferSelect, payerUserId: nu
 }
 
 /** Is the clan's recorded payer paying for a membership that is still running? */
-function liveMembership(clan: Pick<typeof clans.$inferSelect, 'plan' | 'gumroadSubscriptionId'> & { fundFunded?: boolean }): boolean {
+function liveMembership(clan: Pick<HostRow, 'plan' | 'gumroadSubscriptionId'> & { fundFunded?: boolean }): boolean {
   // A plan the clan fund pays for (lib/clanFund) is nobody's membership.
   return !!clan.gumroadSubscriptionId && !isFreePlanId(clan.plan) && !clan.fundFunded;
 }
@@ -137,7 +138,7 @@ export async function setPlanPayer(clanId: number, actorUserId: number, targetUs
   // Granted: they're told, which also answers an ask they made (lib/planPayRequests).
   if (on) await (await import('@/lib/planPayRequests')).tellPayGranted(clanId, targetUserId).catch(() => {});
   if (!on) {
-    const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId) });
+    const clan = await findHost(eq(hosts.id, clanId));
     if (clan && clan.planPaidByUserId === targetUserId && liveMembership(clan)) await tellPayerStopped(clan, targetUserId);
   }
   return { ok: true };
@@ -151,7 +152,7 @@ export interface PlanPayerView {
 }
 
 /** What the plan page says about who pays. */
-export async function planPayerView(clan: Pick<typeof clans.$inferSelect, 'id' | 'plan' | 'gumroadSubscriptionId' | 'planPaidByUserId'> & { fundFunded?: boolean }): Promise<PlanPayerView> {
+export async function planPayerView(clan: Pick<HostRow, 'id' | 'plan' | 'gumroadSubscriptionId' | 'planPaidByUserId'> & { fundFunded?: boolean }): Promise<PlanPayerView> {
   if (!clan.planPaidByUserId || !liveMembership(clan)) return { payer: null, payerStopped: false };
   const name = (await userName(clan.planPaidByUserId)) ?? 'someone';
   return { payer: { userId: clan.planPaidByUserId, name }, payerStopped: !(await canPayForPlan(clan.id, clan.planPaidByUserId)) };
@@ -163,7 +164,7 @@ export async function planPayerView(clan: Pick<typeof clans.$inferSelect, 'id' |
  */
 export async function sweepPlanPayers(): Promise<{ told: number }> {
   // clan-scope: global -- billing is the platform's; only clans that record a payer.
-  const rows = await db.select().from(clans).where(and(isNotNull(clans.planPaidByUserId), isNotNull(clans.gumroadSubscriptionId)));
+  const rows = await findHosts(and(isNotNull(hosts.planPaidByUserId), isNotNull(hosts.gumroadSubscriptionId)));
   let told = 0;
   for (const clan of rows) {
     if (!liveMembership(clan) || clan.planPaidByUserId == null) continue;

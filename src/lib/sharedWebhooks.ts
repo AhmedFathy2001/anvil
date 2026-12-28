@@ -19,7 +19,7 @@ import {
   clanAuditLog,
   clanEvents,
   clanStaff,
-  clans,
+  hosts,
   eventCohosts,
   eventWebhooks,
   events,
@@ -297,7 +297,7 @@ export async function listSharedWebhooks(status: 'open' | 'all'): Promise<Shared
     .limit(200);
   const clanIds = [...new Set(rows.flatMap((r) => r.clanIds))];
   const [clanRows, blocked] = await Promise.all([
-    clanIds.length ? db.select({ id: clans.id, name: clans.name, slug: clans.slug }).from(clans).where(inArray(clans.id, clanIds)) : [],
+    clanIds.length ? db.select({ id: hosts.id, name: hosts.name, slug: hosts.slug }).from(hosts).where(inArray(hosts.id, clanIds)) : [],
     blockedWebhookIds(),
   ]);
   const byId = new Map(clanRows.map((c) => [c.id, c]));

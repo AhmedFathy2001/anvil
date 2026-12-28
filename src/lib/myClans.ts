@@ -1,8 +1,8 @@
-import { and, asc, count, desc, eq, isNull, ne, not, notInArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, not, notInArray } from 'drizzle-orm';
 import { slugIn } from '@/lib/clanSlugLookup';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clanStaff, clans } from '@/db/schema';
+import { accounts, clanMemberships, clanStaff, hosts } from '@/db/schema';
 import { LAB_CLAN_SLUG } from '@/lib/labRules';
 import { clanSeat } from '@/lib/seatScope';
 
@@ -53,13 +53,13 @@ export async function clansOfPerson(
 
   if (playerId != null) {
     const seats = await db
-      .select({ id: clans.id, slug: clans.slug, name: clans.name, logoUrl: clans.logoUrl, clanKind: clans.kind, kind: clanMemberships.kind })
+      .select({ id: hosts.id, slug: hosts.slug, name: hosts.name, logoUrl: hosts.logoUrl, clanKind: hosts.kind, kind: clanMemberships.kind })
       .from(clanMemberships)
       .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-      .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+      .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
       // An event player's seat is not belonging to the clan — it opens one event, not a switcher entry.
       // A friends host (lib/friendEventRules) is no clan of anybody's: it has its own entry (/host/friends).
-      .where(and(eq(accounts.playerId, playerId), isNull(clanMemberships.leftAt), not(slugIn(LAB_CLAN_SLUG, 'clan')), notInArray(clans.kind, ['friends', 'goals']), clanSeat()));
+      .where(and(eq(accounts.playerId, playerId), isNull(clanMemberships.leftAt), not(slugIn(LAB_CLAN_SLUG, 'clan')), notInArray(hosts.kind, ['friends', 'goals']), clanSeat()));
 
     for (const r of seats) {
       const seat = r.kind === 'member' ? 'member' : 'guest';
@@ -75,10 +75,10 @@ export async function clansOfPerson(
 
   if (userId != null) {
     const grants = await db
-      .select({ id: clans.id, slug: clans.slug, name: clans.name, logoUrl: clans.logoUrl, clanKind: clans.kind, role: clanStaff.role })
+      .select({ id: hosts.id, slug: hosts.slug, name: hosts.name, logoUrl: hosts.logoUrl, clanKind: hosts.kind, role: clanStaff.role })
       .from(clanStaff)
-      .innerJoin(clans, eq(clans.id, clanStaff.clanId))
-      .where(and(eq(clanStaff.userId, userId), not(slugIn(LAB_CLAN_SLUG, 'clan')), notInArray(clans.kind, ['friends', 'goals'])));
+      .innerJoin(hosts, eq(hosts.id, clanStaff.clanId))
+      .where(and(eq(clanStaff.userId, userId), not(slugIn(LAB_CLAN_SLUG, 'clan')), notInArray(hosts.kind, ['friends', 'goals'])));
 
     for (const r of grants) {
       const existing = byId.get(r.id);

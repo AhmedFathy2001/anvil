@@ -6,7 +6,7 @@ import type { Metadata } from 'next';
 import { and, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, clans as clansTable, events, weeklyCompetitions } from '@/db/schema';
+import { hosts, events, weeklyCompetitions, clans as clanRows } from '@/db/schema';
 import { directoryClans } from '@/lib/apexDirectory';
 import { isApexHost } from '@/lib/clanContext';
 import { verifyUser } from '@/lib/auth';
@@ -86,9 +86,9 @@ export default async function ClansPage() {
     clanMixes(clanIds).catch(() => new Map()),
     clanIds.length
       ? db
-          .select({ id: clansTable.id, recruiting: clansTable.recruiting, welcomeTypes: clansTable.welcomeTypes, requirements: clansTable.requirements, joinQuestions: clansTable.joinQuestions })
-          .from(clansTable)
-          .where(inArray(clansTable.id, clanIds))
+          .select({ id: clanRows.id, recruiting: clanRows.recruiting, welcomeTypes: clanRows.welcomeTypes, requirements: clanRows.requirements, joinQuestions: clanRows.joinQuestions })
+          .from(clanRows)
+          .where(inArray(clanRows.id, clanIds))
       : Promise.resolve([]),
     session?.playerId ? myCheckedCharacters(session.playerId).catch(() => []) : Promise.resolve([]),
     session?.playerId ? myRecruitRequests(session.playerId).catch(() => new Map()) : Promise.resolve(new Map()),
@@ -182,12 +182,12 @@ async function liveByClanId(ids: number[]): Promise<Map<number, string>> {
   // clan-scope: global -- the lookup lists every clan by definition; there is no single clan here.
   const [evs, weeks] = await Promise.all([
     db
-      .select({ clanId: clans.id, name: events.name })
+      .select({ clanId: hosts.id, name: events.name })
       .from(events)
-      .innerJoin(clans, eq(clans.id, events.clanId))
+      .innerJoin(hosts, eq(hosts.id, events.clanId))
       .where(
         and(
-          inArray(clans.id, ids),
+          inArray(hosts.id, ids),
           notPractice(),
           isNull(events.forceEndedAt),
           sql`${events.startDate} is not null and ${events.startDate} <= ${nowIso}`,
@@ -195,10 +195,10 @@ async function liveByClanId(ids: number[]): Promise<Map<number, string>> {
         ),
       ),
     db
-      .select({ clanId: clans.id, name: weeklyCompetitions.title })
+      .select({ clanId: hosts.id, name: weeklyCompetitions.title })
       .from(weeklyCompetitions)
-      .innerJoin(clans, eq(clans.id, weeklyCompetitions.clanId))
-      .where(and(inArray(clans.id, ids), eq(weeklyCompetitions.status, 'active'))),
+      .innerJoin(hosts, eq(hosts.id, weeklyCompetitions.clanId))
+      .where(and(inArray(hosts.id, ids), eq(weeklyCompetitions.status, 'active'))),
   ]);
 
   for (const e of evs) out.set(e.clanId, e.name);

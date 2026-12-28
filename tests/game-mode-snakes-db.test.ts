@@ -23,7 +23,7 @@ before(async () => {
   await resetDatabase(DB);
   loaded = await loadDb();
   const { db, schema: s } = loaded;
-  ids.clan = (await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning())[0].id;
+  ids.clan = (await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning())[0].id;
   // Steps 10 to 15 are all skulls, back to 2 to 7, so any roll from 9 meets one.
   const rules = {
     snakes: {

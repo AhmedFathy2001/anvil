@@ -9,7 +9,7 @@ import { randomBytes } from 'crypto';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 
 /** A URL-safe token for `clans.gumroadRef`. */
 export function newCheckoutRef(): string {
@@ -21,9 +21,9 @@ export function newCheckoutRef(): string {
  * token for the life of the clan, so the webhook can always resolve it.
  */
 export async function ensureClanCheckoutRef(clanId: number): Promise<string> {
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { gumroadRef: true } });
+  const row = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { gumroadRef: true } });
   if (row?.gumroadRef) return row.gumroadRef;
   const ref = newCheckoutRef();
-  await db.update(clans).set({ gumroadRef: ref }).where(eq(clans.id, clanId));
+  await db.update(hosts).set({ gumroadRef: ref }).where(eq(hosts.id, clanId));
   return ref;
 }

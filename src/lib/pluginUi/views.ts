@@ -17,7 +17,7 @@ import { buildBoard, pluginBoardScope } from '@/app/api/plugin/board/route';
 import { configFor as configRoute } from '@/app/api/plugin/config/route';
 import { GET as weeklyRoute } from '@/app/api/plugin/weekly-leaderboard/route';
 import { db } from '@/db';
-import { clanPolls, clans, eventParticipants, events, eventStartProofs, memberClogItems, memberClogKc, memberPersonalBests, settings, tiles, users } from '@/db/schema';
+import { clanPolls, hosts, eventParticipants, events, eventStartProofs, memberClogItems, memberClogKc, memberPersonalBests, settings, tiles, users } from '@/db/schema';
 import { bossKillsFor, luckCandidates } from '@/lib/clogLuckBoard';
 import { formatPersonalBest, matchBestsToPages, titleCaseActivity } from '@/lib/clogProfile';
 import { itemLuck, pageBestRows } from '@/lib/logPageFacts';
@@ -532,11 +532,11 @@ async function clansView(request: Request, q: string): Promise<View> {
   const like = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   // clan-scope: global -- searching the public directory is a platform question.
   const found = await db
-    .select({ id: clans.id, slug: clans.slug, name: clans.name, kind: clans.kind })
-    .from(clans)
+    .select({ id: hosts.id, slug: hosts.slug, name: hosts.name, kind: hosts.kind })
+    .from(hosts)
     .leftJoin(settings, showcaseJoinOn())
-    .where(and(listedClanWhere(), or(ilike(clans.name, like), ilike(clans.slug, like))))
-    .orderBy(clans.name)
+    .where(and(listedClanWhere(), or(ilike(hosts.name, like), ilike(hosts.slug, like))))
+    .orderBy(hosts.name)
     .limit(8);
   // Staff can find the hidden lab clan (its test drops, /staff/lab/supporter); nobody else ever sees it.
   if ('anvil tile lab'.includes(query.toLowerCase()) || LAB_CLAN_SLUG.includes(query.toLowerCase())) {
@@ -619,7 +619,7 @@ async function joinToClaim(eventId: number): Promise<string> {
  */
 async function siteBaseFor(slug: string, ownerClanId: number | null): Promise<string> {
   // clan-scope: global -- a slug the plugin echoed; only its id and kind are read, to pick the prefix.
-  const rows = await db.select({ id: clans.id, kind: clans.kind }).from(clans).where(slugWhere(slug.toLowerCase(), null)).orderBy(clanBeforeSpace);
+  const rows = await db.select({ id: hosts.id, kind: hosts.kind }).from(hosts).where(slugWhere(slug.toLowerCase(), null)).orderBy(clanBeforeSpace);
   const hit = rows.find((r) => r.id === ownerClanId) ?? rows[0];
   return clanBasePath({ slug: encodeURIComponent(slug), kind: hit?.kind });
 }

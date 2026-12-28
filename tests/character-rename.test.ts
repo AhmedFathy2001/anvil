@@ -29,7 +29,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   R = await import('../src/lib/characterRename.ts');
-  clanId = (await db.insert(s.clans).values({ slug: 'renamers', name: 'Renamers' }).returning())[0].id;
+  clanId = (await db.insert(s.hosts).values({ slug: 'renamers', name: 'Renamers' }).returning())[0].id;
   eventId = (await db.insert(s.events).values({ clanId, name: 'Bingo', boardSize: 25 }).returning())[0].id;
   person = (await db.insert(s.players).values({ displayName: 'Owner' }).returning())[0].id;
 });
@@ -166,7 +166,7 @@ test('the cron heals an unclaimed split and sends a claimed one to Anvil', async
   await new Promise((r) => setTimeout(r, 5)); // distinct pairs, both within the window
   await logSplit(c.realSeat.id, c.strangerSeat.id, 'Joey');
 
-  const other = (await db.insert(s.clans).values({ slug: 'elsewhere', name: 'Elsewhere' }).returning())[0].id;
+  const other = (await db.insert(s.hosts).values({ slug: 'elsewhere', name: 'Elsewhere' }).returning())[0].id;
   assert.deepEqual(await D.detectSuspectedRenames(other), [], 'another clan sees nothing of it');
 
   await D.applyConfidentRenames({ liveFetchCap: 0 });
@@ -181,7 +181,7 @@ test('the cron never folds in a stranger that another clan also rosters', async 
   const x = await split('Kim', 'Kimmy', { unclaimed: true });
   await db.update(s.accounts).set({ statsOverallXp: 80_000_000 }).where(eq(s.accounts.id, x.real.id));
   await db.update(s.accounts).set({ statsOverallXp: 80_005_000 }).where(eq(s.accounts.id, x.stranger.id));
-  const otherClan = (await db.insert(s.clans).values({ slug: 'neighbours', name: 'Neighbours' }).returning())[0].id;
+  const otherClan = (await db.insert(s.hosts).values({ slug: 'neighbours', name: 'Neighbours' }).returning())[0].id;
   await db.insert(s.clanMemberships).values({ clanId: otherClan, accountId: x.stranger.id, kind: 'guest', source: 'roster' });
   await logSplit(x.realSeat.id, x.strangerSeat.id, 'Kimmy');
 

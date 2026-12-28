@@ -55,7 +55,7 @@ const rows = src
             gumroad_sale_id, gumroad_subscription_id, gumroad_product_id,
             gumroad_product_permalink, gumroad_ref,
             trial_ends_at, current_period_end, cancel_at_period_end
-       FROM clans`,
+       FROM hosts`,
   )
   .all();
 
@@ -64,7 +64,7 @@ let paid = 0;
 const skipped = [];
 
 for (const r of rows) {
-  const target = await client.query('SELECT id, slug, plan FROM clans WHERE slug = $1', [r.slug]);
+  const target = await client.query('SELECT id, slug, plan FROM hosts WHERE slug = $1', [r.slug]);
   if (target.rowCount === 0) {
     // Expected for rows that never became a real clan — a reservation that was never paid for, or a
     // shadow row awaiting a subdomain. Listed rather than silently dropped.
@@ -88,7 +88,7 @@ for (const r of rows) {
   if (!APPLY) continue;
 
   await client.query(
-    `UPDATE clans SET
+    `UPDATE hosts SET
        plan = $1, member_cap = $2, contact_email = $3,
        gumroad_sale_id = $4, gumroad_subscription_id = $5, gumroad_product_id = $6,
        gumroad_product_permalink = $7, gumroad_ref = $8,

@@ -13,7 +13,7 @@ import { gameModeEndOrder, modeBonusFor } from '@/lib/gameModes/scores';
 import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, clans, completions, eventParticipants, events, teams, tiles } from '@/db/schema';
+import { clanRoster, hosts, completions, eventParticipants, events, teams, tiles } from '@/db/schema';
 import { GOALS_KIND } from '@/lib/goalBoardRules';
 import { buildEnrolledConfig } from '@/lib/pluginConfigEnrolled';
 import { isEventSeat } from '@/lib/seatKinds';
@@ -146,7 +146,7 @@ export async function liveBoardsForCharacter(
   const running = await clansRunningEvents([...byEvent.keys()]);
   const clanIds = [...new Set([...running.values()].flatMap((s) => [...s]).concat(opts.preferClanId != null ? [opts.preferClanId] : []))];
   // clan-scope: global -- naming the clans that run these boards is the question.
-  const clanRows = await db.select({ id: clans.id, slug: clans.slug, name: clans.name, status: clans.status, kind: clans.kind }).from(clans).where(inArray(clans.id, clanIds));
+  const clanRows = await db.select({ id: hosts.id, slug: hosts.slug, name: hosts.name, status: hosts.status, kind: hosts.kind }).from(hosts).where(inArray(hosts.id, clanIds));
   const clanById = new Map(clanRows.map((c) => [c.id, c]));
   // The clans this character holds a member or guest seat in: each opens every board the clan runs.
   const clanSeatClans = new Set(seats.filter((s) => !isEventSeat(s)).map((s) => s.clanId));

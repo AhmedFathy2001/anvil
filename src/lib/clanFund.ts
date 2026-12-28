@@ -17,7 +17,7 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanFundPledges, clanStaff, clans, userNotices, users } from '@/db/schema';
+import { clanAuditLog, clanFundPledges, clanStaff, hosts, userNotices, users, clans } from '@/db/schema';
 import { checkSaleWithGumroad, checkSubscriptionWithGumroad, nextChargeDue, type GumroadEvent } from '@/lib/gumroad';
 import { newCheckoutRef } from '@/lib/billing';
 import { isFreePlanId } from '@/lib/billingCatalog';
@@ -41,8 +41,9 @@ import {
   type FundTotals,
   type TurnOff,
 } from '@/lib/clanFundRules';
+import { type HostRow, findHost, findHosts, updateHost } from '@/lib/hostRow';
 
-type Clan = typeof clans.$inferSelect;
+type Clan = HostRow;
 type Pledge = typeof clanFundPledges.$inferSelect;
 type Result = { status: number; body: Record<string, unknown> };
 const ok = (body: Record<string, unknown> = {}): Result => ({ status: 200, body: { received: true, ...body } });
@@ -96,16 +97,16 @@ export function membershipPaysPlan(clan: Pick<Clan, 'plan' | 'gumroadSubscriptio
 
 /** The fund's own checkout token, made on first use. Never the plan's `gumroadRef`. */
 export async function ensureFundRef(clanId: number): Promise<string> {
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { fundRef: true } });
+  const row = await findHost(eq(hosts.id, clanId));
   if (row?.fundRef) return row.fundRef;
   const ref = newCheckoutRef();
-  await db.update(clans).set({ fundRef: ref }).where(eq(clans.id, clanId));
+  await updateHost(clanId, { fundRef: ref });
   return ref;
 }
 
 /** Is this a clan fund's token? The plan webhook refuses a sale carrying one. */
 export async function isFundRef(ref: string): Promise<boolean> {
-  const row = await db.query.clans.findFirst({ where: eq(clans.fundRef, ref), columns: { id: true } });
+  const row = await findHost(eq(clans.fundRef, ref));
   return !!row;
 }
 
@@ -157,7 +158,7 @@ function fmtDay(ms: number): string {
  * the grace when a funded clan falls short, drop to free when the grace runs out.
  */
 export async function recomputeFund(clanId: number, now = Date.now()): Promise<{ step: string; totals: FundTotals | null }> {
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId) });
+  const clan = await findHost(eq(hosts.id, clanId));
   if (!clan) return { step: 'none', totals: null };
   const plan = isFundPlan(clan.fundPlan) ? clan.fundPlan : null;
   const pledges = await pledgesFor(clanId);
@@ -173,14 +174,11 @@ export async function recomputeFund(clanId: number, now = Date.now()): Promise<{
     if (closingStep({ until: stampMs(clan.fundClosingAt), pledges, paysPlan: fundPaysPlan(clan), now, funded: totals.funded, shortSince: closingShort }) === 'keep') {
       // The grace clock runs while closing too: started when it falls short, cleared when it is back.
       const want = totals.funded ? null : new Date(closingShort ?? now).toISOString();
-      if ((clan.fundShortSince ?? null) !== want && !(want && clan.fundShortSince)) await db.update(clans).set({ fundShortSince: want }).where(eq(clans.id, clan.id));
+      if ((clan.fundShortSince ?? null) !== want && !(want && clan.fundShortSince)) await updateHost(clan.id, { fundShortSince: want });
       return { step: 'closing', totals };
     }
     const free = PLANS.free;
-    await db
-      .update(clans)
-      .set({ fundPlan: null, fundFunded: false, fundShortSince: null, fundClosingAt: null, ...(fundPaysPlan(clan) ? { plan: free.id, memberCap: free.memberCap } : {}) })
-      .where(eq(clans.id, clan.id));
+    await updateHost(clan.id, { fundPlan: null, fundFunded: false, fundShortSince: null, fundClosingAt: null, ...(fundPaysPlan(clan) ? { plan: free.id, memberCap: free.memberCap } : {}) });
     await audit(clan.id, 'fund_off', { plan, closed: true, total: totals.total });
     return { step: 'closed', totals };
   }
@@ -192,7 +190,7 @@ export async function recomputeFund(clanId: number, now = Date.now()): Promise<{
 
   if (step.kind === 'grant') {
     const was = fundPaysPlan(clan);
-    await db.update(clans).set({ plan: plan, memberCap: tier.memberCap, fundFunded: true, fundShortSince: null }).where(eq(clans.id, clan.id));
+    await updateHost(clan.id, { plan: plan, memberCap: tier.memberCap, fundFunded: true, fundShortSince: null });
     if (!was) {
       await audit(clan.id, 'fund_funded', { plan, total: totals.total, goal: totals.goal });
       for (const u of contacts) {
@@ -206,7 +204,7 @@ export async function recomputeFund(clanId: number, now = Date.now()): Promise<{
     }
   } else if (step.kind === 'short') {
     if (shortSince == null) {
-      await db.update(clans).set({ fundShortSince: new Date(now).toISOString() }).where(eq(clans.id, clan.id));
+      await updateHost(clan.id, { fundShortSince: new Date(now).toISOString() });
       await audit(clan.id, 'fund_short', { plan, total: totals.total, goal: totals.goal });
       for (const u of contacts) {
         await tell(u, clan.id, `short-${new Date(now).toISOString().slice(0, 10)}`, {
@@ -217,7 +215,7 @@ export async function recomputeFund(clanId: number, now = Date.now()): Promise<{
     }
   } else if (step.kind === 'drop') {
     const free = PLANS.free;
-    await db.update(clans).set({ plan: free.id, memberCap: free.memberCap, fundFunded: false, fundShortSince: null }).where(eq(clans.id, clan.id));
+    await updateHost(clan.id, { plan: free.id, memberCap: free.memberCap, fundFunded: false, fundShortSince: null });
     await audit(clan.id, 'fund_dropped', { plan, to: free.id, total: totals.total, goal: totals.goal });
     for (const u of contacts) {
       await tell(u, clan.id, `dropped-${new Date(now).toISOString().slice(0, 10)}`, {
@@ -234,7 +232,7 @@ export async function recomputeFund(clanId: number, now = Date.now()): Promise<{
  * when nothing counts. The caller checked the owner.
  */
 export async function setFundPlan(clanId: number, actorUserId: number, plan: FundPlanId | null): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId) });
+  const clan = await findHost(eq(hosts.id, clanId));
   if (!clan) return { ok: false, error: 'Not found', status: 404 };
   if (clan.kind === 'creator') return { ok: false, error: 'A creator space has no clan fund.', status: 400 };
   const pledges = await pledgesFor(clanId);
@@ -245,18 +243,18 @@ export async function setFundPlan(clanId: number, actorUserId: number, plan: Fun
     const step = turnOffPlan({ pledges, paysPlan: fundPaysPlan(clan), now, funded: fundTotals(clan.fundPlan as FundPlanId, pledges, now).funded, shortSince: clan.fundShortSince ? stampMs(clan.fundShortSince) : null });
     if (step.kind === 'refuse') return { ok: false, error: stillRenewingText(step.renewing), status: 409 };
     if (step.kind === 'close') {
-      await db.update(clans).set({ fundClosingAt: new Date(step.until).toISOString() }).where(eq(clans.id, clanId));
+      await updateHost(clanId, { fundClosingAt: new Date(step.until).toISOString() });
       await audit(clanId, 'fund_closing', { plan: clan.fundPlan, until: new Date(step.until).toISOString() }, actorUserId);
       return { ok: true };
     }
-    await db.update(clans).set({ fundPlan: null, fundShortSince: null, fundClosingAt: null, ...(clan.fundFunded ? { plan: PLANS.free.id, memberCap: PLANS.free.memberCap, fundFunded: false } : {}) }).where(eq(clans.id, clanId));
+    await updateHost(clanId, { fundPlan: null, fundShortSince: null, fundClosingAt: null, ...(clan.fundFunded ? { plan: PLANS.free.id, memberCap: PLANS.free.memberCap, fundFunded: false } : {}) });
     await audit(clanId, 'fund_off', { plan: clan.fundPlan }, actorUserId);
     return { ok: true };
   }
   // A closing fund reopens only for its own plan: the owner changed their mind.
   if (clan.fundClosingAt) {
     if (plan !== clan.fundPlan) return { ok: false, error: 'The fund is closing. Reopen it for the same plan, or wait until it has ended to start another.', status: 409 };
-    await db.update(clans).set({ fundClosingAt: null }).where(eq(clans.id, clanId));
+    await updateHost(clanId, { fundClosingAt: null });
     await audit(clanId, 'fund_reopened', { plan }, actorUserId);
     await recomputeFund(clanId, now);
     return { ok: true };
@@ -269,7 +267,7 @@ export async function setFundPlan(clanId: number, actorUserId: number, plan: Fun
     return { ok: false, error: 'The fund already pays for this plan. It can change once it is collecting again.', status: 409 };
   }
   if (clan.fundPlan === plan) return { ok: true };
-  await db.update(clans).set({ fundPlan: plan, fundShortSince: null }).where(eq(clans.id, clanId));
+  await updateHost(clanId, { fundPlan: plan, fundShortSince: null });
   await audit(clanId, clan.fundPlan ? 'fund_plan_changed' : 'fund_started', { plan, from: clan.fundPlan }, actorUserId);
   await recomputeFund(clanId, now);
   return { ok: true };
@@ -349,7 +347,7 @@ export async function handleFundEvent(ev: GumroadEvent): Promise<Result> {
       }
       // The clan whose FUND token came back (never the plan's ref, never the email). The person, when
       // their ref rode along.
-      const clan = ev.urlParams.ref ? await db.query.clans.findFirst({ where: eq(clans.fundRef, ev.urlParams.ref) }) : undefined;
+      const clan = ev.urlParams.ref ? await findHost(eq(clans.fundRef, ev.urlParams.ref)) : undefined;
       if (!clan) {
         log.warn('clan-fund.no-clan', { sale: ev.saleId, subscription: ev.subscriptionId });
         return ok({ note: 'no matching clan' });
@@ -465,7 +463,7 @@ export async function sweepClanFunds(now = Date.now()): Promise<FundSweepResult>
         await db.update(clanFundPledges).set({ status: 'failed', endedAt: nowIso() }).where(eq(clanFundPledges.id, p.id));
         result.failed += 1;
         if (p.userId != null) {
-          const clan = await db.query.clans.findFirst({ where: eq(clans.id, p.clanId), columns: { name: true } });
+          const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, p.clanId), columns: { name: true } });
           await tell(p.userId, p.clanId, `failed-${p.id}`, {
             title: `Your chip-in to ${clan?.name ?? 'the clan'}'s fund didn't renew`,
             body: 'Gumroad couldn\'t charge your card, so it no longer counts toward the fund. Update the card on Gumroad, or chip in again from the clan\'s fund page.',
@@ -477,7 +475,7 @@ export async function sweepClanFunds(now = Date.now()): Promise<FundSweepResult>
     }
   }
   // clan-scope: global -- every clan with a fund.
-  const funds = await db.select().from(clans).where(isNotNull(clans.fundPlan));
+  const funds = await findHosts(isNotNull(clans.fundPlan));
   for (const clan of funds) {
     await recomputeFund(clan.id, now);
     // A closing fund collects nothing more: no "cover the rest" warning.
@@ -499,6 +497,6 @@ export async function sweepClanFunds(now = Date.now()): Promise<FundSweepResult>
 
 /** Does this clan run a fund? (The site nav's "Fund" link.) */
 export async function clanRunsFund(clanId: number): Promise<boolean> {
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { fundPlan: true } });
+  const row = await findHost(eq(hosts.id, clanId));
   return isFundPlan(row?.fundPlan);
 }

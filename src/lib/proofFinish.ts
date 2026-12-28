@@ -11,7 +11,7 @@ import { and, asc, eq, inArray, isNotNull, lte } from 'drizzle-orm';
 import { after } from 'next/server';
 
 import { db } from '@/db';
-import { clans, eventParticipants, events, proofUploads, submissions, teams, tiles } from '@/db/schema';
+import { hosts, eventParticipants, events, proofUploads, submissions, teams, tiles } from '@/db/schema';
 import { notifySubmission } from '@/lib/discord';
 import { submissionsMode } from '@/lib/notifications';
 import { flushPendingNotifications, queueSubmissionNotification } from '@/lib/notifications';
@@ -76,7 +76,7 @@ export async function stampAndPost(i: StampAndPost): Promise<void> {
           claims: i.claims, rsn: i.rsn, team: i.team.name, event: i.event.name,
           receivedAt: i.receivedAt, submissionId: i.submissionId, sha256: i.upload.sha256,
         }));
-        const tenant = await db.query.clans.findFirst({ where: eq(clans.id, i.clanId), columns: { slug: true, kind: true } });
+        const tenant = await db.query.hosts.findFirst({ where: eq(hosts.id, i.clanId), columns: { slug: true, kind: true } });
         const { url } = await put(clanMediaKey(tenant, `submissions/${crypto.randomUUID()}-stamped.webp`), stamped, 'image/webp');
         // Registered as a stamp, so posting this copy back as a fresh proof reads as foreign.
         await db.insert(proofUploads).values({

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('creator-spaces');
 
@@ -81,9 +82,9 @@ test('a creator space is made with no in-game name: open, public, unlisted, owne
   if (!r.ok) return;
   spaceId = r.clanId;
 
-  const row = (await db.query.clans.findFirst({ where: eq(s.clans.id, spaceId) }))!;
+  const row = (await db.query.hosts.findFirst({ where: eq(s.hosts.id, spaceId) }))!;
   assert.equal(row.kind, 'creator');
-  assert.equal(row.inGameName, null);
+  assert.equal(await db.query.clans.findFirst({ where: eq(s.clans.id, spaceId) }), undefined, 'a space is not a clan');
   assert.equal(row.guestPolicy, 'open');
   assert.equal(row.visibility, 'public');
 
@@ -101,10 +102,10 @@ test('a creator space is made with no in-game name: open, public, unlisted, owne
   const listed = async () =>
     (
       await db
-        .select({ id: s.clans.id })
-        .from(s.clans)
+        .select({ id: s.hosts.id })
+        .from(s.hosts)
         .leftJoin(s.settings, L.showcaseJoinOn())
-        .where(and(L.listedClanWhere(), eq(s.clans.id, spaceId)))
+        .where(and(L.listedClanWhere(), eq(s.hosts.id, spaceId)))
     ).length > 0;
   assert.equal(await listed(), false, 'unlisted by default');
   await showcase(spaceId, 'on');
@@ -131,7 +132,7 @@ test('one creator space per person', async () => {
   assert.equal(await C.ownedCreatorSpaceCount(streamer.userId), 1);
   const again = await C.createCreatorSpace({ slug: 'second-space', name: 'Second', ownerUserId: streamer.userId });
   assert.equal(again.ok, false);
-  assert.equal(await db.query.clans.findFirst({ where: eq(s.clans.slug, 'second-space') }), undefined);
+  assert.equal(await db.query.hosts.findFirst({ where: eq(s.hosts.slug, 'second-space') }), undefined);
 
   // Somebody else may still make theirs.
   const other = await person('Other Host');
@@ -297,10 +298,7 @@ test('a seat won through an OPEN event does not let them into an APPROVAL one', 
 });
 
 test('the owner plays their own events on a guest seat, even while a member of a real clan', async () => {
-  const [realClan] = await db
-    .insert(s.clans)
-    .values({ slug: 'real-clan', name: 'Real Clan', inGameName: 'Real Clan' })
-    .returning();
+  const [realClan] = await addHosts({ slug: 'real-clan', name: 'Real Clan', inGameName: 'Real Clan' });
   await db
     .insert(s.clanMemberships)
     .values({ clanId: realClan.id, accountId: streamer.accountId, kind: 'member', source: 'roster' });
@@ -349,9 +347,9 @@ test('public players: only people on the board of events a stranger may open, on
   assert.deepEqual(listed.players.map((p) => p.rsn), ['Viewer'], 'no invite-only player, no pending sign-up');
 
   // Hidden by the platform: nothing, whatever the space chose.
-  await db.update(s.clans).set({ platformHidden: true }).where(eq(s.clans.id, spaceId));
+  await db.update(s.hosts).set({ platformHidden: true }).where(eq(s.hosts.id, spaceId));
   assert.deepEqual((await H.creatorHomeView(spaceId))!.players, []);
-  await db.update(s.clans).set({ platformHidden: false }).where(eq(s.clans.id, spaceId));
+  await db.update(s.hosts).set({ platformHidden: false }).where(eq(s.hosts.id, spaceId));
   await showcase(spaceId, 'off');
 });
 
@@ -365,7 +363,7 @@ test('an ordinary clan is unchanged: an unvouched stranger on an OPEN event stil
   });
   assert.equal(made.ok, true);
   if (!made.ok) return;
-  const row = (await db.query.clans.findFirst({ where: eq(s.clans.id, made.clanId) }))!;
+  const row = (await db.query.hosts.findFirst({ where: eq(s.hosts.id, made.clanId) }))!;
   assert.equal(row.kind, 'clan', 'clans default to kind=clan');
   const [ev] = await db
     .insert(s.events)
@@ -404,22 +402,22 @@ test('an ordinary clan is unchanged: an unvouched stranger on an OPEN event stil
 
   // A clan with no showcase row is still listed (unchanged default).
   const listedClan = await db
-    .select({ id: s.clans.id })
-    .from(s.clans)
+    .select({ id: s.hosts.id })
+    .from(s.hosts)
     .leftJoin(s.settings, L.showcaseJoinOn())
-    .where(and(L.listedClanWhere(), eq(s.clans.id, made.clanId)));
+    .where(and(L.listedClanWhere(), eq(s.hosts.id, made.clanId)));
   assert.equal(listedClan.length, 1);
 });
 
 test('in-game-clan admin APIs refuse a creator space with a plain 400, and let a clan through', async () => {
   const { refuseCreatorSpace } = await import('../src/lib/creatorGuard.ts');
-  const space = (await db.query.clans.findFirst({ where: eq(s.clans.id, spaceId) }))!;
+  const space = (await db.query.hosts.findFirst({ where: eq(s.hosts.id, spaceId) }))!;
   const refused = refuseCreatorSpace(space);
   assert.ok(refused, 'a creator space is refused');
   assert.equal(refused.status, 400);
   assert.match((await refused.json()).error, /in-game clans/);
 
-  const plain = (await db.query.clans.findFirst({ where: eq(s.clans.slug, 'plain-clan') }))!;
+  const plain = (await db.query.hosts.findFirst({ where: eq(s.hosts.slug, 'plain-clan') }))!;
   assert.equal(refuseCreatorSpace(plain), null, 'an ordinary clan goes through');
   assert.equal(refuseCreatorSpace(null), null, 'no clan resolved: the route answers as it always did');
 });
@@ -427,7 +425,7 @@ test('in-game-clan admin APIs refuse a creator space with a plain 400, and let a
 test('co-hosting: a creator space is refused on either side and offered nothing; two clans are unchanged', async () => {
   const coHost = await import('../src/lib/coHost.ts');
   const { CREATOR_NOT_AVAILABLE } = await import('../src/lib/creatorSpaces.ts');
-  const plain = (await db.query.clans.findFirst({ where: eq(s.clans.slug, 'plain-clan') }))!;
+  const plain = (await db.query.hosts.findFirst({ where: eq(s.hosts.slug, 'plain-clan') }))!;
   const clanEvent = (await db.query.events.findFirst({ where: and(eq(s.events.clanId, plain.id), eq(s.events.name, 'Clan Bingo')) }))!;
   const otherFounder = await person('OtherFounder');
   const other = await C.createClan({ slug: 'other-clan', name: 'Other Clan', inGameName: 'Other Clan', ownerUserId: otherFounder.userId });

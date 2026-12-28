@@ -23,7 +23,7 @@ before(async () => {
   pool = loaded.pool;
   ({ buildActivity } = await import('../src/lib/pluginActivity.ts'));
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'host', name: 'Host' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'host', name: 'Host' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'War', boardSize: 5, startDate: new Date(Date.now() - 86_400_000).toISOString() })

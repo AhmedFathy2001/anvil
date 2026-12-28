@@ -133,26 +133,26 @@ test('the member cap is reported, not enforced by deletion', () => {
 test('a refund suspends, because that is the abuse case rather than the lapse one', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'refunded', name: 'Refunded Clan', plan: 'gold', status: 'active' })
     .returning();
 
-  await db.update(s.clans).set({ plan: 'free', status: 'suspended' }).where(eq(s.clans.id, clan.id));
+  await db.update(s.hosts).set({ plan: 'free', status: 'suspended' }).where(eq(s.hosts.id, clan.id));
 
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.status, 'suspended', 'money taken back is different from money running out');
 });
 
 test('cancelling keeps the tier until the term ends', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'cancelling', name: 'Cancelling Clan', plan: 'silver', status: 'active' })
     .returning();
 
-  await db.update(s.clans).set({ cancelAtPeriodEnd: true }).where(eq(s.clans.id, clan.id));
+  await db.update(s.hosts).set({ cancelAtPeriodEnd: true }).where(eq(s.hosts.id, clan.id));
 
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.plan, 'silver', 'they paid for this term; taking it back early is theft');
   assert.equal(after?.cancelAtPeriodEnd, true);
 });
@@ -160,12 +160,12 @@ test('cancelling keeps the tier until the term ends', async () => {
 test('two clans cannot claim one subscription', async () => {
   const { db, schema: s } = await loadDb();
   await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'first-claim', name: 'First', gumroadSubscriptionId: 'sub-shared' });
 
   await assert.rejects(
     () =>
-      db.insert(s.clans).values({ slug: 'second-claim', name: 'Second', gumroadSubscriptionId: 'sub-shared' }),
+      db.insert(s.hosts).values({ slug: 'second-claim', name: 'Second', gumroadSubscriptionId: 'sub-shared' }),
     // Matched on the SQLSTATE rather than the message: drizzle wraps the driver error, so its own
     // text is "Failed query: ..." and a message regex silently matches nothing useful.
     (err: unknown) => (err as { cause?: { code?: string } }).cause?.code === '23505',
@@ -176,12 +176,12 @@ test('two clans cannot claim one subscription', async () => {
 test('free clans all have a null subscription, which the unique index must allow', async () => {
   const { db, schema: s } = await loadDb();
   // The partial index exists precisely so this is fine — most clans are free.
-  await db.insert(s.clans).values([
+  await db.insert(s.hosts).values([
     { slug: 'free-a', name: 'Free A' },
     { slug: 'free-b', name: 'Free B' },
     { slug: 'free-c', name: 'Free C' },
   ]);
-  const rows = await db.select().from(s.clans);
+  const rows = await db.select().from(s.hosts);
   assert.ok(rows.filter((r) => r.gumroadSubscriptionId == null).length >= 3);
 });
 
@@ -202,44 +202,44 @@ async function postWebhook(fields: Record<string, string>): Promise<Response> {
 test('a replayed sale is applied once, so it cannot re-lift a suspension or restart the trial', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'replayed', name: 'Replayed', status: 'suspended', gumroadRef: 'ref-replay' })
     .returning();
   await db.insert(s.clanAuditLog).values({ clanId: clan.id, eventType: 'billing_refund', newValue: '{}' });
 
   assert.equal((await postWebhook({ sale_id: 'sale-r1', 'url_params[ref]': 'ref-replay' })).status, 200);
-  const first = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const first = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(first?.status, 'active', 'paying again lifts a refund suspension');
 
   // Refunded again, then the original notification is replayed.
-  await db.update(s.clans).set({ status: 'suspended' }).where(eq(s.clans.id, clan.id));
+  await db.update(s.hosts).set({ status: 'suspended' }).where(eq(s.hosts.id, clan.id));
   await db.insert(s.clanAuditLog).values({ clanId: clan.id, eventType: 'billing_refund', newValue: '{}' });
   await postWebhook({ sale_id: 'sale-r1', 'url_params[ref]': 'ref-replay' });
-  const replayed = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const replayed = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(replayed?.status, 'suspended', 'the same sale twice is one sale');
 });
 
 test('a sale is never matched to a clan by its typed-in contact email', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'email-squat', name: 'Squatter', contactEmail: 'victim@example.com' })
     .returning();
   await postWebhook({ sale_id: 'sale-e1', email: 'victim@example.com' });
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.plan, 'free', 'an unverified email is not who paid');
 });
 
 test('a payment does not lift a suspension staff applied', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'staff-suspended', name: 'Staff Suspended', status: 'suspended', gumroadRef: 'ref-staff' })
     .returning();
   await db.insert(s.clanAuditLog).values({ clanId: clan.id, eventType: 'billing_refund', newValue: '{}' });
   await db.insert(s.clanAuditLog).values({ clanId: clan.id, eventType: 'platform_clan_updated', newValue: '{}' });
   await postWebhook({ sale_id: 'sale-s1', 'url_params[ref]': 'ref-staff' });
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.status, 'suspended');
   assert.notEqual(after?.plan, 'free', 'the purchase itself still lands');
 });
@@ -249,11 +249,11 @@ test('a payment does not lift a suspension staff applied', async () => {
 test('a lapsed subscription drops the plan, leaves the clan standing, and keeps the id', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'lapsing', name: 'Lapsing Clan', plan: 'silver', memberCap: 300, status: 'active', gumroadSubscriptionId: 'sub-lapse' })
     .returning();
   assert.equal((await postWebhook({ resource_name: 'subscription_ended', subscription_id: 'sub-lapse' })).status, 200);
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.plan, 'free');
   assert.equal(after?.memberCap, PLANS.free.memberCap);
   assert.equal(after?.status, 'active', 'the site stays up — this is the whole point');
@@ -263,48 +263,48 @@ test('a lapsed subscription drops the plan, leaves the clan standing, and keeps 
 test('a restart after the end gives back the plan that was paid for', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'restarting', name: 'Restarting', plan: 'gold', memberCap: 600, status: 'active', gumroadSubscriptionId: 'sub-restart' })
     .returning();
   await postWebhook({ resource_name: 'subscription_ended', subscription_id: 'sub-restart' });
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) }))?.plan, 'free');
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) }))?.plan, 'free');
 
   assert.equal((await postWebhook({ resource_name: 'subscription_restarted', subscription_id: 'sub-restart', recurrence: 'monthly' })).status, 200);
-  const back = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const back = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(back?.plan, 'gold');
   assert.equal(back?.memberCap, PLANS.gold.memberCap);
   assert.ok(back?.currentPeriodEnd && Date.parse(back.currentPeriodEnd) > Date.now(), 'the next charge is due a month out');
 
   // Replayed once it's been applied: the last billing word is the restart, so nothing to restore.
-  await db.update(s.clans).set({ plan: 'free' }).where(eq(s.clans.id, clan.id));
+  await db.update(s.hosts).set({ plan: 'free' }).where(eq(s.hosts.id, clan.id));
   await postWebhook({ resource_name: 'subscription_restarted', subscription_id: 'sub-restart' });
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) }))?.plan, 'free');
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) }))?.plan, 'free');
 });
 
 test('a restart lifts no suspension and restores nothing after a refund', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'restart-refund', name: 'Restart Refund', plan: 'silver', status: 'active', gumroadSubscriptionId: 'sub-rr' })
     .returning();
   await postWebhook({ resource_name: 'subscription_ended', subscription_id: 'sub-rr' });
   await db.insert(s.clanAuditLog).values({ clanId: clan.id, eventType: 'billing_refund', newValue: '{}' });
   await postWebhook({ resource_name: 'subscription_restarted', subscription_id: 'sub-rr' });
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) }))?.plan, 'free');
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) }))?.plan, 'free');
 
-  await db.update(s.clans).set({ status: 'suspended' }).where(eq(s.clans.id, clan.id));
+  await db.update(s.hosts).set({ status: 'suspended' }).where(eq(s.hosts.id, clan.id));
   await postWebhook({ resource_name: 'subscription_restarted', subscription_id: 'sub-rr' });
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) }))?.status, 'suspended');
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) }))?.status, 'suspended');
 });
 
 test('a restart while cancelling just clears the cancel', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'uncancel', name: 'Uncancel', plan: 'bronze', status: 'active', gumroadSubscriptionId: 'sub-unc', cancelAtPeriodEnd: true })
     .returning();
   await postWebhook({ resource_name: 'subscription_restarted', subscription_id: 'sub-unc' });
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.cancelAtPeriodEnd, false);
   assert.equal(after?.plan, 'bronze');
 });
@@ -312,11 +312,11 @@ test('a restart while cancelling just clears the cancel', async () => {
 test('a renewal records when the next one is due, so a missed one shows as overdue', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'renewing', name: 'Renewing', plan: 'silver', status: 'active', gumroadSubscriptionId: 'sub-renew' })
     .returning();
   await postWebhook({ resource_name: 'sale', is_recurring_charge: 'true', sale_id: 'sale-renew-1', subscription_id: 'sub-renew', recurrence: 'yearly' });
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   const days = (Date.parse(after!.currentPeriodEnd!) - Date.now()) / 86_400_000;
   assert.ok(days > 360 && days < 370, `a yearly charge is due in a year, got ${days}`);
 });
@@ -324,23 +324,23 @@ test('a renewal records when the next one is due, so a missed one shows as overd
 test('a renewal redelivered weeks late is dated from its charge, not from its arrival', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'late-ping', name: 'Late Ping', plan: 'silver', status: 'active', gumroadSubscriptionId: 'sub-late' })
     .returning();
   const charged = new Date(Date.now() - 50 * 86_400_000).toISOString();
   await postWebhook({ resource_name: 'sale', is_recurring_charge: 'true', sale_id: 'sale-late-1', subscription_id: 'sub-late', recurrence: 'monthly', sale_timestamp: charged });
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.ok(Date.parse(after!.currentPeriodEnd!) < Date.now(), 'a month after a charge 50 days ago is already behind us');
 });
 
 test('a sale keeps the email the owner gave Anvil', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'own-email', name: 'Own Email', contactEmail: 'owner@anvil.test', gumroadRef: 'ref-own-email' })
     .returning();
   await postWebhook({ sale_id: 'sale-oe1', 'url_params[ref]': 'ref-own-email', email: 'payer@elsewhere.test' });
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.notEqual(after?.plan, 'free');
   assert.equal(after?.contactEmail, 'owner@anvil.test');
 });
@@ -353,7 +353,7 @@ test('the daily check ends a membership Gumroad stopped running, and a later cha
   const past = new Date(Date.now() - 10 * 86_400_000).toISOString();
   const future = new Date(Date.now() + 10 * 86_400_000).toISOString();
   const [failed, undated, healthy, notDue, comped] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       // lfl's shape: paid once, the next charge failed, no end ever sent.
       { slug: 'sweep-failed', name: 'Failed', plan: 'silver', memberCap: 300, status: 'active', gumroadSubscriptionId: 'sub-failed', currentPeriodEnd: past },
@@ -386,7 +386,7 @@ test('the daily check ends a membership Gumroad stopped running, and a later cha
     assert.deepEqual(result.ended.filter((slug) => slug.startsWith('sweep-')).sort(), ['sweep-failed', 'sweep-undated']);
     assert.ok(!asked.includes('sub-notdue'), 'a clan not due yet is not asked about');
 
-    const get = async (id: number) => db.query.clans.findFirst({ where: eq(s.clans.id, id) });
+    const get = async (id: number) => db.query.hosts.findFirst({ where: eq(s.hosts.id, id) });
     assert.equal((await get(failed.id))?.plan, 'free');
     assert.equal((await get(failed.id))?.status, 'active', 'a lapse never takes the site down');
     assert.equal((await get(undated.id))?.plan, 'free');
@@ -415,12 +415,12 @@ test('without a Gumroad token the daily check asks nobody and ends nothing', asy
 test('a renewal stamped in the future is dated from now, so it cannot hide a lapse', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'future-ping', name: 'Future Ping', plan: 'silver', status: 'active', gumroadSubscriptionId: 'sub-future' })
     .returning();
   const ahead = new Date(Date.now() + 5 * 365 * 86_400_000).toISOString();
   await postWebhook({ resource_name: 'sale', is_recurring_charge: 'true', sale_id: 'sale-future-1', subscription_id: 'sub-future', recurrence: 'monthly', sale_timestamp: ahead });
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   const days = (Date.parse(after!.currentPeriodEnd!) - Date.now()) / 86_400_000;
   assert.ok(days < 32, `due a month out at most, got ${days}`);
 });
@@ -453,14 +453,14 @@ async function withGumroad<T>(subs: Record<string, { status?: string; free_trial
 test("a cancel of a stray membership bought through the clan's checkout leaves the kept one alone", async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'two-carts', name: 'Two Carts', plan: 'silver', memberCap: 300, status: 'active', gumroadRef: 'ref-two', gumroadSubscriptionId: 'sub-kept-silver' })
     .returning();
   // Gumroad echoes the clan's ref on every notification for every membership from that checkout.
   for (const resource_name of ['cancellation', 'subscription_ended', 'refund']) {
     await postWebhook({ resource_name, subscription_id: 'sub-stray-gold', 'url_params[ref]': 'ref-two' });
   }
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.plan, 'silver');
   assert.equal(after?.status, 'active');
   assert.equal(after?.cancelAtPeriodEnd, false);
@@ -470,7 +470,7 @@ test("a cancel of a stray membership bought through the clan's checkout leaves t
 test('a clan that had a membership gets no second free trial: the plan waits for the first charge', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'second-trial', name: 'Second Trial', plan: 'free', memberCap: 50, status: 'active', gumroadRef: 'ref-second', gumroadSubscriptionId: 'sub-old' })
     .returning();
   await db.insert(s.clanAuditLog).values({ clanId: clan.id, eventType: 'billing_ended', newValue: JSON.stringify({ from: 'silver', to: 'free' }) });
@@ -478,13 +478,13 @@ test('a clan that had a membership gets no second free trial: the plan waits for
 
   await withGumroad({ 'sub-new': { free_trial_ends_at: trialEnd } }, async () => {
     await postWebhook({ resource_name: 'sale', sale_id: 'sale-second-1', subscription_id: 'sub-new', 'variants[Tier]': 'Anvil Silver', 'url_params[ref]': 'ref-second' });
-    const held = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+    const held = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
     assert.equal(held?.plan, 'free', 'no plan for a trial the clan already had');
     assert.equal(held?.gumroadSubscriptionId, 'sub-new', 'recorded, so its first charge finds the clan');
     assert.equal(held?.trialEndsAt, trialEnd, "Gumroad's trial end, not a guess");
 
     await postWebhook({ resource_name: 'sale', is_recurring_charge: 'true', sale_id: 'sale-second-2', subscription_id: 'sub-new', 'variants[Tier]': 'Anvil Silver', recurrence: 'monthly' });
-    const paid = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+    const paid = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
     assert.equal(paid?.plan, 'silver', 'the first charge starts it');
   });
 });
@@ -492,7 +492,7 @@ test('a clan that had a membership gets no second free trial: the plan waits for
 test("a clan's first membership gets its trial, and a second tier in the same cart is flagged, not applied", async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'first-trial', name: 'First Trial', status: 'active', gumroadRef: 'ref-first' })
     .returning();
   const trialEnd = new Date(Date.now() + 30 * 86_400_000).toISOString();
@@ -500,7 +500,7 @@ test("a clan's first membership gets its trial, and a second tier in the same ca
     await postWebhook({ resource_name: 'sale', sale_id: 'sale-f1', subscription_id: 'sub-f-silver', 'variants[Tier]': 'Anvil Silver', 'url_params[ref]': 'ref-first' });
     await postWebhook({ resource_name: 'sale', sale_id: 'sale-f2', subscription_id: 'sub-f-gold', 'variants[Tier]': 'Anvil Gold', 'url_params[ref]': 'ref-first' });
   });
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.plan, 'silver');
   assert.equal(after?.gumroadSubscriptionId, 'sub-f-silver');
   const dup = await db.query.clanAuditLog.findFirst({ where: eq(s.clanAuditLog.eventType, 'billing_duplicate') });
@@ -510,13 +510,13 @@ test("a clan's first membership gets its trial, and a second tier in the same ca
 test('a sale Gumroad says has no trial is not shown as one', async () => {
   const { db, schema: s } = await loadDb();
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'no-trial', name: 'No Trial', status: 'active', gumroadRef: 'ref-no-trial' })
     .returning();
   await withGumroad({ 'sub-nt': { free_trial_ends_at: null } }, () =>
     postWebhook({ resource_name: 'sale', sale_id: 'sale-nt', subscription_id: 'sub-nt', 'variants[Tier]': 'Anvil Bronze', recurrence: 'monthly', 'url_params[ref]': 'ref-no-trial' }),
   );
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.plan, 'bronze');
   assert.equal(after?.trialEndsAt, null);
   const days = (Date.parse(after!.currentPeriodEnd!) - Date.now()) / 86_400_000;
@@ -545,7 +545,7 @@ async function withProducts<T>(run: () => Promise<T>): Promise<T> {
 async function creatorSpace(slug: string, values: Record<string, unknown> = {}) {
   const { db, schema: s } = await loadDb();
   const [row] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug, name: slug, kind: 'creator', plan: 'creator_free', status: 'active', gumroadRef: `ref-${slug}`, ...values })
     .returning();
   return row;
@@ -561,7 +561,7 @@ test('a creator product bought through a creator space moves it within the creat
     // A renewal of it, and a renewal naming the tier by its creator name.
     await postWebhook({ resource_name: 'sale', is_recurring_charge: 'true', sale_id: 'sale-cat-2', subscription_id: 'sub-cat-1', product_id: 'prod-cr-silver', recurrence: 'monthly' });
   });
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, space.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, space.id) });
   assert.equal(after?.plan, 'creator_silver');
   assert.equal(after?.memberCap, 300);
   assert.equal(after?.gumroadSubscriptionId, 'sub-cat-1');
@@ -570,7 +570,7 @@ test('a creator product bought through a creator space moves it within the creat
 test('a clan product bought for a creator space is refused and logged, and the other way round', async () => {
   const { db, schema: s } = await loadDb();
   const space = await creatorSpace('cat-wrong-space');
-  const [clan] = await db.insert(s.clans).values({ slug: 'cat-wrong-clan', name: 'Wrong Clan', status: 'active', gumroadRef: 'ref-cat-wrong-clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'cat-wrong-clan', name: 'Wrong Clan', status: 'active', gumroadRef: 'ref-cat-wrong-clan' }).returning();
   await withProducts(async () => {
     // A clan Gold link with the space's ref pasted on, by product id and by tier name alone.
     const r1 = await postWebhook({ resource_name: 'sale', sale_id: 'sale-wrong-1', subscription_id: 'sub-wrong-1', product_id: 'prod-clan-gold', 'url_params[ref]': 'ref-cat-wrong-space' });
@@ -582,10 +582,10 @@ test('a clan product bought for a creator space is refused and logged, and the o
     await postWebhook({ resource_name: 'sale', sale_id: 'sale-wrong-4', subscription_id: 'sub-wrong-4', product_id: 'prod-cr-gold', 'url_params[ref]': 'ref-cat-wrong-clan' });
     await postWebhook({ resource_name: 'sale', sale_id: 'sale-wrong-5', subscription_id: 'sub-wrong-5', 'variants[Tier]': 'Anvil Creator Gold', 'url_params[ref]': 'ref-cat-wrong-clan' });
   });
-  const s1 = await db.query.clans.findFirst({ where: eq(s.clans.id, space.id) });
+  const s1 = await db.query.hosts.findFirst({ where: eq(s.hosts.id, space.id) });
   assert.equal(s1?.plan, 'creator_free');
   assert.equal(s1?.gumroadSubscriptionId, null, 'nothing recorded from a refused sale');
-  const c1 = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const c1 = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(c1?.plan, 'free');
   const logged = (await db.select().from(s.clanAuditLog).where(eq(s.clanAuditLog.eventType, 'billing_wrong_catalog')))
     .map((r) => [r.clanId, JSON.parse(r.newValue!).catalog]);
@@ -598,16 +598,16 @@ test('a clan product bought for a creator space is refused and logged, and the o
   ]);
   // The clan storefront's old leniency is kept: a clan sale naming nothing still lands (entry tier).
   await postWebhook({ resource_name: 'sale', sale_id: 'sale-wrong-6', subscription_id: 'sub-wrong-6', 'url_params[ref]': 'ref-cat-wrong-clan' });
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) }))?.plan, 'bronze');
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) }))?.plan, 'bronze');
 });
 
 test('a creator space lapses, refunds and restarts within its own catalogue', async () => {
   const { db, schema: s } = await loadDb();
   const lapsing = await creatorSpace('cat-lapse', { plan: 'creator_gold', memberCap: 600, gumroadSubscriptionId: 'sub-cat-lapse' });
   await postWebhook({ resource_name: 'cancellation', subscription_id: 'sub-cat-lapse' });
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, lapsing.id) }))?.plan, 'creator_gold', 'kept until the term ends');
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, lapsing.id) }))?.plan, 'creator_gold', 'kept until the term ends');
   await postWebhook({ resource_name: 'subscription_ended', subscription_id: 'sub-cat-lapse' });
-  const ended = await db.query.clans.findFirst({ where: eq(s.clans.id, lapsing.id) });
+  const ended = await db.query.hosts.findFirst({ where: eq(s.hosts.id, lapsing.id) });
   assert.equal(ended?.plan, 'creator_free', "dropped to the creator catalogue's free");
   assert.equal(ended?.memberCap, 50);
   assert.equal(ended?.status, 'active', 'data kept, site up');
@@ -616,17 +616,17 @@ test('a creator space lapses, refunds and restarts within its own catalogue', as
   await withGumroad({ 'sub-cat-lapse': { status: 'alive' } }, () =>
     withProducts(() => postWebhook({ resource_name: 'subscription_restarted', subscription_id: 'sub-cat-lapse', product_id: 'prod-cr-gold' })),
   );
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, lapsing.id) }))?.plan, 'creator_gold', 'restored from billing_ended');
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, lapsing.id) }))?.plan, 'creator_gold', 'restored from billing_ended');
 
   // An end recorded before the split (a clan id) restores the creator tier it meant.
   const old = await creatorSpace('cat-old-end', { gumroadSubscriptionId: 'sub-cat-old' });
   await db.insert(s.clanAuditLog).values({ clanId: old.id, eventType: 'billing_ended', newValue: JSON.stringify({ from: 'silver', to: 'free' }) });
   await withGumroad({ 'sub-cat-old': { status: 'alive' } }, () => postWebhook({ resource_name: 'subscription_restarted', subscription_id: 'sub-cat-old' }));
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, old.id) }))?.plan, 'creator_silver');
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, old.id) }))?.plan, 'creator_silver');
 
   const refunded = await creatorSpace('cat-refund', { plan: 'creator_silver', gumroadSubscriptionId: 'sub-cat-refund' });
   await postWebhook({ resource_name: 'refund', subscription_id: 'sub-cat-refund', sale_id: 'sale-cat-refund' });
-  const r = await db.query.clans.findFirst({ where: eq(s.clans.id, refunded.id) });
+  const r = await db.query.hosts.findFirst({ where: eq(s.hosts.id, refunded.id) });
   assert.equal(r?.plan, 'creator_free');
   assert.equal(r?.status, 'suspended', 'a refund suspends, as for a clan');
 });
@@ -641,5 +641,5 @@ test('the daily lapse check drops a creator space to creator free', async () => 
   const result = await withGumroad({ 'sub-cat-sweep': { status: 'cancelled' } }, () => sweepLapsedBilling());
   assert.ok(result.ended.includes('cat-sweep'));
   assert.ok(!result.ended.includes('cat-sweep-free'));
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, space.id) }))?.plan, 'creator_free');
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, space.id) }))?.plan, 'creator_free');
 });

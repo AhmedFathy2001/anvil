@@ -79,10 +79,10 @@ test('a plan sale with no matching ref is kept once, and the webhook answers as 
 
 test('a creator product through a clan checkout is ignored by the clan and kept with that clan', async () => {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'cart-clan', name: 'Cart clan', gumroadRef: 'cart-ref' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'cart-clan', name: 'Cart clan', gumroadRef: 'cart-ref' }).returning();
   const res = await post({ sale_id: 'cc-1', subscription_id: 'cc-sub', product_id: 'prod-creator-silver', 'url_params[ref]': 'cart-ref', product_name: 'Anvil Creator Silver' });
   assert.deepEqual(await res.json(), { received: true, note: 'product is for another kind of space' });
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.plan, 'free', 'the clan is untouched');
   const [row] = await rowsForSale('cc-1');
   assert.equal(row.kind, 'creator');
@@ -96,15 +96,15 @@ test('attaching checks the kind, applies the sale, and renewals then find the sp
   const { attachToSpace } = await import('../src/lib/unmatchedPurchaseActions.ts');
   const staff = await makeStaff();
   const [row] = await rowsForSale('cc-1');
-  const clan = await db.query.clans.findFirst({ where: eq(s.clans.slug, 'cart-clan') });
-  const [space] = await db.insert(s.clans).values({ slug: 'cart-creator', name: 'Cart creator', kind: 'creator', plan: 'creator_free' }).returning();
+  const clan = await db.query.hosts.findFirst({ where: eq(s.hosts.slug, 'cart-clan') });
+  const [space] = await db.insert(s.hosts).values({ slug: 'cart-creator', name: 'Cart creator', kind: 'creator', plan: 'creator_free' }).returning();
 
   const wrong = await attachToSpace({ id: row.id, clanId: clan!.id, confirmReplace: false, note: null, actorUserId: staff.id, actorRole: 'root' });
   assert.equal(wrong.ok, false);
 
   const ok = await attachToSpace({ id: row.id, clanId: space.id, confirmReplace: false, note: 'same cart as their clan Silver', actorUserId: staff.id, actorRole: 'root' });
   assert.deepEqual(ok, { ok: true, plan: 'creator_silver', note: null });
-  const got = await db.query.clans.findFirst({ where: eq(s.clans.id, space.id) });
+  const got = await db.query.hosts.findFirst({ where: eq(s.hosts.id, space.id) });
   assert.equal(got?.plan, 'creator_silver');
   assert.equal(got?.gumroadSubscriptionId, 'cc-sub');
   assert.equal(got?.gumroadSaleId, 'cc-1');
@@ -122,7 +122,7 @@ test('attaching checks the kind, applies the sale, and renewals then find the sp
   // The next renewal comes with the (clan's) ref, but is matched by the subscription the space now holds.
   const renew = await post({ sale_id: 'cc-2', subscription_id: 'cc-sub', product_id: 'prod-creator-silver', is_recurring_charge: 'true', 'url_params[ref]': 'cart-ref' });
   assert.deepEqual(await renew.json(), { received: true });
-  const renewed = await db.query.clans.findFirst({ where: eq(s.clans.id, space.id) });
+  const renewed = await db.query.hosts.findFirst({ where: eq(s.hosts.id, space.id) });
   assert.equal(renewed?.gumroadSaleId, 'cc-2');
   assert.equal((await rowsForSale('cc-2')).length, 0, 'a matched renewal is not an unmatched purchase');
 });
@@ -133,14 +133,14 @@ test('a space already paying is only replaced when staff confirm', async () => {
   const staff = await makeStaff();
   await post({ sale_id: 'rp-1', subscription_id: 'rp-sub', product_id: 'prod-silver', 'variants[Tier]': 'Silver' });
   const [row] = await rowsForSale('rp-1');
-  const [paying] = await db.insert(s.clans).values({ slug: 'paying', name: 'Paying', plan: 'gold', gumroadSubscriptionId: 'old-sub' }).returning();
+  const [paying] = await db.insert(s.hosts).values({ slug: 'paying', name: 'Paying', plan: 'gold', gumroadSubscriptionId: 'old-sub' }).returning();
   const asked = await attachToSpace({ id: row.id, clanId: paying.id, confirmReplace: false, note: null, actorUserId: staff.id, actorRole: 'root' });
   assert.equal(asked.ok, false);
   assert.equal(!asked.ok && asked.needsConfirm, true);
-  assert.equal((await db.query.clans.findFirst({ where: eq(s.clans.id, paying.id) }))?.plan, 'gold', 'nothing changed yet');
+  assert.equal((await db.query.hosts.findFirst({ where: eq(s.hosts.id, paying.id) }))?.plan, 'gold', 'nothing changed yet');
   const done = await attachToSpace({ id: row.id, clanId: paying.id, confirmReplace: true, note: null, actorUserId: staff.id, actorRole: 'root' });
   assert.equal(done.ok, true);
-  const got = await db.query.clans.findFirst({ where: eq(s.clans.id, paying.id) });
+  const got = await db.query.hosts.findFirst({ where: eq(s.hosts.id, paying.id) });
   assert.equal(got?.plan, 'silver');
   assert.equal(got?.gumroadSubscriptionId, 'rp-sub');
 });

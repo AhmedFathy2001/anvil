@@ -12,7 +12,7 @@ import { raceTileHiddenFromOthers } from '@/lib/raceHideAheadDb';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clanStaff, clans, completions, eventEditors, eventParticipants, events, moments, teams, tiles, users } from '@/db/schema';
+import { accounts, clanMemberships, clanStaff, hosts, completions, eventEditors, eventParticipants, events, moments, teams, tiles, users } from '@/db/schema';
 import { atLeast } from '@/lib/clanRoles';
 import { teamChatStaffListeners } from '@/lib/staffSight';
 import { normalizeRsn } from '@/lib/auth';
@@ -187,7 +187,7 @@ export async function boardHidden(eventId: number, now: number = Date.now()): Pr
 function clanSlug(clanId: number): Promise<string | null> {
   return ttlMemo(
     `panel-rows-clan-slug:${clanId}`,
-    async () => (await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { slug: true } }))?.slug ?? null,
+    async () => (await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { slug: true } }))?.slug ?? null,
     5 * 60_000,
   );
 }

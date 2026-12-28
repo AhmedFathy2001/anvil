@@ -42,7 +42,7 @@ before(async () => {
   C = await import('../src/lib/coffer.ts');
   ({ settleWeeklyPrizes: settle } = await import('../src/lib/weeklyPrizeSettle.ts'));
   ({ setSetting } = await import('../src/lib/settings.ts'));
-  const [clan] = await db.insert(s.clans).values({ slug: 'signups', name: 'Signups' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'signups', name: 'Signups' }).returning();
   clanId = clan.id;
   for (const rsn of ['Alpha', 'Bravo']) {
     const [u] = await db.insert(s.users).values({ displayName: rsn }).returning();

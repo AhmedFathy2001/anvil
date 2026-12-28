@@ -730,7 +730,7 @@ let failed = false;
 try {
   await client.query('BEGIN');
 
-  const { rows: existing } = await client.query('SELECT id, name FROM clans WHERE slug = $1', [SLUG]);
+  const { rows: existing } = await client.query('SELECT id, name FROM hosts WHERE slug = $1', [SLUG]);
   let clanId;
   if (existing.length) {
     clanId = existing[0].id;
@@ -747,7 +747,7 @@ try {
       : null;
     const inGameName = (ingameRow?.value ?? '').trim() || null;
     const { rows } = await client.query(
-      `INSERT INTO clans (slug, name, in_game_name, ingame_name_verified_at)
+      `INSERT INTO hosts (slug, name, in_game_name, ingame_name_verified_at)
        VALUES ($1, $2, $3, $4) RETURNING id`,
       [SLUG, NAME || SLUG, inGameName, inGameName ? new Date().toISOString() : null],
     );

@@ -35,7 +35,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   P = await import('../src/lib/tileProofs.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'c', name: 'C' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'c', name: 'C' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Bingo', boardSize: 5, tilesRevealed: 1, startDate: new Date(Date.now() - 864e5).toISOString() })

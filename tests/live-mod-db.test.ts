@@ -97,7 +97,7 @@ before(async () => {
   spaceMod = await person();
   viewer = await person();
   other = await person();
-  const [space] = await db.insert(s.clans).values({ slug: 'modspace', name: 'Mod space', kind: 'creator', plan: 'creator_free' }).returning();
+  const [space] = await db.insert(s.hosts).values({ slug: 'modspace', name: 'Mod space', kind: 'creator', plan: 'creator_free' }).returning();
   await db.insert(s.clanStaff).values([
     { clanId: space.id, userId: streamer.userId, role: 'owner' },
     { clanId: space.id, userId: spaceMod.userId, role: 'moderator' },

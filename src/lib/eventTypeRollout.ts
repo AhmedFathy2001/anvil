@@ -7,7 +7,7 @@
 import { inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans } from '@/db/schema';
+import { clanAuditLog, hosts } from '@/db/schema';
 import { getClanFeatures } from '@/lib/clanFeatures';
 import { FORMAT_CARDS, type FormatCard, type FormatKey } from '@/lib/formatCatalog';
 import { EVENT_MODES, type EventMode } from '@/lib/eventModes';
@@ -96,7 +96,7 @@ export async function rolloutClans(map: RolloutMap): Promise<{ id: number; name:
   const ids = [...new Set(Object.values(map).flatMap((r) => r?.clans ?? []))];
   if (ids.length === 0) return [];
   // clan-scope: global -- platform staff naming the clans a type is open to.
-  return db.select({ id: clans.id, name: clans.name, slug: clans.slug }).from(clans).where(inArray(clans.id, ids));
+  return db.select({ id: hosts.id, name: hosts.name, slug: hosts.slug }).from(hosts).where(inArray(hosts.id, ids));
 }
 
 /** Tests: forget the cached map. */

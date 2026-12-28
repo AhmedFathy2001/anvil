@@ -27,7 +27,7 @@ const realFetch = globalThis.fetch;
 
 let n = 0;
 async function clanWithWeekly(opts: { startedHoursAgo?: number; endsInHours?: number } = {}) {
-  const [clan] = await db.insert(s.clans).values({ slug: `weekly-daily-${n++}`, name: 'Daily Test' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: `weekly-daily-${n++}`, name: 'Daily Test' }).returning();
   await setSetting(clan.id, 'discord_webhook_url', `https://discord.com/api/webhooks/1${clan.id}/token`);
   const [comp] = await db
     .insert(s.weeklyCompetitions)

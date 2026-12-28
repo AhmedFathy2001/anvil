@@ -5,7 +5,7 @@ import type { Metadata } from 'next';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { apexClan } from '@/lib/apexProfiles';
 import { isApexHost } from '@/lib/clanContext';
 import { clanBasePath } from '@/lib/clanScopedPaths'; // compared entities are in-game clans
@@ -53,7 +53,7 @@ async function resolveClan(slug: string | null): Promise<ClanRow | null> {
   if (!listed) return null;
   // clan-scope: global -- reading the logo of a clan apexClan has just resolved by slug; there is no
   // other clan to scope it to.
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, listed.id), columns: { logoUrl: true } });
+  const row = await db.query.hosts.findFirst({ where: eq(hosts.id, listed.id), columns: { logoUrl: true } });
   return { id: listed.id, slug: listed.slug, name: listed.name, logoUrl: row?.logoUrl ?? null };
 }
 

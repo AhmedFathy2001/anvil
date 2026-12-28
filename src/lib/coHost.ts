@@ -16,7 +16,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { db } from '@/db';
-import { clanStaff, clans, eventCohosts, eventParticipants, events, teams, teamStaff, userNotices } from '@/db/schema';
+import { clanStaff, hosts, eventCohosts, eventParticipants, events, teams, teamStaff, userNotices } from '@/db/schema';
 import { atLeast } from '@/lib/clanRoles';
 import { clanPathOf } from '@/lib/clanScopedPaths';
 import { cohostBoardEventIds, grantedCohostedEventIds } from '@/lib/eventEditors';
@@ -70,7 +70,7 @@ export interface CohostRow {
   boardAccess: Record<string, unknown>;
 }
 
-const hostClan = alias(clans, 'host_clan');
+const hostClan = alias(hosts, 'host_clan');
 
 /** The columns every co-host read returns — one shape, so the two callers cannot drift. */
 const COHOST_COLUMNS = {
@@ -79,10 +79,10 @@ const COHOST_COLUMNS = {
   clanId: eventCohosts.clanId,
   status: eventCohosts.status,
   teamId: eventCohosts.teamId,
-  clanName: clans.name,
-  clanSlug: clans.slug,
-  clanKind: clans.kind,
-  clanLogoUrl: clans.logoUrl,
+  clanName: hosts.name,
+  clanSlug: hosts.slug,
+  clanKind: hosts.kind,
+  clanLogoUrl: hosts.logoUrl,
   eventName: events.name,
   hostClanId: events.clanId,
   hostClanName: hostClan.name,
@@ -102,14 +102,14 @@ const COHOST_COLUMNS = {
 export async function coHostKindRefusal(eventId: number, clanId: number): Promise<string | null> {
   const [host, guest] = await Promise.all([
     db
-      .select({ kind: clans.kind })
+      .select({ kind: hosts.kind })
       .from(events)
-      .innerJoin(clans, eq(clans.id, events.clanId))
+      .innerJoin(hosts, eq(hosts.id, events.clanId))
       // clan-scope: global -- reads only the host's kind for an event id the caller already scoped.
       .where(eq(events.id, eventId))
       .then((r) => r[0]),
     // clan-scope: global -- the invited clan is another clan by definition; only its kind is read.
-    db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true } }),
+    db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true } }),
   ]);
   // Nor a friends host (lib/friendEventRules): its boards are private to the people it invited.
   return clanKindOf(host?.kind) !== 'clan' || clanKindOf(guest?.kind) !== 'clan' ? CREATOR_NOT_AVAILABLE : null;
@@ -121,9 +121,9 @@ export const COHOST_INVITE_NOTICE_KIND = 'cohost-invite';
 /** Tell the invited clan's owner and admins in their bell: they are the ones who can answer. */
 async function tellInvitedStaff(inviteId: number, eventId: number, clanId: number): Promise<void> {
   const [ev] = await db
-    .select({ event: events.name, host: clans.name })
+    .select({ event: events.name, host: hosts.name })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     // clan-scope: global -- names the event and its host for the clan being invited to it.
     .where(eq(events.id, eventId));
   const staff = await db
@@ -211,13 +211,13 @@ export async function pendingCoHostInvites(clanId: number): Promise<CohostRow[]>
     .select(COHOST_COLUMNS)
     .from(eventCohosts)
     .innerJoin(events, eq(events.id, eventCohosts.eventId))
-    .innerJoin(clans, eq(clans.id, eventCohosts.clanId))
+    .innerJoin(hosts, eq(hosts.id, eventCohosts.clanId))
     .innerJoin(hostClan, eq(hostClan.id, events.clanId))
     .where(
       and(
         eq(eventCohosts.clanId, clanId),
         eq(eventCohosts.status, 'pending'),
-        eq(clans.kind, 'clan'),
+        eq(hosts.kind, 'clan'),
         eq(hostClan.kind, 'clan'),
       ),
     );
@@ -229,7 +229,7 @@ export async function cohostsForEvent(eventId: number): Promise<CohostRow[]> {
     .select(COHOST_COLUMNS)
     .from(eventCohosts)
     .innerJoin(events, eq(events.id, eventCohosts.eventId))
-    .innerJoin(clans, eq(clans.id, eventCohosts.clanId))
+    .innerJoin(hosts, eq(hosts.id, eventCohosts.clanId))
     .innerJoin(hostClan, eq(hostClan.id, events.clanId))
     .where(eq(eventCohosts.eventId, eventId));
 }
@@ -291,7 +291,7 @@ export async function clansRunningEvents(eventIds: number[]): Promise<Map<number
  * provisionCoHostTeam (new team) and adoptTeamAsCoHost (existing team).
  */
 async function grantTeamStaffToClan(teamId: number, clanId: number, byUserId: number | null): Promise<void> {
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { name: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { name: true } });
   const clanStaffRows = await db
     .select({ userId: clanStaff.userId, role: clanStaff.role })
     .from(clanStaff)
@@ -319,7 +319,7 @@ async function grantTeamStaffToClan(teamId: number, clanId: number, byUserId: nu
  * it. Idempotent: one team per (event, clan), and a staff seat only where one isn't already held.
  */
 export async function provisionCoHostTeam(eventId: number, clanId: number, byUserId: number | null): Promise<number> {
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { name: true, slug: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { name: true, slug: true } });
   if (!clan) throw new Error('No such clan');
 
   // Reuse a team already tagged to this clan on this event (a re-run, or a hand-made one).
@@ -367,7 +367,7 @@ export async function adoptTeamAsCoHost(
   if (!team || team.eventId !== eventId) return { ok: false, error: 'That team is not on this event' };
   if (team.clanId != null && team.clanId !== coHostClanId) return { ok: false, error: 'That team already belongs to another clan' };
 
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, coHostClanId), columns: { id: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, coHostClanId), columns: { id: true } });
   if (!clan) return { ok: false, error: 'No such clan' };
 
   // Another team already standing in for this clan would collide on teams_event_clan_unique.
@@ -581,13 +581,13 @@ export async function coHostedBoardsForClan(clanId: number, now: Date = new Date
     .from(eventCohosts)
     .innerJoin(events, eq(events.id, eventCohosts.eventId))
     .innerJoin(hostClan, eq(hostClan.id, events.clanId))
-    .innerJoin(clans, eq(clans.id, eventCohosts.clanId))
+    .innerJoin(hosts, eq(hosts.id, eventCohosts.clanId))
     // No creator space on either side (coHostKindRefusal): a creator's admin lists no co-hosted boards.
     .where(
       and(
         eq(eventCohosts.clanId, clanId),
         eq(eventCohosts.status, 'accepted'),
-        eq(clans.kind, 'clan'),
+        eq(hosts.kind, 'clan'),
         eq(hostClan.kind, 'clan'),
       ),
     );

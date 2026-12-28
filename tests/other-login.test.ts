@@ -21,6 +21,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
 import { clanHeaders } from './helpers/clanHeader.ts';
 
@@ -119,9 +120,9 @@ before(async () => {
     }
     return { skills } as never;
   };
-  const [clan] = await db.insert(s.clans).values({ slug: 'afk', name: 'The AFK Spot', inGameName: 'AFK' }).returning();
+  const [clan] = await addHosts({ slug: 'afk', name: 'The AFK Spot', inGameName: 'AFK' });
   clanId = clan.id;
-  const [other] = await db.insert(s.clans).values({ slug: 'elsewhere', name: 'Elsewhere', inGameName: 'ELSE' }).returning();
+  const [other] = await addHosts({ slug: 'elsewhere', name: 'Elsewhere', inGameName: 'ELSE' });
   otherClanId = other.id;
 
   owner = await login('Owner Olive');

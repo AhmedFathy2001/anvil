@@ -58,7 +58,7 @@ test('the party pool: stored, found by name, newest fresh read wins, disagreemen
   assert.deepEqual(v.read?.i, SWAP);
 
   // Bob counts only when he is on the same team as Ann on a board being credited.
-  const [clan] = await db.insert(s.clans).values({ slug: 'toa-clan', name: 'ToA clan', status: 'active' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'toa-clan', name: 'ToA clan', status: 'active' }).returning();
   const [event] = await db.insert(s.events).values({ clanId: clan.id, name: 'ToA bingo', boardSize: 3 }).returning();
   const [t1] = await db.insert(s.teams).values({ eventId: event.id, name: 'One', color: '#fff' }).returning();
   const [t2] = await db.insert(s.teams).values({ eventId: event.id, name: 'Two', color: '#000' }).returning();

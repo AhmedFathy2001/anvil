@@ -25,7 +25,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanRoster, clans, clanStaff, users } from '@/db/schema';
+import { clanAuditLog, clanRoster, hosts, clanStaff, users, clans } from '@/db/schema';
 import { rosterClanSeat } from '@/lib/seatScope';
 import { releaseRosterMemberships } from '@/lib/homeClan';
 import { parseStamp } from '@/lib/dbTime';
@@ -33,6 +33,7 @@ import { getBotTokenOnly } from '@/lib/discord-roles';
 import { ANVIL_LOGO_URL, EMBED_COLOR, POWERED_BY } from '@/lib/discordEmbeds';
 import { isOwnerTierRank } from '@/lib/ingameRanks';
 import { sendDm } from '@/lib/onboardingNudge';
+import { findHost, updateHost } from '@/lib/hostRow';
 
 export { isOwnerTierRank };
 
@@ -44,7 +45,7 @@ export interface VerificationState {
 }
 
 export async function verificationOf(clanId: number): Promise<VerificationState> {
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clanId) });
+  const row = await findHost(eq(hosts.id, clanId));
   return {
     inGameName: row?.inGameName ?? null,
     verified: row?.ingameNameVerifiedAt != null,
@@ -107,13 +108,11 @@ export async function claimFromRoster(opts: {
 
   // Somebody else got there first. Refused rather than merged: two clans cannot both be the same
   // in-game clan, and picking one automatically would be picking a side in a dispute.
-  const taken = await db.query.clans.findFirst({
-    where: and(
+  const taken = await findHost(and(
       sql`lower(${clans.inGameName}) = ${name.toLowerCase()}`,
       isNotNull(clans.ingameNameVerifiedAt),
-      ne(clans.id, opts.clanId),
-    ),
-  });
+      ne(hosts.id, opts.clanId),
+    ));
   if (taken) {
     // OWNER TIER OUTRANKS A LOWER-RANK CLAIM. Any rank verifies (see below), which means a recruit
     // could stand up a site under their clan's name before the clan's leaders arrived, and first-claim-
@@ -181,10 +180,7 @@ export async function claimFromRoster(opts: {
   // wins and the old holder's name is released, logged on both clans. 0082 keeps one holder per name
   // (a roster sync gates on it), so the release must land before the write below. Its seats are left
   // alone: an unverified clan cannot sync a roster, so there are none of its making to undo.
-  const heldUnverified = await db.query.clans.findFirst({
-    where: and(sql`lower(trim(${clans.inGameName})) = ${name.toLowerCase()}`, ne(clans.id, opts.clanId)),
-    columns: { id: true, slug: true },
-  });
+  const heldUnverified = await findHost(and(sql`lower(trim(${clans.inGameName})) = ${name.toLowerCase()}`, ne(hosts.id, opts.clanId)));
   if (heldUnverified) {
     if (!(await pastNameGrace(heldUnverified.id))) {
       await db
@@ -227,14 +223,11 @@ async function recordVerified(
   accountId: number | null,
   takenFromSlug: string | null,
 ): Promise<ClaimResult> {
-  await db
-    .update(clans)
-    .set({
+  await updateHost(clanId, {
       inGameName: name,
       ingameNameVerifiedAt: new Date().toISOString(),
       ingameNameClaimedByAccountId: accountId,
-    })
-    .where(eq(clans.id, clanId));
+    });
 
   const ownerTier = isOwnerTierRank(rank);
   await db
@@ -508,23 +501,18 @@ export async function verifyManually(
   const name = inGameName.trim();
   if (!name) return { ok: false, error: 'Give the in-game clan name' };
 
-  const taken = await db.query.clans.findFirst({
-    where: and(
+  const taken = await findHost(and(
       sql`lower(${clans.inGameName}) = ${name.toLowerCase()}`,
       isNotNull(clans.ingameNameVerifiedAt),
-      ne(clans.id, clanId),
-    ),
-  });
+      ne(hosts.id, clanId),
+    ));
   if (taken) return { ok: false, error: `"${name}" is already verified for ${taken.slug}` };
 
   // ONE TRANSACTION, not a best-effort audit write: the staff row is what protects this verification
   // from an owner-tier takeover (holderVerification). A lost row would leave an older lower-rank row
   // as the latest record, so the name and its protection land together or not at all.
   await db.transaction(async (tx) => {
-    await tx
-      .update(clans)
-      .set({ inGameName: name, ingameNameVerifiedAt: new Date().toISOString() })
-      .where(eq(clans.id, clanId));
+    await updateHost(clanId, { inGameName: name, ingameNameVerifiedAt: new Date().toISOString() }, tx);
     await tx.insert(clanAuditLog).values({
       clanId,
       eventType: 'ingame_name_verified',
@@ -551,7 +539,7 @@ export async function giveDisputedName(
   const name = inGameName.trim();
   if (!name || fromClanId === toClanId) return { ok: false, error: 'Pick the clan the name should go to.' };
   // clan-scope: global -- platform staff settling a name between two named clans.
-  const rows = await db.select({ id: clans.id, kind: clans.kind, inGameName: clans.inGameName }).from(clans).where(inArray(clans.id, [fromClanId, toClanId]));
+  const rows = await db.select({ id: hosts.id, kind: hosts.kind, inGameName: clans.inGameName }).from(hosts).leftJoin(clans, eq(clans.id, hosts.id)).where(inArray(hosts.id, [fromClanId, toClanId]));
   const from = rows.find((r) => r.id === fromClanId);
   const to = rows.find((r) => r.id === toClanId);
   if (!to || to.kind !== 'clan') return { ok: false, error: 'Only an in-game clan can hold a name.' };

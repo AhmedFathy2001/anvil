@@ -21,7 +21,7 @@ import { scopedCache } from '@/lib/requestScope';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanStaff, clans, ownerTrials } from '@/db/schema';
+import { clanAuditLog, clanStaff, hosts, ownerTrials } from '@/db/schema';
 import {
   autoTrialDays,
   autoTrialDecision,
@@ -296,7 +296,7 @@ export async function repeatNameClans(rows: { id: number; kind: string | null; i
  */
 export async function membershipHeld(clanId: number, now = Date.now()): Promise<boolean> {
   // clan-scope: explicit -- the caller's own clan id.
-  const [r] = await db.select({ sub: clans.gumroadSubscriptionId, trialEndsAt: clans.trialEndsAt }).from(clans).where(eq(clans.id, clanId)).limit(1);
+  const [r] = await db.select({ sub: hosts.gumroadSubscriptionId, trialEndsAt: hosts.trialEndsAt }).from(hosts).where(eq(hosts.id, clanId)).limit(1);
   const ends = r?.trialEndsAt ? Date.parse(r.trialEndsAt) : NaN;
   return !!r?.sub && ends > now;
 }

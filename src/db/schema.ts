@@ -25,23 +25,6 @@ import type { PostSelection } from '../lib/guideSelection';
 import { sql } from 'drizzle-orm';
 
 /**
- * Whoever runs a board: a clan, a creator space, one character (its goals boards) or a Supporter (events
- * with friends). A board belongs to a HOST, so none of the others has to pass for a clan.
- *
- * Shares its id with the `clans` row, made and removed with it by a trigger (drizzle/0406), so insert
- * and delete `clans`, never this. A table any host can have rows in points here; one only a real
- * in-game clan has (competitions, ranks, points, guides, bans) points at `clans`.
- */
-export const hosts = pgTable('hosts', {
-  id: integer('id').primaryKey().default(sql`nextval('clans_id_seq')`),
-  kind: text('kind').notNull(),
-  createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
-}, (table) => [
-  index('hosts_kind_idx').on(table.kind),
-  check('hosts_kind_check', sql`${table.kind} in ('clan', 'creator', 'friends', 'goals')`),
-]);
-
-/**
  * A clan. The tenant row — one deployment now serves many of these.
  *
  * Resolved from the request's Host header against this table as a CLOSED SET: `slug` matches a
@@ -54,9 +37,8 @@ export const hosts = pgTable('hosts', {
  * because it is a sprawl of ~40 optional keys that would make this a wide table of mostly nulls.
  * What lives here is only what identifies and gates a clan.
  */
-export const clans = pgTable('clans', {
-  // Its host's id too (deferred in the database: a trigger makes the host just after this row).
-  id: serial('id').primaryKey().references((): AnyPgColumn => hosts.id, { onDelete: 'cascade' }),
+export const hosts = pgTable('hosts', {
+  id: serial('id').primaryKey(),
   // Subdomain label: <slug>.anvilosrs.com. Lowercase, url-safe; the clan's stable address.
   slug: text('slug').notNull(),
   // A whole host the clan points at us via CNAME. Null = subdomain only.
@@ -72,25 +54,6 @@ export const clans = pgTable('clans', {
   // 'goals' — one RS character's HIDDEN host for its goals boards (lib/goalBoards), hidden like a
   // friends host; its boards are shown on their own /goals pages.
   kind: text('kind').notNull().default('clan'),
-  // A friends host's one owner (kind = 'friends'): the Supporter whose tier caps its events. Null on
-  // every other kind. Unique, so a person has at most one and two tabs cannot make two.
-  friendsOwnerUserId: integer('friends_owner_user_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
-  // A goals host's character (kind = 'goals', lib/goalBoards): one hidden host per RS character,
-  // owned by whoever has that character verified. Null on every other kind.
-  goalsAccountId: integer('goals_account_id').references((): AnyPgColumn => accounts.id, { onDelete: 'cascade' }),
-  /** A goals host's quick-add board (lib/goals); unset until the first simple goal. */
-  goalsDefaultEventId: integer('goals_default_event_id'),
-  // The exact OSRS clan name — the only thing tying this site to a real clan in the game.
-  //
-  // THE one place it lives. It used to be here AND in a `clan_ingame_name` setting, with the
-  // roster-sync gate reading only the setting, so a clan created through the newer flow (which
-  // writes this column) had no gate at all and would accept any roster pushed at it.
-  inGameName: text('in_game_name'),
-  // When somebody proved this clan is that clan, by pushing its roster from an account holding an
-  // owner-tier rank in it. NULL is the normal state for a new clan and is not a fault: an unverified
-  // clan runs boards, guests and events perfectly well. What it cannot do is sync a roster or enter
-  // a cross-clan leaderboard, because both are claims about a real clan that nobody has checked.
-  ingameNameVerifiedAt: text('ingame_name_verified_at'),
   // The clan's own image, shown wherever a crest is (components/ClanCrest). Null means the generated
   // crest, which every clan has from the moment it exists — so this is an upgrade, never a hole.
   //
@@ -110,10 +73,6 @@ export const clans = pgTable('clans', {
   // pulled from the logo and banner, and the two urls they came from, so a new upload re-picks them.
   accentColor: text('accent_color'),
   artPalette: jsonb('art_palette'),
-  // The account that proved it, so a dispute has something to point at besides a timestamp.
-  ingameNameClaimedByAccountId: integer('ingame_name_claimed_by_account_id').references(() => accounts.id, {
-    onDelete: 'set null',
-  }),
   // active = serving. suspended = resolves but refuses writes (non-payment, abuse review).
   // archived = read-only history, kept so links and profiles don't rot.
   status: text('status').notNull().default('active'),
@@ -160,17 +119,6 @@ export const clans = pgTable('clans', {
   // What the clan is about — a JSON array of tags from {pvm, skilling, pvp, social, ironman}. An
   // array, not one enum, because a clan is usually two of these (the profile shows both).
   focus: jsonb('focus').notNull().default([]),
-  // The two discovery switches: taking members / open to being challenged.
-  recruiting: boolean('recruiting').notNull().default(false),
-  openToChallenges: boolean('open_to_challenges').notNull().default(false),
-  // What a recruit needs, as JSON (lib/recruitRules ClanRequirements): { minTotal?, minEhp?, region?,
-  // timezone?, plays?: ('mornings'|'evenings'|'weekends')[], kc?: [{boss, min}], skills?: [{skill, min}] }.
-  requirements: jsonb('requirements').notNull().default({}),
-  // Recruiting (lib/recruitRules): which account types the clan takes, from
-  // {mains, ironman, hardcore, ultimate, group}. Empty = every type is welcome.
-  welcomeTypes: jsonb('welcome_types').notNull().default([]),
-  // Up to five questions a player answers when they ask to join (clan_recruit_requests.answers).
-  joinQuestions: jsonb('join_questions').notNull().default([]),
   // HIDDEN BY THE PLATFORM, overriding the clan's own choices: off every public listing (lib/clanListing)
   // and no Discord card for outsiders (lib/clanHall), whatever `visibility` and `public_showcase` say.
   // Set from /staff/clans and logged in the clan's own audit log. The tile-lab clan is born with it.
@@ -200,19 +148,6 @@ export const clans = pgTable('clans', {
   // owner let pay (clan_staff.can_pay_plan). Display and notices only: what the clan is entitled to is
   // still `plan`. Null = not known (a purchase from before this, or a checkout without the payer ref).
   planPaidByUserId: integer('plan_paid_by_user_id').references(() => users.id, { onDelete: 'set null' }),
-  // The clan fund (lib/clanFund): the plan the owner started a fund for ('bronze' | 'silver' | 'gold',
-  // null = no fund). Its goal is that plan's yearly price; members chip in with yearly memberships
-  // (clan_fund_pledges). `fundFunded` = the plan in `plan` is the fund's doing (so a lapse of an old
-  // membership never takes it away); `fundShortSince` starts the 7-day grace when the fund falls short.
-  fundPlan: text('fund_plan'),
-  fundFunded: boolean('fund_funded').notNull().default(false),
-  fundShortSince: text('fund_short_since'),
-  // A fund the owner turned off while it paid for the plan (lib/clanFundRules turnOffPlan): when the
-  // last paid chip-in runs out. Collection is closed; the plan stays until then, then goes to free.
-  fundClosingAt: text('fund_closing_at'),
-  // The fund's own checkout token (lib/clanFund), never the plan's `gumroadRef`: the fund page is shown
-  // to members, and the plan webhook refuses a sale carrying it.
-  fundRef: text('fund_ref'),
   // Where the owner said they found Anvil, asked once on /clans/new (lib/foundVia FOUND_VIA). NULL =
   // skipped or created before the question. `foundViaNote` is their free text for 'other'.
   foundVia: text('found_via'),
@@ -239,10 +174,67 @@ export const clans = pgTable('clans', {
   ),
   uniqueIndex('clans_custom_domain_unique').on(table.customDomain),
   index('clans_status_idx').on(table.status),
+  // One subscription is one clan. Two clans claiming the same paid subscription is a billing bug
+  // that should be impossible rather than merely unlikely.
+  uniqueIndex('clans_gumroad_subscription_unique').on(table.gumroadSubscriptionId),
+  uniqueIndex('clans_gumroad_ref_unique').on(table.gumroadRef),
+  // A creator space is billed from the creator catalogue (lib/creatorCatalog, ids 'creator_…') and a
+  // clan from the clan ladder (lib/plans), never the other way round (migration 0203).
+  check('clans_plan_matches_kind', sql`(${table.kind} = 'creator') = (left(${table.plan}, 8) = 'creator_')`),
+]);
+
+/**
+ * What only a real in-game clan has, one row per host of kind 'clan' (made with it by a trigger,
+ * drizzle/0406). A read that means CLANS joins this table; one that means "whoever runs this board"
+ * reads `hosts` alone. The database table is `clan_details` while the old `clans` name is a view kept
+ * for the previous release.
+ */
+export const clans = pgTable('clan_details', {
+  id: integer('host_id').primaryKey().references((): AnyPgColumn => hosts.id, { onDelete: 'cascade' }),
+  // The exact OSRS clan name — the only thing tying this site to a real clan in the game.
+  //
+  // THE one place it lives. It used to be here AND in a `clan_ingame_name` setting, with the
+  // roster-sync gate reading only the setting, so a clan created through the newer flow (which
+  // writes this column) had no gate at all and would accept any roster pushed at it.
+  inGameName: text('in_game_name'),
+  // When somebody proved this clan is that clan, by pushing its roster from an account holding an
+  // owner-tier rank in it. NULL is the normal state for a new clan and is not a fault: an unverified
+  // clan runs boards, guests and events perfectly well. What it cannot do is sync a roster or enter
+  // a cross-clan leaderboard, because both are claims about a real clan that nobody has checked.
+  ingameNameVerifiedAt: text('ingame_name_verified_at'),
+  // The account that proved it, so a dispute has something to point at besides a timestamp.
+  ingameNameClaimedByAccountId: integer('ingame_name_claimed_by_account_id').references(() => accounts.id, {
+    onDelete: 'set null',
+  }),
+  // The two discovery switches: taking members / open to being challenged.
+  recruiting: boolean('recruiting').notNull().default(false),
+  openToChallenges: boolean('open_to_challenges').notNull().default(false),
+  // What a recruit needs, as JSON (lib/recruitRules ClanRequirements): { minTotal?, minEhp?, region?,
+  // timezone?, plays?: ('mornings'|'evenings'|'weekends')[], kc?: [{boss, min}], skills?: [{skill, min}] }.
+  requirements: jsonb('requirements').notNull().default({}),
+  // Recruiting (lib/recruitRules): which account types the clan takes, from
+  // {mains, ironman, hardcore, ultimate, group}. Empty = every type is welcome.
+  welcomeTypes: jsonb('welcome_types').notNull().default([]),
+  // Up to five questions a player answers when they ask to join (clan_recruit_requests.answers).
+  joinQuestions: jsonb('join_questions').notNull().default([]),
+  // The clan fund (lib/clanFund): the plan the owner started a fund for ('bronze' | 'silver' | 'gold',
+  // null = no fund). Its goal is that plan's yearly price; members chip in with yearly memberships
+  // (clan_fund_pledges). `fundFunded` = the plan in `plan` is the fund's doing (so a lapse of an old
+  // membership never takes it away); `fundShortSince` starts the 7-day grace when the fund falls short.
+  fundPlan: text('fund_plan'),
+  fundFunded: boolean('fund_funded').notNull().default(false),
+  fundShortSince: text('fund_short_since'),
+  // A fund the owner turned off while it paid for the plan (lib/clanFundRules turnOffPlan): when the
+  // last paid chip-in runs out. Collection is closed; the plan stays until then, then goes to free.
+  fundClosingAt: text('fund_closing_at'),
+  // The fund's own checkout token (lib/clanFund), never the plan's `gumroadRef`: the fund page is shown
+  // to members, and the plan webhook refuses a sale carrying it.
+  fundRef: text('fund_ref'),
+}, (table) => [
   // One VERIFIED clan per in-game name, case-insensitively. First claim wins; a second is refused
   // and sent to a human. Partial, so unverified clans may hold any placeholder — they have proved
   // nothing, so they reserve nothing.
-  uniqueIndex('clans_verified_ingame_name_unique')
+  uniqueIndex('clan_details_verified_ingame_name_unique')
     .on(sql`lower(${table.inGameName})`)
     .where(sql`ingame_name_verified_at is not null`),
   // One clan per in-game name FULL STOP, verified or not — trimmed as well as lowercased, since
@@ -252,20 +244,26 @@ export const clans = pgTable('clans', {
   // and nothing told either of them until one tried to verify. That is not a naming race, it is two
   // sites claiming to be the same real clan — and roster sync gates on this value, so a member list
   // reported by that clan matches both. It happened: "the afk spot" was held twice on production.
-  uniqueIndex('clans_ingame_name_unique')
+  uniqueIndex('clan_details_ingame_name_unique')
     .on(sql`lower(trim(${table.inGameName}))`)
     .where(sql`in_game_name is not null and trim(in_game_name) <> ''`),
-  // One subscription is one clan. Two clans claiming the same paid subscription is a billing bug
-  // that should be impossible rather than merely unlikely.
-  uniqueIndex('clans_gumroad_subscription_unique').on(table.gumroadSubscriptionId),
-  uniqueIndex('clans_gumroad_ref_unique').on(table.gumroadRef),
-  uniqueIndex('clans_fund_ref_unique').on(table.fundRef),
-  uniqueIndex('clans_friends_owner_unique').on(table.friendsOwnerUserId).where(sql`friends_owner_user_id is not null`),
-  uniqueIndex('clans_goals_account_unique').on(table.goalsAccountId).where(sql`goals_account_id is not null`),
-  // A creator space is billed from the creator catalogue (lib/creatorCatalog, ids 'creator_…') and a
-  // clan from the clan ladder (lib/plans), never the other way round (migration 0203).
-  check('clans_plan_matches_kind', sql`(${table.kind} = 'creator') = (left(${table.plan}, 8) = 'creator_')`),
+  uniqueIndex('clan_details_fund_ref_unique').on(table.fundRef),
 ]);
+
+/** A Supporter's host for private events with friends (lib/friendEvents): whose it is. */
+export const friendsHosts = pgTable('friends_hosts', {
+  hostId: integer('host_id').primaryKey().references((): AnyPgColumn => hosts.id, { onDelete: 'cascade' }),
+  // The Supporter whose tier caps its events. Null once they erased their account: it stays for the friends.
+  ownerUserId: integer('owner_user_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+}, (table) => [uniqueIndex('friends_hosts_owner_unique').on(table.ownerUserId)]);
+
+/** One character's goals boards (lib/goalBoards). Deleting the character removes the host (a trigger). */
+export const goalsHosts = pgTable('goals_hosts', {
+  hostId: integer('host_id').primaryKey().references((): AnyPgColumn => hosts.id, { onDelete: 'cascade' }),
+  accountId: integer('account_id').notNull().references((): AnyPgColumn => accounts.id, { onDelete: 'cascade' }),
+  /** Its quick-add board (lib/goals); unset until the first simple goal. */
+  defaultEventId: integer('default_event_id'),
+}, (table) => [uniqueIndex('goals_hosts_account_unique').on(table.accountId)]);
 
 /**
  * Who holds authority in a clan, and how much.

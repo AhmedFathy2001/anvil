@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import { db } from '@/db';
-import { clans, huntDrops, rushDeathShots, rushKillShots, rushLoot, weeklyCompetitions } from '@/db/schema';
+import { hosts, huntDrops, rushDeathShots, rushKillShots, rushLoot, weeklyCompetitions } from '@/db/schema';
 import { del, isClanMediaUrl, isManagedMediaUrl, type MediaTenant } from '@/lib/storage';
 import { urlsUsedElsewhere } from '@/lib/eventMediaRetention';
 import { deliverPurgeNotice } from '@/lib/eventMediaNotice';
@@ -141,9 +141,9 @@ async function namedByOtherHunts(competitionId: number, urls: string[]): Promise
 export async function purgeHuntMedia(competitionId: number, opts: { dryRun?: boolean } = {}) {
   // clan-scope: global -- the retention job walks every clan's ended hunts; that is what it is for.
   const [comp] = await db
-    .select({ id: weeklyCompetitions.id, title: weeklyCompetitions.title, slug: clans.slug, kind: clans.kind })
+    .select({ id: weeklyCompetitions.id, title: weeklyCompetitions.title, slug: hosts.slug, kind: hosts.kind })
     .from(weeklyCompetitions)
-    .leftJoin(clans, eq(clans.id, weeklyCompetitions.clanId))
+    .leftJoin(hosts, eq(hosts.id, weeklyCompetitions.clanId))
     .where(eq(weeklyCompetitions.id, competitionId));
   if (!comp) return null;
   const media = await huntMediaUrls(competitionId);

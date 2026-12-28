@@ -15,7 +15,7 @@ import { standingFor, type PlayerStanding } from '@/lib/clanLeaderboard';
 import {
   accounts,
   clanMemberships,
-  clans,
+  hosts,
   memberDailyStats,
   memberMilestones,
   playerEventFacts,
@@ -90,13 +90,13 @@ export async function arenaFor(accountIds: number[]): Promise<Arena | null> {
       endDate: weeklyCompetitions.endDate,
       startDate: weeklyCompetitions.startDate,
       status: weeklyCompetitions.status,
-      clanName: clans.name,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
     })
     .from(weeklyParticipants)
     .innerJoin(weeklyCompetitions, eq(weeklyCompetitions.id, weeklyParticipants.competitionId))
-    .innerJoin(clans, eq(clans.id, weeklyCompetitions.clanId))
+    .innerJoin(hosts, eq(hosts.id, weeklyCompetitions.clanId))
     // clan-scope: global -- a person's standings span every clan they hold a seat in; this is a
     // person-scoped read of their own participations, not a clan's leaderboard.
     .innerJoin(clanMemberships, eq(clanMemberships.id, weeklyParticipants.clanMemberId))
@@ -337,12 +337,12 @@ export async function careerFor(userId: number | null | undefined): Promise<Care
   if (!row || Number(row.events ?? 0) === 0) return null;
 
   const clanRows = await db
-    .selectDistinct({ name: clans.name })
+    .selectDistinct({ name: hosts.name })
     .from(playerEventFacts)
     .innerJoin(clanMemberships, eq(clanMemberships.id, playerEventFacts.clanMemberId))
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     // "Across N clans": a friends host (lib/friendEventRules) and the tile lab are not clans.
-    .where(and(eq(playerEventFacts.userId, userId), notInArray(clans.kind, ['friends', 'goals']), notLabClan(clans.id)));
+    .where(and(eq(playerEventFacts.userId, userId), notInArray(hosts.kind, ['friends', 'goals']), notLabClan(hosts.id)));
 
   return {
     events: Number(row.events ?? 0),
@@ -419,14 +419,14 @@ export async function seatsByAccount(accountIds: number[]): Promise<Map<number, 
   const rows = await db
     .select({
       accountId: clanMemberships.accountId,
-      clanId: clans.id,
-      clanName: clans.name,
-      clanSlug: clans.slug,
+      clanId: hosts.id,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
       kind: clanMemberships.kind,
-      clanKind: clans.kind,
+      clanKind: hosts.kind,
     })
     .from(clanMemberships)
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     // clan-scope: global -- listing one person's own seats across clans is the point of the query.
     // Member and guest seats only: an event player's seat (one per event) is not a home or a visit.
     .where(and(inArray(clanMemberships.accountId, accountIds), isNull(clanMemberships.leftAt), clanSeat()));

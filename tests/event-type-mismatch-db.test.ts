@@ -35,7 +35,7 @@ const newBoard = async (rules: Record<string, unknown> | null, over: Partial<typ
 before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
-  clanId = (await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning())[0].id;
+  clanId = (await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning())[0].id;
   for (const [i, name] of ['Boss', 'Bree', 'Cato'].entries()) {
     const [p] = await db.insert(s.players).values({ displayName: name }).returning();
     const [u] = await db.insert(s.users).values({ displayName: name, discordId: `d${i}`, playerId: p.id }).returning();

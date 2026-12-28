@@ -152,7 +152,7 @@ before(async () => {
   P = await import('../src/lib/huntDropPosts.ts');
   ({ setSetting } = await import('../src/lib/settings.ts'));
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'hunters', name: 'Hunters', status: 'active' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'hunters', name: 'Hunters', status: 'active' }).returning();
   clanId = clan.id;
   await setSetting(clanId, 'discord_webhook_weekly', `https://discord.com/api/webhooks/1${clanId}/token`);
   const [staff] = await db.insert(s.users).values({ displayName: 'Olive' }).returning();

@@ -8,7 +8,7 @@
 import { and, count, desc, eq, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, eventParticipants, events, teams, tiles } from '@/db/schema';
+import { hosts, eventParticipants, events, teams, tiles } from '@/db/schema';
 import { notGoalsEvent } from '@/lib/friendEventsSql';
 import { modeKeyFor, EVENT_MODES } from '@/lib/eventModes';
 import { labClanId } from '@/lib/lab';
@@ -45,7 +45,7 @@ export async function staffBoards(filters: {
   const q = (filters.q ?? '').trim();
   if (q) {
     const like = `%${escapeLike(q)}%`;
-    where.push(or(ilike(events.name, like), ilike(clans.name, like))!);
+    where.push(or(ilike(events.name, like), ilike(hosts.name, like))!);
   }
   // clan-scope: global -- platform staff, listing every clan's boards (read-only).
   const all = await db
@@ -58,13 +58,13 @@ export async function staffBoards(filters: {
       startDate: events.startDate,
       endDate: events.endDate,
       forceEndedAt: events.forceEndedAt,
-      clanId: clans.id,
-      clanName: clans.name,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
+      clanId: hosts.id,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
     })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .where(and(...where))
     .orderBy(desc(events.id))
     .limit(2000);
@@ -128,11 +128,11 @@ export async function clansWithBoards(): Promise<{ id: number; name: string }[]>
   const labId = await labClanId();
   // clan-scope: global -- platform staff, the clan filter on /staff/boards.
   return db
-    .selectDistinct({ id: clans.id, name: clans.name })
-    .from(clans)
-    .innerJoin(events, eq(events.clanId, clans.id))
-    .where(and(eq(events.practice, false), notGoalsEvent(clans.id), labId != null ? ne(clans.id, labId) : undefined))
-    .orderBy(clans.name);
+    .selectDistinct({ id: hosts.id, name: hosts.name })
+    .from(hosts)
+    .innerJoin(events, eq(events.clanId, hosts.id))
+    .where(and(eq(events.practice, false), notGoalsEvent(hosts.id), labId != null ? ne(hosts.id, labId) : undefined))
+    .orderBy(hosts.name);
 }
 
 /** How many clan boards there are, whatever the filters: the tab's count. */

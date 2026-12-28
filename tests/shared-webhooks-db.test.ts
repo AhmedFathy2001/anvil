@@ -35,7 +35,7 @@ const realFetch = globalThis.fetch;
 before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
-  const mk = async (slug: string) => (await db.insert(s.clans).values({ slug, name: slug }).returning())[0].id;
+  const mk = async (slug: string) => (await db.insert(s.hosts).values({ slug, name: slug }).returning())[0].id;
   alpha = await mk('alpha');
   beta = await mk('beta');
   junkClan = await mk('junk');
@@ -160,7 +160,7 @@ test('unblock lets it post again; dismiss takes it off the queue until a new cla
   await scanSharedWebhooks(['987654321']);
   assert.equal((await listSharedWebhooks('open')).length, 0, 'same clans: stays dismissed');
 
-  const [third] = await db.insert(s.clans).values({ slug: 'gamma', name: 'gamma' }).returning();
+  const [third] = await db.insert(s.hosts).values({ slug: 'gamma', name: 'gamma' }).returning();
   await db.insert(s.settings).values({ clanId: third.id, key: 'discord_webhook_weekly', value: SHARED });
   await scanSharedWebhooks(['987654321']);
   assert.equal((await listSharedWebhooks('open')).length, 1, 'a new clan reopens it');

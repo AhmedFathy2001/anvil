@@ -27,8 +27,8 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   H = await import('../src/lib/homeClan.ts');
 
-  squat = (await db.insert(s.clans).values({ slug: 'squat', name: 'Squatter' }).returning())[0].id;
-  real = (await db.insert(s.clans).values({ slug: 'real', name: 'Real Clan' }).returning())[0].id;
+  squat = (await db.insert(s.hosts).values({ slug: 'squat', name: 'Squatter' }).returning())[0].id;
+  real = (await db.insert(s.hosts).values({ slug: 'real', name: 'Real Clan' }).returning())[0].id;
   person = (await db.insert(s.players).values({ displayName: 'Player' }).returning())[0].id;
   const [a] = await db
     .insert(s.accounts)

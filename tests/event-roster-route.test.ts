@@ -23,8 +23,8 @@ before(async () => {
   pool = p;
   ({ GET } = await import('../src/app/api/plugin/event/[id]/roster/route.ts'));
 
-  const [open] = await db.insert(s.clans).values({ slug: 'open', name: 'Open Clan' }).returning();
-  const [closed] = await db.insert(s.clans).values({ slug: 'closed', name: 'Closed Clan', visibility: 'private' }).returning();
+  const [open] = await db.insert(s.hosts).values({ slug: 'open', name: 'Open Clan' }).returning();
+  const [closed] = await db.insert(s.hosts).values({ slug: 'closed', name: 'Closed Clan', visibility: 'private' }).returning();
   const [ev] = await db.insert(s.events).values({ clanId: open.id, name: 'Open Bingo', boardSize: 5 }).returning();
   const [pv] = await db.insert(s.events).values({ clanId: closed.id, name: 'Secret Bingo', boardSize: 5 }).returning();
   openEvent = ev.id;

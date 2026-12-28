@@ -79,7 +79,7 @@ export async function clanServers(): Promise<ClanServers> {
     rows<Record<string, unknown>>(sql`
       select c.id, c.name, trim(g.value) as guild_id,
              exists (select 1 from settings t where t.clan_id = c.id and t.key = 'discord_bot_token' and coalesce(trim(t.value), '') <> '') as own_bot
-        from clans c join settings g on g.clan_id = c.id and g.key = 'discord_guild_id'
+        from hosts c join settings g on g.clan_id = c.id and g.key = 'discord_guild_id'
        where coalesce(trim(g.value), '') <> ''
     `),
   ]);

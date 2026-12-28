@@ -19,6 +19,8 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
+import type { HostPatch } from '../src/lib/hostRow.ts';
 
 const DB = useTestDatabase('clan-leaderboard');
 
@@ -70,15 +72,12 @@ before(async () => {
   L = await import('../src/lib/clanLeaderboard.ts');
 
   const stamp = new Date().toISOString();
-  const rows = await db
-    .insert(s.clans)
-    .values([
+  const rows = await addHosts([
       { slug: 'alpha', name: 'Alpha', inGameName: 'Alpha CC', ingameNameVerifiedAt: stamp },
       { slug: 'bravo', name: 'Bravo', inGameName: 'Bravo CC', ingameNameVerifiedAt: stamp },
       { slug: 'nobadge', name: 'No Badge', inGameName: 'Unproven' },
       { slug: 'shy', name: 'Shy Clan', inGameName: 'Shy CC', ingameNameVerifiedAt: stamp },
-    ])
-    .returning();
+    ]);
   [verifiedA, verifiedB, unverified, hidden] = rows.map((c) => c.id);
 
   // The shy clan opted out of being listed — the same switch the directory reads.
@@ -176,10 +175,7 @@ test('a clan with members but no gains still appears, at zero', async () => {
   // playing rather than who is here.
   const { db, schema: s } = await loadDb();
   const stamp = new Date().toISOString();
-  const [quiet] = await db
-    .insert(s.clans)
-    .values({ slug: 'quiet', name: 'Quiet', inGameName: 'Quiet CC', ingameNameVerifiedAt: stamp })
-    .returning();
+  const [quiet] = await addHosts({ slug: 'quiet', name: 'Quiet', inGameName: 'Quiet CC', ingameNameVerifiedAt: stamp });
   const [pl] = await db.insert(s.players).values({ displayName: 'Idle' }).returning();
   const [acct] = await db
     .insert(s.accounts)
@@ -206,8 +202,7 @@ test('every character is named in the player table', async () => {
 });
 
 test('a roster name not on Anvil counts in its clan total but is not named on the player table', async () => {
-  const { db, schema: s } = await loadDb();
-  const [c] = await db.insert(s.clans).values({ slug: 'hsonly', name: 'Hs Only', inGameName: 'Hs Only CC', ingameNameVerifiedAt: new Date().toISOString() }).returning();
+  const [c] = await addHosts({ slug: 'hsonly', name: 'Hs Only', inGameName: 'Hs Only CC', ingameNameVerifiedAt: new Date().toISOString() });
   await gainer(c.id, 'Hiscores Only', 900_000, { claimed: false });
   const names = (await L.topPlayers('7d', 100)).map((p) => p.rsn);
   assert.equal(names.includes('Hiscores Only'), false);
@@ -216,8 +211,8 @@ test('a roster name not on Anvil counts in its clan total but is not named on th
 test('the Hall of Records ranks roster names not on Anvil, but only where they may be named', async () => {
   const { db, schema: s } = await loadDb();
   const stamp = new Date().toISOString();
-  const clan = async (slug: string, over: Partial<typeof s.clans.$inferInsert> = {}, setting?: [string, string]) => {
-    const [c] = await db.insert(s.clans).values({ slug, name: slug, inGameName: `${slug} CC`, ingameNameVerifiedAt: stamp, ...over }).returning();
+  const clan = async (slug: string, over: HostPatch = {}, setting?: [string, string]) => {
+    const [c] = await addHosts({ slug, name: slug, inGameName: `${slug} CC`, ingameNameVerifiedAt: stamp, ...over });
     if (setting) await db.insert(s.settings).values({ clanId: c.id, key: setting[0], value: setting[1] });
     return c.id;
   };

@@ -41,7 +41,7 @@ before(async () => {
   ({ clanGrant, hasClanRole, platformRoleOf } = await import('../src/lib/clanGrants.ts'));
 
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'alpha', name: 'Alpha Clan' },
       { slug: 'bravo', name: 'Bravo Clan' },
@@ -154,7 +154,7 @@ test('the first bootstrap grant in a clan is its owner, the next is an admin', a
   const { db, schema: s } = await loadDb();
   const { seedClanAdminForTest } = await import('../src/lib/discord-login.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'fresh', name: 'Fresh Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'fresh', name: 'Fresh Clan' }).returning();
   const people = await db
     .insert(s.users)
     .values([
@@ -174,7 +174,7 @@ test('the bootstrap grant never demotes someone who already holds more', async (
   const { db, schema: s } = await loadDb();
   const { seedClanAdminForTest } = await import('../src/lib/discord-login.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'held', name: 'Held Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'held', name: 'Held Clan' }).returning();
   const [person] = await db.insert(s.users).values({ displayName: 'Held', discordId: '12' }).returning();
   await db.insert(s.clanStaff).values({ clanId: clan.id, userId: person.id, role: 'owner' });
 

@@ -159,7 +159,7 @@ export async function visibleClan(request: Request, rawSlug: string) {
   if (!typed) return null;
   const slug = typed.slug;
   // clan-scope: global -- resolving a clan by slug is what this is.
-  const clan = await db.query.clans.findFirst({
+  const clan = await db.query.hosts.findFirst({
     where: slugWhere(slug, typed.kind),
     orderBy: [clanBeforeSpace],
     columns: { id: true, slug: true, name: true, logoUrl: true, bannerUrl: true, bannerPosition: true, status: true, kind: true },

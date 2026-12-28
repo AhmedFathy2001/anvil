@@ -38,7 +38,7 @@ before(async () => {
   captainUser = user.id;
   assert.notEqual(user.id, person.id);
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'host', name: 'Host' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'host', name: 'Host' }).returning();
   const [account] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Drenvox', rsnNormalized: 'drenvox' }).returning();
   const [seat] = await db.insert(s.clanMemberships).values({ clanId: clan.id, accountId: account.id }).returning();
   seatId = seat.id;
@@ -112,7 +112,7 @@ test('seats: a captain files and manages, a player files, team staff manage, a s
   assert.deepEqual(flags(player), { captain: false, staff: false, manage: false, submit: true, delegated: false });
 
   // A visiting clan's moderator, on a team that is a co-host clan's.
-  const [visitors] = await db.insert(s.clans).values({ slug: 'visitors', name: 'Visitors' }).returning();
+  const [visitors] = await db.insert(s.hosts).values({ slug: 'visitors', name: 'Visitors' }).returning();
   const [mod] = await db.insert(s.players).values({ displayName: 'Visiting mod' }).returning();
   const [modUser] = await db.insert(s.users).values({ displayName: 'Visiting mod', playerId: mod.id }).returning();
   await db.update(s.teams).set({ clanId: visitors.id, captainUserId: captainUser }).where(eq(s.teams.id, teamId));

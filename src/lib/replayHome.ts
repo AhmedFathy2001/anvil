@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clans, players, replayStreams, users } from '@/db/schema';
+import { accounts, hosts, players, replayStreams, users } from '@/db/schema';
 import { LIVE_IDLE_MS, LIVE_VIEWER_TTL_MS, readLiveVisibility, type LiveVisibility } from '@/lib/liveStreamRules';
 import { activityOf, clanNamedOnList, liveListShown, orderMyStreams, sortLiveNow } from '@/lib/replayHomeRules';
 import { liveActivity, livePaused } from '@/lib/reelBrowseRules';
@@ -61,18 +61,18 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
       title: replayStreams.title,
       rsn: accounts.rsn,
       ownerHidden: ownerHiddenSql,
-      clanName: clans.name,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
-      clanVisibility: clans.visibility,
-      clanPlatformHidden: clans.platformHidden,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
+      clanVisibility: hosts.visibility,
+      clanPlatformHidden: hosts.platformHidden,
       viewers: viewersNow(now),
     })
     .from(replayStreams)
     .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
     .innerJoin(players, eq(players.id, accounts.playerId))
     .innerJoin(users, eq(users.id, replayStreams.userId))
-    .leftJoin(clans, eq(clans.id, replayStreams.clanId))
+    .leftJoin(hosts, eq(hosts.id, replayStreams.clanId))
     .where(and(RUNNING(now), inArray(replayStreams.visibility, ['public', 'clan'])))
     .orderBy(desc(replayStreams.startedAt))
     .limit(limit * 3);
@@ -181,13 +181,13 @@ export async function myStreams(userId: number, now = Date.now(), limit = 40): P
       peakViewers: replayStreams.peakViewers,
       viewers: viewersNow(now),
       raid: raidAlongside(now),
-      clanName: clans.name,
+      clanName: hosts.name,
       title: replayStreams.title,
       sessionId: sql<number | null>`(select rs."id" from "replay_sessions" rs where rs."user_id" = "replay_streams"."user_id" and rs."account_id" = "replay_streams"."account_id" and rs."started_at" <= to_timestamp("replay_streams"."last_ms" / 1000.0) and rs."last_ms" >= "replay_streams"."first_ms" order by rs."started_at" desc limit 1)`,
     })
     .from(replayStreams)
     .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
-    .leftJoin(clans, eq(clans.id, replayStreams.clanId))
+    .leftJoin(hosts, eq(hosts.id, replayStreams.clanId))
     .where(eq(replayStreams.userId, userId))
     .orderBy(desc(replayStreams.startedAt))
     .limit(limit);

@@ -34,7 +34,7 @@ const stats = (attack: number, zulrah: number) =>
 before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
-  const [clan] = await db.insert(s.clans).values({ slug: 'host', name: 'Host' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'host', name: 'Host' }).returning();
   const seat = async (n: string) => {
     const [player] = await db.insert(s.players).values({ displayName: n }).returning();
     const [account] = await db.insert(s.accounts).values({ playerId: player.id, rsn: n, rsnNormalized: n.toLowerCase() }).returning();

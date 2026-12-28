@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
 import { clanHeaders } from './helpers/clanHeader.ts';
 
@@ -37,7 +38,6 @@ const me = async (extra: Record<string, string> = {}) => {
   const { GET } = await import('../src/app/api/plugin/me/route.ts');
   return GET(new Request('https://example.test/api/plugin/me', { headers: { Authorization: `Bearer ${TOKEN}`, ...extra } }));
 };
-const hostRow = async () => (await db.select().from(s.clans).where(eq(s.clans.id, host.id)))[0];
 
 before(async () => {
   await resetDatabase(DB);
@@ -69,15 +69,13 @@ test('a roster push never claims a clan name for a goals host, or seats anybody 
     const res = await sync('Not On Anvil Yet', extra);
     assert.equal(res.status, 404, 'no clan of theirs to sync');
   }
-  const row = await hostRow();
-  assert.equal(row.inGameName, null);
-  assert.equal(row.ingameNameVerifiedAt, null);
+  assert.equal(await db.query.clans.findFirst({ where: eq(s.clans.id, host.id) }), undefined, 'it has no clan half to hold a name');
   const seats = await db.select().from(s.clanMemberships).where(and(eq(s.clanMemberships.clanId, host.id), eq(s.clanMemberships.kind, 'member')));
   assert.equal(seats.length, 0);
 });
 
 test('pushing a name another clan holds leaves no refusal, so no dispute on /staff', async () => {
-  const [real] = await db.insert(s.clans).values({ slug: 'held', name: 'Held', inGameName: 'Held', ingameNameVerifiedAt: now() }).returning();
+  const [real] = await addHosts({ slug: 'held', name: 'Held', inGameName: 'Held', ingameNameVerifiedAt: now() });
   await sync('Held');
   const refusals = await db.select().from(s.clanAuditLog).where(eq(s.clanAuditLog.eventType, 'ingame_name_claim_refused'));
   assert.equal(refusals.length, 0);
@@ -89,7 +87,7 @@ test('pushing a name another clan holds leaves no refusal, so no dispute on /sta
 });
 
 test('somebody with a goals board can still claim the real clan they just made', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'brand-new', name: 'Brand New' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'brand-new', name: 'Brand New' }).returning();
   await db.insert(s.clanStaff).values({ clanId: clan.id, userId, role: 'owner' });
   await db.insert(s.clanMemberships).values({ clanId: clan.id, accountId, kind: 'member', source: 'admin' });
   assert.equal((await me()).status, 200);

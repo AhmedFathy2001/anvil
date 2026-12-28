@@ -33,9 +33,9 @@ before(async () => {
   C = await import('../src/lib/coHost.ts');
   ({ canSeeEvent } = await import('../src/lib/eventAccess.ts'));
 
-  const [host] = await db.insert(s.clans).values({ slug: 'host', name: 'Host Clan' }).returning();
+  const [host] = await db.insert(s.hosts).values({ slug: 'host', name: 'Host Clan' }).returning();
   hostClan = host.id;
-  const [guest] = await db.insert(s.clans).values({ slug: 'guest', name: 'Guest Clan' }).returning();
+  const [guest] = await db.insert(s.hosts).values({ slug: 'guest', name: 'Guest Clan' }).returning();
   guestClan = guest.id;
 
   const mkUser = async (name: string) => (await db.insert(s.users).values({ displayName: name }).returning())[0].id;
@@ -162,7 +162,7 @@ test("a co-host's member enters directly, with their own clan's seat", async () 
   await db.delete(s.clanMemberships).where(eq(s.clanMemberships.id, hostSeat.id));
 
   // A clan that was only invited to co-host — not accepted — lends no seats.
-  const [other] = await db.insert(s.clans).values({ slug: 'other', name: 'Other Clan' }).returning();
+  const [other] = await db.insert(s.hosts).values({ slug: 'other', name: 'Other Clan' }).returning();
   await db.insert(s.clanMemberships).values({ clanId: other.id, accountId, kind: 'guest' });
   await C.inviteCoHost(eventId, other.id, null);
   assert.deepEqual((await signupSeatsFor(event, gMemberPlayer)).map((x) => x.clanId), [guestClan]);

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans } from '@/db/schema';
+import { clanAuditLog, hosts } from '@/db/schema';
 import { requireClan } from '@/lib/clanContext';
 import { verifyAdmin, verifyUser } from '@/lib/auth';
 import { getSettingMap, setSetting } from '@/lib/settings';
@@ -67,7 +67,7 @@ export async function PATCH(request: Request) {
   // An old client sending them is ignored rather than refused.
 
   if (typeof changed.name === 'string') {
-    await db.update(clans).set({ name: changed.name }).where(eq(clans.id, g.clan.id));
+    await db.update(hosts).set({ name: changed.name }).where(eq(hosts.id, g.clan.id));
     // The settings mirror every older reader still consults (see api/admin/settings).
     await setSetting(g.clan.id, 'clan_name', changed.name);
   }

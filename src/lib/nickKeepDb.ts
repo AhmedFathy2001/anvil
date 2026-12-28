@@ -3,7 +3,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, clans, settings, users } from '@/db/schema';
+import { clanRoster, hosts, settings, users } from '@/db/schema';
 import { NICK_KEEP_ALLOWED_KEY, NICK_KEEP_KEY, nickKeepAllowed, parseNickKeep } from '@/lib/nickKeep';
 import { rosterClanSeat } from '@/lib/seatScope';
 import { getSetting, setSetting } from '@/lib/settings';
@@ -31,9 +31,9 @@ export async function discordIdOfUser(userId: number): Promise<string | null> {
 export async function nickClansFor(playerId: number, discordId: string): Promise<{ clanId: number; name: string; seatId: number; keeping: boolean; allowed: boolean }[]> {
   // clan-scope: global -- the person's own seats, which span clans by design.
   const seats = await db
-    .select({ seatId: clanRoster.id, clanId: clanRoster.clanId, name: clans.name })
+    .select({ seatId: clanRoster.id, clanId: clanRoster.clanId, name: hosts.name })
     .from(clanRoster)
-    .innerJoin(clans, eq(clans.id, clanRoster.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanRoster.clanId))
     .where(and(eq(clanRoster.playerId, playerId), isNull(clanRoster.leftAt), rosterClanSeat()));
   const byClan = new Map(seats.map((s) => [s.clanId, s]));
   if (byClan.size === 0) return [];

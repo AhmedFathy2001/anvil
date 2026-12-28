@@ -3,7 +3,7 @@ import { goalsHostHref } from '@/lib/staffGoalBoards';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import ClanLink from '@/components/ClanLink';
 import { requirePlatformPage } from '@/lib/platformAccess';
 import { idParam } from '@/lib/routeIds';
@@ -31,7 +31,7 @@ export default async function StaffClanMembersPage({
   if (!actor) notFound();
   const clanId = idParam((await params).id);
   // clan-scope: this clan -- its own row, by id.
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { id: true, name: true, kind: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { id: true, name: true, kind: true } });
   if (!clan) notFound();
   const goalsHref = await goalsHostHref(clan);
   if (goalsHref) redirect(goalsHref); // clan-prefix: platform -- goals boards and /staff live on the apex

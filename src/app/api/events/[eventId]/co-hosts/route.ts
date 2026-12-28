@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, events } from '@/db/schema';
+import { hosts, events } from '@/db/schema';
 import { parseTypedSlug, slugIn } from '@/lib/clanSlugLookup';
 import { eventForRequest } from '@/lib/eventScope';
 import { verifyUser } from '@/lib/auth';
@@ -15,6 +15,7 @@ import { creatorCan, creatorMinPlanNameFor } from '@/lib/creatorCatalog';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { withPlanInForce } from '@/lib/planTrials';
 import { refusePractice } from '@/lib/practiceGuard';
+import { findHost } from '@/lib/hostRow';
 
 export const CASH_POLICIES = ['host-holds', 'each-settles', 'clans-collect-host-pays'] as const;
 export type CashPolicy = (typeof CASH_POLICIES)[number];
@@ -106,7 +107,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
   // clanCan is true for everyone until FREEMIUM_ENFORCED flips (lib/entitlements) — so this door is
   // wired but does not bite yet.
   // Each kind asks its own catalogue: a creator space's tier is a creator one (lib/creatorCatalog).
-  const host = await withPlanInForce(event.clanId, await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { kind: true, plan: true } }));
+  const host = await withPlanInForce(event.clanId, await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { kind: true, plan: true } }));
   const creator = isCreatorSpace(host);
   const mayHost = creator ? creatorCan(host?.plan, 'host-multi-clan') : clanCan(host?.plan, 'host-multi-clan');
   if (!mayHost) {
@@ -124,7 +125,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
   // Typed by a person: an explicit /c/ or /s/ wins, a bare slug means the clan and then the space
   // (which coHostKindRefusal below then turns down with its own reason).
   const typed = parseTypedSlug(clanSlug);
-  const find = (kind: 'clan' | 'creator') => db.query.clans.findFirst({ where: slugIn(typed!.slug, kind) });
+  const find = (kind: 'clan' | 'creator') => findHost(slugIn(typed!.slug, kind));
   const target = typed ? await (typed.kind ? find(typed.kind) : find('clan').then((c) => c ?? find('creator'))) : undefined;
   if (!target) return NextResponse.json({ error: 'No clan with that address' }, { status: 404 });
   if (target.id === event.clanId) return NextResponse.json({ error: 'That clan is the host' }, { status: 400 });

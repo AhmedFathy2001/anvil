@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { and, ilike, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, settings } from '@/db/schema';
+import { hosts, settings } from '@/db/schema';
 import { listedClanWhere, showcaseJoinOn } from '@/lib/clanListing';
 
 /**
@@ -18,11 +18,11 @@ export async function GET(request: Request) {
   const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
   // clan-scope: global -- searching the public directory is a platform question.
   const found = await db
-    .select({ slug: clans.slug, name: clans.name, logoUrl: clans.logoUrl })
-    .from(clans)
+    .select({ slug: hosts.slug, name: hosts.name, logoUrl: hosts.logoUrl })
+    .from(hosts)
     .leftJoin(settings, showcaseJoinOn())
-    .where(and(listedClanWhere(), or(ilike(clans.name, like), ilike(clans.slug, like))))
-    .orderBy(clans.name)
+    .where(and(listedClanWhere(), or(ilike(hosts.name, like), ilike(hosts.slug, like))))
+    .orderBy(hosts.name)
     .limit(8);
   return NextResponse.json({ clans: found });
 }

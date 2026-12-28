@@ -47,7 +47,7 @@ before(async () => {
   pool = loaded.pool;
   const { db, schema: s } = loaded;
   const clan = async (slug: string, status = 'active') =>
-    (await db.insert(s.clans).values({ slug, name: slug[0].toUpperCase() + slug.slice(1), status }).returning())[0].id;
+    (await db.insert(s.hosts).values({ slug, name: slug[0].toUpperCase() + slug.slice(1), status }).returning())[0].id;
   ids.alpha = await clan('alpha');
   ids.bravo = await clan('bravo');
   ids.susp = await clan('susp', 'suspended');

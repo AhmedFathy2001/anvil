@@ -97,7 +97,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   lib = await import('../src/lib/weeklyStart.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'wstart', name: 'Weekly Start' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'wstart', name: 'Weekly Start' }).returning();
   clanId = clan.id;
 });
 

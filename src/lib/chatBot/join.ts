@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, events } from '@/db/schema';
+import { hosts, events } from '@/db/schema';
 import { canSeeEvent } from '@/lib/eventAccess';
 import { streamedEvent } from '@/lib/creatorSpaces';
 import { absoluteUrl } from '@/lib/seo';
@@ -34,7 +34,7 @@ export async function joinEventFor(clanId: number, now = Date.now()): Promise<{ 
     .from(events)
     .where(eq(events.clanId, clanId));
   // clan-scope: this clan -- the space's own kind, for which of its events are for viewers.
-  const host = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true, streaming: true, slug: true } });
+  const host = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true, streaming: true, slug: true } });
   const visible = [];
   for (const r of rows) {
     // A Streaming clan's members-only events are not for its chat: only those open to viewers.

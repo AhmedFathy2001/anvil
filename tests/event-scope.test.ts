@@ -32,7 +32,7 @@ before(async () => {
   ({ eventInClan, eventForPluginRequest } = await import('../src/lib/eventScope.ts'));
 
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'alpha', name: 'Alpha Clan' },
       { slug: 'bravo', name: 'Bravo Clan' },
@@ -52,7 +52,7 @@ before(async () => {
   bravoEvent = events.find((e) => e.clanId === bravo)!.id;
 
   // Bravo co-hosts Alpha's board; Charlie was invited and has not accepted.
-  [{ id: charlie }] = await db.insert(s.clans).values({ slug: 'charlie', name: 'Charlie Clan' }).returning();
+  [{ id: charlie }] = await db.insert(s.hosts).values({ slug: 'charlie', name: 'Charlie Clan' }).returning();
   await db.insert(s.eventCohosts).values([
     { eventId: alphaEvent, clanId: bravo, status: 'accepted' },
     { eventId: alphaEvent, clanId: charlie, status: 'pending' },

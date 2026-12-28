@@ -11,7 +11,7 @@
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanStaff, clans, eventCohosts, platformNoticeReads, platformNotices, userNotices, users, weeklyCompetitions } from '@/db/schema';
+import { clanStaff, hosts, eventCohosts, platformNoticeReads, platformNotices, userNotices, users, weeklyCompetitions } from '@/db/schema';
 import { apexDomain } from '@/lib/clanContext';
 import { REPEAT_STOPPED_NOTICE_KIND } from '@/lib/weeklyRepeatPlan';
 import { RECRUIT_ASK_NOTICE_KIND, RECRUIT_ASK_PATH } from '@/lib/clanListingStart';
@@ -89,9 +89,9 @@ async function personalNoticesFor(userId: number): Promise<NoticeView[]> {
   const inviteIds = rows.flatMap((r) => (r.kind === COHOST_INVITE_NOTICE_KIND && r.refId != null ? [r.refId] : []));
   const invites = inviteIds.length
     ? await db
-        .select({ id: eventCohosts.id, slug: clans.slug, kind: clans.kind })
+        .select({ id: eventCohosts.id, slug: hosts.slug, kind: hosts.kind })
         .from(eventCohosts)
-        .innerJoin(clans, eq(clans.id, eventCohosts.clanId))
+        .innerJoin(hosts, eq(hosts.id, eventCohosts.clanId))
         // clan-scope: global -- the invites this login was told about; only the clan's address is read.
         .where(inArray(eventCohosts.id, inviteIds))
     : [];
@@ -99,16 +99,16 @@ async function personalNoticesFor(userId: number): Promise<NoticeView[]> {
   // "X asked to join your clan" (lib/recruit) opens that clan's Joining page.
   const askIds = rows.flatMap((r) => (r.kind === RECRUIT_ASK_NOTICE_KIND && r.refId != null ? [r.refId] : []));
   const askClans = askIds.length
-    ? await db.select({ id: clans.id, slug: clans.slug, kind: clans.kind }).from(clans).where(inArray(clans.id, askIds))
+    ? await db.select({ id: hosts.id, slug: hosts.slug, kind: hosts.kind }).from(hosts).where(inArray(hosts.id, askIds))
     : [];
   const askHref = new Map(askClans.map((c) => [c.id, clanPathOf(c, RECRUIT_ASK_PATH)]));
   // "X stopped repeating" (lib/weeklyRepeatNotice) opens that competition.
   const repeatIds = rows.flatMap((r) => (r.kind === REPEAT_STOPPED_NOTICE_KIND && r.refId != null ? [r.refId] : []));
   const repeats = repeatIds.length
     ? await db
-        .select({ id: weeklyCompetitions.id, slug: clans.slug, kind: clans.kind })
+        .select({ id: weeklyCompetitions.id, slug: hosts.slug, kind: hosts.kind })
         .from(weeklyCompetitions)
-        .innerJoin(clans, eq(clans.id, weeklyCompetitions.clanId))
+        .innerJoin(hosts, eq(hosts.id, weeklyCompetitions.clanId))
         // clan-scope: global -- the competitions this login was told about; only the clan's address is read.
         .where(inArray(weeklyCompetitions.id, repeatIds))
     : [];

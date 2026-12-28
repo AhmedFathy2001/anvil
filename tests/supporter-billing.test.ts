@@ -80,10 +80,10 @@ test('a sale finds its buyer by checkout ref and grants the tier bought', async 
 
 test('a Supporter sale never touches a clan, even one sharing the ref', async () => {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'ref-clash', name: 'Ref clash', gumroadRef: 'ref-shared' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'ref-clash', name: 'Ref clash', gumroadRef: 'ref-shared' }).returning();
   await makeUser('ref-shared');
   await post({ sale_id: 'sale-s1', subscription_id: 'sub-s', 'url_params[ref]': 'ref-shared', 'variants[Tier]': 'Patron' });
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.plan, 'free', 'the clan plan is untouched');
 });
 
@@ -139,7 +139,7 @@ test('a refund ends it at once, and a later replay of the sale cannot bring it b
 
 test('clan sales still reach the clan path', async () => {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'clan-buyer', name: 'Clan buyer', gumroadRef: 'ref-clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'clan-buyer', name: 'Clan buyer', gumroadRef: 'ref-clan' }).returning();
   const { NextRequest } = await import('next/server');
   const { POST } = await import('../src/app/api/webhooks/gumroad/route.ts');
   await POST(
@@ -156,7 +156,7 @@ test('clan sales still reach the clan path', async () => {
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
     }),
   );
-  const after = await db.query.clans.findFirst({ where: eq(s.clans.id, clan.id) });
+  const after = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clan.id) });
   assert.equal(after?.plan, 'silver');
 });
 

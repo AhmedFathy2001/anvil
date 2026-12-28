@@ -14,7 +14,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, ownerTrials } from '@/db/schema';
+import { hosts, ownerTrials } from '@/db/schema';
 import { apexDomain } from '@/lib/apexHost';
 import { clanBasePath } from '@/lib/clanScopedPaths';
 import { createNotice } from '@/lib/notices';
@@ -68,7 +68,7 @@ export async function sendTrialReminders(now = Date.now()): Promise<{ sent: numb
     const ended = t.endsAt.getTime() <= now;
     let notice: { title: string; body: string; linkUrl: string; linkLabel: string; audience: string } | null = null;
     if (t.kind === 'plan' && t.clanId) {
-      const clan = await db.query.clans.findFirst({ where: eq(clans.id, t.clanId), columns: { slug: true, kind: true, name: true } });
+      const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, t.clanId), columns: { slug: true, kind: true, name: true } });
       if (!clan) continue;
       const tier = tierNameOf(clan.kind, t.tier);
       notice = {

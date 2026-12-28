@@ -11,7 +11,7 @@
 import { and, eq, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanKickChannels, clanTwitchChannels, clanYoutubeChannels, clans } from '@/db/schema';
+import { clanAuditLog, clanKickChannels, clanTwitchChannels, clanYoutubeChannels, hosts } from '@/db/schema';
 import { streamsEvents } from '@/lib/creatorSpaces';
 import { isAdminOfClan } from '@/lib/entryGatesDb';
 
@@ -57,7 +57,7 @@ export async function channelConnectedElsewhere(
   }
   if (other == null) return null;
   // clan-scope: global -- the other place's name, to ask "move it from <X>?".
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, other), columns: { name: true } });
+  const row = await db.query.hosts.findFirst({ where: eq(hosts.id, other), columns: { name: true } });
   return { clanId: other, name: row?.name ?? 'another space' };
 }
 
@@ -90,12 +90,12 @@ export async function moveOffer(platform: StreamChannelPlatform, fromClanId: num
   if (fromClanId === toClanId) return null;
   if (!(await isAdminOfClan(fromClanId, userId)) || !(await isAdminOfClan(toClanId, userId))) return null;
   // clan-scope: this clan -- the destination must stream.
-  const to = await db.query.clans.findFirst({ where: eq(clans.id, toClanId), columns: { kind: true, streaming: true } });
+  const to = await db.query.hosts.findFirst({ where: eq(hosts.id, toClanId), columns: { kind: true, streaming: true } });
   if (!streamsEvents(to)) return null;
   const ch = await channelOf(platform, fromClanId);
   if (!ch) return null;
   // clan-scope: global -- the place it is moving from; the admin check above covers it.
-  const from = await db.query.clans.findFirst({ where: eq(clans.id, fromClanId), columns: { name: true } });
+  const from = await db.query.hosts.findFirst({ where: eq(hosts.id, fromClanId), columns: { name: true } });
   return { platform, platformName: PLATFORM_NAMES[platform], fromClanId, fromName: from?.name ?? 'another space', channel: ch.label };
 }
 

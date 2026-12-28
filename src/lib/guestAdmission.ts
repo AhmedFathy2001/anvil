@@ -13,7 +13,7 @@ import { OUTSIDERS_KEY, outsidersGetEventSeats, parseOutsiders } from '@/lib/gue
 import { and, count, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanAuditLog, clanJoinRequests, clanMemberships, clanRoster, clanStaff, clans, eventInvites, events, userNotices, users } from '@/db/schema';
+import { accounts, clanAuditLog, clanJoinRequests, clanMemberships, clanRoster, clanStaff, hosts, eventInvites, events, userNotices, users } from '@/db/schema';
 import { tierOf } from '@/lib/characterState';
 import { isPlausibleRsn } from '@/lib/auth';
 import { isBannedFromClan } from '@/lib/clanBans';
@@ -28,7 +28,7 @@ export function isGuestPolicy(v: string | null | undefined): v is GuestPolicy {
 }
 
 export async function guestPolicyOf(clanId: number): Promise<GuestPolicy> {
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { guestPolicy: true } });
+  const row = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { guestPolicy: true } });
   return isGuestPolicy(row?.guestPolicy) ? row.guestPolicy : 'approval';
 }
 
@@ -131,7 +131,7 @@ export async function admit(opts: {
   // In a CREATOR SPACE the seat is a guest one, like every other player's: there is no in-game clan
   // to be a member of, and a member seat would collide with the creator's real clan membership (an
   // account is a member of one clan at a time — `clan_memberships_one_member_seat`).
-  const hostKind = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true } });
+  const hostKind = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true } });
   if (playerId != null && (await staffsThisClan(clanId, playerId))) {
     const seatId = await findOrCreateSeat(clanId, accountId, {
       // A friends host (lib/friendEventRules) the same: nobody is ever a member of one.
@@ -229,7 +229,7 @@ export async function approveRequest(
   if (req.status !== 'pending') return { ok: false, error: `Already ${req.status}` };
 
   if (await isBannedFromClan(clanId, req.playerId)) {
-    const kind = (await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true } }))?.kind;
+    const kind = (await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true } }))?.kind;
     return { ok: false, error: `That person is banned from this ${isCreatorSpace({ kind }) ? 'space' : 'clan'} — lift the ban first` };
   }
 
@@ -241,7 +241,7 @@ export async function approveRequest(
     req.eventId != null
       ? await db.query.events.findFirst({ where: and(eq(events.id, req.eventId), eq(events.clanId, clanId)), columns: { id: true, openToViewers: true } })
       : undefined;
-  const host = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true, streaming: true } });
+  const host = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true, streaming: true } });
   let seatId: number;
   // A clan event's request is answered the same way unless the clan keeps its event players as
   // guests (lib/guestRules): eventEntry files a per-event request only when they get an event seat.
@@ -277,7 +277,7 @@ export async function approveRequest(
     const acct = await db.query.accounts.findFirst({ where: eq(accounts.id, req.accountId) });
     if (acct && tierOf(acct) === 'manual') {
       const [host, logins] = await Promise.all([
-        db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { name: true } }),
+        db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { name: true } }),
         db.select({ id: users.id }).from(users).where(eq(users.playerId, req.playerId)),
       ]);
       if (host && logins.length > 0) {
@@ -366,7 +366,7 @@ async function notifyDeclined(
 ): Promise<boolean> {
   if (playerId == null) return false;
   const [clan, account, login, event] = await Promise.all([
-    db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { name: true, slug: true, kind: true } }),
+    db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { name: true, slug: true, kind: true } }),
     db.query.accounts.findFirst({ where: eq(accounts.id, accountId), columns: { rsn: true } }),
     db.query.users.findFirst({ where: eq(users.playerId, playerId), columns: { discordId: true } }),
     // clan-scope: the request's own event, and only on this clan (a creator space's per-event ask).

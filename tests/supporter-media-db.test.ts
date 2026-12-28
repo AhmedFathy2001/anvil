@@ -45,7 +45,7 @@ before(async () => {
   DC = await import('../src/lib/displayCase.ts');
   PM = await import('../src/lib/profileMedia.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha' }).returning();
   const [me] = await db.insert(s.players).values({ displayName: 'Me' }).returning();
   const [them] = await db.insert(s.players).values({ displayName: 'Them' }).returning();
   ids.player = me.id;

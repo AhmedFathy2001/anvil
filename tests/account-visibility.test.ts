@@ -42,7 +42,7 @@ before(async () => {
   ({ accountsVisibleToClan, hiddenAccountCount } = await import('../src/lib/accountVisibility.ts'));
 
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'alpha', name: 'Alpha' },
       { slug: 'bravo', name: 'Bravo' },
@@ -91,7 +91,7 @@ test('the other clan sees only its own, in the other direction', async () => {
 
 test('a clan holding neither sees nothing at all', async () => {
   const { db, schema: s } = await loadDb();
-  const [stranger] = await db.insert(s.clans).values({ slug: 'stranger', name: 'Stranger' }).returning();
+  const [stranger] = await db.insert(s.hosts).values({ slug: 'stranger', name: 'Stranger' }).returning();
   assert.deepEqual(await accountsVisibleToClan(stranger.id, person), []);
 });
 
@@ -105,7 +105,7 @@ test('offering it as a guest is what makes it visible', async () => {
   const { db, schema: s } = await loadDb();
   const { admit } = await import('../src/lib/guestAdmission.ts');
   // An open door, so the offer is answered on the spot.
-  await db.update(s.clans).set({ guestPolicy: 'open' }).where(eq(s.clans.id, alpha));
+  await db.update(s.hosts).set({ guestPolicy: 'open' }).where(eq(s.hosts.id, alpha));
 
   const outcome = await admit({ clanId: alpha, accountId: hermitId, source: 'web' });
   assert.equal(outcome.outcome, 'seated');
@@ -128,7 +128,7 @@ test('and taking the seat away takes the visibility with it', async () => {
   // which is what a clan that never admitted them looks like.
   await db.delete(s.clanMemberships).where(eq(s.clanMemberships.id, seat!.id));
   assert.deepEqual((await accountsVisibleToClan(alpha, person)).map((a) => a.rsn), ['The Main']);
-  await db.update(s.clans).set({ guestPolicy: 'approval' }).where(eq(s.clans.id, alpha));
+  await db.update(s.hosts).set({ guestPolicy: 'approval' }).where(eq(s.hosts.id, alpha));
 });
 
 test('a new character says nothing to any clan without a seat', async () => {
@@ -332,7 +332,7 @@ test('guesting with it does', async () => {
   const { getPersona } = await import('../src/lib/memberProfile.ts');
   const { admit } = await import('../src/lib/guestAdmission.ts');
   const { db, schema: s } = await loadDb();
-  await db.update(s.clans).set({ guestPolicy: 'open' }).where(eq(s.clans.id, alpha));
+  await db.update(s.hosts).set({ guestPolicy: 'open' }).where(eq(s.hosts.id, alpha));
   await admit({ clanId: alpha, accountId: hermitId, source: 'web' });
 
   const seat = await db.query.clanMemberships.findFirst({
@@ -353,7 +353,7 @@ test('the locker says which characters are already waiting at this clan’s door
   const { buildLocker } = await import('../src/lib/profileLocker.ts');
   const { admit } = await import('../src/lib/guestAdmission.ts');
   const { db, schema: s } = await loadDb();
-  await db.update(s.clans).set({ guestPolicy: 'approval' }).where(eq(s.clans.id, bravo));
+  await db.update(s.hosts).set({ guestPolicy: 'approval' }).where(eq(s.hosts.id, bravo));
   const loginId = (await db.query.users.findFirst({ where: eq(s.users.playerId, person) }))!.id;
 
   const before = await buildLocker(bravo, person, loginId);
@@ -384,7 +384,7 @@ test("the locker's open sign-ups are only the person's own clans' events, named 
   const { db, schema: s } = await loadDb();
   const loginId = (await db.query.users.findFirst({ where: eq(s.users.playerId, person) }))!.id;
 
-  const [stranger] = await db.insert(s.clans).values({ slug: 'far-away', name: 'Far Away' }).returning();
+  const [stranger] = await db.insert(s.hosts).values({ slug: 'far-away', name: 'Far Away' }).returning();
   const start = new Date(Date.now() + 7 * 86_400_000).toISOString();
   await db.insert(s.events).values([
     { clanId: alpha, name: 'Alpha Bingo', startDate: start, visibility: 'public', boardSize: 5 },
@@ -405,7 +405,7 @@ test('in a creator space the locker lists every character of theirs, seat or not
   const { buildLocker } = await import('../src/lib/profileLocker.ts');
   const { db, schema: s } = await loadDb();
   const loginId = (await db.query.users.findFirst({ where: eq(s.users.playerId, person) }))!.id;
-  const [space] = await db.insert(s.clans).values({ slug: 'creator-space', name: 'Creator', kind: 'creator', plan: 'creator_free' }).returning();
+  const [space] = await db.insert(s.hosts).values({ slug: 'creator-space', name: 'Creator', kind: 'creator', plan: 'creator_free' }).returning();
 
   const locker = await buildLocker(space.id, person, loginId, new Date(), null, { space: true });
   assert.deepEqual(locker.accounts.map((a) => a.rsn).sort(), ['The Alt', 'The Hermit', 'The Main']);
@@ -428,7 +428,7 @@ test('a creator space asks for setup only while it is not done — no seat there
   const { buildLocker } = await import('../src/lib/profileLocker.ts');
   const { db, schema: s } = await loadDb();
   const loginId = (await db.query.users.findFirst({ where: eq(s.users.playerId, person) }))!.id;
-  const [space] = await db.insert(s.clans).values({ slug: 'setup-space', name: 'Setup', kind: 'creator', plan: 'creator_free' }).returning();
+  const [space] = await db.insert(s.hosts).values({ slug: 'setup-space', name: 'Setup', kind: 'creator', plan: 'creator_free' }).returning();
 
   const before = await buildLocker(space.id, person, loginId, new Date(), null, { space: true });
   assert.equal(before.setupNeeded, true, 'nothing verified yet: the card is right to ask');
@@ -441,7 +441,7 @@ test('a creator space asks for setup only while it is not done — no seat there
     assert.equal(after.connection.connected, true);
     assert.equal(after.connection.lastPingRsn, 'The Main');
     // A clan that seats none of them still asks — there is nothing of theirs there to track.
-    const [empty] = await db.insert(s.clans).values({ slug: 'no-seats', name: 'No seats' }).returning();
+    const [empty] = await db.insert(s.hosts).values({ slug: 'no-seats', name: 'No seats' }).returning();
     assert.equal((await buildLocker(empty.id, person, loginId)).setupNeeded, true);
   } finally {
     await db.update(s.accounts).set({ verifiedAt: null, liveStatsAt: null }).where(eq(s.accounts.id, mainId));

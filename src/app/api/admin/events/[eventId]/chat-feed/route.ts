@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, events } from '@/db/schema';
+import { hosts, events } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
 import { auditEventChatSetting, auditTeamChatsPrivate, forgetChatTag, platformChatOn, setEventChat, setEventChatPaused } from '@/lib/eventChat';
@@ -37,7 +37,7 @@ async function view(eventId: number) {
     columns: { chatFeed: true, chatEnabled: true, chatPaused: true, rules: true, endDate: true, forceEndedAt: true, name: true, clanId: true },
   });
   // clan-scope: this clan -- the event's own host, for the tag derived from its name
-  const clan = row ? await db.query.clans.findFirst({ where: eq(clans.id, row.clanId), columns: { name: true } }) : null;
+  const clan = row ? await db.query.hosts.findFirst({ where: eq(hosts.id, row.clanId), columns: { name: true } }) : null;
   const parsed = parseEventRules(row?.rules);
   const stored = parsed.chatTag;
   return {

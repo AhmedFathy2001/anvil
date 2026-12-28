@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, supporterSubscriptions, users } from '@/db/schema';
+import { hosts, supporterSubscriptions, users } from '@/db/schema';
 import { CAN_BILL, requirePlatformPage } from '@/lib/platformAccess';
 import { hasPlatformRole } from '@/lib/clanRoles';
 import { listUnmatchedPurchases } from '@/lib/unmatchedPurchases';
@@ -63,19 +63,19 @@ export default async function StaffSubscriptionsPage({
   // clan-scope: global -- the platform's own view of every clan's billing.
   const clanRows = await db
     .select({
-      id: clans.id,
-      name: clans.name,
-      slug: clans.slug,
-      kind: clans.kind,
-      plan: clans.plan,
-      contactEmail: clans.contactEmail,
-      trialEndsAt: clans.trialEndsAt,
-      currentPeriodEnd: clans.currentPeriodEnd,
-      cancelAtPeriodEnd: clans.cancelAtPeriodEnd,
-      gumroadSubscriptionId: clans.gumroadSubscriptionId,
+      id: hosts.id,
+      name: hosts.name,
+      slug: hosts.slug,
+      kind: hosts.kind,
+      plan: hosts.plan,
+      contactEmail: hosts.contactEmail,
+      trialEndsAt: hosts.trialEndsAt,
+      currentPeriodEnd: hosts.currentPeriodEnd,
+      cancelAtPeriodEnd: hosts.cancelAtPeriodEnd,
+      gumroadSubscriptionId: hosts.gumroadSubscriptionId,
     })
-    .from(clans)
-    .where(eq(clans.status, 'active'));
+    .from(hosts)
+    .where(eq(hosts.status, 'active'));
 
   const paidClans = clanRows
     .map((c) => ({ ...c, billing: billingStatus({ ...c, ...subscriptionFacts(c.gumroadSubscriptionId, c.plan) }, now) }))

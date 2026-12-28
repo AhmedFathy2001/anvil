@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanCofferBroadcasts, clanCofferSyncEvents, clans, cofferEntries, type CofferEntry } from '@/db/schema';
+import { clanCofferBroadcasts, clanCofferSyncEvents, cofferEntries, type CofferEntry, clans } from '@/db/schema';
 import { parseCofferBroadcast, rsnKey, splitDeposit } from '@/lib/cofferBroadcastParse';
 import { memberPersonOfSeat, type Tx } from '@/lib/cofferSync';
 

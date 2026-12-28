@@ -5,17 +5,17 @@
 // rows; every lookup says which namespace it means, or asks for both and decides.
 
 import { and, eq, ne, sql, type SQL } from 'drizzle-orm';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import type { AddressKind } from '@/lib/clanScopedPaths';
 
 /** The WHERE fragment for one namespace. 'clan' covers every non-space kind (clan, friends). */
 export function inNamespace(kind: AddressKind): SQL {
-  return kind === 'creator' ? eq(clans.kind, 'creator') : ne(clans.kind, 'creator');
+  return kind === 'creator' ? eq(hosts.kind, 'creator') : ne(hosts.kind, 'creator');
 }
 
 /** `slug = x` inside one namespace. */
 export function slugIn(slug: string, kind: AddressKind): SQL {
-  return and(eq(clans.slug, slug), inNamespace(kind))!;
+  return and(eq(hosts.slug, slug), inNamespace(kind))!;
 }
 
 /** The namespace a clans row's kind belongs to. */
@@ -49,8 +49,8 @@ export function parseTypedSlug(raw: string | null | undefined): { slug: string; 
  * paired with {@link clanBeforeSpace} so the clan wins when two rows share it.
  */
 export function slugWhere(slug: string, kind: AddressKind | null): SQL {
-  return kind ? slugIn(slug, kind) : eq(clans.slug, slug);
+  return kind ? slugIn(slug, kind) : eq(hosts.slug, slug);
 }
 
 /** ORDER BY that puts a clan ahead of a same-slug space: a bare slug has always meant a clan. */
-export const clanBeforeSpace = sql`(${clans.kind} = 'creator')`;
+export const clanBeforeSpace = sql`(${hosts.kind} = 'creator')`;

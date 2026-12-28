@@ -62,7 +62,7 @@ before(async () => {
   ({ banFromClan } = await import('../src/lib/clanBans.ts'));
 
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       // THE HOST KEEPS TO ITSELF, and every "invisible to outsiders" assertion below depends on it.
       // Whether a stranger may read a clan is the CLAN's setting, and it defaults to public — so a

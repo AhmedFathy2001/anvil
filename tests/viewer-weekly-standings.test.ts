@@ -104,7 +104,7 @@ before(async () => {
   R = await import('../src/lib/competitionRows.ts');
 
   const [host, guest, hush] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'host', name: 'Iron Host', visibility: 'public' },
       { slug: 'guest', name: 'Guest Clan', visibility: 'public' },

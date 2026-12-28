@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { and, count, desc, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, clans, eventCohosts, tileSuggestions, users } from '@/db/schema';
+import { clanRoster, hosts, eventCohosts, tileSuggestions, users } from '@/db/schema';
 import { verifyTileEditorForEvent, verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
 import { requireClan } from '@/lib/clanContext';
@@ -42,7 +42,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
     note: tileSuggestions.note,
     tileId: tileSuggestions.tileId,
     createdAt: tileSuggestions.createdAt,
-    clanName: clans.name,
+    clanName: hosts.name,
     by: users.displayName,
   };
 
@@ -52,7 +52,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
     const rows = await db
       .select(select)
       .from(tileSuggestions)
-      .innerJoin(clans, eq(clans.id, tileSuggestions.clanId))
+      .innerJoin(hosts, eq(hosts.id, tileSuggestions.clanId))
       .leftJoin(users, eq(users.id, tileSuggestions.userId))
       .where(eq(tileSuggestions.eventId, eventId))
       .orderBy(desc(tileSuggestions.createdAt))
@@ -68,7 +68,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
   const rows = await db
     .select(select)
     .from(tileSuggestions)
-    .innerJoin(clans, eq(clans.id, tileSuggestions.clanId))
+    .innerJoin(hosts, eq(hosts.id, tileSuggestions.clanId))
     .leftJoin(users, eq(users.id, tileSuggestions.userId))
     .where(and(eq(tileSuggestions.eventId, eventId), eq(tileSuggestions.clanId, clan.id)))
     .orderBy(desc(tileSuggestions.createdAt))

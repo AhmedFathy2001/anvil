@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { desc, eq, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, feedback, feedbackVotes, users } from '@/db/schema';
+import { hosts, feedback, feedbackVotes, users } from '@/db/schema';
 import { requirePlatformApi } from '@/lib/platformAccess';
 
 /**
@@ -41,13 +41,13 @@ export async function GET() {
       votes: sql<number>`(select count(*) from ${feedbackVotes} v where v.feedback_id = ${feedback.id}) + 1`.mapWith(Number),
       createdAt: feedback.createdAt,
       reporter: users.displayName,
-      clanName: clans.name,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
     })
     .from(feedback)
     .leftJoin(users, eq(feedback.userId, users.id))
-    .leftJoin(clans, eq(feedback.clanId, clans.id))
+    .leftJoin(hosts, eq(feedback.clanId, hosts.id))
     .orderBy(desc(feedback.createdAt));
 
   return NextResponse.json({ items: rows });

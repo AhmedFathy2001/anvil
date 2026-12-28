@@ -124,7 +124,7 @@ before(async () => {
   const loaded = await loadDb();
   pool = loaded.pool;
   const { db, schema: s } = loaded;
-  const clanId = (await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning())[0].id;
+  const clanId = (await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha', status: 'active' }).returning())[0].id;
   const now = new Date().toISOString();
   const seat = async (name: string, tok: string, teamId: number, eventId: number) => {
     const person = (await db.insert(s.players).values({ displayName: name }).returning())[0].id;

@@ -84,7 +84,7 @@ async function put(as: string, id: number, body: Record<string, unknown>) {
 before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
-  const [clan] = await db.insert(s.clans).values({ slug: 'gate', name: 'Gate', status: 'active' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'gate', name: 'Gate', status: 'active' }).returning();
   for (const role of ['moderator', 'treasurer']) {
     const [p] = await db.insert(s.players).values({ displayName: role }).returning();
     const [u] = await db.insert(s.users).values({ displayName: role, discordId: `d-${role}`, playerId: p.id }).returning();

@@ -41,7 +41,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   I = await import('../src/lib/eventStaffInvites.ts');
   E = await import('../src/lib/eventEditors.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'host', name: 'Host Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'host', name: 'Host Clan' }).returning();
   clanId = clan.id;
   [event, other] = await db
     .insert(s.events)

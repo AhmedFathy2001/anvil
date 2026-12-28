@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { clanPathOf } from '@/lib/clanScopedPaths';
 import { eq } from 'drizzle-orm';
 import { db } from '@/db';
-import { clans, users } from '@/db/schema';
+import { hosts, users } from '@/db/schema';
 import { exchangeCodeForTokenSet, fetchDiscordUser } from '@/lib/discord-oauth';
 import { storeJoinGrant } from '@/lib/discordUserTokens';
 import { joinPendingEventServersNow } from '@/lib/eventDiscord';
@@ -157,7 +157,7 @@ async function handleBotConnect(
   const slugFor = async () => {
     const id = Number(clanIdCookie);
     if (!Number.isInteger(id) || id <= 0) return null;
-    const row = await db.query.clans.findFirst({ where: eq(clans.id, id), columns: { slug: true, kind: true } });
+    const row = await db.query.hosts.findFirst({ where: eq(hosts.id, id), columns: { slug: true, kind: true } });
     return row ?? null;
   };
 

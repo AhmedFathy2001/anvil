@@ -34,8 +34,8 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   auth = await import('../src/lib/auth.ts');
 
-  const [host] = await db.insert(s.clans).values({ slug: 'host', name: 'Host' }).returning();
-  const [mine] = await db.insert(s.clans).values({ slug: 'mine', name: 'Somebody else entirely' }).returning();
+  const [host] = await db.insert(s.hosts).values({ slug: 'host', name: 'Host' }).returning();
+  const [mine] = await db.insert(s.hosts).values({ slug: 'mine', name: 'Somebody else entirely' }).returning();
   const people = await db
     .insert(s.users)
     .values([

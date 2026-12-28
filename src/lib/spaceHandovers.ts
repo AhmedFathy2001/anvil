@@ -12,7 +12,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanStaff, clans, spaceHandovers, userKickLinks, userTwitchLinks, userYoutubeLinks, users } from '@/db/schema';
+import { clanAuditLog, clanStaff, hosts, spaceHandovers, userKickLinks, userTwitchLinks, userYoutubeLinks, users } from '@/db/schema';
 import { createCreatorSpace, ownedCreatorSpaceCount } from '@/lib/clanCreate';
 import { moveClanOwnership } from '@/lib/clanOwnership';
 import {
@@ -119,9 +119,9 @@ async function linksOf(userIds: number[]): Promise<Map<number, ClaimantLinks>> {
 export async function listHandovers(): Promise<HandoverView[]> {
   // clan-scope: platform -- the staff page lists every prepared space across Anvil.
   const rows = await db
-    .select({ h: spaceHandovers, clanName: clans.name, clanSlug: clans.slug })
+    .select({ h: spaceHandovers, clanName: hosts.name, clanSlug: hosts.slug })
     .from(spaceHandovers)
-    .innerJoin(clans, eq(clans.id, spaceHandovers.clanId))
+    .innerJoin(hosts, eq(hosts.id, spaceHandovers.clanId))
     .orderBy(desc(spaceHandovers.createdAt))
     .limit(200);
   const people = [...new Set(rows.flatMap((r) => [r.h.claimantUserId, r.h.preparedByUserId]).filter((x): x is number => x != null))];
@@ -163,9 +163,9 @@ export async function pendingHandoverCount(): Promise<number> {
 /** The handover a claim link names, with its space, or null. */
 export async function handoverForToken(token: string): Promise<{ h: HandoverRow; clanName: string; clanSlug: string } | null> {
   const [r] = await db
-    .select({ h: spaceHandovers, clanName: clans.name, clanSlug: clans.slug })
+    .select({ h: spaceHandovers, clanName: hosts.name, clanSlug: hosts.slug })
     .from(spaceHandovers)
-    .innerJoin(clans, eq(clans.id, spaceHandovers.clanId))
+    .innerJoin(hosts, eq(hosts.id, spaceHandovers.clanId))
     .where(eq(spaceHandovers.tokenHash, hashClaimToken(token)))
     .limit(1);
   return r ?? null;

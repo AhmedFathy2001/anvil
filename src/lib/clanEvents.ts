@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, or, ne, sql } from 'drizzle-orm';
 import { withAdvisoryLock } from '@/lib/crossProcess';
 
 import { db } from '@/db';
-import { clanEventRsvps, clanEvents, clans, users, type ClanEvent } from '@/db/schema';
+import { clanEventRsvps, clanEvents, hosts, users, type ClanEvent } from '@/db/schema';
 import { type ClanEventChannels, type PickedChannel, channelMentions, parseChannels, parsePickedChannel } from '@/lib/clanEventChannels';
 import { type ClanEventModules, anyModule, keyFor, parseModules, signupWindow, surveyKey, takesNames } from '@/lib/clanEventModules';
 import { loadQuestions } from '@/lib/clanEventQuestions';
@@ -370,7 +370,7 @@ export async function setClanEventModules(clanId: number, id: number, raw: unkno
 
 async function eventLink(clanId: number, id: number): Promise<string | null> {
   const base = siteBaseUrl();
-  const clan = await db.query.clans.findFirst({ columns: { slug: true, kind: true }, where: eq(clans.id, clanId) });
+  const clan = await db.query.hosts.findFirst({ columns: { slug: true, kind: true }, where: eq(hosts.id, clanId) });
   return base && clan?.slug ? `${base}${clanPathOf(clan, `/clan-events/${id}`)}` : null;
 }
 

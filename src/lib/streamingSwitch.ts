@@ -9,7 +9,7 @@
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 
@@ -20,11 +20,11 @@ export type SwitchResult = { ok: true } | { ok: false; error: string };
 /** Turn a clan's Streaming on or off. Refused for a creator space (always streams) and for a private clan. */
 export async function setClanStreaming(clanId: number, on: boolean): Promise<SwitchResult> {
   // clan-scope: this clan -- its own kind and visibility.
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true, visibility: true } });
+  const row = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true, visibility: true } });
   if (!row) return { ok: false, error: 'Not found' };
   if (isCreatorSpace(row)) return { ok: false, error: 'A creator space always streams.' };
   if (on && clanVisibilityOf(row.visibility) !== 'public') return { ok: false, error: STREAMING_NEEDS_PUBLIC };
   // clan-scope: this clan -- its own switch.
-  await db.update(clans).set({ streaming: on }).where(eq(clans.id, clanId));
+  await db.update(hosts).set({ streaming: on }).where(eq(hosts.id, clanId));
   return { ok: true };
 }

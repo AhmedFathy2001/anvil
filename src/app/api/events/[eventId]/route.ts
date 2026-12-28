@@ -15,7 +15,7 @@ import { db } from '@/db';
 import { releaseEventTilePools, tileCofferMoney } from '@/lib/coffer';
 import { tileDeleteNeedsTreasurer } from '@/lib/challengePrizes';
 import { postEventRules } from '@/lib/eventRulesPost';
-import { clanAuditLog, clans, eventSignups, events, tiles, teams, completions } from '@/db/schema';
+import { clanAuditLog, hosts, eventSignups, events, tiles, teams, completions } from '@/db/schema';
 import { eventBoardTiles } from '@/lib/comboSql';
 import { nestParts, withoutParts } from '@/lib/combo';
 import { eq, inArray, and, count, not, sql, ne, isNotNull } from 'drizzle-orm';
@@ -1090,7 +1090,7 @@ export async function DELETE(
   // a proof URL is client-sent, and a screenshot may be shared with another clan's bingo. The URLs are
   // gathered before the delete; the files go after it, so this event's own rows no longer count.
   const media = await eventMediaUrls(id);
-  const clanRow = (await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { slug: true, kind: true } })) ?? null;
+  const clanRow = (await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { slug: true, kind: true } })) ?? null;
   // A challenge tile's prize hold isn't left holding gp for a board that no longer exists.
   await releaseEventTilePools(id);
   await db.delete(events).where(eq(events.id, id));

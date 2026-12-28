@@ -41,7 +41,7 @@ export async function POST(request: Request) {
   const slug = typeof body?.slug === 'string' ? body.slug.trim().toLowerCase() : '';
   // Typed by a person: an explicit /c/ or /s/ wins, a bare slug means the clan and then the space.
   const typed = parseTypedSlug(slug);
-  const find = (kind: 'clan' | 'creator') => db.query.clans.findFirst({ where: slugIn(typed!.slug, kind), columns: { id: true } });
+  const find = (kind: 'clan' | 'creator') => db.query.hosts.findFirst({ where: slugIn(typed!.slug, kind), columns: { id: true } });
   const target = typed ? await (typed.kind ? find(typed.kind) : find('clan').then((c) => c ?? find('creator'))) : null;
   if (!target) return NextResponse.json({ error: 'No clan with that address' }, { status: 404 });
   if (target.id === s.clanId) return NextResponse.json({ error: 'That is your own clan' }, { status: 400 });

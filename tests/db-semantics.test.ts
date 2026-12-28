@@ -43,9 +43,9 @@ before(async () => {
   ({ eq, and, count, sum } = await import('drizzle-orm'));
 
   const [clan] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'semantics', name: 'Semantics Clan' })
-    .returning({ id: s.clans.id });
+    .returning({ id: s.hosts.id });
   clanId = clan!.id;
 });
 

@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts, hostRow, setHost } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('billing-trials');
 const DAY = 86_400_000;
@@ -101,15 +102,13 @@ async function user(name = 'Person', extra: Record<string, unknown> = {}) {
 }
 
 async function clanRow(values: Record<string, unknown>) {
-  const { db, schema: s } = await loadDb();
   n += 1;
-  const [c] = await db.insert(s.clans).values({ slug: `c${n}`, name: `Clan ${n}`, status: 'active', gumroadRef: `ref-${n}`, ...values } as never).returning();
+  const [c] = await addHosts({ slug: `c${n}`, name: `Clan ${n}`, status: 'active', gumroadRef: `ref-${n}`, ...values } as never);
   return c;
 }
 
 async function reload(id: number) {
-  const { db, schema: s } = await loadDb();
-  return (await db.query.clans.findFirst({ where: eq(s.clans.id, id) }))!;
+  return hostRow(id);
 }
 
 async function extrasOf(clanId: number) {
@@ -175,7 +174,6 @@ test('a creator space gets the top creator tier', async () => {
 });
 
 test('a deleted clan created again under the same VERIFIED in-game name does not restart the trial', async () => {
-  const { db, schema: s } = await loadDb();
   const { createClan } = await import('../src/lib/clanCreate.ts');
   const { deleteClan } = await import('../src/lib/clanDelete.ts');
   const T = await import('../src/lib/planTrials.ts');
@@ -183,7 +181,7 @@ test('a deleted clan created again under the same VERIFIED in-game name does not
   const first = await createClan({ slug: 'repeat-a', name: 'Repeat', inGameName: 'Repeat CC', ownerUserId: owner.id });
   assert.ok(first.ok);
   if (!first.ok) return;
-  await db.update(s.clans).set({ ingameNameVerifiedAt: new Date().toISOString() }).where(eq(s.clans.id, first.clanId));
+  await setHost(first.clanId, { ingameNameVerifiedAt: new Date().toISOString() });
   await deleteClan(first.clanId, owner.id, 'test');
 
   const again = await createClan({ slug: 'repeat-b', name: 'Repeat', inGameName: 'repeat cc', ownerUserId: owner.id });
@@ -226,7 +224,7 @@ test('delete and create again: an owner who DELETED a trialed clan gets no autom
   assert.ok(a.ok);
   if (!a.ok) return;
   assert.equal((await T.runningPlanTrial(a.clanId))?.tier, 'gold');
-  await db.update(s.clans).set({ inGameName: 'Renamed Before Delete', ingameNameVerifiedAt: null }).where(eq(s.clans.id, a.clanId));
+  await setHost(a.clanId, { inGameName: 'Renamed Before Delete', ingameNameVerifiedAt: null });
   await deleteClan(a.clanId, root.id, 'deleted by staff on the owner\'s request');
 
   assert.equal(await T.ownerDeletedTrialedClan(owner.id), true, 'remembered against the clan\'s OWNER, whoever pressed delete');
@@ -272,7 +270,6 @@ test('a clan with a past membership, or one that already had a trial, gets no au
 });
 
 test('a clan that later takes a deleted clan\'s in-game name keeps its trial and is flagged for staff', async () => {
-  const { db, schema: s } = await loadDb();
   const { createClan } = await import('../src/lib/clanCreate.ts');
   const { deleteClan } = await import('../src/lib/clanDelete.ts');
   const T = await import('../src/lib/planTrials.ts');
@@ -281,13 +278,13 @@ test('a clan that later takes a deleted clan\'s in-game name keeps its trial and
   const old = await createClan({ slug: 'later-old', name: 'Later Old', inGameName: 'Later CC', ownerUserId: owner.id });
   assert.ok(old.ok);
   if (!old.ok) return;
-  await db.update(s.clans).set({ ingameNameVerifiedAt: new Date().toISOString() }).where(eq(s.clans.id, old.clanId));
+  await setHost(old.clanId, { ingameNameVerifiedAt: new Date().toISOString() });
   await deleteClan(old.clanId, owner.id, 'test');
   const someoneElse = await user('Later Two');
   const fresh = await createClan({ slug: 'later-new', name: 'Later New', inGameName: 'Something Else', ownerUserId: someoneElse.id });
   assert.ok(fresh.ok);
   if (!fresh.ok) return;
-  await db.update(s.clans).set({ inGameName: 'Later CC' }).where(eq(s.clans.id, fresh.clanId));
+  await setHost(fresh.clanId, { inGameName: 'Later CC' });
   assert.equal((await T.runningPlanTrial(fresh.clanId))?.tier, 'gold', 'nothing is clawed back');
   const listed = (await O.listTrials()).trials.find((t) => t.kind === 'plan' && t.target === 'Later New');
   assert.match(listed?.flag ?? '', /already used a trial/);
@@ -1001,7 +998,7 @@ test('a waiting membership stops being an extra one the moment it is the clan\'s
   assert.equal((await extrasOf(clan.id))[0].state, 'waiting');
   // The Silver ends first, and staff put the clan on the waiting membership by hand: its next charge
   // arrives for the clan's OWN subscription, and the waiting row is closed with it.
-  await db.update(s.clans).set({ plan: 'free', memberCap: 50, gumroadSubscriptionId: 'sub-wo-new' }).where(eq(s.clans.id, clan.id));
+  await db.update(s.hosts).set({ plan: 'free', memberCap: 50, gumroadSubscriptionId: 'sub-wo-new' }).where(eq(s.hosts.id, clan.id));
   await post({ resource_name: 'sale', is_recurring_charge: 'true', sale_id: 'sale-wo-2', subscription_id: 'sub-wo-new', 'variants[Tier]': 'Anvil Gold', recurrence: 'monthly' });
   assert.equal((await reload(clan.id)).plan, 'gold');
   assert.equal((await extrasOf(clan.id))[0].resolution, 'applied');

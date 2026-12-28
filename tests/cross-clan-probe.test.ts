@@ -50,9 +50,9 @@ before(async () => {
   ({ accountsVisibleToClan } = await import('../src/lib/accountVisibility.ts'));
 
   // Three clans: A hosts, B + C are invited.
-  const [A] = await db.insert(s.clans).values({ slug: 'a-host', name: 'Alpha', plan: 'free' }).returning();
-  const [B] = await db.insert(s.clans).values({ slug: 'b-guest', name: 'Bravo' }).returning();
-  const [C] = await db.insert(s.clans).values({ slug: 'c-guest', name: 'Charlie' }).returning();
+  const [A] = await db.insert(s.hosts).values({ slug: 'a-host', name: 'Alpha', plan: 'free' }).returning();
+  const [B] = await db.insert(s.hosts).values({ slug: 'b-guest', name: 'Bravo' }).returning();
+  const [C] = await db.insert(s.hosts).values({ slug: 'c-guest', name: 'Charlie' }).returning();
   G.A = A.id; G.B = B.id; G.C = C.id;
 
   // Staff: A owner (host), B admin + mod, C admin.

@@ -5,9 +5,9 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('clan-home');
 
@@ -27,9 +27,7 @@ before(async () => {
   ({ publicClanHomeView } = await import('../src/lib/clanHome.ts'));
 
   // A fully-filled clan.
-  const [clan] = await db
-    .insert(s.clans)
-    .values({
+  const [clan] = await addHosts({
       slug: 'afkspot',
       name: 'The AFK Spot',
       tagline: 'Slow gains, good company.',
@@ -39,8 +37,7 @@ before(async () => {
       openToChallenges: true,
       requirements: { minTotal: 1500, region: 'EU' },
       ingameNameVerifiedAt: daysFromNow(-10),
-    })
-    .returning();
+    });
   clanId = clan.id;
 
   // Two members (member seats → active roster rows).
@@ -55,7 +52,7 @@ before(async () => {
   await db.insert(s.events).values({ clanId, name: 'Winter Bingo', boardSize: 25, startDate: daysFromNow(-1), endDate: daysFromNow(5) });
 
   // A bare clan with nothing filled in — defaults must be safe.
-  const [bare] = await db.insert(s.clans).values({ slug: 'newbies', name: 'Fresh Clan' }).returning();
+  const [bare] = await db.insert(s.hosts).values({ slug: 'newbies', name: 'Fresh Clan' }).returning();
   bareClanId = bare.id;
 });
 
@@ -102,7 +99,7 @@ test('a missing clan is null, not a throw', async () => {
 test('the member count is member seats — guests left out, members the hiscores have not found kept', async () => {
   // The Clan Hall card counts member seats; this read counted rows whose ACCOUNT status was 'active'
   // (Jagex-side health), so the two pages disagreed about the same clan.
-  const [clan] = await db.insert(s.clans).values({ slug: 'countme', name: 'Count Me' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'countme', name: 'Count Me' }).returning();
   const seat = async (rsn: string, kind: 'member' | 'guest', status = 'active') => {
     const [p] = await db.insert(s.players).values({ displayName: rsn }).returning();
     const [a] = await db

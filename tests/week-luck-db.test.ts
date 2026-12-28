@@ -43,7 +43,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   week = await import('../src/lib/weekLuck.ts');
   board = await import('../src/lib/clogLuckBoard.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'weekluck', name: 'Week Luck' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'weekluck', name: 'Week Luck' }).returning();
   clanId = clan.id;
 });
 
@@ -106,6 +106,6 @@ test('a week is judged from that week’s kills and drops, and only for members 
 });
 
 test('a clan with nobody on the roster has an empty week', async () => {
-  const [other] = await db.insert(s.clans).values({ slug: 'weekluck-empty', name: 'Empty' }).returning();
+  const [other] = await db.insert(s.hosts).values({ slug: 'weekluck-empty', name: 'Empty' }).returning();
   assert.deepEqual(await week.getWeekLuck(other.id), { dry: [], spooned: [], judged: 0, members: 0 });
 });

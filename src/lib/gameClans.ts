@@ -14,7 +14,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accountGameClans, accounts, clanMemberships, clans, gameClans, settings } from '@/db/schema';
+import { accountGameClans, accounts, clanMemberships, hosts, gameClans, settings, clans } from '@/db/schema';
 import { listedClanWhere, showcaseJoinOn } from '@/lib/clanListing';
 import {
   GAME_CLAN_RESTAMP_MS,
@@ -99,13 +99,14 @@ async function anvilClansByKey(keys: string[]): Promise<Map<string, AnvilClanRef
   const rows = await db
     .select({
       key: sql<string>`lower(trim(regexp_replace(${clans.inGameName}, '[\\s_\\u00a0]+', ' ', 'g')))`,
-      id: clans.id,
-      slug: clans.slug,
-      name: clans.name,
-      logoUrl: clans.logoUrl,
+      id: hosts.id,
+      slug: hosts.slug,
+      name: hosts.name,
+      logoUrl: hosts.logoUrl,
       listed: sql<boolean>`coalesce(${listedClanWhere()}, false)`,
     })
-    .from(clans)
+    .from(hosts)
+    .innerJoin(clans, eq(clans.id, hosts.id))
     .leftJoin(settings, showcaseJoinOn())
     .where(
       and(
@@ -126,8 +127,9 @@ export async function verifiedClanIdForGameName(rawName: string): Promise<number
   if (!key) return null;
   // clan-scope: global -- matching an in-game name to WHICHEVER clan verified it
   const rows = await db
-    .select({ id: clans.id })
-    .from(clans)
+    .select({ id: hosts.id })
+    .from(hosts)
+    .innerJoin(clans, eq(clans.id, hosts.id))
     .where(and(isNotNull(clans.ingameNameVerifiedAt), sql`lower(trim(regexp_replace(${clans.inGameName}, '[\\s_\\u00a0]+', ' ', 'g'))) = ${key}`))
     .limit(2);
   return rows.length === 1 ? rows[0].id : null;

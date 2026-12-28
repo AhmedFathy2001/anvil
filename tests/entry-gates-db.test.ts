@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('entry-gates');
 
@@ -166,7 +167,7 @@ test('the plugin schedule says who may join a gated event, in a few words; an op
   assert.equal(sched.bingos.find((b) => b.id === open.id)?.gate, undefined);
 
   // An ordinary clan ignores the column (lib/entryGates gatesApply), so the panel does too.
-  const [clan] = await db.insert(s.clans).values({ slug: 'sched-clan', name: 'Sched Clan', inGameName: 'Sched Clan' }).returning();
+  const [clan] = await addHosts({ slug: 'sched-clan', name: 'Sched Clan', inGameName: 'Sched Clan' });
   const [plain] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Clan Night', boardSize: 5, entry: 'open', visibility: 'public', startDate: start, entryGates: JSON.stringify({ anyOf: [{ kind: 'discord-booster' }] }) })
@@ -360,7 +361,7 @@ test('a seat from another event does not skip this event’s gate (the sign-up c
 });
 
 test('an ordinary clan ignores the column; info for the join card makes no external call', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'real-clan', name: 'Real Clan', inGameName: 'Real Clan' }).returning();
+  const [clan] = await addHosts({ slug: 'real-clan', name: 'Real Clan', inGameName: 'Real Clan' });
   const ev = await gatedEvent('Clan Bingo', { anyOf: [{ kind: 'twitch-follow' }] }, clan.id);
   const v = await person('Clan Visitor');
   assert.equal(await G.entryGateVerdict({ eventId: ev, userId: v.userId, playerId: v.playerId }), null);
@@ -488,6 +489,6 @@ test('only an admin of a creator space may connect its channel', async () => {
   const stranger = await person('Stranger');
   assert.equal(await G.isAdminOfCreatorSpace(spaceId, host.userId), true);
   assert.equal(await G.isAdminOfCreatorSpace(spaceId, stranger.userId), false);
-  const clan = await db.query.clans.findFirst({ where: and(eq(s.clans.slug, 'real-clan')) });
+  const clan = await db.query.hosts.findFirst({ where: and(eq(s.hosts.slug, 'real-clan')) });
   assert.equal(await G.isAdminOfCreatorSpace(clan!.id, host.userId), false);
 });

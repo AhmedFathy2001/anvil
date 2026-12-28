@@ -2,17 +2,17 @@ import { notPractice } from '@/lib/practiceScope';
 import { raceGraph, teamRoute } from '@/lib/raceRoutes';
 import { eventRaceOpts, loadRacePicks } from '@/lib/raceRoutePicks';
 import { db } from '@/db';
-import { clans, events, teams, eventParticipants, clanRoster, eventSignups, signupFees, eventStartProofs, teamStaff, tiles, completions } from '@/db/schema';
+import { hosts, events, teams, eventParticipants, clanRoster, eventSignups, signupFees, eventStartProofs, teamStaff, tiles, completions } from '@/db/schema';
 import { and, eq, inArray, isNull, isNotNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { notGoalsEvent } from '@/lib/friendEventsSql';
 
 // The clan a board belongs to, named on every card so a team from another clan is legible as one —
 // and so its link can cross to the right address rather than resolving against the page's prefix.
-const hostClan = alias(clans, 'host_clan');
+const hostClan = alias(hosts, 'host_clan');
 // A co-host's team (teams.clan_id) is played from the CO-HOST's own address (lib/eventScope
 // `requireEventForParticipantPage`), so its card links there — LEFT joined, a host team has none.
-const teamClan = alias(clans, 'team_clan');
+const teamClan = alias(hosts, 'team_clan');
 // Spelled with sql.raw: inside .select() Drizzle renders `${alias.col}` BARE, and both aliases have
 // a `slug` — Postgres would refuse the ambiguity.
 const HOME_CLAN_SLUG = sql<string>`coalesce(${sql.raw('"team_clan"."slug"')}, ${sql.raw('"host_clan"."slug"')})`;

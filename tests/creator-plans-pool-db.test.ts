@@ -60,7 +60,7 @@ before(async () => {
   P = await import('../src/lib/creatorPlansDb.ts');
   EN = await import('../src/lib/enroll.ts');
   assert.equal(pool.options.max, 2, 'the pool really is tiny');
-  const [clan] = await db.insert(s.clans).values({ slug: 'pool-space', name: 'Pool Space', kind: 'creator', plan: 'creator_free' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'pool-space', name: 'Pool Space', kind: 'creator', plan: 'creator_free' }).returning();
   spaceId = clan.id;
   [{ id: a }] = await db.insert(s.events).values({ clanId: spaceId, name: 'Pool A', boardSize: 5, startDate: day(7), endDate: day(10) }).returning();
   [{ id: b }] = await db.insert(s.events).values({ clanId: spaceId, name: 'Pool B', boardSize: 5, startDate: day(8), endDate: day(11) }).returning();

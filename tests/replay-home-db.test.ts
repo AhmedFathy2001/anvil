@@ -65,8 +65,8 @@ after(async () => {
 });
 
 test('Live now lists public streams, clan ones to insiders, never link, ended, quiet or banned', async () => {
-  const [open] = await db.insert(s.clans).values({ slug: 'open-clan', name: 'Open Clan' }).returning();
-  const [shut] = await db.insert(s.clans).values({ slug: 'shut-clan', name: 'Shut Clan', visibility: 'members' }).returning();
+  const [open] = await db.insert(s.hosts).values({ slug: 'open-clan', name: 'Open Clan' }).returning();
+  const [shut] = await db.insert(s.hosts).values({ slug: 'shut-clan', name: 'Shut Clan', visibility: 'members' }).returning();
   const a = await person();
   const b = await person();
   const c = await person();

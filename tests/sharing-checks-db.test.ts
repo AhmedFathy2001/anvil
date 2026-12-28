@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
 import { clanHeaders } from './helpers/clanHeader.ts';
 import { callRoute } from './helpers/routeCall.ts';
@@ -137,7 +138,7 @@ before(async () => {
   FC = await import('../src/lib/footprintCheck.ts');
   route = await import('../src/app/api/admin/events/[eventId]/integrity/route.ts');
 
-  clanId = (await db.insert(s.clans).values({ slug: 'afk', name: 'The AFK Spot', inGameName: 'AFK' }).returning())[0].id;
+  clanId = (await addHosts({ slug: 'afk', name: 'The AFK Spot', inGameName: 'AFK' }))[0].id;
   olive = await login('Olive');
   bob = await login('Bob');
   sam = await login('Sam');

@@ -48,7 +48,7 @@ before(async () => {
   A = await import('../src/lib/standingsAccess.ts');
   V = await import('../src/lib/viewerEvents.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'forge', name: 'Forge' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'forge', name: 'Forge' }).returning();
   const soon = new Date(Date.now() + 7 * 86_400_000).toISOString();
   const mkEvent = async (key: string, name: string) => {
     const [e] = await db.insert(s.events).values({ clanId: clan.id, name, boardSize: 25, endDate: soon }).returning();

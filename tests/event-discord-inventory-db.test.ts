@@ -42,7 +42,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   process.env.DISCORD_BOT_TOKEN = 'inventory-test-token';
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'inv', name: 'Inventory Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'inv', name: 'Inventory Clan' }).returning();
   await db.insert(s.settings).values([
     { clanId: clan.id, key: 'discord_team_sync_enabled', value: 'true' },
     { clanId: clan.id, key: 'discord_guild_id', value: GUILD },

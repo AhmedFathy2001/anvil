@@ -7,6 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('chat-feed');
 let db: Awaited<ReturnType<typeof loadDb>>['db'];
@@ -42,8 +43,8 @@ before(async () => {
   });
   await listener.query('LISTEN anvil_push');
 
-  const [home] = await db.insert(s.clans).values({ slug: 'home', name: 'Home Clan', inGameName: 'Home CC' }).returning();
-  const [away] = await db.insert(s.clans).values({ slug: 'away', name: 'Away Clan' }).returning();
+  const [home] = await addHosts({ slug: 'home', name: 'Home Clan', inGameName: 'Home CC' });
+  const [away] = await db.insert(s.hosts).values({ slug: 'away', name: 'Away Clan' }).returning();
   await db.insert(s.settings).values({ clanId: home.id, key: 'chat_feed_share_guests', value: 'true' });
 
   await person('Sender', home.id);

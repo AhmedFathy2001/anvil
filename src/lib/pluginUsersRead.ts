@@ -66,7 +66,7 @@ export async function pluginUsersNow(now: number = Date.now()): Promise<PluginUs
              count(distinct a.id)                                          as day
         from accounts a
         join clan_roster r on r.account_id = a.id
-        join clans c on c.id = r.clan_id
+        join hosts c on c.id = r.clan_id
        where a.live_stats_at >= ${d1}
        group by c.id, c.name
     `),

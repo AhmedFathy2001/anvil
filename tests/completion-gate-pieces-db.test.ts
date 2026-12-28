@@ -43,7 +43,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   ({ evaluateCompletionGate } = await import('../src/lib/completionGate.ts'));
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'pieces', name: 'Pieces Test' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'pieces', name: 'Pieces Test' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Point Hunt', boardSize: 0, scoringMode: 'points', startDate: hoursAgo(72), tilesRevealed: 1 })

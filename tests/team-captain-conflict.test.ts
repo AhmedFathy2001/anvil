@@ -29,7 +29,7 @@ before(async () => {
   pool = pl;
   C = await import('../src/lib/teamCaptain.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'host', name: 'Host Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'host', name: 'Host Clan' }).returning();
   const evs = await db
     .insert(s.events)
     .values([

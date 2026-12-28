@@ -13,7 +13,7 @@ import { supporterForUser, supporterInk } from '@/lib/supporter';
 import { and, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, eventParticipants, events, feedItems, guestPresence, users } from '@/db/schema';
+import { accounts, clanMemberships, hosts, eventParticipants, events, feedItems, guestPresence, users, clans } from '@/db/schema';
 import { eventHasStarted } from '@/lib/completionGate';
 import { parseStamp } from '@/lib/dbTime';
 import { log } from '@/lib/logger';
@@ -30,6 +30,7 @@ import {
   type FeedItem,
   type Recipient,
 } from '@/lib/chatFeedRules';
+import { findHost } from '@/lib/hostRow';
 
 /** A guest-channel report older than this is nobody: the plugin refreshes it well inside. */
 export const GUEST_PRESENCE_TTL_MS = 10 * 60_000;
@@ -104,10 +105,7 @@ async function memberClansOf(userIds: number[]): Promise<Map<number, Set<number>
 export async function setGuestPresence(accountId: number, userId: number, guestChannel: string | null): Promise<{ clanId: number; name: string } | null> {
   const name = guestChannel?.trim();
   const clan = name
-    ? await db.query.clans.findFirst({
-        where: sql`lower(trim(${clans.inGameName})) = lower(${name})`,
-        columns: { id: true, name: true },
-      })
+    ? await findHost(sql`lower(trim(${clans.inGameName})) = lower(${name})`)
     : null;
   if (!clan) {
     await db.delete(guestPresence).where(eq(guestPresence.accountId, accountId));
@@ -205,9 +203,9 @@ async function personalCandidates(sender: { accountId: number; userId: number })
 
   // Guest bridge, inward: the sender's own clans → whoever is guesting in them right now.
   const own = await db
-    .select({ clanId: clanMemberships.clanId, name: clans.name })
+    .select({ clanId: clanMemberships.clanId, name: hosts.name })
     .from(clanMemberships)
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .where(and(eq(clanMemberships.accountId, sender.accountId), eq(clanMemberships.kind, 'member'), isNull(clanMemberships.leftAt)));
   for (const clan of own) {
     if (!(await clanSharesWithGuests(clan.clanId))) continue;

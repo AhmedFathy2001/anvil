@@ -13,7 +13,7 @@ import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import {
   clanKickChannels,
-  clans,
+  hosts,
   clanTwitchChannels,
   events,
   promoBlockedDomains,
@@ -490,7 +490,7 @@ export async function reportContent(
     const [prof, clan] = await Promise.all([
       profileOf(space.id),
       // clan-scope: the reported space itself.
-      db.query.clans.findFirst({ where: eq(clans.id, space.id), columns: { name: true, tagline: true, logoUrl: true, bannerUrl: true } }),
+      db.query.hosts.findFirst({ where: eq(hosts.id, space.id), columns: { name: true, tagline: true, logoUrl: true, bannerUrl: true } }),
     ]);
     snapshot = buildSnapshot(
       [
@@ -562,14 +562,14 @@ export async function listPromoReports(status: 'open' | 'all' = 'open', limit = 
     .select({
       r: promoReports,
       reporter: users.displayName,
-      clanName: clans.name,
-      clanSlug: clans.slug,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
       hiddenAt: spaceProfiles.hiddenAt,
       panelTitle: spacePanels.title,
       panelStaffHidden: spacePanels.staffHiddenAt,
     })
     .from(promoReports)
-    .innerJoin(clans, eq(clans.id, promoReports.clanId))
+    .innerJoin(hosts, eq(hosts.id, promoReports.clanId))
     .leftJoin(users, eq(users.id, promoReports.reporterUserId))
     .leftJoin(spaceProfiles, eq(spaceProfiles.clanId, promoReports.clanId))
     .leftJoin(spacePanels, eq(spacePanels.id, promoReports.panelId))
@@ -632,17 +632,17 @@ export async function resolvePromoReport(id: number, action: 'hide' | 'dismiss',
 export async function listStaffHidden() {
   // clan-scope: global -- platform staff view across every space.
   const panels = await db
-    .select({ id: spacePanels.id, title: spacePanels.title, clanId: spacePanels.clanId, clanName: clans.name, clanSlug: clans.slug, at: spacePanels.staffHiddenAt })
+    .select({ id: spacePanels.id, title: spacePanels.title, clanId: spacePanels.clanId, clanName: hosts.name, clanSlug: hosts.slug, at: spacePanels.staffHiddenAt })
     .from(spacePanels)
-    .innerJoin(clans, eq(clans.id, spacePanels.clanId))
+    .innerJoin(hosts, eq(hosts.id, spacePanels.clanId))
     .where(sql`${spacePanels.staffHiddenAt} is not null`)
     .orderBy(desc(spacePanels.staffHiddenAt))
     .limit(200);
   // clan-scope: global -- platform staff view across every space.
   const spaces = await db
-    .select({ clanId: spaceProfiles.clanId, clanName: clans.name, clanSlug: clans.slug, at: spaceProfiles.hiddenAt })
+    .select({ clanId: spaceProfiles.clanId, clanName: hosts.name, clanSlug: hosts.slug, at: spaceProfiles.hiddenAt })
     .from(spaceProfiles)
-    .innerJoin(clans, eq(clans.id, spaceProfiles.clanId))
+    .innerJoin(hosts, eq(hosts.id, spaceProfiles.clanId))
     .where(sql`${spaceProfiles.hiddenAt} is not null`)
     .orderBy(desc(spaceProfiles.hiddenAt))
     .limit(200);

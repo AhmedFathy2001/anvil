@@ -13,13 +13,14 @@ import ClanEditor from './ClanEditor';
 import { renewingClanPlan } from '@/lib/clanPlanRenewal';
 import PlatformHiddenToggle from './PlatformHiddenToggle';
 import { db } from '@/db';
-import { clanBoostState, clans } from '@/db/schema';
+import { clanBoostState, hosts } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import ClanBoostGift from './ClanBoostGift';
 import StaffTransferNow from './StaffTransferNow';
 import OwnershipTransfersClient from '../../ownership/OwnershipTransfersClient';
 import { idParam } from '@/lib/routeIds';
 import ClanTrialFacts from './ClanTrialFacts';
+import { findHost } from '@/lib/hostRow';
 
 export const dynamic = 'force-dynamic';
 
@@ -57,12 +58,9 @@ export default async function StaffClanPage({ params }: { params: Promise<{ id: 
   const actions = await platformActions(20, { clanId: clan.id });
   const canWrite = hasPlatformRole(actor.role, 'staff');
   // The billing columns the trial facts need, read straight from the row (lib/planTrials).
-  const trialRow = await db.query.clans.findFirst({
-    where: eq(clans.id, clan.id),
-    columns: { id: true, kind: true, plan: true, inGameName: true, trialEndsAt: true, gumroadSubscriptionId: true, gumroadRef: true, cancelAtPeriodEnd: true },
-  });
+  const trialRow = await findHost(eq(hosts.id, clan.id));
   // clan-scope: this clan -- its own row, by id.
-  const own = await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { platformHidden: true, foundVia: true, foundViaNote: true } });
+  const own = await db.query.hosts.findFirst({ where: eq(hosts.id, clan.id), columns: { platformHidden: true, foundVia: true, foundViaNote: true } });
   const hidden = !!own?.platformHidden;
   const foundVia = foundViaLabel(own?.foundVia);
   const boostGift = await db.query.clanBoostState.findFirst({ where: eq(clanBoostState.clanId, clan.id), columns: { giftLevel: true, giftExpiresAt: true } });

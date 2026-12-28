@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { refreshBotIdentityIfClan } from '@/lib/discordIdentity';
 import { processProfileMedia } from '@/lib/profileMediaProcess';
 import { rateLimitByKey, rateLimitHeaders } from '@/lib/rate-limit';
@@ -55,13 +55,13 @@ export async function POST(request: Request) {
   if (kind === 'panel') return NextResponse.json({ url });
 
   // clan-scope: this space's own row.
-  const before = await db.query.clans.findFirst({ where: eq(clans.id, g.clan.id), columns: { logoUrl: true, bannerUrl: true } });
+  const before = await db.query.hosts.findFirst({ where: eq(hosts.id, g.clan.id), columns: { logoUrl: true, bannerUrl: true } });
   if (kind === 'logo') {
-    await db.update(clans).set({ logoUrl: url }).where(eq(clans.id, g.clan.id));
+    await db.update(hosts).set({ logoUrl: url }).where(eq(hosts.id, g.clan.id));
     void refreshBotIdentityIfClan(g.clan.id);
   } else {
     // A new picture starts centred; the old one's focus meant nothing to it.
-    await db.update(clans).set({ bannerUrl: url, bannerPosition: null }).where(eq(clans.id, g.clan.id));
+    await db.update(hosts).set({ bannerUrl: url, bannerPosition: null }).where(eq(hosts.id, g.clan.id));
   }
   // The picture this replaced, only if it was one of this page's own uploads. Best effort.
   const old = kind === 'logo' ? before?.logoUrl : before?.bannerUrl;
@@ -77,12 +77,12 @@ export async function DELETE(request: Request) {
   const kind = kindOf(new URL(request.url).searchParams.get('kind'));
   if (kind !== 'logo' && kind !== 'banner') return NextResponse.json({ error: 'kind must be logo or banner' }, { status: 400 });
   // clan-scope: this space's own row.
-  const before = await db.query.clans.findFirst({ where: eq(clans.id, g.clan.id), columns: { logoUrl: true, bannerUrl: true } });
+  const before = await db.query.hosts.findFirst({ where: eq(hosts.id, g.clan.id), columns: { logoUrl: true, bannerUrl: true } });
   if (kind === 'logo') {
-    await db.update(clans).set({ logoUrl: null }).where(eq(clans.id, g.clan.id));
+    await db.update(hosts).set({ logoUrl: null }).where(eq(hosts.id, g.clan.id));
     void refreshBotIdentityIfClan(g.clan.id);
   } else {
-    await db.update(clans).set({ bannerUrl: null, bannerPosition: null }).where(eq(clans.id, g.clan.id));
+    await db.update(hosts).set({ bannerUrl: null, bannerPosition: null }).where(eq(hosts.id, g.clan.id));
   }
   const old = kind === 'logo' ? before?.logoUrl : before?.bannerUrl;
   if (isSpaceMediaUrl(old, g.clan.slug)) void del(old).catch(() => {});

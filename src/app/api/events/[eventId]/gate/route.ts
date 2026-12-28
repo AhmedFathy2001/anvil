@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans, events } from '@/db/schema';
+import { clanAuditLog, hosts, events } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
 import { eventForRequest } from '@/lib/eventScope';
@@ -30,7 +30,7 @@ async function guard(request: Request, params: Promise<{ eventId: string }>) {
   if (!Number.isInteger(eventId) || eventId <= 0) return { error: NextResponse.json({ error: 'Bad event' }, { status: 400 }) };
   const event = await eventForRequest(request, eventId);
   if (!event) return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
-  const host = await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { kind: true, streaming: true } });
+  const host = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { kind: true, streaming: true } });
   if (!streamsEvents(host)) return { error: NextResponse.json({ error: 'Turn on Streaming first' }, { status: 404 }) };
   return { session, event, creator: isCreatorSpace(host) };
 }
