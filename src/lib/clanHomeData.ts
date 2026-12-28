@@ -337,7 +337,7 @@ async function namesHiddenOnWeekly(id: number): Promise<Set<string>> {
   return new Set(sets.flatMap((s) => [...s]));
 }
 
-/** The names a clan home card leaves out: banned owners' for everyone, and for a visitor the roster names not on Anvil too. */
+/** The names a clan home card leaves out: banned owners' for everyone, and for a visitor the ones left by an account deletion too. */
 function namesLeftOut(clanId: number, visitor: boolean): Promise<Set<string>> {
   return visitor ? hiddenNamesForViewer(clanId, false) : bannedRosterNames(clanId).catch(() => new Set<string>());
 }

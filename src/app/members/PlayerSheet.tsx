@@ -70,6 +70,7 @@ export default function PlayerSheet({
   held,
   among,
   hiscores,
+  mayInvite,
   look,
   onClose,
 }: {
@@ -84,6 +85,8 @@ export default function PlayerSheet({
   /** Whom they beat to them: "in the clan". */
   among: string;
   hiscores?: HiscoresRosterView;
+  /** The clan's own people: they may send an invite to a name not on Anvil. */
+  mayInvite: boolean;
   look?: SupporterLook;
   onClose: () => void;
 }) {
@@ -308,7 +311,7 @@ export default function PlayerSheet({
                   </dl>
                 </section>
               )}
-              {invite && hiscores && <NotOnAnvilPanel key={invite.seatId} member={invite} view={hiscores} />}
+              {invite && hiscores && <NotOnAnvilPanel key={invite.seatId} member={invite} view={hiscores} mayInvite={mayInvite} />}
             </div>
           </div>
 

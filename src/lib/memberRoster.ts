@@ -26,7 +26,7 @@ export interface RosterPlayer {
   altWords?: string;
   /** One of the viewer's own characters. */
   mine?: true;
-  /** The clan's own people only: a roster name nobody has claimed yet (lib/hiscoresMembers). */
+  /** A roster name nobody has claimed yet (lib/hiscoresMembers). */
   notOnAnvil?: true;
   /** Their kind of account, or Hardcore Worlds, as the game itself reported it; missing when nothing has. */
   type?: RosterType;

@@ -59,27 +59,24 @@ export async function clansWithSwitchOff(key: string): Promise<Set<number>> {
 }
 
 /**
- * The live roster names of this clan that are not on Anvil, as name keys: hidden from anyone outside
- * the clan (lib/clanInsider hiddenNamesForViewer).
+ * The live roster names of this clan left behind by an account deletion (lib/erasedCharacters), as
+ * name keys: hidden from anyone outside the clan (lib/clanInsider hiddenNamesForViewer).
  */
-export async function unclaimedRosterNames(clanId: number): Promise<Set<string>> {
+export async function erasedRosterNames(clanId: number): Promise<Set<string>> {
   const rows = await db
     .select({ rsn: accounts.rsn })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-    .where(and(eq(clanMemberships.clanId, clanId), isNull(clanMemberships.leftAt), isNull(accounts.claimedAt)));
+    .where(and(eq(clanMemberships.clanId, clanId), isNull(clanMemberships.leftAt), isNull(accounts.claimedAt), isNotNull(accounts.erasedAt)));
   return hiddenNameSet(rows.map((r) => r.rsn));
 }
-
-/** A condition on `accounts`: on Anvil (claimed by a signed-in person). For public lists of names. */
-export const onAnvilAccount = isNotNull(accounts.claimedAt);
 
 // ── The side panel ─────────────────────────────────────────────────────────────────────────────
 
 
 /**
- * What the members list's side panel shows for each name not on Anvil. For the clan's own members
- * only: the caller has already decided the viewer is inside the clan.
+ * What the members list's side panel shows for each name not on Anvil: what the hiscores say, to
+ * anyone who may read the list.
  */
 export async function notOnAnvilDetails(clanId: number, accountIds: number[]): Promise<Record<number, NotOnAnvilDetail>> {
   const ids = [...new Set(accountIds)];

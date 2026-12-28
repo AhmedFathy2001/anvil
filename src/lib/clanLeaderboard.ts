@@ -185,7 +185,7 @@ function modeWhere(mode: PlayerMode) {
 /**
  * Who the Hall of Records ranks: everyone on Anvil, plus roster names nobody has claimed, whose XP we
  * read from the official hiscores. An unclaimed name is ranked only through a live member seat in a
- * verified clan that is publicly listed and reads those names. The one public place that names them (lib/hiscoresMembers "Mostly not public").
+ * verified clan that is publicly listed and reads those names. 
  *
  * Written against the plain `accounts` table, in SQL, so the list and "You are #N" count the same people.
  */

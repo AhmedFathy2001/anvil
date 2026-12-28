@@ -179,11 +179,11 @@ test('/profile refuses a signed-out visitor, and sends them back where they were
 
 // ── Not on Anvil yet ──────────────────────────────────────────────────────────────────────────
 
-test('a roster name nobody claimed has no public page until they join (lib/hiscoresMembers)', async () => {
+test('a roster name nobody claimed is answered from the live hiscores, not from here (lib/apexProfiles)', async () => {
   const { db, schema: s } = await loadDb();
   const [stranger] = await db.insert(s.players).values({ displayName: null }).returning();
   await db.insert(s.accounts).values({ playerId: stranger.id, rsn: 'Elvarg Slayer', rsnNormalized: 'elvarg slayer' });
-  assert.equal(await P.apexCharacter('Elvarg Slayer', null), null, 'unclaimed: no /p/ page, card or lookup hit');
+  assert.equal(await P.apexCharacter('Elvarg Slayer', null), null, 'unclaimed: the caller reads the hiscores');
   await db.update(s.accounts).set({ claimedAt: '2026-12-16T10:00:00.000Z' }).where(eq(s.accounts.rsnNormalized, 'elvarg slayer'));
   assert.ok(await P.apexCharacter('Elvarg Slayer', null), 'claimed: public like any character on Anvil');
 });

@@ -15,7 +15,6 @@ import {
   inviteText,
   maskHiddenNames,
   memberSource,
-  outsiderMayName,
   readingsExpired,
   rosterSeatReadable,
   settingOn,
@@ -162,11 +161,6 @@ test('one point a week: finished weeks fold into their last day, gains summed; r
   // Nothing to do the second time round.
   const after = rows.filter((r) => r.id !== 1).map((r) => (r.id === 2 ? { ...r, ...u } : r));
   assert.deepEqual(thinToWeekly(after, '2026-12-20', 0), { updates: [], deleteIds: [] });
-});
-
-test('privacy: an outsider may name a character only once it is on Anvil', () => {
-  assert.equal(outsiderMayName({ claimed: false }), false);
-  assert.equal(outsiderMayName({ claimed: true }), true);
 });
 
 test('privacy: hidden names are masked in place, so nobody inherits a place', () => {
