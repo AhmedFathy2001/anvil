@@ -419,6 +419,8 @@ export interface PollMessageInput {
   chosen?: string[];
   tied?: string[];
   link: string | null;
+  /** Little pictures by option id (lib/discordAppEmojis), for the options that have one. */
+  emojis?: Map<string, { id: string; name: string }>;
 }
 
 /** Names are typed by staff: shown as typed, not as formatting. */
@@ -441,7 +443,8 @@ export function pollMessage(p: PollMessageInput) {
     const full = n === 0 ? 0 : Math.max(1, Math.round((n / top) * BAR));
     const mark = chosen.has(o.id) ? ' (won)' : open && n > 0 && n === top ? ' (leading)' : '';
     const detail = rows ? optionDetail(o) : null;
-    return `**${plain(optionLabel(o))}**${mark}\n${detail ? `-# ${plain(clip(detail, MAX_DETAIL))}\n` : ''}${'▰'.repeat(full)}${'▱'.repeat(BAR - full)} ${n}`;
+    const icon = p.emojis?.get(o.id);
+    return `${icon ? `<:${icon.name}:${icon.id}> ` : ''}**${plain(optionLabel(o))}**${mark}\n${detail ? `-# ${plain(clip(detail, MAX_DETAIL))}\n` : ''}${'▰'.repeat(full)}${'▱'.repeat(BAR - full)} ${n}`;
   };
   const names = (ids: string[] | undefined) => clip(p.options.filter((o) => ids?.includes(o.id)).map((o) => plain(optionLabel(o))).join(', '), 400);
   const voted = `${p.voters} ${p.voters === 1 ? 'person has' : 'people have'} voted.`;
@@ -486,7 +489,7 @@ export function pollMessage(p: PollMessageInput) {
             placeholder: p.options.length > MENU ? `Vote: ${optionLabel(offered[0]).slice(0, 55)} and on` : 'Vote',
             min_values: 1,
             max_values: p.multi ? offered.length : 1,
-            options: offered.map((o) => ({ label: optionLabel(o), value: o.id, ...(optionDetail(o) ? { description: clip(optionDetail(o)!, MAX_DETAIL) } : {}) })),
+            options: offered.map((o) => ({ label: optionLabel(o), value: o.id, ...(p.emojis?.get(o.id) ? { emoji: p.emojis.get(o.id) } : {}), ...(optionDetail(o) ? { description: clip(optionDetail(o)!, MAX_DETAIL) } : {}) })),
           },
         ],
       });
@@ -620,6 +623,97 @@ export function pickersFromStandings(standings: { rsn: string; gained: number }[
   if (scored.length === 0) return [];
   const cut = scored[Math.min(n, scored.length) - 1].gained;
   return scored.filter((s) => s.gained >= cut).map((s) => s.rsn);
+}
+
+// ── Picking in Discord ──────────────────────────────────────────────────────────────────────────
+
+/** Which list a half-made pick was made from: its places mean nothing once staff change the list. */
+export function poolSignature(pool: { type: string; metric: string }[]): string {
+  let h = 5381;
+  for (const c of pool.map((p) => `${p.type}:${p.metric}`).join(',')) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
+  return h.toString(36);
+}
+
+export type PickPress = { pollId: number } & (
+  | { act: 'open' }
+  | { act: 'surprise' }
+  /** `draft` is places on the list: the pick so far rides on the private reply's own buttons, so nothing half-made is stored. */
+  | { act: 'menu' | 'done' | 'clear'; sig: string; draft: number[] }
+);
+
+/** `wpo:<poll>`, `wps:<poll>`, and `wpm|wpd|wpx:<poll>:<list>:<places>` (a menu adds its number, to be unique). */
+export function parsePickPress(customId: string): PickPress | null {
+  const short = /^wp([os]):(\d{1,9})$/.exec(customId);
+  if (short) return { pollId: Number(short[2]), act: short[1] === 'o' ? 'open' : 'surprise' };
+  const m = /^wp([mdx]):(\d{1,9}):([0-9a-z]{1,8}):((?:\d{1,3}(?:-\d{1,3}){0,4})?)(?::\d)?$/.exec(customId);
+  if (!m) return null;
+  return { pollId: Number(m[2]), act: m[1] === 'm' ? 'menu' : m[1] === 'd' ? 'done' : 'clear', sig: m[3], draft: m[4] ? m[4].split('-').map(Number) : [] };
+}
+
+const listed = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? ''));
+
+/** The channel's message while the winner picks, and after. */
+export function pickMessage(p: { id: number; title: string; who: string; discordIds: string[]; maxPicks: number; pickBy: string | null; link: string | null; button: boolean; outcome?: string }) {
+  const text = (content: string) => ({ type: 10, content });
+  const many = p.discordIds.length > 1;
+  const names = p.discordIds.length ? listed(p.discordIds.map((id) => `<@${id}>`)) : plain(p.who);
+  const by = p.pickBy ? ` If you don’t, Anvil picks from the list <t:${Math.floor(Date.parse(p.pickBy) / 1000)}:R>.` : '';
+  const buttons = [...(p.button ? [{ type: 2, style: 1, label: 'Pick what’s next', custom_id: `wpo:${p.id}` }] : []), ...(p.link ? [{ type: 2, style: 5, label: 'Pick on the site', url: p.link }] : [])];
+  return {
+    flags: COMPONENTS_V2,
+    components: [
+      {
+        type: 17,
+        accent_color: GOLD,
+        components: p.outcome
+          ? [text(plain(p.outcome))]
+          : [
+              text(`## ${plain(p.title)}`),
+              text(`${names}, choose what comes next: ${p.maxPicks === 1 ? 'one' : `up to ${p.maxPicks}`}${many ? ' each' : ''}. ${p.maxPicks === 1 && !many ? '' : 'One pick is the next competition, more go to a clan vote.'}${by}`),
+              ...(buttons.length ? [{ type: 1, components: buttons }] : []),
+            ],
+      },
+    ],
+    allowed_mentions: { parse: [], ...(p.outcome ? {} : { users: p.discordIds.slice(0, 20) }) },
+  };
+}
+
+/** The picker's private reply: the list as dropdowns, what they have so far, and the button that settles it. */
+export function pickReply(p: { pollId: number; pool: PoolEntry[]; maxPicks: number; draft: number[]; emojis?: Map<string, { id: string; name: string }>; note?: string }) {
+  const sig = poolSignature(p.pool);
+  const places = p.draft.join('-');
+  const label = (i: number) => optionLabel(p.pool[i]);
+  const left = p.maxPicks - p.draft.length;
+  const have = p.draft.length ? `Your pick: ${listed(p.draft.map((i) => `**${plain(label(i))}**`))}.` : `Choose ${p.maxPicks === 1 ? 'one' : `up to ${p.maxPicks}`}.`;
+  const next = p.draft.length ? (left > 0 ? ` Add ${left === 1 ? 'one more' : `up to ${left} more`}, or settle it.` : ' Press the button to settle it.') : '';
+  const components: { type: 1; components: Record<string, unknown>[] }[] = [];
+  // Five rows at most, one of them the buttons.
+  for (let m = 0; left > 0 && m < 4 && m * MENU < p.pool.length; m++) {
+    const offered = p.pool.map((o, i) => ({ o, i })).slice(m * MENU, (m + 1) * MENU).filter(({ i }) => !p.draft.includes(i));
+    if (!offered.length) continue;
+    components.push({
+      type: 1,
+      components: [
+        {
+          type: 3,
+          custom_id: `wpm:${p.pollId}:${sig}:${places}:${m}`,
+          placeholder: p.pool.length > MENU ? `${clip(label(offered[0].i), 60)} to ${clip(label(offered[offered.length - 1].i), 60)}` : 'Choose from the list',
+          min_values: 1,
+          max_values: Math.min(left, offered.length),
+          options: offered.map(({ o, i }) => ({ label: optionLabel(o), value: String(i), ...(p.emojis?.get(optionKey(o)) ? { emoji: p.emojis.get(optionKey(o)) } : {}) })),
+        },
+      ],
+    });
+  }
+  components.push({
+    type: 1,
+    components: [
+      ...(p.draft.length ? [{ type: 2, style: 3, label: p.draft.length === 1 ? 'That’s my pick' : 'Those are my picks', custom_id: `wpd:${p.pollId}:${sig}:${places}` }] : []),
+      { type: 2, style: 2, label: 'Surprise us', custom_id: `wps:${p.pollId}` },
+      ...(p.draft.length ? [{ type: 2, style: 2, label: 'Start over', custom_id: `wpx:${p.pollId}:${sig}:` }] : []),
+    ],
+  });
+  return { content: `${p.note ? `${p.note} ` : ''}${have}${next}`, components };
 }
 
 /** What the pickers may choose from: the clan's pool, else every metric of the finished competition's kind. */

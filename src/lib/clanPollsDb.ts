@@ -35,13 +35,17 @@ import {
   parsePollSetup,
   parseWinnersPick,
   pickPool,
+  parsePickPress,
   parsePollButton,
+  pickMessage,
+  pickReply,
   parsePollCheck,
   parsePollMenu,
   parsePollRemove,
   pickersFromStandings,
   pollMessage,
   pollMessageEdit,
+  poolSignature,
   randomFrom,
   lengthWords,
   MAX_ANSWER,
@@ -64,6 +68,7 @@ import { setWeeklyPool } from '@/lib/coffer';
 import { discordRest, getBotCredentials, getBotTokenSource } from '@/lib/discord-roles';
 import { CALLBACK_TYPE, invokerId, MESSAGE_FLAGS, type ActionRow, type Interaction, type InteractionResponse } from '@/lib/discordInteractions';
 import { clanPageUrl } from '@/lib/eventLinks';
+import { appEmojis, emojiName, type AppEmoji, type EmojiWanted } from '@/lib/discordAppEmojis';
 import { eventTypeRefusal } from '@/lib/eventTypeRollout';
 import { formatKeyForWeekly } from '@/lib/eventTypeRolloutRules';
 import { defaultHuntTitle, huntBountyTotal, huntFromInput, huntIconFor, huntLine, huntTargetsLabel, isRush, parseHunt, serializeHunt, type HuntConfig } from '@/lib/itemHunt';
@@ -71,6 +76,7 @@ import { log } from '@/lib/logger';
 import { metricGroupOf } from '@/lib/metricGroups';
 import { getSetting, setSetting } from '@/lib/settings';
 import { bossMetricPicks, weeklyMetricLabel } from '@/lib/constants';
+import { isAssetPath, scaledSpritePath } from '@/lib/assetUrls';
 import { competitionIconUrl, competitionImageUrl } from '@/lib/tileIcons';
 import { enrollAllPlayers } from '@/lib/weekly';
 import { finalStandings } from '@/lib/weeklyFinish';
@@ -172,15 +178,40 @@ async function botPost(clanId: number, channelId: string, body: unknown): Promis
   return ((await res.json()) as { id?: string }).id ?? null;
 }
 
+/** The icon an option shows in Discord: what it counts, the first of several. */
+function emojiFor(o: Omit<PollOption, 'id'>): EmojiWanted | null {
+  const hunt = o.type === 'hunt' ? huntOf(o as PollOption) : null;
+  const metric = o.type === 'boss' || o.type === 'skill' ? o.metric : hunt?.killsOf;
+  const key = metric ? (o.type === 'skill' ? metric.split('+')[0] : bossMetricPicks(metric)[0]) : null;
+  const url = key ? competitionIconUrl(o.type === 'skill' ? 'skill' : 'boss', key, 4) : o.type === 'efficiency' ? competitionIconUrl('efficiency', '', 4) : o.icon ? scaledSpritePath(o.icon, 4) : null;
+  if (!url || !isAssetPath(url)) return null;
+  const file = decodeURIComponent(url.split('?')[0].split('/').pop() ?? '').replace(/\.\w+$/, '');
+  return { name: emojiName(key ?? (o.type === 'efficiency' ? 'efficiency' : /^\d+$/.test(file) ? `item_${file}` : file)), url };
+}
+
+/** How long a message waits for icons it has never used before; it goes without them after that and gets them with its next update. */
+const EMOJI_PATIENCE_MS = 6_000;
+
+async function emojisFor<T extends Omit<PollOption, 'id'>>(token: string | undefined, options: T[], idOf: (o: T) => string, patience = EMOJI_PATIENCE_MS): Promise<Map<string, AppEmoji>> {
+  const wanted = options.map((o) => ({ o, w: emojiFor(o) })).filter((x): x is { o: T; w: EmojiWanted } => !!x.w);
+  if (!token || !wanted.length) return new Map();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const got = await Promise.race([appEmojis(token, wanted.map((x) => x.w)), new Promise<Map<string, AppEmoji>>((r) => { timer = setTimeout(() => r(new Map()), patience); })]);
+  clearTimeout(timer);
+  return new Map(wanted.flatMap(({ o, w }) => (got.has(w.name) ? [[idOf(o), got.get(w.name)!] as const] : [])));
+}
+
 /** What the poll's own message says, as it stands. */
 async function messageOf(poll: PollRow): Promise<PollMessageInput> {
   const result = parseResult(poll.result);
-  const [{ counts, voters }, link] = await Promise.all([pollTally(poll), clanLink(poll.clanId)]);
+  const options = parseOptions(poll.options);
+  const [{ counts, voters }, link, creds] = await Promise.all([pollTally(poll), clanLink(poll.clanId), getBotCredentials(poll.clanId)]);
   return {
     id: poll.id,
     status: poll.status as PollStatus,
     question: poll.question,
-    options: parseOptions(poll.options),
+    options,
+    emojis: await emojisFor(creds?.botToken, options, (o) => o.id),
     counts,
     voters,
     multi: poll.multi,
@@ -197,6 +228,8 @@ export async function refreshPollMessage(pollId: number): Promise<void> {
     // clan-scope: global -- one poll by its own id; the message goes to that poll's own clan.
     const poll = await db.query.clanPolls.findFirst({ where: eq(clanPolls.id, pollId) });
     if (!poll?.discordButtons || !poll.channelId || !poll.messageId) return;
+    // Still the winner's to pick: its message isn't a vote yet (postPickMessage).
+    if (parseOptions(poll.options).length === 0) return poll.status === 'cancelled' ? endPickMessage(poll, 'This winner’s pick was cancelled.') : undefined;
     const creds = await getBotCredentials(poll.clanId);
     if (!creds) return;
     const res = await discordRest(creds.botToken, `/channels/${poll.channelId}/messages/${poll.messageId}`, { method: 'PATCH', body: JSON.stringify(pollMessageEdit(await messageOf(poll))) });
@@ -269,6 +302,31 @@ export async function tellPollMoved(clanId: number): Promise<void> {
 /** The most options a poll posted here can have: a clan on its own bot posts Discord's native poll, which takes fewer. */
 export async function maxOptionsFor(clanId: number, channelId: string | null): Promise<number> {
   return channelId && (await getBotTokenSource(clanId)) === 'byo' ? MAX_NATIVE_OPTIONS : MAX_OPTIONS;
+}
+
+/** Tell the channel, and the winner by name, that there is a pick to make. A clan on its own bot gets a link: its buttons don't reach us. */
+async function postPickMessage(poll: PollRow, comp: string): Promise<void> {
+  if (!poll.channelId) return;
+  const pickers = parsePickers(poll.pickers);
+  // clan-scope: global -- the pickers' own logins and names.
+  const [people, named, link, source] = await Promise.all([
+    db.select({ discordId: users.discordId }).from(users).where(inArray(users.playerId, pickers)),
+    db.select({ name: players.displayName }).from(players).where(inArray(players.id, pickers)),
+    clanLink(poll.clanId),
+    getBotTokenSource(poll.clanId),
+  ]);
+  const button = source !== 'byo';
+  const id = await botPost(poll.clanId, poll.channelId, pickMessage({ id: poll.id, title: `${comp} is over`, who: named.map((x) => x.name).join(', ') || 'Winner', discordIds: people.flatMap((x) => (x.discordId ? [x.discordId] : [])), maxPicks: poll.maxPicks, pickBy: poll.pickBy, link, button }));
+  if (id && button) await db.update(clanPolls).set({ messageId: id, discordButtons: true }).where(and(eq(clanPolls.id, poll.id), eq(clanPolls.clanId, poll.clanId), eq(clanPolls.status, 'picking')));
+}
+
+/** The pick is made: its message says so and loses its button. The vote, if there is one, is a message of its own. */
+async function endPickMessage(poll: Pick<PollRow, 'id' | 'clanId' | 'channelId' | 'messageId' | 'discordButtons' | 'maxPicks'>, outcome: string): Promise<void> {
+  if (!poll.discordButtons || !poll.channelId || !poll.messageId) return;
+  const creds = await getBotCredentials(poll.clanId);
+  if (!creds) return;
+  const res = await discordRest(creds.botToken, `/channels/${poll.channelId}/messages/${poll.messageId}`, { method: 'PATCH', body: JSON.stringify(pickMessage({ id: poll.id, title: '', who: '', discordIds: [], maxPicks: poll.maxPicks, pickBy: null, link: null, button: false, outcome })) }).catch(() => null);
+  if (!res?.ok) log.warn('polls.discord-edit-failed', { pollId: poll.id, status: res?.status });
 }
 
 /** Post the poll: with vote buttons, or as a native Discord poll for a clan on its own bot. */
@@ -807,6 +865,7 @@ export async function setSiteVote(poll: PollRow, playerId: number, optionIds: st
  */
 export async function handlePollButton(interaction: Interaction): Promise<InteractionResponse | null> {
   const id = interaction.data?.custom_id ?? '';
+  if (id.startsWith('wp')) return handlePickPress(interaction);
   const press = parsePollButton(id);
   const menu = parsePollMenu(id);
   const remove = parsePollRemove(id);
@@ -846,18 +905,77 @@ export async function handlePollButton(interaction: Interaction): Promise<Intera
   return say(`${content}\nOnly clan members count in this poll, and Anvil can’t match this Discord account to one yet. Sign in${link ? ` at ${link}` : ' on Anvil'} with it and link your character, and your vote counts.`, components);
 }
 
+/** What a round is picked from, as its competition and the clan's settings stand now. */
+async function poolOf(poll: PollRow) {
+  const cfg = parseWinnersPick(await getSetting(poll.clanId, WINNERS_PICK_KEY));
+  const source = poll.sourceCompetitionId
+    ? await db.query.weeklyCompetitions.findFirst({ where: and(eq(weeklyCompetitions.id, poll.sourceCompetitionId), eq(weeklyCompetitions.clanId, poll.clanId)) })
+    : null;
+  return { cfg, source, pool: pickPool(cfg, source?.type ?? 'skill') };
+}
+
+/** A press on a winner's pick in Discord. Only the pickers get anywhere, and only they see it. */
+async function handlePickPress(interaction: Interaction): Promise<InteractionResponse | null> {
+  const press = parsePickPress(interaction.data?.custom_id ?? '');
+  if (!press) return null;
+  const say = (content: string, components: unknown[] = []): InteractionResponse => ({
+    // The channel's own button opens a private reply; everything on that reply rewrites it.
+    type: press.act === 'open' ? CALLBACK_TYPE.CHANNEL_MESSAGE : CALLBACK_TYPE.UPDATE_MESSAGE,
+    data: { content, components: components as ActionRow[], allowed_mentions: { parse: [] }, ...(press.act === 'open' ? { flags: MESSAGE_FLAGS.EPHEMERAL } : {}) },
+  });
+  const discordId = invokerId(interaction);
+  if (!discordId || !interaction.guild_id) return say('Pick from the server it was posted in.');
+  // clan-scope: global -- a press carries only the poll's id; its clan's own server is checked next.
+  const poll = await db.query.clanPolls.findFirst({ where: eq(clanPolls.id, press.pollId) });
+  const creds = poll ? await getBotCredentials(poll.clanId) : null;
+  if (!poll || creds?.guildId !== interaction.guild_id) return say('This pick is gone.');
+  if (poll.status !== 'picking') return say('This pick has been made already.');
+  const own = (await voterKeysOf({ discordId })).find((k) => k.startsWith('p:'));
+  const playerId = own ? Number(own.slice(2)) : null;
+  if (playerId == null || !parsePickers(poll.pickers).includes(playerId)) {
+    return say(playerId == null ? 'Only the winner picks. If that’s you, sign in on Anvil with this Discord account first.' : 'Only the winner picks this one.');
+  }
+  if (!(await isClanMemberPlayer(poll.clanId, playerId))) return say('Only people in the clan can pick.');
+  const { pool } = await poolOf(poll);
+  const emojis = await emojisFor(creds.botToken, pool, optionKey, 800);
+  const reply = (draft: number[], note?: string) => {
+    const r = pickReply({ pollId: poll.id, pool, maxPicks: poll.maxPicks, draft, emojis, note });
+    return say(r.content, r.components);
+  };
+  if (press.act === 'open') {
+    const mine = new Set((await picksOf(poll.id, playerId)).map((x) => `${x.type}:${x.metric}`));
+    return reply(pool.flatMap((o, i) => (mine.has(optionKey(o)) ? [i] : [])).slice(0, poll.maxPicks));
+  }
+  if (press.act === 'surprise') return reply(randomFrom(pool.map((_, i) => i), poll.maxPicks), 'How about these?');
+  if (press.sig !== poolSignature(pool)) return reply([], 'Staff changed the list since, so choose again.');
+  const draft = [...new Set([...press.draft, ...(press.act === 'menu' ? (interaction.data?.values ?? []).map(Number) : [])])].filter((i) => Number.isInteger(i) && i >= 0 && i < pool.length).slice(0, poll.maxPicks);
+  if (press.act === 'clear') return reply([]);
+  if (press.act === 'menu') return reply(draft);
+  const saved = await savePicks(poll, playerId, draft.map((i) => pool[i]));
+  if (!saved.ok) return say(saved.error ?? 'That didn’t save. Try again.');
+  // Setting up what comes next takes longer than Discord waits for an answer. If it's lost, the tick does it at the deadline.
+  if (saved.last) void finishPicking(poll.id, poll.clanId).catch((err) => log.warn('polls.finish-picking-failed', { pollId: poll.id }, err));
+  const names = draft.map((i) => `**${optionLabel(pool[i])}**`).join(', ');
+  return say(saved.last ? `Done: ${names}. ${draft.length > 1 || parsePickers(poll.pickers).length > 1 ? 'The clan decides from here.' : 'That’s the next one.'}` : `Saved: ${names}. The others are still picking; press the button again to change yours until then.`);
+}
+
 /**
  * A picker's choices on a winner's pick, stored as option keys ("skill:agility") under source
  * 'pick'. When every picker has picked, the round moves on at once.
  */
 export async function setPicks(poll: PollRow, playerId: number, picks: { type: string; metric: string }[], now = Date.now()): Promise<{ ok: boolean; error?: string }> {
+  const { last, ...saved } = await savePicks(poll, playerId, picks);
+  if (last) await finishPicking(poll.id, poll.clanId, now);
+  return saved;
+}
+
+/** `last`: everyone has picked now. */
+async function savePicks(poll: PollRow, playerId: number, picks: { type: string; metric: string }[]): Promise<{ ok: boolean; error?: string; last?: boolean }> {
   if (poll.status !== 'picking') return { ok: false, error: 'Picking has finished.' };
   if (!parsePickers(poll.pickers).includes(playerId)) return { ok: false, error: 'Only the winners pick.' };
-  const cfg = parseWinnersPick(await getSetting(poll.clanId, WINNERS_PICK_KEY));
-  const source = poll.sourceCompetitionId
-    ? await db.query.weeklyCompetitions.findFirst({ where: and(eq(weeklyCompetitions.id, poll.sourceCompetitionId), eq(weeklyCompetitions.clanId, poll.clanId)) })
-    : null;
-  const pool = new Set(pickPool(cfg, source?.type ?? 'skill').map(optionKey));
+  // The site already asks this before its pick card shows; a Discord press comes straight here.
+  if (!(await isClanMemberPlayer(poll.clanId, playerId))) return { ok: false, error: 'Only people in the clan can pick.' };
+  const pool = new Set((await poolOf(poll)).pool.map(optionKey));
   const clean = cleanOptions(picks).filter((o) => pool.has(optionKey(o))).slice(0, poll.maxPicks);
   if (clean.length === 0) return { ok: false, error: 'Pick at least one from the list.' };
   const voterKey = `p:${playerId}`;
@@ -866,8 +984,7 @@ export async function setPicks(poll: PollRow, playerId: number, picks: { type: s
     await tx.insert(clanPollVotes).values(clean.map((o) => ({ pollId: poll.id, voterKey, optionId: optionKey(o), source: 'pick' })));
   });
   const pickedBy = await db.selectDistinct({ k: clanPollVotes.voterKey }).from(clanPollVotes).where(and(eq(clanPollVotes.pollId, poll.id), eq(clanPollVotes.source, 'pick')));
-  if (pickedBy.length >= parsePickers(poll.pickers).length) await finishPicking(poll.id, poll.clanId, now);
-  return { ok: true };
+  return { ok: true, last: pickedBy.length >= parsePickers(poll.pickers).length };
 }
 
 export async function picksOf(pollId: number, playerId: number): Promise<{ type: string; metric: string }[]> {
@@ -930,13 +1047,19 @@ export async function finishPicking(pollId: number, clanId: number, now = Date.n
   }
   const types = new Set(options.map((o) => o.type));
   const question = winnersPickQuestion(types.size === 1 ? options[0].type : null);
+  const names = options.map((o) => optionLabel(o)).join(', ');
+  const picked = by === 'pool' ? `Nobody picked in time, so Anvil chose from the list: ${names}.` : by === 'staff' ? `Staff picked: ${names}.` : `Picked: ${names}.`;
+  // The pick's own message is done with; a vote gets a new one, at the bottom of the channel where people see it.
+  const ownMessage = { messageId: null, discordButtons: false };
+  const sayPicked = () => endPickMessage(poll, `${picked} ${options.length === 1 ? 'It’s what comes next.' : 'The vote is open.'}`).catch(() => null);
   if (options.length === 1) {
     const [p] = await db
       .update(clanPolls)
-      .set({ options: JSON.stringify(options), question, result: JSON.stringify({ by }) })
+      .set({ ...ownMessage, options: JSON.stringify(options), question, result: JSON.stringify({ by }) })
       .where(and(eq(clanPolls.id, poll.id), eq(clanPolls.clanId, clanId), eq(clanPolls.status, 'picking')))
       .returning();
     if (!p) return;
+    await sayPicked();
     if (p.make === 'auto') await makeFromPoll(p.id, clanId, ['1'], by, now);
     else {
       await db.update(clanPolls).set({ status: 'closed', result: JSON.stringify({ chosen: ['1'], by }) }).where(and(eq(clanPolls.id, p.id), eq(clanPolls.clanId, clanId), eq(clanPolls.status, 'picking')));
@@ -946,10 +1069,12 @@ export async function finishPicking(pollId: number, clanId: number, now = Date.n
   }
   const [opened] = await db
     .update(clanPolls)
-    .set({ status: 'open', options: JSON.stringify(options), question, closesAt: isoNow(now + poll.pollHours * 3_600_000), result: JSON.stringify({ by }) })
+    .set({ ...ownMessage, status: 'open', options: JSON.stringify(options), question, closesAt: isoNow(now + poll.pollHours * 3_600_000), result: JSON.stringify({ by }) })
     .where(and(eq(clanPolls.id, poll.id), eq(clanPolls.clanId, clanId), eq(clanPolls.status, 'picking')))
     .returning();
-  if (opened) await postDiscordPoll(opened, now).catch((err) => log.warn('polls.post-failed', { pollId: opened.id }, err));
+  if (!opened) return;
+  await sayPicked();
+  await postDiscordPoll(opened, now).catch((err) => log.warn('polls.post-failed', { pollId: opened.id }, err));
 }
 
 // ── Winner's pick rounds ────────────────────────────────────────────────────────────────────────
@@ -960,7 +1085,7 @@ async function playersForRsns(clanId: number, rsns: string[]): Promise<number[]>
   const rows = await db
     .selectDistinct({ playerId: clanRoster.playerId })
     .from(clanRoster)
-    .where(and(eq(clanRoster.clanId, clanId), inArray(clanRoster.rsnNormalized, norm)));
+    .where(and(eq(clanRoster.clanId, clanId), inArray(clanRoster.rsnNormalized, norm), isNull(clanRoster.leftAt)));
   return rows.map((r) => r.playerId).filter((p): p is number => p != null);
 }
 
@@ -1030,6 +1155,7 @@ async function startPickRounds(now: number): Promise<void> {
       log.info('polls.pick-round', { clanId: row.clanId, from: comp.id, pickers: pickers.length });
       // Nobody Anvil can find won (no gains, or a name it can't place): the pool picks now.
       if (pickers.length === 0) await finishPicking(poll.id, row.clanId, now);
+      else await postPickMessage(poll, comp.title ?? 'The competition').catch((err) => log.warn('polls.post-failed', { pollId: poll.id }, err));
     } catch (err) {
       log.warn('polls.pick-round-failed', { clanId: row.clanId }, err);
     }
@@ -1177,7 +1303,7 @@ export async function pollsForMember(clanId: number, playerId: number | null) {
         competition: source?.title ?? null,
         pickBy: r.pickBy,
         maxPicks: r.maxPicks,
-        pool: pickPool(cfg, source?.type ?? 'skill').map((o) => ({ ...o, label: optionLabel(o) })),
+        pool: pickPool(cfg, source?.type ?? 'skill').map((o) => ({ type: o.type, metric: o.metric, label: optionLabel(o), icon: o.type === 'run' || o.type === 'hunt' ? (o.icon ?? null) : competitionIconUrl(o.type, o.metric) })),
         mine: await picksOf(r.id, playerId),
       });
     }

@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
-import Select from '@/components/Select';
+import Input from '@/components/Input';
 import { usePollWhileVisible } from '@/hooks/usePollWhileVisible';
 import { clanFetch } from '@/lib/clanFetch';
-import { POLL_MOVED_EVENT, pressVote } from '@/lib/clanPolls';
+import { POLL_MOVED_EVENT, pressVote, randomFrom } from '@/lib/clanPolls';
 
 interface PollOptionView {
   id: string;
@@ -35,7 +35,7 @@ interface PickRound {
   competition: string | null;
   pickBy: string | null;
   maxPicks: number;
-  pool: { type: string; metric: string; label: string }[];
+  pool: { type: string; metric: string; label: string; icon: string | null }[];
   mine: { type: string; metric: string }[];
 }
 interface Data {
@@ -226,11 +226,23 @@ function PollCard({ poll, canVote, onVoted }: { poll: PollView; canVote: boolean
 
 function PickCard({ round, onDone }: { round: PickRound; onDone: () => void }) {
   const [picks, setPicks] = useState(round.mine);
+  const [find, setFind] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const key = (p: { type: string; metric: string }) => `${p.type}:${p.metric}`;
+  const has = (p: { type: string; metric: string }) => picks.some((x) => key(x) === key(p));
+  const full = picks.length >= round.maxPicks;
+  const q = find.trim().toLowerCase();
+  const shown = q ? round.pool.filter((o) => o.label.toLowerCase().includes(q)) : round.pool;
   const label = (p: { type: string; metric: string }) => round.pool.find((o) => key(o) === key(p))?.label ?? p.metric;
-  const left = round.pool.filter((o) => !picks.some((p) => key(p) === key(o)));
+
+  function toggle(o: { type: string; metric: string }) {
+    setMsg(null);
+    if (has(o)) setPicks(picks.filter((x) => key(x) !== key(o)));
+    // With one pick to make, choosing another swaps it.
+    else if (round.maxPicks === 1) setPicks([{ type: o.type, metric: o.metric }]);
+    else if (!full) setPicks([...picks, { type: o.type, metric: o.metric }]);
+  }
 
   async function save() {
     setBusy(true);
@@ -246,52 +258,56 @@ function PickCard({ round, onDone }: { round: PickRound; onDone: () => void }) {
 
   return (
     <div className="rounded-xl border border-gold/40 bg-card-bg p-5">
-      <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-gold">
-        <span className="h-1.5 w-1.5 rounded-full bg-gold" />
-        Winner’s pick
-      </span>
-      <h3 className="mt-1.5 text-lg font-extrabold">You won{round.competition ? ` ${round.competition}` : ''}. Pick what’s next.</h3>
-      <p className="mt-0.5 text-[12.5px] text-text-muted">
-        Choose up to {round.maxPicks}. One pick becomes the next competition; more go to a clan vote.
+      <p className="text-sm font-semibold text-gold">Winner’s pick</p>
+      <h3 className="mt-0.5 text-lg font-extrabold">You won{round.competition ? ` ${round.competition}` : ''}. Pick what’s next.</h3>
+      <p className="mt-0.5 text-[13px] text-text-muted">
+        Choose {round.maxPicks === 1 ? 'one' : `up to ${round.maxPicks}. One pick becomes the next competition; more go to a clan vote`}.
         {round.pickBy && ` ${timeLeft(round.pickBy).replace('closes', 'Picking ends')}.`}
       </p>
-      <div className="mt-4 flex flex-wrap gap-2">
+      {round.pool.length > 12 && <Input className="mt-3" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find one" aria-label="Find something to pick" />}
+      <ul className="mt-3 grid max-h-80 grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2 overflow-y-auto p-0.5">
+        {shown.map((o) => (
+          <li key={key(o)}>
+            <button
+              type="button"
+              onClick={() => toggle(o)}
+              aria-pressed={has(o)}
+              disabled={full && round.maxPicks > 1 && !has(o)}
+              className={`flex min-h-12 w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm transition-colors disabled:opacity-60 ${has(o) ? 'border-gold bg-gold/15 font-semibold text-gold' : 'border-card-border hover:border-gold/50'}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- our own cached sprite */}
+              {o.icon ? <img src={o.icon} alt="" loading="lazy" className="h-7 w-7 shrink-0 object-contain" style={{ imageRendering: 'pixelated' }} /> : <span aria-hidden className="h-7 w-7 shrink-0" />}
+              <span className="min-w-0 break-words">{o.label}</span>
+            </button>
+          </li>
+        ))}
+        {shown.length === 0 && <li className="col-span-full text-sm text-text-muted">Nothing by that name on the list.</li>}
+      </ul>
+      <div className="mt-3 flex min-h-11 flex-wrap items-center gap-2 text-sm" aria-live="polite">
+        {picks.length === 0 && <span className="text-text-muted">Nothing picked yet.</span>}
         {picks.map((p) => (
-          <button
-            key={key(p)}
-            type="button"
-            onClick={() => setPicks(picks.filter((x) => key(x) !== key(p)))}
-            className="rounded-full border border-gold/50 bg-gold/10 px-3 py-1 text-sm text-gold hover:bg-gold/20"
-            aria-label={`Remove ${label(p)}`}
-          >
-            {label(p)} ✕
+          <button key={key(p)} type="button" onClick={() => toggle(p)} aria-label={`Remove ${label(p)}`} className="min-h-11 rounded-lg border border-gold bg-gold/15 px-3 font-semibold text-gold hover:bg-gold/25">
+            {label(p)} <span aria-hidden>✕</span>
           </button>
         ))}
-        {picks.length === 0 && <span className="text-sm text-text-muted">Nothing picked yet.</span>}
+        {full && round.maxPicks > 1 && <span className="text-text-muted">That’s all {round.maxPicks}. Remove one to change it.</span>}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {picks.length < round.maxPicks && (
-          <Select
-            className="w-64"
-            value=""
-            placeholder="Add one…"
-            ariaLabel="Add a pick"
-            options={left.map((o) => ({ value: key(o), label: o.label }))}
-            onChange={(v) => {
-              const o = round.pool.find((x) => key(x) === v);
-              if (o) setPicks([...picks, { type: o.type, metric: o.metric }]);
-            }}
-          />
-        )}
+        <button type="button" onClick={save} disabled={busy || picks.length === 0} className="min-h-11 rounded-lg bg-gold px-4 text-sm font-semibold text-brown-dark disabled:opacity-50">
+          {busy ? 'Saving…' : picks.length > 1 ? 'Those are my picks' : 'That’s my pick'}
+        </button>
         <button
           type="button"
-          onClick={save}
-          disabled={busy || picks.length === 0}
-          className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-brown-dark disabled:opacity-50"
+          onClick={() => {
+            setMsg(null);
+            setFind('');
+            setPicks(randomFrom(round.pool, round.maxPicks).map((o) => ({ type: o.type, metric: o.metric })));
+          }}
+          className="min-h-11 rounded-lg border border-card-border px-4 text-sm font-semibold hover:border-gold/50"
         >
-          {busy ? 'Saving…' : 'Save my picks'}
+          Surprise us
         </button>
-        {msg && <span className="text-xs text-text-muted">{msg}</span>}
+        {msg && <span role="status" className="text-xs text-text-muted">{msg}</span>}
       </div>
     </div>
   );

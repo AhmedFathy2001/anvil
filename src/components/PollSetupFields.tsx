@@ -14,7 +14,7 @@ import { MAX_LENGTH_DAYS, MAX_LENGTH_HOURS, type PollSetup } from '@/lib/clanPol
 import { countsHardcore } from '@/lib/competitionGame';
 
 /** How long something runs: a number of days or of hours. */
-export function LengthField({ hours, onChange, label }: { hours: number; onChange: (hours: number) => void; label: string }) {
+export function LengthField({ hours, onChange, label, most = MAX_LENGTH_HOURS }: { hours: number; onChange: (hours: number) => void; label: string; most?: number }) {
   const [unit, setUnit] = useState<'days' | 'hours'>(hours % 24 === 0 ? 'days' : 'hours');
   // Settings filled in from an earlier competition may not be whole days.
   const shown = unit === 'days' && hours % 24 === 0 ? 'days' : 'hours';
@@ -24,8 +24,8 @@ export function LengthField({ hours, onChange, label }: { hours: number; onChang
         value={shown === 'days' ? hours / 24 : hours}
         onChange={(n) => onChange(shown === 'days' ? n * 24 : n)}
         min={1}
-        max={shown === 'days' ? MAX_LENGTH_DAYS : MAX_LENGTH_HOURS}
-        fallback={shown === 'days' ? 7 : 24}
+        max={shown === 'days' ? Math.floor(most / 24) : most}
+        fallback={shown === 'days' ? Math.min(7, Math.floor(most / 24)) : 24}
         className="w-20"
         aria-label={label}
       />
@@ -35,7 +35,7 @@ export function LengthField({ hours, onChange, label }: { hours: number; onChang
           onChange={(v) => {
             const next = v === 'hours' ? 'hours' : 'days';
             setUnit(next);
-            if (next === 'days') onChange(Math.min(MAX_LENGTH_DAYS, Math.max(1, Math.round(hours / 24))) * 24);
+            if (next === 'days') onChange(Math.min(Math.floor(most / 24), Math.max(1, Math.round(hours / 24))) * 24);
           }}
           ariaLabel={`${label}: days or hours`}
           options={[
