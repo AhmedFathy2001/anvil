@@ -1869,11 +1869,11 @@ export const users = pgTable('users', {
   // Discord OAuth identity (the primary login path for non-staff users)
   discordId: text('discord_id').unique(),
   discordUsername: text('discord_username'),
-  // Discord's display name as of the last login (users.displayName is ours and editable). The clan
-  // hall matches Discord's widget names against this and the username.
+  // Discord's display name as of the last login or daily refresh (users.displayName follows it, else
+  // the username: lib/discordNameSync). The clan hall matches Discord's widget names against this and the username.
   discordGlobalName: text('discord_global_name'),
   discordAvatar: text('discord_avatar'),
-  /** When the daily refresh last checked that avatar still loads (lib/discordAvatarRefresh). */
+  /** When the daily refresh last asked Discord for their name and avatar (lib/discordIdentityRefresh). */
   discordAvatarCheckedAt: text('discord_avatar_checked_at'),
   email: text('email'),
   lastLoginAt: text('last_login_at'),
