@@ -46,7 +46,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   // A real person runs the board; a system seat (no real user id) leaves it to the clan owner.
-  const creatorId = me.userId > 0 ? me.userId : null;
+  // So does someone who may create but is not an admin: an organizer can hide the tiles from the rest of the
+  // staff, and organizing only ever goes to admins (lib/boardOwner boardOwnerCandidates).
+  const creatorId = me.userId > 0 && atLeast(me.role, 'admin') ? me.userId : null;
 
   const { name, boardSize, boardCols, tileLabels, tileIcons, scoringMode, format, maxAccountsPerPerson, accountSlotMode, feeMode, rules, startDate, endDate, teamFormation, cashPolicy, visibility, teamPlacement, teamCount, teamCap, presetId, useTemplateTiles } = await request.json();
 
@@ -259,7 +261,7 @@ export async function POST(request: Request) {
     event = await withHostEventSlot(clan, { clanId: clan.id, clanPlan: live ? meteredPlan(clan) : null }, async (tx) => {
     const [created] = await tx.insert(events).values({
       clanId: clan.id,
-      // Whoever made it runs it (lib/boardOwner).
+      // The admin who made it organizes it (lib/boardOwner).
       ownerUserId: creatorId,
       name, boardSize, boardCols: storedCols, scoringMode: resolvedScoringMode, format: resolvedFormat,
       maxAccountsPerPerson: resolvedMaxAccounts, accountSlotMode: resolvedAccountSlotMode, feeMode: resolvedFeeMode,

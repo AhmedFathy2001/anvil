@@ -59,6 +59,12 @@ async function save(as: string, target: string, body: Record<string, unknown>) {
   return inRequest(req, () => PUT(req, { params: Promise.resolve({ userId: String(users[target]) }) }));
 }
 
+async function hideTiles(as: string, eventId: number) {
+  const { POST } = await import('../src/app/api/events/[eventId]/owner/route.ts');
+  const req = request(as, `/api/events/${eventId}/owner`, 'POST', { ownerOnly: true });
+  return inRequest(req, () => POST(req, { params: Promise.resolve({ eventId: String(eventId) }) }));
+}
+
 async function ticks(who: string) {
   const row = await db.query.clanStaff.findFirst({ where: eq(s.clanStaff.userId, users[who]) });
   return { tiles: row?.canEditTiles, create: row?.canCreateEvents };
@@ -93,9 +99,11 @@ test('editing tiles alone does not make events; the new tick does, and brings ti
   for (const who of ['admin', 'treasurer', 'member']) {
     const res = await create(who);
     assert.equal(res.status, 201, who);
-    const made = (await res.json()) as { id: number; clanId: number; ownerUserId: number };
+    const made = (await res.json()) as { id: number; clanId: number; ownerUserId: number | null };
     assert.equal(made.clanId, clanId);
-    assert.equal(made.ownerUserId, users[who]);
+    // Only an admin organizes what they make: the organizer can hide the tiles from other staff.
+    assert.equal(made.ownerUserId, who === 'admin' ? users[who] : null);
+    assert.equal((await hideTiles(who, made.id)).status, who === 'admin' ? 200 : 403, who);
   }
 });
 
