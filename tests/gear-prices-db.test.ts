@@ -77,3 +77,30 @@ test('each tile is priced on the list from before it opened', async () => {
   assert.equal((await currentGearPrices(mine, null))[0].gp, 50e6);
   assert.equal((await currentGearPrices(mine, mid.event)).length, 0);
 });
+
+test('a team gear cap holds however the tile asks for the raid', async () => {
+  const { competeStandings } = await import('../src/lib/competeSettle.ts');
+  const [host] = await db.insert(s.hosts).values({ slug: 'caps', name: 'Caps' } as never).returning({ id: s.hosts.id });
+  const [e] = await db.insert(s.events).values({ clanId: host.id, name: 'E', boardSize: 5 } as never).returning({ id: s.events.id });
+  const [team] = await db.insert(s.teams).values({ eventId: e.id, name: 'Red', color: '#ff0000' } as never).returning({ id: s.teams.id });
+  const [player] = await db.insert(s.eventParticipants).values({ eventId: e.id, teamId: team.id, name: 'Ann' } as never).returning({ id: s.eventParticipants.id });
+  const kinds = {
+    raid: { tileType: 'raid', conditions: JSON.stringify({ v: 1, raids: [{ raid: 'cox', modes: ['normal'] }], gear: { maxTeamGp: 50e6 } }) },
+    timed: { tileType: 'timed', timedActivity: 'Chambers of Xeric', conditions: JSON.stringify({ v: 1, gear: { maxTeamGp: 50e6 } }) },
+    boss: { tileType: 'kill', targetNpcs: '["Zulrah"]', conditions: JSON.stringify({ v: 1, gear: { maxTeamGp: 50e6 } }) },
+  };
+  const ids: Record<string, number> = {};
+  for (const [i, [name, more]] of Object.entries(kinds).entries()) {
+    const [t] = await db.insert(s.tiles).values({ eventId: e.id, label: name, position: i, compete: 'fastest', ...more } as never).returning({ id: s.tiles.id });
+    ids[name] = t.id;
+    // One member's report, 20m of gear, and the plugin never saw how many were in the party.
+    await db.insert(s.submissions).values({ tileId: t.id, teamId: team.id, playerId: player.id, amount: 1, source: 'plugin', imageUrl: '', durationSeconds: 1500, gearValue: 20e6, runFacts: '{}' } as never);
+  }
+  const all = await competeStandings(e.id);
+  const of = (name: string) => all.find((t) => t.tileId === ids[name])!;
+  for (const name of ['raid', 'timed']) {
+    assert.equal(of(name).standings.length, 0, name);
+    assert.match(of(name).out[0].why, /party size wasn't seen/, name);
+  }
+  assert.equal(of('boss').standings.length, 1, 'a boss outside an instance has no party to see');
+});

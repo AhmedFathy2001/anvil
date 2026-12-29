@@ -15,6 +15,7 @@ import { formatGp } from '@/lib/itemPrices';
 import { buildRuns, type RunOut, type RunRef } from '@/lib/competeRuns';
 import { type ScoreRule, normalizeScoreRule, parseRunFacts, scoreSentence } from '@/lib/competeScore';
 import { isRunId, parseConditions } from '@/lib/tileConditions';
+import { activityIsRaid } from '@/lib/tileEditorFields';
 import { parseEventRules } from '@/lib/eventRules';
 import { type PlacePrize, ordinal, parsePlacePrize, prizeAwards, prizeTotal, settledPlaces } from '@/lib/challengePrizes';
 import { getTilePool, detachTileAwards, findAwardForCompletion, paidTilePlaces, recordUnfundedAward, releaseTilePool, reserveAward, setTilePool } from '@/lib/coffer';
@@ -60,7 +61,7 @@ export type { CompeteWindow } from '@/lib/competeRules';
 /** Each competitive tile's ranked runs: what the plugin measured (or staff set), never a typed-in web time. */
 async function competeRuns(eventId: number, windows?: ReadonlyMap<number, CompeteWindow>): Promise<TileRuns[]> {
   const rows = await db
-    .select({ id: tiles.id, compete: tiles.compete, trackingMode: tiles.trackingMode, scoring: tiles.scoring, conditions: tiles.conditions, tileType: tiles.tileType, statType: tiles.statType, trackedStat: tiles.trackedStat, itemRequirements: tiles.itemRequirements })
+    .select({ id: tiles.id, compete: tiles.compete, trackingMode: tiles.trackingMode, scoring: tiles.scoring, conditions: tiles.conditions, tileType: tiles.tileType, timedActivity: tiles.timedActivity, sourceNpcs: tiles.sourceNpcs, statType: tiles.statType, trackedStat: tiles.trackedStat, itemRequirements: tiles.itemRequirements })
     .from(tiles)
     .where(and(eventBoardTiles(eventId), isNotNull(tiles.compete)));
   const competing = rows.filter((t): t is typeof t & { compete: CompeteMeasure } => isCompeteMeasure(t.compete));
@@ -119,7 +120,8 @@ async function competeRuns(eventId: number, windows?: ReadonlyMap<number, Compet
       mine
         .map((r) => ({ id: r.id, teamId: r.teamId, playerId: r.creditPlayerId ?? r.playerId, amount: r.amount, durationSeconds: r.durationSeconds, gearValue: r.gearValue, facts: parseRunFacts(r.runFacts), at: ms(r.createdAt) })),
       formatGp,
-      t.tileType === 'raid' && !!conditions?.raids?.some((p) => !isRunId(p.raid)),
+      // A raid by any of the ways a tile asks for one: its own kind, a raid time, or a raid's drops.
+      (t.tileType === 'raid' && !!conditions?.raids?.some((p) => !isRunId(p.raid))) || activityIsRaid(t.timedActivity ?? '') || activityIsRaid(t.sourceNpcs ?? ''),
     );
     return { tileId: t.id, measure: t.compete, unit, solo, rule, ...built };
   })];
