@@ -387,7 +387,7 @@ function validateRowKind(
   // A competitive measure (lib/competeRules), checked as the single-tile PUT does: an XP or hiscores KC
   // tile ranks on its gains ('most' alone); every other measure needs a kind the plugin times or counts.
   if (row.compete != null && row.compete !== '') {
-    if (!isCompeteMeasure(row.compete)) return `Row ${i + 1}: compete must be one of most, fastest, cheapest, score, supplies, food, longest.`;
+    if (!isCompeteMeasure(row.compete)) return `Row ${i + 1}: compete must be one of most, fastest, cheapest, teamgear, score, supplies, food, longest.`;
     if (row.compete === 'score') return `Row ${i + 1}: a scored contest needs its weights: set it up in the tile editor.`;
     const err = hasStat ? (row.compete === 'most' ? null : 'a hiscores tile can only be won by Most.') : competeError(effTileType, row.compete);
     if (err) return `Row ${i + 1}: ${err}`;

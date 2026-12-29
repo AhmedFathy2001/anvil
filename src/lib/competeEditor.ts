@@ -19,7 +19,7 @@ export interface CompeteContent {
 }
 
 /** A timed activity's raid, from its name ("Theatre of Blood: Hard Mode" = ToB, challenge). */
-function activityRaid(activity: string | null | undefined): CompeteContent {
+export function activityRaid(activity: string | null | undefined): CompeteContent {
   const a = (activity ?? '').toLowerCase();
   if (a.includes('chambers of xeric')) return { raid: 'cox', challenge: a.includes('challenge') };
   if (a.includes('theatre of blood')) return { raid: 'tob', challenge: a.includes('hard') };
@@ -167,11 +167,12 @@ export interface CompeteTemplate {
 }
 
 export const TEMPLATES: CompeteTemplate[] = [
+  { key: 'toa-solo-cheapest', label: 'Solo ToA 300, cheapest gear', kind: 'raid', measure: 'cheapest', gear: {}, pick: { raid: 'toa', toa: { min: 300, entry: false }, party: { op: 'eq', n: 1 } } },
   { key: 'toa-budget', label: 'Speed on a budget: ToA 500, 4-man', kind: 'raid', measure: 'score', scoring: PRESETS.budget.rule, gear: {}, pick: { raid: 'toa', toa: { min: 500, entry: false }, party: { op: 'eq', n: 4 } } },
   { key: 'phosani-nofood', label: 'No-food Phosani, most kills', kind: 'kill', measure: 'most', gear: { noFood: true }, note: 'Now pick Phosani’s Nightmare as the boss above.' },
   { key: 'tob-hm-solo', label: 'Solo ToB HM, fastest', kind: 'raid', measure: 'fastest', gear: {}, pick: { raid: 'tob', modes: ['hard'], party: { op: 'eq', n: 1 } } },
   { key: 'inferno-untradeable', label: 'Untradeable Inferno, fastest', kind: 'timed', measure: 'fastest', gear: { untradeable: true }, note: 'Now pick the Inferno as the activity above.' },
-  { key: 'cox-cm-trio', label: 'Scaled CoX CM trio, cheapest', kind: 'raid', measure: 'cheapest', gear: { minExtraScale: 2 }, pick: { raid: 'cox', modes: ['cm'], party: { op: 'eq', n: 3 } } },
+  { key: 'cox-cm-trio', label: 'Scaled CoX CM trio, cheapest team gear', kind: 'raid', measure: 'teamgear', gear: { minExtraScale: 2 }, pick: { raid: 'cox', modes: ['cm'], party: { op: 'eq', n: 3 } } },
   { key: 'tfa-bork-xarth', label: 'TFA with Bork and Xarth, fastest', kind: 'raid', measure: 'fastest', gear: { rooms: { need: ['tfa:bork', 'tfa:xarth'] } }, pick: { raid: 'tfa', modes: ['normal'] } },
 ];
 

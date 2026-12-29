@@ -173,7 +173,7 @@ export function tabHref(eventId: number, tab: SettingsTab, kind?: Pick<SettingsK
  */
 export const BOARD_RULES_ANCHORS: ReadonlySet<string> = new Set([
   'tab-mode', 'tab-board', 'tab-rules', 'tab-staff',
-  'race-rules', 'month-end', 'game-mode', 'reveal', 'opening', 'extra-scoring', 'tier-bonus', 'standings', 'worlds',
+  'race-rules', 'month-end', 'game-mode', 'reveal', 'opening', 'extra-scoring', 'tier-bonus', 'standings', 'worlds', 'gear-prices',
   'rulebook', 'start-proof', 'staff', 'board-owner', 'territory-regions',
 ]);
 
@@ -230,6 +230,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: 'tier-bonus', label: 'Tier bonuses', keywords: ['tier', 'bonus', 'difficulty', 'elite', 'grandmaster', 'clear a tier', 'points'], tab: 'board', only: (k) => k.tierBonus !== false },
   { id: 'standings', label: 'Hide standings', keywords: ['leaderboard', 'scores', 'hidden standings', 'curtain', 'ranking'], tab: 'board' },
   { id: 'worlds', label: 'Game-mode worlds', keywords: ['leagues', 'deadman', 'game mode', 'hardcore', 'fresh start', 'worlds'], tab: 'board' },
+  { id: 'gear-prices', label: 'Gear prices', keywords: ['gear', 'budget', 'price', 'untradeable', 'infernal cape', 'cheapest gear', 'gear value', 'gp'], tab: 'board', only: (k) => !k.weekly && !k.goals },
   { id: 'join-steps', label: 'How players join', keywords: ['join', 'joining', 'steps', 'journey', 'how to join', 'sign-ups', 'signups'], tab: 'signups' },
   { id: 'who-gets-added', label: 'Sign-up form and who gets added', keywords: ['sign-up', 'signup', 'sign up', 'form', 'auto enrol', 'auto enroll', 'keep adding', 'plugin members', 'add them all', 'turn on sign-ups'], tab: 'signups' },
   {

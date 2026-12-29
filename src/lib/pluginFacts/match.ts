@@ -395,7 +395,7 @@ function competing(row: { compete?: string | null }): boolean {
 function gearPass(row: { tileId?: number; label: string; board?: FactBoard | null; conditions?: TileConditions | null; compete?: string | null }, raw: unknown, out: MatchResult, run?: { party?: number | null; scale?: number | null }): { gp?: number; enc?: Encounter; judged?: true } | null {
   const rules = row.conditions?.gear ?? null;
   const enc = parseEncounter(raw);
-  const needed = hasGearRules(rules) || row.compete === 'cheapest' || row.compete === 'score' || isSupplyMeasure(row.compete) || row.compete === 'longest';
+  const needed = hasGearRules(rules) || row.compete === 'cheapest' || row.compete === 'teamgear' || row.compete === 'score' || isSupplyMeasure(row.compete) || row.compete === 'longest';
   if (!needed) return {};
   if (!enc) {
     // A fewest-supplies tile can't rank a run whose eating and drinking wasn't seen.
@@ -979,6 +979,15 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
     if (!verdict.ok) {
       out.notes.push(notCounted(r, verdict.why));
       continue;
+    }
+    // Cheapest team gear adds up everyone in the raid, so everyone in it has to be on the team as it
+    // ends (the plugin reads the team's roster at the clear). Joining after can't rescue a run.
+    if (r.compete === 'teamgear') {
+      const why = run.party == null ? 'the party size was not seen' : run.party < 2 ? 'it needs a group: this was a solo clear' : !run.allMates ? 'everyone in the raid has to be on your team in Anvil when it ends' : null;
+      if (why) {
+        out.notes.push(notCounted(r, why));
+        continue;
+      }
     }
     if (c.startCount) {
       const why = startCountRefusal(c.startCount, r.startCount ?? null, fact.kc ?? null, 1, CLEAR_WORDS);
