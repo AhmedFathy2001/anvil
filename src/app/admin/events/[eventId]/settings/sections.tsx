@@ -1,3 +1,4 @@
+import { currentGearPrices } from '@/lib/gearPricesDb';
 import ClanLink from '@/components/ClanLink';
 import SaveAsPresetButton from '@/components/SaveAsPresetButton';
 import StreamOverlayCard from '@/app/admin/dashboard/StreamOverlayCard';
@@ -105,7 +106,13 @@ export async function BoardSection({ s, tiles }: { s: Loaded; tiles: Tiles }) {
   const { event } = s;
   // The HOST's bands: the board's tiles were priced against them.
   const tierBands = event.scoringMode === 'points' ? await getTierBands(event.clanId) : undefined;
-  const settings = <SettingsClient event={clientEvent(event)} tiles={tiles} section="board" tierBands={tierBands} />;
+  // Gear budgets are tiles' (lib/gearPrices): a weekly competition and a goals board have none to price.
+  let gearPrices: string | undefined;
+  if (!s.kind.weekly && !s.kind.goals) {
+    const [clan, own] = await Promise.all([currentGearPrices(event.clanId, null), currentGearPrices(event.clanId, event.id)]);
+    gearPrices = [clan.length ? `${clan.length} set by your clan` : '', own.length ? `${own.length} just for this event` : ''].filter(Boolean).join(', ') || 'Market prices only';
+  }
+  const settings = <SettingsClient event={clientEvent(event)} tiles={tiles} section="board" tierBands={tierBands} gearPrices={gearPrices} />;
   // Point Hunt only (lib/regionUnlocks): a plain points task list, not a game mode or a drip-feed board.
   // Shown while on even if the board later changed type, so it can be switched off.
   const regions = modeKeyFor(event.format, event.scoringMode, event.rules) === 'leagues' || !!parseEventRules(event.rules).regionUnlocks;

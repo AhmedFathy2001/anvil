@@ -41,12 +41,16 @@ export function buildRuns(measure: CompeteMeasure, rule: ScoreRule | null, teamC
   const groups: RunRow[][] = [];
   for (const r of sorted) {
     const sec = r.durationSeconds ?? r.facts?.sec ?? null;
-    const g = sec == null ? undefined : groups.find((x) => x[0].teamId === r.teamId && Math.abs((x[0].durationSeconds ?? x[0].facts?.sec ?? -99) - sec) <= SAME_RUN_SEC && r.at - x[0].at <= SAME_RUN_MS);
+    // One raid holds each member once and no more than its party: a second run at the same time (two
+    // solo clears, two trios) is its own.
+    const party = Math.max(1, r.facts?.party ?? 1);
+    const g = sec == null ? undefined : groups.find((x) => x[0].teamId === r.teamId && x.length < party && Math.max(1, x[0].facts?.party ?? 1) === party && !x.some((y) => y.playerId != null && y.playerId === r.playerId) && (x[0].facts?.lvl ?? null) === (r.facts?.lvl ?? null) && Math.abs((x[0].durationSeconds ?? x[0].facts?.sec ?? -99) - sec) <= SAME_RUN_SEC && r.at - x[0].at <= SAME_RUN_MS);
     if (g) g.push(r);
     else groups.push([r]);
   }
   const teamGpOf = new Map<RunRow, number | null>();
   const missingOf = new Map<RunRow, number>();
+  const groupOf = new Map<RunRow, RunRow[]>();
   for (const g of groups) {
     const byPlayer = new Map<number | string, RunRow>();
     for (const r of g) byPlayer.set(r.playerId ?? `row${r.id}`, r);
@@ -55,6 +59,7 @@ export function buildRuns(measure: CompeteMeasure, rule: ScoreRule | null, teamC
     const known = gps.every((v) => v != null);
     const total = known && byPlayer.size >= party ? gps.reduce((a: number, b) => a + (b ?? 0), 0) : null;
     for (const r of g) {
+      groupOf.set(r, g);
       teamGpOf.set(r, total);
       missingOf.set(r, Math.max(0, party - byPlayer.size));
     }
@@ -67,13 +72,13 @@ export function buildRuns(measure: CompeteMeasure, rule: ScoreRule | null, teamC
     const teamGp = teamGpOf.get(r) ?? null;
     const facts: RunFacts = { ...(r.facts ?? {}), sec: r.durationSeconds ?? r.facts?.sec ?? null, gp: r.gearValue ?? r.facts?.gp ?? null, teamGp };
     const reject = (why: string) => out.push({ teamId: r.teamId, playerId: r.playerId, at: r.at, why });
-    if (teamCap != null) {
+    if (teamCap != null || measure === 'teamgear') {
       if (teamGp == null) {
         const missing = missingOf.get(r) ?? 0;
         reject(missing > 0 ? `team gear unknown: ${missing} of the team didn't report their gear` : 'team gear unknown');
         continue;
       }
-      if (teamGp > teamCap) {
+      if (teamCap != null && teamGp > teamCap) {
         reject(`team gear was ${fmtGp(teamGp)}, over the ${fmtGp(teamCap)} team cap`);
         continue;
       }
@@ -95,14 +100,16 @@ export function buildRuns(measure: CompeteMeasure, rule: ScoreRule | null, teamC
         reject(measure === 'food' ? "can't rank on least food: what you ate in the fight wasn't seen (update the Anvil plugin)" : "can't rank on fewest supplies: what you ate and drank in the fight wasn't seen (update the Anvil plugin)");
         continue;
       }
+    } else if (measure === 'teamgear') {
+      value = teamGp;
     } else {
       value = runValue(measure, { amount: r.amount, durationSeconds: r.durationSeconds, gearValue: r.gearValue });
     }
     if (value == null) continue;
     // Tie-breaks in the host's order ("first" is always last, from the time it was filed).
-    // Fewest supplies: an equal count goes to whoever got there first, nothing else.
-    const tie = isSupplyMeasure(measure) ? [] : ties.filter((t) => t !== 'first').map((t) => (t === 'gear' ? facts.gp ?? Number.MAX_SAFE_INTEGER : facts.deaths ?? 0));
-    const ref: RunRef = { facts, ...(parts ? { parts } : {}), rows: [r.id] };
+    // Fewest supplies and team gear: an equal result goes to whoever got there first, nothing else.
+    const tie = isSupplyMeasure(measure) || measure === 'teamgear' ? [] : ties.filter((t) => t !== 'first').map((t) => (t === 'gear' ? facts.gp ?? Number.MAX_SAFE_INTEGER : facts.deaths ?? 0));
+    const ref: RunRef = { facts, ...(parts ? { parts } : {}), rows: measure === 'teamgear' ? (groupOf.get(r) ?? [r]).map((x) => x.id) : [r.id] };
     runs.push({ teamId: r.teamId, playerId: r.playerId, value, at: r.at, seq: r.id, ...(measure !== 'most' ? { tie } : {}), ref });
   }
   return { runs, out };

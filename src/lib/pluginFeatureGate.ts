@@ -51,7 +51,7 @@ export const COMING_SOON = {
 export type ComingSoonFeature = keyof typeof COMING_SOON;
 
 /** The measures judged on the fight's encounter: gear, supplies, fight length. */
-const ENCOUNTER_MEASURES = new Set(['cheapest', 'supplies', 'food', 'longest']);
+const ENCOUNTER_MEASURES = new Set(['cheapest', 'teamgear', 'supplies', 'food', 'longest']);
 
 /** A score that weighs gear or supplies (or breaks ties on gear) needs the encounter too. */
 function scoreNeedsEncounter(rule: ScoreRule | null | undefined): boolean {

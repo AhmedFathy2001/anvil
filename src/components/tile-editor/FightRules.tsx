@@ -8,6 +8,7 @@
 import { useCallback, useId, useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
+import ClanLink from '@/components/ClanLink';
 import BannedGear from '@/components/tile-editor/BannedGear';
 import Input from '@/components/Input';
 import NumberInput from '@/components/NumberInput';
@@ -50,6 +51,7 @@ export function WinRow({
   prizeCoffer = null,
   streakOn,
   onStreakOff,
+  gearPrices = false,
   disabled,
 }: {
   /** The contest kind (lib/tileEditorTypes competeKindOf), or null on a pass or fail only tile. */
@@ -77,6 +79,8 @@ export function WinRow({
   /** Kills in a row is on: a streak is pass or fail, so ranking is a choice to make first. */
   streakOn: boolean;
   onStreakOff: () => void;
+  /** The tile adds up gear value, so the clan's own prices matter (lib/gearPrices). */
+  gearPrices?: boolean;
   disabled?: boolean;
 }) {
   const placesId = useId();
@@ -104,6 +108,15 @@ export function WinRow({
     <div className="space-y-2">
       <PillGroup label="How it’s won" options={options} value={value} onChange={pick} disabled={disabled} />
       <p className="text-xs text-text-muted">{WIN_HOW[value] ?? HOW[value] ?? ''}</p>
+      {gearPrices && (
+        <p className="text-xs text-text-muted">
+          Earned items like an Infernal cape have no market price, so they count nothing unless you{' '}
+          <ClanLink href="/admin/rules#gear-prices" target="_blank" className="text-gold hover:text-gold-light">
+            set gear prices
+          </ClanLink>
+          . Set them before the tile opens.
+        </p>
+      )}
       {streakOn && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
           <span>Kills in a row is on, so this tile is pass or fail. To rank teams instead, turn kills in a row off.</span>
