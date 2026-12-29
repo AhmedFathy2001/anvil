@@ -1,3 +1,4 @@
+import { MAX_BOARD_TILES } from '@/lib/gridDims';
 import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 
@@ -9,7 +10,6 @@ import { assertEventEditable } from '@/lib/eventLock';
 import { eventForRequest } from '@/lib/eventScope';
 import { diffTiles, logTileAudit } from '@/lib/tile-audit';
 
-const MAX_TILES = 500;
 
 /**
  * The host deciding a co-host's tile suggestion, from its own address:
@@ -100,7 +100,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
       return NextResponse.json({ error: 'Tiles cannot be added after the event has started.' }, { status: 400 });
     }
     const existing = await db.select({ position: tiles.position }).from(tiles).where(eventBoardTiles(eventId));
-    if (existing.length >= MAX_TILES) return NextResponse.json({ error: `Events are capped at ${MAX_TILES} tiles.` }, { status: 400 });
+    if (existing.length >= MAX_BOARD_TILES) return NextResponse.json({ error: `Events are capped at ${MAX_BOARD_TILES} tiles.` }, { status: 400 });
     const position = existing.length === 0 ? 0 : Math.max(...existing.map((t) => t.position)) + 1;
     if (!(await takeIt())) return alreadyTaken();
     tileId = await db.transaction(async (tx) => {

@@ -60,11 +60,12 @@ const oneOffHours = (days: number) => along([[14, 9], [30, 14], [60, 24]], days)
 
 /**
  * How many of a team keep playing, on average over the event. Everybody turns up in a team of five; in
- * one of forty a third barely log in, and any event loses people after the first two weeks. Our estimate.
+ * one of forty a third barely log in, and any event loses people after the first two weeks. A sweaty clan
+ * loses fewer, a casual one more. Our estimate.
  */
-export function activePlayers(s: Pick<BoardSettings, 'days' | 'team'>): number {
+export function activePlayers(s: Pick<BoardSettings, 'days' | 'team'> & { pace?: Pace }): number {
   const share = along([[5, 1], [10, 0.9], [20, 0.75], [40, 0.6], [100, 0.5]], s.team) * along([[14, 1], [30, 0.85], [60, 0.7]], s.days);
-  return Math.max(1, Math.round(s.team * share));
+  return Math.max(1, Math.round(s.team * share ** (s.pace === 'sweaty' ? 0.5 : s.pace === 'casual' ? 1.25 : 1)));
 }
 
 export interface BoardSettings {
@@ -87,10 +88,10 @@ export const DEFAULT_MIX: BoardSettings['mix'] = { bosses: 2, slayer: 1, raids: 
 export const DEFAULT_SETTINGS: BoardSettings = { days: 7, difficulty: 'mid', much: 'steady', pace: 'regular', team: DEFAULT_TEAM, mix: DEFAULT_MIX, own: false, out: [] };
 
 /** Hours the whole team has for the board. */
-export const budgetHours = (s: Pick<BoardSettings, 'days' | 'much' | 'team'>) => activePlayers(s) * MUCH[s.much].hoursADay * s.days;
+export const budgetHours = (s: Pick<BoardSettings, 'days' | 'much' | 'team'> & { pace?: Pace }) => activePlayers(s) * MUCH[s.much].hoursADay * s.days;
 
 /** The longest tile this team should be dealt. A host can still ask for more by name. */
-export function capHours(s: Pick<BoardSettings, 'days' | 'much' | 'team'>): number {
+export function capHours(s: Pick<BoardSettings, 'days' | 'much' | 'team'> & { pace?: Pace }): number {
   const budget = budgetHours(s);
   return s.much === 'light' ? Math.min(maxHours(s.days), Math.max(3, budget / 5)) : Math.max(Math.min(maxHours(s.days), Math.max(4, budget / 3)), budget / 8);
 }

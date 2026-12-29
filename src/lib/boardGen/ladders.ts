@@ -30,6 +30,8 @@ export interface LadderSettings {
   days: number;
   /** Players on a team. */
   team: number;
+  /** How sweaty the clan is: how long its players are on, and how many of them can do the hard things. */
+  pace: Pace;
   /** Steps per ladder. */
   steps: number;
   /** Tiles wanted from each level, level 1 first. */
@@ -67,8 +69,34 @@ export const pacedPool = (pool: readonly PoolTask[], pace: Pace): PoolTask[] =>
 export const topHours = (days: number, team = 10) =>
   Math.max(3, Math.min(28, days) + Math.max(0, Math.min(MAX_LONG, days) - 28) * 0.5) * Math.min(2, Math.max(0.6, Math.sqrt(activePlayers({ days, team }) / activePlayers({ days, team: 10 }))));
 
-/** Hours a drop is paid for at most. Past this it is luck, not work. */
+/** Hours a day somebody who is playing the event puts in. Our estimate. */
+export const HOURS_A_DAY: Record<Pace, number> = { casual: 1, regular: 2, sweaty: 5 };
+/** Who in a clan like this can do each level of content, level 1 first. Our estimate. */
+const ABLE: Record<Pace, number[]> = { casual: [1, 0.7, 0.3, 0.1, 0.05], regular: [1, 0.9, 0.65, 0.35, 0.15], sweaty: [1, 1, 0.95, 0.8, 0.6] };
+/** One ladder never asks for more than this share of the team's time. */
+const LADDER_SHARE = 0.045;
+
+type Crowd = Pick<LadderSettings, 'days' | 'team' | 'pace'>;
+/** Hours the whole team has for the hunt. */
+export const huntHours = (s: Crowd) => activePlayers(s) * HOURS_A_DAY[s.pace] * s.days;
+
+/**
+ * The top of a ladder at one level, in hours. The ladders share out the time the team has, so forty sweaty
+ * players with a month get hundreds of raids, not twenty five. `topHours` is the least it can be: a list
+ * may always hold more than a small team gets through.
+ */
+export function ladderTop(s: Crowd & Pick<LadderSettings, 'steps' | 'perLevel'>, level: ContentLevel): number {
+  const time = huntHours(s);
+  // About seven in ten tiles are steps of a ladder, and a ladder averages two thirds of the top.
+  const ladders = Math.max(1, (s.perLevel.reduce((a, x) => a + x, 0) * 0.7) / s.steps);
+  const share = Math.min(time * LADDER_SHARE, time / ladders / 0.65);
+  return Math.max(topHours(s.days, s.team), share * (0.4 + 0.6 * ABLE[s.pace][level - 1]));
+}
+
+/** What that limit never goes under. */
 const DROP_PAY_HOURS = 20;
+/** Hours a drop is paid for at most. Past this it is luck, not work, but a big drop keeps up with the longer ladders. */
+export const dropPay = (s: Parameters<typeof ladderTop>[0]) => Math.max(DROP_PAY_HOURS, ladderTop(s, 4) / 2);
 const DROPS_PER_GROUP = [2, 5];
 
 export interface Rung extends DealtTile {
@@ -87,8 +115,8 @@ export function rungsOf(g: LadderGroup): Rung[] {
   });
 }
 
-export const extraPoints = (t: PoolTask) => levelPoints(Math.min(t.hours, DROP_PAY_HOURS), t.level);
-export const groupPoints = (g: LadderGroup) => rungsOf(g).reduce((a, r) => a + r.points, 0) + g.extras.reduce((a, t) => a + extraPoints(t), 0);
+export const extraPoints = (t: PoolTask, pay: number) => levelPoints(Math.min(t.hours, pay), t.level);
+export const groupPoints = (g: LadderGroup, pay: number) => rungsOf(g).reduce((a, r) => a + r.points, 0) + g.extras.reduce((a, t) => a + extraPoints(t, pay), 0);
 export const groupSize = (g: LadderGroup) => g.steps.length + g.extras.length;
 export const groupLevel = (g: LadderGroup): ContentLevel => g.task?.level ?? (Math.max(...g.extras.map((e) => e.level)) as ContentLevel);
 
@@ -97,8 +125,9 @@ export const isLongShot = (t: PoolTask, days: number) => t.kind === 'drop' && 1 
 
 function ladder(task: PoolTask, steps: number, longest: number, rand: () => number): number[] {
   const amounts = amountsOf(task);
-  // Most ladders stay short; one in a few runs to the length of the event.
-  const top = longest * (0.15 + 0.85 * rand() ** 2);
+  // Some ladders stay short, so there is something to finish early.
+  // Never past the biggest amount there is, or every step would be that one.
+  const top = Math.min(longest * (0.3 + 0.7 * rand()), amounts[amounts.length - 1] * task.hours);
   const low = Math.max(0.35, task.hours * (task.level > 3 ? 1 : 3) * (task.kind === 'xp' ? 0 : 1), top / 2.8 ** (steps - 1));
   const high = Math.max(top, low * 1.5);
   const out: number[] = [];
@@ -111,10 +140,10 @@ function ladder(task: PoolTask, steps: number, longest: number, rand: () => numb
 }
 
 /** The next step up a ladder, or null when it would run past the event. */
-export function nextStep(g: LadderGroup, s: Pick<LadderSettings, 'days' | 'team'>, factor = 1.4): number | null {
+export function nextStep(g: LadderGroup, s: Parameters<typeof ladderTop>[0], factor = 1.4): number | null {
   if (!g.task || !g.steps.length) return null;
   const n = amountsOf(g.task).find((x) => x >= g.steps[g.steps.length - 1] * factor);
-  return n != null && n * g.task.hours <= topHours(s.days, s.team) * 2.5 ? n : null;
+  return n != null && n * g.task.hours <= ladderTop(s, g.task.level) * 2.5 ? n : null;
 }
 
 /** Every step one size up or down; null when an end is reached. */
@@ -125,8 +154,8 @@ export function shiftSteps(g: LadderGroup, by: 1 | -1): number[] | null {
   return out.some((n) => n == null) ? null : out;
 }
 
-/** No group may hold more than this share of the points. */
-const shareCap = (tiles: number) => (tiles < 100 ? 0.1 : 0.05);
+/** No group may hold more than this share of the points: a shorter list has fewer groups to share them. */
+const shareCap = (tiles: number) => (tiles < 100 ? 0.1 : tiles < 200 ? 0.075 : 0.05);
 
 export function dealLadders(input: { pool: readonly PoolTask[]; settings: LadderSettings; locked?: readonly LadderGroup[]; seed: number }): { groups: LadderGroup[]; short: number } {
   const { pool, settings: s } = input;
@@ -152,7 +181,7 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     let room = need - dropCount;
     for (const t of goals) {
       if (room <= 0) break;
-      const steps = t.kind === 'feat' ? [] : ladder(t, Math.min(s.steps, room), topHours(s.days, s.team), rand);
+      const steps = t.kind === 'feat' ? [] : ladder(t, s.steps, ladderTop(s, t.level), rand).slice(0, room);
       if (t.kind !== 'feat' && !steps.length) continue;
       const g: LadderGroup = { group: t.group, name: t.groupName, task: t.kind === 'feat' ? null : t, steps, extras: t.kind === 'feat' ? [t] : [], lock: false };
       groups.push(g);
@@ -193,16 +222,17 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
   let short = carry;
 
   const cap = shareCap(total);
+  const pay = dropPay(s);
   for (let q = 0; q < 200; q++) {
-    const sum = groups.reduce((a, g) => a + groupPoints(g), 0);
-    const top = groups.filter((g) => !g.lock).sort((a, b) => groupPoints(b) - groupPoints(a))[0];
-    if (!top || groupPoints(top) <= cap * sum) break;
+    const sum = groups.reduce((a, g) => a + groupPoints(g, pay), 0);
+    const top = groups.filter((g) => !g.lock).sort((a, b) => groupPoints(b, pay) - groupPoints(a, pay))[0];
+    if (!top || groupPoints(top, pay) <= cap * sum) break;
     const rungs = rungsOf(top);
-    const dearest = top.extras.reduce((m, e, i) => (m < 0 || extraPoints(e) > extraPoints(top.extras[m]) ? i : m), -1);
-    if (dearest >= 0 && extraPoints(top.extras[dearest]) >= (rungs[rungs.length - 1]?.points ?? 0)) top.extras.splice(dearest, 1);
+    const dearest = top.extras.reduce((m, e, i) => (m < 0 || extraPoints(e, pay) > extraPoints(top.extras[m], pay) ? i : m), -1);
+    if (dearest >= 0 && extraPoints(top.extras[dearest], pay) >= (rungs[rungs.length - 1]?.points ?? 0)) top.extras.splice(dearest, 1);
     else top.steps.pop();
     if (!groupSize(top)) groups.splice(groups.indexOf(top), 1);
-    const heir = shuffled(groups.filter((g) => g !== top && !g.lock && groupPoints(g) < cap * sum * 0.5), rand)
+    const heir = shuffled(groups.filter((g) => g !== top && !g.lock && groupPoints(g, pay) < cap * sum * 0.5), rand)
       .sort((a, b) => a.steps.length - b.steps.length)
       .find((g) => nextStep(g, s) != null);
     if (heir) heir.steps.push(nextStep(heir, s)!);
