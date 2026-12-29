@@ -54,6 +54,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     canEditTiles: session.canEditTiles,
     editorScope: session.editorScope,
     canEditGuides: session.canEditGuides,
+    canCreateEvents: session.canCreateEvents,
     treasurerScope: session.treasurerScope,
   };
   const creator = isCreatorSpace(clan);
@@ -91,6 +92,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
       label,
       role: isBoardTreasurer ? 'board treasurer' : isScopedEditor && session.boardMoney ? 'board editor & treasurer' : isScopedEditor && isGuideWriter ? 'board & guide editor' : isScopedEditor ? 'board editor' : 'guide editor',
       items,
+      primary: session.canCreateEvents ? { href: '/admin/events/new', label: '+ New event' } : undefined,
     };
   }
 
@@ -200,7 +202,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
             ]
           : []),
       ],
-      primary: isAdmin ? { href: '/admin/events/new', label: '+ New event' } : undefined,
+      primary: session.canCreateEvents ? { href: '/admin/events/new', label: '+ New event' } : undefined,
     };
   }
 
@@ -309,7 +311,7 @@ export async function staffNavFor(session: UserPayload | null, clan: ClanContext
     label,
     role: session.role,
     items: [{ ...todo, badge: flagged + (setupOpen ? 1 : 0), attn: flagged > 0 }, events, people, ...guides, ...money, settings, ...cohostedItems],
-    primary: isAdmin
+    primary: session.canCreateEvents
       ? { href: '/admin/events/new', label: '+ New event' }
       : features.on('weekly')
         ? { href: '/admin/weekly', label: '+ Competition' }

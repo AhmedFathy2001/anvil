@@ -3641,7 +3641,7 @@ const zhHans: PartialGuideDict = {
         },
       ],
       outro:
-        '在 Staff & roles 中，角色下方有两个复选框，适用于管理员以下的所有人，包括普通成员。**Can build bingo boards** 会打开每个面板的 Board 标签页中的 **Edit**，以及任务库。**Can write guides** 允许他们编写俱乐部指南。管理员两项都已经有了。',
+        '在 Staff & roles 中，角色下方有三个复选框，适用于管理员以下的所有人，包括普通成员。**Can edit board tiles** 会打开每个面板的 Board 标签页中的 **Edit**，以及任务库。**Can create events** 会添加 **New event**：他们可以新建面板并填写格子，而设置、队伍和报名仍由管理员负责。**Can write guides** 允许他们编写俱乐部指南。管理员三项都已经有了。',
     },
 
     assign: {
@@ -3652,7 +3652,7 @@ const zhHans: PartialGuideDict = {
         '打开 管理 → **Manage members** → **Staff & roles**。',
         '列表默认显示 **Staff**。切换到 **Members** 或 **All accounts**，搜索他的名字。',
         '在 **Role** 列中选择 **Moderator: newcomers, roster, sign-ups, proofs**。一选就会保存。',
-        '如果他也该搭建棋盘，勾选 **Can build bingo boards**。',
+        '如果他也该搭建棋盘，勾选 **Can edit board tiles**。',
       ],
       outro:
         '还没有登录？在 **Roster** 标签页找到他的角色，打开其菜单并选择 **Set role**。这会把角色保存到该角色上。他第一次登录并绑定时获得它；或者如果他在 Joining 中等待，则在版主批准后获得。你也可以让游戏内段位发放网站角色。在 **Ranks & points** → **Ranks** 下，像“段位为 Captain 或更高时”这样的规则可以设置 **Role on Anvil**，选择 **Give it automatically** 或 **Ask me first**。段位下降或人员离开时，自动角色会被收回；手动赋予的角色永远不会被改动，也没有任何规则能让人成为所有者。',
@@ -3693,12 +3693,13 @@ const zhHans: PartialGuideDict = {
     table: {
       title: '谁能做什么',
       intro:
-        '每个角色在管理区域里能进入什么。「勾选时」指 Staff & roles 里的 **Can build bingo boards** 或 **Can write guides** 勾选框。',
+        '每个角色在管理区域里能进入什么。「勾选时」指 Staff & roles 里的 **Can edit board tiles**、**Can create events** 或 **Can write guides** 勾选框。',
       areaLabel: '区域',
       columns: ['所有者', 'Admin', '司库', '管理员', '成员'],
       rows: [
         { area: '仪表盘', cells: ['是', '是', '是', '是', '否'] },
-        { area: '活动：创建、编辑、队伍、报名、开赛', cells: ['是', '是', '否', '否', '否'] },
+        { area: '创建新活动', cells: ['是', '是', '勾选时', '勾选时', '勾选时'] },
+        { area: '活动：编辑、队伍、报名、开赛', cells: ['是', '是', '否', '否', '否'] },
         { area: '棋盘格子和 Task library', cells: ['是', '是', '勾选时', '勾选时', '勾选时'] },
         { area: '待核查的凭证', cells: ['是', '是', '是', '是', '否'] },
         { area: '每周竞赛', cells: ['是', '是', '是', '是', '否'] },

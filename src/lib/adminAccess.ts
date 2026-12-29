@@ -16,7 +16,7 @@ import { atLeast, holdsModeratorTier, rankOf } from '@/lib/clanRoles';
 /** Authoring surfaces: a board's Tiles tab and the shared task library. */
 function isAuthoringPath(pathname: string): boolean {
   if (pathname.startsWith('/admin/tile-library')) return true;
-  // Creating an event is administration, not authoring, so it stays out.
+  // Creating an event is its own grant (canCreateEvents), not authoring, so it stays out.
   return pathname.startsWith('/admin/events') && pathname !== '/admin/events/new';
 }
 
@@ -65,6 +65,8 @@ export interface AdminAccess {
   editorScope: string;
   /** Guide authoring — like canEditTiles, a capability that can sit on a plain member. */
   canEditGuides?: boolean;
+  /** May open New event (lib/auth verifyEventCreator). What they make opens on its tiles, like any board they author. */
+  canCreateEvents?: boolean;
   /** 'assigned' = treasurer of the boards they were named on only, not of the clan. */
   treasurerScope?: string;
   /**
@@ -139,6 +141,9 @@ export function redirectFor(pathname: string, access: AdminAccess | null): strin
 
   // Admin and owner: everything.
   if (atLeast(access.role, 'admin')) return null;
+
+  // Making an event is its own grant, whatever tier it sits on.
+  if (access.canCreateEvents && pathname === '/admin/events/new') return null;
 
   // A guide writer below the staff tiers reaches the guides, whatever else they hold.
   const guides = access.canEditGuides === true;

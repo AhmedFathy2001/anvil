@@ -192,8 +192,8 @@ export async function GET(request: Request) {
     if (!row) continue;
     const access =
       here?.id === c.id
-        ? { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, treasurerScope: session.treasurerScope }
-        : { role: c.role!, canEditTiles: false, editorScope: 'assigned', canEditGuides: false, treasurerScope: 'assigned' };
+        ? { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, canCreateEvents: session.canCreateEvents, treasurerScope: session.treasurerScope }
+        : { role: c.role!, canEditTiles: false, editorScope: 'assigned', canEditGuides: false, canCreateEvents: false, treasurerScope: 'assigned' };
     const flags = await getClanFeatures(c.id);
     const viewer = settingsViewer(access, FEATURES.filter((f) => flags.on(f.key)).map((f) => f.key), isCreatorSpace(row), streamsEvents(row));
     const hits = [...searchSettings(q, visibleSettings(viewer), 8), ...searchSettings(q, visibleSettings(viewer, GUIDE_ENTRIES), 2)];

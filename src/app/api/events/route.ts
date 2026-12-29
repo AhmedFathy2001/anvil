@@ -9,7 +9,8 @@ import { and, desc, eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { requireClan } from '@/lib/clanContext';
 import { eventPresets, events, tiles } from '@/db/schema';
-import { verifyAdmin, verifyUser } from '@/lib/auth';
+import { verifyEventCreator } from '@/lib/auth';
+import { atLeast } from '@/lib/clanRoles';
 import { isLiveEvent, meteredPlan } from '@/lib/creatorPlans';
 import { PlanLimitError } from '@/lib/creatorPlansDb';
 import { newInviteToken, withHostEventSlot } from '@/lib/friendEvents';
@@ -40,13 +41,12 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const isAdmin = await verifyAdmin();
-  if (!isAdmin) {
+  const me = await verifyEventCreator();
+  if (!me) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   // A real person runs the board; a system seat (no real user id) leaves it to the clan owner.
-  const me = await verifyUser();
-  const creatorId = me && me.userId > 0 ? me.userId : null;
+  const creatorId = me.userId > 0 ? me.userId : null;
 
   const { name, boardSize, boardCols, tileLabels, tileIcons, scoringMode, format, maxAccountsPerPerson, accountSlotMode, feeMode, rules, startDate, endDate, teamFormation, cashPolicy, visibility, teamPlacement, teamCount, teamCap, presetId, useTemplateTiles } = await request.json();
 
@@ -68,6 +68,10 @@ export async function POST(request: Request) {
   }
   const resolvedFormation = isTeamFormation(teamFormation) ? teamFormation : 'draft';
   // One team per clan is a co-hosted board; a creator space has no clan to field (lib/creatorSpaces).
+  // Bringing other clans in, or opening a board past this one, speaks for the clan: admins only.
+  if (!atLeast(me.role, 'admin') && (resolvedFormation === 'per_clan' || (isVisibility(visibility) && visibility !== 'clan'))) {
+    return NextResponse.json({ error: 'Only an admin can run an event with other clans. Create it for your own clan, or ask one of them.' }, { status: 403 });
+  }
   if (resolvedFormation === 'per_clan') {
     const refused = await refuseForCreatorSpace();
     if (refused) return refused;

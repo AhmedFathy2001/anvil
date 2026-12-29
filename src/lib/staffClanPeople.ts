@@ -88,7 +88,7 @@ export async function staffSetClanRole(input: { clanId: number; userId: number; 
     if (was === 'owner') return fail('They own this clan. Change the owner first.', 409);
     if (was === role) return fail(`They are already ${aRole(role)} here.`, 409);
     // Down to member means no staff access at all, so the board and guide permissions go too.
-    const set = { role, editorScope: 'all', treasurerScope: 'all', ...(role === 'member' ? { canEditTiles: false, canEditGuides: false, canPayPlan: false } : {}) };
+    const set = { role, editorScope: 'all', treasurerScope: 'all', ...(role === 'member' ? { canEditTiles: false, canEditGuides: false, canCreateEvents: false, canPayPlan: false } : {}) };
     const [row] = await tx
       .insert(clanStaff)
       .values({ clanId, userId, ...set })

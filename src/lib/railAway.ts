@@ -54,6 +54,7 @@ export async function railAwayFor(
     boardMoney: false,
     canEditTiles: grant?.canEditTiles === true,
     canEditGuides: grant?.canEditGuides === true,
+    canCreateEvents: grant?.canCreateEvents === true,
     isOwner: grant?.isOwner === true,
     actingAs: null,
   };

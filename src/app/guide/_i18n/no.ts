@@ -3658,7 +3658,7 @@ const no: PartialGuideDict = {
         },
       ],
       outro:
-        'To bokser står under rollen på Staff & roles, for alle under admin, også vanlige medlemmer. **Can build bingo boards** åpner **Edit** på Board-fanen for hver tavle, og Task library. **Can write guides** lar dem skrive klanens guider. Admins har begge deler allerede.',
+        'Tre bokser står under rollen på Staff & roles, for alle under admin, også vanlige medlemmer. **Can edit board tiles** åpner **Edit** på Board-fanen for hver tavle, og Task library. **Can create events** legger til **New event**: de starter en tavle og fyller ut rutene, mens innstillinger, lag og påmeldinger blir hos admins. **Can write guides** lar dem skrive klanens guider. Admins har alle tre allerede.',
     },
 
     assign: {
@@ -3669,7 +3669,7 @@ const no: PartialGuideDict = {
         'Åpne Admin → **Manage members** → **Staff & roles**.',
         'Listen åpner på **Staff**. Bytt til **Members** eller **All accounts**, og søk etter navnet deres.',
         'Velg **Moderator: newcomers, roster, sign-ups, proofs** i kolonnen **Role**. Det lagres så snart du velger.',
-        'Skal de også bygge brett, kryss av for **Can build bingo boards**.',
+        'Skal de også bygge brett, kryss av for **Can edit board tiles**.',
       ],
       outro:
         'Ikke logget inn ennå? Finn karakteren deres på **Roster**-fanen, åpne menyen og velg **Set role**. Det lagrer rollen mot karakteren. De får den første gang de logger inn og kobler den til, eller, hvis de venter under Joining, når en moderator godkjenner dem. Du kan også la rangene i spillet dele ut nettsideroller. Under **Ranks & points** → **Ranks** kan en regel som «når rangen er Captain eller høyere» sette en **Role on Anvil**, enten **Give it automatically** eller **Ask me first**. Automatiske roller tas tilbake når rangen synker eller personen forlater klanen; roller du ga for hånd endres aldri, og ingen regel gjør noen til owner.',
@@ -3710,12 +3710,13 @@ const no: PartialGuideDict = {
     table: {
       title: 'Hvem kan gjøre hva',
       intro:
-        'Hva hver rolle når i adminområdet. «Hvis avkrysset» betyr boksen **Can build bingo boards** eller **Can write guides** under Staff & roles.',
+        'Hva hver rolle når i adminområdet. «Hvis avkrysset» betyr boksen **Can edit board tiles**, **Can create events** eller **Can write guides** under Staff & roles.',
       areaLabel: 'Område',
       columns: ['Eier', 'Admin', 'Kasserer', 'Moderator', 'Medlem'],
       rows: [
         { area: 'Dashboard', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nei'] },
-        { area: 'Eventer: opprette, redigere, lag, påmeldinger, starte', cells: ['Ja', 'Ja', 'Nei', 'Nei', 'Nei'] },
+        { area: 'Opprette et nytt event', cells: ['Ja', 'Ja', 'Hvis avkrysset', 'Hvis avkrysset', 'Hvis avkrysset'] },
+        { area: 'Eventer: redigere, lag, påmeldinger, starte', cells: ['Ja', 'Ja', 'Nei', 'Nei', 'Nei'] },
         { area: 'Ruter på brett og Task library', cells: ['Ja', 'Ja', 'Hvis avkrysset', 'Hvis avkrysset', 'Hvis avkrysset'] },
         { area: 'Bevis som skal sjekkes', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nei'] },
         { area: 'Ukentlige konkurranser', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nei'] },

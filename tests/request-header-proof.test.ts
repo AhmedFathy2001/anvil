@@ -62,6 +62,7 @@ const access = (over: Partial<AdminAccess>): AdminAccess => ({
   canEditTiles: false,
   editorScope: 'all',
   canEditGuides: false,
+  canCreateEvents: false,
   treasurerScope: 'all',
   ...over,
 } as AdminAccess);

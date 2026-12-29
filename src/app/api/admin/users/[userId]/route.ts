@@ -42,7 +42,7 @@ export async function PUT(
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
 
-  const { displayName, role, canEditTiles, canEditGuides } = await request.json();
+  const { displayName, role, canEditTiles, canEditGuides, canCreateEvents } = await request.json();
 
   // The name is the person's Anvil account, shown in every clan they're in — not this clan's to set.
   if (displayName !== undefined) {
@@ -58,7 +58,7 @@ export async function PUT(
   // and writing that back would leave it set after a demotion.
   const existingRow = await db.query.clanStaff.findFirst({
     where: and(eq(clanStaff.clanId, clan.id), eq(clanStaff.userId, targetId)),
-    columns: { canEditGuides: true },
+    columns: { canEditGuides: true, canEditTiles: true, canCreateEvents: true },
   });
 
   // The owner's grant is locked — it moves only through the transfer-ownership flow, so the person
@@ -90,10 +90,17 @@ export async function PUT(
     }
   }
 
-  const wantsGrant = role !== undefined || canEditTiles !== undefined || canEditGuides !== undefined;
+  const wantsGrant = role !== undefined || canEditTiles !== undefined || canEditGuides !== undefined || canCreateEvents !== undefined;
   if (wantsGrant) {
     const nextRole: ClanRole = (role ?? existing?.role ?? 'member') as ClanRole;
-    const nextCanEdit = canEditTiles !== undefined ? canEditTiles === true : existing?.canEditTiles === true;
+    // Creating events rides on editing tiles: ticking it ticks tiles too, and unticking tiles takes it away.
+    const nextCreate =
+      canEditTiles === false
+        ? false
+        : canCreateEvents !== undefined
+          ? canCreateEvents === true
+          : existingRow?.canCreateEvents === true && existingRow.canEditTiles;
+    const nextCanEdit = nextCreate || (canEditTiles !== undefined ? canEditTiles === true : existing?.canEditTiles === true);
     const nextGuides =
       canEditGuides !== undefined ? canEditGuides === true : existingRow?.canEditGuides === true;
     await db
@@ -104,13 +111,14 @@ export async function PUT(
         role: nextRole,
         canEditTiles: nextCanEdit,
         canEditGuides: nextGuides,
+        canCreateEvents: nextCreate,
         // A manual role pick supersedes board scoping: picking a tier here always means clan-wide
         // reach. Board scoping is established only through the Boards control.
         editorScope: 'all',
       })
       .onConflictDoUpdate({
         target: [clanStaff.clanId, clanStaff.userId],
-        set: { role: nextRole, canEditTiles: nextCanEdit, canEditGuides: nextGuides, editorScope: 'all' },
+        set: { role: nextRole, canEditTiles: nextCanEdit, canEditGuides: nextGuides, canCreateEvents: nextCreate, editorScope: 'all' },
       });
   }
 

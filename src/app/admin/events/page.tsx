@@ -241,6 +241,7 @@ export default async function AdminEventsPage() {
       upcoming={upcoming}
       past={past}
       canManage={canManage}
+      canCreate={session?.canCreateEvents === true}
       summaries={Object.fromEntries(summaries)}
       setup={Object.fromEntries(setup)}
       pastResults={Object.fromEntries(pastResults)}

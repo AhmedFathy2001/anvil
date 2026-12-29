@@ -3664,7 +3664,7 @@ const da: PartialGuideDict = {
         },
       ],
       outro:
-        'Under rollen på Staff & roles står to felter for alle under admin, også almindelige medlemmer. **Can build bingo boards** åbner **Edit** på fanen Board for hvert board og Task library. **Can write guides** lader dem skrive klanens guides. Admins har begge dele allerede.',
+        'Under rollen på Staff & roles står tre felter for alle under admin, også almindelige medlemmer. **Can edit board tiles** åbner **Edit** på fanen Board for hvert board og Task library. **Can create events** tilføjer **New event**: de starter et board og udfylder felterne, mens indstillinger, hold og tilmeldinger bliver hos admins. **Can write guides** lader dem skrive klanens guides. Admins har alle tre allerede.',
     },
 
     assign: {
@@ -3675,7 +3675,7 @@ const da: PartialGuideDict = {
         'Åbn Admin → **Manage members** → **Staff & roles**.',
         'Listen åbner på **Staff**. Skift til **Members** eller **All accounts**, og søg efter deres navn.',
         'Vælg **Moderator: newcomers, roster, sign-ups, proofs** i kolonnen **Role**. Det gemmes, så snart du vælger.',
-        'Skal de også bygge bræt, så sæt flueben i **Can build bingo boards**.',
+        'Skal de også bygge bræt, så sæt flueben i **Can edit board tiles**.',
       ],
       outro:
         'Er de ikke logget ind endnu? Find deres karakter på fanen **Roster**, åbn dens menu og vælg **Set role**. Det gemmer rollen på karakteren. De får den første gang, de logger ind og forbinder, eller, hvis de venter under Joining, når en moderator godkender dem. Du kan også lade rang i spillet uddele sideroller. Under **Ranks & points** → **Ranks** kan en regel som “når rangen er Captain eller højere” sætte en **Role on Anvil**, enten **Give it automatically** eller **Ask me first**. Automatiske roller tages tilbage, når rangen falder eller personen forlader klanen; roller du har givet i hånden ændres aldrig, og ingen regel gør nogen til owner.',
@@ -3716,12 +3716,13 @@ const da: PartialGuideDict = {
     table: {
       title: 'Hvem kan hvad',
       intro:
-        'Hvad hver rolle når i adminområdet. “Hvis valgt” betyder feltet **Can build bingo boards** eller **Can write guides** under Staff & roles.',
+        'Hvad hver rolle når i adminområdet. “Hvis valgt” betyder feltet **Can edit board tiles**, **Can create events** eller **Can write guides** under Staff & roles.',
       areaLabel: 'Område',
       columns: ['Ejer', 'Admin', 'Kasserer', 'Moderator', 'Medlem'],
       rows: [
         { area: 'Dashboard', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },
-        { area: 'Events: oprette, redigere, hold, tilmeldinger, starte', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
+        { area: 'Oprette et nyt event', cells: ['Ja', 'Ja', 'Hvis valgt', 'Hvis valgt', 'Hvis valgt'] },
+        { area: 'Events: redigere, hold, tilmeldinger, starte', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
         { area: 'Felter på bræt og Task library', cells: ['Ja', 'Ja', 'Hvis valgt', 'Hvis valgt', 'Hvis valgt'] },
         { area: 'Beviser, der skal tjekkes', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },
         { area: 'Ugentlige konkurrencer', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },

@@ -3655,7 +3655,7 @@ const nl: PartialGuideDict = {
         },
       ],
       outro:
-        'Onder de rol op **Staff & roles** staan twee vakjes, voor iedereen onder admin, ook gewone leden. **Can build bingo boards** opent **Edit** op het Board-tabblad van elk board, en de taakbibliotheek. **Can write guides** laat ze de gidsen van de clan schrijven. Admins hebben beide al.',
+        'Onder de rol op **Staff & roles** staan drie vakjes, voor iedereen onder admin, ook gewone leden. **Can edit board tiles** opent **Edit** op het Board-tabblad van elk board, en de taakbibliotheek. **Can create events** voegt **New event** toe: ze maken een board en vullen de vakjes, terwijl instellingen, teams en inschrijvingen bij de admins blijven. **Can write guides** laat ze de gidsen van de clan schrijven. Admins hebben ze alle drie al.',
     },
 
     assign: {
@@ -3666,7 +3666,7 @@ const nl: PartialGuideDict = {
         'Open Admin → **Manage members** → **Staff & roles**.',
         'De lijst opent op **Staff**. Schakel naar **Members** of **All accounts** en zoek op zijn naam.',
         'Kies in de kolom **Role** voor **Moderator: newcomers, roster, sign-ups, proofs**. Het wordt meteen opgeslagen als je kiest.',
-        'Moet hij ook borden bouwen, vink dan **Can build bingo boards** aan.',
+        'Moet hij ook borden bouwen, vink dan **Can edit board tiles** aan.',
       ],
       outro:
         'Nog niet ingelogd? Zoek hun personage op het tabblad **Roster**, open het menu en kies **Set role**. Dat slaat de rol op het personage op. Ze krijgen hem bij de eerste keer inloggen en koppelen, of, als ze op Joining wachten, zodra een moderator ze goedkeurt. Je kunt ook in-game rangen sitegebruikerrollen laten uitdelen. Onder **Ranks & points** → **Ranks** kan een regel zoals “als de rang Captain of hoger is” een **Role on Anvil** instellen, ofwel **Give it automatically** ofwel **Ask me first**. Automatische rollen worden ingetrokken als de rang daalt of de persoon vertrekt, met de hand gegeven rollen worden nooit gewijzigd, en geen enkele regel maakt iemand owner.',
@@ -3707,12 +3707,13 @@ const nl: PartialGuideDict = {
     table: {
       title: 'Wie mag wat',
       intro:
-        'Waar elke rol bij kan in de adminomgeving. “Indien aangevinkt” betekent het vakje **Can build bingo boards** of **Can write guides** op Staff & roles.',
+        'Waar elke rol bij kan in de adminomgeving. “Indien aangevinkt” betekent het vakje **Can edit board tiles**, **Can create events** of **Can write guides** op Staff & roles.',
       areaLabel: 'Onderdeel',
       columns: ['Eigenaar', 'Admin', 'Penningmeester', 'Moderator', 'Lid'],
       rows: [
         { area: 'Dashboard', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nee'] },
-        { area: 'Events: aanmaken, bewerken, teams, inschrijvingen, starten', cells: ['Ja', 'Ja', 'Nee', 'Nee', 'Nee'] },
+        { area: 'Een nieuw event aanmaken', cells: ['Ja', 'Ja', 'Indien aangevinkt', 'Indien aangevinkt', 'Indien aangevinkt'] },
+        { area: 'Events: bewerken, teams, inschrijvingen, starten', cells: ['Ja', 'Ja', 'Nee', 'Nee', 'Nee'] },
         { area: 'Bordvakjes en de Task library', cells: ['Ja', 'Ja', 'Indien aangevinkt', 'Indien aangevinkt', 'Indien aangevinkt'] },
         { area: 'Bewijs om te controleren', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nee'] },
         { area: 'Weekcompetities', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nee'] },

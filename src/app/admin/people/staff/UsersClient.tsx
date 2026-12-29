@@ -27,6 +27,7 @@ interface User {
   role: Role;
   canEditTiles?: boolean;
   canEditGuides?: boolean;
+  canCreateEvents?: boolean;
   isOwner: boolean;
   /** Their seat here is a board grant, not a clan role — see lib/identity. */
   boardScoped: 'editor' | 'treasurer' | null;
@@ -242,6 +243,12 @@ export default function UsersClient({ currentUserId }: { currentUserId: number |
     return toggleCapability(user, { canEditTiles }, 'Failed to update tile access');
   }
 
+  // Starting new events rides on tile editing: the server ticks both together, and unticking tiles
+  // takes this away too (api/admin/users/[userId]).
+  async function toggleCreate(user: User, canCreateEvents: boolean) {
+    return toggleCapability(user, { canCreateEvents }, 'Failed to update event access');
+  }
+
   // Guide writing is the same shape: a capability any seat can hold, a plain member included.
   async function toggleGuides(user: User, canEditGuides: boolean) {
     return toggleCapability(user, { canEditGuides }, 'Failed to update guide access');
@@ -425,7 +432,15 @@ export default function UsersClient({ currentUserId }: { currentUserId: number |
             checked={user.canEditTiles === true}
             disabled={savingRoleId === user.id}
             onChange={(next) => toggleTiles(user, next)}
-            label="Can build bingo boards"
+            label="Can edit board tiles"
+          />
+        )}
+        {user.role !== 'admin' && (
+          <Checkbox
+            checked={user.canCreateEvents === true}
+            disabled={savingRoleId === user.id}
+            onChange={(next) => toggleCreate(user, next)}
+            label="Can create events"
           />
         )}
         {user.role !== 'admin' && (
@@ -522,7 +537,7 @@ export default function UsersClient({ currentUserId }: { currentUserId: number |
           ) : boardsEditsAll ? (
             <p className="text-sm rounded-lg border border-accent-green/30 bg-accent-green/10 text-accent-green-light px-3 py-2 mb-4">
               This person already edits <span className="font-semibold">every board</span> (
-              {boardsUser.role === 'admin' ? 'they’re an admin' : '“Can build bingo boards” is ticked'}). To limit them to
+              {boardsUser.role === 'admin' ? 'they’re an admin' : '“Can edit board tiles” is ticked'}). To limit them to
               specific boards,{' '}
               {boardsUser.role === 'admin' ? 'first change their role from Admin' : 'untick that box first'}, then pick boards here.
             </p>

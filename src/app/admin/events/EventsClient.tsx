@@ -78,6 +78,8 @@ interface Props {
   past: ListItem[];
   // Admins manage events (create/delete); bingo editors only open a board's Tiles tab.
   canManage: boolean;
+  /** May start a new event: admins, and anyone given "Can create events" on Staff & roles. */
+  canCreate: boolean;
   summaries: Record<number, RunningEventSummary>;
   setup: Record<number, SetupProgress>;
   pastResults: Record<number, PastEventResult>;
@@ -96,6 +98,7 @@ export default function EventsClient({
   upcoming,
   past,
   canManage,
+  canCreate,
   summaries,
   setup,
   pastResults,
@@ -182,7 +185,7 @@ export default function EventsClient({
             )}
           </p>
         </div>
-        {canManage && (
+        {canCreate && (
           <div className="flex flex-wrap gap-2">
             {canPractice && (
               <ClanLink
@@ -344,7 +347,7 @@ export default function EventsClient({
         {upcoming.length === 0 ? (
           <div className="text-center py-8 border border-dashed border-card-border rounded-xl text-sm text-text-muted">
             Nothing scheduled.{' '}
-            {canManage && (
+            {canCreate && (
               <ClanLink href="/admin/events/new" className="text-gold hover:underline">
                 Plan the next one →
               </ClanLink>

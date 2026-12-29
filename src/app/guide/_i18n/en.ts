@@ -3652,7 +3652,7 @@ export const en = {
         },
       ],
       outro:
-        'Two boxes sit under the role on Staff & roles, for anyone below admin, plain members included. **Can build bingo boards** opens **Edit** on the Board tab of every board, and the Task library. **Can write guides** lets them write the clan’s guides. Admins have both already.',
+        'Three boxes sit under the role on Staff & roles, for anyone below admin, plain members included. **Can edit board tiles** opens **Edit** on the Board tab of every board, and the Task library. **Can create events** adds **New event**: they start a board and fill in its tiles, while its settings, teams and sign-ups stay with admins. **Can write guides** lets them write the clan’s guides. Admins have all three already.',
     },
 
     assign: {
@@ -3663,7 +3663,7 @@ export const en = {
         'Open Admin → **Manage members** → **Staff & roles**.',
         'The list opens on **Staff**. Switch to **Members** or **All accounts** and search for their name.',
         'In the **Role** column, pick **Moderator: newcomers, roster, sign-ups, proofs**. It saves as soon as you pick it.',
-        'If they should build boards too, tick **Can build bingo boards**.',
+        'If they should build boards too, tick **Can edit board tiles**.',
       ],
       outro:
         'Not signed in yet? Find their character on the **Roster** tab, open its menu and choose **Set role**. That saves the role against the character. They get it the first time they sign in and link it, or, if they are waiting on Joining, when a moderator approves them. You can also let in-game ranks hand out site roles. Under **Ranks & points** → **Ranks**, a rule like “when rank is Captain or higher” can set a **Role on Anvil**, either **Give it automatically** or **Ask me first**. Automatic roles go back when the rank drops or the person leaves, roles you gave by hand are never changed, and no rule makes anyone owner.',
@@ -3704,12 +3704,13 @@ export const en = {
     table: {
       title: 'Who can do what',
       intro:
-        'What each role reaches in the admin area. “If ticked” means the **Can build bingo boards** or **Can write guides** box on Staff & roles.',
+        'What each role reaches in the admin area. “If ticked” means the **Can edit board tiles**, **Can create events** or **Can write guides** box on Staff & roles.',
       areaLabel: 'Area',
       columns: ['Owner', 'Admin', 'Treasurer', 'Moderator', 'Member'],
       rows: [
         { area: 'Dashboard', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
-        { area: 'Events: create, edit, teams, sign-ups, launch', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },
+        { area: 'Create a new event', cells: ['Yes', 'Yes', 'If ticked', 'If ticked', 'If ticked'] },
+        { area: 'Events: edit, teams, sign-ups, launch', cells: ['Yes', 'Yes', 'No', 'No', 'No'] },
         { area: 'Board tiles and the Task library', cells: ['Yes', 'Yes', 'If ticked', 'If ticked', 'If ticked'] },
         { area: 'Proofs to check', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },
         { area: 'Weekly competitions', cells: ['Yes', 'Yes', 'Yes', 'Yes', 'No'] },

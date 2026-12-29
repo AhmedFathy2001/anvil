@@ -3657,7 +3657,7 @@ const fr: PartialGuideDict = {
         },
       ],
       outro:
-        'Deux cases se trouvent sous le rôle dans **Staff & roles**, pour tous ceux en dessous d’admin, y compris les membres ordinaires. **Can build bingo boards** ouvre **Edit** dans l’onglet Board de chaque board, ainsi que la bibliothèque de tâches. **Can write guides** leur permet d’écrire les guides du clan. Les admins ont déjà les deux.',
+        'Trois cases se trouvent sous le rôle dans **Staff & roles**, pour tous ceux en dessous d’admin, y compris les membres ordinaires. **Can edit board tiles** ouvre **Edit** dans l’onglet Board de chaque board, ainsi que la bibliothèque de tâches. **Can create events** ajoute **New event** : ils créent un board et remplissent ses cases, tandis que les réglages, les équipes et les inscriptions restent aux admins. **Can write guides** leur permet d’écrire les guides du clan. Les admins ont déjà les trois.',
     },
 
     assign: {
@@ -3668,7 +3668,7 @@ const fr: PartialGuideDict = {
         'Ouvre Admin → **Manage members** → **Staff & roles**.',
         'La liste s’ouvre sur **Staff**. Passez à **Members** ou **All accounts** et cherchez son nom.',
         'Dans la colonne **Role**, choisissez **Moderator: newcomers, roster, sign-ups, proofs**. C’est enregistré dès que vous le choisissez.',
-        'Si elle doit aussi construire des plateaux, cochez **Can build bingo boards**.',
+        'Si elle doit aussi construire des plateaux, cochez **Can edit board tiles**.',
       ],
       outro:
         'Pas encore connecté ? Repère son personnage dans l’onglet **Roster**, ouvre son menu et choisis **Set role**. Cela enregistre le rôle sur le personnage. Il l’obtient à sa première connexion et liaison, ou, s’il attend sur Joining, quand un modérateur l’approuve. Tu peux aussi laisser les rangs en jeu attribuer des rôles sur le site. Sous **Ranks & points** → **Ranks**, une règle du type « quand le rang est Captain ou plus » peut définir un **Role on Anvil**, soit **Give it automatically**, soit **Ask me first**. Les rôles automatiques sont retirés quand le rang baisse ou quand la personne quitte le clan, les rôles donnés à la main ne sont jamais modifiés, et aucune règle ne fait de quiconque le propriétaire.',
@@ -3709,12 +3709,13 @@ const fr: PartialGuideDict = {
     table: {
       title: 'Qui peut faire quoi',
       intro:
-        'Ce que chaque rôle atteint dans l’administration. « Si coché » désigne la case **Can build bingo boards** ou **Can write guides** dans Staff & roles.',
+        'Ce que chaque rôle atteint dans l’administration. « Si coché » désigne la case **Can edit board tiles**, **Can create events** ou **Can write guides** dans Staff & roles.',
       areaLabel: 'Domaine',
       columns: ['Propriétaire', 'Admin', 'Trésorier', 'Modérateur', 'Membre'],
       rows: [
         { area: 'Tableau de bord', cells: ['Oui', 'Oui', 'Oui', 'Oui', 'Non'] },
-        { area: 'Événements : créer, modifier, équipes, inscriptions, lancement', cells: ['Oui', 'Oui', 'Non', 'Non', 'Non'] },
+        { area: 'Créer un nouvel événement', cells: ['Oui', 'Oui', 'Si coché', 'Si coché', 'Si coché'] },
+        { area: 'Événements : modifier, équipes, inscriptions, lancement', cells: ['Oui', 'Oui', 'Non', 'Non', 'Non'] },
         { area: 'Cases des plateaux et Task library', cells: ['Oui', 'Oui', 'Si coché', 'Si coché', 'Si coché'] },
         { area: 'Preuves à contrôler', cells: ['Oui', 'Oui', 'Oui', 'Oui', 'Non'] },
         { area: 'Compétitions hebdomadaires', cells: ['Oui', 'Oui', 'Oui', 'Oui', 'Non'] },

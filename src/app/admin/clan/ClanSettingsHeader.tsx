@@ -23,6 +23,7 @@ export default async function ClanSettingsHeader() {
         canEditTiles: session.canEditTiles,
         editorScope: session.editorScope,
         canEditGuides: session.canEditGuides,
+        canCreateEvents: session.canCreateEvents,
         treasurerScope: session.treasurerScope,
       }
     : null;

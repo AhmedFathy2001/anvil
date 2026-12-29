@@ -3643,7 +3643,7 @@ const it: PartialGuideDict = {
         },
       ],
       outro:
-        'Sotto il ruolo in **Staff & roles** ci sono due caselle, per chiunque sia sotto admin, compresi i membri semplici. **Can build bingo boards** apre **Edit** nella scheda Board di ogni board, e la libreria dei compiti. **Can write guides** permette di scrivere le guide del clan. Gli admin le hanno già entrambe.',
+        'Sotto il ruolo in **Staff & roles** ci sono tre caselle, per chiunque sia sotto admin, compresi i membri semplici. **Can edit board tiles** apre **Edit** nella scheda Board di ogni board, e la libreria dei compiti. **Can create events** aggiunge **New event**: creano una board e ne riempiono le caselle, mentre impostazioni, squadre e iscrizioni restano agli admin. **Can write guides** permette di scrivere le guide del clan. Gli admin le hanno già tutte e tre.',
     },
 
     assign: {
@@ -3654,7 +3654,7 @@ const it: PartialGuideDict = {
         'Apri Admin → **Manage members** → **Staff & roles**.',
         'La lista si apre su **Staff**. Passa a **Members** o **All accounts** e cerca il suo nome.',
         'Nella colonna **Role**, scegli **Moderator: newcomers, roster, sign-ups, proofs**. Si salva appena lo scegli.',
-        'Se deve anche costruire board, spunta **Can build bingo boards**.',
+        'Se deve anche costruire board, spunta **Can edit board tiles**.',
       ],
       outro:
         'Non ha ancora fatto l’accesso? Trova il suo personaggio nella scheda **Roster**, apri il suo menu e scegli **Set role**. Questo salva il ruolo sul personaggio. Lo riceve la prima volta che accede e lo collega, oppure, se è in attesa in Joining, quando un moderatore lo approva. Puoi anche far assegnare ruoli sul sito dai gradi in gioco. In **Ranks & points** → **Ranks**, una regola come “quando il grado è Captain o superiore” può impostare un **Role on Anvil**, con **Give it automatically** oppure **Ask me first**. I ruoli automatici vengono ritirati quando il grado scende o la persona esce, i ruoli assegnati a mano non vengono mai modificati, e nessuna regola rende qualcuno owner.',
@@ -3695,12 +3695,13 @@ const it: PartialGuideDict = {
     table: {
       title: 'Chi può fare cosa',
       intro:
-        'Cosa raggiunge ogni ruolo nell’area admin. “Se spuntata” indica la casella **Can build bingo boards** o **Can write guides** in Staff & roles.',
+        'Cosa raggiunge ogni ruolo nell’area admin. “Se spuntata” indica la casella **Can edit board tiles**, **Can create events** o **Can write guides** in Staff & roles.',
       areaLabel: 'Area',
       columns: ['Proprietario', 'Admin', 'Tesoriere', 'Moderatore', 'Membro'],
       rows: [
         { area: 'Dashboard', cells: ['Sì', 'Sì', 'Sì', 'Sì', 'No'] },
-        { area: 'Eventi: creare, modificare, squadre, iscrizioni, avvio', cells: ['Sì', 'Sì', 'No', 'No', 'No'] },
+        { area: 'Creare un nuovo evento', cells: ['Sì', 'Sì', 'Se spuntata', 'Se spuntata', 'Se spuntata'] },
+        { area: 'Eventi: modificare, squadre, iscrizioni, avvio', cells: ['Sì', 'Sì', 'No', 'No', 'No'] },
         { area: 'Caselle delle board e Task library', cells: ['Sì', 'Sì', 'Se spuntata', 'Se spuntata', 'Se spuntata'] },
         { area: 'Prove da controllare', cells: ['Sì', 'Sì', 'Sì', 'Sì', 'No'] },
         { area: 'Competizioni settimanali', cells: ['Sì', 'Sì', 'Sì', 'Sì', 'No'] },

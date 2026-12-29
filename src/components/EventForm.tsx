@@ -74,6 +74,11 @@ interface EventFormProps {
   /** A creator space (lib/creatorSpaces): no multi-clan co-hosting — there is no clan to field. */
   creator?: boolean;
   /**
+   * The maker is not an admin ("Can create events", lib/auth verifyEventCreator): no co-hosting and no
+   * deleting the clan's templates, and the new board opens on its tiles, the part of it that is theirs.
+   */
+  makerOnly?: boolean;
+  /**
    * The format picked on the "What are you running?" screen (app/admin/events/new). When set, the
    * form opens already on that format and does not show its own format picker — the choice was
    * made, and asking it again on the same screen is exactly the "asked twice" the redesign removed.
@@ -207,7 +212,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export default function EventForm({ presets = [], startPreset = null, suggestedName = '', weeklyOnly = false, creator = false, choice, gapPrefill = null, onDirtyChange, guardLeave = false, prizePots, discordReady = false }: EventFormProps) {
+export default function EventForm({ presets = [], startPreset = null, suggestedName = '', weeklyOnly = false, creator = false, makerOnly = false, choice, gapPrefill = null, onDirtyChange, guardLeave = false, prizePots, discordReady = false }: EventFormProps) {
   const router = useRouter();
   const chosenWeekly = choice?.weekly ? WEEKLY_KINDS.find((w) => w.type === choice.weekly) ?? null : null;
   const [name, setName] = useState(
@@ -560,7 +565,7 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
       if (preset.teamCount) setTeamCount(preset.teamCount);
       setTeamCap(preset.teamCap ?? 0);
     }
-    if (preset.perClan && !creator) setMultiClan(true);
+    if (preset.perClan && !creator && !makerOnly) setMultiClan(true);
     setSize(preset.size);
     setColsPick(preset.mode === 'classic' && preset.cols ? preset.cols : null);
     setActivePreset(preset.key);
@@ -842,7 +847,7 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
       }
       if (activePreset === 'generated') keepBoard(null);
       const failedQs = failed.length > 0 ? `?uninvited=${encodeURIComponent(failed.join(','))}` : '';
-      router.push(clanUrl(`/admin/events/${data.id}${useMultiClan ? `/settings${failedQs}#tab-access` : ''}`));
+      router.push(clanUrl(`/admin/events/${data.id}${makerOnly ? '/tiles' : useMultiClan ? `/settings${failedQs}#tab-access` : ''}`));
       router.refresh();
     } catch {
       setError('Failed to create event');
@@ -864,7 +869,7 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
   }
   if (weeklyType) moreBits.push('which game counts, reminders and guests');
   else moreBits.push(maxAccounts === 0 ? 'any number of characters each' : maxAccounts > 1 ? `up to ${maxAccounts} characters each` : 'one character each');
-  if (teamBoard && !creator) moreBits.push(useMultiClan ? 'with other clans' : 'just your clan');
+  if (teamBoard && !creator && !makerOnly) moreBits.push(useMultiClan ? 'with other clans' : 'just your clan');
   const moreSummary = moreBits.join(', ').replace(/^./, (c) => c.toUpperCase());
 
   return (
@@ -1622,7 +1627,7 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
                       </div>
                       <p className="text-xs text-text-muted mt-0.5 leading-snug pr-4">{p.blurb}</p>
                     </button>
-                    {p.custom && p.id != null && (
+                    {p.custom && p.id != null && !makerOnly && (
                       <button
                         type="button"
                         onClick={() => deletePreset(p)}
@@ -1892,7 +1897,7 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
 
           {/* Who plays — a single clan, or several. Team boards only: a whole-clan competition and an
               individual ladder have no per-clan teams to field. */}
-          {teamBoard && !creator && (
+          {teamBoard && !creator && !makerOnly && (
           <Section title="Who plays">
             <div className="flex flex-wrap gap-2">
               <button

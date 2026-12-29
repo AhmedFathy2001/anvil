@@ -3654,7 +3654,7 @@ const de: PartialGuideDict = {
         },
       ],
       outro:
-        'Unter der Rolle auf **Staff & roles** stehen zwei Kästchen, für alle unter Admin, auch einfache Mitglieder. **Can build bingo boards** öffnet **Edit** im Tab Board jedes Boards und die Aufgabenbibliothek. **Can write guides** erlaubt ihnen, die Anleitungen des Clans zu schreiben. Admins haben beides schon.',
+        'Unter der Rolle auf **Staff & roles** stehen drei Kästchen, für alle unter Admin, auch einfache Mitglieder. **Can edit board tiles** öffnet **Edit** im Tab Board jedes Boards und die Aufgabenbibliothek. **Can create events** ergänzt **New event**: Sie legen ein Board an und füllen seine Felder, Einstellungen, Teams und Anmeldungen bleiben bei den Admins. **Can write guides** erlaubt ihnen, die Anleitungen des Clans zu schreiben. Admins haben alle drei schon.',
     },
 
     assign: {
@@ -3665,7 +3665,7 @@ const de: PartialGuideDict = {
         'Öffne Admin → **Manage members** → **Staff & roles**.',
         'Die Liste öffnet sich auf **Staff**. Wechsle zu **Members** oder **All accounts** und such nach seinem Namen.',
         'Wähl in der Spalte **Role** den Eintrag **Moderator: newcomers, roster, sign-ups, proofs**. Gespeichert wird sofort beim Auswählen.',
-        'Soll er auch Boards bauen, hak **Can build bingo boards** an.',
+        'Soll er auch Boards bauen, hak **Can edit board tiles** an.',
       ],
       outro:
         'Noch nicht angemeldet? Finde ihren Charakter auf dem Tab **Roster**, öffne sein Menü und wähle **Set role**. Das speichert die Rolle am Charakter. Sie bekommen sie beim ersten Anmelden und Verknüpfen oder, wenn sie auf Joining warten, sobald ein Moderator sie bestätigt. Du kannst auch Spielränge Site-Rollen vergeben lassen. Unter **Ranks & points** → **Ranks** kann eine Regel wie „wenn der Rang Captain oder höher ist“ eine **Role on Anvil** setzen, entweder **Give it automatically** oder **Ask me first**. Automatische Rollen werden zurückgenommen, wenn der Rang sinkt oder die Person den Clan verlässt; von Hand vergebene Rollen werden nie geändert, und keine Regel macht jemanden zum Owner.',
@@ -3706,12 +3706,13 @@ const de: PartialGuideDict = {
     table: {
       title: 'Wer was darf',
       intro:
-        'Was jede Rolle im Adminbereich erreicht. „Wenn angehakt“ meint das Kästchen **Can build bingo boards** oder **Can write guides** unter Staff & roles.',
+        'Was jede Rolle im Adminbereich erreicht. „Wenn angehakt“ meint das Kästchen **Can edit board tiles**, **Can create events** oder **Can write guides** unter Staff & roles.',
       areaLabel: 'Bereich',
       columns: ['Eigentümer', 'Admin', 'Kassenwart', 'Moderator', 'Mitglied'],
       rows: [
         { area: 'Dashboard', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nein'] },
-        { area: 'Events: anlegen, bearbeiten, Teams, Anmeldungen, starten', cells: ['Ja', 'Ja', 'Nein', 'Nein', 'Nein'] },
+        { area: 'Ein neues Event anlegen', cells: ['Ja', 'Ja', 'Wenn angehakt', 'Wenn angehakt', 'Wenn angehakt'] },
+        { area: 'Events: bearbeiten, Teams, Anmeldungen, starten', cells: ['Ja', 'Ja', 'Nein', 'Nein', 'Nein'] },
         { area: 'Board-Felder und die Task library', cells: ['Ja', 'Ja', 'Wenn angehakt', 'Wenn angehakt', 'Wenn angehakt'] },
         { area: 'Nachweise prüfen', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nein'] },
         { area: 'Wochenwettbewerbe', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nein'] },
