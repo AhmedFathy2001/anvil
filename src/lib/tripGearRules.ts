@@ -121,6 +121,8 @@ export interface HeldLookup {
   /** GE price, or undefined when it has none (untradeable). */
   price(id: number): number | undefined;
   name(id: number): string | undefined;
+  /** A tile's own prices (lib/gearPrices), over the market's: what an item counts for there, or undefined. */
+  custom?(tileId: number, id: number): number | undefined;
   /** Worn in an equipment slot (a charged amulet "(4)" is gear, not a potion). */
   slotted?(id: number): boolean;
   /** The id the plugin reports an item under (lib/bannedGear pluginItemId), for banned gear. Absent = the id itself. */
@@ -180,10 +182,10 @@ function counted(items: readonly HeldItem[], look: HeldLookup, max = 2): string 
 }
 
 /** The worn and packed gear's GE value: gear only (not supplies), each id once, untradeables 0. */
-export function heldGearValue(worn: readonly HeldItem[], inventory: readonly HeldItem[], look: HeldLookup): number {
+export function heldGearValue(worn: readonly HeldItem[], inventory: readonly HeldItem[], look: HeldLookup, tileId?: number): number {
   const ids = new Set([...worn, ...inventory].filter((i) => heldKind(i, look) === 'gear').map((i) => i.id));
   let gp = 0;
-  for (const id of ids) gp += look.price(id) ?? 0;
+  for (const id of ids) gp += (tileId != null ? look.custom?.(tileId, id) : undefined) ?? look.price(id) ?? 0;
   return gp;
 }
 
@@ -195,7 +197,7 @@ export function judgeHeld(tile: RuledTile, worn: readonly HeldItem[], inventory:
   const gear = kinds.filter((x) => x.k === 'gear').map((x) => x.i);
   const food = kinds.filter((x) => x.k === 'food').map((x) => x.i);
   const pots = kinds.filter((x) => x.k === 'potion').map((x) => x.i);
-  const gp = heldGearValue(worn, inventory, look);
+  const gp = heldGearValue(worn, inventory, look, tile.tileId);
   const broken: string[] = [];
   const later: string[] = [];
   const nm = (id: number) => look.name(id) ?? `item ${id}`;
@@ -243,7 +245,7 @@ export function tripRules(trip: TripFor, tiles: readonly RuledTile[], worn: read
   if (!mine.length) return null;
   const verdicts = mine.map((t) => judgeHeld(t, worn, inventory, look, fmtGp));
   const notes: string[] = [];
-  if (mine.some((t) => t.rules.maxGp || t.rules.maxTeamGp || t.rules.untradeable)) notes.push('Gear value is from GE prices now, untradeables count nothing; the run is judged on the prices that day.');
+  if (mine.some((t) => t.rules.maxGp || t.rules.maxTeamGp || t.rules.untradeable)) notes.push('Gear value is from GE prices now, untradeables count nothing unless the clan priced them; the run is judged on the prices that day.');
   if (mine.some((t) => t.rules.noFood || t.rules.noPotions || t.rules.noHealing)) notes.push('Food and potions are read by name. Carrying them is fine until one is eaten or drunk in the run.');
   return { tiles: verdicts, gp: heldGearValue(worn, inventory, look), notes };
 }

@@ -173,6 +173,7 @@ export const WIN_CHOICES: { value: WinChoice; label: string }[] = [
   { value: 'first', label: 'First to finish' },
   { value: 'fastest', label: 'Fastest' },
   { value: 'cheapest', label: 'Cheapest gear' },
+  { value: 'teamgear', label: 'Cheapest team gear' },
   { value: 'supplies', label: 'Fewest supplies' },
   { value: 'most', label: 'Most' },
   { value: 'longest', label: 'Longest survived' },

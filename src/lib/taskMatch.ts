@@ -56,7 +56,7 @@ import {
 import { RUN_DEPTH, pickWords, type RaidPick, type RunId, type StartCount, type TileConditions } from '@/lib/tileConditions';
 import { isPlainRaidTile, normalizeConditions, parseRaidQuery, raidConditionsTile, raidQueryText, titleWithStartCount } from '@/lib/raidQuery';
 import { asksCompete, competeRest, parseCompeteQuery, type CompeteQuery } from '@/lib/competeQuery';
-import { competeError, type CompeteMeasure } from '@/lib/competeRules';
+import { competeError, fitGearContest, gearContestFor, type CompeteMeasure } from '@/lib/competeRules';
 import { PRESETS, factorsFor, normalizeScoreRule, type ScoreRule } from '@/lib/competeScore';
 import { competeReadsAs, contentFor, fitRule, presetOf, type CompeteKind } from '@/lib/competeEditor';
 import { gearRulesSentence, hasGearRules, type GearRules } from '@/lib/gearRules';
@@ -1855,6 +1855,8 @@ function measurePhrase(m: CompeteMeasure, rule: ScoreRule | null, f: FightTile, 
       return `fastest ${what}`;
     case 'cheapest':
       return `${what} in the cheapest gear`;
+    case 'teamgear':
+      return `${what} in the cheapest team gear`;
     case 'supplies':
       return `${what} on the fewest supplies`;
     case 'food':
@@ -1872,8 +1874,10 @@ function measurePhrase(m: CompeteMeasure, rule: ScoreRule | null, f: FightTile, 
 
 /** A fight tile with the measure (or none: limits only) and the limits on it, or why it can't be. */
 function fightCandidate(f: FightTile, cq: CompeteQuery, score: number, confident: boolean): TaskCandidate | string {
-  const m = cq.compete;
-  const conditions0 = (f.config.conditions ?? null) as TileConditions | null;
+  const said0 = (f.config.conditions ?? null) as TileConditions | null;
+  // "Cheapest trio CoX" is the team's gear; a cheapest raid with no size said is a solo one.
+  const m = f.kind === 'raid' ? gearContestFor(cq.compete, said0) : cq.compete;
+  const conditions0 = said0 && f.kind === 'raid' ? fitGearContest(m, said0) : said0;
   const content = contentFor(f.kind, conditions0, f.config.timedActivity ?? null);
   if (m) {
     const err = competeError(f.kind, m);

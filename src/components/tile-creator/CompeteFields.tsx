@@ -12,7 +12,7 @@ import Input from '@/components/Input';
 import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
 import { parseGpInput } from '@/lib/adminEventsFormat';
-import { type CompeteMeasure, competeError } from '@/lib/competeRules';
+import { type CompeteMeasure, competeError, gearContestFor } from '@/lib/competeRules';
 import { PRESETS, type ScoreRule, TIE_LABEL, type Tie, normalizeScoreRule, scoreRun, scoreSentence, scoreWords } from '@/lib/competeScore';
 import { parseCompeteQuery } from '@/lib/competeQuery';
 import { parseRaidQuery } from '@/lib/raidQuery';
@@ -30,7 +30,8 @@ export const HOW: Record<string, string> = {
   '': 'The first team to finish it gets it.',
   most: 'The team with the most at the end wins the tile. Anyone can overtake the leader until then.',
   fastest: 'The fastest clear at the end wins the tile. Beat the leader’s time to take it.',
-  cheapest: 'The clear in the cheapest gear (GE value, untradeables free) wins the tile.',
+  cheapest: 'The clear in the cheapest gear wins the tile. On a raid it is for solo clears. Items with no market price are free unless you set a price for them.',
+  teamgear: 'Everyone’s gear in the raid is added up, and the lowest total wins. A run only counts if everyone in it is on the team in Anvil, with the plugin on, when it ends.',
   supplies: 'The fight with the fewest supplies used wins the tile: every bite and every potion sip the plugin saw counts as one. Ties go to whoever did it first. A fight the plugin didn’t see eat or drink can’t rank.',
   budget: PRESETS.budget.note,
   iron: PRESETS.iron.note,
@@ -38,8 +39,8 @@ export const HOW: Record<string, string> = {
   longest: 'The longest fight at this boss wins, ended by the kill or by your death. Timed from your first hit to the end, so time spent before you attack isn’t counted, and a fight with the plugin off isn’t seen.',
 };
 
-export type Choice = '' | 'fastest' | 'cheapest' | 'most' | 'supplies' | 'longest' | 'budget' | 'iron' | 'custom';
-export const PLAIN: Choice[] = ['fastest', 'cheapest', 'most', 'supplies', 'longest'];
+export type Choice = '' | 'fastest' | 'cheapest' | 'teamgear' | 'most' | 'supplies' | 'longest' | 'budget' | 'iron' | 'custom';
+export const PLAIN: Choice[] = ['fastest', 'cheapest', 'teamgear', 'most', 'supplies', 'longest'];
 
 export type RateKey = 'gear' | 'team' | 'heal' | 'pots' | 'deaths' | 'level' | 'scale' | 'size' | 'under';
 
@@ -47,7 +48,7 @@ export type RateKey = 'gear' | 'team' | 'heal' | 'pots' | 'deaths' | 'level' | '
 function factorMeta(k: RateKey, content: CompeteContent): { name: string; hint: string; unit: string; acc: string } {
   switch (k) {
     case 'gear':
-      return { name: 'Your gear', hint: 'The GE value of what you wore and held; untradeables are free.', unit: 'per 100m', acc: 'Exact' };
+      return { name: 'Your gear', hint: 'What you wore and held, at GE value or the clan’s own price.', unit: 'per 100m', acc: 'Exact' };
     case 'team':
       return { name: 'Team gear', hint: 'Every member’s gear for the run, added up.', unit: 'per 100m', acc: 'Needs every member’s report' };
     case 'heal':
@@ -512,7 +513,9 @@ export function QuickStart({
   const applySaid = () => {
     if (!understood) return;
     onUsed?.();
-    if (understood.compete && !competeError(tileType, understood.compete)) onCompete(understood.compete);
+    const raid = tileType === 'raid' && onRaidQuery ? parseRaidQuery(said) : null;
+    const measure = raid ? gearContestFor(understood.compete, raid.conditions) : understood.compete;
+    if (measure && !competeError(tileType, measure)) onCompete(measure);
     if (understood.scoring) {
       onScoring(fitRule(understood.scoring, factors));
       onMode?.(presetOf(understood.scoring, factors));
@@ -521,10 +524,7 @@ export function QuickStart({
     const g = { ...understood.gear };
     if (tileType === 'raid') delete g.team;
     onGear(g);
-    if (tileType === 'raid' && onRaidQuery) {
-      const raid = parseRaidQuery(said);
-      if (raid.conditions.raids?.length) onRaidQuery(raid.conditions);
-    }
+    if (raid?.conditions.raids?.length) onRaidQuery?.(raid.conditions);
     setNote(understood.chips.length ? `Set: ${understood.chips.join(', ')}.` : null);
     setShowStart(false);
   };

@@ -21,6 +21,8 @@ interface Row {
   words?: string;
   sentence?: string | null;
   kit?: Kit | null;
+  /** Cheapest team gear: every member's own kit. */
+  kits?: { by: string | null; kit: Kit }[];
 }
 
 interface Out {
@@ -76,7 +78,7 @@ export default function CompeteStandings({ eventId, tileId, measure, ended, myTe
               <div className={`flex items-baseline justify-between gap-3 ${r.teamId === myTeamId ? 'text-gold' : 'text-foreground/85'}`}>
                 <span className="truncate">
                   <span className="text-text-muted tabular-nums">{i + 1}.</span> {r.team}
-                  {r.by && <span className="text-text-muted"> ({r.by})</span>}
+                  {r.by && <span className="text-text-muted"> ({r.kits?.length ? r.kits.map((k) => k.by ?? 'a teammate').join(', ') : r.by})</span>}
                 </span>
                 <span className="tabular-nums shrink-0">{r.words ?? resultWords(m, r.value, formatGp)}</span>
               </div>
@@ -89,9 +91,19 @@ export default function CompeteStandings({ eventId, tileId, measure, ended, myTe
                     aria-expanded={open === r.teamId}
                     className="text-[11px] text-gold/80 hover:text-gold underline-offset-2 hover:underline"
                   >
-                    {open === r.teamId ? 'Hide kit' : 'Kit'}
+                    {open === r.teamId ? 'Hide kit' : r.kits?.length ? 'Everyone’s kit' : 'Kit'}
                   </button>
-                  {open === r.teamId && <KitView kit={r.kit} />}
+                  {open === r.teamId &&
+                    (r.kits?.length ? (
+                      r.kits.map((k, n) => (
+                        <div key={n}>
+                          <p className="mt-1 text-[11px] font-medium text-foreground/85">{k.by ?? 'A teammate'}</p>
+                          <KitView kit={k.kit} more={n > 0} />
+                        </div>
+                      ))
+                    ) : (
+                      <KitView kit={r.kit} />
+                    ))}
                 </div>
               )}
             </li>
@@ -115,7 +127,7 @@ export default function CompeteStandings({ eventId, tileId, measure, ended, myTe
   );
 }
 
-function KitView({ kit }: { kit: Kit }) {
+function KitView({ kit, more = false }: { kit: Kit; more?: boolean }) {
   const price = (gp: number | null) => (gp != null ? formatGp(gp) : kit.priced === false ? 'no price' : 'no market price');
   const total = kit.gear.reduce((a, g) => a + (g.gp ?? 0), 0);
   return (
@@ -123,7 +135,7 @@ function KitView({ kit }: { kit: Kit }) {
       {kit.gear.length > 0 && (
         <div>
           <p className="text-[11px] text-text-muted mb-1">Gear{kit.priced !== false && <span>, {formatGp(total)} in all</span>}</p>
-          {kit.frozen === false && <p className="text-[11px] text-text-muted mb-1">No prices were saved before this tile opened, so each run was judged at the prices of its own day. Today&apos;s prices are shown.</p>}
+          {kit.frozen === false && !more && <p className="text-[11px] text-text-muted mb-1">No prices were saved before this tile opened, so each run was judged at the prices of its own day. Today&apos;s prices are shown.</p>}
           <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5">
             {kit.gear.map((g) => (
               <li key={g.id} className="flex items-center gap-1.5 min-w-0">

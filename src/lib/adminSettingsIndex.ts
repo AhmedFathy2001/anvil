@@ -713,6 +713,14 @@ const PAGES: readonly SettingEntry[] = [
     section: S.rules,
   },
   {
+    id: 'rules-gear-prices',
+    label: 'Gear prices',
+    description: 'What earned items like an Infernal cape or Barrows gloves count for on gear budget tiles.',
+    keywords: ['gear', 'budget', 'price', 'untradeable', 'infernal cape', 'fire cape', 'quiver', 'cheapest gear', 'gear value', 'gp'],
+    href: `${RULES}#gear-prices`,
+    section: S.rules,
+  },
+  {
     id: 'rules-feeds',
     label: 'Lately feed & luck',
     description: 'What the clan’s Lately feed keeps, and which drops count on the Luck boards.',
@@ -1469,6 +1477,7 @@ const EVENT_SETTING_HELP: Record<string, string> = {
   'extra-scoring': 'Extra points or a lock for the first to finish, points that change over time, and tier bonuses.',
   'tier-bonus': 'Points boards: extra points for a team that finishes every tile in a difficulty tier.',
   standings: 'Hide the leaderboard until the end or a date.',
+  'gear-prices': 'What untradeable gear counts for on this event’s gear budget tiles, over the clan’s own prices.',
   worlds: 'Count progress made on Leagues, Deadman, hardcore and other game-mode worlds for this board.',
   'join-steps': 'The steps from signing up to playing on a team, as this board has them set.',
   'who-gets-added': 'The public sign-up form, and keep adding clan members as they get the plugin.',
