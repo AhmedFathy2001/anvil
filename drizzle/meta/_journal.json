@@ -2360,6 +2360,13 @@
       "when": 1797450654000,
       "tag": "0411_drop_old_clans_view",
       "breakpoints": true
+    },
+    {
+      "idx": 405,
+      "version": "7",
+      "when": 1797450655000,
+      "tag": "0412_gear_price_lists",
+      "breakpoints": true
     }
   ]
 }

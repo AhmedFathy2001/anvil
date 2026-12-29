@@ -4,6 +4,7 @@ import ClanLink from '@/components/ClanLink';
 import FoldSection from '@/components/FoldSection';
 import PlainSetting from '@/components/PlainSetting';
 import ToggleSetting from '@/components/ToggleSetting';
+import GearPricesSetting from '@/components/GearPricesSetting';
 import TierBandsSetting from '@/components/TierBandsSetting';
 import BalanceRatesSetting from '@/components/BalanceRatesSetting';
 
@@ -59,6 +60,14 @@ export default function RulesSettings() {
           <p className="text-sm text-text-muted mt-0.5 mb-3">Kill times, XP rates and skill floors behind each board&apos;s effort estimate.</p>
           <BalanceRatesSetting />
         </div>
+      </FoldSection>
+
+      <FoldSection id="gear-prices" sprite="coins" title="Gear prices" summary="What earned items like an Infernal cape count for on gear budget tiles.">
+        <p className="text-sm text-text-muted">
+          Gear budgets add up what a player wore and carried, at market price. Items you earn rather than buy have none, so
+          they count nothing unless you price them here. Used by every event; an event can set its own on top.
+        </p>
+        <GearPricesSetting />
       </FoldSection>
 
       <FoldSection id="feeds" sprite="casket" title="Lately feed & luck" summary="What the clan’s Lately feed keeps, and which drops count on the Luck boards.">

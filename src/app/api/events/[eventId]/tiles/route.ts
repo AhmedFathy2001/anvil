@@ -1,6 +1,7 @@
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
 import { withLabFlag } from '@/lib/lab';
-import { competeError, isCompeteMeasure, parsePlaces } from '@/lib/competeRules';
+import { competeError, competePartyError, isCompeteMeasure, parsePlaces } from '@/lib/competeRules';
+import { activityRaid } from '@/lib/competeEditor';
 import { normalizeScoreRule } from '@/lib/competeScore';
 import { isAssetPath } from '@/lib/assetUrls';
 import { NextResponse } from 'next/server';
@@ -398,7 +399,7 @@ async function applyTileUpdate(
   }
   // Competitive measure (lib/competeRules): null/'' clears.
   if (compete !== undefined && compete !== null && compete !== '' && !isCompeteMeasure(compete)) {
-    return NextResponse.json({ error: "compete must be 'most', 'fastest', 'cheapest', 'score', 'supplies', 'food' or 'longest'." }, { status: 400 });
+    return NextResponse.json({ error: "compete must be 'most', 'fastest', 'cheapest', 'teamgear', 'score', 'supplies', 'food' or 'longest'." }, { status: 400 });
   }
 
   // A contest settles at the end, which stalls some boards (lib/eventAxes supportsContests). One already
@@ -1028,6 +1029,13 @@ async function applyTileUpdate(
       ? merged.compete === 'most' ? null : 'A competitive tile needs the plugin to count each run: switch the tile to the plugin.'
       : competeError(merged.tileType, merged.compete);
     if (competeErr) return NextResponse.json({ error: competeErr }, { status: 400 });
+    // Who a gear contest's raid is for. Checked when this save touches it, so an older tile's name or
+    // points can still be edited while its rule stands.
+    if (compete !== undefined || conditions !== undefined || partySize !== undefined || timedActivity !== undefined) {
+      const was = competePartyError(tile.compete, parseConditions(tile.conditions), { raid: !!activityRaid(tile.timedActivity).raid, party: tile.partySize ?? null });
+      const partyErr = competePartyError(merged.compete, mergedConditions, { raid: isTimed && !!activityRaid(merged.timedActivity).raid, party: merged.partySize ?? null });
+      if (partyErr && !(was && tile.compete === merged.compete && (merged.conditions ?? null) === (tile.conditions ?? null))) return NextResponse.json({ error: partyErr }, { status: 400 });
+    }
     if (merged.compete === 'score' && !merged.scoring) return NextResponse.json({ error: 'A scored tile needs at least one thing to weigh, or pick Fastest instead.' }, { status: 400 });
   }
   if (isRaid) {
