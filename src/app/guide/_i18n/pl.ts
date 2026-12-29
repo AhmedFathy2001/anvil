@@ -3641,7 +3641,7 @@ const pl: PartialGuideDict = {
         },
       ],
       outro:
-        'Pod rolą w Staff & roles są dwa pola dla każdego poniżej admina, także zwykłych członków. **Can build bingo boards** otwiera **Edit** w zakładce Board każdej tablicy oraz Task library. **Can write guides** pozwala pisać przewodniki klanu. Admini mają obie te rzeczy od razu.',
+        'Pod rolą w Staff & roles są trzy pola dla każdego poniżej admina, także zwykłych członków. **Can edit board tiles** otwiera **Edit** w zakładce Board każdej tablicy oraz Task library. **Can create events** dodaje **New event**: tworzą tablicę i wypełniają jej pola, a ustawienia, drużyny i zapisy zostają u adminów. **Can write guides** pozwala pisać przewodniki klanu. Admini mają wszystkie trzy od razu.',
     },
 
     assign: {
@@ -3652,7 +3652,7 @@ const pl: PartialGuideDict = {
         'Otwórz Admin → **Manage members** → **Staff & roles**.',
         'Lista otwiera się na **Staff**. Przełącz na **Members** albo **All accounts** i wyszukaj jej nazwę.',
         'W kolumnie **Role** wybierz **Moderator: newcomers, roster, sign-ups, proofs**. Zapisuje się od razu po wyborze.',
-        'Jeśli ma też budować plansze, zaznacz **Can build bingo boards**.',
+        'Jeśli ma też budować plansze, zaznacz **Can edit board tiles**.',
       ],
       outro:
         'Jeszcze się nie zalogował? Znajdź jego postać w zakładce **Roster**, otwórz jej menu i wybierz **Set role**. Rola zapisze się przy postaci. Dostanie ją przy pierwszym logowaniu i połączeniu albo, jeśli czeka w Joining, gdy moderator go zatwierdzi. Możesz też pozwolić rangom z gry nadawać role na stronie. W **Ranks & points** → **Ranks** reguła w stylu „gdy ranga to Captain lub wyższa” może ustawić **Role on Anvil**, jako **Give it automatically** albo **Ask me first**. Role automatyczne wracają, gdy ranga spada albo osoba odchodzi; role nadane ręcznie nigdy się nie zmieniają, a żadna reguła nie czyni nikogo ownerem.',
@@ -3693,12 +3693,13 @@ const pl: PartialGuideDict = {
     table: {
       title: 'Kto co może',
       intro:
-        'Do czego sięga każda rola w panelu administracyjnym. „Jeśli zaznaczone” oznacza pole **Can build bingo boards** albo **Can write guides** w Staff & roles.',
+        'Do czego sięga każda rola w panelu administracyjnym. „Jeśli zaznaczone” oznacza pole **Can edit board tiles**, **Can create events** albo **Can write guides** w Staff & roles.',
       areaLabel: 'Obszar',
       columns: ['Właściciel', 'Admin', 'Skarbnik', 'Moderator', 'Członek'],
       rows: [
         { area: 'Pulpit', cells: ['Tak', 'Tak', 'Tak', 'Tak', 'Nie'] },
-        { area: 'Wydarzenia: tworzenie, edycja, drużyny, zapisy, start', cells: ['Tak', 'Tak', 'Nie', 'Nie', 'Nie'] },
+        { area: 'Tworzenie nowego wydarzenia', cells: ['Tak', 'Tak', 'Jeśli zaznaczone', 'Jeśli zaznaczone', 'Jeśli zaznaczone'] },
+        { area: 'Wydarzenia: edycja, drużyny, zapisy, start', cells: ['Tak', 'Tak', 'Nie', 'Nie', 'Nie'] },
         { area: 'Pola planszy i Task library', cells: ['Tak', 'Tak', 'Jeśli zaznaczone', 'Jeśli zaznaczone', 'Jeśli zaznaczone'] },
         { area: 'Dowody do sprawdzenia', cells: ['Tak', 'Tak', 'Tak', 'Tak', 'Nie'] },
         { area: 'Tygodniowe konkursy', cells: ['Tak', 'Tak', 'Tak', 'Tak', 'Nie'] },

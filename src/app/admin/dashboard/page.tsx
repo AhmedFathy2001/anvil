@@ -75,6 +75,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
         canEditTiles: session.canEditTiles,
         editorScope: session.editorScope,
         canEditGuides: session.canEditGuides,
+        canCreateEvents: session.canCreateEvents,
         treasurerScope: session.treasurerScope,
       }
     : null;

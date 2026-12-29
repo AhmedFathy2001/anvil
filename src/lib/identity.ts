@@ -25,6 +25,8 @@ export interface PersonWithCharacters {
   canEditTiles: boolean;
   /** Guide authoring in this clan — clan_staff.can_edit_guides. */
   canEditGuides: boolean;
+  /** May start new events — clan_staff.can_create_events, which counts only beside canEditTiles. */
+  canCreateEvents: boolean;
   isOwner: boolean;
   /**
    * Set when their seat here is a BOARD grant rather than a clan role — 'editor' or 'treasurer' with
@@ -81,6 +83,7 @@ export async function getPeopleWithCharacters(clanId: number): Promise<PersonWit
       role: clanStaff.role,
       canEditTiles: clanStaff.canEditTiles,
       canEditGuides: clanStaff.canEditGuides,
+      canCreateEvents: clanStaff.canCreateEvents,
       editorScope: clanStaff.editorScope,
       treasurerScope: clanStaff.treasurerScope,
       banned: users.banned,
@@ -182,6 +185,7 @@ export async function getPeopleWithCharacters(clanId: number): Promise<PersonWit
     role: u.role ?? 'member',
     canEditTiles: u.canEditTiles === true,
     canEditGuides: u.canEditGuides === true,
+    canCreateEvents: u.canCreateEvents === true && u.canEditTiles === true,
     isOwner: u.role === 'owner',
     banned: !!u.banned,
     characters: playerId != null ? byPerson.get(playerId) ?? [] : [],

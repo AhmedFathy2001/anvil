@@ -1194,9 +1194,18 @@ const DETAILS: readonly SettingEntry[] = [
   // People
   {
     id: 'people-board-builder',
-    label: 'Can build bingo boards',
+    label: 'Can edit board tiles',
     description: 'Let a member edit tiles on every board, or only the boards you pick, without a staff role.',
-    keywords: ['board editor', 'tile editor', 'builder', 'edit tiles', 'boards', 'permission'],
+    keywords: ['board editor', 'tile editor', 'builder', 'edit tiles', 'boards', 'permission', 'build bingo boards'],
+    href: '/admin/people/staff',
+    section: 'People → Staff & roles',
+    minRole: 'admin',
+  },
+  {
+    id: 'people-event-creator',
+    label: 'Can create events',
+    description: 'Let someone start new events and build their boards without making them an admin.',
+    keywords: ['event creator', 'create event', 'make events', 'new event', 'create board', 'permission'],
     href: '/admin/people/staff',
     section: 'People → Staff & roles',
     minRole: 'admin',

@@ -28,6 +28,7 @@ export async function weeklyStaffTabs(competitionId: number, session: UserPayloa
     canEditTiles: session.canEditTiles,
     editorScope: session.editorScope,
     canEditGuides: session.canEditGuides,
+    canCreateEvents: session.canCreateEvents,
     treasurerScope: session.treasurerScope,
   };
   if (redirectFor(base, access) !== null) return null;

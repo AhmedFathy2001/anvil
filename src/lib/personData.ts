@@ -262,7 +262,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
     ex('clan_event_signups', 'clan_id', 'clan_event_id', 'occurrence', 'rsn', 'answers', 'status', 'fee_amount', 'fee_status', 'proof_url', 'created_at')),
   own('clan_ownership_transfers', 'from_user_id', 'a past hand-over of a clan (a current owner cannot delete)'),
   own('clan_ownership_transfers', 'to_user_id', 'a hand-over of a clan to them'),
-  own('clan_staff', 'user_id', 'their staff roles in clans', ex('roles', 'clan_id', 'role', 'can_edit_tiles', 'can_edit_guides', 'can_pay_plan', 'created_at')),
+  own('clan_staff', 'user_id', 'their staff roles in clans', ex('roles', 'clan_id', 'role', 'can_edit_tiles', 'can_edit_guides', 'can_create_events', 'can_pay_plan', 'created_at')),
   own('detected_accounts', 'user_id', 'characters their plugin saw, and the ones they ignored', ex('detected_characters', 'rsn', 'status', 'detected_at', 'last_seen_at')),
   own('display_case_items', 'user_id', 'their profile display case', ex('display_case', 'position', 'kind', 'account_id', 'item_id', 'stat_key', 'created_at')),
   own('draft_shortlists', 'user_id', 'their private draft notes'),

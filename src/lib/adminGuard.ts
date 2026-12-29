@@ -22,6 +22,7 @@ export async function requireAdminPath(path: string): Promise<void> {
     canEditTiles: session.canEditTiles,
     editorScope: session.editorScope,
     canEditGuides: session.canEditGuides,
+    canCreateEvents: session.canCreateEvents,
     treasurerScope: session.treasurerScope,
     boardMoney: session.boardMoney,
   });

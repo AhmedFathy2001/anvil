@@ -314,6 +314,9 @@ export const clanStaff = pgTable('clan_staff', {
   // Discord. Another capability on top of the tier, like canEditTiles — admins hold it implicitly, and
   // a plain member may hold it too (lib/adminAccess then confines them to /admin/guides).
   canEditGuides: boolean('can_edit_guides').notNull().default(false),
+  // May start a new event (POST /api/events). Counts only beside canEditTiles, so whoever makes a board can
+  // build it; running it (settings, teams, sign-ups) stays with admins. Admins hold it implicitly.
+  canCreateEvents: boolean('can_create_events').notNull().default(false),
   // The owner let this admin, treasurer or moderator pay for the clan's plan (lib/planPayers): they
   // see the buy buttons and the membership they start is theirs. Only the owner sets it; it means
   // nothing on a member row or once the role drops below moderator.

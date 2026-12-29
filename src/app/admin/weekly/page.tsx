@@ -41,7 +41,7 @@ export default async function NewCompetitionPage() {
   // schedule a competition and may not create a board.
   const session = await verifyUser();
   const access = session
-    ? { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, treasurerScope: session.treasurerScope }
+    ? { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, canCreateEvents: session.canCreateEvents, treasurerScope: session.treasurerScope }
     : null;
   if (redirectFor('/admin/events/new', access) === null) redirect(await clanHref('/admin/events/new'));
   const clan = await requireClan();

@@ -5,6 +5,8 @@ import { notPractice } from '@/lib/practiceScope';
 import GuidedFlow from '@/components/GuidedFlow';
 import { newEventFlow } from '@/lib/guidedFlows/runEvent';
 import { requireClan } from '@/lib/clanContext';
+import { verifyUser } from '@/lib/auth';
+import { atLeast, holdsModeratorTier } from '@/lib/clanRoles';
 import { track } from '@/lib/analytics';
 import { db } from '@/db';
 import { eventPresets, events } from '@/db/schema';
@@ -44,7 +46,13 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
   const gap = parseGapPrefill(sp.start, sp.end);
   const gapQuery = gap ? `&start=${gap.start}${gap.end ? `&end=${gap.end}` : ''}` : '';
   // Its Features switches, and event types staff are still trying on a few clans (lib/eventTypeRollout).
-  const { offered, featureHidden } = await offeredFormats(clan.id);
+  const { offered: all, featureHidden } = await offeredFormats(clan.id);
+  // Someone given "Can create events" without being an admin. A competition or a clan event is a
+  // moderator's to make (their APIs ask for that tier), so below it the picker offers boards only.
+  const session = await verifyUser();
+  const makerOnly = !atLeast(session?.role, 'admin');
+  const moderates = holdsModeratorTier(session);
+  const offered = moderates ? all : all.filter((f) => !f.choice.weekly);
   const picked = findFormat(sp.format);
   const chosen = picked && offered.includes(picked) ? picked : null;
   // Formats behind a switched-off feature used to just not be there, and the reason lived on a page the
@@ -57,8 +65,9 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
     return (
       <FormatPicker
         cards={offered}
+        clanEvents={!creator && moderates}
         // Weeklies are not "switched off" for a creator space; they do not exist there.
-        hidden={featureHidden.filter((f) => !(creator && f.feature === 'weekly')).map((f) => f.name)}
+        hidden={makerOnly ? [] : featureHidden.filter((f) => !(creator && f.feature === 'weekly')).map((f) => f.name)}
         creator={creator}
         gap={gap}
       />
@@ -126,7 +135,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
   const startPreset = generated ? presetOfBoard(generated) : null;
   const presets = [...(startPreset ? [startPreset] : []), ...customPresets, ...BUILTIN_PRESETS];
   // "Create and post to Discord" on the form, when the clan has an event channel. Never for a weekly.
-  const discordReady = chosen.choice.weekly ? false : await bingoChannelReady(clan.id).catch(() => false);
+  const discordReady = chosen.choice.weekly || makerOnly ? false : await bingoChannelReady(clan.id).catch(() => false);
 
   return (
     <div>
@@ -157,6 +166,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
           suggestedName={suggestedName}
           choice={chosen.choice}
           creator={creator}
+          makerOnly={makerOnly}
           gapPrefill={gap}
           guardLeave
           prizePots={prizePots}
@@ -168,7 +178,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
 }
 
 /** "What are you running?" */
-function FormatPicker({ cards, hidden, creator = false, gap = null }: { cards: FormatCard[]; hidden: string[]; creator?: boolean; gap?: GapPrefill | null }) {
+function FormatPicker({ cards, clanEvents, hidden, creator = false, gap = null }: { cards: FormatCard[]; clanEvents: boolean; hidden: string[]; creator?: boolean; gap?: GapPrefill | null }) {
   const gapQuery = gap ? `&start=${gap.start}${gap.end ? `&end=${gap.end}` : ''}` : '';
   return (
     <div className="max-w-5xl">
@@ -200,7 +210,7 @@ function FormatPicker({ cards, hidden, creator = false, gap = null }: { cards: F
       <FormatGrid
         cards={cards}
         gapQuery={gapQuery}
-        clanEventHref={creator ? null : gap ? `/admin/clan-events?start=${gap.start}` : '/admin/clan-events'}
+        clanEventHref={!clanEvents ? null : gap ? `/admin/clan-events?start=${gap.start}` : '/admin/clan-events'}
       />
       {hidden.length > 0 && (
         <p className="mt-9 text-sm text-text-muted">

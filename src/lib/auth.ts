@@ -163,6 +163,8 @@ export interface UserPayload {
   canEditTiles: boolean;
   // Guide authoring in this clan (lib/guideAccess) — for the nav; the guide routes re-check live.
   canEditGuides: boolean;
+  // May start a new event here (lib/clanGrants); running it stays with admins.
+  canCreateEvents: boolean;
   // Owner OF THIS CLAN. Undemotable here, and meaningless anywhere else.
   isOwner: boolean;
   // The other axis entirely: capability over the PLATFORM, which no clan role can confer.
@@ -296,7 +298,7 @@ async function asOnThisBoard(user: UserPayload | null): Promise<UserPayload | nu
   }
   const eventId = path ? tileWorkEventId(path.pathname) : null;
   if (eventId == null) return user;
-  const asMember: UserPayload = { ...user, role: 'member', canEditTiles: false, editorScope: 'all', treasurerScope: 'all', boardMoney: false, canEditGuides: false };
+  const asMember: UserPayload = { ...user, role: 'member', canEditTiles: false, editorScope: 'all', treasurerScope: 'all', boardMoney: false, canEditGuides: false, canCreateEvents: false };
   if (eventId === 'unclear') return asMember;
   // clan-scope: global -- only the switch is read; the route still scopes the id to its clan.
   const event = await db.query.events.findFirst({
@@ -437,6 +439,7 @@ async function verifyUserUncached(): Promise<UserPayload | null> {
       boardMoney,
       canEditTiles: grant?.canEditTiles === true || borrowed != null || asBoardEditor,
       canEditGuides: grant?.canEditGuides === true || (borrowed != null && atLeast(borrowed.role, 'admin')),
+      canCreateEvents: grant?.canCreateEvents === true || (borrowed != null && atLeast(borrowed.role, 'admin')),
       // Never. The owner seat is the one thing a borrowed grant must not confer, or an operator can
       // transfer a clan away from the person who owns it.
       isOwner: grant?.isOwner === true,
@@ -493,6 +496,12 @@ export async function verifyAdmin(): Promise<boolean> {
   return atLeast(user?.role, 'admin');
 }
 
+/** Who may start a new event: an admin, or someone given "Can create events" on Staff & roles. */
+export async function verifyEventCreator(): Promise<UserPayload | null> {
+  const user = await verifyUser();
+  return user && (atLeast(user.role, 'admin') || user.canCreateEvents) ? user : null;
+}
+
 export async function verifyAdminOrModerator(): Promise<UserPayload | null> {
   const user = await verifyUser();
   if (!user) return null;
@@ -513,7 +522,8 @@ export async function verifyAdminOrModerator(): Promise<UserPayload | null> {
 //   • a global editor (role 'editor' + scope 'all') — edits every event, the classic behavior, or
 //   • the holder of an event_editors grant for this specific event (any role, incl. a board-scoped
 //     editor or a moderator/treasurer given one board).
-// They still cannot create events or manage teams/signups/players/fees — those stay admin-only.
+// They still cannot manage teams/signups/players/fees — those stay admin-only — and creating an event
+// is its own grant (verifyEventCreator).
 export async function verifyTileEditorForEvent(
   eventId: number,
   // What the caller is about to do. Only narrows a CO-HOST's staff, whose host decides per action

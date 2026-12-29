@@ -102,6 +102,7 @@ async function accessOnEvent(session: UserPayload, eventId: number): Promise<Acc
     canEditTiles: session.canEditTiles,
     editorScope: session.editorScope,
     canEditGuides: session.canEditGuides,
+    canCreateEvents: session.canCreateEvents,
     treasurerScope: session.treasurerScope,
   };
   const { edits, money } = await boardJobsOn(session, eventId);

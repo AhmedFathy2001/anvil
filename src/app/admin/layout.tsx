@@ -56,6 +56,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     canEditTiles: session.canEditTiles,
     editorScope: session.editorScope,
     canEditGuides: session.canEditGuides,
+    canCreateEvents: session.canCreateEvents,
     treasurerScope: session.treasurerScope,
     boardMoney: session.boardMoney,
   };

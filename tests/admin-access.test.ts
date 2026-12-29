@@ -170,3 +170,14 @@ test('whoever may schedule a competition may run it', () => {
   assert.equal(redirectFor('/admin/events/weekly/4', { ...treasurer, treasurerScope: 'assigned' }), '/admin/events');
   assert.equal(redirectFor('/admin/events/weekly/4', plainMember), '/');
 });
+
+// ── Making events ──────────────────────────────────────────────────────────────────────────
+test('"Can create events" opens New event on any tier, and what they made opens on its tiles', () => {
+  for (const base of [plainMember, moderator, treasurer]) {
+    const maker = { ...base, canEditTiles: true, canCreateEvents: true };
+    assert.equal(redirectFor('/admin/events/new', maker), allowed, base.role);
+    assert.equal(redirectFor('/admin/events/12', maker), '/admin/events/12/tiles', base.role);
+    assert.equal(redirectFor('/admin/events/12/settings', maker), '/admin/events/12/tiles', base.role);
+    assert.notEqual(redirectFor('/admin/events/new', { ...base, canEditTiles: true }), allowed, base.role);
+  }
+});

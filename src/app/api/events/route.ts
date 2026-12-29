@@ -9,7 +9,8 @@ import { and, desc, eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { requireClan } from '@/lib/clanContext';
 import { eventPresets, events, tiles } from '@/db/schema';
-import { verifyAdmin, verifyUser } from '@/lib/auth';
+import { verifyEventCreator } from '@/lib/auth';
+import { atLeast } from '@/lib/clanRoles';
 import { isLiveEvent, meteredPlan } from '@/lib/creatorPlans';
 import { PlanLimitError } from '@/lib/creatorPlansDb';
 import { newInviteToken, withHostEventSlot } from '@/lib/friendEvents';
@@ -40,13 +41,14 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const isAdmin = await verifyAdmin();
-  if (!isAdmin) {
+  const me = await verifyEventCreator();
+  if (!me) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   // A real person runs the board; a system seat (no real user id) leaves it to the clan owner.
-  const me = await verifyUser();
-  const creatorId = me && me.userId > 0 ? me.userId : null;
+  // So does someone who may create but is not an admin: an organizer can hide the tiles from the rest of the
+  // staff, and organizing only ever goes to admins (lib/boardOwner boardOwnerCandidates).
+  const creatorId = me.userId > 0 && atLeast(me.role, 'admin') ? me.userId : null;
 
   const { name, boardSize, boardCols, tileLabels, tileIcons, scoringMode, format, maxAccountsPerPerson, accountSlotMode, feeMode, rules, startDate, endDate, teamFormation, cashPolicy, visibility, teamPlacement, teamCount, teamCap, presetId, useTemplateTiles } = await request.json();
 
@@ -68,6 +70,10 @@ export async function POST(request: Request) {
   }
   const resolvedFormation = isTeamFormation(teamFormation) ? teamFormation : 'draft';
   // One team per clan is a co-hosted board; a creator space has no clan to field (lib/creatorSpaces).
+  // Bringing other clans in, or opening a board past this one, speaks for the clan: admins only.
+  if (!atLeast(me.role, 'admin') && (resolvedFormation === 'per_clan' || (isVisibility(visibility) && visibility !== 'clan'))) {
+    return NextResponse.json({ error: 'Only an admin can run an event with other clans. Create it for your own clan, or ask one of them.' }, { status: 403 });
+  }
   if (resolvedFormation === 'per_clan') {
     const refused = await refuseForCreatorSpace();
     if (refused) return refused;
@@ -255,7 +261,7 @@ export async function POST(request: Request) {
     event = await withHostEventSlot(clan, { clanId: clan.id, clanPlan: live ? meteredPlan(clan) : null }, async (tx) => {
     const [created] = await tx.insert(events).values({
       clanId: clan.id,
-      // Whoever made it runs it (lib/boardOwner).
+      // The admin who made it organizes it (lib/boardOwner).
       ownerUserId: creatorId,
       name, boardSize, boardCols: storedCols, scoringMode: resolvedScoringMode, format: resolvedFormat,
       maxAccountsPerPerson: resolvedMaxAccounts, accountSlotMode: resolvedAccountSlotMode, feeMode: resolvedFeeMode,

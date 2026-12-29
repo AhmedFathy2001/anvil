@@ -40,7 +40,7 @@ export default async function ClanEventManagePage({ params }: { params: Promise<
   const session = await verifyUser();
   const onEvents =
     !!session &&
-    redirectFor('/admin/events', { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, treasurerScope: session.treasurerScope }) === null;
+    redirectFor('/admin/events', { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, canCreateEvents: session.canCreateEvents, treasurerScope: session.treasurerScope }) === null;
   return (
     <div>
       <ClanLink href={onEvents ? '/admin/events' : '/admin/clan-events'} className="mb-3 inline-flex text-sm text-text-muted hover:text-gold">

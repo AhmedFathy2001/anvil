@@ -3645,7 +3645,7 @@ const ja: PartialGuideDict = {
         },
       ],
       outro:
-        'Staff & roles の役職の下には、管理者より下の全員（通常のメンバーを含む）向けの2つのボックスがあります。**Can build bingo boards** は、すべてのボードの Board タブの **Edit** と、Task library を開けるようにします。**Can write guides** は、クランのガイドを書けるようにします。管理者はすでに両方を持っています。',
+        'Staff & roles の役職の下には、管理者より下の全員（通常のメンバーを含む）向けの3つのボックスがあります。**Can edit board tiles** は、すべてのボードの Board タブの **Edit** と、Task library を開けるようにします。**Can create events** は **New event** を追加します。ボードを作ってマスを埋められますが、設定、チーム、参加登録は管理者の担当のままです。**Can write guides** は、クランのガイドを書けるようにします。管理者はすでに3つとも持っています。',
     },
 
     assign: {
@@ -3656,7 +3656,7 @@ const ja: PartialGuideDict = {
         'Admin → **Manage members** → **Staff & roles** を開きます。',
         '一覧は **Staff** で開きます。**Members** か **All accounts** に切り替えて、名前を検索します。',
         '**Role** 列で **Moderator: newcomers, roster, sign-ups, proofs** を選びます。選んだ時点で保存されます。',
-        'ボードも作ってほしいなら、**Can build bingo boards** にチェックを入れます。',
+        'ボードも作ってほしいなら、**Can edit board tiles** にチェックを入れます。',
       ],
       outro:
         'まだサインインしていませんか？ **Roster** タブでそのキャラクターを探し、メニューを開いて **Set role** を選んでください。役職はキャラクターに保存されます。その人が初めてサインインしてリンクしたとき、または Joining で待っている場合はモデレーターが承認したときに受け取ります。ゲーム内のランクでサイトの役職を付与することもできます。**Ranks & points** → **Ranks** で、「ランクが Captain 以上のとき」のようなルールを作ると、**Role on Anvil** を設定できます。**Give it automatically** か **Ask me first** のどちらかを選べます。自動の役職は、ランクが下がったり人が抜けたりすると取り消されます。手動で与えた役職は変更されず、どのルールもオーナーを作ることはありません。',
@@ -3697,12 +3697,13 @@ const ja: PartialGuideDict = {
     table: {
       title: '誰が何をできるか',
       intro:
-        '管理画面で各役割が触れる範囲です。「チェック時」は Staff & roles の **Can build bingo boards** または **Can write guides** のチェックボックスのことです。',
+        '管理画面で各役割が触れる範囲です。「チェック時」は Staff & roles の **Can edit board tiles**、**Can create events** または **Can write guides** のチェックボックスのことです。',
       areaLabel: '範囲',
       columns: ['オーナー', '管理者', '会計担当', 'モデレーター', 'メンバー'],
       rows: [
         { area: 'ダッシュボード', cells: ['可', '可', '可', '可', '不可'] },
-        { area: 'イベント：作成、編集、チーム、参加登録、開始', cells: ['可', '可', '不可', '不可', '不可'] },
+        { area: '新しいイベントの作成', cells: ['可', '可', 'チェック時', 'チェック時', 'チェック時'] },
+        { area: 'イベント：編集、チーム、参加登録、開始', cells: ['可', '可', '不可', '不可', '不可'] },
         { area: 'ボードのマスと Task library', cells: ['可', '可', 'チェック時', 'チェック時', 'チェック時'] },
         { area: '確認待ちの証跡', cells: ['可', '可', '可', '可', '不可'] },
         { area: '週間コンペ', cells: ['可', '可', '可', '可', '不可'] },

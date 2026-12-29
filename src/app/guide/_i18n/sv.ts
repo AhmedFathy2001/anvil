@@ -3655,7 +3655,7 @@ const sv: PartialGuideDict = {
         },
       ],
       outro:
-        'Två rutor sitter under rollen på Staff & roles, för alla under admin, även vanliga medlemmar. **Can build bingo boards** öppnar **Edit** på Board-fliken för varje tavla och Task library. **Can write guides** låter dem skriva klanens guider. Admins har båda redan.',
+        'Tre rutor sitter under rollen på Staff & roles, för alla under admin, även vanliga medlemmar. **Can edit board tiles** öppnar **Edit** på Board-fliken för varje tavla och Task library. **Can create events** lägger till **New event**: de startar en tavla och fyller i rutorna, medan inställningar, lag och anmälningar stannar hos admins. **Can write guides** låter dem skriva klanens guider. Admins har alla tre redan.',
     },
 
     assign: {
@@ -3666,7 +3666,7 @@ const sv: PartialGuideDict = {
         'Öppna Admin → **Manage members** → **Staff & roles**.',
         'Listan öppnas på **Staff**. Byt till **Members** eller **All accounts** och sök efter hens namn.',
         'Välj **Moderator: newcomers, roster, sign-ups, proofs** i kolumnen **Role**. Det sparas så fort du väljer.',
-        'Ska hen också bygga brädor, kryssa i **Can build bingo boards**.',
+        'Ska hen också bygga brädor, kryssa i **Can edit board tiles**.',
       ],
       outro:
         'Inte inloggad än? Hitta deras karaktär på **Roster**-fliken, öppna dess meny och välj **Set role**. Det sparar rollen mot karaktären. De får den första gången de loggar in och kopplar den, eller, om de väntar på Joining, när en moderator godkänner dem. Du kan också låta ranger i spelet dela ut webbroller. Under **Ranks & points** → **Ranks** kan en regel som “när rang är Captain eller högre” sätta en **Role on Anvil**, antingen **Give it automatically** eller **Ask me first**. Automatiska roller går tillbaka när rangen sjunker eller personen lämnar, roller du gett för hand ändras aldrig, och ingen regel gör någon till owner.',
@@ -3707,12 +3707,13 @@ const sv: PartialGuideDict = {
     table: {
       title: 'Vem får göra vad',
       intro:
-        'Vad varje roll når i adminytan. ”Om ikryssad” betyder rutan **Can build bingo boards** eller **Can write guides** under Staff & roles.',
+        'Vad varje roll når i adminytan. ”Om ikryssad” betyder rutan **Can edit board tiles**, **Can create events** eller **Can write guides** under Staff & roles.',
       areaLabel: 'Område',
       columns: ['Ägare', 'Admin', 'Kassör', 'Moderator', 'Medlem'],
       rows: [
         { area: 'Dashboard', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },
-        { area: 'Event: skapa, redigera, lag, anmälningar, starta', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
+        { area: 'Skapa ett nytt event', cells: ['Ja', 'Ja', 'Om ikryssad', 'Om ikryssad', 'Om ikryssad'] },
+        { area: 'Event: redigera, lag, anmälningar, starta', cells: ['Ja', 'Ja', 'Nej', 'Nej', 'Nej'] },
         { area: 'Brädans rutor och Task library', cells: ['Ja', 'Ja', 'Om ikryssad', 'Om ikryssad', 'Om ikryssad'] },
         { area: 'Bevis att granska', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },
         { area: 'Veckotävlingar', cells: ['Ja', 'Ja', 'Ja', 'Ja', 'Nej'] },

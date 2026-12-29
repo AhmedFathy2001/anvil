@@ -3646,7 +3646,7 @@ const ko: PartialGuideDict = {
         },
       ],
       outro:
-        'Staff & roles의 역할 아래에는 관리자 아래 모든 사람(일반 멤버 포함)을 위한 두 개의 상자가 있습니다. **Can build bingo boards**는 모든 보드의 Board 탭에 있는 **Edit**와 Task library를 열어 줍니다. **Can write guides**는 클랜 가이드를 쓸 수 있게 합니다. 관리자는 이미 둘 다 가지고 있습니다.',
+        'Staff & roles의 역할 아래에는 관리자 아래 모든 사람(일반 멤버 포함)을 위한 세 개의 상자가 있습니다. **Can edit board tiles**는 모든 보드의 Board 탭에 있는 **Edit**와 Task library를 열어 줍니다. **Can create events**는 **New event**를 추가합니다. 보드를 만들고 칸을 채울 수 있지만, 설정, 팀, 신청은 관리자가 맡습니다. **Can write guides**는 클랜 가이드를 쓸 수 있게 합니다. 관리자는 이미 셋 다 가지고 있습니다.',
     },
 
     assign: {
@@ -3657,7 +3657,7 @@ const ko: PartialGuideDict = {
         'Admin → **Manage members** → **Staff & roles**를 엽니다.',
         '목록은 **Staff**로 열립니다. **Members**나 **All accounts**로 바꾸고 이름을 검색하세요.',
         '**Role** 열에서 **Moderator: newcomers, roster, sign-ups, proofs**를 고릅니다. 고르는 즉시 저장됩니다.',
-        '보드도 만들게 하려면 **Can build bingo boards**를 체크합니다.',
+        '보드도 만들게 하려면 **Can edit board tiles**를 체크합니다.',
       ],
       outro:
         '아직 로그인하지 않았나요? **Roster** 탭에서 그 캐릭터를 찾아 메뉴를 열고 **Set role**을 고르세요. 역할은 캐릭터에 저장됩니다. 그 사람이 처음 로그인해 연결하면 받고, Joining에서 기다리는 중이라면 모더레이터가 승인할 때 받습니다. 게임 내 랭크가 사이트 역할을 주도록 할 수도 있습니다. **Ranks & points** → **Ranks** 아래에서 \'랭크가 Captain 이상일 때\' 같은 규칙으로 **Role on Anvil**을 설정할 수 있으며, **Give it automatically** 또는 **Ask me first** 중에서 고르면 됩니다. 자동 역할은 랭크가 떨어지거나 사람이 떠나면 회수되고, 직접 준 역할은 바뀌지 않으며, 어떤 규칙도 누군가를 소유자로 만들지 않습니다.',
@@ -3698,12 +3698,13 @@ const ko: PartialGuideDict = {
     table: {
       title: '누가 무엇을 할 수 있나',
       intro:
-        '관리 화면에서 각 역할이 닿는 범위입니다. “체크 시”는 Staff & roles의 **Can build bingo boards** 또는 **Can write guides** 체크박스를 말합니다.',
+        '관리 화면에서 각 역할이 닿는 범위입니다. “체크 시”는 Staff & roles의 **Can edit board tiles**, **Can create events** 또는 **Can write guides** 체크박스를 말합니다.',
       areaLabel: '영역',
       columns: ['소유자', 'Admin', '회계 담당', '관리자', '멤버'],
       rows: [
         { area: '대시보드', cells: ['가능', '가능', '가능', '가능', '불가'] },
-        { area: '이벤트: 생성, 편집, 팀, 신청, 시작', cells: ['가능', '가능', '불가', '불가', '불가'] },
+        { area: '새 이벤트 생성', cells: ['가능', '가능', '체크 시', '체크 시', '체크 시'] },
+        { area: '이벤트: 편집, 팀, 신청, 시작', cells: ['가능', '가능', '불가', '불가', '불가'] },
         { area: '보드 칸과 Task library', cells: ['가능', '가능', '체크 시', '체크 시', '체크 시'] },
         { area: '확인할 증빙', cells: ['가능', '가능', '가능', '가능', '불가'] },
         { area: '주간 대회', cells: ['가능', '가능', '가능', '가능', '불가'] },

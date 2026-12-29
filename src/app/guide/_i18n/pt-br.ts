@@ -3643,7 +3643,7 @@ const ptBr: PartialGuideDict = {
         },
       ],
       outro:
-        'Duas caixas ficam abaixo do cargo em Staff & roles, para quem está abaixo de admin, inclusive membros comuns. **Can build bingo boards** libera **Edit** na aba Board de todo quadro e a Task library. **Can write guides** permite escrever os guias do clã. Admins já têm as duas.',
+        'Três caixas ficam abaixo do cargo em Staff & roles, para quem está abaixo de admin, inclusive membros comuns. **Can edit board tiles** libera **Edit** na aba Board de todo quadro e a Task library. **Can create events** adiciona **New event**: criam um quadro e preenchem as casas, enquanto configurações, times e inscrições ficam com os admins. **Can write guides** permite escrever os guias do clã. Admins já têm as três.',
     },
 
     assign: {
@@ -3654,7 +3654,7 @@ const ptBr: PartialGuideDict = {
         'Abra Admin → **Manage members** → **Staff & roles**.',
         'A lista abre em **Staff**. Troque para **Members** ou **All accounts** e procure o nome da pessoa.',
         'Na coluna **Role**, escolha **Moderator: newcomers, roster, sign-ups, proofs**. Salva assim que você escolhe.',
-        'Se ela também deve montar tabuleiros, marque **Can build bingo boards**.',
+        'Se ela também deve montar tabuleiros, marque **Can edit board tiles**.',
       ],
       outro:
         'Ainda não entrou? Encontre o personagem dele na aba **Roster**, abra o menu e escolha **Set role**. Isso salva o cargo no personagem. Ele recebe o cargo na primeira vez que entrar e vincular, ou, se estiver esperando em Joining, quando um moderador aprovar. Você também pode deixar os cargos do jogo entregarem cargos no site. Em **Ranks & points** → **Ranks**, uma regra como “quando o cargo for Captain ou superior” pode definir um **Role on Anvil**, seja **Give it automatically** ou **Ask me first**. Cargos automáticos voltam quando o cargo cai ou a pessoa sai, cargos que você deu manualmente nunca são alterados, e nenhuma regra torna alguém dono.',
@@ -3695,12 +3695,13 @@ const ptBr: PartialGuideDict = {
     table: {
       title: 'Quem pode fazer o quê',
       intro:
-        'O que cada papel alcança na área administrativa. “Se marcado” quer dizer a caixa **Can build bingo boards** ou **Can write guides** em Staff & roles.',
+        'O que cada papel alcança na área administrativa. “Se marcado” quer dizer a caixa **Can edit board tiles**, **Can create events** ou **Can write guides** em Staff & roles.',
       areaLabel: 'Área',
       columns: ['Dono', 'Admin', 'Tesoureiro', 'Moderador', 'Membro'],
       rows: [
         { area: 'Painel', cells: ['Sim', 'Sim', 'Sim', 'Sim', 'Não'] },
-        { area: 'Eventos: criar, editar, times, inscrições, lançar', cells: ['Sim', 'Sim', 'Não', 'Não', 'Não'] },
+        { area: 'Criar um novo evento', cells: ['Sim', 'Sim', 'Se marcado', 'Se marcado', 'Se marcado'] },
+        { area: 'Eventos: editar, times, inscrições, lançar', cells: ['Sim', 'Sim', 'Não', 'Não', 'Não'] },
         { area: 'Casas do tabuleiro e a Task library', cells: ['Sim', 'Sim', 'Se marcado', 'Se marcado', 'Se marcado'] },
         { area: 'Provas para conferir', cells: ['Sim', 'Sim', 'Sim', 'Sim', 'Não'] },
         { area: 'Competições semanais', cells: ['Sim', 'Sim', 'Sim', 'Sim', 'Não'] },

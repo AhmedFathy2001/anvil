@@ -3654,7 +3654,7 @@ const fi: PartialGuideDict = {
         },
       ],
       outro:
-        'Roolin alla kohdassa Staff & roles on kaksi ruutua kaikille ylläpitäjän alapuolella oleville, tavalliset jäsenet mukaan lukien. **Can build bingo boards** avaa **Edit**-tilan jokaisen laudan Board-välilehdellä sekä Task library -kirjaston. **Can write guides** antaa oikeuden kirjoittaa klaanin oppaat. Ylläpitäjillä on molemmat jo.',
+        'Roolin alla kohdassa Staff & roles on kolme ruutua kaikille ylläpitäjän alapuolella oleville, tavalliset jäsenet mukaan lukien. **Can edit board tiles** avaa **Edit**-tilan jokaisen laudan Board-välilehdellä sekä Task library -kirjaston. **Can create events** lisää **New event** -painikkeen: he aloittavat laudan ja täyttävät sen ruudut, mutta asetukset, joukkueet ja ilmoittautumiset jäävät ylläpitäjille. **Can write guides** antaa oikeuden kirjoittaa klaanin oppaat. Ylläpitäjillä on kaikki kolme jo.',
     },
 
     assign: {
@@ -3665,7 +3665,7 @@ const fi: PartialGuideDict = {
         'Avaa Admin → **Manage members** → **Staff & roles**.',
         'Lista avautuu kohtaan **Staff**. Vaihda kohtaan **Members** tai **All accounts** ja hae hänen nimellään.',
         'Valitse sarakkeesta **Role** vaihtoehto **Moderator: newcomers, roster, sign-ups, proofs**. Se tallentuu heti, kun valitset sen.',
-        'Jos hänen pitää myös rakentaa tauluja, valitse **Can build bingo boards**.',
+        'Jos hänen pitää myös rakentaa tauluja, valitse **Can edit board tiles**.',
       ],
       outro:
         'Ei vielä kirjautunut sisään? Etsi hahmo **Roster**-välilehdeltä, avaa valikko ja valitse **Set role**. Se tallentaa roolin hahmoon. Hän saa roolin, kun kirjautuu ensimmäisen kerran ja linkittää hahmon, tai jos hän odottaa Joining-listalla, kun moderaattori hyväksyy hänet. Voit myös antaa pelin sisäisten arvojen jakaa sivuston roolit. Kohdassa **Ranks & points** → **Ranks** sääntö, kuten “kun arvo on Captain tai korkeampi”, voi asettaa **Role on Anvil** -roolin, joko **Give it automatically** tai **Ask me first**. Automaattiset roolit palautuvat, kun arvo laskee tai henkilö lähtee. Käsin annettuja rooleja ei muuteta, eikä mikään sääntö tee kenestäkään omistajaa.',
@@ -3706,12 +3706,13 @@ const fi: PartialGuideDict = {
     table: {
       title: 'Kuka saa tehdä mitä',
       intro:
-        'Mihin kukin rooli pääsee hallintapaneelissa. “Jos valittu” tarkoittaa Staff & roles -kohdan valintaruutua **Can build bingo boards** tai **Can write guides**.',
+        'Mihin kukin rooli pääsee hallintapaneelissa. “Jos valittu” tarkoittaa Staff & roles -kohdan valintaruutua **Can edit board tiles**, **Can create events** tai **Can write guides**.',
       areaLabel: 'Alue',
       columns: ['Omistaja', 'Ylläpitäjä', 'Rahastonhoitaja', 'Moderaattori', 'Jäsen'],
       rows: [
         { area: 'Dashboard', cells: ['Kyllä', 'Kyllä', 'Kyllä', 'Kyllä', 'Ei'] },
-        { area: 'Tapahtumat: luonti, muokkaus, joukkueet, ilmoittautumiset, käynnistys', cells: ['Kyllä', 'Kyllä', 'Ei', 'Ei', 'Ei'] },
+        { area: 'Uuden tapahtuman luonti', cells: ['Kyllä', 'Kyllä', 'Jos valittu', 'Jos valittu', 'Jos valittu'] },
+        { area: 'Tapahtumat: muokkaus, joukkueet, ilmoittautumiset, käynnistys', cells: ['Kyllä', 'Kyllä', 'Ei', 'Ei', 'Ei'] },
         { area: 'Taulun ruudut ja Task library', cells: ['Kyllä', 'Kyllä', 'Jos valittu', 'Jos valittu', 'Jos valittu'] },
         { area: 'Tarkistettavat todisteet', cells: ['Kyllä', 'Kyllä', 'Kyllä', 'Kyllä', 'Ei'] },
         { area: 'Viikkokilpailut', cells: ['Kyllä', 'Kyllä', 'Kyllä', 'Kyllä', 'Ei'] },

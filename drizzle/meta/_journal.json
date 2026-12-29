@@ -2388,6 +2388,13 @@
       "when": 1797450894000,
       "tag": "0415_keep_old_tier_names",
       "breakpoints": true
+    },
+    {
+      "idx": 409,
+      "version": "7",
+      "when": 1797450954000,
+      "tag": "0416_can_create_events",
+      "breakpoints": true
     }
   ]
 }
