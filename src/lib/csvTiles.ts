@@ -779,11 +779,15 @@ export function tileToCsvRow(t: Tile): TileCsvRow {
   const conditions = parseConditions(t.conditions);
   if (conditions) row.conditions = conditions;
   if (t.tileType === 'combo') {
-    row.comboRule = parseComboRule(t.comboRule);
+    const rule = parseComboRule(t.comboRule);
+    const pieces = rule.pieces === true;
+    row.comboRule = rule;
     if (t.parts?.length) {
       row.parts = t.parts.map((p) => {
         const part = tileToCsvRow(p) as Record<string, unknown>;
-        delete part.points;
+        // Read only when the combo scores each piece.
+        if (pieces) part.points = p.points ?? 0;
+        else delete part.points;
         if (p.comboWeight != null) part.comboWeight = p.comboWeight;
         return part;
       });

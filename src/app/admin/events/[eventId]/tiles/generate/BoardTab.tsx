@@ -166,7 +166,7 @@ export default function BoardTab({ data, noun, seed, busy, onAdd, onDirty }: {
           </div>
           <p className="text-xs text-text-muted">Nothing is saved until you add them. After that they are ordinary {noun}s you can edit.</p>
         </div>
-        <aside className="space-y-6">
+        <aside className="space-y-6 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-y-auto">
           {panel && <section className="hidden rounded-xl border border-gold/40 bg-brown-dark p-4 lg:block">{panel}</section>}
           <BoardFacts grid={data.grid} pointsMode={data.pointsMode} slots={slots} settings={settings} noun={noun} />
         </aside>

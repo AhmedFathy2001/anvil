@@ -2,8 +2,10 @@
 //
 // Hours say how long a tile takes; the level says who can take it on. The board generator pays for
 // both: points = hours × 10 × the level's multiplier, never under the level's floor. The hours already
-// count failed tries, so the multiplier stays small: one Zuk must not outpay a week of Maggot King. A harder version of
-// a fight is its own entry (Hard Mode is not the Theatre, an awakened boss is not the boss).
+// count failed tries, so the multiplier stays small: one Zuk must not outpay a week of Maggot King.
+// Learning the fight is paid on top, once (skillPoints): an awakened boss is over in three minutes and
+// far harder than the Colosseum, which time alone can't say. A harder version of a fight is its own
+// entry (Hard Mode is not the Theatre, an awakened boss is not the boss).
 //
 // The levels are Anvil's judgement, not a dataset. Pure: no database, no drop tables.
 
@@ -122,10 +124,46 @@ export function contentLevel(name: string): ContentLevel | null {
 }
 
 /**
- * Points for `hours` of work at a level, in fives. `opener` is false for a later step of the same ladder
- * (25 kills after 10): the level's floor was already paid by the first step.
+ * What being good enough is worth, by pool task (lib/boardGen/pool). Paid once and the same whatever the
+ * fight's length. Anvil's judgement: what matters is how they compare with each other.
  */
-export function levelPoints(hours: number, level: ContentLevel, opener = true): number {
+const SKILL: Record<string, number> = {
+  'kc:tzTokJad': 10,
+  'kc:tzKalZuk': 35,
+  'kc:solHeredit': 30,
+  'idea:colo-fast': 30,
+  'idea:inferno-fast': 60,
+  'idea:doom-12': 50,
+  'feat:duke sucellus (awakened)': 60,
+  'feat:vardorvis (awakened)': 80,
+  'feat:whisperer (awakened)': 90,
+  'feat:leviathan (awakened)': 110,
+  // More than the four apart: one player's worth of all of them.
+  'feat:awakened-set': 375,
+  "feat:tzhaar-ket-rak's third challenge": 35,
+  "feat:tzhaar-ket-rak's fourth challenge": 45,
+  "feat:tzhaar-ket-rak's fifth challenge": 70,
+  "feat:tzhaar-ket-rak's sixth challenge": 90,
+  'feat:sigil': 45,
+  'feat:sigil-set': 200,
+};
+/** The rest, by level: a fast or deathless one-off, and the first step of a ladder. */
+const FEAT_SKILL: Record<ContentLevel, number> = { 1: 0, 2: 5, 3: 10, 4: 20, 5: 45 };
+const COUNT_SKILL: Record<ContentLevel, number> = { 1: 0, 2: 0, 3: 0, 4: 10, 5: 25 };
+
+/** Points for learning it. Drops, XP, diaries and task lists are time: 0. */
+export function skillPoints(t: { id: string; kind: string; style: string; level: ContentLevel }): number {
+  if (SKILL[t.id] != null) return SKILL[t.id];
+  if (t.style === 'tasks' || t.style === 'loot') return 0;
+  if (t.kind === 'feat') return FEAT_SKILL[t.level];
+  return t.kind === 'count' ? COUNT_SKILL[t.level] : 0;
+}
+
+/**
+ * Points for `hours` of work at a level, in fives. `opener` is false for a later step of the same ladder
+ * (25 kills after 10): the level's floor and `skill` were already paid by the first step.
+ */
+export function levelPoints(hours: number, level: ContentLevel, opener = true, skill = 0): number {
   const info = LEVELS[level - 1];
-  return Math.max(opener ? info.minPoints : 5, Math.round((hours * 10 * info.multiplier) / 5) * 5);
+  return Math.max(opener ? info.minPoints : 5, Math.round((hours * 10 * info.multiplier + (opener ? skill : 0)) / 5) * 5);
 }

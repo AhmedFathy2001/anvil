@@ -16,6 +16,7 @@ import { deriveTileIcon } from '@/lib/tileIcons';
 import { listLibrary } from '@/lib/tileLibrary';
 import { clanHabits } from './habitsDb';
 import { buildPool, familiesOf, ownTasks } from './pool';
+import { huntSets } from './sets';
 import type { GeneratorData } from './types';
 
 type EventRow = typeof events.$inferSelect;
@@ -56,7 +57,8 @@ export async function generatorData(event: EventRow, clanId: number): Promise<Ge
   const limit = event.practice ? PRACTICE_MAX_TILES : MAX_BOARD_TILES;
 
   return {
-    pool: [...pool, ...own.tasks],
+    // Sets that pay piece by piece need a board that scores points, and one that is a list.
+    pool: [...pool, ...(shape === 'ladders' ? huntSets(pool, rates) : []), ...own.tasks],
     squares,
     alsoTaken: board.filter((t) => t.mission).flatMap(families),
     shape,
