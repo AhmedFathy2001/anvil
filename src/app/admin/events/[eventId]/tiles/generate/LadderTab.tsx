@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 import Input from '@/components/Input';
 import { amountText, DIFFICULTIES, hoursText, PACES, nextSeed, rowOf, titleOf, deal, type Difficulty } from '@/lib/boardGen/deal';
-import { dealLadders, extraPoints, groupLevel, groupPoints, groupSize, isLongShot, LADDER_KINDS, levelSplit, nextStep, pacedPool, rungsOf, shiftSteps, type LadderGroup, type LadderSettings } from '@/lib/boardGen/ladders';
+import { dealLadders, dropPay, extraPoints, groupLevel, groupPoints, groupSize, HOURS_A_DAY, huntHours, isLongShot, LADDER_KINDS, levelSplit, nextStep, pacedPool, rungsOf, shiftSteps, type LadderGroup, type LadderSettings } from '@/lib/boardGen/ladders';
 import { activePlayers, DEFAULT_TEAM, LENGTHS, MAX_TEAM } from '@/lib/boardGen/board';
 import type { GeneratorData, Pace } from '@/lib/boardGen/types';
 import { LEVELS, type ContentLevel } from '@/lib/contentLevels';
@@ -17,7 +17,7 @@ import { btn, btnGold, Facts, Field, LeftOut, LevelGuide, LevelTag, link, Pic, S
 
 interface State {
   groups: LadderGroup[];
-  settings: Omit<LadderSettings, 'taken'>;
+  settings: Omit<LadderSettings, 'taken' | 'pace'>;
   difficulty: Difficulty;
   pace: Pace;
   seed: number;
@@ -46,7 +46,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
     // Locked ladders keep their steps, timed for this pace.
     const now = new Map(pool.map((t) => [t.id, t]));
     const locked = s.groups.filter((g) => g.lock).map((g) => ({ ...g, task: g.task && (now.get(g.task.id) ?? g.task), extras: g.extras.map((t) => now.get(t.id) ?? t) }));
-    const { groups } = dealLadders({ pool, settings: { ...s.settings, taken }, locked, seed: next });
+    const { groups } = dealLadders({ pool, settings: { ...s.settings, taken, pace: s.pace }, locked, seed: next });
     return { ...s, groups, seed: next };
   };
   const { state, set, undo, steps: undos } = useUndo<State>(() =>
@@ -66,8 +66,9 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
 
   const { groups, settings } = state;
   const want = sum(settings.perLevel);
+  const pay = dropPay({ ...settings, pace: state.pace });
   const total = sum(groups.map(groupSize));
-  const points = sum(groups.map(groupPoints));
+  const points = sum(groups.map((g) => groupPoints(g, pay)));
   const counts = [...new Set([50, 100, 200, 250, 300].filter((n) => n <= data.room).concat(want, data.room < 50 ? data.room : []))].sort((a, b) => a - b);
 
   const change = (patch: Partial<State['settings']>, difficulty = state.difficulty, from = groups) => set(redeal({ groups: from, difficulty, pace: state.pace, settings: { ...settings, ...patch } }, state.seed));
@@ -88,7 +89,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
   const add = () => {
     const rows = [...groups]
       .sort((a, b) => groupLevel(a) - groupLevel(b) || a.name.localeCompare(b.name))
-      .flatMap((g) => [...rungsOf(g).map((r) => rowOf(r, r.points)), ...g.extras.map((t) => rowOf(deal(t), extraPoints(t)))]);
+      .flatMap((g) => [...rungsOf(g).map((r) => rowOf(r, r.points)), ...g.extras.map((t) => rowOf(deal(t), extraPoints(t, pay)))]);
     onAdd(rows, `${rows.length} generated`);
   };
 
@@ -98,7 +99,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
   function groupPanel(g: LadderGroup) {
     const easier = shiftSteps(g, -1);
     const harder = shiftSteps(g, 1);
-    const longer = nextStep(g, settings, 1.8);
+    const longer = nextStep(g, { ...settings, pace: state.pace }, 1.8);
     const hasSteps = g.task != null && g.steps.length > 0;
     return (
       <div>
@@ -106,7 +107,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
           <Pic src={iconOf(g)} size={44} />
           <div className="min-w-0">
             <h3 className="font-bold leading-snug">{g.name}</h3>
-            <p className="mb-1 text-sm text-text-muted">{groupSize(g)} {groupSize(g) === 1 ? 'tile' : 'tiles'}, {groupPoints(g)} points</p>
+            <p className="mb-1 text-sm text-text-muted">{groupSize(g)} {groupSize(g) === 1 ? 'tile' : 'tiles'}, {groupPoints(g, pay)} points</p>
             <LevelTag level={groupLevel(g)} />
           </div>
         </div>
@@ -119,7 +120,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
               key={t.id}
               title={t.label}
               sub={`${t.kind === 'drop' ? 'Drop, about' : 'About'} ${hoursText(t.hours)}${isLongShot(t, settings.days) ? ', a long shot' : ''}`}
-              points={extraPoints(t)}
+              points={extraPoints(t, pay)}
               onRemove={() => edit(g.group, { extras: g.extras.filter((e) => e.id !== t.id), lock: true })}
             />
           ))}
@@ -225,7 +226,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
               <section key={h} className="mb-5">
                 <div className="flex items-baseline justify-between gap-3 border-b border-card-border pb-1.5">
                   <h3 className="font-bold">{h}</h3>
-                  <span className="text-xs text-text-muted">{sum(list.map(groupSize))} tiles, {sum(list.map(groupPoints)).toLocaleString('en')} points</span>
+                  <span className="text-xs text-text-muted">{sum(list.map(groupSize))} tiles, {sum(list.map((g) => groupPoints(g, pay))).toLocaleString('en')} points</span>
                 </div>
                 <ul>
                   {shown.map((g) => (
@@ -240,7 +241,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
                           {g.task && g.steps.map((n) => <Chip key={n}>{amountText(g.task!, n)}</Chip>)}
                           {g.extras.map((t) => <Chip key={t.id} tone={t.kind === 'feat' ? undefined : isLongShot(t, settings.days) ? 'red' : 'gold'}>{t.label}</Chip>)}
                         </span>
-                        <span className="col-start-3 row-start-1 text-right text-xs text-text-muted sm:col-start-4">{groupPoints(g)} pts</span>
+                        <span className="col-start-3 row-start-1 text-right text-xs text-text-muted sm:col-start-4">{groupPoints(g, pay)} pts</span>
                       </button>
                       {sel === g.group && <div className="mb-3 rounded-xl border border-gold/40 bg-brown-dark p-4 lg:hidden">{panel}</div>}
                     </li>
@@ -261,7 +262,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
         </div>
         <aside className="space-y-6">
           {panel && <section className="hidden rounded-xl border border-gold/40 bg-brown-dark p-4 lg:block">{panel}</section>}
-          <HuntFacts groups={groups} total={total} points={points} days={settings.days} team={settings.team} />
+          <HuntFacts groups={groups} total={total} points={points} days={settings.days} team={settings.team} pace={state.pace} pay={pay} />
         </aside>
       </div>
     </div>
@@ -284,12 +285,12 @@ function PanelRow({ title, sub, points, onRemove }: { title: string; sub: string
 
 const BANDS: [string, number, number][] = [['Under 1 h', 0, 1], ['1 to 3 h', 1, 3], ['3 to 8 h', 3, 8], ['Over 8 h', 8, Infinity]];
 
-function HuntFacts({ groups, total, points, days, team }: { groups: LadderGroup[]; total: number; points: number; days: number; team: number }) {
+function HuntFacts({ groups, total, points, days, team, pace, pay }: { groups: LadderGroup[]; total: number; points: number; days: number; team: number; pace: Pace; pay: number }) {
   if (!groups.length) return null;
   const hours = groups.flatMap((g) => [...rungsOf(g).map((r) => r.extra), ...g.extras.map((t) => t.hours)]);
   const all = sum(hours);
-  const playing = activePlayers({ team, days });
-  const top = groups.reduce((a, g) => (groupPoints(g) > groupPoints(a) ? g : a));
+  const playing = activePlayers({ team, days, pace });
+  const top = groups.reduce((a, g) => (groupPoints(g, pay) > groupPoints(a, pay) ? g : a));
   const bands = BANDS.map(([name, from, to]) => ({ name, n: hours.filter((h) => h >= from && h < to).length }));
   const most = Math.max(...bands.map((b) => b.n), 1);
   return (
@@ -300,8 +301,8 @@ function HuntFacts({ groups, total, points, days, team }: { groups: LadderGroup[
           ['Tiles', total],
           ['Points', points.toLocaleString('en')],
           ['All of it', `${Math.round(all).toLocaleString('en')} hours`],
-          [playing < team ? `${playing} of ${team} playing, 2 h a day` : `${team} players, 2 h a day`, `about ${Math.min(100, Math.round(((playing * 2 * days) / all) * 100))}% of it`],
-          ['Most points in one place', `${top.name}, ${((groupPoints(top) / points) * 100).toFixed(1)}%`],
+          [`${playing < team ? `${playing} of ${team} playing` : `${team} players`}, ${HOURS_A_DAY[pace]} h a day`, `about ${Math.min(100, Math.round((huntHours({ team, days, pace }) / all) * 100))}% of it`],
+          ['Most points in one place', `${top.name}, ${((groupPoints(top, pay) / points) * 100).toFixed(1)}%`],
           ['Long shots, in red', sum(groups.map((g) => g.extras.filter((t) => isLongShot(t, days)).length))],
         ]}
       />

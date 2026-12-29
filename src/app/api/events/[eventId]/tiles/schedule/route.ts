@@ -1,3 +1,4 @@
+import { MAX_BOARD_TILES } from '@/lib/gridDims';
 import { STAFF_HIDE_ERROR, staffHideBlocksEventId } from '@/lib/raceHideAheadDb';
 import { NextResponse } from 'next/server';
 import { eventForRequest } from '@/lib/eventScope';
@@ -21,7 +22,6 @@ import { refusePractice } from '@/lib/practiceGuard';
 // means what it looks like on screen. Already-revealed tiles are refused rather than silently
 // skipped: rewriting the plan for a tile that already opened would say nothing about what members
 // saw, and quietly dropping it from the run would shift every time after it.
-const MAX_TILES = 500;
 
 export async function POST(request: Request, { params }: { params: Promise<{ eventId: string }> }) {
   // A practice board (lib/practice) has none of this (lib/practiceGuard).
@@ -51,8 +51,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ eve
   if (tileIds.length === 0) {
     return NextResponse.json({ error: 'Pick at least one tile.' }, { status: 400 });
   }
-  if (tileIds.length > MAX_TILES) {
-    return NextResponse.json({ error: `That's more than ${MAX_TILES} tiles at once.` }, { status: 400 });
+  if (tileIds.length > MAX_BOARD_TILES) {
+    return NextResponse.json({ error: `That's more than ${MAX_BOARD_TILES} tiles at once.` }, { status: 400 });
   }
 
   const startAt = typeof body?.startAt === 'string' ? body.startAt : '';

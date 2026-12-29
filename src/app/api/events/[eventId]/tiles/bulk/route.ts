@@ -1,3 +1,4 @@
+import { MAX_BOARD_TILES } from '@/lib/gridDims';
 import { STAFF_HIDE_ERROR, staffHideBlocksEventId } from '@/lib/raceHideAheadDb';
 import { NextResponse } from 'next/server';
 import { eventForRequest } from '@/lib/eventScope';
@@ -26,7 +27,6 @@ import { captureRevealStats } from '@/lib/revealStatsCapture';
 const ALLOWED = ['points', 'category', 'optional', 'autoTrackDisabled', 'revealAt'] as const;
 type AllowedField = (typeof ALLOWED)[number];
 
-const MAX_TILES = 500;
 
 interface PointChange {
   tileId: number;
@@ -42,8 +42,8 @@ async function applyReviewedPointChanges(
   if (rawChanges.length === 0) {
     return NextResponse.json({ error: 'There are no point suggestions to apply.' }, { status: 400 });
   }
-  if (rawChanges.length > MAX_TILES) {
-    return NextResponse.json({ error: `That's more than ${MAX_TILES} tiles at once.` }, { status: 400 });
+  if (rawChanges.length > MAX_BOARD_TILES) {
+    return NextResponse.json({ error: `That's more than ${MAX_BOARD_TILES} tiles at once.` }, { status: 400 });
   }
   if (typeof revision !== 'string' || !revision) {
     return NextResponse.json({ error: 'This review is missing its board revision. Reopen it and try again.' }, { status: 400 });
@@ -162,8 +162,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
   if (tileIds.length === 0) {
     return NextResponse.json({ error: 'Pick at least one tile.' }, { status: 400 });
   }
-  if (tileIds.length > MAX_TILES) {
-    return NextResponse.json({ error: `That's more than ${MAX_TILES} tiles at once.` }, { status: 400 });
+  if (tileIds.length > MAX_BOARD_TILES) {
+    return NextResponse.json({ error: `That's more than ${MAX_BOARD_TILES} tiles at once.` }, { status: 400 });
   }
 
   const set = body?.set ?? {};
