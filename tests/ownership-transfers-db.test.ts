@@ -169,6 +169,10 @@ test('the owner cancels, the target declines, staff block — each on their own 
   assert.ok(now.ok && now.transfer.status === 'completed');
   assert.equal(await roleOf(clan, own), 'owner');
   assert.equal(await roleOf(clan, adm), 'admin');
+  // The reason is asked for on the promise that both people are told it.
+  for (const uid of [own, adm]) assert.ok((await noticesOf(uid)).some((x) => /Reason: Recovered account/.test(x.body)), 'told why');
+  const cleared = await db.select({ notes: s.clanAuditLog.notes }).from(s.clanAuditLog).where(and(eq(s.clanAuditLog.clanId, clan), eq(s.clanAuditLog.eventType, 'platform_ownership_transfer_cleared')));
+  assert.ok(cleared.some((x) => /Reason: Recovered account/.test(x.notes ?? '')), 'and the log keeps it');
 
   const types = await auditTypes(clan);
   for (const t of ['ownership_transfer_cancelled', 'ownership_transfer_declined', 'ownership_transfer_blocked', 'platform_ownership_transfer_blocked', 'platform_ownership_transfer_cleared']) {

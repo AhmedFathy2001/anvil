@@ -203,6 +203,8 @@ test('two live bans in one clan cannot collide — the duplicate is lifted, not 
   await login(b, 'twice banned');
   await db.insert(s.clanBans).values({ clanId, playerId: a, reason: 'first' });
   await db.insert(s.clanBans).values({ clanId, playerId: b, reason: 'second' });
+  // What Anvil staff wrote about the person that goes is about the person that stays.
+  await db.insert(s.staffNotes).values({ playerId: a, body: 'asked twice about the ban' });
 
   const r = await mergePeople({ sourcePlayerId: a, targetPlayerId: b });
   assert.ok(r.ok, JSON.stringify(r));
@@ -212,6 +214,7 @@ test('two live bans in one clan cannot collide — the duplicate is lifted, not 
   assert.equal(bans.length, 2, 'both rows survive — one of them is history');
   assert.equal(bans.filter((x) => x.liftedAt == null).length, 1, 'exactly one is still in force');
   assert.equal(bans.find((x) => x.liftedAt == null)?.reason, 'second');
+  assert.equal((await db.select().from(s.staffNotes).where(eq(s.staffNotes.playerId, b))).length, 1, 'the staff note moved with them');
 });
 
 test('a duplicate invite to the same event is dropped', async () => {
@@ -323,6 +326,7 @@ test('no table references a person without mergePeople knowing about it', () => 
     'h2hChallenges',
     'h2hPrefs',
     'staffAccessLog',
+    'staffNotes',
   ];
   assert.deepEqual(
     [...new Set(tables)].sort(),

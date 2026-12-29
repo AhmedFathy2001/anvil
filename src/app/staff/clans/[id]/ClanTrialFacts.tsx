@@ -8,6 +8,7 @@ import { manageUrl } from '@/lib/gumroadLinks';
 import { PLANS } from '@/lib/plans';
 import { AUTO_TRIAL_NOTE, clanTrialUsed, repeatNameClans } from '@/lib/planTrials';
 import { planConverted, tierNameOf, trialTierIds } from '@/lib/planTrialRules';
+import { ExtendTrial } from './ClanPlan';
 import StartPlanTrial from './StartPlanTrial';
 
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : '—');
@@ -75,9 +76,9 @@ export default async function ClanTrialFacts({
             <li key={t.id} className="flex flex-wrap gap-x-2 text-gray-300">
               <span className="text-gold">{tierNameOf(clan.kind, t.tier)}</span>
               <span className="text-text-muted">
-                {day(t.startsAt)} to {day(t.endsAt)} · {statusOf(t)} · {t.grantedBy == null && t.note === AUTO_TRIAL_NOTE ? 'automatic, when it was created' : `started by ${by ?? 'a deleted login'}`}
-                {t.note && t.note !== AUTO_TRIAL_NOTE && ` · “${t.note}”`}
-                {t.remindRequestedAt && ` · asked for a reminder${t.remindedAt ? ' (sent)' : ''}`}
+                {day(t.startsAt)} to {day(t.endsAt)}, {statusOf(t)}, {t.grantedBy == null && t.note === AUTO_TRIAL_NOTE ? 'automatic, when it was created' : `started by ${by ?? 'a deleted login'}`}
+                {t.note && t.note !== AUTO_TRIAL_NOTE && `, “${t.note}”`}
+                {t.remindRequestedAt && `, asked for a reminder${t.remindedAt ? ' (sent)' : ''}`}
               </span>
             </li>
           ))}
@@ -89,15 +90,15 @@ export default async function ClanTrialFacts({
           {extras.map((e) => (
             <li key={e.id} className="flex flex-wrap gap-x-2">
               <span className={e.resolvedAt ? 'text-gray-500' : 'text-orange-300'}>
-                {e.state === 'to_cancel' ? 'Older membership to cancel' : 'Waiting for its first charge'} · {tierNameOf(clan.kind, e.plan)}
+                {e.state === 'to_cancel' ? 'Older membership to cancel' : 'Waiting for its first charge'}, {tierNameOf(clan.kind, e.plan)}
               </span>
               <span className="text-text-muted">
                 noted {day(e.notedAt)}
-                {e.trialEndsAt && ` · first charge due ${day(e.trialEndsAt)}`}
-                {e.reason === 'lower_tier' && ' · a lower or equal tier bought while the higher plan was live'}
-                {e.cancelledAt && ` · cancelled ${day(e.cancelledAt)}, ends ${day(e.periodEndsAt)}`}
-                {e.lastChargedAt && ` · charged again ${day(e.lastChargedAt)}`}
-                {e.resolvedAt ? ` · closed ${day(e.resolvedAt)} (${e.resolution})` : ' · open'}
+                {e.trialEndsAt && `, first charge due ${day(e.trialEndsAt)}`}
+                {e.reason === 'lower_tier' && ', a lower or equal tier bought while the higher plan was live'}
+                {e.cancelledAt && `, cancelled ${day(e.cancelledAt)}, ends ${day(e.periodEndsAt)}`}
+                {e.lastChargedAt && `, charged again ${day(e.lastChargedAt)}`}
+                {e.resolvedAt ? `, closed ${day(e.resolvedAt)} (${e.resolution})` : ', open'}
               </span>
               <a href={manageUrl(e.gumroadSubscriptionId)} target="_blank" rel="noopener noreferrer" className="text-gold hover:underline">
                 {e.gumroadSubscriptionId}
@@ -107,6 +108,7 @@ export default async function ClanTrialFacts({
         </ul>
       )}
 
+      {canGrant && running && <ExtendTrial clanId={clan.id} />}
       {canGrant && (
         <StartPlanTrial
           clanId={clan.id}

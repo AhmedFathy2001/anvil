@@ -64,7 +64,7 @@ export default function MessageOwnerButton({
         }}
         className={`min-h-10 whitespace-nowrap rounded-lg border border-card-border px-3 text-sm text-gray-200 transition-colors hover:border-gold/50 hover:text-gold ${className}`}
       >
-        {shown ? `Sent by ${shown.via === 'email' ? 'email' : 'Discord'} ${shown.when} · again` : welcome ? 'Say hello' : 'Message owner'}
+        {shown ? `Message again (sent ${shown.when}${shown.via === 'email' ? ' by email' : ''})` : welcome ? 'Say hello' : 'Message owner'}
       </button>
       {open && (
         <DialogFrame

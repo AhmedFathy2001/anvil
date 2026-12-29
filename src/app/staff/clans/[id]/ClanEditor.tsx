@@ -8,8 +8,7 @@ import { useDialog } from '@/components/Confirm';
 import { clanBasePath } from '@/lib/clanScopedPaths';
 
 /**
- * The clan's name and address (staff), and deleting it outright (root). Plan, cap and status stay in
- * the directory, where clans are compared.
+ * The clan's name and address (staff), and deleting it outright (root).
  */
 export default function ClanEditor({
   clan,
@@ -92,14 +91,15 @@ export default function ClanEditor({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="rounded-xl border border-card-border bg-card-bg p-4">
+      <div className="rounded-xl border border-card-border bg-card-bg p-4 sm:p-5">
+        <h2 className="mb-3 text-lg font-semibold">Name and address</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs text-text-muted">
             Name
             <Input value={name} onChange={(e) => setName(e.target.value)} disabled={busy} maxLength={80} />
           </label>
           <label className="flex flex-col gap-1 text-xs text-text-muted">
-            Address (/c/…)
+            Address, after {clanBasePath({ slug: '', kind: clan.kind })}
             <Input value={slug} onChange={(e) => setSlug(e.target.value)} disabled={busy} maxLength={32} />
           </label>
         </div>
@@ -133,8 +133,8 @@ export default function ClanEditor({
         <div className="rounded-xl border border-accent-red/40 bg-card-bg p-4">
           <div className="text-sm font-semibold text-accent-red">Delete this clan</div>
           <p className="mt-1 text-xs text-text-muted">
-            Removes the clan and what it ran. Members are unlinked, not deleted: their accounts, characters and stats stay on Anvil. To take a clan offline
-            and keep its data, set its status to archived in the directory instead.
+            Removes the clan and what it ran. Members are unlinked, not deleted: their accounts, characters and stats stay on Anvil. To put it away
+            and keep its data, archive it instead.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-xs text-text-muted">
@@ -142,7 +142,7 @@ export default function ClanEditor({
               <Input value={reason} onChange={(e) => setReason(e.target.value)} disabled={busy} maxLength={500} />
             </label>
             <label className="flex flex-col gap-1 text-xs text-text-muted">
-              Type <span className="font-mono text-foreground">{clan.slug}</span> to confirm
+              <span>Type <span className="font-mono text-foreground">{clan.slug}</span> to confirm</span>
               <Input value={confirmSlug} onChange={(e) => setConfirmSlug(e.target.value)} disabled={busy} />
             </label>
           </div>

@@ -21,6 +21,7 @@ import { db } from '@/db';
 import { accounts, clanAuditLog, clanMemberships, clanStaff, hosts, errorEvents, events as eventsTable, players, supporterSubscriptions, users, weeklyCompetitions, clans } from '@/db/schema';
 import { apexDomain } from '@/lib/clanContext';
 import { subscriptionFacts } from '@/lib/clanBilling';
+import { rankOf } from '@/lib/clanRoles';
 import { LAB_CLAN_SLUG, LAB_DUMMY_LOGIN } from '@/lib/labRules';
 import { clanSeat } from '@/lib/seatScope';
 import { clanBasePath } from '@/lib/clanScopedPaths';
@@ -585,6 +586,8 @@ export interface ActionFilters {
   actorUserId?: number | null;
   type?: string | null;
   scope?: 'all' | 'moderation';
+  /** One clan's History tab: also the staff acts recorded under a clan's own event names. */
+  clanHistory?: boolean;
 }
 
 export const MODERATION_TYPES = [
@@ -604,6 +607,9 @@ export const MODERATION_TYPES = [
  * a person's membership, not a clan's). Everything else with a null clan is a writer that forgot.
  */
 const CLANLESS_TYPES = ['user_signed_up', 'claimed', 'supporter_gift_granted', 'supporter_gift_ended'] as const;
+
+/** Staff acts on one clan that are stored under the clan's own event names, for its History tab. */
+const CLAN_HISTORY_TYPES = ['staff_message_owner', 'owner_trial_granted', 'owner_trial_revoked', 'owner_trial_extended'] as const;
 
 export async function platformActions(
   limit = 100,
@@ -643,7 +649,7 @@ export async function platformActions(
         // them. A missing clan is now a bug rather than a category.
         or(
           like(clanAuditLog.eventType, 'platform\\_%'),
-          inArray(clanAuditLog.eventType, [...CLANLESS_TYPES]),
+          inArray(clanAuditLog.eventType, [...CLANLESS_TYPES, ...(filters.clanHistory ? CLAN_HISTORY_TYPES : [])]),
         ),
         filters.clanId ? eq(clanAuditLog.clanId, filters.clanId) : sql`true`,
         filters.actorUserId ? eq(clanAuditLog.actorUserId, filters.actorUserId) : sql`true`,
@@ -1103,6 +1109,8 @@ export interface ClanDetail {
   recentEvents: { id: number; name: string; kind: 'board' | 'weekly'; startDate: string | null; endDate: string | null }[];
   /** Failures recorded against this clan that nobody has resolved. */
   openErrors: { id: number; name: string; message: string; path: string | null; count: number; lastSeenAt: string }[];
+  /** All of them; the list above is the newest few. */
+  openErrorCount: number;
 }
 
 export async function clanDetail(clanId: number): Promise<ClanDetail | null> {
@@ -1110,7 +1118,7 @@ export async function clanDetail(clanId: number): Promise<ClanDetail | null> {
   const row = await findHost(eq(hosts.id, clanId));
   if (!row) return null;
 
-  const [counts, staff, boards, comps, errs] = await Promise.all([
+  const [counts, staffRows, boards, comps, errs, eventCount, errorCount] = await Promise.all([
     db
       .select({
         members: sql<number>`count(*) filter (where m.kind = 'member' and m.left_at is null)`,
@@ -1134,14 +1142,13 @@ export async function clanDetail(clanId: number): Promise<ClanDetail | null> {
       .innerJoin(users, eq(users.id, clanStaff.userId))
       // Anything below moderator is an ordinary seat rather than authority, and listing three
       // hundred of those would bury the four people this section exists to name.
-      .where(and(eq(clanStaff.clanId, clanId), inArray(clanStaff.role, ['owner', 'admin', 'treasurer', 'moderator', 'editor'])))
-      .orderBy(clanStaff.role),
+      .where(and(eq(clanStaff.clanId, clanId), inArray(clanStaff.role, ['owner', 'admin', 'treasurer', 'moderator', 'editor']))),
     db
       .select({ id: eventsTable.id, name: eventsTable.name, startDate: eventsTable.startDate, endDate: eventsTable.endDate })
       .from(eventsTable)
       .where(eq(eventsTable.clanId, clanId))
       .orderBy(desc(eventsTable.startDate))
-      .limit(5),
+      .limit(10),
     db
       .select({
         id: weeklyCompetitions.id,
@@ -1152,7 +1159,7 @@ export async function clanDetail(clanId: number): Promise<ClanDetail | null> {
       .from(weeklyCompetitions)
       .where(eq(weeklyCompetitions.clanId, clanId))
       .orderBy(desc(weeklyCompetitions.startDate))
-      .limit(5),
+      .limit(10),
     db
       .select({
         id: errorEvents.id,
@@ -1165,15 +1172,18 @@ export async function clanDetail(clanId: number): Promise<ClanDetail | null> {
       .from(errorEvents)
       .where(and(eq(errorEvents.clanId, clanId), isNull(errorEvents.resolvedAt)))
       .orderBy(desc(errorEvents.lastSeenAt))
-      .limit(5),
+      .limit(20),
+    db.select({ n: sql<number>`count(*)` }).from(eventsTable).where(eq(eventsTable.clanId, clanId)).then((r) => Number(r[0]?.n ?? 0)),
+    db.select({ n: sql<number>`count(*)` }).from(errorEvents).where(and(eq(errorEvents.clanId, clanId), isNull(errorEvents.resolvedAt))).then((r) => Number(r[0]?.n ?? 0)),
   ]);
+  const staff = staffRows.sort((a, b) => rankOf(b.role) - rankOf(a.role) || a.userId - b.userId);
 
   const recentEvents = [
     ...boards.map((b) => ({ ...b, kind: 'board' as const })),
     ...comps.map((c) => ({ ...c, kind: 'weekly' as const })),
   ]
     .sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))
-    .slice(0, 6);
+    .slice(0, 15);
 
   const lastEventAt = recentEvents[0]?.startDate ?? null;
 
@@ -1192,7 +1202,7 @@ export async function clanDetail(clanId: number): Promise<ClanDetail | null> {
       verified: row.ingameNameVerifiedAt != null,
       members: Number(counts?.members ?? 0),
       guests: Number(counts?.guests ?? 0),
-      events: boards.length,
+      events: eventCount,
       owner: staff.find((s) => s.role === 'owner')?.name ?? null,
       ownerDiscordId: staff.find((s) => s.role === 'owner')?.discordId ?? null,
       ownerDiscordUsername: staff.find((s) => s.role === 'owner')?.discordUsername ?? null,
@@ -1208,5 +1218,6 @@ export async function clanDetail(clanId: number): Promise<ClanDetail | null> {
     staff,
     recentEvents,
     openErrors: errs,
+    openErrorCount: errorCount,
   };
 }
