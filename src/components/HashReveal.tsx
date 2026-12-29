@@ -20,7 +20,7 @@ import { hashTargetId } from '@/lib/hashTarget';
 
 const FLASH = 'anvil-hash-flash';
 /** Fired with the target id before looking for it, so a panel can switch to the tab that holds it. */
-const REVEAL_EVENT = 'anvil:reveal-target';
+export const REVEAL_EVENT = 'anvil:reveal-target';
 const FLASH_MS = 2600;
 const LOOK_FOR_MS = 4000;
 const STEP_MS = 100;

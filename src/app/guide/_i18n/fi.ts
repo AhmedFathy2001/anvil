@@ -187,6 +187,12 @@ const fi: PartialGuideDict = {
           'Mistä jäsenet tulevat, mitä Roster-välilehden suodattimet tarkoittavat, liittymispyynnöt ja Needs review, Who can join -kohdan kolme asetusta sekä jonkun poistaminen tai porttikielto.',
         minutes: '~6 min',
       },
+      ranksPoints: {
+        eyebrow: 'Omistajille ja ylläpitäjille',
+        title: 'Ranks & points: roolit, arvonousut ja klaanipisteet',
+        blurb: 'Anna Discord- ja Anvil-roolit pelin klaaniarvojen perusteella, kerro mitä kukin arvo vaatii ja näe, kuka on ansainnut sen, ja hallinnoi klaanipisteitä sekä dropien jakoja.',
+        minutes: '~5 min',
+      },
       staffRoles: {
         eyebrow: 'Omistajille ja ylläpitäjille',
         title: 'Henkilökunnan roolit: kuka saa tehdä mitä',
@@ -3337,7 +3343,7 @@ const fi: PartialGuideDict = {
         'Avaa tiedot napsauttamalla nimeä. **How they got here** kertoo, miten kukin paikka sai alkunsa: **Clan sync**, **Added manually** tai **Applied or self-reported**. **Last played** tulee pluginilta, ei jäsenlistan synkronoinnista.',
       note: {
         tag: 'Arvonimi ja rooli ovat eri asioita',
-        body: 'Kaksi pudotusvalikkoa sirujen vieressä suodattavat pelin sisäisen arvon ja sivuston roolin mukaan. Arvo on sitä, mitä peli raportoi. Sivuston roolin asettaa ylläpitäjä kohdassa **Staff & roles**, tai se tulee säännöstä kohdassa **Ranks & points** → **Roles from in-game ranks**. Sääntö voi antaa sivuston roolin kaikille tietyssä pelin arvossa, joko automaattisesti tai ehdotuksena, jonka ylläpitäjä hyväksyy. Automaattiset roolit peruutetaan, kun arvo laskee tai henkilö lähtee. Käsin annettuja rooleja sääntö ei koskaan muuta, eikä mikään sääntö tee kenestäkään omistajaa.',
+        body: 'Kaksi pudotusvalikkoa sirujen vieressä suodattavat pelin sisäisen arvon ja sivuston roolin mukaan. Arvo on sitä, mitä peli raportoi. Sivuston roolin asettaa ylläpitäjä kohdassa **Staff & roles**, tai se tulee säännöstä kohdassa **Ranks & points** → **Ranks**. Sääntö voi antaa sivuston roolin kaikille tietyssä pelin arvossa, joko automaattisesti tai ehdotuksena, jonka ylläpitäjä hyväksyy. Automaattiset roolit peruutetaan, kun arvo laskee tai henkilö lähtee. Käsin annettuja rooleja sääntö ei koskaan muuta, eikä mikään sääntö tee kenestäkään omistajaa.',
       },
     },
 
@@ -3458,6 +3464,155 @@ const fi: PartialGuideDict = {
     },
   },
 
+  ranksPoints: {
+    metaTitle: 'Ranks & points: roolit, arvonousut ja klaanipisteet — Anvil',
+    metaDescription: 'Näin annat Discord- ja Anvil-roolit pelin klaaniarvojen perusteella, asetat mitä kukin arvo vaatii, tarkistat keitä arvonousu koskee ja käytät klaanipisteitä Anvilissa.',
+    eyebrow: 'Anvil · omistajille ja ylläpitäjille',
+    title: 'Ranks & points: roolit, arvonousut ja klaanipisteet',
+    dek: 'Sivu on Admin → Manage members → **Ranks & points**. Siinä on kaksi välilehteä. **Ranks** on yksi lista pelin arvoistasi: mitä kukin arvo antaa ja miten sen saa. **Points** on tarkoitettu palkitsemaan ihmisiä, jotka tulevat paikalle ja auttavat.',
+    facts: [
+      {
+        strong: 'Yksi lista',
+        rest: 'jokainen arvo, mitä se antaa ja miten sen saa',
+      },
+      {
+        strong: 'Sama järjestys kuin pelissä',
+        rest: 'kun jäsenlista on synkronoitu',
+      },
+      {
+        strong: 'Sinä hyväksyt',
+        rest: 'arvonousut odottavat henkilökuntaa, ellet toisin päätä',
+      },
+    ],
+    footnote: 'Moderaattorit näkevät vain **Points**-välilehden. Roolit itsessään: [Henkilökunnan roolit: kuka saa tehdä mitä]({staffGuide}). Jäsenlistasta: [Väkesi]({peopleGuide}).',
+    which: {
+      title: 'Mitä haluat tehdä?',
+      intro: 'Aloita siitä, mitä haluat tapahtuvan:',
+      rows: [
+        {
+          term: '“Generalimme saavat General-roolin Discordissa”',
+          body: 'avaa **Ranks**, klikkaa General ja valitse **Role in Discord**.',
+        },
+        {
+          term: '“Kerro meille, kuka on ansainnut seuraavan arvon”',
+          body: 'avaa **Ranks**, klikkaa arvoa ja lisää sen vaatimukset. Anvil tarkistaa kaikki kerran viikossa.',
+        },
+        {
+          term: '“Palkitse ihmiset, jotka tulevat paikalle ja auttavat”',
+          body: 'ota klaanipisteet käyttöön kohdassa **Points**. Arvo voi sitten vaatia tietyn määrän pisteitä.',
+        },
+      ],
+    },
+    roles: {
+      title: 'Mitä arvo antaa',
+      intro: 'Klikkaa listasta arvoa. Vasen puoli kertoo, mitä ihmiset saavat, kun heillä on se arvo pelissä.',
+      steps: [
+        'Valitse **Role in Discord**, **Role on Anvil** tai molemmat.',
+        'Kohdassa **Given to** valitse, saavatko myös sitä korkeammat arvot sen, vai vain tämä arvo.',
+        'Anvil-roolille valitse **Ask me first**, jos haluat hyväksyä jokaisen erikseen, tai **Give it automatically**.',
+        'Tallenna arvo. Lista näyttää nyt, mitä se antaa.',
+        'Discord muuttuu seuraavan jäsenlistasynkronoinnin yhteydessä. Paina **Update them now**, jos et halua odottaa.',
+      ],
+      outro: 'Korkeammat arvot saavat myös alempien arvojen annettavat, ellei listassa lue **this rank only**. Kun henkilö putoaa arvosta, Discord-rooli otetaan pois, ellet ole valinnut tässä arvossa **Let them keep it**.',
+      note: {
+        tag: 'Ei rooleja Discordissa?',
+        body: 'Discord-roolit annetaan vain, kun roolisynkronointi on päällä. Katso [Roolit ja lempinimet]({discordGuide}#roles).',
+      },
+    },
+    order: {
+      title: 'Arvojesi järjestys',
+      body: [
+        'Lista on samassa järjestyksessä kuin pelissä. Sillä on merkitystä, koska korkeammat arvot saavat sen, mitä alemmat saavat. Järjestys tulee, kun ylläpitäjä synkronoi jäsenlistan RuneLitesta Anvil-liitännäisellä.',
+        'Liitännäinen lähettää kaikki pelissä asettamasi arvot, myös ne, joita kenelläkään ei ole. Jos arvo puuttuu tai on väärässä kohdassa, päivitä Anvil-liitännäinen RuneLitessa ja synkronoi jäsenlista uudelleen. Siihen asti avaa arvo ja käytä painikkeita **Move up** ja **Move down**.',
+        'Nimesitkö arvon uudelleen pelissä? Synkronoi jäsenlista ja aseta sitten uusi nimi. Vanha pysyy listassa vain, jos siihen on asetettu jotain, jotta näet mitä sillä oli.',
+      ],
+    },
+    rankups: {
+      title: 'Miten arvon saa',
+      intro: 'Klikkaa arvoa. Oikea puoli kertoo, mitä henkilön täytyy tehdä sen saadakseen.',
+      steps: [
+        'Paina **+ Add something they need** ja valitse listasta: kokonaistaso, bossitapot, aika klaanissa, pelatut tapahtumat, klaanipisteet ja muuta. Täytä määrä.',
+        'Listan alla näet, kuinka moni täyttää vaatimuksen tänään.',
+        'Tarvitaanko valinta, esimerkiksi mitkä tahansa 2 kolmesta asiasta? Avaa **More settings** vaatimusten alta.',
+        'Kohdassa **To stay an Officer** valitse **They have to keep something up**, jos arvon voi menettää uudelleen. Muuten se säilyy pysyvästi.',
+        'Tallenna arvo. Arvo, joka ei vaadi mitään, näyttää **Staff decide** -merkinnän, eikä siihen listata ketään.',
+      ],
+      outro: 'Jäsenet näkevät klaanin etusivulla, mitä heidän seuraava arvonsa vaatii ja mitä he ovat tähän asti tehneet.',
+    },
+    review: {
+      title: 'Kuka on ansainnut uuden arvon',
+      intro: 'Kerran viikossa Anvil tarkistaa kaikki ja laittaa tuloksen **Ranks**-sivun ylimmäksi. Jokaisen henkilön kohdalla päätät:',
+      rows: [
+        {
+          term: 'Täyttää kaiken',
+          body: 'paina **Approve** tai **Not yet**.',
+        },
+        {
+          term: 'Sinä tarkistat',
+          body: 'Anvil ei näe tätä osaa, joten katso se itse ennen hyväksymistä.',
+        },
+        {
+          term: 'Ei enää pidä arvoaan yllä',
+          body: 'he ovat jääneet arvon vaatimuksista jälkeen niin monta tarkistusta kuin valitsit. Paina **Drop them** tai **Keep them**.',
+        },
+        {
+          term: 'Lähellä seuraavaa arvoa',
+          body: 'ei vielä, ja puuttuva osa näkyy. Ei tarvitse tehdä mitään.',
+        },
+      ],
+      outro: 'Pelin arvon hyväksyminen ei muuta arvoa pelissä: nosta henkilö sinne, niin hän poistuu listalta seuraavan jäsenlistasynkronoinnin jälkeen. Tarkistuspäivä, Discord-kanava henkilökunnalle ja **Look up one member** löytyvät kohdasta **More settings** listan alla.',
+    },
+    points: {
+      title: 'Klaanipisteet',
+      intro: 'Avaa **Points** ja kytke klaanipisteet päälle. Pisteitä tulee silloin:',
+      rows: [
+        {
+          term: 'Playing',
+          body: 'klaanitapahtumista, voittaneesta joukkueesta, bingoruuduista, aktiivisista viikoista ja top 10 -sijoituksista Skill- tai Boss of the Week -listalla. Paina **Change**, jos haluat asettaa omat lukusi. 0 kytkee yhden pois.',
+        },
+        {
+          term: 'Members',
+          body: 'Discordin `/thanks` antaa jollekulle pisteitä avusta. Jokaisella jäsenellä on muutama viikossa.',
+        },
+        {
+          term: 'Staff',
+          body: '**Give points**, aina syyn kanssa. Jäsen näkee syyn.',
+        },
+        {
+          term: 'Splits',
+          body: 'eivät itse tuota pisteitä, mutta arvo voi vaatia niitä. Dropin saanut kertoo, ketkä jakoivat sen, ja se lasketaan, kun he vahvistavat.',
+        },
+      ],
+      outro: 'Arvot laskevat pisteet viimeisten 90 päivän ajalta, ellet muuta sitä, joten ne näyttävät, kuka on nyt aktiivinen. Kokonaissumma näkyy edelleen.',
+    },
+    faq: {
+      title: 'Yleisiä kysymyksiä',
+      intro: 'Nämä ovat klaanien yleisimmät kysymykset:',
+      rows: [
+        {
+          term: 'Voiko Anvil vaihtaa arvoja pelissä?',
+          body: 'Ei. Vain pelin klaanissa oikeuden omaava henkilö voi.',
+        },
+        {
+          term: 'Väärät ihmiset saavat roolin',
+          body: 'avaa arvo, joka sen antaa, ja katso kohtaa **Given to**. Vertaa sitten listan järjestystä peliin. Jos se eroaa, pyydä ylläpitäjää synkronoimaan jäsenlista RuneLitesta.',
+        },
+        {
+          term: 'Henkilöllä on useita hahmoja',
+          body: 'roolit noudattavat korkeinta arvoa, jonka jollakin hahmoista on klaanissasi.',
+        },
+        {
+          term: 'Voiko arvo tehdä jostakusta omistajan?',
+          body: 'Ei. Vain omistaja voi sallia arvon antaa Adminin automaattisesti, eikä mikään anna Owner-roolia.',
+        },
+        {
+          term: 'Voiko meillä olla arvoja, joita ei ole pelissä?',
+          body: 'Kyllä. Paina kohdassa **More settings** painiketta **Add Discord ranks**. Ne saavat oman listansa, ja Anvil antaa Discord-roolin, kun hyväksyt jonkun.',
+        },
+      ],
+    },
+  },
+
   staffRoles: {
     metaTitle: 'Henkilökunnan roolit: kuka saa tehdä mitä — Anvil',
     metaDescription:
@@ -3513,7 +3668,7 @@ const fi: PartialGuideDict = {
         'Jos hänen pitää myös rakentaa tauluja, valitse **Can build bingo boards**.',
       ],
       outro:
-        'Ei vielä kirjautunut sisään? Etsi hahmo **Roster**-välilehdeltä, avaa valikko ja valitse **Set role**. Se tallentaa roolin hahmoon. Hän saa roolin, kun kirjautuu ensimmäisen kerran ja linkittää hahmon, tai jos hän odottaa Joining-listalla, kun moderaattori hyväksyy hänet. Voit myös antaa pelin sisäisten arvojen jakaa sivuston roolit. Kohdassa **Ranks & points** → **Roles from in-game ranks** sääntö, kuten “kun arvo on Captain tai korkeampi”, voi asettaa **Role on Anvil** -roolin, joko **Give it automatically** tai **Ask me first**. Automaattiset roolit palautuvat, kun arvo laskee tai henkilö lähtee. Käsin annettuja rooleja ei muuteta, eikä mikään sääntö tee kenestäkään omistajaa.',
+        'Ei vielä kirjautunut sisään? Etsi hahmo **Roster**-välilehdeltä, avaa valikko ja valitse **Set role**. Se tallentaa roolin hahmoon. Hän saa roolin, kun kirjautuu ensimmäisen kerran ja linkittää hahmon, tai jos hän odottaa Joining-listalla, kun moderaattori hyväksyy hänet. Voit myös antaa pelin sisäisten arvojen jakaa sivuston roolit. Kohdassa **Ranks & points** → **Ranks** sääntö, kuten “kun arvo on Captain tai korkeampi”, voi asettaa **Role on Anvil** -roolin, joko **Give it automatically** tai **Ask me first**. Automaattiset roolit palautuvat, kun arvo laskee tai henkilö lähtee. Käsin annettuja rooleja ei muuteta, eikä mikään sääntö tee kenestäkään omistajaa.',
       note: {
         tag: 'Roolin poistaminen',
         body: 'Aseta rooliksi taas **Member**. Roolin muuttaminen poistaa myös kaikki taulutehtävät, joita hänellä oli tämän klaanin tauluilla (katso vaihe 5), joten lisää ne sen jälkeen uudelleen, jos hänen pitää säilyttää ne.',

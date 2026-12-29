@@ -11,13 +11,16 @@
  * no-ops, so this module is safe to deploy before the token is provisioned.
  */
 import {
+  RANK_NUMBERS_KEY,
   RANK_ORDER_KEY,
   RANK_RULES_KEY,
   RANK_RULES_REMOVE_KEY,
   STANDARD_RANKS,
   applyRankRules,
   highestRank as highestRankOnLadder,
+  parseRankNumbers,
   parseRankOrder,
+  rankOrderWithNumbers,
   parseRankRules,
   type RankRule,
 } from '@/lib/rankRules';
@@ -351,7 +354,11 @@ export async function loadRoleSyncConfig(
     overwriteNickname: (await getSetting(clanId, 'discord_nickname_overwrite')) === 'true',
     matchByNickname: nicknameMatchingOn(await getSetting(clanId, ROLE_MATCH_BY_NICKNAME_KEY)),
     rankRules: parseRankRules(await getSetting(clanId, RANK_RULES_KEY)),
-    rankOrder: parseRankOrder(await getSetting(clanId, RANK_ORDER_KEY)),
+    // The game's own order where the plugin has sent rank numbers, as the Ranks page shows it.
+    rankOrder: await (async () => {
+      const saved = parseRankOrder(await getSetting(clanId, RANK_ORDER_KEY));
+      return rankOrderWithNumbers(parseRankNumbers(await getSetting(clanId, RANK_NUMBERS_KEY)), saved.length > 0 ? saved : STANDARD_RANKS);
+    })(),
     rankRulesRemove: (await getSetting(clanId, RANK_RULES_REMOVE_KEY)) !== 'false',
   };
 }
@@ -1426,7 +1433,7 @@ export async function syncRolesForClanMember(
     });
     // Rank rules: every rule the person's highest rank (on the clan's own ladder) has passed.
     if (cfg.rankRules.length > 0) {
-      const ladder = cfg.rankOrder.length > 0 ? cfg.rankOrder : STANDARD_RANKS;
+      const ladder = cfg.rankOrder;
       const top = highestRankOnLadder(ownedRows.filter((r) => r.kind === 'member').map((r) => r.rank), ladder);
       const ruled = applyRankRules(cfg.rankRules, ladder, top, cfg.rankRulesRemove);
       ruled.give.forEach((id) => {

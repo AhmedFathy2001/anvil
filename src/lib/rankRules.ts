@@ -208,6 +208,21 @@ export function applyRankRules(rules: RankRule[], order: string[], rank: string 
  */
 export const RANK_NUMBERS_KEY = 'clan_rank_numbers';
 
+/** 'true' once a plugin has sent every rank the clan has set up, not only the ones people hold. */
+export const RANKS_COMPLETE_KEY = 'clan_ranks_complete';
+
+/**
+ * What a roster sync teaches about the clan's ranks. A plugin that sends the whole list replaces what
+ * was known; an older one only adds the ranks its members hold. A list that misses a rank somebody
+ * holds wasn't read properly, and counts as no list.
+ */
+export function syncedRanks(stored: Record<string, number>, members: { rank?: unknown; rankNum?: unknown }[], list: unknown): { numbers: Record<string, number>; complete: boolean } {
+  const held = rankNumbersFrom(members);
+  const all = Array.isArray(list) ? rankNumbersFrom(list.slice(0, 200).filter((r) => r && typeof r === 'object')) : {};
+  const complete = Object.keys(all).length > 0 && Object.keys(held).every((r) => all[r] === held[r] || /^-?\d+$/.test(r)); // digits: a rank with no title
+  return { numbers: complete ? all : { ...stored, ...held }, complete };
+}
+
 /** {title: number} from a sync payload: normalised titles, integer ranks in RuneLite's range. */
 export function rankNumbersFrom(members: { rank?: unknown; rankNum?: unknown }[]): Record<string, number> {
   const out: Record<string, number> = {};
@@ -233,9 +248,26 @@ export function parseRankNumbers(raw: unknown): Record<string, number> {
 
 /**
  * Titles most senior first: the in-game numbers where the plugin has sent them (exactly the game's
- * own order), then whatever the ladder holds that has no number yet, in the ladder's order.
+ * own order). A title without a number keeps its place on the ladder: just above the next numbered
+ * title below it, or last when there is none.
  */
 export function rankOrderWithNumbers(numbers: Record<string, number>, ladder: string[]): string[] {
-  const known = Object.keys(numbers).sort((a, b) => numbers[b] - numbers[a] || a.localeCompare(b));
-  return [...known, ...ladder.filter((r) => !(r in numbers))];
+  const out = Object.keys(numbers).sort((a, b) => numbers[b] - numbers[a] || a.localeCompare(b));
+  ladder.forEach((r, i) => {
+    if (r in numbers) return;
+    const below = ladder.slice(i + 1).find((x) => x in numbers);
+    if (below) out.splice(out.indexOf(below), 0, r);
+    else out.push(r);
+  });
+  return out;
+}
+
+/**
+ * Titles the clan has renamed away: nobody holds them, and a title somebody does hold now has their
+ * number. The stored numbers keep them forever, so the ladder leaves them out.
+ */
+export function renamedTitles(numbers: Record<string, number>, held: string[]): Set<string> {
+  const holding = new Set(held.map((r) => normalizeRank(r)));
+  const taken = new Set(Object.keys(numbers).filter((r) => holding.has(r)).map((r) => numbers[r]));
+  return new Set(Object.keys(numbers).filter((r) => !holding.has(r) && taken.has(numbers[r])));
 }

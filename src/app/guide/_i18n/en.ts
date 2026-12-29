@@ -204,6 +204,12 @@ export const en = {
           'Owner, admin, treasurer and moderator: what each one reaches, how to make someone a moderator, who can grant which role, and jobs that cover one event.',
         minutes: '~6 min',
       },
+      ranksPoints: {
+        eyebrow: 'For owners and admins',
+        title: 'Ranks & points: roles, rank-ups and clan points',
+        blurb: 'Give Discord and Anvil roles from in-game ranks, say what each rank needs and see who has earned it, and run clan points and drop splits.',
+        minutes: '~5 min',
+      },
       supporter: {
         eyebrow: 'For players',
         title: 'Anvil Supporter: tiers and perks',
@@ -3335,7 +3341,7 @@ export const en = {
         'Click a name to open their details. **How they got here** says how each seat started: **Clan sync**, **Added manually**, or **Applied or self-reported**. **Last played** comes from the plugin, not from the roster sync.',
       note: {
         tag: 'Rank and role are different things',
-        body: 'The two dropdowns beside the chips filter by in-game rank and by site role. The rank is whatever the game reports. The site role is set by an admin under **Staff & roles**, or by a rule under **Ranks & points** → **Roles from in-game ranks**. A rule can give a site role to everyone at an in-game rank, either automatically or as a suggestion an admin approves. Automatic ones are taken back when the rank drops or the person leaves. Roles given by hand are never changed by a rule, and no rule makes anyone owner.',
+        body: 'The two dropdowns beside the chips filter by in-game rank and by site role. The rank is whatever the game reports. The site role is set by an admin under **Staff & roles**, or by a rule under **Ranks & points** → **Ranks**. A rule can give a site role to everyone at an in-game rank, either automatically or as a suggestion an admin approves. Automatic ones are taken back when the rank drops or the person leaves. Roles given by hand are never changed by a rule, and no rule makes anyone owner.',
       },
     },
 
@@ -3456,6 +3462,155 @@ export const en = {
     },
   },
 
+  ranksPoints: {
+    metaTitle: 'Ranks & points: roles, rank-ups and clan points — Anvil',
+    metaDescription: 'How to give Discord and Anvil roles from in-game clan ranks, set what each rank needs, review who is ready to rank up, and use clan points on Anvil.',
+    eyebrow: 'Anvil · for owners and admins',
+    title: 'Ranks & points: roles, rank-ups and clan points',
+    dek: 'The page is Admin → Manage members → **Ranks & points**. It has two tabs. **Ranks** is one list of your in-game ranks: what each one gets, and how to earn it. **Points** is for rewarding people who turn up and help.',
+    facts: [
+      {
+        strong: 'One list',
+        rest: 'every rank, what it gets and how to earn it',
+      },
+      {
+        strong: 'Same order as in game',
+        rest: 'once the roster has synced',
+      },
+      {
+        strong: 'You approve',
+        rest: 'rank-ups wait for staff unless you say otherwise',
+      },
+    ],
+    footnote: 'Moderators see only **Points**. For the roles themselves, see [Staff roles: who can do what]({staffGuide}). For the roster, see [Your people]({peopleGuide}).',
+    which: {
+      title: 'What do you want to do?',
+      intro: 'Start from what you want to happen:',
+      rows: [
+        {
+          term: '“Our Generals should get the General role in Discord”',
+          body: 'open **Ranks**, click General and pick the **Role in Discord**.',
+        },
+        {
+          term: '“Tell us who has earned the next rank”',
+          body: 'open **Ranks**, click a rank and add what it needs. Anvil checks everyone once a week.',
+        },
+        {
+          term: '“Reward people who turn up and help”',
+          body: 'turn on clan points under **Points**. A rank can then ask for a number of points.',
+        },
+      ],
+    },
+    roles: {
+      title: 'What a rank gets',
+      intro: 'Click a rank in the list. The left side is what people get when they have that rank in game.',
+      steps: [
+        'Pick the **Role in Discord**, a **Role on Anvil**, or both.',
+        'Under **Given to**, choose whether the ranks above it get it too, or only this rank.',
+        'For a role on Anvil, choose **Ask me first** to approve each person, or **Give it automatically**.',
+        'Save the rank. The list now shows what it gets.',
+        'Discord changes the next time the roster syncs. Press **Update them now** if you don’t want to wait.',
+      ],
+      outro: 'Higher ranks also get what the ranks below them get, unless the list says **this rank only**. When someone is demoted, the Discord role is taken back, unless you chose **Let them keep it** on that rank.',
+      note: {
+        tag: 'No roles in Discord?',
+        body: 'Discord roles are only given while role sync is on. See [Roles and nicknames]({discordGuide}#roles).',
+      },
+    },
+    order: {
+      title: 'The order of your ranks',
+      body: [
+        'The list has the same order as in game. That matters because higher ranks get what lower ranks get. The order arrives when an admin syncs the roster from RuneLite with the Anvil plugin.',
+        'The plugin sends every rank you have set up in game, also the ones nobody has. If a rank is missing or in the wrong place, update the Anvil plugin in RuneLite and sync the roster again. Until then, open the rank and use **Move up** and **Move down**.',
+        'Renamed a rank in game? Sync the roster, then set up the new name. The old one stays in the list only if something was set on it, so you can see what it had.',
+      ],
+    },
+    rankups: {
+      title: 'How to earn a rank',
+      intro: 'Click a rank. The right side is what someone needs to get it.',
+      steps: [
+        'Press **+ Add something they need** and pick from the list: total level, boss kills, time in the clan, events played, clan points and more. Fill in the number.',
+        'Below the list you see how many people meet it today.',
+        'Need a choice, like any 2 of 3 things? Open **More settings** under the needs.',
+        'Under **To stay an Officer**, pick **They have to keep something up** if the rank can be lost again. Otherwise it is kept for good.',
+        'Save the rank. A rank that needs nothing says **Staff decide**, and nobody is listed for it.',
+      ],
+      outro: 'Members see what their next rank needs, and what they have done so far, on the clan home.',
+    },
+    review: {
+      title: 'Who has earned a new rank',
+      intro: 'Once a week Anvil checks everyone and puts the result at the top of **Ranks**. For each person you decide:',
+      rows: [
+        {
+          term: 'Meets everything',
+          body: 'press **Approve** or **Not yet**.',
+        },
+        {
+          term: 'You check',
+          body: 'Anvil can’t see this part, so look at it yourself before you approve.',
+        },
+        {
+          term: 'No longer keeping their rank up',
+          body: 'they have missed what their rank needs for as many checks as you chose. Press **Drop them** or **Keep them**.',
+        },
+        {
+          term: 'Close to the next rank',
+          body: 'not there yet, with what is still missing. Nothing to do.',
+        },
+      ],
+      outro: 'Approving does not change the rank in game: promote the person there, and they leave the list after the next roster sync. The day of the check, a Discord channel for staff, and **Look up one member** are under **More settings** below the list.',
+    },
+    points: {
+      title: 'Clan points',
+      intro: 'Open **Points** and turn clan points on. Points then come from:',
+      rows: [
+        {
+          term: 'Playing',
+          body: 'clan events, a winning team, bingo tiles, active weeks and a top 10 in Skill or Boss of the Week. Press **Change** to set your own numbers. 0 turns one off.',
+        },
+        {
+          term: 'Members',
+          body: '`/thanks` in Discord gives someone points for helping. Each member has a few a week.',
+        },
+        {
+          term: 'Staff',
+          body: '**Give points**, always with a reason. The member sees the reason.',
+        },
+        {
+          term: 'Splits',
+          body: 'do not earn points, but a rank can ask for them. The person who got the drop says who shared it, and it counts once those people confirm.',
+        },
+      ],
+      outro: 'Ranks count the points from the last 90 days unless you change it, so they show who is active now. The lifetime total still shows.',
+    },
+    faq: {
+      title: 'Common questions',
+      intro: 'What clans ask most often:',
+      rows: [
+        {
+          term: 'Can Anvil change ranks in game?',
+          body: 'No. Only someone with permission in your in-game clan can.',
+        },
+        {
+          term: 'The wrong people get a role',
+          body: 'open the rank that gives it and look at **Given to**. Then compare the order of the list with the game. If it differs, have an admin sync the roster from RuneLite.',
+        },
+        {
+          term: 'Someone has several characters',
+          body: 'roles go by the highest rank any of them holds in your clan.',
+        },
+        {
+          term: 'Can a rank make someone an owner?',
+          body: 'No. Only the owner can let a rank give Admin automatically, and nothing gives Owner.',
+        },
+        {
+          term: 'Can we have ranks that aren’t in the game?',
+          body: 'Yes. Under **More settings**, press **Add Discord ranks**. They get their own list, and Anvil gives the Discord role when you approve someone.',
+        },
+      ],
+    },
+  },
+
   staffRoles: {
     metaTitle: 'Staff roles: who can do what — Anvil',
     metaDescription:
@@ -3511,7 +3666,7 @@ export const en = {
         'If they should build boards too, tick **Can build bingo boards**.',
       ],
       outro:
-        'Not signed in yet? Find their character on the **Roster** tab, open its menu and choose **Set role**. That saves the role against the character. They get it the first time they sign in and link it, or, if they are waiting on Joining, when a moderator approves them. You can also let in-game ranks hand out site roles. Under **Ranks & points** → **Roles from in-game ranks**, a rule like “when rank is Captain or higher” can set a **Role on Anvil**, either **Give it automatically** or **Ask me first**. Automatic roles go back when the rank drops or the person leaves, roles you gave by hand are never changed, and no rule makes anyone owner.',
+        'Not signed in yet? Find their character on the **Roster** tab, open its menu and choose **Set role**. That saves the role against the character. They get it the first time they sign in and link it, or, if they are waiting on Joining, when a moderator approves them. You can also let in-game ranks hand out site roles. Under **Ranks & points** → **Ranks**, a rule like “when rank is Captain or higher” can set a **Role on Anvil**, either **Give it automatically** or **Ask me first**. Automatic roles go back when the rank drops or the person leaves, roles you gave by hand are never changed, and no rule makes anyone owner.',
       note: {
         tag: 'Taking it away',
         body: 'Set the role back to **Member**. Changing someone’s role also removes any board jobs they had on this clan’s boards (see step 5), so add those again afterwards if they should keep them.',

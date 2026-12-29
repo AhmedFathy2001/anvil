@@ -183,7 +183,7 @@ const PAGES: readonly SettingEntry[] = [
   {
     id: 'rank-ups',
     label: 'Rank-ups',
-    description: 'Rank ladders, what each rank needs, and the weekly list of who is ready, slipping or due to drop.',
+    description: 'How to earn each rank, and the weekly list of who has earned one or no longer keeps theirs up.',
     keywords: ['ranks', 'promotion', 'promote', 'rank up', 'requirements', 'ladder', 'demote', 'review'],
     href: '/admin/people/ranks-points#ranks',
     section: 'People',
@@ -1157,8 +1157,8 @@ const DETAILS: readonly SettingEntry[] = [
   },
   {
     id: 'discord-rank-demotion',
-    label: 'Take rule roles away when someone’s rank drops',
-    description: 'Remove rank-rule roles on a demotion, unless a rule says keep it.',
+    label: 'Take roles back when someone is demoted',
+    description: 'Take back the Discord roles a rank gave, unless that rank lets them keep it.',
     keywords: ['demotion', 'rank drop', 'remove role', 'rank rules'],
     href: '/admin/people/ranks-points#rank-rules',
     section: 'People',

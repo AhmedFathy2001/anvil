@@ -25,6 +25,7 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf-8');
 const PAGES = [
   { slug: 'people', ns: 'people', file: 'PeopleGuide', list: 'PEOPLE_SECTIONS', topic: 'people', card: 'people' },
   { slug: 'staff-roles', ns: 'staffRoles', file: 'StaffRolesGuide', list: 'STAFF_SECTIONS', topic: 'staffroles', card: 'staffRoles' },
+  { slug: 'ranks-points', ns: 'ranksPoints', file: 'RanksPointsGuide', list: 'RANKS_SECTIONS', topic: 'rankspoints', card: 'ranksPoints' },
 ] as const;
 
 type Section = { title?: string; body?: string[]; intro?: string };
@@ -101,6 +102,7 @@ test('every {placeholder} is one the page supplies', () => {
   const supplied: Record<string, string[]> = {
     people: ['staffGuide'],
     staffRoles: ['peopleGuide', 'moderatorGuide'],
+    ranksPoints: ['staffGuide', 'peopleGuide', 'discordGuide'],
   };
   for (const p of PAGES) {
     for (const s of strings(dict[p.ns])) {

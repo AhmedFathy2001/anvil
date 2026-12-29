@@ -12,7 +12,7 @@
 
 export const RANK_LADDERS_KEY = 'rank_ladders';
 export const MAX_LADDERS = 5;
-export const MAX_RANKS = 20;
+export const MAX_RANKS = 60;
 export const MAX_REQS = 25;
 export const MAX_GROUPS = 5;
 export const MAX_WINDOW_DAYS = 365;

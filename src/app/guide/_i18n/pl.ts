@@ -180,6 +180,12 @@ const pl: PartialGuideDict = {
           'Skąd biorą się członkowie, co znaczą filtry zakładki Roster, prośby o dołączenie i Needs review, trzy ustawienia Who can join oraz usuwanie i banowanie.',
         minutes: '~6 min',
       },
+      ranksPoints: {
+        eyebrow: 'Dla właścicieli i adminów',
+        title: 'Rangi i punkty: role, awanse i punkty klanu',
+        blurb: 'Nadawaj role Discord i Anvil na podstawie rang z gry, ustaw, czego wymaga każda ranga i zobacz, kto na nią zasłużył, a także prowadź punkty klanu i podziały dropów.',
+        minutes: '~5 min',
+      },
       staffRoles: {
         eyebrow: 'Dla właścicieli i adminów',
         title: 'Role w sztabie: kto co może',
@@ -3324,7 +3330,7 @@ const pl: PartialGuideDict = {
         'Kliknij imię postaci, żeby otworzyć szczegóły. **How they got here** mówi, jak zaczęło się każde miejsce: **Clan sync**, **Added manually** albo **Applied or self-reported**. **Last played** pochodzi z pluginu, nie z synchronizacji składu.',
       note: {
         tag: 'Ranga i rola to dwie różne rzeczy',
-        body: 'Dwa menu obok znaczników filtrują według rangi w grze i roli na stronie. Ranga to to, co zgłasza gra. Rolę na stronie ustawia admin w **Staff & roles** albo reguła w **Ranks & points** → **Roles from in-game ranks**. Reguła może nadać rolę na stronie każdemu o danej randze w grze, automatycznie albo jako sugestię, którą admin zatwierdza. Automatyczne role są odbierane, gdy ranga spadnie albo osoba odejdzie. Role nadane ręcznie nigdy nie są zmieniane przez regułę, a żadna reguła nie czyni nikogo ownerem.',
+        body: 'Dwa menu obok znaczników filtrują według rangi w grze i roli na stronie. Ranga to to, co zgłasza gra. Rolę na stronie ustawia admin w **Staff & roles** albo reguła w **Ranks & points** → **Ranks**. Reguła może nadać rolę na stronie każdemu o danej randze w grze, automatycznie albo jako sugestię, którą admin zatwierdza. Automatyczne role są odbierane, gdy ranga spadnie albo osoba odejdzie. Role nadane ręcznie nigdy nie są zmieniane przez regułę, a żadna reguła nie czyni nikogo ownerem.',
       },
     },
 
@@ -3445,6 +3451,155 @@ const pl: PartialGuideDict = {
     },
   },
 
+  ranksPoints: {
+    metaTitle: 'Rangi i punkty: role, awanse i punkty klanu — Anvil',
+    metaDescription: 'Jak nadawać role Discord i Anvil na podstawie rang klanowych z gry, ustawiać, czego wymaga każda ranga, sprawdzać, kto jest gotowy do awansu i używać punktów klanu na Anvil.',
+    eyebrow: 'Anvil · dla właścicieli i adminów',
+    title: 'Rangi i punkty: role, awanse i punkty klanu',
+    dek: 'Strona to Admin → Manage members → **Ranks & points**. Ma dwie karty. **Ranks** to jedna lista twoich rang z gry: co dostaje każda z nich i jak ją zdobyć. **Points** służy do nagradzania osób, które przychodzą i pomagają.',
+    facts: [
+      {
+        strong: 'Jedna lista',
+        rest: 'każda ranga, co dostaje i jak ją zdobyć',
+      },
+      {
+        strong: 'Ta sama kolejność co w grze',
+        rest: 'gdy lista członków zostanie zsynchronizowana',
+      },
+      {
+        strong: 'Ty zatwierdzasz',
+        rest: 'awanse czekają na staff, chyba że zdecydujesz inaczej',
+      },
+    ],
+    footnote: 'Moderatorzy widzą tylko **Points**. Same role opisuje [Role staffu: kto co może]({staffGuide}). Listę członków znajdziesz w [Twoi ludzie]({peopleGuide}).',
+    which: {
+      title: 'Co chcesz zrobić?',
+      intro: 'Zacznij od tego, co ma się stać:',
+      rows: [
+        {
+          term: '„Nasi Generalowie powinni dostać rolę General na Discordzie”',
+          body: 'otwórz **Ranks**, kliknij General i wybierz **Role in Discord**.',
+        },
+        {
+          term: '„Powiedz nam, kto zasłużył na następną rangę”',
+          body: 'otwórz **Ranks**, kliknij rangę i dodaj, czego potrzebuje. Anvil sprawdza wszystkich raz w tygodniu.',
+        },
+        {
+          term: '„Nagradzaj tych, którzy przychodzą i pomagają”',
+          body: 'włącz punkty klanu pod **Points**. Ranga może wtedy wymagać określonej liczby punktów.',
+        },
+      ],
+    },
+    roles: {
+      title: 'Co dostaje ranga',
+      intro: 'Kliknij rangę na liście. Lewa strona pokazuje, co dostają ludzie, którzy mają tę rangę w grze.',
+      steps: [
+        'Wybierz **Role in Discord**, **Role on Anvil** albo oba.',
+        'Pod **Given to** wybierz, czy wyższe rangi też to dostają, czy tylko ta ranga.',
+        'Dla roli na Anvil wybierz **Ask me first**, aby zatwierdzać każdą osobę, albo **Give it automatically**.',
+        'Zapisz rangę. Lista pokaże teraz, co dostaje.',
+        'Discord zmieni się przy następnej synchronizacji listy. Naciśnij **Update them now**, jeśli nie chcesz czekać.',
+      ],
+      outro: 'Wyższe rangi dostają też to, co rangi niżej, chyba że lista mówi **this rank only**. Gdy ktoś zostanie zdegradowany, rola Discord jest odbierana, chyba że na tej randze wybrałeś **Let them keep it**.',
+      note: {
+        tag: 'Brak ról na Discordzie?',
+        body: 'Role Discord są nadawane tylko wtedy, gdy synchronizacja ról jest włączona. Zobacz [Role i pseudonimy]({discordGuide}#roles).',
+      },
+    },
+    order: {
+      title: 'Kolejność twoich rang',
+      body: [
+        'Lista ma taką samą kolejność jak w grze. To ważne, bo wyższe rangi dostają to, co niższe. Kolejność trafia, gdy admin synchronizuje listę członków z RuneLite przez wtyczkę Anvil.',
+        'Wtyczka wysyła wszystkie rangi ustawione w grze, także te, których nikt nie ma. Jeśli jakiejś rangi brakuje albo jest w złym miejscu, zaktualizuj wtyczkę Anvil w RuneLite i zsynchronizuj listę członków ponownie. Do tego czasu otwórz rangę i użyj **Move up** i **Move down**.',
+        'Zmieniłeś nazwę rangi w grze? Zsynchronizuj listę, potem ustaw nową nazwę. Stara zostaje na liście tylko wtedy, gdy coś było na niej ustawione, żebyś widział, co miała.',
+      ],
+    },
+    rankups: {
+      title: 'Jak zdobyć rangę',
+      intro: 'Kliknij rangę. Prawa strona pokazuje, czego ktoś potrzebuje, żeby ją dostać.',
+      steps: [
+        'Naciśnij **+ Add something they need** i wybierz z listy: łączny poziom, zabicia bossów, czas w klanie, rozegrane eventy, punkty klanu i więcej. Wpisz liczbę.',
+        'Pod listą widzisz, ilu ludzi spełnia to dziś.',
+        'Potrzebny wybór, na przykład dowolne 2 z 3 rzeczy? Otwórz **More settings** pod wymaganiami.',
+        'Pod **To stay an Officer** wybierz **They have to keep something up**, jeśli rangę można stracić ponownie. Inaczej zostaje na zawsze.',
+        'Zapisz rangę. Ranga, która nic nie wymaga, pokazuje **Staff decide** i nikt przy niej nie jest wymieniony.',
+      ],
+      outro: 'Członkowie widzą na stronie głównej klanu, czego wymaga ich następna ranga i co zrobili dotychczas.',
+    },
+    review: {
+      title: 'Kto zdobył nową rangę',
+      intro: 'Raz w tygodniu Anvil sprawdza wszystkich i wynik pokazuje na górze **Ranks**. Przy każdej osobie decydujesz:',
+      rows: [
+        {
+          term: 'Spełnia wszystko',
+          body: 'naciśnij **Approve** albo **Not yet**.',
+        },
+        {
+          term: 'Sprawdzasz sam',
+          body: 'Anvil nie widzi tej części, więc sprawdź ją sam przed zatwierdzeniem.',
+        },
+        {
+          term: 'Nie podtrzymuje już rangi',
+          body: 'brakowało jej tego, czego ranga wymaga, przez tyle sprawdzeń, ile wybrałeś. Naciśnij **Drop them** albo **Keep them**.',
+        },
+        {
+          term: 'Blisko następnej rangi',
+          body: 'jeszcze nie, z tym, czego brakuje. Nic nie trzeba robić.',
+        },
+      ],
+      outro: 'Zatwierdzenie nie zmienia rangi w grze: awansuj tam osobę, a zniknie z listy po następnej synchronizacji. W dniu sprawdzenia kanał Discord dla staffu i **Look up one member** są pod listą, w **More settings**.',
+    },
+    points: {
+      title: 'Punkty klanu',
+      intro: 'Otwórz **Points** i włącz punkty klanu. Punkty pochodzą z:',
+      rows: [
+        {
+          term: 'Grania',
+          body: 'eventy klanowe, zwycięska drużyna, pola bingo, aktywne tygodnie i top 10 w Skill albo Boss of the Week. Naciśnij **Change**, aby ustawić własne liczby. 0 wyłącza daną pozycję.',
+        },
+        {
+          term: 'Członków',
+          body: '`/thanks` na Discordzie daje komuś punkty za pomoc. Każdy członek ma kilka tygodniowo.',
+        },
+        {
+          term: 'Staffu',
+          body: '**Give points**, zawsze z powodem. Członek widzi powód.',
+        },
+        {
+          term: 'Podziały',
+          body: 'nie dają punktów, ale ranga może ich wymagać. Osoba, która dostała drop, wskazuje, kto go współdzielił, a liczy się to, gdy ci ludzie potwierdzą.',
+        },
+      ],
+      outro: 'Rangi liczą punkty z ostatnich 90 dni, chyba że to zmienisz, dzięki czemu pokazują, kto jest aktywny teraz. Suma od początku nadal jest widoczna.',
+    },
+    faq: {
+      title: 'Częste pytania',
+      intro: 'O co klany pytają najczęściej:',
+      rows: [
+        {
+          term: 'Czy Anvil może zmieniać rangi w grze?',
+          body: 'Nie. Może to zrobić tylko osoba z uprawnieniami w twoim klanie w grze.',
+        },
+        {
+          term: 'Złe osoby dostają rolę',
+          body: 'otwórz rangę, która ją nadaje, i zerknij na **Given to**. Potem porównaj kolejność listy z grą. Jeśli się różni, poproś admina o synchronizację listy z RuneLite.',
+        },
+        {
+          term: 'Ktoś ma kilka postaci',
+          body: 'role idą za najwyższą rangą, jaką któraś z nich ma w twoim klanie.',
+        },
+        {
+          term: 'Czy ranga może uczynić kogoś właścicielem?',
+          body: 'Nie. Tylko właściciel może pozwolić randze automatycznie nadawać Admin, a nic nie nadaje Owner.',
+        },
+        {
+          term: 'Czy możemy mieć rangi, których nie ma w grze?',
+          body: 'Tak. Pod **More settings** naciśnij **Add Discord ranks**. Mają własną listę, a Anvil nadaje rolę Discord, gdy zatwierdzisz kogoś.',
+        },
+      ],
+    },
+  },
+
   staffRoles: {
     metaTitle: 'Role w sztabie: kto co może — Anvil',
     metaDescription:
@@ -3500,7 +3655,7 @@ const pl: PartialGuideDict = {
         'Jeśli ma też budować plansze, zaznacz **Can build bingo boards**.',
       ],
       outro:
-        'Jeszcze się nie zalogował? Znajdź jego postać w zakładce **Roster**, otwórz jej menu i wybierz **Set role**. Rola zapisze się przy postaci. Dostanie ją przy pierwszym logowaniu i połączeniu albo, jeśli czeka w Joining, gdy moderator go zatwierdzi. Możesz też pozwolić rangom z gry nadawać role na stronie. W **Ranks & points** → **Roles from in-game ranks** reguła w stylu „gdy ranga to Captain lub wyższa” może ustawić **Role on Anvil**, jako **Give it automatically** albo **Ask me first**. Role automatyczne wracają, gdy ranga spada albo osoba odchodzi; role nadane ręcznie nigdy się nie zmieniają, a żadna reguła nie czyni nikogo ownerem.',
+        'Jeszcze się nie zalogował? Znajdź jego postać w zakładce **Roster**, otwórz jej menu i wybierz **Set role**. Rola zapisze się przy postaci. Dostanie ją przy pierwszym logowaniu i połączeniu albo, jeśli czeka w Joining, gdy moderator go zatwierdzi. Możesz też pozwolić rangom z gry nadawać role na stronie. W **Ranks & points** → **Ranks** reguła w stylu „gdy ranga to Captain lub wyższa” może ustawić **Role on Anvil**, jako **Give it automatically** albo **Ask me first**. Role automatyczne wracają, gdy ranga spada albo osoba odchodzi; role nadane ręcznie nigdy się nie zmieniają, a żadna reguła nie czyni nikogo ownerem.',
       note: {
         tag: 'Odbieranie roli',
         body: 'Ustaw rolę z powrotem na **Member**. Zmiana czyjejś roli usuwa też wszystkie jego funkcje na planszach tego klanu (zobacz krok 5), więc dodaj je potem ponownie, jeśli ma je zachować.',
