@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { useModalA11y } from '@/hooks/useModalA11y';
 import type { PersonHit } from '@/lib/platformView';
@@ -8,17 +9,19 @@ import PersonPicker, { personName } from './PersonPicker';
 
 export default function MergePeopleDialog({
   initialSource,
+  initialTarget = null,
   viewerPlayerId,
   onClose,
   onMerged,
 }: {
   initialSource: PersonHit | null;
+  initialTarget?: PersonHit | null;
   viewerPlayerId: number | null;
   onClose: () => void;
-  onMerged: (message: string) => void;
+  onMerged: (message: string, keptId: number) => void;
 }) {
   const [source, setSource] = useState<PersonHit | null>(initialSource);
-  const [target, setTarget] = useState<PersonHit | null>(null);
+  const [target, setTarget] = useState<PersonHit | null>(initialTarget);
   const [busy, setBusy] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +62,7 @@ export default function MergePeopleDialog({
       const moved = body.moved as { accounts?: number; logins?: number } | undefined;
       onMerged(
         `Merged #${source.playerId} into #${target.playerId}: ${moved?.accounts ?? 0} character(s) and ${moved?.logins ?? 0} login(s) moved.`,
+        target.playerId,
       );
     } catch {
       setError('Merge failed. Check your connection and try again.');
@@ -67,7 +71,8 @@ export default function MergePeopleDialog({
     }
   }
 
-  return (
+  // On the body: the People list opens this from a sticky panel, which would keep it under the menu.
+  return createPortal(
     <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-6">
       <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} aria-hidden />
       <div
@@ -82,7 +87,7 @@ export default function MergePeopleDialog({
           <div>
             <h2 id="merge-people-title" className="text-xl font-bold text-foreground">Merge duplicate people</h2>
             <p className="mt-1 text-sm text-gray-400">
-              Search both sides by name, Discord id, or person id. The left row disappears; the right row survives.
+              Search both sides by name, Discord id, or person id. The person on the left disappears into the one on the right.
             </p>
           </div>
           <button
@@ -170,6 +175,7 @@ export default function MergePeopleDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -8,6 +8,14 @@ export const ACTION_WHAT: Record<string, string> = {
   platform_banned: 'Banned from the platform',
   platform_unbanned: 'Platform ban lifted',
   platform_role_changed: 'Platform role changed',
+  platform_guide_editor_changed: 'Library guide editing changed',
+  // A person's own page (/staff/people/<id>, lib/staffPeopleActions, lib/characterReports, lib/mergePeople).
+  platform_signed_out: 'Signed out everywhere',
+  platform_person_messaged: 'Messaged them',
+  platform_character_detached: 'Character taken off them',
+  platform_character_reassigned: 'Character moved to someone',
+  platform_people_merged: 'Two people merged',
+  renamed: 'Character renamed',
   platform_owner_appointed: 'Clan owner appointed',
   // Clan ownership transfer requests in their 3-day hold (/staff/ownership, lib/ownershipTransfers).
   platform_ownership_transfer_blocked: 'Ownership transfer blocked',
@@ -84,6 +92,12 @@ export function describeAction(a: Pick<PlatformAction, 'eventType' | 'before' | 
     case 'platform_banned':
     case 'platform_unbanned':
       return after?.reason ? `“${String(after.reason)}”` : null;
+    case 'platform_guide_editor_changed':
+      return after?.platformGuideEditor ? 'can edit the guide library' : 'can no longer edit the guide library';
+    case 'platform_people_merged':
+      return `${String(before?.displayName ?? `person #${String(before?.playerId ?? '?')}`)} into ${String(after?.displayName ?? `person #${String(after?.playerId ?? '?')}`)}`;
+    case 'renamed':
+      return `${String(before?.rsn ?? '?')} to ${String(after?.rsn ?? '?')}`;
     case 'platform_owner_appointed':
       return after?.to ? `to ${String(after.to)}` : null;
     case 'supporter_gift_granted': {

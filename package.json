@@ -131,6 +131,7 @@
     "test:authority": "npx tsx --test tests/clan-authority.test.ts",
     "test:platform": "npx tsx --test tests/platform-authority.test.ts",
     "test:staffclan": "npx tsx --test tests/clan-attention.test.ts tests/staff-access-rules.test.ts && npx tsx --test --test-concurrency=1 tests/staff-clan-people-db.test.ts",
+    "test:staffpeople": "npx tsx --test tests/duplicate-people.test.ts && npx tsx --test --test-concurrency=1 tests/staff-people-db.test.ts",
     "test:peopleview": "npx tsx --test tests/people-browse.test.ts",
     "test:billing": "npx tsx --test tests/billing-webhook.test.ts",
     "test:billing-trials": "npx tsx --test tests/plan-trial-rules.test.ts tests/supporter-gift-options.test.ts tests/billing-trials-db.test.ts",

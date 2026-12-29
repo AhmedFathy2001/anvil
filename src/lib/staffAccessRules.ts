@@ -81,16 +81,21 @@ export function normalRsn(s: string): string {
 
 /** Does a stored previous-names list (JSON array or comma/newline separated) hold this name? */
 export function pastNamesMatch(previous: string | null | undefined, query: string): string[] {
+  const q = normalRsn(query);
+  return q ? pastNames(previous).filter((n) => normalRsn(n).includes(q)) : [];
+}
+
+/** Every name in an accounts.previous_rsns value: a JSON list (of names or {rsn}), or an old plain list. */
+export function pastNames(previous: string | null | undefined): string[] {
   if (!previous) return [];
   let names: string[] = [];
   try {
     const parsed = JSON.parse(previous) as unknown;
-    if (Array.isArray(parsed)) names = parsed.map((n) => (typeof n === 'string' ? n : typeof n === 'object' && n && 'rsn' in n ? String((n as { rsn: unknown }).rsn) : '')).filter(Boolean);
+    if (Array.isArray(parsed)) names = parsed.map((n) => (typeof n === 'string' ? n : typeof n === 'object' && n && 'rsn' in n ? String((n as { rsn: unknown }).rsn) : ''));
   } catch {
     names = previous.split(/[,\n]/);
   }
-  const q = normalRsn(query);
-  return q ? names.map((n) => n.trim()).filter((n) => n && normalRsn(n).includes(q)) : [];
+  return names.map((n) => n.trim()).filter(Boolean);
 }
 
 // ── Roster filters ────────────────────────────────────────────────────────────────────────────
