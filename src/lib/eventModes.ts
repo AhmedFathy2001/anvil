@@ -1,4 +1,6 @@
 import { parseEventRules, type EventRules, type RevealPolicy } from '@/lib/eventRules';
+import { SNAKES_MAX_STEPS } from '@/lib/gameModes/rules';
+import { MAX_BOARD_TILES } from '@/lib/gridDims';
 
 // The event "base types" offered at create / change-type. Each is a (format, scoringMode)
 // pairing plus an optional rules preset (lib/eventRules — the reveal-policy third axis), with
@@ -75,7 +77,7 @@ export const EVENT_MODES: EventModeMeta[] = [
     sizeLabel: 'Number of tiles',
     sizeHelp: (n) => `${n} point-scored task${n !== 1 ? 's' : ''}`,
     min: 1,
-    max: 200,
+    max: MAX_BOARD_TILES,
     default: 20,
     square: false,
     chips: ['teams', 'points', 'all visible'],
@@ -114,7 +116,7 @@ export const EVENT_MODES: EventModeMeta[] = [
     sizeLabel: 'Number of tiles',
     sizeHelp: (n) => `${n} scheduled reveal${n !== 1 ? 's' : ''}`,
     min: 1,
-    max: 200,
+    max: MAX_BOARD_TILES,
     default: 12,
     square: false,
     chips: ['teams', 'points', 'timed reveal'],
@@ -134,7 +136,7 @@ export const EVENT_MODES: EventModeMeta[] = [
     sizeLabel: 'Number of tiles',
     sizeHelp: (n) => `${n} tile${n !== 1 ? 's' : ''} in the draw pool`,
     min: 2,
-    max: 200,
+    max: MAX_BOARD_TILES,
     default: 24,
     square: false,
     chips: ['teams', 'points', 'random draws'],
@@ -154,7 +156,7 @@ export const EVENT_MODES: EventModeMeta[] = [
     sizeLabel: 'Number of tiles',
     sizeHelp: (n) => `${n} bount${n !== 1 ? 'ies' : 'y'} in the rotation`,
     min: 2,
-    max: 200,
+    max: MAX_BOARD_TILES,
     default: 15,
     square: false,
     chips: ['teams', 'points', 'one at a time'],
@@ -231,7 +233,7 @@ export const EVENT_MODES: EventModeMeta[] = [
     sizeLabel: 'Tiles in the pool',
     sizeHelp: (n) => `${n} tile${n !== 1 ? 's' : ''}, a few opening each round`,
     min: 5,
-    max: 200,
+    max: MAX_BOARD_TILES,
     default: 30,
     square: false,
     chips: ['4+ teams', 'rounds', 'knockouts'],
@@ -250,7 +252,7 @@ export const EVENT_MODES: EventModeMeta[] = [
     sizeLabel: 'Steps on the road',
     sizeHelp: (n) => `${n} steps, one tile each`,
     min: 20,
-    max: 200,
+    max: SNAKES_MAX_STEPS,
     default: 60,
     square: false,
     chips: ['teams', 'dice', 'first to the end'],
@@ -271,7 +273,7 @@ export const EVENT_MODES: EventModeMeta[] = [
     sizeLabel: 'Number of tasks',
     sizeHelp: (n) => `${n} task${n !== 1 ? 's' : ''} in the pool`,
     min: 2,
-    max: 200,
+    max: MAX_BOARD_TILES,
     default: 30,
     square: false,
     chips: ['individual', 'points', 'rotating'],

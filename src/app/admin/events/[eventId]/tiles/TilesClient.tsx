@@ -34,6 +34,7 @@ import RevealRulesPanel from '../RevealRulesPanel';
 import { useRevealTarget } from '@/components/HashReveal';
 import AddTilesPanel from './AddTilesPanel';
 import { useHidden } from '@/lib/useHidden';
+import { modeKeyFor } from '@/lib/eventModes';
 import GenerateTiles, { type GeneratedSummary } from './generate/GenerateTiles';
 import BoardSetupStrip from './BoardSetupStrip';
 import EliminationRoundsPlan from './EliminationRoundsPlan';
@@ -590,6 +591,8 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   const canAddTiles = !eventStarted && (dynamicBoard || blankCount > 0);
   // Nothing written yet: the generator opens on the page itself, with the other ways in a line under it.
   const emptyBoard = canAddTiles && !editLocked && boardTiles(localTiles).length === blankCount;
+  // The board's type and size, for the parts that read them once.
+  const shapeKey = `${modeKeyFor(event.format, event.scoringMode, event.rules)}:${event.boardSize}x${event.boardCols ?? ''}`;
   const [moreWays, setMoreWays] = useState(false);
   // Put away, it stays mounted, so a board they were still picking is there when they open it again.
   const [generatorHidden, setGeneratorHidden] = useHidden(`anvil:generator-hidden:${event.id}`);
@@ -1506,6 +1509,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
 
         <div className="mb-4 space-y-3">
           <BoardSetupStrip
+            key={shapeKey}
             event={event}
             locked={eventStarted || !!event.forceEndedAt}
             tileCount={boardTiles(localTiles).length}
@@ -1528,6 +1532,8 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               {(!generatorHidden || generatorKept) && (
                 <div hidden={generatorHidden}>
                   <GenerateTiles
+                    // It reads the board once: a new type or size (the strip above) starts it over.
+                    key={shapeKey}
                     eventId={event.id}
                     noun={model.noun}
                     inline

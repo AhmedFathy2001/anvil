@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { clanAuditLog, clanRoster, clanStaff, players, users } from '@/db/schema';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { DiscordUser } from '@/lib/discord-oauth';
+import { discordDisplayName, storeDiscordIdentity } from '@/lib/discordNameSync';
 import { autoClaimAllowed, signUserToken } from '@/lib/auth';
 import { publicOrigin } from '@/lib/request-origin';
 import { originForHost, resolveClanByHost, resolveClanBySlug, sessionCookieDomain } from '@/lib/clanContext';
@@ -123,7 +124,7 @@ export async function completeDiscordLogin(
 ): Promise<NextResponse> {
   const { returnTo, returnHost, request, clearCookies = [] } = opts;
   const nowIso = new Date().toISOString();
-  const displayName = discordUser.globalName || discordUser.username;
+  const displayName = discordDisplayName(discordUser);
 
   // Which clan they are signing in TO. Login runs on the apex — one Discord app means one
   // registered callback — and hands back to the clan they came from, so that host is the clan whose
@@ -202,14 +203,11 @@ export async function completeDiscordLogin(
     // applied above. `email` may be null on a brokered login (broker doesn't request the email scope)
     // — don't overwrite a previously-captured email with null.
     const nextRole = role === 'admin' && user.role !== 'admin' ? 'admin' : user.role;
+    await storeDiscordIdentity(user.id, discordUser);
     await db
       .update(users)
       .set({
-        discordUsername: discordUser.username,
-        discordGlobalName: discordUser.globalName,
-        discordAvatar: discordUser.avatar,
         email: discordUser.email ?? user.email,
-        displayName: user.displayName || displayName,
         lastLoginAt: nowIso,
         role: nextRole,
       })

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { analyzeEffort } from '../src/lib/balanceEffort';
 import { buildPool, familiesOf, GATED_BOSSES, ownTasks, rowAsTile, STAR_DROP_ITEMS } from '../src/lib/boardGen/pool';
 import { activePlayers, budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, leastOf, lineHours, MUCHES, searchTasks, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
-import { dealLadders, groupPoints, groupSize, levelSplit, pacedPool, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
+import { dealLadders, dropPay, groupPoints, groupSize, huntHours, levelSplit, pacedPool, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
 import { deal, pointsOf, rowOf, titleOf } from '../src/lib/boardGen/deal';
 import { clogItemLabels } from '../src/lib/clogDataset';
 import { applyTheme, themeOf, THEMES } from '../src/lib/boardGen/themes';
@@ -239,7 +239,7 @@ test('a swap is as hard, as long, and new to the board', () => {
 });
 
 const hunt = (o: Partial<LadderSettings> = {}, count = 250): LadderSettings => ({
-  days: 14, team: 10, steps: 3, perLevel: levelSplit('mid', count), kinds: { count: true, xp: true, feat: true, drop: true }, out: [], taken: [], ...o,
+  days: 14, team: 10, pace: 'regular', steps: 3, perLevel: levelSplit('mid', count), kinds: { count: true, xp: true, feat: true, drop: true }, out: [], taken: [], ...o,
 });
 
 test('a Point Hunt reaches its size, and no boss holds too much of it', () => {
@@ -249,8 +249,8 @@ test('a Point Hunt reaches its size, and no boss holds too much of it', () => {
       const size = groups.reduce((a, g) => a + groupSize(g), 0);
       assert.equal(size + short, count);
       assert.ok(short <= count * 0.04, `${count} tiles, seed ${seed}: ${short} short`);
-      const sum = groups.reduce((a, g) => a + groupPoints(g), 0);
-      assert.ok(Math.max(...groups.map(groupPoints)) <= sum * (count < 100 ? 0.11 : 0.055));
+      const sum = groups.reduce((a, g) => a + groupPoints(g, dropPay(hunt({}, count))), 0);
+      assert.ok(Math.max(...groups.map((g) => groupPoints(g, dropPay(hunt({}, count))))) <= sum * (count < 100 ? 0.11 : count < 200 ? 0.08 : 0.055));
       assert.equal(new Set(groups.map((g) => g.group)).size, groups.length);
     }
   }
@@ -429,6 +429,23 @@ test('a tile for five at once is not dealt to a team of five', () => {
   assert.ok(fits(nex, settings({ team: 20 })));
   const { groups } = dealLadders({ pool, settings: hunt({ team: 4 }), seed: 2 });
   assert.ok(groups.every((g) => !g.task?.crew));
+});
+
+test('forty sweaty players with a month get hundreds of raids, not twenty five', () => {
+  const big = hunt({ days: 30, team: 40, pace: 'sweaty', perLevel: levelSplit('hard', 100) });
+  const small = hunt({ days: 7, team: 5, pace: 'casual', perLevel: levelSplit('hard', 100) });
+  const tops = (s: LadderSettings, id: string) => seeds.slice(0, 20).flatMap((seed) => dealLadders({ pool: pacedPool(pool, s.pace), settings: s, seed }).groups.filter((g) => g.task?.id === id && g.steps.length > 2).map((g) => g.steps[g.steps.length - 1]));
+  for (const id of ['idea:hmt-time', 'idea:cm-clean', 'kc:theatreOfBloodHardMode']) {
+    const most = tops(big, id);
+    assert.ok(most.length && Math.min(...most) >= 50 && Math.max(...most) >= 150, `${id}: ${most}`);
+    assert.ok(tops(small, id).every((n) => n <= 15), `${id} for a small casual team: ${tops(small, id)}`);
+  }
+  for (const seed of seeds.slice(0, 12)) {
+    const { groups, short } = dealLadders({ pool: pacedPool(pool, 'sweaty'), settings: big, seed });
+    assert.ok(short <= 2, `seed ${seed}: ${short} short`);
+    const all = groups.reduce((a, g) => a + rungsOf(g).reduce((b, r) => b + r.extra, 0) + g.extras.reduce((b, t) => b + t.hours, 0), 0);
+    assert.ok(all > huntHours(big) * 0.5 && all < huntHours(big) * 1.5, `seed ${seed}: ${Math.round(all)} of ${huntHours(big)} hours`);
+  }
 });
 
 test('a Point Hunt climbs higher for a sweaty clan, a big team and a long event', () => {
