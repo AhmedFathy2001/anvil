@@ -26,6 +26,7 @@ import { LAB_CLAN_SLUG, LAB_DUMMY_LOGIN } from '@/lib/labRules';
 import { clanSeat } from '@/lib/seatScope';
 import { clanBasePath } from '@/lib/clanScopedPaths';
 import { slugIn } from '@/lib/clanSlugLookup';
+import { escapeLike, normalRsn, pastNamesMatch } from '@/lib/staffAccessRules';
 
 // THE LAB IS NOT A CLAN. Staff test boards in a hidden clan (lib/lab) with dummy logins; counting
 // either here put "Anvil Tile Lab" under "No owner" and "Unverified" and inflated every total.
@@ -842,6 +843,13 @@ export interface PeopleBrowseRow {
   /** The newest plugin build any of their characters was seen on, and when any was last playing. */
   pluginVersion: string | null;
   lastSeenAt: string | null;
+  /** Their characters and the clans they are in now, by name, so a row says who it is without opening it. */
+  characters: string[];
+  clanNames: string[];
+  /** Past character names the search matched (empty when a current name did, or without a search). */
+  wasCalled: string[];
+  login: { userId: number; discordUsername: string | null; platformRole: string } | null;
+  bannedReason: string | null;
 }
 
 export interface PeopleBrowseFilters {
@@ -857,6 +865,10 @@ export interface PeopleBrowseFilters {
   multiClan?: boolean;
   /** 'any' = any Supporter tier in force, a tier's own id, or 'none'. */
   supporter?: string | null;
+  /** Only people first seen on or after this day, YYYY-MM-DD. */
+  createdSince?: string | null;
+  /** Only these people (the possible-duplicates view, lib/duplicatePeople). */
+  onlyIds?: number[] | null;
   sort?: PeopleSort;
 }
 
@@ -933,6 +945,8 @@ export async function browsePeople(
 ): Promise<{ rows: PeopleBrowseRow[]; total: number; page: number; pages: number }> {
   const q = filters.q?.trim().toLowerCase() ?? '';
   const like = `%${q}%`;
+  // A past name, underscores read as spaces.
+  const pastLike = `%${escapeLike(normalRsn(q)).replace(/ /g, '_')}%`;
   const idText = q.replace(/^#/, '');
   const possibleId = /^\d{1,10}$/.test(idText) ? Number(idText) : null;
   const personId = possibleId != null && Number.isSafeInteger(possibleId) && possibleId > 0 && possibleId <= 2_147_483_647
@@ -946,7 +960,8 @@ export async function browsePeople(
       ${personId ? sql`${players.id} = ${personId} or` : sql``}
       exists (
       select 1 from ${accounts} a where a.player_id = ${PLAYER_ID}
-        and (lower(a.rsn) like ${like} or lower(a.rsn_normalized) like ${like})
+        and (lower(a.rsn) like ${like} or lower(a.rsn_normalized) like ${like}
+          ${q.length >= 2 ? sql`or replace(lower(coalesce(a.previous_rsns, '')), ' ', '_') like ${pastLike}` : sql``})
     ) or exists (
       select 1 from ${users} u where u.player_id = ${PLAYER_ID}
         and (lower(u.display_name) like ${like} or lower(u.discord_username) like ${like} or u.discord_id = ${filters.q?.trim() ?? ''})
@@ -986,6 +1001,8 @@ export async function browsePeople(
             ? supporterInForce('sup_f', filters.supporter)
             : sql`true`
     }
+    and ${filters.createdSince ? sql`left(${players.createdAt}, 10) >= ${filters.createdSince}` : sql`true`}
+    and ${filters.onlyIds ? (filters.onlyIds.length ? inArray(players.id, filters.onlyIds) : sql`false`) : sql`true`}
     and ${filters.multiClan ? sql`(
       select count(distinct m3.clan_id) from ${clanMemberships} m3
         join ${accounts} a3 on a3.id = m3.account_id
@@ -1065,6 +1082,7 @@ export async function browsePeople(
          where pa.player_id = ${PLAYER_ID} order by ps.seen_at desc limit 1
       )`,
       lastSeenAt: lastSeen,
+      bannedReason: players.bannedReason,
     })
     .from(players)
     .where(where)
@@ -1072,11 +1090,34 @@ export async function browsePeople(
     .limit(pageSize)
     .offset((safePage - 1) * pageSize);
 
+  // Names for the page's rows, in one read each. The export takes thousands of rows and only counts.
+  const ids = pageSize <= PEOPLE_PAGE_SIZE ? rows.map((r) => r.playerId) : [];
+  const [chars, seats, logins] = ids.length
+    ? await Promise.all([
+        db.select({ playerId: accounts.playerId, rsn: accounts.rsn, previousRsns: accounts.previousRsns }).from(accounts).where(inArray(accounts.playerId, ids)).orderBy(desc(accounts.isPrimary), asc(accounts.rsn)),
+        db
+          .selectDistinct({ playerId: accounts.playerId, name: hosts.name })
+          .from(clanMemberships)
+          .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
+          .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
+          .where(and(inArray(accounts.playerId, ids), isNull(clanMemberships.leftAt), ne(clanMemberships.kind, 'event'), notGoalsEvent(clanMemberships.clanId)))
+          .orderBy(asc(hosts.name)),
+        db.select({ playerId: users.playerId, userId: users.id, discordUsername: users.discordUsername, platformRole: users.platformRole }).from(users).where(inArray(users.playerId, ids)).orderBy(asc(users.id)),
+      ])
+    : [[], [], []];
+
   return {
     rows: rows.map((r) => {
       const [tier, recurrence, endsAt] = (r.supporter ?? '').split('|');
+      const mine = chars.filter((c) => c.playerId === r.playerId);
+      const login = logins.find((l) => l.playerId === r.playerId);
+      const nq = normalRsn(q);
       return {
         ...r,
+        characters: mine.map((c) => c.rsn),
+        clanNames: seats.filter((x) => x.playerId === r.playerId).map((x) => x.name),
+        wasCalled: nq.length >= 2 && !mine.some((c) => normalRsn(c.rsn).includes(nq)) ? [...new Set(mine.flatMap((c) => pastNamesMatch(c.previousRsns, q)))] : [],
+        login: login ? { userId: login.userId, discordUsername: login.discordUsername, platformRole: login.platformRole ?? 'none' } : null,
         accounts: Number(r.accounts),
         clans: Number(r.clans),
         banned: !!r.banned,
