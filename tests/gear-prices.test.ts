@@ -114,6 +114,22 @@ test('two raids that ended on the same time are not added together', () => {
   assert.equal(solos.out.length, 0);
 });
 
+test('a team gear cap is never passed by a report that left the others out', () => {
+  const cap = (rows: RunRow[], raid = true) => buildRuns('fastest', null, 50e6, rows, gp, raid);
+  // The party wasn't seen on one report: it joins the raid it belongs to.
+  const mixed = cap([row(1, 11, 40e6), row(2, 12, 40e6, { facts: { party: null } }), row(3, 13, 40e6)]);
+  assert.equal(mixed.runs.length, 0);
+  assert.match(mixed.out[0].why, /120m, over the 50m/);
+  // Reports that disagree are held to the largest party.
+  const odd = cap([row(1, 11, 20e6, {}, 2), row(2, 12, 20e6, {}, 3)]);
+  assert.equal(odd.runs.length, 0);
+  assert.match(odd.out[0].why, /1 of the team didn't report/);
+  // Nobody's plugin saw it: unknown in a raid. A boss outside an instance has no party to see.
+  const unseen = [row(1, 11, 20e6, { facts: {} })];
+  assert.match(cap(unseen).out[0].why, /party size wasn't seen/);
+  assert.equal(cap(unseen, false).runs.length, 1);
+});
+
 const solo: TileConditions = { v: 1, raids: [{ raid: 'cox', modes: ['cm'], party: { op: 'eq', n: 1 } }] };
 const trio: TileConditions = { v: 1, raids: [{ raid: 'cox', modes: ['cm'], party: { op: 'eq', n: 3 } }] };
 const any: TileConditions = { v: 1, raids: [{ raid: 'cox', modes: ['cm'] }] };

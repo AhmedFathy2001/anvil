@@ -14,7 +14,7 @@ import { type CompeteMeasure, type CompeteRun, type CompeteStanding, type Compet
 import { formatGp } from '@/lib/itemPrices';
 import { buildRuns, type RunOut, type RunRef } from '@/lib/competeRuns';
 import { type ScoreRule, normalizeScoreRule, parseRunFacts, scoreSentence } from '@/lib/competeScore';
-import { parseConditions } from '@/lib/tileConditions';
+import { isRunId, parseConditions } from '@/lib/tileConditions';
 import { parseEventRules } from '@/lib/eventRules';
 import { type PlacePrize, ordinal, parsePlacePrize, prizeAwards, prizeTotal, settledPlaces } from '@/lib/challengePrizes';
 import { getTilePool, detachTileAwards, findAwardForCompletion, paidTilePlaces, recordUnfundedAward, releaseTilePool, reserveAward, setTilePool } from '@/lib/coffer';
@@ -110,7 +110,8 @@ async function competeRuns(eventId: number, windows?: ReadonlyMap<number, Compet
       return { tileId: t.id, measure: t.compete, unit, solo, rule: null, runs: capped, out: [] };
     }
     const rule = t.compete === 'score' ? normalizeScoreRule(parseJson(t.scoring)) : null;
-    const teamCap = parseConditions(t.conditions)?.gear?.maxTeamGp ?? null;
+    const conditions = parseConditions(t.conditions);
+    const teamCap = conditions?.gear?.maxTeamGp ?? null;
     const built = buildRuns(
       t.compete,
       rule,
@@ -118,6 +119,7 @@ async function competeRuns(eventId: number, windows?: ReadonlyMap<number, Compet
       mine
         .map((r) => ({ id: r.id, teamId: r.teamId, playerId: r.creditPlayerId ?? r.playerId, amount: r.amount, durationSeconds: r.durationSeconds, gearValue: r.gearValue, facts: parseRunFacts(r.runFacts), at: ms(r.createdAt) })),
       formatGp,
+      t.tileType === 'raid' && !!conditions?.raids?.some((p) => !isRunId(p.raid)),
     );
     return { tileId: t.id, measure: t.compete, unit, solo, rule, ...built };
   })];
