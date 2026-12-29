@@ -37,6 +37,8 @@ export interface PoolTask {
   /** One of a family on a board: Jad challenges, or an awakened boss and the set of four. */
   family: string;
   level: ContentLevel;
+  /** Points for being good enough, on top of the time (lib/contentLevels skillPoints). */
+  skill?: number;
   /** Average player-hours for one (count), for 1,000 XP (xp), or for the whole thing. */
   hours: number;
   /** The same in a sweaty clan: good gear, few deaths, no dawdling. */

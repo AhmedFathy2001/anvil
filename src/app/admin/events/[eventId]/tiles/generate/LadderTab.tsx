@@ -260,7 +260,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
           </div>
           <p className="text-xs text-text-muted">{total > data.room ? `The board has room for ${data.room} more.` : 'Nothing is saved until you add them. After that they are ordinary tiles you can edit.'}</p>
         </div>
-        <aside className="space-y-6">
+        <aside className="space-y-6 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:self-start lg:overflow-y-auto">
           {panel && <section className="hidden rounded-xl border border-gold/40 bg-brown-dark p-4 lg:block">{panel}</section>}
           <HuntFacts groups={groups} total={total} points={points} days={settings.days} team={settings.team} pace={state.pace} pay={pay} />
         </aside>

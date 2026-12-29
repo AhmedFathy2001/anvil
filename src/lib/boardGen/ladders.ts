@@ -97,7 +97,24 @@ export function ladderTop(s: Crowd & Pick<LadderSettings, 'steps' | 'perLevel'>,
 const DROP_PAY_HOURS = 20;
 /** Hours a drop is paid for at most. Past this it is luck, not work, but a big drop keeps up with the longer ladders. */
 export const dropPay = (s: Parameters<typeof ladderTop>[0]) => Math.max(DROP_PAY_HOURS, ladderTop(s, 4) / 2);
-const DROPS_PER_GROUP = [2, 5];
+const DROPS_PER_GROUP = [1, 2, 5];
+/** The share of the team's time one drop may be expected to take. */
+const DROP_REACH = 0.1;
+
+/** On show in a house, not what anyone goes there for. */
+const TROPHY = /^jar of|^(kq|kbd|hydra|alchemical hydra|vorkath's|abyssal) heads?$/i;
+
+/** Each boss's big drops first: the Scythe before the hilt, the Venator shard before the icon. */
+function bestFirst(drops: readonly PoolTask[]): PoolTask[] {
+  const chase = (t: PoolTask) => t.style !== 'pet' && !TROPHY.test(t.label);
+  const best = new Map<string, number>();
+  for (const t of drops) if (chase(t)) best.set(t.group, Math.max(best.get(t.group) ?? 0, t.hours));
+  const top = (t: PoolTask) => chase(t) && t.hours >= best.get(t.group)! * 0.6;
+  // Of two as rare as each other, the one people name: the Staff of the dead, not the Steam battlestaff.
+  const named = new Set(drops.filter((t) => top(t) && t.star).map((t) => t.group));
+  const big = (t: PoolTask) => top(t) && (t.star || !named.has(t.group));
+  return [...drops.filter(big), ...drops.filter((t) => !big(t) && chase(t)), ...drops.filter((t) => !chase(t))];
+}
 
 export interface Rung extends DealtTile {
   /** Hours this step adds over the one before. */
@@ -111,11 +128,13 @@ export function rungsOf(g: LadderGroup): Rung[] {
   return g.steps.map((n, i) => {
     const t = deal(task, n);
     const extra = i ? t.hours - g.steps[i - 1] * task.hours : t.hours;
-    return { ...t, extra, points: levelPoints(extra, task.level, i === 0) };
+    return { ...t, extra, points: levelPoints(extra, task.level, i === 0, task.skill) };
   });
 }
 
-export const extraPoints = (t: PoolTask, pay: number) => levelPoints(Math.min(t.hours, pay), t.level);
+/** Past `pay` a drop's points climb slowly, so a Scythe is still worth more than the hilt beside it. */
+const paidHours = (hours: number, pay: number) => (hours <= pay ? hours : pay * (1 + 0.25 * Math.log2(hours / pay)));
+export const extraPoints = (t: PoolTask, pay: number) => levelPoints(paidHours(t.hours, pay), t.level, true, t.skill);
 export const groupPoints = (g: LadderGroup, pay: number) => rungsOf(g).reduce((a, r) => a + r.points, 0) + g.extras.reduce((a, t) => a + extraPoints(t, pay), 0);
 export const groupSize = (g: LadderGroup) => g.steps.length + g.extras.length;
 export const groupLevel = (g: LadderGroup): ContentLevel => g.task?.level ?? (Math.max(...g.extras.map((e) => e.level)) as ContentLevel);
@@ -174,8 +193,9 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     const at = pool.filter((t) => t.level === level && allowed(t));
     const goals = shuffled(at.filter((t) => t.kind !== 'drop' && !byGroup.has(t.group)), rand);
     // A big hunt has room for a real long shot at the top levels. A small one doesn't.
-    const reach = topHours(s.days, s.team) * (level > 3 && total >= 100 ? 9 : 1.6);
-    const drops = shuffled(at.filter((t) => t.kind === 'drop' && t.hours <= reach), rand);
+    // A team with thousands of hours to spend can go for a Scythe.
+    const reach = Math.max(topHours(s.days, s.team) * (level > 3 && total >= 100 ? 9 : 1.8), huntHours(s) * DROP_REACH);
+    const drops = bestFirst(shuffled(at.filter((t) => t.kind === 'drop' && t.hours <= reach), rand));
     const dropCount = Math.min(drops.length, Math.round(need * 0.3));
 
     let room = need - dropCount;

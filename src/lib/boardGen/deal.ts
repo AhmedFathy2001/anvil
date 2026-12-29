@@ -69,7 +69,7 @@ export function titleOf({ task, n }: Pick<DealtTile, 'task' | 'n'>): string {
 }
 
 /** A clan's own task keeps the points the clan gave it. */
-export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || levelPoints(t.task.hours * t.n, t.task.level);
+export const pointsOf = (t: DealtTile) => (t.task.kind === 'own' && t.task.row.points) || levelPoints(t.task.hours * t.n, t.task.level, true, t.task.skill);
 
 /** The row the tile importer stores. `points` only on a board that scores them. */
 export function rowOf(t: DealtTile, points: number | null): TileCsvRow {
