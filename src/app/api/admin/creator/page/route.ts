@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { auditSpacePage, spacePageGuard } from '@/lib/spacePage/guard';
 import { setBio, setFeatured, setSchedule, spacePageForAdmin } from '@/lib/spacePage/store';
 import { POLICY_NOTE } from '@/lib/spacePage/rules';
@@ -17,7 +17,7 @@ export async function GET() {
   const g = await spacePageGuard();
   if ('error' in g) return g.error;
   // clan-scope: this space's own row.
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, g.clan.id), columns: { logoUrl: true, bannerUrl: true, bannerPosition: true, name: true } });
+  const row = await db.query.hosts.findFirst({ where: eq(hosts.id, g.clan.id), columns: { logoUrl: true, bannerUrl: true, bannerPosition: true, name: true } });
   return NextResponse.json({
     ...(await spacePageForAdmin(g.clan.id)),
     name: row?.name ?? g.clan.name,
@@ -45,7 +45,7 @@ export async function PATCH(request: Request) {
     if (pos !== null && (typeof pos !== 'number' || !Number.isFinite(pos) || pos < 0 || pos > 100)) {
       return NextResponse.json({ error: 'bannerPosition must be a number from 0 to 100, or null' }, { status: 400 });
     }
-    await db.update(clans).set({ bannerPosition: pos == null ? null : Math.round(pos) }).where(eq(clans.id, g.clan.id));
+    await db.update(hosts).set({ bannerPosition: pos == null ? null : Math.round(pos) }).where(eq(hosts.id, g.clan.id));
     changed.push('bannerPosition');
   }
   if ('schedule' in body) {

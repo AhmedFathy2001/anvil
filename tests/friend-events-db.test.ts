@@ -84,7 +84,7 @@ async function signUp(eventId: number, seatId: number) {
 }
 
 async function hostRow(id: number) {
-  return (await db.query.clans.findFirst({ where: eq(s.clans.id, id) }))!;
+  return (await db.query.hosts.findFirst({ where: eq(s.hosts.id, id) }))!;
 }
 
 before(async () => {
@@ -121,8 +121,8 @@ test('a Supporter gets a hidden host on first use; a non-Supporter is refused', 
   assert.equal(row.kind, 'friends');
   assert.equal(row.visibility, 'members');
   assert.equal(row.platformHidden, true);
-  assert.equal(row.inGameName, null);
-  assert.equal(row.friendsOwnerUserId, sup.userId);
+  assert.equal(await db.query.clans.findFirst({ where: eq(s.clans.id, row.id) }), undefined, 'a friends host is not a clan');
+  assert.equal((await db.query.friendsHosts.findFirst({ where: eq(s.friendsHosts.hostId, row.id) }))?.ownerUserId, sup.userId);
   const staff = await db.query.clanStaff.findFirst({ where: and(eq(s.clanStaff.clanId, r.host.id), eq(s.clanStaff.userId, sup.userId)) });
   assert.equal(staff?.role, 'owner');
 
@@ -289,7 +289,7 @@ test('independent of creator plans: a creator who is a Patron gets 50 on friends
   const space = await C.createCreatorSpace({ slug: 'fe-both', name: 'Fe Both', ownerUserId: both.userId });
   assert.ok(space.ok, JSON.stringify(space));
   if (!space.ok) return;
-  await db.update(s.clans).set({ plan: 'creator_bronze' }).where(eq(s.clans.id, space.clanId)); // 150 per event, one at a time
+  await db.update(s.hosts).set({ plan: 'creator_bronze' }).where(eq(s.hosts.id, space.clanId)); // 150 per event, one at a time
   const spaceRow = await hostRow(space.clanId);
   const [creatorEv] = await db
     .insert(s.events)
@@ -341,8 +341,8 @@ test('never listed: not in the events directory, the clan listing, or anybody’
   assert.equal(listed.some((e) => e.eventId === ev.id), false, 'not in /events');
 
   const clansListed = await db
-    .select({ id: s.clans.id })
-    .from(s.clans)
+    .select({ id: s.hosts.id })
+    .from(s.hosts)
     .leftJoin(s.settings, L.showcaseJoinOn())
     .where(L.listedClanWhere());
   assert.equal(clansListed.some((c) => c.id === host.id), false, 'not in /clans');

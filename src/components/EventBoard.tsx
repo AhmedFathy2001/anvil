@@ -84,6 +84,7 @@ interface EventBoardProps {
   raceLens?: number | null;
   /** False: the track card without its fold-out tile list (Manage has the list as a view of its own). */
   raceList?: boolean;
+  raceEnded?: boolean;
 }
 
 /**
@@ -103,6 +104,7 @@ export default function EventBoard({
   raceLens,
   onTileIntent,
   raceList,
+  raceEnded,
   ...rest
 }: EventBoardProps) {
   const { completions, activeTeamId, dropProgress, statProgress, matchedTileIds } = rest;
@@ -161,7 +163,7 @@ export default function EventBoard({
   const boardRest = { ...rest, matchedTileIds: combinedMatched };
 
   const board = isTileRaceFormat(format) ? (
-    <TileRaceBoard tiles={iconedTiles} {...boardRest} onTileIntent={onTileIntent} raceLayout={raceLayout} raceFit={raceFit} raceLens={raceLens} raceList={raceList} />
+    <TileRaceBoard tiles={iconedTiles} {...boardRest} onTileIntent={onTileIntent} raceLayout={raceLayout} raceFit={raceFit} raceLens={raceLens} raceList={raceList} raceEnded={raceEnded} />
   ) : pointsMode ? (
     // Point Hunt (points scoring) renders as a task-list accordion, not a square grid —
     // so it isn't bound to a perfect-square tile count. The status map lets it sort

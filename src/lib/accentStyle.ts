@@ -10,7 +10,7 @@
 
 import type { CSSProperties } from 'react';
 
-import { accentTokens } from '@/lib/artPalette';
+import { accentTokens, mix } from '@/lib/artPalette';
 
 /** Anvil's own gold: what a space that never picked a colour looks like, exactly as before. */
 export const DEFAULT_ACCENT = '#e0aa1e';
@@ -24,4 +24,19 @@ export function accentStyle(hex: string | null | undefined): CSSProperties {
     '--sa-soft': t.soft,
     '--sa-deep': t.deep,
   } as CSSProperties;
+}
+
+/**
+ * A clan's own pages in the clan's colour: everything there that is Anvil gold (links, headings'
+ * bars, the leader's number, borders) takes the colour instead, in the shade that reads as text.
+ * Solid buttons keep the colour exactly as picked, with the ink that reads on it (globals.css,
+ * `.clan-tint`). Nothing at all for a clan that never picked one.
+ */
+export function clanTint(hex: string | null | undefined): { className?: string; style?: CSSProperties } {
+  if (!hex) return {};
+  const t = accentTokens(hex);
+  return {
+    className: 'clan-tint',
+    style: { ...accentStyle(hex), '--gold': t.text, '--gold-light': mix(t.text, '#ffffff', 0.25), '--gold-dark': t.accent } as CSSProperties,
+  };
 }

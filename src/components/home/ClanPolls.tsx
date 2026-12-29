@@ -1,17 +1,19 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
-import Select from '@/components/Select';
+import Input from '@/components/Input';
 import { usePollWhileVisible } from '@/hooks/usePollWhileVisible';
 import { clanFetch } from '@/lib/clanFetch';
-import { pressVote } from '@/lib/clanPolls';
+import { POLL_MOVED_EVENT, pressVote, randomFrom } from '@/lib/clanPolls';
 
 interface PollOptionView {
   id: string;
   label: string;
+  detail: string | null;
   icon: string | null;
+  art: string[];
   votes: number;
 }
 interface PollView {
@@ -25,14 +27,16 @@ interface PollView {
   mine: string[];
   onDiscord: boolean;
   oneVote: boolean;
+  runs: string;
   result: { chosen?: string[]; made?: number[]; tied?: string[] };
 }
 interface PickRound {
   pollId: number;
   competition: string | null;
   pickBy: string | null;
+  choosing: string;
   maxPicks: number;
-  pool: { type: string; metric: string; label: string }[];
+  pool: { type: string; metric: string; label: string; icon: string | null }[];
   mine: { type: string; metric: string }[];
 }
 interface Data {
@@ -64,7 +68,13 @@ export default function ClanPolls({ initial, openOnly = false, className = 'mb-4
     const res = await clanFetch('/api/polls').catch(() => null);
     if (res?.ok) setData((await res.json()) as Data);
   }, []);
-  // Votes pressed in Discord show here while the page is open.
+  // A vote made anywhere, or a poll opening or closing, shows at once over the bell's socket.
+  useEffect(() => {
+    const moved = () => void load();
+    window.addEventListener(POLL_MOVED_EVENT, moved);
+    return () => window.removeEventListener(POLL_MOVED_EVENT, moved);
+  }, [load]);
+  // Signed out, or with the socket down, votes still catch up while the page is open.
   usePollWhileVisible(load, data.polls.some((p) => p.status === 'open' && p.oneVote), 20_000);
 
   const open = data.polls.filter((p) => p.status === 'open');
@@ -108,10 +118,26 @@ function DecidedLine({ poll }: { poll: PollView }) {
   );
 }
 
+/** What an option counts, in a small square: one boss, or up to four of a bundle in a grid. */
+function OptionArt({ option }: { option: PollOptionView }) {
+  const pics = option.art.length ? option.art.slice(0, 4) : option.icon ? [option.icon] : [];
+  return (
+    <span aria-hidden className={`grid h-14 w-14 shrink-0 place-items-center gap-0.5 rounded-lg bg-white/[0.06] p-1 ${pics.length > 1 ? 'grid-cols-2' : ''}`}>
+      {pics.map((src) => (
+        // eslint-disable-next-line @next/next/no-img-element -- cached game art
+        <img key={src} src={src} alt="" loading="lazy" className={`object-contain ${pics.length > 1 ? 'h-[22px] w-[22px]' : option.art.length ? 'h-12 w-12' : 'h-9 w-9'}`} style={option.art.length ? undefined : { imageRendering: 'pixelated' }} />
+      ))}
+    </span>
+  );
+}
+
 function PollCard({ poll, canVote, onVoted }: { poll: PollView; canVote: boolean; onVoted: (p: PollView) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const top = Math.max(1, ...poll.options.map((o) => o.votes));
+  const top = Math.max(0, ...poll.options.map((o) => o.votes));
+  // One option alone in front says so. The order stays put, so nothing moves under a press.
+  const ahead = poll.options.filter((o) => o.votes === top);
+  const lead = top > 0 && ahead.length === 1 ? ahead[0].id : null;
 
   async function vote(id: string) {
     if (!canVote || busy) return;
@@ -126,23 +152,35 @@ function PollCard({ poll, canVote, onVoted }: { poll: PollView; canVote: boolean
 
   const how = !canVote
     ? `Sign in as a clan member to vote here${poll.onDiscord ? ', or vote in Discord' : ''}.`
-    : poll.onDiscord
-      ? poll.oneVote
-        ? 'Also in Discord. Your latest vote counts, wherever you made it.'
-        : 'Also in Discord. If you vote in both, your vote here is the one that counts.'
-      : null;
+    : [
+        poll.multi ? 'Pick as many as you like' : 'Press a card to vote',
+        poll.onDiscord ? (poll.oneVote ? ', here or in Discord. Your latest vote counts.' : '. If you vote in Discord too, your vote here is the one that counts.') : '. Press yours again to take it back.',
+      ].join('');
+  // More than this and the rest sit behind a press, so a long poll doesn't push the page away.
+  const FIRST = 8;
+  const [all, setAll] = useState(false);
+  const shown = all ? poll.options : poll.options.filter((o, i) => i < FIRST || o.id === lead || poll.mine.includes(o.id));
   return (
     <div className="rounded-xl border border-gold/40 bg-card-bg p-4 sm:p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="text-lg font-bold">{poll.question}</h2>
-        <p className="text-sm text-text-muted">
-          {poll.voters > 0 ? `${poll.voters} voted, ` : 'No votes yet, '}
-          <span suppressHydrationWarning>{timeLeft(poll.closesAt)}</span>
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0 flex-1 basis-72">
+          <h2 className="display text-xl font-semibold leading-tight sm:text-2xl">{poll.question}</h2>
+          <p className="mt-1 text-sm text-text-muted">
+            The winner runs for {poll.runs}. {how}
+          </p>
+        </div>
+        <p className="text-sm sm:text-right">
+          <b className="block font-semibold text-gold-light first-letter:uppercase" suppressHydrationWarning>
+            {timeLeft(poll.closesAt)}
+          </b>
+          <span className="text-text-muted">{poll.voters > 0 ? `${poll.voters} voted` : 'No votes yet'}</span>
         </p>
       </div>
-      <ul className="mt-3 grid gap-2 sm:grid-cols-[repeat(auto-fit,minmax(170px,1fr))]">
-        {poll.options.map((o) => {
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {shown.map((o) => {
           const mine = poll.mine.includes(o.id);
+          const isLead = o.id === lead;
+          const tag = mine ? (isLead ? 'Your vote, in the lead' : 'Your vote') : isLead ? 'In the lead' : null;
           return (
             <li key={o.id}>
               <button
@@ -150,38 +188,58 @@ function PollCard({ poll, canVote, onVoted }: { poll: PollView; canVote: boolean
                 onClick={() => vote(o.id)}
                 disabled={!canVote || busy}
                 aria-pressed={mine}
-                className={`relative block h-full min-h-12 w-full overflow-hidden rounded-lg border px-3 py-2.5 text-left text-sm transition-colors ${mine ? 'border-gold' : 'border-card-border'} ${canVote ? 'hover:border-gold/60' : 'cursor-default'}`}
+                title={o.detail ? `${o.label}: ${o.detail}` : undefined}
+                className={`flex h-full w-full items-center gap-3 rounded-lg border p-2 pr-3 text-left transition-colors ${mine ? 'border-gold bg-gold/10' : 'border-card-border bg-brown-dark'} ${canVote ? 'hover:border-gold/70' : 'cursor-default'}`}
               >
-                <span aria-hidden className={`absolute inset-y-0 left-0 ${mine ? 'bg-gold/20' : 'bg-white/[0.07]'}`} style={{ width: `${Math.round((o.votes / top) * 100)}%` }} />
-                <span className="relative flex items-center gap-2.5">
-                  {o.icon && (
-                    // eslint-disable-next-line @next/next/no-img-element -- cached game art
-                    <img src={o.icon} alt="" className="h-6 w-6 shrink-0 object-contain" />
-                  )}
-                  <span className="min-w-0 flex-1 font-semibold">
-                    {o.label}
-                    {mine && <span className="block text-[13px] font-normal text-gold">Your vote</span>}
+                <OptionArt option={o} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="min-w-0 break-words text-[15px] font-semibold leading-snug">{o.label}</span>
+                    <span className={`shrink-0 text-[15px] font-semibold tabular-nums ${isLead ? 'text-gold-light' : 'text-text-muted'}`}>
+                      {o.votes}
+                      <span className="sr-only"> {o.votes === 1 ? 'vote' : 'votes'}</span>
+                    </span>
                   </span>
-                  <span className="tabular-nums text-text-muted">{o.votes}</span>
+                  {tag && <span className="block text-[13px] font-semibold leading-snug text-gold-light">{tag}</span>}
+                  {o.detail && <span className="line-clamp-3 text-[13px] leading-snug text-text-muted">{o.detail}</span>}
+                  <span aria-hidden className="mt-1.5 block h-1 overflow-hidden rounded-full bg-white/[0.08]">
+                    <span className={`block h-full rounded-full ${isLead || mine ? 'bg-gold' : 'bg-gold/45'}`} style={{ width: `${top > 0 ? Math.round((o.votes / top) * 100) : 0}%` }} />
+                  </span>
                 </span>
               </button>
             </li>
           );
         })}
       </ul>
-      {(how || poll.multi) && <p className="mt-2.5 text-[13px] text-text-muted">{[poll.multi ? 'Pick as many as you like.' : null, how].filter(Boolean).join(' ')}</p>}
-      {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+      {shown.length < poll.options.length && (
+        <button type="button" onClick={() => setAll(true)} className="mt-2 min-h-11 text-sm text-gold hover:text-gold-light">
+          Show all {poll.options.length} options
+        </button>
+      )}
+      {error && <p role="alert" className="mt-2 text-sm text-red-400">{error}</p>}
     </div>
   );
 }
 
 function PickCard({ round, onDone }: { round: PickRound; onDone: () => void }) {
   const [picks, setPicks] = useState(round.mine);
+  const [find, setFind] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const key = (p: { type: string; metric: string }) => `${p.type}:${p.metric}`;
+  const has = (p: { type: string; metric: string }) => picks.some((x) => key(x) === key(p));
+  const full = picks.length >= round.maxPicks;
+  const q = find.trim().toLowerCase();
+  const shown = q ? round.pool.filter((o) => o.label.toLowerCase().includes(q)) : round.pool;
   const label = (p: { type: string; metric: string }) => round.pool.find((o) => key(o) === key(p))?.label ?? p.metric;
-  const left = round.pool.filter((o) => !picks.some((p) => key(p) === key(o)));
+
+  function toggle(o: { type: string; metric: string }) {
+    setMsg(null);
+    if (has(o)) setPicks(picks.filter((x) => key(x) !== key(o)));
+    // With one pick to make, choosing another swaps it.
+    else if (round.maxPicks === 1) setPicks([{ type: o.type, metric: o.metric }]);
+    else if (!full) setPicks([...picks, { type: o.type, metric: o.metric }]);
+  }
 
   async function save() {
     setBusy(true);
@@ -197,52 +255,56 @@ function PickCard({ round, onDone }: { round: PickRound; onDone: () => void }) {
 
   return (
     <div className="rounded-xl border border-gold/40 bg-card-bg p-5">
-      <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-gold">
-        <span className="h-1.5 w-1.5 rounded-full bg-gold" />
-        Winner’s pick
-      </span>
-      <h3 className="mt-1.5 text-lg font-extrabold">You won{round.competition ? ` ${round.competition}` : ''}. Pick what’s next.</h3>
-      <p className="mt-0.5 text-[12.5px] text-text-muted">
-        Choose up to {round.maxPicks}. One pick becomes the next competition; more go to a clan vote.
+      <p className="text-sm font-semibold text-gold">Winner’s pick</p>
+      <h3 className="mt-0.5 text-lg font-extrabold">You won{round.competition ? ` ${round.competition}` : ''}. Pick what’s next.</h3>
+      <p className="mt-0.5 text-[13px] text-text-muted">
+        Choose {round.choosing}: {round.maxPicks === 1 ? 'one' : `up to ${round.maxPicks}. One pick becomes the next competition; more go to a clan vote`}.
         {round.pickBy && ` ${timeLeft(round.pickBy).replace('closes', 'Picking ends')}.`}
       </p>
-      <div className="mt-4 flex flex-wrap gap-2">
+      {round.pool.length > 12 && <Input className="mt-3" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find one" aria-label="Find something to pick" />}
+      <ul className="mt-3 grid max-h-80 grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2 overflow-y-auto p-0.5">
+        {shown.map((o) => (
+          <li key={key(o)}>
+            <button
+              type="button"
+              onClick={() => toggle(o)}
+              aria-pressed={has(o)}
+              disabled={full && round.maxPicks > 1 && !has(o)}
+              className={`flex min-h-12 w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-sm transition-colors disabled:opacity-60 ${has(o) ? 'border-gold bg-gold/15 font-semibold text-gold' : 'border-card-border hover:border-gold/50'}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- our own cached sprite */}
+              {o.icon ? <img src={o.icon} alt="" loading="lazy" className="h-7 w-7 shrink-0 object-contain" style={{ imageRendering: 'pixelated' }} /> : <span aria-hidden className="h-7 w-7 shrink-0" />}
+              <span className="min-w-0 break-words">{o.label}</span>
+            </button>
+          </li>
+        ))}
+        {shown.length === 0 && <li className="col-span-full text-sm text-text-muted">Nothing by that name on the list.</li>}
+      </ul>
+      <div className="mt-3 flex min-h-11 flex-wrap items-center gap-2 text-sm" aria-live="polite">
+        {picks.length === 0 && <span className="text-text-muted">Nothing picked yet.</span>}
         {picks.map((p) => (
-          <button
-            key={key(p)}
-            type="button"
-            onClick={() => setPicks(picks.filter((x) => key(x) !== key(p)))}
-            className="rounded-full border border-gold/50 bg-gold/10 px-3 py-1 text-sm text-gold hover:bg-gold/20"
-            aria-label={`Remove ${label(p)}`}
-          >
-            {label(p)} ✕
+          <button key={key(p)} type="button" onClick={() => toggle(p)} aria-label={`Remove ${label(p)}`} className="min-h-11 rounded-lg border border-gold bg-gold/15 px-3 font-semibold text-gold hover:bg-gold/25">
+            {label(p)} <span aria-hidden>✕</span>
           </button>
         ))}
-        {picks.length === 0 && <span className="text-sm text-text-muted">Nothing picked yet.</span>}
+        {full && round.maxPicks > 1 && <span className="text-text-muted">That’s all {round.maxPicks}. Remove one to change it.</span>}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {picks.length < round.maxPicks && (
-          <Select
-            className="w-64"
-            value=""
-            placeholder="Add one…"
-            ariaLabel="Add a pick"
-            options={left.map((o) => ({ value: key(o), label: o.label }))}
-            onChange={(v) => {
-              const o = round.pool.find((x) => key(x) === v);
-              if (o) setPicks([...picks, { type: o.type, metric: o.metric }]);
-            }}
-          />
-        )}
+        <button type="button" onClick={save} disabled={busy || picks.length === 0} className="min-h-11 rounded-lg bg-gold px-4 text-sm font-semibold text-brown-dark disabled:opacity-50">
+          {busy ? 'Saving…' : picks.length > 1 ? 'Those are my picks' : 'That’s my pick'}
+        </button>
         <button
           type="button"
-          onClick={save}
-          disabled={busy || picks.length === 0}
-          className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-brown-dark disabled:opacity-50"
+          onClick={() => {
+            setMsg(null);
+            setFind('');
+            setPicks(randomFrom(round.pool, round.maxPicks).map((o) => ({ type: o.type, metric: o.metric })));
+          }}
+          className="min-h-11 rounded-lg border border-card-border px-4 text-sm font-semibold hover:border-gold/50"
         >
-          {busy ? 'Saving…' : 'Save my picks'}
+          Surprise us
         </button>
-        {msg && <span className="text-xs text-text-muted">{msg}</span>}
+        {msg && <span role="status" className="text-xs text-text-muted">{msg}</span>}
       </div>
     </div>
   );

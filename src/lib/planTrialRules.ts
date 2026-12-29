@@ -2,7 +2,7 @@
 // tests/plan-trial-rules.test.ts).
 //
 // A plan trial lends a clan or creator space a paid tier until a date, with no card and no Gumroad
-// membership behind it. It is an owner_trials row of kind 'plan'; `clans.plan` is NEVER written, so
+// membership behind it. It is an owner_trials row of kind 'plan'; `hosts.plan` is NEVER written, so
 // what the row pays for and what it is lent stay two separate facts. The tier in force is the higher
 // of the two, decided at read time: when the date passes the trial simply stops counting.
 //

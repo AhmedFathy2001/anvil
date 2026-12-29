@@ -487,7 +487,7 @@ test('switch off: the public pages and guides name no Anvil Reel and link to no 
   await stored('false');
   const { apexDomain } = await import('../src/lib/clanContext.ts');
   const apex = { host: apexDomain() || 'anvilosrs.com' };
-  const [clan] = await db.insert(s.clans).values({ slug: 'recoff', name: 'Rec Off' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'recoff', name: 'Rec Off' }).returning();
   const render = async (userId: number | undefined, make: () => Promise<unknown> | unknown, slug?: string) =>
     callRoute(
       async () => {

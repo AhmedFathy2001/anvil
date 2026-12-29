@@ -23,7 +23,7 @@ import { blockedPeople, type BlockedPerson } from '@/lib/h2hBlocked';
 import { and, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, accountStatSnapshots, clanMemberships, clans, h2hChallenges, h2hPrefs, users } from '@/db/schema';
+import { accounts, accountStatSnapshots, clanMemberships, hosts, h2hChallenges, h2hPrefs, users } from '@/db/schema';
 import { sendChallengesWebhook, sendPersonalWebhook } from '@/lib/discord';
 import { personalWebhookTargets } from '@/lib/emissionRouting';
 import { normalizeRsn } from '@/lib/auth';
@@ -1077,10 +1077,10 @@ async function announceResult(r: Row): Promise<void> {
 async function postToClans(r: Pick<Row, 'id' | 'kind' | 'label' | 'durationMin' | 'rule' | 'challengerAccountId' | 'opponentAccountId'>, phase: 'start' | 'result', sentence?: string): Promise<void> {
   // clan-scope: global -- the clans are found from these two characters' own member seats.
   const seats = await db
-    .select({ accountId: clanMemberships.accountId, clanId: clans.id, clanName: clans.name })
+    .select({ accountId: clanMemberships.accountId, clanId: hosts.id, clanName: hosts.name })
     .from(clanMemberships)
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
-    .where(and(inArray(clanMemberships.accountId, [r.challengerAccountId, r.opponentAccountId]), eq(clanMemberships.kind, 'member'), isNull(clanMemberships.leftAt), eq(clans.platformHidden, false)));
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
+    .where(and(inArray(clanMemberships.accountId, [r.challengerAccountId, r.opponentAccountId]), eq(clanMemberships.kind, 'member'), isNull(clanMemberships.leftAt), eq(hosts.platformHidden, false)));
   if (!seats.length) return;
   const names = await rsnsOf([r.challengerAccountId, r.opponentAccountId]);
   const clansOf = (accountId: number) => seats.filter((s) => s.accountId === accountId);

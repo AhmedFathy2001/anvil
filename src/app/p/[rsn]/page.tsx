@@ -8,6 +8,9 @@ import { verifyUser } from '@/lib/auth';
 import { profileLinkState } from '@/lib/profileLink';
 import { configuredOrigin } from '@/lib/request-origin';
 import { getAccountProfile } from '@/lib/memberProfile';
+import OutsideProfile, { OutsideBusy } from '@/components/character/OutsideProfile';
+import { outsideName } from '@/lib/outsideYearRules';
+import { outsideCard } from '@/lib/outsideCard';
 import CharacterProfile from '@/components/character/CharacterProfile';
 import LiveStreams from '@/components/live/LiveStreams';
 import ReportButton from '@/components/ReportButton';
@@ -34,7 +37,8 @@ export const dynamic = 'force-dynamic';
  * a clan to be third in), competition history, and the persona card. And nothing from Discord — this
  * page is public, and a character's owner is named only when they published the link themselves.
  *
- * A platform-banned owner's character is a 404, indistinguishable from one that does not exist.
+ * A name Anvil doesn't show (never seen, on a roster only, or a platform-banned owner's) gets the same
+ * page for all three: what the public hiscores say (OutsideProfile), or a 404 when they say nothing.
  */
 
 /**
@@ -51,7 +55,8 @@ export const dynamic = 'force-dynamic';
 export async function generateMetadata({ params }: { params: Promise<{ rsn: string }> }): Promise<Metadata> {
   const session = await verifyUser();
   const c = await apexCharacter(decodeURIComponent((await params).rsn), session?.playerId ?? null);
-  if (!c) return { title: 'Not found — Anvil' };
+  // Any name makes one of these, so search engines are kept out.
+  if (!c) return { title: `${outsideName(decodeURIComponent((await params).rsn)) ?? 'Not found'} — Anvil`, robots: { index: false, follow: false } };
 
   const profile = await getAccountProfile(c.accountId);
   const bits: string[] = [];
@@ -99,7 +104,12 @@ export default async function CharacterPage({
 
   const session = await verifyUser();
   const character = await apexCharacter(decodeURIComponent((await params).rsn), session?.playerId ?? null);
-  if (!character) notFound();
+  if (!character) {
+    const name = outsideName(decodeURIComponent((await params).rsn));
+    const found = name ? await outsideCard(name, await headers()) : null;
+    if (!name || !found || found.kind === 'unranked') notFound();
+    return found.kind === 'card' ? <OutsideProfile card={found.card} season={wrappedSeason()} /> : <OutsideBusy rsn={name} />;
+  }
 
   const profile = await getAccountProfile(character.accountId);
   if (!profile) notFound();

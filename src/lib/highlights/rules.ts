@@ -24,7 +24,7 @@ export type ChannelOwner = 'host' | 'player';
 export const EVENT_BEATS: ReadonlySet<HighlightBeat> = new Set(['start', 'board', 'won']);
 
 export interface HostChannels {
-  /** "Auto-clip big moments on my stream" (clans.highlights_auto_clip). */
+  /** "Auto-clip big moments on my stream" (hosts.highlights_auto_clip). */
   autoClip: boolean;
   twitch: { broadcasterId: string; login: string; ownerPlayerId: number | null; broken: boolean } | null;
   youtube: { channelId: string; title: string; ownerPlayerId: number | null; broken: boolean } | null;

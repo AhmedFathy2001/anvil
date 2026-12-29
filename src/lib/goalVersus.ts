@@ -6,12 +6,12 @@
 import { and, count, desc, eq, inArray, isNull, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clans, eventParticipants, events, teams } from '@/db/schema';
+import { accounts, eventParticipants, events, teams, goalsHosts } from '@/db/schema';
 import { seatEventPlayer } from '@/lib/eventPlayers';
 import { newInviteToken } from '@/lib/friendEvents';
 import { copyTiles } from '@/lib/practice';
 import { goalBoard, goalBoardsOf, goalsHostOf } from '@/lib/goalBoards';
-import { GOALS_KIND, MAX_GOAL_BOARDS } from '@/lib/goalBoardRules';
+import { MAX_GOAL_BOARDS } from '@/lib/goalBoardRules';
 
 const SIDE_COLORS = ['#d4a017', '#60a5fa'] as const;
 
@@ -125,8 +125,8 @@ export async function versusBoardsJoined(accountIds: number[]): Promise<{ id: nu
     .select({ id: events.id, name: events.name, endDate: events.endDate, forceEndedAt: events.forceEndedAt, accountId: eventParticipants.accountId })
     .from(eventParticipants)
     .innerJoin(events, eq(events.id, eventParticipants.eventId))
-    .innerJoin(clans, eq(clans.id, events.clanId))
-    .where(and(inArray(eventParticipants.accountId, accountIds), eq(clans.kind, GOALS_KIND), ne(clans.goalsAccountId, eventParticipants.accountId)))
+    .innerJoin(goalsHosts, eq(goalsHosts.hostId, events.clanId))
+    .where(and(inArray(eventParticipants.accountId, accountIds), ne(goalsHosts.accountId, eventParticipants.accountId)))
     .orderBy(desc(events.id))
     .then((rows) => rows.filter((r): r is typeof r & { accountId: number } => r.accountId != null));
 }

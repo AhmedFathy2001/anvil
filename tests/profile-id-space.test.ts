@@ -44,7 +44,7 @@ before(async () => {
   pool = p;
   P = await import('../src/lib/memberProfile.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'idspace', name: 'Id Space' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'idspace', name: 'Id Space' }).returning();
   clanId = clan.id;
 
   const people = await db

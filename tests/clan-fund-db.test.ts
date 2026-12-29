@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts, hostRow, setHost } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('clan-fund');
 
@@ -28,7 +29,7 @@ const DAY = 86_400_000;
 const told: number[] = [];
 
 const ev = (fields: Record<string, string>) => gumroad.parseWebhook(new URLSearchParams({ product_permalink: 'clan-fund', recurrence: 'yearly', ...fields }).toString());
-const clan = async () => (await db.select().from(s.clans).where(eq(s.clans.id, clanId)))[0];
+const clan = async () => hostRow(clanId);
 
 before(async () => {
   await resetDatabase(DB);
@@ -41,7 +42,7 @@ before(async () => {
     told.push(userId);
     return true;
   };
-  clanId = (await db.insert(s.clans).values({ slug: 'fundclan', name: 'Fund Clan', gumroadRef: 'fundref' }).returning())[0].id;
+  clanId = (await addHosts({ slug: 'fundclan', name: 'Fund Clan', gumroadRef: 'fundref' }))[0].id;
   const [p1] = await db.insert(s.players).values({ displayName: 'Owner' }).returning();
   owner = (await db.insert(s.users).values({ displayName: 'Owner', playerId: p1.id, supporterRef: 'ref-owner' }).returning())[0].id;
   const [p2] = await db.insert(s.players).values({ displayName: 'Member' }).returning();
@@ -82,7 +83,7 @@ test('the owner starts a fund for one plan; a chip-in below the goal changes not
 });
 
 test('while a fund runs, a plan membership sale is not applied (exclusive)', async () => {
-  const [c] = await db.select().from(s.clans).where(eq(s.clans.id, clanId));
+  const c = await hostRow(clanId);
   const plan = gumroad.parseWebhook(new URLSearchParams({ sale_id: 'p1', subscription_id: 'psub', price: '699', recurrence: 'monthly', 'url_params[ref]': 'fundref' }).toString());
   const r = await sale.applyClanSale(c, plan);
   assert.match(r.note ?? '', /clan fund/);
@@ -110,17 +111,17 @@ test('a cancel keeps counting until its year runs out', async () => {
 });
 
 test('an old membership ending never takes the fund\'s plan; a membership\'s own plan is never shielded', async () => {
-  await db.update(s.clans).set({ gumroadSubscriptionId: 'old-sub' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ gumroadSubscriptionId: 'old-sub' }).where(eq(s.hosts.id, clanId));
   let c = await clan();
   await lapse.endMembership(c);
   assert.equal((await clan()).plan, 'silver', 'the fund still pays');
   // A plan a membership (or staff) set is not the fund's, even if the flag were left on.
-  await db.update(s.clans).set({ plan: 'gold' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ plan: 'gold' }).where(eq(s.hosts.id, clanId));
   c = await clan();
   await lapse.endMembership(c);
   assert.equal((await clan()).plan, 'free');
   // The next recompute puts the fund's own plan back while it is funded.
-  await db.update(s.clans).set({ fundFunded: true }).where(eq(s.clans.id, clanId));
+  await setHost(clanId, { fundFunded: true });
   await fund.recomputeFund(clanId);
   assert.equal((await clan()).plan, 'silver');
 });
@@ -154,7 +155,7 @@ test('any sale already applied to a chip-in never applies again, not only the la
 });
 
 test('a fund never starts over a membership that pays for the plan', async () => {
-  const other = (await db.insert(s.clans).values({ slug: 'subbed', name: 'Subbed', plan: 'silver', gumroadSubscriptionId: 'live-sub' }).returning())[0].id;
+  const other = (await db.insert(s.hosts).values({ slug: 'subbed', name: 'Subbed', plan: 'silver', gumroadSubscriptionId: 'live-sub' }).returning())[0].id;
   const r = await fund.setFundPlan(other, owner, 'silver');
   assert.equal(r.ok, false);
 });

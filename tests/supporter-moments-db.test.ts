@@ -35,7 +35,7 @@ async function member(clanId: number, name: string, opts: { announce?: boolean }
 
 test('a gift posts once in the clan both share, under the buyer, naming the recipient', async () => {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'moments-clan', name: 'Moments Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'moments-clan', name: 'Moments Clan' }).returning();
   const buyer = await member(clan.id, 'Gift Buyer');
   const friend = await member(clan.id, 'Gift Friend');
   const { announceGift } = await import('../src/lib/supporterMoments.ts');
@@ -56,7 +56,7 @@ test('a gift posts once in the clan both share, under the buyer, naming the reci
 
 test('tenure steps post when fresh, never as a backlog, and respect "announce me"', async () => {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'tenure-clan', name: 'Tenure Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'tenure-clan', name: 'Tenure Clan' }).returning();
   const fresh = await member(clan.id, 'Fresh Master');
   const old = await member(clan.id, 'Old Master');
   const quiet = await member(clan.id, 'Quiet Master', { announce: false });

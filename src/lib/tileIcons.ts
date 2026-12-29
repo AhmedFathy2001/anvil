@@ -117,6 +117,9 @@ export function bossItemFor(name: string | null | undefined): number | null {
  */
 export function bossImageUrl(name: string | null | undefined): string | null {
   if (!name) return null;
+  // Its own picture first: Calvar'ion shares a log page with Vet'ion, not a face.
+  const own = BOSS_IMAGES[name.trim().toLowerCase()];
+  if (own != null) return own;
   const key = bossKey(name);
   if (BOSS_IMAGES[key] != null) return BOSS_IMAGES[key];
   const base = key.split(':')[0].trim();
@@ -124,6 +127,24 @@ export function bossImageUrl(name: string | null | undefined): string | null {
   if (BOSS_IMAGES[aliasedBase] != null) return BOSS_IMAGES[aliasedBase];
   const item = bossItemFor(name);
   return item != null ? itemIconUrl(item) : null;
+}
+
+/** A raid's picture is its logo; the boss at the end of it is who stands there. */
+const RAID_HEROES: Record<string, string> = {
+  chambersOfXeric: 'Great_Olm.png',
+  chambersOfXericChallengeMode: 'Great_Olm.png',
+  theatreOfBlood: 'Verzik_Vitur_(final_form).png',
+  theatreOfBloodHardMode: 'Verzik_Vitur_(final_form).png',
+  tombsOfAmascut: "Tumeken's_Warden.png",
+  tombsOfAmascutExpertMode: "Tumeken's_Warden.png",
+};
+
+/** The boss itself at full size, for a big picture. Null when all there is is a screenshot or a drop. */
+export function bossHeroForStatKey(key: string): string | null {
+  if (RAID_HEROES[key]) return wikiImageUrl(RAID_HEROES[key]);
+  if (key === 'wintertodt') return null;
+  const thumb = /^\/img\/wiki\/thumb\/([^/]+)\//.exec(bossImageForStatKey(key) ?? '');
+  return thumb ? `/img/wiki/${thumb[1]}` : null;
 }
 
 /** As {@link bossImageUrl}, but from a hiscores boss KEY ("zulrah", "kreeArra"). */
@@ -223,6 +244,7 @@ export function skillIconUrl(skill: string | null | undefined, scale = 1): strin
   if (!skill) return null;
   const key = skill.trim().toLowerCase();
   if (key === 'overall') return wikiImageUrl('Stats_icon.png', scale);
+  if (key === 'combat') return wikiImageUrl('Combat_icon.png', scale);
   if (!(SKILLS as readonly string[]).includes(key)) return null;
   const file = key.charAt(0).toUpperCase() + key.slice(1);
   return wikiImageUrl(`${file}_icon.png`, scale);
@@ -362,6 +384,40 @@ export function deriveTileIcon(tile: IconableTile): string | null {
     return bossIconForStatKey(firstKey);
   }
   return null;
+}
+
+/** What a tile wears in the game client, which has every item, skill and boss picture itself. */
+export type TileGameArt = { item: number } | { skill: string } | { boss: string };
+
+/** As {@link deriveTileIcon}, for the plugin panel. Null where the client has nothing to match. */
+export function tileGameArt(tile: IconableTile): TileGameArt | null {
+  const item = firstItemId(tile.trackedItemIds, tile.itemRequirements);
+  if (item != null) return { item };
+  const type = (tile.tileType ?? 'standard').toLowerCase();
+  if (type === 'timed' || type === 'deathless') {
+    const notable = notableItemFor(tile.timedActivity);
+    return notable != null ? { item: notable } : null;
+  }
+  if (type === 'raid') {
+    const first = parseConditions(tile.conditions)?.raids?.[0]?.raid;
+    if (first === 'doom') return { boss: 'Doom of Mokhaiotl' };
+    const notable = notableItemFor(RAID_OPTIONS.find((r) => r.id === first)?.modes.find((m) => m.id === 'normal')?.name);
+    return notable != null ? { item: notable } : null;
+  }
+  if (type === 'value' || type === 'valuetotal') return { item: COINS_ITEM_ID };
+  if (type === 'kill') {
+    try {
+      const npcs: unknown = tile.targetNpcs ? JSON.parse(tile.targetNpcs) : null;
+      return Array.isArray(npcs) && typeof npcs[0] === 'string' ? { boss: npcs[0].replace(/ \(awakened\)$/, '') } : null;
+    } catch {
+      return null;
+    }
+  }
+  if (type === 'lap') return { skill: 'agility' };
+  if (type === 'clog') return { item: 22711 };
+  if (!tile.trackedStat) return null;
+  const key = tile.trackedStat.split(',')[0].trim().replace(/^level:/, '');
+  return (tile.statType ?? 'skill') === 'skill' ? { skill: key } : { boss: key };
 }
 
 /**

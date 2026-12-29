@@ -41,7 +41,7 @@ async function listen(fn: () => Promise<void>): Promise<Notice[]> {
 
 test('a run of deaths: one row in the opened lists, live rows replace the top of each list', async () => {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'runs', name: 'Runs' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'runs', name: 'Runs' }).returning();
   const [ev] = await db.insert(s.events).values({ clanId: clan.id, name: 'B', startDate: '2020-01-01 00:00:00', endDate: '2099-01-01 00:00:00', boardSize: 3 }).returning();
   const [team] = await db.insert(s.teams).values({ eventId: ev.id, name: 'Ruby', color: '#cf4a3e' }).returning();
   const [pl] = await db.insert(s.players).values({ displayName: 'Dren' }).returning();
@@ -132,7 +132,7 @@ test('a run of deaths: one row in the opened lists, live rows replace the top of
 
 test('a board hiding its standings collapses only inside the team’s own list', async () => {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'hid', name: 'Hid' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'hid', name: 'Hid' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'H', startDate: '2020-01-01 00:00:00', endDate: '2099-01-01 00:00:00', boardSize: 3, rules: JSON.stringify({ standings: { visibility: 'at-end' } }) } as never)

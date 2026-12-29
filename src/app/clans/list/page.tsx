@@ -1,11 +1,11 @@
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
-import { and, asc, eq, notInArray } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 
 import ClanLink from '@/components/ClanLink';
 import { db } from '@/db';
-import { clanStaff, clans } from '@/db/schema';
+import { clanStaff, hosts, clans } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { apexDomain, isApexHost } from '@/lib/clanContext';
 import { clanBasePath } from '@/lib/clanScopedPaths';
@@ -34,11 +34,12 @@ export default async function ListClanPage() {
   // Clans they already run: those are listed by turning recruiting on, not by making a second one.
   // clan-scope: global -- the caller's own admin seats, on the apex.
   const mine = await db
-    .select({ id: clans.id, slug: clans.slug, name: clans.name, kind: clans.kind, recruiting: clans.recruiting })
-    .from(clans)
-    .innerJoin(clanStaff, eq(clanStaff.clanId, clans.id))
-    .where(and(eq(clanStaff.userId, session.userId), eq(clanStaff.role, 'owner'), eq(clans.status, 'active'), notInArray(clans.kind, ['creator', 'friends', 'goals'])))
-    .orderBy(asc(clans.name));
+    .select({ id: hosts.id, slug: hosts.slug, name: hosts.name, kind: hosts.kind, recruiting: clans.recruiting })
+    .from(hosts)
+    .innerJoin(clans, eq(clans.id, hosts.id))
+    .innerJoin(clanStaff, eq(clanStaff.clanId, hosts.id))
+    .where(and(eq(clanStaff.userId, session.userId), eq(clanStaff.role, 'owner'), eq(hosts.status, 'active')))
+    .orderBy(asc(hosts.name));
 
   return (
     <div className="mx-auto max-w-xl px-4 py-10">

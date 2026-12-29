@@ -4,7 +4,7 @@ import { requireOwnerApi } from '@/lib/ownerAccess';
 import { TrialError, grantTrial, listTrials } from '@/lib/ownerTrials';
 
 // Owner only. GET the pipeline; POST { kind: 'supporter'|'boost'|'plan', userId|clanId, tier, days, note? }.
-// 'plan' lends a clan or creator space a plan tier (lib/planTrials): no card, no Gumroad, clans.plan untouched.
+// 'plan' lends a clan or creator space a plan tier (lib/planTrials): no card, no Gumroad, hosts.plan untouched.
 export const dynamic = 'force-dynamic';
 
 export async function GET() {

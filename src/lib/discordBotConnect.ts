@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { db } from '@/db';
-import { clans, clanStaff, users } from '@/db/schema';
+import { hosts, clanStaff, users } from '@/db/schema';
 import { atLeast } from '@/lib/clanRoles';
 import { discordUserCanManageGuild } from '@/lib/discord-permissions';
 import type { DiscordTokenSet } from '@/lib/discord-oauth';
@@ -30,7 +30,7 @@ export async function finishBotConnect(input: {
 }): Promise<BotConnectResult> {
   const clanId = Number(input.clanIdCookie);
   if (!Number.isInteger(clanId) || clanId <= 0) return { ok: false, clanSlug: null, error: 'connect-expired' };
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { id: true, slug: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { id: true, slug: true } });
   if (!clan) return { ok: false, clanSlug: null, error: 'connect-expired' };
   const fail = (error: string): BotConnectResult => ({ ok: false, clanSlug: clan.slug, error });
 

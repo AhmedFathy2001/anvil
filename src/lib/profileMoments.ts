@@ -6,6 +6,7 @@
 
 import { isEventFeedWorthy } from '@/lib/moments';
 import { stampMs } from '@/lib/feedRuns';
+import { isLootKeySource } from '@/lib/lootHauls';
 
 export interface TidyRow {
   id: number;
@@ -31,7 +32,8 @@ const sameItem = (a: TidyRow, b: TidyRow) =>
   (a.itemId != null && a.itemId === b.itemId) || (!!a.itemName && a.itemName.toLowerCase() === (b.itemName ?? '').toLowerCase());
 /** The fuller of two rows about one drop: a source and a kill count beat a bare log line. */
 const weight = (r: TidyRow) => (r.kc != null && r.kc > 0 ? 4 : 0) + (r.source ? 2 : 0) + (r.kind === 'clog' ? 0 : 1);
-const isChest = (r: TidyRow) => !!r.source && /chest/i.test(r.source) && (r.kind === 'unique' || r.kind === 'loot');
+const isKey = (r: TidyRow) => isLootKeySource(r.source) && (r.kind === 'unique' || r.kind === 'loot');
+const isChest = (r: TidyRow) => !isKey(r) && !!r.source && /chest/i.test(r.source) && (r.kind === 'unique' || r.kind === 'loot');
 
 function joinNames(names: string[]): string {
   return names.length <= 2 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
@@ -41,17 +43,22 @@ function joinNames(names: string[]): string {
  * `rows` newest first, as the store returns them. Returns the same order with:
  *  - common stacks that are neither a log slot nor worth a line dropped (lib/moments isEventFeedWorthy);
  *  - one row per drop, where the same item was filed twice within two minutes (the fuller row is kept);
- *  - the items of one chest opening on one row, named together.
+ *  - the items of one chest opening on one row, named together. A loot key's stay apart: the page shows
+ *    them as the pile they were (lib/lootHauls), so only an exact copy of a row is dropped.
  */
 export function tidyProfileMoments<T extends TidyRow>(rows: readonly T[]): T[] {
   const merged: T[] = [];
   /** Rows that met their own collection-log line: a new slot, worth its line whatever it sells for. */
   const newSlot = new Set<number>();
   for (const row of rows) {
+    if (isKey(row)) {
+      if (!merged.some((k) => isKey(k) && k.occurredAt === row.occurredAt && sameItem(k, row))) merged.push(row);
+      continue;
+    }
     if (!isEventFeedWorthy(row)) continue;
     if (isDrop(row.kind)) {
       const at = stampMs(row.occurredAt);
-      const i = merged.findIndex((k) => isDrop(k.kind) && sameItem(k, row) && Math.abs(stampMs(k.occurredAt) - at) <= SAME_DROP_MS);
+      const i = merged.findIndex((k) => isDrop(k.kind) && !isKey(k) && sameItem(k, row) && Math.abs(stampMs(k.occurredAt) - at) <= SAME_DROP_MS);
       if (i >= 0) {
         const slot = row.kind === 'clog' || merged[i].kind === 'clog' || newSlot.has(merged[i].id);
         if (weight(row) > weight(merged[i])) merged[i] = row;
@@ -63,7 +70,10 @@ export function tidyProfileMoments<T extends TidyRow>(rows: readonly T[]): T[] {
   }
   // Ordinary loot off a boss that happens to have a log slot (scale stacks, the tenth teleport scroll):
   // kept by the store for luck and tiles, a filler here. A million's worth still gets its line.
-  const kept = merged.filter((r) => r.kind !== 'loot' || newSlot.has(r.id) || (r.valueGp ?? 0) >= FILLER_BELOW_GP);
+  // A key is judged by everything that came out of it.
+  const keyWorth = (r: TidyRow) =>
+    merged.reduce((n, k) => n + (isKey(k) && Math.abs(stampMs(k.occurredAt) - stampMs(r.occurredAt)) <= SAME_CHEST_MS ? k.valueGp ?? 0 : 0), 0);
+  const kept = merged.filter((r) => (isKey(r) ? keyWorth(r) >= FILLER_BELOW_GP : r.kind !== 'loot') || newSlot.has(r.id) || (r.valueGp ?? 0) >= FILLER_BELOW_GP);
   const out: T[] = [];
   for (const row of kept) {
     const prev = out[out.length - 1];

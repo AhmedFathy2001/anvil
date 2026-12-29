@@ -54,15 +54,19 @@ export default function AskToJoinDrawer({
   );
 }
 
-function AskBody({
+/** The form itself. `returnTo`: it is on a page of its own (app/clans/join), with no drawer around it. */
+export function AskBody({
   clan,
   onClose,
   onChange,
+  returnTo,
 }: {
-  clan: AskClan;
-  onClose: () => void;
+  clan: Pick<AskClan, 'slug' | 'name'> & Partial<AskClan>;
+  onClose?: () => void;
   onChange: (slug: string, ask: AskState) => void;
+  returnTo?: string;
 }) {
+  const back = returnTo ?? `/clans?ask=${clan.slug}`;
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pick, setPick] = useState<number | null>(null);
@@ -122,24 +126,24 @@ function AskBody({
   const missing = answers.some((a) => !a.trim());
 
   return (
-      <div className="flex flex-col gap-4 overflow-y-auto px-5 py-4" data-testid="ask-drawer">
+      <div className={`flex flex-col gap-4 ${returnTo ? '' : 'overflow-y-auto px-5 py-4'}`} data-testid="ask-drawer">
         {/* Who you are asking, as the clan shows itself: its banner and its logo. */}
-        <div className="relative h-20 shrink-0 overflow-hidden rounded-xl border border-card-border bg-background">
+        {!returnTo && <div className="relative h-20 shrink-0 overflow-hidden rounded-xl border border-card-border bg-background">
           {clan.bannerUrl ? (
             <MotionImg src={clan.bannerUrl} className="h-full w-full object-cover" style={{ objectPosition: `50% ${clan.bannerPosition ?? 50}%` }} still={!clan.animatedBanner} />
           ) : null}
           <div aria-hidden className="absolute inset-0 bg-[linear-gradient(90deg,#141010e6_0%,#14101066_70%,transparent_100%)]" />
           <div className="absolute inset-0 flex items-center gap-3 px-3">
-            <ClanCrest name={clan.name} logoUrl={clan.logoUrl} size={48} rounded="rounded-xl" className="shrink-0 text-base" />
+            <ClanCrest name={clan.name} logoUrl={clan.logoUrl ?? null} size={48} rounded="rounded-xl" className="shrink-0 text-base" />
             <span className="min-w-0 truncate text-[15px] font-semibold">{clan.name}</span>
           </div>
-        </div>
+        </div>}
         <p className="text-[13px] leading-relaxed text-text-muted">Staff see your character as Anvil knows it. Nothing to screenshot.</p>
         {error && <p className="text-[13px] text-accent-red">{error}</p>}
         {!data && !error && <p className="text-[13px] text-text-muted">Loading…</p>}
 
         {data && !data.signedIn && (
-          <ClanLink href={`/login?return=${encodeURIComponent(`/clans?ask=${clan.slug}`)}`} className="self-start rounded-lg bg-gold px-4 py-2 text-[13px] font-semibold text-brown-dark hover:bg-gold-light">
+          <ClanLink href={`/login?return=${encodeURIComponent(back)}`} className="self-start rounded-lg bg-gold px-4 py-2 text-[13px] font-semibold text-brown-dark hover:bg-gold-light">
             Sign in to ask
           </ClanLink>
         )}
@@ -157,7 +161,8 @@ function AskBody({
           <div className="rounded-xl border border-card-border bg-brown-dark/50 p-3.5 text-[13px]">
             <p className="font-semibold">{req.status === 'accepted' ? 'They said yes' : 'They said no this time'}</p>
             {req.staffReply && <p className="mt-1.5 text-text-muted">{req.staffReply}</p>}
-            <p className="mt-1.5 text-text-dim">Their full answer is in your notices.</p>
+            {/* clan-prefix: platform -- a person's own page for a clan they are joining is the apex's. */}
+            {!returnTo && <ClanLink href={`/clans/join/${clan.slug}`} className="mt-2 inline-block font-semibold text-gold hover:text-gold-light">See what happens next</ClanLink>}
           </div>
         )}
 
@@ -176,7 +181,7 @@ function AskBody({
                   clanPath={clanBasePath({ slug: clan.slug })}
                   mode="event"
                   signedIn
-                  returnPath={`/clans?ask=${clan.slug}`}
+                  returnPath={back}
                   applyLabel="Continue"
                   onLinked={reload}
                 />
@@ -237,9 +242,9 @@ function AskBody({
                   >
                     {busy ? 'Sending…' : 'Send to their staff'}
                   </button>
-                  <button type="button" onClick={onClose} className="rounded-lg border border-card-border px-4 py-2 text-[13px] text-text-muted hover:text-foreground">
+                  {onClose && <button type="button" onClick={onClose} className="rounded-lg border border-card-border px-4 py-2 text-[13px] text-text-muted hover:text-foreground">
                     Cancel
-                  </button>
+                  </button>}
                 </div>
                 <p className="text-[12px] leading-relaxed text-text-dim">
                   You get their answer on Anvil, and in a Discord DM when their bot can reach you. One open request per clan.

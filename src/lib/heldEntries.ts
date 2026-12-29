@@ -14,7 +14,7 @@
 import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanAuditLog, clanMemberships, clans, eventParticipants, eventSignups, events, signupFees, teamInvites, teams, userNotices, users } from '@/db/schema';
+import { accounts, clanAuditLog, clanMemberships, hosts, eventParticipants, eventSignups, events, signupFees, teamInvites, teams, userNotices, users } from '@/db/schema';
 import { isEventOver } from '@/lib/eventLock';
 import { captureStartingStatsSoon } from '@/lib/startingStats';
 import { checkInvite } from '@/lib/teamInvites';
@@ -163,10 +163,10 @@ export async function tellSeatOwner(opts: {
   withdrawn?: WithdrawnEntry[];
 }): Promise<void> {
   const [seat] = await db
-    .select({ rsn: accounts.rsn, playerId: accounts.playerId, claimedAt: accounts.claimedAt, clanName: clans.name })
+    .select({ rsn: accounts.rsn, playerId: accounts.playerId, claimedAt: accounts.claimedAt, clanName: hosts.name })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .where(and(eq(clanMemberships.id, opts.seatId), eq(clanMemberships.clanId, opts.clanId)));
   if (!seat?.claimedAt || seat.playerId == null) return;
   const logins = await db.select({ id: users.id }).from(users).where(eq(users.playerId, seat.playerId));

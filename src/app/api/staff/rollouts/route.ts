@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { CAN_GRANT, requirePlatformApi } from '@/lib/platformAccess';
 import { eventTypeRollouts, rolloutClans, setEventTypeRollout } from '@/lib/eventTypeRollout';
 import { isRolloutStage } from '@/lib/eventTypeRolloutRules';
@@ -38,8 +38,8 @@ export async function PUT(request: Request) {
     const slugs = words.filter((w) => !/^\d+$/.test(w));
     // clan-scope: global -- platform staff picking clans by slug or id.
     const found = [
-      ...(numbers.length ? await db.select({ id: clans.id, slug: clans.slug }).from(clans).where(inArray(clans.id, numbers)) : []),
-      ...(slugs.length ? await db.select({ id: clans.id, slug: clans.slug }).from(clans).where(inArray(clans.slug, slugs)) : []),
+      ...(numbers.length ? await db.select({ id: hosts.id, slug: hosts.slug }).from(hosts).where(inArray(hosts.id, numbers)) : []),
+      ...(slugs.length ? await db.select({ id: hosts.id, slug: hosts.slug }).from(hosts).where(inArray(hosts.slug, slugs)) : []),
     ];
     const missing = words.filter((w) => !found.some((c) => String(c.id) === w || c.slug.toLowerCase() === w));
     if (missing.length) return NextResponse.json({ error: `No clan called ${missing.join(', ')}` }, { status: 400 });

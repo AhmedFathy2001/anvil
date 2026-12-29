@@ -1,24 +1,26 @@
 import { foundViaLabel } from '@/lib/noticeRules';
 import { scrubErrorText } from '@/lib/errorFingerprint';
 import { operatorEmail } from '@/lib/staffSight';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 
 import { clanDetail, platformActions } from '@/lib/platformView';
 import { billingStatus, liveness } from '@/lib/clanBilling';
 import { CAN_DELETE_CLAN, requirePlatformPage } from '@/lib/platformAccess';
 import { hasPlatformRole } from '@/lib/clanRoles';
 import ClanLink from '@/components/ClanLink';
+import { goalsHostHref } from '@/lib/staffGoalBoards';
 import ClanEditor from './ClanEditor';
 import { renewingClanPlan } from '@/lib/clanPlanRenewal';
 import PlatformHiddenToggle from './PlatformHiddenToggle';
 import { db } from '@/db';
-import { clanBoostState, clans } from '@/db/schema';
+import { clanBoostState, hosts } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import ClanBoostGift from './ClanBoostGift';
 import StaffTransferNow from './StaffTransferNow';
 import OwnershipTransfersClient from '../../ownership/OwnershipTransfersClient';
 import { idParam } from '@/lib/routeIds';
 import ClanTrialFacts from './ClanTrialFacts';
+import { findHost } from '@/lib/hostRow';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,6 +47,9 @@ export default async function StaffClanPage({ params }: { params: Promise<{ id: 
   if (!detail) notFound();
 
   const { clan, staff, recentEvents, openErrors } = detail;
+  // A goals board's hidden host is not a clan: no plan, members or owner to manage. Its board is the page.
+  const goalsHref = await goalsHostHref(clan);
+  if (goalsHref) redirect(goalsHref); // clan-prefix: platform -- goals boards and /staff live on the apex
   const now = Date.now();
   const billing = billingStatus(clan, now);
   const live = liveness(clan, now);
@@ -53,12 +58,9 @@ export default async function StaffClanPage({ params }: { params: Promise<{ id: 
   const actions = await platformActions(20, { clanId: clan.id });
   const canWrite = hasPlatformRole(actor.role, 'staff');
   // The billing columns the trial facts need, read straight from the row (lib/planTrials).
-  const trialRow = await db.query.clans.findFirst({
-    where: eq(clans.id, clan.id),
-    columns: { id: true, kind: true, plan: true, inGameName: true, trialEndsAt: true, gumroadSubscriptionId: true, gumroadRef: true, cancelAtPeriodEnd: true },
-  });
+  const trialRow = await findHost(eq(hosts.id, clan.id));
   // clan-scope: this clan -- its own row, by id.
-  const own = await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { platformHidden: true, foundVia: true, foundViaNote: true } });
+  const own = await db.query.hosts.findFirst({ where: eq(hosts.id, clan.id), columns: { platformHidden: true, foundVia: true, foundViaNote: true } });
   const hidden = !!own?.platformHidden;
   const foundVia = foundViaLabel(own?.foundVia);
   const boostGift = await db.query.clanBoostState.findFirst({ where: eq(clanBoostState.clanId, clan.id), columns: { giftLevel: true, giftExpiresAt: true } });

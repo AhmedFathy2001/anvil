@@ -20,6 +20,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('plugin-scope');
 
@@ -71,13 +72,10 @@ before(async () => {
   pool = p;
   P = await import('../src/lib/pluginConfig.ts');
 
-  const rows = await db
-    .insert(s.clans)
-    .values([
+  const rows = await addHosts([
       { slug: 'ours', name: 'Ours', inGameName: 'Ours CC' },
       { slug: 'theirs', name: 'Theirs', inGameName: 'Theirs CC' },
-    ])
-    .returning();
+    ]);
   [ours, theirs] = rows.map((c) => c.id);
 });
 
@@ -104,11 +102,7 @@ test('and the neighbour sees the mirror image, not a merge', async () => {
 test('a clan with nothing running gets an empty schedule, not somebody else’s', async () => {
   // The failure mode that made this hard to notice: an unfiltered builder never returns nothing, so
   // an idle clan's panel looked populated and healthy.
-  const { db, schema: s } = await loadDb();
-  const [quiet] = await db
-    .insert(s.clans)
-    .values({ slug: 'quiet', name: 'Quiet', inGameName: 'Quiet CC' })
-    .returning();
+  const [quiet] = await addHosts({ slug: 'quiet', name: 'Quiet', inGameName: 'Quiet CC' });
 
   const sched = await P.buildSchedule(quiet.id);
   assert.deepEqual(sched.bingos, []);
@@ -149,11 +143,7 @@ test('weeklies are scoped the same way', async () => {
 test('a clan between competitions is told there is none, not handed the neighbour’s', async () => {
   // This one drove auto-enrolment on login, so an unfiltered answer did not merely mislead — the
   // enrol route created a seat in OUR clan and a participant row in THEIRS.
-  const { db, schema: s } = await loadDb();
-  const [between] = await db
-    .insert(s.clans)
-    .values({ slug: 'between', name: 'Between', inGameName: 'Between CC' })
-    .returning();
+  const [between] = await addHosts({ slug: 'between', name: 'Between', inGameName: 'Between CC' });
 
   assert.equal(await P.getActiveWeekly(between.id), null);
 });
@@ -164,11 +154,7 @@ test('and is handed its own when it has one', async () => {
 });
 
 test('a finished competition of ours does not resurrect as an active one', async () => {
-  const { db, schema: s } = await loadDb();
-  const [solo] = await db
-    .insert(s.clans)
-    .values({ slug: 'solo', name: 'Solo', inGameName: 'Solo CC' })
-    .returning();
+  const [solo] = await addHosts({ slug: 'solo', name: 'Solo', inGameName: 'Solo CC' });
   await weekly(solo.id, 'Old SOTW', 'completed');
 
   assert.equal(await P.getActiveWeekly(solo.id), null, 'completed is not active');

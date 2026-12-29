@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts, setHost } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('game-clans');
 
@@ -104,9 +105,9 @@ test('leads count every fresh member, and drop clans already on Anvil', async ()
 });
 
 test('a VERIFIED Anvil clan with that name takes over — listed redirects, private shows nothing', async () => {
-  const [typed] = await db.insert(s.clans).values({ slug: 'typed', name: 'Typed', inGameName: 'Iron  Foundry' }).returning();
+  const [typed] = await addHosts({ slug: 'typed', name: 'Typed', inGameName: 'Iron  Foundry' });
   assert.equal((await G.ghostClanPage('Iron Foundry'))?.kind, 'ghost', 'a typed, unverified name proves nothing');
-  await db.update(s.clans).set({ ingameNameVerifiedAt: T0 }).where(eq(s.clans.id, typed.id));
+  await setHost(typed.id, { ingameNameVerifiedAt: T0 });
 
   assert.deepEqual(await G.ghostClanPage('Iron Foundry'), { kind: 'anvil', slug: 'typed' });
   // No seat in that clan's roster: the claim is unconfirmed — bare name, no link, no title.
@@ -121,7 +122,7 @@ test('a VERIFIED Anvil clan with that name takes over — listed redirects, priv
   assert.equal(mine?.title, 'Dragonstone');
   assert.deepEqual((await G.ghostClanLeads()).map((l) => l.name), ['Other Clan']);
 
-  await db.update(s.clans).set({ visibility: 'private' }).where(eq(s.clans.id, typed.id));
+  await db.update(s.hosts).set({ visibility: 'private' }).where(eq(s.hosts.id, typed.id));
   assert.equal(await G.ghostClanPage('Iron Foundry'), null);
   const priv = await G.gameClanForAccount(alice);
   assert.equal(priv?.anvilClan, null);

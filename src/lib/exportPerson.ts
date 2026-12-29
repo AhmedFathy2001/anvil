@@ -20,7 +20,7 @@
 import { eq, inArray, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, eventParticipants, users } from '@/db/schema';
+import { accounts, clanMemberships, hosts, eventParticipants, users } from '@/db/schema';
 import { personIdsFor } from '@/lib/erasePerson';
 import { PERSON_DATA, redactRow, tiedSince } from '@/lib/personData';
 
@@ -120,7 +120,7 @@ export async function exportPerson(userId: number): Promise<PersonExport | null>
   for (const rows of Object.values(data)) for (const row of rows) if (typeof row.clan_id === 'number') clanIds.add(row.clan_id);
   if (clanIds.size > 0) {
     // clan-scope: global -- only the clans this person's own rows already name.
-    const named = await db.select({ id: clans.id, name: clans.name, slug: clans.slug }).from(clans).where(inArray(clans.id, [...clanIds]));
+    const named = await db.select({ id: hosts.id, name: hosts.name, slug: hosts.slug }).from(hosts).where(inArray(hosts.id, [...clanIds]));
     data.clans_mentioned = named.map((c) => ({ _from: 'clans', ...c }));
   }
 

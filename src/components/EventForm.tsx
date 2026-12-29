@@ -31,6 +31,7 @@ import type { LibraryTask } from '@/lib/tileLibrary';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import Checkbox from '@/components/Checkbox';
 import Switch from '@/components/Switch';
+import { huntFormName } from '@/lib/huntForm';
 import HuntFields, { DEFAULT_HUNT, huntPayload, huntPrizesPayload, huntUnchosen, type HuntFormValue } from '@/components/weekly/HuntFields';
 import WeeklyModeFields, { DEFAULT_WEEKLY_MODE, type WeeklyModeValue } from '@/components/weekly/WeeklyModeFields';
 import { useDialog } from '@/components/Confirm';
@@ -116,18 +117,6 @@ const WEEKLY_KINDS = [
   { type: 'hunt' as const, label: 'Item hunt', chips: 'everyone, an item or a pet, first or most', defaultMetric: '' },
 ];
 type WeeklyType = (typeof WEEKLY_KINDS)[number]['type'];
-
-/** What a hunt calls itself until someone names it: "Item hunt: Uncut onyx", "Pet hunt: Heron + Rocky". */
-function huntName(hunt: HuntFormValue): string {
-  if (hunt.rule === 'rush') {
-    const names = hunt.rush.targets;
-    return names.length ? `Boss Rush: ${names.slice(0, 2).join(' + ')}${names.length > 2 ? ' + more' : ''}` : 'Boss Rush';
-  }
-  if (hunt.items.length === 0) return 'Item hunt';
-  // A list of nothing but pets is a pet hunt, the way lib/itemHunt huntKindWord names it.
-  const kind = hunt.items.every((i) => i.pet) ? 'Pet hunt' : 'Item hunt';
-  return `${kind}: ${hunt.items.slice(0, 2).map((i) => i.name).join(' + ')}${hunt.items.length > 2 ? ' + more' : ''}`;
-}
 
 /** One "this costs you" row in the panel. */
 function SpecRow({ label, value }: { label: string; value: string }) {
@@ -314,7 +303,7 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
   const countRun = weeklyType && !nextPluginPending() ? runOfMetric(weeklyType, weeklyMetric) : null;
   const runCountOn = countRun ? runCountPayload(runCount) : null;
   /** The competition's default name, for the placeholder and for a name nobody typed. */
-  const weeklyName = (type: WeeklyType, metric: string, h: HuntFormValue = hunt) => (type === 'hunt' ? huntName(h) : defaultWeeklyTitle(type, metric));
+  const weeklyName = (type: WeeklyType, metric: string, h: HuntFormValue = hunt) => (type === 'hunt' ? huntFormName(h) : defaultWeeklyTitle(type, metric));
   // Members only by default: guests are visitors on an event seat, and a clan's weekly is its own.
   const [includeGuests, setIncludeGuests] = useState(false);
   // Who from this clan races: the whole roster, entered automatically (the default), or only the
@@ -1092,7 +1081,7 @@ export default function EventForm({ presets = [], startPreset = null, suggestedN
                   value={hunt}
                   onChange={(next) => {
                     setHunt(next);
-                    if (!nameTouched) setName(huntName(next));
+                    if (!nameTouched) setName(huntFormName(next));
                   }}
                   prizes
                   kind={rushOnly ? 'rush' : 'hunt'}

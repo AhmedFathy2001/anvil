@@ -17,7 +17,7 @@ import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
 import { isPlatformStaff } from '@/lib/analytics';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { buyWording, chargeText, clanBuy, soonReason } from '@/lib/buyOffer';
 import { openExtrasForClans } from '@/lib/extraMemberships';
 import { manageUrl } from '@/lib/gumroadLinks';
@@ -41,6 +41,7 @@ import { FUND_PLANS, fundCheckoutUrl, goalCents, stillRenewingText, usd as usdCe
 import { canPayForPlan, payerCandidates, planPayerView } from '@/lib/planPayers';
 import { removePayerConfirm } from '@/lib/planPayerRules';
 import { ensureSupporterRef } from '@/lib/supporter';
+import { findHost } from '@/lib/hostRow';
 
 export const dynamic = 'force-dynamic';
 
@@ -64,7 +65,7 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
     .from(clanMemberships)
     .where(and(eq(clanMemberships.clanId, clan.id), eq(clanMemberships.kind, 'member'), isNull(clanMemberships.leftAt)));
   const members = row?.n ?? 0;
-  // What the clan PAYS for (clans.plan). A running trial from Anvil is said by its own card below;
+  // What the clan PAYS for (hosts.plan). A running trial from Anvil is said by its own card below;
   // the cap bar reads the plan in force, which is the trial's tier while it runs.
   const plan = planOf(clan.paidPlan);
   const inForce = planOf(clan.plan);
@@ -92,7 +93,7 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
   // membership is only ever sent to the pay-now product, charged that day. Every clan made since
   // automatic trials began has had one, so "Start free trial" is for older clans that never did.
   const [billingRow, extras] = await Promise.all([
-    db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { id: true, plan: true, trialEndsAt: true, gumroadSubscriptionId: true, planPaidByUserId: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, fundPlan: true, fundFunded: true, fundShortSince: true, fundClosingAt: true } }),
+    findHost(eq(hosts.id, clan.id)),
     openExtrasForClans([clan.id]),
   ]);
   const trialUsed = billingRow ? await clanTrialUsed(billingRow) : true;

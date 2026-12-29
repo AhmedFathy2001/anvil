@@ -11,7 +11,7 @@ import {
   accounts,
   clanAuditLog,
   clanMemberships,
-  clans,
+  hosts,
   completions,
   eventParticipants,
   events,
@@ -31,6 +31,7 @@ import { pbsSetInPeriod } from '@/lib/monthlyWrappedRules';
 import { notPractice } from '@/lib/practiceScope';
 import { isEventEnded } from '@/lib/survey';
 import { computeLeaderboard, getEffectiveParticipants } from '@/lib/weekly';
+import { yearLoot } from '@/lib/wrappedLoot';
 import { STORY_ICONS } from '@/lib/yearlyStory';
 import {
   buildClanStory,
@@ -39,7 +40,6 @@ import {
   joinedInYear,
   memberYear,
   pbHighlights,
-  yearLoot,
   type ClanEventResult,
   type ClanPb,
   type ClanSlide,
@@ -47,6 +47,7 @@ import {
   type ClanViewer,
   type ClanWeekly,
 } from '@/lib/clanYearRules';
+import { findHost } from '@/lib/hostRow';
 
 export interface ClanYearClan {
   id: number;
@@ -115,10 +116,14 @@ async function loadStoryInput(clan: ClanYearClan, year: string): Promise<ClanSto
             itemId: moments.itemId,
             itemName: moments.itemName,
             denominator: moments.rarityDenominator,
+            valueGp: moments.valueGp,
+            kc: moments.kc,
+            source: moments.source,
+            sourceKind: moments.sourceKind,
             occurredAt: moments.occurredAt,
           })
           .from(moments)
-          .where(and(inArray(moments.clanMemberId, seatIds), inArray(moments.kind, ['unique', 'pet']), like(moments.occurredAt, inYear), isNull(moments.worldMode)))
+          .where(and(inArray(moments.clanMemberId, seatIds), inArray(moments.kind, ['unique', 'pet', 'loot']), like(moments.occurredAt, inYear), isNull(moments.worldMode)))
       : Promise.resolve([]),
     accountIds.length
       ? db
@@ -338,9 +343,6 @@ export async function clanHasYearData(clanId: number, year: string): Promise<boo
 export async function wrappedClan(id: number): Promise<
   (ClanYearClan & { slug: string; kind: string; visibility: string; status: string; recruiting: boolean; logoUrl: string | null; bannerPosition: number | null }) | null
 > {
-  const c = await db.query.clans.findFirst({
-    where: eq(clans.id, id),
-    columns: { id: true, name: true, bannerUrl: true, bannerPosition: true, logoUrl: true, slug: true, kind: true, visibility: true, status: true, recruiting: true },
-  });
+  const c = await findHost(eq(hosts.id, id));
   return c ? { ...c, bannerUrl: c.bannerUrl ?? null, logoUrl: c.logoUrl ?? null, bannerPosition: c.bannerPosition ?? null } : null;
 }

@@ -68,13 +68,13 @@ before(async () => {
   ({ enrollAllPlayers } = await import('../src/lib/weekly.ts'));
 
   const [h, g, x] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'host', name: 'Host Clan' },
       { slug: 'guest', name: 'Guest Clan' },
       { slug: 'stranger', name: 'Stranger Clan' },
     ])
-    .returning({ id: s.clans.id });
+    .returning({ id: s.hosts.id });
   hostClan = h.id;
   guestClan = g.id;
   strangerClan = x.id;

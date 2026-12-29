@@ -72,7 +72,7 @@ after(async () => {
 });
 
 test('Live: public streams for everyone; never a link stream, a clan stream outside its clan, a banned streamer or one that ended', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'livers', name: 'Livers' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'livers', name: 'Livers' }).returning();
   const pub = await person('Pubby');
   const link = await person('Linky');
   const clanner = await person('Clanny');
@@ -98,7 +98,7 @@ test('Live: public streams for everyone; never a link stream, a clan stream outs
 });
 
 test('Live: following lists only followed streamers, by the same listing rules', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'followers', name: 'Followers' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'followers', name: 'Followers' }).returning();
   const fan = await person('Fan Fiona');
   const pub = await person('Followed Pub');
   const link = await person('Followed Link');
@@ -182,8 +182,8 @@ async function clip(who: { userId: number; accountId: number }, clanId: number, 
 }
 
 test('Clips: explore is public clips only; a search reads owners’ names and titles, never captions', async () => {
-  const [open] = await db.insert(s.clans).values({ slug: 'open-clips', name: 'Open' }).returning();
-  const [closed] = await db.insert(s.clans).values({ slug: 'closed-clips', name: 'Closed', visibility: 'members' }).returning();
+  const [open] = await db.insert(s.hosts).values({ slug: 'open-clips', name: 'Open' }).returning();
+  const [closed] = await db.insert(s.hosts).values({ slug: 'closed-clips', name: 'Closed', visibility: 'members' }).returning();
   const owner = await person('Clipper Cole');
   const shown = await clip(owner, open.id, { title: 'Tbow at last', caption: 'Zezima watched it' });
   const members = await clip(owner, closed.id, { title: 'Members only' });
@@ -282,7 +282,7 @@ const reelClips = async (scope: 'mine' | 'clan' | 'explore', v: { userId: number
 };
 
 test('Clips mine: your own replay clips, shared or not (what /replays lists), beside your posted clips', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'replay-mine', name: 'Replay Mine' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'replay-mine', name: 'Replay Mine' }).returning();
   const me = await person('Replay Rae');
   const death = await replayClip(me, { clanId: clan.id, caption: 'died to Verzik Vitur', ago: 3000 });
   const local = await replayClip(me, { status: 'local', clanId: clan.id, caption: 'died to poison (Great Olm)', ago: 4000 });
@@ -327,7 +327,7 @@ test('Clips mine: your own replay clips, shared or not (what /replays lists), be
 });
 
 test('Clips clan and explore: stream clips by their own sharing, never a link, clan-outside or hidden one', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'replay-clan', name: 'Replay Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'replay-clan', name: 'Replay Clan' }).returning();
   const streamerP = await person('Stream Stu');
   const pub = await replayClip(streamerP, { status: 'live', clanId: clan.id, visibility: 'public', code: 'abcdef', caption: 'Tombs' });
   const clanOnly = await replayClip(streamerP, { status: 'live', clanId: clan.id, visibility: 'clan', code: 'abcdefghjkmnpqrs' });
@@ -366,7 +366,7 @@ test('route: Reel’s Clips tab, mine, lists your replay clips', async () => {
 
 test('thumb gate: your own clip, or a stream clip you may watch; never another’s private one', async () => {
   const lib = await import('../src/lib/reelClips.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'thumb-clan', name: 'Thumbs' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'thumb-clan', name: 'Thumbs' }).returning();
   const owner = await person('Thumb Tom');
   const other = await person('Thumb Tess');
   const own = await replayClip(owner, { status: 'local' });

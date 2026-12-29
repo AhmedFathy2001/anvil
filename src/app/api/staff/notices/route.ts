@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     // clan-scope: global -- platform staff picking any clan by its address.
     // Typed by staff: an explicit /c/ or /s/ wins, a bare slug means the clan and then the space.
     const typed = parseTypedSlug(slug);
-    const find = (kind: 'clan' | 'creator') => db.query.clans.findFirst({ where: slugIn(typed!.slug, kind), columns: { id: true } });
+    const find = (kind: 'clan' | 'creator') => db.query.hosts.findFirst({ where: slugIn(typed!.slug, kind), columns: { id: true } });
     const clan = typed ? await (typed.kind ? find(typed.kind) : find('clan').then((c) => c ?? find('creator'))) : null;
     if (!clan) return NextResponse.json({ error: 'No clan at that address.' }, { status: 400 });
     audience = `clan:${clan.id}`;

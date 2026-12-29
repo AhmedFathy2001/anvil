@@ -21,7 +21,7 @@ test('playstyle, time, gap, close race, signature boss, log, week', () => {
       { key: 'hunter', level: 77, xp: 1_500_000 },
       { key: 'agility', level: 85, xp: 3_280_000 },
     ],
-    bosses: [{ key: 'tombsOfAmascutExpertMode', label: 'ToA: Expert', kc: 443 }],
+    bosses: [{ key: 'tombsOfAmascutExpertMode', label: 'Tombs of Amascut: Expert Mode', kc: 443 }],
     clog: { obtained: 471, total: 1922, groups: [{ name: 'Bosses', obtained: 88, total: 247 }, { name: 'Minigames', obtained: 46, total: 276 }] },
   });
   const b = card({
@@ -30,7 +30,7 @@ test('playstyle, time, gap, close race, signature boss, log, week', () => {
       { key: 'hunter', level: 92, xp: 6_600_000 },
       { key: 'agility', level: 87, xp: 4_000_000 },
     ],
-    bosses: [{ key: 'tombsOfAmascutExpertMode', label: 'ToA: Expert', kc: 5 }],
+    bosses: [{ key: 'tombsOfAmascutExpertMode', label: 'Tombs of Amascut: Expert Mode', kc: 5 }],
     clog: { obtained: 741, total: 1922, groups: [{ name: 'Bosses', obtained: 120, total: 247 }, { name: 'Minigames', obtained: 200, total: 276 }] },
   });
   const ins = compareInsights(a, b, comparePlayers(a, b), { a: 12.3, b: 4.1 });
@@ -39,7 +39,7 @@ test('playstyle, time, gap, close race, signature boss, log, week', () => {
   assert.match(by.time, /A has put in 953h of efficient play — 26% more than B \(754h\)/);
   assert.match(by.gap, /Biggest gap: Hunter — B is 15 levels ahead \(77 vs 92\), about 5\.1M XP to close/);
   assert.match(by.close, /Closest race: Agility, 85 vs 87 — A is/);
-  assert.match(by['boss-a'], /A's signature: ToA: Expert — 443 kills to 5/);
+  assert.match(by['boss-a'], /A's signature: Tombs of Amascut: Expert Mode — 443 kills to 5/);
   assert.match(by.log, /B leads the collection log by 270 slots — 154 of them in Minigames/);
   assert.equal(by.week, 'This week: A gained 12.3h, B 4.1h.');
 });

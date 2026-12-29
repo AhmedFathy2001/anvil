@@ -39,7 +39,7 @@ before(async () => {
   ({ banFromClan, liftClanBan, isBannedFromClan } = await import('../src/lib/clanBans.ts'));
 
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'alpha', name: 'Alpha' },
       { slug: 'bravo', name: 'Bravo' },
@@ -170,7 +170,7 @@ test('the shared find-or-create will not resurrect a banned seat', async () => {
   const { db, schema: s } = await loadDb();
   const { findOrCreateClanMember } = await import('../src/lib/clan.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'resurrect', name: 'Resurrect' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'resurrect', name: 'Resurrect' }).returning();
   const [who] = await db.insert(s.players).values({ displayName: 'Returner' }).returning();
   const [acct] = await db
     .insert(s.accounts)
@@ -196,7 +196,7 @@ test('and does resurrect once the ban is lifted', async () => {
   const { db, schema: s } = await loadDb();
   const { findOrCreateClanMember } = await import('../src/lib/clan.ts');
 
-  const clan = await db.query.clans.findFirst({ where: eq(s.clans.slug, 'resurrect') });
+  const clan = await db.query.hosts.findFirst({ where: eq(s.hosts.slug, 'resurrect') });
   const who = await db.query.players.findFirst({ where: eq(s.players.displayName, 'Returner') });
   await liftClanBan(clan!.id, who!.id, staffUser);
 
@@ -207,7 +207,7 @@ test('and does resurrect once the ban is lifted', async () => {
 
 test('one live ban per person per clan, enforced by the database', async () => {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'onlyone', name: 'Only One' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'onlyone', name: 'Only One' }).returning();
   const [who] = await db.insert(s.players).values({ displayName: 'Dupe' }).returning();
 
   await db.insert(s.clanBans).values({ clanId: clan.id, playerId: who.id });
@@ -227,7 +227,7 @@ test('a ban removes their staff job and board grants in THIS clan only, on the r
   const { db, schema: s } = await loadDb();
   const { highestClanRoleOfPerson } = await import('../src/lib/clanBans.ts');
   const [home, other] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'staffban-home', name: 'Home' },
       { slug: 'staffban-other', name: 'Other' },
@@ -284,7 +284,7 @@ test('a ban removes their staff job and board grants in THIS clan only, on the r
 
 test('a ban clears a role pre-assigned on their seat, so rejoining does not hand it back', async () => {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'staffban-pending', name: 'Pending' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'staffban-pending', name: 'Pending' }).returning();
   const [who] = await db.insert(s.players).values({ displayName: 'Queued' }).returning();
   const [acct] = await db.insert(s.accounts).values({ playerId: who.id, rsn: 'Queued', rsnNormalized: 'queued' }).returning();
   const [seat] = await db
@@ -298,7 +298,7 @@ test('a ban clears a role pre-assigned on their seat, so rejoining does not hand
 
 test('the clan owner cannot be banned, even through the library', async () => {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'staffban-owner', name: 'Owned' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'staffban-owner', name: 'Owned' }).returning();
   const [boss] = await db.insert(s.players).values({ displayName: 'Boss' }).returning();
   const [login] = await db
     .insert(s.users)

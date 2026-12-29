@@ -48,7 +48,7 @@ export async function pluginDropoff(now: number = Date.now()): Promise<PluginDro
              coalesce(string_agg(distinct c.name, ', '), '') as clans
         from accounts a
         left join clan_roster r on r.account_id = a.id and r.left_at is null
-        left join clans c on c.id = r.clan_id
+        left join hosts c on c.id = r.clan_id
        where a.erased_at is null and a.live_stats_at < ${since} and a.unseen_play_at >= ${since}
        group by a.id, a.rsn, a.live_stats_at, a.unseen_play_at
        order by a.live_stats_at desc

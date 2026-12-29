@@ -4,7 +4,7 @@
 import { eq, isNotNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { billingLedger, clans, supporterSubscriptions } from '@/db/schema';
+import { billingLedger, hosts, supporterSubscriptions } from '@/db/schema';
 import { billingTierOf } from '@/lib/billingCatalog';
 import {
   DAY, PRODUCT_LABEL, activeSubs, unchargedSubs, maskEmail, mrr, periodsAt, splitByProduct, upcomingRenewals,
@@ -33,12 +33,12 @@ function ledgerEvent(r: typeof billingLedger.$inferSelect): MoneyEvent | null {
 export async function loadClanRows(): Promise<ClanRow[]> {
   const rows = await db
     .select({
-      id: clans.id, name: clans.name, kind: clans.kind, plan: clans.plan, status: clans.status,
-      gumroadSubscriptionId: clans.gumroadSubscriptionId, currentPeriodEnd: clans.currentPeriodEnd,
-      cancelAtPeriodEnd: clans.cancelAtPeriodEnd, trialEndsAt: clans.trialEndsAt,
+      id: hosts.id, name: hosts.name, kind: hosts.kind, plan: hosts.plan, status: hosts.status,
+      gumroadSubscriptionId: hosts.gumroadSubscriptionId, currentPeriodEnd: hosts.currentPeriodEnd,
+      cancelAtPeriodEnd: hosts.cancelAtPeriodEnd, trialEndsAt: hosts.trialEndsAt,
     })
-    .from(clans)
-    .where(isNotNull(clans.gumroadSubscriptionId));
+    .from(hosts)
+    .where(isNotNull(hosts.gumroadSubscriptionId));
   return rows.map((c) => {
     const t = billingTierOf(c.kind, c.plan);
     return { ...c, priceUsd: t.priceUsd, free: t.free };

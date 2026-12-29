@@ -2,7 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { captureStartingStatsSoon } from '@/lib/startingStats';
 
 import { db } from '@/db';
-import { clanMemberships, clans, eventParticipants, teams } from '@/db/schema';
+import { clanMemberships, hosts, eventParticipants, teams } from '@/db/schema';
 
 /** A palette that keeps clan teams distinguishable without anybody choosing colours. */
 const COLOURS = ['#d4a017', '#3ecf62', '#4a9fd4', '#cf4a3e', '#a06ad4', '#d47f2a', '#2ab5a0'];
@@ -31,9 +31,9 @@ export async function seatOnClanTeam(opts: {
   participantId: number;
 }): Promise<{ ok: true; teamId: number } | { ok: false; reason: 'no-clan' }> {
   const [home] = await db
-    .select({ clanId: clanMemberships.clanId, name: clans.name })
+    .select({ clanId: clanMemberships.clanId, name: hosts.name })
     .from(clanMemberships)
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .where(
       and(
         eq(clanMemberships.accountId, opts.accountId),
@@ -80,9 +80,9 @@ export async function seatOnClanTeam(opts: {
  */
 export async function clansOnBoard(eventId: number): Promise<{ clanId: number; name: string; teamId: number }[]> {
   const rows = await db
-    .select({ teamId: teams.id, clanId: teams.clanId, name: clans.name })
+    .select({ teamId: teams.id, clanId: teams.clanId, name: hosts.name })
     .from(teams)
-    .innerJoin(clans, eq(clans.id, teams.clanId))
+    .innerJoin(hosts, eq(hosts.id, teams.clanId))
     .where(eq(teams.eventId, eventId))
     .orderBy(teams.id);
   return rows.filter((r): r is { teamId: number; clanId: number; name: string } => r.clanId != null);

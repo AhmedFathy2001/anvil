@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { apexClan } from '@/lib/apexProfiles';
 import { loadClanCard } from '@/lib/clanCard';
 import { compareClans } from '@/lib/compare';
@@ -17,7 +17,7 @@ async function resolveClan(slug: string) {
   const listed = await apexClan(slug.toLowerCase());
   if (!listed) return null;
   // clan-scope: global -- the logo of a clan apexClan has just resolved and gated by slug.
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, listed.id), columns: { logoUrl: true } });
+  const row = await db.query.hosts.findFirst({ where: eq(hosts.id, listed.id), columns: { logoUrl: true } });
   return { id: listed.id, slug: listed.slug, name: listed.name, logoUrl: row?.logoUrl ?? null };
 }
 

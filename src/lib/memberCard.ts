@@ -21,9 +21,16 @@ import { mediaForCharacter } from '@/lib/profileMedia';
 export async function memberCard(clanId: number, rsn: string, viewerPlayerId: number | null, insider?: boolean): Promise<MemberCard | null> {
   const profile = await getMemberProfile(clanId, rsn);
   if (!profile || (await characterHiddenFromViewer(clanId, profile.accountId, insider))) return null;
-  const { accountId } = profile;
+  return accountTop({ accountId: profile.accountId, rsn: profile.rsn, clanId, totalLevel: profile.totalLevel, ehb: profile.efficiency?.ehb ?? 0, combatLevel: profile.combatLevel, viewerPlayerId });
+}
+
+/**
+ * The same top for one character whose page this viewer may already open: the Members panel above, and
+ * each corner of /compare.
+ */
+export async function accountTop({ accountId, rsn, clanId, totalLevel, ehb, combatLevel, viewerPlayerId }: { accountId: number; rsn: string; clanId?: number; totalLevel: number; ehb: number; combatLevel: number | null; viewerPlayerId: number | null }): Promise<MemberCard> {
   const [collection, progress, streak, [owner]] = await Promise.all([
-    getCollectionLog(accountId, profile.rsn, clanId),
+    getCollectionLog(accountId, rsn, clanId),
     getMemberProgress(accountId),
     streakForAccount(accountId).catch(() => null),
     // clan-scope: global -- one account's own owner, by its id.
@@ -34,15 +41,15 @@ export async function memberCard(clanId: number, rsn: string, viewerPlayerId: nu
     ? await mediaForCharacter(accountId, owner!.id)
     : { avatar: null, banner: null };
   const pillars = readPillars({
-    totalLevel: profile.totalLevel,
-    ehb: profile.efficiency?.ehb ?? 0,
+    totalLevel,
+    ehb,
     logSlots: collection.synced?.obtained ?? 0,
     logTotal: collection.synced?.total ?? 0,
     caTier: caTierIndex(progress.caTiers),
     logValue: collection.totalValue,
   });
   return {
-    combatLevel: profile.combatLevel,
+    combatLevel,
     metal: accountMetal(pillars),
     next: sidesToNextMetal(pillars),
     // The top rungs are infinite, which JSON has no word for; the panel only draws how far along each is.

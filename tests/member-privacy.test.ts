@@ -314,7 +314,7 @@ test('a join request says "another clan", never which', () => {
 });
 
 test('player search names a clan only when it is public', () => {
-  assert.match(src('app/api/players/search/route.ts'), /eq\(clans\.visibility, 'public'\)/);
+  assert.match(src('app/api/players/search/route.ts'), /eq\(hosts\.visibility, 'public'\)/);
 });
 
 // ── E. Platform side ─────────────────────────────────────────────────────────────────────────────

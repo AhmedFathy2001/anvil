@@ -147,10 +147,9 @@ export function raceStatCards(graph: RaceGraph, lines: RaceTeamLine[], viewerTea
   }
   let pace: RaceStatCards['pace'] = null;
   if (lead?.perStep) {
-    const left = steps - lead.stepsDone;
     pace = {
       line: `1 tile / ${hoursText(lead.perStep)}`,
-      sub: lead.finished ? `${lead.team.name} finished` : `leader finishes in ~${hoursText(left * lead.perStep)}`,
+      sub: lead.finished ? `${lead.team.name} finished` : ended ? 'the leader’s, over the race' : `leader finishes in ~${hoursText((steps - lead.stepsDone) * lead.perStep)}`,
     };
   }
   return { leader, you, busiest, pace };

@@ -1,6 +1,8 @@
 import { tileWorkEventId } from '@/lib/tileWorkPath';
 import { cookies, headers } from 'next/headers';
 import { keptOffBoard } from '@/lib/boardOwner';
+import { notFriendsEvent } from '@/lib/friendEventsSql';
+import { clanKindOf } from '@/lib/creatorSpaces';
 import { forgetRequestScope, scopedCache } from '@/lib/requestScope';
 import { cache } from 'react';
 import { atLeast, hasPlatformRole, holdsModeratorTier, type ClanRole } from '@/lib/clanRoles';
@@ -12,7 +14,7 @@ import { currentClan } from '@/lib/clanContext';
 import crypto from 'crypto';
 import { db } from '@/db';
 import { resolveBothBySlug, resolveClanById, resolveClanFromRequest, type ClanContext } from '@/lib/clanContext';
-import { accounts, clanAuditLog, clanMemberships, clanRoster, clanStaff, clans, detectedAccounts, eventCohosts, eventEditors, eventParticipants, events, players, pluginLinks, teams, users, weeklyCompetitions } from '@/db/schema';
+import { accounts, clanAuditLog, clanMemberships, clanRoster, clanStaff, detectedAccounts, eventCohosts, eventEditors, eventParticipants, events, players, pluginLinks, teams, users, weeklyCompetitions, clans } from '@/db/schema';
 import { sanitizeRsn, isPlausibleRsn } from '@/lib/rsnRules';
 import { findOrCreateSeat, findRosterSeat, findRosterSeats, personOf, personOfOrCreate, seatsOwnedBy, seatsOwnedByAnywhere, updateAccountOfSeat } from '@/lib/roster';
 import { type SQL, and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
@@ -727,7 +729,9 @@ export async function resolvePluginClan(
   const shared = await sharedSlugPick(request, userId);
   if (shared) return shared;
   const addressed = await resolveClanFromRequest(request);
-  if (addressed) return addressed;
+  // A roster push is about an in-game clan, and a goals host is never one: the plugin only addresses it
+  // because a goals board was the live board it was showing. The token and the pushed name answer instead.
+  if (addressed && !(opts?.inGameClanName?.trim() && clanKindOf(addressed.kind) === 'goals')) return addressed;
 
   const id = userId ?? (await tokenUserId(request));
   if (id == null) return null;
@@ -799,6 +803,10 @@ const clanOfPerson = scopedCache('clanOfPerson', async (
   userId: number,
   inGameClanName: string | null = null,
 ): Promise<ClanContext | null> => {
+  // A roster push can only mean a real clan, so hidden hosts (goals boards, friends events) are left
+  // out of every guess below. Without this a goals board with no end date is always "live", and beat
+  // the clan its owner had just made.
+  const pushing = !!inGameClanName?.trim();
   // An exact answer beats every heuristic below. A roster push names the IN-GAME clan it came from,
   // and that names one of the person's seats outright — so a member of two Anvil clans syncs the
   // right roster instead of whichever had the most recent event. Matters more here than anywhere
@@ -916,6 +924,7 @@ const clanOfPerson = scopedCache('clanOfPerson', async (
       and(
         await seatsOwnedByAnywhere(userId),
         isNull(clanRoster.leftAt),
+        pushing ? notFriendsEvent(clanRoster.clanId) : undefined,
         // An event player's seat reaches only the event it names.
         or(rosterClanSeat(), eq(clanRoster.eventId, eventParticipants.eventId)),
         isNull(events.forceEndedAt),
@@ -937,7 +946,7 @@ const clanOfPerson = scopedCache('clanOfPerson', async (
   const seat = await db
     .select({ clanId: clanRoster.clanId })
     .from(clanRoster)
-    .where(and(await seatsOwnedByAnywhere(userId), isNull(clanRoster.leftAt)))
+    .where(and(await seatsOwnedByAnywhere(userId), isNull(clanRoster.leftAt), pushing ? notFriendsEvent(clanRoster.clanId) : undefined))
     // Member, then guest, then — last resort only — an open event seat: no home clan, but while its
     // event is upcoming or live it is the one clan with something for this person.
     .orderBy(desc(sql`(${clanRoster.kind} = 'member')`), desc(sql`(${clanRoster.kind} <> 'event')`), desc(clanRoster.joinedAt))
@@ -2522,7 +2531,8 @@ export async function staffsAnyClan(userId: number, min: ClanRole = 'admin'): Pr
   const rows = await db
     .select({ role: clanStaff.role })
     .from(clanStaff)
-    .where(eq(clanStaff.userId, userId));
+    // Owning a goals board (or hosting for friends) is a staff grant on a hidden host with no roster.
+    .where(and(eq(clanStaff.userId, userId), notFriendsEvent(clanStaff.clanId)));
   return rows.some((r) => atLeast(r.role, min));
 }
 

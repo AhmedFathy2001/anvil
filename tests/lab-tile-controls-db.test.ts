@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
 import { clanHeaders } from './helpers/clanHeader.ts';
 
@@ -71,7 +72,7 @@ before(async () => {
   L = await import('../src/lib/lab.ts');
   C = await import('../src/lib/labTileControls.ts');
 
-  const [alpha] = await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha', inGameName: 'Alpha CC' }).returning();
+  const [alpha] = await addHosts({ slug: 'alpha', name: 'Alpha', inGameName: 'Alpha CC' });
   const [person] = await db.insert(s.players).values({ displayName: RSN }).returning();
   [{ id: userId }] = await db
     .insert(s.users)

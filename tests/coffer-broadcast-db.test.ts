@@ -10,6 +10,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('coffer-broadcast');
 
@@ -30,7 +31,7 @@ before(async () => {
   CB = await import('../src/lib/cofferBroadcast.ts');
   CS = await import('../src/lib/cofferSync.ts');
   C = await import('../src/lib/coffer.ts');
-  clanId = (await db.insert(s.clans).values({ slug: 'afk', name: 'AFK', inGameName: 'The AFK Spot' }).returning())[0].id;
+  clanId = (await addHosts({ slug: 'afk', name: 'AFK', inGameName: 'The AFK Spot' }))[0].id;
   treasurer = (await db.insert(s.users).values({ displayName: 'Treasurer', discordId: 'cb-t' }).returning())[0].id;
   // Nisbro, Drenvox, Steeldeck — and Drenvox's alt, the same person.
   const people = ['Nisbro', 'Drenvox', 'Steeldeck'];

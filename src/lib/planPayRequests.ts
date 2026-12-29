@@ -3,7 +3,7 @@
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clanStaff, clans, userNotices, users } from '@/db/schema';
+import { clanAuditLog, clanStaff, hosts, userNotices, users } from '@/db/schema';
 import { clanBasePath } from '@/lib/clanScopedPaths';
 import { isPayerRole } from '@/lib/planPayerRules';
 import {
@@ -82,7 +82,7 @@ export async function askToPay(clanId: number, userId: number, nowMs = Date.now(
   if (row.canPayPlan) return { ok: false, error: 'You can already pay for the plan.', status: 400 };
   const state = (await payRequestStatesFor(clanId)).get(userId);
   if (!canAskToPay(state, nowMs)) return { ok: false, error: 'You asked this week. The owner has been told.', status: 429 };
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { id: true, name: true, slug: true, kind: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { id: true, name: true, slug: true, kind: true } });
   if (!clan) return { ok: false, error: 'Clan not found', status: 404 };
   await db.insert(clanAuditLog).values({ clanId, eventType: PAY_REQUEST_EVENT, actorUserId: userId, newValue: JSON.stringify({ userId, role: row.role }), notes: 'plan payer' });
   // clan-scope: this clan -- its owner(s).
@@ -102,7 +102,7 @@ export async function dismissPayRequest(clanId: number, ownerUserId: number, use
 
 /** Once the owner lets someone pay: tell them (lib/planPayers setPlanPayer). */
 export async function tellPayGranted(clanId: number, userId: number): Promise<void> {
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { name: true, slug: true, kind: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { name: true, slug: true, kind: true } });
   if (!clan) return;
   await notice(userId, clanId, payGrantedText(clan.name), `${clanBasePath(clan)}/admin/plan`);
 }

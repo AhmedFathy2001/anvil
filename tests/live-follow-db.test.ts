@@ -79,7 +79,7 @@ before(async () => {
   live = await import('../src/lib/liveStream.ts');
   follow = await import('../src/lib/liveFollow.ts');
   auth = await import('../src/lib/auth.ts');
-  const [c] = await db.insert(s.clans).values({ slug: 'folclan', name: 'Fol Clan', kind: 'clan', plan: 'free' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'folclan', name: 'Fol Clan', kind: 'clan', plan: 'free' }).returning();
   clanId = c.id;
 });
 

@@ -3,7 +3,7 @@
 // A different question from "may a stranger read this clan's pages" (lib/clanAccess), and it was
 // being answered by three different queries that each got it slightly wrong. `/clans`, the platform
 // leaderboard and the public player profiles each filtered on their own idea of who belongs, and
-// `clans.visibility` appeared in none of them — so a clan set to `members`, which is a clan saying
+// `hosts.visibility` appeared in none of them — so a clan set to `members`, which is a clan saying
 // somebody with no seat may not read it AT ALL, was still listed by name, member count, weekly
 // activity and recruiting status on the apex's most public page.
 //
@@ -22,7 +22,7 @@
 
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 
-import { clans, settings } from '@/db/schema';
+import { hosts, settings } from '@/db/schema';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
 import { showcaseOn } from '@/lib/creatorSpaces';
 
@@ -41,7 +41,7 @@ export const PUBLIC_SHOWCASE_KEY = 'public_showcase';
  * every clan that has never touched the setting — which is nearly all of them.
  */
 export function showcaseJoinOn(): SQL {
-  return and(eq(settings.clanId, clans.id), eq(settings.key, PUBLIC_SHOWCASE_KEY))!;
+  return and(eq(settings.clanId, hosts.id), eq(settings.key, PUBLIC_SHOWCASE_KEY))!;
 }
 
 /**
@@ -52,18 +52,18 @@ export function showcaseJoinOn(): SQL {
  */
 export function listedClanWhere(): SQL {
   return and(
-    eq(clans.status, 'active'),
+    eq(hosts.status, 'active'),
     // The platform's override (/staff/clans): hidden is hidden, whatever the clan itself chose.
-    eq(clans.platformHidden, false),
+    eq(hosts.platformHidden, false),
     // Anything that is not exactly 'public' is closed, matching `clanVisibilityOf`. A typo in this
     // column hides a clan; it must never expose one.
-    eq(clans.visibility, 'public'),
+    eq(hosts.visibility, 'public'),
     // `is distinct from` rather than `<> 'off'`, because a NULL — the absent row — has to read as
     // the default rather than as "unknown, therefore excluded".
     //
     // A CREATOR SPACE is the other way round: unlisted until it opts in ("Advertise on Anvil"), so
     // only an explicit 'on' lists it and the absent row reads as unlisted. See lib/creatorSpaces.
-    sql`(case when ${clans.kind} = 'creator' then coalesce(${settings.value}, '') = 'on' else ${settings.value} is distinct from 'off' end)`,
+    sql`(case when ${hosts.kind} = 'creator' then coalesce(${settings.value}, '') = 'on' else ${settings.value} is distinct from 'off' end)`,
   )!;
 }
 

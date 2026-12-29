@@ -11,14 +11,14 @@
 // operator log records staff actions without the reporter.
 //
 // STAFF ACT WITH POWERS THE PLATFORM ALREADY HAS: hiding a creator panel or a page's promotions
-// (lib/spacePage), the platform hide of a clan from every directory (clans.platform_hidden, the same
+// (lib/spacePage), the platform hide of a clan from every directory (hosts.platform_hidden, the same
 // switch as /staff/clans), and hiding a stream highlight. Nothing here suspends, bans or deletes.
 
 import { and, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { isErasedStandIn } from '@/lib/erasedCharacters';
-import { accounts, clans, events, promoReports, spacePanels, spaceProfiles, streamHighlights, users } from '@/db/schema';
+import { accounts, hosts, events, promoReports, spacePanels, spaceProfiles, streamHighlights, users } from '@/db/schema';
 import { apexPerson } from '@/lib/apexProfiles';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { canSeeClan } from '@/lib/clanAccess';
@@ -42,6 +42,7 @@ import {
 } from '@/lib/platformReportRules';
 import type { Checked } from '@/lib/spacePage/rules';
 import { clanBasePath,clanPathOf } from '@/lib/clanScopedPaths';
+import { type HostRow, findHost } from '@/lib/hostRow';
 
 // ── Rate limits ──────────────────────────────────────────────────────────────────────────────────
 
@@ -79,7 +80,7 @@ interface Resolved {
 export const NOT_FOUND_ERROR = 'That is not there any more.';
 const GONE: Checked<never> = { ok: false, error: NOT_FOUND_ERROR };
 
-type ClanRow = typeof clans.$inferSelect;
+type ClanRow = HostRow;
 
 /**
  * May this reporter see this clan's (or creator space's) page as it stands? A public clan the
@@ -103,7 +104,7 @@ async function resolveTarget(type: ReportTarget, id: number, playerId: number | 
   switch (type) {
     case 'clan': {
       // clan-scope: global -- the reported clan, addressed by its own id.
-      const c = await db.query.clans.findFirst({ where: eq(clans.id, id) });
+      const c = await findHost(eq(hosts.id, id));
       if (!c || !(await reporterSeesClan(c, playerId, userId))) return null;
       return {
         clanId: c.id,
@@ -125,9 +126,9 @@ async function resolveTarget(type: ReportTarget, id: number, playerId: number | 
       if (!(await canSeeEvent({ eventId: id, playerId }))) return null;
       // clan-scope: global -- the reported event by its own id, already access-checked above.
       const [e] = await db
-        .select({ id: events.id, name: events.name, bannerUrl: events.bannerUrl, clanId: events.clanId, hostName: clans.name, hostSlug: clans.slug, hostKind: clans.kind })
+        .select({ id: events.id, name: events.name, bannerUrl: events.bannerUrl, clanId: events.clanId, hostName: hosts.name, hostSlug: hosts.slug, hostKind: hosts.kind })
         .from(events)
-        .innerJoin(clans, eq(clans.id, events.clanId))
+        .innerJoin(hosts, eq(hosts.id, events.clanId))
         .where(eq(events.id, id))
         .limit(1);
       if (!e) return null;
@@ -217,7 +218,7 @@ export async function fileReport(input: ReportInput): Promise<Checked<number>> {
       clanId = p.clanId;
     }
     // clan-scope: global -- the reported space by its own id.
-    const c = await db.query.clans.findFirst({ where: eq(clans.id, clanId) });
+    const c = await findHost(eq(hosts.id, clanId));
     if (!c || !isCreatorSpace(c) || !(await reporterSeesClan(c, input.reporterPlayerId, input.reporterUserId))) return GONE;
     const r = await reportContent(
       { id: c.id, slug: c.slug },
@@ -317,14 +318,14 @@ export async function listReports(filter: ReportFilter = {}, limit = 200): Promi
       r: promoReports,
       reporter: users.displayName,
       resolvedBy: resolver,
-      clanName: clans.name,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
-      clanHidden: clans.platformHidden,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
+      clanHidden: hosts.platformHidden,
       spaceHiddenAt: spaceProfiles.hiddenAt,
     })
     .from(promoReports)
-    .leftJoin(clans, eq(clans.id, promoReports.clanId))
+    .leftJoin(hosts, eq(hosts.id, promoReports.clanId))
     .leftJoin(users, eq(users.id, promoReports.reporterUserId))
     .leftJoin(spaceProfiles, eq(spaceProfiles.clanId, promoReports.clanId))
     .where(
@@ -447,19 +448,19 @@ export async function staffSetHighlightHidden(id: number, hidden: boolean, actor
 export async function listHiddenHighlights() {
   // clan-scope: global -- platform staff view across every clan.
   const rows = await db
-    .select({ id: streamHighlights.id, title: streamHighlights.title, clanId: streamHighlights.clanId, clanName: clans.name, clanSlug: clans.slug, at: streamHighlights.staffHiddenAt })
+    .select({ id: streamHighlights.id, title: streamHighlights.title, clanId: streamHighlights.clanId, clanName: hosts.name, clanSlug: hosts.slug, at: streamHighlights.staffHiddenAt })
     .from(streamHighlights)
-    .innerJoin(clans, eq(clans.id, streamHighlights.clanId))
+    .innerJoin(hosts, eq(hosts.id, streamHighlights.clanId))
     .where(sql`${streamHighlights.staffHiddenAt} is not null`)
     .orderBy(desc(streamHighlights.staffHiddenAt))
     .limit(200);
   return rows.map((r) => ({ ...r, at: r.at?.toISOString() ?? null }));
 }
 
-/** The platform hide of a clan (clans.platform_hidden), the same switch as /staff/clans. */
+/** The platform hide of a clan (hosts.platform_hidden), the same switch as /staff/clans. */
 async function setClanPlatformHidden(clanId: number, hidden: boolean): Promise<boolean> {
   // clan-scope: global -- platform staff act on any clan by its id.
-  const res = await db.update(clans).set({ platformHidden: hidden }).where(eq(clans.id, clanId)).returning({ id: clans.id });
+  const res = await db.update(hosts).set({ platformHidden: hidden }).where(eq(hosts.id, clanId)).returning({ id: hosts.id });
   return res.length > 0;
 }
 

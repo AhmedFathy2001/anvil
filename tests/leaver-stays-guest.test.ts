@@ -19,6 +19,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
 import { clanHeaders } from './helpers/clanHeader.ts';
 
@@ -88,13 +89,10 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   A = await import('../src/lib/auth.ts');
 
-  const clans = await db
-    .insert(s.clans)
-    .values([
+  const clans = await addHosts([
       { slug: 'afk', name: 'The AFK Spot', inGameName: 'AFK Spot' },
       { slug: 'lfl', name: 'LFL', inGameName: 'LFL' },
-    ])
-    .returning();
+    ]);
   [clanId, otherClanId] = clans.map((c) => c.id);
   // This file pins the 'guest' leaver setting (lib/guestRules): the clan keeps its leavers as guests.
   // The default, 'ask', leaves them for staff instead (last test).
@@ -164,7 +162,7 @@ test('an alt with no seat in the home clan is NOT seated when the clan approves 
 });
 
 test('…and gets a guest seat through the guest door when the clan is open', async () => {
-  await db.update(s.clans).set({ guestPolicy: 'open' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ guestPolicy: 'open' }).where(eq(s.hosts.id, clanId));
   await A.resolvePluginMember(play('afk', 'CREDIT'));
   const seat = await seatIn(clanId, 'CREDIT');
   assert.ok(seat, 'seated');
@@ -175,7 +173,7 @@ test('…and gets a guest seat through the guest door when the clan is open', as
 
 test('in a clan where the person is only a guest, a play never seats another character', async () => {
   const [me] = await db.select().from(s.users).where(eq(s.users.pluginTokenHash, tokenHash(TOKEN)));
-  await db.update(s.clans).set({ guestPolicy: 'open' }).where(eq(s.clans.id, otherClanId));
+  await db.update(s.hosts).set({ guestPolicy: 'open' }).where(eq(s.hosts.id, otherClanId));
   await character(me.playerId!, 'VISITOR', { clan: otherClanId, kind: 'guest' });
   await character(me.playerId!, 'SECONDALT');
   await A.resolvePluginMember(play('lfl', 'SECONDALT'));
@@ -229,7 +227,7 @@ test('somebody staff removed stays removed, and their drops stop posting here', 
   const G = await import('../src/lib/guestAdmission.ts');
   const { socialEmissionClans } = await import('../src/lib/emissionRouting.ts');
   const { eq: is } = await import('drizzle-orm');
-  await db.update(s.clans).set({ guestPolicy: 'open' }).where(is(s.clans.id, clanId));
+  await db.update(s.hosts).set({ guestPolicy: 'open' }).where(is(s.hosts.id, clanId));
   const [guest] = await db.insert(s.players).values({ displayName: 'former guest' }).returning();
   await db.insert(s.users).values({ displayName: 'former guest', discordId: 'disc-former', pluginTokenHash: tokenHash('token-former'), playerId: guest.id });
   const posts = async (id: number) => (await socialEmissionClans(id)).some((c) => c.clanId === clanId);
@@ -252,7 +250,7 @@ test('somebody staff removed stays removed, and their drops stop posting here', 
     }
   } finally {
     await settings.setSetting(clanId, 'leaver_policy', 'guest');
-    await db.update(s.clans).set({ guestPolicy: 'approval' }).where(is(s.clans.id, clanId));
+    await db.update(s.hosts).set({ guestPolicy: 'approval' }).where(is(s.hosts.id, clanId));
   }
 });
 

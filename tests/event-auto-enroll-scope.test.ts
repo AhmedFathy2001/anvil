@@ -31,12 +31,12 @@ before(async () => {
   enroll = await import('../src/lib/enroll.ts');
 
   const [host, other] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'host', name: 'Host Clan' },
       { slug: 'other', name: 'Other Clan' },
     ])
-    .returning({ id: s.clans.id });
+    .returning({ id: s.hosts.id });
   hostClan = host!.id;
 
   // Two plugin users in the host clan, two in a clan with nothing to do with the event.

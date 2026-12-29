@@ -61,7 +61,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   ({ runStatsSweep } = await import('../src/lib/statsSweep.ts'));
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'forge', name: 'Forge Test' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'forge', name: 'Forge Test' }).returning();
 
   // The racer: a member in an active SOTW, so competition work.
   const [p1] = await db.insert(s.players).values({ displayName: 'Racer' }).returning();

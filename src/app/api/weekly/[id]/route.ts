@@ -32,7 +32,7 @@ export async function GET(
   const participants = await db.select().from(weeklyParticipants)
     .where(eq(weeklyParticipants.competitionId, compId));
 
-  // Names not on Anvil yet are their clan's: masked for anyone outside the racing clans (lib/hiscoresMembers).
+  // A banned owner's or deleted person's characters are masked for anyone outside the racing clans (lib/clanInsider).
   const hidden = new Set<string>();
   for (const c of await racingClans(comp[0])) for (const k of await hiddenNamesForViewer(c.id)) hidden.add(k);
   const leaderboard = maskHiddenNames(await competitionBoard(comp[0], participants), hidden);

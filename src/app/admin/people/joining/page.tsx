@@ -6,35 +6,26 @@ import { avatarUrl } from "@/lib/discord-oauth";
 import { requireClan } from "@/lib/clanContext";
 import { pendingClaimRequests } from "@/lib/claimRequests";
 import { clanReports, openReportAccountIds } from "@/lib/characterReports";
-import SentToAnvil from "../needs-review/SentToAnvil";
-import VerificationsClient, {
-  type PendingMember,
-} from "../needs-review/VerificationsClient";
-import ClaimRequestsClient from "../needs-review/ClaimRequestsClient";
-import GuideLink from "@/components/GuideLink";
 import { creatorAway } from "@/lib/creatorGuard";
 import { leftInGame } from "@/lib/guestRulesDb";
-import LeftInGameClient from "../needs-review/LeftInGameClient";
-
 import { verifyUser } from "@/lib/auth";
 import { atLeast, holdsModeratorTier } from "@/lib/clanRoles";
 import { pendingRequests } from "@/lib/guestAdmission";
-import { waitingCount } from "@/lib/clanTrialsDb";
-import JoinRequests from "../JoinRequests";
-import RecruitRequests from "../RecruitRequests";
+import { loadSheet, staffList } from "@/lib/clanTrialsDb";
+import { gettingIn, isInvited, joiningNotes, joiningRules } from "@/lib/joining";
+import { closesAt } from "@/lib/joiningRules";
+import type { JoinRow, PendingMember } from "@/lib/joiningRows";
 import { openRecruitRequests } from "@/lib/recruit";
-import { loadSheet } from "@/lib/clanTrialsDb";
 import { getDiscordInviteUrl } from "@/lib/pluginConfig";
-import TrialsAdmin from "../trials/TrialsAdmin";
-import PolicyClient from "../access/PolicyClient";
-import JoiningFilter, { type JoiningSection } from "./JoiningFilter";
+import JoiningClient from "./JoiningClient";
+
 export const dynamic = "force-dynamic";
 
 /**
- * JOINING: everything about getting in, on one page. What used to be four places (join requests on
- * the roster, Needs review, Trials, Who can join) is now one list of who is waiting, with a chip per
- * kind, and the rules under it. Each part is the component its old tab used, so every button and
- * check works as it did; old addresses redirect here with a hash to their part.
+ * JOINING: everything about getting in, on one page. One list of who is waiting, whatever they wait
+ * for, with a chip per kind; the person picked opens beside it with their facts and what staff can do.
+ * Each kind is still answered by its own route, so every check works as it did. The rules are the next
+ * tab, for admins. Old addresses redirect here with a hash to their kind.
  */
 export default async function JoiningPage() {
   // In-game clans only (lib/creatorSpaces CREATOR_HIDDEN_ADMIN_PATHS).
@@ -45,15 +36,17 @@ export default async function JoiningPage() {
   // Moderator TIER, as each part's own API asks: guest asks and trials are moderator work, the
   // Guests rules are an admin's (they decide who can reach the clan at all).
   const isModerator = holdsModeratorTier(session);
-  const [claimRequests, leavers, requests, trialsWaiting, recruits, trialSheet, invite] = await Promise.all([
+  const none = Promise.resolve([]);
+  const [claimRequests, leavers, guests, asks, trials, getIn, rules, sheet, invite] = await Promise.all([
     pendingClaimRequests(clan.id),
     leftInGame(clan.id),
-    isModerator ? pendingRequests(clan.id) : Promise.resolve([]),
-    isModerator ? waitingCount(clan.id) : Promise.resolve(0),
-    // Players asking to join (lib/recruit): moderator work, like guest asks.
-    isModerator ? openRecruitRequests(clan.id) : Promise.resolve([]),
-    isModerator ? loadSheet(clan.id).catch(() => null) : Promise.resolve(null),
-    isModerator ? getDiscordInviteUrl(clan.id).catch(() => null) : Promise.resolve(null),
+    isModerator ? pendingRequests(clan.id) : none,
+    isModerator ? openRecruitRequests(clan.id) : none,
+    isModerator ? staffList(clan.id) : none,
+    isModerator ? gettingIn(clan.id) : none,
+    joiningRules(clan.id),
+    loadSheet(clan.id),
+    getDiscordInviteUrl(clan.id).catch(() => null),
   ]);
   const rows = await db
     .select({
@@ -100,12 +93,6 @@ export default async function JoiningPage() {
   const latestSent = new Map<number, (typeof sent)[number]>();
   for (const r of sent)
     if (!latestSent.has(r.accountId)) latestSent.set(r.accountId, r);
-  const claimItems = claimRequests.map((c) => ({
-    ...c,
-    forwarded: reported.has(c.accountId),
-    report: latestSent.get(c.accountId) ?? null,
-  }));
-
   const items: PendingMember[] = rows.map((r) => ({
     id: r.id,
     rsn: r.rsn,
@@ -116,145 +103,70 @@ export default async function JoiningPage() {
     claimedAt: r.claimedAt,
     notes: r.notes,
     user: r.userId
-      ? {
-          id: r.userId,
-          displayName: r.displayName,
-          discordUsername: r.discordUsername,
-          avatarUrl: avatarUrl(r.discordId ?? "", r.discordAvatar),
-        }
+      ? { displayName: r.displayName, discordUsername: r.discordUsername, avatarUrl: avatarUrl(r.discordId ?? "", r.discordAvatar) }
       : null,
   }));
 
-  const sections: JoiningSection[] = [
-    // Players asking to join first: the newest kind of waiting, and the one a stranger is watching.
-    ...(isModerator
-      ? [
-          {
-            key: "recruits",
-            label: "Asking to join",
-            count: recruits.length,
-            node: (
-              <div id="recruits" className="scroll-mt-20">
-                <RecruitRequests
-                  initial={recruits}
-                  trialsOn={!!trialSheet?.on}
-                  hasInvite={!!invite}
-                />
-              </div>
-            ),
-          },
-        ]
-      : []),
-    {
-      key: "left",
-      label: "Left in game",
-      count: leavers.length,
-      node: (
-        <div id="left" className="scroll-mt-20">
-          <LeftInGameClient initial={leavers} />
-        </div>
-      ),
-    },
-    {
-      key: "claims",
-      label: "Claims",
-      count: claimItems.length,
-      node: (
-        <div id="claims" className="scroll-mt-20">
-          <ClaimRequestsClient items={claimItems} />
-        </div>
-      ),
-    },
-    {
-      key: "review",
-      label: "Newcomers",
-      count: items.length,
-      node: (
-        <div id="review" className="scroll-mt-20">
-          <div className="mb-1.5 flex items-center gap-2.5">
-            <span className="molten h-5 w-1 shrink-0 rounded-sm" />
-            <h2 className="text-[16.5px] font-semibold">
-              Awaiting confirmation
-            </h2>
-          </div>
-          <p className="mb-1.5 ml-4 max-w-[64ch] text-[13.5px] text-text-muted">
-            People who linked a character — by gaining XP on it, by asking, or
-            just by playing it with the plugin. They can already play and lose
-            nothing while they wait. Check the Discord name matches the
-            character and approve. If it looks wrong, report it — taking a
-            character off someone is Anvil&rsquo;s call, since it is theirs in
-            every clan. A report from your clan owner about a character that is
-            only in your clan is done straight away, and Anvil double-checks it.
-          </p>
-          <p className="mb-3.5 ml-4">
-            <GuideLink href="/guide/moderator#verify">
-              What to check before you approve
-            </GuideLink>
-          </p>
-          <VerificationsClient items={items} />
-        </div>
-      ),
-    },
-    ...(isModerator
-      ? [
-          {
-            key: "requests",
-            label: "Asking to guest",
-            count: requests.length,
-            node: (
-              <div id="requests" className="scroll-mt-20">
-                <JoinRequests initial={requests} />
-              </div>
-            ),
-          },
-        ]
-      : []),
-    ...(isModerator
-      ? [
-          {
-            key: "trials",
-            label: "Trials",
-            count: trialsWaiting,
-            always: true,
-            node: (
-              <div id="trials" className="scroll-mt-20">
-                <div className="mb-3 flex items-center gap-2.5">
-                  <span className="molten h-5 w-1 shrink-0 rounded-sm" />
-                  <h2 className="text-[16.5px] font-semibold">Trials</h2>
-                </div>
-                <TrialsAdmin />
-              </div>
-            ),
-          },
-        ]
-      : []),
-    {
-      key: "sent",
-      label: "Sent to Anvil",
-      count: null,
-      always: true,
-      node: <SentToAnvil reports={sent} />,
-    },
-    ...(isAdmin
-      ? [
-          {
-            key: "guests",
-            label: "Guests",
-            count: null,
-            always: true,
-            node: (
-              <div id="guests" className="scroll-mt-20">
-                <div className="mb-3 flex items-center gap-2.5">
-                  <span className="molten h-5 w-1 shrink-0 rounded-sm" />
-                  <h2 className="text-[16.5px] font-semibold">Guests</h2>
-                </div>
-                <PolicyClient />
-              </div>
-            ),
-          },
-        ]
-      : []),
+  const live = trials.filter((t) => t.status === "draft" || t.status === "submitted");
+  const decided = trials.filter((t) => t.status === "passed" || t.status === "failed");
+  const notes = await joiningNotes(clan.id, [
+    ...new Set([...asks.map((a) => a.accountId), ...trials.map((t) => t.accountId), ...getIn.map((g) => g.accountId)].filter((x): x is number => x != null)),
+  ]);
+  const iso = (at: string | null) => (at == null ? null : at.includes("T") ? at : `${at.replace(" ", "T")}Z`);
+
+  const list: JoinRow[] = [
+    ...asks.map((a): JoinRow => ({
+      kind: "ask", group: "join", key: `ask${a.id}`, name: a.rsn, accountId: a.accountId, at: a.askedAt, theirs: false,
+      line: a.unproven ? "Asked, not linked yet" : "Asked to join",
+      ask: a, note: a.accountId != null ? (notes.get(a.accountId) ?? null) : null,
+    })),
+    ...live.map((t): JoinRow => {
+      const note = notes.get(t.accountId) ?? null;
+      const touched = Math.max(...[t.createdAt, t.updatedAt, note?.remindedAt].map((x) => (x ? Date.parse(x) : 0)));
+      const closes = t.status === "draft" ? closesAt(rules, touched) : null;
+      return {
+        kind: "trial", group: "trial", key: `trial${t.id}`, name: t.rsn, accountId: t.accountId, at: t.submittedAt ?? t.createdAt, theirs: t.status === "draft",
+        line: t.status === "submitted" ? (t.tally.done + t.tally.missed > 0 ? "Trial sent in, grading" : "Trial sent in") : t.updatedAt ? "Choosing their trial" : "Has not started",
+        trial: t, closes: closes == null ? null : new Date(closes).toISOString(), note,
+      };
+    }),
+    ...getIn.map((g): JoinRow => {
+      const note = notes.get(g.accountId) ?? null;
+      const invited = isInvited(note ?? undefined, g.since);
+      return {
+        kind: "in", group: "in", key: `in${g.accountId}`, name: g.rsn, accountId: g.accountId, at: g.since, theirs: invited,
+        line: invited ? "Invited, waiting to show up" : `${g.passed ? "Passed" : "Accepted"}, needs an in-game invite`,
+        getIn: g, invited, note,
+      };
+    }),
+    ...leavers.map((l): JoinRow => ({ kind: "left", group: "left", key: `left${l.seatId}`, name: l.rsn, at: iso(l.leftAt), theirs: false, line: "Left in game", left: l })),
+    ...claimRequests.map((c): JoinRow => {
+      const forwarded = reported.has(c.accountId);
+      return {
+        kind: "claim", group: "link", key: `claim${c.id}`, name: c.rsn, at: iso(c.requestedAt), theirs: false,
+        line: forwarded ? "Waiting for Anvil" : `${c.requester.displayName ?? "Someone"} says it is theirs`,
+        claim: { ...c, forwarded, report: latestSent.get(c.accountId) ?? null },
+      };
+    }),
+    ...items.map((m): JoinRow => ({
+      kind: "review", group: "link", key: `review${m.id}`, name: m.rsn, at: iso(m.verifiedAt ?? m.claimedAt), theirs: false,
+      line: m.reported ? "Waiting for Anvil" : "New, check it is them", member: m,
+    })),
+    ...guests.map((g): JoinRow => ({ kind: "guest", group: "guest", key: `guest${g.id}`, name: g.rsn, at: iso(g.requestedAt), theirs: false, line: "Wants to be a guest", guest: g })),
   ];
 
-  return <JoiningFilter sections={sections} />;
+  return (
+    <JoiningClient
+      rows={list}
+      decided={decided.map((t) => ({ trial: t, retryOk: notes.get(t.accountId)?.retryOk ?? false }))}
+      sent={sent}
+      isAdmin={isAdmin}
+      isModerator={isModerator}
+      meUserId={session?.userId ?? null}
+      rules={rules}
+      sheet={{ on: sheet.on, raids: sheet.raids.map((r) => r.name) }}
+      hasInvite={!!invite}
+      now={Date.now()}
+    />
+  );
 }

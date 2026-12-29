@@ -35,7 +35,7 @@ async function person(name: string, verified = true) {
   return u.id;
 }
 async function clanWith(slug: string) {
-  const [c] = await db.insert(s.clans).values({ slug, name: slug.toUpperCase() }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug, name: slug.toUpperCase() }).returning();
   return c.id;
 }
 async function grant(clanId: number, userId: number, role: string) {

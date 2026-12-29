@@ -20,13 +20,14 @@ import type { Moment } from '@/lib/clanMomentsRules';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, clans, events } from '@/db/schema';
+import { clanRoster, hosts, events } from '@/db/schema';
 import { listClanEvents } from '@/lib/clanEvents';
 import { loadHubView, weeklyValueText, type HubKind } from '@/lib/eventsHub';
 import { getClanAnalytics, listMembers } from '@/lib/memberProfile';
 
 // Focus tags and requirements live in the pure lib/recruitRules (the /clans filters and the plugin read them too).
 import { asFocus, cleanRequirements, type ClanFocus, type ClanRequirements } from '@/lib/recruitRules';
+import { findHost } from '@/lib/hostRow';
 export { asFocus, type ClanFocus, type ClanRequirements };
 
 export interface PublicClanHome {
@@ -50,7 +51,7 @@ export interface PublicClanHome {
   /** Its picked colour (lib/artPalette), or null for Anvil gold. */
   accent: string | null;
   recruiting: boolean;
-  /** The clan takes trials on Anvil (lib/clanTrials): the recruiting box links to /clans/trial/<slug>. */
+  /** The clan takes trials on Anvil (lib/clanTrials): the recruiting box links to /clans/join/<slug>. */
   trials: boolean;
   openToChallenges: boolean;
   guestPolicy: string;
@@ -71,7 +72,7 @@ function tenureOf(clan: Parameters<typeof clanTenure>[0]): PublicClanHome['tenur
 
 export async function publicClanHomeView(clanId: number, discordInvite: string | null = null): Promise<PublicClanHome | null> {
   // clan-scope: global -- addressed by clan id (the page's own clan); this reads that clan's own row.
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId) });
+  const clan = await findHost(eq(hosts.id, clanId));
   if (!clan) return null;
 
   // MEMBER SEATS — the same count the Clan Hall card (lib/apexDirectory) and the members' own home

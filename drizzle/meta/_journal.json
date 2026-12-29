@@ -2283,6 +2283,83 @@
       "when": 1797191210000,
       "tag": "0400_solo_team_names",
       "breakpoints": true
+    },
+    {
+      "idx": 394,
+      "version": "7",
+      "when": 1797191211000,
+      "tag": "0401_tracked_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 395,
+      "version": "7",
+      "when": 1797191212000,
+      "tag": "0402_off_hiscores_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 396,
+      "version": "7",
+      "when": 1797277612000,
+      "tag": "0403_outside_years",
+      "breakpoints": true
+    },
+    {
+      "idx": 397,
+      "version": "7",
+      "when": 1797364012000,
+      "tag": "0404_earlier_years",
+      "breakpoints": true
+    },
+    {
+      "idx": 398,
+      "version": "7",
+      "when": 1797450412000,
+      "tag": "0405_clans_public",
+      "breakpoints": true
+    },
+    {
+      "idx": 399,
+      "version": "7",
+      "when": 1797450472000,
+      "tag": "0406_hosts",
+      "breakpoints": true
+    },
+    {
+      "idx": 400,
+      "version": "7",
+      "when": 1797450532000,
+      "tag": "0407_host_names_not_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 401,
+      "version": "7",
+      "when": 1797450592000,
+      "tag": "0408_poll_setup",
+      "breakpoints": true
+    },
+    {
+      "idx": 402,
+      "version": "7",
+      "when": 1797450593000,
+      "tag": "0409_estimated_days",
+      "breakpoints": true
+    },
+    {
+      "idx": 403,
+      "version": "7",
+      "when": 1797450594000,
+      "tag": "0410_joining_path",
+      "breakpoints": true
+    },
+    {
+      "idx": 404,
+      "version": "7",
+      "when": 1797450654000,
+      "tag": "0411_drop_old_clans_view",
+      "breakpoints": true
     }
   ]
 }

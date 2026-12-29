@@ -41,8 +41,8 @@ before(async () => {
   SR = await import('../src/lib/siteReactions.ts');
   V = await import('../src/lib/pluginUi/views.ts');
 
-  [{ id: ids.clan }] = await db.insert(s.clans).values({ slug: 'who-clan', name: 'Who Clan' }).returning();
-  [{ id: ids.other }] = await db.insert(s.clans).values({ slug: 'who-other', name: 'Other' }).returning();
+  [{ id: ids.clan }] = await db.insert(s.hosts).values({ slug: 'who-clan', name: 'Who Clan' }).returning();
+  [{ id: ids.other }] = await db.insert(s.hosts).values({ slug: 'who-other', name: 'Other' }).returning();
 
   const lucky = await person('lucky', 'lucky-token');
   const luckySeat = await seat(lucky.playerId, 'Lucky One', ids.clan);

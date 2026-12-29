@@ -10,21 +10,26 @@
 // nothing else), and the cache means a popular name costs one request per half hour however many
 // people look it up.
 //
+// A name found is also read daily from then on (lib/trackedNames), whatever the viewer is told.
+//
 // PRIVACY: a hidden Anvil account (a platform-banned owner's) must stay indistinguishable from a
 // name Anvil has never seen. So this does NOT ask whether an account holds the name: every name the
 // viewer can't see — hidden or missing — gets the same hiscores card, built only from what Jagex
-// publishes to anyone. Nothing here reads an account, so there is nothing of one to leak.
+// publishes to anyone. The answer never reads an account, so there is nothing of one to leak.
 
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { publicHiscoresCache } from '@/db/schema';
 import { isPlausibleRsn, normalizeRsn, sanitizeRsn } from '@/lib/auth';
+import { sharedWork } from '@/lib/crossProcess';
+import { FALLBACK_TABLES, lacksMainStats, withModeStats } from '@/lib/modeStatsCard';
 import { fetchModeSnapshot, fetchSnapshotWithRetry, type HiscoresSnapshot, type SnapshotFetch } from '@/lib/hiscores';
 import { profileFromSnapshot } from '@/lib/memberProfile';
 import { shapePlayerCard, type PlayerCard } from '@/lib/playerCardShape';
 import { isPublicHiscoresFresh, type PublicHiscoresOutcome } from '@/lib/publicHiscoresPolicy';
 import { rateLimitByKey } from '@/lib/rate-limit';
+import { trackName } from '@/lib/trackedNames';
 
 export type PublicHiscoresCardResult =
   | { kind: 'card'; card: PlayerCard }
@@ -44,6 +49,8 @@ export interface PublicHiscoresDeps {
    * answer is cached beside the main one under its own key, with the same budget and the same TTLs.
    */
   table?: string;
+  /** Keep reading the name from now on (lib/trackedNames). Main-table lookups only. */
+  track?: (rsn: string) => Promise<unknown>;
 }
 
 /** Two lookups a second across the whole app — well under what the sweep itself spends. */
@@ -53,8 +60,8 @@ async function acquireGlobal(): Promise<boolean> {
   return (await rateLimitByKey('hiscores-ondemand', 'global', GLOBAL_BUDGET)).ok;
 }
 
-// Two people opening the same stranger at once should cost one fetch, not two. Per process only, which
-// is all it needs to be: the cache covers everything after the first answer lands.
+// Two people opening the same stranger at once cost one fetch, not two: this map inside one process,
+// sharedWork across all of them. The cache covers everything after the first answer lands.
 const inflight = new Map<string, Promise<PublicHiscoresCardResult>>();
 
 export async function publicHiscoresCard(rsn: string, deps: PublicHiscoresDeps = {}): Promise<PublicHiscoresCardResult> {
@@ -66,19 +73,58 @@ export async function publicHiscoresCard(rsn: string, deps: PublicHiscoresDeps =
   const cacheKey = deps.table ? `${deps.table}:${key}` : key;
   const pending = inflight.get(cacheKey);
   if (pending) return pending;
-  const run = lookup(clean, cacheKey, deps).finally(() => inflight.delete(cacheKey));
+  const run = lookup(clean, cacheKey, deps)
+    .then(async (r) => {
+      // Somebody wanted this player: read them daily from now on. Tests pass their own `fetch` and are left alone.
+      const track = deps.track ?? (deps.fetch ? null : trackName);
+      if (r.kind === 'card' && !deps.table && track) await track(clean);
+      return r;
+    })
+    .finally(() => inflight.delete(cacheKey));
   inflight.set(cacheKey, run);
   return run;
 }
 
+/** `card` with a game-mode table's numbers over it, when the name is on one; else `card` unchanged. */
+export async function modeStatsOver(card: PlayerCard, read: typeof publicHiscoresCard = publicHiscoresCard): Promise<PlayerCard> {
+  for (const from of FALLBACK_TABLES) {
+    const mode = await read(card.rsn, { table: from.table }).catch(() => null);
+    if (mode?.kind === 'card' && !lacksMainStats(mode.card)) return withModeStats(card, mode.card, from);
+  }
+  return card;
+}
+
+/** A name off the main table, else off a game-mode one (a Hardcore Worlds save has nothing on the main table). */
+export async function anyHiscoresCard(rsn: string, read: typeof publicHiscoresCard = publicHiscoresCard): Promise<PublicHiscoresCardResult> {
+  const main = await read(rsn);
+  if (main.kind === 'busy') return main;
+  if (main.kind === 'card') return { kind: 'card', card: lacksMainStats(main.card) ? await modeStatsOver(main.card, read) : main.card };
+  for (const from of FALLBACK_TABLES) {
+    const mode = await read(rsn, { table: from.table }).catch(() => null);
+    if (mode?.kind === 'card') return { kind: 'card', card: withModeStats(mode.card, mode.card, from) };
+  }
+  return main;
+}
+
+/** Longer than a read with its retries takes. */
+const FETCH_HOLD_MS = 45_000;
+
 async function lookup(rsn: string, key: string, deps: PublicHiscoresDeps): Promise<PublicHiscoresCardResult> {
   const now = (deps.now ?? Date.now)();
-  const cached = await db.query.publicHiscoresCache.findFirst({ where: eq(publicHiscoresCache.rsnKey, key) });
-  if (cached && isPublicHiscoresFresh(cached.outcome, cached.fetchedAt, now)) return fromCache(cached);
+  const read = () => db.query.publicHiscoresCache.findFirst({ where: eq(publicHiscoresCache.rsnKey, key) });
+  const fresh = (row: Awaited<ReturnType<typeof read>>) => (row && isPublicHiscoresFresh(row.outcome, row.fetchedAt, now) ? fromCache(row) : null);
+  const cached = await read();
+  const hit = fresh(cached);
+  if (hit) return hit;
 
   // Expired or missing. A stale row is still the better answer than "busy" when we cannot refresh it,
-  // so it is kept in hand for both failure paths below.
+  // so it is kept in hand for every failure path.
   const stale = cached ? fromCache(cached) : null;
+  const found = await sharedWork('hiscores-ondemand', key, FETCH_HOLD_MS, async () => fresh(await read()), () => refresh(rsn, key, now, stale, deps));
+  return found ?? stale ?? { kind: 'busy', retryAfterSec: 30 };
+}
+
+async function refresh(rsn: string, key: string, now: number, stale: PublicHiscoresCardResult | null, deps: PublicHiscoresDeps): Promise<PublicHiscoresCardResult> {
   if (!(await (deps.acquire ?? acquireGlobal)())) return stale ?? { kind: 'busy', retryAfterSec: 2 };
 
   const table = deps.table;

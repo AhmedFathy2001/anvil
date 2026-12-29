@@ -23,7 +23,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   TP = await import('../src/lib/teamPlacementDb.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'streamer', name: 'Streamer Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'streamer', name: 'Streamer Clan' }).returning();
   clanId = clan.id;
 });
 

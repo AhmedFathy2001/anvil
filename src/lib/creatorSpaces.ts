@@ -26,15 +26,16 @@ import type { FeatureKey } from '@/lib/features';
 // 'friends' is a Supporter's hidden host for private events with friends (lib/friendEventRules): NOT a
 // creator space (no page, no plan, no streaming), but like one it has no in-game clan behind it, so
 // its players are event players and nobody is ever on a roster there.
-export type ClanKind = 'clan' | 'creator' | 'friends';
+// 'goals' is one character's hidden host for its goals boards (lib/goalBoards): the same, for one player.
+export type ClanKind = 'clan' | 'creator' | 'friends' | 'goals';
 
 export function isClanKind(v: unknown): v is ClanKind {
-  return v === 'clan' || v === 'creator' || v === 'friends';
+  return v === 'clan' || v === 'creator' || v === 'friends' || v === 'goals';
 }
 
 /** Unknown values read as an ordinary clan — the stricter answer for entry (see outsiderNeedsApproval). */
 export function clanKindOf(v: string | null | undefined): ClanKind {
-  return v === 'creator' ? 'creator' : v === 'friends' ? 'friends' : 'clan';
+  return v === 'creator' || v === 'friends' || v === 'goals' ? v : 'clan';
 }
 
 /**
@@ -57,7 +58,7 @@ export function isCreatorSpace(clan: { kind?: string | null } | null | undefined
 //
 // The streamer features — Twitch / Kick / YouTube channel, "Who can join?" gates, the OBS overlay's
 // mark, `!join` — belong to any space that STREAMS: a creator space always, and an ordinary clan once
-// an admin turns on Streaming (clans.streaming). A clan's event is only streamed when its "Who can
+// an admin turns on Streaming (hosts.streaming). A clan's event is only streamed when its "Who can
 // join?" lets viewers in (events.openToViewers); "Members only" is the default and today's behaviour.
 // Whoever joins a streamed event as an outsider gets an EVENT seat (lib/eventPlayers), never a guest one.
 
@@ -518,8 +519,8 @@ export function groupClansAndSpaces<T>(items: readonly T[], kindOf: (item: T) =>
   const spaces: T[] = [];
   for (const it of items) {
     const kind = clanKindOf(kindOf(it));
-    // A friends host is neither: it has its own "Friends events" entry (/host/friends).
-    if (kind === 'friends') continue;
+    // A friends host is neither: it has its own "Friends events" entry (/host/friends). Nor a goals host (/goals).
+    if (kind === 'friends' || kind === 'goals') continue;
     (kind === 'creator' ? spaces : clans).push(it);
   }
   const out: ClanKindGroup<T>[] = [];

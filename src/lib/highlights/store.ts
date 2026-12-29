@@ -21,7 +21,7 @@ import {
   clanMemberships,
   clanTwitchChannels,
   clanYoutubeChannels,
-  clans,
+  hosts,
   completions,
   eventParticipants,
   events,
@@ -126,8 +126,8 @@ async function eventContext(eventId: number): Promise<EventContext | null> {
     columns: { id: true, clanId: true, name: true, openToViewers: true, rules: true, endDate: true, forceEndedAt: true },
   });
   if (!ev) return null;
-  const clan = await db.query.clans.findFirst({
-    where: eq(clans.id, ev.clanId),
+  const clan = await db.query.hosts.findFirst({
+    where: eq(hosts.id, ev.clanId),
     columns: { kind: true, streaming: true, highlightsAutoClip: true },
   });
   const streamed = streamedEvent(clan, ev);
@@ -722,13 +722,13 @@ export interface StaffHighlight extends ShownHighlight {
 export async function highlightsForStaff(opts: { featurable?: boolean; limit?: number } = {}): Promise<StaffHighlight[]> {
   // clan-scope: global -- platform staff list across every clan.
   const rows = await db
-    .select({ h: streamHighlights, eventName: events.name, visibility: events.visibility, clanName: clans.name, clanSlug: clans.slug, promo: clans.highlightsPromo })
+    .select({ h: streamHighlights, eventName: events.name, visibility: events.visibility, clanName: hosts.name, clanSlug: hosts.slug, promo: hosts.highlightsPromo })
     .from(streamHighlights)
     .innerJoin(events, eq(events.id, streamHighlights.eventId))
-    .innerJoin(clans, eq(clans.id, streamHighlights.clanId))
+    .innerJoin(hosts, eq(hosts.id, streamHighlights.clanId))
     .where(
       and(
-        opts.featurable ? and(eq(clans.highlightsPromo, true), eq(streamHighlights.clipStatus, 'ready'), eq(streamHighlights.channelOwner, 'host'), isNull(streamHighlights.staffHiddenAt)) : undefined,
+        opts.featurable ? and(eq(hosts.highlightsPromo, true), eq(streamHighlights.clipStatus, 'ready'), eq(streamHighlights.channelOwner, 'host'), isNull(streamHighlights.staffHiddenAt)) : undefined,
       ),
     )
     .orderBy(desc(streamHighlights.occurredAt))
@@ -769,16 +769,16 @@ export interface HostHighlightSettings {
 
 export async function hostHighlightSettings(clanId: number): Promise<HostHighlightSettings> {
   // clan-scope: the caller's own resolved space.
-  const c = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { highlightsAutoClip: true, highlightsPromo: true } });
+  const c = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { highlightsAutoClip: true, highlightsPromo: true } });
   return { autoClip: c?.highlightsAutoClip ?? true, promo: c?.highlightsPromo ?? false };
 }
 
 export async function setHostHighlightSettings(clanId: number, patch: Partial<HostHighlightSettings>): Promise<HostHighlightSettings> {
-  const set: Partial<typeof clans.$inferInsert> = {};
+  const set: Partial<typeof hosts.$inferInsert> = {};
   if (typeof patch.autoClip === 'boolean') set.highlightsAutoClip = patch.autoClip;
   if (typeof patch.promo === 'boolean') set.highlightsPromo = patch.promo;
   // clan-scope: the caller's own resolved space.
-  if (Object.keys(set).length) await db.update(clans).set(set).where(eq(clans.id, clanId));
+  if (Object.keys(set).length) await db.update(hosts).set(set).where(eq(hosts.id, clanId));
   return hostHighlightSettings(clanId);
 }
 

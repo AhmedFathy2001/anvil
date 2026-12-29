@@ -31,7 +31,7 @@ let n = 0;
 /** A clan with a person on it, an event they signed up to and scored on, staff, a setting, a weekly. */
 async function seedClan(slug: string) {
   n++;
-  const [clan] = await db.insert(s.clans).values({ slug, name: `Clan ${slug}` }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug, name: `Clan ${slug}` }).returning();
   const [player] = await db.insert(s.players).values({ displayName: `Person ${n}` }).returning();
   const [user] = await db.insert(s.users).values({ displayName: `Login ${n}`, playerId: player.id }).returning();
   const [account] = await db
@@ -106,7 +106,7 @@ test('a renamed clan keeps its old address, which no other clan can claim', asyn
   const moved = await seedClan('oldname');
   const other = await seedClan('bystander');
   await db.insert(s.retiredClanSlugs).values({ slug: 'oldname', clanId: moved.clan.id });
-  await pool.query(`update clans set slug = 'newname' where id = ${moved.clan.id}`);
+  await pool.query(`update hosts set slug = 'newname' where id = ${moved.clan.id}`);
 
   const { checkSlug } = await import('../src/lib/clanCreate.ts');
   assert.deepEqual(await checkSlug('oldname'), { ok: false, reason: 'taken' });

@@ -53,7 +53,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   ({ mergeSeats } = await import('../src/lib/mergeSeats.ts'));
-  const [clan] = await db.insert(s.clans).values({ slug: 'afk', name: 'The AFK Spot' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'afk', name: 'The AFK Spot' }).returning();
   clanId = clan.id;
 });
 

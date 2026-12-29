@@ -14,7 +14,7 @@
 import { and, eq, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans, supporterSubscriptions, unmatchedPurchases, users } from '@/db/schema';
+import { clanAuditLog, hosts, supporterSubscriptions, unmatchedPurchases, users } from '@/db/schema';
 import { checkSaleWithGumroad } from '@/lib/gumroad';
 import { billingTierOf } from '@/lib/billingCatalog';
 import { logBilling } from '@/lib/billingLapse';
@@ -23,6 +23,7 @@ import { afterSupporterChange } from '@/lib/anvilDiscord';
 import { startSupporterMembership } from '@/lib/supporterBilling';
 import { supporterTierForGumroad } from '@/lib/supporterTiers';
 import { attachTargetProblem, cleanNote, eventFromRow, replaceProblem } from '@/lib/unmatchedPurchaseRules';
+import { findHost } from '@/lib/hostRow';
 
 export type ActionResult =
   | { ok: true; plan?: string | null; note?: string | null }
@@ -89,7 +90,7 @@ export async function attachToSpace(opts: {
   const row = got.row;
   if (DEAD_STATES.has(row.gumroadState)) return fail(409, `Gumroad has since reported this membership ${row.gumroadState}. Dismiss it instead.`);
 
-  const target = await db.query.clans.findFirst({ where: eq(clans.id, opts.clanId) });
+  const target = await findHost(eq(hosts.id, opts.clanId));
   if (!target) return fail(404, 'No such space.');
   const problem = attachTargetProblem(row.kind, target);
   if (problem) return fail(400, problem);
@@ -97,8 +98,8 @@ export async function attachToSpace(opts: {
   if (row.gumroadSaleId && row.gumroadSaleId === target.gumroadSaleId) return fail(409, 'That space already has this sale applied.');
   if (row.gumroadSubscriptionId) {
     if (target.gumroadSubscriptionId === row.gumroadSubscriptionId) return fail(409, 'That space already holds this membership.');
-    const holder = await db.query.clans.findFirst({
-      where: and(eq(clans.gumroadSubscriptionId, row.gumroadSubscriptionId), ne(clans.id, target.id)),
+    const holder = await db.query.hosts.findFirst({
+      where: and(eq(hosts.gumroadSubscriptionId, row.gumroadSubscriptionId), ne(hosts.id, target.id)),
       columns: { name: true, slug: true },
     });
     // Two spaces holding one subscription would make every later notification land on whichever the
@@ -136,7 +137,7 @@ export async function attachToSpace(opts: {
   // Gumroad already told us the buyer cancelled (the row heard it while open): the webhook would have
   // set the cancel flag on that notification, so it is set now. The plan runs to the term's end.
   if (row.gumroadState === 'cancelled') {
-    await db.update(clans).set({ cancelAtPeriodEnd: true }).where(eq(clans.id, target.id));
+    await db.update(hosts).set({ cancelAtPeriodEnd: true }).where(eq(hosts.id, target.id));
     await logBilling(target.id, 'billing_cancelled', { plan: result.plan ?? target.plan, effective: 'period end' }, notes);
   }
 

@@ -6,8 +6,10 @@ import FeatureGroups from '@/components/landing/FeatureGroups';
 import FormatList from '@/components/landing/FormatList';
 import LandingSearch from '@/components/landing/LandingSearch';
 import PluginFeatures from '@/components/landing/PluginFeatures';
+import WrappedFinder from '@/components/wrapped/WrappedFinder';
 import Faq from '@/components/landing/Faq';
 import ClanCrest from '@/components/ClanCrest';
+import { wrappedSeason } from '@/lib/yearlyStoryRules';
 import { BINGO_GENERATOR, FEATURE_PAGES, LANDING_FAQ } from '@/lib/answers';
 import type { EventMode } from '@/lib/eventModes';
 import { PLANS } from '@/lib/plans';
@@ -64,12 +66,21 @@ export default function ApexLanding({
   openModes: EventMode[];
 }) {
   const counts = heroCounts(stats);
+  const season = wrappedSeason(new Date(nowMs));
   return (
     // The landing bleeds out of the shell's padding on purpose: it is the one page whose bands and
     // hero should touch the rail rather than sit in a column. `data-full-bleed` also lifts the
     // shell's 1280px cap on <main> (globals.css); without it the bands stopped short of the rail
     // on wide screens and the glow ended in a hard edge. Every section keeps its own 1180px column.
     <div data-full-bleed className="-mx-4 -my-6 sm:-mx-6 lg:-mx-8 lg:-my-8">
+      {/* While a year is out, what most people come for goes first. */}
+      {season && (
+        <div className="border-b border-card-border">
+          <div className="mx-auto max-w-[1180px] px-5 py-4 sm:px-8">
+            <WrappedFinder year={season} />
+          </div>
+        </div>
+      )}
       {/* The band bleeds; its CONTENTS sit in the same column as every section below. Letting the
           hero span an ultrawide monitor put a third of a metre of empty ground between the headline
           and the board, and the two stopped reading as one thought. */}
@@ -147,6 +158,7 @@ export default function ApexLanding({
 
       {/* The molten rule: the boundary between the pitch and the platform under it. */}
       <div className="h-0.5 bg-gradient-to-r from-transparent via-gold to-transparent" />
+
 
       {clans.length > 0 && (
         <div className="border-b border-card-border">

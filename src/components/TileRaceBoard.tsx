@@ -64,6 +64,8 @@ export interface TileRaceBoardProps {
   raceLens?: number | null;
   /** False: the track card without its fold-out tile list. */
   raceList?: boolean;
+  /** The race is over: no tile is marked as the one to go for next. */
+  raceEnded?: boolean;
 }
 
 // How many tiles per row before the track snakes back the other way.

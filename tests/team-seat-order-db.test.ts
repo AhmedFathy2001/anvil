@@ -20,7 +20,7 @@ after(async () => {
 
 async function board(scoringMode: 'tiles' | 'points') {
   const { db, schema: s } = L;
-  const clanId = (await db.insert(s.clans).values({ slug: `c-${scoringMode}`, name: 'C' }).returning())[0].id;
+  const clanId = (await db.insert(s.hosts).values({ slug: `c-${scoringMode}`, name: 'C' }).returning())[0].id;
   const eventId = (await db.insert(s.events).values({ clanId, name: 'Race', boardSize: 3, teamPlacement: 'solo', scoringMode }).returning())[0].id;
   const playerId = (await db.insert(s.players).values({ displayName: 'P' }).returning())[0].id;
   const userId = (await db.insert(s.users).values({ playerId, displayName: 'P', discordId: `u-${scoringMode}` }).returning())[0].id;

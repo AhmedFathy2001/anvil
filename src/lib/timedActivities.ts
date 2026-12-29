@@ -22,11 +22,11 @@ const TIMED_LABEL_FIXES: Record<string, string | null> = {
   // for the exact game strings (CoX CM has NO colon; ToB/ToA modes DO). Drop them here so they aren't
   // listed twice, once here and once from that constant.
   'Chambers of Xeric': null,
-  'CoX: CM': null,
+  'Chambers of Xeric Challenge Mode': null,
   'Theatre of Blood': null,
-  'ToB: HM': null,
+  'Theatre of Blood: Hard Mode': null,
   'Tombs of Amascut': null,
-  'ToA: Expert': null,
+  'Tombs of Amascut: Expert Mode': null,
   'The Fractured Archive': null,
   'The Leviathan': 'Leviathan',       // "Your Leviathan kill count is: N" — no article
   'The Whisperer': 'Whisperer',

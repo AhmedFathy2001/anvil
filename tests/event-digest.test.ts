@@ -38,7 +38,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
 
-  const mk = async (slug: string, name: string) => (await db.insert(s.clans).values({ slug, name }).returning())[0].id;
+  const mk = async (slug: string, name: string) => (await db.insert(s.hosts).values({ slug, name }).returning())[0].id;
   const hostClan = await mk('host', 'Iron Vanguard');
   const guestClan = await mk('guest', 'Gilded Few');
 
@@ -192,7 +192,7 @@ test('the final day is never digested — the end post covers it', async () => {
 test('a 4-clan board: every clan gets the post, clans ranked by points gained that day', async () => {
   const { runDailyDigests } = await import('../src/lib/eventDigest.ts');
   const START2 = END + DAY; // the first event is over by now, so only this one is due
-  const mk = async (slug: string, name: string) => (await db.insert(s.clans).values({ slug, name }).returning())[0].id;
+  const mk = async (slug: string, name: string) => (await db.insert(s.hosts).values({ slug, name }).returning())[0].id;
   const [a, b, c, d] = [await mk('wa', 'Alpha'), await mk('wb', 'Bravo'), await mk('wc', 'Charlie'), await mk('wd', 'Delta')];
   const [ev] = await db
     .insert(s.events)

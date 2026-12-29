@@ -218,6 +218,23 @@ test('biggestDrop is the highest valueGp among unique and loot moments', () => {
   assert.equal(w.biggestDrop?.valueGp, 5000);
 });
 
+test('loot off another player is never the biggest drop, and a big one leads the card', () => {
+  const w = shape({
+    moments: [
+      { kind: 'loot', itemId: 20997, itemName: 'Twisted bow', valueGp: 1_400_000_000, source: 'Loot Chest', sourceKind: 'pvp' },
+      { kind: 'loot', itemId: 21003, itemName: 'Elder maul', valueGp: 79_856_876, source: 'Chambers of Xeric', kc: 122 },
+    ],
+  });
+  assert.equal(w.biggestDrop?.itemName, 'Elder maul');
+  assert.equal(w.bestDrop?.itemName, 'Elder maul');
+  const f = monthlyFeature(w)!;
+  assert.deepEqual([f.kicker, f.name, f.detail], ['Biggest drop', 'Elder maul', '79.9M gp, 122 KC']);
+  const pet = { kind: 'pet', itemId: 8, itemName: 'Olmlet', valueGp: null, source: null };
+  const bow = { kind: 'loot', itemId: 20997, itemName: 'Twisted bow', valueGp: 1_400_000_000, source: 'Chambers of Xeric' };
+  assert.equal(monthlyFeature(shape({ moments: [pet, { ...bow, itemName: 'Elder maul' }] }))!.name, 'Olmlet');
+  assert.equal(monthlyFeature(shape({ moments: [pet, bow] }))!.name, 'Twisted bow');
+});
+
 test('inProgress is true only when now falls in the month', () => {
   const now = new Date('2026-10-16T12:00:00Z');
   assert.equal(shape({ monthKey: '2026-10', now }).inProgress, true);

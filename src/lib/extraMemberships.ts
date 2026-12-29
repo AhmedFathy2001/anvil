@@ -16,15 +16,16 @@ import { MEMBERSHIP_OWNS_PLAN } from '@/lib/clanFundRules';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanExtraMemberships, clans } from '@/db/schema';
+import { clanExtraMemberships, hosts } from '@/db/schema';
 import { billingTierOf, type BillingTier } from '@/lib/billingCatalog';
 import { logBilling } from '@/lib/billingLapse';
 import { runOnPaid } from '@/lib/clanTenure';
 import { checkSaleWithGumroad, checkSubscriptionWithGumroad, nextChargeDue, type GumroadEvent } from '@/lib/gumroad';
 import { tierRankOf } from '@/lib/planTrialRules';
+import { type HostRow, findHost, updateHost } from '@/lib/hostRow';
 
 export type ExtraMembership = typeof clanExtraMemberships.$inferSelect;
-type Clan = typeof clans.$inferSelect;
+type Clan = HostRow;
 
 export { manageUrl } from '@/lib/gumroadLinks';
 
@@ -132,10 +133,10 @@ export async function listOpenExtras() {
     .select({
       id: clanExtraMemberships.id,
       clanId: clanExtraMemberships.clanId,
-      clanName: clans.name,
-      clanSlug: clans.slug,
-      kind: clans.kind,
-      currentPlan: clans.plan,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
+      kind: hosts.kind,
+      currentPlan: hosts.plan,
       subscriptionId: clanExtraMemberships.gumroadSubscriptionId,
       plan: clanExtraMemberships.plan,
       state: clanExtraMemberships.state,
@@ -147,7 +148,7 @@ export async function listOpenExtras() {
       notedAt: clanExtraMemberships.notedAt,
     })
     .from(clanExtraMemberships)
-    .innerJoin(clans, eq(clans.id, clanExtraMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanExtraMemberships.clanId))
     .where(isNull(clanExtraMemberships.resolvedAt))
     .orderBy(clanExtraMemberships.id);
 }
@@ -173,9 +174,7 @@ export async function fallBackToOlderMembership(
     if (check !== 'alive') continue;
     const tier = billingTierOf(clan.kind, extra.plan);
     if (tier.free) continue;
-    await db
-      .update(clans)
-      .set({
+    await updateHost(clan.id, {
         plan: tier.id,
         memberCap: tier.memberCap,
         gumroadSubscriptionId: extra.gumroadSubscriptionId,
@@ -187,8 +186,7 @@ export async function fallBackToOlderMembership(
         cancelAtPeriodEnd: extra.cancelledAt != null,
         trialEndsAt: null,
         paidEndedAt: null,
-      })
-      .where(eq(clans.id, clan.id));
+      });
     await resolveExtra(extra.id, 'restored');
     await logBilling(clan.id, 'billing_fell_back', { plan: tier.id, subscription: extra.gumroadSubscriptionId, reason: `${why} and this one is still running` }, notes);
     return tier;
@@ -251,7 +249,7 @@ export async function handleExtraMembershipEvent(ev: GumroadEvent): Promise<{ st
         await logBilling(extra.clanId, 'billing_rejected', { kind: ev.kind, sale: ev.saleId });
         return ok('sale not confirmed by Gumroad');
       }
-      const clan = await db.query.clans.findFirst({ where: eq(clans.id, extra.clanId) });
+      const clan = await findHost(eq(hosts.id, extra.clanId));
       if (!clan) return ok('no matching clan');
       const plan = await takeOver(clan, extra, ev);
       return { status: 200, body: { received: true, plan: plan.id } };
@@ -291,9 +289,7 @@ async function takeOver(clan: Clan, extra: ExtraMembership, ev: GumroadEvent): P
   if (stillPaying) {
     await logBilling(clan.id, 'billing_duplicate', { plan: plan.id, subscription: extra.gumroadSubscriptionId, replaced: older, replacedPlan: clan.plan });
   }
-  await db
-    .update(clans)
-    .set({
+  await updateHost(clan.id, {
       plan: plan.id,
       memberCap: plan.memberCap,
       gumroadSubscriptionId: extra.gumroadSubscriptionId,
@@ -305,8 +301,7 @@ async function takeOver(clan: Clan, extra: ExtraMembership, ev: GumroadEvent): P
       cancelAtPeriodEnd: false,
       trialEndsAt: null,
       ...runOnPaid(clan),
-    })
-    .where(eq(clans.id, clan.id));
+    });
   await resolveExtra(extra.id, 'applied');
   if (stillPaying && older) await noteToCancel(clan.id, older, clan.plan, { cancelled: clan.cancelAtPeriodEnd, periodEndsAt: clan.currentPeriodEnd });
   await logBilling(clan.id, 'billing_subscribed', { plan: plan.id, subscription: extra.gumroadSubscriptionId, after: 'first charge' });

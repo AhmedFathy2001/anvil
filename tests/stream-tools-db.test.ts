@@ -175,7 +175,7 @@ test('Twitch chat: only proved, switched-on channels; replies held to the stream
 test('Kick: the channel the streamer connected answers, once they switch it on', async () => {
   await stored('true');
   const p = await person();
-  const [space] = await db.insert(s.clans).values({ slug: `kick-space-${n}`, name: 'Space', kind: 'creator', plan: 'creator_free' }).returning();
+  const [space] = await db.insert(s.hosts).values({ slug: `kick-space-${n}`, name: 'Space', kind: 'creator', plan: 'creator_free' }).returning();
   const stamp = new Date().toISOString();
   await db.insert(s.clanKickChannels).values({ clanId: space.id, kickUserId: '777', kickSlug: 'moyskick', accessToken: 'enc1:x:y:z', refreshToken: 'enc1:x:y:z', expiresAt: stamp, scope: 'chat:write', linkedByUserId: p.userId, connectedAt: stamp, updatedAt: stamp });
   const chat = await import('../src/lib/streamTools/chat.ts');
@@ -220,7 +220,7 @@ test('board: the streamer’s own team on a public running event; a completion i
   await stored('true');
   const p = await person();
   const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
-  const [c] = await db.insert(s.clans).values({ slug: `board-${n}`, name: 'Board host', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: `board-${n}`, name: 'Board host', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
   const [e] = await db.insert(s.events).values({ clanId: c.id, name: 'Winter Bingo', boardSize: 2, visibility: 'public', startDate: iso(-86_400_000), endDate: iso(86_400_000), tilesRevealed: 1 }).returning();
   const [ember, other] = await db.insert(s.teams).values([{ eventId: e.id, name: 'Team Ember', color: '#e3b38a' }, { eventId: e.id, name: 'Blue', color: '#0000ff' }]).returning();
   const [a, b, d] = await db.insert(s.tiles).values([{ eventId: e.id, position: 0, label: 'Visage' }, { eventId: e.id, position: 1, label: 'Vorkath head' }, { eventId: e.id, position: 2, label: 'Fire cape' }]).returning();

@@ -11,6 +11,7 @@ import { wikiImageUrl } from '@/lib/assetUrls';
 import { ACTIVE_DAYS_NEEDED, isActiveDay, weekOf } from '@/lib/activityStreak';
 import { BOSSES } from '@/lib/constants';
 import { ordinal, shortNumber } from '@/lib/eventWrappedRules';
+import { dropValue, isMegarare } from '@/lib/wrappedLoot';
 import type { YearlyWrapped } from '@/lib/yearlyWrappedRules';
 
 // ── The season ──────────────────────────────────────────────────────────────────────────────────
@@ -370,7 +371,7 @@ export const SLIDE_WHEN: Record<SlideId, string> = {
   activities: 'If 3 or more activities took an hour',
   xp: 'If XP was gained',
   bosses: 'If bosses were killed',
-  rarest: 'If a new log slot arrived',
+  rarest: 'If a big drop or a new log slot arrived',
   month: 'If 2 or more months were played',
   clan: 'If clan events were played',
   streak: 'If any week counted',
@@ -389,6 +390,12 @@ export interface StoryInput {
   /** 99s reached this year with the day Anvil noticed them. */
   ninetyNines: { skill: string; day: string }[];
   clanName: string | null;
+}
+
+/** A big picture (our cached path) and the small one to use when the wiki has no big one. */
+export interface Pictured {
+  src: string;
+  fallback?: string;
 }
 
 /**
@@ -418,7 +425,15 @@ export interface Slide {
   drops?: string[];
   badge?: { title: string; line: string; art: string } | null;
   popup?: string | null;
-  card?: { title: TitleDef; stats: { value: string; label: string }[]; drop: { name: string; detail: string; icon: string } | null };
+  card?: {
+    title: TitleDef;
+    stats: { value: string; label: string }[];
+    drop: { name: string; detail: string; icon: string } | null;
+    /** What earned the title, in the player's own numbers. */
+    proof: string;
+    /** Up to three pictures for the card: the one in the middle first (the top boss when it has a picture). */
+    cast: Pictured[];
+  };
 }
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -432,6 +447,8 @@ export interface StoryIcons {
   boss: (key: string) => string | null;
   item: (id: number) => string;
   bossRender: (key: string) => string | null;
+  /** The boss itself, full size, for the closing card: never a logo or a drop. */
+  bossHero: (key: string) => string | null;
 }
 
 export function titleInputOf(s: StoryInput): TitleInput {
@@ -452,12 +469,58 @@ export function titleInputOf(s: StoryInput): TitleInput {
 export function storyCardStats(s: StoryInput): { value: string; label: string }[] {
   const out: { value: string; label: string }[] = [];
   if (s.y.xpGained > 0) out.push({ value: shortNumber(s.y.xpGained), label: 'XP gained' });
-  if (s.y.kcGained > 0) out.push({ value: shortNumber(s.y.kcGained), label: 'boss kills' });
-  if (s.y.newSlots > 0) out.push({ value: shortNumber(s.y.newSlots), label: 'new log slots' });
-  if (s.days.activeDays.length > 0) out.push({ value: String(s.days.activeDays.length), label: 'days played' });
-  if (out.length < 4 && s.y.pbs.length > 0) out.push({ value: String(s.y.pbs.length), label: 'PBs' });
-  if (out.length < 4 && s.y.events.length > 0) out.push({ value: String(s.y.events.length), label: 'events' });
+  if (s.y.kcGained > 0) out.push({ value: shortNumber(s.y.kcGained), label: s.y.kcGained === 1 ? 'boss kill' : 'boss kills' });
+  if (s.y.newSlots > 0) out.push({ value: shortNumber(s.y.newSlots), label: s.y.newSlots === 1 ? 'new log slot' : 'new log slots' });
+  if (s.days.activeDays.length > 0) out.push({ value: String(s.days.activeDays.length), label: s.days.activeDays.length === 1 ? 'day played' : 'days played' });
+  if (out.length < 4 && s.y.pbs.length > 0) out.push({ value: String(s.y.pbs.length), label: s.y.pbs.length === 1 ? 'PB' : 'PBs' });
+  if (out.length < 4 && s.y.events.length > 0) out.push({ value: String(s.y.events.length), label: s.y.events.length === 1 ? 'event' : 'events' });
   return out.slice(0, 4);
+}
+
+/** Why they got this title, in their own numbers. */
+export function titleProof(id: string, s: StoryInput): string {
+  const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
+  const pct = (n: number, of: number) => `${Math.round((n / Math.max(1, of)) * 100)}%`;
+  const { skillGains, bossGains } = s.days;
+  const kills = sum(bossGains);
+  switch (id) {
+    case 'lucky': {
+      const rare = s.y.slots[0];
+      return rare?.denominator ? `${rare.itemName}, a ${oneIn(rare.denominator)} drop` : 'Luck was on your side';
+    }
+    case 'slayer':
+      return `${shortNumber(skillGains.slayer ?? 0)} Slayer XP, ${pct(skillGains.slayer ?? 0, s.y.xpGained)} of all you gained`;
+    case 'log': {
+      const pet = s.y.pets[0];
+      return `${s.y.newSlots.toLocaleString('en-US')} new log slots${pet ? `, and ${pet.itemName} came along` : ''}`;
+    }
+    case 'raider': {
+      const raids = Object.entries(bossGains).reduce((a, [k, v]) => (RAIDS.has(k) ? a + v : a), 0);
+      return raids === kills ? `${raids.toLocaleString('en-US')} raids, and not one other boss` : `${raids.toLocaleString('en-US')} raids of ${kills.toLocaleString('en-US')} boss kills`;
+    }
+    case 'present':
+      return `Active in ${s.days.weeks.filter(Boolean).length} of ${s.days.weeks.length} weeks`;
+    case 'clan':
+      return `${s.y.events.length} clan events played`;
+    case 'boss': {
+      const top = s.y.topBosses[0];
+      return top ? `${top.kc.toLocaleString('en-US')} ${top.name} kills led the way` : `${kills.toLocaleString('en-US')} boss kills`;
+    }
+    default: {
+      const top = s.y.topSkills[0];
+      return top ? `${top.name} led with ${shortNumber(top.xp)} XP` : 'The year is still young';
+    }
+  }
+}
+
+/** Who stands on the closing card: the top boss, the best drop, and a pet (else the rarest new slot). */
+export function yearCast(s: StoryInput, icons: StoryIcons): Pictured[] {
+  const boss = s.y.topBosses[0] ? icons.bossHero(s.y.topBosses[0].key) : null;
+  const item = (i: { itemName: string; itemId?: number | null } | null | undefined): Pictured | null =>
+    i && i.itemId != null ? { src: itemDetail(i.itemName.replace(/’/g, "'")), fallback: icons.item(i.itemId) } : null;
+  const all = [boss ? { src: boss } : null, item(s.y.bestDrop), item(s.y.pets[0]), item(s.y.slots[0]), item(s.y.slots[1])];
+  const seen = new Set<string>();
+  return all.filter((p): p is Pictured => !!p && !seen.has(p.src) && !!seen.add(p.src)).slice(0, 3);
 }
 
 /** The slides this year has, in story order. A slide with nothing behind it is skipped. */
@@ -465,7 +528,14 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
   const { y, days, year } = s;
   const out: Slide[] = [];
   const topBoss = y.topBosses[0] ?? null;
-  const since = y.trackedSince ? `Tracked since ${longDay(y.trackedSince)}. ` : '';
+  const anvilSince = y.earlier ? longDay(y.earlier.anvilSince) : null;
+  const since = anvilSince
+    ? `XP and kills since ${y.trackedSince ? longDay(y.trackedSince) : '1 January'}, drops and events since ${anvilSince}. `
+    : y.trackedSince
+      ? `Tracked since ${longDay(y.trackedSince)}. `
+      : '';
+  /** For what only Anvil counts, when the rest of the year reaches further back. */
+  const countedSince = anvilSince ? `Counted since ${anvilSince}.` : null;
 
   out.push({
     id: 'opening',
@@ -486,7 +556,7 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
       big: String(nDays),
       bigTail: nDays === 1 ? ' day' : ' days',
       line: `That’s ${nDays} of the year’s ${total}.`,
-      sub: days.longestRun > 1 ? `Your longest run: ${days.longestRun} days in a row.` : undefined,
+      sub: [days.longestRun > 1 ? `Your longest run: ${days.longestRun} days in a row.` : null, y.earlier && !y.earlier.daysKnown ? countedSince : null].filter(Boolean).join(' ') || undefined,
       scene: sceneUrl(SLIDE_SCENES.days),
       grid: { days: days.activeDays, year },
     });
@@ -521,7 +591,7 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
       big: shortNumber(y.xpGained),
       line: top ? `XP. ${top.name} took ${shortNumber(top.xp)} of it.` : 'XP.',
       scene: sceneUrl(SLIDE_SCENES.xp),
-      drops: y.topSkills.map((t) => `+${Math.round(t.xp / Math.max(1, nDays)).toLocaleString('en-US')}`),
+      drops: y.topSkills.map((t) => `+${Math.round(t.xp / (nDays || 365)).toLocaleString('en-US')}`),
       art: { src: icons.skill(ninety?.skill ?? top?.key ?? 'overall'), pixel: true },
       badge: ninety
         ? {
@@ -553,7 +623,24 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
   }
 
   const rare = y.slots[0];
-  if (rare && y.newSlots > 0) {
+  const slotsLine = `${y.newSlots.toLocaleString('en-US')} new log slot${y.newSlots === 1 ? '' : 's'} this year in all.`;
+  const best = y.bestDrop;
+  if (best) {
+    const from = [best.source ? `from ${best.source}` : null, best.kc ? `at ${best.kc.toLocaleString('en-US')} KC` : null].filter(Boolean).join(' ');
+    const plain = best.itemName.replace(/’/g, "'");
+    out.push({
+      id: 'rarest',
+      accent: TIER_COLOR.mega,
+      kicker: isMegarare(best.itemName) ? 'You got the megarare' : 'Your best drop',
+      big: dropValue(best),
+      line: `${best.itemName}${from ? `, ${from}` : ''}`,
+      ...(y.newSlots > 0 ? { sub: slotsLine } : {}),
+      scene: bossScene(topBoss?.key),
+      art: best.itemId != null ? { src: itemDetail(plain), fallback: icons.item(best.itemId), pixel: true } : null,
+      // The log's own popup, only when it really was a new slot.
+      ...(y.slots.some((s) => s.itemId === best.itemId) ? { popup: `New item: ${plain}` } : {}),
+    });
+  } else if (rare && y.newSlots > 0) {
     const tier = rarityTier(rare.denominator);
     out.push({
       id: 'rarest',
@@ -561,7 +648,7 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
       kicker: rare.denominator ? 'Your rarest new log slot' : 'A new log slot',
       big: rare.denominator ? oneIn(rare.denominator) : rare.itemName,
       line: rare.denominator ? `${rare.itemName}${rare.source ? `, from ${rare.source}` : ''}` : rare.source ? `From ${rare.source}` : 'In your collection log',
-      sub: `${y.newSlots.toLocaleString('en-US')} new log slot${y.newSlots === 1 ? '' : 's'} this year in all.`,
+      sub: slotsLine,
       scene: bossScene(topBoss?.key),
       art: rare.itemId != null ? { src: itemDetail(rare.itemName), fallback: icons.item(rare.itemId), pixel: true } : null,
       popup: `New item: ${rare.itemName}`,
@@ -618,13 +705,14 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
       bigTail: ` of ${days.weeks.length} weeks`,
       line: y.streak && y.streak.best > 1 ? `Best streak: ${y.streak.best} weeks${y.streak.milestone ? `, ${y.streak.milestone}` : ''}.` : `A week counts after ${ACTIVE_DAYS_NEEDED} days of play.`,
       scene: sceneUrl(SLIDE_SCENES.streak),
+      ...(countedSince ? { sub: countedSince } : {}),
       art: { src: wikiImageUrl('Fire.png') },
       weeks: days.weeks,
     });
   }
 
   const title = pickTitle(titleInputOf(s));
-  const drop = rare && rare.itemId != null && rare.denominator ? { name: rare.itemName, detail: oneIn(rare.denominator), icon: icons.item(rare.itemId) } : null;
+  const drop = best && best.itemId != null ? { name: best.itemName, detail: dropValue(best), icon: icons.item(best.itemId) } : rare && rare.itemId != null && rare.denominator ? { name: rare.itemName, detail: oneIn(rare.denominator), icon: icons.item(rare.itemId) } : null;
   out.push({
     id: 'title',
     accent: SLIDE_ACCENT.title,
@@ -633,7 +721,7 @@ export function buildStory(s: StoryInput, icons: StoryIcons): Slide[] {
     line: title.rule,
     scene: bossScene(topBoss?.key),
     art: topBoss && icons.bossRender(topBoss.key) ? { src: icons.bossRender(topBoss.key)! } : null,
-    card: { title, stats: storyCardStats(s), drop },
+    card: { title, stats: storyCardStats(s), drop, proof: titleProof(title.id, s), cast: yearCast(s, icons) },
   });
 
   return out;
@@ -652,3 +740,10 @@ export const WHAT_COUNTS: { kind: 'Counts' | 'Says so' | 'Left out' | 'Estimated
   { kind: 'Left out', text: 'Time logged in. A day counts as played from real XP or kills, never from being online.' },
   { kind: 'Left out', text: 'Any slide with nothing behind it.' },
 ];
+
+/** The same rules for a year whose first months came from public hiscores readings (lib/earlierYear). */
+export function whatCounts(earlier: { anvilSince: string } | null | undefined): typeof WHAT_COUNTS {
+  if (!earlier) return WHAT_COUNTS;
+  const text = `Before ${longDay(earlier.anvilSince)}, when Anvil started: XP, kills, 99s and log counts come from public hiscores readings. Drops, pets, personal bests, events and weeks start from that day.`;
+  return WHAT_COUNTS.map((c) => (c.text.startsWith('When tracking started mid-year') ? { ...c, text } : c));
+}

@@ -15,6 +15,8 @@ export interface RaceDetailContext {
   viewerTeamId?: number | null;
   /** The team a proof from this viewer would be filed for, when it is not the team being viewed (the public board's lens). */
   proofTeamId?: number | null;
+  /** The race is over: say what was done, not what to do. */
+  ended?: boolean;
   onOpenTile?: (id: number) => void;
 }
 
@@ -51,9 +53,11 @@ export default function RaceTileDetail({ ctx, tileId }: { ctx: RaceDetailContext
   const doneBy = (teamId: number) => ctx.completions.filter((c) => c.teamId === teamId).map((c) => c.tileId);
   const route = viewerTeamId != null ? teamRoute(graph, doneBy(viewerTeamId), picks, opts) : null;
   const info = raceTileInfo(graph, route, tileId, label)!;
-  const view = raceTileState(info.state) ?? { kind: 'locked' as const, label: info.stepLine };
+  // Over, and this one wasn't done: nothing is next or locked any more.
+  const missed = !!ctx.ended && route != null && info.state !== 'done';
+  const view = missed ? { kind: 'locked' as const, label: 'Not done' } : raceTileState(info.state) ?? { kind: 'locked' as const, label: info.stepLine };
   const doneRow = viewerTeamId != null ? ctx.completions.find((c) => c.teamId === viewerTeamId && c.tileId === tileId) : undefined;
-  const title = info.state === 'open' ? 'Next for your team' : info.state === 'done' ? 'Done' : info.state === 'closed' ? 'Locked' : info.state === 'ahead' ? 'Locked' : info.stepLine;
+  const title = missed ? 'Not done' : info.state === 'open' ? 'Next for your team' : info.state === 'done' ? 'Done' : info.state === 'closed' ? 'Locked' : info.state === 'ahead' ? 'Locked' : info.stepLine;
   const standing = new Map(rankRaceTeams(graph, ctx.teams, ctx.completions).map((s) => [s.teamId, s]));
   const onIt = ctx.teams.filter((t) => {
     const r = teamRoute(graph, doneBy(t.id));
@@ -87,14 +91,14 @@ export default function RaceTileDetail({ ctx, tileId }: { ctx: RaceDetailContext
     <div className="space-y-2 mb-4">
       <TileStateBanner view={view} title={title}>
         <p className="text-xs text-text-muted">{info.stepLine}, road {info.road}</p>
-        {info.why && <p className="text-xs mt-1">{info.why}</p>}
+        {info.why && !missed && <p className="text-xs mt-1">{info.why}</p>}
         {doneRow?.completedAt && <p className="text-xs text-text-muted mt-1">Finished {doneRow.completedAt.slice(0, 16).replace('T', ' ')} UTC</p>}
       </TileStateBanner>
       {info.leadsTo.length > 0 && <div className="text-xs text-text-muted">{info.leadsTo.length > 1 ? `Leads to ${info.leadsTo.length} roads:` : 'Leads to:'}{chips(info.leadsTo)}</div>}
       {info.reachedFrom.length > 0 && <div className="text-xs text-text-muted">{info.reachedFrom.length > 1 ? `Reached from ${info.reachedFrom.length} roads:` : 'Reached from:'}{chips(info.reachedFrom)}</div>}
       {onIt.length > 0 && (
         <p className="text-xs text-text-muted">
-          On it now:{' '}
+          {ctx.ended ? 'Ended on it:' : 'On it now:'}{' '}
           {onIt.slice(0, 6).map((t, i) => (
             <span key={t.id}>
               {i > 0 && ', '}

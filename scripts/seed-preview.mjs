@@ -25,7 +25,7 @@ await c.connect();
 const iso = (daysFromNow) => new Date(Date.now() + daysFromNow * 86_400_000).toISOString();
 
 console.log('[seed] clearing previous preview data');
-await c.query('TRUNCATE clans RESTART IDENTITY CASCADE');
+await c.query('TRUNCATE hosts RESTART IDENTITY CASCADE');
 await c.query('TRUNCATE users RESTART IDENTITY CASCADE');
 // Accounts and people are global, so they are not reached by clearing the clans.
 await c.query('TRUNCATE players RESTART IDENTITY CASCADE');
@@ -53,9 +53,10 @@ const CLANS = [
 
 for (const spec of CLANS) {
   const { rows: [clan] } = await c.query(
-    `INSERT INTO clans (slug, name, in_game_name, plan) VALUES ($1,$2,$3,'free') RETURNING id`,
-    [spec.slug, spec.name, spec.inGame],
+    `INSERT INTO hosts (slug, name, plan) VALUES ($1,$2,'free') RETURNING id`,
+    [spec.slug, spec.name],
   );
+  await c.query('UPDATE clan_details SET in_game_name = $2 WHERE host_id = $1', [clan.id, spec.inGame]);
 
   // Per-clan config — the thing that used to leak between clans.
   for (const [k, v] of [

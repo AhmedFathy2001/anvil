@@ -74,6 +74,9 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
   ]
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, 10);
+  // Nothing has happened yet on a board nobody streams: the goals take the room.
+  const showChat = page.streams || chat.length > 0;
+  const showAside = showChat || !!pickGoal || viewers.callers.length > 0;
   const parent = (host ?? '').split(':')[0];
   const endDate = canEdit ? (await goalBoard(page.eventId))?.event.endDate ?? null : null;
 
@@ -82,7 +85,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
       {asViewer && (
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/40 bg-gold/[0.08] px-4 py-3">
           <p className="text-sm">
-            <span className="font-semibold text-gold">Viewing as a viewer.</span> <span className="text-text-muted">This is the board your audience sees; your edit controls are hidden.</span>
+            <span className="font-semibold text-gold">{page.streams ? 'Viewing as a viewer.' : 'This is what others see.'}</span> <span className="text-text-muted">Your edit controls are hidden.</span>
           </p>
           <a href={`/goals/${page.eventId}`} /* clan-prefix: platform -- the board's own page */ className="text-sm font-semibold text-gold hover:text-gold-light">
             Back to editing
@@ -102,7 +105,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
         <div
           className={`relative rounded-2xl px-5 pb-6 pt-6 sm:px-8 sm:pt-8 ${
             page.media?.banner
-              ? 'bg-[linear-gradient(90deg,rgba(27,20,13,0.96)_0%,rgba(27,20,13,0.86)_55%,rgba(27,20,13,0.55)_100%)]'
+              ? 'bg-[linear-gradient(90deg,rgba(27,20,13,0.96)_0%,rgba(27,20,13,0.86)_55%,rgba(27,20,13,0.78)_100%)]'
               : 'bg-[radial-gradient(120%_140%_at_0%_0%,rgba(212,160,23,0.14),transparent_55%)]'
           }`}
         >
@@ -112,7 +115,9 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 {page.live[0] && <LivePill stream={page.live[0]} />}
                 <p className="text-[15px] font-semibold text-gold">
-                  {page.rsn}
+                  <ClanLink href={`/p/${encodeURIComponent(page.rsn)}`} title={`${page.rsn}’s profile`} className="underline decoration-gold/40 underline-offset-4 hover:text-gold-light hover:decoration-gold-light">
+                    {page.rsn}
+                  </ClanLink>
                   {page.modes.length > 0 && (
                     <span className="font-normal text-text-muted">
                       {' '}
@@ -130,7 +135,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
                   {page.doneCount}
                   <span className="text-2xl text-text-dim sm:text-3xl"> / {page.goals.length}</span>
                 </p>
-                <p className="mt-1.5 text-[13px] text-text-muted">goals done. {page.deadline}</p>
+                <p className="mt-1.5 text-[13px] text-text-muted">goals done{page.deadline !== 'No end date' ? `. ${page.deadline}` : ''}</p>
               </div>
             )}
             {FOLLOW_ON && (
@@ -139,8 +144,9 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
               </div>
             )}
           </div>
-          {versus ? <Scoreboard page={page} /> : <Shelf page={page} />}
-          <AnvilNote rsn={page.rsn} />
+          {versus && <Scoreboard page={page} />}
+          {/* For whoever is looking at somebody else's board: its owner knows. */}
+          {!canEdit && <AnvilNote rsn={page.rsn} />}
           {canEdit && (
             <BoardTools
               boardId={page.eventId}
@@ -151,6 +157,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
               invite={page.invite}
               role={owner ? 'owner' : 'helper'}
               rsn={page.rsn}
+              streams={page.streams}
             />
           )}
         </div>
@@ -170,7 +177,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
 
       {page.live.length > 0 && <LiveStream stream={page.live[0]} parent={parent} rsn={page.rsn} />}
 
-      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_15rem]">
+      <div className={`mt-8 grid gap-10 ${showAside ? 'lg:grid-cols-[minmax(0,1fr)_15rem]' : ''}`}>
         <section aria-label="Goals">
           <GoalGrid
             boardId={page.eventId}
@@ -190,12 +197,13 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
             invite={page.invite}
           />
         </section>
-        <aside aria-label="Chat" className="space-y-6">
+        {showAside && (
+        <aside aria-label={page.streams ? 'Chat' : 'Latest'} className="space-y-6">
           {(pickGoal || viewers.callers.length > 0) && (
             <div className="rounded-2xl border border-card-border bg-card-bg p-4">
               {pickGoal && (
                 <p className="text-[13px] text-text-muted">
-                  Chat&apos;s calling <span className="font-semibold text-[#ff8a5c]">{pickGoal.label}</span> ({viewers.pick!.calls})
+                  {page.streams ? 'Chat’s calling' : 'Friends are calling'} <span className="font-semibold text-[#ff8a5c]">{pickGoal.label}</span> ({viewers.pick!.calls})
                 </p>
               )}
               {viewers.callers.length > 0 && (
@@ -221,8 +229,9 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
               )}
             </div>
           )}
+          {showChat && (
           <div className="rounded-2xl border border-card-border bg-card-bg p-4">
-            <h2 className="display text-[18px] font-semibold">Chat</h2>
+            <h2 className="display text-[18px] font-semibold">{page.streams ? 'Chat' : 'Latest'}</h2>
             {chat.length === 0 ? (
               <p className="mt-2 text-[13px] text-text-dim">Cheers and finished goals show here as they happen.</p>
             ) : (
@@ -243,7 +252,9 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
               </ul>
             )}
           </div>
+          )}
         </aside>
+        )}
       </div>
 
       <p className="mt-12 flex items-center justify-center gap-2 border-t border-card-border pt-5 text-center text-[13px] text-text-dim">
@@ -257,36 +268,6 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
           , the RuneLite plugin for goal boards, clan bingos and competitions.
         </span>
       </p>
-    </div>
-  );
-}
-
-/** One segment per goal, its icon beside how far along it is: the whole sheet at a glance. */
-function Shelf({ page }: { page: GoalBoardPage }) {
-  if (page.goals.length === 0) return null;
-  return (
-    <div
-      className="mt-6 grid gap-1.5 [grid-template-columns:repeat(auto-fill,minmax(5.5rem,1fr))]"
-      role="img"
-      aria-label={`${page.doneCount} of ${page.goals.length} goals done`}
-    >
-      {page.goals.map((g) => (
-        <div
-          key={g.tileId}
-          title={g.label}
-          className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 ${g.done ? 'border-gold/60 bg-gold/[0.12]' : 'border-white/[0.06] bg-black/30'}`}
-        >
-          {g.icon ? (
-            // eslint-disable-next-line @next/next/no-img-element -- wiki sprites and uploads through our cache
-            <img src={g.icon} alt="" className={`h-5 w-5 shrink-0 object-contain ${g.icon.startsWith('/img/') ? '[image-rendering:pixelated]' : 'rounded'} ${g.done ? '' : 'opacity-60 saturate-[0.5]'}`} />
-          ) : (
-            <span className={`display w-5 shrink-0 text-center text-[13px] font-bold ${g.done ? 'text-gold' : 'text-white/30'}`}>{g.label.trim().charAt(0).toUpperCase()}</span>
-          )}
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
-            <div className={`h-full rounded-full ${g.done ? 'bg-gold shadow-[0_0_8px_rgba(212,160,23,0.7)]' : 'bg-gold/55'}`} style={{ width: `${g.done ? 100 : g.percent}%` }} />
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

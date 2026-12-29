@@ -5,7 +5,7 @@ import { notPractice } from '@/lib/practiceScope';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, clans, clanStaff, eventParticipants, events, memberDailyStats, teams } from '@/db/schema';
+import { clanRoster, hosts, clanStaff, eventParticipants, events, memberDailyStats, teams } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { viewerMemberIds } from '@/lib/competitionView';
 import { fetchGuildWidget, isSnowflake, type WidgetResult } from '@/lib/discordWidget';
@@ -31,7 +31,7 @@ export async function hallConfig(clanId: number): Promise<HallConfig> {
   const [map, row] = await Promise.all([
     getSettingMap(clanId, ['discord_guild_id', HALL_ENABLED_KEY, HALL_PUBLIC_NAMES_KEY, HALL_EMBED_KEY]),
     // clan-scope: this clan -- its own row, by id.
-    db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { platformHidden: true } }),
+    db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { platformHidden: true } }),
   ]);
   const guildId = map.get('discord_guild_id')?.trim() || null;
   const switches = hallSwitches((k) => map.get(k));

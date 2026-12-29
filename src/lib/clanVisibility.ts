@@ -2,8 +2,8 @@
  * What a clan's `visibility` column may say.
  *
  * PURE — no database import, deliberately, exactly as `lib/eventVisibility` is to `lib/eventAccess`.
- * Two callers need it that must not drag a connection pool in: a client component drawing the
- * toggle, and a test importing the vocabulary at module top level before the harness has pointed
+ * No clan has a switch for it any more: 'members' is left for the hidden hosts (goals boards, friends
+ * events, the tile lab) and clans Anvil staff hid. Must not drag a connection pool in for a test importing the vocabulary at module top level before the harness has pointed
  * DATABASE_URL at its own database. The db-backed question lives in `lib/clanAccess`.
  */
 export type ClanVisibility = 'public' | 'members';
@@ -14,8 +14,4 @@ export type ClanVisibility = 'public' | 'members';
  */
 export function clanVisibilityOf(value: string | null | undefined): ClanVisibility {
   return value === 'public' ? 'public' : 'members';
-}
-
-export function isClanVisibility(value: unknown): value is ClanVisibility {
-  return value === 'public' || value === 'members';
 }

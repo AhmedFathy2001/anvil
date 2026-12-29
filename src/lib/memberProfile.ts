@@ -4,6 +4,7 @@
 // rows, the milestone log. Opening a profile never triggers a hiscores fetch, which is what keeps a
 // page anyone can link to from becoming a way to hammer Jagex on our behalf.
 
+import { combatLevelOf } from '@/lib/combatLevel';
 import { notPractice } from '@/lib/practiceScope';
 import { historyEventShown, historyRowIsThisSeats } from '@/lib/clanScopeRules';
 import { visibilityOf } from '@/lib/eventVisibility';
@@ -12,7 +13,8 @@ import { personaCharacterVisible } from '@/lib/rosterVisibility';
 import type { StatDeltas } from '@/lib/statDeltas';
 import { db } from '@/db';
 import { notFriendsEvent } from '@/lib/friendEventsSql';
-import { clanAuditLog, clanRoster, events, eventParticipants, users, memberDailyStats, memberMilestones, playerEventFacts, playerSnapshots, weeklyCompetitions, weeklyParticipants, accounts, players, clanMemberships, accountGameClans, clans, gameClans } from '@/db/schema';
+import { clanAuditLog, clanRoster, events, eventParticipants, users, memberDailyStats, memberMilestones, playerEventFacts, playerSnapshots, weeklyCompetitions, weeklyParticipants, accounts, players, clanMemberships, accountGameClans, gameClans, clans } from '@/db/schema';
+import { offHiscoresSince } from '@/lib/offHiscores';
 import { findRosterSeat, statSnapshotOf } from '@/lib/roster';
 import { rosterClanSeat } from '@/lib/seatScope';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
@@ -56,6 +58,8 @@ export interface MemberListRow {
   onHardcoreWorlds: boolean;
   /** On Anvil: a signed-in person claimed this character. False for a roster name read only from the hiscores. */
   claimed?: boolean;
+  /** When they stopped being on the hiscores (lib/offHiscores), or null. */
+  offHiscores: string | null;
 }
 
 /**
@@ -93,6 +97,8 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
       claimedAt: clanRoster.claimedAt,
       accountType: accounts.accountType,
       hardcoreWorldsAt: accounts.hardcoreWorldsAt,
+      offHiscoresAt: accounts.offHiscoresAt,
+      liveStatsAt: accounts.liveStatsAt,
       overallXp: memberDailyStats.overallXp,
       ehpMilli: memberDailyStats.ehpMilli,
       ehbMilli: memberDailyStats.ehbMilli,
@@ -110,6 +116,7 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
     .where(and(eq(clanRoster.clanId, clanId), isNull(clanRoster.leftAt), rosterClanSeat()))
     .orderBy(clanRoster.rsn);
 
+  const now = Date.now();
   return rows
     // Placeholder rows RuneLite handed us before the sync learned to reject them ("#Player1404"):
     // never on the hiscores, never a stat, pure noise in a roster view. Filtered on read rather than
@@ -126,6 +133,7 @@ export async function listMembers(clanId: number): Promise<MemberListRow[]> {
       accountType: r.accountType,
       onHardcoreWorlds: r.hardcoreWorldsAt != null,
       claimed: r.claimedAt != null,
+      offHiscores: offHiscoresSince(r, now),
       overallXp: r.overallXp ?? null,
       ehp: r.ehpMilli != null ? r.ehpMilli / EFFICIENCY_SCALE : null,
       ehb: r.ehbMilli != null ? r.ehbMilli / EFFICIENCY_SCALE : null,
@@ -235,20 +243,6 @@ async function lastSnapshotFor(member: {
   } catch {
     return { snapshot: null, at: null };
   }
-}
-
-/** Combat level from the snapshot, or null when the skills needed aren't present. */
-function combatLevelFrom(snapshot: HiscoresSnapshot): number | null {
-  const lvl = (k: string) => snapshot.skills?.[k]?.level ?? 0;
-  const [attack, strength, defence, hitpoints, ranged, prayer, magic] = [
-    'attack', 'strength', 'defence', 'hitpoints', 'ranged', 'prayer', 'magic',
-  ].map(lvl);
-  if (!hitpoints) return null;
-  const base = 0.25 * (defence + hitpoints + Math.floor(prayer / 2));
-  const melee = 0.325 * (attack + strength);
-  const range = 0.325 * (Math.floor(ranged / 2) + ranged);
-  const mage = 0.325 * (Math.floor(magic / 2) + magic);
-  return Math.floor(base + Math.max(melee, range, mage));
 }
 
 /**
@@ -384,7 +378,7 @@ export function profileFromSnapshot(snapshot: HiscoresSnapshot): Pick<
     bosses,
     activities,
     totalLevel: snapshot.skills?.overall?.level ?? 0,
-    combatLevel: combatLevelFrom(snapshot),
+    combatLevel: combatLevelOf(snapshot),
   };
 }
 
@@ -1520,6 +1514,11 @@ export async function getPersona(clanMemberId: number, viewer: { insider: boolea
 
 export interface UpcomingMilestone {
   label: string;
+  /** Which skill or boss it is about, so the list can show its picture. */
+  kind: 'skill' | 'boss';
+  key: string;
+  /** The level, XP or kill count it lands on. */
+  target: number;
   remaining: string;
   progress: number;
 }
@@ -1528,7 +1527,7 @@ export interface UpcomingMilestone {
  * What this member is closest to earning. The milestone log only ever looks backwards; the question
  * a player actually asks is "what am I near?".
  */
-export function getUpcomingMilestones(profile: AccountProfile, limit = 6): UpcomingMilestone[] {
+export function getUpcomingMilestones(profile: AccountProfile, limit = 12): UpcomingMilestone[] {
   const out: UpcomingMilestone[] = [];
   const XP_STEPS = [10_000_000, 25_000_000, 50_000_000, 100_000_000, 200_000_000];
   const KC_STEPS = [100, 500, 1_000, 2_500, 5_000, 10_000, 25_000];
@@ -1538,6 +1537,9 @@ export function getUpcomingMilestones(profile: AccountProfile, limit = 6): Upcom
     if (skill.level < 99) {
       const p = progressToLevel(skill.xp, 99);
       out.push({
+        kind: 'skill',
+        key: skill.key,
+        target: 99,
         label: `99 ${SKILL_LABELS[skill.key] ?? skill.key}`,
         remaining: `${fmtCompact(p.xpToNext)} XP`,
         progress: p.progress,
@@ -1546,6 +1548,9 @@ export function getUpcomingMilestones(profile: AccountProfile, limit = 6): Upcom
     const nextXp = XP_STEPS.find((t) => skill.xp < t);
     if (nextXp) {
       out.push({
+        kind: 'skill',
+        key: skill.key,
+        target: nextXp,
         label: `${fmtCompact(nextXp)} ${SKILL_LABELS[skill.key] ?? skill.key} XP`,
         remaining: `${fmtCompact(nextXp - skill.xp)} XP`,
         progress: skill.xp / nextXp,
@@ -1560,6 +1565,9 @@ export function getUpcomingMilestones(profile: AccountProfile, limit = 6): Upcom
     const nextKc = KC_STEPS.find((t) => boss.kc < t);
     if (!nextKc) continue;
     out.push({
+      kind: 'boss',
+      key: boss.key,
+      target: nextKc,
       label: `${nextKc.toLocaleString()} ${bossLabel.get(boss.key) ?? boss.key} kills`,
       remaining: `${(nextKc - boss.kc).toLocaleString()} kills`,
       progress: boss.kc / nextKc,

@@ -1,6 +1,6 @@
 // Friends events — the database half (rules: lib/friendEventRules).
 //
-// THE HOST. One hidden `clans` row per person, `kind = 'friends'`, made the first time they host
+// THE HOST. One hidden host per person (friends_hosts), `kind = 'friends'`, made the first time they host
 // (ensureFriendsHost): platform-hidden and members-only like the tile-lab clan (lib/lab), so every
 // listing, leaderboard, Wrapped, sitemap and Discord card that is already clan-scoped misses it; no
 // in-game name, so no roster sync can land in it; guests closed, so nobody gets a clan seat in it.
@@ -26,7 +26,7 @@ import { db } from '@/db';
 import type * as schema from '@/db/schema';
 import type { PgDatabase } from 'drizzle-orm/pg-core';
 import type { NodePgQueryResultHKT } from 'drizzle-orm/node-postgres';
-import { clanAuditLog, clanStaff, clans, eventInvites, eventSignups, events, users } from '@/db/schema';
+import { clanAuditLog, clanStaff, hosts, eventInvites, eventSignups, events, users, friendsHosts } from '@/db/schema';
 import { ON_BOARD_STATUSES } from '@/lib/creatorPlans';
 import { PlanLimitError, withEventRoom, withLiveEventSlot, type Executor } from '@/lib/creatorPlansDb';
 import { canSeeEvent } from '@/lib/eventAccess';
@@ -78,10 +78,12 @@ export interface FriendsHost {
 /** This person's friends host, if they ever hosted. */
 export async function friendsHostOf(userId: number): Promise<FriendsHost | null> {
   // clan-scope: this clan -- the person's own hidden host, by its owner column.
-  const row = await db.query.clans.findFirst({
-    where: and(eq(clans.friendsOwnerUserId, userId), eq(clans.kind, FRIENDS_KIND)),
-    columns: { id: true, slug: true, name: true },
-  });
+  const [row] = await db
+    .select({ id: hosts.id, slug: hosts.slug, name: hosts.name })
+    .from(friendsHosts)
+    .innerJoin(hosts, eq(hosts.id, friendsHosts.hostId))
+    .where(eq(friendsHosts.ownerUserId, userId))
+    .limit(1);
   return row ?? null;
 }
 
@@ -95,7 +97,7 @@ export async function hostingTierOf(userId: number | null | undefined): Promise<
 /** The tier that caps this friends host right now: its owner's. Null when it has no owner any more. */
 export async function tierOfFriendsHost(hostId: number, tx: Executor = db): Promise<SupporterTierId | null> {
   // clan-scope: this clan -- the host's own owner column.
-  const [row] = await tx.select({ owner: clans.friendsOwnerUserId }).from(clans).where(eq(clans.id, hostId)).limit(1);
+  const [row] = await tx.select({ owner: friendsHosts.ownerUserId }).from(friendsHosts).where(eq(friendsHosts.hostId, hostId)).limit(1);
   return hostingTierOf(row?.owner ?? null);
 }
 
@@ -122,14 +124,11 @@ export async function ensureFriendsHost(userId: number): Promise<EnsureHostResul
 
   const created = await db.transaction(async (tx) => {
     const [row] = await tx
-      .insert(clans)
+      .insert(hosts)
       .values({
         slug: newHostSlug(),
         name,
         kind: FRIENDS_KIND,
-        friendsOwnerUserId: userId,
-        // Never a roster: roster sync matches on this, and nothing may sync into a friends host.
-        inGameName: null,
         // A clan-ladder id, as `clans_plan_matches_kind` asks of anything that is not a creator space.
         // Never read: a friends host is capped by its owner's Supporter tier (lib/friendEventRules).
         plan: 'free',
@@ -141,10 +140,14 @@ export async function ensureFriendsHost(userId: number): Promise<EnsureHostResul
         platformHidden: true,
         highlightsAutoClip: false,
       })
-      // The partial unique index on the owner: two tabs pressing "Host for friends" make one host.
-      .onConflictDoNothing()
-      .returning({ id: clans.id, slug: clans.slug, name: clans.name });
-    if (!row) return null;
+      .returning({ id: hosts.id, slug: hosts.slug, name: hosts.name });
+    // One per person (friends_hosts_owner_unique): of two tabs pressing "Host for friends", the second
+    // waits here for the first, then takes its own host back.
+    const [mine] = await tx.insert(friendsHosts).values({ hostId: row.id, ownerUserId: userId }).onConflictDoNothing().returning({ id: friendsHosts.hostId });
+    if (!mine) {
+      await tx.delete(hosts).where(eq(hosts.id, row.id));
+      return null;
+    }
     await tx.insert(clanStaff).values({ clanId: row.id, userId, role: 'owner', canEditTiles: true });
     await tx.insert(clanAuditLog).values({
       clanId: row.id,
@@ -187,9 +190,9 @@ export async function friendsEventRows(hostId: number, tx: Executor = db): Promi
 export async function friendsHostOfEvent(eventId: number, tx: Executor = db): Promise<number | null> {
   // clan-scope: global -- the event by its own id; its host is read back from it.
   const [row] = await tx
-    .select({ clanId: events.clanId, kind: clans.kind })
+    .select({ clanId: events.clanId, kind: hosts.kind })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .where(eq(events.id, eventId))
     .limit(1);
   return row && isFriendsHost(row) ? row.clanId : null;
@@ -308,15 +311,16 @@ export async function inviteTarget(token: string): Promise<InviteTarget | null> 
       startDate: events.startDate,
       endDate: events.endDate,
       forceEndedAt: events.forceEndedAt,
-      hostSlug: clans.slug,
-      hostName: clans.name,
-      hostKind: clans.kind,
-      hostStatus: clans.status,
+      hostSlug: hosts.slug,
+      hostName: hosts.name,
+      hostKind: hosts.kind,
+      hostStatus: hosts.status,
       ownerName: users.displayName,
     })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
-    .leftJoin(users, eq(users.id, clans.friendsOwnerUserId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
+    .leftJoin(friendsHosts, eq(friendsHosts.hostId, hosts.id))
+    .leftJoin(users, eq(users.id, friendsHosts.ownerUserId))
     .where(eq(events.inviteToken, token))
     .limit(1);
   if (!row || !isFriendsHost({ kind: row.hostKind }) || row.hostStatus !== 'active') return null;
@@ -492,20 +496,25 @@ export async function guardFriendsSeats<T>(eventId: number, write: (tx: Tx) => P
 export type RenameResult = { ok: true; name: string } | { ok: false; status: 400 | 403 | 404; error: string };
 
 /**
- * Rename a friends host — what its boards say as "Hosted by …". Its OWNER only (clans.friends_owner_
- * user_id; nobody else holds anything there that could rename it), checked like a creator's own
+ * Rename a friends host — what its boards say as "Hosted by …". Its OWNER only (friends_hosts.
+ * owner_user_id; nobody else holds anything there that could rename it), checked like a creator's own
  * page text (checkFriendsHostName), and written to the host's activity log like other host settings.
  */
 export async function renameFriendsHost(opts: { actorUserId: number; hostId: number; name: unknown }): Promise<RenameResult> {
   // clan-scope: this clan -- the one host being renamed, by id.
-  const host = await db.query.clans.findFirst({ where: eq(clans.id, opts.hostId), columns: { id: true, kind: true, name: true, friendsOwnerUserId: true } });
+  const [host] = await db
+    .select({ id: hosts.id, kind: hosts.kind, name: hosts.name, ownerUserId: friendsHosts.ownerUserId })
+    .from(hosts)
+    .innerJoin(friendsHosts, eq(friendsHosts.hostId, hosts.id))
+    .where(eq(hosts.id, opts.hostId))
+    .limit(1);
   if (!host || !isFriendsHost(host)) return { ok: false, status: 404, error: 'Not found' };
-  if (host.friendsOwnerUserId !== opts.actorUserId) return { ok: false, status: 403, error: 'Only the host can rename this.' };
+  if (host.ownerUserId !== opts.actorUserId) return { ok: false, status: 403, error: 'Only the host can rename this.' };
   const checked = checkFriendsHostName(opts.name);
   if (!checked.ok) return { ok: false, status: 400, error: checked.error };
   if (checked.value === host.name) return { ok: true, name: host.name };
   await db.transaction(async (tx) => {
-    await tx.update(clans).set({ name: checked.value }).where(eq(clans.id, host.id));
+    await tx.update(hosts).set({ name: checked.value }).where(eq(hosts.id, host.id));
     await tx.insert(clanAuditLog).values({
       clanId: host.id,
       eventType: 'friends_host_renamed',

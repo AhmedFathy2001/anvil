@@ -36,7 +36,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   R = await import('../src/lib/records.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha' }).returning();
   ids.clan = clan.id;
   ids.a = await character('Alice');
   ids.b = await character('Bob');

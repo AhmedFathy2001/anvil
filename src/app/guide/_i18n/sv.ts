@@ -3223,7 +3223,6 @@ const sv: PartialGuideDict = {
       title: 'Slå på Streaming',
       body: [
         'Gå till Admin → **Settings** → **Profile** och slå på **Streaming**.',
-        'Bara en publik klan kan streama. Tittarna måste kunna öppna din eventsida, och en privat klan döljer den för dem. En klan med Streaming på kan inte bli privat förrän du slår av det.',
         'När det är på kopplar du din Twitch-, YouTube- eller Kick-kanal precis under.',
       ],
     },
@@ -3385,7 +3384,7 @@ const sv: PartialGuideDict = {
         },
       ],
       outro:
-        '**Who can see this clan** är antingen **Anyone** (en länk till en bräda fungerar för den du skickar den till) eller **Members only** (alla andra ser klanens kort och en inbjudan att ansöka). **List in the Clan Hall** sätter klanen på den offentliga listan över klaner. Att stänga av den gör inte klanen privat.',
+        '**List in the Clan Hall** sätter klanen på den offentliga listan över klaner. Att stänga av den gör inte klanen privat.',
       note: {
         tag: 'Ingen av dem rör era medlemmar',
         body: 'Synken av medlemslistan ger medlemmar en plats oavsett vad som står här. Er egen stab behandlas heller aldrig som gäster: en stabsmedlems karaktär får en medlemsplats utan ansökan.',
@@ -4298,7 +4297,7 @@ const sv: PartialGuideDict = {
         },
         {
           term: 'En klans medlemssida',
-          body: '`/c/<clan>/members/<name>`: samma karaktär så som en klan ser den, nådd från den klanens lista **Members**. En privat klan visar sina medlemmar bara för sina egna.',
+          body: '`/c/<clan>/members/<name>`: samma karaktär så som en klan ser den, nådd från den klanens lista **Members**.',
         },
       ],
     },
@@ -4602,7 +4601,7 @@ const sv: PartialGuideDict = {
       title: 'För spelare',
       body: [
         'Du anmäler dig inte. Om du står på klanlistan när den startar är du med. Hitta den på din klans sida **Events**, i plugins sidopanel under fliken **Clan** med var du står, och på Discord när den startar och slutar.',
-        'Varje tävling har en egen sida med den livliga ledartavlan och hur loppet gick dag för dag. En privat klan visar den bara för sina egna medlemmar.',
+        'Varje tävling har en egen sida med den livliga ledartavlan och hur loppet gick dag för dag.',
         'Att spela med pluginet håller din siffra levande. Utan det räknas du fortfarande, bara i hiscores takt.',
       ],
     },

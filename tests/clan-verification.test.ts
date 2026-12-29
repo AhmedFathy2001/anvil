@@ -16,9 +16,9 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts, hostRow, setHost } from './helpers/hosts.ts';
 // Pure rank arithmetic — no database import, so it is safe at the top level. Anything
 // reaching clanVerification waits for the dynamic import in before().
 import { isOwnerTierRank } from '../src/lib/ingameRanks.ts';
@@ -46,7 +46,7 @@ before(async () => {
   V = await import('../src/lib/clanVerification.ts');
 
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'real', name: 'The Real One' },
       { slug: 'impostor', name: 'Definitely Them' },
@@ -150,7 +150,7 @@ test('and the refusal is case-insensitive, since clan names are', async () => {
 
 test('someone not in the roster they pushed proves nothing', async () => {
   const { db, schema: s } = await loadDb();
-  const [other] = await db.insert(s.clans).values({ slug: 'outsider', name: 'Outsider' }).returning();
+  const [other] = await db.insert(s.hosts).values({ slug: 'outsider', name: 'Outsider' }).returning();
 
   const r = await V.claimFromRoster({
     clanId: other.id,
@@ -165,7 +165,7 @@ test('someone not in the roster they pushed proves nothing', async () => {
 
 test('any rank in the roster verifies the clan — the owner-tier gate is gone', async () => {
   const { db, schema: s } = await loadDb();
-  const [c] = await db.insert(s.clans).values({ slug: 'grunts', name: 'Grunts' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'grunts', name: 'Grunts' }).returning();
 
   const r = await V.claimFromRoster({
     clanId: c.id,
@@ -180,7 +180,7 @@ test('any rank in the roster verifies the clan — the owner-tier gate is gone',
 
 test('an empty clan name verifies nothing', async () => {
   const { db, schema: s } = await loadDb();
-  const [c] = await db.insert(s.clans).values({ slug: 'nameless', name: 'Nameless' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'nameless', name: 'Nameless' }).returning();
   const r = await V.claimFromRoster({
     clanId: c.id,
     reportedClanName: '   ',
@@ -195,7 +195,7 @@ test('an empty clan name verifies nothing', async () => {
 
 test('an operator can verify what the automatic path cannot reach', async () => {
   const { db, schema: s } = await loadDb();
-  const [c] = await db.insert(s.clans).values({ slug: 'emperor', name: 'Emperors' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'emperor', name: 'Emperors' }).returning();
 
   const r = await V.verifyManually(c.id, 'Emperors Of Gielinor', staffUser);
   assert.equal(r.ok, true);
@@ -206,7 +206,7 @@ test('an operator can verify what the automatic path cannot reach', async () => 
 
 test('not even an operator can verify a name another clan holds', async () => {
   const { db, schema: s } = await loadDb();
-  const [c] = await db.insert(s.clans).values({ slug: 'greedy', name: 'Greedy' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'greedy', name: 'Greedy' }).returning();
   const r = await V.verifyManually(c.id, 'The Real One', staffUser);
   assert.equal(r.ok, false);
   if (r.ok) return;
@@ -231,13 +231,10 @@ test('withdrawing a badge frees the name for the clan that should have it', asyn
 
 test('the database refuses two verified clans with one name', async () => {
   const { db, schema: s } = await loadDb();
-  const [c] = await db.insert(s.clans).values({ slug: 'dupe', name: 'Dupe' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'dupe', name: 'Dupe' }).returning();
   await assert.rejects(
     () =>
-      db
-        .update(s.clans)
-        .set({ inGameName: 'The Real One', ingameNameVerifiedAt: new Date().toISOString() })
-        .where(eq(s.clans.id, c.id)),
+      setHost(c.id, { inGameName: 'The Real One', ingameNameVerifiedAt: new Date().toISOString() }),
     (err: unknown) => (err as { cause?: { code?: string } }).cause?.code === '23505',
     'the index is the backstop behind the checks',
   );
@@ -246,10 +243,9 @@ test('the database refuses two verified clans with one name', async () => {
 test('the database also refuses duplicate unverified clan names', async () => {
   // A clan name gates roster sync before verification. Allowing two pending clans to hold it would
   // route one in-game roster to both sites, so migration 0082 reserves it at creation time.
-  const { db, schema: s } = await loadDb();
-  await db.insert(s.clans).values({ slug: 'hopeful-a', name: 'Hopeful A', inGameName: 'Contested Name' });
+  await addHosts({ slug: 'hopeful-a', name: 'Hopeful A', inGameName: 'Contested Name' });
   await assert.rejects(
-    () => db.insert(s.clans).values({ slug: 'hopeful-b', name: 'Hopeful B', inGameName: 'contested name ' }),
+    () => addHosts({ slug: 'hopeful-b', name: 'Hopeful B', inGameName: 'contested name ' }),
     (err: unknown) => (err as { cause?: { code?: string } }).cause?.code === '23505',
     'case and surrounding whitespace cannot create a second reservation',
   );
@@ -258,11 +254,8 @@ test('the database also refuses duplicate unverified clan names', async () => {
 test('an UNVERIFIED name is no reservation: a clan that proves membership takes it over', async () => {
   const { db, schema: s } = await loadDb();
   const { eq } = await import('drizzle-orm');
-  const [squatter] = await db
-    .insert(s.clans)
-    .values({ slug: 'squatter', name: 'Typed It First', inGameName: 'Iron Foundry' })
-    .returning();
-  const [real] = await db.insert(s.clans).values({ slug: 'iron-foundry', name: 'Iron Foundry' }).returning();
+  const [squatter] = await addHosts({ slug: 'squatter', name: 'Typed It First', inGameName: 'Iron Foundry' });
+  const [real] = await db.insert(s.hosts).values({ slug: 'iron-foundry', name: 'Iron Foundry' }).returning();
 
   const r = await V.claimFromRoster({
     clanId: real.id,
@@ -272,7 +265,7 @@ test('an UNVERIFIED name is no reservation: a clan that proves membership takes 
     roster: ROSTER,
   });
   assert.deepEqual(r, { outcome: 'verified', inGameName: 'Iron Foundry' });
-  const [after] = await db.select().from(s.clans).where(eq(s.clans.id, squatter.id));
+  const after = await hostRow(squatter.id);
   assert.equal(after.inGameName, null, 'the typed-in claim is released');
   const log = await db.select().from(s.clanAuditLog).where(eq(s.clanAuditLog.clanId, squatter.id));
   assert.ok(log.some((l) => l.eventType === 'ingame_name_released'), 'and the release is on record');
@@ -280,8 +273,8 @@ test('an UNVERIFIED name is no reservation: a clan that proves membership takes 
 
 test('…but without the proof, the unverified holder keeps it', async () => {
   const { db, schema: s } = await loadDb();
-  await db.insert(s.clans).values({ slug: 'holder-two', name: 'Holder', inGameName: 'Quiet Clan' });
-  const [other] = await db.insert(s.clans).values({ slug: 'claimer-two', name: 'Claimer' }).returning();
+  await addHosts({ slug: 'holder-two', name: 'Holder', inGameName: 'Quiet Clan' });
+  const [other] = await db.insert(s.hosts).values({ slug: 'claimer-two', name: 'Claimer' }).returning();
   const r = await V.claimFromRoster({
     clanId: other.id,
     reportedClanName: 'Quiet Clan',
@@ -294,12 +287,9 @@ test('…but without the proof, the unverified holder keeps it', async () => {
 
 test('…while a clan that signed up this week keeps its unverified name: the proof is client-side', async () => {
   const { db, schema: s } = await loadDb();
-  const [young] = await db
-    .insert(s.clans)
-    .values({ slug: 'brand-new', name: 'Brand New', inGameName: 'Fresh Clan' })
-    .returning();
+  const [young] = await addHosts({ slug: 'brand-new', name: 'Brand New', inGameName: 'Fresh Clan' });
   await db.insert(s.clanAuditLog).values({ clanId: young.id, eventType: 'clan_created', newValue: '{}' });
-  const [rival] = await db.insert(s.clans).values({ slug: 'rival', name: 'Rival' }).returning();
+  const [rival] = await db.insert(s.hosts).values({ slug: 'rival', name: 'Rival' }).returning();
   const r = await V.claimFromRoster({
     clanId: rival.id,
     reportedClanName: 'Fresh Clan',
@@ -361,8 +351,8 @@ async function rosterSeat(
 /** A clan verified by 'a grunt' (Recruit) for `name`, and a rival clan; returns both ids. */
 async function lowerRankHolder(slug: string, name: string) {
   const { db, schema: s } = await loadDb();
-  const [held] = await db.insert(s.clans).values({ slug, name: slug }).returning();
-  const [rival] = await db.insert(s.clans).values({ slug: `${slug}-rival`, name: `${slug} rival` }).returning();
+  const [held] = await db.insert(s.hosts).values({ slug, name: slug }).returning();
+  const [rival] = await db.insert(s.hosts).values({ slug: `${slug}-rival`, name: `${slug} rival` }).returning();
   const r = await V.claimFromRoster({
     clanId: held.id,
     reportedClanName: name,
@@ -404,12 +394,9 @@ test('an admin-placed seat does not corroborate, whatever its rank', async () =>
 
 test('a verified holder with NO verification record is protected (fails closed)', async () => {
   const { db, schema: s } = await loadDb();
-  const [held] = await db
-    .insert(s.clans)
-    .values({ slug: 'no-record', name: 'No Record', inGameName: 'No Record Clan', ingameNameVerifiedAt: '2025-01-01T00:00:00Z' })
-    .returning();
+  const [held] = await addHosts({ slug: 'no-record', name: 'No Record', inGameName: 'No Record Clan', ingameNameVerifiedAt: '2025-01-01T00:00:00Z' });
   await rosterSeat(held.id, 'the boss', 'Owner');
-  const [rival] = await db.insert(s.clans).values({ slug: 'no-record-rival', name: 'NR Rival' }).returning();
+  const [rival] = await db.insert(s.hosts).values({ slug: 'no-record-rival', name: 'NR Rival' }).returning();
   assert.deepEqual(await ownerPush(rival.id, 'No Record Clan'), { outcome: 'taken', byClanSlug: 'no-record' });
 });
 
@@ -417,8 +404,8 @@ test('an owner-tier claim the holder roster does NOT corroborate is refused', as
   // The pusher's rank is client-attested: alone it must never move a name.
   const { db, schema: s } = await loadDb();
   const { eq } = await import('drizzle-orm');
-  const [early] = await db.insert(s.clans).values({ slug: 'uncorroborated', name: 'Uncorroborated' }).returning();
-  const [rival] = await db.insert(s.clans).values({ slug: 'claims-owner', name: 'Claims Owner' }).returning();
+  const [early] = await db.insert(s.hosts).values({ slug: 'uncorroborated', name: 'Uncorroborated' }).returning();
+  const [rival] = await db.insert(s.hosts).values({ slug: 'claims-owner', name: 'Claims Owner' }).returning();
   await V.claimFromRoster({
     clanId: early.id,
     reportedClanName: 'Lonely Name',
@@ -434,7 +421,7 @@ test('an owner-tier claim the holder roster does NOT corroborate is refused', as
     roster: ROSTER,
   });
   assert.deepEqual(r, { outcome: 'taken', byClanSlug: 'uncorroborated' });
-  const [still] = await db.select().from(s.clans).where(eq(s.clans.id, early.id));
+  const still = await hostRow(early.id);
   assert.equal(still.inGameName, 'Lonely Name', 'the holder keeps it');
   const refusals = await db.select().from(s.clanAuditLog).where(eq(s.clanAuditLog.clanId, rival.id));
   assert.ok(
@@ -446,8 +433,8 @@ test('an owner-tier claim the holder roster does NOT corroborate is refused', as
 test('a CORROBORATED owner-tier sync takes over a name a lower rank verified elsewhere', async () => {
   const { db, schema: s } = await loadDb();
   const { eq, and } = await import('drizzle-orm');
-  const [early] = await db.insert(s.clans).values({ slug: 'recruit-site', name: 'Recruit Site' }).returning();
-  const [real] = await db.insert(s.clans).values({ slug: 'owners-site', name: 'Owners Site' }).returning();
+  const [early] = await db.insert(s.hosts).values({ slug: 'recruit-site', name: 'Recruit Site' }).returning();
+  const [real] = await db.insert(s.hosts).values({ slug: 'owners-site', name: 'Owners Site' }).returning();
 
   const first = await V.claimFromRoster({
     clanId: early.id,
@@ -480,7 +467,7 @@ test('a CORROBORATED owner-tier sync takes over a name a lower rank verified els
   });
   assert.deepEqual(r, { outcome: 'verified', inGameName: 'rank ladder' });
 
-  const [oldClan] = await db.select().from(s.clans).where(eq(s.clans.id, early.id));
+  const oldClan = await hostRow(early.id);
   assert.equal(oldClan.inGameName, null, 'the old holder loses the name');
   assert.equal(oldClan.ingameNameVerifiedAt, null);
   const [seat] = await db
@@ -498,10 +485,7 @@ test('a CORROBORATED owner-tier sync takes over a name a lower rank verified els
 
 test('a legacy verification (no rank recorded) is not presumed lower-rank without corroboration', async () => {
   const { db, schema: s } = await loadDb();
-  const [legacy] = await db
-    .insert(s.clans)
-    .values({ slug: 'legacy', name: 'Legacy', inGameName: 'Old Guard', ingameNameVerifiedAt: '2025-01-01T00:00:00Z' })
-    .returning();
+  const [legacy] = await addHosts({ slug: 'legacy', name: 'Legacy', inGameName: 'Old Guard', ingameNameVerifiedAt: '2025-01-01T00:00:00Z' });
   await db.insert(s.clanAuditLog).values({
     clanId: legacy.id,
     eventType: 'ingame_name_verified',
@@ -509,7 +493,7 @@ test('a legacy verification (no rank recorded) is not presumed lower-rank withou
   });
   // Even fully corroborated by its roster: a legacy record is never presumed lower-rank.
   await rosterSeat(legacy.id, 'the boss', 'Owner');
-  const [rival] = await db.insert(s.clans).values({ slug: 'legacy-rival', name: 'Legacy Rival' }).returning();
+  const [rival] = await db.insert(s.hosts).values({ slug: 'legacy-rival', name: 'Legacy Rival' }).returning();
   const r = await V.claimFromRoster({
     clanId: rival.id,
     reportedClanName: 'Old Guard',
@@ -522,8 +506,8 @@ test('a legacy verification (no rank recorded) is not presumed lower-rank withou
 
 test('a holder whose verifier is owner tier in its own roster keeps the name', async () => {
   const { db, schema: s } = await loadDb();
-  const [held] = await db.insert(s.clans).values({ slug: 'verifier-owner', name: 'Verifier Owner' }).returning();
-  const [rival] = await db.insert(s.clans).values({ slug: 'verifier-rival', name: 'Verifier Rival' }).returning();
+  const [held] = await db.insert(s.hosts).values({ slug: 'verifier-owner', name: 'Verifier Owner' }).returning();
+  const [rival] = await db.insert(s.hosts).values({ slug: 'verifier-rival', name: 'Verifier Rival' }).returning();
   const verifier = await rosterSeat(held.id, 'promoted later', 'Owner');
   await V.claimFromRoster({
     clanId: held.id,
@@ -545,8 +529,8 @@ test('a holder whose verifier is owner tier in its own roster keeps the name', a
 
 test('a lower-rank pusher cannot take over a lower-rank verification', async () => {
   const { db, schema: s } = await loadDb();
-  const [a] = await db.insert(s.clans).values({ slug: 'grunt-one', name: 'Grunt One' }).returning();
-  const [b] = await db.insert(s.clans).values({ slug: 'grunt-two', name: 'Grunt Two' }).returning();
+  const [a] = await db.insert(s.hosts).values({ slug: 'grunt-one', name: 'Grunt One' }).returning();
+  const [b] = await db.insert(s.hosts).values({ slug: 'grunt-two', name: 'Grunt Two' }).returning();
   const base = { reportedClanName: 'Low Ranks', pusherRsnNormalized: 'a grunt', pusherAccountId: null, roster: ROSTER };
   assert.equal((await V.claimFromRoster({ ...base, clanId: a.id })).outcome, 'verified');
   assert.deepEqual(await V.claimFromRoster({ ...base, clanId: b.id }), { outcome: 'taken', byClanSlug: 'grunt-one' });
@@ -554,8 +538,8 @@ test('a lower-rank pusher cannot take over a lower-rank verification', async () 
 
 test('once the owner tier has synced the holder, the name is no longer open to takeover', async () => {
   const { db, schema: s } = await loadDb();
-  const [a] = await db.insert(s.clans).values({ slug: 'confirmed', name: 'Confirmed' }).returning();
-  const [b] = await db.insert(s.clans).values({ slug: 'late-owner', name: 'Late Owner' }).returning();
+  const [a] = await db.insert(s.hosts).values({ slug: 'confirmed', name: 'Confirmed' }).returning();
+  const [b] = await db.insert(s.hosts).values({ slug: 'late-owner', name: 'Late Owner' }).returning();
   await V.claimFromRoster({
     clanId: a.id,
     reportedClanName: 'Confirmed Clan',
@@ -576,8 +560,8 @@ test('once the owner tier has synced the holder, the name is no longer open to t
 
 test('a staff verification is not open to takeover either', async () => {
   const { db, schema: s } = await loadDb();
-  const [a] = await db.insert(s.clans).values({ slug: 'staff-made', name: 'Staff Made' }).returning();
-  const [b] = await db.insert(s.clans).values({ slug: 'staff-rival', name: 'Staff Rival' }).returning();
+  const [a] = await db.insert(s.hosts).values({ slug: 'staff-made', name: 'Staff Made' }).returning();
+  const [b] = await db.insert(s.hosts).values({ slug: 'staff-rival', name: 'Staff Rival' }).returning();
   assert.equal((await V.verifyManually(a.id, 'Staff Clan', staffUser)).ok, true);
   await rosterSeat(a.id, 'the boss', 'Owner');
   const r = await V.claimFromRoster({

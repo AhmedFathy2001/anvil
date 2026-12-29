@@ -3,7 +3,7 @@ import { clanPathOf } from '@/lib/clanScopedPaths';
 import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, eventCohosts, events, teams } from '@/db/schema';
+import { hosts, eventCohosts, events, teams } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
 import { requireClan } from '@/lib/clanContext';
@@ -37,10 +37,10 @@ export default async function CohostedEventPage({ params }: { params: Promise<{ 
 
   // clan-scope: global -- the seat row below proves this clan co-hosts it; nothing renders otherwise.
   const [row] = await db
-    .select({ event: events, seat: eventCohosts, hostSlug: clans.slug, hostKind: clans.kind, hostName: clans.name })
+    .select({ event: events, seat: eventCohosts, hostSlug: hosts.slug, hostKind: hosts.kind, hostName: hosts.name })
     .from(eventCohosts)
     .innerJoin(events, eq(events.id, eventCohosts.eventId))
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .where(and(eq(eventCohosts.eventId, id), eq(eventCohosts.clanId, clan.id), eq(eventCohosts.status, 'accepted')))
     .limit(1);
   if (!row) notFound();

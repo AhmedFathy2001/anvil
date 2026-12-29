@@ -48,7 +48,7 @@ before(async () => {
   ({ mergePeople } = await import('../src/lib/mergePeople.ts'));
   ({ claimAccountForPerson } = await import('../src/lib/accountClaim.ts'));
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'afk', name: 'The AFK Spot' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'afk', name: 'The AFK Spot' }).returning();
   clanId = clan.id;
   const [ev] = await db.insert(s.events).values({ clanId, name: 'Bingo', boardSize: 25 }).returning();
   eventId = ev.id;

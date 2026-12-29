@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { withRequestScope } from '@/lib/requestScope';
 import { pluginClanAuthority, pluginTokenPerson, staffsAnyClan } from '@/lib/auth';
 import { resolveClanFromRequest } from '@/lib/clanContext';
+import { clanKindOf } from '@/lib/creatorSpaces';
 
 // GET /api/plugin/me
 //
@@ -29,7 +30,8 @@ export const GET = withRequestScope(async function GET(request: Request) {
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const addressed = await resolveClanFromRequest(request);
-  const isAdmin = addressed
+  // A goals host is no clan to be admin of: ask about their real ones, which is where a push would go.
+  const isAdmin = addressed && clanKindOf(addressed.kind) !== 'goals'
     ? await pluginClanAuthority(addressed.id, auth.userId, 'admin')
     : await staffsAnyClan(auth.userId, 'admin');
 

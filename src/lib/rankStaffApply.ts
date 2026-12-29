@@ -9,7 +9,7 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanAuditLog, clanRoster, clanStaff, clans, eventEditors, events, settings, users } from '@/db/schema';
+import { accounts, clanAuditLog, clanRoster, clanStaff, hosts, eventEditors, events, settings, users } from '@/db/schema';
 import { pendingClaimRequests } from '@/lib/claimRequests';
 import { verificationOf } from '@/lib/clanVerification';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
@@ -41,7 +41,7 @@ const LOCK_NS = 7_710_391;
 
 /** Gives and takes back site access by rank for this clan. Returns how many people changed. */
 export async function applyRankStaffRules(clanId: number): Promise<number> {
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { id: true, kind: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { id: true, kind: true } });
   if (!clan || isCreatorSpace(clan)) return 0;
   const [verification, claims] = await Promise.all([verificationOf(clanId), pendingClaimRequests(clanId).catch(() => [])]);
   // An account somebody else is claiming is in dispute: it earns nothing until that is settled.

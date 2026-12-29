@@ -27,7 +27,7 @@ import { isFriendsHost } from '@/lib/friendEventRules';
 import { ensureInviteToken } from '@/lib/friendEvents';
 import FriendsInviteLink from '@/components/FriendsInviteLink';
 import { db } from '@/db';
-import { clans, tiles } from '@/db/schema';
+import { hosts, tiles } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { raceGraph } from '@/lib/raceRoutes';
 import { idParam } from '@/lib/routeIds';
@@ -235,7 +235,7 @@ export default async function EventLayout({
 async function homeSettingsFor(role: string | null | undefined, clanId: number): Promise<{ href: string; label: string } | null> {
   if (!atLeast(role, 'admin')) return null;
   // clan-scope: this clan -- the event's own clan, for its kind.
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true } });
   // A friends host has no settings page of its own (lib/friendEventRules FRIENDS_ADMIN_PATHS).
   if (isFriendsHost(clan) || isGoalsHost(clan)) return null;
   return isCreatorSpace(clan) ? { href: '/admin/space', label: 'Space settings' } : { href: '/admin/clan', label: 'Clan settings' };
@@ -263,7 +263,7 @@ async function headerShapeBadge(event: {
 /** Is this event's host a friends host? */
 async function friendsHostOfEventKind(clanId: number): Promise<boolean> {
   // clan-scope: this clan -- the event's own clan, for its kind.
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true } });
   return isFriendsHost(clan);
 }
 

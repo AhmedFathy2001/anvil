@@ -3211,7 +3211,6 @@ const ptBr: PartialGuideDict = {
       title: 'Ative o Streaming',
       body: [
         'Vá em Admin → **Settings** → **Profile** e ative **Streaming**.',
-        'Só um clã público pode fazer stream. Os espectadores precisam abrir a página do seu evento, e um clã privado a esconde deles. Um clã com Streaming ativo não pode virar privado até você desativar.',
         'Depois de ativar, conecte seu canal da Twitch, YouTube ou Kick logo abaixo.',
       ],
     },
@@ -3373,7 +3372,7 @@ const ptBr: PartialGuideDict = {
         },
       ],
       outro:
-        '**Who can see this clan** é **Anyone** (o link de um tabuleiro funciona para quem você mandar) ou **Members only** (todo o resto vê o cartão do clã e um convite para pedir entrada). **List in the Clan Hall** coloca o clã na lista pública de clãs. Desligar isso não torna o clã privado.',
+        '**List in the Clan Hall** coloca o clã na lista pública de clãs. Desligar isso não torna o clã privado.',
       note: {
         tag: 'Nada disso afeta seus membros',
         body: 'A sincronização do quadro dá vaga aos membros não importa o que essas opções digam. A sua staff também nunca é tratada como convidada: o personagem de alguém da staff ganha vaga de membro sem pedido.',
@@ -4287,7 +4286,7 @@ const ptBr: PartialGuideDict = {
         },
         {
           term: 'A página de membro de um clã',
-          body: '`/c/<clan>/members/<name>`: o mesmo personagem como um clã o vê, acessada pela lista de **Members** daquele clã. Um clã privado mostra seus membros só para o próprio pessoal.',
+          body: '`/c/<clan>/members/<name>`: o mesmo personagem como um clã o vê, acessada pela lista de **Members** daquele clã.',
         },
       ],
     },
@@ -4591,7 +4590,7 @@ const ptBr: PartialGuideDict = {
       title: 'Para jogadores',
       body: [
         'Você não se inscreve. Se estiver na lista do clã quando ela começar, você entra. Encontre-a na página **Events** do seu clã, na aba **Clan** do painel lateral do plugin, com sua posição, e no Discord quando começa e termina.',
-        'Cada competição tem sua própria página com o ranking ao vivo e como a disputa foi dia a dia. Um clã privado a mostra só para os próprios membros.',
+        'Cada competição tem sua própria página com o ranking ao vivo e como a disputa foi dia a dia.',
         'Jogar com o plugin mantém seu número ao vivo. Sem ele você ainda conta, só que na velocidade dos hiscores.',
       ],
     },

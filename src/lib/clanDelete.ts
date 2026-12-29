@@ -16,7 +16,8 @@ import { rememberTrialBeforeDelete } from '@/lib/planTrials';
 import { eq, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans, retiredClanSlugs } from '@/db/schema';
+import { clanAuditLog, hosts, retiredClanSlugs } from '@/db/schema';
+import { findHost } from '@/lib/hostRow';
 
 export interface DeletedClan {
   id: number;
@@ -44,7 +45,7 @@ const pgDetail = (e: unknown): string =>
 export async function deleteClan(clanId: number, actorUserId: number | null, reason: string): Promise<DeletedClan | null> {
   try {
     return await db.transaction(async (tx) => {
-      const clan = await tx.query.clans.findFirst({ where: eq(clans.id, clanId) });
+      const clan = await findHost(eq(hosts.id, clanId), tx);
       if (!clan) return null;
 
       // clan-scope: this clan only -- counted before they cascade away.
@@ -66,7 +67,7 @@ export async function deleteClan(clanId: number, actorUserId: number | null, rea
         .onConflictDoUpdate({ target: [retiredClanSlugs.kind, retiredClanSlugs.slug], set: { clanId } });
       // Its trial rows go with it; the platform log keeps that this in-game name used one.
       await rememberTrialBeforeDelete(tx, clan);
-      await tx.delete(clans).where(eq(clans.id, clanId));
+      await tx.delete(hosts).where(eq(hosts.id, clanId));
 
       await tx.insert(clanAuditLog).values({
         clanId: null,
@@ -80,7 +81,8 @@ export async function deleteClan(clanId: number, actorUserId: number | null, rea
       return { id: clan.id, slug: clan.slug, name: clan.name, counts };
     });
   } catch (e) {
-    if (pgCode(e) === '23503') throw new ClanDeleteBlocked(pgDetail(e));
+    // 23001: what Postgres 18 calls a RESTRICT refusal; 17 and before said 23503.
+    if (['23503', '23001'].includes(pgCode(e) ?? '')) throw new ClanDeleteBlocked(pgDetail(e));
     throw e;
   }
 }

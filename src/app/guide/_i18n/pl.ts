@@ -3209,7 +3209,6 @@ const pl: PartialGuideDict = {
       title: 'Włącz Streaming',
       body: [
         'Wejdź w Admin → **Settings** → **Profile** i włącz **Streaming**.',
-        'Streamować może tylko publiczny klan. Widzowie muszą otworzyć stronę twojego wydarzenia, a prywatny klan ją przed nimi ukrywa. Klan z włączonym Streaming nie może stać się prywatny, dopóki tego nie wyłączysz.',
         'Gdy jest włączone, tuż pod spodem połącz swój kanał Twitch, YouTube lub Kick.',
       ],
     },
@@ -3371,7 +3370,7 @@ const pl: PartialGuideDict = {
         },
       ],
       outro:
-        '**Who can see this clan** to **Anyone** (link do planszy działa u każdego, komu go wyślesz) albo **Members only** (wszyscy inni widzą kartę klanu i zaproszenie do złożenia prośby). **List in the Clan Hall** umieszcza klan na publicznej liście klanów. Wyłączenie tego nie czyni klanu prywatnym.',
+        '**List in the Clan Hall** umieszcza klan na publicznej liście klanów. Wyłączenie tego nie czyni klanu prywatnym.',
       note: {
         tag: 'Żadne z nich nie dotyczy twoich członków',
         body: 'Synchronizacja składu daje członkom miejsca bez względu na te ustawienia. Twój sztab też nigdy nie jest traktowany jak goście: postać członka sztabu dostaje miejsce członka bez prośby.',
@@ -4285,7 +4284,7 @@ const pl: PartialGuideDict = {
         },
         {
           term: 'Strona członka klanu',
-          body: '`/c/<clan>/members/<name>`: ta sama postać widziana przez jeden klan, otwierana z listy **Members** tego klanu. Prywatny klan pokazuje swoich członków tylko swoim ludziom.',
+          body: '`/c/<clan>/members/<name>`: ta sama postać widziana przez jeden klan, otwierana z listy **Members** tego klanu.',
         },
       ],
     },
@@ -4589,7 +4588,7 @@ const pl: PartialGuideDict = {
       title: 'Dla graczy',
       body: [
         'Nie zapisujesz się. Jeśli jesteś na liście klanu, gdy startuje, jesteś w środku. Znajdziesz to na stronie **Events** klanu, w zakładce **Clan** panelu bocznego pluginu wraz z twoją pozycją, i na Discordzie, gdy startuje i się kończy.',
-        'Każdy konkurs ma własną stronę z żywą tabelą i tym, jak wyścig przebiegał dzień po dniu. Prywatny klan pokazuje go tylko własnym członkom.',
+        'Każdy konkurs ma własną stronę z żywą tabelą i tym, jak wyścig przebiegał dzień po dniu.',
         'Granie z pluginem utrzymuje twój wynik na żywo. Bez niego nadal się liczysz, tylko w tempie hiscores.',
       ],
     },

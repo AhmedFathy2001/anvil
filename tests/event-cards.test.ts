@@ -46,12 +46,12 @@ before(async () => {
   //   4 tile-count board — scoring is per tile, not per point, and awardedPoints must be ignored
   // Every clan-scoped table needs an owning clan now.
   const [clan, other] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'cards', name: 'Cards Clan' },
       { slug: 'nextdoor', name: 'Next Door' },
     ])
-    .returning({ id: s.clans.id });
+    .returning({ id: s.hosts.id });
   clanId = clan!.id;
   otherClanId = other!.id;
 

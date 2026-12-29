@@ -44,7 +44,7 @@ before(async () => {
   pool = p;
   ({ applyChoices } = await import('../src/lib/clanApply.ts'));
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([{ slug: 'host', name: 'Host' }, { slug: 'elsewhere', name: 'Elsewhere' }])
     .returning();
   [clanId, otherClan] = clans.map((c) => c.id);

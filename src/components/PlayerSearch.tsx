@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import ClanLink from '@/components/ClanLink';
+import HiscoresResult from '@/components/HiscoresResult';
 import Input from '@/components/Input';
+import { sameTypedName, useHiscoresLookup } from '@/components/useHiscoresLookup';
 
 interface Hit {
   rsn: string;
@@ -32,6 +34,10 @@ export default function PlayerSearch({ placeholder = 'Look up a character…' }:
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [loading, setLoading] = useState(false);
   const seq = useRef(0);
+  const term = q.trim();
+  // Anvil first, then the hiscores for a name nobody here has.
+  const missing = hits !== null && !loading && term.length <= 12 && !hits.some((h) => sameTypedName(h.rsn, term));
+  const outside = useHiscoresLookup(missing ? term : null);
 
   useEffect(() => {
     const term = q.trim();
@@ -69,12 +75,8 @@ export default function PlayerSearch({ placeholder = 'Look up a character…' }:
 
       {hits !== null && (
         <div className="absolute z-20 mt-1.5 w-full overflow-hidden rounded-xl border border-card-border bg-card-bg shadow-lg sm:w-72">
-          {hits.length === 0 ? (
-            <p className="px-3.5 py-2.5 text-[12.5px] text-text-muted">
-              {loading ? 'Looking…' : 'Nobody by that name is on Anvil.'}
-            </p>
-          ) : (
-            hits.map((h) => (
+          {hits.length === 0 && loading && <p className="px-3.5 py-2.5 text-[12.5px] text-text-muted">Looking…</p>}
+          {hits.map((h) => (
               <ClanLink
                 key={h.rsn}
                 href={`/p/${encodeURIComponent(h.rsn)}`}
@@ -92,8 +94,8 @@ export default function PlayerSearch({ placeholder = 'Look up a character…' }:
                   </span>
                 )}
               </ClanLink>
-            ))
-          )}
+            ))}
+          {!loading && <HiscoresResult {...outside} none={hits.length === 0 ? 'Nobody by that name on Anvil or the hiscores.' : null} />}
         </div>
       )}
     </div>

@@ -85,6 +85,20 @@ export const DEFAULT_SYNERGY: RushSynergy = { on: true, mode: 'flat', points: 1,
 export const DEFAULT_LOOT: RushLoot = { on: false, mode: 'all', floorGp: 50_000, gpPerPoint: 100_000, reviewGp: 20_000_000 };
 export const DEFAULT_RUSH: RushRules = { kcPoints: 1, kcSource: 'plugin', deaths: true, deathPoints: 1, floorZero: true, synergy: DEFAULT_SYNERGY, loot: DEFAULT_LOOT, targets: [] };
 
+/** The usual ways to score a rush, each a starting point: every setting can still be changed after. */
+export const RUSH_KINDS: readonly { key: string; label: string; blurb: string; rules: Partial<RushRules> }[] = [
+  { key: 'points', label: 'Kills, drops and deaths', blurb: 'A point a kill, points for the drops you price, and deaths cost.', rules: { kcPoints: 1, deaths: true, deathPoints: 1, kcSource: 'plugin', loot: DEFAULT_LOOT } },
+  { key: 'kills', label: 'Kills only', blurb: 'Most kills wins. Off the hiscores too, so nobody needs the plugin.', rules: { kcPoints: 1, deaths: false, kcSource: 'any', synergy: { ...DEFAULT_SYNERGY, on: false }, loot: DEFAULT_LOOT } },
+  { key: 'loot', label: 'Loot race', blurb: 'The most gp in drops wins. Kills and deaths score nothing.', rules: { kcPoints: 0, deaths: false, kcSource: 'plugin', synergy: { ...DEFAULT_SYNERGY, on: false }, loot: { ...DEFAULT_LOOT, on: true } } },
+];
+
+/** The kind these rules still are, by what decides it: a changed number stays the same kind. */
+export function rushKindOf(r: RushRules): string | null {
+  if (r.loot.on) return r.kcPoints === 0 && !r.deaths && !r.synergy.on ? 'loot' : null;
+  if (r.kcPoints === 0) return null;
+  return r.deaths ? 'points' : r.kcSource === 'any' && !r.synergy.on ? 'kills' : null;
+}
+
 export const MAX_LOOT_FLOOR = 100_000_000;
 export const MAX_GP_PER_POINT = 100_000_000;
 /** One drop's gp is never taken above this: far past any real haul, well short of a lie that wins. */

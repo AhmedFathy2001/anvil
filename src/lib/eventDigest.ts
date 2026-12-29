@@ -5,7 +5,7 @@ import { competeStandings } from '@/lib/competeSettle';
 import { tileAwards } from '@/lib/coffer';
 import { resultWords } from '@/lib/competeRules';
 import { db } from '@/db';
-import { clans, completions, eventDaySnapshots, eventParticipants, events, moments, teams, tiles } from '@/db/schema';
+import { hosts, completions, eventDaySnapshots, eventParticipants, events, moments, teams, tiles } from '@/db/schema';
 import { eventScoringTiles } from '@/lib/comboSql';
 import { tierBandsForScoring } from '@/lib/scoringBands';
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
@@ -168,7 +168,7 @@ async function clanSides(eventTeams: (typeof teams.$inferSelect)[]): Promise<Map
   const clanIds = [...new Set(eventTeams.map((t) => t.clanId).filter((id): id is number => id != null))];
   if (clanIds.length < 2) return new Map();
   // clan-scope: global -- names of the clans already on this event's teams, read for a post to those same clans.
-  const rows = await db.select({ id: clans.id, name: clans.name }).from(clans).where(inArray(clans.id, clanIds));
+  const rows = await db.select({ id: hosts.id, name: hosts.name }).from(hosts).where(inArray(hosts.id, clanIds));
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 

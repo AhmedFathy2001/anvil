@@ -2,8 +2,8 @@
 //
 // A goals board is one RS character's own list of goals: "1500 total", "Infernal cape", "Elite CAs",
 // kept forever or finished by a date. Each is an ordinary points-scored event, so every tile kind,
-// world-mode filter and tracker works on it unchanged, hosted by a HIDDEN clan row of kind 'goals'
-// that belongs to the CHARACTER (clans.goals_account_id), not to a login. Whoever has the character
+// world-mode filter and tracker works on it unchanged, hosted by a HIDDEN hosts row of kind 'goals'
+// that belongs to the CHARACTER (goals_hosts.account_id), not to a login. Whoever has the character
 // verified owns its boards; that is what lets staff prepare a board for a creator and have it become
 // theirs the moment they verify, with no claim link anyone else could use first.
 //

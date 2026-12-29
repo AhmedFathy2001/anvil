@@ -9,7 +9,7 @@ import { clanBasePath } from '@/lib/clanScopedPaths';
 import ApplyToClan from '@/components/ApplyToClan';
 import NameCharacterInline from '@/components/NameCharacterInline';
 import ReportButton from '@/components/ReportButton';
-import { accentStyle } from '@/lib/accentStyle';
+import { clanTint } from '@/lib/accentStyle';
 import {
   BannerChip,
   FinishedCard,
@@ -172,7 +172,7 @@ export default function PublicClanHome({
   const askHref = `/clans?ask=${encodeURIComponent(view.slug)}`;
 
   return (
-    <div style={accentStyle(view.accent)}>
+    <div {...clanTint(view.accent)}>
       <HomeBanner
         name={view.name}
         slug={view.slug}
@@ -313,7 +313,7 @@ export default function PublicClanHome({
                     </ClanLink>
                     {/* The clan's own trial (lib/clanTrials): read the checklist, raid with staff or send a recording. */}
                     {view.trials && (
-                      <ClanLink href={`/clans/trial/${view.slug}`} className="mt-1 inline-block text-[13px] font-semibold text-gold-light underline underline-offset-2">
+                      <ClanLink href={`/clans/join/${view.slug}`} className="mt-1 inline-block text-[13px] font-semibold text-gold-light underline underline-offset-2">
                         Take the trial: see what’s checked
                       </ClanLink>
                     )}

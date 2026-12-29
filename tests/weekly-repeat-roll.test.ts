@@ -22,7 +22,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, schema: s, pool } = await loadDb());
   roll = await import('../src/lib/weeklyRepeat.ts');
-  const [c] = await db.insert(s.clans).values({ slug: 'rolls', name: 'Rolls' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'rolls', name: 'Rolls' }).returning();
   clanId = c.id;
 });
 

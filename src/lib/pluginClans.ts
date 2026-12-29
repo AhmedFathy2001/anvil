@@ -1,5 +1,5 @@
 import { db } from '@/db';
-import { clanRoster, clans, completions, eventParticipants, events, tiles, weeklyCompetitions } from '@/db/schema';
+import { clanRoster, hosts, completions, eventParticipants, events, tiles, weeklyCompetitions } from '@/db/schema';
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { weeklyStatus } from '@/lib/weeklyStage';
 import { boardPointsPool, scoreTeam } from '@/lib/boardScoring';
@@ -112,13 +112,13 @@ export async function pluginClansFor(
       kind: clanRoster.kind,
       rsnNormalized: clanRoster.rsnNormalized,
       joinedAt: clanRoster.joinedAt,
-      slug: clans.slug,
-      name: clans.name,
-      status: clans.status,
-      clanKind: clans.kind,
+      slug: hosts.slug,
+      name: hosts.name,
+      status: hosts.status,
+      clanKind: hosts.kind,
     })
     .from(clanRoster)
-    .innerJoin(clans, eq(clans.id, clanRoster.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanRoster.clanId))
     // Member and guest seats: an event player's seat is no clan to switch to (its one board still
     // reaches the plugin through clanOfPerson and the multi-board fold, lib/pluginBoards).
     .where(and(ownedAnywhere, isNull(clanRoster.leftAt), rosterClanSeat()));

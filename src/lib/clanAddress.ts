@@ -16,7 +16,7 @@
 import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanJoinRequests, clans, events, teamInvites } from '@/db/schema';
+import { accounts, clanJoinRequests, hosts, events, teamInvites } from '@/db/schema';
 import { canSeeClan } from '@/lib/clanAccess';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
 import { isWellFormedToken } from '@/lib/teamInvites';
@@ -35,7 +35,7 @@ export async function mayAddressClan(opts: {
    */
   countRequests?: boolean;
 }): Promise<boolean> {
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, opts.clanId), columns: { visibility: true, platformHidden: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, opts.clanId), columns: { visibility: true, platformHidden: true } });
   if (!clan) return false;
   if (clanVisibilityOf(clan.visibility) === 'public' && !clan.platformHidden) return true;
 

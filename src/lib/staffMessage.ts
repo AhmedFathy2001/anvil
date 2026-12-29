@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans, clanStaff, users } from '@/db/schema';
+import { clanAuditLog, hosts, clanStaff, users } from '@/db/schema';
 import { renderEmail } from '@/lib/emailTemplates';
 import { escapeHtml, isMailConfigured, sendMail } from '@/lib/mailer';
 import { SITE } from '@/lib/site';
@@ -38,7 +38,7 @@ export async function messageClanOwner(clanId: number, actorUserId: number, text
   if (!body) return { ok: false, error: 'Write the message first.' };
   if (body.length > STAFF_MESSAGE_MAX) return { ok: false, error: `Keep it under ${STAFF_MESSAGE_MAX.toLocaleString()} characters.` };
   // clan-scope: global -- a platform operator writing to one clan's owner, by that clan's id.
-  const [clan] = await db.select({ id: clans.id, name: clans.name, slug: clans.slug, kind: clans.kind, contactEmail: clans.contactEmail }).from(clans).where(eq(clans.id, clanId));
+  const [clan] = await db.select({ id: hosts.id, name: hosts.name, slug: hosts.slug, kind: hosts.kind, contactEmail: hosts.contactEmail }).from(hosts).where(eq(hosts.id, clanId));
   if (!clan) return { ok: false, error: 'No such clan.' };
   const [owner] = await db
     .select({ userId: clanStaff.userId, email: users.email })

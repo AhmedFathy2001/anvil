@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
-import { clanVisibilityOf, isClanVisibility } from '../src/lib/clanVisibility.ts';
+import { clanVisibilityOf } from '../src/lib/clanVisibility.ts';
 
 const DB = useTestDatabase('clan-policy');
 
@@ -35,7 +35,7 @@ before(async () => {
   guests = await import('../src/lib/guestAdmission.ts');
   access = await import('../src/lib/clanAccess.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'policy', name: 'Policy Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'policy', name: 'Policy Clan' }).returning();
   clanId = clan.id;
 });
 
@@ -48,7 +48,7 @@ after(async () => {
 
 test('a new clan shares, and asks before admitting a guest', async () => {
   const { db, schema: s } = await loadDb();
-  const row = await db.query.clans.findFirst({ where: eq(s.clans.id, clanId) });
+  const row = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clanId) });
   assert.equal(row!.visibility, 'public', 'sharing is the default and always was');
   assert.equal(row!.guestPolicy, 'approval', 'membership is granted, never assumed');
 });
@@ -62,14 +62,7 @@ test('listing defaults to on without a settings row', async () => {
 
 // ── Refused rather than coerced ───────────────────────────────────────────────────────────────
 
-test('a bad visibility is rejected, not quietly stored', () => {
-  assert.equal(isClanVisibility('public'), true);
-  assert.equal(isClanVisibility('members'), true);
-  assert.equal(isClanVisibility('everyone'), false);
-  assert.equal(isClanVisibility(''), false);
-
-  // WHY IT MATTERS: the reader treats anything unrecognised as PRIVATE, so accepting a typo would
-  // hide the clan from everybody and look like a bug in the page rather than in the request.
+test('an unrecognised visibility reads as closed', () => {
   assert.equal(clanVisibilityOf('everyone'), 'members');
 });
 
@@ -90,8 +83,8 @@ test('turning the clan private takes effect on the read path', async () => {
     true,
   );
 
-  await db.update(s.clans).set({ visibility: 'members' }).where(eq(s.clans.id, clanId));
-  const row = await db.query.clans.findFirst({ where: eq(s.clans.id, clanId) });
+  await db.update(s.hosts).set({ visibility: 'members' }).where(eq(s.hosts.id, clanId));
+  const row = await db.query.hosts.findFirst({ where: eq(s.hosts.id, clanId) });
 
   assert.equal(
     await access.canSeeClan({ clanId, visibility: row!.visibility, playerId: null, userId: null }),
@@ -99,15 +92,15 @@ test('turning the clan private takes effect on the read path', async () => {
     'a stranger is turned away the moment it is written',
   );
 
-  await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, clanId));
 });
 
 test('the guest policy round-trips and is what admission reads', async () => {
   const { db, schema: s } = await loadDb();
-  await db.update(s.clans).set({ guestPolicy: 'closed' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ guestPolicy: 'closed' }).where(eq(s.hosts.id, clanId));
   assert.equal(await guests.guestPolicyOf(clanId), 'closed');
 
-  await db.update(s.clans).set({ guestPolicy: 'open' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ guestPolicy: 'open' }).where(eq(s.hosts.id, clanId));
   assert.equal(await guests.guestPolicyOf(clanId), 'open');
 });
 

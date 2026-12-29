@@ -106,13 +106,16 @@ async function seed() {
     const q = async (sql, params) => (await c.query(sql, params)).rows;
 
     const [alpha] = await q(
-      `INSERT INTO clans (slug, name, in_game_name, status, plan, visibility, guest_policy)
-       VALUES ('alpha', 'Alpha Clan', 'Alpha CC', 'active', 'free', 'public', 'open') RETURNING id`,
+      `INSERT INTO hosts (slug, name, status, plan, visibility, guest_policy)
+       VALUES ('alpha', 'Alpha Clan', 'active', 'free', 'public', 'open') RETURNING id`,
     );
     const [bravo] = await q(
-      `INSERT INTO clans (slug, name, in_game_name, status, plan, visibility, guest_policy)
-       VALUES ('bravo', 'Bravo Clan', 'Bravo CC', 'active', 'free', 'public', 'open') RETURNING id`,
+      `INSERT INTO hosts (slug, name, status, plan, visibility, guest_policy)
+       VALUES ('bravo', 'Bravo Clan', 'active', 'free', 'public', 'open') RETURNING id`,
     );
+
+    await q('UPDATE clan_details SET in_game_name = $2 WHERE host_id = $1', [alpha.id, 'Alpha CC']);
+    await q('UPDATE clan_details SET in_game_name = $2 WHERE host_id = $1', [bravo.id, 'Bravo CC']);
 
     const [person] = await q(`INSERT INTO players (display_name) VALUES ($1) RETURNING id`, [RSN]);
     const [user] = await q(

@@ -97,3 +97,19 @@ test('activeThisWeek: a carried streak with nothing this week is not active', ()
 test('activeThisWeek: nothing at all is not active', () => {
   assert.equal(activeThisWeek(streakFrom([], '2026-11-13')), false);
 });
+
+test('a week known only from a late reading keeps the streak without growing it or spending the rest week', () => {
+  // Five played weeks (Wed 4 Nov on), then a week with one seen day and three estimated, then a played one.
+  const days = (from: string, ns: number[]) => ns.map((n) => new Date(Date.parse(`${from}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10));
+  const played = [0, 7, 14].flatMap((w) => days('2026-11-04', [w, w + 1, w + 2]));
+  const late = days('2026-11-25', [0, 1, 2]);
+  const after = days('2026-12-02', [0, 1, 2]);
+  const s = streakFrom([...played, '2026-11-29', ...after], '2026-12-09', late);
+  assert.equal(s.weeks, 4, 'three, held, then one more');
+  assert.deepEqual(s.history.slice(-5), ['active', 'active', 'active', 'held', 'active']);
+  // The same week with nothing estimated spends November's rest week instead.
+  assert.equal(streakFrom([...played, '2026-11-29', ...after], '2026-12-09').history.at(-2), 'rest');
+  // Estimates alone never start a streak, nor count toward this week.
+  const none = streakFrom([], '2026-11-28', late);
+  assert.deepEqual([none.weeks, none.best, none.thisWeek], [0, 0, 0]);
+});

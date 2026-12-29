@@ -119,7 +119,7 @@ test('unknown views and actions are refused, so the plugin can only ask for what
 });
 
 test('the board page: an enrolled player claims a tile from it, and the Teams page lists the team', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'uiboard', name: 'UI Board' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'uiboard', name: 'UI Board' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Live Bingo', boardSize: 5, tilesRevealed: 1, startDate: new Date(Date.now() - 864e5).toISOString() })
@@ -184,7 +184,7 @@ test('the board page: an enrolled player claims a tile from it, and the Teams pa
 });
 
 test('a race tile’s progress slot: the view answers the block its pane carries', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'uirace', name: 'UI Race' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'uirace', name: 'UI Race' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Live Race', format: 'tilerace', boardSize: 5, tilesRevealed: 1, startDate: new Date(Date.now() - 864e5).toISOString() })
@@ -221,7 +221,7 @@ test('a race tile’s progress slot: the view answers the block its pane carries
 
 test('a tile’s proofs: the team’s list under the tile, images only for a plugin that draws them, and delete', async () => {
   process.env.S3_PUBLIC_BASE_URL = 'https://media.example';
-  const [clan] = await db.insert(s.clans).values({ slug: 'uiproofs', name: 'UI Proofs' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'uiproofs', name: 'UI Proofs' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Proof Bingo', boardSize: 5, tilesRevealed: 1, startDate: new Date(Date.now() - 864e5).toISOString() })
@@ -261,4 +261,27 @@ test('a tile’s proofs: the team’s list under the tile, images only for a plu
   const done = await V.pluginAct(as(), 'proof-delete', { ...args, part: 'rows', id: String(mine.id) }, { note: 'wrong boss' });
   assert.ok(texts(done!.ui).includes('Vorkath KC'));
   assert.equal(await db.query.submissions.findFirst({ where: eq(s.submissions.id, mine.id) }), undefined);
+});
+
+test('logging in with a clan vote open says so, until they vote', async () => {
+  const [clan] = await db.insert(s.hosts).values({ slug: 'uivote', name: 'UI Vote', kind: 'clan' }).returning();
+  const [person] = await db.insert(s.players).values({ displayName: 'Vote Player' }).returning();
+  await db.insert(s.users).values({ playerId: person.id, displayName: 'Vote Player', discordId: 'ui-vote', pluginTokenHash: tokenHash('ui-vote-token') });
+  const [acct] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Vote Main', rsnNormalized: 'vote main', claimedAt: new Date().toISOString() }).returning();
+  await db.insert(s.clanMemberships).values({ clanId: clan.id, accountId: acct.id, kind: 'member', source: 'roster' });
+  const P = await import('../src/lib/clanPollsDb.ts');
+  const poll = await P.createPoll({
+    clanId: clan.id, question: 'What next?', options: [{ id: '1', type: 'skill', metric: 'agility' }, { id: '2', type: 'skill', metric: 'mining' }] as never, multi: false, hours: 24, channelId: null,
+    resultMode: 'winner', topN: 1, make: 'ask', startAt: null, lengthDays: 7, templateCompetitionId: null, rosterOnly: true, copyMoney: false, createdById: null,
+  });
+  const { GET } = await import('../src/app/api/plugin/brief/route.ts');
+  const lines = async () => {
+    const r = await GET(new Request('https://example.test/api/plugin/brief', { headers: { Authorization: 'Bearer ui-vote-token', 'X-RSN': 'Vote Main', ...clanHeaders('uivote') } }));
+    assert.equal(r.status, 200);
+    return ((await r.json()) as { lines: { text: string }[] }).lines.map((l) => l.text);
+  };
+  assert.ok((await lines()).some((t) => t.startsWith('Clan vote: What next? Closes in 23h.')));
+  const row = (await db.query.clanPolls.findFirst({ where: eq(s.clanPolls.id, poll.id) }))!;
+  await P.setSiteVote(row, person.id, ['1']);
+  assert.ok(!(await lines()).some((t) => t.startsWith('Clan vote')));
 });

@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, clanAuditLog, retiredClanSlugs } from '@/db/schema';
+import { hosts, clanAuditLog, retiredClanSlugs } from '@/db/schema';
 import { requirePlatformApi, CAN_WRITE, CAN_DELETE_CLAN } from '@/lib/platformAccess';
 import { billingTierOf, planIdsFor } from '@/lib/billingCatalog';
 import { availabilityMessage, normalizeSlug } from '@/lib/clanNames';
@@ -13,6 +13,7 @@ import { ClanDeleteBlocked, deleteClan } from '@/lib/clanDelete';
 import { renewingClanPlan } from '@/lib/clanPlanRenewal';
 import { log } from '@/lib/logger';
 import { forgetLinkCards } from '@/lib/ogKit';
+import { findHost } from '@/lib/hostRow';
 
 /**
  * Clan lifecycle, the platform half.
@@ -38,7 +39,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: 'Bad clan id' }, { status: 400 });
   }
 
-  const before = await db.query.clans.findFirst({ where: eq(clans.id, clanId) });
+  const before = await findHost(eq(hosts.id, clanId));
   if (!before) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const body = await request.json().catch(() => null);
@@ -46,7 +47,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: 'Bad body' }, { status: 400 });
   }
 
-  const patch: Partial<typeof clans.$inferInsert> = {};
+  const patch: Partial<typeof hosts.$inferInsert> = {};
 
   if ('status' in body) {
     if (!STATUSES.has(body.status)) return NextResponse.json({ error: 'Bad status' }, { status: 400 });
@@ -119,7 +120,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         .delete(retiredClanSlugs)
         .where(and(eq(retiredClanSlugs.slug, patch.slug), eq(retiredClanSlugs.kind, addressKind)));
     }
-    const [row] = await tx.update(clans).set(patch).where(eq(clans.id, clanId)).returning();
+    const [row] = await tx.update(hosts).set(patch).where(eq(hosts.id, clanId)).returning();
     return row;
   });
 
@@ -163,7 +164,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
   if (!reason) return NextResponse.json({ error: 'Say why — it goes in the platform log' }, { status: 400 });
 
-  const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { slug: true, plan: true, gumroadSubscriptionId: true, cancelAtPeriodEnd: true } });
+  const clan = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { slug: true, plan: true, gumroadSubscriptionId: true, cancelAtPeriodEnd: true } });
   if (!clan) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (confirm !== clan.slug) {
     return NextResponse.json({ error: `Type the clan's slug (${clan.slug}) to confirm` }, { status: 400 });

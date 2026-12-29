@@ -11,7 +11,7 @@ import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 
 import { db } from '@/db';
-import { accounts, clanAuditLog, clanMemberships, clans } from '@/db/schema';
+import { accounts, clanAuditLog, clanMemberships, hosts } from '@/db/schema';
 
 export interface MembershipConflict {
   accountId: number;
@@ -23,7 +23,7 @@ export interface MembershipConflict {
 }
 
 const memberSeat = alias(clanMemberships, 'member_seat');
-const memberClan = alias(clans, 'member_clan');
+const memberClan = alias(hosts, 'member_clan');
 
 /** This person's characters that two in-game rosters both claim. */
 export async function membershipConflicts(playerId: number): Promise<MembershipConflict[]> {
@@ -33,9 +33,9 @@ export async function membershipConflicts(playerId: number): Promise<MembershipC
       accountId: accounts.id,
       rsn: accounts.rsn,
       guestSeatId: clanMemberships.id,
-      guestClanId: clans.id,
-      guestClanName: clans.name,
-      guestClanSlug: clans.slug,
+      guestClanId: hosts.id,
+      guestClanName: hosts.name,
+      guestClanSlug: hosts.slug,
       memberSeatId: memberSeat.id,
       memberClanId: memberClan.id,
       memberClanName: memberClan.name,
@@ -43,7 +43,7 @@ export async function membershipConflicts(playerId: number): Promise<MembershipC
     })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .innerJoin(
       memberSeat,
       and(

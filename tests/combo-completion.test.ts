@@ -42,7 +42,7 @@ before(async () => {
   ({ afterPartCompletion } = await import('../src/lib/comboCompletion.ts'));
   ({ syncDropTileCompletion } = await import('../src/lib/submissions.ts'));
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'combo', name: 'Combo Clan' }).returning({ id: s.clans.id });
+  const [clan] = await db.insert(s.hosts).values({ slug: 'combo', name: 'Combo Clan' }).returning({ id: s.hosts.id });
   await db.insert(s.events).values({
     id: 1, clanId: clan!.id, name: 'Combos', boardSize: 2, createdAt: hoursAgo(72), startDate: hoursAgo(48),
     endDate: new Date(Date.now() + 86_400_000).toISOString(), scoringMode: 'points', format: 'bingo', tilesRevealed: 1,

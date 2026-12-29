@@ -7,7 +7,7 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accountPluginSeen, accounts, clanMemberships, clans, players, users } from '@/db/schema';
+import { accountPluginSeen, accounts, clanMemberships, hosts, players, users } from '@/db/schema';
 import { normalizeRsn } from '@/lib/auth';
 import { stampMs } from '@/lib/rosterActivity';
 import { escapeLike, pastNamesMatch } from '@/lib/staffAccessRules';
@@ -64,11 +64,11 @@ export async function searchRsn(query: string): Promise<RsnHit[]> {
   const playerIds = [...new Set(found.map((f) => f.playerId).filter((v): v is number => v != null))];
   const [seats, logins] = await Promise.all([
     db
-      .select({ accountId: clanMemberships.accountId, clanId: clans.id, name: clans.name, kind: clanMemberships.kind, leftAt: clanMemberships.leftAt })
+      .select({ accountId: clanMemberships.accountId, clanId: hosts.id, name: hosts.name, kind: clanMemberships.kind, leftAt: clanMemberships.leftAt })
       .from(clanMemberships)
-      .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+      .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
       .where(inArray(clanMemberships.accountId, accountIds))
-      .orderBy(asc(clans.name)),
+      .orderBy(asc(hosts.name)),
     playerIds.length
       ? db.select({ userId: users.id, name: users.displayName, playerId: users.playerId }).from(users).where(and(inArray(users.playerId, playerIds)))
       : Promise.resolve([] as { userId: number; name: string; playerId: number | null }[]),

@@ -3,14 +3,16 @@
 // Applicant: start (a draft), choose raids and how (raid with staff / send a recording), send it in.
 // Staff: grade each item, add notes, then pass or fail. The applicant is told either way.
 
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanTrials, userNotices } from '@/db/schema';
+import { accounts, clanJoining, clanTrials } from '@/db/schema';
 import { cleanEntries, cleanGrades, entryProblems, parseSheetSetting, tally, trialGate, TRIAL_SHEET_KEY, type Grade, type RaidEntry, type TrialGate, type TrialSheet } from '@/lib/clanTrials';
+import { tellApplicant } from '@/lib/applicantNotice';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { mayAddressClan } from '@/lib/clanAddress';
-import { mayJoinWith } from '@/lib/characterState';
+import { mayJoinWith, tierOf } from '@/lib/characterState';
+import { getDiscordInviteUrl } from '@/lib/pluginConfig';
 import { getSetting, setSetting } from '@/lib/settings';
 
 export async function loadSheet(clanId: number): Promise<TrialSheet> {
@@ -36,6 +38,7 @@ type Row = typeof clanTrials.$inferSelect;
 
 export interface TrialView {
   id: number;
+  accountId: number;
   status: string;
   rsn: string;
   sheet: TrialSheet;
@@ -44,6 +47,8 @@ export interface TrialView {
   grades: Record<string, Grade>;
   notes: Record<string, string>;
   createdAt: string;
+  /** The applicant's last change to their draft. */
+  updatedAt: string | null;
   submittedAt: string | null;
   decidedAt: string | null;
   decidedNote: string | null;
@@ -58,6 +63,7 @@ function view(r: Row, rsn: string, liveSheet: TrialSheet): TrialView {
   const notes = Object.fromEntries(Object.entries((r.notes ?? {}) as Record<string, unknown>).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
   return {
     id: r.id,
+    accountId: r.accountId,
     status: r.status,
     rsn,
     sheet,
@@ -66,6 +72,7 @@ function view(r: Row, rsn: string, liveSheet: TrialSheet): TrialView {
     grades,
     notes,
     createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt?.toISOString() ?? null,
     submittedAt: r.submittedAt?.toISOString() ?? null,
     decidedAt: r.decidedAt?.toISOString() ?? null,
     decidedNote: r.decidedNote,
@@ -77,13 +84,13 @@ function view(r: Row, rsn: string, liveSheet: TrialSheet): TrialView {
  * The person's characters that may take a trial: their own, and come in by a real path (the plugin,
  * the XP check, or waiting on staff review), the same bar as applying (lib/characterState).
  */
-export async function trialCharacters(playerId: number): Promise<{ id: number; rsn: string }[]> {
+export async function trialCharacters(playerId: number): Promise<{ id: number; rsn: string; unproven: boolean }[]> {
   const rows = await db.select().from(accounts).where(eq(accounts.playerId, playerId));
-  return rows.filter((a) => mayJoinWith(a)).map((a) => ({ id: a.id, rsn: a.rsn }));
+  return rows.filter((a) => mayJoinWith(a)).map((a) => ({ id: a.id, rsn: a.rsn, unproven: tierOf(a) === 'manual' }));
 }
 
 /** The applicant's latest trial with this clan, for each character that may take one. */
-export async function myTrials(clanId: number, playerId: number): Promise<{ accountId: number; rsn: string; trial: TrialView | null }[]> {
+export async function myTrials(clanId: number, playerId: number): Promise<{ accountId: number; rsn: string; unproven: boolean; trial: TrialView | null }[]> {
   const accs = await trialCharacters(playerId);
   if (!accs.length) return [];
   const rows = await db
@@ -94,7 +101,7 @@ export async function myTrials(clanId: number, playerId: number): Promise<{ acco
   const sheet = await loadSheet(clanId);
   return accs.map((a) => {
     const r = rows.find((x) => x.accountId === a.id);
-    return { accountId: a.id, rsn: a.rsn, trial: r ? view(r, a.rsn, sheet) : null };
+    return { accountId: a.id, rsn: a.rsn, unproven: a.unproven, trial: r ? view(r, a.rsn, sheet) : null };
   });
 }
 
@@ -145,6 +152,7 @@ export async function saveDraft(
     .set({
       entries,
       note,
+      updatedAt: new Date(),
       ...(input.submit ? { status: 'submitted', submittedAt: new Date(), sheet } : {}),
     })
     .where(and(eq(clanTrials.id, r.id), eq(clanTrials.status, 'draft')));
@@ -168,18 +176,20 @@ export async function waitingCount(clanId: number): Promise<number> {
   return rows.length;
 }
 
-/** Sent-in trials first, then the last 30 decided. */
+/** Drafts and sent-in trials first, then the last 30 decided. */
 export async function staffList(clanId: number): Promise<TrialView[]> {
   const sheet = await loadSheet(clanId);
   const rows = await db
     .select({ t: clanTrials, rsn: accounts.rsn })
     .from(clanTrials)
     .innerJoin(accounts, eq(accounts.id, clanTrials.accountId))
-    .where(and(eq(clanTrials.clanId, clanId), inArray(clanTrials.status, ['submitted', 'passed', 'failed'])))
-    .orderBy(desc(clanTrials.submittedAt))
-    .limit(80);
-  const waiting = rows.filter((r) => r.t.status === 'submitted');
-  const decided = rows.filter((r) => r.t.status !== 'submitted').slice(0, 30);
+    .where(and(eq(clanTrials.clanId, clanId), inArray(clanTrials.status, ['draft', 'submitted', 'passed', 'failed'])))
+    // Live ones first: a busy clan's decided trials must never push a waiting one off the end.
+    .orderBy(sql`${clanTrials.status} in ('draft', 'submitted') desc`, desc(sql`coalesce(${clanTrials.decidedAt}, ${clanTrials.submittedAt}, ${clanTrials.createdAt})`))
+    .limit(300);
+  const live = (r: (typeof rows)[number]) => r.t.status === 'draft' || r.t.status === 'submitted';
+  const waiting = rows.filter(live);
+  const decided = rows.filter((r) => !live(r)).slice(0, 30);
   return [...waiting, ...decided].map((r) => view(r.t, r.rsn, sheet));
 }
 
@@ -200,27 +210,26 @@ export async function gradeTrial(clanId: number, trialId: number, userId: number
   return true;
 }
 
-/** Pass or fail. The applicant gets a notice with staff's words. */
-export async function decideTrial(clanId: number, clanName: string, trialId: number, userId: number, result: 'passed' | 'failed', note: unknown): Promise<boolean> {
+/**
+ * Pass or fail, on a trial that was sent in. `early` decides one still being chosen too: staff let them
+ * skip the trial, or stopped it. The applicant is told, with staff's words and what comes next.
+ */
+export async function decideTrial(clan: { id: number; name: string; slug: string }, trialId: number, userId: number, result: 'passed' | 'failed', note: unknown, early = false): Promise<boolean> {
   const words = typeof note === 'string' ? note.trim().slice(0, 1000) || null : null;
   const [done] = await db
     .update(clanTrials)
-    .set({ status: result, decidedAt: new Date(), decidedByUserId: userId, decidedNote: words })
-    .where(and(eq(clanTrials.id, trialId), eq(clanTrials.clanId, clanId), eq(clanTrials.status, 'submitted')))
-    .returning({ userId: clanTrials.userId });
+    .set({ status: result, decidedAt: new Date(), decidedByUserId: userId, decidedNote: words, ...(early ? { sheet: sql`coalesce(${clanTrials.sheet}, ${JSON.stringify(await loadSheet(clan.id))}::jsonb)` } : {}) })
+    .where(and(eq(clanTrials.id, trialId), eq(clanTrials.clanId, clan.id), inArray(clanTrials.status, early ? ['draft', 'submitted'] : ['submitted'])))
+    .returning({ userId: clanTrials.userId, accountId: clanTrials.accountId });
   if (!done) return false;
-  if (done.userId) {
-    await db
-      .insert(userNotices)
-      .values({
-        userId: done.userId,
-        kind: 'clan-trial',
-        refId: trialId,
-        title: result === 'passed' ? `You passed your ${clanName} trial` : `Your ${clanName} trial: not this time`,
-        body: (words ? `${words}\n\n` : '') + (result === 'passed' ? 'Staff will get you into the clan in game.' : 'You can see how each room went on the clan’s trial page, and try again later.'),
-        createdAt: new Date().toISOString(),
-      })
-      .catch(() => null);
-  }
+  // Being let back in early was for one more try, and this was it.
+  await db.update(clanJoining).set({ retryOk: false }).where(and(eq(clanJoining.clanId, clan.id), eq(clanJoining.accountId, done.accountId)));
+  const invite = result === 'passed' ? await getDiscordInviteUrl(clan.id).catch(() => null) : null;
+  await tellApplicant(
+    clan,
+    done.userId,
+    result === 'passed' ? (early ? `${clan.name} let you in without the trial` : `You passed your ${clan.name} trial`) : `Your ${clan.name} trial: not this time`,
+    [words, ...(result === 'passed' ? [invite && `Join their Discord: ${invite}`, 'Next, staff invite you in game. Tell them when you are online.'] : ['You can see how it went on your page for the clan.'])].filter(Boolean).join('\n\n'),
+  );
   return true;
 }

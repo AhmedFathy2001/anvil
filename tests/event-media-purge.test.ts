@@ -29,7 +29,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   lib = await import('../src/lib/eventMediaRetention.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'r', name: 'R' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'r', name: 'R' }).returning();
   const mk = async (name: string, endedDaysAgo: number) => {
     const [ev] = await db
       .insert(s.events)

@@ -37,7 +37,7 @@ before(async () => {
   ({ evaluateCompletionGate: gateFn } = await import('../src/lib/completionGate.ts'));
   raceDb = await import('../src/lib/raceRoutesDb.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'follow', name: 'Follow' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'follow', name: 'Follow' }).returning();
   clanId = clan.id;
   const [ev] = await db
     .insert(s.events)

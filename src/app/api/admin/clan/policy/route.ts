@@ -2,29 +2,20 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans } from '@/db/schema';
+import { clanAuditLog, hosts } from '@/db/schema';
 import { requireClan } from '@/lib/clanContext';
 import { verifyAdmin, verifyUser } from '@/lib/auth';
-import { isClanVisibility } from '@/lib/clanVisibility';
 import { isGuestPolicy } from '@/lib/guestAdmission';
 import { getSettingMap, setSetting } from '@/lib/settings';
 import { forgetLinkCards } from '@/lib/ogKit';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
-import { visibilityChangeVerdict } from '@/lib/streamingSwitch';
 import { LEAVER_KEY, OUTSIDERS_KEY, isLeaverPolicy, isOutsidersMode, parseLeaverPolicy, parseOutsiders } from '@/lib/guestRules';
 
 /**
- * Who may see this clan, and how somebody gets in.
+ * How somebody gets into this clan as a guest, what happens to leavers, and whether it is listed in
+ * the Clan Hall. Every clan is readable by anyone: `hosts.visibility` has no switch any more.
  *
- * THESE EXISTED AND COULD NOT BE SET. `clans.visibility`, `clans.guest_policy` and the
- * `public_showcase` setting each shipped with a column, a default and code that reads them — and no
- * way for an admin to change any of them. Three decisions the product asks a clan to make, made
- * once by a migration and then frozen.
- *
- * Two of them are columns on `clans` and one is a settings row, which is why this route exists at
- * all rather than the three joining the key-value settings API: `visibility` and `guest_policy` are
- * read on the hot path (every page load asks whether you may see this clan), and a column is the
- * right home for that. The route hides the split so the page does not have to know.
+ * `guest_policy` is a column on `clans` and the rest are settings rows; the route hides the split.
  *
  * ADMIN, not moderator. Each of these changes who can reach the clan, which is the same class of
  * decision as handing out a staff seat.
@@ -36,14 +27,13 @@ export async function GET() {
   const clan = await requireClan();
   if (!(await verifyAdmin())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const row = await db.query.clans.findFirst({
-    where: eq(clans.id, clan.id),
-    columns: { visibility: true, guestPolicy: true },
+  const row = await db.query.hosts.findFirst({
+    where: eq(hosts.id, clan.id),
+    columns: { guestPolicy: true },
   });
   const settings = await getSettingMap(clan.id, [SHOWCASE, OUTSIDERS_KEY, LEAVER_KEY]);
 
   return NextResponse.json({
-    visibility: row?.visibility ?? 'public',
     guestPolicy: row?.guestPolicy ?? 'approval',
     // Absent means on — the same default getPublicShowcase applies.
     listed: (settings.get(SHOWCASE) || 'on') !== 'off',
@@ -67,20 +57,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Bad body' }, { status: 400 });
   }
 
-  const patch: { visibility?: string; guestPolicy?: string } = {};
-
-  if ('visibility' in body) {
-    // Rejected rather than coerced. `clanVisibilityOf` reads anything unrecognised as PRIVATE, so
-    // quietly accepting a typo here would hide the clan from everyone and look like a bug in the
-    // page rather than in the request.
-    if (!isClanVisibility(body.visibility)) {
-      return NextResponse.json({ error: 'Visibility must be public or members' }, { status: 400 });
-    }
-    // A Streaming clan can't go private: viewers have to open its events (lib/streamingSwitch).
-    const v = await visibilityChangeVerdict(clan.id, body.visibility);
-    if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
-    patch.visibility = body.visibility;
-  }
+  const patch: { guestPolicy?: string } = {};
 
   if ('guestPolicy' in body) {
     if (!isGuestPolicy(body.guestPolicy)) {
@@ -90,9 +67,7 @@ export async function PATCH(request: Request) {
   }
 
   if (Object.keys(patch).length > 0) {
-    await db.update(clans).set(patch).where(eq(clans.id, clan.id));
-    // Who may see it just changed: no link card drawn under the old rule may be served again.
-    if ('visibility' in patch) forgetLinkCards();
+    await db.update(hosts).set(patch).where(eq(hosts.id, clan.id));
   }
 
   if ('outsiders' in body) {
@@ -110,9 +85,8 @@ export async function PATCH(request: Request) {
     if (!body.listed) forgetLinkCards();
   }
 
-  // WORTH RECORDING. Turning a clan private, or shutting the door on guests, changes what everybody
-  // outside it can see — and the person who wonders why the board stopped being reachable should be
-  // able to find out when it changed and who changed it.
+  // WORTH RECORDING. Shutting the door on guests changes who can play, and the person who wonders why
+  // should be able to find out when it changed and who changed it.
   await db
     .insert(clanAuditLog)
     .values({
@@ -125,7 +99,7 @@ export async function PATCH(request: Request) {
         ...('outsiders' in body ? { outsiders: body.outsiders } : {}),
         ...('leavers' in body ? { leavers: body.leavers } : {}),
       }),
-      notes: 'who may see the clan, and who plays with it as a guest',
+      notes: 'who plays with the clan as a guest, and whether it is listed',
     })
     .catch(() => {});
 

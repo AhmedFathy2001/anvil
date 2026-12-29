@@ -1,4 +1,4 @@
-import { accentStyle } from '@/lib/accentStyle';
+import { accentStyle, clanTint } from '@/lib/accentStyle';
 import { sceneForMetric } from '@/lib/scenes';
 import type { Metadata } from 'next';
 
@@ -112,7 +112,7 @@ export async function generateMetadata({
   }
 
   const participants = await getEffectiveParticipants(compId);
-  // A link preview is read by whoever it is pasted to: names not on Anvil yet are masked.
+  // A link preview is read by whoever it is pasted to: a banned owner's or deleted person's name is masked.
   const hidden = new Set<string>();
   for (const c of await racingClans(competition)) for (const k of await hiddenNamesForViewer(c.id, false)) hidden.add(k);
   const board = maskHiddenNames((await competitionBoard(competition, participants)).filter((e) => e.gained > 0), hidden);
@@ -172,7 +172,7 @@ export default async function WeeklyLeaderboardPage({
     mode === 'clans'
       ? (await Promise.all((await racingClans(competition)).map((c) => viewerMemberIds(c.id, session)))).flat()
       : await viewerMemberIds(clan.id, session);
-  // Names a viewer outside the racing clans must not be shown: roster names not on Anvil yet and a
+  // Names a viewer outside the racing clans must not be shown: ones left by an account deletion and a
   // platform-banned owner's characters (lib/clanInsider). Masked in place, never dropped, so nobody
   // inherits their place (lib/hiscoresMembers maskHiddenNames).
   const hidden = new Set<string>();
@@ -216,7 +216,7 @@ export default async function WeeklyLeaderboardPage({
       : [];
     const huntFeed = buildHuntFeed(hunt.rows, competition.startDate, rushExtra);
     const huntHero = (
-      <div className="contents" style={accentStyle(clan.accentColor)}>
+      <div className={`contents ${clanTint(clan.accentColor).className ?? ''}`} style={clanTint(clan.accentColor).style ?? accentStyle(null)}>
         <HuntHero title={competition.title} view={hunt} startDate={competition.startDate} endDate={competition.endDate} countsOn={competition.countsOn} />
         {repeatBar}
       </div>
@@ -408,7 +408,7 @@ export default async function WeeklyLeaderboardPage({
       ? buildCompetitionRecap({ type: view.type, days: view.days, daily: showDaily, entries: view.entries, moments: compMoments })
       : null;
   const hero = (
-      <div className="contents" style={accentStyle(clan.accentColor)}>
+      <div className={`contents ${clanTint(clan.accentColor).className ?? ''}`} style={clanTint(clan.accentColor).style ?? accentStyle(null)}>
       <CompetitionHero
         title={competition.title}
         type={view.type}

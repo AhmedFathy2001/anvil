@@ -1,12 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { clanFetch } from '@/lib/clanFetch';
 import { agoWords, countedFrom, inviteText, monthOf, type HiscoresRosterView, type MemberSource } from '@/lib/hiscoresMembers';
 
 // The part of the side panel only a roster name not on Anvil has: where their numbers come from, the few
-// figures the hiscores can give, what shows once they join, and an invite to send them. Clan insiders only;
-// the page never sends these rows to anyone else (lib/clanInsider).
+// figures the hiscores can give, what shows once they join, and, for the clan's own people, an invite to send.
 
 export interface PanelMember {
   seatId: number;
@@ -22,11 +20,9 @@ function compact(n: number): string {
   return n.toLocaleString('en-US');
 }
 
-export default function NotOnAnvilPanel({ member, view }: { member: PanelMember; view: HiscoresRosterView }) {
+export default function NotOnAnvilPanel({ member, view, mayInvite }: { member: PanelMember; view: HiscoresRosterView; mayInvite: boolean }) {
   const d = view.details[member.accountId];
   const [copied, setCopied] = useState(false);
-  const [leftOut, setLeftOut] = useState(d?.optedOut ?? false);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Rendered on the client after a click: the clock is the reader's.
   const [now] = useState(() => Date.now());
@@ -36,20 +32,18 @@ export default function NotOnAnvilPanel({ member, view }: { member: PanelMember;
   const lines = [
     'Not on Anvil yet.',
     since ? `In the clan since ${since}.` : null,
-    leftOut
-      ? 'Left out of hiscores reading at their request.'
-      : member.source === 'off'
-        ? 'Your clan has hiscores reading turned off.'
-        : member.source === 'unranked'
-          ? 'Not on the hiscores yet.'
-          : read
-            ? `Read from the hiscores ${read}.`
-            : null,
-    !leftOut && member.source === 'hiscores' && d?.firstReadDay ? `${countedFrom('hiscores', d.firstReadDay)}.` : null,
+    member.source === 'off'
+      ? mayInvite ? 'Your clan has hiscores reading turned off.' : 'This clan has hiscores reading turned off.'
+      : member.source === 'unranked'
+        ? 'Not on the hiscores yet.'
+        : read
+          ? `Read from the hiscores ${read}.`
+          : null,
+    member.source === 'hiscores' && d?.firstReadDay ? `${countedFrom('hiscores', d.firstReadDay)}.` : null,
   ].filter(Boolean);
 
   const figures: { v: string; l: string }[] = [];
-  if (!leftOut && d) {
+  if (d) {
     if (d.totalLevel != null) figures.push({ v: d.totalLevel.toLocaleString('en-US'), l: 'total level' });
     if (d.xpWeek != null) figures.push({ v: d.xpWeek > 0 ? `+${compact(d.xpWeek)}` : 'none', l: 'XP in the last 7 days' });
     if (d.topBoss) figures.push({ v: d.topBoss.kc.toLocaleString('en-US'), l: `${d.topBoss.label} kills` });
@@ -64,25 +58,6 @@ export default function NotOnAnvilPanel({ member, view }: { member: PanelMember;
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setError('Your browser would not let us copy the invite.');
-    }
-  }
-
-  async function toggleLeaveOut() {
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await clanFetch(`/api/admin/clan/${member.seatId}/hiscores`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ leaveOut: !leftOut }),
-      });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(body.error || 'That did not work. Try again.');
-      setLeftOut(!leftOut);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -112,7 +87,7 @@ export default function NotOnAnvilPanel({ member, view }: { member: PanelMember;
             </div>
           ))}
 
-          <div className="flex flex-col gap-2 pt-3">
+          {mayInvite && <div className="flex flex-col gap-2 pt-3">
             {error && <p className="text-xs text-red-300">{error}</p>}
             <button
               type="button"
@@ -121,18 +96,7 @@ export default function NotOnAnvilPanel({ member, view }: { member: PanelMember;
             >
               {copied ? 'Invite copied' : `Copy an invite for ${member.rsn}`}
             </button>
-            {view.canLeaveOut && (
-              <button
-                type="button"
-                onClick={toggleLeaveOut}
-                disabled={busy}
-                className="rounded-[9px] border border-card-border px-3.5 py-2 text-[13px] text-text-muted transition-colors max-sm:min-h-11 hover:border-gold/50 hover:text-foreground disabled:opacity-60"
-                title={leftOut ? 'Start reading their hiscores again, from today.' : 'They asked not to be read. Their readings are deleted now.'}
-              >
-                {busy ? 'Saving…' : leftOut ? 'Read their hiscores again' : 'Leave them out, they asked'}
-              </button>
-            )}
-          </div>
+          </div>}
         </div>
     </section>
   );

@@ -30,8 +30,8 @@ const FOREIGN = `
     from weekly_participants wp
     join weekly_competitions wc on wc.id = wp.competition_id
     join clan_roster seat on seat.id = wp.clan_member_id
-    join clans host on host.id = wc.clan_id
-    join clans visitor on visitor.id = seat.clan_id
+    join hosts host on host.id = wc.clan_id
+    join hosts visitor on visitor.id = seat.clan_id
    where seat.clan_id <> wc.clan_id
 `;
 

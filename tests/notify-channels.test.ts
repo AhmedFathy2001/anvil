@@ -38,7 +38,7 @@ before(async () => {
   settings = await import('../src/lib/settings.ts');
   pluginConfig = await import('../src/lib/pluginConfig.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'notify', name: 'Notify Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'notify', name: 'Notify Clan' }).returning();
   clanId = clan.id;
 });
 

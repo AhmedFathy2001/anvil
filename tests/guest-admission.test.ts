@@ -39,7 +39,7 @@ before(async () => {
   ({ banFromClan } = await import('../src/lib/clanBans.ts'));
 
   const clans = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values([
       { slug: 'approval', name: 'By Approval' },
       { slug: 'open', name: 'Open Doors', guestPolicy: 'open' },
@@ -355,7 +355,7 @@ test('a clan does not make its own founder apply to visit it', async () => {
   // "pending" until they went into the admin panel and approved themselves.
   const { db, schema: s } = await loadDb();
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'founded', name: 'Just Founded' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'founded', name: 'Just Founded' }).returning();
   const [founderPerson] = await db.insert(s.players).values({ displayName: 'Founder' }).returning();
   const [founderUser] = await db
     .insert(s.users)
@@ -386,7 +386,7 @@ test('a clan does not make its own founder apply to visit it', async () => {
 test('being staff HERE says nothing about turning up anywhere else', async () => {
   // The exemption is per clan. Running one clan must not walk you past another's front door.
   const { db, schema: s } = await loadDb();
-  const [elsewhere] = await db.insert(s.clans).values({ slug: 'elsewhere', name: 'Somewhere Else' }).returning();
+  const [elsewhere] = await db.insert(s.hosts).values({ slug: 'elsewhere', name: 'Somewhere Else' }).returning();
 
   const [outsider] = await db.query.players.findMany({ where: eq(s.players.displayName, 'Founder') });
   const [account] = await db

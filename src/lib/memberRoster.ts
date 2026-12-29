@@ -26,7 +26,7 @@ export interface RosterPlayer {
   altWords?: string;
   /** One of the viewer's own characters. */
   mine?: true;
-  /** The clan's own people only: a roster name nobody has claimed yet (lib/hiscoresMembers). */
+  /** A roster name nobody has claimed yet (lib/hiscoresMembers). */
   notOnAnvil?: true;
   /** Their kind of account, or Hardcore Worlds, as the game itself reported it; missing when nothing has. */
   type?: RosterType;
@@ -34,6 +34,8 @@ export interface RosterPlayer {
   online?: true;
   /** Joined in the last 30 days. Members only. */
   isNew?: true;
+  /** No longer on the hiscores: banned by Jagex or renamed (lib/offHiscores). */
+  offHiscores?: true;
 }
 
 /** Hours this week (Monday on, lib/memberWeek), and places moved since last week. */

@@ -3,7 +3,7 @@ import { huntIconFor, huntLine, parseHunt } from '@/lib/itemHunt';
 import { huntStandings } from '@/lib/itemHuntDb';
 import { db } from '@/db';
 import { clanStreaks } from '@/lib/activityStreaks';
-import { clanMemberships, clanRoster, clans, completions, events, memberClogItems, memberDailyStats, memberMilestones, settings, teams, tiles, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
+import { clanMemberships, clanRoster, hosts, completions, events, memberClogItems, memberDailyStats, memberMilestones, teams, tiles, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import { weeklyStatus } from '@/lib/weeklyStage';
 import { weeklyMetricLabel as metricLabel } from '@/lib/constants';
@@ -138,9 +138,9 @@ export async function buildHomeView(clanId: number, viewerMemberIds: number[] = 
   const nowIso = now.toISOString();
   const clanName = await getClanDisplayName(clanId);
   const look = await db
-    .select({ logoUrl: clans.logoUrl, bannerUrl: clans.bannerUrl, bannerPosition: clans.bannerPosition })
-    .from(clans)
-    .where(eq(clans.id, clanId))
+    .select({ logoUrl: hosts.logoUrl, bannerUrl: hosts.bannerUrl, bannerPosition: hosts.bannerPosition })
+    .from(hosts)
+    .where(eq(hosts.id, clanId))
     .then((r) => r[0]);
   const discordInvite = await getDiscordInviteUrl(clanId);
 

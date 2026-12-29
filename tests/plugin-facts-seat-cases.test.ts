@@ -72,7 +72,7 @@ before(async () => {
   const loaded = await loadDb();
   pool = loaded.pool;
   const { db, schema: s } = loaded;
-  const clan = async (slug: string, kind = 'clan') => (await db.insert(s.clans).values({ slug, name: slug, kind, ...(kind === 'creator' ? { plan: 'creator_free' } : {}) }).returning())[0].id;
+  const clan = async (slug: string, kind = 'clan') => (await db.insert(s.hosts).values({ slug, name: slug, kind, ...(kind === 'creator' ? { plan: 'creator_free' } : {}) }).returning())[0].id;
   const alpha = await clan('alpha');
   const bravo = await clan('bravo');
   const show = await clan('showhost', 'creator');

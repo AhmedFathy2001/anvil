@@ -14,6 +14,7 @@ import pg from 'pg';
 import WebSocket from 'ws';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { internalSecret, signTicket, ticketKey } from '../src/lib/push/ticket.ts';
 
 const DB = useTestDatabase('plugin-push-notify');
@@ -44,7 +45,7 @@ before(async () => {
   listener.on('notification', (n) => heard.push(JSON.parse(n.payload!)));
   await listener.query('LISTEN anvil_push');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'push', name: 'Push Clan', inGameName: 'Push' }).returning();
+  const [clan] = await addHosts({ slug: 'push', name: 'Push Clan', inGameName: 'Push' });
   const [event] = await db.insert(s.events).values({ clanId: clan.id, name: 'Live Bingo', boardSize: 3, tilesRevealed: 1 }).returning();
   const [red] = await db.insert(s.teams).values({ eventId: event.id, name: 'Red', color: '#f00' }).returning();
   const [blue] = await db.insert(s.teams).values({ eventId: event.id, name: 'Blue', color: '#00f' }).returning();

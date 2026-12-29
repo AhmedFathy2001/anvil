@@ -4,7 +4,7 @@ import type { ClanFocus } from '@/lib/clanHome';
 import { clanBasePath } from '@/lib/clanScopedPaths';
 
 export interface DirectoryClan {
-  /** clans.id, for joining per-clan extras (boost levels) without another lookup by slug. */
+  /** hosts.id, for joining per-clan extras (boost levels) without another lookup by slug. */
   id?: number;
   slug: string;
   /** The clan's own image, or null for the generated crest. */

@@ -3,7 +3,7 @@ import { unionAll } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, clans, weeklyCompetitionClans, weeklyCompetitionTeams, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
+import { clanRoster, hosts, weeklyCompetitionClans, weeklyCompetitionTeams, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import type { PersonStanding, SideStanding, WeeklyViewer } from '@/lib/competitionRows';
 import { competitionMode, groupStandingsFromRows, teamColour, type GroupDef } from '@/lib/competitionTeams';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
@@ -110,28 +110,28 @@ export async function viewerWeeklyStandings(
       ? db
           .select({
             competitionId: weeklyCompetitions.id,
-            groupId: clans.id,
-            name: clans.name,
-            slug: sql<string | null>`${clans.slug}`.as('slug'),
-            visibility: sql<string | null>`${clans.visibility}`.as('visibility'),
+            groupId: hosts.id,
+            name: hosts.name,
+            slug: sql<string | null>`${hosts.slug}`.as('slug'),
+            visibility: sql<string | null>`${hosts.visibility}`.as('visibility'),
             sort: sql<number>`-1`.as('sort'),
           })
           .from(weeklyCompetitions)
-          .innerJoin(clans, eq(clans.id, weeklyCompetitions.clanId))
+          .innerJoin(hosts, eq(hosts.id, weeklyCompetitions.clanId))
           .where(inArray(weeklyCompetitions.id, clanIds))
       : null,
     clanIds.length
       ? db
           .select({
             competitionId: weeklyCompetitionClans.competitionId,
-            groupId: clans.id,
-            name: clans.name,
-            slug: sql<string | null>`${clans.slug}`.as('slug'),
-            visibility: sql<string | null>`${clans.visibility}`.as('visibility'),
+            groupId: hosts.id,
+            name: hosts.name,
+            slug: sql<string | null>`${hosts.slug}`.as('slug'),
+            visibility: sql<string | null>`${hosts.visibility}`.as('visibility'),
             sort: weeklyCompetitionClans.id,
           })
           .from(weeklyCompetitionClans)
-          .innerJoin(clans, eq(clans.id, weeklyCompetitionClans.clanId))
+          .innerJoin(hosts, eq(hosts.id, weeklyCompetitionClans.clanId))
           .where(and(inArray(weeklyCompetitionClans.competitionId, clanIds), eq(weeklyCompetitionClans.status, 'accepted')))
       : null,
   ].filter((q): q is NonNullable<typeof q> => q != null);

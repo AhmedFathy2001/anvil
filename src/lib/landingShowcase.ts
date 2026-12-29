@@ -8,7 +8,7 @@
 import { and, desc, eq, gt, inArray, isNull, isNotNull, lte, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clans, completions, eventParticipants, events, players, settings, teams, tiles } from '@/db/schema';
+import { accounts, hosts, completions, eventParticipants, events, players, settings, teams, tiles } from '@/db/schema';
 import { listedClanWhere, showcaseJoinOn } from '@/lib/clanListing';
 import { notPractice } from '@/lib/practiceScope';
 import { parseEventRules, visibleTiles } from '@/lib/eventRules';
@@ -59,9 +59,9 @@ async function loadShowcase(nowMs: number): Promise<ShowcaseSet> {
   // clan-scope: global -- the platform landing reads public boards of LISTED clans only; every consent
   // (listed clan, readable board, not practice, no private link) is in the WHERE or in showcaseEligible.
   const rows = await db
-    .select({ event: events, clanSlug: clans.slug, clanKind: clans.kind, clanName: clans.name, clanLogoUrl: clans.logoUrl })
+    .select({ event: events, clanSlug: hosts.slug, clanKind: hosts.kind, clanName: hosts.name, clanLogoUrl: hosts.logoUrl })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .leftJoin(settings, showcaseJoinOn())
     .where(
       and(
@@ -69,7 +69,7 @@ async function loadShowcase(nowMs: number): Promise<ShowcaseSet> {
         notPractice(),
         inArray(events.visibility, ['public', 'clan']),
         isNull(events.inviteToken),
-        inArray(clans.kind, ['clan', 'creator']),
+        inArray(hosts.kind, ['clan', 'creator']),
         isNotNull(events.startDate),
         lte(events.startDate, nowIso),
         or(isNull(events.endDate), gt(events.endDate, since)),
@@ -213,7 +213,7 @@ async function recentOn(board: ShowcaseBoard, doneRows: { id: number; tileId: nu
     .slice(0, 4);
   const creditIds = latest.map((d) => d.creditId).filter((x): x is number => x != null);
   // clan-scope: global -- the credited participants of the completions above, by id; names leave only
-  // through publicCreditName (claimed, not erased, owner not banned).
+  // through publicCreditName (not erased, owner not banned).
   const people = creditIds.length
     ? await db
         .select({ id: eventParticipants.id, rsn: accounts.rsn, claimedAt: accounts.claimedAt, erasedAt: accounts.erasedAt, banned: players.banned })
@@ -222,7 +222,7 @@ async function recentOn(board: ShowcaseBoard, doneRows: { id: number; tileId: nu
         .leftJoin(players, eq(players.id, accounts.playerId))
         .where(inArray(eventParticipants.id, creditIds))
     : [];
-  const nameOf = new Map(people.map((p) => [p.id, publicCreditName({ rsn: p.rsn, claimed: p.claimedAt != null, erased: p.erasedAt != null, banned: !!p.banned })]));
+  const nameOf = new Map(people.map((p) => [p.id, publicCreditName({ rsn: p.rsn, erased: p.erasedAt != null && p.claimedAt == null, banned: !!p.banned })]));
   const tileById = new Map(board.tiles.map((t) => [t.id, t]));
   const teamById = new Map(board.teams.map((t) => [t.id, t]));
   return latest.map((d) => {

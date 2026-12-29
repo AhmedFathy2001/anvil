@@ -41,6 +41,35 @@ async function imageFor(name) {
   return page?.thumbnail?.source ?? null;
 }
 
+// Bosses whose collection-log page is shared, or whose page leads with a seasonal picture: the exact file
+// to use, keyed by the boss's own name (lib/tileIcons looks that up before the shared page).
+const FILES = {
+  artio: 'Artio.png',
+  callisto: 'Callisto.png',
+  "calvar'ion": "Calvar'ion.png",
+  "vet'ion": "Vet'ion.png",
+  spindel: 'Spindel.png',
+  venenatis: 'Venenatis.png',
+  'corrupted gauntlet': 'Corrupted Hunllef.png',
+  mimic: 'Mimic detail.png',
+  "phosani's nightmare": 'The Nightmare.png',
+  'sol heredit': 'Sol Heredit.png',
+  'tzkal-zuk': 'TzKal-Zuk.png',
+  'tztok-jad': 'TzTok-Jad.png',
+  'dagannoth prime': 'Dagannoth Prime.png',
+  'dagannoth rex': 'Dagannoth Rex.png',
+  'dagannoth supreme': 'Dagannoth Supreme.png',
+  gauntlet: 'Crystalline Hunllef.png',
+};
+
+/** One named file's thumbnail, or null. */
+async function fileThumb(file) {
+  const url = `${WIKI_API}?action=query&format=json&prop=imageinfo&iiprop=url&iiurlwidth=${THUMB_PX}&titles=${encodeURIComponent(`File:${file}`)}`;
+  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  const pages = (await res?.json().catch(() => null))?.query?.pages;
+  return pages ? (Object.values(pages)[0]?.imageinfo?.[0]?.thumburl ?? null) : null;
+}
+
 const out = {};
 let hit = 0;
 let miss = 0;
@@ -52,6 +81,18 @@ for (const name of names) {
   } else {
     miss++;
     console.warn(`  no image: ${name}`);
+  }
+  await sleep(DELAY_MS);
+}
+
+for (const [name, file] of Object.entries(FILES)) {
+  const src = await fileThumb(file);
+  if (src) {
+    out[name] = src;
+    hit++;
+  } else {
+    miss++;
+    console.warn(`  no file: ${file}`);
   }
   await sleep(DELAY_MS);
 }

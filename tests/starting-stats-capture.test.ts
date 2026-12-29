@@ -98,7 +98,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   lib = await import('../src/lib/startingStats.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'late', name: 'Late Test' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'late', name: 'Late Test' }).returning();
   clanId = clan.id;
   const [running] = await db
     .insert(s.events)

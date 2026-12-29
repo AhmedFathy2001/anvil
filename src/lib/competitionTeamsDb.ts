@@ -16,7 +16,7 @@ import {
   accounts,
   clanRoster,
   clanStaff,
-  clans,
+  hosts,
   playerSnapshots,
   weeklyCompetitionClans,
   weeklyCompetitionTeams,
@@ -82,14 +82,14 @@ export async function competitionForClan(
 export async function racingClans(
   comp: Pick<Competition, 'id' | 'clanId'>,
 ): Promise<{ id: number; name: string; slug: string; visibility: string | null }[]> {
-  const host = await db.query.clans.findFirst({
-    where: eq(clans.id, comp.clanId),
+  const host = await db.query.hosts.findFirst({
+    where: eq(hosts.id, comp.clanId),
     columns: { id: true, name: true, slug: true, visibility: true },
   });
   const partners = await db
-    .select({ id: clans.id, name: clans.name, slug: clans.slug, visibility: clans.visibility })
+    .select({ id: hosts.id, name: hosts.name, slug: hosts.slug, visibility: hosts.visibility })
     .from(weeklyCompetitionClans)
-    .innerJoin(clans, eq(clans.id, weeklyCompetitionClans.clanId))
+    .innerJoin(hosts, eq(hosts.id, weeklyCompetitionClans.clanId))
     .where(and(eq(weeklyCompetitionClans.competitionId, comp.id), eq(weeklyCompetitionClans.status, 'accepted')))
     .orderBy(asc(weeklyCompetitionClans.decidedAt), asc(weeklyCompetitionClans.id));
   return [...(host ? [host] : []), ...partners];
@@ -125,7 +125,7 @@ export async function competitionStandingsReadableBy(
   comp: Pick<Competition, 'id' | 'clanId' | 'mode'>,
   viewer: { playerId: number | null; userId: number | null },
 ): Promise<boolean> {
-  const host = await db.query.clans.findFirst({ where: eq(clans.id, comp.clanId), columns: { id: true, visibility: true } });
+  const host = await db.query.hosts.findFirst({ where: eq(hosts.id, comp.clanId), columns: { id: true, visibility: true } });
   if (!host) return false;
   if (!(await canSeeClan({ clanId: host.id, visibility: host.visibility, playerId: viewer.playerId, userId: viewer.userId }))) return false;
   return competitionReadableBy(comp, viewer);
@@ -410,7 +410,7 @@ export async function inviteClanToCompetition(
   // Typed by a person: `/s/x` or `/c/x` says which; a bare slug is the clan, else the space.
   const typed = parseTypedSlug(slug);
   const target = typed
-    ? await db.query.clans.findFirst({ where: slugWhere(typed.slug, typed.kind), orderBy: [clanBeforeSpace] })
+    ? await db.query.hosts.findFirst({ where: slugWhere(typed.slug, typed.kind), orderBy: [clanBeforeSpace] })
     : undefined;
   if (!target) return { ok: false, error: 'No clan with that address', status: 404 };
   if (target.id === hostClanId) return { ok: false, error: 'That is your own clan', status: 400 };
@@ -664,13 +664,13 @@ export async function competitionInvites(competitionId: number) {
       id: weeklyCompetitionClans.id,
       clanId: weeklyCompetitionClans.clanId,
       status: weeklyCompetitionClans.status,
-      name: clans.name,
-      slug: clans.slug,
+      name: hosts.name,
+      slug: hosts.slug,
       createdAt: weeklyCompetitionClans.createdAt,
       decidedAt: weeklyCompetitionClans.decidedAt,
     })
     .from(weeklyCompetitionClans)
-    .innerJoin(clans, eq(clans.id, weeklyCompetitionClans.clanId))
+    .innerJoin(hosts, eq(hosts.id, weeklyCompetitionClans.clanId))
     .where(eq(weeklyCompetitionClans.competitionId, competitionId))
     .orderBy(asc(weeklyCompetitionClans.id));
 }
@@ -709,13 +709,13 @@ export async function competitionInvitesForClan(clanId: number): Promise<Competi
       startDate: weeklyCompetitions.startDate,
       endDate: weeklyCompetitions.endDate,
       compStatus: weeklyCompetitions.status,
-      hostName: clans.name,
-      hostSlug: clans.slug,
-      hostKind: clans.kind,
+      hostName: hosts.name,
+      hostSlug: hosts.slug,
+      hostKind: hosts.kind,
     })
     .from(weeklyCompetitionClans)
     .innerJoin(weeklyCompetitions, eq(weeklyCompetitions.id, weeklyCompetitionClans.competitionId))
-    .innerJoin(clans, eq(clans.id, weeklyCompetitions.clanId))
+    .innerJoin(hosts, eq(hosts.id, weeklyCompetitions.clanId))
     .where(
       and(
         eq(weeklyCompetitionClans.clanId, clanId),
@@ -766,7 +766,7 @@ export async function enrollPartnerClans(competitionId: number): Promise<number>
   let enrolled = 0;
   for (const { clanId } of partners) {
     const rows = await db
-      .select({ id: clanRoster.id, rsn: clanRoster.rsn, claimedAt: clanRoster.claimedAt, optOut: accounts.hiscoresOptOutAt })
+      .select({ id: clanRoster.id, rsn: clanRoster.rsn, claimedAt: clanRoster.claimedAt })
       .from(clanRoster)
       .innerJoin(accounts, eq(accounts.id, clanRoster.accountId))
       .where(
@@ -781,7 +781,7 @@ export async function enrollPartnerClans(competitionId: number): Promise<number>
     // Each clan's own switches decide whether its names not on Anvil count (lib/hiscoresMembers).
     const switches = await hiscoresSwitches(clanId);
     const seats = rows.filter((m) =>
-      competitionMayEnter({ claimed: m.claimedAt != null, clanReads: switches.reads, clanCompetitions: switches.competitions, optedOut: m.optOut != null }),
+      competitionMayEnter({ claimed: m.claimedAt != null, clanReads: switches.reads, clanCompetitions: switches.competitions }),
     );
     for (const s of seats) {
       const ins = await db

@@ -96,7 +96,7 @@ import { atLeast } from '@/lib/clanRoles';
 import { chatAccess } from '@/lib/eventChat';
 import ClanLink from '@/components/ClanLink';
 import { canEnterEvent } from '@/lib/eventAccess';
-import { accentStyle } from '@/lib/accentStyle';
+import { accentStyle, clanTint } from '@/lib/accentStyle';
 import EnterEvent from './EnterEvent';
 import { eventActivityIsValid } from '@/lib/completionGate';
 import LocalTime from '@/components/LocalTime';
@@ -797,10 +797,10 @@ export default async function EventScoreboardPage({
       : staffTabs.board.manage
     : null;
   return (
-    // A streamed event wears its host space's colour (lib/accentStyle). A real box, never `contents`:
+    // An event wears its host's colour (lib/accentStyle). A real box, never `contents`:
     // the router scrolls a new page to its first element, and skips one with no box, which opened every
     // event wherever the page before it had been scrolled to.
-    <div style={creatorEvent ? accentStyle(hostRow?.accentColor) : undefined}>
+    <div {...(creatorEvent ? { style: accentStyle(hostRow?.accentColor) } : clanTint(hostRow?.accentColor))}>
       <EventApiHost eventId={event.id} prefix={apiPrefix} />
       {/* A board is an EVENT — it has a name, a start, an end and an organiser — and saying so is
           what lets it appear in search as an event rather than as a blue link. Emitted only for a

@@ -10,7 +10,7 @@
 import { and, desc, eq, inArray, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, unmatchedPurchases, users } from '@/db/schema';
+import { hosts, unmatchedPurchases, users } from '@/db/schema';
 import type { GumroadEvent } from '@/lib/gumroad';
 import { log } from '@/lib/logger';
 import { gumroadStateAfter, unmatchedRowFromEvent, type UnmatchedKind, type UnmatchedReason } from '@/lib/unmatchedPurchaseRules';
@@ -33,7 +33,7 @@ export async function recordUnmatchedPurchase(
       // A clan's checkout ref names the clan; keep which one, when the caller did not already know.
       let refClanId = opts.refClanId ?? null;
       if (refClanId == null && opts.kind !== 'supporter' && ev.urlParams?.ref) {
-        const byRef = await db.query.clans.findFirst({ where: eq(clans.gumroadRef, ev.urlParams.ref), columns: { id: true } });
+        const byRef = await db.query.hosts.findFirst({ where: eq(hosts.gumroadRef, ev.urlParams.ref), columns: { id: true } });
         refClanId = byRef?.id ?? null;
       }
       await db
@@ -120,7 +120,7 @@ export async function listUnmatchedPurchases(resolvedLimit = 20): Promise<{ open
   const userIds = [...new Set(all.flatMap((r) => [r.attachedUserId, r.resolvedByUserId]).filter((v): v is number => v != null))];
   const [clanRows, userRows] = await Promise.all([
     clanIds.length
-      ? db.select({ id: clans.id, name: clans.name, slug: clans.slug, kind: clans.kind }).from(clans).where(inArray(clans.id, clanIds))
+      ? db.select({ id: hosts.id, name: hosts.name, slug: hosts.slug, kind: hosts.kind }).from(hosts).where(inArray(hosts.id, clanIds))
       : [],
     userIds.length
       ? db.select({ id: users.id, name: users.displayName, discordUsername: users.discordUsername }).from(users).where(inArray(users.id, userIds))
@@ -172,23 +172,23 @@ export async function searchAttachSpaces(q: string, limit = 10) {
   // clan-scope: global -- staff picking which space a purchase belongs to.
   return db
     .select({
-      id: clans.id,
-      name: clans.name,
-      slug: clans.slug,
-      kind: clans.kind,
-      plan: clans.plan,
-      status: clans.status,
-      gumroadSubscriptionId: clans.gumroadSubscriptionId,
+      id: hosts.id,
+      name: hosts.name,
+      slug: hosts.slug,
+      kind: hosts.kind,
+      plan: hosts.plan,
+      status: hosts.status,
+      gumroadSubscriptionId: hosts.gumroadSubscriptionId,
     })
-    .from(clans)
+    .from(hosts)
     .where(
       or(
-        sql`lower(${clans.slug}) like ${like}`,
-        sql`lower(${clans.name}) like ${like}`,
-        asId != null ? eq(clans.id, asId) : sql`false`,
+        sql`lower(${hosts.slug}) like ${like}`,
+        sql`lower(${hosts.name}) like ${like}`,
+        asId != null ? eq(hosts.id, asId) : sql`false`,
       ),
     )
-    .orderBy(sql`case when lower(${clans.slug}) = ${term} then 0 else 1 end`, clans.name)
+    .orderBy(sql`case when lower(${hosts.slug}) = ${term} then 0 else 1 end`, hosts.name)
     .limit(limit);
 }
 

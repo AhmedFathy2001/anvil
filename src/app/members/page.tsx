@@ -1,12 +1,11 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { getWeekLuck } from '@/lib/weekLuck';
 import type { Metadata } from 'next';
 import { clanViewer, hiddenNamesForViewer } from '@/lib/clanInsider';
 import { memberSource, sourceCounts, type HiscoresRosterView } from '@/lib/hiscoresMembers';
 import { hiscoresSwitches, notOnAnvilDetails } from '@/lib/hiscoresMembersDb';
-import { atLeast } from '@/lib/clanRoles';
 import { absoluteUrl, clanCanonicalPath } from '@/lib/seo';
 import { itemAssetUrl } from '@/lib/assetUrls';
 import type { MemberListRow, RosterEvent } from '@/lib/memberProfile';
@@ -52,6 +51,7 @@ import { siteReactions } from '@/lib/siteReactions';
 import { boosterMarks } from '@/lib/clanBoosts';
 import { hallConfig } from '@/lib/clanHall';
 import { viewerMemberIds } from '@/lib/competitionView';
+import { findHost } from '@/lib/hostRow';
 
 /**
  * A static export named the product instead of the clan — "Members — Anvil" on every clan's roster,
@@ -106,10 +106,9 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   // One player's characters are one entry: which seats are somebody's second character, as far as this
   // viewer may know (lib/memberRosterDb), and the picture each wears.
   const people = await rosterPeople(allMembers, { insider, playerId: session?.playerId ?? null });
-  // Roster names not on Anvil yet (lib/hiscoresMembers): an outsider's `hidden` already holds them, so
-  // only the clan's own people get them, marked by where their numbers come from.
-  const hiscores = insider ? await hiscoresRosterFor(clan, withoutHiddenRows(allMembers, hidden), new Set(people.alts.keys())) : null;
-  const members = withoutHiddenRows(hiscores?.members ?? allMembers, hidden);
+  // Roster names not on Anvil yet (lib/hiscoresMembers), marked by where their numbers come from.
+  const hiscores = await hiscoresRosterFor(clan, withoutHiddenRows(allMembers, hidden), new Set(people.alts.keys()));
+  const members = hiscores.members;
   // Who is in game is the clan's to see, guests included; who came and went in the last month, its members'.
   const [online, moves] = await Promise.all([
     insider ? inGameNow(clan.id).then((n) => new Set(n)).catch(() => new Set<string>()) : new Set<string>(),
@@ -133,10 +132,11 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       ...(face ? { face } : {}),
       ...(alt ? { altOf: alt.of, altWords: alt.words } : {}),
       ...(people.mine.has(m.id) ? { mine: true as const } : {}),
-      ...((hiscores?.view.bySeat[m.id]?.source ?? 'anvil') !== 'anvil' ? { notOnAnvil: true as const } : {}),
+      ...((hiscores.view.bySeat[m.id]?.source ?? 'anvil') !== 'anvil' ? { notOnAnvil: true as const } : {}),
       ...(type ? { type } : {}),
       ...(online.has(m.rsn) ? { online: true as const } : {}),
       ...(joined.has(m.id) ? { isNew: true as const } : {}),
+      ...(m.offHiscores ? { offHiscores: true as const } : {}),
     };
   });
   // Head counts describe the whole roster (a number is not a name), so they can run past the list.
@@ -165,7 +165,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   );
   // Whether a stranger can be asked in: the clan's own recruiting switch.
   // clan-scope: this clan -- its own row, by id.
-  const recruiting = viewer === 'outsider' && !!(await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { recruiting: true } }))?.recruiting;
+  const recruiting = viewer === 'outsider' && !!(await findHost(eq(hosts.id, clan.id)))?.recruiting;
   // Analytics reuses the list rather than re-querying it, so the whole page is a handful of
   // statements. The activity read is its own query, but a narrow one — two columns off the roster,
   // where the alternative was every member's full hiscores snapshot.
@@ -262,7 +262,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           tracked: counted.all,
           supporterLooks,
           boosters,
-          hiscores: hiscores?.view,
+          hiscores: hiscores.view,
           hallHref: `/leaderboard?from=${encodeURIComponent(clan.slug)}`,
           ask: viewer === 'outsider' && recruiting ? { clanName: clanName || clan.name, href: `/clans?ask=${encodeURIComponent(clan.slug)}` } : null,
         }}
@@ -330,8 +330,8 @@ function takenItem(t: TitleTaken | null, metrics: Record<string, WeekMetric>): H
 }
 
 /**
- * The members list's view of names not on Anvil. The caller asks for a clan insider only: anyone else
- * never gets those rows. A name the clan does not read has its stale figures blanked here.
+ * The members list's view of names not on Anvil. What it says is on the public hiscores,
+ * so every viewer gets it. A name the clan does not read has its stale figures blanked here.
  */
 async function hiscoresRosterFor(
   clan: { id: number; name: string; slug: string; kind?: string | null },
@@ -339,7 +339,7 @@ async function hiscoresRosterFor(
   /** Second characters by seat: part of a player already counted. */
   alts: ReadonlySet<number>,
 ): Promise<{ view: HiscoresRosterView; members: MemberListRow[] }> {
-  const [switches, session, clanName] = await Promise.all([hiscoresSwitches(clan.id), verifyUser(), getClanDisplayName(clan.id, clan.name)]);
+  const [switches, clanName] = await Promise.all([hiscoresSwitches(clan.id), getClanDisplayName(clan.id, clan.name)]);
   const unclaimed = rows.filter((m) => !m.claimed);
   const details = await notOnAnvilDetails(clan.id, unclaimed.map((m) => m.accountId));
   const bySeat: HiscoresRosterView['bySeat'] = {};
@@ -350,7 +350,6 @@ async function hiscoresRosterFor(
       status: m.status,
       hasReading: m.overallXp != null || !!d?.hasReading,
       clanReads: switches.reads,
-      optedOut: d?.optedOut ?? false,
     });
     bySeat[m.id] = { source };
     return source === 'off' ? { ...m, overallXp: null, ehp: null, ehb: null } : m;
@@ -363,7 +362,6 @@ async function hiscoresRosterFor(
       details,
       clanName: clanName || clan.name,
       inviteUrl: absoluteUrl(clanCanonicalPath(clan)),
-      canLeaveOut: atLeast(session?.role, 'moderator'),
       // Vorki, the collection log, a stopwatch, a casket: what the plugin brings once they join.
       locked: [
         { label: 'Drops and pets', icon: itemAssetUrl(21992) },

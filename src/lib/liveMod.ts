@@ -147,7 +147,7 @@ export async function modsOf(streamerId: number): Promise<ModRow[]> {
   const space = await db.execute<{ user_id: number; name: string | null }>(sql`
     select distinct s.user_id, u.display_name as name
     from clan_staff s
-    join clans c on c.id = s.clan_id and c.kind = 'creator'
+    join hosts c on c.id = s.clan_id and c.kind = 'creator'
     join users u on u.id = s.user_id
     where s.user_id <> ${streamerId}
       and s.role in ('moderator', 'treasurer', 'admin', 'owner')

@@ -20,6 +20,7 @@
 // Everything else is still RECORDED (member_milestones), so the profile is complete and the same
 // step can never be announced later either — "seen" is the dedupe. Pure: no DB.
 
+import { isCombat } from '@/lib/combatLevel';
 import type { HiscoresSnapshot } from '@/lib/hiscores';
 import type { Milestone } from '@/lib/statHistory';
 import { bossKillsPerHour, computeEhpEhb, guideXpPerHourAt, rateTableFor, type RateTable } from '@/lib/efficiency';
@@ -96,6 +97,8 @@ function refuse(m: Milestone, input: GateInput, hours: number, table: RateTable)
     case 'xp':
     case 'level': {
       const skill = m.metric ?? '';
+      // Worked out from seven known levels (lib/combatLevel), so there is no XP of its own to weigh.
+      if (isCombat(skill)) return null;
       const was = xpOf(before, skill);
       if (was <= 0) return 'no-previous-value';
       return cap(bestXpPerHour(skill, table), xpOf(after, skill) - was);

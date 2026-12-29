@@ -9,6 +9,8 @@ import { SIDE } from './CompareParts';
 
 // The match's server-drawn pieces: the scoreline, the titles each side earned, and what's within reach.
 
+const RGB = { a: '224,170,30', b: '143,180,212' } as const;
+
 /** The titles one side earned, as small plaques under their name. */
 export function BadgeRow({ badges, side, align }: { badges: Badge[]; side: Side; align: 'left' | 'right' }) {
   const mine = badges.filter((b) => b.side === side);
@@ -63,7 +65,7 @@ export function WithinReach({
   if (targets.length === 0) return null;
   return (
     <section className="mt-10">
-      <h2 className="display mb-1 text-xl font-semibold">Next moves</h2>
+      <h2 className="mb-1 text-lg font-black uppercase tracking-[0.08em]">Next moves</h2>
       <p className="mb-3 text-xs text-text-dim">The closest gaps on the board: one good session flips each of these.</p>
       <div className="grid gap-4 sm:grid-cols-2">
         {(['a', 'b'] as const).map((s) => {
@@ -127,14 +129,13 @@ export function Commentary({ insights, names }: { insights: Insight[]; names: { 
   if (insights.length === 0) return null;
   return (
     <section className="mt-10">
-      <h2 className="display mb-3 text-xl font-semibold">From the commentary box</h2>
+      <h2 className="mb-3 text-lg font-black uppercase tracking-[0.08em]">From the commentary box</h2>
       <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
         {insights.map((i) => (
           <figure
             key={i.key}
-            className={`w-64 shrink-0 snap-start rounded-xl border-l-4 border-y border-r border-card-border bg-card-bg px-4 py-3 text-sm leading-relaxed ${
-              i.lead === 'a' ? '!border-l-gold' : i.lead === 'b' ? '!border-l-[#8fb4d4]' : '!border-l-text-dim'
-            }`}
+            className="w-64 shrink-0 snap-start rounded-xl border border-card-border px-4 py-3 text-sm leading-relaxed"
+            style={{ background: 'linear-gradient(180deg, #2d1f15 0%, #1c140e 100%)', boxShadow: i.lead ? `inset 0 2px 0 rgb(${RGB[i.lead]})` : undefined }}
           >
             {i.parts.map((p, n) =>
               typeof p === 'string' ? (
@@ -152,12 +153,10 @@ export function Commentary({ insights, names }: { insights: Insight[]; names: { 
   );
 }
 
-const RGB = { a: '224,170,30', b: '143,180,212' } as const;
-
 /** The headline numbers as a fight poster's tale of the tape: small, both sides, the bigger one lit. */
 export function TaleOfTheTape({ rows }: { rows: CompareRow[] }) {
   return (
-    <div className="grid grid-cols-2 gap-px sm:grid-cols-3">
+    <div className="grid grid-cols-2 gap-px">
       {rows.map((r) => (
         <div key={r.label} className="px-4 py-2.5 text-center">
           <div className="text-[10px] uppercase tracking-[0.2em] text-text-dim">{r.label}</div>
@@ -269,7 +268,7 @@ export function BoardTile({
         ) : null}
       </span>
       <span className="w-full truncate text-[11px] text-text-muted">{label}</span>
-      <span className="flex items-baseline gap-1 font-mono text-xs tabular-nums">
+      <span className="flex flex-wrap items-baseline justify-center gap-x-1 font-mono text-xs tabular-nums">
         <span className={leader === 'a' ? `${SIDE.a.text} font-bold` : 'text-text-muted'}>{a}</span>
         <span className="text-[9px] text-text-dim">:</span>
         <span className={leader === 'b' ? `${SIDE.b.text} font-bold` : 'text-text-muted'}>{b}</span>

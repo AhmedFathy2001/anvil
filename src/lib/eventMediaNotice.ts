@@ -1,7 +1,7 @@
 import { notPractice } from '@/lib/practiceScope';
 import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { db } from '@/db';
-import { clanStaff, clans, events, users } from '@/db/schema';
+import { clanStaff, hosts, events, users } from '@/db/schema';
 import { sendDiscordWebhook } from '@/lib/discord';
 import { discordRest, getBotTokenOnly } from '@/lib/discord-roles';
 import { ANVIL_LOGO_URL, EMBED_COLOR, POWERED_BY } from '@/lib/discordEmbeds';
@@ -141,7 +141,7 @@ export async function deliverPurgeNotice(
   n: { stage: 'first' | 'final'; name: string; purgeAt: Date; files: number; path: string; now: Date; hunt?: boolean },
 ): Promise<{ dms: number; emails: number; channel: boolean }> {
   const out = { dms: 0, emails: 0, channel: false };
-  const [clan] = await db.select({ name: clans.name, slug: clans.slug, kind: clans.kind }).from(clans).where(eq(clans.id, clanId));
+  const [clan] = await db.select({ name: hosts.name, slug: hosts.slug, kind: hosts.kind }).from(hosts).where(eq(hosts.id, clanId));
   const archiveUrl = absoluteUrl(clanCanonicalPath({ slug: clan?.slug ?? '', kind: clan?.kind }, n.path));
   const { subject, lines } = purgeNoticeText({
     stage: n.stage,

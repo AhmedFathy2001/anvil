@@ -3,6 +3,7 @@
 import ClanLink from '@/components/ClanLink';
 import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import DialogFrame from '@/components/DialogFrame';
 import Input from '@/components/Input';
 import Select from '@/components/Select';
 import Textarea from '@/components/Textarea';
@@ -93,6 +94,8 @@ export default function GoalGrid({
   const editable = canEdit && !locked;
   const editingGoal = goals.find((g) => g.tileId === editing) ?? null;
   const openGoal = goals.find((g) => g.tileId === open) ?? null;
+  const popup = !!openGoal || (editable && (!!editingGoal || adding));
+  const closePopup = () => (setOpen(null), setEditing(null), setAdding(false), setError(null));
   const totalCalls = goals.reduce((n, g) => n + (g.done ? 0 : viewers.calls[g.tileId] ?? 0), 0);
 
   return (
@@ -108,9 +111,9 @@ export default function GoalGrid({
               calls={viewers.calls[g.tileId] ?? 0}
               pick={viewers.pick?.tileId === g.tileId}
               totalCalls={totalCalls}
-              onOpen={() => (setEditing(null), setAdding(false), setOpen(open === g.tileId ? null : g.tileId))}
+              onOpen={() => (closePopup(), setOpen(g.tileId))}
               onToggle={canEdit && g.manual && !versus ? () => run(g.tileId, () => call('PATCH', { tileId: g.tileId, done: !g.done })) : undefined}
-              onEdit={editable ? () => (setAdding(false), setOpen(null), setEditing(editing === g.tileId ? null : g.tileId)) : undefined}
+              onEdit={editable ? () => (closePopup(), setEditing(g.tileId)) : undefined}
             />
           </li>
         ))}
@@ -118,8 +121,8 @@ export default function GoalGrid({
           <li>
             <button
               type="button"
-              onClick={() => (setEditing(null), setOpen(null), setAdding(!adding))}
-              aria-expanded={adding}
+              onClick={() => (closePopup(), setAdding(true))}
+              aria-haspopup="dialog"
               className={`flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed transition-colors ${
                 adding ? 'border-gold/60 text-gold' : 'border-white/10 text-text-muted hover:border-gold/50 hover:text-gold'
               }`}
@@ -133,57 +136,112 @@ export default function GoalGrid({
         )}
       </ul>
       {openGoal && !editingGoal && (
-        <GoalPanel
-          key={openGoal.tileId}
-          goal={openGoal}
-          viewers={viewers}
-          signedIn={signedIn}
-          loginHref={loginHref}
-          isOwner={canEdit}
-          invite={invite}
-          busy={busy === openGoal.tileId}
-          onAct={(body) => act(openGoal.tileId, { tileId: openGoal.tileId, ...body })}
-          onEdit={editable ? () => (setOpen(null), setEditing(openGoal.tileId)) : undefined}
-          onClose={() => setOpen(null)}
-        />
+        <GoalPopup key={`open-${openGoal.tileId}`} label={openGoal.label} error={error} onClose={closePopup}>
+          {(close) => (
+            <GoalPanel
+              goal={openGoal}
+              viewers={viewers}
+              signedIn={signedIn}
+              loginHref={loginHref}
+              isOwner={canEdit}
+              invite={invite}
+              busy={busy === openGoal.tileId}
+              onAct={(body) => act(openGoal.tileId, { tileId: openGoal.tileId, ...body })}
+              onEdit={editable ? () => (setOpen(null), setEditing(openGoal.tileId)) : undefined}
+              onClose={close}
+            />
+          )}
+        </GoalPopup>
       )}
       {editable && editingGoal && (
-        <EditGoal
-          key={editingGoal.tileId}
-          goal={editingGoal}
-          options={options}
-          busy={busy === editingGoal.tileId}
-          onCancel={() => setEditing(null)}
-          onSave={(body) =>
-            run(editingGoal.tileId, async () => {
-              await call('PATCH', { tileId: editingGoal.tileId, ...body });
-              setEditing(null);
-            })
-          }
-          onRemove={() =>
-            run(editingGoal.tileId, async () => {
-              await call('DELETE', undefined, `?tileId=${editingGoal.tileId}`);
-              setEditing(null);
-            })
-          }
-        />
+        <GoalPopup key={`edit-${editingGoal.tileId}`} label={`Edit ${editingGoal.label}`} error={error} guard onClose={closePopup}>
+          {(close) => (
+            <EditGoal
+              goal={editingGoal}
+              options={options}
+              busy={busy === editingGoal.tileId}
+              onCancel={close}
+              onSave={(body) =>
+                run(editingGoal.tileId, async () => {
+                  await call('PATCH', { tileId: editingGoal.tileId, ...body });
+                  setEditing(null);
+                })
+              }
+              onRemove={() =>
+                run(editingGoal.tileId, async () => {
+                  await call('DELETE', undefined, `?tileId=${editingGoal.tileId}`);
+                  setEditing(null);
+                })
+              }
+            />
+          )}
+        </GoalPopup>
       )}
       {editable && adding && (
-        <AddGoal
-          options={options}
-          busy={busy === 'add'}
-          onCancel={() => setAdding(false)}
-          onAdd={(body) =>
-            run('add', async () => {
-              await call('POST', body);
-              setAdding(false);
-            })
-          }
-        />
+        <GoalPopup key="add" label="Add a goal" error={error} guard onClose={closePopup}>
+          {(close) => (
+            <>
+              <p className="mb-4 text-[16px] font-semibold">Add a goal</p>
+              <AddGoal
+                withDate
+                options={options}
+                busy={busy === 'add'}
+                onCancel={close}
+                onAdd={(body) =>
+                  run('add', async () => {
+                    await call('POST', body);
+                    setAdding(false);
+                  })
+                }
+              />
+            </>
+          )}
+        </GoalPopup>
       )}
       {goals.length === 0 && !editable && <p className="text-sm text-text-muted">No goals yet.</p>}
-      {error && <p className="mt-3 text-sm text-accent-red">{error}</p>}
+      {error && !popup && <p className="mt-3 text-sm text-accent-red">{error}</p>}
     </div>
+  );
+}
+
+/**
+ * The popup a goal opens in, over the board: looking at it, editing it, or adding one. The overlay
+ * scrolls rather than the panel, so a date picker inside is never cut off. `guard` asks before a
+ * click outside throws away what was typed.
+ */
+function GoalPopup({
+  label,
+  error,
+  guard = false,
+  onClose,
+  children,
+}: {
+  label: string;
+  error: string | null;
+  guard?: boolean;
+  onClose: () => void;
+  children: (close: () => void) => React.ReactNode;
+}) {
+  const [typed, setTyped] = useState(false);
+  return (
+    <DialogFrame
+      dirty={guard && typed}
+      onClose={onClose}
+      overlayClassName="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm sm:py-[10vh]"
+      panelClassName="relative w-full max-w-xl rounded-2xl border border-gold/25 bg-card-bg p-5 shadow-2xl"
+      ariaLabel={label}
+    >
+      {(close) => (
+        <div onInput={() => setTyped(true)}>
+          {children(close)}
+          {error && (
+            <p role="alert" className="mt-3 text-sm text-accent-red">
+              {error}
+            </p>
+          )}
+        </div>
+      )}
+    </DialogFrame>
   );
 }
 
@@ -280,7 +338,7 @@ function GoalSlot({
             : `bg-[radial-gradient(circle_at_50%_40%,rgba(255,255,255,0.045),rgba(0,0,0,0)_65%),#16110c] shadow-[inset_0_3px_10px_rgba(0,0,0,0.7)] ${selected ? 'border-gold/60' : pick ? 'border-[#e2683c]/70' : 'border-white/[0.07] group-hover:border-white/15'}`
         }`}
       >
-        <button type="button" onClick={onOpen} aria-label={`${goal.label}: join in`} aria-expanded={selected} className="absolute inset-0 z-0 cursor-pointer rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold" />
+        <button type="button" onClick={onOpen} aria-label={`${goal.label}: join in`} aria-haspopup="dialog" className="absolute inset-0 z-0 cursor-pointer rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold" />
         <GoalArt goal={goal} className="pointer-events-none h-[56%] w-[56%] text-4xl" />
         {pick && !goal.done && (
           <span className="pointer-events-none absolute inset-x-0 top-0 bg-[#e2683c] py-0.5 text-center text-[11px] font-bold text-white">Chat&apos;s call</span>
@@ -338,6 +396,11 @@ function GoalSlot({
         <p className="mt-0.5 flex items-baseline gap-2 text-[12px] tabular-nums text-text-muted">
           <span>{goal.done ? (goal.doneOn ? `Done ${goal.doneOn}` : 'Done') : goal.text || 'Not yet'}</span>
           {goal.dueText && <span className={goal.dueText.startsWith('Was') ? 'text-accent-red/80' : 'text-text-dim'}>{goal.dueText}</span>}
+          {onEdit && !goal.done && !goal.due && (
+            <button type="button" onClick={onEdit} aria-label={`Set a date for ${goal.label}`} className="text-text-dim hover:text-gold">
+              Set a date
+            </button>
+          )}
           {onToggle && (
             <button type="button" disabled={busy} onClick={onToggle} className="font-semibold text-gold hover:text-gold-light disabled:opacity-60">
               {goal.done ? 'Undo' : 'Mark done'}
@@ -406,7 +469,7 @@ function GoalPanel({
   const choice = (on: boolean) =>
     `w-full max-w-md rounded-xl border px-4 py-3 text-left transition-colors disabled:opacity-60 ${on ? 'border-gold bg-gold/[0.12] text-gold' : 'border-card-border hover:border-gold/50'}`;
   return (
-    <section className="mt-6 rounded-xl border border-gold/25 bg-card-bg p-5" aria-label={goal.label}>
+    <section aria-label={goal.label}>
       <div className="flex items-start gap-3">
         <GoalIcon goal={goal} />
         <div className="min-w-0 flex-1">
@@ -438,7 +501,7 @@ function GoalPanel({
             >
               <span className="flex items-center justify-between gap-4">
                 <span className="text-[16px] font-bold">{called ? 'Your call' : 'Call it'}</span>
-                <span className="text-[12px] tabular-nums text-text-muted">{calls === 1 ? '1 viewer calling it' : `${calls} viewers calling it`}</span>
+                <span className="text-[12px] tabular-nums text-text-muted">{calls === 1 ? '1 person calling it' : `${calls} people calling it`}</span>
               </span>
               <span className="mt-1 block text-[13px] font-normal text-text-muted">
                 {called ? 'You’re calling this one. Tap again to take it back.' : 'Lock in the goal you think gets finished next. Get it right and you’re on the board.'}
@@ -470,7 +533,7 @@ function GoalPanel({
         <div className="mt-4 space-y-3">
           {right > 0 && (
             <p className="text-[13px] font-semibold text-gold">
-              {right === 1 ? '1 viewer called it.' : `${right} viewers called it.`}
+              {right === 1 ? '1 person called it.' : `${right} people called it.`}
             </p>
           )}
           {cheers.length > 0 && (
@@ -521,7 +584,7 @@ function GoalPanel({
   );
 }
 
-/** The goal being edited, below the board: rename it, change its number, or remove it. */
+/** The goal being edited, in the popup: rename it, change its number, or remove it. */
 function EditGoal({
   goal,
   busy,
@@ -559,7 +622,6 @@ function EditGoal({
   const reqsChanged = reqs.map((r) => `${r.skill}:${r.level}`).join() !== goal.reqs.map((r) => `${r.skill}:${r.level}`).join();
   return (
     <form
-      className="mt-6 rounded-xl border border-gold/25 bg-card-bg p-5"
       onSubmit={(e) => {
         e.preventDefault();
         onSave({
@@ -592,6 +654,7 @@ function EditGoal({
           options={options}
           busy={busy}
           initialLabel={name}
+          nested
           submitLabel="Count this instead"
           note="The goal keeps its date, description and picture, and starts counting again from now."
           onCancel={() => setRetracking(false)}
@@ -684,6 +747,8 @@ function AddGoal({
   initialLabel = '',
   submitLabel = 'Add goal',
   note,
+  withDate = false,
+  nested = false,
 }: {
   options: GoalOptions;
   busy: boolean;
@@ -693,6 +758,10 @@ function AddGoal({
   initialLabel?: string;
   submitLabel?: string;
   note?: string;
+  /** Ask for the goal's own finish-by date. Off where the form around this one already does. */
+  withDate?: boolean;
+  /** Inside the edit form: its own box, to tell the two apart. */
+  nested?: boolean;
 }) {
   const [match, setMatch] = useState<'any' | 'all'>('any');
   const [kind, setKind] = useState<GoalAddKind>('level');
@@ -701,6 +770,7 @@ function AddGoal({
   const [depth, setDepth] = useState('');
   const [label, setLabel] = useState(initialLabel);
   const [items, setItems] = useState<{ id: number; name: string }[]>([]);
+  const [due, setDue] = useState('');
 
   const metricOptions = useMemo(() => {
     if (kind === 'level') return [{ value: 'overall', label: 'Total level' }, ...options.skills.filter((s) => s !== 'overall').map((s) => ({ value: s, label: cap(s) }))];
@@ -736,7 +806,7 @@ function AddGoal({
   const gp = kind === 'pk' || kind === 'bank';
 
   return (
-    <div className="mt-6 rounded-xl border border-gold/25 bg-card-bg p-5">
+    <div className={nested ? 'mt-5 rounded-xl border border-gold/25 p-4' : ''}>
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Kind of goal">
         {GOAL_ADD_KINDS.map((k) => (
           <button
@@ -815,6 +885,14 @@ function AddGoal({
           <span className="text-[13px] font-medium">{kind === 'custom' ? 'The goal' : 'Name (optional)'}</span>
           <Input className="mt-1" value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} placeholder={kind === 'custom' ? 'Grow the hair back' : 'Leave blank to name it for you'} />
         </label>
+        {withDate && (
+          <label className="block">
+            <span className="text-[13px] font-medium">Finish by (optional)</span>
+            <div className="mt-1">
+              <DateTimePicker dateOnly value={due} onChange={setDue} min={new Date().toISOString().slice(0, 10)} placeholder="No date" ariaLabel="Finish by" />
+            </div>
+          </label>
+        )}
       </div>
 
       {note && <p className="mt-4 text-[12.5px] text-text-muted">{note}</p>}
@@ -832,6 +910,7 @@ function AddGoal({
               itemNames: items.map((i) => i.name),
               match,
               label,
+              ...(withDate ? { due: due || null } : {}),
             })
           }
           className="rounded-xl bg-gold px-5 py-2.5 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50"

@@ -31,7 +31,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   ({ retargetCompetition: retarget } = await import('../src/lib/weeklyRetarget.ts'));
-  const [clan] = await db.insert(s.clans).values({ slug: 'retarget', name: 'Retarget' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'retarget', name: 'Retarget' }).returning();
   clanId = clan.id;
 });
 

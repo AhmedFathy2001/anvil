@@ -58,8 +58,8 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   B = await import('../src/lib/clanBoosts.ts');
-  const [alpha] = await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha' }).returning();
-  const [beta] = await db.insert(s.clans).values({ slug: 'beta', name: 'Beta' }).returning();
+  const [alpha] = await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha' }).returning();
+  const [beta] = await db.insert(s.hosts).values({ slug: 'beta', name: 'Beta' }).returning();
   ids.alpha = alpha.id;
   ids.beta = beta.id;
 });

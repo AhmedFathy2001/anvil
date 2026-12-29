@@ -46,7 +46,7 @@ const logRows = () => db.select().from(s.memberClogItems).where(eq(s.memberClogI
 before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
-  const [clan] = await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha' }).returning();
   const [person] = await db.insert(s.players).values({ displayName: 'Cwguy' }).returning();
   await db.insert(s.users).values({ displayName: 'Cwguy', discordId: 'd-cw', pluginTokenHash: tokenHash('tok-cw'), playerId: person.id });
   const now = new Date().toISOString();

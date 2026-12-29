@@ -30,7 +30,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   M = await import('../src/lib/momentsStore.ts');
   F = await import('../src/lib/pluginUi/feedUi.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'ach', name: 'Achievers' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'ach', name: 'Achievers' }).returning();
   clanId = clan.id;
   // A board that has not started: nothing is running for anyone.
   const [ev] = await db.insert(s.events).values({ clanId, name: 'Old bingo', boardSize: 5 }).returning();

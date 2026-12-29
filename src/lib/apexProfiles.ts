@@ -12,14 +12,13 @@
 // the platform. Tying characters together into one PERSON is still opt-in
 // (players.linkAccountsPublicly), and so is everything that names the human behind them.
 
-import { outsiderMayName } from '@/lib/hiscoresMembers';
 import { notPractice } from '@/lib/practiceScope';
 import { clanBeforeSpace, slugWhere } from '@/lib/clanSlugLookup';
 import type { AddressKind } from '@/lib/clanScopedPaths';
 import { and, count, desc, eq, gt, gte, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clans, eventParticipants, events, memberDailyStats, players, settings, users } from '@/db/schema';
+import { accounts, clanMemberships, hosts, events, memberDailyStats, players, settings, users, clans } from '@/db/schema';
 import { apexDomain } from '@/lib/clanContext';
 import { getPublicShowcase } from '@/lib/pluginConfig';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
@@ -51,7 +50,7 @@ export interface ApexClan {
 export async function apexClan(slug: string, kind: AddressKind | null = null): Promise<ApexClan | null> {
   // clan-scope: global -- resolving a clan BY slug is what this page is; there is no other clan to
   // scope it to. `kind` is the namespace the address named (/c/ vs /s/); without one the clan wins.
-  const clan = await db.query.clans.findFirst({ where: slugWhere(slug.toLowerCase(), kind), orderBy: [clanBeforeSpace] });
+  const clan = await db.query.hosts.findFirst({ where: slugWhere(slug.toLowerCase(), kind), orderBy: [clanBeforeSpace] });
   if (!clan || clan.status === 'suspended') return null;
   // NOT READABLE BY STRANGERS ⇒ NOT NAMED TO THEM. This asked only about the showcase opt-out, so a
   // clan set to `members` was still described here — name, member count, what it was running — on a
@@ -92,11 +91,14 @@ export async function apexClan(slug: string, kind: AddressKind | null = null): P
       .limit(5),
   ]);
 
+  // A creator space has no clan half, and so no in-game name.
+  const inGame = await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { inGameName: true } });
+
   return {
     id: clan.id,
     slug: clan.slug,
     name: clan.name,
-    inGameName: clan.inGameName,
+    inGameName: inGame?.inGameName ?? null,
     host: clan.customDomain || `${clan.slug}.${apexDomain()}`,
     members: members?.n ?? 0,
     guests: guests?.n ?? 0,
@@ -148,7 +150,7 @@ export interface ApexCharacter {
  * One character, by RSN.
  *
  * Null for an unknown RSN, one whose owner is banned from the platform, one left behind by an
- * account deletion, or one nobody has claimed yet (lib/hiscoresMembers: no page until they join).
+ * account deletion, or one nobody has claimed yet (the live hiscores answer for those).
  */
 export async function apexCharacter(rsn: string, viewerPlayerId?: number | null): Promise<ApexCharacter | null> {
   const normalized = rsn.trim().toLowerCase().replace(/[\s_]+/g, ' ');
@@ -159,9 +161,9 @@ export async function apexCharacter(rsn: string, viewerPlayerId?: number | null)
   if (!acct) return null;
   // Left behind by "Delete me": the person asked to be gone (lib/erasedCharacters).
   if (isErasedStandIn(acct)) return null;
-  // Not on Anvil yet: a roster name we only read from the hiscores has no page until they join
-  // (lib/hiscoresMembers). A lookup of it falls back to the public hiscores, like any unknown name.
-  if (!outsiderMayName({ claimed: acct.claimedAt != null })) return null;
+  // Not on Anvil yet: the caller falls back to the public hiscores, which are fresher than a roster
+  // reading (lib/hiscoresMembers) and work the same for any name.
+  if (acct.claimedAt == null) return null;
   const ownedByViewer = viewerPlayerId != null && acct.playerId === viewerPlayerId;
   // A person banned from the platform has no public page (lib/bannedPeople). They cannot sign in, so
   // there is no owner's view to keep.
@@ -177,9 +179,9 @@ export async function apexCharacter(rsn: string, viewerPlayerId?: number | null)
   // page whose entire audience is people with no seat in it. The shared predicate is the same one
   // the directory and the leaderboard use; see lib/clanListing.
   const seat = await db
-    .select({ slug: clans.slug, kind: clans.kind, name: clans.name, logoUrl: clans.logoUrl, clanId: clans.id, joinedOn: clanMemberships.ingameJoinedOn })
+    .select({ slug: hosts.slug, kind: hosts.kind, name: hosts.name, logoUrl: hosts.logoUrl, clanId: hosts.id, joinedOn: clanMemberships.ingameJoinedOn })
     .from(clanMemberships)
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     .leftJoin(settings, showcaseJoinOn())
     .where(
       and(
@@ -313,9 +315,9 @@ export async function apexPerson(playerId: number): Promise<ApexPerson | null> {
   const characters = await Promise.all(
     owned.map(async (a) => {
       const seat = await db
-        .select({ name: clans.name, clanId: clans.id })
+        .select({ name: hosts.name, clanId: hosts.id })
         .from(clanMemberships)
-        .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+        .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
         .leftJoin(settings, showcaseJoinOn())
         .where(
           and(

@@ -10,7 +10,7 @@ import { mayAddressClan } from '@/lib/clanAddress';
 import { and, eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanAuditLog, clans, events, teamInvites, teams } from '@/db/schema';
+import { accounts, clanAuditLog, hosts, events, teamInvites, teams } from '@/db/schema';
 import { isEventOver } from '@/lib/eventLock';
 import { signupWindowState } from '@/lib/signup';
 import { checkInvite, inviteClosedMessage, inviteSignupWindow, isWellFormedToken } from '@/lib/teamInvites';
@@ -66,7 +66,7 @@ export async function inviteStanding(eventId: number, token: string | null | und
   if (!verdict.ok || !row) return { ok: false, message: verdict.message, ...none };
   const team = await db.query.teams.findFirst({ where: eq(teams.id, row.teamId), columns: { name: true, eventId: true } });
   if (!team || team.eventId !== eventId) return { ok: false, message: 'That invite is for a team that no longer exists.', ...none };
-  const host = await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { name: true } });
+  const host = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { name: true } });
   return { ok: true, message: '', teamName: team.name, eventName: event.name, hostName: host?.name ?? null };
 }
 
@@ -96,7 +96,7 @@ export async function enterEvent(opts: {
     if (verdict.reason === 'banned') {
       // clan-scope: global -- the host of the one event being entered, by its id.
       const ev = await db.query.events.findFirst({ where: eq(events.id, opts.eventId), columns: { clanId: true } });
-      const host = ev ? await db.query.clans.findFirst({ where: eq(clans.id, ev.clanId), columns: { kind: true } }) : null;
+      const host = ev ? await db.query.hosts.findFirst({ where: eq(hosts.id, ev.clanId), columns: { kind: true } }) : null;
       const error = isCreatorSpace(host) ? 'The host has barred you from their events.' : 'This clan has barred you from its events.';
       return { outcome: 'refused', reason: 'banned', status: 403, error };
     }
@@ -136,8 +136,8 @@ export async function enterEvent(opts: {
   // a seat that opens this event and nothing else, never a guest seat, never on the roster.
   // Any other event is the clan's own guest policy, exactly as before.
   // The plan in force: a running Anvil trial counts (lib/planTrials).
-  const host = await withPlanInForce(event.clanId, await db.query.clans.findFirst({
-    where: eq(clans.id, event.clanId),
+  const host = await withPlanInForce(event.clanId, await db.query.hosts.findFirst({
+    where: eq(hosts.id, event.clanId),
     columns: { name: true, kind: true, plan: true, streaming: true, guestPolicy: true },
   }));
   // A GOALS board (lib/goalBoards) has one player, its character, seated when it was made: nobody enters.

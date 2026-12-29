@@ -20,7 +20,7 @@ after(async () => {
 
 test('the finisher is the recorded one, else the last submission; hidden tiles stay out', async () => {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug: 'fc', name: 'FC' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'fc', name: 'FC' }).returning();
   const [ev] = await db.insert(s.events).values({ clanId: clan.id, name: 'B', startDate: '2020-01-01 00:00:00', endDate: '2099-01-01 00:00:00', boardSize: 3, tilesRevealed: 1 }).returning();
   const [team] = await db.insert(s.teams).values({ eventId: ev.id, name: 'Lab', color: '#00ff00' }).returning();
   const [p1] = await db.insert(s.eventParticipants).values({ eventId: ev.id, name: 'Drenvox', teamId: team.id }).returning();

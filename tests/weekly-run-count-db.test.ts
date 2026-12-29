@@ -30,7 +30,7 @@ before(async () => {
   K = await import('../src/lib/weeklyRunCheck.ts');
   P = await import('../src/lib/pluginFacts/parse.ts');
   coloKey = (await import('../src/lib/runKinds.ts')).RUN_KINDS.find((k) => k.id === 'colo')!.key;
-  const [clan] = await db.insert(s.clans).values({ slug: 'waves', name: 'Wave Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'waves', name: 'Wave Clan' }).returning();
   clanId = clan.id;
   for (const rsn of ['Honest', 'Fibber', 'Offline']) {
     const [p] = await db.insert(s.players).values({ displayName: rsn }).returning();
@@ -125,4 +125,17 @@ test('a kills competition and a run on another boss are left alone', async () =>
   const got = await C.creditWeeklyRuns({ userId: 1, accountId: acct.Honest }, run(12, 'honest-run-9'), null);
   assert.equal(got.notes.some((n) => n.startsWith('Colosseum kills')), false);
   assert.equal((await row(kills.id, 'Honest')).currentValue, 41);
+});
+
+test('the bonus goes on the score, and the end check still compares plain waves', async () => {
+  const [comp] = await db
+    .insert(s.weeklyCompetitions)
+    .values({ clanId, type: 'boss', metric: 'solHeredit', title: 'Bonus week', runCount: JSON.stringify({ by: 'waves', bonus: { every: 4, add: 2 } }), startDate: new Date(Date.now() - 24 * HOUR).toISOString(), endDate: new Date(Date.now() + 24 * HOUR).toISOString(), status: 'active', includeGuests: 0 })
+    .returning();
+  await db.insert(s.weeklyParticipants).values({ competitionId: comp.id, clanMemberId: seats.Honest, rsn: 'Honest', rsnNormalized: 'honest' });
+  await counter('Honest', 500);
+  await C.creditWeeklyRuns({ userId: 1, accountId: acct.Honest }, run(12, 'bonus-1'), null);
+  const p = await row(comp.id, 'Honest');
+  assert.equal(p.currentValue, 18);
+  assert.equal(p.runCheck?.raw, 12);
 });

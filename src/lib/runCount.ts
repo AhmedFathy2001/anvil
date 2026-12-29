@@ -4,6 +4,9 @@
  *
  *   by 'waves'  every wave (delve) cleared in a run adds one, only those from `from` to `upTo`
  *               ("waves 1 to 8": a run to wave 11 adds 8; "delves 9 and deeper": a run to 12 adds 4).
+ *               With `min`, a run that stops before that wave adds nothing; one that reaches it adds all its waves.
+ *               With `bonus`, every so many of them in one run add extra: +1 every 8 makes a run to
+ *               delve 8 count 9 and one to delve 16 count 18. Waves of separate runs never add up to one.
  *   by 'runs'   a run that reached wave `from` or deeper adds one, however deep it went.
  *
  * A boss of the week on one of these bosses can be scored this way (weekly_competitions.run_count),
@@ -16,7 +19,14 @@ import { RUN_DEPTH, waveRangeWords, wavesInRange, type RunId, type WaveRange } f
 
 export { waveRangeWords, wavesInRange, type WaveRange };
 
-export type RunCount = ({ by: 'waves' } & WaveRange) | { by: 'runs'; from: number };
+/** `add` extra waves for every `every` waves counted in one run. */
+export interface RunBonus {
+  every: number;
+  add: number;
+}
+export const MAX_BONUS = 50;
+
+export type RunCount = ({ by: 'waves'; min?: number; bonus?: RunBonus } & WaveRange) | { by: 'runs'; from: number };
 
 /** The hiscores boss each run is: a boss of the week on it can count waves instead. */
 export const RUN_BOSS_KEYS: Record<RunId, string> = {
@@ -37,7 +47,9 @@ export function runOfMetric(type: string, metric: string): RunId | null {
 export function runCountCredit(rule: RunCount, dl: number | null | undefined): number {
   if (dl == null || !Number.isFinite(dl) || dl < 1) return 0;
   if (rule.by === 'runs') return dl >= rule.from ? 1 : 0;
-  return wavesInRange(Math.floor(dl), rule);
+  if (rule.min && dl < rule.min) return 0;
+  const waves = wavesInRange(Math.floor(dl), rule);
+  return waves + (rule.bonus ? Math.floor(waves / rule.bonus.every) * rule.bonus.add : 0);
 }
 
 const isWhole = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
@@ -73,7 +85,16 @@ export function runCountFromInput(run: RunId | null, input: unknown): { ok: true
   }
   if (o.by === 'waves') {
     const r = checkWaveRange(run, o);
-    return r.ok ? { ok: true, value: { by: 'waves', ...r.range } } : r;
+    if (!r.ok) return r;
+    if (o.min != null && !isWhole(o.min, d.min, d.max)) return { ok: false, error: `The ${d.word} a run must reach must be a whole number from ${d.min} to ${d.max}.` };
+    if (typeof o.min === 'number' && r.range.upTo != null && r.range.upTo < o.min) return { ok: false, error: `The last ${d.word} that counts can’t be before the ${d.word} a run must reach.` };
+    // Reaching the first wave is every run there is.
+    const waves = { by: 'waves' as const, ...r.range, ...(typeof o.min === 'number' && o.min > 1 ? { min: o.min } : {}) };
+    if (o.bonus == null) return { ok: true, value: waves };
+    const b = o.bonus as Record<string, unknown>;
+    if (!isWhole(b.every, 2, d.max)) return { ok: false, error: `A bonus comes every 2 to ${d.max} ${d.word}s.` };
+    if (!isWhole(b.add, 1, MAX_BONUS)) return { ok: false, error: `A bonus adds 1 to ${MAX_BONUS} ${d.word}s.` };
+    return { ok: true, value: { ...waves, bonus: { every: b.every, add: b.add } } };
   }
   return { ok: false, error: 'Count kills, waves or runs.' };
 }
@@ -90,7 +111,9 @@ export function runCountWords(run: RunId, rule: RunCount): string {
   const w = RUN_DEPTH[run].word;
   if (rule.by === 'runs') return `Runs reaching ${w} ${rule.from}`;
   const range = waveRangeWords(run, rule);
-  return range === `every ${w}` ? `${w[0].toUpperCase()}${w.slice(1)}s cleared` : `${w[0].toUpperCase()}${w.slice(1)}s cleared (${range} count)`;
+  const Many = `${w[0].toUpperCase()}${w.slice(1)}s cleared`;
+  const notes = [range === `every ${w}` ? null : `${range} count`, rule.min && rule.min > 1 ? `only runs reaching ${w} ${rule.min}` : null, rule.bonus ? `+${rule.bonus.add} for every ${rule.bonus.every} in one run` : null].filter(Boolean);
+  return notes.length ? `${Many} (${notes.join(', ')})` : Many;
 }
 
 /** The score's unit: "waves" / "delves" / "runs". */

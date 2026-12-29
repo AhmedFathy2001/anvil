@@ -3,7 +3,7 @@ import { and, eq, isNull, notLike, or, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, clanStaff, clans, events as eventsTable, settings, users } from '@/db/schema';
+import { accounts, clanMemberships, clanStaff, hosts, events as eventsTable, settings, users, clans } from '@/db/schema';
 import { timingSafeStrEqual } from '@/lib/auth';
 import { dayKey } from '@/lib/dbTime';
 import { LAB_DUMMY_LOGIN } from '@/lib/labRules';
@@ -52,40 +52,42 @@ export async function GET(request: Request) {
   // got going is invisible from inside itself.
   const rows = await db
     .select({
-      id: clans.id,
-      slug: clans.slug,
-      name: clans.name,
+      id: hosts.id,
+      slug: hosts.slug,
+      name: hosts.name,
       inGameName: clans.inGameName,
-      kind: clans.kind,
-      createdAt: clans.createdAt,
+      kind: hosts.kind,
+      createdAt: hosts.createdAt,
       verifiedAt: clans.ingameNameVerifiedAt,
       // Written out rather than interpolated: drizzle renders an interpolated column unqualified
       // inside a raw fragment, and each subquery has an `id` of its own — see lib/platformView.
       members: sql<number>`(
         select count(*) from ${clanMemberships} m
-        where m.clan_id = clans.id and m.left_at is null and m.kind = 'member'
+        where m.clan_id = hosts.id and m.left_at is null and m.kind = 'member'
       )`,
-      events: sql<number>`(select count(*) from ${eventsTable} e where e.clan_id = clans.id and e.practice = false)`,
-      listingOnly: sql<boolean>`exists (select 1 from ${settings} st where st.clan_id = clans.id and st.key = ${LISTING_START_SETTING})`,
+      events: sql<number>`(select count(*) from ${eventsTable} e where e.clan_id = hosts.id and e.practice = false)`,
+      listingOnly: sql<boolean>`exists (select 1 from ${settings} st where st.clan_id = hosts.id and st.key = ${LISTING_START_SETTING})`,
       ownerName: sql<string | null>`(
         select u.display_name from ${clanStaff} cs
         join ${users} u on u.id = cs.user_id
-        where cs.clan_id = clans.id and cs.role = 'owner' limit 1
+        where cs.clan_id = hosts.id and cs.role = 'owner' limit 1
       )`,
       ownerDiscordId: sql<string | null>`(
         select u.discord_id from ${clanStaff} cs
         join ${users} u on u.id = cs.user_id
-        where cs.clan_id = clans.id and cs.role = 'owner' limit 1
+        where cs.clan_id = hosts.id and cs.role = 'owner' limit 1
       )`,
       ownerEmail: sql<string | null>`(
         select u.email from ${clanStaff} cs
         join ${users} u on u.id = cs.user_id
-        where cs.clan_id = clans.id and cs.role = 'owner' limit 1
+        where cs.clan_id = hosts.id and cs.role = 'owner' limit 1
       )`,
     })
-    .from(clans)
+    .from(hosts)
+    // LEFT: creator spaces are leads too, and have no clan half.
+    .leftJoin(clans, eq(clans.id, hosts.id))
     // Platform-hidden clans (the lab) are not prospects: no owner to chase, and nobody to sell to.
-    .where(and(eq(clans.status, 'active'), eq(clans.platformHidden, false)));
+    .where(and(eq(hosts.status, 'active'), eq(hosts.platformHidden, false)));
 
   const leads: LeadRow[] = rows.map((r) => ({
     id: r.id,
@@ -138,7 +140,7 @@ export async function GET(request: Request) {
   const [signUps, clansCreated, charactersLinked] = await Promise.all([
     // The Supporter lab's test clanmates are not sign-ups, and the lab clan is not a new clan.
     db.select({ n: sql<number>`count(*)` }).from(users).where(and(onDay(users.createdAt), notLabDummy)).then((r) => Number(r[0]?.n ?? 0)),
-    db.select({ n: sql<number>`count(*)` }).from(clans).where(and(onDay(clans.createdAt), eq(clans.platformHidden, false))).then((r) => Number(r[0]?.n ?? 0)),
+    db.select({ n: sql<number>`count(*)` }).from(hosts).where(and(onDay(hosts.createdAt), eq(hosts.platformHidden, false))).then((r) => Number(r[0]?.n ?? 0)),
     db
       .select({ n: sql<number>`count(*)` })
       .from(accounts)

@@ -29,12 +29,12 @@ after(async () => {
 
 test('ensureClanCheckoutRef creates a token once, then returns the same', async () => {
   // A clan with no ref (as a pre-ref clan would be after the migration only touches existing rows).
-  const [clan] = await db.insert(s.clans).values({ slug: 'norev', name: 'No Ref', gumroadRef: null }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'norev', name: 'No Ref', gumroadRef: null }).returning();
 
   const first = await ensureClanCheckoutRef(clan.id);
   assert.ok(first && first.length > 0, 'a token was made');
 
-  const stored = await db.select({ ref: s.clans.gumroadRef }).from(s.clans).where(eq(s.clans.id, clan.id)).then((r) => r[0]);
+  const stored = await db.select({ ref: s.hosts.gumroadRef }).from(s.hosts).where(eq(s.hosts.id, clan.id)).then((r) => r[0]);
   assert.equal(stored.ref, first, 'it was persisted');
 
   const second = await ensureClanCheckoutRef(clan.id);

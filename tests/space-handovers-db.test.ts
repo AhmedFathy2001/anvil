@@ -110,5 +110,5 @@ test('a bad channel is refused before any space is made', async () => {
   const staff = await person('Staff4');
   const res = await H.prepareSpace({ staffUserId: staff, name: 'Bad', slug: 'bad-channel', platform: 'twitch', channel: 'not a name!', note: null });
   assert.equal(res.ok, false);
-  assert.equal(await db.query.clans.findFirst({ where: eq(s.clans.slug, 'bad-channel') }), undefined);
+  assert.equal(await db.query.hosts.findFirst({ where: eq(s.hosts.slug, 'bad-channel') }), undefined);
 });

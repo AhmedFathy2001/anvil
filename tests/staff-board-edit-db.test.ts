@@ -22,7 +22,7 @@ after(async () => {
 
 async function board(slug: string) {
   const { db, schema: s } = await loadDb();
-  const [clan] = await db.insert(s.clans).values({ slug, name: slug.toUpperCase() }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug, name: slug.toUpperCase() }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: `${slug} bingo`, startDate: '2020-01-01 00:00:00', endDate: '2099-01-01 00:00:00', boardSize: 2, tilesRevealed: 1 })

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isCombat } from '@/lib/combatLevel';
 import { foreignOr } from '@/lib/pluginForeign';
 import { resolvePluginClan } from '@/lib/auth';
 import { noClanForPlugin } from '@/lib/pluginNoClan';
@@ -193,6 +194,9 @@ function observationsOf(pushed: unknown[], now: number, fallen: boolean, days: R
     // A combat task is a name AND a tier; without both there is nothing to judge it by and nothing
     // worth a feed line. The plugin always sends both, so this only ever catches a hand-rolled call.
     if (kind === 'ca' && (!str(raw?.taskName, 80) || !caTier(raw?.tier))) continue;
+    // The game words a combat level-up like a skill's, and the plugin takes its 99 for one. 126 comes from
+    // the site's own readings (lib/statHistory).
+    if (kind === 'level' && isCombat(raw?.itemName)) continue;
     // A log slot or quest is its name; a diary its area and tier. Nothing to show without them.
     if ((kind === 'clog' || kind === 'quest') && !str(raw?.itemName)) continue;
     if (kind === 'diary' && (!str(raw?.itemName) || !diaryTier(str(raw?.tier, 16)))) continue;

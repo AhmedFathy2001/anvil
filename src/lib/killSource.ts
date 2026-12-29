@@ -1,4 +1,4 @@
-import { BOSSES } from './constants';
+import { BOSSES, OLD_BOSS_LABELS } from './constants';
 import { HISCORES_ACTIVITIES } from './hiscoresActivities';
 
 // ─── "Kills": one authoring kind, two counting engines ─────────────────────────────────────────
@@ -92,6 +92,7 @@ const NAME_TO_KEY: Map<string, string> = (() => {
     for (const a of b.aliases ?? []) if (a.split(' ').length >= 3) add(a, b.key);
   }
   for (const a of HISCORES_ACTIVITIES) add(a.label, a.key);
+  for (const [name, key] of Object.entries(OLD_BOSS_LABELS)) add(name, key);
   return m;
 })();
 

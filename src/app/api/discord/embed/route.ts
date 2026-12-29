@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans } from '@/db/schema';
+import { hosts } from '@/db/schema';
 import { currentClan } from '@/lib/clanContext';
 import { clanBasePath } from '@/lib/clanScopedPaths';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
   if (!config.embed) return new Response('Not found', { status: 404 });
   const [hall, row] = await Promise.all([
     clanHallView(clan.id, { includeNames: false }),
-    db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { bannerUrl: true, bannerPosition: true } }),
+    db.query.hosts.findFirst({ where: eq(hosts.id, clan.id), columns: { bannerUrl: true, bannerPosition: true } }),
   ]);
   if (!hall) return new Response('Not found', { status: 404 });
   // Below boost Level 2 an animated banner shows its first frame here too, as on the clan's own page.

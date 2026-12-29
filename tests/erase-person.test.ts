@@ -49,9 +49,9 @@ before(async () => {
   ({ completeDiscordLogin } = await import('../src/lib/discord-login.ts'));
   ({ isBannedFromClan } = await import('../src/lib/clanBans.ts'));
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'afk', name: 'The AFK Spot' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'afk', name: 'The AFK Spot' }).returning();
   clanId = clan.id;
-  const [other] = await db.insert(s.clans).values({ slug: 'iron', name: 'Iron Foundry' }).returning();
+  const [other] = await db.insert(s.hosts).values({ slug: 'iron', name: 'Iron Foundry' }).returning();
   otherClanId = other.id;
   const [ev] = await db.insert(s.events).values({ clanId, name: 'Bingo', boardSize: 25 }).returning();
   eventId = ev.id;
@@ -280,7 +280,7 @@ test('the person goes; the clan’s roster seat and event history stay under the
 test('an owner cannot delete until the clan is handed over, and nothing is touched', async () => {
   const playerId = await person('Owner');
   const userId = await login(playerId, 'Owner', { discordId: '111111111111111111' });
-  const [mine] = await db.insert(s.clans).values({ slug: 'owned', name: 'Owned Clan' }).returning();
+  const [mine] = await db.insert(s.hosts).values({ slug: 'owned', name: 'Owned Clan' }).returning();
   await db.insert(s.clanStaff).values({ clanId: mine.id, userId, role: 'owner' });
 
   const r = await erasePerson({ userId });
@@ -296,7 +296,7 @@ test('an owner cannot delete until the clan is handed over, and nothing is touch
   await db.update(s.clanStaff).set({ role: 'admin' }).where(eq(s.clanStaff.userId, userId));
   const ok = await erasePerson({ userId });
   assert.ok(ok.ok && !ok.alreadyGone);
-  assert.equal((await db.select().from(s.clans).where(eq(s.clans.id, mine.id))).length, 1, 'the clan is not the person’s to take with them');
+  assert.equal((await db.select().from(s.hosts).where(eq(s.hosts.id, mine.id))).length, 1, 'the clan is not the person’s to take with them');
 });
 
 test('a paid plan that still renews blocks; once the site sees it cancelled, it does not', async () => {

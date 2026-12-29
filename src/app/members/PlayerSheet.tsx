@@ -70,6 +70,7 @@ export default function PlayerSheet({
   held,
   among,
   hiscores,
+  mayInvite,
   look,
   onClose,
 }: {
@@ -84,6 +85,8 @@ export default function PlayerSheet({
   /** Whom they beat to them: "in the clan". */
   among: string;
   hiscores?: HiscoresRosterView;
+  /** The clan's own people: they may send an invite to a name not on Anvil. */
+  mayInvite: boolean;
   look?: SupporterLook;
   onClose: () => void;
 }) {
@@ -255,6 +258,11 @@ export default function PlayerSheet({
                 <Heading aside={weekHours >= 0.05 ? <><b className={`font-semibold tabular-nums ${topsHours ? 'text-gold-light' : 'text-foreground'}`}>{weekHours.toFixed(1)} hours</b>{topsHours ? `, most ${among}` : ''}</> : null}>
                   {acts.length ? (week.over ? 'Last week' : 'This week') : `Nothing counted ${when}`}
                 </Heading>
+                {p.offHiscores && (
+                  <p className="mb-2.5 text-sm text-text-muted">
+                    No longer on the hiscores, so nothing new is counted. That happens after a ban by Jagex or a name change.
+                  </p>
+                )}
                 {p.type === 'hardcore_worlds' && (
                   <p className="mb-2.5 text-sm text-text-muted">
                     On Hardcore Worlds now. Hours and kills there are on their own hiscores, so they are not counted here.
@@ -303,7 +311,7 @@ export default function PlayerSheet({
                   </dl>
                 </section>
               )}
-              {invite && hiscores && <NotOnAnvilPanel key={invite.seatId} member={invite} view={hiscores} />}
+              {invite && hiscores && <NotOnAnvilPanel key={invite.seatId} member={invite} view={hiscores} mayInvite={mayInvite} />}
             </div>
           </div>
 

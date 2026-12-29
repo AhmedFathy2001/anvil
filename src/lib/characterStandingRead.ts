@@ -5,7 +5,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanMemberships, clans } from '@/db/schema';
+import { clanMemberships, hosts } from '@/db/schema';
 import { getSetting } from '@/lib/settings';
 import { clanSeat } from '@/lib/seatScope';
 import { standingLine, type StandingSeat } from '@/lib/characterStanding';
@@ -36,15 +36,15 @@ export async function characterStandings(accountIds: number[], nowMs: number): P
       accountId: clanMemberships.accountId,
       kind: clanMemberships.kind,
       clanId: clanMemberships.clanId,
-      clanName: clans.name,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
     })
     .from(clanMemberships)
-    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanMemberships.clanId))
     // Member and guest seats only: an event player's seat is no standing in the clan (and would read as "guest").
     .where(and(inArray(clanMemberships.accountId, accountIds), isNull(clanMemberships.leftAt), clanSeat()))
-    .orderBy(clans.name);
+    .orderBy(hosts.name);
   const seats: StandingSeat[] = rows.map(({ clanKind, ...r }) => ({
     ...r,
     kind: r.kind === 'member' ? 'member' : 'guest',

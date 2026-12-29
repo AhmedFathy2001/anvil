@@ -15,13 +15,13 @@ import {
   inviteText,
   maskHiddenNames,
   memberSource,
-  outsiderMayName,
   readingsExpired,
   rosterSeatReadable,
   settingOn,
   sourceCounts,
   sourceSummary,
   thinToWeekly,
+  trackedDue,
   weekOf,
 } from '../src/lib/hiscoresMembers.ts';
 
@@ -37,15 +37,14 @@ test('settings are on until the clan turns them off', () => {
 });
 
 test('member source: on Anvil, hiscores, not ranked, not read', () => {
-  const base = { claimed: false, status: 'active', hasReading: true, clanReads: true, optedOut: false };
+  const base = { claimed: false, status: 'active', hasReading: true, clanReads: true };
   assert.equal(memberSource({ ...base, claimed: true }), 'anvil');
   // On Anvil wins over everything: the clan switch is about names NOT on Anvil.
-  assert.equal(memberSource({ ...base, claimed: true, clanReads: false, optedOut: true }), 'anvil');
+  assert.equal(memberSource({ ...base, claimed: true, clanReads: false }), 'anvil');
   assert.equal(memberSource(base), 'hiscores');
   assert.equal(memberSource({ ...base, status: 'unranked' }), 'unranked');
   assert.equal(memberSource({ ...base, hasReading: false }), 'unranked');
   assert.equal(memberSource({ ...base, clanReads: false }), 'off');
-  assert.equal(memberSource({ ...base, optedOut: true }), 'off');
 });
 
 test('counts and the header line', () => {
@@ -70,11 +69,10 @@ test('counted from words', () => {
 });
 
 test('who gets read: roster members only, claimed always, unclaimed while the clan reads and they did not opt out', () => {
-  const seat = { claimed: false, kind: 'member', left: false, clanReads: true, optedOut: false };
+  const seat = { claimed: false, kind: 'member', left: false, clanReads: true };
   assert.equal(rosterSeatReadable(seat), true);
   assert.equal(rosterSeatReadable({ ...seat, claimed: true, clanReads: false }), true);
   assert.equal(rosterSeatReadable({ ...seat, clanReads: false }), false);
-  assert.equal(rosterSeatReadable({ ...seat, optedOut: true }), false);
   // Off the roster read: readings stop.
   assert.equal(rosterSeatReadable({ ...seat, left: true }), false);
   assert.equal(rosterSeatReadable({ ...seat, left: true, claimed: true }), false);
@@ -84,11 +82,10 @@ test('who gets read: roster members only, claimed always, unclaimed while the cl
 });
 
 test('competitions: unclaimed names enter only while the clan allows it', () => {
-  const s = { claimed: false, clanReads: true, clanCompetitions: true, optedOut: false };
+  const s = { claimed: false, clanReads: true, clanCompetitions: true };
   assert.equal(competitionMayEnter(s), true);
   assert.equal(competitionMayEnter({ ...s, clanCompetitions: false }), false);
   assert.equal(competitionMayEnter({ ...s, clanReads: false }), false);
-  assert.equal(competitionMayEnter({ ...s, optedOut: true }), false);
   assert.equal(competitionMayEnter({ ...s, claimed: true, clanCompetitions: false }), true);
 });
 
@@ -166,11 +163,6 @@ test('one point a week: finished weeks fold into their last day, gains summed; r
   assert.deepEqual(thinToWeekly(after, '2026-12-20', 0), { updates: [], deleteIds: [] });
 });
 
-test('privacy: an outsider may name a character only once it is on Anvil', () => {
-  assert.equal(outsiderMayName({ claimed: false }), false);
-  assert.equal(outsiderMayName({ claimed: true }), true);
-});
-
 test('privacy: hidden names are masked in place, so nobody inherits a place', () => {
   const hidden = new Set(['elvarg slayer', 'gim muffin']);
   const view = {
@@ -203,4 +195,14 @@ test('invite text names them, the clan and what is waiting', () => {
   assert.match(t, /https:\/\/anvilosrs\.com\/c\/afk/);
   assert.match(t, /since 9 September/);
   assert.doesNotMatch(t, / · /);
+});
+
+test('a looked-up name is read once a day while it plays, once a week while quiet', () => {
+  const at = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
+  assert.equal(trackedDue({ ladderDue: true, polledAt: null, changedAt: null }, NOW), true);
+  assert.equal(trackedDue({ ladderDue: true, polledAt: at(3), changedAt: at(3) }, NOW), false);
+  assert.equal(trackedDue({ ladderDue: true, polledAt: at(21), changedAt: at(30) }, NOW), true);
+  assert.equal(trackedDue({ ladderDue: true, polledAt: at(21), changedAt: daysAgo(20) }, NOW), false);
+  assert.equal(trackedDue({ ladderDue: true, polledAt: daysAgo(8), changedAt: daysAgo(20) }, NOW), true);
+  assert.equal(trackedDue({ ladderDue: false, polledAt: at(21), changedAt: at(30) }, NOW), false);
 });

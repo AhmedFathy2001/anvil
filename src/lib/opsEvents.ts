@@ -7,7 +7,7 @@
 // first anyone knew was the absence of a clan.
 //
 // NOTIFICATION IS NOT THE SAME AS RECORDING. Every one of these facts was already in the database —
-// `users.created_at`, `clan_audit_log.clan_created`, `clans.ingame_name_verified_at` — and could be
+// `users.created_at`, `clan_audit_log.clan_created`, `clan_details.ingame_name_verified_at` — and could be
 // read by anybody who thought to go and look. The point of a channel is that nobody has to think to.
 //
 // THREE RULES, and they are what stop an ops channel becoming noise nobody reads:

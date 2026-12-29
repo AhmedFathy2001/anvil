@@ -25,7 +25,7 @@ before(async () => {
   pluginConfig = await import('../src/lib/pluginConfig.ts');
   store = await import('../src/lib/worldModeStore.ts');
   modes = await import('../src/lib/worldModes.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'modes', name: 'Modes Clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'modes', name: 'Modes Clan' }).returning();
   clanId = clan.id;
 });
 

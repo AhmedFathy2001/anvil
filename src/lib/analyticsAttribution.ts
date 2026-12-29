@@ -158,7 +158,7 @@ async function latestConversions(): Promise<ConversionRow[]> {
     select e.ts, e.name, f.source as src, c.name as clan
       from analytics_events e
       left join user_first_touch f on f.user_id = coalesce(e.user_id, (select cc.user_id from analytics_events cc where cc.clan_id = e.clan_id and cc.name = 'clan.created' limit 1))
-      left join clans c on c.id = e.clan_id
+      left join hosts c on c.id = e.clan_id
      where e.kind = 'action' and e.name in ('clan.created', 'creator.created', 'supporter.purchased', 'clan.purchased')
      order by e.id desc limit 30
   `);
@@ -210,7 +210,7 @@ async function journeys(from: string) {
 /** Per clan: when each owner-journey step first happened (the drill-down under the owner funnel). */
 async function clanJourney(from: string): Promise<ClanJourneyRow[]> {
   const base = await rows<{ id: number; name: string; ts: string }>(sql`
-    select c.id, c.name, e.ts from analytics_events e join clans c on c.id = e.clan_id
+    select c.id, c.name, e.ts from analytics_events e join hosts c on c.id = e.clan_id
      where e.kind = 'action' and e.name = 'clan.created' and e.ts >= ${from} order by e.id desc limit 100
   `);
   if (base.length === 0) return [];

@@ -1,12 +1,13 @@
 import { notPractice } from '@/lib/practiceScope';
 import { db } from '@/db';
 import { getSettingMap } from '@/lib/settings';
-import { accounts, clanKickChannels, clanTwitchChannels, clanYoutubeChannels, clanMemberships, clanStaff, clans, eventSignups, events, tiles, users } from '@/db/schema';
+import { accounts, clanKickChannels, clanTwitchChannels, clanYoutubeChannels, clanMemberships, clanStaff, hosts, eventSignups, events, tiles, users } from '@/db/schema';
 import { and, asc, count, eq, isNotNull, isNull, notInArray } from 'drizzle-orm';
 import { creatorSetupSteps, isCreatorSpace } from '@/lib/creatorSpaces';
 import { writtenTile } from '@/lib/writtenTiles';
 import type { FlowView } from '@/lib/guidedFlow';
 import { clanSetupFlow } from '@/lib/guidedFlows/clanSetup';
+import { findHost } from '@/lib/hostRow';
 
 // The five "zero-to-first-bingo" milestones a fresh clan needs to hit. Step status is
 // always computed live from real data (settings + counts) so the dashboard checklist and
@@ -92,10 +93,7 @@ export async function getSetupStatus(clanId: number): Promise<SetupStatus> {
   // requires it, and writes it to the row, but the wizard read only the mirror — so a clan created
   // through /clans/new opened step 1 with an empty "In-game clan name" over a row that had it, and
   // saving that empty box would have been believed.
-  const row = await db.query.clans.findFirst({
-    where: eq(clans.id, clanId),
-    columns: { name: true, inGameName: true, ingameNameVerifiedAt: true, kind: true },
-  });
+  const row = await findHost(eq(hosts.id, clanId));
   if (isCreatorSpace(row)) return creatorSetupStatus(clanId, map, row?.name ?? '');
   const clanName = row?.name?.trim() || get('clan_name');
   const inGameClanName = row?.inGameName?.trim() || get('clan_ingame_name');

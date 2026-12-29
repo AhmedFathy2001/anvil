@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import { and, count, eq, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanStaff, clans, users } from '@/db/schema';
+import { clanStaff, hosts, users } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { isApexHost } from '@/lib/clanContext';
 import { checkDomain, checkInGameName, checkSlug, availabilityMessage, createClan } from '@/lib/clanCreate';
@@ -18,6 +18,7 @@ import { parseBillingInterval } from '@/lib/billingInterval';
 import { welcomeLater } from '@/lib/welcomeDm';
 import { autoTrialDays } from '@/lib/planTrialRules';
 import { latestPlanTrial, ownerDeletedTrialedClan } from '@/lib/planTrials';
+import { findHost } from '@/lib/hostRow';
 
 /**
  * Creating a clan, and checking whether a name is free.
@@ -105,8 +106,8 @@ export async function POST(request: Request) {
     .select({ n: count() })
     .from(clanStaff)
     // A friends host (lib/friendEventRules) is not a clan anybody owns in this sense.
-    .innerJoin(clans, eq(clans.id, clanStaff.clanId))
-    .where(and(eq(clanStaff.userId, session.userId), eq(clanStaff.role, 'owner'), ne(clans.kind, 'friends')))
+    .innerJoin(hosts, eq(hosts.id, clanStaff.clanId))
+    .where(and(eq(clanStaff.userId, session.userId), eq(clanStaff.role, 'owner'), ne(hosts.kind, 'friends')))
     .then((r) => r[0]?.n ?? 0);
   if (ownedOwner >= MAX_OWNED) {
     return NextResponse.json(
@@ -138,10 +139,10 @@ export async function POST(request: Request) {
   // "Where did you find Anvil?" — optional, one answer, kept on the clan for /staff/clans.
   const found = parseFoundVia(body.foundVia, body.foundViaNote);
   if (found.foundVia) {
-    await db.update(clans).set({ foundVia: found.foundVia, foundViaNote: found.note }).where(eq(clans.id, result.clanId));
+    await db.update(hosts).set({ foundVia: found.foundVia, foundViaNote: found.note }).where(eq(hosts.id, result.clanId));
   }
 
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, result.clanId) });
+  const row = await findHost(eq(hosts.id, result.clanId));
 
   // The welcome DM, in Ahmed's voice (lib/welcomeDm). Tried now in case the bot already shares a
   // server with them; when it doesn't, it goes out after "Join the Anvil Discord" instead.

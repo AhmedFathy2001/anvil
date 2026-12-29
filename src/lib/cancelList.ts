@@ -11,11 +11,11 @@
 // (Anvil never stored who bought the older one), so it is the clan's recorded payer, else its owners:
 // the people its plan page already asks to cancel it.
 
-import { and, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { latestSaleIds } from '@/lib/moneyLedger';
-import { clanFundPledges, clanStaff, clans, supporterSubscriptions, userNotices } from '@/db/schema';
+import { clanFundPledges, clanStaff, hosts, supporterSubscriptions, userNotices, clans } from '@/db/schema';
 import { isFreePlanId } from '@/lib/billingCatalog';
 import { reminderDue, reminderTag, reminderText, waitedFor, type ToCancel } from '@/lib/cancelListRules';
 import { listOpenExtras } from '@/lib/extraMemberships';
@@ -54,7 +54,7 @@ export async function allToCancel(): Promise<ToCancel[]> {
     const clanIds = [...new Set(extras.map((e) => e.clanId))];
     // clan-scope: global -- staff and the billing sweep read every clan's open items.
     const [payers, owners] = await Promise.all([
-      db.select({ id: clans.id, payer: clans.planPaidByUserId }).from(clans).where(inArray(clans.id, clanIds)),
+      db.select({ id: hosts.id, payer: hosts.planPaidByUserId }).from(hosts).where(inArray(hosts.id, clanIds)),
       db.select({ clanId: clanStaff.clanId, userId: clanStaff.userId }).from(clanStaff).where(and(inArray(clanStaff.clanId, clanIds), eq(clanStaff.role, 'owner'))),
     ]);
     const payerOf = new Map(payers.map((p) => [p.id, p.payer]));
@@ -121,17 +121,18 @@ export async function allToCancel(): Promise<ToCancel[]> {
   // clan-scope: global -- every clan with a recorded payer and a live membership.
   const paying = await db
     .select({
-      id: clans.id,
-      name: clans.name,
-      kind: clans.kind,
-      plan: clans.plan,
-      payer: clans.planPaidByUserId,
-      sub: clans.gumroadSubscriptionId,
-      sale: clans.gumroadSaleId,
-      periodEnd: clans.currentPeriodEnd,
+      id: hosts.id,
+      name: hosts.name,
+      kind: hosts.kind,
+      plan: hosts.plan,
+      payer: hosts.planPaidByUserId,
+      sub: hosts.gumroadSubscriptionId,
+      sale: hosts.gumroadSaleId,
+      periodEnd: hosts.currentPeriodEnd,
     })
-    .from(clans)
-    .where(and(isNotNull(clans.planPaidByUserId), isNotNull(clans.gumroadSubscriptionId), eq(clans.cancelAtPeriodEnd, false), eq(clans.fundFunded, false), ne(clans.kind, 'friends')));
+    .from(hosts)
+    .leftJoin(clans, eq(clans.id, hosts.id))
+    .where(and(isNotNull(hosts.planPaidByUserId), isNotNull(hosts.gumroadSubscriptionId), eq(hosts.cancelAtPeriodEnd, false), sql`${clans.fundFunded} is not true`, ne(hosts.kind, 'friends')));
   for (const c of paying) {
     if (c.payer == null || !c.sub || isFreePlanId(c.plan)) continue;
     if (await canPayForPlan(c.id, c.payer).catch(() => true)) continue;
@@ -158,12 +159,13 @@ export async function allToCancel(): Promise<ToCancel[]> {
       sale: clanFundPledges.gumroadSaleId,
       userId: clanFundPledges.userId,
       periodEnd: clanFundPledges.currentPeriodEnd,
-      clanId: clans.id,
-      clanName: clans.name,
+      clanId: hosts.id,
+      clanName: hosts.name,
       closingAt: clans.fundClosingAt,
     })
     .from(clanFundPledges)
-    .innerJoin(clans, eq(clans.id, clanFundPledges.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanFundPledges.clanId))
+    .innerJoin(clans, eq(clans.id, hosts.id))
     .where(and(eq(clanFundPledges.status, 'active'), isNotNull(clans.fundClosingAt), isNotNull(clanFundPledges.gumroadSubscriptionId)));
   for (const p of chips) {
     if (!p.sub || p.userId == null) continue;

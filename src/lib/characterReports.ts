@@ -9,7 +9,7 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, characterReports, clanAuditLog, clans, detectedAccounts, players, users } from '@/db/schema';
+import { accounts, characterReports, clanAuditLog, hosts, detectedAccounts, players, users } from '@/db/schema';
 import { claimAccountForPerson } from '@/lib/accountClaim';
 
 // 'wrong_clan' is the PLAYER's own report (lib/wrongClan): their character is a member of the wrong
@@ -244,15 +244,15 @@ export async function listCharacterReports(opts: { status?: 'open' | 'all' } = {
       verificationMethod: accounts.verificationMethod,
       provisional: accounts.provisional,
       ownerName: players.displayName,
-      clanName: clans.name,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
+      clanName: hosts.name,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
       reporter: users.displayName,
     })
     .from(characterReports)
     .innerJoin(accounts, eq(accounts.id, characterReports.accountId))
     .leftJoin(players, eq(players.id, accounts.playerId))
-    .leftJoin(clans, eq(clans.id, characterReports.clanId))
+    .leftJoin(hosts, eq(hosts.id, characterReports.clanId))
     .leftJoin(users, eq(users.id, characterReports.reportedByUserId))
     .where(opts.status === 'all' ? undefined : inArray(characterReports.status, AWAITING_STAFF))
     .orderBy(desc(characterReports.createdAt))
@@ -345,6 +345,7 @@ export async function detachCharacter(accountId: number, actorUserId: number, no
       verificationMethod: null,
       verifiedByUserId: null,
       claimedAt: null,
+      trackedAt: null,
       ...(account.verificationMethod === 'plugin_first_use' ? { accountHash: null } : {}),
     })
     .where(eq(accounts.id, accountId));

@@ -6,7 +6,7 @@ import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { and, eq, inArray, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, completions, events, tiles, users } from '@/db/schema';
+import { hosts, completions, events, tiles, users } from '@/db/schema';
 import { raceGraph, teamRoute } from '@/lib/raceRoutes';
 import { eventRaceOpts, loadRacePicks } from '@/lib/raceRoutePicks';
 import { verifyPluginTokenOnEvent, verifyPluginTokenUser } from '@/lib/auth';
@@ -94,8 +94,8 @@ async function seatedEvent(eventId: number) {
   const [row] = await db
     .select({ event: events })
     .from(events)
-    .innerJoin(clans, eq(clans.id, events.clanId))
-    .where(and(eq(events.id, eventId), ne(clans.status, 'suspended')))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
+    .where(and(eq(events.id, eventId), ne(hosts.status, 'suspended')))
     .limit(1);
   return row?.event;
 }

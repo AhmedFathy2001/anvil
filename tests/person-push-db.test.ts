@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm';
 import pg from 'pg';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('person-push');
 
@@ -31,7 +32,7 @@ before(async () => {
   listener.on('notification', (n) => heard.push(JSON.parse(n.payload!)));
   await listener.query('LISTEN anvil_push');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'pp', name: 'Person Push', inGameName: 'PP' }).returning();
+  const [clan] = await addHosts({ slug: 'pp', name: 'Person Push', inGameName: 'PP' });
   const [player] = await db.insert(s.players).values({}).returning();
   const [other] = await db.insert(s.players).values({}).returning();
   const [account] = await db.insert(s.accounts).values({ playerId: player.id, rsn: 'Pusher', rsnNormalized: 'pusher' }).returning();

@@ -28,7 +28,7 @@ before(async () => {
   s = loaded.schema;
   enroll = await import('../src/lib/enroll.ts');
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'host', name: 'Host Clan' }).returning({ id: s.clans.id });
+  const [clan] = await db.insert(s.hosts).values({ slug: 'host', name: 'Host Clan' }).returning({ id: s.hosts.id });
   const [person] = await db.insert(s.players).values({ displayName: 'Late One' }).returning({ id: s.players.id });
   const [account] = await db
     .insert(s.accounts)

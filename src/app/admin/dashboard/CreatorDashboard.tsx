@@ -40,7 +40,7 @@ export default async function CreatorDashboard({
   setup: SetupStatus;
   /** The plan IN FORCE — a creator catalogue id (lib/creatorCatalog), never a clan tier. A running trial from Anvil counts. */
   clanPlan: string;
-  /** clans.plan: what the space pays for. */
+  /** hosts.plan: what the space pays for. */
   paidPlan: string;
   /** Admin or owner: may see the checkout button. */
   canBuy: boolean;

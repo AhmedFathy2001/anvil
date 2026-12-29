@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 
 const DB = useTestDatabase('wrongclan');
 
@@ -29,9 +30,9 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   W = await import('../src/lib/wrongClan.ts');
   const now = new Date().toISOString();
-  wrong = (await db.insert(s.clans).values({ slug: 'wrong', name: 'Wrong Clan' }).returning())[0].id;
-  right = (await db.insert(s.clans).values({ slug: 'right', name: 'Right Clan', inGameName: 'Right', ingameNameVerifiedAt: now }).returning())[0].id;
-  unverified = (await db.insert(s.clans).values({ slug: 'unv', name: 'Unverified Clan' }).returning())[0].id;
+  wrong = (await db.insert(s.hosts).values({ slug: 'wrong', name: 'Wrong Clan' }).returning())[0].id;
+  right = (await addHosts({ slug: 'right', name: 'Right Clan', inGameName: 'Right', ingameNameVerifiedAt: now }))[0].id;
+  unverified = (await db.insert(s.hosts).values({ slug: 'unv', name: 'Unverified Clan' }).returning())[0].id;
   person = (await db.insert(s.players).values({ displayName: 'Player' }).returning())[0].id;
   login = (await db.insert(s.users).values({ displayName: 'Player', playerId: person }).returning())[0].id;
   staff = (await db.insert(s.users).values({ displayName: 'Op' }).returning())[0].id;
@@ -64,7 +65,7 @@ test('only the character’s owner can file, and only naming a clan that has it 
   assert.equal(no.ok, false);
   assert.equal(!no.ok && no.status, 403);
 
-  const other = (await db.insert(s.clans).values({ slug: `o${n}`, name: 'Other' }).returning())[0].id;
+  const other = (await db.insert(s.hosts).values({ slug: `o${n}`, name: 'Other' }).returning())[0].id;
   const notListed = await W.fileWrongClanReport({ accountId: x.accountId, playerId: person, userId: login, claimedClanId: other });
   assert.equal(!notListed.ok && notListed.status, 400);
   const already = await W.fileWrongClanReport({ accountId: x.accountId, playerId: person, userId: login, claimedClanId: wrong });

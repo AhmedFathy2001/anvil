@@ -6,9 +6,11 @@ import { and, eq, gte, like, lt } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, memberDailyStats, memberMilestones } from '@/db/schema';
 import { wikiImageUrl } from '@/lib/assetUrls';
+import { earlierYear, type Earlier } from '@/lib/earlierYear';
+import { joinYear } from '@/lib/earlierYearRules';
 import { periodHours, rateTableFor } from '@/lib/efficiency';
 import { getAccountProfile } from '@/lib/memberProfile';
-import { bossIconForStatKey, bossImageForStatKey, itemIconUrl, skillIconUrl } from '@/lib/tileIcons';
+import { bossHeroForStatKey, bossIconForStatKey, bossImageForStatKey, itemIconUrl, skillIconUrl } from '@/lib/tileIcons';
 import {
   buildStory,
   shapeYearDays,
@@ -26,6 +28,7 @@ export const STORY_ICONS: StoryIcons = {
   boss: (key) => bossIconForStatKey(key),
   item: itemIconUrl,
   bossRender: (key) => bossImageForStatKey(key),
+  bossHero: bossHeroForStatKey,
 };
 
 export interface YearStory {
@@ -37,8 +40,9 @@ export async function getYearStory(
   accountId: number,
   rsn: string,
   year: string,
-  y: YearlyWrapped,
+  own: YearlyWrapped,
   clanName: string | null,
+  before: Pick<Earlier, 'value'> & { firstDay: string | null },
 ): Promise<YearStory> {
   const [rows, nines, profile, acct] = await Promise.all([
     db
@@ -57,7 +61,8 @@ export async function getYearStory(
         and(
           eq(memberMilestones.accountId, accountId),
           eq(memberMilestones.kind, 'level'),
-          gte(memberMilestones.threshold, 99),
+          // A skill's 99, not combat level 126 (lib/combatLevel).
+          eq(memberMilestones.threshold, 99),
           like(memberMilestones.noticedAt, `${year}%`),
         ),
       ),
@@ -66,7 +71,10 @@ export async function getYearStory(
   ]);
 
   const today = new Date().toISOString().slice(0, 10);
-  const days = shapeYearDays(year, rows, today);
+  const { y, days } =
+    before.value && before.firstDay
+      ? joinYear({ year, today, anvilSince: before.firstDay, y: own, rows }, before.value)
+      : { y: own, days: shapeYearDays(year, rows, today) };
   const xpNow = new Map<string, number>((profile?.skills ?? []).map((s) => [s.key, s.xp]));
   const hours = periodHours(xpNow, days.skillGains, days.bossGains, rateTableFor(acct?.accountType));
   const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
@@ -79,9 +87,9 @@ export async function getYearStory(
     activities: topActivities(hours),
     bossHours: sum(hours.bosses),
     skillHours: sum(hours.skills),
-    ninetyNines: nines
+    ninetyNines: [...(before.value?.ninetyNines ?? []), ...nines
       .filter((n): n is { metric: string; noticedAt: string } => !!n.metric && !!n.noticedAt)
-      .map((n) => ({ skill: n.metric, day: n.noticedAt.slice(0, 10) }))
+      .map((n) => ({ skill: n.metric, day: n.noticedAt.slice(0, 10) }))]
       .sort((a, b) => a.day.localeCompare(b.day)),
     clanName,
   };
@@ -100,8 +108,11 @@ export function yearWithStory(accountId: number, rsn: string, year: string, clan
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   const value = (async () => {
-    const y = await getYearlyWrapped(accountId, rsn, year);
-    return { y, story: await getYearStory(accountId, rsn, year, y, clanName) };
+    const [own, before] = await Promise.all([getYearlyWrapped(accountId, rsn, year), earlierYear(accountId, rsn, year)]);
+    // The earlier months may still be on their way: the next look asks again.
+    if (!before.settled) cache.delete(key);
+    const story = await getYearStory(accountId, rsn, year, own, clanName, before);
+    return { y: story.input.y, story };
   })().catch((err) => {
     cache.delete(key);
     throw err;

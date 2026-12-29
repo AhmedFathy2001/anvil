@@ -1,8 +1,8 @@
 import type { MetadataRoute } from 'next';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, inArray, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, events as eventsTable, settings, weeklyCompetitions } from '@/db/schema';
+import { hosts, events as eventsTable, settings, weeklyCompetitions } from '@/db/schema';
 import { DEFAULT_LOCALE } from '@/app/guide/_i18n';
 import { allGuideHrefs } from '@/app/guide/_i18n/meta';
 import { BINGO_GENERATOR, FEATURE_PAGES } from '@/lib/answers';
@@ -79,11 +79,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // clan-scope: global -- the sitemap IS the list of every publicly readable clan.
   const listed = await db
-    .select({ id: clans.id, slug: clans.slug, kind: clans.kind })
-    .from(clans)
+    .select({ id: hosts.id, slug: hosts.slug, kind: hosts.kind })
+    .from(hosts)
     .leftJoin(settings, showcaseJoinOn())
     .where(listedClanWhere())
-    .orderBy(clans.slug);
+    .orderBy(hosts.slug);
 
   const clanUrls: MetadataRoute.Sitemap = listed.flatMap((c) => [
     { url: absoluteUrl(clanCanonicalPath(c)), lastModified: now, changeFrequency: 'daily' as const, priority: 0.8 },

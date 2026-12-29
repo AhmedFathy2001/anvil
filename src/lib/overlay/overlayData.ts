@@ -4,7 +4,7 @@ import { maskRaceTilesForTeams } from '@/lib/raceHideAheadDb';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, completions, eventOverlays, events, settings, tiles } from '@/db/schema';
+import { hosts, completions, eventOverlays, events, settings, tiles } from '@/db/schema';
 import { overlayShowsMark, streamPlanId } from '@/lib/creatorPlans';
 import { OVERLAY_HIDE_MARK_SETTING } from '@/lib/creatorPlansDb';
 import { streamsEvents } from '@/lib/creatorSpaces';
@@ -60,10 +60,10 @@ export async function overlayEventForKey(key: string): Promise<EventRow | null> 
   // clan-scope: global -- the key IS the scope: an unguessable per-event capability the host minted;
   // the event's clan is checked on the next line.
   const [row] = await db
-    .select({ event: events, clanStatus: clans.status, clanSlug: clans.slug, clanKind: clans.kind })
+    .select({ event: events, clanStatus: hosts.status, clanSlug: hosts.slug, clanKind: hosts.kind })
     .from(eventOverlays)
     .innerJoin(events, eq(events.id, eventOverlays.eventId))
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     .where(eq(eventOverlays.key, key))
     .limit(1);
   // Nor a friends host's (lib/friendEventRules): a private board has no stream to show it on.
@@ -209,7 +209,7 @@ export function overlayMark(clanId: number): Promise<boolean> {
 export async function readOverlayMark(clanId: number): Promise<boolean> {
   // clan-scope: this clan -- the overlay's own host, from the event the key opened.
   const [host, hide] = await Promise.all([
-    db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true, plan: true, streaming: true } }).then((row) => withPlanInForce(clanId, row)),
+    db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { kind: true, plan: true, streaming: true } }).then((row) => withPlanInForce(clanId, row)),
     db.query.settings.findFirst({ where: and(eq(settings.clanId, clanId), eq(settings.key, OVERLAY_HIDE_MARK_SETTING)) }),
   ]);
   // A goals board (lib/goalBoards) is free and made to be streamed: it always says where it lives.

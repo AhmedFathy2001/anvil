@@ -1,6 +1,6 @@
 // Which plan catalogue a row is billed from — the one place clan and creator billing meet.
 //
-// Two catalogues share `clans.plan` and one Gumroad webhook: the clan ladder (lib/plans) and the
+// Two catalogues share `hosts.plan` and one Gumroad webhook: the clan ladder (lib/plans) and the
 // creator one (lib/creatorCatalog). A row's `kind` picks its catalogue, and a stored plan id says
 // which catalogue it came from on its own (creator ids are `creator_…`). The webhook, the lapse sweep,
 // staff's plan editor and the billing portal ask this module instead of either catalogue directly, so
@@ -25,7 +25,7 @@ import {
 
 export type Catalog = 'clan' | 'creator';
 
-/** The catalogue a `clans.kind` is billed from. Anything but 'creator' is a clan (lib/creatorSpaces). */
+/** The catalogue a `hosts.kind` is billed from. Anything but 'creator' is a clan (lib/creatorSpaces). */
 export function catalogOfKind(kind: string | null | undefined): Catalog {
   return kind === 'creator' ? 'creator' : 'clan';
 }
@@ -53,7 +53,7 @@ export interface BillingTier {
   id: string;
   name: string;
   priceUsd: number | null;
-  /** Written to `clans.member_cap` with the plan. */
+  /** Written to `hosts.member_cap` with the plan. */
   memberCap: number | null;
   free: boolean;
 }

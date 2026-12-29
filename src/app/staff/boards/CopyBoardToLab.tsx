@@ -35,9 +35,9 @@ export default function CopyBoardToLab({ eventId, size = 'sm' }: { eventId: numb
         type="button"
         onClick={copy}
         disabled={busy}
-        className={`${size === 'md' ? 'px-3 py-1.5 text-sm' : 'px-2.5 py-1 text-xs'} whitespace-nowrap rounded-lg border border-gold/40 text-gold transition-colors hover:bg-gold/10 disabled:opacity-50`}
+        className={`${size === 'md' ? 'rounded-lg border border-gold/40 px-3 py-1.5 text-sm text-gold hover:bg-gold/10' : 'min-h-8 px-1 text-xs text-text-muted hover:text-gold'} whitespace-nowrap transition-colors disabled:opacity-50`}
       >
-        {busy ? 'Copying…' : '⚗ Copy to lab'}
+        {busy ? 'Copying…' : 'Copy to lab'}
       </button>
       {error && <span className="text-xs text-red-400">{error}</span>}
     </span>

@@ -178,7 +178,7 @@ test('mission controls: add, rules, announce now, expire now, reset', async () =
 });
 
 test('"Test in lab" keeps a mission as a mission only when asked', async () => {
-  const [clan] = await db.insert(s.clans).values({ slug: 'real', name: 'Real' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'real', name: 'Real' }).returning();
   const [ev] = await db.insert(s.events).values({ clanId: clan.id, name: 'Real', boardSize: 3 }).returning();
   const [source] = await db
     .insert(s.tiles)

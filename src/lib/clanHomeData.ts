@@ -5,7 +5,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, clans, events, memberDailyStats, teams, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
+import { clanRoster, hosts, events, memberDailyStats, teams, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { IN_GAME_WINDOW_MS } from '@/lib/clanHallMerge';
 import { lootOrder, raceNote, raceRows, stampMs, type LootIn, type RaceEntry, type RaceRow } from '@/lib/clanHomeRules';
 import { rankBestDrops } from '@/lib/bestDrops';
@@ -29,6 +29,7 @@ import { clanMixes, mainCheckedCharacter } from '@/lib/recruit';
 import { checkFit, cleanRequirements, cleanWelcomeTypes, requirementLine, type AccountMix, type Fit, type WelcomeType } from '@/lib/recruitRules';
 import { myProgress } from '@/lib/rankLaddersDb';
 import { signupWindowState } from '@/lib/signup';
+import { findHost } from '@/lib/hostRow';
 
 /** Members the plugin heard from in the last few minutes (the Clan Hall's "in game" rule), names A to Z. */
 export async function inGameNow(clanId: number, now = Date.now()): Promise<string[]> {
@@ -133,7 +134,7 @@ export interface TakingMembers {
 
 export async function takingMembers(clanId: number, playerId: number | null): Promise<TakingMembers> {
   // clan-scope: this clan -- its own row, by id.
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { welcomeTypes: true, requirements: true } });
+  const row = await findHost(eq(hosts.id, clanId));
   const welcomeTypes = cleanWelcomeTypes(row?.welcomeTypes);
   const req = cleanRequirements(row?.requirements);
   const [mixes, me] = await Promise.all([
@@ -337,7 +338,7 @@ async function namesHiddenOnWeekly(id: number): Promise<Set<string>> {
   return new Set(sets.flatMap((s) => [...s]));
 }
 
-/** The names a clan home card leaves out: banned owners' for everyone, and for a visitor the roster names not on Anvil too. */
+/** The names a clan home card leaves out: banned owners' for everyone, and for a visitor the ones left by an account deletion too. */
 function namesLeftOut(clanId: number, visitor: boolean): Promise<Set<string>> {
   return visitor ? hiddenNamesForViewer(clanId, false) : bannedRosterNames(clanId).catch(() => new Set<string>());
 }

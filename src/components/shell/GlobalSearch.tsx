@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { useHiscoresLookup } from '@/components/useHiscoresLookup';
 import type { SearchResponse, SearchResult } from '@/app/api/search/route';
 
 /** The rail's search button and the dialog are separate; this is how one opens the other. */
@@ -38,6 +39,8 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
   const [query, setQuery] = useState('');
   const [data, setData] = useState<SearchResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  /** What the answer on screen was asked for. */
+  const [answered, setAnswered] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -86,6 +89,7 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
       const body = res?.ok ? ((await res.json()) as SearchResponse) : null;
       if (live) {
         setData(body);
+        setAnswered(q);
         setLoading(false);
         setActive(0);
       }
@@ -96,7 +100,7 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
     };
   }, [query, open]);
 
-  const groups = useMemo((): Group[] => {
+  const anvil = useMemo((): Group[] => {
     const q = query.trim().toLowerCase();
     if (!q) {
       return [{ title: 'Your clans', rows: clans.map((c) => ({ id: `clan-${c.href}`, label: c.name, detail: '', places: [{ clan: '', href: c.href }] })) }].filter((g) => g.rows.length);
@@ -117,6 +121,19 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
       { title: 'Anvil', rows: pages },
     ].filter((g) => g.rows.length);
   }, [query, data, clans]);
+
+  // Nothing on Anvil matches: it may be a player's name, so ask the hiscores. Only then, since most of
+  // what is typed here ("webhook", "deaths") would pass for a name.
+  const typed = query.trim();
+  const outside = useHiscoresLookup(open && !loading && answered === typed && typed.length >= 2 && typed.length <= 12 && anvil.length === 0 ? typed : null);
+  const hit = outside.hit;
+  const groups = useMemo(
+    (): Group[] =>
+      hit
+        ? [{ title: 'Hiscores', rows: [{ id: `hs-${hit.rsn}`, label: hit.rsn, detail: 'Not on Anvil, found on the hiscores', places: [{ clan: '', href: `/p/${encodeURIComponent(hit.rsn)}` }] }] }]
+        : anvil,
+    [hit, anvil],
+  );
 
   const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
 
@@ -197,7 +214,7 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
             </div>
           ))}
           {query.trim() && !loading && rows.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-text-muted">Nothing matches. Try an event, a member&rsquo;s name, a boss, or a word like &ldquo;webhook&rdquo; or &ldquo;deaths&rdquo;.</p>
+            <p className="px-4 py-6 text-center text-sm text-text-muted">{outside.looking ? 'Checking the hiscores…' : <>Nothing matches. Try an event, a member&rsquo;s name, a boss, or a word like &ldquo;webhook&rdquo; or &ldquo;deaths&rdquo;.</>}</p>
           )}
           {!query.trim() && (
             <p className="px-4 pb-3 pt-2 text-xs text-text-dim">Events, competitions and members of your clans, guides, settings in every clan you help run, and your own.</p>

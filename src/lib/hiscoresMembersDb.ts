@@ -12,6 +12,7 @@ import {
   accounts,
   clanMemberships,
   clanRoster,
+  earlierYears,
   memberDailyStats,
   memberMilestones,
   settings,
@@ -58,27 +59,24 @@ export async function clansWithSwitchOff(key: string): Promise<Set<number>> {
 }
 
 /**
- * The live roster names of this clan that are not on Anvil, as name keys: hidden from anyone outside
- * the clan (lib/clanInsider hiddenNamesForViewer).
+ * The live roster names of this clan left behind by an account deletion (lib/erasedCharacters), as
+ * name keys: hidden from anyone outside the clan (lib/clanInsider hiddenNamesForViewer).
  */
-export async function unclaimedRosterNames(clanId: number): Promise<Set<string>> {
+export async function erasedRosterNames(clanId: number): Promise<Set<string>> {
   const rows = await db
     .select({ rsn: accounts.rsn })
     .from(clanMemberships)
     .innerJoin(accounts, eq(accounts.id, clanMemberships.accountId))
-    .where(and(eq(clanMemberships.clanId, clanId), isNull(clanMemberships.leftAt), isNull(accounts.claimedAt)));
+    .where(and(eq(clanMemberships.clanId, clanId), isNull(clanMemberships.leftAt), isNull(accounts.claimedAt), isNotNull(accounts.erasedAt)));
   return hiddenNameSet(rows.map((r) => r.rsn));
 }
-
-/** A condition on `accounts`: on Anvil (claimed by a signed-in person). For public lists of names. */
-export const onAnvilAccount = isNotNull(accounts.claimedAt);
 
 // ── The side panel ─────────────────────────────────────────────────────────────────────────────
 
 
 /**
- * What the members list's side panel shows for each name not on Anvil. For the clan's own members
- * only: the caller has already decided the viewer is inside the clan.
+ * What the members list's side panel shows for each name not on Anvil: what the hiscores say, to
+ * anyone who may read the list.
  */
 export async function notOnAnvilDetails(clanId: number, accountIds: number[]): Promise<Record<number, NotOnAnvilDetail>> {
   const ids = [...new Set(accountIds)];
@@ -87,7 +85,7 @@ export async function notOnAnvilDetails(clanId: number, accountIds: number[]): P
   const [acctRows, seats, snaps, firstDays, weekXp] = await Promise.all([
     // clan-scope: global -- the accounts behind this clan's own seats, by id.
     db
-      .select({ id: accounts.id, accountType: accounts.accountType, polledAt: accounts.statsPolledAt, activities: accounts.statsActivities, optOut: accounts.hiscoresOptOutAt, overallXp: accounts.statsOverallXp })
+      .select({ id: accounts.id, accountType: accounts.accountType, polledAt: accounts.statsPolledAt, activities: accounts.statsActivities, overallXp: accounts.statsOverallXp })
       .from(accounts)
       .where(inArray(accounts.id, ids)),
     db
@@ -143,23 +141,23 @@ export async function notOnAnvilDetails(clanId: number, accountIds: number[]): P
       xpWeek: weekBy.has(a.id) ? weekBy.get(a.id)! : firstBy.has(a.id) ? 0 : null,
       topBoss,
       clues: clues && clues > 0 ? clues : null,
-      optedOut: a.optOut != null,
       hasReading: a.overallXp != null || raw != null,
     };
   }
   return out;
 }
 
-// ── Left out, and dropping readings ────────────────────────────────────────────────────────────
+// ── Dropping readings ────────────────────────────────────────────────────────────
 
 /**
  * Drop everything we read from the hiscores for one account: its history, records, baselines,
  * milestones, the last snapshot and the account's own stat columns. Competition rows are the
- * competitions' records and stay; an active one stops counting them (`setHiscoresOptOut`).
+ * competitions' records and stay.
  */
 export async function dropReadings(accountId: number): Promise<void> {
   await db.transaction(async (tx) => {
     // clan-scope: global -- one account's own readings, by id.
+    await tx.delete(earlierYears).where(eq(earlierYears.accountId, accountId));
     await tx.delete(memberDailyStats).where(eq(memberDailyStats.accountId, accountId));
     await tx.delete(accountRecords).where(eq(accountRecords.accountId, accountId));
     await tx.delete(accountPeriodBaselines).where(eq(accountPeriodBaselines.accountId, accountId));
@@ -170,47 +168,6 @@ export async function dropReadings(accountId: number): Promise<void> {
       .set({ statsOverallXp: null, statsActivities: null, statsChangedAt: null, unseenPlayAt: null, statsMissStreak: 0, statsNextDueAt: null })
       .where(eq(accounts.id, accountId));
   });
-}
-
-/**
- * Leave a name not on Anvil out of hiscores reading, or read it again. Leaving out drops the readings
- * at once and takes them out of this clan's running Skill or Boss of the Week. Refuses an account on
- * Anvil (that person decides for themselves), and an account another clan also has on its live roster:
- * one clan's staff can't wipe what another clan relies on.
- */
-export async function setHiscoresOptOut(
-  accountId: number,
-  clanId: number,
-  leaveOut: boolean,
-): Promise<'ok' | 'claimed' | 'missing' | 'shared'> {
-  // clan-scope: global -- one account, by id; the route checked the caller's seat in a clan holding it.
-  const acct = await db.query.accounts.findFirst({ where: eq(accounts.id, accountId), columns: { id: true, claimedAt: true } });
-  if (!acct) return 'missing';
-  if (acct.claimedAt) return 'claimed';
-  // clan-scope: global -- this account's live seats in every clan, to see whether another clan holds it.
-  const seats = await db
-    .select({ id: clanMemberships.id, clanId: clanMemberships.clanId })
-    .from(clanMemberships)
-    .where(and(eq(clanMemberships.accountId, accountId), isNull(clanMemberships.leftAt)));
-  if (!seats.some((s) => s.clanId === clanId)) return 'missing';
-  if (seats.some((s) => s.clanId !== clanId)) return 'shared';
-  // clan-scope: global -- the same account, by id; only this clan holds it (checked above).
-  await db.update(accounts).set({ hiscoresOptOutAt: leaveOut ? new Date().toISOString() : null }).where(eq(accounts.id, accountId));
-  if (leaveOut) {
-    await dropReadings(accountId);
-    const seatIds = seats.map((s) => s.id);
-    // clan-scope: global -- narrowed by the next query to this clan's own seats' participant rows.
-    const live = db
-      .select({ id: weeklyCompetitions.id })
-      .from(weeklyCompetitions)
-      .where(inArray(weeklyCompetitions.status, ['active', 'upcoming']));
-    // clan-scope: this clan -- seatIds are this clan's seats only (checked above).
-    await db
-      .update(weeklyParticipants)
-      .set({ optedOut: true })
-      .where(and(inArray(weeklyParticipants.clanMemberId, seatIds), inArray(weeklyParticipants.competitionId, live)));
-  }
-  return 'ok';
 }
 
 // ── Retention ──────────────────────────────────────────────────────────────────────────────────
@@ -238,7 +195,7 @@ export async function runHiscoresRetention(opts: { dryRun?: boolean; now?: Date 
 
   // clan-scope: global -- retention is platform-wide, like the sweep that wrote these readings.
   const unclaimed = await db
-    .select({ id: accounts.id, polledAt: accounts.statsPolledAt, optOut: accounts.hiscoresOptOutAt })
+    .select({ id: accounts.id, polledAt: accounts.statsPolledAt, trackedAt: accounts.trackedAt, erasedAt: accounts.erasedAt })
     .from(accounts)
     .where(and(isNull(accounts.claimedAt), or(isNotNull(accounts.statsPolledAt), isNotNull(accounts.statsOverallXp))));
   if (unclaimed.length === 0) return result;
@@ -267,7 +224,9 @@ export async function runHiscoresRetention(opts: { dryRun?: boolean; now?: Date 
   const nowMs = now.getTime();
   const today = now.toISOString().slice(0, 10);
   for (const a of unclaimed) {
-    const read = readNow.has(a.id) && a.optOut == null;
+    // Somebody looked the name up: its days are kept whole, since they are what next year's Wrapped is made of (lib/trackedNames).
+    if (a.trackedAt != null && a.erasedAt == null) continue;
+    const read = readNow.has(a.id);
     if (readingsExpired({ claimed: false, readNow: read, polledAt: a.polledAt }, nowMs)) {
       result.expired++;
       if (!dryRun) await dropReadings(a.id);

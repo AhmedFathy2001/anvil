@@ -4,7 +4,7 @@ import { clientEvent } from '@/lib/clientRows';
 import { db } from '@/db';
 import { requireEventForPage } from '@/lib/eventScope';
 import { requireClan } from '@/lib/clanContext';
-import { events, tiles, teams, completions, eliminationCuts, clans } from '@/db/schema';
+import { events, tiles, teams, completions, eliminationCuts, hosts } from '@/db/schema';
 import { nestParts } from '@/lib/combo';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
@@ -101,7 +101,7 @@ export default async function EventOverviewPage({
   // The checklist's top row: the "Run an event" step. A friends event is a smaller job (one invite
   // link, no sign-ups or prizes) and keeps its own card in the layout.
   // clan-scope: this clan -- the event's own clan, for its kind.
-  const hostClan = await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { kind: true } });
+  const hostClan = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { kind: true } });
   const guide = isFriendsHost(hostClan) ? null : await runEventGuideFor(event);
   // Only before the start is there a Discord test to offer.
   const discordReady = stage === 'build' ? await hasBingoChannel(clan.id).catch(() => false) : false;

@@ -1,6 +1,6 @@
 // Clan tenure: how long a clan has paid for Anvil without a break, on the same ladder as a
 // Supporter's star (lib/supporterTiers TENURE_LADDER). Pure: the billing paths call these to move
-// clans.paid_since / paid_ended_at (drizzle/0254), readers to say what the clan has earned.
+// hosts.paid_since / paid_ended_at (drizzle/0254), readers to say what the clan has earned.
 //
 // Only paid membership counts: a clan comped by hand (a plan with no subscription) shows nothing,
 // and a refund or chargeback wipes the run. A lapse shorter than the grace (a failed card, a late

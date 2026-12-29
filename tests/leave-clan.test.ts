@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { tokenHash } from './helpers/tokenHash.ts';
 import { clanHeaders } from './helpers/clanHeader.ts';
 
@@ -70,10 +71,7 @@ before(async () => {
   ({ leaveClanAsPerson } = await import('../src/lib/leaveClan.ts'));
   A = await import('../src/lib/auth.ts');
 
-  const [clan] = await db
-    .insert(s.clans)
-    .values({ slug: 'afk', name: 'The AFK Spot', inGameName: 'AFK Spot' })
-    .returning();
+  const [clan] = await addHosts({ slug: 'afk', name: 'The AFK Spot', inGameName: 'AFK Spot' });
   clanId = clan.id;
 
   // Somebody added by hand, on two characters, who never joined the clan chat.

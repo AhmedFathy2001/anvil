@@ -280,8 +280,8 @@ test('reload after a push: worked out from that push even when it resent the sam
 test('clan setups: shared ones show for clanmates of the same clan only, never your own, never by a guest seat; a CA pick is kept', async () => {
   const store = await import('../src/lib/tripSetups.ts');
   const prefs = await import('../src/lib/tripRaidLevel.ts');
-  const c1 = (await pool.query(`INSERT INTO clans (name, slug, created_at) VALUES ('ClanOne', 'clan-one-ts', $1) RETURNING id`, [new Date().toISOString()])).rows[0].id as number;
-  const c2 = (await pool.query(`INSERT INTO clans (name, slug, created_at) VALUES ('ClanTwo', 'clan-two-ts', $1) RETURNING id`, [new Date().toISOString()])).rows[0].id as number;
+  const c1 = (await pool.query(`INSERT INTO hosts (name, slug, created_at) VALUES ('ClanOne', 'clan-one-ts', $1) RETURNING id`, [new Date().toISOString()])).rows[0].id as number;
+  const c2 = (await pool.query(`INSERT INTO hosts (name, slug, created_at) VALUES ('ClanTwo', 'clan-two-ts', $1) RETURNING id`, [new Date().toISOString()])).rows[0].id as number;
   const seat = (clanId: number, accountId: number, kind = 'member') => pool.query(`INSERT INTO clan_memberships (clan_id, account_id, kind) VALUES ($1, $2, $3)`, [clanId, accountId, kind]);
   const sharer = await user('ClanSharer');
   const mate = await user('ClanMate');

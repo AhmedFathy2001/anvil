@@ -11,13 +11,14 @@
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans } from '@/db/schema';
+import { clanAuditLog, hosts, clans } from '@/db/schema';
 import { daysUntil } from '@/lib/clanBilling';
 import { checkSubscriptionWithGumroad } from '@/lib/gumroad';
 import { freeTierFor, isFreePlanId } from '@/lib/billingCatalog';
 import { fallBackToOlderMembership } from '@/lib/extraMemberships';
 import { log } from '@/lib/logger';
 import { fundPaysPlan } from '@/lib/clanFundRules';
+import { findHost } from '@/lib/hostRow';
 
 export async function logBilling(clanId: number, eventType: string, detail: unknown, notes = 'gumroad webhook') {
   await db
@@ -41,7 +42,7 @@ export async function endMembership(clan: { id: number; kind: string; plan: stri
   // The clan fund pays for the plan in force (lib/clanFund): an old membership ending takes nothing
   // away. Only the fund's OWN plan, while it says it pays: every membership grant clears the flag
   // (MEMBERSHIP_OWNS_PLAN), so a membership's plan is never shielded here.
-  const funded = await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { plan: true, fundPlan: true, fundFunded: true } });
+  const funded = await findHost(eq(hosts.id, clan.id));
   if (funded && fundPaysPlan(funded)) {
     await logBilling(clan.id, 'billing_ended', { from: clan.plan, kept: 'clan fund', ...(reason ? { reason } : {}) }, notes);
     return;
@@ -51,7 +52,7 @@ export async function endMembership(clan: { id: number; kind: string; plan: stri
   if (await fallBackToOlderMembership(clan, notes)) return;
   const free = freeTierFor(clan.kind);
   await db
-    .update(clans)
+    .update(hosts)
     .set({
       plan: free.id,
       memberCap: free.memberCap,
@@ -65,7 +66,7 @@ export async function endMembership(clan: { id: number; kind: string; plan: stri
       // Clan tenure: the run waits out the grace (lib/clanTenure runOnPaid) before it's gone.
       paidEndedAt: new Date().toISOString(),
     })
-    .where(eq(clans.id, clan.id));
+    .where(eq(hosts.id, clan.id));
   await logBilling(clan.id, 'billing_ended', { from: clan.plan, to: free.id, ...(reason ? { reason } : {}) }, notes);
 }
 
@@ -86,17 +87,18 @@ export async function sweepLapsedBilling(now = Date.now()): Promise<LapseSweepRe
   // the period column holds two timestamp shapes (lib/dbTime) and only daysUntil reads both.
   const paying = await db
     .select({
-      id: clans.id,
-      slug: clans.slug,
-      kind: clans.kind,
-      plan: clans.plan,
-      status: clans.status,
-      subscriptionId: clans.gumroadSubscriptionId,
-      currentPeriodEnd: clans.currentPeriodEnd,
+      id: hosts.id,
+      slug: hosts.slug,
+      kind: hosts.kind,
+      plan: hosts.plan,
+      status: hosts.status,
+      subscriptionId: hosts.gumroadSubscriptionId,
+      currentPeriodEnd: hosts.currentPeriodEnd,
       fundFunded: clans.fundFunded,
       fundPlan: clans.fundPlan,
     })
-    .from(clans);
+    .from(hosts)
+    .leftJoin(clans, eq(clans.id, hosts.id));
 
   const due = paying.filter((c) => {
     // A plan the clan fund pays for (lib/clanFund) has its own daily check.

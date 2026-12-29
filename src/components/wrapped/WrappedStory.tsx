@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties,
 
 import type { Slide } from '@/lib/yearlyStoryRules';
 
+import { YEAR_CARD, YearCard } from './YearCard';
 import './wrappedStory.css';
 
 /**
@@ -237,7 +238,11 @@ function Big({ children, tail, accent, size = 'text-[clamp(4.5rem,24vw,7.5rem)]'
 
 function Img({ src, fallback, className, style }: { src: string; fallback?: string; className?: string; style?: CSSProperties }) {
   const [s, setS] = useState(src);
-  return <img src={s} alt="" className={className} style={style} onError={() => (fallback && s !== fallback ? setS(fallback) : undefined)} />;
+  // A file the wiki doesn't have comes back as a blank 1px picture, not an error. The ref catches one that
+  // finished loading before React was listening.
+  const swap = () => (fallback && s !== fallback ? setS(fallback) : undefined);
+  const check = (el: HTMLImageElement | null) => (el?.complete && el.naturalWidth <= 1 ? swap() : undefined);
+  return <img ref={check} src={s} alt="" className={className} style={style} onError={swap} onLoad={(e) => check(e.currentTarget)} />;
 }
 
 function SlideView({ slide: s, rsn, year, saveHref, onCopy }: { slide: Slide; rsn: string; year: string; saveHref: string; onCopy: () => void }) {
@@ -367,19 +372,22 @@ function SlideView({ slide: s, rsn, year, saveHref, onCopy }: { slide: Slide; rs
     case 'rarest':
       return (
         <div className="absolute inset-0 overflow-hidden">
-          <Scene src={s.scene} dim={0.18} />
+          <Scene src={s.scene} dim={0.38} />
           {s.popup && (
             <div className="wr-popin absolute left-4 right-4 top-14 z-[1] rounded border-2 border-[#1c1812] bg-[#3e3529] px-3 py-2 text-center" style={{ boxShadow: 'inset 0 0 0 1px #6a5a44' }}>
               <div className="text-[13px] font-semibold text-[#ff981f]">Collection log</div>
               <div className="text-xs text-white">{s.popup}</div>
             </div>
           )}
-          <div className="wr-beam absolute bottom-0 left-1/2 h-[55%] w-[3px] -translate-x-1/2 opacity-70" style={{ background: `linear-gradient(to top,${s.accent},transparent)` }} />
+          <div className="absolute inset-0" style={{ background: 'linear-gradient(to top,#0d0a09 22%,#0d0a0900 62%)' }} />
+          {/* The loot beam stands between the item and the words, never through them. */}
+          <div className="wr-beam absolute bottom-[40%] left-1/2 h-[18%] w-[3px] -translate-x-1/2 opacity-70" style={{ background: `linear-gradient(to top,${s.accent},transparent)` }} />
           {s.art && (
             <Img src={s.art.src} fallback={s.art.fallback} className="wr-px wr-hover absolute left-1/2 top-[24%] -ml-[72px] h-36 w-36 object-contain" />
           )}
           <div className="absolute bottom-16 left-0 right-0 flex flex-col gap-1.5 px-7 text-center">
-            <div className="display wr-slam text-[clamp(3.2rem,16vw,4.8rem)] font-bold leading-[0.9]">{s.big}</div>
+            {kicker}
+            <div className="display wr-slam pb-1.5 text-[clamp(3.2rem,16vw,4.8rem)] font-bold leading-none">{s.big}</div>
             {line}
             {sub}
           </div>
@@ -474,32 +482,23 @@ function SlideView({ slide: s, rsn, year, saveHref, onCopy }: { slide: Slide; rs
       return (
         <div className="absolute inset-0 flex flex-col gap-3 px-5 pb-6 pt-16">
           <div className="wr-r1 text-center text-base font-bold text-gold">{s.kicker}</div>
-          <div className="wr-slam relative flex flex-1 flex-col gap-1.5 overflow-hidden rounded-[20px] border-2 border-gold bg-[#120a0a] p-[18px]">
-            <Scene src={s.scene} dim={0.55} className="!animate-none" />
-            <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg,#120a0acc 0%,#120a0a33 35%,#120a0a66 60%,#120a0af2 88%)' }} />
-            {s.art && <img src={s.art.src} alt="" className="absolute -right-12 top-[30%] h-[46%] max-w-none object-contain" />}
-            <span className="relative text-xs font-semibold text-gold">Anvil Wrapped {year}</span>
-            <span className="display relative text-[34px] font-bold leading-none">{rsn}</span>
-            <span className="display relative text-[clamp(2.8rem,14vw,3.8rem)] font-bold leading-[0.9]" style={{ color: card.title.color }}>
-              {card.title.name}
-            </span>
-            <span className="relative text-[13px] text-white/80">{card.title.rule}</span>
-            <div className="relative mt-auto grid grid-cols-2 gap-2.5">
-              {card.stats.map((st) => (
-                <div key={st.label}>
-                  <div className="display text-[30px] font-bold leading-none">{st.value}</div>
-                  <div className="text-[11.5px] text-[#c9bca6]">{st.label}</div>
-                </div>
-              ))}
-            </div>
-            <div className="relative flex items-center gap-2 border-t border-white/15 pt-2">
-              {card.drop ? (
-                <>
-                  <img src={card.drop.icon} alt="" className="wr-px h-[22px] w-[22px] object-contain" />
-                  <span className="text-[12.5px]">{card.drop.name}, {card.drop.detail}</span>
-                </>
-              ) : null}
-              <span className="ml-auto text-[11px] text-text-muted">anvilosrs.com</span>
+          {/* The saved picture, live: same drawing (YearCard), sized to the frame. */}
+          <div className="flex min-h-0 flex-1 items-center justify-center">
+            <div
+              className="wr-slam w-full overflow-hidden rounded-[18px] border border-white/15 [container-type:inline-size]"
+              style={{ aspectRatio: `${YEAR_CARD.width} / ${YEAR_CARD.height}`, maxWidth: 'calc((100svh - 220px) * 0.8)' }}
+            >
+              <YearCard
+                d={{ name: rsn, year, title: card.title, proof: card.proof, stats: card.stats }}
+                u={(px) => `${(px / YEAR_CARD.width) * 100}cqw`}
+                serif="var(--font-fraunces)"
+                sans="var(--font-geist-sans)"
+                scene={<img src={s.scene} alt="" className="h-full w-full object-cover" style={{ filter: 'brightness(0.75)' }} />}
+                cast={card.cast.map((c) => (
+                  <Img key={c.src} src={c.src} fallback={c.fallback} className="h-full w-full object-contain" />
+                ))}
+                brand={<span className="display font-bold text-gold" style={{ fontSize: '3.2cqw' }}>Anvil</span>}
+              />
             </div>
           </div>
           <div className="wr-r3 relative z-[3] flex gap-2">

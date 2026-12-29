@@ -108,11 +108,10 @@ test('the hero only takes formats it draws whole, in its own order', () => {
 });
 
 test('a name leaves only for a character on Anvil whose owner is not banned', () => {
-  assert.equal(publicCreditName({ rsn: 'Zezima', claimed: true, erased: false, banned: false }), 'Zezima');
-  assert.equal(publicCreditName({ rsn: 'Zezima', claimed: false, erased: false, banned: false }), null);
-  assert.equal(publicCreditName({ rsn: 'Zezima', claimed: true, erased: true, banned: false }), null);
-  assert.equal(publicCreditName({ rsn: 'Zezima', claimed: true, erased: false, banned: true }), null);
-  assert.equal(publicCreditName({ rsn: null, claimed: true, erased: false, banned: false }), null);
+  assert.equal(publicCreditName({ rsn: 'Zezima', erased: false, banned: false }), 'Zezima');
+  assert.equal(publicCreditName({ rsn: 'Zezima', erased: true, banned: false }), null);
+  assert.equal(publicCreditName({ rsn: 'Zezima', erased: false, banned: true }), null);
+  assert.equal(publicCreditName({ rsn: null, erased: false, banned: false }), null);
 });
 
 test('cropping a grid keeps its top-left corner, re-laid on the smaller grid', () => {

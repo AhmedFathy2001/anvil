@@ -55,7 +55,7 @@ const DRIFTED = `
     from event_participants p
     join clan_roster r on r.id = p.clan_member_id
     join events e      on e.id = p.event_id
-    join clans c       on c.id = e.clan_id
+    join hosts c       on c.id = e.clan_id
    where p.account_id is distinct from r.account_id
    order by p.event_id, p.id
 `;

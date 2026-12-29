@@ -19,7 +19,7 @@ before(async () => {
   await resetDatabase(DB);
   L = await loadDb();
   const { db, schema: s } = L;
-  clanId = (await db.insert(s.clans).values({ slug: 'here', name: 'Here' }).returning())[0].id;
+  clanId = (await db.insert(s.hosts).values({ slug: 'here', name: 'Here' }).returning())[0].id;
   const person = async (name: string, v: Record<string, unknown> = {}) => (await db.insert(s.players).values({ displayName: name, ...v }).returning())[0].id;
   const seat = async (playerId: number, rsn: string, claimed: boolean, isPrimary = 0) => {
     const a = (await db.insert(s.accounts).values({ playerId, rsn, rsnNormalized: rsn.toLowerCase(), isPrimary, claimedAt: claimed ? new Date().toISOString() : null }).returning())[0].id;

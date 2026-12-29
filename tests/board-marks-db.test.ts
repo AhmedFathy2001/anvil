@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+import { addHosts } from './helpers/hosts.ts';
 import { callRoute } from './helpers/routeCall.ts';
 
 const DB = useTestDatabase('board-marks');
@@ -52,8 +53,8 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   route = await import('../src/app/api/events/[eventId]/tiles/[tileId]/marks/route.ts');
 
-  ids.clan = (await db.insert(s.clans).values({ slug: 'ember', name: 'Emberfall', inGameName: 'Ember' }).returning())[0].id;
-  ids.otherClan = (await db.insert(s.clans).values({ slug: 'frost', name: 'Frostfall', inGameName: 'Frost' }).returning())[0].id;
+  ids.clan = (await addHosts({ slug: 'ember', name: 'Emberfall', inGameName: 'Ember' }))[0].id;
+  ids.otherClan = (await addHosts({ slug: 'frost', name: 'Frostfall', inGameName: 'Frost' }))[0].id;
   ids.admin = await person('Admin', 1);
   ids.mod = await person('Mod', 2);
   ids.otherAdmin = await person('Other', 3);

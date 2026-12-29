@@ -78,7 +78,7 @@ export function useRacePick(eventId: number | undefined, teamId: number | null, 
   return { pickInfo, pickError, picking, pick };
 }
 
-export default function BranchingRaceBoard({ tiles, completions, teams, activeTeamId, onTileClick, onTileIntent, dropProgress, statProgress, expanded, matchedTileIds, claimedBy, raceLayout = 'full', raceFit = false, raceLens, raceList = true }: TileRaceBoardProps) {
+export default function BranchingRaceBoard({ tiles, completions, teams, activeTeamId, onTileClick, onTileIntent, dropProgress, statProgress, expanded, matchedTileIds, claimedBy, raceLayout = 'full', raceFit = false, raceLens, raceList = true, raceEnded = false }: TileRaceBoardProps) {
   // 'track': the event page's Race track card — strip, map, legend, tiles. Up next and the standings
   // are page sections there (components/board/RaceEventSections). 'full': everything in one card.
   const full = raceLayout !== 'track';
@@ -96,9 +96,13 @@ export default function BranchingRaceBoard({ tiles, completions, teams, activeTe
   }, [completions]);
   const routes = useMemo(() => {
     const m = new Map<number, TeamRoute>();
-    for (const t of teams) m.set(t.id, teamRoute(graph, doneBy.get(t.id) ?? [], t.id === viewer && pickInfo?.mode === 'choose' ? pickInfo.picks : null, raceRouteOpts(pickInfo?.mode)));
+    for (const t of teams) {
+      const r = teamRoute(graph, doneBy.get(t.id) ?? [], t.id === viewer && pickInfo?.mode === 'choose' ? pickInfo.picks : null, raceRouteOpts(pickInfo?.mode));
+      // Over: what they did is lit, and nothing is next.
+      m.set(t.id, raceEnded ? { ...r, open: [], pickFrom: [], state: new Map([...r.state].map(([id, st]) => [id, st === 'open' ? 'ahead' : st])) } : r);
+    }
     return m;
-  }, [teams, graph, doneBy, viewer, pickInfo]);
+  }, [teams, graph, doneBy, viewer, pickInfo, raceEnded]);
   const standings = useMemo(() => rankRaceTeams(graph, teams, completions), [graph, teams, completions]);
   const variant = raceFieldSize(teams.length);
   const teamById = new Map(teams.map((t) => [t.id, t]));
@@ -166,7 +170,7 @@ export default function BranchingRaceBoard({ tiles, completions, teams, activeTe
         youNotStarted={!!route && route.path.length === 0}
         fit={raceFit}
       />
-      <RouteMapLegend withTeam={!!shown} />
+      <RouteMapLegend withTeam={!!shown} ended={raceEnded} />
 
       {full && variant === 'medium' && <FrontAndAround standings={standings} teamById={teamById} viewer={viewer} steps={steps} />}
       {full && variant === 'huge' && eventId != null && (
@@ -182,14 +186,14 @@ export default function BranchingRaceBoard({ tiles, completions, teams, activeTe
       )}
 
       {full ? (
-        <RaceTileList graph={graph} route={route} tileById={tileById} onTileClick={onTileClick} teamName={viewerTeam?.name} />
+        <RaceTileList graph={graph} route={route} tileById={tileById} onTileClick={onTileClick} teamName={viewerTeam?.name} ended={raceEnded} />
       ) : raceList && (
         <details className="group">
           <summary className="cursor-pointer list-none text-xs text-text-muted hover:text-foreground flex items-center gap-1.5">
             <span className="transition-transform group-open:rotate-90">▸</span> Every tile, step by step
           </summary>
           <div className="mt-3">
-            <RaceTileList graph={graph} route={route} tileById={tileById} onTileClick={onTileClick} teamName={viewerTeam?.name} />
+            <RaceTileList graph={graph} route={route} tileById={tileById} onTileClick={onTileClick} teamName={viewerTeam?.name} ended={raceEnded} />
           </div>
         </details>
       )}
@@ -376,8 +380,8 @@ function FrontAndAround({ standings, teamById, viewer, steps }: { standings: Rac
 type ListFilter = 'all' | 'next' | 'done' | 'locked';
 
 /** Every tile on the route in step order, with its state, step and road; open-next tiles first. */
-export function RaceTileList({ graph, route, tileById, onTileClick, teamName }: {
-  graph: RaceGraph; route: TeamRoute | null; tileById: Map<number, { id: number; label: string; icon?: string | null }>;
+export function RaceTileList({ graph, route, tileById, onTileClick, teamName, ended = false }: {
+  ended?: boolean; graph: RaceGraph; route: TeamRoute | null; tileById: Map<number, { id: number; label: string; icon?: string | null }>;
   onTileClick?: (id: number) => void; teamName?: string;
 }) {
   const [filter, setFilter] = useState<ListFilter>('all');
@@ -402,9 +406,9 @@ export function RaceTileList({ graph, route, tileById, onTileClick, teamName }: 
               ariaLabel="Show tiles"
               options={[
                 { value: 'all', label: 'All' },
-                { value: 'next', label: teamName ? `Next for ${teamName}` : 'Next for us' },
+                ...(ended ? [] : [{ value: 'next', label: teamName ? `Next for ${teamName}` : 'Next for us' }]),
                 { value: 'done', label: 'Done' },
-                { value: 'locked', label: 'Locked' },
+                { value: 'locked', label: ended ? 'Not done' : 'Locked' },
               ]}
             />
           </div>
@@ -431,7 +435,7 @@ export function RaceTileList({ graph, route, tileById, onTileClick, teamName }: 
                   <span className={cn('block text-sm truncate', st === 'open' || st === 'done' ? 'text-foreground' : 'text-text-muted')}>{t?.label ?? `Tile ${n.id}`}</span>
                   <span className="block text-[11px] text-text-muted">{stepLine(graph, n.id)}, road {roadOf(graph, n.id)}</span>
                 </span>
-                {view && <TileStateChip view={view} />}
+                {view && !(ended && st !== 'done') && <TileStateChip view={view} />}
               </button>
             </li>
           );

@@ -73,9 +73,9 @@ before(async () => {
   P = await import('../src/lib/spacePage/store.ts');
   viewer = await person('Viewer');
   staffer = await person('Staffer');
-  const [c] = await db.insert(s.clans).values({ slug: 'streamer', name: 'Streamer', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'streamer', name: 'Streamer', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
   space = { id: c.id, slug: c.slug };
-  const [o] = await db.insert(s.clans).values({ slug: 'other', name: 'Other', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
+  const [o] = await db.insert(s.hosts).values({ slug: 'other', name: 'Other', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
   other = { id: o.id, slug: o.slug };
   const [e] = await db
     .insert(s.events)

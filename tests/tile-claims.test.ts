@@ -30,7 +30,7 @@ before(async () => {
   await resetDatabase(DB);
   ({ db, pool, schema: s } = await loadDb());
   C = await import('../src/lib/tileClaims.ts');
-  const [clan] = await db.insert(s.clans).values({ slug: 'c', name: 'C' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'c', name: 'C' }).returning();
   const [ev] = await db
     .insert(s.events)
     .values({ clanId: clan.id, name: 'Bingo', boardSize: 5, tilesRevealed: 1, startDate: new Date(Date.now() - 864e5).toISOString() })
@@ -169,7 +169,7 @@ test('the plugin board carries claims for the caller’s own team only, never on
 });
 
 test('an enrolled plugin character can plan on a revealed upcoming board, while its public preview stays read-only', async () => {
-  const [clan] = await db.select().from(s.clans).where(eq(s.clans.slug, 'c')).limit(1);
+  const [clan] = await db.select().from(s.hosts).where(eq(s.hosts.slug, 'c')).limit(1);
   const [person] = await db.insert(s.players).values({ displayName: 'Planner' }).returning();
   const [user] = await db.insert(s.users).values({
     playerId: person.id,

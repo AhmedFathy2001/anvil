@@ -3222,7 +3222,6 @@ const de: PartialGuideDict = {
       title: 'Streaming einschalten',
       body: [
         'Geh zu Admin → **Settings** → **Profile** und schalte **Streaming** ein.',
-        'Nur ein öffentlicher Clan kann streamen. Zuschauer müssen deine Event-Seite öffnen können, und ein privater Clan versteckt sie. Ein Clan mit eingeschaltetem Streaming kann nicht privat werden, bis du es ausschaltest.',
         'Ist es an, verbinde direkt darunter deinen Twitch-, YouTube- oder Kick-Kanal.',
       ],
     },
@@ -3384,7 +3383,7 @@ const de: PartialGuideDict = {
         },
       ],
       outro:
-        '**Who can see this clan** ist **Anyone** (ein Board-Link funktioniert für jeden, dem du ihn schickst) oder **Members only** (alle anderen sehen die Karte des Clans und eine Einladung, sich zu bewerben). **List in the Clan Hall** setzt den Clan auf die öffentliche Clanliste. Ausschalten macht den Clan nicht privat.',
+        '**List in the Clan Hall** setzt den Clan auf die öffentliche Clanliste. Ausschalten macht den Clan nicht privat.',
       note: {
         tag: 'Nichts davon betrifft eure Mitglieder',
         body: 'Die Synchronisierung der Mitgliederliste gibt Mitgliedern ihren Sitz, egal was hier steht. Auch euer eigenes Team wird nie als Gast behandelt: Der Charakter eines Teammitglieds bekommt ohne Anfrage einen Mitglieds-Sitz.',
@@ -4299,7 +4298,7 @@ const de: PartialGuideDict = {
         },
         {
           term: 'Die Mitgliederseite eines Clans',
-          body: '`/c/<clan>/members/<name>`: derselbe Charakter so, wie ein Clan ihn sieht, erreichbar über die Liste **Members** dieses Clans. Ein privater Clan zeigt seine Mitglieder nur den eigenen Leuten.',
+          body: '`/c/<clan>/members/<name>`: derselbe Charakter so, wie ein Clan ihn sieht, erreichbar über die Liste **Members** dieses Clans.',
         },
       ],
     },
@@ -4603,7 +4602,7 @@ const de: PartialGuideDict = {
       title: 'Für Spieler',
       body: [
         'Du meldest dich nicht an. Wenn du beim Start auf der Clanliste stehst, bist du dabei. Finde ihn auf der Seite **Events** deines Clans, im Reiter **Clan** des Seitenpanels des Plugins mit deinem aktuellen Stand, und auf Discord, wenn er beginnt und endet.',
-        'Jeder Wettbewerb hat eine eigene Seite mit der Live-Rangliste und dem Verlauf des Rennens Tag für Tag. Ein privater Clan zeigt ihn nur den eigenen Mitgliedern.',
+        'Jeder Wettbewerb hat eine eigene Seite mit der Live-Rangliste und dem Verlauf des Rennens Tag für Tag.',
         'Wenn du mit dem Plugin spielst, bleibt deine Zahl live. Ohne das Plugin zählst du trotzdem, nur im Tempo der Hiscores.',
       ],
     },

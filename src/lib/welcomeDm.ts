@@ -9,10 +9,10 @@
 // throwaway clan there should not get a welcome from Ahmed. On a preview deploy only platform staff
 // and the owner are DM'd or joined, so the flow can still be tried end to end.
 
-import { and, desc, eq, isNull, ne, notInArray } from 'drizzle-orm';
+import { and, desc, eq, isNull, notInArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanStaff, clans, users } from '@/db/schema';
+import { clanStaff, hosts, users } from '@/db/schema';
 import { ANVIL_GUILD_KEY } from '@/lib/anvilDiscord';
 import { isRealDiscordId } from '@/lib/anvilDiscordRoles';
 import { discordRest, sharedBotToken } from '@/lib/discord-roles';
@@ -131,11 +131,11 @@ export async function joinAnvilDiscord(userId: number, accessToken: string): Pro
  */
 export async function welcomeContextFor(userId: number): Promise<WelcomeFor | null> {
   const [owned] = await db
-    .select({ name: clans.name })
+    .select({ name: hosts.name })
     .from(clanStaff)
-    .innerJoin(clans, eq(clans.id, clanStaff.clanId))
-    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), notInArray(clans.kind, ['friends', 'goals'])))
-    .orderBy(desc(clans.id))
+    .innerJoin(hosts, eq(hosts.id, clanStaff.clanId))
+    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), notInArray(hosts.kind, ['friends', 'goals'])))
+    .orderBy(desc(hosts.id))
     .limit(1);
   if (owned) return { kind: 'clan', clanName: owned.name };
   const s = await supporterForUser(userId);

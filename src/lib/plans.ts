@@ -3,7 +3,7 @@
 // FREEMIUM CHANGES WHAT A PLAN IS. Under the hosted-container model a plan decided whether a clan
 // EXISTED: no payment, no container, no site. Here every clan exists from the moment it is created,
 // on `free`, and a paid tier raises limits. So this file answers "how much may this clan do", never
-// "may this clan be here at all" — that is `clans.status`, and only abuse or a refund touches it.
+// "may this clan be here at all" — that is `hosts.status`, and only abuse or a refund touches it.
 //
 // The stored value IS the customer-facing name. The control plane kept internal ids
 // (starter/standard/pro) separate from the brand (Bronze/Silver/Gold) so provisioning code would not
@@ -211,7 +211,7 @@ export const PLANS: Record<PlanId, Plan> = {
 // host": `host-multi-clan` is the gate on being the HOST of a co-hosted event; a co-host joins for free.
 //
 // CLANS ONLY. A creator space has its own catalogue, tiers and capabilities (lib/creatorCatalog) and
-// never reads these; lib/billingCatalog picks the catalogue by `clans.kind`.
+// never reads these; lib/billingCatalog picks the catalogue by `hosts.kind`.
 export const CAPABILITIES = [
   'discord-notifications',
   'concurrent-events',

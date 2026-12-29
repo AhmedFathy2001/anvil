@@ -295,6 +295,21 @@ export class ViewHub {
     return n;
   }
 
+  /**
+   * A poll of these people's clan moved (lib/clanPollsDb pollMoved): {"t":"poll"} to their open website
+   * tabs, and to their plugins the "the board moved" they already know, on no board: an open panel asks
+   * for its view again, one that isn't on screen does nothing. A Reel socket hears neither.
+   */
+  tellPoll(people: number[]): number {
+    let n = 0;
+    for (const u of people)
+      for (const c of this.people.get(u) ?? []) {
+        if (c.scope.reel) continue;
+        if (c.scope.web ? c.scope.notice : c.scope.me) (c.send(c.scope.web ? POLL : MOVED), n++);
+      }
+    return n;
+  }
+
   dispatch(change: PushChange): void {
     // Overlays first: a board nobody has the plugin open on can still be on stream.
     this.nudge(change.e);
@@ -599,6 +614,20 @@ export function parseRows(payload: string): RowsNotice | null {
 const ME = JSON.stringify({ t: 'me' });
 
 const NOTICE = '{"t":"notice"}';
+const POLL = '{"t":"poll"}';
+const MOVED = '{"t":"moved","eventId":0,"teamId":0}';
+
+/** {"k":"poll","p":[user ids]} from lib/clanPollsDb pollMoved, or null. */
+export function parsePollPeople(payload: string): number[] | null {
+  if (!payload.startsWith('{"k":"poll"')) return null;
+  try {
+    const p = JSON.parse(payload);
+    const ids = Array.isArray(p?.p) ? p.p.filter((n: unknown): n is number => Number.isInteger(n)) : [];
+    return ids.length ? ids : null;
+  } catch {
+    return null;
+  }
+}
 
 /** {"k":"notice","p":[userId]} from migration 0331's user_notices trigger, or null. */
 export function parseNoticePeople(payload: string): number[] | null {

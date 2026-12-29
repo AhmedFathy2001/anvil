@@ -116,12 +116,11 @@ export function heroModes(picked: ReadonlyMap<EventMode, unknown>): EventMode[] 
 }
 
 /**
- * The name a completion may carry on the landing: the character's, only when it is ON Anvil
- * (claimed), not erased and its owner is not banned. A roster name read off the hiscores is the
- * clan's to see, never a stranger's (lib/clanInsider hiddenNamesForViewer), so it shows no name.
+ * The name a completion may carry on the landing: the character's, unless it was left behind by an
+ * account deletion or its owner is banned (lib/clanInsider hiddenNamesForViewer).
  */
-export function publicCreditName(row: { rsn: string | null; claimed: boolean; erased: boolean; banned: boolean }): string | null {
-  if (!row.rsn || !row.claimed || row.erased || row.banned) return null;
+export function publicCreditName(row: { rsn: string | null; erased: boolean; banned: boolean }): string | null {
+  if (!row.rsn || row.erased || row.banned) return null;
   return row.rsn;
 }
 

@@ -44,7 +44,7 @@ after(async () => {
 });
 
 async function planOfRow(id: number): Promise<string | undefined> {
-  return (await db.query.clans.findFirst({ where: eq(s.clans.id, id), columns: { plan: true } }))?.plan;
+  return (await db.query.hosts.findFirst({ where: eq(s.hosts.id, id), columns: { plan: true } }))?.plan;
 }
 
 test('0203 backfill: every creator space keeps its tier, in creator terms; clans are untouched', async () => {
@@ -71,13 +71,13 @@ test('0203 backfill: every creator space keeps its tier, in creator terms; clans
 
 test('the database refuses a creator space on a clan tier, and a clan on a creator tier', async () => {
   const violates = (err: unknown) => (err as { cause?: { code?: string } }).cause?.code === '23514';
-  await assert.rejects(() => db.update(s.clans).set({ plan: 'gold' }).where(eq(s.clans.id, seeded['cr-free'])), violates);
-  await assert.rejects(() => db.update(s.clans).set({ plan: 'creator_gold' }).where(eq(s.clans.id, seeded['clan-free'])), violates);
+  await assert.rejects(() => db.update(s.hosts).set({ plan: 'gold' }).where(eq(s.hosts.id, seeded['cr-free'])), violates);
+  await assert.rejects(() => db.update(s.hosts).set({ plan: 'creator_gold' }).where(eq(s.hosts.id, seeded['clan-free'])), violates);
   // A creator row must be given a creator id: the column default is a clan tier.
-  await assert.rejects(() => db.insert(s.clans).values({ slug: 'cr-default', name: 'x', kind: 'creator' }), violates);
-  await db.update(s.clans).set({ plan: 'creator_silver' }).where(eq(s.clans.id, seeded['cr-free']));
+  await assert.rejects(() => db.insert(s.hosts).values({ slug: 'cr-default', name: 'x', kind: 'creator' }), violates);
+  await db.update(s.hosts).set({ plan: 'creator_silver' }).where(eq(s.hosts.id, seeded['cr-free']));
   assert.equal(await planOfRow(seeded['cr-free']), 'creator_silver');
-  await db.update(s.clans).set({ plan: 'creator_free' }).where(eq(s.clans.id, seeded['cr-free']));
+  await db.update(s.hosts).set({ plan: 'creator_free' }).where(eq(s.hosts.id, seeded['cr-free']));
 });
 
 // ── /portal: everything one person pays for ───────────────────────────────────────────────────
@@ -92,13 +92,13 @@ async function user(name: string): Promise<number> {
 test('portal: clans and creator spaces in their own catalogues, plus the Supporter membership', async () => {
   const { billingPortalForUser } = await import('../src/lib/billingPortal.ts');
   const owner = await user('Billing Owner');
-  const [clan] = await db.insert(s.clans).values({ slug: 'billing-clan', name: 'Billing Clan', plan: 'silver', gumroadSubscriptionId: 'sub-clan' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'billing-clan', name: 'Billing Clan', plan: 'silver', gumroadSubscriptionId: 'sub-clan' }).returning();
   const [space] = await db
-    .insert(s.clans)
+    .insert(s.hosts)
     .values({ slug: 'billing-space', name: 'Billing Space', kind: 'creator', plan: 'creator_bronze', gumroadSubscriptionId: 'sub-space' })
     .returning();
   // Staff of another clan, not its owner: not theirs to pay for.
-  const [notMine] = await db.insert(s.clans).values({ slug: 'billing-mod', name: 'Mod Clan', plan: 'gold' }).returning();
+  const [notMine] = await db.insert(s.hosts).values({ slug: 'billing-mod', name: 'Mod Clan', plan: 'gold' }).returning();
   await db.insert(s.clanStaff).values([
     { clanId: clan.id, userId: owner, role: 'owner' },
     { clanId: space.id, userId: owner, role: 'owner' },

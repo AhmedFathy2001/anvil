@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanAuditLog, clans } from '@/db/schema';
+import { clanAuditLog, hosts } from '@/db/schema';
 import { verifyAdmin, verifyUser } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
@@ -23,8 +23,8 @@ export const dynamic = 'force-dynamic';
 
 async function load(clanId: number, recompute: boolean) {
   // clan-scope: this clan's own row (requireClan).
-  const row = await db.query.clans.findFirst({
-    where: eq(clans.id, clanId),
+  const row = await db.query.hosts.findFirst({
+    where: eq(hosts.id, clanId),
     columns: { accentColor: true, artPalette: true, logoUrl: true, bannerUrl: true },
   });
   if (!row) return null;
@@ -34,7 +34,7 @@ async function load(clanId: number, recompute: boolean) {
     const colors = row.logoUrl || row.bannerUrl ? await paletteFromArt(row.logoUrl, row.bannerUrl) : [];
     stored = { from, colors };
     // clan-scope: this clan's own row.
-    await db.update(clans).set({ artPalette: stored }).where(eq(clans.id, clanId));
+    await db.update(hosts).set({ artPalette: stored }).where(eq(hosts.id, clanId));
   }
   return {
     accent: normalizeHex(row.accentColor),
@@ -64,7 +64,7 @@ export async function PATCH(request: Request) {
   if (raw !== null && !accent) return NextResponse.json({ error: 'That is not a colour like #a78bfa.' }, { status: 400 });
 
   // clan-scope: this clan's own row.
-  await db.update(clans).set({ accentColor: accent }).where(eq(clans.id, clan.id));
+  await db.update(hosts).set({ accentColor: accent }).where(eq(hosts.id, clan.id));
   const actor = await verifyUser();
   // clan-scope: this clan.
   await db

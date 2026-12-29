@@ -101,7 +101,7 @@ export const BOSSES: BossOption[] = [
   { key: "commanderZilyana", label: "Commander Zilyana", aliases: ["sara", "saradomin", "zily", "gwd"] },
   { key: "corporealBeast", label: "Corporeal Beast", aliases: ["corp"] },
   { key: "corruptedGauntlet", label: "Corrupted Gauntlet", aliases: ["cg"] },
-  { key: "chambersOfXericChallengeMode", label: "CoX: CM", aliases: ["chambers of xeric challenge mode", "cox cm", "raids"] },
+  { key: "chambersOfXericChallengeMode", label: "Chambers of Xeric Challenge Mode", aliases: ["chambers of xeric challenge mode", "cox cm", "raids"] },
   { key: "crazyArchaeologist", label: "Crazy Archaeologist" },
   { key: "dagannothPrime", label: "Dagannoth Prime", aliases: ["dks"] },
   { key: "dagannothRex", label: "Dagannoth Rex", aliases: ["dks"] },
@@ -148,8 +148,8 @@ export const BOSSES: BossOption[] = [
   { key: "whisperer", label: "The Whisperer", aliases: ["dt2", "whisp"] },
   { key: "theatreOfBlood", label: "Theatre of Blood", aliases: ["tob", "raids"] },
   { key: "thermonuclearSmokeDevil", label: "Thermy", aliases: ["thermonuclear smoke devil"] },
-  { key: "tombsOfAmascutExpertMode", label: "ToA: Expert", aliases: ["tombs of amascut expert mode", "toa expert", "raids"] },
-  { key: "theatreOfBloodHardMode", label: "ToB: HM", aliases: ["theatre of blood hard mode", "tob hm", "hmt", "raids"] },
+  { key: "tombsOfAmascutExpertMode", label: "Tombs of Amascut: Expert Mode", aliases: ["tombs of amascut expert mode", "toa expert", "raids"] },
+  { key: "theatreOfBloodHardMode", label: "Theatre of Blood: Hard Mode", aliases: ["theatre of blood hard mode", "tob hm", "hmt", "raids"] },
   { key: "tombsOfAmascut", label: "Tombs of Amascut", aliases: ["toa", "raids"] },
   { key: "tzKalZuk", label: "TzKal-Zuk", aliases: ["inferno", "zuk", "infernal cape"] },
   { key: "tzTokJad", label: "TzTok-Jad", aliases: ["fight caves", "jad", "fire cape"] },
@@ -447,7 +447,7 @@ export function weeklyKindLabel(type: string): string {
  * "Phosani's Nightmare", `ehb` → "EHB".
  *
  * <p>The keys are hiscores keys, and no amount of client-side de-camel-casing recovers an
- * apostrophe or a name like "CoX: CM" — so anything that shows a metric to somebody (including the
+ * apostrophe or a name like "Theatre of Blood: Hard Mode" — so anything that shows a metric to somebody (including the
  * plugin, over the API) has to take the label from here rather than prettify the key itself. Three
  * copies of this function had already grown in lib/; the API routes couldn't see any of them, which
  * is why the in-game banner read "PhosanisNightmare".
@@ -462,6 +462,16 @@ export function weeklyKindLabel(type: string): string {
 export function metricKeys(metric: string): string[] {
   return metric.split(',').map((s) => s.trim()).filter(Boolean);
 }
+
+/**
+ * What the harder raids were called in the boss list until 2026-12: saved tiles, spreadsheets and rushes
+ * still carry these, so anything that reads a boss by its name takes them too (lib/killSource, lib/csvTiles).
+ */
+export const OLD_BOSS_LABELS: Record<string, string> = {
+  'CoX: CM': 'chambersOfXericChallengeMode',
+  'ToB: HM': 'theatreOfBloodHardMode',
+  'ToA: Expert': 'tombsOfAmascutExpertMode',
+};
 
 /** The raids as one competition across every mode. Picked as a whole; any key list reads as the sum. */
 export const RAIDS_ANY_MODE: { key: string; label: string; keywords: string[] }[] = [
@@ -501,7 +511,7 @@ export function weeklyMetricParts(type: string, metric: string): string[] {
   );
 }
 
-/** "Theatre of Blood (any mode)", "Vorkath", or "ToB: HM + ToA: Expert" for a hand-made set. */
+/** "Theatre of Blood (any mode)", "Vorkath", or "Theatre of Blood: Hard Mode + Vorkath" for a hand-made set. */
 export function bossMetricLabel(metric: string): string {
   return weeklyMetricParts('boss', metric).join(' + ');
 }

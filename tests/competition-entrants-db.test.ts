@@ -75,7 +75,7 @@ before(async () => {
   ({ enrollAllPlayers, getEffectiveParticipants } = await import('../src/lib/weekly.ts'));
 
   for (const slug of ['host', 'guest', 'third', 'fourth', 'spammer']) {
-    const [c] = await db.insert(s.clans).values({ slug, name: `${slug[0].toUpperCase()}${slug.slice(1)} Clan` }).returning({ id: s.clans.id });
+    const [c] = await db.insert(s.hosts).values({ slug, name: `${slug[0].toUpperCase()}${slug.slice(1)} Clan` }).returning({ id: s.hosts.id });
     clan[slug] = c.id;
     const [u] = await db.insert(s.users).values({ displayName: `${slug} admin` }).returning({ id: s.users.id });
     admin[slug] = u.id;
@@ -271,11 +271,11 @@ test('a clan-vs-clan board is readable only when every racing clan lets the view
   await T.respondToCompetitionInvite(inv.id, admin.third, 'accept');
   assert.equal(await T.competitionReadableBy(c, { playerId: null, userId: null }), true, 'both public');
 
-  await db.update(s.clans).set({ visibility: 'members' }).where(eq(s.clans.id, clan.host));
+  await db.update(s.hosts).set({ visibility: 'members' }).where(eq(s.hosts.id, clan.host));
   assert.equal(await T.competitionReadableBy(c, { playerId: null, userId: null }), false, 'stranger: host private');
   assert.equal(await T.competitionReadableBy(c, { playerId: player.Tia, userId: null }), false, 'partner member: host private');
   assert.equal(await T.competitionReadableBy(c, { playerId: player.Hana, userId: null }), true, 'host member; partner public');
-  await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clan.host));
+  await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, clan.host));
 });
 
 test('blocking: a blocked clan\'s invite reaches nobody; unblock restores; owner/admin only', async () => {
@@ -373,7 +373,7 @@ test("events list: a foreign clan-vs-clan card hides its leader unless the viewe
     .update(s.weeklyParticipants)
     .set({ baselineValue: 0, currentValue: 999, gainAt: '2026-11-03T00:00:00Z' })
     .where(and(eq(s.weeklyParticipants.competitionId, c.id), eq(s.weeklyParticipants.rsnNormalized, 'fay')));
-  await db.update(s.clans).set({ visibility: 'members' }).where(eq(s.clans.id, clan.fourth));
+  await db.update(s.hosts).set({ visibility: 'members' }).where(eq(s.hosts.id, clan.fourth));
   try {
     const card = async (viewer: { playerId: number | null; userId: number | null } | null) =>
       (await loadWeeklyCards(clan.third, { viewer })).find((w) => w.id === c.id)!;
@@ -388,19 +388,19 @@ test("events list: a foreign clan-vs-clan card hides its leader unless the viewe
 
     // The HOST's own card follows the same rule: with the partner private, a host-only viewer can't
     // read the board, so the host's events list hides its leader too.
-    await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clan.fourth));
-    await db.update(s.clans).set({ visibility: 'members' }).where(eq(s.clans.id, clan.third));
+    await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, clan.fourth));
+    await db.update(s.hosts).set({ visibility: 'members' }).where(eq(s.hosts.id, clan.third));
     const hostCard = async (viewer: { playerId: number | null; userId: number | null } | null) =>
       (await loadWeeklyCards(clan.fourth, { viewer })).find((w) => w.id === c.id)!;
     assert.equal((await hostCard(null)).top, null, 'host list, stranger: partner private');
     assert.equal((await hostCard({ playerId: player.Fay, userId: null })).top, null, 'host member who cannot see the partner');
-    assert.equal((await hostCard({ playerId: player.Tia, userId: null })).top?.rsn, 'Clan member 1', 'a partner member sees both clans, but Fay is not on Anvil yet: her name is her own clan’s (as on the competition page)');
+    assert.equal((await hostCard({ playerId: player.Tia, userId: null })).top?.rsn, 'Fay', 'a partner member sees both clans; Fay is not on Anvil yet, and the hiscores are public');
     assert.equal((await hostCard({ playerId: player.Tia, userId: null })).top?.value, 999, 'the lead itself is shown');
-    await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clan.third));
-    assert.equal((await hostCard(null)).top?.rsn, 'Clan member 1', 'both public: shown, with the name masked for a stranger');
+    await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, clan.third));
+    assert.equal((await hostCard(null)).top?.rsn, 'Fay', 'both public: shown to a stranger, by name');
   } finally {
-    await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clan.fourth));
-    await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clan.third));
+    await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, clan.fourth));
+    await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, clan.third));
   }
 });
 
@@ -425,24 +425,24 @@ test('plugin weekly-leaderboard: a clan-vs-clan board at a public partner’s ad
   };
   try {
     assert.ok((await ask()).entries.some((e) => e.rsn === 'Hana'), 'both public: anyone reads it');
-    await db.update(s.clans).set({ visibility: 'members' }).where(eq(s.clans.id, clan.host));
+    await db.update(s.hosts).set({ visibility: 'members' }).where(eq(s.hosts.id, clan.host));
     const stranger = await ask();
     assert.equal(stranger.competition, null, 'host private: an anonymous caller gets nothing');
     assert.deepEqual(stranger.entries, []);
     const member = await ask('tok-hana-lb');
     assert.ok(member.entries.some((e) => e.rsn === 'Hana'), 'a host member (token) still reads it');
     // ?rsn= names Hana, but an anonymous call never learns her entry / opt-out state.
-    await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clan.host));
+    await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, clan.host));
     assert.equal((await ask()).entry ?? null, null, 'no token: no entry for the named rsn');
   } finally {
-    await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clan.host));
+    await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, clan.host));
     await db.delete(s.users).where(eq(s.users.id, hanaUser.id));
   }
 });
 
 test('re-opening a declined invite counts toward the 24h limit and the per-target pending cap', async () => {
   const mk = async (slug: string) => {
-    const [c] = await db.insert(s.clans).values({ slug, name: slug }).returning({ id: s.clans.id });
+    const [c] = await db.insert(s.hosts).values({ slug, name: slug }).returning({ id: s.hosts.id });
     return c.id;
   };
   const sender = await mk('resender');
@@ -517,12 +517,12 @@ test('plugin weekly-leaderboard: a private clan’s own solo board needs a membe
   };
   try {
     assert.ok((await ask()).entries.some((e) => e.rsn === 'Hana'), 'public clan: open without a token');
-    await db.update(s.clans).set({ visibility: 'members' }).where(eq(s.clans.id, clan.host));
+    await db.update(s.hosts).set({ visibility: 'members' }).where(eq(s.hosts.id, clan.host));
     assert.deepEqual(await ask(), { competition: null, total: 0, entries: [] }, 'private, no token: the empty answer');
     assert.deepEqual((await ask('tok-tia-solo')).entries, [], 'private, a non-member’s token: nothing');
     assert.ok((await ask('tok-hana-solo')).entries.some((e) => e.rsn === 'Hana'), 'private, a member’s token: the board');
   } finally {
-    await db.update(s.clans).set({ visibility: 'public' }).where(eq(s.clans.id, clan.host));
+    await db.update(s.hosts).set({ visibility: 'public' }).where(eq(s.hosts.id, clan.host));
     await db.delete(s.users).where(eq(s.users.id, hana.id));
     await db.delete(s.users).where(eq(s.users.id, tia.id));
   }

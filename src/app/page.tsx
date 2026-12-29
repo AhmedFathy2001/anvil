@@ -27,6 +27,7 @@ import ApexLanding from '@/components/landing/ApexLanding';
 import { landingShowcase } from '@/lib/landingShowcase';
 import { openEventModes } from '@/lib/eventTypeRollout';
 import ApexHome from '@/components/landing/ApexHome';
+import WrappedFinder from '@/components/wrapped/WrappedFinder';
 import WrappedBanner from '@/components/wrapped/WrappedBanner';
 import { hasYearData } from '@/lib/yearlyStory';
 import { wrappedSeason } from '@/lib/yearlyStoryRules';
@@ -38,6 +39,7 @@ import { supporterForUser } from '@/lib/supporter';
 import { db } from '@/db';
 import { users, clanStaff, clanRoster } from '@/db/schema';
 import { and, eq, inArray } from 'drizzle-orm';
+import { clanTint } from '@/lib/accentStyle';
 import PublicClanHome from '@/components/PublicClanHome';
 import { publicClanActivity, publicClanHomeView } from '@/lib/clanHome';
 import { getDiscordInviteUrl } from '@/lib/pluginConfig';
@@ -216,6 +218,7 @@ async function ApexRoot() {
   return (
     <>
     {wrapped && <WrappedBanner year={wrapped.year} href={wrapped.href} className="mx-auto mb-6 w-full max-w-6xl" />}
+    {season && <WrappedFinder year={season} className="mx-auto mb-6 w-full max-w-6xl" />}
     <ApexHome
       recruiting={recruiting}
       guide={guide}
@@ -465,7 +468,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   ) : null;
 
   return (
-    <div>
+    <div {...clanTint(clan.accentColor)}>
       <HomeBanner
         name={view.clanName}
         slug={clan.slug}

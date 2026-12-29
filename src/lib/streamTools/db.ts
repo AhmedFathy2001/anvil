@@ -5,7 +5,7 @@ import {
   accounts,
   clanKickChannels,
   clanMemberships,
-  clans,
+  hosts,
   completions,
   eventParticipants,
   events,
@@ -293,7 +293,7 @@ async function boardFor(accountId: number, cutoffMs: number, now: number): Promi
     const event = seat.event;
     if (!event.tilesRevealed) continue;
     if (!(await canSeeEvent({ eventId: event.id, playerId: null }))) continue;
-    const host = await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { slug: true, kind: true, status: true } });
+    const host = await db.query.hosts.findFirst({ where: eq(hosts.id, event.clanId), columns: { slug: true, kind: true, status: true } });
     if (!host || host.status !== 'active' || host.kind === 'friends') continue;
     const team = await db.query.teams.findFirst({ where: and(eq(teams.id, seat.teamId!), eq(teams.eventId, event.id)), columns: { id: true, name: true, color: true } });
     if (!team) continue;

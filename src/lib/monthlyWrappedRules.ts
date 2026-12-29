@@ -5,6 +5,8 @@
 // Everything here belongs to the ACCOUNT, not a clan seat, so a player with no clan gets the same card.
 // Months are UTC calendar months, like every other month on the site (lib/monthWindow).
 
+import { isCombat } from '@/lib/combatLevel';
+import { dropKc, dropValue, isMegarare, isPvpLoot, yearLoot, type WrappedDropRow } from '@/lib/wrappedLoot';
 import { BOSSES } from '@/lib/constants';
 import { bossImageUrl, itemIconUrl } from '@/lib/tileIcons';
 import { cardHours, shortNumber } from '@/lib/eventWrappedRules';
@@ -42,6 +44,10 @@ export interface MonthMomentRow {
   itemName: string | null;
   valueGp: number | null;
   source: string | null;
+  denominator?: number | null;
+  sourceKind?: string | null;
+  kc?: number | null;
+  occurredAt?: string;
 }
 
 export interface MonthItem {
@@ -75,12 +81,15 @@ export interface MonthlyWrapped {
   /** The new log slots, rarest first. */
   slots: MonthItem[];
   pets: MonthItem[];
+  /** The drop worth the most, by what it sold for. Never loot off another player. */
   biggestDrop: MonthItem | null;
+  /** The drop to lead with (lib/wrappedLoot): a megarare, else a big one. Null when nothing was big. */
+  bestDrop?: WrappedDropRow | null;
   pbs: { activity: string; teamSize: number; time: string }[];
 }
 
-const skillName = (key: string) => key.charAt(0).toUpperCase() + key.slice(1);
-const bossName = (key: string) => BOSSES.find((b) => b.key === key)?.label ?? key;
+export const skillName = (key: string) => key.charAt(0).toUpperCase() + key.slice(1);
+export const bossName = (key: string) => BOSSES.find((b) => b.key === key)?.label ?? key;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -178,6 +187,8 @@ function parseDeltas(json: string | null): { skills?: Record<string, number>; bo
 
 function milestoneLine(m: MonthMilestoneRow): string | null {
   switch (m.kind) {
+    case 'level':
+      return `${m.threshold} combat`;
     case 'kc':
       return m.metric ? `${m.threshold.toLocaleString('en-US')} ${bossName(m.metric)} KC` : null;
     case 'xp':
@@ -196,8 +207,8 @@ function milestoneLine(m: MonthMilestoneRow): string | null {
 /** Biggest first; on 'totalxp' only the highest step crossed is worth a line. */
 function milestoneLines(rows: MonthMilestoneRow[]): string[] {
   const topTotal = Math.max(0, ...rows.filter((r) => r.kind === 'totalxp').map((r) => r.threshold));
-  const keep = rows.filter((r) => r.kind !== 'level' && (r.kind !== 'totalxp' || r.threshold === topTotal));
-  const weight = (r: MonthMilestoneRow) => (r.kind === 'totalxp' ? 4 : r.kind === 'kc' ? 3 : r.kind === 'xp' ? 2 : 1);
+  const keep = rows.filter((r) => (r.kind !== 'level' || isCombat(r.metric)) && (r.kind !== 'totalxp' || r.threshold === topTotal));
+  const weight = (r: MonthMilestoneRow) => (r.kind === 'level' ? 5 : r.kind === 'totalxp' ? 4 : r.kind === 'kc' ? 3 : r.kind === 'xp' ? 2 : 1);
   return keep
     .sort((a, b) => weight(b) - weight(a) || b.threshold - a.threshold)
     .map(milestoneLine)
@@ -261,7 +272,7 @@ export function shapeMonthlyWrapped(input: {
 
   let biggest: MonthMomentRow | null = null;
   for (const m of input.moments) {
-    if ((m.kind !== 'unique' && m.kind !== 'loot') || !m.itemName) continue;
+    if ((m.kind !== 'unique' && m.kind !== 'loot') || !m.itemName || isPvpLoot(m)) continue;
     if (!biggest || (m.valueGp ?? 0) > (biggest.valueGp ?? 0)) biggest = m;
   }
 
@@ -277,12 +288,13 @@ export function shapeMonthlyWrapped(input: {
     daysActive,
     topSkills: [...skills].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([key, xp]) => ({ key, name: skillName(key), xp })),
     topBosses: [...bosses].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([key, kc]) => ({ key, name: bossName(key), kc })),
-    maxed: input.milestones.filter((m) => m.kind === 'level' && m.threshold >= 99 && m.metric).map((m) => skillName(m.metric!)),
+    maxed: input.milestones.filter((m) => m.kind === 'level' && m.threshold >= 99 && m.metric && !isCombat(m.metric)).map((m) => skillName(m.metric!)),
     milestones: milestoneLines(input.milestones),
     newSlots: input.clog.length,
     slots,
     pets: [...pets.values()],
     biggestDrop: biggest ? itemOf(biggest.itemId, biggest.itemName!, biggest.valueGp) : null,
+    bestDrop: yearLoot(input.moments.flatMap((m) => (m.itemName ? [{ ...m, rsn: input.rsn, itemName: m.itemName, denominator: m.denominator ?? null, occurredAt: m.occurredAt ?? '' }] : []))).best[0] ?? null,
     pbs: [...input.pbs]
       .sort((a, b) => a.activity.localeCompare(b.activity) || a.teamSize - b.teamSize)
       .map((p) => ({ activity: p.activity.replace(/\b\w/g, (c) => c.toUpperCase()), teamSize: p.teamSize, time: pbTime(p.centis) })),
@@ -318,10 +330,22 @@ export function monthlyHighlights(w: MonthlyWrapped): string[] {
 }
 
 /**
- * The picture: a pet; else the rarest log slot worth naming (1 in 100 or rarer); else the biggest
- * drop the plugin saw; else the boss they killed most.
+ * The picture: a megarare; else a pet; else a big drop (lib/wrappedLoot); else the rarest log slot
+ * worth naming (1 in 100 or rarer); else the biggest drop the plugin saw; else the boss they killed most.
  */
 export function monthlyFeature(w: MonthlyWrapped): { image: string | null; kicker: string; name: string; detail: string | null } | null {
+  const best = w.bestDrop;
+  const mega = best != null && isMegarare(best.itemName);
+  const big = best?.valueGp
+    ? {
+        image: best.itemId != null ? itemIconUrl(best.itemId) : null,
+        kicker: mega ? 'Megarare' : 'Biggest drop',
+        name: best.itemName,
+        detail: [dropValue(best), dropKc(best)].filter(Boolean).join(', '),
+      }
+    : null;
+  // Nothing outranks a megarare, a pet included.
+  if (mega && big) return big;
   const pet = w.pets[0];
   if (pet) {
     return {
@@ -331,6 +355,7 @@ export function monthlyFeature(w: MonthlyWrapped): { image: string | null; kicke
       detail: null,
     };
   }
+  if (big) return big;
   const rare = w.slots[0];
   if (rare && rare.denominator != null && rare.denominator >= 100 && rare.itemId != null) {
     return { image: itemIconUrl(rare.itemId), kicker: 'Rarest new slot', name: rare.itemName, detail: `1 in ${shortNumber(rare.denominator)}` };

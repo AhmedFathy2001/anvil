@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { NUDGE, ViewHub, parseChange, parseFeed, parseNoticePeople, parsePeople, parseRows, parseViewKey, teamDelta, teamKey, tileKey, type PushChange } from '../src/lib/push/hub.ts';
+import { NUDGE, ViewHub, parseChange, parseFeed, parseNoticePeople, parsePeople, parsePollPeople, parseRows, parseViewKey, teamDelta, teamKey, tileKey, type PushChange } from '../src/lib/push/hub.ts';
 import { signTicket, ticketKey, verifyTicket, TICKET_TTL_MS } from '../src/lib/push/ticket.ts';
 
 const key = ticketKey('secret');
@@ -568,4 +568,23 @@ test('a new notice wakes only that person\'s notice bells', () => {
   assert.deepEqual(got.sort(), ['7bell {"t":"notice"}', '7bell2 {"t":"notice"}']);
   assert.equal(parseNoticePeople('{"k":"person","p":[7]}'), null, 'a person change is not a notice');
   assert.equal(parsePeople('{"k":"notice","p":[7]}'), null, 'nor the other way round');
+});
+
+test('a poll moving reaches open website tabs and panels, never a Reel or a page that only reads rows', () => {
+  const hub = new ViewHub({ fetchView: async () => null, later: () => () => {} });
+  const got: string[] = [];
+  const client = (name: string, userId: number, extra: object) =>
+    hub.add({ scope: { userId, eventIds: [], teamId: null, ...extra }, send: (m) => got.push(`${name} ${m}`), rescope: () => {} });
+  client('tab', 7, { web: true, notice: true });
+  client('feedpage', 7, { web: true, rows: true });
+  client('plugin', 7, { me: true, rows: true });
+  client('older', 7, {});
+  client('reel', 7, { me: true, reel: 3 });
+  client('other', 8, { me: true });
+  const people = parsePollPeople('{"k":"poll","p":[7]}');
+  assert.equal(hub.tellPoll(people!), 2);
+  // The plugin reads eventId off every board message, so it must be there.
+  assert.deepEqual(got.sort(), ['plugin {"t":"moved","eventId":0,"teamId":0}', 'tab {"t":"poll"}']);
+  assert.equal(parsePollPeople('{"k":"notice","p":[7]}'), null);
+  assert.equal(parseChange('{"k":"poll","p":[7]}'), null, 'an older push server ignores it');
 });

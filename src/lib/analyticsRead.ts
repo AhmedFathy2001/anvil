@@ -175,7 +175,7 @@ async function discordJoins(from: string): Promise<DiscordJoinRow[]> {
     select c.name as clan, e.props->>'src' as src, count(*) as n,
            count(distinct e.user_id) as people
       from analytics_events e
-      left join clans c on c.id = e.clan_id
+      left join hosts c on c.id = e.clan_id
      where e.kind = 'action' and e.name = 'discord.join' and e.ts >= ${from}
      group by c.name, e.props->>'src'
      order by n desc
@@ -235,8 +235,8 @@ async function clanFunnel(days: number): Promise<FunnelRow[]> {
       exists (select 1 from events e where e.clan_id = c.id) as event,
       exists (select 1 from tiles t join events e on e.id = t.event_id where e.clan_id = c.id) as tiles,
       exists (select 1 from events e where e.clan_id = c.id and e.start_date is not null and e.start_date <= ${nowIso}) as started
-    from clans c
-    where c.created_at >= ${dayOf(days)}
+    from hosts c
+    where c.created_at >= ${dayOf(days)} and c.kind not in ('goals', 'friends')
   `);
   return computeFunnel(
     CLAN_ONBOARDING,
@@ -291,8 +291,10 @@ async function clanActivity(): Promise<ClanActivityRow[]> {
     select c.id, c.slug, c.name, c.plan, c.status,
            r.last_active, coalesce(r.views7d, 0) as views7d, coalesce(r.actions7d, 0) as actions7d,
            coalesce(r.users7d, 0) as users7d, coalesce(r.plugin7d, 0) as plugin7d
-      from clans c
+      from hosts c
       left join recent r on r.clan_id = c.id
+     -- Hidden hosts (goals boards, friends events) are not clans using Anvil.
+     where c.kind not in ('goals', 'friends')
      order by r.last_active desc nulls last, c.name
   `);
   const now = Date.now();
@@ -399,7 +401,7 @@ async function firstEventFlow(days: number): Promise<FunnelRow[]> {
     tracked: string[] | null;
   }>(sql`
     select
-      (c.ingame_name_verified_at is not null) as verified,
+      (d.ingame_name_verified_at is not null) as verified,
       exists (
         select 1 from clan_staff cs
           join users u on u.id = cs.user_id
@@ -417,8 +419,8 @@ async function firstEventFlow(days: number): Promise<FunnelRow[]> {
       (select array_agg(distinct ae.name) from analytics_events ae
         where ae.kind = 'action' and ae.clan_id = c.id
           and ae.name in (${sql.join(Object.values(FIRST_EVENT_TRACKED).map((k) => sql`${k}`), sql`, `)})) as tracked
-    from clans c
-    where c.created_at >= ${dayOf(days)} and c.kind <> 'creator'
+    from hosts c join clan_details d on d.host_id = c.id
+    where c.created_at >= ${dayOf(days)}
   `);
   const now = Date.now();
   return computeFunnel(
@@ -449,8 +451,8 @@ export async function clanSources(): Promise<{ id: number; foundVia: string | nu
   const r = await rows<{ id: number; found_via: string | null; events: number }>(sql`
     select c.id, c.found_via,
            (select count(*) from events e where e.clan_id = c.id) + (select count(*) from weekly_competitions w where w.clan_id = c.id) as events
-      from clans c
-     where c.status = 'active'
+      from hosts c
+     where c.status = 'active' and c.kind not in ('goals', 'friends')
   `);
   return r.map((x) => ({ id: num(x.id), foundVia: x.found_via, events: num(x.events) }));
 }

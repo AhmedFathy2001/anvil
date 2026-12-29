@@ -69,7 +69,7 @@ before(async () => {
     if (p.k === 'feed' && p.m?.kind === 'reveal') heard.push(p);
   });
   await listener.query('LISTEN anvil_push');
-  const [clan] = await db.insert(s.clans).values({ slug: 'lab', name: 'Lab' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'lab', name: 'Lab' }).returning();
   clanId = clan.id;
   ada = await person('Ada');
   bo = await person('Bo');
@@ -164,4 +164,5 @@ test('mission tiles are the only switch: nothing saved means staff drop them, an
   assert.notEqual(after.get(timedOut.id)?.closedAt, null);
   assert.equal(after.get(waiting.id)?.revealedAt, null);
   assert.deepEqual(await E.announceNextMission(ev.id), { announced: 1 });
+  await new Promise((r) => setTimeout(r, 300)); // its push is still going out; let it finish before the database is dropped
 });

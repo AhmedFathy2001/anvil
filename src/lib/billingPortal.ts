@@ -4,10 +4,10 @@
 //   - the creator spaces they own, in creator terms,
 //   - their own Anvil Supporter membership (lib/supporter), which belongs to the login.
 
-import { and, count, eq, inArray, isNull, ne, notInArray } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanMemberships, clanStaff, clans } from '@/db/schema';
+import { clanMemberships, clanStaff, hosts } from '@/db/schema';
 import { clanCardModel, creatorCardModel, type BillingCardModel, type OwnedBillingRow } from '@/lib/billingPortalCards';
 import { creatorSeatMeter } from '@/lib/creatorPlansDb';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
@@ -27,23 +27,23 @@ export async function billingPortalForUser(userId: number, now = Date.now()): Pr
   // clan-scope: global -- the clans this person owns, whichever they are; ownership is the filter.
   const owned: OwnedBillingRow[] = await db
     .select({
-      id: clans.id,
-      slug: clans.slug,
-      name: clans.name,
-      kind: clans.kind,
-      plan: clans.plan,
-      trialEndsAt: clans.trialEndsAt,
-      currentPeriodEnd: clans.currentPeriodEnd,
-      cancelAtPeriodEnd: clans.cancelAtPeriodEnd,
-      subscriptionId: clans.gumroadSubscriptionId,
-      gumroadRef: clans.gumroadRef,
-      paidBy: clans.planPaidByUserId,
+      id: hosts.id,
+      slug: hosts.slug,
+      name: hosts.name,
+      kind: hosts.kind,
+      plan: hosts.plan,
+      trialEndsAt: hosts.trialEndsAt,
+      currentPeriodEnd: hosts.currentPeriodEnd,
+      cancelAtPeriodEnd: hosts.cancelAtPeriodEnd,
+      subscriptionId: hosts.gumroadSubscriptionId,
+      gumroadRef: hosts.gumroadRef,
+      paidBy: hosts.planPaidByUserId,
     })
     .from(clanStaff)
-    .innerJoin(clans, eq(clans.id, clanStaff.clanId))
+    .innerJoin(hosts, eq(hosts.id, clanStaff.clanId))
     // A friends host (lib/friendEventRules) is billed by nobody: it rides on the owner's Supporter tier.
-    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), notInArray(clans.kind, ['friends', 'goals'])))
-    .orderBy(clans.name);
+    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), notInArray(hosts.kind, ['friends', 'goals'])))
+    .orderBy(hosts.name);
 
   // The one-trial rule, each row's trial from Anvil, and its other open memberships, in three passes.
   const ids = owned.map((c) => c.id);

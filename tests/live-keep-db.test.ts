@@ -208,7 +208,7 @@ test('on mid-stream saves the ring’s last minutes; off stops and keeps it priv
 });
 
 test('a clan stream shares with its clan; a stream staff ended stays private', async () => {
-  const [clan] = await db.insert(s.clans).values({ name: 'Keepers', slug: 'keepers' } as never).returning();
+  const [clan] = await db.insert(s.hosts).values({ name: 'Keepers', slug: 'keepers' } as never).returning();
   const who = await person({ liveKeep: true, liveVis: 'clan' });
   await db.insert(s.clanMemberships).values({ clanId: clan.id, accountId: who.accountId, kind: 'member' });
   const start = Date.now() - 300_000;

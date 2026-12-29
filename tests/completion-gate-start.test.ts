@@ -39,7 +39,7 @@ before(async () => {
   ({ db, pool, schema: s } = await loadDb());
   ({ evaluateCompletionGate, eventHasStarted, eventActivityIsValid } = await import('../src/lib/completionGate.ts'));
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'gate', name: 'Gate Test' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'gate', name: 'Gate Test' }).returning();
   const [ev] = await db.insert(s.events).values({ clanId: clan.id, name: 'Bingo', boardSize: 25 }).returning();
   eventId = ev.id;
   const [team] = await db.insert(s.teams).values({ eventId, name: 'Red', color: '#ff0000' }).returning();

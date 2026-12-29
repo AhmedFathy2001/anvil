@@ -62,7 +62,7 @@ before(async () => {
   ({ getStatStandings } = await import('../src/lib/statStandings.ts'));
   ({ mergeModePush, parseModeStats } = await import('../src/lib/modeStats.ts'));
 
-  const [clan] = await db.insert(s.clans).values({ slug: 'alpha', name: 'Alpha' }).returning();
+  const [clan] = await db.insert(s.hosts).values({ slug: 'alpha', name: 'Alpha' }).returning();
   const account = async (rsn: string) => {
     const [person] = await db.insert(s.players).values({ displayName: rsn }).returning();
     const [acct] = await db.insert(s.accounts).values({ playerId: person.id, rsn, rsnNormalized: rsn.toLowerCase() }).returning();

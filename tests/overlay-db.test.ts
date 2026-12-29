@@ -33,7 +33,7 @@ before(async () => {
   O = await import('../src/lib/overlay/overlayData.ts');
   B = await import('../src/lib/twitchBot/channels.ts');
 
-  const [c] = await db.insert(s.clans).values({ slug: 'streamer', name: 'Streamer', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
+  const [c] = await db.insert(s.hosts).values({ slug: 'streamer', name: 'Streamer', kind: 'creator', plan: 'creator_free', visibility: 'public' }).returning();
   clanId = c.id;
   const [e] = await db
     .insert(s.events)
@@ -132,9 +132,9 @@ test('reset kills the old URL; turning it off kills every URL', async () => {
 
 test('a suspended space\'s key opens nothing', async () => {
   const key = await O.rotateOverlayKey(eventId);
-  await db.update(s.clans).set({ status: 'suspended' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ status: 'suspended' }).where(eq(s.hosts.id, clanId));
   assert.equal(await O.overlayEventForKey(key), null);
-  await db.update(s.clans).set({ status: 'active' }).where(eq(s.clans.id, clanId));
+  await db.update(s.hosts).set({ status: 'active' }).where(eq(s.hosts.id, clanId));
   assert.equal((await O.overlayEventForKey(key))?.id, eventId);
 });
 

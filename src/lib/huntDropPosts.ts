@@ -17,7 +17,7 @@ import crypto from 'crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, huntDrops, proofUploads, rushDeathShots, rushKillShots, rushLoot, weeklyCompetitions, weeklyParticipants, type HuntDropRow } from '@/db/schema';
+import { hosts, huntDrops, proofUploads, rushDeathShots, rushKillShots, rushLoot, weeklyCompetitions, weeklyParticipants, type HuntDropRow } from '@/db/schema';
 import { resolvePluginMember } from '@/lib/auth';
 import { parseStamp } from '@/lib/dbTime';
 import { deleteWeeklyHuntDrop, notifyWeeklyHuntDrop } from '@/lib/discord';
@@ -152,7 +152,7 @@ async function storeHuntShot(
   const clean = await stripImageMetadata(Buffer.from(await file.arrayBuffer()), { maxDimension: 1600, quality: 80, onUnreadable: 'refuse' });
   if (!clean) return { status: 400, error: 'That image could not be read' };
   try {
-    const tenant = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { slug: true, kind: true } });
+    const tenant = await db.query.hosts.findFirst({ where: eq(hosts.id, clanId), columns: { slug: true, kind: true } });
     const keep = async (bytes: Buffer, ext: string, type: string) => {
       const { url } = await put(clanMediaKey(tenant, `hunts/${crypto.randomUUID()}.${ext}`), bytes, type);
       await db

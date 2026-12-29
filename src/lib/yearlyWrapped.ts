@@ -7,7 +7,7 @@ import { awardTextPrefix } from '@/lib/recapAward';
 import { and, eq, like, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clans, eventParticipants, events, memberDailyStats, users } from '@/db/schema';
+import { accounts, hosts, eventParticipants, events, memberDailyStats, users } from '@/db/schema';
 import { yearStreak } from '@/lib/activityStreaks';
 import { supporterLooksByName } from '@/lib/supporter';
 import { giftedMonthsInYear } from '@/lib/supporterGiftCheckout';
@@ -87,13 +87,13 @@ async function yearEvents(accountId: number, year: string): Promise<YearEvent[]>
       visibility: events.visibility,
       endDate: events.endDate,
       forceEndedAt: events.forceEndedAt,
-      clanSlug: clans.slug,
-      clanKind: clans.kind,
-      clanVisibility: clans.visibility,
+      clanSlug: hosts.slug,
+      clanKind: hosts.kind,
+      clanVisibility: hosts.visibility,
     })
     .from(eventParticipants)
     .innerJoin(events, eq(events.id, eventParticipants.eventId))
-    .innerJoin(clans, eq(clans.id, events.clanId))
+    .innerJoin(hosts, eq(hosts.id, events.clanId))
     // Tile-lab boards are test runs, not events anyone played (lib/lab).
     // …nor practice boards (lib/practice).
     .where(and(eq(eventParticipants.accountId, accountId), like(events.startDate, `${year}-%`), notLabClan(events.clanId), notPractice()));

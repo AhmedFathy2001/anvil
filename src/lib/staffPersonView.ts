@@ -16,7 +16,7 @@ import {
   clanAuditLog,
   clanBans,
   clanMemberships,
-  clans,
+  hosts,
   clips,
   eventParticipants,
   events,
@@ -54,20 +54,20 @@ export async function staffPersonExtras(playerId: number, userId: number | null)
   const [boards, weeklies, clipRows, about, filed, bans, actions] = await Promise.all([
     accountIds.length
       ? db
-          .select({ id: events.id, name: events.name, clanId: clans.id, clanName: clans.name, accountId: eventParticipants.accountId, at: events.startDate })
+          .select({ id: events.id, name: events.name, clanId: hosts.id, clanName: hosts.name, accountId: eventParticipants.accountId, at: events.startDate })
           .from(eventParticipants)
           .innerJoin(events, eq(events.id, eventParticipants.eventId))
-          .innerJoin(clans, eq(clans.id, events.clanId))
+          .innerJoin(hosts, eq(hosts.id, events.clanId))
           .where(inArray(eventParticipants.accountId, accountIds))
           .orderBy(desc(events.id))
           .limit(100)
       : none<{ id: number; name: string; clanId: number; clanName: string; accountId: number | null; at: string | null }>(),
     seatIds.length || accts.length
       ? db
-          .select({ id: weeklyCompetitions.id, name: weeklyCompetitions.title, clanId: clans.id, clanName: clans.name, seatId: weeklyParticipants.clanMemberId, rsn: weeklyParticipants.rsn, at: weeklyCompetitions.startDate })
+          .select({ id: weeklyCompetitions.id, name: weeklyCompetitions.title, clanId: hosts.id, clanName: hosts.name, seatId: weeklyParticipants.clanMemberId, rsn: weeklyParticipants.rsn, at: weeklyCompetitions.startDate })
           .from(weeklyParticipants)
           .innerJoin(weeklyCompetitions, eq(weeklyCompetitions.id, weeklyParticipants.competitionId))
-          .innerJoin(clans, eq(clans.id, weeklyCompetitions.clanId))
+          .innerJoin(hosts, eq(hosts.id, weeklyCompetitions.clanId))
           .where(
             or(
               seatIds.length ? inArray(weeklyParticipants.clanMemberId, seatIds.map((s) => s.id)) : sql`false`,
@@ -79,18 +79,18 @@ export async function staffPersonExtras(playerId: number, userId: number | null)
       : none<{ id: number; name: string; clanId: number; clanName: string; seatId: number | null; rsn: string; at: string }>(),
     accountIds.length
       ? db
-          .select({ id: clips.id, status: clips.status, at: clips.createdAt, clanName: clans.name, removedAt: clips.removedAt })
+          .select({ id: clips.id, status: clips.status, at: clips.createdAt, clanName: hosts.name, removedAt: clips.removedAt })
           .from(clips)
-          .leftJoin(clans, eq(clans.id, clips.clanId))
+          .leftJoin(hosts, eq(hosts.id, clips.clanId))
           .where(inArray(clips.accountId, accountIds))
           .orderBy(desc(clips.createdAt))
           .limit(500)
       : none<{ id: number; status: string; at: Date; clanName: string | null; removedAt: Date | null }>(),
     accountIds.length
       ? db
-          .select({ id: characterReports.id, accountId: characterReports.accountId, kind: characterReports.kind, status: characterReports.status, createdAt: characterReports.createdAt, clanName: clans.name })
+          .select({ id: characterReports.id, accountId: characterReports.accountId, kind: characterReports.kind, status: characterReports.status, createdAt: characterReports.createdAt, clanName: hosts.name })
           .from(characterReports)
-          .leftJoin(clans, eq(clans.id, characterReports.clanId))
+          .leftJoin(hosts, eq(hosts.id, characterReports.clanId))
           .where(inArray(characterReports.accountId, accountIds))
           .orderBy(desc(characterReports.id))
           .limit(50)
@@ -105,9 +105,9 @@ export async function staffPersonExtras(playerId: number, userId: number | null)
           .limit(50)
       : none<{ id: number; rsn: string; kind: string; status: string; createdAt: string }>(),
     db
-      .select({ clanId: clans.id, clanName: clans.name, reason: clanBans.reason, bannedAt: clanBans.bannedAt, liftedAt: clanBans.liftedAt, by: users.displayName })
+      .select({ clanId: hosts.id, clanName: hosts.name, reason: clanBans.reason, bannedAt: clanBans.bannedAt, liftedAt: clanBans.liftedAt, by: users.displayName })
       .from(clanBans)
-      .innerJoin(clans, eq(clans.id, clanBans.clanId))
+      .innerJoin(hosts, eq(hosts.id, clanBans.clanId))
       .leftJoin(users, eq(users.id, clanBans.bannedByUserId))
       .where(eq(clanBans.playerId, playerId))
       .orderBy(desc(clanBans.bannedAt)),
