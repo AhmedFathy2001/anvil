@@ -19,7 +19,7 @@ let T: typeof import('../src/lib/ownerTrials.ts');
 let clan: number;
 let other: number;
 let n = 0;
-const dms: { userId: number; description: string }[] = [];
+const dms: { userId: number; description: string; clanId: number }[] = [];
 
 async function person(name: string, extra: Record<string, unknown> = {}) {
   const [p] = await db.insert(s.players).values({ displayName: name }).returning();
@@ -44,8 +44,8 @@ before(async () => {
   R = await import('../src/lib/staffRoster.ts');
   N = await import('../src/lib/staffNotes.ts');
   T = await import('../src/lib/ownerTrials.ts');
-  L.staffClanDeps.dm = async (userId, msg) => {
-    dms.push({ userId, description: msg.description });
+  L.staffClanDeps.dm = async (userId, msg, _path, clanId) => {
+    dms.push({ userId, description: msg.description, clanId });
     return true;
   };
 });
@@ -86,7 +86,7 @@ test('a promotion needs a reason, lands in this clan only, is logged, and the ow
   const notices = await db.select().from(s.userNotices);
   assert.deepEqual(notices.map((x) => x.userId), [owner.userId]);
   assert.match(notices[0].body, /Bob is now an admin of Clan One\. Reason: Owner asked by email/);
-  assert.deepEqual(dms.map((d) => d.userId), [owner.userId]);
+  assert.deepEqual(dms.map((d) => [d.userId, d.clanId]), [[owner.userId, clan]], 'and never by another clan’s bot');
 });
 
 test('what it refuses: the owner, yourself, strangers, unknown roles, someone banned', async () => {
@@ -100,6 +100,8 @@ test('what it refuses: the owner, yourself, strangers, unknown roles, someone ba
   assert.equal(await status({ role: 'owner' }), 400);
   await seat(clan, staff.playerId, `Staff ${n}`);
   assert.equal(await status({ userId: staff.userId }), 403, 'staff cannot give themselves lasting access');
+  const [second] = await db.insert(s.users).values({ displayName: 'Staff again', discordId: String(BigInt('910000000000000000') + BigInt(n)), playerId: staff.playerId }).returning();
+  assert.equal(await status({ userId: second.id }), 403, 'nor through a second login of theirs');
   const stranger = await person('Stranger');
   assert.equal(await status({ userId: stranger.userId }), 404);
   await L.staffClanBan({ clanId: clan, playerId: bob.playerId, banned: true, reason: 'spam', actorUserId: staff.userId });

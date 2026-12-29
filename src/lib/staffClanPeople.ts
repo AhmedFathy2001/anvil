@@ -24,9 +24,10 @@ const REASON_MAX = 500;
 
 /** Swappable so a test can see what would be DMed, without Discord. */
 export const staffClanDeps = {
-  dm: async (userId: number, msg: { title: string; description: string }, path: string): Promise<boolean> => {
+  dm: async (userId: number, msg: { title: string; description: string }, path: string, clanId: number): Promise<boolean> => {
     const { discordDm } = await import('@/lib/ownershipClaims');
-    return discordDm(userId, msg, path);
+    // Names a person and why: only Anvil's bot or this clan's own may carry it, never another clan's.
+    return discordDm(userId, msg, path, clanId);
   },
 };
 
@@ -47,7 +48,7 @@ async function tellOwner(clan: { id: number; slug: string; kind: string }, actor
     const owner = await db.query.clanStaff.findFirst({ where: and(eq(clanStaff.clanId, clan.id), eq(clanStaff.role, 'owner')), columns: { userId: true } });
     if (!owner || owner.userId === actorUserId) return false;
     await db.insert(userNotices).values({ userId: owner.userId, kind: NOTICE_KIND, refId: clan.id, title: msg.title, body: msg.description, createdAt: new Date().toISOString() });
-    staffClanDeps.dm(owner.userId, msg, clanPathOf(clan, '/admin/people/staff')).catch(() => false);
+    staffClanDeps.dm(owner.userId, msg, clanPathOf(clan, '/admin/people/staff'), clan.id).catch(() => false);
     return true;
   } catch (err) {
     log.warn('staff-clan.tell-owner-failed', { clanId: clan.id }, err);
@@ -64,11 +65,15 @@ export async function staffSetClanRole(input: { clanId: number; userId: number; 
   if (!role) return fail('Pick admin, treasurer, moderator or member.', 400);
   const reason = input.reason.trim().slice(0, REASON_MAX);
   if (!reason) return fail('Say why. The clan sees it.', 400);
-  if (userId === actorUserId) return fail('You cannot set your own role. Step in as admin instead: that access ends by itself.', 403);
 
   const clan = await clanRow(clanId);
   if (!clan) return fail('Not found', 404);
   const target = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { id: true, displayName: true, playerId: true } });
+  // Yourself is the PERSON, not the login: a second login of the actor's is the actor.
+  const actor = await db.query.users.findFirst({ where: eq(users.id, actorUserId), columns: { playerId: true } });
+  if (userId === actorUserId || (target?.playerId != null && target.playerId === actor?.playerId)) {
+    return fail('You cannot set your own role. Step in as admin instead: that access ends by itself.', 403);
+  }
   if (!target || !(await hasClanPresence(clanId, userId))) return fail('They are not in this clan.', 404);
   if (role !== 'member') {
     if (await isBannedFromClan(clanId, target.playerId)) return fail('They are banned from this clan. Lift the ban first.', 409);
