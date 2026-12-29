@@ -15,27 +15,15 @@ export interface TierBand {
   min: number;
 }
 
-// Default bands — the seed/fallback when the clan hasn't customised them in the admin panel.
+// Default bands, named like the game's combat achievement tiers — the seed/fallback when the clan hasn't customised them in the admin panel.
 // Mirrored by the plugin's baked-in fallback for when the server is unreachable.
 export const DEFAULT_TIER_BANDS: TierBand[] = [
-  { key: 'troll', label: 'Troll', min: 0 },
-  { key: 'easy', label: 'Easy', min: 11 },
-  { key: 'medium', label: 'Medium', min: 100 },
-  { key: 'hard', label: 'Hard', min: 350 },
-  { key: 'ultra', label: 'Ultra', min: 700 },
-];
-
-/**
- * A preset an admin can load into their bands (components/TierBandsSetting) and then review and save:
- * the game's own combat-task ladder. Never applied to a clan by itself.
- */
-export const OSRS_LADDER_TIER_BANDS: TierBand[] = [
   { key: 'easy', label: 'Easy', min: 0 },
-  { key: 'medium', label: 'Medium', min: 100 },
-  { key: 'hard', label: 'Hard', min: 250 },
-  { key: 'elite', label: 'Elite', min: 400 },
-  { key: 'master', label: 'Master', min: 600 },
-  { key: 'grandmaster', label: 'Grandmaster', min: 900 },
+  { key: 'medium', label: 'Medium', min: 50 },
+  { key: 'hard', label: 'Hard', min: 100 },
+  { key: 'elite', label: 'Elite', min: 200 },
+  { key: 'master', label: 'Master', min: 350 },
+  { key: 'grandmaster', label: 'Grandmaster', min: 600 },
 ];
 
 /**
@@ -56,7 +44,7 @@ export function tileTierKey(points: number | null | undefined, bands: TierBand[]
 
 // Difficulty ramp for tier dot indicators — a band's position in the ascending list maps onto
 // a grey → green → yellow → orange → red → purple severity ramp, so it works for any number of
-// admin-configured bands (5 defaults hit grey/green/yellow/orange/purple).
+// admin-configured bands (the 6 defaults hit one each).
 const TIER_RAMP = ['#9ca3af', '#4ade80', '#facc15', '#fb923c', '#f87171', '#c084fc'];
 
 /** Indicator colour for the band at `index` of `count` ascending bands. */

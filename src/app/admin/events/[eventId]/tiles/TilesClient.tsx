@@ -2198,7 +2198,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
                 })}
               </div>
             )}
-            {!editLocked && <MissionAdminPanel event={event} tiles={missionPool} bare />}
+            {!editLocked && <MissionAdminPanel event={event} tiles={missionPool} tierBands={tierBands} bare />}
           </div>
         )}
       </div>

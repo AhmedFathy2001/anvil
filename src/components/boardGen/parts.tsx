@@ -22,12 +22,13 @@ const LEVEL_TINT: Record<ContentLevel, string> = {
   3: 'bg-[#4a3b1c] text-[#f0d28a]',
   4: 'bg-[#56301f] text-[#f6bd9c]',
   5: 'bg-[#582429] text-[#f7b3b3]',
+  6: 'bg-[#432a57] text-[#dcc0f5]',
 };
 
-export function LevelTag({ level, name = true }: { level: ContentLevel; name?: boolean }) {
+export function LevelTag({ level }: { level: ContentLevel }) {
   return (
     <span className={cn('inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-semibold', LEVEL_TINT[level])}>
-      Level {level}{name ? `, ${LEVELS[level - 1].name.toLowerCase()}` : ''}
+      {LEVELS[level - 1].name}
     </span>
   );
 }
@@ -94,12 +95,12 @@ export function LeftOut({ items, onBack }: { items: { key: string; name: string 
   );
 }
 
-/** What sits in each level, straight from the pool being dealt. */
+/** What sits in each tier, straight from the pool being dealt. */
 export function LevelGuide({ pool }: { pool: readonly PoolTask[] }) {
   return (
     <div className="space-y-3 rounded-xl border border-card-border bg-brown-dark p-4">
       <p className="max-w-[70ch] text-sm text-text-muted">
-        Hours say how long something takes. The level says how few people can do it, so Hard Mode Theatre and an awakened boss sit above the normal ones. Points use both, and a fight that takes a lot of learning pays for that on top, however quickly it is over.
+        Hours say how long something takes. The tier says how few people can do it, so Hard Mode Theatre and an awakened boss sit above the normal ones. Points use both, and a fight that takes a lot of learning pays for that on top, however quickly it is over.
       </p>
       {[...LEVELS].reverse().map((l) => {
         const names = [...new Set(pool.filter((t) => t.level === l.level && t.star && (t.kind === 'count' || t.kind === 'feat')).map((t) => t.groupName))].sort();

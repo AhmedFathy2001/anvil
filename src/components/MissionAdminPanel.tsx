@@ -7,7 +7,7 @@ import Select from '@/components/Select';
 import { parseEventRules, isMissionTile, type MissionAnnounceMode, type MissionDaily, type RampPhase } from '@/lib/eventRules';
 import MissionDailyEditor, { DEFAULT_DAILY } from '@/components/MissionDailyEditor';
 import { phaseWindow } from '@/lib/missionRamp';
-import { DEFAULT_TIER_BANDS } from '@/lib/tileFilter';
+import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import type { Tile } from '@/lib/types';
 import { clanFetch } from '@/lib/clanFetch';
 import Input from '@/components/Input';
@@ -25,6 +25,7 @@ export default function MissionAdminPanel({
   bare = false,
   onOpen,
   over = false,
+  tierBands = DEFAULT_TIER_BANDS,
 }: {
   event: {
     id: number;
@@ -41,6 +42,8 @@ export default function MissionAdminPanel({
   onOpen?: (tileId: number) => void;
   /** The event is over: the missions can still be opened, there is nothing left to time. */
   over?: boolean;
+  /** The clan's own tiers: the ramp is saved by their keys, and the reveal engine reads it by them. */
+  tierBands?: TierBand[];
 }) {
   const router = useRouter();
   const rules = parseEventRules(event.rules);
@@ -288,7 +291,7 @@ export default function MissionAdminPanel({
                           </button>
                         </div>
                         <div className="flex flex-wrap gap-1.5">
-                          {DEFAULT_TIER_BANDS.map((band) => {
+                          {tierBands.map((band) => {
                             const on = phase.tiers.includes(band.key);
                             return (
                               <button

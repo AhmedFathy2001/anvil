@@ -1,4 +1,5 @@
-// Content levels: how few people can do something, 1 (open to all) to 5 (best of the best).
+// Content levels: how few people can do something, 1 to 6, named like the game's combat
+// achievement tiers: Easy, Medium, Hard, Elite, Master, Grandmaster.
 //
 // Hours say how long a tile takes; the level says who can take it on. The board generator pays for
 // both: points = hours × 10 × the level's multiplier, never under the level's floor. The hours already
@@ -11,7 +12,7 @@
 
 import { BOSSES } from '@/lib/constants';
 
-export type ContentLevel = 1 | 2 | 3 | 4 | 5;
+export type ContentLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
 export interface LevelInfo {
   level: ContentLevel;
@@ -23,11 +24,13 @@ export interface LevelInfo {
 }
 
 export const LEVELS: readonly LevelInfo[] = [
-  { level: 1, name: 'Open to all', multiplier: 1, minPoints: 5 },
-  { level: 2, name: 'Mid level', multiplier: 1.1, minPoints: 10 },
-  { level: 3, name: 'Experienced', multiplier: 1.25, minPoints: 15 },
-  { level: 4, name: 'Hard modes', multiplier: 1.5, minPoints: 25 },
-  { level: 5, name: 'Best of the best', multiplier: 2, minPoints: 40 },
+  { level: 1, name: 'Easy', multiplier: 1, minPoints: 5 },
+  { level: 2, name: 'Medium', multiplier: 1.1, minPoints: 10 },
+  { level: 3, name: 'Hard', multiplier: 1.25, minPoints: 15 },
+  { level: 4, name: 'Elite', multiplier: 1.5, minPoints: 25 },
+  { level: 5, name: 'Master', multiplier: 2, minPoints: 40 },
+  // An hour is an hour: what sets the top apart is learning it (SKILL below).
+  { level: 6, name: 'Grandmaster', multiplier: 2, minPoints: 40 },
 ];
 
 /** Named as the game's kill-count line and the kill tile's targets name them (constants COUNTER_TARGETS). */
@@ -69,6 +72,7 @@ const BOSS_LEVELS: Record<ContentLevel, string[]> = {
   ],
   4: ['chambersOfXericChallengeMode', 'doomOfMokhaiotl', 'fracturedArchive', 'phosanisNightmare', 'tombsOfAmascutExpertMode', 'yama'],
   5: ['solHeredit', 'theatreOfBloodHardMode', 'tzKalZuk'],
+  6: [],
 };
 
 /** Everything that is not a hiscores boss of its own. */
@@ -77,7 +81,8 @@ const OTHER_LEVELS: Record<ContentLevel, string[]> = {
   2: ['Theatre of Blood: Entry Mode', JAD_CHALLENGES[0], 'cluesHard', 'cluesElite'],
   3: [JAD_CHALLENGES[1], 'cluesMaster'],
   4: [],
-  5: [...AWAKENED_BOSSES, ...SIGIL_CONTRACTS.map((c) => c.name), ...JAD_CHALLENGES.slice(2)],
+  5: [...SIGIL_CONTRACTS.map((c) => c.name), ...JAD_CHALLENGES.slice(2, 4)],
+  6: [...AWAKENED_BOSSES, ...JAD_CHALLENGES.slice(4)],
 };
 
 /**
@@ -109,7 +114,7 @@ const KEY_BY_NAME = new Map<string, string>([
 ]);
 
 const LEVEL_BY_KEY = new Map<string, ContentLevel>(
-  ([1, 2, 3, 4, 5] as const).flatMap((level) => [...BOSS_LEVELS[level], ...OTHER_LEVELS[level]].map((name): [string, ContentLevel] => [norm(name), level])),
+  ([1, 2, 3, 4, 5, 6] as const).flatMap((level) => [...BOSS_LEVELS[level], ...OTHER_LEVELS[level]].map((name): [string, ContentLevel] => [norm(name), level])),
 );
 
 /** One id for a piece of content whatever it is called: "Fire cape", "Fight Caves" and "TzTok-Jad" agree. */
@@ -148,8 +153,8 @@ const SKILL: Record<string, number> = {
   'feat:sigil-set': 200,
 };
 /** The rest, by level: a fast or deathless one-off, and the first step of a ladder. */
-const FEAT_SKILL: Record<ContentLevel, number> = { 1: 0, 2: 5, 3: 10, 4: 20, 5: 45 };
-const COUNT_SKILL: Record<ContentLevel, number> = { 1: 0, 2: 0, 3: 0, 4: 10, 5: 25 };
+const FEAT_SKILL: Record<ContentLevel, number> = { 1: 0, 2: 5, 3: 10, 4: 20, 5: 45, 6: 45 };
+const COUNT_SKILL: Record<ContentLevel, number> = { 1: 0, 2: 0, 3: 0, 4: 10, 5: 25, 6: 25 };
 
 /** Points for learning it. Drops, XP, diaries and task lists are time: 0. */
 export function skillPoints(t: { id: string; kind: string; style: string; level: ContentLevel }): number {

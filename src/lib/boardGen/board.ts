@@ -18,7 +18,7 @@ import { MIXES, type BoardSquare, type DealtTile, type Mix, type Pace, type Pool
 export const BANDS: readonly [number, number][] = [[0.4, 2], [2, 6], [6, 16], [16, 75]];
 
 /** The levels each difficulty deals from. */
-export const LEVEL_RANGE: Record<Difficulty, readonly [ContentLevel, ContentLevel]> = { easy: [1, 2], mid: [1, 4], hard: [3, 5] };
+export const LEVEL_RANGE: Record<Difficulty, readonly [ContentLevel, ContentLevel]> = { easy: [1, 2], mid: [1, 4], hard: [3, 6] };
 /** Kinds with little at the top. Hard starts a level lower there, once the host asks for lots of them. */
 const LOWER_TOP: readonly Mix[] = ['skilling', 'clues', 'wild', 'other'];
 /** XP is open to anybody, so on a Hard board only a long grind of it counts as hard. */

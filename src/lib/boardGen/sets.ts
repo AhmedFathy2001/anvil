@@ -89,7 +89,7 @@ export function huntSets(pool: readonly PoolTask[], opts: { ratesOverride?: unkn
     const found = names.map((n) => pool.find((t) => t.id === `feat:${contentId(n)}`));
     if (!found.every((t) => t != null)) return;
     const pieces = found.map((t): SetPiece => ({ label: t.label, hours: t.hours, strong: t.strong, casual: t.casual, level: t.level, skill: t.skill, row: { ...t.row, label: t.label } }));
-    add({ id, kind: 'feat', name, label, mix: 'bosses', level: 5, category: 'Bossing, Challenges', icon: found[found.length - 1].icon, region: found[0].region }, pieces, [], [...found.map((t) => t.id), ...replaces]);
+    add({ id, kind: 'feat', name, label, mix: 'bosses', level: 6, category: 'Bossing, Challenges', icon: found[found.length - 1].icon, region: found[0].region }, pieces, [], [...found.map((t) => t.id), ...replaces]);
   };
   fights('awakened', 'Awakened bosses', 'All four awakened bosses (blood torva)', AWAKENED_BOSSES, ['feat:awakened-set']);
   fights('jads', "TzHaar-Ket-Rak's Challenges", "All six of TzHaar-Ket-Rak's Challenges", JAD_CHALLENGES, []);

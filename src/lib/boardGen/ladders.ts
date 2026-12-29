@@ -47,9 +47,9 @@ export interface LadderSettings {
 const MAX_LONG = 60;
 
 const LEVEL_SHARES: Record<Difficulty, number[]> = {
-  easy: [0.55, 0.38, 0.07, 0, 0],
-  mid: [0.34, 0.33, 0.23, 0.07, 0.03],
-  hard: [0.15, 0.24, 0.31, 0.17, 0.13],
+  easy: [0.55, 0.38, 0.07, 0, 0, 0],
+  mid: [0.34, 0.33, 0.23, 0.07, 0.02, 0.01],
+  hard: [0.15, 0.24, 0.31, 0.17, 0.08, 0.05],
 };
 
 export function levelSplit(difficulty: Difficulty, count: number): number[] {
@@ -72,7 +72,7 @@ export const topHours = (days: number, team = 10) =>
 /** Hours a day somebody who is playing the event puts in. Our estimate. */
 export const HOURS_A_DAY: Record<Pace, number> = { casual: 1, regular: 2, sweaty: 5 };
 /** Who in a clan like this can do each level of content, level 1 first. Our estimate. */
-const ABLE: Record<Pace, number[]> = { casual: [1, 0.7, 0.3, 0.1, 0.05], regular: [1, 0.9, 0.65, 0.35, 0.15], sweaty: [1, 1, 0.95, 0.8, 0.6] };
+const ABLE: Record<Pace, number[]> = { casual: [1, 0.7, 0.3, 0.1, 0.05, 0.05], regular: [1, 0.9, 0.65, 0.35, 0.15, 0.15], sweaty: [1, 1, 0.95, 0.8, 0.6, 0.6] };
 /** One ladder never asks for more than this share of the team's time. */
 const LADDER_SHARE = 0.045;
 
@@ -196,7 +196,7 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
   const bases = new Map(pool.filter((t) => t.kind === 'count' || t.kind === 'xp').map((t) => [t.group, t]));
   let carry = 0;
 
-  for (let level = 5; level >= 1; level--) {
+  for (let level = 6; level >= 1; level--) {
     const held = locked.reduce((a, g) => a + (g.task?.level === level ? g.steps.length : 0) + g.extras.filter((e) => e.level === level).length, 0);
     const need = Math.max(0, s.perLevel[level - 1] + carry - held);
     const at = pool.filter((t) => t.level === level && allowed(t));

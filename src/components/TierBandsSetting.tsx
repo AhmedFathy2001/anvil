@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { OSRS_LADDER_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
+import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import Input from '@/components/Input';
 import { clanFetch } from '@/lib/clanFetch';
 import { useDialog } from '@/components/Confirm';
@@ -61,9 +61,9 @@ export default function TierBandsSetting() {
     setRows((prev) => prev.filter((_, idx) => idx !== i));
   }
   // Fills the form only: nothing is stored until the admin presses Save.
-  function fillOsrsLadder() {
-    setRows(OSRS_LADDER_TIER_BANDS.map((b) => ({ label: b.label, min: String(b.min) })));
-    setMessage({ type: 'success', text: 'Filled in the OSRS ladder. Check the names and points, then Save.' });
+  function fillInGameTiers() {
+    setRows(DEFAULT_TIER_BANDS.map((b) => ({ label: b.label, min: String(b.min) })));
+    setMessage({ type: 'success', text: 'Filled in the in-game tiers. Check the names and points, then Save.' });
   }
 
   async function handleSave() {
@@ -169,11 +169,11 @@ export default function TierBandsSetting() {
           + Add tier
         </button>
         <button
-          onClick={fillOsrsLadder}
-          title="Easy 0, Medium 100, Hard 250, Elite 400, Master 600, Grandmaster 900. Fills the form; nothing changes until you save."
+          onClick={fillInGameTiers}
+          title="Easy 0, Medium 50, Hard 100, Elite 200, Master 350, Grandmaster 600. Fills the form; nothing changes until you save."
           className="ml-2 text-xs font-medium px-3 py-1.5 rounded-lg border border-card-border text-text-muted hover:text-foreground hover:border-gold/40 transition-colors"
         >
-          Use the OSRS ladder
+          Use the in-game tiers
         </button>
       </div>
 
