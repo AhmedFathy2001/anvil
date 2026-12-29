@@ -13,6 +13,16 @@ export interface HiscoresHit {
   on: string | null;
   /** The account type that was asked for. */
   type: SearchType | null;
+  /** They are on Anvil, only not as the type asked for (or nothing has said which type). */
+  onAnvil?: boolean;
+  anvilType?: string | null;
+}
+
+/** The line under a hit: whether they are on Anvil, and where it was found. */
+export function hiscoresHitNote(hit: HiscoresHit): string {
+  const where = hit.on ? `${hit.on} hiscores` : 'hiscores';
+  if (!hit.onAnvil) return `Not on Anvil, found on the ${where}`;
+  return hit.anvilType ? `On Anvil as ${hit.anvilType}, found on the ${where}` : `On Anvil, found on the ${where}`;
 }
 
 /** The page a hit opens. One name can hold a main and a Hardcore Worlds save, so the one asked for is named. */

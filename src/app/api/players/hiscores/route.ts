@@ -4,6 +4,12 @@ import { getClientIp } from '@/lib/clientIp';
 import { outsideName } from '@/lib/outsideYearRules';
 import { anyHiscoresCard, publicHiscoresCard, tableHiscoresCard } from '@/lib/publicHiscoresCard';
 import { rateLimitByKey } from '@/lib/rate-limit';
+import { and, eq, isNotNull } from 'drizzle-orm';
+import { db } from '@/db';
+import { accounts } from '@/db/schema';
+import { rosterTypeLabel, rosterTypeOf } from '@/lib/accountType';
+import { normalizeRsn } from '@/lib/auth';
+import { ownerNotBanned } from '@/lib/bannedPeople';
 import { isSearchType, SEARCH_TYPE_LABEL, SEARCH_TYPE_TABLE } from '@/lib/searchTypes';
 
 /**
@@ -34,5 +40,14 @@ export async function GET(request: Request) {
   if (r.kind !== 'card') return NextResponse.json({ kind: r.kind === 'busy' ? 'busy' : 'none' });
   const { totalLevel, combatLevel, overallXp } = r.card;
   const on = r.card.statsFrom?.label ?? (type && type !== 'main' ? SEARCH_TYPE_LABEL[type] : null);
-  return NextResponse.json({ kind: 'found', player: { rsn: r.card.rsn, totalLevel, combatLevel, overallXp, on, type } });
+  // Asked for one type, a player who is on Anvil as another (or whose type nobody has said yet) lands
+  // here too: say so rather than "not on Anvil".
+  // clan-scope: global -- one character by name.
+  const [known] = await db
+    .select({ accountType: accounts.accountType, hardcoreWorldsAt: accounts.hardcoreWorldsAt })
+    .from(accounts)
+    .where(and(eq(accounts.rsnNormalized, normalizeRsn(rsn)), isNotNull(accounts.claimedAt), ownerNotBanned))
+    .limit(1);
+  const anvilType = known ? rosterTypeLabel(rosterTypeOf(known.accountType, known.hardcoreWorldsAt != null)) : null;
+  return NextResponse.json({ kind: 'found', player: { rsn: r.card.rsn, totalLevel, combatLevel, overallXp, on, type, onAnvil: !!known, anvilType } });
 }
