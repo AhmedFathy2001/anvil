@@ -60,6 +60,11 @@ const EVENT_LABELS: Record<string, { label: string; color: string }> = {
   // A trial from Anvil (lib/planTrials, lib/ownerTrials): started with the clan, or by Anvil staff.
   owner_trial_granted: { label: 'Trial from Anvil started', color: 'text-gold' },
   owner_trial_revoked: { label: 'Trial from Anvil ended early', color: 'text-text-muted' },
+  owner_trial_extended: { label: 'Trial from Anvil extended', color: 'text-gold' },
+  // Anvil staff changing who runs the clan, or barring someone (lib/staffClanPeople).
+  platform_clan_role_set: { label: 'Role changed by Anvil staff', color: 'text-gold' },
+  platform_clan_banned: { label: 'Banned by Anvil staff', color: 'text-red-400' },
+  platform_clan_unbanned: { label: 'Ban lifted by Anvil staff', color: 'text-accent-green-light' },
   // Clan ownership transfer requests (lib/ownershipTransfers): the 3-day hold, start to finish.
   ownership_transfer_requested: { label: 'Ownership transfer asked', color: 'text-gold' },
   ownership_transfer_cancelled: { label: 'Ownership transfer cancelled', color: 'text-text-muted' },

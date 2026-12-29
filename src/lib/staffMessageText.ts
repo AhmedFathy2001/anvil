@@ -13,3 +13,8 @@ export function ownerMessageDraft(clanName: string, why: string | null, welcome 
   const ask = 'Is there anything I can help with? Reply here and I will pick it up.';
   return why ? `${lead}\n\n${why}.\n\n${ask}` : `${lead}\n\n${ask}`;
 }
+
+/** A first draft to one person, about nothing in particular. Pure. */
+export function personMessageDraft(name: string): string {
+  return `Hi ${name}, this is Anvil.\n\n`;
+}

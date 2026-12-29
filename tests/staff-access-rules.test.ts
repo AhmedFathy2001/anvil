@@ -38,13 +38,22 @@ test('past names: JSON list or plain list, spaces and underscores alike', () => 
 });
 
 test('roster filters', () => {
-  const member = { kind: 'member', left: false };
-  const guest = { kind: 'guest', left: false };
-  const gone = { kind: 'member', left: true };
+  const base = { member: false, guest: false, staff: false, banned: false, awayDays: 0 };
+  const people = [
+    { ...base, member: true },
+    { ...base, guest: true },
+    { ...base, banned: true, awayDays: 90 }, // left, and banned
+    { ...base, staff: true, awayDays: 45 }, // runs it with no character on the roster
+    { ...base, member: true, guest: true, awayDays: null }, // a main seated, an alt as a guest
+  ];
+  const shown = (f: Parameters<typeof rosterFilterAllows>[0]) => people.flatMap((p, i) => (rosterFilterAllows(f, p) ? [i] : []));
   assert.equal(parseRosterFilter('nonsense'), 'current');
-  assert.deepEqual([member, guest, gone].map((s) => rosterFilterAllows('current', s)), [true, true, false]);
-  assert.deepEqual([member, guest, gone].map((s) => rosterFilterAllows('members', s)), [true, false, false]);
-  assert.deepEqual([member, guest, gone].map((s) => rosterFilterAllows('guests', s)), [false, true, false]);
-  assert.deepEqual([member, guest, gone].map((s) => rosterFilterAllows('left', s)), [false, false, true]);
-  assert.deepEqual([member, guest, gone].map((s) => rosterFilterAllows('all', s)), [true, true, true]);
+  assert.deepEqual(shown('current'), [0, 1, 3, 4]);
+  assert.deepEqual(shown('members'), [0, 4]);
+  assert.deepEqual(shown('guests'), [1], 'someone with a member seat is a member');
+  assert.deepEqual(shown('staff'), [3]);
+  assert.deepEqual(shown('away'), [3], 'neither someone who left nor someone we know nothing about');
+  assert.deepEqual(shown('banned'), [2]);
+  assert.deepEqual(shown('left'), [2]);
+  assert.deepEqual(shown('all'), [0, 1, 2, 3, 4]);
 });

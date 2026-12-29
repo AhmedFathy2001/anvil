@@ -153,8 +153,7 @@ export function staffPages(isRoot: boolean): StaffPage[] {
     { href: '/staff/clans', label: 'Clans on Anvil', where: 'Clans', words: 'billing' },
     { href: '/staff/ghost-clans', label: 'Ghost clans', where: 'Clans' },
     { href: '/staff/servers', label: 'Discord servers', where: 'Clans' },
-    { href: '/staff/people', label: 'People', where: 'People', words: 'users' },
-    { href: '/staff/people/find', label: 'Find a person', where: 'People', words: 'search user rsn discord' },
+    { href: '/staff/people', label: 'People', where: 'People', words: 'users find a person search user rsn character past name discord' },
     ...(isRoot
       ? [
           { href: '/staff/money', label: 'Money', where: 'Money', words: 'revenue' },

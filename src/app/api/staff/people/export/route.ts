@@ -1,5 +1,6 @@
 import { requirePlatformApi } from '@/lib/platformAccess';
 import { browsePeople, PEOPLE_SORTS, SUPPORTER_FILTERS, type PeopleSort } from '@/lib/platformView';
+import { possibleDuplicates } from '@/lib/duplicatePeople';
 import { csvResponse, toCsv } from '@/lib/csv';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,8 @@ export async function GET(request: Request) {
   if ('response' in gate) return gate.response;
   const sp = new URL(request.url).searchParams;
   const yn = (v: string | null) => (v === 'yes' || v === 'no' ? v : null);
-  const sort = PEOPLE_SORTS.includes(sp.get('sort') as PeopleSort) ? (sp.get('sort') as PeopleSort) : 'connected';
+  const view = sp.get('view');
+  const sort = PEOPLE_SORTS.includes(sp.get('sort') as PeopleSort) ? (sp.get('sort') as PeopleSort) : view === 'new' ? 'newest' : 'connected';
   const supporter = (SUPPORTER_FILTERS as readonly string[]).includes(sp.get('supporter') ?? '') ? sp.get('supporter') : null;
   const { rows } = await browsePeople(
     {
@@ -27,6 +29,8 @@ export async function GET(request: Request) {
       banned: yn(sp.get('banned')),
       multiClan: sp.get('multi') === 'true',
       supporter,
+      createdSince: view === 'new' ? new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10) : null,
+      onlyIds: view === 'duplicates' ? [...(await possibleDuplicates()).keys()] : null,
       sort,
     },
     1,

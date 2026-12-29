@@ -113,6 +113,26 @@ async function listForTarget(kind: TrialKind, id: number, now: number) {
   return row ?? null;
 }
 
+/** Move a clan's running plan trial's end later. The trial row is the entitlement, so that is all it takes. */
+export async function extendPlanTrial(clanId: number, days: number, actorUserId: number, now = Date.now()): Promise<{ endsAt: Date }> {
+  if (!validTrialDays(days)) throw new TrialError(`Extend by 1 to ${TRIAL_MAX_DAYS} days.`);
+  return db.transaction(async (tx) => {
+    const [t] = await tx
+      .select()
+      .from(ownerTrials)
+      .where(and(eq(ownerTrials.kind, 'plan'), eq(ownerTrials.clanId, clanId), isNull(ownerTrials.revokedAt), sql`${ownerTrials.endsAt} > ${new Date(now).toISOString()}`))
+      .limit(1)
+      .for('update');
+    if (!t) throw new TrialError('No plan trial is running, so there is nothing to extend. Start one instead.', 409);
+    const endsAt = new Date(t.endsAt.getTime() + days * 86_400_000);
+    if (endsAt.getTime() - now > TRIAL_MAX_DAYS * 86_400_000) throw new TrialError(`A trial can end at most ${TRIAL_MAX_DAYS} days from now.`);
+    // A reminder already sent named the old date, so they get another for the new one.
+    await tx.update(ownerTrials).set({ endsAt, days: t.days + days, remindedAt: null }).where(eq(ownerTrials.id, t.id));
+    await tx.insert(clanAuditLog).values({ clanId, eventType: 'owner_trial_extended', actorUserId, newValue: JSON.stringify({ trialId: t.id, kind: 'plan', tier: t.tier, days, endsAt: endsAt.toISOString() }), notes: 'owner' });
+    return { endsAt };
+  });
+}
+
 /** End a trial now and take the entitlement back. False if it is unknown or already revoked. */
 export async function revokeTrial(id: number, actorUserId: number, now = Date.now()): Promise<boolean> {
   const t = await db.query.ownerTrials.findFirst({ where: eq(ownerTrials.id, id) });

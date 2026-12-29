@@ -9,6 +9,7 @@ import { SUPPORTER_TIERS, type SupporterTierId } from '@/lib/supporterTiers';
 import Select from '@/components/Select';
 import Checkbox from '@/components/Checkbox';
 import Input from '@/components/Input';
+import { BTN } from '../_components/ui';
 
 interface Gift {
   id: number;
@@ -122,9 +123,10 @@ export default function SupporterGift({ playerId }: { playerId: number }) {
       <button
         type="button"
         onClick={toggle}
-        className="rounded-lg border border-card-border px-3 py-1 text-xs text-gold hover:border-gold/40"
+        aria-expanded={open}
+        className={`${BTN} w-full`}
       >
-        Gift Supporter… {open ? '▴' : '▾'}
+        {open ? 'Close Supporter gift' : 'Gift Supporter'}
       </button>
       {open && (
         <div className="mt-2 space-y-3 rounded-lg border border-card-border bg-brown-dark/40 p-3 text-xs">
@@ -235,7 +237,7 @@ export default function SupporterGift({ playerId }: { playerId: number }) {
                 {standing.source === 'gift' && standing.gift && (
                   <span className="text-gray-400">
                     {' '}
-                    · temporary, from a staff gift
+                    (temporary, from a staff gift
                     {(() => {
                       const by = gifts?.find((g) => g.id === standing.gift?.id)?.grantedBy;
                       return by ? ` by ${by}` : '';
@@ -246,6 +248,7 @@ export default function SupporterGift({ playerId }: { playerId: number }) {
                         until <LocalTime date={standing.gift.endsAt} />, then {tierName(standing.paid ?? standing.earned)}
                       </>
                     ) : null}
+                    )
                   </span>
                 )}
               </dd>
@@ -262,7 +265,7 @@ export default function SupporterGift({ playerId }: { playerId: number }) {
                     <span className="text-gray-400">{g.queuedDays ?? 0} days stored, starting when their paid membership ends</span>
                   ) : g.neverStarted ? (
                     <span className="text-gray-500">
-                      {g.queuedDays ?? 0} days stored · removed before it started{g.endedBy ? ` by ${g.endedBy}` : ''}
+                      {g.queuedDays ?? 0} days stored, removed before it started{g.endedBy ? ` by ${g.endedBy}` : ''}
                     </span>
                   ) : (
                   <span className="text-gray-500">
@@ -273,12 +276,12 @@ export default function SupporterGift({ playerId }: { playerId: number }) {
                         to <LocalTime date={g.endsAt} />
                       </>
                     )}
-                    {!g.live && (g.endedBy ? ` · ended early by ${g.endedBy}` : ' · ended')}
-                    {!!g.addedDays && ` · ${g.addedDays} days added since`}
+                    {!g.live && (g.endedBy ? `, ended early by ${g.endedBy}` : ', ended')}
+                    {!!g.addedDays && `, ${g.addedDays} days added since`}
                   </span>
                   )}
-                  <span className="text-gray-500">· given by {g.grantedBy ?? 'unknown (no audit entry)'}</span>
-                  {g.note && <span className="text-gray-500">· “{g.note}”</span>}
+                  <span className="text-gray-500">given by {g.grantedBy ?? 'unknown (no audit entry)'}</span>
+                  {g.note && <span className="text-gray-500">“{g.note}”</span>}
                   {(g.live || g.queued) && (
                     <button
                       type="button"

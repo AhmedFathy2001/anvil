@@ -1,108 +1,95 @@
 import { notFound } from 'next/navigation';
 
-import { allClans, browsePeople, PEOPLE_SORTS, personDetail, SUPPORTER_FILTERS, type PeopleSort } from '@/lib/platformView';
-import { requirePlatformPage } from '@/lib/platformAccess';
-import { logStaffAccess } from '@/lib/staffAccess';
-import ClanLink from '@/components/ClanLink';
 import { hasPlatformRole } from '@/lib/clanRoles';
-import PeopleClient from './PeopleClient';
-import DeletedAccountBans from './DeletedAccountBans';
 import { deletedAccountPlatformBans } from '@/lib/deletedAccountBans';
+import { possibleDuplicates } from '@/lib/duplicatePeople';
+import { requirePlatformPage } from '@/lib/platformAccess';
+import { allClans, browsePeople, PEOPLE_SORTS, SUPPORTER_FILTERS, type PeopleSort } from '@/lib/platformView';
+import { logStaffAccess } from '@/lib/staffAccess';
+import DeletedAccountBans from './DeletedAccountBans';
+import MergeButton from './MergeButton';
+import PeopleClient from './PeopleClient';
 
 export const dynamic = 'force-dynamic';
 
-export default async function StaffPeoplePage({
-  searchParams,
-}: {
-  searchParams: Promise<{
-    q?: string;
-    clan?: string;
-    login?: string;
-    accounts?: string;
-    banned?: string;
-    multi?: string;
-    sort?: string;
-    page?: string;
-    supporter?: string;
-  }>;
-}) {
+const NEW_DAYS = 7;
+
+/**
+ * Everyone on Anvil: one search, a few ready-made views, and the one picked beside the list with what
+ * staff do most. A person's own page (/staff/people/[id]) has the rest.
+ */
+export default async function StaffPeoplePage({ searchParams }: { searchParams: Promise<Partial<Record<'q' | 'view' | 'clan' | 'login' | 'accounts' | 'banned' | 'multi' | 'sort' | 'page' | 'supporter', string>>> }) {
   const actor = await requirePlatformPage('support');
   if (!actor) notFound();
 
   const sp = await searchParams;
-  const q = sp.q ?? '';
+  const q = typeof sp.q === 'string' ? sp.q : '';
   // A search for somebody is a look at somebody: written down like the person page (lib/staffAccess).
   if (q.trim()) await logStaffAccess(actor.user.userId, { kind: 'rsn_search', term: q });
-  const sort: PeopleSort = PEOPLE_SORTS.includes(sp.sort as PeopleSort)
-    ? (sp.sort as PeopleSort)
-    : 'connected';
+  const yn = (v?: string): 'yes' | 'no' | '' => (v === 'yes' || v === 'no' ? v : '');
+  const view = sp.view === 'new' || sp.view === 'duplicates' ? sp.view : '';
   const filters = {
-    clanId: sp.clan ?? '',
-    login: sp.login === 'yes' || sp.login === 'no' ? sp.login : '',
-    accounts: sp.accounts === 'yes' || sp.accounts === 'no' ? sp.accounts : '',
-    // Accept the old checkbox URL as well as the new three-state filter.
-    banned: sp.banned === 'yes' || sp.banned === 'no' ? sp.banned : sp.banned === 'true' ? 'yes' : '',
-    multiClan: sp.multi === 'true',
+    view,
+    clan: sp.clan ?? '',
+    login: yn(sp.login),
+    accounts: yn(sp.accounts),
+    // The old checkbox's address, too.
+    banned: sp.banned === 'true' ? ('yes' as const) : yn(sp.banned),
+    multi: sp.multi === 'true' ? 'true' : '',
     supporter: (SUPPORTER_FILTERS as readonly string[]).includes(sp.supporter ?? '') ? (sp.supporter as string) : '',
-    sort,
+    sort: PEOPLE_SORTS.includes(sp.sort as PeopleSort) ? (sp.sort as PeopleSort) : view === 'new' ? 'newest' : 'connected',
   };
 
+  const maybe = await possibleDuplicates();
   const [deletedBans, browse, clans] = await Promise.all([
     // Platform bans whose account has since been deleted: no person to list above.
     deletedAccountPlatformBans(),
     browsePeople(
       {
         q,
-        clanId: filters.clanId ? Number(filters.clanId) : null,
-        login: filters.login === 'yes' || filters.login === 'no' ? filters.login : null,
-        accounts: filters.accounts === 'yes' || filters.accounts === 'no' ? filters.accounts : null,
-        banned: filters.banned === 'yes' || filters.banned === 'no' ? filters.banned : null,
-        multiClan: filters.multiClan,
+        clanId: Number(filters.clan) || null,
+        login: filters.login || null,
+        accounts: filters.accounts || null,
+        banned: filters.banned || null,
+        multiClan: !!filters.multi,
         supporter: filters.supporter || null,
-        sort,
+        createdSince: view === 'new' ? daysAgo(NEW_DAYS) : null,
+        onlyIds: view === 'duplicates' ? [...maybe.keys()] : null,
+        sort: filters.sort as PeopleSort,
       },
       Number(sp.page) || 1,
     ),
     allClans(),
   ]);
-  // Detail cards follow the SAME filtered, sorted ids as the browse query. Previously search used a
-  // separate unfiltered query, so picking “No login” could still show a person with a login.
-  const results = q
-    ? (await Promise.all(browse.rows.map((row) => personDetail(row.playerId)))).filter(
-        (person): person is NonNullable<typeof person> => person != null,
-      )
-    : [];
+  const canWrite = hasPlatformRole(actor.role, 'staff');
 
   return (
     <div>
-      <h1 className="text-2xl font-bold">People</h1>
-      <p className="mt-1 text-sm text-gray-400">
-        One human, all their accounts, every clan they are in. The platform ban here bars someone
-        everywhere — a clan removing someone is a different thing entirely, and stays the clan&rsquo;s.
-      </p>
-      <p className="mt-2 text-sm">
-        <ClanLink href="/staff/people/find" className="text-gold hover:underline">
-          Find a character by name, past names included
-        </ClanLink>
-      </p>
-      <div className="mt-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">People</h1>
+        {canWrite && <MergeButton source={null} viewerPlayerId={actor.user.playerId} label="Merge two people" />}
+      </div>
+      <div className="mt-4">
         <PeopleClient
-          key={JSON.stringify({ q, ...filters, page: browse.page })}
-          initialQuery={q}
-          results={results}
-          browse={browse}
+          key={JSON.stringify([q, filters, browse.page])}
+          rows={browse.rows.map((r) => ({ ...r, maybe: maybe.get(r.playerId) ?? null }))}
+          total={browse.total}
+          page={browse.page}
+          pages={browse.pages}
+          q={q}
           filters={filters}
           clans={clans.map((c) => ({ id: c.id, name: c.name }))}
-          canWrite={hasPlatformRole(actor.role, 'staff')}
+          canWrite={canWrite}
           canGrant={hasPlatformRole(actor.role, 'root')}
-          // Who is looking, so their own row does not offer them the two actions the API refuses.
+          // Who is looking, so their own row does not offer them what the API refuses.
           viewerPlayerId={actor.user.playerId}
         />
       </div>
-      <DeletedAccountBans
-        initial={deletedBans.map((b) => ({ id: b.id, discordId: b.discordId, bannedAt: b.bannedAt }))}
-        canWrite={hasPlatformRole(actor.role, 'staff')}
-      />
+      <DeletedAccountBans initial={deletedBans.map((b) => ({ id: b.id, discordId: b.discordId, bannedAt: b.bannedAt }))} canWrite={canWrite} />
     </div>
   );
+}
+
+function daysAgo(n: number): string {
+  return new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 }

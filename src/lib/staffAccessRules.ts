@@ -81,48 +81,76 @@ export function normalRsn(s: string): string {
 
 /** Does a stored previous-names list (JSON array or comma/newline separated) hold this name? */
 export function pastNamesMatch(previous: string | null | undefined, query: string): string[] {
+  const q = normalRsn(query);
+  return q ? pastNames(previous).filter((n) => normalRsn(n).includes(q)) : [];
+}
+
+/** Every name in an accounts.previous_rsns value: a JSON list (of names or {rsn}), or an old plain list. */
+export function pastNames(previous: string | null | undefined): string[] {
   if (!previous) return [];
   let names: string[] = [];
   try {
     const parsed = JSON.parse(previous) as unknown;
-    if (Array.isArray(parsed)) names = parsed.map((n) => (typeof n === 'string' ? n : typeof n === 'object' && n && 'rsn' in n ? String((n as { rsn: unknown }).rsn) : '')).filter(Boolean);
+    if (Array.isArray(parsed)) names = parsed.map((n) => (typeof n === 'string' ? n : typeof n === 'object' && n && 'rsn' in n ? String((n as { rsn: unknown }).rsn) : ''));
   } catch {
     names = previous.split(/[,\n]/);
   }
-  const q = normalRsn(query);
-  return q ? names.map((n) => n.trim()).filter((n) => n && normalRsn(n).includes(q)) : [];
+  return names.map((n) => n.trim()).filter(Boolean);
 }
 
 // ── Roster filters ────────────────────────────────────────────────────────────────────────────
 
-export const ROSTER_FILTERS = ['current', 'members', 'guests', 'left', 'all'] as const;
+export const ROSTER_FILTERS = ['current', 'staff', 'away', 'members', 'guests', 'banned', 'left', 'all'] as const;
 export type RosterFilter = (typeof ROSTER_FILTERS)[number];
 
 export const ROSTER_FILTER_LABEL: Record<RosterFilter, string> = {
-  current: 'Everyone current',
+  current: 'Everyone',
+  staff: 'Runs the clan',
+  away: 'Away 30 days',
   members: 'Members',
   guests: 'Guests',
+  banned: 'Banned',
   left: 'Left',
-  all: 'Everyone, left included',
+  all: 'Left included',
 };
+
+export const AWAY_DAYS = 30;
 
 export function parseRosterFilter(v: string | null | undefined): RosterFilter {
   return (ROSTER_FILTERS as readonly string[]).includes(v ?? '') ? (v as RosterFilter) : 'current';
 }
 
-/** Does one seat show under the filter? */
-export function rosterFilterAllows(f: RosterFilter, seat: { kind: string; left: boolean }): boolean {
+/** One person in one clan, as the filters see them. Their characters may hold different seats. */
+export interface RosterFacts {
+  member: boolean;
+  guest: boolean;
+  /** Clan authority above an ordinary member. A person can hold it with no character on the roster. */
+  staff: boolean;
+  banned: boolean;
+  /** Days since they last played; null when nothing says. */
+  awayDays: number | null;
+}
+
+/** Does one person show under the filter? */
+export function rosterFilterAllows(f: RosterFilter, p: RosterFacts): boolean {
+  const here = p.member || p.guest || p.staff;
   switch (f) {
     case 'all':
       return true;
     case 'left':
-      return seat.left;
+      return !here;
     case 'members':
-      return !seat.left && seat.kind === 'member';
+      return p.member;
     case 'guests':
-      return !seat.left && seat.kind !== 'member';
+      return p.guest && !p.member;
+    case 'staff':
+      return p.staff;
+    case 'banned':
+      return p.banned;
+    case 'away':
+      return here && p.awayDays != null && p.awayDays >= AWAY_DAYS;
     default:
-      return !seat.left;
+      return here;
   }
 }
 

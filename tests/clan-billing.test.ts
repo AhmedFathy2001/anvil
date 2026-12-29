@@ -82,7 +82,7 @@ test('CANCELLING IS THE ROW THAT WAS INVISIBLE — still paid up, still served, 
   );
   assert.equal(s.state, 'cancelling');
   assert.equal(s.attention, true);
-  assert.match(s.label, /Cancelling · 11 days left/);
+  assert.match(s.label, /Cancelling, 11 days left/);
 });
 
 test('a subscription whose period end went by is lapsed, after a day of grace', () => {
