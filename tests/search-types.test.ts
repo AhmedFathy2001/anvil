@@ -5,6 +5,7 @@
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { hiscoresHitNote } from '../src/components/useHiscoresLookup.ts';
 import { ACCOUNT_TYPES } from '../src/lib/accountType.ts';
 import { mayListBoard } from '../src/lib/goalBoardRules.ts';
 import { isSearchType, noPlayerLine, SEARCH_ACCOUNT_TYPES, SEARCH_TYPES, SEARCH_TYPE_TABLE } from '../src/lib/searchTypes.ts';
@@ -42,6 +43,13 @@ test('a Hardcore Worlds card says where its numbers are from; an ironman one nee
   const iron = await tableHiscoresCard('Some One', 'ironman', read);
   assert.ok(iron.kind === 'card' && !iron.card.statsFrom);
   assert.deepEqual(asked, ['hardcore_mains', 'ironman']);
+});
+
+test('a hit says whether they are on Anvil', () => {
+  const hit = { rsn: 'A', totalLevel: 1, combatLevel: null, overallXp: null, on: null, type: 'main' as const };
+  assert.equal(hiscoresHitNote(hit), 'Not on Anvil, found on the hiscores');
+  assert.equal(hiscoresHitNote({ ...hit, onAnvil: true, anvilType: 'Ironman' }), 'On Anvil as Ironman, found on the hiscores');
+  assert.equal(hiscoresHitNote({ ...hit, onAnvil: true, anvilType: null, on: 'Hardcore Worlds' }), 'On Anvil, found on the Hardcore Worlds hiscores');
 });
 
 test('who may show a goal board on Anvil', () => {

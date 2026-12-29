@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 
 import AccountTypePicker from '@/components/AccountTypePicker';
 import type { PlayerHit } from '@/components/PlayerHitRow';
-import { hiscoresHitHref, sameTypedName, useHiscoresLookup } from '@/components/useHiscoresLookup';
+import { hiscoresHitHref, hiscoresHitNote, sameTypedName, useHiscoresLookup } from '@/components/useHiscoresLookup';
 import { rosterTypeLabel } from '@/lib/accountType';
 import { noPlayerLine, type SearchType } from '@/lib/searchTypes';
 import type { SearchResponse, SearchResult } from '@/app/api/search/route';
@@ -164,7 +164,7 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
   const groups = useMemo(
     (): Group[] =>
       hit
-        ? [...anvil, { title: 'Hiscores', rows: [{ id: `hs-${hit.rsn}`, label: hit.rsn, detail: `Not on Anvil, found on the ${hit.on ? `${hit.on} hiscores` : 'hiscores'}`, places: [{ clan: '', href: hiscoresHitHref(hit) }] }] }]
+        ? [...anvil, { title: 'Hiscores', rows: [{ id: `hs-${hit.rsn}`, label: hit.rsn, detail: hiscoresHitNote(hit), places: [{ clan: '', href: hiscoresHitHref(hit) }] }] }]
         : anvil,
     [hit, anvil],
   );
