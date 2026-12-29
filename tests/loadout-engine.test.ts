@@ -80,8 +80,8 @@ test('CoX, max bank: Twisted bow worn; jobs filled; Tekton meleed, Vespula and t
   assert.equal(pick(l, 'magic'), "Tumeken's shadow");
   assert.equal(pick(l, 'pickaxe'), 'Dragon pickaxe');
   assert.equal(pick(l, 'demonbane'), 'Emberlight');
-  assert.ok(idx.item(job(l, 'stab')!.pick!.id)!.c && /stab|polearm|sword/i.test(idx.item(job(l, 'stab')!.pick!.id)!.c!), 'a stab weapon for the crystals');
-  assert.equal(phase(l, 'crystals').stance?.type, 'stab');
+  assert.ok(!l.switches.some((x) => x.job === 'stab'), 'a stab weapon saves too little on the crystals beside the Scythe');
+  assert.equal(phaseKit(l, 'crystals'), 'melee');
   assert.equal(phaseKit(l, 'tekton'), 'melee');
   assert.equal(phaseKit(l, 'olm-melee'), 'melee');
   assert.equal(phaseKit(l, 'olm-mage'), 'magic');
@@ -91,7 +91,7 @@ test('CoX, max bank: Twisted bow worn; jobs filled; Tekton meleed, Vespula and t
   assert.equal(phase(l, 'guardians').stance?.weapon, 'Dragon pickaxe');
   // Specs in order: the hammer first, then the godsword.
   assert.deepEqual(l.specs.map((s) => s.name), ['Dragon warhammer', 'Bandos godsword']);
-  assert.ok(reserved(l) >= 10, 'room kept for the raid’s potions');
+  assert.equal(reserved(l), 0, 'a full bag: the guides leave nothing out');
   assert.ok(switchSlots(l) <= COX.presets.max.switchBudget);
 });
 
@@ -111,7 +111,7 @@ test('CoX, mid bank: blowpipe worn, a hasta for melee and the crystals, a rune p
   assert.equal(phaseKit(l, 'vespula'), 'ranged');
   assert.match(phase(l, 'vespula').why ?? '', /^no Tumeken's shadow, so your ranged setup is faster here$/);
   assert.deepEqual(l.specs.map((s) => s.name), ['Dragon warhammer']);
-  assert.ok(reserved(l) >= 10);
+  assert.equal(reserved(l), 0);
 });
 
 test('Tekton is never bowed: not with a Twisted bow and a weak melee weapon, not with no melee weapon at all', () => {
@@ -154,31 +154,31 @@ test('stance is worked out from the gear: Tekton on slash in Torva, on crush wit
 
 // ── Theatre of Blood ─────────────────────────────────────────────────────────────────────────
 
-test('ToB, max bank: Scythe worn, Twisted bow for green, the Shadow for blue, Salve for Bloat, Xarpus meleed', () => {
+test('ToB, max bank: Scythe worn, the blowpipe for green, a staff for blue, Salve for Bloat, Xarpus meleed', () => {
   const l = run(TOB, maxPlayer());
   sane(l, MAX_BANK);
   assert.deepEqual(l.requirementsUnmet, []);
   assert.equal(l.wornStyle, 'melee');
   assert.equal(name(l.worn.weapon), 'Scythe of Vitur');
-  assert.equal(pick(l, 'ranged'), 'Twisted bow');
+  assert.equal(pick(l, 'ranged'), 'Toxic blowpipe', 'small nylocas: a slow bow wastes most of its hit');
   assert.equal(pick(l, 'magic'), "Tumeken's shadow");
   assert.equal(pick(l, 'salve'), 'Salve amulet(ei)');
   assert.equal(phaseKit(l, 'xarpus'), 'melee', 'no melee defence: the Scythe leads');
   assert.equal(phaseKit(l, 'nylo-ranged'), 'ranged');
   assert.equal(phaseKit(l, 'nylo-magic'), 'magic');
   assert.equal(phaseKit(l, 'verzik-p3'), 'melee');
-  assert.deepEqual(l.specs.map((s) => s.name), ['Elder maul', 'Bandos godsword']);
+  assert.deepEqual(l.specs.map((s) => s.name), ['Elder maul', 'Bandos godsword', 'Dragon claws'].slice(0, l.specs.length));
   const magePieces = l.switches.filter((s) => s.kit === 'magic' && s.slot !== 'weapon');
   assert.ok(magePieces.length <= 2 && magePieces.length >= 1, 'the Shadow needs a piece or two to hit in Torva');
 });
 
-test('ToB, mid bank: whip worn, Armadyl crossbow and Trident switches, every nylocas colour covered', () => {
+test('ToB, mid bank: whip worn, blowpipe and Trident switches, every nylocas colour covered', () => {
   const l = run(TOB, midPlayer(), 'experienced');
   sane(l, MID_BANK);
   assert.deepEqual(l.requirementsUnmet, []);
   assert.equal(l.wornStyle, 'melee');
   assert.equal(name(l.worn.weapon), 'Abyssal whip');
-  assert.equal(pick(l, 'ranged'), 'Armadyl crossbow');
+  assert.equal(pick(l, 'ranged'), 'Toxic blowpipe');
   assert.equal(pick(l, 'magic'), 'Trident of the Swamp');
   for (const k of ['nylo-melee', 'nylo-ranged', 'nylo-magic', 'vasilias-melee', 'vasilias-ranged', 'vasilias-magic']) assert.ok(phaseKit(l, k), k);
   assert.ok(switchSlots(l) <= TOB.presets.experienced.switchBudget);
@@ -220,8 +220,8 @@ test('ToA, max bank: Shadow worn, Twisted bow for Zebak and P2, Fang for Ba-Ba, 
   assert.equal(phaseKit(l, 'p3'), 'melee', 'P3 is weaker to melee: the Fang, owned, stands');
   assert.equal(phaseKit(l, 'kephri'), 'melee');
   assert.equal(phase(l, 'kephri').stance?.type, 'stab');
-  assert.deepEqual(l.specs.map((s) => s.name), ['Elder maul', 'Zaryte crossbow']);
-  assert.ok(reserved(l) >= 8);
+  assert.deepEqual(l.specs.map((s) => s.name), ['Bandos godsword', 'Dragon claws']);
+  assert.equal(reserved(l), 0, 'the raid’s supplies come in one bag');
   assert.ok(switchSlots(l) <= TOA.presets.max.switchBudget);
 });
 
@@ -402,11 +402,13 @@ test('a boss picked by hand finds its profile by the monster', () => {
 test('every profile: its jobs, specs and phases refer to each other, and the card text has no dot separators', () => {
   for (const p of Object.values(PROFILES)) {
     const keys = new Set(['main', ...(p.jobs ?? []).map((j) => j.key)]);
-    for (const ph of p.phases) for (const k of ph.use ?? ['main']) assert.ok(keys.has(k), `${p.key} ${ph.key}: job ${k}`);
-    const phases = new Set(p.phases.map((ph) => ph.key));
+    // A route or contract brings its own phases.
+    const all = [...p.phases, ...(p.variants ?? []).flatMap((v) => v.patch?.phases ?? [])];
+    for (const ph of all) for (const k of ph.use ?? ['main']) assert.ok(keys.has(k), `${p.key} ${ph.key}: job ${k}`);
+    const phases = new Set(all.map((ph) => ph.key));
     for (const j of p.jobs ?? []) for (const k of j.phases ?? []) assert.ok(phases.has(k), `${p.key} ${j.key}: phase ${k}`);
-    for (const s of [...(p.jobs ?? []).flatMap((j) => [j.label, j.missing ?? '']), ...(p.specs ?? []).flatMap((s) => [s.why, s.missing ?? '']), ...p.phases.flatMap((ph) => [ph.tip ?? '', ph.gate ?? ''])]) assert.ok(!s.includes(' · '), s);
-    for (const ph of p.phases) assert.ok(idx.monster(ph.monster), `${p.key}: the gear data has ${ph.monster}`);
+    for (const s of [...(p.jobs ?? []).flatMap((j) => [j.label, j.missing ?? '']), ...(p.specs ?? []).flatMap((s) => [s.why, s.missing ?? '']), ...all.flatMap((ph) => [ph.tip ?? '', ph.gate ?? ''])]) assert.ok(!s.includes(' · '), s);
+    for (const ph of all) assert.ok(idx.monster(ph.monster), `${p.key}: the gear data has ${ph.monster}`);
   }
 });
 

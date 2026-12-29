@@ -38,14 +38,14 @@ const toa = (preset: Plan) => trip('toa', preset, MAGIC_WORN, 300);
 test('only trips with a boss profile use the engine; the plan is learner / experienced / max', () => {
   assert.ok(hasProfile('toa') && hasProfile('vorkath') && hasProfile('zulrah') && hasProfile('tob') && hasProfile('cox') && hasProfile('doom') && hasProfile('nex'));
   assert.ok(hasProfile('m:Yama#Normal') && hasProfile('m:Araxxor#In combat'), 'a boss picked by hand');
-  assert.ok(!hasProfile('barrows') && !hasProfile('m:Scurrius'));
-  assert.equal(loadoutFor({ contentKey: 'barrows', preset: null, idx, worn: [], inventory: [], bank: [], state: null, levels: null, raidLevel: null, nameOf, holds: () => [], isRunePouch: () => false }), null);
+  assert.ok(hasProfile('m:Scurrius'), 'any single monster has one, worked out from the wiki');
+  assert.equal(loadoutFor({ contentKey: 'wintertodt', preset: null, idx, worn: [], inventory: [], bank: [], state: null, levels: null, raidLevel: null, nameOf, holds: () => [], isRunePouch: () => false }), null);
   assert.equal(cleanPlan('max'), 'max');
   assert.equal(cleanPlan('junk'), null);
   assert.equal(toa(null).got!.plan.preset, DEFAULT_PLAN);
 });
 
-test('ToA: the worn loadout fills the doll, the switches come first in a 28-slot inventory, the raid supply room is left empty', () => {
+test('ToA: the worn loadout fills the doll, the switches come first in a 28-slot inventory, supplies in the rest', () => {
   const { worn, bank, holds, got } = toa('experienced');
   assert.ok(got);
   const { setup, plan, loadout } = got!;
@@ -55,9 +55,9 @@ test('ToA: the worn loadout fills the doll, the switches come first in a 28-slot
   const switches = loadout.inventory.filter((s) => s?.kind === 'switch' || s?.kind === 'spec').length;
   assert.ok(setup.inventory!.slice(0, switches).every((x) => x && idx.item(x.id)), 'switches first');
   const empty = setup.inventory!.filter((x) => !x).length;
-  assert.ok(empty >= 10, `${empty} empty slots: room for the raid's supplies`);
+  assert.ok(empty <= 3, `${empty} empty slots: the raid's supplies come in one bag`);
   assert.ok(setup.inventory!.slice(28 - empty).every((x) => !x), 'the empty room at the end');
-  assert.ok(plan.info.some((l) => /^\d+ switch slots, \d+ for supplies, 10 free for the raid's supplies$/.test(l)), plan.info.join(' | '));
+  assert.ok(plan.info.some((l) => /^\d+ switch slots, \d+ for supplies$/.test(l)), plan.info.join(' | '));
   assert.ok(plan.info.some((l) => /Wardens P2 \(Tumeken's\).*: Twisted bow \(Rapid\)$/.test(l)), plan.info.join(' | '));
   assert.ok(plan.info.some((l) => /^Ranged: Twisted bow and \d pieces?$/.test(l)), plan.info.join(' | '));
 
@@ -125,7 +125,7 @@ test('panel: "Avoid Defence XP" is one plain row that flips the setting (trip-de
 const names = (ids: (number | null | undefined)[]) => ids.filter((x): x is number => x != null).map((x) => nameOf(x));
 const kitPieces = (l: Loadout, kit: string) => l.switches.filter((s) => s.kit === kit && s.slot !== 'weapon' && s.slot !== 'ammo');
 
-test('ToB, max bank: Scythe worn in melee armour, a Twisted bow switch, and the magic switch is a weapon and at most two pieces', () => {
+test('ToB, max bank: Scythe worn in melee armour, a blowpipe switch, and the magic switch is a weapon and at most two pieces', () => {
   for (const preset of ['learner', 'experienced', 'max'] as const) {
     const { got } = trip('tob', preset);
     const l = got!.loadout;
@@ -133,7 +133,7 @@ test('ToB, max bank: Scythe worn in melee armour, a Twisted bow switch, and the 
     assert.equal(l.wornStyle, 'melee', preset);
     assert.equal(nameOf(l.worn.weapon!), 'Scythe of Vitur', `${preset}: the Scythe is worn`);
     assert.match(nameOf(l.worn.body!), /torva|bandos|inquisitor/i, `${preset}: melee body worn`);
-    assert.ok(l.switches.some((s) => s.kit === 'ranged' && s.slot === 'weapon' && /^twisted bow$/i.test(s.name)), `${preset}: a Twisted bow switch`);
+    assert.ok(l.switches.some((s) => s.kit === 'ranged' && s.slot === 'weapon' && /^toxic blowpipe$/i.test(s.name)), `${preset}: a blowpipe switch`);
     assert.ok(l.switches.some((s) => s.kit === 'magic' && s.slot === 'weapon'), `${preset}: a magic weapon switch for the blue nylocas`);
     const mage = kitPieces(l, 'magic');
     assert.ok(mage.length <= 2, `${preset}: ${mage.length} magic pieces (${mage.map((s) => s.name).join(', ')})`);
@@ -151,7 +151,7 @@ test('ToB, max bank: Scythe worn in melee armour, a Twisted bow switch, and the 
   assert.ok(learner.inventory.filter((s) => s?.kind === 'supply').length > max.inventory.filter((s) => s?.kind === 'supply').length);
 });
 
-test('CoX, max bank: Twisted bow worn, a melee switch for the Olm melee hand, a magic switch for the mage hand, room for the raid supplies', () => {
+test('CoX, max bank: Twisted bow worn, a melee switch for the Olm melee hand, a magic switch for the mage hand', () => {
   for (const preset of ['learner', 'experienced', 'max'] as const) {
     const l = trip('cox', preset).got!.loadout;
     assert.deepEqual(l.requirementsUnmet, [], preset);
@@ -160,8 +160,8 @@ test('CoX, max bank: Twisted bow worn, a melee switch for the Olm melee hand, a 
     assert.ok(l.switches.some((s) => s.kit === 'melee' && s.slot === 'weapon'), `${preset}: melee weapon`);
     assert.equal(l.phases.find((p) => p.key === 'olm-melee')?.kit, 'melee', `${preset}: the melee hand is meleed`);
     assert.notEqual(l.phases.find((p) => p.key === 'olm-head')?.kit, 'melee', 'the head is out of melee reach');
-    assert.ok(l.inventory.filter((s) => s?.kind === 'reserved').length >= 10, `${preset}: free slots for the raid's potions`);
-    assert.ok(kitPieces(l, 'magic').length <= 3, `${preset}: ${names(kitPieces(l, 'magic').map((s) => s.id)).join(', ')}`);
+    // The guides carry up to six magic pieces for the mage hand.
+    assert.ok(kitPieces(l, 'magic').length <= 6, `${preset}: ${names(kitPieces(l, 'magic').map((s) => s.id)).join(', ')}`);
   }
   assert.ok(trip('cox', 'max').got!.loadout.switches.some((s) => s.kit === 'magic' && s.slot === 'weapon'), 'max: a magic weapon for the mage hand');
 });

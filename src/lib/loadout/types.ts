@@ -16,6 +16,8 @@
 
 import type { AttackType, Slot } from '../dps/tables';
 import type { TargetMods } from '../dps/targets';
+import type { Spot } from './groups';
+import type { FightWay } from './ways';
 
 export type Style = 'melee' | 'ranged' | 'magic';
 export type Preset = 'learner' | 'experienced' | 'max';
@@ -35,6 +37,10 @@ export interface PhaseProfile {
    * engine turns it into each phase's real share of the time (`LoadoutPhase.timeShare`).
    */
   share: number;
+  /** The monster's numbers here when the dataset's aren't it (a Yama contract): hitpoints, [Defence, Magic], defence bonuses. */
+  stats?: { hp?: number; lv?: [number, number]; d?: number[]; fa?: number };
+  /** Only this role's work (the Dagon'hai's channels): left out for the others, and for a team with no role picked. */
+  role?: string;
   /** Styles that can damage it here. */
   allowed: Style[];
   /** Styles the phase cannot be done without: each gets at least a weapon switch. */
@@ -45,6 +51,8 @@ export interface PhaseProfile {
   minStyles?: number;
   /** A spell the phase must be done with (Vorkath's spawn: Crumble Undead), from a staff that autocasts it. */
   cast?: string;
+  /** Monsters in reach of an area hit here, on average (lib/loadout/groups). Unset: one. */
+  pile?: number;
   /** Extra monster attributes the item effects read (dragon, demon, undead, kalphite…). */
   tags?: string[];
   /** A per-hit damage cap (Zulrah: 50). */
@@ -56,8 +64,28 @@ export interface PhaseProfile {
   mods?: TargetMods;
   /** Every hit that lands is a max hit (the Wardens' core): accuracy and the roll don't matter. */
   alwaysMaxHit?: boolean;
+  /** Every hit lands and accuracy sets how hard it hits (the Wardens' shield in P2). */
+  accuracyDamage?: boolean;
+  /** Many small ones (`share` of them): what a hit has over each one's hitpoints is wasted. */
+  each?: boolean;
+  /** Its hitpoints are the same whatever the team. */
+  fixedHp?: boolean;
+  /** How much of a ToA raid level's extra hitpoints it gets (the core: a quarter). Default 1. */
+  raidHp?: number;
   /** Every hit lands (demonbane on Doom's shield): accuracy doesn't matter, the roll does. */
   alwaysHits?: boolean;
+  /**
+   * It slams, and a melee attack timed with one is free: half as much damage again on its first hit,
+   * against 15% of its Defence on crush (the Maggot King).
+   */
+  slams?: boolean;
+  /**
+   * Fire spells burn it: each cast that lands adds `burn` damage and takes `off` its magic defence, up to
+   * five times. The staves that cast fast hold all five; the others about three (our estimate).
+   */
+  fire?: { off: number; burn: number };
+  /** The hitpoints its guides hold in full Dharok's, by plan. Unset: Dharok's set is worth nothing here. */
+  lowHp?: Partial<Record<Preset, number>>;
   /** The target's size for multi-hit weapons, when the phase's target isn't the dataset monster's. */
   size?: number;
   /** The name the DPS engine should see (its ToA rules match names: "Obelisk"). */
@@ -95,6 +123,8 @@ export interface PhaseProfile {
  */
 export interface JobProfile {
   key: string;
+  /** Only this role brings it (the Theatre ranger's chinchompas). */
+  role?: string;
   /** The card's name for it: "Stab for the crystals", "Melee punish". */
   label: string;
   /** 'main': the worn style. */
@@ -141,6 +171,10 @@ export interface SpecSlot {
   missing?: string;
   /** Supplies that take its slot when nothing is owned. */
   instead?: { kind: SupplyKind; count: number };
+  /** The phase it is saved for: a CA that limits that phase's styles limits this spec too. */
+  phase?: string;
+  /** Brought only when it helps: owning none says nothing. */
+  quiet?: boolean;
 }
 
 export type SupplyKind =
@@ -157,13 +191,17 @@ export type SupplyKind =
   | 'magic-boost'
   | 'combat'
   | 'teleport-zulrah'
-  | 'raid-supplies';
+  /** Run energy: staminas first. A raid's one falls back to Vile Vigour (lib/loadout/engine). */
+  | 'energy'
+  | 'raid-supplies'
+  /** The worn style's own boost (a combat, ranging or magic one), known once the style is picked. */
+  | 'boost';
 
 export interface SupplyLine {
   kind: SupplyKind;
   /** Inventory slots for it. */
   count: number;
-  /** Takes whatever room is left, up to `count` (food, last). */
+  /** Takes whatever room is left, up to `count` (food, last). Several share the room by their counts. */
   fill?: true;
   /** Slots kept empty for something picked up inside (ToA's supply chests). */
   reserve?: true;
@@ -181,6 +219,8 @@ export interface PresetPlan {
    * is its weapon and a piece or two, never a full robe set. Unset: no cap beyond the budget.
    */
   kitPieces?: Partial<Record<Style, number>>;
+  /** Seconds a run a switch has to save to be packed over a supply. Unset: any gain, up to the budget. */
+  slotWorth?: number;
   supplies: SupplyLine[];
 }
 
@@ -201,6 +241,39 @@ export interface ProfileMode {
   values: readonly number[];
 }
 
+/** How a raid's monsters grow with its team (lib/loadout/team); 'none': the same for any number. */
+export type TeamScale = 'toa' | 'cox' | 'tob' | 'tfa' | 'none';
+
+/** Spells cast by hand beside the fighting, from one spellbook: the best the player's Magic allows of each list. */
+export interface HandCast {
+  book: 'standard' | 'ancient' | 'arceuus' | 'lunar';
+  /** `of`: only the first castable one of each is brought (an element's surge, else its wave). */
+  spells: { level: number; spell: string; of?: string; runes: Record<string, number> }[];
+}
+
+/** What one player of a raid team does (the Theatre's melee, ranger and freezers). */
+export interface ProfileRole {
+  key: string;
+  label: string;
+  /** The team sizes that have it. */
+  teams: number[];
+  /** The versions of the fight that have it (a route's bosses). Unset: every one. */
+  variants?: string[];
+  /** Phase key → how many players share it, by team size (none: not this role's). Phases not named are everyone's. */
+  split: Record<string, Partial<Record<number, number>>>;
+  cast?: HandCast;
+  thralls?: boolean;
+  /** Magic attack its spells want: armour is packed towards it. */
+  /**
+   * What its spells need to always land: the roll +`goal` magic attack gives with no prayer or set, so
+   * Augury, void and the Ice ancient sceptre bring the bonus needed down. `bare`: the wiki only gives the plain bonus.
+   */
+  magicAttack?: { goal: number; bare?: boolean; why: string };
+  kitPieces?: PresetPlan['kitPieces'];
+  supplies?: SupplyLine[];
+  notes?: string[];
+}
+
 /**
  * A version of the fight with other monsters (ToB's Entry and Hard Mode, CoX's Challenge Mode): each
  * phase's monster key swapped. The first variant is the default.
@@ -210,16 +283,34 @@ export interface ProfileVariant {
   label: string;
   /** Phase key → the DPS dataset monster key for this variant (phases not named keep theirs). */
   monsters: Record<string, string>;
+  /** What this version changes in the profile itself: other phases, a different main style, its own specs and plans. */
+  patch?: Partial<Pick<BossProfile, 'phases' | 'main' | 'jobs' | 'specs' | 'presets' | 'notes'>> & { minPrayerBonus?: number };
 }
 
 export interface BossProfile {
   /** The trip content key (lib/tripContent). */
   key: string;
   name: string;
+  /** Where it is fought (lib/loadout/groups): multi-combat makes area damage count, a cannon adds its own. */
+  spots?: Spot[];
+  /** Worked out from the monster's data alone (profiles/auto): the fastest main style is worn, no margin. */
+  auto?: boolean;
+  /** Several bosses each weak to something else: whatever is faster fights each, with no reviewed style to beat. */
+  fastest?: boolean;
   /** The wiki pages the facts came from. */
   sources: string[];
   modes?: ProfileMode[];
+  /** Fought in a team: the sizes offered, and how it scales. */
+  team?: { default: number; sizes: readonly number[]; scale: TeamScale };
+  roles?: ProfileRole[];
+  /** The ways it is fought (lib/loadout/ways): `roles` lists the same, for the card. */
+  ways?: FightWay[];
+  /** From the role picked. */
+  cast?: HandCast;
+  magicAttack?: ProfileRole['magicAttack'];
   variants?: ProfileVariant[];
+  /** The version a player on their own gets when none is picked. */
+  soloVariant?: string;
   phases: PhaseProfile[];
   /**
    * The style the strategy pages wear between switches (ToB: melee, the Scythe rooms; CoX: ranged,
@@ -232,12 +323,16 @@ export interface BossProfile {
    * instead only when its stepped-down loadout is at least 15% faster. Unset: [`worn`] or every style.
    */
   main?: Style[];
+  /** Worn prayer bonus to reach, whatever it costs in damage by our count (Glyphic Attenuation). */
+  minPrayerBonus?: number;
   /** The reference switches. */
   jobs?: JobProfile[];
   /** Spec weapon slots in the order they are used; the plan's `specs` says how many come along. */
   specs?: SpecSlot[];
   /** Spec weapons in the order the fight wants them (case-insensitive name patterns). Older form of `specs`. */
   spec?: { prefer: string[]; why: string };
+  /** A raid whose guides bring a thrall: the Book of the Dead and its runes, when owned. */
+  thralls?: boolean;
   /** Other names the fight is picked by on the trip card (monster keys of a boss picked by hand). */
   monsters?: string[];
   /** The potion each style's numbers assume (lib/dps/tables BOOSTS keys). */
@@ -258,6 +353,8 @@ export interface PlayerLevels {
   magic: number;
   prayer: number;
   hitpoints: number;
+  /** Run energy lasts longer with it; unset: 70. */
+  agility?: number;
 }
 
 export interface OwnedSupply {
@@ -301,13 +398,23 @@ export interface PlayerInput {
   /** An id's family key: two ids with one key are the same piece (cosmetic kits, (f)/(i) upgrades). */
   familyOf?: (id: number) => number | string;
   constraints?: LoadoutConstraints;
+  /** The player's own picks, never changed: worn pieces by slot, and items that keep an inventory slot. */
+  keep?: { worn?: Partial<Record<Slot, number>>; packed?: number[] };
   /** The fight's settings (ToA raid level). */
-  mode?: { raidLevel?: number; variant?: string };
+  mode?: { raidLevel?: number; variant?: string; spot?: string; team?: number; role?: string };
+  /** An item's price in gp, null when it has none. Unset: prices unknown, so nothing is held back in the Wilderness. */
+  priceOf?: (id: number) => number | null;
+  /** In the Wilderness: bring the best whatever a death costs. */
+  anyRisk?: boolean;
+  /** Leave the cannon in the bank. */
+  noCannon?: boolean;
   /**
    * Never train Defence: controlled and defensive melee, longrange and defensive autocast are left out
    * of every stance (default on at Defence 1, off otherwise, in lib/tripLoadout).
    */
   avoidDefenceXp?: boolean;
+  /** Fighting it on a Slayer task: a Slayer helm's boost counts. */
+  onTask?: boolean;
 }
 
 // ── The answer ───────────────────────────────────────────────────────────────────────────────
@@ -338,6 +445,8 @@ export interface LoadoutPhase {
   dps: number;
   seconds: number;
   timeShare: number;
+  /** Monsters each attack hits here, when more than one. */
+  pile?: number;
 }
 
 /** A job as filled for this player. */
@@ -372,9 +481,16 @@ export interface Loadout {
   specs: { id: number; name: string; stepDown?: string }[];
   inventory: (InvSlot | null)[];
   runePouch: { rune: string; perCast: number }[] | null;
+  /** Spells cast beside the fighting ones (a thrall, Vengeance, Blood Barrage). */
+  casts?: string[];
   /** The spells the carried staves autocast ("Fire Surge"). */
   spells: string[];
   spellbook: 'standard' | 'ancient' | 'arceuus' | 'lunar';
+  /** The place it is set up for, and whether a cannon comes along (null: none owned, or none allowed there). */
+  spot?: Spot | null;
+  cannon?: boolean | null;
+  /** Wilderness gear kept cheap past what a death leaves you; null: not in the Wilderness, or no prices. */
+  lowRisk?: boolean | null;
   /** A second ammo held in a worn Dizana's quiver. */
   quiverAmmo: number | null;
   phases: LoadoutPhase[];
@@ -382,6 +498,8 @@ export interface Loadout {
   expectedTime: number;
   /** From the inventory's healing and the profile's rough incoming damage. */
   killsPerTrip: number | null;
+  /** Seconds a kill costs with specials, spells and banking counted: what setups are compared by. Null for a raid. */
+  perKill?: number | null;
   why: Why[];
   /** The reference jobs as filled (the worn kit first). */
   jobs?: LoadoutJob[];

@@ -1,7 +1,7 @@
 // Defence-drain special attacks: how much Defence a spec takes off a target on average, within the
 // target's drain limits, so the loadout engine can rank the specs a player owns and fight the later
-// phases at the drained Defence. Plus the Voidwaker's guaranteed hit, the one damage spec the wiki
-// states plainly enough to model.
+// phases at the drained Defence. Plus the damage and healing specs
+// (Voidwaker, claws, kisten, the Saradomin and ancient godswords, the blowpipe): `specHit`.
 //
 // PURE. Facts from the OSRS Wiki's weapon pages, in our own words. Left out on purpose (the wiki is
 // unclear or the rule needs fight state we don't have): the bone dagger and Dorgeshuun crossbow
@@ -195,4 +195,70 @@ export function afterSpecs(base: Loadout, specWeapons: GearItem[], m: Monster, i
  */
 export function voidwakerSpec(r: DpsResult): { min: number; max: number; mean: number; hitChance: 1 } {
   return { min: Math.floor(r.maxHit * 0.5), max: Math.floor(r.maxHit * 1.5), mean: (Math.floor(r.maxHit * 0.5) + Math.floor(r.maxHit * 1.5)) / 2, hitChance: 1 };
+}
+
+/** A special attack used for its hit: damage, and what it gives back. Same rules as the drains above. */
+interface HitSpec {
+  match: RegExp;
+  cost: number;
+  acc: number;
+  /** Mean damage as a share of the normal max hit, for a chance `p` that one accuracy roll lands. */
+  mean: (p: number) => number;
+  vs?: 'slash' | 'crush';
+  /** Hitpoints and prayer points back, as shares of the damage dealt, and the least a hit gives. */
+  heal?: { share: number; min: number };
+  pray?: { share: number; min: number };
+  /** Ancient godsword: 25 more damage, and up to 25 (15% of the target's hitpoints) healed, if it stays close. */
+  sacrifice?: true;
+}
+const miss = (p: number) => 1 - p;
+/** Dragon claws: the first of four rolls to land sets the total (twice its own hit, on average). */
+const claws = (p: number) => p * 1.5 + miss(p) * p * 1.25 + miss(p) ** 2 * p + miss(p) ** 3 * p * 0.75;
+/** Burning claws: 75-175%, then 50-150%, then 25-125% of the max hit. */
+const burning = (p: number) => p * 1.25 + miss(p) * p + miss(p) ** 2 * p * 0.75;
+/** Crimson kisten: four rolls in one hit, 90% on average for the first to land and 20% more for each other. */
+const kisten = (p: number) => (1 - miss(p) ** 4) * 0.7 + 4 * p * 0.2;
+
+const HIT_SPECS: HitSpec[] = [
+  { match: /^saradomin godsword/i, cost: 50, acc: 2, mean: (p) => p * 0.55, vs: 'slash', heal: { share: 0.5, min: 10 }, pray: { share: 0.25, min: 5 } },
+  { match: /^ancient godsword/i, cost: 50, acc: 2, mean: (p) => p * 0.55, vs: 'slash', sacrifice: true },
+  { match: /^toxic blowpipe/i, cost: 50, acc: 2, mean: (p) => p * 0.75, heal: { share: 0.5, min: 0 } },
+  { match: /^voidwaker/i, cost: 50, acc: 1, mean: () => 1 },
+  { match: /^dragon claws/i, cost: 50, acc: 1, mean: claws, vs: 'slash' },
+  { match: /^burning claws/i, cost: 35, acc: 1, mean: burning, vs: 'slash' },
+  { match: /^crimson kisten/i, cost: 50, acc: 1, mean: kisten, vs: 'crush' },
+];
+
+export interface SpecHit {
+  cost: number;
+  /** Mean damage, hitpoints healed and prayer points restored by one spec. */
+  damage: number;
+  heals: number;
+  prayer: number;
+}
+
+/** What one damage or healing spec does to this target on average; null for any other weapon. */
+export function specHit(loadout: Loadout, m: Monster, items: ItemLookup, rules: EffectRule[] = []): SpecHit | null {
+  const weapon = items(loadout.gear.weapon);
+  const spec = HIT_SPECS.find((s) => s.match.test(weapon?.n ?? ''));
+  if (!spec || !weapon) return null;
+  let best: SpecHit | null = null;
+  stylesFor(weapon.c).forEach((s, style) => {
+    if (loadout.avoidDefenceXp && givesDefenceXp(s)) return;
+    const r = calculate({ ...loadout, style }, m, items, rules);
+    if (!r || !(r.maxHit > 0 && r.dps > 0)) return;
+    const idx = spec.vs === 'slash' ? 1 : spec.vs === 'crush' ? 2 : -1;
+    const def = idx < 0 ? r.defenceRoll : Math.floor((m.lv[0] + 9) * (m.d[idx] + 64) * (1 + (m.raidLevel ?? 0) / 250));
+    const p = hitChance(Math.floor(r.attackRoll * spec.acc), def);
+    const hit = r.maxHit * spec.mean(p);
+    const back = (x?: { share: number; min: number }) => (x ? Math.max(hit * x.share, p * x.min) : 0);
+    const got: SpecHit = {
+      cost: spec.cost,
+      damage: hit + (spec.sacrifice ? p * 25 : 0),
+      heals: spec.sacrifice ? p * Math.min(25, 0.15 * m.hp) : back(spec.heal),
+      prayer: back(spec.pray),
+    };
+    if (!best || got.damage > best.damage) best = got;
+  });
+  return best;
 }

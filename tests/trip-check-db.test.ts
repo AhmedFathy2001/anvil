@@ -318,10 +318,139 @@ test('start from Anvil’s loadout: only on your own character, only with a bank
   const { startFromAnvil } = await import('../src/lib/tripLoadoutStart.ts');
   const me = await user('StartMe');
   const other = await user('StartOther');
-  assert.deepEqual(await startFromAnvil(me, me.accountId, 'barrows', 'max'), { ok: false, error: 'Pick a boss and a plan.' }, 'no profile');
+  assert.deepEqual(await startFromAnvil(me, me.accountId, 'wintertodt', 'max'), { ok: false, error: 'Pick a boss and a plan.' }, 'no profile');
   assert.deepEqual(await startFromAnvil(me, me.accountId, 'zulrah', 'junk'), { ok: false, error: 'Pick a boss and a plan.' });
   assert.deepEqual(await startFromAnvil(other, me.accountId, 'zulrah', 'max'), { ok: false, error: 'Not one of your characters.' });
   const r = await startFromAnvil(me, me.accountId, 'zulrah', 'max');
   assert.equal(r.ok, false);
   assert.match((r as { error: string }).error, /hasn’t seen this character’s bank/);
+});
+
+test('adjust: inventory slots move, empty and take items from the bank; saving keeps the order', async () => {
+  const items = await import('../src/lib/playerItems.ts');
+  const { tripView, tripAct } = await import('../src/lib/pluginUi/tripView.ts');
+  const { ownTripSetup, saveOwnTripSetup } = await import('../src/lib/tripSetups.ts');
+  const { createHash } = await import('node:crypto');
+  const me = await user('MoveMe');
+  await pool.query(`UPDATE users SET plugin_token_hash = $1 WHERE id = $2`, [createHash('sha256').update('move-me').digest('hex'), me.userId]);
+  const at = () => new Date().toISOString();
+  await items.saveSnapshot(me.accountId, { bank: { items: [{ id: 22324 }, { id: 4587 }], readAt: at() }, equipment: { items: [{ id: 4151 }], readAt: at() }, inventory: { items: [{ id: 385 }, { id: 2434 }], readAt: at() } });
+  const req = () => new Request('https://example.test/api/plugin/ui', { headers: { Authorization: 'Bearer move-me', 'X-RSN': 'MoveMe' } });
+  const sid = await saveOwnTripSetup(me.userId, me.accountId, 'vorkath', { tier: 'advanced', name: 'Mine', style: 0, stats: { attack: 90, strength: 90, ranged: 90, magic: 90 }, gear: { weapon: 4151 }, inventory: [{ id: 385 }, null, { id: 2434 }] });
+  const args = { why: 'manual', content: 'vorkath' };
+  const picked = JSON.stringify(await tripView(req(), { ...args, sel: '0' }));
+  assert.match(picked, /Click another slot to swap them/);
+  assert.match(picked, /"swap":"i0:2434,i2:385"/, 'a click on the third slot swaps the two');
+  assert.match(picked, /"swap":"i0:\{1\}"/, 'the search puts its row in the slot');
+  assert.match(picked, /Ghrazi rapier/, 'and lists the bank');
+  const again = JSON.stringify(await tripView(req(), { ...args, swap: 'i0:2434,i2:385', sel: '5' }));
+  assert.match(again, /"swap":"i0:2434,i2:385,i5:\{1\}"/, 'the picks so far stay');
+  // A swap, an emptied slot and one from the bank, saved: every slot where it was put.
+  await tripAct(req(), 'trip-save', { content: 'vorkath', sid: String(sid), swap: 'i0:2434,i2:0,i6:4587' });
+  const inv = (await ownTripSetup(me.userId, me.accountId, 'vorkath'))?.inventory ?? [];
+  assert.deepEqual(Array.from({ length: 7 }, (_, i) => inv[i]?.id ?? null), [2434, null, null, null, null, null, 4587]);
+  // The site's page: two slots change places, one is emptied, by slot number only.
+  const site = await import('../src/lib/tripSetups.ts');
+  assert.equal(await site.updateSetupOfUser(me.userId, sid!, { move: [6, 0] }), null);
+  assert.equal(await site.updateSetupOfUser(me.userId, sid!, { move: [0, 27] }), null);
+  assert.equal(await site.updateSetupOfUser(me.userId, sid!, { remove: 6 }), null);
+  const moved = (await ownTripSetup(me.userId, me.accountId, 'vorkath'))?.inventory ?? [];
+  assert.deepEqual(moved.map((x, i) => (x ? [i, x.id] : null)).filter(Boolean), [[27, 4587]]);
+  for (const bad of [{ move: [0, 28] }, { move: [0] }, { move: 'x' }, { move: [-1, 2] }, { remove: 1.5 }]) assert.match((await site.updateSetupOfUser(me.userId, sid!, bad)) ?? '', /inventory slot/);
+});
+
+test('rebuild around my picks: the piece I chose stays, the rest is worked out again', async () => {
+  const items = await import('../src/lib/playerItems.ts');
+  const { tripView } = await import('../src/lib/pluginUi/tripView.ts');
+  const { createHash } = await import('node:crypto');
+  const me = await user('KeepMe');
+  await pool.query(`UPDATE users SET plugin_token_hash = $1 WHERE id = $2`, [createHash('sha256').update('keep-me').digest('hex'), me.userId]);
+  const at = () => new Date().toISOString();
+  await items.saveSnapshot(me.accountId, { bank: { items: [{ id: 22324 }, { id: 4587 }, { id: 385, q: 500 }, { id: 2434, q: 50 }], readAt: at() }, equipment: { items: [{ id: 4151 }], readAt: at() }, inventory: { items: [], readAt: at() } });
+  const req = () => new Request('https://example.test/api/plugin/ui', { headers: { Authorization: 'Bearer keep-me', 'X-RSN': 'KeepMe' } });
+  const args = { why: 'manual', content: 'm:Cerberus' };
+  const over = JSON.stringify(await tripView(req(), { ...args, swap: 'weapon:4587' }));
+  assert.match(over, /Rebuild around my picks/);
+  assert.match(over, /\d+\.\d DPS, was \d+\.\d/, 'what the pick costs');
+  const kept = JSON.stringify(await tripView(req(), { ...args, swap: 'weapon:4587', keep: '1' }));
+  assert.match(kept, /Rebuilt from your bank around your picks/);
+  assert.match(kept, /Only change what I picked/);
+  assert.match(kept, /Dragon scimitar/);
+  assert.match(kept, /"keep":"1"/, 'the next click keeps it rebuilt');
+});
+
+test('version, place and cannon: picked on the card, remembered, and the cannon can be turned back on', async () => {
+  const items = await import('../src/lib/playerItems.ts');
+  const { tripView, tripAct } = await import('../src/lib/pluginUi/tripView.ts');
+  const { fightPickFor } = await import('../src/lib/tripRaidLevel.ts');
+  const { createHash } = await import('node:crypto');
+  const me = await user('SpotMe');
+  await pool.query(`UPDATE users SET plugin_token_hash = $1 WHERE id = $2`, [createHash('sha256').update('spot-me').digest('hex'), me.userId]);
+  const at = () => new Date().toISOString();
+  const cannon = [6, 8, 10, 12].map((id) => ({ id }));
+  await items.saveSnapshot(me.accountId, { bank: { items: [{ id: 4587 }, { id: 385, q: 500 }, { id: 2434, q: 50 }, { id: 2, q: 5000 }, ...cannon], readAt: at() }, equipment: { items: [{ id: 4151 }], readAt: at() }, inventory: { items: [], readAt: at() } });
+  const req = () => new Request('https://example.test/api/plugin/ui', { headers: { Authorization: 'Bearer spot-me', 'X-RSN': 'SpotMe' } });
+  const content = 'm:Hellhound';
+  const first = JSON.stringify(await tripView(req(), { why: 'manual', content }));
+  assert.match(first, /"vr":"Hellhound#Level 136"/, 'its levels, as buttons');
+  assert.match(first, /"name":"sp"/, 'its places');
+  assert.match(first, /\(multi-combat\)/);
+  assert.match(first, /Bring the cannon/);
+  const off = JSON.stringify(await tripAct(req(), 'trip-fight', { content, cn: '0' }));
+  assert.equal((await fightPickFor(me.accountId, content)).cannon, false);
+  assert.match(off, /Bring the cannon/, 'still there to turn back on');
+  assert.match(off, /"cn":"1"/);
+  // Both dropdowns come along with either: the place is kept while the version is the same, dropped with another.
+  const version = (await fightPickFor(me.accountId, content)).variant;
+  assert.equal(version, null);
+  const sel = 'Hellhound#Level 122';
+  await tripAct(req(), 'trip-fight', { content }, { vr: sel, sp: 'Stronghold Slayer Cave' });
+  assert.equal((await fightPickFor(me.accountId, content)).spot, 'Stronghold Slayer Cave');
+  await tripAct(req(), 'trip-fight', { content }, { vr: 'Hellhound#Level 136', sp: 'Stronghold Slayer Cave' });
+  assert.deepEqual(await fightPickFor(me.accountId, content), { onTask: null, variant: 'Hellhound#Level 136', spot: null, cannon: false, team: null, role: null, lowRisk: null });
+  await tripAct(req(), 'trip-fight', { content }, { sp: 'Nowhere' });
+  assert.equal((await fightPickFor(me.accountId, content)).spot, null, 'a place it isn’t found is ignored');
+  // A raid's team and role, and low risk in the Wilderness.
+  assert.match(JSON.stringify(await tripView(req(), { why: 'manual', content: 'tob' })), /"name":"tm"/);
+  await tripAct(req(), 'trip-fight', { content: 'tob' }, { tm: '5', ro: 'melee' });
+  const tob = await fightPickFor(me.accountId, 'tob');
+  assert.deepEqual([tob.team, tob.role], [5, 'melee']);
+  await tripAct(req(), 'trip-fight', { content: 'tob' }, { tm: '9', ro: 'any' });
+  const after = await fightPickFor(me.accountId, 'tob');
+  assert.deepEqual([after.team, after.role], [5, null], 'a size the raid doesn’t have is ignored');
+  // The Fractured Archive: its lobby's bank picks it (no guide_areas row), and its route is a version.
+  assert.match(JSON.stringify(await tripView(req(), { region: '16470', why: 'manual' })), /The Fractured Archive/);
+  await tripAct(req(), 'trip-fight', { content: 'tfa' }, { vr: 'bdx', tm: '5', ro: 'freezer' });
+  const archive = await fightPickFor(me.accountId, 'tfa');
+  assert.deepEqual([archive.variant, archive.team, archive.role], ['bdx', 5, 'freezer']);
+  await tripAct(req(), 'trip-fight', { content: "m:Calvar'ion", lr: '0' });
+  assert.equal((await fightPickFor(me.accountId, "m:Calvar'ion")).lowRisk, false);
+});
+
+test('kits: kept on leaving the trip’s own bank, only ever counted together, gone with sharing off', async () => {
+  const items = await import('../src/lib/playerItems.ts');
+  const { tripView } = await import('../src/lib/pluginUi/tripView.ts');
+  const { combinedKits, saveTripKit } = await import('../src/lib/tripKits.ts');
+  const { createHash } = await import('node:crypto');
+  const me = await user('KitMe');
+  await pool.query(`UPDATE users SET plugin_token_hash = $1 WHERE id = $2`, [createHash('sha256').update('kit-me').digest('hex'), me.userId]);
+  const req = () => new Request('https://example.test/api/plugin/ui', { headers: { Authorization: 'Bearer kit-me', 'X-RSN': 'KitMe' } });
+  const at = new Date().toISOString();
+  const worn = [4151, 1127, 1079, 3105, 7462].map((id) => ({ id }));
+  const bag = Array.from({ length: 20 }, () => ({ id: 385 }));
+  await items.saveSnapshot(me.accountId, { bank: { items: [{ id: 995, q: 5 }], readAt: at }, equipment: { items: worn, readAt: at }, inventory: { items: bag, readAt: at } });
+  const name = (id: number) => `i${id}`;
+  await tripView(req(), { why: 'manual', content: 'toa' });
+  assert.equal((await combinedKits('toa', name)).people, 0, 'looking at a trip from anywhere keeps nothing');
+  await tripView(req(), { region: '13454', why: 'bank-close' });
+  assert.deepEqual(await combinedKits('toa', name), { people: 1, items: null }, 'one person is never shown');
+  const others = [];
+  for (let i = 0; i < 9; i++) others.push(await user(`Kit${i}`));
+  for (const [i, o] of others.entries()) await saveTripKit(o.accountId, 'toa', worn, [...bag, ...(i === 0 ? [{ id: 11802 }] : [])], { team: 1, role: null, variant: null });
+  const all = await combinedKits('toa', name);
+  assert.equal(all.people, 10);
+  assert.deepEqual(all.items!.find((x) => x.name === 'i385'), { name: 'i385', share: 1, each: 20 });
+  assert.ok(!all.items!.some((x) => x.name === 'i11802'), 'what one person brings is left out');
+  await items.deleteSnapshotsForUser(me.userId);
+  assert.deepEqual(await combinedKits('toa', name), { people: 9, items: null });
 });

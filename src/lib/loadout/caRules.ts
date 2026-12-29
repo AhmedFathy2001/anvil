@@ -25,6 +25,8 @@ export interface CaRule {
   preset?: Preset;
   /** The fight's version it is done in (ToB Hard Mode, CoX Challenge Mode). */
   variant?: string;
+  /** The team size its name asks for. */
+  team?: number;
 }
 
 const SPEED = { does: 'a fast kill: the Max DPS plan', preset: 'max' as const };
@@ -45,7 +47,7 @@ export const CA_RULES: readonly CaRule[] = [
   { id: 425, name: 'Helpful spirit who?', tier: 'Elite', boss: 'toa', does: 'nothing from the Helpful Spirit: bring your own supplies', constraints: { ownSupplies: true } },
   { id: 424, name: 'You are not prepared', tier: 'Master', boss: 'toa', does: 'only the tomb’s own supplies', constraints: { noSupplies: true } },
   { id: 428, name: 'Chompington', tier: 'Master', boss: 'toa', does: 'Zebak with melee only', constraints: { phaseStyles: { zebak: ['melee'] } } },
-  { id: 429, name: 'Fancy feet', tier: 'Master', boss: 'toa', does: 'Wardens P3 with melee only', constraints: { phaseStyles: { p3: ['melee'] } } },
+  { id: 429, name: 'Fancy feet', tier: 'Master', boss: 'toa', does: 'Wardens P3 with melee only, in a group with Insanity on', constraints: { phaseStyles: { p3: ['melee'] } } },
   { id: 421, name: 'Tombs Speed Runner', tier: 'Master', boss: 'toa', ...SPEED },
   { id: 422, name: 'Tombs Speed Runner II', tier: 'Grandmaster', boss: 'toa', ...SPEED },
   { id: 423, name: 'Tombs Speed Runner III', tier: 'Grandmaster', boss: 'toa', ...SPEED },
@@ -54,32 +56,32 @@ export const CA_RULES: readonly CaRule[] = [
   { id: 251, name: 'Can You Dance?', tier: 'Master', boss: 'tob', does: 'Xarpus with melee only', constraints: { phaseStyles: { xarpus: ['melee'] } } },
   { id: 252, name: 'Morytania Only', tier: 'Grandmaster', boss: 'tob', does: 'Barrows weapons only (Dawnbringer allowed)', constraints: { weaponsOnly: BARROWS } },
   { id: 379, name: 'Harder Mode III', tier: 'Grandmaster', boss: 'tob', does: 'no melee on Verzik P3', constraints: { phaseStyles: { 'verzik-p3': ['ranged', 'magic'] } }, variant: 'hard' },
-  { id: 254, name: 'Theatre (Duo) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED },
-  { id: 255, name: 'Theatre (Trio) Speed-Chaser', tier: 'Master', boss: 'tob', ...SPEED },
-  { id: 256, name: 'Theatre (Trio) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED },
-  { id: 257, name: 'Theatre (4-Scale) Speed-Chaser', tier: 'Master', boss: 'tob', ...SPEED },
-  { id: 258, name: 'Theatre (4-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED },
-  { id: 259, name: 'Theatre (5-Scale) Speed-Chaser', tier: 'Master', boss: 'tob', ...SPEED },
-  { id: 260, name: 'Theatre (5-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED },
+  { id: 254, name: 'Theatre (Duo) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED, team: 2 },
+  { id: 255, name: 'Theatre (Trio) Speed-Chaser', tier: 'Master', boss: 'tob', ...SPEED, team: 3 },
+  { id: 256, name: 'Theatre (Trio) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED, team: 3 },
+  { id: 257, name: 'Theatre (4-Scale) Speed-Chaser', tier: 'Master', boss: 'tob', ...SPEED, team: 4 },
+  { id: 258, name: 'Theatre (4-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED, team: 4 },
+  { id: 259, name: 'Theatre (5-Scale) Speed-Chaser', tier: 'Master', boss: 'tob', ...SPEED, team: 5 },
+  { id: 260, name: 'Theatre (5-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED, team: 5 },
   { id: 381, name: 'Hard Mode? Completed It', tier: 'Master', boss: 'tob', ...SPEED, variant: 'hard' },
-  { id: 382, name: 'Theatre: HM (Trio) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED, variant: 'hard' },
-  { id: 383, name: 'Theatre: HM (4-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED, variant: 'hard' },
-  { id: 384, name: 'Theatre: HM (5-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED, variant: 'hard' },
+  { id: 382, name: 'Theatre: HM (Trio) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED, variant: 'hard', team: 3 },
+  { id: 383, name: 'Theatre: HM (4-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED, variant: 'hard', team: 4 },
+  { id: 384, name: 'Theatre: HM (5-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'tob', ...SPEED, variant: 'hard', team: 5 },
   { id: 396, name: 'Theatre of Blood: SM Speed-Chaser', tier: 'Master', boss: 'tob', ...SPEED, variant: 'entry' },
   // Chambers of Xeric
-  { id: 322, name: 'Chambers of Xeric (Solo) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED },
-  { id: 323, name: 'Chambers of Xeric (Solo) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED },
-  { id: 324, name: 'Chambers of Xeric (5-Scale) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED },
-  { id: 325, name: 'Chambers of Xeric (5-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED },
-  { id: 326, name: 'Chambers of Xeric (Trio) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED },
-  { id: 327, name: 'Chambers of Xeric (Trio) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED },
+  { id: 322, name: 'Chambers of Xeric (Solo) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED, team: 1 },
+  { id: 323, name: 'Chambers of Xeric (Solo) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED, team: 1 },
+  { id: 324, name: 'Chambers of Xeric (5-Scale) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED, team: 5 },
+  { id: 325, name: 'Chambers of Xeric (5-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED, team: 5 },
+  { id: 326, name: 'Chambers of Xeric (Trio) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED, team: 3 },
+  { id: 327, name: 'Chambers of Xeric (Trio) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED, team: 3 },
   { id: 292, name: 'Dust Seeker', tier: 'Elite', boss: 'cox', ...SPEED, variant: 'cm' },
-  { id: 293, name: 'Chambers of Xeric: CM (Solo) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED, variant: 'cm' },
-  { id: 294, name: 'Chambers of Xeric: CM (Solo) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED, variant: 'cm' },
-  { id: 295, name: 'Chambers of Xeric: CM (5-Scale) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED, variant: 'cm' },
-  { id: 296, name: 'Chambers of Xeric: CM (5-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED, variant: 'cm' },
-  { id: 297, name: 'Chambers of Xeric: CM (Trio) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED, variant: 'cm' },
-  { id: 298, name: 'Chambers of Xeric: CM (Trio) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED, variant: 'cm' },
+  { id: 293, name: 'Chambers of Xeric: CM (Solo) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED, variant: 'cm', team: 1 },
+  { id: 294, name: 'Chambers of Xeric: CM (Solo) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED, variant: 'cm', team: 1 },
+  { id: 295, name: 'Chambers of Xeric: CM (5-Scale) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED, variant: 'cm', team: 5 },
+  { id: 296, name: 'Chambers of Xeric: CM (5-Scale) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED, variant: 'cm', team: 5 },
+  { id: 297, name: 'Chambers of Xeric: CM (Trio) Speed-Chaser', tier: 'Master', boss: 'cox', ...SPEED, variant: 'cm', team: 3 },
+  { id: 298, name: 'Chambers of Xeric: CM (Trio) Speed-Runner', tier: 'Grandmaster', boss: 'cox', ...SPEED, variant: 'cm', team: 3 },
 ];
 
 const TIER_ORDER = ['Easy', 'Medium', 'Hard', 'Elite', 'Master', 'Grandmaster'];

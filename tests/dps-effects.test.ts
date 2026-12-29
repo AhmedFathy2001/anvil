@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { bestStyle, calculate, twistedBow, type GearItem, type Loadout, type Monster } from '../src/lib/dps/engine.ts';
+import { bestOfRolls, bestStyle, calculate, twistedBow, type GearItem, type Loadout, type Monster } from '../src/lib/dps/engine.ts';
 import { applyDrain, afterSpecs, drainRoom, rankDrainSpecs, specDrain, voidwakerSpec } from '../src/lib/dps/specs.ts';
 import { givesDefenceXp, stylesFor } from '../src/lib/dps/tables.ts';
 import { styleShare, targetMods } from '../src/lib/dps/targets.ts';
@@ -317,4 +317,45 @@ test('Avoid Defence XP: controlled, defensive, longrange and defensive autocast 
   assert.equal(bestStyle({ ...melee('Zamorakian spear'), avoidDefenceXp: true }, t, lookup), null);
   const powered = bestStyle({ gear: { weapon: id('Sanguinesti staff') }, style: 0, stats: MAXED, avoidDefenceXp: true }, t, lookup)!;
   assert.equal(powered.result.style.stance, 'accurate');
+});
+
+test('Obligator: the thrust keeps its best roll and hits big targets harder; the smash is 3 ticks', () => {
+  assert.equal(bestOfRolls(1, 2), 0.75);
+  const l = melee('Obligator');
+  const at = (style: number, m: ReturnType<typeof mon>) => calculate({ ...l, style }, m, lookup)!;
+  const graardor = mon('General Graardor');
+  const thrust = at(1, graardor);
+  assert.equal(thrust.speed, 5);
+  assert.ok(thrust.effects.some((e) => /best of 2 damage rolls, \+40%/.test(e)), thrust.effects.join());
+  assert.equal(at(2, graardor).speed, 3);
+});
+
+const autocast = stylesFor('Staff').findIndex((s) => s.type === 'magic');
+
+// ── 6. Whole sets ───────────────────────────────────────────────────────────────────────────
+
+test("Barrows sets: Verac's, and Karil's and Ahrim's with the Amulet of the damned, only when whole", () => {
+  const t = plain(mon('Tekton', 'Normal'));
+  const verac = { head: "Verac's helm", body: "Verac's brassard", legs: "Verac's plateskirt" };
+  const says = (l: Loadout, re: RegExp) => (l.spell ? calculate({ ...l, style: autocast }, t, lookup)! : calculate(l, t, lookup)!).effects.some((e) => re.test(e));
+  const whole = calculate(melee("Verac's flail", verac), t, lookup)!;
+  const p = calculate(melee("Verac's flail", { head: verac.head, body: verac.body }), t, lookup)!;
+  assert.ok(whole.effects.some((e) => /^Verac's set/.test(e)));
+  assert.ok(!p.effects.some((e) => /^Verac's set/.test(e)));
+  assert.ok(whole.accuracy > 0.25 && Math.abs(whole.accuracy - (0.25 + 0.75 * p.accuracy)) < 0.02);
+  const karil = { head: "Karil's coif", body: "Karil's leathertop", legs: "Karil's leatherskirt", ammo: 'Bolt rack' };
+  assert.ok(says(melee("Karil's crossbow", { ...karil, neck: 'Amulet of the damned' }), /^Karil's set/));
+  assert.ok(!says(melee("Karil's crossbow", karil), /^Karil's set/));
+  const ahrim = { head: "Ahrim's hood", body: "Ahrim's robetop", legs: "Ahrim's robeskirt" };
+  const cast = (extra: Record<string, string>): Loadout => ({ ...melee("Ahrim's staff", extra), spell: 'Fire Wave', prayer: null, boost: null });
+  assert.ok(says(cast({ ...ahrim, neck: 'Amulet of the damned' }), /^Ahrim's set/));
+  assert.ok(!says(cast({ ...ahrim, neck: 'Occult necklace' }), /^Ahrim's set/));
+});
+
+test('Elite void mage: 5% magic damage, plain void none', () => {
+  const t = plain(mon('Tekton', 'Normal'));
+  const cast = (top: string, robe: string) => calculate({ ...melee("Ahrim's staff", { head: 'Void mage helm', body: top, legs: robe, hands: 'Void knight gloves' }), style: autocast, spell: 'Fire Surge', prayer: null, boost: null }, t, lookup)!;
+  const [elite, none] = [cast('Elite void top', 'Elite void robe'), cast('Void knight top', 'Void knight robe')];
+  assert.ok(elite.effects.some((e) => /\+5% damage/.test(e)));
+  assert.ok(elite.maxHit > none.maxHit);
 });

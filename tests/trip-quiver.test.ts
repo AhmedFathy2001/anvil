@@ -83,7 +83,7 @@ function card(over: Partial<TripInput> & { worn: InvItem[]; bank: InvItem[] }) {
   const isSpec = (x: number) => /elder maul|dragon claws|voidwaker/i.test(nameOf(x));
   const quiverAmmo = heldQuiverAmmo(input);
   const layout = tripLayout({ setup: input.setup, rows: check.rows, worn: over.worn, inventory, bank: over.bank, state: input.state, carries: wide([...over.worn, ...inventory]), owns: wide([...over.worn, ...inventory, ...over.bank]), slotOf, nameOf, isRunePouch: input.isRunePouch, isSpec, quiverAmmo });
-  const banks = layoutBanks(layout, { bank: over.bank, holds, needs, nameOf, isRunePouch: input.isRunePouch, isSpec, slotOf, isQuiver: (x) => x === QUIVER || holds(x).includes(QUIVER) });
+  const banks = layoutBanks(layout, { bank: over.bank, holds, needs, nameOf, isRunePouch: input.isRunePouch, slotOf, isQuiver: (x) => x === QUIVER || holds(x).includes(QUIVER) });
   return { check, layout, banks };
 }
 

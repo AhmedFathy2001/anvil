@@ -114,3 +114,26 @@ export async function avoidDefXpFor(accountId: number, defence: number | null | 
 export async function saveAvoidDefXp(accountId: number, on: boolean): Promise<void> {
   await savePrefs(accountId, { avoidDefXp: on });
 }
+
+/** What the card's own switches say about one fight: on a Slayer task or not, its version (a Yama contract, the Awakened one), where, and with a cannon or not. Null: not picked. */
+export interface FightPick {
+  onTask: boolean | null;
+  variant: string | null;
+  spot: string | null;
+  cannon: boolean | null;
+  /** A raid's team size, and the player's role in it. */
+  team: number | null;
+  role: string | null;
+  /** Cheap gear in the Wilderness past what a death leaves you. */
+  lowRisk: boolean | null;
+}
+export const NO_FIGHT_PICK: FightPick = { onTask: null, variant: null, spot: null, cannon: null, team: null, role: null, lowRisk: null };
+
+export async function fightPickFor(accountId: number, contentKey: string): Promise<FightPick> {
+  const v = (await prefsOf(accountId))[`fight:${contentKey.slice(0, 80)}`] as Partial<FightPick> | undefined;
+  return { onTask: typeof v?.onTask === 'boolean' ? v.onTask : null, variant: typeof v?.variant === 'string' ? v.variant : null, spot: typeof v?.spot === 'string' ? v.spot : null, cannon: typeof v?.cannon === 'boolean' ? v.cannon : null, team: typeof v?.team === 'number' && Number.isInteger(v.team) ? v.team : null, role: typeof v?.role === 'string' ? v.role : null, lowRisk: typeof v?.lowRisk === 'boolean' ? v.lowRisk : null };
+}
+
+export async function saveFightPick(accountId: number, contentKey: string, patch: Partial<FightPick>): Promise<void> {
+  await savePrefs(accountId, { [`fight:${contentKey.slice(0, 80)}`]: { ...(await fightPickFor(accountId, contentKey)), ...patch } });
+}

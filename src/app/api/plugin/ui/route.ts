@@ -17,12 +17,14 @@ import { rsText } from '@/lib/pluginUi/rsText';
 
 export const dynamic = 'force-dynamic';
 
-const str = (v: unknown): v is string => typeof v === 'string' && v.length <= 200;
+const str = (v: unknown, max = 200): v is string => typeof v === 'string' && v.length <= max;
+/** The trip card's picks name every slot changed (lib/tripEdits): 11 worn and 28 packed don't fit in 200. */
+const maxOf = (k: string) => (k === 'swap' ? 600 : 200);
 
 function strings(o: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (o && typeof o === 'object') {
-    for (const [k, v] of Object.entries(o)) if (str(v)) out[k] = v;
+    for (const [k, v] of Object.entries(o)) if (str(v, maxOf(k))) out[k] = v;
   }
   return out;
 }
@@ -31,7 +33,7 @@ function strings(o: unknown): Record<string, string> {
 export const GET = withRequestScope(async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const args: Record<string, string> = {};
-  for (const [k, v] of params) if (k !== 'v' && str(v)) args[k] = v;
+  for (const [k, v] of params) if (k !== 'v' && str(v, maxOf(k))) args[k] = v;
   const view = await pluginView(request, params.get('v') ?? '', args);
   if (!view) return NextResponse.json({ error: 'No such view' }, { status: 404 });
   return jsonWithEtag(request, rsText(view));

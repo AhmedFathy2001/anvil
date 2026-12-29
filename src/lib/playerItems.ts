@@ -7,7 +7,8 @@
 // never pulls. Turning sharing off sends a DELETE and the rows go.
 //
 // The plugin's `state` (spellbook, rune pouch, unlocked prayers: lib/tripState) is one more row,
-// container 'state' with no items, so it is read, owned and deleted exactly as the items are.
+// container 'state' with no items, so it is read, owned and deleted exactly as the items are. So is the
+// last kit taken to a trip ('kit:toa', lib/tripKits), read by nobody: only counted together with others'.
 
 import { and, eq, inArray } from 'drizzle-orm';
 

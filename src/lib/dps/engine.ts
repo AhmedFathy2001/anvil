@@ -21,7 +21,7 @@ import {
   type Spell,
 } from './tables';
 import { ruleApplies, type EffectRule } from './effects';
-import { ABYSSAL, CORPBANE, styleShare, targetMods, type Exemption, type TargetMods } from './targets';
+import { ABYSSAL, CORPBANE, styleShare, targetMods, toughness, RATBANE, type Exemption, type TargetMods } from './targets';
 
 // ── Data shapes (as emitted by scripts/build-gear-dataset.mjs) ───────────────────────────────
 
@@ -77,6 +77,12 @@ export interface Monster {
   drained?: number;
   hid?: 1;
   ovr?: 1;
+  /** How it attacks (the wiki's infobox): ticks between attacks, max hits [damage, what kind], styles. */
+  atk?: { sp: number; mh: [number, string][]; st: string[] };
+  /** Its attacks poison or envenom. */
+  psn?: 'poison' | 'venom';
+  /** Thralls can't hurt it. */
+  nth?: 1;
 }
 
 /** The Tombs of Amascut's bosses and what fights beside them: Tumeken's shadow is ×4 against them. */
@@ -119,6 +125,8 @@ export interface DpsResult {
   style: AttackStyle;
   kind: 'melee' | 'ranged' | 'magic';
   maxHit: number;
+  /** The most the first hit of an attack deals: half the max for two-hit weapons. */
+  firstHit: number;
   attackRoll: number;
   defenceRoll: number;
   accuracy: number;
@@ -171,6 +179,13 @@ function wornSet(gear: GearItem[], pieces: RegExp[]): boolean {
   return pieces.every((re) => has(gear, re));
 }
 
+/** All four of a Barrows brother's pieces (a fully degraded one, "… 0", does nothing). */
+function barrowsSet(gear: GearItem[], brother: 'ahrim' | 'karil' | 'verac'): boolean {
+  const pieces = { ahrim: ['hood', 'robetop', 'robeskirt', 'staff'], karil: ['coif', 'leathertop', 'leatherskirt', 'crossbow'], verac: ['helm', 'brassard', 'plateskirt', 'flail'] }[brother];
+  return pieces.every((p) => gear.some((g) => lc(g.n).startsWith(`${brother}'s ${p}`) && !/ 0$/.test(g.n)));
+}
+const DAMNED = /^amulet of the damned/i;
+
 function slotName(loadout: Loadout, items: ItemLookup, slot: Slot): string {
   return lc(items(loadout.gear[slot])?.n);
 }
@@ -181,12 +196,34 @@ export function hitChance(attackRoll: number, defenceRoll: number): number {
   return attackRoll / (2 * (defenceRoll + 1));
 }
 
+/** The chance to hit when the attack roll is made twice against one defence roll, the better kept. */
+function rolledTwice(a: number, d: number): number {
+  return a > d ? 1 - ((d + 2) * (2 * d + 3)) / (6 * (a + 1) ** 2) : (a * (4 * a + 5)) / (6 * (a + 1) * (d + 1));
+}
+
 /**
  * Average damage of one ACCURATE hit with max hit `m`: the roll is uniform 0..m, and an accurate
  * roll of 0 deals 1 instead, so the mean is m/2 + 1/(m+1) (the wiki's "Damage per second" pages).
  */
-export function avgAccurateHit(m: number): number {
-  return m > 0 ? m / 2 + 1 / (m + 1) : 0;
+/** The mean of the highest of `n` damage rolls, each 0 to `m`, less the target's flat armour. */
+export function bestOfRolls(m: number, n: number, flat = 0): number {
+  let sum = 0;
+  for (let k = 0; k <= m; k++) sum += (((k + 1) / (m + 1)) ** n - (k / (m + 1)) ** n) * Math.max(0, k - flat);
+  return sum;
+}
+
+export function avgAccurateHit(m: number, flat = 0): number {
+  if (!flat || m <= 0) return m > 0 ? m / 2 + 1 / (m + 1) : 0;
+  let sum = 0;
+  for (let k = 0; k <= m; k++) sum += Math.max(0, Math.max(1, k) - flat);
+  return sum / (m + 1);
+}
+
+/** The mean of a roll from `lo` to `hi` once flat armour is taken off (never under 0). */
+function meanAbove(lo: number, hi: number, flat: number): number {
+  let sum = 0;
+  for (let k = lo; k <= hi; k++) sum += Math.max(0, k - flat);
+  return sum / (hi - lo + 1);
 }
 
 function voidSet(gear: GearItem[], kind: 'melee' | 'ranged' | 'magic'): 'none' | 'void' | 'elite' {
@@ -254,7 +291,7 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
   }
   // Ammo-less bows ignore whatever is in the ammo slot; so do thrown weapons (the weapon is the ammo).
   const ammo = items(loadout.gear.ammo);
-  const ammoless = /crystal bow|bow of faerdhinen|craw's bow|webweaver|thrown|blowpipe/i.test(weapon?.n ?? '') || weapon?.c === 'Thrown' || weapon?.c === 'Chinchompas';
+  const ammoless = /crystal bow|bow of faerdhinen|craw's bow|webweaver|thrown|blowpipe|eclipse atlatl/i.test(weapon?.n ?? '') || weapon?.c === 'Thrown' || weapon?.c === 'Chinchompas';
   if (ammo && ammoless && kind === 'ranged') sum[6] -= ammo.b[6];
   // Dizana's quiver (charged or blessed): +10 ranged attack and +1 ranged strength on top of its
   // listed bonuses, while firing arrows from a bow or bolts from a crossbow.
@@ -270,9 +307,12 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
   }
 
   const salve = slotName(loadout, items, 'neck');
-  const salveE = undead && /salve amulet ?\(ei\)|salve amulet ?\(e\)/.test(salve);
+  // The amulet of avarice is a Salve amulet (ei) against revenants alone.
+  const avarice = /^amulet of avarice/.test(salve) && /^revenant/i.test(monster.n);
+  const salveE = avarice || (undead && /salve amulet ?\(ei\)|salve amulet ?\(e\)/.test(salve));
   const salveI = undead && !salveE && /salve amulet ?\(i\)|^salve amulet$/.test(salve);
-  const salveImbued = /\(ei\)|\(i\)/.test(salve);
+  const salveImbued = avarice || /\(ei\)|\(i\)/.test(salve);
+  const undeadAmulet = avarice ? 'Amulet of avarice: ×1.2 vs revenants' : null;
   const head = slotName(loadout, items, 'head');
   // Awakened Desert Treasure II bosses ignore the Slayer helm's on-task boost.
   const slayerHelm = loadout.onTask && /slayer helmet|black mask/.test(head) && !mods.awakened;
@@ -284,11 +324,33 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
   let maxHit = 0;
   let attackRoll = 0;
   let defenceRoll = 0;
+  /** Taken off every melee and ranged hit that lands (added, when negative); magic ignores it. */
+  const flat = kind === 'magic' ? 0 : (monster.fa ?? 0);
+  if (flat) effects.push(`Flat armour: ${flat > 0 ? `${flat} less` : `${-flat} more`} from every hit`);
   let hits = [1]; // damage fractions per attack (scythe: several)
   let fang: { stab: boolean; toa: boolean } | null = null;
+  /** Damage rolls an attack keeps the best of (the Obligator's thrust). */
+  /** The chance to hit, where it isn't one plain roll. */
+  let lands: number | null = null;
+  let rolls = 1;
 
   // Custom effect rules (lib/dps/effects), applied after each style's built-in effects.
   const applyRules = () => {
+    const tough = toughness(monster.n, attrs, { kind, weapon: weapon?.n ?? '', ammo: ammoless ? null : (ammo?.n ?? null), spell: loadout.spell ?? null, ring: items(loadout.gear.ring)?.n ?? '' });
+    if (tough) {
+      attackRoll = floor(attackRoll * tough.accuracy);
+      maxHit = floor(maxHit * tough.damage);
+      effects.push(tough.label);
+    }
+    if (RATBANE.test(weapon?.n ?? '') && attrs.has('rat')) {
+      maxHit += 10;
+      effects.push('Rat bone weapon: +10 max hit on rats');
+    }
+    if (kind === 'melee' && /^colossal blade/i.test(weapon?.n ?? '')) {
+      const more = 2 * Math.min(5, monster.sz ?? 1);
+      maxHit += more;
+      effects.push(`Colossal blade: +${more} max hit on a size-${monster.sz ?? 1} target`);
+    }
     const ctx = {
       weapon: weapon?.n ?? '',
       worn: gear.map((g) => g.n),
@@ -334,7 +396,7 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
       maxHit = floor(maxHit * d);
       effects.push(label);
     };
-    if (salveE) mul(1.2, 1.2, 'Salve amulet (e): ×1.2 vs undead');
+    if (salveE) mul(1.2, 1.2, undeadAmulet ?? 'Salve amulet (e): ×1.2 vs undead');
     else if (salveI) mul(7 / 6, 7 / 6, 'Salve amulet: ×7/6 vs undead');
     else if (slayerHelm) mul(7 / 6, 7 / 6, 'Slayer helm on task: ×7/6');
     const wn = weapon?.n ?? '';
@@ -346,7 +408,14 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
       mul((100 + pct) / 100, (100 + pct) / 100, `${db.label}: +${pct}% accuracy and damage vs demons`);
       escapes.push('demonbane');
     }
-    if (kalphite && /keris/i.test(wn)) mul(1, 4 / 3, 'Keris: ×4/3 damage vs kalphites');
+    if (kalphite && /keris/i.test(wn)) {
+      // One hit in 51 deals triple: 53/51 on average.
+      const amascut = /of amascut/i.test(wn);
+      const breach = /of breaching/i.test(wn);
+      mul(breach ? 1.33 : 1, amascut ? 1.15 : 1.33, `Keris: +${amascut ? 15 : 33}% damage${breach ? ', +33% accuracy' : ''} vs kalphites`);
+      hits = [53 / 51];
+    }
+    if (mods.wilderness && /^(viggora's|ursine) chainmace/i.test(wn)) mul(1.5, 1.5, `${wn}: ×1.5 in the Wilderness`);
     if (/^tzhaar-|^toktz-xil-ak|^toktz-mej/i.test(wn) && has(gear, /obsidian helmet/i) && has(gear, /obsidian platebody/i) && has(gear, /obsidian platelegs/i)) mul(1.1, 1.1, 'Obsidian armour: ×1.1');
     if (/^tzhaar-|^toktz-/i.test(wn) && /berserker necklace/i.test(salve)) mul(1, 1.2, 'Berserker necklace: ×1.2 damage');
     if (style.type === 'crush') {
@@ -368,10 +437,38 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     if (CORPBANE.test(wn) && style.type === 'stab') escapes.push('corpbane');
     if (ABYSSAL.test(wn)) escapes.push('abyssal');
 
+    // Two hits of half the max each. The macuahuitl's second only lands if its first did, and in the
+    // Blood Moon set each that lands has a 33% chance of a tick off the next attack.
+    if (/^(glacial temotli|sulphur blades|earthbound tecpatl|torag's hammers)/i.test(wn)) hits = [0.5, 0.5];
+    if (/^dual macuahuitl/i.test(wn)) {
+      const p = hitChance(attackRoll, defenceRoll);
+      hits = [0.5, 0.5 * p];
+      effects.push('Dual macuahuitl: two half hits, the second only after the first lands');
+      if (wornSet(gear, [/^blood moon helm/i, /^blood moon chestplate/i, /^blood moon tassets/i])) {
+        speed -= p * (1 - p) * 0.33 + p * p * (1 - 0.67 ** 2);
+        effects.push('Blood Moon set: a hit can bring the next attack a tick sooner');
+      }
+    }
+    // Verac's set: a quarter of attacks always land, for one more.
+    if (barrowsSet(gear, 'verac')) {
+      const p = hitChance(attackRoll, defenceRoll);
+      effects.push("Verac's set: a quarter of attacks always hit, for 1 more");
+      return finish(maxHit > 0 ? 0.25 * meanAbove(1, maxHit + 1, flat) + 0.75 * p * avgAccurateHit(maxHit, flat) : 0, 0.25 + 0.75 * p);
+    }
     if (/scythe of vitur/i.test(wn)) {
       const size = monster.sz ?? 1;
       hits = size >= 3 ? [1, 0.5, 0.25] : size === 2 ? [1, 0.5] : [1];
       if (hits.length > 1) effects.push(`Scythe of vitur: ${hits.length} hits on a size-${size} target`);
+    }
+    if (/^obligator/i.test(wn)) {
+      if (style.name === 'Smash') speed = 3;
+      else {
+        // Charged thrust: the best of two rolls, one more for each of stab and slash defended better than crush.
+        rolls = 2 + Number(monster.d[0] > monster.d[2]) + Number(monster.d[1] > monster.d[2]);
+        const tiles = Math.min(3, monster.sz ?? 1);
+        hits = [1 + 0.2 * (tiles - 1)];
+        effects.push(`Obligator thrust: the best of ${rolls} damage rolls${tiles > 1 ? `, +${20 * (tiles - 1)}% on a size-${monster.sz} target` : ''}`);
+      }
     }
     if (/^osmumten's fang/i.test(wn)) {
       fang = { stab: style.type === 'stab', toa: inToa };
@@ -383,14 +480,17 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     levels.ranged = rng;
     const st = style.stance === 'accurate' ? 3 : 0;
     let effAtt = floor(rng * pr.acc) + st + 8;
-    let effStr = floor(rng * pr.str) + st + 8;
+    // The Eclipse atlatl hits off Strength: the visible level, the ranged prayer and the melee strength bonus.
+    const atlatl = /^eclipse atlatl/i.test(weapon?.n ?? '');
+    const power = atlatl ? boostedLevel(loadout.stats.strength, loadout.boost, 'strength') : rng;
+    let effStr = floor(power * pr.str) + st + 8;
     const v = voidSet(gear, 'ranged');
     if (v !== 'none') {
       effAtt = floor(effAtt * 1.1);
       effStr = floor(effStr * (v === 'elite' ? 1.125 : 1.1));
       effects.push(`${v === 'elite' ? 'Elite void' : 'Void'} ranged: ×1.1 effective attack, ×${v === 'elite' ? 1.125 : 1.1} effective strength`);
     }
-    maxHit = floor(0.5 + (effStr * (sum[6] + 64)) / 640);
+    maxHit = floor(0.5 + (effStr * (sum[atlatl ? 5 : 6] + 64)) / 640);
     attackRoll = effAtt * (sum[4] + 64);
     if (style.stance === 'rapid') speed -= 1;
 
@@ -400,10 +500,18 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
       effects.push(label);
     };
     const wn = weapon?.n ?? '';
+    // These add to the Slayer helm's 15%, and multiply with the Salve amulet.
+    const hunterXbow = dragon && /dragon hunter crossbow/i.test(wn);
+    const revBow = !!mods.wilderness && /^(craw's bow|webweaver bow)/i.test(wn);
     // Scorching bow: +30% accuracy and damage vs demons; the damage adds to the Slayer helm's 15%.
     const scorch = demon && /^scorching bow/i.test(wn) ? bane(30) : 0;
-    if (salveE && salveImbued) mul(1.2, 1.2, 'Salve amulet (ei): ×1.2 vs undead');
+    if (salveE && salveImbued) mul(1.2, 1.2, undeadAmulet ?? 'Salve amulet (ei): ×1.2 vs undead');
     else if (salveI && salveImbued) mul(7 / 6, 7 / 6, 'Salve amulet (i): ×7/6 vs undead');
+    else if (atlatl && salveE) mul(1.2, 1.2, 'Salve amulet (e): ×1.2 vs undead');
+    else if (atlatl && salveI) mul(7 / 6, 7 / 6, 'Salve amulet: ×7/6 vs undead');
+    else if (atlatl && slayerHelm) mul(7 / 6, 7 / 6, 'Slayer helm on task: ×7/6');
+    else if (slayerImbued && hunterXbow) mul(1.45, 1.4, "Slayer helm (i) on task and Dragon hunter crossbow, added: +45% accuracy, +40% damage");
+    else if (slayerImbued && revBow) mul(1.65, 1.65, `Slayer helm (i) on task and ${wn} in the Wilderness, added: +65%`);
     else if (slayerImbued && scorch) mul(1.15, (115 + scorch) / 100, `Slayer helm (i) on task: ×1.15 accuracy; its 15% damage and the bow's ${scorch}% added`);
     else if (slayerImbued) mul(1.15, 1.15, 'Slayer helm (i) on task: ×1.15');
     if (scorch) {
@@ -411,7 +519,9 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
       mul((100 + scorch) / 100, added ? 1 : (100 + scorch) / 100, `Scorching bow: +${scorch}% accuracy and damage vs demons`);
       escapes.push('demonbane');
     }
-    if (dragon && /dragon hunter crossbow/i.test(wn)) mul(1.3, 1.25, 'Dragon hunter crossbow: ×1.3 accuracy, ×1.25 damage vs dragons');
+    const helmAdded = slayerImbued && !(salveE && salveImbued) && !(salveI && salveImbued);
+    if (revBow && !helmAdded) mul(1.5, 1.5, `${wn}: ×1.5 in the Wilderness`);
+    if (hunterXbow && !helmAdded) mul(1.3, 1.25, 'Dragon hunter crossbow: ×1.3 accuracy, ×1.25 damage vs dragons');
     if (/twisted bow/i.test(wn)) {
       const magic = Math.max(monster.lv[1], monster.mab ?? 0);
       const t = twistedBow(magic, mods.tbowCap ?? 250);
@@ -436,25 +546,43 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     }
 
     applyRules();
-    // Ammo-type defences: thrown/darts hit light, arrows standard, bolts heavy.
-    const defIdx = weapon?.c === 'Crossbow' ? 6 : weapon?.c === 'Bow' ? 5 : 4;
+    // Ammo-type defences: thrown/darts hit light, arrows standard, bolts and chinchompas heavy.
+    const defIdx = weapon?.c === 'Crossbow' || weapon?.c === 'Chinchompas' ? 6 : weapon?.c === 'Bow' ? 5 : 4;
     defenceRoll = defScale((monster.lv[0] + 9) * (monster.d[defIdx] + 64));
+
+    if (/^tonalztics of ralos/i.test(wn)) {
+      hits = [0.75, 0.75];
+      effects.push('Tonalztics of Ralos: two hits of up to 75% each while charged');
+    }
+    // Eclipse Moon set: a hit in five burns for 10.
+    if (atlatl && wornSet(gear, [/^eclipse moon helm/i, /^eclipse moon chestplate/i, /^eclipse moon tassets/i])) {
+      const p = hitChance(attackRoll, defenceRoll);
+      effects.push('Eclipse Moon set: one hit in five burns for 10');
+      return finish(p * (avgAccurateHit(maxHit, flat) + 0.2 * 10));
+    }
+
+    // Karil's set with the Amulet of the damned: one attack in four hits again for half as much.
+    if (barrowsSet(gear, 'karil') && has(gear, DAMNED)) {
+      const p = hitChance(attackRoll, defenceRoll);
+      effects.push("Karil's set with the Amulet of the damned: one attack in four hits again for half");
+      return finish(p * (avgAccurateHit(maxHit, flat) + 0.25 * avgAccurateHit(floor(maxHit / 2), flat)));
+    }
 
     // Enchanted bolt specials, as an expected value over the fight.
     const bolt = lc(ammo?.n);
     if (weapon?.c === 'Crossbow' && /\(e\)/.test(bolt)) {
       const p = hitChance(attackRoll, defenceRoll);
-      const normal = p * avgAccurateHit(maxHit);
+      const normal = p * avgAccurateHit(maxHit, flat);
       if (/ruby/.test(bolt)) {
         // 6% to hit for 20% of the target's CURRENT hitpoints (cap 100): averaged at half health.
         const proc = Math.min(100, floor(monster.hp * 0.5 * 0.2));
-        const perHit = 0.06 * proc + 0.94 * normal;
+        const perHit = 0.06 * Math.max(0, proc - flat) + 0.94 * normal;
         notes.push('Ruby bolts (e): averaged over the fight (target at half health on average).');
         return finish(perHit);
       }
       if (/diamond/.test(bolt)) {
         // 10% to hit for up to 115% of max, ignoring defence.
-        const perHit = 0.1 * avgAccurateHit(floor(maxHit * 1.15)) + 0.9 * normal;
+        const perHit = 0.1 * avgAccurateHit(floor(maxHit * 1.15), flat) + 0.9 * normal;
         return finish(perHit);
       }
     }
@@ -476,6 +604,21 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
         return null;
       }
       base = typeof spell.max === 'function' ? spell.max(mag) : spell.max;
+      // Slayer's staff (e) on a task: Magic Dart hits harder.
+      if (spell.name === 'Magic Dart' && loadout.onTask && /^slayer's staff \(e\)/i.test(weapon?.n ?? '')) base = 13 + floor(mag / 6);
+      // Added to the spell itself, so everything after multiplies them: the elemental amulets' +2 and the
+      // Chaos gauntlets' +3 on bolt spells.
+      if (spell.element && spell.book === 'standard') {
+        const neck = slotName(loadout, items, 'neck');
+        if (/^elemental amulet/.test(neck) || neck === `amulet of ${spell.element}`) {
+          base += 2;
+          effects.push(`${items(loadout.gear.neck)!.n}: +2 to the spell's max hit`);
+        }
+        if (/ bolt$/i.test(spell.name) && has(gear, /^chaos gauntlets/i)) {
+          base += 3;
+          effects.push("Chaos gauntlets: +3 to a bolt spell's max hit");
+        }
+      }
       speed = 5;
       if (/harmonised nightmare staff/i.test(wn) && spell.book === 'standard') speed = 4;
       // The Twinflame staff casts every 6 ticks.
@@ -491,7 +634,13 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     const magicAtt = sum[3] * shadowX;
     let dmgPct = Math.min(sum[7] * shadowX, 100);
     const v = voidSet(gear, 'magic');
-    if (v === 'elite') dmgPct += 2.5;
+    if (v === 'elite') dmgPct += 5;
+    // Virtus robes: 3% more each on Ancient Magicks.
+    const virtus = spell?.book === 'ancient' ? gear.filter((g) => /^virtus (mask|robe)/i.test(g.n)).length : 0;
+    if (virtus) {
+      dmgPct += 3 * virtus;
+      effects.push(`Virtus robes (${virtus} pieces): +${3 * virtus}% damage on Ancient Magicks`);
+    }
     if (salveE && salveImbued) dmgPct += 20;
     else if (salveI && salveImbued) dmgPct += 15;
 
@@ -499,11 +648,11 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     attackRoll = effMag * (magicAtt + 64);
     if (v !== 'none') {
       attackRoll = floor(attackRoll * 1.45);
-      effects.push(`${v === 'elite' ? 'Elite void (+2.5% damage)' : 'Void'} magic: ×1.45 accuracy`);
+      effects.push(`${v === 'elite' ? 'Elite void (+5% damage)' : 'Void'} magic: ×1.45 accuracy`);
     }
     if (salveE && salveImbued) {
       attackRoll = floor(attackRoll * 1.2);
-      effects.push('Salve amulet (ei): ×1.2 accuracy, +20% damage vs undead');
+      effects.push(undeadAmulet ?? 'Salve amulet (ei): ×1.2 accuracy, +20% damage vs undead');
     } else if (salveI && salveImbued) {
       attackRoll = floor(attackRoll * 1.15);
       effects.push('Salve amulet (i): ×1.15 accuracy, +15% damage vs undead');
@@ -526,6 +675,14 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     }
     const standard = spell?.book === 'standard';
     const elemental = !!spell?.element && standard;
+    if (mods.wilderness && /^(thammaron's|accursed) sceptre/i.test(wn)) {
+      amul(1.5, `${wn}: ×1.5 in the Wilderness`);
+      dmul(1.5);
+    }
+    if (standard && /^(smoke battlestaff|mystic smoke staff)/i.test(wn)) {
+      amul(1.1, `${wn}: ×1.1 accuracy and damage on standard spells`);
+      dmul(1.1);
+    }
     // Twinflame staff: +10% accuracy and damage on standard spells.
     const twinflame = /^twinflame staff/i.test(wn) && standard;
     if (twinflame) {
@@ -573,10 +730,22 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
       notes.push('Crumble Undead only works on undead.');
       maxHit = 0;
     }
-    defenceRoll = defScale((monster.lv[1] + 9) * (monster.d[3] + 64));
+    defenceRoll = defScale(((mods.magicByDefence ? monster.lv[0] : monster.lv[1]) + 9) * (monster.d[3] + 64));
+    const plain = hitChance(attackRoll, defenceRoll);
+    // Brimstone ring: a quarter of attacks roll against 10% less defence.
+    if (has(gear, /^brimstone ring/i)) {
+      lands = 0.75 * plain + 0.25 * hitChance(attackRoll, floor(defenceRoll * 0.9));
+      effects.push('Brimstone ring: a quarter of attacks ignore 10% of its magic defence');
+    }
+    // Confliction gauntlets: after a miss the next cast of a one-handed weapon rolls twice.
+    if (!weapon?.h2 && has(gear, /^confliction gauntlets/i)) {
+      const one = lands ?? plain;
+      const two = rolledTwice(attackRoll, defenceRoll);
+      lands = two / (1 + two - one);
+      effects.push('Confliction gauntlets: after a miss the next cast rolls accuracy twice');
+    }
   }
 
-  if (monster.fa) notes.push(`Flat armour (${monster.fa}) is not modelled.`);
   if (fang) {
     // Osmumten's fang: a hit lands for 15–85% of the max (no zeros), the mean half the max. With a
     // stab style it rolls accuracy twice: inside the Tombs both rolls are fresh (1 − (1 − p)²);
@@ -584,12 +753,18 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
     const A = attackRoll;
     const D = defenceRoll;
     const p0 = hitChance(A, D);
-    const p = !fang.stab ? p0 : fang.toa ? 1 - (1 - p0) ** 2 : A > D ? 1 - ((D + 2) * (2 * D + 3)) / (6 * (A + 1) ** 2) : (A * (4 * A + 5)) / (6 * (A + 1) * (D + 1));
+    const p = !fang.stab ? p0 : fang.toa ? 1 - (1 - p0) ** 2 : rolledTwice(A, D);
     const lo = floor(maxHit * 0.15);
-    return finish(p * ((lo + (maxHit - lo)) / 2), p);
+    return finish(p * (flat ? meanAbove(lo, maxHit - lo, flat) : maxHit / 2), p);
   }
-  const p = hitChance(attackRoll, defenceRoll);
-  return finish(hits.reduce((acc, frac) => acc + p * avgAccurateHit(floor(maxHit * frac)), 0));
+  const p = lands ?? hitChance(attackRoll, defenceRoll);
+  // Ahrim's set with the Amulet of the damned: one spell in four deals 30% more.
+  if (kind === 'magic' && loadout.spell && barrowsSet(gear, 'ahrim') && has(gear, DAMNED)) {
+    effects.push("Ahrim's set with the Amulet of the damned: one spell in four deals 30% more");
+    return finish(p * (0.75 * avgAccurateHit(maxHit, flat) + 0.25 * avgAccurateHit(floor(maxHit * 1.3), flat)), lands ?? undefined);
+  }
+  if (rolls > 1) return finish(p * hits[0] * bestOfRolls(maxHit, rolls, flat));
+  return finish(hits.reduce((acc, frac) => acc + p * avgAccurateHit(floor(maxHit * frac), flat), 0), lands ?? undefined);
 
   function finish(avgPerAttack: number, accuracy?: number): DpsResult {
     const acc = accuracy ?? hitChance(attackRoll, defenceRoll);
@@ -603,6 +778,7 @@ export function calculate(loadout: Loadout, monster: Monster, items: ItemLookup,
       style,
       kind,
       maxHit,
+      firstHit: floor(maxHit * (hits[0] ?? 1)),
       attackRoll,
       defenceRoll,
       accuracy: acc,

@@ -31,6 +31,8 @@ export const WEAPON_STYLES: Record<string, AttackStyle[]> = {
   Bludgeon: [s('Pound', 'crush', 'aggressive'), s('Pummel', 'crush', 'aggressive'), s('Smash', 'crush', 'aggressive')],
   Bulwark: [s('Pummel', 'crush', 'accurate'), s('Block', 'crush', 'defensive')],
   Claw: [s('Chop', 'slash', 'accurate'), s('Slash', 'slash', 'aggressive'), s('Lunge', 'stab', 'controlled'), s('Block', 'slash', 'defensive')],
+  // The thrust (5 ticks) reaches three targets or hits a big one harder; the smash is 3 ticks (lib/dps/engine).
+  'Extending Chain Mace': [s('Thrust', 'crush', 'accurate'), s('Thrust', 'crush', 'aggressive'), s('Smash', 'crush', 'aggressive')],
   Flail: [s('Pound', 'crush', 'accurate'), s('Pummel', 'crush', 'aggressive'), s('Block', 'crush', 'defensive')],
   Partisan: [s('Stab', 'stab', 'accurate'), s('Lunge', 'stab', 'aggressive'), s('Pound', 'crush', 'aggressive'), s('Block', 'stab', 'defensive')],
   Pickaxe: [s('Spike', 'stab', 'accurate'), s('Impale', 'stab', 'aggressive'), s('Smash', 'crush', 'aggressive'), s('Block', 'stab', 'defensive')],
@@ -118,6 +120,7 @@ export const POWERED_MAX: { match: RegExp; max: (magic: number) => number }[] = 
   { match: /^eye of ayak/i, max: (m) => Math.floor(m / 3) - 6 },
   { match: /^thammaron's sceptre/i, max: (m) => Math.floor(m / 3) - 8 },
   { match: /^warped sceptre/i, max: (m) => Math.floor((8 * m + 96) / 37) },
+  { match: /^bone staff/i, max: (m) => Math.floor(m / 3) + 5 },
   { match: /^starter staff/i, max: () => 8 },
 ];
 

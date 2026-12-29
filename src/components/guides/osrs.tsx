@@ -165,6 +165,84 @@ export function InventoryGrid({ inventory, names, size = 34, notes = {} }: { inv
   );
 }
 
+/**
+ * The inventory with its slots movable: drag one onto another, or click (or Enter) one and then where
+ * it goes, which is also how it works by touch and by keyboard. The two slots change places.
+ */
+export function MovableInventory({ inventory, names, size = 34, disabled, onMove, onRemove }: { inventory: (InvItem | null)[]; names: Names; size?: number; disabled?: boolean; onMove: (a: number, b: number) => void; onRemove: (a: number) => void }) {
+  const [picked, setPicked] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const cells = Array.from({ length: 28 }, (_, i) => inventory[i] ?? null);
+  const nameOf = (i: number) => (cells[i] ? (names[cells[i]!.id] ?? 'Item') : 'Empty');
+  const put = (to: number) => {
+    const from = picked;
+    setPicked(null);
+    setOver(null);
+    if (from != null && from !== to && (cells[from] || cells[to])) onMove(from, to);
+  };
+  return (
+    <div className="flex flex-col gap-1.5">
+      <StonePanel className="inline-grid grid-cols-4 gap-x-1 gap-y-0.5 px-2.5 py-2">
+        {cells.map((it, i) => (
+          <button
+            key={i}
+            type="button"
+            disabled={disabled}
+            draggable={!!it && !disabled}
+            aria-pressed={picked === i}
+            aria-label={`Slot ${i + 1}: ${nameOf(i)}`}
+            title={it ? nameOf(i) : undefined}
+            onClick={() => (picked == null ? it && setPicked(i) : put(i))}
+            onKeyDown={(e) => e.key === 'Escape' && setPicked(null)}
+            onDragStart={(e) => {
+              // Firefox starts no drag without data.
+              e.dataTransfer.setData('text/plain', nameOf(i));
+              e.dataTransfer.effectAllowed = 'move';
+              setPicked(i);
+            }}
+            onDragOver={(e) => {
+              if (picked == null) return;
+              e.preventDefault();
+              setOver(i);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              put(i);
+            }}
+            onDragEnd={() => {
+              setPicked(null);
+              setOver(null);
+            }}
+            className={`relative flex items-center justify-center rounded-[3px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold ${it ? 'cursor-grab' : picked != null ? 'cursor-pointer' : 'cursor-default'} ${picked === i ? 'bg-gold/30' : over === i ? 'bg-gold/20' : picked != null ? 'hover:bg-gold/15' : ''}`}
+            style={{ width: size, height: size * 0.84 }}
+          >
+            {it ? <ItemSprite id={it.id} name={names[it.id]} qty={it.q} size={Math.round(size * 0.88)} /> : null}
+          </button>
+        ))}
+      </StonePanel>
+      <p className="flex min-h-5 max-w-44 flex-wrap items-center gap-x-2 text-xs text-text-muted" aria-live="polite">
+        {picked != null && cells[picked] ? (
+          <>
+            <span>{nameOf(picked)}: click where it goes.</span>
+            <button
+              type="button"
+              className="text-gold hover:underline"
+              onClick={() => {
+                onRemove(picked);
+                setPicked(null);
+              }}
+            >
+              Remove
+            </button>
+          </>
+        ) : (
+          'Drag an item to move it.'
+        )}
+      </p>
+    </div>
+  );
+}
+
 /** The rune pouch: 3 runes, or 4 with a divine pouch, each with its count. */
 export function RunePouchBox({ runes, divine, names }: { runes: InvItem[]; divine: boolean; names: Names }) {
   const pouchId = divine ? 27281 : 12791;

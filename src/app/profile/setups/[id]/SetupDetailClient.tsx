@@ -9,7 +9,7 @@ import Input from '@/components/Input';
 import Select from '@/components/Select';
 import Switch from '@/components/Switch';
 import { useDialog } from '@/components/Confirm';
-import { InventoryGrid, PaperDoll, RunePouchBox, StonePanel, type Names } from '@/components/guides/osrs';
+import { MovableInventory, PaperDoll, RunePouchBox, StonePanel, type Names } from '@/components/guides/osrs';
 import { clanFetch } from '@/lib/clanFetch';
 import { bankTagString, type EquipSlot } from '@/lib/runeliteExport';
 import { SETUP_NAME_MAX } from '@/lib/tripSetupNames';
@@ -39,6 +39,11 @@ export default function SetupDetailClient({ setup, names }: { setup: SetupCard; 
     setBusy(false);
     if (!r.ok) return dialog.notify(String(r.data.error ?? 'That didn’t save.'), 'error');
     setS((x) => ({ ...x, ...local }));
+  };
+  const move = (a: number, b: number) => {
+    const inventory = Array.from({ length: 28 }, (_, i) => s.inventory[i] ?? null);
+    [inventory[a], inventory[b]] = [inventory[b], inventory[a]];
+    void patch({ move: [a, b] }, { inventory });
   };
   const copy = async (text: string, done: string) => {
     try {
@@ -182,7 +187,7 @@ export default function SetupDetailClient({ setup, names }: { setup: SetupCard; 
           <PaperDoll gear={s.gear} hasQuiver={false} twoHanded={false} names={names} size={40} />
         </StonePanel>
         <div className="flex flex-col gap-2">
-          <InventoryGrid inventory={s.inventory} names={names} size={34} />
+          <MovableInventory inventory={s.inventory} names={names} size={34} disabled={busy} onMove={move} onRemove={(a) => void patch({ remove: a }, { inventory: s.inventory.map((x, i) => (i === a ? null : x)) })} />
           {s.runePouch.length > 0 && <RunePouchBox runes={s.runePouch} divine={s.runePouch.length > 3} names={names} />}
         </div>
       </div>
