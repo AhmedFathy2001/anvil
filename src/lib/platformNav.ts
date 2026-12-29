@@ -1,7 +1,7 @@
 /**
  * The platform's part of the side panel (components/shell/AppRail), on /staff.
  *
- * Six rows: Today, Inbox, Clans, People, Money, Tools. Inbox is every queue that fills by itself
+ * Seven rows: Today, Inbox, Clans, Boards, People, Money, Tools. Inbox is every queue that fills by itself
  * (feedback, reports, streams, requests, errors), one row with one count and a tab strip on the page
  * (app/staff/_components/StaffSectionTabs). Tools folds the rest. "Find a staff page" reaches every
  * page by name, including the ones with no row at all.
@@ -47,7 +47,6 @@ export function platformToolGroups(isRoot: boolean): { label: string; tools: Pla
     {
       label: 'Content',
       tools: [
-        { href: '/staff/boards', label: 'Boards' },
         { href: '/staff/prepared', label: 'Prepared spaces' },
         { href: '/staff/guides', label: 'Library', alsoMatch: ['/staff/library'] },
         { href: '/staff/discover', label: 'Discover tips' },
@@ -87,7 +86,7 @@ export function platformTools(isRoot: boolean): PlatformTool[] {
   return platformToolGroups(isRoot).flatMap((g) => g.tools);
 }
 
-/** The six rows. */
+/** The seven rows. */
 export function platformRows(isRoot: boolean, badges: Record<string, number>): SidebarItem[] {
   const tools = platformTools(isRoot);
   const toolBadge = (badges['/staff/guides'] ?? 0) + (badges['/staff/prepared'] ?? 0);
@@ -104,6 +103,7 @@ export function platformRows(isRoot: boolean, badges: Record<string, number>): S
       alsoMatch: INBOX_TABS.flatMap((t) => t.match),
     },
     { href: '/staff/clans', label: 'Clans', icon: '', line: 'clans', badge: badges['/staff/clans'], attn: true, matchPrefix: true, alsoMatch: ['/staff/ghost-clans', '/staff/servers'] },
+    { href: '/staff/boards', label: 'Boards', icon: '', line: 'boards', matchPrefix: true },
     { href: '/staff/people', label: 'People', icon: '', line: 'people', matchPrefix: true },
     // Money is platform root's alone (lib/ownerAccess); without root the subscriptions list stands by itself.
     isRoot
@@ -138,7 +138,10 @@ export interface StaffPage {
 export function staffPages(isRoot: boolean): StaffPage[] {
   return [
     { href: '/staff', label: 'Today', where: 'Platform', words: 'home name disputes' },
-    { href: '/staff/boards?tab=prepared', label: 'Prepared goal boards', where: 'Tools', words: 'creator unclaimed oda' },
+    { href: '/staff/boards', label: 'Clan boards', where: 'Boards', words: 'bingo events manage' },
+    { href: '/staff/boards?tab=competitions', label: 'Competitions', where: 'Boards', words: 'weekly sotw botw skill boss week hunt rush' },
+    { href: '/staff/boards?tab=goals', label: 'Goal boards', where: 'Boards', words: 'goals character' },
+    { href: '/staff/boards?tab=prepared', label: 'Prepared goal boards', where: 'Boards', words: 'creator unclaimed oda' },
     { href: '/staff/feedback', label: 'Feedback and bugs', where: 'Inbox' },
     { href: '/staff/surveys', label: 'Surveys', where: 'Inbox' },
     { href: '/staff/reports', label: 'Character reports', where: 'Inbox' },

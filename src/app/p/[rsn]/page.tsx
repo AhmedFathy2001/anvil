@@ -11,6 +11,7 @@ import { getAccountProfile } from '@/lib/memberProfile';
 import OutsideProfile, { OutsideBusy } from '@/components/character/OutsideProfile';
 import { outsideName } from '@/lib/outsideYearRules';
 import { outsideCard } from '@/lib/outsideCard';
+import { SEARCH_TYPE_TABLE } from '@/lib/searchTypes';
 import CharacterProfile from '@/components/character/CharacterProfile';
 import LiveStreams from '@/components/live/LiveStreams';
 import ReportButton from '@/components/ReportButton';
@@ -97,6 +98,7 @@ export default async function CharacterPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   // Deep links: ?tab=, ?stat=, ?page= (a log page) and ?progress= (quests / diaries / combat).
+  // ?on=hardcore_worlds: a name that isn't on Anvil, as its Hardcore Worlds save (a search for one).
   const sp = await searchParams;
   const link = profileLinkState(sp);
   const progressTab = typeof sp.progress === 'string' ? sp.progress : undefined;
@@ -106,7 +108,7 @@ export default async function CharacterPage({
   const character = await apexCharacter(decodeURIComponent((await params).rsn), session?.playerId ?? null);
   if (!character) {
     const name = outsideName(decodeURIComponent((await params).rsn));
-    const found = name ? await outsideCard(name, await headers()) : null;
+    const found = name ? await outsideCard(name, await headers(), sp.on === 'hardcore_worlds' ? SEARCH_TYPE_TABLE.hardcore_worlds ?? undefined : undefined) : null;
     if (!name || !found || found.kind === 'unranked') notFound();
     return found.kind === 'card' ? <OutsideProfile card={found.card} season={wrappedSeason()} /> : <OutsideBusy rsn={name} />;
   }

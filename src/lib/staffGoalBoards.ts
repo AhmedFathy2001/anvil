@@ -6,6 +6,7 @@ import { and, count, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } f
 import { db } from '@/db';
 import { accounts, clanStaff, events, tiles, users, goalsHosts } from '@/db/schema';
 import { GOALS_KIND } from '@/lib/goalBoardRules';
+import { listedIds } from '@/lib/goalListing';
 import { escapeLike } from '@/lib/staffAccessRules';
 import { boardStatus, type BoardStatus } from '@/lib/staffBoardsRules';
 
@@ -16,6 +17,8 @@ export interface StaffGoalBoardRow {
   name: string;
   rsn: string;
   goals: number;
+  /** Shown on the Goals page and in search (lib/goalListing). */
+  listed: boolean;
   status: BoardStatus;
   startDate: string | null;
   endDate: string | null;
@@ -54,12 +57,13 @@ export async function staffGoalBoards(filters: { prepared: boolean; q?: string; 
     .limit(STAFF_GOALS_PAGE)
     .offset((page - 1) * STAFF_GOALS_PAGE);
   if (rows.length === 0) return { rows: [], total: n, page, pages };
-  const [counts, keepers] = await Promise.all([
+  const [counts, listed, keepers] = await Promise.all([
     db
       .select({ eventId: tiles.eventId, n: sql<number>`count(*)::int` })
       .from(tiles)
       .where(and(inArray(tiles.eventId, rows.map((r) => r.id)), isNull(tiles.parentTileId)))
       .groupBy(tiles.eventId),
+    listedIds(rows.map((r) => r.id)),
     filters.prepared
       ? db
           .select({ clanId: clanStaff.clanId, name: users.displayName })
@@ -75,6 +79,7 @@ export async function staffGoalBoards(filters: { prepared: boolean; q?: string; 
       name: r.name,
       rsn: r.rsn,
       goals: counts.find((c) => c.eventId === r.id)?.n ?? 0,
+      listed: listed.has(r.id),
       status: boardStatus(r, now),
       startDate: r.startDate,
       endDate: r.endDate,

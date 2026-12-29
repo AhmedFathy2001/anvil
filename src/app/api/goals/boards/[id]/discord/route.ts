@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
-import { editableGoalBoard } from '@/lib/goalEditor';
+import { editableGoalBoard, noteStaffEdit } from '@/lib/goalEditor';
 import { checkGoalHookUrl, parseGoalHookKinds } from '@/lib/goalBoardHookRules';
 import { clearGoalHook, goalHookStatus, saveGoalHook, sendGoalHookTest } from '@/lib/goalBoardHook';
 import { refuseBlockedWebhooks } from '@/lib/sharedWebhooks';
@@ -52,6 +52,7 @@ export async function PUT(request: Request, { params }: Ctx) {
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 400 });
   }
+  await noteStaffEdit(got.board, 'changed its Discord posts');
   return NextResponse.json(await goalHookStatus(got.board.event.id));
 }
 
@@ -67,5 +68,6 @@ export async function DELETE(request: Request, { params }: Ctx) {
   const got = await load(request, params);
   if ('error' in got) return got.error;
   await clearGoalHook(got.board.event.id);
+  await noteStaffEdit(got.board, 'removed its Discord posts');
   return NextResponse.json(await goalHookStatus(got.board.event.id));
 }

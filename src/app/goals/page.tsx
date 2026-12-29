@@ -2,12 +2,12 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { verifyUser } from '@/lib/auth';
-import { isPlatformStaff } from '@/lib/analytics';
 import { isApexHost } from '@/lib/apexHost';
-import { goalBoardsOf, verifiedCharactersOf } from '@/lib/goalBoards';
+import { goalBoardsOf, goalViewer, verifiedCharactersOf } from '@/lib/goalBoards';
 import { goalDeadlineText } from '@/lib/goalBoardRules';
 import { WORLD_MODES } from '@/lib/worldModes';
 import { versusBoardsJoined } from '@/lib/goalVersus';
+import BoardsToWatch from './BoardsToWatch';
 import NewGoalBoard from './NewGoalBoard';
 
 export const metadata: Metadata = { title: 'Goals boards', robots: { index: false } };
@@ -15,7 +15,8 @@ export const metadata: Metadata = { title: 'Goals boards', robots: { index: fals
 /** Modes a goals board may count on: the long-running ones a person plays a character on. */
 const GOAL_MODES = ['hardcore', 'leagues', 'deadman', 'seasonal-deadman', 'fresh-start', 'grid-master'];
 
-export default async function GoalsPage() {
+/** ?for=<name>: staff making a board for that character, from /staff. */
+export default async function GoalsPage({ searchParams }: { searchParams: Promise<{ for?: string | string[] }> }) {
   if (!isApexHost((await headers()).get('host'))) notFound();
   const session = await verifyUser();
   const modes = WORLD_MODES.filter((m) => GOAL_MODES.includes(m.key)).map((m) => ({ key: m.key, label: m.label }));
@@ -29,11 +30,14 @@ export default async function GoalsPage() {
             Sign in
           </a>
         </div>
+        <BoardsToWatch />
       </Shell>
     );
   }
 
-  const staff = await isPlatformStaff(session.userId);
+  const staff = (await goalViewer(session)).isPlatformStaff;
+  const wanted = (await searchParams).for;
+  const forName = staff && typeof wanted === 'string' ? wanted.trim().slice(0, 12) : null;
   const characters = session.playerId ? await verifiedCharactersOf(session.playerId) : [];
   const joined = await versusBoardsJoined(characters.map((c) => c.id));
   const boards = await Promise.all(
@@ -55,7 +59,7 @@ export default async function GoalsPage() {
         <div className="mt-6 rounded-xl border border-card-border bg-card-bg p-5">
           <h2 className="font-semibold">New board</h2>
           <div className="mt-4">
-            <NewGoalBoard characters={characters} modes={modes} staff={staff} />
+            <NewGoalBoard characters={characters} modes={modes} staff={staff} forName={forName} />
           </div>
         </div>
       )}
@@ -87,6 +91,7 @@ export default async function GoalsPage() {
             ))}
         </section>
       )}
+      <BoardsToWatch />
     </Shell>
   );
 }

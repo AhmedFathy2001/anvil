@@ -13,13 +13,16 @@ export default function NewGoalBoard({
   characters,
   modes,
   staff,
+  forName = null,
 }: {
   characters: { id: number; rsn: string }[];
   modes: { key: string; label: string }[];
   staff: boolean;
+  /** Staff, making one for somebody else: their character's name, or '' to type it. */
+  forName?: string | null;
 }) {
-  const [accountId, setAccountId] = useState(characters[0] ? String(characters[0].id) : '');
-  const [rsn, setRsn] = useState('');
+  const [accountId, setAccountId] = useState(forName !== null ? 'rsn' : characters[0] ? String(characters[0].id) : staff ? 'rsn' : '');
+  const [rsn, setRsn] = useState(forName ?? '');
   const [name, setName] = useState('');
   const [deadline, setDeadline] = useState('');
   const [mode, setMode] = useState('');
@@ -72,7 +75,7 @@ export default function NewGoalBoard({
         <label className="block">
           <span className="text-sm font-medium">Character name</span>
           <Input className="mt-1" value={rsn} onChange={(e) => setRsn(e.target.value)} maxLength={12} placeholder="In-game name" required />
-          <span className="mt-1 block text-[13px] text-text-dim">You edit it until somebody verifies this character; then it is theirs.</span>
+          <span className="mt-1 block text-[13px] text-text-dim">If somebody has verified this character, the board is theirs straight away. If not, you run it until they do.</span>
         </label>
       )}
       <label className="block">

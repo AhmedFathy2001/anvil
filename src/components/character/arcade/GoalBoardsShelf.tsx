@@ -39,9 +39,12 @@ export default async function GoalBoardsShelf({ accountId, owner }: { accountId:
   return (
     <section>
       <SectionHead title="Goal boards" aside={rows.length > SHOWN_BOARDS ? `${rows.length} boards` : undefined}>
-        <ClanLink href="/goals" /* clan-prefix: platform -- goals boards live on the apex */ className="text-xs font-semibold text-gold hover:underline">
-          {owner ? 'Manage boards' : 'All boards'}
-        </ClanLink>
+        {/* Their own boards are on /goals; a visitor's /goals is the visitor's. */}
+        {owner && (
+          <ClanLink href="/goals" /* clan-prefix: platform -- goals boards live on the apex */ className="text-xs font-semibold text-gold hover:underline">
+            Manage boards
+          </ClanLink>
+        )}
       </SectionHead>
       <div className="grid gap-3 lg:grid-cols-2">
         {boards.map((b, i) => (

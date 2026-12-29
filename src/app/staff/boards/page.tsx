@@ -8,21 +8,27 @@ import { BOARD_STATUS_LABEL, isBoardStatus } from '@/lib/staffBoardsRules';
 
 import { staffGoalBoardCounts, staffGoalBoards } from '@/lib/staffGoalBoards';
 
+import { clansWithCompetitions, competitionCount, staffCompetitions } from '@/lib/staffCompetitions';
+import { clansOpenTo, clansToRunFor } from '@/lib/staffStepIn';
+
 import BoardFilters from './BoardFilters';
-import { dates, STATUS_CLS } from './boardsView';
+import { CREATE_REASONS, dates, MANAGE_REASONS, STATUS_CLS } from './boardsView';
+import CompetitionsTable from './CompetitionsTable';
 import GoalBoardsTable from './GoalBoardsTable';
 import CopyBoardToLab from './CopyBoardToLab';
+import ManageAsStaff from './ManageAsStaff';
 
 export const dynamic = 'force-dynamic';
 
 const ABOUT = {
-  clans: 'Open one to read its tiles, or copy it into the tile lab to play it on your own character. Copying never changes the clan\'s board.',
-  goals: 'One character\'s own goals, run by whoever verified that character.',
+  clans: 'Open one to read and correct its tiles and progress. Manage opens the clan\'s own admin for it, and Copy to lab lets you play it yourself.',
+  competitions: 'Skill and Boss of the Week, item hunts and Boss Rushes, in every clan. Manage opens the clan\'s own admin for one.',
+  goals: 'One character\'s own goals, run by whoever verified that character. Open one and you can edit it too; what you change is written to the operator log.',
   prepared: 'Made by staff for a character nobody has verified yet, such as a creator\'s. Send the board\'s link: it becomes theirs when they verify the character with the plugin.',
 };
 
 /**
- * Every board, for platform staff, in three tabs: clans' boards, characters' goals boards, and the
+ * Every board, for platform staff, in four tabs: clans' boards, clans' competitions, characters' goals boards, and the
  * goals boards staff prepared for a character nobody has claimed yet (a creator's, before they verify).
  *
  * Clan boards: look at one, or copy it whole into the tile lab and play
@@ -37,18 +43,23 @@ export default async function StaffBoardsPage({ searchParams }: { searchParams: 
   const canWrite = hasPlatformRole(actor.role, 'staff');
   const canCopy = canWrite;
   const sp = await searchParams;
-  const tab = sp.tab === 'goals' || sp.tab === 'prepared' ? sp.tab : 'clans';
+  const tab = sp.tab === 'goals' || sp.tab === 'prepared' || sp.tab === 'competitions' ? sp.tab : 'clans';
+  const goalTab = tab === 'goals' || tab === 'prepared';
   const clanId = Number(sp.clan) || null;
   const status = isBoardStatus(sp.status) ? sp.status : null;
   const page = Number(sp.page) || 1;
-  const [clanList, clans, goalList, clanCount, goalCounts] = await Promise.all([
+  const [clanList, compList, clans, goalList, clanCount, compCount, goalCounts, openTo, runFor] = await Promise.all([
     tab === 'clans' ? staffBoards({ q: sp.q, clanId, status, page }) : null,
-    tab === 'clans' ? clansWithBoards() : undefined,
-    tab === 'clans' ? null : staffGoalBoards({ prepared: tab === 'prepared', q: sp.q, clanId, page }),
+    tab === 'competitions' ? staffCompetitions({ q: sp.q, clanId, status, page }) : null,
+    tab === 'clans' ? clansWithBoards() : tab === 'competitions' ? clansWithCompetitions() : undefined,
+    !goalTab ? null : staffGoalBoards({ prepared: tab === 'prepared', q: sp.q, clanId, page }),
     clanBoardCount(),
+    competitionCount(),
     staffGoalBoardCounts(),
+    canWrite ? clansOpenTo(actor.user.userId) : new Set<number>(),
+    canWrite && !goalTab ? clansToRunFor() : [],
   ]);
-  const list = (clanList ?? goalList)!;
+  const list = (clanList ?? compList ?? goalList)!;
   const pageHref = (page: number) => {
     const p = new URLSearchParams();
     if (tab !== 'clans') p.set('tab', tab);
@@ -60,6 +71,7 @@ export default async function StaffBoardsPage({ searchParams }: { searchParams: 
   };
   const tabs = [
     { key: 'clans', href: '/staff/boards', label: 'Clan boards', n: clanCount },
+    { key: 'competitions', href: '/staff/boards?tab=competitions', label: 'Competitions', n: compCount },
     { key: 'goals', href: '/staff/boards?tab=goals', label: 'Goal boards', n: goalCounts.goals },
     { key: 'prepared', href: '/staff/boards?tab=prepared', label: 'Prepared', n: goalCounts.prepared },
   ];
@@ -68,9 +80,19 @@ export default async function StaffBoardsPage({ searchParams }: { searchParams: 
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Boards</h1>
-        {tab === 'prepared' && canWrite && (
-          <ClanLink href="/goals" className="inline-flex min-h-10 items-center rounded-lg bg-gold px-3.5 text-sm font-semibold text-brown-dark hover:bg-gold-light">
-            Prepare a board
+        {!goalTab && runFor.length > 0 && (
+          <ManageAsStaff
+            clans={runFor.map((c) => ({ ...c, open: openTo.has(c.id) }))}
+            path="/admin/events/new"
+            label="New event for a clan"
+            title="New event for a clan"
+            reasons={CREATE_REASONS}
+            gold
+          />
+        )}
+        {goalTab && canWrite && (
+          <ClanLink href="/goals?for=" className="inline-flex min-h-10 items-center rounded-lg bg-gold px-3.5 text-sm font-semibold text-brown-dark hover:bg-gold-light">
+            {tab === 'prepared' ? 'Prepare a board' : 'New goal board'}
           </ClanLink>
         )}
       </div>
@@ -89,18 +111,19 @@ export default async function StaffBoardsPage({ searchParams }: { searchParams: 
       <p className="mt-4 max-w-[75ch] text-sm text-text-muted">{ABOUT[tab]}</p>
 
       <div className="mt-4">
-        <BoardFilters key={tab} clans={clans} counts={clanList?.counts} />
+        <BoardFilters key={tab} clans={clans} counts={(clanList ?? compList)?.counts} />
       </div>
 
       {list.rows.length === 0 && (
         <p className="mt-6 rounded-xl border border-dashed border-card-border px-5 py-10 text-center text-sm text-text-muted">
-          {tab === 'prepared' && !sp.q ? 'No prepared boards waiting for their owner.' : 'No boards match.'}
+          {tab === 'prepared' && !sp.q ? 'No prepared boards waiting for their owner.' : tab === 'competitions' ? 'No competitions match.' : 'No boards match.'}
         </p>
       )}
       {goalList && goalList.rows.length > 0 && <GoalBoardsTable rows={goalList.rows} prepared={tab === 'prepared'} />}
+      {compList && compList.rows.length > 0 && <CompetitionsTable rows={compList.rows} openTo={openTo} canWrite={canWrite} />}
       {clanList && clanList.rows.length > 0 && (
         <div className="mt-5 overflow-x-auto rounded-xl border border-card-border bg-card-bg">
-          <table className="w-full min-w-[820px] text-left text-[13px]">
+          <table className="w-full min-w-[900px] text-left text-[13px]">
             <thead className="border-b border-card-border text-[12px] text-text-muted">
               <tr>
                 <th className="px-3 py-2 font-medium">Board</th>
@@ -136,8 +159,11 @@ export default async function StaffBoardsPage({ searchParams }: { searchParams: 
                   <td className="px-3 py-2 text-right tabular-nums">{b.teams}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{b.players}</td>
                   {canCopy && (
-                    <td className="px-3 py-2 text-right">
-                      <CopyBoardToLab eventId={b.id} />
+                    <td className="px-3 py-2">
+                      <div className="flex items-center justify-end gap-2">
+                        <ManageAsStaff clans={[{ ...b.clan, open: openTo.has(b.clan.id) }]} path={`/admin/events/${b.id}`} label="Manage" title={`Manage ${b.name}`} reasons={MANAGE_REASONS} />
+                        <CopyBoardToLab eventId={b.id} />
+                      </div>
                     </td>
                   )}
                 </tr>

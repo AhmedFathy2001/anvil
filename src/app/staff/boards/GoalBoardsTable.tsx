@@ -15,13 +15,18 @@ export default function GoalBoardsTable({ rows, prepared }: { rows: StaffGoalBoa
             <th className="px-3 py-2 font-medium">Status</th>
             <th className="px-3 py-2 font-medium">Dates</th>
             {prepared && <th className="px-3 py-2 font-medium">Prepared by</th>}
+            <th className="px-3 py-2 font-medium">Shown on Anvil</th>
             <th className="px-3 py-2 text-right font-medium">Goals</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-card-border">
           {rows.map((b) => (
             <tr key={b.id}>
-              <td className="px-3 py-2">{b.rsn}</td>
+              <td className="px-3 py-2">
+                <a href={`/p/${encodeURIComponent(b.rsn)}`} /* clan-prefix: platform */ className="hover:underline">
+                  {b.rsn}
+                </a>
+              </td>
               <td className="px-3 py-2">
                 <a href={`/goals/${b.id}`} /* clan-prefix: platform -- goals boards live on the apex */ className="inline-flex min-h-8 items-center font-medium text-gold hover:underline">
                   {b.name}
@@ -32,6 +37,7 @@ export default function GoalBoardsTable({ rows, prepared }: { rows: StaffGoalBoa
               </td>
               <td className="px-3 py-2 text-text-muted">{dates(b.startDate, b.endDate)}</td>
               {prepared && <td className="px-3 py-2 text-text-muted">{b.preparedBy ?? 'Nobody'}</td>}
+              <td className="px-3 py-2 text-text-muted">{b.listed ? 'Yes' : 'No'}</td>
               <td className="px-3 py-2 text-right tabular-nums">{b.goals}</td>
             </tr>
           ))}

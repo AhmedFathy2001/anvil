@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
-import { useHiscoresLookup } from '@/components/useHiscoresLookup';
+import AccountTypePicker from '@/components/AccountTypePicker';
+import type { PlayerHit } from '@/components/PlayerHitRow';
+import { hiscoresHitHref, hiscoresHitNote, sameTypedName, useHiscoresLookup } from '@/components/useHiscoresLookup';
+import { rosterTypeLabel } from '@/lib/accountType';
+import { noPlayerLine, type SearchType } from '@/lib/searchTypes';
 import type { SearchResponse, SearchResult } from '@/app/api/search/route';
 
 /** The rail's search button and the dialog are separate; this is how one opens the other. */
@@ -23,6 +27,11 @@ const ANVIL_PAGES: { label: string; href: string; words: string }[] = [
   { label: 'Your settings', href: '/settings', words: 'settings profile account characters notifications' },
 ];
 
+async function ask<T>(asked: Promise<Response>): Promise<T | null> {
+  const res = await asked.catch(() => null);
+  return res?.ok ? ((await res.json().catch(() => null)) as T | null) : null;
+}
+
 interface Group {
   title: string;
   rows: SearchResult[];
@@ -31,13 +40,16 @@ interface Group {
 /**
  * ONE SEARCH (Ctrl/Cmd K, or the rail's magnifier): your settings, your clans' events, and the admin
  * settings of every clan you help run, from anywhere on the site (api/search). A setting you have in
- * several clans is one row with a button per clan.
+ * several clans is one row with a button per clan. Players on Anvil come up too (api/players/search);
+ * picking an account type looks for players of that type and nothing else.
  */
 export default function GlobalSearch({ clans }: { clans: { name: string; href: string }[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [type, setType] = useState<SearchType | null>(null);
   const [data, setData] = useState<SearchResponse | null>(null);
+  const [players, setPlayers] = useState<PlayerHit[]>([]);
   const [loading, setLoading] = useState(false);
   /** What the answer on screen was asked for. */
   const [answered, setAnswered] = useState('');
@@ -49,6 +61,8 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
   const show = useCallback(() => {
     returnFocus.current = document.activeElement as HTMLElement | null;
     setQuery('');
+    setType(null);
+    setPlayers([]);
     setData(null);
     setActive(0);
     setOpen(true);
@@ -85,11 +99,16 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
     let live = true;
     const t = window.setTimeout(async () => {
       setLoading(true);
-      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`).catch(() => null);
-      const body = res?.ok ? ((await res.json()) as SearchResponse) : null;
+      const enc = encodeURIComponent(q);
+      const [body, found] = await Promise.all([
+        type ? null : ask<SearchResponse>(fetch(`/api/search?q=${enc}`)),
+        // Names only: "events next week" isn't one.
+        q.length >= 2 && q.length <= 12 ? ask<{ results?: PlayerHit[] }>(fetch(`/api/players/search?q=${enc}${type ? `&type=${type}` : ''}`)) : null,
+      ]);
       if (live) {
         setData(body);
-        setAnswered(q);
+        setPlayers(found?.results ?? []);
+        setAnswered(`${type ?? ''}:${q}`);
         setLoading(false);
         setActive(0);
       }
@@ -98,13 +117,25 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
       live = false;
       window.clearTimeout(t);
     };
-  }, [query, open]);
+  }, [query, open, type]);
 
   const anvil = useMemo((): Group[] => {
     const q = query.trim().toLowerCase();
     if (!q) {
       return [{ title: 'Your clans', rows: clans.map((c) => ({ id: `clan-${c.href}`, label: c.name, detail: '', places: [{ clan: '', href: c.href }] })) }].filter((g) => g.rows.length);
     }
+    // Somebody in your clans is already under Members.
+    const known = new Set((data?.members ?? []).map((m) => m.label.toLowerCase()));
+    const playerRows = players
+      .filter((p) => !known.has(p.rsn.toLowerCase()))
+      .slice(0, type ? 8 : 5)
+      .map((p) => ({
+        id: `player-${p.rsn.toLowerCase()}`,
+        label: p.rsn,
+        detail: [p.type && p.type !== 'normal' ? rosterTypeLabel(p.type) : null, p.clanName].filter(Boolean).join(', ') || 'Player',
+        places: [{ clan: 'Profile', href: `/p/${encodeURIComponent(p.rsn)}` }, ...(p.boardId != null ? [{ clan: 'Goals', href: `/goals/${p.boardId}` }] : [])],
+      }));
+    if (type) return playerRows.length ? [{ title: 'Players', rows: playerRows }] : [];
     const words = q.split(/\s+/);
     const pages = ANVIL_PAGES.filter((p) => words.every((w) => `${p.label} ${p.words}`.toLowerCase().includes(w))).map((p) => ({
       id: `page-${p.href}`,
@@ -115,22 +146,25 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
     return [
       { title: 'Events and competitions', rows: data?.events ?? [] },
       { title: 'Members', rows: data?.members ?? [] },
+      { title: 'Players', rows: playerRows },
       { title: 'Settings in your clans', rows: data?.settings ?? [] },
       { title: 'Your settings', rows: data?.you ?? [] },
       { title: 'Guides', rows: data?.guides ?? [] },
       { title: 'Anvil', rows: pages },
     ].filter((g) => g.rows.length);
-  }, [query, data, clans]);
+  }, [query, data, players, type, clans]);
 
   // Nothing on Anvil matches: it may be a player's name, so ask the hiscores. Only then, since most of
   // what is typed here ("webhook", "deaths") would pass for a name.
   const typed = query.trim();
-  const outside = useHiscoresLookup(open && !loading && answered === typed && typed.length >= 2 && typed.length <= 12 && anvil.length === 0 ? typed : null);
+  // With a type picked it is a name, so the hiscores are asked unless that exact player is on Anvil.
+  const nobody = type ? !players.some((p) => sameTypedName(p.rsn, typed)) : anvil.length === 0;
+  const outside = useHiscoresLookup(open && !loading && answered === `${type ?? ''}:${typed}` && typed.length >= 2 && typed.length <= 12 && nobody ? typed : null, type);
   const hit = outside.hit;
   const groups = useMemo(
     (): Group[] =>
       hit
-        ? [{ title: 'Hiscores', rows: [{ id: `hs-${hit.rsn}`, label: hit.rsn, detail: 'Not on Anvil, found on the hiscores', places: [{ clan: '', href: `/p/${encodeURIComponent(hit.rsn)}` }] }] }]
+        ? [...anvil, { title: 'Hiscores', rows: [{ id: `hs-${hit.rsn}`, label: hit.rsn, detail: hiscoresHitNote(hit), places: [{ clan: '', href: hiscoresHitHref(hit) }] }] }]
         : anvil,
     [hit, anvil],
   );
@@ -153,6 +187,7 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
         className="w-full max-w-xl overflow-hidden rounded-xl border border-card-border bg-card-bg shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="flex flex-col border-b border-card-border sm:flex-row sm:items-center">
         <input
           ref={inputRef}
           value={query}
@@ -173,9 +208,11 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
           role="combobox"
           aria-expanded="true"
           aria-controls={listId}
-          placeholder="Search events, members, guides, settings…"
-          className="w-full border-b border-card-border bg-transparent px-4 py-3.5 text-[15px] text-foreground outline-none placeholder:text-text-dim"
+          placeholder={type ? 'A player’s name' : 'Search events, players, guides, settings…'}
+          className="w-full min-w-0 flex-1 bg-transparent px-4 py-3.5 text-[15px] text-foreground outline-none placeholder:text-text-dim"
         />
+          <AccountTypePicker value={type} onChange={setType} className="mx-4 mb-3 sm:mx-2 sm:mb-0 sm:w-[180px] sm:shrink-0" />
+        </div>
         <div id={listId} role="listbox" aria-label="Results" className="max-h-[60vh] overflow-y-auto py-1.5">
           {groups.map((g) => (
             <div key={g.title} role="group" aria-label={g.title}>
@@ -214,10 +251,10 @@ export default function GlobalSearch({ clans }: { clans: { name: string; href: s
             </div>
           ))}
           {query.trim() && !loading && rows.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-text-muted">{outside.looking ? 'Checking the hiscores…' : <>Nothing matches. Try an event, a member&rsquo;s name, a boss, or a word like &ldquo;webhook&rdquo; or &ldquo;deaths&rdquo;.</>}</p>
+            <p className="px-4 py-6 text-center text-sm text-text-muted">{outside.looking ? 'Checking the hiscores…' : type ? noPlayerLine(type) : <>Nothing matches. Try an event, a member&rsquo;s name, a boss, or a word like &ldquo;webhook&rdquo; or &ldquo;deaths&rdquo;.</>}</p>
           )}
           {!query.trim() && (
-            <p className="px-4 pb-3 pt-2 text-xs text-text-dim">Events, competitions and members of your clans, guides, settings in every clan you help run, and your own.</p>
+            <p className="px-4 pb-3 pt-2 text-xs text-text-dim">Players, events, competitions and members of your clans, guides, settings in every clan you help run, and your own.</p>
           )}
         </div>
       </div>

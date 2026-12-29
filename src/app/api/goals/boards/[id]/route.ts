@@ -5,12 +5,13 @@ import { events } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { verifyUser } from '@/lib/auth';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
-import { checkGoalBoardName, checkGoalDeadline } from '@/lib/goalBoardRules';
-import { editableGoalBoard, updateGoalBoard } from '@/lib/goalEditor';
+import { checkGoalBoardName, checkGoalDeadline, mayListBoard } from '@/lib/goalBoardRules';
+import { editableGoalBoard, noteStaffEdit, updateGoalBoard } from '@/lib/goalEditor';
+import { setBoardListed } from '@/lib/goalListing';
 
 // One goals board, from its own page (lib/goalEditor). PATCH { name?, deadline?: 'YYYY-MM-DD' | null }
 // renames it or moves its end date (a helper may too), invite?: boolean turns the viewers' "make your own board" line
-// on or off (the owner only); DELETE removes it. Its owner, or platform staff.
+// on or off (the owner only), listed?: boolean shows it on Anvil or stops (lib/goalListing); DELETE removes it. Its owner, or platform staff.
 
 export const dynamic = 'force-dynamic';
 
@@ -46,7 +47,22 @@ export async function PATCH(request: Request, { params }: Ctx) {
     if (typeof body.invite !== 'boolean') return NextResponse.json({ error: 'invite must be true or false.' }, { status: 400 });
     patch.invite = body.invite;
   }
+  let listed: boolean | null = null;
+  if (body && 'listed' in body) {
+    if (typeof body.listed !== 'boolean') return NextResponse.json({ error: 'listed must be true or false.' }, { status: 400 });
+    listed = body.listed;
+    if (!mayListBoard(listed, got.board.viewer, got.board.facts)) return NextResponse.json({ error: 'Only the character’s owner can show this board on Anvil.' }, { status: 403 });
+    if (listed && (got.board.sides !== 1 || got.board.event.inviteToken)) return NextResponse.json({ error: 'A head-to-head board can’t be shown on Anvil.' }, { status: 400 });
+  }
   await updateGoalBoard(got.board.event.id, patch);
+  if (listed !== null) await setBoardListed(got.board.event.id, listed ? got.board.userId : null);
+  const said = [
+    patch.name !== undefined && patch.name !== got.board.event.name ? `renamed to ${patch.name}` : null,
+    patch.endDate !== undefined && patch.endDate !== got.board.event.endDate ? `end date ${patch.endDate ? patch.endDate.slice(0, 10) : 'removed'}` : null,
+    patch.invite !== undefined ? `"make your own" line ${patch.invite ? 'on' : 'off'}` : null,
+    listed !== null ? (listed ? 'shown on Anvil' : 'no longer shown on Anvil') : null,
+  ].filter(Boolean);
+  if (said.length) await noteStaffEdit(got.board, said.join(', '));
   return NextResponse.json({ ok: true });
 }
 
@@ -55,5 +71,6 @@ export async function DELETE(request: Request, { params }: Ctx) {
   if ('error' in got) return got.error;
   if (got.board.role !== 'owner') return NextResponse.json({ error: 'Only the board’s owner can delete it.' }, { status: 403 });
   await db.delete(events).where(eq(events.id, got.board.event.id));
+  await noteStaffEdit(got.board, 'deleted the board');
   return NextResponse.json({ ok: true });
 }

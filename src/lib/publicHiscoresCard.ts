@@ -106,6 +106,16 @@ export async function anyHiscoresCard(rsn: string, read: typeof publicHiscoresCa
   return main;
 }
 
+/**
+ * A name off the one table a search asked for (lib/searchTypes). A game-mode save is another save under
+ * the same name, so its card says where the numbers are from; the ironman tables rank the main one.
+ */
+export async function tableHiscoresCard(rsn: string, table: string, read: typeof publicHiscoresCard = publicHiscoresCard): Promise<PublicHiscoresCardResult> {
+  const r = await read(rsn, { table });
+  const from = FALLBACK_TABLES.find((t) => t.table === table);
+  return r.kind === 'card' && from ? { kind: 'card', card: withModeStats(r.card, r.card, from) } : r;
+}
+
 /** Longer than a read with its retries takes. */
 const FETCH_HOLD_MS = 45_000;
 
