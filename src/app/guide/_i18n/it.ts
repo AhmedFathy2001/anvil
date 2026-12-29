@@ -189,6 +189,12 @@ const it: PartialGuideDict = {
           'Da dove arrivano i membri, cosa significano i filtri della scheda Roster, le richieste di adesione e Needs review, le tre impostazioni di Who can join, e come rimuovere o bannare qualcuno.',
         minutes: '~6 min',
       },
+      ranksPoints: {
+        eyebrow: 'Per proprietari e admin',
+        title: 'Gradi e punti: ruoli, avanzamenti e punti clan',
+        blurb: 'Assegna i ruoli Discord e Anvil in base ai gradi di gioco, indica cosa serve per ogni grado e vedi chi se l’è guadagnato, e gestisci punti clan e divisioni dei drop.',
+        minutes: '~5 min',
+      },
       staffRoles: {
         eyebrow: 'Per proprietari e admin',
         title: 'Ruoli dello staff: chi può fare cosa',
@@ -3326,7 +3332,7 @@ const it: PartialGuideDict = {
         'Clicca un nome per aprire i dettagli. **How they got here** dice come è nato ogni posto: **Clan sync**, **Added manually** o **Applied or self-reported**. **Last played** viene dal plugin, non dalla sincronizzazione del roster.',
       note: {
         tag: 'Grado e ruolo sono cose diverse',
-        body: 'I due menu a tendina accanto ai chip filtrano per grado in gioco e per ruolo sul sito. Il grado è quello che riporta il gioco. Il ruolo sul sito lo imposta un admin in **Staff & roles**, oppure una regola in **Ranks & points** → **Roles from in-game ranks**. Una regola può dare un ruolo sul sito a tutti di un certo grado in gioco, in modo automatico o come suggerimento che un admin approva. Quelli automatici vengono ritirati quando il grado scende o la persona esce. I ruoli assegnati a mano non vengono mai modificati da una regola, e nessuna regola rende qualcuno owner.',
+        body: 'I due menu a tendina accanto ai chip filtrano per grado in gioco e per ruolo sul sito. Il grado è quello che riporta il gioco. Il ruolo sul sito lo imposta un admin in **Staff & roles**, oppure una regola in **Ranks & points** → **Ranks**. Una regola può dare un ruolo sul sito a tutti di un certo grado in gioco, in modo automatico o come suggerimento che un admin approva. Quelli automatici vengono ritirati quando il grado scende o la persona esce. I ruoli assegnati a mano non vengono mai modificati da una regola, e nessuna regola rende qualcuno owner.',
       },
     },
 
@@ -3447,6 +3453,155 @@ const it: PartialGuideDict = {
     },
   },
 
+  ranksPoints: {
+    metaTitle: 'Gradi e punti: ruoli, avanzamenti e punti clan — Anvil',
+    metaDescription: 'Come assegnare ruoli Discord e Anvil dai gradi clan di gioco, impostare cosa serve per ogni grado, controllare chi è pronto ad avanzare e usare i punti clan su Anvil.',
+    eyebrow: 'Anvil · per proprietari e admin',
+    title: 'Gradi e punti: ruoli, avanzamenti e punti clan',
+    dek: 'La pagina è Admin → Manage members → **Ranks & points**. Ha due schede. **Ranks** è un’unica lista dei tuoi gradi di gioco: cosa ottiene ciascuno e come guadagnarlo. **Points** serve a premiare chi si fa vedere e aiuta.',
+    facts: [
+      {
+        strong: 'Un’unica lista',
+        rest: 'ogni grado, cosa ottiene e come guadagnarlo',
+      },
+      {
+        strong: 'Stesso ordine del gioco',
+        rest: 'una volta sincronizzato il roster',
+      },
+      {
+        strong: 'Approvi tu',
+        rest: 'gli avanzamenti aspettano lo staff, a meno che tu non decida diversamente',
+      },
+    ],
+    footnote: 'I moderatori vedono solo **Points**. Per i ruoli in sé, vedi [Ruoli dello staff: chi può fare cosa]({staffGuide}). Per il roster, vedi [La tua gente]({peopleGuide}).',
+    which: {
+      title: 'Cosa vuoi fare?',
+      intro: 'Parti da quello che vuoi che succeda:',
+      rows: [
+        {
+          term: '“I nostri General dovrebbero ricevere il ruolo General su Discord”',
+          body: 'apri **Ranks**, clicca General e scegli il **Role in Discord**.',
+        },
+        {
+          term: '“Dicci chi ha guadagnato il grado successivo”',
+          body: 'apri **Ranks**, clicca un grado e aggiungi ciò che serve. Anvil controlla tutti una volta a settimana.',
+        },
+        {
+          term: '“Premia chi si fa vedere e aiuta”',
+          body: 'attiva i punti clan sotto **Points**. Un grado può poi chiedere un certo numero di punti.',
+        },
+      ],
+    },
+    roles: {
+      title: 'Cosa ottiene un grado',
+      intro: 'Clicca un grado nella lista. La parte sinistra mostra cosa ottengono le persone che hanno quel grado in gioco.',
+      steps: [
+        'Scegli il **Role in Discord**, un **Role on Anvil**, o entrambi.',
+        'Sotto **Given to**, scegli se anche i gradi sopra lo ottengono, o solo questo grado.',
+        'Per un ruolo su Anvil, scegli **Ask me first** per approvare ogni persona, oppure **Give it automatically**.',
+        'Salva il grado. La lista ora mostra cosa ottiene.',
+        'Discord cambia alla prossima sincronizzazione del roster. Premi **Update them now** se non vuoi aspettare.',
+      ],
+      outro: 'I gradi più alti ottengono anche ciò che ottengono quelli sotto, a meno che la lista non dica **this rank only**. Quando qualcuno viene retrocesso, il ruolo Discord gli viene tolto, a meno che tu non abbia scelto **Let them keep it** su quel grado.',
+      note: {
+        tag: 'Nessun ruolo su Discord?',
+        body: 'I ruoli Discord vengono dati solo quando la sincronizzazione dei ruoli è attiva. Vedi [Ruoli e soprannomi]({discordGuide}#roles).',
+      },
+    },
+    order: {
+      title: 'L’ordine dei tuoi gradi',
+      body: [
+        'La lista ha lo stesso ordine del gioco. Conta, perché i gradi più alti ottengono ciò che ottengono quelli più bassi. L’ordine arriva quando un admin sincronizza il roster da RuneLite con il plugin Anvil.',
+        'Il plugin invia ogni grado che hai impostato in gioco, anche quelli che nessuno ha. Se un grado manca o è nel posto sbagliato, aggiorna il plugin Anvil in RuneLite e sincronizza di nuovo il roster. Fino ad allora, apri il grado e usa **Move up** e **Move down**.',
+        'Hai rinominato un grado in gioco? Sincronizza il roster, poi imposta il nuovo nome. Quello vecchio resta nella lista solo se su di lui era stato impostato qualcosa, così puoi vedere cosa aveva.',
+      ],
+    },
+    rankups: {
+      title: 'Come guadagnare un grado',
+      intro: 'Clicca un grado. La parte destra mostra cosa serve a una persona per ottenerlo.',
+      steps: [
+        'Premi **+ Add something they need** e scegli dalla lista: livello totale, uccisioni di boss, tempo nel clan, eventi giocati, punti clan e altro. Inserisci il numero.',
+        'Sotto la lista vedi quante persone lo soddisfano oggi.',
+        'Serve una scelta, tipo 2 cose su 3? Apri **More settings** sotto i requisiti.',
+        'Sotto **To stay an Officer**, scegli **They have to keep something up** se il grado può essere perso di nuovo. Altrimenti resta per sempre.',
+        'Salva il grado. Un grado che non richiede nulla mostra **Staff decide** e nessuno vi è elencato.',
+      ],
+      outro: 'Sulla home del clan i membri vedono cosa richiede il loro prossimo grado e cosa hanno già fatto.',
+    },
+    review: {
+      title: 'Chi ha guadagnato un nuovo grado',
+      intro: 'Una volta a settimana Anvil controlla tutti e mette il risultato in cima a **Ranks**. Per ogni persona decidi:',
+      rows: [
+        {
+          term: 'Soddisfa tutto',
+          body: 'premi **Approve** o **Not yet**.',
+        },
+        {
+          term: 'Lo controlli tu',
+          body: 'Anvil non può vedere questa parte, quindi guardala tu prima di approvare.',
+        },
+        {
+          term: 'Non mantiene più il grado',
+          body: 'ha mancato ciò che il grado richiede per tante verifiche quante ne hai scelte. Premi **Drop them** o **Keep them**.',
+        },
+        {
+          term: 'Vicino al grado successivo',
+          body: 'non ancora, con ciò che manca. Nulla da fare.',
+        },
+      ],
+      outro: 'Approvare non cambia il grado in gioco: promuovi la persona lì, e uscirà dalla lista dopo la prossima sincronizzazione del roster. Il giorno della verifica, un canale Discord per lo staff e **Look up one member** sono sotto la lista, in **More settings**.',
+    },
+    points: {
+      title: 'Punti clan',
+      intro: 'Apri **Points** e attiva i punti clan. I punti arrivano da:',
+      rows: [
+        {
+          term: 'Gioco',
+          body: 'eventi clan, squadra vincente, tile del bingo, settimane attive e top 10 in Skill o Boss of the Week. Premi **Change** per impostare i tuoi numeri. 0 ne disattiva uno.',
+        },
+        {
+          term: 'Membri',
+          body: '`/thanks` su Discord dà punti a qualcuno per aver aiutato. Ogni membro ne ha qualcuno a settimana.',
+        },
+        {
+          term: 'Staff',
+          body: '**Give points**, sempre con un motivo. Il membro vede il motivo.',
+        },
+        {
+          term: 'Divisioni',
+          body: 'non danno punti, ma un grado può chiederle. La persona che ha ricevuto il drop indica chi l’ha condiviso, e conta una volta che quelle persone confermano.',
+        },
+      ],
+      outro: 'I gradi contano i punti degli ultimi 90 giorni, a meno che tu non lo cambi, così mostrano chi è attivo adesso. Il totale complessivo resta visibile.',
+    },
+    faq: {
+      title: 'Domande frequenti',
+      intro: 'Quello che i clan chiedono più spesso:',
+      rows: [
+        {
+          term: 'Anvil può cambiare i gradi in gioco?',
+          body: 'No. Possono farlo solo persone con i permessi nel tuo clan in gioco.',
+        },
+        {
+          term: 'Alcune persone ricevono un ruolo sbagliato',
+          body: 'apri il grado che lo dà e guarda **Given to**. Poi confronta l’ordine della lista con il gioco. Se è diverso, chiedi a un admin di sincronizzare il roster da RuneLite.',
+        },
+        {
+          term: 'Qualcuno ha più personaggi',
+          body: 'i ruoli seguono il grado più alto che uno qualsiasi di loro ha nel tuo clan.',
+        },
+        {
+          term: 'Un grado può rendere qualcuno owner?',
+          body: 'No. Solo l’owner può far dare Admin automaticamente da un grado, e nulla dà Owner.',
+        },
+        {
+          term: 'Possiamo avere gradi che non sono nel gioco?',
+          body: 'Sì. Sotto **More settings** premi **Add Discord ranks**. Hanno una lista propria, e Anvil dà il ruolo Discord quando approvi qualcuno.',
+        },
+      ],
+    },
+  },
+
   staffRoles: {
     metaTitle: 'Ruoli dello staff: chi può fare cosa — Anvil',
     metaDescription:
@@ -3502,7 +3657,7 @@ const it: PartialGuideDict = {
         'Se deve anche costruire board, spunta **Can build bingo boards**.',
       ],
       outro:
-        'Non ha ancora fatto l’accesso? Trova il suo personaggio nella scheda **Roster**, apri il suo menu e scegli **Set role**. Questo salva il ruolo sul personaggio. Lo riceve la prima volta che accede e lo collega, oppure, se è in attesa in Joining, quando un moderatore lo approva. Puoi anche far assegnare ruoli sul sito dai gradi in gioco. In **Ranks & points** → **Roles from in-game ranks**, una regola come “quando il grado è Captain o superiore” può impostare un **Role on Anvil**, con **Give it automatically** oppure **Ask me first**. I ruoli automatici vengono ritirati quando il grado scende o la persona esce, i ruoli assegnati a mano non vengono mai modificati, e nessuna regola rende qualcuno owner.',
+        'Non ha ancora fatto l’accesso? Trova il suo personaggio nella scheda **Roster**, apri il suo menu e scegli **Set role**. Questo salva il ruolo sul personaggio. Lo riceve la prima volta che accede e lo collega, oppure, se è in attesa in Joining, quando un moderatore lo approva. Puoi anche far assegnare ruoli sul sito dai gradi in gioco. In **Ranks & points** → **Ranks**, una regola come “quando il grado è Captain o superiore” può impostare un **Role on Anvil**, con **Give it automatically** oppure **Ask me first**. I ruoli automatici vengono ritirati quando il grado scende o la persona esce, i ruoli assegnati a mano non vengono mai modificati, e nessuna regola rende qualcuno owner.',
       note: {
         tag: 'Toglierlo',
         body: 'Rimetti il ruolo su **Member**. Cambiare il ruolo di qualcuno toglie anche gli incarichi che aveva sulle board di questo clan (vedi il passo 5), quindi riassegnaglieli dopo se deve tenerli.',

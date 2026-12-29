@@ -188,6 +188,12 @@ const no: PartialGuideDict = {
           'Hvor medlemmene kommer fra, hva filtrene på Roster-fanen betyr, forespørsler om å bli med og Needs review, de tre innstillingene under Who can join, og hvordan du fjerner eller utestenger noen.',
         minutes: '~6 min',
       },
+      ranksPoints: {
+        eyebrow: 'For eiere og admins',
+        title: 'Ranks & points: roller, rangopprykk og klanpoeng',
+        blurb: 'Gi Discord- og Anvil-roller ut fra ranger i spillet, si hva hver rang krever og se hvem som har fortjent den, og kjør klanpoeng og dropdelinger.',
+        minutes: '~5 min',
+      },
       staffRoles: {
         eyebrow: 'For eiere og admins',
         title: 'Stabsroller: hvem kan gjøre hva',
@@ -3341,7 +3347,7 @@ const no: PartialGuideDict = {
         'Klikk på et navn for å åpne detaljene. **How they got here** viser hvordan hver plass startet: **Clan sync**, **Added manually** eller **Applied or self-reported**. **Last played** kommer fra pluginet, ikke fra synkroniseringen av medlemslisten.',
       note: {
         tag: 'Rang og rolle er to forskjellige ting',
-        body: 'De to rullelistene ved siden av brikkene filtrerer på rang i spillet og på nettsiderolle. Rangen er det spillet rapporterer. Nettsiderollen settes av en admin under **Staff & roles**, eller av en regel under **Ranks & points** → **Roles from in-game ranks**. En regel kan gi en nettsiderolle til alle med en bestemt rang i spillet, enten automatisk eller som et forslag en admin godkjenner. Automatiske roller tas tilbake når rangen synker eller personen forlater klanen. Roller gitt for hånd endres aldri av en regel, og ingen regel gjør noen til owner.',
+        body: 'De to rullelistene ved siden av brikkene filtrerer på rang i spillet og på nettsiderolle. Rangen er det spillet rapporterer. Nettsiderollen settes av en admin under **Staff & roles**, eller av en regel under **Ranks & points** → **Ranks**. En regel kan gi en nettsiderolle til alle med en bestemt rang i spillet, enten automatisk eller som et forslag en admin godkjenner. Automatiske roller tas tilbake når rangen synker eller personen forlater klanen. Roller gitt for hånd endres aldri av en regel, og ingen regel gjør noen til owner.',
       },
     },
 
@@ -3462,6 +3468,155 @@ const no: PartialGuideDict = {
     },
   },
 
+  ranksPoints: {
+    metaTitle: 'Ranks & points: roller, rangopprykk og klanpoeng — Anvil',
+    metaDescription: 'Slik gir du Discord- og Anvil-roller ut fra klanrangene i spillet, setter hva hver rang krever, ser hvem som er klare for opprykk og bruker klanpoeng på Anvil.',
+    eyebrow: 'Anvil · for eiere og admins',
+    title: 'Ranks & points: roller, rangopprykk og klanpoeng',
+    dek: 'Siden er Admin → Manage members → **Ranks & points**. Den har to faner. **Ranks** er én liste over rangene dine i spillet: hva hver enkelt gir, og hvordan man får den. **Points** er til å belønne folk som møter opp og hjelper til.',
+    facts: [
+      {
+        strong: 'Én liste',
+        rest: 'hver rang, hva den gir og hvordan man får den',
+      },
+      {
+        strong: 'Samme rekkefølge som i spillet',
+        rest: 'når medlemslisten er synkronisert',
+      },
+      {
+        strong: 'Du godkjenner',
+        rest: 'opprykk venter på staben med mindre du sier noe annet',
+      },
+    ],
+    footnote: 'Moderatorer ser bare **Points**. For selve rollene, se [Stabsroller: hvem kan gjøre hva]({staffGuide}). For medlemslisten, se [Folkene dine]({peopleGuide}).',
+    which: {
+      title: 'Hva vil du gjøre?',
+      intro: 'Start med det du vil skal skje:',
+      rows: [
+        {
+          term: '«Våre Generals skal få General-rollen i Discord»',
+          body: 'åpne **Ranks**, klikk på General og velg **Role in Discord**.',
+        },
+        {
+          term: '«Si fra til oss hvem som har fortjent neste rang»',
+          body: 'åpne **Ranks**, klikk på en rang og legg til det den krever. Anvil sjekker alle én gang i uken.',
+        },
+        {
+          term: '«Belønn folk som møter opp og hjelper til»',
+          body: 'skru på klanpoeng under **Points**. En rang kan da kreve et antall poeng.',
+        },
+      ],
+    },
+    roles: {
+      title: 'Hva en rang gir',
+      intro: 'Klikk på en rang i listen. Venstre side er det folk får når de har den rangen i spillet.',
+      steps: [
+        'Velg **Role in Discord**, en **Role on Anvil**, eller begge.',
+        'Under **Given to** velger du om rangene over den også får den, eller bare denne rangen.',
+        'For en rolle på Anvil velger du **Ask me first** for å godkjenne hver person, eller **Give it automatically**.',
+        'Lagre rangen. Listen viser nå hva den gir.',
+        'Discord endrer seg ved neste synkronisering av medlemslisten. Trykk **Update them now** hvis du ikke vil vente.',
+      ],
+      outro: 'Høyere ranger får også det de lavere rangene får, med mindre listen sier **this rank only**. Når noen degraderes, tas Discord-rollen tilbake, med mindre du valgte **Let them keep it** på den rangen.',
+      note: {
+        tag: 'Ingen roller i Discord?',
+        body: 'Discord-roller gis bare mens rollesynk er på. Se [Roller og kallenavn]({discordGuide}#roles).',
+      },
+    },
+    order: {
+      title: 'Rekkefølgen på rangene dine',
+      body: [
+        'Listen har samme rekkefølge som i spillet. Det betyr noe, for høyere ranger får det lavere ranger får. Rekkefølgen kommer når en admin synkroniserer medlemslisten fra RuneLite med Anvil-pluginen.',
+        'Pluginen sender alle rangene du har satt opp i spillet, også de ingen har. Mangler en rang, eller står den feil, oppdater Anvil-pluginen i RuneLite og synkroniser medlemslisten på nytt. Inntil da kan du åpne rangen og bruke **Move up** og **Move down**.',
+        'Døpte om en rang i spillet? Synkroniser medlemslisten og sett opp det nye navnet. Det gamle står bare igjen på listen hvis noe ble satt på det, så du ser hva det hadde.',
+      ],
+    },
+    rankups: {
+      title: 'Slik får man en rang',
+      intro: 'Klikk på en rang. Høyre side er det noen trenger for å få den.',
+      steps: [
+        'Trykk **+ Add something they need** og velg fra listen: totalnivå, bosskills, tid i klanen, deltatte events, klanpoeng og mer. Fyll inn tallet.',
+        'Under listen ser du hvor mange som oppfyller den i dag.',
+        'Trenger du et valg, for eksempel 2 av 3 ting? Åpne **More settings** under kravene.',
+        'Under **To stay an Officer** velger du **They have to keep something up** hvis rangen kan mistes igjen. Ellers beholdes den for alltid.',
+        'Lagre rangen. En rang som ikke krever noe sier **Staff decide**, og ingen står på listen for den.',
+      ],
+      outro: 'Medlemmer ser hva neste rang krever, og hva de har gjort så langt, på klanens hjemmeside.',
+    },
+    review: {
+      title: 'Hvem som har fortjent en ny rang',
+      intro: 'Én gang i uken sjekker Anvil alle og legger resultatet øverst under **Ranks**. For hver person bestemmer du:',
+      rows: [
+        {
+          term: 'Oppfyller alt',
+          body: 'trykk **Approve** eller **Not yet**.',
+        },
+        {
+          term: 'Du sjekker',
+          body: 'Anvil kan ikke se denne delen, så se selv på den før du godkjenner.',
+        },
+        {
+          term: 'Holder ikke lenger rangen oppe',
+          body: 'de har manglet det rangen krever så mange ganger som du valgte. Trykk **Drop them** eller **Keep them**.',
+        },
+        {
+          term: 'Nær neste rang',
+          body: 'ikke der ennå, med det som fortsatt mangler. Ingenting å gjøre.',
+        },
+      ],
+      outro: 'Å godkjenne endrer ikke rangen i spillet: forfrem personen der, så forsvinner den fra listen etter neste synkronisering av medlemslisten. Dagen for sjekken, en Discord-kanal for staben og **Look up one member** ligger under **More settings** under listen.',
+    },
+    points: {
+      title: 'Klanpoeng',
+      intro: 'Åpne **Points** og skru på klanpoeng. Poeng kommer da fra:',
+      rows: [
+        {
+          term: 'Playing',
+          body: 'klanevents, et vinnerlag, bingofelt, aktive uker og en topp 10 i Skill eller Boss of the Week. Trykk **Change** for å sette egne tall. 0 slår av en.',
+        },
+        {
+          term: 'Members',
+          body: '`/thanks` i Discord gir noen poeng for hjelp. Hvert medlem har noen få i uken.',
+        },
+        {
+          term: 'Staff',
+          body: '**Give points**, alltid med en grunn. Medlemmet ser grunnen.',
+        },
+        {
+          term: 'Splits',
+          body: 'gir ikke poeng selv, men en rang kan kreve dem. Personen som fikk dropet sier hvem som delte det, og det teller når de bekrefter.',
+        },
+      ],
+      outro: 'Ranger teller poeng fra de siste 90 dagene med mindre du endrer det, så de viser hvem som er aktive nå. Den samlede totalen vises fortsatt.',
+    },
+    faq: {
+      title: 'Vanlige spørsmål',
+      intro: 'Dette spør klaner oftest om:',
+      rows: [
+        {
+          term: 'Kan Anvil endre ranger i spillet?',
+          body: 'Nei. Bare noen med tillatelse i klanen din i spillet kan det.',
+        },
+        {
+          term: 'Feil folk får en rolle',
+          body: 'åpne rangen som gir den og se på **Given to**. Sammenlign deretter rekkefølgen på listen med spillet. Er den forskjellig, be en admin synkronisere medlemslisten fra RuneLite.',
+        },
+        {
+          term: 'Noen har flere karakterer',
+          body: 'roller går etter den høyeste rangen noen av dem har i klanen din.',
+        },
+        {
+          term: 'Kan en rang gjøre noen til owner?',
+          body: 'Nei. Bare owner kan la en rang gi Admin automatisk, og ingenting gir Owner.',
+        },
+        {
+          term: 'Kan vi ha ranger som ikke er i spillet?',
+          body: 'Ja. Under **More settings** trykker du på **Add Discord ranks**. De får sin egen liste, og Anvil gir Discord-rollen når du godkjenner noen.',
+        },
+      ],
+    },
+  },
+
   staffRoles: {
     metaTitle: 'Stabsroller: hvem kan gjøre hva — Anvil',
     metaDescription:
@@ -3517,7 +3672,7 @@ const no: PartialGuideDict = {
         'Skal de også bygge brett, kryss av for **Can build bingo boards**.',
       ],
       outro:
-        'Ikke logget inn ennå? Finn karakteren deres på **Roster**-fanen, åpne menyen og velg **Set role**. Det lagrer rollen mot karakteren. De får den første gang de logger inn og kobler den til, eller, hvis de venter under Joining, når en moderator godkjenner dem. Du kan også la rangene i spillet dele ut nettsideroller. Under **Ranks & points** → **Roles from in-game ranks** kan en regel som «når rangen er Captain eller høyere» sette en **Role on Anvil**, enten **Give it automatically** eller **Ask me first**. Automatiske roller tas tilbake når rangen synker eller personen forlater klanen; roller du ga for hånd endres aldri, og ingen regel gjør noen til owner.',
+        'Ikke logget inn ennå? Finn karakteren deres på **Roster**-fanen, åpne menyen og velg **Set role**. Det lagrer rollen mot karakteren. De får den første gang de logger inn og kobler den til, eller, hvis de venter under Joining, når en moderator godkjenner dem. Du kan også la rangene i spillet dele ut nettsideroller. Under **Ranks & points** → **Ranks** kan en regel som «når rangen er Captain eller høyere» sette en **Role on Anvil**, enten **Give it automatically** eller **Ask me first**. Automatiske roller tas tilbake når rangen synker eller personen forlater klanen; roller du ga for hånd endres aldri, og ingen regel gjør noen til owner.',
       note: {
         tag: 'Ta den fra dem igjen',
         body: 'Sett rollen tilbake til **Member**. Å endre noens rolle fjerner også brettoppgavene de hadde på klanens brett (se trinn 5), så legg dem til igjen etterpå hvis de skal beholde dem.',

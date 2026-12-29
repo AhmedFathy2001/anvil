@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyRankRules, effectiveRankOrder, highestRank, parseRankRules, ruleMatches } from '../src/lib/rankRules.ts';
+import { applyRankRules, effectiveRankOrder, highestRank, parseRankRules, rankOrderWithNumbers, renamedTitles, ruleMatches, syncedRanks } from '../src/lib/rankRules.ts';
 
 const order = ['owner', 'deputy owner', 'administrator', 'moderator', 'general', 'sergeant', 'recruit'];
 const rules = parseRankRules([
@@ -53,4 +53,31 @@ test('the ladder fills in roster ranks: standard ones in place, custom by Discor
   ]);
   assert.deepEqual(o, ['owner', 'sergeant', 'recruit', 'marshal', 'pawn']);
   assert.equal(highestRank(['recruit', 'Sergeant', null], o), 'sergeant');
+});
+
+test("the game's order beats a saved ladder that had custom titles below Recruit", () => {
+  const numbers = { owner: 126, commander: 90, officer: 80, sergeant: 40, recruit: 0 };
+  const saved = ['owner', 'captain', 'sergeant', 'recruit', 'commander', 'officer'];
+  const o = rankOrderWithNumbers(numbers, saved);
+  assert.deepEqual(o, ['owner', 'commander', 'officer', 'captain', 'sergeant', 'recruit']);
+  const rule = parseRankRules([{ id: 'x', rank: 'officer', mode: 'up', roleId: '1000009' }])[0];
+  assert.equal(ruleMatches(rule, 'recruit', saved), true, 'the bug: everybody counted as higher');
+  assert.equal(ruleMatches(rule, 'recruit', o), false);
+  assert.equal(ruleMatches(rule, 'commander', o), true);
+  assert.deepEqual(rankOrderWithNumbers({}, saved), saved, 'no numbers yet: the ladder as saved');
+});
+
+test('a title renamed in game drops out; an empty rank of its own stays', () => {
+  const numbers = { captain: 50, beast: 50, general: 60 };
+  assert.deepEqual([...renamedTitles(numbers, ['Beast'])], ['captain']);
+});
+
+test('a sync with the whole rank list replaces what was known; one without only adds', () => {
+  const stored = { owner: 126, captain: 50 };
+  const members = [{ rank: 'Owner', rankNum: 126 }, { rank: 'Beast', rankNum: 50 }];
+  const list = [{ rank: 'Recruit', rankNum: 0 }, { rank: 'Beast', rankNum: 50 }, { rank: 'Carry', rankNum: 60 }, { rank: 'Owner', rankNum: 126 }];
+  assert.deepEqual(syncedRanks(stored, members, list), { numbers: { recruit: 0, beast: 50, carry: 60, owner: 126 }, complete: true });
+  assert.deepEqual(syncedRanks(stored, members, undefined), { numbers: { owner: 126, captain: 50, beast: 50 }, complete: false });
+  assert.equal(syncedRanks(stored, members, list.slice(2)).complete, false, 'misses a held rank: not trusted');
+  assert.equal(syncedRanks(stored, members, [null, 'x']).complete, false);
 });

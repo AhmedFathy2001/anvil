@@ -181,6 +181,12 @@ const ptBr: PartialGuideDict = {
           'De onde vêm os membros, o que significam os filtros da aba Roster, pedidos para entrar e Needs review, as três opções de Who can join, e como remover ou banir alguém.',
         minutes: '~6 min',
       },
+      ranksPoints: {
+        eyebrow: 'Para donos e admins',
+        title: 'Patentes e pontos: cargos, promoções e pontos do clã',
+        blurb: 'Dê cargos no Discord e no Anvil a partir das patentes do jogo, diga o que cada patente exige e veja quem já conquistou, e gerencie os pontos do clã e as divisões de drops.',
+        minutes: '~5 min',
+      },
       staffRoles: {
         eyebrow: 'Para donos e admins',
         title: 'Papéis da staff: quem pode fazer o quê',
@@ -3326,7 +3332,7 @@ const ptBr: PartialGuideDict = {
         'Clique em um nome para abrir os detalhes. **How they got here** diz como cada vaga começou: **Clan sync**, **Added manually** ou **Applied or self-reported**. O **Last played** vem do plugin, não da sincronização do quadro.',
       note: {
         tag: 'Rank e papel são coisas diferentes',
-        body: 'Os dois menus suspensos ao lado dos chips filtram por cargo no jogo e por cargo no site. O cargo no jogo é o que o jogo informa. O cargo no site é definido por um admin em **Staff & roles**, ou por uma regra em **Ranks & points** → **Roles from in-game ranks**. Uma regra pode dar um cargo no site a todos com um determinado cargo no jogo, seja automaticamente, seja como uma sugestão que um admin aprova. Os automáticos são retirados quando o cargo cai ou a pessoa sai. Cargos dados manualmente nunca são alterados por uma regra, e nenhuma regra torna alguém dono.',
+        body: 'Os dois menus suspensos ao lado dos chips filtram por cargo no jogo e por cargo no site. O cargo no jogo é o que o jogo informa. O cargo no site é definido por um admin em **Staff & roles**, ou por uma regra em **Ranks & points** → **Ranks**. Uma regra pode dar um cargo no site a todos com um determinado cargo no jogo, seja automaticamente, seja como uma sugestão que um admin aprova. Os automáticos são retirados quando o cargo cai ou a pessoa sai. Cargos dados manualmente nunca são alterados por uma regra, e nenhuma regra torna alguém dono.',
       },
     },
 
@@ -3447,6 +3453,155 @@ const ptBr: PartialGuideDict = {
     },
   },
 
+  ranksPoints: {
+    metaTitle: 'Patentes e pontos: cargos, promoções e pontos do clã — Anvil',
+    metaDescription: 'Como dar cargos no Discord e no Anvil a partir das patentes do clã no jogo, definir o que cada patente exige, ver quem está pronto para subir de patente e usar os pontos do clã no Anvil.',
+    eyebrow: 'Anvil · para donos e admins',
+    title: 'Patentes e pontos: cargos, promoções e pontos do clã',
+    dek: 'A página fica em Admin → Manage members → **Ranks & points**. Ela tem duas abas. **Ranks** é uma lista só com as suas patentes do jogo: o que cada uma ganha e como conquistá-la. **Points** serve para recompensar quem aparece e ajuda.',
+    facts: [
+      {
+        strong: 'Uma lista só',
+        rest: 'cada patente, o que ela ganha e como conquistá-la',
+      },
+      {
+        strong: 'Mesma ordem do jogo',
+        rest: 'depois que o quadro de membros for sincronizado',
+      },
+      {
+        strong: 'Você aprova',
+        rest: 'as promoções esperam a staff, a menos que você diga o contrário',
+      },
+    ],
+    footnote: 'Moderadores veem só **Points**. Para os cargos em si, veja [Papéis da staff: quem pode fazer o quê]({staffGuide}). Para o quadro de membros, veja [Sua gente]({peopleGuide}).',
+    which: {
+      title: 'O que você quer fazer?',
+      intro: 'Comece pelo que você quer que aconteça:',
+      rows: [
+        {
+          term: '“Nossos Generals deveriam receber o cargo General no Discord”',
+          body: 'abra **Ranks**, clique em General e escolha o **Role in Discord**.',
+        },
+        {
+          term: '“Avisem quem conquistou a próxima patente”',
+          body: 'abra **Ranks**, clique em uma patente e adicione o que ela exige. O Anvil confere todo mundo uma vez por semana.',
+        },
+        {
+          term: '“Recompensem quem aparece e ajuda”',
+          body: 'ligue os pontos do clã em **Points**. Assim, uma patente pode pedir um número de pontos.',
+        },
+      ],
+    },
+    roles: {
+      title: 'O que uma patente ganha',
+      intro: 'Clique em uma patente da lista. O lado esquerdo mostra o que a pessoa recebe quando tem essa patente no jogo.',
+      steps: [
+        'Escolha o **Role in Discord**, um **Role on Anvil**, ou os dois.',
+        'Em **Given to**, escolha se as patentes acima dela também recebem, ou só esta patente.',
+        'Para um role no Anvil, escolha **Ask me first** para aprovar cada pessoa, ou **Give it automatically**.',
+        'Salve a patente. A lista agora mostra o que ela ganha.',
+        'O Discord muda na próxima sincronização do quadro de membros. Pressione **Update them now** se não quiser esperar.',
+      ],
+      outro: 'Patentes mais altas também recebem o que as patentes abaixo delas recebem, a menos que a lista diga **this rank only**. Quando alguém cai de patente, o cargo do Discord é tirado, a menos que você tenha escolhido **Let them keep it** nessa patente.',
+      note: {
+        tag: 'Sem cargos no Discord?',
+        body: 'Os cargos do Discord só são dados enquanto a sincronização de cargos estiver ligada. Veja [Cargos e apelidos]({discordGuide}#roles).',
+      },
+    },
+    order: {
+      title: 'A ordem das suas patentes',
+      body: [
+        'A lista tem a mesma ordem do jogo. Isso importa porque patentes mais altas recebem o que as mais baixas recebem. A ordem chega quando um admin sincroniza o quadro de membros do RuneLite com o plugin do Anvil.',
+        'O plugin envia todas as patentes configuradas no jogo, inclusive as que ninguém tem. Se uma patente estiver faltando ou no lugar errado, atualize o plugin do Anvil no RuneLite e sincronize o quadro de novo. Até lá, abra a patente e use **Move up** e **Move down**.',
+        'Renomeou uma patente no jogo? Sincronize o quadro e depois configure o nome novo. O antigo só fica na lista se algo tiver sido configurado nele, para você ver o que ele tinha.',
+      ],
+    },
+    rankups: {
+      title: 'Como conquistar uma patente',
+      intro: 'Clique em uma patente. O lado direito mostra o que a pessoa precisa para consegui-la.',
+      steps: [
+        'Pressione **+ Add something they need** e escolha na lista: nível total, abates de chefes, tempo no clã, eventos jogados, pontos do clã e mais. Preencha o número.',
+        'Abaixo da lista você vê quantas pessoas atendem a exigência hoje.',
+        'Precisa de uma escolha, como quaisquer 2 de 3 coisas? Abra **More settings** abaixo das exigências.',
+        'Em **To stay an Officer**, escolha **They have to keep something up** se a patente puder ser perdida de novo. Se não, ela fica para sempre.',
+        'Salve a patente. Uma patente que não exige nada diz **Staff decide**, e ninguém aparece nela.',
+      ],
+      outro: 'Os membros veem o que a próxima patente exige e o que já fizeram até agora, na página inicial do clã.',
+    },
+    review: {
+      title: 'Quem conquistou uma patente nova',
+      intro: 'Uma vez por semana, o Anvil confere todo mundo e coloca o resultado no topo de **Ranks**. Para cada pessoa, você decide:',
+      rows: [
+        {
+          term: 'Atende a tudo',
+          body: 'pressione **Approve** ou **Not yet**.',
+        },
+        {
+          term: 'Você confere',
+          body: 'O Anvil não consegue ver essa parte, então confira você mesmo antes de aprovar.',
+        },
+        {
+          term: 'Não mantém mais a patente',
+          body: 'ela deixou de atender o que a patente exige por tantas checagens quantas você escolheu. Pressione **Drop them** ou **Keep them**.',
+        },
+        {
+          term: 'Perto da próxima patente',
+          body: 'ainda não, com o que ainda falta. Nada a fazer.',
+        },
+      ],
+      outro: 'Aprovar não muda a patente no jogo: promova a pessoa lá, e ela sai da lista depois da próxima sincronização do quadro. No dia da checagem, um canal do Discord para a staff e **Look up one member** ficam em **More settings**, abaixo da lista.',
+    },
+    points: {
+      title: 'Pontos do clã',
+      intro: 'Abra **Points** e ligue os pontos do clã. Os pontos vêm de:',
+      rows: [
+        {
+          term: 'Jogando',
+          body: 'eventos do clã, um time vencedor, casas de bingo, semanas ativas e um top 10 em Skill ou Boss of the Week. Pressione **Change** para definir seus próprios números. 0 desliga um deles.',
+        },
+        {
+          term: 'Membros',
+          body: '`/thanks` no Discord dá pontos a alguém por ajudar. Cada membro tem alguns por semana.',
+        },
+        {
+          term: 'Staff',
+          body: '**Give points**, sempre com um motivo. O membro vê o motivo.',
+        },
+        {
+          term: 'Divisões',
+          body: 'não rendem pontos, mas uma patente pode exigi-los. Quem recebeu o drop diz quem dividiu, e ele conta quando essas pessoas confirmam.',
+        },
+      ],
+      outro: 'As patentes contam os pontos dos últimos 90 dias, a menos que você mude isso, para mostrar quem está ativo agora. O total acumulado continua aparecendo.',
+    },
+    faq: {
+      title: 'Perguntas comuns',
+      intro: 'O que os clãs mais perguntam:',
+      rows: [
+        {
+          term: 'O Anvil pode mudar patentes no jogo?',
+          body: 'Não. Só quem tem permissão no clã dentro do jogo pode.',
+        },
+        {
+          term: 'A pessoa errada recebe um cargo',
+          body: 'abra a patente que dá o cargo e veja **Given to**. Depois compare a ordem da lista com o jogo. Se for diferente, peça a um admin para sincronizar o quadro pelo RuneLite.',
+        },
+        {
+          term: 'Alguém tem vários personagens',
+          body: 'os cargos seguem a patente mais alta que qualquer um deles tenha no clã.',
+        },
+        {
+          term: 'Uma patente pode tornar alguém dono?',
+          body: 'Não. Só o dono pode configurar uma patente que dá Admin automaticamente, e nada dá o cargo de Owner.',
+        },
+        {
+          term: 'Podemos ter patentes que não estão no jogo?',
+          body: 'Podem. Em **More settings**, pressione **Add Discord ranks**. Elas ganham a própria lista, e o Anvil dá o cargo do Discord quando você aprova alguém.',
+        },
+      ],
+    },
+  },
+
   staffRoles: {
     metaTitle: 'Papéis da staff: quem pode fazer o quê — Anvil',
     metaDescription:
@@ -3502,7 +3657,7 @@ const ptBr: PartialGuideDict = {
         'Se ela também deve montar tabuleiros, marque **Can build bingo boards**.',
       ],
       outro:
-        'Ainda não entrou? Encontre o personagem dele na aba **Roster**, abra o menu e escolha **Set role**. Isso salva o cargo no personagem. Ele recebe o cargo na primeira vez que entrar e vincular, ou, se estiver esperando em Joining, quando um moderador aprovar. Você também pode deixar os cargos do jogo entregarem cargos no site. Em **Ranks & points** → **Roles from in-game ranks**, uma regra como “quando o cargo for Captain ou superior” pode definir um **Role on Anvil**, seja **Give it automatically** ou **Ask me first**. Cargos automáticos voltam quando o cargo cai ou a pessoa sai, cargos que você deu manualmente nunca são alterados, e nenhuma regra torna alguém dono.',
+        'Ainda não entrou? Encontre o personagem dele na aba **Roster**, abra o menu e escolha **Set role**. Isso salva o cargo no personagem. Ele recebe o cargo na primeira vez que entrar e vincular, ou, se estiver esperando em Joining, quando um moderador aprovar. Você também pode deixar os cargos do jogo entregarem cargos no site. Em **Ranks & points** → **Ranks**, uma regra como “quando o cargo for Captain ou superior” pode definir um **Role on Anvil**, seja **Give it automatically** ou **Ask me first**. Cargos automáticos voltam quando o cargo cai ou a pessoa sai, cargos que você deu manualmente nunca são alterados, e nenhuma regra torna alguém dono.',
       note: {
         tag: 'Tirando o papel',
         body: 'Mude o papel de volta para **Member**. Mudar o papel de alguém também remove as funções que a pessoa tinha nos tabuleiros deste clã (veja o passo 5), então adicione-as de novo depois se ela deve mantê-las.',

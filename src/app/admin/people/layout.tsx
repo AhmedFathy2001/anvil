@@ -48,7 +48,7 @@ export default async function PeopleLayout({ children }: { children: React.React
           // guest asks), and the rules for admins. One badge: everything waiting on staff there.
           { href: '/admin/people/joining', title: 'Joining', blurb: 'Everyone on the way in, and what happens to them next.', badge: waiting },
           // Clan points (lib/clanPoints) and rank-ups (lib/rankLadders): moderators see points, admins also ranks.
-          { href: '/admin/people/ranks-points', title: isAdmin ? 'Ranks & points' : 'Points', blurb: isAdmin ? 'Give points, how they are earned, and what each rank needs.' : 'Give points, and how they are earned.', show: isModerator, beta: true },
+          { href: '/admin/people/ranks-points', title: isAdmin ? 'Ranks & points' : 'Points', blurb: isAdmin ? 'What each rank gets, how to earn it, and clan points.' : 'Give points, and how they are earned.', show: isModerator, beta: true },
           // Who can act for the clan. Admin-only: handing out authority is not roster work.
           { href: '/admin/people/staff', title: 'Staff & roles', blurb: 'Who helps run the clan, and what each of them can do.', show: isAdmin },
           // People from outside who played one event (lib/guestRules): never on the roster, so they get

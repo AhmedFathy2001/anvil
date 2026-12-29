@@ -95,6 +95,11 @@ export const SEARCH_TERMS: Record<Exclude<GuidePage, ''>, string[]> = {
     'inactive', 'roster only', 'missing member', 'not on roster', 'showing as guest', 'promote',
     'demote', '#player', 'placeholder', 'claim request', 'visibility', 'members only', 'clan hall',
   ],
+  'ranks-points': [
+    'ranks', 'rank up', 'rank ups', 'rank-ups', 'ranking up', 'in-game ranks', 'rank rules', 'rank roles', 'rank requirements',
+    'promotion', 'rank order', 'ladder', 'review day', 'clan points', 'thanks', '/thanks', 'splits',
+    '/split', 'split drops', 'give points', 'or higher',
+  ],
   'staff-roles': [
     'roles', 'role', 'staff', 'permissions', 'access', 'who can', 'owner', 'admin', 'treasurer',
     'moderator', 'make moderator', 'promote staff', 'demote staff', 'staff & roles', 'grant',

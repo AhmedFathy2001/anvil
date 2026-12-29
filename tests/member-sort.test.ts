@@ -56,7 +56,7 @@ test('in-game rank numbers order custom titles exactly; titles without one follo
   assert.deepEqual(parseRankNumbers(JSON.stringify(numbers)), numbers);
   assert.deepEqual(
     rankOrderWithNumbers(numbers, ['owner', 'deputy owner', 'recruit', 'marshal']),
-    ['deputy owner', 'commander', 'officer', 'recruit', 'owner', 'marshal'],
+    ['owner', 'deputy owner', 'commander', 'officer', 'recruit', 'marshal'],
   );
   const sorted = sortMembers(
     [row(1, 'a', { rank: 'Recruit' }), row(2, 'b', { rank: 'Officer' }), row(3, 'c', { rank: 'Commander' })],

@@ -71,6 +71,8 @@ export const GUIDE_OUTLINES: Record<string, GuideOutline> = {
   streamingclans: { ns: 'streamingClans', page: 'streaming-for-clans', sections: ['on', 'event', 'viewers', 'tools', 'faq'] },
   // Mirror PEOPLE_SECTIONS in _pages/PeopleGuide and STAFF_SECTIONS in _pages/StaffRolesGuide.
   people: { ns: 'people', page: 'people', sections: ['roster', 'filters', 'review', 'policy', 'manual', 'removing', 'faq'] },
+  // Mirrors RANKS_SECTIONS in _pages/RanksPointsGuide.
+  rankspoints: { ns: 'ranksPoints', page: 'ranks-points', sections: ['which', 'roles', 'order', 'rankups', 'review', 'points', 'faq'] },
   staffroles: { ns: 'staffRoles', page: 'staff-roles', sections: ['roles', 'assign', 'who', 'table', 'event', 'safety', 'log'] },
   // Mirror SUPPORTER_SECTIONS, PANEL_SECTIONS and BOOSTS_SECTIONS in _pages/SupporterGuide,
   // SidePanelGuide and ClanBoostsGuide.

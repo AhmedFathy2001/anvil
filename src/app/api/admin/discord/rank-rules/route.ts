@@ -23,7 +23,10 @@ import {
   parseRankNumbers,
   parseRankOrder,
   parseRankRules,
+  RANKS_COMPLETE_KEY,
   RANK_NUMBERS_KEY,
+  rankOrderWithNumbers,
+  renamedTitles,
   type StaffSuggestion,
 } from '@/lib/rankRules';
 import { applyRankStaffRules } from '@/lib/rankStaffApply';
@@ -48,9 +51,11 @@ function currentLevel(row: { role: string; canEditTiles: boolean } | undefined):
 }
 
 async function view(clanId: number) {
-  const [rulesRaw, orderRaw, removeRaw, guildRoles, rankCounts] = await Promise.all([
+  const [rulesRaw, orderRaw, numbersRaw, completeRaw, removeRaw, guildRoles, rankCounts] = await Promise.all([
     getSetting(clanId, RANK_RULES_KEY),
     getSetting(clanId, RANK_ORDER_KEY),
+    getSetting(clanId, RANK_NUMBERS_KEY),
+    getSetting(clanId, RANKS_COMPLETE_KEY),
     getSetting(clanId, RANK_RULES_REMOVE_KEY),
     fetchGuildRoles(clanId).catch(() => []),
     db
@@ -68,7 +73,18 @@ async function view(clanId: number) {
   const roster = rankCounts.filter((r) => r.rank).map((r) => ({ rank: r.rank as string, count: Number(r.n) }));
   // A clan with nothing saved starts from the standard OSRS titles, plus whatever its roster holds.
   const saved = parseRankOrder(orderRaw);
-  const order = effectiveRankOrder(saved.length > 0 ? saved : STANDARD_RANKS, roster, (k) => position.get(k) ?? null);
+  const ladder = effectiveRankOrder(saved.length > 0 ? saved : STANDARD_RANKS, roster, (k) => position.get(k) ?? null);
+  // The game's own order wherever the plugin has sent it. A title renamed away in game goes, unless
+  // a rule still names it.
+  const numbers = parseRankNumbers(numbersRaw);
+  const gone = renamedTitles(numbers, roster.map((r) => r.rank));
+  // The game sent the whole list: a rank that isn't on it, and nobody holds, isn't the clan's.
+  if (completeRaw === 'true') {
+    const held = new Set(roster.map((r) => normalizeRank(r.rank)));
+    for (const r of ladder) if (!(r in numbers) && !held.has(r)) gone.add(r);
+  }
+  for (const r of rules) gone.delete(r.rank);
+  const order = rankOrderWithNumbers(numbers, ladder).filter((r) => !gone.has(r));
 
   // Site-access suggestions: linked members whose highest rank a rule says should have more access
   // than they hold now. Promotions only — a grant made by hand is never second-guessed downward.
@@ -105,6 +121,10 @@ async function view(clanId: number) {
   return {
     rules,
     order,
+    /** Ranks whose place comes from the game; the rest can be moved by hand. */
+    fromGame: order.filter((r) => r in numbers),
+    /** The game sent every rank the clan has, so one that isn't among them is gone. */
+    complete: completeRaw === 'true',
     remove: removeRaw !== 'false',
     rosterRanks: Object.fromEntries(roster.map((r) => [normalizeRank(r.rank), r.count])),
     roles: guildRoles
@@ -159,8 +179,11 @@ export async function PUT(request: Request) {
       }
       r.autoBy = session.role;
     }
-    // Only roles the bot may safely automate (no admin / manage permissions, not bot-managed).
-    const picked = rules.map((r) => r.roleId).filter((id): id is string => !!id);
+    // Only roles the bot may safely automate (no admin / manage permissions, not bot-managed). Roles
+    // already saved passed this once and role sync checks them again, so one deleted in Discord doesn't
+    // stop an admin changing another rank.
+    const saved = new Set([...stored.values()].map((r) => r.roleId));
+    const picked = rules.map((r) => r.roleId).filter((id): id is string => !!id && !saved.has(id));
     if (picked.length > 0) {
       const safe = new Set(
         (await fetchGuildRoles(clan.id)).filter((r) => r.name !== '@everyone' && isSafeAutomatedRole(r, '')).map((r) => r.id),

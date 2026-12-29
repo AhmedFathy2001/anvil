@@ -189,6 +189,12 @@ const fr: PartialGuideDict = {
           'D’où viennent les membres, ce que veulent dire les filtres de l’onglet Roster, les demandes d’adhésion et Needs review, les trois réglages de Who can join, et retirer ou bannir quelqu’un.',
         minutes: '~6 min',
       },
+      ranksPoints: {
+        eyebrow: 'Pour les propriétaires et les admins',
+        title: 'Rangs et points : rôles, montées de rang et points de clan',
+        blurb: 'Donnez les rôles Discord et Anvil à partir des rangs en jeu, indiquez ce que demande chaque rang et voyez qui l’a mérité, puis gérez les points de clan et les partages de drops.',
+        minutes: '~5 min',
+      },
       staffRoles: {
         eyebrow: 'Pour les propriétaires et les admins',
         title: 'Rôles du staff : qui peut faire quoi',
@@ -3340,7 +3346,7 @@ const fr: PartialGuideDict = {
         'Cliquez sur un nom pour ouvrir ses détails. **How they got here** indique comment chaque place a commencé : **Clan sync**, **Added manually** ou **Applied or self-reported**. **Last played** vient du plugin, pas de la synchronisation de la liste.',
       note: {
         tag: 'Le rang et le rôle sont deux choses différentes',
-        body: 'Les deux listes déroulantes à côté des puces filtrent par rang en jeu et par rôle sur le site. Le rang est ce que rapporte le jeu. Le rôle sur le site est défini par un admin sous **Staff & roles**, ou par une règle sous **Ranks & points** → **Roles from in-game ranks**. Une règle peut donner un rôle sur le site à tous ceux d’un rang en jeu, soit automatiquement, soit sous forme de suggestion qu’un admin approuve. Les rôles automatiques sont retirés quand le rang baisse ou quand la personne quitte le clan. Les rôles donnés à la main ne sont jamais modifiés par une règle, et aucune règle ne fait de quiconque le propriétaire.',
+        body: 'Les deux listes déroulantes à côté des puces filtrent par rang en jeu et par rôle sur le site. Le rang est ce que rapporte le jeu. Le rôle sur le site est défini par un admin sous **Staff & roles**, ou par une règle sous **Ranks & points** → **Ranks**. Une règle peut donner un rôle sur le site à tous ceux d’un rang en jeu, soit automatiquement, soit sous forme de suggestion qu’un admin approuve. Les rôles automatiques sont retirés quand le rang baisse ou quand la personne quitte le clan. Les rôles donnés à la main ne sont jamais modifiés par une règle, et aucune règle ne fait de quiconque le propriétaire.',
       },
     },
 
@@ -3461,6 +3467,155 @@ const fr: PartialGuideDict = {
     },
   },
 
+  ranksPoints: {
+    metaTitle: 'Rangs et points : rôles, montées de rang et points de clan — Anvil',
+    metaDescription: 'Comment donner des rôles Discord et Anvil à partir des rangs de clan en jeu, définir ce que demande chaque rang, voir qui est prêt à monter de rang et utiliser les points de clan sur Anvil.',
+    eyebrow: 'Anvil · pour les propriétaires et les admins',
+    title: 'Rangs et points : rôles, montées de rang et points de clan',
+    dek: 'La page se trouve dans Admin → Manage members → **Ranks & points**. Elle comporte deux onglets. **Ranks** est une liste unique de vos rangs en jeu : ce que chaque rang donne et comment l’obtenir. **Points** sert à récompenser les personnes qui viennent et qui aident.',
+    facts: [
+      {
+        strong: 'Une seule liste',
+        rest: 'chaque rang, ce qu’il donne et comment l’obtenir',
+      },
+      {
+        strong: 'Même ordre qu’en jeu',
+        rest: 'une fois la liste des membres synchronisée',
+      },
+      {
+        strong: 'Vous validez',
+        rest: 'les montées de rang attendent le staff, sauf si vous choisissez autrement',
+      },
+    ],
+    footnote: 'Les modérateurs ne voient que **Points**. Pour les rôles eux-mêmes, voir [Rôles du staff : qui peut faire quoi]({staffGuide}). Pour la liste des membres, voir [Vos membres]({peopleGuide}).',
+    which: {
+      title: 'Que voulez-vous faire ?',
+      intro: 'Partez de ce que vous voulez voir se produire :',
+      rows: [
+        {
+          term: '« Nos Generals doivent recevoir le rôle General sur Discord »',
+          body: 'ouvrez **Ranks**, cliquez sur General et choisissez le **Role in Discord**.',
+        },
+        {
+          term: '« Dites-nous qui a mérité le rang suivant »',
+          body: 'ouvrez **Ranks**, cliquez sur un rang et ajoutez ce qu’il demande. Anvil vérifie tout le monde une fois par semaine.',
+        },
+        {
+          term: '« Récompensez les personnes qui viennent et aident »',
+          body: 'activez les points de clan sous **Points**. Un rang peut alors demander un certain nombre de points.',
+        },
+      ],
+    },
+    roles: {
+      title: 'Ce que donne un rang',
+      intro: 'Cliquez sur un rang dans la liste. La partie de gauche indique ce que reçoivent les personnes qui ont ce rang en jeu.',
+      steps: [
+        'Choisissez le **Role in Discord**, un **Role on Anvil**, ou les deux.',
+        'Sous **Given to**, choisissez si les rangs au-dessus le reçoivent aussi, ou seulement ce rang.',
+        'Pour un rôle sur Anvil, choisissez **Ask me first** pour valider chaque personne, ou **Give it automatically**.',
+        'Enregistrez le rang. La liste affiche maintenant ce qu’il donne.',
+        'Discord se met à jour à la prochaine synchronisation de la liste. Appuyez sur **Update them now** si vous ne voulez pas attendre.',
+      ],
+      outro: 'Les rangs supérieurs reçoivent aussi ce que donnent les rangs en dessous, sauf si la liste indique **this rank only**. Quand quelqu’un est rétrogradé, le rôle Discord lui est retiré, sauf si vous avez choisi **Let them keep it** sur ce rang.',
+      note: {
+        tag: 'Pas de rôles dans Discord ?',
+        body: 'Les rôles Discord ne sont donnés que lorsque la synchronisation des rôles est activée. Voir [Rôles et pseudos]({discordGuide}#roles).',
+      },
+    },
+    order: {
+      title: 'L’ordre de vos rangs',
+      body: [
+        'La liste suit le même ordre qu’en jeu. C’est important, car les rangs supérieurs reçoivent ce que reçoivent les rangs inférieurs. Cet ordre arrive lorsqu’un admin synchronise la liste des membres depuis RuneLite avec le plugin Anvil.',
+        'Le plugin envoie tous les rangs que vous avez configurés en jeu, y compris ceux que personne ne possède. Si un rang manque ou se trouve au mauvais endroit, mettez à jour le plugin Anvil dans RuneLite et synchronisez à nouveau la liste des membres. D’ici là, ouvrez le rang et utilisez **Move up** et **Move down**.',
+        'Vous avez renommé un rang en jeu ? Synchronisez la liste, puis configurez le nouveau nom. L’ancien ne reste dans la liste que si quelque chose lui était attribué, afin que vous puissiez voir ce qu’il avait.',
+      ],
+    },
+    rankups: {
+      title: 'Comment obtenir un rang',
+      intro: 'Cliquez sur un rang. La partie de droite indique ce qu’il faut pour l’obtenir.',
+      steps: [
+        'Appuyez sur **+ Add something they need** et choisissez dans la liste : niveau total, kills de boss, temps dans le clan, événements joués, points de clan et plus. Indiquez le nombre.',
+        'Sous la liste, vous voyez combien de personnes y répondent aujourd’hui.',
+        'Besoin d’un choix, comme 2 choses sur 3 ? Ouvrez **More settings** sous les conditions.',
+        'Sous **To stay an Officer**, choisissez **They have to keep something up** si le rang peut être perdu à nouveau. Sinon, il est conservé pour toujours.',
+        'Enregistrez le rang. Un rang qui ne demande rien affiche **Staff decide**, et personne n’y est listé.',
+      ],
+      outro: 'Les membres voient sur la page d’accueil du clan ce que demande leur prochain rang, et ce qu’ils ont accompli jusqu’ici.',
+    },
+    review: {
+      title: 'Qui a gagné un nouveau rang',
+      intro: 'Une fois par semaine, Anvil vérifie tout le monde et place le résultat en haut de **Ranks**. Pour chaque personne, vous décidez :',
+      rows: [
+        {
+          term: 'Remplit tout',
+          body: 'appuyez sur **Approve** ou **Not yet**.',
+        },
+        {
+          term: 'Vous vérifiez',
+          body: 'Anvil ne peut pas voir cette partie, alors regardez-la vous-même avant de valider.',
+        },
+        {
+          term: 'Ne maintient plus son rang',
+          body: 'la personne n’a pas rempli ce que demande son rang pendant autant de vérifications que vous avez choisi. Appuyez sur **Drop them** ou **Keep them**.',
+        },
+        {
+          term: 'Proche du rang suivant',
+          body: 'pas encore là, avec ce qui manque encore. Rien à faire.',
+        },
+      ],
+      outro: 'Valider ne change pas le rang en jeu : promouvez la personne là-bas, et elle sort de la liste après la prochaine synchronisation. Le jour de la vérification, un salon Discord pour le staff et **Look up one member** se trouvent sous la liste, dans **More settings**.',
+    },
+    points: {
+      title: 'Points de clan',
+      intro: 'Ouvrez **Points** et activez les points de clan. Les points viennent alors de :',
+      rows: [
+        {
+          term: 'Jeu',
+          body: 'événements de clan, équipe gagnante, cases de bingo, semaines actives et top 10 en Skill ou Boss of the Week. Appuyez sur **Change** pour régler vos propres chiffres. 0 désactive une source.',
+        },
+        {
+          term: 'Membres',
+          body: '`/thanks` dans Discord donne des points à quelqu’un pour son aide. Chaque membre en reçoit quelques-uns par semaine.',
+        },
+        {
+          term: 'Staff',
+          body: '**Give points**, toujours avec une raison. Le membre voit la raison.',
+        },
+        {
+          term: 'Partages',
+          body: 'ne rapportent pas de points, mais un rang peut les demander. La personne qui a reçu le drop indique qui l’a partagé, et il compte une fois que ces personnes confirment.',
+        },
+      ],
+      outro: 'Les rangs comptent les points des 90 derniers jours, sauf si vous modifiez ce réglage, afin de montrer qui est actif maintenant. Le total depuis le début reste affiché.',
+    },
+    faq: {
+      title: 'Questions fréquentes',
+      intro: 'Ce que les clans demandent le plus souvent :',
+      rows: [
+        {
+          term: 'Anvil peut-il modifier les rangs en jeu ?',
+          body: 'Non. Seule une personne ayant les droits dans votre clan en jeu le peut.',
+        },
+        {
+          term: 'Les mauvaises personnes reçoivent un rôle',
+          body: 'ouvrez le rang qui le donne et regardez **Given to**. Comparez ensuite l’ordre de la liste avec le jeu. S’il diffère, demandez à un admin de synchroniser la liste depuis RuneLite.',
+        },
+        {
+          term: 'Quelqu’un a plusieurs personnages',
+          body: 'les rôles suivent le rang le plus élevé que l’un d’eux détient dans votre clan.',
+        },
+        {
+          term: 'Un rang peut-il faire de quelqu’un un propriétaire ?',
+          body: 'Non. Seul le propriétaire peut autoriser un rang à donner Admin automatiquement, et rien ne donne Owner.',
+        },
+        {
+          term: 'Peut-on avoir des rangs qui ne sont pas dans le jeu ?',
+          body: 'Oui. Sous **More settings**, appuyez sur **Add Discord ranks**. Ils ont leur propre liste, et Anvil donne le rôle Discord quand vous validez quelqu’un.',
+        },
+      ],
+    },
+  },
+
   staffRoles: {
     metaTitle: 'Rôles du staff : qui peut faire quoi — Anvil',
     metaDescription:
@@ -3516,7 +3671,7 @@ const fr: PartialGuideDict = {
         'Si elle doit aussi construire des plateaux, cochez **Can build bingo boards**.',
       ],
       outro:
-        'Pas encore connecté ? Repère son personnage dans l’onglet **Roster**, ouvre son menu et choisis **Set role**. Cela enregistre le rôle sur le personnage. Il l’obtient à sa première connexion et liaison, ou, s’il attend sur Joining, quand un modérateur l’approuve. Tu peux aussi laisser les rangs en jeu attribuer des rôles sur le site. Sous **Ranks & points** → **Roles from in-game ranks**, une règle du type « quand le rang est Captain ou plus » peut définir un **Role on Anvil**, soit **Give it automatically**, soit **Ask me first**. Les rôles automatiques sont retirés quand le rang baisse ou quand la personne quitte le clan, les rôles donnés à la main ne sont jamais modifiés, et aucune règle ne fait de quiconque le propriétaire.',
+        'Pas encore connecté ? Repère son personnage dans l’onglet **Roster**, ouvre son menu et choisis **Set role**. Cela enregistre le rôle sur le personnage. Il l’obtient à sa première connexion et liaison, ou, s’il attend sur Joining, quand un modérateur l’approuve. Tu peux aussi laisser les rangs en jeu attribuer des rôles sur le site. Sous **Ranks & points** → **Ranks**, une règle du type « quand le rang est Captain ou plus » peut définir un **Role on Anvil**, soit **Give it automatically**, soit **Ask me first**. Les rôles automatiques sont retirés quand le rang baisse ou quand la personne quitte le clan, les rôles donnés à la main ne sont jamais modifiés, et aucune règle ne fait de quiconque le propriétaire.',
       note: {
         tag: 'Le retirer',
         body: 'Remettez le rôle sur **Member**. Changer le rôle de quelqu’un retire aussi ses fonctions sur les plateaux de ce clan (voir l’étape 5) ; rendez-les-lui ensuite s’il doit les garder.',

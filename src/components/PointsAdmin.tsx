@@ -7,6 +7,7 @@ import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
 import Switch from '@/components/Switch';
 import { clanFetch } from '@/lib/clanFetch';
+import { Btn, Card, Choice, Fold, LinkBtn } from '@/components/ranks/shared';
 import { gpText, sourceLabel, type PointsConfig } from '@/lib/clanPoints';
 
 interface LedgerRow {
@@ -41,34 +42,39 @@ interface View {
   isAdmin: boolean;
 }
 
+const API = '/api/admin/points';
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
-function Card({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+/** One line of a list with a gold number at the end. */
+function Line({ label, note, children }: { label: React.ReactNode; note?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-card-border bg-card-bg p-5">
-      <h3 className="flex items-center gap-2 text-base font-semibold">
-        <span className="h-5 w-1 rounded-sm bg-gold" />
-        {title}
-      </h3>
-      {note && <p className="mt-1 text-xs text-text-muted">{note}</p>}
-      <div className="mt-3">{children}</div>
-    </section>
+    <li className="flex items-center justify-between gap-4 border-t border-card-border-soft py-2 text-sm">
+      <span className="min-w-0">
+        {label}
+        {note && <span className="block text-[12.5px] text-text-muted">{note}</span>}
+      </span>
+      <span className="shrink-0 whitespace-nowrap text-[15px] font-semibold text-gold">{children}</span>
+    </li>
   );
 }
 
-/** Staff: clan points settings (admins), giving points, the ledger, flags, and splits. */
-export default function PointsAdmin() {
+/**
+ * Clan points for staff: whether they are on, how members earn them (read as a list; admins change the
+ * numbers), giving some by hand, who has the most, and drop splits, which are tracked beside points
+ * and earn none. `onRanks` opens the Ranks tab, for admins.
+ */
+export default function PointsAdmin({ onRanks }: { onRanks?: () => void }) {
   const [view, setView] = useState<View | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(async () => {
-    const r = await clanFetch('/api/admin/points').catch(() => null);
+    const r = await clanFetch(API).catch(() => null);
     if (r?.ok) setView((await r.json()) as View);
     else setErr('Couldn’t load clan points.');
   }, []);
   useEffect(() => {
     let live = true;
-    clanFetch('/api/admin/points')
+    clanFetch(API)
       .then((r) => (r.ok ? (r.json() as Promise<View>) : null))
       .then((d) => {
         if (!live) return;
@@ -82,14 +88,52 @@ export default function PointsAdmin() {
   }, []);
   if (!view) return <p className="text-sm text-text-muted">{err ?? 'Loading…'}</p>;
 
+  const c = view.config;
+  const save = async (config: PointsConfig): Promise<boolean> => {
+    setErr(null);
+    const r = await clanFetch(API, json('PUT', { config })).catch(() => null);
+    if (!r?.ok) {
+      setErr('That didn’t save. Try again.');
+      return false;
+    }
+    setView({ ...view, config: ((await r.json()) as { config: PointsConfig }).config });
+    void load();
+    return true;
+  };
+
   return (
-    <div className="space-y-4">
-      <Settings config={view.config} canEdit={view.isAdmin} onSaved={load} />
-      {view.config.on && (
+    <div id="points" data-reveal="top" className="scroll-mt-40 space-y-4">
+      <Card title={c.on ? 'Clan points are on' : 'Clan points are off'} side={<Switch checked={c.on} onChange={(on) => void save({ ...c, on })} disabled={!view.isAdmin}><span className="sr-only">Use clan points</span></Switch>}>
+        <p className="text-sm text-text-muted">
+          Members earn points for taking part. You can ask for points as part of {onRanks ? <LinkInline onClick={onRanks}>what a rank needs</LinkInline> : 'what a rank needs'}, for example “150 points to become an Officer”. Stats and money never earn any.
+          {!c.on && (view.isAdmin ? ' Turn them on to see and change what earns them.' : ' An admin can turn them on.')}
+        </p>
+        {err && <p role="alert" className="mt-2 text-[13px] text-accent-red">{err}</p>}
+      </Card>
+      {c.on && (
         <>
-          <GivePoints roster={view.roster} max={view.config.staffMax} onDone={load} />
+          <div className="grid items-start gap-4 lg:grid-cols-[1.35fr_1fr]">
+            <HowEarned config={c} canEdit={view.isAdmin} onSave={save} />
+            <div className="space-y-4">
+              <GivePoints roster={view.roster} max={c.staffMax} onDone={load} />
+              <Card title="Most points" side={`Last ${c.windowDays} days`}>
+                {view.top.length === 0 ? (
+                  <p className="text-sm text-text-muted">No points yet. The first ones arrive within 15 minutes.</p>
+                ) : (
+                  <ol className="max-h-80 overflow-y-auto">
+                    {view.top.map((t, i) => (
+                      <Line key={t.seatId} label={`${i + 1}. ${t.rsn}`} note={t.lifetime !== t.recent ? `${t.lifetime} in all` : undefined}>
+                        {t.recent}
+                      </Line>
+                    ))}
+                  </ol>
+                )}
+              </Card>
+            </div>
+          </div>
           {view.flags.length > 0 && (
-            <Card title="Worth a look" note="These people mostly thank each other. Nothing is blocked; it’s for you to judge.">
+            <Card title="Worth a look">
+              <p className="mb-1 text-[13px] text-text-muted">These people mostly thank each other. Nothing is blocked; it’s for you to judge.</p>
               <ul className="space-y-1 text-sm">
                 {view.flags.map(([a, b]) => (
                   <li key={`${a}|${b}`}>
@@ -99,142 +143,101 @@ export default function PointsAdmin() {
               </ul>
             </Card>
           )}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Card title="Top point holders" note={`Points in the last ${view.config.windowDays} days, then in all.`}>
-              {view.top.length === 0 ? (
-                <p className="text-sm text-text-muted">No points yet. The first ones come at the next sweep (every 15 minutes).</p>
-              ) : (
-                <ol className="space-y-1 text-sm">
-                  {view.top.map((t, i) => (
-                    <li key={t.seatId} className="flex gap-2">
-                      <span className="w-6 text-text-muted">{i + 1}.</span>
-                      <span className="flex-1">{t.rsn}</span>
-                      <span className="font-semibold text-gold">{t.recent}</span>
-                      <span className="w-14 text-right text-text-muted">{t.lifetime}</span>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </Card>
-            <Card title="Latest points">
-              {view.ledger.length === 0 ? (
-                <p className="text-sm text-text-muted">Nothing yet.</p>
-              ) : (
-                <ul className="max-h-96 space-y-1 overflow-y-auto text-sm">
-                  {view.ledger.map((r) => (
-                    <li key={r.id} className="flex flex-wrap gap-x-2">
-                      <span className={r.points < 0 ? 'text-red-400' : 'text-gold'}>
-                        {r.points > 0 ? '+' : ''}
-                        {r.points}
-                      </span>
-                      <span>{r.rsn}</span>
-                      <span className="text-text-muted">{sourceLabel(r.source)}</span>
-                      {r.giver && <span className="text-text-muted">by {r.giver}</span>}
-                      {r.reason && <span className="text-text-muted">“{r.reason}”</span>}
-                      <span className="ml-auto text-xs text-text-muted">{day(r.at)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          </div>
-          {view.config.splits.on && <Splits splits={view.splits} canRemove={view.isAdmin} onDone={load} />}
+          <Card title="Latest points">
+            {view.ledger.length === 0 ? (
+              <p className="text-sm text-text-muted">Nothing yet.</p>
+            ) : (
+              <ul className="max-h-80 overflow-y-auto">
+                {view.ledger.map((r) => (
+                  <Line key={r.id} label={r.rsn} note={`${sourceLabel(r.source)}${r.giver ? ` by ${r.giver}` : ''}${r.reason ? `: “${r.reason}”` : ''}, ${day(r.at)}`}>
+                    <span className={r.points < 0 ? 'text-accent-red' : ''}>
+                      {r.points > 0 ? '+' : ''}
+                      {r.points}
+                    </span>
+                  </Line>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <SplitsCard key={c.splits.minValue} config={c} canEdit={view.isAdmin} onSave={save} splits={view.splits} onDone={load} />
         </>
       )}
     </div>
   );
 }
 
-function Settings({ config, canEdit, onSaved }: { config: PointsConfig; canEdit: boolean; onSaved: () => void }) {
-  const [c, setC] = useState(config);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const dirty = JSON.stringify(c) !== JSON.stringify(config);
-  const auto = (k: keyof PointsConfig['auto'], v: number) => setC({ ...c, auto: { ...c.auto, [k]: Math.max(0, Math.round(v || 0)) } });
-  const row = (label: string, rule: string, k: keyof PointsConfig['auto']) => (
-    <div className="flex flex-wrap items-center gap-3 border-t border-card-border py-2 text-sm first:border-0">
-      <span className="flex-1">{label}</span>
-      <span className="text-xs text-text-muted">{rule}</span>
-      <NumberInput className="w-20" min={0} max={500} value={c.auto[k]} onChange={(v) => auto(k, v)} disabled={!canEdit} aria-label={label} />
-    </div>
+function LinkInline({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="text-gold hover:text-gold-light">
+      {children}
+    </button>
   );
+}
+
+/** What earns points, as a list to read. Change turns the same lines into boxes. */
+function HowEarned({ config, canEdit, onSave }: { config: PointsConfig; canEdit: boolean; onSave: (c: PointsConfig) => Promise<boolean> }) {
+  const [draft, setDraft] = useState<PointsConfig | null>(null);
+  const [busy, setBusy] = useState(false);
+  const c = draft ?? config;
+  const editing = draft !== null;
+  const box = (label: string, value: number, set: (n: number) => PointsConfig, min: number, max: number, w = 'w-20') => (
+    <NumberInput className={w} min={min} max={max} value={value} onChange={(v) => setDraft(set(Math.max(0, Math.round(v || 0))))} aria-label={label} />
+  );
+  const auto = (label: string, k: keyof PointsConfig['auto'], max: number) => {
+    if (editing) return box(label, c.auto[k], (n) => ({ ...c, auto: { ...c.auto, [k]: n } }), 0, max);
+    return c.auto[k] > 0 ? `+${c.auto[k]}` : <span className="text-sm font-normal text-text-muted">Off</span>;
+  };
+  const thanks = (p: Partial<PointsConfig['thanks']>) => ({ ...c, thanks: { ...c.thanks, ...p } });
   const save = async () => {
     setBusy(true);
-    setMsg(null);
-    const r = await clanFetch('/api/admin/points', json('PUT', { config: c })).catch(() => null);
+    const ok = await onSave(c);
     setBusy(false);
-    if (!r?.ok) {
-      setMsg('Couldn’t save.');
-      return;
-    }
-    setMsg('Saved.');
-    onSaved();
+    if (ok) setDraft(null);
   };
   return (
-    <Card title="How points are earned" note={canEdit ? 'Every number is yours to change. 0 turns a source off.' : 'Admins change these.'}>
-      <Switch checked={c.on} onChange={(on) => setC({ ...c, on })} disabled={!canEdit}>
-        Use clan points
-      </Switch>
-      {c.on && (
-        <div className="mt-4 space-y-5">
-          <div>
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">Earned by playing together (automatic)</p>
-            {row('Played a clan event', 'once per event', 'event')}
-            {row('Winning team, or top 3 when there were more than 3 teams', 'once per event', 'top3')}
-            {row('Each bingo tile their team completed with them', 'per tile', 'tile')}
-            {row('Most tile points from one event', 'cap', 'tileCap')}
-            {row('Active week (the activity streak rule)', 'once a week', 'week')}
-            {row('Top 10 in SOTW or BOTW', 'once per competition', 'weekly')}
-          </div>
-          <div>
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">Given by people</p>
-            <Switch checked={c.thanks.on} onChange={(on) => setC({ ...c, thanks: { ...c.thanks, on } })} disabled={!canEdit}>
-              Members can /thanks each other in Discord
-            </Switch>
-            {c.thanks.on && (
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                <NumberInput className="w-20" min={1} max={100} value={c.thanks.points} onChange={(v) => setC({ ...c, thanks: { ...c.thanks, points: Math.round(v || 1) } })} disabled={!canEdit} aria-label="Points per thanks" />
-                <span className="text-text-muted">points each,</span>
-                <NumberInput className="w-20" min={1} max={20} value={c.thanks.perWeek} onChange={(v) => setC({ ...c, thanks: { ...c.thanks, perWeek: Math.round(v || 1) } })} disabled={!canEdit} aria-label="Thanks a week" />
-                <span className="text-text-muted">a week per member, the same person once a week.</span>
-              </div>
-            )}
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-              <span>Staff can give or take back up to</span>
-              <NumberInput className="w-20" min={1} max={1000} value={c.staffMax} onChange={(v) => setC({ ...c, staffMax: Math.round(v || 1) })} disabled={!canEdit} aria-label="Most staff can give" />
-              <span className="text-text-muted">points at a time, with a reason.</span>
-            </div>
-          </div>
-          <div>
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">Fair play</p>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>Ranks count points from the last</span>
-              <NumberInput className="w-20" min={7} max={730} value={c.windowDays} onChange={(v) => setC({ ...c, windowDays: Math.round(v || 90) })} disabled={!canEdit} aria-label="Days counted" />
-              <span className="text-text-muted">days. The lifetime total still shows.</span>
-            </div>
-            <p className="mt-1 text-xs text-text-muted">Nobody can thank themselves or their own other characters. Guests can be thanked but can’t give.</p>
-          </div>
-          <div>
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-text-muted">Splits</p>
-            <Switch checked={c.splits.on} onChange={(on) => setC({ ...c, splits: { ...c.splits, on } })} disabled={!canEdit}>
-              Track drop splits
-            </Switch>
-            {c.splits.on && (
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                <span>Drops the plugin posts worth at least</span>
-                <NumberInput className="w-36" min={0} step={100_000} value={c.splits.minValue} onChange={(v) => setC({ ...c, splits: { ...c.splits, minValue: Math.max(0, Math.round(v || 0)) } })} disabled={!canEdit} aria-label="Smallest drop to ask about" />
-                <span className="text-text-muted">gp ({gpText(c.splits.minValue)}) ask the dropper who shared it. /split covers the rest.</span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-      {canEdit && (
-        <div className="mt-4 flex items-center gap-3">
-          <button type="button" disabled={!dirty || busy} onClick={save} className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-brown-dark disabled:opacity-50">
-            Save
-          </button>
-          {msg && <span className="text-xs text-text-muted">{msg}</span>}
+    <Card title="How members earn points" side={canEdit && !editing ? <LinkBtn onClick={() => setDraft(config)}>Change</LinkBtn> : undefined}>
+      {editing && <p className="mb-1 text-[13px] text-text-muted">0 turns one off.</p>}
+      <h3 className="mb-1 mt-2 text-[12.5px] text-text-muted">By playing, counted for you</h3>
+      <ul>
+        <Line label="Play in a clan event">{auto('Play in a clan event', 'event', 500)}</Line>
+        <Line label="Finish on a winning team" note="The top 3 count when there are more than 3 teams">{auto('Finish on a winning team', 'top3', 500)}</Line>
+        <Line
+          label="Help complete a bingo tile"
+          note={editing ? <span className="mt-1 flex items-center gap-2">Up to {box('Most tile points from one event', c.auto.tileCap, (n) => ({ ...c, auto: { ...c.auto, tileCap: n } }), 0, 1000)} from one event</span> : `Up to ${c.auto.tileCap} from one event`}
+        >
+          {auto('Help complete a bingo tile', 'tile', 100)}
+        </Line>
+        <Line label="Be active for a week">{auto('Be active for a week', 'week', 100)}</Line>
+        <Line label="Reach the top 10 in Skill or Boss of the Week">{auto('Reach the top 10 in Skill or Boss of the Week', 'weekly', 500)}</Line>
+      </ul>
+      <h3 className="mb-1 mt-4 text-[12.5px] text-text-muted">From other people</h3>
+      <ul>
+        <Line
+          label="Get thanked with /thanks in Discord"
+          note={
+            editing ? (
+              <span className="mt-1 block space-y-2">
+                <Choice label="Members can use /thanks" value={c.thanks.on ? 'on' : 'off'} options={[{ value: 'on', label: 'Yes' }, { value: 'off', label: 'No' }]} onChange={(v) => setDraft(thanks({ on: v === 'on' }))} />
+                {c.thanks.on && <span className="flex flex-wrap items-center gap-2">Each member can thank {box('Thanks a week', c.thanks.perWeek, (n) => thanks({ perWeek: n }), 1, 20)} people a week</span>}
+              </span>
+            ) : c.thanks.on ? (
+              `Each member can thank ${c.thanks.perWeek} ${c.thanks.perWeek === 1 ? 'person' : 'people'} a week, the same one only once`
+            ) : undefined
+          }
+        >
+          {!c.thanks.on ? <span className="text-sm font-normal text-text-muted">Off</span> : editing ? box('Points per thanks', c.thanks.points, (n) => thanks({ points: n }), 1, 100) : `+${c.thanks.points}`}
+        </Line>
+        <Line label="Given by staff, with a reason" note={editing ? 'The most staff can give at once' : undefined}>
+          {editing ? box('Most staff can give', c.staffMax, (n) => ({ ...c, staffMax: n }), 1, 1000) : c.staffMax === 1 ? '+1' : `+1 to ${c.staffMax}`}
+        </Line>
+      </ul>
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px] text-text-muted">
+        {editing ? <>Ranks count points from the last {box('Days counted', c.windowDays, (n) => ({ ...c, windowDays: n }), 7, 730)} days.</> : `Ranks count points from the last ${c.windowDays} days.`}
+      </div>
+      {editing && (
+        <div className="mt-4 flex gap-2">
+          <Btn tone="gold" onClick={() => void save()} disabled={busy}>{busy ? 'Saving…' : 'Save'}</Btn>
+          <Btn onClick={() => setDraft(null)} disabled={busy}>Cancel</Btn>
         </div>
       )}
     </Card>
@@ -243,14 +246,14 @@ function Settings({ config, canEdit, onSaved }: { config: PointsConfig; canEdit:
 
 function GivePoints({ roster, max, onDone }: { roster: { id: number; rsn: string }[]; max: number; onDone: () => void }) {
   const [seat, setSeat] = useState('');
-  const [points, setPoints] = useState(10);
+  const [points, setPoints] = useState(Math.min(10, max));
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const send = async (sign: 1 | -1) => {
     setBusy(true);
     setMsg(null);
-    const r = await clanFetch('/api/admin/points', json('POST', { seatId: Number(seat), points: sign * points, reason })).catch(() => null);
+    const r = await clanFetch(API, json('POST', { seatId: Number(seat), points: sign * points, reason })).catch(() => null);
     setBusy(false);
     if (!r?.ok) {
       setMsg(((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? 'That didn’t work.');
@@ -260,21 +263,55 @@ function GivePoints({ roster, max, onDone }: { roster: { id: number; rsn: string
     setReason('');
     onDone();
   };
-  const ready = seat && points > 0 && reason.trim() && !busy;
+  const ready = !!seat && points > 0 && !!reason.trim() && !busy;
   return (
-    <Card title="Give points" note="For helpfulness Anvil can’t see: teaching a raid, running a mass, lending gear. The reason shows in the list and to the member.">
-      <div className="flex flex-wrap items-center gap-2">
-        <Select className="w-52" value={seat} searchable placeholder="Who…" ariaLabel="Member" options={roster.map((r) => ({ value: String(r.id), label: r.rsn }))} onChange={setSeat} />
-        <NumberInput className="w-20" min={1} max={max} value={points} onChange={(v) => setPoints(Math.min(max, Math.max(1, Math.round(v || 1))))} aria-label="Points" />
-        <Input className="min-w-56 flex-1" value={reason} maxLength={300} placeholder="Why, e.g. ran the ToB learner mass" onChange={(e) => setReason(e.target.value)} aria-label="Reason" />
-        <button type="button" disabled={!ready} onClick={() => send(1)} className="rounded-lg bg-gold px-3 py-1.5 text-xs font-semibold text-brown-dark disabled:opacity-50">
-          Give
-        </button>
-        <button type="button" disabled={!ready} onClick={() => send(-1)} className="rounded-lg border border-card-border px-3 py-1.5 text-xs text-red-400 hover:border-red-400/50 disabled:opacity-50">
-          Take back
-        </button>
+    <Card title="Give points">
+      <p className="mb-2.5 text-[13px] text-text-muted">For help Anvil can’t see, like teaching a raid. The member sees the reason.</p>
+      <div className="space-y-2">
+        <div className="flex gap-2">
+          <Select className="min-w-0 flex-1" value={seat} searchable placeholder="Who" ariaLabel="Member" options={roster.map((r) => ({ value: String(r.id), label: r.rsn }))} onChange={setSeat} />
+          <NumberInput className="w-20" min={1} max={max} value={points} onChange={(v) => setPoints(Math.min(max, Math.max(1, Math.round(v || 1))))} aria-label="Points" />
+        </div>
+        <Input className="w-full" value={reason} maxLength={300} placeholder="Why, e.g. ran the learner raid" onChange={(e) => setReason(e.target.value)} aria-label="Reason" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Btn tone="gold" disabled={!ready} onClick={() => void send(1)}>Give points</Btn>
+          <Btn disabled={!ready} onClick={() => void send(-1)}>Take back</Btn>
+          {msg && <span role="status" className="text-[13px] text-text-muted">{msg}</span>}
+        </div>
       </div>
-      {msg && <p className="mt-2 text-xs text-text-muted">{msg}</p>}
+    </Card>
+  );
+}
+
+function SplitsCard({ config, canEdit, onSave, splits, onDone }: { config: PointsConfig; canEdit: boolean; onSave: (c: PointsConfig) => Promise<boolean>; splits: StaffSplit[]; onDone: () => void }) {
+  const [min, setMin] = useState(config.splits.minValue);
+  const on = config.splits.on;
+  const set = (p: Partial<PointsConfig['splits']>) => onSave({ ...config, splits: { ...config.splits, ...p } });
+  const waiting = splits.filter((s) => s.staffCheck === 'waiting').length;
+  return (
+    <Card title={on ? 'Drop splits are tracked' : 'Drop splits aren’t tracked'} side={<Switch checked={on} onChange={(v) => void set({ on: v })} disabled={!canEdit}><span className="sr-only">Track drop splits</span></Switch>}>
+      <p className="text-sm text-text-muted">
+        Separate from points. When a member gets a drop worth {gpText(config.splits.minValue)} or more, Anvil asks who they shared it with. It counts once those people confirm, and a rank can ask for it.
+      </p>
+      {on && (
+        <>
+          {waiting > 0 && <p className="mt-2 text-[13px] text-gold">{waiting} {waiting === 1 ? 'split has' : 'splits have'} no screenshot and {waiting === 1 ? 'needs' : 'need'} you to check.</p>}
+          <div className="mt-3"><Splits splits={splits} canRemove={canEdit} onDone={onDone} /></div>
+          {canEdit && (
+            <div className="mt-2">
+              <Fold title="Change the smallest drop">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  Ask about drops worth
+                  <NumberInput className="w-36" min={0} step={100_000} value={min} onChange={(v) => setMin(Math.max(0, Math.round(v || 0)))} aria-label="Smallest drop to ask about" />
+                  gp ({gpText(min)}) or more
+                  <Btn tone="gold" disabled={min === config.splits.minValue} onClick={() => void set({ minValue: min })}>Save</Btn>
+                </div>
+                <p className="mt-1.5 text-[12.5px] text-text-muted">Members add any other drop themselves with /split in Discord.</p>
+              </Fold>
+            </div>
+          )}
+        </>
+      )}
     </Card>
   );
 }
@@ -294,10 +331,7 @@ function Splits({ splits, canRemove, onDone }: { splits: StaffSplit[]; canRemove
     onDone();
   };
   return (
-    <Card
-      title="Splits"
-      note="A split counts for the dropper and for each person once that person confirms it. One without a screenshot of the drop also needs a moderator to approve it."
-    >
+    <div>
       {err && <p className="mb-2 text-sm text-red-400">{err}</p>}
       {splits.length === 0 ? (
         <p className="text-sm text-text-muted">No splits yet.</p>
@@ -361,6 +395,6 @@ function Splits({ splits, canRemove, onDone }: { splits: StaffSplit[]; canRemove
           ))}
         </ul>
       )}
-    </Card>
+    </div>
   );
 }
