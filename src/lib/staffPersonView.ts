@@ -26,11 +26,13 @@ import {
   weeklyCompetitions,
   weeklyParticipants,
 } from '@/db/schema';
+import { clanPathOf } from '@/lib/clanScopedPaths';
+import { GOALS_KIND, goalBoardPath } from '@/lib/goalBoardRules';
 import { rowActivity } from '@/lib/rosterActivity';
 import { pastNames } from '@/lib/staffAccessRules';
 
 export interface StaffPersonExtras {
-  events: { kind: 'board' | 'weekly'; id: number; name: string; clanId: number; clanName: string; rsn: string; at: string | null }[];
+  events: { kind: 'board' | 'weekly'; id: number; name: string; clanId: number; clanName: string; rsn: string; at: string | null; href: string }[];
   clips: { total: number; byStatus: Record<string, number>; latest: { id: number; status: string; at: Date; clanName: string | null; removed: boolean }[] };
   reportsAbout: { id: number; rsn: string; kind: string; status: string; createdAt: string; clanName: string | null }[];
   reportsFiled: { id: number; rsn: string; kind: string; status: string; createdAt: string }[];
@@ -69,17 +71,17 @@ export async function staffPersonExtras(playerId: number, userId: number | null)
   const [boards, weeklies, clipRows, about, filed, bans, actions, roles, logins, person] = await Promise.all([
     accountIds.length
       ? db
-          .select({ id: events.id, name: events.name, clanId: hosts.id, clanName: hosts.name, accountId: eventParticipants.accountId, at: events.startDate })
+          .select({ id: events.id, name: events.name, clanId: hosts.id, clanName: hosts.name, hostKind: hosts.kind, accountId: eventParticipants.accountId, at: events.startDate })
           .from(eventParticipants)
           .innerJoin(events, eq(events.id, eventParticipants.eventId))
           .innerJoin(hosts, eq(hosts.id, events.clanId))
           .where(inArray(eventParticipants.accountId, accountIds))
           .orderBy(desc(events.id))
           .limit(100)
-      : none<{ id: number; name: string; clanId: number; clanName: string; accountId: number | null; at: string | null }>(),
+      : none<{ id: number; name: string; clanId: number; clanName: string; hostKind: string; accountId: number | null; at: string | null }>(),
     seatIds.length || accts.length
       ? db
-          .select({ id: weeklyCompetitions.id, name: weeklyCompetitions.title, clanId: hosts.id, clanName: hosts.name, seatId: weeklyParticipants.clanMemberId, rsn: weeklyParticipants.rsn, at: weeklyCompetitions.startDate })
+          .select({ id: weeklyCompetitions.id, name: weeklyCompetitions.title, clanId: hosts.id, clanName: hosts.name, slug: hosts.slug, hostKind: hosts.kind, seatId: weeklyParticipants.clanMemberId, rsn: weeklyParticipants.rsn, at: weeklyCompetitions.startDate })
           .from(weeklyParticipants)
           .innerJoin(weeklyCompetitions, eq(weeklyCompetitions.id, weeklyParticipants.competitionId))
           .innerJoin(hosts, eq(hosts.id, weeklyCompetitions.clanId))
@@ -91,7 +93,7 @@ export async function staffPersonExtras(playerId: number, userId: number | null)
           )
           .orderBy(desc(weeklyCompetitions.id))
           .limit(100)
-      : none<{ id: number; name: string; clanId: number; clanName: string; seatId: number | null; rsn: string; at: string }>(),
+      : none<{ id: number; name: string; clanId: number; clanName: string; slug: string; hostKind: string; seatId: number | null; rsn: string; at: string }>(),
     accountIds.length
       ? db
           .select({ id: clips.id, status: clips.status, at: clips.createdAt, clanName: hosts.name, removedAt: clips.removedAt })
@@ -166,14 +168,14 @@ export async function staffPersonExtras(playerId: number, userId: number | null)
     const key = `b${b.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    evs.push({ kind: 'board', id: b.id, name: b.name, clanId: b.clanId, clanName: b.clanName, rsn: b.accountId != null ? (rsnOf.get(b.accountId) ?? '') : '', at: b.at });
+    evs.push({ kind: 'board', id: b.id, name: b.name, clanId: b.clanId, clanName: b.clanName, rsn: b.accountId != null ? (rsnOf.get(b.accountId) ?? '') : '', at: b.at, href: b.hostKind === GOALS_KIND ? goalBoardPath(b.id) : `/staff/boards/${b.id}` });
   }
   for (const w of weeklies) {
     const key = `w${w.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const acc = w.seatId != null ? seatAccount.get(w.seatId) : undefined;
-    evs.push({ kind: 'weekly', id: w.id, name: w.name, clanId: w.clanId, clanName: w.clanName, rsn: acc != null ? (rsnOf.get(acc) ?? w.rsn) : w.rsn, at: w.at });
+    evs.push({ kind: 'weekly', id: w.id, name: w.name, clanId: w.clanId, clanName: w.clanName, rsn: acc != null ? (rsnOf.get(acc) ?? w.rsn) : w.rsn, at: w.at, href: clanPathOf({ slug: w.slug, kind: w.hostKind }, `/weekly/${w.id}`) });
   }
 
   return {

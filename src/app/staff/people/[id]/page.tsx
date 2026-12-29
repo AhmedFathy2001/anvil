@@ -183,6 +183,11 @@ async function Overview({ person, x, name, now, canWrite, self, isRoot, role, vi
                   {c.past.length > 0 && <span className="block">Was {c.past.join(', ')}</span>}
                 </p>
                 {canWrite && <CharacterActions id={c.id} rsn={c.rsn} ownerName={name} ownerId={playerId} claimed={c.claimed} />}
+                {canWrite && (
+                  <ClanLink href={`/goals?for=${encodeURIComponent(c.rsn)}`} className="mt-2 inline-block text-sm text-gold hover:underline">
+                    Make a goal board
+                  </ClanLink>
+                )}
               </li>
             ))}
           </ul>
@@ -294,7 +299,7 @@ function Activity({ x }: Ctx) {
           none="Never entered one."
           rows={x.events.map((e) => ({
             key: `${e.kind}${e.id}`,
-            main: e.kind === 'board' ? <ClanLink href={`/staff/boards/${e.id}`} className="text-gold hover:underline">{e.name}</ClanLink> : e.name,
+            main: <ClanLink href={e.href} className="text-gold hover:underline">{e.name}</ClanLink>,
             under: [e.kind === 'weekly' ? 'Competition' : 'Board', e.clanName, e.rsn].filter(Boolean).join(', '),
             side: e.at ? e.at.slice(0, 10) : 'No date',
           }))}

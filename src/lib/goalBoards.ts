@@ -29,6 +29,8 @@ import {
   goalsHostSlug,
   mayManageGoals,
 } from '@/lib/goalBoardRules';
+import { hasPlatformRole } from '@/lib/clanRoles';
+import { platformRoleOf } from '@/lib/clanGrants';
 import { DEFAULT_GOALS_BOARD_NAME } from '@/lib/simpleGoalTiles';
 
 export interface GoalsHost {
@@ -128,6 +130,14 @@ async function seatPreparer(host: GoalsHost, userId: number): Promise<void> {
     .insert(clanStaff)
     .values({ clanId: host.id, userId, role: 'admin', canEditTiles: true })
     .onConflictDoNothing();
+}
+
+/**
+ * The session as the goals rules see it. Staff and up run anybody's board; support only reads, as
+ * everywhere else on /staff.
+ */
+export async function goalViewer(session: { userId: number; playerId?: number | null }): Promise<{ playerId: number | null; isPlatformStaff: boolean }> {
+  return { playerId: session.playerId ?? null, isPlatformStaff: hasPlatformRole(await platformRoleOf(session.userId), 'staff') };
 }
 
 /** May this viewer manage the character's boards? (The verified owner, or platform staff.) */

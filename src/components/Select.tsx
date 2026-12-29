@@ -295,7 +295,7 @@ export default function Select({
             maxHeight: coords.maxHeight,
             transform: coords.above ? 'translateY(-100%)' : undefined,
           }}
-          className="z-[60] flex flex-col min-w-max max-w-[min(20rem,calc(100vw-2rem))] rounded-lg border border-gold/30 bg-card-bg shadow-2xl shadow-black/50 overflow-hidden"
+          className="z-[80] flex flex-col min-w-max max-w-[min(20rem,calc(100vw-2rem))] rounded-lg border border-gold/30 bg-card-bg shadow-2xl shadow-black/50 overflow-hidden"
         >
           {hasSearch && (
             <div className="p-1.5 border-b border-card-border/60 shrink-0">

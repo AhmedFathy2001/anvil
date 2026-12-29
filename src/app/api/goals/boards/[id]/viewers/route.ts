@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
-import { isPlatformStaff } from '@/lib/analytics';
-import { goalBoard, mayManageCharacterGoals } from '@/lib/goalBoards';
+import { goalViewer, goalBoard, mayManageCharacterGoals } from '@/lib/goalBoards';
 import { viewerAct, type ViewerAction } from '@/lib/goalViewers';
 import { isGoalHelper } from '@/lib/goalHelpers';
 
@@ -27,7 +26,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!body || typeof body.action !== 'string' || !ACTIONS.has(body.action)) return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });
   // A helper the owner let in hides cheers too (lib/goalHelpers).
   const isOwner =
-    (await mayManageCharacterGoals(board.accountId, { playerId: session.playerId ?? null, isPlatformStaff: await isPlatformStaff(session.userId) })) ||
+    (await mayManageCharacterGoals(board.accountId, await goalViewer(session))) ||
     (await isGoalHelper(eventId, session.userId));
   const refused = await viewerAct(eventId, session.userId, body as unknown as ViewerAction, isOwner);
   if (refused) return NextResponse.json({ error: refused }, { status: 400 });

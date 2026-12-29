@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
-import { editableGoalBoard } from '@/lib/goalEditor';
+import { editableGoalBoard, noteStaffEdit } from '@/lib/goalEditor';
 import { overlayKeyFor, removeOverlayKey, rotateOverlayKey } from '@/lib/overlay/overlayData';
 
 // A goals board's stream overlay link, from the board's own page: the same key the event overlay
@@ -20,7 +20,7 @@ async function load(request: Request, params: Ctx['params']) {
   if (!rl.ok) return { error: NextResponse.json({ error: 'Too many at once.' }, { status: 429, headers: rateLimitHeaders(rl) }) };
   const board = await editableGoalBoard(Number((await params).id), session);
   if (!board) return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
-  return { eventId: board.event.id };
+  return { board, eventId: board.event.id };
 }
 
 export async function GET(request: Request, { params }: Ctx) {
@@ -32,12 +32,15 @@ export async function GET(request: Request, { params }: Ctx) {
 export async function POST(request: Request, { params }: Ctx) {
   const got = await load(request, params);
   if ('error' in got) return got.error;
-  return NextResponse.json({ key: await rotateOverlayKey(got.eventId) });
+  const key = await rotateOverlayKey(got.eventId);
+  await noteStaffEdit(got.board, 'made a stream overlay link');
+  return NextResponse.json({ key });
 }
 
 export async function DELETE(request: Request, { params }: Ctx) {
   const got = await load(request, params);
   if ('error' in got) return got.error;
   await removeOverlayKey(got.eventId);
+  await noteStaffEdit(got.board, 'removed the stream overlay link');
   return NextResponse.json({ key: null });
 }
