@@ -2364,6 +2364,13 @@
     {
       "idx": 405,
       "version": "7",
+      "when": 1797450655000,
+      "tag": "0412_gear_price_lists",
+      "breakpoints": true
+    },
+    {
+      "idx": 406,
+      "version": "7",
       "when": 1797450774000,
       "tag": "0413_staff_notes",
       "breakpoints": true

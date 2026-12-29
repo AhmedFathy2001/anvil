@@ -54,6 +54,8 @@ import { formatGp, getItemPrices } from '@/lib/itemPrices';
 import { saveTripKit } from '@/lib/tripKits';
 import { withItemVariants } from '@/lib/itemVariants';
 import { pluginItemId } from '@/lib/bannedGear';
+import { gearPriceMapsForTiles } from '@/lib/gearPricesDb';
+import { tileOpenTimes } from '@/lib/priceSnapshots';
 import { ruledTiles, tilesForTrip, tripRules, withRuleWarn, type RuledTile, type TripRules } from '@/lib/tripGearRules';
 
 type Args = Record<string, string>;
@@ -179,14 +181,17 @@ async function rulesFor(request: Request, viewer: { userId: number; accountId: n
     hit.p.catch(() => RULED.delete(key));
   }
   const tiles = await hit.p;
-  if (!tilesForTrip(content, tiles).length) return null;
-  const [prices, nm] = await Promise.all([getItemPrices(), itemNames()]);
+  const mine = tilesForTrip(content, tiles);
+  if (!mine.length) return null;
+  const capped = mine.filter((t) => t.rules.maxGp || t.rules.maxTeamGp).map((t) => t.tileId);
+  const [prices, nm, own] = await Promise.all([getItemPrices(), itemNames(), capped.length ? tileOpenTimes(capped).then((o) => gearPriceMapsForTiles(capped, o)) : null]);
   // No prices: every item would read as untradeable and every kit as free. Say nothing rather than wrong.
   if (prices.size === 0) return null;
   // The plugin judges a fight's items by their base form (charged and uncharged alike): an item with
   // no price of its own takes its other forms'.
   const price = (id: number) => prices.get(id) ?? withItemVariants([id]).map((v) => prices.get(v)).find((p) => p != null);
-  const look = { price, name: (id: number) => nm.byId.get(id) ?? idx.item(id)?.n, slotted: (id: number) => !!idx.item(id)?.s, base: pluginItemId };
+  const custom = (tileId: number, id: number) => own?.get(tileId)?.get(id) ?? own?.get(tileId)?.get(pluginItemId(id));
+  const look = { price, custom, name: (id: number) => nm.byId.get(id) ?? idx.item(id)?.n, slotted: (id: number) => !!idx.item(id)?.s, base: pluginItemId };
   return tripRules(content, tiles, worn, inventory, look, formatGp);
 }
 

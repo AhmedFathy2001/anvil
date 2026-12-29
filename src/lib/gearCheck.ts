@@ -7,6 +7,8 @@
 // whichever prices are in force.
 import { pluginItemId } from '@/lib/bannedGear';
 import { frozenPrices } from '@/lib/frozenPrices';
+import { withGearPrices } from '@/lib/gearPrices';
+import { gearPriceMapsForTiles } from '@/lib/gearPricesDb';
 import { makeWorth, type WorthPrices, type WorthRoute } from '@/lib/gearWorth';
 import { worthRoutes } from '@/lib/gearWorthData';
 import { formatGp, getItemPrices } from '@/lib/itemPrices';
@@ -17,9 +19,10 @@ import { pricesAsOf, tileOpenTimes } from '@/lib/priceSnapshots';
 let names: { at: number; map: Map<number, string> } | null = null;
 
 /** Item id to its in-game name, cached for six hours. */
+// The plugin reports an item under its family's first id, which for a few (an Infernal cape) is the broken one.
 export async function itemNames(): Promise<Map<number, string>> {
   if (names && Date.now() - names.at < 6 * 60 * 60 * 1000) return names.map;
-  const map = new Map((await getItemMapping()).map((i) => [i.id, i.gameName ?? i.name] as [number, string]));
+  const map = new Map((await getItemMapping()).map((i) => [i.id, (i.gameName ?? i.name).replace(/ \(broken\)$/, '')] as [number, string]));
   names = { at: Date.now(), map };
   return map;
 }
@@ -64,9 +67,17 @@ export async function gearCheckForTiles(check: GearCheck, tileIds: readonly numb
   const byOpen = new Map<number, GearCheck>();
   for (const ms of new Set(opened.values())) byOpen.set(ms, await gearCheckAt(check, ms));
   const unfrozen = build(p, frozenPrices(null, p.current), { frozen: false });
+  // The clan's own prices over the market's, as they too stood when the tile opened (lib/gearPrices).
+  const own = await gearPriceMapsForTiles(tileIds, opened);
+  const priced = new Map<number, GearCheck>();
   const forTile = (tileId: number) => {
     const ms = opened.get(tileId);
-    return (ms != null ? byOpen.get(ms) : undefined) ?? unfrozen;
+    const market = (ms != null ? byOpen.get(ms) : undefined) ?? unfrozen;
+    const prices = own.get(tileId);
+    if (!prices) return market;
+    let check = priced.get(tileId);
+    if (!check) priced.set(tileId, (check = { ...market, worth: withGearPrices(market.worth!, prices, pluginItemId) }));
+    return check;
   };
   return build(p, { price: (id) => p.current.get(id) }, { forTile });
 }

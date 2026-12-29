@@ -1,7 +1,7 @@
 // The activities the plugin can time, in one place: the tile editor's timed-activity hints and the
 // head-to-head "best run" picker (lib/h2hRules) both read it. Pure, so client components share it.
 
-import { BOSSES, RAID_MODE_VARIANTS } from '@/lib/constants';
+import { BOSSES, COUNTER_TARGETS, RAID_MODE_VARIANTS } from '@/lib/constants';
 import { TRIAL_RANK_ACTIVITIES } from '@/lib/barracudaTrials';
 import { ANY_RAID_IDS, RAID_OPTIONS } from '@/lib/tileCreatorConfig';
 
@@ -40,6 +40,9 @@ const TIMED_LABEL_FIXES: Record<string, string | null> = {
 /** Named activities first: the usual phrasing on timed tiles. */
 const NAMED_TIMED = ['Inferno', 'Fight Caves', 'Fortis Colosseum', 'TzHaar-Ket-Rak', 'Hallowed Sepulchre'];
 
+/** The awakened DT2 bosses: their own count lines and kill timers, apart from the normal fights. */
+const AWAKENED_TIMED = COUNTER_TARGETS.filter((c) => c.name.endsWith(' (awakened)')).map((c) => c.name);
+
 /** Bosses with an in-game kill timer, by the name their count line carries. */
 const TIMED_BOSSES: string[] = BOSSES
   .map((b) => (b.label in TIMED_LABEL_FIXES ? TIMED_LABEL_FIXES[b.label] : b.label))
@@ -54,7 +57,7 @@ export function timedActivityForBoss(label: string): string | null {
   if (label === 'TzTok-Jad') return 'Fight Caves';
   if (label === 'Sol Heredit') return 'Fortis Colosseum';
   const name = label in TIMED_LABEL_FIXES ? TIMED_LABEL_FIXES[label] : label;
-  return name && TIMED_BOSSES.includes(name) ? name : null;
+  return name && (TIMED_BOSSES.includes(name) || AWAKENED_TIMED.includes(name)) ? name : null;
 }
 
 /** The tile editor's timed-activity hints. */
@@ -71,6 +74,7 @@ export const TIMED_ACTIVITY_SUGGESTIONS: string[] = [
     // use), so the exact game spelling for each raid mode lives in exactly one place.
     ...RAID_MODE_VARIANTS.flatMap((r) => [r.base, ...r.modes]),
     ...TIMED_BOSSES,
+    ...AWAKENED_TIMED,
   ]),
 ];
 
@@ -90,7 +94,7 @@ export interface RunActivity {
  * then every raid mode as its clear key, which the site judges from the plugin's `raid` fact.
  */
 export const RUN_ACTIVITIES: RunActivity[] = [
-  ...[...new Set([...NAMED_TIMED, ...TIMED_BOSSES])].map((name) => ({ key: name, label: name, short: name, raid: false })),
+  ...[...new Set([...NAMED_TIMED, ...TIMED_BOSSES, ...AWAKENED_TIMED])].map((name) => ({ key: name, label: name, short: name, raid: false })),
   // Raids only: a run's (lib/runKinds) time is per delve / wave, judged on its own tile.
   ...RAID_OPTIONS.filter((r) => ANY_RAID_IDS.includes(r.id)).flatMap((r) =>
     r.modes.map((m) => ({
