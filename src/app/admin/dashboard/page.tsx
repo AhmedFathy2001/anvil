@@ -38,6 +38,7 @@ import { clanHref } from '@/lib/clanPath';
 import { openRequestCountForClan } from '@/lib/accountChangeRequests';
 import { capacityFrom, clanEventPool, eventParticipantCounts } from '@/lib/webhookCapacity';
 import { clanBlockedWebhookUses } from '@/lib/sharedWebhooks';
+import { clanDeadWebhookChannels } from '@/lib/deadWebhooks';
 import { parseEventDiscordPrefs } from '@/lib/discordPostPolicy';
 import PlanTrialPanel from '@/components/PlanTrialPanel';
 
@@ -412,6 +413,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
   const queue = attentionQueue({
     webhookCapacity,
     blockedWebhooks: await clanBlockedWebhookUses(clan.id).catch(() => []),
+    deadWebhooks: await clanDeadWebhookChannels(clan.id).catch(() => []),
     now,
     events: index.map((i) => {
       const row = i.kind === 'board' ? boardById.get(i.id) : undefined;

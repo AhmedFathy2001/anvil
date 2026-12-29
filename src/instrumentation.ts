@@ -17,8 +17,9 @@ export async function register() {
   // DISCORD_COMMAND_SYNC=off disables this on a staging deployment that shares production's bot.
   // See lib/discordCommandSync.
   try {
-    const { syncClanCommands } = await import('@/lib/discordCommandSync');
-    await syncClanCommands();
+    const { syncCommandsAtBoot } = await import('@/lib/discordCommandSync');
+    const { GIT_SHA } = await import('@/lib/serverInfo');
+    await syncCommandsAtBoot(GIT_SHA);
   } catch {
     /* a clan that can't reach Discord at boot still boots */
   }

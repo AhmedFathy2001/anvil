@@ -164,6 +164,8 @@ export interface AttentionFacts {
    * clan (lib/sharedWebhooks). Nothing posts through it until it is replaced.
    */
   blockedWebhooks?: string[];
+  /** Discord channels in this clan's settings whose webhook was deleted (lib/deadWebhooks), by field label. */
+  deadWebhooks?: string[];
   webhookCapacity?: {
     eventId: number;
     name: string;
@@ -431,6 +433,19 @@ export function attentionQueue(facts: AttentionFacts): AttentionItem[] {
       detail: `It was shared with another clan, so nothing posts through it. Add a new one. Still set up in: ${facts.blockedWebhooks.join(', ')}.`,
       href: '/admin/integrations',
       action: 'Replace webhook',
+      at: -2,
+    });
+  }
+
+  if (facts.deadWebhooks && facts.deadWebhooks.length > 0) {
+    items.push({
+      key: 'dead-webhooks',
+      snoozable: false,
+      severity: 'critical',
+      title: 'Some posts aren’t reaching your Discord',
+      detail: `The webhook they use was deleted in Discord, so they go nowhere. Pick the channel again, or clear it if you don’t want these posts. Affected: ${facts.deadWebhooks.join(', ')}.`,
+      href: '/admin/integrations',
+      action: 'Fix the channel',
       at: -2,
     });
   }

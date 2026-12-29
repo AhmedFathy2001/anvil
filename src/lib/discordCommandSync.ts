@@ -16,6 +16,7 @@ import { settings } from '@/db/schema';
 import { buildLocalizedCommands, fitCommandContexts } from '@/lib/discordCommandDefs';
 import { clanGuildId, getBotTokenOnly, sharedBotToken } from '@/lib/discord-roles';
 import { getSetting, setSetting } from '@/lib/settings';
+import { claimWindow } from '@/lib/crossProcess';
 import { log } from '@/lib/logger';
 
 const API = 'https://discord.com/api/v10';
@@ -210,6 +211,17 @@ export async function syncClanCommands(clanId?: number): Promise<CommandSyncResu
     log.warn('discord-commands.sync-failed', { scope: result.scope, reason: result.reason });
   }
   return result;
+}
+
+/**
+ * The boot hook's call. Every site process boots at once on a deploy, and each used to write the same
+ * set: Discord rate-limited all but the first. One process per build does it now; if that one fails,
+ * the deploy's own call to /api/cron/discord-commands still writes it, and that one is never skipped.
+ */
+export async function syncCommandsAtBoot(build: string): Promise<CommandSyncResult> {
+  if (syncDisabled()) return { ok: false, reason: 'disabled' };
+  if (!(await claimWindow('discord-commands-boot', build, 2 * 60_000))) return { ok: true, reason: 'another-process' };
+  return syncClanCommands();
 }
 
 /** Best-effort wrapper for settings saves. Deploy and cron call the awaited function directly. */
