@@ -16,6 +16,12 @@ import { STAFF_MESSAGE_MAX } from '@/lib/staffMessageText';
 // itself. It goes through Anvil's own bot (or the clan's, when that is the one sharing a server with
 // the owner), and every send is a line in the clan's log with who sent it and what it said.
 
+/** Swappable so a test can see what would be sent, without Discord. */
+export const staffMessageDeps = { dm: discordDm as (userId: number, msg: { title: string; description: string }, path: string, onlyClanId: number) => Promise<boolean> };
+
+/** Whoever runs a clan's own bot can read what it sends. No clan has this id, so only Anvil's bot is left. */
+const ANVIL_BOT_ONLY = 0;
+
 export type StaffMessageResult = { ok: true; via: StaffMessageVia } | { ok: false; error: string };
 export type StaffMessageVia = 'discord' | 'email';
 
@@ -47,35 +53,55 @@ export async function messageClanOwner(clanId: number, actorUserId: number, text
     .where(and(eq(clanStaff.clanId, clanId), eq(clanStaff.role, 'owner')));
   if (!owner) return { ok: false, error: 'This clan has no owner to write to.' };
 
-  if (via === 'email') {
+  const res = await deliver({
     // The address Discord gave us at sign-in, else the clan's billing contact.
-    const to = [owner.email, clan.contactEmail].map((e) => e?.trim() ?? '').find((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
-    if (!isMailConfigured()) return { ok: false, error: 'Email is not set up on this deployment.' };
-    if (!to) return { ok: false, error: 'There is no email address on record for this owner.' };
-    const subject = `A message from Anvil about ${clan.name}`;
-    const { html, text: plain } = renderEmail({
-      preheader: escapeHtml(subject),
-      heading: escapeHtml(subject),
-      lines: body.split(/\n{2,}/).map((p) => escapeHtml(p).replace(/\n/g, '<br>')),
-      cta: { label: `Open ${clan.name}`, url: `${SITE.baseUrl}${clanCanonicalPath(clan)}` },
-      footnote: replyTo() ? 'Reply to this email and it reaches the Anvil team.' : 'This was sent by a person on the Anvil team.',
-    });
-    const sent = await sendMail({ to, subject, text: plain, html, replyTo: replyTo() }).catch(() => false);
-    if (!sent) return { ok: false, error: 'The email could not be sent. Try Discord, or try again in a minute.' };
-    await db
-      .insert(clanAuditLog)
-      .values({ clanId, eventType: 'staff_message_owner', actorUserId, newValue: JSON.stringify({ to: owner.userId, via: 'email' }), notes: body })
-      .catch(() => {});
-    return { ok: true, via: 'email' };
-  }
-
-  const sent = await discordDm(owner.userId, { title: `A message from Anvil about ${clan.name}`, description: body }, clanCanonicalPath(clan)).catch(() => false);
-  if (!sent) return { ok: false, error: 'Discord would not deliver it: the owner shares no server with the bot, or has DMs closed. Send it by email instead, or their Discord profile is on the clan row.' };
+    userId: owner.userId, emails: [owner.email, clan.contactEmail], via, body,
+    title: `A message from Anvil about ${clan.name}`, path: clanCanonicalPath(clan), linkLabel: `Open ${clan.name}`, onlyClanId: clan.id,
+  });
+  if (!res.ok) return res;
   await db
     .insert(clanAuditLog)
-    .values({ clanId, eventType: 'staff_message_owner', actorUserId, newValue: JSON.stringify({ to: owner.userId, via: 'discord' }), notes: body })
+    .values({ clanId, eventType: 'staff_message_owner', actorUserId, newValue: JSON.stringify({ to: owner.userId, via }), notes: body })
     .catch(() => {});
-  return { ok: true, via: 'discord' };
+  return res;
+}
+
+/** A note from staff to one person, about nothing clan-shaped. Logged with no clan, so no clan reads it. */
+export async function messagePerson(playerId: number, actorUserId: number, text: string, via: StaffMessageVia = 'discord'): Promise<StaffMessageResult> {
+  const body = text.trim();
+  if (!body) return { ok: false, error: 'Write the message first.' };
+  if (body.length > STAFF_MESSAGE_MAX) return { ok: false, error: `Keep it under ${STAFF_MESSAGE_MAX.toLocaleString()} characters.` };
+  const logins = await db.select({ id: users.id, email: users.email }).from(users).where(eq(users.playerId, playerId)).orderBy(users.id);
+  if (!logins.length) return { ok: false, error: 'They have never signed in, so there is nowhere to write to.' };
+  const res = await deliver({ userId: logins[0].id, emails: logins.map((l) => l.email), via, body, title: 'A message from Anvil', path: '/', linkLabel: 'Open Anvil', onlyClanId: ANVIL_BOT_ONLY });
+  if (!res.ok) return res;
+  await db
+    .insert(clanAuditLog)
+    .values({ clanId: null, eventType: 'platform_person_messaged', actorUserId, newValue: JSON.stringify({ playerId, via }), notes: body })
+    .catch(() => {});
+  return res;
+}
+
+/** Send one staff note by the way staff picked. Says why when it did not go; writes nothing down. */
+async function deliver(m: { userId: number; emails: (string | null)[]; via: StaffMessageVia; body: string; title: string; path: string; linkLabel: string; onlyClanId: number }): Promise<StaffMessageResult> {
+  if (m.via === 'email') {
+    const to = m.emails.map((e) => e?.trim() ?? '').find((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e));
+    if (!isMailConfigured()) return { ok: false, error: 'Email is not set up on this deployment.' };
+    if (!to) return { ok: false, error: 'There is no email address on record for them.' };
+    const { html, text } = renderEmail({
+      preheader: escapeHtml(m.title),
+      heading: escapeHtml(m.title),
+      lines: m.body.split(/\n{2,}/).map((p) => escapeHtml(p).replace(/\n/g, '<br>')),
+      cta: { label: m.linkLabel, url: `${SITE.baseUrl}${m.path}` },
+      footnote: replyTo() ? 'Reply to this email and it reaches the Anvil team.' : 'This was sent by a person on the Anvil team.',
+    });
+    const sent = await sendMail({ to, subject: m.title, text, html, replyTo: replyTo() }).catch(() => false);
+    return sent ? { ok: true, via: 'email' } : { ok: false, error: 'The email could not be sent. Try Discord, or try again in a minute.' };
+  }
+  const sent = await staffMessageDeps.dm(m.userId, { title: m.title, description: m.body }, m.path, m.onlyClanId).catch(() => false);
+  return sent
+    ? { ok: true, via: 'discord' }
+    : { ok: false, error: 'Discord would not deliver it: they share no server with the bot, or have DMs closed. Send it by email instead, or write to them on Discord yourself.' };
 }
 
 export interface LastOwnerMessage {

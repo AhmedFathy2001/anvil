@@ -119,7 +119,7 @@ export function billingStatus(facts: BillingFacts, now: number): BillingStatus {
     return {
       state: 'trialing',
       daysLeft: trial,
-      label: trial === 0 ? 'Trial ends today' : `Trial · ${plural(trial, 'day')} left`,
+      label: trial === 0 ? 'Trial ends today' : `Trial, ${plural(trial, 'day')} left`,
       attention: trial <= TRIAL_WARN_DAYS,
     };
   }
@@ -133,7 +133,7 @@ export function billingStatus(facts: BillingFacts, now: number): BillingStatus {
         // entire reason this deserves to be on the page rather than in a report next quarter.
         label:
           period != null && period >= 0
-            ? `Cancelling · ${plural(period, 'day')} left`
+            ? `Cancelling, ${plural(period, 'day')} left`
             : 'Cancelled, term over',
         attention: true,
       };
@@ -168,13 +168,13 @@ export function billingStatus(facts: BillingFacts, now: number): BillingStatus {
   if (facts.subscriptionEnded) {
     // Not flagged: nothing is owed and nothing is broken — they're on free, like a clan that never
     // paid. But it's the one fact about money a directory should never lose, so it's said.
-    return { state: 'ended', daysLeft: null, label: 'Paid, ended · free now', attention: false };
+    return { state: 'ended', daysLeft: null, label: 'Paid plan ended, free now', attention: false };
   }
 
   // A paid plan with nothing behind it. Deliberate in every case we have (a migration, a deal, a
   // clan being let off while something is fixed), so it is stated rather than flagged.
   if (!isFreePlan(facts.plan)) {
-    return { state: 'comped', daysLeft: null, label: `${facts.plan} · no subscription`, attention: false };
+    return { state: 'comped', daysLeft: null, label: `${facts.plan.charAt(0).toUpperCase()}${facts.plan.slice(1)}, no subscription`, attention: false };
   }
 
   return { state: 'free', daysLeft: null, label: 'Free', attention: false };

@@ -7,7 +7,7 @@
 //   bans       clan bans (current and lifted); the platform ban is on personDetail
 //   actions    what platform staff did to them (the operator log rows that name this person)
 
-import { and, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import {
@@ -16,27 +16,43 @@ import {
   clanAuditLog,
   clanBans,
   clanMemberships,
+  clanStaff,
   hosts,
   clips,
   eventParticipants,
   events,
+  players,
   users,
   weeklyCompetitions,
   weeklyParticipants,
 } from '@/db/schema';
+import { clanPathOf } from '@/lib/clanScopedPaths';
+import { GOALS_KIND, goalBoardPath } from '@/lib/goalBoardRules';
+import { rowActivity } from '@/lib/rosterActivity';
+import { pastNames } from '@/lib/staffAccessRules';
 
 export interface StaffPersonExtras {
-  events: { kind: 'board' | 'weekly'; id: number; name: string; clanId: number; clanName: string; rsn: string; at: string | null }[];
+  events: { kind: 'board' | 'weekly'; id: number; name: string; clanId: number; clanName: string; rsn: string; at: string | null; href: string }[];
   clips: { total: number; byStatus: Record<string, number>; latest: { id: number; status: string; at: Date; clanName: string | null; removed: boolean }[] };
   reportsAbout: { id: number; rsn: string; kind: string; status: string; createdAt: string; clanName: string | null }[];
   reportsFiled: { id: number; rsn: string; kind: string; status: string; createdAt: string }[];
   bans: { clanId: number; clanName: string; reason: string | null; bannedAt: string; liftedAt: string | null; by: string | null }[];
-  actions: { id: number; at: string; eventType: string; actor: string | null; notes: string | null }[];
+  actions: { id: number; at: string; eventType: string; actor: string | null; notes: string | null; before: string | null; after: string | null }[];
+  /** Their characters with what the staff page acts on: past names, whether anyone holds it, last played. */
+  characters: { id: number; rsn: string; past: string[]; claimed: boolean; verified: boolean; status: string; lastPlayed: number | null }[];
+  /** The login behind each clan role: a second login can hold it, and a role change must go to that one. */
+  roles: { clanId: number; userId: number; role: string }[];
+  logins: { id: number; name: string | null; discordUsername: string | null; discordId: string | null; email: string | null; lastLoginAt: string | null; checkedAt: string | null }[];
+  firstSeen: string | null;
 }
 
 export async function staffPersonExtras(playerId: number, userId: number | null): Promise<StaffPersonExtras> {
   // clan-scope: global -- one person across every clan is the subject of this page.
-  const accts = await db.select({ id: accounts.id, rsn: accounts.rsn, norm: accounts.rsnNormalized }).from(accounts).where(eq(accounts.playerId, playerId));
+  const accts = await db
+    .select({ id: accounts.id, rsn: accounts.rsn, norm: accounts.rsnNormalized, previousRsns: accounts.previousRsns, claimedAt: accounts.claimedAt, verifiedAt: accounts.verifiedAt, status: accounts.status, liveStatsAt: accounts.liveStatsAt, statsChangedAt: accounts.statsChangedAt, unseenPlayAt: accounts.unseenPlayAt })
+    .from(accounts)
+    .where(eq(accounts.playerId, playerId))
+    .orderBy(desc(accounts.isPrimary), asc(accounts.rsn));
   const accountIds = accts.map((a) => a.id);
   const rsnOf = new Map(accts.map((a) => [a.id, a.rsn]));
   const none = <T,>(): Promise<T[]> => Promise.resolve([]);
@@ -49,22 +65,23 @@ export async function staffPersonExtras(playerId: number, userId: number | null)
 
   // The operator log names a person in its JSON: `"playerId":12` (bans, roles) or `"userId":7`.
   const pidRe = `"playerId":\\s*${playerId}([^0-9]|$)`;
+  const toRe = `"toPlayerId":\\s*${playerId}([^0-9]|$)`;
   const uidRe = userId != null ? `"userId":\\s*${userId}([^0-9]|$)` : null;
 
-  const [boards, weeklies, clipRows, about, filed, bans, actions] = await Promise.all([
+  const [boards, weeklies, clipRows, about, filed, bans, actions, roles, logins, person] = await Promise.all([
     accountIds.length
       ? db
-          .select({ id: events.id, name: events.name, clanId: hosts.id, clanName: hosts.name, accountId: eventParticipants.accountId, at: events.startDate })
+          .select({ id: events.id, name: events.name, clanId: hosts.id, clanName: hosts.name, hostKind: hosts.kind, accountId: eventParticipants.accountId, at: events.startDate })
           .from(eventParticipants)
           .innerJoin(events, eq(events.id, eventParticipants.eventId))
           .innerJoin(hosts, eq(hosts.id, events.clanId))
           .where(inArray(eventParticipants.accountId, accountIds))
           .orderBy(desc(events.id))
           .limit(100)
-      : none<{ id: number; name: string; clanId: number; clanName: string; accountId: number | null; at: string | null }>(),
+      : none<{ id: number; name: string; clanId: number; clanName: string; hostKind: string; accountId: number | null; at: string | null }>(),
     seatIds.length || accts.length
       ? db
-          .select({ id: weeklyCompetitions.id, name: weeklyCompetitions.title, clanId: hosts.id, clanName: hosts.name, seatId: weeklyParticipants.clanMemberId, rsn: weeklyParticipants.rsn, at: weeklyCompetitions.startDate })
+          .select({ id: weeklyCompetitions.id, name: weeklyCompetitions.title, clanId: hosts.id, clanName: hosts.name, slug: hosts.slug, hostKind: hosts.kind, seatId: weeklyParticipants.clanMemberId, rsn: weeklyParticipants.rsn, at: weeklyCompetitions.startDate })
           .from(weeklyParticipants)
           .innerJoin(weeklyCompetitions, eq(weeklyCompetitions.id, weeklyParticipants.competitionId))
           .innerJoin(hosts, eq(hosts.id, weeklyCompetitions.clanId))
@@ -76,7 +93,7 @@ export async function staffPersonExtras(playerId: number, userId: number | null)
           )
           .orderBy(desc(weeklyCompetitions.id))
           .limit(100)
-      : none<{ id: number; name: string; clanId: number; clanName: string; seatId: number | null; rsn: string; at: string }>(),
+      : none<{ id: number; name: string; clanId: number; clanName: string; slug: string; hostKind: string; seatId: number | null; rsn: string; at: string }>(),
     accountIds.length
       ? db
           .select({ id: clips.id, status: clips.status, at: clips.createdAt, clanName: hosts.name, removedAt: clips.removedAt })
@@ -112,21 +129,32 @@ export async function staffPersonExtras(playerId: number, userId: number | null)
       .where(eq(clanBans.playerId, playerId))
       .orderBy(desc(clanBans.bannedAt)),
     db
-      .select({ id: clanAuditLog.id, at: clanAuditLog.occurredAt, eventType: clanAuditLog.eventType, actor: users.displayName, notes: clanAuditLog.notes })
+      .select({ id: clanAuditLog.id, at: clanAuditLog.occurredAt, eventType: clanAuditLog.eventType, actor: users.displayName, notes: clanAuditLog.notes, before: clanAuditLog.oldValue, after: clanAuditLog.newValue })
       .from(clanAuditLog)
       .leftJoin(users, eq(users.id, clanAuditLog.actorUserId))
       .where(
-        and(
+        or(
+          and(eq(clanAuditLog.eventType, 'renamed'), eq(clanAuditLog.notes, 'via staff'), seatIds.length ? inArray(clanAuditLog.clanMemberId, seatIds.map((x) => x.id)) : sql`false`),
+          and(
           sql`(${clanAuditLog.eventType} like 'platform\\_%' or ${clanAuditLog.eventType} in ('supporter_gift_granted', 'supporter_gift_ended'))`,
           or(
             sql`coalesce(${clanAuditLog.newValue}, '') ~ ${pidRe}`,
             sql`coalesce(${clanAuditLog.oldValue}, '') ~ ${pidRe}`,
+            sql`coalesce(${clanAuditLog.newValue}, '') ~ ${toRe}`,
             uidRe ? sql`coalesce(${clanAuditLog.newValue}, '') ~ ${uidRe}` : sql`false`,
+          ),
           ),
         ),
       )
       .orderBy(desc(clanAuditLog.id))
-      .limit(50),
+      .limit(100),
+    db.select({ clanId: clanStaff.clanId, userId: clanStaff.userId, role: clanStaff.role }).from(clanStaff).innerJoin(users, eq(users.id, clanStaff.userId)).where(eq(users.playerId, playerId)),
+    db
+      .select({ id: users.id, name: users.displayName, discordUsername: users.discordUsername, discordId: users.discordId, email: users.email, lastLoginAt: users.lastLoginAt, checkedAt: users.discordAvatarCheckedAt })
+      .from(users)
+      .where(eq(users.playerId, playerId))
+      .orderBy(asc(users.id)),
+    db.query.players.findFirst({ where: eq(players.id, playerId), columns: { createdAt: true } }),
   ]);
 
   const byStatus: Record<string, number> = {};
@@ -140,14 +168,14 @@ export async function staffPersonExtras(playerId: number, userId: number | null)
     const key = `b${b.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    evs.push({ kind: 'board', id: b.id, name: b.name, clanId: b.clanId, clanName: b.clanName, rsn: b.accountId != null ? (rsnOf.get(b.accountId) ?? '') : '', at: b.at });
+    evs.push({ kind: 'board', id: b.id, name: b.name, clanId: b.clanId, clanName: b.clanName, rsn: b.accountId != null ? (rsnOf.get(b.accountId) ?? '') : '', at: b.at, href: b.hostKind === GOALS_KIND ? goalBoardPath(b.id) : `/staff/boards/${b.id}` });
   }
   for (const w of weeklies) {
     const key = `w${w.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const acc = w.seatId != null ? seatAccount.get(w.seatId) : undefined;
-    evs.push({ kind: 'weekly', id: w.id, name: w.name, clanId: w.clanId, clanName: w.clanName, rsn: acc != null ? (rsnOf.get(acc) ?? w.rsn) : w.rsn, at: w.at });
+    evs.push({ kind: 'weekly', id: w.id, name: w.name, clanId: w.clanId, clanName: w.clanName, rsn: acc != null ? (rsnOf.get(acc) ?? w.rsn) : w.rsn, at: w.at, href: clanPathOf({ slug: w.slug, kind: w.hostKind }, `/weekly/${w.id}`) });
   }
 
   return {
@@ -160,6 +188,11 @@ export async function staffPersonExtras(playerId: number, userId: number | null)
     reportsAbout: about.map((r) => ({ id: r.id, rsn: rsnOf.get(r.accountId) ?? '', kind: r.kind, status: r.status, createdAt: r.createdAt, clanName: r.clanName })),
     reportsFiled: filed,
     bans,
-    actions,
+    // One rename is one line, however many clans it was written down in.
+    actions: actions.filter((a, i) => a.eventType !== 'renamed' || actions.findIndex((b) => b.eventType === 'renamed' && b.after === a.after && b.before === a.before && b.at.slice(0, 16) === a.at.slice(0, 16)) === i),
+    characters: accts.map((a) => ({ id: a.id, rsn: a.rsn, past: pastNames(a.previousRsns), claimed: a.claimedAt != null, verified: a.verifiedAt != null, status: a.status, lastPlayed: rowActivity({ ...a, leftAt: null }).lastPlayed.at })),
+    roles,
+    logins,
+    firstSeen: person?.createdAt ?? null,
   };
 }

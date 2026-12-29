@@ -51,6 +51,7 @@ import {
   h2hPrefs,
   players,
   staffAccessLog,
+  staffNotes,
   users,
 } from '@/db/schema';
 import type { DbExecutor } from '@/lib/roster';
@@ -250,6 +251,7 @@ async function mergePeopleWith(
     // Staff views of this person (lib/staffAccess) follow them: ON DELETE CASCADE would otherwise
     // erase the record of who looked at them along with the husk.
     await tx.update(staffAccessLog).set({ playerId: targetPlayerId }).where(eq(staffAccessLog.playerId, sourcePlayerId));
+    await tx.update(staffNotes).set({ playerId: targetPlayerId }).where(eq(staffNotes.playerId, sourcePlayerId));
 
     // Ownership claims name two people. Both sides move — ON DELETE CASCADE would otherwise erase the
     // claim, and with it the record of a transfer, along with the husk.

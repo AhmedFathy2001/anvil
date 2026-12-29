@@ -3,7 +3,7 @@ import { and, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { users } from '@/db/schema';
 import { discordRest, sharedBotToken } from '@/lib/discord-roles';
-import { storeDiscordIdentity, type DiscordIdentity } from '@/lib/discordNameSync';
+import { discordDisplayName, storeDiscordIdentity, type DiscordIdentity } from '@/lib/discordNameSync';
 import { log } from '@/lib/logger';
 
 // Names and avatars are stored as Discord had them at a person's last login. Someone who renames
@@ -63,4 +63,15 @@ export async function refreshDiscordIdentities(
   }
   log.info('discord-identities.refreshed', out);
   return out;
+}
+
+/** Ask Discord about one login now, for staff looking at the person. Null = no usable answer. */
+export async function refreshOneDiscordIdentity(userId: number, token: string | null = sharedBotToken()): Promise<{ name: string; renamed: boolean } | null> {
+  const user = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { discordId: true } });
+  if (!token || !user?.discordId) return null;
+  const identity = await currentIdentity(user.discordId, token);
+  if (typeof identity === 'string') return null;
+  const { renamed } = await storeDiscordIdentity(userId, identity);
+  await db.update(users).set({ discordAvatarCheckedAt: new Date().toISOString() }).where(eq(users.id, userId));
+  return { name: discordDisplayName(identity), renamed };
 }

@@ -189,9 +189,9 @@ test('the platform surfaces are the only place that writes them', () => {
 test('every platform role in the type is one the UI can actually set', () => {
   // Guards a quiet drift: adding a rank to the type without adding it to the picker leaves a role
   // that exists in checks and can never be granted.
-  const client = readFileSync(join(process.cwd(), 'src/app/staff/people/PeopleClient.tsx'), 'utf-8');
+  const client = readFileSync(join(process.cwd(), 'src/app/staff/people/[id]/PersonControls.tsx'), 'utf-8');
   for (const role of PLATFORM_ROLES) {
-    assert.ok(client.includes(`'${role}'`), `PeopleClient offers ${role}`);
+    assert.ok(client.includes(`'${role}'`), `PersonControls offers ${role}`);
   }
 });
 

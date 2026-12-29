@@ -173,3 +173,9 @@ test('staff see every clan’s competitions, and which clans they can open', asy
   await grantActAs({ clanId: clan.id, userId: staffUser, reason: 'Helping the clan run this event', hours: 1, actorRole: 'staff' });
   assert.equal((await clansOpenTo(staffUser)).has(clan.id), true);
 });
+
+test('a person’s page sends each goal board to where it is run', async () => {
+  const { staffPersonExtras } = await import('../src/lib/staffPersonView.ts');
+  const x = await staffPersonExtras(ownerPlayer, ownerUser);
+  assert.ok(x.events.some((e) => e.href === `/goals/${claimed.eventId}`));
+});

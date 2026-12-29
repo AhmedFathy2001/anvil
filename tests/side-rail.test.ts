@@ -20,7 +20,7 @@ test('the platform box is seven rows, Inbox counting every queue', () => {
 test('find a staff page reaches pages no row lists', () => {
   const pages = staffPages(false);
   assert.equal(findStaffPages(pages, 'scenarios')[0].href, '/staff/lab/scenarios');
-  assert.equal(findStaffPages(pages, 'find person')[0].href, '/staff/people/find');
+  assert.equal(findStaffPages(pages, 'find person')[0].href, '/staff/people');
   assert.equal(findStaffPages(pages, 'categories')[0].href, '/staff/guides/categories');
   assert.deepEqual(findStaffPages(pages, '   '), []);
   // Root-only pages are not offered to support.

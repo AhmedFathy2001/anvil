@@ -3155,6 +3155,23 @@ export const staffAccessLog = pgTable('staff_access_log', {
   index('staff_access_log_player_idx').on(t.playerId, t.at),
 ]);
 
+/**
+ * Anvil staff's own notes about one clan or one person (lib/staffNotes): shown on /staff only. Kept out
+ * of clan_audit_log on purpose, because a clan's own staff read that log (drizzle/0413).
+ */
+export const staffNotes = pgTable('staff_notes', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').references(() => hosts.id, { onDelete: 'cascade' }),
+  playerId: integer('player_id').references(() => players.id, { onDelete: 'cascade' }),
+  authorUserId: integer('author_user_id').references(() => users.id, { onDelete: 'set null' }),
+  body: text('body').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('staff_notes_clan_idx').on(t.clanId, t.id),
+  index('staff_notes_player_idx').on(t.playerId, t.id),
+  check('staff_notes_one_target', sql`(${t.clanId} is null) <> (${t.playerId} is null)`),
+]);
+
 export const accountPluginSeen = pgTable('account_plugin_seen', {
   accountId: integer('account_id').primaryKey().references(() => accounts.id, { onDelete: 'cascade' }),
   pluginVersion: text('plugin_version').notNull(),
