@@ -79,10 +79,10 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
     set({ ...state, groups: next });
   };
 
-  const headingOf = (g: LadderGroup) => (by === 'kind' ? kindOf(g) : by === 'level' ? `Level ${groupLevel(g)}, ${LEVELS[groupLevel(g) - 1].name.toLowerCase()}` : (g.task ?? g.extras[0]).region);
+  const headingOf = (g: LadderGroup) => (by === 'kind' ? kindOf(g) : by === 'level' ? LEVELS[groupLevel(g) - 1].name : (g.task ?? g.extras[0]).region);
   const headings = by === 'kind'
     ? KIND_ORDER
-    : [...new Set(groups.map(headingOf))].sort((a, b) => (a === 'Anywhere' ? 1 : b === 'Anywhere' ? -1 : by === 'level' ? b.localeCompare(a) : a.localeCompare(b)));
+    : [...new Set(groups.map(headingOf))].sort((a, b) => (a === 'Anywhere' ? 1 : b === 'Anywhere' ? -1 : by === 'level' ? LEVELS.findIndex((l) => l.name === b) - LEVELS.findIndex((l) => l.name === a) : a.localeCompare(b)));
   const q = query.trim().toLowerCase();
   const hit = (g: LadderGroup) => !q || `${g.name} ${g.extras.flatMap((e) => [e.label, ...(e.pieces ?? []).map((p) => p.label)]).join(' ')}`.toLowerCase().includes(q);
 
@@ -199,10 +199,10 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
 
       <div>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-bold">Tiles from each level</h3>
-          <button type="button" aria-expanded={guide} onClick={() => setGuide(!guide)} className={link}>{guide ? 'Hide the levels' : 'What is in each level?'}</button>
+          <h3 className="font-bold">Tiles from each tier</h3>
+          <button type="button" aria-expanded={guide} onClick={() => setGuide(!guide)} className={link}>{guide ? 'Hide the tiers' : 'What is in each tier?'}</button>
         </div>
-        <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-6">
           {settings.perLevel.map((n, i) => {
             const bump = (by: number) => change({ perLevel: settings.perLevel.map((x, j) => (j === i ? Math.max(0, x + by) : x)) });
             const step = want < 60 ? 1 : 5;
@@ -210,9 +210,9 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
               <div key={i} className="flex items-center justify-between gap-2 rounded-xl border border-card-border bg-brown-dark p-3 sm:block">
                 <LevelTag level={(i + 1) as ContentLevel} />
                 <div className="flex items-center gap-1 sm:mt-2 sm:justify-between">
-                  <button type="button" disabled={n === 0 || want - Math.min(n, step) < 1} aria-label={`Fewer from level ${i + 1}`} onClick={() => bump(-step)} className={cn(btn, 'w-11 px-0')}>-</button>
+                  <button type="button" disabled={n === 0 || want - Math.min(n, step) < 1} aria-label={`Fewer ${LEVELS[i].name} tiles`} onClick={() => bump(-step)} className={cn(btn, 'w-11 px-0')}>-</button>
                   <b className="w-10 text-center tabular-nums">{n}</b>
-                  <button type="button" disabled={want + step > data.room} aria-label={`More from level ${i + 1}`} onClick={() => bump(step)} className={cn(btn, 'w-11 px-0')}>+</button>
+                  <button type="button" disabled={want + step > data.room} aria-label={`More ${LEVELS[i].name} tiles`} onClick={() => bump(step)} className={cn(btn, 'w-11 px-0')}>+</button>
                 </div>
               </div>
             );
@@ -225,7 +225,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <Seg<GroupBy> label="Group by" value={by} options={[['kind', 'By kind'], ['level', 'By level'], ['region', 'By region']]} onChange={setBy} />
+            <Seg<GroupBy> label="Group by" value={by} options={[['kind', 'By kind'], ['level', 'By tier'], ['region', 'By region']]} onChange={setBy} />
             <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a boss, skill or drop" aria-label="Find a boss, skill or drop" className="sm:w-64" />
           </div>
           {headings.map((h) => {
@@ -247,7 +247,7 @@ export default function LadderTab({ data, seed, busy, onAdd, onDirty }: {
                         <Pic src={iconOf(g)} />
                         <span className="min-w-0">
                           <span className="font-semibold">{g.name}</span>{g.lock && <span className="text-xs text-gold"> locked</span>}
-                          <span className="block"><LevelTag level={groupLevel(g)} name={false} /></span>
+                          <span className="block"><LevelTag level={groupLevel(g)} /></span>
                         </span>
                         <span className="col-span-3 flex flex-wrap gap-1 sm:col-span-1">
                           {g.task && g.steps.map((n) => <Chip key={n}>{amountText(g.task!, n)}</Chip>)}

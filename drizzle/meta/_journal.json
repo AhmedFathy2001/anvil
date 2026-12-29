@@ -2381,6 +2381,13 @@
       "when": 1797450834000,
       "tag": "0414_goal_board_listing",
       "breakpoints": true
+    },
+    {
+      "idx": 408,
+      "version": "7",
+      "when": 1797450894000,
+      "tag": "0415_keep_old_tier_names",
+      "breakpoints": true
     }
   ]
 }

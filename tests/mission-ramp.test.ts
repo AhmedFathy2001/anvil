@@ -5,14 +5,14 @@ import { eventProgressPct, missionPool, phaseAt, phaseWindow } from '../src/lib/
 const EVENT = { startDate: '2026-09-01T00:00:00.000Z', endDate: '2026-09-11T00:00:00.000Z' };
 const at = (iso: string) => Date.parse(iso);
 
-// Points map onto the default bands: troll 0, easy 11, medium 100, hard 350, ultra 700.
+// Points map onto the default bands: easy 0, medium 50, hard 100, elite 200, master 350, grandmaster 600.
 const tile = (id: number, points: number) => ({ id, points });
 const HIDDEN = [tile(1, 5), tile(2, 50), tile(3, 200), tile(4, 400), tile(5, 900)];
 
 const RAMP = [
-  { throughPct: 30, tiers: ['troll', 'easy'] },
-  { throughPct: 70, tiers: ['medium', 'hard'] },
-  { throughPct: 100, tiers: ['ultra'] },
+  { throughPct: 30, tiers: ['easy', 'medium'] },
+  { throughPct: 70, tiers: ['hard', 'elite', 'master'] },
+  { throughPct: 100, tiers: ['grandmaster'] },
 ];
 
 test('eventProgressPct: shares of the run, clamped at both ends', () => {
@@ -24,11 +24,11 @@ test('eventProgressPct: shares of the run, clamped at both ends', () => {
 });
 
 test('phaseAt: the phase whose window you are inside, and the last one keeps running', () => {
-  assert.deepEqual(phaseAt(RAMP, 10)?.tiers, ['troll', 'easy']);
-  assert.deepEqual(phaseAt(RAMP, 30)?.tiers, ['troll', 'easy']);
-  assert.deepEqual(phaseAt(RAMP, 31)?.tiers, ['medium', 'hard']);
+  assert.deepEqual(phaseAt(RAMP, 10)?.tiers, ['easy', 'medium']);
+  assert.deepEqual(phaseAt(RAMP, 30)?.tiers, ['easy', 'medium']);
+  assert.deepEqual(phaseAt(RAMP, 31)?.tiers, ['hard', 'elite', 'master']);
   // A ramp that stops short doesn't hand the closing stretch back to everything.
-  assert.deepEqual(phaseAt([{ throughPct: 80, tiers: ['ultra'] }], 95)?.tiers, ['ultra']);
+  assert.deepEqual(phaseAt([{ throughPct: 80, tiers: ['grandmaster'] }], 95)?.tiers, ['grandmaster']);
   assert.equal(phaseAt([], 50), null);
 });
 
@@ -48,7 +48,7 @@ test('missionPool: an exhausted phase falls back rather than stalling the featur
   assert.deepEqual(choice.pool.map((t) => t.id), [4, 5]);
   assert.equal(choice.fellBack, true);
   // The tiers it wanted are still reported, so the log can say why it fell back.
-  assert.deepEqual(choice.tiers, ['troll', 'easy']);
+  assert.deepEqual(choice.tiers, ['easy', 'medium']);
 });
 
 test('missionPool: no ramp, no dates, or an empty phase all mean "everything"', () => {
@@ -63,4 +63,10 @@ test('phaseWindow: the same phase, said in dates for the host', () => {
     to: '2026-09-04T00:00:00.000Z',
   });
   assert.equal(phaseWindow({ startDate: null, endDate: null }, 0, 30), null);
+});
+
+test('tiles and the generator use the game’s own six tier names', async () => {
+  const names = ['Easy', 'Medium', 'Hard', 'Elite', 'Master', 'Grandmaster'];
+  assert.deepEqual((await import('../src/lib/tileFilter.ts')).DEFAULT_TIER_BANDS.map((b) => b.label), names);
+  assert.deepEqual((await import('../src/lib/contentLevels.ts')).LEVELS.map((l) => l.name), names);
 });

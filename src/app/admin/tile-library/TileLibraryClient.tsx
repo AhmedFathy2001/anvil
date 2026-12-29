@@ -42,11 +42,12 @@ const TIER_RAMP = [
   { bar: 'bg-gold', chip: 'bg-gold/15 text-gold border-gold/30', rail: 'border-l-gold' },
   { bar: 'bg-orange-500', chip: 'bg-orange-500/15 text-orange-400 border-orange-500/30', rail: 'border-l-orange-500' },
   { bar: 'bg-accent-red', chip: 'bg-accent-red/15 text-red-300 border-accent-red/30', rail: 'border-l-accent-red' },
+  { bar: 'bg-purple-400', chip: 'bg-purple-400/15 text-purple-300 border-purple-400/30', rail: 'border-l-purple-400' },
 ];
 
 function ramp(index: number, of: number) {
   if (of <= 1) return TIER_RAMP[2];
-  // Spread however many bands the clan has across the five steps of the ramp.
+  // Spread however many bands the clan has across the steps of the ramp.
   const step = Math.round((index / (of - 1)) * (TIER_RAMP.length - 1));
   return TIER_RAMP[Math.min(TIER_RAMP.length - 1, Math.max(0, step))];
 }

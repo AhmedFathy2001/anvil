@@ -48,7 +48,7 @@ test('the blood torva tile is one kill of each awakened boss, not the kit', () =
   assert.equal(set.row.parts?.length, 4);
   assert.ok(set.row.parts!.every((p) => p.tileType === 'kill' && p.requiredAmount === 1 && /awakened/.test(p.targetNpcs![0])));
   assert.ok(validateComboRule(set.row.comboRule, 4).ok);
-  assert.equal(set.level, 5);
+  assert.equal(set.level, 6);
   assert.ok(set.row.effortConfig!.expectedHours! > 1);
 });
 
@@ -521,6 +521,6 @@ test('a Point Hunt never asks for a set and one of its pieces, and still fits it
     assert.ok(short <= count * 0.04, `${count} tiles, seed ${seed}: ${short} short`);
     if (count >= 100) assert.ok(got.some((t) => t.pieces), 'a set on every list');
   }
-  const { groups } = dealLadders({ pool: huntPool, settings: hunt({ out: ['set:awakened'], perLevel: [0, 0, 0, 0, 60] }), seed: 4 });
+  const { groups } = dealLadders({ pool: huntPool, settings: hunt({ out: ['set:awakened'], perLevel: [0, 0, 0, 0, 0, 60] }), seed: 4 });
   assert.ok(groups.some((g) => g.extras.some((t) => t.id.includes('(awakened)') || t.id === 'feat:awakened-set')), 'left out, its fights come back');
 });

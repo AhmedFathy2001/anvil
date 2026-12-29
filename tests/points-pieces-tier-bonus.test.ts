@@ -27,7 +27,7 @@ import {
   validateEventRules,
   type EventRules,
 } from '../src/lib/eventRules.ts';
-import { OSRS_LADDER_TIER_BANDS, tileTierKey } from '../src/lib/tileFilter.ts';
+import { tileTierKey } from '../src/lib/tileFilter.ts';
 import { computeMemberBreakdown } from '../src/lib/memberBreakdown.ts';
 import { computePointsTimeline } from '../src/lib/pointsTimeline.ts';
 
@@ -157,7 +157,7 @@ test('member breakdown: a piece’s points go to whoever did that piece', () => 
 
 // ─── Tier bonuses ───────────────────────────────────────────────────────────────────────────────
 
-const BANDS = OSRS_LADDER_TIER_BANDS; // Easy 0, Medium 100, Hard 250, Elite 400, Master 600, Grandmaster 900
+const BANDS = [['easy', 'Easy', 0], ['medium', 'Medium', 100], ['hard', 'Hard', 250], ['elite', 'Elite', 400], ['master', 'Master', 600], ['grandmaster', 'Grandmaster', 900]].map(([key, label, min]) => ({ key: key as string, label: label as string, min: min as number })); // Easy 0, Medium 100, Hard 250, Elite 400, Master 600, Grandmaster 900
 const withBonus = (tierBonus: Record<string, number>, base: EventRules = DEFAULT_EVENT_RULES): EventRules => ({ ...base, tierBonus });
 
 /** Two Elite tiles (400, 450), one Hard (250), an Elite-sized mission and an optional Elite tile. */

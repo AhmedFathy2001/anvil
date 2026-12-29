@@ -425,7 +425,7 @@ export default function OverviewClient({
       {/* Extras, here only while in use. Missions show once the board has a mission tile (added on the
           Board, in Edit). The starting shot is turned on in Board & rules and becomes the review list
           once the event is live. */}
-      <MissionAdminPanel event={currentEvent} tiles={localTiles} onOpen={setSelectedTileId} over={stage === 'wrap'} />
+      <MissionAdminPanel event={currentEvent} tiles={localTiles} onOpen={setSelectedTileId} over={stage === 'wrap'} tierBands={tierBands} />
       {stage !== 'wrap' && startProofOn && <StartProofAdminPanel event={currentEvent} />}
 
       {stage === 'run' && <div className="sm:hidden">{endButton}</div>}

@@ -229,7 +229,7 @@ function drafts(sourceOf: ReturnType<typeof quickestSourceFinder>): Draft[] {
   // The blood torva kit. A replacement kit drops from the first awakened kill of any one boss, so the
   // item alone proves nothing: ask for one kill of each.
   out.push({
-    id: 'feat:awakened-set', kind: 'feat', mix: 'bosses', group: 'awakened-set', groupName: 'Awakened bosses', family: 'awakened', level: 5,
+    id: 'feat:awakened-set', kind: 'feat', mix: 'bosses', group: 'awakened-set', groupName: 'Awakened bosses', family: 'awakened', level: 6,
     label: 'All four awakened bosses (blood torva)', track: 'plugin', per: 1,
     row: {
       tileType: 'combo', category: 'Bossing, Challenges', comboRule: { mode: 'all', list: 'kills' },
