@@ -289,7 +289,7 @@ function styleOf(d: Pick<PoolTask, 'kind' | 'mix' | 'row'>): TaskStyle {
 }
 
 const ITEM_IDS = new Map([...clogItemLabels()].map(([id, name]): [string, number] => [name.toLowerCase(), id]));
-const itemId = (name: string) => ITEM_IDS.get(name.trim().toLowerCase());
+export const itemId = (name: string) => ITEM_IDS.get(name.trim().toLowerCase());
 
 /**
  * Hours in a casual clan. The slow player's own time, but never less than the average one's, and at most

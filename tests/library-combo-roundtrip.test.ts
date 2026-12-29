@@ -35,3 +35,13 @@ test('an ordinary task carries no combo fields', async () => {
   const back = await toTileConfig(row, { label: 'x', points: 1, category: null, description: null });
   assert.equal(back.parts, null);
 });
+
+test('a combo scored piece by piece keeps what each piece is worth', async () => {
+  const row = payloadToCsvRow({
+    label: 'Voidwaker', tileType: 'combo', points: 110, comboRule: { mode: 'all', pieces: true },
+    parts: [{ label: 'Hilt', tileType: 'drop', requiredAmount: 1, trackedItemIds: [27681], points: 130 }, { label: 'Gem', tileType: 'drop', requiredAmount: 1, trackedItemIds: [27687], points: 165 }],
+  });
+  assert.deepEqual(row.parts?.map((p) => p.points), [130, 165]);
+  const back = await toTileConfig(row, { label: 'x', points: 110, category: null, description: null });
+  assert.deepEqual(back.parts?.map((p) => p.points), [130, 165]);
+});

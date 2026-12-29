@@ -4,7 +4,8 @@ import { analyzeEffort } from '../src/lib/balanceEffort';
 import { buildPool, familiesOf, GATED_BOSSES, ownTasks, rowAsTile, STAR_DROP_ITEMS } from '../src/lib/boardGen/pool';
 import { activePlayers, budgetHours, capHours, DEFAULT_MIX, DEFAULT_SETTINGS, dealBoard, dealFor, fits, gridLines, leastOf, lineHours, MUCHES, searchTasks, slotFamilies, swapsFor, withPick, type BoardSettings, type Slot } from '../src/lib/boardGen/board';
 import { dealLadders, dropPay, groupPoints, groupSize, huntHours, levelSplit, pacedPool, rungsOf, topHours, type LadderSettings } from '../src/lib/boardGen/ladders';
-import { deal, pointsOf, rowOf, titleOf } from '../src/lib/boardGen/deal';
+import { huntSets, SET_ITEMS } from '../src/lib/boardGen/sets';
+import { deal, pointsOf, rowOf, setPoints, titleOf } from '../src/lib/boardGen/deal';
 import { clogItemLabels } from '../src/lib/clogDataset';
 import { applyTheme, themeOf, THEMES } from '../src/lib/boardGen/themes';
 import { MIXES } from '../src/lib/boardGen/types';
@@ -486,4 +487,40 @@ test("a boss asks for its big drop, not the one everybody gets", () => {
   const tob = first(big, 'theatreOfBlood');
   assert.ok(tob.length && tob.every((l) => l[0] === 'Scythe of vitur'), JSON.stringify(tob));
   assert.ok(first(small, 'theatreOfBlood').every((l) => l[0] !== 'Scythe of vitur'), 'ten players in two weeks are not sent for a Scythe');
+});
+
+const huntPool = [...pool, ...huntSets(pool)];
+
+test('a set pays piece by piece, each at its own grind, with a bonus for the lot', () => {
+  const names = new Set([...clogItemLabels()].map(([, name]) => name.toLowerCase()));
+  assert.deepEqual(SET_ITEMS.filter((n) => !names.has(n.toLowerCase())), []);
+  const sets = huntSets(pool);
+  assert.equal(sets.length, 25, 'every set could be priced');
+  for (const t of sets) {
+    const p = setPoints(t, 20)!;
+    const row = rowOf(deal(t), 1, 20);
+    assert.equal(row.points, p.bonus);
+    assert.deepEqual(row.parts!.map((x) => x.points), p.pieces);
+    assert.equal(p.total, p.bonus + p.pieces.reduce((a, x) => a + x, 0));
+    const rule = validateComboRule(row.comboRule, row.parts!.length);
+    assert.ok(rule.ok && rule.value.pieces && rule.value.mode === 'all', t.label);
+  }
+  const soul = setPoints(sets.find((t) => t.id === 'set:soulreaper')!)!;
+  assert.equal(new Set(soul.pieces).size, 4, 'four different grinds');
+});
+
+test('a Point Hunt never asks for a set and one of its pieces, and still fits its size', () => {
+  for (const [count, more] of [[60, { team: 5, days: 7 }], [100, {}], [300, { days: 30, team: 40, pace: 'sweaty' as const }]] as const) for (const seed of seeds.slice(0, 12)) {
+    const s = hunt(more, count);
+    const { groups, short } = dealLadders({ pool: pacedPool(huntPool, s.pace), settings: s, seed });
+    const got = groups.flatMap((g) => g.extras);
+    const ids = new Set(got.map((t) => t.id));
+    for (const t of got) assert.ok(![...(t.covers ?? []), ...(t.replaces ?? [])].some((id) => ids.has(id)), t.label);
+    assert.ok(!ids.has('feat:awakened-set') && !ids.has('idea:hilts'), 'the plain version gives way to the set');
+    assert.equal(groups.reduce((a, g) => a + groupSize(g), 0) + short, count);
+    assert.ok(short <= count * 0.04, `${count} tiles, seed ${seed}: ${short} short`);
+    if (count >= 100) assert.ok(got.some((t) => t.pieces), 'a set on every list');
+  }
+  const { groups } = dealLadders({ pool: huntPool, settings: hunt({ out: ['set:awakened'], perLevel: [0, 0, 0, 0, 60] }), seed: 4 });
+  assert.ok(groups.some((g) => g.extras.some((t) => t.id.includes('(awakened)') || t.id === 'feat:awakened-set')), 'left out, its fights come back');
 });

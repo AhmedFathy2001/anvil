@@ -232,3 +232,16 @@ test('a practice copy of a game mode plays the mode', async () => {
   assert.equal(JSON.stringify(await db.select().from(s.snakesTeams).where(eq(s.snakesTeams.eventId, id))), before, 'nothing moves once it is over');
   assert.equal((await db.select().from(s.playerEventFacts).where(eq(s.playerEventFacts.eventId, id))).length, 0);
 });
+
+test('an imported set scored piece by piece keeps what each piece is worth; any other combo keeps none', async () => {
+  const parts = [{ label: 'Zulrah', tileType: 'kill', targetNpcs: ['Zulrah'], points: 30 }, { label: 'Vorkath', tileType: 'kill', targetNpcs: ['Vorkath'], points: 45 }];
+  for (const [pieces, want] of [[true, [30, 45]], [false, [0, 0]]] as const) {
+    const ev = await newBoard(null);
+    await db.insert(s.tiles).values({ eventId: ev.id, position: 0, label: 'Tile 1' });
+    const res = await call('events/[eventId]/tiles/import', 'POST', { rows: [{ label: 'Set', tileType: 'combo', points: 20, comboRule: { mode: 'all', ...(pieces ? { pieces } : {}) }, parts }] }, { eventId: String(ev.id) });
+    assert.equal(res.status, 200, JSON.stringify(res.json));
+    const saved = await tilesOf(ev.id);
+    assert.deepEqual(saved.filter((t) => t.parentTileId != null).map((t) => t.points), want);
+    assert.equal(saved.find((t) => t.parentTileId == null)!.points, 20);
+  }
+});

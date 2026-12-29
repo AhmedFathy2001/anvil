@@ -4,7 +4,7 @@
 
 import { levelPoints, type ContentLevel } from '@/lib/contentLevels';
 import { activePlayers } from './board';
-import { amountsOf, deal, seeded, shuffled, timeOf, type Difficulty } from './deal';
+import { amountsOf, deal, paidHours, seeded, setPoints, shuffled, timeOf, type Difficulty } from './deal';
 import type { DealtTile, Pace, PoolTask, TaskKind } from './types';
 
 export interface LadderGroup {
@@ -63,7 +63,7 @@ export function levelSplit(difficulty: Difficulty, count: number): number[] {
  * time. Points follow, and only compare with each other. `ordinary` keeps what the tile itself records.
  */
 export const pacedPool = (pool: readonly PoolTask[], pace: Pace): PoolTask[] =>
-  pace === 'regular' ? [...pool] : pool.map((t) => ({ ...t, hours: timeOf(t, pace), ordinary: t.hours }));
+  pace === 'regular' ? [...pool] : pool.map((t) => ({ ...t, hours: timeOf(t, pace), ordinary: t.hours, ...(t.pieces ? { pieces: t.pieces.map((p) => ({ ...p, hours: timeOf(p, pace) })) } : {}) }));
 
 /** The top of a ladder, in hours, for an event this long and a team this size. Ten players a team is the yardstick. */
 export const topHours = (days: number, team = 10) =>
@@ -100,6 +100,7 @@ export const dropPay = (s: Parameters<typeof ladderTop>[0]) => Math.max(DROP_PAY
 const DROPS_PER_GROUP = [1, 2, 5];
 /** The share of the team's time one drop may be expected to take. */
 const DROP_REACH = 0.1;
+const SET_SHARE = 0.2;
 
 /** On show in a house, not what anyone goes there for. */
 const TROPHY = /^jar of|^(kq|kbd|hydra|alchemical hydra|vorkath's|abyssal) heads?$/i;
@@ -132,15 +133,16 @@ export function rungsOf(g: LadderGroup): Rung[] {
   });
 }
 
-/** Past `pay` a drop's points climb slowly, so a Scythe is still worth more than the hilt beside it. */
-const paidHours = (hours: number, pay: number) => (hours <= pay ? hours : pay * (1 + 0.25 * Math.log2(hours / pay)));
-export const extraPoints = (t: PoolTask, pay: number) => levelPoints(paidHours(t.hours, pay), t.level, true, t.skill);
+export const extraPoints = (t: PoolTask, pay: number) => setPoints(t, pay)?.total ?? levelPoints(paidHours(t.hours, pay), t.level, true, t.skill);
 export const groupPoints = (g: LadderGroup, pay: number) => rungsOf(g).reduce((a, r) => a + r.points, 0) + g.extras.reduce((a, t) => a + extraPoints(t, pay), 0);
 export const groupSize = (g: LadderGroup) => g.steps.length + g.extras.length;
 export const groupLevel = (g: LadderGroup): ContentLevel => g.task?.level ?? (Math.max(...g.extras.map((e) => e.level)) as ContentLevel);
 
+/** The longest single grind in it: a set is several people's work. */
+const longest = (t: PoolTask) => (t.pieces ? Math.max(...t.pieces.map((p) => p.hours)) : t.hours);
+
 /** A drop most teams won't see in the time: under even odds with someone on it eight hours a day. */
-export const isLongShot = (t: PoolTask, days: number) => t.kind === 'drop' && 1 - Math.exp(-(days * 8) / t.hours) < 0.5;
+export const isLongShot = (t: PoolTask, days: number) => t.kind === 'drop' && 1 - Math.exp(-(days * 8) / longest(t)) < 0.5;
 
 function ladder(task: PoolTask, steps: number, longest: number, rand: () => number): number[] {
   const amounts = amountsOf(task);
@@ -183,7 +185,14 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
   const groups: LadderGroup[] = locked.map((g) => ({ ...g, steps: [...g.steps], extras: [...g.extras] }));
   const byGroup = new Map(groups.map((g) => [g.group, g]));
   const total = s.perLevel.reduce((a, x) => a + x, 0);
-  const allowed = (t: PoolTask) => t.kind !== 'own' && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family);
+  // A set scored piece by piece stands in for the same thing as one tile, unless the host left it out.
+  const replaced = new Set(pool.flatMap((t) => (t.replaces && s.kinds[t.kind as LadderKind] && !s.out.includes(t.group) ? t.replaces : [])));
+  const takenIds = new Set(pool.filter((t) => s.taken.includes(t.family)).map((t) => t.id));
+  /** A piece and its set never both: whichever was dealt first stays. */
+  const dealt = new Set(locked.flatMap((g) => g.extras.map((t) => t.id)));
+  const covered = new Set(locked.flatMap((g) => g.extras.flatMap((t) => t.covers ?? [])));
+  const clashes = (t: PoolTask) => covered.has(t.id) || (t.covers ?? []).some((id) => dealt.has(id));
+  const allowed = (t: PoolTask) => t.kind !== 'own' && s.kinds[t.kind] && !((t.crew ?? 0) * 1.6 > activePlayers(s)) && !s.out.includes(t.group) && !s.taken.includes(t.family) && !replaced.has(t.id) && !(t.covers ?? []).some((id) => takenIds.has(id));
   const bases = new Map(pool.filter((t) => t.kind === 'count' || t.kind === 'xp').map((t) => [t.group, t]));
   let carry = 0;
 
@@ -195,8 +204,11 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     // A big hunt has room for a real long shot at the top levels. A small one doesn't.
     // A team with thousands of hours to spend can go for a Scythe.
     const reach = Math.max(topHours(s.days, s.team) * (level > 3 && total >= 100 ? 9 : 1.8), huntHours(s) * DROP_REACH);
-    const drops = bestFirst(shuffled(at.filter((t) => t.kind === 'drop' && t.hours <= reach), rand));
-    const dropCount = Math.min(drops.length, Math.round(need * 0.3));
+    const ordered = bestFirst(shuffled(at.filter((t) => t.kind === 'drop' && longest(t) <= reach), rand));
+    const dropCount = Math.min(ordered.length, Math.round(need * 0.3));
+    // One in five is a set that pays piece by piece, where the team has the time for one.
+    const sets = new Set(ordered.filter((t) => t.pieces).slice(0, Math.ceil(dropCount * SET_SHARE)));
+    const drops = [...sets, ...ordered.filter((t) => !sets.has(t))];
 
     let room = need - dropCount;
     for (const t of goals) {
@@ -213,6 +225,7 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
     for (const cap of DROPS_PER_GROUP) {
       for (const d of drops) {
         if (left <= 0) break;
+        if (clashes(d)) continue;
         let g = byGroup.get(d.group);
         if (g && (g.lock || g.extras.length >= cap || g.extras.some((e) => e.id === d.id))) continue;
         if (!g) {
@@ -221,6 +234,8 @@ export function dealLadders(input: { pool: readonly PoolTask[]; settings: Ladder
           byGroup.set(g.group, g);
         }
         g.extras.push(d);
+        dealt.add(d.id);
+        for (const id of d.covers ?? []) covered.add(id);
         left--;
       }
     }

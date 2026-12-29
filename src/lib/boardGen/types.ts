@@ -22,6 +22,18 @@ export const STYLE_NAMES: Record<TaskStyle, string> = {
 /** Where a count's amount goes in the row: a hiscores goal, the plugin's count, every part's own goal, or millions of gp. */
 export type AmountIn = 'stat' | 'required' | 'parts' | 'gp';
 
+/** One piece of a set scored piece by piece (./sets): its own grind, its own points. */
+export interface SetPiece {
+  label: string;
+  /** Average hours, a sweaty clan's and a casual one's. */
+  hours: number;
+  strong: number;
+  casual: number;
+  level: ContentLevel;
+  skill?: number;
+  row: TileCsvRow;
+}
+
 export interface PoolTask {
   id: string;
   kind: TaskKind;
@@ -39,6 +51,12 @@ export interface PoolTask {
   level: ContentLevel;
   /** Points for being good enough, on top of the time (lib/contentLevels skillPoints). */
   skill?: number;
+  /** A set for a Point Hunt: each piece pays on its own and the last one brings a bonus (./sets). */
+  pieces?: SetPiece[];
+  /** Pool ids never dealt beside this set: they ask for one of its pieces. */
+  covers?: string[];
+  /** Pool ids a Point Hunt leaves out because this set does them better. */
+  replaces?: string[];
   /** Average player-hours for one (count), for 1,000 XP (xp), or for the whole thing. */
   hours: number;
   /** The same in a sweaty clan: good gear, few deaths, no dawdling. */
