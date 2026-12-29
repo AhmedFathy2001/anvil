@@ -48,6 +48,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   const patch: Partial<typeof hosts.$inferInsert> = {};
+  // Why, when the page asked for it. The clan reads this log line, so it is what they learn from it.
+  const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';
 
   if ('status' in body) {
     if (!STATUSES.has(body.status)) return NextResponse.json({ error: 'Bad status' }, { status: 400 });
@@ -135,8 +137,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       oldValue: JSON.stringify(
         Object.fromEntries(Object.keys(patch).map((k) => [k, (before as Record<string, unknown>)[k]])),
       ),
-      newValue: JSON.stringify(patch),
-      notes: `platform ${actor.role}`,
+      newValue: JSON.stringify(reason ? { ...patch, reason } : patch),
+      notes: reason ? `platform ${actor.role}: ${reason}` : `platform ${actor.role}`,
     })
     .catch(() => {});
 

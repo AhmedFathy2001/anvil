@@ -293,15 +293,17 @@ async function completeTransfer(
   const { clan, name } = await names(t.clanId, [t.fromUserId, t.toUserId, ...(staffUserId != null ? [staffUserId] : [])]);
   const clanName = clan?.name ?? 'the clan';
   const early = staffUserId != null;
+  // The reason staff gave: both people and the clan's log get it (it is asked for on that promise).
+  const why = early && finished.reason ? `. Reason: ${finished.reason}` : '';
   // Same event type the instant transfer always wrote, so history reads the same.
   await audit(t.clanId, 'ownership_transferred', early ? staffUserId : t.fromUserId, finished, {},
     `Ownership transferred from ${name(t.fromUserId)} to ${name(t.toUserId)} ${early ? `(by Anvil staff, ${name(staffUserId as number)})` : 'after the 3-day hold'}`);
   if (early) {
-    await audit(t.clanId, 'platform_ownership_transfer_cleared', staffUserId, finished, {}, `${name(t.fromUserId)} → ${name(t.toUserId)}, completed now`);
+    await audit(t.clanId, 'platform_ownership_transfer_cleared', staffUserId, finished, {}, `${name(t.fromUserId)} to ${name(t.toUserId)}, completed now${why}`);
   }
   const msg = {
     title: `${name(t.toUserId)} now owns ${clanName}`,
-    description: `${early ? 'Anvil staff completed it' : 'The 3-day hold ran out'}: ${name(t.toUserId)} is the owner of ${clanName}, and ${name(t.fromUserId)} is an ordinary admin. Only the new owner can transfer it again.`,
+    description: `${early ? 'Anvil staff completed it' : 'The 3-day hold ran out'}: ${name(t.toUserId)} is the owner of ${clanName}, and ${name(t.fromUserId)} is an ordinary admin. Only the new owner can transfer it again.${why ? ` Reason: ${finished.reason}` : ''}`,
   };
   for (const uid of [t.fromUserId, t.toUserId]) await tell(uid, finished, clan, msg);
   return { ok: true, transfer: finished };
